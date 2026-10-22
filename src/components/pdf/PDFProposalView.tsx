@@ -1,5 +1,6 @@
 import React, { useRef, useState, useMemo } from 'react';
 import { useSimulationStore } from '../../store/useSimulationStore';
+import { useShallow } from 'zustand/react/shallow';
 import html2canvas from 'html2canvas';
 import jsPDF from 'jspdf';
 import { PDFColorTheme, PDF_COLOR_THEMES } from '../../constants/pdfThemes';
@@ -39,7 +40,7 @@ export const PDFProposalView: React.FC = () => {
     sidebarTheme,
     openShareModal,
     restoreProject,
-  } = useSimulationStore();
+  } = useSimulationStore(useShallow((s) => ({ getActiveProject: s.getActiveProject, getFinancialSummary: s.getFinancialSummary, updateClient: s.updateClient, updateSpecs: s.updateSpecs, updateDocumentCustomization: s.updateDocumentCustomization, updateDefaultDocumentCustomization: s.updateDefaultDocumentCustomization, saveCurrentProjectAsDefaultDocumentTemplate: s.saveCurrentProjectAsDefaultDocumentTemplate, resetDefaultDocumentCustomization: s.resetDefaultDocumentCustomization, sidebarTheme: s.sidebarTheme, openShareModal: s.openShareModal, restoreProject: s.restoreProject })));
 
   const isDark = sidebarTheme === 'dark';
   const activeProjectId = useSimulationStore((s) => s.activeProjectId);

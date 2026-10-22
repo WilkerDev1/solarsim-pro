@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useSimulationStore } from '../../store/useSimulationStore';
+import { useShallow } from 'zustand/react/shallow';
 import { RD_PROVINCES } from '../../data/rdProvinces';
 import { X, Building2, MapPin, Zap, ArrowRight, ChevronDown, ChevronUp, SlidersHorizontal, Sparkles } from 'lucide-react';
 import electsunEmblem from '../../assets/electsun-emblem-transparent.png';
@@ -10,7 +11,7 @@ import {
 } from '../../types/tariffs';
 
 export const NewProjectModal: React.FC = () => {
-  const { isNewProjectModalOpen, closeNewProjectModal, createNewProject, openAIInvoiceModal, sidebarTheme } = useSimulationStore();
+  const { isNewProjectModalOpen, closeNewProjectModal, createNewProject, openAIInvoiceModal, sidebarTheme } = useSimulationStore(useShallow((s) => ({ isNewProjectModalOpen: s.isNewProjectModalOpen, closeNewProjectModal: s.closeNewProjectModal, createNewProject: s.createNewProject, openAIInvoiceModal: s.openAIInvoiceModal, sidebarTheme: s.sidebarTheme })));
   const isDark = sidebarTheme === 'dark';
 
   const nameInputRef = useRef<HTMLInputElement>(null);
