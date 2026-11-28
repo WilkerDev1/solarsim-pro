@@ -1,7 +1,7 @@
 {
   "name": "solarsim-pro",
   "private": true,
-  "version": "2.10.2",
+  "version": "2.11.0",
   "description": "Simulador Fotovoltaico Técnico-Económico Profesional",
   "author": "WilkerDev1",
   "type": "module",
@@ -24,6 +24,7 @@
     "release:sign": "tsx scripts/release.ts --sign"
   },
   "dependencies": {
+    "@google/genai": "3.6.1",
     "electron-updater": "^6.8.9",
     "html2canvas": "^1.4.1",
     "jspdf": "^4.2.1",

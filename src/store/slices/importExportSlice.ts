@@ -37,7 +37,7 @@ export const createImportExportSlice: SimulationSlice<ImportExportSlice> = (set,
 
     const exportPayload = {
       app: 'SolarSim Pro',
-      version: '2.10.2',
+      version: '2.11.0',
       exportedAt: new Date().toISOString(),
       type: 'single_project',
       project,
@@ -68,7 +68,7 @@ export const createImportExportSlice: SimulationSlice<ImportExportSlice> = (set,
     const { projects } = get();
     const exportPayload = {
       app: 'SolarSim Pro',
-      version: '2.10.2',
+      version: '2.11.0',
       exportedAt: new Date().toISOString(),
       type: 'projects_backup',
       totalProjects: projects.length,
@@ -262,6 +262,8 @@ export const createImportExportSlice: SimulationSlice<ImportExportSlice> = (set,
           processedProjects.length === 1 ? 'proyecto importado' : 'proyectos importados'
         } con éxito!`,
       });
+      const imported = get().projects.find((p) => p.id === firstImportedId);
+      if (imported) get().activateUndoJournal(imported); // la importada empieza con su propia base de deshacer
 
       if (get().syncSettings.autoSyncEnabled && get().syncSettings.authToken) {
         get().triggerAutoSync(true);
@@ -367,6 +369,10 @@ export const createImportExportSlice: SimulationSlice<ImportExportSlice> = (set,
       pendingImportConflict: null,
       saveFeedbackMessage: toastMsg,
     });
+    // Sobrescribir cambia el contenido: el diario anterior se descarta (también si era la propuesta abierta).
+    if (strategy === 'overwrite') get().forgetUndoJournal(targetActiveId);
+    const imported = get().projects.find((p) => p.id === targetActiveId);
+    if (imported) get().activateUndoJournal(imported);
 
     if (get().syncSettings.autoSyncEnabled && get().syncSettings.authToken) {
       get().triggerAutoSync(true);

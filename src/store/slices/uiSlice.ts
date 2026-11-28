@@ -1,4 +1,6 @@
 import { SimulationSlice, UISlice } from '../types';
+import { proposalActionBlock } from '../../domain/proposalCompleteness';
+import { APP_ASSISTANT_ON_BY_DEFAULT } from '../persistence/appAssistantEnablement';
 
 export const createUISlice: SimulationSlice<UISlice> = (set, get) => ({
   activeQuotationId: null,
@@ -24,11 +26,15 @@ export const createUISlice: SimulationSlice<UISlice> = (set, get) => ({
   closeQuotationLibrary: () => set((s) => ({
     activeView: s.activeQuotationId && s.quotations.some((q) => q.id === s.activeQuotationId) ? 'quotation-editor' : 'quotations-hub',
   })),
-  appAssistantEnabled: false,
-  setAppAssistantEnabled: (enabled) => set({ appAssistantEnabled: enabled === true }),
+  // De fábrica, encendido (F5b). La marca queda en 0: así un estado guardado antiguo, que hereda este valor al fusionarse,
+  // todavía pasa por la migración de una sola vez (appAssistantEnablement.ts).
+  appAssistantEnabled: APP_ASSISTANT_ON_BY_DEFAULT,
+  appAssistantEnabledChosenByUser: false,
+  appAssistantDefaultsVersion: 0,
+  // Usar el interruptor es una elección: la migración del encendido (appAssistantEnablement.ts) nunca la pisa.
+  setAppAssistantEnabled: (enabled) => set({ appAssistantEnabled: enabled === true, appAssistantEnabledChosenByUser: true }),
   isNewProjectModalOpen: false,
   isUpdateModalOpen: false,
-  isAIInvoiceModalOpen: false,
   isAIDatasheetModalOpen: false,
   isAIPriceCatalogModalOpen: false,
   isShareModalOpen: false,
@@ -48,8 +54,6 @@ export const createUISlice: SimulationSlice<UISlice> = (set, get) => ({
   closeNewProjectModal: () => set({ isNewProjectModalOpen: false }),
   openUpdateModal: () => set({ isUpdateModalOpen: true }),
   closeUpdateModal: () => set({ isUpdateModalOpen: false }),
-  openAIInvoiceModal: () => set({ isAIInvoiceModalOpen: true }),
-  closeAIInvoiceModal: () => set({ isAIInvoiceModalOpen: false }),
   openAIDatasheetModal: () => set({ isAIDatasheetModalOpen: true }),
   closeAIDatasheetModal: () => set({ isAIDatasheetModalOpen: false }),
   openAIPriceCatalogModal: () => set({ isAIPriceCatalogModalOpen: true }),
@@ -58,7 +62,17 @@ export const createUISlice: SimulationSlice<UISlice> = (set, get) => ({
   closeSupplierPriceModal: () => set({ supplierPriceModalEquipment: null }),
   openAISettingsModal: () => set({ isSettingsModalOpen: true, settingsActiveTab: 'ai' }),
   closeAISettingsModal: () => set({ isSettingsModalOpen: false }),
-  openShareModal: () => set({ isShareModalOpen: true }),
+  openShareModal: () => {
+    // F2b (ADR 0009): una propuesta incompleta no se comparte (lo mismo desde el resumen, el PDF, el menú o la cabecera).
+    const active = get().projects.find((p) => p.id === get().activeProjectId);
+    const block = active ? proposalActionBlock(active) : { blocked: false, reason: null };
+    if (block.blocked) {
+      set({ saveFeedbackMessage: `La propuesta está incompleta. ${block.reason}` });
+      setTimeout(() => { if (get().saveFeedbackMessage?.startsWith('La propuesta está incompleta')) set({ saveFeedbackMessage: null }); }, 5000);
+      return;
+    }
+    set({ isShareModalOpen: true });
+  },
   closeShareModal: () => set({ isShareModalOpen: false }),
   openSettingsModal: (tab = 'sync') => set({ isSettingsModalOpen: true, settingsActiveTab: tab }),
   closeSettingsModal: () => set({ isSettingsModalOpen: false }),

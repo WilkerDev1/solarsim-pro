@@ -1,10 +1,11 @@
 import { isNetMeteringRegime, isValidGridUseCharge } from '../../../shared/netMetering';
 import { PROPOSAL_DECISIONS, commercialState, type ProposalDecision } from '../../../shared/proposalCommercial';
-import { buildProjectFromDraft } from '../../store/slices/aiSlice';
+import { buildProjectFromDraft } from '../../domain/proposalDraft';
+import { NEW_PROPOSAL_DEFAULTS } from '../../domain/newProposal';
 import type { ExtractedInvoiceData, ProjectSimulation } from '../../types';
 import { useSimulationStore } from '../../store/useSimulationStore';
 import {
-  canWriteWorkspace, findVisibleEquipment, findVisibleProject, fingerprint, pickFields, proposalCard, PROJECT_SECTIONS, requireEditableProject, store,
+  canWriteWorkspace, findVisibleEquipment, findVisibleProject, fingerprint, proposalCard, requireEditableProject, store,
   type NativeHandler,
 } from './nativeTools';
 
@@ -36,12 +37,14 @@ function createDraft(args: Record<string, any>): ExtractedInvoiceData {
   } as unknown as ExtractedInvoiceData;
 }
 
-const createProposal: NativeHandler = (args) => {
+const createProposal: NativeHandler = (rawArgs) => {
   if (!canWriteWorkspace()) throw new Error('Tu cuenta solo puede consultar.');
-  if (!Array.isArray(args.monthlyConsumptionKWh) && args.averageMonthlyKWh === undefined)
-    throw new Error('Indica doce consumos mensuales o un consumo promedio.');
-  if (Array.isArray(args.monthlyConsumptionKWh) && args.monthlyConsumptionKWh.length !== 12)
+  if (Array.isArray(rawArgs.monthlyConsumptionKWh) && rawArgs.monthlyConsumptionKWh.length !== 12)
     throw new Error('monthlyConsumptionKWh necesita exactamente doce valores.');
+  // F2b (ADR 0009): sin consumo ya no es un error. La propuesta nace con el consumo estimado de la fábrica única, marcado
+  // como tal, y el resultado lo avisa para que el asistente pida la factura.
+  const estimatedConsumption = !Array.isArray(rawArgs.monthlyConsumptionKWh) && rawArgs.averageMonthlyKWh === undefined;
+  const args = estimatedConsumption ? { ...rawArgs, averageMonthlyKWh: NEW_PROPOSAL_DEFAULTS.monthlyConsumptionKWh } : rawArgs;
   const draft = createDraft(args);
   const preview = buildProjectFromDraft(store(), draft, true);
   if ('error' in preview) throw new Error(preview.error);
@@ -55,7 +58,9 @@ const createProposal: NativeHandler = (args) => {
         if (!canWriteWorkspace()) throw new Error('Tu cuenta solo puede consultar.');
         const built = buildProjectFromDraft(store(), createDraft(args), true);
         if ('error' in built) throw new Error(built.error);
-        const project = built.project;
+        const project = estimatedConsumption
+          ? { ...built.project, consumptionEstimate: { kind: 'factory_default' as const, monthlyKWh: NEW_PROPOSAL_DEFAULTS.monthlyConsumptionKWh } }
+          : built.project;
         insertProject(project);
         // Equipment without a supplier offer quotes at 0: say so in the result instead of leaving it to the simulation.
         const groups = [...(project.specs.panels ?? []), ...(project.specs.inverters ?? []), ...(project.specs.batteries ?? [])].filter((g) => g.count > 0);
@@ -63,6 +68,7 @@ const createProposal: NativeHandler = (args) => {
         // Precio genérico (ADR 0006): respaldo etiquetado, nunca una oferta; el resultado lo dice para que el asistente lo repita.
         const generic = groups.filter((g) => g.priceSource === 'generic' && typeof g.unitPriceUSD === 'number' && g.unitPriceUSD > 0);
         const warnings = [
+          ...(estimatedConsumption ? [`Consumo estimado: ${NEW_PROPOSAL_DEFAULTS.monthlyConsumptionKWh.toLocaleString('es-DO')} kWh/mes los doce meses (no se indicó consumo). Pide la factura o los consumos reales para afinar el dimensionado y el ahorro.`] : []),
           ...(unpriced.length ? [`Sin oferta de proveedor ni precio genérico: ${unpriced.join(', ')}. El precio de contrato no es válido hasta cargar precios en el catálogo (update_supplier_price o el editor de ofertas).`] : []),
           ...(generic.length ? [`Precio genérico, sin proveedor: ${generic.map((g) => `${g.brandModel} (US$ ${g.unitPriceUSD!.toFixed(2)})`).join(', ')}. Confirma el costo con una oferta de proveedor antes de enviar la propuesta.`] : []),
         ];
@@ -181,43 +187,7 @@ const moveProposalToTrash: NativeHandler = (args) => {
   };
 };
 
-/** Proposal assistant (Sparkles): the user's click on «Aplicar» after reviewing is the human confirmation. */
-const applyProposalDraft: NativeHandler = (args) => {
-  const createNew = !!args.createNew;
-  const draft = args.draft as ExtractedInvoiceData;
-  const preview = buildProjectFromDraft(store(), draft, createNew);
-  if ('error' in preview) throw new Error(preview.error);
-  return {
-    data: { status: 'ready' },
-    plan: {
-      title: createNew ? `Crear propuesta para ${preview.project.client.name}` : `Actualizar ${preview.project.client.name}`,
-      targetType: 'project',
-      changes: [{ label: 'Cliente', value: preview.project.client.name }, { label: 'Modalidad', value: 'Simple (Catálogo IA) · matriz de costos' },
-        ...(draft.documentTexts || []).map((t) => ({ label: t.label, value: t.text === null ? '(predeterminado)' : t.text.slice(0, 200) }))],
-      execute() {
-        const s = store();
-        const previous = createNew ? undefined : s.projects.find((p) => p.id === s.activeProjectId);
-        // applyExtractedInvoice also rewrites aiSource (notes, consumption provenance): undo must restore it too.
-        const fields = [...PROJECT_SECTIONS, 'aiSource'];
-        const before = previous ? pickFields(previous, fields) : undefined;
-        const projectsBefore = s.projects;
-        s.applyExtractedInvoice(draft, createNew);
-        const after = store();
-        if (after.projects === projectsBefore) throw new Error(after.saveFeedbackMessage || 'No se pudo aplicar el borrador.');
-        const project = after.projects.find((p) => p.id === after.activeProjectId)!;
-        return {
-          targetId: project.id, data: { proposalId: project.id, code: project.client.projectId }, cards: [proposalCard(project)],
-          undo: before
-            ? { before, fields, afterFingerprint: fingerprint(pickFields(project, fields)) }
-            : { op: 'trash', before: {}, afterFingerprint: '' },
-        };
-      },
-    },
-  };
-};
-
 export const PROPOSAL_TOOL_HANDLERS: Record<string, NativeHandler> = {
-  apply_proposal_draft: applyProposalDraft,
   create_proposal: createProposal,
   duplicate_proposal: duplicateProposal,
   open_proposal: openProposal,
