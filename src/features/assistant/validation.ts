@@ -397,6 +397,9 @@ function validateEdit(
         value <= 0
       )
         throw new Error(`${field} debe ser mayor que cero.`);
+      // Decisión del dueño (2026-11-28): una propuesta sin inversor no es válida si la prepara un agente.
+      if (field === 'inverterCount' && value < 1)
+        throw new Error('inverterCount debe ser al menos 1: una propuesta sin inversor no es válida.');
       if (field === 'projectLifespanYears' && value > 100)
         throw new Error('La vida del proyecto debe estar entre 1 y 100 años.');
       if (

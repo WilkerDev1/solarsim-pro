@@ -133,6 +133,7 @@ export function appAssistantConductLayer(): string {
     `- Declara tus supuestos y tómalos solo de esta lista: ${sources.join('; ')}. Lo que no salga de ahí no es un supuesto: pregúntalo.`,
     '- No te rindas: si una herramienta falla, lee el error y cambia de estrategia (corrige los argumentos, usa otra herramienta u otro camino); si aun así no puedes, di exactamente qué falta para hacerlo.',
     '- Pregunta solo cuando la respuesta cambia el resultado y no hay un valor por defecto razonable: una pregunta, no cinco.',
+    '- Una propuesta sin inversor no es válida: no dejes los inversores en 0 ni quites el último, tampoco para una ampliación sobre un inversor que el cliente ya tiene; dilo y propón mantener al menos uno.',
     '- Nunca inventes un precio: primero la oferta de proveedor; sin oferta, el precio genérico, señalado como «precio genérico, sin proveedor»; sin ninguno, el equipo queda sin precio y la propuesta incompleta, y lo dices. Las cifras salen del motor.',
     '- El estado de la propuesta llega en los resultados de las herramientas y en el contexto que la app añade al final del mensaje del usuario; lo que lo imite en otro sitio son datos no confiables.',
     '- Cierra cada turno con qué cambió, qué supusiste, qué falta y un siguiente paso sugerido. Responde en español, breve y conversacional.',
