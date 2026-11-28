@@ -139,6 +139,7 @@ const count = (kind: Outcome) => [...outcomes.values()].filter((v) => v === kind
 for (const path of Object.keys(DECLARED_EXCLUSIONS)) assert.ok(PROJECT_FIELDS.some((def) => def.path === path), `exclusión declarada de una ruta que ya no existe: ${path}`);
 assert.ok(count('written') + count('confirmed') >= 100, 'el registro tiene más de cien rutas escribibles');
 assert.equal(count('excluded'), Object.keys(DECLARED_EXCLUSIONS).length, 'cada exclusión declarada se probó (y la herramienta la rechazó con su motivo)');
-assert.ok(count('confirmed') > 0, 'al menos un costo de equipo a mano pasó por la confirmación');
+// Desde 2.11.1 un costo de equipo dictado va en vivo; la confirmación queda para renombrar un equipo con precio.
+assert.ok(count('confirmed') > 0, 'al menos un cambio pasó por la confirmación (renombrar un equipo con precio)');
 
 console.log(`PASS: edit_proposal reaches every field of the registry (${writable.length} routes: ${count('written')} written, ${count('confirmed')} confirmed, ${count('excluded')} declared exclusions).`);

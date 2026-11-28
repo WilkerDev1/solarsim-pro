@@ -352,7 +352,7 @@ const sample: Record<string, Record<string, unknown>> = {
   get_proposal_state: { proposalId: base.id }, size_system: { proposalId: base.id }, undo_change: { proposalId: base.id },
   edit_proposal: { proposalId: base.id, ops: [{ op: 'set', path: 'rates.targetCoveragePct', valueJson: '95' }] }, create_proposal: {},
   extract_invoice: { fileId: 'x' }, open_proposal: { proposalId: base.id },
-  search_projects: { query: '' }, search_equipment: { query: '' }, get_tariffs: {}, list_supplier_offers: {}, list_document_texts: { proposalId: base.id },
+  duplicate_proposal: { id: base.id }, search_projects: { query: '' }, search_equipment: { query: '' }, get_tariffs: {}, list_supplier_offers: {}, list_document_texts: { proposalId: base.id },
   set_document_texts: { proposalId: base.id, texts: [{ key: 'quote.validityDays', text: '20' }] }, set_document_layout: { proposalId: base.id, showHeadersFooters: true },
   list_proposal_attachments: { proposalId: base.id }, search_clients: { query: '' }, link_proposal_to_client: { proposalId: base.id, clientId: null },
   set_proposal_status: { id: base.id, status: 'Final' }, set_commercial_status: { id: base.id, status: 'approved' },

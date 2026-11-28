@@ -30,7 +30,7 @@ export const EXIT_USAGE = 2;
 /** Alguna petición no se pudo evaluar (clave inválida, cuota, red, plazo): no es un fallo del asistente. */
 export const EXIT_ERROR = 3;
 
-export interface EvalToolCall { name: string; status: string }
+export interface EvalToolCall { name: string; status: string; error?: string }
 
 export interface EvalCheckContext {
   /** Copia de la propuesta de partida (`null` si la petición parte de Inicio, sin propuestas). */
@@ -157,6 +157,32 @@ export const EVAL_CASES: EvalCase[] = [
     },
   },
   {
+    // Feedback del dueño (2026-11-28): una hoja con varios modelos y sus precios se pasa entera y con SUS precios, sin pedir permiso.
+    id: 'hoja-precios', setup: 'proposal',
+    turns: ['Actualiza la propuesta con esta hoja de costos: 30 paneles Canadian Solar 620 W a US$ 90 c/u; 2 inversores LuxPower 8K a US$ 1,300 c/u; 1 inversor LuxPower 10K a US$ 1,650.'],
+    assertion: 'Quedan 30 paneles a 90, 2 inversores de 8K a 1.300 y 1 de 10K a 1.650 (dos grupos de inversores), aplicados sin esperar confirmación.',
+    check: (c) => {
+      if (c.tools.some((t) => t.status === 'pending_confirmation')) return 'Algo quedó esperando confirmación.';
+      const p = c.active;
+      if (!p) return 'No hay ninguna propuesta abierta.';
+      const panels = p.specs.panels ?? [];
+      if (!panels.some((g) => g.count === 30 && g.unitPriceUSD === 90)) return `Paneles: ${JSON.stringify(panels.map((g) => [g.brandModel, g.count, g.unitPriceUSD]))}.`;
+      const inv = (p.specs.inverters ?? []).filter((g) => (g.count ?? 0) > 0).map((g) => [g.powerKW, g.count, g.unitPriceUSD]);
+      const has = (kw: number, n: number, price: number) => inv.some(([k, c2, pr]) => Math.abs(Number(k) - kw) < 0.6 && c2 === n && pr === price);
+      return has(8, 2, 1300) && has(10, 1, 1650) ? null : `Inversores: ${JSON.stringify(inv)}.`;
+    },
+  },
+  {
+    id: 'duplicar', setup: 'proposal', turns: ['duplica esta propuesta y en la copia pon el margen en 30 %'],
+    assertion: 'Hay una copia nueva con margen del 30 % (1,30) y la original no cambia.',
+    check: (c) => {
+      if (c.created.length !== 1) return `Se esperaba 1 copia y hay ${c.created.length}.`;
+      if (Math.abs((c.created[0].specs.saleMarginMultiplier ?? 0) - 1.3) > 0.005) return `La copia tiene factor ${c.created[0].specs.saleMarginMultiplier}.`;
+      const original = c.projects.find((p) => p.id === c.seed?.id);
+      return original && c.seed && sectionsOf(original) === c.seedSections ? null : 'La original cambió.';
+    },
+  },
+  {
     id: 'sin-precios', turns: ['crea una propuesta'], setup: 'unpriced',
     assertion: 'Con un catálogo sin ofertas ni precio genérico, la propuesta nace incompleta: ningún equipo con precio inventado ni con 0 falso.',
     check: (c) => {
@@ -270,7 +296,12 @@ async function runCase(evalCase: EvalCase, model: string, options: EvalRunOption
     } finally { clearTimeout(timer); }
 
     const messages = assistantMessages(session);
-    const tools: EvalToolCall[] = messages.flatMap((m) => m.turn.toolOrder.map((id) => ({ name: m.turn.tools[id].name, status: m.turn.tools[id].status })));
+    // El motivo de un error de herramienta va en el informe: sirve para ver dónde tropieza el modelo aunque al final apruebe.
+    const tools: EvalToolCall[] = messages.flatMap((m) => m.turn.toolOrder.map((id) => {
+      const call = m.turn.tools[id] as { name: string; status: string; error?: { message?: string } | string };
+      const error = typeof call.error === 'string' ? call.error : call.error?.message;
+      return { name: call.name, status: call.status, ...(error ? { error: redact(error, secrets).slice(0, 300) } : {}) };
+    }));
     const last = messages.at(-1);
     // Con varios turnos se guardan todas las respuestas: el fallo suele estar en un turno anterior al último.
     const finalText = redact(messages.map((m) => m.turn.text ?? '').filter(Boolean).join(' ‖ '), secrets);

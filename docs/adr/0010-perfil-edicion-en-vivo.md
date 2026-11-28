@@ -71,3 +71,15 @@ La bandera quedó **apagada** en F3b y F4 (encenderla antes del panel completo e
 - Hasta F4 nada declara el conjunto nuevo al modelo: el asistente flotante de hoy sigue con `propose_project_update` y confirma precios como siempre.
 - Ajustes → Agentes → Asistentes de la aplicación muestra el selector del perfil («Edición en vivo, con deshacer» / «Pedir confirmación para precios») con su ⓘ desde F5b. El resaltado en vivo del cambio (F5a) y la tarjeta de cambio en el panel (F5b) ya están: [docs/QA.md](../QA.md#asistente-panel-completo-f5b).
 - Un plan nuevo que solo cambie una propuesta y tenga deshacer puede pasar `scope: 'proposal'` a `runNativeTool`; nada más cambia de decisión sin pasar por `permissionProfile.ts`.
+
+## Revisión 2026-11-28 (tras usar la 2.11.0)
+
+El dueño probó la 2.11.0 con una propuesta real: el asistente pedía confirmar cada precio de su hoja, no sabía duplicar, perdía equipos de la hoja y respondía con textos largos. Decisiones:
+
+- **Precio dictado en vivo.** Un costo de equipo que dicta el usuario o que figura en su hoja adjunta se aplica al momento, marcado `manual`, con deshacer. El control estricto pasa a ser un perfil más, apagado de fábrica: `confirm-manual-prices` («Confirmar solo precios escritos a mano»). `confirm` sigue confirmando todos los precios.
+- **Renombrar un equipo con precio sigue confirmándose** en todos los perfiles: el costo anterior quedaría con una procedencia falsa (p. ej. «proveedor»). Para otro modelo está `select_equipment`, que trae su precio (`operationsRenamePricedEquipment`).
+- **Prioridad de precios** en la conducta: hoja o usuario → oferta de proveedor → precio genérico (señalado) → sin precio y se pregunta.
+- **Una hoja en un solo cambio.** Elegir el modelo y escribir su costo (o su cantidad) en el mismo lote ya no choca: el campo se escribe dentro de la lista de equipos del lote (`operationsToEdits`), en el orden de las operaciones. Una cantidad de paneles explícita apaga el dimensionado automático.
+- **Duplicar** (`duplicate_proposal`) entra en el conjunto del asistente.
+- **Confirmar con «sí».** Si la última respuesta tiene un cambio pendiente y el usuario responde afirmativamente, la app lo confirma antes de mandar el mensaje al modelo (`chatConfirmation.ts`); lo decide el texto del usuario, nunca el modelo.
+- **Tarjeta compacta y respuestas cortas.** La tarjeta muestra dos filas y la cifra principal; el resto va en «Ver detalle». La conducta pide dos o tres frases sin repetir lo que dice la tarjeta (de ~1.200 a ~340 caracteres de media en la evaluación con el modelo real).

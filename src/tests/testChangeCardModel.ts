@@ -194,4 +194,13 @@ assert.match(appliedHtml, /aria-label="[^"]*cambios/i, 'la tarjeta es una regió
 // Avisos discretos: ni cajas grandes de color ni «warning» ruidoso; el aviso va en un ⓘ o en texto atenuado.
 assert.doesNotMatch(appliedHtml, /bg-(red|amber|yellow|rose)-/, 'sin cajas de color');
 
+// Feedback del dueño (2026-11-28): arriba va lo pedido; el cambio de modo que hace la app sola va en «Se ajustó solo».
+{
+  const view = buildChangeCardView({ status: 'applied', changes: [
+    { path: 'specs.isDetailed', label: 'Modo de equipamiento manual', before: true, after: false, derived: false },
+    { path: 'specs.inverters[0].unitPriceUSD', label: 'Costo unitario del inversor (#1)', before: 2300, after: 2350, derived: false },
+  ] } as never);
+  assert.equal(view.rows[0].path, 'specs.inverters[0].unitPriceUSD', 'la primera fila es la pedida');
+  assert.ok(view.derived?.rows.some((row) => row.path === 'specs.isDetailed'), 'el modo va con lo ajustado solo');
+}
 console.log('PASS: tarjeta de cambio: formateo con unidades, derivados agrupados, resultados antes/después, «—» sin cifras si está incompleta y botones por estado.');
