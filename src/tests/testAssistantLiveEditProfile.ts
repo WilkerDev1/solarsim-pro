@@ -125,24 +125,33 @@ const liveStorage = await executeAssistantToolset({ name: 'edit_proposal', args:
 assert.equal(liveStorage.status, 'applied', JSON.stringify(liveStorage.error));
 assert.equal(projectOf().specs.batteries?.[0].unitPriceUSD, 2100, 'precio de la oferta del proveedor, nunca inventado');
 assert.equal(projectOf().specs.batteries?.[0].priceSource, 'supplier');
-// Un costo de equipo escrito por el modelo (precio «manual», sin oferta ni genérico) NO va en vivo: se confirma, para que
-// ningún precio inventado llegue a la propuesta sin un humano (regla de no inventar precios).
-for (const path of ['specs.panels[0].unitPriceUSD', 'specs.inverters[0].unitPriceUSD']) {
-  const pendingBefore = s().pendingAgentActions.length;
-  const frozenSpecs = JSON.stringify(projectOf().specs);
-  const manual = await executeAssistantToolset({ name: 'edit_proposal', args: { proposalId: base.id, ops: [{ op: 'set', path, valueJson: '0.01' }] } }, ctx('app-assistant'));
-  assert.equal(manual.status, 'pending_confirmation', `${path}: costo manual desde la app, confirmación (${JSON.stringify(manual.error ?? manual.status)})`);
-  assert.equal(JSON.stringify(projectOf().specs), frozenSpecs, 'pendiente: nada escrito');
-  assert.equal(s().pendingAgentActions.length, pendingBefore + 1);
-}
-// Mezclado con un cambio en vivo, el lote entero se confirma.
-const mixedManual = await executeAssistantToolset({ name: 'edit_proposal', args: { proposalId: base.id, ops: [...marginOps, { op: 'set', path: 'specs.panels[0].unitPriceUSD', valueJson: '0.01' }] } }, ctx('app-assistant'));
-assert.equal(mixedManual.status, 'pending_confirmation');
-store.setState({ pendingAgentActions: [] });
 // Deshacer un cambio de precios hecho en vivo es también un cambio dentro de la propuesta: en vivo.
 const undoLive = await executeAssistantToolset({ name: 'undo_change', args: { proposalId: base.id } }, ctx('app-assistant'));
 assert.equal(undoLive.status, 'applied', JSON.stringify(undoLive.error));
 assert.equal(projectOf().specs.hasBattery, false, 'deshecho');
+
+// Decisión del dueño (2026-11-28, 2.11.1): un costo de equipo que dicta el usuario o su hoja va EN VIVO por defecto, con
+// procedencia «manual» y deshacer. El control estricto («Confirmar solo precios escritos a mano», en Ajustes → Agentes) lo
+// devuelve a la confirmación.
+for (const path of ['specs.panels[0].unitPriceUSD', 'specs.inverters[0].unitPriceUSD']) {
+  const manual = await executeAssistantToolset({ name: 'edit_proposal', args: { proposalId: base.id, ops: [{ op: 'set', path, valueJson: '0.01' }] } }, ctx('app-assistant'));
+  assert.equal(manual.status, 'applied', `${path}: costo dictado desde la app, en vivo (${JSON.stringify(manual.error ?? manual.status)})`);
+  assert.equal(s().pendingAgentActions.length, 0);
+}
+assert.equal(projectOf().specs.inverters?.[0].priceSource, 'manual', 'queda marcado como precio manual');
+reset({ ...DEFAULT_AGENT_POLICY, appAssistantProfile: 'confirm-manual-prices' });
+for (const path of ['specs.panels[0].unitPriceUSD', 'specs.inverters[0].unitPriceUSD']) {
+  const pendingBefore = s().pendingAgentActions.length;
+  const frozenSpecs = JSON.stringify(projectOf().specs);
+  const manual = await executeAssistantToolset({ name: 'edit_proposal', args: { proposalId: base.id, ops: [{ op: 'set', path, valueJson: '0.01' }] } }, ctx('app-assistant'));
+  assert.equal(manual.status, 'pending_confirmation', `${path}: con el control estricto, confirmación (${JSON.stringify(manual.error ?? manual.status)})`);
+  assert.equal(JSON.stringify(projectOf().specs), frozenSpecs, 'pendiente: nada escrito');
+  assert.equal(s().pendingAgentActions.length, pendingBefore + 1);
+}
+// Mezclado con un cambio en vivo, el lote entero se confirma (con el control estricto).
+const mixedManual = await executeAssistantToolset({ name: 'edit_proposal', args: { proposalId: base.id, ops: [...marginOps, { op: 'set', path: 'specs.panels[0].unitPriceUSD', valueJson: '0.01' }] } }, ctx('app-assistant'));
+assert.equal(mixedManual.status, 'pending_confirmation');
+store.setState({ pendingAgentActions: [] });
 
 reset();
 const frozen = JSON.stringify(s().projects);

@@ -20,7 +20,7 @@ import { diffProjectFields } from '../../../domain/projectEditTransaction';
 import { engineResults, proposalStateSummary, type ProposalStateSummary } from '../../../domain/proposalSnapshot';
 import { energyCalculationMode } from '../../../../shared/applicationFeatures';
 import { effectiveFeatureSettings } from '../../application/featurePolicy';
-import { operationsSetManualPrice, operationsTouchPricing } from './pricingOps';
+import { operationsRenamePricedEquipment, operationsTouchPricing, operationsWriteEquipmentCost } from './pricingOps';
 import { visibleAssistantProjects } from '../../assistant/tools';
 import { executeAgentTool, runNativeTool } from '../registry';
 import { store, type AgentToolContext, type NativeHandler } from '../nativeTools';
@@ -29,7 +29,7 @@ import type { AgentToolScope } from '../permissionProfile';
 import { appAssistantToolDefinitions } from './definitions';
 
 export { APP_ASSISTANT_TOOLSET, appAssistantToolDefinitions } from './definitions';
-export { operationsSetManualPrice, operationsTouchPricing } from './pricingOps';
+export { operationsRenamePricedEquipment, operationsSetManualPrice, operationsTouchPricing, operationsWriteEquipmentCost } from './pricingOps';
 
 export interface AssistantToolResponse extends Required<Pick<ToolPayload, 'changes' | 'results' | 'warnings'>> {
   status: 'ok' | 'applied' | 'pending_confirmation' | 'error';
@@ -93,7 +93,10 @@ async function runOwn(handler: NativeHandler, definition: AgentToolDefinition, a
   // Dentro de una propuesta y con deshacer: el perfil «edición en vivo» decide (solo para el asistente de la app).
   // Un costo de equipo escrito a mano, o un equipo con precio renombrado o redimensionado, no sale de la transacción: se
   // confirma también en la app (operationsSetManualPrice).
-  const scope: AgentToolScope = (name === 'edit_proposal' && !operationsSetManualPrice(args.ops, proposalOf(name, args))) || (name === 'undo_change' && undoStaysInProposal(args)) ? 'proposal' : 'shared';
+  // Solo con el control estricto de Ajustes → Agentes («confirmar precios escritos a mano»); de fábrica va en vivo.
+  const strictManualPrices = store().agentPolicy.appAssistantProfile === 'confirm-manual-prices';
+  const outsideLiveEdit = name === 'edit_proposal' && ((strictManualPrices && operationsWriteEquipmentCost(args.ops)) || operationsRenamePricedEquipment(args.ops, proposalOf(name, args)));
+  const scope: AgentToolScope = (name === 'edit_proposal' && !outsideLiveEdit) || (name === 'undo_change' && undoStaysInProposal(args)) ? 'proposal' : 'shared';
   let preview: ToolPayload | undefined;
   const capture: NativeHandler = async (a, c) => {
     const result = await handler(a, c);

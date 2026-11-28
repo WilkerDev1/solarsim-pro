@@ -34,7 +34,7 @@ export interface AgentPermissionRequest {
 
 /** ¿Aplica la edición en vivo a esta petición? Solo el asistente de la app, con el perfil, dentro de una propuesta. */
 export function liveEditApplies(policy: AgentPolicy, request: AgentPermissionRequest): boolean {
-  return request.source === 'app-assistant' && policy.appAssistantProfile === 'live-edit' && request.scope === 'proposal' && request.undoable;
+  return request.source === 'app-assistant' && policy.appAssistantProfile !== 'confirm' && request.scope === 'proposal' && request.undoable;
 }
 
 /** La decisión: aplicar ya, encolar para confirmación o rechazar. */

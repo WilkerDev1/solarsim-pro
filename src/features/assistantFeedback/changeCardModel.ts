@@ -224,9 +224,15 @@ function summaryText(status: ChangeCardStatus, total: number, derived: number): 
   return status === 'pending_confirmation' ? `${base}${extra}: no se ha aplicado todavía.` : `${base}${extra}`;
 }
 
+/**
+ * Modos que la app ajusta sola al cambiar precios o equipos (modo Simple, proveedor automático, dimensionado automático): van con
+ * «Se ajustó solo», no arriba, aunque la herramienta los escriba en el mismo lote. Arriba queda lo que se pidió.
+ */
+const AUTOMATIC_MODE_PATHS = new Set(['specs.isDetailed', 'specs.pricingMode', 'specs.autoSupplierPricing', 'specs.autoCalculatePanels']);
+
 export function buildChangeCardView(input: ChangeCardInput): ChangeCardView {
   const meta = HEADLINES[input.status];
-  const all = input.changes.map(rowOf);
+  const all = input.changes.map(rowOf).map((row) => (AUTOMATIC_MODE_PATHS.has(row.path) ? { ...row, derived: true } : row));
   const asked = all.filter((row) => !row.derived);
   const derived = all.filter((row) => row.derived);
   return {

@@ -171,11 +171,26 @@ export function operationsToEdits(project: ProjectSimulation, ops: readonly Prop
     return item;
   };
   const groupsOf = (kind: EquipmentKind) => (specs[LIST_KEY[kind]] ?? []) as { count?: number }[];
+  // Listas de equipos que una operación de equipos ya tocó en este lote. Un `set` posterior sobre esa lista (p. ej. el costo de
+  // la hoja del usuario tras elegir el modelo) se escribe en la copia de trabajo, dentro de la misma lista: la transacción no
+  // admite la lista y uno de sus campos a la vez («se pisan»), y la lista sola lo perdería.
+  const touchedLists = new Set<string>();
+  // Y las que alguna operación de equipos del lote va a tocar, antes o después: un `set` sobre ellas también va a la copia.
+  const KIND_LIST = { panel: 'panels', inverter: 'inverters', battery: 'batteries' } as const;
+  const listsWithEquipmentOps = new Set<string>(ops.flatMap((op) =>
+    op?.op === 'set_storage' && op.enabled ? ['batteries']
+      : (op?.op === 'select_equipment' || op?.op === 'add_equipment' || op?.op === 'remove_equipment') && op.equipment && op.equipment in KIND_LIST ? [KIND_LIST[op.equipment as keyof typeof KIND_LIST]]
+        : []));
+  const touch = (kind: EquipmentKind) => touchedLists.add(LIST_KEY[kind]);
   const setCount = (kind: EquipmentKind, index: number, count: number) => {
     specs = editEquipment(specs, kind, { type: 'update', index, patch: { count } as never });
+    touch(kind);
+    // Una cantidad de paneles explícita manda sobre el dimensionado automático (como elegir paneles en el dock).
+    if (kind === 'panel') specs = { ...specs, autoCalculatePanels: false };
   };
   const select = (kind: EquipmentKind, index: number, item: SolarEquipmentItem) => {
     specs = { ...specs, ...groupSelectPatch(kind, specs, index, item, ctx.genericPriceFor?.(item.id)) } as SystemSpecs;
+    touch(kind);
     if (kind === 'battery') specs = { ...specs, hasBattery: true };
     const warning = priceWarning(item, ctx.genericPriceFor);
     if (warning) warnings.push(warning);
@@ -219,6 +234,24 @@ export function operationsToEdits(project: ProjectSimulation, ops: readonly Prop
         if (op.path === 'monthlyConsumption') takeConsumption(value);
         if (op.path === 'rates.tariffCode') tariffAsk = { at: `${at}.valueJson`, code: value };
         if (op.path === 'rates.distributor') distributorAsk = value;
+        const target = /^specs\.(panels|inverters|batteries)(?:\[(\d+)\]\.(\w+))?$/.exec(op.path);
+        if (target && (touchedLists.has(target[1]) || listsWithEquipmentOps.has(target[1]))) {
+          const kindOf = { panels: 'panel', inverters: 'inverter', batteries: 'battery' } as const;
+          const listKind = kindOf[target[1] as keyof typeof kindOf];
+          touchedLists.add(target[1]);
+          if (!target[2]) { specs = { ...specs, [target[1]]: value } as SystemSpecs; return; }
+          const index = Number(target[2]);
+          if (!groupsOf(listKind)[index]) { fail(`${at}.path`, `No existe el grupo #${index + 1} de ${NOUN[listKind]}.`); return; }
+          const field = target[3];
+          // Un costo escrito a mano, como teclearlo en la fila: marcado `manual`, sin la copia del genérico ni el modo automático.
+          const patch = field === 'unitPriceUSD' && typeof value === 'number'
+            ? { unitPriceUSD: value, priceSource: 'manual', genericPriceInfo: undefined, selectedSupplierInfo: undefined }
+            : { [field]: value };
+          specs = editEquipment(specs, listKind, { type: 'update', index, patch: patch as never });
+          if (field === 'unitPriceUSD') push('specs.autoSupplierPricing', false);
+          if (field === 'count' && listKind === 'panel') specs = { ...specs, autoCalculatePanels: false };
+          return;
+        }
         push(op.path, value);
         return;
       }
@@ -238,6 +271,7 @@ export function operationsToEdits(project: ProjectSimulation, ops: readonly Prop
         const item = op.catalogItemId ? catalogItem(at, op.catalogItemId, kind!) : undefined;
         if (op.catalogItemId && !item) return;
         specs = { ...specs, ...groupAddPatch(kind!, specs, catalog, ctx.now + i, ctx.genericPriceFor) } as SystemSpecs;
+        touch(kind!);
         const index = groupsOf(kind!).length - 1;
         if (item) select(kind!, index, item);
         if (op.count !== undefined) setCount(kind!, index, op.count);
@@ -256,6 +290,7 @@ export function operationsToEdits(project: ProjectSimulation, ops: readonly Prop
           return;
         }
         specs = removed;
+        touch(kind!);
         return;
       }
       case 'set_storage': {

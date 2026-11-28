@@ -27,6 +27,7 @@
 import { useSimulationStore } from '../../../store/useSimulationStore';
 import { DEFAULT_GEMINI_MODEL, FALLBACK_GEMINI_MODEL } from '../../../services/llm/models';
 import { assistantTurnContext } from '../../../../shared/agentTools/rules';
+import { isChatConfirmation } from './chatConfirmation';
 import type { LlmClient, LlmContent, LlmPart, LlmToolDeclaration } from '../../../services/llm/types';
 import { listAssistantToolset, executeAssistantToolset, type AssistantToolResponse } from '../../agentTools/appAssistant/toolset';
 import { appAssistantToolDefinitions } from '../../agentTools/appAssistant/definitions';
@@ -335,7 +336,7 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
   };
 
   /** `fromQueue`: el texto y los archivos salen de la cola, así que el compositor (lo que se escribe ahora) no se toca. */
-  async function runTurn(text: string, files: readonly ChatFile[], fromQueue = false): Promise<void> {
+  async function runTurn(text: string, files: readonly ChatFile[], fromQueue = false, confirmedByUser: readonly string[] = []): Promise<void> {
     const owner = state.owner;
     const myGeneration = generation;
     const turnId = (deps.newTurnId ?? defaultTurnId)();
@@ -390,7 +391,7 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
           { type: 'text', text: text.slice(0, 12000) },
           ...fileParts,
           // Contexto de la app: última parte del mensaje del usuario (después viaja dentro de cada resultado).
-          { type: 'text', text: JSON.stringify({ appContext: liveAppContext() }) },
+          { type: 'text', text: JSON.stringify({ appContext: { ...liveAppContext(), ...(confirmedByUser.length ? { confirmedByUser, note: 'El usuario acaba de confirmar esos cambios pendientes con este mensaje y la app ya los aplicó: no los repitas.' } : {}) } }) },
         ],
       };
 
@@ -511,6 +512,19 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
     }
   }
 
+  /** Confirma los cambios aún pendientes de la ÚLTIMA respuesta del asistente; devuelve los títulos de los aplicados. */
+  function confirmLatestPending(): string[] {
+    const last = [...state.messages].reverse().find((m): m is SessionAssistantMessage => m.role === 'assistant');
+    const applied: string[] = [];
+    for (const pending of last?.turn.pendingConfirmations ?? []) {
+      if (last?.resolutions?.[pending.actionId]) continue;
+      const action = store().pendingAgentActions.find((a) => a.id === pending.actionId);
+      if (!action || action.status !== 'pending' || Date.parse(action.expiresAt) < Date.now()) continue;
+      if (session.confirmPending(pending.actionId).success) applied.push(action.title);
+    }
+    return applied;
+  }
+
   const session: AssistantSession = {
     getState: () => state,
     subscribe(listener) {
@@ -539,8 +553,11 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
       const myGeneration = generation;
       let next: QueuedMessage = { text, files: [...state.files] };
       let fromQueue = false;
+      // Un «sí» a lo que espera confirmación en la última respuesta equivale a pulsar «Confirmar» (lo decide el texto del usuario).
+      let confirmed = isChatConfirmation(text) ? confirmLatestPending() : [];
       for (;;) {
-        await runTurn(next.text, next.files, fromQueue);
+        await runTurn(next.text, next.files, fromQueue, confirmed);
+        confirmed = [];
         if (myGeneration !== generation) return;
         const queued = state.queued;
         if (!queued) { if (state.busy && !controller) set({ busy: false }); return; }
