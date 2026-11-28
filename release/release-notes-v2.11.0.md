@@ -1,16 +1,3 @@
-<!--
-BORRADOR de las notas de la 2.11.0 (F7a). No es la nota de la versión: el release la escribe el mantenedor al cerrar F6 y F7b, copiando
-este texto a `release/release-notes-v2.11.0.md` (el nombre que lee `scripts/release.ts` y `release.yml`) y borrando este comentario.
-Antes de publicar, confirmar contra el código lo que sigue y decidir lo pendiente:
-  - El modal antiguo del asistente de propuestas desaparece en F6: confirmar que ya no existe en la versión que se publica.
-  - Margen bruto objetivo: las instalaciones que ya existen conservan guardado 28 % (no se migra). Decisión del dueño: ¿migrar a 40 %? La
-    sección «Lo que cambia para quien ya tiene propuestas» cambia según lo que se decida (ADR 0009).
-  - Propuestas que pasarán a «Incompleta»: correr `scripts/qa/countIncompleteProposals.ts` con un respaldo real y poner aquí la cifra y,
-    si el dueño relaja la regla del 0 heredado o del inversor con cantidad 0, quitar o ajustar el párrafo correspondiente.
-  - Despliegue: la 2.11.0 es solo de cliente (docs/AGENT_CONTRACT_FREEZE.md). Si F7b o el dueño tocan `shared/`, la API o el MCP remoto,
-    esa sección deja de valer.
-No cambiar versiones ni CHANGELOG desde este borrador.
--->
 # SolarSim Pro 2.11.0
 
 Versión del asistente único. Antes había dos asistentes de IA, uno que creaba propuestas y otro que conversaba. Ahora hay uno solo: el botón **«Asistente»**, que está en todas las vistas, crea propuestas, las edita en vivo y deshace lo que hizo.
@@ -42,6 +29,8 @@ Versión del asistente único. Antes había dos asistentes de IA, uno que creaba
 - Si no hay ni oferta ni precio genérico, el equipo queda **sin precio** y la propuesta queda **«Incompleta»**: en lugar de ceros o cifras inventadas se ve «—» y «Resultados pendientes» con lo que falta, y el asistente te lo dice cuando le preguntas «¿cuánto cuesta?». Una propuesta incompleta no se exporta a PDF, no se comparte ni se convierte en cotización hasta completarla (el motivo aparece en un ⓘ). Con el costo puesto, todo vuelve a la normalidad.
 - Un costo de **0 escrito a propósito** (el cliente aporta el equipo, una cortesía) es un precio válido: se escribe en el dock o se confirma en la tarjeta.
 
+- **Siempre con inversor.** El asistente y los agentes externos no pueden dejar una propuesta sin inversor (tampoco como «ampliación» sobre uno que el cliente ya tiene): lo rechazan y lo dicen.
+
 ## Lo que cambia para quien ya tiene propuestas
 
 - **Algunas propuestas guardadas pueden pasar a «Incompleta»** al actualizar, si les falta un mínimo para calcular (consumo, panel o inversor, precio de la energía o el precio de un equipo). Es lo esperable con un equipo guardado con costo 0 sin haberlo confirmado a mano, por ejemplo desde un catálogo sin precios. No se pierde nada: se ve «Incompleta» en el listado, con el motivo, y basta escribir el dato que falta (o, si el 0 era a propósito, borrar el campo y escribir 0 de nuevo). Las propuestas ya aprobadas o rechazadas siguen sumando en los totales de ventas.
@@ -49,7 +38,7 @@ Versión del asistente único. Antes había dos asistentes de IA, uno que creaba
 
 ## Para quien usa agentes externos
 
-- Sin cambios: Claude Code, Codex, Claude Desktop, ChatGPT y Claude.ai conectados por el MCP local o el remoto ven exactamente las mismas herramientas e instrucciones que antes.
+- Las mismas herramientas e instrucciones que antes, con una regla más: `propose_project_update` rechaza `inverterCount` menor que 1..
 
 ## Despliegue
 
