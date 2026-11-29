@@ -42,13 +42,31 @@ function groupHasPrice(project: PricedGroups | undefined, list: string, index: n
   if (!group) return true;
   return typeof group.unitPriceUSD === 'number';
 }
-export function operationsSetManualPrice(ops: unknown, project?: PricedGroups): boolean {
+/** Un costo de equipo escrito a mano (el que dicta el usuario o su hoja). Confirmación solo con el control estricto. */
+export function operationsWriteEquipmentCost(ops: unknown): boolean {
   if (!Array.isArray(ops)) return false;
   return ops.some((op: ProposalOperation) => {
     if (op?.op !== 'set' || typeof op.path !== 'string') return false;
     const pattern = fieldPattern(op.path);
-    if (MANUAL_EQUIPMENT_PRICE.test(pattern) || pattern === 'specs.batteryCostUSD') return true;
+    return MANUAL_EQUIPMENT_PRICE.test(pattern) || pattern === 'specs.batteryCostUSD';
+  });
+}
+
+/**
+ * Cambiar el modelo o la magnitud de un equipo que ya tiene precio: el costo de antes se quedaría marcado con su procedencia
+ * (p. ej. «proveedor») sin serlo. Se confirma siempre, también de fábrica: para otro modelo está `select_equipment`, que trae
+ * su propio precio.
+ */
+export function operationsRenamePricedEquipment(ops: unknown, project?: PricedGroups): boolean {
+  if (!Array.isArray(ops)) return false;
+  return ops.some((op: ProposalOperation) => {
+    if (op?.op !== 'set' || typeof op.path !== 'string') return false;
     const identity = EQUIPMENT_IDENTITY.exec(op.path);
     return !!identity && groupHasPrice(project, identity[1], Number(identity[2]));
   });
+}
+
+/** Cualquiera de los dos (lo que se confirmaba antes de 2.11.1 en todos los perfiles). */
+export function operationsSetManualPrice(ops: unknown, project?: PricedGroups): boolean {
+  return operationsWriteEquipmentCost(ops) || operationsRenamePricedEquipment(ops, project);
 }

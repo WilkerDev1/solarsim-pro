@@ -37,6 +37,11 @@ useSimulationStore.setState({
     lastSyncTimestamp: null,
   },
 });
+// ?estricto: el control estricto de precios (confirmar los escritos a mano), para ver la tarjeta pendiente y el «sí» por chat.
+if (new URLSearchParams(location.search).has('estricto')) {
+  const state = useSimulationStore.getState();
+  useSimulationStore.setState({ agentPolicy: { ...state.agentPolicy, appAssistantProfile: 'confirm-manual-prices' } });
+}
 if (new URLSearchParams(location.search).has('assets')) {
   const server = `${location.origin}/scripts/qa/fixtures/assets`;
   const state = useSimulationStore.getState();
@@ -87,7 +92,9 @@ function reply(request: LlmRequest): LlmResponse {
   if (fr && fr.type === 'functionResponse') {
     const status = String(fr.response.status);
     const text = status === 'pending_confirmation'
-      ? 'Preparé el cambio. Confírmalo en la tarjeta para aplicarlo.'
+      ? 'Espera tu confirmación: pulsa Confirmar o responde «sí».'
+      : fr.name === 'edit_proposal' && status === 'applied' && /precio|hoja/i.test(lastUserText(request.contents))
+        ? 'Listo: inversor a US$ 2,350 según tu hoja.'
       : fr.name === 'create_proposal' && status === 'applied'
         ? 'Listo: **creé la propuesta** y la abrí en el simulador. Supuse 1.000 kWh/mes estimados; con una factura ajusto el consumo real.'
         : status === 'applied'
@@ -99,7 +106,11 @@ function reply(request: LlmRequest): LlmResponse {
   } else {
     const text = lastUserText(request.contents);
     const active = useSimulationStore.getState().activeProjectId || id;
-    const call = /crea/i.test(text)
+    const call = /precio|hoja/i.test(text)
+      ? { id: 'qa-price', name: 'edit_proposal', args: { proposalId: active, title: 'Precio del inversor según la hoja', ops: [{ op: 'set', path: 'specs.inverters[0].unitPriceUSD', valueJson: '2350' }] } }
+      : /^(s[ií]|ok|dale)\b/i.test(text.trim())
+        ? { id: 'qa-state', name: 'get_proposal_state', args: { proposalId: active } }
+      : /crea/i.test(text)
       ? { id: 'qa-create', name: 'create_proposal', args: {} }
       : /90/.test(text)
         ? { id: 'qa-edit', name: 'edit_proposal', args: { proposalId: active, title: 'Cobertura objetivo de 90%', ops: [{ op: 'set', path: 'rates.targetCoveragePct', valueJson: '90' }] } }

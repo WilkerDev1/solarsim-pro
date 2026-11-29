@@ -25,6 +25,7 @@ import { closedTurnProblems } from '../features/assistant/session/agentLoop';
 import { createAssistantSession, type AssistantSession, type SessionMessage } from '../features/assistant/session/assistantSession';
 import { assistantComposerState } from '../features/assistant/assistantScope';
 import { normalizeInvoiceExtraction } from '../features/assistant/session/invoiceExtraction';
+import { isChatConfirmation } from '../features/assistant/session/chatConfirmation';
 import type { ProjectSimulation } from '../types';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -285,6 +286,30 @@ reset();
   const repeated = normalizeInvoiceExtraction({ readings: [...Array.from({ length: 12 }, (_, i) => ({ month: i + 1, year: 2025, kWh: 1 })), { month: 3, year: 2026, kWh: 99 }], issues: [] });
   assert.equal(repeated.monthlyConsumptionKWh?.[2], 99, 'el mes más reciente manda');
   assert.ok(normalizeInvoiceExtraction({ issues: [] }).issues?.some((i) => /consumo/.test(i)), 'sin consumo, se dice');
+}
+
+// ── 3b. Responder «sí» confirma lo pendiente, como pulsar «Confirmar» (feedback del dueño, 2026-11-28) ──────────────────────
+assert.ok(['sí', 'Si, hazlo', 'ok', 'dale', 'confirmo', 'si aisgnale ese precio, porque no lo agregaste?'].every(isChatConfirmation));
+assert.ok(['si puedes ponle baterías', 'no', 'sí pero no todavía', 'cuánto cuesta', 'si no hay precio usa el genérico', ''].every((t) => !isChatConfirmation(t)));
+reset({ agentPolicy: { ...DEFAULT_AGENT_POLICY, appAssistantProfile: 'confirm' } });
+{
+  const llm = new ScriptedLlm([
+    { functionCalls: [{ id: 'bat', name: 'edit_proposal', args: { proposalId: base.id, title: 'Ponle baterías', ops: [{ op: 'set_storage', enabled: true }] } }] },
+    { text: 'Preparé las baterías: confirma con el botón o responde «sí».' },
+    (call) => {
+      const context = JSON.parse((lastUserParts(call).at(-1) as { text: string }).text).appContext;
+      assert.equal(context.confirmedByUser.length, 1, 'el modelo sabe que el usuario lo confirmó y la app lo aplicó');
+      return { text: 'Listo, baterías aplicadas.' };
+    },
+  ]);
+  const session = newSession(llm);
+  await session.send('Ponle baterías a la propuesta');
+  const pending = lastAssistant(session).turn.summary?.pendingConfirmations ?? [];
+  assert.equal(pending.length, 1);
+  assert.equal(s().projects.find((p) => p.id === base.id)!.specs.hasBattery, false);
+  await session.send('sí');
+  assert.equal(s().projects.find((p) => p.id === base.id)!.specs.hasBattery, true, '«sí» aplica el cambio pendiente');
+  assertHistoryClosed(session, 'sí por chat');
 }
 
 // ── 4. Una confirmación pendiente no bloquea el panel: el turno termina y la tarjeta queda para confirmar o rechazar ───────

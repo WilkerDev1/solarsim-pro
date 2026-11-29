@@ -10,11 +10,12 @@ export interface AgentSourcePolicy {
 }
 /**
  * Perfil del asistente de la app (F3b, ADR 0010). `live-edit`: lo que ocurre dentro de una propuesta (campos, equipos,
- * precios, margen, descuentos y extras) se aplica al momento con diff y deshacer; `confirm`: los precios piden confirmación
- * como antes. Solo lo lee la fuente `app-assistant`; los agentes externos nunca lo heredan.
+ * precios, margen, descuentos y extras, también un costo de equipo dictado por el usuario o su hoja) se aplica al momento
+ * con diff y deshacer; `confirm-manual-prices` (el control estricto, apagado de fábrica desde 2.11.1): igual, salvo que un
+ * costo de equipo escrito a mano espera confirmación; `confirm`: todos los precios piden confirmación. Solo lo lee la fuente `app-assistant`; los agentes externos nunca lo heredan.
  * Lo decide `decideAgentToolPermission` (src/features/agentTools/permissionProfile.ts).
  */
-export type AppAssistantProfile = 'live-edit' | 'confirm';
+export type AppAssistantProfile = 'live-edit' | 'confirm-manual-prices' | 'confirm';
 
 /** `internal` = in-app assistants; `external` = agents connected through the local MCP server. */
 export interface AgentPolicy {
@@ -39,7 +40,7 @@ export function normalizeAgentPolicy(value: Partial<AgentPolicy> | undefined): A
   return {
     internal: one(value?.internal, DEFAULT_AGENT_POLICY.internal), external: one(value?.external, DEFAULT_AGENT_POLICY.external),
     // Lo guardado antes de F3b no tiene el campo: edición en vivo (decisión nº 4); solo `confirm` explícito la apaga.
-    appAssistantProfile: value?.appAssistantProfile === 'confirm' ? 'confirm' : 'live-edit',
+    appAssistantProfile: value?.appAssistantProfile === 'confirm' || value?.appAssistantProfile === 'confirm-manual-prices' ? value.appAssistantProfile : 'live-edit',
   };
 }
 

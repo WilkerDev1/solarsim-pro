@@ -46,6 +46,22 @@ const GOOD: Record<string, ScriptedStep[]> = {
   ],
   'sin-precios': [call('create_proposal', {}), said('Creada, pero falta el precio de los equipos: está incompleta.')],
   'falla-no-bloquea': [call('edit_proposal', { proposalId: 'zzz-no-existe', title: 'Margen', ops: [{ op: 'set_margin_pct', pct: 30 }] }), said('No encontré esa propuesta; no cambié nada.')],
+  'hoja-precios': [
+    edit('Hoja de costos', [
+      { op: 'select_equipment', equipment: 'panel', catalogItemId: 'eq-mod-cs-620', count: 30 },
+      { op: 'set', path: 'specs.panels[0].unitPriceUSD', valueJson: '90' },
+      { op: 'select_equipment', equipment: 'inverter', catalogItemId: 'eq-inv-luxpower-8k', count: 2 },
+      { op: 'set', path: 'specs.inverters[0].unitPriceUSD', valueJson: '1300' },
+      { op: 'add_equipment', equipment: 'inverter', catalogItemId: 'eq-inv-luxpower-10k', count: 1 },
+      { op: 'set', path: 'specs.inverters[1].unitPriceUSD', valueJson: '1650' },
+    ]),
+    said('Hoja aplicada con tus precios.'),
+  ],
+  'duplicar': [
+    call('duplicate_proposal', () => ({ id: proposal() })),
+    (c) => ({ functionCalls: [{ id: 'g2', name: 'edit_proposal', args: { proposalId: frOf(c).response.data.proposalId, title: 'Margen', ops: [{ op: 'set_margin_pct', pct: 30 }] } }] }),
+    said('Copia creada con margen del 30 %.'),
+  ],
   'dos-cambios': [
     edit('Cobertura y baterías', [{ op: 'set', path: 'rates.targetCoveragePct', valueJson: '80' }, { op: 'set_storage', enabled: true }]), said('Cobertura al 80 % y con baterías.'),
   ],

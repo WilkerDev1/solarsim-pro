@@ -62,16 +62,17 @@ export const AgentPermissionsPanel: React.FC = () => {
                     Cambios dentro de una propuesta (asistente general)
                     <InfoTip
                       label="Qué cambia el perfil"
-                      text={'Edición en vivo: precios, margen, extras y descuentos de la propuesta se aplican al momento, con el antes y después y deshacer.\nPedir confirmación: esos cambios esperan a que los confirmes en la tarjeta.\nEn los dos casos, lo compartido (catálogo, ofertas, estados, papelera y borrados) se confirma, salvo que en «Cambios sensibles» elijas «Aplicar sin preguntar (bypass)», el modo sin confirmación; lo que no se puede deshacer se confirma siempre. Este perfil no cambia lo que piden los agentes externos.'}
+                      text={'Edición en vivo: precios, margen, extras y descuentos de la propuesta se aplican al momento, con el antes y después y deshacer; también el costo de un equipo que tú dictas o que viene en tu hoja.\nConfirmar solo precios escritos a mano: igual, pero un costo de equipo que no sale del catálogo espera tu confirmación.\nPedir confirmación para todos los precios: esos cambios esperan a que los confirmes en la tarjeta o respondas «sí».\nEn todos los casos, lo compartido (catálogo, ofertas, estados, papelera y borrados) se confirma, salvo que en «Cambios sensibles» elijas «Aplicar sin preguntar (bypass)», el modo sin confirmación; lo que no se puede deshacer se confirma siempre. Este perfil no cambia lo que piden los agentes externos.'}
                     />
                   </span>
                   <select
                     value={policy.appAssistantProfile}
-                    onChange={(e) => setAgentPolicy({ appAssistantProfile: e.target.value === 'confirm' ? 'confirm' : 'live-edit' })}
+                    onChange={(e) => setAgentPolicy({ appAssistantProfile: e.target.value === 'confirm' || e.target.value === 'confirm-manual-prices' ? e.target.value : 'live-edit' })}
                     className="mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-200"
                   >
                     <option value="live-edit">Edición en vivo, con deshacer</option>
-                    <option value="confirm">Pedir confirmación para precios</option>
+                    <option value="confirm-manual-prices">Confirmar solo precios escritos a mano</option>
+                    <option value="confirm">Pedir confirmación para todos los precios</option>
                   </select>
                 </label>
               )}

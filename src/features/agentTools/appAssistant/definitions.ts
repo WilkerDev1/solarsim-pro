@@ -21,7 +21,7 @@ const DISTRIBUTORS = ['EDEESTE', 'EDESUR', 'EDENORTE', 'CEPM'];
 const id = (description: string): JsonSchema => ({ type: 'string', minLength: 1, maxLength: 128, description });
 const object = (properties: Record<string, JsonSchema>, required: string[] = []): JsonSchema => ({ type: 'object', properties, required, additionalProperties: false });
 const proposalId = id('ID de la propuesta (search_projects). No hace falta que esté abierta.');
-const PRICE_RULE = 'Nunca inventes precios: elegir del catálogo toma la oferta de proveedor; sin oferta, el precio genérico, que se avisa como «precio genérico, sin proveedor»; sin ninguno, el equipo queda sin precio y la propuesta incompleta.';
+const PRICE_RULE = 'Nunca inventes precios. Un precio que el usuario dicta o que figura en su hoja adjunta no es inventado: escríbelo con set en el costo unitario del equipo. Sin ese dato, elegir del catálogo toma la oferta de proveedor; sin oferta, el precio genérico, que se avisa como «precio genérico, sin proveedor»; sin ninguno, el equipo queda sin precio y la propuesta incompleta.';
 const RESULT_SHAPE = 'Devuelve cambios (ruta, etiqueta, antes, después, derivado), resultados del motor antes y después (o los motivos si está incompleta: nunca cifras), avisos y el resumen actualizado de la propuesta.';
 
 const OPERATION_HELP = [
@@ -142,7 +142,7 @@ export const APP_ASSISTANT_OWN_TOOLS: readonly AgentToolDefinition[] = [
  */
 export const APP_ASSISTANT_TOOLSET = [
   'get_proposal_state', 'create_proposal', 'extract_invoice', 'size_system', 'edit_proposal', 'undo_change', 'open_proposal',
-  'search_projects', 'search_equipment', 'get_tariffs', 'list_supplier_offers',
+  'duplicate_proposal', 'search_projects', 'search_equipment', 'get_tariffs', 'list_supplier_offers',
   'list_document_texts', 'set_document_texts', 'set_document_layout', 'list_proposal_attachments',
   'search_clients', 'link_proposal_to_client', 'set_proposal_status', 'set_commercial_status',
 ] as const;

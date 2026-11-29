@@ -113,10 +113,11 @@ assert.match(conduct, /valores por defecto/i, 'crea sin datos con los valores po
 assert.match(conduct, /nunca inventes (un )?precio/i, 'nunca inventa precios');
 assert.match(conduct, /precio genérico, sin proveedor/, 'el genérico se señala como tal (mismas palabras que la capa 1)');
 assert.match(conduct, /español/i);
-assert.match(conduct, /breve/i);
-assert.match(conduct, /qué cambió, qué supusiste, qué falta/i, 'cierra el turno con su resumen');
+assert.match(conduct, /dos o tres frases/i, 'respuestas cortas: el panel es pequeño (feedback del dueño, 2026-11-28)');
+assert.match(conduct, /la tarjeta ya muestra los cambios/i, 'no repite lo que ya dice la tarjeta');
 assert.match(conduct, /una pregunta/i, 'pregunta solo una cosa y solo si hace falta');
 // Evaluación con el modelo real (2026-11-28): a veces consultaba y dimensionaba, y cerraba el turno sin aplicar el cambio pedido.
+assert.match(conduct, /escribe ese valor aunque el resultado actual ya lo cumpla/i, 'un valor pedido se escribe aunque la cifra ya lo cumpla (evaluación real: «ya supera el 90 %»)');
 assert.match(conduct, /no termina hasta aplicarlo/i, 'un cambio pedido se aplica en el mismo turno');
 assert.match(conduct, /consultar o dimensionar es solo el paso previo/i, 'consultar no es la respuesta a un cambio');
 assert.match(conduct, /nunca digas que algo cambió sin un resultado aplicado/i, 'no da por hecho un cambio sin resultado');
