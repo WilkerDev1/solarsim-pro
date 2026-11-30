@@ -8,11 +8,13 @@ import { newDocumentCompany } from './issuer';
 import { createAndOpenQuotation } from './newQuotation';
 import { convertProposalToQuotation, type ConversionBlocks, type OmittedDocument, type ProposalSourceContext } from './proposalSource';
 
-type ContextState = Pick<SimulationStore, 'clients' | 'companies' | 'activeCompanyId' | 'defaultSimulationSettings' | 'syncSettings' | 'localUserProfile'>;
+type ContextState = Pick<SimulationStore, 'clients' | 'companies' | 'activeCompanyId' | 'defaultSimulationSettings' | 'syncSettings' | 'localUserProfile'>
+  & Partial<Pick<SimulationStore, 'equipmentCatalog'>>;
 
 /**
  * Contexto de la conversión desde el store: clientes del directorio, membrete (el de la propuesta, si no el de las
- * propuestas nuevas), tasa de las cotizaciones nuevas (la misma que usa `createQuotationRecord`) y vendedor por defecto.
+ * propuestas nuevas), tasa de las cotizaciones nuevas (la misma que usa `createQuotationRecord`), vendedor por defecto y
+ * catálogo de equipos (para enlazar cada equipo de la propuesta a su ficha del catálogo).
  */
 export function proposalConversionContext(
   state: ContextState, companyProfileId: string | undefined, today = localIsoDate(), calculationMode?: EnergyCalculationMode,
@@ -24,6 +26,7 @@ export function proposalConversionContext(
     company: (companyProfileId && state.companies.find((c) => c.id === companyProfileId)) || newDocumentCompany(state),
     defaultExchangeRate: assumptionFields(undefined, state.defaultSimulationSettings).specs.dopExchangeRate,
     defaultSeller: user ? user.name : state.localUserProfile?.name ?? '',
+    catalogItems: state.equipmentCatalog ?? [],
     ...(calculationMode ? { calculationMode } : {}),
   };
 }
