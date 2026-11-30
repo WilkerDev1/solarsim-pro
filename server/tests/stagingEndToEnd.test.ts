@@ -389,8 +389,13 @@ test("Staging E2E: Demostración rigurosa del recorrido autenticado de 10 pasos"
     );
     assert.match(
       stateAfterInvalidation.syncFeedbackMessage || "",
-      /expiró o fue revocada/i,
+      /sesión expiró por seguridad/i,
       "Paso 2: Debe mostrar mensaje claro de reautenticación",
+    );
+    assert.equal(
+      stateAfterInvalidation.reauthPrompt.open,
+      true,
+      "Paso 2: Debe abrir el diálogo de reautenticación",
     );
     assert.ok(
       stateAfterInvalidation.sessionGeneration > 1,
