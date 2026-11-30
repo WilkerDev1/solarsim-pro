@@ -32,6 +32,8 @@ import { getProjectBatteries, getProjectInverters, getProjectPanels } from '../.
 import { formatProposalDate, getProposalDateInputValue } from '../../utils/formatDateUtils';
 import { cleanInstallationDesc } from '../../utils/installationDescription';
 import { annexAssetId } from '../../services/proposalAttachmentResolver';
+import type { SolarEquipmentItem } from '../../types/equipment';
+import { catalogItemDescription } from './catalogLine';
 import { LOGO_REJECTED, issuerFromCompany } from './issuer';
 
 /** Los cinco bloques del diálogo «Crear cotización desde una propuesta». */
@@ -42,7 +44,7 @@ export const ALL_CONVERSION_BLOCKS: Readonly<ConversionBlocks> = { client: true,
 
 export const CONVERSION_BLOCKS: readonly { id: ConversionBlock; label: string; description: string }[] = [
   { id: 'client', label: 'Cliente enlazado', description: 'El mismo cliente del directorio y los datos impresos de la propuesta' },
-  { id: 'items', label: 'Equipos y materiales', description: 'Paneles, inversores, baterías e ítems extra con sus precios, descuentos e ITBIS' },
+  { id: 'items', label: 'Equipos y materiales', description: 'Paneles, inversores y baterías como ítems con su precio (enlazados al catálogo si están en él), la instalación por el resto, ítems extra, descuentos e ITBIS' },
   { id: 'documents', label: 'Documentos', description: 'Fichas técnicas de los equipos y anexos de la propuesta, como «Archivo aparte en el correo»' },
   { id: 'currency', label: 'Moneda y tasa', description: 'La moneda de la propuesta (US$) y su tasa del dólar; si no, pesos con la tasa de las cotizaciones nuevas' },
   { id: 'conditions', label: 'Condiciones y vigencia', description: 'Forma de pago, garantías, servicios incluidos y fecha de validez' },
@@ -60,7 +62,14 @@ export interface ProposalSourceContext {
   /** Vendedor si la propuesta no tiene responsable comercial. */
   defaultSeller: string;
   calculationMode?: EnergyCalculationMode;
+  /**
+   * Catálogo de equipos: un equipo de la propuesta cuyo `catalogItemId` sigue aquí pasa como ítem del catálogo (enlazado,
+   * con su nombre del catálogo); si no, como ítem libre. Sin catálogo, ningún enlace.
+   */
+  catalogItems?: readonly CatalogEquipment[];
 }
+
+type CatalogEquipment = Pick<SolarEquipmentItem, 'id' | 'displayName' | 'brand' | 'modelSeries'>;
 
 export interface OmittedDocument { id: string; title: string; reason: string }
 
@@ -89,6 +98,8 @@ export interface ProposalSourceBuild {
 }
 
 const DEFAULT_UNIT = 'UD';
+/** Parte con ITBIS de la instalación (exoneración apagada o extras gravados ocultos), aparte de la instalación sin ITBIS. */
+export const TAXABLE_INSTALLATION = 'Instalación y accesorios (parte con ITBIS)';
 const EMPTY_CLIENT = { name: '', attention: '', taxId: '', phone: '', email: '', address: '' };
 const IMAGE_DATA_URL = /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
 const ASSET_ID = /^[A-Za-z0-9:_-]+$/;
@@ -212,6 +223,73 @@ function includedDiscountNote(shares: readonly DiscountShare[], currency: Quotat
   return clip(`Incluye ${shares.length} descuentos por ${minus(total)}`, max);
 }
 
+interface EquipmentBudget {
+  /** Importe sin ITBIS del sistema antes del descuento (equipos sin ITBIS + instalación sin ITBIS). */
+  exemptBudgetCents: number;
+  /** Base gravada del sistema (baterías gravadas + instalación con ITBIS). */
+  taxableBudgetCents: number;
+  /** ITBIS del sistema no exonerado: las baterías van gravadas (a costo × margen) en vez de exentas. */
+  systemTaxed: boolean;
+  cents: (usd: number) => number;
+  catalog: readonly CatalogEquipment[];
+  /** Margen si el motor no da uno (datos raros). */
+  fallbackMargin: number;
+}
+
+/**
+ * Equipos de la propuesta como ítems con precio, y lo que queda para la instalación. Precio unitario de venta = costo
+ * unitario × margen efectivo del motor (`costMatrix.saleMarginMultiplier`: el de la propuesta en la matriz de costos o
+ * con precio manual, el implícito del precio por Wp, o el de la propuesta con el excedente a la mano de obra), como las
+ * filas de la matriz: la batería lleva además el ITBIS de su costo si el del sistema está exonerado (el motor lo vende
+ * dentro del precio) y, si no, va gravada a costo × margen (su ITBIS es el que cobra la propuesta). Paneles e
+ * inversores, sin ITBIS (`equipmentTypeCarriesItbis`). Si el presupuesto no alcanza (precio manual o por Wp bajo), los
+ * equipos se rebajan en proporción (`scaled`). La instalación es exactamente el resto de cada presupuesto, así que el
+ * total cuadra al centavo.
+ */
+function proposalEquipmentLines(project: ProjectSimulation, summary: FinancialSummaryResult, budget: EquipmentBudget): {
+  lines: QuotationLine[]; installationExemptCents: number; installationTaxableCents: number; scaled: boolean;
+} {
+  const engineMargin = summary.costMatrix?.saleMarginMultiplier;
+  const margin = Number.isFinite(engineMargin) && engineMargin > 0 ? engineMargin : budget.fallbackMargin;
+  const groups: { line: QuotationLine; wantCents: number }[] = [];
+  const add = (fallbackName: string, item: { brandModel?: string; unitPriceUSD?: number; catalogItemId?: string }, quantity: number, factor: number, taxable: boolean) => {
+    if (!Number.isFinite(quantity) || quantity <= 0 || quantity > QUOTATION_LIMITS.maxQuantity) return;
+    const unitUSD = Number.isFinite(item.unitPriceUSD) && (item.unitPriceUSD ?? 0) > 0 ? item.unitPriceUSD! : 0;
+    const raw = budget.cents(unitUSD * factor * margin);
+    const unitPriceCents = Number.isFinite(raw) ? Math.min(Math.max(0, raw), QUOTATION_LIMITS.maxUnitPriceCents) : 0;
+    const catalogItem = item.catalogItemId ? budget.catalog.find((c) => c.id === item.catalogItemId) : undefined;
+    const description = (catalogItem && catalogItemDescription(catalogItem)) || clip(item.brandModel || fallbackName, QUOTATION_LIMITS.lineDescription);
+    const line: QuotationLine = {
+      id: `eq-${groups.length}`, kind: 'item', description, quantity, unit: DEFAULT_UNIT, unitPriceCents, discountPct: 0, taxable,
+      ...(catalogItem && catalogItem.id.length <= QUOTATION_LIMITS.id ? { catalogItemId: catalogItem.id } : {}),
+    };
+    groups.push({ line, wantCents: lineGrossCents(line) });
+  };
+  for (const panel of getProjectPanels(project.specs)) add(`Módulos Monocristalinos Tier-1 (${panel.powerW}W)`, panel, panel.count || 0, 1, false);
+  for (const inverter of getProjectInverters(project.specs)) add('Inversor Solar On-Grid / Híbrido', inverter, inverter.count ?? 1, 1, false);
+  if (project.specs.hasBattery) {
+    for (const battery of getProjectBatteries(project.specs)) {
+      add('Banco de Baterías de Litio', battery, battery.count ?? 1, budget.systemTaxed ? 1 : 1 + ITBIS_RATE, budget.systemTaxed);
+    }
+  }
+  let scaled = false;
+  // Cada grupo dentro de su presupuesto: si no alcanza, el presupuesto repartido por el mayor resto y redondeado hacia
+  // abajo a un precio unitario en centavos (los centavos que sobran quedan en la instalación).
+  const fit = (taxable: boolean, available: number): number => {
+    const own = groups.filter((g) => g.line.taxable === taxable);
+    const want = own.reduce((sum, g) => sum + g.wantCents, 0);
+    if (want > available) {
+      scaled = true;
+      const shares = apportion(available, own.map((g) => g.wantCents));
+      own.forEach((g, i) => { g.line = { ...g.line, unitPriceCents: Math.floor(shares[i] / g.line.quantity) }; });
+    }
+    return available - own.reduce((sum, g) => sum + lineGrossCents(g.line), 0);
+  };
+  const installationExemptCents = fit(false, budget.exemptBudgetCents);
+  const installationTaxableCents = fit(true, budget.taxableBudgetCents);
+  return { lines: groups.map((g) => g.line), installationExemptCents, installationTaxableCents, scaled };
+}
+
 /** Etiqueta del proyecto: potencia y, si la hay, capacidad de baterías. */
 function projectLabel(summary: FinancialSummaryResult, project: ProjectSimulation): string {
   const storage = project.specs.hasBattery ? getProjectBatteries(project.specs).reduce((sum, b) => sum + (b.capacityKWh || 0) * (b.count || 0), 0) : 0;
@@ -314,63 +392,73 @@ export function buildProposalQuotationSource(project: ProjectSimulation, blocks:
     // Si la base exacta no deja nada para esta línea (un extra gravado oculto diminuto), no se pone: su importe va a la
     // línea global y la base es la de los extras visibles.
     const taxablePartCents = approxTaxablePartCents > 0 ? Math.max(0, exactTaxablePartCents) : 0;
+    // Para el cuadre basta su importe: luego se reparte entre las baterías gravadas y la instalación con ITBIS.
     const taxablePart: QuotationLine[] = taxablePartCents > 0
-      ? [{ id: 'taxable-part', kind: 'item', description: 'Parte del sistema con ITBIS (no exonerada)', quantity: 1, unit: DEFAULT_UNIT, unitPriceCents: taxablePartCents, discountPct: 0, taxable: true }]
+      ? [{ id: 'taxable-part', kind: 'item', description: TAXABLE_INSTALLATION, quantity: 1, unit: DEFAULT_UNIT, unitPriceCents: taxablePartCents, discountPct: 0, taxable: true }]
       : [];
     const fixed = [...taxablePart, ...visible];
+    const anyTaxable = fixed.some((line) => line.taxable);
     const fixedTotals = computeQuotationTotals({ items: fixed, discounts: [] });
-    // Línea de importe global, sin ITBIS: lo que la propuesta cobra menos las demás líneas y su ITBIS (así el total
-    // cuadra al centavo). Antes del descuento vale eso más el descuento, que la propuesta resta de esta parte sin ITBIS.
+    // Importe sin ITBIS del sistema (equipos e instalación): lo que la propuesta cobra menos las demás líneas y su ITBIS
+    // (así el total cuadra al centavo). Antes del descuento vale eso más el descuento, que la propuesta resta de esta parte.
     const netGlobalCents = proposalTotalCents - fixedTotals.taxCents - fixedTotals.subtotalCents;
     const listGlobalCents = netGlobalCents + discountCents;
     if (listGlobalCents < 0) notices.push('Los ítems extra superan el precio de la propuesta: revisa los importes del borrador.');
-    // Lo que cabe en la línea global va incluido en ella (visible en la fila de debajo). Lo que no (raro: precio por Wp
-    // bajo con extras caros), en los extras exentos visibles, en orden, cada uno con su fila; y solo lo que tampoco cabe
-    // en ninguna línea sin ITBIS, como descuento del documento.
-    const includedDiscountCents = Math.min(discountCents, Math.max(0, listGlobalCents));
-    const globalCents = Math.max(0, listGlobalCents) - includedDiscountCents;
-    const shareNote = (amount: number) => includedDiscountNote(discountShares(amount, customDiscounts, summary.listGrossInvestmentUSD), currency);
-    const lineNotes = new Map<number, string>();
-    residualDiscountCents = discountCents - includedDiscountCents;
-    fixed.forEach((line, index) => {
-      if (residualDiscountCents <= 0 || line.taxable) return;
-      const take = Math.min(residualDiscountCents, lineGrossCents(line));
-      if (take <= 0) return;
-      fixed[index] = reducedLine(line, take);
-      lineNotes.set(index, shareNote(take));
-      residualDiscountCents -= take;
+    // Equipos a su precio del motor y, del resto del precio, la instalación (ver `proposalEquipmentLines`).
+    const equipment = proposalEquipmentLines(project, summary, {
+      exemptBudgetCents: Math.max(0, listGlobalCents), taxableBudgetCents: taxablePartCents, systemTaxed: baseItbisUSD > 0,
+      cents, catalog: context.catalogItems ?? [], fallbackMargin: multiplier,
     });
-    const kWp = summary.systemCapacityKWp.toFixed(2);
-    const storage = project.specs.hasBattery && getProjectBatteries(project.specs).some((b) => (b.count || 0) > 0) ? ', almacenamiento' : '';
+    if (equipment.scaled) notices.push('El precio de la propuesta no cubre los equipos a su precio: se rebajan en proporción y la instalación queda en el resto.');
+    const installation = clip(cleanInstallationDesc(project.specs.installationServicesDesc), QUOTATION_LIMITS.lineDescription);
+    // Lo que cabe en la instalación (sin ITBIS) va incluido en ella (visible en la fila de debajo). Lo que no (raro:
+    // precio por Wp bajo con extras caros), en los equipos sin ITBIS y luego en los extras exentos visibles, en orden,
+    // cada uno con su fila; y solo lo que tampoco cabe en ninguna línea sin ITBIS, como descuento del documento.
+    let includedDiscountCents = Math.min(discountCents, equipment.installationExemptCents);
+    const shareNote = (amount: number) => includedDiscountNote(discountShares(amount, customDiscounts, summary.listGrossInvestmentUSD), currency);
+    residualDiscountCents = discountCents - includedDiscountCents;
+    // Líneas que pueden absorber el resto del descuento: los equipos y los extras visibles sin ITBIS (las gravadas no).
+    const absorbing = [...equipment.lines, ...visible];
+    const takes = new Map<QuotationLine, number>();
+    absorbing.forEach((line, index) => {
+      if (residualDiscountCents <= 0 || line.taxable) return;
+      const owed = Math.min(residualDiscountCents, lineGrossCents(line));
+      if (owed <= 0) return;
+      let take = owed;
+      // Si el neto no se expresa con un precio unitario en centavos (p. ej. 38 UD), la línea baja al precio unitario de
+      // abajo y esos centavos de más vuelven a la instalación (le quitan descuento): conserva su cantidad en vez de pasar
+      // a un lote. Sin descuento en la instalación que devolver, un lote (`reducedLine`).
+      const net = lineGrossCents(line) - take;
+      if (line.quantity > 0 && net > 0) {
+        const floor = { ...line, unitPriceCents: Math.floor(net / line.quantity) };
+        const extra = net - lineGrossCents(floor);
+        if (extra > 0 && extra <= includedDiscountCents) {
+          includedDiscountCents -= extra;
+          take += extra;
+        }
+      }
+      absorbing[index] = reducedLine(line, take);
+      takes.set(absorbing[index], take);
+      residualDiscountCents -= owed;
+    });
+    const globalCents = equipment.installationExemptCents - includedDiscountCents;
+    const lineNotes = new Map<QuotationLine, string>([...takes].map(([line, take]) => [line, shareNote(take)] as const));
+    const push = (line: QuotationLine) => {
+      const note = lineNotes.get(line);
+      pricedLines.push({
+        description: line.description, quantity: line.quantity, unit: line.unit, unitPriceCents: line.unitPriceCents, taxable: line.taxable,
+        ...(line.catalogItemId ? { catalogItemId: line.catalogItemId } : {}), ...(note ? { note } : {}),
+      });
+    };
+    absorbing.slice(0, equipment.lines.length).forEach(push);
     if (globalCents > 0 || includedDiscountCents > 0) {
       const note = includedDiscountCents > 0 ? shareNote(includedDiscountCents) : '';
-      pricedLines.push({
-        description: `Sistema fotovoltaico ${kWp} kWp llave en mano (equipos${storage}, instalación y puesta en marcha)`, quantity: 1, unit: DEFAULT_UNIT, unitPriceCents: globalCents, taxable: false,
-        ...(note ? { note } : {}),
-      });
+      pricedLines.push({ description: installation, quantity: 1, unit: DEFAULT_UNIT, unitPriceCents: globalCents, taxable: false, ...(note ? { note } : {}) });
     }
-    fixed.forEach((line, index) => {
-      const note = lineNotes.get(index);
-      pricedLines.push({ description: line.description, quantity: line.quantity, unit: line.unit, unitPriceCents: line.unitPriceCents, taxable: line.taxable, ...(note ? { note } : {}) });
-    });
-
-    // Equipos de la propuesta, sin precio (la propuesta no tiene precio por equipo).
-    const catalogRef = (id?: string) => (id && id.length <= QUOTATION_LIMITS.id ? { catalogItemId: id } : {});
-    for (const panel of getProjectPanels(project.specs)) {
-      if ((panel.count || 0) <= 0) continue;
-      detailLines.push({ description: clip(panel.brandModel || `Módulos Monocristalinos Tier-1 (${panel.powerW}W)`, QUOTATION_LIMITS.lineDescription), quantity: panel.count, unit: DEFAULT_UNIT, ...catalogRef(panel.catalogItemId) });
+    if (equipment.installationTaxableCents > 0) {
+      pricedLines.push({ description: TAXABLE_INSTALLATION, quantity: 1, unit: DEFAULT_UNIT, unitPriceCents: equipment.installationTaxableCents, taxable: true });
     }
-    for (const inverter of getProjectInverters(project.specs)) {
-      const count = inverter.count || 1;
-      detailLines.push({ description: clip(inverter.brandModel || 'Inversor Solar On-Grid / Híbrido', QUOTATION_LIMITS.lineDescription), quantity: count, unit: DEFAULT_UNIT, ...catalogRef(inverter.catalogItemId) });
-    }
-    if (project.specs.hasBattery) {
-      for (const battery of getProjectBatteries(project.specs)) {
-        const count = battery.count || 1;
-        detailLines.push({ description: clip(battery.brandModel || 'Banco de Baterías de Litio', QUOTATION_LIMITS.lineDescription), quantity: count, unit: DEFAULT_UNIT, ...catalogRef(battery.catalogItemId) });
-      }
-    }
-    detailLines.push({ description: clip(cleanInstallationDesc(project.specs.installationServicesDesc), QUOTATION_LIMITS.lineDescription), quantity: 1, unit: DEFAULT_UNIT });
+    absorbing.slice(equipment.lines.length).forEach(push);
     detailLines.push(...extraDetails);
 
     // Resto que no cabe en ninguna línea sin ITBIS: descuentos fijos del documento («<motivo> · resto») que suman
@@ -388,7 +476,7 @@ export function buildProposalQuotationSource(project: ProjectSimulation, blocks:
       discounts: discounts.map((d, i) => ({ id: `d-${i}`, ...d })),
     });
     totalDifferenceCents = quotationTotals.totalCents - proposalTotalCents;
-    if (totalDifferenceCents !== 0) totalDifferenceReason = residualDiscountCents > 0 && listGlobalCents >= 0 && fixed.some((line) => line.taxable) ? 'residual_discount' : 'other';
+    if (totalDifferenceCents !== 0) totalDifferenceReason = residualDiscountCents > 0 && listGlobalCents >= 0 && anyTaxable ? 'residual_discount' : 'other';
   }
 
   // --- Cliente ---

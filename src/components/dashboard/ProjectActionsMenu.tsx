@@ -1,17 +1,23 @@
 import { isReaderRole } from '../../../shared/permissions';
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { AlertTriangle, Copy, MoreHorizontal, Loader2, Share2, Trash2, UserRound } from 'lucide-react';
+import { AlertTriangle, Copy, FilePlus2, FileText, MoreHorizontal, Loader2, Share2, Trash2, UserRound } from 'lucide-react';
 import { ProjectSimulation } from '../../types';
 import { useSimulationStore } from '../../store/useSimulationStore';
 import { useShallow } from 'zustand/react/shallow';
 import { confirmAction } from '../common/confirmAction';
 import { ClientLinkDialog } from '../clients/ProposalClientLink';
 import { canEditCommercial } from '../../features/proposals/commercial';
+import { useQuotationsFeature } from '../../features/application/quotationsFeature';
+import { proposalMenuQuotation } from '../../features/quotations/proposalMenu';
+import { ConvertProposalDialog } from '../quotations/convert/ConvertProposalDialog';
+import '../quotations/convert/convert-dialog.css';
 
 /** Shared document actions. Portal keeps menus outside scrolling tables/cards. */
 export function ProjectActionsMenu({ project }: { project: ProjectSimulation }) {
-  const { duplicateProject, deleteProject, setActiveProject, openShareModal, syncSettings, sidebarTheme, openProjectConflict } = useSimulationStore(useShallow((s) => ({ duplicateProject: s.duplicateProject, deleteProject: s.deleteProject, setActiveProject: s.setActiveProject, openShareModal: s.openShareModal, syncSettings: s.syncSettings, sidebarTheme: s.sidebarTheme, openProjectConflict: s.openProjectConflict })));
+  const { duplicateProject, deleteProject, setActiveProject, openShareModal, syncSettings, sidebarTheme, openProjectConflict, quotations, quotationDeletionQueue, openQuotation } = useSimulationStore(useShallow((s) => ({ duplicateProject: s.duplicateProject, deleteProject: s.deleteProject, setActiveProject: s.setActiveProject, openShareModal: s.openShareModal, syncSettings: s.syncSettings, sidebarTheme: s.sidebarTheme, openProjectConflict: s.openProjectConflict, quotations: s.quotations, quotationDeletionQueue: s.quotationDeletionQueue, openQuotation: s.openQuotation })));
+  const quotationsEnabled = useQuotationsFeature();
+  const [converting, setConverting] = useState(false);
   const [conflictError, setConflictError] = useState('');
   const [openingConflict, setOpeningConflict] = useState(false);
   const [linkingClient, setLinkingClient] = useState(false);
@@ -20,6 +26,10 @@ export function ProjectActionsMenu({ project }: { project: ProjectSimulation }) 
   const menuRef = useRef<HTMLDivElement>(null);
   const readOnly = !!syncSettings.authToken && isReaderRole(syncSettings.currentUser?.role);
   const close = () => { setPosition(null); triggerRef.current?.focus(); };
+  // «Crear cotización» y la última cotización enlazada (solo se calcula con el menú abierto).
+  const quotationActions = position
+    ? proposalMenuQuotation(project, { enabled: quotationsEnabled, user: syncSettings.currentUser, quotations, deletionQueue: quotationDeletionQueue })
+    : null;
 
   useEffect(() => {
     if (!position) return;
@@ -46,7 +56,9 @@ export function ProjectActionsMenu({ project }: { project: ProjectSimulation }) 
       onClick={(event) => {
         event.stopPropagation();
         const rect = event.currentTarget.getBoundingClientRect();
-        setPosition(position ? null : { top: Math.min(rect.bottom + 4, window.innerHeight - (project.syncStatus === 'conflict' ? 248 : 200)), right: Math.max(8, window.innerWidth - rect.right) });
+        // Alto aproximado del menú (40 px por acción) para que no se salga por abajo.
+        const height = 200 + (project.syncStatus === 'conflict' ? 48 : 0) + (quotationsEnabled ? 88 : 0);
+        setPosition(position ? null : { top: Math.max(8, Math.min(rect.bottom + 4, window.innerHeight - height)), right: Math.max(8, window.innerWidth - rect.right) });
       }}
       className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-white">
       {openingConflict ? <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <MoreHorizontal className="h-4 w-4" aria-hidden="true" />}
@@ -54,7 +66,7 @@ export function ProjectActionsMenu({ project }: { project: ProjectSimulation }) 
     {position && createPortal(
       <div className={sidebarTheme === 'dark' ? 'dark' : ''}>
         <div ref={menuRef} role="menu" aria-label="Acciones de propuesta" style={position}
-          className="fixed z-[70] w-48 rounded-xl bg-white p-1.5 shadow-lg ring-1 ring-slate-200 dark:bg-zinc-900 dark:ring-zinc-700"
+          className="fixed z-[70] w-56 rounded-xl bg-white p-1.5 shadow-lg ring-1 ring-slate-200 dark:bg-zinc-900 dark:ring-zinc-700"
           onClick={(event) => event.stopPropagation()}
           onKeyDown={(event) => {
             if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); }
@@ -75,6 +87,13 @@ export function ProjectActionsMenu({ project }: { project: ProjectSimulation }) 
           }}><AlertTriangle className="h-4 w-4 text-amber-600" />Resolver conflicto</button>}
           <button role="menuitem" type="button" disabled={readOnly} className={actionClass} onClick={() => { close(); setActiveProject(project.id); openShareModal(); }}><Share2 className="h-4 w-4" />Compartir web</button>
           <button role="menuitem" type="button" disabled={!canEditCommercial(project, syncSettings)} className={actionClass} onClick={() => { close(); setLinkingClient(true); }}><UserRound className="h-4 w-4" />{project.clientId ? 'Cambiar cliente' : 'Enlazar cliente'}</button>
+          {quotationActions?.create && <button role="menuitem" type="button" disabled={!!quotationActions.create.disabledReason} title={quotationActions.create.disabledReason ?? undefined} className={actionClass} onClick={() => { close(); setConverting(true); }}><FilePlus2 className="h-4 w-4" />Crear cotización</button>}
+          {quotationActions && quotationActions.linked.length > 0 && <button role="menuitem" type="button" className={actionClass}
+            title={quotationActions.linked.length > 1 ? `${quotationActions.linked.length} cotizaciones creadas desde esta propuesta: se abre la más reciente. Todas están en su resumen.` : 'Cotización creada desde esta propuesta'}
+            onClick={() => { setPosition(null); openQuotation(quotationActions.linked[0].id); }}>
+            <FileText className="h-4 w-4" /><span className="min-w-0 truncate">Abrir {quotationActions.linked[0].label}</span>
+            {quotationActions.linked.length > 1 && <span className="ml-auto shrink-0 rounded bg-slate-100 px-1.5 text-xs text-slate-600 dark:bg-zinc-800 dark:text-zinc-300" aria-label={`y ${quotationActions.linked.length - 1} más`}>+{quotationActions.linked.length - 1}</span>}
+          </button>}
           <button role="menuitem" type="button" disabled={readOnly} className={actionClass} onClick={() => { close(); duplicateProject(project.id); }}><Copy className="h-4 w-4" />Duplicar</button>
           <button role="menuitem" type="button" disabled={readOnly} className={`${actionClass} !text-rose-700 dark:!text-rose-400`} onClick={async () => {
             close();
@@ -83,5 +102,6 @@ export function ProjectActionsMenu({ project }: { project: ProjectSimulation }) 
         </div>
       </div>, document.body)}
     {linkingClient && <ClientLinkDialog project={project} onClose={() => setLinkingClient(false)} />}
+    {converting && <ConvertProposalDialog initialProjectId={project.id} returnFocus={triggerRef} onClose={() => setConverting(false)} />}
   </>;
 }

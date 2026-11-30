@@ -231,4 +231,24 @@ assert.equal('assetId' in quotation.attachments[1], false);
   assert.deepEqual([withNote.totalCents, withNote.taxCents, withNote.discountCents], [plain.totalCents, plain.taxCents, plain.discountCents], 'la fila no cambia los totales');
 }
 
+// Una línea con precio puede enlazar un equipo del catálogo (`catalogItemId`), como «Del catálogo de equipos»; sin él es
+// un ítem libre (sin la clave).
+{
+  const src = source();
+  src.pricedLines = [
+    { description: 'Panel solar 550 W', quantity: 46, unit: 'UD', unitPriceCents: 150_00, taxable: false, catalogItemId: 'eq-panel' },
+    { description: 'Inversor genérico', quantity: 1, unit: 'UD', unitPriceCents: 2_000_00, taxable: false },
+  ];
+  src.detailLines = [];
+  const out = build(src);
+  assert.deepEqual(out.items.map((i) => [i.kind, i.description, i.quantity, i.unitPriceCents, i.catalogItemId ?? null]), [
+    ['item', 'Panel solar 550 W', 46, 150_00, 'eq-panel'],
+    ['item', 'Inversor genérico', 1, 2_000_00, null],
+  ]);
+  assert.equal('catalogItemId' in out.items[1], false, 'ítem libre sin la clave');
+  const again = validateQuotationContent(out);
+  assert(again.ok);
+  assert.deepEqual(again.value, out, 'el enlace al catálogo sobrevive a la validación');
+}
+
 console.log('Quotation from-proposal tests passed.');
