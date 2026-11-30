@@ -564,6 +564,8 @@ export type UpdateState = 'idle' | 'checking' | 'available' | 'not-available' | 
 export interface PlatformInfo {
   platform: 'win32' | 'linux' | 'darwin' | string;
   isAppImage: boolean;
+  /** Windows portátil: se actualiza descargando la release, nunca con el instalador NSIS. */
+  isPortable?: boolean;
   isArchLinux: boolean;
   isDebian: boolean;
 }

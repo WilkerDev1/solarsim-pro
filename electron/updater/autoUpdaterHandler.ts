@@ -7,10 +7,14 @@ import { selectEligibleRelease } from './releaseChannel';
 import { autoUpdater } from 'electron-updater';
 import { getMainWindow } from '../window/windowManager';
 import { isOpenableExternalUrl } from '../../shared/externalUrl';
+import { duplicateWindowsInstallError, installDownloadedWindowsUpdate, isPortableWindowsBuild, usesNsisAutoUpdate } from './windowsInstaller';
 
 // Configure autoUpdater
 autoUpdater.autoDownload = false;
-autoUpdater.autoInstallOnAppQuit = process.platform !== 'linux';
+const isPortableWindows = isPortableWindowsBuild(process.platform, process.env);
+const PORTABLE_UPDATE_ERROR = 'La versión portátil no se actualiza sola: descarga la nueva versión desde la release oficial (o usa el instalador).';
+// La portátil nunca ejecuta el instalador NSIS: crearía una segunda instalación con su propio acceso directo.
+autoUpdater.autoInstallOnAppQuit = process.platform !== 'linux' && !isPortableWindows;
 
 /** Último estado enviado: una búsqueda no debe pisar una descarga o instalación en curso. */
 let lastUpdateStatus: any = { state: 'idle' };
@@ -130,6 +134,7 @@ export function registerAutoUpdater() {
     return {
       platform: process.platform,
       isAppImage: !!process.env.APPIMAGE,
+      isPortable: isPortableWindows,
       isArchLinux: isArch,
       isDebian: isDebian,
     };
@@ -156,8 +161,8 @@ export function registerAutoUpdater() {
     try {
       sendUpdateStatus({ state: 'checking' });
 
-      // In development mode, or in Linux non-AppImage (e.g. pacman or deb), query GitHub API directly
-      if (!app.isPackaged || process.platform === 'linux') {
+      // Desarrollo, Linux y la portátil de Windows consultan la API de GitHub; solo la app instalada con NSIS usa electron-updater.
+      if (!usesNsisAutoUpdate(process.platform, process.env, app.isPackaged)) {
         const currentVer = app.getVersion().replace(/^v/, '');
         const releases = await fetchLatestGitHubRelease();
         if (!Array.isArray(releases)) throw new Error('Respuesta de releases inválida.');
@@ -181,7 +186,7 @@ export function registerAutoUpdater() {
         }
       }
 
-      // Windows or Linux AppImage (Packaged Production)
+      // Windows instalado con NSIS
       const result = await autoUpdater.checkForUpdates();
       return { success: true, updateInfo: result?.updateInfo };
     } catch (err: any) {
@@ -196,6 +201,9 @@ export function registerAutoUpdater() {
 
   ipcMain.handle('download-update', async () => {
     try {
+      if (isPortableWindows) throw new Error(PORTABLE_UPDATE_ERROR);
+      const duplicateInstall = duplicateWindowsInstallError(process.platform, process.execPath, process.env, fs.existsSync);
+      if (duplicateInstall) throw new Error(duplicateInstall);
       if (process.platform === 'linux') throw new Error('La actualización automática Linux requiere un paquete .pacman o .deb verificado. Para AppImage, abre la release y verifica su firma antes de sustituir el archivo.');
       await autoUpdater.downloadUpdate();
       return { success: true };
@@ -209,7 +217,8 @@ export function registerAutoUpdater() {
 
   ipcMain.handle('quit-and-install', async () => {
     if (process.platform === 'linux') return { success: false, error: 'Instala un paquete Linux con firma verificada.' };
-    autoUpdater.quitAndInstall();
+    if (isPortableWindows) return { success: false, error: PORTABLE_UPDATE_ERROR };
+    installDownloadedWindowsUpdate(autoUpdater);
   });
 
   ipcMain.handle('install-linux-package', async (_event, packageType: 'pacman' | 'deb', version: string) => {
