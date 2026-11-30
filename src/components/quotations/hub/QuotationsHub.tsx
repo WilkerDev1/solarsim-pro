@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
+import { CloudRestrictionHint } from '../../../features/session/components/CloudRestrictionHint';
 import { LayoutTemplate, RefreshCw } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { canWrite } from '../../../../shared/permissions';
@@ -164,6 +165,7 @@ export function QuotationsHub() {
           </div>
         </header>
         {user && quotationSyncFeedback && <p className="qh-notice qh-notice-error" role="alert">{quotationSyncFeedback}</p>}
+        {user && !online && <CloudRestrictionHint reason="reauth_required" action="publicar las cotizaciones" className="px-6 pt-2" />}
         {headerMessage && !(headerMessage.error && headerMessage.text === quotationSyncFeedback) && (
           <p className={`qh-notice ${headerMessage.error ? 'qh-notice-error' : ''}`} role={headerMessage.error ? 'alert' : 'status'}>{headerMessage.text}</p>
         )}

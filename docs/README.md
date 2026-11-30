@@ -9,6 +9,7 @@ Documentos canónicos y vigentes. No se mantienen documentos fechados: el histor
 - [Funciones y modos de cálculo](APPLICATION_FEATURES.md): legacy predeterminado, proyección experimental, política de organización, supuestos y edición de propuestas.
 - [Motor financiero](FINANCIAL_ENGINE_SPECIFICATION.md): supuestos efectivos y sus defaults, matriz de costos, Ley 57-07, flujo de caja e indicadores.
 - [Balance energético físico](ENERGY_BALANCE_AND_SELF_CONSUMPTION_SPECIFICATION.md): autoconsumo y despacho BESS del modelo opcional (energía útil del banco).
+- [Restricciones y errores visibles](RESTRICTIONS_AND_ERRORS.md): sesión expirada (diálogo único e indicador), motivos tipados de las acciones en la nube y auditoría con su seguimiento.
 - [API y base de datos](DATABASE_AND_API_SPECIFICATION.md): autenticación, versiones, sincronización y migraciones.
 - [Recursos compartidos](SHARED_RESOURCES.md): carpetas, registro de propuestas web, ofertas y adjuntos.
 - [Catálogo de equipos](EQUIPMENT_CATALOG.md): modelos, ofertas de proveedores, fichas, vistas previas, anexos automáticos y reconciliación con propuestas.

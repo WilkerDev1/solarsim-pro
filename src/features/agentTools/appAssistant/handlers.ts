@@ -27,7 +27,7 @@ import type { UtilityDistributor } from '../../../types/tariffs';
 import type { AgentActivityEntry, AgentChange } from '../../../store/slices/agentSlice';
 import type { ProjectSimulation } from '../../../types';
 import {
-  canWriteWorkspace, findVisibleProject, fingerprint, pickFields, proposalCard, PROJECT_SECTIONS, requireEditableProject, store,
+  canWriteWorkspace, workspaceReadOnlyMessage, findVisibleProject, fingerprint, pickFields, proposalCard, PROJECT_SECTIONS, requireEditableProject, store,
   type AgentToolContext, type NativeHandler,
 } from '../nativeTools';
 import { assistantToolPorts, findInvoiceExtraction, rememberInvoiceExtraction, type InvoiceExtraction, type ProposalView } from './ports';
@@ -268,7 +268,7 @@ function buildProposal(input: CreationInput, id: string): ProjectSimulation {
 }
 
 const createProposal: NativeHandler = (args, ctx) => {
-  if (!canWriteWorkspace()) throw new Error('Tu cuenta solo puede consultar.');
+  if (!canWriteWorkspace()) throw new Error(workspaceReadOnlyMessage());
   const resolved = creationInput(args, ctx.owner);
   if (!resolved.ok) return { data: resolved.payload };
   const preview = buildProposal(resolved.input, 'preview');
@@ -279,7 +279,7 @@ const createProposal: NativeHandler = (args, ctx) => {
       title: `Crear propuesta para ${name}`, targetType: 'project',
       changes: [{ label: 'Cliente', value: name }, { label: 'Modalidad', value: 'Simple (Catálogo IA) · matriz de costos' }],
       execute() {
-        if (!canWriteWorkspace()) throw new Error('Tu cuenta solo puede consultar.');
+        if (!canWriteWorkspace()) throw new Error(workspaceReadOnlyMessage());
         const project = buildProposal(resolved.input, createProjectId());
         // El asistente nunca navega aquí: la propuesta entra sin cambiar la activa (abrirla es de open_proposal).
         useSimulationStore.setState((s) => ({ projects: [project, ...s.projects] }));

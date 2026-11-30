@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { CloudRestrictionHint } from '../../../features/session/components/CloudRestrictionHint';
+import type { CloudAccessReason } from '../../../features/session/cloudAccess';
 import { useSimulationStore } from '../../../store/useSimulationStore';
 import { useShallow } from 'zustand/react/shallow';
 import { SyncService, PingResult } from '../../../services/syncService';
@@ -56,7 +58,7 @@ export const IntegrationsSection: React.FC = () => {
     testing: false,
     result: null,
   });
-  const [syncFeedbackMessage, setSyncFeedbackMessage] = useState<string | null>(null);
+  const [syncFeedback, setSyncFeedback] = useState<{ ok: boolean; message: string; reason?: CloudAccessReason } | null>(null);
 
   // Auto-detect available models from Gemini API
   /** Lists the account's models with the key in the x-goog-api-key header; true when the key was accepted. */
@@ -218,15 +220,16 @@ export const IntegrationsSection: React.FC = () => {
   };
 
   const handleManualSync = async () => {
-    setSyncFeedbackMessage(null);
+    setSyncFeedback(null);
     // Manual sync from settings re-reads the whole organization; the automatic cycle only downloads changes.
     const res = await syncProjectsWithServer(false, { fullPull: true });
     if (res.success) {
-      setSyncFeedbackMessage(`¡Sincronización exitosa! (${res.message || 'Datos actualizados con el servidor'}).`);
+      setSyncFeedback({ ok: true, message: `¡Sincronización exitosa! (${res.message || 'Datos actualizados con el servidor'}).` });
+      // Solo el éxito se retira solo; un fallo queda hasta el siguiente intento.
+      setTimeout(() => setSyncFeedback((current) => (current?.ok ? null : current)), 4000);
     } else {
-      setSyncFeedbackMessage(`Fallo en sincronización: ${res.message || 'Error desconocido'}`);
+      setSyncFeedback({ ok: false, message: res.message || 'No se pudo sincronizar.', reason: res.reason });
     }
-    setTimeout(() => setSyncFeedbackMessage(null), 4000);
   };
 
   return (
@@ -657,10 +660,12 @@ export const IntegrationsSection: React.FC = () => {
                 </span>
               </div>
             )}
-            {syncFeedbackMessage && (
-              <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 dark:bg-emerald-950/40 dark:border-emerald-800 text-xs flex items-center gap-2">
-                <CheckCircle2 className="w-4 h-4 shrink-0" />
-                <span>{syncFeedbackMessage}</span>
+            {syncFeedback?.reason ? (
+              <CloudRestrictionHint reason={syncFeedback.reason} action="sincronizar" />
+            ) : syncFeedback && (
+              <div role={syncFeedback.ok ? 'status' : 'alert'} className={`p-2.5 rounded-xl border text-xs flex items-center gap-2 ${syncFeedback.ok ? 'bg-emerald-50 border-emerald-200 text-emerald-700 dark:bg-emerald-950/40 dark:border-emerald-800' : 'bg-amber-50 border-amber-200 text-amber-800 dark:bg-amber-950/40 dark:border-amber-800 dark:text-amber-200'}`}>
+                {syncFeedback.ok ? <CheckCircle2 className="w-4 h-4 shrink-0" /> : <AlertCircle className="w-4 h-4 shrink-0" />}
+                <span>{syncFeedback.message}</span>
               </div>
             )}
           </div>

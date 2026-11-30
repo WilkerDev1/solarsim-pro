@@ -5,7 +5,7 @@ import { NEW_PROPOSAL_DEFAULTS } from '../../domain/newProposal';
 import type { ExtractedInvoiceData, ProjectSimulation } from '../../types';
 import { useSimulationStore } from '../../store/useSimulationStore';
 import {
-  canWriteWorkspace, findVisibleEquipment, findVisibleProject, fingerprint, proposalCard, requireEditableProject, store,
+  canWriteWorkspace, workspaceReadOnlyMessage, findVisibleEquipment, findVisibleProject, fingerprint, proposalCard, requireEditableProject, store,
   type NativeHandler,
 } from './nativeTools';
 
@@ -38,7 +38,7 @@ function createDraft(args: Record<string, any>): ExtractedInvoiceData {
 }
 
 const createProposal: NativeHandler = (rawArgs) => {
-  if (!canWriteWorkspace()) throw new Error('Tu cuenta solo puede consultar.');
+  if (!canWriteWorkspace()) throw new Error(workspaceReadOnlyMessage());
   if (Array.isArray(rawArgs.monthlyConsumptionKWh) && rawArgs.monthlyConsumptionKWh.length !== 12)
     throw new Error('monthlyConsumptionKWh necesita exactamente doce valores.');
   // F2b (ADR 0009): sin consumo ya no es un error. La propuesta nace con el consumo estimado de la fábrica única, marcado
@@ -55,7 +55,7 @@ const createProposal: NativeHandler = (rawArgs) => {
       targetType: 'project',
       changes: [{ label: 'Cliente', value: args.clientName }, { label: 'Modalidad', value: 'Simple (Catálogo IA) · matriz de costos' }],
       execute() {
-        if (!canWriteWorkspace()) throw new Error('Tu cuenta solo puede consultar.');
+        if (!canWriteWorkspace()) throw new Error(workspaceReadOnlyMessage());
         const built = buildProjectFromDraft(store(), createDraft(args), true);
         if ('error' in built) throw new Error(built.error);
         const project = estimatedConsumption
@@ -88,14 +88,14 @@ function insertProject(project: ProjectSimulation) {
 
 const duplicateProposal: NativeHandler = (args) => {
   const source = findVisibleProject(args.id);
-  if (!canWriteWorkspace()) throw new Error('Tu cuenta solo puede consultar.');
+  if (!canWriteWorkspace()) throw new Error(workspaceReadOnlyMessage());
   return {
     data: { status: 'ready' },
     plan: {
       title: `Duplicar ${source.client.name}`, targetType: 'project', changes: [{ label: 'Original', value: source.client.projectId || source.id }],
       execute() {
         // Permissions may have changed while the plan waited for confirmation.
-        if (!canWriteWorkspace()) throw new Error('Tu cuenta solo puede consultar.');
+        if (!canWriteWorkspace()) throw new Error(workspaceReadOnlyMessage());
         findVisibleProject(args.id);
         const id = store().duplicateProject(args.id, { activate: false });
         const copy = id && store().projects.find((p) => p.id === id);

@@ -2,6 +2,7 @@
 // abre otro modal. El historial se pide al servidor al abrirse (paginado con «Cargar más») y se le suma lo pendiente
 // del usuario actual; nada de esto se guarda localmente. Sin sesión no se muestra.
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { restrictionText, sessionStatus } from '../../../features/session/cloudAccess';
 import { ArrowLeft } from 'lucide-react';
 import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { useShallow } from 'zustand/react/shallow';
@@ -126,7 +127,7 @@ export function PriceHistoryContent({ rows, currentId: currentIdProp, status, me
   const partial = hasMore ? ' (registros cargados)' : '';
   const note =
     status === 'loading' ? 'Cargando historial…'
-      : status === 'offline' ? 'Sin conexión con el servidor: solo se muestra lo pendiente de sincronizar.'
+      : status === 'offline' ? (message ?? 'Sin conexión con el servidor: solo se muestra lo pendiente de sincronizar.')
         : status === 'unsupported' ? 'El historial de precios no está disponible en este servidor.'
           : status === 'error' ? `No se pudo cargar el historial${message ? `: ${message}` : '.'}`
             : null;
@@ -256,6 +257,9 @@ export function PriceHistoryView({ item, onBack }: { item: SolarEquipmentItem; o
 
   const load = useCallback(async (before: number | null) => {
     if (!authToken) {
+      // Sin token no es «sin conexión»: se dice la causa real (sesión expirada o modo local).
+      const { syncSettings: sync } = useSimulationStore.getState();
+      setMessage(`${restrictionText(sessionStatus(sync) === 'reauth_required' ? 'reauth_required' : 'signed_out', 'ver el historial del servidor').message} Solo se muestra lo pendiente de sincronizar.`);
       setStatus('offline');
       return;
     }

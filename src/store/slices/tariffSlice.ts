@@ -1,3 +1,4 @@
+import { networkErrorMessage } from '../../features/session/cloudAccess';
 import { GlobalTariffMatrix, UtilityDistributor, UtilityTariffDetails } from '../../types/tariffs';
 import { DEFAULT_RD_TARIFF_MATRIX } from '../../data/rdTariffs';
 import { SimulationSlice } from '../types';
@@ -135,7 +136,7 @@ export const createTariffSlice: SimulationSlice<TariffSlice> = (set, get) => ({
     } catch (err: any) {
       if (!isCurrent()) return { success: false, message: 'La sesión cambió durante la consulta.' };
       set({ tariffSyncStatus: 'error', tariffSyncError: err.message });
-      return { success: false, message: err.message || 'Error de conexión' };
+      return { success: false, message: networkErrorMessage(err, 'Error de conexión') };
     }
   },
 
@@ -188,7 +189,7 @@ export const createTariffSlice: SimulationSlice<TariffSlice> = (set, get) => ({
     } catch (err: any) {
       if (!isCurrent()) return { success: false, message: 'La sesión cambió durante la consulta.' };
       set({ tariffSyncStatus: 'error', tariffSyncError: err.message });
-      return { success: false, message: err.message || 'Error de conexión' };
+      return { success: false, message: networkErrorMessage(err, 'Error de conexión') };
     }
   },
 });

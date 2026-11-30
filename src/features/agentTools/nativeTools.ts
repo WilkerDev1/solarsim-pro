@@ -1,5 +1,6 @@
 // Contract for agent tools implemented directly against the store (beyond the legacy assistant planners).
 import type { AgentSource } from '../../../shared/agentTools/types';
+import { readOnlyMessage } from '../session/cloudAccess';
 import type { AgentCard } from '../../../shared/agentCards';
 import type { AgentActivityEntry, AgentChange } from '../../store/slices/agentSlice';
 import { useSimulationStore } from '../../store/useSimulationStore';
@@ -55,6 +56,9 @@ export function canWriteWorkspace(): boolean {
   const user = s.syncSettings.currentUser;
   return user ? !!s.syncSettings.authToken && isWriterRole(user.role) : s.workspaceScope === 'local';
 }
+
+/** Motivo de `canWriteWorkspace() === false`: sesión expirada o rol de solo lectura. */
+export const workspaceReadOnlyMessage = (): string => readOnlyMessage(store().syncSettings);
 
 export function findVisibleProject(id: string) {
   const project = visibleAssistantProjects().find((p) => p.id === id);

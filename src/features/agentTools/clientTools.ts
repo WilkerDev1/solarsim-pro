@@ -3,7 +3,7 @@ import { calculateProjectFinancialSummary } from '../../engine/financeEngine';
 import { clientProposals, filterClients, linkedProposalCounts, summarizeClient } from '../../utils/clientSummary';
 import type { ClientRecord } from '../../types/client';
 import { visibleAssistantProjects } from '../assistant/tools';
-import { canWriteWorkspace, fingerprint, pickFields, proposalCard, requireEditableProject, store, type NativeHandler } from './nativeTools';
+import { canWriteWorkspace, workspaceReadOnlyMessage, fingerprint, pickFields, proposalCard, requireEditableProject, store, type NativeHandler } from './nativeTools';
 
 const INPUT_FIELDS = ['kind', 'name', 'taxId', 'phone', 'email', 'address', 'province', 'notes'] as const;
 const pickInput = (args: Record<string, unknown>) =>
@@ -15,7 +15,7 @@ function findClient(id: string): ClientRecord {
   return client;
 }
 const requireWriter = () => {
-  if (!canWriteWorkspace()) throw new Error('Tu cuenta solo puede consultar.');
+  if (!canWriteWorkspace()) throw new Error(workspaceReadOnlyMessage());
 };
 const clientData = (c: ClientRecord, proposalCount = 0) => ({
   id: c.id, kind: c.kind, kindLabel: CLIENT_KINDS[c.kind], name: c.name, taxId: c.taxId, phone: c.phone, email: c.email,

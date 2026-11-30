@@ -1,4 +1,5 @@
 import { isAdminRole } from '../../../shared/permissions';
+import { restrictionText, sessionStatus } from '../../features/session/cloudAccess';
 import { SimulationSlice, CompanyProfileSlice } from '../types';
 import { CompanyProfile, DEFAULT_LOCAL_COMPANY, DEFAULT_LOCAL_USER } from '../../types';
 import { CompanyService } from '../../services/companyService';
@@ -59,7 +60,9 @@ export const createCompanyProfileSlice: SimulationSlice<CompanyProfileSlice> = (
   },
   saveOrganizationCompanyProfile: async (profile, baseVersion) => {
     const session = capture();
-    if (!session.authToken || !session.currentUser || !isAdminRole(session.currentUser.role)) return { success: false, error: 'Solo ADMIN puede editar la empresa compartida.' };
+    // Sin sesión activa el motivo es la sesión, no el rol (un ADMIN con la sesión expirada no es «otro rol»).
+    if (!session.authToken || !session.currentUser) return { success: false, error: restrictionText(sessionStatus(session) === 'reauth_required' ? 'reauth_required' : 'signed_out', 'guardar la empresa compartida').message };
+    if (!isAdminRole(session.currentUser.role)) return { success: false, error: 'Solo ADMIN puede editar la empresa compartida.' };
     ++requestId;
     const result = await CompanyService.saveProfile(session.serverUrl, session.authToken, profile, baseVersion);
     if (!session.isCurrent()) return { success: false, error: 'La sesión cambió.' };

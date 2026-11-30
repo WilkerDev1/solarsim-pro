@@ -1,4 +1,6 @@
 import { isWriterRole } from '../../../shared/permissions';
+import { restrictionText, sessionStatus } from '../../features/session/cloudAccess';
+import { CloudRestrictionHint } from '../../features/session/components/CloudRestrictionHint';
 import React, { useState, useMemo, useEffect, useRef } from "react";
 import { useSimulationStore } from "../../store/useSimulationStore";
 import { useShallow } from 'zustand/react/shallow';
@@ -586,12 +588,16 @@ export const EquipmentManagerSettingsTab: React.FC<
         <button
           className={button}
           disabled={syncingCloud || !syncSettings.authToken}
+          title={syncSettings.authToken ? undefined : restrictionText(sessionStatus(syncSettings) === "reauth_required" ? "reauth_required" : "signed_out", "sincronizar el catálogo").message}
           onClick={handleSyncCloud}
         >
           <RefreshCw size={15} className={syncingCloud ? "animate-spin" : ""} />
           {syncingCloud ? "Sincronizando…" : "Sincronizar catálogo"}
         </button>
       </div>
+      {sessionStatus(syncSettings) === "reauth_required" && (
+        <CloudRestrictionHint reason="reauth_required" action="sincronizar el catálogo y sus precios" />
+      )}
       {feedbackMessage && (
         <p
           role={feedbackMessage.type === "error" ? "alert" : "status"}

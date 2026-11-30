@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { useCloudAccess } from '../../features/session/useCloudAccess';
+import { CloudRestrictionHint } from '../../features/session/components/CloudRestrictionHint';
 import {
   X,
   Share2,
@@ -39,6 +41,8 @@ export const ShareProposalModal: React.FC<ShareProposalModalProps> = (props) => 
   const project = props.project || store.getActiveProject();
   const summary = props.summary || store.getFinancialSummary();
 
+  // Publicar escribe en la organización: sin sesión activa, versión válida, conexión o rol de edición, se explica antes.
+  const access = useCloudAccess({ write: true });
   const [validityDays, setValidityDays] = useState<number>(7);
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [storedShareResult, setShareResult] = useState<ShareResult | null>(null);
@@ -276,9 +280,10 @@ export const ShareProposalModal: React.FC<ShareProposalModalProps> = (props) => 
                 </div>
               )}
 
+              {!access.ok && <CloudRestrictionHint reason={access.reason} action="compartir la propuesta" className="mb-3" />}
               <button
                 onClick={handleGenerateLink}
-                disabled={isLoading}
+                disabled={isLoading || !access.ok}
                 className="w-full py-3.5 px-6 rounded-2xl bg-gradient-to-r from-emerald-600 via-emerald-500 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-extrabold text-sm shadow-xl shadow-emerald-950/50 transition-all flex items-center justify-center gap-2 cursor-pointer active:scale-[0.98] disabled:opacity-50"
               >
                 {isLoading ? (

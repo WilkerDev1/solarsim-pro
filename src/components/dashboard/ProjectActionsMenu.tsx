@@ -1,4 +1,5 @@
 import { isReaderRole } from '../../../shared/permissions';
+import { restrictionText } from '../../features/session/cloudAccess';
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AlertTriangle, Copy, MoreHorizontal, Loader2, Share2, Trash2, UserRound } from 'lucide-react';
@@ -8,6 +9,8 @@ import { useShallow } from 'zustand/react/shallow';
 import { confirmAction } from '../common/confirmAction';
 import { ClientLinkDialog } from '../clients/ProposalClientLink';
 import { canEditCommercial } from '../../features/proposals/commercial';
+
+const READ_ONLY_TITLE = restrictionText('read_only').message;
 
 /** Shared document actions. Portal keeps menus outside scrolling tables/cards. */
 export function ProjectActionsMenu({ project }: { project: ProjectSimulation }) {
@@ -73,10 +76,10 @@ export function ProjectActionsMenu({ project }: { project: ProjectSimulation }) 
             setOpeningConflict(false);
             if (!result.success) setConflictError(result.error || 'No se pudo abrir el conflicto.');
           }}><AlertTriangle className="h-4 w-4 text-amber-600" />Resolver conflicto</button>}
-          <button role="menuitem" type="button" disabled={readOnly} className={actionClass} onClick={() => { close(); setActiveProject(project.id); openShareModal(); }}><Share2 className="h-4 w-4" />Compartir web</button>
+          <button role="menuitem" type="button" disabled={readOnly} title={readOnly ? READ_ONLY_TITLE : undefined} className={actionClass} onClick={() => { close(); setActiveProject(project.id); openShareModal(); }}><Share2 className="h-4 w-4" />Compartir web</button>
           <button role="menuitem" type="button" disabled={!canEditCommercial(project, syncSettings)} className={actionClass} onClick={() => { close(); setLinkingClient(true); }}><UserRound className="h-4 w-4" />{project.clientId ? 'Cambiar cliente' : 'Enlazar cliente'}</button>
-          <button role="menuitem" type="button" disabled={readOnly} className={actionClass} onClick={() => { close(); duplicateProject(project.id); }}><Copy className="h-4 w-4" />Duplicar</button>
-          <button role="menuitem" type="button" disabled={readOnly} className={`${actionClass} !text-rose-700 dark:!text-rose-400`} onClick={async () => {
+          <button role="menuitem" type="button" disabled={readOnly} title={readOnly ? READ_ONLY_TITLE : undefined} className={actionClass} onClick={() => { close(); duplicateProject(project.id); }}><Copy className="h-4 w-4" />Duplicar</button>
+          <button role="menuitem" type="button" disabled={readOnly} title={readOnly ? READ_ONLY_TITLE : undefined} className={`${actionClass} !text-rose-700 dark:!text-rose-400`} onClick={async () => {
             close();
             if (await confirmAction({ title: 'Mover a papelera', message: `¿Mover a la papelera la propuesta «${project.client.name}»?`, confirmLabel: 'Mover a papelera', tone: 'danger' })) deleteProject(project.id);
           }}><Trash2 className="h-4 w-4" />Mover a papelera</button>
