@@ -50,9 +50,21 @@ const generic: GenericPriceInfo = { priceUSD: 88.5, observedAt: '2026-11-01T12:0
   assert.deepEqual(mono.tags, ['On-grid', 'Monofásico']);
 
   const battery = equipmentRowSummary(item({ id: 'b', type: 'battery', brand: 'HinaESS', displayName: 'Batería HinaESS PowerGem Max (16.08kWh)', capacityKWh: 16.08, category: 'Batería Litio LiFePO4', voltageV: 51.2, dodPct: 90 }));
-  assert.deepEqual(battery, { title: 'HinaESS PowerGem Max', power: '16.08 kWh', tags: ['LFP'], brand: undefined });
+  assert.deepEqual(battery, { title: 'HinaESS PowerGem Max', power: '16.08 kWh', tags: ['LFP', '51.2 V'], brand: undefined });
   const high = equipmentRowSummary(item({ id: 'h', type: 'battery', displayName: 'Batería Torre HV', capacityKWh: 20, chemistry: 'NMC', voltageV: 384 }));
-  assert.deepEqual(high.tags, ['NMC', 'Alto voltaje']);
+  assert.deepEqual(high.tags, ['NMC', '384 V'], 'el voltaje distingue modelos de igual capacidad');
+  assert.deepEqual(equipmentRowSummary(item({ id: 'hv', type: 'battery', displayName: 'Torre alto voltaje', capacityKWh: 20 })).tags, ['Alto voltaje'], 'sin cifra, la palabra');
+
+  // Sin etiquetas falsas.
+  const tags = (displayName: string, type: SolarEquipmentItem['type'] = 'inverter', extra: Partial<SolarEquipmentItem> = {}) =>
+    equipmentRowSummary(item({ id: 't', type, displayName, ...extra })).tags;
+  assert.deepEqual(tags('Inversor Microcare 5kW'), [], 'una marca con «micro» no es un microinversor');
+  assert.deepEqual(tags('Microinversor X'), ['Microinversor']);
+  assert.deepEqual(tags('Inversor Híbrido 8kW 2 MPPT strings'), ['Híbrido'], '«strings» de MPPT no es on-grid');
+  assert.deepEqual(tags('Inversor string 20kW'), ['On-grid']);
+  assert.deepEqual(tags('Panel Monofacial 450', 'panel', { bifacialityPct: 70 }), ['Monofacial']);
+  // El prefijo no deja el título empezando por «de».
+  assert.equal(equipmentRowSummary(item({ id: 'de', type: 'battery', displayName: 'Batería de Litio 5 kWh', capacityKWh: 5 })).title, 'Batería de Litio 5 kWh');
 
   // Una cifra entre paréntesis que no es la potencia del equipo se conserva.
   const other = equipmentRowSummary(item({ id: 'o', type: 'panel', displayName: 'Panel Kit (100W) Pro', powerW: 600 }));
@@ -110,11 +122,18 @@ const generic: GenericPriceInfo = { priceUSD: 88.5, observedAt: '2026-11-01T12:0
   assert.match(referential, /US\$\s?88[.,]50/);
   assert.match(referential, /Precio genérico, sin proveedor/);
   assert.match(referential, /aria-label="Sobre el precio genérico"/);
+  // El ⓘ va en la línea del nombre para no quitarle sitio a potencia y tipo.
+  assert.ok(referential.indexOf('Sobre el precio genérico') < referential.indexOf('590 W'));
 
   const unpriced = row('Beta B-580');
   assert.match(unpriced, /data-price-kind="none"/);
   assert.match(unpriced, />Agregar precio</);
   assert.doesNotMatch(markup, /\+ Prov\.|[0-9] prov\./);
+
+  // Dos líneas: nombre y $/Wp arriba; potencia, tipo y precio abajo. Ninguna etiqueta se parte.
+  assert.ok(supplied.indexOf('/Wp') < supplied.indexOf('600 W'), 'el precio por Wp va junto al nombre');
+  assert.ok(supplied.indexOf('600 W') < supplied.indexOf('data-price-kind'), 'el precio va en la línea de potencia y tipo');
+  assert.match(supplied, /<span class="whitespace-nowrap">600 W<\/span>/);
 
   // Chips de marca: se acomodan en varias líneas en vez de cortarse.
   const chips = markup.match(/<div[^>]*data-brand-filter[^>]*>/)?.[0] ?? '';

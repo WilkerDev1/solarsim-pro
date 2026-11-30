@@ -16,6 +16,16 @@ const priceTitle = (price: DisplayedPrice) => {
   return price.offers ? `Sin precio disponible (${offers}). Ver proveedores y precios` : 'Agregar precio de proveedor';
 };
 
+/** Abre los proveedores y, al cerrarlos, devuelve el foco al precio que los abrió. */
+function openPrices(item: SolarEquipmentItem, button: HTMLButtonElement) {
+  useSimulationStore.getState().openSupplierPriceModal(item);
+  const stop = useSimulationStore.subscribe((state) => {
+    if (state.supplierPriceModalEquipment) return;
+    stop();
+    setTimeout(() => { if (button.isConnected) button.focus(); });
+  });
+}
+
 export const EquipmentOptionRow: React.FC<{
   item: SolarEquipmentItem;
   generic: GenericPriceInfo | null;
@@ -24,7 +34,7 @@ export const EquipmentOptionRow: React.FC<{
 }> = ({ item, generic, selected, onSelect }) => {
   const summary = equipmentRowSummary(item);
   const price = displayedEquipmentPrice(item, generic);
-  const meta = [summary.brand, summary.power, ...summary.tags].filter(Boolean).join(' · ');
+  const meta = [summary.brand, summary.power, ...summary.tags].filter((part): part is string => !!part);
   const title = priceTitle(price);
 
   return (
@@ -44,34 +54,50 @@ export const EquipmentOptionRow: React.FC<{
     >
       <EquipmentPreviewThumb item={item} size={24} />
       <div className="min-w-0 flex-1">
-        <span className={`block break-words text-xs leading-tight text-pd-text ${selected ? 'font-semibold' : 'font-medium'}`} title={item.displayName}>
-          {selected && <Check size={12} strokeWidth={2.5} aria-hidden="true" className="mr-1 inline-block align-[-1px] text-pd-accent" />}
-          {summary.title}
-        </span>
-        {meta && <span className="mt-0.5 block break-words text-[11px] leading-tight text-pd-muted">{meta}</span>}
-      </div>
-      {/* El clic, el teclado y el ⓘ del precio no eligen el equipo. */}
-      <div className="flex flex-none items-center" onClick={(e) => e.stopPropagation()}>
-        {price.kind === 'generic' && <InfoTip text={GENERIC_PRICE_TIP} label="Sobre el precio genérico" />}
-        <button
-          type="button"
-          data-price-kind={price.kind}
-          onClick={() => useSimulationStore.getState().openSupplierPriceModal(item)}
-          title={title}
-          aria-label={title}
-          className={`flex flex-none cursor-pointer flex-col items-end rounded border border-transparent bg-transparent px-1 py-0.5 leading-tight hover:border-pd-outline ${
-            price.kind === 'generic' ? 'text-pd-warn-text' : 'text-pd-text'
-          }`}
-        >
-          {price.kind === 'none' ? (
-            <span className="whitespace-nowrap text-[11px] font-medium text-pd-muted underline underline-offset-2">{price.offers ? 'Ver ofertas' : 'Agregar precio'}</span>
-          ) : (
-            <>
-              <span className="whitespace-nowrap font-mono text-xs font-semibold">{formatGenericUSD(price.priceUSD)}</span>
-              {price.perWpUSD !== undefined && <span className="whitespace-nowrap font-mono text-[10px] opacity-80">${price.perWpUSD.toFixed(3)}/Wp</span>}
-            </>
+        <div className="flex items-baseline justify-between gap-1.5">
+          <span className={`min-w-0 break-words text-xs leading-tight text-pd-text ${selected ? 'font-semibold' : 'font-medium'}`} title={item.displayName}>
+            {selected && <Check size={12} strokeWidth={2.5} aria-hidden="true" className="mr-1 inline-block align-[-1px] text-pd-accent" />}
+            {summary.title}
+          </span>
+          {price.kind !== 'none' && (price.perWpUSD !== undefined || price.kind === 'generic') && (
+            <span className="flex flex-none items-center gap-0.5 self-start">
+              {price.perWpUSD !== undefined && (
+                <span className={`whitespace-nowrap font-mono text-[10px] ${price.kind === 'generic' ? 'text-pd-warn-text' : 'text-pd-muted'}`}>${price.perWpUSD.toFixed(3)}/Wp</span>
+              )}
+              {/* El ⓘ no elige el equipo. */}
+              {price.kind === 'generic' && (
+                <span className="-my-0.5 flex" onClick={(e) => e.stopPropagation()}>
+                  <InfoTip text={GENERIC_PRICE_TIP} label="Sobre el precio genérico" />
+                </span>
+              )}
+            </span>
           )}
-        </button>
+        </div>
+        <div className="flex items-center justify-between gap-1">
+          <span className="min-w-0 text-[11px] leading-tight text-pd-muted">
+            {meta.map((part, index) => (
+              <React.Fragment key={part}>
+                {index > 0 && ' · '}
+                <span className="whitespace-nowrap">{part}</span>
+              </React.Fragment>
+            ))}
+          </span>
+          {/* El clic y el teclado del precio no eligen el equipo. */}
+          <div className="flex flex-none items-center" onClick={(e) => e.stopPropagation()}>
+            <button
+              type="button"
+              data-price-kind={price.kind}
+              onClick={(e) => openPrices(item, e.currentTarget)}
+              title={title}
+              aria-label={title}
+              className={`flex-none cursor-pointer whitespace-nowrap rounded border border-transparent bg-transparent px-1 py-0 leading-5 hover:border-pd-outline ${
+                price.kind === 'none' ? 'text-[11px] font-medium text-pd-muted underline underline-offset-2' : `font-mono text-xs font-semibold ${price.kind === 'generic' ? 'text-pd-warn-text' : 'text-pd-text'}`
+              }`}
+            >
+              {price.kind === 'none' ? (price.offers ? 'Ver ofertas' : 'Agregar precio') : formatGenericUSD(price.priceUSD)}
+            </button>
+          </div>
+        </div>
       </div>
     </div>
   );

@@ -96,6 +96,8 @@ export const SearchableEquipmentSelect: React.FC<SearchableEquipmentSelectProps>
     const handleClickOutside = (event: MouseEvent) => {
       // The preview dialog opened from an option lives in a body portal: it is not an outside click.
       if (isInsideEquipmentPreview(event.target)) return;
+      // The supplier prices modal is opened from a row: working in it keeps the menu open.
+      if (useSimulationStore.getState().supplierPriceModalEquipment) return;
       // So does the ⓘ tooltip of a generic price.
       if ((event.target as Element | null)?.closest?.('[role="tooltip"]')) return;
       if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
@@ -142,7 +144,8 @@ export const SearchableEquipmentSelect: React.FC<SearchableEquipmentSelectProps>
     const options = Array.from(listRef.current?.querySelectorAll<HTMLElement>('[role="option"]') ?? []);
     const target = e.target as HTMLElement;
     const inSearch = target === inputRef.current;
-    const index = inSearch ? -1 : options.indexOf(target);
+    // También desde los botones de una fila (precio, ⓘ, vista previa).
+    const index = inSearch ? -1 : options.indexOf(target.closest<HTMLElement>('[role="option"]') as HTMLElement);
     if (!inSearch && index < 0) return;
     if (inSearch && e.key === 'Enter') {
       e.preventDefault();
@@ -166,9 +169,9 @@ export const SearchableEquipmentSelect: React.FC<SearchableEquipmentSelectProps>
   };
 
   const getSearchPlaceholderText = () => {
-    if (isPanel) return 'Buscar por marca, modelo o vatios (W)...';
-    if (isBattery) return 'Buscar por marca, kWh, Ah, voltaje (V)...';
-    return 'Buscar por marca, modelo o kilovatios (kW)...';
+    if (isPanel) return 'Buscar marca, modelo o W...';
+    if (isBattery) return 'Buscar marca, kWh, Ah o V...';
+    return 'Buscar marca, modelo o kW...';
   };
 
   const matchingItem = useMemo(() => {
@@ -281,7 +284,7 @@ export const SearchableEquipmentSelect: React.FC<SearchableEquipmentSelectProps>
 
           {/* Filtro rápido por marca */}
           {availableBrands.length > 1 && (
-            <div data-brand-filter className="flex max-h-[74px] flex-wrap items-center gap-1 overflow-y-auto border-b border-pd-border px-2 py-1.5">
+            <div data-brand-filter className="flex max-h-[88px] flex-wrap items-center gap-1 overflow-y-auto border-b border-pd-border px-2 py-1.5">
               <button
                 type="button"
                 aria-pressed={selectedBrandFilter === 'all'}

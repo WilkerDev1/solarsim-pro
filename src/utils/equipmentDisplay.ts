@@ -29,7 +29,7 @@ export interface EquipmentRowSummary {
 
 const plain = (text: string) => text.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 const compact = (text: string) => plain(text).replace(/[^a-z0-9]/g, '');
-const TYPE_PREFIX = /^(?:m[oó]dulos?|paneles|panel|inversor(?:es)?|bater[ií]as?)(?:\s+(?:solar(?:es)?|fotovoltaicos?))?\s+/i;
+const TYPE_PREFIX = /^(?:m[oó]dulos?|paneles|panel|inversor(?:es)?|bater[ií]as?)(?:\s+(?:solar(?:es)?|fotovoltaicos?))?\s+(?!del?\s)/i;
 
 const magnitudeOf = (item: SolarEquipmentItem): { value?: number; unit: string; written: RegExp } =>
   item.type === 'panel' ? { value: item.powerW, unit: 'W', written: /^wp?$/i }
@@ -48,8 +48,8 @@ type Rule = [label: string, pattern: RegExp];
 const INVERTER_RULES: Rule[] = [
   ['Híbrido', /hibrid|hybrid/],
   ['Off-grid', /off[\s-]?grid|aislad/],
-  ['On-grid', /on[\s-]?grid|grid[\s-]?tie|inyeccion|conectado a (?:la )?red|string/],
-  ['Microinversor', /micro/],
+  ['On-grid', /on[\s-]?grid|grid[\s-]?tie|inyeccion|conectado a (?:la )?red|string inverter|inversor (?:de )?string/],
+  ['Microinversor', /micro[\s-]?invers?or|micro[\s-]?inverter/],
   ['Split-phase', /split|bifasic/],
   ['Trifásico', /trifasic|three[\s-]?phase|3[\s-]?phase/],
   ['Monofásico', /monofasic|single[\s-]?phase/],
@@ -69,11 +69,12 @@ function typeTags(item: SolarEquipmentItem): string[] {
   if (item.type === 'inverter') tags = match(INVERTER_RULES);
   else if (item.type === 'panel') {
     tags = match(PANEL_RULES);
-    if (item.bifacialityPct && !tags.includes('Bifacial')) tags.unshift('Bifacial');
+    if (item.bifacialityPct && !tags.includes('Bifacial') && !tags.includes('Monofacial')) tags.unshift('Bifacial');
     if (!tags.length && /monocristalin/.test(text)) tags = ['Monocristalino'];
   } else {
     tags = match([['LFP', /lifepo4|\blfp\b/], ['NMC', /\bnmc\b/], ['AGM', /\bagm\b/], ['Gel', /\bgel\b/]]);
-    if ((item.voltageV ?? 0) >= 90 || /alto voltaje|high voltage/.test(text)) tags.push('Alto voltaje');
+    if (item.voltageV) tags.push(`${item.voltageV} V`);
+    else if (/alto voltaje|high voltage/.test(text)) tags.push('Alto voltaje');
   }
   return tags.slice(0, 3);
 }
