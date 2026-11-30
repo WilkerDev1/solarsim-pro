@@ -216,9 +216,11 @@ export const UpdateModal: React.FC = () => {
               )}
 
               {/* Action for Windows / AppImage vs Native Arch / Debian */}
-              {platformInfo.isAppImage ? (
+              {platformInfo.isAppImage || platformInfo.isPortable ? (
                 <div className="space-y-3">
-                  <p className="text-xs leading-relaxed">Descarga el AppImage de la release oficial y comprueba su firma antes de reemplazar tu aplicación.</p>
+                  <p className="text-xs leading-relaxed">{platformInfo.isPortable
+                    ? 'La versión portátil no se actualiza sola. Descarga la nueva versión de la release oficial y sustituye el archivo; tus datos se conservan.'
+                    : 'Descarga el AppImage de la release oficial y comprueba su firma antes de reemplazar tu aplicación.'}</p>
                   <button onClick={() => handleOpenUrl(`https://github.com/WilkerDev1/solarsim-pro/releases/tag/v${targetVer}`)} className="w-full rounded-lg bg-emerald-700 px-4 py-3 text-sm font-medium text-white hover:bg-emerald-800">Abrir descarga oficial</button>
                 </div>
               ) : platformInfo.platform === 'win32' ? (
