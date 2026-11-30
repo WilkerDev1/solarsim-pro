@@ -17,12 +17,13 @@ const priceTitle = (price: DisplayedPrice) => {
 };
 
 /** Abre los proveedores y, al cerrarlos, devuelve el foco al precio que los abrió. */
-function openPrices(item: SolarEquipmentItem, button: HTMLButtonElement) {
+export function openPrices(item: SolarEquipmentItem, button: HTMLButtonElement) {
   useSimulationStore.getState().openSupplierPriceModal(item);
   const stop = useSimulationStore.subscribe((state) => {
     if (state.supplierPriceModalEquipment) return;
     stop();
-    setTimeout(() => { if (button.isConnected) button.focus(); });
+    // Desde el modal se puede abrir el escáner de precios: el foco no debe quedar detrás.
+    setTimeout(() => { if (button.isConnected && !useSimulationStore.getState().isAIPriceCatalogModalOpen) button.focus(); });
   });
 }
 

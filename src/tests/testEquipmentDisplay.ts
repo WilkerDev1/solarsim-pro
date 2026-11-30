@@ -5,6 +5,7 @@ import type { EquipmentSupplierPrice, SolarEquipmentItem } from '../types/equipm
 import type { GenericPriceInfo } from '../../shared/equipmentPrices';
 import { displayedEquipmentPrice, equipmentRowSummary, listNavigation } from '../utils/equipmentDisplay';
 import { useSimulationStore } from '../store/useSimulationStore';
+import { openPrices } from '../components/simulator/sidebar/EquipmentOptionRow';
 import { SearchableEquipmentSelect } from '../components/simulator/sidebar/SearchableEquipmentSelect';
 
 const item = (over: Partial<SolarEquipmentItem> & Pick<SolarEquipmentItem, 'id' | 'type' | 'displayName'>): SolarEquipmentItem =>
@@ -140,6 +141,24 @@ const generic: GenericPriceInfo = { priceUSD: 88.5, observedAt: '2026-11-01T12:0
   assert.match(chips, /flex-wrap/);
   assert.doesNotMatch(chips, /overflow-x-auto/);
   useSimulationStore.setState({ syncSettings, genericPrices: {} });
+}
+
+// --- Al cerrar los proveedores el foco vuelve al precio, salvo que se abra el escáner de precios encima ---
+{
+  let focused = 0;
+  const button = { isConnected: true, focus: () => { focused += 1; } } as unknown as HTMLButtonElement;
+  const target = item({ id: 'f', type: 'panel', displayName: 'F' });
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
+  openPrices(target, button);
+  useSimulationStore.getState().closeSupplierPriceModal();
+  await settle();
+  assert.equal(focused, 1);
+  openPrices(target, button);
+  useSimulationStore.getState().openAIPriceCatalogModal();
+  useSimulationStore.getState().closeSupplierPriceModal();
+  await settle();
+  assert.equal(focused, 1, 'el foco no queda detrás del escáner');
+  useSimulationStore.getState().closeAIPriceCatalogModal();
 }
 
 console.log('testEquipmentDisplay: OK');
