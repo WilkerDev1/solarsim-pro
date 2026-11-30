@@ -7,7 +7,7 @@ import { selectEligibleRelease } from './releaseChannel';
 import { autoUpdater } from 'electron-updater';
 import { getMainWindow } from '../window/windowManager';
 import { isOpenableExternalUrl } from '../../shared/externalUrl';
-import { installDownloadedWindowsUpdate, isPortableWindowsBuild, usesNsisAutoUpdate } from './windowsInstaller';
+import { duplicateWindowsInstallError, installDownloadedWindowsUpdate, isPortableWindowsBuild, usesNsisAutoUpdate } from './windowsInstaller';
 
 // Configure autoUpdater
 autoUpdater.autoDownload = false;
@@ -202,6 +202,8 @@ export function registerAutoUpdater() {
   ipcMain.handle('download-update', async () => {
     try {
       if (isPortableWindows) throw new Error(PORTABLE_UPDATE_ERROR);
+      const duplicateInstall = duplicateWindowsInstallError(process.platform, process.execPath, process.env, fs.existsSync);
+      if (duplicateInstall) throw new Error(duplicateInstall);
       if (process.platform === 'linux') throw new Error('La actualización automática Linux requiere un paquete .pacman o .deb verificado. Para AppImage, abre la release y verifica su firma antes de sustituir el archivo.');
       await autoUpdater.downloadUpdate();
       return { success: true };

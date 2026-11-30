@@ -8,15 +8,19 @@
 ; usuario borró y renombra el antiguo si cambió el nombre; este script no crea ni borra ninguno.
 
 !macro customInit
-  ; Dos copias (una «para todos los usuarios» y otra «solo para mí») = dos accesos directos.
-  ; Se actualiza siempre la copia por usuario, también en silencio: sin esto la plantilla elevaría
-  ; la actualización silenciosa hacia la copia para todos y la copia por usuario quedaría antigua.
-  ${if} $hasPerMachineInstallation == "1"
-  ${andIf} $hasPerUserInstallation == "1"
-    StrCpy $hasPerMachineInstallation "0"
-    ${IfNot} ${Silent}
-    ${andIfNot} ${UAC_IsInnerInstance}
-      MessageBox MB_OK|MB_ICONINFORMATION "SolarSim Pro está instalado dos veces en este equipo: una copia para todos los usuarios y otra solo para tu usuario. Por eso puede haber dos accesos directos en el escritorio.$\r$\n$\r$\nEste instalador actualizará la copia de tu usuario. Para quedarte con una sola, desinstala después la copia «para todos los usuarios» (ver la guía de mantenimiento). Tus propuestas y datos no se borran."
+  ; Solo en la instancia original: en la elevada (UAC) HKCU es el del administrador, cuyas claves no
+  ; describen la instalación de este usuario.
+  ${IfNot} ${UAC_IsInnerInstance}
+    ; Dos copias («para todos los usuarios» y «solo para mí») = dos accesos directos.
+    ; Se actualiza siempre la copia por usuario, también en silencio: sin esto la plantilla elevaría
+    ; la actualización silenciosa hacia la copia para todos y la copia por usuario quedaría antigua.
+    ; Si la app abierta es la copia para todos, la app avisa antes de descargar (windowsInstaller.ts).
+    ${if} $hasPerMachineInstallation == "1"
+    ${andIf} $hasPerUserInstallation == "1"
+      StrCpy $hasPerMachineInstallation "0"
+      ${IfNot} ${Silent}
+        MessageBox MB_OK|MB_ICONINFORMATION "SolarSim Pro está instalado dos veces en este equipo: una copia para todos los usuarios y otra solo para tu usuario. Por eso puede haber dos accesos directos en el escritorio.$\r$\n$\r$\nEste instalador actualizará la copia de tu usuario. Para quedarte con una sola, desinstala después la copia «para todos los usuarios» (ver la guía de mantenimiento). Tus propuestas y datos no se borran."
+      ${endIf}
     ${endIf}
   ${endIf}
 !macroend

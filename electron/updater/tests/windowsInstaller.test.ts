@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { installDownloadedWindowsUpdate, isPortableWindowsBuild, usesNsisAutoUpdate } from '../windowsInstaller';
+import { duplicateWindowsInstallError, installDownloadedWindowsUpdate, isPortableWindowsBuild, usesNsisAutoUpdate } from '../windowsInstaller';
 
 // Instalador de Windows: una sola instalación, un solo acceso directo y actualización silenciosa.
 const root = process.cwd();
@@ -35,6 +35,8 @@ assert.match(installMode, /\$hasPerMachineInstallation == "1"/);
 assert.match(installMode, /StrCpy \$isForceMachineInstall "1"/, 'una instalación previa para todos los usuarios se sigue actualizando ahí');
 assert.match(installMode, /StrCpy \$isForceCurrentInstall "1"/, 'sin instalación para todos, siempre por usuario');
 const init = macroBody('customInit');
+// En la instancia elevada HKCU es el del administrador: no debe decidir el ámbito con sus claves.
+assert.ok(init.indexOf('UAC_IsInnerInstance') < init.indexOf('$hasPerMachineInstallation'), 'customInit no actúa en la instancia UAC interna');
 assert.match(init, /\$hasPerMachineInstallation == "1"/);
 assert.match(init, /\$hasPerUserInstallation == "1"/);
 assert.match(init, /\$\{IfNot\} \$\{Silent\}/i, 'el aviso de copias duplicadas nunca bloquea una actualización silenciosa');
@@ -53,7 +55,20 @@ assert.equal(usesNsisAutoUpdate('win32', { PORTABLE_EXECUTABLE_FILE: 'x' }, true
 assert.equal(usesNsisAutoUpdate('win32', {}, false), false, 'en desarrollo no hay instalador');
 assert.equal(usesNsisAutoUpdate('linux', {}, true), false);
 
-// 4. Instalar la actualización: silenciosa (sin asistente ni página «para quién») y reabre la app.
+// 4. Dos copias: si se ejecuta la de «todos los usuarios», el instalador silencioso actualizaría la otra y
+// el acceso directo público seguiría abriendo la antigua para siempre. Se avisa en lugar de descargar.
+const env = { LOCALAPPDATA: 'C:\\Users\\ana\\AppData\\Local', ProgramFiles: 'C:\\Program Files' };
+const perUserExe = 'C:\\Users\\ana\\AppData\\Local\\Programs\\SolarSim Pro\\SolarSim Pro.exe';
+const machineExe = 'C:\\Program Files\\SolarSim Pro\\SolarSim Pro.exe';
+const exists = (file: string) => file.toLowerCase() === perUserExe.toLowerCase();
+assert.match(duplicateWindowsInstallError('win32', machineExe, env, exists) ?? '', /dos veces[\s\S]*todos los usuarios/);
+assert.match(duplicateWindowsInstallError('win32', machineExe.toUpperCase(), env, exists) ?? '', /dos veces/, 'Windows no distingue mayúsculas en rutas');
+assert.equal(duplicateWindowsInstallError('win32', perUserExe, env, exists), null, 'la copia por usuario se actualiza normalmente');
+assert.equal(duplicateWindowsInstallError('win32', machineExe, env, () => false), null, 'solo «para todos»: se actualiza esa');
+assert.equal(duplicateWindowsInstallError('win32', machineExe, {}, exists), null, 'sin variables de entorno no se adivina');
+assert.equal(duplicateWindowsInstallError('linux', machineExe, env, exists), null);
+
+// 5. Instalar la actualización: silenciosa (sin asistente ni página «para quién») y reabre la app.
 const calls: unknown[][] = [];
 installDownloadedWindowsUpdate({ quitAndInstall: (...args: unknown[]) => { calls.push(args); } });
 assert.deepEqual(calls, [[true, true]]);

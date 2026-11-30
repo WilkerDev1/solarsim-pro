@@ -25,3 +25,27 @@ export function usesNsisAutoUpdate(platform: string, env: Env, isPackaged: boole
 export function installDownloadedWindowsUpdate(updater: { quitAndInstall(isSilent?: boolean, isForceRunAfter?: boolean): void }): void {
   updater.quitAndInstall(true, true);
 }
+
+const PRODUCT_FOLDER = 'SolarSim Pro';
+const PRODUCT_EXE = 'SolarSim Pro.exe';
+
+function windowsPathKey(file: string): string {
+  return file.replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase();
+}
+
+/**
+ * Con dos copias (para todos los usuarios y por usuario), el instalador actualiza la copia por usuario.
+ * Si la app que pide la actualización es la de Program Files, esa copia nunca cambiaría y su acceso
+ * directo volvería a ofrecer la actualización cada vez: se explica cómo quedarse con una sola.
+ */
+export function duplicateWindowsInstallError(platform: string, execPath: string, env: Env, exists: (file: string) => boolean): string | null {
+  if (platform !== 'win32' || !env.LOCALAPPDATA) return null;
+  const machineRoots = [env.ProgramFiles, env.ProgramW6432, env['ProgramFiles(x86)']].filter((root): root is string => Boolean(root));
+  const exe = windowsPathKey(execPath);
+  if (!machineRoots.some(root => exe.startsWith(`${windowsPathKey(root)}\\`))) return null;
+  const perUserExe = `${env.LOCALAPPDATA.replace(/[\\/]+$/, '')}\\Programs\\${PRODUCT_FOLDER}\\${PRODUCT_EXE}`;
+  if (!exists(perUserExe)) return null;
+  return 'SolarSim Pro está instalado dos veces en este equipo (para todos los usuarios y solo para tu usuario), por eso hay dos accesos directos. '
+    + 'Esta copia es la de todos los usuarios: desinstálala desde Configuración → Aplicaciones (la entrada «SolarSim Pro» que pide permisos de administrador) '
+    + 'y abre SolarSim desde el acceso directo que quede; esa copia se actualiza sola. Tus propuestas y datos no se borran.';
+}
