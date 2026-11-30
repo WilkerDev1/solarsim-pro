@@ -4,7 +4,9 @@ import type { SolarEquipmentItem } from "../../../types/equipment";
 import { EquipmentPreviewThumb } from "./EquipmentPreviewThumb";
 import type { EquipmentSlice } from "../../../store/types";
 import type { GenericPriceInfo } from "../../../../shared/equipmentPrices";
-import { formatGenericUSD } from "./GenericPrice";
+import { formatGenericUSD, GENERIC_PRICE_TIP } from "./genericPriceFormat";
+import { InfoTip } from "../../simulator/params/ui/InfoTip";
+import { displayedEquipmentPrice } from "../../../utils/equipmentDisplay";
 
 type EquipmentConflict = EquipmentSlice["equipmentConflicts"][string];
 
@@ -34,12 +36,7 @@ export function CatalogEquipmentRow({
     resolution: "accept_server" | "keep_local" | "fork",
   ) => void;
 }) {
-  const prices = (item.supplierPrices || []).filter(
-    (offer) =>
-      Number.isFinite(offer.priceUSD) &&
-      offer.priceUSD > 0 &&
-      offer.stockStatus !== "out_of_stock",
-  );
+  const price = displayedEquipmentPrice(item, genericPrice);
   const nominal =
     item.type === "panel"
       ? `${item.powerW ?? "—"} Wp`
@@ -88,22 +85,22 @@ export function CatalogEquipmentRow({
           </p>
         </td>
         <td className="px-4 py-3">
-          <button
-            className="text-left font-medium hover:underline focus-visible:ring-2 focus-visible:ring-emerald-500"
-            onClick={() => openSupplierPriceModal(item)}
-          >
-            {prices.length
-              ? `$${Math.min(...prices.map((p) => p.priceUSD)).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-              : genericPrice
-                ? "Sin ofertas"
-                : "Sin precio disponible"}
-          </button>
+          <span className="inline-flex items-center gap-1">
+            <button
+              data-price-kind={price.kind}
+              className={`text-left font-medium tabular-nums hover:underline focus-visible:ring-2 focus-visible:ring-emerald-500 ${price.kind === "generic" ? "text-amber-700 dark:text-amber-300" : ""}`}
+              onClick={() => openSupplierPriceModal(item)}
+            >
+              {price.kind === "none" ? "Sin precio disponible" : formatGenericUSD(price.priceUSD)}
+            </button>
+            {price.kind === "generic" && <InfoTip text={GENERIC_PRICE_TIP} label="Sobre el precio genérico" />}
+          </span>
           <p className={`mt-1 text-xs text-slate-600 dark:text-zinc-400`}>
             {(item.supplierPrices?.length || 0) === 1
               ? "1 oferta registrada"
               : `${item.supplierPrices?.length || 0} ofertas registradas`}
           </p>
-          {genericPrice && (
+          {genericPrice && price.kind !== "generic" && (
             <p className={`mt-0.5 text-xs text-slate-500 dark:text-zinc-500`}>
               Genérico {formatGenericUSD(genericPrice.priceUSD)}
             </p>

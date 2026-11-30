@@ -2,9 +2,12 @@ import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { SolarEquipmentItem, EquipmentType } from '../../../types/equipment';
 import { chipMagnitude } from '../../../utils/equipmentMatchingUtils';
 import { useSimulationStore } from '../../../store/useSimulationStore';
-import { EquipmentPreviewThumb } from '../../common/equipment/EquipmentPreviewThumb';
 import { isInsideEquipmentPreview } from '../../common/equipment/EquipmentPreviewDialog';
-import { Search, ChevronDown, Check, Sparkles, X, Layers, Building2, DollarSign } from 'lucide-react';
+import { Search, ChevronDown, Sparkles, X, Layers, DollarSign } from 'lucide-react';
+import { useShallow } from 'zustand/react/shallow';
+import { effectiveGenericPrice, priceFeatureActive } from '../../../store/slices/equipmentPriceSlice';
+import { listNavigation } from '../../../utils/equipmentDisplay';
+import { EquipmentOptionRow } from './EquipmentOptionRow';
 
 interface SearchableEquipmentSelectProps {
   type: EquipmentType;
@@ -40,6 +43,11 @@ export const SearchableEquipmentSelect: React.FC<SearchableEquipmentSelectProps>
   const [selectedBrandFilter, setSelectedBrandFilter] = useState<string>('all');
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  // Precio genérico (ADR 0006): sin sesión la función está apagada y solo cuentan las ofertas.
+  const priceState = useSimulationStore(useShallow((s) => ({ syncSettings: s.syncSettings, genericPrices: s.genericPrices, pricePending: s.pricePending })));
+  const pricesActive = priceFeatureActive(priceState);
 
   // Marcas únicas disponibles para este tipo de equipo
   const availableBrands = useMemo(() => {
@@ -88,6 +96,8 @@ export const SearchableEquipmentSelect: React.FC<SearchableEquipmentSelectProps>
     const handleClickOutside = (event: MouseEvent) => {
       // The preview dialog opened from an option lives in a body portal: it is not an outside click.
       if (isInsideEquipmentPreview(event.target)) return;
+      // So does the ⓘ tooltip of a generic price.
+      if ((event.target as Element | null)?.closest?.('[role="tooltip"]')) return;
       if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
         setIsOpen(false);
       }
@@ -110,6 +120,39 @@ export const SearchableEquipmentSelect: React.FC<SearchableEquipmentSelectProps>
     onSelect(item);
     setIsOpen(false);
     setSearchQuery('');
+    triggerRef.current?.focus();
+  };
+
+  const closeToTrigger = () => {
+    setIsOpen(false);
+    setSearchQuery('');
+    triggerRef.current?.focus();
+  };
+
+  // Flechas entre el buscador y las opciones, Enter elige y Escape cierra devolviendo el foco al disparador.
+  const handleMenuKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    // Los diálogos en portal (vista previa del equipo) burbujean por React, pero no son parte del menú.
+    if (!e.currentTarget.contains(e.target as Node)) return;
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      closeToTrigger();
+      return;
+    }
+    const options = Array.from(listRef.current?.querySelectorAll<HTMLElement>('[role="option"]') ?? []);
+    const target = e.target as HTMLElement;
+    const inSearch = target === inputRef.current;
+    const index = inSearch ? -1 : options.indexOf(target);
+    if (!inSearch && index < 0) return;
+    if (inSearch && e.key === 'Enter') {
+      e.preventDefault();
+      if (searchQuery.trim() && filteredAndSortedItems[0]) handleSelect(filteredAndSortedItems[0]);
+      return;
+    }
+    const next = listNavigation(e.key, index, options.length);
+    if (next === null) return;
+    e.preventDefault();
+    (next < 0 ? inputRef.current : options[next])?.focus();
   };
 
   const isPanel = type === 'panel';
@@ -170,22 +213,16 @@ export const SearchableEquipmentSelect: React.FC<SearchableEquipmentSelectProps>
     return chipMagnitude(selectedPower, matched);
   }, [matchingItem, isPanel, isBattery, selectedPower]);
 
-  const formatPowerBadge = (item: SolarEquipmentItem) => {
-    if (item.type === 'panel') return `${item.powerW}W`;
-    if (item.type === 'battery') return `${item.capacityKWh}kWh`;
-    return `${item.powerKW}kW`;
-  };
-
   const unitText = isPanel ? 'W' : isBattery ? 'kWh' : 'kW';
   const triggerId = React.useId();
   const listId = `${triggerId}-list`;
-  const chipClass = 'inline-flex h-[22px] flex-none items-center gap-1 rounded border border-pd-field-border bg-pd-field px-1.5 text-[11px] font-semibold text-pd-text';
 
   return (
     <div className="relative min-w-0" ref={containerRef}>
       {/* Selector: lupa, nombre del modelo y potencia en mono */}
       <div className="flex items-center gap-2">
       <button
+        ref={triggerRef}
         type="button"
         aria-label={`${label}: ${selectedValue || 'sin seleccionar'}`}
         aria-haspopup="listbox"
@@ -213,7 +250,7 @@ export const SearchableEquipmentSelect: React.FC<SearchableEquipmentSelectProps>
 
       {/* Menú con buscador en tiempo real, en flujo normal para expandir la sección */}
       {isOpen && (
-        <div className="mt-1.5 w-full overflow-hidden rounded-md border border-pd-field-border bg-pd-panel text-pd-text shadow-lg">
+        <div className="mt-1.5 w-full overflow-hidden rounded-md border border-pd-field-border bg-pd-panel text-pd-text shadow-lg" onKeyDown={handleMenuKeyDown}>
           <div className="flex items-center gap-2 border-b border-pd-border px-2.5 py-2">
             <Search size={14} strokeWidth={2} aria-hidden="true" className="flex-none text-pd-muted" />
             <input
@@ -244,7 +281,7 @@ export const SearchableEquipmentSelect: React.FC<SearchableEquipmentSelectProps>
 
           {/* Filtro rápido por marca */}
           {availableBrands.length > 1 && (
-            <div className="flex items-center gap-1 overflow-x-auto border-b border-pd-border px-2 py-1.5 scrollbar-none">
+            <div data-brand-filter className="flex max-h-[74px] flex-wrap items-center gap-1 overflow-y-auto border-b border-pd-border px-2 py-1.5">
               <button
                 type="button"
                 aria-pressed={selectedBrandFilter === 'all'}
@@ -272,7 +309,7 @@ export const SearchableEquipmentSelect: React.FC<SearchableEquipmentSelectProps>
             </div>
           )}
 
-          <div id={listId} role="listbox" aria-label={label} className="max-h-[440px] overflow-y-auto p-1">
+          <div ref={listRef} id={listId} role="listbox" aria-label={label} className="max-h-[440px] overflow-y-auto p-1">
             {filteredAndSortedItems.length === 0 ? (
               <div className="p-4 text-center">
                 <p className="m-0 text-xs text-pd-muted">
@@ -291,100 +328,29 @@ export const SearchableEquipmentSelect: React.FC<SearchableEquipmentSelectProps>
                 </button>
               </div>
             ) : (
-              filteredAndSortedItems.map((item) => {
-                const isSelected = selectedValue === item.displayName;
-                const suppliersCount = item.supplierPrices?.length || 0;
-                const bestPrice = suppliersCount > 0 ? Math.min(...item.supplierPrices!.map((s) => s.priceUSD)) : null;
-
-                return (
-                  <div
-                    key={item.id}
-                    role="option"
-                    aria-selected={isSelected}
-                    tabIndex={0}
-                    onClick={() => handleSelect(item)}
-                    onKeyDown={(e) => {
-                      if (e.target !== e.currentTarget) return;
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        handleSelect(item);
-                      }
-                    }}
-                    className={`flex cursor-pointer items-center justify-between gap-2.5 rounded-md px-2 py-2 text-xs hover:bg-pd-field ${
-                      isSelected ? 'bg-pd-item' : ''
-                    }`}
-                  >
-                    <EquipmentPreviewThumb item={item} size={32} />
-                    <div className="min-w-0 flex-1 pr-1">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className={`break-words text-[13px] leading-snug ${isSelected ? 'font-semibold' : 'font-medium'} text-pd-text`} title={item.displayName}>
-                          {item.displayName}
-                        </span>
-                        {item.isCustom && <span className="flex-none rounded bg-pd-chip-bg px-1.5 text-[10px] font-semibold text-pd-chip-text">IA</span>}
-                      </div>
-                      <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-pd-muted">
-                        <span className="font-medium">{item.brand}</span>
-                        {item.type === 'battery' && (
-                          <>
-                            {item.voltageV && <span>· {item.voltageV}V</span>}
-                            {item.capacityAh && <span>· {item.capacityAh}Ah</span>}
-                            {item.dodPct && <span>· {item.dodPct}% DoD</span>}
-                            {item.chemistry && <span>· {item.chemistry}</span>}
-                          </>
-                        )}
-                        {item.type === 'panel' && (
-                          <>
-                            {item.category && <span>· {item.category}</span>}
-                            {item.efficiencyPct && <span>· {item.efficiencyPct}% η</span>}
-                            {item.tempCoeff && <span>· {item.tempCoeff}%/°C</span>}
-                          </>
-                        )}
-                        {item.type === 'inverter' && (
-                          <>
-                            {item.category && <span>· {item.category}</span>}
-                            {item.voltageMPPT && <span>· MPPT: {item.voltageMPPT}</span>}
-                          </>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="flex flex-none items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          useSimulationStore.getState().openSupplierPriceModal(item);
-                        }}
-                        className={`${chipClass} cursor-pointer ${suppliersCount > 0 ? '' : 'font-normal text-pd-muted'}`}
-                        title={
-                          suppliersCount > 0
-                            ? `${suppliersCount} proveedores cotizan este equipo. Mejor precio: $${bestPrice?.toFixed(2)} USD. Clic para ver detalles.`
-                            : 'Agregar precio de proveedor para este equipo'
-                        }
-                      >
-                        <Building2 size={12} strokeWidth={2} aria-hidden="true" className="flex-none" />
-                        <span>{suppliersCount > 0 ? `${suppliersCount} prov.` : '+ Prov.'}</span>
-                      </button>
-                      <span className="font-mono text-[11px] font-semibold text-pd-text">{formatPowerBadge(item)}</span>
-                      {isSelected && <Check size={14} strokeWidth={2.5} aria-hidden="true" className="flex-none text-pd-accent" />}
-                    </div>
-                  </div>
-                );
-              })
+              filteredAndSortedItems.map((item) => (
+                <EquipmentOptionRow
+                  key={item.id}
+                  item={item}
+                  generic={pricesActive ? effectiveGenericPrice(priceState, item.id) : null}
+                  selected={selectedValue === item.displayName}
+                  onSelect={handleSelect}
+                />
+              ))
             )}
           </div>
 
           {/* Pie: escáner de fichas con IA, precios con IA y administrar catálogo */}
-          <div className="flex items-center gap-1.5 border-t border-pd-border p-2">
+          <div className="flex items-center gap-1 border-t border-pd-border p-1.5">
             <button
               type="button"
               onClick={() => {
                 setIsOpen(false);
                 onOpenScanner();
               }}
-              className="flex h-8 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-md border-0 bg-pd-accent px-2 text-xs font-semibold text-pd-on-accent"
+              className="flex h-7 flex-1 cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-md border-0 bg-pd-accent px-2 text-[11px] font-semibold text-pd-on-accent"
             >
-              <Sparkles size={14} strokeWidth={2} aria-hidden="true" />
+              <Sparkles size={12} strokeWidth={2} aria-hidden="true" />
               <span>Escanear ficha</span>
             </button>
             <button
@@ -394,9 +360,9 @@ export const SearchableEquipmentSelect: React.FC<SearchableEquipmentSelectProps>
                 useSimulationStore.getState().openAIPriceCatalogModal();
               }}
               title="Escanear listas de precios comerciales de proveedores con IA"
-              className="flex h-8 cursor-pointer items-center gap-1.5 rounded-md border border-pd-outline bg-transparent px-2.5 text-xs font-medium text-pd-strong"
+              className="flex h-7 cursor-pointer items-center gap-1 whitespace-nowrap rounded-md border border-pd-outline bg-transparent px-2 text-[11px] font-medium text-pd-strong"
             >
-              <DollarSign size={14} strokeWidth={2} aria-hidden="true" />
+              <DollarSign size={12} strokeWidth={2} aria-hidden="true" />
               <span>Precios IA</span>
             </button>
             <button
@@ -406,9 +372,9 @@ export const SearchableEquipmentSelect: React.FC<SearchableEquipmentSelectProps>
                 useSimulationStore.getState().openSettingsModal('equipment');
               }}
               title="Administrar catálogo en Ajustes"
-              className="flex h-8 cursor-pointer items-center gap-1.5 rounded-md border border-pd-outline bg-transparent px-2.5 text-xs font-medium text-pd-strong"
+              className="flex h-7 cursor-pointer items-center gap-1 whitespace-nowrap rounded-md border border-pd-outline bg-transparent px-2 text-[11px] font-medium text-pd-strong"
             >
-              <Layers size={14} strokeWidth={2} aria-hidden="true" />
+              <Layers size={12} strokeWidth={2} aria-hidden="true" />
               <span>Catálogo</span>
             </button>
           </div>
