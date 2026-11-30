@@ -55,6 +55,10 @@ assert.match(networkErrorMessage(Object.assign(new Error('signal timed out'), { 
 assert.match(networkErrorMessage(Object.assign(new Error('aborted'), { name: 'AbortError' }), 'x'), /tard/i);
 assert.equal(networkErrorMessage(new Error('El servidor dijo algo concreto'), 'x'), 'El servidor dijo algo concreto');
 assert.equal(networkErrorMessage(null, 'Mensaje de respaldo'), 'Mensaje de respaldo');
+const badUrl = "Failed to execute 'fetch' on 'Window': Failed to parse URL from htp:/mal";
+assert.equal(networkErrorMessage(new TypeError(badUrl), 'x'), badUrl, 'una URL mal escrita no se disfraza de «sin conexión»');
+assert.match(networkErrorMessage(new TypeError('fetch failed'), 'x'), /conexión/i);
+assert.match(networkErrorMessage(new TypeError('Load failed'), 'x'), /conexión/i);
 assert.doesNotMatch(networkErrorMessage(new TypeError('NetworkError when attempting to fetch resource.'), 'x'), /NetworkError/);
 
 // --- Apertura automática del diálogo: una vez por sesión expirada ---
@@ -130,6 +134,7 @@ async function storeSuite() {
   reportClientOutdated(serverUrl, '9.0.0');
   const outdatedSync = await store.getState().syncProjectsWithServer(false);
   assert.equal(outdatedSync.reason, 'client_outdated');
+  assert.match(outdatedSync.message, /9\.0\.0/, 'nombra la versión mínima que exige el servidor');
   resetClientOutdated();
 }
 

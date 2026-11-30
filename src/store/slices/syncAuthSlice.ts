@@ -11,7 +11,7 @@ import { acknowledgeQueuedProjectDeletions, createProjectDeletion, ProjectDeleti
 import type { ProjectConflictInfo, ProjectSimulation } from '../../types';
 import { renameJournal } from '../undo/projectUndoJournal';
 import { cloudAccess, networkErrorMessage, reauthKey, sessionStatus, shouldAutoOpenReauth } from '../../features/session/cloudAccess';
-import { isServerBlocked } from '../../services/clientVersionGate';
+import { clientOutdatedText, getClientOutdated, isServerBlocked } from '../../services/clientVersionGate';
 
 let autoSyncDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -221,7 +221,7 @@ export const createSyncAuthSlice: SimulationSlice<SyncAuthSlice> = (set, get) =>
     const access = cloudAccess(session, { outdated: isServerBlocked(SyncService.cleanUrl(serverUrl)) });
     if (!access.ok || !currentUser) {
       const reason = access.ok ? 'signed_out' as const : access.reason;
-      const message = access.ok ? 'Inicia sesión para sincronizar proyectos.' : access.message;
+      const message = access.ok ? 'Inicia sesión para sincronizar proyectos.' : access.reason === 'client_outdated' ? clientOutdatedText(getClientOutdated()?.minVersion ?? null) : access.message;
       if (!silent) set({ syncFeedbackMessage: message });
       return { success: false, message, reason };
     }

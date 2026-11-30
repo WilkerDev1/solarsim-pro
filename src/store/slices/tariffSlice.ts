@@ -135,8 +135,9 @@ export const createTariffSlice: SimulationSlice<TariffSlice> = (set, get) => ({
       return { success: true, message: 'Pliego tarifario sincronizado en la nube' };
     } catch (err: any) {
       if (!isCurrent()) return { success: false, message: 'La sesión cambió durante la consulta.' };
-      set({ tariffSyncStatus: 'error', tariffSyncError: err.message });
-      return { success: false, message: networkErrorMessage(err, 'Error de conexión') };
+      const message = networkErrorMessage(err, 'Error de conexión');
+      set({ tariffSyncStatus: 'error', tariffSyncError: message });
+      return { success: false, message };
     }
   },
 
@@ -188,8 +189,9 @@ export const createTariffSlice: SimulationSlice<TariffSlice> = (set, get) => ({
       }
     } catch (err: any) {
       if (!isCurrent()) return { success: false, message: 'La sesión cambió durante la consulta.' };
-      set({ tariffSyncStatus: 'error', tariffSyncError: err.message });
-      return { success: false, message: networkErrorMessage(err, 'Error de conexión') };
+      const message = networkErrorMessage(err, 'Error de conexión');
+      set({ tariffSyncStatus: 'error', tariffSyncError: message });
+      return { success: false, message };
     }
   },
 });

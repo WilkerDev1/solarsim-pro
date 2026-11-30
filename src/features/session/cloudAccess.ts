@@ -130,6 +130,6 @@ export function networkErrorMessage(error: unknown, fallback: string): string {
   if (!error || typeof error !== 'object') return fallback;
   const { name, message } = error as { name?: string; message?: string };
   if (name === 'TimeoutError' || name === 'AbortError') return 'El servidor tardó demasiado en responder. Revisa tu conexión y vuelve a intentarlo; tu trabajo local se conserva.';
-  if (name === 'TypeError' && /fetch|network|load failed/i.test(message ?? '')) return 'No hay conexión con el servidor. Revisa tu conexión a internet; tu trabajo local se conserva.';
+  if (name === 'TypeError' && /^(Failed to fetch|fetch failed|NetworkError|Load failed)/i.test(message ?? '')) return 'No hay conexión con el servidor. Revisa tu conexión a internet; tu trabajo local se conserva.';
   return message || fallback;
 }

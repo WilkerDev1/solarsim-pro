@@ -10,12 +10,11 @@ import { restrictionText, sessionStatus } from '../cloudAccess';
  * Un <dialog> nativo modal queda en la capa superior, también sobre Ajustes.
  */
 export const ReauthDialog: React.FC = () => {
-  const { open, status, user, serverUrl, sessionGeneration, ensureReauthPrompt, dismissReauthPrompt, loginUser, openSettingsModal } = useSimulationStore(useShallow((s) => ({
+  const { open, status, user, serverUrl, ensureReauthPrompt, dismissReauthPrompt, loginUser, openSettingsModal } = useSimulationStore(useShallow((s) => ({
     open: s.reauthPrompt.open,
     status: sessionStatus(s.syncSettings),
     user: s.syncSettings.currentUser,
     serverUrl: s.syncSettings.serverUrl,
-    sessionGeneration: s.sessionGeneration,
     ensureReauthPrompt: s.ensureReauthPrompt,
     dismissReauthPrompt: s.dismissReauthPrompt,
     loginUser: s.loginUser,
@@ -40,7 +39,8 @@ export const ReauthDialog: React.FC = () => {
     password.current?.focus();
     return () => { if (element.open) element.close(); };
   }, [visible]);
-  useEffect(() => { setValue(''); setError(null); setPending(false); }, [visible, sessionGeneration]);
+  // Solo al abrir o cerrar: `loginUser` cambia `sessionGeneration` antes de responder y no debe vaciar el formulario.
+  useEffect(() => { setValue(''); setError(null); setPending(false); }, [visible]);
 
   if (!visible) return null;
   const text = restrictionText('reauth_required');

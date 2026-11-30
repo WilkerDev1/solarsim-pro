@@ -59,6 +59,8 @@ export const IntegrationsSection: React.FC = () => {
     result: null,
   });
   const [syncFeedback, setSyncFeedback] = useState<{ ok: boolean; message: string; reason?: CloudAccessReason } | null>(null);
+  // Un motivo de sesión deja de valer al cambiar la sesión (p. ej. tras reanudarla desde el diálogo).
+  useEffect(() => { setSyncFeedback((current) => (current?.reason ? null : current)); }, [syncSettings.authToken, syncSettings.currentUser?.id]);
 
   // Auto-detect available models from Gemini API
   /** Lists the account's models with the key in the x-goog-api-key header; true when the key was accepted. */
