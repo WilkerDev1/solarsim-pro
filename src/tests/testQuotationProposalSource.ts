@@ -30,6 +30,13 @@ const convert = (p: ProjectSimulation, b = blocks(), c = ctx()) => {
 };
 const totals = (q: Pick<QuotationContent, 'items' | 'discounts'>) => computeQuotationTotals(q);
 const contractCents = (p: ProjectSimulation, rate = 1) => toCents(calculateProjectFinancialSummary(p).contractPriceUSD * rate);
+/** Línea «Instalación y accesorios» (sin ITBIS): el resto del precio llave en mano; lleva los descuentos incluidos. */
+const INSTALLATION = 'Instalación y Accesorios (Estructura de montaje, cableado, fusibles, registros, protecciones, conexión AC-DC, desconectivo, etc.).';
+const GLOBAL = /^Instalación y Accesorios \(Estructura/;
+/** Parte con ITBIS del sistema (exoneración apagada o extras gravados ocultos). */
+const TAXABLE_INSTALLATION = 'Instalación y accesorios (parte con ITBIS)';
+/** Lleva parte gravada del sistema: una línea gravada que no es un extra visible (batería o instalación con ITBIS). */
+const hasSystemTaxable = (value: QuotationContent) => value.items.some((l) => l.kind === 'item' && l.taxable && !/^(Monitoreo remoto|Transformador|Extra \d+)$/.test(l.description));
 
 const taxableExtra: CustomQuotationItem = { id: 'x-1', description: 'Monitoreo remoto', quantity: 3, unit: 'UD', unitPriceUSD: 123.456, exonerateITBIS: false, applyMargin: true };
 const exemptExtra: CustomQuotationItem = { id: 'x-2', description: 'Estructura especial', quantity: 2.5, unit: 'M', unitPriceUSD: 80.1, exonerateITBIS: true, applyMargin: false };
@@ -50,18 +57,16 @@ const discounts: CustomQuotationDiscount[] = [
   assert.equal(totals(value).totalCents, contractCents(p), 'el total cuadra al centavo con el precio de la propuesta');
   assert.equal(build.proposalTotalCents, contractCents(p));
   assert.equal(totals(value).taxCents, 0, 'equipos exonerados: sin ITBIS cobrado');
-  const priced = value.items.filter((l) => l.kind === 'item');
-  assert.equal(priced.length, 1, 'sin desglose por equipo: una línea de importe global');
-  assert.match(priced[0].description, /Sistema fotovoltaico 23\.56 kWp/);
-  assert.equal(priced[0].taxable, false);
-  const details = value.items.filter((l) => l.kind === 'detail');
-  assert.deepEqual(details.map((l) => [l.description, l.quantity]), [
-    ['Módulos CANADIAN SOLAR TOPHIKU6 CS6.1-72TD (620W)', 38],
-    ['Inversor Lux Power LXP-LB-US 8K (8.0Kw)', 2],
-    ['Batería Hinaess 16 KwH-48 vdc.', 3],
-    ['Instalación y Accesorios (Estructura de montaje, cableado, fusibles, registros, protecciones, conexión AC-DC, desconectivo, etc.).', 1],
+  // Cada equipo es un ítem real a su precio del motor (costo × margen; la batería, con el ITBIS de su costo, como en la
+  // matriz) y el resto del precio, la instalación. Sin filas descriptivas: nada queda «No suma al total».
+  assert.deepEqual(value.items.map((l) => [l.kind, l.description, l.quantity, l.unitPriceCents, l.taxable, l.catalogItemId ?? null]), [
+    ['item', 'Módulos CANADIAN SOLAR TOPHIKU6 CS6.1-72TD (620W)', 38, toCents(103.32 * 1.25), false, null],
+    ['item', 'Inversor Lux Power LXP-LB-US 8K (8.0Kw)', 2, toCents(2300 * 1.25), false, null],
+    ['item', 'Batería Hinaess 16 KwH-48 vdc.', 3, toCents(1990 * 1.18 * 1.25), false, null],
+    ['item', INSTALLATION, 1, contractCents(p) - 38 * toCents(103.32 * 1.25) - 2 * toCents(2300 * 1.25) - 3 * toCents(1990 * 1.18 * 1.25), false, null],
   ]);
-  assert.equal(totals({ items: details, discounts: [] }).totalCents, 0, 'las filas de equipos no suman');
+  assert.equal(value.items.some((l) => l.kind === 'detail'), false, 'sin líneas descriptivas');
+  assert.equal(value.items.some((l) => /llave en mano|Parte del sistema/.test(l.description)), false, 'sin línea global ni parte gravada');
   assert.equal(value.client.name, 'CENTRO MEDICO HISPANICO');
   assert.equal(value.clientId, 'cli-1');
   assert.equal(value.client.phone, '', 'el teléfono de ejemplo nunca se imprime, tampoco aquí');
@@ -79,12 +84,79 @@ const discounts: CustomQuotationDiscount[] = [
   assert.deepEqual(validateQuotationContent(value), { ok: true, value }, 'contenido ya normalizado');
 }
 
+// --- Equipos del catálogo: ítem enlazado al equipo (como «Del catálogo de equipos»); fuera del catálogo, ítem libre -----
+{
+  const catalogPanel = { id: 'eq-panel', type: 'panel', brand: 'Canadian Solar', modelSeries: 'CS6.1-72TD', displayName: 'Módulos Canadian Solar CS6.1-72TD (620W)' };
+  const p = project((x) => {
+    x.specs = {
+      ...x.specs,
+      panels: x.specs.panels!.map((g) => ({ ...g, catalogItemId: 'eq-panel' })),
+      inverters: x.specs.inverters!.map((g) => ({ ...g, catalogItemId: 'eq-borrado' })),
+    };
+  });
+  const { value } = convert(p, blocks(), ctx({ catalogItems: [catalogPanel] as unknown as ProposalSourceContext['catalogItems'] }));
+  const [panel, inverter, battery] = value.items;
+  assert.deepEqual([panel.kind, panel.description, panel.catalogItemId, panel.quantity, panel.unitPriceCents], ['item', 'Módulos Canadian Solar CS6.1-72TD (620W)', 'eq-panel', 38, toCents(103.32 * 1.25)], 'en el catálogo: ítem enlazado con su nombre del catálogo');
+  assert.equal('catalogItemId' in inverter, false, 'el equipo ya no está en el catálogo: ítem libre');
+  assert.equal(inverter.description, 'Inversor Lux Power LXP-LB-US 8K (8.0Kw)');
+  assert.equal('catalogItemId' in battery, false, 'sin enlace al catálogo: ítem libre');
+  assert.equal(totals(value).totalCents, contractCents(p), 'el total cuadra igual');
+  // Sin catálogo en el contexto, ningún enlace (no se enlaza a ciegas).
+  assert.equal(convert(p).value.items.some((l) => 'catalogItemId' in l), false);
+}
+
+// Un nombre del catálogo largo con un emoji en el límite o un carácter nulo no bloquea la conversión.
+{
+  const weird = { id: 'eq-panel', type: 'panel', brand: 'X', modelSeries: 'Y', displayName: `${'a'.repeat(499)}😀\u0000 fin` };
+  const p = project((x) => { x.specs = { ...x.specs, panels: x.specs.panels!.map((g) => ({ ...g, catalogItemId: 'eq-panel' })) }; });
+  const { value } = convert(p, blocks(), ctx({ catalogItems: [weird] as unknown as ProposalSourceContext['catalogItems'] }));
+  assert.equal(value.items[0].description, 'a'.repeat(499), 'recortado sin partir el emoji');
+  assert.equal(value.items[0].catalogItemId, 'eq-panel');
+}
+
+// Precio manual que cubre justo los equipos: la instalación queda en 0 y su texto sigue como fila descriptiva.
+{
+  const exact = 38 * 129.15 + 2 * 2875 + 3 * 2935.25;
+  const p = project((x) => { x.financials = { ...x.financials, customCostUSD: Math.round(exact * 100) / 100 }; });
+  const { value } = convert(p);
+  assert.equal(totals(value).totalCents, contractCents(p));
+  const row = value.items.find((l) => l.description === INSTALLATION);
+  assert(row && row.kind === 'detail', 'el alcance de la instalación no desaparece');
+}
+
+// --- Exoneración apagada: ITBIS por ítem según el motor (batería e instalación gravadas; paneles e inversores no) -----
+for (const [currencyOn, rate] of [[true, 1], [false, 58.5]] as const) {
+  const p = project((x) => { x.financials = { ...x.financials, applyITBISExemption: false, customITBISSavedUSD: undefined }; });
+  const { value } = convert(p, blocks({ currency: currencyOn }));
+  const s = calculateProjectFinancialSummary(p);
+  assert.deepEqual(value.items.map((l) => [l.description, l.taxable]), [
+    ['Módulos CANADIAN SOLAR TOPHIKU6 CS6.1-72TD (620W)', false],
+    ['Inversor Lux Power LXP-LB-US 8K (8.0Kw)', false],
+    ['Batería Hinaess 16 KwH-48 vdc.', true],
+    [INSTALLATION, false],
+    [TAXABLE_INSTALLATION, true],
+  ]);
+  const t = totals(value);
+  assert.equal(t.totalCents, contractCents(p, rate), 'total al centavo');
+  assert.equal(t.taxCents, toCents(Math.round((s.contractPriceUSD - s.grossInvestmentUSD) * 100) / 100 * rate), 'ITBIS al centavo');
+}
+
 // --- Directo por Wp, excedente al margen y a la mano de obra ------------------------------------------------------------
 for (const target of ['margin', 'labor'] as const) {
   const p = project((x) => { x.specs = { ...x.specs, pricingMode: 'direct_watt', pricePerWattUSD: 1.21, directPriceSurplusTarget: target }; x.financials = { ...x.financials, customITBISSavedUSD: undefined }; });
   const { value } = convert(p);
   assert.equal(totals(value).totalCents, contractCents(p), `directo (${target}): el total cuadra`);
-  assert.equal(value.items.filter((l) => l.kind === 'item').length, 1);
+  // Los equipos, al margen efectivo del motor (el implícito del precio por Wp, o el de la propuesta con el excedente a la
+  // mano de obra); el resto, la instalación.
+  const margin = calculateProjectFinancialSummary(p).costMatrix.saleMarginMultiplier;
+  assert.deepEqual(value.items.map((l) => [l.description, l.unitPriceCents]).slice(0, 3), [
+    ['Módulos CANADIAN SOLAR TOPHIKU6 CS6.1-72TD (620W)', toCents(103.32 * margin)],
+    ['Inversor Lux Power LXP-LB-US 8K (8.0Kw)', toCents(2300 * margin)],
+    ['Batería Hinaess 16 KwH-48 vdc.', toCents(1990 * 1.18 * margin)],
+  ]);
+  assert.equal(value.items[3].description, INSTALLATION);
+  assert(value.items[3].unitPriceCents > 0);
+  assert.equal(value.items.length, 4);
 }
 
 // --- Precio manual (customCostUSD): los descuentos no se restan en la propuesta, tampoco aquí -------------------------
@@ -167,7 +239,7 @@ const assertExact = (p: ProjectSimulation, b = blocks(), c = ctx(), what = '') =
   assert.equal(t.taxCents, tax, `${what}: el mismo ITBIS que cobra la propuesta`);
   // Con parte gravada del sistema (exoneración apagada o extras gravados ocultos), la base es la de la propuesta; sin
   // ella, la de las líneas de extras visibles tal como se listan (precio unitario × cantidad).
-  const systemTaxable = value.items.some((l) => /Parte del sistema con ITBIS/.test(l.description));
+  const systemTaxable = hasSystemTaxable(value);
   if (tax > 0 && systemTaxable) assert.equal(t.taxableBaseCents, baseForTax(tax), `${what}: la misma base gravada`);
   if (!systemTaxable) assert.equal(t.taxableBaseCents, t.lines.filter((_, i) => value.items[i].taxable).reduce((sum, l) => sum + l.netCents, 0));
   assert.equal(build.proposalTaxCents, tax);
@@ -177,12 +249,12 @@ const assertExact = (p: ProjectSimulation, b = blocks(), c = ctx(), what = '') =
   assert.deepEqual(value.discounts, [], `${what}: el descuento no se prorratea sobre lo gravado`);
   assert.equal(t.discountCents, 0);
   const discount = engineDiscountCents(p, rate);
-  const globalIndex = value.items.findIndex((l) => l.kind === 'item' && /llave en mano/.test(l.description));
+  const globalIndex = value.items.findIndex((l) => l.kind === 'item' && GLOBAL.test(l.description));
   const note = value.items[globalIndex + 1];
   if (discount > 0) {
-    assert(globalIndex >= 0, `${what}: hay línea global`);
-    assert(note && note.kind === 'detail' && /^Incluye descuentos?[: ]/.test(note.description), `${what}: el descuento se ve justo debajo de la línea global`);
-    // Entre la fila de la línea global y las de los extras exentos que absorbieron el resto, todo el descuento.
+    assert(globalIndex >= 0, `${what}: hay línea de instalación`);
+    assert(note && note.kind === 'detail' && /^Incluye descuentos?[: ]/.test(note.description), `${what}: el descuento se ve justo debajo de la instalación`);
+    // Entre la fila de la instalación y las de las líneas sin ITBIS que absorbieron el resto, todo el descuento.
     assert.equal(includedInNotes(value), discount, `${what}: las filas suman el descuento (${note.description})`);
     if (value.items.filter((l) => /^Incluye/.test(l.description)).length === 1) assert(note.description.includes(minus(discount, value.currency)));
     for (const [i, l] of value.items.entries()) {
@@ -193,6 +265,7 @@ const assertExact = (p: ProjectSimulation, b = blocks(), c = ctx(), what = '') =
   } else {
     assert.equal(value.items.some((l) => /^Incluye descuento/.test(l.description)), false);
   }
+  assert(value.items.every((l) => l.kind === 'item' || /^Incluye/.test(l.description)), `${what}: las filas descriptivas son solo texto de descuento`);
   return { value, build, t };
 };
 
@@ -201,11 +274,14 @@ const assertExact = (p: ProjectSimulation, b = blocks(), c = ctx(), what = '') =
   const p = project((x) => { x.financials = { ...x.financials, customDiscounts: discounts }; });
   const { value } = assertExact(p, blocks(), ctx(), 'exonerado con dos descuentos');
   const discount = engineDiscountCents(p);
-  const note = value.items[1];
+  const index = value.items.findIndex((l) => GLOBAL.test(l.description));
+  const note = value.items[index + 1];
   assert.equal(note.description, `Incluye descuentos por ${minus(discount, 'USD')}: Pronto pago (5 %) ${minus(discount - 25_000, 'USD')}; Cortesía · equipos (Ley 57-07) ${minus(25_000, 'USD')}`);
-  const global = value.items[0];
+  const global = value.items[index];
   const s = calculateProjectFinancialSummary(p);
-  assert.equal(global.unitPriceCents, toCents(s.contractPriceUSD), 'la línea global ya lleva el descuento');
+  const equipment = value.items.slice(0, index).reduce((sum, l) => sum + l.quantity * l.unitPriceCents, 0);
+  assert.equal(global.unitPriceCents + equipment, toCents(s.contractPriceUSD), 'la instalación ya lleva el descuento; los equipos, su precio');
+  assert.equal(value.items[0].unitPriceCents, toCents(103.32 * 1.25), 'los equipos no se descuentan');
   assert.equal(global.discountPct, 0);
 }
 
@@ -218,9 +294,19 @@ for (const [currencyOn, rate] of [[true, 1], [false, 58.5]] as const) {
   const { value, t } = assertExact(p, blocks({ currency: currencyOn }), ctx(), `exención apagada 10 % (${currencyOn ? 'USD' : 'DOP'})`);
   assert(t.taxCents > 0);
   const currency = currencyOn ? 'USD' : 'DOP';
-  assert.equal(value.items[1].description, `Incluye descuento: Cierre (10 %) ${minus(engineDiscountCents(p, rate), currency)}`);
-  const taxable = value.items.find((l) => l.taxable);
-  assert(taxable && /Parte del sistema con ITBIS/.test(taxable.description) && taxable.discountPct === 0, 'la parte gravada no se descuenta');
+  // La parte sin ITBIS de la instalación no alcanza para el 10 %: el resto rebaja los equipos sin ITBIS (paneles), cada
+  // uno con su fila; lo gravado no se toca.
+  const index = value.items.findIndex((l) => GLOBAL.test(l.description));
+  assert.match(value.items[index + 1].description, /^Incluye descuento: Cierre \(10 %\) −/);
+  assert.equal(includedInNotes(value), engineDiscountCents(p, rate));
+  assert(value.items[1].kind === 'detail' && /^Incluye descuento: Cierre/.test(value.items[1].description) && value.items[0].unitPriceCents < toCents(103.32 * 1.25 * rate), 'los paneles absorben el resto con su fila');
+  void currency;
+  // Exoneración apagada: la batería lleva ITBIS (a costo × margen, el ITBIS de la matriz) y la instalación, su parte con ITBIS.
+  const battery = value.items.find((l) => /^Batería/.test(l.description));
+  assert(battery && battery.taxable && battery.unitPriceCents === toCents(1990 * 1.25 * rate), 'batería gravada a costo × margen');
+  const taxable = value.items.find((l) => l.description === TAXABLE_INSTALLATION);
+  assert(taxable && taxable.taxable && taxable.discountPct === 0, 'la parte gravada no se descuenta');
+  assert.equal(value.items.filter((l) => /^(Módulos|Inversor)/.test(l.description)).every((l) => !l.taxable), true, 'paneles e inversores sin ITBIS');
 }
 
 // (c) Exención encendida con extras gravados (visibles y ocultos), exentos y descuentos; también en pesos.
@@ -258,13 +344,13 @@ for (const currencyOn of [true, false]) {
   for (const exemption of [true, false]) {
     const p = project((x) => { x.financials = { ...x.financials, applyITBISExemption: exemption, customITBISSavedUSD: exemption ? x.financials.customITBISSavedUSD : undefined, customItems: [taxableExtra], customDiscounts: many }; });
     const { value } = assertExact(p, blocks(), ctx(), `25 descuentos (exención ${exemption})`);
-    const note = value.items[1].description;
+    const note = value.items[value.items.findIndex((l) => GLOBAL.test(l.description)) + 1].description;
     assert.match(note, /^Incluye descuentos por −US\$ [\d,]+\.\d\d: Descuento comercial número 1 \(0\.5 %\) −US\$/);
     assert.match(note, /; otros \d+ −US\$ [\d,]+\.\d\d$/, 'los que no caben, juntos y con su importe');
   }
   const p21 = project((x) => { x.financials = { ...x.financials, customDiscounts: Array.from({ length: 21 }, (_, i) => ({ id: `d-${i}`, description: `D${i + 1}`, type: 'fixed', value: 10 + i })) }; });
   const { value } = assertExact(p21, blocks(), ctx(), '21 descuentos cortos');
-  assert.match(value.items[1].description, /; D21 −US\$ 30\.00$/, 'si caben, todos con su importe');
+  assert.match(value.items[value.items.findIndex((l) => GLOBAL.test(l.description)) + 1].description, /; D21 −US\$ 30\.00$/, 'si caben, todos con su importe');
 }
 
 // (f) El descuento supera la línea global: lo que no cabe ahí se imputa a los extras exentos visibles (precio rebajado y
@@ -289,20 +375,22 @@ for (const currencyOn of [true, false]) {
     const p = lowWp([bigExempt, bigTaxable]);
     const { value } = convert(p, blocks({ currency: currencyOn }));
     const discount = engineDiscountCents(p, rate);
-    const global = noteBelow(value, /llave en mano/);
+    const global = noteBelow(value, GLOBAL);
     const civil = noteBelow(value, /^Obra civil$/);
-    assert.equal(global.line.unitPriceCents, 0, 'la línea global se descuenta entera');
-    const onGlobal = Number(/−(?:US|RD)\$ ([\d,]+\.\d\d)$/.exec(global.note.description)?.[1].replace(/,/g, '')) * 100;
+    assert.equal(global.line.unitPriceCents, 0, 'la instalación se descuenta entera');
+    // Después de la instalación, los equipos (sin ITBIS) y, lo que aún falta, la Obra civil.
+    assert(value.items.filter((l) => /^(Módulos|Inversor|Batería)/.test(l.description)).every((l) => l.unitPriceCents === 0), 'equipos descontados enteros');
     const onCivil = Math.round(10_000 * rate * 100) - civil.line.unitPriceCents;
-    assert.equal(global.note.description, `Incluye descuento: Liquidación (60 %) ${minus(Math.round(onGlobal), value.currency)}`);
+    assert.match(global.note.description, /^Incluye descuento: Liquidación \(60 %\) −/);
     assert.equal(civil.note.kind, 'detail');
     assert.equal(civil.note.description, `Incluye descuento: Liquidación (60 %) ${minus(onCivil, value.currency)}`, 'misma fila que la del sistema');
-    assert.equal(Math.round(onGlobal) + onCivil, discount, 'entre las dos filas, todo el descuento');
+    assert.equal(includedInNotes(value), discount, 'entre todas las filas, todo el descuento');
     assert.equal(civil.line.quantity, 1);
     assert.equal(noteBelow(value, /^Transformador$/).line.unitPriceCents, Math.round(1_500 * rate * 100), 'lo gravado no se toca');
     assertExact(p, blocks({ currency: currencyOn }), ctx(), `resto en la Obra civil (${value.currency})`);
 
-    // Extra exento con cantidad ≠ 1 y un resto que su precio unitario no expresa al centavo: pasa a 1 lote por su neto.
+    // Extra exento con cantidad ≠ 1 y un resto que su precio unitario no expresa al centavo: conserva su cantidad al precio
+    // unitario de abajo y el centavo de más vuelve a la instalación (que lleva menos descuento).
     const piece: CustomQuotationItem = { id: 'x-piece', description: 'Postes', quantity: 3, unit: 'UD', unitPriceUSD: 1_000, exonerateITBIS: true, applyMargin: false };
     const q = lowWp([piece], [{ id: 'd', description: 'Cierre', type: 'fixed', value: 0 }]);
     const list = calculateProjectFinancialSummary(q).listGrossInvestmentUSD;
@@ -310,19 +398,20 @@ for (const currencyOn of [true, false]) {
     const r = convert(odd, blocks({ currency: currencyOn }));
     const poles = noteBelow(r.value, /^Postes/);
     if (currencyOn) {
-      assert.deepEqual([poles.line.description, poles.line.quantity, poles.line.unit, poles.line.unitPriceCents], ['Postes (3 UD)', 1, 'lote', 199_999], 'un lote por el neto exacto');
-      assert.equal(poles.note.description, `Incluye descuento: Cierre ${minus(100_001, 'USD')}`);
+      assert.deepEqual([poles.line.description, poles.line.quantity, poles.line.unit, poles.line.unitPriceCents], ['Postes', 3, 'UD', 66_666], 'misma cantidad, precio unitario de abajo');
+      assert.equal(poles.note.description, `Incluye descuento: Cierre ${minus(100_002, 'USD')}`);
+      assert.equal(noteBelow(r.value, GLOBAL).line.unitPriceCents, 1, 'el centavo vuelve a la instalación');
     }
-    assertExact(odd, blocks({ currency: currencyOn }), ctx(), `extra en lote (${r.value.currency})`);
+    assertExact(odd, blocks({ currency: currencyOn }), ctx(), `extra con centavo devuelto (${r.value.currency})`);
 
     // Sin extras exentos visibles: el resto no cabe en ninguna línea sin ITBIS y va al documento («<concepto> · resto»).
     const s = lowWp([bigTaxable]);
     const res = convert(s, blocks({ currency: currencyOn }));
     const t = totals(res.value);
     assert(res.build.residualDiscountCents > 0, 'hay resto');
-    const g = noteBelow(res.value, /llave en mano/);
+    const g = noteBelow(res.value, GLOBAL);
     assert.equal(g.line.unitPriceCents, 0);
-    assert.equal(g.note.description, `Incluye descuento: Liquidación (60 %) ${minus(engineDiscountCents(s, rate) - res.build.residualDiscountCents, res.value.currency)}`);
+    assert.equal(includedInNotes(res.value), engineDiscountCents(s, rate) - res.build.residualDiscountCents, 'las filas suman lo incluido');
     assert.deepEqual(res.value.discounts.map((d) => [d.label, d.type, d.value]), [['Liquidación · resto', 'fixed', res.build.residualDiscountCents]], 'sin repetir el porcentaje en un monto fijo');
     assert.equal(t.discountCents, res.build.residualDiscountCents);
     assert.equal(res.build.totalDifferenceCents, t.totalCents - contractCents(s, rate), 'diferencia exacta');
@@ -338,7 +427,7 @@ for (const currencyOn of [true, false]) {
   const tinyHidden: CustomQuotationItem = { id: 'x-tiny', description: 'Sello', quantity: 1, unitPriceUSD: 0.01, exonerateITBIS: false, applyMargin: false, hideInQuotation: true };
   const p = project((x) => { x.financials = { ...x.financials, customItems: [taxableExtra, tinyHidden] }; });
   const { value } = convert(p);
-  assert.equal(value.items.some((l) => /Parte del sistema con ITBIS/.test(l.description)), false, 'sin parte gravada de 0 o negativa');
+  assert.equal(hasSystemTaxable(value), false, 'sin parte gravada de 0 o negativa');
   assert.equal(totals(value).taxCents, engineTaxCents(p));
   assert.equal(totals(value).totalCents, contractCents(p));
 }
@@ -425,7 +514,7 @@ for (const currencyOn of [true, false]) {
     const tax = engineTaxCents(p, rate);
     // Única excepción al ITBIS exacto: con la exoneración encendida, sin extras gravados ocultos ni parte gravada del
     // sistema, la base es la suma de las líneas de extras visibles (precio unitario redondeado al centavo × cantidad).
-    const flexible = value.items.some((l) => /Parte del sistema con ITBIS/.test(l.description));
+    const flexible = hasSystemTaxable(value);
     if (flexible || tax === 0) {
       assert.equal(t.taxCents, tax, `${label}: ITBIS`);
       if (tax > 0) assert.equal(t.taxableBaseCents, baseForTax(tax), `${label}: base gravada`);
@@ -438,9 +527,10 @@ for (const currencyOn of [true, false]) {
       if (t.taxCents !== tax) taxRounding++; else exact++;
     }
     if (discount > 0) {
-      const g = value.items.findIndex((l) => /llave en mano/.test(l.description));
-      assert(g >= 0 && /^Incluye descuentos?[: ]/.test(value.items[g + 1]?.description ?? ''), `${label}: descuento visible`);
+      const rows = value.items.flatMap((l, i) => (/^Incluye descuentos?[: ]/.test(l.description) ? [i] : []));
+      assert(rows.length > 0 && rows.every((i) => value.items[i - 1]?.kind === 'item' && !value.items[i - 1].taxable), `${label}: descuento visible bajo una línea sin ITBIS`);
     }
+    if (mode !== 'manual') assert(value.items.every((l) => l.kind === 'item' || /^Incluye/.test(l.description)), `${label}: sin filas descriptivas de equipos`);
   }
   assert(exact >= 400, `casos exactos: ${exact}`);
   assert(residual >= 5, `casos con resto: ${residual}`);
@@ -455,8 +545,11 @@ for (const currencyOn of [true, false]) {
   const { value, build } = convert(p);
   assert.equal(totals(value).totalCents, 500_000);
   assert.equal(build.totalDifferenceCents, 0);
+  // El precio manual no cubre los equipos a su precio: se rebajan en proporción (se avisa) y el total es el precio manual.
   const priced = value.items.filter((l) => l.kind === 'item');
-  assert.equal(priced.length, 1, 'solo la línea global con el precio manual');
+  assert.deepEqual(priced.map((l) => l.description).slice(0, 3), ['Módulos CANADIAN SOLAR TOPHIKU6 CS6.1-72TD (620W)', 'Inversor Lux Power LXP-LB-US 8K (8.0Kw)', 'Batería Hinaess 16 KwH-48 vdc.']);
+  assert(priced[0].unitPriceCents < toCents(103.32 * 1.25), 'equipos rebajados en proporción');
+  assert(build.notices.some((n) => /no cubre los equipos/.test(n)), 'se avisa del reparto');
   const extraRow = value.items.find((l) => l.description === 'Canalización');
   assert(extraRow && extraRow.kind === 'detail' && extraRow.quantity === 7);
   assert.equal(value.items.some((l) => l.description === 'Flete'), false);
@@ -526,7 +619,7 @@ for (const mode of ['cost_matrix', 'direct_watt'] as const) {
   assert.match(none.projectLabel, /23\.56 kWp/);
   const onlyItems = convert(p, { client: false, items: true, documents: false, currency: true, conditions: false }).value;
   assert(onlyItems.items.length > 0 && onlyItems.discounts.length === 0);
-  assert.match(onlyItems.items[1].description, /^Incluye descuentos por −US\$/, 'con «Equipos y materiales» el descuento va en la fila bajo la línea global');
+  assert.match(onlyItems.items[onlyItems.items.findIndex((l) => GLOBAL.test(l.description)) + 1].description, /^Incluye descuentos por −US\$/, 'con «Equipos y materiales» el descuento va en la fila bajo la instalación');
 }
 
 // --- Propuesta sin cliente enlazado, o con un cliente que ya no está en el directorio ---------------------------------

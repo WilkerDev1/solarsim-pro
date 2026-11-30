@@ -24,6 +24,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   downloadUpdate: () => ipcRenderer.invoke('download-update'),
   quitAndInstall: () => ipcRenderer.invoke('quit-and-install'),
   getAppVersion: () => ipcRenderer.invoke('get-app-version'),
+  /** PDF e imágenes copiados en el gestor de archivos (los lee el proceso principal). */
+  readClipboardFiles: (): Promise<{ name: string; bytes: Uint8Array }[]> => ipcRenderer.invoke('clipboard:read-files'),
   getPlatformInfo: () => ipcRenderer.invoke('get-platform-info'),
   openExternalUrl: (url: string): Promise<boolean> => ipcRenderer.invoke('open-external-url', url),
   installLinuxPackage: (packageType: 'pacman' | 'deb', version: string) =>

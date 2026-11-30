@@ -10,6 +10,8 @@ import { SyncService, registerTokenRenewedListener, registerSessionInvalidatedLi
 import { acknowledgeQueuedProjectDeletions, createProjectDeletion, ProjectDeletionCommand } from '../sync/projectDeletion';
 import type { ProjectConflictInfo, ProjectSimulation } from '../../types';
 import { renameJournal } from '../undo/projectUndoJournal';
+import { cloudAccess, networkErrorMessage, reauthKey, sessionStatus, shouldAutoOpenReauth } from '../../features/session/cloudAccess';
+import { clientOutdatedText, getClientOutdated, isServerBlocked } from '../../services/clientVersionGate';
 
 let autoSyncDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -50,12 +52,25 @@ export const createSyncAuthSlice: SimulationSlice<SyncAuthSlice> = (set, get) =>
         isSyncing: false,
         activeConflict: null,
         featurePolicyRequest: null,
-        syncFeedbackMessage: 'La sesión expiró o fue revocada. Inicia sesión nuevamente.',
+        syncFeedbackMessage: 'Tu sesión expiró por seguridad. Inicia sesión nuevamente; tu trabajo local se conserva.',
       }));
+      get().ensureReauthPrompt();
     }
   });
+  const closedReauthPrompt = { open: false, dismissedKey: null };
 
   return {
+  reauthPrompt: closedReauthPrompt,
+  ensureReauthPrompt: () => {
+    const { syncSettings, reauthPrompt } = get();
+    if (!reauthPrompt.open && shouldAutoOpenReauth(sessionStatus(syncSettings), reauthKey(syncSettings), reauthPrompt.dismissedKey)) set({ reauthPrompt: { ...reauthPrompt, open: true } });
+  },
+  dismissReauthPrompt: () => set({ reauthPrompt: { open: false, dismissedKey: reauthKey(get().syncSettings) } }),
+  requestSignIn: () => {
+    const { syncSettings, reauthPrompt } = get();
+    if (sessionStatus(syncSettings) === 'reauth_required') set({ reauthPrompt: { ...reauthPrompt, open: true } });
+    else get().openSettingsModal('account');
+  },
   sessionGeneration: 0,
   workspaceScope: '',
   organizationWorkspaces: {},
@@ -121,6 +136,7 @@ export const createSyncAuthSlice: SimulationSlice<SyncAuthSlice> = (set, get) =>
           currentUser: res.user!,
           lastSyncTimestamp: null,
         },
+        reauthPrompt: closedReauthPrompt,
       }));
       void get().loadOrganizationFeaturePolicy();
     void get().syncOrganizationCompanyProfile();
@@ -148,6 +164,7 @@ export const createSyncAuthSlice: SimulationSlice<SyncAuthSlice> = (set, get) =>
           currentUser: res.user!,
           lastSyncTimestamp: null,
         },
+        reauthPrompt: closedReauthPrompt,
       }));
       void get().loadOrganizationFeaturePolicy();
     void get().syncOrganizationCompanyProfile();
@@ -174,6 +191,7 @@ export const createSyncAuthSlice: SimulationSlice<SyncAuthSlice> = (set, get) =>
         authToken: null,
         currentUser: null,
       },
+      reauthPrompt: closedReauthPrompt,
     }));
   },
 
@@ -199,7 +217,14 @@ export const createSyncAuthSlice: SimulationSlice<SyncAuthSlice> = (set, get) =>
     if (get().isSyncing) return { success: false, message: 'Ya hay una sincronización en curso.' };
     const session = captureSession();
     const { serverUrl, currentUser } = session;
-    if (!session.authToken || !currentUser) return { success: false, message: 'Inicia sesión para sincronizar proyectos.' };
+    // Una sincronización que no puede salir dice por qué (motivo tipado), sin tocar la red.
+    const access = cloudAccess(session, { outdated: isServerBlocked(SyncService.cleanUrl(serverUrl)) });
+    if (!access.ok || !currentUser) {
+      const reason = access.ok ? 'signed_out' as const : access.reason;
+      const message = access.ok ? 'Inicia sesión para sincronizar proyectos.' : access.reason === 'client_outdated' ? clientOutdatedText(getClientOutdated()?.minVersion ?? null) : access.message;
+      if (!silent) set({ syncFeedbackMessage: message });
+      return { success: false, message, reason };
+    }
     const scope = featureScope(serverUrl, currentUser.organizationId);
     const canWrite = isWriterRole(currentUser.role);
     const ensureCurrent = () => { if (!session.isCurrent()) throw new Error('La sesión cambió durante la sincronización.'); };
@@ -234,7 +259,7 @@ export const createSyncAuthSlice: SimulationSlice<SyncAuthSlice> = (set, get) =>
       const clients = await get().syncClientsWithServer();
       ensureCurrent();
       // Quotations are independent records too: their errors never block proposals either.
-      const quotations = await get().syncQuotationsWithServer().catch((error: unknown) => ({ success: false, message: error instanceof Error ? error.message : 'No se pudieron sincronizar las cotizaciones.' }));
+      const quotations = await get().syncQuotationsWithServer().catch((error: unknown) => ({ success: false, message: networkErrorMessage(error, 'No se pudieron sincronizar las cotizaciones.') }));
       ensureCurrent();
       // Templates and signatures: their state is shown in their own view (quotationLibrarySyncFeedback), never here.
       await get().syncQuotationLibraryWithServer().catch(() => undefined);
@@ -393,7 +418,7 @@ export const createSyncAuthSlice: SimulationSlice<SyncAuthSlice> = (set, get) =>
       if (!pullError && folders.success && (get().projects.some((project) => project.syncStatus === 'pending' && !project.pendingCanonicalAck && ownsProject(project, serverUrl, currentUser.organizationId)) || (!deletionErrors && get().projectDeletionQueue.some((command) => command.scope === scope)))) get().triggerAutoSync();
       return { success: !pullError && folders.success && conflicts === 0 && deletionErrors === 0 && pendingConfirmations === 0, message };
     } catch (error) {
-      const failure = error instanceof Error ? error.message : 'No se pudo sincronizar.';
+      const failure = networkErrorMessage(error, 'No se pudo sincronizar.');
       const message = pullError && !failure.includes(pullError) ? `${failure} No se pudieron descargar los proyectos: ${pullError}` : failure;
       // A pull already applied keeps its cursor: a step failing on every cycle must not grow each incremental pull.
       if (session.isCurrent()) set({ isSyncing: false, syncFeedbackMessage: message, ...(nextCursor ? { projectSyncCursor: nextCursor } : {}) });
@@ -428,8 +453,9 @@ export const createSyncAuthSlice: SimulationSlice<SyncAuthSlice> = (set, get) =>
         isSyncing: false,
         activeConflict: null,
         featurePolicyRequest: null,
-        syncFeedbackMessage: 'La sesión expiró en el servidor. Inicia sesión nuevamente.',
+        syncFeedbackMessage: 'Tu sesión expiró por seguridad. Inicia sesión nuevamente; tu trabajo local se conserva.',
       }));
+      get().ensureReauthPrompt();
     }
     return { valid: false, error: result.error || 'La sesión ha expirado en el servidor' };
   },

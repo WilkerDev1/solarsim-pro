@@ -1,3 +1,4 @@
+import { networkErrorMessage } from '../features/session/cloudAccess';
 import { ProjectSimulation, UserProfile, UserRole } from '../types';
 import type { SolarEquipmentItem } from '../types/equipment';
 import { migrateLegacySpecs } from '../../shared/equipment';
@@ -333,7 +334,7 @@ export class SyncService {
       return {
         online: false,
         latencyMs,
-        error: err.name === 'AbortError' ? 'Tiempo de espera agotado (Timeout 4s)' : (err.message || 'No se pudo conectar al servidor'),
+        error: networkErrorMessage(err, 'No se pudo conectar al servidor'),
       };
     }
   }
@@ -361,7 +362,7 @@ export class SyncService {
         user: data.user,
       };
     } catch (err: any) {
-      return { success: false, error: err.message || 'Fallo de conexión al autenticar' };
+      return { success: false, error: networkErrorMessage(err, 'Fallo de conexión al autenticar') };
     }
   }
 
@@ -388,7 +389,7 @@ export class SyncService {
         user: data.user,
       };
     } catch (err: any) {
-      return { success: false, error: err.message || 'Fallo de conexión al registrar' };
+      return { success: false, error: networkErrorMessage(err, 'Fallo de conexión al registrar') };
     }
   }
 
@@ -496,7 +497,7 @@ export class SyncService {
       }));
       return { success: true, users };
     } catch (err: any) {
-      return { success: false, users: [], error: err.message || 'Error de conexión al obtener usuarios' };
+      return { success: false, users: [], error: networkErrorMessage(err, 'Error de conexión al obtener usuarios') };
     }
   }
 
@@ -512,7 +513,7 @@ export class SyncService {
       const { data, error } = await this.readSuccess(await this.send(serverUrl, token, 'POST', '/api/users', payload), 'Error al crear usuario');
       return error ? { success: false, error } : { success: true, user: data.user };
     } catch (err: any) {
-      return { success: false, error: err.message || 'Fallo de red al crear usuario' };
+      return { success: false, error: networkErrorMessage(err, 'Fallo de red al crear usuario') };
     }
   }
 
@@ -529,7 +530,7 @@ export class SyncService {
       const { data, error } = await this.readSuccess(await this.send(serverUrl, token, 'PATCH', `/api/users/${userId}`, payload), 'Error al actualizar usuario');
       return error ? { success: false, error } : { success: true, user: data.user };
     } catch (err: any) {
-      return { success: false, error: err.message || 'Fallo de red al actualizar usuario' };
+      return { success: false, error: networkErrorMessage(err, 'Fallo de red al actualizar usuario') };
     }
   }
 
@@ -541,7 +542,7 @@ export class SyncService {
       const { error } = await this.readSuccess(await this.send(serverUrl, token, 'DELETE', `/api/users/${userId}`), 'Error al eliminar usuario');
       return error ? { success: false, error } : { success: true };
     } catch (err: any) {
-      return { success: false, error: err.message || 'Fallo de red al eliminar usuario' };
+      return { success: false, error: networkErrorMessage(err, 'Fallo de red al eliminar usuario') };
     }
   }
 
@@ -571,7 +572,7 @@ export class SyncService {
         content = data.content;
       } catch (err: any) {
         known.delete(hash);
-        throw new Error(`No se pudo descargar un logo o imagen de la propuesta: ${err?.message || 'error de conexión'}`);
+        throw new Error(`No se pudo descargar un logo o imagen de la propuesta: ${networkErrorMessage(err, 'error de conexión')}`);
       }
       const actual = typeof content === 'string' ? await sha256Hex(content) : undefined;
       if (typeof content !== 'string' || (actual !== null && actual !== hash)) {
@@ -672,7 +673,7 @@ export class SyncService {
         count: data.count || 0,
       };
     } catch (err: any) {
-      return { success: false, error: err.message || 'Error de conexión al sincronizar' };
+      return { success: false, error: networkErrorMessage(err, 'Error de conexión al sincronizar') };
     }
   }
 
@@ -692,7 +693,7 @@ export class SyncService {
       if (!data.project || data.project.id !== projectId) throw new Error('Respuesta de proyecto inválida.');
       return { success: true, project: withGroupsOnly(await this.expandDocumentAssets(serverUrl, token, data.project as ProjectSimulation)) };
     } catch (err: any) {
-      return { success: false, error: err.message || 'Error de conexión al consultar el proyecto' };
+      return { success: false, error: networkErrorMessage(err, 'Error de conexión al consultar el proyecto') };
     }
   }
 
@@ -736,7 +737,7 @@ export class SyncService {
         results: validatePushResults(data.results, projects.map((item) => item.id), 'project').map(outcomeWithGroupsOnly),
       };
     } catch (err: any) {
-      return { success: false, error: err.message || 'Error de conexión al enviar proyectos' };
+      return { success: false, error: networkErrorMessage(err, 'Error de conexión al enviar proyectos') };
     }
   }
 
@@ -770,7 +771,7 @@ export class SyncService {
       const { data, error } = await this.readSuccess(await this.send(serverUrl, token, 'GET', '/api/equipment'), 'Error al descargar catálogo de equipos');
       return error ? { success: false, error } : { success: true, items: data.items || [], deletedIds: data.deletedIds || [] };
     } catch (err: any) {
-      return { success: false, error: err.message || 'Error de conexión al obtener equipos' };
+      return { success: false, error: networkErrorMessage(err, 'Error de conexión al obtener equipos') };
     }
   }
 
@@ -783,7 +784,7 @@ export class SyncService {
       if (error) return { success: false, error };
       return { success: true, count: data.count, results: validatePushResults(data.results, items.map((item) => item.id), 'item') };
     } catch (err: any) {
-      return { success: false, error: err.message || 'Error de conexión al enviar equipos' };
+      return { success: false, error: networkErrorMessage(err, 'Error de conexión al enviar equipos') };
     }
   }
 
@@ -806,7 +807,7 @@ export class SyncService {
       if (error) return { status: 'error', error };
       return { status: 'ok', observations: priceItemResults(data.observations), voids: priceItemResults(data.voids) };
     } catch (err: any) {
-      return { status: 'error', error: err?.message || 'Error de conexión al enviar registros de precio' };
+      return { status: 'error', error: networkErrorMessage(err, 'Error de conexión al enviar registros de precio') };
     }
   }
 
@@ -824,7 +825,7 @@ export class SyncService {
       }
       return { status: 'ok', prices };
     } catch (err: any) {
-      return { status: 'error', error: err?.message || 'Error de conexión al descargar precios genéricos' };
+      return { status: 'error', error: networkErrorMessage(err, 'Error de conexión al descargar precios genéricos') };
     }
   }
 
@@ -840,7 +841,7 @@ export class SyncService {
       if (error) return { status: 'error', error };
       return { status: 'ok', observations: Array.isArray(data.observations) ? data.observations : [], nextBefore: Number.isSafeInteger(data.nextBefore) ? data.nextBefore : null };
     } catch (err: any) {
-      return { status: 'error', error: err?.message || 'Error de conexión al descargar el historial de precios' };
+      return { status: 'error', error: networkErrorMessage(err, 'Error de conexión al descargar el historial de precios') };
     }
   }
 
@@ -896,7 +897,7 @@ export class SyncService {
         matrix: parsed.data.matrix || null,
       };
     } catch (err: any) {
-      return { success: false, error: err.message || 'Error de conexión al obtener tarifas' };
+      return { success: false, error: networkErrorMessage(err, 'Error de conexión al obtener tarifas') };
     }
   }
 
@@ -925,7 +926,7 @@ export class SyncService {
         message: parsed.data.message || 'Tarifas sincronizadas correctamente',
       };
     } catch (err: any) {
-      return { success: false, error: err.message || 'Error de conexión al subir tarifas' };
+      return { success: false, error: networkErrorMessage(err, 'Error de conexión al subir tarifas') };
     }
   }
 }

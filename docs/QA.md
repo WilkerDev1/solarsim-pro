@@ -132,6 +132,13 @@ Guion manual de F5b ([ADR 0012](adr/0012-panel-completo-del-asistente.md)); lo a
 
 Los resultados de una ejecución concreta se registran en el PR o commit correspondiente, no en documentos fechados.
 
+### Asistente: pegar y anexar adjuntos (2.11.2)
+
+1. En la app de escritorio, copia en el gestor de archivos un PDF (o una imagen) y pégalo con Ctrl+V en el chat del asistente: aparece como adjunto. Pegar una captura de pantalla también la adjunta; pegar texto sigue pegando texto.
+2. Con una factura adjunta, pide «Crea una propuesta con esta factura»: la propuesta nace con sus consumos y la factura queda en Anexos del documento (con deshacer).
+3. Con la API real: `GEMINI_API_KEY=… npx tsx scripts/qa/evalAssistant.ts --only factura-anexo` (factura sintética, sin datos reales).
+4. El proceso principal lee los archivos copiados (`electron/clipboard/`): el renderer nunca manda rutas. Solo PDF, PNG, JPEG y WebP, hasta 3 y 8 MB cada uno.
+
 ## Revisión de PR
 
 Qué se revisa está en [REVIEW.md](../REVIEW.md) (lo usan el revisor automático, las revisiones locales y la manual). Flujo:

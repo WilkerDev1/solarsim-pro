@@ -290,4 +290,42 @@ reset();
   assert.equal(totalDifferenceText({ totalDifferenceCents: 3, totalDifferenceReason: 'other', residualDiscountCents: 0 }, 'DOP'), 'El total quedará RD$ 0.03 por encima del de la propuesta: revisa los importes del borrador.');
 }
 
+// --- Menú «⋯» de la propuesta en el listado: «Crear cotización» y las ya enlazadas --------------------------------------
+{
+  const { proposalMenuQuotation } = await import('../features/quotations/proposalMenu');
+  reset();
+  const state = () => store.getState();
+  const menu = (id: string, enabled = true) => proposalMenuQuotation(state().projects.find((p) => p.id === id)!, {
+    enabled, user: state().syncSettings.currentUser, quotations: state().quotations, deletionQueue: state().quotationDeletionQueue,
+  });
+  // Sin cotizaciones enlazadas: solo «Crear cotización», habilitada.
+  assert.deepEqual(menu('p-1'), { create: { disabledReason: null }, linked: [] });
+  // Con cotizaciones enlazadas: la más reciente primero, con su número (para abrirla desde el menú).
+  const first = createQuotationFromProposal('p-1', { ...ALL_CONVERSION_BLOCKS });
+  const second = createQuotationFromProposal('p-1', { ...ALL_CONVERSION_BLOCKS });
+  assert(first.ok && second.ok);
+  const linked = menu('p-1').linked;
+  assert.equal(linked.length, 2);
+  assert.deepEqual(new Set(linked.map((q) => q.id)), new Set([first.id, second.id]));
+  assert(linked.every((q) => /^COT-\d{4}-\d{4}$/.test(q.label)), 'cada una con su número');
+  assert.deepEqual(menu('p-3').linked, [], 'solo las de esta propuesta');
+  // Una con borrado en cola ya no se ofrece.
+  store.setState({ quotationDeletionQueue: [{ id: first.id } as never] });
+  assert.deepEqual(menu('p-1').linked.map((q) => q.id), [second.id]);
+  store.setState({ quotationDeletionQueue: [] });
+  // Papelera, LECTOR o función apagada: no se ofrece crear ni abrir.
+  assert.deepEqual(menu('p-2'), { create: null, linked: [] });
+  assert.deepEqual(menu('p-1', false), { create: null, linked: [] });
+  store.setState({ syncSettings: { ...state().syncSettings, currentUser: reader as never } });
+  const asReader = menu('p-1');
+  assert.equal(asReader.create, null, 'un LECTOR no crea cotizaciones');
+  assert.equal(asReader.linked.length, 2, 'pero sí puede abrir las enlazadas');
+  store.setState({ syncSettings: { ...state().syncSettings, currentUser: null } });
+  // Propuesta incompleta: se ve deshabilitada con el motivo (ADR 0009).
+  const incomplete = structuredClone(state().projects.find((p) => p.id === 'p-3')!);
+  incomplete.specs = { ...incomplete.specs, panels: [] };
+  const blocked = proposalMenuQuotation(incomplete, { enabled: true, user: null, quotations: [], deletionQueue: [] });
+  assert(blocked.create && typeof blocked.create.disabledReason === 'string' && blocked.create.disabledReason.length > 0, 'incompleta: deshabilitada con motivo');
+}
+
 console.log('Quotation proposal links tests passed.');

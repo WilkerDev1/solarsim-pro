@@ -564,6 +564,8 @@ export type UpdateState = 'idle' | 'checking' | 'available' | 'not-available' | 
 export interface PlatformInfo {
   platform: 'win32' | 'linux' | 'darwin' | string;
   isAppImage: boolean;
+  /** Windows portátil: se actualiza descargando la release, nunca con el instalador NSIS. */
+  isPortable?: boolean;
   isArchLinux: boolean;
   isDebian: boolean;
 }
@@ -591,6 +593,8 @@ declare global {
       quitAndInstall: () => Promise<void>;
       onUpdateStatus: (callback: (info: UpdateInfo) => void) => () => void;
       getAppVersion: () => Promise<string>;
+      /** PDF e imágenes copiados en el gestor de archivos; los lee el proceso principal (electron/clipboard). */
+      readClipboardFiles?: () => Promise<{ name: string; bytes: Uint8Array }[]>;
       getPlatformInfo: () => Promise<PlatformInfo>;
       /** Abre http(s) o mailto: permitido (shared/externalUrl.ts); `false` si el proceso principal lo rechaza. */
       openExternalUrl: (url: string) => Promise<boolean>;

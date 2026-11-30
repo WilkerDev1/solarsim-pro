@@ -1,4 +1,5 @@
 import { canWrite, isWriterRole } from '../../../shared/permissions';
+import { restrictionText, sessionStatus } from '../../features/session/cloudAccess';
 import { proposalActionBlock, proposalResults, shownMetric } from '../../domain/proposalCompleteness';
 import { IncompleteNotice, PENDING_VALUE, ResultsPending } from '../simulator/ProposalStatusHints';
 import { useMemo, useState } from "react";
@@ -114,8 +115,8 @@ export const ProjectHubView = () => {
           )}
           <button
             className="summary-primary"
-            disabled={project.isDeleted || !syncSettings.authToken || pending}
-            title={blockedReason ?? undefined}
+            disabled={project.isDeleted || pending}
+            title={blockedReason ?? (syncSettings.authToken ? undefined : restrictionText(sessionStatus(syncSettings) === 'reauth_required' ? 'reauth_required' : 'signed_out', 'compartir la propuesta').message)}
             onClick={openShareModal}
           >
             <Share2 size={16} />

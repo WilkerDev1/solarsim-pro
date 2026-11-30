@@ -1,3 +1,4 @@
+import { networkErrorMessage } from '../features/session/cloudAccess';
 import { publishedNetMeteringRates, resolveNetMeteringRegime } from '../../shared/netMetering';
 import { equipmentTotals, readEquipment } from '../../shared/equipment';
 import { isWriterRole } from '../../shared/permissions';
@@ -374,7 +375,7 @@ export class ShareProposalService {
       console.error('Error in shareProposalService:', err);
       return {
         success: false,
-        error: err?.message || 'Error de conexión con el servicio Cloudflare. Verifica tu conexión a internet o la URL del Worker.',
+        error: networkErrorMessage(err, 'Error de conexión con el servicio Cloudflare. Verifica tu conexión a internet o la URL del Worker.'),
       };
     }
   }
@@ -702,7 +703,7 @@ export class ShareProposalService {
         message:
           err.name === 'AbortError'
             ? 'Tiempo de espera agotado (>6s) al conectar con el Worker.'
-            : (err?.message || 'No se pudo conectar con el servicio Cloudflare.'),
+            : (networkErrorMessage(err, 'No se pudo conectar con el servicio Cloudflare.')),
         latencyMs,
       };
     }

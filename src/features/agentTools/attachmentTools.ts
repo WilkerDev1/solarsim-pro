@@ -1,3 +1,4 @@
+import { PDFDocument } from 'pdf-lib';
 import type { AttachedPDFDocument, ProjectSimulation } from '../../types';
 import { applyAnnexPlan, dismissAnnex, planDatasheetAnnexes, unresolvedEquipmentIds, workspaceCatalog } from '../../utils/proposalAnnexes';
 import { PDFAttachmentStorage } from '../../services/pdfAttachmentStorage';
@@ -70,7 +71,23 @@ const setAttachmentEnabled: NativeHandler = (args) => {
   };
 };
 
-/** PDF from the chat (fileId) or from an external agent (base64). Pages are counted before planning. */
+const A4 = [595.28, 841.89] as const;
+/** Una página A4 con la imagen centrada y ajustada (PNG y JPEG; WebP no lo admite pdf-lib). */
+async function imageToPdf(bytes: ArrayBuffer, mimeType: string): Promise<ArrayBuffer> {
+  if (mimeType === 'image/webp') throw new Error('Las imágenes WebP no se pueden anexar: usa PNG, JPEG o PDF.');
+  const doc = await PDFDocument.create();
+  const image = mimeType === 'image/png' ? await doc.embedPng(bytes) : await doc.embedJpg(bytes);
+  const page = doc.addPage([...A4]);
+  const margin = 24;
+  const scale = Math.min((A4[0] - 2 * margin) / image.width, (A4[1] - 2 * margin) / image.height, 1);
+  const width = image.width * scale;
+  const height = image.height * scale;
+  page.drawImage(image, { x: (A4[0] - width) / 2, y: (A4[1] - height) / 2, width, height });
+  const out = await doc.save();
+  return out.buffer.slice(out.byteOffset, out.byteOffset + out.byteLength) as ArrayBuffer;
+}
+
+/** PDF (or a chat image, as a one-page PDF) from the chat (fileId), or a PDF from an external agent (base64). Pages are counted before planning. */
 const attachFile: NativeHandler = async (args) => {
   const project = requireEditableProject(args.proposalId);
   let name: string;
@@ -78,9 +95,14 @@ const attachFile: NativeHandler = async (args) => {
   if (args.fileId) {
     const file = getChatFile(args.fileId);
     if (!file) throw new Error('Archivo no disponible; vuelve a adjuntarlo en el chat.');
-    if (file.mimeType !== 'application/pdf') throw new Error('Solo se anexan PDF a la propuesta.');
-    name = file.name;
-    bytes = file.bytes;
+    if (file.mimeType === 'application/pdf') {
+      name = file.name;
+      bytes = file.bytes;
+    } else {
+      // Una imagen del chat (factura fotografiada, ficha en PNG) se anexa como una página PDF con la imagen ajustada.
+      bytes = await imageToPdf(file.bytes, file.mimeType);
+      name = `${file.name.replace(/\.(png|jpe?g|webp)$/i, '')}.pdf`;
+    }
   } else if (args.contentBase64) {
     const binary = atob(String(args.contentBase64));
     const view = new Uint8Array(binary.length);

@@ -1,0 +1,55 @@
+# Restricciones y errores visibles
+
+Qué hace la app cuando una acción no puede salir a la nube, y qué ve el usuario. La regla: decir la causa y lo que la resuelve, nunca un error genérico. El trabajo local se conserva siempre.
+
+## Módulo
+
+`src/features/session/cloudAccess.ts` (puro) decide y redacta:
+
+- `sessionStatus(syncSettings)`: `active`, `signed_out` o `reauth_required`. El último se deriva de lo persistido: la cuenta se recuerda (`currentUser`) y el token no existe porque el servidor lo rechazó (refresco 401/403 en `fetchWithSessionRetry` o `validateSession` al arrancar). Sobrevive a reinicios sin campos nuevos.
+- `cloudAccess(syncSettings, { outdated, online, write })`: `{ ok: true, token… }` o `{ ok: false, reason, message }`. Prioridad de motivos: sesión (`signed_out`, `reauth_required`), `client_outdated` (426), `offline` (`navigator.onLine`), `read_only` (LECTOR en una escritura).
+- `restrictionText(reason, acción?)`: título, detalle, mensaje de la acción bloqueada y la acción que lo resuelve (`sign_in`, `update`, `retry`, `ask_admin`).
+- `networkErrorMessage(error, respaldo)`: «Failed to fetch», `TimeoutError` y `AbortError` pasan a español; un mensaje propio de la API se conserva.
+- `readOnlyMessage(syncSettings)`: el asistente ya no dice «Tu cuenta solo puede consultar» cuando lo que pasa es que la sesión expiró.
+
+En la interfaz: `useCloudAccess` (misma decisión con la versión mínima y la conexión en vivo) y `CloudRestrictionHint`, una pista gris de una línea con el enlace que resuelve el motivo.
+
+## Sesión expirada (reautenticación)
+
+- Store (`syncAuthSlice`): `reauthPrompt { open, dismissedKey }` (no se persiste), `ensureReauthPrompt`, `dismissReauthPrompt`, `requestSignIn`. La invalidación y el arranque llaman a `ensureReauthPrompt`, que abre el diálogo una sola vez por sesión expirada (`reauthKey` = servidor, organización y usuario). Tras «Continuar sin conexión» solo el usuario lo reabre. Iniciar o cerrar sesión limpia el estado; una expiración nueva tras reanudar vuelve a avisar.
+- `ReauthDialog` (montado en `App`): «Tu sesión expiró por seguridad», qué queda limitado y que lo local se conserva; contraseña de la cuenta recordada, «Iniciar sesión», «Continuar sin conexión» y «Usar otra cuenta» (Ajustes › Cuenta).
+- `SessionStatusIndicator` en la barra lateral: llave ámbar mientras dure el estado; reabre el diálogo.
+- `syncProjectsWithServer` devuelve `reason` sin tocar la red cuando no puede salir.
+
+Para verlo a mano en `npm run dev`: `solarsimSessionQA.expire()` en la consola (servidor ficticio `*.invalid` con transporte sintético; la contraseña «qa» reanuda). Lo fija `src/tests/testCloudAccess.ts` (motivos, textos, diálogo sin bucle, sincronización tipada); el bucle de invalidación sigue en `testAuthInvalidationLoop.ts`.
+
+## Auditoría
+
+Estado de cada caso. «Resuelto» = explica la causa y ofrece la salida.
+
+| Caso | Dónde | Antes | Ahora |
+| --- | --- | --- | --- |
+| Sesión invalidada (cualquier vista) | `syncAuthSlice`, `App` | Solo un aviso en Ajustes › Perfil; la sincronización automática se paraba en silencio | Diálogo una vez + indicador persistente |
+| Sincronizar ahora | `IntegrationsSection` | Fallo en caja verde con ícono de éxito, 4 s | Motivo con «Iniciar sesión»; otros fallos en ámbar hasta el siguiente intento |
+| Compartir web | `ShareProposalModal`, `ProjectHubView` | «Inicia sesión en tu organización…» al publicar; botón del hub deshabilitado sin motivo | Motivo antes de publicar (sesión, versión, conexión, rol) y botón con título |
+| Menú de propuesta (LECTOR) | `ProjectActionsMenu` | Compartir, duplicar y papelera deshabilitados sin texto | Título «Tu rol es Lector…» |
+| Catálogo: sincronizar | `EquipmentManagerSettingsTab` | Botón deshabilitado sin motivo | Título y pista con «Iniciar sesión» |
+| Historial de precios | `PriceHistory` | «Sin conexión con el servidor» con la sesión expirada | La causa real |
+| Empresa compartida | `companyProfileSlice` | «Solo ADMIN puede editar…» a un ADMIN con la sesión expirada | Motivo de sesión |
+| Asistente y agentes | `nativeTools`, `registry`, `assistant/tools` | «Tu cuenta solo puede consultar.» con la sesión expirada | Motivo de sesión |
+| Clientes y cotizaciones | `ClientsHubView`, `QuotationsHub` | Botón «Sincronizar» oculto sin aviso | Pista con «Iniciar sesión» |
+| Errores de red | `syncService`, `shareProposalService`, `tariffSlice`, sincronización | «Failed to fetch», «signal timed out» en inglés | Español: sin conexión o el servidor tardó |
+| Cliente desactualizado (426) | `ClientOutdatedNotice`, `syncProjectsWithServer` | Ya tenía aviso propio | Además motivo tipado `client_outdated` |
+| Clave de Gemini, cuota | `services/llm/errors.ts`, escáneres, asistente | Ya distingue causa (`invalid_key`, `rate_limited`…) | Sin cambios |
+| Propuesta incompleta | `proposalCompleteness` | Ya bloquea PDF, compartir y cotización con su motivo | Sin cambios |
+
+### Seguimiento (impacto menor)
+
+- Sincronización automática fallida por red o servidor caído: `syncFeedbackMessage` no lo lee ninguna vista; falta un estado «sin conexión» en el indicador de la barra.
+- Fallos de red aún sin `networkErrorMessage`: `featurePolicyService`, `equipmentAssetService`, `agentAccessService`, `clientSyncService`/`quotationSyncService` (vía `clientSlice`), `equipmentSlice` y adjuntos de `PDFAttachmentsSection`.
+- 426 que pierde el texto en español: `featurePolicyService` («HTTP 426») y `fetchEquipmentAsset`.
+- Botones deshabilitados u ocultos sin motivo: «Aplicar & Sincronizar en la Nube» (`AITariffResolutionModal`), aplicar lote del escáner de precios (LECTOR), interruptores de `ApplicationFeaturesSection`, «Nuevo cliente», «Nueva cotización» y «Crear cotización» (LECTOR), alcance «write» del MCP remoto.
+- Captura de precios activa con la sesión expirada (`priceFeatureActive` solo mira `currentUser`): se acumula en la cola y se envía al reanudar, sin aviso.
+- Editor de cotizaciones: «Guardado en este equipo» con la sesión expirada (pendiente de publicar).
+- Mensajes de solo retorno con «Inicia sesión…» (carpetas, versiones, pliegos tarifarios, organizaciones): no distinguen sesión expirada de modo local.
+- Compartir usa `fetch` directo al Worker: sin la puerta 426 ni el refresco 401 de la API.

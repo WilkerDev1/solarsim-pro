@@ -17,13 +17,14 @@ export interface ProposalQuotationSource {
   currency: QuotationCurrency;
   exchangeRate: number;
   seller: string;
-  /** Equipos y servicios sin precio. */
+  /** Filas descriptivas sin precio (p. ej. los extras que ya incluye un precio manual). */
   detailLines: { description: string; quantity: number; unit: string; catalogItemId?: string }[];
   /**
-   * Líneas con precio. `note` añade justo debajo una fila descriptiva sin cantidad (p. ej. el descuento que la línea ya
+   * Líneas con precio. `catalogItemId` las enlaza a un equipo del catálogo (como «Del catálogo de equipos»); sin él son
+   * ítems libres. `note` añade justo debajo una fila descriptiva sin cantidad (p. ej. el descuento que la línea ya
    * lleva incluido, docs/QUOTATION_FROM_PROPOSAL.md); no cambia los totales.
    */
-  pricedLines: { description: string; quantity: number; unit: string; unitPriceCents: number; taxable: boolean; note?: string }[];
+  pricedLines: { description: string; quantity: number; unit: string; unitPriceCents: number; taxable: boolean; note?: string; catalogItemId?: string }[];
   discounts: { label: string; type: 'fixed' | 'percentage'; value: number }[];
   paymentTerms: string;
   notes: string;
@@ -63,6 +64,7 @@ export function quotationFromProposal(source: ProposalQuotationSource, options: 
       unitPriceCents: item.unitPriceCents,
       discountPct: 0,
       taxable: item.taxable,
+      ...(item.catalogItemId ? { catalogItemId: item.catalogItemId } : {}),
     },
     ...(item.note
       ? [{ id: options.newId(), kind: 'detail' as const, description: item.note, quantity: 0, unit: '', unitPriceCents: 0, discountPct: 0, taxable: false }]

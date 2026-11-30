@@ -30,6 +30,8 @@ import './index.css'
 
 // Solo desarrollo: `window.solarsimFeedbackQA` para ver el resaltado del dock y la tarjeta de cambio del asistente a mano (docs/QA.md).
 if (import.meta.env.DEV) void import('./features/assistantFeedback/devHook').then((hook) => hook.installAssistantFeedbackDevHook());
+// Solo desarrollo: `window.solarsimSessionQA` simula una sesión expirada contra un servidor ficticio (docs/RESTRICTIONS_AND_ERRORS.md).
+if (import.meta.env.DEV) void import('./features/session/devHook').then((hook) => hook.installSessionDevHook());
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>

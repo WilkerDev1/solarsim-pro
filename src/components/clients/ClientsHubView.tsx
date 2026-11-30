@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { CloudRestrictionHint } from '../../features/session/components/CloudRestrictionHint';
 import { Plus, RefreshCw, Search, Users } from 'lucide-react';
 import { canWrite } from '../../../shared/permissions';
 import { CLIENT_KINDS, type ClientKind } from '../../../shared/clients';
@@ -56,6 +57,7 @@ function ClientsHub() {
           )}
         </div>
       </header>
+      {syncSettings.currentUser && !online && <CloudRestrictionHint reason="reauth_required" action="sincronizar los clientes" className="px-6 pt-2" />}
       <div className="clients-hub-body">
         <aside aria-label="Directorio de clientes">
           <div className="cl-filters">

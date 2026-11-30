@@ -90,10 +90,12 @@
     "nsis": {
       "artifactName": "SolarSim-Pro-Setup-${version}.${ext}",
       "oneClick": false,
+      "perMachine": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "SolarSim Pro"
+      "shortcutName": "SolarSim Pro",
+      "include": "electron/installer/installer.nsh"
     },
     "portable": {
       "artifactName": "SolarSim-Pro-${version}.${ext}"
