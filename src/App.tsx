@@ -26,6 +26,7 @@ import { ConflictResolutionModal } from './components/common/ConflictResolutionM
 import { NewProjectModal } from './components/common/NewProjectModal';
 import { UpdateModal } from './components/common/UpdateModal';
 import { ClientOutdatedNotice } from './components/common/ClientOutdatedNotice';
+import { ReauthDialog } from './features/session/components/ReauthDialog';
 import { useAutoUpdateCheck } from './components/common/useAutoUpdateCheck';
 const AIDatasheetScannerModal = lazy(() => import('./components/common/AIDatasheetScannerModal').then((module) => ({ default: module.AIDatasheetScannerModal })));
 import { ImportConflictModal } from './components/common/ImportConflictModal';
@@ -161,6 +162,7 @@ export const App: React.FC = () => {
       <Suspense fallback={null}><AIPriceCatalogScannerModal key={`ai-catalog-${sessionGeneration}`} /></Suspense>
       <SupplierPricesDetailModal key={`supplier-prices-${sessionGeneration}`} />
       <ConfirmDialog />
+      <ReauthDialog />
     </div>
   );
 };

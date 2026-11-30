@@ -1,5 +1,6 @@
 // Runtime for the shared agent tools: one entry point for both in-app assistants and the local MCP bridge.
 import { AGENT_TOOL_DEFINITIONS, findAgentTool } from '../../../shared/agentTools/definitions';
+import { readOnlyMessage } from '../session/cloudAccess';
 import { validateJsonSchema } from '../../../shared/agentTools/jsonSchema';
 import type { AgentSource, AgentToolCall, AgentToolDefinition, AgentToolOutcome } from '../../../shared/agentTools/types';
 import type { AgentCard } from '../../../shared/agentCards';
@@ -124,7 +125,7 @@ function runNativePlan(plan: NativePlan, meta: PlanMeta) {
 
 function undoEntry(entry: AgentActivityEntry) {
   const s = store();
-  if (!canWriteNow()) return { success: false, error: 'Tu cuenta solo puede consultar.' };
+  if (!canWriteNow()) return { success: false, error: readOnlyMessage(store().syncSettings) };
   if (entry.undo?.op === 'trash' || entry.undo?.op === 'restore') {
     const project = s.projects.find((p) => p.id === entry.targetId);
     if (!project) return { success: false, error: 'La propuesta ya no existe.' };
@@ -169,7 +170,7 @@ installAgentRuntime({
       // Confirming is a new write: today's policy and account role win over those from when the action was queued.
       if (store().agentPolicy[agentPolicyKey(pending.source)][pending.kind === 'guarded' ? 'guarded' : 'draft'] === 'deny')
         return { success: false, error: 'Los permisos de agentes de este dispositivo ya no permiten esta acción.' };
-      if (!canWriteNow()) return { success: false, error: 'Tu cuenta solo puede consultar.' };
+      if (!canWriteNow()) return { success: false, error: readOnlyMessage(store().syncSettings) };
       if (isNativePlan(pending.plan)) {
         const meta = { source: pending.source, clientLabel: pending.clientLabel, tool: pending.tool, kind: pending.kind === 'guarded' ? 'guarded' : 'draft' } as const;
         return { success: true, activityId: runNativePlan(pending.plan, meta).activityId };
@@ -271,7 +272,7 @@ async function executeNative(handler: NativeHandler, definition: AgentToolDefini
   const decision = decideAgentToolPermission(store().agentPolicy, { source: ctx.source, kind, scope, undoable: !BYPASS_EXEMPT_TOOLS.has(definition.name) });
   if (decision === 'deny')
     return { status: 'error', code: 'denied', message: 'Los permisos de agentes de este dispositivo no permiten esta acción.' };
-  if (!canWriteNow()) return { status: 'error', code: 'tool_failed', message: 'Tu cuenta solo puede consultar.' };
+  if (!canWriteNow()) return { status: 'error', code: 'tool_failed', message: readOnlyMessage(store().syncSettings) };
   const meta = { source: ctx.source, clientLabel: ctx.clientLabel, tool: definition.name, kind } as const;
   if (decision === 'apply') {
     try {

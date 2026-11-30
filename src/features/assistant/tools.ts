@@ -1,4 +1,5 @@
 import { isWriterRole } from '../../../shared/permissions';
+import { readOnlyMessage } from '../session/cloudAccess';
 import { useSimulationStore } from '../../store/useSimulationStore';
 import { draftOwnerKey } from '../../utils/draftOwnerKey';
 import { calculateProjectFinancialSummary, engineBlockBilling, engineGridUseCharge } from '../../engine/financeEngine';
@@ -279,7 +280,7 @@ export function executeAssistantTool(
     name === 'propose_project_update' ||
     name === 'propose_equipment_update'
   ) {
-    if (!canWrite()) throw new Error('Tu cuenta solo puede consultar.');
+    if (!canWrite()) throw new Error(readOnlyMessage(useSimulationStore.getState().syncSettings));
     const kind = name === 'propose_project_update' ? 'project' : 'equipment';
     const targetId = String(args.id || '');
     const target =

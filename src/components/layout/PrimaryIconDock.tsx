@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 
 import { aiMenuStackClass } from "./aiMenuStack";
+import { SessionStatusIndicator } from "../../features/session/components/SessionStatusIndicator";
 import { enforceQuotationsFeature, isQuotationsView, useQuotationsFeature } from "../../features/application/quotationsFeature";
 
 interface PrimaryIconDockProps {
@@ -454,6 +455,9 @@ export const PrimaryIconDock: React.FC<PrimaryIconDockProps> = ({
               <span className="absolute -left-2 top-1/2 -translate-y-1/2 w-1.5 h-6 bg-rose-400 rounded-r-full" />
             )}
         </button>
+
+        {/* Sesión expirada: indicador persistente que reabre el diálogo de reautenticación */}
+        <SessionStatusIndicator />
 
         {/* Botón de Actualizaciones */}
         <button

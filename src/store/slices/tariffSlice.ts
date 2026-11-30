@@ -1,3 +1,4 @@
+import { networkErrorMessage } from '../../features/session/cloudAccess';
 import { GlobalTariffMatrix, UtilityDistributor, UtilityTariffDetails } from '../../types/tariffs';
 import { DEFAULT_RD_TARIFF_MATRIX } from '../../data/rdTariffs';
 import { SimulationSlice } from '../types';
@@ -134,8 +135,9 @@ export const createTariffSlice: SimulationSlice<TariffSlice> = (set, get) => ({
       return { success: true, message: 'Pliego tarifario sincronizado en la nube' };
     } catch (err: any) {
       if (!isCurrent()) return { success: false, message: 'La sesión cambió durante la consulta.' };
-      set({ tariffSyncStatus: 'error', tariffSyncError: err.message });
-      return { success: false, message: err.message || 'Error de conexión' };
+      const message = networkErrorMessage(err, 'Error de conexión');
+      set({ tariffSyncStatus: 'error', tariffSyncError: message });
+      return { success: false, message };
     }
   },
 
@@ -187,8 +189,9 @@ export const createTariffSlice: SimulationSlice<TariffSlice> = (set, get) => ({
       }
     } catch (err: any) {
       if (!isCurrent()) return { success: false, message: 'La sesión cambió durante la consulta.' };
-      set({ tariffSyncStatus: 'error', tariffSyncError: err.message });
-      return { success: false, message: err.message || 'Error de conexión' };
+      const message = networkErrorMessage(err, 'Error de conexión');
+      set({ tariffSyncStatus: 'error', tariffSyncError: message });
+      return { success: false, message };
     }
   },
 });

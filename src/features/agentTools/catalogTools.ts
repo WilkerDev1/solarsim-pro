@@ -3,7 +3,7 @@ import { CATALOG_AUDIT_CODE_LABELS } from '../../../shared/catalogAuditCodes';
 import { genericPriceDecision } from '../../../shared/equipmentPrices';
 import { effectiveGenericPrice, priceFeatureActive } from '../../store/slices/equipmentPriceSlice';
 import { visibleAssistantEquipment, visibleAssistantProjects } from '../assistant/tools';
-import { canWriteWorkspace, findVisibleEquipment, fingerprint, store, type NativeHandler } from './nativeTools';
+import { canWriteWorkspace, workspaceReadOnlyMessage, findVisibleEquipment, fingerprint, store, type NativeHandler } from './nativeTools';
 
 const STOCK_LABEL = { in_stock: 'En stock', on_order: 'Bajo pedido', out_of_stock: 'Agotado', consult: 'Consultar' } as const;
 const normalize = (s: unknown) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
@@ -58,7 +58,7 @@ function genericPriceNote(equipmentId: string, priceUSD: number): string | undef
 
 const updateSupplierPrice: NativeHandler = (args) => {
   const check = () => {
-    if (!canWriteWorkspace()) throw new Error('Tu cuenta solo puede consultar.');
+    if (!canWriteWorkspace()) throw new Error(workspaceReadOnlyMessage());
     const item = findVisibleEquipment(args.equipmentId);
     if (store().equipmentConflicts[item.id]) throw new Error('Resuelve primero el conflicto del equipo.');
     const offer = item.supplierPrices?.find((o) => o.id === args.offerId);
