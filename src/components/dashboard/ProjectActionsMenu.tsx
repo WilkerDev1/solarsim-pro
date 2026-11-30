@@ -102,6 +102,7 @@ export function ProjectActionsMenu({ project }: { project: ProjectSimulation }) 
         </div>
       </div>, document.body)}
     {linkingClient && <ClientLinkDialog project={project} onClose={() => setLinkingClient(false)} />}
-    {converting && <ConvertProposalDialog initialProjectId={project.id} returnFocus={triggerRef} onClose={() => setConverting(false)} />}
+    {/* En un portal, como el menú: la fila del listado es arrastrable y no debe recibir los eventos del diálogo. */}
+    {converting && createPortal(<ConvertProposalDialog initialProjectId={project.id} returnFocus={triggerRef} onClose={() => setConverting(false)} />, document.body)}
   </>;
 }

@@ -105,6 +105,25 @@ const discounts: CustomQuotationDiscount[] = [
   assert.equal(convert(p).value.items.some((l) => 'catalogItemId' in l), false);
 }
 
+// Un nombre del catálogo largo con un emoji en el límite o un carácter nulo no bloquea la conversión.
+{
+  const weird = { id: 'eq-panel', type: 'panel', brand: 'X', modelSeries: 'Y', displayName: `${'a'.repeat(499)}😀\u0000 fin` };
+  const p = project((x) => { x.specs = { ...x.specs, panels: x.specs.panels!.map((g) => ({ ...g, catalogItemId: 'eq-panel' })) }; });
+  const { value } = convert(p, blocks(), ctx({ catalogItems: [weird] as unknown as ProposalSourceContext['catalogItems'] }));
+  assert.equal(value.items[0].description, 'a'.repeat(499), 'recortado sin partir el emoji');
+  assert.equal(value.items[0].catalogItemId, 'eq-panel');
+}
+
+// Precio manual que cubre justo los equipos: la instalación queda en 0 y su texto sigue como fila descriptiva.
+{
+  const exact = 38 * 129.15 + 2 * 2875 + 3 * 2935.25;
+  const p = project((x) => { x.financials = { ...x.financials, customCostUSD: Math.round(exact * 100) / 100 }; });
+  const { value } = convert(p);
+  assert.equal(totals(value).totalCents, contractCents(p));
+  const row = value.items.find((l) => l.description === INSTALLATION);
+  assert(row && row.kind === 'detail', 'el alcance de la instalación no desaparece');
+}
+
 // --- Exoneración apagada: ITBIS por ítem según el motor (batería e instalación gravadas; paneles e inversores no) -----
 for (const [currencyOn, rate] of [[true, 1], [false, 58.5]] as const) {
   const p = project((x) => { x.financials = { ...x.financials, applyITBISExemption: false, customITBISSavedUSD: undefined }; });

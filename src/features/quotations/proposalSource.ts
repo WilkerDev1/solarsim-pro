@@ -258,7 +258,7 @@ function proposalEquipmentLines(project: ProjectSimulation, summary: FinancialSu
     const raw = budget.cents(unitUSD * factor * margin);
     const unitPriceCents = Number.isFinite(raw) ? Math.min(Math.max(0, raw), QUOTATION_LIMITS.maxUnitPriceCents) : 0;
     const catalogItem = item.catalogItemId ? budget.catalog.find((c) => c.id === item.catalogItemId) : undefined;
-    const description = (catalogItem && catalogItemDescription(catalogItem)) || clip(item.brandModel || fallbackName, QUOTATION_LIMITS.lineDescription);
+    const description = (catalogItem && clip(catalogItemDescription(catalogItem), QUOTATION_LIMITS.lineDescription)) || clip(item.brandModel || fallbackName, QUOTATION_LIMITS.lineDescription);
     const line: QuotationLine = {
       id: `eq-${groups.length}`, kind: 'item', description, quantity, unit: DEFAULT_UNIT, unitPriceCents, discountPct: 0, taxable,
       ...(catalogItem && catalogItem.id.length <= QUOTATION_LIMITS.id ? { catalogItemId: catalogItem.id } : {}),
@@ -406,7 +406,7 @@ export function buildProposalQuotationSource(project: ProjectSimulation, blocks:
     if (listGlobalCents < 0) notices.push('Los ítems extra superan el precio de la propuesta: revisa los importes del borrador.');
     // Equipos a su precio del motor y, del resto del precio, la instalación (ver `proposalEquipmentLines`).
     const equipment = proposalEquipmentLines(project, summary, {
-      exemptBudgetCents: Math.max(0, listGlobalCents), taxableBudgetCents: taxablePartCents, systemTaxed: baseItbisUSD > 0,
+      exemptBudgetCents: Math.max(0, listGlobalCents), taxableBudgetCents: taxablePartCents, systemTaxed: baseItbisUSD > 0 && taxablePartCents > 0,
       cents, catalog: context.catalogItems ?? [], fallbackMargin: multiplier,
     });
     if (equipment.scaled) notices.push('El precio de la propuesta no cubre los equipos a su precio: se rebajan en proporción y la instalación queda en el resto.');
@@ -454,6 +454,9 @@ export function buildProposalQuotationSource(project: ProjectSimulation, blocks:
     if (globalCents > 0 || includedDiscountCents > 0) {
       const note = includedDiscountCents > 0 ? shareNote(includedDiscountCents) : '';
       pricedLines.push({ description: installation, quantity: 1, unit: DEFAULT_UNIT, unitPriceCents: globalCents, taxable: false, ...(note ? { note } : {}) });
+    } else {
+      // Sin importe para la instalación (los equipos se llevan todo el precio): su alcance sigue como texto.
+      detailLines.push({ description: installation, quantity: 1, unit: DEFAULT_UNIT });
     }
     if (equipment.installationTaxableCents > 0) {
       pricedLines.push({ description: TAXABLE_INSTALLATION, quantity: 1, unit: DEFAULT_UNIT, unitPriceCents: equipment.installationTaxableCents, taxable: true });
