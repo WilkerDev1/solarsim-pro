@@ -93,7 +93,7 @@ Toda propuesta creada o editada por agentes cotiza en modo **Simple (Catálogo I
 | `set_document_layout` | draft | Secciones ocultas, tema y cabecera/pie |
 | `save_document_text_to_company_template` | guarded | Solo textos de plantilla y con la propuesta abierta |
 | `list_proposal_attachments`, `sync_catalog_datasheets`, `set_attachment_enabled` | read / draft | Fichas del catálogo con la misma política que la vista PDF |
-| `attach_file_to_proposal` | draft | PDF del chat (`fileId`) o en base64 desde un agente externo. Firma y 8 MB verificados, páginas contadas; nunca rutas del disco |
+| `attach_file_to_proposal` | draft | PDF del chat (`fileId`) o en base64 desde un agente externo. Firma y 8 MB verificados, páginas contadas; nunca rutas del disco. Una imagen PNG o JPEG del chat se anexa como una página PDF A4 (WebP no). Desde 2.11.2 está en el conjunto del asistente de la app: anexa la factura y las fichas que se adjuntan al crear o actualizar la propuesta |
 | `remove_proposal_attachment` | guarded | Una ficha del catálogo quitada queda descartada |
 | `search_clients`, `get_client` | read | Directorio por nombre, RNC/cédula, teléfono o correo. Resumen de estados de las propuestas enlazadas |
 | `create_client`, `update_client` | draft | Solo el nombre es obligatorio. El directorio se sincroniza con CAS; desde la actividad no se deshace |

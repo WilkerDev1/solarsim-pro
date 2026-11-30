@@ -8,7 +8,7 @@ const root = process.cwd();
 const parsed = parseShard(process.argv.slice(2));
 const filters = parsed.filters.map(f => f.toLowerCase());
 const suites = readdirSync(path.join(root, 'src/tests')).filter(file => /^test.*\.ts$/.test(file)).sort().map(file => `src/tests/${file}`);
-suites.push('electron/updater/tests/updaterIntegrity.test.ts');
+suites.push(...readdirSync(path.join(root, 'electron/updater/tests')).filter(file => /\.test\.ts$/.test(file)).sort().map(file => `electron/updater/tests/${file}`));
 // Electron main-process suites run on node:http: `fetch` is disabled in the test environment.
 suites.push(...readdirSync(path.join(root, 'electron/mcp/tests')).filter(file => /\.test\.ts$/.test(file)).sort().map(file => `electron/mcp/tests/${file}`));
 const matching = filters.length ? suites.filter(suite => filters.some(f => suite.toLowerCase().includes(f))) : suites;

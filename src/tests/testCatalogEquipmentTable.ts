@@ -32,7 +32,7 @@ assert.equal(rows.length, 4, 'Three equipment rows plus the conflict row');
 assert.match(rows[0], /QA Panel 600/);
 assert.match(rows[0], /600 Wp/);
 assert.match(rows[0], /22.1% eficiencia/);
-assert.match(rows[0], /\$95\.00/, 'Lowest available offer; out-of-stock ignored');
+assert.match(rows[0], /US\$\s?95\.00/, 'Lowest available offer; out-of-stock ignored');
 assert.match(rows[0], /2 ofertas registradas/);
 assert.match(rows[1], /8 kW AC/);
 assert.match(rows[1], /MPPT sin dato/);
@@ -57,7 +57,7 @@ assert.equal(isInsideEquipmentPreview(node(false) as unknown as EventTarget), fa
 assert.equal(isInsideEquipmentPreview(null), false);
 console.log('Catalog equipment table rows, offers, nominal values, conflict row and preview icons passed.');
 
-// ADR 0006 §5: con sesión, la fila muestra «Genérico US$ X» bajo el precio de ofertas; el modal de ofertas lo muestra
+// ADR 0006 §5: con sesión, la fila sin ofertas muestra el genérico como precio (ámbar, ⓘ) y la que tiene oferta, «Genérico US$ X» debajo; el modal de ofertas lo muestra
 // en la cabecera con «Cambiar»/«Quitar» (también para equipos de referencia); sin sesión, nada.
 {
   const generic = { priceUSD: 88.5, observedAt: '2026-11-01T12:00:00.000Z', observationId: 'po-00000000-0000-4000-8000-000000000123' };
@@ -65,17 +65,22 @@ console.log('Catalog equipment table rows, offers, nominal values, conflict row 
   const { REFERENCE_EQUIPMENT_IDS } = await import('../../shared/referenceEquipment');
   const reference = item(REFERENCE_EQUIPMENT_IDS[0], 'panel', 'QA Referencia', { powerW: 550, organizationId: 'org-electsun-default' });
   useSimulationStore.setState({
-    syncSettings: session, genericPrices: { i: generic, [reference.id]: generic }, pricePending: { observations: [], voids: [] }, equipmentConflicts: {},
+    syncSettings: session, genericPrices: { i: generic, b: generic, [reference.id]: generic }, pricePending: { observations: [], voids: [] }, equipmentConflicts: {},
     equipmentCatalog: [...useSimulationStore.getState().equipmentCatalog, reference],
   });
   Object.assign(useSimulationStore.getInitialState(), useSimulationStore.getState());
   const withGeneric = renderToStaticMarkup(React.createElement(EquipmentManagerSettingsTab, { isDark: false }));
   const genericRows = withGeneric.slice(withGeneric.indexOf('<tbody'), withGeneric.indexOf('</tbody>')).split('<tr').slice(1);
-  assert.match(genericRows[1], /Genérico US\$\s?88[.,]50/, 'inverter row shows its generic price');
-  assert.doesNotMatch(genericRows[0], /Genérico/, 'no generic price, no line');
-  assert.match(genericRows[1], /Sin ofertas/, 'generic-only row does not claim it has no price');
-  assert.doesNotMatch(genericRows[1], /Sin precio disponible/);
+  assert.match(genericRows[1], /data-price-kind="generic"[^>]*>US\$\s?88[.,]50</, 'generic-only row shows its generic price as a price');
+  assert.match(genericRows[1], /text-amber-700/, 'with its own colour');
+  assert.match(genericRows[1], /Precio genérico, sin proveedor/);
+  assert.match(genericRows[1], /aria-label="Sobre el precio genérico"/);
+  assert.doesNotMatch(genericRows[1], /Sin precio disponible|Sin ofertas|Genérico US/);
+  assert.match(genericRows[0], /data-price-kind="supplier"[^>]*>US\$\s?95[.,]00</);
+  assert.doesNotMatch(genericRows[0], /Genérico|amber|sin proveedor/, 'offers keep the normal colour');
   assert.match(genericRows[1], /0 ofertas registradas/);
+  assert.match(genericRows[2], /data-price-kind="supplier"[^>]*>US\$\s?500[.,]00</, 'offer wins over generic');
+  assert.match(genericRows[2], /Genérico US\$\s?88[.,]50/, 'which stays as a secondary line');
   const { SupplierPricesDetailModal } = await import('../components/common/SupplierPricesDetailModal');
   useSimulationStore.setState({ supplierPriceModalEquipment: reference });
   Object.assign(useSimulationStore.getInitialState(), useSimulationStore.getState());

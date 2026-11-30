@@ -73,6 +73,36 @@ AppImage no se actualiza automáticamente: se sustituye a mano desde la release 
 
 Canales: las versiones estables no reciben betas; el canal beta admite beta/rc/final y excluye alpha.
 
+## Windows: instalador y accesos directos
+
+**Decisión.** Se mantiene NSIS + electron-updater (actualización diferencial con `.blockmap`, misma ruta que todas las versiones publicadas). Migrar a Squirrel.Windows o Inno Setup obligaría a cada cliente a desinstalar a mano o a un puente de migración, y durante la transición convivirían dos instalaciones: justo el problema a evitar. NSIS bien configurado lo resuelve.
+
+**Invariantes** (comprobados por `electron/updater/tests/windowsInstaller.test.ts`): `appId` `com.solarsim.pro` (el GUID de NSIS se deriva de él), `productName` y `shortcutName` «SolarSim Pro» fijos, `perMachine: false` (por usuario, en `%LOCALAPPDATA%\Programs\SolarSim Pro`), sin `guid` explícito y sin borrar datos al desinstalar. Cambiar cualquiera crea una segunda instalación o un segundo acceso directo.
+
+**Cómo se instala una actualización.**
+- La app descargada con NSIS llama a `quitAndInstall(true, true)` (`electron/updater/windowsInstaller.ts`): instalador silencioso (`--updated /S`), sin asistente; conserva carpeta y ámbito registrados y reabre la app. Si se cierra la app con la actualización descargada, también se instala en silencio.
+- Con `--updated` la plantilla de electron-builder no recrea el acceso directo que el usuario borró y renombra el antiguo si cambió el nombre. Una instalación manual (sin `--updated`, con asistente) sí recrea `SolarSim Pro.lnk` en el mismo sitio: lo sobrescribe, no lo duplica.
+- `electron/installer/installer.nsh` (`build.nsis.include`) sustituye la página «¿Para quién instalar?»: sin instalación previa o con una por usuario, siempre por usuario; con una previa solo para todos los usuarios, se actualiza esa. Si detecta las dos, actualiza la de usuario y avisa (solo con asistente) de que hay una copia duplicada; la decisión se toma en la instancia original, nunca en la elevada por UAC (allí HKCU es el del administrador). Si la app abierta es la copia de Program Files y existe la de usuario, la app no descarga: explica cómo quitar la copia para todos (si no, el instalador actualizaría la otra y el acceso directo público volvería a ofrecer la actualización cada vez). El desinstalador no se toca: con dos copias deja elegir cuál quitar.
+- Con una instalación previa solo para todos los usuarios (anterior a este cambio o elegida a mano), cada actualización pide UAC; si se cancela, el instalador termina sin instalar y la app no se reabre (comportamiento de la plantilla). Para pasar a por usuario: desinstalar esa copia y ejecutar el instalador.
+- La versión portátil no ejecuta el instalador NSIS (crearía una instalación y un acceso directo más): consulta la release y ofrece abrir la descarga oficial.
+- La prueba de instalación de `release.yml` (`scripts/qa/installWindows.ps1`) comprueba un único `SolarSim Pro.lnk` por usuario, sin instalación en HKLM, y que `--updated` no recrea un acceso directo borrado.
+
+**Causa del acceso directo duplicado (noviembre de 2026).** La configuración NSIS no cambió desde la 2.x inicial (`ad000681`): ni `appId`, ni `productName`, ni `shortcutName`. Hasta la 2.11.1, «Reiniciar e instalar» llamaba a `quitAndInstall()` sin argumentos, que abre el asistente completo; con `oneClick: false` el asistente muestra en cada actualización la página «¿Para quién instalar?» (la plantilla no la omite al actualizar). Elegir «Para todos los usuarios» instala en `C:\Program Files\SolarSim Pro` con acceso directo en el escritorio público. Si se eleva con la misma cuenta, la plantilla desinstala antes la copia por usuario (`uninstallOldVersion` sobre HKCU) y no queda duplicado. Si la elevación es con **otra** cuenta (usuario estándar que escribe credenciales de administrador, habitual en equipos de empresa) o esa desinstalación falla, la copia por usuario sigue con su acceso directo: dos iconos, a veces de versiones distintas. Quien cerraba la app tras descargar recibía la instalación silenciosa y no veía el problema. Causas menores con el mismo síntoma: un acceso directo a la versión portátil más la instalación NSIS, o un acceso directo renombrado a mano más una reinstalación manual.
+
+**Limpiar un equipo afectado** (los datos están en el perfil del usuario en `%APPDATA%` y no se borran al desinstalar):
+1. Cerrar SolarSim Pro. Si existe `C:\Program Files\SolarSim Pro`, hay copia para todos los usuarios.
+2. Desinstalarla como administrador: `"C:\Program Files\SolarSim Pro\Uninstall SolarSim Pro.exe" /allusers` (o en *Configuración → Aplicaciones* la entrada «SolarSim Pro» que pide permisos de administrador). Se quita también el acceso directo del escritorio público.
+3. Comprobar que queda un solo acceso directo y que abre la versión actual (la que muestra la ventana de actualizaciones). Para ver a dónde apunta cada uno, en PowerShell:
+   ```powershell
+   $s = New-Object -ComObject WScript.Shell
+   @([Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('CommonDesktopDirectory')) |
+     ForEach-Object { Get-ChildItem $_ -Filter *.lnk } |
+     ForEach-Object { "$($_.FullName) -> $($s.CreateShortcut($_.FullName).TargetPath)" } | Select-String SolarSim
+   ```
+4. Borrar a mano los accesos directos que apunten a un `.exe` inexistente o a la portátil que ya no se use. Si no queda ninguno, ejecutar el instalador `SolarSim-Pro-Setup-<versión>.exe` de la release (se instala por usuario y lo crea).
+
+Instalación interactiva, UAC y SmartScreen solo se verifican en un Windows real: el build cruzado desde Linux compila el instalador (y `makensis` reconoce la macro `customInstallMode`), pero el instalador no se ejecuta bajo wine.
+
 ## Dependencias y límites
 
 Hono, backend y Worker se actualizan con sus pruebas aisladas. No afirmar que el proyecto está libre de vulnerabilidades sin un `npm audit` actual (raíz, `server/` y `workers/share-viewer/`). Instalación interactiva, SmartScreen y autorización `pkexec` en un equipo real son comprobaciones manuales distintas de CI.

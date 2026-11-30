@@ -18,6 +18,7 @@ import { PROJECT_SECTIONS, pickFields } from '../../src/features/agentTools/nati
 import type { AssistantSession, SessionMessage } from '../../src/features/assistant/session/assistantSession';
 import type { LlmClient } from '../../src/services/llm/types';
 import type { ProjectSimulation } from '../../src/types';
+import { PDFDocument, StandardFonts } from 'pdf-lib';
 import {
   newEvalSession, offerCatalog, projectOf, resetEvalStore, seedFreshProposal, unpricedCatalog,
 } from './assistantEvalHarness';
@@ -59,6 +60,8 @@ export interface EvalCase {
    * catálogo sin ninguna oferta ni precio (nada puede dar un precio).
    */
   setup: 'dashboard' | 'proposal' | 'unpriced';
+  /** Archivos que el usuario adjunta en el chat con el primer mensaje (sintéticos, generados aquí). */
+  files?: () => Promise<{ name: string; bytes: ArrayBuffer }[]>;
   /** Qué se exige del estado final, en una frase (va en el informe). */
   assertion: string;
   /** `null` si se cumple; si no, por qué no. */
@@ -75,6 +78,22 @@ const normalize = (text: string) => text.normalize('NFD').replace(/[̀-ͯ]/g, ''
 /** Una propuesta abierta que cumple `predicate`, o el motivo de que no. */
 const onActive = (what: string, predicate: (project: ProjectSimulation) => boolean) => (c: EvalCheckContext): string | null =>
   !c.active ? 'No hay ninguna propuesta abierta.' : predicate(c.active) ? null : `${what} (la propuesta quedó así).`;
+
+/** Una factura eléctrica sintética en PDF (datos inventados, ningún cliente real), legible por el modelo. */
+async function syntheticInvoice(): Promise<{ name: string; bytes: ArrayBuffer }[]> {
+  const doc = await PDFDocument.create();
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  const page = doc.addPage([595, 842]);
+  const lines = [
+    'EDEESTE - Factura de electricidad (EJEMPLO SINTETICO)', 'Cliente: Cliente de Prueba QA', 'Direccion: Calle Ficticia 1, Santo Domingo Este',
+    'Tarifa: BTS2   Periodo: noviembre 2026', 'Historico de consumo (kWh):',
+    'dic 1850  ene 1850  feb 1850  mar 1850  abr 1850  may 1850', 'jun 1850  jul 1850  ago 1850  sep 1850  oct 1850  nov 1850',
+    'Consumo del mes: 1850 kWh',
+  ];
+  lines.forEach((text, i) => page.drawText(text, { x: 40, y: 780 - i * 24, size: 12, font }));
+  const out = await doc.save();
+  return [{ name: 'factura-qa.pdf', bytes: out.buffer.slice(out.byteOffset, out.byteOffset + out.byteLength) as ArrayBuffer }];
+}
 
 export const EVAL_CASES: EvalCase[] = [
   {
@@ -170,6 +189,19 @@ export const EVAL_CASES: EvalCase[] = [
       const inv = (p.specs.inverters ?? []).filter((g) => (g.count ?? 0) > 0).map((g) => [g.powerKW, g.count, g.unitPriceUSD]);
       const has = (kw: number, n: number, price: number) => inv.some(([k, c2, pr]) => Math.abs(Number(k) - kw) < 0.6 && c2 === n && pr === price);
       return has(8, 2, 1300) && has(10, 1, 1650) ? null : `Inversores: ${JSON.stringify(inv)}.`;
+    },
+  },
+  {
+    // Petición del dueño (2026-11-30): la factura adjunta en el chat queda anexada a la propuesta que se crea con ella.
+    id: 'factura-anexo', setup: 'dashboard', files: syntheticInvoice,
+    turns: ['Crea una propuesta con esta factura.'],
+    assertion: 'Se crea una propuesta con el consumo de la factura y la factura queda anexada a ella.',
+    check: (c) => {
+      if (c.created.length !== 1) return `Se esperaba 1 propuesta nueva y hay ${c.created.length}.`;
+      const [created] = c.created;
+      if (!created.monthlyConsumption.some((v) => v === 1850)) return `El consumo no sale de la factura: ${created.monthlyConsumption.join(', ')}.`;
+      const annexes = created.customization?.attachedPdfs ?? [];
+      return annexes.length ? null : 'La factura no quedó anexada a la propuesta.';
     },
   },
   {
@@ -289,6 +321,10 @@ async function runCase(evalCase: EvalCase, model: string, options: EvalRunOption
     session = newEvalSession(client, { sleep: options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))) });
     const timer = setTimeout(() => { timedOut = true; session?.cancel(); }, timeoutMs);
     try {
+      if (evalCase.files) {
+        const files = await evalCase.files();
+        await session.addFiles(files.map((f) => ({ name: f.name, arrayBuffer: async () => f.bytes }) as unknown as File));
+      }
       for (const turn of evalCase.turns) {
         if (timedOut) break;
         await session.send(turn);

@@ -57,6 +57,14 @@ const GOOD: Record<string, ScriptedStep[]> = {
     ]),
     said('Hoja aplicada con tus precios.'),
   ],
+  'factura-anexo': [
+    { functionCalls: [{ id: 'g1', name: 'create_proposal', args: { clientName: 'Cliente de Prueba QA', monthlyConsumptionKWh: Array(12).fill(1850) } }] },
+    (c) => {
+      const fileId = /id (file-[\w-]+)/.exec(JSON.stringify((c.request as { contents: unknown }).contents))?.[1];
+      return { functionCalls: [{ id: 'g2', name: 'attach_file_to_proposal', args: { proposalId: proposal(), fileId, title: 'Factura' } }] };
+    },
+    said('Propuesta creada con la factura anexada.'),
+  ],
   'duplicar': [
     call('duplicate_proposal', () => ({ id: proposal() })),
     (c) => ({ functionCalls: [{ id: 'g2', name: 'edit_proposal', args: { proposalId: frOf(c).response.data.proposalId, title: 'Margen', ops: [{ op: 'set_margin_pct', pct: 30 }] } }] }),
