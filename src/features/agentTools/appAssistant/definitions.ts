@@ -143,7 +143,7 @@ export const APP_ASSISTANT_OWN_TOOLS: readonly AgentToolDefinition[] = [
 export const APP_ASSISTANT_TOOLSET = [
   'get_proposal_state', 'create_proposal', 'extract_invoice', 'size_system', 'edit_proposal', 'undo_change', 'open_proposal',
   'duplicate_proposal', 'search_projects', 'search_equipment', 'get_tariffs', 'list_supplier_offers',
-  'list_document_texts', 'set_document_texts', 'set_document_layout', 'list_proposal_attachments',
+  'list_document_texts', 'set_document_texts', 'set_document_layout', 'list_proposal_attachments', 'attach_file_to_proposal',
   'search_clients', 'link_proposal_to_client', 'set_proposal_status', 'set_commercial_status',
 ] as const;
 export type AppAssistantToolName = (typeof APP_ASSISTANT_TOOLSET)[number];

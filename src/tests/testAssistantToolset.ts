@@ -24,6 +24,8 @@ import {
 import { APP_ASSISTANT_OWN_TOOLS } from '../features/agentTools/appAssistant/definitions';
 import { resetAssistantToolPorts, setAssistantToolPorts } from '../features/agentTools/appAssistant/ports';
 import type { ProjectSimulation } from '../types';
+import { PDFDocument } from 'pdf-lib';
+import { registerChatFile } from '../features/assistant/chatFiles';
 import type { SolarEquipmentItem } from '../types/equipment';
 
 const store = useSimulationStore;
@@ -85,7 +87,8 @@ reset();
 const sharedBefore = JSON.stringify(AGENT_TOOL_DEFINITIONS);
 const surfacesBefore = JSON.stringify((['mcp', 'app-assistant', 'proposal-assistant'] as AgentSource[]).map((source) => listAgentTools(source)));
 const declared = listAssistantToolset();
-assert.ok(declared.length >= 10 && declared.length <= 20, `entre 10 y 20 declaraciones activas; hay ${declared.length}`);
+// Google recomienda unas 10–20; desde 2.11.2 son 21 (anexar lo adjuntado en el chat), comprobadas con el modelo real.
+assert.ok(declared.length >= 10 && declared.length <= 22, `entre 10 y 22 declaraciones activas; hay ${declared.length}`);
 assert.deepEqual(declared.map((d) => d.name), [...APP_ASSISTANT_TOOLSET], 'el orden y la lista salen de APP_ASSISTANT_TOOLSET');
 assert.equal(new Set(declared.map((d) => d.name)).size, declared.length, 'nombres únicos');
 for (const d of declared) assert.ok(['read', 'draft', 'guarded'].includes(d.kind), `${d.name}: un kind existente (un kind nuevo vacía la lista en electron/mcp)`);
@@ -348,12 +351,17 @@ assert.ok((completeGet as { data: { summary: { contractPriceUSD: number } } }).d
 // ── 8. Cada herramienta del conjunto devuelve la forma común (también las compartidas que reutiliza) ────────────────────
 reset();
 allowAll();
+// Un PDF adjuntado en el chat, para anexarlo a la propuesta.
+const samplePdfDoc = await PDFDocument.create();
+samplePdfDoc.addPage([100, 100]);
+const samplePdf = registerChatFile('factura.pdf', (await samplePdfDoc.save()).buffer as ArrayBuffer);
 const sample: Record<string, Record<string, unknown>> = {
   get_proposal_state: { proposalId: base.id }, size_system: { proposalId: base.id }, undo_change: { proposalId: base.id },
   edit_proposal: { proposalId: base.id, ops: [{ op: 'set', path: 'rates.targetCoveragePct', valueJson: '95' }] }, create_proposal: {},
   extract_invoice: { fileId: 'x' }, open_proposal: { proposalId: base.id },
   duplicate_proposal: { id: base.id }, search_projects: { query: '' }, search_equipment: { query: '' }, get_tariffs: {}, list_supplier_offers: {}, list_document_texts: { proposalId: base.id },
   set_document_texts: { proposalId: base.id, texts: [{ key: 'quote.validityDays', text: '20' }] }, set_document_layout: { proposalId: base.id, showHeadersFooters: true },
+  attach_file_to_proposal: { proposalId: base.id, fileId: samplePdf.id, title: 'Factura' },
   list_proposal_attachments: { proposalId: base.id }, search_clients: { query: '' }, link_proposal_to_client: { proposalId: base.id, clientId: null },
   set_proposal_status: { id: base.id, status: 'Final' }, set_commercial_status: { id: base.id, status: 'approved' },
 };

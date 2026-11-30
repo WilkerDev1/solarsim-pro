@@ -128,6 +128,7 @@ assert.doesNotMatch(conduct, /\b\d+(?:[.,]\d+)?\s*USD\b/, 'ningún importe en US
 // ── 6. Instantánea: cambiar la guía o la conducta es un cambio consciente (y rompe la caché del prefijo) ─────────────────
 assertGolden('app-assistant-system-instruction.txt', app, 'La instrucción de sistema del asistente de la app (tres capas)');
 // Tamaño acotado: el prefijo viaja en cada ronda.
-assert.ok(Buffer.byteLength(app) < 9000, `instrucción de ${Buffer.byteLength(app)} bytes`);
+// 9.500 desde 2.11.2: la guía (generada) tiene 21 herramientas; el prefijo sigue siendo estable y cacheable.
+assert.ok(Buffer.byteLength(app) < 9500, `instrucción de ${Buffer.byteLength(app)} bytes`);
 
 console.log('PASS: instrucciones del asistente en tres capas: capa 1 idéntica a la remota, guía generada estable, conducta con supuestos cerrados.');

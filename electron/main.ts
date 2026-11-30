@@ -7,6 +7,7 @@ import {
 } from './window/windowManager';
 import { createApplicationMenu } from './menu/appMenu';
 import { registerAutoUpdater } from './updater/autoUpdaterHandler';
+import { registerClipboardIpc } from './clipboard/clipboardFiles';
 import { createMcpController, registerMcpIpc, watchMcpWindow } from './mcp/ipc';
 import { runMcpStdio } from './mcp/stdioMain';
 
@@ -32,6 +33,7 @@ if (stdioMode) {
   // 3. Registrar Handlers IPC
   registerWindowIpcHandlers();
   registerAutoUpdater();
+  registerClipboardIpc();
 
   // 4. Ciclo de vida de la aplicación Electron
   app.whenReady().then(async () => {
