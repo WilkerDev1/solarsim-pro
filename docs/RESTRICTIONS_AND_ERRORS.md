@@ -21,7 +21,7 @@ En la interfaz: `useCloudAccess` (misma decisión con la versión mínima y la c
 - `SessionStatusIndicator` en la barra lateral: llave ámbar mientras dure el estado; reabre el diálogo.
 - `syncProjectsWithServer` devuelve `reason` sin tocar la red cuando no puede salir.
 
-Lo fija `src/tests/testCloudAccess.ts` (motivos, textos, diálogo sin bucle, sincronización tipada); el bucle de invalidación sigue en `testAuthInvalidationLoop.ts`.
+Para verlo a mano en `npm run dev`: `solarsimSessionQA.expire()` en la consola (servidor ficticio `*.invalid` con transporte sintético; la contraseña «qa» reanuda). Lo fija `src/tests/testCloudAccess.ts` (motivos, textos, diálogo sin bucle, sincronización tipada); el bucle de invalidación sigue en `testAuthInvalidationLoop.ts`.
 
 ## Auditoría
 
