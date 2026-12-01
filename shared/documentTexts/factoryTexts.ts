@@ -7,11 +7,11 @@
 export const FACTORY_COMPANY = {
   companyName: 'electsun',
   companySlogan: 'El sol a tu favor',
-  companyFooterText: 'Calle Ercilia Pepín #1, Plaza Toledo | Local 307 | Arroyo Manzano | Santo Domingo, RD | electsun.com.do',
+  companyFooterText: 'Calle Ercilia Pepín #1, Plaza Toledo | Local 307 | Arroyo Manzano | Santo Domingo, RD | electsun.net',
   companyPhone: '+1 (809) 378-6590',
   companyEmail: 'info@electsun.com.do',
   companyRnc: '',
-  companyWebsite: 'electsun.com.do',
+  companyWebsite: 'electsun.net',
   companyInstagram: 'Electsunrd',
 } as const;
 

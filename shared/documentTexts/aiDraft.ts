@@ -24,7 +24,7 @@ const PAGE_KEYS = new Set(PAGE_TEXT_DEFINITIONS.map((d) => d.key));
  * para no inflar el prompt; la normalización acepta igualmente cualquier clave del registro.
  */
 export const AI_DRAFT_DOCUMENT_TEXT_KEYS: readonly string[] = DOCUMENT_TEXT_DEFINITIONS
-  .filter((d) => !PAGE_KEYS.has(d.key) && !/^(page|toc)\./.test(d.key) && !(d.key in DRAFT_FIELD_TEXT_KEYS))
+  .filter((d) => !d.retired && !PAGE_KEYS.has(d.key) && !/^(page|toc)\./.test(d.key) && !(d.key in DRAFT_FIELD_TEXT_KEYS))
   .map((d) => d.key);
 
 /**

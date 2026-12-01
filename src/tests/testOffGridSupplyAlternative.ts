@@ -228,9 +228,9 @@ const execHtml = (project: ProjectSimulation) => renderToStaticMarkup(React.crea
   const missing = execHtml(island({ supplyAlternative: 'generator' }));
   assert.ok(/data-savings-basis="generator_missing_cost"/.test(missing) && !/RETORNO DE INVERSIÓN|meses\)/.test(missing));
   assert.ok(/data-savings-reference="generator"[\s\S]*?Costo kWh Generador[\s\S]*?Sin dato/.test(missing), 'fila 3: costo del generador pendiente');
-  // Generador con costo: la fila 3 muestra el costo del generador (RD$ y US$/kWh), no la tarifa.
+  // Generador con costo: la fila 3 muestra el costo del generador en RD$/kWh (sin subtítulo), no la tarifa.
   const gen = execHtml(island({ supplyAlternative: 'generator', generatorCostPerKWh: X }));
-  assert.ok(/data-savings-reference="generator"[\s\S]*?Costo kWh Generador[\s\S]*?RD\$ 23\.10[\s\S]*?US\$ 0\.385 \/ kWh/.test(gen), 'fila 3: costo del generador');
+  assert.ok(/data-savings-reference="generator"[\s\S]*?Costo kWh Generador[\s\S]*?RD\$ 23\.10/.test(gen), 'fila 3: costo del generador');
   assert.ok(!/Precio kWh Tarifa/.test(gen) && /Precio kWh Tarifa/.test(execHtml(island())));
   // Sin comparación: ni distribuidora ni tarifa; «Sin conexión a la red».
   const noComparison = execHtml(island({ supplyAlternative: 'no_comparison' }));

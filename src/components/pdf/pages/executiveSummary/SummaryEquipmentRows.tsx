@@ -2,7 +2,7 @@ import React from 'react';
 import { EditableText } from '../../editor/EditableText';
 import type { FinancialSummaryResult, ProjectSimulation } from '../../../../types';
 import type { PDFColorTheme } from '../../../../constants/pdfThemes';
-import { formatShortEquipmentLabel, type ExecutiveSummaryModel } from './executiveSummaryModel';
+import { installationTypeLabel, type ExecutiveSummaryModel } from './executiveSummaryModel';
 
 interface RowsProps {
   project: ProjectSimulation;
@@ -12,7 +12,7 @@ interface RowsProps {
 }
 
 export const SummaryEquipmentRows: React.FC<RowsProps> = ({ project, summary, activeTheme, model }) => {
-  const { panels, primaryPanel, totalPanels, systemCapacityKWp, performanceRatio, inverters, totalInverterPowerKW, isZeroExport, isOffGrid, hasBattery, batteries, totalBatteryKWh } = model;
+  const { primaryPanel, totalPanels, systemCapacityKWp, performanceRatio, totalInverterPowerKW, hasBattery, totalBatteryKWh } = model;
   return (
     <>
           {/* FILA 01: GENERADOR FOTOVOLTAICO */}
@@ -39,7 +39,7 @@ export const SummaryEquipmentRows: React.FC<RowsProps> = ({ project, summary, ac
             </div>
 
             <div className="grid grid-cols-4 gap-2.5 flex-1 border-l border-slate-200 pl-4 items-stretch">
-              <div className="bg-slate-50 p-2 border border-slate-200 flex flex-col justify-between min-h-[68px] h-full">
+              <div className="bg-slate-50 p-2 border border-slate-200 flex flex-col justify-between min-h-[56px] h-full">
                 <div className="min-h-[24px] flex items-start">
                   <span className="text-[9.5px] text-slate-500 font-bold block uppercase tracking-tight leading-tight">
                     <EditableText k="executiveSummary.row1.panelPower" />
@@ -48,44 +48,21 @@ export const SummaryEquipmentRows: React.FC<RowsProps> = ({ project, summary, ac
                 <span className="text-sm font-black text-slate-900 font-mono block my-0.5">
                   {primaryPanel.powerW} Wp
                 </span>
-                {panels.length > 1 ? (
-                  <div className="space-y-0.5">
-                    {panels.map((p, idx) => (
-                      <span
-                        key={p.id || idx}
-                        className="text-[9.5px] text-slate-500 font-medium block leading-normal pb-0.5 whitespace-nowrap"
-                        title={`${p.count} ${p.brandModel}`}
-                      >
-                        {formatShortEquipmentLabel(p.brandModel || `${p.powerW} Wp`, p.count, 19)}
-                      </span>
-                    ))}
-                  </div>
-                ) : (
-                  <span
-                    className="text-[9.5px] text-slate-500 font-medium block leading-normal pb-0.5 whitespace-nowrap"
-                    title={primaryPanel.brandModel}
-                  >
-                    {formatShortEquipmentLabel(primaryPanel.brandModel, undefined, 19) || 'Tier-1 Monocristalino'}
-                  </span>
-                )}
               </div>
 
-              <div className="bg-slate-50 p-2 border border-slate-200 flex flex-col justify-between min-h-[68px] h-full">
+              <div className="bg-slate-50 p-2 border border-slate-200 flex flex-col justify-between min-h-[56px] h-full">
                 <div className="min-h-[24px] flex items-start">
                   <span className="text-[9.5px] text-slate-500 font-bold block uppercase tracking-tight leading-tight">
                     <EditableText k="executiveSummary.row1.panelCount" />
                   </span>
                 </div>
                 <span className="text-sm font-black text-slate-900 font-mono block my-0.5">
-                  {totalPanels} Unidades
-                </span>
-                <span className="text-[9.5px] text-slate-500 font-medium block leading-normal pb-0.5 whitespace-nowrap">
-                  <EditableText k="executiveSummary.row1.panelCountNote" />
+                  {totalPanels} unidades
                 </span>
               </div>
 
               <div
-                className="p-2 border flex flex-col justify-between min-h-[68px] h-full"
+                className="p-2 border flex flex-col justify-between min-h-[56px] h-full"
                 style={{
                   backgroundColor: `${activeTheme.primary}10`,
                   borderColor: `${activeTheme.primary}35`,
@@ -97,14 +74,11 @@ export const SummaryEquipmentRows: React.FC<RowsProps> = ({ project, summary, ac
                   </span>
                 </div>
                 <span className="text-sm font-black font-mono block my-0.5" style={{ color: activeTheme.primary }}>
-                  {systemCapacityKWp.toFixed(3)}
-                </span>
-                <span className="text-[9.5px] font-extrabold block leading-normal pb-0.5 whitespace-nowrap" style={{ color: activeTheme.primary }}>
-                  <EditableText k="executiveSummary.row1.capacityNote" />
+                  {systemCapacityKWp.toFixed(2)} kWp
                 </span>
               </div>
 
-              <div className="bg-slate-50 p-2 border border-slate-200 flex flex-col justify-between min-h-[68px] h-full">
+              <div className="bg-slate-50 p-2 border border-slate-200 flex flex-col justify-between min-h-[56px] h-full">
                 <div className="min-h-[24px] flex items-start">
                   <span className="text-[9.5px] text-slate-500 font-bold block uppercase tracking-tight leading-tight">
                     <EditableText k="executiveSummary.row1.performance" />
@@ -112,9 +86,6 @@ export const SummaryEquipmentRows: React.FC<RowsProps> = ({ project, summary, ac
                 </div>
                 <span className="text-sm font-black text-slate-900 font-mono block my-0.5">
                   {performanceRatio}%
-                </span>
-                <span className="text-[9.5px] text-slate-500 font-medium block leading-normal pb-0.5 whitespace-nowrap">
-                  <EditableText k="executiveSummary.row1.performanceNote" />
                 </span>
               </div>
             </div>
@@ -144,7 +115,7 @@ export const SummaryEquipmentRows: React.FC<RowsProps> = ({ project, summary, ac
             </div>
 
             <div className={`grid ${hasBattery ? 'grid-cols-3' : 'grid-cols-2'} gap-2.5 flex-1 border-l border-slate-200 pl-4 items-stretch`}>
-              <div className="bg-slate-50 p-2 border border-slate-200 flex flex-col justify-between min-h-[68px] h-full">
+              <div className="bg-slate-50 p-2 border border-slate-200 flex flex-col justify-between min-h-[56px] h-full">
                 <div className="min-h-[24px] flex items-start">
                   <span className="text-[9.5px] text-slate-500 font-bold block uppercase tracking-tight leading-tight">
                     <EditableText k="executiveSummary.row2.inverters" />
@@ -153,46 +124,21 @@ export const SummaryEquipmentRows: React.FC<RowsProps> = ({ project, summary, ac
                 <span className="text-sm font-black text-slate-900 font-mono block my-0.5 whitespace-nowrap">
                   {totalInverterPowerKW > 0 ? `${totalInverterPowerKW} kW AC` : `${systemCapacityKWp.toFixed(1)} kW AC`}
                 </span>
-                {inverters.length > 1 ? (
-                  <div className="space-y-0.5">
-                    {inverters.map((inv, idx) => (
-                      <span
-                        key={inv.id || idx}
-                        className="text-[9.5px] text-slate-500 font-medium block leading-normal pb-0.5 whitespace-nowrap"
-                        title={`${inv.count} ${inv.brandModel}`}
-                      >
-                        {formatShortEquipmentLabel(inv.brandModel || `${inv.powerKW} kW`, inv.count, 22)}
-                      </span>
-                    ))}
-                  </div>
-                ) : (
-                  <span
-                    className="text-[9.5px] text-slate-500 font-medium block leading-normal pb-0.5 whitespace-nowrap"
-                    title={inverters[0]?.brandModel}
-                  >
-                    {inverters[0]
-                      ? formatShortEquipmentLabel(inverters[0].brandModel || `${inverters[0].powerKW} kW`, inverters[0].count, 22)
-                      : 'Potencia nominal AC'}
-                  </span>
-                )}
               </div>
 
-              <div className="bg-slate-50 p-2 border border-slate-200 flex flex-col justify-between min-h-[68px] h-full">
+              <div className="bg-slate-50 p-2 border border-slate-200 flex flex-col justify-between min-h-[56px] h-full">
                 <div className="min-h-[24px] flex items-start">
                   <span className="text-[9.5px] text-slate-500 font-bold block uppercase tracking-tight leading-tight">
                     <EditableText k="executiveSummary.row2.injection" />
                   </span>
                 </div>
                 <span className="text-sm font-black text-slate-900 font-mono block my-0.5 whitespace-nowrap">
-                  {isOffGrid ? 'Aislado' : isZeroExport ? 'Inyección Cero' : 'Bidireccional'}
-                </span>
-                <span className="text-[9.5px] text-slate-500 font-medium block leading-normal pb-0.5 whitespace-nowrap">
-                  {isOffGrid ? 'Modo isla • Sin red' : isZeroExport ? 'Autoconsumo • Antivertido' : `${project.rates.distributor || 'Distribuidora'} • Norma SIE`}
+                  {installationTypeLabel(model)}
                 </span>
               </div>
 
               {hasBattery && (
-                <div className="bg-slate-50 p-2 border border-slate-200 flex flex-col justify-between min-h-[68px] h-full">
+                <div className="bg-slate-50 p-2 border border-slate-200 flex flex-col justify-between min-h-[56px] h-full">
                   <div className="min-h-[24px] flex items-start">
                     <span className="text-[9.5px] text-slate-500 font-bold block uppercase tracking-tight leading-tight">
                       <EditableText k="executiveSummary.row2.storage" />
@@ -201,28 +147,6 @@ export const SummaryEquipmentRows: React.FC<RowsProps> = ({ project, summary, ac
                   <span className="text-sm font-black text-emerald-700 font-mono block my-0.5 whitespace-nowrap">
                     {totalBatteryKWh} kWh LiFePO4
                   </span>
-                  {batteries.length > 1 ? (
-                    <div className="space-y-0.5">
-                      {batteries.map((b, idx) => (
-                        <span
-                          key={b.id || idx}
-                          className="text-[9.5px] text-slate-500 font-medium block leading-normal pb-0.5 whitespace-nowrap"
-                          title={`${b.count} ${b.brandModel}`}
-                        >
-                          {formatShortEquipmentLabel(b.brandModel || `${b.capacityKWh} kWh`, b.count, 22)}
-                        </span>
-                      ))}
-                    </div>
-                  ) : (
-                    <span
-                      className="text-[9.5px] text-slate-500 font-medium block leading-normal pb-0.5 whitespace-nowrap"
-                      title={batteries[0]?.brandModel}
-                    >
-                      {batteries[0]
-                        ? formatShortEquipmentLabel(batteries[0].brandModel || `${batteries[0].capacityKWh} kWh`, batteries[0].count, 22)
-                        : 'Baterías LiFePO4'}
-                    </span>
-                  )}
                 </div>
               )}
             </div>

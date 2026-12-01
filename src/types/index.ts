@@ -390,7 +390,7 @@ export interface DocumentCustomization {
   // Company / Issuer Info
   companyName?: string;            // Default: 'electsun'
   companySlogan?: string;          // Default: 'El sol a tu favor'
-  companyFooterText?: string;      // Default: 'Calle Ercilia Pepín #1, Plaza Toledo | Local 307 | Arroyo Manzano | Santo Domingo, RD | electsun.com.do'
+  companyFooterText?: string;      // Default: 'Calle Ercilia Pepín #1, Plaza Toledo | Local 307 | Arroyo Manzano | Santo Domingo, RD | electsun.net'
   companyPhone?: string;          // e.g. '+1 (809) 378-6590'
   companyEmail?: string;          // e.g. 'info@electsun.com.do'
   companyRnc?: string;            // e.g. '1-31-12345-6'
@@ -421,7 +421,7 @@ export interface DocumentCustomization {
   watermarkLogoBase64?: string;   // Custom watermark image (overrides default)
 
   // Institutional Presentation & About Us
-  companyWebsite?: string;        // Default: 'electsun.com.do'
+  companyWebsite?: string;        // Default: 'electsun.net'
   companyInstagram?: string;      // Default: 'Electsunrd'
   aboutUsIntroText?: string;      // Default: 'En ELECTSUN, transformamos la energía solar en una solución inteligente...'
   aboutUsTransitionText?: string; // Default: 'Descubre cómo nuestros productos y servicios pueden ayudarte a aprovechar al máximo la energía del sol.'

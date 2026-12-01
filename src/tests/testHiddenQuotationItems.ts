@@ -71,7 +71,8 @@ const renderPdf = (project: ProjectSimulation) => {
     money(r.summary.itbisSavedUSD),
   ];
   assert.deepEqual(totalsOf(hidden), totalsOf(open));
-  for (const amount of totalsOf(hidden)) assert(hidden.html.includes(amount), `PDF muestra ${amount} con el ítem oculto`);
+  // El subtotal sin ITBIS ya no se imprime en la cotización; los demás importes sí.
+  for (const amount of totalsOf(hidden).slice(1)) assert(hidden.html.includes(amount), `PDF muestra ${amount} con el ítem oculto`);
   assert.equal(hidden.summary.salePricePerWattUSD, open.summary.salePricePerWattUSD, 'precio por watt idéntico');
 }
 

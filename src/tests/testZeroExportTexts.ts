@@ -39,7 +39,7 @@ for (const ctx of zeroContexts) {
   }
   assert.ok(/antivertido/i.test(text('quotation.servicesIncluded', ctx)), 'servicios: limitador antivertido');
   assert.ok(/autoconsumo/i.test(text('executiveSummary.footnoteRight', ctx)));
-  assert.equal(text('executiveSummary.row2.injection', ctx), 'Modo de Operación');
+  assert.equal(text('executiveSummary.row2.injection', ctx), 'Tipo de Instalación');
   assert.ok(/autoconsumo/i.test(text('quotation.installTypeValue', ctx)));
 }
 
@@ -52,7 +52,7 @@ assert.ok(/Medición Neta/.test(regulatoryNoteDefault(grid)));
 assert.equal(text('quotation.servicesIncluded', grid), FACTORY_TEXTS.servicesIncludedText);
 assert.equal(text('executiveSummary.footnoteRight', grid), 'Régimen de Medición Neta • Certificación CNE / SIE');
 assert.equal(text('executiveSummary.footnote', grid), '* Estimación calculada conforme al marco regulatorio dominicano, Resolución SIE-007 y Ley 57-07.');
-assert.equal(text('executiveSummary.row2.injection', grid), 'Régimen de Inyección');
+assert.equal(text('executiveSummary.row2.injection', grid), 'Tipo de Instalación');
 assert.equal(text('quotation.installTypeValue', grid), 'Fotovoltaica');
 assert.ok(/medición neta/i.test(text('aboutUs.pillar3.text', grid)));
 assert.equal(text('toc.projectDescription.subtitle', grid), 'Criterios de Dimensionamiento y Resolución SIE-007');

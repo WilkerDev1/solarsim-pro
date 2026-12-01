@@ -93,7 +93,7 @@ export interface DocumentTextListItem extends ResolvedDocumentText {
 /** Todos los textos resueltos (o los de una sección): base de las herramientas de IA. */
 export function listDocumentTexts(source: DocumentTextSource, ctx: DocumentTextContext, filter: { section?: DocumentTextSection } = {}): DocumentTextListItem[] {
   return DOCUMENT_TEXT_DEFINITIONS
-    .filter((definition) => !filter.section || definition.section === filter.section)
+    .filter((definition) => !definition.retired && (!filter.section || definition.section === filter.section))
     .map((definition) => ({
       ...resolveDocumentText(definition.key, source, ctx),
       label: definition.label,

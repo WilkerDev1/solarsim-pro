@@ -219,12 +219,7 @@ export const PDFPage2Quotation: React.FC<PDFPage2QuotationProps> = ({
         {/* 4. RECUADRO DE DESGLOSE FINANCIERO DE PRECIOS */}
         <div className="flex justify-end">
           <div className="w-[380px] bg-slate-50/90 border border-slate-200 rounded-lg p-2 space-y-1 text-[10px]">
-            <div className="flex justify-between text-slate-700">
-              <span className="font-bold"><EditableText k="quotation.totals.subtotal" /></span>
-              <span className="font-bold font-mono">
-                ${summary.commercialPreTaxSubtotalUSD.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-              </span>
-            </div>
+            <EditableText k="quotation.totals.currencyNote" as="div" className="block text-right text-[8.5px] font-medium text-slate-400 leading-none" />
             <div className="flex justify-between text-slate-900 bg-slate-200/80 px-2 py-0.5 rounded font-bold">
               <span><EditableText k="quotation.totals.total" /></span>
               <span className="font-mono">
@@ -246,14 +241,11 @@ export const PDFPage2Quotation: React.FC<PDFPage2QuotationProps> = ({
                   ) : null}
                 </span>
                 <span className="font-mono">
-                  -${summary.totalDiscountUSD?.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD
+                  -${summary.totalDiscountUSD?.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </span>
               </div>
             )}
-            <div
-              className="flex justify-between text-white px-2 py-0.5 rounded font-bold"
-              style={{ backgroundColor: activeTheme.primary }}
-            >
+            <div className="flex justify-between bg-emerald-100 text-emerald-900 border border-emerald-200 px-2 py-0.5 rounded font-bold">
               <span><EditableText k="quotation.totals.totalLey" /></span>
               <span className="font-mono">
                 ${summary.grossInvestmentUSD.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
@@ -271,7 +263,7 @@ export const PDFPage2Quotation: React.FC<PDFPage2QuotationProps> = ({
         {/* 5. INCENTIVOS DE LEY 57-07 */}
         <div>
           <h3
-            className="px-2.5 py-0.5 text-[10.5px] font-bold text-slate-800 uppercase border-l-4 mb-0.5"
+            className="px-2.5 py-0.5 text-[10.5px] font-bold text-slate-800 uppercase border-l-4 mb-1"
             style={{
               backgroundColor: '#f1f5f9',
               borderLeftColor: activeTheme.primary,
@@ -279,9 +271,6 @@ export const PDFPage2Quotation: React.FC<PDFPage2QuotationProps> = ({
           >
             <EditableText k="quotation.incentivesHeading" />
           </h3>
-          <p className="text-[9px] font-bold bg-amber-50 border border-amber-200 text-amber-900 px-2.5 py-0.5 rounded mb-1">
-            <EditableText k="quotation.incentivesNote" />
-          </p>
           <div className="border border-slate-200 rounded-lg overflow-hidden">
             <table className="w-full text-left border-collapse">
               <thead className="text-white font-bold text-[9.5px] uppercase" style={{ backgroundColor: activeTheme.primary }}>
