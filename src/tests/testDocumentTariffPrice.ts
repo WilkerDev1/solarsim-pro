@@ -72,7 +72,8 @@ const renderSummary = (rates: Record<string, unknown>, mutate: (s: ReturnType<ty
   }));
 };
 const blockHtml = renderSummary(blocks);
-assert.ok(blockHtml.includes('data-doc-text="executiveSummary.row3.tariffAverage"') && blockHtml.includes('data-doc-text="executiveSummary.row3.tariffBlocksNote"'));
+// La nota «Según bloques tarifarios» se retiró del cuadro (diseño sin subtítulos): el rótulo ya dice «Precio medio».
+assert.ok(blockHtml.includes('data-doc-text="executiveSummary.row3.tariffAverage"') && !blockHtml.includes('tariffBlocksNote'));
 assert.ok(!blockHtml.includes('data-doc-text="executiveSummary.row3.tariff"'));
 assert.ok(blockHtml.includes(`RD$ ${(model.tariffPrice.averageDOPPerKWh as number).toFixed(2)}`), 'precio medio impreso');
 const flatHtml = renderSummary({});
@@ -81,7 +82,7 @@ assert.ok(flatHtml.includes('data-doc-text="executiveSummary.row3.tariff"') && !
 const scalarDOP = (model.tariffDOP).toFixed(2);
 for (const clear of [(s: ReturnType<typeof summaryOf>) => { s.monthlyBreakdown = []; }, (s: ReturnType<typeof summaryOf>) => { s.monthlyBreakdown.forEach((m) => { m.consumptionKWh = 0; }); }]) {
   const html = renderSummary(blocks, clear);
-  assert.ok(html.includes('data-doc-text="executiveSummary.row3.tariffAverage"') && html.includes('data-doc-text="executiveSummary.row3.tariffBlocksNote"'));
+  assert.ok(html.includes('data-doc-text="executiveSummary.row3.tariffAverage"'));
   assert.ok(!html.includes(`RD$ ${scalarDOP}`), 'no imprime el precio escalar como promedio');
   assert.ok(html.includes('font-mono block mt-0.5">—<'), 'imprime «—»');
 }

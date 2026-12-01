@@ -2,7 +2,7 @@ import React from 'react';
 import { EditableText } from '../../editor/EditableText';
 import type { FinancialSummaryResult, ProjectSimulation } from '../../../../types';
 import type { PDFColorTheme } from '../../../../constants/pdfThemes';
-import { formatShortEquipmentLabel, type ExecutiveSummaryModel } from './executiveSummaryModel';
+import type { ExecutiveSummaryModel } from './executiveSummaryModel';
 
 interface RowsProps {
   project: ProjectSimulation;
@@ -12,7 +12,7 @@ interface RowsProps {
 }
 
 export const SummaryInvestmentRows: React.FC<RowsProps> = ({ project, summary, activeTheme, model }) => {
-  const { grossInvestmentUSD, totalBeforeLeyUSD, costPerWattUSD, exchangeRate, tariffDOP, tariffCode, tariffPrice,supplyKind, showsGeneratorCost, generatorCostUSD, generatorCostDOP, isLeyEligible, leyCreditUSD, equipmentPct, netInvestmentUSD } = model;
+  const { grossInvestmentUSD, totalBeforeLeyUSD, costPerWattUSD, exchangeRate, tariffDOP, tariffPrice, supplyKind, showsGeneratorCost, generatorCostDOP, isLeyEligible, leyCreditUSD, equipmentPct, netInvestmentUSD } = model;
   return (
     <>
           {/* FILA 03: INVERSIÓN BRUTA Y PARÁMETROS COMERCIALES (DARK CARD) */}
@@ -34,7 +34,6 @@ export const SummaryInvestmentRows: React.FC<RowsProps> = ({ project, summary, a
                 <span className="text-sm font-black text-amber-400 font-mono block mt-0.5">
                   ${costPerWattUSD.toFixed(2)} USD
                 </span>
-                <span className="text-[10px] text-slate-400 block"><EditableText k="executiveSummary.row3.pricePerWattNote" /></span>
               </div>
 
               <div className="bg-slate-800/90 p-2.5 border border-slate-700">
@@ -42,7 +41,6 @@ export const SummaryInvestmentRows: React.FC<RowsProps> = ({ project, summary, a
                 <span className="text-sm font-black text-white font-mono block mt-0.5">
                   {exchangeRate.toFixed(2)}
                 </span>
-                <span className="text-[10px] text-slate-400 block"><EditableText k="executiveSummary.row3.exchangeRateNote" /></span>
               </div>
 
               {showsGeneratorCost ? (
@@ -51,14 +49,10 @@ export const SummaryInvestmentRows: React.FC<RowsProps> = ({ project, summary, a
                   <span className="text-sm font-black text-white font-mono block mt-0.5">
                     {generatorCostDOP === null ? <EditableText k="executiveSummary.row3.generatorCostMissing" /> : `RD$ ${generatorCostDOP.toFixed(2)}`}
                   </span>
-                  <span className="text-[10px] text-emerald-400 block font-semibold">
-                    {generatorCostUSD === null ? <EditableText k="executiveSummary.row3.generatorCostNote" /> : `US$ ${generatorCostUSD.toFixed(3)} / kWh`}
-                  </span>
                 </div>
               ) : supplyKind === 'no_grid' ? (
                 <div className="bg-slate-800/90 p-2.5 border border-slate-700" data-savings-reference="no_grid">
                   <span className="text-sm font-black text-white block mt-0.5"><EditableText k="executiveSummary.row3.noGrid" /></span>
-                  <span className="text-[10px] text-emerald-400 block font-semibold"><EditableText k="executiveSummary.row3.noGridNote" /></span>
                 </div>
               ) : (
               <div className="bg-slate-800/90 p-2.5 border border-slate-700">
@@ -68,9 +62,6 @@ export const SummaryInvestmentRows: React.FC<RowsProps> = ({ project, summary, a
                     ? (tariffPrice.averageDOPPerKWh === undefined ? '—' : `RD$ ${tariffPrice.averageDOPPerKWh.toFixed(2)}`)
                     : `RD$ ${tariffDOP.toFixed(2)}`}
                 </span>
-                <span className="text-[10px] text-emerald-400 block font-semibold">
-                  Tarifa {tariffCode}{tariffPrice.method === 'block_billing' && <>{' • '}<EditableText k="executiveSummary.row3.tariffBlocksNote" /></>}
-                </span>
               </div>
               )}
 
@@ -78,11 +69,6 @@ export const SummaryInvestmentRows: React.FC<RowsProps> = ({ project, summary, a
                 <span className="text-[10.5px] text-amber-950 font-bold block"><EditableText k="executiveSummary.row3.gross" /></span>
                 <span className="text-base font-black text-slate-950 font-mono leading-tight mt-0.5">
                   ${totalBeforeLeyUSD.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                </span>
-                <span className="text-[9.5px] text-amber-950 font-semibold block mt-0.5 whitespace-nowrap">
-                  {(summary.totalDiscountUSD || 0) > 0
-                    ? `Desc: -$${summary.totalDiscountUSD?.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD`
-                    : 'Total antes de ley'}
                 </span>
               </div>
             </div>
@@ -105,12 +91,11 @@ export const SummaryInvestmentRows: React.FC<RowsProps> = ({ project, summary, a
               <div className="bg-slate-50 p-2.5 border border-slate-200">
                 <span className="text-[10.5px] text-slate-500 font-bold block"><EditableText k="executiveSummary.row4.eligible" /></span>
                 <div className="flex items-center gap-1.5 mt-0.5">
-                  <span className="w-2.5 h-2.5 rounded-none bg-emerald-600"></span>
-                  <span className="text-xs font-extrabold text-emerald-800 uppercase tracking-wide">
-                    {isLeyEligible ? 'SÍ (ELEGIBLE 100%)' : 'NO APLICADO'}
+                  <span className={`w-2.5 h-2.5 rounded-none ${isLeyEligible ? 'bg-emerald-600' : 'bg-slate-400'}`}></span>
+                  <span className={`text-sm font-black uppercase ${isLeyEligible ? 'text-emerald-800' : 'text-slate-600'}`}>
+                    {isLeyEligible ? 'SÍ' : 'NO'}
                   </span>
                 </div>
-                <span className="text-[10px] text-slate-500 font-medium block mt-0.5"><EditableText k="executiveSummary.row4.eligibleNote" /></span>
               </div>
 
               <div className="bg-slate-50 p-2.5 border border-slate-200">
@@ -118,7 +103,6 @@ export const SummaryInvestmentRows: React.FC<RowsProps> = ({ project, summary, a
                 <span className="text-sm font-black text-slate-900 font-mono block mt-0.5">
                   {equipmentPct}%
                 </span>
-                <span className="text-[10px] text-slate-500 font-medium block"><EditableText k="executiveSummary.row4.equipmentShareNote" /></span>
               </div>
 
               <div className="bg-emerald-100/90 p-2.5 border border-emerald-300 flex flex-col justify-center">
@@ -126,7 +110,6 @@ export const SummaryInvestmentRows: React.FC<RowsProps> = ({ project, summary, a
                 <span className="text-base font-black text-emerald-800 font-mono leading-tight mt-0.5">
                   -${leyCreditUSD.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD
                 </span>
-                <span className="text-[9.5px] text-emerald-700 font-bold block mt-0.5"><EditableText k="executiveSummary.row4.creditNote" /></span>
               </div>
             </div>
           </article>
@@ -147,10 +130,13 @@ export const SummaryInvestmentRows: React.FC<RowsProps> = ({ project, summary, a
                 <h2 className="text-base font-black text-white uppercase tracking-wide leading-tight">
                   <EditableText k="executiveSummary.row5.title" />
                 </h2>
-                <p className="text-xs font-mono text-blue-100 mt-1">
-                  ${netInvestmentUSD.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} Neta tras -$
-                  {leyCreditUSD.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} Beneficio Ley 57-07
-                </p>
+                {/* Única nota que se conserva: la inversión neta tras el beneficio Ley 57-07 (crédito ISR en varios años). */}
+                {leyCreditUSD > 0 && (
+                  <p className="text-[10px] font-mono text-blue-100 mt-1" data-net-after-ley>
+                    ${netInvestmentUSD.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} Neta tras -$
+                    {leyCreditUSD.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} Beneficio Ley 57-07
+                  </p>
+                )}
               </div>
             </div>
 

@@ -129,7 +129,7 @@ export function renderProposalPage(stored: StoredProposal): string {
   const companyPhone = (rawCompanyPhone.includes('555-0199') || rawCompanyPhone.includes('5550199')) ? '+1 (809) 378-6590' : rawCompanyPhone;
   const companyEmail = custom.companyEmail || 'info@electsun.com.do';
   const companyRnc = custom.companyRnc || '';
-  const companyWebsite = custom.companyWebsite || 'electsun.com.do';
+  const companyWebsite = custom.companyWebsite || 'electsun.net';
   const contactName = custom.contactName || client.name || 'Contacto';
   const rawClientPhone = custom.clientPhone || client.contactPhone || '809-378-6590';
   const clientPhone = (rawClientPhone.includes('555-0199') || rawClientPhone.includes('5550199')) ? '809-378-6590' : rawClientPhone;

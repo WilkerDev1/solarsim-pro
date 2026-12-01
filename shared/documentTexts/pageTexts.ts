@@ -23,6 +23,15 @@ const text = (
   defaultText,
 });
 
+/** Texto cuyo valor de fábrica cambió: los valores de fábrica anteriores guardados siguen al nuevo. */
+const revised = (definition: DocumentTextDefinition, ...previousDefaults: string[]): DocumentTextDefinition => ({
+  ...definition,
+  knownFactoryValues: [...new Set([...(definition.knownFactoryValues ?? []), ...previousDefaults])],
+});
+
+/** Texto que ya no se imprime (ver `retired` en el registro). */
+const retired = (definition: DocumentTextDefinition): DocumentTextDefinition => ({ ...definition, retired: true });
+
 export const PAGE_TEXT_DEFINITIONS: DocumentTextDefinition[] = [
   // Cabecera y pie de página
   text("header", "header.kicker", "PROPUESTA TÉCNICA Y ECONÓMICA", "PROPUESTA TÉCNICA Y ECONÓMICA"),
@@ -66,41 +75,41 @@ export const PAGE_TEXT_DEFINITIONS: DocumentTextDefinition[] = [
   text("executiveSummary", "executiveSummary.row1.title", "CAPACIDAD Y MÓDULOS", "CAPACIDAD Y MÓDULOS"),
   text("executiveSummary", "executiveSummary.row1.panelPower", "Capacidad Panel", "Capacidad Panel"),
   text("executiveSummary", "executiveSummary.row1.panelCount", "Cantidad Paneles", "Cantidad Paneles"),
-  text("executiveSummary", "executiveSummary.row1.panelCountNote", "Superficie optimizada", "Superficie optimizada"),
+  retired(text("executiveSummary", "executiveSummary.row1.panelCountNote", "Superficie optimizada", "Superficie optimizada")),
   text("executiveSummary", "executiveSummary.row1.capacity", "Potencia a Instalar", "Potencia a Instalar"),
-  text("executiveSummary", "executiveSummary.row1.capacityNote", "kWp DC Total", "kWp DC Total"),
+  retired(text("executiveSummary", "executiveSummary.row1.capacityNote", "kWp DC Total", "kWp DC Total")),
   text("executiveSummary", "executiveSummary.row1.performance", "Eficiencia (PR)", "Eficiencia (PR)"),
-  text("executiveSummary", "executiveSummary.row1.performanceNote", "Performance Ratio", "Performance Ratio"),
+  retired(text("executiveSummary", "executiveSummary.row1.performanceNote", "Performance Ratio", "Performance Ratio")),
   text("executiveSummary", "executiveSummary.row2.title", "INVERSORES & CONEXIÓN", "INVERSORES & CONEXIÓN"),
   text("executiveSummary", "executiveSummary.row2.inverters", "Inversores kW/AC", "Inversores kW/AC"),
-  { ...text("executiveSummary", "executiveSummary.row2.injection", "Régimen de Inyección", "Régimen de Inyección"), ...connectionAwareText({ grid: "Régimen de Inyección", zeroExport: "Modo de Operación" }) },
+  revised(text("executiveSummary", "executiveSummary.row2.injection", "Tipo de Instalación", "Tipo de Instalación"), "Régimen de Inyección", "Modo de Operación"),
   text("executiveSummary", "executiveSummary.row2.storage", "Almacenamiento BESS", "Almacenamiento BESS"),
   text("executiveSummary", "executiveSummary.row3.title", "INVERSIÓN BRUTA", "INVERSIÓN BRUTA"),
   text("executiveSummary", "executiveSummary.row3.pricePerWatt", "Precio por Watt", "Precio por Watt"),
-  text("executiveSummary", "executiveSummary.row3.pricePerWattNote", "Por Watt instalado", "Por Watt instalado"),
+  retired(text("executiveSummary", "executiveSummary.row3.pricePerWattNote", "Por Watt instalado", "Por Watt instalado")),
   text("executiveSummary", "executiveSummary.row3.exchangeRate", "Tasa RD$ / USD", "Tasa RD$ / USD"),
-  text("executiveSummary", "executiveSummary.row3.exchangeRateNote", "Tasa de cambio ref.", "Tasa de cambio ref."),
+  retired(text("executiveSummary", "executiveSummary.row3.exchangeRateNote", "Tasa de cambio ref.", "Tasa de cambio ref.")),
   text("executiveSummary", "executiveSummary.row3.tariff", "Precio kWh Tarifa", "Precio kWh Tarifa"),
   // Facturación por bloques (SIE-007-2026): no hay precio escalar; se muestra el precio medio de la factura.
   text("executiveSummary", "executiveSummary.row3.tariffAverage", "Precio medio kWh (bloques)", "Precio medio kWh"),
-  text("executiveSummary", "executiveSummary.row3.tariffBlocksNote", "Precio por bloques (nota)", "Según bloques tarifarios"),
+  retired(text("executiveSummary", "executiveSummary.row3.tariffBlocksNote", "Precio por bloques (nota)", "Según bloques tarifarios")),
   // Sistema aislado con generador: la base del ahorro es el costo de generación propia, no la tarifa.
   text("executiveSummary", "executiveSummary.row3.generatorCost", "Costo kWh generador", "Costo kWh Generador"),
-  text("executiveSummary", "executiveSummary.row3.generatorCostNote", "Costo del generador pendiente", "Costo pendiente de indicar"),
+  retired(text("executiveSummary", "executiveSummary.row3.generatorCostNote", "Costo del generador pendiente", "Costo pendiente de indicar")),
   text("executiveSummary", "executiveSummary.row3.generatorCostMissing", "Costo del generador sin dato", "Sin dato"),
   // Sistema aislado sin comparación: no se nombra la distribuidora ni su tarifa.
   text("executiveSummary", "executiveSummary.row3.noGrid", "Suministro sin red", "Sin conexión a la red"),
-  text("executiveSummary", "executiveSummary.row3.noGridNote", "Suministro sin red (nota)", "Sistema aislado"),
+  retired(text("executiveSummary", "executiveSummary.row3.noGridNote", "Suministro sin red (nota)", "Sistema aislado")),
   // Fila 06 sin baterías (sistema aislado sin comparación).
   text("executiveSummary", "executiveSummary.row6.noBattery", "Autonomía: sin baterías", "Sin baterías"),
   text("executiveSummary", "executiveSummary.row3.gross", "Inversión Bruta USD", "Inversión Bruta USD"),
   text("executiveSummary", "executiveSummary.row4.title", "INCENTIVO FISCAL", "INCENTIVO FISCAL"),
   text("executiveSummary", "executiveSummary.row4.eligible", "Aplica a la Ley", "Aplica a la Ley"),
-  text("executiveSummary", "executiveSummary.row4.eligibleNote", "Exención ITBIS y aranceles", "Exención ITBIS y aranceles"),
+  retired(text("executiveSummary", "executiveSummary.row4.eligibleNote", "Exención ITBIS y aranceles", "Exención ITBIS y aranceles")),
   text("executiveSummary", "executiveSummary.row4.equipmentShare", "Porcentaje Equipos", "Porcentaje Equipos"),
-  text("executiveSummary", "executiveSummary.row4.equipmentShareNote", "Base computable deducible", "Base computable deducible"),
+  retired(text("executiveSummary", "executiveSummary.row4.equipmentShareNote", "Base computable deducible", "Base computable deducible")),
   text("executiveSummary", "executiveSummary.row4.credit", "Beneficio Ley 57-07", "Beneficio Ley 57-07"),
-  text("executiveSummary", "executiveSummary.row4.creditNote", "Deducción directa ISR (40%)", "Deducción directa ISR (40%)"),
+  retired(text("executiveSummary", "executiveSummary.row4.creditNote", "Deducción directa ISR (40%)", "Deducción directa ISR (40%)")),
   text("executiveSummary", "executiveSummary.row5.title", "DIFERENCIA (INVERSIÓN NETA)", "DIFERENCIA (INVERSIÓN NETA)"),
   text("executiveSummary", "executiveSummary.row6.title", "RETORNO DE INVERSIÓN", "RETORNO DE INVERSIÓN"),
   // Fila 06 sin comparación de ahorro (sistema aislado): energía entregada, no servida y autonomía.
@@ -108,7 +117,7 @@ export const PAGE_TEXT_DEFINITIONS: DocumentTextDefinition[] = [
   text("executiveSummary", "executiveSummary.row6.served", "Energía entregada", "Energía entregada"),
   text("executiveSummary", "executiveSummary.row6.unserved", "Energía no servida", "Energía no servida"),
   text("executiveSummary", "executiveSummary.row6.autonomy", "Autonomía de baterías", "Autonomía de baterías"),
-  text("executiveSummary", "executiveSummary.row6.lifespan", "Vida útil ({freeYears} = años libres)", "Vida útil garantizada: **25 años** ({freeYears}+ años de ganancia neta)"),
+  retired(text("executiveSummary", "executiveSummary.row6.lifespan", "Vida útil ({freeYears} = años libres)", "Vida útil garantizada: **25 años** ({freeYears}+ años de ganancia neta)")),
   // Quiénes somos
   text("aboutUs", "aboutUs.service1.items", "Servicio 1: lista", "- Levantamiento técnico\n- Planos y diseño de ingeniería\n- Puesta en marcha certificada\n- Inducción al usuario", { multiline: true }),
   text("aboutUs", "aboutUs.service2.items", "Servicio 2: lista", "- Monitoreo 24/7 en la nube\n- Limpieza de módulos solares\n- Termografía y diagnóstico\n- Soporte técnico continuo", { multiline: true }),
@@ -212,15 +221,16 @@ export const PAGE_TEXT_DEFINITIONS: DocumentTextDefinition[] = [
   text("quotation", "quotation.table.quantity", "CANT.", "CANT."),
   text("quotation", "quotation.table.unit", "UNIDAD", "UNIDAD"),
   text("quotation", "quotation.table.unitValue", "UD", "UD"),
-  text("quotation", "quotation.totals.subtotal", "SUB-TOTAL (USD) SIN ITBIS :", "SUB-TOTAL (USD) SIN ITBIS :"),
-  text("quotation", "quotation.totals.total", "TOTAL GENERAL (USD) :", "TOTAL GENERAL (USD) :"),
-  text("quotation", "quotation.totals.itbis", "ITBIS A DESCONTAR POR LEY 57-07 US$ :", "ITBIS A DESCONTAR POR LEY 57-07 US$ :"),
-  text("quotation", "quotation.totals.totalLey", "TOTAL GENERAL (USD) SI CALIFICA LEY 57-07 :", "TOTAL GENERAL (USD) SI CALIFICA LEY 57-07 :"),
-  text("quotation", "quotation.totals.pricePerWatt", "PRECIO POR WATT (USD/W):", "PRECIO POR WATT (USD/W):"),
+  retired(text("quotation", "quotation.totals.subtotal", "SUB-TOTAL (USD) SIN ITBIS :", "SUB-TOTAL (USD) SIN ITBIS :")),
+  text("quotation", "quotation.totals.currencyNote", "Nota de moneda de los totales", "Precios en dólares estadounidenses (USD)"),
+  revised(text("quotation", "quotation.totals.total", "TOTAL GENERAL :", "TOTAL GENERAL :"), "TOTAL GENERAL (USD) :"),
+  revised(text("quotation", "quotation.totals.itbis", "ITBIS A DESCONTAR POR LEY 57-07 :", "ITBIS A DESCONTAR POR LEY 57-07 :"), "ITBIS A DESCONTAR POR LEY 57-07 US$ :"),
+  revised(text("quotation", "quotation.totals.totalLey", "TOTAL SI CALIFICA LEY 57-07 :", "TOTAL SI CALIFICA LEY 57-07 :"), "TOTAL GENERAL (USD) SI CALIFICA LEY 57-07 :"),
+  revised(text("quotation", "quotation.totals.pricePerWatt", "PRECIO POR WATT :", "PRECIO POR WATT :"), "PRECIO POR WATT (USD/W):"),
   text("quotation", "quotation.incentivesHeading", "INCENTIVOS DE LEY 57-07", "INCENTIVOS DE LEY 57-07"),
-  text("quotation", "quotation.incentivesNote", "(Descuento de 40% para equipos energía renova…", "(Descuento de 40% para equipos energía renovables: Paneles solares, inversores y baterías)", { multiline: true }),
+  retired(text("quotation", "quotation.incentivesNote", "(Descuento de 40% para equipos energía renova…", "(Descuento de 40% para equipos energía renovables: Paneles solares, inversores y baterías)", { multiline: true })),
   text("quotation", "quotation.incentives.concept", "CONCEPTO", "CONCEPTO"),
-  text("quotation", "quotation.incentives.value", "VALOR US $", "VALOR US $"),
+  revised(text("quotation", "quotation.incentives.value", "VALOR", "VALOR"), "VALOR US $"),
   text("quotation", "quotation.incentives.equipment", "TOTAL EQUIPOS ENERGÍAS RENOVABLES (PANELES-IN…", "TOTAL EQUIPOS ENERGÍAS RENOVABLES (PANELES-INVERSORES-BATERÍAS)"),
   text("quotation", "quotation.incentives.year1", "MONTO A DESCONTAR POR LA LEY 57-07 - DGII 1ER…", "MONTO A DESCONTAR POR LA LEY 57-07 - DGII 1ER AÑO"),
   text("quotation", "quotation.incentives.year2", "MONTO A DESCONTAR POR LA LEY 57-07 - DGII 2DO…", "MONTO A DESCONTAR POR LA LEY 57-07 - DGII 2DO AÑO"),

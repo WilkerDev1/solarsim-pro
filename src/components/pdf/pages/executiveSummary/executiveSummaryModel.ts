@@ -39,6 +39,16 @@ function formatShortEquipmentLabel(model: string, count?: number, maxChars = 20)
   return `${full.slice(0, maxChars - 1).trim()}…`;
 }
 
+/**
+ * Tipo de instalación según la conexión a la red y el almacenamiento: aislado, inyección cero, híbrido (red con
+ * baterías) o interconectado (medición neta).
+ */
+export function installationTypeLabel(model: { isOffGrid: boolean; isZeroExport: boolean; hasBattery: boolean }): string {
+  if (model.isOffGrid) return 'Aislado';
+  if (model.isZeroExport) return 'Inyección Cero';
+  return model.hasBattery ? 'Híbrido' : 'Interconectado';
+}
+
 /** Cifras del cuadro resumen ejecutivo, calculadas una vez para todas sus filas. */
 export function executiveSummaryModel(project: ProjectSimulation, summary: FinancialSummaryResult) {
   // --- 1. Datos Generador FV ---
