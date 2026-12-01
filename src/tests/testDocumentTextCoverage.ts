@@ -67,13 +67,16 @@ const CONDITIONAL = new Set([
   // Fila 06 de un sistema aislado sin comparación de ahorro (en vez del payback; ver testOffGridSupplyAlternative).
   'executiveSummary.row6.energyTitle', 'executiveSummary.row6.served', 'executiveSummary.row6.unserved', 'executiveSummary.row6.autonomy',
   'executiveSummary.row6.noBattery', // fila 06 aislada sin baterías
-  'executiveSummary.row3.generatorCost', 'executiveSummary.row3.generatorCostNote', // fila 3 con generador
-  'executiveSummary.row3.generatorCostMissing', 'executiveSummary.row3.noGrid', 'executiveSummary.row3.noGridNote', // fila 3 aislada
-  'executiveSummary.row3.tariffAverage', 'executiveSummary.row3.tariffBlocksNote', // fila 3 con facturación por bloques (ver testDocumentTariffPrice)
+  'executiveSummary.row3.generatorCost', // fila 3 con generador
+  'executiveSummary.row3.generatorCostMissing', 'executiveSummary.row3.noGrid', // fila 3 aislada
+  'executiveSummary.row3.tariffAverage', // fila 3 con facturación por bloques (ver testDocumentTariffPrice)
   'quotation.supply.noGrid', 'quotation.supply.generator', 'quotation.supply.generatorPending', // suministro sin distribuidora
 ]);
-const missing = DOCUMENT_TEXT_DEFINITIONS.map((d) => d.key).filter((key) => !rendered.has(key) && !CONDITIONAL.has(key));
+const missing = DOCUMENT_TEXT_DEFINITIONS.filter((d) => !d.retired).map((d) => d.key).filter((key) => !rendered.has(key) && !CONDITIONAL.has(key));
 assert.deepEqual(missing, [], `Textos del registro sin lugar en la hoja:\n${missing.join('\n')}`);
+// Los textos retirados ya no se dibujan (siguen en el registro solo para aceptar valores guardados).
+const retiredDrawn = DOCUMENT_TEXT_DEFINITIONS.filter((d) => d.retired && rendered.has(d.key)).map((d) => d.key);
+assert.deepEqual(retiredDrawn, [], `Textos retirados que aún se dibujan:\n${retiredDrawn.join('\n')}`);
 assert.ok(rendered.size >= 180, `Se esperaban muchos textos editables en la hoja (hay ${rendered.size})`);
 // Formatting survives: bold in a service list renders as <strong>, and bold inherits the colour of dark headers.
 {

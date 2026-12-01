@@ -1,9 +1,8 @@
 import React from 'react';
 import { EditableText } from '../../editor/EditableText';
-import { RichText } from '../../editor/RichText';
 import type { FinancialSummaryResult, ProjectSimulation } from '../../../../types';
 import type { PDFColorTheme } from '../../../../constants/pdfThemes';
-import { formatShortEquipmentLabel, type ExecutiveSummaryModel } from './executiveSummaryModel';
+import type { ExecutiveSummaryModel } from './executiveSummaryModel';
 
 interface RowsProps {
   project: ProjectSimulation;
@@ -13,7 +12,11 @@ interface RowsProps {
 }
 
 export const SummaryPaybackRow: React.FC<RowsProps> = ({ project, summary, activeTheme, model }) => {
-  const { paybackReached, totalPaybackMonths, paybackText, paybackPct, freePct, freeYears } = model;
+  const { paybackReached, totalPaybackMonths, paybackText, paybackPct, freePct, freeYears, paybackYearsRaw } = model;
+  // Años de la vida útil (25) que paga la inversión y los que quedan de ganancia neta.
+  const paybackYearsLabel = Math.min(25, paybackYearsRaw).toLocaleString('es-DO', { maximumFractionDigits: 1 });
+  const recoveryRange = paybackReached ? `Recuperación · 0–${paybackYearsLabel} años` : 'Sin recuperación en 25 años';
+  const profitRange = `Ganancia · ${paybackYearsLabel}–25 años`;
   return (
     <>
           {/* FILA 06: RETORNO DE INVERSIÓN (PAYBACK) */}
@@ -40,9 +43,9 @@ export const SummaryPaybackRow: React.FC<RowsProps> = ({ project, summary, activ
                   </span>}
                 </div>
 
-                {/* Barra de amortización lineal */}
-                <div className="flex items-center gap-2.5 pt-0.5">
-                  <div className="w-64 h-3 bg-slate-200 overflow-hidden flex border border-slate-300">
+                {/* Barra de amortización lineal: años de recuperación (ámbar) y de ganancia neta (verde) sobre la vida útil */}
+                <div className="w-80 pt-0.5">
+                  <div className="w-full h-3 bg-slate-200 overflow-hidden flex border border-slate-300">
                     <div
                       className="bg-amber-500 h-full transition-all"
                       style={{ width: `${paybackPct}%` }}
@@ -54,18 +57,12 @@ export const SummaryPaybackRow: React.FC<RowsProps> = ({ project, summary, activ
                       title={`Generación neta libre de costo: ${freeYears} años`}
                     ></div>
                   </div>
-                  <span className="text-[10px] font-mono text-slate-600 font-bold">
-                    {paybackPct}% inversión / {freePct}% libre
-                  </span>
+                  <div className="flex justify-between mt-1 text-[8.5px] font-mono font-bold leading-none" data-payback-ranges>
+                    <span className="text-amber-600">{recoveryRange}</span>
+                    {freePct > 0 && <span className="text-emerald-700">{profitRange}</span>}
+                  </div>
                 </div>
               </div>
-
-              {paybackReached && <div className="flex items-center gap-2 bg-slate-50 border border-slate-200 px-3.5 py-2.5 rounded-none text-xs font-semibold text-slate-700">
-                <span className="w-2.5 h-2.5 bg-amber-500 shrink-0"></span>
-                <EditableText k="executiveSummary.row6.lifespan" boldClassName="text-slate-950 font-bold">
-                  {(text) => <RichText text={text.replace('{freeYears}', String(freeYears))} boldClassName="text-slate-950 font-bold" />}
-                </EditableText>
-              </div>}
             </div>
           </article>
     </>

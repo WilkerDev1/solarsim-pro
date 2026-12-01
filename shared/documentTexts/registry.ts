@@ -54,6 +54,11 @@ export interface DocumentTextDefinition {
   projectDependent?: boolean;
   /** Valores guardados que equivalen a «sin personalizar». */
   knownFactoryValues?: readonly string[];
+  /**
+   * Ya no se imprime en el documento. Se conserva para que las propuestas y enlaces con un valor guardado sigan
+   * siendo válidos (la validación del Worker rechaza claves desconocidas); no se lista para la IA.
+   */
+  retired?: boolean;
 }
 
 const SHORT = 300;
@@ -82,20 +87,24 @@ const company = (key: string, field: keyof typeof FACTORY_COMPANY, profile: keyo
 /** El teléfono de ejemplo de versiones antiguas se sustituye por el de fábrica. */
 const companyPhone = (phone: string) => (phone.includes('555-0199') || phone.includes('5550199') ? FACTORY_COMPANY.companyPhone : phone);
 
+/** Sitio web y pie de fábrica anteriores (electsun.com.do): guardados tal cual, siguen al valor actual. */
+const RETIRED_FACTORY_WEBSITE = 'electsun.com.do';
+const RETIRED_FACTORY_FOOTER = 'Calle Ercilia Pepín #1, Plaza Toledo | Local 307 | Arroyo Manzano | Santo Domingo, RD | electsun.com.do';
+
 const transitionPhrase = FACTORY_TEXTS.aboutUsTransitionText;
 
 const DEFINITIONS: DocumentTextDefinition[] = [
   // Empresa emisora (cabecera, pie y portada).
   company('company.name', 'companyName', 'name', 'Nombre de la empresa'),
   company('company.slogan', 'companySlogan', 'slogan', 'Eslogan'),
-  company('company.footer', 'companyFooterText', 'footer', 'Dirección (pie de página)', { maxLength: 500 }),
+  company('company.footer', 'companyFooterText', 'footer', 'Dirección (pie de página)', { maxLength: 500, knownFactoryValues: [RETIRED_FACTORY_FOOTER] }),
   company('company.phone', 'companyPhone', 'phone', 'Teléfono de la empresa', {
     defaultText: (ctx) => companyPhone(ctx.company?.phone ?? FACTORY_COMPANY.companyPhone),
     read: companyPhone,
   }),
   company('company.email', 'companyEmail', 'email', 'Correo de la empresa'),
   company('company.rnc', 'companyRnc', 'rnc', 'RNC'),
-  company('company.website', 'companyWebsite', 'website', 'Sitio web'),
+  company('company.website', 'companyWebsite', 'website', 'Sitio web', { knownFactoryValues: [RETIRED_FACTORY_WEBSITE] }),
   company('company.instagram', 'companyInstagram', 'instagram', 'Instagram'),
 
   // Cliente y cotización.
