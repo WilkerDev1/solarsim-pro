@@ -65,6 +65,25 @@ const GOOD: Record<string, ScriptedStep[]> = {
     },
     said('Propuesta creada con la factura anexada.'),
   ],
+  'hoja-fuera-catalogo': [
+    { functionCalls: [{ id: 'g1', name: 'create_proposal', args: { clientName: 'Cliente de Prueba QA', monthlyConsumptionKWh: Array(12).fill(1850) } }] },
+    edit('Hoja de equipos', [
+      { op: 'select_equipment', equipment: 'panel', catalogItemId: 'eq-mod-cs-620', count: 20 },
+      { op: 'set', path: 'specs.panels[0].unitPriceUSD', valueJson: '95' },
+      { op: 'select_equipment', equipment: 'inverter', catalogItemId: 'eq-inv-luxpower-10k', count: 1 },
+      { op: 'set', path: 'specs.inverters[0].unitPriceUSD', valueJson: '1650' },
+      { op: 'set_storage', enabled: true, count: 1 },
+      { op: 'set', path: 'specs.batteries[0].catalogItemId', valueJson: 'null' },
+      { op: 'set', path: 'specs.batteries[0].brandModel', valueJson: '"Batería WeCo 12.0 kWh"' },
+      { op: 'set', path: 'specs.batteries[0].capacityKWh', valueJson: '12' },
+      { op: 'set', path: 'specs.batteries[0].unitPriceUSD', valueJson: '2600' },
+    ], 'g2'),
+    (c) => {
+      const fileId = /id (file-[\w-]+)/.exec(JSON.stringify((c.request as { contents: unknown }).contents))?.[1];
+      return { functionCalls: [{ id: 'g3', name: 'attach_file_to_proposal', args: { proposalId: proposal(), fileId, title: 'Factura' } }] };
+    },
+    said('Propuesta creada con la hoja y la factura anexada.'),
+  ],
   'duplicar': [
     call('duplicate_proposal', () => ({ id: proposal() })),
     (c) => ({ functionCalls: [{ id: 'g2', name: 'edit_proposal', args: { proposalId: frOf(c).response.data.proposalId, title: 'Margen', ops: [{ op: 'set_margin_pct', pct: 30 }] } }] }),

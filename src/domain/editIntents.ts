@@ -98,6 +98,17 @@ export function expandEditIntents(project: ProjectSimulation, preview: ProjectSi
     const [, list, rawIndex, field] = match as unknown as [string, ListName, string, string];
     const kind = LISTS[list];
     const index = Number(rawIndex);
+    if (field === 'catalogItemId' && (edit.value === undefined || edit.value === null)) {
+      // Soltar el catálogo (un equipo que no está en él): el grupo queda como modelo escrito a mano, sin la oferta ni el
+      // genérico del modelo anterior; el resolvedor no lo vuelve a enlazar por nombre.
+      const group = readEquipment({ ...specs, hasBattery: true })[list][index];
+      if (!group) continue;
+      derive(`specs.${list}[${index}].manualModel`, true);
+      if (group.selectedSupplierInfo) derive(`specs.${list}[${index}].selectedSupplierInfo`, undefined);
+      if (group.genericPriceInfo) derive(`specs.${list}[${index}].genericPriceInfo`, undefined);
+      if (group.selectedSupplierInfo || group.genericPriceInfo) derive('specs.autoSupplierPricing', false);
+      continue;
+    }
     if (field === 'catalogItemId') {
       const item = typeof edit.value === 'string' ? catalog.find((entry) => entry.id === edit.value) : undefined;
       if (catalog.length === 0) { result.errors.push({ path: edit.path, message: 'El catálogo de equipos no está cargado: no se puede elegir un modelo por su id.' }); continue; }

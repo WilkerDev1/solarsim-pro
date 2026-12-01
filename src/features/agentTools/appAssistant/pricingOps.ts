@@ -28,12 +28,14 @@ export function operationsTouchPricing(ops: unknown): boolean {
  * (o sobre el grupo entero, o el costo antiguo de baterías) escribe un número que dio el modelo y deja `priceSource: 'manual'`.
  * Lo mismo un `set` del modelo o la magnitud (`brandModel`, `powerW`, `powerKW`, `capacityKWh`) de un grupo con precio: el
  * equipo deja de ser el de la oferta (pierde su catálogo y su proveedor) pero conserva el costo de antes, que ya no tiene
- * procedencia. Eso no se aplica en vivo: el lote entero se confirma, en cualquier superficie, porque esa confirmación es la
+ * procedencia (salvo que el mismo lote escriba el costo de esa fila: el de la hoja del usuario). Eso no se aplica en vivo: el lote entero se confirma, en cualquier superficie, porque esa confirmación es la
  * única barrera humana contra un precio inventado. Los precios que resuelve la transacción (catálogo, «ponle baterías», mejor
  * proveedor), la cantidad de un grupo y los de margen, extras y descuentos, que el usuario dicta, sí van en vivo.
  */
 const MANUAL_EQUIPMENT_PRICE = /^specs\.(panels|inverters|batteries)(\[\](\.(unitPriceUSD|priceSource|genericPriceInfo|selectedSupplierInfo))?)?$/;
 const EQUIPMENT_IDENTITY = /^specs\.(panels|inverters|batteries)\[(\d+)\]\.(brandModel|powerW|powerKW|capacityKWh)$/;
+/** Soltar el catálogo (`catalogItemId` a null): el grupo deja de ser el de la oferta, como cambiarle el modelo. */
+const DETACH_CATALOG = /^specs\.(panels|inverters|batteries)\[(\d+)\]\.catalogItemId$/;
 type PricedGroups = { specs?: Partial<Record<'panels' | 'inverters' | 'batteries', Array<{ unitPriceUSD?: number | null }> | undefined>> };
 /** ¿El grupo `index` de `list` tiene precio? Sin la propuesta o sin el grupo (p. ej. uno que añade el mismo lote), se supone que sí. */
 function groupHasPrice(project: PricedGroups | undefined, list: string, index: number): boolean {
@@ -59,10 +61,15 @@ export function operationsWriteEquipmentCost(ops: unknown): boolean {
  */
 export function operationsRenamePricedEquipment(ops: unknown, project?: PricedGroups): boolean {
   if (!Array.isArray(ops)) return false;
+  // Filas cuyo costo escribe el mismo lote (el de la hoja del usuario): ese precio ya no es el de antes, no queda huérfano.
+  const repriced = new Set(ops.flatMap((op: ProposalOperation) => {
+    const cost = op?.op === 'set' && typeof op.path === 'string' ? /^specs\.(panels|inverters|batteries)\[(\d+)\]\.unitPriceUSD$/.exec(op.path) : null;
+    return cost ? [`${cost[1]}[${Number(cost[2])}]`] : [];
+  }));
   return ops.some((op: ProposalOperation) => {
     if (op?.op !== 'set' || typeof op.path !== 'string') return false;
-    const identity = EQUIPMENT_IDENTITY.exec(op.path);
-    return !!identity && groupHasPrice(project, identity[1], Number(identity[2]));
+    const identity = EQUIPMENT_IDENTITY.exec(op.path) ?? (op.valueJson?.trim() === 'null' ? DETACH_CATALOG.exec(op.path) : null);
+    return !!identity && !repriced.has(`${identity[1]}[${Number(identity[2])}]`) && groupHasPrice(project, identity[1], Number(identity[2]));
   });
 }
 

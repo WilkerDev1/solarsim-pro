@@ -10,6 +10,7 @@ export interface ChatFile {
 
 export const CHAT_FILE_LIMITS = { maxFiles: 3, maxBytes: 8 * 1024 * 1024 } as const;
 const files = new Map<string, ChatFile>();
+let sequence = 0;
 
 /** Validates by magic bytes, not by the extension or the browser-reported type. */
 export function detectChatFileType(bytes: ArrayBuffer): ChatFile['mimeType'] | undefined {
@@ -25,12 +26,30 @@ export function registerChatFile(name: string, bytes: ArrayBuffer): ChatFile {
   if (bytes.byteLength > CHAT_FILE_LIMITS.maxBytes) throw new Error(`${name} supera 8 MB.`);
   const mimeType = detectChatFileType(bytes);
   if (!mimeType) throw new Error(`${name}: solo se admiten PDF, PNG, JPEG o WebP.`);
-  const file: ChatFile = { id: `file-${globalThis.crypto?.randomUUID?.() || Date.now()}`, name: name.slice(0, 200), mimeType, size: bytes.byteLength, bytes };
+  // Id corto y legible: el modelo lo copia en sus llamadas, y un UUID largo se copia mal (un carácter cambiado y «no disponible»).
+  const file: ChatFile = { id: `file-${++sequence}`, name: name.slice(0, 200), mimeType, size: bytes.byteLength, bytes };
   files.set(file.id, file);
   return file;
 }
 
 export const getChatFile = (id: string) => files.get(id);
+
+/** Un archivo del chat por su id o, si el modelo pasó el nombre, por su nombre (solo si no hay dos con el mismo). */
+export function resolveChatFile(ref: string): ChatFile | undefined {
+  const key = String(ref ?? '').trim();
+  const byId = files.get(key);
+  if (byId) return byId;
+  const named = [...files.values()].filter((f) => f.name === key || f.name.toLowerCase() === key.toLowerCase());
+  return named.length === 1 ? named[0] : undefined;
+}
+
+/** Error de un archivo que no está: dice qué archivos hay en el chat y con qué id, para corregir la llamada. */
+export function missingChatFileMessage(ref: string): string {
+  const list = [...files.values()].map((f) => `«${f.name}» (id ${f.id})`);
+  return list.length
+    ? `No hay un archivo «${String(ref ?? '').slice(0, 80)}» en el chat. Archivos disponibles: ${list.join(', ')}.`
+    : 'No hay archivos adjuntos en el chat: pide que lo adjunten de nuevo.';
+}
 export const forgetChatFiles = (ids?: string[]) => (ids ? ids.forEach((id) => files.delete(id)) : files.clear());
 
 export function toBase64(bytes: ArrayBuffer): string {

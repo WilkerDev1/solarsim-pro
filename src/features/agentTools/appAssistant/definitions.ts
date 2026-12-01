@@ -28,6 +28,7 @@ const OPERATION_HELP = [
   'set {path, valueJson}: un campo por ruta (null borra el dato si lo admite)',
   'select_equipment {equipment, catalogItemId, index?, count?}: elige un modelo del catálogo con su precio',
   'add_equipment {equipment, catalogItemId?, count?} y remove_equipment {equipment, index}',
+  'equipo fuera del catálogo: set de su catalogItemId a null más brandModel, magnitud y unitPriceUSD de esa fila (una lista entera no necesita id por fila)',
   'set_storage {enabled, catalogItemId?, count?}: «ponle baterías» (incluye, elige del catálogo, dimensiona y resuelve el precio) o quítalas',
   'set_tariff {distributor?, tariffCode?}: trae el precio de referencia y el perfil de carga',
   'set_net_metering {regime?, gridUseChargeDOPPerKWh?}',

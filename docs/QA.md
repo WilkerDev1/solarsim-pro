@@ -138,6 +138,7 @@ Los resultados de una ejecución concreta se registran en el PR o commit corresp
 2. Con una factura adjunta, pide «Crea una propuesta con esta factura»: la propuesta nace con sus consumos y la factura queda en Anexos del documento (con deshacer).
 3. Con la API real: `GEMINI_API_KEY=… npx tsx scripts/qa/evalAssistant.ts --only factura-anexo` (factura sintética, sin datos reales).
 4. El proceso principal lee los archivos copiados (`electron/clipboard/`): el renderer nunca manda rutas. Solo PDF, PNG, JPEG y WebP, hasta 3 y 8 MB cada uno.
+5. Con una hoja que trae un equipo fuera del catálogo (p. ej. otra batería) y una factura en imagen, pide la propuesta: el equipo queda con su nombre y el precio de la hoja (sin errores intermedios de `catalogItemId` ni de `id`), los avisos no dicen «sin precio» de un equipo al que la hoja le puso costo, y la imagen de la factura queda anexada como PDF. Caso del eval: `--only hoja-fuera-catalogo`.
 
 ## Revisión de PR
 
