@@ -105,7 +105,7 @@ export function createApp(options: {
       return c.json({
         status: "ok",
         service: "SolarSim Pro Sync API",
-        version: "2.12.1",
+        version: "2.12.2",
         database: "connected",
       });
     } catch {
