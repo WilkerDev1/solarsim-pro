@@ -1073,7 +1073,7 @@
   },
   {
     "name": "attach_file_to_proposal",
-    "title": "Anexar PDF",
+    "title": "Anexar documento",
     "kind": "draft",
     "category": "attachments",
     "surfaces": [
@@ -1081,7 +1081,7 @@
       "proposal-assistant",
       "mcp"
     ],
-    "description": "Anexa un PDF a la propuesta: un archivo adjuntado en el chat (fileId) o, para agentes externos, el contenido en base64 (máx. 8 MB). Nunca rutas del disco.",
+    "description": "Anexa a la propuesta un archivo adjuntado en el chat (fileId): un PDF, o una imagen PNG/JPEG (factura fotografiada, ficha), que se anexa como una página PDF. Para agentes externos, un PDF en base64 (máx. 8 MB). Nunca rutas del disco.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1093,7 +1093,8 @@
         },
         "fileId": {
           "type": "string",
-          "maxLength": 128
+          "maxLength": 200,
+          "description": "El id del archivo del chat (el de «Archivo adjunto … (id …)»; vale de cualquier turno de la conversación) o su nombre."
         },
         "fileName": {
           "type": "string",

@@ -146,10 +146,10 @@ const PROPOSAL_AND_CATALOG_TOOLS: AgentToolDefinition[] = [
     inputSchema: object({ proposalId: id('ID de la propuesta.'), attachmentId: id('ID del anexo.'), enabled: { type: 'boolean' }, inTableOfContents: { type: 'boolean' }, title: { type: 'string', maxLength: 200 } }, ['proposalId', 'attachmentId']),
   },
   {
-    name: 'attach_file_to_proposal', title: 'Anexar PDF', kind: 'draft', category: 'attachments', surfaces: [...ALL],
-    description: 'Anexa un PDF a la propuesta: un archivo adjuntado en el chat (fileId) o, para agentes externos, el contenido en base64 (máx. 8 MB). Nunca rutas del disco.',
+    name: 'attach_file_to_proposal', title: 'Anexar documento', kind: 'draft', category: 'attachments', surfaces: [...ALL],
+    description: 'Anexa a la propuesta un archivo adjuntado en el chat (fileId): un PDF, o una imagen PNG/JPEG (factura fotografiada, ficha), que se anexa como una página PDF. Para agentes externos, un PDF en base64 (máx. 8 MB). Nunca rutas del disco.',
     inputSchema: object({
-      proposalId: id('ID de la propuesta.'), fileId: { type: 'string', maxLength: 128 }, fileName: { type: 'string', maxLength: 200 },
+      proposalId: id('ID de la propuesta.'), fileId: { type: 'string', maxLength: 200, description: 'El id del archivo del chat (el de «Archivo adjunto … (id …)»; vale de cualquier turno de la conversación) o su nombre.' }, fileName: { type: 'string', maxLength: 200 },
       contentBase64: { type: 'string', maxLength: 11200000 }, title: { type: 'string', maxLength: 200 },
     }, ['proposalId']),
   },

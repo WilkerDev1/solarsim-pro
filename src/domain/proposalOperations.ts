@@ -24,6 +24,9 @@ import { tariffMatrixKey } from '../../shared/tariffRules';
 import type { GlobalTariffMatrix } from '../types/tariffs';
 import { projectIntentEdits, type IntentContext, type ProjectIntent } from './editIntents';
 import { groupAddPatch, groupRemovePatch, groupSelectPatch } from './rules/equipmentRules';
+import { detachedCatalogIdentity, normalizeModelName } from '../utils/equipmentGroups';
+import { resolveBatteryDodPct, resolveBatteryEfficiencyPct } from '../../shared/projectDefaults';
+import { findProjectField } from './projectFields';
 import {
   chooseCatalogEquipment, equipmentPrice, recommendBatteryCount, recommendInverterCount, recommendPanelCount, resolveSizingBasis, suggestedGroupPanelCount,
   type SizingAssumptionUsed,
@@ -134,6 +137,30 @@ export function storageChoice(specs: SystemSpecs, ctx: IntentContext, catalogIte
   return { keep: true, reason: catalog.some((entry) => entry.type === 'battery') ? 'Ninguna batería del catálogo tiene oferta de proveedor ni precio genérico' : 'Sin baterías en el catálogo' };
 }
 
+/**
+ * Una lista de equipos escrita entera (`set specs.batteries`): cada fila sin `id` recibe uno. La fila con el mismo modelo que
+ * la de ese lugar (o con su id) es la misma: conserva su id y los datos que no se escriben (catálogo, proveedor, DoD…). Una
+ * fila de otro modelo no hereda nada del anterior; si es batería, toma la profundidad de descarga y la eficiencia por defecto.
+ */
+function completeGroups(kind: EquipmentKind, value: unknown, existing: readonly object[], stamp: string): unknown {
+  if (!Array.isArray(value)) return value;
+  const prefix = { panel: 'panel', inverter: 'inv', battery: 'battery' }[kind];
+  return value.map((raw, index) => {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return raw;
+    const row = raw as Record<string, unknown>;
+    const rows = existing as Record<string, unknown>[];
+    const previous = (typeof row.id === 'string' ? rows.find((g) => g.id === row.id) : undefined) ?? rows[index];
+    const same = !!previous && (row.brandModel === undefined || normalizeModelName(String(row.brandModel)) === normalizeModelName(String(previous.brandModel ?? '')));
+    const filled: Record<string, unknown> = same ? { ...previous, ...row } : { ...row };
+    if (typeof filled.id !== 'string' || !filled.id) filled.id = `${prefix}-${stamp}-${index}`;
+    if (kind === 'battery') {
+      filled.dodPct ??= resolveBatteryDodPct(undefined);
+      filled.efficiencyPct ??= resolveBatteryEfficiencyPct(undefined);
+    }
+    return filled;
+  });
+}
+
 /** Traduce las operaciones a un lote por ruta. Los errores llevan la ruta (`ops[i].campo` o la del registro). */
 export function operationsToEdits(project: ProjectSimulation, ops: readonly ProposalOperation[], ctx: OperationContext): OperationTranslation {
   const errors: ProjectEditError[] = [];
@@ -151,13 +178,15 @@ export function operationsToEdits(project: ProjectSimulation, ops: readonly Prop
     if (path === 'rates.netMeteringRegime' && ctx.hidden?.netMeteringRegime) { fail(path, HIDDEN_REGIME_MESSAGE); return; }
     edits.push({ path, value });
   };
-  const parseJson = (at: string, raw: string | undefined): { ok: true; value: unknown } | { ok: false } => {
+  const parseJson = (at: string, raw: string | undefined, path?: string): { ok: true; value: unknown } | { ok: false } => {
     if (typeof raw !== 'string') { fail(`${at}.valueJson`, 'Falta valueJson: el valor en JSON (p. ej. 95, true, "Santiago" o doce números).'); return { ok: false }; }
     try {
       const value = JSON.parse(raw);
       // `null` borra el dato (si el campo lo admite): el registro lo trata como `undefined`.
       return { ok: true, value: value === null ? undefined : value };
     } catch {
+      // Un campo de texto con el texto sin comillas (WeCo 12.0 kWh): es ese texto, no un error.
+      if (path && findProjectField(path)?.type === 'string' && raw.trim()) return { ok: true, value: raw.trim() };
       fail(`${at}.valueJson`, `valueJson no es JSON válido: ${raw.slice(0, 40)}.`);
       return { ok: false };
     }
@@ -188,12 +217,14 @@ export function operationsToEdits(project: ProjectSimulation, ops: readonly Prop
     // Una cantidad de paneles explícita manda sobre el dimensionado automático (como elegir paneles en el dock).
     if (kind === 'panel') specs = { ...specs, autoCalculatePanels: false };
   };
+  // Los avisos de precio se evalúan con el lote entero: un `set` posterior del costo (el de la hoja) los retira.
+  const selected: { kind: EquipmentKind; index: number; item: SolarEquipmentItem }[] = [];
+  let unpricedBatteryReason: string | undefined;
   const select = (kind: EquipmentKind, index: number, item: SolarEquipmentItem) => {
     specs = { ...specs, ...groupSelectPatch(kind, specs, index, item, ctx.genericPriceFor?.(item.id)) } as SystemSpecs;
     touch(kind);
     if (kind === 'battery') specs = { ...specs, hasBattery: true };
-    const warning = priceWarning(item, ctx.genericPriceFor);
-    if (warning) warnings.push(warning);
+    selected.push({ kind, index, item });
   };
   const intent = (value: ProjectIntent) => projectIntentEdits(project, value, ctx).forEach((edit) => push(edit.path, edit.value));
   // Consumo de trabajo: «ponle baterías» dimensiona con el consumo del propio lote, en cualquier orden (se calcula al final).
@@ -226,7 +257,7 @@ export function operationsToEdits(project: ProjectSimulation, ops: readonly Prop
       case 'set': {
         if (typeof op.path !== 'string' || !op.path) { fail(`${at}.path`, 'Falta path: la ruta del registro (get_proposal_state con includeEditablePaths).'); return; }
         if (DIRECT_PRICING_PATHS.has(op.path)) { fail(`${at}.path`, DIRECT_PRICING_MESSAGE); return; }
-        const parsed = parseJson(at, op.valueJson);
+        const parsed = parseJson(at, op.valueJson, op.path);
         if (!parsed.ok) return;
         let value = parsed.value;
         // Una lista completa de extras sin «hideInQuotation» no vuelve visible lo que estaba oculto (como propose_project_update).
@@ -239,18 +270,30 @@ export function operationsToEdits(project: ProjectSimulation, ops: readonly Prop
           const kindOf = { panels: 'panel', inverters: 'inverter', batteries: 'battery' } as const;
           const listKind = kindOf[target[1] as keyof typeof kindOf];
           touchedLists.add(target[1]);
-          if (!target[2]) { specs = { ...specs, [target[1]]: value } as SystemSpecs; return; }
+          if (!target[2]) { specs = { ...specs, [target[1]]: completeGroups(listKind, value, groupsOf(listKind), `${ctx.now}-${i}`) } as SystemSpecs; return; }
           const index = Number(target[2]);
           if (!groupsOf(listKind)[index]) { fail(`${at}.path`, `No existe el grupo #${index + 1} de ${NOUN[listKind]}.`); return; }
           const field = target[3];
+          const group = groupsOf(listKind)[index] as Parameters<typeof detachedCatalogIdentity>[1];
           // Un costo escrito a mano, como teclearlo en la fila: marcado `manual`, sin la copia del genérico ni el modo automático.
+          // Soltar el catálogo (null) o escribir el modelo a mano: como en el dock, el grupo deja de ser el del catálogo.
           const patch = field === 'unitPriceUSD' && typeof value === 'number'
             ? { unitPriceUSD: value, priceSource: 'manual', genericPriceInfo: undefined, selectedSupplierInfo: undefined }
-            : { [field]: value };
+            : field === 'catalogItemId' && value === undefined
+              ? { catalogItemId: undefined, manualModel: true, genericPriceInfo: undefined, selectedSupplierInfo: undefined }
+              : field === 'brandModel' && typeof value === 'string'
+                ? { brandModel: value, ...detachedCatalogIdentity(listKind, group, value, catalog, catalog.length > 0) }
+                : { [field]: value };
+          if (field === 'catalogItemId' && value !== undefined) { fail(`${at}.path`, `Para elegir un ${NOUN[listKind]} del catálogo usa select_equipment; catalogItemId solo admite null (soltar el catálogo).`); return; }
           specs = editEquipment(specs, listKind, { type: 'update', index, patch: patch as never });
           if (field === 'unitPriceUSD') push('specs.autoSupplierPricing', false);
           if (field === 'count' && listKind === 'panel') specs = { ...specs, autoCalculatePanels: false };
           return;
+        }
+        const whole = /^specs\.(panels|inverters|batteries)$/.exec(op.path);
+        if (whole) {
+          const listKind = ({ panels: 'panel', inverters: 'inverter', batteries: 'battery' } as const)[whole[1] as 'panels' | 'inverters' | 'batteries'];
+          value = completeGroups(listKind, value, groupsOf(listKind), `${ctx.now}-${i}`);
         }
         push(op.path, value);
         return;
@@ -307,7 +350,7 @@ export function operationsToEdits(project: ProjectSimulation, ops: readonly Prop
           else autoBatteryCount = true;
         } else {
           if (!(specs.batteries ?? []).length) { fail(`${at}`, `${choice.reason}: no hay una batería que incluir. Añade una con add_equipment (equipment battery).`); return; }
-          if (!priced((specs.batteries ?? [])[0])) warnings.push(`${choice.reason}: se incluye la batería actual sin precio; la propuesta queda incompleta hasta indicar su costo.`);
+          unpricedBatteryReason = choice.reason;
           if (op.count !== undefined) setCount('battery', 0, op.count);
         }
         specs = { ...specs, hasBattery: true };
@@ -417,6 +460,15 @@ export function operationsToEdits(project: ProjectSimulation, ops: readonly Prop
     const message = tariffCodeError(ctx.tariffMatrix, distributorAsk ?? project.rates.distributor, tariffAsk.code);
     if (message) fail(tariffAsk.at, message);
   }
+
+  // Avisos de precio con el estado final del lote: la fila sigue siendo ese equipo y su precio no lo escribió el lote a mano.
+  for (const { kind, index, item } of selected) {
+    const group = groupsOf(kind)[index] as { catalogItemId?: string; priceSource?: string } | undefined;
+    if (!group || group.catalogItemId !== item.id || group.priceSource === 'manual') continue;
+    const warning = priceWarning(item, ctx.genericPriceFor);
+    if (warning && !warnings.includes(warning)) warnings.push(warning);
+  }
+  if (unpricedBatteryReason && !priced((specs.batteries ?? [])[0])) warnings.push(`${unpricedBatteryReason}: se incluye la batería actual sin precio; la propuesta queda incompleta hasta indicar su costo.`);
 
   // Las listas de equipos y los parámetros del sistema que cambiaron, una vez y enteros: lo que escribiría el dock.
   for (const kind of ['panel', 'inverter', 'battery'] as const) {
