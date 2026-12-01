@@ -73,7 +73,7 @@ export type CatalogLinkedGroup = { id?: string; catalogItemId?: string; manualMo
 export type CatalogLinkPatch = { catalogItemId?: string; manualModel?: true };
 
 /** Nombre sin diferencias de mayúsculas, acentos ni espacios: «  panel  K 550 » es el mismo modelo que «Panel K 550». */
-const normalizeModelName = (name: string) => name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().split(/\s+/).filter(Boolean).join(' ');
+export const normalizeModelName = (name: string) => name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().split(/\s+/).filter(Boolean).join(' ');
 
 /**
  * Identidad de catálogo que debe olvidar un grupo cuando su marca/modelo se reescribe a mano. Solo cambios de

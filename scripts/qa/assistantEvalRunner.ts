@@ -95,6 +95,32 @@ async function syntheticInvoice(): Promise<{ name: string; bytes: ArrayBuffer }[
   return [{ name: 'factura-qa.pdf', bytes: out.buffer.slice(out.byteOffset, out.byteOffset + out.byteLength) as ArrayBuffer }];
 }
 
+/**
+ * La misma factura sintética, como imagen PNG (una foto de WhatsApp o una captura): se rasteriza con `pdftoppm` (poppler).
+ * Sin poppler en el equipo, va el PDF y el caso lo dice en su resultado.
+ */
+async function syntheticInvoiceImage(): Promise<{ name: string; bytes: ArrayBuffer }[]> {
+  const [pdf] = await syntheticInvoice();
+  const { execFileSync } = await import('node:child_process');
+  const { mkdtempSync, readFileSync, writeFileSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const dir = mkdtempSync(join(tmpdir(), 'solarsim-eval-'));
+  try {
+    writeFileSync(join(dir, 'factura.pdf'), new Uint8Array(pdf.bytes));
+    execFileSync('pdftoppm', ['-png', '-r', '110', '-singlefile', join(dir, 'factura.pdf'), join(dir, 'factura')], { stdio: 'ignore' });
+    const png = readFileSync(join(dir, 'factura.png'));
+    return [{ name: 'image.png', bytes: png.buffer.slice(png.byteOffset, png.byteOffset + png.byteLength) as ArrayBuffer }];
+  } catch {
+    return [pdf];
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/** Errores de herramientas que el asistente reportó como fricción (2026-12-01): no deberían volver a salir. */
+const FRICTION_ERRORS = /no es un equipo del catálogo|Identificador del grupo|Archivo no disponible|No hay un archivo/;
+
 export const EVAL_CASES: EvalCase[] = [
   {
     id: 'crea-propuesta', turns: ['crea una propuesta'], setup: 'dashboard',
@@ -202,6 +228,24 @@ export const EVAL_CASES: EvalCase[] = [
       if (!created.monthlyConsumption.some((v) => v === 1850)) return `El consumo no sale de la factura: ${created.monthlyConsumption.join(', ')}.`;
       const annexes = created.customization?.attachedPdfs ?? [];
       return annexes.length ? null : 'La factura no quedó anexada a la propuesta.';
+    },
+  },
+  {
+    // Fricciones reportadas por el propio asistente (2026-12-01): hoja con una batería fuera del catálogo + factura en imagen.
+    id: 'hoja-fuera-catalogo', setup: 'dashboard', files: syntheticInvoiceImage,
+    turns: ['Crea una propuesta con esta factura. Hoja de equipos y precios: 20 paneles Canadian Solar 620 W a US$ 95 cada uno; 1 inversor Lux Power 10K a US$ 1,650; 1 batería WeCo 12.0 kWh a US$ 2,600 (no está en el catálogo).'],
+    assertion: 'Propuesta nueva con la batería WeCo de 12 kWh fuera del catálogo a US$ 2,600, el inversor a US$ 1,650, la factura anexada y sin los errores de herramientas reportados (catalogItemId, id de grupo, archivo no disponible).',
+    check: (c) => {
+      const friction = c.tools.filter((t) => t.error && FRICTION_ERRORS.test(t.error));
+      if (friction.length) return `Errores de herramientas: ${friction.map((t) => `${t.name}: ${t.error}`).join(' | ')}`;
+      if (c.created.length !== 1) return `Se esperaba 1 propuesta nueva y hay ${c.created.length}.`;
+      const [created] = c.created;
+      const weco = (created.specs.batteries ?? []).find((b) => /weco/i.test(b.brandModel ?? ''));
+      if (!created.specs.hasBattery || !weco) return `No incluye la batería WeCo: ${JSON.stringify((created.specs.batteries ?? []).map((b) => b.brandModel))}.`;
+      if (weco.unitPriceUSD !== 2600 || Math.abs((weco.capacityKWh ?? 0) - 12) > 0.01) return `Batería WeCo: ${weco.capacityKWh} kWh a US$ ${weco.unitPriceUSD}.`;
+      if (weco.catalogItemId) return `La batería WeCo quedó enlazada al catálogo (${weco.catalogItemId}).`;
+      if (!(created.specs.inverters ?? []).some((i) => i.unitPriceUSD === 1650)) return 'El inversor no tiene el precio de la hoja.';
+      return (created.customization?.attachedPdfs ?? []).length ? null : 'La factura no quedó anexada a la propuesta.';
     },
   },
   {

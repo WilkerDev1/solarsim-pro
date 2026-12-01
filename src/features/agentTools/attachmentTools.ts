@@ -3,7 +3,7 @@ import type { AttachedPDFDocument, ProjectSimulation } from '../../types';
 import { applyAnnexPlan, dismissAnnex, planDatasheetAnnexes, unresolvedEquipmentIds, workspaceCatalog } from '../../utils/proposalAnnexes';
 import { PDFAttachmentStorage } from '../../services/pdfAttachmentStorage';
 import { PDFMergeService } from '../../services/pdfMergeService';
-import { detectChatFileType, getChatFile, CHAT_FILE_LIMITS } from '../assistant/chatFiles';
+import { detectChatFileType, missingChatFileMessage, resolveChatFile, CHAT_FILE_LIMITS } from '../assistant/chatFiles';
 import { findVisibleProject, fingerprint, pickFields, requireEditableProject, store, type NativeHandler, type NativePlan } from './nativeTools';
 
 const FIELDS = ['customization'] as const;
@@ -93,8 +93,8 @@ const attachFile: NativeHandler = async (args) => {
   let name: string;
   let bytes: ArrayBuffer;
   if (args.fileId) {
-    const file = getChatFile(args.fileId);
-    if (!file) throw new Error('Archivo no disponible; vuelve a adjuntarlo en el chat.');
+    const file = resolveChatFile(String(args.fileId));
+    if (!file) throw new Error(missingChatFileMessage(String(args.fileId)));
     if (file.mimeType === 'application/pdf') {
       name = file.name;
       bytes = file.bytes;
