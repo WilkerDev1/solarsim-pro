@@ -255,10 +255,14 @@ export function getProvinceHSP(provinceName: string): ProvinceHSP {
 
   const normQuery = normalizeText(provinceName);
 
-  // 1. Coincidencia exacta o contenida en el nombre
+  // 1. Coincidencia exacta en toda la lista; si no la hay, contenida en el nombre. En una sola pasada,
+  // «Santiago» (antes en la tabla) ganaba por coincidencia parcial a «Santiago Rodríguez» (issue #264).
+  const exact = RD_PROVINCES.find((p) => normalizeText(p.name) === normQuery);
+  if (exact) return exact;
+
   const found = RD_PROVINCES.find((p) => {
     const normName = normalizeText(p.name);
-    return normName === normQuery || normName.includes(normQuery) || normQuery.includes(normName);
+    return normName.includes(normQuery) || normQuery.includes(normName);
   });
 
   if (found) return found;
