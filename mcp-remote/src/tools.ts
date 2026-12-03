@@ -16,8 +16,10 @@ import { isWriterRole } from "../../shared/permissions.js";
 import type { GenericPriceInfo } from "../../shared/equipmentPrices.js";
 import {
   PRICE_HISTORY_TOOL_LIMITS,
+  agentHistoryFilter,
   agentPriceHistory,
 } from "../../shared/agentTools/priceHistory.js";
+import { priceHistoryFilterParams } from "../../shared/priceHistoryFilter.js";
 import { ApiError, type ApiClient } from "./apiClient.js";
 
 /** Same 64 KB cap as the in-app registry: agents must narrow the query instead of receiving huge payloads. */
@@ -278,11 +280,23 @@ const TOOLS: RemoteTool[] = [
       const limit = Number.isInteger(args.limit)
         ? args.limit
         : PRICE_HISTORY_TOOL_LIMITS.defaultLimit;
-      let history: { observations?: any[]; nextBefore?: number | null };
+      const filter = agentHistoryFilter(args);
+      if (!filter.ok) return fail("invalid_input", filter.error);
+      const query = new URLSearchParams({
+        equipmentId: item.id,
+        limit: String(limit),
+      });
+      for (const [key, value] of priceHistoryFilterParams(filter.filter))
+        query.append(key, value);
+      let history: {
+        observations?: any[];
+        nextBefore?: number | null;
+        suppliers?: unknown;
+      };
       try {
         history = await api.request(
           "GET",
-          `/api/equipment-prices?equipmentId=${encodeURIComponent(item.id)}&limit=${limit}`,
+          `/api/equipment-prices?${query.toString()}`,
         );
       } catch (error) {
         if (error instanceof ApiError && error.status === 404)
@@ -302,6 +316,12 @@ const TOOLS: RemoteTool[] = [
             : [],
           generic: generic?.[item.id] ?? null,
           hasMore: Number.isSafeInteger(history.nextBefore),
+          filter: filter.filter,
+          suppliers: Array.isArray(history.suppliers)
+            ? history.suppliers.filter(
+                (name): name is string => typeof name === "string",
+              )
+            : undefined,
         }),
       );
     },

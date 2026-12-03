@@ -514,3 +514,162 @@ test("the client version gate applies to every route", async () => {
     assert.equal(response.status, 426, `${method} ${path}`);
   }
 });
+
+test("history filters by time range, price type, supplier and currency; pages keep the filter", async () => {
+  const eq = "eq-filtered";
+  const rows = [
+    observation({
+      equipmentId: eq,
+      supplierName: "Dist A",
+      priceUSD: 100,
+      observedAt: "2026-01-10T12:00:00.000Z",
+    }),
+    observation({
+      equipmentId: eq,
+      supplierName: "Dist B",
+      supplierOfferId: "offer-b",
+      priceUSD: 98,
+      originalCurrency: "DOP",
+      originalPrice: 5880,
+      observedAt: "2026-03-10T12:00:00.000Z",
+    }),
+    observation({
+      equipmentId: eq,
+      kind: "generic",
+      source: "manual",
+      supplierName: undefined,
+      supplierOfferId: undefined,
+      originalCurrency: undefined,
+      originalPrice: undefined,
+      priceUSD: 105,
+      observedAt: "2026-04-10T12:00:00.000Z",
+    }),
+    observation({
+      equipmentId: eq,
+      source: "proposal",
+      supplierName: undefined,
+      supplierOfferId: undefined,
+      projectId: "p-filter",
+      priceUSD: 130,
+      observedAt: "2026-05-10T12:00:00.000Z",
+    }),
+    observation({
+      equipmentId: eq,
+      supplierName: "  dist   a ",
+      priceUSD: 103,
+      observedAt: "2026-06-10T12:00:00.000Z",
+    }),
+    observation({
+      equipmentId: eq,
+      source: "ai_scan",
+      supplierName: "Ｄｉｓｔ C",
+      supplierOfferId: "offer-c",
+      priceUSD: 90,
+      observedAt: "2026-07-10T12:00:00.000Z",
+    }),
+    observation({
+      equipmentId: eq,
+      supplierName: "Dist B",
+      supplierOfferId: "offer-b",
+      priceUSD: 97,
+      observedAt: "2026-08-10T12:00:00.000Z",
+    }),
+  ];
+  const created = await batch(editor, rows);
+  assert.deepEqual(
+    created.body.observations.map((r: any) => r.status),
+    rows.map(() => "created"),
+  );
+  const prices = async (query: string) => {
+    const result = await history(editor, `equipmentId=${eq}&${query}`);
+    assert.equal(result.status, 200, query);
+    return result.body.observations.map((o: any) => o.priceUSD);
+  };
+  // Without filters: everything, newest first, and the supplier list of the whole history (one per normalized name).
+  const plain = await history(editor, `equipmentId=${eq}`);
+  assert.deepEqual(
+    plain.body.observations.map((o: any) => o.priceUSD),
+    [97, 90, 103, 130, 105, 98, 100],
+  );
+  // Spelled two ways: the list shows the latest spelling.
+  assert.deepEqual(plain.body.suppliers, ["dist a", "Dist B", "Dist C"]);
+  assert.deepEqual(await prices("type=generic"), [105]);
+  assert.deepEqual(
+    await prices("type=supplier"),
+    [97, 90, 103, 98, 100],
+    "ai_scan with a supplier is a supplier price",
+  );
+  assert.deepEqual(await prices("type=other"), [130]);
+  assert.deepEqual(
+    await prices("type=supplier,generic"),
+    [97, 90, 103, 105, 98, 100],
+  );
+  assert.deepEqual(
+    await prices("supplier=dist%20a"),
+    [103, 130, 105, 100],
+    "supplier narrows only supplier rows; names are normalized",
+  );
+  assert.deepEqual(
+    await prices("type=supplier&supplier=Dist%20A&supplier=dist%20c"),
+    [90, 103, 100],
+    "several suppliers, NFKC",
+  );
+  assert.deepEqual(
+    await prices("from=2026-03-10T12:00:00.000Z&to=2026-06-10T12:00:00.000Z"),
+    [103, 130, 105, 98],
+    "both ends inclusive",
+  );
+  assert.deepEqual(await prices("from=2026-07-01T00:00:00.000Z"), [97, 90]);
+  assert.deepEqual(await prices("currency=DOP"), [98]);
+  assert.deepEqual(
+    await prices("currency=USD"),
+    [97, 90, 103, 130, 105, 100],
+    "without an original currency counts as USD",
+  );
+  // The filter applies to every page, and the supplier list (whole history) comes only with the first one.
+  const first = await history(
+    editor,
+    `equipmentId=${eq}&type=supplier&limit=2`,
+  );
+  assert.deepEqual(
+    first.body.observations.map((o: any) => o.priceUSD),
+    [97, 90],
+  );
+  const second = await history(
+    editor,
+    `equipmentId=${eq}&type=supplier&limit=2&before=${first.body.nextBefore}`,
+  );
+  assert.deepEqual(
+    second.body.observations.map((o: any) => o.priceUSD),
+    [103, 98],
+  );
+  assert.equal(second.body.suppliers, undefined);
+  // Voided rows stay in the table (shown as voided) but leave the supplier list when no live row names that supplier.
+  const voided = await batch(editor, [], [{ id: rows[5].id }]);
+  assert.equal(voided.body.voids[0].status, "voided");
+  assert.deepEqual(
+    (await history(editor, `equipmentId=${eq}`)).body.suppliers,
+    ["dist a", "Dist B"],
+  );
+  assert.equal((await prices("supplier=Dist%20C")).includes(90), true);
+  // Another organization sees nothing, whatever the filter.
+  assert.deepEqual(
+    (await history(other, `equipmentId=${eq}&type=supplier`)).body.observations,
+    [],
+  );
+  // Invalid filters are a 400, never a silent «everything».
+  for (const bad of [
+    "from=ayer",
+    "to=2026-13-45",
+    "type=cheap",
+    "currency=EUR",
+    `supplier=${"x".repeat(256)}`,
+    "supplier=a%00b",
+    "from=2026-01-01T00:00:00Z&from=2026-02-01T00:00:00Z",
+  ])
+    assert.equal(
+      (await history(editor, `equipmentId=${eq}&${bad}`)).status,
+      400,
+      bad,
+    );
+});

@@ -14,6 +14,10 @@ Mientras se construye el asistente único (fases F3 a F7 del plan del asistente)
 
 Lo nuevo del asistente de la app se declara en el cliente (`src/features/agentTools/appAssistant/`) y no en `shared/`, justamente para no tocar esto.
 
+### Cambios a propósito
+
+- **`get_price_history`** (historial por proveedor): añade los argumentos opcionales `from`, `to`, `priceType`, `suppliers` y `currency` y lo dice en su descripción. Es aditivo (un agente que no los envía recibe lo de siempre, más `bySupplier` y `suppliers` en el resultado), pero cambia `tools/list`: la huella de `remoteToolsSha256` y las copias doradas se actualizaron en el mismo PR y hay que **redesplegar `mcp-remote`** (y la API antes, por los filtros de `GET /api/equipment-prices`). El resto del contrato sigue igual.
+
 ## Cómo se vigila
 
 - `src/tests/testFrozenAgentContract.ts`: guarda con las huellas SHA-256 de cada pieza escritas en la prueba. **No** se regenera con `UPDATE_GOLDEN=1`; también comprueba que las copias doradas de F0 dicen lo mismo que el código, así una copia regenerada sin descongelar también falla. Importa el código real de `mcp-remote` (sin red ni dependencias propias), de modo que `npm test` del cliente ya detecta un cambio en las herramientas remotas.

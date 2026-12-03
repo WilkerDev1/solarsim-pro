@@ -24,7 +24,7 @@ const FROZEN = {
   agentRulesSha256: '8bda52494d73838c3a3663915f2ed99c02a55c5420fcc623b593bafa8bde08b8',
   remoteInstructionsSha256: 'c8124085d5873c34e18c36a8130f7a30dbec51232a3499b41644664f79255788',
   /** El JSON de las 12 herramientas remotas con el mismo formato que mcp-remote/tests/golden/remote-tools.json. */
-  remoteToolsSha256: '9fc8253041458158afdacc196c1cb00bb4a97ef6bf91c80ebb427c6eb582874d',
+  remoteToolsSha256: '43bec3230280c6ec92f20a25225b50f4e088218f18c8c00d47e3f546a59d4e17',
   proposeProjectUpdateSha256: '0f883503ae04cbfd173643e39e88da4a91d00f1c708ccc0d45bee54a81f81301',
   remoteToolNames: [
     'search_projects', 'get_project', 'search_equipment', 'get_equipment', 'get_price_history', 'list_supplier_offers',

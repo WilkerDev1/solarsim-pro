@@ -196,8 +196,9 @@ export interface OfferObservationCandidate {
 export const normalizeSupplierName = (value: unknown) => (typeof value === 'string' ? value.normalize('NFKC').trim().replace(/\s+/g, ' ').toLocaleLowerCase('es') : '');
 
 /**
- * Registros que genera guardar un equipo: una oferta nueva o con `priceUSD` distinto. Empareja por id y, si no, por
- * nombre de proveedor normalizado. Stock, SKU, notas, renombrar o borrar un proveedor no generan nada.
+ * Registros que genera guardar un equipo: una oferta nueva o con precio distinto (`priceUSD`, o el monto o la moneda
+ * en que se cotizó). Empareja por id y, si no, por nombre de proveedor normalizado. Stock, SKU, notas, renombrar o
+ * borrar un proveedor no generan nada.
  */
 export function offerObservations(previous: PricedItem | null | undefined, next: PricedItem): OfferObservationCandidate[] {
   const before = previous?.supplierPrices ?? [];
@@ -206,8 +207,12 @@ export function offerObservations(previous: PricedItem | null | undefined, next:
     if (!finite(offer.priceUSD) || offer.priceUSD <= 0) continue;
     const name = normalizeSupplierName(offer.supplierName);
     const match = before.find((old) => old.id === offer.id) ?? (name ? before.find((old) => normalizeSupplierName(old.supplierName) === name) : undefined);
-    if (match && finite(match.priceUSD) && samePrice(match.priceUSD, offer.priceUSD)) continue;
     const dop = offer.currency === 'DOP' && finite(offer.priceDOP) && offer.priceDOP > 0;
+    // Same quoted price: same USD and, for an offer quoted in pesos, same amount in pesos (the USD may stay put).
+    if (match && finite(match.priceUSD) && samePrice(match.priceUSD, offer.priceUSD)) {
+      const wasDop = match.currency === 'DOP' && finite(match.priceDOP) && match.priceDOP > 0;
+      if (wasDop === dop && (!dop || samePrice(match.priceDOP as number, offer.priceDOP as number))) continue;
+    }
     out.push({
       equipmentId: next.id,
       kind: 'observation',

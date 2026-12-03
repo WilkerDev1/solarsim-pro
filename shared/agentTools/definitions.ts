@@ -219,10 +219,15 @@ const PROPOSAL_AND_CATALOG_TOOLS: AgentToolDefinition[] = [
   },
   {
     name: 'get_price_history', title: 'Consultar historial de precios', kind: 'read', category: 'pricing', surfaces: [...ALL],
-    description: 'Historial de precios de un equipo (más recientes primero): registros con fuente (supplier_offer, ai_scan, proposal, manual, agent), tipo (observation = precio visto, generic = fijó el precio genérico), moneda y monto originales, proveedor o propuesta, autor y anulación; más el precio genérico vigente y un resumen por mes del año con variación a 3, 6 y 12 meses. Meses sin registros quedan en null: no los rellenes. Requiere sesión iniciada.',
+    description: 'Historial de precios de un equipo (más recientes primero): registros con fuente (supplier_offer, ai_scan, proposal, manual, agent), tipo (observation = precio visto, generic = fijó el precio genérico), moneda y monto originales, proveedor o propuesta, autor y anulación; más el precio genérico vigente, un resumen por proveedor (bySupplier) y otro por mes del año con variación a 3, 6 y 12 meses. Filtros opcionales: rango de fechas, tipo de precio, proveedores y moneda cotizada. Meses sin registros quedan en null: no los rellenes. Requiere sesión iniciada.',
     inputSchema: object({
       equipmentId: id('ID del equipo del catálogo.'),
       limit: { type: 'integer', minimum: 1, maximum: PRICE_HISTORY_TOOL_LIMITS.maxLimit, description: `Registros a devolver (por defecto ${PRICE_HISTORY_TOOL_LIMITS.defaultLimit}).` },
+      from: { type: 'string', maxLength: 40, description: 'Desde este día (AAAA-MM-DD, incluido).' },
+      to: { type: 'string', maxLength: 40, description: 'Hasta este día (AAAA-MM-DD, incluido).' },
+      priceType: { type: 'string', enum: ['generic', 'supplier', 'other'], description: 'generic = precio genérico; supplier = ofertas de proveedor; other = propuestas y precios sin proveedor.' },
+      suppliers: { type: 'array', maxItems: 50, items: { type: 'string', maxLength: 255 }, description: 'Solo estos proveedores (acota los precios de proveedor).' },
+      currency: { type: 'string', enum: ['USD', 'DOP'], description: 'Solo lo cotizado en esta moneda.' },
     }, ['equipmentId']),
   },
   {

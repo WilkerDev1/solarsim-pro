@@ -11,7 +11,7 @@ registerHooks({ load: (url, context, next) => (url.endsWith('.css') ? { format: 
 const { useSimulationStore } = await import('../store/useSimulationStore');
 const { effectiveGenericPrice } = await import('../store/slices/equipmentPriceSlice');
 const { mergePriceHistory, previousGenericPrice, voidHistoryRecord, PRICE_SOURCE_LABELS, settledRows, holdSettled, applyFirstPage, currentHistoryGenericId } = await import('../features/equipmentPrices/priceHistory');
-const { PriceHistoryContent } = await import('../components/common/equipment/PriceHistory');
+const { PriceHistoryContent, PriceHistoryFilters } = await import('../components/common/equipment/PriceHistory');
 
 const serverUrl = 'https://history.invalid';
 const editor = { id: 'ana', name: 'Ana', email: 'ana@example.invalid', role: 'EDITOR' as 'EDITOR' | 'LECTOR', organizationId: 'org-a' };
@@ -203,5 +203,32 @@ assert.match(renderToStaticMarkup(React.createElement(SupplierPricesDetailModal)
 useSimulationStore.getState().setSyncSettings({ serverUrl, authToken: null, currentUser: null, autoSyncEnabled: false });
 Object.assign(useSimulationStore.getInitialState(), useSimulationStore.getState());
 assert.doesNotMatch(renderToStaticMarkup(React.createElement(SupplierPricesDetailModal)), /Historial/, 'hidden without a session');
+
+// --- Filtros: la tabla, el resumen y la gráfica usan las mismas filas filtradas. -----------------------------------
+const onlyGeneric = render(false, { filter: { types: ['generic'] } });
+const recordRows = onlyGeneric.slice(onlyGeneric.indexOf('data-history-records')).split('<tr').slice(2);
+assert.ok(recordRows.length > 0 && recordRows.every((row) => /Precio genérico/.test(row)), 'solo registros del precio genérico');
+assert.match(onlyGeneric, /aria-label="Precio en el tiempo:[^"]*Precio genérico/);
+const noMatch = render(false, { filter: { types: ['supplier'], suppliers: ['Nadie'] } });
+assert.match(noMatch, /Ningún registro coincide con los filtros/);
+assert.doesNotMatch(noMatch, /data-history-records/);
+// Una línea por proveedor: la etiqueta accesible nombra las series.
+const bySupplier = render(false, { offers: [{ id: 'sp-1', supplierName: 'Dist QA', priceUSD: 112 }] });
+assert.match(bySupplier, /aria-label="Precio en el tiempo:[^"]*Dist QA/);
+// Barra de filtros: rango, tipo, proveedores y moneda, con lo elegido marcado.
+const bar = renderToStaticMarkup(React.createElement(PriceHistoryFilters, {
+  value: { preset: 'custom', customFrom: '2026-03-01', customTo: '2026-03-31', type: 'supplier', suppliers: ['Dist QA'], currency: 'DOP' },
+  supplierOptions: ['Dist QA', 'Otro SRL'], onChange: () => {},
+}));
+for (const label of ['30 días', '90 días', '6 meses', '1 año', 'Todo', 'Personalizado', 'Proveedor', 'Genérico', 'Todo en USD', 'Cotizado en RD$', 'Otro SRL'])
+  assert.ok(bar.includes(label), label);
+assert.match(bar, /type="date"[^>]*value="2026-03-01"/);
+assert.match(bar, /<input[^>]*checked=""[^>]*value="Dist QA"|<input[^>]*value="Dist QA"[^>]*checked=""/);
+assert.doesNotMatch(bar, /<input[^>]*checked=""[^>]*value="Otro SRL"|<input[^>]*value="Otro SRL"[^>]*checked=""/);
+const barAll = renderToStaticMarkup(React.createElement(PriceHistoryFilters, {
+  value: { preset: 'all', customFrom: '', customTo: '', type: 'generic', suppliers: [], currency: 'all' }, supplierOptions: ['Dist QA'], onChange: () => {},
+}));
+assert.doesNotMatch(barAll, /type="date"/, 'las fechas solo con «Personalizado»');
+assert.doesNotMatch(barAll, /value="Dist QA"/, 'con solo el genérico no se eligen proveedores');
 
 console.log('Price history view: merge, monthly summary, change, deleted proposals, readers and generic revert passed.');
