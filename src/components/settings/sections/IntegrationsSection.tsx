@@ -24,6 +24,8 @@ import {
   ChevronDown,
 } from 'lucide-react';
 
+import { VoiceNotesSettings } from './VoiceNotesSettings';
+
 export const IntegrationsSection: React.FC = () => {
   const {
     geminiApiKey,
@@ -495,6 +497,8 @@ export const IntegrationsSection: React.FC = () => {
                 <span>{aiValidationResult.message}</span>
               </div>
             )}
+
+            <VoiceNotesSettings models={availableModelsList} />
           </div>
         </div>
 

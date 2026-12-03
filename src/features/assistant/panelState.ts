@@ -2,7 +2,8 @@
  * Estado derivado del panel del asistente (F5b). Puro: sin React ni store, sobre el estado de la sesión.
  *
  * - `assistantBadge`: la insignia discreta del botón del asistente (trabajo en curso o cambios sin ver con el panel cerrado).
- * - `turnChangeCards`: las tarjetas de cambio (ChangeCard de F5a) de un turno, con su estado al día: lo deshecho (desde el
+ * - `turnChangeCards`: las tarjetas de cambio (ChangeCard de F5a) de un turno, sin las de un fallo que el modelo reintentó
+ *   con éxito (`recoveredToolCalls`) y con su estado al día: lo deshecho (desde el
  *   panel o por `undo_change`) pasa a «deshecho», un Deshacer fallido muestra su motivo (y solo deja de ofrecerse si el fallo
  *   es permanente), lo confirmado o rechazado deja de pedir confirmación y lo caducado se ve caducado antes de pulsarlo.
  * - `turnUndoTargets`: lo que revierte «Deshacer todo el turno» (sin lo que ya falló de forma permanente).
@@ -14,6 +15,7 @@ import type { ChangeCardInput } from '../assistantFeedback';
 import type { AssistantSessionState, SessionAssistantMessage } from './session/assistantSession';
 import type { AgentActivityEntry, PendingAgentAction } from '../../store/slices/agentSlice';
 import type { AssistantToolResponse } from '../agentTools/appAssistant/toolset';
+import { recoveredToolCalls } from '../agentTools/appAssistant/turnEvents';
 
 export type AssistantBadgeKind = 'working' | 'unseen' | null;
 
@@ -47,9 +49,11 @@ const EXPIRED_MESSAGE = 'La acción caducó. Pide al asistente que la prepare de
  * y, con `live`, lo que dice el store (deshecho por otra vía, confirmación resuelta fuera o caducada al pintarla).
  */
 export function turnChangeCards(
-  message: Pick<SessionAssistantMessage, 'changeCards' | 'undone' | 'undoErrors' | 'undoBlocked' | 'resolutions'>,
+  message: Pick<SessionAssistantMessage, 'changeCards' | 'undone' | 'undoErrors' | 'undoBlocked' | 'resolutions'> & Partial<Pick<SessionAssistantMessage, 'turn'>>,
   live?: TurnDetailsLive,
 ): TurnChangeCard[] {
+  // Un fallo que el modelo reintentó con éxito en el mismo turno no deja tarjeta de error: la acción sí se completó.
+  const recovered = new Set(message.turn ? recoveredToolCalls(message.turn) : []);
   const activity = (id: string) => live?.agentActivity.find((a) => a.id === id);
   const pending = (id: string) => live?.pendingAgentActions.find((a) => a.id === id);
   const applied = (input: ChangeCardInput): ChangeCardInput => {
@@ -63,7 +67,7 @@ export function turnChangeCards(
     // papelera), se mantiene para reintentar.
     return { ...input, ...(message.undoBlocked?.[id] ? { activityId: undefined } : {}), error: { code: 'undo_failed', message: failed } };
   };
-  return (message.changeCards ?? []).map(({ callId, input }) => {
+  return (message.changeCards ?? []).filter(({ callId, input }) => !(input.status === 'error' && recovered.has(callId))).map(({ callId, input }) => {
     if (input.status === 'applied') return { callId, input: applied(input) };
     if (input.status === 'pending_confirmation' && input.actionId) {
       const resolution = message.resolutions?.[input.actionId];

@@ -55,6 +55,8 @@ export interface TurnToolCall {
   name: string;
   /** `running` mientras no termina; `interrupted` si el turno se cerró antes. */
   status: ToolCallStatus | 'running' | 'interrupted';
+  /** Argumentos con que la pidió el modelo (para saber a qué apuntaba y para el registro exportable). */
+  args?: Record<string, unknown>;
   changes: ProjectFieldChange[];
   proposalId?: string;
   activityId?: string;
@@ -82,7 +84,7 @@ export interface TurnSummary {
   pendingConfirmations: TurnPendingConfirmation[];
   missing: string[];
   nextSteps: string[];
-  /** Herramientas que fallaron o quedaron interrumpidas. */
+  /** Herramientas que fallaron o quedaron interrumpidas (sin las que un reintento posterior sí completó). */
   failedTools: string[];
   /** Propuestas tocadas, en orden de aparición. */
   proposalIds: string[];
@@ -117,16 +119,42 @@ function withTool(state: TurnState, call: TurnToolCall): TurnState {
   };
 }
 
+const SUCCEEDED: ReadonlySet<TurnToolCall['status']> = new Set(['ok', 'applied', 'pending_confirmation']);
+/** A qué propuesta (o registro) apuntaba una llamada: la de su resultado o, si falló antes, la de sus argumentos. */
+function callTarget(call: TurnToolCall): string | undefined {
+  if (call.proposalId) return call.proposalId;
+  const { proposalId, id } = call.args ?? {};
+  return typeof proposalId === 'string' ? proposalId : typeof id === 'string' ? id : undefined;
+}
+
+/**
+ * Llamadas que fallaron pero que el modelo reintentó con éxito en el mismo turno: una llamada POSTERIOR de la misma
+ * herramienta, sobre el mismo destino (o sin destino conocido en alguna de las dos), que terminó bien. Ese fallo fue un paso
+ * intermedio, no el resultado del turno: no cuenta como «sin completar» ni deja tarjeta de error (sigue en el registro).
+ */
+export function recoveredToolCalls(state: Pick<TurnState, 'tools' | 'toolOrder'>): string[] {
+  const calls = state.toolOrder.map((id) => state.tools[id]);
+  return calls
+    .filter((call, index) => call.status === 'error' && calls.slice(index + 1).some((later) => {
+      if (later.name !== call.name || !SUCCEEDED.has(later.status)) return false;
+      const a = callTarget(call);
+      const b = callTarget(later);
+      return !a || !b || a === b;
+    }))
+    .map((call) => call.callId);
+}
+
 /** El resumen del estado actual (con lo que añadió el cierre, si lo hubo). */
 export function turnSummary(state: TurnState, input: TurnSummaryInput = { missing: state.summary?.missing, nextSteps: state.summary?.nextSteps }): TurnSummary {
   const calls = state.toolOrder.map((id) => state.tools[id]);
+  const recovered = new Set(recoveredToolCalls(state));
   return {
     changes: calls.flatMap((call) => (call.status === 'applied' ? call.changes.map((change) => ({ ...(call.proposalId ? { proposalId: call.proposalId } : {}), ...change })) : [])),
     assumptions: state.assumptions,
     pendingConfirmations: state.pendingConfirmations,
     missing: [...(input.missing ?? [])],
     nextSteps: [...(input.nextSteps ?? [])],
-    failedTools: unique(calls.filter((call) => call.status === 'error' || call.status === 'interrupted').map((call) => call.name)),
+    failedTools: unique(calls.filter((call) => (call.status === 'error' && !recovered.has(call.callId)) || call.status === 'interrupted').map((call) => call.name)),
     proposalIds: unique(calls.flatMap((call) => (call.proposalId ? [call.proposalId] : []))),
   };
 }
@@ -151,7 +179,7 @@ export function reduceTurnEvent(state: TurnState, event: AssistantTurnEvent, ref
       // Un reinicio del mismo callId (reintento) no borra una llamada que ya terminó: conserva su estado y su diff.
       const known = state.tools[event.callId];
       if (known && known.status !== 'running') return state;
-      return withTool(state, { callId: event.callId, name: event.name, status: 'running', changes: [] });
+      return withTool(state, { callId: event.callId, name: event.name, status: 'running', ...(event.args ? { args: event.args } : {}), changes: [] });
     }
     case 'tool_call_finished': {
       // Una llamada ya terminada no se pierde: una respuesta posterior del mismo callId solo cuenta si es la transición real
@@ -164,7 +192,7 @@ export function reduceTurnEvent(state: TurnState, event: AssistantTurnEvent, ref
         if (known.status === 'applied') return state;
       }
       const next = withTool(state, {
-        callId: event.callId, name: event.name, status: event.status, changes: [...event.changes],
+        callId: event.callId, name: event.name, status: event.status, ...(known?.args ? { args: known.args } : {}), changes: [...event.changes],
         ...(event.proposalId ? { proposalId: event.proposalId } : {}), ...(event.activityId ? { activityId: event.activityId } : {}),
         ...(event.error ? { error: event.error } : {}),
       });

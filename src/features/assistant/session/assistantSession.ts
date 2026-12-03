@@ -33,7 +33,7 @@ import { listAssistantToolset, executeAssistantToolset, type AssistantToolRespon
 import { appAssistantToolDefinitions } from '../../agentTools/appAssistant/definitions';
 import { buildSystemInstruction } from '../../agentTools/appAssistant/instructions';
 import { setAssistantToolPorts, type ProposalView } from '../../agentTools/appAssistant/ports';
-import { undoAssistantActivity } from '../../agentTools/appAssistant/handlers';
+import { catalogAlternativeNotice, undoAssistantActivity, type CatalogAlternative } from '../../agentTools/appAssistant/handlers';
 import {
   initialTurnState, reduceTurnEvent, toolResponseEvents, turnSummary, type AssistantTurnEvent, type TurnState,
 } from '../../agentTools/appAssistant/turnEvents';
@@ -46,12 +46,21 @@ import { changeCardInputFromResponse, type ChangeCardInput } from '../../assista
 import { dockHighlightStore } from '../../../store/dockHighlightStore';
 import { extractInvoiceWithLlm } from './invoiceExtraction';
 import { createdProposalCard, turnUndoTargets, type CreatedProposalCardView } from '../panelState';
+import { appendThought, finishToolEntry, logValue, type TurnLogEntry } from '../chatExport';
+import { DEFAULT_TRANSCRIPTION_MODEL, VOICE_NOTE_LIMITS, transcribeAudio } from '../../../services/llm/transcription';
+import { isLlmError } from '../../../services/llm/errors';
 
 export interface SessionUserMessage {
   id: string;
   role: 'user';
   text: string;
   files: string[];
+  /** Cuándo se envió (ISO). */
+  at?: string;
+  /** El texto salió de una nota de voz transcrita. */
+  voice?: boolean;
+  /** Cambios pendientes que este mensaje («sí») confirmó. */
+  confirmed?: string[];
 }
 export interface SessionAssistantMessage {
   id: string;
@@ -86,6 +95,10 @@ export interface SessionAssistantMessage {
   createdProposals?: { callId: string; card: CreatedProposalCardView }[];
   /** Tarjetas de cambio (ChangeCard de F5a) de las respuestas de herramientas del turno, en orden de llamada. */
   changeCards?: { callId: string; input: ChangeCardInput }[];
+  /** Cuándo empezó el turno (ms). */
+  startedAt?: number;
+  /** Registro del turno para la exportación (`chatExport.ts`): rondas, razonamiento, herramientas con argumentos y resultado. */
+  log?: TurnLogEntry[];
 }
 export type SessionMessage = SessionUserMessage | SessionAssistantMessage;
 
@@ -115,6 +128,10 @@ export interface AssistantSessionState {
   panelWidth?: number;
   /** Una entrada («Autocompletar con factura») pidió abrir el selector de archivos al abrir el panel. */
   filePickerRequested: boolean;
+  /** Se está transcribiendo una nota de voz. */
+  transcribing: boolean;
+  /** El borrador viene (al menos en parte) de una nota de voz transcrita: el mensaje enviado lo recuerda. */
+  voiceDraft: boolean;
 }
 
 export interface AssistantSessionDeps {
@@ -155,6 +172,11 @@ export interface AssistantSession {
   requestFilePicker(): void;
   consumeFilePickerRequest(): void;
   addFiles(list: ReadonlyArray<Pick<File, 'name' | 'arrayBuffer'>>): Promise<void>;
+  /**
+   * Nota de voz: la transcribe con el modelo de Ajustes → IA y deja el texto en el compositor (o lo envía, con «enviar al
+   * transcribir»). Un fallo queda como aviso del compositor. Resuelve con el texto, o `null` si no hubo transcripción.
+   */
+  sendVoiceNote(audio: { mimeType: string; bytes: Uint8Array; seconds: number }): Promise<string | null>;
   removeFile(id: string): void;
   confirmPending(actionId: string): { success: boolean; error?: string };
   rejectPending(actionId: string): void;
@@ -262,7 +284,7 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
   const ownerNow = () => (deps.owner ?? assistantOwner)();
   let state: AssistantSessionState = {
     owner: ownerNow(), messages: [], busy: false, draft: '', files: [], loadingFiles: 0, composerError: '', panelOpen: false, expanded: false,
-    queued: null, unseen: false, filePickerRequested: false,
+    queued: null, unseen: false, filePickerRequested: false, transcribing: false, voiceDraft: false,
   };
   let history: LlmContent[] = [];
   const listeners = new Set<() => void>();
@@ -288,7 +310,7 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
     forgetChatFiles([...sessionFiles]);
     sessionFiles.clear();
     history = [];
-    set({ messages: [], busy: false, draft: '', files: [], loadingFiles: 0, composerError: '', queued: null, unseen: false });
+    set({ messages: [], busy: false, draft: '', files: [], loadingFiles: 0, composerError: '', queued: null, unseen: false, transcribing: false, voiceDraft: false });
   };
 
   const syncOwner = () => {
@@ -336,19 +358,24 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
   };
 
   /** `fromQueue`: el texto y los archivos salen de la cola, así que el compositor (lo que se escribe ahora) no se toca. */
-  async function runTurn(text: string, files: readonly ChatFile[], fromQueue = false, confirmedByUser: readonly string[] = []): Promise<void> {
+  async function runTurn(text: string, files: readonly ChatFile[], fromQueue = false, confirmedByUser: readonly string[] = [], voice = false): Promise<void> {
     const owner = state.owner;
     const myGeneration = generation;
     const turnId = (deps.newTurnId ?? defaultTurnId)();
-    const userMessage: SessionUserMessage = { id: messageId(), role: 'user', text, files: files.map((f) => f.name) };
+    const userMessage: SessionUserMessage = {
+      id: messageId(), role: 'user', text, files: files.map((f) => f.name), at: new Date().toISOString(),
+      ...(voice ? { voice: true } : {}), ...(confirmedByUser.length ? { confirmed: [...confirmedByUser] } : {}),
+    };
     const assistantId = turnId;
-    let assistant: SessionAssistantMessage = { id: assistantId, role: 'assistant', turn: initialTurnState(turnId), liveText: '' };
+    let assistant: SessionAssistantMessage = { id: assistantId, role: 'assistant', turn: initialTurnState(turnId), liveText: '', startedAt: Date.now(), log: [] };
     const stale = () => myGeneration !== generation;
     const update = (fn: (m: SessionAssistantMessage) => SessionAssistantMessage) => {
       if (stale()) return;
       assistant = fn(assistant);
       patchMessage(assistantId, () => assistant);
     };
+    /** Anota en el registro del turno (exportación). */
+    const logEntries = (fn: (log: TurnLogEntry[]) => TurnLogEntry[]) => update((m) => ({ ...m, log: fn(m.log ?? []) }));
     const reduce = (events: AssistantTurnEvent | AssistantTurnEvent[]) =>
       update((m) => ({ ...m, turn: (Array.isArray(events) ? events : [events]).reduce((turn, event) => reduceTurnEvent(turn, event, references(turn)), m.turn) }));
 
@@ -356,14 +383,14 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
     const apiKey = s.geminiApiKey?.trim();
     if (!apiKey) {
       const error = { code: 'missing_key', message: 'Configura una API Key de Google Gemini en Ajustes → IA para conversar con el asistente.' };
-      assistant = { ...assistant, outcome: 'failed', error, retryText: text, turn: reduceTurnEvent(assistant.turn, { type: 'recoverable_error', code: error.code, message: error.message, recoverable: false }) };
-      set({ messages: [...state.messages, userMessage, assistant], busy: false, ...(fromQueue ? {} : { draft: '' }), ...(state.panelOpen ? {} : { unseen: true }) });
+      assistant = { ...assistant, log: [{ at: Date.now(), type: 'closed', outcome: 'failed', toolCalls: 0, error }], outcome: 'failed', error, retryText: text, turn: reduceTurnEvent(assistant.turn, { type: 'recoverable_error', code: error.code, message: error.message, recoverable: false }) };
+      set({ messages: [...state.messages, userMessage, assistant], busy: false, ...(fromQueue ? {} : { draft: '', voiceDraft: false }), ...(state.panelOpen ? {} : { unseen: true }) });
       return;
     }
 
     const abort = new AbortController();
     controller = abort;
-    set({ messages: [...state.messages, userMessage, assistant], busy: true, ...(fromQueue ? {} : { draft: '', files: [], composerError: '' }) });
+    set({ messages: [...state.messages, userMessage, assistant], busy: true, ...(fromQueue ? {} : { draft: '', files: [], composerError: '', voiceDraft: false }) });
     // Lo que el turno aplicó o dejó incompleto, para el resumen (`missing`) y para decidir si se ofrece reintentar.
     const incomplete = new Map<string, string[]>();
     const knownBefore = new Map<string, Set<string>>();
@@ -406,18 +433,30 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
         thinking: thinkingFor,
         closingText: (outcome, error) => localTurnSummaryText(assistant.turn, outcome, toolCount, error),
         onEvent: (event) => {
-          if (event.type === 'round_started') { if (turnRef) turnRef.model = event.model; update((m) => ({ ...m, liveText: '' })); }
-          else if (event.type === 'text') update((m) => ({ ...m, liveText: m.liveText + event.text }));
-          else if (event.type === 'thought') update((m) => ({ ...m, thinking: `${m.thinking ?? ''}${event.text}`.slice(-240) }));
+          const at = Date.now();
+          if (event.type === 'round_started') {
+            if (turnRef) turnRef.model = event.model;
+            update((m) => ({ ...m, liveText: '', log: [...(m.log ?? []), { at, type: 'round', round: event.round, model: event.model }] }));
+          } else if (event.type === 'text') update((m) => ({ ...m, liveText: m.liveText + event.text }));
+          else if (event.type === 'thought') update((m) => ({ ...m, thinking: `${m.thinking ?? ''}${event.text}`.slice(-240), log: appendThought(m.log ?? [], at, event.text) }));
           else if (event.type === 'round_finished') {
-            update((m) => ({ ...m, liveText: '', thinking: undefined }));
+            update((m) => ({ ...m, liveText: '', thinking: undefined, ...(event.text ? { log: [...(m.log ?? []), { at, type: 'text' as const, text: event.text }] } : {}) }));
             if (event.text) reduce({ type: 'text_delta', text: assistant.turn.text ? `\n\n${event.text}` : event.text });
-          } else if (event.type === 'model_fallback')
-            update((m) => ({ ...m, modelNotice: `El modelo ${event.from} no respondió; este turno usa ${event.to}.` }));
+          } else if (event.type === 'round_retry') logEntries((log) => [...log, { at, type: 'retry', round: event.round, reason: event.reason }]);
+          else if (event.type === 'model_fallback')
+            update((m) => ({
+              ...m, modelNotice: `El modelo ${event.from} no respondió; este turno usa ${event.to}.`,
+              log: [...(m.log ?? []), { at, type: 'fallback', from: event.from, to: event.to, reason: event.reason }],
+            }));
         },
         execute: async (call, signal) => {
           toolCount++;
           reduce({ type: 'tool_call_started', callId: call.callId, name: call.name, args: call.args });
+          logEntries((log) => [...log, { at: Date.now(), type: 'tool', callId: call.callId, name: call.name, args: logValue(call.args), status: 'running' }]);
+          const logDone = (done: AssistantToolResponse) => {
+            const { cards: _c, ...logged } = done;
+            logEntries((log) => finishToolEntry(log, call.callId, { at: Date.now(), status: done.status, ...(done.error ? { error: { code: done.error.code, message: done.error.message } } : {}), response: logged }));
+          };
           // Apagado en Ajustes a mitad de turno: nada se ejecuta y el turno se cierra (no depende solo de la suscripción).
           if (!assistantEnabled()) {
             abort.abort('disabled');
@@ -426,11 +465,20 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
               error: { code: 'assistant_disabled', message: 'El asistente se desactivó en Ajustes: no se ejecutó.' },
             };
             reduce(toolResponseEvents(call.callId, off, { args: call.args }));
+            logDone(off);
             return off as unknown as Record<string, unknown>;
           }
-          let response: AssistantToolResponse = await executeAssistantToolset({ name: call.name, args: call.args }, {
-            source: 'app-assistant', owner, signal, turnId, callId: call.callId,
-          });
+          let response: AssistantToolResponse;
+          try {
+            response = await executeAssistantToolset({ name: call.name, args: call.args }, { source: 'app-assistant', owner, signal, turnId, callId: call.callId });
+          } catch (error) {
+            // El bucle devuelve el error al modelo; aquí queda en el estado del turno y en el registro.
+            const message = error instanceof Error ? error.message : 'La herramienta falló.';
+            const thrown: AssistantToolResponse = { status: 'error', tool: call.name, changes: [], results: { before: null, after: null }, warnings: [], proposal: null, error: { code: 'tool_failed', message } };
+            reduce(toolResponseEvents(call.callId, thrown, { args: call.args }));
+            logDone(thrown);
+            throw error;
+          }
           // create_proposal aplicada: la sesión abre el simulador en la propuesta nueva y el resultado lo dice.
           const data = response.data as { openSimulator?: boolean; next?: string } | undefined;
           if (call.name === 'create_proposal' && response.status === 'applied' && response.proposalId && data?.openSimulator && !signal.aborted && !stale() && assistantEnabled()) {
@@ -455,10 +503,16 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
           const project = response.proposalId ? store().projects.find((p) => p.id === response.proposalId) : undefined;
           const knownAssumptions = assistant.turn.assumptions.length;
           reduce(toolResponseEvents(call.callId, response, { ...(project ? { project } : {}), args: call.args }));
+          logDone(response);
           // La tarjeta de cambio (F5a) con los datos reales de la respuesta: diff, resultados antes/después, avisos y los
           // supuestos que esta llamada declaró. Una consulta no tiene tarjeta; un error solo si la herramienta escribe.
           const title = typeof call.args.title === 'string' && call.args.title.trim() ? call.args.title.trim() : assistantToolLabel(call.name);
-          const card = response.duplicate ? null : changeCardInputFromResponse(response, { title, assumptions: assistant.turn.assumptions.slice(knownAssumptions) });
+          // Alternativa de catálogo: la tarjeta dice a la vista qué se pidió y que no está (lo demás, como cualquier cambio).
+          const alternative = (response.data as { catalogAlternative?: CatalogAlternative } | undefined)?.catalogAlternative;
+          const card = response.duplicate ? null : changeCardInputFromResponse(response, {
+            title: alternative ? 'Alternativa del catálogo' : title, ...(alternative ? { notice: catalogAlternativeNotice(alternative) } : {}),
+            assumptions: assistant.turn.assumptions.slice(knownAssumptions),
+          });
           if (card && (card.status !== 'error' || toolKind(call.name) !== 'read'))
             update((m) => ({ ...m, changeCards: [...(m.changeCards ?? []), { callId: call.callId, input: card }] }));
           // La creación no tiene diff por ruta: su tarjeta es «Propuesta creada» (equipos y cifras del motor si está completa).
@@ -490,6 +544,10 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
           : localTurnSummaryText(assistant.turn, result.outcome, toolCount, result.error);
       update((m) => ({
         ...m, liveText: '', thinking: undefined, outcome: result.outcome,
+        log: [...(m.log ?? []), {
+          at: Date.now(), type: 'closed', outcome: result.outcome, toolCalls: result.toolCalls,
+          ...(result.error ? { error: { code: result.error.code, message: result.error.message } } : {}), ...(result.truncated ? { truncated: true } : {}), ...(notice ? { notice } : {}),
+        }],
         ...(notice ? { notice } : {}),
         ...(result.truncated ? { notice: joinText(notice ?? '', 'La respuesta quedó cortada por su longitud.') } : {}),
         ...(result.error ? { error: result.error } : {}),
@@ -503,7 +561,7 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
       const disabled = abort.signal.reason === 'disabled';
       if (cancelled) reduce({ type: 'turn_finished', summary: {} });
       else reduce({ type: 'recoverable_error', code: loopError.code, message: loopError.message, recoverable: false });
-      update((m) => ({ ...m, liveText: '', thinking: undefined, outcome: cancelled ? 'cancelled' : 'failed', ...(cancelled ? { notice: disabled ? DISABLED_NOTICE : 'Detenido.' } : { error: loopError, retryText: text }) }));
+      update((m) => ({ ...m, log: [...(m.log ?? []), { at: Date.now(), type: 'closed', outcome: cancelled ? 'cancelled' : 'failed', toolCalls: toolCount, ...(cancelled ? {} : { error: loopError }) }], liveText: '', thinking: undefined, outcome: cancelled ? 'cancelled' : 'failed', ...(cancelled ? { notice: disabled ? DISABLED_NOTICE : 'Detenido.' } : { error: loopError, retryText: text }) }));
     } finally {
       if (controller === abort) controller = undefined;
       if (activeTurn === turnRef) activeTurn = undefined;
@@ -545,7 +603,7 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
         const left = all.slice(CHAT_FILE_LIMITS.maxFiles);
         set({
           queued: { text: previous ? `${previous.text}\n\n${text}` : text, files: queuedFiles },
-          files: left, composerError: left.length ? tooManyFiles(queuedFiles.length, all.length) : '', ...(input === undefined ? { draft: '' } : {}),
+          files: left, composerError: left.length ? tooManyFiles(queuedFiles.length, all.length) : '', ...(input === undefined ? { draft: '', voiceDraft: false } : {}),
         });
         return;
       }
@@ -555,9 +613,12 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
       let fromQueue = false;
       // Un «sí» a lo que espera confirmación en la última respuesta equivale a pulsar «Confirmar» (lo decide el texto del usuario).
       let confirmed = isChatConfirmation(text) ? confirmLatestPending() : [];
+      // Solo el borrador del compositor recuerda si salió de una nota de voz (un texto pasado a mano, no).
+      let voice = input === undefined && state.voiceDraft;
       for (;;) {
-        await runTurn(next.text, next.files, fromQueue, confirmed);
+        await runTurn(next.text, next.files, fromQueue, confirmed, voice);
         confirmed = [];
+        voice = false;
         if (myGeneration !== generation) return;
         const queued = state.queued;
         if (!queued) { if (state.busy && !controller) set({ busy: false }); return; }
@@ -579,7 +640,40 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
     reset: clearAll,
     syncOwner,
     syncEnabled,
-    setDraft: (draft) => { if (draft !== state.draft) set({ draft }); },
+    // Vaciar el borrador olvida que venía de una nota de voz.
+    setDraft: (draft) => { if (draft !== state.draft) set({ draft, ...(draft.trim() ? {} : { voiceDraft: false }) }); },
+    async sendVoiceNote(audio) {
+      syncOwner();
+      if (state.transcribing) return null;
+      const s = store();
+      const fail = (message: string) => { set({ composerError: message }); return null; };
+      if (s.voiceInputEnabled === false) return fail('Las notas de voz están desactivadas en Ajustes → IA.');
+      const apiKey = s.geminiApiKey?.trim();
+      if (!apiKey) return fail('Configura una API Key de Google Gemini en Ajustes → IA para usar notas de voz.');
+      if (audio.seconds < VOICE_NOTE_LIMITS.minSeconds || !audio.bytes.length) return fail('La nota de voz es demasiado corta.');
+      if (audio.bytes.length > VOICE_NOTE_LIMITS.maxBytes) return fail('La nota de voz es demasiado larga: graba una más corta.');
+      const myGeneration = generation;
+      set({ transcribing: true, composerError: '' });
+      try {
+        const client = await (deps.createClient ?? defaultCreateClient)(apiKey);
+        const text = await transcribeAudio({
+          client, model: s.transcriptionModel?.trim() || DEFAULT_TRANSCRIPTION_MODEL, language: s.transcriptionLanguage,
+          audio: { mimeType: audio.mimeType, data: toBase64(audio.bytes.slice().buffer as ArrayBuffer) },
+        });
+        if (myGeneration !== generation) return null;
+        // La transcripción se une a lo que ya hubiera escrito; el usuario la revisa y envía (o se envía sola, según Ajustes).
+        set({ transcribing: false, draft: joinText(state.draft.trim(), text), voiceDraft: true });
+        if (s.voiceAutoSend && state.loadingFiles === 0) void session.send();
+        return text;
+      } catch (error) {
+        if (myGeneration !== generation) return null;
+        const detail = isLlmError(error, 'not_found')
+          ? 'El modelo de transcripción no está disponible: elige otro en Ajustes → IA → Notas de voz.'
+          : error instanceof Error ? error.message : 'No se pudo transcribir la nota de voz.';
+        set({ transcribing: false, composerError: detail });
+        return null;
+      }
+    },
     setPanelOpen: (panelOpen) => { if (panelOpen !== state.panelOpen || (panelOpen && state.unseen)) set({ panelOpen, ...(panelOpen ? { unseen: false } : {}) }); },
     setExpanded: (expanded) => { if (expanded !== state.expanded) set({ expanded }); },
     setPanelWidth: (panelWidth) => { if (panelWidth !== state.panelWidth) set({ panelWidth }); },

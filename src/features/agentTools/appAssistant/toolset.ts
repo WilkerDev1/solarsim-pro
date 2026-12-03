@@ -128,10 +128,26 @@ async function runShared(call: AgentToolCall, args: Record<string, unknown>, ctx
   };
   switch (outcome.status) {
     case 'error': return response(call.name, 'error', payload, { error: { code: outcome.code, message: outcome.message } });
-    case 'ok': return response(call.name, 'ok', { ...payload, data: outcome.data }, { cards: outcome.cards });
+    case 'ok': {
+      const miss = call.name === 'search_equipment' ? catalogMissWarning(args, outcome.data) : undefined;
+      return response(call.name, 'ok', { ...payload, ...(miss ? { warnings: [miss] } : {}), data: outcome.data }, { cards: outcome.cards });
+    }
     case 'applied': return response(call.name, 'applied', { ...payload, data: outcome.data }, { activityId: outcome.activityId, cards: outcome.cards });
     case 'pending_confirmation': return response(call.name, 'pending_confirmation', { ...payload, data: { summary: outcome.summary } }, { actionId: outcome.actionId, cards: outcome.cards });
   }
+}
+
+/**
+ * `search_equipment` sin una coincidencia real (nada, o solo parecidos por especificación o por parte del nombre): el resultado
+ * se lo dice al modelo para que no invente el equipo ni su precio y proponga la alternativa, que confirma el usuario.
+ */
+export function catalogMissWarning(args: Record<string, unknown>, data: unknown): string | undefined {
+  const query = typeof args.query === 'string' ? args.query.trim() : '';
+  const equipment = (data as { equipment?: { match?: string }[] } | undefined)?.equipment;
+  if (!query || !Array.isArray(equipment)) return undefined;
+  const approximate = equipment.length > 0 && equipment.every((e) => typeof e.match === 'string' && e.match !== 'exact');
+  if (equipment.length && !approximate) return undefined;
+  return `«${query}» no está en el catálogo${approximate ? ': los resultados son solo parecidos (mira match y matchReason)' : ''}. No inventes ese equipo ni su precio: dile al usuario que no está en el catálogo y${approximate ? '' : ', si hay un equipo comparable (busca por tipo o potencia),'} propón la alternativa más cercana con suggest_equipment_alternative, que él confirma. Solo si el usuario dio modelo y precio (o están en su hoja) puedes escribirlo fuera del catálogo.`;
 }
 
 /** Respuestas de las escrituras por `owner + turno + llamada`: un reintento del mismo turno no vuelve a aplicar. */

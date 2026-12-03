@@ -21,6 +21,7 @@ const DISTRIBUTORS = ['EDEESTE', 'EDESUR', 'EDENORTE', 'CEPM'];
 const id = (description: string): JsonSchema => ({ type: 'string', minLength: 1, maxLength: 128, description });
 const object = (properties: Record<string, JsonSchema>, required: string[] = []): JsonSchema => ({ type: 'object', properties, required, additionalProperties: false });
 const proposalId = id('ID de la propuesta (search_projects). No hace falta que esté abierta.');
+const CATALOG_RULE = 'Nunca inventes un equipo: si el que piden no está en el catálogo, no escribas un modelo ni un precio de tu cuenta; dilo y propón la alternativa con suggest_equipment_alternative.';
 const PRICE_RULE = 'Nunca inventes precios. Un precio que el usuario dicta o que figura en su hoja adjunta no es inventado: escríbelo con set en el costo unitario del equipo. Sin ese dato, elegir del catálogo toma la oferta de proveedor; sin oferta, el precio genérico, que se avisa como «precio genérico, sin proveedor»; sin ninguno, el equipo queda sin precio y la propuesta incompleta.';
 const RESULT_SHAPE = 'Devuelve cambios (ruta, etiqueta, antes, después, derivado), resultados del motor antes y después (o los motivos si está incompleta: nunca cifras), avisos y el resumen actualizado de la propuesta.';
 
@@ -28,7 +29,7 @@ const OPERATION_HELP = [
   'set {path, valueJson}: un campo por ruta (null borra el dato si lo admite)',
   'select_equipment {equipment, catalogItemId, index?, count?}: elige un modelo del catálogo con su precio',
   'add_equipment {equipment, catalogItemId?, count?} y remove_equipment {equipment, index}',
-  'equipo fuera del catálogo: set de su catalogItemId a null más brandModel, magnitud y unitPriceUSD de esa fila (una lista entera no necesita id por fila)',
+  'equipo fuera del catálogo, SOLO si el usuario dio su modelo y su precio (o están en su hoja): set de su catalogItemId a null más brandModel, magnitud y unitPriceUSD de esa fila (una lista entera no necesita id por fila)',
   'set_storage {enabled, catalogItemId?, count?}: «ponle baterías» (incluye, elige del catálogo, dimensiona y resuelve el precio) o quítalas',
   'set_tariff {distributor?, tariffCode?}: trae el precio de referencia y el perfil de carga',
   'set_net_metering {regime?, gridUseChargeDOPPerKWh?}',
@@ -81,7 +82,7 @@ export const APP_ASSISTANT_OWN_TOOLS: readonly AgentToolDefinition[] = [
   },
   {
     name: 'edit_proposal', title: 'Editar propuesta', kind: 'draft', category: 'proposals', card: 'proposal', surfaces: SURFACE,
-    description: `Aplica una lista de operaciones a una propuesta como UN solo cambio con un deshacer: todo o nada, con validación estricta; un error dice la ruta y cómo corregirlo. Operaciones: ${OPERATION_HELP}. ${PRICE_RULE} Cotiza siempre en modo Simple con matriz de costos: un lote que toca precios la deja así y el precio directo $/W no se cambia desde aquí (es del dock). Un lote con operaciones contradictorias se rechaza. Lo que la organización oculta (p. ej. el régimen de medición neta) se rechaza. ${RESULT_SHAPE}`,
+    description: `Aplica una lista de operaciones a una propuesta como UN solo cambio con un deshacer: todo o nada, con validación estricta; un error dice la ruta y cómo corregirlo. Operaciones: ${OPERATION_HELP}. ${CATALOG_RULE} ${PRICE_RULE} Cotiza siempre en modo Simple con matriz de costos: un lote que toca precios la deja así y el precio directo $/W no se cambia desde aquí (es del dock). Un lote con operaciones contradictorias se rechaza. Lo que la organización oculta (p. ej. el régimen de medición neta) se rechaza. ${RESULT_SHAPE}`,
     inputSchema: object({
       proposalId,
       title: { type: 'string', maxLength: 150, description: 'Resumen breve del cambio.' },
@@ -121,6 +122,20 @@ export const APP_ASSISTANT_OWN_TOOLS: readonly AgentToolDefinition[] = [
     }, ['proposalId', 'ops']),
   },
   {
+    name: 'suggest_equipment_alternative', title: 'Proponer alternativa del catálogo', kind: 'guarded', category: 'proposals', card: 'proposal', surfaces: SURFACE,
+    description: `El equipo pedido NO está en el catálogo: avisa y propone uno que sí está, como un cambio que el usuario confirma o rechaza. Úsala cuando search_equipment no lo encuentra o solo da parecidos; siempre pide confirmación (nunca se aplica sola). No sirve para un equipo que sí está en el catálogo (eso es edit_proposal). ${RESULT_SHAPE}`,
+    inputSchema: object({
+      proposalId,
+      requested: { type: 'string', minLength: 1, maxLength: 200, description: 'El equipo tal como lo pidió el usuario (marca, modelo, potencia).' },
+      equipment: { type: 'string', enum: ['panel', 'inverter', 'battery'] },
+      catalogItemId: id('ID del equipo del catálogo que propones como alternativa (search_equipment).'),
+      reason: { type: 'string', maxLength: 200, description: 'Por qué es la alternativa más cercana (misma potencia, misma marca…), en una frase.' },
+      mode: { type: 'string', enum: ['replace', 'add'], description: 'replace (por defecto): sustituye la fila index; add: añade una fila nueva.' },
+      index: { type: 'integer', minimum: 0, maximum: 11, description: 'Fila del grupo que sustituye (0 = principal).' },
+      count: { type: 'integer', minimum: 1, maximum: 10000 },
+    }, ['proposalId', 'requested', 'equipment', 'catalogItemId']),
+  },
+  {
     name: 'undo_change', title: 'Deshacer cambio', kind: 'draft', category: 'proposals', card: 'proposal', surfaces: SURFACE,
     description: `Deshace un cambio del asistente (activityId) o un turno entero (turnId) en una propuesta; sin ninguno, el último cambio del asistente en ella. Revierte del más reciente al más antiguo y se detiene si la propuesta cambió después del cambio del asistente (cualquier cambio, no solo el mismo campo): entonces hay que usar el historial de versiones. Deshacer un cambio de precios o la creación de una propuesta pide la misma confirmación que el cambio original. ${RESULT_SHAPE}`,
     inputSchema: object({
@@ -138,11 +153,11 @@ export const APP_ASSISTANT_OWN_TOOLS: readonly AgentToolDefinition[] = [
 
 /**
  * El conjunto ÚNICO que ve el asistente de la app (el bucle de F4 lo declara entero al empezar cada turno, sin cambiarlo a mitad).
- * Las siete propias más las compartidas que siguen siendo útiles (textos y diseño del documento, anexos, clientes, catálogo,
+ * Las ocho propias más las compartidas que siguen siendo útiles (textos y diseño del documento, anexos, clientes, catálogo,
  * ofertas, estado y decisión comercial). Entre 10 y 20 activas, como recomienda Google.
  */
 export const APP_ASSISTANT_TOOLSET = [
-  'get_proposal_state', 'create_proposal', 'extract_invoice', 'size_system', 'edit_proposal', 'undo_change', 'open_proposal',
+  'get_proposal_state', 'create_proposal', 'extract_invoice', 'size_system', 'edit_proposal', 'suggest_equipment_alternative', 'undo_change', 'open_proposal',
   'duplicate_proposal', 'search_projects', 'search_equipment', 'get_tariffs', 'list_supplier_offers',
   'list_document_texts', 'set_document_texts', 'set_document_layout', 'list_proposal_attachments', 'attach_file_to_proposal',
   'search_clients', 'link_proposal_to_client', 'set_proposal_status', 'set_commercial_status',

@@ -9,7 +9,8 @@
  * (la `AssistantToolResponse` completa, no el evento `tool_call_finished`, que no trae resultados) en la entrada; `null` = no hay tarjeta que mostrar.
  */
 import React from 'react';
-import { buildChangeCardView, type ChangeCardInput, type ChangeRowView, type ChangeCardView } from './changeCardModel';
+import { AlertTriangle, Check, Clock, HelpCircle, Undo2, X, type LucideIcon } from 'lucide-react';
+import { buildChangeCardView, type ChangeCardInput, type ChangeCardStatus, type ChangeRowView, type ChangeCardView } from './changeCardModel';
 
 export interface ChangeCardProps {
   input: ChangeCardInput;
@@ -24,26 +25,42 @@ export interface ChangeCardProps {
 
 const TONE: Record<ChangeCardView['tone'], string> = {
   applied: 'text-emerald-300',
-  pending: 'text-amber-200',
+  pending: 'text-[#f3d98b]',
   neutral: 'text-[#bac7d8]',
   error: 'text-[#ffb5bd]',
+};
+/** Acento de la tarjeta por tono: una franja a la izquierda y el círculo del icono (sin cajas grandes de color). */
+const ACCENT: Record<ChangeCardView['tone'], { edge: string; icon: string }> = {
+  applied: { edge: 'border-l-[#5fd6ad]', icon: 'bg-[#5fd6ad]/15 text-[#8ff0cb]' },
+  pending: { edge: 'border-l-[#e6c36a]', icon: 'bg-[#e6c36a]/15 text-[#f3d98b]' },
+  neutral: { edge: 'border-l-[#52647b]', icon: 'bg-[#52647b]/25 text-[#bac7d8]' },
+  error: { edge: 'border-l-[#f08a96]', icon: 'bg-[#f08a96]/15 text-[#ffb5bd]' },
+};
+const STATUS_ICON: Record<ChangeCardStatus, LucideIcon> = {
+  applied: Check, pending_confirmation: HelpCircle, undone: Undo2, rejected: X, expired: Clock, error: AlertTriangle,
 };
 
 /** Filas a la vista; el resto va en «Ver detalle» (el panel es pequeño: feedback del dueño, 2026-11-28). */
 const VISIBLE_ROWS = 2;
-const primaryButtonClass = 'cursor-pointer rounded-[7px] border border-white bg-white px-2.5 py-1 text-xs font-semibold text-[#0f1a2a] disabled:cursor-default disabled:opacity-50';
-const buttonClass = 'cursor-pointer rounded-[7px] border border-[#52647b] bg-[#26374d] px-2.5 py-1 text-xs text-[#eef3fb] disabled:cursor-default disabled:opacity-50';
+const buttonBase = 'inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs transition-colors disabled:cursor-default disabled:opacity-50';
+const primaryButtonClass = `${buttonBase} border border-white bg-white font-semibold text-[#0f1a2a] hover:bg-[#e8eef6]`;
+const buttonClass = `${buttonBase} border border-[#52647b] bg-transparent text-[#eef3fb] hover:bg-[#26374d]`;
 
 const Row: React.FC<{ row: ChangeRowView }> = ({ row }) => (
-  <div className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3">
+  // La etiqueta conserva un ancho mínimo: un valor largo (el nombre de un equipo) parte líneas en su columna y no la aplasta.
+  <div className="grid grid-cols-[minmax(6.5rem,1fr)_minmax(0,auto)] items-baseline gap-x-3 px-2.5 py-1.5">
     <dt className="min-w-0 text-[11px] text-[#bac7d8]">{row.label}</dt>
-    <dd className="m-0 min-w-0 text-right font-mono text-[12px] [overflow-wrap:anywhere]">
-      <del className="text-[#bac7d8] decoration-[#52647b]">{row.before}</del>
+    <dd className="m-0 min-w-0 text-right text-[12px] tabular-nums [overflow-wrap:anywhere]">
+      <del className="text-[#93a4ba] decoration-[#52647b]">{row.before}</del>
       <span className="sr-only"> pasa a </span>
-      <span aria-hidden="true" className="px-1 text-[#bac7d8]">→</span>
-      <ins className="font-semibold text-[#edf2f8] no-underline">{row.after}</ins>
+      <span aria-hidden="true" className="px-1 text-[#93a4ba]">→</span>
+      <ins className="font-semibold text-white no-underline">{row.after}</ins>
     </dd>
   </div>
+);
+/** Lista de filas dentro de un recuadro suave, separadas por una línea. */
+const Rows: React.FC<{ children: React.ReactNode; className?: string }> = ({ children, className = '' }) => (
+  <dl className={`m-0 divide-y divide-white/[0.06] rounded-lg bg-white/[0.04] ${className}`}>{children}</dl>
 );
 
 export const ChangeCard: React.FC<ChangeCardProps> = ({ input, onUndo, onConfirm, onReject, busy = false }) => {
@@ -58,65 +75,69 @@ export const ChangeCard: React.FC<ChangeCardProps> = ({ input, onUndo, onConfirm
     ? view.results.rows.find((row) => row.key === 'contractPriceUSD') ?? view.results.rows[0]
     : undefined;
   const hasDetail = restRows.length > 0 || view.hiddenRows > 0 || !!view.derived || view.results.kind === 'metrics' || (view.results.kind === 'incomplete' && view.results.reasons.length > 1) || view.warnings.length > 0 || view.assumptions.length > 0;
+  const accent = ACCENT[view.tone];
+  const Icon = STATUS_ICON[view.status];
+  const asking = showConfirm || showReject;
   return (
-    <section aria-label={`${view.headline}: ${view.title}`} data-change-card={view.status} className="mt-2 rounded-[10px] border border-[#374458] px-2.5 py-2 text-xs leading-normal text-[#edf2f8]">
-      <header className="mb-1.5">
-        <h3 className="m-0 text-[13px] font-semibold">{view.title}</h3>
-        <p className={`m-0 text-[11px] ${TONE[view.tone]}`}>{view.headline} · <span className="text-[#bac7d8]">{view.summary}</span></p>
+    <section aria-label={`${view.headline}: ${view.title}`} data-change-card={view.status}
+      className={`mt-2 rounded-xl border border-l-[3px] border-[#374458] ${accent.edge} bg-[#172131] px-3 py-2.5 text-xs leading-normal text-[#edf2f8]`}>
+      <header className="mb-2 flex items-start gap-2.5">
+        <span aria-hidden="true" className={`mt-px flex h-6 w-6 shrink-0 items-center justify-center rounded-full ${accent.icon}`}><Icon size={13} strokeWidth={2.4} /></span>
+        <div className="min-w-0 flex-1">
+          <h3 className="m-0 text-[13px] font-semibold leading-snug [overflow-wrap:anywhere]">{view.title}</h3>
+          <p className={`m-0 text-[11px] ${TONE[view.tone]}`}>{view.headline} · <span className="text-[#bac7d8]">{view.summary}</span></p>
+        </div>
       </header>
 
+      {input.notice && <p className="m-0 mb-2 text-[12px] leading-relaxed text-[#f3d98b]" data-change-card-notice>{input.notice}</p>}
       {view.error && <p role="alert" className="my-1.5 text-[#ffb5bd]">{view.error}</p>}
 
       {/* Compacta: a la vista, las dos primeras filas y la cifra que más importa; el resto, plegado en «Ver detalle». */}
-      {visibleRows.length > 0 && (
-        <dl className="m-0 grid gap-1">
+      {(visibleRows.length > 0 || keyResult) && (
+        <Rows>
           {visibleRows.map((row) => <Row key={row.path} row={row} />)}
-        </dl>
-      )}
-      {keyResult && (
-        <dl className="m-0 mt-1 grid gap-1">
-          <Row row={{ path: keyResult.key, label: keyResult.label, before: keyResult.before, after: keyResult.after, derived: false }} />
-        </dl>
+          {keyResult && <Row row={{ path: keyResult.key, label: keyResult.label, before: keyResult.before, after: keyResult.after, derived: false }} />}
+        </Rows>
       )}
       {view.results.kind === 'incomplete' && view.results.reasons[0] && (
-        <p className="m-0 mt-1 text-[11px] text-amber-200"><span className="font-semibold">Resultados pendientes</span> <span aria-hidden="true">—</span> {view.results.reasons[0]}</p>
+        <p className="m-0 mt-1.5 text-[11px] text-[#f3d98b]"><span className="font-semibold">Resultados pendientes</span> <span aria-hidden="true">—</span> {view.results.reasons[0]}</p>
       )}
 
       {hasDetail && (
         <details className="mt-1.5" data-change-card-detail>
-          <summary className="cursor-pointer text-[11px] text-[#bac7d8]">Ver detalle</summary>
+          <summary className="cursor-pointer text-[11px] text-[#bac7d8] hover:text-white">Ver detalle</summary>
           {restRows.length > 0 && (
-            <dl className="m-0 mt-1.5 grid gap-1.5">
+            <Rows className="mt-1.5">
               {restRows.map((row) => <Row key={row.path} row={row} />)}
-            </dl>
+            </Rows>
           )}
           {view.hiddenRows > 0 && <p className="m-0 mt-1 text-[11px] text-[#bac7d8]">y {view.hiddenRows} más</p>}
 
           {view.derived && (
             <details className="mt-2">
-              <summary className="cursor-pointer text-[11px] text-[#bac7d8]">{view.derived.label}</summary>
-              <dl className="m-0 mt-1.5 grid gap-1.5">
+              <summary className="cursor-pointer text-[11px] text-[#bac7d8] hover:text-white">{view.derived.label}</summary>
+              <Rows className="mt-1.5">
                 {view.derived.rows.map((row) => <Row key={row.path} row={row} />)}
-              </dl>
+              </Rows>
             </details>
           )}
 
           {view.results.kind === 'metrics' && (
-            <div className="mt-2 border-t border-[#374458] pt-2">
+            <div className="mt-2">
               <p className="m-0 mb-1 text-[11px] font-semibold text-[#bac7d8]">Resultados</p>
               {view.results.unchanged
                 ? <p className="m-0 text-[11px] text-[#bac7d8]">Los resultados no cambian.</p>
                 : (
-                  <dl className="m-0 grid gap-1.5">
+                  <Rows>
                     {view.results.rows.map((row) => (
                       <Row key={row.key} row={{ path: row.key, label: row.label, before: row.before, after: row.after, derived: false }} />
                     ))}
-                  </dl>
+                  </Rows>
                 )}
             </div>
           )}
           {view.results.kind === 'incomplete' && view.results.reasons.length > 1 && (
-            <div className="mt-2 border-t border-[#374458] pt-2">
+            <div className="mt-2">
               <p className="m-0 mb-1 text-[11px] font-semibold text-[#bac7d8]">Más motivos</p>
               <ul className="m-0 grid list-none gap-1 p-0">
                 {/* El primer motivo ya está a la vista: aquí, los demás. */}
@@ -132,7 +153,7 @@ export const ChangeCard: React.FC<ChangeCardProps> = ({ input, onUndo, onConfirm
               ))}
               {view.assumptions.map((assumption) => (
                 <li key={`${assumption.label}-${assumption.value}`}>
-                  <span aria-hidden="true">ⓘ </span>Supuesto · {assumption.label}: <span className="font-mono">{assumption.value}</span> ({assumption.origin})
+                  <span aria-hidden="true">ⓘ </span>Supuesto · {assumption.label}: <span className="tabular-nums">{assumption.value}</span> ({assumption.origin})
                 </li>
               ))}
             </ul>
@@ -140,11 +161,19 @@ export const ChangeCard: React.FC<ChangeCardProps> = ({ input, onUndo, onConfirm
         </details>
       )}
 
-      {(showUndo || showConfirm || showReject) && (
-        <footer className="mt-2 flex flex-wrap gap-1.5">
-          {showConfirm && <button type="button" disabled={busy} onClick={onConfirm} className={primaryButtonClass}>Confirmar</button>}
-          {showReject && <button type="button" disabled={busy} onClick={onReject} className={buttonClass}>Rechazar</button>}
-          {showUndo && <button type="button" disabled={busy} onClick={onUndo} className={buttonClass}>Deshacer</button>}
+      {asking && (
+        // La pregunta, en palabras: confirmar es una decisión del usuario, no un trámite.
+        <footer className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-white/[0.07] pt-2.5">
+          <p className="m-0 min-w-0 flex-1 text-[12px] text-[#edf2f8]">¿Lo aplico? <span className="text-[11px] text-[#93a4ba]">También vale responder «sí».</span></p>
+          <div className="flex gap-1.5">
+            {showReject && <button type="button" disabled={busy} onClick={onReject} className={buttonClass}>Rechazar</button>}
+            {showConfirm && <button type="button" disabled={busy} onClick={onConfirm} className={primaryButtonClass}><Check size={13} strokeWidth={2.6} aria-hidden="true" />Confirmar</button>}
+          </div>
+        </footer>
+      )}
+      {showUndo && !asking && (
+        <footer className="mt-2 flex">
+          <button type="button" disabled={busy} onClick={onUndo} className={buttonClass}><Undo2 size={12} aria-hidden="true" />Deshacer</button>
         </footer>
       )}
     </section>

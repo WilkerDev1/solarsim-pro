@@ -26,10 +26,12 @@ import { PROVINCE_ALIASES, RD_PROVINCES } from '../../../data/rdProvinces';
 import type { UtilityDistributor } from '../../../types/tariffs';
 import type { AgentActivityEntry, AgentChange } from '../../../store/slices/agentSlice';
 import type { ProjectSimulation } from '../../../types';
+import { visibleAssistantEquipment } from '../../assistant/tools';
 import {
-  canWriteWorkspace, workspaceReadOnlyMessage, findVisibleProject, fingerprint, pickFields, proposalCard, PROJECT_SECTIONS, requireEditableProject, store,
+  canWriteWorkspace, workspaceReadOnlyMessage, findVisibleEquipment, findVisibleProject, fingerprint, pickFields, proposalCard, PROJECT_SECTIONS, requireEditableProject, store,
   type AgentToolContext, type NativeHandler,
 } from '../nativeTools';
+import { genericPriceNotice, recordAssistantGenericPrices } from './genericPriceFromEdit';
 import { assistantToolPorts, findInvoiceExtraction, rememberInvoiceExtraction, type InvoiceExtraction, type ProposalView } from './ports';
 
 /** Lo que devuelve cada herramienta propia (el cuerpo de `functionResponse.response`, sin el estado ni el resumen vivo). */
@@ -145,16 +147,81 @@ const editProposal: NativeHandler = (args, ctx) => {
         });
         if (!committed.ok) throw new Error(errorsText(committed.errors));
         const after = store().projects.find((p) => p.id === current.id)!;
+        // Un precio nuevo escrito a mano en un equipo del catálogo queda también como su precio genérico (solo el asistente
+        // de la app: `genericPriceFromEdit.ts`); deshacer este cambio anula esos registros.
+        const generic = committed.written && ctx.source === 'app-assistant' ? recordAssistantGenericPrices(current, after) : [];
         return {
           targetId: current.id,
-          data: { proposalId: current.id, changes: committed.changes, results: results(current, after), warnings: unique([...again.warnings, ...committed.warnings]) } satisfies ToolPayload,
+          data: {
+            proposalId: current.id, changes: committed.changes, results: results(current, after),
+            warnings: unique([...again.warnings, ...committed.warnings, ...generic.map(genericPriceNotice)]),
+            ...(generic.length ? { data: { genericPricesSaved: generic.map(({ equipmentId, name, priceUSD, previousUSD }) => ({ equipmentId, name, priceUSD, previousUSD })) } } : {}),
+          } satisfies ToolPayload,
           cards: [proposalCard(after)],
           changes: agentChanges(committed.changes),
-          ...(committed.written ? { undo: { before, fields: [...PROJECT_SECTIONS], afterFingerprint: fingerprint(pickFields(after, PROJECT_SECTIONS)) } } : {}),
+          ...(committed.written ? { undo: {
+            before, fields: [...PROJECT_SECTIONS], afterFingerprint: fingerprint(pickFields(after, PROJECT_SECTIONS)),
+            ...(generic.length ? { priceObservationIds: generic.map((entry) => entry.observationId) } : {}),
+          } } : {}),
           activity: activityOf(ctx, committed.undoRecorded ? editKey : undefined),
         };
       },
     },
+  };
+};
+
+// ── suggest_equipment_alternative ───────────────────────────────────────────────────────────
+
+const EQUIPMENT_NOUN = { panel: 'panel', inverter: 'inversor', battery: 'batería' } as const;
+const sameName = (a: string, b: string) => a.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim().toLowerCase() === b.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
+
+/** Lo que dice la tarjeta y el resultado: qué se pidió, que no está en el catálogo, y qué se propone en su lugar. */
+export interface CatalogAlternative {
+  requested: string;
+  equipment: 'panel' | 'inverter' | 'battery';
+  alternative: { catalogItemId: string; name: string };
+  reason?: string;
+}
+export const catalogAlternativeNotice = (a: CatalogAlternative): string =>
+  `«${a.requested}» no está en el catálogo. Alternativa propuesta: ${a.alternative.name}${a.reason ? ` (${a.reason.replace(/[.\s]+$/, '')})` : ''}.`;
+
+/**
+ * El equipo pedido no está en el catálogo: en vez de inventarlo, el asistente propone uno que sí está. Es la misma edición
+ * que `edit_proposal` con `select_equipment`/`add_equipment`/`set_storage` (mismo diff, mismo deshacer), pero SIEMPRE espera
+ * la confirmación del usuario (`ALWAYS_CONFIRM_TOOLS`): la decisión de aceptar otro equipo es suya.
+ */
+const suggestEquipmentAlternative: NativeHandler = async (args, ctx) => {
+  const project = requireEditableProject(args.proposalId);
+  const kind = args.equipment as CatalogAlternative['equipment'];
+  const requested = String(args.requested).trim();
+  const item = findVisibleEquipment(args.catalogItemId);
+  if (item.type !== kind) return { data: notAvailable(`«${item.displayName}» no es un ${EQUIPMENT_NOUN[kind]} del catálogo: busca la alternativa con search_equipment (type ${kind}).`, { proposalId: project.id }) };
+  const listed = visibleAssistantEquipment().find((e) => e.type === kind && sameName(e.displayName, requested));
+  if (listed) return { data: notAvailable(`«${requested}» sí está en el catálogo (id ${listed.id}): elígelo con edit_proposal (select_equipment); esta herramienta es solo para lo que no está.`, { proposalId: project.id }) };
+  const count = typeof args.count === 'number' ? { count: args.count } : {};
+  const op: ProposalOperation = kind === 'battery' && !project.specs.hasBattery
+    ? { op: 'set_storage', enabled: true, catalogItemId: item.id, ...count }
+    : args.mode === 'add'
+      ? { op: 'add_equipment', equipment: kind, catalogItemId: item.id, ...count }
+      : { op: 'select_equipment', equipment: kind, catalogItemId: item.id, index: typeof args.index === 'number' ? args.index : 0, ...count };
+  const alternative: CatalogAlternative = {
+    requested, equipment: kind, alternative: { catalogItemId: item.id, name: item.displayName },
+    ...(typeof args.reason === 'string' && args.reason.trim() ? { reason: args.reason.trim() } : {}),
+  };
+  const notice = catalogAlternativeNotice(alternative);
+  const prepared = await editProposal({ proposalId: project.id, ops: [op], title: `Usar ${item.displayName} en lugar de «${requested}»` }, ctx);
+  const withNotice = (payload: ToolPayload | undefined, applied: boolean): ToolPayload => ({
+    ...payload,
+    warnings: unique([notice, ...(payload?.warnings ?? [])]),
+    data: { catalogAlternative: alternative, ...(applied ? {} : { next: 'Espera la confirmación del usuario en la app (botón o «sí»): no la des por aplicada ni la repitas.' }) },
+  });
+  const data = prepared.data as ToolPayload | undefined;
+  if (!prepared.plan) return { ...prepared, data: data?.error ? data : withNotice(data, false) };
+  const plan = prepared.plan;
+  return {
+    ...prepared,
+    data: withNotice(data, false),
+    plan: { ...plan, execute: () => { const done = plan.execute(); return { ...done, data: withNotice(done.data as ToolPayload, true) }; } },
   };
 };
 
@@ -362,7 +429,7 @@ export function undoNeedsConfirmation(args: Record<string, unknown>): boolean {
 }
 
 /** Herramientas cuyos cambios se quedan DENTRO de una propuesta (F3b): su deshacer también. Lista blanca, no negra. */
-const PROPOSAL_SCOPED_TOOLS = new Set(['edit_proposal']);
+const PROPOSAL_SCOPED_TOOLS = new Set(['edit_proposal', 'suggest_equipment_alternative']);
 
 /**
  * ¿El deshacer se queda DENTRO de la propuesta (F3b)? Solo si TODOS los cambios que revierte los hizo una herramienta de
@@ -391,6 +458,8 @@ function undoOne(entry: AgentActivityEntry): { success: boolean; error?: string 
   if (editable && entry.editKey && s.activeProjectId === entry.targetId && s.undoHistory.activeId === entry.targetId && top?.coalesceKey === entry.editKey) {
     s.undo();
     useSimulationStore.setState((state) => ({ agentActivity: state.agentActivity.map((a) => (a.id === entry.id ? { ...a, status: 'undone' as const } : a)) }));
+    // Los precios genéricos que guardó ese cambio se anulan con él (por la actividad lo hace `undoEntry`).
+    for (const id of entry.undo?.priceObservationIds ?? []) store().voidPriceObservation(id);
     return { success: true };
   }
   return s.undoAgentActivity(entry.id);
@@ -462,6 +531,7 @@ export const APP_ASSISTANT_HANDLERS: Record<string, NativeHandler> = {
   extract_invoice: extractInvoice,
   size_system: sizeSystem,
   edit_proposal: editProposal,
+  suggest_equipment_alternative: suggestEquipmentAlternative,
   undo_change: undoChange,
   open_proposal: openProposal,
 };

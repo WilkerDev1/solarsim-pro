@@ -1,9 +1,23 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, Check, FileText, Paperclip, Sparkles, Square, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, Check, FileText, Mic, Paperclip, Sparkles, Square, X } from 'lucide-react';
+import { formatVoiceTime } from '../voice/wav';
 import { pastedFiles, pasteLooksLikeFilePaths } from '../clipboardPaste';
 import { createStopLatch, composerDropEffect, composerKeyAction, leavesContainer, shouldRefocusComposer, useAutoGrow } from '../chatUi';
 
 export interface ComposerAttachment { key: string; name: string; onRemove: () => void }
+
+/** Nota de voz del compositor: sin ella (función apagada o sin micrófono) no hay botón. */
+export interface ComposerVoice {
+  recording: boolean;
+  transcribing: boolean;
+  seconds: number;
+  maxSeconds: number;
+  /** Motivo por el que no se puede grabar ahora (sin clave…). */
+  disabledReason?: string;
+  onStart: () => void;
+  onStop: () => void;
+  onCancel: () => void;
+}
 
 interface ComposerProps {
   id: string;
@@ -29,6 +43,7 @@ interface ComposerProps {
   notices?: React.ReactNode;
   /** Recibe una función que abre el selector de archivos (para acciones fuera del compositor, como «Adjuntar factura»). */
   pickerRef?: React.MutableRefObject<(() => void) | null>;
+  voice?: ComposerVoice;
 }
 
 /** Compositor tipo chat: fichas de adjuntos dentro, área que crece, adjuntar como icono y enviar circular. */
@@ -128,6 +143,23 @@ export function ChatComposer(props: ComposerProps) {
           <button type="button" className="chat-icon-button" aria-label="Adjuntar archivos" title="Adjuntar PDF o imagen" disabled={props.attachDisabled} onClick={() => files.current?.click()}>
             <Paperclip size={18} />
           </button>
+          {props.voice && !props.voice.recording && (
+            <button type="button" className="chat-icon-button" aria-label="Grabar nota de voz" disabled={props.voice.transcribing || !!props.voice.disabledReason}
+              title={props.voice.disabledReason || 'Grabar nota de voz (se transcribe y queda en el mensaje)'} onClick={props.voice.onStart}>
+              <Mic size={18} />
+            </button>
+          )}
+          {props.voice?.recording && (
+            // Grabando: cronómetro, descartar y terminar. Terminar transcribe la nota; no detiene el turno del asistente.
+            <span className="chat-voice-recording" role="status" aria-live="off">
+              <i aria-hidden />
+              <span aria-label={`Grabando, ${Math.floor(props.voice.seconds)} segundos`}>{formatVoiceTime(props.voice.seconds)}</span>
+              <small aria-hidden>/ {formatVoiceTime(props.voice.maxSeconds)}</small>
+              <button type="button" className="chat-icon-button" aria-label="Descartar nota de voz" title="Descartar" onClick={props.voice.onCancel}><X size={16} /></button>
+              <button type="button" className="chat-voice-done" aria-label="Terminar y transcribir" title="Terminar y transcribir" onClick={props.voice.onStop}><Check size={16} strokeWidth={2.5} /></button>
+            </span>
+          )}
+          {props.voice?.transcribing && <span className="chat-voice-transcribing" role="status"><span className="chat-step-spinner" aria-hidden />Transcribiendo…</span>}
           <span className="chat-composer-hint" id={hintId}>
             {!props.busy && !props.canSend && props.disabledReason && <span className="sr-only">{props.disabledReason}</span>}
             {props.busy

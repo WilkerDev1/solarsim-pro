@@ -13,6 +13,14 @@ import { assistantPanelLayout, draggedAssistantWidth, type AssistantPanelLayout 
 import { assistantBadge, assistantPanelBlock } from '../panelState';
 import { useQuotationsFeature } from '../../application/quotationsFeature';
 import type { LlmClient } from '../../../services/llm/types';
+import { AssistantMenu } from './AssistantMenu';
+import { buildChatExport, chatExportFileName } from '../chatExport';
+import { listAssistantToolset } from '../../agentTools/appAssistant/toolset';
+import { buildSystemInstruction } from '../../agentTools/appAssistant/instructions';
+import { DEFAULT_GEMINI_MODEL } from '../../../services/llm/models';
+import { CLIENT_VERSION } from '../../../services/clientIdentity';
+import { useVoiceNote } from '../voice/useVoiceNote';
+import { VOICE_NOTE_LIMITS } from '../../../services/llm/transcription';
 import '../chat.css';
 import './assistantTurn.css';
 
@@ -25,6 +33,29 @@ import './assistantTurn.css';
 
 const PROJECT_SUGGESTIONS = ['Ponle baterías a esta propuesta', 'Resume esta propuesta y sus supuestos', '¿Por qué el ahorro del primer año es este?'];
 const GLOBAL_SUGGESTIONS = ['Crea una propuesta', 'Muestra mis propuestas más recientes', 'Busca baterías de litio en el inventario'];
+
+/** El Markdown de la conversación actual con su registro (exportación para depurar): lee la sesión y los Ajustes de ahora. */
+function currentChatExport(session: AssistantSession, project?: { client: { projectId?: string; name: string } }): string {
+  const s = useSimulationStore.getState();
+  const tools = listAssistantToolset();
+  return buildChatExport(session.getState().messages, {
+    exportedAt: new Date().toISOString(), appVersion: CLIENT_VERSION, model: s.geminiModel?.trim() || DEFAULT_GEMINI_MODEL,
+    ...(s.voiceInputEnabled !== false ? { transcriptionModel: s.transcriptionModel } : {}),
+    permissionProfile: s.agentPolicy.appAssistantProfile, view: s.activeView,
+    ...(project ? { proposal: `${project.client.projectId ?? ''} ${project.client.name}`.trim() } : {}),
+    systemInstruction: buildSystemInstruction('app-assistant', { tools }),
+    tools: tools.map((tool) => ({ name: tool.name, kind: tool.kind, title: tool.title })),
+  });
+}
+
+function downloadText(fileName: string, text: string) {
+  const url = URL.createObjectURL(new Blob([text], { type: 'text/markdown;charset=utf-8' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = fileName;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 
 const useSession = (session: AssistantSession) => useSyncExternalStore(session.subscribe, session.getState, session.getState);
 
@@ -99,7 +130,8 @@ function AssistantPanel({ projectId, belowToolbar, layout }: { projectId?: strin
   const session = assistantSession();
   const ai = useSession(session);
   const picker = useRef<(() => void) | null>(null);
-  const state = useSimulationStore(useShallow((s) => ({ projects: s.projects, isSettingsModalOpen: s.isSettingsModalOpen, isAIDatasheetModalOpen: s.isAIDatasheetModalOpen, isAIPriceCatalogModalOpen: s.isAIPriceCatalogModalOpen, isNewProjectModalOpen: s.isNewProjectModalOpen, activeConflict: s.activeConflict, isTrashActive: s.isTrashActive, openSettingsModal: s.openSettingsModal, geminiApiKey: s.geminiApiKey, agentActivity: s.agentActivity, pendingAgentActions: s.pendingAgentActions })));
+  const state = useSimulationStore(useShallow((s) => ({ projects: s.projects, isSettingsModalOpen: s.isSettingsModalOpen, isAIDatasheetModalOpen: s.isAIDatasheetModalOpen, isAIPriceCatalogModalOpen: s.isAIPriceCatalogModalOpen, isNewProjectModalOpen: s.isNewProjectModalOpen, activeConflict: s.activeConflict, isTrashActive: s.isTrashActive, openSettingsModal: s.openSettingsModal, geminiApiKey: s.geminiApiKey, agentActivity: s.agentActivity, pendingAgentActions: s.pendingAgentActions, voiceInputEnabled: s.voiceInputEnabled })));
+  const voice = useVoiceNote((audio) => void session.sendVoiceNote(audio));
   const log = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const open = ai.panelOpen;
@@ -177,6 +209,11 @@ function AssistantPanel({ projectId, belowToolbar, layout }: { projectId?: strin
               Asistente
               <small>{project ? `${project.client.projectId} · ${project.client.name}` : 'Propuestas e inventario'}</small>
             </h2>
+            <AssistantMenu
+              disabled={!ai.messages.length}
+              onExport={() => downloadText(chatExportFileName(new Date()), currentChatExport(session, project))}
+              onCopy={() => navigator.clipboard.writeText(currentChatExport(session, project))}
+            />
             <button className="assistant-icon" title="Configurar IA" aria-label="Configurar IA" onClick={openSettings}>
               <Settings size={16} />
             </button>
@@ -258,6 +295,11 @@ function AssistantPanel({ projectId, belowToolbar, layout }: { projectId?: strin
             onCancel={session.cancel}
             onPickFiles={(files) => void session.addFiles(files)}
             pickerRef={picker}
+            voice={state.voiceInputEnabled !== false && voice.supported ? {
+              recording: voice.recording, transcribing: ai.transcribing, seconds: voice.seconds, maxSeconds: VOICE_NOTE_LIMITS.maxSeconds,
+              disabledReason: state.geminiApiKey ? undefined : 'Configura Gemini en Ajustes de IA para usar notas de voz',
+              onStart: voice.start, onStop: voice.stop, onCancel: voice.cancel,
+            } : undefined}
             busy={ai.busy}
             canSend={composer.canSend}
             disabledReason={composer.disabledReason}
@@ -267,6 +309,7 @@ function AssistantPanel({ projectId, belowToolbar, layout }: { projectId?: strin
             notices={
               <>
                 {ai.composerError && <p role="alert" className="chat-notice" data-tone="error">{ai.composerError}</p>}
+                {voice.error && <p role="alert" className="chat-notice" data-tone="error">{voice.error}</p>}
                 {ai.loadingFiles > 0 && <p role="status" className="chat-notice">Leyendo archivos adjuntos…</p>}
                 {!state.geminiApiKey && (
                   <div className="chat-notice">
@@ -280,8 +323,8 @@ function AssistantPanel({ projectId, belowToolbar, layout }: { projectId?: strin
             }
             footer={
               <details className="proposal-note-details">
-                <summary>Contexto y privacidad</summary>Solo se consulta el espacio actual. Texto, archivos adjuntos y
-                resultados de las herramientas se envían a Google Gemini. Los cambios dentro de una propuesta se aplican al
+                <summary>Contexto y privacidad</summary>Solo se consulta el espacio actual. Texto, archivos adjuntos, notas de
+                voz y resultados de las herramientas se envían a Google Gemini. Los cambios dentro de una propuesta se aplican al
                 momento y se pueden deshacer; catálogo, estados, papelera y lo compartido piden confirmación (Ajustes →
                 Agentes e IA).
               </details>

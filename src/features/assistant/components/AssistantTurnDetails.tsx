@@ -13,6 +13,7 @@ export type { TurnDetailsLive } from '../panelState';
 import type { SessionAssistantMessage } from '../session/assistantSession';
 import { assistantToolLabel } from '../session/assistantSession';
 import { assistantValueLabel } from '../labels';
+import { recoveredToolCalls } from '../../agentTools/appAssistant/turnEvents';
 import { InfoTip } from '../../../components/simulator/params/ui/InfoTip';
 
 /** Valor legible para la lista de cambios (nunca JSON largo). */
@@ -73,9 +74,12 @@ function CreatedProposalCard({ card, status }: { card: CreatedProposalCardView; 
 
 /** Llamadas del turno en curso como pasos legibles (para «Pensando…»). */
 export function turnSteps(message: SessionAssistantMessage): string[] {
+  const recovered = new Set(recoveredToolCalls(message.turn));
   return message.turn.toolOrder.map((id) => {
     const call = message.turn.tools[id];
     const label = assistantToolLabel(call.name);
+    // Un fallo ya reintentado con éxito es un paso intermedio, no un fallo del turno.
+    if (recovered.has(id)) return `${label} (reintentado)`;
     return call.status === 'error' ? `${label} (falló)` : call.status === 'pending_confirmation' ? `${label} (espera confirmación)` : label;
   });
 }

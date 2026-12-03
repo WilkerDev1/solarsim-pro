@@ -272,8 +272,15 @@ export interface AISlice {
   /** false: the install follows DEFAULT_GEMINI_MODEL, including future default changes. */
   geminiModelChosenByUser: boolean;
 
+  /** Notas de voz del asistente (Ajustes → IA): se pueden grabar, con qué modelo se transcriben, idioma y envío directo. */
+  voiceInputEnabled: boolean;
+  transcriptionModel: string;
+  transcriptionLanguage: import('../services/llm/transcription').TranscriptionLanguage;
+  voiceAutoSend: boolean;
+
   setGeminiApiKey: (key: string) => void;
   setGeminiModel: (model: string) => void;
+  setVoiceSettings: (patch: Partial<import('../services/llm/transcription').VoiceSettings>) => void;
 }
 
 /** Pestaña del editor de cotización. */

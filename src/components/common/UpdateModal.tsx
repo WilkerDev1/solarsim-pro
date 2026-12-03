@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { ReleaseNotes } from '../../features/updates/releaseNotes';
 import { useSimulationStore } from '../../store/useSimulationStore';
 import { useShallow } from 'zustand/react/shallow';
 import { openExternalUrl } from '../../utils/openExternalUrl';
@@ -206,12 +207,12 @@ export const UpdateModal: React.FC = () => {
               {/* Release Notes */}
               {updateInfo.releaseNotes && (
                 <div
-                  className={`border rounded-xl p-3 max-h-32 overflow-y-auto space-y-1 bg-slate-50 border-slate-200 text-slate-700 dark:bg-[#141418] dark:border-[#2a2a36] dark:text-zinc-300`}
+                  className={`border rounded-xl p-3 max-h-56 overflow-y-auto space-y-1.5 bg-slate-50 border-slate-200 text-slate-700 dark:bg-[#141418] dark:border-[#2a2a36] dark:text-zinc-300`}
                 >
                   <span className={`font-bold text-[10px] uppercase text-slate-500 dark:text-zinc-400`}>
                     Novedades de la versión:
                   </span>
-                  <div className="text-[11px] whitespace-pre-line leading-relaxed">{updateInfo.releaseNotes}</div>
+                  <ReleaseNotes notes={updateInfo.releaseNotes} version={targetVer} />
                 </div>
               )}
 
