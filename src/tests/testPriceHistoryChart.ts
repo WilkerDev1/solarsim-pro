@@ -101,6 +101,12 @@ assert.deepEqual(buildPriceChart({ rows: historic, offers: [], filter: { types: 
   { time: t('2026-11-01T03:59:59.999Z'), generic: 100 },
 ]);
 
+// Con filtro de moneda no se sabe si un genérico en otra moneda lo sustituyó dentro del rango (G1 US$ sep, G2 RD$
+// oct): el registro se dibuja, pero no se inventa su escalón hasta el cierre.
+assert.deepEqual(buildPriceChart({ rows: historic, offers: [], filter: { types: ['generic'], currency: 'USD', from: '2026-09-01T04:00:00.000Z', to: '2026-11-01T03:59:59.999Z' }, now, currentGeneric: later }).points, [
+  { time: t('2026-09-05T12:00:00.000Z'), generic: 100 },
+]);
+
 // Rango futuro (empieza después de hoy): ni ofertas vigentes ni genérico en hoy.
 assert.deepEqual(buildPriceChart({ rows, offers, filter: { from: '2027-01-01T04:00:00.000Z', to: '2027-02-01T03:59:59.999Z' }, now, currentGeneric: G }).points, []);
 // Genérico vigente cotizado en RD$ (p. ej. aceptado desde una oferta en pesos): con «Cotizado en RD$» se extiende con

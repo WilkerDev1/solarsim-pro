@@ -175,7 +175,8 @@ export function buildPriceChart(input: {
   }
   // A range that ends before today and before the current generic was set: the generic in force at its end is the
   // last generic record inside the range (it was replaced later), so its step reaches the end of the range too.
-  if (filter.to && !reachesToday && allows('generic')) {
+  // Only without a currency filter: otherwise a generic quoted in another currency may have replaced it in the range.
+  if (filter.to && !reachesToday && allows('generic') && !filter.currency) {
     const toTime = Date.parse(filter.to);
     const currentSince = generic ? Date.parse(generic.observedAt) : Number.POSITIVE_INFINITY;
     if (currentSince > toTime) {
