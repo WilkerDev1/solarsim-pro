@@ -29,15 +29,15 @@ import {
   Tag,
   FileText,
 } from "lucide-react";
-import { EquipmentOffersEditor } from "./equipment/EquipmentOffersEditor";
-import { EquipmentAssetsEditor } from "./equipment/EquipmentAssetsEditor";
 import { CatalogEquipmentRow } from "./equipment/CatalogEquipmentRow";
-import { EquipmentEditorModal } from "./EquipmentEditorModal";
+import { AddEquipmentMenu } from "./equipment/AddEquipmentMenu";
+import { EquipmentEditorModal, type EditorSaveOverrides } from "./EquipmentEditorModal";
 import { normalizeBrandName } from "../../utils/equipmentBrandUtils";
 import { confirmAction } from "./confirmAction";
 import { GenericPriceSuggestion } from "./equipment/GenericPrice";
 import { newEquipmentItemId, savedEquipmentItemId } from "../../utils/equipmentIds";
-import { effectiveGenericPrice, genericSuggestionFor, priceFeatureActive, type GenericSuggestion } from "../../store/slices/equipmentPriceSlice";
+import { canPriceEquipment, effectiveGenericPrice, genericSuggestionFor, priceFeatureActive, type GenericSuggestion } from "../../store/slices/equipmentPriceSlice";
+import { readOnlyReason } from "../../features/equipmentPrices/offerForm";
 
 interface EquipmentManagerSettingsTabProps {
   isDark: boolean;
@@ -91,6 +91,7 @@ export const EquipmentManagerSettingsTab: React.FC<
   const [editingItem, setEditingItem] =
     useState<Partial<SolarEquipmentItem> | null>(null);
   const [isNewItem, setIsNewItem] = useState(false);
+  const canPriceGeneric = pricesActive && !!editingItem && canPriceEquipment(priceState, editingItem as SolarEquipmentItem);
 
   // Delete confirmation
   const editorRef = useRef<HTMLDivElement>(null);
@@ -101,7 +102,7 @@ export const EquipmentManagerSettingsTab: React.FC<
   useEffect(() => {
     if (!isEditorOpen && !itemToDelete) return;
     const previous = document.activeElement as HTMLElement | null;
-    editorRef.current?.querySelector<HTMLElement>("input, button")?.focus();
+    (editorRef.current?.querySelector<HTMLElement>("[data-autofocus]") ?? editorRef.current?.querySelector<HTMLElement>("input, button"))?.focus();
     const keyboard = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.preventDefault();
@@ -264,7 +265,7 @@ export const EquipmentManagerSettingsTab: React.FC<
     setIsEditorOpen(true);
   };
 
-  const handleSaveEditor = (e: React.FormEvent) => {
+  const handleSaveEditor = (e: React.FormEvent, overrides: EditorSaveOverrides = {}) => {
     e.preventDefault();
     if (assetBusy) return;
     if (
@@ -333,11 +334,13 @@ export const EquipmentManagerSettingsTab: React.FC<
       });
       return;
     }
-    if ((editingItem.supplierPrices || []).some(price => !price.supplierName.trim() || !Number.isFinite(price.priceUSD) || price.priceUSD < 0)) {
+    const supplierPrices = overrides.supplierPrices ?? editingItem.supplierPrices;
+    if ((supplierPrices || []).some(price => !price.supplierName.trim() || !Number.isFinite(price.priceUSD) || price.priceUSD < 0)) {
       setFeedbackMessage({ type: "error", text: "Completa el proveedor y un precio válido para cada oferta." }); return;
     }
     const itemToSave: SolarEquipmentItem = {
       ...editingItem,
+      ...(overrides.supplierPrices ? { supplierPrices: overrides.supplierPrices } : {}),
       // Nuevo: el prefijo sigue al tipo elegido en el editor; existente: el id no cambia.
       id: savedEquipmentItemId(editingItem.id, editingItem.type || "panel", isNewItem),
       type: editingItem.type || "panel",
@@ -449,8 +452,13 @@ export const EquipmentManagerSettingsTab: React.FC<
       });
       return;
     }
-    // Rule 1 (ADR 0006): offered once per save, for the lowest changed offer, after the save was verified.
-    setGenericSuggestion(genericSuggestionFor(useSimulationStore.getState(), recorded));
+    // Generic price typed in the editor (ADR 0006, manual): set only after the save was verified, and only if it changed.
+    const genericSet = overrides.genericPriceUSD != null && canPriceEquipment(useSimulationStore.getState(), stored)
+      ? useSimulationStore.getState().setGenericPrice(itemToSave.id, overrides.genericPriceUSD, 'manual')
+      : null;
+    // Rule 1 (ADR 0006): offered once per save, for the lowest changed offer, after the save was verified. A generic
+    // price the user just typed wins: no suggestion to replace it.
+    setGenericSuggestion(genericSet ? null : genericSuggestionFor(useSimulationStore.getState(), recorded));
     setIsEditorOpen(false);
     setEditingItem(null);
     setTimeout(() => setFeedbackMessage(null), 4000);
@@ -531,57 +539,36 @@ export const EquipmentManagerSettingsTab: React.FC<
           <p
             className={`mt-1 text-sm text-slate-600 dark:text-zinc-400`}
           >
-            {equipmentCatalog.length} modelos · {supplierCount} proveedores.
+            {equipmentCatalog.length} {equipmentCatalog.length === 1 ? "modelo" : "modelos"} · {supplierCount} {supplierCount === 1 ? "proveedor" : "proveedores"}.
             Especificaciones y ofertas usadas en tus propuestas.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <button
-            className={button}
-            onClick={openAIDatasheetModal}
-            disabled={!canEdit}
-          >
-            <FileText size={16} />
-            Importar ficha
-          </button>
-          <button
-            className={button}
-            onClick={openAIPriceCatalogModal}
-            disabled={!canEdit}
-          >
+          <button className={button} onClick={openAIPriceCatalogModal} disabled={!canEdit}>
             <DollarSign size={16} />
-            Importar precios
+            Importar lista de precios
           </button>
-          <button
-            className="inline-flex items-center gap-2 rounded-lg bg-emerald-700 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-800 focus-visible:ring-2 focus-visible:ring-emerald-500 disabled:opacity-50"
-            onClick={() =>
-              handleOpenAdd(
-                selectedTypeFilter === "all" ? "panel" : selectedTypeFilter,
-              )
-            }
+          <AddEquipmentMenu
             disabled={!canEdit}
-          >
-            <Plus size={16} />
-            Nuevo equipo
-          </button>
+            onManual={() => handleOpenAdd(selectedTypeFilter === "all" ? "panel" : selectedTypeFilter)}
+            onDatasheet={openAIDatasheetModal}
+          />
         </div>
       </header>
       <div
         className={`flex flex-wrap items-center justify-between gap-3 border-b pb-3 border-slate-200 dark:border-[#363b43]`}
       >
-        <div
-          className="flex gap-2"
-          role="group"
-          aria-label="Vista del catálogo"
-        >
+        <div className="flex gap-1" role="tablist" aria-label="Vista del catálogo">
           {(["equipment", "suppliers"] as const).map((mode) => (
             <button
               key={mode}
+              type="button"
+              role="tab"
+              aria-selected={viewMode === mode}
               onClick={() => setViewMode(mode)}
-              aria-pressed={viewMode === mode}
-              className={`${button} ${viewMode === mode ? (isDark ? "!bg-emerald-950 !text-emerald-200" : "!bg-emerald-50 !text-emerald-800") : ""}`}
+              className={`${button} ${viewMode === mode ? "!border-emerald-600 !bg-emerald-50 !text-emerald-800 dark:!border-emerald-400 dark:!bg-emerald-950 dark:!text-emerald-200" : ""}`}
             >
-              {mode === "equipment" ? "Equipos" : "Proveedores"}
+              {mode === "equipment" ? "Equipos" : "Proveedores"} <span className="rounded-full bg-slate-100 px-1.5 text-xs tabular-nums text-slate-600 dark:bg-zinc-800 dark:text-zinc-300">{mode === "equipment" ? equipmentCatalog.length : supplierCount}</span>
             </button>
           ))}
         </div>
@@ -692,7 +679,7 @@ export const EquipmentManagerSettingsTab: React.FC<
                     Nominal
                   </th>
                   <th scope="col" className="px-4 py-3 font-medium">
-                    Ofertas / USD
+                    Precio (US$)
                   </th>
                   <th scope="col" className="px-4 py-3 font-medium">
                     Acciones
@@ -770,6 +757,7 @@ export const EquipmentManagerSettingsTab: React.FC<
       {/* ========================================== */}
       {isEditorOpen && editingItem && (
         <EquipmentEditorModal
+          key={editingItem.id}
           isDark={isDark}
           canEdit={canEdit}
           isNewItem={isNewItem}
@@ -777,7 +765,9 @@ export const EquipmentManagerSettingsTab: React.FC<
           setEditingItem={setEditingItem}
           setIsEditorOpen={setIsEditorOpen}
           handleSaveEditor={handleSaveEditor}
-          genericPrice={pricesActive && !isNewItem ? genericFor(editingItem.id) : undefined}
+          genericPrice={!pricesActive || (isNewItem && !canPriceGeneric) ? undefined : isNewItem ? null : genericFor(editingItem.id)}
+          canPriceGeneric={canPriceGeneric}
+          readOnlyReason={readOnlyReason({ syncSettings, equipmentConflicts }, editingItem as SolarEquipmentItem)}
           feedbackMessage={feedbackMessage}
           allUniqueBrands={allUniqueBrands}
           equipmentCatalog={equipmentCatalog}

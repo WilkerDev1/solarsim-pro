@@ -1,5 +1,5 @@
-// Precio genérico de equipos en el catálogo (ADR 0006 §4–§5): sugerencia de la Regla 1, control de la cabecera del
-// modal de ofertas y etiqueta de solo lectura. Sin sesión (modo local) nada de esto se muestra.
+// Precio genérico de equipos en el catálogo (ADR 0006 §4–§5): sugerencia de la Regla 1 y tarjeta de la ventana de
+// precios. Sin sesión (modo local) nada de esto se muestra.
 import { useState } from 'react';
 import { X } from 'lucide-react';
 import { useSimulationStore } from '../../../store/useSimulationStore';
@@ -8,6 +8,7 @@ import { acceptGenericSuggestion, canPriceEquipment, effectiveGenericPrice, pric
 import type { SolarEquipmentItem } from '../../../types/equipment';
 import type { GenericPriceInfo } from '../../../../shared/equipmentPrices';
 import { confirmAction } from '../confirmAction';
+import { InfoTip } from '../../simulator/params/ui/InfoTip';
 
 import { formatGenericDate, formatGenericUSD } from './genericPriceFormat';
 export { formatGenericDate, formatGenericUSD };
@@ -54,10 +55,12 @@ export function GenericPriceSuggestion({ suggestion, onDismiss }: { suggestion: 
 }
 
 /**
- * Cabecera del modal de ofertas: «Genérico US$ X · fecha» con «Cambiar» (edición en línea, `manual`, > 0), «Quitar»
- * (anula el vigente tras confirmar) e «Historial» (vista del historial en el mismo cuerpo del modal, también LECTOR). Funciona también con equipos de referencia: el genérico no vive en el equipo.
+ * Tarjeta «Precio genérico» de la ventana de precios: siempre a la vista, con botones reales «Asignar precio genérico» /
+ * «Cambiar» (edición en la misma tarjeta, `manual`, > 0) y «Quitar» (anula el vigente tras confirmar). Se destaca en
+ * ámbar solo cuando es el precio que usan las propuestas (`active`). Funciona también con equipos de referencia: el
+ * genérico no vive en el equipo. Sin sesión no se muestra.
  */
-export function GenericPriceControl({ item, onHistory }: { item: SolarEquipmentItem; onHistory?: () => void }) {
+export function GenericPriceCard({ item, active: isActive }: { item: SolarEquipmentItem; active: boolean }) {
   const { active, generic } = useGenericPrice(item.id);
   const writable = useSimulationStore((s) => canPriceEquipment(s, item));
   const [draft, setDraft] = useState<string | null>(null);
@@ -65,7 +68,7 @@ export function GenericPriceControl({ item, onHistory }: { item: SolarEquipmentI
   if (!active) return null;
   const save = () => {
     const value = Number(draft);
-    if (!Number.isFinite(value) || value <= 0) {
+    if (!draft?.trim() || !Number.isFinite(value) || value <= 0) {
       setError('Escribe un precio mayor que cero.');
       return;
     }
@@ -86,42 +89,55 @@ export function GenericPriceControl({ item, onHistory }: { item: SolarEquipmentI
     });
     if (confirmed) useSimulationStore.getState().voidPriceObservation(generic.observationId);
   };
-  if (draft !== null)
-    return (
-      <form
-        className="offers-generic"
-        onSubmit={(event) => {
-          event.preventDefault();
-          save();
-        }}
-      >
-        <label>
-          Precio genérico (USD)
-          <input type="number" min="0.01" step="0.01" autoFocus value={draft} onChange={(event) => setDraft(event.target.value)} />
-        </label>
-        <button type="submit" className="supplier-button supplier-primary">Guardar</button>
-        <button type="button" className="supplier-button" onClick={() => { setDraft(null); setError(''); }}>Cancelar</button>
-        {error && <span role="alert">{error}</span>}
-      </form>
-    );
   return (
-    <p className="offers-generic" title="Precio de referencia sin proveedor: se usa cuando el equipo no tiene ofertas disponibles. Cambiarlo no modifica propuestas existentes.">
-      <span>{generic ? `Genérico ${formatGenericUSD(generic.priceUSD)} · ${formatGenericDate(generic.observedAt)}` : 'Sin precio genérico'}</span>
-      {writable && (
-        <button type="button" className="offers-link" onClick={() => setDraft(generic ? String(generic.priceUSD) : '')}>
-          {generic ? 'Cambiar' : 'Asignar'}
-        </button>
+    <section className="offers-generic-card" data-generic-card data-active={isActive ? 'true' : 'false'} aria-labelledby={`generic-${item.id}`}>
+      <div className="offers-generic-head">
+        <h3 id={`generic-${item.id}`}>
+          Precio genérico <InfoTip text="Precio de referencia sin proveedor. Se usa cuando el equipo no tiene ofertas disponibles. Cambiarlo no modifica propuestas existentes." label="Qué es el precio genérico" />
+        </h3>
+        {draft === null && (
+          <p className="offers-generic-value">
+            {generic ? (
+              <>
+                <strong>{formatGenericUSD(generic.priceUSD)}</strong> <span>desde el {formatGenericDate(generic.observedAt)}</span>
+              </>
+            ) : (
+              <span>Sin precio genérico</span>
+            )}
+          </p>
+        )}
+      </div>
+      {draft !== null ? (
+        <form
+          className="offers-generic-form"
+          noValidate
+          onSubmit={(event) => {
+            event.preventDefault();
+            save();
+          }}
+        >
+          <label>
+            <span>Precio genérico (US$)</span>
+            <input type="number" inputMode="decimal" min="0.01" step="0.01" autoFocus value={draft} aria-invalid={error ? true : undefined} onChange={(event) => setDraft(event.target.value)} />
+          </label>
+          <button type="submit" className="supplier-button supplier-primary">Guardar</button>
+          <button type="button" className="supplier-button" onClick={() => { setDraft(null); setError(''); }}>Cancelar</button>
+          {error && <span role="alert" className="offer-error">{error}</span>}
+        </form>
+      ) : (
+        writable && (
+          <div className="offers-generic-actions">
+            <button type="button" className="supplier-button" onClick={() => setDraft(generic ? String(generic.priceUSD) : '')}>
+              {generic ? 'Cambiar' : 'Asignar precio genérico'}
+            </button>
+            {generic && (
+              <button type="button" className="supplier-button supplier-quiet" onClick={() => void remove()}>
+                Quitar
+              </button>
+            )}
+          </div>
+        )
       )}
-      {writable && generic && (
-        <button type="button" className="offers-link" onClick={() => void remove()}>
-          Quitar
-        </button>
-      )}
-      {onHistory && (
-        <button type="button" className="offers-link" onClick={onHistory}>
-          Historial
-        </button>
-      )}
-    </p>
+    </section>
   );
 }

@@ -334,7 +334,7 @@ export function PriceHistoryContent({ rows: allRows, currentId: currentIdProp, s
 }
 
 /** Contenedor: carga bajo demanda, fusión con lo pendiente y anulación con confirmación (solo escritores). */
-export function PriceHistoryView({ item, onBack }: { item: SolarEquipmentItem; onBack: () => void }) {
+export function PriceHistoryView({ item, onBack }: { item: SolarEquipmentItem; onBack?: () => void }) {
   const { active, serverUrl, authToken, pricePending, genericPrices, syncSettings, projects, dark, canVoid } = useSimulationStore(
     useShallow((s) => ({
       active: priceFeatureActive(s), serverUrl: s.syncSettings.serverUrl, authToken: s.syncSettings.authToken, pricePending: s.pricePending, genericPrices: s.genericPrices,
@@ -453,11 +453,13 @@ export function PriceHistoryView({ item, onBack }: { item: SolarEquipmentItem; o
   const supplierOptions = historySupplierOptions(serverSuppliers, rows, offers);
   return (
     <section aria-labelledby="price-history-title">
-      <button type="button" className="offers-back" onClick={onBack}>
-        <ArrowLeft size={15} />
-        Volver a ofertas
-      </button>
-      <h3 id="price-history-title">Historial de precios</h3>
+      {onBack && (
+        <button type="button" className="offers-back" onClick={onBack}>
+          <ArrowLeft size={15} />
+          Volver a ofertas
+        </button>
+      )}
+      <h3 id="price-history-title" className={onBack ? undefined : 'sr-only'}>Historial de precios</h3>
       <PriceHistoryFilters value={filterState} supplierOptions={supplierOptions} onChange={setFilterState} />
       <PriceHistoryContent
         filter={filter} offers={offers} currentGeneric={currentGeneric} suppliers={serverSuppliers}

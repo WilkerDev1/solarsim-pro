@@ -7,8 +7,51 @@ import { useShallow } from 'zustand/react/shallow';
 import { fetchEquipmentAsset, uploadEquipmentAsset } from '../../../services/equipmentAssetService';
 import { seedEquipmentAssetBlob } from '../../../features/equipmentPreview/equipmentPreviewLoader';
 import { datasheetDisplayName, datasheetFileName } from '../../../utils/proposalDatasheets';
+import { InfoTip } from '../../simulator/params/ui/InfoTip';
 
-export function EquipmentAssetsEditor({ item, onChange, disabled, dark, onBusy }: { item: Partial<SolarEquipmentItem>; onChange: (patch: Partial<SolarEquipmentItem>) => void; disabled: boolean; dark: boolean; onBusy: (busy: boolean) => void }) {
+const MAX_IMAGES = 6;
+
+/** Resumen para el plegable cerrado: «Ficha técnica · 2 imágenes», «1 imagen» o «Sin archivos». */
+export function assetsSummary(item: Pick<Partial<SolarEquipmentItem>, 'datasheetAssetId' | 'imageAssetIds'>): string {
+  const images = item.imageAssetIds?.length ?? 0;
+  const parts = [item.datasheetAssetId ? 'Ficha técnica' : '', images ? `${images} ${images === 1 ? 'imagen' : 'imágenes'}` : ''].filter(Boolean);
+  return parts.length ? parts.join(' · ') : 'Sin archivos';
+}
+
+/**
+ * Selector de archivo en español: botón propio «Elegir archivo…» y el nombre elegido o «Ningún archivo». El input nativo
+ * (con su texto en inglés) queda oculto y fuera del orden de tabulación; el botón lo abre.
+ */
+function FilePicker({ label, accept, disabled, current, onFile, hint }: { label: string; accept: string; disabled: boolean; current: React.ReactNode; onFile: (file: File | undefined) => void; hint?: string }) {
+  const input = useRef<HTMLInputElement>(null);
+  const labelId = React.useId();
+  return (
+    <div className="grid gap-1.5">
+      <span id={labelId} className="flex items-center gap-1 text-[13px] font-semibold">
+        {label}
+        {hint && <InfoTip text={hint} label={`Sobre ${label.toLowerCase()}`} />}
+      </span>
+      <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5">
+        <button type="button" className="supplier-button !min-h-[34px] !py-1" aria-describedby={labelId} disabled={disabled} onClick={() => input.current?.click()}>
+          Elegir archivo…
+        </button>
+        <span className="min-w-0 text-[13px] text-[color:var(--sp-muted)] [overflow-wrap:anywhere]">{current}</span>
+      </div>
+      <input
+        ref={input}
+        type="file"
+        accept={accept}
+        className="sr-only"
+        tabIndex={-1}
+        aria-hidden="true"
+        disabled={disabled}
+        onChange={(event) => { onFile(event.target.files?.[0]); event.target.value = ''; }}
+      />
+    </div>
+  );
+}
+
+export function EquipmentAssetsEditor({ item, onChange, disabled, onBusy }: { item: Partial<SolarEquipmentItem>; onChange: (patch: Partial<SolarEquipmentItem>) => void; disabled: boolean; onBusy: (busy: boolean) => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const controller = useRef<AbortController | null>(null);
@@ -42,14 +85,52 @@ export function EquipmentAssetsEditor({ item, onChange, disabled, dark, onBusy }
     if (!valid()) return;
     const url = URL.createObjectURL(blob); const link = document.createElement('a'); link.href = url; link.download = name; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
   });
-  const control = `w-full rounded-lg border p-2 text-sm ${dark ? 'border-zinc-700 bg-zinc-900' : 'border-slate-300 bg-white'}`;
-  return <section className={`space-y-3 rounded-xl border p-4 ${dark ? 'border-zinc-700' : 'border-slate-200'}`}>
-    <h5 className="font-semibold">Ficha técnica e imágenes</h5><p className={`text-xs ${dark ? "text-zinc-400" : "text-slate-500"}`}>Una ficha por modelo y hasta seis imágenes. El servidor reutiliza archivos idénticos de tu organización; reemplazar la ficha solo cambia este modelo.</p>
-    {!current.syncSettings.currentUser && <p className="text-sm text-amber-700">El catálogo local puede editarse sin conexión. Los adjuntos requieren iniciar sesión en el servidor.</p>}
-    <label className="block text-xs">{item.datasheetAssetId ? 'Reemplazar ficha técnica' : 'Adjuntar ficha técnica'}<input disabled={disabled || busy || !current.syncSettings.currentUser} type="file" accept="application/pdf,image/jpeg,image/png,image/webp" className={control} onChange={e => { upload(e.target.files?.[0], 'datasheet'); e.target.value = ''; }}/></label>
-    {item.datasheetAssetId && <div className="flex justify-between gap-3 text-sm"><button type="button" disabled={busy} className={`underline ${dark ? 'text-emerald-300' : 'text-emerald-700'}`} onClick={() => download(item.datasheetAssetId!, datasheetDisplayName({ displayName: item.displayName || '', datasheetName: item.datasheetName }))}>{datasheetDisplayName({ displayName: item.displayName || '', datasheetName: item.datasheetName })}</button><button type="button" disabled={disabled || busy} onClick={() => onChange({ datasheetAssetId: undefined, datasheetName: undefined })}>Desvincular</button></div>}
-    <label className="block text-xs">Imagen del equipo ({item.imageAssetIds?.length || 0}/6)<input disabled={disabled || busy || !current.syncSettings.currentUser || (item.imageAssetIds?.length || 0) >= 6} type="file" accept="image/jpeg,image/png,image/webp" className={control} onChange={e => { upload(e.target.files?.[0], 'image'); e.target.value = ''; }}/></label>
-    {(item.imageAssetIds || []).map((id, index) => <div key={id} className="flex items-center justify-between gap-3 text-sm"><EquipmentImagePreview id={id} name={item.imageNames?.[index] || `Imagen ${index + 1}`}/><button type="button" disabled={busy} className={`underline ${dark ? 'text-emerald-300' : 'text-emerald-700'}`} onClick={() => download(id, item.imageNames?.[index] || 'imagen')}>{item.imageNames?.[index] || `Imagen ${index + 1}`}</button><button type="button" disabled={disabled || busy} onClick={() => onChange({ imageAssetIds: item.imageAssetIds?.filter((_, i) => i !== index), imageNames: item.imageNames?.filter((_, i) => i !== index) })}>Desvincular</button></div>)}
-    {busy && <p role="status" className="text-sm">Procesando archivo…</p>}{error && <p role="alert" className="text-sm text-rose-600">{error}</p>}
-  </section>;
+  const signedIn = !!current.syncSettings.currentUser;
+  const images = item.imageAssetIds || [];
+  const datasheetName = datasheetDisplayName({ displayName: item.displayName || '', datasheetName: item.datasheetName });
+  const link = 'text-left text-[13px] font-medium text-[color:var(--sp-green)] underline underline-offset-2 [overflow-wrap:anywhere] disabled:opacity-50';
+  const unlink = 'supplier-button !min-h-[30px] !px-2.5 !py-0.5 shrink-0';
+  const signInHint = signedIn ? undefined : 'Los adjuntos se guardan en el servidor: inicia sesión para subirlos o abrirlos. El resto del equipo puede editarse sin conexión.';
+  return (
+    <div className="space-y-4" data-equipment-assets>
+      <p className="text-[13px]">Una ficha por modelo y hasta seis imágenes. Los archivos idénticos de tu organización se reutilizan.</p>
+      <FilePicker
+        label={item.datasheetAssetId ? 'Ficha técnica (reemplazar)' : 'Ficha técnica'}
+        accept="application/pdf,image/jpeg,image/png,image/webp"
+        disabled={disabled || busy || !signedIn}
+        hint={signInHint ?? 'PDF o imagen. Reemplazar la ficha solo cambia este modelo.'}
+        onFile={(file) => upload(file, 'datasheet')}
+        current={item.datasheetAssetId ? (
+          <span className="inline-flex flex-wrap items-center gap-2">
+            <button type="button" disabled={busy} className={link} onClick={() => download(item.datasheetAssetId!, datasheetName)}>{datasheetName}</button>
+            {!disabled && <button type="button" disabled={busy} className={unlink} onClick={() => onChange({ datasheetAssetId: undefined, datasheetName: undefined })}>Desvincular</button>}
+          </span>
+        ) : 'Ningún archivo'}
+      />
+      <FilePicker
+        label={`Imágenes del equipo (${images.length}/${MAX_IMAGES})`}
+        accept="image/jpeg,image/png,image/webp"
+        disabled={disabled || busy || !signedIn || images.length >= MAX_IMAGES}
+        hint={signInHint ?? 'JPG, PNG o WebP. Se agregan de una en una.'}
+        onFile={(file) => upload(file, 'image')}
+        current={images.length ? `${images.length} ${images.length === 1 ? 'imagen' : 'imágenes'}` : 'Ningún archivo'}
+      />
+      {images.length > 0 && (
+        <ul className="space-y-2">
+          {images.map((id, index) => {
+            const name = item.imageNames?.[index] || `Imagen ${index + 1}`;
+            return (
+              <li key={id} className="flex items-center gap-3">
+                <EquipmentImagePreview id={id} name={name} />
+                <button type="button" disabled={busy} className={`min-w-0 flex-1 ${link}`} onClick={() => download(id, item.imageNames?.[index] || 'imagen')}>{name}</button>
+                {!disabled && <button type="button" disabled={busy} className={unlink} aria-label={`Desvincular ${name}`} onClick={() => onChange({ imageAssetIds: item.imageAssetIds?.filter((_, i) => i !== index), imageNames: item.imageNames?.filter((_, i) => i !== index) })}>Desvincular</button>}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {busy && <p role="status" className="text-[13px]">Procesando archivo…</p>}
+      {error && <p role="alert" className="text-[13px] !text-[color:var(--sp-danger)]">{error}</p>}
+    </div>
+  );
 }

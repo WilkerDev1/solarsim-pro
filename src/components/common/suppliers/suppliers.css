@@ -259,10 +259,8 @@
 .supplier-heading-actions {
   display: flex;
   align-items: center;
-  gap: 4px;
-}
-.supplier-heading-actions .supplier-primary {
-  margin-left: 4px;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 .supplier-filters {
   display: grid;
@@ -271,8 +269,7 @@
   margin-bottom: 16px;
 }
 .suppliers-workspace select,
-.supplier-form input,
-.supplier-offer-details input {
+.supplier-form .supplier-name-field input {
   border: 1px solid var(--sp-line);
   background: var(--sp-bg);
   color: var(--sp-text);
@@ -385,41 +382,6 @@
 .suppliers-workspace .supplier-stock-in_stock {
   color: var(--sp-green);
 }
-.supplier-price {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-}
-.supplier-price label {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  border: 1px solid var(--sp-line);
-  border-radius: 8px;
-  background: var(--sp-bg);
-  padding-left: 8px;
-  min-height: 38px;
-  color: var(--sp-muted);
-}
-.supplier-price input {
-  width: 92px;
-  padding: 8px 4px;
-  background: transparent;
-  border: 0;
-  color: var(--sp-text);
-  font-variant-numeric: tabular-nums;
-  font-size: 13px;
-}
-.supplier-pending,
-.supplier-original {
-  display: block;
-  margin-top: 4px;
-  font-size: 11px;
-  color: var(--sp-muted);
-}
-.supplier-pending {
-  color: var(--sp-green);
-}
 .supplier-date {
   color: var(--sp-muted);
   font-size: 12px;
@@ -427,25 +389,173 @@
 }
 .supplier-row-actions {
   display: flex;
-  gap: 0;
+  align-items: center;
+  gap: 2px;
+  justify-content: flex-end;
 }
-.supplier-offer-details {
-  display: grid;
-  grid-template-columns: 1fr 2fr;
-  gap: 12px;
+/* Cabecera del proveedor: título, recuento y acciones secundarias como enlaces discretos. */
+.supplier-title {
+  min-width: 0;
+}
+.supplier-title-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-top: 6px;
+}
+.supplier-text-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 30px;
+  padding: 4px 6px;
+  margin-left: -6px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--sp-muted);
+  font-size: 12px !important;
+  font-weight: 550 !important;
+  white-space: nowrap;
+}
+.supplier-row-actions .supplier-text-button {
+  margin-left: 0;
+  padding: 4px 8px;
+  color: var(--sp-text);
+}
+.supplier-text-button:hover:not(:disabled) {
+  background: var(--sp-active);
+  color: var(--sp-green);
+}
+.supplier-text-button.supplier-danger {
+  color: var(--sp-danger);
+}
+.supplier-text-button.supplier-danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--sp-danger) 12%, transparent);
+  color: var(--sp-danger);
+}
+.supplier-text-button[aria-expanded="true"] {
+  background: var(--sp-active);
+  color: var(--sp-green);
+}
+.supplier-readonly {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--sp-muted);
+  margin-right: 6px;
+}
+/* Precio: texto-botón; clic o Enter lo convierte en un campo (Enter guarda, Esc cancela). */
+.supplier-price-cell {
+  white-space: nowrap;
+  min-width: 150px;
+}
+.supplier-price-button,
+.supplier-price-text {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 34px;
+  padding: 4px 8px;
+  margin-left: -8px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 550;
+  color: var(--sp-text);
+}
+.supplier-price-button {
+  border: 1px dashed transparent;
+  border-radius: 6px;
+  background: none;
+  cursor: text !important;
+  text-decoration: underline dotted var(--sp-muted);
+  text-underline-offset: 4px;
+}
+.supplier-price-button:hover {
+  border-color: var(--sp-line);
+  background: var(--sp-subtle);
+}
+.supplier-price-edit label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid var(--sp-green);
+  border-radius: 8px;
+  background: var(--sp-bg);
+  padding-left: 8px;
+  min-height: 34px;
+  color: var(--sp-muted);
+  font-size: 12px;
+}
+.supplier-price-edit label[data-invalid] {
+  border-color: var(--sp-danger);
+}
+.supplier-price-edit input {
+  width: 96px;
+  padding: 6px 6px 6px 2px;
+  background: transparent;
+  border: 0;
+  color: var(--sp-text);
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+}
+.supplier-price-edit input:focus-visible {
+  outline: 0;
+}
+.supplier-price-edit label:focus-within {
+  outline: 2px solid var(--sp-green);
+  outline-offset: 1px;
+}
+.supplier-price-hint,
+.supplier-price-error {
+  display: block;
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--sp-muted);
+  white-space: normal;
+  max-width: 190px;
+}
+.supplier-price-error {
+  color: var(--sp-danger);
+}
+/* Formulario completo de una oferta, debajo de su fila. */
+.supplier-table tr[data-editing] td {
+  border-bottom-color: transparent;
+}
+.supplier-table .supplier-edit-row td {
   background: var(--sp-subtle);
   padding: 16px;
 }
-.supplier-offer-details label,
-.supplier-form label {
-  display: grid;
-  gap: 6px;
+.supplier-editor-title {
   font-size: 13px;
-  font-weight: 550;
 }
-.supplier-offer-details p {
-  grid-column: 1 / -1;
-  font-size: 12px;
+.supplier-editor-title strong {
+  color: var(--sp-text);
+  font-weight: 600;
+}
+/* Selector de equipo buscable (sustituye al campo Proveedor en el formulario de oferta). */
+.supplier-picker-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+  gap: 8px;
+}
+.supplier-picker select {
+  width: 100%;
+}
+.supplier-picker .supplier-search {
+  min-height: 38px;
+}
+.supplier-picker .supplier-search input {
+  font-size: 13px;
+  font-weight: 400;
+  min-height: 0;
+  border: 0;
+  padding: 8px 0;
+}
+/* Field values inside the shared offer form keep a regular weight (the label is semibold). */
+.suppliers-workspace .offer-field :is(input, select, textarea) {
+  font-size: 14px;
+  font-weight: 400;
 }
 .supplier-form {
   padding: 20px 0;
@@ -460,17 +570,16 @@
   gap: 12px;
   margin-bottom: 12px;
 }
-.supplier-form > p {
-  font-size: 13px;
-  margin-bottom: 16px;
+.supplier-form .supplier-name-field {
+  margin-bottom: 14px;
+  max-width: 420px;
 }
-.supplier-form-fields {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 16px;
+.supplier-form-note {
+  font-size: 12px;
+  margin-top: 12px;
 }
-.supplier-field-wide {
-  grid-column: 1 / -1;
+.supplier-offer-editor .supplier-form-actions {
+  margin-top: 16px;
 }
 .supplier-form-actions {
   display: flex;
@@ -478,25 +587,24 @@
   gap: 8px;
   margin-top: 20px;
 }
+.supplier-notices {
+  display: grid;
+  gap: 6px;
+  margin: -8px 0 12px;
+}
 .supplier-feedback {
   display: flex;
-  justify-content: space-between;
   align-items: center;
-  gap: 12px;
-  border-radius: 8px;
-  background: var(--sp-active);
-  color: var(--sp-green);
-  padding: 10px 14px;
-  margin-bottom: 16px;
-  font-size: 13px;
+  gap: 6px;
+  color: var(--sp-muted);
+  font-size: 12px;
 }
-.supplier-error {
-  background: #fff0f0;
-  color: #ad2435;
+.supplier-feedback .supplier-icon {
+  min-width: 26px;
+  height: 26px;
 }
-[data-theme="dark"] .supplier-error {
-  background: #401e25;
-  color: #ffc0c9;
+.supplier-feedback.supplier-error {
+  color: var(--sp-danger);
 }
 .supplier-empty {
   display: flex;
@@ -571,8 +679,7 @@
   .supplier-create {
     width: auto;
   }
-  .supplier-form-fields,
-  .supplier-offer-details {
+  .supplier-picker-controls {
     grid-template-columns: 1fr;
   }
   .supplier-filters {

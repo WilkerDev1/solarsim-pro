@@ -4,6 +4,7 @@ import { EquipmentManagerSettingsTab } from "../../../src/components/common/Equi
 import { SupplierPricesDetailModal } from "../../../src/components/common/SupplierPricesDetailModal";
 import { AIDatasheetScannerModal } from "../../../src/components/common/AIDatasheetScannerModal";
 import { useSimulationStore } from "../../../src/store/useSimulationStore";
+import { ConfirmDialog } from "../../../src/components/common/ConfirmDialog";
 import "../../../src/index.css";
 import { matchesPriceHistoryFilter, parsePriceHistoryFilter } from "../../../shared/priceHistoryFilter";
 const params = new URLSearchParams(location.search);
@@ -146,7 +147,7 @@ useSimulationStore.setState({
             : []),
         ],
       }))
-    : [{...item,supplierPrices:params.has("emptyOffers")?[]:withHistory?historyOffers:item.supplierPrices,...assetPatch(0)}],
+    : [{...item,supplierPrices:params.has("emptyOffers")?[]:withHistory||params.has("withPeso")?historyOffers:item.supplierPrices,...assetPatch(0)}],
   ...(withHistory ? { genericPrices: { "qa-panel": { priceUSD: historyGeneric.priceUSD as number, observedAt: historyGeneric.observedAt, observationId: historyGeneric.id } } } : {}),
   projects: [],
   sidebarTheme: dark ? "dark" : "light",
@@ -245,7 +246,7 @@ createRoot(document.getElementById("root")!).render(
     className={`min-h-screen p-6 ${dark ? "bg-[#141619] text-zinc-100" : "bg-slate-50 text-slate-900"}`}
   >
     <EquipmentManagerSettingsTab isDark={dark} />
-    <SupplierPricesDetailModal/><AIDatasheetScannerModal />
+    <SupplierPricesDetailModal/><AIDatasheetScannerModal /><ConfirmDialog />
   </div>,
 );
 /**
@@ -253,7 +254,38 @@ createRoot(document.getElementById("root")!).render(
  * the real controls: `period=6m`, `from=2026-01-01&to=2026-06-30` (custom), `type=supplier|generic`,
  * `currency=USD|DOP`, `supplier=<name>` (repeatable).
  */
-if (withHistory && params.has("open")) {
+/**
+ * `?tab=suppliers`: opens the Proveedores view. `?open=offers` (any data set): opens the price modal of the first item
+ * and stops there. `?newItem`: opens the new-equipment flow.
+ */
+const clickText = async (text: string) => {
+  for (let i = 0; i < 100; i++) {
+    const button = [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === text || (b.getAttribute("role") === "tab" && b.textContent?.trim().startsWith(text)));
+    if (button) return button.click();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+};
+if (params.get("tab") === "suppliers") void clickText("Proveedores");
+if (params.has("newItem") || params.has("addMenu"))
+  void clickText("Agregar equipo").then(async () => {
+    if (!params.has("newItem")) return;
+    for (let i = 0; i < 100; i++) {
+      const manual = document.querySelector<HTMLButtonElement>('[role="menuitem"]');
+      if (manual) return manual.click();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  });
+/** `?editItem`: opens the equipment editor on the first item (`&withPeso` adds an offer quoted in RD$). */
+if (params.has("editItem")) void clickText(params.has("reader") ? "Consultar" : "Editar");
+/** `&expand`: opens the editor's collapsible sections (`&addOffer` also opens a new offer form). */
+if (params.has("expand"))
+  void (async () => {
+    for (let i = 0; i < 100 && !document.querySelector("#equipment-editor-form summary"); i++) await new Promise((resolve) => setTimeout(resolve, 50));
+    document.querySelectorAll<HTMLElement>("#equipment-editor-form summary").forEach((summary) => summary.click());
+    if (params.has("addOffer")) setTimeout(() => void clickText("Agregar oferta"), 100);
+  })();
+if (params.get("open") === "offers") useSimulationStore.getState().openSupplierPriceModal(useSimulationStore.getState().equipmentCatalog[0]);
+if (withHistory && params.has("open") && params.get("open") !== "offers") {
   const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
   const until = async <T,>(find: () => T | null | undefined) => {
     for (let i = 0; i < 100; i++) {
