@@ -87,6 +87,9 @@ assert.equal(data.stats.byCalendarMonth[2].avg, null, 'empty months stay empty')
 assert.equal(data.stats.firstObservedAt, '2026-07-10T12:00:00.000Z');
 assert.equal(data.hasMore, true);
 
+// Resumen por proveedor: registros vivos con proveedor (no propuestas ni genéricos).
+assert.deepEqual(data.bySupplier, [{ supplierName: 'Dist QA', count: 1, minUSD: 100, maxUSD: 100, latestUSD: 100, latestObservedAt: '2026-07-10T12:00:00.000Z' }]);
+
 // Equipo fuera del espacio: rechazado sin consultar el servidor.
 const before = requests.length;
 const missing = await call({ equipmentId: 'otro' });

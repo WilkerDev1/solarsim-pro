@@ -903,3 +903,98 @@ test("precios: get_price_history lee el historial y genericPriceUSD va aparte de
   ).body.result.structuredContent;
   assert.equal(unsupported.code, "unsupported");
 });
+
+test("precios: get_price_history devuelve los proveedores del historial y un resumen por proveedor", async () => {
+  const id = (n: number) =>
+    `po-00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+  const record = (n: number, extra: Record<string, unknown>) => ({
+    id: id(n),
+    seq: n,
+    equipmentId: "eq-1",
+    kind: "observation",
+    source: "supplier_offer",
+    originalCurrency: "USD",
+    createdByName: "Ana",
+    ...extra,
+  });
+  const { fetchImpl, seen } = fakeApi(
+    {
+      "GET /api/equipment": () => [
+        200,
+        {
+          items: [
+            {
+              id: "eq-1",
+              type: "panel",
+              brand: "QA",
+              displayName: "Panel QA",
+              modelSeries: "Q",
+            },
+          ],
+          deletedIds: [],
+        },
+      ],
+      "GET /api/equipment-prices/generic": () => [200, { prices: {} }],
+      "GET /api/equipment-prices": () => [
+        200,
+        {
+          success: true,
+          nextBefore: null,
+          suppliers: ["Dist A", "Dist B"],
+          observations: [
+            record(3, {
+              priceUSD: 98,
+              supplierName: "Dist B",
+              originalPrice: 98,
+              observedAt: "2026-07-01T12:00:00.000Z",
+            }),
+            record(2, {
+              priceUSD: 105,
+              supplierName: "dist a",
+              observedAt: "2026-06-01T12:00:00.000Z",
+            }),
+            record(1, {
+              priceUSD: 100,
+              supplierName: "Dist A",
+              observedAt: "2026-01-15T12:00:00.000Z",
+            }),
+          ],
+        },
+      ],
+    },
+    { scope: "read", role: "LECTOR", userName: "Lia" },
+  );
+  const app = createMcpApp({ config, fetch: fetchImpl });
+  const result = await rpc(
+    app,
+    call(1, "get_price_history", { equipmentId: "eq-1", limit: 5 }),
+  );
+  assert.equal(result.body.result.structuredContent.status, "ok");
+  // Same request as always: the frozen tool takes no filters.
+  assert.ok(
+    seen.some(
+      (s) => s.url === "/api/equipment-prices?equipmentId=eq-1&limit=5",
+    ),
+  );
+  const data = result.body.result.structuredContent.data;
+  assert.deepEqual(data.suppliers, ["Dist A", "Dist B"]);
+  // One entry per supplier (normalized name): count, min, max and the latest price, over live records of the page.
+  assert.deepEqual(data.bySupplier, [
+    {
+      supplierName: "dist a",
+      count: 2,
+      minUSD: 100,
+      maxUSD: 105,
+      latestUSD: 105,
+      latestObservedAt: "2026-06-01T12:00:00.000Z",
+    },
+    {
+      supplierName: "Dist B",
+      count: 1,
+      minUSD: 98,
+      maxUSD: 98,
+      latestUSD: 98,
+      latestObservedAt: "2026-07-01T12:00:00.000Z",
+    },
+  ]);
+});

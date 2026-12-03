@@ -1,11 +1,59 @@
-import React from "react";
-import { SolarEquipmentItem } from "../../types/equipment";
-import { Sun, Cpu, BatteryCharging, Edit2, Check, X } from "lucide-react";
+import React, { useId, useMemo, useState } from "react";
+import type { EquipmentSupplierPrice, EquipmentType, SolarEquipmentItem } from "../../types/equipment";
+import { Sun, Cpu, BatteryCharging, X, ChevronRight } from "lucide-react";
 import { DEFAULT_BATTERY_EFFICIENCY_PCT } from "../../../shared/projectDefaults";
-import { EquipmentOffersEditor } from "./equipment/EquipmentOffersEditor";
-import { EquipmentAssetsEditor } from "./equipment/EquipmentAssetsEditor";
-import { formatGenericDate, formatGenericUSD } from "./equipment/GenericPrice";
+import { assumptionFields } from "../../../shared/assumptions";
 import type { GenericPriceInfo } from "../../../shared/equipmentPrices";
+import { useSimulationStore } from "../../store/useSimulationStore";
+import { suggestedEquipmentName } from "../../features/equipmentPrices/offerForm";
+import { EquipmentOffersEditor, offersSummary, resolvePendingOffer, type OfferEditing } from "./equipment/EquipmentOffersEditor";
+import { EquipmentAssetsEditor, assetsSummary } from "./equipment/EquipmentAssetsEditor";
+import { formatGenericDate, formatGenericUSD } from "./equipment/genericPriceFormat";
+import { InfoTip } from "../simulator/params/ui/InfoTip";
+import "./suppliers/suppliers.css";
+
+/** Lo que el editor resuelve al confirmar y el guardado del catálogo aplica sobre `editingItem`. */
+export interface EditorSaveOverrides {
+  /** Ofertas con el borrador abierto ya incluido (si era válido). */
+  supplierPrices?: EquipmentSupplierPrice[];
+  /** Precio genérico a fijar con `setGenericPrice(…, 'manual')`; `null` = no cambia. */
+  genericPriceUSD?: number | null;
+}
+
+type Draft = Partial<SolarEquipmentItem>;
+const suggestionFor = (item: Draft) =>
+  suggestedEquipmentName({ type: item.type ?? "panel", brand: item.brand, modelSeries: item.modelSeries, powerW: item.powerW, powerKW: item.powerKW, capacityKWh: item.capacityKWh });
+
+/** El nombre sigue la sugerencia mientras esté vacío o sea exactamente la sugerencia (no se editó a mano). */
+export function nameFollowsSuggestion(item: Draft): boolean {
+  const name = item.displayName?.trim() ?? "";
+  return !name || name === suggestionFor(item);
+}
+
+/** Aplica un cambio del formulario; si el nombre seguía la sugerencia, se recalcula en vivo. */
+export function patchEquipmentDraft(previous: Draft, patch: Draft): Draft {
+  const next = { ...previous, ...patch };
+  if ("displayName" in patch || !nameFollowsSuggestion(previous)) return next;
+  return { ...next, displayName: suggestionFor(next) };
+}
+
+const round2 = (value: number) => Math.round(value * 100) / 100;
+
+/**
+ * Precio genérico a fijar al guardar: solo con permiso (`canPriceEquipment`), solo si se escribió algo distinto del
+ * vigente. Vacío no quita el vigente (eso es «Quitar precio genérico» en la ventana de precios).
+ */
+export function genericPriceUpdate(
+  draft: string | null,
+  current: GenericPriceInfo | null | undefined,
+  allowed: boolean,
+): { ok: true; priceUSD: number | null } | { ok: false; error: string } {
+  if (!allowed || draft === null || !draft.trim()) return { ok: true, priceUSD: null };
+  const value = Number(draft);
+  if (!Number.isFinite(value) || value <= 0) return { ok: false, error: "Escribe un precio genérico mayor que cero o deja el campo vacío." };
+  const priceUSD = round2(value);
+  return { ok: true, priceUSD: current && round2(current.priceUSD) === priceUSD ? null : priceUSD };
+}
 
 interface EquipmentEditorModalProps {
   isDark: boolean;
@@ -14,9 +62,13 @@ interface EquipmentEditorModalProps {
   editingItem: Partial<SolarEquipmentItem>;
   setEditingItem: React.Dispatch<React.SetStateAction<Partial<SolarEquipmentItem> | null>>;
   setIsEditorOpen: React.Dispatch<React.SetStateAction<boolean>>;
-  handleSaveEditor: (e: React.FormEvent) => void;
-  /** Precio genérico de solo lectura (ADR 0006): `undefined` lo oculta (sin sesión o equipo nuevo). */
+  handleSaveEditor: (e: React.FormEvent, overrides?: EditorSaveOverrides) => void;
+  /** Precio genérico vigente (ADR 0006): `undefined` oculta la sección (sin sesión o sin permiso en un equipo nuevo). */
   genericPrice?: GenericPriceInfo | null;
+  /** `canPriceEquipment`: el genérico se puede cambiar aquí mismo. */
+  canPriceGeneric?: boolean;
+  /** Motivo concreto de solo lectura (`readOnlyReason`), o `null`. */
+  readOnlyReason?: string | null;
   feedbackMessage: { type: "success" | "error"; text: string } | null;
   allUniqueBrands: string[];
   equipmentCatalog: SolarEquipmentItem[];
@@ -25,8 +77,52 @@ interface EquipmentEditorModalProps {
   editorRef: React.RefObject<HTMLDivElement>;
 }
 
-/** Add/edit dialog of the equipment catalog manager. */
-export const EquipmentEditorModal: React.FC<EquipmentEditorModalProps> = ({
+const TYPES: { value: EquipmentType; label: string; Icon: typeof Sun }[] = [
+  { value: "panel", label: "Panel", Icon: Sun },
+  { value: "inverter", label: "Inversor", Icon: Cpu },
+  { value: "battery", label: "Batería", Icon: BatteryCharging },
+];
+
+type NumericKey = "powerW" | "efficiencyPct" | "tempCoeff" | "annualDegradation" | "powerKW" | "maxPvPowerKW" | "maxEfficiencyPct" | "mpptCount" | "capacityKWh" | "voltageV" | "capacityAh" | "dodPct" | "batteryEfficiencyPct" | "cycles";
+interface NumericField { key: NumericKey; label: string; step: string; required?: boolean; integer?: boolean; placeholder?: string }
+const TECHNICAL: Record<EquipmentType, NumericField[]> = {
+  panel: [
+    { key: "powerW", label: "Potencia (Wp)", step: "5", required: true },
+    { key: "efficiencyPct", label: "Eficiencia (%)", step: "0.1" },
+    { key: "tempCoeff", label: "Coef. temp. (%/°C)", step: "0.01" },
+    { key: "annualDegradation", label: "Degradación (%/año)", step: "0.05" },
+  ],
+  inverter: [
+    { key: "powerKW", label: "Potencia AC (kW)", step: "0.5", required: true },
+    { key: "maxPvPowerKW", label: "Máx. FV en DC (kW)", step: "0.5" },
+    { key: "maxEfficiencyPct", label: "Eficiencia (%)", step: "0.1" },
+    { key: "mpptCount", label: "Cantidad de MPPT", step: "1", integer: true },
+  ],
+  battery: [
+    { key: "capacityKWh", label: "Capacidad (kWh)", step: "0.1", required: true },
+    { key: "voltageV", label: "Voltaje nominal (V)", step: "0.1" },
+    { key: "capacityAh", label: "Capacidad (Ah)", step: "1" },
+    { key: "dodPct", label: "Profundidad de descarga (%)", step: "5" },
+    { key: "batteryEfficiencyPct", label: "Eficiencia (%)", step: "1", placeholder: String(DEFAULT_BATTERY_EFFICIENCY_PCT) },
+    { key: "cycles", label: "Ciclos de vida", step: "500", integer: true },
+  ],
+};
+
+function Collapsible({ title, summary, open, onToggle, children }: { title: string; summary: string; open: boolean; onToggle: (open: boolean) => void; children: React.ReactNode }) {
+  return (
+    <details open={open} onToggle={(event) => onToggle(event.currentTarget.open)} className="group border-t border-[var(--sp-line)]">
+      <summary className="flex cursor-pointer list-none items-center gap-2 rounded-md py-3.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--sp-green)] [&::-webkit-details-marker]:hidden">
+        <ChevronRight size={16} aria-hidden="true" className="shrink-0 text-[color:var(--sp-muted)] transition-transform group-open:rotate-90 motion-reduce:transition-none" />
+        <span className="text-[15px] font-semibold">{title}</span>
+        <span className="ml-auto pl-3 text-right text-[13px] text-[color:var(--sp-muted)]">{summary}</span>
+      </summary>
+      <div className="pb-5 pl-6">{children}</div>
+    </details>
+  );
+}
+
+/** Ventana «Agregar equipo» / «Editar equipo» del catálogo. */
+export function EquipmentEditorModal({
   isDark,
   canEdit,
   isNewItem,
@@ -35,615 +131,307 @@ export const EquipmentEditorModal: React.FC<EquipmentEditorModalProps> = ({
   setIsEditorOpen,
   handleSaveEditor,
   genericPrice,
+  canPriceGeneric = false,
+  readOnlyReason = null,
   feedbackMessage,
   allUniqueBrands,
   equipmentCatalog,
   assetBusy,
   setAssetBusy,
   editorRef,
-}) => (
-    <div className="fixed inset-0 z-[130] flex items-center justify-center p-4 bg-black/60">
+}: EquipmentEditorModalProps) {
+  const id = useId();
+  const readOnly = !canEdit || !!readOnlyReason;
+  const reason = readOnlyReason ?? (readOnly ? "Tu cuenta solo puede consultar el catálogo." : null);
+  const type = editingItem.type ?? "panel";
+  const defaultRate = useSimulationStore((s) => assumptionFields(undefined, s.defaultSimulationSettings).specs.dopExchangeRate);
+  const supplierNames = useMemo(
+    () => Array.from(new Set(equipmentCatalog.flatMap((item) => (item.supplierPrices || []).map((price) => price.supplierName).filter(Boolean)))).sort((a, b) => a.localeCompare(b, "es")),
+    [equipmentCatalog],
+  );
+  const [offerEditing, setOfferEditing] = useState<OfferEditing | null>(null);
+  const [genericDraft, setGenericDraft] = useState<string | null>(null);
+  const [genericError, setGenericError] = useState("");
+  const [sections, setSections] = useState({ prices: false, generic: false, assets: false });
+  const toggle = (key: keyof typeof sections) => (open: boolean) => setSections((previous) => (previous[key] === open ? previous : { ...previous, [key]: open }));
+
+  const prices = editingItem.supplierPrices || [];
+  const suggestion = suggestionFor(editingItem);
+  const showSuggestion = !readOnly && !!suggestion && (editingItem.displayName?.trim() ?? "") !== suggestion;
+  const patch = (values: Draft) => setEditingItem((previous) => (previous ? patchEquipmentDraft(previous, values) : previous));
+  const close = () => {
+    setIsEditorOpen(false);
+    setEditingItem(null);
+  };
+  const setPrices = (next: EquipmentSupplierPrice[]) =>
+    setEditingItem((previous) =>
+      previous ? { ...previous, supplierPrices: next, preferredSupplierId: next.some((price) => price.id === previous.preferredSupplierId) ? previous.preferredSupplierId : undefined } : previous,
+    );
+
+  // The generic price has its own permission: a shared reference model is read-only in the catalog but priceable.
+  const genericAllowed = canPriceGeneric;
+  const genericValue = genericDraft ?? (genericPrice ? String(genericPrice.priceUSD) : "");
+  const genericPending = genericPriceUpdate(genericDraft, genericPrice, genericAllowed);
+  const genericSummary =
+    genericPending.ok && genericPending.priceUSD !== null
+      ? `${formatGenericUSD(genericPending.priceUSD)} al guardar`
+      : genericPrice
+        ? formatGenericUSD(genericPrice.priceUSD)
+        : "Sin precio genérico";
+
+  const submit = (event: React.FormEvent) => {
+    event.preventDefault();
+    if (readOnly) {
+      // Only the generic price can change here (e.g. a shared reference model): set it without saving the model.
+      const generic = genericPriceUpdate(genericDraft, genericPrice, genericAllowed);
+      if (!generic.ok) {
+        setGenericError(generic.error);
+        setSections((previous) => ({ ...previous, generic: true }));
+        return;
+      }
+      if (generic.priceUSD !== null && editingItem.id && !useSimulationStore.getState().setGenericPrice(editingItem.id, generic.priceUSD, "manual")) {
+        setGenericError("No se pudo guardar. Revisa tus permisos.");
+        return;
+      }
+      setGenericDraft(null);
+      return;
+    }
+    const pending = resolvePendingOffer(prices, offerEditing, new Date().toISOString());
+    if (!pending.ok) {
+      setOfferEditing((previous) => (previous ? { ...previous, error: pending.error } : previous));
+      setSections((previous) => ({ ...previous, prices: true }));
+      return;
+    }
+    const generic = genericPriceUpdate(genericDraft, genericPrice, genericAllowed);
+    if (!generic.ok) {
+      setGenericError(generic.error);
+      setSections((previous) => ({ ...previous, generic: true }));
+      return;
+    }
+    const committed = pending.prices !== prices;
+    if (committed) {
+      setPrices(pending.prices);
+      setOfferEditing(null);
+    }
+    handleSaveEditor(event, { ...(committed ? { supplierPrices: pending.prices } : {}), genericPriceUSD: generic.priceUSD });
+  };
+
+  const numeric = (field: NumericField) => {
+    const value = editingItem[field.key];
+    const inputId = `${id}-${field.key}`;
+    return (
+      <div key={field.key} className="offer-field">
+        <label htmlFor={inputId} className="text-[13px] font-semibold">
+          {field.label}
+          {field.required && " *"}
+          {field.key === "maxPvPowerKW" && editingItem.maxPvPowerSource === "estimated" && <span className="font-normal text-[color:var(--sp-muted)]"> · estimado</span>}
+        </label>
+        <input
+          id={inputId}
+          type="number"
+          inputMode="decimal"
+          step={field.step}
+          aria-required={field.required || undefined}
+          disabled={readOnly}
+          placeholder={field.placeholder}
+          value={typeof value === "number" && Number.isFinite(value) ? value : ""}
+          onChange={(event) => {
+            const raw = event.target.value;
+            const parsed = field.integer ? parseInt(raw, 10) : parseFloat(raw);
+            patch({ [field.key]: raw === "" || !Number.isFinite(parsed) ? undefined : parsed, ...(field.key === "maxPvPowerKW" ? { maxPvPowerSource: undefined } : {}) });
+          }}
+        />
+      </div>
+    );
+  };
+
+  const title = isNewItem ? "Agregar equipo" : readOnly ? "Consultar equipo" : "Editar equipo";
+  return (
+    <div className="fixed inset-0 z-[130] flex items-center justify-center bg-black/60 p-4">
       <div
         ref={editorRef}
         role="dialog"
         aria-modal="true"
-        aria-label={
-          isNewItem ? "Agregar equipo" : "Consultar o editar equipo"
-        }
-        className={`w-full max-w-3xl max-h-[90vh] flex flex-col rounded-2xl border shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150 bg-white border-slate-200 text-slate-900 dark:bg-[#181820] dark:border-[#2e2e38] dark:text-zinc-100`}
+        aria-labelledby={`${id}-title`}
+        data-theme={isDark ? "dark" : "light"}
+        className="suppliers-workspace flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-[var(--sp-line)] bg-[var(--sp-bg)] shadow-2xl animate-in fade-in zoom-in-95 duration-150"
       >
-        {/* Modal Header */}
-        <div
-          className={`p-4 border-b flex items-center justify-between border-slate-200 dark:border-[#282832]`}
-        >
-          <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400">
-              <Edit2 className="w-4 h-4" />
+        <div className="flex shrink-0 items-start justify-between gap-3 border-b border-[var(--sp-line)] px-5 py-4">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <h2 id={`${id}-title`} className="text-[17px] font-semibold">{title}</h2>
+              {reason && (
+                <span className="inline-flex items-center gap-1 text-[12px] text-[color:var(--sp-muted)]">
+                  Solo lectura
+                  <InfoTip text={reason} label="Solo lectura" />
+                </span>
+              )}
             </div>
-            <div>
-              <h4 className="text-sm font-bold">
-                {isNewItem
-                  ? "Agregar Nuevo Equipo al Catálogo"
-                  : "Editar equipo"}
-              </h4>
-              <p
-                className={`text-[11px] text-slate-500 dark:text-zinc-400`}
-              >
-                Administra especificaciones, precios de compra y documentos del modelo.
-              </p>
-            </div>
+            <p className="text-[13px]">Modelo, datos técnicos, precios y archivos del catálogo.</p>
           </div>
-          <button
-            type="button"
-            aria-label="Cerrar editor"
-            onClick={() => {
-              setIsEditorOpen(false);
-              setEditingItem(null);
-            }}
-            className={`p-1.5 rounded-lg cursor-pointer hover:bg-slate-100 text-slate-500 dark:hover:bg-zinc-800 dark:text-zinc-400`}
-          >
-            <X className="w-4 h-4" />
+          <button type="button" aria-label="Cerrar editor" title="Cerrar" onClick={close} className="supplier-icon">
+            <X size={18} aria-hidden="true" />
           </button>
         </div>
 
-        {/* Modal Body / Form */}
-        <form
-          id="equipment-editor-form"
-          onSubmit={handleSaveEditor}
-          className="p-5 overflow-y-auto space-y-4 flex-1"
-        >
+        <form id="equipment-editor-form" noValidate onSubmit={submit} className="flex-1 space-y-6 overflow-y-auto px-5 pb-2 pt-5">
           {feedbackMessage?.type === "error" && (
-            <p
-              role="alert"
-              className={
-                isDark
-                  ? "rounded-lg bg-rose-950 p-3 text-sm text-rose-100"
-                  : "rounded-lg bg-rose-50 p-3 text-sm text-rose-800"
-              }
-            >
+            <p role="alert" className="rounded-lg border border-[var(--sp-danger)] px-3 py-2 text-[13px] !text-[color:var(--sp-danger)]">
               {feedbackMessage.text}
             </p>
           )}
-          {/* Tipo de Equipo */}
-          <div>
-            <label
-              className={`block text-xs font-semibold mb-1 text-slate-700 dark:text-zinc-300`}
-            >
-              Tipo de Equipo
-            </label>
-            <div
-              className={`flex rounded-xl p-1 border bg-slate-100 border-slate-200 dark:bg-[#121216] dark:border-[#282832]`}
-            >
-              <button
-                type="button"
-                onClick={() =>
-                  setEditingItem({ ...editingItem, type: "panel" })
-                }
-                className={`flex-1 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
-                  editingItem.type === "panel"
-                    ? "bg-amber-600 text-white shadow-xs"
-                    : isDark
-                      ? "text-zinc-400 hover:text-zinc-200"
-                      : "text-slate-600 hover:text-slate-900"
-                }`}
-              >
-                <Sun className="w-3.5 h-3.5" />
-                <span>Módulo Solar (Panel)</span>
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  setEditingItem({ ...editingItem, type: "inverter" })
-                }
-                className={`flex-1 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
-                  editingItem.type === "inverter"
-                    ? "bg-emerald-600 text-white shadow-xs"
-                    : isDark
-                      ? "text-zinc-400 hover:text-zinc-200"
-                      : "text-slate-600 hover:text-slate-900"
-                }`}
-              >
-                <Cpu className="w-3.5 h-3.5" />
-                <span>Inversor</span>
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  setEditingItem({ ...editingItem, type: "battery" })
-                }
-                className={`flex-1 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
-                  editingItem.type === "battery"
-                    ? "bg-cyan-600 text-white shadow-xs"
-                    : isDark
-                      ? "text-zinc-400 hover:text-zinc-200"
-                      : "text-slate-600 hover:text-slate-900"
-                }`}
-              >
-                <BatteryCharging className="w-3.5 h-3.5" />
-                <span>Batería BESS</span>
-              </button>
-            </div>
-          </div>
 
-          {/* Nombre Display */}
-          <div>
-            <label
-              className={`block text-xs font-semibold mb-1 text-slate-700 dark:text-zinc-300`}
-            >
-              Nombre Mostrado en el Selector (Display Name) *
-            </label>
-            <input
-              type="text"
-              required
-              placeholder={
-                editingItem.type === "panel"
-                  ? "Ej. Módulos Canadian Solar CS6.1-72TB-600 (600W)"
-                  : editingItem.type === "inverter"
-                    ? "Ej. Inversor Lux Power LXP-LB-US 8K (8.0Kw)"
-                    : "Ej. Batería HinaESS PowerGem Max (16.08kWh)"
-              }
-              value={editingItem.displayName || ""}
-              onChange={(e) =>
-                setEditingItem({
-                  ...editingItem,
-                  displayName: e.target.value,
-                })
-              }
-              className={`w-full px-3 py-2 rounded-xl text-xs font-bold border transition-all bg-slate-50 border-slate-300 text-slate-900 dark:bg-[#121216] dark:border-[#3f3f46] dark:text-zinc-100`}
-            />
-          </div>
-
-          {/* Marca & Modelo */}
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label
-                className={`block text-xs font-semibold mb-1 text-slate-700 dark:text-zinc-300`}
-              >
-                Fabricante / Marca *
-              </label>
-              <input
-                type="text"
-                required
-                list="equipment-brand-suggestions"
-                placeholder="Ej. Canadian Solar, LuxpowerTek, WeCo, HinaESS..."
-                value={editingItem.brand || ""}
-                onChange={(e) =>
-                  setEditingItem({ ...editingItem, brand: e.target.value })
-                }
-                className={`w-full px-3 py-2 rounded-xl text-xs font-semibold border bg-slate-50 border-slate-300 text-slate-900 dark:bg-[#121216] dark:border-[#3f3f46] dark:text-zinc-100`}
-              />
-              <datalist id="equipment-brand-suggestions">
-                {allUniqueBrands.map((b) => (
-                  <option key={b} value={b} />
+          <section aria-labelledby={`${id}-model`} className="space-y-4">
+            <h3 id={`${id}-model`} className="text-[15px] font-semibold">Tipo y modelo</h3>
+            <fieldset className="offer-field offer-currency" disabled={readOnly}>
+              <legend className="mb-1.5">Tipo de equipo</legend>
+              <div role="radiogroup" aria-label="Tipo de equipo">
+                {TYPES.map(({ value, label, Icon }) => (
+                  <button
+                    key={value}
+                    type="button"
+                    role="radio"
+                    aria-checked={type === value}
+                    data-active={type === value ? "true" : undefined}
+                    onClick={() => patch({ type: value })}
+                    className="inline-flex items-center justify-center gap-1.5"
+                  >
+                    <Icon size={15} aria-hidden="true" />
+                    {label}
+                  </button>
                 ))}
-              </datalist>
+              </div>
+            </fieldset>
+            <div className="grid gap-x-4 gap-y-3.5 sm:grid-cols-3">
+              <div className="offer-field">
+                <label htmlFor={`${id}-brand`} className="text-[13px] font-semibold">Marca *</label>
+                <input
+                  id={`${id}-brand`}
+                  data-autofocus={readOnly ? undefined : ""}
+                  aria-required="true"
+                  list={`${id}-brands`}
+                  maxLength={120}
+                  disabled={readOnly}
+                  placeholder="Ej. Canadian Solar"
+                  value={editingItem.brand || ""}
+                  onChange={(event) => patch({ brand: event.target.value })}
+                />
+                <datalist id={`${id}-brands`}>
+                  {allUniqueBrands.map((brand) => <option key={brand} value={brand} />)}
+                </datalist>
+              </div>
+              <div className="offer-field">
+                <label htmlFor={`${id}-series`} className="text-[13px] font-semibold">Modelo o serie</label>
+                <input id={`${id}-series`} maxLength={160} disabled={readOnly} placeholder="Ej. CS6.1-72TB" value={editingItem.modelSeries || ""} onChange={(event) => patch({ modelSeries: event.target.value })} />
+              </div>
+              <div className="offer-field">
+                <label htmlFor={`${id}-category`} className="text-[13px] font-semibold">Categoría</label>
+                <input id={`${id}-category`} maxLength={160} disabled={readOnly} placeholder="Ej. Bifacial N-Type TOPCon" value={editingItem.category || ""} onChange={(event) => patch({ category: event.target.value })} />
+              </div>
+              <div className="offer-field sm:col-span-3">
+                <span className="flex items-center gap-1">
+                  <label htmlFor={`${id}-name`} className="text-[13px] font-semibold">Nombre en el selector *</label>
+                  <InfoTip label="Sobre el nombre en el selector" text="Es el nombre que se elige en las propuestas. Se completa solo con la marca, el modelo y la potencia mientras no lo cambies a mano." />
+                </span>
+                <input
+                  id={`${id}-name`}
+                  aria-required="true"
+                  maxLength={200}
+                  disabled={readOnly}
+                  placeholder="Se completa con la marca, el modelo y la potencia"
+                  value={editingItem.displayName || ""}
+                  onChange={(event) => patch({ displayName: event.target.value })}
+                />
+                {showSuggestion && (
+                  <span className="flex flex-wrap items-baseline gap-x-2 !text-[12px] !font-normal text-[color:var(--sp-muted)]">
+                    <button type="button" className="offers-link text-[12px]" onClick={() => patch({ displayName: suggestion })}>Usar nombre sugerido</button>
+                    <span className="[overflow-wrap:anywhere]">{suggestion}</span>
+                  </span>
+                )}
+              </div>
             </div>
+          </section>
 
-            <div>
-              <label
-                className={`block text-xs font-semibold mb-1 text-slate-700 dark:text-zinc-300`}
-              >
-                Serie / Modelo
-              </label>
-              <input
-                type="text"
-                placeholder="Ej. CS6.1-72TB-600, LXP-LB-US 8k"
-                value={editingItem.modelSeries || ""}
-                onChange={(e) =>
-                  setEditingItem({
-                    ...editingItem,
-                    modelSeries: e.target.value,
-                  })
-                }
-                className={`w-full px-3 py-2 rounded-xl text-xs font-semibold border bg-slate-50 border-slate-300 text-slate-900 dark:bg-[#121216] dark:border-[#3f3f46] dark:text-zinc-100`}
-              />
+          <section aria-labelledby={`${id}-technical`} className="space-y-4">
+            <h3 id={`${id}-technical`} className="text-[15px] font-semibold">Datos técnicos</h3>
+            <div className="grid grid-cols-2 gap-x-4 gap-y-3.5 sm:grid-cols-4">
+              {TECHNICAL[type].map(numeric)}
+              {type === "battery" && (
+                <div className="offer-field">
+                  <label htmlFor={`${id}-chemistry`} className="text-[13px] font-semibold">Química de celdas</label>
+                  <input id={`${id}-chemistry`} maxLength={80} disabled={readOnly} placeholder="LFP (LiFePO4)" value={editingItem.chemistry || ""} onChange={(event) => patch({ chemistry: event.target.value })} />
+                </div>
+              )}
             </div>
-          </div>
+          </section>
 
-          {/* Categoría Tecnológica */}
           <div>
-            <label
-              className={`block text-xs font-semibold mb-1 text-slate-700 dark:text-zinc-300`}
-            >
-              Categoría Tecnológica
-            </label>
-            <input
-              type="text"
-              placeholder="Ej. Bifacial N-Type TOPCon, Híbrido Split Phase 120/240V, Batería Litio LiFePO4"
-              value={editingItem.category || ""}
-              onChange={(e) =>
-                setEditingItem({ ...editingItem, category: e.target.value })
-              }
-              className={`w-full px-3 py-2 rounded-xl text-xs font-medium border bg-slate-50 border-slate-300 text-slate-900 dark:bg-[#121216] dark:border-[#3f3f46] dark:text-zinc-100`}
-            />
+            <Collapsible title="Precios (opcional)" summary={offersSummary(prices)} open={sections.prices} onToggle={toggle("prices")}>
+              <EquipmentOffersEditor
+                prices={prices}
+                onChange={setPrices}
+                editing={offerEditing}
+                onEditingChange={setOfferEditing}
+                supplierNames={supplierNames}
+                defaultRate={defaultRate}
+                disabled={readOnly || assetBusy}
+              />
+            </Collapsible>
+            {genericPrice !== undefined && (
+              <Collapsible title="Precio genérico (opcional)" summary={genericSummary} open={sections.generic} onToggle={toggle("generic")}>
+                <div data-generic-price className="space-y-3">
+                  <p className="text-[13px]">
+                    {genericPrice ? `Vigente: ${formatGenericUSD(genericPrice.priceUSD)} · ${formatGenericDate(genericPrice.observedAt)}` : "Sin precio genérico."}
+                  </p>
+                  {genericAllowed && (
+                    <div className="offer-field max-w-[260px]">
+                      <span className="flex items-center gap-1">
+                        <label htmlFor={`${id}-generic`} className="text-[13px] font-semibold">Precio genérico (US$)</label>
+                        <InfoTip
+                          label="Sobre el precio genérico"
+                          text="Precio de referencia sin proveedor. Las propuestas lo usan solo si el equipo no tiene una oferta disponible. Se fija al guardar el equipo; para quitarlo, usa «Precios» en el catálogo."
+                        />
+                      </span>
+                      <input
+                        id={`${id}-generic`}
+                        type="number"
+                        inputMode="decimal"
+                        min="0.01"
+                        step="0.01"
+                        placeholder="0.00"
+                        value={genericValue}
+                        aria-invalid={genericError ? true : undefined}
+                        aria-describedby={genericError ? `${id}-generic-error` : undefined}
+                        onChange={(event) => { setGenericDraft(event.target.value); setGenericError(""); }}
+                      />
+                    </div>
+                  )}
+                  {genericError && <p id={`${id}-generic-error`} role="alert" className="text-[13px] !text-[color:var(--sp-danger)]">{genericError}</p>}
+                </div>
+              </Collapsible>
+            )}
+            <Collapsible title="Ficha técnica e imágenes (opcional)" summary={assetsSummary(editingItem)} open={sections.assets} onToggle={toggle("assets")}>
+              <EquipmentAssetsEditor item={editingItem} onChange={(values) => setEditingItem((previous) => (previous ? { ...previous, ...values } : previous))} disabled={readOnly} onBusy={setAssetBusy} />
+            </Collapsible>
           </div>
-
-          {/* Parámetros Específicos para Paneles */}
-          {editingItem.type === "panel" && (
-            <div
-              className={`p-4 rounded-xl border space-y-3 bg-amber-50/40 border-amber-200 dark:bg-[#14141c] dark:border-[#2e2e38]`}
-            >
-              <h5
-                className={`text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 text-amber-900 dark:text-amber-400`}
-              >
-                <Sun className="w-3.5 h-3.5" /> Parámetros de Rendimiento
-                Fotovoltaico
-              </h5>
-
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                <div>
-                  <label
-                    className={`block text-[10px] font-semibold mb-1 text-slate-700 dark:text-zinc-300`}
-                  >
-                    Potencia (Wp) *
-                  </label>
-                  <input
-                    type="number"
-                    step="5"
-                    value={editingItem.powerW || 600}
-                    onChange={(e) =>
-                      setEditingItem({
-                        ...editingItem,
-                        powerW: parseFloat(e.target.value) || 0,
-                      })
-                    }
-                    className={`w-full px-2.5 py-1.5 rounded-lg text-xs font-bold bg-white border-slate-300 text-amber-900 dark:bg-[#1e1e28] dark:border-[#3f3f46] dark:text-amber-300`}
-                  />
-                </div>
-
-                <div>
-                  <label
-                    className={`block text-[10px] font-semibold mb-1 text-slate-700 dark:text-zinc-300`}
-                  >
-                    Eficiencia (%)
-                  </label>
-                  <input
-                    type="number"
-                    step="0.1"
-                    value={editingItem.efficiencyPct || 22.2}
-                    onChange={(e) =>
-                      setEditingItem({
-                        ...editingItem,
-                        efficiencyPct: parseFloat(e.target.value) || 0,
-                      })
-                    }
-                    className={`w-full px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-white border-slate-300 text-slate-800 dark:bg-[#1e1e28] dark:border-[#3f3f46] dark:text-zinc-100`}
-                  />
-                </div>
-
-                <div>
-                  <label
-                    className={`block text-[10px] font-semibold mb-1 text-slate-700 dark:text-zinc-300`}
-                  >
-                    Coef. Temp (%/°C)
-                  </label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    value={editingItem.tempCoeff || -0.29}
-                    onChange={(e) =>
-                      setEditingItem({
-                        ...editingItem,
-                        tempCoeff: parseFloat(e.target.value) || 0,
-                      })
-                    }
-                    className={`w-full px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-white border-slate-300 text-slate-800 dark:bg-[#1e1e28] dark:border-[#3f3f46] dark:text-zinc-100`}
-                  />
-                </div>
-
-                <div>
-                  <label
-                    className={`block text-[10px] font-semibold mb-1 text-slate-700 dark:text-zinc-300`}
-                  >
-                    Degradación (%/año)
-                  </label>
-                  <input
-                    type="number"
-                    step="0.05"
-                    value={editingItem.annualDegradation || 0.4}
-                    onChange={(e) =>
-                      setEditingItem({
-                        ...editingItem,
-                        annualDegradation: parseFloat(e.target.value) || 0,
-                      })
-                    }
-                    className={`w-full px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-white border-slate-300 text-slate-800 dark:bg-[#1e1e28] dark:border-[#3f3f46] dark:text-zinc-100`}
-                  />
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* Parámetros Específicos para Inversores */}
-          {editingItem.type === "inverter" && (
-            <div
-              className={`p-4 rounded-xl border space-y-3 bg-emerald-50/40 border-emerald-200 dark:bg-[#14141c] dark:border-[#2e2e38]`}
-            >
-              <h5
-                className={`text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 text-emerald-900 dark:text-emerald-400`}
-              >
-                <Cpu className="w-3.5 h-3.5" /> Parámetros del Inversor
-              </h5>
-
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                <div>
-                  <label
-                    className={`block text-[10px] font-semibold mb-1 text-slate-700 dark:text-zinc-300`}
-                  >
-                    Potencia AC (kW) *
-                  </label>
-                  <input
-                    type="number"
-                    step="0.5"
-                    value={editingItem.powerKW || 8.0}
-                    onChange={(e) =>
-                      setEditingItem({
-                        ...editingItem,
-                        powerKW: parseFloat(e.target.value) || 0,
-                      })
-                    }
-                    className={`w-full px-2.5 py-1.5 rounded-lg text-xs font-bold bg-white border-slate-300 text-emerald-900 dark:bg-[#1e1e28] dark:border-[#3f3f46] dark:text-emerald-300`}
-                  />
-                </div>
-
-                <div>
-                  <label
-                    className={`block text-[10px] font-semibold mb-1 text-slate-700 dark:text-zinc-300`}
-                  >
-                    Máx DC PV (kW)
-                    {editingItem.maxPvPowerSource === "estimated" && " · estimado"}
-                  </label>
-                  <input
-                    type="number"
-                    step="0.5"
-                    value={editingItem.maxPvPowerKW || 12.0}
-                    onChange={(e) =>
-                      setEditingItem({
-                        ...editingItem,
-                        maxPvPowerKW: parseFloat(e.target.value) || 0,
-                        maxPvPowerSource: undefined,
-                      })
-                    }
-                    className={`w-full px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-white border-slate-300 text-slate-800 dark:bg-[#1e1e28] dark:border-[#3f3f46] dark:text-zinc-100`}
-                  />
-                </div>
-
-                <div>
-                  <label
-                    className={`block text-[10px] font-semibold mb-1 text-slate-700 dark:text-zinc-300`}
-                  >
-                    Eficiencia (%)
-                  </label>
-                  <input
-                    type="number"
-                    step="0.1"
-                    value={editingItem.maxEfficiencyPct || 97.5}
-                    onChange={(e) =>
-                      setEditingItem({
-                        ...editingItem,
-                        maxEfficiencyPct: parseFloat(e.target.value) || 0,
-                      })
-                    }
-                    className={`w-full px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-white border-slate-300 text-slate-800 dark:bg-[#1e1e28] dark:border-[#3f3f46] dark:text-zinc-100`}
-                  />
-                </div>
-
-                <div>
-                  <label
-                    className={`block text-[10px] font-semibold mb-1 text-slate-700 dark:text-zinc-300`}
-                  >
-                    Cantidad MPPTs
-                  </label>
-                  <input
-                    type="number"
-                    step="1"
-                    value={editingItem.mpptCount || 2}
-                    onChange={(e) =>
-                      setEditingItem({
-                        ...editingItem,
-                        mpptCount: parseInt(e.target.value) || 1,
-                      })
-                    }
-                    className={`w-full px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-white border-slate-300 text-slate-800 dark:bg-[#1e1e28] dark:border-[#3f3f46] dark:text-zinc-100`}
-                  />
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* Parámetros Específicos para Baterías */}
-          {editingItem.type === "battery" && (
-            <div
-              className={`p-4 rounded-xl border space-y-3 bg-cyan-50/40 border-cyan-200 dark:bg-[#14141c] dark:border-[#2e2e38]`}
-            >
-              <h5
-                className={`text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 text-cyan-900 dark:text-cyan-400`}
-              >
-                <BatteryCharging className="w-3.5 h-3.5" /> Parámetros de
-                Almacenamiento (BESS)
-              </h5>
-
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                <div>
-                  <label
-                    className={`block text-[10px] font-semibold mb-1 text-slate-700 dark:text-zinc-300`}
-                  >
-                    Capacidad (kWh) *
-                  </label>
-                  <input
-                    type="number"
-                    step="0.1"
-                    value={editingItem.capacityKWh || 16.08}
-                    onChange={(e) =>
-                      setEditingItem({
-                        ...editingItem,
-                        capacityKWh: parseFloat(e.target.value) || 0,
-                      })
-                    }
-                    className={`w-full px-2.5 py-1.5 rounded-lg text-xs font-bold bg-white border-slate-300 text-cyan-900 dark:bg-[#1e1e28] dark:border-[#3f3f46] dark:text-cyan-300`}
-                  />
-                </div>
-
-                <div>
-                  <label
-                    className={`block text-[10px] font-semibold mb-1 text-slate-700 dark:text-zinc-300`}
-                  >
-                    Voltaje Nominal (V)
-                  </label>
-                  <input
-                    type="number"
-                    step="0.1"
-                    value={editingItem.voltageV || 51.2}
-                    onChange={(e) =>
-                      setEditingItem({
-                        ...editingItem,
-                        voltageV: parseFloat(e.target.value) || 0,
-                      })
-                    }
-                    className={`w-full px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-white border-slate-300 text-slate-800 dark:bg-[#1e1e28] dark:border-[#3f3f46] dark:text-zinc-100`}
-                  />
-                </div>
-
-                <div>
-                  <label
-                    className={`block text-[10px] font-semibold mb-1 text-slate-700 dark:text-zinc-300`}
-                  >
-                    Capacidad (Ah)
-                  </label>
-                  <input
-                    type="number"
-                    step="1"
-                    value={editingItem.capacityAh || 314}
-                    onChange={(e) =>
-                      setEditingItem({
-                        ...editingItem,
-                        capacityAh: parseFloat(e.target.value) || 0,
-                      })
-                    }
-                    className={`w-full px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-white border-slate-300 text-slate-800 dark:bg-[#1e1e28] dark:border-[#3f3f46] dark:text-zinc-100`}
-                  />
-                </div>
-
-                <div>
-                  <label
-                    className={`block text-[10px] font-semibold mb-1 text-slate-700 dark:text-zinc-300`}
-                  >
-                    DoD Descarga (%)
-                  </label>
-                  <input
-                    type="number"
-                    step="5"
-                    value={editingItem.dodPct || 90}
-                    onChange={(e) =>
-                      setEditingItem({
-                        ...editingItem,
-                        dodPct: parseFloat(e.target.value) || 0,
-                      })
-                    }
-                    className={`w-full px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-white border-slate-300 text-slate-800 dark:bg-[#1e1e28] dark:border-[#3f3f46] dark:text-zinc-100`}
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-3 gap-3 pt-1">
-                <div>
-                  <label
-                    className={`block text-[10px] font-semibold mb-1 text-slate-700 dark:text-zinc-300`}
-                  >
-                    Eficiencia (%)
-                  </label>
-                  <input
-                    type="number"
-                    step="1"
-                    value={editingItem.batteryEfficiencyPct || ""}
-                    placeholder={String(DEFAULT_BATTERY_EFFICIENCY_PCT)}
-                    onChange={(e) =>
-                      setEditingItem({
-                        ...editingItem,
-                        batteryEfficiencyPct:
-                          parseFloat(e.target.value) || 0,
-                      })
-                    }
-                    className={`w-full px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-white border-slate-300 text-slate-800 dark:bg-[#1e1e28] dark:border-[#3f3f46] dark:text-zinc-100`}
-                  />
-                </div>
-
-                <div>
-                  <label
-                    className={`block text-[10px] font-semibold mb-1 text-slate-700 dark:text-zinc-300`}
-                  >
-                    Ciclos de Vida
-                  </label>
-                  <input
-                    type="number"
-                    step="500"
-                    value={editingItem.cycles || 8000}
-                    onChange={(e) =>
-                      setEditingItem({
-                        ...editingItem,
-                        cycles: parseInt(e.target.value) || 0,
-                      })
-                    }
-                    className={`w-full px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-white border-slate-300 text-slate-800 dark:bg-[#1e1e28] dark:border-[#3f3f46] dark:text-zinc-100`}
-                  />
-                </div>
-
-                <div>
-                  <label
-                    className={`block text-[10px] font-semibold mb-1 text-slate-700 dark:text-zinc-300`}
-                  >
-                    Química Celdas
-                  </label>
-                  <input
-                    type="text"
-                    value={editingItem.chemistry || "LFP (LiFePO4)"}
-                    onChange={(e) =>
-                      setEditingItem({
-                        ...editingItem,
-                        chemistry: e.target.value,
-                      })
-                    }
-                    className={`w-full px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-white border-slate-300 text-slate-800 dark:bg-[#1e1e28] dark:border-[#3f3f46] dark:text-zinc-100`}
-                  />
-                </div>
-              </div>
-            </div>
-          )}
-
-          {genericPrice !== undefined && (
-            <p data-generic-price className="text-xs text-slate-500 dark:text-zinc-400">
-              {genericPrice ? `Precio genérico: ${formatGenericUSD(genericPrice.priceUSD)} · ${formatGenericDate(genericPrice.observedAt)}` : 'Sin precio genérico'}
-              {' · '}Se cambia desde las ofertas del equipo.
-            </p>
-          )}
-          <EquipmentOffersEditor prices={editingItem.supplierPrices || []} onChange={prices => setEditingItem({ ...editingItem, supplierPrices: prices, preferredSupplierId: prices.some(p => p.id === editingItem.preferredSupplierId) ? editingItem.preferredSupplierId : undefined })} dark={isDark} disabled={!canEdit || assetBusy} suppliers={Array.from(new Set(equipmentCatalog.flatMap(item => (item.supplierPrices || []).map(price => price.supplierName))))}/>
-          <EquipmentAssetsEditor item={editingItem} onChange={patch => setEditingItem(previous => previous ? { ...previous, ...patch } : previous)} dark={isDark} disabled={!canEdit} onBusy={setAssetBusy}/>
-
         </form>
-          {/* Botones de Footer Modal */}
-          <div className={`shrink-0 p-4 flex items-center justify-end gap-2 border-t border-slate-200 dark:border-zinc-700`}>
-            <button
-              type="button"
-              onClick={() => {
-                setIsEditorOpen(false);
-                setEditingItem(null);
-              }}
-              className={`px-4 py-2 rounded-xl text-xs font-semibold border cursor-pointer border-slate-300 text-slate-700 hover:bg-slate-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800`}
-            >
-              Cancelar
-            </button>
-            <button
-              type="submit"
-              form="equipment-editor-form"
-              disabled={!canEdit || assetBusy}
-              className="px-5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer"
-            >
-              <Check className="w-4 h-4" />
-              <span>
-                {isNewItem ? "Agregar al Catálogo" : "Guardar Cambios"}
-              </span>
-            </button>
-          </div>
+
+        <div className="flex shrink-0 items-center justify-end gap-2 border-t border-[var(--sp-line)] px-5 py-3.5">
+          {readOnly ? (
+            <>
+              <button type="button" onClick={close} className="supplier-button">Cerrar</button>
+              {genericAllowed && genericPrice !== undefined && (
+                <button type="submit" form="equipment-editor-form" disabled={!genericPending.ok || genericPending.priceUSD === null} className="supplier-button supplier-primary">Guardar precio genérico</button>
+              )}
+            </>
+          ) : (
+            <>
+              <button type="button" onClick={close} className="supplier-button">Cancelar</button>
+              <button type="submit" form="equipment-editor-form" disabled={assetBusy} className="supplier-button supplier-primary">{isNewItem ? "Agregar equipo" : "Guardar cambios"}</button>
+            </>
+          )}
+        </div>
       </div>
     </div>
-);
+  );
+}

@@ -36,7 +36,6 @@ const ALLOW: { file: string; includes: string; reason: string }[] = [
   { file: 'src/components/common/ShareProposalModal.tsx', includes: 'validityDays || 7', reason: 'vigencia del ENLACE compartido, no de la cotización' },
   { file: 'src/services/shareProposalService.ts', includes: 'validityDays || 7', reason: 'vigencia del ENLACE compartido, no de la cotización' },
   { file: 'shared/equipment/legacy.ts', includes: 'batteryLifespanYears || 10', reason: 'vida útil por grupo del formato heredado (ADR 0001)' },
-  { file: 'src/components/common/EquipmentEditorModal.tsx', includes: 'annualDegradation || 0.4', reason: 'degradación de un equipo del catálogo' },
 ];
 
 const FALLBACK = /(?:\|\||\?\?)\s*(?:60(?:\.0+)?|60\.5|3\.5|12(?:\.0+)?|25(?:\.0+)?|95|7|10|14(?:\.0+)?|1\.13|1\.25|170|0\.4(?:0)?|0\.5|0\.481|28)\b(?!\s*[*/%\d.])/;

@@ -4,7 +4,9 @@ import { EquipmentManagerSettingsTab } from "../../../src/components/common/Equi
 import { SupplierPricesDetailModal } from "../../../src/components/common/SupplierPricesDetailModal";
 import { AIDatasheetScannerModal } from "../../../src/components/common/AIDatasheetScannerModal";
 import { useSimulationStore } from "../../../src/store/useSimulationStore";
+import { ConfirmDialog } from "../../../src/components/common/ConfirmDialog";
 import "../../../src/index.css";
+import { matchesPriceHistoryFilter, parsePriceHistoryFilter } from "../../../shared/priceHistoryFilter";
 const params = new URLSearchParams(location.search);
 const dark = params.get("theme") === "dark";
 // Like App.tsx: Tailwind dark variants hang from the root element.
@@ -69,6 +71,42 @@ const item = {
   datasheetAssetId: "qa-datasheet",
   datasheetName: "Familia QA Solar.pdf",
 };
+/**
+ * `?history`: three suppliers (one quoted in pesos) and a year of synthetic price records with a generic price. The
+ * fake API applies the filters with the shared semantics, like `GET /api/equipment-prices`.
+ */
+const withHistory = params.has("history");
+const day = (daysAgo: number) => new Date(Date.now() - daysAgo * 86_400_000).toISOString();
+const historyOffers = [
+  { ...item.supplierPrices[0], id: "offer-qa", supplierName: "Proveedor de prueba", priceUSD: 88 },
+  { ...item.supplierPrices[0], id: "offer-caribe", supplierName: "Distribuidora Solar del Caribe", priceUSD: 93, sku: "DSC-600" },
+  { ...item.supplierPrices[0], id: "offer-peso", supplierName: "Energía en Pesos SRL", priceUSD: 96.67, currency: "DOP" as const, priceDOP: 5800, sku: "EP-600" },
+];
+let historySeq = 0;
+const historyRecord = (daysAgo: number, extra: Record<string, unknown>) => ({
+  id: `po-00000000-0000-4000-8000-${String(++historySeq).padStart(12, "0")}`,
+  seq: historySeq,
+  equipmentId: "qa-panel",
+  kind: "observation",
+  source: "supplier_offer",
+  observedAt: day(daysAgo),
+  createdByName: "Consultora QA",
+  voidedAt: null,
+  ...extra,
+});
+const historyRows = [
+  ...[[360, 104], [300, 101], [240, 99], [170, 97], [110, 94], [60, 92], [20, 90]].map(([ago, price]) =>
+    historyRecord(ago, { priceUSD: price, supplierName: "Proveedor de prueba", supplierOfferId: "offer-qa", originalCurrency: "USD", originalPrice: price })),
+  ...[[330, 108], [200, 103], [80, 96], [12, 93]].map(([ago, price]) =>
+    historyRecord(ago, { priceUSD: price, supplierName: "Distribuidora Solar del Caribe", supplierOfferId: "offer-caribe", originalCurrency: "USD", originalPrice: price })),
+  ...[[280, 6300], [150, 6050], [45, 5800]].map(([ago, dop]) =>
+    historyRecord(ago, { priceUSD: Math.round((dop / 60) * 100) / 100, supplierName: "Energía en Pesos SRL", supplierOfferId: "offer-peso", originalCurrency: "DOP", originalPrice: dop })),
+  historyRecord(250, { kind: "generic", source: "manual", priceUSD: 100 }),
+  historyRecord(95, { kind: "generic", source: "supplier_offer", priceUSD: 95, supplierName: "Distribuidora Solar del Caribe" }),
+  historyRecord(70, { priceUSD: 115, source: "proposal", projectId: "qa-project", projectName: "Hotel QA", projectCode: "SP-QA-1", originalCurrency: "USD", originalPrice: 115 }),
+  historyRecord(40, { priceUSD: 150, supplierName: "Proveedor de prueba", originalCurrency: "USD", originalPrice: 150, voidedAt: day(39) }),
+];
+const historyGeneric = historyRows.filter((row) => row.kind === "generic").at(-1)!;
 useSimulationStore.setState({
   equipmentChanges: {},
   equipmentCatalog: params.has("suppliers")
@@ -109,7 +147,8 @@ useSimulationStore.setState({
             : []),
         ],
       }))
-    : [{...item,supplierPrices:params.has("emptyOffers")?[]:item.supplierPrices,...assetPatch(0)}],
+    : [{...item,supplierPrices:params.has("emptyOffers")?[]:withHistory||params.has("withPeso")?historyOffers:item.supplierPrices,...assetPatch(0)}],
+  ...(withHistory ? { genericPrices: { "qa-panel": { priceUSD: historyGeneric.priceUSD as number, observedAt: historyGeneric.observedAt, observationId: historyGeneric.id } } } : {}),
   projects: [],
   sidebarTheme: dark ? "dark" : "light",
   workspaceScope: "https://qa.example.invalid|qa-org",
@@ -179,6 +218,18 @@ window.fetch = async (url, init) => {
     return new Response("%PDF-1.7 synthetic", {
       headers: { "Content-Type": "application/pdf" },
     });
+  if (withHistory && String(url).includes("/api/equipment-prices/generic"))
+    return Response.json({ success: true, prices: { "qa-panel": { priceUSD: historyGeneric.priceUSD, observedAt: historyGeneric.observedAt, observationId: historyGeneric.id } } });
+  if (withHistory && String(url).includes("/api/equipment-prices?")) {
+    const query = new URL(String(url)).searchParams;
+    const lists: Record<string, string[]> = {};
+    for (const key of new Set(query.keys())) lists[key] = query.getAll(key);
+    const filter = parsePriceHistoryFilter(lists);
+    if (!filter.ok) return Response.json({ success: false, error: filter.error }, { status: 400 });
+    const observations = historyRows.filter((row) => matchesPriceHistoryFilter(row as never, filter.value)).sort((a, b) => b.seq - a.seq);
+    const suppliers = [...new Set(historyRows.filter((row) => row.supplierName && row.kind === "observation" && row.source !== "proposal" && !row.voidedAt).map((row) => row.supplierName as string))].sort();
+    return Response.json({ success: true, observations, nextBefore: null, ...(query.has("before") ? {} : { suppliers }) });
+  }
   if (String(url).endsWith("/api/equipment/batch"))
     return new Response(
       JSON.stringify({ success: true, syncedCount: 1, equipment: [] }),
@@ -195,6 +246,80 @@ createRoot(document.getElementById("root")!).render(
     className={`min-h-screen p-6 ${dark ? "bg-[#141619] text-zinc-100" : "bg-slate-50 text-slate-900"}`}
   >
     <EquipmentManagerSettingsTab isDark={dark} />
-    <SupplierPricesDetailModal/><AIDatasheetScannerModal />
+    <SupplierPricesDetailModal/><AIDatasheetScannerModal /><ConfirmDialog />
   </div>,
 );
+/**
+ * `?history&open`: opens the offers modal on the history view (for headless screenshots). Optional filters, set through
+ * the real controls: `period=6m`, `from=2026-01-01&to=2026-06-30` (custom), `type=supplier|generic`,
+ * `currency=USD|DOP`, `supplier=<name>` (repeatable).
+ */
+/**
+ * `?tab=suppliers`: opens the Proveedores view. `?open=offers` (any data set): opens the price modal of the first item
+ * and stops there. `?newItem`: opens the new-equipment flow.
+ */
+const clickText = async (text: string) => {
+  for (let i = 0; i < 100; i++) {
+    const button = [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === text || (b.getAttribute("role") === "tab" && b.textContent?.trim().startsWith(text)));
+    if (button) return button.click();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+};
+if (params.get("tab") === "suppliers") void clickText("Proveedores");
+if (params.has("newItem") || params.has("addMenu"))
+  void clickText("Agregar equipo").then(async () => {
+    if (!params.has("newItem")) return;
+    for (let i = 0; i < 100; i++) {
+      const manual = document.querySelector<HTMLButtonElement>('[role="menuitem"]');
+      if (manual) return manual.click();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  });
+/** `?editItem`: opens the equipment editor on the first item (`&withPeso` adds an offer quoted in RD$). */
+if (params.has("editItem")) void clickText(params.has("reader") ? "Consultar" : "Editar");
+/** `&expand`: opens the editor's collapsible sections (`&addOffer` also opens a new offer form). */
+if (params.has("expand"))
+  void (async () => {
+    for (let i = 0; i < 100 && !document.querySelector("#equipment-editor-form summary"); i++) await new Promise((resolve) => setTimeout(resolve, 50));
+    document.querySelectorAll<HTMLElement>("#equipment-editor-form summary").forEach((summary) => summary.click());
+    if (params.has("addOffer")) setTimeout(() => void clickText("Agregar oferta"), 100);
+  })();
+if (params.get("open") === "offers") useSimulationStore.getState().openSupplierPriceModal(useSimulationStore.getState().equipmentCatalog[0]);
+if (withHistory && params.has("open") && params.get("open") !== "offers") {
+  const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+  const until = async <T,>(find: () => T | null | undefined) => {
+    for (let i = 0; i < 100; i++) {
+      const found = find();
+      if (found) return found;
+      await wait(50);
+    }
+    throw new Error("QA fixture: element not found");
+  };
+  const choose = (element: HTMLSelectElement | HTMLInputElement, value: string) => {
+    const proto = element instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
+    Object.getOwnPropertyDescriptor(proto, "value")!.set!.call(element, value);
+    element.dispatchEvent(new Event(element instanceof HTMLSelectElement ? "change" : "input", { bubbles: true }));
+  };
+  const buttonWith = (text: string, root: ParentNode = document) =>
+    [...root.querySelectorAll("button")].find((button) => button.textContent?.trim() === text);
+  void (async () => {
+    useSimulationStore.getState().openSupplierPriceModal(useSimulationStore.getState().equipmentCatalog[0]);
+    (await until(() => buttonWith("Historial"))).click();
+    const bar = await until(() => document.querySelector<HTMLElement>("[data-history-filters]"));
+    const [period] = bar.querySelectorAll("select");
+    if (params.has("from") || params.has("to")) {
+      choose(period, "custom");
+      await wait(100);
+      const [from, to] = [...bar.querySelectorAll<HTMLInputElement>('input[type="date"]')];
+      if (params.get("from")) choose(from, params.get("from")!);
+      if (params.get("to")) choose(to, params.get("to")!);
+    } else if (params.get("period")) choose(period, params.get("period")!);
+    await wait(100);
+    const type = params.get("type");
+    if (type) buttonWith(type === "generic" ? "Genérico" : "Proveedor", bar)?.click();
+    await wait(100);
+    if (params.get("currency")) choose(bar.querySelectorAll("select")[1], params.get("currency")!);
+    await wait(150);
+    for (const name of params.getAll("supplier")) bar.querySelector<HTMLInputElement>(`input[type="checkbox"][value="${CSS.escape(name)}"]`)?.click();
+  })();
+}

@@ -3,6 +3,7 @@
 import { featureScope } from '../../../shared/applicationFeatures';
 import type { GenericPriceInfo, PriceObservationKind, PriceObservationSource } from '../../../shared/equipmentPrices';
 import type { PriceHistoryRecord } from '../../../shared/agentTools/priceHistory';
+import type { PriceHistoryFilter } from '../../../shared/priceHistoryFilter';
 import { EMPTY_PRICE_QUEUE, effectiveGenericPrice, priceRecordingContext } from '../../store/slices/equipmentPriceSlice';
 import { useSimulationStore } from '../../store/useSimulationStore';
 import type { SimulationStore } from '../../store/types';
@@ -43,6 +44,14 @@ export function mergePriceHistory(
     .map(({ scope: _scope, userId: _user, ...entry }) => ({ ...entry, createdByName: user.name, pendingSync: true }))
     .reverse();
   return [...pending, ...server].map((row) => (voids.has(row.id) && !row.voidedAt ? { ...row, voidPending: true } : row));
+}
+
+/**
+ * Filas con las que decidir qué genérico vuelve al anular el vigente: solo el historial sin filtrar sirve (con un
+ * filtro podría faltar el predecesor real); con filtro, ninguna, y el mapa local espera a la siguiente descarga.
+ */
+export function revertCandidates(rows: readonly PriceHistoryRecord[], filter: PriceHistoryFilter): readonly PriceHistoryRecord[] {
+  return Object.keys(filter).length ? [] : rows;
 }
 
 /** Precio genérico que vuelve al anular `voidingId`: el `generic` del servidor no anulado con mayor `seq`. */
