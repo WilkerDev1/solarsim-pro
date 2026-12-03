@@ -124,6 +124,20 @@ reset(true);
   assert.equal(effectiveGenericPrice(s(), panel.id), null, 'tras deshacer no queda ningún genérico del lote');
 }
 
+// ── 6c. Revisión de Codex (#275): deshacer con Ctrl+Z o el botón del simulador (el diario, sin pasar por la tarjeta) también
+// anula el precio genérico que guardó el cambio ───────────────────────────────────────────────────────────────────────────
+reset(true);
+{
+  s().setActiveProject('gp-base', 'simulator');
+  const applied = await setPrice('panels', 77);
+  assert.equal(applied.status, 'applied', JSON.stringify(applied.error));
+  assert.equal(effectiveGenericPrice(s(), panel.id)?.priceUSD, 77);
+  assert.equal(s().canUndo, true, 'el cambio del asistente es un paso del diario de la propuesta abierta');
+  s().undo();
+  assert.notEqual(s().projects[0].specs.panels?.[0].unitPriceUSD, 77, 'la propuesta volvió atrás');
+  assert.equal(effectiveGenericPrice(s(), panel.id), null, 'y el genérico que guardó ese cambio quedó anulado');
+}
+
 // ── 7. Sin sesión (modo local) la función de precios está apagada: el cambio se aplica y no se registra nada ───────────
 reset(false);
 {

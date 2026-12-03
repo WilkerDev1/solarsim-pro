@@ -38,6 +38,13 @@ export const createVersionHistorySlice: SimulationSlice<VersionHistorySlice> = (
       ...flags(result.history, activeProjectId),
       projects: state.projects.map((p) => (p.id === activeProjectId ? restoreProjectContent(p, asRestoreSource(p, result.snapshot, result.entry.paths.map((change) => change.path)), get().syncSettings) : p)),
     }));
+    // Deshacer un paso del asistente (Ctrl+Z, el botón del simulador o su tarjeta) anula también los precios genéricos que
+    // ese cambio guardó en el catálogo: el paso del diario y la actividad comparten clave (`editKey`).
+    const key = (result.entry as { coalesceKey?: string }).coalesceKey;
+    if (direction === 'undo' && key)
+      for (const activity of get().agentActivity)
+        if (activity.editKey === key && activity.targetId === activeProjectId)
+          for (const id of activity.undo?.priceObservationIds ?? []) get().voidPriceObservation(id);
     get().triggerAutoSync();
   };
 

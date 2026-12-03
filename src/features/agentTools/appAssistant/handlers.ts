@@ -458,8 +458,8 @@ function undoOne(entry: AgentActivityEntry): { success: boolean; error?: string 
   if (editable && entry.editKey && s.activeProjectId === entry.targetId && s.undoHistory.activeId === entry.targetId && top?.coalesceKey === entry.editKey) {
     s.undo();
     useSimulationStore.setState((state) => ({ agentActivity: state.agentActivity.map((a) => (a.id === entry.id ? { ...a, status: 'undone' as const } : a)) }));
-    // Los precios genéricos que guardó ese cambio se anulan con él (por la actividad lo hace `undoEntry`).
-    for (const id of entry.undo?.priceObservationIds ?? []) store().voidPriceObservation(id);
+    // Los precios genéricos que guardó ese cambio los anula el propio paso del diario (`versionHistorySlice.move`); por la
+    // actividad lo hace `undoEntry`.
     return { success: true };
   }
   return s.undoAgentActivity(entry.id);
