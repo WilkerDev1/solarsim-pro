@@ -278,11 +278,19 @@ const TOOLS: RemoteTool[] = [
       const limit = Number.isInteger(args.limit)
         ? args.limit
         : PRICE_HISTORY_TOOL_LIMITS.defaultLimit;
-      let history: { observations?: any[]; nextBefore?: number | null };
+      const query = new URLSearchParams({
+        equipmentId: item.id,
+        limit: String(limit),
+      });
+      let history: {
+        observations?: any[];
+        nextBefore?: number | null;
+        suppliers?: unknown;
+      };
       try {
         history = await api.request(
           "GET",
-          `/api/equipment-prices?equipmentId=${encodeURIComponent(item.id)}&limit=${limit}`,
+          `/api/equipment-prices?${query.toString()}`,
         );
       } catch (error) {
         if (error instanceof ApiError && error.status === 404)
@@ -302,6 +310,11 @@ const TOOLS: RemoteTool[] = [
             : [],
           generic: generic?.[item.id] ?? null,
           hasMore: Number.isSafeInteger(history.nextBefore),
+          suppliers: Array.isArray(history.suppliers)
+            ? history.suppliers.filter(
+                (name): name is string => typeof name === "string",
+              )
+            : undefined,
         }),
       );
     },

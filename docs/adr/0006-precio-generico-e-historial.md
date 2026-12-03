@@ -106,6 +106,8 @@ Vista «Historial» dentro del modal de ofertas (alterna con la lista; no abre o
 
 El historial empieza vacío (decisión del usuario, 2026-11-21): la migración no crea registros a partir de las ofertas existentes.
 
+**Historial por proveedor (2026-12-03).** Cada cambio de precio de una oferta ya era un registro `observation` con proveedor, oferta, moneda y monto originales; ahora también cuenta como cambio el del monto en RD$ o el de la moneda cotizada aunque el USD guardado no cambie (`offerObservations`). La vista filtra por periodo, tipo de precio (`generic`, `supplier`, `other`: `priceTypeOf`), proveedores y moneda (`shared/priceHistoryFilter.ts`, la misma semántica en SQL y en la app) y dibuja una línea por proveedor y el genérico en ámbar; el punto de hoy de cada proveedor es su oferta vigente (un valor actual, no un registro), así que un proveedor cuya oferta no cambió desde la migración 010 también aparece. Sin migración nueva: los filtros son parámetros opcionales de `GET /api/equipment-prices` y la primera página añade `suppliers`. `get_price_history` añade a su resultado `suppliers` y `bySupplier`; sus filtros esperan a descongelar el contrato con los agentes externos ([AGENT_CONTRACT_FREEZE.md](../AGENT_CONTRACT_FREEZE.md)).
+
 `get_price_history` (lectura) se declara en `shared/agentTools/definitions.ts`, con ejecutor en la app y en el MCP remoto.
 
 ## Consecuencias

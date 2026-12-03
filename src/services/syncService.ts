@@ -6,6 +6,7 @@ import { CLIENT_OUTDATED, isClientGateOpen } from '../../shared/clientVersion';
 import { CLIENT_IDENTITY_HEADER, CLIENT_IDENTITY_VALUE } from './clientIdentity';
 import { clientOutdatedText, getClientOutdated, isServerBlocked, reportClientOutdated } from './clientVersionGate';
 import { isObservationId, type EquipmentPriceObservation, type GenericPriceInfo, type ObservationInput } from '../../shared/equipmentPrices';
+import { priceHistoryFilterParams, type PriceHistoryFilter } from '../../shared/priceHistoryFilter';
 import { UNKNOWN_DOCUMENT_ASSET, withAssetRefs, assetRef, collectAssetRefs, isAssetCandidate, mapDocumentAssetFields, replaceAssetRefs } from '../../shared/documentAssets';
 
 /**
@@ -830,16 +831,19 @@ export class SyncService {
   }
 
   /** Historial de un equipo, más recientes primero, paginado por `seq` (`before`). */
-  static async fetchPriceHistory(serverUrl: string, token: string, equipmentId: string, options: { limit?: number; before?: number | null } = {}): Promise<{ status: 'ok'; observations: EquipmentPriceObservation[]; nextBefore: number | null } | { status: 'unsupported' } | { status: 'error'; error: string }> {
+  static async fetchPriceHistory(serverUrl: string, token: string, equipmentId: string, options: { limit?: number; before?: number | null; filter?: PriceHistoryFilter } = {}): Promise<{ status: 'ok'; observations: EquipmentPriceObservation[]; nextBefore: number | null; suppliers?: string[] } | { status: 'unsupported' } | { status: 'error'; error: string }> {
     try {
       const query = new URLSearchParams({ equipmentId });
       if (options.limit !== undefined) query.set('limit', String(options.limit));
       if (options.before !== undefined && options.before !== null) query.set('before', String(options.before));
+      // Sin filtro la consulta es la de siempre; una API anterior a los filtros los ignora (la vista vuelve a filtrar).
+      for (const [key, value] of priceHistoryFilterParams(options.filter ?? {})) query.append(key, value);
       const res = await this.send(serverUrl, token, 'GET', `/api/equipment-prices?${query.toString()}`);
       if (res.status === 404) return { status: 'unsupported' };
       const { data, error } = await this.readSuccess(res, 'Error al descargar el historial de precios');
       if (error) return { status: 'error', error };
-      return { status: 'ok', observations: Array.isArray(data.observations) ? data.observations : [], nextBefore: Number.isSafeInteger(data.nextBefore) ? data.nextBefore : null };
+      const suppliers = Array.isArray(data.suppliers) ? data.suppliers.filter((name: unknown): name is string => typeof name === 'string') : undefined;
+      return { status: 'ok', observations: Array.isArray(data.observations) ? data.observations : [], nextBefore: Number.isSafeInteger(data.nextBefore) ? data.nextBefore : null, ...(suppliers ? { suppliers } : {}) };
     } catch (err: any) {
       return { status: 'error', error: networkErrorMessage(err, 'Error de conexión al descargar el historial de precios') };
     }

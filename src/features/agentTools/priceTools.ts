@@ -23,6 +23,7 @@ const getPriceHistory: NativeHandler = async (args) => {
       records: mergePriceHistory(result.observations, fresh, item.id),
       generic: effectiveGenericPrice(fresh, item.id),
       hasMore: result.nextBefore !== null,
+      suppliers: result.suppliers,
     }),
   };
 };

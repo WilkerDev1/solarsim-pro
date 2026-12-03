@@ -11,6 +11,11 @@ import {
   type GenericPriceInfo,
   type ObservationInput,
 } from "../../../shared/equipmentPrices.js";
+import {
+  parsePriceHistoryFilter,
+  supplierKey,
+  type PriceHistoryFilter,
+} from "../../../shared/priceHistoryFilter.js";
 import type { AuthUser, Dependencies } from "../dependencies.js";
 import { lockCurrentMembership } from "../membership.js";
 import { readObjectBody } from "../request.js";
@@ -18,6 +23,42 @@ import { readObjectBody } from "../request.js";
 const REFERENCE_ORGANIZATION = "org-electsun-default";
 const REFERENCE_IDS = new Set<string>(REFERENCE_EQUIPMENT_IDS);
 const DEFAULT_HISTORY_LIMIT = 100;
+
+/** SQL twin of `supplierKey` (shared/priceHistoryFilter.ts): NFKC, trimmed, collapsed spaces, lower case. */
+const SUPPLIER_KEY_SQL = `lower(regexp_replace(btrim(normalize(o.supplier_name, NFKC)), '\\s+', ' ', 'g'))`;
+/** SQL twin of `priceTypeOf`. */
+const PRICE_TYPE_SQL = `CASE WHEN o.kind = 'generic' THEN 'generic'
+  WHEN o.supplier_name IS NOT NULL AND o.source <> 'proposal' THEN 'supplier' ELSE 'other' END`;
+
+/**
+ * WHERE fragments for a history filter, same meaning as `matchesPriceHistoryFilter`. Parameters are appended to
+ * `params` (placeholders continue from its length).
+ */
+function historyFilterSql(
+  filter: PriceHistoryFilter,
+  params: unknown[],
+): string {
+  const clauses: string[] = [];
+  const bind = (value: unknown) => {
+    params.push(value);
+    return `$${params.length}`;
+  };
+  if (filter.from)
+    clauses.push(`o.observed_at >= ${bind(filter.from)}::timestamptz`);
+  if (filter.to)
+    clauses.push(`o.observed_at <= ${bind(filter.to)}::timestamptz`);
+  if (filter.types?.length)
+    clauses.push(`(${PRICE_TYPE_SQL}) = ANY(${bind(filter.types)}::text[])`);
+  if (filter.suppliers?.length)
+    clauses.push(
+      `((${PRICE_TYPE_SQL}) <> 'supplier' OR ${SUPPLIER_KEY_SQL} = ANY(${bind(filter.suppliers.map(supplierKey))}::text[]))`,
+    );
+  if (filter.currency)
+    clauses.push(
+      `COALESCE(o.original_currency, 'USD') = ${bind(filter.currency)}`,
+    );
+  return clauses.map((clause) => ` AND ${clause}`).join("");
+}
 
 type Row = Record<string, any>;
 const iso = (value: unknown) =>
@@ -306,20 +347,44 @@ export function registerEquipmentPriceRoutes(
         },
         400,
       );
+    const filter = parsePriceHistoryFilter(c.req.queries() ?? {});
+    if (!filter.ok)
+      return c.json(
+        { error: `Filtro de historial inválido: ${filter.error}` },
+        400,
+      );
     // The proposal name comes from the organization's own project while it exists (trash included).
+    const params: unknown[] = [user.organizationId, equipmentId, before, limit];
     const rows = (
       await pool.query(
         `SELECT o.*, u.name AS created_by_name, p.client_name AS project_name, p.project_code
          FROM equipment_price_observations o
          LEFT JOIN users u ON u.id = o.created_by_id
          LEFT JOIN projects p ON p.id = o.project_id AND p.organization_id = o.organization_id
-         WHERE o.organization_id=$1 AND o.equipment_id=$2 AND ($3::bigint IS NULL OR o.seq < $3::bigint)
+         WHERE o.organization_id=$1 AND o.equipment_id=$2 AND ($3::bigint IS NULL OR o.seq < $3::bigint)${historyFilterSql(filter.value, params)}
          ORDER BY o.seq DESC
          LIMIT $4`,
-        [user.organizationId, equipmentId, before, limit],
+        params,
       )
     ).rows;
     const observations = rows.map(observationJson);
+    // First page only: every supplier of the whole history (live records, unfiltered), one per normalized name with
+    // its latest spelling, so the filter can offer suppliers the loaded pages do not show.
+    const suppliers =
+      before === null
+        ? (
+            await pool.query<{ supplier_name: string }>(
+              `SELECT supplier_name FROM (
+                 SELECT DISTINCT ON (${SUPPLIER_KEY_SQL}) ${SUPPLIER_KEY_SQL} AS key, o.supplier_name
+                 FROM equipment_price_observations o
+                 WHERE o.organization_id=$1 AND o.equipment_id=$2 AND o.voided_at IS NULL
+                   AND (${PRICE_TYPE_SQL}) = 'supplier'
+                 ORDER BY ${SUPPLIER_KEY_SQL}, o.seq DESC
+               ) s ORDER BY key`,
+              [user.organizationId, equipmentId],
+            )
+          ).rows.map((row) => row.supplier_name)
+        : undefined;
     return c.json({
       success: true,
       observations,
@@ -327,6 +392,7 @@ export function registerEquipmentPriceRoutes(
         observations.length === limit
           ? (observations.at(-1)?.seq ?? null)
           : null,
+      ...(suppliers ? { suppliers } : {}),
     });
   });
 
