@@ -129,6 +129,7 @@ assert.doesNotMatch(conduct, /\b\d+(?:[.,]\d+)?\s*USD\b/, 'ningún importe en US
 assertGolden('app-assistant-system-instruction.txt', app, 'La instrucción de sistema del asistente de la app (tres capas)');
 // Tamaño acotado: el prefijo viaja en cada ronda.
 // 9.500 desde 2.11.2: la guía (generada) tiene 21 herramientas; el prefijo sigue siendo estable y cacheable.
-assert.ok(Buffer.byteLength(app) < 9500, `instrucción de ${Buffer.byteLength(app)} bytes`);
+// 10.200 desde 2.14.0: 22 herramientas (alternativa del catálogo) y las reglas de «no inventar equipos» y precio genérico.
+assert.ok(Buffer.byteLength(app) < 10200, `instrucción de ${Buffer.byteLength(app)} bytes`);
 
 console.log('PASS: instrucciones del asistente en tres capas: capa 1 idéntica a la remota, guía generada estable, conducta con supuestos cerrados.');

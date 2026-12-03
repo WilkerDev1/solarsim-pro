@@ -55,6 +55,8 @@ export interface TurnToolCall {
   name: string;
   /** `running` mientras no termina; `interrupted` si el turno se cerró antes. */
   status: ToolCallStatus | 'running' | 'interrupted';
+  /** Argumentos con que la pidió el modelo (para saber a qué apuntaba y para el registro exportable). */
+  args?: Record<string, unknown>;
   changes: ProjectFieldChange[];
   proposalId?: string;
   activityId?: string;
@@ -82,7 +84,7 @@ export interface TurnSummary {
   pendingConfirmations: TurnPendingConfirmation[];
   missing: string[];
   nextSteps: string[];
-  /** Herramientas que fallaron o quedaron interrumpidas. */
+  /** Herramientas que fallaron o quedaron interrumpidas (sin las que un reintento posterior sí completó). */
   failedTools: string[];
   /** Propuestas tocadas, en orden de aparición. */
   proposalIds: string[];
@@ -117,16 +119,75 @@ function withTool(state: TurnState, call: TurnToolCall): TurnState {
   };
 }
 
+const SUCCEEDED: ReadonlySet<TurnToolCall['status']> = new Set(['ok', 'applied', 'pending_confirmation']);
+/** A qué propuesta (o registro) apuntaba una llamada: la de su resultado o, si falló antes, la de sus argumentos. */
+function callTarget(call: TurnToolCall): string | undefined {
+  if (call.proposalId) return call.proposalId;
+  const { proposalId, id } = call.args ?? {};
+  return typeof proposalId === 'string' ? proposalId : typeof id === 'string' ? id : undefined;
+}
+
+const EQUIPMENT_LISTS: Readonly<Record<string, string>> = { panels: 'panel', inverters: 'inverter', batteries: 'battery' };
+/** Qué parte de la propuesta toca una operación de un lote: una lista de equipos, o la sección (cliente, tarifas, costos…). */
+function operationArea(op: unknown): string | undefined {
+  const { op: kind, path, equipment } = (op ?? {}) as { op?: unknown; path?: unknown; equipment?: unknown };
+  if (kind === 'set' && typeof path === 'string') {
+    const [section, field = ''] = path.split('.');
+    const list = EQUIPMENT_LISTS[field.replace(/\[.*$/, '')];
+    return section === 'specs' && list ? `equipment:${list}` : section === 'specs' && /^(hasBattery|battery)/.test(field) ? 'equipment:battery' : section.replace(/\[.*$/, '');
+  }
+  if (kind === 'select_equipment' || kind === 'add_equipment' || kind === 'remove_equipment') return typeof equipment === 'string' ? `equipment:${equipment}` : undefined;
+  if (kind === 'set_storage') return 'equipment:battery';
+  if (kind === 'set_tariff' || kind === 'apply_official_tariff' || kind === 'set_net_metering') return 'rates';
+  if (kind === 'set_radiation') return 'client';
+  if (kind === 'set_consumption') return 'monthlyConsumption';
+  if (kind === 'set_margin_pct') return 'specs';
+  if (kind === 'upsert_item' || kind === 'remove_item' || kind === 'upsert_discount' || kind === 'remove_discount') return 'financials';
+  return typeof kind === 'string' ? `op:${kind}` : undefined;
+}
+/** Partes que toca un lote (`args.ops`), o `undefined` si la llamada no es un lote o no se sabe. */
+function callAreas(call: TurnToolCall): Set<string> | undefined {
+  const ops = call.args?.ops;
+  if (!Array.isArray(ops)) return undefined;
+  const areas = new Set(ops.map(operationArea).filter((area): area is string => !!area));
+  return areas.size ? areas : undefined;
+}
+/** ¿El lote posterior toca algo de lo que intentó el fallido? Sin lotes que comparar, vale la herramienta y el destino. */
+function sameIntent(failed: TurnToolCall, later: TurnToolCall): boolean {
+  const a = callAreas(failed);
+  const b = callAreas(later);
+  return !a || !b || [...a].some((area) => b.has(area));
+}
+
+/**
+ * Llamadas que fallaron pero que el modelo reintentó con éxito en el mismo turno: una llamada POSTERIOR de la misma
+ * herramienta, sobre el mismo destino (o sin destino conocido en alguna de las dos), que terminó bien y, si las dos son lotes
+ * de operaciones, toca la misma parte de la propuesta (otra edición distinta sobre la misma propuesta no recupera nada). Ese fallo fue un paso
+ * intermedio, no el resultado del turno: no cuenta como «sin completar» ni deja tarjeta de error (sigue en el registro).
+ */
+export function recoveredToolCalls(state: Pick<TurnState, 'tools' | 'toolOrder'>): string[] {
+  const calls = state.toolOrder.map((id) => state.tools[id]);
+  return calls
+    .filter((call, index) => call.status === 'error' && calls.slice(index + 1).some((later) => {
+      if (later.name !== call.name || !SUCCEEDED.has(later.status)) return false;
+      const a = callTarget(call);
+      const b = callTarget(later);
+      return (!a || !b || a === b) && sameIntent(call, later);
+    }))
+    .map((call) => call.callId);
+}
+
 /** El resumen del estado actual (con lo que añadió el cierre, si lo hubo). */
 export function turnSummary(state: TurnState, input: TurnSummaryInput = { missing: state.summary?.missing, nextSteps: state.summary?.nextSteps }): TurnSummary {
   const calls = state.toolOrder.map((id) => state.tools[id]);
+  const recovered = new Set(recoveredToolCalls(state));
   return {
     changes: calls.flatMap((call) => (call.status === 'applied' ? call.changes.map((change) => ({ ...(call.proposalId ? { proposalId: call.proposalId } : {}), ...change })) : [])),
     assumptions: state.assumptions,
     pendingConfirmations: state.pendingConfirmations,
     missing: [...(input.missing ?? [])],
     nextSteps: [...(input.nextSteps ?? [])],
-    failedTools: unique(calls.filter((call) => call.status === 'error' || call.status === 'interrupted').map((call) => call.name)),
+    failedTools: unique(calls.filter((call) => (call.status === 'error' && !recovered.has(call.callId)) || call.status === 'interrupted').map((call) => call.name)),
     proposalIds: unique(calls.flatMap((call) => (call.proposalId ? [call.proposalId] : []))),
   };
 }
@@ -151,7 +212,7 @@ export function reduceTurnEvent(state: TurnState, event: AssistantTurnEvent, ref
       // Un reinicio del mismo callId (reintento) no borra una llamada que ya terminó: conserva su estado y su diff.
       const known = state.tools[event.callId];
       if (known && known.status !== 'running') return state;
-      return withTool(state, { callId: event.callId, name: event.name, status: 'running', changes: [] });
+      return withTool(state, { callId: event.callId, name: event.name, status: 'running', ...(event.args ? { args: event.args } : {}), changes: [] });
     }
     case 'tool_call_finished': {
       // Una llamada ya terminada no se pierde: una respuesta posterior del mismo callId solo cuenta si es la transición real
@@ -164,7 +225,7 @@ export function reduceTurnEvent(state: TurnState, event: AssistantTurnEvent, ref
         if (known.status === 'applied') return state;
       }
       const next = withTool(state, {
-        callId: event.callId, name: event.name, status: event.status, changes: [...event.changes],
+        callId: event.callId, name: event.name, status: event.status, ...(known?.args ? { args: known.args } : {}), changes: [...event.changes],
         ...(event.proposalId ? { proposalId: event.proposalId } : {}), ...(event.activityId ? { activityId: event.activityId } : {}),
         ...(event.error ? { error: event.error } : {}),
       });

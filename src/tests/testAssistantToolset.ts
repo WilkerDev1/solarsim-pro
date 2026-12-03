@@ -359,6 +359,8 @@ const sample: Record<string, Record<string, unknown>> = {
   get_proposal_state: { proposalId: base.id }, size_system: { proposalId: base.id }, undo_change: { proposalId: base.id },
   edit_proposal: { proposalId: base.id, ops: [{ op: 'set', path: 'rates.targetCoveragePct', valueJson: '95' }] }, create_proposal: {},
   extract_invoice: { fileId: 'x' }, open_proposal: { proposalId: base.id },
+  // El equipo pedido no está en el catálogo: propone uno que sí está y espera la confirmación (nunca se aplica sola).
+  suggest_equipment_alternative: { proposalId: base.id, requested: 'Inversor Inexistente 9,7 kW', equipment: 'inverter', catalogItemId: s().equipmentCatalog.find((e) => e.type === 'inverter')!.id },
   duplicate_proposal: { id: base.id }, search_projects: { query: '' }, search_equipment: { query: '' }, get_tariffs: {}, list_supplier_offers: {}, list_document_texts: { proposalId: base.id },
   set_document_texts: { proposalId: base.id, texts: [{ key: 'quote.validityDays', text: '20' }] }, set_document_layout: { proposalId: base.id, showHeadersFooters: true },
   attach_file_to_proposal: { proposalId: base.id, fileId: samplePdf.id, title: 'Factura' },

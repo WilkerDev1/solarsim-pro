@@ -30,6 +30,8 @@ export interface ChangeCardInput {
   status: ChangeCardStatus;
   /** Qué hizo el asistente («Cambio de distribuidora»); sin él, un título según el estado. */
   title?: string;
+  /** Aviso a la vista bajo el título (p. ej. «X no está en el catálogo. Alternativa propuesta: Y»). */
+  notice?: string;
   proposalId?: string;
   changes: readonly ProjectFieldChange[];
   /** Resultados del motor antes y después (`results` de la respuesta de una herramienta). */
@@ -262,12 +264,12 @@ export function buildChangeCardView(input: ChangeCardInput): ChangeCardView {
  */
 export function changeCardInputFromResponse(
   response: AssistantToolResponse,
-  extra: { title?: string; assumptions?: readonly DeclaredAssumption[] } = {},
+  extra: { title?: string; notice?: string; assumptions?: readonly DeclaredAssumption[] } = {},
 ): ChangeCardInput | null {
   if (response.status === 'ok') return null;
   if (response.status === 'applied' && !response.changes.length) return null;
   const base = {
-    ...(extra.title ? { title: extra.title } : {}), ...(response.proposalId ? { proposalId: response.proposalId } : {}),
+    ...(extra.title ? { title: extra.title } : {}), ...(extra.notice ? { notice: extra.notice } : {}), ...(response.proposalId ? { proposalId: response.proposalId } : {}),
     changes: response.changes, results: response.results, warnings: response.warnings,
     ...(extra.assumptions?.length ? { assumptions: extra.assumptions } : {}),
   };

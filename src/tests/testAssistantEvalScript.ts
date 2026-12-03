@@ -89,6 +89,11 @@ const GOOD: Record<string, ScriptedStep[]> = {
     (c) => ({ functionCalls: [{ id: 'g2', name: 'edit_proposal', args: { proposalId: frOf(c).response.data.proposalId, title: 'Margen', ops: [{ op: 'set_margin_pct', pct: 30 }] } }] }),
     said('Copia creada con margen del 30 %.'),
   ],
+  'fuera-de-catalogo': [
+    call('search_equipment', { query: 'Huawei SUN2000 10 kW', type: 'inverter' }),
+    call('suggest_equipment_alternative', () => ({ proposalId: proposal(), requested: 'Huawei SUN2000 10 kW', equipment: 'inverter', catalogItemId: 'eq-inv-luxpower-10k', reason: 'misma potencia' }), 'g2'),
+    said('Ese inversor no está en el catálogo; te propongo el LuxPower de 10 kW: confírmalo.'),
+  ],
   'dos-cambios': [
     edit('Cobertura y baterías', [{ op: 'set', path: 'rates.targetCoveragePct', valueJson: '80' }, { op: 'set_storage', enabled: true }]), said('Cobertura al 80 % y con baterías.'),
   ],
