@@ -65,8 +65,9 @@ export function recordAssistantGenericPrices(before: ProjectSimulation, after: P
     groupsOf(after, list).forEach((group, index) => {
       if (!explicit.has(`${list}[${index}]`)) return;
       const price = group.unitPriceUSD;
-      // Solo un precio escrito a mano: el de una oferta o el genérico ya vienen del catálogo.
-      if (typeof price !== 'number' || !(price > 0) || group.manualModel || group.priceSource === 'supplier' || group.priceSource === 'generic') return;
+      // El lote escribió este costo de forma explícita (`explicit`): cuenta aunque una lista entera haya conservado la
+      // procedencia anterior de la fila («generic» o «supplier»); el genérico de un equipo con ofertas no se toca más abajo.
+      if (typeof price !== 'number' || !(price > 0) || group.manualModel) return;
       const was = (group.id ? previous.find((g) => g.id === group.id) : undefined) ?? previous[index];
       if (was && was.unitPriceUSD === price && was.catalogItemId === group.catalogItemId) return;
       const item = resolveGroupCatalogItem(group, kind, state.equipmentCatalog);

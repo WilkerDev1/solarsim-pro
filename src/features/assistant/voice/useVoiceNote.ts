@@ -23,6 +23,8 @@ export function useVoiceNote(onAudio: (audio: VoiceNoteAudio) => void): VoiceNot
   const active = useRef<VoiceRecording | null>(null);
   const starting = useRef(false);
   const unmounted = useRef(false);
+  // Cada grabación lleva su número: cancelar (o cerrar el panel) invalida el inicio que espera el permiso y la entrega pendiente.
+  const attempt = useRef(0);
   const deliver = useRef(onAudio);
   deliver.current = onAudio;
 
@@ -31,10 +33,12 @@ export function useVoiceNote(onAudio: (audio: VoiceNoteAudio) => void): VoiceNot
     if (!current) return;
     active.current = null;
     setRecording(false);
-    current.stop().then((audio) => deliver.current(audio), () => setError('No se pudo leer la grabación.'));
+    // La decodificación tarda: si mientras tanto se cancela, se oculta el panel o cambia el espacio (desmontaje), el audio
+    // ya no se entrega a nadie.
+    const mine = attempt.current;
+    const valid = () => !unmounted.current && mine === attempt.current;
+    current.stop().then((audio) => { if (valid()) deliver.current(audio); }, () => { if (valid()) setError('No se pudo leer la grabación.'); });
   }, []);
-  // Cada inicio lleva su número: cancelar (o cerrar el panel) invalida también el que aún espera el permiso del micrófono.
-  const attempt = useRef(0);
   const cancel = useCallback(() => {
     attempt.current++;
     active.current?.cancel();

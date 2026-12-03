@@ -158,6 +158,18 @@ reset(true);
   ])].sort(), ['inverters[1]', 'panels[0]']);
 }
 
+// ── 6e. Revisión de Codex (#275): un costo nuevo escrito con la lista entera cuenta aunque la fila conserve «generic» ───
+reset(true);
+{
+  const first = await setPrice('panels', 60);
+  assert.equal(first.status, 'applied', JSON.stringify(first.error));
+  store.setState({ projects: s().projects.map((p) => ({ ...p, specs: { ...p.specs, panels: p.specs.panels!.map((g) => ({ ...g, priceSource: 'generic' as const })) } })) });
+  const row = s().projects[0].specs.panels![0];
+  const whole = await edit([{ op: 'set', path: 'specs.panels', valueJson: JSON.stringify([{ ...row, unitPriceUSD: 80 }]) }]);
+  assert.equal(whole.status, 'applied', JSON.stringify(whole.error));
+  assert.equal(effectiveGenericPrice(s(), panel.id)?.priceUSD, 80, 'el genérico sigue al costo escrito');
+}
+
 // ── 7. Sin sesión (modo local) la función de precios está apagada: el cambio se aplica y no se registra nada ───────────
 reset(false);
 {
