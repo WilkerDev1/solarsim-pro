@@ -161,7 +161,10 @@ const editProposal: NativeHandler = (args, ctx) => {
           changes: agentChanges(committed.changes),
           ...(committed.written ? { undo: {
             before, fields: [...PROJECT_SECTIONS], afterFingerprint: fingerprint(pickFields(after, PROJECT_SECTIONS)),
-            ...(generic.length ? { priceObservationIds: generic.map((entry) => entry.observationId) } : {}),
+            ...(generic.length ? {
+              priceObservationIds: generic.map((entry) => entry.observationId),
+              genericPrices: generic.map(({ equipmentId, priceUSD }) => ({ equipmentId, priceUSD })),
+            } : {}),
           } } : {}),
           activity: activityOf(ctx, committed.undoRecorded ? editKey : undefined),
         };

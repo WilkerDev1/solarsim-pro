@@ -294,6 +294,8 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
   // (tras «Nueva conversación») solo puede borrar o cambiar el suyo, nunca el del turno que corre ahora.
   let activeTurn: { client: LlmClient; model: string } | undefined;
   let generation = 0;
+  // Cada Stop invalida el envío automático de una nota de voz que aún se está transcribiendo (Stop no entrega nada).
+  let stops = 0;
 
   const set = (patch: Partial<AssistantSessionState>) => {
     state = { ...state, ...patch };
@@ -631,6 +633,7 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
     },
     continueTurn() { return state.busy ? Promise.resolve() : session.send(CONTINUE_PROMPT); },
     cancel() {
+      stops++;
       if (!state.busy) return;
       // Stop no entrega nada: ni reenvía el mensaje del turno ni el encolado, que vuelve al compositor.
       returnQueueToComposer();
@@ -653,6 +656,7 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
       if (audio.seconds < VOICE_NOTE_LIMITS.minSeconds || !audio.bytes.length) return fail('La nota de voz es demasiado corta.');
       if (audio.bytes.length > VOICE_NOTE_LIMITS.maxBytes) return fail('La nota de voz es demasiado larga: graba una más corta.');
       const myGeneration = generation;
+      const myStops = stops;
       set({ transcribing: true, composerError: '' });
       try {
         const client = await (deps.createClient ?? defaultCreateClient)(apiKey);
@@ -663,7 +667,8 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
         if (myGeneration !== generation) return null;
         // La transcripción se une a lo que ya hubiera escrito; el usuario la revisa y envía (o se envía sola, según Ajustes).
         set({ transcribing: false, draft: joinText(state.draft.trim(), text), voiceDraft: true });
-        if (s.voiceAutoSend && state.loadingFiles === 0) void session.send();
+        // Tras un Stop el texto se queda en el compositor para revisarlo: nunca se envía solo.
+        if (s.voiceAutoSend && state.loadingFiles === 0 && myStops === stops) void session.send();
         return text;
       } catch (error) {
         if (myGeneration !== generation) return null;

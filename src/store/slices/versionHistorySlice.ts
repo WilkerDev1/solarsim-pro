@@ -40,11 +40,19 @@ export const createVersionHistorySlice: SimulationSlice<VersionHistorySlice> = (
     }));
     // Deshacer un paso del asistente (Ctrl+Z, el botón del simulador o su tarjeta) anula también los precios genéricos que
     // ese cambio guardó en el catálogo: el paso del diario y la actividad comparten clave (`editKey`).
+    // Rehacerlo los vuelve a registrar, con ids nuevos en la actividad para que otro Deshacer también los anule.
     const key = (result.entry as { coalesceKey?: string }).coalesceKey;
-    if (direction === 'undo' && key)
-      for (const activity of get().agentActivity)
-        if (activity.editKey === key && activity.targetId === activeProjectId)
-          for (const id of activity.undo?.priceObservationIds ?? []) get().voidPriceObservation(id);
+    const linked = key ? get().agentActivity.filter((activity) => activity.editKey === key && activity.targetId === activeProjectId && activity.undo) : [];
+    for (const activity of linked) {
+      if (direction === 'undo') {
+        for (const id of activity.undo!.priceObservationIds ?? []) get().voidPriceObservation(id);
+        continue;
+      }
+      const prices = activity.undo!.genericPrices ?? [];
+      if (!prices.length) continue;
+      const ids = prices.flatMap(({ equipmentId, priceUSD }) => get().setGenericPrice(equipmentId, priceUSD, 'agent', { originalCurrency: 'USD', originalPrice: priceUSD }) ?? []);
+      set((state) => ({ agentActivity: state.agentActivity.map((a) => (a.id === activity.id && a.undo ? { ...a, undo: { ...a.undo, priceObservationIds: ids } } : a)) }));
+    }
     get().triggerAutoSync();
   };
 

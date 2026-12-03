@@ -150,6 +150,22 @@ reset({ voiceAutoSend: true });
   assert.equal(session.getState().draft, '');
   llm.assertDone();
 }
+// Revisión de Codex (#275): Detener mientras se transcribe invalida el envío automático; el texto queda en el compositor.
+reset({ voiceAutoSend: true });
+{
+  let release: (step: { text: string }) => void = () => {};
+  const llm = new ScriptedLlm([() => new Promise<{ text: string }>((resolve) => { release = resolve; })]);
+  const session = newSession(llm);
+  const pending = session.sendVoiceNote(audio);
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  session.cancel();
+  release({ text: 'Borra todos los descuentos.' });
+  assert.equal(await pending, 'Borra todos los descuentos.');
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(session.getState().messages.length, 0, 'tras Detener no se envía nada');
+  assert.equal(session.getState().draft, 'Borra todos los descuentos.', 'la transcripción queda para revisarla');
+  llm.assertDone();
+}
 // Fallos legibles en el compositor, sin tocar el borrador: sin voz, modelo inexistente, sin clave, apagadas, nota vacía o enorme.
 reset();
 {

@@ -137,6 +137,12 @@ reset(true);
   s().undo();
   assert.notEqual(s().projects[0].specs.panels?.[0].unitPriceUSD, 77, 'la propuesta volvió atrás');
   assert.equal(effectiveGenericPrice(s(), panel.id), null, 'y el genérico que guardó ese cambio quedó anulado');
+  // Rehacer vuelve a dejar el cambio entero (propuesta y genérico) y otro Deshacer lo anula de nuevo.
+  s().redo();
+  assert.equal(s().projects[0].specs.panels?.[0].unitPriceUSD, 77);
+  assert.equal(effectiveGenericPrice(s(), panel.id)?.priceUSD, 77, 'rehacer registra otra vez el genérico');
+  s().undo();
+  assert.equal(effectiveGenericPrice(s(), panel.id), null, 'el segundo deshacer anula el registro nuevo');
 }
 
 // ── 6d. Revisión de Codex (#275): un costo que la app ESTIMA (añadir un equipo sin elegirlo) no es un precio dictado y no
