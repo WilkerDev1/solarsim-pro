@@ -259,7 +259,7 @@ createRoot(document.getElementById("root")!).render(
  */
 const clickText = async (text: string) => {
   for (let i = 0; i < 100; i++) {
-    const button = [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
+    const button = [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === text || (b.getAttribute("role") === "tab" && b.textContent?.trim().startsWith(text)));
     if (button) return button.click();
     await new Promise((resolve) => setTimeout(resolve, 50));
   }

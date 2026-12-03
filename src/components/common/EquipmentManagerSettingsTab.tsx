@@ -539,14 +539,14 @@ export const EquipmentManagerSettingsTab: React.FC<
           <p
             className={`mt-1 text-sm text-slate-600 dark:text-zinc-400`}
           >
-            {equipmentCatalog.length} modelos · {supplierCount} proveedores.
+            {equipmentCatalog.length} {equipmentCatalog.length === 1 ? "modelo" : "modelos"} · {supplierCount} {supplierCount === 1 ? "proveedor" : "proveedores"}.
             Especificaciones y ofertas usadas en tus propuestas.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
           <button className={button} onClick={openAIPriceCatalogModal} disabled={!canEdit}>
             <DollarSign size={16} />
-            Importar precios
+            Importar lista de precios
           </button>
           <AddEquipmentMenu
             disabled={!canEdit}

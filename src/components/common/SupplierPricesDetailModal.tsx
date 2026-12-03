@@ -2,7 +2,7 @@
 // el precio genérico siempre a la vista y, en otra pestaña, el historial. Un solo formulario de oferta (OfferFields)
 // con las mismas reglas que la vista Proveedores y el editor del equipo.
 import { useEffect, useRef, useState } from "react";
-import { X, Plus, Pencil, Trash2, ArrowLeft, Sparkles, Building2, Star } from "lucide-react";
+import { X, Plus, Trash2, ArrowLeft, Sparkles, Building2, Star } from "lucide-react";
 import { useShallow } from "zustand/react/shallow";
 import { useSimulationStore } from "../../store/useSimulationStore";
 import type { EquipmentSupplierPrice } from "../../types/equipment";
@@ -235,11 +235,11 @@ function EquipmentPrices({ equipmentId }: { equipmentId: string }) {
                       const preferred = item.preferredSupplierId === offer.id;
                       const peso = offer.currency === "DOP" && typeof offer.priceDOP === "number" && offer.priceDOP > 0;
                       return (
-                        <li key={offer.id} data-offer={offer.id} data-preferred={preferred ? "true" : undefined}>
+                        <li key={offer.id} data-offer={offer.id} data-preferred={preferred ? "true" : undefined} data-in-use={summary && "offerId" in summary && summary.offerId === offer.id ? "true" : undefined}>
                           <div className="offers-offer-main">
                             <h4>
                               {offer.supplierName}
-                              {preferred && <span className="offers-badge">Preferida</span>}
+                              {summary && "offerId" in summary && summary.offerId === offer.id && <span className="offers-badge" title="Este es el precio que usan las propuestas">En uso</span>}
                             </h4>
                             <p>
                               <span className="offers-stock" data-stock={offer.stockStatus || "consult"}>{STOCK_LABELS[offer.stockStatus || "consult"]}</span> · Actualizada el{" "}
@@ -266,19 +266,20 @@ function EquipmentPrices({ equipmentId }: { equipmentId: string }) {
                             {writable && (
                               <>
                                 <button
-                                  className="supplier-icon offers-star"
+                                  className="supplier-button supplier-quiet offers-star"
                                   aria-pressed={preferred}
                                   aria-label={preferred ? `${offer.supplierName} es la oferta preferida (quitar preferencia)` : `Marcar ${offer.supplierName} como preferida`}
-                                  title={preferred ? "Preferida: las propuestas usan esta oferta" : "Marcar como preferida"}
+                                  title={preferred ? "Las propuestas usan esta oferta mientras esté disponible" : "Usar siempre esta oferta en las propuestas mientras esté disponible"}
                                   onClick={() => state.setPreferredSupplier(equipmentId, preferred ? undefined : offer.id)}
                                 >
-                                  <Star size={16} fill={preferred ? "currentColor" : "none"} />
+                                  <Star size={15} fill={preferred ? "currentColor" : "none"} aria-hidden="true" />
+                                  {preferred ? "Preferida" : "Preferir"}
                                 </button>
-                                <button className="supplier-icon" aria-label={`Editar oferta de ${offer.supplierName}`} title="Editar oferta" onClick={() => open(offer)}>
-                                  <Pencil size={16} />
+                                <button className="supplier-button" aria-label={`Editar oferta de ${offer.supplierName}`} onClick={() => open(offer)}>
+                                  Editar
                                 </button>
                                 <button
-                                  className="supplier-icon"
+                                  className="supplier-icon supplier-danger"
                                   aria-label={`Eliminar oferta de ${offer.supplierName}`}
                                   title="Eliminar oferta"
                                   onClick={async () => {

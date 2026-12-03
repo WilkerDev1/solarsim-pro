@@ -43,11 +43,11 @@ const latest = (equipmentId: string, offerId: string) =>
   store.getState().equipmentCatalog.find((item) => item.id === equipmentId)?.supplierPrices?.find((price) => price.id === offerId);
 const rate = 60.5;
 
-// --- Formato del precio: US$ entero sin decimales, con céntimos si los hay; RD$ con su equivalente. -----------------
-assert.equal(formatOfferPrice(offer('a', 'X', 520)), 'US$ 520');
+// --- Formato del precio (el mismo en todas las pantallas): US$ con dos decimales; RD$ con su equivalente. -----------------
+assert.equal(formatOfferPrice(offer('a', 'X', 520)), 'US$ 520.00');
 assert.equal(formatOfferPrice(offer('a', 'X', 96.5)), 'US$ 96.50');
-assert.equal(formatOfferPrice(offer('a', 'X', 1450)), 'US$ 1,450');
-assert.equal(formatOfferPrice(peso), 'RD$ 5,800 · US$ 96.67');
+assert.equal(formatOfferPrice(offer('a', 'X', 1450)), 'US$ 1,450.00');
+assert.equal(formatOfferPrice(peso), 'RD$ 5,800.00 ≈ US$ 96.67');
 
 // --- Edición rápida: Enter guarda en la moneda de la oferta; sin cambio no hay guardado; precio inválido no pasa. ---
 const now = '2026-12-03T12:00:00.000Z';
@@ -97,8 +97,8 @@ try {
   for (const label of ['Equipo', 'Disponibilidad', 'Precio', 'Actualizada']) assert.match(head, new RegExp(`>${label}<`), label);
   assert.ok(!/Precio \/ ud\. \(USD\)/.test(head));
   const body = html.slice(html.indexOf('<tbody'), html.indexOf('</tbody>'));
-  assert.match(body, /<button[^>]*aria-label="Editar precio de Panel QA 600[^"]*"[^>]*>US\$ 520</, 'el precio es un texto-botón');
-  assert.match(body, />RD\$ 5,800 · US\$ 96\.67</);
+  assert.match(body, /<button[^>]*aria-label="Editar precio de Panel QA 600[^"]*"[^>]*>US\$ 520\.00</, 'el precio es un texto-botón');
+  assert.match(body, />RD\$ 5,800\.00 ≈ US\$ 96\.67</);
   assert.ok(!/type="number"/.test(body), 'sin inputs de precio siempre visibles');
   assert.ok(!/Guardar oferta de|Descartar cambios de/.test(body), 'sin ✓/✕ diminutos por fila');
   assert.match(body, />Editar</);

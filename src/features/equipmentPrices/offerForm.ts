@@ -107,6 +107,14 @@ export function buildOffer(draft: OfferDraft, original: EquipmentSupplierPrice |
   return out as unknown as EquipmentSupplierPrice & { id: string };
 }
 
+const money = (value: number) => value.toLocaleString('es-DO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+/** Precio de una oferta igual en todas las pantallas: «US$ 520.00» o, cotizada en pesos, «RD$ 5,800.00 ≈ US$ 96.67». */
+export function formatOfferPrice(offer: Pick<EquipmentSupplierPrice, 'priceUSD' | 'currency' | 'priceDOP'>): string {
+  const usd = `US$ ${money(offer.priceUSD)}`;
+  return isDop(offer) && offer.priceUSD > 0 ? `RD$ ${money(offer.priceDOP as number)} ≈ ${usd}` : usd;
+}
+
 export type PriceSummary =
   | { kind: 'preferred' | 'cheapest'; priceUSD: number; supplierName: string; offerId: string; label: string; unusable: number; note?: string }
   | { kind: 'generic'; priceUSD: number; label: string; unusable: number }

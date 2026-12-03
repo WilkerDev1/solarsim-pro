@@ -295,3 +295,6 @@
   .offers-list .offers-price {text-align:left;}
   .offers-tabs {padding:0 16px;}
 }
+.offers-list .supplier-button {min-height:32px;padding:4px 10px;font-size:13px;}
+.equipment-offers .offers-star {display:inline-flex;align-items:center;gap:5px;}
+.offers-list li[data-in-use="true"] {box-shadow:inset 3px 0 0 var(--sp-green);padding-left:12px;}

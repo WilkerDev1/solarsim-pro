@@ -20,7 +20,7 @@ Object.assign(useSimulationStore.getInitialState(), useSimulationStore.getState(
 const html = renderToStaticMarkup(React.createElement(EquipmentManagerSettingsTab, { isDark: false }));
 const header = html.slice(0, html.indexOf('</header>'));
 assert.match(header, /aria-haspopup="menu"[^>]*>.*Agregar equipo/s);
-assert.match(header, />Importar precios</);
+assert.match(header, />Importar lista de precios</);
 assert.doesNotMatch(header, /Importar ficha|Nuevo equipo/, 'the datasheet import lives in the add menu');
 assert.match(html, /role="tablist"[^>]*aria-label="Vista del catálogo"/);
 assert.match(html, /role="tab"[^>]*aria-selected="true"[^>]*>Equipos <span[^>]*>3<\/span>/);

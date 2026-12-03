@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { formatOfferPrice } from "../../../features/equipmentPrices/offerForm";
 import { Trash2 } from "lucide-react";
 import { contentEqual } from "../../../store/sync/projectDifferences";
 import type {
@@ -29,11 +30,7 @@ const money = (value: number) => {
 const isDopOffer = (offer: EquipmentSupplierPrice) =>
   offer.currency === "DOP" && typeof offer.priceDOP === "number" && offer.priceDOP > 0 && offer.priceUSD > 0;
 
-/** Texto del precio en la tabla: «US$ 520» o, si se cotizó en pesos, «RD$ 5,800 · US$ 96.67». */
-export function formatOfferPrice(offer: EquipmentSupplierPrice): string {
-  const usd = `US$ ${money(offer.priceUSD)}`;
-  return isDopOffer(offer) ? `RD$ ${money(offer.priceDOP as number)} · ${usd}` : usd;
-}
+export { formatOfferPrice };
 
 export type QuickPriceResult =
   | { ok: false; error: string }

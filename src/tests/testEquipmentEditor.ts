@@ -48,7 +48,7 @@ const offers = [usd, peso];
 const now = '2026-12-03T12:00:00.000Z';
 {
   assert.equal(formatOfferPrice(usd), 'US$ 95.00');
-  assert.match(formatOfferPrice(peso), /^RD\$ 5,800 · US\$ 96\.67$/);
+  assert.match(formatOfferPrice(peso), /^RD\$ 5,800\.00 ≈ US\$ 96\.67$/);
   // Editar la oferta en RD$ sin cambiar el importe: nada cambia (ni el US$ ni la fecha ni el origen).
   const same = commitOfferDraft(offers, { id: 'sp-p', draft: draftFromOffer(peso, 60) }, now);
   assert.ok(same.ok);
@@ -157,7 +157,7 @@ const render = (props: Record<string, unknown>) => renderToStaticMarkup(React.cr
   assert.match(html, /Capacidad \(kWh\) \*/);
   assert.match(html, /Usar nombre sugerido/, 'nombre propio: se puede volver al sugerido');
   assert.match(html, /2 ofertas · desde US\$ 95\.00/);
-  assert.match(html, /RD\$ 5,800 · US\$ 96\.67/, 'la oferta en pesos se muestra en RD$');
+  assert.match(html, /RD\$ 5,800\.00 ≈ US\$ 96\.67/, 'la oferta en pesos se muestra en RD$');
   assert.match(html, /Bajo pedido/);
   assert.match(html, /aria-label="Eliminar oferta de Pesos SRL"/);
   assert.match(html, /US\$ 88\.50/, 'genérico vigente');

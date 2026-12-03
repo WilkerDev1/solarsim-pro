@@ -43,12 +43,8 @@ export function resolvePendingOffer(prices: EquipmentSupplierPrice[], editing: O
   return commitOfferDraft(prices, editing, now, makeId);
 }
 
-/** «US$ 520.00» o, si se cotizó en pesos, «RD$ 5,800 · US$ 96.67». */
-export function formatOfferPrice(offer: Pick<EquipmentSupplierPrice, 'priceUSD' | 'currency' | 'priceDOP'>): string {
-  if (offer.currency === 'DOP' && typeof offer.priceDOP === 'number' && offer.priceDOP > 0)
-    return `RD$ ${offer.priceDOP.toLocaleString('es-DO', { maximumFractionDigits: 2 })} · ${formatGenericUSD(offer.priceUSD)}`;
-  return formatGenericUSD(offer.priceUSD);
-}
+import { formatOfferPrice } from '../../../features/equipmentPrices/offerForm';
+export { formatOfferPrice };
 
 /** Resumen para el plegable cerrado: «Sin ofertas» o «2 ofertas · desde US$ 95.00». */
 export function offersSummary(prices: readonly EquipmentSupplierPrice[]): string {
@@ -101,7 +97,7 @@ export function EquipmentOffersEditor({ prices, onChange, editing, onEditingChan
       />
       <div className="flex flex-wrap justify-end gap-2">
         <button type="button" className="supplier-button" onClick={() => onEditingChange(null)}>Cancelar</button>
-        <button type="button" className="supplier-button supplier-primary" disabled={disabled} onClick={save}>{editingOriginal ? 'Guardar oferta' : 'Agregar oferta'}</button>
+        <button type="button" className="supplier-button" disabled={disabled} onClick={save}>{editingOriginal ? 'Aplicar cambios' : 'Agregar a la lista'}</button>
       </div>
     </div>
   );
