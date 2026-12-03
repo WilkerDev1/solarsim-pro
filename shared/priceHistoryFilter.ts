@@ -88,10 +88,14 @@ export function dominicanDayStart(day: string): number | null {
  */
 export function rangeForPreset(preset: PriceRangePreset, now: Date, custom: { from?: string; to?: string } = {}): { from?: string; to?: string } {
   const end = now.getTime();
+  // Calendar months back, clamped to the last day of the target month (Aug 31 − 6 months = Feb 28, never Mar 3).
   const months = (count: number) => {
     const date = new Date(end);
-    date.setUTCMonth(date.getUTCMonth() - count);
-    return { from: date.toISOString() };
+    const target = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() - count, 1));
+    const lastDay = new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)).getUTCDate();
+    target.setUTCDate(Math.min(date.getUTCDate(), lastDay));
+    target.setUTCHours(date.getUTCHours(), date.getUTCMinutes(), date.getUTCSeconds(), date.getUTCMilliseconds());
+    return { from: target.toISOString() };
   };
   switch (preset) {
     case '30d': return { from: new Date(end - 30 * DAY_MS).toISOString() };

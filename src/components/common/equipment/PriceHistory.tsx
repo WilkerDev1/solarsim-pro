@@ -404,7 +404,9 @@ export function PriceHistoryView({ item, onBack }: { item: SolarEquipmentItem; o
     if (!authToken) return release();
     const request = requestId.current;
     const result = await SyncService.fetchPriceHistory(serverUrl, authToken, item.id, { limit: PAGE_SIZE, before: null, filter });
-    if (!mounted.current || request !== requestId.current) return;
+    if (!mounted.current) return;
+    // A filter change since then started a newer first-page load after the queue settled: it carries the server truth.
+    if (request !== requestId.current) return release();
     if (result.status !== 'ok') return; // unconfirmed: the held rows keep saying «pendiente de sincronizar»
     setServer((rows) => applyFirstPage(rows, result.observations));
     release();

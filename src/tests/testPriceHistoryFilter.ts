@@ -83,6 +83,9 @@ assert.deepEqual(rangeForPreset('90d', now), { from: '2026-09-04T15:00:00.000Z' 
 assert.deepEqual(rangeForPreset('6m', now), { from: '2026-06-03T15:00:00.000Z' });
 assert.deepEqual(rangeForPreset('1y', now), { from: '2025-12-03T15:00:00.000Z' });
 assert.deepEqual(rangeForPreset('all', now), {});
+// Fin de mes: restar meses se acota al último día del mes destino (31 de agosto − 6 meses = 28 de febrero).
+assert.deepEqual(rangeForPreset('6m', new Date('2026-08-31T15:00:00.000Z')), { from: '2026-02-28T15:00:00.000Z' });
+assert.deepEqual(rangeForPreset('1y', new Date('2028-02-29T15:00:00.000Z')), { from: '2027-02-28T15:00:00.000Z' });
 // Personalizado: días de calendario en hora de la República Dominicana (UTC−4), ambos incluidos.
 assert.deepEqual(rangeForPreset('custom', now, { from: '2026-03-01', to: '2026-03-31' }), { from: '2026-03-01T04:00:00.000Z', to: '2026-04-01T03:59:59.999Z' });
 assert.deepEqual(rangeForPreset('custom', now, { from: '2026-03-01' }), { from: '2026-03-01T04:00:00.000Z' });
