@@ -417,6 +417,7 @@ function SupplierWorkspace({ isDark }: Props) {
     return (
       <form
         className="supplier-offer-editor"
+        noValidate
         aria-label={`Editar oferta de ${item?.displayName ?? ""}`}
         onSubmit={saveEdit}
         onKeyDown={(event) => {
@@ -622,7 +623,7 @@ function SupplierWorkspace({ isDark }: Props) {
             </header>
           )}
           {form && (
-            <form className="supplier-form" onSubmit={submitForm} onKeyDown={(event) => {
+            <form className="supplier-form" noValidate onSubmit={submitForm} onKeyDown={(event) => {
               if (event.key === "Escape") {
                 event.stopPropagation();
                 setForm(null);

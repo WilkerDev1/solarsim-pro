@@ -168,7 +168,8 @@ export function EquipmentEditorModal({
       previous ? { ...previous, supplierPrices: next, preferredSupplierId: next.some((price) => price.id === previous.preferredSupplierId) ? previous.preferredSupplierId : undefined } : previous,
     );
 
-  const genericAllowed = canPriceGeneric && !readOnly;
+  // The generic price has its own permission: a shared reference model is read-only in the catalog but priceable.
+  const genericAllowed = canPriceGeneric;
   const genericValue = genericDraft ?? (genericPrice ? String(genericPrice.priceUSD) : "");
   const genericPending = genericPriceUpdate(genericDraft, genericPrice, genericAllowed);
   const genericSummary =
@@ -180,7 +181,21 @@ export function EquipmentEditorModal({
 
   const submit = (event: React.FormEvent) => {
     event.preventDefault();
-    if (readOnly) return;
+    if (readOnly) {
+      // Only the generic price can change here (e.g. a shared reference model): set it without saving the model.
+      const generic = genericPriceUpdate(genericDraft, genericPrice, genericAllowed);
+      if (!generic.ok) {
+        setGenericError(generic.error);
+        setSections((previous) => ({ ...previous, generic: true }));
+        return;
+      }
+      if (generic.priceUSD !== null && editingItem.id && !useSimulationStore.getState().setGenericPrice(editingItem.id, generic.priceUSD, "manual")) {
+        setGenericError("No se pudo guardar. Revisa tus permisos.");
+        return;
+      }
+      setGenericDraft(null);
+      return;
+    }
     const pending = resolvePendingOffer(prices, offerEditing, new Date().toISOString());
     if (!pending.ok) {
       setOfferEditing((previous) => (previous ? { ...previous, error: pending.error } : previous));
@@ -403,7 +418,12 @@ export function EquipmentEditorModal({
 
         <div className="flex shrink-0 items-center justify-end gap-2 border-t border-[var(--sp-line)] px-5 py-3.5">
           {readOnly ? (
-            <button type="button" onClick={close} className="supplier-button">Cerrar</button>
+            <>
+              <button type="button" onClick={close} className="supplier-button">Cerrar</button>
+              {genericAllowed && genericPrice !== undefined && (
+                <button type="submit" form="equipment-editor-form" disabled={!genericPending.ok || genericPending.priceUSD === null} className="supplier-button supplier-primary">Guardar precio genérico</button>
+              )}
+            </>
           ) : (
             <>
               <button type="button" onClick={close} className="supplier-button">Cancelar</button>

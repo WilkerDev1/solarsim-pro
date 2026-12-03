@@ -110,6 +110,7 @@ export function GenericPriceCard({ item, active: isActive }: { item: SolarEquipm
       {draft !== null ? (
         <form
           className="offers-generic-form"
+          noValidate
           onSubmit={(event) => {
             event.preventDefault();
             save();

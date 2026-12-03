@@ -65,6 +65,12 @@ function EquipmentPrices({ equipmentId }: { equipmentId: string }) {
   const reason = item ? readOnlyReason(state, item) : null;
   // Offers: writer role, own (or local) equipment, no pending conflict. The generic card checks its own permission.
   const writable = !!item && !reason;
+  // Save notices fade on their own; a stale «Oferta guardada.» never sits next to later actions.
+  useEffect(() => {
+    if (!feedback || editor) return;
+    const timer = setTimeout(() => setFeedback(""), 4000);
+    return () => clearTimeout(timer);
+  }, [feedback, editor]);
   useEffect(() => {
     const element = dialog.current;
     element?.showModal();
@@ -150,6 +156,7 @@ function EquipmentPrices({ equipmentId }: { equipmentId: string }) {
         ) : editor ? (
           <form
             id="equipment-offer-form"
+            noValidate
             onSubmit={(event) => {
               event.preventDefault();
               save();

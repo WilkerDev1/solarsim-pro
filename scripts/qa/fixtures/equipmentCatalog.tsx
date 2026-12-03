@@ -4,6 +4,7 @@ import { EquipmentManagerSettingsTab } from "../../../src/components/common/Equi
 import { SupplierPricesDetailModal } from "../../../src/components/common/SupplierPricesDetailModal";
 import { AIDatasheetScannerModal } from "../../../src/components/common/AIDatasheetScannerModal";
 import { useSimulationStore } from "../../../src/store/useSimulationStore";
+import { ConfirmDialog } from "../../../src/components/common/ConfirmDialog";
 import "../../../src/index.css";
 import { matchesPriceHistoryFilter, parsePriceHistoryFilter } from "../../../shared/priceHistoryFilter";
 const params = new URLSearchParams(location.search);
@@ -245,7 +246,7 @@ createRoot(document.getElementById("root")!).render(
     className={`min-h-screen p-6 ${dark ? "bg-[#141619] text-zinc-100" : "bg-slate-50 text-slate-900"}`}
   >
     <EquipmentManagerSettingsTab isDark={dark} />
-    <SupplierPricesDetailModal/><AIDatasheetScannerModal />
+    <SupplierPricesDetailModal/><AIDatasheetScannerModal /><ConfirmDialog />
   </div>,
 );
 /**

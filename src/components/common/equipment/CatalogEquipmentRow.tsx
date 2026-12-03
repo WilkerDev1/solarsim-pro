@@ -12,15 +12,17 @@ type EquipmentConflict = EquipmentSlice["equipmentConflicts"][string];
 
 const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 
-/** Una línea bajo el precio: de dónde sale y cuántas ofertas hay (y cuántas no sirven por agotadas o sin precio). */
+/** Una línea bajo el precio: de dónde sale y cuántas ofertas hay (y cuántas no sirven: agotadas o sin precio). */
 export function priceOrigin(item: SolarEquipmentItem, price: ReturnType<typeof displayedEquipmentPrice>): string {
   const offers = item.supplierPrices ?? [];
-  const unusable = offers.filter((offer) => !(offer.priceUSD > 0) || offer.stockStatus === "out_of_stock").length;
+  const soldOut = offers.filter((offer) => offer.stockStatus === "out_of_stock").length;
+  const unpriced = offers.filter((offer) => offer.stockStatus !== "out_of_stock" && !(offer.priceUSD > 0)).length;
   const count = offers.length ? plural(offers.length, "oferta", "ofertas") : "sin ofertas";
+  const unusable = [soldOut ? `${soldOut} ${soldOut === 1 ? "agotada" : "agotadas"}` : "", unpriced ? `${unpriced} sin precio` : ""].filter(Boolean).join(" · ");
   if (price.kind === "supplier") return `Oferta · ${price.supplierName} · ${count}`;
-  if (price.kind === "generic") return `Genérico · ${count}${unusable ? ` · ${unusable} ${unusable === 1 ? "agotada" : "agotadas"}` : ""}`;
+  if (price.kind === "generic") return `Genérico · ${count}${unusable ? ` · ${unusable}` : ""}`;
   if (!offers.length) return "Sin ofertas";
-  return `${count} · ${unusable} ${unusable === 1 ? "agotada" : "agotadas"}`;
+  return `${count}${unusable ? ` · ${unusable}` : ""}`;
 }
 
 /** One model of the catalog table, plus its sync-conflict row when the server disagrees. */

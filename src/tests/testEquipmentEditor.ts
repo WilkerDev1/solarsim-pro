@@ -178,6 +178,16 @@ const render = (props: Record<string, unknown>) => renderToStaticMarkup(React.cr
   assert.match(locked, /Tu rol es Lector/);
   assert.match(locked, />Cerrar</);
   assert.doesNotMatch(locked, /Guardar cambios|Agregar oferta/);
+  // Equipo de referencia compartido: el catálogo es de solo lectura, pero el genérico se puede fijar aquí mismo.
+  const reference = render({
+    isNewItem: false, editingItem: item, genericPrice: current, canPriceGeneric: true,
+    readOnlyReason: 'Equipo de referencia compartido: puedes fijar su precio genérico, no sus ofertas.',
+  });
+  assert.match(reference, /<h2[^>]*>Consultar equipo<\/h2>/);
+  assert.match(reference, /Precio genérico \(US\$\)/, 'the generic field stays editable');
+  assert.doesNotMatch(reference, /<input[^>]*disabled=""[^>]*aria-label="Precio genérico/);
+  assert.match(reference, />Guardar precio genérico</);
+  assert.doesNotMatch(reference, />Guardar cambios</);
 }
 
 // --- Permiso del genérico: canPriceEquipment (sesión de escritura). -----------------------------------------------

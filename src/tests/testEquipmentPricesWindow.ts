@@ -126,6 +126,9 @@ assert.match(rowGeneric, /Genérico · sin ofertas/);
 const rowNone = row(panel({ supplierPrices: [offer({ stockStatus: 'out_of_stock' })] }), null);
 assert.match(rowNone, /data-price-kind="none"[^>]*>Sin precio</);
 assert.match(rowNone, /1 oferta · 1 agotada/);
+// Una oferta sin precio (heredada) no es «agotada».
+assert.match(row(panel({ supplierPrices: [offer({ priceUSD: 0, stockStatus: 'in_stock' })] }), null), /1 oferta · 1 sin precio/);
+assert.match(row(panel({ supplierPrices: [offer({ priceUSD: 0 }), offer({ id: 'x', supplierName: 'X', stockStatus: 'out_of_stock' })] }), null), /2 ofertas · 1 agotada · 1 sin precio/);
 assert.match(row(panel(), null), /Sin ofertas/);
 
 console.log('testEquipmentPricesWindow: ok');
