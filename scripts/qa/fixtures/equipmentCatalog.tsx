@@ -253,7 +253,21 @@ createRoot(document.getElementById("root")!).render(
  * the real controls: `period=6m`, `from=2026-01-01&to=2026-06-30` (custom), `type=supplier|generic`,
  * `currency=USD|DOP`, `supplier=<name>` (repeatable).
  */
-if (withHistory && params.has("open")) {
+/**
+ * `?tab=suppliers`: opens the Proveedores view. `?open=offers` (any data set): opens the price modal of the first item
+ * and stops there. `?newItem`: opens the new-equipment flow.
+ */
+const clickText = async (text: string) => {
+  for (let i = 0; i < 100; i++) {
+    const button = [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
+    if (button) return button.click();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+};
+if (params.get("tab") === "suppliers") void clickText("Proveedores");
+if (params.has("newItem")) void clickText("Nuevo equipo");
+if (params.get("open") === "offers") useSimulationStore.getState().openSupplierPriceModal(useSimulationStore.getState().equipmentCatalog[0]);
+if (withHistory && params.has("open") && params.get("open") !== "offers") {
   const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
   const until = async <T,>(find: () => T | null | undefined) => {
     for (let i = 0; i < 100; i++) {

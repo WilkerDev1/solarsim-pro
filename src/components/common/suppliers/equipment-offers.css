@@ -232,3 +232,22 @@
 .offers-history-chip {display:inline-flex;align-items:center;gap:5px;min-height:28px;padding:2px 10px;border:1px solid var(--sp-line);border-radius:999px;background:var(--sp-bg);color:var(--sp-text);font-size:12px;cursor:pointer;}
 .offers-history-chip:has(input:checked) {border-color:var(--sp-green);}
 .offers-history-chart-title {display:flex;align-items:center;gap:4px;margin-bottom:4px;}
+/* Formulario único de oferta (OfferFields). */
+.offer-fields {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 16px;}
+.offer-field {display:grid;gap:6px;align-content:start;font-size:13px;font-weight:550;color:var(--sp-text);border:0;margin:0;padding:0;min-width:0;}
+.offer-field > span, .offer-field legend {font-size:13px;font-weight:550;padding:0;}
+.offer-field-wide {grid-column:1 / -1;}
+.offer-field :is(input, select, textarea) {width:100%;min-height:38px;border:1px solid var(--sp-line);border-radius:8px;padding:7px 10px;background:var(--sp-bg);color:var(--sp-text);font-size:14px;font-weight:400;}
+.offer-field textarea {min-height:64px;resize:vertical;}
+.offer-field [aria-invalid="true"] {border-color:var(--sp-danger);}
+.offer-currency [role="radiogroup"] {display:inline-flex;width:max-content;border:1px solid var(--sp-line);border-radius:8px;overflow:hidden;background:var(--sp-bg);}
+.offer-currency button {min-height:38px;min-width:64px;padding:6px 14px;border:0;background:none;color:var(--sp-text);font-weight:550;}
+.offer-currency button + button {border-left:1px solid var(--sp-line);}
+.offer-currency button[data-active="true"] {background:var(--sp-green);color:var(--sp-bg);}
+.offer-hint {font-size:12px;font-weight:400;color:var(--sp-muted);}
+.offer-more {border-top:1px solid var(--sp-line);padding-top:10px;}
+.offer-more summary {cursor:pointer;font-size:13px;font-weight:600;color:var(--sp-text);}
+.offer-more summary span {font-weight:400;color:var(--sp-muted);margin-left:6px;}
+.offer-more-body {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 16px;margin-top:12px;}
+.offer-error {display:flex;flex-wrap:wrap;gap:8px;align-items:baseline;font-size:13px;color:var(--sp-danger);}
+@media (max-width: 560px) {.offer-fields, .offer-more-body {grid-template-columns:1fr;}}
