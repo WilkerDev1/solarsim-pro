@@ -10,6 +10,19 @@ import { displayedEquipmentPrice } from "../../../utils/equipmentDisplay";
 
 type EquipmentConflict = EquipmentSlice["equipmentConflicts"][string];
 
+const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
+
+/** Una línea bajo el precio: de dónde sale y cuántas ofertas hay (y cuántas no sirven por agotadas o sin precio). */
+export function priceOrigin(item: SolarEquipmentItem, price: ReturnType<typeof displayedEquipmentPrice>): string {
+  const offers = item.supplierPrices ?? [];
+  const unusable = offers.filter((offer) => !(offer.priceUSD > 0) || offer.stockStatus === "out_of_stock").length;
+  const count = offers.length ? plural(offers.length, "oferta", "ofertas") : "sin ofertas";
+  if (price.kind === "supplier") return `Oferta · ${price.supplierName} · ${count}`;
+  if (price.kind === "generic") return `Genérico · ${count}${unusable ? ` · ${unusable} ${unusable === 1 ? "agotada" : "agotadas"}` : ""}`;
+  if (!offers.length) return "Sin ofertas";
+  return `${count} · ${unusable} ${unusable === 1 ? "agotada" : "agotadas"}`;
+}
+
 /** One model of the catalog table, plus its sync-conflict row when the server disagrees. */
 export function CatalogEquipmentRow({
   item,
@@ -88,26 +101,21 @@ export function CatalogEquipmentRow({
           <span className="inline-flex items-center gap-1">
             <button
               data-price-kind={price.kind}
-              className={`text-left font-medium tabular-nums hover:underline focus-visible:ring-2 focus-visible:ring-emerald-500 ${price.kind === "generic" ? "text-amber-700 dark:text-amber-300" : ""}`}
+              aria-label={`Ver precios de ${item.displayName}`}
+              className={`text-left font-semibold tabular-nums hover:underline focus-visible:ring-2 focus-visible:ring-emerald-500 ${price.kind === "generic" ? "text-amber-700 dark:text-amber-300" : price.kind === "none" ? "font-medium text-slate-500 dark:text-zinc-400" : ""}`}
               onClick={() => openSupplierPriceModal(item)}
             >
-              {price.kind === "none" ? "Sin precio disponible" : formatGenericUSD(price.priceUSD)}
+              {price.kind === "none" ? "Sin precio" : formatGenericUSD(price.priceUSD)}
             </button>
             {price.kind === "generic" && <InfoTip text={GENERIC_PRICE_TIP} label="Sobre el precio genérico" />}
           </span>
-          <p className={`mt-1 text-xs text-slate-600 dark:text-zinc-400`}>
-            {(item.supplierPrices?.length || 0) === 1
-              ? "1 oferta registrada"
-              : `${item.supplierPrices?.length || 0} ofertas registradas`}
-          </p>
-          {genericPrice && price.kind !== "generic" && (
-            <p className={`mt-0.5 text-xs text-slate-500 dark:text-zinc-500`}>
-              Genérico {formatGenericUSD(genericPrice.priceUSD)}
-            </p>
-          )}
+          <p className={`mt-1 text-xs text-slate-600 dark:text-zinc-400`}>{priceOrigin(item, price)}</p>
         </td>
         <td className="px-4 py-3">
           <div className="flex gap-2">
+            <button className={button} onClick={() => openSupplierPriceModal(item)}>
+              Precios
+            </button>
             <button className={button} onClick={() => handleOpenEdit(item)}>
               {canEdit ? "Editar" : "Consultar"}
             </button>
