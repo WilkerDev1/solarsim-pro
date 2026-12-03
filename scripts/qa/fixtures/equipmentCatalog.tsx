@@ -146,7 +146,7 @@ useSimulationStore.setState({
             : []),
         ],
       }))
-    : [{...item,supplierPrices:params.has("emptyOffers")?[]:withHistory?historyOffers:item.supplierPrices,...assetPatch(0)}],
+    : [{...item,supplierPrices:params.has("emptyOffers")?[]:withHistory||params.has("withPeso")?historyOffers:item.supplierPrices,...assetPatch(0)}],
   ...(withHistory ? { genericPrices: { "qa-panel": { priceUSD: historyGeneric.priceUSD as number, observedAt: historyGeneric.observedAt, observationId: historyGeneric.id } } } : {}),
   projects: [],
   sidebarTheme: dark ? "dark" : "light",
@@ -265,7 +265,24 @@ const clickText = async (text: string) => {
   }
 };
 if (params.get("tab") === "suppliers") void clickText("Proveedores");
-if (params.has("newItem")) void clickText("Nuevo equipo");
+if (params.has("newItem") || params.has("addMenu"))
+  void clickText("Agregar equipo").then(async () => {
+    if (!params.has("newItem")) return;
+    for (let i = 0; i < 100; i++) {
+      const manual = document.querySelector<HTMLButtonElement>('[role="menuitem"]');
+      if (manual) return manual.click();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  });
+/** `?editItem`: opens the equipment editor on the first item (`&withPeso` adds an offer quoted in RD$). */
+if (params.has("editItem")) void clickText(params.has("reader") ? "Consultar" : "Editar");
+/** `&expand`: opens the editor's collapsible sections (`&addOffer` also opens a new offer form). */
+if (params.has("expand"))
+  void (async () => {
+    for (let i = 0; i < 100 && !document.querySelector("#equipment-editor-form summary"); i++) await new Promise((resolve) => setTimeout(resolve, 50));
+    document.querySelectorAll<HTMLElement>("#equipment-editor-form summary").forEach((summary) => summary.click());
+    if (params.has("addOffer")) setTimeout(() => void clickText("Agregar oferta"), 100);
+  })();
 if (params.get("open") === "offers") useSimulationStore.getState().openSupplierPriceModal(useSimulationStore.getState().equipmentCatalog[0]);
 if (withHistory && params.has("open") && params.get("open") !== "offers") {
   const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));

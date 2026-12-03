@@ -61,6 +61,15 @@ export function validateOfferDraft(draft: OfferDraft, offers: readonly Equipment
   return { ok: true };
 }
 
+/** Cambia la moneda del borrador convirtiendo el importe escrito con la tasa (US$ × tasa = RD$), a dos decimales. */
+export function switchOfferCurrency(draft: OfferDraft, currency: OfferDraft['currency']): OfferDraft {
+  if (draft.currency === currency) return draft;
+  const amount = Number(draft.amount);
+  const rate = Number(draft.rate);
+  if (!draft.amount.trim() || !finite(amount) || amount <= 0 || !finite(rate) || rate <= 0) return { ...draft, currency };
+  return { ...draft, currency, amount: String(round2(currency === 'DOP' ? amount * rate : amount / rate)) };
+}
+
 /** Equivalente en US$ de lo escrito (para mostrarlo junto al importe en RD$); `null` si aún no hay número. */
 export function offerUsdEquivalent(draft: OfferDraft): number | null {
   const amount = Number(draft.amount);

@@ -8,6 +8,7 @@ import {
   buildOffer,
   draftFromOffer,
   offerUsdEquivalent,
+  switchOfferCurrency,
   priceSummary,
   readOnlyReason,
   suggestedEquipmentName,
@@ -66,6 +67,15 @@ assert.equal(buildOffer({ ...draftFromOffer(scanned, 60), notes: 'n' }, scanned,
 assert.equal(buildOffer({ ...draftFromOffer(scanned, 60), amount: '101' }, scanned, now).source, 'manual');
 assert.equal(offerUsdEquivalent({ ...draftFromOffer(undefined, 60), currency: 'DOP', amount: '5800', rate: '60' }), 96.67);
 assert.equal(offerUsdEquivalent({ ...draftFromOffer(undefined, 60), currency: 'DOP', amount: '', rate: '60' }), null);
+
+// --- Cambiar de moneda convierte el importe escrito con la tasa (no reinterpreta el número). --------------------------
+const usdDraft = { ...draftFromOffer(undefined, 60), amount: '2300' };
+assert.equal(switchOfferCurrency(usdDraft, 'DOP').amount, '138000');
+assert.equal(switchOfferCurrency(switchOfferCurrency(usdDraft, 'DOP'), 'USD').amount, '2300');
+assert.equal(switchOfferCurrency({ ...usdDraft, amount: '' }, 'DOP').amount, '', 'sin importe no hay nada que convertir');
+assert.equal(switchOfferCurrency({ ...usdDraft, currency: 'DOP', amount: '5800', rate: '0' }, 'USD').amount, '5800', 'sin tasa válida no convierte');
+assert.equal(switchOfferCurrency(usdDraft, 'USD'), usdDraft, 'misma moneda: el mismo borrador');
+assert.equal(switchOfferCurrency({ ...usdDraft, currency: 'DOP', amount: '100', rate: '61' }, 'USD').amount, '1.64');
 
 // --- Resumen del precio automático (el mismo resolvedor que las propuestas). -----------------------------------------
 const item = (offers: EquipmentSupplierPrice[], preferredSupplierId?: string) => ({ id: 'eq', supplierPrices: offers, preferredSupplierId });

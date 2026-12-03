@@ -33,13 +33,14 @@ assert.match(rows[0], /QA Panel 600/);
 assert.match(rows[0], /600 Wp/);
 assert.match(rows[0], /22.1% eficiencia/);
 assert.match(rows[0], /US\$\s?95\.00/, 'Lowest available offer; out-of-stock ignored');
-assert.match(rows[0], /2 ofertas registradas/);
+assert.match(rows[0], /Oferta · Dist QA · 2 ofertas/);
 assert.match(rows[1], /8 kW AC/);
 assert.match(rows[1], /MPPT sin dato/);
-assert.match(rows[1], /Sin precio disponible/);
+assert.match(rows[1], /data-price-kind="none"[^>]*>Sin precio</);
+assert.match(rows[1], /Sin ofertas/);
 assert.match(rows[2], /16 kWh/);
 assert.match(rows[2], /90% DoD/);
-assert.match(rows[2], /1 oferta registrada</, 'singular for one offer');
+assert.match(rows[2], /Oferta · Dist QA · 1 oferta</, 'singular for one offer');
 assert.match(rows[3], /pendientes de resolver/);
 assert.match(rows[3], /Usar servidor/);
 assert.match(rows[3], /Guardar copia/);
@@ -75,24 +76,24 @@ console.log('Catalog equipment table rows, offers, nominal values, conflict row 
   assert.match(genericRows[1], /text-amber-700/, 'with its own colour');
   assert.match(genericRows[1], /Precio genérico, sin proveedor/);
   assert.match(genericRows[1], /aria-label="Sobre el precio genérico"/);
-  assert.doesNotMatch(genericRows[1], /Sin precio disponible|Sin ofertas|Genérico US/);
+  assert.doesNotMatch(genericRows[1], /Sin precio<|Genérico US/);
   assert.match(genericRows[0], /data-price-kind="supplier"[^>]*>US\$\s?95[.,]00</);
   assert.doesNotMatch(genericRows[0], /Genérico|amber|sin proveedor/, 'offers keep the normal colour');
-  assert.match(genericRows[1], /0 ofertas registradas/);
+  assert.match(genericRows[1], /Genérico · sin ofertas/);
   assert.match(genericRows[2], /data-price-kind="supplier"[^>]*>US\$\s?500[.,]00</, 'offer wins over generic');
-  assert.match(genericRows[2], /Genérico US\$\s?88[.,]50/, 'which stays as a secondary line');
+  assert.match(genericRows[2], /Oferta · Dist QA · 1 oferta/, 'the generic stays in the price window, not in the row');
   const { SupplierPricesDetailModal } = await import('../components/common/SupplierPricesDetailModal');
   useSimulationStore.setState({ supplierPriceModalEquipment: reference });
   Object.assign(useSimulationStore.getInitialState(), useSimulationStore.getState());
   const modal = renderToStaticMarkup(React.createElement(SupplierPricesDetailModal));
-  assert.match(modal, /Genérico US\$\s?88[.,]50/, 'offers header shows the generic price');
+  assert.match(modal, /data-generic-card[^]*US\$\s?88[.,]50/, 'the price window shows the generic price');
   assert.match(modal, />Cambiar</);
   assert.match(modal, />Quitar</);
   // LECTOR: ve el genérico pero sin acciones.
   useSimulationStore.setState({ syncSettings: { ...session, currentUser: { ...session.currentUser, role: 'LECTOR' as const } } });
   Object.assign(useSimulationStore.getInitialState(), useSimulationStore.getState());
   const readerModal = renderToStaticMarkup(React.createElement(SupplierPricesDetailModal));
-  assert.match(readerModal, /Genérico US\$\s?88[.,]50/, 'readers see the generic price');
+  assert.match(readerModal, /data-generic-card[^]*US\$\s?88[.,]50/, 'readers see the generic price');
   assert.doesNotMatch(readerModal, />(Cambiar|Asignar|Quitar)</, 'readers get no generic price actions');
   useSimulationStore.setState({ syncSettings: session });
   Object.assign(useSimulationStore.getInitialState(), useSimulationStore.getState());
@@ -106,7 +107,7 @@ console.log('Catalog equipment table rows, offers, nominal values, conflict row 
   assert.match(change, /Oferta guardada · Genérico US\$\s?88[.,]50/);
   assert.match(change, /Cambiar a US\$\s?80[.,]00/);
   assert.doesNotMatch(assign + change, /bg-(amber|red|yellow)-/, 'no coloured warning boxes');
-  // Editor del equipo: línea de solo lectura con el genérico.
+  // Editor del equipo: el genérico vigente en su plegable (el detalle del editor, en testEquipmentEditor).
   const { EquipmentEditorModal } = await import('../components/common/EquipmentEditorModal');
   const noop = () => {};
   const editor = (genericPrice: typeof generic | null | undefined) => renderToStaticMarkup(React.createElement(EquipmentEditorModal, {
@@ -114,8 +115,8 @@ console.log('Catalog equipment table rows, offers, nominal values, conflict row 
     handleSaveEditor: noop, genericPrice, feedbackMessage: null, allUniqueBrands: [], equipmentCatalog: useSimulationStore.getState().equipmentCatalog,
     assetBusy: false, setAssetBusy: noop, editorRef: { current: null },
   } as any));
-  assert.match(editor(generic), /Precio genérico: US\$\s?88[.,]50 · .*Se cambia desde las ofertas del equipo\./);
-  assert.match(editor(null), /Sin precio genérico · Se cambia desde las ofertas del equipo\./);
+  assert.match(editor(generic), /data-generic-price.*Vigente: US\$\s?88[.,]50 · /s);
+  assert.match(editor(null), /data-generic-price.*Sin precio genérico\./s);
   assert.doesNotMatch(editor(undefined), /data-generic-price/, 'hidden without a session or for a new equipment');
   // Sin sesión (modo local) la función está apagada.
   useSimulationStore.setState({ syncSettings: { ...session, authToken: null, currentUser: null } });

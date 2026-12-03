@@ -3,7 +3,7 @@
 // (src/features/equipmentPrices/offerForm.ts). Va dentro de un contenedor `.suppliers-workspace` (colores y tema).
 import React, { useId } from 'react';
 import { STOCK_LABELS } from '../../../utils/supplierOfferUpdates';
-import { offerUsdEquivalent, type OfferDraft, type OfferValidation } from '../../../features/equipmentPrices/offerForm';
+import { offerUsdEquivalent, switchOfferCurrency, type OfferDraft, type OfferValidation } from '../../../features/equipmentPrices/offerForm';
 import { formatGenericUSD } from './genericPriceFormat';
 import '../suppliers/equipment-offers.css';
 
@@ -53,7 +53,7 @@ export function OfferFields({ draft, onChange, supplierNames, subjectField, erro
           {(['USD', 'DOP'] as const).map((currency) => (
             <button
               key={currency} type="button" role="radio" aria-checked={draft.currency === currency}
-              data-active={draft.currency === currency ? 'true' : undefined} onClick={() => set({ currency })}
+              data-active={draft.currency === currency ? 'true' : undefined} onClick={() => onChange(switchOfferCurrency(draft, currency))}
             >
               {currency === 'USD' ? 'US$' : 'RD$'}
             </button>
