@@ -109,6 +109,21 @@ reset(true);
   assert.equal(generics().length, 0);
 }
 
+// ── 6b. Revisión de Codex (#275): dos grupos del mismo equipo con precios distintos en un lote registran UN genérico (el
+// del último) y deshacer vuelve al valor anterior, sin dejar vivo un registro intermedio ─────────────────────────────────
+reset(true);
+{
+  store.setState({ projects: s().projects.map((p) => ({ ...p, specs: { ...p.specs, panels: [...p.specs.panels!, { ...p.specs.panels![0], id: 'g-p2' }] } })) });
+  const both = await edit([
+    { op: 'set', path: 'specs.panels[0].unitPriceUSD', valueJson: '80' },
+    { op: 'set', path: 'specs.panels[1].unitPriceUSD', valueJson: '90' },
+  ]);
+  assert.equal(both.status, 'applied', JSON.stringify(both.error));
+  assert.deepEqual(generics().map((o) => o.priceUSD), [90], 'un solo registro por equipo');
+  assert.equal(undoAssistantActivity(both.activityId!).success, true);
+  assert.equal(effectiveGenericPrice(s(), panel.id), null, 'tras deshacer no queda ningún genérico del lote');
+}
+
 // ── 7. Sin sesión (modo local) la función de precios está apagada: el cambio se aplica y no se registra nada ───────────
 reset(false);
 {

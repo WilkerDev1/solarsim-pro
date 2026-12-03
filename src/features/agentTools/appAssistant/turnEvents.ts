@@ -127,9 +127,42 @@ function callTarget(call: TurnToolCall): string | undefined {
   return typeof proposalId === 'string' ? proposalId : typeof id === 'string' ? id : undefined;
 }
 
+const EQUIPMENT_LISTS: Readonly<Record<string, string>> = { panels: 'panel', inverters: 'inverter', batteries: 'battery' };
+/** Qué parte de la propuesta toca una operación de un lote: una lista de equipos, o la sección (cliente, tarifas, costos…). */
+function operationArea(op: unknown): string | undefined {
+  const { op: kind, path, equipment } = (op ?? {}) as { op?: unknown; path?: unknown; equipment?: unknown };
+  if (kind === 'set' && typeof path === 'string') {
+    const [section, field = ''] = path.split('.');
+    const list = EQUIPMENT_LISTS[field.replace(/\[.*$/, '')];
+    return section === 'specs' && list ? `equipment:${list}` : section === 'specs' && /^(hasBattery|battery)/.test(field) ? 'equipment:battery' : section.replace(/\[.*$/, '');
+  }
+  if (kind === 'select_equipment' || kind === 'add_equipment' || kind === 'remove_equipment') return typeof equipment === 'string' ? `equipment:${equipment}` : undefined;
+  if (kind === 'set_storage') return 'equipment:battery';
+  if (kind === 'set_tariff' || kind === 'apply_official_tariff' || kind === 'set_net_metering') return 'rates';
+  if (kind === 'set_radiation') return 'client';
+  if (kind === 'set_consumption') return 'monthlyConsumption';
+  if (kind === 'set_margin_pct') return 'specs';
+  if (kind === 'upsert_item' || kind === 'remove_item' || kind === 'upsert_discount' || kind === 'remove_discount') return 'financials';
+  return typeof kind === 'string' ? `op:${kind}` : undefined;
+}
+/** Partes que toca un lote (`args.ops`), o `undefined` si la llamada no es un lote o no se sabe. */
+function callAreas(call: TurnToolCall): Set<string> | undefined {
+  const ops = call.args?.ops;
+  if (!Array.isArray(ops)) return undefined;
+  const areas = new Set(ops.map(operationArea).filter((area): area is string => !!area));
+  return areas.size ? areas : undefined;
+}
+/** ¿El lote posterior toca algo de lo que intentó el fallido? Sin lotes que comparar, vale la herramienta y el destino. */
+function sameIntent(failed: TurnToolCall, later: TurnToolCall): boolean {
+  const a = callAreas(failed);
+  const b = callAreas(later);
+  return !a || !b || [...a].some((area) => b.has(area));
+}
+
 /**
  * Llamadas que fallaron pero que el modelo reintentó con éxito en el mismo turno: una llamada POSTERIOR de la misma
- * herramienta, sobre el mismo destino (o sin destino conocido en alguna de las dos), que terminó bien. Ese fallo fue un paso
+ * herramienta, sobre el mismo destino (o sin destino conocido en alguna de las dos), que terminó bien y, si las dos son lotes
+ * de operaciones, toca la misma parte de la propuesta (otra edición distinta sobre la misma propuesta no recupera nada). Ese fallo fue un paso
  * intermedio, no el resultado del turno: no cuenta como «sin completar» ni deja tarjeta de error (sigue en el registro).
  */
 export function recoveredToolCalls(state: Pick<TurnState, 'tools' | 'toolOrder'>): string[] {
@@ -139,7 +172,7 @@ export function recoveredToolCalls(state: Pick<TurnState, 'tools' | 'toolOrder'>
       if (later.name !== call.name || !SUCCEEDED.has(later.status)) return false;
       const a = callTarget(call);
       const b = callTarget(later);
-      return !a || !b || a === b;
+      return (!a || !b || a === b) && sameIntent(call, later);
     }))
     .map((call) => call.callId);
 }

@@ -39,6 +39,18 @@ assert.deepEqual(run(failed('c0', 'edit_proposal', { proposalId: 'p1' }), failed
 assert.deepEqual(run(failed('c0', 'edit_proposal', { proposalId: 'p2' }), done('c1', 'edit_proposal', { proposalId: 'p1' })).summary?.failedTools, ['edit_proposal'], 'otra propuesta no lo recupera');
 assert.deepEqual(run(failed('c0', 'edit_proposal', { proposalId: 'p1' }), done('c1', 'get_proposal_state', { proposalId: 'p1' }, 'ok')).summary?.failedTools, ['edit_proposal'], 'otra herramienta no lo recupera');
 assert.deepEqual(run(done('c0', 'edit_proposal', { proposalId: 'p1' }), failed('c1', 'edit_proposal', { proposalId: 'p1' })).summary?.failedTools, ['edit_proposal'], 'un éxito anterior no tapa un fallo posterior');
+// 3b. Revisión de Codex (#275): otra edición sobre la misma propuesta que toca OTRA parte no recupera el fallo; la que toca
+// la misma parte (aunque cambie de operación o de ruta), sí.
+{
+  const ops = (...list: Record<string, unknown>[]) => ({ proposalId: 'p1', ops: list });
+  const coverage = ops({ op: 'set', path: 'rates.coberturaInexistente', valueJson: '85' });
+  assert.deepEqual(run(failed('c0', 'edit_proposal', coverage), done('c1', 'edit_proposal', ops({ op: 'set', path: 'client.name', valueJson: '"Ana"' }))).summary?.failedTools, ['edit_proposal'], 'cambiar el cliente no recupera un fallo de tarifas');
+  assert.deepEqual(run(failed('c0', 'edit_proposal', coverage), done('c1', 'edit_proposal', ops({ op: 'set', path: 'rates.targetCoveragePct', valueJson: '85' }))).summary?.failedTools, []);
+  const pick = ops({ op: 'select_equipment', equipment: 'inverter', catalogItemId: 'no-existe' });
+  assert.deepEqual(run(failed('c0', 'edit_proposal', pick), done('c1', 'edit_proposal', ops({ op: 'set', path: 'specs.inverters[0].brandModel', valueJson: '"X"' }))).summary?.failedTools, [], 'mismo equipo por otra operación');
+  assert.deepEqual(run(failed('c0', 'edit_proposal', pick), done('c1', 'edit_proposal', ops({ op: 'select_equipment', equipment: 'panel', catalogItemId: 'p' }))).summary?.failedTools, ['edit_proposal']);
+  assert.deepEqual(run(failed('c0', 'edit_proposal', ops({ op: 'set_storage', enabled: true })), done('c1', 'edit_proposal', ops({ op: 'add_equipment', equipment: 'battery' }, { op: 'set_margin_pct', pct: 30 }))).summary?.failedTools, []);
+}
 // 4. Dos fallos y luego un éxito: los dos quedan recuperados.
 assert.deepEqual(recoveredToolCalls(run(failed('c0', 'edit_proposal', { proposalId: 'p1' }), failed('c1', 'edit_proposal', { proposalId: 'p1' }), done('c2', 'edit_proposal', { proposalId: 'p1' }))), ['c0', 'c1']);
 

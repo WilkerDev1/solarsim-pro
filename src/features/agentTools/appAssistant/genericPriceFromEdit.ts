@@ -33,7 +33,9 @@ const groupsOf = (project: ProjectSimulation, list: (typeof LISTS)[number][0]) =
 export function recordAssistantGenericPrices(before: ProjectSimulation, after: ProjectSimulation): AssistantGenericPrice[] {
   const state = store();
   if (!priceRecordingContext(state)) return [];
-  const recorded = new Map<string, AssistantGenericPrice>();
+  // Primero se resuelve el lote (un precio por equipo: el del último grupo que lo trae) y después se registra una sola vez por
+  // equipo, así deshacer anula todo lo que el cambio registró.
+  const wanted = new Map<string, { name: string; priceUSD: number }>();
   for (const [list, kind] of LISTS) {
     const previous = groupsOf(before, list);
     groupsOf(after, list).forEach((group, index) => {
@@ -47,13 +49,17 @@ export function recordAssistantGenericPrices(before: ProjectSimulation, after: P
       // Solo equipos SIN ofertas de proveedor (sin precio, o solo con precio genérico): con ofertas, el precio del equipo es
       // cosa de sus proveedores y un precio dictado para una propuesta suele ser uno negociado (decisión del dueño, 2026-12-03).
       if ((item.supplierPrices ?? []).some((offer) => Number.isFinite(offer.priceUSD) && offer.priceUSD > 0)) return;
-      const current = effectiveGenericPrice(store(), item.id);
-      if (genericPriceDecision(current?.priceUSD, price) === 'none') return;
-      const observationId = store().setGenericPrice(item.id, price, 'agent', { originalCurrency: 'USD', originalPrice: price });
-      if (observationId) recorded.set(item.id, { equipmentId: item.id, name: item.displayName, priceUSD: price, previousUSD: recorded.get(item.id)?.previousUSD ?? current?.priceUSD ?? null, observationId });
+      wanted.set(item.id, { name: item.displayName, priceUSD: price });
     });
   }
-  return [...recorded.values()];
+  const recorded: AssistantGenericPrice[] = [];
+  for (const [equipmentId, { name, priceUSD }] of wanted) {
+    const current = effectiveGenericPrice(store(), equipmentId);
+    if (genericPriceDecision(current?.priceUSD, priceUSD) === 'none') continue;
+    const observationId = store().setGenericPrice(equipmentId, priceUSD, 'agent', { originalCurrency: 'USD', originalPrice: priceUSD });
+    if (observationId) recorded.push({ equipmentId, name, priceUSD, previousUSD: current?.priceUSD ?? null, observationId });
+  }
+  return recorded;
 }
 
 const usd = (value: number) => `US$ ${value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;

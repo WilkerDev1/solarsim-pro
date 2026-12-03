@@ -22,6 +22,7 @@ export function useVoiceNote(onAudio: (audio: VoiceNoteAudio) => void): VoiceNot
   const [error, setError] = useState('');
   const active = useRef<VoiceRecording | null>(null);
   const starting = useRef(false);
+  const unmounted = useRef(false);
   const deliver = useRef(onAudio);
   deliver.current = onAudio;
 
@@ -42,10 +43,12 @@ export function useVoiceNote(onAudio: (audio: VoiceNoteAudio) => void): VoiceNot
     starting.current = true;
     setError('');
     startVoiceRecording().then((started) => {
+      // El panel se cerró mientras el sistema pedía el permiso: se suelta el micrófono, nadie podría pararlo.
+      if (unmounted.current) { started.cancel(); return; }
       active.current = started;
       setSeconds(0);
       setRecording(true);
-    }, (failure) => setError(microphoneErrorMessage(failure))).finally(() => { starting.current = false; });
+    }, (failure) => { if (!unmounted.current) setError(microphoneErrorMessage(failure)); }).finally(() => { starting.current = false; });
   }, []);
 
   // Cronómetro y tope: al llegar al máximo la nota se entrega sola.
@@ -60,7 +63,10 @@ export function useVoiceNote(onAudio: (audio: VoiceNoteAudio) => void): VoiceNot
     return () => window.clearInterval(timer);
   }, [recording, stop]);
   // Al desmontar el panel se suelta el micrófono.
-  useEffect(() => () => { active.current?.cancel(); active.current = null; }, []);
+  useEffect(() => {
+    unmounted.current = false;
+    return () => { unmounted.current = true; active.current?.cancel(); active.current = null; };
+  }, []);
 
   return { supported: voiceRecordingSupported(), recording, seconds, error, start, stop, cancel };
 }
