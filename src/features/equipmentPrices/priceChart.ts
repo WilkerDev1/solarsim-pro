@@ -137,7 +137,7 @@ export function buildPriceChart(input: {
   // Hoy: la oferta vigente de cada proveedor y el genérico vigente (valores actuales, no datos inventados).
   const today: PriceChartPoint = { time: nowTime };
   let currentOffers = 0;
-  if (reachesToday && allows('supplier')) {
+  if (reachesToday && (fromTime === null || nowTime >= fromTime) && allows('supplier')) {
     for (const offer of input.offers ?? []) {
       if (!(offer.priceUSD > 0) || !supplierKey(offer.supplierName) || !supplierAllowed(offer.supplierName)) continue;
       const quoted: PriceCurrency = offer.currency === 'DOP' && offer.priceDOP !== undefined && offer.priceDOP > 0 ? 'DOP' : 'USD';
@@ -150,22 +150,26 @@ export function buildPriceChart(input: {
     }
   }
   const generic = input.currentGeneric;
-  if (generic && generic.priceUSD > 0 && allows('generic') && currency === 'USD' && filter.currency !== 'DOP') {
+  // The current generic keeps the currency it was quoted in: with a currency filter its record must be among the rows
+  // (they already passed the filter); without one it is drawn in US$.
+  const genericRow = generic ? input.rows.find((row) => row.id === generic.observationId && live(row)) : undefined;
+  const genericValue = !generic ? null : !filter.currency ? generic.priceUSD : genericRow && (genericRow.originalCurrency ?? 'USD') === filter.currency ? valueOf(genericRow, currency) : null;
+  if (generic && genericValue !== null && genericValue > 0 && allows('generic')) {
     const since = Date.parse(generic.observedAt);
     // Set before the range: the step starts at the range edge with the value still in force.
-    if (fromTime !== null && since < fromTime && (!filter.to || fromTime <= Date.parse(filter.to))) {
+    if (fromTime !== null && since < fromTime && fromTime <= nowTime && (!filter.to || fromTime <= Date.parse(filter.to))) {
       touch(GENERIC_SERIES_KEY, 'Precio genérico', 'generic', fromTime);
-      points.push({ time: fromTime, [GENERIC_SERIES_KEY]: generic.priceUSD });
+      points.push({ time: fromTime, [GENERIC_SERIES_KEY]: genericValue });
     }
     if (reachesToday && (fromTime === null || nowTime >= fromTime)) {
       touch(GENERIC_SERIES_KEY, 'Precio genérico', 'generic', nowTime);
-      today[GENERIC_SERIES_KEY] = generic.priceUSD;
+      today[GENERIC_SERIES_KEY] = genericValue;
     } else if (!reachesToday && filter.to) {
       // A range that ends before today: the step reaches the end of the range if the price was already in force.
       const toTime = Date.parse(filter.to);
       if (since <= toTime && (fromTime === null || toTime >= fromTime)) {
         touch(GENERIC_SERIES_KEY, 'Precio genérico', 'generic', toTime);
-        points.push({ time: toTime, [GENERIC_SERIES_KEY]: generic.priceUSD });
+        points.push({ time: toTime, [GENERIC_SERIES_KEY]: genericValue });
       }
     }
   }

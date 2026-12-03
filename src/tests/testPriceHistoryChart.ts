@@ -93,6 +93,20 @@ assert.deepEqual(inside.points.map((p) => [p.time, p.generic]), [[t('2026-09-01T
 // Fijado después del rango: no estaba vigente en él.
 assert.deepEqual(buildPriceChart({ rows: [], offers, filter: { types: ['generic'], from: '2026-07-01T00:00:00.000Z', to: '2026-07-31T00:00:00.000Z' }, now, currentGeneric: G }).points, []);
 
+// Rango futuro (empieza después de hoy): ni ofertas vigentes ni genérico en hoy.
+assert.deepEqual(buildPriceChart({ rows, offers, filter: { from: '2027-01-01T04:00:00.000Z', to: '2027-02-01T03:59:59.999Z' }, now, currentGeneric: G }).points, []);
+// Genérico vigente cotizado en RD$ (p. ej. aceptado desde una oferta en pesos): con «Cotizado en RD$» se extiende con
+// su importe en pesos; con «Cotizado en USD» no aparece. Sin filtro de moneda, en US$.
+const pesoGeneric = { priceUSD: 97, observedAt: '2026-10-05T12:00:00.000Z', observationId: id(30) };
+const pesoRows = [...rows, row(30, { kind: 'generic', source: 'supplier_offer', supplierName: 'Dist B', priceUSD: 97, originalCurrency: 'DOP', originalPrice: 5820, observedAt: '2026-10-05T12:00:00.000Z' })];
+const pesoDop = buildPriceChart({ rows: pesoRows, offers: [], filter: { currency: 'DOP', types: ['generic'] }, now, currentGeneric: pesoGeneric });
+assert.deepEqual(pesoDop.points.map((p) => p.generic), [5820, 5820]);
+// (el registro genérico antiguo en US$ sí se dibuja: es un registro real que pasa el filtro; el vigente en RD$ no se extiende)
+assert.deepEqual(buildPriceChart({ rows: pesoRows.filter((r) => r.originalCurrency !== 'DOP'), offers: [], filter: { currency: 'USD', types: ['generic'] }, now, currentGeneric: pesoGeneric }).points, [{ time: t('2026-09-01T12:00:00.000Z'), generic: 108 }]);
+assert.deepEqual(buildPriceChart({ rows: pesoRows, offers: [], filter: { types: ['generic'] }, now, currentGeneric: pesoGeneric }).points.map((p) => p.generic), [108, 97, 97]);
+// Con filtro de moneda y el registro del vigente fuera de las filas, su moneda no se conoce: no se inventa el escalón.
+assert.deepEqual(buildPriceChart({ rows: [], offers: [], filter: { currency: 'USD', types: ['generic'] }, now, currentGeneric: G }).points, []);
+
 // --- Moneda: RD$ dibuja los montos originales de lo cotizado en pesos; USD solo lo cotizado en dólares. --------------
 const dop = buildPriceChart({ rows, offers, filter: { currency: 'DOP' }, now, currentGeneric: G });
 assert.equal(dop.currency, 'DOP');
