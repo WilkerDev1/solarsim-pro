@@ -204,6 +204,12 @@ useSimulationStore.getState().setSyncSettings({ serverUrl, authToken: null, curr
 Object.assign(useSimulationStore.getInitialState(), useSimulationStore.getState());
 assert.doesNotMatch(renderToStaticMarkup(React.createElement(SupplierPricesDetailModal)), /Historial/, 'hidden without a session');
 
+// El vigente conocido manda aunque el filtro deje fuera su fila: un genérico antiguo nunca pasa a «Genérico vigente».
+const oldOnly = renderToStaticMarkup(React.createElement(PriceHistoryContent, {
+  rows: server.filter((row) => row.seq === 3), currentId: id(7), status: 'ready', hasMore: false, canVoid: false, onVoid: () => {}, onLoadMore: () => {}, now: new Date('2026-11-21T12:00:00.000Z'), filter: { to: '2026-03-01T00:00:00.000Z' },
+}));
+assert.doesNotMatch(oldOnly, /Genérico vigente/);
+
 // --- Filtros: la tabla, el resumen y la gráfica usan las mismas filas filtradas. -----------------------------------
 const onlyGeneric = render(false, { filter: { types: ['generic'] } });
 const recordRows = onlyGeneric.slice(onlyGeneric.indexOf('data-history-records')).split('<tr').slice(2);

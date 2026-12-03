@@ -160,6 +160,13 @@ export function buildPriceChart(input: {
     if (reachesToday && (fromTime === null || nowTime >= fromTime)) {
       touch(GENERIC_SERIES_KEY, 'Precio genérico', 'generic', nowTime);
       today[GENERIC_SERIES_KEY] = generic.priceUSD;
+    } else if (!reachesToday && filter.to) {
+      // A range that ends before today: the step reaches the end of the range if the price was already in force.
+      const toTime = Date.parse(filter.to);
+      if (since <= toTime && (fromTime === null || toTime >= fromTime)) {
+        touch(GENERIC_SERIES_KEY, 'Precio genérico', 'generic', toTime);
+        points.push({ time: toTime, [GENERIC_SERIES_KEY]: generic.priceUSD });
+      }
     }
   }
   if (Object.keys(today).length > 1) points.push(today);

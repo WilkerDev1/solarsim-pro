@@ -200,16 +200,20 @@ export interface PriceHistoryContentProps {
   offers?: readonly PriceOffer[];
   /** Genérico vigente de la cabecera. */
   currentGeneric?: GenericPriceInfo | null;
+  /** Proveedores de todo el historial (API): fijan el color de cada línea aunque el filtro los oculte. */
+  suppliers?: readonly string[];
 }
 
 /** Contenido de la vista (sin efectos): gráfico, variación, resumen por mes del año y tabla de registros. */
-export function PriceHistoryContent({ rows: allRows, currentId: currentIdProp, status, message, hasMore, loadingMore = false, loadMoreError, canVoid, onVoid, onLoadMore, now = new Date(), dark = false, filter = {}, offers = [], currentGeneric = null }: PriceHistoryContentProps) {
+export function PriceHistoryContent({ rows: allRows, currentId: currentIdProp, status, message, hasMore, loadingMore = false, loadMoreError, canVoid, onVoid, onLoadMore, now = new Date(), dark = false, filter = {}, offers = [], currentGeneric = null, suppliers = [] }: PriceHistoryContentProps) {
   const filtered = Object.keys(filter).length > 0;
   const rows = filtered ? filterHistoryRows(allRows, filter) : allRows;
   const stats = priceHistoryStats(statsInput(rows), now);
   const fallbackId = currentHistoryGenericId(allRows);
-  const currentId = currentIdProp && allRows.some((row) => row.id === currentIdProp && !row.voidedAt && !row.voidPending) ? currentIdProp : fallbackId;
-  const palette = historySupplierOptions([], allRows, offers);
+  // The known current generic wins even when the filter leaves its row out; a voided (or void-pending) one falls back.
+  const knownVoided = !!currentIdProp && allRows.some((row) => row.id === currentIdProp && (row.voidedAt || row.voidPending));
+  const currentId = currentIdProp && !knownVoided ? currentIdProp : fallbackId;
+  const palette = historySupplierOptions(suppliers, allRows, offers);
   // Only the generic price: the monthly figures (seen prices) would be empty, so they are not shown.
   const genericOnly = filter.types?.length === 1 && filter.types[0] === 'generic';
   const generic = currentGeneric ?? (() => {
@@ -455,7 +459,7 @@ export function PriceHistoryView({ item, onBack }: { item: SolarEquipmentItem; o
       <h3 id="price-history-title">Historial de precios</h3>
       <PriceHistoryFilters value={filterState} supplierOptions={supplierOptions} onChange={setFilterState} />
       <PriceHistoryContent
-        filter={filter} offers={offers} currentGeneric={currentGeneric}
+        filter={filter} offers={offers} currentGeneric={currentGeneric} suppliers={serverSuppliers}
         rows={rows} currentId={currentId} status={status} message={message} hasMore={status === 'ready' && nextBefore !== null} loadingMore={loadingMore} loadMoreError={loadMoreError}
         canVoid={canVoid} onVoid={(row) => void voidRow(row)} onLoadMore={() => void load(nextBefore)} dark={dark}
       />

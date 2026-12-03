@@ -81,6 +81,18 @@ assert.deepEqual(recent.points, [
   { time: now.getTime(), 's:dist a': 107, 's:dist b': 99, generic: 108 },
 ]);
 
+// Rango que termina antes de hoy con el genérico vigente fijado antes: el escalón cubre todo el rango (inicio y fin).
+const past = buildPriceChart({ rows: [], offers, filter: { types: ['generic'], from: '2026-10-01T00:00:00.000Z', to: '2026-10-31T00:00:00.000Z' }, now, currentGeneric: G });
+assert.deepEqual(past.points, [
+  { time: t('2026-10-01T00:00:00.000Z'), generic: 108 },
+  { time: t('2026-10-31T00:00:00.000Z'), generic: 108 },
+]);
+// Fijado dentro del rango (su registro está en las filas): el escalón sigue hasta el fin del rango, no hasta hoy.
+const inside = buildPriceChart({ rows, offers, filter: { types: ['generic'], from: '2026-08-01T00:00:00.000Z', to: '2026-10-31T00:00:00.000Z' }, now, currentGeneric: G });
+assert.deepEqual(inside.points.map((p) => [p.time, p.generic]), [[t('2026-09-01T12:00:00.000Z'), 108], [t('2026-10-31T00:00:00.000Z'), 108]]);
+// Fijado después del rango: no estaba vigente en él.
+assert.deepEqual(buildPriceChart({ rows: [], offers, filter: { types: ['generic'], from: '2026-07-01T00:00:00.000Z', to: '2026-07-31T00:00:00.000Z' }, now, currentGeneric: G }).points, []);
+
 // --- Moneda: RD$ dibuja los montos originales de lo cotizado en pesos; USD solo lo cotizado en dólares. --------------
 const dop = buildPriceChart({ rows, offers, filter: { currency: 'DOP' }, now, currentGeneric: G });
 assert.equal(dop.currency, 'DOP');
@@ -123,6 +135,11 @@ const narrowed = buildPriceChart({ rows, offers, filter: { suppliers: ['Dist B']
 assert.equal(colorOf(full, 's:dist b'), 1);
 assert.equal(colorOf(narrowed, 's:dist b'), 1, 'Dist B keeps its color when Dist A is filtered out');
 assert.equal(colorOf(full, 'generic'), undefined);
+// Un proveedor que solo está en la lista del servidor (sin filas cargadas ni oferta) también ocupa su color.
+const withServer = buildPriceChart({ rows, offers, filter: { suppliers: ['Dist B'] }, now, palette: historySupplierOptions(['Zeta SRL'], [], offers) });
+assert.equal(colorOf(withServer, 's:dist b'), 1, 'Zeta SRL sorts after the Dist ones');
+const withEarly = buildPriceChart({ rows, offers, filter: { suppliers: ['Dist B'] }, now, palette: historySupplierOptions(['Aaa Viejo'], [], offers) });
+assert.equal(colorOf(withEarly, 's:dist b'), 2, 'a server-only supplier that sorts first shifts the others consistently');
 
 // Tipado: un registro del servidor sirve tal cual.
 const _serverRow: PriceHistoryRecord = {} as EquipmentPriceObservation;
