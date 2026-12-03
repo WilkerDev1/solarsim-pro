@@ -10,7 +10,7 @@ import type { SolarEquipmentItem } from '../types/equipment';
 registerHooks({ load: (url, context, next) => (url.endsWith('.css') ? { format: 'module', source: '', shortCircuit: true } : next(url, context)) });
 const { useSimulationStore } = await import('../store/useSimulationStore');
 const { effectiveGenericPrice } = await import('../store/slices/equipmentPriceSlice');
-const { mergePriceHistory, previousGenericPrice, voidHistoryRecord, PRICE_SOURCE_LABELS, settledRows, holdSettled, applyFirstPage, currentHistoryGenericId } = await import('../features/equipmentPrices/priceHistory');
+const { mergePriceHistory, previousGenericPrice, voidHistoryRecord, revertCandidates, PRICE_SOURCE_LABELS, settledRows, holdSettled, applyFirstPage, currentHistoryGenericId } = await import('../features/equipmentPrices/priceHistory');
 const { PriceHistoryContent, PriceHistoryFilters } = await import('../components/common/equipment/PriceHistory');
 
 const serverUrl = 'https://history.invalid';
@@ -119,6 +119,11 @@ assert.deepEqual(useSimulationStore.getState().pricePending.voids.map((entry) =>
 // Anular un registro que no es el genérico vigente no toca el mapa.
 assert.equal(voidHistoryRecord(panel.id, id(1), fresh), true);
 assert.equal(effectiveGenericPrice(useSimulationStore.getState(), panel.id)?.priceUSD, 105);
+// Con un filtro activo las filas no bastan para saber cuál genérico vuelve (G1 USD, G2 RD$, G3 vigente: filtrando
+// USD faltaría G2): no se toca el mapa local y la siguiente descarga lo trae.
+assert.equal(revertCandidates(fresh, {}), fresh);
+assert.deepEqual(revertCandidates(fresh, { currency: 'USD' }), []);
+assert.equal(previousGenericPrice(revertCandidates(fresh, { currency: 'USD' }), id(7)), null);
 // LECTOR no anula.
 useSimulationStore.getState().setSyncSettings(session({ ...editor, role: 'LECTOR' }));
 assert.equal(voidHistoryRecord(panel.id, id(6), fresh), false);

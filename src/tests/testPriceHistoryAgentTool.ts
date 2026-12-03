@@ -87,18 +87,8 @@ assert.equal(data.stats.byCalendarMonth[2].avg, null, 'empty months stay empty')
 assert.equal(data.stats.firstObservedAt, '2026-07-10T12:00:00.000Z');
 assert.equal(data.hasMore, true);
 
-// Filtros: viajan a la API y también se aplican a lo pendiente (y a una API anterior que los ignore).
-assert.deepEqual(validateJsonSchema(definition.inputSchema, { equipmentId: 'eq-a', from: '2026-07-01', to: '2026-07-31', priceType: 'supplier', suppliers: ['Dist QA'], currency: 'DOP' }), []);
-assert.ok(validateJsonSchema(definition.inputSchema, { equipmentId: 'eq-a', priceType: 'cheap' }).length, 'priceType is an enum');
-const filtered = await call({ equipmentId: 'eq-a', from: '2026-07-01', priceType: 'supplier', suppliers: ['dist qa'] });
-assert.equal(filtered.status, 'ok', JSON.stringify(filtered));
-assert.equal(requests.at(-1), '/api/equipment-prices?equipmentId=eq-a&limit=50&from=2026-07-01T04%3A00%3A00.000Z&type=supplier&supplier=dist+qa');
-const filteredData = (filtered as { data: any }).data;
-assert.deepEqual(filteredData.records.map((r: any) => r.id), [id(3)], 'the pending manual record and the generic are not supplier prices');
-assert.deepEqual(filteredData.bySupplier, [{ supplierName: 'Dist QA', count: 1, minUSD: 100, maxUSD: 100, latestUSD: 100, latestObservedAt: '2026-07-10T12:00:00.000Z' }]);
-assert.deepEqual(filteredData.filter, { from: '2026-07-01T04:00:00.000Z', types: ['supplier'], suppliers: ['dist qa'] });
-const badFilter = await call({ equipmentId: 'eq-a', from: 'ayer' });
-assert.ok(badFilter.status === 'error' && /from inválido/.test(badFilter.message));
+// Resumen por proveedor: registros vivos con proveedor (no propuestas ni genéricos).
+assert.deepEqual(data.bySupplier, [{ supplierName: 'Dist QA', count: 1, minUSD: 100, maxUSD: 100, latestUSD: 100, latestObservedAt: '2026-07-10T12:00:00.000Z' }]);
 
 // Equipo fuera del espacio: rechazado sin consultar el servidor.
 const before = requests.length;

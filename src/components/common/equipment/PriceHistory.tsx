@@ -19,6 +19,7 @@ import {
   currentHistoryGenericId,
   holdSettled,
   mergePriceHistory,
+  revertCandidates,
   settledRows,
   voidHistoryRecord,
   type PriceHistoryRecord,
@@ -444,7 +445,7 @@ export function PriceHistoryView({ item, onBack }: { item: SolarEquipmentItem; o
       confirmLabel: 'Anular',
       tone: current ? 'danger' : 'default',
     });
-    if (confirmed) voidHistoryRecord(item.id, row.id, rows);
+    if (confirmed) voidHistoryRecord(item.id, row.id, revertCandidates(rows, filter));
   };
   const currentGeneric = effectiveGenericPrice({ syncSettings, genericPrices, pricePending }, item.id);
   const currentId = currentGeneric?.observationId;

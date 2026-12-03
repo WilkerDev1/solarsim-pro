@@ -904,7 +904,7 @@ test("precios: get_price_history lee el historial y genericPriceUSD va aparte de
   assert.equal(unsupported.code, "unsupported");
 });
 
-test("precios: get_price_history filtra por rango, tipo, proveedores y moneda, y resume por proveedor", async () => {
+test("precios: get_price_history devuelve los proveedores del historial y un resumen por proveedor", async () => {
   const id = (n: number) =>
     `po-00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
   const record = (n: number, extra: Record<string, unknown>) => ({
@@ -967,35 +967,17 @@ test("precios: get_price_history filtra por rango, tipo, proveedores y moneda, y
   const app = createMcpApp({ config, fetch: fetchImpl });
   const result = await rpc(
     app,
-    call(1, "get_price_history", {
-      equipmentId: "eq-1",
-      from: "2026-01-01",
-      to: "2026-07-31",
-      priceType: "supplier",
-      suppliers: ["Dist A", "Dist B"],
-      currency: "USD",
-    }),
+    call(1, "get_price_history", { equipmentId: "eq-1", limit: 5 }),
   );
   assert.equal(result.body.result.structuredContent.status, "ok");
-  const url = new URL(
-    seen.find((s) => s.url.startsWith("/api/equipment-prices?"))!.url,
-    "http://x",
+  // Same request as always: the frozen tool takes no filters.
+  assert.ok(
+    seen.some(
+      (s) => s.url === "/api/equipment-prices?equipmentId=eq-1&limit=5",
+    ),
   );
-  // Calendar days of the Dominican Republic (UTC−4), both included.
-  assert.equal(url.searchParams.get("from"), "2026-01-01T04:00:00.000Z");
-  assert.equal(url.searchParams.get("to"), "2026-08-01T03:59:59.999Z");
-  assert.equal(url.searchParams.get("type"), "supplier");
-  assert.deepEqual(url.searchParams.getAll("supplier"), ["Dist A", "Dist B"]);
-  assert.equal(url.searchParams.get("currency"), "USD");
   const data = result.body.result.structuredContent.data;
   assert.deepEqual(data.suppliers, ["Dist A", "Dist B"]);
-  assert.deepEqual(data.filter, {
-    from: "2026-01-01T04:00:00.000Z",
-    to: "2026-08-01T03:59:59.999Z",
-    types: ["supplier"],
-    suppliers: ["Dist A", "Dist B"],
-    currency: "USD",
-  });
   // One entry per supplier (normalized name): count, min, max and the latest price, over live records of the page.
   assert.deepEqual(data.bySupplier, [
     {
@@ -1015,20 +997,4 @@ test("precios: get_price_history filtra por rango, tipo, proveedores y moneda, y
       latestObservedAt: "2026-07-01T12:00:00.000Z",
     },
   ]);
-  // Without filters the request stays exactly as old clients send it.
-  await rpc(
-    app,
-    call(2, "get_price_history", { equipmentId: "eq-1", limit: 5 }),
-  );
-  assert.ok(
-    seen.some(
-      (s) => s.url === "/api/equipment-prices?equipmentId=eq-1&limit=5",
-    ),
-  );
-  // A bad date is the agent's error, never a silent «everything».
-  const bad = await rpc(
-    app,
-    call(3, "get_price_history", { equipmentId: "eq-1", from: "ayer" }),
-  );
-  assert.equal(bad.body.result.structuredContent.status, "error");
 });

@@ -93,6 +93,14 @@ assert.deepEqual(inside.points.map((p) => [p.time, p.generic]), [[t('2026-09-01T
 // Fijado después del rango: no estaba vigente en él.
 assert.deepEqual(buildPriceChart({ rows: [], offers, filter: { types: ['generic'], from: '2026-07-01T00:00:00.000Z', to: '2026-07-31T00:00:00.000Z' }, now, currentGeneric: G }).points, []);
 
+// Genérico histórico: fijado en septiembre y sustituido en noviembre; el periodo sep–oct lo muestra hasta su cierre.
+const later = { priceUSD: 120, observedAt: '2026-11-10T12:00:00.000Z', observationId: id(41) };
+const historic = [row(40, { kind: 'generic', source: 'manual', supplierName: undefined, priceUSD: 100, originalCurrency: undefined, originalPrice: undefined, observedAt: '2026-09-05T12:00:00.000Z' })];
+assert.deepEqual(buildPriceChart({ rows: historic, offers: [], filter: { types: ['generic'], from: '2026-09-01T04:00:00.000Z', to: '2026-11-01T03:59:59.999Z' }, now, currentGeneric: later }).points, [
+  { time: t('2026-09-05T12:00:00.000Z'), generic: 100 },
+  { time: t('2026-11-01T03:59:59.999Z'), generic: 100 },
+]);
+
 // Rango futuro (empieza después de hoy): ni ofertas vigentes ni genérico en hoy.
 assert.deepEqual(buildPriceChart({ rows, offers, filter: { from: '2027-01-01T04:00:00.000Z', to: '2027-02-01T03:59:59.999Z' }, now, currentGeneric: G }).points, []);
 // Genérico vigente cotizado en RD$ (p. ej. aceptado desde una oferta en pesos): con «Cotizado en RD$» se extiende con

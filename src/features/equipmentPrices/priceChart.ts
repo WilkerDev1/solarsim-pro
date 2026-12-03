@@ -173,6 +173,24 @@ export function buildPriceChart(input: {
       }
     }
   }
+  // A range that ends before today and before the current generic was set: the generic in force at its end is the
+  // last generic record inside the range (it was replaced later), so its step reaches the end of the range too.
+  if (filter.to && !reachesToday && allows('generic')) {
+    const toTime = Date.parse(filter.to);
+    const currentSince = generic ? Date.parse(generic.observedAt) : Number.POSITIVE_INFINITY;
+    if (currentSince > toTime) {
+      let last: PriceHistoryRecord | undefined;
+      for (const row of input.rows) {
+        if (row.kind !== 'generic' || !live(row) || !matchesPriceHistoryFilter(row, filter)) continue;
+        if (!last || Date.parse(row.observedAt) > Date.parse(last.observedAt)) last = row;
+      }
+      const value = last ? valueOf(last, currency) : null;
+      if (last && value !== null && Date.parse(last.observedAt) < toTime) {
+        touch(GENERIC_SERIES_KEY, 'Precio genérico', 'generic', toTime);
+        points.push({ time: toTime, [GENERIC_SERIES_KEY]: value });
+      }
+    }
+  }
   if (Object.keys(today).length > 1) points.push(today);
   points.sort((a, b) => a.time - b.time);
 
