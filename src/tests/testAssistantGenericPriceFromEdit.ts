@@ -13,6 +13,7 @@ import { effectiveGenericPrice } from '../store/slices/equipmentPriceSlice';
 import { assistantOwner } from '../features/assistant/tools';
 import { executeAssistantToolset } from '../features/agentTools/appAssistant/toolset';
 import { undoAssistantActivity } from '../features/agentTools/appAssistant/handlers';
+import { explicitCostRows } from '../features/agentTools/appAssistant/genericPriceFromEdit';
 import type { ProjectSimulation } from '../types';
 
 const store = useSimulationStore;
@@ -136,6 +137,19 @@ reset(true);
   s().undo();
   assert.notEqual(s().projects[0].specs.panels?.[0].unitPriceUSD, 77, 'la propuesta volvió atrás');
   assert.equal(effectiveGenericPrice(s(), panel.id), null, 'y el genérico que guardó ese cambio quedó anulado');
+}
+
+// ── 6d. Revisión de Codex (#275): un costo que la app ESTIMA (añadir un equipo sin elegirlo) no es un precio dictado y no
+// se guarda como genérico; el de una lista entera escrita con su costo, sí ──────────────────────────────────────────────
+reset(true);
+{
+  const added = await edit([{ op: 'add_equipment', equipment: 'panel' }]);
+  assert.notEqual(added.status, 'error', JSON.stringify(added.error));
+  assert.equal(generics().length, 0, 'una estimación automática nunca llega al catálogo');
+  assert.deepEqual([...explicitCostRows([
+    { op: 'set', path: 'specs.inverters[1].unitPriceUSD', valueJson: '5' }, { op: 'add_equipment' }, { op: 'set', path: 'specs.panels[0].count', valueJson: '3' },
+    { op: 'set', path: 'specs.panels', valueJson: '[{"brandModel":"a","unitPriceUSD":9},{"brandModel":"b"}]' }, { op: 'set', path: 'specs.batteries', valueJson: 'no-json' },
+  ])].sort(), ['inverters[1]', 'panels[0]']);
 }
 
 // ── 7. Sin sesión (modo local) la función de precios está apagada: el cambio se aplica y no se registra nada ───────────

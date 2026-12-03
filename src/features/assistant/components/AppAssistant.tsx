@@ -161,6 +161,12 @@ function AssistantPanel({ projectId, belowToolbar, layout }: { projectId?: strin
     session.consumeFilePickerRequest();
     picker.current();
   }, [open, blocked, ai.filePickerRequested, session]);
+  // Sin el panel a la vista (cerrado, o tapado por un modal o la papelera) no hay controles para parar una grabación: se
+  // descarta, también la que aún espera el permiso del micrófono. Nunca se envía audio grabado sin que el usuario lo vea.
+  const cancelVoice = voice.cancel;
+  useEffect(() => {
+    if (!open || blocked) cancelVoice();
+  }, [open, blocked, cancelVoice]);
   if (block === 'hide') return null;
   if (block === 'reserve') return <div className="assistant-widget assistant-docked" style={{ width: layout.width }} aria-hidden="true" data-pdf-chrome="" />;
   const badge = assistantBadge(ai);

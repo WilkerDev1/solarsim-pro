@@ -29,16 +29,41 @@ const LISTS = [['panels', 'panel'], ['inverters', 'inverter'], ['batteries', 'ba
 type PricedGroup = { id?: string; catalogItemId?: string; manualModel?: boolean; brandModel?: string; unitPriceUSD?: number | null; priceSource?: string };
 const groupsOf = (project: ProjectSimulation, list: (typeof LISTS)[number][0]) => ((project.specs as unknown as Record<string, PricedGroup[] | undefined>)[list] ?? []);
 
-/** Registra los precios genéricos que salen del cambio `before` → `after` (ya escrito). Devuelve los registrados. */
-export function recordAssistantGenericPrices(before: ProjectSimulation, after: ProjectSimulation): AssistantGenericPrice[] {
+/**
+ * Filas (`panels[0]`…) cuyo costo unitario escribe el lote de forma EXPLÍCITA: un `set` de `unitPriceUSD` de la fila, o un
+ * `set` de la lista entera cuya fila trae `unitPriceUSD`. Un precio que la app estima o resuelve sola (añadir un equipo sin
+ * elegirlo, una oferta, el genérico) no es un precio dictado y nunca se guarda como genérico.
+ */
+export function explicitCostRows(ops: readonly { op?: string; path?: string; valueJson?: string }[]): Set<string> {
+  const rows = new Set<string>();
+  for (const op of ops) {
+    if (op?.op !== 'set' || typeof op.path !== 'string') continue;
+    const row = /^specs\.(panels|inverters|batteries)\[(\d+)\]\.unitPriceUSD$/.exec(op.path);
+    if (row) { rows.add(`${row[1]}[${Number(row[2])}]`); continue; }
+    const whole = /^specs\.(panels|inverters|batteries)$/.exec(op.path);
+    if (!whole) continue;
+    try {
+      const list = JSON.parse(op.valueJson ?? 'null');
+      if (Array.isArray(list)) list.forEach((group, index) => { if (typeof group?.unitPriceUSD === 'number') rows.add(`${whole[1]}[${index}]`); });
+    } catch { /* un valor ilegible no escribe ningún costo */ }
+  }
+  return rows;
+}
+
+/**
+ * Registra los precios genéricos que salen del cambio `before` → `after` (ya escrito), solo en las filas cuyo costo escribió
+ * el lote (`explicit`, de `explicitCostRows`). Devuelve los registrados.
+ */
+export function recordAssistantGenericPrices(before: ProjectSimulation, after: ProjectSimulation, explicit: ReadonlySet<string>): AssistantGenericPrice[] {
   const state = store();
-  if (!priceRecordingContext(state)) return [];
+  if (!priceRecordingContext(state) || !explicit.size) return [];
   // Primero se resuelve el lote (un precio por equipo: el del último grupo que lo trae) y después se registra una sola vez por
   // equipo, así deshacer anula todo lo que el cambio registró.
   const wanted = new Map<string, { name: string; priceUSD: number }>();
   for (const [list, kind] of LISTS) {
     const previous = groupsOf(before, list);
     groupsOf(after, list).forEach((group, index) => {
+      if (!explicit.has(`${list}[${index}]`)) return;
       const price = group.unitPriceUSD;
       // Solo un precio escrito a mano: el de una oferta o el genérico ya vienen del catálogo.
       if (typeof price !== 'number' || !(price > 0) || group.manualModel || group.priceSource === 'supplier' || group.priceSource === 'generic') return;

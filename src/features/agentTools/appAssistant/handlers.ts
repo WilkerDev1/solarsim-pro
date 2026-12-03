@@ -31,7 +31,7 @@ import {
   canWriteWorkspace, workspaceReadOnlyMessage, findVisibleEquipment, findVisibleProject, fingerprint, pickFields, proposalCard, PROJECT_SECTIONS, requireEditableProject, store,
   type AgentToolContext, type NativeHandler,
 } from '../nativeTools';
-import { genericPriceNotice, recordAssistantGenericPrices } from './genericPriceFromEdit';
+import { explicitCostRows, genericPriceNotice, recordAssistantGenericPrices } from './genericPriceFromEdit';
 import { assistantToolPorts, findInvoiceExtraction, rememberInvoiceExtraction, type InvoiceExtraction, type ProposalView } from './ports';
 
 /** Lo que devuelve cada herramienta propia (el cuerpo de `functionResponse.response`, sin el estado ni el resumen vivo). */
@@ -149,7 +149,7 @@ const editProposal: NativeHandler = (args, ctx) => {
         const after = store().projects.find((p) => p.id === current.id)!;
         // Un precio nuevo escrito a mano en un equipo del catálogo queda también como su precio genérico (solo el asistente
         // de la app: `genericPriceFromEdit.ts`); deshacer este cambio anula esos registros.
-        const generic = committed.written && ctx.source === 'app-assistant' ? recordAssistantGenericPrices(current, after) : [];
+        const generic = committed.written && ctx.source === 'app-assistant' ? recordAssistantGenericPrices(current, after, explicitCostRows(ops)) : [];
         return {
           targetId: current.id,
           data: {
