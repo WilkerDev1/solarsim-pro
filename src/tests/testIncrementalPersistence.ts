@@ -233,6 +233,30 @@ async function run() {
   const total = codecBacking.map.get(NAME)!.length;
   assert.ok(serializedBytes <= editedBytes * 2, `con imágenes, una edición serializa ~la propuesta editada (${serializedBytes} B de ${total} B; propuesta ${editedBytes} B)`);
   assert.equal(JSON.parse(codecBacking.map.get(NAME)!).state.projects[3].client.name, 'editada con logo');
+
+  // 9. Al reabrir, la hidratación (hydrateSimulationStore) migra en sitio los archivos de otras organizaciones justo
+  //    después de leerlos (pliego tarifario, ajustes, precios). La primera escritura debe guardar esa versión migrada,
+  //    no una copia colapsada durante la lectura.
+  const reopenBacking = memory();
+  const archived = { 'https://incremental.example.invalid|org-b': { projects: [withLogo(project(300))], tariffMatrix: { version: 'fábrica anterior' } } };
+  const seeded = { ...workspace(1), organizationWorkspaces: archived };
+  const seedAssets = createPersistedDocumentAssets({ hash: async (text) => sha(text) });
+  const seedStorage = createDeferredJSONStorage<any>(() => reopenBacking, 5, seedAssets);
+  seedStorage.setItem(NAME, { state: seeded, version: 0 });
+  seedStorage.flush();
+  await seedAssets.settled();
+  seedStorage.rewrite(NAME, { state: seeded, version: 0 });
+  seedStorage.flush();
+  assert.ok(!reopenBacking.map.get(NAME)!.includes(logo), 'el archivo de la otra organización quedó con la imagen colapsada');
+  const afterReopen = createDeferredJSONStorage<any>(() => reopenBacking, 5, createPersistedDocumentAssets({ hash: async (text) => sha(text) }));
+  const reloaded = afterReopen.getItem(NAME) as { state: any; version: number };
+  for (const archive of Object.values(reloaded.state.organizationWorkspaces) as any[]) archive.tariffMatrix = { version: 'vigente' };
+  afterReopen.setItem(NAME, { ...reloaded, state: { ...reloaded.state, activeView: 'dashboard' } });
+  afterReopen.flush();
+  const rewritten = createDeferredJSONStorage<any>(() => reopenBacking, 5, createPersistedDocumentAssets({ hash: async (text) => sha(text) })).getItem(NAME) as { state: any };
+  const reread = rewritten.state.organizationWorkspaces['https://incremental.example.invalid|org-b'];
+  assert.deepEqual(reread.tariffMatrix, { version: 'vigente' }, 'se guarda el archivo migrado al hidratar, no la copia leída');
+  assert.equal(reread.projects[0].customization.coverLogoBase64, logo, 'y conserva su imagen');
 }
 
 run()

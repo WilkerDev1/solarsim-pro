@@ -146,8 +146,12 @@ export function createPersistedDocumentAssets(options: { hash?: DocumentAssetHas
     return text;
   };
   /** Collapsed copy of an unchanged object is reused; one with an image still being hashed is recomputed later. */
+  // While decoding, containers are collapsed but not cached: hydration (hydrateSimulationStore) still migrates the
+  // organization archives in place right after, and a cached copy would be written without those migrations.
+  let warming = false;
   const cached = (cache: WeakMap<object, { out: unknown; hashes: string[] }>, value: unknown, pass: Pass, collapse: (inner: Pass) => unknown) => {
     if (!isRecord(value) && !(cache === caches.container && Array.isArray(value))) return value;
+    if (warming && cache === caches.container) return collapse(pass);
     const hit = cache.get(value);
     if (hit) { for (const sha of hit.hashes) pass.used.add(sha); return hit.out; }
     const inner: Pass = { used: new Set(), pending: false };
@@ -310,7 +314,14 @@ export function createPersistedDocumentAssets(options: { hash?: DocumentAssetHas
       stored.set(name, new Set(Object.keys(entries)));
       const expanded = isRecord(state) ? expandState(state) : replaceAssetRefs(state, (sha) => contentOf.get(sha));
       // Warms the collapsed cache and starts hashing images still inline (data saved before this format).
-      if (isRecord(expanded)) collapseState(expanded, { used: new Set(), pending: false });
+      if (isRecord(expanded)) {
+        warming = true;
+        try {
+          collapseState(expanded, { used: new Set(), pending: false });
+        } finally {
+          warming = false;
+        }
+      }
       return expanded;
     },
     remove(name, storage) {
