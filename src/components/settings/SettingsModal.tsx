@@ -1,5 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { X } from 'lucide-react';
 import { useSimulationStore } from '../../store/useSimulationStore';
+import { useShellMode } from '../../features/shell/useShellMode';
 import { useShallow } from 'zustand/react/shallow';
 import { SettingsSidebar } from './SettingsSidebar';
 import { settingsSections, resolveSettingsSection, SettingsSectionId } from './settingsNavigation';
@@ -49,18 +51,28 @@ export const SettingsModal: React.FC = () => {
     if (isSettingsModalOpen) headingRef.current?.focus();
   }, [activeSection, isSettingsModalOpen]);
 
+  const mobile = useShellMode() === 'mobile';
   if (!isSettingsModalOpen) return null;
   const section = settingsSections.find((item) => item.id === activeSection)!;
   return (
-    <div className={`settings-workspace fixed inset-y-0 right-0 left-16 z-40 flex overflow-hidden border-l border-slate-200 dark:border-zinc-800 ${isDark ? 'dark bg-zinc-950 text-zinc-100' : 'bg-slate-50 text-slate-900'}`}>
+    <div
+      data-settings-shell={mobile ? 'mobile' : 'desktop'}
+      className={`settings-workspace fixed inset-y-0 right-0 flex overflow-hidden ${mobile ? 'left-0 z-50 flex-col sm:flex-row' : 'left-16 z-40 border-l border-slate-200 dark:border-zinc-800'} ${isDark ? 'dark bg-zinc-950 text-zinc-100' : 'bg-slate-50 text-slate-900'}`}
+      style={mobile ? { paddingTop: 'env(safe-area-inset-top)', paddingBottom: 'env(safe-area-inset-bottom)' } : undefined}
+    >
       <SettingsSidebar activeSection={activeSection} onSelectSection={(id) => {
         setActiveSection(id);
         // Keep visited forms mounted so navigating does not discard local edits.
         setVisitedSections((previous) => new Set([...previous, id]));
       }} onClose={closeSettingsModal} isDark={isDark} onToggleTheme={toggleSidebarTheme} />
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex min-h-16 items-center border-b border-slate-200 bg-white px-6 dark:border-zinc-800 dark:bg-zinc-900">
+        <header className="flex min-h-16 items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 sm:px-6 dark:border-zinc-800 dark:bg-zinc-900">
           <h2 ref={headingRef} tabIndex={-1} className="text-sm font-semibold text-slate-800 dark:text-zinc-100 focus:outline-none">Configuración <span className="mx-3 font-normal text-slate-400" aria-hidden="true">/</span> {section.label}</h2>
+          {mobile && (
+            <button type="button" onClick={closeSettingsModal} aria-label="Cerrar configuración" className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800">
+              <X size={18} aria-hidden="true" />
+            </button>
+          )}
         </header>
         <main ref={scrollRef} aria-label={section.label} className="min-h-0 flex-1 overflow-y-auto px-6 py-8 lg:px-10">
           <div className="mx-auto w-full max-w-5xl pb-12">

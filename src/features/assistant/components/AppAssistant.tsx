@@ -169,7 +169,7 @@ export function AssistantPanel({ projectId, belowToolbar, layout, surface = 'cha
   // Acoplado, con un modal encima se reserva la columna vacía: el contenido no salta de ancho al abrir y cerrar el modal.
   // A pantalla completa un modal se dibuja encima y el panel sigue debajo (no hay vista que destapar); la papelera lo oculta.
   const panelBlock = assistantPanelBlock(state, docked);
-  const block = fullscreen && panelBlock !== null && !state.isTrashActive ? null : panelBlock;
+  const block = fullscreen && panelBlock !== null && !state.isTrashActive && !state.isSettingsModalOpen ? null : panelBlock;
   const blocked = panelBlock !== null || covered;
   // «Autocompletar con factura» pidió el selector de archivos: se abre en cuanto el panel (y su compositor) están montados.
   useEffect(() => {
