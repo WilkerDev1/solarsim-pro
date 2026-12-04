@@ -1,13 +1,13 @@
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { MessageCircle, X, Maximize2, Minimize2, RotateCcw, Settings, Paperclip, Pencil } from 'lucide-react';
+import { MessageCircle, X, Maximize2, Minimize2, RotateCcw, Settings, Pencil } from 'lucide-react';
 import { useSimulationStore } from '../../../store/useSimulationStore';
 import { useShallow } from 'zustand/react/shallow';
 import { assistantOwner } from '../tools';
 import { assistantComposerState, assistantPanelKey, assistantProjectId, assistantVisibleIn } from '../assistantScope';
 import { ChatMessage } from './ChatMessage';
-import { ChatComposer, ChatSuggestions, ChatThinking, ScrollToLatest } from './ChatComposer';
-import { useChatAnnouncement, useElapsedSeconds, useStickToBottom } from '../chatUi';
-import { AssistantTurnDetails, turnSteps } from './AssistantTurnDetails';
+import { ChatComposer, ScrollToLatest } from './ChatComposer';
+import { useChatAnnouncement, useStickToBottom } from '../chatUi';
+import { AssistantTurnDetails } from './AssistantTurnDetails';
 import { assistantSession, type AssistantSession, type SessionAssistantMessage } from '../session/assistantSession';
 import { assistantPanelLayout, draggedAssistantWidth, type AssistantPanelLayout } from '../panelLayout';
 import { assistantBadge, assistantPanelBlock } from '../panelState';
@@ -24,7 +24,11 @@ import { VOICE_NOTE_LIMITS } from '../../../services/llm/transcription';
 // Los estilos (`../assistantStyles`) los carga quien monta el panel, junto a este módulo: así las suites lo importan sin CSS.
 import { useShellMode } from '../../shell/useShellMode';
 import type { MobileSurface } from '../../shell/shellMode';
-import { AssistantHome } from './AssistantHome';
+import { AssistantHome, AssistantHomePrompts } from './AssistantHome';
+import { AgentLiveStatus, TurnTrace } from './AgentStates';
+import { turnActivity, turnStepsOf } from '../agentActivity';
+import { assistantToolLabel } from '../session/assistantSession';
+import { resolveChatFile } from '../chatFiles';
 
 // Panel del asistente único (F4 → F5b): pinta la sesión (`session/assistantSession.ts`), que vive fuera de React. Se monta una
 // vez por espacio de trabajo/sesión (`assistantPanelKey`) y está en todas las vistas de trabajo. En el simulador, el resumen
@@ -60,6 +64,9 @@ function downloadText(fileName: string, text: string) {
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+
+/** Opciones de `agentActivity` con los datos reales de la sesión: títulos de herramientas y nombres de archivos del chat. */
+const activityOptions = (turnFiles: readonly string[]) => ({ label: assistantToolLabel, resolveFileName: (ref: string) => resolveChatFile(ref)?.name, turnFiles });
 
 const useSession = (session: AssistantSession) => useSyncExternalStore(session.subscribe, session.getState, session.getState);
 
@@ -147,7 +154,6 @@ export function AssistantPanel({ projectId, belowToolbar, layout, surface = 'cha
   const last = ai.messages[ai.messages.length - 1];
   const liveLength = last?.role === 'assistant' ? last.liveText.length + last.turn.text.length + last.turn.toolOrder.length : 0;
   const scroll = useStickToBottom(log, [ai.messages.length, liveLength, ai.busy, open]);
-  const elapsed = useElapsedSeconds(ai.busy);
   const now = useNowWhile(state.pendingAgentActions.some((a) => a.status === 'pending'));
   const live = { agentActivity: state.agentActivity, pendingAgentActions: state.pendingAgentActions, projects: state.projects, now };
   const project = state.projects.find((p) => p.id === projectId);
@@ -256,29 +262,8 @@ export function AssistantPanel({ projectId, belowToolbar, layout, surface = 'cha
           </div>
           <div className="chat-log-wrap">
             <div className="assistant-widget-log" ref={log} onScroll={scroll.onScroll} role="log" aria-live="off" tabIndex={0} aria-label="Conversación con SolarSim">
-              {!ai.messages.length && fullscreen && (
-                <AssistantHome
-                  suggestions={project ? PROJECT_SUGGESTIONS : GLOBAL_SUGGESTIONS}
-                  onAttach={() => picker.current?.()}
-                  onPick={(text) => {
-                    session.setDraft(text);
-                    requestAnimationFrame(() => input.current?.focus());
-                  }}
-                />
-              )}
-              {!ai.messages.length && !fullscreen && (
-                <ChatSuggestions
-                  title={project ? 'Pregunta o pide un cambio' : '¿En qué te ayudo?'}
-                  description={project ? 'Aplico los cambios en la propuesta al momento, con deshacer.' : 'Crea una propuesta, consulta las tuyas o busca equipos del inventario.'}
-                  items={project ? PROJECT_SUGGESTIONS : GLOBAL_SUGGESTIONS}
-                  action={{ label: project ? 'Adjuntar una factura' : 'Crear desde una factura', icon: <Paperclip size={14} aria-hidden />, onClick: () => picker.current?.() }}
-                  onPick={(text) => {
-                    session.setDraft(text);
-                    requestAnimationFrame(() => input.current?.focus());
-                  }}
-                />
-              )}
-              {ai.messages.map((m) => {
+              {!ai.messages.length && <AssistantHome variant={fullscreen ? 'screen' : 'panel'} />}
+              {ai.messages.map((m, index) => {
                 if (m.role === 'user')
                   return (
                     <ChatMessage key={m.id} role="user" text={m.text} files={m.files}
@@ -294,6 +279,9 @@ export function AssistantPanel({ projectId, belowToolbar, layout, surface = 'cha
                     </ChatMessage>
                   );
                 const text = joinText(m.turn.text, m.liveText);
+                // Estados animados REALES del turno (nunca el razonamiento) y, al terminar, sus pasos plegados.
+                const previous = ai.messages[index - 1];
+                const turnFiles = previous?.role === 'user' ? previous.files : [];
                 return (
                   <React.Fragment key={m.id}>
                     {(text || !running) && (
@@ -301,12 +289,11 @@ export function AssistantPanel({ projectId, belowToolbar, layout, surface = 'cha
                         onCopy={!running && text ? () => navigator.clipboard.writeText(text) : undefined}
                         onRetry={m.retryText && !ai.busy ? () => void session.send(m.retryText) : undefined}>
                         {text && m.notice && <p className="assistant-turn-notice">{m.notice}</p>}
+                        {!running && <TurnTrace steps={turnStepsOf(m, activityOptions(turnFiles))} />}
                         {!running && <AssistantTurnDetails message={m} busy={ai.busy} actions={actions} live={live} />}
                       </ChatMessage>
                     )}
-                    {running && (
-                      <ChatThinking label={m.turn.toolOrder.length ? 'Trabajando…' : 'Pensando…'} steps={turnSteps(m)} detail={m.thinking} elapsed={elapsed} />
-                    )}
+                    {running && <AgentLiveStatus activity={turnActivity(m, activityOptions(turnFiles))} turnStartedAt={m.startedAt} />}
                   </React.Fragment>
                 );
               })}
@@ -317,8 +304,19 @@ export function AssistantPanel({ projectId, belowToolbar, layout, surface = 'cha
                 </div>
               )}
             </div>
-            <ScrollToLatest visible={scroll.away && !(fullscreen && !ai.messages.length)} onClick={() => scroll.scrollToBottom()} />
+            <ScrollToLatest visible={scroll.away && ai.messages.length > 0} onClick={() => scroll.scrollToBottom()} />
           </div>
+          {!ai.messages.length && (
+            <AssistantHomePrompts
+              suggestions={project ? PROJECT_SUGGESTIONS : GLOBAL_SUGGESTIONS}
+              hasProposal={!!project}
+              onAttach={() => picker.current?.()}
+              onPick={(text) => {
+                session.setDraft(text);
+                requestAnimationFrame(() => input.current?.focus());
+              }}
+            />
+          )}
           <p className="sr-only" role="status" aria-live="polite" aria-atomic="true">{announcement}</p>
           <ChatComposer
             id="app-assistant-input"
@@ -332,7 +330,7 @@ export function AssistantPanel({ projectId, belowToolbar, layout, surface = 'cha
             pickerRef={picker}
             enterKeyHint={fullscreen ? 'send' : undefined}
             voice={state.voiceInputEnabled !== false && voice.supported ? {
-              recording: voice.recording, transcribing: ai.transcribing || voice.processing, seconds: voice.seconds, maxSeconds: VOICE_NOTE_LIMITS.maxSeconds,
+              recording: voice.recording, transcribing: ai.transcribing || voice.processing, seconds: voice.seconds, maxSeconds: VOICE_NOTE_LIMITS.maxSeconds, levels: voice.levels,
               disabledReason: state.geminiApiKey ? undefined : 'Configura Gemini en Ajustes de IA para usar notas de voz',
               onStart: voice.start, onStop: voice.stop, onCancel: voice.cancel,
             } : undefined}

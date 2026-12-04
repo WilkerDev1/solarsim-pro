@@ -1,0 +1,327 @@
+/* ── Asistente: portada, sugerencias, tarjetas y modo voz (todas las superficies) ─────────────────────────────────────────
+   Mismos componentes en el panel flotante o acoplado de escritorio y Electron y en el shell web móvil; solo usan los tokens
+   `--chat-*` de `chat.css`. El tamaño denso es el del panel; `mobileAgent.css` agranda tipografía y objetivos táctiles
+   (≥ 44 px) a pantalla completa. Sin colores sueltos (`testMobileContrast`). */
+
+/* ── Portada ───────────────────────────────────────────────────────────────────────────────────────────────────────────── */
+.assistant-home { display: flex; flex-direction: column; gap: 18px; padding: 2px 0 8px; color: var(--chat-text); }
+.assistant-home-greeting p { margin: 0; font-size: 12.5px; line-height: 1.4; color: var(--chat-muted); }
+.assistant-home-greeting h3 { margin: 2px 0 0; font-size: 16px; font-weight: 650; letter-spacing: -0.01em; line-height: 1.25; }
+.assistant-home-hero { display: flex; flex-direction: column; align-items: center; gap: 10px; margin-top: -4px; text-align: center; }
+/* Orbe Solar: halo radial de puntos (halftone) y esfera SVG perlada con núcleo coral. */
+.assistant-orb { position: relative; display: grid; place-items: center; width: 200px; height: 140px; }
+.assistant-home[data-variant='panel'] { gap: 14px; }
+.assistant-home[data-variant='panel'] .assistant-orb { width: 150px; height: 100px; }
+.assistant-home[data-variant='panel'] .assistant-home-lede { display: none; }
+.assistant-orb-halo {
+  position: absolute;
+  inset: -16px 0;
+  background-image: radial-gradient(circle, var(--chat-orb-dot) 1.1px, transparent 1.45px);
+  background-size: 8px 8px;
+  background-position: center;
+  -webkit-mask-image: radial-gradient(closest-side, transparent 40%, black 52%, transparent 100%);
+  mask-image: radial-gradient(closest-side, transparent 40%, black 52%, transparent 100%);
+  opacity: 0.75;
+  animation: assistant-orb-halo 5.2s ease-in-out infinite;
+}
+.assistant-orb-sphere { position: relative; width: 108px; height: 108px; filter: drop-shadow(0 16px 20px rgb(17 17 20 / 0.18)); animation: assistant-orb-float 7s ease-in-out infinite; }
+.assistant-home[data-variant='panel'] .assistant-orb-sphere { width: 80px; height: 80px; }
+.assistant-home[data-variant='panel'] .assistant-home-headline { font-size: 22px; }
+.assistant-orb-core { transform-box: fill-box; transform-origin: center; animation: assistant-orb-core 6s ease-in-out infinite; }
+.assistant-orb-smoke { transform-box: fill-box; transform-origin: center; animation: assistant-orb-smoke 9s ease-in-out infinite; }
+@keyframes assistant-orb-halo { 0%, 100% { opacity: 0.55; transform: scale(0.97); } 50% { opacity: 0.85; transform: scale(1.03); } }
+@keyframes assistant-orb-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
+@keyframes assistant-orb-core { 0%, 100% { transform: translate(0, 0) scale(1); } 50% { transform: translate(-8px, -5px) scale(1.12); } }
+@keyframes assistant-orb-smoke { 0%, 100% { transform: translate(0, 0); } 50% { transform: translate(7px, -4px); } }
+.assistant-home-capsule {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-height: 28px;
+  margin: -6px 0 4px;
+  padding: 3px 12px;
+  border: 1px solid var(--chat-border);
+  border-radius: 999px;
+  background: var(--chat-panel);
+  box-shadow: var(--chat-shadow);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.assistant-home-capsule > i { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--chat-ember); }
+.assistant-home-capsule[data-state='online'] > i { animation: assistant-live 2.4s ease-in-out infinite; }
+.assistant-home-capsule:not([data-state='online']) > i { background: var(--chat-control-border); }
+.assistant-home-capsule > span { white-space: nowrap; }
+.assistant-home-capsule-detail { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 500; color: var(--chat-muted); }
+.assistant-home-capsule-detail::before { content: '·'; margin-right: 6px; }
+@keyframes assistant-live { 50% { opacity: 0.35; } }
+.assistant-home-headline { margin: 0; font-size: 26px; font-weight: 700; letter-spacing: -0.035em; line-height: 1.08; color: var(--chat-text); text-wrap: balance; }
+.assistant-home-headline > span { color: var(--chat-muted); }
+.assistant-home-lede { max-width: 32ch; margin: 0; font-size: 13.5px; line-height: 1.5; color: var(--chat-muted); }
+.assistant-home-proposal {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 12px;
+  width: 100%;
+  min-height: 58px;
+  margin: 0;
+  padding: 10px 14px 10px 16px;
+  border: 1px solid var(--chat-border);
+  border-radius: 18px;
+  background: var(--chat-panel);
+  color: var(--chat-text);
+  text-align: left;
+  box-shadow: var(--chat-shadow);
+}
+.assistant-home-proposal[data-empty] { display: flex; justify-content: center; min-height: 42px; border-style: dashed; border-color: var(--chat-control-border); background: transparent; box-shadow: none; color: var(--chat-muted); font-size: 13.5px; }
+.assistant-home-proposal-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; font-weight: 650; letter-spacing: -0.01em; }
+.assistant-home-proposal-meta { grid-column: 1; display: flex; flex-wrap: wrap; gap: 2px 12px; margin-top: 2px; font-size: 12.5px; color: var(--chat-muted); font-variant-numeric: tabular-nums; }
+.assistant-home-proposal-meta [data-state='complete'] { color: var(--chat-green); font-weight: 600; }
+.assistant-home-proposal-meta [data-state='incomplete'] { color: var(--chat-warn-text); font-weight: 600; }
+.assistant-home-energy { color: var(--chat-solar); font-weight: 650; }
+.assistant-home-proposal > .assistant-home-chevron { grid-column: 2; grid-row: 1 / span 2; }
+.assistant-home-chevron { flex: none; color: var(--chat-muted); }
+.assistant-home h4 { margin: 0 0 8px; font-size: 12.5px; font-weight: 600; color: var(--chat-muted); }
+/* Tira horizontal de acciones rápidas: tarjetas que se desplazan (no una rejilla de tarjetas iguales). */
+.assistant-home-quick { list-style: none; display: flex; gap: 10px; margin: 0 -18px; padding: 2px 18px 12px; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; scroll-snap-type: x proximity; scroll-padding-inline: 18px; }
+.assistant-home-quick::-webkit-scrollbar { display: none; }
+.assistant-home-quick li { flex: none; scroll-snap-align: start; }
+.assistant-widget .assistant-home-card {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 5px;
+  width: 148px;
+  min-height: 118px;
+  padding: 12px 13px 13px;
+  border: 1px solid var(--chat-border);
+  border-radius: 18px;
+  background: var(--chat-panel);
+  color: var(--chat-text);
+  text-align: left;
+  box-shadow: var(--chat-shadow);
+}
+.assistant-home-card-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.assistant-home-card-icon { display: grid; place-items: center; width: 32px; height: 32px; border: 1px solid var(--chat-border); border-radius: 50%; color: var(--chat-text); }
+.assistant-home-card-tag { font-size: 11.5px; font-weight: 500; color: var(--chat-muted); }
+.assistant-home-card-title { font-size: 14px; font-weight: 650; letter-spacing: -0.01em; line-height: 1.25; }
+.assistant-home-card small { font-size: 11.5px; line-height: 1.35; color: var(--chat-muted); }
+.assistant-widget .assistant-home-card:hover:not([aria-disabled='true']) { border-color: var(--chat-control-border); }
+.assistant-widget .assistant-home-card:active { background: var(--chat-raised); }
+.assistant-widget .assistant-home-card[aria-disabled='true'] { border-style: dashed; border-color: var(--chat-control-border); background: transparent; box-shadow: none; cursor: default; }
+.assistant-widget .assistant-home-card[aria-disabled='true'] .assistant-home-card-icon { border-style: dashed; color: var(--chat-muted); }
+/* Accesos a vistas (solo la pantalla principal móvil): píldoras en una tira que se desplaza. */
+.assistant-home-views { list-style: none; display: flex; gap: 8px; margin: 0 -18px; padding: 2px 18px; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; scroll-snap-type: x proximity; }
+.assistant-home-views::-webkit-scrollbar { display: none; }
+.assistant-home-views li { flex: none; scroll-snap-align: start; }
+.assistant-widget .assistant-home-views button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--chat-border);
+  border-radius: 999px;
+  background: var(--chat-panel);
+  color: var(--chat-text);
+  font-size: 13.5px;
+  font-weight: 550;
+  white-space: nowrap;
+}
+.assistant-widget .assistant-home-views button > svg { color: var(--chat-text); }
+.assistant-widget .assistant-home-views button:active { background: var(--chat-raised); }
+.assistant-widget .assistant-home-views button[aria-disabled='true'] { border-style: dashed; border-color: var(--chat-control-border); background: transparent; color: var(--chat-muted); cursor: default; }
+.assistant-widget .assistant-home-views button[aria-disabled='true'] > svg { color: var(--chat-muted); }
+.assistant-home-note { margin: 8px 0 0; font-size: 12.5px; line-height: 1.45; color: var(--chat-muted); }
+/* Sugerencias flotantes sobre el compositor (portada). */
+.assistant-prompt-strip { flex: none; padding: 6px 0 2px; background: var(--chat-bg); }
+.assistant-prompt-strip ul { list-style: none; display: flex; gap: 8px; margin: 0; padding: 0 12px 4px; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; }
+.assistant-prompt-strip ul::-webkit-scrollbar { display: none; }
+.assistant-prompt-strip li { flex: none; }
+.assistant-widget .assistant-prompt-strip button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--chat-border);
+  border-radius: 999px;
+  background: var(--chat-panel);
+  color: var(--chat-text);
+  box-shadow: var(--chat-shadow);
+  font-size: 13px;
+  font-weight: 550;
+  white-space: nowrap;
+}
+.assistant-widget .assistant-prompt-strip button > svg { color: var(--chat-ember-ink); }
+.assistant-widget .assistant-prompt-strip button:hover { border-color: var(--chat-control-border); }
+.assistant-widget .assistant-prompt-strip button:active { background: var(--chat-raised); }
+
+/* ── Detalles del turno (avisos discretos, sin cajas de color) ─────────────────────────────────────────────────────────── */
+.assistant-turn-details { display: grid; gap: 8px; margin-top: 10px; font-size: 12.5px; line-height: 1.5; }
+.assistant-turn-details h3 { margin: 0 0 2px; font-size: 12.5px; font-weight: 650; color: var(--chat-muted); }
+.assistant-turn-list { display: grid; gap: 2px; margin: 0; padding-left: 16px; }
+.assistant-turn-label { font-weight: 600; }
+.assistant-turn-muted,
+.assistant-turn-notes,
+.assistant-turn-notice,
+.assistant-created-pending,
+.assistant-turn-validity { color: var(--chat-muted); }
+.assistant-turn-pending { padding-left: 8px; border-left: 2px solid var(--chat-warn); }
+.assistant-turn-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.assistant-turn-actions button { display: inline-flex; align-items: center; gap: 5px; min-height: 32px; padding: 0 12px; border: 1px solid var(--chat-border); border-radius: 999px; background: var(--chat-panel); color: var(--chat-text); font-size: 12.5px; font-weight: 600; }
+.assistant-turn-actions button:hover:not(:disabled) { background: var(--chat-raised); }
+.assistant-turn-actions button:disabled { opacity: 0.55; cursor: default; }
+.assistant-turn-notes { display: flex; flex-wrap: wrap; gap: 10px; margin: 0; }
+.assistant-turn-notes > span { display: inline-flex; align-items: center; gap: 2px; }
+.assistant-turn-notice { margin: 6px 0 0; font-size: 12.5px; }
+.assistant-turn-undo-error { color: var(--chat-block-text); }
+.assistant-created-pending,
+.assistant-turn-validity { display: inline-flex; align-items: center; gap: 2px; margin: 0; }
+
+/* ── Tarjetas elevadas (entregables, escáner, cambios, propuesta creada) ───────────────────────────────────────────────────
+   Llevan clases semánticas `ai-*` además de su estilo base; dentro del asistente toman la superficie de cerámica, la
+   insignia, la píldora de estado real, la fila de métricas tabulares y los botones píldora. */
+.assistant-widget :is(.ai-card, .assistant-created-card) {
+  margin-top: 10px;
+  padding: 13px;
+  border: 1px solid var(--chat-border);
+  border-radius: 20px;
+  background: var(--chat-panel);
+  color: var(--chat-text);
+  box-shadow: var(--chat-shadow);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.assistant-widget .ai-card-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.assistant-widget .ai-card-head > h3,
+.assistant-widget .ai-card-head > div { flex: 1; min-width: 0; }
+.assistant-widget .ai-card-badge { display: grid; flex: none; place-items: center; width: 32px; height: 32px; margin: 0; border-radius: 10px; background: var(--chat-ink); color: var(--chat-on-ink); }
+.assistant-widget .ai-card-title { margin: 0; font-size: 14px; font-weight: 650; line-height: 1.3; color: var(--chat-text); overflow-wrap: anywhere; }
+.assistant-widget .ai-card-title small { display: block; font-size: 12px; font-weight: 400; }
+.assistant-widget .ai-card-pill {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+  padding: 0 10px;
+  border: 1px solid var(--chat-border);
+  border-radius: 999px;
+  background: var(--chat-panel);
+  color: var(--chat-text);
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.assistant-widget .assistant-created-card > .ai-card-pill { float: right; margin: 0 0 6px 8px; }
+.assistant-widget .ai-card-pill > i { width: 7px; height: 7px; border-radius: 50%; background: var(--chat-control-border); }
+.assistant-widget .ai-card-pill[data-tone='ok'] > i { background: var(--chat-green); }
+.assistant-widget .ai-card-pill[data-tone='warn'] > i { background: var(--chat-warn); }
+.assistant-widget .ai-card-pill[data-tone='live'] > i { background: var(--chat-ember); }
+.assistant-widget .ai-card-pill[data-tone='error'] > i { background: var(--chat-block-text); }
+.assistant-widget .ai-metrics { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 10px; }
+.assistant-widget .ai-metrics > div { flex: 1 1 80px; min-width: 0; padding: 9px 11px; border-radius: 13px; background: var(--chat-raised); }
+.assistant-widget .ai-metrics dd { margin: 0; font-size: 16px; font-weight: 700; letter-spacing: -0.01em; line-height: 1.2; font-variant-numeric: tabular-nums; color: var(--chat-text); overflow-wrap: anywhere; }
+.assistant-widget .ai-metrics dt { margin-top: 2px; font-size: 11.5px; color: var(--chat-muted); }
+.assistant-widget .ai-muted { color: var(--chat-muted); }
+.assistant-widget .ai-strong { color: var(--chat-text); }
+.assistant-widget .ai-warn { color: var(--chat-warn-text); }
+.assistant-widget .ai-error { color: var(--chat-block-text); }
+.assistant-widget .ai-icon { color: var(--chat-ember-ink); }
+.assistant-widget .ai-tone { font-size: 12px; color: var(--chat-muted); }
+.assistant-widget .ai-tone[data-tone='applied'] { color: var(--chat-green); }
+.assistant-widget .ai-tone[data-tone='pending'] { color: var(--chat-warn-text); }
+.assistant-widget .ai-tone[data-tone='error'] { color: var(--chat-block-text); }
+.assistant-widget .ai-well { border-radius: 13px; background: var(--chat-raised); }
+.assistant-widget .ai-divide > * + * { border-color: var(--chat-border); }
+.assistant-widget .ai-code { border: 1px solid var(--chat-border); border-radius: 10px; background: var(--chat-panel); color: var(--chat-text); }
+.assistant-widget .ai-foot { border-color: var(--chat-border); }
+.assistant-widget .ai-tag { background: var(--chat-info-bg); color: var(--chat-info-text); }
+.assistant-widget .ai-tag[data-match='exact'] { background: var(--chat-green-soft); color: var(--chat-green); }
+.assistant-widget .ai-tag:is([data-match='spec'], [data-match='ambiguous']) { background: var(--chat-warn-bg); color: var(--chat-warn-text); }
+.assistant-widget :is(.ai-btn-primary, .ai-btn-secondary) { min-height: 34px; padding: 0 16px; border-radius: 999px; font-size: 12.5px; font-weight: 650; }
+.assistant-widget .ai-btn-primary,
+.assistant-widget .ai-btn-primary:hover { border-color: var(--chat-ink); background: var(--chat-ink); color: var(--chat-on-ink); }
+.assistant-widget .ai-btn-secondary,
+.assistant-widget .ai-btn-secondary:hover { border-color: var(--chat-border); background: var(--chat-raised); color: var(--chat-text); }
+.assistant-widget .ai-card details > summary { display: flex; align-items: center; }
+.assistant-widget .assistant-created-card h3 { margin: 0 0 4px; font-size: 14px; font-weight: 650; color: var(--chat-text); }
+.assistant-widget .assistant-created-card h3 small { display: block; margin: 0; font-size: 12px; font-weight: 400; color: var(--chat-muted); }
+.assistant-widget .assistant-created-equipment { margin: 0 0 10px; color: var(--chat-muted); overflow-wrap: anywhere; }
+.assistant-widget .assistant-created-card .ai-metrics { clear: both; margin-bottom: 0; }
+
+/* ── Modo voz: lámina sobre la conversación mientras se graba o se transcribe ──────────────────────────────────────────── */
+.voice-sheet {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  padding: 14px 20px 22px;
+  background: var(--chat-bg);
+  color: var(--chat-text);
+  text-align: left;
+}
+.voice-sheet-top { position: relative; display: flex; align-items: center; justify-content: center; width: 100%; min-height: 40px; }
+.voice-sheet-pill { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 14px; border: 1px solid var(--chat-border); border-radius: 999px; background: var(--chat-panel); box-shadow: var(--chat-shadow); font-size: 12.5px; font-weight: 650; }
+.voice-sheet-pill > i { width: 7px; height: 7px; border-radius: 50%; background: var(--chat-ember); animation: assistant-live 1.4s ease-in-out infinite; }
+.voice-sheet-clock { color: var(--chat-muted); font-weight: 500; font-variant-numeric: tabular-nums; }
+.assistant-widget .voice-sheet-close { position: absolute; top: 0; right: 0; display: grid; place-items: center; width: 40px; height: 40px; border: 1px solid var(--chat-border); border-radius: 50%; background: var(--chat-panel); color: var(--chat-text); }
+.voice-sheet-copy { align-self: stretch; }
+.voice-sheet-status { margin: 0; font-size: 24px; font-weight: 650; letter-spacing: -0.03em; line-height: 1.15; }
+.voice-sheet-hint { margin: 8px 0 0; font-size: 14px; line-height: 1.5; color: var(--chat-muted); }
+/* Matriz radial de puntos que respira con el nivel real del micrófono (`--voice-peak`). */
+.voice-sheet-matrix {
+  flex: 1;
+  width: min(240px, 70%);
+  min-height: 110px;
+  max-height: 260px;
+  aspect-ratio: 1;
+  background-image: radial-gradient(circle, var(--chat-text) 1.2px, transparent 1.6px);
+  background-size: 9px 9px;
+  background-position: center;
+  -webkit-mask-image: radial-gradient(closest-side, black 18%, rgb(0 0 0 / 0.5) 55%, transparent 100%);
+  mask-image: radial-gradient(closest-side, black 18%, rgb(0 0 0 / 0.5) 55%, transparent 100%);
+  opacity: calc(0.5 + var(--voice-peak, 0) * 0.5);
+  transform: scale(calc(0.94 + var(--voice-peak, 0) * 0.1));
+  transition: transform 0.25s ease-out, opacity 0.25s ease-out;
+  animation: voice-matrix-pulse 3s ease-in-out infinite;
+}
+.voice-sheet[data-state='transcribing'] .voice-sheet-matrix { opacity: 0.35; }
+@keyframes voice-matrix-pulse { 50% { filter: brightness(1.25); } }
+.voice-sheet-wave { display: flex; align-items: center; justify-content: center; gap: 3px; height: 36px; }
+.voice-sheet-wave > i { width: 3px; height: calc(4px + var(--level, 0) * 32px); border-radius: 2px; background: var(--chat-text); opacity: calc(0.35 + var(--level, 0) * 0.65); transition: height 0.2s ease-out; }
+.voice-sheet-controls { display: flex; align-items: center; justify-content: center; min-height: 76px; }
+.assistant-widget .voice-sheet-stop {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--chat-ink);
+  color: var(--chat-on-ink);
+  box-shadow: 0 0 0 7px var(--chat-raised), var(--chat-shadow-float);
+}
+.assistant-widget .voice-sheet-stop[data-busy] { background: var(--chat-raised); }
+.voice-sheet-ring { width: 26px; height: 26px; border: 3px solid var(--chat-border); border-top-color: var(--chat-ember); border-radius: 50%; animation: voice-ring 0.9s linear infinite; }
+@keyframes voice-ring { to { transform: rotate(360deg); } }
+
+/* Movimiento reducido: orbe, halo, cápsula, matriz y anillo quedan estáticos. */
+@media (prefers-reduced-motion: reduce) {
+  .assistant-orb-halo,
+  .assistant-orb-sphere,
+  .assistant-orb-core,
+  .assistant-orb-smoke,
+  .assistant-home-capsule[data-state='online'] > i,
+  .voice-sheet-pill > i,
+  .voice-sheet-matrix,
+  .voice-sheet-ring { animation: none; }
+  .voice-sheet-matrix,
+  .voice-sheet-wave > i { transition: none; }
+}

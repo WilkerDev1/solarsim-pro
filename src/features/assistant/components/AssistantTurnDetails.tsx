@@ -23,6 +23,8 @@ import { assistantToolLabel } from '../session/assistantSession';
 import { assistantValueLabel } from '../labels';
 import { recoveredToolCalls } from '../../agentTools/appAssistant/turnEvents';
 import { InfoTip } from '../../../components/simulator/params/ui/InfoTip';
+import { AgentApprovalCard } from './AgentApprovalCard';
+import { CardMetrics, CardPill } from '../../assistantFeedback/cardChrome';
 
 /** Valor legible para la lista de cambios (nunca JSON largo). */
 export function formatChangeValue(value: unknown): string {
@@ -53,9 +55,11 @@ export interface TurnDetailsActions {
  * creación se deshizo o la propuesta está en la papelera, lo dice y no muestra cifras.
  */
 function CreatedProposalCard({ card, status }: { card: CreatedProposalCardView; status: 'live' | 'undone' | 'trashed' }) {
+  // Píldora de estado real y las cifras del motor como fila de métricas.
   if (status !== 'live')
     return (
       <section className="assistant-created-card" data-created-proposal={status} aria-label={`Propuesta creada: ${card.name}`}>
+        <CardPill tone="neutral">{status === 'undone' ? 'Deshecha' : 'En la papelera'}</CardPill>
         <h3>{status === 'undone' ? 'Creación deshecha' : 'Propuesta en la papelera'} <small>{card.name}</small></h3>
         <p className="assistant-created-pending">
           {status === 'undone' ? 'La propuesta pasó a la papelera.' : 'Ya no está entre tus propuestas.'}{' '}
@@ -65,14 +69,11 @@ function CreatedProposalCard({ card, status }: { card: CreatedProposalCardView; 
     );
   return (
     <section className="assistant-created-card" data-created-proposal={card.metrics ? 'complete' : 'incomplete'} aria-label={`Propuesta creada: ${card.name}`}>
+      <CardPill tone={card.metrics ? 'ok' : 'warn'}>{card.metrics ? 'Creada' : 'Incompleta'}</CardPill>
       <h3>Propuesta creada <small>{card.name}</small></h3>
       {card.equipment.length > 0 && <p className="assistant-created-equipment">{card.equipment.join(' · ')}</p>}
       {card.metrics ? (
-        <dl>
-          {card.metrics.map((m) => (
-            <div key={m.label}><dt>{m.label}</dt><dd>{m.value}</dd></div>
-          ))}
-        </dl>
+        <CardMetrics items={card.metrics} />
       ) : card.reasons.length > 0 ? (
         <p className="assistant-created-pending">Propuesta incompleta: sin resultados todavía <InfoTip label="Qué falta en la propuesta" text={card.reasons.join(' ')} /></p>
       ) : null}
@@ -124,7 +125,6 @@ export function turnSteps(message: SessionAssistantMessage): string[] {
   });
 }
 
-const validUntilText = (iso: string) => `Vale hasta las ${new Date(iso).toLocaleTimeString('es-DO', { hour: '2-digit', minute: '2-digit' })}; después hay que pedirla de nuevo.`;
 
 export function AssistantTurnDetails({ message, busy, actions, live }: { message: SessionAssistantMessage; busy: boolean; actions: TurnDetailsActions; live?: TurnDetailsLive }) {
   const { turn } = message;
@@ -152,19 +152,24 @@ export function AssistantTurnDetails({ message, busy, actions, live }: { message
         : <TurnDeliverablesCard key={callId} view={card} />))}
       {cards.map(({ callId, input }) => {
         const until = input.status === 'pending_confirmation' && input.actionId ? pendingValidUntil(input.actionId, live) : undefined;
-        return (
-          <React.Fragment key={callId}>
-            <ChangeCard
-              input={input}
-              // Deshacer espera a que el turno termine (el modelo podría estar usando ese cambio); confirmar o rechazar no.
-              busy={busy && input.status === 'applied'}
-              onUndo={input.activityId ? () => actions.undo(input.activityId!) : undefined}
-              onConfirm={input.actionId ? () => actions.confirmPending(input.actionId!) : undefined}
-              onReject={input.actionId ? () => actions.rejectPending(input.actionId!) : undefined}
-            />
-            {until && <p className="assistant-turn-validity">Confirmación pendiente <InfoTip label="Hasta cuándo vale" text={validUntilText(until)} /></p>}
-          </React.Fragment>
+        const card = (
+          <ChangeCard
+            input={input}
+            // Deshacer espera a que el turno termine (el modelo podría estar usando ese cambio); confirmar o rechazar no.
+            busy={busy && input.status === 'applied'}
+            onUndo={input.activityId ? () => actions.undo(input.activityId!) : undefined}
+            onConfirm={input.actionId ? () => actions.confirmPending(input.actionId!) : undefined}
+            onReject={input.actionId ? () => actions.rejectPending(input.actionId!) : undefined}
+          />
         );
+        // La confirmación pendiente va en la tarjeta de aprobación: pulso ámbar y cronómetro real desde que se pidió.
+        if (until)
+          return (
+            <AgentApprovalCard key={callId} title={input.title ?? 'Cambio'} since={live?.pendingAgentActions.find((a) => a.id === input.actionId)?.createdAt} validUntil={until}>
+              {card}
+            </AgentApprovalCard>
+          );
+        return <React.Fragment key={callId}>{card}</React.Fragment>;
       })}
       {undoAll >= 2 && actions.undoTurn && (
         <div className="assistant-turn-actions">

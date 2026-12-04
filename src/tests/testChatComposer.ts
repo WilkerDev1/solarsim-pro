@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { offsetWithin, composerKeyAction, createStickController, fitTextarea, composerDropEffect, leavesContainer, shouldRefocusComposer, createStopLatch } from '../features/assistant/chatUi';
-import { ChatComposer, ChatThinking, ChatSuggestions } from '../features/assistant/components/ChatComposer';
+import { ChatComposer } from '../features/assistant/components/ChatComposer';
+import { AgentLiveStatus } from '../features/assistant/components/AgentStates';
 import { ChatMessage } from '../features/assistant/components/ChatMessage';
 
 // 1. Keyboard: Enter sends, Shift+Enter breaks the line, IME composition never sends, Ctrl/Cmd+Enter still sends.
@@ -32,23 +33,28 @@ assert.doesNotMatch(sendTag(withFiles), /\sdisabled=""/, 'send enabled with text
 const busy = renderToStaticMarkup(React.createElement(ChatComposer, { ...base, value: '', busy: true, canSend: false, attachments: [] }));
 assert.match(busy, /aria-label="Detener"/, 'while busy the send button becomes stop');
 
-// 3. Thinking state with tool steps; suggestions are buttons.
-const thinking = renderToStaticMarkup(React.createElement(ChatThinking, { label: 'Consultando la aplicación…', steps: ['Buscar equipos', 'Abrir propuesta'] }));
-assert.match(thinking, /role="status"/);
-assert.match(thinking, /Buscar equipos[\s\S]*Abrir propuesta/);
-assert.match(thinking, /data-state="done"[\s\S]*data-state="active"/, 'previous steps done, last one active');
-const suggestions = renderToStaticMarkup(React.createElement(ChatSuggestions, { title: '¿Qué necesitas?', items: ['Uno', 'Dos'], onPick() {} }));
-assert.equal((suggestions.match(/<button/g) || []).length, 2);
-
+// 3. Live turn state (every surface): real tool steps, done before active; never the model's reasoning.
+const live = renderToStaticMarkup(React.createElement(AgentLiveStatus, { activity: {
+  phase: 'tool',
+  steps: [
+    { callId: 'a', name: 'search_equipment', label: 'Buscar equipos', family: 'search', state: 'done', ms: 400, chips: ['Jinko'] },
+    { callId: 'b', name: 'get_project', label: 'Abrir propuesta', family: 'search', state: 'running', chips: [] },
+  ],
+  active: { callId: 'b', name: 'get_project', label: 'Abrir propuesta', family: 'search', state: 'running', chips: [] },
+} }));
+assert.match(live, /role="status"/);
+assert.match(live, /Buscar equipos[\s\S]*Abrir propuesta/);
+assert.match(live, /data-state="done"[\s\S]*data-state="running"/, 'previous steps done, last one running');
 // 4. Turns: user bubble with file chips; assistant identity; error variant announced with text.
 const user = renderToStaticMarkup(React.createElement(ChatMessage, { role: 'user', text: 'Cotiza esto', files: ['a.pdf'] }));
 assert.match(user, /assistant-message-user[\s\S]*a\.pdf[\s\S]*Cotiza esto/);
 const error = renderToStaticMarkup(React.createElement(ChatMessage, { role: 'assistant', text: 'Falló', variant: 'error' }));
 assert.match(error, /assistant-message-error/);
 assert.match(error, /No se completó/);
-// 5. Elapsed seconds stay out of the live region (no announcement every second).
-const timed = renderToStaticMarkup(React.createElement(ChatThinking, { label: 'Pensando', elapsed: 12 }));
-assert.match(timed, /<span[^>]*aria-hidden="true"[^>]*>[^<]*12 s<\/span>|<span[^>]*class="chat-thinking-time"[^>]*aria-hidden="true"/);
+// 5. Elapsed time stays out of the live region (no announcement every second).
+const timed = renderToStaticMarkup(React.createElement(AgentLiveStatus, { activity: { phase: 'thinking', steps: [] }, turnStartedAt: Date.now() - 12_000 }));
+assert.match(timed, /<span class="aia-timer" aria-hidden="true">0:1[12]<\/span>/);
+assert.match(timed, /Pensando…/);
 
 // 6. Stick-to-bottom: programmatic smooth scroll never unsticks; only the user does.
 {

@@ -36,7 +36,7 @@ export interface TurnChangeCard {
  */
 export interface TurnDetailsLive {
   agentActivity: readonly Pick<AgentActivityEntry, 'id' | 'status' | 'source' | 'turnId' | 'undo'>[];
-  pendingAgentActions: readonly Pick<PendingAgentAction, 'id' | 'status' | 'expiresAt' | 'activityId' | 'error'>[];
+  pendingAgentActions: readonly (Pick<PendingAgentAction, 'id' | 'status' | 'expiresAt' | 'activityId' | 'error'> & Partial<Pick<PendingAgentAction, 'createdAt'>>)[];
   /** Las propuestas (para saber si una creada sigue viva o está en la papelera). */
   projects?: readonly { id: string; isDeleted?: boolean }[];
   now: number;

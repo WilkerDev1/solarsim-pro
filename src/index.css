@@ -186,50 +186,61 @@
 }
 
 /* ── Shell móvil (web con menos de 1024 px) ────────────────────────────────────────────────────────────────────────────
-   Tokens `--ms-*` del cromo móvil (barra superior, cajón, hojas plegables), en claro y oscuro. Estética de oficina: capas
-   tonales (lienzo → superficie → elevado), filetes finos, sombra suave con desplazamiento real, verde esmeralda Electsun
-   para la acción principal y ámbar solar solo para energía. `testMobileContrast` lee estos valores y comprueba WCAG.
-   La conversación conserva sus tokens `--chat-*` (chat.css). */
+   Tokens `--ms-*` del cromo móvil (barra superior, cajón, hojas plegables y vistas), en claro y oscuro: la MISMA paleta que
+   el agente móvil (`--chat-*` de mobileAgent.css), para que barra, cajón, portada y chat no tengan cortes. Claro: lienzo
+   alabastro, superficies de cerámica blanca, filetes finos y tinta obsidiana. Oscuro: obsidiana profunda con superficies
+   elevadas y texto marfil. Acento solar coral (`--ms-live` para el punto vivo, `--ms-accent` como texto con contraste),
+   verde esmeralda para lo verificado y ámbar para lo pendiente. `testMobileContrast` lee estos valores y comprueba WCAG. */
 :root {
   --mobile-topbar-h: 56px;
-  --ms-bg: #f2f4f7;
+  --ms-bg: #f6f6f4;
   --ms-surface: #ffffff;
-  --ms-raised: #f6f7f9;
-  --ms-border: #d9dee5;
-  --ms-control-border: #76828f;
-  --ms-text: #131a24;
-  --ms-muted: #4b5868;
-  --ms-accent: #067451;
+  --ms-raised: #efeeea;
+  --ms-border: #e5e4df;
+  --ms-control-border: #77766f;
+  --ms-text: #111114;
+  --ms-muted: #52525b;
+  --ms-ink: #111114;
+  --ms-on-ink: #ffffff;
+  --ms-accent: #b53d0e;
   --ms-on-accent: #ffffff;
-  --ms-accent-soft: #e2f4ec;
-  --ms-accent-ink: #05593f;
-  --ms-solar: #8f5200;
-  --ms-solar-soft: #fdf0d5;
+  --ms-accent-soft: #fcebe2;
+  --ms-accent-ink: #9c330b;
+  --ms-live: #e8541e;
+  --ms-solar: #b53d0e;
+  --ms-solar-soft: #fdf0e8;
+  --ms-ok: #0d7a4e;
+  --ms-warn: #b45309;
   --ms-danger: #b3261e;
-  --ms-focus: #067451;
-  --ms-scrim: rgb(13 18 26 / 0.48);
-  --ms-shadow: 0 1px 2px rgb(16 24 40 / 0.06), 0 8px 20px -6px rgb(16 24 40 / 0.14);
-  --ms-shadow-drawer: 6px 0 28px -8px rgb(16 24 40 / 0.28);
+  --ms-focus: #111114;
+  --ms-scrim: rgb(17 17 20 / 0.42);
+  --ms-shadow: 0 1px 2px rgb(17 17 20 / 0.05), 0 10px 28px -12px rgb(17 17 20 / 0.16);
+  --ms-shadow-drawer: 10px 0 36px -12px rgb(17 17 20 / 0.24);
 }
 .dark {
-  --ms-bg: #0f131a;
-  --ms-surface: #171c25;
-  --ms-raised: #1f2631;
-  --ms-border: #2d3643;
-  --ms-control-border: #74839a;
-  --ms-text: #f1f4f8;
-  --ms-muted: #aeb9c7;
-  --ms-accent: #5fd9ae;
-  --ms-on-accent: #06231a;
-  --ms-accent-soft: #123a2e;
-  --ms-accent-ink: #a5efd3;
-  --ms-solar: #fbbf24;
-  --ms-solar-soft: #3a2a0c;
+  --ms-bg: #0b0b0e;
+  --ms-surface: #141418;
+  --ms-raised: #1e1e24;
+  --ms-border: #26262e;
+  --ms-control-border: #6e6e78;
+  --ms-text: #f4f4f6;
+  --ms-muted: #a1a1aa;
+  --ms-ink: #f4f4f6;
+  --ms-on-ink: #0b0b0e;
+  --ms-accent: #ff6b35;
+  --ms-on-accent: #0b0b0e;
+  --ms-accent-soft: #2a1710;
+  --ms-accent-ink: #ffb08f;
+  --ms-live: #ff6b35;
+  --ms-solar: #ff8a5c;
+  --ms-solar-soft: #2b1a12;
+  --ms-ok: #4ade80;
+  --ms-warn: #fbbf24;
   --ms-danger: #ffb4ab;
-  --ms-focus: #7be3bd;
-  --ms-scrim: rgb(3 6 10 / 0.62);
-  --ms-shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 10px 24px -8px rgb(0 0 0 / 0.55);
-  --ms-shadow-drawer: 8px 0 32px -8px rgb(0 0 0 / 0.7);
+  --ms-focus: #f4f4f6;
+  --ms-scrim: rgb(0 0 0 / 0.62);
+  --ms-shadow: 0 1px 2px rgb(0 0 0 / 0.5), 0 12px 30px -12px rgb(0 0 0 / 0.7);
+  --ms-shadow-drawer: 10px 0 40px -10px rgb(0 0 0 / 0.8);
 }
 
 /* Superficies del navegador, con el tema: selección, cursor, barras de desplazamiento y anillo de foco. */
@@ -249,28 +260,33 @@
 }
 [data-shell='mobile'] .mobile-view-surface { padding-bottom: env(safe-area-inset-bottom); background: var(--ms-bg); }
 
-/* Barra superior: 56 px más el área segura. */
+/* Barra superior: 56 px más el área segura, sobre el mismo lienzo que el agente (sin corte entre barra y portada). */
 .mobile-topbar {
   flex: none;
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
   height: calc(var(--mobile-topbar-h) + env(safe-area-inset-top));
-  padding: env(safe-area-inset-top) max(8px, env(safe-area-inset-right)) 0 max(4px, env(safe-area-inset-left));
-  background: var(--ms-surface);
+  padding: env(safe-area-inset-top) max(10px, env(safe-area-inset-right)) 0 max(10px, env(safe-area-inset-left));
+  background: var(--ms-bg);
   color: var(--ms-text);
-  border-bottom: 1px solid var(--ms-border);
+  border-bottom: 1px solid transparent;
   position: relative;
   z-index: 46;
 }
+/* Fuera del chat (una vista), la barra se separa del contenido con su filete. */
+.mobile-topbar[data-surface='view'] { background: var(--ms-surface); border-bottom-color: var(--ms-border); }
 .mobile-topbar-button {
   flex: none;
   display: grid;
   place-items: center;
   width: 44px;
   height: 44px;
-  border-radius: 12px;
+  border-radius: 999px;
+  border: 1px solid var(--ms-border);
+  background: var(--ms-surface);
   color: var(--ms-text);
+  box-shadow: var(--ms-shadow);
   cursor: pointer;
 }
 .mobile-topbar-button:active { background: var(--ms-raised); }
@@ -279,16 +295,34 @@
   min-width: 0;
   min-height: 44px;
   display: flex;
-  flex-direction: column;
-  justify-content: center;
+  align-items: center;
+  gap: 10px;
   padding: 2px 8px;
-  border-radius: 12px;
+  border-radius: 14px;
   text-align: left;
 }
+.mobile-topbar-context > span:not([class]) { display: flex; flex-direction: column; justify-content: center; min-width: 0; }
 button.mobile-topbar-context { cursor: pointer; }
 button.mobile-topbar-context:active { background: var(--ms-raised); }
-.mobile-topbar-title { font-size: 16px; font-weight: 650; letter-spacing: -0.01em; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mobile-topbar-meta { font-size: 12px; line-height: 1.3; color: var(--ms-muted); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mobile-topbar-title { font-size: 15px; font-weight: 650; letter-spacing: -0.01em; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mobile-topbar-meta { display: flex; align-items: center; gap: 6px; font-size: 12px; line-height: 1.3; color: var(--ms-muted); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mobile-topbar-meta > span { overflow: hidden; text-overflow: ellipsis; }
+/* Punto de estado real del agente: coral vivo en línea, que respira mientras trabaja; gris sin IA configurada. */
+.mobile-topbar-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--ms-live); }
+.mobile-topbar-dot[data-state='idle'] { background: var(--ms-control-border); }
+.mobile-topbar-dot[data-state='working'] { animation: mobile-badge-breathe 1.4s ease-in-out infinite; }
+/* Mini orbe del agente (identidad, sin propuesta abierta). */
+.mobile-topbar-orb {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 1px solid var(--ms-border);
+  background:
+    radial-gradient(circle at 34% 30%, var(--ms-surface) 0 18%, transparent 46%),
+    radial-gradient(circle at 64% 66%, var(--ms-live) 0 16%, transparent 52%),
+    radial-gradient(circle at 50% 50%, var(--ms-raised), var(--ms-control-border));
+}
 .mobile-topbar-chat {
   flex: none;
   position: relative;
@@ -296,15 +330,18 @@ button.mobile-topbar-context:active { background: var(--ms-raised); }
   align-items: center;
   gap: 6px;
   min-height: 44px;
-  padding: 0 14px;
+  padding: 0 16px;
   border-radius: 999px;
-  border: 1px solid var(--ms-control-border);
-  color: var(--ms-text);
+  border: 1px solid var(--ms-ink);
+  background: var(--ms-ink);
+  color: var(--ms-on-ink);
   font-size: 14px;
   font-weight: 600;
+  box-shadow: var(--ms-shadow);
   cursor: pointer;
 }
-.mobile-topbar-chat[aria-current='page'] { background: var(--ms-accent); border-color: var(--ms-accent); color: var(--ms-on-accent); }
+/* En el chat, «Chat» es la página actual: queda discreto (borde fino sobre la superficie). */
+.mobile-topbar-chat[aria-current='page'] { background: var(--ms-surface); border-color: var(--ms-border); color: var(--ms-text); }
 .mobile-topbar-badge {
   position: absolute;
   top: 6px;
@@ -315,7 +352,7 @@ button.mobile-topbar-context:active { background: var(--ms-raised); }
   background: var(--ms-solar);
   box-shadow: 0 0 0 2px var(--ms-surface);
 }
-.mobile-topbar-badge[data-kind='working'] { background: var(--ms-accent); animation: mobile-badge-breathe 1.6s ease-in-out infinite; }
+.mobile-topbar-badge[data-kind='working'] { background: var(--ms-live); animation: mobile-badge-breathe 1.6s ease-in-out infinite; }
 @keyframes mobile-badge-breathe { 50% { opacity: 0.35; } }
 
 /* Cajón de navegación (diálogo modal). */
@@ -329,6 +366,7 @@ button.mobile-topbar-context:active { background: var(--ms-raised); }
   height: 100%;
   padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom) env(safe-area-inset-left);
   background: var(--ms-surface);
+  border-radius: 0 22px 22px 0;
   box-shadow: var(--ms-shadow-drawer);
 }
 .mobile-drawer-head { display: flex; align-items: center; justify-content: space-between; height: var(--mobile-topbar-h); padding: 0 6px 0 18px; border-bottom: 1px solid var(--ms-border); }
@@ -344,7 +382,7 @@ button.mobile-topbar-context:active { background: var(--ms-raised); }
   width: 100%;
   min-height: 48px;
   padding: 6px 12px;
-  border-radius: 8px;
+  border-radius: 12px;
   font-size: 16px;
   font-weight: 500;
   text-align: left;
@@ -355,19 +393,20 @@ button.mobile-topbar-context:active { background: var(--ms-raised); }
 .mobile-drawer-list button > span:not([class]) { flex: 1; min-width: 0; }
 .mobile-drawer-list button small { display: block; font-size: 12px; font-weight: 400; line-height: 1.35; color: var(--ms-muted); overflow-wrap: anywhere; }
 .mobile-drawer-list button:active { background: var(--ms-raised); }
-.mobile-drawer-list button[aria-current='page'] { background: var(--ms-accent-soft); color: var(--ms-accent-ink); font-weight: 650; }
-.mobile-drawer-list button[aria-current='page'] > svg { color: var(--ms-accent-ink); }
+.mobile-drawer-list button[aria-current='page'] { background: var(--ms-ink); color: var(--ms-on-ink); font-weight: 650; }
+.mobile-drawer-list button[aria-current='page'] > svg { color: var(--ms-on-ink); }
+.mobile-drawer-list button[aria-current='page'] small { color: var(--ms-on-ink); }
 .mobile-drawer-list button[aria-disabled='true'] { cursor: default; }
 .mobile-drawer-list button[aria-disabled='true'] > svg { opacity: 0.7; }
 .mobile-drawer-count { flex: none; min-width: 24px; padding: 2px 7px; border-radius: 999px; background: var(--ms-raised); border: 1px solid var(--ms-border); color: var(--ms-muted); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; text-align: center; }
 .mobile-drawer-switch { flex: none; position: relative; width: 40px; height: 24px; border-radius: 999px; background: var(--ms-control-border); transition: background 0.15s ease; }
 .mobile-drawer-switch::after { content: ''; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: var(--ms-surface); transition: transform 0.15s ease; }
-[aria-checked='true'] > .mobile-drawer-switch { background: var(--ms-accent); }
+[aria-checked='true'] > .mobile-drawer-switch { background: var(--ms-ink); }
 [aria-checked='true'] > .mobile-drawer-switch::after { transform: translateX(16px); }
 @keyframes mobile-drawer-in { from { transform: translateX(-16px); } to { transform: none; } }
 @media (prefers-reduced-motion: no-preference) { .mobile-drawer-panel { animation: mobile-drawer-in 160ms ease-out; } }
 @media (prefers-reduced-motion: reduce) {
-  .mobile-topbar-badge[data-kind='working'] { animation: none; }
+  .mobile-topbar-badge[data-kind='working'], .mobile-topbar-dot[data-state='working'] { animation: none; }
   .mobile-drawer-switch, .mobile-drawer-switch::after { transition: none; }
 }
 

@@ -9,6 +9,8 @@ export interface VoiceNoteControls {
   recording: boolean;
   /** Segundos grabados. */
   seconds: number;
+  /** Últimos niveles REALES del micrófono (0 a 1), del más antiguo al más reciente, mientras graba. */
+  levels: readonly number[];
   /** La nota terminada aún se está preparando para entregarla: no se puede grabar otra. */
   processing: boolean;
   error: string;
@@ -18,6 +20,9 @@ export interface VoiceNoteControls {
   cancel(): void;
 }
 
+/** Muestras de nivel que se conservan (una cada 250 ms: los últimos ~6 s). */
+export const VOICE_LEVEL_SAMPLES = 24;
+
 /**
  * `captureToken` se lee al terminar cada grabación (a mano o por el tope de duración) y viaja con su audio: así quien la
  * recibe sabe qué pasó entre terminarla y recibirla (p. ej. un Detener mientras se decodifica).
@@ -25,6 +30,7 @@ export interface VoiceNoteControls {
 export function useVoiceNote<T = undefined>(onAudio: (audio: VoiceNoteAudio, token: T | undefined) => void, captureToken?: () => T): VoiceNoteControls {
   const [recording, setRecording] = useState(false);
   const [seconds, setSeconds] = useState(0);
+  const [levels, setLevels] = useState<readonly number[]>([]);
   const [error, setError] = useState('');
   const [processing, setProcessing] = useState(false);
   const delivering = useRef(false);
@@ -73,6 +79,7 @@ export function useVoiceNote<T = undefined>(onAudio: (audio: VoiceNoteAudio, tok
       if (unmounted.current || mine !== attempt.current) { started.cancel(); return; }
       active.current = started;
       setSeconds(0);
+      setLevels([]);
       setRecording(true);
     }, (failure) => { if (!unmounted.current) setError(microphoneErrorMessage(failure)); }).finally(() => { starting.current = false; });
   }, []);
@@ -84,6 +91,8 @@ export function useVoiceNote<T = undefined>(onAudio: (audio: VoiceNoteAudio, tok
     const timer = window.setInterval(() => {
       const elapsed = (Date.now() - began) / 1000;
       setSeconds(elapsed);
+      const level = active.current?.level() ?? 0;
+      setLevels((previous) => [...previous.slice(-(VOICE_LEVEL_SAMPLES - 1)), level]);
       if (elapsed >= VOICE_NOTE_LIMITS.maxSeconds) stop();
     }, 250);
     return () => window.clearInterval(timer);
@@ -94,5 +103,5 @@ export function useVoiceNote<T = undefined>(onAudio: (audio: VoiceNoteAudio, tok
     return () => { unmounted.current = true; active.current?.cancel(); active.current = null; };
   }, []);
 
-  return { supported: voiceRecordingSupported(), recording, seconds, processing, error, start, stop, cancel };
+  return { supported: voiceRecordingSupported(), recording, seconds, levels, processing, error, start, stop, cancel };
 }
