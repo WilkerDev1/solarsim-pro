@@ -1,5 +1,6 @@
 import { normalizeCompanyProfiles } from './companyProfiles';
-import { dropActiveWorkspaceArchive, initializeWorkspaces } from '../sync/organizationWorkspace';
+import { changeWorkspace, dropActiveWorkspaceArchive, initializeWorkspaces } from '../sync/organizationWorkspace';
+import { getWebDefaultApiOrigin, pinnedApiOrigin } from '../../platform/runtime';
 import type { SimulationStore } from '../types';
 import type { LegacyProjectSpecs } from '../../types';
 import { DEFAULT_EQUIPMENT_CATALOG } from '../../data/defaultEquipmentCatalog';
@@ -189,7 +190,7 @@ export function hydrateSimulationStore(state: SimulationStore | undefined, optio
     // Auto-migrate legacy serverUrl to official Cloudflare domain: the old domain, an empty URL, or the exact pre-tunnel
     // LAN server (matched by fingerprint so the production address is not listed in the public repo).
     if (state.syncSettings && (isLegacyServerUrl(state.syncSettings.serverUrl) || !state.syncSettings.serverUrl)) {
-      state.syncSettings.serverUrl = 'https://solarsim.electsun.net';
+      state.syncSettings.serverUrl = getWebDefaultApiOrigin();
     }
 
     // Ensure tariffMatrix is present and auto-migrate legacy CEPM schedules
@@ -249,6 +250,7 @@ export function hydrateSimulationStore(state: SimulationStore | undefined, optio
     state.localUserProfile = { ...state.localUserProfile, activeCompanyId: state.activeCompanyId };
     initializeWorkspaces(state);
     dropActiveWorkspaceArchive(state);
+    pinWebApiOrigin(state);
 
     // Validación y auto-renovación silenciosa de sesión en segundo plano al iniciar la app
     if (state.syncSettings?.authToken && typeof window !== 'undefined') {
@@ -258,4 +260,20 @@ export function hydrateSimulationStore(state: SimulationStore | undefined, optio
     }
   }
 
+}
+
+/**
+ * Web con `apiOrigin` fijado (`/runtime-config.json`): lo guardado que apunte a otro servidor pasa al fijado y suelta
+ * su sesión (era de otro servidor); el espacio de trabajo cambia como al cambiar de servidor en Ajustes. Electron y una
+ * web sin `apiOrigin` no cambian nada.
+ */
+export function pinWebApiOrigin(state: SimulationStore): void {
+  const pinned = pinnedApiOrigin();
+  if (!pinned || !state.syncSettings) return;
+  if ((state.syncSettings.serverUrl || '').trim().replace(/\/+$/, '') === pinned) {
+    state.syncSettings.serverUrl = pinned;
+    return;
+  }
+  const syncSettings = { ...state.syncSettings, serverUrl: pinned, authToken: null, currentUser: null, lastSyncTimestamp: null };
+  Object.assign(state, changeWorkspace(state, syncSettings), { syncSettings });
 }

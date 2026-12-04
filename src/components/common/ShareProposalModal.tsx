@@ -24,6 +24,7 @@ import { openExternalUrl } from '../../utils/openExternalUrl';
 import { energyCalculationMode } from '../../../shared/applicationFeatures';
 import { effectiveFeatureSettings } from '../../features/application/featurePolicy';
 import { createShareRequestGuard } from './shareRequestGuard';
+import { isSharePublishingAllowedInRuntime, SHARE_DISABLED_IN_RUNTIME_TEXT } from '../../platform/runtime';
 
 interface ShareProposalModalProps {
   isOpen?: boolean;
@@ -88,6 +89,7 @@ export const ShareProposalModal: React.FC<ShareProposalModalProps> = (props) => 
   }, [isOpen, requestScope]);
 
   if (!isOpen) return null;
+  const sharingAllowed = isSharePublishingAllowedInRuntime();
 
   const handleGenerateLink = async () => {
     const capturedScope = requestScope;
@@ -281,9 +283,10 @@ export const ShareProposalModal: React.FC<ShareProposalModalProps> = (props) => 
               )}
 
               {!access.ok && <CloudRestrictionHint reason={access.reason} action="compartir la propuesta" className="mb-3" />}
+              {!sharingAllowed && <p role="note" className="mb-3 text-xs text-amber-800 dark:text-amber-200">{SHARE_DISABLED_IN_RUNTIME_TEXT}</p>}
               <button
                 onClick={handleGenerateLink}
-                disabled={isLoading || !access.ok}
+                disabled={isLoading || !access.ok || !sharingAllowed}
                 className="w-full py-3.5 px-6 rounded-2xl bg-gradient-to-r from-emerald-600 via-emerald-500 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-extrabold text-sm shadow-xl shadow-emerald-950/50 transition-all flex items-center justify-center gap-2 cursor-pointer active:scale-[0.98] disabled:opacity-50"
               >
                 {isLoading ? (

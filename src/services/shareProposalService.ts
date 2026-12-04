@@ -4,6 +4,7 @@ import { equipmentTotals, readEquipment } from '../../shared/equipment';
 import { isWriterRole } from '../../shared/permissions';
 import { webHeaderLogo } from '../utils/documentLogo';
 import { fetchWithSessionRetry } from './syncService';
+import { isSharePublishingAllowedInRuntime, runtimeShareViewerOrigin, SHARE_DISABLED_IN_RUNTIME_TEXT } from '../platform/runtime';
 import { ProjectSimulation, FinancialSummaryResult } from '../types';
 import { ELECTSUN_LOGO_COLOR_BASE64 } from '../assets/electsunLogo';
 import { useSimulationStore } from '../store/useSimulationStore';
@@ -183,6 +184,9 @@ export class ShareProposalService {
   }
 
   public static getWorkerUrl(): string {
+    // Web con `shareViewerOrigin` en /runtime-config.json: manda el visor del despliegue.
+    const runtimeViewer = runtimeShareViewerOrigin();
+    if (runtimeViewer) return runtimeViewer;
     const customUrl = localStorage.getItem(STORAGE_WORKER_URL_KEY);
     if (customUrl && customUrl.trim()) {
       return customUrl.trim().replace(/\/+$/, '');
@@ -204,6 +208,8 @@ export class ShareProposalService {
     validityDays: number = 7,
     workerUrlOverride?: string
   ): Promise<ShareResult> {
+    // Staging web (`shareViewerOrigin: ''`): no se publica en ningún visor, con el motivo a la vista.
+    if (!isSharePublishingAllowedInRuntime()) return { success: false, error: SHARE_DISABLED_IN_RUNTIME_TEXT };
     const baseUrl = workerUrlOverride || this.getWorkerUrl();
     const endpoint = `${baseUrl}/api/share`;
 

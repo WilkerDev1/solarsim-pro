@@ -3,6 +3,7 @@ import { ArrowDown, ArrowUp, Check, FileText, Mic, Paperclip, Sparkles, Square, 
 import { formatVoiceTime } from '../voice/wav';
 import { pastedFiles, pasteLooksLikeFilePaths } from '../clipboardPaste';
 import { createStopLatch, composerDropEffect, composerKeyAction, leavesContainer, shouldRefocusComposer, useAutoGrow } from '../chatUi';
+import { clipboardFileReader } from '../../../platform/runtime';
 
 export interface ComposerAttachment { key: string; name: string; onRemove: () => void }
 
@@ -124,7 +125,7 @@ export function ChatComposer(props: ComposerProps) {
             if (props.attachDisabled) return;
             const pasted = pastedFiles(e.clipboardData);
             if (pasted.length) { e.preventDefault(); props.onPickFiles(pasted); return; }
-            const readClipboard = window.electronAPI?.readClipboardFiles;
+            const readClipboard = clipboardFileReader();
             if (!readClipboard || !pasteLooksLikeFilePaths(e.clipboardData)) return;
             e.preventDefault();
             void readClipboard().then((list) => {

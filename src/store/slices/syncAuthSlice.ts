@@ -12,6 +12,7 @@ import type { ProjectConflictInfo, ProjectSimulation } from '../../types';
 import { renameJournal } from '../undo/projectUndoJournal';
 import { cloudAccess, networkErrorMessage, reauthKey, sessionStatus, shouldAutoOpenReauth } from '../../features/session/cloudAccess';
 import { clientOutdatedText, getClientOutdated, isServerBlocked } from '../../services/clientVersionGate';
+import { getWebDefaultApiOrigin, pinnedApiOrigin } from '../../platform/runtime';
 
 let autoSyncDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -89,7 +90,7 @@ export const createSyncAuthSlice: SimulationSlice<SyncAuthSlice> = (set, get) =>
     return { success: true };
   },
   syncSettings: {
-    serverUrl: 'https://solarsim.electsun.net',
+    serverUrl: getWebDefaultApiOrigin(),
     autoSyncEnabled: true,
     lastSyncTimestamp: null,
     authToken: null,
@@ -106,7 +107,10 @@ export const createSyncAuthSlice: SimulationSlice<SyncAuthSlice> = (set, get) =>
   isSyncing: false,
   syncFeedbackMessage: null,
 
-  setSyncSettings: (settingsPartial) => {
+  setSyncSettings: (requested) => {
+    // En web con `apiOrigin` fijado por el despliegue, la sesión no se desvía a otro servidor (staging ↔ producción).
+    const pinned = pinnedApiOrigin();
+    const settingsPartial = pinned && requested.serverUrl !== undefined ? { ...requested, serverUrl: pinned } : requested;
     if (settingsPartial.serverUrl || settingsPartial.currentUser !== undefined || settingsPartial.authToken === null) bumpSessionEpoch();
     set((state) => {
       const syncSettings = { ...state.syncSettings, ...settingsPartial };

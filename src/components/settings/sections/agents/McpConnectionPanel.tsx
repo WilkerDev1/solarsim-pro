@@ -3,6 +3,7 @@ import { Copy, KeyRound, RefreshCw } from 'lucide-react';
 import type { McpServerStatus } from '../../../../../shared/agentTools/bridge';
 import { buildMcpSnippets } from '../../../../features/agentTools/mcpSnippets';
 import { confirmAction } from '../../../common/confirmAction';
+import { localMcpBridge } from '../../../../platform/runtime';
 
 interface ViewProps {
   status: McpServerStatus | null;
@@ -90,7 +91,7 @@ export const McpConnectionPanelView: React.FC<ViewProps> = ({ status, busy, unav
 };
 
 export const McpConnectionPanel: React.FC = () => {
-  const api = typeof window === 'undefined' ? undefined : window.electronAPI?.mcp;
+  const api = localMcpBridge();
   const [status, setStatus] = useState<McpServerStatus | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string>();
