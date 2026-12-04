@@ -25,13 +25,15 @@ const quotation = (version: number, attention = '') => ({
 let quotationsListed: { quotations: unknown[]; deletedIds: string[] } = { quotations: [quotation(1)], deletedIds: [] };
 let libraryListed: Record<LibraryKind, { items: unknown[]; deletedIds: string[] }> = { templates: { items: [], deletedIds: [] }, signatures: { items: [], deletedIds: [] } };
 const sinceSeen: string[] = [];
+const librarySeen: Record<LibraryKind, string[]> = { templates: [], signatures: [] };
 QuotationSyncService.setTransportFactory(() => async (path, init = {}) => {
   assert.equal(init.method ?? 'GET', 'GET', 'Sin cambios locales no hay escrituras');
   sinceSeen.push(path);
   return json({ success: true, ...quotationsListed, serverTimestamp: tick(), localOnlyFieldsStored: [] });
 });
-QuotationLibrarySyncService.setTransportFactory(() => async (kind, _path, init = {}) => {
+QuotationLibrarySyncService.setTransportFactory(() => async (kind, path, init = {}) => {
   assert.equal(init.method ?? 'GET', 'GET');
+  librarySeen[kind].push(path);
   return json({ success: true, [kind]: libraryListed[kind].items, deletedIds: libraryListed[kind].deletedIds, serverTimestamp: tick() });
 });
 
@@ -76,10 +78,12 @@ async function run() {
     assert.equal(store.getState().quotationLibrary, primed.quotationLibrary, 'La biblioteca conserva su identidad');
   }
   assert.ok(sinceSeen.at(-1)!.includes(encodeURIComponent(primed.quotationSyncCursor!.serverTimestamp)), 'La descarga sigue siendo incremental desde el cursor guardado');
+  for (const kind of ['templates', 'signatures'] as const)
+    assert.ok(librarySeen[kind].at(-1)!.includes(encodeURIComponent(primed.quotationLibrary[kind].cursor!.serverTimestamp)), `La descarga de ${kind} sigue siendo incremental desde su cursor`);
 
   // Un cambio real del servidor avanza el cursor con una sola escritura.
   quotationsListed = { quotations: [quotation(2, 'Gerencia')], deletedIds: [] };
-  assert.ok((await cycle()) <= 1, 'Un cambio de cotización persiste una vez como mucho');
+  assert.equal(await cycle(), 1, 'Un cambio de cotización persiste exactamente una vez');
   const advanced = store.getState();
   assert.equal(advanced.quotations[0].client.attention, 'Gerencia');
   assert.notEqual(advanced.quotationSyncCursor, primed.quotationSyncCursor, 'El cursor avanza con la descarga que describe');
