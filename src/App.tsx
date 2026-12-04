@@ -39,6 +39,7 @@ import { SplashScreen } from './components/common/SplashScreen';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
 const AppAssistant = lazy(() => import('./features/assistant/components/AppAssistant').then(module => ({ default: module.AppAssistant })));
 import { AgentRuntimeHost } from './features/agentTools/AgentRuntimeHost';
+import { isElectron } from './platform/runtime';
 import { draftOwnerKey } from './utils/draftOwnerKey';
 import { ReturnToQuotationPill } from './components/quotations/linked/ReturnToQuotationPill';
 
@@ -153,7 +154,8 @@ export const App: React.FC = () => {
       {/* Global Modals Mounted at Root Level */}
       <ConflictResolutionModal key={`conflict-resolution-${sessionGeneration}`} />
       <NewProjectModal key={`new-project-${sessionGeneration}`} />
-      <UpdateModal />
+      {/* El actualizador es del escritorio; en web una versión nueva llega recargando la página. */}
+      {isElectron() && <UpdateModal />}
       <ClientOutdatedNotice />
       <Suspense fallback={null}><AIDatasheetScannerModal key={`ai-datasheet-${sessionGeneration}`} /></Suspense>
       <ImportConflictModal key={`import-conflict-${sessionGeneration}`} />

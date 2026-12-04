@@ -1,6 +1,9 @@
 node_modules
 dist
 dist-electron
+dist-web
+# Configuración de despliegue web: la sirve cada entorno, nunca se versiona (docs/WEB_RUNTIME.md)
+public/runtime-config.json
 build
 .DS_Store
 *.log
