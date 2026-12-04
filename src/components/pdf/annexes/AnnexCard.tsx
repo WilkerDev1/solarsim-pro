@@ -2,6 +2,8 @@ import React from 'react';
 import { ExternalLink, GripVertical, Sparkles, Trash2 } from 'lucide-react';
 import type { AttachedPDFDocument } from '../../../types';
 import { AnnexThumbnail } from './AnnexThumbnail';
+import { InfoTip } from '../../simulator/params/ui';
+import { MANUAL_ANNEX_STATE_TEXT, type ManualAnnexSyncEntry, type ManualAnnexSyncState } from '../../../store/sync/manualAnnexRegistry';
 
 export function formatFileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -23,12 +25,53 @@ export interface AnnexCardProps {
   handleRemoveAttachment: (id: string) => void;
   handleToggleEnabled: (id: string, enabled: boolean) => void;
   handleToggleAddToToc: (id: string, addToTableOfContents: boolean) => void;
+  /** Estado de sincronización entre equipos de un anexo manual de una propuesta en la nube (`null` = no aplica). */
+  syncState?: ManualAnnexSyncEntry | null;
+  /** «Volver a adjuntar» (mismo anexo, archivo nuevo); solo para quien puede editar. */
+  onReattach?: (id: string) => void;
+  /** «Reintentar» la subida; solo para quien puede editar. */
+  onRetry?: (id: string) => void;
+}
+
+const STATE_TONE: Record<ManualAnnexSyncState, string> = {
+  synced: 'bg-emerald-500/10 text-emerald-700 border-emerald-500/30 dark:text-emerald-300',
+  pending: 'bg-slate-500/10 text-slate-600 border-slate-400/40 dark:text-zinc-300',
+  uploading: 'bg-sky-500/10 text-sky-700 border-sky-500/30 dark:text-sky-300',
+  too_large: 'bg-amber-500/10 text-amber-700 border-amber-500/30 dark:text-amber-300',
+  rejected: 'bg-red-500/10 text-red-700 border-red-500/30 dark:text-red-300',
+  conflict: 'bg-red-500/10 text-red-700 border-red-500/30 dark:text-red-300',
+  missing_local: 'bg-amber-500/10 text-amber-700 border-amber-500/30 dark:text-amber-300',
+  reader: 'bg-slate-500/10 text-slate-600 border-slate-400/40 dark:text-zinc-300',
+};
+
+/** Insignia discreta con ⓘ del estado entre equipos y, si corresponde, su acción. */
+function AnnexSyncBadge({ id, title, state, onReattach, onRetry }: { id: string; title: string; state: ManualAnnexSyncEntry; onReattach?: (id: string) => void; onRetry?: (id: string) => void }) {
+  const text = MANUAL_ANNEX_STATE_TEXT[state.status];
+  const canReattach = !!onReattach && (state.status === 'missing_local' || state.status === 'rejected');
+  const canRetry = !!onRetry && (state.status === 'pending' || state.status === 'conflict');
+  return (
+    <span className="inline-flex items-center gap-1" data-annex-sync={state.status}>
+      <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded border ${STATE_TONE[state.status]}`}>{text.label}</span>
+      <InfoTip label={`Estado de sincronización de ${title}`} text={state.message && !text.tip.startsWith(state.message) ? `${text.tip}\n${state.message}` : text.tip} />
+      {canReattach && (
+        <button type="button" onClick={() => onReattach!(id)} className="text-[9.5px] font-semibold text-emerald-700 hover:underline dark:text-emerald-300 cursor-pointer">
+          Volver a adjuntar
+        </button>
+      )}
+      {canRetry && (
+        <button type="button" onClick={() => onRetry!(id)} className="text-[9.5px] font-semibold text-emerald-700 hover:underline dark:text-emerald-300 cursor-pointer">
+          Reintentar
+        </button>
+      )}
+    </span>
+  );
 }
 
 /** One annex of the merge list: drag handle, page-1 preview, title, size, pages and merge/index toggles. */
 export function AnnexCard({
   doc, idx, isDark, draggedAttIndex, dragOverAttIndex, setDraggedAttIndex, setDragOverAttIndex,
   handleReorderAttachments, handleUpdateTitle, handlePreviewAttachment, handleRemoveAttachment, handleToggleEnabled, handleToggleAddToToc,
+  syncState, onReattach, onRetry,
 }: AnnexCardProps) {
   const automatic = doc.origin === 'catalog';
   return (
@@ -116,6 +159,7 @@ export function AnnexCard({
             <span className="text-[9.5px] font-mono text-zinc-400 font-semibold">
               {doc.pageCountPending ? 'pendiente' : formatFileSize(doc.fileSize)}
             </span>
+            {syncState && <AnnexSyncBadge id={doc.id} title={doc.title || doc.fileName} state={syncState} onReattach={onReattach} onRetry={onRetry} />}
           </div>
         </div>
       </div>

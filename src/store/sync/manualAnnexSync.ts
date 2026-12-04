@@ -1,0 +1,258 @@
+import type { AttachedPDFDocument, ProjectSimulation, UserProfile } from '../../types';
+import { assetRefHash } from '../../../shared/documentAssets';
+import { featureScope } from '../../../shared/applicationFeatures';
+import { isWriterRole } from '../../../shared/permissions';
+import { QUOTATION_LIBRARY_LIMITS } from '../../../shared/quotations/library';
+import { bytesToDataUrl } from '../../utils/dataUrl';
+import { DocumentAssetService, DocumentAssetUploadError, assetRefFor } from '../../services/documentAssetService';
+import { PDFAttachmentStorage } from '../../services/pdfAttachmentStorage';
+import { annexAssetId } from '../../services/annexAssetId';
+import {
+  ProjectAttachmentSyncService,
+  type ProjectAttachmentLinkInput,
+  type ProjectAttachmentListResult,
+  type ProjectAttachmentPutResult,
+} from '../../services/projectAttachmentSyncService';
+import { isPermanentUploadFailure } from './quotationAssets';
+import { ownsProject } from './projectReconciliation';
+import { manualAnnexKey, manualAnnexRegistry, type ManualAnnexRegistry, type ManualAnnexSyncEntry, type ManualAnnexSyncState } from './manualAnnexRegistry';
+
+/**
+ * Cola de subida de anexos manuales (Equipo A → servidor). Solo propuestas propias de la organización activa, ya
+ * confirmadas por el servidor y fuera de la papelera; solo anexos manuales sin activo de catálogo. Los bytes locales
+ * (IndexedDB) nunca se borran ni se tocan: un anexo pasa a `synced` solo cuando el servidor tiene sus bytes y confirma
+ * el vínculo con el mismo sha256. Lo que falla por red, sesión o 5xx queda `pending` para la siguiente pasada.
+ */
+export const MAX_MANUAL_ANNEX_BYTES = QUOTATION_LIBRARY_LIMITS.attachmentBytes;
+export const MANUAL_ANNEXES_PER_PASS = 4;
+/** `reader` y `missing_local` se vuelven a consultar pasado este tiempo (otro equipo pudo subir el PDF). */
+export const MANUAL_ANNEX_RECHECK_MS = 10 * 60_000;
+/** Una API sin la ruta nueva (404) no se vuelve a consultar hasta pasado este tiempo. */
+export const MANUAL_ANNEX_UNSUPPORTED_BACKOFF_MS = 15 * 60_000;
+
+export const MANUAL_ANNEX_MESSAGES = {
+  tooLarge: 'Solo en este equipo: supera 8 MB',
+  rejected: 'No es un PDF válido: reemplázalo',
+  missingLocal: 'No recuperable automáticamente: vuelve a adjuntar el PDF',
+  reader: 'Solo un editor puede subirlo',
+  conflict: 'Otro equipo ya vinculó un archivo distinto a este anexo',
+} as const;
+
+export interface ManualAnnexSyncDeps {
+  serverUrl: string;
+  organizationId: string;
+  canWrite: boolean;
+  projects: readonly ProjectSimulation[];
+  /** Bytes del anexo en este equipo (`PDFAttachmentStorage.getAttachment`). */
+  attachmentBytes: (attachmentId: string) => Promise<ArrayBuffer | null>;
+  listLinks: (projectId: string) => Promise<ProjectAttachmentListResult>;
+  putLink: (projectId: string, attachmentId: string, input: ProjectAttachmentLinkInput) => Promise<ProjectAttachmentPutResult>;
+  /** Sube un data URL (`DocumentAssetService.ensureUploaded`) y devuelve su referencia; lanza si no se pudo. */
+  upload: (dataUrl: string) => Promise<string>;
+  /** El servidor dice no tener ese hash: la próxima pasada lo vuelve a subir. */
+  forgetUploaded?: (sha256: string) => void;
+  registry?: ManualAnnexRegistry;
+  maxPerPass?: number;
+  now?: () => number;
+  /** Falso si la sesión cambió: la pasada se detiene sin escribir más estados. */
+  isCurrent?: () => boolean;
+}
+
+export interface ManualAnnexSyncReport {
+  processed: number;
+  synced: number;
+  /** Quedan anexos por revisar (se alcanzó el tope de la pasada). */
+  more: boolean;
+  unsupported: boolean;
+}
+
+const unsupportedUntil = new Map<string, number>();
+export function resetManualAnnexBackoff(): void { unsupportedUntil.clear(); }
+
+const isPdf = (bytes: ArrayBuffer) => bytes.byteLength >= 5 && new TextDecoder().decode(new Uint8Array(bytes, 0, 5)) === '%PDF-';
+const isManual = (att: AttachedPDFDocument) => att.origin !== 'catalog' && !annexAssetId(att);
+const isServerProject = (project: ProjectSimulation, serverUrl: string, organizationId: string) =>
+  !project.isDeleted && project.syncStatus === 'synced' && Number.isSafeInteger(project.version) && ownsProject(project, serverUrl, organizationId);
+
+/** Nombre aceptado por la API: 1–255 caracteres, sin controles ni sustitutos UTF-16 sueltos. */
+export function safeAnnexFileName(name: string | undefined): string {
+  const clean = (name ?? '')
+    .replace(/[\u0000-\u001f\u007f]/g, '')
+    .replace(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, '')
+    .trim();
+  // La API cuenta unidades UTF-16: el corte nunca deja medio par sustituto.
+  const cut = clean.slice(0, 255).replace(/[\ud800-\udbff]$/, '');
+  return cut || 'anexo.pdf';
+}
+
+/** ¿Hay que revisar este anexo en esta pasada? Lo confirmado y lo que espera una acción del usuario, no. */
+export function isManualAnnexDue(entry: ManualAnnexSyncEntry | undefined, canWrite: boolean, now: number): boolean {
+  if (!entry) return true;
+  switch (entry.status) {
+    case 'pending': case 'uploading': return true;
+    case 'reader': return canWrite || now - Date.parse(entry.updatedAt) >= MANUAL_ANNEX_RECHECK_MS;
+    case 'missing_local': return now - Date.parse(entry.updatedAt) >= MANUAL_ANNEX_RECHECK_MS;
+    default: return false;
+  }
+}
+
+/** Anexos manuales por revisar, agrupados por propuesta (en el orden de la lista de propuestas). */
+export function manualAnnexCandidates(projects: readonly ProjectSimulation[], serverUrl: string, organizationId: string, canWrite: boolean, registry: ManualAnnexRegistry, now: number) {
+  const out: Array<{ project: ProjectSimulation; annexes: AttachedPDFDocument[] }> = [];
+  for (const project of projects) {
+    if (!isServerProject(project, serverUrl, organizationId)) continue;
+    const annexes = (project.customization?.attachedPdfs ?? []).filter((att) =>
+      isManual(att) && isManualAnnexDue(registry.get(manualAnnexKey(serverUrl, organizationId, project.id, att.id)), canWrite, now));
+    if (annexes.length) out.push({ project, annexes });
+  }
+  return out;
+}
+
+/** Una pasada de la cola: como mucho `maxPerPass` anexos, nunca bloquea ni lanza. */
+export async function runManualAnnexSync(deps: ManualAnnexSyncDeps): Promise<ManualAnnexSyncReport> {
+  const registry = deps.registry ?? manualAnnexRegistry;
+  const now = deps.now ?? Date.now;
+  const max = deps.maxPerPass ?? MANUAL_ANNEXES_PER_PASS;
+  const isCurrent = deps.isCurrent ?? (() => true);
+  const server = deps.serverUrl.trim().replace(/\/+$/, '');
+  const report: ManualAnnexSyncReport = { processed: 0, synced: 0, more: false, unsupported: false };
+  if ((unsupportedUntil.get(server) ?? 0) > now()) return { ...report, unsupported: true };
+  const groups = manualAnnexCandidates(deps.projects, server, deps.organizationId, deps.canWrite, registry, now());
+  for (const { project, annexes } of groups) {
+    let links: ProjectAttachmentListResult | null = null;
+    for (const att of annexes) {
+      if (report.processed >= max) return { ...report, more: true };
+      if (!isCurrent()) return report;
+      report.processed++;
+      const key = manualAnnexKey(server, deps.organizationId, project.id, att.id);
+      const mark = (status: ManualAnnexSyncState, extra: { sha256?: string; message?: string } = {}) => {
+        if (!isCurrent()) return;
+        registry.set(key, { status, updatedAt: new Date(now()).toISOString(), ...extra });
+        if (status === 'synced') report.synced++;
+      };
+      // Lo que ya conoce el servidor de esta propuesta (una consulta por propuesta y pasada).
+      links ??= await deps.listLinks(project.id);
+      if (!isCurrent()) return report;
+      if (links.status === 'unsupported') {
+        unsupportedUntil.set(server, now() + MANUAL_ANNEX_UNSUPPORTED_BACKOFF_MS);
+        if (!registry.get(key)) mark('pending');
+        return { ...report, unsupported: true };
+      }
+      if (links.status === 'retry') { mark('pending', { message: links.message }); return report; }
+      if (links.status === 'not_found') { mark('pending'); break; }
+      const link = links.links.find((item) => item.attachmentId === att.id);
+      if (!deps.canWrite) {
+        if (link) mark('synced', { sha256: link.sha256 }); else mark('reader', { message: MANUAL_ANNEX_MESSAGES.reader });
+        continue;
+      }
+      const bytes = await deps.attachmentBytes(att.id).catch(() => null);
+      if (!isCurrent()) return report;
+      if (!bytes) {
+        if (link) mark('synced', { sha256: link.sha256 }); else mark('missing_local', { message: MANUAL_ANNEX_MESSAGES.missingLocal });
+        continue;
+      }
+      const tooLarge = bytes.byteLength > MAX_MANUAL_ANNEX_BYTES;
+      const pdf = isPdf(bytes);
+      if (link && (tooLarge || !pdf)) { mark('conflict', { sha256: link.sha256, message: MANUAL_ANNEX_MESSAGES.conflict }); continue; }
+      if (tooLarge) { mark('too_large', { message: MANUAL_ANNEX_MESSAGES.tooLarge }); continue; }
+      if (!pdf) { mark('rejected', { message: MANUAL_ANNEX_MESSAGES.rejected }); continue; }
+      const dataUrl = bytesToDataUrl(bytes, 'application/pdf');
+      const sha256 = assetRefHash(await assetRefFor(dataUrl));
+      if (link) {
+        if (link.sha256 === sha256) mark('synced', { sha256 }); else mark('conflict', { sha256: link.sha256, message: MANUAL_ANNEX_MESSAGES.conflict });
+        continue;
+      }
+      mark('uploading');
+      try {
+        await deps.upload(dataUrl);
+      } catch (error) {
+        if (!isPermanentUploadFailure(error)) { mark('pending', { message: error instanceof Error ? error.message : undefined }); return report; }
+        const status = (error as DocumentAssetUploadError).status;
+        if (status === 413) mark('too_large', { message: MANUAL_ANNEX_MESSAGES.tooLarge }); else mark('rejected', { message: MANUAL_ANNEX_MESSAGES.rejected });
+        continue;
+      }
+      if (!isCurrent()) return report;
+      const pageCount = !att.pageCountPending && Number.isSafeInteger(att.pageCount) && att.pageCount > 0 ? att.pageCount : null;
+      const put = await deps.putLink(project.id, att.id, { sha256, fileName: safeAnnexFileName(att.fileName), sizeBytes: bytes.byteLength, pageCount });
+      if (!isCurrent()) return report;
+      switch (put.status) {
+        case 'linked':
+          if (put.link.sha256 === sha256) mark('synced', { sha256 }); else mark('conflict', { sha256: put.link.sha256, message: MANUAL_ANNEX_MESSAGES.conflict });
+          break;
+        case 'conflict': mark('conflict', { sha256: put.link?.sha256, message: MANUAL_ANNEX_MESSAGES.conflict }); break;
+        case 'rejected': mark('rejected', { message: MANUAL_ANNEX_MESSAGES.rejected }); break;
+        case 'forbidden': mark('reader', { message: MANUAL_ANNEX_MESSAGES.reader }); break;
+        case 'unknown_asset': deps.forgetUploaded?.(sha256); mark('pending'); break;
+        case 'not_ready': mark('pending', { message: put.message }); break;
+        case 'unsupported':
+          unsupportedUntil.set(server, now() + MANUAL_ANNEX_UNSUPPORTED_BACKOFF_MS);
+          mark('pending');
+          return { ...report, unsupported: true };
+        case 'retry': mark('pending', { message: put.message }); return report;
+      }
+    }
+  }
+  return report;
+}
+
+/** Estado mínimo de la app que necesita la cola (evita importar el store: sin ciclos). */
+export interface ManualAnnexSyncHost {
+  syncSettings: { serverUrl: string; authToken: string | null; currentUser: UserProfile | null };
+  projects: ProjectSimulation[];
+}
+
+let running: Promise<void> | null = null;
+let rerun = false;
+let followUp: ReturnType<typeof setTimeout> | null = null;
+
+/**
+ * Lanza una pasada con los servicios de la app, sin esperar (la sincronización y la UI siguen). Una pasada a la vez:
+ * si ya hay una, se repite al terminar. Con anexos por revisar, la siguiente pasada sale sola a los 20 s.
+ */
+export function requestManualAnnexSync(getState: () => ManualAnnexSyncHost): Promise<void> {
+  if (running) { rerun = true; return running; }
+  if (followUp) { clearTimeout(followUp); followUp = null; }
+  running = (async () => {
+    do {
+      rerun = false;
+      const { serverUrl, authToken, currentUser } = getState().syncSettings;
+      if (!authToken || !currentUser) return;
+      const organizationId = currentUser.organizationId;
+      const token = () => getState().syncSettings.authToken || '';
+      const isCurrent = () => {
+        const now = getState().syncSettings;
+        return now.serverUrl === serverUrl && !!now.authToken && now.currentUser?.id === currentUser.id && now.currentUser?.organizationId === organizationId;
+      };
+      const scope = featureScope(serverUrl, organizationId);
+      const links = ProjectAttachmentSyncService.transport(serverUrl, token);
+      const assets = DocumentAssetService.transport(serverUrl, token);
+      const report = await runManualAnnexSync({
+        serverUrl, organizationId, canWrite: isWriterRole(currentUser.role), projects: getState().projects, isCurrent,
+        attachmentBytes: (id) => PDFAttachmentStorage.getAttachment(id),
+        listLinks: (projectId) => ProjectAttachmentSyncService.list(links, projectId),
+        putLink: (projectId, attachmentId, input) => ProjectAttachmentSyncService.put(links, projectId, attachmentId, input),
+        upload: (dataUrl) => DocumentAssetService.ensureUploaded(assets, scope, dataUrl),
+        forgetUploaded: (sha256) => DocumentAssetService.forgetUploaded(scope, [sha256]),
+      }).catch(() => null);
+      if (report?.more && !rerun) followUp = setTimeout(() => { followUp = null; void requestManualAnnexSync(getState); }, 20_000);
+    } while (rerun);
+  })().finally(() => { running = null; });
+  return running;
+}
+
+/** «Reintentar» / «Volver a adjuntar»: el anexo vuelve a `pending` y sale una pasada enseguida. */
+export function retryManualAnnex(getState: () => ManualAnnexSyncHost, projectId: string, attachmentId: string, registry: ManualAnnexRegistry = manualAnnexRegistry): Promise<void> {
+  const { serverUrl, currentUser } = getState().syncSettings;
+  if (currentUser) registry.set(manualAnnexKey(serverUrl, currentUser.organizationId, projectId, attachmentId), { status: 'pending', updatedAt: new Date().toISOString() });
+  return requestManualAnnexSync(getState);
+}
+
+/**
+ * «Volver a adjuntar»: el mismo anexo (mismo `id`, orden, título, índice y `enabled`) con los datos del archivo nuevo.
+ * Los bytes se guardan aparte con `PDFAttachmentStorage.saveAttachment(id, …)`.
+ */
+export function reattachedAnnexList(attachedPdfs: readonly AttachedPDFDocument[], attachmentId: string, file: { fileName: string; fileSize: number; pageCount: number }): AttachedPDFDocument[] {
+  return attachedPdfs.map((att) => (att.id === attachmentId
+    ? { ...att, fileName: file.fileName, fileSize: file.fileSize, pageCount: Math.max(1, file.pageCount), pageCountPending: false, thumbnailDataUrl: undefined }
+    : att));
+}
