@@ -12,10 +12,10 @@ export interface DeliverablesCardView {
   kind: 'deliverables';
   proposalId: string;
   name: string;
-  /** Incompleta: sin PDF ni enlace, solo los motivos (nunca cifras). */
+  /** Propuesta incompleta: sin PDF ni enlace, solo los motivos (nunca cifras). */
   complete: boolean;
   reasons: string[];
-  pdf?: (ProposalPdfMeta & { ready: true }) | { ready: false; reason: string };
+  pdf?: (ProposalPdfMeta & { ready: true; complete?: boolean }) | { ready: false; reason: string };
   link?: ProposalLinkState;
 }
 export interface ScanCardView {
@@ -25,7 +25,7 @@ export interface ScanCardView {
 }
 export type AssistantToolCard = DeliverablesCardView | ScanCardView;
 
-interface DeliverablesData { complete?: boolean; reasons?: string[]; pdf?: DeliverablesCardView['pdf']; link?: ProposalLinkState }
+interface DeliverablesData { proposalComplete?: boolean; complete?: boolean; reasons?: string[]; pdf?: DeliverablesCardView['pdf']; link?: ProposalLinkState }
 
 /** La tarjeta de una respuesta, o `null` si esa herramienta no tiene una propia. */
 export function toolCardFromResponse(response: AssistantToolResponse): AssistantToolCard | null {
@@ -37,23 +37,23 @@ export function toolCardFromResponse(response: AssistantToolResponse): Assistant
   const publishing = response.tool === 'publish_proposal_link' && (response.status === 'pending_confirmation' || response.status === 'applied');
   if ((!deliverables && !publishing) || !response.proposalId) return null;
   const data = (response.data ?? {}) as DeliverablesData;
-  const complete = data.complete !== false;
+  const proposalComplete = data.proposalComplete !== undefined ? data.proposalComplete : data.complete !== false;
   return {
-    kind: 'deliverables', proposalId: response.proposalId, name: response.proposal?.name ?? 'Propuesta', complete,
-    reasons: complete ? [] : [...(data.reasons ?? [])],
-    ...(complete && data.pdf ? { pdf: data.pdf } : {}),
-    ...(complete && data.link ? { link: data.link } : {}),
+    kind: 'deliverables', proposalId: response.proposalId, name: response.proposal?.name ?? 'Propuesta', complete: proposalComplete,
+    reasons: proposalComplete ? [] : [...(data.reasons ?? [])],
+    ...(proposalComplete && data.pdf ? { pdf: data.pdf } : {}),
+    ...(proposalComplete && data.link ? { link: data.link } : {}),
   };
 }
 
 /** El enlace al día: lo que diga la publicación en curso o terminada de esa propuesta manda sobre lo que traía la respuesta. */
 export function liveLinkState(link: ProposalLinkState | undefined, publication: PublicationState | undefined): ProposalLinkState | undefined {
   if (!publication) return link;
-  if (publication.status === 'published' && publication.shareUrl)
+  if (publication.status === 'published' && publication.shareUrl && (!publication.expiresAt || Date.parse(publication.expiresAt) > Date.now()))
     return { published: true, shareUrl: publication.shareUrl, ...(publication.expiresAt ? { expiresAt: publication.expiresAt } : {}), validityDays: publication.validityDays, staleSinceUpdate: false };
   if (publication.status === 'publishing') return { published: false, canPublish: false, publishing: true, reason: 'Publicando el enlace…' };
   if (link?.published) return link;
-  return { published: false, canPublish: true, reason: `No se pudo publicar: ${(publication.error ?? 'error desconocido').replace(/[.\s]+$/, '')}.` };
+  return { published: false, canPublish: link?.canPublish ?? false, reason: `No se pudo publicar: ${(publication.error ?? 'error desconocido').replace(/[.\s]+$/, '')}.` };
 }
 
 export function formatBytes(bytes: number): string {

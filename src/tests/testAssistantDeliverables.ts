@@ -115,9 +115,12 @@ connectPdfPort();
 {
   const result = await run('get_proposal_deliverables', { proposalId: 'd-complete' });
   assert.equal(result.status, 'ok', result.error?.message);
-  const { pdf, link } = result.data as { pdf: { ready: boolean; pdfId: string; fileName: string; pageCount: number; sizeBytes: number; annexCount: number; missingAnnexes: string[] }; link: { published: boolean; canPublish: boolean; reason: string } };
+  const { complete, proposalComplete, pdf, link } = result.data as { complete: boolean; proposalComplete: boolean; pdf: { ready: boolean; complete: boolean; pdfId: string; fileName: string; pageCount: number; sizeBytes: number; annexCount: number; missingAnnexes: string[] }; link: { published: boolean; canPublish: boolean; reason: string } };
   assert.equal(renders, 1);
+  assert.equal(proposalComplete, true);
+  assert.equal(complete, false, 'con anexos faltantes nunca se marca como completo');
   assert.equal(pdf.ready, true);
+  assert.equal(pdf.complete, false, 'pdf.complete es false si faltan anexos');
   assert.equal(pdf.fileName, 'Propuesta_SolarSim_QA.pdf');
   assert.equal(pdf.pageCount, 5, 'tres páginas del documento + dos del anexo con bytes');
   assert.equal(pdf.annexCount, 1);
@@ -139,6 +142,9 @@ connectPdfPort();
   assert.equal(s().pendingAgentActions.length, 0, 'consultar no publica ni encola nada');
   assert.equal(s().projects.find((p) => p.id === 'd-complete')!.updatedAt, '2026-11-01T00:00:00.000Z', 'consultar no escribe en la propuesta');
   const html = renderToStaticMarkup(createElement(DeliverablesCard, { view: toolCardFromResponse(result) as DeliverablesCardView, onDownloadPdf() {}, onSharePdf() {} }));
+  assert.match(html, /data-deliverables-card="partial-annexes"/, 'tarjeta con anexos faltantes nunca se marca complete');
+  assert.match(html, /PDF generado sin 1 anexo \(incompleto\)/);
+  assert.doesNotMatch(html, /PDF fusionado listo/, 'no dice listo cuando faltan anexos');
   assert.match(html, /Descargar PDF/);
   assert.match(html, /Compartir PDF/);
   assert.match(html, /5 páginas/);
@@ -281,6 +287,13 @@ setPublicationExecutor(async () => ({ success: false, error: 'El visor rechazó 
   assert.deepEqual(liveLinkState(link, { proposalId: 'd-complete', status: 'publishing', validityDays: 15, startedAt: 'x' }), { published: false, canPublish: false, publishing: true, reason: 'Publicando el enlace…' });
   assert.equal((liveLinkState(link, { proposalId: 'd-complete', status: 'published', validityDays: 15, startedAt: 'x', shareUrl: 'https://propuesta.example.test/p/z' }) as { shareUrl: string }).shareUrl, 'https://propuesta.example.test/p/z');
   assert.equal(liveLinkState(link, undefined), link);
+  // Un lanzamiento síncrono dentro del ejecutor nunca deja la publicación atascada en `publishing`.
+  setPublicationExecutor((() => { throw new Error('Fallo síncrono inesperado'); }) as unknown as Parameters<typeof setPublicationExecutor>[0]);
+  const syncPending = await run('publish_proposal_link', { proposalId: 'd-complete' });
+  s().confirmAgentAction(syncPending.actionId!);
+  const syncFailed = await awaitPublication(assistantOwner(), 'd-complete', 2000);
+  assert.equal(syncFailed?.status, 'failed');
+  assert.match(syncFailed?.error ?? '', /Fallo síncrono inesperado/);
 }
 // Confirmar minutos después revalida: si la cuenta ya es LECTOR, o la propuesta quedó incompleta, no se publica.
 reset(user('EDITOR'), { agentPolicy: BYPASS });

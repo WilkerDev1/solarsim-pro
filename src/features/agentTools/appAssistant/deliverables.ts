@@ -104,7 +104,7 @@ const NO_FIGURES = { before: null, after: null };
 const incompletePayload = (project: ProjectSimulation) => ({
   proposalId: project.id, changes: [], results: NO_FIGURES, warnings: [],
   data: {
-    complete: false, reasons: proposalCompleteness(project).reasons.map((reason) => reason.message),
+    proposalComplete: false, complete: false, reasons: proposalCompleteness(project).reasons.map((reason) => reason.message),
     note: 'Propuesta incompleta: no hay PDF ni enlace hasta completarla. No des cifras.',
   },
 });
@@ -116,15 +116,16 @@ const getProposalDeliverables: NativeHandler = async (args, ctx) => {
   if (proposalActionBlock(project).blocked) return { data: incompletePayload(project), cards: [proposalCard(project)] };
   const include = new Set<string>(Array.isArray(args.include) && args.include.length ? args.include : INCLUDE);
   const warnings: string[] = [];
-  let pdf: (ProposalPdfMeta & { ready: true }) | { ready: false; reason: string } | undefined;
+  let pdf: (ProposalPdfMeta & { ready: true; complete: boolean }) | { ready: false; reason: string } | undefined;
   if (include.has('pdf')) {
     const port = assistantToolPorts().renderProposalPdf;
     if (!port) pdf = { ready: false, reason: 'Generar el PDF no está disponible en esta superficie: expórtalo desde el documento de la propuesta.' };
     else {
       try {
         const meta = rememberProposalPdf(ctx.owner, project.id, await port({ proposalId: project.id, signal: ctx.signal }));
-        pdf = { ready: true, ...meta };
-        if (meta.missingAnnexes.length)
+        const pdfComplete = meta.missingAnnexes.length === 0;
+        pdf = { ready: true, complete: pdfComplete, ...meta };
+        if (!pdfComplete)
           warnings.push(`El PDF NO incluye ${meta.missingAnnexes.length === 1 ? 'un anexo' : `${meta.missingAnnexes.length} anexos`} sin archivo en este equipo: ${meta.missingAnnexes.join(', ')}. Vuelve a adjuntarlos para incluirlos.`);
       } catch (error) {
         pdf = { ready: false, reason: error instanceof Error ? error.message : 'No se pudo generar el PDF.' };
@@ -138,12 +139,17 @@ const getProposalDeliverables: NativeHandler = async (args, ctx) => {
     link = proposalLinkState(project, publication);
     if (link.published && link.staleSinceUpdate) warnings.push('La propuesta cambió después de publicar el enlace: el visor muestra la versión anterior hasta publicarla de nuevo.');
   }
+  const deliverablesComplete = !pdf || (pdf.ready && pdf.complete);
   return {
     data: {
       proposalId: project.id, changes: [], results: NO_FIGURES, warnings,
       data: {
-        complete: true, ...(pdf ? { pdf } : {}), ...(link ? { link } : {}),
-        note: 'El PDF se descarga desde su tarjeta en la app (no viaja en el chat). El enlace, solo el de este resultado: nunca escribas otro.',
+        proposalComplete: true,
+        complete: deliverablesComplete,
+        ...(pdf ? { pdf } : {}), ...(link ? { link } : {}),
+        note: deliverablesComplete
+          ? 'El PDF se descarga desde su tarjeta en la app (no viaja en el chat). El enlace, solo el de este resultado: nunca escribas otro.'
+          : 'El PDF NO está completo porque faltan anexos sin archivo en este equipo: avísalo explícitamente y no lo llames completo. El enlace, solo el de este resultado.',
       },
     },
     cards: [proposalCard(project)],

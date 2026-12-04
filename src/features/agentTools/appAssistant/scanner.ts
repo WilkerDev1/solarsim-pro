@@ -300,7 +300,13 @@ const applyScanDraft: NativeHandler = (args, ctx) => {
           for (const item of plan.creates) for (const id of live.addEquipmentItem(item)) priceObservationIds.add(id);
           if (plan.updates.length) for (const id of live.batchUpdateSupplierPrices(plan.updates)) priceObservationIds.add(id);
           const fresh = store();
-          if (!isPriceCatalogPlanApplied(plan, fresh.equipmentCatalog)) throw new Error(fresh.equipmentSyncFeedback || 'No se pudo aplicar todo el lote. Revisa los permisos y el catálogo.');
+          if (!isPriceCatalogPlanApplied(plan, fresh.equipmentCatalog)) {
+            // Reversión best-effort para no dejar creaciones/actualizaciones parciales sin entrada de deshacer.
+            for (const [id, fields] of Object.entries(before.updated)) fresh.updateEquipmentItem(id, structuredClone(fields) as Partial<SolarEquipmentItem>, { recordPrices: false });
+            for (const item of plan.creates) store().removeEquipmentItem(item.id);
+            for (const id of priceObservationIds) store().voidPriceObservation(id);
+            throw new Error(fresh.equipmentSyncFeedback || 'No se pudo aplicar todo el lote. Revisa los permisos y el catálogo.');
+          }
           for (const { equipmentId, priceUSD } of genericUpdatesFromImport(plan, current.genericItemIds)) {
             const source = fresh.pricePending.observations.find((entry) => priceObservationIds.has(entry.id) && entry.equipmentId === equipmentId);
             const id = fresh.setGenericPrice(equipmentId, priceUSD, 'ai_scan', { derivedFromId: source?.id, supplierName: current.supplier, supplierOfferId: source?.supplierOfferId });

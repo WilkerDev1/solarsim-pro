@@ -80,7 +80,10 @@ export function startPublication(owner: string, proposalId: string, validityDays
     entries.set(key, { ...current, state: { ...initial, ...patch } });
     emit();
   };
+  // Guardar la entrada antes del trabajo asíncrono (await Promise.resolve()) para que un fallo síncrono en el cálculo
+  // encuentre el registro y nunca deje la propuesta atascada en `publishing`.
   const done = (async () => {
+    await Promise.resolve();
     try {
       const summary = calculateProjectFinancialSummary(project, energyCalculationMode(effectiveFeatureSettings(store())));
       const result = await executor(structuredClone(project), summary, validityDays);

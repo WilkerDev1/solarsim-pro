@@ -35,7 +35,12 @@ export const ProposalPdfRenderHost: React.FC = () => {
   const sequence = useRef(0);
 
   const next = useCallback(() => {
-    running.current = queue.current.shift() ?? null;
+    let candidate = queue.current.shift() ?? null;
+    while (candidate?.signal?.aborted) {
+      candidate.reject(new Error('Solicitud cancelada.'));
+      candidate = queue.current.shift() ?? null;
+    }
+    running.current = candidate;
     setJob(running.current);
   }, []);
   const finish = useCallback((done: RenderJob, settle: () => void) => {

@@ -29,8 +29,10 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 export const DeliverablesCard: React.FC<DeliverablesCardProps> = ({ view, pdfAvailable = true, onDownloadPdf, onSharePdf, onCopyLink, onOpenLink, copied = false }) => {
   const { pdf, link } = view;
   const expiry = link?.published ? formatExpiry(link.expiresAt) : undefined;
+  const pdfHasMissingAnnexes = !!(pdf && pdf.ready && pdf.missingAnnexes.length > 0);
+  const cardState = !view.complete ? 'incomplete' : pdfHasMissingAnnexes ? 'partial-annexes' : 'complete';
   return (
-    <section aria-label={`Entregables de ${view.name}`} data-deliverables-card={view.complete ? 'complete' : 'incomplete'}
+    <section aria-label={`Entregables de ${view.name}`} data-deliverables-card={cardState}
       className="mt-2 rounded-xl border border-l-[3px] border-[#374458] border-l-[#6aa8e6] bg-[#172131] px-3 py-2.5 text-xs leading-normal text-[#edf2f8]">
       <h3 className="m-0 mb-2 text-[13px] font-semibold leading-snug [overflow-wrap:anywhere]">Entregables <small className="font-normal text-[#bac7d8]">{view.name}</small></h3>
       {!view.complete && (
@@ -41,13 +43,15 @@ export const DeliverablesCard: React.FC<DeliverablesCardProps> = ({ view, pdfAva
       )}
 
       {pdf && (
-        <div data-deliverables-pdf={pdf.ready ? 'ready' : 'unavailable'} className="rounded-lg bg-white/[0.04] px-2.5 py-2">
+        <div data-deliverables-pdf={pdf.ready ? (pdfHasMissingAnnexes ? 'partial' : 'ready') : 'unavailable'} className="rounded-lg bg-white/[0.04] px-2.5 py-2">
           <p className="m-0 flex items-start gap-2 text-[12px] font-semibold"><FileText size={14} aria-hidden="true" className="mt-0.5 shrink-0 text-[#8fc1f5]" />
             <span className="min-w-0 [overflow-wrap:anywhere]">{pdf.ready ? pdf.fileName : 'PDF no disponible'}</span></p>
           {pdf.ready ? (
             <>
               <p className="m-0 mt-1 text-[11px] text-[#bac7d8]">
-                PDF fusionado listo · {plural(pdf.pageCount, 'página', 'páginas')} · {formatBytes(pdf.sizeBytes)} · {pdf.annexCount ? plural(pdf.annexCount, 'anexo incluido', 'anexos incluidos') : 'sin anexos'}
+                {pdfHasMissingAnnexes
+                  ? `PDF generado sin ${plural(pdf.missingAnnexes.length, 'anexo', 'anexos')} (incompleto)`
+                  : 'PDF fusionado listo'} · {plural(pdf.pageCount, 'página', 'páginas')} · {formatBytes(pdf.sizeBytes)} · {pdf.annexCount ? plural(pdf.annexCount, 'anexo incluido', 'anexos incluidos') : 'sin anexos'}
               </p>
               {pdf.missingAnnexes.length > 0 && (
                 <p role="alert" data-deliverables-missing className="m-0 mt-1 text-[11px] text-[#f3d98b] [overflow-wrap:anywhere]">
