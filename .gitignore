@@ -35,3 +35,8 @@ docs/private/
 # Staging web sintético: secretos locales y bundle web
 infra/staging/.env.staging
 dist-web/
+
+# E2E web (Playwright): resultados, informe y capturas locales; las capturas de revisión van a /tmp
+test-results/
+playwright-report/
+blob-report/

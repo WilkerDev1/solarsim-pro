@@ -64,7 +64,7 @@ docker build -f infra/services/solarsim-web/Dockerfile --target tools -t solarsi
 npx tsx infra/tests/webStagingLocal.ts  # staging sintético efímero: siembra, smoke y check-ports
 ```
 
-CI también ejecuta `node scripts/qa/validatePackager.mjs`, `node scripts/qa/devSmoke.mjs`, `node scripts/qa/testPrepareSecrets.mjs` y `npx tsx --test scripts/qa/tests/*.test.ts`; un PR que solo cambia Markdown o `docs/` omite builds y pruebas. Escribir la prueba antes del cambio (en refactors, una prueba de caracterización que fije el comportamiento actual). Si cambia la estructura del repositorio, ejecutar `npm run context:pack`. No afirmar ausencia de vulnerabilidades sin un `npm audit` actual.
+Con cambios en la web o el asistente, además `npm run lint:e2e` y `npm run test:e2e:web` (E2E en Chromium real, PC y móvil, con backend sintético; [QA](docs/QA.md#ensayos-fuera-de-npm-test)). CI también ejecuta `node scripts/qa/validatePackager.mjs`, `node scripts/qa/devSmoke.mjs`, `node scripts/qa/testPrepareSecrets.mjs` y `npx tsx --test scripts/qa/tests/*.test.ts`; un PR que solo cambia Markdown o `docs/` omite builds y pruebas. Escribir la prueba antes del cambio (en refactors, una prueba de caracterización que fije el comportamiento actual). Si cambia la estructura del repositorio, ejecutar `npm run context:pack`. No afirmar ausencia de vulnerabilidades sin un `npm audit` actual.
 
 ## Flujo de trabajo
 

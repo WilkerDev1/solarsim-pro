@@ -11,6 +11,8 @@
     "build": "tsc && vite build",
     "build:web": "tsc && vite build --mode web",
     "lint": "tsc --noEmit",
+    "lint:e2e": "tsc -p e2e/tsconfig.json",
+    "test:e2e:web": "playwright test",
     "preview": "vite preview",
     "build:electron": "node scripts/buildMcpApps.mjs && esbuild electron/main.ts --bundle --platform=node --target=node22 --external:electron --outfile=dist-electron/main.cjs && esbuild electron/preload.ts --bundle --platform=node --target=node22 --external:electron --outfile=dist-electron/preload.cjs",
     "electron:dev": "npm run build:electron && concurrently \"vite\" \"electron .\"",
@@ -41,6 +43,7 @@
   "devDependencies": {
     "@modelcontextprotocol/ext-apps": "1.7.5",
     "@modelcontextprotocol/sdk": "1.32.2",
+    "@playwright/test": "1.65.1",
     "@types/node": "^24.9.0",
     "@types/react": "^18.3.3",
     "@types/react-dom": "^18.3.0",
