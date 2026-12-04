@@ -11,6 +11,7 @@
 import React from 'react';
 import { AlertTriangle, Check, Clock, HelpCircle, Undo2, X, type LucideIcon } from 'lucide-react';
 import { buildChangeCardView, type ChangeCardInput, type ChangeCardStatus, type ChangeRowView, type ChangeCardView } from './changeCardModel';
+import { CardPill, type CardTone } from './cardChrome';
 
 export interface ChangeCardProps {
   input: ChangeCardInput;
@@ -21,6 +22,11 @@ export interface ChangeCardProps {
   onReject?: () => void;
   /** Mientras una acción está en curso: los botones quedan deshabilitados. */
   busy?: boolean;
+  /**
+   * Dentro de la tarjeta de aprobación (`AgentApprovalCard`), que ya dice «Confirmación pendiente» con su reloj: sin la
+   * línea de estado ni el chip duplicados y sin la pregunta, para que Rechazar y Confirmar queden en una sola fila.
+   */
+  framed?: boolean;
 }
 
 const TONE: Record<ChangeCardView['tone'], string> = {
@@ -40,30 +46,35 @@ const STATUS_ICON: Record<ChangeCardStatus, LucideIcon> = {
   applied: Check, pending_confirmation: HelpCircle, undone: Undo2, rejected: X, expired: Clock, error: AlertTriangle,
 };
 
+/** Píldora de estado real de la tarjeta. */
+const STATUS_PILL: Record<ChangeCardStatus, [string, CardTone]> = {
+  applied: ['Aplicado', 'ok'], pending_confirmation: ['Pendiente', 'warn'], undone: ['Deshecho', 'neutral'], rejected: ['Rechazado', 'neutral'], expired: ['Caducado', 'neutral'], error: ['Error', 'error'],
+};
+
 /** Filas a la vista; el resto va en «Ver detalle» (el panel es pequeño: feedback del dueño, 2026-11-28). */
 const VISIBLE_ROWS = 2;
 const buttonBase = 'inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs transition-colors disabled:cursor-default disabled:opacity-50';
-const primaryButtonClass = `${buttonBase} border border-white bg-white font-semibold text-[#0f1a2a] hover:bg-[#e8eef6]`;
-const buttonClass = `${buttonBase} border border-[#52647b] bg-transparent text-[#eef3fb] hover:bg-[#26374d]`;
+const primaryButtonClass = `ai-btn-primary ${buttonBase} border border-white bg-white font-semibold text-[#0f1a2a] hover:bg-[#e8eef6]`;
+const buttonClass = `ai-btn-secondary ${buttonBase} border border-[#52647b] bg-transparent text-[#eef3fb] hover:bg-[#26374d]`;
 
 const Row: React.FC<{ row: ChangeRowView }> = ({ row }) => (
   // La etiqueta conserva un ancho mínimo: un valor largo (el nombre de un equipo) parte líneas en su columna y no la aplasta.
   <div className="grid grid-cols-[minmax(6.5rem,1fr)_minmax(0,auto)] items-baseline gap-x-3 px-2.5 py-1.5">
-    <dt className="min-w-0 text-[11px] text-[#bac7d8]">{row.label}</dt>
+    <dt className="ai-muted min-w-0 text-[11px] text-[#bac7d8]">{row.label}</dt>
     <dd className="m-0 min-w-0 text-right text-[12px] tabular-nums [overflow-wrap:anywhere]">
-      <del className="text-[#93a4ba] decoration-[#52647b]">{row.before}</del>
+      <del className="ai-muted text-[#93a4ba] decoration-[#52647b]">{row.before}</del>
       <span className="sr-only"> pasa a </span>
-      <span aria-hidden="true" className="px-1 text-[#93a4ba]">→</span>
-      <ins className="font-semibold text-white no-underline">{row.after}</ins>
+      <span aria-hidden="true" className="ai-muted px-1 text-[#93a4ba]">→</span>
+      <ins className="ai-strong font-semibold text-white no-underline">{row.after}</ins>
     </dd>
   </div>
 );
 /** Lista de filas dentro de un recuadro suave, separadas por una línea. */
 const Rows: React.FC<{ children: React.ReactNode; className?: string }> = ({ children, className = '' }) => (
-  <dl className={`m-0 divide-y divide-white/[0.06] rounded-lg bg-white/[0.04] ${className}`}>{children}</dl>
+  <dl className={`ai-well ai-divide m-0 divide-y divide-white/[0.06] rounded-lg bg-white/[0.04] ${className}`}>{children}</dl>
 );
 
-export const ChangeCard: React.FC<ChangeCardProps> = ({ input, onUndo, onConfirm, onReject, busy = false }) => {
+export const ChangeCard: React.FC<ChangeCardProps> = ({ input, onUndo, onConfirm, onReject, busy = false, framed = false }) => {
   const view = buildChangeCardView(input);
   const { actions } = view;
   const showUndo = actions.undo && !!onUndo;
@@ -78,19 +89,20 @@ export const ChangeCard: React.FC<ChangeCardProps> = ({ input, onUndo, onConfirm
   const accent = ACCENT[view.tone];
   const Icon = STATUS_ICON[view.status];
   const asking = showConfirm || showReject;
+  const pill = STATUS_PILL[view.status];
   return (
-    <section aria-label={`${view.headline}: ${view.title}`} data-change-card={view.status}
-      className={`mt-2 rounded-xl border border-l-[3px] border-[#374458] ${accent.edge} bg-[#172131] px-3 py-2.5 text-xs leading-normal text-[#edf2f8]`}>
-      <header className="mb-2 flex items-start gap-2.5">
-        <span aria-hidden="true" className={`mt-px flex h-6 w-6 shrink-0 items-center justify-center rounded-full ${accent.icon}`}><Icon size={13} strokeWidth={2.4} /></span>
+    <section aria-label={`${view.headline}: ${view.title}`} data-change-card={view.status} data-framed={framed ? '' : undefined}
+      className={`ai-card mt-2 rounded-xl border border-l-[3px] border-[#374458] ${accent.edge} bg-[#172131] px-3 py-2.5 text-xs leading-normal text-[#edf2f8]`}>
+      <header className="ai-card-head mb-2 flex items-start gap-2.5">
+        <span aria-hidden="true" data-tone={view.tone} className={`ai-card-badge mt-px flex h-6 w-6 shrink-0 items-center justify-center rounded-full ${accent.icon}`}><Icon size={13} strokeWidth={2.4} /></span>
         <div className="min-w-0 flex-1">
-          <h3 className="m-0 text-[13px] font-semibold leading-snug [overflow-wrap:anywhere]">{view.title}</h3>
-          <p className={`m-0 text-[11px] ${TONE[view.tone]}`}>{view.headline} · <span className="text-[#bac7d8]">{view.summary}</span></p>
+          <h3 className="ai-card-title m-0 text-[13px] font-semibold leading-snug [overflow-wrap:anywhere]">{view.title}</h3>
         </div>
+        {pill && !framed && <CardPill tone={pill[1]}>{pill[0]}</CardPill>}
       </header>
 
-      {input.notice && <p className="m-0 mb-2 text-[12px] leading-relaxed text-[#f3d98b]" data-change-card-notice>{input.notice}</p>}
-      {view.error && <p role="alert" className="my-1.5 text-[#ffb5bd]">{view.error}</p>}
+      {input.notice && <p className="ai-warn m-0 mb-2 text-[12px] leading-relaxed text-[#f3d98b]" data-change-card-notice>{input.notice}</p>}
+      {view.error && <p role="alert" className="ai-error my-1.5 text-[#ffb5bd]">{view.error}</p>}
 
       {/* Compacta: a la vista, las dos primeras filas y la cifra que más importa; el resto, plegado en «Ver detalle». */}
       {(visibleRows.length > 0 || keyResult) && (
@@ -100,22 +112,22 @@ export const ChangeCard: React.FC<ChangeCardProps> = ({ input, onUndo, onConfirm
         </Rows>
       )}
       {view.results.kind === 'incomplete' && view.results.reasons[0] && (
-        <p className="m-0 mt-1.5 text-[11px] text-[#f3d98b]"><span className="font-semibold">Resultados pendientes</span> <span aria-hidden="true">—</span> {view.results.reasons[0]}</p>
+        <p className="ai-warn m-0 mt-1.5 text-[11px] text-[#f3d98b]"><span className="font-semibold">Resultados pendientes</span> <span aria-hidden="true">—</span> {view.results.reasons[0]}</p>
       )}
 
       {hasDetail && (
         <details className="mt-1.5" data-change-card-detail>
-          <summary className="cursor-pointer text-[11px] text-[#bac7d8] hover:text-white">Ver detalle</summary>
+          <summary className="ai-muted cursor-pointer text-[11px] text-[#bac7d8] hover:text-white">Ver detalle</summary>
           {restRows.length > 0 && (
             <Rows className="mt-1.5">
               {restRows.map((row) => <Row key={row.path} row={row} />)}
             </Rows>
           )}
-          {view.hiddenRows > 0 && <p className="m-0 mt-1 text-[11px] text-[#bac7d8]">y {view.hiddenRows} más</p>}
+          {view.hiddenRows > 0 && <p className="ai-muted m-0 mt-1 text-[11px] text-[#bac7d8]">y {view.hiddenRows} más</p>}
 
           {view.derived && (
             <details className="mt-2">
-              <summary className="cursor-pointer text-[11px] text-[#bac7d8] hover:text-white">{view.derived.label}</summary>
+              <summary className="ai-muted cursor-pointer text-[11px] text-[#bac7d8] hover:text-white">{view.derived.label}</summary>
               <Rows className="mt-1.5">
                 {view.derived.rows.map((row) => <Row key={row.path} row={row} />)}
               </Rows>
@@ -124,9 +136,9 @@ export const ChangeCard: React.FC<ChangeCardProps> = ({ input, onUndo, onConfirm
 
           {view.results.kind === 'metrics' && (
             <div className="mt-2">
-              <p className="m-0 mb-1 text-[11px] font-semibold text-[#bac7d8]">Resultados</p>
+              <p className="ai-muted m-0 mb-1 text-[11px] font-semibold text-[#bac7d8]">Resultados</p>
               {view.results.unchanged
-                ? <p className="m-0 text-[11px] text-[#bac7d8]">Los resultados no cambian.</p>
+                ? <p className="ai-muted m-0 text-[11px] text-[#bac7d8]">Los resultados no cambian.</p>
                 : (
                   <Rows>
                     {view.results.rows.map((row) => (
@@ -138,16 +150,16 @@ export const ChangeCard: React.FC<ChangeCardProps> = ({ input, onUndo, onConfirm
           )}
           {view.results.kind === 'incomplete' && view.results.reasons.length > 1 && (
             <div className="mt-2">
-              <p className="m-0 mb-1 text-[11px] font-semibold text-[#bac7d8]">Más motivos</p>
+              <p className="ai-muted m-0 mb-1 text-[11px] font-semibold text-[#bac7d8]">Más motivos</p>
               <ul className="m-0 grid list-none gap-1 p-0">
                 {/* El primer motivo ya está a la vista: aquí, los demás. */}
-                {view.results.reasons.slice(1).map((reason) => <li key={reason} className="text-[11px] text-[#bac7d8]">{reason}</li>)}
+                {view.results.reasons.slice(1).map((reason) => <li key={reason} className="ai-muted text-[11px] text-[#bac7d8]">{reason}</li>)}
               </ul>
             </div>
           )}
 
           {(view.warnings.length > 0 || view.assumptions.length > 0) && (
-            <ul className="m-0 mt-2 grid list-none gap-1 p-0 text-[11px] text-[#bac7d8]">
+            <ul className="ai-muted m-0 mt-2 grid list-none gap-1 p-0 text-[11px] text-[#bac7d8]">
               {view.warnings.map((warning) => (
                 <li key={warning}><span aria-hidden="true">ⓘ </span>{warning}</li>
               ))}
@@ -162,10 +174,8 @@ export const ChangeCard: React.FC<ChangeCardProps> = ({ input, onUndo, onConfirm
       )}
 
       {asking && (
-        // La pregunta, en palabras: confirmar es una decisión del usuario, no un trámite.
-        <footer className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-white/[0.07] pt-2.5">
-          <p className="m-0 min-w-0 flex-1 text-[12px] text-[#edf2f8]">¿Lo aplico? <span className="text-[11px] text-[#93a4ba]">También vale responder «sí».</span></p>
-          <div className="flex gap-1.5">
+        <footer className="ai-foot mt-2.5 flex flex-wrap items-center justify-end gap-x-3 gap-y-2 border-t border-white/[0.07] pt-2.5" data-framed={framed ? '' : undefined}>
+          <div className="flex gap-1.5 ai-card-actions-end">
             {showReject && <button type="button" disabled={busy} onClick={onReject} className={buttonClass}>Rechazar</button>}
             {showConfirm && <button type="button" disabled={busy} onClick={onConfirm} className={primaryButtonClass}><Check size={13} strokeWidth={2.6} aria-hidden="true" />Confirmar</button>}
           </div>

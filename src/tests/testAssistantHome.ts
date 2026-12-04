@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { NO_PROPOSAL_REASON, PROPOSAL_SUMMARY_ACTION, homeContextFor, homeModel, homeProposalStatus, homeQuickActions, homeViewActions, performHomeAction } from '../features/assistant/homeActions';
-import { AssistantHomeView } from '../features/assistant/components/AssistantHome';
+import { AssistantHomePrompts, AssistantHomeView } from '../features/assistant/components/AssistantHome';
 import { serializeSimulationStore } from '../store/persistence/serializeSimulationStore';
 import { proposalActionBlock } from '../domain/proposalCompleteness';
 import { base, resetStore, s, store } from './support/shellFixture';
@@ -73,40 +73,62 @@ assert.ok(!JSON.stringify(Object.keys(persisted)).includes('mobileSurface'));
 assert.ok(!/mobileSurface/.test(readFileSync(new URL('../store/persistence/serializeSimulationStore.ts', import.meta.url), 'utf8')));
 assert.equal(persisted.activeView, 'dashboard', 'la vista activa sí');
 
-// ── 6. Portada: saludo, estado de la propuesta, píldoras y acciones; sin emojis ni rejilla de tarjetas ───────────────────
+// ── 6. Portada: saludo, orbe estático, propuesta, tira de acciones rápidas y accesos; sin emojis ──────────────────
 const user = { name: 'Wilker Capellán', organizationName: 'Electsun' };
 const model = homeModel({ projects: [structuredClone(base)], activeProjectId: base.id, currentUser: user }, true);
 assert.equal(model.greeting, 'Hola, Wilker');
-assert.equal(model.subtitle, 'Electsun · ¿qué preparamos hoy?');
+assert.ok(!('subtitle' in model), 'sin subtítulo de organización sobre el saludo');
 assert.deepEqual([model.proposal?.name, model.proposal?.code, model.proposal?.completeness, model.gateNote], [base.client.name, base.client.projectId, 'Completa', '']);
 assert.match(model.proposal!.capacity, /^[\d.]+ kWp$/);
 const status = homeProposalStatus(incomplete);
 assert.deepEqual([status.incomplete, status.completeness], [true, 'Incompleta: falta 1 dato']);
 assert.equal(homeProposalStatus({ ...structuredClone(base), specs: { ...base.specs, panels: [] } }).capacity, '', 'sin paneles no se inventa una potencia');
 const empty = homeModel({ projects: [], activeProjectId: '', currentUser: null }, false);
-assert.deepEqual([empty.greeting, empty.subtitle, empty.proposal], ['Hola', '¿Qué preparamos hoy?', null]);
+assert.deepEqual([empty.greeting, empty.proposal], ['Hola', null]);
 assert.equal(empty.gateNote, 'Simulador y Vista previa PDF: abre una propuesta para usarlos.');
 
-const html = (m: typeof model) => renderToStaticMarkup(createElement(AssistantHomeView, { model: m, suggestions: ['Crea una propuesta'], hasProposal: !!m.proposal, onRun() {}, onOpenProposal() {}, onPick() {}, onAttach() {} }));
+// Tarjetas de acción rápida: solo icono y título corto; sin descripciones ni etiquetas decorativas.
+assert.deepEqual(homeQuickActions(open).map((action) => action.title ?? action.label), ['Nueva propuesta', 'Escanear ficha', 'Escanear precios', 'PDF de la propuesta', 'Enlace de la propuesta']);
+assert.ok(homeQuickActions(open).every((action) => !('hint' in action) && !('tag' in action)), 'sin descripción ni categoría');
+
+const html = (m: typeof model) => renderToStaticMarkup(createElement(AssistantHomeView, { model: m, onRun() {}, onOpenProposal() {} }));
 const withProposal = html(model);
-assert.ok(withProposal.includes('Hola, Wilker') && withProposal.includes('Electsun'));
+assert.ok(withProposal.includes('Hola, Wilker') && !withProposal.includes('Electsun') && !withProposal.includes('Espacio local'));
+for (const gone of ['SolarSim IA en línea', 'Listo para empezar', 'assistant-home-capsule', 'assistant-home-lede', 'Propuestas FV y BESS', 'assistant-home-card-tag', 'assistant-orb-halo', '<small'])
+  assert.ok(!withProposal.includes(gone), `sin «${gone}» en la portada`);
 assert.ok(withProposal.includes(base.client.name) && withProposal.includes(base.client.projectId!) && withProposal.includes(model.proposal!.capacity));
 assert.ok(withProposal.includes('Completa') && !withProposal.includes('aria-disabled'));
-for (const label of ['Propuestas', 'Simulador', 'Vista previa PDF', 'Cotizaciones', 'Clientes', 'Empresa', 'Catálogo', 'Ajustes', 'Nueva propuesta', 'Escanear ficha técnica', 'Escanear lista de precios', 'PDF de la propuesta', 'Enlace de la propuesta', 'Adjuntar una factura'])
+assert.ok(withProposal.includes('¿Qué preparamos <span>hoy?</span>'), 'titular a dos tonos');
+for (const label of ['Propuestas', 'Simulador', 'Vista previa PDF', 'Cotizaciones', 'Clientes', 'Empresa', 'Catálogo', 'Ajustes', 'Nueva propuesta', 'Escanear ficha técnica', 'Escanear lista de precios', 'PDF de la propuesta', 'Enlace de la propuesta'])
   assert.ok(withProposal.includes(label), label);
 const noProposal = html(empty);
-assert.ok(noProposal.includes('Ninguna propuesta abierta') && noProposal.includes('Crear desde una factura') && !noProposal.includes('Cotizaciones'));
+assert.ok(noProposal.includes('Ninguna propuesta abierta') && !noProposal.includes('IA sin configurar') && !noProposal.includes('Cotizaciones'));
 assert.equal((noProposal.match(/aria-disabled="true"/g) ?? []).length, 4, 'Simulador, Vista previa PDF, PDF y Enlace');
+assert.ok(noProposal.includes(`aria-label="PDF de la propuesta. ${NO_PROPOSAL_REASON}"`), 'la tarjeta deshabilitada dice por qué (solo en aria-label)');
+const quickHtml = noProposal.slice(noProposal.indexOf('assistant-home-quick'), noProposal.indexOf('</section>'));
+assert.equal(quickHtml.split(NO_PROPOSAL_REASON).length - 1, 2, 'el motivo no se pinta como texto visible en la tarjeta (solo aria-label)');
 assert.ok(noProposal.includes(empty.gateNote));
 assert.ok(html(homeModel({ projects: [incomplete], activeProjectId: base.id }, true)).includes('data-state="incomplete"'));
 assert.ok(!/\p{Extended_Pictographic}/u.test(withProposal + noProposal), 'sin emojis: los iconos son de lucide-react');
 assert.ok((withProposal.match(/<svg/g) ?? []).length >= 14);
-// Sin tarjetas anidadas ni rejilla de tarjetas: destinos en una tira de píldoras y acciones en filas con filetes.
-const css = readFileSync(new URL('../features/assistant/chat.css', import.meta.url), 'utf8');
-const homeCss = css.slice(css.indexOf('.assistant-home {'));
-assert.ok(!/display: grid;[^}]*grid-template-columns: repeat/.test(homeCss), 'sin rejilla de tarjetas iguales');
+
+// Sugerencias flotantes sobre el compositor.
+const prompts = (hasProposal: boolean) => renderToStaticMarkup(createElement(AssistantHomePrompts, { suggestions: ['Crea una propuesta'], hasProposal, onPick() {}, onAttach() {} }));
+assert.ok(prompts(true).includes('Adjuntar una factura') && prompts(true).includes('Crea una propuesta'));
+assert.ok(prompts(false).includes('Crear desde una factura'));
+
+// Acciones rápidas: fichas compactas que fluyen en filas (todas a la vista, sin desplazamiento horizontal ni rejilla de
+// tarjetas iguales); sin degradados de texto ni bordes gruesos; orbe completamente estático.
+const css = readFileSync(new URL('../features/assistant/agentPanels.css', import.meta.url), 'utf8');
+const homeCss = css.slice(css.indexOf('.assistant-home {'), css.indexOf('/* ── Detalles del turno'));
+assert.ok(!/grid-template-columns: repeat/.test(homeCss), 'sin rejilla de tarjetas iguales');
 assert.ok(!/background-clip: text|border-left: [3-9]px/.test(homeCss), 'sin degradados de texto ni bordes izquierdos gruesos');
-assert.match(homeCss, /\.assistant-home-actions li \+ li \{ border-top: 1px solid/);
+assert.match(homeCss, /\.assistant-home-quick \{[^}]*display: flex;[^}]*flex-wrap: wrap/);
+assert.ok(!/\.assistant-home-quick \{[^}]*overflow-x: auto/.test(homeCss), 'sin tira que esconda tarjetas fuera de la pantalla');
+assert.match(readFileSync(new URL('../features/assistant/mobileAgent.css', import.meta.url), 'utf8'), /\[data-shell='mobile'\] \.assistant-prompt-strip button \{ min-height: 44px/);
 assert.match(homeCss, /font-variant-numeric: tabular-nums/);
+const allCss = css + readFileSync(new URL('../features/assistant/mobileAgent.css', import.meta.url), 'utf8');
+assert.ok(!/assistant-orb[^{]*\{[^}]*animation/.test(allCss) && !/@keyframes assistant-orb/.test(allCss), 'orbe estático: sin animaciones');
+assert.ok(!/assistant-home-capsule|assistant-home-lede|assistant-home-card-tag|assistant-orb-halo/.test(allCss), 'sin estilos de piezas eliminadas');
 
 console.log('testAssistantHome: OK');

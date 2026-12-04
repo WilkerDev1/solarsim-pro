@@ -31,11 +31,11 @@ assert.match(app, /const shell = useShellMode\(\);\s*const chrome = shellChrome\
 assert.match(app, /data-shell=\{shell\}/);
 // Escritorio conserva su raíz; el alto dinámico (100dvh) es solo del móvil.
 assert.match(app, /mobile \? 'h-\[100dvh\] w-screen flex flex-col' : 'h-screen w-screen flex flex-row'/);
-// AssistantHome solo se importa desde el panel del asistente, y solo se pinta a pantalla completa.
+// AssistantHome solo se importa desde el panel del asistente: pantalla principal en móvil, portada compacta en el panel.
 assert.ok(!/AssistantHome/.test(app));
 const panelSource = read('../features/assistant/components/AppAssistant.tsx');
-assert.match(panelSource, /!ai\.messages\.length && fullscreen && \(\s*<AssistantHome/);
-assert.match(panelSource, /!ai\.messages\.length && !fullscreen && \(\s*<ChatSuggestions/);
+assert.match(panelSource, /!ai\.messages\.length && <AssistantHome variant=\{fullscreen \? 'screen' : 'panel'\} \/>/);
+assert.ok(!/ChatSuggestions|ChatThinking|m\.thinking/.test(panelSource), 'sin el estado vacío antiguo ni el razonamiento del modelo');
 
 // ── 2. El panel del asistente: web ≥ 1024 px idéntico a Electron; `fullscreen` solo en móvil ─────────────────────────────
 const views = ['dashboard', 'simulator', 'project-hub', 'pdf-preview', 'clients-hub', 'companies-hub', 'quotations-hub', 'quotation-editor'];
@@ -61,19 +61,20 @@ for (const view of views) {
   }
 }
 
-// ── 3. Montaje real del panel: en escritorio, las sugerencias de siempre; en móvil, la portada ───────────────────────────
+// ── 3. Montaje real del panel: en escritorio, la portada compacta del panel; en móvil, la pantalla principal ─────────────
 resetStore({ activeView: 'dashboard' });
 assistantSession().setPanelOpen(true);
 const render = (viewportWidth: number, isElectron: boolean, surface: 'chat' | 'view' = 'chat') =>
   renderToStaticMarkup(createElement(AssistantPanel, { layout: assistantPanelLayout({ view: 'dashboard', viewportWidth, shell: shellMode({ viewportWidth, isElectron }) }), surface }));
 const webDesktop = render(1280, false);
 assert.equal(webDesktop, render(1280, true), 'web a 1280 px pinta lo mismo que Electron');
-assert.ok(!webDesktop.includes('assistant-home') && !webDesktop.includes('assistant-fullscreen'), 'escritorio: sin portada móvil');
-assert.ok(webDesktop.includes('chat-empty') && webDesktop.includes('Cerrar asistente'));
+assert.ok(webDesktop.includes('data-variant="panel"') && !webDesktop.includes('assistant-fullscreen'), 'escritorio: portada compacta, sin pantalla completa');
+assert.ok(!webDesktop.includes('aria-label="Vistas"'), 'escritorio: sin accesos a vistas (ya están en la barra lateral)');
+assert.ok(webDesktop.includes('assistant-prompt-strip') && webDesktop.includes('Cerrar asistente') && webDesktop.includes('Ampliar chat'));
 assert.equal(render(800, true), render(1280, true), 'Electron estrecho: el mismo panel flotante');
 const mobile = render(390, false);
-assert.ok(mobile.includes('assistant-fullscreen') && mobile.includes('assistant-widget-fullscreen') && mobile.includes('assistant-home'));
-assert.ok(!mobile.includes('chat-empty') && !mobile.includes('Cerrar asistente') && !mobile.includes('assistant-fab'), 'móvil: sin botón flotante ni cierre');
+assert.ok(mobile.includes('assistant-fullscreen') && mobile.includes('assistant-widget-fullscreen') && mobile.includes('data-variant="screen"') && mobile.includes('aria-label="Vistas"'));
+assert.ok(!mobile.includes('Cerrar asistente') && !mobile.includes('assistant-fab'), 'móvil: sin botón flotante ni cierre');
 assert.match(mobile, /enterKeyHint="send"|enterkeyhint="send"/);
 assert.ok(!/enterkeyhint/i.test(webDesktop));
 // Con la superficie en la vista, el panel queda montado y oculto (no desmontado).

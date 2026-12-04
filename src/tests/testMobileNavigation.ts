@@ -81,17 +81,18 @@ assert.match(pdf, /className="pdf-mobile-sheet"[^\n]*data-pdf-chrome=""/);
 assert.match(pdf, /aria-expanded=\{controlsOpen\}/);
 const exporter = read('../components/pdf/export/exportProposalPdf.ts');
 assert.match(exporter, /transform: 'none'/, 'la hoja clonada para exportar no hereda la escala');
-const css = read('../index.css') + read('../features/assistant/chat.css');
+const css = read('../index.css') + read('../features/assistant/chat.css') + read('../features/assistant/agentPanels.css') + read('../features/assistant/mobileAgent.css');
 assert.match(css, /--mobile-topbar-h: 56px/);
 assert.match(css, /\[data-shell='mobile'\] \.assistant-fullscreen \{[^}]*padding-top: env\(safe-area-inset-top\);[^}]*padding-bottom: max\(env\(safe-area-inset-bottom\), var\(--kb-inset, 0px\)\)/);
 assert.match(css, /\[data-shell='mobile'\] \.assistant-fullscreen \.chat-composer textarea \{[^}]*font-size: 16px/);
 // Objetivos táctiles de 44 px como mínimo en lo que se toca en el shell móvil.
-for (const selector of ['.mobile-topbar-button', '.mobile-topbar-chat', '.mobile-topbar-context', '.mobile-drawer-list button', '.mobile-tree-toggle, .pdf-mobile-sheet-toggle', '.assistant-widget .assistant-home-views button', '.assistant-widget .assistant-home-actions button', '.assistant-widget .assistant-home-prompts button']) {
+for (const selector of ['.mobile-topbar-button', '.mobile-topbar-chat', '.mobile-topbar-context', '.mobile-drawer-list button', '.mobile-tree-toggle, .pdf-mobile-sheet-toggle', "[data-shell='mobile'] .assistant-home-views button", "[data-shell='mobile'] .assistant-home-card", "[data-shell='mobile'] .assistant-prompt-strip button", "[data-shell='mobile'] .voice-sheet-stop", "[data-shell='mobile'] .voice-sheet-close"]) {
   const rule = css.slice(css.indexOf(`\n${selector} {`)).split('}')[0];
   const size = Number(rule.match(/min-height: (\d+)px/)?.[1] ?? rule.match(/\bheight: (\d+)px/)?.[1]);
   assert.ok(size >= 44, `${selector}: ${size} px`);
 }
-assert.match(css, /\.chat-send,?\s*\n?[^{]*\{ width: 44px; height: 44px; \}|chat-msg-action \{ width: 44px; height: 44px; \}/);
+assert.match(css, /\.assistant-fullscreen \.chat-composer \.chat-send \{ width: 44px; height: 44px;/);
+assert.match(css, /\.assistant-fullscreen \.chat-msg-action \{ width: 44px; height: 44px;/);
 // Capas y foco en móvil (hallazgos B1 y menores): Ajustes y ClientOutdatedNotice quedan sobre el chat (z-50) y con left-0,
 // AppAssistant se oculta con Ajustes abierto, el cajón no roba foco a un modal recién abierto y PDFProposalView solo lee ancho en ScaledDocumentCanvas.
 const settingsModal = read('../components/settings/SettingsModal.tsx');

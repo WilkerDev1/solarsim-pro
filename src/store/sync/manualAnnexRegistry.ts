@@ -3,6 +3,8 @@
  * localStorage y NO en `solarsim_pdf_attachments`: esa base de IndexedDB sigue en su versión 1, así un instalador
  * anterior la abre sin `VersionError`. Solo claves cortas por anexo; los bytes nunca pasan por aquí.
  */
+import type { ProjectAttachmentListResult } from '../../services/projectAttachmentSyncService';
+
 export type ManualAnnexSyncState = 'pending' | 'uploading' | 'synced' | 'conflict' | 'too_large' | 'rejected' | 'missing_local' | 'reader';
 
 export interface ManualAnnexSyncEntry {
@@ -80,3 +82,68 @@ export const MANUAL_ANNEX_STATE_TEXT: Record<ManualAnnexSyncState, { label: stri
   missing_local: { label: 'Falta en este equipo', tip: 'Aún no está en el servidor; llegará cuando el equipo que lo adjuntó sincronice. Si ese archivo ya no existe, vuelve a adjuntarlo.' },
   reader: { label: 'Solo lectura', tip: 'Solo un editor puede subirlo. Este PDF aún no está en el servidor.' },
 };
+
+/** Vínculos por sesión y proyecto durante un minuto: una exportación con varios anexos pregunta una vez. Un fallo no se guarda. */
+const LINK_CACHE_MS = 60_000;
+const linkCache = new Map<string, { at: number; result: Promise<ProjectAttachmentListResult> }>();
+/** Vacía la caché en memoria de vínculos (al cerrar sesión o cambiar de cuenta, organización o servidor). */
+export function clearManualAnnexLinkCache(): void { linkCache.clear(); }
+export function cachedLinkList(key: string, load: () => Promise<ProjectAttachmentListResult>, now = Date.now()): Promise<ProjectAttachmentListResult> {
+  const hit = linkCache.get(key);
+  if (hit && now - hit.at < LINK_CACHE_MS) return hit.result;
+  const result = load().then((value) => {
+    if (value.status !== 'ok') linkCache.delete(key);
+    return value;
+  });
+  linkCache.set(key, { at: now, result });
+  return result;
+}
+
+/**
+ * Índice de anexos que ESTE equipo descargó de la cuenta (ficha del catálogo de la organización o anexo manual de otro
+ * equipo) y guardó en `PDFAttachmentStorage` para exportar sin red. Es una caché de la sesión: al cerrar sesión o cambiar de
+ * cuenta, organización o servidor se purgan esos bytes (`purgeSessionAnnexCaches`). Va aparte de los anexos que el usuario
+ * adjuntó en este equipo, que nunca entran aquí: guardar un anexo a mano (`saveAttachment`) lo saca del índice.
+ */
+export const REMOTE_ANNEX_CACHE_STORAGE_KEY = 'solarsim-remote-annex-cache-v1';
+
+export interface RemoteAnnexCacheEntry {
+  projectId: string;
+  /** Identidad de la sesión que lo descargó (`annexSessionKey`). */
+  session: string;
+  savedAt: string;
+}
+
+export interface RemoteAnnexCacheIndex {
+  record: (attachmentId: string, entry: RemoteAnnexCacheEntry) => void;
+  forget: (attachmentId: string) => void;
+  get: (attachmentId: string) => RemoteAnnexCacheEntry | undefined;
+  /** Anexos registrados, opcionalmente solo los que cumplen `filter`. */
+  ids: (filter?: (entry: RemoteAnnexCacheEntry) => boolean) => string[];
+}
+
+/** Identidad `servidor|organización|usuario` de una sesión; vacía sin usuario. */
+export const annexSessionKey = (serverUrl: string, organizationId?: string | null, userId?: string | null): string =>
+  organizationId && userId ? `${serverUrl.trim().replace(/\/+$/, '')}|${organizationId}|${userId}` : '';
+
+const isRemoteEntry = (value: unknown): value is RemoteAnnexCacheEntry => {
+  const entry = value as RemoteAnnexCacheEntry | null;
+  return !!entry && typeof entry === 'object' && typeof entry.projectId === 'string' && typeof entry.session === 'string' && typeof entry.savedAt === 'string';
+};
+
+export function createRemoteAnnexCacheIndex(storage: Pick<Storage, 'getItem' | 'setItem'> | null = typeof localStorage !== 'undefined' ? localStorage : null): RemoteAnnexCacheIndex {
+  const entries = new Map<string, RemoteAnnexCacheEntry>();
+  try {
+    const parsed = JSON.parse(storage?.getItem(REMOTE_ANNEX_CACHE_STORAGE_KEY) || '{}');
+    if (parsed && typeof parsed === 'object') for (const [id, value] of Object.entries(parsed)) if (isRemoteEntry(value)) entries.set(id, value);
+  } catch { /* clave dañada: se empieza de cero (la purga siguiente no verá esos ids; los bytes los reescribe la próxima descarga) */ }
+  const save = () => { try { storage?.setItem(REMOTE_ANNEX_CACHE_STORAGE_KEY, JSON.stringify(Object.fromEntries(entries))); } catch { /* cuota o modo privado */ } };
+  return {
+    record: (attachmentId, entry) => { entries.set(attachmentId, entry); save(); },
+    forget: (attachmentId) => { if (entries.delete(attachmentId)) save(); },
+    get: (attachmentId) => entries.get(attachmentId),
+    ids: (filter) => [...entries.entries()].filter(([, entry]) => !filter || filter(entry)).map(([id]) => id),
+  };
+}
+
+export const remoteAnnexCacheIndex = createRemoteAnnexCacheIndex();

@@ -115,8 +115,8 @@ test('«dame el PDF fusionado y el enlace de esta propuesta»: PDF real con anex
   await expect(card).toBeVisible({ timeout: 150_000 });
   await expect(card).toHaveAttribute('data-deliverables-card', 'complete');
   await expect(card.locator('[data-deliverables-pdf]')).toHaveAttribute('data-deliverables-pdf', 'ready');
-  await expect(card).toContainText('PDF fusionado listo');
-  await expect(card).toContainText('1 anexo incluido');
+  await expect(card.locator('.ai-card-title')).toHaveText('Propuesta lista');
+  await expect(card.locator('[data-deliverables-meta]')).toContainText('· 1 anexo');
   // Sin enlace: lo dice y no inventa ninguno; nada se publicó en silencio.
   await expect(card.locator('[data-deliverables-link]')).toHaveAttribute('data-deliverables-link', 'unpublished');
   await expect(card).toContainText('Sin enlace publicado');
@@ -129,7 +129,7 @@ test('«dame el PDF fusionado y el enlace de esta propuesta»: PDF real con anex
   const pdf = await PDFDocument.load(await readFile((await download.path())!));
   const pages = pdf.getPages();
   const cardText = await card.textContent();
-  const shownPages = Number(/(\d+) páginas/.exec(cardText ?? '')?.[1]);
+  const shownPages = Number(/(\d+) pág\./.exec(cardText ?? '')?.[1]);
   expect(pages.length).toBe(shownPages);
   expect(pages.length).toBeGreaterThan(ANNEX_PAGES + 3);
   const sizes = pages.map((p) => p.getSize());
@@ -179,9 +179,9 @@ test('un anexo sin archivo: el PDF se genera pero NO se marca como completo', as
   await expect(card).toBeVisible({ timeout: 150_000 });
   await expect(card).toHaveAttribute('data-deliverables-card', 'partial-annexes');
   await expect(card.locator('[data-deliverables-pdf]')).toHaveAttribute('data-deliverables-pdf', 'partial');
-  await expect(card).toContainText('(incompleto)');
+  await expect(card.locator('.ai-card-title')).toHaveText('PDF parcial');
   await expect(card.locator('[data-deliverables-missing]')).toContainText(MISSING_ANNEX.fileName);
-  await expect(card).not.toContainText('PDF fusionado listo');
+  await expect(card).not.toContainText('Propuesta lista');
   // Lo que vio el modelo: complete=false y el aviso de anexos que faltan.
   const result = backend.gemini.flatMap((c) => trailingToolResponses(c.body)).find((r) => r.name === 'get_proposal_deliverables');
   const serialized = JSON.stringify(result?.response ?? {});

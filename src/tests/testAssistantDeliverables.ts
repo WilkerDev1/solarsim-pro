@@ -107,7 +107,7 @@ connectPdfPort();
   const card = toolCardFromResponse(result) as DeliverablesCardView;
   assert.equal(card.complete, false);
   const html = renderToStaticMarkup(createElement(DeliverablesCard, { view: card }));
-  assert.match(html, /Propuesta incompleta: sin PDF ni enlace/);
+  assert.match(html, /Propuesta incompleta<[\s\S]*Sin PDF ni enlace hasta completarla/);
   assert.doesNotMatch(html, /Descargar PDF|Copiar enlace/);
 }
 
@@ -143,13 +143,18 @@ connectPdfPort();
   assert.equal(s().projects.find((p) => p.id === 'd-complete')!.updatedAt, '2026-11-01T00:00:00.000Z', 'consultar no escribe en la propuesta');
   const html = renderToStaticMarkup(createElement(DeliverablesCard, { view: toolCardFromResponse(result) as DeliverablesCardView, onDownloadPdf() {}, onSharePdf() {} }));
   assert.match(html, /data-deliverables-card="partial-annexes"/, 'tarjeta con anexos faltantes nunca se marca complete');
-  assert.match(html, /PDF generado sin 1 anexo \(incompleto\)/);
-  assert.doesNotMatch(html, /PDF fusionado listo/, 'no dice listo cuando faltan anexos');
+  assert.match(html, /PDF parcial/);
+  assert.match(html, /data-tone="warn"[^>]*><i aria-hidden="true"><\/i>Parcial/, 'chip «Parcial», nunca «Listo»');
+  assert.doesNotMatch(html, /Propuesta lista|>Listo</, 'no dice listo cuando faltan anexos');
   assert.match(html, /Descargar PDF/);
   assert.match(html, /Compartir PDF/);
-  assert.match(html, /5 páginas/);
+  assert.match(html, /5 pág\. · [\d.,]+ (KB|MB) · 1 anexo</);
   assert.match(html, /1 anexo no incluido[^<]*ficha-perdida\.pdf/);
-  assert.match(html, /Sin enlace publicado/);
+  // Sin sesión: solo el error accionable real, nunca el texto para el modelo.
+  assert.match(html, /data-deliverables-link="unpublished"/);
+  assert.match(html, /inicia sesión/i);
+  assert.doesNotMatch(html, /publish_proposal_link|no tiene un enlace publicado vigente/, 'nada del texto para el modelo');
+  assert.doesNotMatch(html, /ai-metrics|<dl/, 'sin mini-panel de métricas');
   assert.match(html, /min-h-\[44px\]/, 'botones táctiles de al menos 44 px');
   // Solo el enlace: no se vuelve a generar el PDF.
   const onlyLink = await run('get_proposal_deliverables', { proposalId: 'd-complete', include: ['link'] });

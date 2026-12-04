@@ -1,5 +1,6 @@
-// Contraste WCAG de los tokens del shell móvil (`--ms-*`, claro y oscuro, index.css) y de la conversación (`--chat-*`,
-// chat.css): texto ≥ 4.5:1, componentes de interfaz ≥ 3:1 y texto de conversación ≥ 7:1 (AAA). Lee los valores del CSS.
+// Contraste WCAG de los tokens del shell móvil (`--ms-*`, claro y oscuro, index.css) y del asistente (`--chat-*`, claro y
+// oscuro, chat.css), que son los mismos en las tres superficies (web móvil, web de escritorio y Electron): texto ≥ 4.5:1,
+// componentes de interfaz ≥ 3:1 y texto de conversación ≥ 7:1 (AAA). Lee los valores del CSS.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
@@ -42,13 +43,15 @@ const shellPairs: [string, string, number][] = [
   // Texto principal y secundario sobre cada capa tonal.
   ['--ms-text', '--ms-bg', AAA], ['--ms-text', '--ms-surface', AAA], ['--ms-text', '--ms-raised', AAA],
   ['--ms-muted', '--ms-bg', TEXT], ['--ms-muted', '--ms-surface', TEXT], ['--ms-muted', '--ms-raised', TEXT],
-  // Acción principal (verde esmeralda): el botón «Chat» activo y el destino actual del cajón.
+  // Tinta (obsidiana en claro, marfil en oscuro): botón «Chat», destino actual del cajón e interruptor.
+  ['--ms-on-ink', '--ms-ink', AAA], ['--ms-ink', '--ms-surface', AAA], ['--ms-ink', '--ms-raised', UI],
+  // Acento coral como texto y sobre su fondo suave; verde verificado, ámbar pendiente y peligro.
   ['--ms-on-accent', '--ms-accent', TEXT], ['--ms-accent-ink', '--ms-accent-soft', TEXT], ['--ms-accent', '--ms-surface', TEXT],
-  // Ámbar solar (energía) y peligro, como texto.
   ['--ms-solar', '--ms-surface', TEXT], ['--ms-solar', '--ms-solar-soft', TEXT], ['--ms-danger', '--ms-surface', TEXT],
-  // Componentes de interfaz: borde de controles, interruptor, insignia y anillo de foco.
+  ['--ms-ok', '--ms-surface', TEXT], ['--ms-warn', '--ms-surface', TEXT], ['--ms-ok', '--ms-bg', TEXT], ['--ms-warn', '--ms-bg', TEXT],
+  // Componentes de interfaz: borde de controles, punto vivo, insignia y anillo de foco.
   ['--ms-control-border', '--ms-surface', UI], ['--ms-control-border', '--ms-raised', UI], ['--ms-control-border', '--ms-bg', UI],
-  ['--ms-accent', '--ms-raised', UI], ['--ms-solar', '--ms-surface', UI],
+  ['--ms-live', '--ms-surface', UI], ['--ms-live', '--ms-bg', UI], ['--ms-accent', '--ms-raised', UI],
   ['--ms-focus', '--ms-surface', UI], ['--ms-focus', '--ms-bg', UI], ['--ms-focus', '--ms-raised', UI],
 ];
 const light = tokens(index, ':root', '--ms-bg');
@@ -61,27 +64,62 @@ assert.ok(luminance(light['--ms-bg']) > 0.8 && luminance(dark['--ms-bg']) < 0.02
 // Capas tonales: lienzo, superficie y elevado son tres tonos distintos en cada tema.
 for (const theme of [light, dark]) assert.equal(new Set([theme['--ms-bg'], theme['--ms-surface'], theme['--ms-raised']]).size, 3);
 
-// ── Conversación a pantalla completa y portada (azul marino en ambos temas) ──────────────────────────────────────────────
+// ── Asistente en las tres superficies (portada, conversación, tarjetas, modo voz): claro y oscuro ────────────────────────
 const chatCss = read('../features/assistant/chat.css');
-const chat = { ...tokens(chatCss, '.assistant-widget', '--chat-bg'), ...tokens(chatCss, '.assistant-widget', '--chat-solar') };
-check('chat', chat, [
-  // Texto de conversación: AAA sobre el fondo, el panel, lo elevado y la burbuja del usuario.
-  ['--chat-text', '--chat-bg', AAA], ['--chat-text', '--chat-panel', AAA], ['--chat-text', '--chat-raised', AAA], ['--chat-text', '--chat-user', AAA],
-  ['--chat-muted', '--chat-bg', AAA], ['--chat-muted', '--chat-panel', AAA],
-  // Avisos dentro de la conversación.
-  ['--chat-block-text', '--chat-block-bg', AAA], ['--chat-warn-text', '--chat-warn-bg', AAA], ['--chat-info-text', '--chat-info-bg', AAA],
-  // Acción principal (Enviar) y acentos de la portada como texto.
-  ['--chat-green-ink', '--chat-green', TEXT], ['--chat-green', '--chat-bg', TEXT], ['--chat-green', '--chat-panel', TEXT],
-  ['--chat-solar', '--chat-panel', TEXT], ['--chat-warn-text', '--chat-panel', TEXT],
-  // Interfaz: bordes de píldoras y controles, y el anillo de foco verde.
-  ['--chat-control-border', '--chat-bg', UI], ['--chat-control-border', '--chat-panel', UI], ['--chat-green', '--chat-raised', UI],
-]);
-// El filete decorativo entre filas no es un control: basta con que se distinga del fondo.
-assert.ok(contrast(chat['--chat-hairline'], chat['--chat-bg']) > 1.3);
-// Los estilos del shell usan los tokens, no colores sueltos: ningún hex en las reglas del cromo móvil ni de la portada.
+const assistantLight = tokens(chatCss, '.assistant-widget', '--chat-bg');
+const assistantDark = { ...assistantLight, ...tokens(chatCss, '.dark .assistant-widget', '--chat-bg') };
+const assistantPairs: [string, string, number][] = [
+  // Texto de conversación: AAA sobre el lienzo, las tarjetas, lo elevado; la burbuja del usuario con su propio texto.
+  ['--chat-text', '--chat-bg', AAA], ['--chat-text', '--chat-panel', AAA], ['--chat-text', '--chat-raised', AAA], ['--chat-user-text', '--chat-user', AAA],
+  ['--chat-muted', '--chat-bg', TEXT], ['--chat-muted', '--chat-panel', TEXT], ['--chat-muted', '--chat-raised', TEXT],
+  // Tinta: enviar, botones primarios de las tarjetas e insignias.
+  ['--chat-on-ink', '--chat-ink', AAA], ['--chat-ink', '--chat-panel', AAA],
+  // Coral como texto (marcadores, iconos) y como punto vivo, orbe y progreso.
+  ['--chat-ember-ink', '--chat-bg', TEXT], ['--chat-ember-ink', '--chat-panel', TEXT], ['--chat-solar', '--chat-panel', TEXT],
+  ['--chat-ember', '--chat-panel', UI], ['--chat-ember', '--chat-bg', UI], ['--chat-ember', '--chat-raised', UI],
+  // Verificado (esmeralda), pendiente (ámbar) y avisos.
+  ['--chat-green', '--chat-panel', TEXT], ['--chat-green', '--chat-bg', TEXT], ['--chat-green', '--chat-green-soft', TEXT], ['--chat-green-ink', '--chat-green', TEXT],
+  ['--chat-warn', '--chat-panel', UI], ['--chat-warn-text', '--chat-panel', TEXT], ['--chat-warn-text', '--chat-warn-bg', AAA],
+  ['--chat-block-text', '--chat-block-bg', AAA], ['--chat-block-text', '--chat-panel', TEXT], ['--chat-info-text', '--chat-info-bg', AAA],
+  // Interfaz: bordes de controles y tarjetas deshabilitadas.
+  ['--chat-control-border', '--chat-bg', UI], ['--chat-control-border', '--chat-panel', UI],
+  // Anillo de foco por teclado en todas las superficies (menú, tarjetas, detalle de revisión, conversación).
+  ['--chat-focus', '--chat-bg', UI], ['--chat-focus', '--chat-panel', UI], ['--chat-focus', '--chat-raised', UI],
+];
+check('asistente claro', assistantLight, assistantPairs);
+check('asistente oscuro', assistantDark, assistantPairs);
+assert.ok(luminance(assistantLight['--chat-bg']) > 0.8 && luminance(assistantDark['--chat-bg']) < 0.02, 'lienzo alabastro en claro y obsidiana en oscuro');
+// La paleta del agente coincide con la del cromo móvil: el lienzo, la superficie y la tinta son los mismos.
+for (const [chat, ms] of [['--chat-bg', '--ms-bg'], ['--chat-panel', '--ms-surface'], ['--chat-raised', '--ms-raised'], ['--chat-ink', '--ms-ink'], ['--chat-ember', '--ms-live']] as const) {
+  assert.equal(assistantLight[chat], light[ms], `claro: ${chat} = ${ms}`);
+  assert.equal(assistantDark[chat], dark[ms], `oscuro: ${chat} = ${ms}`);
+}
+// Los filetes decorativos no son controles: basta con que se distingan del fondo.
+for (const theme of [assistantLight, assistantDark]) assert.ok(contrast(theme['--chat-border'], theme['--chat-bg']) > 1.1);
+
+// Dos temas de verdad: cada color del asistente cambia en oscuro.
+for (const name of Object.keys(assistantLight)) assert.notEqual(assistantDark[name], assistantLight[name], `${name} tiene valor propio en oscuro`);
+// El azul marino de antes ya no existe en ninguna superficie.
+assert.ok(!/#121b28|#192536|#18212d/i.test(chatCss), 'sin el panel azul marino');
+// El menú del asistente nunca quita el foco visible (`outline: none`) a sus opciones.
+assert.match(chatCss, /\.assistant-menu-list button:focus-visible \{[^}]*outline: 2px solid var\(--chat-focus\); outline-offset: -2px;/);
+assert.ok(!/\.assistant-menu-list button:focus-visible \{[^}]*outline: none/.test(chatCss), 'sin outline: none en el menú');
+const mobileCss = read('../features/assistant/mobileAgent.css');
+const panelsCss = read('../features/assistant/agentPanels.css');
+assert.ok(!/--chat-[\w-]+:/.test(mobileCss + panelsCss), 'los tokens del asistente viven solo en chat.css (los mismos en todas las superficies)');
+assert.ok(!/data-shell='mobile'/.test(chatCss + panelsCss), 'el shell móvil solo cambia la presentación, en mobileAgent.css');
+
+// ── Sin colores sueltos: el cromo, el agente móvil y las animaciones solo usan tokens ─────────────────────────────────────
 const shellRules = index.slice(index.indexOf("[data-shell='mobile'] {"), index.indexOf('@media print {\n  /* La escala'));
 assert.ok(!/#[0-9a-fA-F]{3,8}\b/.test(shellRules), 'el cromo móvil solo usa tokens --ms-*');
-assert.ok(!/#[0-9a-fA-F]{3,8}\b/.test(chatCss.slice(chatCss.indexOf('.assistant-home {'))), 'la portada solo usa tokens --chat-*');
+const chatRules = chatCss.slice(chatCss.indexOf('/* ── Marco'));
+assert.ok(chatRules.length > 1000 && !/#[0-9a-fA-F]{3,8}\b/.test(chatRules), 'la conversación solo usa tokens --chat-*');
+assert.ok(!/#[0-9a-fA-F]{3,8}\b/.test(panelsCss), 'portada, tarjetas y modo voz solo usan tokens --chat-*');
+assert.ok(!/#[0-9a-fA-F]{3,8}\b/.test(mobileCss), 'la presentación móvil solo usa tokens --chat-*');
+const animations = read('../features/assistant/components/aiStateAnimations.css');
+assert.ok(!/#[0-9a-fA-F]{3,8}\b/.test(animations), 'las animaciones de estado solo usan tokens');
+assert.match(animations, /--aia-color: var\(--chat-ember/, 'el color de las animaciones sale del acento del agente');
+assert.match(animations, /@media \(prefers-reduced-motion: reduce\)/);
 // Superficies del navegador tematizadas en el shell móvil.
 for (const piece of ['::selection', 'caret-color: var(--ms-accent)', 'scrollbar-color: var(--ms-control-border)', 'outline: 2px solid var(--ms-focus)', 'color-scheme: dark', 'accent-color: var(--ms-accent)'])
   assert.ok(shellRules.includes(piece), piece);

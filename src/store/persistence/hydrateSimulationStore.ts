@@ -1,5 +1,7 @@
 import { normalizeCompanyProfiles } from './companyProfiles';
-import { changeWorkspace, dropActiveWorkspaceArchive, initializeWorkspaces } from '../sync/organizationWorkspace';
+import { changeWorkspace, dropActiveWorkspaceArchive, initializeWorkspaces, workspaceScope as scopeOfSession } from '../sync/organizationWorkspace';
+import { annexSessionKey } from '../sync/manualAnnexRegistry';
+import { purgeSessionAnnexCaches } from '../sync/remoteAnnexPurge';
 import { PRODUCTION_API_ORIGIN, pinnedApiOrigin } from '../../platform/runtime';
 import type { SimulationStore } from '../types';
 import type { LegacyProjectSpecs } from '../../types';
@@ -253,6 +255,7 @@ export function hydrateSimulationStore(state: SimulationStore | undefined, optio
     initializeWorkspaces(state);
     dropActiveWorkspaceArchive(state);
     pinWebApiOrigin(state);
+    sweepForeignAnnexCache(state);
 
     // Validación y auto-renovación silenciosa de sesión en segundo plano al iniciar la app
     if (state.syncSettings?.authToken && typeof window !== 'undefined') {
@@ -264,18 +267,35 @@ export function hydrateSimulationStore(state: SimulationStore | undefined, optio
 
 }
 
+type AnnexPurge = (options?: { previousScope?: string; keepSession?: string }) => unknown;
+
 /**
  * Web con `apiOrigin` fijado (`/runtime-config.json`): lo guardado que apunte a otro servidor pasa al fijado y suelta
- * su sesión (era de otro servidor); el espacio de trabajo cambia como al cambiar de servidor en Ajustes. Electron y una
- * web sin `apiOrigin` no cambian nada.
+ * su sesión (era de otro servidor); el espacio de trabajo cambia como al cambiar de servidor en Ajustes y se purga la
+ * caché de anexos de la cuenta anterior (bytes descargados, vínculos y vistas previas de su espacio). Electron y una web
+ * sin `apiOrigin` no cambian nada.
  */
-export function pinWebApiOrigin(state: SimulationStore): void {
-  const pinned = pinnedApiOrigin();
+export function pinWebApiOrigin(state: SimulationStore, deps: { pinned?: string | null; purge?: AnnexPurge } = {}): void {
+  const pinned = deps.pinned !== undefined ? deps.pinned : pinnedApiOrigin();
   if (!pinned || !state.syncSettings) return;
   if ((state.syncSettings.serverUrl || '').trim().replace(/\/+$/, '') === pinned) {
     state.syncSettings.serverUrl = pinned;
     return;
   }
+  const previousScope = state.workspaceScope || scopeOfSession(state.syncSettings);
   const syncSettings = { ...state.syncSettings, serverUrl: pinned, authToken: null, currentUser: null, lastSyncTimestamp: null };
   Object.assign(state, changeWorkspace(state, syncSettings), { syncSettings });
+  // Otro servidor y sin sesión: nada de lo descargado por la cuenta anterior se queda en este equipo.
+  void (deps.purge ?? purgeSessionAnnexCaches)({ previousScope });
+}
+
+/**
+ * Barrido ligero al arrancar: lo que el índice de anexos descargados tenga de una sesión que no es la activa (otra cuenta,
+ * organización o servidor, o ninguna sesión) se purga; lo de la sesión activa y los anexos propios de este equipo se
+ * conservan. Sin entradas ajenas en el índice no toca IndexedDB.
+ */
+export function sweepForeignAnnexCache(state: Pick<SimulationStore, 'syncSettings'>, purge: AnnexPurge = purgeSessionAnnexCaches): void {
+  const sync = state.syncSettings;
+  const keepSession = sync ? annexSessionKey(sync.serverUrl || '', sync.currentUser?.organizationId, sync.currentUser?.id) : '';
+  void purge(keepSession ? { keepSession } : {});
 }

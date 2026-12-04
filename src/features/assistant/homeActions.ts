@@ -25,8 +25,8 @@ export type HomeTarget =
 export interface HomeAction {
   id: HomeActionId;
   label: string;
-  /** Una línea de apoyo (solo las acciones rápidas). */
-  hint?: string;
+  /** Título corto de la tarjeta de acción rápida (sin él, `label`). */
+  title?: string;
   icon: HomeIcon;
   target: HomeTarget;
   /** Motivo por el que no se puede usar ahora; con él, la acción se muestra deshabilitada y lo dice. */
@@ -69,11 +69,11 @@ export function homeQuickActions(context: HomeContext): HomeAction[] {
     ? { disabledReason: NO_PROPOSAL_REASON }
     : context.proposalBlockedReason ? { disabledReason: context.proposalBlockedReason } : {};
   return [
-    { id: 'new-proposal', label: 'Nueva propuesta', hint: 'Cliente, consumo y equipos del catálogo', icon: 'new', target: { kind: 'modal', modal: 'new-proposal' } },
-    { id: 'scan-datasheet', label: 'Escanear ficha técnica', hint: 'Añade un equipo al catálogo desde su PDF o foto', icon: 'datasheet', target: { kind: 'modal', modal: 'datasheet' } },
-    { id: 'scan-price-list', label: 'Escanear lista de precios', hint: 'Actualiza ofertas de proveedor', icon: 'prices', target: { kind: 'modal', modal: 'price-list' } },
-    { id: 'proposal-pdf', label: 'PDF de la propuesta', hint: 'Revisa el documento y expórtalo', icon: 'pdf', target: { kind: 'view', view: 'pdf-preview' }, ...proposalOutput },
-    { id: 'proposal-link', label: 'Enlace de la propuesta', hint: 'Publica la propuesta web para el cliente', icon: 'link', target: { kind: 'modal', modal: 'share' }, ...proposalOutput },
+    { id: 'new-proposal', label: 'Nueva propuesta', icon: 'new', target: { kind: 'modal', modal: 'new-proposal' } },
+    { id: 'scan-datasheet', label: 'Escanear ficha técnica', title: 'Escanear ficha', icon: 'datasheet', target: { kind: 'modal', modal: 'datasheet' } },
+    { id: 'scan-price-list', label: 'Escanear lista de precios', title: 'Escanear precios', icon: 'prices', target: { kind: 'modal', modal: 'price-list' } },
+    { id: 'proposal-pdf', label: 'PDF de la propuesta', icon: 'pdf', target: { kind: 'view', view: 'pdf-preview' }, ...proposalOutput },
+    { id: 'proposal-link', label: 'Enlace de la propuesta', icon: 'link', target: { kind: 'modal', modal: 'share' }, ...proposalOutput },
   ];
 }
 
@@ -143,8 +143,6 @@ export function homeProposalStatus(project: ProjectSimulation): HomeProposalStat
 /** Todo lo que pinta la portada (`AssistantHomeView`). */
 export interface HomeModel {
   greeting: string;
-  /** Línea bajo el saludo: la organización, si hay sesión. */
-  subtitle: string;
   proposal: HomeProposalStatus | null;
   views: HomeAction[];
   quick: HomeAction[];
@@ -158,10 +156,8 @@ export function homeModel(state: HomeState & { currentUser?: { name?: string; or
   const views = homeViewActions(context);
   const gated = views.filter((action) => action.disabledReason).map((action) => action.label);
   const firstName = state.currentUser?.name?.trim().split(/\s+/)[0] ?? '';
-  const organization = state.currentUser?.organizationName?.trim();
   return {
     greeting: firstName ? `Hola, ${firstName}` : 'Hola',
-    subtitle: organization ? `${organization} · ¿qué preparamos hoy?` : '¿Qué preparamos hoy?',
     proposal: active ? homeProposalStatus(active) : null,
     views,
     quick: homeQuickActions(context),

@@ -237,11 +237,12 @@ reset();
   assert.match(noKey.match(/<button[^>]*aria-label="Grabar nota de voz"[^>]*>/)![0], /\sdisabled=""/);
   const recording = render({ voice: { ...voice, recording: true, seconds: 7.4 } });
   assert.doesNotMatch(recording, /aria-label="Grabar nota de voz"/);
-  assert.match(recording, /aria-label="Grabando, 7 segundos">0:07</);
-  assert.match(recording, /\/ 3:00/);
+  assert.match(recording, /aria-label="Grabando, 7 segundos de 3:00 como máximo">0:07 \/ 3:00</, 'el límite es un valor junto al reloj');
+  assert.doesNotMatch(recording, /Habla con naturalidad|nada se envía sin que lo revises|voice-sheet-hint/, 'sin instrucciones permanentes');
+  assert.match(recording, /role="region" aria-label="Modo voz" data-state="recording"/, 'grabar abre el modo voz en todas las superficies');
   assert.match(recording, /aria-label="Descartar nota de voz"/);
   assert.match(recording, /aria-label="Terminar y transcribir"/);
-  assert.match(render({ voice: { ...voice, transcribing: true } }), /Transcribiendo…/);
+  assert.match(render({ voice: { ...voice, transcribing: true } }), /Transcribiendo tu nota…/);
 }
 
 console.log('testAssistantVoiceNotes: ok');
