@@ -11,6 +11,7 @@ import { documentAssets } from "./009_document_assets.js";
 import { equipmentPriceObservations } from "./010_equipment_price_observations.js";
 import { quotations } from "./011_quotations.js";
 import { quotationLibrary } from "./012_quotation_library.js";
+import { projectAttachmentFiles } from "./013_project_attachment_files.js";
 /** Additive, recorded migrations, guarded by a cross-process transaction lock. */
 export async function migrateDatabase(pool: Pool): Promise<void> {
   const client = await pool.connect();
@@ -54,6 +55,11 @@ export async function migrateDatabase(pool: Pool): Promise<void> {
       },
       { version: 11, name: "quotations", run: quotations },
       { version: 12, name: "quotation_library", run: quotationLibrary },
+      {
+        version: 13,
+        name: "project_attachment_files",
+        run: projectAttachmentFiles,
+      },
     ]) {
       if (applied.has(migration.version)) continue;
       await migration.run(client);
