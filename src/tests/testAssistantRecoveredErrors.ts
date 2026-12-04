@@ -51,6 +51,13 @@ assert.deepEqual(run(done('c0', 'edit_proposal', { proposalId: 'p1' }), failed('
   assert.deepEqual(run(failed('c0', 'edit_proposal', pick), done('c1', 'edit_proposal', ops({ op: 'select_equipment', equipment: 'panel', catalogItemId: 'p' }))).summary?.failedTools, ['edit_proposal']);
   assert.deepEqual(run(failed('c0', 'edit_proposal', ops({ op: 'set_storage', enabled: true })), done('c1', 'edit_proposal', ops({ op: 'add_equipment', equipment: 'battery' }, { op: 'set_margin_pct', pct: 30 }))).summary?.failedTools, []);
 }
+// 3c. Revisión de Codex (#277): un lote es atómico; si el reintento solo hace una parte, el fallo sigue contando.
+{
+  const ops = (...list: Record<string, unknown>[]) => ({ proposalId: 'p1', ops: list });
+  const both = ops({ op: 'set', path: 'rates.targetCoveragePct', valueJson: '90' }, { op: 'set_storage', enabled: true });
+  assert.deepEqual(run(failed('c0', 'edit_proposal', both), done('c1', 'edit_proposal', ops({ op: 'set_storage', enabled: true }))).summary?.failedTools, ['edit_proposal'], 'solo las baterías no recuperan la cobertura');
+  assert.deepEqual(run(failed('c0', 'edit_proposal', both), done('c1', 'edit_proposal', ops({ op: 'set_storage', enabled: true }, { op: 'set', path: 'rates.targetCoveragePct', valueJson: '90' }))).summary?.failedTools, []);
+}
 // 4. Dos fallos y luego un éxito: los dos quedan recuperados.
 assert.deepEqual(recoveredToolCalls(run(failed('c0', 'edit_proposal', { proposalId: 'p1' }), failed('c1', 'edit_proposal', { proposalId: 'p1' }), done('c2', 'edit_proposal', { proposalId: 'p1' }))), ['c0', 'c1']);
 

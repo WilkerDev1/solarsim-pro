@@ -34,20 +34,37 @@ const groupsOf = (project: ProjectSimulation, list: (typeof LISTS)[number][0]) =
  * `set` de la lista entera cuya fila trae `unitPriceUSD`. Un precio que la app estima o resuelve sola (añadir un equipo sin
  * elegirlo, una oferta, el genérico) no es un precio dictado y nunca se guarda como genérico.
  */
-export function explicitCostRows(ops: readonly { op?: string; path?: string; valueJson?: string }[]): Set<string> {
-  const rows = new Set<string>();
+const LIST_OF: Readonly<Record<string, 'panels' | 'inverters' | 'batteries'>> = { panel: 'panels', inverter: 'inverters', battery: 'batteries' };
+
+/**
+ * Las filas se cuentan en el índice FINAL: el traductor aplica las operaciones en orden, así que quitar un grupo desplaza los
+ * que le siguen, volver a elegir del catálogo una fila sustituye su costo, y reescribir la lista entera o quitar las baterías
+ * empieza de cero.
+ */
+export function explicitCostRows(ops: readonly { op?: string; path?: string; valueJson?: string; equipment?: string; index?: number; enabled?: boolean }[]): Set<string> {
+  const marks: Record<'panels' | 'inverters' | 'batteries', Set<number>> = { panels: new Set(), inverters: new Set(), batteries: new Set() };
   for (const op of ops) {
+    const list = op?.equipment ? LIST_OF[op.equipment] : undefined;
+    if (op?.op === 'remove_equipment' && list && typeof op.index === 'number') {
+      const removed = op.index;
+      marks[list] = new Set([...marks[list]].filter((i) => i !== removed).map((i) => (i > removed ? i - 1 : i)));
+      continue;
+    }
+    if (op?.op === 'select_equipment' && list) { marks[list].delete(op.index ?? 0); continue; }
+    if (op?.op === 'set_storage' && op.enabled === false) { marks.batteries.clear(); continue; }
     if (op?.op !== 'set' || typeof op.path !== 'string') continue;
     const row = /^specs\.(panels|inverters|batteries)\[(\d+)\]\.unitPriceUSD$/.exec(op.path);
-    if (row) { rows.add(`${row[1]}[${Number(row[2])}]`); continue; }
+    if (row) { marks[row[1] as keyof typeof marks].add(Number(row[2])); continue; }
     const whole = /^specs\.(panels|inverters|batteries)$/.exec(op.path);
     if (!whole) continue;
+    const key = whole[1] as keyof typeof marks;
+    marks[key] = new Set();
     try {
-      const list = JSON.parse(op.valueJson ?? 'null');
-      if (Array.isArray(list)) list.forEach((group, index) => { if (typeof group?.unitPriceUSD === 'number') rows.add(`${whole[1]}[${index}]`); });
+      const value = JSON.parse(op.valueJson ?? 'null');
+      if (Array.isArray(value)) value.forEach((group, index) => { if (typeof group?.unitPriceUSD === 'number') marks[key].add(index); });
     } catch { /* un valor ilegible no escribe ningún costo */ }
   }
-  return rows;
+  return new Set(Object.entries(marks).flatMap(([key, set]) => [...set].map((index) => `${key}[${index}]`)));
 }
 
 /**

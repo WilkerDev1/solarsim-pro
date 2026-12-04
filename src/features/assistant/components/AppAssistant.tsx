@@ -302,7 +302,7 @@ function AssistantPanel({ projectId, belowToolbar, layout }: { projectId?: strin
             onPickFiles={(files) => void session.addFiles(files)}
             pickerRef={picker}
             voice={state.voiceInputEnabled !== false && voice.supported ? {
-              recording: voice.recording, transcribing: ai.transcribing, seconds: voice.seconds, maxSeconds: VOICE_NOTE_LIMITS.maxSeconds,
+              recording: voice.recording, transcribing: ai.transcribing || voice.processing, seconds: voice.seconds, maxSeconds: VOICE_NOTE_LIMITS.maxSeconds,
               disabledReason: state.geminiApiKey ? undefined : 'Configura Gemini en Ajustes de IA para usar notas de voz',
               onStart: voice.start, onStop: voice.stop, onCancel: voice.cancel,
             } : undefined}
