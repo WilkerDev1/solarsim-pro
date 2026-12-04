@@ -176,7 +176,12 @@ export interface AssistantSession {
    * Nota de voz: la transcribe con el modelo de Ajustes → IA y deja el texto en el compositor (o lo envía, con «enviar al
    * transcribir»). Un fallo queda como aviso del compositor. Resuelve con el texto, o `null` si no hubo transcripción.
    */
-  sendVoiceNote(audio: { mimeType: string; bytes: Uint8Array; seconds: number }): Promise<string | null>;
+  sendVoiceNote(audio: { mimeType: string; bytes: Uint8Array; seconds: number }, options?: { stopsAtCapture?: number }): Promise<string | null>;
+  /**
+   * Cuántas veces se pulsó Detener: el panel lo anota al terminar una grabación (`stopsAtCapture`), así un Detener mientras el
+   * audio se prepara o se transcribe impide el envío automático.
+   */
+  stopCount(): number;
   removeFile(id: string): void;
   confirmPending(actionId: string): { success: boolean; error?: string };
   rejectPending(actionId: string): void;
@@ -645,7 +650,8 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
     syncEnabled,
     // Vaciar el borrador olvida que venía de una nota de voz.
     setDraft: (draft) => { if (draft !== state.draft) set({ draft, ...(draft.trim() ? {} : { voiceDraft: false }) }); },
-    async sendVoiceNote(audio) {
+    stopCount: () => stops,
+    async sendVoiceNote(audio, options = {}) {
       syncOwner();
       if (state.transcribing) return null;
       const s = store();
@@ -656,7 +662,8 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
       if (audio.seconds < VOICE_NOTE_LIMITS.minSeconds || !audio.bytes.length) return fail('La nota de voz es demasiado corta.');
       if (audio.bytes.length > VOICE_NOTE_LIMITS.maxBytes) return fail('La nota de voz es demasiado larga: graba una más corta.');
       const myGeneration = generation;
-      const myStops = stops;
+      // Desde que se terminó de grabar (no desde que llega el audio, que tarda en decodificarse).
+      const myStops = options.stopsAtCapture ?? stops;
       set({ transcribing: true, composerError: '' });
       try {
         const client = await (deps.createClient ?? defaultCreateClient)(apiKey);

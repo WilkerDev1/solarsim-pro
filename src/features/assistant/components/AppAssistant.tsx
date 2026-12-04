@@ -131,7 +131,9 @@ function AssistantPanel({ projectId, belowToolbar, layout }: { projectId?: strin
   const ai = useSession(session);
   const picker = useRef<(() => void) | null>(null);
   const state = useSimulationStore(useShallow((s) => ({ projects: s.projects, isSettingsModalOpen: s.isSettingsModalOpen, isAIDatasheetModalOpen: s.isAIDatasheetModalOpen, isAIPriceCatalogModalOpen: s.isAIPriceCatalogModalOpen, isNewProjectModalOpen: s.isNewProjectModalOpen, activeConflict: s.activeConflict, isTrashActive: s.isTrashActive, openSettingsModal: s.openSettingsModal, geminiApiKey: s.geminiApiKey, agentActivity: s.agentActivity, pendingAgentActions: s.pendingAgentActions, voiceInputEnabled: s.voiceInputEnabled })));
-  const voice = useVoiceNote((audio) => void session.sendVoiceNote(audio));
+  // Detener mientras la nota se decodifica también cuenta: el número de Stops se anota al terminar cada grabación (a mano o
+  // por el tope de duración) y viaja con su audio.
+  const voice = useVoiceNote((audio, stopsAtCapture) => void session.sendVoiceNote(audio, { stopsAtCapture }), session.stopCount);
   const log = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const open = ai.panelOpen;

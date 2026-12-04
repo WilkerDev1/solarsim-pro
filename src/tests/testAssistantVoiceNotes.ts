@@ -166,6 +166,19 @@ reset({ voiceAutoSend: true });
   assert.equal(session.getState().draft, 'Borra todos los descuentos.', 'la transcripción queda para revisarla');
   llm.assertDone();
 }
+// Revisión de Codex (#277): Detener mientras el audio aún se decodifica (antes de llegar a la sesión) también impide el envío.
+reset({ voiceAutoSend: true });
+{
+  const llm = new ScriptedLlm([{ text: 'Quita las baterías.' }]);
+  const session = newSession(llm);
+  const captured = session.stopCount();
+  session.cancel();
+  assert.equal(await session.sendVoiceNote(audio, { stopsAtCapture: captured }), 'Quita las baterías.');
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(session.getState().messages.length, 0, 'un Stop entre terminar y recibir el audio no deja que se envíe');
+  assert.equal(session.getState().draft, 'Quita las baterías.');
+  llm.assertDone();
+}
 // Fallos legibles en el compositor, sin tocar el borrador: sin voz, modelo inexistente, sin clave, apagadas, nota vacía o enorme.
 reset();
 {
