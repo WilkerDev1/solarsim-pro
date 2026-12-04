@@ -131,7 +131,9 @@ function AssistantPanel({ projectId, belowToolbar, layout }: { projectId?: strin
   const ai = useSession(session);
   const picker = useRef<(() => void) | null>(null);
   const state = useSimulationStore(useShallow((s) => ({ projects: s.projects, isSettingsModalOpen: s.isSettingsModalOpen, isAIDatasheetModalOpen: s.isAIDatasheetModalOpen, isAIPriceCatalogModalOpen: s.isAIPriceCatalogModalOpen, isNewProjectModalOpen: s.isNewProjectModalOpen, activeConflict: s.activeConflict, isTrashActive: s.isTrashActive, openSettingsModal: s.openSettingsModal, geminiApiKey: s.geminiApiKey, agentActivity: s.agentActivity, pendingAgentActions: s.pendingAgentActions, voiceInputEnabled: s.voiceInputEnabled })));
-  const voice = useVoiceNote((audio) => void session.sendVoiceNote(audio));
+  // Detener mientras la nota se decodifica también cuenta: el número de Stops se anota al pulsar «Terminar».
+  const stopsAtCapture = useRef(0);
+  const voice = useVoiceNote((audio) => void session.sendVoiceNote(audio, { stopsAtCapture: stopsAtCapture.current }));
   const log = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const open = ai.panelOpen;
@@ -304,7 +306,7 @@ function AssistantPanel({ projectId, belowToolbar, layout }: { projectId?: strin
             voice={state.voiceInputEnabled !== false && voice.supported ? {
               recording: voice.recording, transcribing: ai.transcribing || voice.processing, seconds: voice.seconds, maxSeconds: VOICE_NOTE_LIMITS.maxSeconds,
               disabledReason: state.geminiApiKey ? undefined : 'Configura Gemini en Ajustes de IA para usar notas de voz',
-              onStart: voice.start, onStop: voice.stop, onCancel: voice.cancel,
+              onStart: voice.start, onStop: () => { stopsAtCapture.current = session.stopCount(); voice.stop(); }, onCancel: voice.cancel,
             } : undefined}
             busy={ai.busy}
             canSend={composer.canSend}
