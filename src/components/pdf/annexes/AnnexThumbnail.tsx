@@ -9,13 +9,13 @@ import { annexAssetId } from '../../../services/proposalAttachmentResolver';
 const WIDTH = 96;
 
 /** First page of an annex stored on this device, cached like equipment previews (never written into the proposal). */
-function useLocalAnnexThumbnail(attachmentId: string, enabled: boolean): string | null {
+function useLocalAnnexThumbnail(attachmentId: string, cacheStamp: string, enabled: boolean): string | null {
   const [url, setUrl] = useState<string | null>(null);
   useEffect(() => {
     if (!enabled) return;
     let disposed = false;
     let objectUrl: string | null = null;
-    void equipmentPreviewCache.load(previewCacheKey('annex', attachmentId, `thumb@${WIDTH}`), async () => {
+    void equipmentPreviewCache.load(previewCacheKey('annex', `${attachmentId}:${cacheStamp}`, `thumb@${WIDTH}`), async () => {
       const bytes = await PDFAttachmentStorage.getAttachment(attachmentId);
       if (!bytes) return null;
       const { PDFThumbnailService } = await import('../../../services/pdfThumbnailService');
@@ -26,7 +26,7 @@ function useLocalAnnexThumbnail(attachmentId: string, enabled: boolean): string 
       setUrl(objectUrl);
     });
     return () => { disposed = true; if (objectUrl) URL.revokeObjectURL(objectUrl); setUrl(null); };
-  }, [attachmentId, enabled]);
+  }, [attachmentId, cacheStamp, enabled]);
   return url;
 }
 
@@ -35,7 +35,8 @@ export function AnnexThumbnail({ doc }: { doc: AttachedPDFDocument }) {
   const assetId = annexAssetId(doc);
   const source = useMemo(() => (assetId ? { assetId, kind: 'datasheet' as const } : null), [assetId]);
   const catalog = useAssetThumbnail(source, { width: WIDTH });
-  const local = useLocalAnnexThumbnail(doc.id, !doc.thumbnailDataUrl && catalog.status !== 'ready');
+  const cacheStamp = `${doc.fileSize ?? 0}:${doc.fileName ?? ''}:${doc.pageCount ?? 0}`;
+  const local = useLocalAnnexThumbnail(doc.id, cacheStamp, !doc.thumbnailDataUrl && catalog.status !== 'ready');
   const url = catalog.url || local || doc.thumbnailDataUrl || null;
   return (
     <div className="relative w-11 h-15 rounded-lg overflow-hidden border border-emerald-500/30 bg-black/40 shrink-0 shadow-xs group-hover:border-emerald-400 transition-all flex items-center justify-center">

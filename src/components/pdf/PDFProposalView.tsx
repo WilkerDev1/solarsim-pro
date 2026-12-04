@@ -92,7 +92,7 @@ export const PDFProposalView: React.FC = () => {
         pages,
         fileName: `Propuesta_SolarSim_${sanitizedClientName}.pdf`,
         attachments: currentProj.customization?.attachedPdfs || [],
-        resolveAttachmentBytes: resolveProposalAttachmentBytes,
+        resolveAttachmentBytes: (attachment) => resolveProposalAttachmentBytes(attachment, currentProj.id),
         onMissingAttachments: confirmMissingAnnexes,
       });
     } catch (err) {
