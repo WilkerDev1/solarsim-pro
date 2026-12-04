@@ -117,10 +117,33 @@ try {
           : null,
       ]),
     );
+  // Migration 013 links manual annexes in `project_attachment_files` (write once, never deleted): a dump taken before
+  // it has no table; one taken after keeps every link. Only `document_assets` of the same organization are referenced.
+  const regclass = async (table: string) =>
+    (await pool.query("SELECT to_regclass($1) IS NOT NULL AS present", [table]))
+      .rows[0].present as boolean;
+  const annexLinks = async () =>
+    (await regclass("project_attachment_files"))
+      ? (
+          await pool.query(
+            "SELECT organization_id || '|' || project_id || '|' || attachment_id || '|' || sha256 AS link FROM project_attachment_files ORDER BY 1",
+          )
+        ).rows.map((row) => row.link as string)
+      : [];
   const before = await counts(),
     beforeContent = await fingerprint(),
-    beforeEquipment = await equipment();
+    beforeEquipment = await equipment(),
+    beforeAnnexLinks = await annexLinks();
   await migrateDatabase(pool);
+  assert.ok(
+    await regclass("project_attachment_files"),
+    "Migration 013 creates project_attachment_files",
+  );
+  assert.deepEqual(
+    await annexLinks(),
+    beforeAnnexLinks,
+    "Migrations keep every restored annex link",
+  );
   assert.deepEqual(
     await counts(),
     before,
@@ -143,13 +166,14 @@ try {
   );
   await migrateDatabase(pool);
   assert.deepEqual(await counts(), before, "Migration replay is idempotent");
+  assert.deepEqual(await annexLinks(), beforeAnnexLinks);
   assert.equal(await fingerprint(), beforeContent);
   assert.deepEqual(await equipment(), afterEquipment);
   assert.deepEqual(
     (
       await pool.query("SELECT version FROM schema_migrations ORDER BY version")
     ).rows.map((row) => row.version),
-    [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+    [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13],
   );
   assert.equal(
     Number(
@@ -162,6 +186,17 @@ try {
     0,
   );
   assert.equal(
+    Number(
+      (
+        await pool.query(
+          "SELECT count(*) FROM project_attachment_files f LEFT JOIN document_assets a ON a.organization_id=f.organization_id AND a.sha256=f.sha256 WHERE a.sha256 IS NULL",
+        )
+      ).rows[0].count,
+    ),
+    0,
+    "Every annex link resolves its PDF in its own organization",
+  );
+  assert.equal(
     (await pool.query("SELECT pg_is_in_recovery() AS recovering")).rows[0]
       .recovering,
     false,
@@ -172,8 +207,9 @@ try {
       counts: before,
       projectContentPreserved: true,
       equipmentTotalsPreserved: true,
+      annexLinks: beforeAnnexLinks.length,
       migrationReplay: "pass",
-      migrations: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+      migrations: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13],
       orphanProjects: 0,
       recovering: false,
     }),

@@ -1,0 +1,82 @@
+/**
+ * Estado de sincronización de los anexos manuales de este equipo (Alternativa A). Vive en una clave propia de
+ * localStorage y NO en `solarsim_pdf_attachments`: esa base de IndexedDB sigue en su versión 1, así un instalador
+ * anterior la abre sin `VersionError`. Solo claves cortas por anexo; los bytes nunca pasan por aquí.
+ */
+export type ManualAnnexSyncState = 'pending' | 'uploading' | 'synced' | 'conflict' | 'too_large' | 'rejected' | 'missing_local' | 'reader';
+
+export interface ManualAnnexSyncEntry {
+  status: ManualAnnexSyncState;
+  /** sha256 confirmado por el servidor (`synced`) o el que tiene allí otro equipo (`conflict`). */
+  sha256?: string;
+  updatedAt: string;
+  message?: string;
+}
+
+export interface ManualAnnexRegistry {
+  get: (key: string) => ManualAnnexSyncEntry | undefined;
+  set: (key: string, entry: ManualAnnexSyncEntry) => void;
+  remove: (key: string) => void;
+  /** Cambia cuando cambia cualquier entrada (para `useSyncExternalStore`). */
+  version: () => number;
+  subscribe: (listener: () => void) => () => void;
+}
+
+export const MANUAL_ANNEX_SYNC_STORAGE_KEY = 'solarsim-manual-annex-sync-v1';
+const MAX_ENTRIES = 5000;
+const STATES: readonly ManualAnnexSyncState[] = ['pending', 'uploading', 'synced', 'conflict', 'too_large', 'rejected', 'missing_local', 'reader'];
+
+/** Clave `serverUrl|orgId|projectId|attachmentId` (URL sin barras finales). */
+export const manualAnnexKey = (serverUrl: string, organizationId: string, projectId: string, attachmentId: string) =>
+  `${serverUrl.trim().replace(/\/+$/, '')}|${organizationId}|${projectId}|${attachmentId}`;
+
+const isEntry = (value: unknown): value is ManualAnnexSyncEntry => {
+  const entry = value as ManualAnnexSyncEntry | null;
+  return !!entry && typeof entry === 'object' && STATES.includes(entry.status) && typeof entry.updatedAt === 'string';
+};
+
+export function createManualAnnexRegistry(storage: Pick<Storage, 'getItem' | 'setItem'> | null = typeof localStorage !== 'undefined' ? localStorage : null): ManualAnnexRegistry {
+  const entries = new Map<string, ManualAnnexSyncEntry>();
+  try {
+    const parsed = JSON.parse(storage?.getItem(MANUAL_ANNEX_SYNC_STORAGE_KEY) || '{}');
+    if (parsed && typeof parsed === 'object') for (const [key, value] of Object.entries(parsed)) if (isEntry(value)) entries.set(key, value);
+  } catch { /* clave dañada: se empieza de cero, los bytes locales no dependen de ella */ }
+  const listeners = new Set<() => void>();
+  let revision = 0;
+  const save = () => {
+    // Las entradas más antiguas salen primero si se pasa del tope (vuelven a calcularse en la siguiente pasada).
+    if (entries.size > MAX_ENTRIES) {
+      const oldest = [...entries.entries()].sort((a, b) => a[1].updatedAt.localeCompare(b[1].updatedAt)).slice(0, entries.size - MAX_ENTRIES);
+      for (const [key] of oldest) entries.delete(key);
+    }
+    try { storage?.setItem(MANUAL_ANNEX_SYNC_STORAGE_KEY, JSON.stringify(Object.fromEntries(entries))); } catch { /* cuota o modo privado */ }
+    revision++;
+    listeners.forEach((listener) => listener());
+  };
+  return {
+    get: (key) => entries.get(key),
+    set: (key, entry) => {
+      const current = entries.get(key);
+      if (current && current.status === entry.status && current.sha256 === entry.sha256 && current.message === entry.message) return;
+      entries.set(key, entry);
+      save();
+    },
+    remove: (key) => { if (entries.delete(key)) save(); },
+    version: () => revision,
+    subscribe: (listener) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
+  };
+}
+
+export const manualAnnexRegistry = createManualAnnexRegistry();
+
+/** Texto corto y explicación (InfoTip) de cada estado visible. */
+export const MANUAL_ANNEX_STATE_TEXT: Record<ManualAnnexSyncState, { label: string; tip: string }> = {
+  synced: { label: 'Sincronizado', tip: 'El PDF está en el servidor: otros equipos de tu organización lo descargan al abrir o exportar la propuesta.' },
+  pending: { label: 'Pendiente', tip: 'Pendiente de comprobar o sincronizar con el servidor en la próxima sincronización.' },
+  uploading: { label: 'Subiendo…', tip: 'Subiendo el PDF al servidor. El original se conserva en este equipo.' },
+  too_large: { label: 'Solo en este equipo (> 8 MB)', tip: 'Solo en este equipo: supera 8 MB. Se fusiona al exportar aquí, pero otros equipos no lo reciben.' },
+  rejected: { label: 'No es un PDF válido', tip: 'No es un PDF válido: reemplázalo con «Volver a adjuntar».' },
+  conflict: { label: 'Conflicto de archivo', tip: 'Otro equipo ya vinculó un archivo distinto a este anexo. Quítalo y vuelve a adjuntarlo para usar este PDF.' },
+  missing_local: { label: 'Falta en este equipo', tip: 'Aún no está en el servidor; llegará cuando el equipo que lo adjuntó sincronice. Si ese archivo ya no existe, vuelve a adjuntarlo.' },
+  reader: { label: 'Solo lectura', tip: 'Solo un editor puede subirlo. Este PDF aún no está en el servidor.' },
+};

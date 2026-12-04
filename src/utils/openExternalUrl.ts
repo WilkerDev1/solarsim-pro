@@ -1,4 +1,5 @@
 import { isOpenableExternalUrl } from '../../shared/externalUrl';
+import { getElectronBridge } from '../platform/runtime';
 
 export interface ExternalUrlEnv {
   /** Puente de Electron (`window.electronAPI`): el proceso principal vuelve a comprobar y responde si lo abrió. */
@@ -10,7 +11,7 @@ export interface ExternalUrlEnv {
 }
 
 const browserEnv = (): ExternalUrlEnv => (typeof window === 'undefined' ? {} : {
-  electron: window.electronAPI,
+  electron: getElectronBridge(),
   assign: (url) => window.location.assign(url),
   openWindow: (url) => { window.open(url, '_blank', 'noopener,noreferrer'); },
 });

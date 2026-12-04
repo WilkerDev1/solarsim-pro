@@ -1,4 +1,4 @@
-import React, { useRef, useState, useMemo } from 'react';
+import React, { useRef, useState, useMemo, useLayoutEffect } from 'react';
 import { proposalActionBlock, proposalResults } from '../../domain/proposalCompleteness';
 import { ResultsPending } from '../simulator/ProposalStatusHints';
 import { flushSync } from 'react-dom';
@@ -7,7 +7,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { energyCalculationMode } from '../../../shared/applicationFeatures';
 import { effectiveFeatureSettings } from '../../features/application/featurePolicy';
 import { resolveProposalAttachmentBytes } from '../../services/proposalAttachmentResolver';
-import { exportProposalPdf } from './export/exportProposalPdf';
+import { exportProposalPdf, proposalPdfFileName } from './export/exportProposalPdf';
 import { ProposalAnnexSync } from './annexes/ProposalAnnexSync';
 import { confirmMissingAnnexes } from './annexes/confirmMissingAnnexes';
 import { PDFSectionId } from '../../constants/pdfSections';
@@ -24,7 +24,37 @@ import { hasSavingsComparison, noSavingsNote, resolveSavingsBasis } from '../../
 import { PDFSidebarControls } from './controls/PDFSidebarControls';
 import { renderProposalSection } from './ProposalDocumentPages';
 
-import { Trash2, RotateCcw } from 'lucide-react';
+import { Trash2, RotateCcw, SlidersHorizontal, ChevronUp } from 'lucide-react';
+import { useShellMode, useViewportWidth } from '../../features/shell/useShellMode';
+import { PDF_PAGE_PX, pdfCanvasScale } from '../../features/shell/shellMode';
+
+/**
+ * Lienzo del documento en el shell móvil: la hoja de 850 px se ve entera a lo ancho con una escala visual. La escala va en
+ * este contenedor, nunca en `.pdf-page`: la exportación clona cada hoja fuera del árbol (`preparePageClone`) y no la hereda.
+ * El contenedor exterior ocupa el tamaño ya escalado, para que el desplazamiento coincida con lo que se ve.
+ */
+function ScaledDocumentCanvas({ children }: { children: React.ReactNode }) {
+  const scale = pdfCanvasScale(useViewportWidth());
+  const inner = useRef<HTMLDivElement>(null);
+  const [height, setHeight] = useState(0);
+  useLayoutEffect(() => {
+    const element = inner.current;
+    if (!element) return;
+    const measure = () => setHeight(element.offsetHeight);
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  return (
+    <div className="pdf-scaled-outer shrink-0 overflow-hidden" style={{ width: PDF_PAGE_PX * scale, height: height * scale }}>
+      <div ref={inner} className="pdf-scaled-inner flex flex-col gap-8 print:gap-0" style={{ width: PDF_PAGE_PX, transform: `scale(${scale})`, transformOrigin: 'top left' }}>
+        {children}
+      </div>
+    </div>
+  );
+}
 
 export const PDFProposalView: React.FC = () => {
   const {
@@ -44,6 +74,9 @@ export const PDFProposalView: React.FC = () => {
   const companies = useSimulationStore((s) => s.companies);
 
   const isDark = sidebarTheme === 'dark';
+  // Shell móvil: la hoja se escala para caber a lo ancho y los controles pasan a una hoja inferior plegable.
+  const mobile = useShellMode() === 'mobile';
+  const [controlsOpen, setControlsOpen] = useState(false);
   const activeProjectId = useSimulationStore((s) => s.activeProjectId);
   const activeProjectFromStore = useSimulationStore((s) =>
     s.projects.find((p) => p.id === s.activeProjectId)
@@ -85,14 +118,13 @@ export const PDFProposalView: React.FC = () => {
 
     try {
       const pages = Array.from(pdfRef.current.querySelectorAll<HTMLElement>('.pdf-page'));
-      const sanitizedClientName = (project.client.name || 'Cliente').replace(/[^a-zA-Z0-9_-]/g, '_');
       // Comprobar si hay documentos externos adjuntos para fusionar (leído fresco del store)
       const currentProj = useSimulationStore.getState().projects.find((p) => p.id === project.id) || project;
       await exportProposalPdf({
         pages,
-        fileName: `Propuesta_SolarSim_${sanitizedClientName}.pdf`,
+        fileName: proposalPdfFileName(project.client.name),
         attachments: currentProj.customization?.attachedPdfs || [],
-        resolveAttachmentBytes: resolveProposalAttachmentBytes,
+        resolveAttachmentBytes: (attachment) => resolveProposalAttachmentBytes(attachment, currentProj.id),
         onMissingAttachments: confirmMissingAnnexes,
       });
     } catch (err) {
@@ -144,11 +176,7 @@ export const PDFProposalView: React.FC = () => {
     editing: { isEditMode: editing, updateDocumentCustomization, updateSpecs },
   });
 
-  return (
-    <div
-      className={`flex-1 flex h-full overflow-hidden transition-colors duration-200 bg-slate-200 dark:bg-[#0d0d10]`}
-    >
-      {/* Side Controls Toolbar */}
+  const controls = (
       <PDFSidebarControls
         isDark={isDark}
         project={project}
@@ -172,11 +200,9 @@ export const PDFProposalView: React.FC = () => {
         saveCurrentProjectAsDefaultDocumentTemplate={saveCurrentProjectAsDefaultDocumentTemplate}
         resetDefaultDocumentCustomization={resetDefaultDocumentCustomization}
       />
-
-      {/* PDF Page Canvas */}
-      <main
-        className={`flex-1 min-w-0 overflow-auto p-4 lg:p-8 flex flex-col [align-items:safe_center] gap-8 transition-colors bg-slate-300/80 dark:bg-[#0a0a0d]`}
-      >
+  );
+  const notices = (
+    <>
         {/* Banner de Propuesta en Papelera (Modo Solo Lectura) */}
         {project.isDeleted && (
           <div className="w-[850px] bg-rose-900/95 text-white px-5 py-3 rounded-2xl shadow-xl flex items-center justify-between gap-4 border border-rose-500/50 animate-in fade-in slide-in-from-top-2 sticky top-0 z-40">
@@ -216,28 +242,83 @@ export const PDFProposalView: React.FC = () => {
             {noSavingsNote(resolveSavingsBasis(project.rates))} Las páginas de retorno y flujo de caja no se incluyen.
           </p>
         )}
+    </>
+  );
+  const pending = docPages.pending && (
+    <div className="w-[850px] bg-white dark:bg-zinc-900 rounded-xl">
+      <ResultsPending completeness={results} title="Documento pendiente: las páginas con cifras se muestran al completar la propuesta" />
+    </div>
+  );
+  const pages = (
+    <div ref={pdfRef} className="flex flex-col gap-8 print:gap-0">
+      {docPages.sections.map((sectionId) => renderSection(sectionId))}
+    </div>
+  );
+  const provider = (children: React.ReactNode) => (
+    <DocumentEditorProvider
+      project={project}
+      summary={summary}
+      currentDateStr={currentDateStr}
+      company={companies.find((company) => company.id === project.companyProfileId)}
+      mode={editorMode}
+      writable={writable}
+      actions={editorActions}
+    >
+      {children}
+    </DocumentEditorProvider>
+  );
+
+  if (mobile) {
+    return (
+      <div className="pdf-mobile flex-1 flex flex-col h-full min-h-0 overflow-hidden transition-colors duration-200 bg-slate-300/80 dark:bg-[#0a0a0d]">
+        <main className="flex-1 min-w-0 min-h-0 overflow-auto p-3 flex flex-col items-center gap-4">
+          <ProposalAnnexSync project={project} />
+          {notices}
+          {provider(
+            <>
+              <DocumentEditorToolbar isEditMode={editing} setIsEditMode={setIsEditMode} readOnlyReason={readOnlyReason} />
+              <ScaledDocumentCanvas>
+                {pending}
+                {pages}
+              </ScaledDocumentCanvas>
+            </>,
+          )}
+        </main>
+        {/* Controles del documento: hoja inferior plegable, en el flujo (no tapa la barra superior ni el botón «Chat»). */}
+        <div className="pdf-mobile-sheet" data-open={controlsOpen || undefined} data-pdf-chrome="">
+          <button type="button" className="pdf-mobile-sheet-toggle" aria-expanded={controlsOpen} aria-controls="pdf-mobile-controls" onClick={() => setControlsOpen(!controlsOpen)}>
+            <SlidersHorizontal size={18} aria-hidden />
+            Secciones, diseño y exportación
+            <ChevronUp size={18} aria-hidden className="pdf-mobile-sheet-chevron" />
+          </button>
+          <div id="pdf-mobile-controls" className="pdf-mobile-sheet-body" hidden={!controlsOpen}>{controls}</div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className={`flex-1 flex h-full overflow-hidden transition-colors duration-200 bg-slate-200 dark:bg-[#0d0d10]`}
+    >
+      {/* Side Controls Toolbar */}
+      {controls}
+
+      {/* PDF Page Canvas */}
+      <main
+        className={`flex-1 min-w-0 overflow-auto p-4 lg:p-8 flex flex-col [align-items:safe_center] gap-8 transition-colors bg-slate-300/80 dark:bg-[#0a0a0d]`}
+      >
+        {notices}
 
         <ProposalAnnexSync project={project} />
 
-        <DocumentEditorProvider
-          project={project}
-          summary={summary}
-          currentDateStr={currentDateStr}
-          company={companies.find((company) => company.id === project.companyProfileId)}
-          mode={editorMode}
-          writable={writable}
-          actions={editorActions}
-        >
-          <DocumentEditorToolbar isEditMode={editing} setIsEditMode={setIsEditMode} readOnlyReason={readOnlyReason} />
-          {docPages.pending && (
-            <div className="w-[850px] bg-white dark:bg-zinc-900 rounded-xl">
-              <ResultsPending completeness={results} title="Documento pendiente: las páginas con cifras se muestran al completar la propuesta" />
-            </div>
-          )}
-          <div ref={pdfRef} className="flex flex-col gap-8 print:gap-0">
-            {docPages.sections.map((sectionId) => renderSection(sectionId))}
-          </div>
-        </DocumentEditorProvider>
+        {provider(
+          <>
+            <DocumentEditorToolbar isEditMode={editing} setIsEditMode={setIsEditMode} readOnlyReason={readOnlyReason} />
+            {pending}
+            {pages}
+          </>,
+        )}
       </main>
     </div>
   );

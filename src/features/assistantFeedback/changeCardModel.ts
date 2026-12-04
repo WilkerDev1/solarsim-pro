@@ -220,7 +220,8 @@ const HEADLINES: Record<ChangeCardStatus, { headline: string; title: string; ton
 };
 
 function summaryText(status: ChangeCardStatus, total: number, derived: number): string {
-  if (!total) return status === 'error' ? 'No se cambió nada.' : 'Sin cambios.';
+  // Una acción sin diff de propuesta que espera confirmación (publicar el enlace, guardar un escaneo) no es «sin cambios».
+  if (!total) return status === 'error' ? 'No se cambió nada.' : status === 'pending_confirmation' ? 'No se ha aplicado todavía.' : 'Sin cambios.';
   const base = plural(total, 'cambio', 'cambios');
   const extra = derived ? ` (${plural(derived, 'ajustado solo', 'ajustados solos')})` : '';
   return status === 'pending_confirmation' ? `${base}${extra}: no se ha aplicado todavía.` : `${base}${extra}`;

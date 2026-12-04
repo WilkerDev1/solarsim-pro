@@ -3,6 +3,7 @@ import { ArrowDown, ArrowUp, Check, FileText, Mic, Paperclip, Sparkles, Square, 
 import { formatVoiceTime } from '../voice/wav';
 import { pastedFiles, pasteLooksLikeFilePaths } from '../clipboardPaste';
 import { createStopLatch, composerDropEffect, composerKeyAction, leavesContainer, shouldRefocusComposer, useAutoGrow } from '../chatUi';
+import { clipboardFileReader } from '../../../platform/runtime';
 
 export interface ComposerAttachment { key: string; name: string; onRemove: () => void }
 
@@ -43,6 +44,8 @@ interface ComposerProps {
   notices?: React.ReactNode;
   /** Recibe una función que abre el selector de archivos (para acciones fuera del compositor, como «Adjuntar factura»). */
   pickerRef?: React.MutableRefObject<(() => void) | null>;
+  /** Tecla Intro del teclado virtual (el shell móvil pide «enviar»). */
+  enterKeyHint?: 'send' | 'enter';
   voice?: ComposerVoice;
 }
 
@@ -117,6 +120,7 @@ export function ChatComposer(props: ComposerProps) {
           aria-busy={props.busy || undefined}
           placeholder={props.placeholder}
           aria-describedby={hintId}
+          enterKeyHint={props.enterKeyHint}
           onChange={(e) => props.onChange(e.target.value)}
           // Pegar archivos: una captura o un archivo que el navegador entrega se adjunta; los copiados en el gestor de archivos
           // (en Linux llegan como rutas) los lee el proceso principal de Electron. Un texto normal se pega como siempre.
@@ -124,7 +128,7 @@ export function ChatComposer(props: ComposerProps) {
             if (props.attachDisabled) return;
             const pasted = pastedFiles(e.clipboardData);
             if (pasted.length) { e.preventDefault(); props.onPickFiles(pasted); return; }
-            const readClipboard = window.electronAPI?.readClipboardFiles;
+            const readClipboard = clipboardFileReader();
             if (!readClipboard || !pasteLooksLikeFilePaths(e.clipboardData)) return;
             e.preventDefault();
             void readClipboard().then((list) => {

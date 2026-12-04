@@ -1,4 +1,5 @@
 import { PDFPageShell } from '../PDFPageShell';
+import { usePdfRenderStatic } from '../PdfRenderContext';
 import { IRR_NOT_APPLICABLE_LABEL, PAYBACK_NOT_REACHED_LABEL, isIrrDefined, isPaybackReached } from '../../../../shared/returnIndicators';
 import { EditableText } from '../editor/EditableText';
 import { cleanClientName } from '../../../../shared/proposalPresentation';
@@ -38,6 +39,7 @@ export const PDFPage3ROI: React.FC<PDFPage3ROIProps> = ({
   pageNum,
   totalPages,
 }) => {
+  const isStatic = usePdfRenderStatic();
   const cf25 = summary.cashFlow25Years;
   const initialOutflowUSD = summary.contractPriceUSD ?? summary.initialOutflowUSD ?? summary.grossInvestmentUSD;
   const cumulativeChartData = [
@@ -226,7 +228,7 @@ export const PDFPage3ROI: React.FC<PDFPage3ROIProps> = ({
                   tickFormatter={(val: number) => `$${(val / 1000).toFixed(0)}k`}
                 />
                 <Tooltip formatter={(val: number) => [`$${val.toLocaleString()} USD`, 'Beneficio Acumulado']} />
-                <Bar dataKey="cumulative" radius={[2, 2, 0, 0]}>
+                <Bar isAnimationActive={!isStatic} dataKey="cumulative" radius={[2, 2, 0, 0]}>
                   {cumulativeChartData.map((entry, index) => (
                     <Cell
                       key={`cell-${index}`}

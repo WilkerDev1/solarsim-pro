@@ -1,0 +1,25 @@
+# Modo proxy: la web y la API comparten origen (/api/* → SOLARSIM_API_UPSTREAM).
+handle /runtime-config.json {
+	header Cache-Control "no-store"
+	header Content-Type "application/json; charset=utf-8"
+	respond `{"schema":1,"environment":"{$SOLARSIM_ENV}","apiOrigin":"same-origin","shareViewerOrigin":""}` 200
+}
+
+# El registro público crea organizaciones nuevas: en el borde web queda cerrado (se da de alta desde el escritorio o
+# por un ADMIN). Va antes del proxy y cubre la barra final.
+@register path /api/auth/register /api/auth/register/*
+handle @register {
+	header Cache-Control "no-store"
+	header Content-Type "application/json; charset=utf-8"
+	respond `{"error":"El registro no está disponible en la web.","code":"registration_disabled"}` 403
+}
+
+handle /api/* {
+	# La API acepta 20 MiB; el borde corta antes, con un margen para las cabeceras del multipart.
+	request_body {
+		max_size 21MB
+	}
+	reverse_proxy {$SOLARSIM_API_UPSTREAM} {
+		header_down -Server
+	}
+}

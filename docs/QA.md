@@ -68,6 +68,7 @@ Trabajos de `verify.yml` (en paralelo tras `changes`):
 - `client`: `npm ci`, `validatePackager`, `devSmoke`, `lint`, `testPrepareSecrets`, `scripts/qa/tests`, `build` y `build:electron`.
 - `client-tests (1..3/3)`: `npm test -- --shard=i/3`; cada parte instala solo la raíz.
 - `server`: `format:check`, `build`, pruebas con PostgreSQL en Docker, imagen y `containerSmoke`. Si falla, sube como artefacto (7 días) `docker ps -a`, los logs de los contenedores de prueba (datos sintéticos) y los logs de npm.
+- `web-staging`: imágenes `solarsim-api:qa-web`, `solarsim-web:qa` y `solarsim-web-tools:qa`, `caddy validate` en modos `proxy` y `none`, y `infra/tests/webStagingLocal.ts` (PostgreSQL + API + Caddy efímeros, siembra sintética, smoke y `check-ports.sh`; [runbook](SOLARSIM_WEB_STAGING_AND_CUTOVER.md#verificación-local-y-en-ci)). Si falla, sube el diagnóstico como el trabajo `server`.
 - `viewer`: pruebas y build del Worker.
 - `gates`: falla si algún trabajo falló o se canceló.
 
@@ -77,6 +78,7 @@ Reglas: un PR que solo toca Markdown o `docs/` omite builds y pruebas y `gates` 
 
 ## Ensayos fuera de `npm test`
 
+- **E2E de SolarSim Web en Chromium real** (`e2e/`, Playwright, fuera de `npm test`): `npm run test:e2e:web` compila el bundle web (`npm run build:web`; `E2E_SKIP_BUILD=1` reutiliza `dist-web/`), lo sirve con `vite preview` en loopback y ejecuta cada spec en dos proyectos: `desktop-chromium` (1440×900) y `mobile-chromium` (390×844, táctil). Toda la red de la página pasa por `e2e/helpers/mockBackend.ts`: `/runtime-config.json`, API y visor en dominios `.invalid`, Gemini como guion local (sin clave real) y fuentes vacías; producción (`solarsim.electsun.net`, `propuesta.electsun.net`) y cualquier otro host se abortan y la prueba falla. Cubre puerta y roles (ADMIN/EDITOR/LECTOR sintéticos), paridad PC/móvil y el corte 1024/1023, objetivos táctiles, cajón y teclado virtual, paridad de cálculos con el motor, navegación tipada desde el chat, PDF fusionado con anexo (verificado con pdf-lib) y enlace solo tras confirmar, y el escáner (evidencia por fila, sin precios inventados, aplicar y deshacer). Las capturas de revisión van a `/tmp/solarsim-web-e2e-screenshots/` (`E2E_SCREENSHOT_DIR` lo cambia); `test-results/` y `playwright-report/` están ignorados. Chromium: `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH`, si no el más reciente de `~/.cache/ms-playwright`, si no el de Playwright (`npx playwright install chromium`). `npm run lint:e2e` comprueba los tipos de la suite.
 - **Staging con runtime real**: `QA_CLOUDFLARED=/ruta/al/cloudflared npx tsx scripts/qa/runRuntimeStaging.ts`. Levanta PostgreSQL desechable, API HTTP real, Wrangler local (workerd y KV privados) y túneles HTTPS temporales; rechaza destinos de producción, aprovisiona usuarios sintéticos `@staging.example.invalid` (Ana ADMIN, Bruno EDITOR, Vera lector y una cuenta de otra organización) y ejecuta `scripts/qa/stagingRehearsal.ts` (CAS entre editores, rechazo del lector y de clientes sin `baseVersion`, snapshots de publicación, papelera). `Ctrl+C` limpia procesos, contenedor, KV y túneles.
 - **Aplicación completa contra ese staging**: en otra terminal `npm run dev` y abrir `/scripts/qa/fixtures/runtimeFlow.html` sobre el origen de Vite.
 - **Fixtures de componentes**: `scripts/qa/fixtures/*.html` montan vistas reales con transporte simulado (catálogo, asistente, centro empresarial, clientes, conflictos, borradores, simulador, fichas y editor del documento: `documentEditor.html`). Acreditan el comportamiento de UI, no la API.
@@ -131,6 +133,16 @@ Guion manual de F5b ([ADR 0012](adr/0012-panel-completo-del-asistente.md)); lo a
 10. **Ajustes → Agentes.** En «Asistentes de la aplicación», el selector «Cambios dentro de una propuesta (asistente general)» con su ⓘ (que menciona el modo sin confirmación de «Cambios sensibles»); cambiarlo a «Pedir confirmación» y repetir el punto 8.
 
 Los resultados de una ejecución concreta se registran en el PR o commit correspondiente, no en documentos fechados.
+
+### Shell web móvil
+
+Con `npm run dev`, abrir `/scripts/qa/fixtures/mobileShell.html` (la app real con una propuesta sintética, sin sesión ni red; `?empty` sin propuestas, `?light` en claro) y revisar, en claro y oscuro:
+
+1. A 390 × 844: entra a la portada del asistente (saludo, propuesta abierta con kWp y completitud, píldoras de vistas, acciones rápidas). Con `?empty`, «Ninguna propuesta abierta» y Simulador, Vista previa PDF, PDF y Enlace deshabilitados con su motivo.
+2. Menú: el cajón atrapa el foco, Escape lo cierra y devuelve el foco al botón; con un turno en curso, Escape no lo detiene.
+3. Abrir Vista previa PDF: la hoja se ve entera, «Secciones, diseño y exportación» despliega los controles y «Chat» sigue a la vista; al pulsarlo vuelve a la conversación con la misma propuesta y, al regresar, la misma vista.
+4. Escribir un borrador y ensanchar la ventana a 1280 px y volver a estrecharla: la interfaz de escritorio aparece completa (dock, explorador, asistente acoplado o flotante) y el borrador, la conversación, la vista y la propuesta se conservan.
+5. En un teléfono real: el teclado no tapa el compositor, el campo no amplía la página al enfocarlo (iOS) y las áreas seguras quedan libres.
 
 ### Asistente: pegar y anexar adjuntos (2.11.2)
 

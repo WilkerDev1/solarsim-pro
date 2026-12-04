@@ -12,6 +12,8 @@ import type { ProjectConflictInfo, ProjectSimulation } from '../../types';
 import { renameJournal } from '../undo/projectUndoJournal';
 import { cloudAccess, networkErrorMessage, reauthKey, sessionStatus, shouldAutoOpenReauth } from '../../features/session/cloudAccess';
 import { clientOutdatedText, getClientOutdated, isServerBlocked } from '../../services/clientVersionGate';
+import { getWebDefaultApiOrigin, pinnedApiOrigin } from '../../platform/runtime';
+import { requestManualAnnexSync } from '../sync/manualAnnexSync';
 
 let autoSyncDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -89,7 +91,7 @@ export const createSyncAuthSlice: SimulationSlice<SyncAuthSlice> = (set, get) =>
     return { success: true };
   },
   syncSettings: {
-    serverUrl: 'https://solarsim.electsun.net',
+    serverUrl: getWebDefaultApiOrigin(),
     autoSyncEnabled: true,
     lastSyncTimestamp: null,
     authToken: null,
@@ -106,7 +108,10 @@ export const createSyncAuthSlice: SimulationSlice<SyncAuthSlice> = (set, get) =>
   isSyncing: false,
   syncFeedbackMessage: null,
 
-  setSyncSettings: (settingsPartial) => {
+  setSyncSettings: (requested) => {
+    // En web con `apiOrigin` fijado por el despliegue, la sesión no se desvía a otro servidor (staging ↔ producción).
+    const pinned = pinnedApiOrigin();
+    const settingsPartial = pinned && requested.serverUrl !== undefined ? { ...requested, serverUrl: pinned } : requested;
     if (settingsPartial.serverUrl || settingsPartial.currentUser !== undefined || settingsPartial.authToken === null) bumpSessionEpoch();
     set((state) => {
       const syncSettings = { ...state.syncSettings, ...settingsPartial };
@@ -415,6 +420,9 @@ export const createSyncAuthSlice: SimulationSlice<SyncAuthSlice> = (set, get) =>
         };
       });
       // A failing download must not spin: the regular heartbeat retries it.
+      // Manual annexes (bytes + immutable link) go up after the proposals are confirmed, in the background and capped per
+      // pass: never blocks this cycle nor downloads anything.
+      if (!pullError) void requestManualAnnexSync(get);
       if (!pullError && folders.success && (get().projects.some((project) => project.syncStatus === 'pending' && !project.pendingCanonicalAck && ownsProject(project, serverUrl, currentUser.organizationId)) || (!deletionErrors && get().projectDeletionQueue.some((command) => command.scope === scope)))) get().triggerAutoSync();
       return { success: !pullError && folders.success && conflicts === 0 && deletionErrors === 0 && pendingConfirmations === 0, message };
     } catch (error) {

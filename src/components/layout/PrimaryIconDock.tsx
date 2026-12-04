@@ -22,6 +22,7 @@ import {
 import { aiMenuStackClass } from "./aiMenuStack";
 import { SessionStatusIndicator } from "../../features/session/components/SessionStatusIndicator";
 import { enforceQuotationsFeature, isQuotationsView, useQuotationsFeature } from "../../features/application/quotationsFeature";
+import { isElectron } from "../../platform/runtime";
 
 interface PrimaryIconDockProps {
   beforeNavigate?: () => void;
@@ -459,7 +460,8 @@ export const PrimaryIconDock: React.FC<PrimaryIconDockProps> = ({
         {/* Sesión expirada: indicador persistente que reabre el diálogo de reautenticación */}
         <SessionStatusIndicator />
 
-        {/* Botón de Actualizaciones */}
+        {/* Botón de Actualizaciones: solo escritorio (en web se recarga la página) */}
+        {isElectron() && (
         <button
           onClick={() => {
             beforeNavigate?.();
@@ -478,6 +480,7 @@ export const PrimaryIconDock: React.FC<PrimaryIconDockProps> = ({
             <span className="absolute top-2 right-2 w-2 h-2 rounded-full bg-emerald-400 ring-2 ring-[#1b222d] animate-pulse" />
           )}
         </button>
+        )}
 
         {/* Centro de Ajustes y Configuración */}
         <button

@@ -1,0 +1,355 @@
+/**
+ * Backend 100 % SINTÉTICO de la suite E2E web. `installMockBackend(page)` intercepta TODA la red de la página:
+ *
+ * - `/runtime-config.json` (staging sintético: API y visor en `.invalid`);
+ * - la API Hono (`API_ORIGIN/api/**`): login con cuentas ADMIN/EDITOR/LECTOR, política, perfil, carpetas, clientes,
+ *   cotizaciones, sync pull/push, catálogo y precios, anexos manuales (migración 013) y activos de documento;
+ * - el Worker del visor (`VIEWER_ORIGIN/api/share**`) y el de producción (`propuesta.electsun.net`), este último
+ *   prohibido;
+ * - Gemini (`generativelanguage.googleapis.com`): un guion local (`GeminiScript`) decide cada respuesta del modelo;
+ *   nunca hay clave real ni llamada real;
+ * - fuentes de Google: CSS vacío.
+ *
+ * Cualquier otra petición fuera de loopback se ABORTA y queda en `unexpected` (las pruebas exigen que esté vacío).
+ * Las peticiones a producción (`solarsim.electsun.net`, `propuesta.electsun.net`) se abortan y quedan en `production`.
+ */
+import type { Page, Request, Route } from '@playwright/test';
+import {
+  ACCOUNTS, API_ORIGIN, FEATURE_SETTINGS, ORG_ID, ORG_NAME, VIEWER_ORIGIN, syntheticAnnex, syntheticProposals, userJson,
+  type SyntheticAccount,
+} from './fixtures';
+import type { ProjectSimulation } from '../../src/types';
+
+const PRODUCTION_HOSTS = ['solarsim.electsun.net', 'propuesta.electsun.net'];
+const GEMINI_HOST = 'generativelanguage.googleapis.com';
+
+// ── Gemini guionizado ─────────────────────────────────────────────────────────────────────────────────────────────────
+export interface GeminiPart {
+  text?: string;
+  thought?: boolean;
+  functionCall?: { name: string; args?: Record<string, unknown>; id?: string };
+  functionResponse?: { name: string; response?: Record<string, unknown>; id?: string };
+  inlineData?: { mimeType: string; data: string };
+}
+export interface GeminiContent { role: 'user' | 'model'; parts: GeminiPart[] }
+export interface GeminiRequestBody {
+  contents: GeminiContent[];
+  systemInstruction?: { parts?: GeminiPart[] };
+  tools?: { functionDeclarations?: { name: string }[] }[];
+  generationConfig?: Record<string, unknown>;
+}
+export interface GeminiCall {
+  kind: 'stream' | 'generate';
+  model: string;
+  body: GeminiRequestBody;
+}
+/** Lo que responde el guion: partes del modelo (texto o llamadas a herramientas). */
+export type GeminiScript = (call: GeminiCall) => GeminiPart[];
+
+/** Último mensaje de texto del usuario (la pregunta del turno, sin el contexto JSON que añade la app). */
+export function lastUserText(body: GeminiRequestBody): string {
+  for (let i = body.contents.length - 1; i >= 0; i--) {
+    const content = body.contents[i];
+    if (content.role !== 'user') continue;
+    const texts = content.parts.filter((p) => typeof p.text === 'string').map((p) => p.text!);
+    if (texts.length) return texts.join('\n');
+  }
+  return '';
+}
+/** Respuestas de herramientas que la app acaba de devolver al modelo (las del final de la conversación). */
+export function trailingToolResponses(body: GeminiRequestBody): { name: string; response: Record<string, unknown> }[] {
+  const last = body.contents.at(-1);
+  if (!last || last.role !== 'user') return [];
+  return last.parts.filter((p) => p.functionResponse).map((p) => ({ name: p.functionResponse!.name, response: p.functionResponse!.response ?? {} }));
+}
+/** Todas las respuestas de herramientas del turno en curso (desde el último mensaje con texto del usuario). */
+export function turnToolResponses(body: GeminiRequestBody): { name: string; response: Record<string, unknown> }[] {
+  let start = 0;
+  body.contents.forEach((content, index) => {
+    if (content.role === 'user' && content.parts.some((p) => typeof p.text === 'string')) start = index;
+  });
+  return body.contents.slice(start).flatMap((content) => content.parts.filter((p) => p.functionResponse).map((p) => ({ name: p.functionResponse!.name, response: p.functionResponse!.response ?? {} })));
+}
+
+// ── Estado del backend ────────────────────────────────────────────────────────────────────────────────────────────────
+export interface RecordedRequest { method: string; url: string; path: string; body?: unknown }
+
+export interface MockBackend {
+  /** Peticiones de la app a la API sintética. */
+  api: RecordedRequest[];
+  /** Peticiones al Worker sintético del visor. */
+  worker: RecordedRequest[];
+  gemini: GeminiCall[];
+  /** Fuera de loopback y sin simular: abortadas. */
+  unexpected: string[];
+  /** Hacia producción: abortadas (nunca deben ocurrir). */
+  production: string[];
+  projects: Map<string, ProjectSimulation>;
+  equipment: Map<string, Record<string, unknown> & { id: string; version: number }>;
+  equipmentBatches: Record<string, unknown>[][];
+  priceBatches: { observations: Record<string, unknown>[]; voids: { id: string }[] }[];
+  /** Publicaciones del visor (KV sintético). */
+  shares: { id: string; projectId: string; createdAt: string; expiresAt: string; validityDays: number }[];
+  setGeminiScript(script: GeminiScript | undefined): void;
+  /** Mensaje de diagnóstico si hubo red inesperada. */
+  networkReport(): string;
+}
+
+export interface MockBackendOptions {
+  gemini?: GeminiScript;
+  /** Sin registro público en staging: por defecto `staging`. */
+  environment?: 'staging' | 'production';
+}
+
+const json = (route: Route, status: number, body: unknown, headers: Record<string, string> = {}) =>
+  route.fulfill({ status, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*', ...headers }, body: JSON.stringify(body) });
+
+const corsHeaders = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
+  'Access-Control-Allow-Headers': '*',
+  'Access-Control-Expose-Headers': '*',
+};
+
+function accountFor(request: Request): SyntheticAccount | undefined {
+  const auth = request.headers()['authorization'] ?? '';
+  const token = auth.replace(/^Bearer\s+/i, '');
+  return Object.values(ACCOUNTS).find((account) => account.token === token);
+}
+
+function parseBody(request: Request): any {
+  const raw = request.postData();
+  if (!raw) return undefined;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return raw;
+  }
+}
+
+const nowIso = () => new Date().toISOString();
+const randomId = (prefix: string) => `${prefix}${Math.random().toString(36).slice(2, 12)}`;
+
+export async function installMockBackend(page: Page, options: MockBackendOptions = {}): Promise<MockBackend> {
+  const annex = await syntheticAnnex();
+  let geminiScript = options.gemini;
+  const state: MockBackend = {
+    api: [], worker: [], gemini: [], unexpected: [], production: [],
+    projects: new Map((await syntheticProposals()).map((project) => [project.id, project])),
+    equipment: new Map(),
+    equipmentBatches: [], priceBatches: [], shares: [],
+    setGeminiScript(script) { geminiScript = script; },
+    networkReport() {
+      return [...state.production.map((u) => `PRODUCCIÓN: ${u}`), ...state.unexpected.map((u) => `INESPERADA: ${u}`)].join('\n');
+    },
+  };
+  // Enlaces de anexos manuales por propuesta (solo el anexo A existe; el «perdido» no tiene archivo).
+  const attachmentLinks = new Map<string, string[]>([[annex.attachment.id, [...state.projects.keys()]]]);
+
+  const handleApi = async (route: Route, request: Request, url: URL) => {
+    const method = request.method();
+    const path = url.pathname;
+    if (method === 'OPTIONS') return route.fulfill({ status: 204, headers: corsHeaders });
+    const body = parseBody(request);
+    state.api.push({ method, url: request.url(), path, body });
+
+    if (path === '/api/health') return json(route, 200, { status: 'ok', service: 'solarsim-api-e2e', version: 'e2e', database: 'sintética' });
+    if (path === '/api/auth/login' && method === 'POST') {
+      const account = Object.values(ACCOUNTS).find((item) => item.email === body?.email && item.password === body?.password);
+      if (!account) return json(route, 401, { success: false, error: 'Credenciales inválidas' });
+      return json(route, 200, { success: true, token: account.token, user: userJson(account) });
+    }
+    if (path === '/api/auth/register') return json(route, 403, { success: false, error: 'Registro deshabilitado en el entorno sintético.' });
+
+    const account = accountFor(request);
+    if (!account) return json(route, 401, { error: 'No autorizado' });
+    const writer = account.role !== 'LECTOR';
+    const denied = () => json(route, 403, { error: 'Permisos insuficientes' });
+
+    if (path === '/api/auth/me') return json(route, 200, { success: true, user: userJson(account) });
+    if (path === '/api/auth/refresh') return json(route, 200, { success: true, token: account.token, user: userJson(account) });
+    if (path === '/api/organization/features' && method === 'GET') return json(route, 200, { organizationId: ORG_ID, version: 1, settings: FEATURE_SETTINGS });
+    if (path === '/api/organization/profile' && method === 'GET')
+      return json(route, 200, { success: true, organizationId: ORG_ID, version: 1, profile: { name: ORG_NAME, rncOrId: '', phone: '000-000-0000', email: 'contacto@e2e-solarsim.invalid' } });
+    if (path === '/api/folders' && method === 'GET') return json(route, 200, { success: true, folders: [], deletedIds: [] });
+    if (path === '/api/clients' && method === 'GET') return json(route, 200, { success: true, clients: [], deletedIds: [] });
+    if (path === '/api/quotations' && method === 'GET') return json(route, 200, { success: true, quotations: [], deletedIds: [], serverTimestamp: nowIso(), localOnlyFieldsStored: [] });
+    if (path === '/api/quotation-templates' && method === 'GET') return json(route, 200, { success: true, templates: [], deletedIds: [], serverTimestamp: nowIso() });
+    if (path === '/api/quotation-signatures' && method === 'GET') return json(route, 200, { success: true, signatures: [], deletedIds: [], serverTimestamp: nowIso() });
+    if (path === '/api/tariffs' && method === 'GET') return json(route, 200, { success: true, tariffs: [] });
+    if (path === '/api/notifications' && method === 'GET') return json(route, 200, { success: true, notifications: [] });
+    if (path === '/api/users' && method === 'GET') return json(route, 200, { success: true, users: Object.values(ACCOUNTS).map(userJson) });
+
+    if (path === '/api/sync/pull' && method === 'POST') {
+      const since = Date.parse(body?.lastSyncTimestamp ?? '1970-01-01T00:00:00.000Z');
+      const projects = [...state.projects.values()].filter((project) => Date.parse(project.updatedAt) >= since);
+      return json(route, 200, { success: true, serverTimestamp: nowIso(), projects, deletedIds: [], count: projects.length });
+    }
+    if (path === '/api/sync/push' && method === 'POST') {
+      if (!writer) return denied();
+      const results = (body?.projects ?? []).map((incoming: ProjectSimulation) => {
+        const current = state.projects.get(incoming.id);
+        const version = (current?.version ?? 0) + 1;
+        const saved = { ...incoming, organizationId: ORG_ID, version, baseVersion: version, updatedAt: nowIso(), syncStatus: 'synced' } as ProjectSimulation;
+        state.projects.set(saved.id, saved);
+        return { id: saved.id, status: current ? 'updated' : 'created', version, project: saved };
+      });
+      return json(route, 200, { success: true, serverTimestamp: nowIso(), results });
+    }
+    const projectMatch = path.match(/^\/api\/projects\/([^/]+)$/);
+    if (projectMatch && method === 'GET') {
+      const project = state.projects.get(decodeURIComponent(projectMatch[1]));
+      return project ? json(route, 200, { success: true, project }) : json(route, 404, { success: false, error: 'Proyecto no encontrado' });
+    }
+
+    // Anexos manuales (migración 013) y sus bytes (activos de documento).
+    const attachmentsMatch = path.match(/^\/api\/projects\/([^/]+)\/attachments$/);
+    if (attachmentsMatch && method === 'GET') {
+      const projectId = decodeURIComponent(attachmentsMatch[1]);
+      if (!state.projects.has(projectId)) return json(route, 404, { error: 'Proyecto no encontrado' });
+      const attachments = [...attachmentLinks.entries()].filter(([, projects]) => projects.includes(projectId)).map(([attachmentId]) => ({
+        projectId, attachmentId, sha256: annex.sha256, ref: `asset:sha256:${annex.sha256}`, fileName: annex.attachment.fileName,
+        sizeBytes: annex.bytes.byteLength, pageCount: annex.attachment.pageCount, createdById: ACCOUNTS.EDITOR.id,
+        createdAt: '2026-11-30T12:00:00.000Z', inherited: false, sourceProjectId: projectId,
+      }));
+      return json(route, 200, { success: true, projectId, attachments }, { 'Cache-Control': 'private, no-store' });
+    }
+    if (/^\/api\/projects\/[^/]+\/attachments\/[^/]+$/.test(path) && method === 'PUT') return writer ? json(route, 200, { success: true }) : denied();
+    const assetFile = path.match(/^\/api\/document-assets\/([0-9a-f]{64})\/file$/);
+    if (assetFile && method === 'GET') {
+      if (assetFile[1] !== annex.sha256) return json(route, 404, { error: 'Archivo no encontrado' });
+      return route.fulfill({ status: 200, contentType: 'application/pdf', headers: { 'Access-Control-Allow-Origin': '*' }, body: Buffer.from(annex.bytes) });
+    }
+    if (/^\/api\/document-assets\/[0-9a-f]{64}$/.test(path) && method === 'GET') return json(route, 404, { error: 'Archivo no encontrado' });
+    if (path === '/api/document-assets' && method === 'POST') return writer ? json(route, 400, { error: 'Subidas deshabilitadas en el entorno sintético' }) : denied();
+
+    // Catálogo compartido de la organización.
+    if (path === '/api/equipment' && method === 'GET') return json(route, 200, { success: true, items: [...state.equipment.values()], deletedIds: [] });
+    if (path === '/api/equipment/batch' && method === 'POST') {
+      if (!writer) return denied();
+      const items = (body?.items ?? []) as (Record<string, unknown> & { id: string })[];
+      state.equipmentBatches.push(items);
+      const results = items.map((item) => {
+        const current = state.equipment.get(item.id);
+        const version = (current?.version ?? 0) + 1;
+        const saved = { ...item, organizationId: ORG_ID, version, baseVersion: version };
+        state.equipment.set(item.id, saved);
+        return { id: item.id, status: current ? 'updated' : 'created', version, item: saved };
+      });
+      return json(route, 200, { success: true, count: results.length, results });
+    }
+    const equipmentDelete = path.match(/^\/api\/equipment\/([^/]+)$/);
+    if (equipmentDelete && method === 'DELETE') {
+      if (!writer) return denied();
+      const id = decodeURIComponent(equipmentDelete[1]);
+      state.equipment.delete(id);
+      return json(route, 200, { success: true, id, deletedIds: [id] });
+    }
+    if (path === '/api/equipment-prices/generic' && method === 'GET') return json(route, 200, { success: true, prices: {} });
+    if (path === '/api/equipment-prices/batch' && method === 'POST') {
+      if (!writer) return denied();
+      const batch = { observations: body?.observations ?? [], voids: body?.voids ?? [] };
+      state.priceBatches.push(batch);
+      let seq = state.priceBatches.length * 100;
+      return json(route, 200, {
+        success: true,
+        observations: batch.observations.map((observation: Record<string, unknown>) => ({ id: observation.id, status: 'created', observation: { ...observation, seq: ++seq, observedAt: nowIso() } })),
+        voids: batch.voids.map((item: { id: string }) => ({ id: item.id, status: 'voided' })),
+      });
+    }
+    if (path.startsWith('/api/equipment-prices/')) return json(route, 200, { success: true, observations: [], prices: {} });
+    if (path === '/api/equipment-assets' || path.startsWith('/api/equipment-assets/')) return json(route, 404, { error: 'Activo no encontrado' });
+
+    state.unexpected.push(`${method} ${request.url()} (API sin simular)`);
+    return json(route, 404, { error: `Ruta sin simular en E2E: ${method} ${path}` });
+  };
+
+  const handleWorker = async (route: Route, request: Request, url: URL) => {
+    const method = request.method();
+    if (method === 'OPTIONS') return route.fulfill({ status: 204, headers: corsHeaders });
+    const body = parseBody(request);
+    state.worker.push({ method, url: request.url(), path: url.pathname, body });
+    const account = accountFor(request);
+    if (url.pathname === '/api/health') return json(route, 200, { status: 'ok', service: 'share-viewer-e2e' });
+    if (url.pathname === '/api/share' && method === 'POST') {
+      if (!account) return json(route, 401, { success: false, error: 'No autorizado' });
+      if (account.role === 'LECTOR') return json(route, 403, { success: false, error: 'Permisos insuficientes' });
+      const validityDays = Number(body?.validityDays ?? 15);
+      const id = randomId('e2e');
+      const createdAt = nowIso();
+      const expiresAt = new Date(Date.now() + validityDays * 86_400_000).toISOString();
+      state.shares.push({ id, projectId: body?.project?.id, createdAt, expiresAt, validityDays });
+      return json(route, 200, { success: true, id, shareUrl: `${VIEWER_ORIGIN}/p/${id}`, expiresAt });
+    }
+    if (url.pathname === '/api/share/history' || url.pathname === '/api/share/history-recover') {
+      if (!account) return json(route, 401, { success: false, error: 'No autorizado' });
+      return json(route, 200, {
+        success: true, cursor: null,
+        proposals: state.shares.map((share) => ({
+          id: share.id, projectId: share.projectId, organizationId: ORG_ID, createdAt: share.createdAt, expiresAt: share.expiresAt,
+          validityDays: share.validityDays, clientName: state.projects.get(share.projectId)?.client.name ?? '', createdBy: account.name,
+        })),
+      });
+    }
+    if (url.pathname === '/api/share/hydrate') return json(route, 200, { success: true, proposals: [] });
+    state.unexpected.push(`${method} ${request.url()} (Worker sin simular)`);
+    return json(route, 404, { success: false, error: 'Ruta del visor sin simular en E2E' });
+  };
+
+  const handleGemini = async (route: Route, request: Request, url: URL) => {
+    const method = request.method();
+    if (method === 'OPTIONS') return route.fulfill({ status: 204, headers: corsHeaders });
+    if (method === 'GET' && /\/models\/?$/.test(url.pathname))
+      return json(route, 200, { models: ['gemini-4-hydrogen', 'gemini-3.8-flash'].map((name) => ({ name: `models/${name}`, displayName: name, supportedGenerationMethods: ['generateContent', 'streamGenerateContent'], inputTokenLimit: 1_000_000, outputTokenLimit: 65_536 })) });
+    const match = url.pathname.match(/\/models\/([^/:]+):(streamGenerateContent|generateContent)$/);
+    if (!match || method !== 'POST') {
+      state.unexpected.push(`${method} ${request.url()} (Gemini sin simular)`);
+      return json(route, 404, { error: { code: 404, message: 'Sin simular en E2E', status: 'NOT_FOUND' } });
+    }
+    const call: GeminiCall = { kind: match[2] === 'streamGenerateContent' ? 'stream' : 'generate', model: match[1], body: parseBody(request) };
+    state.gemini.push(call);
+    if (!geminiScript) return json(route, 500, { error: { code: 500, message: 'Guion de Gemini no definido en la prueba', status: 'INTERNAL' } });
+    let parts: GeminiPart[];
+    try {
+      parts = geminiScript(call);
+    } catch (error) {
+      return json(route, 500, { error: { code: 500, message: `Guion E2E: ${error instanceof Error ? error.message : String(error)}`, status: 'INTERNAL' } });
+    }
+    const response = {
+      candidates: [{ content: { role: 'model', parts }, finishReason: 'STOP', index: 0 }],
+      usageMetadata: { promptTokenCount: 100, candidatesTokenCount: 20, totalTokenCount: 120 },
+      modelVersion: call.model,
+    };
+    if (call.kind === 'generate') return json(route, 200, response);
+    return route.fulfill({ status: 200, headers: { 'Content-Type': 'text/event-stream', 'Access-Control-Allow-Origin': '*' }, body: `data: ${JSON.stringify(response)}\r\n\r\n` });
+  };
+
+  await page.route('**/*', async (route) => {
+    const request = route.request();
+    let url: URL;
+    try {
+      url = new URL(request.url());
+    } catch {
+      return route.continue();
+    }
+    if (url.protocol === 'data:' || url.protocol === 'blob:') return route.continue();
+    const loopback = url.hostname === '127.0.0.1' || url.hostname === 'localhost';
+    if (loopback) {
+      if (url.pathname === '/runtime-config.json')
+        return json(route, 200, { schema: 1, environment: options.environment ?? 'staging', apiOrigin: API_ORIGIN, shareViewerOrigin: VIEWER_ORIGIN }, { 'Cache-Control': 'no-store' });
+      return route.continue();
+    }
+    if (PRODUCTION_HOSTS.includes(url.hostname)) {
+      state.production.push(`${request.method()} ${request.url()}`);
+      return route.abort('blockedbyclient');
+    }
+    if (url.origin === API_ORIGIN) return handleApi(route, request, url);
+    if (url.origin === VIEWER_ORIGIN) return handleWorker(route, request, url);
+    if (url.hostname === GEMINI_HOST) return handleGemini(route, request, url);
+    if (url.hostname === 'fonts.googleapis.com') return route.fulfill({ status: 200, contentType: 'text/css', body: '/* fuentes deshabilitadas en E2E */' });
+    if (url.hostname === 'fonts.gstatic.com') return route.fulfill({ status: 404, body: '' });
+    state.unexpected.push(`${request.method()} ${request.url()}`);
+    return route.abort('blockedbyclient');
+  });
+  return state;
+}

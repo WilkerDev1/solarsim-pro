@@ -323,6 +323,9 @@ export interface UISlice {
   /** Marca de la migración del encendido: 0 = no ha corrido en esta instalación. */
   appAssistantDefaultsVersion: number;
   setAppAssistantEnabled: (enabled: boolean) => void;
+  /** Shell móvil (web con menos de 1024 px): la conversación o la vista activa. No se persiste. */
+  mobileSurface: import('../features/shell/shellMode').MobileSurface;
+  setMobileSurface: (surface: import('../features/shell/shellMode').MobileSurface) => void;
   isNewProjectModalOpen: boolean;
   isUpdateModalOpen: boolean;
   isAIDatasheetModalOpen: boolean;

@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { useSimulationStore } from '../../store/useSimulationStore';
 import type { UpdateState } from '../../types';
+import { desktopUpdater } from '../../platform/runtime';
 
 /** Primera comprobación unos segundos después de abrir, para no competir con la carga inicial. */
 export const FIRST_UPDATE_CHECK_DELAY_MS = 8_000;
@@ -14,8 +15,8 @@ export const shouldAutoCheckForUpdates = (state: UpdateState): boolean =>
 /** Busca actualizaciones en segundo plano (solo en Electron) para que el aviso del panel aparezca sin abrir el modal. */
 export function useAutoUpdateCheck(): void {
   useEffect(() => {
-    const api = typeof window !== 'undefined' ? window.electronAPI : undefined;
-    if (!api || typeof api.checkForUpdates !== 'function') return undefined;
+    const api = desktopUpdater();
+    if (!api) return undefined;
     const check = () => {
       if (!shouldAutoCheckForUpdates(useSimulationStore.getState().updateInfo.state)) return;
       // El resultado llega por el canal update-status que escucha UpdateModal; un fallo solo deja el estado en «error».

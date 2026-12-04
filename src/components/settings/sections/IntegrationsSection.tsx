@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 
 import { VoiceNotesSettings } from './VoiceNotesSettings';
+import { getWebDefaultApiOrigin, pinnedApiOrigin } from '../../../platform/runtime';
 
 export const IntegrationsSection: React.FC = () => {
   const {
@@ -55,7 +56,9 @@ export const IntegrationsSection: React.FC = () => {
   const [workerTestResult, setWorkerTestResult] = useState<{ tested: boolean; success: boolean; message: string } | null>(null);
 
   // Central Server Local State
-  const [serverUrlInput, setServerUrlInput] = useState(syncSettings.serverUrl || 'https://solarsim.electsun.net');
+  // Web con `apiOrigin` fijado por el despliegue: la URL se muestra en solo lectura (no desviar sesiones de staging/producción).
+  const pinnedServerUrl = pinnedApiOrigin();
+  const [serverUrlInput, setServerUrlInput] = useState(pinnedServerUrl ?? (syncSettings.serverUrl || getWebDefaultApiOrigin()));
   const [pingState, setPingState] = useState<{ testing: boolean; result: PingResult | null }>({
     testing: false,
     result: null,
@@ -615,8 +618,11 @@ export const IntegrationsSection: React.FC = () => {
                   type="text"
                   value={serverUrlInput}
                   onChange={(e) => setServerUrlInput(e.target.value)}
+                  readOnly={!!pinnedServerUrl}
+                  aria-readonly={pinnedServerUrl ? true : undefined}
+                  aria-describedby={pinnedServerUrl ? 'pinned-server-url-hint' : undefined}
                   placeholder="https://solarsim.electsun.net"
-                  className="flex-1 px-3.5 py-2 rounded-xl text-sm border border-slate-200 dark:border-[#27272a] bg-white dark:bg-[#121214] text-slate-900 dark:text-zinc-100 font-mono"
+                  className={`flex-1 px-3.5 py-2 rounded-xl text-sm border border-slate-200 dark:border-[#27272a] font-mono ${pinnedServerUrl ? 'bg-slate-100 dark:bg-[#18181b] text-slate-600 dark:text-zinc-300 cursor-default' : 'bg-white dark:bg-[#121214] text-slate-900 dark:text-zinc-100'}`}
                 />
                 <button
                   type="button"
@@ -628,6 +634,11 @@ export const IntegrationsSection: React.FC = () => {
                   <span>Ping</span>
                 </button>
               </div>
+              {pinnedServerUrl && (
+                <p id="pinned-server-url-hint" className="mt-1.5 text-[11px] text-slate-500 dark:text-zinc-400">
+                  Fijado por esta instalación web; no se puede cambiar aquí.
+                </p>
+              )}
             </div>
 
             {/* Auto-Sync Toggle */}
