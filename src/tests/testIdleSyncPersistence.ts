@@ -17,7 +17,7 @@ const synced = { ...structuredClone(BENCHMARK_PROJECT), id: 'qa-document', organ
 const serverCopy = structuredClone({ ...synced, syncStatus: undefined, baseVersion: undefined, syncServerUrl: undefined });
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
-const original = { fetch: globalThis.fetch, pullProjects: SyncService.pullProjects, pushProjects: SyncService.pushProjects, pullEquipment: SyncService.pullEquipment, profile: CompanyService.profile, listClients: ClientSyncService.list };
+const original = { fetch: globalThis.fetch, fetchGenericPrices: SyncService.fetchGenericPrices, pullProjects: SyncService.pullProjects, pushProjects: SyncService.pushProjects, pullEquipment: SyncService.pullEquipment, profile: CompanyService.profile, listClients: ClientSyncService.list };
 const stringify = JSON.stringify;
 let persisted = 0;
 JSON.stringify = ((...args: Parameters<typeof JSON.stringify>) => {
@@ -45,6 +45,9 @@ async function run() {
     return { success: true, projects: pullReturns === 'changes' ? [structuredClone(serverCopy)] : [], deletedIds: [], serverTimestamp: new Date(clock).toISOString(), count: 0 };
   };
   SyncService.pushProjects = async () => { throw new Error('Nothing is pending'); };
+  // Precio genérico (ADR 0006): la API devuelve el mapa entero en cada latido; un mapa nuevo con el mismo contenido
+  // no debe contar como cambio.
+  SyncService.fetchGenericPrices = async () => ({ status: 'ok', prices: { [equipment.id]: { priceUSD: 120, observedAt: '2026-11-01T00:00:00.000Z', observationId: 'obs-qa-generic' } } });
   SyncService.pullEquipment = async () => { await sleep(450); return { success: true, items: [structuredClone({ ...equipment, syncServerUrl: undefined, baseVersion: undefined })], deletedIds: [] }; };
   CompanyService.profile = async () => { await sleep(450); return { success: true, organizationId: user.organizationId, version: 7, profile: { name: 'Shared QA' } }; };
   useSimulationStore.setState({
@@ -71,6 +74,8 @@ async function run() {
   assert.equal(persisted, 0, 'Un ciclo sin cambios no persiste nada');
   assert.equal(useSimulationStore.getState().syncSettings, primed.syncSettings, 'syncSettings conserva su identidad');
   assert.equal(useSimulationStore.getState().projectSyncCursor, primed.projectSyncCursor, 'El cursor conserva su identidad');
+  assert.equal(useSimulationStore.getState().genericPrices, primed.genericPrices, 'El mapa de precios genéricos conserva su identidad');
+  assert.equal(primed.genericPrices[equipment.id]?.priceUSD, 120, 'El mapa se descargó en el primer ciclo');
   assert.equal(pulls.at(-1), primed.projectSyncCursor!.serverTimestamp, 'La descarga fue incremental desde el cursor');
 
   // El servidor reenvía un documento (p. ej. eco de un envío propio): el cursor avanza con una sola escritura.
@@ -108,6 +113,7 @@ run()
   .finally(() => {
     JSON.stringify = stringify;
     globalThis.fetch = original.fetch;
+    SyncService.fetchGenericPrices = original.fetchGenericPrices;
     SyncService.pullProjects = original.pullProjects;
     SyncService.pushProjects = original.pushProjects;
     SyncService.pullEquipment = original.pullEquipment;
