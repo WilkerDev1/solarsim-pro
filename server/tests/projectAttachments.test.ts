@@ -432,6 +432,32 @@ test("linking leaves projects.version, updated_at and every downloaded document 
   );
 });
 
+test("catalog annexes are excluded from manual links and concurrent PUTs yield one 201 and one 409", async () => {
+  const projWithCatalog = proposal("annex-cat", ["att-race"]);
+  projWithCatalog.customization.attachedPdfs.push({
+    id: "att-catalog-panel-1",
+    name: "Ficha.pdf",
+    origin: "catalog",
+    enabled: true,
+    pageCount: 2,
+    sizeBytes: 1024,
+  } as any);
+  await push(admin, projWithCatalog);
+
+  const catPut = await link(admin, "annex-cat", "att-catalog-panel-1", pdfA);
+  assert.equal(catPut.status, 409);
+  assert.equal(catPut.body.code, "attachment_not_in_project");
+
+  const [r1, r2] = await Promise.all([
+    link(admin, "annex-cat", "att-race", pdfA),
+    link(editor, "annex-cat", "att-race", pdfB),
+  ]);
+  const statuses = [r1.status, r2.status].sort((a, b) => a - b);
+  assert.deepEqual(statuses, [201, 409]);
+  const conflict = r1.status === 409 ? r1 : r2;
+  assert.equal(conflict.body.code, "attachment_conflict");
+});
+
 test("migration 013 is idempotent and keeps existing links", async () => {
   const count = async () =>
     Number(

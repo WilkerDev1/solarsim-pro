@@ -18,7 +18,8 @@ import { readObjectBody } from "../request.js";
  */
 
 /** Stored text of a PDF uploaded through `POST /api/document-assets` (`JVBERi0` is base64 of `%PDF-`). */
-const PDF_PREFIX = "data:application/pdf;base64,JVBERi0";
+const PDF_MIME_PREFIX = "data:application/pdf;base64,";
+const PDF_MAGIC_B64 = "JVBERi0";
 const MAX_ID = 128;
 const MAX_FILE_NAME = 255;
 
@@ -64,12 +65,17 @@ const attachmentJson = (row: AttachmentRow, projectId = row.project_id) => ({
   sourceProjectId: row.project_id,
 });
 
-/** Ids of `customization.attachedPdfs[]` as stored in the proposal document. */
+/** Manual annex ids of `customization.attachedPdfs[]` (catalog annexes resolve via `equipment_assets`, never this table). */
 function attachedIds(attached: unknown): string[] {
   if (!Array.isArray(attached)) return [];
   const ids = new Set<string>();
   for (const item of attached)
-    if (item && typeof item === "object" && isSafeText(item.id, MAX_ID))
+    if (
+      item &&
+      typeof item === "object" &&
+      item.origin !== "catalog" &&
+      isSafeText(item.id, MAX_ID)
+    )
       ids.add(item.id);
   return [...ids];
 }
@@ -210,8 +216,15 @@ export function registerProjectAttachmentRoutes(
         });
       const asset = (
         await client.query<{ pdf: boolean }>(
-          "SELECT starts_with(content, $3) AS pdf FROM document_assets WHERE organization_id=$1 AND sha256=$2",
-          [user.organizationId, sha256, PDF_PREFIX],
+          "SELECT (lower(left(content, $3)) = $4 AND substr(content, $3 + 1, $5) = $6) AS pdf FROM document_assets WHERE organization_id=$1 AND sha256=$2",
+          [
+            user.organizationId,
+            sha256,
+            PDF_MIME_PREFIX.length,
+            PDF_MIME_PREFIX,
+            PDF_MAGIC_B64.length,
+            PDF_MAGIC_B64,
+          ],
         )
       ).rows[0];
       if (!asset)
