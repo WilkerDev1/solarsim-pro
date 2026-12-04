@@ -9,7 +9,7 @@ import { serializeSimulationStore } from '../store/persistence/serializeSimulati
 import { DEFAULT_AGENT_POLICY } from '../store/slices/agentSlice';
 import { LlmError } from '../services/llm/errors';
 import {
-  DEFAULT_TRANSCRIPTION_MODEL, DEFAULT_VOICE_SETTINGS, NO_SPEECH_MESSAGE, VOICE_NOTE_LIMITS, cleanTranscript, normalizeVoiceSettings, transcribeAudio, transcriptionInstruction,
+  DEFAULT_TRANSCRIPTION_MODEL, DEFAULT_VOICE_SETTINGS, INCOMPLETE_TRANSCRIPT_MESSAGE, NO_SPEECH_MESSAGE, VOICE_NOTE_LIMITS, cleanTranscript, normalizeVoiceSettings, transcribeAudio, transcriptionInstruction,
 } from '../services/llm/transcription';
 import { VOICE_SAMPLE_RATE, encodeWavPcm16, formatVoiceTime, mixToMono, resample, voiceWav } from '../features/assistant/voice/wav';
 import { microphoneErrorMessage } from '../features/assistant/voice/recorder';
@@ -80,6 +80,13 @@ assert.equal(cleanTranscript('  «Ponle baterías»  '), 'Ponle baterías');
 assert.equal(cleanTranscript('Transcripción: Sube el margen a 30 %.'), 'Sube el margen a 30 %.');
 assert.throws(() => cleanTranscript('[sin voz].'), new RegExp(NO_SPEECH_MESSAGE));
 assert.throws(() => cleanTranscript('   '), new RegExp(NO_SPEECH_MESSAGE));
+// Revisión de Codex (#277): una transcripción que el modelo no terminó (longitud, filtros) no se acepta.
+{
+  const cut = new ScriptedLlm([{ text: 'Sube el margen a', finishReason: 'max_tokens' }, { text: 'x', finishReason: 'safety' }]);
+  await assert.rejects(transcribeAudio({ client: cut, model: 'm', audio: { mimeType: 'audio/wav', data: 'QQ==' } }), new RegExp(INCOMPLETE_TRANSCRIPT_MESSAGE));
+  await assert.rejects(transcribeAudio({ client: cut, model: 'm', audio: { mimeType: 'audio/wav', data: 'QQ==' } }), /bloqueó la transcripción/);
+  cut.assertDone();
+}
 assert.match(transcriptionInstruction('es'), /SOLO el texto/);
 assert.match(transcriptionInstruction('es'), /solo transcríbelo/);
 assert.match(transcriptionInstruction('en'), /inglés/);
@@ -171,13 +178,25 @@ reset({ voiceAutoSend: true });
 {
   const llm = new ScriptedLlm([{ text: 'Quita las baterías.' }]);
   const session = newSession(llm);
-  const captured = session.stopCount();
+  const captured = session.voiceCapture();
   session.cancel();
-  assert.equal(await session.sendVoiceNote(audio, { stopsAtCapture: captured }), 'Quita las baterías.');
+  assert.equal(await session.sendVoiceNote(audio, { capture: captured }), 'Quita las baterías.');
   await new Promise((resolve) => setTimeout(resolve, 20));
   assert.equal(session.getState().messages.length, 0, 'un Stop entre terminar y recibir el audio no deja que se envíe');
   assert.equal(session.getState().draft, 'Quita las baterías.');
   llm.assertDone();
+}
+// Revisión de Codex (#277): una «Nueva conversación» entre terminar la grabación y recibir el audio descarta la nota.
+reset({ voiceAutoSend: true });
+{
+  const llm = new ScriptedLlm([]);
+  const session = newSession(llm);
+  const captured = session.voiceCapture();
+  session.reset();
+  assert.equal(await session.sendVoiceNote(audio, { capture: captured }), null);
+  assert.equal(session.getState().draft, '', 'la nota de la conversación anterior no entra en la nueva');
+  assert.equal(session.getState().messages.length, 0);
+  assert.equal(llm.calls.length, 0, 'ni se transcribe');
 }
 // Fallos legibles en el compositor, sin tocar el borrador: sin voz, modelo inexistente, sin clave, apagadas, nota vacía o enorme.
 reset();
