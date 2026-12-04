@@ -50,7 +50,13 @@ const documentAssets = createPersistedDocumentAssets();
 const persistStorage = createDeferredJSONStorage<ReturnType<typeof serializeSimulationStore>>(
   () => globalThis.localStorage ?? memoryStorage,
   400,
-  documentAssets
+  documentAssets,
+  {
+    // The edit stays queued and is retried (and flushed again on close); report each failure streak once.
+    onWriteError: (name, error, attempt) => {
+      if (attempt === 1) console.error(`No se pudo guardar localmente "${name}"; se reintentará.`, error);
+    },
+  }
 );
 // Images whose hash arrived after being written inline (including data saved before this format) are collapsed.
 documentAssets.setOnLearned(() => {

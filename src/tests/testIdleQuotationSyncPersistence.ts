@@ -37,13 +37,15 @@ QuotationLibrarySyncService.setTransportFactory(() => async (kind, path, init = 
   return json({ success: true, [kind]: libraryListed[kind].items, deletedIds: libraryListed[kind].deletedIds, serverTimestamp: tick() });
 });
 
-const stringify = JSON.stringify;
+// Escrituras reales del espacio de trabajo en el almacenamiento (no llamadas a JSON.stringify: la serialización es
+// incremental y no siempre pasa por él).
+const storage = globalThis.localStorage;
+const setItem = storage.setItem;
 let persisted = 0;
-JSON.stringify = ((...args: Parameters<typeof JSON.stringify>) => {
-  const value = args[0] as { state?: unknown; version?: unknown } | null;
-  if (value && typeof value === 'object' && 'state' in value && 'version' in value) persisted++;
-  return stringify(...args);
-}) as typeof JSON.stringify;
+storage.setItem = (key: string, value: string) => {
+  if (key === 'solarsim-pro-storage') persisted++;
+  return setItem.call(storage, key, value);
+};
 
 async function cycle() {
   persisted = 0;
@@ -106,7 +108,7 @@ run()
   .then(() => console.log('Un latido sin cambios de cotizaciones, plantillas ni firmas no reescribe el espacio de trabajo.'))
   .catch((error) => { console.error(error); process.exitCode = 1; })
   .finally(() => {
-    JSON.stringify = stringify;
+    storage.setItem = setItem;
     QuotationSyncService.setTransportFactory(null);
     QuotationLibrarySyncService.setTransportFactory(null);
   });

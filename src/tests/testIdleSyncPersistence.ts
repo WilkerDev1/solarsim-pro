@@ -18,13 +18,15 @@ const serverCopy = structuredClone({ ...synced, syncStatus: undefined, baseVersi
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 const original = { fetch: globalThis.fetch, fetchGenericPrices: SyncService.fetchGenericPrices, pullProjects: SyncService.pullProjects, pushProjects: SyncService.pushProjects, pullEquipment: SyncService.pullEquipment, profile: CompanyService.profile, listClients: ClientSyncService.list };
-const stringify = JSON.stringify;
+// Escrituras reales del espacio de trabajo en el almacenamiento (no llamadas a JSON.stringify: la serialización es
+// incremental y no siempre pasa por él).
+const storage = globalThis.localStorage;
+const setItem = storage.setItem;
 let persisted = 0;
-JSON.stringify = ((...args: Parameters<typeof JSON.stringify>) => {
-  const value = args[0] as { state?: unknown; version?: unknown } | null;
-  if (value && typeof value === 'object' && 'state' in value && 'version' in value) persisted++;
-  return stringify(...args);
-}) as typeof JSON.stringify;
+storage.setItem = (key: string, value: string) => {
+  if (key === 'solarsim-pro-storage') persisted++;
+  return setItem.call(storage, key, value);
+};
 
 async function run() {
   const equipment = { ...structuredClone(DEFAULT_EQUIPMENT_CATALOG[0]), organizationId: user.organizationId, syncServerUrl: serverUrl, version: 2, baseVersion: 2 };
@@ -111,7 +113,7 @@ run()
   .then(() => console.log('Un latido de sincronización sin cambios no persiste; el cursor avanza en una sola escritura.'))
   .catch((error) => { console.error(error); process.exitCode = 1; })
   .finally(() => {
-    JSON.stringify = stringify;
+    storage.setItem = setItem;
     globalThis.fetch = original.fetch;
     SyncService.fetchGenericPrices = original.fetchGenericPrices;
     SyncService.pullProjects = original.pullProjects;
