@@ -80,15 +80,20 @@ try {
   let serialized = 0;
   const stringify = JSON.stringify;
   JSON.stringify = ((...args: Parameters<typeof JSON.stringify>) => { serialized++; return stringify(...args); }) as typeof JSON.stringify;
+  // Writes of the persisted key (serialization is incremental: it may call JSON.stringify per record).
+  let written = 0;
+  const setItem = globalThis.localStorage.setItem;
+  globalThis.localStorage.setItem = (key: string, value: string) => { if (key === persisted.name) written++; return setItem.call(globalThis.localStorage, key, value); };
   try {
     useSimulationStore.setState({ sidebarTheme: first.sidebarTheme === 'dark' ? 'light' : 'dark' });
     useSimulationStore.setState({ isSyncing: true });
     useSimulationStore.setState({ isSyncing: false });
     assert.equal(serialized, 0, 'The store does not serialize inside set()');
     flushSimulationStorePersistence();
-    assert.equal(serialized, 1, 'Coalesced sets are serialized once');
+    assert.equal(written, 1, 'Coalesced sets are written once');
   } finally {
     JSON.stringify = stringify;
+    globalThis.localStorage.setItem = setItem;
   }
   assert.equal((persisted.storage!.getItem(persisted.name!) as any).state.sidebarTheme, useSimulationStore.getState().sidebarTheme);
 } finally {
