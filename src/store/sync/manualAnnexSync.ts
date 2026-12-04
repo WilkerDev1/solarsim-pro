@@ -158,10 +158,12 @@ export async function runManualAnnexSync(deps: ManualAnnexSyncDeps): Promise<Man
       if (!pdf) { mark('rejected', { message: MANUAL_ANNEX_MESSAGES.rejected }); continue; }
       const dataUrl = bytesToDataUrl(bytes, 'application/pdf');
       const sha256 = assetRefHash(await assetRefFor(dataUrl));
+      if (!isCurrent()) return report;
       if (link) {
         if (link.sha256 === sha256) mark('synced', { sha256 }); else mark('conflict', { sha256: link.sha256, message: MANUAL_ANNEX_MESSAGES.conflict });
         continue;
       }
+      if (!isCurrent()) return report;
       mark('uploading');
       try {
         await deps.upload(dataUrl);

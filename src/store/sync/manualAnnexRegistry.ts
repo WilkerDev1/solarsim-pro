@@ -72,11 +72,11 @@ export const manualAnnexRegistry = createManualAnnexRegistry();
 /** Texto corto y explicación (InfoTip) de cada estado visible. */
 export const MANUAL_ANNEX_STATE_TEXT: Record<ManualAnnexSyncState, { label: string; tip: string }> = {
   synced: { label: 'Sincronizado', tip: 'El PDF está en el servidor: otros equipos de tu organización lo descargan al abrir o exportar la propuesta.' },
-  pending: { label: 'Pendiente', tip: 'Se subirá al servidor en la próxima sincronización. El PDF sigue guardado en este equipo.' },
+  pending: { label: 'Pendiente', tip: 'Pendiente de comprobar o sincronizar con el servidor en la próxima sincronización.' },
   uploading: { label: 'Subiendo…', tip: 'Subiendo el PDF al servidor. El original se conserva en este equipo.' },
   too_large: { label: 'Solo en este equipo (> 8 MB)', tip: 'Solo en este equipo: supera 8 MB. Se fusiona al exportar aquí, pero otros equipos no lo reciben.' },
   rejected: { label: 'No es un PDF válido', tip: 'No es un PDF válido: reemplázalo con «Volver a adjuntar».' },
   conflict: { label: 'Conflicto de archivo', tip: 'Otro equipo ya vinculó un archivo distinto a este anexo. Quítalo y vuelve a adjuntarlo para usar este PDF.' },
-  missing_local: { label: 'Falta en este equipo', tip: 'No recuperable automáticamente: vuelve a adjuntar el PDF.' },
+  missing_local: { label: 'Falta en este equipo', tip: 'Aún no está en el servidor; llegará cuando el equipo que lo adjuntó sincronice. Si ese archivo ya no existe, vuelve a adjuntarlo.' },
   reader: { label: 'Solo lectura', tip: 'Solo un editor puede subirlo. Este PDF aún no está en el servidor.' },
 };

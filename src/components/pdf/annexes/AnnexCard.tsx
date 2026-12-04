@@ -48,7 +48,7 @@ const STATE_TONE: Record<ManualAnnexSyncState, string> = {
 function AnnexSyncBadge({ id, title, state, onReattach, onRetry }: { id: string; title: string; state: ManualAnnexSyncEntry; onReattach?: (id: string) => void; onRetry?: (id: string) => void }) {
   const text = MANUAL_ANNEX_STATE_TEXT[state.status];
   const canReattach = !!onReattach && (state.status === 'missing_local' || state.status === 'rejected');
-  const canRetry = !!onRetry && (state.status === 'pending' || state.status === 'conflict');
+  const canRetry = !!onRetry && state.status === 'pending';
   return (
     <span className="inline-flex items-center gap-1" data-annex-sync={state.status}>
       <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded border ${STATE_TONE[state.status]}`}>{text.label}</span>
