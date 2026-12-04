@@ -1,0 +1,64 @@
+# Borde web de SolarSim (bundle estático + proxy opcional de la API). Runbook: docs/SOLARSIM_WEB_STAGING_AND_CUTOVER.md
+# Variables (fijadas en la imagen y sobrescritas por la composición):
+#   SOLARSIM_ENV          staging | production       → snippets/env-<valor>.caddy (CSP, HSTS)
+#   SOLARSIM_API_MODE     proxy | none               → snippets/api-<valor>.caddy
+#   SOLARSIM_API_UPSTREAM host:puerto de la API (solo proxy)
+#   SOLARSIM_API_ORIGIN   origen https de la API que anuncia /runtime-config.json en modo none (o "none")
+{
+	admin off
+	auto_https off
+	persist_config off
+	# Sin almacenamiento en disco: la raíz es de solo lectura y XDG_* apunta a un tmpfs propio.
+	log {
+		output stdout
+		format console
+		level WARN
+	}
+}
+
+:8080 {
+	encode zstd gzip
+
+	import snippets/env-{$SOLARSIM_ENV}.caddy
+
+	# Cabeceras comunes. `defer` las aplica también a lo que llega del proxy y quita `Server` de toda respuesta.
+	header {
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), microphone=(self), geolocation=(), payment=(), usb=(), serial=(), bluetooth=(), interest-cohort=()"
+		Cross-Origin-Opener-Policy "same-origin"
+		-Server
+		defer
+	}
+
+	handle /healthz {
+		header Cache-Control "no-store"
+		respond "ok" 200
+	}
+
+	import snippets/api-{$SOLARSIM_API_MODE}.caddy
+
+	# Assets con hash: caché inmutable; un asset que no existe es 404 en texto, nunca el SPA.
+	handle /assets/* {
+		root * /srv/solarsim-web
+		@asset file
+		handle @asset {
+			header Cache-Control "public, max-age=31536000, immutable"
+			file_server
+		}
+		handle {
+			header Cache-Control "no-store"
+			header Content-Type "text/plain; charset=utf-8"
+			respond "Not Found" 404
+		}
+	}
+
+	# Resto: archivo estático si existe o el SPA (index.html), siempre revalidado.
+	handle {
+		root * /srv/solarsim-web
+		header Cache-Control "no-cache"
+		try_files {path} /index.html
+		file_server
+	}
+}

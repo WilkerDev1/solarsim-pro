@@ -1,0 +1,120 @@
+# Staging SINTÉTICO de la web: web (Caddy) + API + PostgreSQL efímero en una red interna propia.
+# Nunca usa datos, secretos ni dominios de producción. Runbook: docs/SOLARSIM_WEB_STAGING_AND_CUTOVER.md
+#
+#   docker compose -p solarsim-web-stg --env-file .env.staging -f docker-compose.staging.yml up -d --wait
+#   docker compose -p solarsim-web-stg --env-file .env.staging -f docker-compose.staging.yml --profile seed run --rm tools
+#   docker compose ... --profile tunnel up -d cloudflared        (solo en el CT de staging, con su propio túnel)
+#
+# Sin `container_name` ni nombres de red fijos: cada proyecto (-p) queda aislado, y la prueba de CI usa uno efímero.
+services:
+  solarsim-db-staging:
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    image: postgres:16-alpine
+    # Usuario postgres de la imagen alpine: sin chown ni cambio de usuario en el arranque (cap_drop ALL).
+    user: "70:70"
+    read_only: true
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: solarsim_staging
+      POSTGRES_DB: solarsim_staging
+      POSTGRES_PASSWORD: ${STAGING_DB_PASSWORD:?Genera los secretos con init-env.sh}
+    tmpfs:
+      - /var/run/postgresql:uid=70,gid=70,mode=0775
+      - /tmp:uid=70,gid=70,mode=1777
+    volumes:
+      - staging_db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U solarsim_staging -d solarsim_staging"]
+      interval: 3s
+      timeout: 3s
+      retries: 40
+    networks:
+      - solarsim_web_staging_net
+
+  solarsim-api-staging:
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    image: ${SOLARSIM_API_IMAGE:-solarsim-api:qa-web}
+    read_only: true
+    restart: unless-stopped
+    environment:
+      PORT: 3000
+      DB_HOST: solarsim-db-staging
+      DB_PORT: 5432
+      DB_USER: solarsim_staging
+      DB_NAME: solarsim_staging
+      DB_PASSWORD: ${STAGING_DB_PASSWORD:?Genera los secretos con init-env.sh}
+      JWT_SECRET: ${STAGING_JWT_SECRET:?Genera los secretos con init-env.sh}
+      MIN_CLIENT_VERSION: ${STAGING_MIN_CLIENT_VERSION:-2.9.0}
+      MCP_REMOTE_ENABLED: "false"
+    tmpfs:
+      - /tmp:mode=1777
+    depends_on:
+      solarsim-db-staging:
+        condition: service_healthy
+    networks:
+      - solarsim_web_staging_net
+
+  solarsim-web:
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    image: ${SOLARSIM_WEB_IMAGE:-solarsim-web:qa}
+    read_only: true
+    restart: unless-stopped
+    environment:
+      SOLARSIM_ENV: staging
+      SOLARSIM_API_MODE: proxy
+      SOLARSIM_API_UPSTREAM: solarsim-api-staging:3000
+    tmpfs:
+      - /var/lib/solarsim-web:uid=10001,gid=10001,mode=0700
+    ports:
+      # Solo loopback del host: el acceso externo es por el túnel (perfil tunnel), nunca un puerto abierto.
+      - "127.0.0.1:${SOLARSIM_WEB_PORT:-8080}:8080"
+    depends_on:
+      solarsim-api-staging:
+        condition: service_healthy
+    networks:
+      solarsim_web_staging_net:
+        aliases: [solarsim-web-staging]
+      edge:
+        aliases: [solarsim-web-staging]
+
+  tools:
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    image: ${SOLARSIM_TOOLS_IMAGE:-solarsim-web-tools:qa}
+    profiles: [seed]
+    read_only: true
+    environment:
+      SOLARSIM_ENV: staging
+      SOLARSIM_SEED_API: http://solarsim-api-staging:3000
+      STAGING_SEED_PASSWORD: ${STAGING_SEED_PASSWORD:?Genera los secretos con init-env.sh}
+    networks:
+      - solarsim_web_staging_net
+
+  cloudflared:
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    # Fijar una versión concreta al desplegar (p. ej. CLOUDFLARED_IMAGE=cloudflare/cloudflared:<versión>).
+    image: ${CLOUDFLARED_IMAGE:-cloudflare/cloudflared:latest}
+    profiles: [tunnel]
+    read_only: true
+    restart: unless-stopped
+    command: tunnel --no-autoupdate --protocol http2 run
+    environment:
+      TUNNEL_TOKEN: ${STAGING_TUNNEL_TOKEN:-}
+    depends_on:
+      - solarsim-web
+    networks:
+      - edge
+
+volumes:
+  staging_db: {}
+
+networks:
+  # Interna: sin salida a Internet; base y API solo existen aquí.
+  solarsim_web_staging_net:
+    internal: true
+  # Borde: la web publica en loopback y el túnel sale a Cloudflare.
+  edge: {}

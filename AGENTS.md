@@ -57,6 +57,10 @@ npm --prefix mcp-remote run format:check
 npm --prefix mcp-remote run build
 docker build -f mcp-remote/Dockerfile -t solarsim-mcp-remote:qa .
 npx tsx mcp-remote/tests/containerSmoke.ts
+docker build -f server/Dockerfile -t solarsim-api:qa-web .          # web empaquetada (BuildKit)
+docker build -f infra/services/solarsim-web/Dockerfile -t solarsim-web:qa .
+docker build -f infra/services/solarsim-web/Dockerfile --target tools -t solarsim-web-tools:qa .
+npx tsx infra/tests/webStagingLocal.ts  # staging sintético efímero: siembra, smoke y check-ports
 ```
 
 CI también ejecuta `node scripts/qa/validatePackager.mjs`, `node scripts/qa/devSmoke.mjs`, `node scripts/qa/testPrepareSecrets.mjs` y `npx tsx --test scripts/qa/tests/*.test.ts`; un PR que solo cambia Markdown o `docs/` omite builds y pruebas. Escribir la prueba antes del cambio (en refactors, una prueba de caracterización que fije el comportamiento actual). Si cambia la estructura del repositorio, ejecutar `npm run context:pack`. No afirmar ausencia de vulnerabilidades sin un `npm audit` actual.
