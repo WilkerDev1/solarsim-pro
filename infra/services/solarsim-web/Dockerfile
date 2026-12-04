@@ -27,7 +27,8 @@ COPY mcp-remote/src ./mcp-remote/src
 FROM deps AS builder
 # VITE_GEMINI_API_KEY se fija vacía a propósito (de ahí check=skip arriba): ninguna clave entra en el bundle.
 ENV VITE_GEMINI_API_KEY=""
-RUN npx tsc && npx vite build --base / --outDir dist-web --sourcemap false
+# `npm run build:web` = `tsc && vite build --mode web`: base `/`, salida `dist-web/`, sin mapas e identidad web/<versión>.
+RUN npm run build:web
 RUN test -f dist-web/index.html \
     && grep -q 'id="root"' dist-web/index.html \
     && if find dist-web -name '*.map' | grep -q .; then echo 'El bundle no puede llevar .map' >&2; exit 1; fi \

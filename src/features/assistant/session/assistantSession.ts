@@ -245,11 +245,25 @@ export function liveAppContext(): Record<string, unknown> {
   return (JSON.parse(assistantTurnContext(assistantProjectId(s.activeView, s.activeProjectId), s.activeView)) as { appContext: Record<string, unknown> }).appContext;
 }
 
-/** Abre una propuesta en la vista pedida (puerto `openProposal`): la navegación es la de la lista de propuestas. */
-export function navigateToProposal({ proposalId, view }: { proposalId: string; view: ProposalView }): void {
+/**
+ * Shell móvil: una navegación pedida al asistente enseña la vista (`mobileSurface` → `view`); «Chat» vuelve a la
+ * conversación, que nunca se pierde. En escritorio la superficie no se usa. Ajustes es un modal: no cambia de superficie.
+ */
+function showNavigatedView(): void {
+  if (store().mobileSurface !== 'view') store().setMobileSurface('view');
+}
+
+/** Abre la propuesta en la vista pedida sin tocar la superficie móvil (la creación la abre en segundo plano). */
+function openProposalView({ proposalId, view }: { proposalId: string; view: ProposalView }): void {
   const s = store();
   s.setActiveProject(proposalId, view === 'simulator' ? 'simulator' : 'project-hub');
   if (view === 'pdf-preview') s.setActiveView('pdf-preview');
+}
+
+/** Abre una propuesta en la vista pedida (puerto `openProposal`): la navegación es la de la lista de propuestas. */
+export function navigateToProposal(input: { proposalId: string; view: ProposalView }): void {
+  openProposalView(input);
+  showNavigatedView();
 }
 
 /**
@@ -258,6 +272,11 @@ export function navigateToProposal({ proposalId, view }: { proposalId: string; v
  * sobre la ya activa no la reactiva (su diario de deshacer sigue igual), también al entrar o salir del documento.
  */
 export function applyNavigationEffect(effect: NavigationEffect): void {
+  applyNavigation(effect);
+  if (effect.view !== 'settings') showNavigatedView();
+}
+
+function applyNavigation(effect: NavigationEffect): void {
   const s = store();
   const leaveTrash = () => { if (store().isTrashActive) store().setIsTrashActive(false); };
   switch (effect.view) {
@@ -521,7 +540,7 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
           // create_proposal aplicada: la sesión abre el simulador en la propuesta nueva y el resultado lo dice.
           const data = response.data as { openSimulator?: boolean; next?: string } | undefined;
           if (call.name === 'create_proposal' && response.status === 'applied' && response.proposalId && data?.openSimulator && !signal.aborted && !stale() && assistantEnabled()) {
-            navigateToProposal({ proposalId: response.proposalId, view: 'simulator' });
+            openProposalView({ proposalId: response.proposalId, view: 'simulator' });
             // La creación no pasa por un lote por ruta: el dock destaca aquí las secciones que llenó (F5a; las rutas sin ancla
             // no destacan nada).
             dockHighlightStore.publish(response.proposalId, response.changes.length ? response.changes.map((c) => ({ path: c.path, label: c.label })) : CREATED_PROPOSAL_HIGHLIGHTS);

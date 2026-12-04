@@ -159,7 +159,10 @@ test('Dockerfile de la web: etapas, bundle sin mapas ni claves y runtime sin pri
   assert.equal(stages.at(-1), 'runtime', 'runtime es la última etapa (por defecto)');
   assert.match(dockerfile, /ELECTRON_SKIP_BINARY_DOWNLOAD=1/);
   assert.match(dockerfile, /VITE_GEMINI_API_KEY=""/);
-  assert.match(dockerfile, /vite build --base \/ --outDir dist-web --sourcemap false/);
+  assert.match(dockerfile, /RUN npm run build:web/);
+  const vite = await repo('vite.config.ts');
+  assert.match(vite, /outDir: 'dist-web', sourcemap: false/);
+  assert.match(vite, /base: web \? '\/'/);
   assert.match(dockerfile, /\.map/);
   assert.match(dockerfile, /AIza/);
   const runtime = dockerfile.slice(dockerfile.search(/^FROM\s+\S+\s+AS\s+runtime/im));

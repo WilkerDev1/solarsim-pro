@@ -13,7 +13,7 @@ import { assistantOwner } from '../features/assistant/tools';
 import { executeAssistantToolset, listAssistantToolset } from '../features/agentTools/appAssistant/toolset';
 import { resetAssistantToolPorts, setAssistantToolPorts, type NavigationEffect } from '../features/agentTools/appAssistant/ports';
 import { ASSISTANT_APP_VIEWS, ASSISTANT_SETTINGS_TABS, resolveNavigation, type NavigationState } from '../features/agentTools/appAssistant/navigation';
-import { applyNavigationEffect, createAssistantSession } from '../features/assistant/session/assistantSession';
+import { applyNavigationEffect, createAssistantSession, navigateToProposal } from '../features/assistant/session/assistantSession';
 import type { ProjectSimulation } from '../types';
 
 const store = useSimulationStore;
@@ -161,6 +161,39 @@ reset({ activeProjectId: '', activeView: 'dashboard' });
   assert.equal(s().activeView, 'dashboard');
   const trashed = await run({ view: 'simulator', proposalId: 'no-existe' });
   assert.equal(trashed.error?.code, 'needs_proposal');
+}
+// ── 8. Shell móvil: navegar muestra la vista (mobileSurface → view) y «Chat» vuelve sin perder nada ────────────────────
+reset({ activeView: 'dashboard', mobileSurface: 'chat' });
+{
+  const { openAssistant } = await import('../features/assistant/assistantEntry');
+  const session = createAssistantSession();
+  session.setDraft('conversación móvil');
+  session.setPanelOpen(true);
+  const toSimulator = await run({ view: 'simulator' });
+  assert.equal(toSimulator.status, 'ok');
+  assert.equal(s().mobileSurface, 'view', 'navegar desde el chat enseña la vista pedida en móvil');
+  assert.equal(s().activeView, 'simulator');
+  openAssistant('dock-menu', { session });
+  assert.equal(s().mobileSurface, 'chat', '«Chat» vuelve a la conversación');
+  const toPdf = await run({ view: 'pdf-preview' });
+  assert.equal(toPdf.status, 'ok');
+  assert.equal(s().mobileSurface, 'view');
+  assert.equal(s().activeView, 'pdf-preview');
+  openAssistant('dock-menu', { session });
+  assert.equal(s().mobileSurface, 'chat', '«Chat» desde el documento a pantalla completa vuelve a la conversación');
+  assert.equal(s().activeView, 'pdf-preview', 'la vista sigue montada detrás');
+  assert.equal(s().activeProjectId, 'p1', 'la propuesta activa se conserva');
+  assert.equal(session.getState().draft, 'conversación móvil');
+  // Ajustes es un modal: no cambia de superficie.
+  await run({ view: 'settings', settingsTab: 'ai' });
+  assert.equal(s().mobileSurface, 'chat');
+  s().closeSettingsModal();
+  // open_proposal (explícito) también enseña la vista.
+  setAssistantToolPorts({ openProposal: (input) => navigateToProposal(input) });
+  const opened = await executeAssistantToolset({ name: 'open_proposal', args: { proposalId: 'p2', view: 'simulator' } }, { source: 'app-assistant', owner: assistantOwner(), turnId: 'turn-nav', callId: `c${seq++}` });
+  assert.equal(opened.status, 'ok', opened.error?.message);
+  assert.equal(s().activeProjectId, 'p2');
+  assert.equal(s().mobileSurface, 'view');
 }
 resetAssistantToolPorts();
 
