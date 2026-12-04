@@ -37,7 +37,8 @@ export function MobileNavDrawer({ open, onClose, onOpenChat, returnFocusTo }: {
     const target = returnFocusTo?.current;
     return () => {
       background.forEach((el) => el.removeAttribute('inert'));
-      target?.focus();
+      const active = document.activeElement;
+      if (!active || active === document.body || root.contains(active)) target?.focus();
     };
   }, [open, returnFocusTo]);
 

@@ -92,6 +92,16 @@ for (const selector of ['.mobile-topbar-button', '.mobile-topbar-chat', '.mobile
   assert.ok(size >= 44, `${selector}: ${size} px`);
 }
 assert.match(css, /\.chat-send,?\s*\n?[^{]*\{ width: 44px; height: 44px; \}|chat-msg-action \{ width: 44px; height: 44px; \}/);
+// Capas y foco en móvil (hallazgos B1 y menores): Ajustes y ClientOutdatedNotice quedan sobre el chat (z-50) y con left-0,
+// AppAssistant se oculta con Ajustes abierto, el cajón no roba foco a un modal recién abierto y PDFProposalView solo lee ancho en ScaledDocumentCanvas.
+const settingsModal = read('../components/settings/SettingsModal.tsx');
+assert.match(settingsModal, /left-0 z-50/, 'Ajustes móvil ocupa todo el ancho y queda por encima del chat (z-45) y barra (z-46)');
+assert.match(settingsModal, /Cerrar configuración/, 'Ajustes móvil incluye botón táctil de cierre');
+const appAssistant = read('../features/assistant/components/AppAssistant.tsx');
+assert.match(appAssistant, /!state\.isTrashActive && !state\.isSettingsModalOpen/, 'el chat fullscreen se oculta cuando Ajustes está abierto');
+const outdatedNotice = read('../components/common/ClientOutdatedNotice.tsx');
+assert.doesNotMatch(outdatedNotice, /\bz-40\b/, 'ClientOutdatedNotice no queda detrás del chat móvil (z-45)');
+assert.match(drawer, /root\.contains\(active\)/, 'el cajón solo devuelve foco si no se movió a un modal');
 store.setState({ mobileSurface: 'chat' });
 
 console.log('testMobileNavigation: OK');

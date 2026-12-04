@@ -33,7 +33,8 @@ import { PDF_PAGE_PX, pdfCanvasScale } from '../../features/shell/shellMode';
  * este contenedor, nunca en `.pdf-page`: la exportación clona cada hoja fuera del árbol (`preparePageClone`) y no la hereda.
  * El contenedor exterior ocupa el tamaño ya escalado, para que el desplazamiento coincida con lo que se ve.
  */
-function ScaledDocumentCanvas({ scale, children }: { scale: number; children: React.ReactNode }) {
+function ScaledDocumentCanvas({ children }: { children: React.ReactNode }) {
+  const scale = pdfCanvasScale(useViewportWidth());
   const inner = useRef<HTMLDivElement>(null);
   const [height, setHeight] = useState(0);
   useLayoutEffect(() => {
@@ -75,7 +76,6 @@ export const PDFProposalView: React.FC = () => {
   const isDark = sidebarTheme === 'dark';
   // Shell móvil: la hoja se escala para caber a lo ancho y los controles pasan a una hoja inferior plegable.
   const mobile = useShellMode() === 'mobile';
-  const canvasScale = pdfCanvasScale(useViewportWidth());
   const [controlsOpen, setControlsOpen] = useState(false);
   const activeProjectId = useSimulationStore((s) => s.activeProjectId);
   const activeProjectFromStore = useSimulationStore((s) =>
@@ -274,11 +274,11 @@ export const PDFProposalView: React.FC = () => {
       <div className="pdf-mobile flex-1 flex flex-col h-full min-h-0 overflow-hidden transition-colors duration-200 bg-slate-300/80 dark:bg-[#0a0a0d]">
         <main className="flex-1 min-w-0 min-h-0 overflow-auto p-3 flex flex-col items-center gap-4">
           <ProposalAnnexSync project={project} />
+          {notices}
           {provider(
             <>
               <DocumentEditorToolbar isEditMode={editing} setIsEditMode={setIsEditMode} readOnlyReason={readOnlyReason} />
-              <ScaledDocumentCanvas scale={canvasScale}>
-                {notices}
+              <ScaledDocumentCanvas>
                 {pending}
                 {pages}
               </ScaledDocumentCanvas>

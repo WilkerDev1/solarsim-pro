@@ -18,7 +18,7 @@ export const WEB_OUTDATED_TEXT = 'Hay una versión más reciente disponible en e
 
 /** Aviso fijo cuando la API rechazó esta versión (426): la sincronización queda detenida, el trabajo local no. */
 export const ClientOutdatedNoticeView: React.FC<ViewProps> = ({ minVersion, onUpdate, web = false }) => web ? (
-  <div role="alert" className="fixed bottom-4 left-1/2 z-40 flex w-[min(32rem,calc(100vw-2rem))] -translate-x-1/2 items-start gap-3 rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900 shadow-lg dark:border-amber-700/60 dark:bg-amber-950/80 dark:text-amber-200">
+  <div role="alert" className="fixed bottom-4 left-1/2 z-50 flex w-[min(32rem,calc(100vw-2rem))] -translate-x-1/2 items-start gap-3 rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900 shadow-lg dark:border-amber-700/60 dark:bg-amber-950/80 dark:text-amber-200">
     <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
     <div className="min-w-0 flex-1">
       <p className="m-0 font-semibold">Hay una versión nueva de SolarSim</p>
@@ -29,7 +29,7 @@ export const ClientOutdatedNoticeView: React.FC<ViewProps> = ({ minVersion, onUp
     </div>
   </div>
 ) : (
-  <div role="alert" className="fixed bottom-4 left-1/2 z-40 flex w-[min(32rem,calc(100vw-2rem))] -translate-x-1/2 items-start gap-3 rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900 shadow-lg dark:border-amber-700/60 dark:bg-amber-950/80 dark:text-amber-200">
+  <div role="alert" className="fixed bottom-4 left-1/2 z-50 flex w-[min(32rem,calc(100vw-2rem))] -translate-x-1/2 items-start gap-3 rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900 shadow-lg dark:border-amber-700/60 dark:bg-amber-950/80 dark:text-amber-200">
     <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
     <div className="min-w-0 flex-1">
       <p className="m-0 font-semibold">Actualiza SolarSim para seguir sincronizando</p>
