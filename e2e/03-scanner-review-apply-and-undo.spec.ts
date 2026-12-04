@@ -92,10 +92,16 @@ test('lista de precios adjunta: revisión con evidencia, sin precios inventados,
 
   const card = page.locator('[data-scan-card="price_list"]').first();
   await expect(card).toBeVisible({ timeout: 60_000 });
-  await expect(card).toContainText(FILE_NAME);
-  await expect(card).toContainText('Borrador: nada se guardó en el catálogo.');
-  const priced = card.locator('[data-scan-row]').filter({ hasText: PRICED });
-  const unpriced = card.locator('[data-scan-row]').filter({ hasText: UNPRICED });
+  await expect(card.locator('.ai-card-pill')).toHaveText('Borrador');
+  // La revisión se abre con el botón dominante: PDF, evidencia y la fila sin precio bloqueada; nunca aplica nada.
+  await card.getByRole('button', { name: 'Revisar 2 equipos' }).click();
+  const detail = card.locator('[data-scan-detail]');
+  await expect(detail).toBeVisible();
+  await expect(detail).toContainText(FILE_NAME);
+  const priced = detail.locator('[data-scan-row]').filter({ hasText: PRICED });
+  const unpriced = detail.locator('[data-scan-row]').filter({ hasText: UNPRICED });
+  await expect(unpriced).toHaveAttribute('data-scan-selection', 'blocked');
+  await expect(unpriced.locator('[data-scan-blocked]')).toBeVisible();
   await expect(priced.locator('[data-scan-price="found"]')).toHaveText('US$ 96.50');
   await expect(unpriced.locator('[data-scan-price="missing"]')).toHaveText('Sin precio');
   await expect(priced.locator('[data-scan-evidence]')).toContainText('Pág. 1');

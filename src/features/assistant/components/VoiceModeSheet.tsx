@@ -1,6 +1,7 @@
 /**
  * Modo voz del asistente (móvil, panel web y Electron): lámina sobre la conversación mientras se graba o se transcribe una nota de voz
- * (`useVoiceNote`). Píldora superior «Modo voz» con el cronómetro real, matriz radial de puntos con pulso suave, barras con
+ * (`useVoiceNote`). Píldora superior «Modo voz» con el cronómetro real y el límite como valor (`0:03 / 3:00`), sin
+ * instrucciones permanentes; matriz radial de puntos con pulso suave, barras con
  * el nivel REAL del micrófono (AnalyserNode) y un control circular grande para terminar; «Descartar» la tira. Terminar
  * transcribe y deja el texto en el mensaje para revisarlo: nunca detiene el turno del asistente. Estática con
  * `prefers-reduced-motion: reduce`. Estilos en `agentPanels.css` (tamaños táctiles en `mobileAgent.css`).
@@ -24,7 +25,9 @@ export function VoiceModeSheet({ voice }: { voice: ComposerVoice }) {
       <div className="voice-sheet-top">
         <span className="voice-sheet-pill">
           <i aria-hidden="true" />Modo voz
-          <span className="voice-sheet-clock" aria-label={`${recording ? 'Grabando' : 'Grabado'}, ${Math.floor(voice.seconds)} segundos`}>{formatVoiceTime(voice.seconds)}</span>
+          <span className="voice-sheet-clock" aria-label={`${recording ? 'Grabando' : 'Grabado'}, ${Math.floor(voice.seconds)} segundos de ${formatVoiceTime(voice.maxSeconds)} como máximo`}>
+            {formatVoiceTime(voice.seconds)} / {formatVoiceTime(voice.maxSeconds)}
+          </span>
         </span>
         {recording && (
           <button type="button" className="voice-sheet-close" aria-label="Descartar nota de voz" title="Descartar" onClick={voice.onCancel}><X size={20} /></button>
@@ -32,9 +35,6 @@ export function VoiceModeSheet({ voice }: { voice: ComposerVoice }) {
       </div>
       <div className="voice-sheet-copy" role="status" aria-live="polite">
         <p className="voice-sheet-status">{recording ? 'Te escucho…' : 'Transcribiendo tu nota…'}</p>
-        <p className="voice-sheet-hint">
-          {recording ? `Habla con naturalidad. Al terminar, el texto queda en el mensaje para revisarlo (máx. ${formatVoiceTime(voice.maxSeconds)}).` : 'El texto aparecerá en el mensaje; nada se envía sin que lo revises.'}
-        </p>
       </div>
       <div className="voice-sheet-matrix" aria-hidden="true" style={{ '--voice-peak': peak.toFixed(2) } as React.CSSProperties} />
       <div className="voice-sheet-wave" aria-hidden="true">

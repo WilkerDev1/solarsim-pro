@@ -56,6 +56,21 @@ export function liveLinkState(link: ProposalLinkState | undefined, publication: 
   return { published: false, canPublish: link?.canPublish ?? false, reason: `No se pudo publicar: ${(publication.error ?? 'error desconocido').replace(/[.\s]+$/, '')}.` };
 }
 
+/**
+ * Lo que la tarjeta dice de un enlace sin publicar: solo el error accionable real (sesión, rol, versión, conexión, fallo de
+ * la publicación), nunca el texto para el modelo que nombra herramientas. `null` = nada que avisar (se puede publicar).
+ */
+export function linkNotice(link: ProposalLinkState): string | null {
+  if (link.published) return null;
+  if (link.publishing) return 'Publicando el enlace…';
+  const text = link.reason
+    .split(/(?<=\.)\s+/)
+    .filter((sentence) => sentence && !/^Esta propuesta no tiene un enlace publicado vigente\.?$/.test(sentence) && !/[a-z]+_[a-z_]+/.test(sentence))
+    .join(' ')
+    .trim();
+  return text || null;
+}
+
 export function formatBytes(bytes: number): string {
   if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toLocaleString('es-DO', { maximumFractionDigits: 1 })} MB`;
   return `${Math.max(1, Math.round(bytes / 1024)).toLocaleString('es-DO')} KB`;

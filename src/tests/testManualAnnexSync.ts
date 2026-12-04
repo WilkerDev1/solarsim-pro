@@ -13,10 +13,11 @@ import {
   resetManualAnnexBackoff, retryManualAnnex, runManualAnnexSync, safeAnnexFileName, type ManualAnnexSyncDeps,
 } from '../store/sync/manualAnnexSync';
 import { bytesToDataUrl, dataUrlToBytes } from '../utils/dataUrl';
-import { PDFAttachmentStorage } from '../services/pdfAttachmentStorage';
+import { PDFAttachmentStorage, PDFAttachmentStorageService } from '../services/pdfAttachmentStorage';
 import { remoteAnnexRecorder } from '../services/proposalAttachmentResolver';
 import { createRemoteAnnexCacheIndex, remoteAnnexCacheIndex, REMOTE_ANNEX_CACHE_STORAGE_KEY } from '../store/sync/manualAnnexRegistry';
 import { purgeRemoteAnnexCache, settleSessionAnnexPurge } from '../store/sync/remoteAnnexPurge';
+import { pinWebApiOrigin, sweepForeignAnnexCache } from '../store/persistence/hydrateSimulationStore';
 import { equipmentPreviewCache, previewCacheKey } from '../services/equipmentPreviewCache';
 import { CompanyService } from '../services/companyService';
 import { useSimulationStore } from '../store/useSimulationStore';
@@ -551,6 +552,81 @@ for (const cut of ['before_upload', 'after_upload', 'lost_put_response', 'before
     const result = await purgeRemoteAnnexCache({ index, keepSession: 'new', deleteBytes: async (id) => { if (id === 'x-fail') throw new Error('IndexedDB'); } });
     assert.deepEqual(result, { purged: ['x-old'], failed: ['x-fail'] });
     assert.deepEqual(index.ids().sort(), ['x-fail', 'x-new']);
+
+    // Borrado estricto con el almacén real sobre un IndexedDB sintético: si IndexedDB no confirma el borrado, el error se
+    // propaga, la purga no hace `forget` y el id queda en el índice para reintentar; cuando confirma, sale del índice.
+    const syntheticIdb = (outcome: { fail: boolean; deletes: string[] }) => ({
+      open() {
+        const request: { result?: unknown; onsuccess?: () => void; onerror?: () => void; onupgradeneeded?: () => void } = {};
+        const db = {
+          objectStoreNames: { contains: () => true },
+          transaction() {
+            const tx: { error?: Error; oncomplete?: () => void; onerror?: () => void; onabort?: () => void; objectStore?: () => unknown } = {};
+            tx.objectStore = () => ({
+              delete(id: string) {
+                const req: { error?: Error; onsuccess?: () => void; onerror?: () => void } = {};
+                setTimeout(() => {
+                  if (outcome.fail) { req.error = new Error('QuotaExceededError'); tx.error = req.error; req.onerror?.(); tx.onerror?.(); tx.onabort?.(); return; }
+                  outcome.deletes.push(id);
+                  req.onsuccess?.();
+                  tx.oncomplete?.();
+                });
+                return req;
+              },
+            });
+            return tx;
+          },
+        };
+        setTimeout(() => { request.result = db; request.onsuccess?.(); });
+        return request;
+      },
+    }) as unknown as IDBFactory;
+    const strictIndex = createRemoteAnnexCacheIndex(null);
+    strictIndex.record('idb-1', { projectId: 'p', session: 'old', savedAt: 'now' });
+    const broken = { fail: true, deletes: [] as string[] };
+    const brokenStorage = new PDFAttachmentStorageService(() => syntheticIdb(broken));
+    await assert.rejects(brokenStorage.deleteAttachmentStrict('idb-1'), /QuotaExceededError/, 'el borrado estricto propaga el fallo de IndexedDB');
+    const failedPurge = await purgeRemoteAnnexCache({ index: strictIndex, deleteBytes: (id) => brokenStorage.deleteAttachmentStrict(id) });
+    assert.deepEqual(failedPurge, { purged: [], failed: ['idb-1'] });
+    assert.deepEqual(strictIndex.ids(), ['idb-1'], 'sin confirmación de IndexedDB no hay forget: el id queda para reintentar');
+    const healthy = { fail: false, deletes: [] as string[] };
+    const healthyStorage = new PDFAttachmentStorageService(() => syntheticIdb(healthy));
+    const retried = await purgeRemoteAnnexCache({ index: strictIndex, deleteBytes: (id) => healthyStorage.deleteAttachmentStrict(id) });
+    assert.deepEqual([retried.purged, healthy.deletes, strictIndex.ids()], [['idb-1'], ['idb-1'], []], 'el reintento borra de verdad y solo entonces sale del índice');
+    // El borrado del editor (no estricto) nunca lanza, pero tampoco olvida un id cuyo borrado falló.
+    remoteAnnexCacheIndex.record('idb-editor', { projectId: 'p', session: 'old', savedAt: 'now' });
+    await brokenStorage.deleteAttachment('idb-editor');
+    assert.ok(remoteAnnexCacheIndex.get('idb-editor'), 'un borrado fallido no saca el id del índice');
+    await healthyStorage.deleteAttachment('idb-editor');
+    assert.equal(remoteAnnexCacheIndex.get('idb-editor'), undefined);
+
+    // Web con servidor fijado: si lo guardado apunta a otro servidor, se suelta la sesión y se purga la caché de anexos
+    // de la cuenta anterior (con su espacio, para las vistas previas). Mismo servidor: nada.
+    const purges: Array<{ previousScope?: string; keepSession?: string } | undefined> = [];
+    const spy = (options?: { previousScope?: string; keepSession?: string }) => { purges.push(options); };
+    const host = () => ({ ...store.getState(), syncSettings: { ...store.getState().syncSettings, serverUrl: SERVER, authToken: 'token-x', currentUser: user('u-x') } });
+    const same = host();
+    pinWebApiOrigin(same, { pinned: SERVER, purge: spy });
+    assert.deepEqual([purges.length, same.syncSettings.authToken], [0, 'token-x'], 'mismo servidor: ni purga ni cierre de sesión');
+    const moved = host();
+    const scopeBefore = moved.workspaceScope;
+    pinWebApiOrigin(moved, { pinned: 'https://fijado.example.invalid', purge: spy });
+    assert.deepEqual([moved.syncSettings.serverUrl, moved.syncSettings.authToken, moved.syncSettings.currentUser], ['https://fijado.example.invalid', null, null]);
+    assert.deepEqual(purges, [{ previousScope: scopeBefore }], 'cambiar de servidor fijado purga todo lo de la cuenta anterior');
+    pinWebApiOrigin(host(), { pinned: null, purge: spy });
+    assert.equal(purges.length, 1, 'Electron o web sin servidor fijado: nada');
+    // Barrido al arrancar: conserva solo lo de la sesión activa; sin sesión, purga todo lo descargado de una cuenta.
+    purges.length = 0;
+    sweepForeignAnnexCache(host(), spy);
+    sweepForeignAnnexCache({ syncSettings: { ...host().syncSettings, currentUser: null } }, spy);
+    assert.deepEqual(purges, [{ keepSession: `${SERVER}|${ORG}|u-x` }, {}]);
+    // Con los servicios reales: la entrada de otra sesión sale del índice; la de la sesión activa se queda.
+    remoteAnnexCacheIndex.record('sweep-foreign', { projectId: 'p', session: `${SERVER}|${ORG}|otra`, savedAt: 'now' });
+    remoteAnnexCacheIndex.record('sweep-active', { projectId: 'p', session: `${SERVER}|${ORG}|u-x`, savedAt: 'now' });
+    sweepForeignAnnexCache(host());
+    await settleSessionAnnexPurge();
+    assert.deepEqual([remoteAnnexCacheIndex.get('sweep-foreign'), !!remoteAnnexCacheIndex.get('sweep-active')], [undefined, true]);
+    remoteAnnexCacheIndex.forget('sweep-active');
   } finally {
     console.warn = warn;
     CompanyService.switch = originalSwitch;

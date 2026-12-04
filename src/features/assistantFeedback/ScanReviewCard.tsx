@@ -1,101 +1,114 @@
 /**
- * Tarjeta de revisión de un documento escaneado en el chat (ficha técnica o lista de precios): resumen de lo leído y cada
- * fila con su evidencia (página y cita), su coincidencia con el catálogo y sus avisos (sin precio, moneda). Presentación
- * pura y de solo lectura: guardar en el catálogo es otra herramienta, que se confirma en su propia tarjeta. Los textos
- * vienen del documento (datos no confiables) y se pintan como texto, nunca como marcado. En móvil, lista apilada con
- * filas de al menos 44 px. Sin CSS propio (Tailwind), como `ChangeCard`.
+ * Tarjeta de revisión de un documento escaneado en el chat (ficha técnica o lista de precios). Una superficie limpia: icono,
+ * título y chip «Borrador», como mucho dos filas (nombre ↔ precio) y un botón dominante «Revisar N equipos» que abre un
+ * detalle controlado con el PDF, el proveedor, cada fila con su evidencia (página y cita), su coincidencia, su estado de
+ * importación y los avisos. Presentación pura y de solo lectura: nunca aplica nada (guardar es otra herramienta que se
+ * confirma en su propia tarjeta) y la fila sin precio queda bloqueada con su motivo. Los textos vienen del documento (datos
+ * no confiables) y se pintan como texto, nunca como marcado. Accesible: el botón expone `aria-expanded`/`aria-controls`,
+ * el foco entra al detalle al abrirlo y vuelve al botón al cerrarlo (también con Escape, que no cierra el panel ni detiene
+ * el turno). Estilos en `agentPanels.css`.
  */
-import React from 'react';
-import { ScanLine } from 'lucide-react';
+import React, { useEffect, useId, useRef, useState } from 'react';
+import { ScanLine, X } from 'lucide-react';
 import type { ScanMatch, ScanRow } from '../agentTools/appAssistant/scanner';
 import type { ScanCardView } from './toolCards';
-import { CardMetrics, CardPill } from './cardChrome';
+import { CardHead } from './cardChrome';
 
-const MATCH: Record<ScanMatch, { label: string; tone: string }> = {
-  exact: { label: 'En el catálogo', tone: 'bg-[#5fd6ad]/15 text-[#8ff0cb]' },
-  spec: { label: 'Parecido: revisar', tone: 'bg-[#e6c36a]/15 text-[#f3d98b]' },
-  ambiguous: { label: 'Ambiguo', tone: 'bg-[#e6c36a]/15 text-[#f3d98b]' },
-  none: { label: 'Nuevo', tone: 'bg-[#6aa8e6]/15 text-[#a9d0fa]' },
-};
+const MATCH: Record<ScanMatch, string> = { exact: 'En el catálogo', spec: 'Parecido: revisar', ambiguous: 'Ambiguo', none: 'Nuevo' };
 const TYPE = { panel: 'Panel', inverter: 'Inversor', battery: 'Batería' } as const;
 const KIND = { datasheet: 'Ficha técnica', price_list: 'Lista de precios' } as const;
-const VISIBLE_ROWS = 4;
+const PREVIEW_ROWS = 2;
+const BLOCKED = 'Sin precio en el documento: esta fila no se importa. Pide al proveedor una lista con precio y escanéala de nuevo.';
 const usd = (value: number) => `US$ ${value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-const Row: React.FC<{ row: ScanRow; priced: boolean }> = ({ row, priced }) => (
-  <li data-scan-row={row.rowId} className="flex min-h-[44px] flex-col justify-center gap-0.5 px-2.5 py-2">
-    <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
-      <span className="min-w-0 text-[12px] font-semibold [overflow-wrap:anywhere]">{row.name}</span>
-      {priced && (row.priceUSD === null
-        ? <span data-scan-price="missing" className="ai-warn text-[11px] text-[#f3d98b]">Sin precio</span>
-        : <span data-scan-price="found" className="ai-strong text-[12px] tabular-nums text-white">{usd(row.priceUSD)}</span>)}
-    </div>
-    <div className="ai-muted flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-[#bac7d8]">
-      <span data-match={row.match} className={`ai-tag rounded-full px-1.5 py-px ${MATCH[row.match].tone}`}>{MATCH[row.match].label}</span>
-      <span>{TYPE[row.type]}</span>
-      {row.equipmentName && row.match !== 'none' && <span className="min-w-0 [overflow-wrap:anywhere]">→ {row.equipmentName}</span>}
-    </div>
-    {(row.sourcePage || row.sourceText) && (
-      <p data-scan-evidence className="ai-muted m-0 text-[11px] text-[#93a4ba] [overflow-wrap:anywhere]">
-        {row.sourcePage ? `Pág. ${row.sourcePage}` : 'Cita'}{row.sourceText ? <>: <q>{row.sourceText}</q></> : null}
+/** Texto del botón dominante: «Revisar 2 equipos», «Revisar los 5 equipos» o «Revisar ficha». */
+export function scanReviewLabel(kind: keyof typeof KIND, total: number): string {
+  if (kind === 'datasheet') return 'Revisar ficha';
+  if (total === 1) return 'Revisar 1 equipo';
+  return total > 2 ? `Revisar los ${total} equipos` : `Revisar ${total} equipos`;
+}
+
+const Price: React.FC<{ row: ScanRow }> = ({ row }) => (row.priceUSD === null
+  ? <span data-scan-price="missing" className="ai-card-row-value ai-warn">Sin precio</span>
+  : <span data-scan-price="found" className="ai-card-row-value">{usd(row.priceUSD)}</span>);
+
+const DetailRow: React.FC<{ row: ScanRow; priced: boolean }> = ({ row, priced }) => {
+  const blocked = priced && row.priceUSD === null;
+  return (
+    <li data-scan-row={row.rowId} data-scan-selection={priced ? (blocked ? 'blocked' : 'ready') : undefined} className="ai-scan-row">
+      <div className="ai-card-row-line">
+        <span className="ai-card-row-name">{row.name}</span>
+        {priced && <Price row={row} />}
+      </div>
+      <p className="ai-card-meta">
+        <span data-match={row.match}>{MATCH[row.match]}</span> · {TYPE[row.type]}
+        {row.equipmentName && row.match !== 'none' ? <> · <span className="ai-card-break">{row.equipmentName}</span></> : null}
       </p>
-    )}
-    {row.warnings?.map((warning) => <p key={warning} className="ai-warn m-0 text-[11px] text-[#f3d98b] [overflow-wrap:anywhere]">{warning}</p>)}
-  </li>
-);
+      {(row.sourcePage || row.sourceText) && (
+        <p data-scan-evidence="" className="ai-card-meta ai-card-break">
+          {row.sourcePage ? `Pág. ${row.sourcePage}` : 'Cita'}{row.sourceText ? <>: <q>{row.sourceText}</q></> : null}
+        </p>
+      )}
+      {blocked && <p data-scan-blocked="" className="ai-card-meta ai-error">{BLOCKED}</p>}
+      {row.warnings?.filter((warning) => !blocked || !/precio/i.test(warning)).map((warning) => <p key={warning} className="ai-card-meta ai-warn ai-card-break">{warning}</p>)}
+    </li>
+  );
+};
 
 export const ScanReviewCard: React.FC<{ view: ScanCardView }> = ({ view }) => {
   const { scan } = view;
   const priced = scan.kind === 'price_list';
-  const { counts } = scan;
-  const summary = [
-    plural(scan.totalRows, 'fila', 'filas'),
-    counts.exact + counts.spec ? `${counts.exact + counts.spec} en el catálogo` : '',
-    counts.none ? plural(counts.none, 'nueva', 'nuevas') : '',
-    counts.ambiguous ? plural(counts.ambiguous, 'ambigua', 'ambiguas') : '',
-    counts.withoutPrice ? `${counts.withoutPrice} sin precio` : '',
-  ].filter(Boolean).join(' · ');
-  const visible = scan.rows.slice(0, VISIBLE_ROWS);
-  const rest = scan.rows.slice(VISIBLE_ROWS);
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const detail = useRef<HTMLDivElement>(null);
+  const returnFocus = useRef(false);
+  const id = useId();
+  const detailId = `${id}-detail`;
   const hidden = scan.totalRows - scan.rows.length;
-  // Insignia, píldora «Borrador» (nada se guardó) y métricas reales del escaneo.
+  useEffect(() => {
+    if (open) detail.current?.focus();
+    else if (returnFocus.current) { returnFocus.current = false; trigger.current?.focus(); }
+  }, [open]);
+  const close = () => { returnFocus.current = true; setOpen(false); };
   return (
-    <section aria-label={`Documento escaneado: ${scan.fileName}`} data-scan-card={scan.kind}
-      className="ai-card mt-2 rounded-xl border border-l-[3px] border-[#374458] border-l-[#6aa8e6] bg-[#172131] px-3 py-2.5 text-xs leading-normal text-[#edf2f8]">
-      <header className="ai-card-head mb-2 flex items-start gap-2.5">
-        <span aria-hidden="true" className="ai-card-badge mt-px flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#6aa8e6]/15 text-[#a9d0fa]"><ScanLine size={13} /></span>
-        <div className="min-w-0 flex-1">
-          <h3 className="ai-card-title m-0 text-[13px] font-semibold leading-snug [overflow-wrap:anywhere]">{KIND[scan.kind]} <small className="ai-muted font-normal text-[#bac7d8]">{scan.fileName}</small></h3>
-          <p className="ai-muted m-0 text-[11px] text-[#bac7d8]">{summary}{scan.supplierName ? ` · Proveedor: ${scan.supplierName}` : ''}{scan.brand ? ` · ${scan.brand}` : ''}</p>
-        </div>
-        <CardPill tone="warn">Borrador</CardPill>
-      </header>
-      <CardMetrics items={[
-        { label: scan.totalRows === 1 ? 'Fila' : 'Filas', value: String(scan.totalRows) },
-        { label: 'En catálogo', value: String(counts.exact + counts.spec) },
-        priced ? { label: 'Sin precio', value: String(counts.withoutPrice) } : { label: counts.none === 1 ? 'Nueva' : 'Nuevas', value: String(counts.none) },
-      ]} />
-      <p className="ai-muted m-0 mb-1.5 text-[11px] text-[#93a4ba]">Borrador: nada se guardó en el catálogo. {priced ? 'Los precios son los del documento; una fila sin precio no se importa.' : 'Una ficha técnica no trae precios.'}</p>
-      <ul className="ai-well ai-divide m-0 list-none divide-y divide-white/[0.06] rounded-lg bg-white/[0.04] p-0">
-        {visible.map((row) => <Row key={row.rowId} row={row} priced={priced} />)}
+    <section aria-label={`Documento escaneado: ${scan.fileName}`} data-scan-card={scan.kind} className="ai-card">
+      <CardHead icon={ScanLine} title={KIND[scan.kind]} chip={['Borrador', 'neutral']} />
+      <ul className="ai-card-rows" data-scan-preview="">
+        {scan.rows.slice(0, PREVIEW_ROWS).map((row) => (
+          <li key={row.rowId} className="ai-card-row-line">
+            <span className="ai-card-row-name">{row.name}</span>
+            {priced ? <Price row={row} /> : <span className="ai-card-row-value ai-muted">{MATCH[row.match]}</span>}
+          </li>
+        ))}
       </ul>
-      {(rest.length > 0 || hidden > 0 || view.warnings.length > 0) && (
-        <details className="mt-1.5" data-scan-detail>
-          <summary className="ai-muted flex min-h-[44px] cursor-pointer items-center text-[11px] text-[#bac7d8] hover:text-white">Ver {rest.length ? `las otras ${rest.length} filas y los avisos` : 'los avisos'}</summary>
-          {rest.length > 0 && (
-            <ul className="ai-well ai-divide m-0 list-none divide-y divide-white/[0.06] rounded-lg bg-white/[0.04] p-0">
-              {rest.map((row) => <Row key={row.rowId} row={row} priced={priced} />)}
-            </ul>
-          )}
-          {hidden > 0 && <p className="ai-muted m-0 mt-1 text-[11px] text-[#bac7d8]">y {hidden} más que no caben aquí.</p>}
-          {view.warnings.length > 0 && (
-            <ul className="ai-muted m-0 mt-2 grid list-none gap-1 p-0 text-[11px] text-[#bac7d8]">
-              {view.warnings.map((warning) => <li key={warning}><span aria-hidden="true">ⓘ </span>{warning}</li>)}
-            </ul>
-          )}
-        </details>
-      )}
+      <div className="ai-card-actions">
+        <button ref={trigger} type="button" className="ai-btn-primary ai-btn-block min-h-[44px]" aria-expanded={open} aria-controls={detailId}
+          data-scan-review="" onClick={() => (open ? close() : setOpen(true))}>
+          {scanReviewLabel(scan.kind, scan.totalRows)}
+        </button>
+      </div>
+      {/* Siempre en el DOM (oculto si está cerrado): el contenido es el mismo que se revisa, sin otra fuente. */}
+      <div id={detailId} ref={detail} role="region" aria-label={`Revisión de ${KIND[scan.kind].toLowerCase()}`} tabIndex={-1}
+        hidden={!open} data-scan-detail="" className="ai-card-detail"
+        onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); } }}>
+        <div className="ai-card-detail-head">
+          <dl className="ai-card-facts">
+            <div><dt>Archivo</dt><dd className="ai-card-break">{scan.fileName}</dd></div>
+            {scan.supplierName && <div><dt>Proveedor</dt><dd className="ai-card-break">{scan.supplierName}</dd></div>}
+            {scan.brand && <div><dt>Marca</dt><dd className="ai-card-break">{scan.brand}</dd></div>}
+          </dl>
+          <button type="button" className="ai-card-close" aria-label="Cerrar revisión" onClick={close}><X size={16} aria-hidden="true" /></button>
+        </div>
+        <ul className="ai-card-rows ai-scan-rows">
+          {scan.rows.map((row) => <DetailRow key={row.rowId} row={row} priced={priced} />)}
+        </ul>
+        {hidden > 0 && <p className="ai-card-meta">y {hidden} más que no caben aquí.</p>}
+        {view.warnings.length > 0 && (
+          <ul className="ai-card-notes">
+            {view.warnings.map((warning) => <li key={warning}>{warning}</li>)}
+          </ul>
+        )}
+      </div>
     </section>
   );
 };

@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useRef, useState } from 'react';
+import React, { useEffect, useId, useRef } from 'react';
 import {
   LayoutGrid, Sun, FileText, ReceiptText, Users, Building2, Boxes, Settings, FilePlus2, ScanLine, Tags, FileDown, Link2, ChevronRight, Paperclip,
   type LucideIcon,
@@ -7,14 +7,14 @@ import { useShallow } from 'zustand/react/shallow';
 import { useSimulationStore } from '../../../store/useSimulationStore';
 import { useQuotationsFeature } from '../../application/quotationsFeature';
 import {
-  PROPOSAL_SUMMARY_ACTION, homeAgentStatus, homeModel, performHomeAction, type HomeAction, type HomeAgentStatus, type HomeIcon, type HomeModel,
+  PROPOSAL_SUMMARY_ACTION, homeModel, performHomeAction, type HomeAction, type HomeIcon, type HomeModel,
 } from '../homeActions';
 
-// Portada del asistente con la conversación vacía, en todas las superficies: saludo, el Orbe Solar con el estado real del
-// agente, titular editorial, la propuesta abierta y la tira de acciones rápidas. En el shell móvil (`screen`) es la pantalla
-// principal y suma los accesos a vistas; en el panel acoplado o flotante de escritorio y Electron (`panel`) es compacta y sin
-// accesos (ya están en la barra lateral). Las sugerencias van aparte (`AssistantHomePrompts`), flotando sobre el compositor.
-// Todo sale de `homeActions.ts`; aquí solo se pinta. Estilos en `agentPanels.css`.
+// Portada del asistente con la conversación vacía, en todas las superficies: saludo, el Orbe Solar (estático), titular, la
+// propuesta abierta y la tira de acciones rápidas, sin subtítulos ni instrucciones permanentes. En el shell móvil (`screen`)
+// es la pantalla principal y suma los accesos a vistas; en el panel acoplado o flotante de escritorio y Electron (`panel`) es
+// compacta y sin accesos (ya están en la barra lateral). Las sugerencias van aparte (`AssistantHomePrompts`), sobre el
+// compositor. Todo sale de `homeActions.ts`; aquí solo se pinta. Estilos en `agentPanels.css`.
 
 export const HOME_ICONS: Readonly<Record<HomeIcon, LucideIcon>> = {
   proposals: LayoutGrid, simulator: Sun, document: FileText, quotations: ReceiptText, clients: Users, company: Building2, catalog: Boxes,
@@ -22,14 +22,13 @@ export const HOME_ICONS: Readonly<Record<HomeIcon, LucideIcon>> = {
 };
 
 /**
- * Orbe Solar: esfera translúcida perlada con núcleo cálido y halo radial de puntos. SVG y CSS puros (sin WebGL ni
- * imágenes); los colores salen de los tokens `--chat-orb-*` y `--chat-ember`. Estático con movimiento reducido.
+ * Orbe Solar: esfera translúcida perlada con núcleo cálido. SVG puro y completamente estático (sin animación: no simula
+ * actividad); los colores salen de los tokens `--chat-orb-*` y `--chat-ember`.
  */
 export function SolarOrb() {
   const id = `orb${useId().replace(/[^a-zA-Z0-9]/g, '')}`;
   return (
     <div className="assistant-orb" aria-hidden="true">
-      <span className="assistant-orb-halo" />
       <svg className="assistant-orb-sphere" viewBox="0 0 120 120" focusable="false">
         <defs>
           <radialGradient id={`${id}-body`} cx="36%" cy="30%" r="78%">
@@ -59,12 +58,11 @@ export function SolarOrb() {
 }
 
 /** Presentación pura de la portada (las suites la pintan con un `HomeModel`). */
-export function AssistantHomeView({ model, status, onRun, onOpenProposal, rootRef, variant = 'screen' }: {
+export function AssistantHomeView({ model, onRun, onOpenProposal, rootRef, variant = 'screen' }: {
   rootRef?: React.Ref<HTMLDivElement>;
   /** `screen`: pantalla principal del shell móvil; `panel`: panel del asistente de escritorio y Electron. */
   variant?: 'screen' | 'panel';
   model: HomeModel;
-  status: HomeAgentStatus;
   onRun: (action: HomeAction) => void;
   onOpenProposal: () => void;
 }) {
@@ -73,19 +71,12 @@ export function AssistantHomeView({ model, status, onRun, onOpenProposal, rootRe
   return (
     <div className="assistant-home" data-variant={variant} ref={rootRef}>
       <header className="assistant-home-greeting">
-        <p>{model.subtitle}</p>
         <h3>{model.greeting}</h3>
       </header>
 
       <div className="assistant-home-hero">
         <SolarOrb />
-        <p className="assistant-home-capsule" data-state={status.state}>
-          <i aria-hidden="true" />
-          <span>{status.label}</span>
-          <span className="assistant-home-capsule-detail">{status.detail}</span>
-        </p>
         <p className="assistant-home-headline">¿Qué preparamos <span>hoy?</span></p>
-        <p className="assistant-home-lede">Propuestas FV y BESS con los equipos y precios reales de tu catálogo.</p>
       </div>
 
       {proposal ? (
@@ -112,16 +103,12 @@ export function AssistantHomeView({ model, status, onRun, onOpenProposal, rootRe
                 <button
                   type="button"
                   className="assistant-home-card"
-                  aria-label={action.disabledReason ? `${action.label}. ${action.disabledReason}` : `${action.label}. ${action.hint ?? ''}`.trim()}
+                  aria-label={action.disabledReason ? `${action.label}. ${action.disabledReason}` : action.label}
                   aria-disabled={action.disabledReason ? true : undefined}
                   onClick={() => run(action)}
                 >
-                  <span className="assistant-home-card-top">
-                    <span className="assistant-home-card-icon"><Icon size={18} aria-hidden /></span>
-                    {action.tag && <span className="assistant-home-card-tag">{action.tag}</span>}
-                  </span>
+                  <span className="assistant-home-card-icon"><Icon size={18} aria-hidden /></span>
                   <span className="assistant-home-card-title">{action.title ?? action.label}</span>
-                  <small>{action.disabledReason ?? action.hint}</small>
                 </button>
               </li>
             );
@@ -168,24 +155,10 @@ export function AssistantHomePrompts({ suggestions, hasProposal, onPick, onAttac
   );
 }
 
-/** Conexión del navegador, al día con `online`/`offline`. */
-function useOnline(): boolean {
-  const [online, setOnline] = useState(() => (typeof navigator === 'undefined' ? true : navigator.onLine !== false));
-  useEffect(() => {
-    const update = () => setOnline(navigator.onLine !== false);
-    window.addEventListener('online', update);
-    window.addEventListener('offline', update);
-    return () => { window.removeEventListener('online', update); window.removeEventListener('offline', update); };
-  }, []);
-  return online;
-}
-
 export function AssistantHome({ variant = 'screen' }: { variant?: 'screen' | 'panel' }) {
-  const state = useSimulationStore(useShallow((s) => ({ projects: s.projects, activeProjectId: s.activeProjectId, currentUser: s.syncSettings.currentUser, aiReady: !!s.geminiApiKey })));
+  const state = useSimulationStore(useShallow((s) => ({ projects: s.projects, activeProjectId: s.activeProjectId, currentUser: s.syncSettings.currentUser })));
   const quotations = useQuotationsFeature();
-  const online = useOnline();
   const model = homeModel(state, quotations);
-  const status = homeAgentStatus({ aiReady: state.aiReady, online, proposal: model.proposal });
   const run = (action: HomeAction) => { performHomeAction(action, useSimulationStore.getState()); };
   // La portada se lee desde arriba: el registro de la conversación se engancha al final al montarse, y aquí se devuelve al inicio.
   const root = useRef<HTMLDivElement>(null);
@@ -193,5 +166,5 @@ export function AssistantHome({ variant = 'screen' }: { variant?: 'screen' | 'pa
     const frame = requestAnimationFrame(() => root.current?.closest('[role="log"]')?.scrollTo({ top: 0 }));
     return () => cancelAnimationFrame(frame);
   }, []);
-  return <AssistantHomeView rootRef={root} variant={variant} model={model} status={status} onRun={run} onOpenProposal={() => run(PROPOSAL_SUMMARY_ACTION)} />;
+  return <AssistantHomeView rootRef={root} variant={variant} model={model} onRun={run} onOpenProposal={() => run(PROPOSAL_SUMMARY_ACTION)} />;
 }

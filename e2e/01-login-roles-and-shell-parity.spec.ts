@@ -70,7 +70,13 @@ test.describe('Puerta, sesión y shell', () => {
       await expect(page.locator('[data-shell="mobile"]')).toBeVisible();
       await expect(m.home).toBeVisible();
       await expect(m.home.getByRole('heading', { name: /Hola, Editora/ })).toBeVisible();
-      await expect(m.home).toContainText('Organización Sintética E2E');
+      // La portada ya no lleva subtítulo de organización: la organización del servidor se ve en el cajón de navegación.
+      await expect(m.home).not.toContainText('Organización Sintética E2E');
+      await page.getByRole('button', { name: 'Abrir menú de navegación' }).click();
+      const drawer = page.getByRole('dialog', { name: 'Navegación' });
+      await expect(drawer).toContainText('Organización Sintética E2E');
+      await drawer.getByRole('button', { name: 'Cerrar menú' }).click();
+      await expect(drawer).toBeHidden();
       await expect(desktopChrome(page).dock).toHaveCount(0);
       await expect(m.topBar).toBeVisible();
     } else {

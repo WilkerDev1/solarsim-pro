@@ -19,6 +19,8 @@
   --chat-control-border: #77766f;
   --chat-ink: #111114;
   --chat-on-ink: #ffffff;
+  /* Anillo de foco por teclado (≥ 3:1 sobre lienzo, tarjetas y superficies elevadas). */
+  --chat-focus: #111114;
   --chat-user: #111114;
   --chat-user-text: #ffffff;
   --chat-user-border: #111114;
@@ -59,6 +61,7 @@
   --chat-control-border: #6e6e78;
   --chat-ink: #f4f4f6;
   --chat-on-ink: #0b0b0e;
+  --chat-focus: #f4f4f6;
   --chat-user: #23232b;
   --chat-user-text: #fafafa;
   --chat-user-border: #34343f;
@@ -99,7 +102,7 @@
 .assistant-widget[hidden] { display: none; }
 .assistant-widget button { cursor: pointer; }
 .assistant-widget ::selection { background: var(--chat-ember-soft); color: var(--chat-text); }
-.assistant-widget :is(button, textarea, summary, [tabindex]):focus-visible { outline: 2px solid var(--chat-ink); outline-offset: 2px; }
+.assistant-widget :is(button, textarea, summary, [tabindex]):focus-visible { outline: 2px solid var(--chat-focus); outline-offset: 2px; }
 /* Botón para abrir: cápsula de tinta con el punto coral del agente. */
 .assistant-fab {
   position: relative;
@@ -137,7 +140,10 @@
   max-width: calc(100vw - 90px);
   height: min(680px, calc(100dvh - 110px));
   min-height: 340px;
+  /* `clip`, no `hidden`: un contenedor oculto sigue siendo desplazable por programa y `scrollIntoView` lo movía (cabecera
+     tapada y hueco bajo el compositor). Recortado, solo se desplaza el registro de la conversación. */
   overflow: hidden;
+  overflow: clip;
   border: 1px solid var(--chat-border);
   border-radius: 22px;
   background: var(--chat-bg);
@@ -213,8 +219,9 @@ label.assistant-icon { cursor: pointer; }
 .assistant-menu-list button { display: flex; gap: 10px; align-items: flex-start; width: 100%; padding: 8px 10px; border: 0; border-radius: 10px; background: transparent; color: var(--chat-text); font-size: 13px; text-align: left; }
 .assistant-menu-list button svg { flex: none; margin-top: 2px; }
 .assistant-menu-list button small { display: block; margin-top: 2px; color: var(--chat-muted); font-size: 11.5px; font-weight: 400; }
-.assistant-menu-list button:hover:not(:disabled),
-.assistant-menu-list button:focus-visible { background: var(--chat-raised); outline: none; }
+.assistant-menu-list button:hover:not(:disabled) { background: var(--chat-raised); }
+/* Foco por teclado visible dentro del menú (no solo el fondo): anillo interior para no salirse de la lista. */
+.assistant-menu-list button:focus-visible { background: var(--chat-raised); outline: 2px solid var(--chat-focus); outline-offset: -2px; }
 .assistant-menu-list button:disabled { opacity: 0.5; cursor: default; }
 .assistant-menu-note { margin: 4px 10px 6px; color: var(--chat-muted); font-size: 11.5px; }
 
@@ -231,7 +238,7 @@ label.assistant-icon { cursor: pointer; }
   container-type: inline-size;
   container-name: chatlog;
 }
-.assistant-widget-log:focus-visible { outline: 2px solid var(--chat-ink); outline-offset: -2px; }
+.assistant-widget-log:focus-visible { outline: 2px solid var(--chat-focus); outline-offset: -2px; }
 .assistant-message { margin: 0 0 20px; font-size: 14px; line-height: 1.65; overflow-wrap: anywhere; }
 .assistant-message-text { max-width: 68ch; white-space: pre-wrap; }
 .assistant-message-user {
@@ -318,6 +325,7 @@ label.assistant-icon { cursor: pointer; }
   box-shadow: var(--chat-shadow-float);
   font-size: 12.5px;
   font-weight: 600;
+  white-space: nowrap;
   transform: translateX(-50%);
 }
 /* Mensaje escrito mientras trabaja: en cola hasta terminar el paso en curso. */

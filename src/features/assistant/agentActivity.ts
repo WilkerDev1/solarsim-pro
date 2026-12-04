@@ -18,6 +18,58 @@ export const SEARCH_TOOLS: ReadonlySet<string> = new Set([
   'search_equipment', 'get_equipment', 'search_projects', 'get_project', 'search_clients', 'list_supplier_offers', 'get_price_history', 'audit_catalog', 'get_tariffs',
 ]);
 
+/** Frases de una línea por herramienta: [en curso, terminada]. Nunca el nombre técnico de la herramienta. */
+const STEP_PHRASES: Readonly<Record<string, readonly [string, string]>> = {
+  scan_document: ['Leyendo PDF…', 'Documento leído'],
+  extract_invoice: ['Leyendo factura…', 'Factura leída'],
+  attach_file_to_proposal: ['Anexando documento…', 'Documento anexado'],
+  get_proposal_deliverables: ['Generando PDF…', 'Propuesta lista'],
+  publish_proposal_link: ['Preparando el enlace…', 'Enlace preparado'],
+  apply_scan_draft: ['Preparando el guardado en el catálogo…', 'Guardado en el catálogo preparado'],
+  search_equipment: ['Buscando equipos…', 'Equipos consultados'],
+  get_equipment: ['Consultando el equipo…', 'Equipo consultado'],
+  search_projects: ['Buscando propuestas…', 'Propuestas consultadas'],
+  get_project: ['Abriendo la propuesta…', 'Propuesta consultada'],
+  search_clients: ['Buscando clientes…', 'Clientes consultados'],
+  list_supplier_offers: ['Consultando ofertas…', 'Ofertas consultadas'],
+  get_price_history: ['Consultando precios…', 'Precios consultados'],
+  get_tariffs: ['Consultando tarifas…', 'Tarifas consultadas'],
+  get_proposal_state: ['Revisando la propuesta…', 'Propuesta revisada'],
+  create_proposal: ['Creando la propuesta…', 'Propuesta creada'],
+  duplicate_proposal: ['Duplicando la propuesta…', 'Propuesta duplicada'],
+  size_system: ['Dimensionando el sistema…', 'Sistema dimensionado'],
+  edit_proposal: ['Preparando el cambio…', 'Cambio preparado'],
+  suggest_equipment_alternative: ['Buscando una alternativa…', 'Alternativa propuesta'],
+  open_proposal: ['Abriendo la propuesta…', 'Propuesta abierta'],
+  navigate_app_view: ['Abriendo la vista…', 'Vista abierta'],
+  list_document_texts: ['Consultando los textos…', 'Textos consultados'],
+  set_document_texts: ['Editando los textos…', 'Textos editados'],
+  set_document_layout: ['Ajustando el diseño…', 'Diseño ajustado'],
+  list_proposal_attachments: ['Consultando los anexos…', 'Anexos consultados'],
+  link_proposal_to_client: ['Enlazando con el cliente…', 'Cliente enlazado'],
+};
+
+/** Frases de una llamada concreta (algunas dependen de sus argumentos reales). */
+export function stepPhrases(call: Pick<TurnToolCall, 'name' | 'args'>): { running?: string; done?: string } {
+  const args = call.args ?? {};
+  if (call.name === 'scan_document') return { running: 'Leyendo PDF…', done: args.kind === 'price_list' ? 'Lista de precios leída' : args.kind === 'datasheet' ? 'Ficha técnica leída' : 'Documento leído' };
+  if (call.name === 'get_proposal_deliverables' && Array.isArray(args.include) && !args.include.includes('pdf'))
+    return { running: 'Consultando el enlace…', done: 'Enlace consultado' };
+  const phrases = STEP_PHRASES[call.name];
+  return phrases ? { running: phrases[0], done: phrases[1] } : {};
+}
+
+/** El texto de un paso en una línea, según su estado real. */
+export function stepText(step: Pick<TurnStep, 'label' | 'state' | 'running' | 'done'>): string {
+  switch (step.state) {
+    case 'running': return step.running ?? `${step.label}…`;
+    case 'done': case 'recovered': return step.done ?? step.label;
+    case 'pending': return `${step.label}: espera tu confirmación`;
+    case 'error': return `${step.label}: no se completó`;
+    case 'interrupted': return `${step.label}: interrumpido`;
+  }
+}
+
 export const toolFamily = (name: string): ToolFamily => (FILE_TOOLS.has(name) ? 'files' : SEARCH_TOOLS.has(name) ? 'search' : 'tool');
 
 export interface TurnStep {
@@ -34,6 +86,9 @@ export interface TurnStep {
   ms?: number;
   /** Nombres reales de archivo (familia `files`) o términos reales de la consulta (familia `search`). */
   chips: string[];
+  /** Frase en curso («Leyendo PDF…») y al terminar («Lista de precios leída»); sin ellas, el título de la herramienta. */
+  running?: string;
+  done?: string;
 }
 
 /**
@@ -101,6 +156,7 @@ export function turnStepsOf(message: ActivityMessage, options: { label: (name: s
       state: stepState(call, recovered),
       ...(time ? { startedAt: time.at, ...(time.ms !== undefined ? { ms: time.ms } : {}) } : {}),
       chips: stepChips(call, resolve, options.turnFiles),
+      ...stepPhrases(call),
     };
   });
 }
@@ -116,7 +172,8 @@ export function turnActivity(message: ActivityMessage, options: Parameters<typeo
 
 /** Etiqueta de la fase sin herramienta en curso (nunca el contenido del razonamiento). */
 export function phaseLabel(phase: Exclude<TurnPhase, 'tool'>): string {
-  return phase === 'writing' ? 'Generando respuesta…' : phase === 'between' ? 'Trabajando…' : 'Pensando…';
+  // Un solo estado de espera, haya o no pasos previos: «Pensando…».
+  return phase === 'writing' ? 'Generando respuesta…' : 'Pensando…';
 }
 
 /** Duración legible: «0:07», «1:42». */

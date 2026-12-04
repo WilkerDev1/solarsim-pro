@@ -244,6 +244,10 @@
 }
 
 /* Superficies del navegador, con el tema: selección, cursor, barras de desplazamiento y anillo de foco. */
+/* Shell móvil: la ventana nunca se desplaza (ni por `scrollIntoView` ni por el foco); cada vista y la conversación
+   desplazan su propio contenedor, sin huecos bajo el compositor. `App` marca `html[data-mobile-shell]`. */
+html[data-mobile-shell],
+html[data-mobile-shell] body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 [data-shell='mobile'] {
   color-scheme: light;
   accent-color: var(--ms-accent);

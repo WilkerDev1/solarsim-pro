@@ -7,7 +7,8 @@
  *    en el índice: se conservan, también los de propuestas locales sin sincronizar.
  * 3. Borra las vistas previas de equipos del espacio de trabajo anterior (`equipmentPreviewCache.clearScope`).
  *
- * Las purgas van en cola (una detrás de otra) y nunca lanzan: un borrado que falla deja su id en el índice para la próxima.
+ * Las purgas van en cola (una detrás de otra) y nunca lanzan. El borrado es estricto (`deleteAttachmentStrict`): un id
+ * sale del índice solo cuando IndexedDB confirmó el borrado; si falla, se queda para la próxima purga.
  */
 import { PDFAttachmentStorage } from '../../services/pdfAttachmentStorage';
 import { equipmentPreviewCache } from '../../services/equipmentPreviewCache';
@@ -53,7 +54,8 @@ export function purgeSessionAnnexCaches(options: { previousScope?: string; keepS
   clearManualAnnexLinkCache();
   const run = queue.then(() => purgeRemoteAnnexCache({
     index: remoteAnnexCacheIndex,
-    deleteBytes: (id) => PDFAttachmentStorage.deleteAttachment(id),
+    // Estricto: si IndexedDB no confirma el borrado, el id se queda en el índice para reintentarlo.
+    deleteBytes: (id) => PDFAttachmentStorage.deleteAttachmentStrict(id),
     clearPreviews: (scope) => equipmentPreviewCache.clearScope(scope),
     ...options,
   })).catch((): RemoteAnnexPurgeResult => ({ purged: [], failed: [] }));

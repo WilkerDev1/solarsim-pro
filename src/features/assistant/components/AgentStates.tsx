@@ -1,13 +1,13 @@
 /**
  * Animaciones de estado del asistente en todas las superficies (estilos en `aiStateAnimations.css`). Comunican SOLO estados reales y verificables
  * del producto, derivados por `agentActivity.ts` de lo que la sesión ya registró: el modelo respondiendo, la herramienta en
- * curso con su nombre real y su cronómetro, los archivos reales que lee, los términos reales que consulta y la secuencia
- * real de herramientas del turno. Nunca muestran el razonamiento interno del modelo ni inventan pasos. Con
+ * curso en una línea legible (sin nombres técnicos), los archivos reales que lee, los términos reales que consulta y la
+ * secuencia real de herramientas del turno. Nunca muestran el razonamiento interno del modelo ni inventan pasos. Con
  * `prefers-reduced-motion: reduce` todo queda estático (la hoja de estilos lo garantiza).
  */
 import React, { useEffect, useState } from 'react';
 import { AlertTriangle, Check, Clock, FileText, Search, X } from 'lucide-react';
-import { formatClock, formatStepDuration, phaseLabel, type TurnActivity, type TurnStep } from '../agentActivity';
+import { formatClock, formatStepDuration, phaseLabel, stepText, type TurnActivity, type TurnStep } from '../agentActivity';
 
 /** Hora actual que late cada segundo mientras `active` (cronómetros reales). */
 export function useNow(active: boolean): number {
@@ -46,62 +46,32 @@ export function ThinkingShimmer({ label, elapsedMs }: { label: string; elapsedMs
   );
 }
 
-const elapsedOf = (step: TurnStep, now: number) => (step.ms !== undefined ? step.ms : step.startedAt !== undefined ? now - step.startedAt : undefined);
 
-/** Cabecera común de una llamada: indicador, etiqueta real, nombre real de la herramienta y cronómetro. */
-function CallHead({ step, now, indicator }: { step: TurnStep; now: number; indicator: React.ReactNode }) {
-  const running = step.state === 'running';
-  const elapsed = elapsedOf(step, now);
-  return (
-    <>
-      <span className="aia-call-indicator" aria-hidden="true">{running ? indicator : <Check size={14} strokeWidth={2.6} />}</span>
-      <span className="aia-call-body">
-        <span className="aia-tool-label">{step.label}</span>
-        <code className="aia-tool-name">{step.name}</code>
-      </span>
-      {elapsed !== undefined && <span className="aia-timer" aria-hidden="true">{formatClock(elapsed)}</span>}
-    </>
-  );
+/** Indicador de la línea: punto vivo, anillo de lectura o lupa mientras corre; check verde al terminar. */
+function Indicator({ step }: { step: TurnStep }) {
+  if (step.state !== 'running') return <Check size={14} strokeWidth={2.6} />;
+  if (step.family === 'files') return <span className="aia-ring" />;
+  if (step.family === 'search') return <span className="aia-lens"><Search size={13} strokeWidth={2.4} /></span>;
+  return <span className="aia-live-dot" />;
 }
 
-/** 2. Herramienta en curso: punto vivo que pulsa (check verde al completar), barra de progreso que barre y cronómetro real. */
-export function AgentToolCall({ step, now }: { step: TurnStep; now: number }) {
+/**
+ * 2–4. Herramienta en curso en UNA línea compacta: indicador real (punto vivo, anillo de lectura de archivos o lupa de
+ * consulta → check verde), la frase legible («Leyendo PDF…» → «Lista de precios leída») y, si los hay, el archivo real o
+ * los términos reales de la consulta. Sin nombres técnicos de herramientas ni tiempos.
+ */
+export function AgentToolCall({ step }: { step: TurnStep }) {
+  const family = step.family === 'files' ? 'aia-reading-files' : step.family === 'search' ? 'aia-web-search-sources' : '';
+  const Icon = step.family === 'files' ? FileText : Search;
   return (
-    <div className="aia aia-agent-tool-call" data-state={step.state === 'running' ? 'running' : 'done'} data-tool={step.name}>
-      <CallHead step={step} now={now} indicator={<span className="aia-live-dot" />} />
-      <span className="aia-progress" aria-hidden="true" />
-    </div>
-  );
-}
-
-function Chips({ chips, icon }: { chips: readonly string[]; icon: 'file' | 'search' }) {
-  if (!chips.length) return null;
-  const Icon = icon === 'file' ? FileText : Search;
-  return (
-    <ul className="aia-chips" aria-label={icon === 'file' ? 'Archivos' : 'Consulta'}>
-      {chips.map((chip) => <li key={chip} className="aia-chip" title={chip}><Icon size={12} aria-hidden="true" /><span>{chip}</span></li>)}
-    </ul>
-  );
-}
-
-/** 3. Lectura de archivos: anillo cónico que gira (check al terminar) y los nombres reales de los archivos. */
-export function ReadingFiles({ step, now }: { step: TurnStep; now: number }) {
-  return (
-    <div className="aia aia-agent-tool-call aia-reading-files" data-state={step.state === 'running' ? 'running' : 'done'} data-tool={step.name}>
-      <CallHead step={step} now={now} indicator={<span className="aia-ring" />} />
-      <Chips chips={step.chips} icon="file" />
-      <span className="aia-progress" aria-hidden="true" />
-    </div>
-  );
-}
-
-/** 4. Consulta en catálogo, ofertas, propuestas o clientes: lupa que orbita y los términos reales de la consulta. */
-export function SearchSources({ step, now }: { step: TurnStep; now: number }) {
-  return (
-    <div className="aia aia-agent-tool-call aia-web-search-sources" data-state={step.state === 'running' ? 'running' : 'done'} data-tool={step.name}>
-      <CallHead step={step} now={now} indicator={<span className="aia-lens"><Search size={14} strokeWidth={2.4} /></span>} />
-      <Chips chips={step.chips} icon="search" />
-      <span className="aia-progress" aria-hidden="true" />
+    <div className={`aia aia-agent-tool-call ${family}`} data-state={step.state === 'running' ? 'running' : 'done'} data-tool={step.name}>
+      <span className="aia-call-indicator" aria-hidden="true"><Indicator step={step} /></span>
+      <span className="aia-tool-label">{stepText(step)}</span>
+      {step.chips.length > 0 && (
+        <span className="aia-chips" aria-label={step.family === 'files' ? 'Archivos' : 'Consulta'}>
+          {step.chips.map((chip) => <span key={chip} className="aia-chip" title={chip}><Icon size={12} aria-hidden="true" /><span>{chip}</span></span>)}
+        </span>
+      )}
     </div>
   );
 }
@@ -118,53 +88,45 @@ function StepNode({ state }: { state: TurnStep['state'] }) {
   return <i className="aia-step-pulse" />;
 }
 
-/** 5. Secuencia REAL de herramientas del turno (pasos verificables del producto, nunca pensamientos). */
-export function StepTimeline({ steps, now }: { steps: readonly TurnStep[]; now: number }) {
+/**
+ * 5. Secuencia REAL de herramientas del turno (pasos verificables del producto, nunca pensamientos), una línea por paso.
+ * Con `durations`, la duración real registrada de cada paso terminado (solo en la traza plegada del turno ya terminado).
+ */
+export function StepTimeline({ steps, durations = false }: { steps: readonly TurnStep[]; durations?: boolean }) {
   if (!steps.length) return null;
   return (
     <ol className="aia aia-step-timeline" aria-label="Pasos del turno">
-      {steps.map((step) => {
-        const elapsed = elapsedOf(step, now);
-        return (
-          <li key={step.callId} className="aia-step" data-state={step.state}>
-            <span className="aia-step-node" aria-hidden="true"><StepNode state={step.state} /></span>
-            <span className="aia-step-text">
-              <span className="aia-step-label">{step.label}</span>
-              <span className="sr-only"> ({STEP_TEXT[step.state]})</span>
-              <code className="aia-tool-name">{step.name}</code>
-            </span>
-            {elapsed !== undefined && <span className="aia-step-dur" aria-hidden="true">{step.state === 'running' ? formatClock(elapsed) : formatStepDuration(elapsed)}</span>}
-          </li>
-        );
-      })}
+      {steps.map((step) => (
+        <li key={step.callId} className="aia-step" data-state={step.state}>
+          <span className="aia-step-node" aria-hidden="true"><StepNode state={step.state} /></span>
+          <span className="aia-step-text">
+            <span className="aia-step-label">{stepText(step)}</span>
+            <span className="sr-only"> ({STEP_TEXT[step.state]})</span>
+          </span>
+          {durations && step.ms !== undefined && <span className="aia-step-dur" aria-hidden="true">{formatStepDuration(step.ms)}</span>}
+        </li>
+      ))}
     </ol>
   );
 }
 
-/** La animación que corresponde a la herramienta en curso. */
-export function ActiveStep({ step, now }: { step: TurnStep; now: number }) {
-  if (step.family === 'files') return <ReadingFiles step={step} now={now} />;
-  if (step.family === 'search') return <SearchSources step={step} now={now} />;
-  return <AgentToolCall step={step} now={now} />;
-}
-
 /**
- * Estado del turno en curso (todas las superficies): «Pensando…» / «Generando respuesta…» sin herramientas; la herramienta en
- * curso con su animación; y la secuencia real de pasos cuando ya hay alguno.
+ * Estado del turno en curso (todas las superficies): «Pensando…» / «Generando respuesta…» sin herramienta en curso; los
+ * pasos ya terminados (sin repetir el activo) y la línea de la herramienta en curso. Sin región `status` propia: el anuncio
+ * accesible lo hace una sola región fuera del registro de la conversación (`AppAssistant`), para no anunciar dos veces.
  */
 export function AgentLiveStatus({ activity, turnStartedAt }: { activity: TurnActivity; turnStartedAt?: number }) {
   const now = useNow(true);
   const { phase, steps, active } = activity;
-  const status = active ? `${active.label}…` : phaseLabel(phase as Exclude<typeof phase, 'tool'>);
+  const previous = active ? steps.filter((step) => step.callId !== active.callId) : steps;
   return (
     <div className="aia-live" data-phase={phase}>
-      <p className="sr-only" role="status" aria-live="polite">{status}</p>
       <MiniOrb />
       <div className="aia-live-body">
+        <StepTimeline steps={previous} />
         {active
-          ? <ActiveStep step={active} now={now} />
+          ? <AgentToolCall step={active} />
           : <ThinkingShimmer label={phaseLabel(phase as Exclude<typeof phase, 'tool'>)} elapsedMs={turnStartedAt !== undefined ? now - turnStartedAt : undefined} />}
-        {steps.length > (active ? 1 : 0) && <StepTimeline steps={steps} now={now} />}
       </div>
     </div>
   );
@@ -177,7 +139,7 @@ export function TurnTrace({ steps }: { steps: readonly TurnStep[] }) {
   return (
     <details className="aia-trace">
       <summary>{steps.length === 1 ? '1 paso' : `${steps.length} pasos`}{total > 0 ? ` · ${formatStepDuration(total)}` : ''}</summary>
-      <StepTimeline steps={steps} now={Date.now()} />
+      <StepTimeline steps={steps} durations />
     </details>
   );
 }

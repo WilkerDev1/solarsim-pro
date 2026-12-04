@@ -5,7 +5,7 @@
 // una tarjeta), qué falló, el modelo de respaldo y «Continuar». Lee el estado del turno de la sesión (`TurnState` de F3c,
 // `changeCards`, `createdProposals`, `toolCards`: entregables y documento escaneado) y, con `live`, la actividad y la cola de confirmaciones del store.
 import React, { useState, useSyncExternalStore } from 'react';
-import { ArrowRight, Undo2 } from 'lucide-react';
+import { ArrowRight, FilePlus2, Undo2 } from 'lucide-react';
 import { ChangeCard } from '../../assistantFeedback/ChangeCard';
 import { DeliverablesCard } from '../../assistantFeedback/DeliverablesCard';
 import { ScanReviewCard } from '../../assistantFeedback/ScanReviewCard';
@@ -24,7 +24,7 @@ import { assistantValueLabel } from '../labels';
 import { recoveredToolCalls } from '../../agentTools/appAssistant/turnEvents';
 import { InfoTip } from '../../../components/simulator/params/ui/InfoTip';
 import { AgentApprovalCard } from './AgentApprovalCard';
-import { CardMetrics, CardPill } from '../../assistantFeedback/cardChrome';
+import { CardHead, CardRows } from '../../assistantFeedback/cardChrome';
 
 /** Valor legible para la lista de cambios (nunca JSON largo). */
 export function formatChangeValue(value: unknown): string {
@@ -55,27 +55,23 @@ export interface TurnDetailsActions {
  * creación se deshizo o la propuesta está en la papelera, lo dice y no muestra cifras.
  */
 function CreatedProposalCard({ card, status }: { card: CreatedProposalCardView; status: 'live' | 'undone' | 'trashed' }) {
-  // Píldora de estado real y las cifras del motor como fila de métricas.
   if (status !== 'live')
     return (
-      <section className="assistant-created-card" data-created-proposal={status} aria-label={`Propuesta creada: ${card.name}`}>
-        <CardPill tone="neutral">{status === 'undone' ? 'Deshecha' : 'En la papelera'}</CardPill>
-        <h3>{status === 'undone' ? 'Creación deshecha' : 'Propuesta en la papelera'} <small>{card.name}</small></h3>
-        <p className="assistant-created-pending">
-          {status === 'undone' ? 'La propuesta pasó a la papelera.' : 'Ya no está entre tus propuestas.'}{' '}
-          <InfoTip label="Cómo recuperarla" text="Puedes restaurarla desde la papelera de propuestas." />
+      <section className="ai-card assistant-created-card" data-created-proposal={status} aria-label={`Propuesta creada: ${card.name}`}>
+        <CardHead icon={Undo2} title={status === 'undone' ? 'Creación deshecha' : 'Propuesta en la papelera'} chip={[status === 'undone' ? 'Deshecha' : 'En la papelera', 'neutral']} />
+        <p className="ai-card-meta">
+          {card.name} <InfoTip label="Cómo recuperarla" text="Puedes restaurarla desde la papelera de propuestas." />
         </p>
       </section>
     );
   return (
-    <section className="assistant-created-card" data-created-proposal={card.metrics ? 'complete' : 'incomplete'} aria-label={`Propuesta creada: ${card.name}`}>
-      <CardPill tone={card.metrics ? 'ok' : 'warn'}>{card.metrics ? 'Creada' : 'Incompleta'}</CardPill>
-      <h3>Propuesta creada <small>{card.name}</small></h3>
-      {card.equipment.length > 0 && <p className="assistant-created-equipment">{card.equipment.join(' · ')}</p>}
+    <section className="ai-card assistant-created-card" data-created-proposal={card.metrics ? 'complete' : 'incomplete'} aria-label={`Propuesta creada: ${card.name}`}>
+      <CardHead icon={FilePlus2} title="Propuesta creada" chip={card.metrics ? ['Creada', 'ok'] : ['Incompleta', 'warn']} />
+      <p className="ai-card-meta ai-card-break">{[card.name, ...card.equipment].join(' · ')}</p>
       {card.metrics ? (
-        <CardMetrics items={card.metrics} />
+        <CardRows items={card.metrics} />
       ) : card.reasons.length > 0 ? (
-        <p className="assistant-created-pending">Propuesta incompleta: sin resultados todavía <InfoTip label="Qué falta en la propuesta" text={card.reasons.join(' ')} /></p>
+        <p className="ai-card-meta">Propuesta incompleta: sin resultados todavía <InfoTip label="Qué falta en la propuesta" text={card.reasons.join(' ')} /></p>
       ) : null}
     </section>
   );
@@ -160,6 +156,7 @@ export function AssistantTurnDetails({ message, busy, actions, live }: { message
             onUndo={input.activityId ? () => actions.undo(input.activityId!) : undefined}
             onConfirm={input.actionId ? () => actions.confirmPending(input.actionId!) : undefined}
             onReject={input.actionId ? () => actions.rejectPending(input.actionId!) : undefined}
+            framed={!!until}
           />
         );
         // La confirmación pendiente va en la tarjeta de aprobación: pulso ámbar y cronómetro real desde que se pidió.

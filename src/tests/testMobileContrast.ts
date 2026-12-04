@@ -83,6 +83,8 @@ const assistantPairs: [string, string, number][] = [
   ['--chat-block-text', '--chat-block-bg', AAA], ['--chat-block-text', '--chat-panel', TEXT], ['--chat-info-text', '--chat-info-bg', AAA],
   // Interfaz: bordes de controles y tarjetas deshabilitadas.
   ['--chat-control-border', '--chat-bg', UI], ['--chat-control-border', '--chat-panel', UI],
+  // Anillo de foco por teclado en todas las superficies (menú, tarjetas, detalle de revisión, conversación).
+  ['--chat-focus', '--chat-bg', UI], ['--chat-focus', '--chat-panel', UI], ['--chat-focus', '--chat-raised', UI],
 ];
 check('asistente claro', assistantLight, assistantPairs);
 check('asistente oscuro', assistantDark, assistantPairs);
@@ -99,6 +101,9 @@ for (const theme of [assistantLight, assistantDark]) assert.ok(contrast(theme['-
 for (const name of Object.keys(assistantLight)) assert.notEqual(assistantDark[name], assistantLight[name], `${name} tiene valor propio en oscuro`);
 // El azul marino de antes ya no existe en ninguna superficie.
 assert.ok(!/#121b28|#192536|#18212d/i.test(chatCss), 'sin el panel azul marino');
+// El menú del asistente nunca quita el foco visible (`outline: none`) a sus opciones.
+assert.match(chatCss, /\.assistant-menu-list button:focus-visible \{[^}]*outline: 2px solid var\(--chat-focus\); outline-offset: -2px;/);
+assert.ok(!/\.assistant-menu-list button:focus-visible \{[^}]*outline: none/.test(chatCss), 'sin outline: none en el menú');
 const mobileCss = read('../features/assistant/mobileAgent.css');
 const panelsCss = read('../features/assistant/agentPanels.css');
 assert.ok(!/--chat-[\w-]+:/.test(mobileCss + panelsCss), 'los tokens del asistente viven solo en chat.css (los mismos en todas las superficies)');

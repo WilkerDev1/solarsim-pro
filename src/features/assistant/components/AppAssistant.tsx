@@ -236,7 +236,7 @@ export function AssistantPanel({ projectId, belowToolbar, layout, surface = 'cha
           <div className="assistant-widget-header">
             <h2>
               Asistente
-              <small>{project ? `${project.client.projectId} · ${project.client.name}` : 'Propuestas e inventario'}</small>
+              {project && <small>{`${project.client.projectId} · ${project.client.name}`}</small>}
             </h2>
             <AssistantMenu
               disabled={!ai.messages.length}
@@ -337,7 +337,7 @@ export function AssistantPanel({ projectId, belowToolbar, layout, surface = 'cha
             busy={ai.busy}
             canSend={composer.canSend}
             disabledReason={composer.disabledReason}
-            placeholder={ai.busy ? 'Escribe: se entrega al terminar el paso…' : project ? 'Pide un cambio o pregunta…' : 'Pide una propuesta o pregunta…'}
+            placeholder={ai.busy ? 'Escribe…' : project ? 'Pide un cambio o pregunta…' : 'Pide una propuesta o pregunta…'}
             accept="application/pdf,image/png,image/jpeg,image/webp"
             attachments={ai.files.map((f) => ({ key: f.id, name: f.name, onRemove: () => session.removeFile(f.id) }))}
             notices={

@@ -22,6 +22,11 @@ export interface ChangeCardProps {
   onReject?: () => void;
   /** Mientras una acción está en curso: los botones quedan deshabilitados. */
   busy?: boolean;
+  /**
+   * Dentro de la tarjeta de aprobación (`AgentApprovalCard`), que ya dice «Confirmación pendiente» con su reloj: sin la
+   * línea de estado ni el chip duplicados y sin la pregunta, para que Rechazar y Confirmar queden en una sola fila.
+   */
+  framed?: boolean;
 }
 
 const TONE: Record<ChangeCardView['tone'], string> = {
@@ -69,7 +74,7 @@ const Rows: React.FC<{ children: React.ReactNode; className?: string }> = ({ chi
   <dl className={`ai-well ai-divide m-0 divide-y divide-white/[0.06] rounded-lg bg-white/[0.04] ${className}`}>{children}</dl>
 );
 
-export const ChangeCard: React.FC<ChangeCardProps> = ({ input, onUndo, onConfirm, onReject, busy = false }) => {
+export const ChangeCard: React.FC<ChangeCardProps> = ({ input, onUndo, onConfirm, onReject, busy = false, framed = false }) => {
   const view = buildChangeCardView(input);
   const { actions } = view;
   const showUndo = actions.undo && !!onUndo;
@@ -86,15 +91,15 @@ export const ChangeCard: React.FC<ChangeCardProps> = ({ input, onUndo, onConfirm
   const asking = showConfirm || showReject;
   const pill = STATUS_PILL[view.status];
   return (
-    <section aria-label={`${view.headline}: ${view.title}`} data-change-card={view.status}
+    <section aria-label={`${view.headline}: ${view.title}`} data-change-card={view.status} data-framed={framed ? '' : undefined}
       className={`ai-card mt-2 rounded-xl border border-l-[3px] border-[#374458] ${accent.edge} bg-[#172131] px-3 py-2.5 text-xs leading-normal text-[#edf2f8]`}>
       <header className="ai-card-head mb-2 flex items-start gap-2.5">
         <span aria-hidden="true" data-tone={view.tone} className={`ai-card-badge mt-px flex h-6 w-6 shrink-0 items-center justify-center rounded-full ${accent.icon}`}><Icon size={13} strokeWidth={2.4} /></span>
         <div className="min-w-0 flex-1">
           <h3 className="ai-card-title m-0 text-[13px] font-semibold leading-snug [overflow-wrap:anywhere]">{view.title}</h3>
-          <p data-tone={view.tone} className={`ai-tone m-0 text-[11px] ${TONE[view.tone]}`}>{view.headline} · <span className="ai-muted text-[#bac7d8]">{view.summary}</span></p>
+          {!framed && <p data-tone={view.tone} className={`ai-tone m-0 text-[11px] ${TONE[view.tone]}`}>{view.headline} · <span className="ai-muted text-[#bac7d8]">{view.summary}</span></p>}
         </div>
-        {pill && <CardPill tone={pill[1]}>{pill[0]}</CardPill>}
+        {pill && !framed && <CardPill tone={pill[1]}>{pill[0]}</CardPill>}
       </header>
 
       {input.notice && <p className="ai-warn m-0 mb-2 text-[12px] leading-relaxed text-[#f3d98b]" data-change-card-notice>{input.notice}</p>}
@@ -171,9 +176,9 @@ export const ChangeCard: React.FC<ChangeCardProps> = ({ input, onUndo, onConfirm
 
       {asking && (
         // La pregunta, en palabras: confirmar es una decisión del usuario, no un trámite.
-        <footer className="ai-foot mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-white/[0.07] pt-2.5">
-          <p className="ai-strong m-0 min-w-0 flex-1 text-[12px] text-[#edf2f8]">¿Lo aplico? <span className="ai-muted text-[11px] text-[#93a4ba]">También vale responder «sí».</span></p>
-          <div className="flex gap-1.5">
+        <footer className="ai-foot mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-white/[0.07] pt-2.5" data-framed={framed ? '' : undefined}>
+          {!framed && <p className="ai-strong m-0 min-w-0 flex-1 text-[12px] text-[#edf2f8]">¿Lo aplico? <span className="ai-muted text-[11px] text-[#93a4ba]">También vale responder «sí».</span></p>}
+          <div className={`flex gap-1.5 ${framed ? 'ai-card-actions-end' : ''}`}>
             {showReject && <button type="button" disabled={busy} onClick={onReject} className={buttonClass}>Rechazar</button>}
             {showConfirm && <button type="button" disabled={busy} onClick={onConfirm} className={primaryButtonClass}><Check size={13} strokeWidth={2.6} aria-hidden="true" />Confirmar</button>}
           </div>

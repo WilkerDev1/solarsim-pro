@@ -134,7 +134,11 @@ let scanId = '';
   assert.match(html, /Pág\. 2/);
   assert.match(html, /US\$ 1,500\.00/);
   assert.match(html, /data-scan-price="missing"[^>]*>Sin precio/);
-  assert.match(html, /nada se guardó en el catálogo/);
+  assert.match(html, /<i aria-hidden="true"><\/i>Borrador</, 'chip «Borrador»: nada se guardó');
+  assert.match(html, /aria-expanded="false"[^>]*data-scan-review=""[^>]*>Revisar los 3 equipos<|data-scan-review=""[^>]*>Revisar (los )?\d+ equipos?</, 'botón dominante «Revisar N equipos»');
+  assert.match(html, /data-scan-detail=""|hidden=""[^>]*data-scan-detail/, 'detalle de revisión controlado (cerrado al inicio)');
+  assert.match(html, /data-scan-selection="blocked"[\s\S]*data-scan-blocked/, 'la fila sin precio queda bloqueada con su motivo');
+  assert.doesNotMatch(html, /nada se guardó en el catálogo|ai-metrics/, 'sin párrafo narrativo ni métricas duplicadas');
   assert.match(html, /min-h-\[44px\]/);
   assert.doesNotMatch(html, /<b>ya<\/b>/, 'el texto del documento se escapa');
   assert.match(html, /&lt;b&gt;ya&lt;\/b&gt;/);
@@ -249,7 +253,7 @@ reset(null);
   assert.match((await run('apply_scan_draft', { scanId: scan.scanId, rows: [{ rowId: 'r1', action: 'update' }], setGenericFor: ['r1'] })).error!.message, /Una ficha técnica no trae precios/);
   const html = renderToStaticMarkup(createElement(ScanReviewCard, { view: toolCardFromResponse(result) as ScanCardView }));
   assert.match(html, /data-scan-card="datasheet"/);
-  assert.match(html, /Una ficha técnica no trae precios/);
+  assert.match(html, />Revisar ficha</);
   assert.doesNotMatch(html, /data-scan-price/);
 }
 

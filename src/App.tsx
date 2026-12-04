@@ -126,6 +126,12 @@ export const App: React.FC = () => {
     return () => clearTimeout(handle);
   }, []);
 
+  // Shell móvil: la ventana no se desplaza (la conversación y las vistas desplazan su propio contenedor).
+  useEffect(() => {
+    document.documentElement.toggleAttribute('data-mobile-shell', mobile);
+    return () => document.documentElement.removeAttribute('data-mobile-shell');
+  }, [mobile]);
+
   // 🌓 Sincronización del Modo Oscuro con Tailwind (html.dark)
   useEffect(() => {
     if (isDark) {

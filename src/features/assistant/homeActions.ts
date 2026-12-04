@@ -25,12 +25,8 @@ export type HomeTarget =
 export interface HomeAction {
   id: HomeActionId;
   label: string;
-  /** Una línea de apoyo (solo las acciones rápidas). */
-  hint?: string;
   /** Título corto de la tarjeta de acción rápida (sin él, `label`). */
   title?: string;
-  /** Categoría discreta de la tarjeta de acción rápida. */
-  tag?: string;
   icon: HomeIcon;
   target: HomeTarget;
   /** Motivo por el que no se puede usar ahora; con él, la acción se muestra deshabilitada y lo dice. */
@@ -73,11 +69,11 @@ export function homeQuickActions(context: HomeContext): HomeAction[] {
     ? { disabledReason: NO_PROPOSAL_REASON }
     : context.proposalBlockedReason ? { disabledReason: context.proposalBlockedReason } : {};
   return [
-    { id: 'new-proposal', label: 'Nueva propuesta', tag: 'Propuesta', hint: 'Cliente, consumo y equipos del catálogo', icon: 'new', target: { kind: 'modal', modal: 'new-proposal' } },
-    { id: 'scan-datasheet', label: 'Escanear ficha técnica', title: 'Escanear ficha', tag: 'Catálogo', hint: 'Añade un equipo al catálogo desde su PDF o foto', icon: 'datasheet', target: { kind: 'modal', modal: 'datasheet' } },
-    { id: 'scan-price-list', label: 'Escanear lista de precios', title: 'Lista de precios', tag: 'Ofertas', hint: 'Actualiza ofertas de proveedor', icon: 'prices', target: { kind: 'modal', modal: 'price-list' } },
-    { id: 'proposal-pdf', label: 'PDF de la propuesta', title: 'PDF', tag: 'Entrega', hint: 'Revisa el documento y expórtalo', icon: 'pdf', target: { kind: 'view', view: 'pdf-preview' }, ...proposalOutput },
-    { id: 'proposal-link', label: 'Enlace de la propuesta', title: 'Enlace web', tag: 'Entrega', hint: 'Publica la propuesta web para el cliente', icon: 'link', target: { kind: 'modal', modal: 'share' }, ...proposalOutput },
+    { id: 'new-proposal', label: 'Nueva propuesta', icon: 'new', target: { kind: 'modal', modal: 'new-proposal' } },
+    { id: 'scan-datasheet', label: 'Escanear ficha técnica', title: 'Escanear ficha', icon: 'datasheet', target: { kind: 'modal', modal: 'datasheet' } },
+    { id: 'scan-price-list', label: 'Escanear lista de precios', title: 'Escanear precios', icon: 'prices', target: { kind: 'modal', modal: 'price-list' } },
+    { id: 'proposal-pdf', label: 'PDF de la propuesta', icon: 'pdf', target: { kind: 'view', view: 'pdf-preview' }, ...proposalOutput },
+    { id: 'proposal-link', label: 'Enlace de la propuesta', icon: 'link', target: { kind: 'modal', modal: 'share' }, ...proposalOutput },
   ];
 }
 
@@ -147,8 +143,6 @@ export function homeProposalStatus(project: ProjectSimulation): HomeProposalStat
 /** Todo lo que pinta la portada (`AssistantHomeView`). */
 export interface HomeModel {
   greeting: string;
-  /** Línea sobre el saludo: la organización con sesión, o el espacio local. */
-  subtitle: string;
   proposal: HomeProposalStatus | null;
   views: HomeAction[];
   quick: HomeAction[];
@@ -162,30 +156,11 @@ export function homeModel(state: HomeState & { currentUser?: { name?: string; or
   const views = homeViewActions(context);
   const gated = views.filter((action) => action.disabledReason).map((action) => action.label);
   const firstName = state.currentUser?.name?.trim().split(/\s+/)[0] ?? '';
-  const organization = state.currentUser?.organizationName?.trim();
   return {
     greeting: firstName ? `Hola, ${firstName}` : 'Hola',
-    subtitle: organization || 'Espacio local',
     proposal: active ? homeProposalStatus(active) : null,
     views,
     quick: homeQuickActions(context),
     gateNote: gated.length ? `${gated.join(' y ')}: abre una propuesta para usarlos.` : '',
   };
-}
-
-/** Estado REAL del agente en la portada (cápsula bajo el orbe): conexión, IA configurada y propuesta abierta. */
-export interface HomeAgentStatus {
-  state: 'online' | 'offline' | 'unconfigured';
-  /** «SolarSim IA en línea», «Sin conexión» o «IA sin configurar». */
-  label: string;
-  /** La propuesta abierta (código y kWp, o su nombre) o «Listo para empezar». */
-  detail: string;
-}
-
-export function homeAgentStatus(input: { aiReady: boolean; online: boolean; proposal: HomeProposalStatus | null }): HomeAgentStatus {
-  const state = !input.online ? 'offline' : input.aiReady ? 'online' : 'unconfigured';
-  const label = state === 'online' ? 'SolarSim IA en línea' : state === 'offline' ? 'Sin conexión' : 'IA sin configurar';
-  const proposal = input.proposal;
-  const detail = proposal ? ([proposal.code, proposal.capacity].filter(Boolean).join(' · ') || proposal.name) : 'Listo para empezar';
-  return { state, label, detail };
 }

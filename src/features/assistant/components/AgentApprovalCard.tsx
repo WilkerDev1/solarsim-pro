@@ -1,9 +1,9 @@
 /**
- * 6. Aprobación humana pendiente (`publish_proposal_link`, `apply_scan_draft`, escrituras compartidas…), en todas las
- * superficies: borde y punto ámbar que pulsa, cronómetro REAL desde que se pidió la confirmación (`createdAt` de la cola) y
- * hasta cuándo vale, alrededor de la tarjeta de cambio completa (`children`: el resumen exacto, los supuestos, los avisos y
- * «Rechazar» / «Confirmar»). Confirmar sigue siendo una decisión del usuario: también vale responder «sí» en el chat.
- * Estilos en `aiStateAnimations.css`; estático con movimiento reducido.
+ * 6. Aprobación humana pendiente (publicar el enlace, aplicar un escaneo, escrituras compartidas…), en todas las superficies:
+ * UNA superficie con borde ámbar sutil, «Confirmación pendiente», el cronómetro REAL desde que se pidió (`createdAt` de la
+ * cola) y hasta cuándo vale; dentro, la tarjeta de cambio en modo `framed` (sin caja anidada, sin estado ni pregunta
+ * duplicados: el resumen exacto, los supuestos, los avisos y Rechazar / Confirmar en una fila). Confirmar sigue siendo una
+ * decisión del usuario. Estilos en `aiStateAnimations.css`; estático con movimiento reducido.
  */
 import React from 'react';
 import { formatClock } from '../agentActivity';
@@ -29,14 +29,16 @@ export function AgentApprovalCard({ title, since, validUntil, children }: AgentA
       <header className="aia-approval-head">
         <span className="aia-approval-dot" aria-hidden="true" />
         <span className="aia-approval-label">Confirmación pendiente</span>
-        {Number.isFinite(started) && (
-          <span className="aia-timer aia-approval-timer" title="Tiempo desde que se pidió la confirmación">
-            <span className="sr-only">Esperando desde hace </span>{formatClock(now - started)}
-          </span>
-        )}
+        <span className="aia-approval-meta">
+          {Number.isFinite(started) && (
+            <span className="aia-timer aia-approval-timer" title="Tiempo desde que se pidió la confirmación">
+              <span className="sr-only">Esperando desde hace </span>{formatClock(now - started)}
+            </span>
+          )}
+          {validUntil && <span className="aia-approval-validity">Vale hasta {timeOf(validUntil)}</span>}
+        </span>
       </header>
       {children}
-      {validUntil && <p className="aia-approval-validity">Vale hasta las {timeOf(validUntil)}; después hay que pedirla de nuevo.</p>}
     </section>
   );
 }
