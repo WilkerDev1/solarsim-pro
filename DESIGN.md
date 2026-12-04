@@ -39,6 +39,30 @@ colors:
   assistant-muted: "#bac7d8"
   assistant-control-border: "#52647b"
   assistant-focus: "#70dbb4"
+  ms-bg: "#f2f4f7"
+  ms-surface: "#ffffff"
+  ms-raised: "#f6f7f9"
+  ms-border: "#d9dee5"
+  ms-control-border: "#76828f"
+  ms-text: "#131a24"
+  ms-muted: "#4b5868"
+  ms-accent: "#067451"
+  ms-accent-soft: "#e2f4ec"
+  ms-accent-ink: "#05593f"
+  ms-solar: "#8f5200"
+  ms-bg-dark: "#0f131a"
+  ms-surface-dark: "#171c25"
+  ms-raised-dark: "#1f2631"
+  ms-border-dark: "#2d3643"
+  ms-control-border-dark: "#74839a"
+  ms-text-dark: "#f1f4f8"
+  ms-muted-dark: "#aeb9c7"
+  ms-accent-dark: "#5fd9ae"
+  ms-accent-soft-dark: "#123a2e"
+  ms-accent-ink-dark: "#a5efd3"
+  ms-solar-dark: "#fbbf24"
+  ai-chat-solar: "#f8c555"
+  ai-chat-hairline: "#2c3b50"
 typography:
   headline:
     fontFamily: "Inter, sans-serif"
@@ -79,6 +103,7 @@ typography:
 rounded:
   control: "8px"
   container: "12px"
+  pill: "999px"
 spacing:
   control-gap: "8px"
   action-gap: "12px"
@@ -421,6 +446,46 @@ El dock de parámetros del simulador (`src/components/simulator/sidebar/` y `par
 - **Contraste.** Mínimo de 4.5:1 en texto, en ambos modos.
 - **Componentes base cerrados.** Viven en `params/ui/`; si una sección necesita algo más, lo crea en su propia carpeta en vez de editarlos.
 
+## Shell web móvil (asistente como pantalla principal)
+
+SolarSim Web con menos de 1024 px de ancho. Brief: `.impeccable/surfaces/web-mobile-copilot.md`. Contexto de oficina: estética ejecutiva y de estudio técnico, coherente con el escritorio (misma familia Inter, mismo verde funcional, mismos filetes finos). En escritorio web (1024 px o más) y en Electron no cambia nada.
+
+### Tokens `--ms-*` (cromo móvil, `src/index.css`)
+
+Tres capas tonales por tema, del fondo hacia el usuario. Los pone `:root` (claro) y `.dark` (oscuro); los estilos del cromo móvil no usan colores sueltos.
+
+| Token | Claro | Oscuro | Uso |
+| --- | --- | --- | --- |
+| `--ms-bg` | `#f2f4f7` | `#0f131a` | Lienzo detrás de las vistas |
+| `--ms-surface` | `#ffffff` | `#171c25` | Barra superior, cajón, hojas plegables |
+| `--ms-raised` | `#f6f7f9` | `#1f2631` | Pie del cajón, estado pulsado |
+| `--ms-border` | `#d9dee5` | `#2d3643` | Filetes (decorativos) |
+| `--ms-control-border` | `#76828f` | `#74839a` | Borde de controles e interruptor (≥ 3:1) |
+| `--ms-text` | `#131a24` | `#f1f4f8` | Texto principal (≥ 7:1) |
+| `--ms-muted` | `#4b5868` | `#aeb9c7` | Texto secundario (≥ 4.5:1) |
+| `--ms-accent` / `--ms-on-accent` | `#067451` / `#ffffff` | `#5fd9ae` / `#06231a` | Acción principal: «Chat» activo, interruptor encendido |
+| `--ms-accent-soft` / `--ms-accent-ink` | `#e2f4ec` / `#05593f` | `#123a2e` / `#a5efd3` | Destino actual del cajón, selección de texto |
+| `--ms-solar` / `--ms-solar-soft` | `#8f5200` / `#fdf0d5` | `#fbbf24` / `#3a2a0c` | Ámbar solar: solo energía y la insignia de cambios sin ver |
+| `--ms-danger` | `#b3261e` | `#ffb4ab` | Acciones destructivas |
+| `--ms-focus` | `#067451` | `#7be3bd` | Anillo de foco (2 px, separación 2 px) |
+
+Sombras con desplazamiento real: `--ms-shadow` (dos capas: 1 px de contacto y 8 a 10 px de caída) y `--ms-shadow-drawer` (caída lateral del cajón). `--ms-scrim` oscurece el fondo del cajón. `--mobile-topbar-h` vale 56 px.
+
+### Conversación y portada (`--chat-*`, `src/features/assistant/chat.css`)
+
+La conversación conserva su ámbito azul marino en ambos temas. La portada añade dos tokens: `--chat-solar` (`#f8c555`, la potencia en kWp) y `--chat-hairline` (`#2c3b50`, filete entre filas). Texto de conversación `--chat-text` y secundario `--chat-muted` sobre `--chat-bg`, `--chat-panel` y la burbuja `--chat-user`: AAA.
+
+### Reglas de uso
+
+- **Jerarquía.** Sobre la rampa existente: saludo de 24 px/650 con interlineado 1.15; nombre de la propuesta y filas 16 px; cuerpo de 16 px en la conversación móvil (14 px en escritorio); apoyo 13 px. Las cifras (kWp, kWh, USD, RD$, códigos) llevan `font-variant-numeric: tabular-nums`.
+- **Color con oficio.** Verde para lo que se puede accionar y para el estado «Completa»; ámbar solar solo para energía; el estado «Incompleta» usa el aviso del chat. Ningún color es el único portador de un estado: siempre va con texto.
+- **Formas.** Píldoras (`rounded.pill`, radio completo) para destinos, el botón «Chat» y contadores; filas con filete para acciones; 12 px (`rounded.container`) en la franja de la propuesta, las sugerencias y los botones de icono; 8 px (`rounded.control`) en las filas del cajón. Sin tarjetas anidadas ni rejillas de tarjetas iguales.
+- **Objetivos táctiles.** 44 × 44 px como mínimo bajo `[data-shell="mobile"]`; filas del cajón de 48 px y de acciones rápidas de 56 px.
+- **Teclado virtual y áreas seguras.** El panel a pantalla completa rellena `env(safe-area-inset-*)` y, abajo, `max(env(safe-area-inset-bottom), var(--kb-inset))`; el campo del compositor usa 16 px.
+- **Superficies del navegador.** `color-scheme`, `accent-color`, `::selection`, `caret-color`, `scrollbar-color` y el anillo de foco salen de los tokens, en claro y oscuro.
+- **Movimiento.** Solo de estado y breve (120 a 160 ms); se anula con `prefers-reduced-motion: reduce`.
+- **Documento.** La hoja de 850 px se escala en su contenedor para verse entera; nunca se escala `.pdf-page` ni cambia el PDF exportado.
+
 ## Do's and Don'ts
 
 ### Do:
@@ -436,6 +501,7 @@ El dock de parámetros del simulador (`src/components/simulator/sidebar/` y `par
 - **Don't** trasladar la paleta de una empresa al sistema de navegación.
 - **Don't** convertir una captura de QA o su contenido sintético en un recurso del producto.
 - **Don't** extender estas dimensiones del centro al PDF aprobado.
+- **Don't** montar la portada móvil ni la barra superior móvil en escritorio web o en Electron, ni usar emojis como iconos, degradados de texto, rótulos decorativos sobre encabezados o bordes izquierdos gruesos de adorno en las superficies nuevas.
 
 
 No canonizado: las etiquetas nativas del selector de archivos en inglés, visibles en las capturas de QA, son una limitación de localización del artefacto, no una regla visual para nuevas superficies. Las capturas de QA no son assets de distribución.

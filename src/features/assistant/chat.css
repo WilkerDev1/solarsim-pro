@@ -648,3 +648,146 @@ label.assistant-icon { cursor: pointer; }
 .chat-voice-transcribing { display: inline-flex; align-items: center; gap: 6px; color: var(--chat-muted); font-size: 12px; }
 @keyframes chat-voice-pulse { 50% { opacity: 0.35; } }
 @media (prefers-reduced-motion: reduce) { .chat-voice-recording > i { animation: none; } }
+
+/* ── Shell móvil: el asistente a pantalla completa ─────────────────────────────────────────────────────────────────────
+   Web con menos de 1024 px. El MISMO elemento del panel (no se remonta al cruzar el umbral) ocupa la pantalla bajo la barra
+   superior; con la superficie `view` queda oculto y montado. El compositor va anclado abajo y sube con el teclado virtual
+   (`--kb-inset`, useVisualViewportInset). Los objetivos táctiles miden al menos 44 × 44 px y el campo usa 16 px para que iOS
+   no amplíe la página al enfocarlo. Acentos de la portada: verde `--chat-green` para la acción y ámbar `--chat-solar` solo
+   para la energía (kWp). */
+.assistant-widget { --chat-solar: #f8c555; --chat-hairline: #2c3b50; }
+.assistant-widget[hidden],
+[data-shell='mobile'] .assistant-widget.assistant-widget-fullscreen[hidden] { display: none; }
+[data-shell='mobile'] .assistant-widget.assistant-widget-fullscreen {
+  position: fixed;
+  /* Bajo el cuerpo de la barra superior (56 px); su área segura la deja libre el relleno del panel. */
+  inset: var(--mobile-topbar-h) 0 0 0;
+  z-index: 45;
+  display: flex;
+}
+[data-shell='mobile'] .assistant-fullscreen {
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  min-height: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: max(env(safe-area-inset-bottom), var(--kb-inset, 0px));
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+}
+[data-shell='mobile'] .assistant-fullscreen .assistant-widget-header { padding: 2px 6px 2px 16px; gap: 2px; min-height: 48px; }
+[data-shell='mobile'] .assistant-fullscreen .assistant-widget-header h2 { font-size: 16px; }
+/* La propuesta abierta ya va en la barra superior. */
+[data-shell='mobile'] .assistant-fullscreen .assistant-widget-header small { display: none; }
+[data-shell='mobile'] .assistant-fullscreen .assistant-icon,
+[data-shell='mobile'] .assistant-fullscreen .chat-composer .chat-icon-button,
+[data-shell='mobile'] .assistant-fullscreen .chat-composer .chat-send,
+[data-shell='mobile'] .assistant-fullscreen .chat-msg-action { width: 44px; height: 44px; }
+[data-shell='mobile'] .assistant-fullscreen .chat-composer .chat-voice-done,
+[data-shell='mobile'] .assistant-fullscreen .chat-composer-chips button { min-width: 44px; min-height: 44px; }
+[data-shell='mobile'] .assistant-fullscreen :is(.chat-suggestions, .chat-error-actions, .assistant-queued, .chat-notice, .assistant-menu-list) button,
+[data-shell='mobile'] .assistant-fullscreen .chat-scroll-latest,
+[data-shell='mobile'] .assistant-fullscreen .proposal-note-details summary { min-height: 44px; }
+[data-shell='mobile'] .assistant-fullscreen .proposal-note-details summary { display: flex; align-items: center; }
+[data-shell='mobile'] .assistant-fullscreen .assistant-widget-log { padding: 16px 16px 24px; overscroll-behavior: contain; }
+[data-shell='mobile'] .assistant-fullscreen .assistant-message { font-size: 16px; }
+[data-shell='mobile'] .assistant-fullscreen .chat-msg-actions { opacity: 1; }
+[data-shell='mobile'] .assistant-fullscreen .chat-composer { padding: 8px 12px 10px; }
+[data-shell='mobile'] .assistant-fullscreen .chat-composer textarea { font-size: 16px; line-height: 1.4; max-height: 32dvh; }
+[data-shell='mobile'] .assistant-fullscreen .chat-composer-hint-keys { display: none; }
+
+/* Portada (AssistantHome): saludo, franja de la propuesta abierta, píldoras de vistas y filas de acciones. Sin tarjetas:
+   las acciones son filas separadas por filetes y los destinos, píldoras en una tira que se desplaza en horizontal. */
+.assistant-home { display: flex; flex-direction: column; gap: 22px; padding: 6px 0 4px; color: var(--chat-text); }
+.assistant-home-greeting h3 { margin: 0; font-size: 24px; font-weight: 650; letter-spacing: -0.025em; line-height: 1.15; }
+.assistant-home-greeting p { margin: 6px 0 0; font-size: 16px; line-height: 1.5; color: var(--chat-muted); }
+.assistant-home-proposal {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 12px;
+  width: 100%;
+  min-height: 60px;
+  margin: 0;
+  padding: 10px 12px 10px 16px;
+  border: 1px solid var(--chat-border);
+  border-radius: 12px;
+  background: var(--chat-panel);
+  color: var(--chat-text);
+  text-align: left;
+  box-shadow: 0 1px 0 rgb(255 255 255 / 0.04) inset, 0 8px 18px -10px rgb(0 0 0 / 0.6);
+}
+.assistant-home-proposal[data-empty] { display: flex; min-height: 48px; background: transparent; box-shadow: none; border-style: dashed; color: var(--chat-muted); font-size: 14px; }
+.assistant-home-proposal-name { font-size: 16px; font-weight: 650; letter-spacing: -0.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.assistant-home-proposal-meta { grid-column: 1; display: flex; flex-wrap: wrap; gap: 2px 12px; margin-top: 2px; font-size: 13px; color: var(--chat-muted); font-variant-numeric: tabular-nums; }
+.assistant-home-proposal-meta [data-state='complete'] { color: var(--chat-green); }
+.assistant-home-proposal-meta [data-state='incomplete'] { color: var(--chat-warn-text); }
+.assistant-home-energy { color: var(--chat-solar); font-weight: 600; }
+.assistant-home-proposal > .assistant-home-chevron { grid-column: 2; grid-row: 1 / span 2; }
+.assistant-home-chevron { flex: none; color: var(--chat-muted); }
+.assistant-home :is(h4) { margin: 0 0 4px; font-size: 13px; font-weight: 600; color: var(--chat-muted); }
+.assistant-home-views { list-style: none; display: flex; gap: 8px; margin: 0 -16px; padding: 2px 16px; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; scroll-snap-type: x proximity; }
+.assistant-home-views::-webkit-scrollbar { display: none; }
+.assistant-home-views li { flex: none; scroll-snap-align: start; }
+.assistant-widget .assistant-home-views button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid var(--chat-control-border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--chat-text);
+  font-size: 14px;
+  font-weight: 550;
+  white-space: nowrap;
+}
+.assistant-widget .assistant-home-views button > svg { color: var(--chat-green); }
+.assistant-widget .assistant-home-views button:active { background: var(--chat-raised); }
+.assistant-widget .assistant-home-views button[aria-disabled='true'] { border-style: dashed; border-color: var(--chat-border); color: var(--chat-muted); cursor: default; }
+.assistant-widget .assistant-home-views button[aria-disabled='true'] > svg { color: var(--chat-muted); }
+.assistant-home-note { margin: 8px 0 0; font-size: 13px; line-height: 1.45; color: var(--chat-muted); }
+.assistant-home-actions { list-style: none; margin: 0; padding: 0; }
+.assistant-home-actions li + li { border-top: 1px solid var(--chat-hairline); }
+.assistant-widget .assistant-home-actions button {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-height: 56px;
+  padding: 8px 2px;
+  border: 0;
+  background: transparent;
+  color: var(--chat-text);
+  font-size: 16px;
+  font-weight: 550;
+  text-align: left;
+}
+.assistant-widget .assistant-home-actions button > svg:first-child { flex: none; color: var(--chat-green); }
+.assistant-home-actions button > span { flex: 1; min-width: 0; }
+.assistant-home-actions small { display: block; margin-top: 1px; font-size: 13px; font-weight: 400; line-height: 1.4; color: var(--chat-muted); }
+.assistant-widget .assistant-home-actions button:active { background: var(--chat-raised); }
+.assistant-widget .assistant-home-actions button[aria-disabled='true'] { cursor: default; }
+.assistant-widget .assistant-home-actions button[aria-disabled='true'] > svg:first-child { color: var(--chat-muted); }
+.assistant-widget .assistant-home-actions button[aria-disabled='true'] .assistant-home-chevron { visibility: hidden; }
+.assistant-home-prompts { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.assistant-widget .assistant-home-prompts button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 8px 14px;
+  border: 1px solid var(--chat-border);
+  border-radius: 12px;
+  background: var(--chat-panel);
+  color: var(--chat-text);
+  font-size: 14px;
+  line-height: 1.35;
+  text-align: left;
+}
+.assistant-widget .assistant-home-prompts button > svg { flex: none; color: var(--chat-green); }
+.assistant-widget .assistant-home-prompts button:active { background: var(--chat-raised); }

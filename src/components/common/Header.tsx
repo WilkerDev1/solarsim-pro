@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { NotificationDropdown } from './NotificationDropdown';
 import electsunEmblem from '../../assets/electsun-emblem-transparent.png';
+import { useShellMode } from '../../features/shell/useShellMode';
 
 export const Header: React.FC = () => {
   const {
@@ -27,6 +28,9 @@ export const Header: React.FC = () => {
   } = useSimulationStore(useShallow((s) => ({ activeView: s.activeView, setActiveView: s.setActiveView, getActiveProject: s.getActiveProject, openShareModal: s.openShareModal, saveActiveProject: s.saveActiveProject, exportProjectAsJSON: s.exportProjectAsJSON, saveFeedbackMessage: s.saveFeedbackMessage, sidebarTheme: s.sidebarTheme, projects: s.projects, activeProjectId: s.activeProjectId })));
 
   const isDark = sidebarTheme === 'dark';
+  // Shell móvil: una fila compacta de pestañas bajo la barra superior (la marca y el contexto ya van en `MobileTopBar`).
+  const mobile = useShellMode() === 'mobile';
+  const tabSize = mobile ? ' flex-1 min-w-0 justify-center min-h-[44px] !px-1' : '';
   const activeProject = getActiveProject();
 
   const [isActionsOpen, setIsActionsOpen] = useState(false);
@@ -55,14 +59,14 @@ export const Header: React.FC = () => {
   return (
     <>
       <header
-        className={`flex justify-between items-center gap-3 px-3 lg:px-6 h-16 w-full shrink-0 z-30 relative transition-colors duration-200 ${
+        className={`flex justify-between items-center gap-3 ${mobile ? 'px-2 h-14' : 'px-3 lg:px-6 h-16'} w-full shrink-0 z-30 relative transition-colors duration-200 ${
           isDark
             ? 'bg-[#18181b] border-b border-[#27272a] text-zinc-100 shadow-md'
             : 'bg-white border-b border-slate-200 text-slate-900 shadow-xs'
         }`}
       >
         {/* Left: Branding & Active Project Context */}
-        <div className="flex items-center gap-6 min-w-0">
+        <div className={mobile ? 'hidden' : 'flex items-center gap-6 min-w-0'}>
           <div
             className="flex items-center gap-2.5 cursor-pointer group"
             onClick={() => setActiveView('dashboard')}
@@ -102,16 +106,16 @@ export const Header: React.FC = () => {
         </div>
 
         {/* Right: Navigation Switcher & 3-Dots Action Menu */}
-        <div className="flex items-center gap-3 shrink-0">
+        <div className={mobile ? 'flex items-center gap-2 flex-1 min-w-0' : 'flex items-center gap-3 shrink-0'}>
           {activeView !== 'dashboard' && (
-            <div className="flex items-center gap-2.5">
+            <div className={mobile ? 'flex items-center gap-2 flex-1 min-w-0' : 'flex items-center gap-2.5'}>
               {/* View Mode Toggle (Simulador vs Propuesta PDF) */}
               <div
-                className={`flex items-center gap-1 p-1 rounded-xl border transition-colors bg-slate-100 border-slate-200 dark:bg-[#121214] dark:border-[#27272a]`}
+                className={`flex items-center gap-1 p-1 rounded-xl border transition-colors bg-slate-100 border-slate-200 dark:bg-[#121214] dark:border-[#27272a]${mobile ? ' flex-1 min-w-0' : ''}`}
               >
                 <button
                   onClick={() => setActiveView('project-hub')}
-                  className={`flex items-center gap-1.5 px-2.5 lg:px-3.5 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
+                  className={`flex items-center gap-1.5 px-2.5 lg:px-3.5 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-all cursor-pointer${tabSize} ${
                     activeView === 'project-hub'
                       ? isDark
                         ? 'bg-[#27272a] text-white shadow-xs'
@@ -122,14 +126,14 @@ export const Header: React.FC = () => {
                   }`}
                   title="Ver resumen de la propuesta" aria-current={activeView === 'project-hub' ? 'page' : undefined}
                 >
-                  <FolderKanban className="w-3.5 h-3.5 text-blue-400" />
+                  {!mobile && <FolderKanban className="w-3.5 h-3.5 text-blue-400" />}
                   <span>Resumen</span>
                 </button>
 
                 <button
                   onClick={() => setActiveView('simulator')}
                   aria-current={activeView === 'simulator' ? 'page' : undefined}
-                  className={`flex items-center gap-1.5 px-2.5 lg:px-3.5 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
+                  className={`flex items-center gap-1.5 px-2.5 lg:px-3.5 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-all cursor-pointer${tabSize} ${
                     activeView === 'simulator'
                       ? isDark
                         ? 'bg-[#27272a] text-white shadow-xs'
@@ -139,14 +143,14 @@ export const Header: React.FC = () => {
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  <Sun className="w-3.5 h-3.5 text-amber-500" />
+                  {!mobile && <Sun className="w-3.5 h-3.5 text-amber-500" />}
                   <span>Simulador</span>
                 </button>
 
                 <button
                   onClick={() => setActiveView('pdf-preview')}
                   aria-current={activeView === 'pdf-preview' ? 'page' : undefined}
-                  className={`flex items-center gap-1.5 px-2.5 lg:px-3.5 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
+                  className={`flex items-center gap-1.5 px-2.5 lg:px-3.5 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-all cursor-pointer${tabSize} ${
                     activeView === 'pdf-preview'
                       ? isDark
                         ? 'bg-[#27272a] text-white shadow-xs'
@@ -156,8 +160,8 @@ export const Header: React.FC = () => {
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  <FileText className="w-3.5 h-3.5 text-emerald-500" />
-                  <span><span className="hidden lg:inline">Propuesta </span>PDF</span>
+                  {!mobile && <FileText className="w-3.5 h-3.5 text-emerald-500" />}
+                  <span>{mobile ? 'Documento' : <><span className="hidden lg:inline">Propuesta </span>PDF</>}</span>
                 </button>
               </div>
 
@@ -169,7 +173,10 @@ export const Header: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setIsActionsOpen(!isActionsOpen)}
-                  className={`p-2 rounded-xl border transition-all cursor-pointer shadow-xs flex items-center justify-center ${
+                  aria-label="Opciones de la propuesta"
+                  aria-haspopup="menu"
+                  aria-expanded={isActionsOpen}
+                  className={`${mobile ? 'w-11 h-11 shrink-0' : 'p-2'} rounded-xl border transition-all cursor-pointer shadow-xs flex items-center justify-center ${
                     isActionsOpen
                       ? isDark
                         ? 'bg-[#27272a] border-emerald-500/50 text-emerald-400'

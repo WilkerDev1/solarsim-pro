@@ -153,7 +153,7 @@ export const SimulatorView: React.FC = () => {
   };
 
   return (
-    <div key={activeProjectId} className="flex-1 flex overflow-hidden min-h-0 bg-slate-100">
+    <div key={activeProjectId} data-simulator-root="" className="flex-1 flex overflow-hidden min-h-0 bg-slate-100">
       {/* Barra Lateral Modular de Parámetros */}
       <ParameterSidebar
         project={project}
