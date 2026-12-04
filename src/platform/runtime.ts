@@ -11,8 +11,9 @@
 export type RuntimeKind = 'electron' | 'web';
 export type RuntimeEnvironment = 'staging' | 'production' | 'development';
 
-/** Forma de `/runtime-config.json`. `apiOrigin: 'same-origin'` usa el origen de la página; `shareViewerOrigin: ''` deshabilita publicar al visor. */
+/** Forma de `/runtime-config.json`. `apiOrigin: 'same-origin'` usa el origen de la página; `'none'` u omitido usa producción; `shareViewerOrigin: ''` deshabilita publicar al visor. */
 export interface WebRuntimeConfigFile {
+  schema?: number;
   environment?: RuntimeEnvironment;
   apiOrigin?: string;
   shareViewerOrigin?: string;
@@ -26,8 +27,8 @@ export interface RuntimeConfig {
   apiOrigin: string | null;
   /** Origen del visor: `null` = el predeterminado de la app; `''` = publicar al visor deshabilitado en este entorno. */
   shareViewerOrigin: string | null;
-  /** `file`: leído de `/runtime-config.json`; `fallback`: no se pudo leer y vale lo predeterminado. */
-  source: 'default' | 'file' | 'fallback';
+  /** `file`: leído de `/runtime-config.json`; `fallback`: desarrollo sin archivo; `failed`: fallo en build web estricto (cerrado). */
+  source: 'default' | 'file' | 'fallback' | 'failed';
 }
 
 /** API de producción: el valor predeterminado del escritorio y de una web sin `apiOrigin`. */
@@ -93,6 +94,11 @@ function cleanOrigin(value: string): string | null {
   return `${url.origin}${url.pathname}`.replace(/\/+$/, '');
 }
 
+/** Compilación de producción web (`npm run build:web` / `VITE_SOLARSIM_CLIENT=web`): exige `/runtime-config.json` válido. */
+export function isStrictWebBuild(): boolean {
+  return !isElectron() && viteClientFlag() === 'web';
+}
+
 /** Puro: interpreta el contenido de `/runtime-config.json` con el origen de la página. Lo inválido se ignora campo a campo. */
 export function resolveWebRuntimeConfig(raw: unknown, pageOrigin: string | undefined): Omit<RuntimeConfig, 'kind' | 'source'> {
   const file = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
@@ -105,6 +111,8 @@ export function resolveWebRuntimeConfig(raw: unknown, pageOrigin: string | undef
     } catch {
       apiOrigin = null;
     }
+  } else if (file.apiOrigin === 'none') {
+    apiOrigin = null;
   } else if (typeof file.apiOrigin === 'string') apiOrigin = cleanOrigin(file.apiOrigin);
   let shareViewerOrigin: string | null = null;
   if (file.shareViewerOrigin === '') shareViewerOrigin = '';
@@ -116,17 +124,21 @@ export interface LoadRuntimeConfigOptions {
   fetchImpl?: typeof fetch;
   pageOrigin?: string;
   timeoutMs?: number;
+  /** Si es `true` (por defecto en compilación web `build:web`), un fallo cierra el arranque en lugar de caer a producción. */
+  strict?: boolean;
 }
 
 /**
- * Lee `/runtime-config.json` una vez al arrancar en web. Nunca lanza: sin archivo, con HTML (fallback de Vite), JSON
- * inválido, red caída o tiempo agotado deja lo predeterminado. En Electron no consulta nada.
+ * Lee `/runtime-config.json` una vez al arrancar en web. En compilación web (`strict: true`) falla cerrado (`source:
+ * 'failed'`) para que un fallo transitorio en staging nunca desvíe peticiones hacia producción. En desarrollo sin
+ * archivo cae al valor predeterminado (`fallback`). En Electron no consulta nada.
  */
 export async function loadWebRuntimeConfig(options: LoadRuntimeConfigOptions = {}): Promise<RuntimeConfig> {
   if (!isWebRuntime()) {
     current = BASE_CONFIG;
     return getRuntimeConfig();
   }
+  const strict = options.strict ?? isStrictWebBuild();
   const fetchImpl = options.fetchImpl ?? (typeof fetch === 'function' ? fetch : undefined);
   const pageOrigin = options.pageOrigin ?? currentWindow()?.location?.origin;
   try {
@@ -134,11 +146,19 @@ export async function loadWebRuntimeConfig(options: LoadRuntimeConfigOptions = {
     const response = await fetchImpl(RUNTIME_CONFIG_PATH, { cache: 'no-store', headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(options.timeoutMs ?? RUNTIME_CONFIG_TIMEOUT_MS) });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const raw = JSON.parse(await response.text());
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('Configuración inválida');
     current = { ...resolveWebRuntimeConfig(raw, pageOrigin), source: 'file' };
   } catch {
-    current = { ...BASE_CONFIG, source: 'fallback' };
+    current = strict
+      ? { environment: null, apiOrigin: null, shareViewerOrigin: '', source: 'failed' }
+      : { ...BASE_CONFIG, source: 'fallback' };
   }
   return getRuntimeConfig();
+}
+
+/** `true` si la compilación web no pudo leer `/runtime-config.json` y debe mostrar reintento en lugar de arrancar contra producción. */
+export function isRuntimeConfigFailed(): boolean {
+  return isWebRuntime() && current.source === 'failed';
 }
 
 /** Origen de la API que el despliegue web fijó; `null` en Electron o sin `apiOrigin`. */

@@ -9,16 +9,17 @@ La misma aplicación React corre en el escritorio (Electron) y en el navegador (
 
 ## `/runtime-config.json`
 
-Cada despliegue web sirve este archivo (no se versiona; `public/runtime-config.json` está en `.gitignore`). `src/main.tsx` lo lee con `loadWebRuntimeConfig()` antes de importar App (el store hidrata al importarse), con un tiempo de espera corto. Sin archivo, con HTML, JSON inválido o red caída vale lo predeterminado; Electron no lo consulta.
+Cada despliegue web sirve este archivo (no se versiona; `public/runtime-config.json` está en `.gitignore`). `src/main.tsx` lo lee con `loadWebRuntimeConfig()` antes de importar App (el store hidrata al importarse), con un tiempo de espera corto. En compilación web (`npm run build:web`), un fallo al leer `/runtime-config.json` falla **cerrado** (`source: 'failed'`) y muestra una pantalla de reintento para que un fallo en staging nunca desvíe peticiones hacia producción ni habilite el visor. En desarrollo (`npm run dev`) sin archivo vale lo predeterminado; Electron no lo consulta.
 
 ```json
-{ "environment": "staging", "apiOrigin": "same-origin", "shareViewerOrigin": "" }
+{ "schema": 1, "environment": "staging", "apiOrigin": "same-origin", "shareViewerOrigin": "" }
 ```
 
 | Campo | Valores | Efecto |
 | --- | --- | --- |
+| `schema` | `1` (opcional) | Versión del contrato de `/runtime-config.json`. |
 | `environment` | `staging`, `production`, `development` | `staging` muestra «Entorno de pruebas» en la puerta y no ofrece registro público. |
-| `apiOrigin` | `same-origin` o una URL https (http solo en loopback) | `same-origin` usa `window.location.origin`. Fija `syncSettings.serverUrl`: Ajustes → Sincronización lo muestra en solo lectura, `setSyncSettings` no lo cambia y la hidratación pasa lo guardado de otro servidor al fijado soltando su sesión. `SyncService.cleanUrl('')` y una URL retirada usan el fijado, nunca producción. |
+| `apiOrigin` | `same-origin`, `none` o una URL https (http solo en loopback) | `same-origin` usa `window.location.origin`; `none` u omitido usa la API de producción predeterminada. Cuando fija un origen, Ajustes → Sincronización lo muestra en solo lectura, `setSyncSettings` no lo cambia y la hidratación pasa lo guardado de otro servidor al fijado soltando su sesión. `SyncService.cleanUrl('')` y una URL retirada usan el fijado, nunca producción. |
 | `shareViewerOrigin` | URL https o `''` | Una URL manda sobre el visor guardado. `''` deshabilita publicar al visor con el motivo a la vista (`SHARE_DISABLED_IN_RUNTIME_TEXT`). |
 
 Lo inválido se ignora campo a campo.

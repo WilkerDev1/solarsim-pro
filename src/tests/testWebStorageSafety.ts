@@ -141,12 +141,31 @@ try {
   if (navigatorLocks) Object.defineProperty(globalThis, 'navigator', navigatorLocks);
   else delete (globalThis as { navigator?: unknown }).navigator;
 
-  // Libre: esta pestaña es la dueña. Sin Web Locks (navegador antiguo): nada se bloquea.
+  // Libre: esta pestaña es la dueña. Una segunda llamada (React StrictMode) es idempotente y no bloquea la misma pestaña.
   resetStorageGuardForTests();
-  assert.equal(await acquireWebWriterLock({ locks: fakeLocks() }), 'owner');
+  const strictLocks = fakeLocks();
+  assert.equal(await acquireWebWriterLock({ locks: strictLocks }), 'owner');
+  assert.equal(await acquireWebWriterLock({ locks: strictLocks }), 'owner', 'StrictMode: no debe bloquearse a sí misma');
+  assert.equal(strictLocks.requests.length, 1, 'no vuelve a pedir el cerrojo no reentrante');
   assert.equal(await acquireWebWriterLock({ locks: null }), 'unsupported');
   assert.equal(isPersistenceSuspended(), false);
   assert.equal(renderToStaticMarkup(React.createElement(WriterLockNoticeView, { status: 'owner', onClaim: () => undefined })), '');
+
+  // Mientras la petición del cerrojo está pendiente, la persistencia permanece suspendida.
+  resetStorageGuardForTests();
+  let releasePending!: () => void;
+  const pendingLockManager: LockManagerLike = {
+    request: (_name, _options, callback) => new Promise((_resolve) => {
+      releasePending = () => { void callback({ name: WEB_WRITER_LOCK }); };
+    }),
+  };
+  const pendingFirst = acquireWebWriterLock({ locks: pendingLockManager });
+  const pendingSecond = acquireWebWriterLock({ locks: pendingLockManager });
+  assert.equal(getWriterLockStatus(), 'pending');
+  assert.equal(isPersistenceSuspended(), true, 'pendiente no debe persistir antes de tomar el cerrojo');
+  releasePending();
+  assert.deepEqual(await Promise.all([pendingFirst, pendingSecond]), ['owner', 'owner']);
+  assert.equal(isPersistenceSuspended(), false);
 
   // ── Almacenamiento persistente: best-effort, nunca lanza.
   assert.equal(await requestPersistentStorage({ persist: async () => true }), true);

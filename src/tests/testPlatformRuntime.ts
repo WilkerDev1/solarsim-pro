@@ -14,6 +14,7 @@ import {
   getWebDefaultApiOrigin,
   isElectron,
   isPublicRegistrationAllowedInRuntime,
+  isRuntimeConfigFailed,
   isSharePublishingAllowedInRuntime,
   isWebRuntime,
   loadWebRuntimeConfig,
@@ -48,7 +49,8 @@ try {
   assert.equal(SyncService.cleanUrl(''), PRODUCTION_API_ORIGIN);
 
   // ── Interpretación pura de /runtime-config.json.
-  assert.deepEqual(resolveWebRuntimeConfig({ environment: 'staging', apiOrigin: 'same-origin', shareViewerOrigin: '' }, STAGING), { environment: 'staging', apiOrigin: STAGING, shareViewerOrigin: '' });
+  assert.deepEqual(resolveWebRuntimeConfig({ schema: 1, environment: 'staging', apiOrigin: 'same-origin', shareViewerOrigin: '' }, STAGING), { environment: 'staging', apiOrigin: STAGING, shareViewerOrigin: '' });
+  assert.deepEqual(resolveWebRuntimeConfig({ schema: 1, environment: 'production', apiOrigin: 'none' }, STAGING), { environment: 'production', apiOrigin: null, shareViewerOrigin: null });
   assert.deepEqual(resolveWebRuntimeConfig({ environment: 'production', apiOrigin: 'https://api.example.invalid/', shareViewerOrigin: 'https://viewer.example.invalid//' }, STAGING), { environment: 'production', apiOrigin: 'https://api.example.invalid', shareViewerOrigin: 'https://viewer.example.invalid' });
   assert.equal(resolveWebRuntimeConfig({ apiOrigin: 'http://api.example.invalid' }, STAGING).apiOrigin, null, 'http fuera de loopback se ignora');
   assert.equal(resolveWebRuntimeConfig({ apiOrigin: 'http://127.0.0.1:8787' }, STAGING).apiOrigin, 'http://127.0.0.1:8787');
@@ -123,9 +125,19 @@ try {
     assert.equal(isSharePublishingAllowedInRuntime(), true, label);
     assert.equal(ShareProposalService.getWorkerUrl(), DEFAULT_WORKER_URL, label);
   }
-  // Un archivo que no responde a tiempo no detiene el arranque.
-  const slow = await loadWebRuntimeConfig({ timeoutMs: 20, fetchImpl: (async (_url: string, init?: RequestInit) => new Promise((_resolve, reject) => init?.signal?.addEventListener('abort', () => reject(new Error('timeout'))))) as typeof fetch });
+  // Un archivo que no responde a tiempo en modo desarrollo no detiene el arranque.
+  const slow = await loadWebRuntimeConfig({ timeoutMs: 20, strict: false, fetchImpl: (async (_url: string, init?: RequestInit) => new Promise((_resolve, reject) => init?.signal?.addEventListener('abort', () => reject(new Error('timeout'))))) as typeof fetch });
   assert.equal(slow.source, 'fallback');
+  assert.equal(isRuntimeConfigFailed(), false);
+
+  // En compilación web estricta (`strict: true`), un fallo de `/runtime-config.json` cierra el arranque: nunca cae a producción ni habilita el visor.
+  const strictFailed = await loadWebRuntimeConfig({ strict: true, fetchImpl: async () => new Response('boom', { status: 503 }) });
+  assert.equal(strictFailed.source, 'failed');
+  assert.equal(isRuntimeConfigFailed(), true);
+  assert.equal(isSharePublishingAllowedInRuntime(), false, 'fallo cerrado: no habilita publicar al visor');
+  const strictTimeout = await loadWebRuntimeConfig({ strict: true, timeoutMs: 20, fetchImpl: (async (_url: string, init?: RequestInit) => new Promise((_resolve, reject) => init?.signal?.addEventListener('abort', () => reject(new Error('timeout'))))) as typeof fetch });
+  assert.equal(strictTimeout.source, 'failed');
+  assert.equal(isRuntimeConfigFailed(), true);
 
   // ── Electron: nunca consulta /runtime-config.json ni fija nada, aunque un archivo exista.
   setWindow({ location: { origin: 'file://' }, electronAPI: { checkForUpdates: async () => ({ success: true }) } });

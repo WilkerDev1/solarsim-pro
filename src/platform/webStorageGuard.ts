@@ -46,6 +46,7 @@ export function reportStorageWriteSucceeded(): void {
 export function resetStorageGuardForTests(): void {
   health = { status: 'ok' };
   writerStatus = 'unsupported';
+  inflightLock = null;
   emitHealth();
   emitWriter();
 }
@@ -68,6 +69,7 @@ export interface LockManagerLike {
 }
 
 let writerStatus: WriterLockStatus = 'unsupported';
+let inflightLock: Promise<WriterLockStatus> | null = null;
 const writerListeners = new Set<() => void>();
 const emitWriter = () => writerListeners.forEach((listener) => listener());
 const setWriterStatus = (status: WriterLockStatus) => {
@@ -85,24 +87,36 @@ export function subscribeWriterLock(listener: () => void): () => void {
   return () => writerListeners.delete(listener);
 }
 
-/** Una pestaña sin el cerrojo no persiste: pisaría lo que escribe la que lo tiene. */
+/** Una pestaña sin el cerrojo confirmado (o esperando tomarlo) no persiste: pisaría lo que escribe la que lo tiene. */
 export function isPersistenceSuspended(): boolean {
-  return writerStatus === 'blocked' || writerStatus === 'lost';
+  return writerStatus === 'pending' || writerStatus === 'blocked' || writerStatus === 'lost';
 }
 
 /**
- * Pide el cerrojo de escritura. Con `steal` lo toma aunque otra pestaña lo tenga (esa pasa a `lost`). El cerrojo se
- * conserva mientras viva la página. Sin `navigator.locks` (navegador antiguo) queda `unsupported` y nada se bloquea.
+ * Pide el cerrojo de escritura (idempotente: bajo `React.StrictMode` una segunda llamada mientras ya es dueña o está
+ * pendiente no vuelve a pedir el cerrojo no reentrante). Con `steal` lo toma aunque otra pestaña lo tenga (esa pasa a
+ * `lost`). El cerrojo se conserva mientras viva la página. Sin `navigator.locks` queda `unsupported` y nada se bloquea.
  */
 export async function acquireWebWriterLock(options: { locks?: LockManagerLike | null; steal?: boolean } = {}): Promise<WriterLockStatus> {
   const locks = options.locks === undefined ? defaultLockManager() : options.locks;
   if (!locks || typeof locks.request !== 'function') {
+    inflightLock = null;
     setWriterStatus('unsupported');
     return writerStatus;
   }
+  if (!options.steal) {
+    if (writerStatus === 'owner') return 'owner';
+    if (inflightLock) return inflightLock;
+  }
   setWriterStatus('pending');
   let settle!: (status: WriterLockStatus) => void;
-  const decided = new Promise<WriterLockStatus>((resolve) => { settle = resolve; });
+  const decided = new Promise<WriterLockStatus>((resolve) => {
+    settle = (status) => {
+      if (inflightLock === decided) inflightLock = null;
+      resolve(status);
+    };
+  });
+  inflightLock = decided;
   const request = locks.request(WEB_WRITER_LOCK, options.steal ? { steal: true } : { ifAvailable: true }, (lock) => {
     if (!lock) {
       setWriterStatus('blocked');
