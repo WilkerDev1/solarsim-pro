@@ -56,6 +56,8 @@ Todo Gemini sale del renderer: no hay llamadas de IA en el proceso principal ni 
 
 ## Asistente general
 
+**Shell responsivo (web).** `src/features/shell/` decide el cromo sin tocar el store: `shellMode` (puro) da `desktop` en Electron a cualquier ancho y en web desde 1024 px, y `mobile` en web por debajo; `useShellMode` lo sigue con `resize`/`matchMedia` y `useVisualViewportInset` publica `--kb-inset` para el teclado virtual. `App.tsx` pone `data-shell` en la raíz y monta el dock (escritorio) o `MobileTopBar` + `MobileNavDrawer` (móvil, diferidos); el contenedor de vistas y `AppAssistant` ocupan el mismo sitio en ambos, así que cruzar el umbral no remonta nada. En móvil el panel del asistente es la pantalla principal (`assistantPanelLayout` → `fullscreen`, portada `AssistantHome` sobre `homeActions.ts`) y `mobileSurface` (sin persistir) dice si se ve la conversación o la vista.
+
 Desde F4 ([ADR 0011](adr/0011-sesion-y-bucle-del-asistente.md)) el panel flotante (`components/AppAssistant.tsx`) solo pinta una sesión que vive fuera de React (`src/features/assistant/session/assistantSession.ts`: conversación, historial del modelo de turnos cerrados, adjuntos y turno en curso; sobrevive a cambiar de vista, de propuesta y a cerrar el panel, y se descarta al cambiar de espacio o de sesión). La sesión corre un bucle propio (`session/agentLoop.ts`) sobre el puerto `LlmClient` ([ADR 0008](adr/0008-puerto-llm-y-sdk-google-genai.md)) con el conjunto de herramientas de F3a (`listAssistantToolset`/`executeAssistantToolset`), las instrucciones en tres capas y los eventos del turno de F3c, y conecta los puertos de navegación y de lectura de facturas:
 
 ```

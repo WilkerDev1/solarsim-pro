@@ -43,5 +43,7 @@ export function openAssistant(entry: AssistantEntry, options: OpenAssistantOptio
   const prompt = entry === 'new-project' && name ? `Crea una propuesta llamada «${name.slice(0, 120)}»` : ASSISTANT_ENTRY_PROMPTS[entry];
   if (prompt && !session.getState().draft.trim()) session.setDraft(prompt);
   if (entry === 'invoice') session.requestFilePicker();
+  // Shell móvil: el asistente es una superficie; pedirlo vuelve a la conversación sin tocar la vista ni la propuesta activas.
+  if (s.mobileSurface !== 'chat') s.setMobileSurface('chat');
   session.setPanelOpen(true);
 }

@@ -5,10 +5,12 @@
  * contenido le quedan al menos `DOCK_MIN_CONTENT_PX`, para no tapar resultados; si no caben, o en cualquier otra vista
  * (Inicio, clientes, cotizaciones…), sigue flotante. El presupuesto descuenta el dock principal (64 px) y, en el simulador, el
  * dock de parámetros con el ancho que dibuja su CSS (`parameterSidebarCssWidth`: así la pantalla dividida, donde cede al 40 %,
- * no acopla). En la vista previa del PDF descuenta además su barra de controles y exige la página entera
+ * no acopla). En el shell móvil (web con menos de 1024 px) no hay columna ni flotante: el panel ocupa la pantalla
+ * (`fullscreen`), sobre el mismo elemento. En la vista previa del PDF descuenta además su barra de controles y exige la página entera
  * (`PDF_PAGE_CONTENT_PX`) en lugar de 640 px. Acoplar o flotar no remonta el panel: es el mismo elemento con otra clase (AppAssistant.tsx).
  */
 import { PARAMETER_SIDEBAR_MIN_PX } from '../../components/simulator/sidebar/sidebarWidth';
+import type { ShellMode } from '../shell/shellMode';
 
 export const ASSISTANT_PANEL_MIN_PX = 280;
 export const ASSISTANT_PANEL_MAX_PX = 720;
@@ -47,10 +49,12 @@ export interface AssistantPanelLayoutInput {
   panelWidth?: number;
   /** `sidebarWidth` del store (solo cuenta en el simulador). */
   parameterSidebarWidth?: number;
+  /** Shell de la app (`shellMode`); sin él, escritorio. En `mobile` el panel es la pantalla principal (`fullscreen`). */
+  shell?: ShellMode;
 }
 
 export interface AssistantPanelLayout {
-  mode: 'docked' | 'floating';
+  mode: 'docked' | 'floating' | 'fullscreen';
   /** Ancho de la columna acoplada (en flotante, el de fábrica: el CSS del flotante manda). */
   width: number;
   minWidth: number;
@@ -60,7 +64,9 @@ export interface AssistantPanelLayout {
 
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 
-export function assistantPanelLayout({ view, viewportWidth, panelWidth, parameterSidebarWidth }: AssistantPanelLayoutInput): AssistantPanelLayout {
+export function assistantPanelLayout({ view, viewportWidth, panelWidth, parameterSidebarWidth, shell }: AssistantPanelLayoutInput): AssistantPanelLayout {
+  // El ancho lo pone el CSS (toda la pantalla); los límites son los de siempre para quien los lea.
+  if (shell === 'mobile') return { mode: 'fullscreen', width: ASSISTANT_PANEL_DEFAULT_PX, minWidth: ASSISTANT_PANEL_MIN_PX, maxWidth: ASSISTANT_PANEL_MAX_PX };
   const wanted = Number.isFinite(panelWidth) ? (panelWidth as number) : ASSISTANT_PANEL_DEFAULT_PX;
   const reserved = PRIMARY_DOCK_PX
     + (view === 'simulator' ? parameterSidebarPx(parameterSidebarWidth ?? SIDEBAR_PREFERRED_FLOOR_PX, viewportWidth) : 0)

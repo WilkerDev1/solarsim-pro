@@ -44,6 +44,8 @@ interface ComposerProps {
   notices?: React.ReactNode;
   /** Recibe una función que abre el selector de archivos (para acciones fuera del compositor, como «Adjuntar factura»). */
   pickerRef?: React.MutableRefObject<(() => void) | null>;
+  /** Tecla Intro del teclado virtual (el shell móvil pide «enviar»). */
+  enterKeyHint?: 'send' | 'enter';
   voice?: ComposerVoice;
 }
 
@@ -118,6 +120,7 @@ export function ChatComposer(props: ComposerProps) {
           aria-busy={props.busy || undefined}
           placeholder={props.placeholder}
           aria-describedby={hintId}
+          enterKeyHint={props.enterKeyHint}
           onChange={(e) => props.onChange(e.target.value)}
           // Pegar archivos: una captura o un archivo que el navegador entrega se adjunta; los copiados en el gestor de archivos
           // (en Linux llegan como rutas) los lee el proceso principal de Electron. Un texto normal se pega como siempre.

@@ -1,4 +1,4 @@
-import React, { useEffect, lazy, Suspense } from 'react';
+import React, { useEffect, useRef, useState, lazy, Suspense } from 'react';
 import { useSimulationStore } from './store/useSimulationStore';
 import { useShallow } from 'zustand/react/shallow';
 import { Header } from './components/common/Header';
@@ -37,17 +37,46 @@ import { SupplierPricesDetailModal } from './components/common/SupplierPricesDet
 import { ConfirmDialog } from './components/common/ConfirmDialog';
 import { SplashScreen } from './components/common/SplashScreen';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
-const AppAssistant = lazy(() => import('./features/assistant/components/AppAssistant').then(module => ({ default: module.AppAssistant })));
+const AppAssistant = lazy(() => Promise.all([import('./features/assistant/components/AppAssistant'), import('./features/assistant/assistantStyles')]).then(([module]) => ({ default: module.AppAssistant })));
 import { AgentRuntimeHost } from './features/agentTools/AgentRuntimeHost';
 import { isElectron } from './platform/runtime';
 import { draftOwnerKey } from './utils/draftOwnerKey';
 import { ReturnToQuotationPill } from './components/quotations/linked/ReturnToQuotationPill';
+import { useShellMode } from './features/shell/useShellMode';
+import { effectiveMobileSurface, shellChrome } from './features/shell/shellMode';
+import { useVisualViewportInset } from './features/shell/useVisualViewportInset';
+import { assistantVisibleIn } from './features/assistant/assistantScope';
+import { useQuotationsFeature } from './features/application/quotationsFeature';
+import { MobileTreePanel } from './components/layout/MobileTreePanel';
+// Cromo del shell móvil (web con menos de 1024 px): diferido, el escritorio nunca lo descarga ni lo monta.
+const MobileTopBar = lazy(() => import('./components/layout/MobileTopBar').then((module) => ({ default: module.MobileTopBar })));
+const MobileNavDrawer = lazy(() => import('./components/layout/MobileNavDrawer').then((module) => ({ default: module.MobileNavDrawer })));
+const openChat = () => void import('./features/assistant/assistantEntry').then(({ openAssistant }) => openAssistant('dock-menu'));
 
 export const App: React.FC = () => {
   const { sessionGeneration, workspaceScope, activeView, setActiveView, sidebarTheme, syncSettings, syncProjectsWithServer, isTrashActive, isSettingsModalOpen, activeConflict, loadOrganizationFeaturePolicy } = useSimulationStore(useShallow((s) => ({ sessionGeneration: s.sessionGeneration, workspaceScope: s.workspaceScope, activeView: s.activeView, setActiveView: s.setActiveView, sidebarTheme: s.sidebarTheme, syncSettings: s.syncSettings, syncProjectsWithServer: s.syncProjectsWithServer, isTrashActive: s.isTrashActive, isSettingsModalOpen: s.isSettingsModalOpen, activeConflict: s.activeConflict, loadOrganizationFeaturePolicy: s.loadOrganizationFeaturePolicy })));
   const settingsOwner = draftOwnerKey(workspaceScope, syncSettings, true);
   const isDark = sidebarTheme === 'dark';
   useAutoUpdateCheck();
+
+  // Shell: en web con menos de 1024 px el asistente es la pantalla principal y la navegación va en la barra superior y el
+  // cajón; en escritorio (y siempre en Electron) la interfaz es la de siempre. Cambiar de shell no remonta nada de abajo:
+  // `AppAssistant` y el contenedor de vistas ocupan el mismo sitio del árbol en ambos.
+  const shell = useShellMode();
+  const chrome = shellChrome(shell);
+  const mobile = shell === 'mobile';
+  useVisualViewportInset(mobile);
+  const { mobileSurface, appAssistantEnabled } = useSimulationStore(useShallow((s) => ({ mobileSurface: s.mobileSurface, appAssistantEnabled: s.appAssistantEnabled })));
+  const quotationsEnabled = useQuotationsFeature();
+  const surface = effectiveMobileSurface({
+    surface: mobileSurface,
+    assistantAvailable: appAssistantEnabled && !isTrashActive && assistantVisibleIn(activeView, { quotations: quotationsEnabled }),
+  });
+  // En móvil, con la conversación delante, la vista sigue montada (conserva su estado) pero no se ve ni se enfoca.
+  const viewCovered = mobile && surface === 'chat';
+  const [navOpen, setNavOpen] = useState(false);
+  const menuButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => { if (!mobile) setNavOpen(false); }, [mobile]);
 
   // 🔄 Ciclo de Vida Global de Sincronización Automática en Segundo Plano (Heartbeat & Focus)
   useEffect(() => {
@@ -107,7 +136,8 @@ export const App: React.FC = () => {
 
   return (
     <div aria-hidden={!!activeConflict || undefined} {...(activeConflict ? { inert: '' } : {})}
-      className={`h-screen w-screen flex flex-row overflow-hidden transition-colors duration-200 ${
+      data-shell={shell}
+      className={`${mobile ? 'h-[100dvh] w-screen flex flex-col' : 'h-screen w-screen flex flex-row'} overflow-hidden transition-colors duration-200 ${
         isDark ? 'dark bg-[#10141d] text-zinc-100' : 'bg-[#f4f6fa] text-slate-900'
       }`}
     >
@@ -115,18 +145,28 @@ export const App: React.FC = () => {
       <SplashScreen />
 
       {/* 🧭 1. Dock Vertical Oscuro Estrecho (~64px) */}
-      <PrimaryIconDock />
+      {chrome.primaryDock && <PrimaryIconDock />}
+      {chrome.mobileTopBar && (
+        <Suspense fallback={<div className="mobile-topbar" data-pdf-chrome="" />}>
+          <MobileTopBar surface={surface} menuOpen={navOpen} onOpenMenu={() => setNavOpen(true)} menuButtonRef={menuButton} />
+        </Suspense>
+      )}
+      {chrome.mobileNavDrawer && (
+        <Suspense fallback={null}>
+          <MobileNavDrawer open={navOpen} onClose={() => setNavOpen(false)} onOpenChat={openChat} returnFocusTo={menuButton} />
+        </Suspense>
+      )}
 
       {/* 🖼️ 2. Contenedor Principal con Header Adaptativo y Vistas */}
-      <div className="flex-1 flex flex-col h-full overflow-hidden min-w-0" aria-hidden={isSettingsModalOpen || undefined} {...(isSettingsModalOpen ? { inert: '' } : {})}>
+      <div className={`flex-1 flex-col overflow-hidden min-w-0 ${mobile ? 'min-h-0 w-full mobile-view-surface' : 'h-full'} ${viewCovered ? 'hidden' : 'flex'}`} aria-hidden={isSettingsModalOpen || viewCovered || undefined} {...(isSettingsModalOpen ? { inert: '' } : {})}>
         {(activeView === 'project-hub' || activeView === 'simulator' || activeView === 'pdf-preview') && <Header />}
 
         <main className="flex-1 flex overflow-hidden min-h-0 w-full">
           <ErrorBoundary onReset={() => setActiveView('dashboard')}>
             {activeView === 'dashboard' && (
-              <div className="flex-1 flex h-full overflow-hidden w-full">
-                {/* 🌳 Pestaña Clara / Intermedia (Solar Core Tree Explorer) */}
-                <SolarCoreTreeSidebar />
+              <div className={`flex-1 flex h-full overflow-hidden w-full${mobile ? ' flex-col' : ''}`}>
+                {/* 🌳 Pestaña Clara / Intermedia (Solar Core Tree Explorer); en móvil, plegable sobre la lista */}
+                {mobile ? <MobileTreePanel><SolarCoreTreeSidebar /></MobileTreePanel> : <SolarCoreTreeSidebar />}
                 {/* 🎴 Lienzo Principal de Proyectos o Papelera */}
                 {isTrashActive ? <TrashView /> : <DashboardView />}
               </div>

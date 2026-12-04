@@ -132,6 +132,16 @@ Guion manual de F5b ([ADR 0012](adr/0012-panel-completo-del-asistente.md)); lo a
 
 Los resultados de una ejecución concreta se registran en el PR o commit correspondiente, no en documentos fechados.
 
+### Shell web móvil
+
+Con `npm run dev`, abrir `/scripts/qa/fixtures/mobileShell.html` (la app real con una propuesta sintética, sin sesión ni red; `?empty` sin propuestas, `?light` en claro) y revisar, en claro y oscuro:
+
+1. A 390 × 844: entra a la portada del asistente (saludo, propuesta abierta con kWp y completitud, píldoras de vistas, acciones rápidas). Con `?empty`, «Ninguna propuesta abierta» y Simulador, Vista previa PDF, PDF y Enlace deshabilitados con su motivo.
+2. Menú: el cajón atrapa el foco, Escape lo cierra y devuelve el foco al botón; con un turno en curso, Escape no lo detiene.
+3. Abrir Vista previa PDF: la hoja se ve entera, «Secciones, diseño y exportación» despliega los controles y «Chat» sigue a la vista; al pulsarlo vuelve a la conversación con la misma propuesta y, al regresar, la misma vista.
+4. Escribir un borrador y ensanchar la ventana a 1280 px y volver a estrecharla: la interfaz de escritorio aparece completa (dock, explorador, asistente acoplado o flotante) y el borrador, la conversación, la vista y la propuesta se conservan.
+5. En un teléfono real: el teclado no tapa el compositor, el campo no amplía la página al enfocarlo (iOS) y las áreas seguras quedan libres.
+
 ### Asistente: pegar y anexar adjuntos (2.11.2)
 
 1. En la app de escritorio, copia en el gestor de archivos un PDF (o una imagen) y pégalo con Ctrl+V en el chat del asistente: aparece como adjunto. Pegar una captura de pantalla también la adjunta; pegar texto sigue pegando texto.
