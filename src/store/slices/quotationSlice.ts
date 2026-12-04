@@ -658,8 +658,10 @@ export const createQuotationSlice: SimulationSlice<QuotationSlice> = (set, get) 
             return {
               quotations,
               quotationChanges: changes,
-              // The cursor is stored only with the download it describes, fully applied.
-              ...(listed.serverTimestamp ? { quotationSyncCursor: { scope, serverTimestamp: listed.serverTimestamp } } : {}),
+              // The cursor is stored only with the download it describes, fully applied. An empty incremental list
+              // leaves the cache unchanged, so the previous cursor stays valid and keeps its identity: the API sends a
+              // new serverTimestamp on every list and storing it would rewrite the whole workspace on every heartbeat.
+              ...(listed.serverTimestamp && (full || listed.quotations.length || listed.deletedIds.length) ? { quotationSyncCursor: { scope, serverTimestamp: listed.serverTimestamp } } : {}),
               quotationSyncFeedback: failures || unresolved || refusedDeletions
                 ? `${failures} cotización(es) pendientes: hay conflictos, rechazos del servidor, subidas de imágenes o adjuntos pendientes o permisos distintos. Revisa y sincroniza.`
                 : null,

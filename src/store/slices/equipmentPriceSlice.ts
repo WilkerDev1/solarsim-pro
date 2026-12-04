@@ -13,6 +13,7 @@ import {
   type PriceObservationSource,
 } from '../../../shared/equipmentPrices';
 import { SyncService } from '../../services/syncService';
+import { reuseIfEqual } from '../sync/structuralSharing';
 import type { SolarEquipmentItem } from '../../types/equipment';
 import type { SimulationSlice, SimulationStore } from '../types';
 
@@ -425,7 +426,9 @@ export const createEquipmentPriceSlice: SimulationSlice<EquipmentPriceSlice> = (
           ensureSession();
           if (fetched.status === 'unsupported') return { status: 'unsupported' };
           if (fetched.status === 'error') return { status: 'error', message: fetched.error };
-          set({ genericPrices: fetched.prices });
+          // The API sends the whole map on every sync heartbeat: an unchanged map keeps its identity, or persistence would
+          // rewrite the whole workspace every 15 s.
+          set((state) => ({ genericPrices: reuseIfEqual(state.genericPrices, fetched.prices) }));
           return { status: 'ok' };
         } catch (error) {
           return { status: 'error', message: error instanceof Error ? error.message : 'No se pudieron sincronizar los precios.' };

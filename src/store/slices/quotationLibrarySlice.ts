@@ -272,6 +272,10 @@ export const createQuotationLibrarySlice: SimulationSlice<QuotationLibrarySlice>
     if (!listed.supported) return ownPending() ? failures + 1 : failures;
     const remote = new Map(listed.items.map((item) => [item.id, item]));
     const deleted = new Set(listed.deletedIds);
+    const unresolved = () => failures + Object.values(collection(kind).changes).filter((c) => c.server !== undefined && context.own(c.ownerId)).length;
+    // An empty incremental list changes nothing: the collection and its cursor keep their identity. The API sends a new
+    // serverTimestamp on every list, and storing it would rewrite the whole workspace on every sync heartbeat.
+    if (since && !remote.size && !deleted.size) return unresolved();
     const images = new Map<string, AnyRecord>();
     for (const server of remote.values()) {
       const local = collection(kind).items.find((item) => item.id === server.id);
@@ -291,7 +295,7 @@ export const createQuotationLibrarySlice: SimulationSlice<QuotationLibrarySlice>
         ...(listed.serverTimestamp ? { cursor: { scope: context.scope, serverTimestamp: listed.serverTimestamp } } : {}),
       };
     });
-    return failures + Object.values(collection(kind).changes).filter((c) => c.server !== undefined && context.own(c.ownerId)).length;
+    return unresolved();
   };
 
   return {
