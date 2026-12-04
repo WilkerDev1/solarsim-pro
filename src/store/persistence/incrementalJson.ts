@@ -10,27 +10,30 @@
  *
  * The output is byte-identical to `JSON.stringify(value)`: same key order, `undefined`/functions/symbols skipped in
  * objects and `null` in arrays, `toJSON` honoured and boxed primitives unwrapped. The stored format does not change.
+ * (The only difference: a record's `toJSON`, at depth 3 or below, receives the key "" instead of its own key.)
  */
 const RECORD_DEPTH = 3;
 
 const isBoxed = (value: object) => value instanceof Number || value instanceof String || value instanceof Boolean;
+const isRawJSON = (value: object) => (JSON as { isRawJSON?: (value: unknown) => boolean }).isRawJSON?.(value) === true;
 
 export function createIncrementalJson(recordDepth = RECORD_DEPTH) {
   // Weak: a record dropped from the store takes its text with it.
   const texts = new WeakMap<object, string>();
   const write = (input: unknown, depth: number, key: string): string | undefined => {
-    let value = input;
-    if (value !== null && typeof value === 'object' && typeof (value as { toJSON?: unknown }).toJSON === 'function')
-      value = (value as { toJSON: (key: string) => unknown }).toJSON(key);
-    if (value === null || typeof value !== 'object' || isBoxed(value)) return JSON.stringify(value);
-    if (depth >= recordDepth) {
-      let text = texts.get(value);
+    if (depth >= recordDepth && input !== null && typeof input === 'object') {
+      // A record: its own text, once per reference (JSON.stringify applies its toJSON, if any).
+      let text = texts.get(input);
       if (text === undefined) {
-        text = JSON.stringify(value);
-        texts.set(value, text);
+        text = JSON.stringify(input);
+        if (text !== undefined) texts.set(input, text);
       }
       return text;
     }
+    let value = input;
+    if (value !== null && typeof value === 'object' && typeof (value as { toJSON?: unknown }).toJSON === 'function')
+      value = (value as { toJSON: (key: string) => unknown }).toJSON(key);
+    if (value === null || typeof value !== 'object' || isBoxed(value) || isRawJSON(value)) return JSON.stringify(value);
     if (Array.isArray(value)) {
       // A loop, not map(): holes in a sparse array are written as null, like JSON.stringify.
       const items: string[] = [];

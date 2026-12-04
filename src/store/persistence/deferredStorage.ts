@@ -53,13 +53,14 @@ export function createDeferredJSONStorage<S>(resolve: () => TextStorage, delayMs
       pending.delete(name);
       const force = forced.delete(name);
       const last = written.get(name);
-      if (!force && last && last.version === value.version && sameState(last.state, value.state)) continue;
+      if (!force && last && last.version === value.version && sameState(last.state, value.state)) {
+        failures.delete(name); // What is stored is already this value: a failure streak ends here.
+        continue;
+      }
+      const storage = resolve();
       try {
-        const storage = resolve();
-        if (codec) {
-          storage.setItem(name, json.stringify({ ...value, state: codec.encode(name, value.state, storage) })!);
-          codec.committed(name, storage);
-        } else storage.setItem(name, json.stringify(value)!);
+        if (codec) storage.setItem(name, json.stringify({ ...value, state: codec.encode(name, value.state, storage) })!);
+        else storage.setItem(name, json.stringify(value)!);
         written.set(name, value);
         failures.delete(name);
       } catch (error) {
@@ -71,6 +72,13 @@ export function createDeferredJSONStorage<S>(resolve: () => TextStorage, delayMs
         const wait = Math.min(maxRetryMs, retryMs * 2 ** (attempt - 1));
         retryIn = retryIn === null ? wait : Math.min(retryIn, wait);
         options.onWriteError?.(name, error, attempt);
+        continue;
+      }
+      // The value is stored; only pruning the image side key can fail here, and the next write prunes it again.
+      try {
+        codec?.committed(name, storage);
+      } catch {
+        // Side key keeps old ∪ new entries: larger than needed, never a dangling reference.
       }
     }
     if (retryIn !== null && pending.size) timer = setTimeout(flush, retryIn);

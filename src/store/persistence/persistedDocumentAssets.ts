@@ -110,7 +110,7 @@ export function createPersistedDocumentAssets(options: { hash?: DocumentAssetHas
   /** Hashes present in each name's side key, and those the value being written references. */
   const stored = new Map<string, Set<string>>();
   const writing = new Map<string, Set<string>>();
-  const caches = { project: new WeakMap<object, { out: unknown; hashes: string[] }>(), customization: new WeakMap<object, { out: unknown; hashes: string[] }>(), company: new WeakMap<object, { out: unknown; hashes: string[] }>(), quotation: new WeakMap<object, { out: unknown; hashes: string[] }>() };
+  const caches = { project: new WeakMap<object, { out: unknown; hashes: string[] }>(), customization: new WeakMap<object, { out: unknown; hashes: string[] }>(), company: new WeakMap<object, { out: unknown; hashes: string[] }>(), quotation: new WeakMap<object, { out: unknown; hashes: string[] }>(), container: new WeakMap<object, { out: unknown; hashes: string[] }>() };
 
   const runBatch = async () => {
     const texts = queue;
@@ -147,7 +147,7 @@ export function createPersistedDocumentAssets(options: { hash?: DocumentAssetHas
   };
   /** Collapsed copy of an unchanged object is reused; one with an image still being hashed is recomputed later. */
   const cached = (cache: WeakMap<object, { out: unknown; hashes: string[] }>, value: unknown, pass: Pass, collapse: (inner: Pass) => unknown) => {
-    if (!isRecord(value)) return value;
+    if (!isRecord(value) && !(cache === caches.container && Array.isArray(value))) return value;
     const hit = cache.get(value);
     if (hit) { for (const sha of hit.hashes) pass.used.add(sha); return hit.out; }
     const inner: Pass = { used: new Set(), pending: false };
@@ -185,14 +185,16 @@ export function createPersistedDocumentAssets(options: { hash?: DocumentAssetHas
   const workspace = (state: Rec, pass: Pass): Rec => {
     const fields: Record<string, (value: unknown) => unknown> = {
       projects: (value) => mapArray(value, (item) => project(item, pass)),
-      snapshotsByProject: (value) => mapRecord(value, (list) => mapArray(list, (snapshot) => withField(snapshot, 'data', (data) => project(data, pass)))),
-      projectDeletionQueue: (value) => mapArray(value, (command) => withField(command, 'project', (data) => project(data, pass))),
-      projectConflicts: (value) => mapRecord(value, (conflict) => withField(withField(conflict, 'localProject', (data) => project(data, pass)), 'serverProject', (data) => project(data, pass))),
+      // Containers (version lists, queued commands, conflicts, archives) also reuse their collapsed copy by reference:
+      // a new object on every write would make the persisted text re-serialize them whole (`incrementalJson.ts`).
+      snapshotsByProject: (value) => mapRecord(value, (list) => cached(caches.container, list, pass, (inner) => mapArray(list, (snapshot) => withField(snapshot, 'data', (data) => project(data, inner))))),
+      projectDeletionQueue: (value) => mapArray(value, (command) => cached(caches.container, command, pass, (inner) => withField(command, 'project', (data) => project(data, inner)))),
+      projectConflicts: (value) => mapRecord(value, (conflict) => cached(caches.container, conflict, pass, (inner) => withField(withField(conflict, 'localProject', (data) => project(data, inner)), 'serverProject', (data) => project(data, inner)))),
       defaultDocumentCustomization: (value) => customization(value, pass),
       documentTemplatesByCompany: (value) => mapRecord(value, (item) => customization(item, pass)),
       companies: (value) => mapArray(value, (item) => company(item, pass)),
       quotations: (value) => mapArray(value, (item) => quotation(item, pass)),
-      quotationDeletionQueue: (value) => mapArray(value, (command) => withField(command, 'quotation', (data) => quotation(data, pass))),
+      quotationDeletionQueue: (value) => mapArray(value, (command) => cached(caches.container, command, pass, (inner) => withField(command, 'quotation', (data) => quotation(data, inner)))),
       quotationLibrary: (value) => library(value, pass),
     };
     let next: Rec | null = null;
@@ -205,7 +207,7 @@ export function createPersistedDocumentAssets(options: { hash?: DocumentAssetHas
   };
   const collapseState = (state: Rec, pass: Pass): Rec => {
     const top = workspace(state, pass);
-    const archives = mapRecord(state.organizationWorkspaces, (archive) => isRecord(archive) ? workspace(archive, pass) : archive);
+    const archives = mapRecord(state.organizationWorkspaces, (archive) => isRecord(archive) ? cached(caches.container, archive, pass, (inner) => workspace(archive, inner)) : archive);
     return archives === state.organizationWorkspaces ? top : { ...top, organizationWorkspaces: archives };
   };
 

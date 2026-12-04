@@ -136,6 +136,35 @@ async function run() {
   retrying.flush();
   assert.equal(JSON.parse(failing.map.get(NAME)!).state.activeView, 'project-hub', 'un vaciado posterior lo guarda');
 
+  // 5b. Volver a lo ya guardado (deshacer) cierra la racha de fallos: el siguiente fallo vuelve a informarse como 1.
+  const streak: number[] = [];
+  const undoing = memory();
+  const undoStorage = createDeferredJSONStorage<any>(() => undoing, 5, undefined, { retryMs: 1_000, onWriteError: (_n, _e, attempt) => streak.push(attempt) });
+  const saved = { state: workspace(1), version: 0 };
+  undoStorage.setItem(NAME, saved);
+  undoStorage.flush();
+  undoing.failNext = 1;
+  undoStorage.setItem(NAME, { state: { ...saved.state, activeView: 'dashboard' }, version: 0 });
+  undoStorage.flush();
+  undoStorage.setItem(NAME, saved); // deshacer: lo guardado ya es esto
+  undoStorage.flush();
+  undoing.failNext = 1;
+  undoStorage.setItem(NAME, { state: { ...saved.state, activeView: 'project-hub' }, version: 0 });
+  undoStorage.flush();
+  assert.deepEqual(streak, [1, 1], 'cada racha de fallos empieza en 1');
+  undoStorage.flush();
+  assert.equal(JSON.parse(undoing.map.get(NAME)!).state.activeView, 'project-hub');
+
+  // 5c. Si el valor ya se guardó y solo falla la poda de la clave de imágenes (`committed`), no se reescribe en bucle.
+  const pruning = memory();
+  const reported: number[] = [];
+  const throwingCodec = { encode: (_n: string, state: unknown) => state, committed: () => { throw new Error('poda fallida'); }, decode: (_n: string, state: unknown) => state, remove: () => {} };
+  const prunedStorage = createDeferredJSONStorage<any>(() => pruning, 5, throwingCodec, { retryMs: 10, onWriteError: (_n, _e, attempt) => reported.push(attempt) });
+  prunedStorage.setItem(NAME, { state: workspace(1), version: 0 });
+  await sleep(80);
+  assert.equal(pruning.writes, 1, 'una sola escritura: el valor ya está guardado');
+  assert.deepEqual(reported, [], 'no es un fallo de escritura');
+
   // 6. Cambio de organización: el espacio activo pasa al archivo y llega otro; el texto sigue siendo exacto.
   const orgA = 'https://incremental.example.invalid|org-a', orgB = 'https://incremental.example.invalid|org-b';
   const accounts = memory();
@@ -169,6 +198,41 @@ async function run() {
   upgraded.flush();
   const again = createDeferredJSONStorage<any>(() => legacy, 5, createPersistedDocumentAssets({ hash: async (text) => sha(text) }));
   assert.deepEqual((again.getItem(NAME) as { state: unknown }).state, plain({ ...withImages, activeView: 'dashboard' }), 'y la escritura nueva se vuelve a leer completa, con sus imágenes');
+
+  // 8. Con el códec de imágenes (logos en propuestas, versiones, cola de borrado y el archivo de otra organización),
+  //    una edición tampoco vuelve a serializar los contenedores sin cambios: el códec conserva su copia colapsada.
+  const withLogo = (p: ReturnType<typeof project>) => ({ ...p, customization: { ...(p as { customization?: object }).customization, coverLogoBase64: logo } });
+  const heavy = {
+    ...workspace(0),
+    projects: Array.from({ length: 40 }, (_, i) => withLogo(project(i))),
+    snapshotsByProject: Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`p-${i}`, [1, 2, 3].map((v) => ({ id: `s-${i}-${v}`, data: withLogo(project(i, `versión ${v}`)) }))])),
+    projectDeletionQueue: [{ id: 'p-gone', scope: 'org-a', project: withLogo(project(77)) }],
+    organizationWorkspaces: { 'https://incremental.example.invalid|org-b': { projects: Array.from({ length: 40 }, (_, i) => withLogo(project(200 + i))) } },
+  };
+  const codecBacking = memory();
+  const codecAssets = createPersistedDocumentAssets({ hash: async (text) => sha(text) });
+  const codecStorage = createDeferredJSONStorage<any>(() => codecBacking, 5, codecAssets);
+  codecStorage.setItem(NAME, { state: heavy, version: 0 });
+  codecStorage.flush();
+  await codecAssets.settled();
+  codecStorage.rewrite(NAME, { state: heavy, version: 0 }); // ya con los hashes: imágenes colapsadas
+  codecStorage.flush();
+  const stored = codecBacking.map.get(NAME)!;
+  assert.ok(!stored.includes(logo) && stored.includes('asset:sha256:'), 'las imágenes van en la clave de activos');
+  let serializedBytes = 0;
+  JSON.stringify = ((...args: Parameters<typeof JSON.stringify>) => { const out = stringify(...args); if (typeof out === 'string' && args[0] && typeof args[0] === 'object') serializedBytes += out.length; return out; }) as typeof JSON.stringify;
+  let editedBytes = 0;
+  try {
+    const edited = { ...heavy, projects: heavy.projects.map((p, i) => (i === 3 ? { ...p, client: { ...p.client, name: 'editada con logo' } } : p)) };
+    codecStorage.setItem(NAME, { state: edited, version: 0 });
+    codecStorage.flush();
+    editedBytes = stringify(JSON.parse(codecBacking.map.get(NAME)!).state.projects[3]).length;
+  } finally {
+    JSON.stringify = stringify;
+  }
+  const total = codecBacking.map.get(NAME)!.length;
+  assert.ok(serializedBytes <= editedBytes * 2, `con imágenes, una edición serializa ~la propuesta editada (${serializedBytes} B de ${total} B; propuesta ${editedBytes} B)`);
+  assert.equal(JSON.parse(codecBacking.map.get(NAME)!).state.projects[3].client.name, 'editada con logo');
 }
 
 run()
