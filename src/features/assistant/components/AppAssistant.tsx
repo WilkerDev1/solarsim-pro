@@ -131,9 +131,9 @@ function AssistantPanel({ projectId, belowToolbar, layout }: { projectId?: strin
   const ai = useSession(session);
   const picker = useRef<(() => void) | null>(null);
   const state = useSimulationStore(useShallow((s) => ({ projects: s.projects, isSettingsModalOpen: s.isSettingsModalOpen, isAIDatasheetModalOpen: s.isAIDatasheetModalOpen, isAIPriceCatalogModalOpen: s.isAIPriceCatalogModalOpen, isNewProjectModalOpen: s.isNewProjectModalOpen, activeConflict: s.activeConflict, isTrashActive: s.isTrashActive, openSettingsModal: s.openSettingsModal, geminiApiKey: s.geminiApiKey, agentActivity: s.agentActivity, pendingAgentActions: s.pendingAgentActions, voiceInputEnabled: s.voiceInputEnabled })));
-  // Detener mientras la nota se decodifica también cuenta: el número de Stops se anota al terminar cada grabación (a mano o
-  // por el tope de duración) y viaja con su audio.
-  const voice = useVoiceNote((audio, stopsAtCapture) => void session.sendVoiceNote(audio, { stopsAtCapture }), session.stopCount);
+  // Lo que pasa mientras la nota se decodifica también cuenta (un Detener, una conversación nueva): el estado de la sesión se
+  // anota al terminar cada grabación (a mano o por el tope de duración) y viaja con su audio.
+  const voice = useVoiceNote((audio, capture) => void session.sendVoiceNote(audio, { capture }), session.voiceCapture);
   const log = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const open = ai.panelOpen;
@@ -225,7 +225,7 @@ function AssistantPanel({ projectId, belowToolbar, layout }: { projectId?: strin
             <button className="assistant-icon" title="Configurar IA" aria-label="Configurar IA" onClick={openSettings}>
               <Settings size={16} />
             </button>
-            <button className="assistant-icon" title="Nueva conversación" aria-label="Nueva conversación" disabled={ai.busy} onClick={session.reset}>
+            <button className="assistant-icon" title="Nueva conversación" aria-label="Nueva conversación" disabled={ai.busy} onClick={() => { voice.cancel(); session.reset(); }}>
               <RotateCcw size={16} />
             </button>
             {!docked && (

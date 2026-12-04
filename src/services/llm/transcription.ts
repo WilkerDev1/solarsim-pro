@@ -57,6 +57,7 @@ export function transcriptionInstruction(language: TranscriptionLanguage): strin
 }
 
 export const NO_SPEECH_MESSAGE = 'No se entendió la nota de voz. Graba de nuevo, más cerca del micrófono.';
+export const INCOMPLETE_TRANSCRIPT_MESSAGE = 'La transcripción quedó incompleta: graba una nota más corta o vuelve a intentarlo.';
 
 /** Limpia la salida del modelo: sin comillas envolventes ni etiquetas; vacío o «[sin voz]» es un error legible. */
 export function cleanTranscript(raw: string): string {
@@ -83,5 +84,8 @@ export async function transcribeAudio({ client, model, audio, language = 'es', s
     contents: [{ role: 'user', parts: [{ type: 'inlineData', mimeType: audio.mimeType, data: audio.data }, { type: 'text', text: 'Transcribe este audio.' }] }],
     maxOutputTokens: 4096,
   }, { signal, timeoutMs });
+  // Solo una respuesta terminada: un fragmento (cortado por longitud, filtros u otro motivo) podría pedir otra cosa.
+  const finished = response.finishReason === 'stop' || (response.finishReason === 'unknown' && !response.rawFinishReason);
+  if (!finished) throw new Error(response.finishReason === 'safety' ? 'Google Gemini bloqueó la transcripción por sus filtros de seguridad.' : INCOMPLETE_TRANSCRIPT_MESSAGE);
   return cleanTranscript(response.text);
 }
