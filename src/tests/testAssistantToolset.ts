@@ -87,8 +87,10 @@ reset();
 const sharedBefore = JSON.stringify(AGENT_TOOL_DEFINITIONS);
 const surfacesBefore = JSON.stringify((['mcp', 'app-assistant', 'proposal-assistant'] as AgentSource[]).map((source) => listAgentTools(source)));
 const declared = listAssistantToolset();
-// Google recomienda unas 10–20; desde 2.11.2 son 21 (anexar lo adjuntado en el chat), comprobadas con el modelo real.
-assert.ok(declared.length >= 10 && declared.length <= 22, `entre 10 y 22 declaraciones activas; hay ${declared.length}`);
+// Google recomienda unas 10–20. Son 27: a las 22 anteriores se suman cinco compactas (navegación autorizada, entregables
+// —PDF fusionado y enlace—, publicar el enlace, escanear un documento y guardar el escaneo). El tope sube con ellas y lo
+// que de verdad acota el coste por turno sigue igual: profundidad ≤ 3, ≤ 8.000 bytes por declaración y ≤ 30.000 en total.
+assert.ok(declared.length >= 10 && declared.length <= 27, `entre 10 y 27 declaraciones activas; hay ${declared.length}`);
 assert.deepEqual(declared.map((d) => d.name), [...APP_ASSISTANT_TOOLSET], 'el orden y la lista salen de APP_ASSISTANT_TOOLSET');
 assert.equal(new Set(declared.map((d) => d.name)).size, declared.length, 'nombres únicos');
 for (const d of declared) assert.ok(['read', 'draft', 'guarded'].includes(d.kind), `${d.name}: un kind existente (un kind nuevo vacía la lista en electron/mcp)`);
@@ -366,14 +368,20 @@ const sample: Record<string, Record<string, unknown>> = {
   attach_file_to_proposal: { proposalId: base.id, fileId: samplePdf.id, title: 'Factura' },
   list_proposal_attachments: { proposalId: base.id }, search_clients: { query: '' }, link_proposal_to_client: { proposalId: base.id, clientId: null },
   set_proposal_status: { id: base.id, status: 'Final' }, set_commercial_status: { id: base.id, status: 'approved' },
+  navigate_app_view: { view: 'dashboard' }, get_proposal_deliverables: { proposalId: base.id, include: ['link'] },
+  publish_proposal_link: { proposalId: base.id }, scan_document: { fileId: samplePdf.id, kind: 'price_list' },
+  apply_scan_draft: { scanId: 'scan-inexistente', rows: [{ rowId: 'r1', action: 'create' }] },
 };
-// Sin puerto conectado (F4), estas dos responden «no disponible»; el resto debe funcionar de verdad, no solo tener la forma.
-const expectedError: Record<string, string> = { extract_invoice: 'not_available', open_proposal: 'not_available' };
+// Sin puerto conectado (F4), estas responden «no disponible»; el resto debe funcionar de verdad, no solo tener la forma.
+const expectedError: Record<string, string> = { extract_invoice: 'not_available', open_proposal: 'not_available', navigate_app_view: 'not_available', scan_document: 'not_available' };
+// Estas dos se rechazan aquí con su motivo (sin sesión no se publica; el escaneo no existe): la forma común también vale para el error.
+const rejected = new Set(['publish_proposal_link', 'apply_scan_draft']);
 for (const name of APP_ASSISTANT_TOOLSET) {
   assert.ok(sample[name], `falta un ejemplo para ${name}`);
   const result = await run(name, sample[name]);
   assertCommonShape(result, name);
   if (expectedError[name]) assert.equal(result.error?.code, expectedError[name], `${name}: ${JSON.stringify(result.error)}`);
+  else if (rejected.has(name)) { assert.equal(result.status, 'error', name); assert.ok(result.error?.message, name); }
   else if (name === 'undo_change') assert.ok(result.status !== 'error' || result.error?.code === 'not_found', `${name}: ${JSON.stringify(result.error)}`);
   else assert.notEqual(result.status, 'error', `${name}: ${JSON.stringify(result.error)}`);
 }

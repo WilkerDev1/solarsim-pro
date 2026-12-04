@@ -94,6 +94,11 @@ export interface ExtractedPriceCatalogItem {
   matchConfidence: number;       // 0 a 1.0 (ej: 0.95 = 95% coincidencia)
   action: 'update_price' | 'create_new' | 'ignore';
   selected?: boolean;            // Checkbox para aplicar en lote
+  /** Evidencia de la fila: página del documento (desde 1) y cita corta. Opcionales. */
+  sourcePage?: number;
+  sourceText?: string;
+  /** El documento no trae precio para esta fila (solo con `keepUnpricedRows`): `priceUSD` es 0 y la fila no se puede importar. */
+  priceMissing?: boolean;
 }
 
 export interface ExtractedPriceCatalogResult {
@@ -164,6 +169,9 @@ export interface ExtractedEquipmentVariant {
   weightKg?: number;
 
   selected?: boolean;            // Checkbox en el modal de importación
+  /** Evidencia de la variante: página del documento (desde 1) y cita corta. Opcionales. */
+  sourcePage?: number;
+  sourceText?: string;
 
   // 🔍 Detección Inteligente de Coincidencias en Catálogo
   matchedEquipmentId?: string;
