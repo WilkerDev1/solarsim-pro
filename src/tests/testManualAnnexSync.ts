@@ -14,6 +14,12 @@ import {
 } from '../store/sync/manualAnnexSync';
 import { bytesToDataUrl, dataUrlToBytes } from '../utils/dataUrl';
 import { PDFAttachmentStorage } from '../services/pdfAttachmentStorage';
+import { remoteAnnexRecorder } from '../services/proposalAttachmentResolver';
+import { createRemoteAnnexCacheIndex, remoteAnnexCacheIndex, REMOTE_ANNEX_CACHE_STORAGE_KEY } from '../store/sync/manualAnnexRegistry';
+import { purgeRemoteAnnexCache, settleSessionAnnexPurge } from '../store/sync/remoteAnnexPurge';
+import { equipmentPreviewCache, previewCacheKey } from '../services/equipmentPreviewCache';
+import { CompanyService } from '../services/companyService';
+import { useSimulationStore } from '../store/useSimulationStore';
 
 const SERVER = 'https://api.qa.invalid';
 const ORG = 'org-1';
@@ -448,4 +454,107 @@ for (const cut of ['before_upload', 'after_upload', 'lost_put_response', 'before
   }
 }
 
-console.log('Manual annex sync: two-device round trip, >8 MiB, non-PDF, re-attach, interruptions, isolation, 409, roles, old API, IndexedDB v1 and private share passed.');
+// 12. Caché de anexos de la cuenta: cerrar sesión o cambiar de cuenta, organización o servidor purga los bytes que este
+//     equipo descargó (ficha del catálogo y anexo manual de otro equipo), los vínculos en memoria y las vistas previas del
+//     espacio anterior; los anexos que el usuario adjuntó en este equipo (propuesta local sin sincronizar) se conservan.
+{
+  const warn = console.warn;
+  const originalSwitch = CompanyService.switch;
+  console.warn = () => undefined;
+  const store = useSimulationStore;
+  const user = (id: string, organizationId = ORG) => ({ id, organizationId, role: 'EDITOR', name: id, email: `${id}@example.test` }) as UserProfile;
+  const signIn = async (who: UserProfile) => {
+    store.getState().setSyncSettings({ serverUrl: SERVER, authToken: `token-${who.id}`, currentUser: who, autoSyncEnabled: false });
+    await settleSessionAnnexPurge();
+  };
+  /** Descarga de la cuenta con el pegamento real de la app: guarda en PDFAttachmentStorage y registra en el índice. */
+  const download = (projectId: string, attachment: AttachedPDFDocument, label: string) => createProposalAttachmentResolver({
+    projectId,
+    storage: PDFAttachmentStorage,
+    cachedAsset: async () => null,
+    fetchAsset: async () => new Blob([pdf(`${label} catálogo`)]),
+    remoteManual: async () => pdf(`${label} manual`),
+    onRemoteSaved: remoteAnnexRecorder(projectId),
+  })(attachment);
+  const stored = (id: string) => PDFAttachmentStorage.hasAttachment(id);
+  let linkLoads = 0;
+  const loadLinks = async () => { linkLoads++; return { status: 'ok' as const, links: [] }; };
+  try {
+    // (a) Cerrar sesión borra los bytes remotos cacheados, vacía `linkCache` y las vistas previas del espacio anterior.
+    clearManualAnnexLinkCache();
+    await signIn(user('u-a'));
+    await PDFAttachmentStorage.saveAttachment('own-local', 'p-local', 'plano-propio.pdf', pdf('propio'));
+    assert.equal(text(await download('p-org', catalogAnnex, 'A')), '%PDF-1.7 A catálogo');
+    assert.equal(text(await download('p-org', annex('att-remote'), 'A')), '%PDF-1.7 A manual');
+    assert.deepEqual(remoteAnnexCacheIndex.ids().sort(), ['att-remote', 'cat-sheet'], 'Solo lo descargado de la cuenta entra en el índice');
+    assert.equal(remoteAnnexCacheIndex.get('cat-sheet')?.session, `${SERVER}|${ORG}|u-a`);
+    assert.ok(localStorage.getItem(REMOTE_ANNEX_CACHE_STORAGE_KEY)?.includes('att-remote'), 'Índice persistido en su clave propia');
+    await cachedLinkList('links-a', loadLinks);
+    await cachedLinkList('links-a', loadLinks);
+    assert.equal(linkLoads, 1);
+    const scopeA = store.getState().workspaceScope;
+    const previewKey = previewCacheKey(scopeA, 'sheet-x', 'source');
+    await equipmentPreviewCache.put(previewKey, new Blob([pdf('vista previa')]));
+    await equipmentPreviewCache.put(previewCacheKey('local', 'logo', 'source'), new Blob(['local']));
+
+    store.getState().logoutUser();
+    await cachedLinkList('links-a', loadLinks);
+    assert.equal(linkLoads, 2, 'linkCache vacío en el acto al cerrar sesión');
+    await settleSessionAnnexPurge();
+    assert.equal(await stored('cat-sheet'), false, 'Ficha del catálogo descargada: purgada');
+    assert.equal(await stored('att-remote'), false, 'Anexo manual de otro equipo: purgado');
+    assert.equal(text(await PDFAttachmentStorage.getAttachment('own-local')), '%PDF-1.7 propio', '(c) El anexo propio de la propuesta local se conserva');
+    assert.deepEqual(remoteAnnexCacheIndex.ids(), []);
+    assert.equal(localStorage.getItem(REMOTE_ANNEX_CACHE_STORAGE_KEY), '{}');
+    assert.equal(equipmentPreviewCache.peek(previewKey), null, 'Vistas previas del espacio anterior: purgadas');
+    assert.ok(equipmentPreviewCache.peek(previewCacheKey('local', 'logo', 'source')), 'Las del espacio local no son de la cuenta');
+
+    // (b) Cambiar de organización (o de cuenta o de servidor) purga lo de la sesión anterior y conserva lo de la nueva.
+    await signIn(user('u-a'));
+    await download('p-org', annex('att-org1'), 'org1');
+    // «Volver a adjuntar» a mano: los bytes pasan a ser del usuario y salen del índice.
+    await download('p-org', annex('att-reattached'), 'org1');
+    await PDFAttachmentStorage.saveAttachment('att-reattached', 'p-org', 'reemplazo.pdf', pdf('reemplazo propio'));
+    assert.deepEqual(remoteAnnexCacheIndex.ids(), ['att-org1']);
+    store.getState().setSyncSettings({ authToken: 'token-renovado' });
+    await settleSessionAnnexPurge();
+    assert.equal(await stored('att-org1'), true, 'Renovar el token de la misma cuenta no purga nada');
+    CompanyService.switch = async () => ({ success: true, token: 'token-org2', user: user('u-a', 'org-2') });
+    const switched = await store.getState().switchOrganization('org-2');
+    assert.equal(switched.success, true);
+    await settleSessionAnnexPurge();
+    assert.equal(await stored('att-org1'), false, 'Al cambiar de organización se purgan los bytes de la anterior');
+    assert.equal(text(await PDFAttachmentStorage.getAttachment('att-reattached')), '%PDF-1.7 reemplazo propio');
+    await download('p-org2', annex('att-org2'), 'org2');
+    assert.equal(remoteAnnexCacheIndex.get('att-org2')?.session, `${SERVER}|org-2|u-a`);
+    await signIn(user('u-b', 'org-2'));
+    assert.equal(await stored('att-org2'), false, 'Otra cuenta en la misma organización: purgado');
+    await download('p-org2', annex('att-b'), 'B');
+    store.getState().setSyncSettings({ serverUrl: 'https://otro-servidor.invalid' });
+    await settleSessionAnnexPurge();
+    assert.equal(await stored('att-b'), false, 'Cambiar de servidor también purga');
+    assert.equal(text(await PDFAttachmentStorage.getAttachment('own-local')), '%PDF-1.7 propio');
+
+    // Una descarga que termina después de cambiar la sesión no se queda: se borra en el acto y no entra en el índice.
+    const deleted: string[] = [];
+    const late = remoteAnnexRecorder('p-x', 'srv|org|old', { current: () => 'srv|org|new', deleteBytes: async (id) => { deleted.push(id); } });
+    await late!(annex('att-late'));
+    assert.deepEqual(deleted, ['att-late']);
+    assert.equal(remoteAnnexCacheIndex.get('att-late'), undefined);
+    assert.equal(remoteAnnexRecorder('p-x', ''), undefined, 'Sin sesión no hay nada de una cuenta que registrar');
+
+    // Purga pura: conserva lo de la sesión que empieza y deja en el índice lo que no se pudo borrar.
+    const index = createRemoteAnnexCacheIndex(null);
+    index.record('x-old', { projectId: 'p', session: 'old', savedAt: 'now' });
+    index.record('x-fail', { projectId: 'p', session: 'old', savedAt: 'now' });
+    index.record('x-new', { projectId: 'p', session: 'new', savedAt: 'now' });
+    const result = await purgeRemoteAnnexCache({ index, keepSession: 'new', deleteBytes: async (id) => { if (id === 'x-fail') throw new Error('IndexedDB'); } });
+    assert.deepEqual(result, { purged: ['x-old'], failed: ['x-fail'] });
+    assert.deepEqual(index.ids().sort(), ['x-fail', 'x-new']);
+  } finally {
+    console.warn = warn;
+    CompanyService.switch = originalSwitch;
+  }
+}
+
+console.log('Manual annex sync: two-device round trip, >8 MiB, non-PDF, re-attach, interruptions, isolation, 409, roles, old API, IndexedDB v1 and private share passed; logout and account switches purge the account annex cache and keep the annexes owned by this device.');

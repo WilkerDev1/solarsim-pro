@@ -8,9 +8,10 @@ import { annexAssetId } from './annexAssetId';
 import { DocumentAssetService } from './documentAssetService';
 import { ProjectAttachmentSyncService, type ProjectAttachmentLink, type ProjectAttachmentListResult } from './projectAttachmentSyncService';
 import { ownsProject } from '../store/sync/projectReconciliation';
-import { manualAnnexKey, manualAnnexRegistry } from '../store/sync/manualAnnexRegistry';
+import { annexSessionKey, cachedLinkList, manualAnnexKey, manualAnnexRegistry, remoteAnnexCacheIndex } from '../store/sync/manualAnnexRegistry';
 
 export { annexAssetId } from './annexAssetId';
+export { cachedLinkList, clearManualAnnexLinkCache } from '../store/sync/manualAnnexRegistry';
 
 export interface ProposalAttachmentResolverDeps {
   projectId: string;
@@ -21,6 +22,11 @@ export interface ProposalAttachmentResolverDeps {
   fetchAsset: (assetId: string) => Promise<Blob | null>;
   /** Manual annex uploaded by another device (links of migration 013): verified bytes or `null`. */
   remoteManual?: (attachment: AttachedPDFDocument) => Promise<ArrayBuffer | null>;
+  /**
+   * Bytes of the account (catalog asset or another device's manual annex) were saved as this annex: the app records the id
+   * in the remote annex cache index so logout or an account switch purges them. Never called for this device's own annexes.
+   */
+  onRemoteSaved?: (attachment: AttachedPDFDocument) => void | Promise<void>;
 }
 
 const isPdf = (bytes: ArrayBuffer) => new TextDecoder().decode(new Uint8Array(bytes, 0, Math.min(5, bytes.byteLength))) === '%PDF-';
@@ -33,7 +39,8 @@ const isPdf = (bytes: ArrayBuffer) => new TextDecoder().decode(new Uint8Array(by
 export function createProposalAttachmentResolver(deps: ProposalAttachmentResolverDeps) {
   const keep = async (attachment: AttachedPDFDocument, bytes: ArrayBuffer | null) => {
     if (!bytes || !isPdf(bytes)) return null;
-    await deps.storage.saveAttachment(attachment.id, deps.projectId, attachment.fileName, bytes).catch(() => undefined);
+    const saved = await deps.storage.saveAttachment(attachment.id, deps.projectId, attachment.fileName, bytes).then(() => true, () => false);
+    if (saved) await Promise.resolve(deps.onRemoteSaved?.(attachment)).catch(() => undefined);
     return bytes;
   };
   return async (attachment: AttachedPDFDocument): Promise<ArrayBuffer | null> => {
@@ -76,19 +83,31 @@ export function createRemoteManualAnnexFetcher(deps: RemoteManualAnnexDeps) {
   };
 }
 
-/** Links per session and proposal for a minute: an export with several annexes asks once. Failures are not cached. */
-const LINK_CACHE_MS = 60_000;
-const linkCache = new Map<string, { at: number; result: Promise<ProjectAttachmentListResult> }>();
-export function clearManualAnnexLinkCache(): void { linkCache.clear(); }
-export function cachedLinkList(key: string, load: () => Promise<ProjectAttachmentListResult>, now = Date.now()): Promise<ProjectAttachmentListResult> {
-  const hit = linkCache.get(key);
-  if (hit && now - hit.at < LINK_CACHE_MS) return hit.result;
-  const result = load().then((value) => {
-    if (value.status !== 'ok') linkCache.delete(key);
-    return value;
-  });
-  linkCache.set(key, { at: now, result });
-  return result;
+/** Identity of the signed-in session (`servidor|organización|usuario`), or empty. */
+export function currentAnnexSession(): string {
+  const { serverUrl, currentUser } = useSimulationStore.getState().syncSettings;
+  return annexSessionKey(serverUrl, currentUser?.organizationId, currentUser?.id);
+}
+
+/**
+ * Records remotely recovered annex bytes in the session cache index. If the session changed while they were downloading
+ * (logout or another account), the bytes belong to the previous account: they are deleted right away instead.
+ */
+export function remoteAnnexRecorder(projectId: string, session = currentAnnexSession(), deps: {
+  current?: () => string;
+  index?: Pick<typeof remoteAnnexCacheIndex, 'record'>;
+  deleteBytes?: (id: string) => Promise<void>;
+  now?: () => Date;
+} = {}): ProposalAttachmentResolverDeps['onRemoteSaved'] {
+  // Signed out, the only source is this device's local preview cache: nothing of an account to purge later.
+  if (!session) return undefined;
+  const current = deps.current ?? currentAnnexSession;
+  const index = deps.index ?? remoteAnnexCacheIndex;
+  const deleteBytes = deps.deleteBytes ?? ((id: string) => PDFAttachmentStorage.deleteAttachment(id));
+  return async (attachment) => {
+    if (current() !== session) { await deleteBytes(attachment.id); return; }
+    index.record(attachment.id, { projectId, session, savedAt: (deps.now?.() ?? new Date()).toISOString() });
+  };
 }
 
 /** The current workspace session for asset downloads. */
@@ -127,6 +146,7 @@ export function proposalAttachmentBytesResolver(projectId: string): (attachment:
     cachedAsset: (assetId) => equipmentPreviewCache.get(sourceKey(session, assetId)),
     fetchAsset: (assetId) => loadEquipmentAssetBlob(session, assetId),
     remoteManual: remoteManualFor(projectId),
+    onRemoteSaved: remoteAnnexRecorder(projectId),
   });
 }
 

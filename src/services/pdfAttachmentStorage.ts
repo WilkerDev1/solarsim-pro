@@ -6,6 +6,8 @@
  * una caché en memoria para operaciones instantáneas de exportación.
  */
 
+import { remoteAnnexCacheIndex } from '../store/sync/manualAnnexRegistry';
+
 const DB_NAME = 'solarsim_pdf_attachments';
 const DB_VERSION = 1;
 const STORE_NAME = 'pdf_files';
@@ -66,6 +68,9 @@ class PDFAttachmentStorageService {
   ): Promise<void> {
     // Guardar siempre en memoria primero
     memoryCache.set(id, buffer);
+    // Bytes escritos aquí son del usuario (adjuntar, volver a adjuntar…): dejan de ser una copia descargada de la cuenta y
+    // ya no se purgan al cerrar sesión. El resolutor de anexos vuelve a registrar lo que él descarga después de guardarlo.
+    remoteAnnexCacheIndex.forget(id);
 
     try {
       const db = await this.getDB();
@@ -143,6 +148,7 @@ class PDFAttachmentStorageService {
    */
   async deleteAttachment(id: string): Promise<void> {
     memoryCache.delete(id);
+    remoteAnnexCacheIndex.forget(id);
 
     try {
       const db = await this.getDB();

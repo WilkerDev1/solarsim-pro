@@ -52,6 +52,8 @@ export interface EquipmentPreviewCache {
   flush(): Promise<void>;
   /** Resident entries and bytes of the memory layer (diagnostics and tests). */
   stats(): { entries: number; bytes: number };
+  /** Drops every entry of one workspace scope from memory and storage (logout or account switch). */
+  clearScope(scope: string): Promise<void>;
 }
 
 export function previewCacheKey(scope: string, assetId: string, variant: EquipmentPreviewVariant | string): string {
@@ -215,7 +217,16 @@ export function createEquipmentPreviewCache(options: EquipmentPreviewCacheOption
 
   const stats = () => ({ entries: memory.size, bytes: memorySize });
 
-  return { peek, get, load, put, flush, stats };
+  const clearScope = async (scope: string) => {
+    const inScope = (key: string) => parsePreviewCacheKey(key)?.scope === scope;
+    for (const key of [...memory.keys()]) if (inScope(key)) forget(key);
+    for (const map of [failures, touchedAt]) for (const key of [...map.keys()]) if (inScope(key)) map.delete(key);
+    if (!storage) return;
+    await flush();
+    for (const record of await storage.list()) if (inScope(record.key)) await storage.delete(record.key);
+  };
+
+  return { peek, get, load, put, flush, stats, clearScope };
 }
 
 export function createMemoryPreviewStorage(): PreviewStorage {
