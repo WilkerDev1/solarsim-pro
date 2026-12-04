@@ -358,6 +358,8 @@ export async function runSmoke(options) {
     expect(anonymous.status === 401, `sin token: estado ${anonymous.status}`);
   });
 
+  if (readOnly) return summarize(results);
+
   await check('POST /api/auth/register bloqueado en el borde web (403), también con variantes de ruta', async () => {
     const body = { name: 'Bloqueo QA', email: `bloqueo-${randomUUID()}@staging.invalid`, password: randomUUID(), organizationName: 'No debe existir' };
     const res = await get('/api/auth/register', { method: 'POST', headers: client, body });
@@ -367,8 +369,6 @@ export async function runSmoke(options) {
       expect(other.status >= 400 && other.status !== 426, `${variant}: estado ${other.status}`);
     }
   });
-
-  if (readOnly) return summarize(results);
 
   const tokens = {};
   for (const [key, account] of Object.entries(STAGING_ACCOUNTS)) {

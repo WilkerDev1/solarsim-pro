@@ -192,3 +192,11 @@ test('Secretos del staging: init-env.sh con umask 077, sin imprimir y sin sobres
   for (const line of example.split('\n').filter((l) => /(PASSWORD|SECRET|TOKEN)=/.test(l))) assert.match(line, /=$/, line);
   assert.match(await repo('.gitignore'), /infra\/staging\/\.env\.staging/);
 });
+
+test('Smoke: --read-only sale antes de POST /api/auth/register para nunca crear cuentas', async () => {
+  const smoke = await repo('infra/tests/webStagingSmoke.mjs');
+  const readOnlyIdx = smoke.indexOf('if (readOnly) return summarize(results);');
+  const registerIdx = smoke.indexOf("POST /api/auth/register");
+  assert.ok(readOnlyIdx > 0 && registerIdx > 0, 'ambos bloques existen');
+  assert.ok(readOnlyIdx < registerIdx, '--read-only debe retornar antes de probar POST /api/auth/register');
+});
