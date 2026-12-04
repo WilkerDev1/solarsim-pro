@@ -68,6 +68,7 @@ Trabajos de `verify.yml` (en paralelo tras `changes`):
 - `client`: `npm ci`, `validatePackager`, `devSmoke`, `lint`, `testPrepareSecrets`, `scripts/qa/tests`, `build` y `build:electron`.
 - `client-tests (1..3/3)`: `npm test -- --shard=i/3`; cada parte instala solo la raíz.
 - `server`: `format:check`, `build`, pruebas con PostgreSQL en Docker, imagen y `containerSmoke`. Si falla, sube como artefacto (7 días) `docker ps -a`, los logs de los contenedores de prueba (datos sintéticos) y los logs de npm.
+- `web-staging`: imágenes `solarsim-api:qa-web`, `solarsim-web:qa` y `solarsim-web-tools:qa`, `caddy validate` en modos `proxy` y `none`, y `infra/tests/webStagingLocal.ts` (PostgreSQL + API + Caddy efímeros, siembra sintética, smoke y `check-ports.sh`; [runbook](SOLARSIM_WEB_STAGING_AND_CUTOVER.md#verificación-local-y-en-ci)). Si falla, sube el diagnóstico como el trabajo `server`.
 - `viewer`: pruebas y build del Worker.
 - `gates`: falla si algún trabajo falló o se canceló.
 

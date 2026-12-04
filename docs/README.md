@@ -35,6 +35,7 @@ Documentos canónicos y vigentes. No se mantienen documentos fechados: el histor
 - [Guía de revisión](../REVIEW.md): qué comprobar en cada PR (contratos, API, motor financiero, PDF, pruebas sin producción); la usan el revisor automático y la revisión manual.
 - [Mantenimiento y releases](MAINTENANCE_AND_UPDATES.md): ramas, gates, versión mínima de cliente, publicación firmada y actualizaciones.
 - [Infraestructura y despliegue](INFRASTRUCTURE_ARCHITECTURE.md): topología, despliegue protegido de la API, rollback, recuperación de respaldos, rotación de secretos, respaldo diario con aviso de caída y conmutación a naski.
+- [Web: staging sintético y corte a producción](SOLARSIM_WEB_STAGING_AND_CUTOVER.md): imagen Caddy con el bundle web, contrato del borde (cachés, CSP, `/runtime-config.json`, registro cerrado), staging sintético en un CT propio de `pve01`, smoke, rollback y checklist del corte a `solarsimweb.electsun.net` con un túnel y un DNS nuevos.
 
 ## Producto y diseño
 
