@@ -30,6 +30,11 @@ const MAX_RESULT_BYTES = 64000;
  * directory deletion are outside the proposal). Bypass mode never skips the confirmation for them.
  */
 export const BYPASS_EXEMPT_TOOLS: ReadonlySet<string> = new Set(['add_commercial_report', 'save_document_text_to_company_template', 'delete_client']);
+/**
+ * Herramientas cuyo propósito ES la confirmación del usuario: tampoco el modo sin confirmación las aplica solas.
+ * `suggest_equipment_alternative`: el equipo pedido no está en el catálogo y aceptar otro en su lugar lo decide el usuario.
+ */
+export const ALWAYS_CONFIRM_TOOLS: ReadonlySet<string> = new Set(['suggest_equipment_alternative']);
 const PROJECT_SECTIONS = ['client', 'specs', 'rates', 'financials', 'monthlyConsumption', 'customization'] as const;
 const store = () => useSimulationStore.getState();
 /** Queued plans carry no card of their own: expose the pending changes so MCP Apps hosts (and the app) can render them. */
@@ -159,9 +164,11 @@ function undoEntry(entry: AgentActivityEntry) {
     return { success: false, error: 'La propuesta cambió después; usa el historial de versiones para revertir.' };
   if (!s.updateProjectById(entry.targetId, () => restored, { restore: true })) return { success: false, error: 'La propuesta no admite cambios.' };
   const after = store().projects.find((p) => p.id === entry.targetId);
-  return after && fingerprint(pick(after, fields)) === fingerprint(restored)
-    ? { success: true }
-    : { success: false, error: 'No se pudo restaurar el estado anterior; usa el historial de versiones.' };
+  if (!after || fingerprint(pick(after, fields)) !== fingerprint(restored))
+    return { success: false, error: 'No se pudo restaurar el estado anterior; usa el historial de versiones.' };
+  // Precios genéricos que guardó el cambio del asistente (un precio nuevo dictado por el usuario): se anulan con él.
+  for (const id of entry.undo!.priceObservationIds ?? []) store().voidPriceObservation(id);
+  return { success: true };
 }
 
 installAgentRuntime({
@@ -269,7 +276,7 @@ async function executeNative(handler: NativeHandler, definition: AgentToolDefini
   // The policy or the account role may have changed while the handler awaited: decide with today's permissions,
   // never with the ones captured before the await.
   // Una sola decisión (permissionProfile.ts): política por fuente, perfil «edición en vivo», bypass y sus excepciones.
-  const decision = decideAgentToolPermission(store().agentPolicy, { source: ctx.source, kind, scope, undoable: !BYPASS_EXEMPT_TOOLS.has(definition.name) });
+  const decision = decideAgentToolPermission(store().agentPolicy, { source: ctx.source, kind, scope, undoable: !BYPASS_EXEMPT_TOOLS.has(definition.name) && !ALWAYS_CONFIRM_TOOLS.has(definition.name) });
   if (decision === 'deny')
     return { status: 'error', code: 'denied', message: 'Los permisos de agentes de este dispositivo no permiten esta acción.' };
   if (!canWriteNow()) return { status: 'error', code: 'tool_failed', message: readOnlyMessage(store().syncSettings) };

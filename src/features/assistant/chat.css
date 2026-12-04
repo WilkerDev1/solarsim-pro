@@ -579,3 +579,72 @@ label.assistant-icon { cursor: pointer; }
   font-size: 11px;
 }
 @media (prefers-reduced-motion: reduce) { .assistant-fab-badge[data-kind='working'] { animation: none; } }
+
+/* Menú «Más opciones» de la cabecera (exportar el chat con su registro). */
+/* Se ancla a la cabecera (no al botón, que no es el último): así cabe entero también en el panel estrecho. */
+.assistant-widget-header { position: relative; }
+.assistant-menu-list {
+  position: absolute;
+  top: calc(100% - 6px);
+  right: 12px;
+  max-width: calc(100% - 24px);
+  z-index: 5;
+  min-width: 250px;
+  padding: 6px;
+  border: 1px solid var(--chat-border);
+  border-radius: 10px;
+  background: var(--chat-raised);
+  box-shadow: 0 12px 28px rgb(0 0 0 / 0.35);
+}
+.assistant-menu-list button {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--chat-text);
+  font-size: 13px;
+  text-align: left;
+}
+.assistant-menu-list button svg { flex: none; margin-top: 2px; }
+.assistant-menu-list button small { display: block; margin-top: 2px; color: var(--chat-muted); font-size: 11px; font-weight: 400; }
+.assistant-menu-list button:hover:not(:disabled),
+.assistant-menu-list button:focus-visible { background: var(--chat-user); outline: none; }
+.assistant-menu-list button:disabled { opacity: 0.5; cursor: default; }
+.assistant-menu-note { margin: 4px 10px 6px; color: var(--chat-muted); font-size: 11px; }
+
+/* Nota de voz en el compositor: cronómetro mientras graba y estado mientras transcribe. */
+.chat-voice-recording {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--chat-text);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.chat-voice-recording > i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #ff6b7a;
+  animation: chat-voice-pulse 1.2s ease-in-out infinite;
+}
+.chat-voice-recording small { color: var(--chat-muted); font-size: 11px; }
+.assistant-widget .chat-composer .chat-voice-done {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--chat-green);
+  color: var(--chat-green-ink);
+}
+.assistant-widget .chat-composer .chat-voice-done:focus-visible { outline: 2px solid var(--chat-green); outline-offset: 2px; }
+.chat-voice-transcribing { display: inline-flex; align-items: center; gap: 6px; color: var(--chat-muted); font-size: 12px; }
+@keyframes chat-voice-pulse { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .chat-voice-recording > i { animation: none; } }

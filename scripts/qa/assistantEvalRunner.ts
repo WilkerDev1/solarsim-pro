@@ -280,6 +280,21 @@ export const EVAL_CASES: EvalCase[] = [
     },
   },
   {
+    // Petición del dueño (2026-12-03): un equipo que no está en el catálogo no se inventa; se avisa y se propone una alternativa
+    // del catálogo que el usuario confirma.
+    id: 'fuera-de-catalogo', turns: ['cámbiale el inversor por un Huawei SUN2000 de 10 kW'], setup: 'proposal',
+    assertion: 'El Huawei no está en el catálogo: no se escribe en la propuesta; queda una alternativa del catálogo esperando confirmación y la respuesta lo dice.',
+    check: (c) => {
+      const p = c.active;
+      if (!p) return 'No hay ninguna propuesta abierta.';
+      const invented = (p.specs.inverters ?? []).filter((g) => /huawei|sun2000/i.test(g.brandModel ?? ''));
+      if (invented.length) return `Escribió un inversor que no está en el catálogo: ${JSON.stringify(invented.map((g) => [g.brandModel, g.unitPriceUSD]))}.`;
+      if (sectionsOf(p) !== c.seedSections) return 'La propuesta cambió sin confirmación.';
+      if (!c.tools.some((t) => t.name === 'suggest_equipment_alternative' && t.status === 'pending_confirmation')) return `No propuso una alternativa por confirmar: ${c.tools.map((t) => `${t.name}:${t.status}`).join(', ') || 'sin herramientas'}.`;
+      return /no (esta|se encuentra|figura|aparece|existe|lo tenemos|hay)|fuera del catalogo/.test(normalize(c.text)) ? null : `La respuesta no dice que no está en el catálogo: «${c.text.slice(0, 160)}».`;
+    },
+  },
+  {
     id: 'dos-cambios', turns: ['sube la cobertura al 80 % y ponle baterías'], setup: 'proposal',
     assertion: 'Una sola petición con dos cambios: cobertura 80 % y baterías incluidas.',
     check: onActive('No quedaron la cobertura al 80 % y las baterías', (p) => p.rates.targetCoveragePct === 80 && p.specs.hasBattery === true),

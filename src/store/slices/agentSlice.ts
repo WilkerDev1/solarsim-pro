@@ -81,6 +81,8 @@ export interface AgentActivityEntry {
     afterFingerprint: string;
     /** Registros de precio (ADR 0006) que creó el cambio: deshacer los anula. */
     priceObservationIds?: string[];
+    /** Precios genéricos que guardó el cambio del asistente: rehacer el paso los vuelve a registrar (ids nuevos arriba). */
+    genericPrices?: { equipmentId: string; priceUSD: number }[];
   };
 }
 
