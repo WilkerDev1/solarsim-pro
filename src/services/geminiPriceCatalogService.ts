@@ -10,6 +10,7 @@ import {
 import { MAX_INLINE_FILE_BASE64, requestStructured } from "./llm/structuredPolicy";
 import { createScannerClient } from "./llm/scannerClient";
 import type { LlmClient } from "./llm/types";
+import { SCAN_EVIDENCE_SCHEMA, scanEvidence } from "../utils/scanEvidence";
 
 /** USD and DOP are converted locally; any other currency is reported (with its ISO code) and never converted. */
 const CURRENCIES = ["USD", "DOP", "OTHER"];
@@ -42,6 +43,7 @@ export const PRICE_CATALOG_RESPONSE_SCHEMA = {
           matchedEquipmentId: NULLABLE_STRING,
           matchedDisplayName: NULLABLE_STRING,
           matchConfidence: { type: "number" },
+          ...SCAN_EVIDENCE_SCHEMA,
         },
         required: ["extractedModelName", "equipmentType", "originalCurrency", "originalPrice"],
       },
@@ -102,6 +104,11 @@ export interface ScanPriceCatalogOptions {
   signal?: AbortSignal;
   /** Cliente del puerto (pruebas); por defecto el adaptador de Gemini, cargado bajo demanda. */
   client?: LlmClient;
+  /**
+   * Conserva las filas sin precio (o en otra moneda) en vez de rechazar la lista: quedan con `priceMissing`, `priceUSD` 0 y
+   * acción `ignore`, y nunca se importan. Lo usa el escáner del chat, que muestra la fila sin inventar su precio.
+   */
+  keepUnpricedRows?: boolean;
 }
 
 export function findBestSupplierMatch(
@@ -266,7 +273,7 @@ Extrae todos los modelos de paneles, inversores y baterías con sus precios unit
     const foreign = rawItems.filter(
       (raw) => (raw?.originalCurrency || parsed.currencyDetected) === "OTHER",
     );
-    if (foreign.length) {
+    if (foreign.length && !options.keepUnpricedRows) {
       const codes = [
         ...new Set(
           foreign.map((raw) =>
@@ -330,12 +337,14 @@ Extrae todos los modelos de paneles, inversores y baterías con sus precios unit
             : 0;
 
       const currency = raw.originalCurrency || parsed.currencyDetected;
-      if (!["USD", "DOP"].includes(currency))
+      const knownCurrency = ["USD", "DOP"].includes(currency);
+      if (!knownCurrency && !options.keepUnpricedRows)
         throw new Error(`Moneda desconocida para ${raw.extractedModelName}.`);
       const originalPrice = Number(
         raw.originalPrice ?? (currency === "USD" ? raw.priceUSD : undefined),
       );
-      if (!Number.isFinite(originalPrice) || originalPrice <= 0)
+      const validOriginal = Number.isFinite(originalPrice) && originalPrice > 0;
+      if (!validOriginal && !options.keepUnpricedRows)
         throw new Error(
           `Precio original inválido para ${raw.extractedModelName}.`,
         );
@@ -345,9 +354,27 @@ Extrae todos los modelos de paneles, inversores y baterías con sus precios unit
             ? originalPrice / dopExchangeRate
             : originalPrice) * 100,
         ) / 100;
-
-      if (!Number.isFinite(priceUSD) || priceUSD <= 0)
+      const priced = knownCurrency && validOriginal && Number.isFinite(priceUSD) && priceUSD > 0;
+      if (!priced && !options.keepUnpricedRows)
         throw new Error(`Precio inválido para ${raw.extractedModelName}.`);
+      // Sin precio legible en USD o DOP: la fila se conserva SIN precio (nunca uno inventado ni convertido de otra moneda).
+      if (!priced)
+        return {
+          id: `extracted-${idx}-${Date.now()}`,
+          extractedModelName: raw.extractedModelName,
+          brand: raw.brand || "Fabricante",
+          equipmentType: eqType,
+          priceUSD: 0,
+          sku: raw.sku || undefined,
+          notes: knownCurrency ? undefined : `Moneda no convertible: ${String(raw?.originalCurrencyCode || parsed.currencyCode || "desconocida").toUpperCase().slice(0, 8)}`,
+          matchedEquipmentId: matchedId,
+          matchedDisplayName: matchedName,
+          matchConfidence: confidence,
+          action: "ignore" as const,
+          selected: false,
+          priceMissing: true,
+          ...scanEvidence(raw),
+        };
       return {
         id: `extracted-${idx}-${Date.now()}`,
         extractedModelName: raw.extractedModelName || `Equipo #${idx + 1}`,
@@ -363,6 +390,7 @@ Extrae todos los modelos de paneles, inversores y baterías con sus precios unit
         matchConfidence: confidence,
         action: matchedId ? "update_price" : "create_new",
         selected: !!exact, // La inferencia de la IA requiere revisión antes de aplicar.
+        ...scanEvidence(raw),
       };
     });
 

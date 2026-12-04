@@ -32,7 +32,7 @@ import type { LlmClient, LlmContent, LlmPart, LlmToolDeclaration } from '../../.
 import { listAssistantToolset, executeAssistantToolset, type AssistantToolResponse } from '../../agentTools/appAssistant/toolset';
 import { appAssistantToolDefinitions } from '../../agentTools/appAssistant/definitions';
 import { buildSystemInstruction } from '../../agentTools/appAssistant/instructions';
-import { setAssistantToolPorts, type ProposalView } from '../../agentTools/appAssistant/ports';
+import { setAssistantToolPorts, type NavigationEffect, type ProposalView } from '../../agentTools/appAssistant/ports';
 import { catalogAlternativeNotice, undoAssistantActivity, type CatalogAlternative } from '../../agentTools/appAssistant/handlers';
 import {
   initialTurnState, reduceTurnEvent, toolResponseEvents, turnSummary, type AssistantTurnEvent, type TurnState,
@@ -43,6 +43,8 @@ import { assistantProjectId } from '../assistantScope';
 import { CHAT_FILE_LIMITS, forgetChatFiles, missingChatFileMessage, registerChatFile, resolveChatFile, toBase64, type ChatFile } from '../chatFiles';
 import { closedTurnProblems, runAgentLoop, type LoopError, type LoopLimits, type LoopOutcome } from './agentLoop';
 import { changeCardInputFromResponse, type ChangeCardInput } from '../../assistantFeedback/changeCardModel';
+import { toolCardFromResponse, type AssistantToolCard } from '../../assistantFeedback/toolCards';
+import { scanChatFileWithLlm } from '../../agentTools/appAssistant/scanner';
 import { dockHighlightStore } from '../../../store/dockHighlightStore';
 import { extractInvoiceWithLlm } from './invoiceExtraction';
 import { createdProposalCard, turnUndoTargets, type CreatedProposalCardView } from '../panelState';
@@ -93,6 +95,8 @@ export interface SessionAssistantMessage {
   undoTurnError?: string;
   /** Tarjetas «Propuesta creada» de las `create_proposal` aplicadas del turno. */
   createdProposals?: { callId: string; card: CreatedProposalCardView }[];
+  /** Tarjetas propias de herramientas (entregables: PDF y enlace; documento escaneado), en orden de llamada. */
+  toolCards?: { callId: string; card: AssistantToolCard }[];
   /** Tarjetas de cambio (ChangeCard de F5a) de las respuestas de herramientas del turno, en orden de llamada. */
   changeCards?: { callId: string; input: ChangeCardInput }[];
   /** Cuándo empezó el turno (ms). */
@@ -246,6 +250,28 @@ export function navigateToProposal({ proposalId, view }: { proposalId: string; v
   const s = store();
   s.setActiveProject(proposalId, view === 'simulator' ? 'simulator' : 'project-hub');
   if (view === 'pdf-preview') s.setActiveView('pdf-preview');
+}
+
+/**
+ * Aplica una navegación ya validada (`resolveNavigation`, puerto `navigate`). Solo cambia la vista: la conversación vive en
+ * esta sesión (fuera de React) y la propuesta activa se conserva salvo que el efecto traiga otra. Una vista de propuesta
+ * sobre la ya activa no la reactiva (su diario de deshacer sigue igual), también al entrar o salir del documento.
+ */
+export function applyNavigationEffect(effect: NavigationEffect): void {
+  const s = store();
+  const leaveTrash = () => { if (store().isTrashActive) store().setIsTrashActive(false); };
+  switch (effect.view) {
+    case 'simulator': case 'project-hub': case 'pdf-preview':
+      leaveTrash();
+      if (effect.proposalId && effect.proposalId !== s.activeProjectId) s.setActiveProject(effect.proposalId, effect.view === 'pdf-preview' ? 'project-hub' : effect.view);
+      if (store().activeView !== effect.view) store().setActiveView(effect.view);
+      return;
+    case 'trash': s.setActiveView('dashboard'); s.setIsTrashActive(true); return;
+    case 'settings': s.openSettingsModal(effect.settingsTab ?? s.settingsActiveTab); return;
+    case 'quotation-editor': leaveTrash(); s.openQuotation(effect.quotationId!); return;
+    case 'quotation-library': leaveTrash(); s.openQuotationLibrary(); return;
+    default: leaveTrash(); s.setActiveView(effect.view);
+  }
 }
 
 const fileMarker = (f: ChatFile, inline: boolean) =>
@@ -522,12 +548,18 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
           const title = typeof call.args.title === 'string' && call.args.title.trim() ? call.args.title.trim() : assistantToolLabel(call.name);
           // Alternativa de catálogo: la tarjeta dice a la vista qué se pidió y que no está (lo demás, como cualquier cambio).
           const alternative = (response.data as { catalogAlternative?: CatalogAlternative } | undefined)?.catalogAlternative;
+          // Lo que siempre se confirma sin diff de propuesta (publicar el enlace, guardar un escaneo) dice qué se va a hacer.
+          const confirmNotice = (response.data as { confirmNotice?: string } | undefined)?.confirmNotice;
+          const notice = alternative ? catalogAlternativeNotice(alternative) : response.status === 'pending_confirmation' ? confirmNotice : undefined;
           const card = response.duplicate ? null : changeCardInputFromResponse(response, {
-            title: alternative ? 'Alternativa del catálogo' : title, ...(alternative ? { notice: catalogAlternativeNotice(alternative) } : {}),
+            title: alternative ? 'Alternativa del catálogo' : title, ...(notice ? { notice } : {}),
             assumptions: assistant.turn.assumptions.slice(knownAssumptions),
           });
           if (card && (card.status !== 'error' || toolKind(call.name) !== 'read'))
             update((m) => ({ ...m, changeCards: [...(m.changeCards ?? []), { callId: call.callId, input: card }] }));
+          // Entregables (PDF fusionado y enlace real) y documento escaneado: su tarjeta propia. Los bytes del PDF no van aquí.
+          const toolCard = response.duplicate ? null : toolCardFromResponse(response);
+          if (toolCard) update((m) => ({ ...m, toolCards: [...(m.toolCards ?? []), { callId: call.callId, card: toolCard }] }));
           // La creación no tiene diff por ruta: su tarjeta es «Propuesta creada» (equipos y cifras del motor si está completa).
           const created = response.duplicate ? null : createdProposalCard(response);
           if (created) update((m) => ({ ...m, createdProposals: [...(m.createdProposals ?? []), { callId: call.callId, card: created }] }));
@@ -779,6 +811,14 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
     connectPorts() {
       setAssistantToolPorts({
         openProposal: navigateToProposal,
+        navigate: applyNavigationEffect,
+        async scanDocument({ file, kind, supplierName, signal }) {
+          const apiKey = store().geminiApiKey?.trim();
+          const turn = activeTurn;
+          const client = turn?.client ?? (apiKey ? await (deps.createClient ?? defaultCreateClient)(apiKey) : undefined);
+          if (!client || !apiKey) throw new Error('Configura una API Key de Google Gemini en Ajustes → IA.');
+          return scanChatFileWithLlm({ client, apiKey, model: store().geminiModel?.trim() || DEFAULT_GEMINI_MODEL, file, kind, supplierName, signal });
+        },
         async extractInvoice({ fileId, signal }) {
           const file = resolveChatFile(fileId);
           if (!file) throw new Error(missingChatFileMessage(fileId));

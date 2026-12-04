@@ -27,6 +27,11 @@ import { store, type AgentToolContext, type NativeHandler } from '../nativeTools
 import { APP_ASSISTANT_HANDLERS, undoNeedsConfirmation, undoStaysInProposal, type ToolPayload } from './handlers';
 import type { AgentToolScope } from '../permissionProfile';
 import { appAssistantToolDefinitions } from './definitions';
+import { DELIVERABLES_HANDLERS } from './deliverables';
+import { SCAN_HANDLERS } from './scanner';
+
+/** Las herramientas propias: edición y navegación (`handlers.ts`), entregables (`deliverables.ts`) y escáner (`scanner.ts`). */
+const OWN_HANDLERS: Record<string, NativeHandler> = { ...APP_ASSISTANT_HANDLERS, ...DELIVERABLES_HANDLERS, ...SCAN_HANDLERS };
 
 export { APP_ASSISTANT_TOOLSET, appAssistantToolDefinitions } from './definitions';
 export { operationsRenamePricedEquipment, operationsSetManualPrice, operationsTouchPricing, operationsWriteEquipmentCost } from './pricingOps';
@@ -186,7 +191,7 @@ export async function executeAssistantToolset(call: AgentToolCall, ctx: AgentToo
     if (previous.fingerprint !== fingerprint) return failed(call.name, 'idempotency_conflict', 'Esta llamada del turno ya se usó con otros argumentos.');
     return { ...withActionStatus(previous.response), duplicate: true };
   }
-  const handler = APP_ASSISTANT_HANDLERS[definition.name];
+  const handler = OWN_HANDLERS[definition.name];
   const result = handler ? await runOwn(handler, definition, args, ctx) : await runShared(call, args, ctx);
   if (key && result.status !== 'error') {
     completed.set(key, { fingerprint, response: result });

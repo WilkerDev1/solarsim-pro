@@ -2,6 +2,7 @@ import { useSelfConsumptionProjection } from '../../../features/application/useA
 import { EditableText } from '../editor/EditableText';
 import { RichText } from '../editor/RichText';
 import { PDFPageShell } from '../PDFPageShell';
+import { usePdfRenderStatic } from '../PdfRenderContext';
 import React from 'react';
 import { Leaf } from 'lucide-react';
 import {
@@ -46,6 +47,7 @@ export const PDFPage1Energy: React.FC<PDFPage1EnergyProps> = ({
   updateDocumentCustomization,
   updateSpecs,
 }) => {
+  const isStatic = usePdfRenderStatic();
   const projectionEnabled = useSelfConsumptionProjection();
   const showSelfConsumption = projectionEnabled && (project.customization?.showSelfConsumptionInProposal !== undefined
     ? project.customization.showSelfConsumptionInProposal
@@ -130,7 +132,7 @@ export const PDFPage1Energy: React.FC<PDFPage1EnergyProps> = ({
                 <YAxis tick={{ fontSize: 9.5, fill: '#475569', fontWeight: 'bold' }} />
                 <Tooltip formatter={(val: number) => [`${Math.round(val).toLocaleString()} kWh`, '']} />
 
-                <Bar dataKey="consumptionKWh" name="Consumo (kWh)" fill={activeTheme.primary} radius={[3, 3, 0, 0]}>
+                <Bar isAnimationActive={!isStatic} dataKey="consumptionKWh" name="Consumo (kWh)" fill={activeTheme.primary} radius={[3, 3, 0, 0]}>
                   <LabelList
                     dataKey="consumptionKWh"
                     position="top"
@@ -138,7 +140,7 @@ export const PDFPage1Energy: React.FC<PDFPage1EnergyProps> = ({
                     formatter={(val: number) => Math.round(val)}
                   />
                 </Bar>
-                <Bar dataKey="productionKWh" name="Producción Solar (kWh)" fill={activeTheme.barColor} radius={[3, 3, 0, 0]}>
+                <Bar isAnimationActive={!isStatic} dataKey="productionKWh" name="Producción Solar (kWh)" fill={activeTheme.barColor} radius={[3, 3, 0, 0]}>
                   <LabelList
                     dataKey="productionKWh"
                     position="top"
@@ -148,6 +150,7 @@ export const PDFPage1Energy: React.FC<PDFPage1EnergyProps> = ({
                 </Bar>
                 {showSelfConsumption && (
                   <Line
+                    isAnimationActive={!isStatic}
                     type="monotone"
                     dataKey="solarSelfConsumedKWh"
                     name="Autoconsumo en Sitio (kWh)"

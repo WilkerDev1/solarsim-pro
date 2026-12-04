@@ -20,6 +20,7 @@ import { touchesPricing } from '../assistant/pricingFields';
 import { assistantFieldLabel, assistantValueLabel } from '../assistant/labels';
 import type { AssistantAction, AssistantCard, AssistantToolResult } from '../assistant/types';
 import { decideAgentToolPermission, type AgentToolScope } from './permissionProfile';
+import { undoCatalogBatch } from './catalogBatchUndo';
 
 export type { AgentToolContext } from './nativeTools';
 const NATIVE_HANDLERS: Record<string, NativeHandler> = { ...PROPOSAL_TOOL_HANDLERS, ...CATALOG_TOOL_HANDLERS, ...DOCUMENT_TOOL_HANDLERS, ...ATTACHMENT_TOOL_HANDLERS, ...CLIENT_TOOL_HANDLERS, ...PRICE_TOOL_HANDLERS };
@@ -33,8 +34,10 @@ export const BYPASS_EXEMPT_TOOLS: ReadonlySet<string> = new Set(['add_commercial
 /**
  * Herramientas cuyo propósito ES la confirmación del usuario: tampoco el modo sin confirmación las aplica solas.
  * `suggest_equipment_alternative`: el equipo pedido no está en el catálogo y aceptar otro en su lugar lo decide el usuario.
+ * `publish_proposal_link`: publicar hace pública la propuesta para quien tenga el enlace y no se deshace.
+ * `apply_scan_draft`: lo leído de un documento adjunto (datos no confiables) solo entra al catálogo compartido si el usuario lo revisa.
  */
-export const ALWAYS_CONFIRM_TOOLS: ReadonlySet<string> = new Set(['suggest_equipment_alternative']);
+export const ALWAYS_CONFIRM_TOOLS: ReadonlySet<string> = new Set(['suggest_equipment_alternative', 'publish_proposal_link', 'apply_scan_draft']);
 const PROJECT_SECTIONS = ['client', 'specs', 'rates', 'financials', 'monthlyConsumption', 'customization'] as const;
 const store = () => useSimulationStore.getState();
 /** Queued plans carry no card of their own: expose the pending changes so MCP Apps hosts (and the app) can render them. */
@@ -138,6 +141,7 @@ function undoEntry(entry: AgentActivityEntry) {
     else s.restoreProject(project.id);
     return { success: true };
   }
+  if (entry.undo?.op === 'catalog') return undoCatalogBatch(entry);
   const fields = entry.undo!.fields || Object.keys(entry.undo!.before);
   const restored = Object.fromEntries(fields.map((f) => [f, structuredClone(entry.undo!.before[f])]));
   if (entry.targetType === 'equipment') {

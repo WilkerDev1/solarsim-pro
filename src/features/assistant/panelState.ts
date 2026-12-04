@@ -73,7 +73,11 @@ export function turnChangeCards(
       const resolution = message.resolutions?.[input.actionId];
       const action = pending(input.actionId);
       if (resolution === 'applied' || (!resolution && action?.status === 'applied'))
-        return { callId, input: applied({ ...input, status: 'applied', actionId: undefined, ...(action?.activityId ? { activityId: action.activityId } : {}) }) };
+      {
+        // Lo que no se puede deshacer (p. ej. publicar el enlace) queda aplicado sin ofrecer Deshacer.
+        const undoable = action?.activityId && activity(action.activityId)?.undo === undefined && activity(action.activityId) ? undefined : action?.activityId;
+        return { callId, input: applied({ ...input, status: 'applied', actionId: undefined, ...(undoable ? { activityId: undoable } : {}) }) };
+      }
       if (resolution === 'rejected' || (!resolution && action?.status === 'rejected')) return { callId, input: { ...input, status: 'rejected' } };
       if (resolution) return { callId, input: { ...input, status: /caduc/i.test(resolution) ? 'expired' : 'error', error: { code: 'confirm_failed', message: resolution } } };
       if (action && (action.status === 'expired' || (action.status === 'pending' && live && Date.parse(action.expiresAt) < live.now)))
