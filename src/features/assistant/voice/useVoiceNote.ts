@@ -18,7 +18,11 @@ export interface VoiceNoteControls {
   cancel(): void;
 }
 
-export function useVoiceNote(onAudio: (audio: VoiceNoteAudio) => void): VoiceNoteControls {
+/**
+ * `captureToken` se lee al terminar cada grabación (a mano o por el tope de duración) y viaja con su audio: así quien la
+ * recibe sabe qué pasó entre terminarla y recibirla (p. ej. un Detener mientras se decodifica).
+ */
+export function useVoiceNote<T = undefined>(onAudio: (audio: VoiceNoteAudio, token: T | undefined) => void, captureToken?: () => T): VoiceNoteControls {
   const [recording, setRecording] = useState(false);
   const [seconds, setSeconds] = useState(0);
   const [error, setError] = useState('');
@@ -31,6 +35,8 @@ export function useVoiceNote(onAudio: (audio: VoiceNoteAudio) => void): VoiceNot
   const attempt = useRef(0);
   const deliver = useRef(onAudio);
   deliver.current = onAudio;
+  const capture = useRef(captureToken);
+  capture.current = captureToken;
 
   const stop = useCallback(() => {
     const current = active.current;
@@ -40,13 +46,14 @@ export function useVoiceNote(onAudio: (audio: VoiceNoteAudio) => void): VoiceNot
     // La decodificación tarda: si mientras tanto se cancela, se oculta el panel o cambia el espacio (desmontaje), el audio
     // ya no se entrega a nadie.
     const mine = attempt.current;
+    const token = capture.current?.();
     const valid = () => !unmounted.current && mine === attempt.current;
     // Hasta entregarla no se empieza otra: así una nota terminada nunca se pierde por grabar la siguiente.
     delivering.current = true;
     setProcessing(true);
     const settle = () => { delivering.current = false; if (!unmounted.current) setProcessing(false); };
     current.stop().then(
-      (audio) => { settle(); if (valid()) deliver.current(audio); },
+      (audio) => { settle(); if (valid()) deliver.current(audio, token); },
       () => { settle(); if (valid()) setError('No se pudo leer la grabación.'); },
     );
   }, []);
