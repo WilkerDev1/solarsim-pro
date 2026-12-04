@@ -89,9 +89,12 @@ try {
   assert.equal(fromStaging.syncSettings.authToken, 'stg-token');
   assert.equal(fromStaging.syncSettings.currentUser?.id, user.id);
   for (const legacy of ['', 'https://api.electsun.com']) {
-    const state = { ...stored(), syncSettings: { serverUrl: legacy, authToken: null, currentUser: null, autoSyncEnabled: true, lastSyncTimestamp: null } };
+    const state = { ...stored(), syncSettings: { serverUrl: legacy, authToken: 'legacy-prod-token', currentUser: user, autoSyncEnabled: true, lastSyncTimestamp: 'x' } };
     hydrateSimulationStore(state);
     assert.equal(state.syncSettings.serverUrl, STAGING, `URL retirada «${legacy}»`);
+    assert.equal(state.syncSettings.authToken, null, `URL retirada «${legacy}» debe soltar token de producción`);
+    assert.equal(state.syncSettings.currentUser, null, `URL retirada «${legacy}» debe soltar usuario de producción`);
+    assert.equal(state.workspaceScope, 'local', `URL retirada «${legacy}» debe cambiar espacio`);
   }
   // Ajustes no desvía la sesión a otro servidor.
   useSimulationStore.setState({ syncSettings: { serverUrl: STAGING, authToken: null, currentUser: null, autoSyncEnabled: false, lastSyncTimestamp: null } });

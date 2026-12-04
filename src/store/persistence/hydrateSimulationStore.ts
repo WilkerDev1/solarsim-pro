@@ -1,6 +1,6 @@
 import { normalizeCompanyProfiles } from './companyProfiles';
 import { changeWorkspace, dropActiveWorkspaceArchive, initializeWorkspaces } from '../sync/organizationWorkspace';
-import { getWebDefaultApiOrigin, pinnedApiOrigin } from '../../platform/runtime';
+import { PRODUCTION_API_ORIGIN, pinnedApiOrigin } from '../../platform/runtime';
 import type { SimulationStore } from '../types';
 import type { LegacyProjectSpecs } from '../../types';
 import { DEFAULT_EQUIPMENT_CATALOG } from '../../data/defaultEquipmentCatalog';
@@ -189,8 +189,10 @@ export function hydrateSimulationStore(state: SimulationStore | undefined, optio
 
     // Auto-migrate legacy serverUrl to official Cloudflare domain: the old domain, an empty URL, or the exact pre-tunnel
     // LAN server (matched by fingerprint so the production address is not listed in the public repo).
+    // Normalize to PRODUCTION_API_ORIGIN first so `pinWebApiOrigin` below can detect a cross-environment transition
+    // (e.g. legacy production session opening staging) and invalidate the foreign session before pinning.
     if (state.syncSettings && (isLegacyServerUrl(state.syncSettings.serverUrl) || !state.syncSettings.serverUrl)) {
-      state.syncSettings.serverUrl = getWebDefaultApiOrigin();
+      state.syncSettings.serverUrl = PRODUCTION_API_ORIGIN;
     }
 
     // Ensure tariffMatrix is present and auto-migrate legacy CEPM schedules
