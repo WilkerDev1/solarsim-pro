@@ -156,6 +156,15 @@ reset(true);
     { op: 'set', path: 'specs.inverters[1].unitPriceUSD', valueJson: '5' }, { op: 'add_equipment' }, { op: 'set', path: 'specs.panels[0].count', valueJson: '3' },
     { op: 'set', path: 'specs.panels', valueJson: '[{"brandModel":"a","unitPriceUSD":9},{"brandModel":"b"}]' }, { op: 'set', path: 'specs.batteries', valueJson: 'no-json' },
   ])].sort(), ['inverters[1]', 'panels[0]']);
+  // Revisión de Codex (#277): los índices son los FINALES (quitar desplaza; elegir del catálogo o quitar baterías anulan).
+  assert.deepEqual([...explicitCostRows([
+    { op: 'set', path: 'specs.panels[1].unitPriceUSD', valueJson: '5' }, { op: 'remove_equipment', equipment: 'panel', index: 0 },
+  ])], ['panels[0]']);
+  assert.deepEqual([...explicitCostRows([
+    { op: 'set', path: 'specs.panels[0].unitPriceUSD', valueJson: '5' }, { op: 'remove_equipment', equipment: 'panel', index: 0 },
+    { op: 'set', path: 'specs.inverters[0].unitPriceUSD', valueJson: '7' }, { op: 'select_equipment', equipment: 'inverter' },
+    { op: 'set', path: 'specs.batteries[0].unitPriceUSD', valueJson: '9' }, { op: 'set_storage', enabled: false },
+  ])], []);
 }
 
 // ── 6e. Revisión de Codex (#275): un costo nuevo escrito con la lista entera cuenta aunque la fila conserve «generic» ───
@@ -168,6 +177,19 @@ reset(true);
   const whole = await edit([{ op: 'set', path: 'specs.panels', valueJson: JSON.stringify([{ ...row, unitPriceUSD: 80 }]) }]);
   assert.equal(whole.status, 'applied', JSON.stringify(whole.error));
   assert.equal(effectiveGenericPrice(s(), panel.id)?.priceUSD, 80, 'el genérico sigue al costo escrito');
+}
+
+// ── 6f. Revisión de Codex (#277): un costo escrito en la fila 1 cuando el mismo lote quita la fila 0 llega al genérico ──
+reset(true);
+{
+  store.setState({ projects: s().projects.map((p) => ({ ...p, specs: { ...p.specs, panels: [{ ...p.specs.panels![0], id: 'g-p0', unitPriceUSD: 50, priceSource: 'supplier' as const, catalogItemId: undefined, brandModel: 'Panel sin catálogo' }, { ...p.specs.panels![0], id: 'g-p1' }] } })) });
+  const shifted = await edit([
+    { op: 'set', path: 'specs.panels[1].unitPriceUSD', valueJson: '66' },
+    { op: 'remove_equipment', equipment: 'panel', index: 0 },
+  ]);
+  assert.equal(shifted.status, 'applied', JSON.stringify(shifted.error));
+  assert.equal(s().projects[0].specs.panels?.[0].unitPriceUSD, 66);
+  assert.equal(effectiveGenericPrice(s(), panel.id)?.priceUSD, 66, 'el costo sigue a su grupo aunque cambie de índice');
 }
 
 // ── 7. Sin sesión (modo local) la función de precios está apagada: el cambio se aplica y no se registra nada ───────────

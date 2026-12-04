@@ -9,6 +9,8 @@ export interface VoiceNoteControls {
   recording: boolean;
   /** Segundos grabados. */
   seconds: number;
+  /** La nota terminada aún se está preparando para entregarla: no se puede grabar otra. */
+  processing: boolean;
   error: string;
   start(): void;
   /** Termina y entrega la nota. */
@@ -20,6 +22,8 @@ export function useVoiceNote(onAudio: (audio: VoiceNoteAudio) => void): VoiceNot
   const [recording, setRecording] = useState(false);
   const [seconds, setSeconds] = useState(0);
   const [error, setError] = useState('');
+  const [processing, setProcessing] = useState(false);
+  const delivering = useRef(false);
   const active = useRef<VoiceRecording | null>(null);
   const starting = useRef(false);
   const unmounted = useRef(false);
@@ -37,7 +41,14 @@ export function useVoiceNote(onAudio: (audio: VoiceNoteAudio) => void): VoiceNot
     // ya no se entrega a nadie.
     const mine = attempt.current;
     const valid = () => !unmounted.current && mine === attempt.current;
-    current.stop().then((audio) => { if (valid()) deliver.current(audio); }, () => { if (valid()) setError('No se pudo leer la grabación.'); });
+    // Hasta entregarla no se empieza otra: así una nota terminada nunca se pierde por grabar la siguiente.
+    delivering.current = true;
+    setProcessing(true);
+    const settle = () => { delivering.current = false; if (!unmounted.current) setProcessing(false); };
+    current.stop().then(
+      (audio) => { settle(); if (valid()) deliver.current(audio); },
+      () => { settle(); if (valid()) setError('No se pudo leer la grabación.'); },
+    );
   }, []);
   const cancel = useCallback(() => {
     attempt.current++;
@@ -46,7 +57,7 @@ export function useVoiceNote(onAudio: (audio: VoiceNoteAudio) => void): VoiceNot
     setRecording(false);
   }, []);
   const start = useCallback(() => {
-    if (active.current || starting.current) return;
+    if (active.current || starting.current || delivering.current) return;
     starting.current = true;
     setError('');
     const mine = ++attempt.current;
@@ -76,5 +87,5 @@ export function useVoiceNote(onAudio: (audio: VoiceNoteAudio) => void): VoiceNot
     return () => { unmounted.current = true; active.current?.cancel(); active.current = null; };
   }, []);
 
-  return { supported: voiceRecordingSupported(), recording, seconds, error, start, stop, cancel };
+  return { supported: voiceRecordingSupported(), recording, seconds, processing, error, start, stop, cancel };
 }

@@ -152,17 +152,21 @@ function callAreas(call: TurnToolCall): Set<string> | undefined {
   const areas = new Set(ops.map(operationArea).filter((area): area is string => !!area));
   return areas.size ? areas : undefined;
 }
-/** ¿El lote posterior toca algo de lo que intentó el fallido? Sin lotes que comparar, vale la herramienta y el destino. */
+/**
+ * ¿El lote posterior cubre TODO lo que intentó el fallido? Un lote es atómico: si el reintento solo hace una parte, lo demás
+ * sigue sin hacerse y el fallo cuenta. Sin lotes que comparar, vale la herramienta y el destino.
+ */
 function sameIntent(failed: TurnToolCall, later: TurnToolCall): boolean {
   const a = callAreas(failed);
   const b = callAreas(later);
-  return !a || !b || [...a].some((area) => b.has(area));
+  return !a || !b || [...a].every((area) => b.has(area));
 }
 
 /**
  * Llamadas que fallaron pero que el modelo reintentó con éxito en el mismo turno: una llamada POSTERIOR de la misma
  * herramienta, sobre el mismo destino (o sin destino conocido en alguna de las dos), que terminó bien y, si las dos son lotes
- * de operaciones, toca la misma parte de la propuesta (otra edición distinta sobre la misma propuesta no recupera nada). Ese fallo fue un paso
+ * de operaciones, cubre todas las partes de la propuesta que tocaba el fallido (otra edición distinta, o solo una parte del
+ * lote, no recupera nada). Ese fallo fue un paso
  * intermedio, no el resultado del turno: no cuenta como «sin completar» ni deja tarjeta de error (sigue en el registro).
  */
 export function recoveredToolCalls(state: Pick<TurnState, 'tools' | 'toolOrder'>): string[] {
