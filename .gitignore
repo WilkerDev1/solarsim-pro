@@ -28,3 +28,7 @@ docs/qa/
 
 # Datos privados de infraestructura (direcciones, usuarios, accesos): nunca se versionan
 docs/private/
+
+# Staging web sintético: secretos locales y bundle web
+infra/staging/.env.staging
+dist-web/
