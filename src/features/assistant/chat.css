@@ -187,7 +187,7 @@
 
 /* ── Cabecera y menú ───────────────────────────────────────────────────────────────────────────────────────────────────── */
 .assistant-widget-header { position: relative; display: flex; align-items: center; gap: 4px; min-height: 56px; padding: 8px 10px 8px 18px; border-bottom: 1px solid var(--chat-hairline); }
-.assistant-widget-header h2 { flex: 1; min-width: 0; margin: 0; font-size: 14px; font-weight: 650; letter-spacing: -0.01em; color: var(--chat-text); }
+.assistant-widget-header h2 { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 650; letter-spacing: -0.01em; color: var(--chat-text); }
 .assistant-widget-header small { display: block; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 400; color: var(--chat-muted); }
 .assistant-icon {
   display: flex;

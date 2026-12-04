@@ -97,7 +97,6 @@ export const ChangeCard: React.FC<ChangeCardProps> = ({ input, onUndo, onConfirm
         <span aria-hidden="true" data-tone={view.tone} className={`ai-card-badge mt-px flex h-6 w-6 shrink-0 items-center justify-center rounded-full ${accent.icon}`}><Icon size={13} strokeWidth={2.4} /></span>
         <div className="min-w-0 flex-1">
           <h3 className="ai-card-title m-0 text-[13px] font-semibold leading-snug [overflow-wrap:anywhere]">{view.title}</h3>
-          {!framed && <p data-tone={view.tone} className={`ai-tone m-0 text-[11px] ${TONE[view.tone]}`}>{view.headline} · <span className="ai-muted text-[#bac7d8]">{view.summary}</span></p>}
         </div>
         {pill && !framed && <CardPill tone={pill[1]}>{pill[0]}</CardPill>}
       </header>
@@ -175,10 +174,8 @@ export const ChangeCard: React.FC<ChangeCardProps> = ({ input, onUndo, onConfirm
       )}
 
       {asking && (
-        // La pregunta, en palabras: confirmar es una decisión del usuario, no un trámite.
-        <footer className="ai-foot mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-white/[0.07] pt-2.5" data-framed={framed ? '' : undefined}>
-          {!framed && <p className="ai-strong m-0 min-w-0 flex-1 text-[12px] text-[#edf2f8]">¿Lo aplico? <span className="ai-muted text-[11px] text-[#93a4ba]">También vale responder «sí».</span></p>}
-          <div className={`flex gap-1.5 ${framed ? 'ai-card-actions-end' : ''}`}>
+        <footer className="ai-foot mt-2.5 flex flex-wrap items-center justify-end gap-x-3 gap-y-2 border-t border-white/[0.07] pt-2.5" data-framed={framed ? '' : undefined}>
+          <div className="flex gap-1.5 ai-card-actions-end">
             {showReject && <button type="button" disabled={busy} onClick={onReject} className={buttonClass}>Rechazar</button>}
             {showConfirm && <button type="button" disabled={busy} onClick={onConfirm} className={primaryButtonClass}><Check size={13} strokeWidth={2.6} aria-hidden="true" />Confirmar</button>}
           </div>

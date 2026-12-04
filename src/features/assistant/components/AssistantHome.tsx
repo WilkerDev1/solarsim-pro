@@ -135,7 +135,7 @@ export function AssistantHomeView({ model, onRun, onOpenProposal, rootRef, varia
             );
           })}
         </ul>
-        {model.gateNote && <p id="assistant-home-gate" className="assistant-home-note">{model.gateNote}</p>}
+        {model.gateNote && <p id="assistant-home-gate" className="sr-only">{model.gateNote}</p>}
       </nav>}
     </div>
   );

@@ -177,7 +177,9 @@ export function createEquipmentPreviewCache(options: EquipmentPreviewCacheOption
   const get = async (key: string) => {
     const hit = peek(key);
     if (hit) return hit;
+    const generation = generationOf(key);
     const stored = await readStorage(key);
+    if (generationOf(key) !== generation) return null;
     if (stored) remember(key, stored);
     return stored;
   };

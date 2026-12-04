@@ -94,3 +94,11 @@
 [data-shell='mobile'] .voice-sheet-status { font-size: 28px; }
 [data-shell='mobile'] .voice-sheet-matrix { width: min(280px, 78vw); min-height: 140px; max-height: 280px; }
 [data-shell='mobile'] .voice-sheet-stop { width: 76px; height: 76px; box-shadow: 0 0 0 8px var(--chat-raised), var(--chat-shadow-float); }
+
+/* Zoom 200 % en pantallas de 360 px (~180 px CSS): evita solapes en cabecera y compositor sin recorte horizontal. */
+@media (max-width: 240px) {
+  [data-shell='mobile'] .assistant-fullscreen .assistant-widget-header { flex-wrap: wrap; padding: 4px 8px 4px 12px; }
+  [data-shell='mobile'] .assistant-fullscreen .assistant-widget-header h2 { flex: 1 1 100%; }
+  [data-shell='mobile'] .assistant-fullscreen .chat-composer-box { padding: 8px 8px 8px 12px; }
+  [data-shell='mobile'] .assistant-fullscreen .chat-composer textarea { min-height: 44px; overflow-y: auto; }
+}

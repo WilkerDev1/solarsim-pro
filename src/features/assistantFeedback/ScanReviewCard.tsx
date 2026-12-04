@@ -73,7 +73,7 @@ export const ScanReviewCard: React.FC<{ view: ScanCardView }> = ({ view }) => {
   return (
     <section aria-label={`Documento escaneado: ${scan.fileName}`} data-scan-card={scan.kind} className="ai-card">
       <CardHead icon={ScanLine} title={KIND[scan.kind]} chip={['Borrador', 'neutral']} />
-      <ul className="ai-card-rows" data-scan-preview="">
+      <ul className="ai-card-rows" data-scan-preview="" hidden={open}>
         {scan.rows.slice(0, PREVIEW_ROWS).map((row) => (
           <li key={row.rowId} className="ai-card-row-line">
             <span className="ai-card-row-name">{row.name}</span>
