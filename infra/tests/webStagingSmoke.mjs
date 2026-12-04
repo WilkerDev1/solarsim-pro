@@ -325,8 +325,10 @@ export async function runSmoke(options) {
     expect(/no-store/.test(header(res, 'cache-control')), `Cache-Control: ${header(res, 'cache-control')}`);
     const config = res.json();
     expect(config.environment === env, `environment ${config.environment}`);
-    if (apiMode === 'proxy') expect(config.apiOrigin === 'same-origin', `apiOrigin ${config.apiOrigin}`);
-    else expect(config.apiOrigin === 'none' || /^https:\/\/[^/]+$/.test(config.apiOrigin), `apiOrigin ${config.apiOrigin}`);
+    if (apiMode === 'proxy') {
+      expect(config.apiOrigin === 'same-origin', `apiOrigin ${config.apiOrigin}`);
+      expect(config.shareViewerOrigin === '', `shareViewerOrigin ${String(config.shareViewerOrigin)}`);
+    } else expect(config.apiOrigin === 'none' || /^https:\/\/[^/"]+$/.test(config.apiOrigin), `apiOrigin ${config.apiOrigin}`);
   });
 
   if (apiMode === 'none') {

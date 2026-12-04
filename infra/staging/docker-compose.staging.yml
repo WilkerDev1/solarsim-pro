@@ -96,8 +96,8 @@ services:
   cloudflared:
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
-    # Fijar una versión concreta al desplegar (p. ej. CLOUDFLARED_IMAGE=cloudflare/cloudflared:<versión>).
-    image: ${CLOUDFLARED_IMAGE:-cloudflare/cloudflared:latest}
+    # Versión fijada (nunca :latest); sobreescribible con CLOUDFLARED_IMAGE.
+    image: ${CLOUDFLARED_IMAGE:-cloudflare/cloudflared:2026.10.4}
     profiles: [tunnel]
     read_only: true
     restart: unless-stopped

@@ -134,6 +134,7 @@ test('Caddy: bloqueo del registro, límite de cuerpo, modos proxy/none y CSP de 
   assert.match(proxy, /\/api\/auth\/register[\s\S]*?403/);
   assert.match(proxy, /max_size 21MB/);
   assert.match(proxy, /"apiOrigin":"same-origin"/);
+  assert.match(proxy, /"shareViewerOrigin":""/);
   assert.ok(proxy.indexOf('/api/auth/register') < proxy.indexOf('reverse_proxy'), 'el bloqueo va antes del proxy');
   const none = await repo('infra/services/solarsim-web/snippets/api-none.caddy');
   assert.match(none, /\/api\/\*[\s\S]*?404/);

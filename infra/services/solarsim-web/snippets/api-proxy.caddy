@@ -2,7 +2,7 @@
 handle /runtime-config.json {
 	header Cache-Control "no-store"
 	header Content-Type "application/json; charset=utf-8"
-	respond `{"schema":1,"environment":"{$SOLARSIM_ENV}","apiOrigin":"same-origin"}` 200
+	respond `{"schema":1,"environment":"{$SOLARSIM_ENV}","apiOrigin":"same-origin","shareViewerOrigin":""}` 200
 }
 
 # El registro público crea organizaciones nuevas: en el borde web queda cerrado (se da de alta desde el escritorio o
