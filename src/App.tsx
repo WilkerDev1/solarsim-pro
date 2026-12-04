@@ -32,6 +32,7 @@ const AIDatasheetScannerModal = lazy(() => import('./components/common/AIDatashe
 import { ImportConflictModal } from './components/common/ImportConflictModal';
 import { ShareProposalModal } from './components/common/ShareProposalModal';
 import { SettingsModal } from './components/settings/SettingsModal';
+import { ProposalPdfRenderHost } from './components/pdf/export/ProposalPdfRenderHost';
 const AIPriceCatalogScannerModal = lazy(() => import('./components/common/AIPriceCatalogScannerModal').then((module) => ({ default: module.AIPriceCatalogScannerModal })));
 import { SupplierPricesDetailModal } from './components/common/SupplierPricesDetailModal';
 import { ConfirmDialog } from './components/common/ConfirmDialog';
@@ -190,6 +191,8 @@ export const App: React.FC = () => {
         <AppAssistant />
       </Suspense>
       <AgentRuntimeHost key={`agent-runtime-${sessionGeneration}`} />
+      {/* PDF fusionado del asistente: páginas reales fuera de pantalla, solo mientras se genera. */}
+      <ProposalPdfRenderHost />
 
       {/* Global Modals Mounted at Root Level */}
       <ConflictResolutionModal key={`conflict-resolution-${sessionGeneration}`} />

@@ -7,7 +7,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { energyCalculationMode } from '../../../shared/applicationFeatures';
 import { effectiveFeatureSettings } from '../../features/application/featurePolicy';
 import { resolveProposalAttachmentBytes } from '../../services/proposalAttachmentResolver';
-import { exportProposalPdf } from './export/exportProposalPdf';
+import { exportProposalPdf, proposalPdfFileName } from './export/exportProposalPdf';
 import { ProposalAnnexSync } from './annexes/ProposalAnnexSync';
 import { confirmMissingAnnexes } from './annexes/confirmMissingAnnexes';
 import { PDFSectionId } from '../../constants/pdfSections';
@@ -118,12 +118,11 @@ export const PDFProposalView: React.FC = () => {
 
     try {
       const pages = Array.from(pdfRef.current.querySelectorAll<HTMLElement>('.pdf-page'));
-      const sanitizedClientName = (project.client.name || 'Cliente').replace(/[^a-zA-Z0-9_-]/g, '_');
       // Comprobar si hay documentos externos adjuntos para fusionar (leído fresco del store)
       const currentProj = useSimulationStore.getState().projects.find((p) => p.id === project.id) || project;
       await exportProposalPdf({
         pages,
-        fileName: `Propuesta_SolarSim_${sanitizedClientName}.pdf`,
+        fileName: proposalPdfFileName(project.client.name),
         attachments: currentProj.customization?.attachedPdfs || [],
         resolveAttachmentBytes: resolveProposalAttachmentBytes,
         onMissingAttachments: confirmMissingAnnexes,

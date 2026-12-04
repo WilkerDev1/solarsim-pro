@@ -52,13 +52,18 @@ export function currentPreviewSession(): PreviewSession {
   return { scope: state.workspaceScope || 'local', serverUrl: state.syncSettings.serverUrl, authToken: state.syncSettings.authToken };
 }
 
-/** Resolver of the active proposal, with the app's storage, cache and session. */
-export async function resolveProposalAttachmentBytes(attachment: AttachedPDFDocument): Promise<ArrayBuffer | null> {
+/** Resolver of one proposal's annexes, with the app's storage, cache and session. */
+export function proposalAttachmentBytesResolver(projectId: string): (attachment: AttachedPDFDocument) => Promise<ArrayBuffer | null> {
   const session = currentPreviewSession();
   return createProposalAttachmentResolver({
-    projectId: useSimulationStore.getState().activeProjectId || 'default-proj',
+    projectId,
     storage: PDFAttachmentStorage,
     cachedAsset: (assetId) => equipmentPreviewCache.get(sourceKey(session, assetId)),
     fetchAsset: (assetId) => loadEquipmentAssetBlob(session, assetId),
-  })(attachment);
+  });
+}
+
+/** Resolver of the active proposal, with the app's storage, cache and session. */
+export async function resolveProposalAttachmentBytes(attachment: AttachedPDFDocument): Promise<ArrayBuffer | null> {
+  return proposalAttachmentBytesResolver(useSimulationStore.getState().activeProjectId || 'default-proj')(attachment);
 }

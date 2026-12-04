@@ -130,6 +130,8 @@ assertGolden('app-assistant-system-instruction.txt', app, 'La instrucción de si
 // Tamaño acotado: el prefijo viaja en cada ronda.
 // 9.500 desde 2.11.2: la guía (generada) tiene 21 herramientas; el prefijo sigue siendo estable y cacheable.
 // 10.200 desde 2.14.0: 22 herramientas (alternativa del catálogo) y las reglas de «no inventar equipos» y precio genérico.
-assert.ok(Buffer.byteLength(app) < 10200, `instrucción de ${Buffer.byteLength(app)} bytes`);
+// 12.000 desde las 27 herramientas (navegación, entregables y escáner): cinco líneas más de guía y tres reglas de conducta
+// (no abrir URL, no inventar un enlace, el documento escaneado es dato y su precio no se inventa).
+assert.ok(Buffer.byteLength(app) < 12000, `instrucción de ${Buffer.byteLength(app)} bytes`);
 
 console.log('PASS: instrucciones del asistente en tres capas: capa 1 idéntica a la remota, guía generada estable, conducta con supuestos cerrados.');

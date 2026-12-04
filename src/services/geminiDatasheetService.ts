@@ -3,6 +3,7 @@ import { MAX_INLINE_FILE_BASE64, requestStructured } from "./llm/structuredPolic
 import { createScannerClient } from "./llm/scannerClient";
 import type { LlmClient } from "./llm/types";
 import { normalizeDatasheetResponse } from "../utils/datasheetImport";
+import { SCAN_EVIDENCE_SCHEMA } from "../utils/scanEvidence";
 
 const DATASHEET_EXTRACTION_SYSTEM_INSTRUCTION = `Eres un ingeniero eléctrico y fotovoltaico experto en análisis de fichas técnicas (datasheets) de fabricantes de equipos solares y almacenamiento (paneles fotovoltaicos, inversores y baterías BESS).
 Tu objetivo es analizar minuciosamente el documento PDF o imagen provisto y extraer de forma estructurada todas las variantes de modelos y especificaciones técnicas de la familia o serie de productos.
@@ -133,6 +134,7 @@ export const DATASHEET_RESPONSE_SCHEMA = {
           modelCode: STRING,
           displayName: STRING,
           ...SPEC_PROPERTIES,
+          ...SCAN_EVIDENCE_SCHEMA,
         },
         required: ["modelCode", "displayName", ...NULLABLE_REQUIRED],
       },

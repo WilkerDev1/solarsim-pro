@@ -9,7 +9,8 @@
  */
 import { useSimulationStore } from '../../../store/useSimulationStore';
 import { effectiveFeatureSettings } from '../../application/featurePolicy';
-import { energyCalculationMode, netMeteringRegimeSelectorVisible } from '../../../../shared/applicationFeatures';
+import { energyCalculationMode, isBuiltInFeatureAvailable, netMeteringRegimeSelectorVisible, quotationsFeatureEnabled } from '../../../../shared/applicationFeatures';
+import { VIEW_LABELS, resolveNavigation, type NavigationState } from './navigation';
 import { effectiveGenericPrice, priceFeatureActive } from '../../../store/slices/equipmentPriceSlice';
 import { applyProjectEdits, diffProjectFields, type ProjectEditError, type ProjectFieldChange } from '../../../domain/projectEditTransaction';
 import {
@@ -412,6 +413,41 @@ const openProposal: NativeHandler = async (args) => {
   return { data: { proposalId: project.id, changes: [], results: results(null, project), warnings: [], data: { opened: project.id, view } } satisfies ToolPayload, cards: [proposalCard(project)] };
 };
 
+// ── navigate_app_view ───────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/** Lo que `resolveNavigation` necesita saber de la app: propuesta activa, lo visible en este espacio y la política efectiva. */
+export function navigationState(): NavigationState {
+  const s = store();
+  const visible = (id: string) => { try { return !!findVisibleProject(id); } catch { return false; } };
+  return {
+    activeProjectId: s.activeProjectId && visible(s.activeProjectId) ? s.activeProjectId : null,
+    isProposalVisible: visible,
+    isQuotationVisible: (id) => s.quotations.some((q) => q.id === id),
+    features: { quotations: quotationsFeatureEnabled(effectiveFeatureSettings(s)), clientsDirectory: isBuiltInFeatureAvailable('clientsDirectory') },
+  };
+}
+
+const navigateAppView: NativeHandler = async (args) => {
+  const resolved = resolveNavigation({ view: args.view, proposalId: args.proposalId, quotationId: args.quotationId, settingsTab: args.settingsTab }, navigationState());
+  const proposalId = resolved.ok ? resolved.proposalId : undefined;
+  if (!resolved.ok) return { data: { error: { code: resolved.code, message: resolved.message } } satisfies ToolPayload };
+  const port = assistantToolPorts().navigate;
+  if (!port) return { data: notAvailable('Navegar desde este asistente no está disponible en esta superficie.', proposalId ? { proposalId } : {}) };
+  const { ok: _ok, chatHidden, ...effect } = resolved;
+  await port(effect);
+  const project = proposalId ? findVisibleProject(proposalId) : undefined;
+  return {
+    data: {
+      ...(proposalId ? { proposalId } : {}), changes: [], results: results(null, project ?? null), warnings: [],
+      data: {
+        ...effect, label: VIEW_LABELS[effect.view], chatHidden,
+        ...(chatHidden ? { note: 'Esa vista tapa el panel del asistente: la conversación sigue intacta y reaparece al cerrarla.' } : {}),
+      },
+    } satisfies ToolPayload,
+    ...(project ? { cards: [proposalCard(project)] } : {}),
+  };
+};
+
 // ── undo_change ─────────────────────────────────────────────────────────────────────────────
 
 /** Cambios del asistente que pide deshacer, del más reciente al más antiguo (la actividad ya está en ese orden). */
@@ -537,4 +573,5 @@ export const APP_ASSISTANT_HANDLERS: Record<string, NativeHandler> = {
   suggest_equipment_alternative: suggestEquipmentAlternative,
   undo_change: undoChange,
   open_proposal: openProposal,
+  navigate_app_view: navigateAppView,
 };

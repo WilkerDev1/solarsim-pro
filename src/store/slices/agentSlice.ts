@@ -73,9 +73,11 @@ export interface AgentActivityEntry {
    * `fields` (default): restore the touched sections if they still match the fingerprint taken right after the change;
    * `fields` lists them so absent values survive JSON persistence.
    * `trash`: the agent created the proposal, so undo moves it to the trash. `restore`: the agent trashed it, undo restores it.
+   * `catalog`: a batch over several catalog items (scanned price list or datasheet); `before` is a `CatalogBatchBefore`
+   * (`features/agentTools/catalogBatchUndo.ts`) and undo is all-or-nothing.
    */
   undo?: {
-    op?: 'fields' | 'trash' | 'restore';
+    op?: 'fields' | 'trash' | 'restore' | 'catalog';
     before: Record<string, unknown>;
     fields?: string[];
     afterFingerprint: string;
