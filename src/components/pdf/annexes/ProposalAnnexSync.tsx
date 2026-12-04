@@ -63,7 +63,7 @@ export const ProposalAnnexSync: React.FC<ProposalAnnexSyncProps> = ({ project })
         if (cancelled) return;
         started.add(attempt(annex));
         counted.current.add(attempt(annex));
-        const bytes = await resolveProposalAttachmentBytes(annex);
+        const bytes = await resolveProposalAttachmentBytes(annex, live.id);
         if (cancelled) return;
         if (!bytes) { started.delete(attempt(annex)); releaseFailedAttempt(counted.current, annex); continue; } // retried on catalog/attachment change or when back online
         const pageCount = await PDFMergeService.getPdfPageCount(bytes.slice(0)).catch(() => 1);

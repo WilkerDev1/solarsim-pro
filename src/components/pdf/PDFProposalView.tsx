@@ -124,7 +124,7 @@ export const PDFProposalView: React.FC = () => {
         pages,
         fileName: proposalPdfFileName(project.client.name),
         attachments: currentProj.customization?.attachedPdfs || [],
-        resolveAttachmentBytes: resolveProposalAttachmentBytes,
+        resolveAttachmentBytes: (attachment) => resolveProposalAttachmentBytes(attachment, currentProj.id),
         onMissingAttachments: confirmMissingAnnexes,
       });
     } catch (err) {

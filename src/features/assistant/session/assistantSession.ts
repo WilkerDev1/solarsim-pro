@@ -106,6 +106,12 @@ export interface SessionAssistantMessage {
 }
 export type SessionMessage = SessionUserMessage | SessionAssistantMessage;
 
+/** Estado de la sesión al terminar una grabación (ver `voiceCapture`). */
+export interface VoiceCapture {
+  generation: number;
+  stops: number;
+}
+
 /** Mensaje escrito mientras el asistente trabaja: se entrega al terminar el paso en curso. */
 export interface QueuedMessage {
   text: string;
@@ -180,12 +186,12 @@ export interface AssistantSession {
    * Nota de voz: la transcribe con el modelo de Ajustes → IA y deja el texto en el compositor (o lo envía, con «enviar al
    * transcribir»). Un fallo queda como aviso del compositor. Resuelve con el texto, o `null` si no hubo transcripción.
    */
-  sendVoiceNote(audio: { mimeType: string; bytes: Uint8Array; seconds: number }, options?: { stopsAtCapture?: number }): Promise<string | null>;
+  sendVoiceNote(audio: { mimeType: string; bytes: Uint8Array; seconds: number }, options?: { capture?: VoiceCapture }): Promise<string | null>;
   /**
-   * Cuántas veces se pulsó Detener: el panel lo anota al terminar una grabación (`stopsAtCapture`), así un Detener mientras el
-   * audio se prepara o se transcribe impide el envío automático.
+   * Lo que el panel anota al terminar una grabación y devuelve con su audio: la conversación (una «Nueva conversación» o un
+   * cambio de espacio descartan la nota) y los Detener (uno posterior impide el envío automático y deja el texto para revisar).
    */
-  stopCount(): number;
+  voiceCapture(): VoiceCapture;
   removeFile(id: string): void;
   confirmPending(actionId: string): { success: boolean; error?: string };
   rejectPending(actionId: string): void;
@@ -682,7 +688,7 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
     syncEnabled,
     // Vaciar el borrador olvida que venía de una nota de voz.
     setDraft: (draft) => { if (draft !== state.draft) set({ draft, ...(draft.trim() ? {} : { voiceDraft: false }) }); },
-    stopCount: () => stops,
+    voiceCapture: () => ({ generation, stops }),
     async sendVoiceNote(audio, options = {}) {
       syncOwner();
       if (state.transcribing) return null;
@@ -693,9 +699,11 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
       if (!apiKey) return fail('Configura una API Key de Google Gemini en Ajustes → IA para usar notas de voz.');
       if (audio.seconds < VOICE_NOTE_LIMITS.minSeconds || !audio.bytes.length) return fail('La nota de voz es demasiado corta.');
       if (audio.bytes.length > VOICE_NOTE_LIMITS.maxBytes) return fail('La nota de voz es demasiado larga: graba una más corta.');
+      // Desde que se terminó de grabar (no desde que llega el audio, que tarda en decodificarse): una conversación nueva desde
+      // entonces descarta la nota.
+      if (options.capture && options.capture.generation !== generation) return null;
       const myGeneration = generation;
-      // Desde que se terminó de grabar (no desde que llega el audio, que tarda en decodificarse).
-      const myStops = options.stopsAtCapture ?? stops;
+      const myStops = options.capture?.stops ?? stops;
       set({ transcribing: true, composerError: '' });
       try {
         const client = await (deps.createClient ?? defaultCreateClient)(apiKey);
