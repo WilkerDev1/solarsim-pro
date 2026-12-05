@@ -1881,3 +1881,403 @@
   justify-content: center;
   min-height: 40px;
 }
+
+/* ── Shell móvil (web < 1024 px): todo bajo `[data-shell='mobile']`, nunca por ancho (Electron dividido conserva el
+   escritorio). Objetivos táctiles de 44 px, campos a 16 px (sin zoom de iOS), márgenes de 12 px, sin bajadas
+   decorativas y el final del formulario alcanzable sobre el área segura y el teclado (`--kb-inset`). */
+[data-shell='mobile'] .quotation-editor .qe-btn {
+  min-height: 44px;
+}
+[data-shell='mobile'] .quotation-editor .qe-btn-sm {
+  min-height: 44px;
+  padding: 8px 12px;
+  font-size: 13.5px;
+}
+[data-shell='mobile'] .quotation-editor .qe-icon-btn {
+  width: 44px;
+  height: 44px;
+}
+[data-shell='mobile'] .quotation-editor .qe-back {
+  min-height: 44px;
+  padding: 6px 10px 6px 8px;
+  color: var(--qe-text);
+  font-size: 14px;
+}
+[data-shell='mobile'] .quotation-editor .qe-link-btn,
+[data-shell='mobile'] .quotation-editor .qe-card-head .qe-link,
+[data-shell='mobile'] .quotation-editor .qe-mail-reset {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+}
+[data-shell='mobile'] .quotation-editor .qe-field :is(input:not([type="checkbox"]), select, textarea) {
+  min-height: 44px;
+  font-size: 16px;
+}
+[data-shell='mobile'] .quotation-editor .qe-field .qe-input-affix > input {
+  min-height: 0;
+}
+[data-shell='mobile'] .quotation-editor .qe-input-affix {
+  min-height: 44px;
+}
+[data-shell='mobile'] .quotation-editor .qe-field > label,
+[data-shell='mobile'] .quotation-editor .qe-label-row > label {
+  font-size: 13px;
+}
+
+/* Cabecera del editor en dos filas: «← Cotizaciones» + número; estado, guardado y Emitir/Reabrir. */
+[data-shell='mobile'] .quotation-editor:not(.quotation-library) .qe-header {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas:
+    "back title title"
+    "status save actions";
+  align-items: center;
+  gap: 2px 8px;
+  min-height: 0;
+  padding: 4px 12px 8px 4px;
+}
+[data-shell='mobile'] .quotation-editor:not(.quotation-library) .qe-header-identity {
+  display: contents;
+}
+[data-shell='mobile'] .quotation-editor:not(.quotation-library) .qe-back {
+  grid-area: back;
+}
+[data-shell='mobile'] .quotation-editor .qe-header .qe-divider {
+  display: none;
+}
+[data-shell='mobile'] .quotation-editor .qe-header h1 {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 17px;
+}
+[data-shell='mobile'] .quotation-editor:not(.quotation-library) .qe-header h1 {
+  grid-area: title;
+}
+[data-shell='mobile'] .quotation-editor .qe-header .qe-status {
+  grid-area: status;
+  justify-self: start;
+  margin-left: 8px;
+}
+[data-shell='mobile'] .quotation-editor:not(.quotation-library) .qe-save {
+  grid-area: save;
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+[data-shell='mobile'] .quotation-editor:not(.quotation-library) .qe-save-dot {
+  display: inline-block;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+[data-shell='mobile'] .quotation-editor:not(.quotation-library) .qe-header > .qe-actions {
+  grid-area: actions;
+  flex-wrap: nowrap;
+}
+[data-shell='mobile'] .quotation-editor .qe-header-error {
+  grid-column: 1 / -1;
+  margin-left: 8px;
+}
+
+/* Contenido | Vista previa y pestañas del formulario: 44 px, a todo el ancho y sin recorte. */
+[data-shell='mobile'] .quotation-editor .qe-pane-switch {
+  padding: 6px 12px;
+}
+[data-shell='mobile'] .quotation-editor .qe-pane-switch button {
+  flex: 1 1 0;
+  justify-content: center;
+  min-height: 44px;
+  font-size: 14px;
+}
+[data-shell='mobile'] .quotation-editor .qe-form {
+  padding: 12px 12px calc(32px + env(safe-area-inset-bottom) + var(--kb-inset, 0px));
+  gap: 12px;
+  overscroll-behavior: contain;
+}
+[data-shell='mobile'] .quotation-editor .qe-tabpanel {
+  gap: 12px;
+}
+[data-shell='mobile'] .quotation-editor .qe-tabs {
+  flex-shrink: 0;
+  display: flex;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+[data-shell='mobile'] .quotation-editor .qe-tabs::-webkit-scrollbar {
+  display: none;
+}
+[data-shell='mobile'] .quotation-editor .qe-tabs button {
+  flex: 1 0 auto;
+  min-height: 44px;
+  padding: 4px 12px;
+  font-size: 14px;
+}
+[data-shell='mobile'] .quotation-editor .qe-tabs button > svg {
+  display: none;
+}
+[data-shell='mobile'] .quotation-editor .qe-card {
+  padding: 14px 12px;
+  gap: 12px;
+}
+[data-shell='mobile'] .quotation-editor .qe-card-head > .qe-actions {
+  width: 100%;
+}
+[data-shell='mobile'] .quotation-editor .qe-card-head > .qe-actions > .qe-btn {
+  flex: 1 1 auto;
+}
+[data-shell='mobile'] .quotation-editor .qe-grid-2,
+[data-shell='mobile'] .quotation-editor .qe-grid-currency {
+  grid-template-columns: minmax(0, 1fr);
+}
+[data-shell='mobile'] .quotation-editor .qe-segmented button {
+  min-height: 40px;
+  font-size: 14px;
+}
+
+/* Líneas: tarjetas apiladas. Descripción a todo el ancho; debajo Cantidad, Precio unitario, Total y «⋯». */
+[data-shell='mobile'] .quotation-editor .qe-lines-head {
+  display: none;
+}
+[data-shell='mobile'] .quotation-editor .qe-lines {
+  gap: 0;
+}
+[data-shell='mobile'] .quotation-editor .qe-line {
+  gap: 8px;
+  padding: 12px 0;
+}
+[data-shell='mobile'] .quotation-editor .qe-line:first-child {
+  padding-top: 0;
+}
+[data-shell='mobile'] .quotation-editor .qe-line + .qe-line {
+  border-top: 1px solid var(--qe-divider);
+}
+[data-shell='mobile'] .quotation-editor .qe-line-main {
+  grid-template-columns: minmax(0, 0.7fr) minmax(0, 1.15fr) minmax(0, 1.15fr) 44px;
+  gap: 8px 6px;
+  align-items: end;
+}
+[data-shell='mobile'] .quotation-editor .qe-lines-locked .qe-line-main {
+  grid-template-columns: minmax(0, 0.7fr) minmax(0, 1.15fr) minmax(0, 1.15fr);
+}
+[data-shell='mobile'] .quotation-editor .qe-line-desc-cell {
+  grid-column: 1 / -1;
+  grid-row: 1;
+}
+[data-shell='mobile'] .quotation-editor .qe-line .qe-field :is(input, textarea) {
+  font-size: 16px;
+}
+[data-shell='mobile'] .quotation-editor .qe-line-qty {
+  grid-column: 1;
+  grid-row: 2;
+}
+[data-shell='mobile'] .quotation-editor .qe-line-price {
+  grid-column: 2;
+  grid-row: 2;
+}
+[data-shell='mobile'] .quotation-editor .qe-line-nosum {
+  grid-column: 2 / 4;
+  grid-row: 2;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  font-size: 13px;
+}
+[data-shell='mobile'] .quotation-editor .qe-line-total {
+  grid-column: 3;
+  grid-row: 2;
+  display: grid;
+  grid-template-rows: auto 44px;
+  row-gap: 6px;
+  align-items: center;
+  justify-items: end;
+  min-width: 0;
+  font-size: 15px;
+}
+[data-shell='mobile'] .quotation-editor .qe-line-total::before {
+  content: 'Total';
+  content: 'Total' / '';
+  color: var(--qe-muted);
+  font-size: 13px;
+  font-weight: 550;
+}
+[data-shell='mobile'] .quotation-editor .qe-line-more {
+  grid-column: 4;
+  grid-row: 2;
+  width: 44px;
+  height: 44px;
+}
+[data-shell='mobile'] .quotation-editor .qe-line-extra {
+  gap: 8px 12px;
+  padding: 8px;
+}
+.qe-line-tax-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  color: var(--qe-muted);
+  font-size: 13px;
+  font-weight: 550;
+  cursor: pointer;
+}
+.qe-line-tax-toggle input {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--qe-action);
+}
+[data-shell='mobile'] .quotation-editor .qe-line-actions {
+  width: 100%;
+  margin-left: 0;
+  justify-content: space-between;
+}
+/* Tarjeta muy estrecha (≈ 320 px de ventana): el Total baja a su propia fila para no desbordar. */
+@container (max-width: 300px) {
+  [data-shell='mobile'] .quotation-editor .qe-line-main {
+    grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr) 44px;
+  }
+  [data-shell='mobile'] .quotation-editor .qe-lines-locked .qe-line-main {
+    grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+  }
+  [data-shell='mobile'] .quotation-editor .qe-line-more {
+    grid-column: 3;
+  }
+  [data-shell='mobile'] .quotation-editor .qe-line-nosum {
+    grid-column: 2;
+  }
+  [data-shell='mobile'] .quotation-editor .qe-line-total {
+    grid-column: 1 / -1;
+    grid-row: 3;
+    grid-template-rows: none;
+    grid-template-columns: auto auto;
+    justify-content: space-between;
+    min-height: 32px;
+  }
+}
+[data-shell='mobile'] .quotation-editor .qe-items-foot {
+  flex-direction: column;
+  align-items: stretch;
+}
+[data-shell='mobile'] .quotation-editor .qe-totals {
+  width: 100%;
+  font-size: 14px;
+}
+[data-shell='mobile'] .quotation-editor .qe-add-bar {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr));
+}
+[data-shell='mobile'] .quotation-editor .qe-add-btn {
+  min-height: 44px;
+  justify-content: center;
+  font-size: 13.5px;
+}
+
+/* Descuentos: concepto (y quitar) arriba; tipo y valor en dos columnas debajo. */
+[data-shell='mobile'] .quotation-editor .qe-discount {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 44px;
+}
+[data-shell='mobile'] .quotation-editor .qe-discount > :nth-child(1) {
+  grid-column: 1 / 3;
+  grid-row: 1;
+}
+[data-shell='mobile'] .quotation-editor .qe-discount > :nth-child(1):nth-last-child(3) {
+  grid-column: 1 / -1;
+}
+[data-shell='mobile'] .quotation-editor .qe-discount > :nth-child(2) {
+  grid-column: 1;
+  grid-row: 2;
+}
+[data-shell='mobile'] .quotation-editor .qe-discount > :nth-child(3) {
+  grid-column: 2 / -1;
+  grid-row: 2;
+}
+[data-shell='mobile'] .quotation-editor .qe-discount > .qe-icon-btn {
+  grid-column: 3;
+  grid-row: 1;
+  margin-bottom: 0;
+}
+
+/* Plantilla y firmas: disposiciones en una columna (miniatura a la izquierda), sin bajadas bajo los ajustes. */
+[data-shell='mobile'] .quotation-editor .qe-layouts {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+[data-shell='mobile'] .quotation-editor .qe-layout {
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+  padding: 8px;
+}
+[data-shell='mobile'] .quotation-editor .qe-layout .qe-thumb {
+  flex: none;
+  width: 84px;
+  height: 64px;
+}
+[data-shell='mobile'] .quotation-editor .qe-layout-text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+[data-shell='mobile'] .quotation-editor .qe-setting-text > small {
+  display: none;
+}
+[data-shell='mobile'] .quotation-editor .qe-swatch,
+[data-shell='mobile'] .quotation-editor .qe-swatch-custom {
+  width: 40px;
+  height: 40px;
+}
+
+/* Vista previa y correo: sin el título repetido ni las ayudas fijas; acciones y paginación de 44 px. */
+[data-shell='mobile'] .quotation-editor .qe-preview-inner {
+  padding: 12px 12px calc(24px + env(safe-area-inset-bottom) + var(--kb-inset, 0px));
+  gap: 12px;
+}
+[data-shell='mobile'] .quotation-editor .qe-preview-toolbar h2 {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+}
+[data-shell='mobile'] .quotation-editor .qe-preview-toolbar > .qe-actions {
+  width: 100%;
+}
+[data-shell='mobile'] .quotation-editor .qe-preview-toolbar .qe-format-switch {
+  flex: 1 1 auto;
+}
+[data-shell='mobile'] .quotation-editor .qe-format-switch button {
+  flex: 1 1 0;
+  justify-content: center;
+  height: 38px;
+  font-size: 14px;
+}
+[data-shell='mobile'] .quotation-editor .qe-preview-toolbar > .qe-actions > .qe-btn {
+  flex: 1 1 100%;
+}
+[data-shell='mobile'] .quotation-editor .qe-preview-hint:not([role]) {
+  display: none;
+}
+[data-shell='mobile'] .quotation-editor .qe-mail-head,
+[data-shell='mobile'] .quotation-editor .qe-mail-files {
+  padding-left: 12px;
+  padding-right: 12px;
+}
+[data-shell='mobile'] .quotation-editor .qe-mail-body {
+  padding: 16px 14px;
+}
+[data-shell='mobile'] .quotation-editor .qe-mail-label {
+  flex-basis: 48px;
+  width: 48px;
+}
+[data-shell='mobile'] .quotation-editor .qe-mail-subject,
+[data-shell='mobile'] .quotation-editor .qe-mail-text {
+  font-size: 16px;
+}
+[data-shell='mobile'] .quotation-editor .qe-mail-actions .qe-btn {
+  flex: 1 1 auto;
+}
