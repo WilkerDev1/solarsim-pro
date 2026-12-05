@@ -161,7 +161,7 @@ const money = (v: number) => `$${v.toLocaleString('en-US', { minimumFractionDigi
  * usa: con «Incluir batería» apagado (`hasBattery: false`) el grupo de batería que la fábrica deja oculto (para no inventar
  * un precio al encenderla, ver `newProposal.ts`) NO se lista, igual que `readEquipment` no lo devuelve.
  */
-function createdProposalView(proposalId: string, summary: ProposalStateSummary | null, after: EngineResults | null): CreatedProposalCardView {
+export function createdProposalView(proposalId: string, summary: ProposalStateSummary | null, after: EngineResults | null): CreatedProposalCardView {
   const groups = summary ? [...summary.equipment.panels, ...summary.equipment.inverters, ...(summary.hasBattery ? summary.equipment.batteries : [])] : [];
   const equipment = groups.filter((g) => g.count > 0 && g.brandModel).map((g) => `${g.count}× ${g.brandModel}`);
   const metrics = after?.complete

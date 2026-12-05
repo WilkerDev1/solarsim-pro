@@ -144,6 +144,23 @@ reset({ defaultHasBattery: true });
   const changeHtml = renderToStaticMarkup(createElement(ChangeCard, { input: edit.input }));
   assert.doesNotMatch(changeHtml, BATTERY_IN_CARD);
   assert.ok(edit.input.changes?.some((c) => c.path === 'specs.hasBattery'), 'el cambio de baterías está en el diff');
+
+  // Al pulsar «Deshacer» sobre esa edición, la propuesta recupera las baterías y la tarjeta de creación también se recalcula.
+  const editActivityId = edit.input.activityId!;
+  assert.ok(editActivityId, 'la edición trae activityId para deshacer');
+  const undone = session.undoActivity(editActivityId);
+  assert.equal(undone.success, true, undone.error);
+  const restored = projectById(id);
+  assert.equal(restored.specs.hasBattery, true, 'deshacer restaura las baterías');
+  const cardAfterUndo = assistants(session).at(-1)!.createdProposals![0].card;
+  assert.ok(cardAfterUndo.equipment.some((line) => /bater/i.test(line)), `tras deshacer vuelve a listar baterías: ${cardAfterUndo.equipment.join(' | ')}`);
+  const restoredResults = engineResults(restored);
+  assert.equal(restoredResults.complete, true);
+  assert.equal(
+    cardAfterUndo.metrics!.find((m) => m.label === 'Precio de contrato')!.value,
+    `$${restoredResults.metrics.contractPriceUSD.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
+    'tras deshacer las cifras vuelven a coincidir con la propuesta restaurada',
+  );
 }
 
 // ── 3. Lo que sí lleva baterías las sigue mostrando ────────────────────────────────────────────────────────────────────
@@ -203,6 +220,37 @@ reset({ defaultHasBattery: true });
   const html = details(session);
   assert.match(html, /Creación deshecha/);
   assert.doesNotMatch(createdHtml(html), /\$\d/, 'deshecha: sin cifras');
+}
+
+// ── 5. Deshacer una edición que completó una propuesta incompleta vuelve a quitar sus cifras ────────────────────────────
+reset({ defaultHasBattery: false });
+store.setState({ equipmentCatalog: s().equipmentCatalog.map((item) => ({ ...item, priceUSD: 0, supplierPrices: [] })) });
+{
+  let id = '';
+  const llm = new ScriptedLlm([
+    { functionCalls: [{ id: 'fc-create-inc', name: 'create_proposal', args: CREATE_ARGS }] },
+    () => {
+      id = s().projects[0].id;
+      return { functionCalls: [{ id: 'fc-complete', name: 'edit_proposal', args: { proposalId: id, title: 'Poner precios', ops: [
+        { op: 'set', path: 'specs.panels[0].unitPriceUSD', valueJson: '100' },
+        { op: 'set', path: 'specs.inverters[0].unitPriceUSD', valueJson: '1200' },
+      ] } }] };
+    },
+    { text: 'Propuesta completada.' },
+  ]);
+  const session = newSession(llm);
+  await session.send('Crea y completa Test 4');
+  const reply = assistants(session).at(-1)!;
+  const completedCard = reply.createdProposals![0].card;
+  assert.ok(completedCard.metrics, 'tras completar en el mismo turno, la tarjeta tiene cifras');
+  const editActivityId = turnChangeCards(reply, liveNow()).find((c) => c.input.title === 'Poner precios')?.input.activityId ?? '';
+  assert.ok(editActivityId);
+  const undone = session.undoActivity(editActivityId);
+  assert.equal(undone.success, true, undone.error);
+  const afterUndo = assistants(session).at(-1)!.createdProposals![0].card;
+  assert.equal(afterUndo.metrics, null, 'al revertir la edición que completó la propuesta, desaparecen las cifras');
+  assert.ok(afterUndo.reasons.length > 0, 'vuelve a mostrar los motivos de incompleta');
+  assert.doesNotMatch(createdHtml(details(session)), /\$\d/, 'HTML sin cifras tras volver a incompleta');
 }
 
 console.log('PASS: assistant created-proposal card reflects the final state of the turn (no hidden batteries, no stale configuration).');
