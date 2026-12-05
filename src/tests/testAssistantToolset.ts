@@ -106,7 +106,8 @@ for (const own of APP_ASSISTANT_OWN_TOOLS) assert.deepEqual(own.surfaces, ['app-
   const own = declared.find((d) => d.name === 'attach_file_to_proposal')!;
   const shared = AGENT_TOOL_DEFINITIONS.find((d) => d.name === 'attach_file_to_proposal')!;
   assert.ok(APP_ASSISTANT_OWN_TOOLS.includes(own), 'declaración propia del asistente de la app');
-  assert.equal(own.kind, shared.kind);
+  assert.equal(own.kind, 'guarded', 'en el asistente de la app siempre exige confirmación');
+  assert.equal(shared.kind, 'draft', 'la compartida (agentes externos) conserva su kind');
   assert.deepEqual(own.inputSchema, shared.inputSchema, 'mismos argumentos');
   assert.match(own.description, /solo si el usuario pide expresamente anexar o incluir el archivo en el PDF/i);
   assert.doesNotMatch(shared.description, /expresamente/, 'la compartida sigue como estaba');

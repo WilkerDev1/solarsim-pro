@@ -6,7 +6,7 @@
  * herramientas remotas y AGENT_RULES_ES quedan idénticas byte a byte (copias doradas de F0) para que la 2.11.0 sea solo de
  * cliente. Por eso `create_proposal`, `open_proposal` y `attach_file_to_proposal` tienen aquí su propia versión, que
  * sustituye a la compartida SOLO en el conjunto del asistente de la app; la compartida sigue igual para los agentes externos.
- * La de `attach_file_to_proposal` es solo la declaración (exige petición expresa); se ejecuta con el manejador compartido.
+ * La de `attach_file_to_proposal` exige petición expresa y confirmación en la app (`guarded` + `ALWAYS_CONFIRM_TOOLS`).
  *
  * Kinds: los de siempre (`read`, `draft`, `guarded`); un kind nuevo haría que electron/mcp descartara la lista entera.
  * Esquemas: profundidad acotada (raíz → lista → objeto de una capa) y tamaño limitado; lo vigila `testAssistantToolset`.
@@ -175,8 +175,8 @@ export const APP_ASSISTANT_OWN_TOOLS: readonly AgentToolDefinition[] = [
     inputSchema: object({ proposalId: id('Sin él, la propuesta activa.'), validityDays: { type: 'integer', enum: [7, 15, 30], description: 'Vigencia; por defecto 15.' } }),
   },
   {
-    name: 'attach_file_to_proposal', title: 'Anexar documento', kind: 'draft', category: 'attachments', surfaces: SURFACE,
-    description: 'Solo si el usuario pide expresamente anexar o incluir el archivo en el PDF. Anexa a la propuesta un archivo del chat (fileId): un PDF, o una imagen PNG/JPEG como una página PDF. El anexo sale completo en el entregable: avísalo. Usar sus datos (factura, ficha, hoja) no es pedir anexarlo.',
+    name: 'attach_file_to_proposal', title: 'Anexar documento', kind: 'guarded', category: 'attachments', surfaces: SURFACE,
+    description: 'Solo si el usuario pide expresamente anexar o incluir el archivo en el PDF; siempre espera confirmación. Anexa a la propuesta un archivo del chat (fileId): un PDF, o una imagen PNG/JPEG como una página PDF. El anexo sale completo en el entregable: avísalo. Usar sus datos (factura, ficha, hoja) no es pedir anexarlo.',
     inputSchema: findAgentTool('attach_file_to_proposal')!.inputSchema,
   },
   {

@@ -36,8 +36,9 @@ export const BYPASS_EXEMPT_TOOLS: ReadonlySet<string> = new Set(['add_commercial
  * `suggest_equipment_alternative`: el equipo pedido no está en el catálogo y aceptar otro en su lugar lo decide el usuario.
  * `publish_proposal_link`: publicar hace pública la propuesta para quien tenga el enlace y no se deshace.
  * `apply_scan_draft`: lo leído de un documento adjunto (datos no confiables) solo entra al catálogo compartido si el usuario lo revisa.
+ * `attach_file_to_proposal`: un archivo del chat (p. ej. factura del cliente) entra al PDF entregable y se sincroniza; en la app nunca se anexa sin confirmación explícita.
  */
-export const ALWAYS_CONFIRM_TOOLS: ReadonlySet<string> = new Set(['suggest_equipment_alternative', 'publish_proposal_link', 'apply_scan_draft']);
+export const ALWAYS_CONFIRM_TOOLS: ReadonlySet<string> = new Set(['suggest_equipment_alternative', 'publish_proposal_link', 'apply_scan_draft', 'attach_file_to_proposal']);
 const PROJECT_SECTIONS = ['client', 'specs', 'rates', 'financials', 'monthlyConsumption', 'customization'] as const;
 const store = () => useSimulationStore.getState();
 /** Queued plans carry no card of their own: expose the pending changes so MCP Apps hosts (and the app) can render them. */

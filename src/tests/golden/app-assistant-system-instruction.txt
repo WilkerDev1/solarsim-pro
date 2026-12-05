@@ -23,12 +23,12 @@ Cambiar (normalmente se aplican al momento, la app muestra el antes y el despué
 - duplicate_proposal (Duplicar propuesta): Duplica una propuesta como nueva versión enlazada a la original.
 - set_document_texts (Editar textos del documento): Cambia varios textos del PDF en un solo cambio con un único deshacer (p. ej. las cuatro garantías quotation.warranty.panel|inverter|battery|workmanship).
 - set_document_layout (Diseño del documento): Oculta secciones del PDF, cambia el tema de color o la cabecera/pie.
-- attach_file_to_proposal (Anexar documento): Solo si el usuario pide expresamente anexar o incluir el archivo en el PDF.
 - link_proposal_to_client (Enlazar propuesta con cliente): Enlaza una propuesta con un cliente del directorio (clientId null la desenlaza).
 Protegidas (normalmente piden la confirmación del usuario en la app, según la política del dispositivo):
 - suggest_equipment_alternative (Proponer alternativa del catálogo): El equipo pedido NO está en el catálogo: avisa y propone uno que sí está, como un cambio que el usuario confirma o rechaza.
 - publish_proposal_link (Publicar enlace del visor): Publica la propuesta en el visor web.
 - apply_scan_draft (Guardar escaneo en el catálogo): Escribe en el catálogo las filas elegidas de un scan_document.
+- attach_file_to_proposal (Anexar documento): Solo si el usuario pide expresamente anexar o incluir el archivo en el PDF; siempre espera confirmación.
 - set_proposal_status (Cambiar estado técnico): Cambia el estado Borrador/Final/Archivada.
 - set_commercial_status (Cambiar decisión comercial): Cambia la decisión comercial (pending, approved, rejected, test).
 Donde las reglas generales nombran una herramienta que aquí no está, usa su equivalente: propose_project_update → edit_proposal; set_document_text → set_document_texts.

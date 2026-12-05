@@ -148,11 +148,13 @@ assert.ok(invoice.id.length <= 12, `ids cortos, fáciles de copiar sin errores (
 r = await run('attach_file_to_proposal', { proposalId: 'friction', fileId: 'file-3f2a9c1e-0000', title: 'Factura' });
 assert.equal(r.status, 'error');
 assert.match(r.error?.message ?? '', new RegExp(`image\\.png.*${invoice.id}`), `el error lista los archivos del chat (${r.error?.message})`);
-// El nombre del archivo también vale como referencia.
+// El nombre del archivo también vale como referencia (y espera confirmación en la app).
 r = await run('attach_file_to_proposal', { proposalId: 'friction', fileId: 'image.png', title: 'Factura eléctrica EDESUR' });
-assert.equal(r.status, 'applied', `por nombre (${why(r)})`);
+assert.equal(r.status, 'pending_confirmation', `por nombre (${why(r)})`);
+assert.equal(useSimulationStore.getState().confirmAgentAction(r.actionId!).success, true);
 r = await run('attach_file_to_proposal', { proposalId: 'friction', fileId: invoice.id, title: 'Factura (copia)' });
-assert.equal(r.status, 'applied', `por id (${why(r)})`);
+assert.equal(r.status, 'pending_confirmation', `por id (${why(r)})`);
+assert.equal(useSimulationStore.getState().confirmAgentAction(r.actionId!).success, true);
 assert.deepEqual((current().customization?.attachedPdfs ?? []).map((a) => a.title), ['Factura eléctrica EDESUR', 'Factura (copia)']);
 forgetChatFiles();
 
