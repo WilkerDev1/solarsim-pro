@@ -16,7 +16,7 @@ import { parseDatasheetWithGemini } from '../../../services/geminiDatasheetServi
 import { GeminiPriceCatalogService } from '../../../services/geminiPriceCatalogService';
 import { saveDatasheetLocally } from '../../../services/datasheetImportService';
 import { planDatasheetImport } from '../../../utils/datasheetImport';
-import { genericUpdatesFromImport, isPriceCatalogPlanApplied, planPriceCatalogImport } from '../../../utils/priceCatalogImport';
+import { consolidateUnpricedDuplicates, genericUpdatesFromImport, isPriceCatalogPlanApplied, planPriceCatalogImport } from '../../../utils/priceCatalogImport';
 import { findCatalogMatchForVariant } from '../../../utils/equipmentMatchingUtils';
 import { sanitizeScannedText } from '../../../utils/scanEvidence';
 import { priceRecordingContext } from '../../../store/slices/equipmentPriceSlice';
@@ -44,6 +44,8 @@ export interface ScanRow {
   originalCurrency?: 'USD' | 'DOP';
   originalPrice?: number;
   sourcePage?: number;
+  /** Todas las páginas donde aparece (un equipo repetido sin precio se consolida en una sola fila). */
+  sourcePages?: number[];
   sourceText?: string;
   match: ScanMatch;
   equipmentId?: string;
@@ -110,8 +112,9 @@ function matchRow(type: EquipmentType, name: string, brand: string | undefined, 
 }
 
 function buildRows(scanned: ScannedDocument, catalog: readonly SolarEquipmentItem[]): ScanRow[] {
-  const evidence = (row: { sourcePage?: number; sourceText?: string }) => ({
+  const evidence = (row: { sourcePage?: number; sourcePages?: number[]; sourceText?: string }) => ({
     ...(row.sourcePage ? { sourcePage: row.sourcePage } : {}),
+    ...(row.sourcePages && row.sourcePages.length > 1 ? { sourcePages: [...row.sourcePages] } : {}),
     ...(sanitizeScannedText(row.sourceText, 160) ? { sourceText: sanitizeScannedText(row.sourceText, 160) } : {}),
   });
   if (scanned.kind === 'datasheet') {
@@ -132,7 +135,8 @@ function buildRows(scanned: ScannedDocument, catalog: readonly SolarEquipmentIte
     const { note, ...match } = matchRow(item.equipmentType, name, sanitizeScannedText(item.brand, 60), catalog, catalog.find((e) => e.id === item.matchedEquipmentId));
     const warnings = [
       ...(note ? [note] : []),
-      ...(priced ? [] : [`Sin precio importable en el documento${item.notes ? ` (${sanitizeScannedText(item.notes, 60)})` : ''}: no se inventa; la fila no se puede aplicar.`]),
+      ...(priced ? [] : [`Sin precio importable en el documento${sanitizeScannedText(item.notes, 60) ? ` (${sanitizeScannedText(item.notes, 60)})` : ''}: no se inventa; la fila no se puede aplicar.`]),
+      ...(item.sourcePages && item.sourcePages.length > 1 ? [`Aparece en las páginas ${item.sourcePages.join(', ')}: una sola fila.`] : []),
       ...(priced && item.originalCurrency === 'DOP' ? [`Precio original en DOP (${item.originalPrice}), convertido a USD con la tasa de la propuesta.`] : []),
     ];
     return {
@@ -165,8 +169,10 @@ const scanDocument: NativeHandler = async (args, ctx) => {
   if (!port) return { data: { changes: [], results: NO_FIGURES, warnings: [], error: { code: 'not_available', message: 'El escáner de documentos no está disponible en esta superficie: usa los lectores de IA del catálogo.' } } };
   const kind = args.kind as ScanDocumentKind;
   const supplierName = sanitizeScannedText(args.supplierName, 80);
-  const scanned = await port({ file, kind, ...(supplierName ? { supplierName } : {}), signal: ctx.signal });
-  if (scanned.kind !== kind) throw new Error('La lectura no corresponde al tipo de documento pedido.');
+  const read = await port({ file, kind, ...(supplierName ? { supplierName } : {}), signal: ctx.signal });
+  if (read.kind !== kind) throw new Error('La lectura no corresponde al tipo de documento pedido.');
+  // Un equipo sin precio repetido en otra página es UNA fila (idempotente: el servicio ya lo hace con `keepUnpricedRows`).
+  const scanned: ScannedDocument = read.kind === 'price_list' ? { ...read, data: { ...read.data, items: consolidateUnpricedDuplicates(read.data.items) } } : read;
   const rows = buildRows(scanned, visibleAssistantEquipment());
   if (!rows.length) throw new Error('El documento no trae equipos reconocibles.');
   const scanId = `scan-${Date.now().toString(36)}-${(sequence++).toString(36)}`;

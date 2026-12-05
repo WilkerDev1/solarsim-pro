@@ -11,6 +11,7 @@ import { MAX_INLINE_FILE_BASE64, requestStructured } from "./llm/structuredPolic
 import { createScannerClient } from "./llm/scannerClient";
 import type { LlmClient } from "./llm/types";
 import { SCAN_EVIDENCE_SCHEMA, scanEvidence } from "../utils/scanEvidence";
+import { consolidateUnpricedDuplicates } from "../utils/priceCatalogImport";
 
 /** USD and DOP are converted locally; any other currency is reported (with its ISO code) and never converted. */
 const CURRENCIES = ["USD", "DOP", "OTHER"];
@@ -51,6 +52,35 @@ export const PRICE_CATALOG_RESPONSE_SCHEMA = {
   },
   required: ["detectedSupplierName", "currencyDetected", "items"],
 };
+
+/**
+ * Esquema del escáner del chat (`keepUnpricedRows`): igual, pero `originalPrice` admite `null`. Con el precio numérico
+ * obligatorio una línea «CONSULTAR» no se podía representar y la lectura la omitía entera (QA de 2026-12: «Revisar 2 equipos»
+ * con tres en el documento). El precio nulo nunca se rellena: la fila queda sin precio y no se importa.
+ */
+export const PRICE_CATALOG_SCAN_RESPONSE_SCHEMA = {
+  ...PRICE_CATALOG_RESPONSE_SCHEMA,
+  properties: {
+    ...PRICE_CATALOG_RESPONSE_SCHEMA.properties,
+    items: {
+      ...PRICE_CATALOG_RESPONSE_SCHEMA.properties.items,
+      items: {
+        ...PRICE_CATALOG_RESPONSE_SCHEMA.properties.items.items,
+        properties: {
+          ...PRICE_CATALOG_RESPONSE_SCHEMA.properties.items.items.properties,
+          originalPrice: { type: ["number", "null"], description: "Precio unitario tal como figura; null si el documento no lo trae (CONSULTAR, a consultar, sobre pedido, vacío). Nunca lo estimes." },
+        },
+      },
+    },
+  },
+};
+
+/** Lo que se añade a la instrucción cuando se conservan las filas sin precio (escáner del chat). */
+const UNPRICED_ROWS_RULE = `
+5. EQUIPOS SIN PRECIO:
+   - Incluye TODO equipo listado aunque no tenga precio ("CONSULTAR", "a consultar", "sobre pedido", "llamar", guion o celda vacía): "originalPrice": null y el texto literal en "notes".
+   - Nunca inventes, estimes ni copies el precio de otra fila o página.
+   - Si un equipo aparece en varias páginas, devuelve cada aparición con su "sourcePage"; la aplicación las consolida.`;
 
 const PRICE_CATALOG_SYSTEM_INSTRUCTION = `Eres un auditor comercial e ingeniero fotovoltaico de élite especializado en compras, cotizaciones y listas de precios de distribuidores de equipos solares (paneles fotovoltaicos, inversores y baterías BESS).
 
@@ -242,7 +272,7 @@ Extrae todos los modelos de paneles, inversores y baterías con sus precios unit
         "Gemini devolvió una lista incompleta o JSON inválido. No se aplicó ningún precio.",
       request: {
         model: customModel,
-        systemInstruction: PRICE_CATALOG_SYSTEM_INSTRUCTION,
+        systemInstruction: options.keepUnpricedRows ? `${PRICE_CATALOG_SYSTEM_INSTRUCTION}\n${UNPRICED_ROWS_RULE}` : PRICE_CATALOG_SYSTEM_INSTRUCTION,
         contents: [
           {
             role: "user",
@@ -252,7 +282,7 @@ Extrae todos los modelos de paneles, inversores y baterías con sus precios unit
             ],
           },
         ],
-        schema: PRICE_CATALOG_RESPONSE_SCHEMA,
+        schema: options.keepUnpricedRows ? PRICE_CATALOG_SCAN_RESPONSE_SCHEMA : PRICE_CATALOG_RESPONSE_SCHEMA,
       },
     });
     if (result.modelWarning) onProgress?.(result.modelWarning);
@@ -366,7 +396,7 @@ Extrae todos los modelos de paneles, inversores y baterías con sus precios unit
           equipmentType: eqType,
           priceUSD: 0,
           sku: raw.sku || undefined,
-          notes: knownCurrency ? undefined : `Moneda no convertible: ${String(raw?.originalCurrencyCode || parsed.currencyCode || "desconocida").toUpperCase().slice(0, 8)}`,
+          notes: knownCurrency ? (typeof raw.notes === "string" && raw.notes.trim() ? raw.notes : undefined) : `Moneda no convertible: ${String(raw?.originalCurrencyCode || parsed.currencyCode || "desconocida").toUpperCase().slice(0, 8)}`,
           matchedEquipmentId: matchedId,
           matchedDisplayName: matchedName,
           matchConfidence: confidence,
@@ -427,7 +457,8 @@ Extrae todos los modelos de paneles, inversores y baterías con sus precios unit
         parsed.documentDate || new Date().toISOString().split("T")[0],
       documentTitle: parsed.documentTitle || fileName,
       currencyDetected: parsed.currencyDetected === "DOP" ? "DOP" : "USD",
-      items,
+      // El escáner del chat consolida las repeticiones sin precio (una fila por equipo, con todas sus páginas).
+      items: options.keepUnpricedRows ? consolidateUnpricedDuplicates(items) : items,
     };
   }
 }
