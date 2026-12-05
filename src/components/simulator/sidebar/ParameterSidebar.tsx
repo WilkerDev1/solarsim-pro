@@ -30,6 +30,9 @@ interface ParameterSidebarProps {
   updateFinancials: (financials: Partial<FinancialParams>) => void;
   /** Tarifas y specs de una misma acción (distribuidora o tarifa con su perfil) en un solo lote de la transacción. */
   updateRatesAndSpecs?: (rates: Partial<UtilityRates>, specs?: Partial<SystemSpecs> | null) => void;
+  /** Shell móvil: panel a todo el ancho con su único scroll, sin asa de redimensionado; oculto (montado) fuera de «Parámetros». */
+  mobile?: boolean;
+  hidden?: boolean;
 }
 
 export const ParameterSidebar: React.FC<ParameterSidebarProps> = ({
@@ -47,6 +50,8 @@ export const ParameterSidebar: React.FC<ParameterSidebarProps> = ({
   updateRates,
   updateFinancials,
   updateRatesAndSpecs,
+  mobile = false,
+  hidden = false,
 }) => {
   const [isIdUnlocked, setIsIdUnlocked] = useState(false);
 
@@ -97,6 +102,29 @@ export const ParameterSidebar: React.FC<ParameterSidebarProps> = ({
         return <FinancialsParamsSection project={project} updateFinancials={updateFinancials} />;
     }
   };
+
+  if (mobile) {
+    return (
+      <aside
+        ref={asideRef}
+        id="sim-m-pane-parametros"
+        role="tabpanel"
+        aria-labelledby="sim-m-tab-parametros"
+        hidden={hidden}
+        data-sim-pane="parametros"
+        className="sim-m-pane min-h-0 flex-1 overflow-y-auto overscroll-contain bg-pd-panel"
+      >
+        <ParameterDockPanel
+          open={openSections}
+          onToggle={toggleSection}
+          onToggleAll={toggleAllSections}
+          financialsBadge={badge}
+          changeHints={changeHints}
+          renderBody={renderBody}
+        />
+      </aside>
+    );
+  }
 
   return (
     <>

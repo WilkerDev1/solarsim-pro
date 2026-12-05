@@ -7,9 +7,14 @@ import { useShallow } from 'zustand/react/shallow';
 import { canEditCommercial } from "./commercial";
 import { proposalFamily, currentProposalDrag, unlinkableDrag, unlinkOnQuickDrop, onProposalDragStop, PROPOSAL_DROP_TARGET } from "./proposalGroups";
 import { PROPOSAL_GROUP_COLORS } from "../../../shared/proposalLinks";
+import { useShellMode } from "../shell/useShellMode";
 import "./proposal-groups.css";
 export function requestProposalGroupMenu(id:string,x:number,y:number) {
   window.dispatchEvent(new CustomEvent('solarsim-proposal-group-menu',{detail:{id,x,y}}));
+}
+/** Abre directamente el diálogo «Organizar grupo…» (camino táctil desde el menú ⋯, sin clic derecho). */
+export function requestProposalGroupDialog(id:string) {
+  window.dispatchEvent(new CustomEvent('solarsim-proposal-group-dialog',{detail:{id}}));
 }
 type DropHover = "waiting" | "unlink" | "ready";
 /** Texto bajo la propuesta destino mientras otra pasa por encima. */
@@ -189,10 +194,18 @@ export function ProposalGroupControls({
   const [colorEdited,setColorEdited]=useState(false);
   const writable = canEditCommercial(project, state.syncSettings);
   const [open, setOpen] = useState(false);
+  const mobile = useShellMode() === 'mobile';
   const close = () => {
     dialog.current?.close();
     setOpen(false);
   };
+  const openDialog = () => {setPosition(null);setParent(project.proposalLink?.parentId||'');setColor(family.color);setColorEdited(false);setError('');setOpen(true);dialog.current?.showModal();};
+  const openDialogRef = useRef(openDialog);
+  openDialogRef.current = openDialog;
+  useEffect(()=>{
+    const listener=(event:Event)=>{if((event as CustomEvent).detail?.id===project.id)openDialogRef.current();};
+    window.addEventListener('solarsim-proposal-group-dialog',listener);return()=>window.removeEventListener('solarsim-proposal-group-dialog',listener);
+  },[project.id]);
   const candidates = state.projects.filter(
     (p) =>
       p.id !== project.id &&
@@ -205,11 +218,18 @@ export function ProposalGroupControls({
       onClick={(event) => event.stopPropagation()}
       onDragStart={(event) => event.preventDefault()}
     >
+      {mobile ? (
+        <button type="button" className="proposal-group-trigger" aria-haspopup="menu" onPointerDown={(event)=>event.stopPropagation()} aria-expanded={!!position} aria-label={`Grupo de ${project.client.name}`}
+          onClick={(event)=>{const bounds=event.currentTarget.getBoundingClientRect();if(position)setPosition(null);else requestProposalGroupMenu(project.id,bounds.left,bounds.bottom+4);}}>
+          <GitBranch size={13}/>{family.grouped?(family.missingParent?'Principal no disponible':family.depth?'Vinculada':'Principal'):'Sin grupo'}
+        </button>
+      ) : (
       <span tabIndex={0} className="proposal-group-trigger" title="Clic derecho o Shift+F10 para organizar enlaces" aria-label={`Grupo de ${project.client.name}`}>
         <GitBranch size={13}/>{family.grouped?(family.missingParent?'Principal no disponible':family.depth?'Vinculada':'Principal'):'Sin grupo'}
       </span>
+      )}
       {position && createPortal(<div className={state.sidebarTheme==='dark'?'dark':''}><div ref={menu} role="menu" aria-label="Organización de propuestas" className="proposal-group-context" style={{left:position.x,top:position.y}} onKeyDown={event=>{if(event.key==='Escape' || event.key==='Tab'){setPosition(null);}}}>
-        <button role="menuitem" type="button" onClick={()=>{setPosition(null);setParent(project.proposalLink?.parentId||'');setColor(family.color);setColorEdited(false);setError('');setOpen(true);dialog.current?.showModal();}}><GitBranch size={16}/>{family.grouped?'Organizar grupo…':'Enlazar propuesta…'}</button>
+        <button role="menuitem" type="button" onClick={openDialog}><GitBranch size={16}/>{family.grouped?'Organizar grupo…':'Enlazar propuesta…'}</button>
       </div></div>,document.body)}
       <dialog
         ref={dialog}

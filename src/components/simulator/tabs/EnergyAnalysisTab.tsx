@@ -20,6 +20,7 @@ import {
 import { Sparkles, ArrowDownToLine, Copy, Check, Eye, EyeOff } from 'lucide-react';
 import { offGridUnservedNote } from '../../../utils/offGridNotes';
 import { hasSavingsComparison, noSavingsNote, resolveSavingsBasis } from '../../../../shared/offGridSupply';
+import { useShellMode } from '../../../features/shell/useShellMode';
 
 interface EnergyAnalysisTabProps {
   project: ProjectSimulation;
@@ -58,6 +59,7 @@ export const EnergyAnalysisTab: React.FC<EnergyAnalysisTabProps> = ({
   completeness,
 }) => {
   const pending = !!completeness?.incomplete;
+  const mobile = useShellMode() === 'mobile';
   /** Una cifra calculada, o «—» mientras la propuesta esté incompleta. */
   const shown = (text: string) => (completeness ? shownMetric(completeness, text) : text);
   const projectionEnabled = useSelfConsumptionProjection();
@@ -228,7 +230,7 @@ export const EnergyAnalysisTab: React.FC<EnergyAnalysisTabProps> = ({
       </div>
 
       {/* GRÁFICA DE ENERGÍA: BARRAS (+ LÍNEA DE AUTOCONSUMO SI ESTÁ ACTIVO) */}
-      <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs space-y-3 shrink-0">
+      <div className={`bg-white border border-slate-200 rounded-xl ${mobile ? 'p-3' : 'p-5'} shadow-xs space-y-3 shrink-0`}>
         <div className="flex flex-wrap justify-between items-center gap-2 border-b border-slate-100 pb-2">
           <div className="flex items-center gap-2.5">
             <h3 className="text-sm font-bold text-slate-800 uppercase tracking-wider">
@@ -249,7 +251,7 @@ export const EnergyAnalysisTab: React.FC<EnergyAnalysisTabProps> = ({
               <span>{showSelfConsumption ? 'Autoconsumo Activo' : 'Modo Clásico'}</span>
             </button>}
           </div>
-          <div className="flex items-center gap-4 text-xs font-semibold">
+          <div className={`flex items-center ${mobile ? 'flex-wrap gap-x-4 gap-y-1' : 'gap-4'} text-xs font-semibold`}>
             <div className="flex items-center gap-1.5">
               <span className="w-3 h-3 rounded-xs bg-[#14532d]"></span>
               <span className="text-slate-700">Consumo (kWh)</span>
@@ -268,12 +270,12 @@ export const EnergyAnalysisTab: React.FC<EnergyAnalysisTabProps> = ({
           </div>
         </div>
 
-        <div className="h-[320px] min-h-[320px] w-full pt-2">
+        <div className={mobile ? 'h-[240px] min-h-[240px] w-full pt-1' : 'h-[320px] min-h-[320px] w-full pt-2'}>
           <ResponsiveContainer width="100%" height="100%">
-            <ComposedChart data={summary.monthlyBreakdown} margin={{ top: 10, right: 10, left: 0, bottom: 20 }}>
+            <ComposedChart data={summary.monthlyBreakdown} margin={mobile ? { top: 6, right: 4, left: -18, bottom: 4 } : { top: 10, right: 10, left: 0, bottom: 20 }}>
               <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
-              <XAxis dataKey="month" tick={{ fontSize: 11, fill: '#64748b', fontWeight: 'bold' }} />
-              <YAxis tick={{ fontSize: 11, fill: '#64748b', fontWeight: 'bold' }} />
+              <XAxis dataKey="month" tick={{ fontSize: mobile ? 10 : 11, fill: '#64748b', fontWeight: 'bold' }} interval={mobile ? 1 : undefined} />
+              <YAxis tick={{ fontSize: mobile ? 10 : 11, fill: '#64748b', fontWeight: 'bold' }} />
               <Tooltip
                 formatter={(val: number, name: string) => [
                   `${Math.round(val).toLocaleString()} kWh`,
@@ -307,13 +309,73 @@ export const EnergyAnalysisTab: React.FC<EnergyAnalysisTabProps> = ({
           <button
             // Abre el asistente único con el selector de archivo.
             onClick={() => void import('../../../features/assistant/assistantEntry').then(({ openAssistant }) => openAssistant('invoice'))}
-            className="bg-white/10 hover:bg-white/20 border border-white/30 text-amber-300 hover:text-amber-200 px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1.5 transition-all cursor-pointer shadow-xs active:scale-95"
+            className={`bg-white/10 hover:bg-white/20 border border-white/30 text-amber-300 hover:text-amber-200 px-2.5 ${mobile ? 'min-h-[44px] w-full justify-center' : 'py-1'} rounded-lg text-[11px] font-bold flex items-center gap-1.5 transition-all cursor-pointer shadow-xs active:scale-95`}
             title="Adjunta la factura eléctrica en el asistente para autocompletar consumo y cliente"
           >
             <Sparkles className="w-3.5 h-3.5 fill-amber-300" />
             <span>Autocompletar con factura (asistente)</span>
           </button>
         </div>
+        {mobile ? (
+          <div className="sim-m-months">
+            <div className="grid grid-cols-2 gap-2 p-3 border-b border-slate-200">
+              <button
+                type="button"
+                onClick={handleApplyToAllMonths}
+                className="min-h-[44px] px-2 bg-emerald-50 text-emerald-800 border border-emerald-300 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <ArrowDownToLine className="w-4 h-4 text-emerald-600 shrink-0" />
+                <span>Enero a todos</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleReplicateProductionToConsumption}
+                className={`min-h-[44px] px-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer border ${
+                  isReplicated ? 'bg-emerald-100 text-emerald-900 border-emerald-400' : 'bg-amber-50 text-amber-900 border-amber-300'
+                }`}
+              >
+                {isReplicated ? <Check className="w-4 h-4 text-emerald-700 shrink-0" /> : <Copy className="w-4 h-4 text-amber-700 shrink-0" />}
+                <span>{isReplicated ? '¡Replicado!' : 'Replicar producción'}</span>
+              </button>
+            </div>
+            <ul className="divide-y divide-slate-200 text-slate-700">
+              {summary.monthlyBreakdown.map((row, idx) => (
+                <li key={idx} className="px-4 py-3 space-y-2">
+                  <div className="flex items-baseline justify-between gap-3">
+                    <label htmlFor={`sim-m-month-${idx}`} className="text-sm font-bold text-slate-800">{row.month}</label>
+                    <span className="text-xs font-bold text-emerald-700 tabular-nums">
+                      {shown(`${row.consumptionKWh > 0 ? ((row.productionKWh / row.consumptionKWh) * 100).toFixed(1) : '0.0'}%`)} cobertura
+                    </span>
+                  </div>
+                  <div className="relative">
+                    <input
+                      id={`sim-m-month-${idx}`}
+                      type="number"
+                      inputMode="decimal"
+                      value={project.monthlyConsumption[idx]}
+                      onChange={(e) => updateMonthlyConsumption(idx, parseFloat(e.target.value) || 0)}
+                      className="w-full min-h-[44px] bg-slate-50 border border-slate-200 rounded-lg pl-3 pr-14 text-base font-bold text-slate-900 tabular-nums focus:bg-white focus:border-emerald-600"
+                    />
+                    <span aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-slate-500">kWh</span>
+                  </div>
+                  <div className="flex flex-wrap justify-between gap-x-3 gap-y-0.5 text-xs font-semibold text-slate-500 tabular-nums">
+                    <span>Producción {shown(row.productionKWh.toFixed(1))}</span>
+                    <span className="text-emerald-800">
+                      {comparable ? 'Ahorro' : 'Servida'} {shown((row.effectiveSavedKWh ?? (row.solarSelfConsumedKWh + (row.netExportCreditKWh || 0))).toFixed(1))}
+                      {labels.showMoney && !pending && ` · $${row.savingsUSD.toFixed(1)}`}
+                    </span>
+                  </div>
+                </li>
+              ))}
+            </ul>
+            <dl className="bg-emerald-50/80 border-t-2 border-emerald-200 px-4 py-3 grid grid-cols-2 gap-x-3 gap-y-1 text-xs font-bold text-slate-900 tabular-nums">
+              <dt className="uppercase font-extrabold">Consumo</dt><dd className="text-right">{totalConsumptionKWh.toLocaleString()} kWh</dd>
+              <dt>Producción</dt><dd className="text-right text-emerald-800">{shown(`${totalProductionKWh.toFixed(1)} kWh`)}</dd>
+              <dt>{comparable ? 'Ahorro' : 'Servida'}</dt><dd className="text-right text-emerald-900">{shown(`${totalEffectiveSavedKWh.toFixed(1)} kWh`)}</dd>
+              <dt>Cobertura</dt><dd className="text-right text-emerald-800">{shown(`${avgCoveragePct.toFixed(1)}%`)}</dd>
+            </dl>
+          </div>
+        ) : (
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs border-collapse">
             <thead className="bg-slate-100 font-bold text-slate-700 border-b border-slate-200">
@@ -434,6 +496,7 @@ export const EnergyAnalysisTab: React.FC<EnergyAnalysisTabProps> = ({
             </tfoot>
           </table>
         </div>
+        )}
       </div>
     </>
   );

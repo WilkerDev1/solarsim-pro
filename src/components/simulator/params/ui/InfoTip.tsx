@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Info } from 'lucide-react';
 import { anchorVisible, computeTipPosition, scrollMovesAnchor, scrollReaction, type TipRect } from './infoTipPosition';
+import { useShellMode } from '../../../../features/shell/useShellMode';
 
 /** ¿El ⓘ se ve dentro de la ventana y de sus ancestros con scroll o recorte (el dock)? */
 function isInView(element: HTMLElement): boolean {
@@ -41,7 +42,10 @@ export const InfoTip: React.FC<InfoTipProps> = ({ text, label = 'Más informaci�
   // Tras montar, el tooltip va en un portal a `body`: ni el overflow ni el apilamiento del dock (barra lateral) lo tapan.
   const [mounted, setMounted] = useState(false);
   useEffect(() => { setMounted(true); }, []);
-  const open = (hovered || focused) && !dismissed;
+  // Shell móvil (táctil): tocar el ⓘ abre y vuelve a tocar cierra; el ratón emulado y el foco no lo abren solos.
+  const touch = useShellMode() === 'mobile';
+  const [pinned, setPinned] = useState(false);
+  const open = touch ? pinned && !dismissed : (hovered || focused) && !dismissed;
 
   const place = useCallback(() => {
     const button = buttonRef.current;
@@ -72,7 +76,21 @@ export const InfoTip: React.FC<InfoTipProps> = ({ text, label = 'Más informaci�
       if (reaction === 'follow') place();
       else if (reaction === 'close') setDismissed(true);
     };
-    const onResize = () => { setDismissed(true); };
+    // En móvil, la barra del navegador cambia solo la altura al desplazar: eso no lo cierra; un cambio de ancho (giro), sí.
+    let lastWidth = window.innerWidth;
+    const onResize = () => {
+      if (touch && window.innerWidth === lastWidth) { place(); return; }
+      lastWidth = window.innerWidth;
+      setDismissed(true);
+    };
+    // Táctil: tocar fuera del ⓘ y del tooltip lo cierra.
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (!touch || !target) return;
+      if (buttonRef.current?.contains(target) || tipRef.current?.contains(target)) return;
+      setDismissed(true);
+    };
+    document.addEventListener('pointerdown', onPointerDown);
     // Escape cierra también cuando solo hay puntero (sin foco en el ⓘ). El listener vive solo mientras está abierto.
     const onKeyDown = (event: KeyboardEvent) => { if (event.key === 'Escape') setDismissed(true); };
     window.addEventListener('resize', onResize);
@@ -82,8 +100,14 @@ export const InfoTip: React.FC<InfoTipProps> = ({ text, label = 'Más informaci�
       window.removeEventListener('resize', onResize);
       window.removeEventListener('scroll', onScroll, true);
       document.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('pointerdown', onPointerDown);
     };
-  }, [open, place, text]);
+  }, [open, place, text, touch]);
+
+  // Al cerrarse (Escape, scroll, toque fuera) en táctil, el siguiente toque vuelve a abrir.
+  useEffect(() => {
+    if (touch && dismissed) { setPinned(false); setDismissed(false); }
+  }, [touch, dismissed]);
 
   const tooltip = (
     <span
@@ -109,7 +133,18 @@ export const InfoTip: React.FC<InfoTipProps> = ({ text, label = 'Más informaci�
       onBlur={() => { setFocused(false); if (!hovered) setDismissed(false); }}
       onKeyDown={(event) => { if (event.key === 'Escape' && open) { setDismissed(true); event.stopPropagation(); } }}
     >
-      <button ref={buttonRef} type="button" aria-label={label} aria-describedby={id} className="inline-flex h-5 w-5 cursor-help items-center justify-center rounded-md border-0 bg-transparent p-0 text-pd-muted hover:text-pd-text focus-visible:text-pd-text">
+      <button
+        ref={buttonRef}
+        type="button"
+        aria-label={label}
+        aria-describedby={id}
+        aria-expanded={touch ? open : undefined}
+        onClick={touch ? () => setPinned((value) => !value) : undefined}
+        className={touch
+          // Área táctil de 44 px (pseudo-elemento) sin cambiar la altura de la fila.
+          ? "relative inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent p-0 text-pd-muted before:absolute before:-inset-3 before:content-['']"
+          : 'inline-flex h-5 w-5 cursor-help items-center justify-center rounded-md border-0 bg-transparent p-0 text-pd-muted hover:text-pd-text focus-visible:text-pd-text'}
+      >
         <Info size={14} strokeWidth={2} aria-hidden="true" />
       </button>
       {mounted ? createPortal(tooltip, document.body) : tooltip}
