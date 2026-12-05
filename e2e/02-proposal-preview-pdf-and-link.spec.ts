@@ -72,11 +72,15 @@ test('desde el chat: simulador y documento por navigate_app_view y vuelta al cha
   await sendChat(page, 'Llévame al simulador de esta propuesta');
   await expect.poll(() => backend.gemini.length).toBeGreaterThanOrEqual(2);
   // El simulador está a la vista (en móvil la superficie cambia a la vista; la conversación queda detrás).
-  await expect(page.getByRole('button', { name: 'Análisis de Energía' }).or(page.getByText('Análisis de Energía')).first()).toBeVisible();
-  await expect(page.getByText('23.56').filter({ visible: true }).first()).toBeVisible();
   if (mobile) {
+    await expect(page.getByRole('tablist', { name: 'Vista del simulador' })).toBeVisible();
+    await page.getByRole('tab', { name: /^Energía/ }).click();
+    await expect(page.getByText('23.56').filter({ visible: true }).first()).toBeVisible();
     await expect(page.locator('header.mobile-topbar')).toContainText(PROPOSAL_NAME);
     await expectNoHorizontalOverflow(page);
+  } else {
+    await expect(page.getByRole('button', { name: 'Análisis de Energía' }).or(page.getByText('Análisis de Energía')).first()).toBeVisible();
+    await expect(page.getByText('23.56').filter({ visible: true }).first()).toBeVisible();
   }
   await shot(page, isMobileProject(testInfo) ? '05-simulator-mobile-390.png' : '05-simulator-desktop-1440.png');
 

@@ -423,3 +423,45 @@
     white-space: nowrap;
   }
 }
+
+/* Shell móvil (`[data-shell='mobile']`; Electron y escritorio quedan como arriba). */
+[data-shell='mobile'] .project-summary { padding: 16px; }
+[data-shell='mobile'] .summary-identity { gap: 16px; margin-bottom: 16px; }
+[data-shell='mobile'] .summary-identity > div:first-child { min-width: 0; width: 100%; }
+[data-shell='mobile'] .project-summary .summary-back { min-height: 44px; margin-bottom: 0; }
+/* Acciones: la principal primero a todo el ancho; las secundarias debajo, a 44 px. */
+[data-shell='mobile'] .summary-identity > .summary-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; gap: 8px; }
+[data-shell='mobile'] .summary-identity > .summary-actions > button { min-height: 44px; min-width: 0; }
+[data-shell='mobile'] .summary-identity > .summary-actions > .summary-primary { order: -1; grid-column: 1 / -1; }
+[data-shell='mobile'] .summary-identity > .summary-actions:not(:has(> button:nth-child(3))) > button { grid-column: 1 / -1; }
+[data-shell='mobile'] .summary-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 12px; padding: 16px 0; }
+[data-shell='mobile'] .summary-metrics strong { font-size: 18px; margin-top: 6px; overflow-wrap: anywhere; }
+/* Pestañas sin recorte a 320/360 px: tres columnas iguales de 44 px. */
+[data-shell='mobile'] .summary-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); overflow: visible; margin-bottom: 16px; }
+[data-shell='mobile'] .summary-tabs button { min-height: 44px; padding: 8px 4px; white-space: nowrap; font-size: 13px; }
+/* Contenido de la pestaña activa primero; el panel lateral (cliente, seguimiento, cotizaciones) debajo. */
+[data-shell='mobile'] .summary-columns { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+[data-shell='mobile'] .summary-side { grid-row: auto; }
+[data-shell='mobile'] .summary-main { gap: 16px; }
+[data-shell='mobile'] .summary-section,
+[data-shell='mobile'] .summary-side .proposal-commercial-panel { padding: 16px; }
+[data-shell='mobile'] .summary-side .proposal-commercial-panel form,
+[data-shell='mobile'] .summary-facts { grid-template-columns: minmax(0, 1fr); }
+/* Sin subtítulos decorativos bajo los títulos de sección. */
+[data-shell='mobile'] .project-summary :is(.summary-section, .summary-side section) > header p { display: none; }
+[data-shell='mobile'] .project-summary .summary-section > header { margin-bottom: 12px; }
+[data-shell='mobile'] .project-summary :is(.summary-section, .summary-side) button { min-height: 44px; }
+[data-shell='mobile'] .summary-financial-rows > div { flex-direction: column; gap: 4px; }
+[data-shell='mobile'] .summary-financial-rows dd { text-align: left; white-space: normal; }
+/* Tablas de equipos y de comparación de versiones: filas apiladas legibles. */
+[data-shell='mobile'] .summary-stack-table thead { display: none; }
+[data-shell='mobile'] .summary-stack-table tr { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 4px 12px; padding: 12px 0; border-bottom: 1px solid var(--ps-line); }
+[data-shell='mobile'] .summary-stack-table td { display: block; padding: 0; border: 0; overflow-wrap: anywhere; }
+[data-shell='mobile'] .summary-stack-table td:first-child { grid-column: 1 / -1; }
+[data-shell='mobile'] .summary-stack-table td[data-label]::before { content: attr(data-label); display: block; font-size: 12px; color: var(--ps-muted); }
+/* Versiones: acciones en dos columnas de 44 px. */
+[data-shell='mobile'] .summary-version-list .summary-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+[data-shell='mobile'] .summary-section-actions > button { width: 100%; }
+/* Crear punto de restauración (hoja inferior). */
+[data-shell='mobile'] .snapshot-sheet :is(input, textarea) { font-size: 16px; min-height: 44px; }
+[data-shell='mobile'] .snapshot-sheet form > div:last-child button { flex: 1; min-height: 44px; }

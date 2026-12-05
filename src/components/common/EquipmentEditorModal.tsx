@@ -247,17 +247,17 @@ export function EquipmentEditorModal({
 
   const title = isNewItem ? "Agregar equipo" : readOnly ? "Consultar equipo" : "Editar equipo";
   return (
-    <div className="fixed inset-0 z-[130] flex items-center justify-center bg-black/60 p-4">
+    <div className="mobile-sheet-backdrop fixed inset-0 z-[130] flex items-center justify-center bg-black/60 p-4">
       <div
         ref={editorRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby={`${id}-title`}
         data-theme={isDark ? "dark" : "light"}
-        className="suppliers-workspace flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-[var(--sp-line)] bg-[var(--sp-bg)] shadow-2xl animate-in fade-in zoom-in-95 duration-150"
+        className="mobile-sheet suppliers-workspace flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-[var(--sp-line)] bg-[var(--sp-bg)] shadow-2xl animate-in fade-in zoom-in-95 duration-150"
       >
-        <div className="flex shrink-0 items-start justify-between gap-3 border-b border-[var(--sp-line)] px-5 py-4">
-          <div className="min-w-0">
+        <div className="mobile-sheet-head flex shrink-0 items-start justify-between gap-3 border-b border-[var(--sp-line)] px-5 py-4">
+          <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
               <h2 id={`${id}-title`} className="text-[17px] font-semibold">{title}</h2>
               {reason && (
@@ -267,14 +267,14 @@ export function EquipmentEditorModal({
                 </span>
               )}
             </div>
-            <p className="text-[13px]">Modelo, datos técnicos, precios y archivos del catálogo.</p>
+            <p className="mobile-hide text-[13px]">Modelo, datos técnicos, precios y archivos del catálogo.</p>
           </div>
-          <button type="button" aria-label="Cerrar editor" title="Cerrar" onClick={close} className="supplier-icon">
+          <button type="button" aria-label="Cerrar editor" title="Cerrar" onClick={close} className="mobile-icon-button supplier-icon">
             <X size={18} aria-hidden="true" />
           </button>
         </div>
 
-        <form id="equipment-editor-form" noValidate onSubmit={submit} className="flex-1 space-y-6 overflow-y-auto px-5 pb-2 pt-5">
+        <form id="equipment-editor-form" noValidate onSubmit={submit} className="mobile-sheet-body flex-1 space-y-6 overflow-y-auto px-5 pb-2 pt-5">
           {feedbackMessage?.type === "error" && (
             <p role="alert" className="rounded-lg border border-[var(--sp-danger)] px-3 py-2 text-[13px] !text-[color:var(--sp-danger)]">
               {feedbackMessage.text}
@@ -416,7 +416,7 @@ export function EquipmentEditorModal({
           </div>
         </form>
 
-        <div className="flex shrink-0 items-center justify-end gap-2 border-t border-[var(--sp-line)] px-5 py-3.5">
+        <div className="mobile-sheet-foot flex shrink-0 items-center justify-end gap-2 border-t border-[var(--sp-line)] px-5 py-3.5">
           {readOnly ? (
             <>
               <button type="button" onClick={close} className="supplier-button">Cerrar</button>

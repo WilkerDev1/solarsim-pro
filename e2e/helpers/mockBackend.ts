@@ -99,6 +99,11 @@ export interface MockBackendOptions {
   gemini?: GeminiScript;
   /** Sin registro público en staging: por defecto `staging`. */
   environment?: 'staging' | 'production';
+  /** Semillas opcionales 100 % sintéticas para probar vistas pobladas en E2E. */
+  clients?: Record<string, unknown>[];
+  quotations?: Record<string, unknown>[];
+  equipment?: (Record<string, unknown> & { id: string; version: number })[];
+  extraProjects?: ProjectSimulation[];
 }
 
 const json = (route: Route, status: number, body: unknown, headers: Record<string, string> = {}) =>
@@ -135,14 +140,17 @@ export async function installMockBackend(page: Page, options: MockBackendOptions
   let geminiScript = options.gemini;
   const state: MockBackend = {
     api: [], worker: [], gemini: [], unexpected: [], production: [],
-    projects: new Map((await syntheticProposals()).map((project) => [project.id, project])),
-    equipment: new Map(),
+    projects: new Map([...(await syntheticProposals()), ...(options.extraProjects ?? [])].map((project) => [project.id, project])),
+    equipment: new Map((options.equipment ?? []).map((item) => [item.id, item])),
     equipmentBatches: [], priceBatches: [], shares: [],
     setGeminiScript(script) { geminiScript = script; },
     networkReport() {
       return [...state.production.map((u) => `PRODUCCIÓN: ${u}`), ...state.unexpected.map((u) => `INESPERADA: ${u}`)].join('\n');
     },
   };
+  const clients = new Map<string, Record<string, unknown>>((options.clients ?? []).map((c) => [String(c.id), c]));
+  const quotations = new Map<string, Record<string, unknown>>((options.quotations ?? []).map((q) => [String(q.id), q]));
+  let quotationSeq = quotations.size + 1;
   // Enlaces de anexos manuales por propuesta (solo el anexo A existe; el «perdido» no tiene archivo).
   const attachmentLinks = new Map<string, string[]>([[annex.attachment.id, [...state.projects.keys()]]]);
 
@@ -172,8 +180,42 @@ export async function installMockBackend(page: Page, options: MockBackendOptions
     if (path === '/api/organization/profile' && method === 'GET')
       return json(route, 200, { success: true, organizationId: ORG_ID, version: 1, profile: { name: ORG_NAME, rncOrId: '', phone: '000-000-0000', email: 'contacto@e2e-solarsim.invalid' } });
     if (path === '/api/folders' && method === 'GET') return json(route, 200, { success: true, folders: [], deletedIds: [] });
-    if (path === '/api/clients' && method === 'GET') return json(route, 200, { success: true, clients: [], deletedIds: [] });
-    if (path === '/api/quotations' && method === 'GET') return json(route, 200, { success: true, quotations: [], deletedIds: [], serverTimestamp: nowIso(), localOnlyFieldsStored: [] });
+    if (path === '/api/clients' && method === 'GET') return json(route, 200, { success: true, clients: [...clients.values()], deletedIds: [] });
+    if (path === '/api/clients' && method === 'POST') {
+      if (!writer) return denied();
+      const id = String(body?.id || randomId('cli-e2e-'));
+      const saved = { ...body, id, organizationId: ORG_ID, version: 1, baseVersion: 1, createdAt: nowIso(), updatedAt: nowIso() };
+      clients.set(id, saved);
+      return json(route, 201, { success: true, client: saved });
+    }
+    if (path === '/api/quotations' && method === 'GET') return json(route, 200, { success: true, quotations: [...quotations.values()], deletedIds: [], serverTimestamp: nowIso(), localOnlyFieldsStored: [] });
+    if (path === '/api/quotations' && method === 'POST') {
+      if (!writer) return denied();
+      const id = String(body?.id || randomId('cot-e2e-'));
+      const number = `COT-2026-${String(quotationSeq++).padStart(4, '0')}`;
+      const saved = { ...body, id, number, organizationId: ORG_ID, version: 1, baseVersion: 1, createdById: account.id, createdBy: account.name, createdAt: nowIso(), updatedAt: nowIso() };
+      quotations.set(id, saved);
+      return json(route, 201, { success: true, quotation: saved, localOnlyFieldsStored: [] });
+    }
+    const quotationMatch = path.match(/^\/api\/quotations\/([^/]+)$/);
+    if (quotationMatch && (method === 'PATCH' || method === 'PUT')) {
+      if (!writer) return denied();
+      const id = decodeURIComponent(quotationMatch[1]);
+      const current = quotations.get(id);
+      const version = Number(current?.version ?? 0) + 1;
+      const number = (current?.number as string | undefined) ?? `COT-2026-${String(quotationSeq++).padStart(4, '0')}`;
+      const payload = body?.content && typeof body.content === 'object' ? body.content : body;
+      const saved = { ...(current ?? {}), ...payload, id, number, organizationId: ORG_ID, version, baseVersion: version, createdById: account.id, createdBy: account.name, createdAt: current?.createdAt ?? nowIso(), updatedAt: nowIso() };
+      quotations.set(id, saved);
+      return json(route, 200, { success: true, quotation: saved, localOnlyFieldsStored: [] });
+    }
+    if (quotationMatch && method === 'DELETE') {
+      if (!writer) return denied();
+      const id = decodeURIComponent(quotationMatch[1]);
+      quotations.delete(id);
+      return json(route, 200, { success: true, id });
+    }
+    if (path === '/api/agent-tokens' && method === 'GET') return json(route, 200, { success: true, tokens: [] });
     if (path === '/api/quotation-templates' && method === 'GET') return json(route, 200, { success: true, templates: [], deletedIds: [], serverTimestamp: nowIso() });
     if (path === '/api/quotation-signatures' && method === 'GET') return json(route, 200, { success: true, signatures: [], deletedIds: [], serverTimestamp: nowIso() });
     if (path === '/api/tariffs' && method === 'GET') return json(route, 200, { success: true, tariffs: [] });

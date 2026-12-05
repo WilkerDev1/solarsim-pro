@@ -3,6 +3,7 @@ import { Table2 } from 'lucide-react';
 import { resolveSaleMarginMultiplier } from '../../../../shared/projectDefaults';
 import type { FinancialSummaryResult, ProjectSimulation } from '../../../types';
 import { costMatrixPerCapacity } from '../../pdf/pages/costMatrixPerCapacity';
+import { useShellMode } from '../../../features/shell/useShellMode';
 
 export type CostTableCurrency = 'ALL' | 'USD' | 'DOP';
 
@@ -18,7 +19,12 @@ interface CostMatrixTableProps {
  * RD$ o ambos, margen y ganancia). Solo lee `summary.costMatrix`: la usan la pestaña de cotización del simulador y el
  * visor de solo lectura de la propuesta dentro del editor de cotizaciones. Cambiar la moneda es estado de quien la muestra.
  */
-export const CostMatrixTable: React.FC<CostMatrixTableProps> = ({ project, summary, currency: costTableCurrency, onCurrencyChange: setCostTableCurrency }) => (
+export const CostMatrixTable: React.FC<CostMatrixTableProps> = ({ project, summary, currency: requestedCurrency, onCurrencyChange: setCostTableCurrency }) => {
+  // Móvil: una sola moneda a la vez (la activa; «Dual» se lee en USD) en tres columnas limpias.
+  const mobile = useShellMode() === 'mobile';
+  const costTableCurrency: CostTableCurrency = mobile && requestedCurrency === 'ALL' ? 'USD' : requestedCurrency;
+  if (mobile) return <MobileCostMatrix project={project} summary={summary} currency={costTableCurrency === 'DOP' ? 'DOP' : 'USD'} onCurrencyChange={setCostTableCurrency} totals={<CostTotals summary={summary} costTableCurrency={costTableCurrency} />} />;
+  return (
   /* TABLA DE COSTOS E INGRESOS INTERNOS (REPLICANDO HOJA DE CÁLCULO EXCEL) */
     <div className="bg-white border border-slate-300 rounded-2xl shadow-xl overflow-hidden font-sans shrink-0">
       {/* Header Orange Banner matching Excel */}
@@ -162,8 +168,19 @@ export const CostMatrixTable: React.FC<CostMatrixTableProps> = ({ project, summa
         </div>
 
         {/* Summary Totals Box matching bottom right of Excel */}
+        <CostTotals summary={summary} costTableCurrency={costTableCurrency} />
+      </div>
+    </div>
+  );
+};
+
+
+/** Caja de totales (abajo a la derecha de la hoja); en móvil, las cifras largas pasan a su propia línea sin cortarse. */
+const CostTotals: React.FC<{ summary: FinancialSummaryResult; costTableCurrency: CostTableCurrency }> = ({ summary, costTableCurrency }) => {
+  const mobile = useShellMode() === 'mobile';
+  return (
         <div className="flex justify-end pt-2">
-          <div className="w-full max-w-[500px] bg-slate-50 border border-slate-300 rounded-xl p-4 space-y-1.5 text-xs font-semibold shadow-xs">
+          <div className={`w-full max-w-[500px] bg-slate-50 border border-slate-300 rounded-xl ${mobile ? 'p-3 sim-m-breakdown' : 'p-4'} space-y-1.5 text-xs font-semibold shadow-xs`}>
             {/* Precio Neto */}
             <div className="flex justify-between text-slate-700">
               <span>Precio Neto :</span>
@@ -317,6 +334,62 @@ export const CostMatrixTable: React.FC<CostMatrixTableProps> = ({ project, summa
             </div>
           </div>
         </div>
+  );
+};
+
+const money = (value: number, currency: 'USD' | 'DOP') =>
+  currency === 'USD'
+    ? `$${value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+    : `RD$ ${value.toLocaleString('es-DO', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+/** Matriz de costos móvil: selector USD/RD$ de 44 px y filas de producto, cantidad y total en la moneda activa. */
+const MobileCostMatrix: React.FC<{ project: ProjectSimulation; summary: FinancialSummaryResult; currency: 'USD' | 'DOP'; onCurrencyChange: (currency: CostTableCurrency) => void; totals: React.ReactNode }> = ({ project, summary, currency, onCurrencyChange, totals }) => (
+  <div className="bg-white border border-slate-300 rounded-2xl shadow-xl overflow-hidden font-sans shrink-0">
+    <div className="bg-amber-600 text-white px-4 py-3 space-y-3">
+      <h3 className="font-extrabold text-sm uppercase tracking-wider text-white flex items-start gap-2 [overflow-wrap:anywhere]">
+        <Table2 className="h-[18px] w-[18px] shrink-0 mt-0.5" aria-hidden="true" />
+        <span>Costos — {project.client.name}</span>
+      </h3>
+      <div role="group" aria-label="Moneda de la tabla" className="grid grid-cols-2 bg-amber-800/60 p-1 rounded-xl border border-amber-400/40">
+        {(['USD', 'DOP'] as const).map((code) => (
+          <button
+            key={code}
+            type="button"
+            aria-pressed={currency === code}
+            onClick={() => onCurrencyChange(code)}
+            className={`min-h-[44px] rounded-lg text-sm font-extrabold cursor-pointer ${currency === code ? 'bg-white text-amber-900 shadow-xs' : 'text-amber-100'}`}
+          >
+            {code === 'USD' ? 'USD ($)' : 'DOP (RD$)'}
+          </button>
+        ))}
+      </div>
+      <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs font-bold text-amber-100">
+        <span>Tasa USD: <span className="text-white font-extrabold">{summary.costMatrix.dopExchangeRate} DOP</span></span>
+        <span>Factor Venta: <span className="text-white font-extrabold">{resolveSaleMarginMultiplier(summary.costMatrix.saleMarginMultiplier).toFixed(2)}x</span></span>
       </div>
     </div>
+    <div className="p-3 space-y-4">
+      <div className="border border-slate-200 rounded-xl overflow-hidden">
+        <table className="w-full table-fixed text-left text-xs border-collapse">
+          <thead className="bg-slate-100 font-bold text-slate-700 border-b border-slate-200 uppercase text-[10px]">
+            <tr>
+              <th className="py-2.5 px-2">Producto</th>
+              <th className="py-2.5 px-2 text-center w-14">Cant.</th>
+              <th className="py-2.5 px-2 text-right w-[38%]">Total {currency === 'USD' ? 'USD' : 'RD$'}</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-200 text-slate-800 font-semibold">
+            {summary.costMatrix.items.map((item, idx) => (
+              <tr key={idx} className={idx % 2 === 0 ? 'bg-white' : 'bg-slate-50/50'}>
+                <td className="py-2.5 px-2 font-bold text-slate-900 [overflow-wrap:anywhere]">{item.name}</td>
+                <td className="py-2.5 px-2 text-center text-red-600 font-bold">{item.quantity}</td>
+                <td className="py-2.5 px-2 text-right font-bold tabular-nums [overflow-wrap:anywhere]">{money(currency === 'USD' ? item.totalPriceUSD : item.totalPriceDOP, currency)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {totals}
+    </div>
+  </div>
 );

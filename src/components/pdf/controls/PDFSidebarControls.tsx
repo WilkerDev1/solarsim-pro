@@ -15,6 +15,8 @@ import type { DocumentLayoutState } from '../useDocumentLayout';
 import { InfoTip } from '../../simulator/params/ui';
 
 interface PDFSidebarControlsProps {
+  /** `dock`: barra lateral de escritorio. `sheet`: contenido de la hoja modal móvil (un solo scroll y acciones fijas abajo). */
+  variant?: 'dock' | 'sheet';
   isDark: boolean;
   project: ProjectSimulation;
   /** Diseño persistente: visibilidad de secciones, tema y cabecera/pie. */
@@ -37,6 +39,7 @@ interface PDFSidebarControlsProps {
 
 /** Dock del documento: exportar y compartir, estructura de secciones y diseño. El texto se edita en la hoja. */
 export const PDFSidebarControls: React.FC<PDFSidebarControlsProps> = ({
+  variant = 'dock',
   isDark,
   project,
   layout,
@@ -56,6 +59,79 @@ export const PDFSidebarControls: React.FC<PDFSidebarControlsProps> = ({
 }) => {
   const activeTheme = layout.theme;
   const blocked = !!blockedReason;
+  const enabledAnnexes = project?.customization?.attachedPdfs?.filter((a) => a.enabled).length ?? 0;
+  const sectionsBody = sidebarTab === 'sections' ? (
+    <PDFSectionToggles
+      isDark={isDark}
+      visibility={layout.visibility}
+      setSectionVisible={layout.setSectionVisible}
+      project={project}
+      updateDocumentCustomization={updateDocumentCustomization}
+      updateSpecs={updateSpecs}
+    />
+  ) : (
+    <PDFDesignControls
+      isDark={isDark}
+      project={project}
+      layout={layout}
+      updateDocumentCustomization={updateDocumentCustomization}
+      saveCurrentProjectAsDefaultDocumentTemplate={saveCurrentProjectAsDefaultDocumentTemplate}
+      resetDefaultDocumentCustomization={resetDefaultDocumentCustomization}
+    />
+  );
+
+  if (variant === 'sheet') {
+    // Hoja móvil: pestañas y contenido en un único desplazamiento; Exportar / Compartir / Imprimir fijos abajo, sin «Actualizar».
+    return (
+      <>
+        <div className="pdf-sheet-modal-scroll">
+          {blockedReason && (
+            <p role="status" data-proposal-incomplete className="flex items-center gap-1 text-[13px] font-semibold text-slate-600 dark:text-zinc-300 mb-3">
+              Propuesta incompleta: no se exporta ni se comparte.
+              <InfoTip label="Qué falta" text={blockedReason} />
+            </p>
+          )}
+          <div role="tablist" aria-label="Controles del documento" className="pdf-sheet-tabs">
+            <button type="button" role="tab" aria-selected={sidebarTab === 'sections'} onClick={() => setSidebarTab('sections')}>
+              <SlidersHorizontal className="w-4 h-4" aria-hidden />
+              Secciones
+            </button>
+            <button type="button" role="tab" aria-selected={sidebarTab === 'design'} onClick={() => setSidebarTab('design')}>
+              <Palette className="w-4 h-4" aria-hidden />
+              Diseño
+            </button>
+          </div>
+          <div className="space-y-4">{sectionsBody}</div>
+        </div>
+        <div className="pdf-sheet-modal-actions" data-columns={onOpenShareModal ? 3 : 2}>
+          <button
+            type="button"
+            onClick={handleExportPDF}
+            disabled={isExporting || blocked}
+            className="pdf-sheet-action pdf-sheet-action-primary"
+            style={{ backgroundColor: activeTheme.primary }}
+          >
+            <Download className="w-4 h-4" aria-hidden />
+            <span>{isExporting ? 'Generando…' : 'Exportar'}</span>
+          </button>
+          {onOpenShareModal && (
+            <button type="button" onClick={onOpenShareModal} disabled={blocked} className="pdf-sheet-action">
+              <Globe className="w-4 h-4" aria-hidden />
+              <span>Compartir</span>
+            </button>
+          )}
+          <button type="button" onClick={handlePrint} disabled={blocked} className="pdf-sheet-action">
+            <Printer className="w-4 h-4" aria-hidden />
+            <span>Imprimir</span>
+          </button>
+          {isExporting && enabledAnnexes > 0 && (
+            <p role="status" className="pdf-sheet-action-status">Fusionando {enabledAnnexes} anexo(s)…</p>
+          )}
+        </div>
+      </>
+    );
+  }
+
   return (
     <aside
       className={`w-[min(340px,40vw)] min-w-[260px] flex flex-col h-full shrink-0 transition-colors z-20 ${
@@ -166,25 +242,7 @@ export const PDFSidebarControls: React.FC<PDFSidebarControlsProps> = ({
 
       {/* Sidebar Content Scrollable Area */}
       <div className="flex-1 overflow-y-auto px-4 pb-4 space-y-4">
-        {sidebarTab === 'sections' ? (
-          <PDFSectionToggles
-            isDark={isDark}
-            visibility={layout.visibility}
-            setSectionVisible={layout.setSectionVisible}
-            project={project}
-            updateDocumentCustomization={updateDocumentCustomization}
-            updateSpecs={updateSpecs}
-          />
-        ) : (
-          <PDFDesignControls
-            isDark={isDark}
-            project={project}
-            layout={layout}
-            updateDocumentCustomization={updateDocumentCustomization}
-            saveCurrentProjectAsDefaultDocumentTemplate={saveCurrentProjectAsDefaultDocumentTemplate}
-            resetDefaultDocumentCustomization={resetDefaultDocumentCustomization}
-          />
-        )}
+        {sectionsBody}
       </div>
 
       {/* Bottom Bar in Sidebar */}

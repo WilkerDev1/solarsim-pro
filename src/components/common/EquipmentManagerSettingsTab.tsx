@@ -30,6 +30,7 @@ import {
   FileText,
 } from "lucide-react";
 import { CatalogEquipmentRow } from "./equipment/CatalogEquipmentRow";
+import { useShellMode } from "../../features/shell/useShellMode";
 import { AddEquipmentMenu } from "./equipment/AddEquipmentMenu";
 import { EquipmentEditorModal, type EditorSaveOverrides } from "./EquipmentEditorModal";
 import { normalizeBrandName } from "../../utils/equipmentBrandUtils";
@@ -64,6 +65,7 @@ export const EquipmentManagerSettingsTab: React.FC<
   const canEdit =
     !syncSettings.currentUser ||
     isWriterRole(syncSettings.currentUser.role);
+  const mobile = useShellMode() === "mobile";
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedTypeFilter, setSelectedTypeFilter] = useState<
     "all" | EquipmentType
@@ -529,8 +531,8 @@ export const EquipmentManagerSettingsTab: React.FC<
   const button = `inline-flex items-center justify-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 disabled:opacity-50 border-slate-300 text-slate-700 hover:bg-slate-50 dark:border-[#363b43] dark:text-zinc-200 dark:hover:bg-zinc-800`;
   return (
     <div className="space-y-5">
-      <header className="flex flex-wrap items-start justify-between gap-4">
-        <div>
+      <header className="flex flex-wrap items-start justify-between gap-4" data-settings-stack="">
+        <div data-settings-section-head="">
           <h3
             className={`text-lg font-semibold text-slate-900 dark:text-zinc-100`}
           >
@@ -543,7 +545,7 @@ export const EquipmentManagerSettingsTab: React.FC<
             Especificaciones y ofertas usadas en tus propuestas.
           </p>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-2 [[data-settings-shell=mobile]_&]:grid [[data-settings-shell=mobile]_&]:grid-cols-1">
           <button className={button} onClick={openAIPriceCatalogModal} disabled={!canEdit}>
             <DollarSign size={16} />
             Importar lista de precios
@@ -558,7 +560,7 @@ export const EquipmentManagerSettingsTab: React.FC<
       <div
         className={`flex flex-wrap items-center justify-between gap-3 border-b pb-3 border-slate-200 dark:border-[#363b43]`}
       >
-        <div className="flex gap-1" role="tablist" aria-label="Vista del catálogo">
+        <div className="flex gap-1 [[data-settings-shell=mobile]_&]:w-full [[data-settings-shell=mobile]_&>button]:flex-1" role="tablist" aria-label="Vista del catálogo">
           {(["equipment", "suppliers"] as const).map((mode) => (
             <button
               key={mode}
@@ -573,7 +575,7 @@ export const EquipmentManagerSettingsTab: React.FC<
           ))}
         </div>
         <button
-          className={button}
+          className={`${button} [[data-settings-shell=mobile]_&]:w-full`}
           disabled={syncingCloud || !syncSettings.authToken}
           title={syncSettings.authToken ? undefined : restrictionText(sessionStatus(syncSettings) === "reauth_required" ? "reauth_required" : "signed_out", "sincronizar el catálogo").message}
           onClick={handleSyncCloud}
@@ -660,6 +662,44 @@ export const EquipmentManagerSettingsTab: React.FC<
               </select>
             </label>
           </div>
+          {mobile ? (
+            // Móvil: tarjetas (nombre, tipo y nominal, precio y acciones de 44 px) en lugar de la tabla de 690 px.
+            <div className="rounded-xl border border-slate-200 bg-white dark:border-[#363b43] dark:bg-[#1c1f23]">
+              {filteredItems.length ? (
+                <ul aria-label="Modelos del catálogo" className={isDark ? "divide-y divide-[#363b43]" : "divide-y divide-slate-200"}>
+                  {filteredItems.map((item) => (
+                    <CatalogEquipmentRow
+                      key={item.id}
+                      layout="card"
+                      item={item}
+                      conflict={equipmentConflicts[item.id]}
+                      genericPrice={genericFor(item.id)}
+                      canEdit={canEdit}
+                      button={button}
+                      handleOpenEdit={handleOpenEdit}
+                      openSupplierPriceModal={openSupplierPriceModal}
+                      setItemToDelete={setItemToDelete}
+                      resolveEquipmentConflict={resolveEquipmentConflict}
+                    />
+                  ))}
+                </ul>
+              ) : (
+                <div className="px-4 py-8 text-center">
+                  <p className="font-medium">No se encontraron equipos</p>
+                  <button
+                    className={`${button} mt-4 min-h-[44px] w-full`}
+                    onClick={() => {
+                      setSearchQuery("");
+                      setSelectedBrandFilter("all");
+                      setSelectedTypeFilter("all");
+                    }}
+                  >
+                    Limpiar filtros
+                  </button>
+                </div>
+              )}
+            </div>
+          ) : (
           <div
             className={`overflow-x-auto rounded-xl border border-slate-200 bg-white dark:border-[#363b43] dark:bg-[#1c1f23]`}
           >
@@ -733,6 +773,7 @@ export const EquipmentManagerSettingsTab: React.FC<
               </tbody>
             </table>
           </div>
+          )}
           <div
             className={`flex flex-wrap items-center justify-between gap-3 text-sm text-slate-600 dark:text-zinc-400`}
           >

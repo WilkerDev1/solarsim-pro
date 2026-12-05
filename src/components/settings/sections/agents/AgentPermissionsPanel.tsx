@@ -33,7 +33,7 @@ export const AgentPermissionsPanel: React.FC = () => {
       </div>
       <div className="grid gap-4 lg:grid-cols-2">
         {SOURCES.map((source) => (
-          <div key={source.key} className="rounded-xl border border-slate-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900">
+          <div key={source.key} data-settings-row="" className="rounded-xl border border-slate-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900">
             <h4 className="text-sm font-semibold text-slate-900 dark:text-white">{source.title}</h4>
             <p className="mt-1 text-xs text-slate-500 dark:text-zinc-400">{source.description}</p>
             <div className="mt-4 space-y-4">

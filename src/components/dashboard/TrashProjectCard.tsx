@@ -74,7 +74,7 @@ export const TrashProjectCard: React.FC<TrashProjectCardProps> = ({ project }) =
   return (
     <div
       onClick={handleOpenReadOnly}
-      className="bg-white dark:bg-[#181d27] border border-rose-200/80 dark:border-rose-950/70 rounded-3xl p-6 shadow-xs hover:shadow-lg transition-all duration-200 flex flex-col justify-between gap-4 cursor-pointer hover:border-rose-300 dark:hover:border-rose-800/80 group relative select-none"
+      className="bg-white dark:bg-[#181d27] border border-rose-200/80 dark:border-rose-950/70 rounded-3xl p-6 [[data-shell=mobile]_&]:rounded-2xl [[data-shell=mobile]_&]:p-4 shadow-xs hover:shadow-lg transition-all duration-200 flex flex-col justify-between gap-4 cursor-pointer hover:border-rose-300 dark:hover:border-rose-800/80 group relative select-none"
     >
       {/* 🏷️ Top Row: Countdown Tag & Acciones */}
       <div className="flex items-center justify-between">
@@ -105,7 +105,8 @@ export const TrashProjectCard: React.FC<TrashProjectCardProps> = ({ project }) =
           <button
             type="button"
             onClick={handleRestore}
-            className="p-2 rounded-xl text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/50 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 transition-all cursor-pointer shadow-2xs group/restore"
+            aria-label="Restaurar proyecto"
+            className="p-2 [[data-shell=mobile]_&]:grid [[data-shell=mobile]_&]:h-11 [[data-shell=mobile]_&]:w-11 [[data-shell=mobile]_&]:place-items-center rounded-xl text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/50 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 transition-all cursor-pointer shadow-2xs group/restore"
             title="Restaurar Proyecto"
           >
             <RotateCcw className="w-4 h-4 group-hover/restore:-rotate-45 transition-transform" />
@@ -115,7 +116,8 @@ export const TrashProjectCard: React.FC<TrashProjectCardProps> = ({ project }) =
           <button
             type="button"
             onClick={handleHardDelete}
-            className="p-2 rounded-xl text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/50 hover:bg-rose-100 dark:hover:bg-rose-900/60 transition-all cursor-pointer shadow-2xs group/del"
+            aria-label="Eliminar definitivamente"
+            className="p-2 [[data-shell=mobile]_&]:grid [[data-shell=mobile]_&]:h-11 [[data-shell=mobile]_&]:w-11 [[data-shell=mobile]_&]:place-items-center rounded-xl text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/50 hover:bg-rose-100 dark:hover:bg-rose-900/60 transition-all cursor-pointer shadow-2xs group/del"
             title="Eliminar Definitivamente"
           >
             <Trash2 className="w-4 h-4 group-hover/del:scale-110 transition-transform" />

@@ -7,7 +7,9 @@ import {
   SharedProposalRecord,
   DEFAULT_WORKER_URL,
 } from '../../../services/shareProposalService';
-import { QRCodeSVG } from 'qrcode.react';
+import { useShellMode } from '../../../features/shell/useShellMode';
+import { CloudflareHistoryCards } from './CloudflareHistoryCards';
+import { ShareQrDialog } from './ShareQrDialog';
 import {
   Globe,
   Cloud,
@@ -25,7 +27,6 @@ import {
   Calendar,
   AlertTriangle,
   X,
-  Download,
   RefreshCw,
   Eye,
   Sliders,
@@ -50,6 +51,7 @@ export const CloudflareProposalsSection: React.FC = () => {
   const isDark = sidebarTheme === 'dark';
 
   // Estado de lista de propuestas
+  const mobile = useShellMode() === 'mobile';
   const [storedHistory, setHistory] = useState<SharedProposalRecord[]>([]);
   const [loadedScope, setLoadedScope] = useState<string | null>(null);
   const history = loadedScope === historyScope ? storedHistory : [];
@@ -335,15 +337,15 @@ export const CloudflareProposalsSection: React.FC = () => {
       {historyError && <p role="alert" className="p-3 rounded-lg border border-amber-300 bg-amber-50 text-amber-900 dark:bg-amber-950 dark:text-amber-100">{historyError}</p>}
       {/* Toast Feedback */}
       {toastMessage && (
-        <div className="fixed bottom-6 right-6 z-50 px-4 py-2.5 rounded-xl bg-slate-900 text-white dark:bg-white dark:text-zinc-900 text-xs font-bold shadow-2xl flex items-center gap-2 animate-in fade-in slide-in-from-bottom-2 duration-200">
+        <div role="status" className="mobile-toast fixed bottom-6 right-6 z-50 px-4 py-2.5 rounded-xl bg-slate-900 text-white dark:bg-white dark:text-zinc-900 text-xs font-bold shadow-2xl flex items-center gap-2 animate-in fade-in slide-in-from-bottom-2 duration-200">
           <Sparkles className="w-4 h-4 text-amber-400" />
           <span>{toastMessage}</span>
         </div>
       )}
 
       {/* 🌐 Encabezado de Sección */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-2 border-b border-slate-200/80 dark:border-[#27272a]">
-        <div>
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-2 border-b border-slate-200/80 dark:border-[#27272a] [[data-settings-shell=mobile]_&]:border-b-0 [[data-settings-shell=mobile]_&]:pb-0">
+        <div data-settings-section-head="">
           <div className="flex items-center gap-2.5 mb-1">
             <span className="p-1.5 rounded-lg bg-orange-500/10 text-orange-500 dark:bg-orange-500/20 dark:text-orange-400 border border-orange-500/30">
               <Globe className="w-4 h-4" />
@@ -360,9 +362,10 @@ export const CloudflareProposalsSection: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-2 shrink-0" data-settings-stack="">
           <button
             type="button"
+            aria-expanded={showWorkerConfig}
             onClick={() => setShowWorkerConfig(!showWorkerConfig)}
             className={`px-3 py-1.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${
               showWorkerConfig
@@ -447,19 +450,19 @@ export const CloudflareProposalsSection: React.FC = () => {
       {/* ⚙️ Cajón de Configuración del Worker (Colapsable) */}
       {showWorkerConfig && (
         <div className="p-5 rounded-2xl border border-orange-500/30 bg-orange-500/5 dark:bg-orange-950/20 shadow-xs flex flex-col gap-4 animate-in fade-in slide-in-from-top-2 duration-200">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between [[data-settings-shell=mobile]_&]:flex-col [[data-settings-shell=mobile]_&]:items-start [[data-settings-shell=mobile]_&]:gap-1">
             <div className="flex items-center gap-2">
               <Cloud className="w-4 h-4 text-orange-500" />
               <h4 className="text-sm font-bold text-slate-900 dark:text-white">
                 Ajustes de Red & Endpoint de Cloudflare Worker
               </h4>
             </div>
-            <span className="text-[10px] font-mono text-zinc-400">
+            <span className="text-[10px] font-mono text-zinc-400 break-all">
               Default: {DEFAULT_WORKER_URL}
             </span>
           </div>
 
-          <div className="flex flex-col sm:flex-row gap-2.5">
+          <div className="flex flex-col sm:flex-row gap-2.5" data-settings-stack="">
             <div className="relative flex-1">
               <Globe className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
               <input
@@ -471,7 +474,7 @@ export const CloudflareProposalsSection: React.FC = () => {
               />
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 [[data-settings-shell=mobile]_&>button]:flex-1 [[data-settings-shell=mobile]_&>button]:justify-center">
               <button
                 type="button"
                 onClick={handleTestWorker}
@@ -521,7 +524,7 @@ export const CloudflareProposalsSection: React.FC = () => {
       {/* 🔍 Barra de Búsqueda y Filtros de Estado */}
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
         {/* Buscador */}
-        <div className="relative flex-1 max-w-md">
+        <div className="relative flex-1 max-w-md [[data-settings-shell=mobile]_&]:max-w-none">
           <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
           <input
             type="text"
@@ -533,7 +536,9 @@ export const CloudflareProposalsSection: React.FC = () => {
           {searchQuery && (
             <button
               onClick={() => setSearchQuery('')}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-zinc-200"
+              aria-label="Limpiar búsqueda"
+              data-touch-exempt=""
+              className="absolute right-2.5 top-1/2 [[data-settings-shell=mobile]_&]:right-0 [[data-settings-shell=mobile]_&]:grid [[data-settings-shell=mobile]_&]:h-11 [[data-settings-shell=mobile]_&]:w-11 [[data-settings-shell=mobile]_&]:place-items-center -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-zinc-200"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -541,8 +546,8 @@ export const CloudflareProposalsSection: React.FC = () => {
         </div>
 
         {/* Filtros de Pestañas */}
-        <div className="flex items-center gap-2 shrink-0">
-          <div className="p-1 rounded-xl bg-slate-100 dark:bg-[#141416] border border-slate-200/80 dark:border-[#27272a] flex items-center gap-1">
+        <div className="flex items-center gap-2 shrink-0 [[data-settings-shell=mobile]_&]:flex-wrap">
+          <div className="p-1 rounded-xl bg-slate-100 dark:bg-[#141416] border border-slate-200/80 dark:border-[#27272a] flex items-center gap-1 [[data-settings-shell=mobile]_&]:w-full [[data-settings-shell=mobile]_&>button]:flex-1 [[data-settings-shell=mobile]_&>button]:justify-center">
             <button
               type="button"
               onClick={() => setStatusFilter('all')}
@@ -588,6 +593,7 @@ export const CloudflareProposalsSection: React.FC = () => {
               isSyncing ? 'opacity-60 cursor-not-allowed' : ''
             }`}
             title="Sincronizar nombres reales de clientes, IDs y cotizaciones desde la nube de Cloudflare"
+            aria-label={isSyncing ? 'Sincronizando…' : 'Sincronizar nube'}
           >
             <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin text-emerald-500' : ''}`} />
             <span className="hidden sm:inline">
@@ -601,6 +607,7 @@ export const CloudflareProposalsSection: React.FC = () => {
               onClick={() => setShowClearExpiredConfirm(true)}
               className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-zinc-800 text-slate-600 dark:text-zinc-400 hover:text-rose-500 hover:border-rose-300 dark:hover:border-rose-900/50 hover:bg-rose-500/5 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
               title="Eliminar del historial los enlaces ya vencidos"
+              aria-label="Limpiar expirados"
             >
               <Trash2 className="w-3.5 h-3.5" />
               <span className="hidden md:inline">Limpiar Expirados</span>
@@ -640,6 +647,18 @@ export const CloudflareProposalsSection: React.FC = () => {
               </button>
             )}
           </div>
+        ) : mobile ? (
+          <CloudflareHistoryCards
+            records={filteredRecords}
+            copiedId={copiedId}
+            hasProject={(id) => projects.some((p) => p.id === id)}
+            onCopy={handleCopyLink}
+            onOpen={handleOpenBrowser}
+            onQr={setSelectedQRRecord}
+            onWhatsApp={handleShareWhatsApp}
+            onOpenProject={handleOpenProjectInSimulator}
+            onHide={setDeleteConfirmId}
+          />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
@@ -843,80 +862,25 @@ export const CloudflareProposalsSection: React.FC = () => {
 
       {/* 📱 Modal Popover de Código QR */}
       {selectedQRRecord && loadedScope === historyScope && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-xs animate-in fade-in duration-150">
-          <div className="w-full max-w-sm rounded-3xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#18181b] p-6 shadow-2xl flex flex-col items-center text-center gap-4 relative">
-            <button
-              type="button"
-              onClick={() => setSelectedQRRecord(null)}
-              className="absolute top-4 right-4 p-1.5 rounded-full text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
-            >
-              <X className="w-4 h-4" />
-            </button>
-
-            <div className="p-2 rounded-2xl bg-orange-500/10 text-orange-500 dark:text-orange-400">
-              <QrCode className="w-6 h-6" />
-            </div>
-
-            <div className="space-y-1">
-              <h4 className="text-base font-extrabold text-slate-900 dark:text-white tracking-tight">
-                {selectedQRRecord.clientName}
-              </h4>
-              <p className="text-xs text-slate-500 dark:text-zinc-400">
-                {selectedQRRecord.projectCode} • Cotización {selectedQRRecord.quoteNumber}
-              </p>
-            </div>
-
-            {/* Renderizado de Código QR */}
-            <div className="p-4 bg-white rounded-2xl shadow-inner border border-slate-100 flex items-center justify-center">
-              <QRCodeSVG
-                id="qr-code-svg-element"
-                value={selectedQRRecord.shareUrl}
-                size={180}
-                level="M"
-                includeMargin={false}
-              />
-            </div>
-
-            <p className="text-[11px] text-slate-500 dark:text-zinc-400 leading-relaxed px-4">
-              Escanea este código QR con la cámara de cualquier teléfono móvil para abrir la propuesta interactiva web.
-            </p>
-
-            <div className="grid grid-cols-2 gap-2 w-full pt-1">
-              <button
-                type="button"
-                onClick={handleDownloadQRPng}
-                className="px-3 py-2 rounded-xl text-xs font-bold border border-slate-200 dark:border-zinc-700 text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-zinc-800 transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
-              >
-                <Download className="w-3.5 h-3.5" />
-                <span>Descargar PNG</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  handleOpenBrowser(selectedQRRecord.shareUrl);
-                  setSelectedQRRecord(null);
-                }}
-                className="px-3 py-2 rounded-xl text-xs font-bold bg-orange-600 hover:bg-orange-500 text-white transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
-              >
-                <ExternalLink className="w-3.5 h-3.5" />
-                <span>Abrir Web</span>
-              </button>
-            </div>
-          </div>
-        </div>
+        <ShareQrDialog
+          record={selectedQRRecord}
+          onClose={() => setSelectedQRRecord(null)}
+          onDownload={handleDownloadQRPng}
+          onOpen={handleOpenBrowser}
+        />
       )}
 
       {/* ⚠️ Diálogo de Confirmación para Eliminar Registro Individual */}
       {deleteConfirmId && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-150">
-          <div className="w-full max-w-sm rounded-2xl border border-rose-500/40 bg-white dark:bg-[#18181b] p-5 shadow-2xl flex flex-col gap-4">
+          <div role="alertdialog" aria-modal="true" aria-labelledby="share-delete-title" onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); setDeleteConfirmId(null); } }}
+            className="mobile-dialog w-full max-w-sm rounded-2xl border border-rose-500/40 bg-white dark:bg-[#18181b] p-5 shadow-2xl flex flex-col gap-4">
             <div className="flex items-center gap-3">
               <div className="p-2.5 rounded-xl bg-rose-500/10 text-rose-500">
                 <AlertTriangle className="w-5 h-5" />
               </div>
               <div>
-                <h4 className="text-sm font-bold text-slate-900 dark:text-white">
+                <h4 id="share-delete-title" className="text-sm font-bold text-slate-900 dark:text-white">
                   ¿Eliminar del Historial?
                 </h4>
                 <p className="text-xs text-slate-500 dark:text-zinc-400">
@@ -925,9 +889,10 @@ export const CloudflareProposalsSection: React.FC = () => {
               </div>
             </div>
 
-            <div className="flex items-center justify-end gap-2 pt-2">
+            <div className="mobile-actions flex items-center justify-end gap-2 pt-2">
               <button
                 type="button"
+                autoFocus
                 onClick={() => setDeleteConfirmId(null)}
                 className="px-3.5 py-2 rounded-xl text-xs font-semibold border border-slate-200 dark:border-zinc-700 text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
               >
@@ -948,13 +913,14 @@ export const CloudflareProposalsSection: React.FC = () => {
       {/* ⚠️ Diálogo de Confirmación para Limpiar Expirados */}
       {showClearExpiredConfirm && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-150">
-          <div className="w-full max-w-sm rounded-2xl border border-rose-500/40 bg-white dark:bg-[#18181b] p-5 shadow-2xl flex flex-col gap-4">
+          <div role="alertdialog" aria-modal="true" aria-labelledby="share-clear-title" onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); setShowClearExpiredConfirm(false); } }}
+            className="mobile-dialog w-full max-w-sm rounded-2xl border border-rose-500/40 bg-white dark:bg-[#18181b] p-5 shadow-2xl flex flex-col gap-4">
             <div className="flex items-center gap-3">
               <div className="p-2.5 rounded-xl bg-rose-500/10 text-rose-500">
                 <Trash2 className="w-5 h-5" />
               </div>
               <div>
-                <h4 className="text-sm font-bold text-slate-900 dark:text-white">
+                <h4 id="share-clear-title" className="text-sm font-bold text-slate-900 dark:text-white">
                   ¿Limpiar Enlaces Expirados?
                 </h4>
                 <p className="text-xs text-slate-500 dark:text-zinc-400">
@@ -963,9 +929,10 @@ export const CloudflareProposalsSection: React.FC = () => {
               </div>
             </div>
 
-            <div className="flex items-center justify-end gap-2 pt-2">
+            <div className="mobile-actions flex items-center justify-end gap-2 pt-2">
               <button
                 type="button"
+                autoFocus
                 onClick={() => setShowClearExpiredConfirm(false)}
                 className="px-3.5 py-2 rounded-xl text-xs font-semibold border border-slate-200 dark:border-zinc-700 text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
               >

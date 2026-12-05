@@ -42,6 +42,13 @@ export const NewProjectModal: React.FC = () => {
       setDirectoryClient(null);
       setLinkClient(true);
 
+      const onKey = (event: KeyboardEvent) => {
+        if (event.key === 'Escape' && !event.defaultPrevented) {
+          event.preventDefault();
+          closeNewProjectModal();
+        }
+      };
+      window.addEventListener('keydown', onKey);
       // Auto focus on next tick to ensure input is ready
       const timer = setTimeout(() => {
         if (nameInputRef.current) {
@@ -49,7 +56,10 @@ export const NewProjectModal: React.FC = () => {
           nameInputRef.current.select();
         }
       }, 60);
-      return () => clearTimeout(timer);
+      return () => {
+        clearTimeout(timer);
+        window.removeEventListener('keydown', onKey);
+      };
     }
   }, [isNewProjectModalOpen]);
 
@@ -130,44 +140,49 @@ export const NewProjectModal: React.FC = () => {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-xs animate-in fade-in duration-200"
+      className="mobile-sheet-backdrop fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-xs animate-in fade-in duration-200"
       onClick={closeNewProjectModal}
     >
       <div
-        className={`border rounded-2xl shadow-2xl w-full max-w-md max-h-[calc(100vh-2rem)] overflow-hidden flex flex-col scale-100 animate-in zoom-in-95 duration-200 transition-colors z-50 select-text bg-white border-slate-200 text-slate-900 dark:bg-[#18181f] dark:border-[#2e2e3a] dark:text-zinc-100`}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="new-project-title"
+        onKeyDown={(e) => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); closeNewProjectModal(); } }}
+        className={`mobile-sheet border rounded-2xl shadow-2xl w-full max-w-md max-h-[calc(100vh-2rem)] overflow-hidden flex flex-col scale-100 animate-in zoom-in-95 duration-200 transition-colors z-50 select-text bg-white border-slate-200 text-slate-900 dark:bg-[#18181f] dark:border-[#2e2e3a] dark:text-zinc-100`}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Modal Header */}
         <div
-          className={`px-6 py-4 flex justify-between items-center shrink-0 border-b transition-colors ${
+          className={`mobile-sheet-head px-6 py-4 flex justify-between items-center shrink-0 border-b transition-colors ${
             isDark
               ? 'bg-gradient-to-r from-emerald-950 via-[#1e1e28] to-[#18181f] border-[#2e2e3a] text-white'
               : 'bg-gradient-to-r from-emerald-800 to-emerald-700 border-emerald-800 text-white'
           }`}
         >
-          <div className="flex items-center gap-3">
+          <div className="flex min-w-0 items-center gap-3">
             <img
               src={electsunEmblem}
               alt="Electsun Logo"
               className="w-9 h-9 object-contain drop-shadow-sm shrink-0"
             />
             <div>
-              <h3 className="font-bold text-base tracking-tight text-white">Nueva Simulación Solar</h3>
-              <p className={`text-xs text-emerald-100 dark:text-zinc-300`}>
+              <h3 id="new-project-title" className="font-bold text-base tracking-tight text-white">Nueva Simulación Solar</h3>
+              <p className={`mobile-hide text-xs text-emerald-100 dark:text-zinc-300`}>
                 Ingresa el nombre del proyecto para comenzar
               </p>
             </div>
           </div>
           <button
             onClick={closeNewProjectModal}
-            className="text-white/80 hover:text-white p-1 rounded-lg hover:bg-white/10 transition-colors cursor-pointer"
+            aria-label="Cerrar"
+            className="mobile-icon-button text-white/80 hover:text-white p-1 rounded-lg hover:bg-white/10 transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         {/* Modal Form */}
-        <form onSubmit={handleSubmit} className="p-6 space-y-4 text-xs overflow-y-auto min-h-0">
+        <form onSubmit={handleSubmit} className="mobile-sheet-body p-6 space-y-4 text-xs overflow-y-auto min-h-0">
           {/* Atajo al asistente único (F5b): cierra este modal y abre el chat con «Crea una propuesta» (y el nombre, si lo hay) */}
           <div
             role="button"
@@ -251,7 +266,7 @@ export const NewProjectModal: React.FC = () => {
                 setName(e.target.value);
                 if (error) setError('');
               }}
-              onKeyDown={(e) => e.stopPropagation()}
+              onKeyDown={(e) => { if (e.key !== 'Escape') e.stopPropagation(); }}
               onKeyUp={(e) => e.stopPropagation()}
               onMouseDown={(e) => e.stopPropagation()}
               className={`w-full border rounded-xl px-3.5 py-2.5 text-sm font-semibold transition-all select-text cursor-text ${
@@ -381,7 +396,7 @@ export const NewProjectModal: React.FC = () => {
           )}
 
           {/* Buttons */}
-          <div className={`pt-3 border-t flex justify-end gap-2.5 border-slate-200 dark:border-[#2e2e3a]`}>
+          <div className={`mobile-sticky-foot pt-3 border-t flex justify-end gap-2.5 bg-white border-slate-200 dark:bg-[#18181f] dark:border-[#2e2e3a]`}>
             <button
               type="button"
               onClick={closeNewProjectModal}

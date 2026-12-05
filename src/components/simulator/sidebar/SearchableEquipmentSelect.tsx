@@ -1,4 +1,6 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
+import { createPortal } from 'react-dom';
+import { useShellMode } from '../../../features/shell/useShellMode';
 import { SolarEquipmentItem, EquipmentType } from '../../../types/equipment';
 import { chipMagnitude } from '../../../utils/equipmentMatchingUtils';
 import { useSimulationStore } from '../../../store/useSimulationStore';
@@ -45,6 +47,9 @@ export const SearchableEquipmentSelect: React.FC<SearchableEquipmentSelectProps>
   const inputRef = useRef<HTMLInputElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  // Móvil: el menú es una hoja a pantalla completa en un portal (fuera del contenedor del dock).
+  const mobile = useShellMode() === 'mobile';
+  const menuRef = useRef<HTMLDivElement>(null);
   // Precio genérico (ADR 0006): sin sesión la función está apagada y solo cuentan las ofertas.
   const priceState = useSimulationStore(useShallow((s) => ({ syncSettings: s.syncSettings, genericPrices: s.genericPrices, pricePending: s.pricePending })));
   const pricesActive = priceFeatureActive(priceState);
@@ -100,6 +105,7 @@ export const SearchableEquipmentSelect: React.FC<SearchableEquipmentSelectProps>
       if (useSimulationStore.getState().supplierPriceModalEquipment) return;
       // So does the ⓘ tooltip of a generic price.
       if ((event.target as Element | null)?.closest?.('[role="tooltip"]')) return;
+      if (menuRef.current?.contains(event.target as Node)) return;
       if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
         setIsOpen(false);
       }
@@ -110,13 +116,13 @@ export const SearchableEquipmentSelect: React.FC<SearchableEquipmentSelectProps>
 
   // Asegurar que el selector expandido sea visible en el dock lateral
   useEffect(() => {
-    if (isOpen && containerRef.current) {
+    if (isOpen && containerRef.current && !mobile) {
       const timer = setTimeout(() => {
         containerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
       }, 80);
       return () => clearTimeout(timer);
     }
-  }, [isOpen]);
+  }, [isOpen, mobile]);
 
   const handleSelect = (item: SolarEquipmentItem) => {
     onSelect(item);
@@ -251,19 +257,35 @@ export const SearchableEquipmentSelect: React.FC<SearchableEquipmentSelectProps>
       {trailing}
       </div>
 
-      {/* Menú con buscador en tiempo real, en flujo normal para expandir la sección */}
-      {isOpen && (
-        <div className="mt-1.5 w-full overflow-hidden rounded-md border border-pd-field-border bg-pd-panel text-pd-text shadow-lg" onKeyDown={handleMenuKeyDown}>
-          <div className="flex items-center gap-2 border-b border-pd-border px-2.5 py-2">
-            <Search size={14} strokeWidth={2} aria-hidden="true" className="flex-none text-pd-muted" />
+      {/* Menú con buscador en tiempo real, en flujo normal para expandir la sección; en móvil, hoja a pantalla completa. */}
+      {isOpen && (() => {
+        const menu = (
+        <div
+          ref={menuRef}
+          className={mobile
+            ? 'sim-m-select fixed inset-0 z-[70] flex h-[100dvh] flex-col bg-pd-panel text-pd-text'
+            : 'mt-1.5 w-full overflow-hidden rounded-md border border-pd-field-border bg-pd-panel text-pd-text shadow-lg'}
+          onKeyDown={handleMenuKeyDown}
+          {...(mobile ? { role: 'dialog', 'aria-modal': true, 'aria-label': label } : {})}
+        >
+          {mobile && (
+            <div className="flex flex-none items-center gap-2 border-b border-pd-border py-1 pl-4 pr-1 pt-[max(4px,env(safe-area-inset-top))]">
+              <h2 className="m-0 min-w-0 flex-1 truncate text-base font-semibold">{label}</h2>
+              <button type="button" aria-label="Cerrar" onClick={closeToTrigger} className="flex h-11 w-11 flex-none cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-pd-muted">
+                <X size={20} strokeWidth={2} aria-hidden="true" />
+              </button>
+            </div>
+          )}
+          <div className={`flex items-center gap-2 border-b border-pd-border ${mobile ? 'flex-none px-4 py-1' : 'px-2.5 py-2'}`}>
+            <Search size={mobile ? 18 : 14} strokeWidth={2} aria-hidden="true" className="flex-none text-pd-muted" />
             <input
               ref={inputRef}
-              type="text"
+              type={mobile ? 'search' : 'text'}
               value={searchQuery}
               aria-label="Buscar en el catálogo"
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder={getSearchPlaceholderText()}
-              className="min-w-0 flex-1 border-0 bg-transparent p-0 text-[13px] text-pd-text outline-none placeholder:text-pd-subtle"
+              className={`min-w-0 flex-1 border-0 bg-transparent p-0 text-pd-text outline-none placeholder:text-pd-subtle ${mobile ? 'min-h-[44px] text-base' : 'text-[13px]'}`}
             />
             {searchQuery ? (
               <button
@@ -273,7 +295,7 @@ export const SearchableEquipmentSelect: React.FC<SearchableEquipmentSelectProps>
                   setSearchQuery('');
                   inputRef.current?.focus();
                 }}
-                className="flex-none cursor-pointer border-0 bg-transparent p-0.5 text-pd-muted hover:text-pd-text"
+                className={mobile ? 'flex h-11 w-11 flex-none cursor-pointer items-center justify-center border-0 bg-transparent text-pd-muted' : 'flex-none cursor-pointer border-0 bg-transparent p-0.5 text-pd-muted hover:text-pd-text'}
               >
                 <X size={12} strokeWidth={2} aria-hidden="true" />
               </button>
@@ -284,12 +306,12 @@ export const SearchableEquipmentSelect: React.FC<SearchableEquipmentSelectProps>
 
           {/* Filtro rápido por marca */}
           {availableBrands.length > 1 && (
-            <div data-brand-filter className="flex max-h-[88px] flex-wrap items-center gap-1 overflow-y-auto border-b border-pd-border px-2 py-1.5">
+            <div data-brand-filter className={mobile ? 'flex flex-none items-center gap-1.5 overflow-x-auto border-b border-pd-border px-4 py-2 [scrollbar-width:none]' : 'flex max-h-[88px] flex-wrap items-center gap-1 overflow-y-auto border-b border-pd-border px-2 py-1.5'}>
               <button
                 type="button"
                 aria-pressed={selectedBrandFilter === 'all'}
                 onClick={() => setSelectedBrandFilter('all')}
-                className={`flex-none cursor-pointer rounded border-0 px-2 py-0.5 text-[11px] font-medium ${
+                className={`flex-none cursor-pointer rounded border-0 ${mobile ? 'min-h-[36px] whitespace-nowrap px-3 text-xs' : 'px-2 py-0.5 text-[11px]'} font-medium ${
                   selectedBrandFilter === 'all' ? 'bg-pd-accent text-pd-on-accent' : 'bg-pd-field text-pd-muted'
                 }`}
               >
@@ -301,7 +323,7 @@ export const SearchableEquipmentSelect: React.FC<SearchableEquipmentSelectProps>
                   type="button"
                   aria-pressed={selectedBrandFilter === brand}
                   onClick={() => setSelectedBrandFilter(selectedBrandFilter === brand ? 'all' : brand)}
-                  className={`flex flex-none cursor-pointer items-center gap-1 rounded border-0 px-2 py-0.5 text-[11px] font-medium ${
+                  className={`flex flex-none cursor-pointer items-center gap-1 rounded border-0 ${mobile ? 'min-h-[36px] whitespace-nowrap px-3 text-xs' : 'px-2 py-0.5 text-[11px]'} font-medium ${
                     selectedBrandFilter === brand ? 'bg-pd-accent text-pd-on-accent' : 'bg-pd-field text-pd-muted'
                   }`}
                 >
@@ -312,7 +334,7 @@ export const SearchableEquipmentSelect: React.FC<SearchableEquipmentSelectProps>
             </div>
           )}
 
-          <div ref={listRef} id={listId} role="listbox" aria-label={label} className="max-h-[440px] overflow-y-auto p-1">
+          <div ref={listRef} id={listId} role="listbox" aria-label={label} className={mobile ? 'min-h-0 flex-1 overflow-y-auto overscroll-contain p-2' : 'max-h-[440px] overflow-y-auto p-1'}>
             {filteredAndSortedItems.length === 0 ? (
               <div className="p-4 text-center">
                 <p className="m-0 text-xs text-pd-muted">
@@ -344,14 +366,14 @@ export const SearchableEquipmentSelect: React.FC<SearchableEquipmentSelectProps>
           </div>
 
           {/* Pie: escáner de fichas con IA, precios con IA y administrar catálogo */}
-          <div className="flex items-center gap-1 border-t border-pd-border p-1.5">
+          <div className={mobile ? 'sim-m-select-foot grid flex-none grid-cols-3 gap-2 border-t border-pd-border px-4 pt-2 pb-[max(8px,env(safe-area-inset-bottom))]' : 'flex items-center gap-1 border-t border-pd-border p-1.5'}>
             <button
               type="button"
               onClick={() => {
                 setIsOpen(false);
                 onOpenScanner();
               }}
-              className="flex h-7 flex-1 cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-md border-0 bg-pd-accent px-2 text-[11px] font-semibold text-pd-on-accent"
+              className={`flex ${mobile ? 'h-11 text-xs' : 'h-7 flex-1 text-[11px]'} cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-md border-0 bg-pd-accent px-2 font-semibold text-pd-on-accent`}
             >
               <Sparkles size={12} strokeWidth={2} aria-hidden="true" />
               <span>Escanear ficha</span>
@@ -363,7 +385,7 @@ export const SearchableEquipmentSelect: React.FC<SearchableEquipmentSelectProps>
                 useSimulationStore.getState().openAIPriceCatalogModal();
               }}
               title="Escanear listas de precios comerciales de proveedores con IA"
-              className="flex h-7 cursor-pointer items-center gap-1 whitespace-nowrap rounded-md border border-pd-outline bg-transparent px-2 text-[11px] font-medium text-pd-strong"
+              className={`flex ${mobile ? 'h-11 justify-center text-xs' : 'h-7 text-[11px]'} cursor-pointer items-center gap-1 whitespace-nowrap rounded-md border border-pd-outline bg-transparent px-2 font-medium text-pd-strong`}
             >
               <DollarSign size={12} strokeWidth={2} aria-hidden="true" />
               <span>Precios IA</span>
@@ -375,14 +397,16 @@ export const SearchableEquipmentSelect: React.FC<SearchableEquipmentSelectProps>
                 useSimulationStore.getState().openSettingsModal('equipment');
               }}
               title="Administrar catálogo en Ajustes"
-              className="flex h-7 cursor-pointer items-center gap-1 whitespace-nowrap rounded-md border border-pd-outline bg-transparent px-2 text-[11px] font-medium text-pd-strong"
+              className={`flex ${mobile ? 'h-11 justify-center text-xs' : 'h-7 text-[11px]'} cursor-pointer items-center gap-1 whitespace-nowrap rounded-md border border-pd-outline bg-transparent px-2 font-medium text-pd-strong`}
             >
               <Layers size={12} strokeWidth={2} aria-hidden="true" />
               <span>Catálogo</span>
             </button>
           </div>
         </div>
-      )}
+        );
+        return mobile && typeof document !== 'undefined' ? createPortal(menu, document.body) : menu;
+      })()}
     </div>
   );
 };
