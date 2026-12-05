@@ -210,3 +210,20 @@ button.client-link-badge:hover {
 .summary-side .client-link-section {
   margin-bottom: 24px;
 }
+/* Shell móvil (web con menos de 1024 px; nunca Electron): el diálogo es una hoja a pantalla completa con acciones de 44 px. */
+html[data-mobile-shell] .client-link-backdrop { padding: 0; align-items: stretch; justify-content: stretch; }
+html[data-mobile-shell] .client-link-dialog {
+  width: 100%;
+  height: 100dvh;
+  max-height: 100dvh;
+  border: 0;
+  border-radius: 0;
+  padding: calc(8px + env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom), var(--kb-inset, 0px));
+  overscroll-behavior: contain;
+}
+html[data-mobile-shell] .client-link-dialog header { align-items: center; }
+html[data-mobile-shell] .client-link-dialog .client-link-icon { width: 44px; min-height: 44px; flex-shrink: 0; }
+html[data-mobile-shell] .client-link-scope button { min-height: 44px; }
+html[data-mobile-shell] .client-link-dialog footer { margin-top: auto; flex-direction: column-reverse; align-items: stretch; }
+html[data-mobile-shell] .client-link-dialog footer > button { width: 100%; }
+html[data-mobile-shell] .client-link-actions > button { flex: 1 1 auto; }

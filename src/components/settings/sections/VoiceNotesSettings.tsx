@@ -10,7 +10,7 @@ const labelClass = 'block text-xs font-semibold text-slate-700 dark:text-zinc-30
 
 function Toggle({ id, checked, disabled, onChange, label, hint }: { id: string; checked: boolean; disabled?: boolean; onChange: (value: boolean) => void; label: string; hint: string }) {
   return (
-    <label htmlFor={id} className={`flex items-start justify-between gap-4 ${disabled ? 'opacity-50' : 'cursor-pointer'}`}>
+    <label htmlFor={id} data-settings-toggle-row="" className={`flex items-start justify-between gap-4 ${disabled ? 'opacity-50' : 'cursor-pointer'}`}>
       <span>
         <span className="block text-xs font-semibold text-slate-700 dark:text-zinc-300">{label}</span>
         <span className="block text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5">{hint}</span>

@@ -70,7 +70,8 @@ assert.match(drawer, /setAttribute\('inert', ''\)/, 'el fondo queda inerte');
 assert.match(drawer, /target\?\.focus\(\)/, 'devuelve el foco');
 // F5b: Escape nunca detiene el turno; el cajón no conoce la sesión ni su cancelación.
 assert.ok(!/assistantSession|session\.cancel|\.cancel\(/.test(drawer), 'el cajón no puede detener el turno del asistente');
-for (const piece of ['Papelera', 'Tema oscuro', "openSettingsModal('account')", 'toggleSidebarTheme', 'homeViewActions']) assert.ok(drawer.includes(piece), piece);
+for (const piece of ['Papelera', 'Tema oscuro', "openSettingsModal('home')", 'toggleSidebarTheme', 'homeViewActions']) assert.ok(drawer.includes(piece), piece);
+assert.match(drawer, /state\.session === 'reauth_required'[\s\S]{0,80}Sesión expirada/, 'la fila de cuenta avisa de la sesión expirada');
 const header = read('../components/common/Header.tsx');
 assert.match(header, /useShellMode\(\) === 'mobile'/);
 for (const tab of ['Resumen', 'Simulador', 'Documento']) assert.ok(header.includes(tab), tab);
@@ -96,8 +97,10 @@ assert.match(css, /\.assistant-fullscreen \.chat-msg-action \{ width: 44px; heig
 // Capas y foco en móvil (hallazgos B1 y menores): Ajustes y ClientOutdatedNotice quedan sobre el chat (z-50) y con left-0,
 // AppAssistant se oculta con Ajustes abierto, el cajón no roba foco a un modal recién abierto y PDFProposalView solo lee ancho en ScaledDocumentCanvas.
 const settingsModal = read('../components/settings/SettingsModal.tsx');
-assert.match(settingsModal, /left-0 z-50/, 'Ajustes móvil ocupa todo el ancho y queda por encima del chat (z-45) y barra (z-46)');
-assert.match(settingsModal, /Cerrar configuración/, 'Ajustes móvil incluye botón táctil de cierre');
+const settingsWorkspace = read('../components/settings/SettingsWorkspace.tsx');
+assert.match(settingsModal, /<SettingsWorkspace/);
+assert.match(settingsWorkspace, /left-0 z-50/, 'Ajustes móvil ocupa todo el ancho y queda por encima del chat (z-45) y barra (z-46)');
+assert.match(settingsWorkspace, /aria-label="Cerrar ajustes"/, 'Ajustes móvil incluye botón táctil de cierre');
 const appAssistant = read('../features/assistant/components/AppAssistant.tsx');
 assert.match(appAssistant, /!state\.isTrashActive && !state\.isSettingsModalOpen/, 'el chat fullscreen se oculta cuando Ajustes está abierto');
 const outdatedNotice = read('../components/common/ClientOutdatedNotice.tsx');

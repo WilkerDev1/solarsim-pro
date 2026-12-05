@@ -2,7 +2,7 @@ import { isReaderRole } from '../../../shared/permissions';
 import { restrictionText } from '../../features/session/cloudAccess';
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { AlertTriangle, Copy, FilePlus2, FileText, MoreHorizontal, Loader2, Share2, Trash2, UserRound } from 'lucide-react';
+import { AlertTriangle, Copy, FilePlus2, FileText, FolderInput, GitBranch, MoreHorizontal, Loader2, Share2, Trash2, UserRound } from 'lucide-react';
 import { ProjectSimulation } from '../../types';
 import { useSimulationStore } from '../../store/useSimulationStore';
 import { useShallow } from 'zustand/react/shallow';
@@ -13,6 +13,9 @@ import { useQuotationsFeature } from '../../features/application/quotationsFeatu
 import { proposalMenuQuotation } from '../../features/quotations/proposalMenu';
 import { ConvertProposalDialog } from '../quotations/convert/ConvertProposalDialog';
 import '../quotations/convert/convert-dialog.css';
+import { useShellMode } from '../../features/shell/useShellMode';
+import { requestProposalGroupDialog } from '../../features/proposals/ProposalGroupControls';
+import { MoveToFolderSheet } from './MoveToFolderSheet';
 
 const READ_ONLY_TITLE = restrictionText('read_only').message;
 
@@ -24,6 +27,9 @@ export function ProjectActionsMenu({ project }: { project: ProjectSimulation }) 
   const [conflictError, setConflictError] = useState('');
   const [openingConflict, setOpeningConflict] = useState(false);
   const [linkingClient, setLinkingClient] = useState(false);
+  // Móvil: camino táctil completo, sin arrastre ni clic derecho («Organizar grupo…» y «Mover a carpeta…»).
+  const mobile = useShellMode() === 'mobile';
+  const [movingToFolder, setMovingToFolder] = useState(false);
   const [position, setPosition] = useState<{ top: number; right: number } | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -51,7 +57,7 @@ export function ProjectActionsMenu({ project }: { project: ProjectSimulation }) 
     };
   }, [position]);
 
-  const actionClass = 'flex min-h-10 w-full items-center gap-3 rounded-md px-3 text-left text-sm text-slate-700 hover:bg-slate-100 dark:text-zinc-200 dark:hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-50';
+  const actionClass = `flex ${mobile ? 'min-h-11' : 'min-h-10'} w-full items-center gap-3 rounded-md px-3 text-left text-sm text-slate-700 hover:bg-slate-100 dark:text-zinc-200 dark:hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-50`;
   return <>
     {openingConflict && <span role="status" className="text-xs text-slate-600 dark:text-zinc-400">Consultando conflicto…</span>}
     {conflictError && <p role="alert" className="text-xs text-rose-700 dark:text-rose-400">{conflictError}</p>}
@@ -60,10 +66,10 @@ export function ProjectActionsMenu({ project }: { project: ProjectSimulation }) 
         event.stopPropagation();
         const rect = event.currentTarget.getBoundingClientRect();
         // Alto aproximado del menú (40 px por acción) para que no se salga por abajo.
-        const height = 200 + (project.syncStatus === 'conflict' ? 48 : 0) + (quotationsEnabled ? 88 : 0);
+        const height = (mobile ? 360 : 200) + (project.syncStatus === 'conflict' ? 48 : 0) + (quotationsEnabled ? 88 : 0);
         setPosition(position ? null : { top: Math.max(8, Math.min(rect.bottom + 4, window.innerHeight - height)), right: Math.max(8, window.innerWidth - rect.right) });
       }}
-      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-white">
+      className={`flex ${mobile ? 'h-11 w-11' : 'h-9 w-9'} shrink-0 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-white`}>
       {openingConflict ? <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <MoreHorizontal className="h-4 w-4" aria-hidden="true" />}
     </button>
     {position && createPortal(
@@ -97,6 +103,8 @@ export function ProjectActionsMenu({ project }: { project: ProjectSimulation }) 
             <FileText className="h-4 w-4" /><span className="min-w-0 truncate">Abrir {quotationActions.linked[0].label}</span>
             {quotationActions.linked.length > 1 && <span className="ml-auto shrink-0 rounded bg-slate-100 px-1.5 text-xs text-slate-600 dark:bg-zinc-800 dark:text-zinc-300" aria-label={`y ${quotationActions.linked.length - 1} más`}>+{quotationActions.linked.length - 1}</span>}
           </button>}
+          {mobile && <button role="menuitem" type="button" disabled={!canEditCommercial(project, syncSettings)} className={actionClass} onClick={() => { setPosition(null); requestProposalGroupDialog(project.id); }}><GitBranch className="h-4 w-4" />Organizar grupo…</button>}
+          {mobile && <button role="menuitem" type="button" disabled={readOnly} className={actionClass} onClick={() => { setPosition(null); setMovingToFolder(true); }}><FolderInput className="h-4 w-4" />Mover a carpeta…</button>}
           <button role="menuitem" type="button" disabled={readOnly} title={readOnly ? READ_ONLY_TITLE : undefined} className={actionClass} onClick={() => { close(); duplicateProject(project.id); }}><Copy className="h-4 w-4" />Duplicar</button>
           <button role="menuitem" type="button" disabled={readOnly} title={readOnly ? READ_ONLY_TITLE : undefined} className={`${actionClass} !text-rose-700 dark:!text-rose-400`} onClick={async () => {
             close();
@@ -105,6 +113,7 @@ export function ProjectActionsMenu({ project }: { project: ProjectSimulation }) 
         </div>
       </div>, document.body)}
     {linkingClient && <ClientLinkDialog project={project} onClose={() => setLinkingClient(false)} />}
+    {movingToFolder && <MoveToFolderSheet project={project} onClose={() => { setMovingToFolder(false); triggerRef.current?.focus(); }} />}
     {/* En un portal, como el menú: la fila del listado es arrastrable y no debe recibir los eventos del diálogo. */}
     {converting && createPortal(<ConvertProposalDialog initialProjectId={project.id} returnFocus={triggerRef} onClose={() => setConverting(false)} />, document.body)}
   </>;

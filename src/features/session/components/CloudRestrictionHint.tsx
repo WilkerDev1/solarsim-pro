@@ -28,7 +28,7 @@ export const CloudRestrictionHint: React.FC<Props> = ({ reason, action, classNam
         {resolve && (
           <>
             {' '}
-            <button type="button" onClick={resolve} className="font-semibold text-emerald-700 underline-offset-2 hover:underline dark:text-emerald-400">
+            <button type="button" onClick={resolve} className="mobile-touch font-semibold text-emerald-700 underline-offset-2 hover:underline dark:text-emerald-400">
               {text.actionLabel}
             </button>
           </>

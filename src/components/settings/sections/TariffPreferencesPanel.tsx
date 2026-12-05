@@ -9,6 +9,18 @@ import { canAdminister } from '../../../../shared/permissions';
 import { DEFAULT_RD_TARIFF_MATRIX } from '../../../data/rdTariffs';
 import { UNVERIFIED_ESTIMATE_LABEL, factoryChargeRows } from '../../simulator/params/sections/rates/tariffPresentation';
 import { factoryTariffUpdateNotice } from '../../../data/factoryTariffMatrixVersions';
+import { useShellMode } from '../../../features/shell/useShellMode';
+import type { UtilityTariffDetails } from '../../../types/tariffs';
+
+/** Tasa fija de conversión de la matriz editable (la misma de siempre en este panel). */
+const RATE = 60.0;
+const round = (value: number, digits: number) => Math.round(value * 10 ** digits) / 10 ** digits;
+type CurrencyMode = 'USD' | 'DOP';
+/** Cambios de cada cargo en una moneda, con su equivalente en la otra. */
+const energyPatch = (mode: CurrencyMode, value: number) => (mode === 'USD' ? { baseEnergyRateUSD: value, baseEnergyRateDOP: round(value * RATE, 2) } : { baseEnergyRateDOP: value, baseEnergyRateUSD: round(value / RATE, 3) });
+const fixedPatch = (mode: CurrencyMode, value: number) => (mode === 'USD' ? { fixedChargeUSD: value, fixedChargeDOP: round(value * RATE, 2) } : { fixedChargeDOP: value, fixedChargeUSD: round(value / RATE, 2) });
+const demandPatch = (mode: CurrencyMode, value: number) => (mode === 'USD' ? { demandChargePerKWUSD: value, demandChargePerKWDOP: round(value * RATE, 2) } : { demandChargePerKWDOP: value, demandChargePerKWUSD: round(value / RATE, 2) });
+const CEPM_CODES = ['RBT-1', 'RBT-2', 'ESTRBT-2', 'RMT-1'];
 
 interface TariffPreferencesPanelProps {
   isOpen: boolean;
@@ -36,6 +48,7 @@ export const TariffPreferencesPanel: React.FC<TariffPreferencesPanelProps> = ({ 
   const [tariffCurrencyMode, setTariffCurrencyMode] = useState<'USD' | 'DOP'>('USD');
   // Matriz personalizada sustituida por la de fábrica en este panel: «Deshacer» la recupera mientras no cambie nada más.
   const [replacedMatrix, setReplacedMatrix] = useState<{ matrix: GlobalTariffMatrix; scope: string } | null>(null);
+  const mobile = useShellMode() === 'mobile';
   const factoryNotice = factoryTariffUpdateNotice(tariffMatrix);
   const canUndoFactoryUpdate = !!replacedMatrix && replacedMatrix.scope === workspaceScope && tariffMatrix === DEFAULT_RD_TARIFF_MATRIX;
   // «Deshacer» deja de ofrecerse en cuanto la matriz o el espacio cambian por otra vía: un «Restablecer» posterior no debe revivirlo.
@@ -93,10 +106,22 @@ export const TariffPreferencesPanel: React.FC<TariffPreferencesPanelProps> = ({ 
     }
   };
 
+  // Tarifas de la distribuidora elegida, con sus cargos en dólares (de la matriz o convertidos desde pesos).
+  const tariffRows = Object.values<UtilityTariffDetails>(tariffMatrix?.schedules?.[prefDistributorTab]?.tariffs ?? {})
+    .filter((t) => (prefDistributorTab === 'CEPM' ? CEPM_CODES.includes(t.code) : !CEPM_CODES.includes(t.code)))
+    .map((tariff) => ({
+      tariff,
+      currentUSD: tariff.baseEnergyRateUSD !== undefined && tariff.baseEnergyRateUSD > 0 ? tariff.baseEnergyRateUSD : round((tariff.baseEnergyRateDOP || 0) / RATE, 3),
+      currentFixedUSD: tariff.fixedChargeUSD !== undefined && tariff.fixedChargeUSD > 0 ? tariff.fixedChargeUSD : round((tariff.fixedChargeDOP || 0) / RATE, 2),
+      currentDemandUSD: tariff.demandChargePerKWUSD !== undefined && tariff.demandChargePerKWUSD > 0 ? tariff.demandChargePerKWUSD : round((tariff.demandChargePerKWDOP || 0) / RATE, 2),
+    }));
+  const numberOf = (value: string) => parseFloat(value) || 0;
+
   return (
     <div className="border border-slate-200/80 dark:border-[#27272a] rounded-2xl bg-white dark:bg-[#18181b] overflow-hidden shadow-2xs">
       <button
         onClick={() => onToggle()}
+        aria-expanded={isOpen}
         className="w-full p-4 flex items-center justify-between hover:bg-slate-50/80 dark:hover:bg-[#222226] transition-colors cursor-pointer text-left"
       >
         <div className="flex items-center gap-3">
@@ -105,7 +130,7 @@ export const TariffPreferencesPanel: React.FC<TariffPreferencesPanelProps> = ({ 
           </div>
           <div>
             <span className="text-sm font-bold text-slate-900 dark:text-white">Tarifas</span>
-            <span className="block text-[11px] text-slate-400 dark:text-zinc-500">
+            <span data-settings-subtitle="" className="block text-[11px] text-slate-400 dark:text-zinc-500">
               Matriz tarifaria oficial para EDEESTE, EDESUR, EDENORTE y CEPM con sincronización en la nube
             </span>
           </div>
@@ -245,7 +270,7 @@ export const TariffPreferencesPanel: React.FC<TariffPreferencesPanelProps> = ({ 
             </div>
 
             {/* Acciones de Pliego Tarifario */}
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2 [[data-settings-shell=mobile]_&]:grid [[data-settings-shell=mobile]_&]:grid-cols-2 [[data-settings-shell=mobile]_&>button]:justify-center">
               <button
                 onClick={() => onOpenAIScanner()}
                 className="px-3 py-1.5 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-400 text-white flex items-center gap-1.5 shadow-2xs transition-all cursor-pointer"
@@ -341,7 +366,54 @@ export const TariffPreferencesPanel: React.FC<TariffPreferencesPanelProps> = ({ 
           </div>
 
           {/* Tabla Editable de Tarifas de la Distribuidora */}
-          {tariffMatrix?.schedules?.[prefDistributorTab] && (
+          {tariffMatrix?.schedules?.[prefDistributorTab] && mobile && (
+            // Móvil: una tarjeta por tarifa (código y nombre arriba, cuatro campos legibles en dos columnas), sin recorte lateral.
+            <ul aria-label={`Tarifas de ${prefDistributorTab}`} className="flex flex-col gap-3" data-tariff-cards="">
+              {tariffRows.map(({ tariff, currentUSD, currentFixedUSD, currentDemandUSD }) => {
+                const usd = tariffCurrencyMode === 'USD';
+                const symbol = usd ? '$' : 'RD$';
+                const fields = [
+                  { key: 'energy', label: usd ? 'Energía ($/kWh)' : 'Energía (RD$/kWh)', step: usd ? 0.001 : 0.01, value: usd ? currentUSD : tariff.baseEnergyRateDOP || (tariff.currency === 'USD' ? round(currentUSD * RATE, 2) : 0), patch: (v: number) => energyPatch(tariffCurrencyMode, v), approx: usd ? `≈ RD$ ${(tariff.baseEnergyRateDOP || currentUSD * RATE).toFixed(2)}` : `≈ $${currentUSD.toFixed(3)}` },
+                  { key: 'fixed', label: usd ? 'Cargo fijo ($)' : 'Cargo fijo (RD$)', step: usd ? 0.1 : 1, value: usd ? currentFixedUSD : tariff.fixedChargeDOP || 0, patch: (v: number) => fixedPatch(tariffCurrencyMode, v), approx: usd ? `≈ RD$ ${(tariff.fixedChargeDOP || currentFixedUSD * RATE).toFixed(0)}` : `≈ $${currentFixedUSD.toFixed(2)}` },
+                  { key: 'demand', label: usd ? 'Demanda ($/kW-mes)' : 'Demanda (RD$/kW-mes)', step: usd ? 0.5 : 10, value: usd ? currentDemandUSD : tariff.demandChargePerKWDOP || 0, patch: (v: number) => demandPatch(tariffCurrencyMode, v), approx: usd ? (currentDemandUSD > 0 ? `≈ RD$ ${(tariff.demandChargePerKWDOP || currentDemandUSD * RATE).toFixed(0)}` : '') : ((tariff.demandChargePerKWDOP || 0) > 0 ? `≈ $${currentDemandUSD.toFixed(2)}` : '') },
+                ];
+                return (
+                  <li key={tariff.code} className="rounded-2xl border border-slate-200/80 bg-white p-4 dark:border-[#27272a] dark:bg-[#121214]">
+                    <p className="text-sm font-semibold text-slate-900 dark:text-white">
+                      <span className="font-mono text-emerald-700 dark:text-emerald-400">{tariff.code}</span>
+                      <span className="mt-0.5 block text-xs font-normal text-slate-600 dark:text-zinc-400">{tariff.name}</span>
+                    </p>
+                    <div className="mt-3 grid grid-cols-2 gap-3">
+                      {fields.map((field) => (
+                        <label key={field.key} className="flex min-w-0 flex-col gap-1 text-xs font-medium text-slate-600 dark:text-zinc-400">
+                          <span>{field.label}</span>
+                          <span className="relative">
+                            <span className="pointer-events-none absolute left-3 top-3 font-mono text-xs text-slate-400" aria-hidden="true">{symbol}</span>
+                            <input type="number" inputMode="decimal" step={field.step} value={field.value}
+                              onChange={(e) => updateDistributorTariff(prefDistributorTab, tariff.code, field.patch(numberOf(e.target.value)))}
+                              className={`w-full min-h-[44px] rounded-xl border border-slate-200 bg-white pr-2 font-mono font-semibold text-slate-900 dark:border-[#27272a] dark:bg-[#18181b] dark:text-zinc-100 ${usd ? 'pl-6' : 'pl-10'}`} />
+                          </span>
+                          {field.approx && <span className="font-mono text-[11px] text-slate-500 dark:text-zinc-400">{field.approx}</span>}
+                        </label>
+                      ))}
+                      <label className="flex min-w-0 flex-col gap-1 text-xs font-medium text-slate-600 dark:text-zinc-400">
+                        <span>Retención % (anterior)</span>
+                        <input type="number" inputMode="decimal" min={0} max={100} value={tariff.netMeteringRetentionPct ?? DEFAULT_GRID_EXPORT_FEE_PCT}
+                          onChange={(e) => updateDistributorTariff(prefDistributorTab, tariff.code, { netMeteringRetentionPct: parseFloat(e.target.value) || DEFAULT_GRID_EXPORT_FEE_PCT })}
+                          className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 font-mono text-slate-900 dark:border-[#27272a] dark:bg-[#18181b] dark:text-zinc-100" />
+                      </label>
+                    </div>
+                    {tariff.blocks && tariff.blocks.length > 0 && (
+                      <p className="mt-3 text-[11px] text-amber-700 dark:text-amber-400">
+                        Bloques SIE: 0-200: {tariff.blocks[0]?.rateDOP} | 201-300: {tariff.blocks[1]?.rateDOP} | 301-700: {tariff.blocks[2]?.rateDOP}
+                      </p>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          {tariffMatrix?.schedules?.[prefDistributorTab] && !mobile && (
             <div className="border border-slate-200/80 dark:border-[#27272a] rounded-2xl overflow-hidden bg-white dark:bg-[#121214]">
               <table className="w-full text-left text-xs">
                 <thead className="bg-slate-50 dark:bg-[#1a1a1e] border-b border-slate-200 dark:border-[#27272a] text-slate-500 dark:text-zinc-400 font-semibold">
@@ -360,24 +432,7 @@ export const TariffPreferencesPanel: React.FC<TariffPreferencesPanelProps> = ({ 
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-[#222226] text-slate-700 dark:text-zinc-300">
-                  {Object.values(tariffMatrix.schedules[prefDistributorTab].tariffs)
-                    .filter((t) => {
-                      if (prefDistributorTab === 'CEPM') {
-                        return ['RBT-1', 'RBT-2', 'ESTRBT-2', 'RMT-1'].includes(t.code);
-                      }
-                      return !['RBT-1', 'RBT-2', 'ESTRBT-2', 'RMT-1'].includes(t.code);
-                    })
-                    .map((tariff) => {
-                      const currentUSD = tariff.baseEnergyRateUSD !== undefined && tariff.baseEnergyRateUSD > 0
-                        ? tariff.baseEnergyRateUSD
-                        : Math.round(((tariff.baseEnergyRateDOP || 0) / 60.0) * 1000) / 1000;
-                      const currentFixedUSD = tariff.fixedChargeUSD !== undefined && tariff.fixedChargeUSD > 0
-                        ? tariff.fixedChargeUSD
-                        : Math.round(((tariff.fixedChargeDOP || 0) / 60.0) * 100) / 100;
-                      const currentDemandUSD = tariff.demandChargePerKWUSD !== undefined && tariff.demandChargePerKWUSD > 0
-                        ? tariff.demandChargePerKWUSD
-                        : Math.round(((tariff.demandChargePerKWDOP || 0) / 60.0) * 100) / 100;
-
+                  {tariffRows.map(({ tariff, currentUSD, currentFixedUSD, currentDemandUSD }) => {
                       return (
                         <tr key={tariff.code} className="hover:bg-slate-50/60 dark:hover:bg-[#1a1a1e]/60">
                           <td className="p-3 font-semibold">
@@ -395,14 +450,7 @@ export const TariffPreferencesPanel: React.FC<TariffPreferencesPanelProps> = ({ 
                                     type="number"
                                     step={0.001}
                                     value={currentUSD}
-                                    onChange={(e) => {
-                                      const usdVal = parseFloat(e.target.value) || 0;
-                                      const dopVal = Math.round(usdVal * 60.0 * 100) / 100;
-                                      updateDistributorTariff(prefDistributorTab, tariff.code, {
-                                        baseEnergyRateUSD: usdVal,
-                                        baseEnergyRateDOP: dopVal,
-                                      });
-                                    }}
+                                    onChange={(e) => updateDistributorTariff(prefDistributorTab, tariff.code, energyPatch('USD', numberOf(e.target.value)))}
                                     className="w-24 px-2 py-1 rounded-lg text-xs font-mono font-semibold border border-slate-200 dark:border-[#27272a] bg-white dark:bg-[#18181b]"
                                   />
                                 ) : (
@@ -410,14 +458,7 @@ export const TariffPreferencesPanel: React.FC<TariffPreferencesPanelProps> = ({ 
                                     type="number"
                                     step={0.01}
                                     value={tariff.baseEnergyRateDOP || (tariff.currency === 'USD' ? Math.round(currentUSD * 60.0 * 100) / 100 : 0)}
-                                    onChange={(e) => {
-                                      const dopVal = parseFloat(e.target.value) || 0;
-                                      const usdVal = Math.round((dopVal / 60.0) * 1000) / 1000;
-                                      updateDistributorTariff(prefDistributorTab, tariff.code, {
-                                        baseEnergyRateDOP: dopVal,
-                                        baseEnergyRateUSD: usdVal,
-                                      });
-                                    }}
+                                    onChange={(e) => updateDistributorTariff(prefDistributorTab, tariff.code, energyPatch('DOP', numberOf(e.target.value)))}
                                     className="w-24 px-2 py-1 rounded-lg text-xs font-mono font-semibold border border-slate-200 dark:border-[#27272a] bg-white dark:bg-[#18181b]"
                                   />
                                 )}
@@ -444,14 +485,7 @@ export const TariffPreferencesPanel: React.FC<TariffPreferencesPanelProps> = ({ 
                                   type="number"
                                   step={0.1}
                                   value={currentFixedUSD}
-                                  onChange={(e) => {
-                                    const usdVal = parseFloat(e.target.value) || 0;
-                                    const dopVal = Math.round(usdVal * 60.0 * 100) / 100;
-                                    updateDistributorTariff(prefDistributorTab, tariff.code, {
-                                      fixedChargeUSD: usdVal,
-                                      fixedChargeDOP: dopVal,
-                                    });
-                                  }}
+                                  onChange={(e) => updateDistributorTariff(prefDistributorTab, tariff.code, fixedPatch('USD', numberOf(e.target.value)))}
                                   className="w-20 px-2 py-1 rounded-lg text-xs font-mono font-semibold border border-slate-200 dark:border-[#27272a] bg-white dark:bg-[#18181b]"
                                 />
                               ) : (
@@ -459,14 +493,7 @@ export const TariffPreferencesPanel: React.FC<TariffPreferencesPanelProps> = ({ 
                                   type="number"
                                   step={1}
                                   value={tariff.fixedChargeDOP || 0}
-                                  onChange={(e) => {
-                                    const dopVal = parseFloat(e.target.value) || 0;
-                                    const usdVal = Math.round((dopVal / 60.0) * 100) / 100;
-                                    updateDistributorTariff(prefDistributorTab, tariff.code, {
-                                      fixedChargeDOP: dopVal,
-                                      fixedChargeUSD: usdVal,
-                                    });
-                                  }}
+                                  onChange={(e) => updateDistributorTariff(prefDistributorTab, tariff.code, fixedPatch('DOP', numberOf(e.target.value)))}
                                   className="w-20 px-2 py-1 rounded-lg text-xs font-mono font-semibold border border-slate-200 dark:border-[#27272a] bg-white dark:bg-[#18181b]"
                                 />
                               )}
@@ -488,14 +515,7 @@ export const TariffPreferencesPanel: React.FC<TariffPreferencesPanelProps> = ({ 
                                   step={0.5}
                                   placeholder="0"
                                   value={currentDemandUSD}
-                                  onChange={(e) => {
-                                    const usdVal = parseFloat(e.target.value) || 0;
-                                    const dopVal = Math.round(usdVal * 60.0 * 100) / 100;
-                                    updateDistributorTariff(prefDistributorTab, tariff.code, {
-                                      demandChargePerKWUSD: usdVal,
-                                      demandChargePerKWDOP: dopVal,
-                                    });
-                                  }}
+                                  onChange={(e) => updateDistributorTariff(prefDistributorTab, tariff.code, demandPatch('USD', numberOf(e.target.value)))}
                                   className="w-22 px-2 py-1 rounded-lg text-xs font-mono font-semibold border border-slate-200 dark:border-[#27272a] bg-white dark:bg-[#18181b]"
                                 />
                               ) : (
@@ -504,14 +524,7 @@ export const TariffPreferencesPanel: React.FC<TariffPreferencesPanelProps> = ({ 
                                   step={10}
                                   placeholder="0"
                                   value={tariff.demandChargePerKWDOP || 0}
-                                  onChange={(e) => {
-                                    const dopVal = parseFloat(e.target.value) || 0;
-                                    const usdVal = Math.round((dopVal / 60.0) * 100) / 100;
-                                    updateDistributorTariff(prefDistributorTab, tariff.code, {
-                                      demandChargePerKWDOP: dopVal,
-                                      demandChargePerKWUSD: usdVal,
-                                    });
-                                  }}
+                                  onChange={(e) => updateDistributorTariff(prefDistributorTab, tariff.code, demandPatch('DOP', numberOf(e.target.value)))}
                                   className="w-22 px-2 py-1 rounded-lg text-xs font-mono font-semibold border border-slate-200 dark:border-[#27272a] bg-white dark:bg-[#18181b]"
                                 />
                               )}

@@ -126,7 +126,7 @@ export const ProfileSection: React.FC = () => {
 
   return (
     <section id="sec-cuenta" className="flex flex-col gap-4 scroll-mt-6">
-      <div className="flex items-center justify-between">
+      <div data-settings-section-head="" className="flex items-center justify-between">
         <div>
           <h3 className="text-xl font-bold tracking-tight text-slate-900 dark:text-white">Perfil de Usuario</h3>
           <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
@@ -136,7 +136,7 @@ export const ProfileSection: React.FC = () => {
       </div>
 
       {/* Tarjeta de Perfil */}
-      <div className="bg-white dark:bg-[#18181b] border border-slate-200/80 dark:border-[#27272a] rounded-2xl p-7 shadow-xs">
+      <div data-settings-card="" className="bg-white dark:bg-[#18181b] border border-slate-200/80 dark:border-[#27272a] rounded-2xl p-7 shadow-xs">
         {currentUser ? (
           <div className="flex flex-col md:flex-row items-start md:items-center gap-7">
             {/* Avatar & Rol */}
@@ -207,9 +207,9 @@ export const ProfileSection: React.FC = () => {
                   <Building2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
                   <span>Empresa: <strong>{currentUser.organizationName || 'tu organización'}</strong></span>
                 </div>
-                <div className="flex items-center gap-2 text-slate-500 dark:text-zinc-400">
-                  <span className={`w-2 h-2 rounded-full ${isAuthenticated ? 'bg-emerald-500 animate-pulse' : 'bg-amber-500'}`} />
-                  <span>Servidor: <span className="font-mono text-[11px]">{syncSettings.serverUrl}</span></span>
+                <div className="flex min-w-0 items-center gap-2 text-slate-500 dark:text-zinc-400">
+                  <span className={`w-2 h-2 shrink-0 rounded-full ${isAuthenticated ? 'bg-emerald-500 animate-pulse' : 'bg-amber-500'}`} />
+                  <span className="min-w-0 break-all">Servidor: <span className="font-mono text-[11px]">{syncSettings.serverUrl}</span></span>
                 </div>
               </div>
 
@@ -265,14 +265,14 @@ export const ProfileSection: React.FC = () => {
                   </button>
                 </form>
               ) : (
-                <div className="pt-3 border-t border-slate-100 dark:border-[#27272a] flex flex-wrap items-center justify-between gap-3">
+                <div className="pt-3 border-t border-slate-100 dark:border-[#27272a] flex flex-wrap items-center justify-between gap-3" data-settings-stack="">
                   <div>
                     <span className="text-xs font-semibold text-slate-800 dark:text-zinc-200">Seguridad & Sesión</span>
                     <p className="text-[11px] text-slate-500 dark:text-zinc-400">
                       Token activo con auto-renovación continua y permisos vigentes ({displayRole}).
                     </p>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2" data-settings-stack="">
                     <button
                       onClick={handleVerifySession}
                       disabled={validatingSession}
@@ -296,7 +296,7 @@ export const ProfileSection: React.FC = () => {
         ) : (
           /* Formulario de Login / Registro cuando no está autenticado */
           <div className="flex flex-col gap-5">
-            <div className="flex items-center gap-2 p-1 bg-slate-100 dark:bg-[#27272a] rounded-xl w-fit">
+            <div className="flex items-center gap-2 p-1 bg-slate-100 dark:bg-[#27272a] rounded-xl w-fit [[data-settings-shell=mobile]_&]:w-full [[data-settings-shell=mobile]_&>button]:flex-1">
               <button
                 onClick={() => setAuthMode('login')}
                 className={`px-4 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
@@ -381,6 +381,8 @@ export const ProfileSection: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => setShowAuthPassword(!showAuthPassword)}
+                      aria-label={showAuthPassword ? 'Ocultar contraseña' : 'Ver contraseña'}
+                      data-settings-password-toggle=""
                       className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-600 dark:hover:text-zinc-200 cursor-pointer"
                     >
                       {showAuthPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -402,7 +404,7 @@ export const ProfileSection: React.FC = () => {
                 </div>
               )}
 
-              <div className="flex justify-end pt-2">
+              <div className="flex justify-end pt-2" data-settings-stack="">
                 <button
                   type="submit"
                   disabled={authLoading}

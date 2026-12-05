@@ -84,8 +84,8 @@ export interface DefaultSimulationSettings {
  * `quotation-editor` pasa a `quotations-hub`.
  */
 export type AppView = 'dashboard' | 'simulator' | 'pdf-preview' | 'project-hub' | 'companies-hub' | 'clients-hub' | 'quotations-hub' | 'quotation-editor' | 'quotation-library';
-/** Pestañas del modal de Ajustes. `agents` agrupa permisos, actividad y conexión MCP. */
-export type SettingsTab = 'sync' | 'account' | 'share' | 'ai' | 'equipment' | 'cloudflare' | 'features' | 'agents';
+/** Pestañas del modal de Ajustes. `agents` agrupa permisos, actividad y conexión MCP. `home` es el índice de Ajustes en el móvil (en escritorio, Cuenta). */
+export type SettingsTab = 'home' | 'sync' | 'account' | 'share' | 'ai' | 'equipment' | 'cloudflare' | 'features' | 'agents';
 
 export interface CommitProjectEditsOptions extends ApplyProjectEditsOptions {
   source: ProjectEditSource;

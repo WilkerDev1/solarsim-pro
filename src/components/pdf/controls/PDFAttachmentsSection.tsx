@@ -13,6 +13,7 @@ import { canWrite } from '../../../../shared/permissions';
 import { ownsProject } from '../../../store/sync/projectReconciliation';
 import { manualAnnexKey, manualAnnexRegistry, type ManualAnnexSyncEntry } from '../../../store/sync/manualAnnexRegistry';
 import { reattachedAnnexList, retryManualAnnex } from '../../../store/sync/manualAnnexSync';
+import { useShellMode } from '../../../features/shell/useShellMode';
 
 interface PDFAttachmentsSectionProps {
   isDark: boolean;
@@ -26,6 +27,8 @@ export const PDFAttachmentsSection: React.FC<PDFAttachmentsSectionProps> = ({
   updateDocumentCustomization,
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  // Móvil: «Añadir PDF» es un botón (sin zona de arrastre) y los anexos se ordenan con ↑ / ↓.
+  const mobile = useShellMode() === 'mobile';
   const reattachInputRef = useRef<HTMLInputElement>(null);
   const reattachTarget = useRef<string | null>(null);
   // Estados entre equipos de los anexos manuales (registro local reactivo).
@@ -350,19 +353,21 @@ export const PDFAttachmentsSection: React.FC<PDFAttachmentsSectionProps> = ({
         </span>
       </div>
 
-      <p className={`text-[11px] leading-relaxed text-slate-500 dark:text-zinc-400`}>
-        Las fichas técnicas del catálogo de los equipos de esta propuesta se anexan solas (insignia «Automática»). Adjunta aquí planos, certificados u otros PDF: se fusionan al final de la propuesta al exportar.
-      </p>
+      {!mobile && (
+        <p className={`text-[11px] leading-relaxed text-slate-500 dark:text-zinc-400`}>
+          Las fichas técnicas del catálogo de los equipos de esta propuesta se anexan solas (insignia «Automática»). Adjunta aquí planos, certificados u otros PDF: se fusionan al final de la propuesta al exportar.
+        </p>
+      )}
 
       {detected.length > 0 && (
         <div className="space-y-2 rounded-lg border border-emerald-500/40 p-3">
           <p className="text-xs font-semibold">Fichas del catálogo para esta propuesta</p>
           {detected.map(source => <button key={source.key} type="button" disabled={isUploading || currentProject.isDeleted}
             onClick={() => void handleAddCatalogDatasheet(source)}
-            className="block w-full rounded border border-emerald-500/40 px-2 py-2 text-left text-xs disabled:opacity-50">
+            className={`block w-full rounded border border-emerald-500/40 px-2 py-2 text-left text-xs disabled:opacity-50${mobile ? ' min-h-[44px]' : ''}`}>
             {attachedPdfs.some(att => att.sourceDatasheetKey === source.key) ? '↻ Recuperar' : '+ Adjuntar'} {datasheetFileName(source.item.displayName)}
           </button>)}
-          <p className="text-[11px] opacity-70">Se descargan una vez y quedan disponibles como anexos en este dispositivo.</p>
+          {!mobile && <p className="text-[11px] opacity-70">Se descargan una vez y quedan disponibles como anexos en este dispositivo.</p>}
         </div>
       )}
       {dismissedCount > 0 && (
@@ -429,6 +434,20 @@ export const PDFAttachmentsSection: React.FC<PDFAttachmentsSectionProps> = ({
         }}
       />
 
+      {mobile ? (
+        <button
+          type="button"
+          onClick={() => {
+            if (fileInputRef.current) fileInputRef.current.value = '';
+            fileInputRef.current?.click();
+          }}
+          disabled={isUploading}
+          className="pdf-touch-add"
+        >
+          <UploadCloud className="w-4 h-4" aria-hidden />
+          {isUploading ? 'Procesando PDF…' : 'Añadir PDF'}
+        </button>
+      ) : (
       <div
         onClick={() => {
           if (fileInputRef.current) {
@@ -468,6 +487,7 @@ export const PDFAttachmentsSection: React.FC<PDFAttachmentsSectionProps> = ({
           </span>
         </div>
       </div>
+      )}
 
       {/* Resumen de Fusión Activa */}
       {enabledAttachments.length > 0 && (
@@ -494,6 +514,7 @@ export const PDFAttachmentsSection: React.FC<PDFAttachmentsSectionProps> = ({
               key={doc.id}
               doc={doc}
               idx={idx}
+              total={attachedPdfs.length}
               isDark={isDark}
               draggedAttIndex={draggedAttIndex}
               dragOverAttIndex={dragOverAttIndex}

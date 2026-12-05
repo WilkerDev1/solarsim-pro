@@ -11,7 +11,7 @@ export const AgentActivityPanel: React.FC = () => {
   const visible = listAgentActivity(activity, filter);
   return (
     <section aria-labelledby="agent-activity-title" className="space-y-4">
-      <div className="flex flex-wrap items-end justify-between gap-3">
+      <div className="flex flex-wrap items-end justify-between gap-3" data-settings-stack="">
         <div>
           <h3 id="agent-activity-title" className="text-xl font-semibold tracking-tight text-slate-900 dark:text-white">Actividad de agentes</h3>
           <p className="mt-2 text-sm text-slate-600 dark:text-zinc-400">Cambios aplicados por agentes en este espacio de trabajo (últimos 300).</p>

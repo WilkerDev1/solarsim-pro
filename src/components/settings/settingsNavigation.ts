@@ -14,7 +14,7 @@ export const settingsSections = [
 export type SettingsSectionId = typeof settingsSections[number]['id'];
 export function resolveSettingsSection(tab: string): SettingsSectionId {
   const aliases: Record<string, SettingsSectionId> = {
-    ai: 'integraciones', sync: 'integraciones', share: 'cloudflare', equipment: 'catalogo', account: 'cuenta', features: 'funciones', agents: 'agentes',
+    home: 'cuenta', ai: 'integraciones', sync: 'integraciones', share: 'cloudflare', equipment: 'catalogo', account: 'cuenta', features: 'funciones', agents: 'agentes',
   };
   return aliases[tab] ?? settingsSections.find((section) => section.id === tab)?.id ?? 'cuenta';
 }

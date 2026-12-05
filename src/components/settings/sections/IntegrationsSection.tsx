@@ -25,9 +25,11 @@ import {
 } from 'lucide-react';
 
 import { VoiceNotesSettings } from './VoiceNotesSettings';
+import { useOpenSettingsSection } from '../settingsNavigationContext';
 import { getWebDefaultApiOrigin, pinnedApiOrigin } from '../../../platform/runtime';
 
 export const IntegrationsSection: React.FC = () => {
+  const openSettingsSection = useOpenSettingsSection();
   const {
     geminiApiKey,
     setGeminiApiKey,
@@ -241,7 +243,7 @@ export const IntegrationsSection: React.FC = () => {
 
   return (
     <section id="sec-integraciones" className="flex flex-col gap-6 scroll-mt-6">
-      <div>
+      <div data-settings-section-head="">
         <h3 className="text-xl font-bold tracking-tight text-slate-900 dark:text-white">IA & Integraciones</h3>
         <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
           Conecta Google Gemini Vision, Cloudflare Workers y el servidor central de datos.
@@ -250,8 +252,8 @@ export const IntegrationsSection: React.FC = () => {
 
       <div className="flex flex-col gap-6">
         {/* 🤖 Tarjeta Google Gemini AI */}
-        <div className="bg-white dark:bg-[#18181b] border border-slate-200/80 dark:border-[#27272a] rounded-2xl p-6 shadow-xs flex flex-col gap-5">
-          <div className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-[#27272a]">
+        <div data-settings-card="" className="bg-white dark:bg-[#18181b] border border-slate-200/80 dark:border-[#27272a] rounded-2xl p-6 shadow-xs flex flex-col gap-5">
+          <div data-settings-card-head="" className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-[#27272a]">
             <div className="flex items-center gap-3">
               <div className="w-9 h-9 rounded-xl bg-purple-50 text-purple-600 dark:bg-purple-950/40 dark:text-purple-400 flex items-center justify-center shadow-2xs">
                 <Sparkles className="w-5 h-5" />
@@ -263,7 +265,7 @@ export const IntegrationsSection: React.FC = () => {
                     IA NATIVA
                   </span>
                 </div>
-                <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
+                <p data-settings-subtitle="" className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
                   Extracción multimodal inteligente de facturas eléctricas dominicanas, datasheets y listas de precios.
                 </p>
               </div>
@@ -298,7 +300,7 @@ export const IntegrationsSection: React.FC = () => {
                 </button>
               </div>
               <div className="relative">
-                <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
+                <div data-settings-key-icon="" className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
                   <Key className="w-4 h-4" />
                 </div>
                 <input
@@ -306,12 +308,14 @@ export const IntegrationsSection: React.FC = () => {
                   value={aiKeyInput}
                   onChange={(e) => setAiKeyInput(e.target.value)}
                   placeholder="AIzaSy..."
+                  data-settings-key-input=""
                   className="w-full pl-10 pr-24 py-2 rounded-xl text-sm border border-slate-200 dark:border-[#27272a] bg-white dark:bg-[#121214] text-slate-900 dark:text-zinc-100 font-mono focus:outline-hidden"
                 />
-                <div className="absolute inset-y-0 right-0 pr-1.5 flex items-center gap-1">
+                <div data-settings-key-actions="" className="absolute inset-y-0 right-0 pr-1.5 flex items-center gap-1">
                   <button
                     type="button"
                     onClick={() => setAiShowKey(!aiShowKey)}
+                    aria-label={aiShowKey ? 'Ocultar clave' : 'Ver clave'}
                     className="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-zinc-200 cursor-pointer"
                   >
                     {aiShowKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -506,15 +510,15 @@ export const IntegrationsSection: React.FC = () => {
         </div>
 
         {/* ☁️ Tarjeta Cloudflare Pages & Workers */}
-        <div className="bg-white dark:bg-[#18181b] border border-slate-200/80 dark:border-[#27272a] rounded-2xl p-6 shadow-xs flex flex-col gap-5">
-          <div className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-[#27272a]">
+        <div data-settings-card="" className="bg-white dark:bg-[#18181b] border border-slate-200/80 dark:border-[#27272a] rounded-2xl p-6 shadow-xs flex flex-col gap-5">
+          <div data-settings-card-head="" className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-[#27272a]">
             <div className="flex items-center gap-3">
               <div className="w-9 h-9 rounded-xl bg-orange-50 text-orange-600 dark:bg-orange-950/40 dark:text-orange-400 flex items-center justify-center shadow-2xs">
                 <Cloud className="w-5 h-5" />
               </div>
               <div>
                 <h4 className="text-sm font-bold text-slate-900 dark:text-white">Cloudflare Share Worker</h4>
-                <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
+                <p data-settings-subtitle="" className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
                   Microservicio serverless con KV para generar enlaces públicos web y códigos QR interactivos.
                 </p>
               </div>
@@ -523,7 +527,7 @@ export const IntegrationsSection: React.FC = () => {
 
           <div className="flex flex-col gap-3">
             <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300">URL del Worker</label>
-            <div className="flex gap-2">
+            <div className="flex gap-2" data-settings-stack="">
               <div className="relative flex-1">
                 <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
                   <Globe className="w-4 h-4" />
@@ -559,19 +563,15 @@ export const IntegrationsSection: React.FC = () => {
               </div>
             )}
 
-            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2.5 p-3 rounded-xl bg-orange-500/10 border border-orange-500/20 text-xs mt-1">
+            <div data-settings-stack="" className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2.5 p-3 rounded-xl bg-orange-500/10 border border-orange-500/20 text-xs mt-1">
               <div className="flex items-center gap-2 text-orange-700 dark:text-orange-300">
                 <Globe className="w-4 h-4 shrink-0" />
                 <span>Consulta la tabla gráfica con todas las propuestas creadas y su tiempo restante.</span>
               </div>
               <button
                 type="button"
-                onClick={() => {
-                  const target = document.getElementById('sec-cloudflare');
-                  if (target) {
-                    target.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                  }
-                }}
+                // Propuestas web es otra sección (oculta): se navega a ella, no se desplaza hacia ella.
+                onClick={() => openSettingsSection('cloudflare')}
                 className="px-3 py-1.5 rounded-lg bg-orange-600 hover:bg-orange-500 text-white font-bold text-xs shrink-0 transition-colors cursor-pointer"
               >
                 Ver Historial Web ➡️
@@ -581,15 +581,15 @@ export const IntegrationsSection: React.FC = () => {
         </div>
 
         {/* 🏢 Tarjeta Servidor Central & PostgreSQL Sync */}
-        <div className="bg-white dark:bg-[#18181b] border border-slate-200/80 dark:border-[#27272a] rounded-2xl p-6 shadow-xs flex flex-col gap-5">
-          <div className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-[#27272a]">
+        <div data-settings-card="" className="bg-white dark:bg-[#18181b] border border-slate-200/80 dark:border-[#27272a] rounded-2xl p-6 shadow-xs flex flex-col gap-5">
+          <div data-settings-card-head="" className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-[#27272a]">
             <div className="flex items-center gap-3">
               <div className="w-9 h-9 rounded-xl bg-blue-50 text-blue-600 dark:bg-blue-950/40 dark:text-blue-400 flex items-center justify-center shadow-2xs">
                 <Server className="w-5 h-5" />
               </div>
               <div>
                 <h4 className="text-sm font-bold text-slate-900 dark:text-white">Servidor Central & Base de Datos</h4>
-                <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
+                <p data-settings-subtitle="" className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
                   Sincronización colaborativa de proyectos, control de versiones V2/V3 y catálogo multi-usuario.
                 </p>
               </div>
@@ -613,7 +613,7 @@ export const IntegrationsSection: React.FC = () => {
               <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1.5">
                 Endpoint API del Servidor
               </label>
-              <div className="flex gap-2">
+              <div className="flex gap-2" data-settings-stack="">
                 <input
                   type="text"
                   value={serverUrlInput}
@@ -642,7 +642,7 @@ export const IntegrationsSection: React.FC = () => {
             </div>
 
             {/* Auto-Sync Toggle */}
-            <div className="p-3.5 rounded-xl border border-slate-200/70 dark:border-[#27272a] bg-slate-50/50 dark:bg-[#121214]/50 flex items-center justify-between">
+            <div className="p-3.5 rounded-xl border border-slate-200/70 dark:border-[#27272a] bg-slate-50/50 dark:bg-[#121214]/50 flex items-center justify-between gap-3">
               <div>
                 <span className="text-xs font-bold text-slate-800 dark:text-zinc-200">
                   Auto-Sincronización Silenciosa (Zero-Click Sync)
@@ -651,9 +651,10 @@ export const IntegrationsSection: React.FC = () => {
                   Sincroniza proyectos automáticamente cada 15 segundos y al enfocar la ventana.
                 </p>
               </div>
-              <label className="relative inline-flex items-center cursor-pointer">
+              <label data-settings-check="" className="relative inline-flex items-center cursor-pointer">
                 <input
                   type="checkbox"
+                  aria-label="Auto-sincronización silenciosa"
                   checked={syncSettings.autoSyncEnabled}
                   onChange={(e) => setSyncSettings({ autoSyncEnabled: e.target.checked })}
                   className="w-4 h-4 text-emerald-600 rounded border-slate-300 focus:ring-emerald-500 cursor-pointer"

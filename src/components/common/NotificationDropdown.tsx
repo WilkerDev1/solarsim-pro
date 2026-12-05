@@ -11,10 +11,15 @@ import {
   AlertTriangle,
   FolderKanban,
   Clock,
+  X,
 } from 'lucide-react';
 import { TeamNotification } from '../../types';
 
-export const NotificationDropdown: React.FC = () => {
+/**
+ * `controlled`: sin campana propia (el shell móvil la abre desde el menú ⋯); el panel queda fijo bajo la cabecera,
+ * a ancho seguro (`100vw - 16px`) para no salirse por la izquierda a 320/360 px.
+ */
+export const NotificationDropdown: React.FC<{ controlled?: { open: boolean; onClose: () => void } }> = ({ controlled }) => {
   const {
     notifications,
     unreadNotificationsCount,
@@ -26,17 +31,22 @@ export const NotificationDropdown: React.FC = () => {
   } = useSimulationStore(useShallow((s) => ({ notifications: s.notifications, unreadNotificationsCount: s.unreadNotificationsCount, markAsRead: s.markAsRead, markAllAsRead: s.markAllAsRead, clearNotifications: s.clearNotifications, setActiveProject: s.setActiveProject, sidebarTheme: s.sidebarTheme })));
 
   const isDark = sidebarTheme === 'dark';
-  const [isOpen, setIsOpen] = useState(false);
+  const [ownOpen, setOwnOpen] = useState(false);
+  const isOpen = controlled ? controlled.open : ownOpen;
+  const onCloseRef = useRef(controlled?.onClose);
+  onCloseRef.current = controlled?.onClose;
+  const close = () => (onCloseRef.current ? onCloseRef.current() : setOwnOpen(false));
+  const sheet = !!controlled;
   const containerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
       if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        setIsOpen(false);
+        close();
       }
     };
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setIsOpen(false);
+      if (e.key === 'Escape') close();
     };
 
     if (isOpen) {
@@ -79,15 +89,15 @@ export const NotificationDropdown: React.FC = () => {
     markAsRead(notif.id);
     if (notif.projectId) {
       setActiveProject(notif.projectId, 'project-hub');
-      setIsOpen(false);
+      close();
     }
   };
 
   return (
     <div className="relative" ref={containerRef}>
       {/* 🔔 Bell Button */}
-      <button
-        onClick={() => setIsOpen((prev) => !prev)}
+      {!sheet && <button
+        onClick={() => setOwnOpen((prev) => !prev)}
         className={`relative p-2 rounded-xl transition-all duration-150 cursor-pointer ${
           isOpen
             ? isDark
@@ -106,16 +116,18 @@ export const NotificationDropdown: React.FC = () => {
             <span className="relative inline-flex rounded-full h-2 w-2 bg-rose-500"></span>
           </span>
         )}
-      </button>
+      </button>}
 
       {/* 🪟 Notification Popover Dropdown */}
       {isOpen && (
         <div
-          className={`absolute right-0 top-12 w-80 sm:w-96 rounded-2xl shadow-2xl border z-50 overflow-hidden animate-in fade-in zoom-in-95 duration-150 bg-white border-slate-200 text-slate-900 dark:bg-[#18181b] dark:border-[#27272a] dark:text-zinc-100`}
+          role={sheet ? 'dialog' : undefined}
+          aria-label={sheet ? 'Avisos del equipo' : undefined}
+          className={`${sheet ? 'fixed left-2 top-[calc(env(safe-area-inset-top)+116px)] w-[calc(100vw-16px)] max-h-[calc(100dvh-env(safe-area-inset-top)-132px)] flex flex-col' : 'absolute right-0 top-12 w-80 sm:w-96'} rounded-2xl shadow-2xl border z-50 overflow-hidden animate-in fade-in zoom-in-95 duration-150 bg-white border-slate-200 text-slate-900 dark:bg-[#18181b] dark:border-[#27272a] dark:text-zinc-100`}
         >
           {/* Header */}
           <div
-            className={`flex items-center justify-between px-4 py-3 border-b border-slate-100 bg-slate-50 dark:border-[#27272a] dark:bg-[#121214]`}
+            className={`flex items-center justify-between ${sheet ? 'pl-4 pr-1 py-1 shrink-0' : 'px-4 py-3'} border-b border-slate-100 bg-slate-50 dark:border-[#27272a] dark:bg-[#121214]`}
           >
             <div className="flex items-center gap-2">
               <span className="font-bold text-xs uppercase tracking-wider">Actividad de Equipo</span>
@@ -130,7 +142,7 @@ export const NotificationDropdown: React.FC = () => {
               {unreadNotificationsCount > 0 && (
                 <button
                   onClick={markAllAsRead}
-                  className="p-1 rounded text-zinc-400 hover:text-emerald-400 transition-colors text-[11px] font-medium flex items-center gap-1"
+                  className={`${sheet ? 'min-h-11 px-2' : 'p-1'} rounded text-zinc-400 hover:text-emerald-400 transition-colors text-[11px] font-medium flex items-center gap-1`}
                   title="Marcar todas como leídas"
                 >
                   <CheckCheck className="w-3.5 h-3.5" />
@@ -140,24 +152,30 @@ export const NotificationDropdown: React.FC = () => {
               {notifications.length > 0 && (
                 <button
                   onClick={clearNotifications}
-                  className="p-1 rounded text-zinc-400 hover:text-rose-400 transition-colors"
+                  className={`${sheet ? 'w-11 h-11 flex items-center justify-center' : 'p-1'} rounded text-zinc-400 hover:text-rose-400 transition-colors`}
                   title="Vaciar notificaciones"
+                  aria-label="Vaciar notificaciones"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              )}
+              {sheet && (
+                <button type="button" onClick={close} aria-label="Cerrar avisos" className="w-11 h-11 flex items-center justify-center rounded-xl text-slate-500 dark:text-zinc-400">
+                  <X className="w-4 h-4" />
                 </button>
               )}
             </div>
           </div>
 
           {/* List */}
-          <div className="max-h-80 overflow-y-auto divide-y divide-zinc-800/40">
+          <div className={`${sheet ? 'flex-1 min-h-0 overscroll-contain' : 'max-h-80'} overflow-y-auto divide-y divide-zinc-800/40`}>
             {notifications.length === 0 ? (
               <div className="p-8 text-center flex flex-col items-center justify-center text-zinc-400">
                 <Bell className="w-8 h-8 text-zinc-600 mb-2 opacity-50" />
                 <p className="text-xs font-semibold">Sin notificaciones pendientes</p>
-                <p className="text-[11px] text-zinc-500 mt-1">
+                {!sheet && <p className="text-[11px] text-zinc-500 mt-1">
                   Los cambios de tu equipo y avisos de versión aparecerán aquí.
-                </p>
+                </p>}
               </div>
             ) : (
               notifications.map((notif) => (

@@ -17,6 +17,7 @@ import { OrganizationManagement } from "./OrganizationManagement";
 import "./company-center.css";
 import { draftOwnerKey } from "../../utils/draftOwnerKey";
 import { confirmAction } from "../common/confirmAction";
+import { useShellMode } from "../../features/shell/useShellMode";
 
 type Section = "profiles" | "organization" | "consultant";
 export function CompanyProfileHubView() {
@@ -30,6 +31,9 @@ export function CompanyProfileHubView() {
   } = store;
   const ownerKey = draftOwnerKey(store.workspaceScope, store.syncSettings);
   const [section, setSection] = useState<Section>("profiles");
+  // Móvil: secciones → lista de membretes → editor (o secciones → organización / consultor), un nivel por pantalla.
+  const mobile = useShellMode() === "mobile";
+  const [mobileLevel, setMobileLevel] = useState<"sections" | "list" | "detail">("sections");
   const [selected, setSelected] = useState(activeCompanyId);
   const [creating, setCreating] = useState(false);
   const initial =
@@ -87,6 +91,7 @@ export function CompanyProfileHubView() {
   }, [ownerKey]);
   const select = async (company: CompanyProfile) => {
     if (!(await allowLeave())) return;
+    if (mobile) setMobileLevel("detail");
     draftEpoch.current++;
     setSelected(company.id);
     setCreating(false);
@@ -94,8 +99,8 @@ export function CompanyProfileHubView() {
     setMessage("");
     setError("");
   };
-  const changeSection = async (next: Section) => {
-    if (next !== section && !(await allowActiveLeave())) return;
+  const changeSection = async (next: Section): Promise<boolean> => {
+    if (next !== section && !(await allowActiveLeave())) return false;
     if (next !== section) setConsultant({ ...localUserProfile });
     if (next !== "profiles" && original) {
       setDraft({ ...original });
@@ -104,6 +109,7 @@ export function CompanyProfileHubView() {
     setSection(next);
     setMessage("");
     setError("");
+    return true;
   };
   const upload = (
     file: File | undefined,
@@ -290,8 +296,25 @@ export function CompanyProfileHubView() {
       );
     }
   };
+  const openSection = async (next: Section) => {
+    if (!(await changeSection(next))) return;
+    if (mobile) setMobileLevel(next === "profiles" ? "list" : "detail");
+  };
+  const mobileBack = mobileLevel === "detail" && section === "profiles" ? { label: "Membretes", to: "list" as const } : { label: "Empresa", to: "sections" as const };
   return (
-    <div className="company-center" data-theme={sidebarTheme}>
+    <div className="company-center" data-theme={sidebarTheme} data-mobile-level={mobile ? mobileLevel : undefined}>
+      {mobile ? (
+        <header>
+          {mobileLevel === "sections" ? (
+            <h1>Centro empresarial</h1>
+          ) : (
+            <button type="button" className="cc-back" onClick={() => setMobileLevel(mobileBack.to)}>
+              <ArrowLeft size={18} aria-hidden="true" />
+              {mobileBack.label}
+            </button>
+          )}
+        </header>
+      ) : (
       <header>
         <button
           aria-label="Volver a propuestas"
@@ -305,34 +328,35 @@ export function CompanyProfileHubView() {
         <Building2 size={20} className="cc-status" />
         <h1>Centro empresarial</h1>
       </header>
+      )}
       <div className="company-center-body">
         <aside>
           <h3>Gestión empresarial</h3>
-          <nav aria-label="Centro empresarial">
+          <nav aria-label="Centro empresarial" className="cc-sections-nav">
             <button
               aria-current={section === "profiles" ? "page" : undefined}
-              onClick={() => changeSection("profiles")}
+              onClick={() => void openSection("profiles")}
             >
               <Building2 size={18} />
               Membretes y marcas
             </button>
             <button
               aria-current={section === "organization" ? "page" : undefined}
-              onClick={() => changeSection("organization")}
+              onClick={() => void openSection("organization")}
             >
               <Users size={18} />
               Organizaciones y equipo
             </button>
             <button
               aria-current={section === "consultant" ? "page" : undefined}
-              onClick={() => changeSection("consultant")}
+              onClick={() => void openSection("consultant")}
             >
               <UserRound size={18} />
               Perfil del consultor
             </button>
           </nav>
           {section === "profiles" && (
-            <>
+            <div className="cc-membretes">
               <div className="cc-aside-divider" />
               <div
                 className="cc-inline"
@@ -356,6 +380,7 @@ export function CompanyProfileHubView() {
                     });
                     setError("");
                     setMessage("");
+                    if (mobile) setMobileLevel("detail");
                   }}
                 >
                   <Plus size={16} />
@@ -385,7 +410,7 @@ export function CompanyProfileHubView() {
                   </button>
                 ))}
               </nav>
-            </>
+            </div>
           )}
         </aside>
         <main>
@@ -400,7 +425,7 @@ export function CompanyProfileHubView() {
             ) : section === "consultant" ? (
               <>
                 <h2>Perfil del consultor</h2>
-                <p>
+                <p className="cc-explainer">
                   Identidad profesional guardada en este dispositivo. Los
                   permisos de acceso los determina tu cuenta de la organización.
                 </p>
@@ -482,7 +507,7 @@ export function CompanyProfileHubView() {
                     </span>
                   )}
                 </div>
-                <p>
+                <p className="cc-explainer">
                   Define la identidad que se copiará a las nuevas propuestas.
                   Activar un membrete no cambia de organización ni modifica
                   documentos anteriores.
@@ -499,7 +524,7 @@ export function CompanyProfileHubView() {
                   <fieldset disabled={readOnlyProfile || saving} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
                   <section className="cc-section">
                     <h3>Logo y recursos de marca</h3>
-                    <p>
+                    <p className="cc-explainer">
                       El logo se incorpora a las nuevas propuestas. El sello y
                       los colores se conservan como recursos del perfil.
                     </p>
@@ -626,7 +651,8 @@ export function CompanyProfileHubView() {
                       {error}
                     </div>
                   )}
-                  <div className="cc-actions">
+                  {/* Con cambios, en el móvil las acciones de guardar quedan fijas abajo (sobre el área segura y el teclado). */}
+                  <div className="cc-actions" data-save-bar={dirty ? "" : undefined}>
                     {!creating && !sharedProfile && companies.length > 1 && (
                       <button
                         type="button"
@@ -697,7 +723,7 @@ export function CompanyProfileHubView() {
                 )}
                 <section className="cc-section">
                   <h3>Respaldo de membretes</h3>
-                  <p>
+                  <p className="cc-explainer">
                     Exporta los perfiles de este espacio. Al importar se crean
                     copias; no se reemplazan propuestas, cuentas ni permisos.
                   </p>
