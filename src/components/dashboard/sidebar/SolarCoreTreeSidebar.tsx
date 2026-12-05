@@ -28,6 +28,7 @@ import { CreateFolderModal } from './CreateFolderModal';
 import { UpdateAvailableBanner } from './UpdateAvailableBanner';
 import { ProjectFolder } from '../../../types';
 import { hiddenFolderIdSet, isProjectInFolderView } from '../../../utils/folderVisibility';
+import { useShellMode } from '../../../features/shell/useShellMode';
 import electsunEmblem from '../../../assets/electsun-emblem-transparent.png';
 
 export const SolarCoreTreeSidebar: React.FC = () => {
@@ -54,6 +55,8 @@ export const SolarCoreTreeSidebar: React.FC = () => {
     getActiveCompany,
     setActiveView,
   } = useSimulationStore(useShallow((s) => ({ projects: s.projects, folders: s.folders, folderSyncFeedback: s.folderSyncFeedback, folderChanges: s.folderChanges, resolveFolderConflict: s.resolveFolderConflict, syncFoldersWithServer: s.syncFoldersWithServer, activeFolderId: s.activeFolderId, setActiveFolderId: s.setActiveFolderId, activeTeamMemberFilter: s.activeTeamMemberFilter, setActiveTeamMemberFilter: s.setActiveTeamMemberFilter, setActiveProject: s.setActiveProject, syncSettings: s.syncSettings, openSettingsModal: s.openSettingsModal, moveProjectToFolder: s.moveProjectToFolder, deleteFolder: s.deleteFolder, isTrashActive: s.isTrashActive, setIsTrashActive: s.setIsTrashActive, moveToTrash: s.moveToTrash, localUserProfile: s.localUserProfile, getActiveCompany: s.getActiveCompany, setActiveView: s.setActiveView, companies: s.companies, activeCompanyId: s.activeCompanyId })));
+  // Shell móvil: el árbol va en una hoja (`MobileTreePanel`); sin marca ni pie de cuenta (ya están en el cajón).
+  const mobile = useShellMode() === 'mobile';
 
   const currentUser = syncSettings.currentUser;
   const activeCompany = getActiveCompany();
@@ -197,7 +200,7 @@ export const SolarCoreTreeSidebar: React.FC = () => {
 
       {/* ☀️ Header: SolarSim Pro Brand con Logo Electsun */}
       <div className="flex flex-col flex-1 overflow-y-auto">
-        <div className="p-4 pb-3.5 border-b border-slate-100 dark:border-[#222734] flex items-center justify-between">
+        <div className={`p-4 pb-3.5 border-b border-slate-100 dark:border-[#222734] items-center justify-between ${mobile ? 'hidden' : 'flex'}`}>
           <div className="flex items-center gap-2.5">
             <img
               src={electsunEmblem}
@@ -484,7 +487,7 @@ export const SolarCoreTreeSidebar: React.FC = () => {
                         <div className="pl-6 pr-1 flex flex-col gap-1 mt-1 border-l-2 border-slate-100 dark:border-[#272f3e] ml-4 max-h-60 overflow-y-auto custom-scrollbar">
                           {folderProjects.length === 0 ? (
                             <span className="text-[10px] text-slate-400 italic py-1 pl-2">
-                              Arrastra proyectos aquí
+                              {mobile ? 'Sin propuestas' : 'Arrastra proyectos aquí'}
                             </span>
                           ) : (
                             folderProjects.map((proj) => (
@@ -613,7 +616,7 @@ export const SolarCoreTreeSidebar: React.FC = () => {
       </div>
 
       {/* 👤 Área Inferior: Invitar Miembros & Perfil de Usuario / Modo Offline */}
-      <div className="p-4 border-t border-slate-100 dark:border-[#222734] flex flex-col gap-3 shrink-0">
+      <div className={`p-4 border-t border-slate-100 dark:border-[#222734] flex-col gap-3 shrink-0 ${mobile ? 'hidden' : 'flex'}`}>
         <UpdateAvailableBanner />
         {currentUser ? (
           <>

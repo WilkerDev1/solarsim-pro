@@ -8,6 +8,7 @@ import { resolveAssumptions } from '../../../../shared/assumptions';
 import { visibleQuotationItems } from '../../../../shared/quotationItems';
 import { formatProposalDate } from '../../../utils/formatDateUtils';
 import { CostMatrixTable } from './CostMatrixTable';
+import { useShellMode } from '../../../features/shell/useShellMode';
 
 interface QuotationEquipmentsTabProps {
   project: ProjectSimulation;
@@ -32,6 +33,7 @@ export const QuotationEquipmentsTab: React.FC<QuotationEquipmentsTabProps> = ({
   costTableCurrency,
   setCostTableCurrency,
 }) => {
+  const mobile = useShellMode() === 'mobile';
   const currentDateStr = React.useMemo(
     () => formatProposalDate(project?.client?.quoteDate || project?.customization?.quoteDate),
     [project?.client?.quoteDate, project?.customization?.quoteDate]
@@ -62,7 +64,7 @@ export const QuotationEquipmentsTab: React.FC<QuotationEquipmentsTabProps> = ({
       {/* Complete Interactive Invoice Proposal View */}
       <div className="bg-white border border-slate-300 rounded-2xl shadow-xl overflow-hidden font-sans shrink-0">
         {/* Header Electsun Dark Green Banner */}
-        <div className="bg-[#14532d] text-white px-8 py-5 flex justify-between items-center">
+        <div className={mobile ? 'bg-[#14532d] text-white px-4 py-4 flex flex-col items-start gap-3' : 'bg-[#14532d] text-white px-8 py-5 flex justify-between items-center'}>
           <div>
             <h2 className="text-[11px] font-semibold text-emerald-300 uppercase tracking-wider">
               PROPUESTA TÉCNICA Y ECONÓMICA • ID: {project.client.projectId || 'SP-2024-089'}
@@ -74,7 +76,7 @@ export const QuotationEquipmentsTab: React.FC<QuotationEquipmentsTabProps> = ({
               Ubicación: <span className="font-semibold text-white">{project.client.province || project.client.location}</span> | Fecha: <span className="font-semibold text-white">{currentDateStr}</span>
             </p>
           </div>
-          <div className="text-right">
+          <div className={mobile ? 'text-left' : 'text-right'}>
             <div className="text-2xl font-black tracking-tight text-white flex items-center gap-1.5 justify-end">
               <span className="w-3.5 h-3.5 bg-emerald-400 rounded-full inline-block"></span> electsun
             </div>
@@ -86,7 +88,7 @@ export const QuotationEquipmentsTab: React.FC<QuotationEquipmentsTabProps> = ({
           COTIZACIÓN DE SISTEMA FOTOVOLTAICO
         </div>
 
-        <div className="p-8 space-y-6 text-xs text-slate-800">
+        <div className={`${mobile ? 'p-3 sim-m-quote' : 'p-8'} space-y-6 text-xs text-slate-800`}>
           {project.specs.pricingMode !== "direct_watt" && [...(project.specs.panels || []),...(project.specs.inverters || []),...(project.specs.hasBattery ? project.specs.batteries || [] : [])].some(item=>item.unitPriceUSD === undefined) && <p role="alert" className="border border-amber-300 bg-amber-50 text-amber-900 p-3">Hay equipos sin costo registrado. Completa los precios antes de emitir esta cotización.</p>}
           {project.aiSource?.notes && <section aria-label="Notas técnicas del borrador"><h3 className="font-semibold mb-2">Notas técnicas revisadas</h3><p className="whitespace-pre-wrap">{project.aiSource.notes}</p></section>}
           {/* DATOS DEL CLIENTE */}
@@ -94,14 +96,14 @@ export const QuotationEquipmentsTab: React.FC<QuotationEquipmentsTabProps> = ({
             <h3 className="bg-slate-100 px-3 py-1 text-[11px] font-bold text-emerald-900 uppercase border-l-4 border-emerald-800 mb-2">
               DATOS DEL CLIENTE :
             </h3>
-            <div className="grid grid-cols-2 gap-4 px-2 text-[11px]">
+            <div className={`grid ${mobile ? 'grid-cols-1 gap-2 px-1' : 'grid-cols-2 gap-4 px-2'} text-[11px]`}>
               <div className="space-y-1">
                 <div><span className="font-bold text-slate-600">Cliente:</span> <span className="font-bold text-slate-900">{project.client.name}</span></div>
                 <div><span className="font-bold text-slate-600">Contacto:</span> {project.customization?.contactName || project.client.contactPerson || project.client.company || project.client.name}</div>
                 <div><span className="font-bold text-slate-600">Teléfono:</span> {project.customization?.clientPhone || (project.client.contactPhone && !project.client.contactPhone.includes(SAMPLE_PHONE_MARKER) ? project.client.contactPhone : '') || '—'}</div>
                 <div><span className="font-bold text-slate-600">Dirección:</span> {project.client.address || `${project.client.province || project.client.location || 'Santo Domingo'}, RD`}</div>
               </div>
-              <div className="space-y-1 text-right">
+              <div className={`space-y-1${mobile ? '' : ' text-right'}`}>
                 <div><span className="font-bold text-slate-600">N° Cotización:</span> <span className="font-bold text-slate-900">{project.client.quoteNumber || SAMPLE_QUOTE_NUMBER}</span></div>
                 <div><span className="font-bold text-slate-600">Fecha:</span> <span className="font-semibold text-slate-800">{currentDateStr}</span></div>
                 <div><span className="font-bold text-slate-600">Válido por:</span> <span className="font-bold text-emerald-700">{resolveAssumptions(project).quoteValidityDays} Días</span></div>
@@ -114,12 +116,12 @@ export const QuotationEquipmentsTab: React.FC<QuotationEquipmentsTabProps> = ({
             <h3 className="bg-slate-100 px-3 py-1 text-[11px] font-bold text-emerald-900 uppercase border-l-4 border-emerald-800 mb-2">
               ESPECIFICACIONES DEL SISTEMA
             </h3>
-            <div className="grid grid-cols-2 gap-4 bg-slate-50 p-3 rounded-lg border border-slate-200 text-[11px]">
+            <div className={`grid ${mobile ? 'grid-cols-1 gap-2' : 'grid-cols-2 gap-4'} bg-slate-50 p-3 rounded-lg border border-slate-200 text-[11px]`}>
               <div>
                 <div><span className="font-bold text-slate-700">Potencia (kW-dc):</span> <span className="font-bold text-slate-900">{summary.systemCapacityKWp.toFixed(2)}</span></div>
                 <div><span className="font-bold text-slate-700">Tipo de instalación:</span> Fotovoltaica</div>
               </div>
-              <div className="text-right">
+              <div className={mobile ? undefined : 'text-right'}>
                 <div><span className="font-bold text-slate-700">Consumo mensual estimado (kWh):</span> <span className="font-bold text-slate-900">{Math.round(summary.annualConsumptionKWh / 12).toLocaleString()}</span></div>
                 <div><span className="font-bold text-slate-700">{supplyPresentation(project.rates).kind === 'utility' ? 'EDES / Distribuidor:' : 'Suministro:'}</span> <span className="font-bold text-emerald-800">{supplySummaryText(project.rates, project.client.distributor || 'EDEESTE')}</span></div>
               </div>
@@ -188,7 +190,7 @@ export const QuotationEquipmentsTab: React.FC<QuotationEquipmentsTabProps> = ({
 
           {/* DESGLOSE FINANCIERO */}
           <div className="flex justify-end">
-            <div className="w-[380px] bg-slate-50 border border-slate-200 rounded-lg p-3 space-y-1.5 text-[11px]">
+            <div className={`w-full max-w-[380px] bg-slate-50 border border-slate-200 rounded-lg p-3 space-y-1.5 text-[11px]${mobile ? ' sim-m-breakdown' : ''}`}>
               <div className="flex justify-between text-slate-700">
                 <span className="font-semibold">SUB-TOTAL (USD) SIN ITBIS :</span>
                 <span className="font-bold">${summary.commercialPreTaxSubtotalUSD.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
@@ -274,7 +276,7 @@ export const QuotationEquipmentsTab: React.FC<QuotationEquipmentsTabProps> = ({
           </div>
 
           {/* GARANTÍAS Y NOS ENCARGAMOS DE GESTIONAR GRID */}
-          <div className="grid grid-cols-2 gap-4">
+          <div className={`grid ${mobile ? 'grid-cols-1' : 'grid-cols-2'} gap-4`}>
             <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 space-y-1 text-[11px]">
               <h4 className="font-bold text-emerald-900 border-b border-slate-200 pb-1 mb-1 uppercase tracking-wider flex items-center gap-1.5">
                 <ShieldCheck className="w-3.5 h-3.5 text-emerald-700" /> GARANTÍAS
@@ -305,7 +307,7 @@ export const QuotationEquipmentsTab: React.FC<QuotationEquipmentsTabProps> = ({
         </div>
 
         {/* Footer Electsun */}
-        <div className="px-8 py-3 bg-slate-100 border-t border-slate-200 flex justify-between items-center text-[10px] text-slate-600 font-semibold">
+        <div className={`${mobile ? 'px-4 py-3 flex flex-col items-start gap-1' : 'px-8 py-3 flex justify-between items-center'} bg-slate-100 border-t border-slate-200 text-[10px] text-slate-600 font-semibold`}>
           <div>Calle Ercilia Pepín #1, Plaza Toledo | Local 307 | Arroyo Manzano | Santo Domingo, RD | electsun.net</div>
           <div className="font-bold text-slate-800">Propuesta Cotización Electsun</div>
         </div>

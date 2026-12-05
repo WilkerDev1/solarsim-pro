@@ -19,6 +19,8 @@ import { parseDatasheetWithGemini } from "../../services/geminiDatasheetService"
 import { findCatalogMatchForVariant } from "../../utils/equipmentMatchingUtils";
 import { datasheetTitle, refreshMaxPvEstimate } from "../../utils/datasheetImport";
 import { attachImportedDatasheet, saveDatasheetLocally, type DatasheetImportReceipt } from "../../services/datasheetImportService";
+import { useShellMode } from "../../features/shell/useShellMode";
+import "./suppliers/equipment-offers.css";
 
 const technicalFields = {
   panel: [
@@ -62,6 +64,8 @@ export const AIDatasheetScannerModal: React.FC = () => {
     sidebarTheme,
   } = state;
   const dark = sidebarTheme === "dark";
+  // Móvil: hoja a pantalla completa (100dvh), un solo scroll y pie fijo con la acción principal.
+  const mobile = useShellMode() === "mobile";
   const dialog = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const generation = useRef(0);
@@ -285,33 +289,33 @@ export const AIDatasheetScannerModal: React.FC = () => {
   const count = data?.variants.filter((v) => v.selected).length || 0;
 
   return (
-    <div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/60 p-3 sm:p-6">
+    <div className={mobile ? "scanner-sheet-backdrop fixed inset-0 z-[120] flex bg-black/60" : "fixed inset-0 z-[120] flex items-center justify-center bg-black/60 p-3 sm:p-6"}>
       <div
         ref={dialog}
         role="dialog"
         aria-modal="true"
         aria-labelledby="datasheet-title"
         tabIndex={-1}
-        className={`flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-xl shadow-2xl outline-none ${dark ? "bg-[#1c1f23] text-zinc-100" : "bg-white text-slate-900"}`}
+        className={`${mobile ? "scanner-sheet" : "max-h-[92vh] max-w-4xl rounded-xl shadow-2xl"} flex w-full flex-col overflow-hidden outline-none ${dark ? "bg-[#1c1f23] text-zinc-100" : "bg-white text-slate-900"}`}
       >
         <header
-          className={`flex items-start justify-between gap-4 border-b p-5 ${dark ? "border-[#363b43]" : "border-slate-200"}`}
+          className={`${mobile ? "scanner-sheet-head" : "items-start gap-4 p-5"} flex justify-between border-b ${dark ? "border-[#363b43]" : "border-slate-200"}`}
         >
-          <div>
+          <div className={mobile ? "min-w-0" : undefined}>
             <h2 id="datasheet-title" className="text-lg font-semibold">
               Importar ficha técnica
             </h2>
-            <p
+            {!mobile && <p
               className={`mt-1 text-sm ${dark ? "text-zinc-400" : "text-slate-600"}`}
             >
               Extrae modelos, revisa sus datos y decide cómo incorporarlos al
               catálogo.
-            </p>
+            </p>}
           </div>
           <div className="flex gap-1">
             <button
               type="button"
-              className={secondary}
+              className={mobile ? "scanner-sheet-icon" : secondary}
               aria-label="Configurar inteligencia artificial"
               onClick={() => state.openSettingsModal("ai")}
             >
@@ -319,7 +323,7 @@ export const AIDatasheetScannerModal: React.FC = () => {
             </button>
             <button
               type="button"
-              className={secondary}
+              className={mobile ? "scanner-sheet-icon" : secondary}
               aria-label="Cerrar ficha técnica"
               onClick={closeAIDatasheetModal}
             >
@@ -328,7 +332,7 @@ export const AIDatasheetScannerModal: React.FC = () => {
           </div>
         </header>
         {(error || saved) && (
-          <div className="shrink-0 max-h-48 overflow-y-auto space-y-2 px-5 pt-4">
+          <div className={mobile ? "scanner-sheet-feedback space-y-2 px-4 pt-3" : "shrink-0 max-h-48 overflow-y-auto space-y-2 px-5 pt-4"}>
           {error && (
             <p
               role="alert"
@@ -349,7 +353,7 @@ export const AIDatasheetScannerModal: React.FC = () => {
           )}
           </div>
         )}
-        <main className="flex-1 space-y-5 overflow-y-auto p-5">
+        <main className={`flex-1 space-y-5 overflow-y-auto ${mobile ? "scanner-sheet-body" : "p-5"}`}>
           {!geminiApiKey && (
             <p
               className={`rounded-lg p-3 text-sm ${dark ? "bg-amber-950 text-amber-100" : "bg-amber-50 text-amber-900"}`}
@@ -380,7 +384,7 @@ export const AIDatasheetScannerModal: React.FC = () => {
               >
                 {file ? <FileText size={26} /> : <Upload size={26} />}
                 <span className="text-sm font-medium">
-                  {file ? file.name : "Elige una ficha o arrástrala aquí"}
+                  {file ? file.name : mobile ? "Elige una ficha" : "Elige una ficha o arrástrala aquí"}
                 </span>
                 <span
                   className={`text-sm ${dark ? "text-zinc-400" : "text-slate-600"}`}
@@ -390,12 +394,12 @@ export const AIDatasheetScannerModal: React.FC = () => {
                     : "PDF, PNG, JPG o WebP · Hasta 8 MB"}
                 </span>
               </button>
-              <p
+              {!mobile && <p
                 className={`text-sm ${dark ? "text-zinc-400" : "text-slate-600"}`}
               >
                 Los datos desconocidos quedan vacíos. Revisa las variantes antes
                 de guardar; importar una ficha no cambia propuestas existentes.
-              </p>
+              </p>}
             </>
           )}
           {busy && (
@@ -410,10 +414,10 @@ export const AIDatasheetScannerModal: React.FC = () => {
           )}
           {data && (
             <fieldset disabled={busy || !!receipt} className="space-y-5 min-w-0">
-              <label className="flex items-start gap-2 text-sm">
+              <label className={`flex items-start gap-2 text-sm${mobile ? " scanner-sheet-row" : ""}`}>
                 <input type="checkbox" checked={linkDatasheet} onChange={event => setLinkDatasheet(event.target.checked)} />
                 <span>Vincular este documento a los equipos guardados
-                  <small className="block opacity-75">Requiere cuenta y conexión para subirlo. Los equipos se guardan localmente aunque falle la conexión.</small>
+                  {!mobile && <small className="block opacity-75">Requiere cuenta y conexión para subirlo. Los equipos se guardan localmente aunque falle la conexión.</small>}
                 </span>
               </label>
               <div className="grid gap-4 sm:grid-cols-2">
@@ -461,7 +465,7 @@ export const AIDatasheetScannerModal: React.FC = () => {
                 </div>
               )}
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <label className="flex items-center gap-2 text-sm">
+                <label className={`flex items-center gap-2 text-sm${mobile ? " scanner-sheet-row" : ""}`}>
                   <input
                     type="checkbox"
                     checked={count === data.variants.length}
@@ -479,7 +483,7 @@ export const AIDatasheetScannerModal: React.FC = () => {
                   {count} de {data.variants.length} seleccionadas
                 </label>
                 <button
-                  className={secondary}
+                  className={`${secondary}${mobile ? " min-h-[44px]" : ""}`}
                   onClick={() => {
                     setData(null);
                     setFile(null);
@@ -496,6 +500,16 @@ export const AIDatasheetScannerModal: React.FC = () => {
                 {data.variants.map((v, index) => (
                   <section key={v.id} className="space-y-3 py-4">
                     <div className="flex items-start gap-3">
+                      {mobile ? (
+                        <label className="scanner-sheet-check">
+                          <input
+                            type="checkbox"
+                            aria-label={`Seleccionar ${v.displayName || v.modelCode}`}
+                            checked={!!v.selected}
+                            onChange={() => edit(v.id, { selected: !v.selected })}
+                          />
+                        </label>
+                      ) : (
                       <input
                         type="checkbox"
                         aria-label={`Seleccionar ${v.displayName || v.modelCode}`}
@@ -503,6 +517,7 @@ export const AIDatasheetScannerModal: React.FC = () => {
                         className="mt-3"
                         onChange={() => edit(v.id, { selected: !v.selected })}
                       />
+                      )}
                       <div className="grid flex-1 gap-3 sm:grid-cols-[1fr_2fr]">
                         <label className="text-sm">
                           Modelo
@@ -526,7 +541,7 @@ export const AIDatasheetScannerModal: React.FC = () => {
                         </label>
                       </div>
                     </div>
-                    <div className="ml-7 grid grid-cols-2 gap-3 sm:grid-cols-4">
+                    <div className={`${mobile ? "ml-0" : "ml-7"} grid grid-cols-2 gap-3 sm:grid-cols-4`}>
                       {technicalFields[data.equipmentType]
                         .slice(0, 4)
                         .map(([key, label]) => (
@@ -703,13 +718,13 @@ export const AIDatasheetScannerModal: React.FC = () => {
           )}
         </main>
         <footer
-          className={`flex items-center justify-between gap-3 border-t p-4 ${dark ? "border-[#363b43]" : "border-slate-200"}`}
+          className={`${mobile ? "scanner-sheet-foot" : "flex items-center justify-between gap-3 p-4"} border-t ${dark ? "border-[#363b43]" : "border-slate-200"}`}
         >
-          <button className={secondary} onClick={closeAIDatasheetModal}>
+          <button className={mobile ? `${secondary} scanner-sheet-secondary` : secondary} onClick={closeAIDatasheetModal}>
             {saved ? "Volver al catálogo" : "Cerrar"}
           </button>
           {receipt ? (
-            <div className="flex items-center gap-3 text-sm" role="status">
+            <div className="scanner-sheet-primary flex items-center gap-3 text-sm" role="status">
               <span>{busy ? "Guardado local · Adjuntando ficha…" : "Equipos guardados localmente"}</span>
               {attachmentPending && !busy && canEdit && (
                 <button type="button" className={secondary} onClick={() => void attach(receipt)}>
@@ -722,7 +737,7 @@ export const AIDatasheetScannerModal: React.FC = () => {
               type="button"
               onClick={save}
               disabled={!count || !canEdit || !!saved || busy}
-              className="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800 focus-visible:ring-2 focus-visible:ring-emerald-500 disabled:opacity-50"
+              className="scanner-sheet-primary rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800 focus-visible:ring-2 focus-visible:ring-emerald-500 disabled:opacity-50"
             >
               {busy ? "Guardando…" : `Guardar ${count} variantes`}
             </button>
@@ -731,7 +746,7 @@ export const AIDatasheetScannerModal: React.FC = () => {
               type="button"
               onClick={scan}
               disabled={!file || busy || !geminiApiKey}
-              className="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800 focus-visible:ring-2 focus-visible:ring-emerald-500 disabled:opacity-50"
+              className="scanner-sheet-primary rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800 focus-visible:ring-2 focus-visible:ring-emerald-500 disabled:opacity-50"
             >
               {busy ? "Analizando…" : "Analizar ficha"}
             </button>
