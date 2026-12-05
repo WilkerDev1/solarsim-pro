@@ -20,6 +20,7 @@
 import type { ProjectSimulation } from '../types';
 import type { EnergyCalculationMode } from '../../shared/applicationFeatures';
 import { migrateLegacySpecs } from '../../shared/equipment';
+import { hasSavingsComparison, resolveSavingsBasis } from '../../shared/offGridSupply';
 import { calculateProjectFinancialSummary } from '../engine/financeEngine';
 import { applyProjectEditPlan, type ProjectEditContext, type ProjectEditPlan } from './projectEdit';
 import { expandEditIntents } from './editIntents';
@@ -56,6 +57,8 @@ export interface ProjectEditError {
 export interface ProjectEditMetrics {
   systemCapacityKWp: number;
   annualProductionKWh: number;
+  /** Ahorro anual en kWh (autoconsumo + crédito), como el Simulador y el PDF; ausente si no hay comparación de ahorro. */
+  annualSavingsKWh?: number;
   energyCoveragePct: number;
   contractPriceUSD: number;
   netInvestmentUSD: number;
@@ -322,8 +325,13 @@ export function diffProjectFields(before: ProjectSimulation, after: ProjectSimul
 
 export function projectEditMetrics(project: ProjectSimulation, mode: EnergyCalculationMode = 'legacy'): ProjectEditMetrics {
   const s = calculateProjectFinancialSummary(project, mode);
+  // Misma suma que `EnergyAnalysisTab` y `PDFPage1Energy`; en un aislado sin comparación esas vistas no hablan de ahorro.
+  const savedKWh = hasSavingsComparison(resolveSavingsBasis(project.rates))
+    ? Math.round(s.monthlyBreakdown.reduce((sum, m) => sum + (m.effectiveSavedKWh || (m.solarSelfConsumedKWh + (m.netExportCreditKWh || 0))), 0) * 10) / 10
+    : undefined;
   return {
     systemCapacityKWp: s.systemCapacityKWp, annualProductionKWh: s.annualProductionKWh, energyCoveragePct: s.energyCoveragePct,
+    ...(savedKWh !== undefined ? { annualSavingsKWh: savedKWh } : {}),
     contractPriceUSD: s.contractPriceUSD, netInvestmentUSD: s.netInvestmentUSD, year1SavingsUSD: s.year1SavingsUSD, paybackYears: s.paybackYears,
   };
 }
