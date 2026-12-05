@@ -29,7 +29,7 @@ import type { AgentActivityEntry, AgentChange } from '../../../store/slices/agen
 import type { ProjectSimulation } from '../../../types';
 import { visibleAssistantEquipment } from '../../assistant/tools';
 import {
-  canWriteWorkspace, workspaceReadOnlyMessage, findVisibleEquipment, findVisibleProject, fingerprint, pickFields, proposalCard, PROJECT_SECTIONS, requireEditableProject, store,
+  canWriteWorkspace, workspaceReadOnlyMessage, findVisibleEquipment, findVisibleProject, fingerprint, matchesFingerprint, pickFields, proposalCard, PROJECT_SECTIONS, requireEditableProject, store,
   type AgentToolContext, type NativeHandler,
 } from '../nativeTools';
 import { assistantToolPorts, findInvoiceExtraction, rememberInvoiceExtraction, type InvoiceExtraction, type ProposalView } from './ports';
@@ -514,7 +514,7 @@ function undoIsStale(entry: AgentActivityEntry): boolean {
   if (!current) return true;
   if (entry.undo?.op === 'trash' || entry.undo?.op === 'restore') return false;
   const fields = entry.undo!.fields || Object.keys(entry.undo!.before);
-  return fingerprint(pickFields(current, fields)) !== entry.undo!.afterFingerprint;
+  return !matchesFingerprint(entry.undo!.afterFingerprint, pickFields(current, fields));
 }
 
 const undoChange: NativeHandler = (args) => {

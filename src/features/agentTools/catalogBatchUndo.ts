@@ -8,7 +8,7 @@ import type { SolarEquipmentItem } from '../../types/equipment';
 import type { AgentActivityEntry } from '../../store/slices/agentSlice';
 import { resolveGroupCatalogItem } from '../../utils/equipmentGroups';
 import { readEquipment } from '../../../shared/equipment';
-import { fingerprint, pickFields, store } from './nativeTools';
+import { fingerprint, matchesFingerprint, pickFields, store } from './nativeTools';
 
 export interface CatalogBatchBefore {
   /** Equipos actualizados: los campos que tocó el lote, con su valor anterior. */
@@ -19,17 +19,20 @@ export interface CatalogBatchBefore {
 
 const itemOf = (id: string) => store().equipmentCatalog.find((e) => e.id === id);
 
-/** Huella de lo que el lote dejó escrito: los campos tocados de cada equipo, en un orden estable. */
-export function catalogBatchFingerprint(before: CatalogBatchBefore): string {
+/** Lo que el lote dejó escrito, tal como está ahora: los campos tocados de cada equipo, en un orden estable. */
+export function catalogBatchState(before: CatalogBatchBefore): [string, Record<string, unknown> | null][] {
   const fieldsById: [string, string[]][] = [
     ...Object.entries(before.updated).map(([id, fields]): [string, string[]] => [id, Object.keys(fields)]),
     ...Object.entries(before.created),
   ];
-  return fingerprint(fieldsById.sort(([a], [b]) => a.localeCompare(b)).map(([id, fields]) => {
+  return fieldsById.sort(([a], [b]) => a.localeCompare(b)).map(([id, fields]) => {
     const item = itemOf(id);
     return [id, item ? pickFields(item, [...fields].sort()) : null];
-  }));
+  });
 }
+
+/** Huella de `catalogBatchState`, la que guarda la actividad al aplicar el lote. */
+export const catalogBatchFingerprint = (before: CatalogBatchBefore): string => fingerprint(catalogBatchState(before));
 
 /** El estado anterior de los campos que va a tocar el lote (antes de escribir). */
 export function captureCatalogBatch(updates: { id: string; fields: string[] }[], created: { id: string; fields: string[] }[]): CatalogBatchBefore {
@@ -54,7 +57,8 @@ export function undoCatalogBatch(entry: AgentActivityEntry): { success: boolean;
   const ids = [...Object.keys(before.updated ?? {}), ...Object.keys(before.created ?? {})];
   const s = store();
   if (ids.some((id) => s.equipmentConflicts[id])) return { success: false, error: 'Resuelve primero el conflicto del equipo.' };
-  if (catalogBatchFingerprint(before) !== entry.undo!.afterFingerprint)
+  // Huella canónica: que el sync (JSONB) reordene las claves de las ofertas no es un cambio; las huellas guardadas antes siguen valiendo.
+  if (!matchesFingerprint(entry.undo!.afterFingerprint, catalogBatchState(before)))
     return { success: false, error: 'El catálogo cambió después en esos equipos; revísalos en el catálogo.' };
   const created = Object.keys(before.created).map(itemOf).filter((item): item is SolarEquipmentItem => !!item);
   const inUse = created.find(usedInProposal);

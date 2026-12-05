@@ -49,7 +49,29 @@ export interface NativeResult {
 export type NativeHandler = (args: Record<string, any>, ctx: AgentToolContext) => NativeResult | Promise<NativeResult>;
 
 export const store = () => useSimulationStore.getState();
-export const fingerprint = (value: unknown) => JSON.stringify(value ?? null);
+/**
+ * Huella de un valor para saber si cambió: JSON canónico, con las claves de cada objeto ordenadas por punto de código (no
+ * `localeCompare`) y los arreglos en su orden. Al sincronizar, PostgreSQL JSONB reordena las claves y el ACK o el pull
+ * sustituyen al objeto local con los mismos valores: la huella no debe cambiar por eso. `undefined` cuenta como ausente
+ * (igual que en JSON) y `null` no.
+ */
+export const fingerprint = (value: unknown): string =>
+  JSON.stringify(value ?? null, (_key, current) =>
+    current && typeof current === 'object' && !Array.isArray(current)
+      ? Object.fromEntries(Object.keys(current as Record<string, unknown>).sort().map((k) => [k, (current as Record<string, unknown>)[k]]))
+      : current,
+  );
+/**
+ * ¿`current` sigue siendo lo que guardó la huella `stored`? Se recanoniza la guardada: las persistidas antes de la huella
+ * canónica (JSON con el orden de claves de entonces) siguen valiendo. Una huella ilegible nunca coincide.
+ */
+export const matchesFingerprint = (stored: string, current: unknown): boolean => {
+  try {
+    return fingerprint(JSON.parse(stored)) === fingerprint(current);
+  } catch {
+    return false;
+  }
+};
 
 export function canWriteWorkspace(): boolean {
   const s = store();
