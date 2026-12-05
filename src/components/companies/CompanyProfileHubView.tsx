@@ -90,8 +90,8 @@ export function CompanyProfileHubView() {
     setError("");
   }, [ownerKey]);
   const select = async (company: CompanyProfile) => {
-    if (mobile) setMobileLevel("detail");
     if (!(await allowLeave())) return;
+    if (mobile) setMobileLevel("detail");
     draftEpoch.current++;
     setSelected(company.id);
     setCreating(false);
@@ -99,8 +99,8 @@ export function CompanyProfileHubView() {
     setMessage("");
     setError("");
   };
-  const changeSection = async (next: Section) => {
-    if (next !== section && !(await allowActiveLeave())) return;
+  const changeSection = async (next: Section): Promise<boolean> => {
+    if (next !== section && !(await allowActiveLeave())) return false;
     if (next !== section) setConsultant({ ...localUserProfile });
     if (next !== "profiles" && original) {
       setDraft({ ...original });
@@ -109,6 +109,7 @@ export function CompanyProfileHubView() {
     setSection(next);
     setMessage("");
     setError("");
+    return true;
   };
   const upload = (
     file: File | undefined,
@@ -296,7 +297,7 @@ export function CompanyProfileHubView() {
     }
   };
   const openSection = async (next: Section) => {
-    await changeSection(next);
+    if (!(await changeSection(next))) return;
     if (mobile) setMobileLevel(next === "profiles" ? "list" : "detail");
   };
   const mobileBack = mobileLevel === "detail" && section === "profiles" ? { label: "Membretes", to: "list" as const } : { label: "Empresa", to: "sections" as const };
