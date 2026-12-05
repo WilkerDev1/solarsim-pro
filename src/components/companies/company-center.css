@@ -365,3 +365,57 @@
 .company-center textarea {
   font-weight: 400;
 }
+
+/* ── Shell móvil (web con menos de 1024 px; nunca Electron) ──────────────────────────────────────────────────────────── */
+/* Objetivos táctiles de 44 px y acciones apiladas a todo el ancho. */
+[data-shell='mobile'] .company-center button,
+[data-settings-shell='mobile'] .company-center button { min-height: 44px; }
+[data-settings-shell='mobile'] .company-center .cc-org-head { flex-direction: column; align-items: stretch; }
+[data-settings-shell='mobile'] .company-center .cc-org-actions,
+[data-shell='mobile'] .company-center .cc-actions,
+[data-settings-shell='mobile'] .company-center .cc-actions { flex-direction: column-reverse; align-items: stretch; }
+[data-settings-shell='mobile'] .company-center .cc-org-actions > button,
+[data-shell='mobile'] .company-center .cc-actions > button,
+[data-settings-shell='mobile'] .company-center .cc-actions > button { width: 100%; }
+/* Miembros e invitaciones: cada fila es una tarjeta con sus acciones debajo, sin recorte horizontal. */
+[data-settings-shell='mobile'] .company-center .cc-table-cards { overflow: visible; }
+[data-settings-shell='mobile'] .company-center .cc-table-cards :is(table, tbody, tr, td) { display: block; width: 100%; }
+[data-settings-shell='mobile'] .company-center .cc-table-cards thead { display: none; }
+[data-settings-shell='mobile'] .company-center .cc-table-cards tr { margin: 0 0 12px; padding: 12px 16px; border: 1px solid var(--cc-border); border-radius: 12px; background: var(--cc-panel); }
+[data-settings-shell='mobile'] .company-center .cc-table-cards td { padding: 6px 0; border: 0; overflow-wrap: anywhere; }
+[data-settings-shell='mobile'] .company-center .cc-table-cards td[data-label]:not([data-label='Persona'], [data-label='Correo'])::before { content: attr(data-label) ': '; color: var(--cc-muted); font-size: 12px; font-weight: 600; }
+[data-settings-shell='mobile'] .company-center .cc-table-cards td:is([data-label='Acciones'], [data-label='Acción'])::before { content: none; }
+[data-settings-shell='mobile'] .company-center .cc-table-cards td:is([data-label='Acciones'], [data-label='Acción']) { padding-top: 10px; }
+[data-settings-shell='mobile'] .company-center .cc-table-cards td:is([data-label='Acciones'], [data-label='Acción']) :is(.cc-inline, button) { width: 100%; }
+[data-settings-shell='mobile'] .company-center .cc-table-cards td:is([data-label='Acciones'], [data-label='Acción']) .cc-inline > button { flex: 1; }
+[data-settings-shell='mobile'] .company-center .cc-table-cards td button { font-size: 14px; }
+
+/* Centro empresarial en el shell móvil: secciones → membretes → editor, un nivel por pantalla. */
+[data-shell='mobile'] .company-center header { height: 56px; padding: 0 12px 0 16px; gap: 8px; }
+[data-shell='mobile'] .company-center .cc-back { border: 0; background: transparent; padding: 0 12px 0 4px; margin-left: -4px; font-weight: 600; }
+[data-shell='mobile'] .company-center .company-center-body { flex-direction: column; }
+[data-shell='mobile'] .company-center aside { width: auto; max-height: none; flex: 1; border: 0; padding: 12px 16px calc(16px + env(safe-area-inset-bottom)); overscroll-behavior: contain; }
+[data-shell='mobile'] .company-center aside nav { flex-direction: column; flex-wrap: nowrap; }
+[data-shell='mobile'] .company-center aside button { min-height: 56px; }
+[data-shell='mobile'] .company-center aside :is(h3, .cc-aside-divider) { display: none; }
+[data-shell='mobile'] .company-center[data-mobile-level='detail'] aside,
+[data-shell='mobile'] .company-center[data-mobile-level='sections'] main,
+[data-shell='mobile'] .company-center[data-mobile-level='list'] main,
+[data-shell='mobile'] .company-center[data-mobile-level='sections'] .cc-membretes,
+[data-shell='mobile'] .company-center[data-mobile-level='list'] .cc-sections-nav { display: none; }
+[data-shell='mobile'] .company-center aside button[aria-current='page'] { background: transparent; color: var(--cc-text); }
+[data-shell='mobile'] .company-center main { padding: 16px 16px calc(24px + max(env(safe-area-inset-bottom), var(--kb-inset, 0px))); overscroll-behavior: contain; }
+[data-shell='mobile'] .company-center .cc-form { padding: 16px; }
+[data-shell='mobile'] .company-center .company-fields { grid-template-columns: 1fr; }
+[data-shell='mobile'] .company-center .cc-explainer { display: none; }
+[data-shell='mobile'] .company-center .cc-inline > button { min-height: 44px; }
+/* Barra de guardar fija con cambios pendientes: sobre el área segura y el teclado virtual. */
+[data-shell='mobile'] .company-center .cc-actions[data-save-bar] {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  margin: 24px -16px -16px;
+  padding: 12px 16px max(12px, env(safe-area-inset-bottom), var(--kb-inset, 0px));
+  background: var(--cc-panel);
+  border-top: 1px solid var(--cc-border);
+}

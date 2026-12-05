@@ -173,7 +173,7 @@ export const App: React.FC = () => {
             {activeView === 'dashboard' && (
               <div className={`flex-1 flex h-full overflow-hidden w-full${mobile ? ' flex-col' : ''}`}>
                 {/* 🌳 Pestaña Clara / Intermedia (Solar Core Tree Explorer); en móvil, plegable sobre la lista */}
-                {mobile ? <MobileTreePanel><SolarCoreTreeSidebar /></MobileTreePanel> : <SolarCoreTreeSidebar />}
+                {mobile ? !isTrashActive && <MobileTreePanel><SolarCoreTreeSidebar /></MobileTreePanel> : <SolarCoreTreeSidebar />}
                 {/* 🎴 Lienzo Principal de Proyectos o Papelera */}
                 {isTrashActive ? <TrashView /> : <DashboardView />}
               </div>

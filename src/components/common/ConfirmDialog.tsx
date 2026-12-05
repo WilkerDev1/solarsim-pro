@@ -43,11 +43,11 @@ export const ConfirmDialog: React.FC = () => {
       data-tone={danger ? 'danger' : 'default'}
       onCancel={(event) => { event.preventDefault(); answer(false); }}
       onKeyDown={onKeyDown}
-      className="w-[calc(100%-2rem)] max-w-md rounded-xl border border-[#dce2e8] bg-white p-6 text-[#182230] shadow-2xl backdrop:bg-black/50 dark:border-[#363b43] dark:bg-[#1c1f23] dark:text-[#f1f3f5]"
+      className="mobile-dialog w-[calc(100%-2rem)] max-w-md rounded-xl border border-[#dce2e8] bg-white p-6 text-[#182230] shadow-2xl backdrop:bg-black/50 dark:border-[#363b43] dark:bg-[#1c1f23] dark:text-[#f1f3f5]"
     >
       <h2 id={titleId} className="text-base font-semibold">{options.title}</h2>
       <p id={messageId} className="mt-2 whitespace-pre-line text-sm text-[#536174] dark:text-[#abb4c0]">{options.message}</p>
-      <div className="mt-6 flex justify-end gap-3">
+      <div className="mobile-actions mt-6 flex justify-end gap-3">
         <button
           ref={cancelButton}
           type="button"

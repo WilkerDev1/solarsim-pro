@@ -5,6 +5,7 @@ import { useSimulationStore } from '../../store/useSimulationStore';
 import { useQuotationsFeature } from '../../features/application/quotationsFeature';
 import { homeContextFor, homeViewActions, performHomeAction } from '../../features/assistant/homeActions';
 import { HOME_ICONS } from '../../features/assistant/components/AssistantHome';
+import { sessionStatus } from '../../features/session/cloudAccess';
 
 const FOCUSABLE = 'button:not([disabled]), a[href], input:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
@@ -22,7 +23,7 @@ export function MobileNavDrawer({ open, onClose, onOpenChat, returnFocusTo }: {
 }) {
   const state = useSimulationStore(useShallow((s) => ({
     projects: s.projects, activeProjectId: s.activeProjectId, activeView: s.activeView, isTrashActive: s.isTrashActive, sidebarTheme: s.sidebarTheme,
-    currentUser: s.syncSettings.currentUser, mobileSurface: s.mobileSurface,
+    currentUser: s.syncSettings.currentUser, mobileSurface: s.mobileSurface, session: sessionStatus(s.syncSettings),
   })));
   const quotations = useQuotationsFeature();
   const dialog = useRef<HTMLDivElement>(null);
@@ -135,11 +136,14 @@ export function MobileNavDrawer({ open, onClose, onOpenChat, returnFocusTo }: {
             </button>
           </li>
           <li>
-            <button type="button" onClick={() => go(() => store().openSettingsModal('account'))}>
+            {/* Abre el índice de Ajustes; si la sesión expiró y se siguió sin conexión, la fila lo dice. */}
+            <button type="button" onClick={() => go(() => store().openSettingsModal('home'))}>
               <UserRound size={20} aria-hidden />
               <span>
                 {state.currentUser?.name || 'Cuenta y ajustes'}
-                <small>{state.currentUser ? state.currentUser.organizationName || state.currentUser.email : 'Sin sesión: el trabajo se guarda en este dispositivo'}</small>
+                {state.session === 'reauth_required'
+                  ? <small data-tone="warn">Sesión expirada</small>
+                  : <small>{state.currentUser ? state.currentUser.organizationName || state.currentUser.email : 'Sin sesión'}</small>}
               </span>
             </button>
           </li>
