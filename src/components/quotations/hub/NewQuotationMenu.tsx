@@ -1,5 +1,6 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { ChevronDown, FilePlus2, FileText, Plus } from 'lucide-react';
+import { useShellMode } from '../../../features/shell/useShellMode';
 
 export interface NewQuotationMenuProps {
   onBlank: () => void;
@@ -19,6 +20,8 @@ export const NewQuotationMenu: React.FC<NewQuotationMenuProps> = ({ onBlank, onF
   const ownTrigger = useRef<HTMLButtonElement | null>(null);
   const trigger = triggerRef ?? ownTrigger;
   const items = useRef<(HTMLButtonElement | null)[]>([]);
+  // Shell móvil: hoja inferior anclada a la ventana (con velo), nunca un menú de ancho fijo que se sale de la pantalla.
+  const mobile = useShellMode() === 'mobile';
 
   useEffect(() => {
     if (!open) return undefined;
@@ -55,8 +58,9 @@ export const NewQuotationMenu: React.FC<NewQuotationMenuProps> = ({ onBlank, onF
       >
         <Plus className="h-4 w-4" aria-hidden="true" />Nueva cotización<ChevronDown className="h-4 w-4" aria-hidden="true" />
       </button>
+      {open && mobile && <div className="qh-new-scrim" aria-hidden="true" onClick={() => close()} />}
       {open && (
-        <div className="qh-new-menu" role="menu" id={menuId} aria-label="Nueva cotización" onKeyDown={onMenuKey}>
+        <div className="qh-new-menu" role="menu" id={menuId} data-sheet={mobile ? '' : undefined} aria-label="Nueva cotización" onKeyDown={onMenuKey}>
           <button ref={(el) => { items.current[0] = el; }} type="button" role="menuitem" onClick={() => choose(onBlank)}>
             <FileText className="h-4 w-4" aria-hidden="true" />
             <span><strong>En blanco</strong><small>Un borrador vacío con el membrete de la empresa</small></span>

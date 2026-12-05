@@ -878,3 +878,325 @@
     width: 160px;
   }
 }
+
+/* ── Shell móvil (web < 1024 px): `[data-shell='mobile']`, nunca por ancho (Electron dividido conserva el escritorio) ──
+   Sin columna lateral: píldoras de vistas y carpetas arriba, KPIs 2×2, tarjetas táctiles y el detalle como pantalla. */
+[data-shell='mobile'] .qh-main {
+  padding: 12px 12px calc(24px + env(safe-area-inset-bottom));
+  gap: 12px;
+  overscroll-behavior: contain;
+}
+[data-shell='mobile'] .qh-header {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+}
+[data-shell='mobile'] .qh-header h1 {
+  font-size: 22px;
+}
+[data-shell='mobile'] .qh-header-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+[data-shell='mobile'] .qh-header-actions > .qh-new {
+  grid-column: 1 / -1;
+  order: -1;
+}
+[data-shell='mobile'] .qh-header-actions > button:only-of-type {
+  grid-column: 1 / -1;
+}
+[data-shell='mobile'] .qh-header-actions .qh-btn {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 12px;
+  font-size: 14px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+[data-shell='mobile'] .qh-notice {
+  font-size: 14px;
+}
+
+/* Vistas y carpetas: píldoras a todo el ancho que se desplazan en horizontal. */
+.qh-filterbar {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0 -12px;
+  min-width: 0;
+}
+.qh-pills {
+  list-style: none;
+  margin: 0;
+  padding: 0 12px;
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  scroll-padding-inline: 12px;
+}
+.qh-pills::-webkit-scrollbar {
+  display: none;
+}
+.qh-pills > li {
+  flex: none;
+}
+.qh-pill {
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--qh-border);
+  border-radius: 999px;
+  background: var(--qh-panel);
+  color: var(--qh-soft);
+  font-size: 14px;
+  font-weight: 550;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.qh-pill:is([aria-current="true"], [aria-pressed="true"]) {
+  border-color: var(--qh-action);
+  background: var(--qh-selected);
+  color: var(--qh-green);
+  font-weight: 600;
+}
+.qh-pill-count {
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--qh-muted);
+}
+.qh-pill:is([aria-current="true"], [aria-pressed="true"]) .qh-pill-count {
+  color: inherit;
+}
+
+/* Indicadores 2×2: sin icono, importe a la izquierda y legible (corta entre símbolo y cifra, nunca letra a letra). */
+[data-shell='mobile'] .qh-kpis {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+[data-shell='mobile'] .qh-kpi {
+  padding: 12px;
+  gap: 0;
+  align-items: stretch;
+}
+[data-shell='mobile'] .qh-kpi-icon {
+  display: none;
+}
+[data-shell='mobile'] .qh-kpi-body {
+  align-items: flex-start;
+  text-align: left;
+}
+[data-shell='mobile'] .qh-kpi-label {
+  font-size: 13px;
+}
+[data-shell='mobile'] .qh-kpi-amount {
+  font-size: 17px;
+  line-height: 1.25;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+[data-shell='mobile'] .qh-kpi-count {
+  font-size: 12.5px;
+}
+
+/* Lista: búsqueda y moneda en una fila de 44 px; el título repetido queda solo para lectores de pantalla. */
+[data-shell='mobile'] .qh-list-toolbar {
+  padding: 12px;
+}
+[data-shell='mobile'] .qh-list-toolbar h2 {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+}
+[data-shell='mobile'] .qh-filters {
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 8.5rem);
+  gap: 8px;
+}
+[data-shell='mobile'] .qh-search {
+  height: 44px;
+  min-width: 0;
+}
+[data-shell='mobile'] .qh-search input {
+  width: 100%;
+  min-width: 0;
+  font-size: 16px;
+}
+[data-shell='mobile'] .qh-select {
+  width: 100%;
+  height: 44px;
+  font-size: 16px;
+}
+[data-shell='mobile'] .qh-list-footer {
+  padding: 12px;
+  font-size: 13px;
+}
+[data-shell='mobile'] .qh-empty {
+  padding: 32px 16px;
+}
+[data-shell='mobile'] .qh-empty .qh-btn {
+  min-height: 44px;
+}
+.qh-cards {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--qh-divider);
+}
+.qh-cards > li + li {
+  border-top: 1px solid var(--qh-divider);
+}
+.qh-card {
+  width: 100%;
+  min-height: 72px;
+  padding: 12px;
+  border: 0;
+  background: transparent;
+  color: var(--qh-text);
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  cursor: pointer;
+}
+.qh-card:active {
+  background: var(--qh-sunken);
+}
+[data-shell='mobile'] .quotations-hub .qh-card:focus-visible {
+  outline-offset: -2px;
+}
+.qh-card-top,
+.qh-card-bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+.qh-card-number {
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--qh-green);
+  font-size: 14px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.qh-card-number[data-empty="true"] {
+  color: var(--qh-muted);
+  font-weight: 600;
+}
+.qh-card-client {
+  font-size: 15px;
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+.qh-card-date {
+  font-size: 13px;
+  color: var(--qh-muted);
+  font-variant-numeric: tabular-nums;
+}
+.qh-card-total {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 15px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* Detalle como pantalla modal sobre la lista: «← Cotizaciones» arriba y las acciones de estado fijas abajo. */
+[data-shell='mobile'] .qh-dock-sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  max-height: none;
+  padding-top: env(safe-area-inset-top);
+  border: 0;
+  border-radius: 0;
+  background: var(--qh-bg);
+}
+/* Si «Editar» y «Duplicar» no caben junto a «← Cotizaciones», bajan a una segunda fila a todo el ancho. */
+[data-shell='mobile'] .qh-dock-sheet .qh-dock-head {
+  padding: 6px 12px 8px 4px;
+  flex-wrap: wrap;
+  row-gap: 4px;
+  background: var(--qh-panel);
+  border-bottom: 1px solid var(--qh-border);
+}
+.qh-sheet-back {
+  min-height: 44px;
+  padding: 0 12px 0 8px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--qh-text);
+  font-size: 15px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.qh-sheet-back:active {
+  background: var(--qh-sunken);
+}
+[data-shell='mobile'] .qh-dock-sheet .qh-dock-head .qh-dock-actions {
+  flex: 1 1 auto;
+  flex-wrap: nowrap;
+  justify-content: flex-end;
+  padding-left: 8px;
+}
+[data-shell='mobile'] .qh-dock-sheet .qh-dock-head .qh-btn {
+  flex: 1 0 auto;
+  max-width: 12rem;
+}
+/* Ítems: la descripción conserva un ancho legible (nunca letra a letra); si no cabe, la tabla se desplaza dentro. */
+[data-shell='mobile'] .qh-dock-sheet .qh-items :is(th, td):first-child {
+  min-width: 9rem;
+  overflow-wrap: break-word;
+}
+[data-shell='mobile'] .qh-dock-sheet .qh-btn {
+  min-height: 44px;
+  font-size: 14px;
+}
+[data-shell='mobile'] .qh-dock-sheet .qh-dock-body {
+  padding: 12px;
+  scrollbar-gutter: auto;
+}
+[data-shell='mobile'] .qh-dock-sheet .qh-preview {
+  padding: 14px;
+  background: var(--qh-panel);
+}
+[data-shell='mobile'] .qh-dock-sheet .qh-parties {
+  grid-template-columns: minmax(0, 1fr);
+}
+[data-shell='mobile'] .qh-dock-sheet .qh-party + .qh-party {
+  text-align: left;
+}
+[data-shell='mobile'] .qh-dock-sheet .qh-dock-footer {
+  padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
+  background: var(--qh-panel);
+  border-top: 1px solid var(--qh-border);
+}
+[data-shell='mobile'] .qh-dock-sheet .qh-dock-footer .qh-dock-actions {
+  flex-wrap: wrap;
+}
+[data-shell='mobile'] .qh-dock-sheet .qh-dock-footer .qh-btn {
+  flex: 1 1 auto;
+}

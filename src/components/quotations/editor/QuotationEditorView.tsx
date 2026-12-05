@@ -4,6 +4,7 @@ import { ArrowLeft, Eye, FileSymlink, FileText, Lock, Paperclip, Palette, Rotate
 import { canWrite } from '../../../../shared/permissions';
 import { canTransitionQuotation, effectiveQuotationStatus, isQuotationContentLocked, type QuotationStatus } from '../../../../shared/quotations';
 import { useSimulationStore } from '../../../store/useSimulationStore';
+import { useShellMode } from '../../../features/shell/useShellMode';
 import { quotationContent } from '../../../store/sync/quotationContent';
 import type { QuotationRecord } from '../../../types/quotation';
 import type { SolarEquipmentItem } from '../../../types/equipment';
@@ -90,6 +91,8 @@ const QuotationEditor: React.FC<{ quotation: QuotationRecord; initialPreview?: P
     closeQuotation: s.closeQuotation,
   })));
   const [statusError, setStatusError] = useState<string | null>(null);
+  // Shell móvil: rótulos cortos (cabecera y pestañas) para que nada se recorte a 320 px.
+  const mobile = useShellMode() === 'mobile';
   const [tab, setTab] = useState<QuotationEditorTab>(start.tab);
   // Visor de la propuesta de origen (solo lectura): sustituye a la vista previa mientras está abierto.
   const [viewer, setViewer] = useState<ProposalViewerTab | null>(start.viewer);
@@ -143,7 +146,7 @@ const QuotationEditor: React.FC<{ quotation: QuotationRecord; initialPreview?: P
   };
   const tabs = [
     { id: 'content' as const, label: 'Contenido', icon: FileText },
-    { id: 'design' as const, label: 'Plantilla y firmas', icon: Palette },
+    { id: 'design' as const, label: mobile ? 'Plantilla' : 'Plantilla y firmas', icon: Palette },
     { id: 'attachments' as const, label: content.attachments.length ? `Adjuntos · ${content.attachments.length}` : 'Adjuntos', icon: Paperclip },
   ];
   // «Agregar correo del cliente» en la vista de correo: abre Contenido, despliega los datos impresos y enfoca «Correo».
@@ -187,7 +190,7 @@ const QuotationEditor: React.FC<{ quotation: QuotationRecord; initialPreview?: P
           </button>
           <span className="qe-divider" aria-hidden="true" />
           <h1>{quotation.number ?? 'Sin número'}</h1>
-          <QuotationStatusChip status={displayStatus} />
+          <QuotationStatusChip status={displayStatus} className="qe-status" />
           <span className={`qe-save qe-save-${save.tone}`} title={save.detail}>
             <span className="qe-save-dot" aria-hidden="true" />
             {save.label}
@@ -198,13 +201,13 @@ const QuotationEditor: React.FC<{ quotation: QuotationRecord; initialPreview?: P
           {writable && quotation.status === 'draft' && (
             <button type="button" className="qe-btn qe-btn-primary" onClick={() => transition('issued')}>
               <Send className="h-4 w-4" aria-hidden="true" />
-              Emitir cotización
+              {mobile ? 'Emitir' : 'Emitir cotización'}
             </button>
           )}
           {canReopen && (
             <button type="button" className="qe-btn qe-btn-primary" onClick={() => transition('draft')}>
               <RotateCcw className="h-4 w-4" aria-hidden="true" />
-              Reabrir para editar
+              {mobile ? 'Reabrir' : 'Reabrir para editar'}
             </button>
           )}
         </div>
