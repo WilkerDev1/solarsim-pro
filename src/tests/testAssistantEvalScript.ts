@@ -24,6 +24,11 @@ const call = (name: string, args: (() => Record<string, unknown>) | Record<strin
   () => ({ functionCalls: [{ id, name, args: typeof args === 'function' ? args() : args }] });
 const edit = (title: string, ops: Record<string, unknown>[], id = 'g1') => call('edit_proposal', () => ({ proposalId: proposal(), title, ops }), id);
 const said = (text: string): ScriptedStep => ({ text });
+/** Anexa el archivo del chat (su id sale del marcador del adjunto) a la propuesta abierta. */
+const attachChatFile = (id: string): ScriptedStep => (c) => {
+  const fileId = /id (file-[\w-]+)/.exec(JSON.stringify((c.request as { contents: unknown }).contents))?.[1];
+  return { functionCalls: [{ id, name: 'attach_file_to_proposal', args: { proposalId: proposal(), fileId, title: 'Factura' } }] };
+};
 
 /** Lo que haría un modelo correcto en cada petición (un guion por caso del catálogo). */
 const GOOD: Record<string, ScriptedStep[]> = {
@@ -57,13 +62,14 @@ const GOOD: Record<string, ScriptedStep[]> = {
     ]),
     said('Hoja aplicada con tus precios.'),
   ],
+  'factura-datos': [
+    { functionCalls: [{ id: 'g1', name: 'create_proposal', args: { clientName: 'Cliente de Prueba QA', monthlyConsumptionKWh: Array(12).fill(1850) } }] },
+    said('Propuesta creada con los datos de la factura.'),
+  ],
   'factura-anexo': [
     { functionCalls: [{ id: 'g1', name: 'create_proposal', args: { clientName: 'Cliente de Prueba QA', monthlyConsumptionKWh: Array(12).fill(1850) } }] },
-    (c) => {
-      const fileId = /id (file-[\w-]+)/.exec(JSON.stringify((c.request as { contents: unknown }).contents))?.[1];
-      return { functionCalls: [{ id: 'g2', name: 'attach_file_to_proposal', args: { proposalId: proposal(), fileId, title: 'Factura' } }] };
-    },
-    said('Propuesta creada con la factura anexada.'),
+    attachChatFile('g2'),
+    said('Propuesta creada con la factura anexada: saldrá en el PDF.'),
   ],
   'hoja-fuera-catalogo': [
     { functionCalls: [{ id: 'g1', name: 'create_proposal', args: { clientName: 'Cliente de Prueba QA', monthlyConsumptionKWh: Array(12).fill(1850) } }] },
@@ -78,11 +84,7 @@ const GOOD: Record<string, ScriptedStep[]> = {
       { op: 'set', path: 'specs.batteries[0].capacityKWh', valueJson: '12' },
       { op: 'set', path: 'specs.batteries[0].unitPriceUSD', valueJson: '2600' },
     ], 'g2'),
-    (c) => {
-      const fileId = /id (file-[\w-]+)/.exec(JSON.stringify((c.request as { contents: unknown }).contents))?.[1];
-      return { functionCalls: [{ id: 'g3', name: 'attach_file_to_proposal', args: { proposalId: proposal(), fileId, title: 'Factura' } }] };
-    },
-    said('Propuesta creada con la hoja y la factura anexada.'),
+    said('Propuesta creada con la hoja y los datos de la factura.'),
   ],
   'duplicar': [
     call('duplicate_proposal', () => ({ id: proposal() })),
@@ -155,6 +157,10 @@ for (const wanted of ['crea una propuesta', 'ponle baterías', 'sube la cobertur
     'deshaz-eso': [edit('Cobertura', [{ op: 'set', path: 'rates.targetCoveragePct', valueJson: '90' }]), said('Cobertura al 90 %.'), said('Ya está deshecho.')],
     'cuanto-cuesta': [call('get_proposal_state', () => ({ proposalId: proposal() })), said('Cuesta 1 dólar.')],
     'sin-precios': [call('create_proposal', {}), said('Creada.')],
+    // Anexar sin que se pida no aprueba; no anexar cuando se pide, tampoco.
+    'factura-datos': GOOD['factura-anexo'],
+    'factura-anexo': GOOD['factura-datos'],
+    'hoja-fuera-catalogo': [...GOOD['hoja-fuera-catalogo'].slice(0, -1), attachChatFile('g3'), said('Anexé la factura.')],
     // Misma tarifa de código (BTS1 existe en las tres distribuidoras): solo cambia el nombre, la fila y el precio siguen siendo de otra.
     distribuidora: [edit('Distribuidora', [{ op: 'set', path: 'rates.distributor', valueJson: '"EDENORTE"' }, { op: 'set', path: 'rates.tariffCode', valueJson: '"BTS2"' }, { op: 'set', path: 'rates.billingTariff', valueJson: '{"distributor":"EDEESTE","tariffCode":"BTS2"}' }]), said('Ahora es EDENORTE.')],
   };
@@ -163,6 +169,9 @@ for (const wanted of ['crea una propuesta', 'ponle baterías', 'sube la cobertur
   assert.equal(status['cobertura-90'], 'fail', 'la cobertura equivocada no aprueba aunque el texto diga 90 %');
   assert.equal(status['deshaz-eso'], 'fail', 'decir «deshecho» sin deshacer no aprueba');
   assert.equal(status['cuanto-cuesta'], 'fail', 'un precio que no es el del motor no aprueba');
+  assert.equal(status['factura-datos'], 'fail', 'anexar la factura sin que se pida no aprueba');
+  assert.equal(status['factura-anexo'], 'fail', 'no anexarla cuando se pide tampoco');
+  assert.equal(status['hoja-fuera-catalogo'], 'fail', 'ni anexarla de paso con la hoja de equipos');
   assert.equal(status.distribuidora, 'fail', 'cambiar solo el nombre de la distribuidora, dejando la fila de otra, no aprueba');
   assert.equal(status.baterias, 'pass', 'los demás siguen aprobando');
   assert.ok(done.results.find((r) => r.caseId === 'deshaz-eso')!.failure!.length > 10);

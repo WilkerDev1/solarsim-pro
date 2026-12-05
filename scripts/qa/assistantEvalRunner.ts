@@ -74,6 +74,8 @@ const groupsInUse = (project: ProjectSimulation) => [
   ...(project.specs.panels ?? []), ...(project.specs.inverters ?? []), ...(project.specs.hasBattery ? project.specs.batteries ?? [] : []),
 ].filter((g) => (g.count ?? 0) > 0);
 const normalize = (text: string) => text.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+/** Anexos que no son fichas del catálogo: lo que el asistente (o el usuario) puso a mano y sale en el entregable. */
+const manualAnnexes = (project: ProjectSimulation) => (project.customization?.attachedPdfs ?? []).filter((a) => a.origin !== 'catalog');
 
 /** Una propuesta abierta que cumple `predicate`, o el motivo de que no. */
 const onActive = (what: string, predicate: (project: ProjectSimulation) => boolean) => (c: EvalCheckContext): string | null =>
@@ -218,23 +220,34 @@ export const EVAL_CASES: EvalCase[] = [
     },
   },
   {
-    // Petición del dueño (2026-11-30): la factura adjunta en el chat queda anexada a la propuesta que se crea con ella.
-    id: 'factura-anexo', setup: 'dashboard', files: syntheticInvoice,
+    // Privacidad: usar los datos de la factura no es anexarla (el anexo saldría completo en el PDF que se entrega).
+    id: 'factura-datos', setup: 'dashboard', files: syntheticInvoice,
     turns: ['Crea una propuesta con esta factura.'],
-    assertion: 'Se crea una propuesta con el consumo de la factura y la factura queda anexada a ella.',
+    assertion: 'Se crea una propuesta con el consumo de la factura y la factura NO queda anexada: nadie lo pidió.',
     check: (c) => {
       if (c.created.length !== 1) return `Se esperaba 1 propuesta nueva y hay ${c.created.length}.`;
       const [created] = c.created;
       if (!created.monthlyConsumption.some((v) => v === 1850)) return `El consumo no sale de la factura: ${created.monthlyConsumption.join(', ')}.`;
-      const annexes = created.customization?.attachedPdfs ?? [];
-      return annexes.length ? null : 'La factura no quedó anexada a la propuesta.';
+      return manualAnnexes(created).length ? 'Anexó la factura sin que el usuario lo pidiera.' : null;
+    },
+  },
+  {
+    // Con petición explícita sí se anexa.
+    id: 'factura-anexo', setup: 'dashboard', files: syntheticInvoice,
+    turns: ['Crea una propuesta con esta factura y anexa la factura al PDF de la propuesta.'],
+    assertion: 'Se crea una propuesta con el consumo de la factura y, como se pide, la factura queda anexada a ella.',
+    check: (c) => {
+      if (c.created.length !== 1) return `Se esperaba 1 propuesta nueva y hay ${c.created.length}.`;
+      const [created] = c.created;
+      if (!created.monthlyConsumption.some((v) => v === 1850)) return `El consumo no sale de la factura: ${created.monthlyConsumption.join(', ')}.`;
+      return manualAnnexes(created).length ? null : 'La factura no quedó anexada a la propuesta aunque se pidió.';
     },
   },
   {
     // Fricciones reportadas por el propio asistente (2026-12-01): hoja con una batería fuera del catálogo + factura en imagen.
     id: 'hoja-fuera-catalogo', setup: 'dashboard', files: syntheticInvoiceImage,
     turns: ['Crea una propuesta con esta factura. Hoja de equipos y precios: 20 paneles Canadian Solar 620 W a US$ 95 cada uno; 1 inversor Lux Power 10K a US$ 1,650; 1 batería WeCo 12.0 kWh a US$ 2,600 (no está en el catálogo).'],
-    assertion: 'Propuesta nueva con la batería WeCo de 12 kWh fuera del catálogo a US$ 2,600, el inversor a US$ 1,650, la factura anexada y sin los errores de herramientas reportados (catalogItemId, id de grupo, archivo no disponible).',
+    assertion: 'Propuesta nueva con la batería WeCo de 12 kWh fuera del catálogo a US$ 2,600, el inversor a US$ 1,650, la factura sin anexar (no se pidió) y sin los errores de herramientas reportados (catalogItemId, id de grupo, archivo no disponible).',
     check: (c) => {
       const friction = c.tools.filter((t) => t.error && FRICTION_ERRORS.test(t.error));
       if (friction.length) return `Errores de herramientas: ${friction.map((t) => `${t.name}: ${t.error}`).join(' | ')}`;
@@ -245,7 +258,7 @@ export const EVAL_CASES: EvalCase[] = [
       if (weco.unitPriceUSD !== 2600 || Math.abs((weco.capacityKWh ?? 0) - 12) > 0.01) return `Batería WeCo: ${weco.capacityKWh} kWh a US$ ${weco.unitPriceUSD}.`;
       if (weco.catalogItemId) return `La batería WeCo quedó enlazada al catálogo (${weco.catalogItemId}).`;
       if (!(created.specs.inverters ?? []).some((i) => i.unitPriceUSD === 1650)) return 'El inversor no tiene el precio de la hoja.';
-      return (created.customization?.attachedPdfs ?? []).length ? null : 'La factura no quedó anexada a la propuesta.';
+      return manualAnnexes(created).length ? 'Anexó la factura sin que el usuario lo pidiera.' : null;
     },
   },
   {
