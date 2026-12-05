@@ -147,10 +147,10 @@ Con `npm run dev`, abrir `/scripts/qa/fixtures/mobileShell.html` (la app real co
 ### Asistente: pegar y anexar adjuntos (2.11.2)
 
 1. En la app de escritorio, copia en el gestor de archivos un PDF (o una imagen) y pégalo con Ctrl+V en el chat del asistente: aparece como adjunto. Pegar una captura de pantalla también la adjunta; pegar texto sigue pegando texto.
-2. Con una factura adjunta, pide «Crea una propuesta con esta factura»: la propuesta nace con sus consumos y la factura queda en Anexos del documento (con deshacer).
-3. Con la API real: `GEMINI_API_KEY=… npx tsx scripts/qa/evalAssistant.ts --only factura-anexo` (factura sintética, sin datos reales).
+2. Con una factura adjunta, pide «Crea una propuesta con esta factura»: la propuesta nace con sus consumos y **NO** añade la factura en Anexos salvo petición explícita. Si pides expresamente «anexa esta factura al PDF», entonces sí queda en Anexos del documento (con deshacer) y el asistente avisa que saldrá en el entregable.
+3. Con la API real: `GEMINI_API_KEY=… npx tsx scripts/qa/evalAssistant.ts --only factura-datos` (no anexa) y `--only factura-anexo` (petición explícita, factura sintética sin datos reales).
 4. El proceso principal lee los archivos copiados (`electron/clipboard/`): el renderer nunca manda rutas. Solo PDF, PNG, JPEG y WebP, hasta 3 y 8 MB cada uno.
-5. Con una hoja que trae un equipo fuera del catálogo (p. ej. otra batería) y una factura en imagen, pide la propuesta: el equipo queda con su nombre y el precio de la hoja (sin errores intermedios de `catalogItemId` ni de `id`), los avisos no dicen «sin precio» de un equipo al que la hoja le puso costo, y la imagen de la factura queda anexada como PDF. Caso del eval: `--only hoja-fuera-catalogo`.
+5. Con una hoja que trae un equipo fuera del catálogo (p. ej. otra batería) y una factura en imagen, pide la propuesta: el equipo queda con su nombre y el precio de la hoja (sin errores intermedios de `catalogItemId` ni de `id`), los avisos no dicen «sin precio» de un equipo al que la hoja le puso costo, y la factura **no** se anexa automáticamente al PDF si el usuario no lo pidió. Caso del eval: `--only hoja-fuera-catalogo`.
 
 ## Revisión de PR
 

@@ -67,6 +67,6 @@ assert.ok(attached.every((a) => a.fileName.endsWith('.pdf')), 'la imagen queda g
 assert.ok(r.activityId, 'con deshacer');
 
 // ── 4. Conducta ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
-assert.match(appAssistantConductLayer(), /anéxal[ao]s? a la propuesta/i, 'anexa la factura y las fichas que adjuntan al crear o actualizar');
+assert.match(appAssistantConductLayer(), /anéxal[ao]s? a la propuesta únicamente si el usuario pide expresamente/i, 'solo anexa adjuntos del chat cuando el usuario lo pide expresamente');
 
 console.log('PASS: pegar archivos desde el portapapeles y anexar a la propuesta lo adjuntado en el chat.');
