@@ -119,86 +119,82 @@ export const SettingsWorkspace: React.FC<SettingsWorkspaceProps> = ({ open, tab,
     </SettingsNavigationContext.Provider>
   );
 
-  if (!mobile) {
-    return (
-      <div
-        data-settings-shell="desktop"
-        className={`settings-workspace fixed inset-y-0 right-0 flex overflow-hidden left-16 z-40 border-l border-slate-200 dark:border-zinc-800 ${isDark ? 'dark bg-zinc-950 text-zinc-100' : 'bg-slate-50 text-slate-900'}`}
-      >
-        <SettingsSidebar activeSection={activeSection} onSelectSection={selectSection} onClose={onClose} isDark={isDark} onToggleTheme={onToggleTheme} />
-        <div className="flex min-w-0 flex-1 flex-col">
-          <header className="flex min-h-16 items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 sm:px-6 dark:border-zinc-800 dark:bg-zinc-900">
-            <h2 ref={headingRef} tabIndex={-1} className="text-sm font-semibold text-slate-800 dark:text-zinc-100 focus:outline-none">Configuración <span className="mx-3 font-normal text-slate-400" aria-hidden="true">/</span> {section.label}</h2>
-          </header>
-          <main ref={scrollRef} aria-label={section.label} className="min-h-0 flex-1 overflow-y-auto px-6 py-8 lg:px-10">
-            <div className="mx-auto w-full max-w-5xl pb-12">
-              {mountedSections}
-            </div>
-          </main>
-        </div>
-      </div>
-    );
-  }
-
-  const onIndex = level === 'index';
+  const onIndex = mobile && level === 'index';
   return (
     <div
       ref={rootRef}
-      data-settings-shell="mobile"
-      data-settings-level={level}
-      role="dialog"
-      aria-label="Ajustes"
-      className={`settings-workspace settings-mobile fixed inset-0 left-0 z-50 flex flex-col overflow-hidden ${isDark ? 'dark' : ''}`}
+      data-settings-shell={mobile ? 'mobile' : 'desktop'}
+      data-settings-level={mobile ? level : undefined}
+      role={mobile ? 'dialog' : undefined}
+      aria-label={mobile ? 'Ajustes' : undefined}
+      className={mobile
+        ? `settings-workspace settings-mobile fixed inset-0 left-0 z-50 flex flex-col overflow-hidden ${isDark ? 'dark' : ''}`
+        : `settings-workspace fixed inset-y-0 right-0 flex overflow-hidden left-16 z-40 border-l border-slate-200 dark:border-zinc-800 ${isDark ? 'dark bg-zinc-950 text-zinc-100' : 'bg-slate-50 text-slate-900'}`}
     >
-      <div className={onIndex ? 'flex min-h-0 flex-1 flex-col' : 'hidden'} hidden={!onIndex}>
-        <header className="settings-m-bar">
-          <h2 ref={indexHeadingRef} tabIndex={-1}>Ajustes</h2>
-          <button type="button" className="settings-m-icon" onClick={onClose} aria-label="Cerrar ajustes"><X size={22} aria-hidden="true" /></button>
-        </header>
-        <nav ref={indexScrollRef} aria-label="Secciones de ajustes" className="settings-m-scroll settings-m-index">
-          {GROUPS.map((group) => (
-            <section key={group} aria-labelledby={`settings-group-${group}`}>
-              <h3 id={`settings-group-${group}`} className="settings-m-group">{group}</h3>
-              <ul className="settings-m-list">
-                {settingsSections.filter((item) => item.group === group).map(({ id, label, icon: Icon }) => {
-                  const status = indexStatus[id];
-                  return (
-                    <li key={id}>
-                      <button type="button" className="settings-m-row" data-section={id} onClick={() => selectSection(id)}>
-                        <Icon size={20} aria-hidden="true" />
-                        <span className="settings-m-row-label">{label}</span>
-                        {status && <span className="settings-m-status" data-tone={status.tone}>{status.text}</span>}
-                        <ChevronRight size={18} className="settings-m-chevron" aria-hidden="true" />
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            </section>
-          ))}
-        </nav>
-        <div className="settings-m-foot">
-          <button type="button" role="switch" aria-checked={isDark} className="settings-m-row" onClick={onToggleTheme}>
-            {isDark ? <Moon size={20} aria-hidden="true" /> : <Sun size={20} aria-hidden="true" />}
-            <span className="settings-m-row-label">Tema oscuro</span>
-            <span className="settings-m-switch" aria-hidden="true" />
-          </button>
-          <button type="button" className="settings-m-row" onClick={() => selectSection('cuenta')}>
-            <UserRound size={20} aria-hidden="true" />
-            <span className="settings-m-row-label">{accountLabel || 'Cuenta'}</span>
-            {indexStatus.cuenta && <span className="settings-m-status" data-tone={indexStatus.cuenta.tone}>{indexStatus.cuenta.text}</span>}
-            <ChevronRight size={18} className="settings-m-chevron" aria-hidden="true" />
-          </button>
+      {mobile ? (
+        <div className={onIndex ? 'flex min-h-0 flex-1 flex-col' : 'hidden'} hidden={!onIndex}>
+          <header className="settings-m-bar">
+            <h2 ref={indexHeadingRef} tabIndex={-1}>Ajustes</h2>
+            <button type="button" className="settings-m-icon" onClick={onClose} aria-label="Cerrar ajustes"><X size={22} aria-hidden="true" /></button>
+          </header>
+          <nav ref={indexScrollRef} aria-label="Secciones de ajustes" className="settings-m-scroll settings-m-index">
+            {GROUPS.map((group) => (
+              <section key={group} aria-labelledby={`settings-group-${group}`}>
+                <h3 id={`settings-group-${group}`} className="settings-m-group">{group}</h3>
+                <ul className="settings-m-list">
+                  {settingsSections.filter((item) => item.group === group).map(({ id, label, icon: Icon }) => {
+                    const status = indexStatus[id];
+                    return (
+                      <li key={id}>
+                        <button type="button" className="settings-m-row" data-section={id} onClick={() => selectSection(id)}>
+                          <Icon size={20} aria-hidden="true" />
+                          <span className="settings-m-row-label">{label}</span>
+                          {status && <span className="settings-m-status" data-tone={status.tone}>{status.text}</span>}
+                          <ChevronRight size={18} className="settings-m-chevron" aria-hidden="true" />
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
+            ))}
+          </nav>
+          <div className="settings-m-foot">
+            <button type="button" role="switch" aria-checked={isDark} className="settings-m-row" onClick={onToggleTheme}>
+              {isDark ? <Moon size={20} aria-hidden="true" /> : <Sun size={20} aria-hidden="true" />}
+              <span className="settings-m-row-label">Tema oscuro</span>
+              <span className="settings-m-switch" aria-hidden="true" />
+            </button>
+            <button type="button" className="settings-m-row" onClick={() => selectSection('cuenta')}>
+              <UserRound size={20} aria-hidden="true" />
+              <span className="settings-m-row-label">{accountLabel || 'Cuenta'}</span>
+              {indexStatus.cuenta && <span className="settings-m-status" data-tone={indexStatus.cuenta.tone}>{indexStatus.cuenta.text}</span>}
+              <ChevronRight size={18} className="settings-m-chevron" aria-hidden="true" />
+            </button>
+          </div>
         </div>
-      </div>
-      <div className={!onIndex ? 'flex min-h-0 flex-1 flex-col' : 'hidden'} hidden={onIndex}>
-        <header className="settings-m-bar">
-          <button type="button" className="settings-m-icon" onClick={backToIndex} aria-label="Volver a Ajustes"><ArrowLeft size={22} aria-hidden="true" /></button>
-          <h2 ref={headingRef} tabIndex={-1}>{section.label}</h2>
-          <button type="button" className="settings-m-icon" onClick={onClose} aria-label="Cerrar ajustes"><X size={22} aria-hidden="true" /></button>
+      ) : (
+        <SettingsSidebar activeSection={activeSection} onSelectSection={selectSection} onClose={onClose} isDark={isDark} onToggleTheme={onToggleTheme} />
+      )}
+      <div
+        className={mobile ? (!onIndex ? 'flex min-h-0 flex-1 flex-col' : 'hidden') : 'flex min-w-0 flex-1 flex-col'}
+        hidden={mobile ? onIndex : undefined}
+      >
+        <header className={mobile ? 'settings-m-bar' : 'flex min-h-16 items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 sm:px-6 dark:border-zinc-800 dark:bg-zinc-900'}>
+          {mobile ? (
+            <>
+              <button type="button" className="settings-m-icon" onClick={backToIndex} aria-label="Volver a Ajustes"><ArrowLeft size={22} aria-hidden="true" /></button>
+              <h2 ref={headingRef} tabIndex={-1}>{section.label}</h2>
+              <button type="button" className="settings-m-icon" onClick={onClose} aria-label="Cerrar ajustes"><X size={22} aria-hidden="true" /></button>
+            </>
+          ) : (
+            <h2 ref={headingRef} tabIndex={-1} className="text-sm font-semibold text-slate-800 dark:text-zinc-100 focus:outline-none">Configuración <span className="mx-3 font-normal text-slate-400" aria-hidden="true">/</span> {section.label}</h2>
+          )}
         </header>
-        <main ref={scrollRef} aria-label={section.label} className="settings-m-scroll settings-m-section">
-          {mountedSections}
+        <main ref={scrollRef} aria-label={section.label} className={mobile ? 'settings-m-scroll settings-m-section' : 'min-h-0 flex-1 overflow-y-auto px-6 py-8 lg:px-10'}>
+          <div className={mobile ? undefined : 'mx-auto w-full max-w-5xl pb-12'}>
+            {mountedSections}
+          </div>
         </main>
       </div>
     </div>

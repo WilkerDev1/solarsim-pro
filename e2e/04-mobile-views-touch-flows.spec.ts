@@ -200,8 +200,21 @@ test.describe('móvil: flujos táctiles P0 y P1 (320 / 360 / 390 / 430 px)', () 
     const desktopSettings = page.locator('[data-settings-shell="desktop"]');
     await expect(desktopSettings).toBeVisible();
     await expect(desktopSettings.locator('main input, main button').filter({ visible: true }).first()).toBeVisible();
+    // Y un borrador sin guardar (clave en IA e integraciones) sobrevive al cruzar 1024 px en ambos sentidos sin desmontarse.
     await page.setViewportSize({ width: 360, height: 800 });
-    await page.keyboard.press('Escape');
+    const mobileAgain = page.locator('[data-settings-shell="mobile"]');
+    if ((await mobileAgain.getAttribute('data-settings-level')) === 'section') {
+      await mobileAgain.getByRole('button', { name: 'Volver a Ajustes' }).click();
+    }
+    await mobileAgain.locator('button[data-section="integraciones"]').click();
+    const keyInput = mobileAgain.locator('main input[data-settings-key-input]').first();
+    await expect(keyInput).toBeVisible();
+    await keyInput.fill('borrador-sin-guardar-1024');
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await expect(desktopSettings.locator('main input[data-settings-key-input]').first()).toHaveValue('borrador-sin-guardar-1024');
+    await page.setViewportSize({ width: 360, height: 800 });
+    await expect(mobileAgain.locator('main input[data-settings-key-input]').first()).toHaveValue('borrador-sin-guardar-1024');
+    await mobileAgain.getByRole('button', { name: 'Cerrar ajustes' }).filter({ visible: true }).first().click();
     await expect(page.locator('[data-settings-shell="mobile"]')).toBeHidden();
 
     // Vuelta al asistente: la conversación sigue ahí sin pérdida.
