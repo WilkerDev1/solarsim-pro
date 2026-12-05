@@ -20,8 +20,8 @@ const select = read('../components/simulator/sidebar/SearchableEquipmentSelect.t
 assert.match(view, /const mobile = useShellMode\(\) === 'mobile'/);
 for (const label of ['Parámetros', 'Energía', 'Cotización', 'Retorno']) assert.ok(view.includes(`label: '${label}'`), label);
 assert.match(view, /role="tablist" aria-label="Vista del simulador"/);
-assert.match(view, /<ParameterSidebar \{\.\.\.sidebarProps\} mobile hidden=\{mobilePane !== 'parametros'\} \/>/, 'los parámetros quedan montados (estado local) y ocultos fuera de su modo');
-assert.match(view, /hidden=\{mobilePane === 'parametros'\}[\s\S]{0,80}data-sim-results=""/, 'resultados ocultos mientras se editan parámetros');
+assert.match(view, /<ParameterSidebar \{\.\.\.sidebarProps\} mobile=\{mobile\} hidden=\{mobile && mobilePane !== 'parametros'\} \/>/, 'los parámetros quedan montados en la misma posición del árbol al cruzar 1024 px y ocultos fuera de su modo');
+assert.match(view, /hidden=\{mobile && mobilePane === 'parametros'\}[\s\S]{0,120}data-sim-results=\{mobile \? '' : undefined\}/, 'resultados ocultos mientras se editan parámetros en móvil');
 assert.match(view, /aria-label="Deshacer"[^\n]*sim-m-icon-button/);
 assert.match(view, /aria-label="Rehacer"[^\n]*sim-m-icon-button/);
 assert.match(css, /\.sim-m-icon-button \{[^}]*width: 44px;[^}]*height: 44px;/);
@@ -30,9 +30,9 @@ assert.match(css, /\[data-simulator-root\]\[data-sim-mobile\] > aside \{[^}]*max
 assert.match(css, /\.sim-m-pane\[hidden\] \{ display: none !important; \}/);
 assert.match(css, /\.sim-m-pane \{[^}]*overflow-y: auto;/);
 assert.doesNotMatch(css, /@media[^{]*width/, 'sin media queries por ancho (Electron en pantalla dividida)');
-// La rama de escritorio conserva el panel redimensionable de siempre.
-assert.match(view, /<div key=\{activeProjectId\} data-simulator-root="" className="flex-1 flex overflow-hidden min-h-0 bg-slate-100">/);
-assert.match(sidebar, /if \(mobile\) \{[\s\S]*role="tabpanel"[\s\S]*\n  return \(\n    <>\n      \{\/\* Left Sidebar: Parameters \*\/\}/);
+// Un único árbol para ambos shells: conserva las clases de escritorio y el panel redimensionable sin desmontar el panel al cruzar 1024 px.
+assert.match(view, /className=\{mobile \? 'sim-m-root' : 'flex-1 flex overflow-hidden min-h-0 bg-slate-100'\}/);
+assert.match(sidebar, /role=\{mobile \? 'tabpanel' : undefined\}[\s\S]*style=\{mobile \? undefined : \{ width: parameterSidebarCssWidth\(sidebarWidth\) \}\}/);
 assert.match(sidebar, /title="Arrastra para cambiar el ancho de la barra de parámetros"/, 'el asa de escritorio sigue igual');
 
 // --- Tema oscuro coherente en los resultados móviles ---
