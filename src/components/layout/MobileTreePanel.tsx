@@ -41,7 +41,7 @@ export function MobileTreePanel({ children }: { children: React.ReactNode }) {
       <div id={id} className="mobile-tree-body mobile-tree-sheet" role="dialog" aria-modal="true" aria-label="Carpetas y filtros" hidden={!open}>
         <header className="mobile-tree-sheet-head">
           <h2>Carpetas y filtros</h2>
-          <button ref={closeButton} type="button" className="mobile-sheet-close" aria-label="Cerrar carpetas y filtros" onClick={close}><X size={20} aria-hidden /></button>
+          <button ref={closeButton} type="button" className="mobile-picker-sheet-close" aria-label="Cerrar carpetas y filtros" onClick={close}><X size={20} aria-hidden /></button>
         </header>
         <div className="mobile-tree-sheet-body">{children}</div>
       </div>

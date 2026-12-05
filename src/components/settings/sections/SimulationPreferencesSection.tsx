@@ -87,7 +87,7 @@ export const SimulationPreferencesSection: React.FC = () => {
             </div>
             <div>
               <h4 className="text-sm font-bold text-slate-900 dark:text-white">Finanzas & Impuestos</h4>
-              <p className="text-[11px] text-slate-500 dark:text-zinc-400">Valores fiscales e incentivos Ley 57-07.</p>
+              <p data-settings-subtitle="" className="text-[11px] text-slate-500 dark:text-zinc-400">Valores fiscales e incentivos Ley 57-07.</p>
             </div>
           </div>
 
@@ -167,7 +167,7 @@ export const SimulationPreferencesSection: React.FC = () => {
             </div>
             <div>
               <h4 className="text-sm font-bold text-slate-900 dark:text-white">Parámetros Técnicos</h4>
-              <p className="text-[11px] text-slate-500 dark:text-zinc-400">Valores de generación y dimensionamiento.</p>
+              <p data-settings-subtitle="" className="text-[11px] text-slate-500 dark:text-zinc-400">Valores de generación y dimensionamiento.</p>
             </div>
           </div>
 

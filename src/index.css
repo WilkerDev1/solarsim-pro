@@ -586,7 +586,8 @@ html[data-mobile-shell] [role='switch']:not(.settings-m-row, .mobile-drawer-list
 /* Tarjetas de sección con relleno de teléfono en lugar del de escritorio. */
 [data-settings-shell='mobile'] [data-settings-card] { padding: 16px; border-radius: 16px; }
 [data-settings-shell='mobile'] [data-settings-stack] { flex-direction: column; align-items: stretch; }
-[data-settings-shell='mobile'] [data-settings-stack] > :is(button, a, select, input) { width: 100%; justify-content: center; }
+[data-settings-shell='mobile'] [data-settings-stack] > :is(button, a, select, input),
+[data-settings-shell='mobile'] [data-settings-stack] > div > button { width: 100%; justify-content: center; }
 [data-settings-shell='mobile'] [data-settings-touch] { min-height: 44px; }
 /* Objetivos táctiles de 44 px en todas las secciones (los interruptores ya amplían su área con ::before). */
 [data-settings-shell='mobile'] .settings-m-section :is(button, [role='button'], summary):not([role='switch'], [data-touch-exempt]) { min-height: 44px; }

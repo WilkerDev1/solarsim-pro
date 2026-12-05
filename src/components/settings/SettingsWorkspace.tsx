@@ -54,6 +54,12 @@ export const SettingsWorkspace: React.FC<SettingsWorkspaceProps> = ({ open, tab,
     setVisitedSections((previous) => new Set([...previous, section]));
   }, [open, tab]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Al ampliar de móvil (índice sin sección visitada) a escritorio, montar la sección activa sin descartar borradores.
+  useEffect(() => {
+    if (!open || mobile) return;
+    setVisitedSections((previous) => (previous.has(activeSection) ? previous : new Set([...previous, activeSection])));
+  }, [open, mobile, activeSection]);
+
   const level: SettingsMobileLevel = mobile ? mobileLevel : 'section';
   const saveScroll = () => {
     const element = level === 'index' ? indexScrollRef.current : scrollRef.current;

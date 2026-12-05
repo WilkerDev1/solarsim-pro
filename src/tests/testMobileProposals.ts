@@ -33,7 +33,8 @@ assert.match(css, /\[data-shell='mobile'\] \.dashboard-filters-sheet \{[^}]*posi
 assert.doesNotMatch(css, /@media[^{]*width/, 'sin media queries por ancho (Electron en pantalla dividida)');
 assert.match(css, /\[data-shell='mobile'\] \.mobile-tree-body\.mobile-tree-sheet \{[^}]*position: fixed;[^}]*height: 100dvh;/, 'carpetas en hoja a pantalla completa');
 assert.match(css, /\.mobile-tree-sheet-body \.custom-scrollbar \{ max-height: none; overflow: visible; \}/, 'un solo desplazamiento en el árbol');
-assert.match(css, /\.mobile-sheet-close \{[^}]*width: 44px; height: 44px;/);
+assert.match(css, /html\[data-mobile-shell\] \.mobile-picker-sheet-close \{[^}]*width: 44px; height: 44px;/);
+assert.doesNotMatch(css, /(^|\n)\s*\.mobile-sheet\b/, 'sin selectores .mobile-sheet sin ámbito que colisionen con modales comunes');
 
 // ── 3. Camino táctil: organizar grupo y mover a carpeta desde ⋯; chip del grupo al tocar ───────────────────────────
 const actions = read('../components/dashboard/ProjectActionsMenu.tsx');

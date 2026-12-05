@@ -153,9 +153,11 @@ test.describe('móvil: flujos táctiles P0 y P1 (320 / 360 / 390 / 430 px)', () 
     await firstInput.fill(editedValue);
     await capture(page, '01c-settings-tariffs-360-light.png');
 
-    // Desplazarse al final de la sección: las acciones inferiores deben ser alcanzables.
+    // Desplazarse al final de la sección: las acciones/controles inferiores deben quedar visibles dentro del viewport.
     const mainScroll = settings.locator('main.settings-m-section');
     await mainScroll.evaluate((el) => { el.scrollTop = el.scrollHeight; });
+    const lastAction = mainScroll.locator('button, summary').filter({ visible: true }).last();
+    await expect(lastAction).toBeInViewport();
     await expectNoHorizontalOverflow(page);
 
     // Volver al índice con ← y abrir Catálogo de equipos (verificar en 360 y 320 px).
@@ -190,6 +192,17 @@ test.describe('móvil: flujos táctiles P0 y P1 (320 / 360 / 390 / 430 px)', () 
     await settings.getByRole('switch', { name: 'Tema oscuro' }).click();
     await page.keyboard.press('Escape');
     await expect(settings).toBeHidden();
+
+    // Al ampliar desde el índice móvil (sin sección visitada) a escritorio (≥ 1024 px), la sección activa se monta sola.
+    const settingsForResize = await openMobileSettings(page, ACCOUNTS.ADMIN);
+    await expect(settingsForResize).toHaveAttribute('data-settings-level', 'index');
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const desktopSettings = page.locator('[data-settings-shell="desktop"]');
+    await expect(desktopSettings).toBeVisible();
+    await expect(desktopSettings.locator('main input, main button').filter({ visible: true }).first()).toBeVisible();
+    await page.setViewportSize({ width: 360, height: 800 });
+    await page.keyboard.press('Escape');
+    await expect(page.locator('[data-settings-shell="mobile"]')).toBeHidden();
 
     // Vuelta al asistente: la conversación sigue ahí sin pérdida.
     await expect(page.getByText('Mensaje de prueba antes de abrir Ajustes')).toBeVisible();
@@ -233,12 +246,14 @@ test.describe('móvil: flujos táctiles P0 y P1 (320 / 360 / 390 / 430 px)', () 
     await expect(page.getByRole('tab', { name: 'Plantilla' })).toBeVisible();
     await expect(page.getByRole('tab', { name: 'Adjuntos' })).toBeVisible();
     await expectNoHorizontalOverflow(page);
-    const descField = page.locator('.qe-item-card input, .qe-item-card textarea').filter({ visible: true }).first();
-    if (await descField.isVisible().catch(() => false)) {
-      await expectFontAtLeast(descField, 16);
-      await descField.fill('Panel QA 620W monocristalino');
-    }
     await capture(page, '06c-quotation-editor-360-light.png');
+    // Añadir un ítem libre y editar su tarjeta apilada en móvil (campo ≥ 16 px).
+    await page.getByRole('button', { name: 'Ítem libre' }).click();
+    const descField = page.locator('.qe-line-desc-cell textarea, .qe-line-desc-cell input').filter({ visible: true }).first();
+    await expect(descField).toBeVisible();
+    await expectFontAtLeast(descField, 16);
+    await descField.fill('Panel QA 620W monocristalino');
+    await expect(descField).toHaveValue('Panel QA 620W monocristalino');
     await page.setViewportSize({ width: 320, height: 568 });
     await expectNoHorizontalOverflow(page);
     await capture(page, '06d-quotation-editor-320-light.png');
@@ -396,6 +411,23 @@ test.describe('escritorio 1440 px: sin cambios en Ajustes, Cotizaciones y Simula
     await capture(page, '11-desktop-settings-1440.png');
     await page.keyboard.press('Escape');
     await expect(page.locator('[data-settings-shell="desktop"]')).toHaveCount(0);
+
+    // El modal común «Nueva simulación» debe seguir centrado en escritorio (sin colisión con `.mobile-sheet`).
+    await page.getByRole('button', { name: /Nueva simulación/i }).first().click();
+    const newDialog = page.getByRole('dialog', { name: /Nueva Simulación Solar/i });
+    await expect(newDialog).toBeVisible();
+    const box = await newDialog.boundingBox();
+    expect(box, 'diálogo Nueva simulación visible').not.toBeNull();
+    expect(Math.abs(box!.x + box!.width / 2 - 720), `diálogo centrado en 1440px (x=${box!.x}, w=${box!.width})`).toBeLessThan(60);
+    expect(box!.y, `margen superior en escritorio (y=${box!.y})`).toBeGreaterThan(20);
+    await page.keyboard.press('Escape');
+    await expect(newDialog).toBeHidden();
+
+    // Cotizaciones en escritorio conserva su tabla y columna lateral.
+    await page.getByTitle('Cotizaciones').or(page.getByRole('button', { name: /^Cotizaciones$/ })).first().click();
+    await expect(page.locator('table.qh-table')).toBeVisible();
+    await expect(page.locator('.qh-nav')).toBeVisible();
+    await expectNoHorizontalOverflow(page);
     expectSyntheticNetworkOnly(backend);
   });
 });

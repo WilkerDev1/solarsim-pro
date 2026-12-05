@@ -17,7 +17,7 @@ export function MoveToFolderSheet({ project, onClose }: { project: ProjectSimula
   onCloseRef.current = onClose;
 
   useEffect(() => {
-    panel.current?.querySelector<HTMLButtonElement>('[aria-current="true"], .mobile-sheet-option')?.focus();
+    panel.current?.querySelector<HTMLButtonElement>('[aria-current="true"], .mobile-picker-sheet-option')?.focus();
     const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') { event.preventDefault(); onCloseRef.current(); } };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
@@ -32,20 +32,20 @@ export function MoveToFolderSheet({ project, onClose }: { project: ProjectSimula
 
   return createPortal(
     <div className={sidebarTheme === 'dark' ? 'dark' : ''}>
-      <div className="mobile-sheet" onClick={(event) => event.stopPropagation()}>
-        <div className="mobile-sheet-backdrop" onClick={onClose} aria-hidden />
-        <div ref={panel} role="dialog" aria-modal="true" aria-labelledby={`move-folder-${project.id}`} className="mobile-sheet-panel">
-          <header className="mobile-sheet-head">
+      <div className="mobile-picker-sheet" onClick={(event) => event.stopPropagation()}>
+        <div className="mobile-picker-sheet-backdrop" onClick={onClose} aria-hidden />
+        <div ref={panel} role="dialog" aria-modal="true" aria-labelledby={`move-folder-${project.id}`} className="mobile-picker-sheet-panel">
+          <header className="mobile-picker-sheet-head">
             <h2 id={`move-folder-${project.id}`}>Mover a carpeta</h2>
-            <button type="button" className="mobile-sheet-close" aria-label="Cerrar" onClick={onClose}><X size={20} aria-hidden /></button>
+            <button type="button" className="mobile-picker-sheet-close" aria-label="Cerrar" onClick={onClose}><X size={20} aria-hidden /></button>
           </header>
-          <ul className="mobile-sheet-scroll" role="list">
+          <ul className="mobile-picker-sheet-scroll" role="list">
             {options.map((option) => (
               <li key={option.id ?? 'none'}>
-                <button type="button" className="mobile-sheet-option" aria-current={current === option.id ? 'true' : undefined} onClick={() => move(option.id)}>
+                <button type="button" className="mobile-picker-sheet-option" aria-current={current === option.id ? 'true' : undefined} onClick={() => move(option.id)}>
                   {option.id ? <Folder size={18} aria-hidden style={{ color: option.color || '#059669' }} /> : <FolderMinus size={18} aria-hidden />}
                   <span>{option.name}</span>
-                  {current === option.id && <Check size={18} aria-hidden className="mobile-sheet-check" />}
+                  {current === option.id && <Check size={18} aria-hidden className="mobile-picker-sheet-check" />}
                 </button>
               </li>
             ))}

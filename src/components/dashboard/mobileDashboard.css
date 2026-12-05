@@ -62,10 +62,10 @@ html[data-mobile-shell] .proposal-group-context button { min-height: 44px; }
 .mobile-tree-sheet-body .custom-scrollbar { max-height: none; overflow: visible; }
 .mobile-tree-sheet-body > aside :is(button, [role='button']) { min-height: 44px; }
 
-/* Hojas modales en portal (mover a carpeta). */
-.mobile-sheet { position: fixed; inset: 0; z-index: 75; display: flex; align-items: flex-end; color: var(--ms-text); }
-.mobile-sheet-backdrop { position: absolute; inset: 0; background: var(--ms-scrim); }
-.mobile-sheet-panel {
+/* Hojas modales en portal (mover a carpeta): clases exclusivas bajo `html[data-mobile-shell]` para no colisionar con `.mobile-sheet` común. */
+html[data-mobile-shell] .mobile-picker-sheet { position: fixed; inset: 0; z-index: 75; display: flex; align-items: flex-end; color: var(--ms-text); }
+html[data-mobile-shell] .mobile-picker-sheet-backdrop { position: absolute; inset: 0; background: var(--ms-scrim); }
+html[data-mobile-shell] .mobile-picker-sheet-panel {
   position: relative;
   display: flex;
   flex-direction: column;
@@ -76,14 +76,14 @@ html[data-mobile-shell] .proposal-group-context button { min-height: 44px; }
   border-radius: 22px 22px 0 0;
   box-shadow: var(--ms-shadow);
 }
-.mobile-sheet-head { flex: none; display: flex; align-items: center; justify-content: space-between; min-height: 56px; padding: 0 6px 0 16px; border-bottom: 1px solid var(--ms-border); }
-.mobile-sheet-head h2 { font-size: 17px; font-weight: 650; }
-.mobile-sheet-close { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 999px; color: var(--ms-text); cursor: pointer; }
-.mobile-sheet-close:active { background: var(--ms-raised); }
-.mobile-sheet-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; list-style: none; margin: 0; padding: 8px; }
-.mobile-sheet-option { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; padding: 6px 12px; border-radius: 12px; font-size: 16px; text-align: left; color: var(--ms-text); cursor: pointer; }
-.mobile-sheet-option > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.mobile-sheet-option:active { background: var(--ms-raised); }
-.mobile-sheet-option[aria-current='true'] { background: var(--ms-raised); font-weight: 600; }
-.mobile-sheet-check { flex: none; color: var(--ms-accent); }
+html[data-mobile-shell] .mobile-picker-sheet-head { flex: none; display: flex; align-items: center; justify-content: space-between; min-height: 56px; padding: 0 6px 0 16px; border-bottom: 1px solid var(--ms-border); }
+html[data-mobile-shell] .mobile-picker-sheet-head h2 { font-size: 17px; font-weight: 650; }
+html[data-mobile-shell] .mobile-picker-sheet-close { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 999px; color: var(--ms-text); cursor: pointer; }
+html[data-mobile-shell] .mobile-picker-sheet-close:active { background: var(--ms-raised); }
+html[data-mobile-shell] .mobile-picker-sheet-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; list-style: none; margin: 0; padding: 8px; }
+html[data-mobile-shell] .mobile-picker-sheet-option { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; padding: 6px 12px; border-radius: 12px; font-size: 16px; text-align: left; color: var(--ms-text); cursor: pointer; }
+html[data-mobile-shell] .mobile-picker-sheet-option > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+html[data-mobile-shell] .mobile-picker-sheet-option:active { background: var(--ms-raised); }
+html[data-mobile-shell] .mobile-picker-sheet-option[aria-current='true'] { background: var(--ms-raised); font-weight: 600; }
+html[data-mobile-shell] .mobile-picker-sheet-check { flex: none; color: var(--ms-accent); }
 [data-shell='mobile'] .dashboard-mobile .proposal-decision select { min-height: 44px; font-size: 16px; }

@@ -42,6 +42,13 @@ export const NewProjectModal: React.FC = () => {
       setDirectoryClient(null);
       setLinkClient(true);
 
+      const onKey = (event: KeyboardEvent) => {
+        if (event.key === 'Escape' && !event.defaultPrevented) {
+          event.preventDefault();
+          closeNewProjectModal();
+        }
+      };
+      window.addEventListener('keydown', onKey);
       // Auto focus on next tick to ensure input is ready
       const timer = setTimeout(() => {
         if (nameInputRef.current) {
@@ -49,7 +56,10 @@ export const NewProjectModal: React.FC = () => {
           nameInputRef.current.select();
         }
       }, 60);
-      return () => clearTimeout(timer);
+      return () => {
+        clearTimeout(timer);
+        window.removeEventListener('keydown', onKey);
+      };
     }
   }, [isNewProjectModalOpen]);
 
@@ -256,7 +266,7 @@ export const NewProjectModal: React.FC = () => {
                 setName(e.target.value);
                 if (error) setError('');
               }}
-              onKeyDown={(e) => e.stopPropagation()}
+              onKeyDown={(e) => { if (e.key !== 'Escape') e.stopPropagation(); }}
               onKeyUp={(e) => e.stopPropagation()}
               onMouseDown={(e) => e.stopPropagation()}
               className={`w-full border rounded-xl px-3.5 py-2.5 text-sm font-semibold transition-all select-text cursor-text ${
