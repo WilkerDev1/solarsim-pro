@@ -154,6 +154,21 @@ for (const policy of [DEFAULT_AGENT_POLICY, BYPASS]) {
   assert.deepEqual(evidence.map((r) => [r.extractedModelName, r.priceUSD, r.priceMissing, r.sourcePage, r.sourcePages]), [['Batería QA-B5 5.12kWh', 1199, undefined, 1, [1, 3]]]);
   // Mismo nombre, otro tipo: no se fusiona.
   assert.equal(consolidateUnpricedDuplicates([row('QA-X1', 'inverter', null, 1), row('QA-X1', 'battery', null, 2)]).length, 2);
+  // Mismo nombre de modelo, marcas distintas: se mantienen separadas (tanto sin precio como con una con precio).
+  assert.equal(consolidateUnpricedDuplicates([
+    { ...row('6kW', 'inverter', null, 1), brand: 'Growatt' },
+    { ...row('6kW', 'inverter', null, 2), brand: 'Deye' },
+  ]).length, 2);
+  assert.equal(consolidateUnpricedDuplicates([
+    { ...row('6kW', 'inverter', 850, 1), brand: 'Growatt' },
+    { ...row('6kW', 'inverter', null, 2), brand: 'Deye' },
+  ]).length, 2);
+  // Misma marca (una vez en brand y otra ya incluida en el nombre): sí consolidan.
+  const sameBrandMixed = consolidateUnpricedDuplicates([
+    { ...row('Growatt 6kW', 'inverter', null, 1), brand: 'Growatt' },
+    { ...row('6kW', 'inverter', null, 2), brand: 'Growatt' },
+  ]);
+  assert.deepEqual(sameBrandMixed.map((r) => r.sourcePages), [[1, 2]]);
   // Idempotente.
   const once = consolidateUnpricedDuplicates([row('Inversor QA-I6 6kW', 'inverter', null, 1), row('Inversor QA-I6 6kW', 'inverter', null, 2), row('QA-I6 6kW', 'inverter', null, 2)]);
   assert.deepEqual(once.map((r) => r.sourcePages), [[1, 2]]);

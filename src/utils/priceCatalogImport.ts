@@ -160,13 +160,15 @@ export function isPriceCatalogPlanApplied(
   );
 }
 
-/** Clave de identidad de una fila escaneada: tipo + modelo normalizado (sin acentos, mayúsculas, signos ni la palabra del tipo). */
-export function scannedItemKey(item: Pick<ExtractedPriceCatalogItem, 'equipmentType' | 'extractedModelName'>): string {
+/** Clave de identidad de una fila escaneada: tipo + marca (si no está ya en el modelo) + modelo normalizado. */
+export function scannedItemKey(item: Pick<ExtractedPriceCatalogItem, 'equipmentType' | 'extractedModelName' | 'brand'>): string {
+  const brand = (item.brand ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
   const model = item.extractedModelName
     .normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
     .replace(/\b(panel(es)?|modulos?|inversor(es)?|baterias?)\b/g, ' ')
     .replace(/[^a-z0-9]/g, '');
-  return `${item.equipmentType}:${model}`;
+  const identity = brand && !model.includes(brand) ? `${brand}${model}` : model;
+  return `${item.equipmentType}:${identity}`;
 }
 
 /**
