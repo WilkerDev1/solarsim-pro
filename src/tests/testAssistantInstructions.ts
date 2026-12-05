@@ -121,6 +121,12 @@ assert.match(conduct, /escribe ese valor aunque el resultado actual ya lo cumpla
 assert.match(conduct, /no termina hasta aplicarlo/i, 'un cambio pedido se aplica en el mismo turno');
 assert.match(conduct, /consultar o dimensionar es solo el paso previo/i, 'consultar no es la respuesta a un cambio');
 assert.match(conduct, /nunca digas que algo cambió sin un resultado aplicado/i, 'no da por hecho un cambio sin resultado');
+// Privacidad: un anexo sale completo en el PDF; usar un adjunto como dato no autoriza anexarlo.
+assert.match(conduct, /úsalos solo como datos/i, 'los adjuntos del chat son datos');
+assert.match(conduct, /únicamente si el usuario pide expresamente anexarlos o incluirlos en el PDF/i, 'anexar exige petición explícita');
+assert.match(conduct, /avisa que saldrán en el entregable/i, 'y avisa de que salen en el entregable');
+assert.doesNotMatch(conduct, /en el mismo turno y dilo|attach_file_to_proposal/, 'sin orden de anexar al crear ni nombres de herramientas');
+assert.match(conduct, /si la copia conserva anexos manuales, avísalo/i, 'duplicar hereda los anexos manuales: se avisa');
 // No contradice la capa 1: no ofrece cifras propias ni promete guardar sin confirmación.
 assert.doesNotMatch(conduct, /USD\/W|\$\/W/, 'ningún precio por vatio en la conducta');
 assert.doesNotMatch(conduct, /\b\d+(?:[.,]\d+)?\s*USD\b/, 'ningún importe en USD');

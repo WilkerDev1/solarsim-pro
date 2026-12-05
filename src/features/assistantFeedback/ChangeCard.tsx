@@ -53,6 +53,8 @@ const STATUS_PILL: Record<ChangeCardStatus, [string, CardTone]> = {
 
 /** Filas a la vista; el resto va en «Ver detalle» (el panel es pequeño: feedback del dueño, 2026-11-28). */
 const VISIBLE_ROWS = 2;
+/** Filas a la vista de una acción sin diff: son lo único que dice qué se confirma. */
+const VISIBLE_PLANNED = 3;
 const buttonBase = 'inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs transition-colors disabled:cursor-default disabled:opacity-50';
 const primaryButtonClass = `ai-btn-primary ${buttonBase} border border-white bg-white font-semibold text-[#0f1a2a] hover:bg-[#e8eef6]`;
 const buttonClass = `ai-btn-secondary ${buttonBase} border border-[#52647b] bg-transparent text-[#eef3fb] hover:bg-[#26374d]`;
@@ -74,6 +76,18 @@ const Rows: React.FC<{ children: React.ReactNode; className?: string }> = ({ chi
   <dl className={`ai-well ai-divide m-0 divide-y divide-white/[0.06] rounded-lg bg-white/[0.04] ${className}`}>{children}</dl>
 );
 
+/** Lo que hará una acción sin diff: «etiqueta: valor», sin antes/después. Un nombre largo manda el valor a otra línea. */
+const Planned: React.FC<{ rows: ChangeCardView['planned']; className?: string }> = ({ rows, className }) => (
+  <Rows className={className}>
+    {rows.map((row, index) => (
+      <div key={`${index}-${row.label}`} className="flex flex-wrap items-baseline justify-between gap-x-3 px-2.5 py-1.5">
+        <dt className="ai-muted min-w-0 text-[11px] text-[#bac7d8] [overflow-wrap:anywhere]">{row.label}<span className="sr-only">: </span></dt>
+        <dd className="ai-strong m-0 ml-auto min-w-0 text-right text-[12px] font-semibold tabular-nums text-white [overflow-wrap:anywhere]">{row.value}</dd>
+      </div>
+    ))}
+  </Rows>
+);
+
 export const ChangeCard: React.FC<ChangeCardProps> = ({ input, onUndo, onConfirm, onReject, busy = false, framed = false }) => {
   const view = buildChangeCardView(input);
   const { actions } = view;
@@ -82,10 +96,12 @@ export const ChangeCard: React.FC<ChangeCardProps> = ({ input, onUndo, onConfirm
   const showReject = actions.reject && !!onReject;
   const visibleRows = view.rows.slice(0, VISIBLE_ROWS);
   const restRows = view.rows.slice(VISIBLE_ROWS);
+  const visiblePlanned = view.planned.slice(0, VISIBLE_PLANNED);
+  const restPlanned = view.planned.slice(VISIBLE_PLANNED);
   const keyResult = view.results.kind === 'metrics' && !view.results.unchanged
     ? view.results.rows.find((row) => row.key === 'contractPriceUSD') ?? view.results.rows[0]
     : undefined;
-  const hasDetail = restRows.length > 0 || view.hiddenRows > 0 || !!view.derived || view.results.kind === 'metrics' || (view.results.kind === 'incomplete' && view.results.reasons.length > 1) || view.warnings.length > 0 || view.assumptions.length > 0;
+  const hasDetail = restPlanned.length > 0 || restRows.length > 0 || view.hiddenRows > 0 || !!view.derived || view.results.kind === 'metrics' || (view.results.kind === 'incomplete' && view.results.reasons.length > 1) || view.warnings.length > 0 || view.assumptions.length > 0;
   const accent = ACCENT[view.tone];
   const Icon = STATUS_ICON[view.status];
   const asking = showConfirm || showReject;
@@ -104,6 +120,9 @@ export const ChangeCard: React.FC<ChangeCardProps> = ({ input, onUndo, onConfirm
       {input.notice && <p className="ai-warn m-0 mb-2 text-[12px] leading-relaxed text-[#f3d98b]" data-change-card-notice>{input.notice}</p>}
       {view.error && <p role="alert" className="ai-error my-1.5 text-[#ffb5bd]">{view.error}</p>}
 
+      {view.plannedTitle && <p className="ai-strong m-0 mb-1.5 text-[12px] text-white [overflow-wrap:anywhere]" data-change-card-planned-title>{view.plannedTitle}</p>}
+      {visiblePlanned.length > 0 && <Planned rows={visiblePlanned} />}
+
       {/* Compacta: a la vista, las dos primeras filas y la cifra que más importa; el resto, plegado en «Ver detalle». */}
       {(visibleRows.length > 0 || keyResult) && (
         <Rows>
@@ -118,6 +137,7 @@ export const ChangeCard: React.FC<ChangeCardProps> = ({ input, onUndo, onConfirm
       {hasDetail && (
         <details className="mt-1.5" data-change-card-detail>
           <summary className="ai-muted cursor-pointer text-[11px] text-[#bac7d8] hover:text-white">Ver detalle</summary>
+          {restPlanned.length > 0 && <Planned rows={restPlanned} className="mt-1.5" />}
           {restRows.length > 0 && (
             <Rows className="mt-1.5">
               {restRows.map((row) => <Row key={row.path} row={row} />)}

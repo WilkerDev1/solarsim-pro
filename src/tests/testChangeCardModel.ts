@@ -203,4 +203,67 @@ assert.doesNotMatch(appliedHtml, /bg-(red|amber|yellow|rose)-/, 'sin cajas de co
   assert.equal(view.rows[0].path, 'specs.inverters[0].unitPriceUSD', 'la primera fila es la pedida');
   assert.ok(view.derived?.rows.some((row) => row.path === 'specs.isDetailed'), 'el modo va con lo ajustado solo');
 }
+// ── 7. Pendiente sin diff de propuesta: la tarjeta dice lo que se va a hacer (tarjeta `pending-action`) ───────────────
+{
+  const pendingAction = (actionId: string, title: string, rows: [string, string][]) => ({
+    type: 'pending-action' as const, id: actionId, actionId, title, changes: rows.map(([label, after]) => ({ label, after })),
+  });
+  // Como llega `set_commercial_status` pendiente: sin cambios por ruta y con las cifras actuales como «después».
+  const commercial = response({
+    status: 'pending_confirmation', tool: 'set_commercial_status', changes: [], results: { before: null, after: complete() }, warnings: [], activityId: undefined, actionId: 'act-c',
+    cards: [
+      pendingAction('otra', 'Otra acción', [['Otra', 'cosa']]),
+      pendingAction('act-c', 'Ana: decisión Aprobada', [['Decisión comercial', 'En espera de aprobación → Aprobada']]),
+    ],
+  });
+  const input = changeCardInputFromResponse(commercial, { title: 'Decisión comercial' })!;
+  assert.equal(input.results, null, 'sin cambios de propuesta no se pintan cifras «— → valor»');
+  assert.equal(input.plannedTitle, 'Ana: decisión Aprobada');
+  assert.deepEqual(input.planned, [{ label: 'Decisión comercial', value: 'En espera de aprobación → Aprobada' }], 'la tarjeta de SU acción');
+  const view = buildChangeCardView(input);
+  assert.equal(view.results.kind, 'none');
+  assert.equal(view.plannedTitle, 'Ana: decisión Aprobada');
+  assert.deepEqual(view.planned, input.planned);
+  assert.match(view.summary, /no se ha aplicado/i);
+  const markup = html(input, { onConfirm: () => undefined, onReject: () => undefined });
+  assert.match(markup, /Ana: decisión Aprobada/);
+  assert.match(markup, /Decisión comercial/);
+  assert.match(markup, /En espera de aprobación → Aprobada/);
+  assert.doesNotMatch(markup, /Precio de contrato|\$7,350|<del|<ins/);
+  assert.doesNotMatch(markup, /Ver detalle/, 'una sola fila: nada plegado');
+
+  // Sin `actionId`, la primera `pending-action`.
+  const first = changeCardInputFromResponse({ ...commercial, actionId: undefined })!;
+  assert.equal(first.plannedTitle, 'Otra acción');
+  // Sin tarjeta de la acción no se inventa nada.
+  const bare = changeCardInputFromResponse({ ...commercial, cards: [] })!;
+  assert.equal(bare.planned, undefined);
+  assert.equal(bare.plannedTitle, undefined);
+  // `edit_proposal` pendiente (con cambios por ruta) queda como siempre: diff y cifras reales.
+  const edit = changeCardInputFromResponse(response({
+    status: 'pending_confirmation', activityId: undefined, actionId: 'act-e', cards: [pendingAction('act-e', 'Editar', [['Cobertura objetivo', '90']])],
+  }))!;
+  assert.equal(edit.planned, undefined);
+  assert.equal(edit.plannedTitle, undefined);
+  assert.ok(edit.results?.before && edit.results.after);
+  assert.equal(buildChangeCardView(edit).results.kind, 'metrics');
+
+  // Muchas filas: tres a la vista y el resto en «Ver detalle».
+  const many: ChangeCardInput = {
+    status: 'pending_confirmation', actionId: 'a', changes: [], plannedTitle: 'Importar 5 precios de QA',
+    planned: Array.from({ length: 5 }, (_, i) => ({ label: `Fila ${i + 1}`, value: `US$ ${i + 1}.00` })),
+  };
+  const manyHtml = html(many);
+  const [shown, folded] = manyHtml.split('<details');
+  assert.ok(folded, 'hay «Ver detalle»');
+  for (const i of [1, 2, 3]) assert.match(shown, new RegExp(`Fila ${i}<`));
+  for (const i of [4, 5]) { assert.doesNotMatch(shown, new RegExp(`Fila ${i}<`)); assert.match(folded, new RegExp(`Fila ${i}<`)); }
+
+  // El título informativo no se repite si el de la tarjeta o su aviso ya lo dicen.
+  const count = (text: string, part: string) => text.split(part).length - 1;
+  assert.equal(buildChangeCardView({ ...many, title: 'Importar 5 precios de QA' }).plannedTitle, undefined);
+  const noticed = { ...many, title: 'Guardar escaneo', notice: 'Importar 5 precios de QA: 5 filas del documento «a.pdf» se escribirán en el catálogo.' };
+  assert.equal(buildChangeCardView(noticed).plannedTitle, undefined);
+  assert.equal(count(html(noticed), 'Importar 5 precios de QA'), 1);
+}
 console.log('PASS: tarjeta de cambio: formateo con unidades, derivados agrupados, resultados antes/después, «—» sin cifras si está incompleta y botones por estado.');

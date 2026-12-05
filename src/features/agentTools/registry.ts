@@ -9,7 +9,7 @@ import { isWriterRole } from '../../../shared/permissions';
 import { agentPolicyKey, installAgentRuntime, type AgentActivityEntry, type AgentChange, type PendingAgentAction } from '../../store/slices/agentSlice';
 import { editableAssistantFields } from '../assistant/validation';
 import { applyAssistantAction, assistantOwner, executeAssistantTool } from '../assistant/tools';
-import type { AgentToolContext, NativeHandler, NativePlan } from './nativeTools';
+import { fingerprint, matchesFingerprint, type AgentToolContext, type NativeHandler, type NativePlan } from './nativeTools';
 import { PROPOSAL_TOOL_HANDLERS } from './proposalTools';
 import { CATALOG_TOOL_HANDLERS } from './catalogTools';
 import { DOCUMENT_TOOL_HANDLERS } from './documentTools';
@@ -36,15 +36,15 @@ export const BYPASS_EXEMPT_TOOLS: ReadonlySet<string> = new Set(['add_commercial
  * `suggest_equipment_alternative`: el equipo pedido no está en el catálogo y aceptar otro en su lugar lo decide el usuario.
  * `publish_proposal_link`: publicar hace pública la propuesta para quien tenga el enlace y no se deshace.
  * `apply_scan_draft`: lo leído de un documento adjunto (datos no confiables) solo entra al catálogo compartido si el usuario lo revisa.
+ * `attach_file_to_proposal`: un archivo del chat (p. ej. factura del cliente) entra al PDF entregable y se sincroniza; en la app nunca se anexa sin confirmación explícita.
  */
-export const ALWAYS_CONFIRM_TOOLS: ReadonlySet<string> = new Set(['suggest_equipment_alternative', 'publish_proposal_link', 'apply_scan_draft']);
+export const ALWAYS_CONFIRM_TOOLS: ReadonlySet<string> = new Set(['suggest_equipment_alternative', 'publish_proposal_link', 'apply_scan_draft', 'attach_file_to_proposal']);
 const PROJECT_SECTIONS = ['client', 'specs', 'rates', 'financials', 'monthlyConsumption', 'customization'] as const;
 const store = () => useSimulationStore.getState();
 /** Queued plans carry no card of their own: expose the pending changes so MCP Apps hosts (and the app) can render them. */
 const pendingCard = (actionId: string, title: string, changes: AgentChange[]): AgentCard => ({
   type: 'pending-action', id: actionId, title, actionId, changes: changes.slice(0, 20).map((c) => ({ label: c.label, after: c.value })),
 });
-const fingerprint = (value: unknown) => JSON.stringify(value ?? null);
 const pick = (source: object, keys: readonly string[]) =>
   Object.fromEntries(keys.map((k) => [k, structuredClone((source as Record<string, unknown>)[k])]));
 
@@ -148,7 +148,7 @@ function undoEntry(entry: AgentActivityEntry) {
     const current = s.equipmentCatalog.find((e) => e.id === entry.targetId);
     if (!current) return { success: false, error: 'El equipo ya no existe.' };
     if (s.equipmentConflicts[entry.targetId]) return { success: false, error: 'Resuelve primero el conflicto del equipo.' };
-    if (fingerprint(pick(current, fields)) !== entry.undo!.afterFingerprint)
+    if (!matchesFingerprint(entry.undo!.afterFingerprint, pick(current, fields)))
       return { success: false, error: 'El equipo cambió después; revísalo en el catálogo.' };
     // Restoring offers is not a new price seen: nothing is recorded, and the agent's own records are voided.
     s.updateEquipmentItem(entry.targetId, restored, { recordPrices: false });
@@ -164,7 +164,7 @@ function undoEntry(entry: AgentActivityEntry) {
   if (typeof previousClientId === 'string' && !s.clients.some((c) => c.id === previousClientId))
     return { success: false, error: 'El cliente enlazado antes ya no existe en el directorio.' };
   if (current.isDeleted || current.syncStatus === 'conflict') return { success: false, error: 'La propuesta no admite cambios (papelera o conflicto).' };
-  if (fingerprint(pick(current, fields)) !== entry.undo!.afterFingerprint)
+  if (!matchesFingerprint(entry.undo!.afterFingerprint, pick(current, fields)))
     return { success: false, error: 'La propuesta cambió después; usa el historial de versiones para revertir.' };
   if (!s.updateProjectById(entry.targetId, () => restored, { restore: true })) return { success: false, error: 'La propuesta no admite cambios.' };
   const after = store().projects.find((p) => p.id === entry.targetId);
