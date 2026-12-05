@@ -170,8 +170,6 @@ function undoEntry(entry: AgentActivityEntry) {
   const after = store().projects.find((p) => p.id === entry.targetId);
   if (!after || fingerprint(pick(after, fields)) !== fingerprint(restored))
     return { success: false, error: 'No se pudo restaurar el estado anterior; usa el historial de versiones.' };
-  // Precios genéricos que guardó el cambio del asistente (un precio nuevo dictado por el usuario): se anulan con él.
-  for (const id of entry.undo!.priceObservationIds ?? []) store().voidPriceObservation(id);
   return { success: true };
 }
 

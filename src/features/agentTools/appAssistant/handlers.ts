@@ -32,7 +32,6 @@ import {
   canWriteWorkspace, workspaceReadOnlyMessage, findVisibleEquipment, findVisibleProject, fingerprint, pickFields, proposalCard, PROJECT_SECTIONS, requireEditableProject, store,
   type AgentToolContext, type NativeHandler,
 } from '../nativeTools';
-import { explicitCostRows, genericPriceNotice, recordAssistantGenericPrices } from './genericPriceFromEdit';
 import { assistantToolPorts, findInvoiceExtraction, rememberInvoiceExtraction, type InvoiceExtraction, type ProposalView } from './ports';
 
 /** Lo que devuelve cada herramienta propia (el cuerpo de `functionResponse.response`, sin el estado ni el resumen vivo). */
@@ -148,24 +147,16 @@ const editProposal: NativeHandler = (args, ctx) => {
         });
         if (!committed.ok) throw new Error(errorsText(committed.errors));
         const after = store().projects.find((p) => p.id === current.id)!;
-        // Un precio nuevo escrito a mano en un equipo del catálogo queda también como su precio genérico (solo el asistente
-        // de la app: `genericPriceFromEdit.ts`); deshacer este cambio anula esos registros.
-        const generic = committed.written && ctx.source === 'app-assistant' ? recordAssistantGenericPrices(current, after, explicitCostRows(ops)) : [];
         return {
           targetId: current.id,
           data: {
             proposalId: current.id, changes: committed.changes, results: results(current, after),
-            warnings: unique([...again.warnings, ...committed.warnings, ...generic.map(genericPriceNotice)]),
-            ...(generic.length ? { data: { genericPricesSaved: generic.map(({ equipmentId, name, priceUSD, previousUSD }) => ({ equipmentId, name, priceUSD, previousUSD })) } } : {}),
+            warnings: unique([...again.warnings, ...committed.warnings]),
           } satisfies ToolPayload,
           cards: [proposalCard(after)],
           changes: agentChanges(committed.changes),
           ...(committed.written ? { undo: {
             before, fields: [...PROJECT_SECTIONS], afterFingerprint: fingerprint(pickFields(after, PROJECT_SECTIONS)),
-            ...(generic.length ? {
-              priceObservationIds: generic.map((entry) => entry.observationId),
-              genericPrices: generic.map(({ equipmentId, priceUSD }) => ({ equipmentId, priceUSD })),
-            } : {}),
           } } : {}),
           activity: activityOf(ctx, committed.undoRecorded ? editKey : undefined),
         };
@@ -497,8 +488,6 @@ function undoOne(entry: AgentActivityEntry): { success: boolean; error?: string 
   if (editable && entry.editKey && s.activeProjectId === entry.targetId && s.undoHistory.activeId === entry.targetId && top?.coalesceKey === entry.editKey) {
     s.undo();
     useSimulationStore.setState((state) => ({ agentActivity: state.agentActivity.map((a) => (a.id === entry.id ? { ...a, status: 'undone' as const } : a)) }));
-    // Los precios genéricos que guardó ese cambio los anula el propio paso del diario (`versionHistorySlice.move`); por la
-    // actividad lo hace `undoEntry`.
     return { success: true };
   }
   return s.undoAgentActivity(entry.id);
