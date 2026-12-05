@@ -144,7 +144,7 @@ export const SettingsWorkspace: React.FC<SettingsWorkspaceProps> = ({ open, tab,
       aria-label="Ajustes"
       className={`settings-workspace settings-mobile fixed inset-0 left-0 z-50 flex flex-col overflow-hidden ${isDark ? 'dark' : ''}`}
     >
-      <div className="flex min-h-0 flex-1 flex-col" hidden={!onIndex}>
+      <div className={onIndex ? 'flex min-h-0 flex-1 flex-col' : 'hidden'} hidden={!onIndex}>
         <header className="settings-m-bar">
           <h2 ref={indexHeadingRef} tabIndex={-1}>Ajustes</h2>
           <button type="button" className="settings-m-icon" onClick={onClose} aria-label="Cerrar ajustes"><X size={22} aria-hidden="true" /></button>
@@ -185,7 +185,7 @@ export const SettingsWorkspace: React.FC<SettingsWorkspaceProps> = ({ open, tab,
           </button>
         </div>
       </div>
-      <div className="flex min-h-0 flex-1 flex-col" hidden={onIndex}>
+      <div className={!onIndex ? 'flex min-h-0 flex-1 flex-col' : 'hidden'} hidden={onIndex}>
         <header className="settings-m-bar">
           <button type="button" className="settings-m-icon" onClick={backToIndex} aria-label="Volver a Ajustes"><ArrowLeft size={22} aria-hidden="true" /></button>
           <h2 ref={headingRef} tabIndex={-1}>{section.label}</h2>

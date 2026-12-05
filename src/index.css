@@ -521,6 +521,7 @@ html[data-mobile-shell] [role='switch']:not(.settings-m-row, .mobile-drawer-list
 
 /* Ajustes en el móvil: índice (nivel 1) y sección (nivel 2), a pantalla completa sobre la vista y la barra superior. */
 .settings-mobile { background: var(--ms-bg); color: var(--ms-text); }
+.settings-mobile [hidden] { display: none !important; }
 .settings-m-bar {
   flex: none;
   display: flex;

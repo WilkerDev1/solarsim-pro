@@ -384,7 +384,8 @@
 }
 
 /* ── Shell móvil (web con menos de 1024 px; nunca Electron): dos niveles, lista → detalle ───────────────────────────── */
-[data-shell='mobile'] .clients-hub > header { height: 56px; padding: 0 12px 0 16px; }
+[data-shell='mobile'] .clients-hub > header { height: auto; min-height: 56px; padding: 8px 12px 8px 16px; gap: 8px; flex-wrap: wrap; }
+[data-shell='mobile'] .clients-hub > header button { padding: 8px 10px; font-size: 13px; white-space: nowrap; }
 [data-shell='mobile'] .clients-hub button { min-height: 44px; }
 [data-shell='mobile'] .clients-hub .cl-back { border: 0; background: transparent; padding: 0 12px 0 4px; margin-left: -4px; font-weight: 600; }
 [data-shell='mobile'] .clients-hub .cl-header-actions[hidden] { display: none !important; }

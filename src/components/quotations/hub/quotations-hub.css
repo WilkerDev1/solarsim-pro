@@ -1166,9 +1166,13 @@
   flex: 1 0 auto;
   max-width: 12rem;
 }
-/* Ítems: la descripción conserva un ancho legible (nunca letra a letra); si no cabe, la tabla se desplaza dentro. */
+/* Ítems: celdas compactas para ver descripción y total sin recortes a 360 px; en 320 px conserva scroll interno limpio. */
+[data-shell='mobile'] .qh-dock-sheet .qh-items :is(th, td) {
+  padding: 7px 6px;
+  font-size: 11.5px;
+}
 [data-shell='mobile'] .qh-dock-sheet .qh-items :is(th, td):first-child {
-  min-width: 9rem;
+  min-width: 6.5rem;
   overflow-wrap: break-word;
 }
 [data-shell='mobile'] .qh-dock-sheet .qh-btn {

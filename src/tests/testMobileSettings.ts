@@ -71,7 +71,7 @@ assert.match(section, /<h2 tabindex="-1">IA e integraciones<\/h2>/);
 assert.match(section, /aria-label="Cerrar ajustes"/);
 assert.match(section, /<main aria-label="IA e integraciones" class="settings-m-scroll settings-m-section">/);
 const index2 = section.indexOf('data-settings-level');
-assert.ok(index2 > 0 && section.includes('<div class="flex min-h-0 flex-1 flex-col" hidden="">'), 'el índice queda montado y oculto');
+assert.ok(index2 > 0 && section.includes('<div class="hidden" hidden="">'), 'el índice queda montado y oculto (sin .flex que pise [hidden])');
 
 // ── 5. Las piezas en el código y el CSS ──────────────────────────────────────────────────────────────────────────────────
 const workspace = read('../components/settings/SettingsWorkspace.tsx');
