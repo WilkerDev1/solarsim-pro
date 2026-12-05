@@ -47,7 +47,7 @@ import { toolCardFromResponse, type AssistantToolCard } from '../../assistantFee
 import { scanChatFileWithLlm } from '../../agentTools/appAssistant/scanner';
 import { dockHighlightStore } from '../../../store/dockHighlightStore';
 import { extractInvoiceWithLlm } from './invoiceExtraction';
-import { createdProposalCard, turnUndoTargets, type CreatedProposalCardView } from '../panelState';
+import { createdProposalCard, refreshCreatedProposalCard, turnUndoTargets, type CreatedProposalCardView } from '../panelState';
 import { appendThought, finishToolEntry, logValue, type TurnLogEntry } from '../chatExport';
 import { DEFAULT_TRANSCRIPTION_MODEL, VOICE_NOTE_LIMITS, transcribeAudio } from '../../../services/llm/transcription';
 import { isLlmError } from '../../../services/llm/errors';
@@ -582,6 +582,12 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
           // La creación no tiene diff por ruta: su tarjeta es «Propuesta creada» (equipos y cifras del motor si está completa).
           const created = response.duplicate ? null : createdProposalCard(response);
           if (created) update((m) => ({ ...m, createdProposals: [...(m.createdProposals ?? []), { callId: call.callId, card: created }] }));
+          // Un cambio posterior del mismo turno sobre una propuesta creada (quitar baterías, inyección cero…) pone su tarjeta al
+          // día: nunca muestra la configuración inicial contraria a la que quedó guardada.
+          else if (response.status === 'applied' && response.proposalId)
+            update((m) => (m.createdProposals?.some((c) => c.card.proposalId === response.proposalId)
+              ? { ...m, createdProposals: m.createdProposals.map((c) => ({ ...c, card: refreshCreatedProposalCard(c.card, response) })) }
+              : m));
           // Las tarjetas son de la interfaz: el modelo recibe la forma común sin ellas.
           const { cards: _cards, ...body } = response;
           return body as unknown as Record<string, unknown>;

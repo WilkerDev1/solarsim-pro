@@ -7,8 +7,9 @@
  *   panel o por `undo_change`) pasa a «deshecho», un Deshacer fallido muestra su motivo (y solo deja de ofrecerse si el fallo
  *   es permanente), lo confirmado o rechazado deja de pedir confirmación y lo caducado se ve caducado antes de pulsarlo.
  * - `turnUndoTargets`: lo que revierte «Deshacer todo el turno» (sin lo que ya falló de forma permanente).
- * - `createdProposalCard` / `createdProposalStatus`: la tarjeta «Propuesta creada» (equipos y, si está completa, kWp, precio,
- *   ahorro y retorno) y si sigue viva, se deshizo o está en la papelera.
+ * - `createdProposalCard` / `refreshCreatedProposalCard` / `createdProposalStatus`: la tarjeta «Propuesta creada» (equipos en
+ *   uso y, si está completa, kWp, precio, ahorro y retorno), al día con los cambios posteriores del mismo turno, y si sigue
+ *   viva, se deshizo o está en la papelera.
  * - `assistantPanelBlock`: qué hace el panel con un modal o la papelera encima.
  */
 import type { ChangeCardInput } from '../assistantFeedback';
@@ -16,6 +17,7 @@ import type { AssistantSessionState, SessionAssistantMessage } from './session/a
 import type { AgentActivityEntry, PendingAgentAction } from '../../store/slices/agentSlice';
 import type { AssistantToolResponse } from '../agentTools/appAssistant/toolset';
 import { recoveredToolCalls } from '../agentTools/appAssistant/turnEvents';
+import type { EngineResults, ProposalStateSummary } from '../../domain/proposalSnapshot';
 
 export type AssistantBadgeKind = 'working' | 'unseen' | null;
 
@@ -154,13 +156,14 @@ export function createdProposalStatus(
 
 const money = (v: number) => `$${v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
-/** La tarjeta de una `create_proposal` aplicada, a partir de su respuesta (`results.after` y el resumen de la propuesta). */
-export function createdProposalCard(response: AssistantToolResponse): CreatedProposalCardView | null {
-  if (response.tool !== 'create_proposal' || response.status !== 'applied' || !response.proposalId) return null;
-  const summary = response.proposal;
-  const groups = summary ? [...summary.equipment.panels, ...summary.equipment.inverters, ...summary.equipment.batteries] : [];
+/**
+ * Vista de la tarjeta a partir del resumen de la propuesta y de los resultados del motor. Los equipos son los que el motor
+ * usa: con «Incluir batería» apagado (`hasBattery: false`) el grupo de batería que la fábrica deja oculto (para no inventar
+ * un precio al encenderla, ver `newProposal.ts`) NO se lista, igual que `readEquipment` no lo devuelve.
+ */
+function createdProposalView(proposalId: string, summary: ProposalStateSummary | null, after: EngineResults | null): CreatedProposalCardView {
+  const groups = summary ? [...summary.equipment.panels, ...summary.equipment.inverters, ...(summary.hasBattery ? summary.equipment.batteries : [])] : [];
   const equipment = groups.filter((g) => g.count > 0 && g.brandModel).map((g) => `${g.count}× ${g.brandModel}`);
-  const after = response.results?.after ?? null;
   const metrics = after?.complete
     ? [
       { label: 'Potencia', value: `${after.metrics.systemCapacityKWp.toLocaleString('en-US', { maximumFractionDigits: 2 })} kWp` },
@@ -170,10 +173,29 @@ export function createdProposalCard(response: AssistantToolResponse): CreatedPro
     ]
     : null;
   return {
-    proposalId: response.proposalId,
+    proposalId,
     name: summary?.name || 'Propuesta nueva',
     equipment,
     metrics,
     reasons: after && !after.complete ? after.reasons.map((r) => r.message) : [],
   };
+}
+
+/** La tarjeta de una `create_proposal` aplicada, a partir de su respuesta (`results.after` y el resumen de la propuesta). */
+export function createdProposalCard(response: AssistantToolResponse): CreatedProposalCardView | null {
+  if (response.tool !== 'create_proposal' || response.status !== 'applied' || !response.proposalId) return null;
+  return createdProposalView(response.proposalId, response.proposal, response.results?.after ?? null);
+}
+
+/**
+ * La tarjeta «Propuesta creada» al día con un cambio aplicado DESPUÉS en el mismo turno sobre esa propuesta (p. ej.
+ * `edit_proposal` que quita las baterías o pone inyección cero): equipos del resumen actualizado y, si la respuesta trae
+ * resultados del motor, sus cifras (o los motivos de «incompleta», nunca cifras). Sin resultados nuevos (una herramienta
+ * que no recalcula) conserva las cifras anteriores. Devuelve la misma tarjeta si la respuesta no la toca.
+ */
+export function refreshCreatedProposalCard(card: CreatedProposalCardView, response: AssistantToolResponse): CreatedProposalCardView {
+  if (response.status !== 'applied' || response.duplicate || response.proposalId !== card.proposalId || !response.proposal) return card;
+  const after = response.results?.after ?? null;
+  const next = createdProposalView(card.proposalId, response.proposal, after);
+  return after ? next : { ...next, metrics: card.metrics, reasons: card.reasons };
 }
