@@ -97,6 +97,8 @@ export interface ExtractedPriceCatalogItem {
   /** Evidencia de la fila: página del documento (desde 1) y cita corta. Opcionales. */
   sourcePage?: number;
   sourceText?: string;
+  /** Todas las páginas donde aparece el equipo cuando se consolidaron repeticiones (`consolidateUnpricedDuplicates`), en orden. */
+  sourcePages?: number[];
   /** El documento no trae precio para esta fila (solo con `keepUnpricedRows`): `priceUSD` es 0 y la fila no se puede importar. */
   priceMissing?: boolean;
 }

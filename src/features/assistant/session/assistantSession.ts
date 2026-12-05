@@ -47,7 +47,10 @@ import { toolCardFromResponse, type AssistantToolCard } from '../../assistantFee
 import { scanChatFileWithLlm } from '../../agentTools/appAssistant/scanner';
 import { dockHighlightStore } from '../../../store/dockHighlightStore';
 import { extractInvoiceWithLlm } from './invoiceExtraction';
-import { createdProposalCard, turnUndoTargets, type CreatedProposalCardView } from '../panelState';
+import { createdProposalCard, createdProposalView, refreshCreatedProposalCard, turnUndoTargets, type CreatedProposalCardView } from '../panelState';
+import { engineResults, proposalStateSummary } from '../../../domain/proposalSnapshot';
+import { energyCalculationMode } from '../../../../shared/applicationFeatures';
+import { effectiveFeatureSettings } from '../../application/featurePolicy';
 import { appendThought, finishToolEntry, logValue, type TurnLogEntry } from '../chatExport';
 import { DEFAULT_TRANSCRIPTION_MODEL, VOICE_NOTE_LIMITS, transcribeAudio } from '../../../services/llm/transcription';
 import { isLlmError } from '../../../services/llm/errors';
@@ -582,6 +585,12 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
           // La creación no tiene diff por ruta: su tarjeta es «Propuesta creada» (equipos y cifras del motor si está completa).
           const created = response.duplicate ? null : createdProposalCard(response);
           if (created) update((m) => ({ ...m, createdProposals: [...(m.createdProposals ?? []), { callId: call.callId, card: created }] }));
+          // Un cambio posterior del mismo turno sobre una propuesta creada (quitar baterías, inyección cero…) pone su tarjeta al
+          // día: nunca muestra la configuración inicial contraria a la que quedó guardada.
+          else if (response.status === 'applied' && response.proposalId)
+            update((m) => (m.createdProposals?.some((c) => c.card.proposalId === response.proposalId)
+              ? { ...m, createdProposals: m.createdProposals.map((c) => ({ ...c, card: refreshCreatedProposalCard(c.card, response) })) }
+              : m));
           // Las tarjetas son de la interfaz: el modelo recibe la forma común sin ellas.
           const { cards: _cards, ...body } = response;
           return body as unknown as Record<string, unknown>;
@@ -632,6 +641,24 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
       // Con un mensaje en cola el turno siguiente arranca enseguida: `busy` no baja (nadie puede colar otro envío en medio).
       if (!stale()) set({ busy: !!state.queued && !abort.signal.aborted, ...(state.panelOpen ? {} : { unseen: true }) });
     }
+  }
+
+  /** Recalcula las tarjetas «Propuesta creada» del turno desde el estado vivo tras confirmar o deshacer un cambio. */
+  function syncCreatedProposals(m: SessionAssistantMessage): SessionAssistantMessage {
+    if (!m.createdProposals?.length) return m;
+    const s = store();
+    const mode = energyCalculationMode(effectiveFeatureSettings(s));
+    return {
+      ...m,
+      createdProposals: m.createdProposals.map((entry) => {
+        const project = s.projects.find((p) => p.id === entry.card.proposalId);
+        if (!project || project.isDeleted) return entry;
+        return {
+          ...entry,
+          card: createdProposalView(project.id, proposalStateSummary(project, { open: project.id === s.activeProjectId }), engineResults(project, mode)),
+        };
+      }),
+    };
   }
 
   /** Confirma los cambios aún pendientes de la ÚLTIMA respuesta del asistente; devuelve los títulos de los aplicados. */
@@ -781,7 +808,10 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
       const message = state.messages.find((m): m is SessionAssistantMessage => m.role === 'assistant' && m.turn.pendingConfirmations.some((p) => p.actionId === actionId));
       if (message?.resolutions?.[actionId]) return { success: false, error: 'Este cambio ya se resolvió.' };
       const result = store().confirmAgentAction(actionId);
-      if (message) patchMessage(message.id, (m) => ({ ...m, resolutions: { ...m.resolutions, [actionId]: result.success ? 'applied' : result.error || 'No se pudo aplicar.' } }));
+      if (message) patchMessage(message.id, (m) => {
+        const next: SessionAssistantMessage = { ...m, resolutions: { ...m.resolutions, [actionId]: result.success ? 'applied' : result.error || 'No se pudo aplicar.' } };
+        return result.success ? syncCreatedProposals(next) : next;
+      });
       return result;
     },
     rejectPending(actionId) {
@@ -800,7 +830,7 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
         if (result.success) {
           const { [activityId]: _e, ...undoErrors } = m.undoErrors ?? {};
           const { [activityId]: _b, ...undoBlocked } = m.undoBlocked ?? {};
-          return { ...m, undone: { ...m.undone, [activityId]: true }, undoErrors, undoBlocked, undoTurnError: undefined };
+          return syncCreatedProposals({ ...m, undone: { ...m.undone, [activityId]: true }, undoErrors, undoBlocked, undoTurnError: undefined });
         }
         return {
           ...m, undoErrors: { ...m.undoErrors, [activityId]: result.error || 'No se pudo deshacer.' },

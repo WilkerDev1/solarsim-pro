@@ -46,7 +46,7 @@ const DetailRow: React.FC<{ row: ScanRow; priced: boolean }> = ({ row, priced })
       </p>
       {(row.sourcePage || row.sourceText) && (
         <p data-scan-evidence="" className="ai-card-meta ai-card-break">
-          {row.sourcePage ? `Pág. ${row.sourcePage}` : 'Cita'}{row.sourceText ? <>: <q>{row.sourceText}</q></> : null}
+          {row.sourcePages && row.sourcePages.length > 1 ? `Págs. ${row.sourcePages.join(', ')}` : row.sourcePage ? `Pág. ${row.sourcePage}` : 'Cita'}{row.sourceText ? <>: <q>{row.sourceText}</q></> : null}
         </p>
       )}
       {blocked && <p data-scan-blocked="" className="ai-card-meta ai-error">{BLOCKED}</p>}
