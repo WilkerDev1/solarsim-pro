@@ -24,7 +24,7 @@ import { resolveAssumptions } from '../../../../shared/assumptions';
 import { missingChatFileMessage, resolveChatFile, toBase64, type ChatFile } from '../../assistant/chatFiles';
 import { visibleAssistantEquipment } from '../../assistant/tools';
 import { canWriteWorkspace, findVisibleEquipment, fingerprint, pickFields, store, workspaceReadOnlyMessage, type NativeHandler } from '../nativeTools';
-import { captureCatalogBatch, catalogBatchFingerprint } from '../catalogBatchUndo';
+import { captureCatalogBatch, catalogBatchFingerprint, WATCH_ALL_EDITABLE_FIELDS } from '../catalogBatchUndo';
 import { STALE_PREVIEW_MESSAGE } from './handlers';
 import { assistantToolPorts, type ScanDocumentKind, type ScannedDocument } from './ports';
 
@@ -302,7 +302,7 @@ const applyScanDraft: NativeHandler = (args, ctx) => {
         let created: string[];
         if (current.kind === 'price_list') {
           const { plan } = current;
-          before = captureCatalogBatch(plan.updates.map((u) => ({ id: u.equipmentId, fields: ['supplierPrices'] })), plan.creates.map((item) => ({ id: item.id, fields: ['displayName', 'supplierPrices'] })));
+          before = captureCatalogBatch(plan.updates.map((u) => ({ id: u.equipmentId, fields: ['supplierPrices'] })), plan.creates.map((item) => ({ id: item.id, fields: [WATCH_ALL_EDITABLE_FIELDS] })));
           for (const item of plan.creates) for (const id of live.addEquipmentItem(item)) priceObservationIds.add(id);
           if (plan.updates.length) for (const id of live.batchUpdateSupplierPrices(plan.updates)) priceObservationIds.add(id);
           const fresh = store();
@@ -324,7 +324,7 @@ const applyScanDraft: NativeHandler = (args, ctx) => {
           const pending = captureCatalogBatch(updates, []);
           const receipt = saveDatasheetLocally(current.data);
           created = receipt.ids.filter((id) => !pending.updated[id]);
-          before = { ...pending, created: Object.fromEntries(created.map((id) => [id, ['displayName', 'modelSeries']])) };
+          before = { ...pending, created: Object.fromEntries(created.map((id) => [id, [WATCH_ALL_EDITABLE_FIELDS]])) };
         }
         const equipmentIds = [...Object.keys(before.updated), ...created];
         return {

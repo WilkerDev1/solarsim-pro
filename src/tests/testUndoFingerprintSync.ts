@@ -166,9 +166,9 @@ async function scanApplySync() {
   assert.deepEqual(offersOf('bat-weco').map(([name, price]) => [name, price]).sort(), [['Otro Proveedor', 1400], ['Proveedor QA', 1500]]);
   const localOrder = JSON.stringify(item(createdId)!.supplierPrices);
   // La huella tal como se guardaba antes de este arreglo: JSON.stringify del estado recién aplicado, con el orden local.
+  const { catalogBatchState } = await import('../features/agentTools/catalogBatchUndo');
   const batch = activity.undo!.before as unknown as { updated: Record<string, Record<string, unknown>>; created: Record<string, string[]> };
-  const watched: [string, string[]][] = [...Object.entries(batch.updated).map(([id, fields]): [string, string[]] => [id, Object.keys(fields)]), ...Object.entries(batch.created)];
-  const legacyState = watched.sort(([a], [b]) => a.localeCompare(b)).map(([id, fields]) => [id, pickFields(item(id)!, [...fields].sort())]);
+  const legacyState = catalogBatchState(batch);
   const legacyFingerprint = JSON.stringify(legacyState);
   assert.notEqual(legacyFingerprint, JSON.stringify(jsonbClone(legacyState)), 'la huella heredada no está en orden JSONB');
   await syncCatalog();
@@ -392,6 +392,83 @@ try {
       assert.match(result.error ?? '', PROJECT_BLOCKED);
       assert.equal(result.permanent, true);
     }
+  }
+  // Regresión P2: equipos creados desde ficha o lista de precios vigilan todo su contenido editable (sin metadatos de sync).
+  {
+    const { catalogBatchFingerprint, WATCH_ALL_EDITABLE_FIELDS } = await import('../features/agentTools/catalogBatchUndo');
+    const createdId = 'eq-created-guard-qa';
+    const baseItem = {
+      id: createdId,
+      type: 'panel' as const,
+      brand: 'QA Solar',
+      modelSeries: 'QA-600M',
+      displayName: 'QA Solar QA-600M (600W)',
+      powerW: 600,
+      efficiencyPct: 22.1,
+      isCustom: true,
+      createdAt: '2026-12-06T00:00:00.000Z',
+      updatedAt: '2026-12-06T00:00:00.000Z',
+      supplierPrices: [{ id: 'sp-1', supplierName: 'Prov QA', priceUSD: 95, updatedAt: '2026-12-06T00:00:00.000Z', source: 'ai_scan' as const }],
+    };
+    const makeEntry = (before: { updated: Record<string, Record<string, unknown>>; created: Record<string, string[]> }) => {
+      const id = `act-created-guard-${Math.random().toString(36).slice(2)}`;
+      store.setState({
+        agentActivity: [{
+          id,
+          source: 'app-assistant',
+          tool: 'apply_scan_draft',
+          kind: 'guarded',
+          title: 'Importar equipo QA',
+          changes: [{ label: 'Equipo', value: baseItem.displayName }],
+          status: 'applied',
+          at: new Date().toISOString(),
+          targetType: 'equipment',
+          targetId: createdId,
+          undo: { op: 'catalog', before, afterFingerprint: catalogBatchFingerprint(before) },
+        }],
+      });
+      return id;
+    };
+
+    // 1. Cambios solo en metadatos de sync (version, baseVersion, updatedAt, organizationId, syncServerUrl) permiten deshacer.
+    store.setState({ equipmentCatalog: [structuredClone(baseItem)] });
+    const syncOnlyId = makeEntry({ updated: {}, created: { [createdId]: [WATCH_ALL_EDITABLE_FIELDS] } });
+    store.setState({
+      equipmentCatalog: [{
+        ...structuredClone(baseItem),
+        version: 2,
+        baseVersion: 2,
+        organizationId: s().syncSettings.currentUser?.organizationId,
+        syncServerUrl: s().syncSettings.serverUrl,
+        updatedAt: '2026-12-06T01:00:00.000Z',
+      }],
+    });
+    const undoAfterMeta = undoAssistantActivity(syncOnlyId);
+    assert.deepEqual(undoAfterMeta, { success: true }, `solo metadatos de sync deben permitir deshacer: ${undoAfterMeta.error}`);
+    assert.equal(s().equipmentCatalog.some((e) => e.id === createdId), false, 'el equipo sin ediciones posteriores se elimina al deshacer');
+
+    // 2. Una edición posterior en cualquier campo editable (p. ej. powerW 600 → 650 o brand) bloquea el borrado y conserva la edición.
+    for (const [label, patch] of [
+      ['powerW 600→650', { powerW: 650 }],
+      ['brand editada', { brand: 'QA Solar Editado' }],
+      ['peso añadido', { weightKg: 32.5 }],
+    ] as const) {
+      store.setState({ equipmentCatalog: [structuredClone(baseItem)] });
+      const actId = makeEntry({ updated: {}, created: { [createdId]: [WATCH_ALL_EDITABLE_FIELDS] } });
+      store.setState({ equipmentCatalog: [{ ...structuredClone(baseItem), ...patch }] });
+      const blocked = undoAssistantActivity(actId);
+      assert.equal(blocked.success, false, `${label}: debe bloquear el borrado`);
+      assert.match(blocked.error ?? '', /El catálogo cambió después/, label);
+      const kept = s().equipmentCatalog.find((e) => e.id === createdId);
+      assert.ok(kept, `${label}: el equipo editado debe conservarse`);
+      for (const [k, v] of Object.entries(patch)) assert.equal((kept as unknown as Record<string, unknown>)[k], v);
+    }
+
+    // 3. Compatibilidad con entradas heredadas que listan campos explícitos (`['displayName', 'modelSeries']`).
+    store.setState({ equipmentCatalog: [structuredClone(baseItem)] });
+    const legacyActId = makeEntry({ updated: {}, created: { [createdId]: ['displayName', 'modelSeries'] } });
+    const legacyUndo = undoAssistantActivity(legacyActId);
+    assert.deepEqual(legacyUndo, { success: true }, `compatibilidad de entrada heredada: ${legacyUndo.error}`);
   }
 } finally {
   Object.assign(SyncService, originals);

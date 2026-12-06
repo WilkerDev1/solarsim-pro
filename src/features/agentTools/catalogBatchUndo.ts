@@ -13,11 +13,31 @@ import { fingerprint, matchesFingerprint, pickFields, store } from './nativeTool
 export interface CatalogBatchBefore {
   /** Equipos actualizados: los campos que tocó el lote, con su valor anterior. */
   updated: Record<string, Record<string, unknown>>;
-  /** Equipos que creó el lote, con los campos que se vigilan para saber si cambiaron después. */
+  /** Equipos que creó el lote: `['*']` vigila todo su contenido editable (sin metadatos de sync); las entradas heredadas listan campos explícitos. */
   created: Record<string, string[]>;
 }
 
+/** Comodín para vigilar todo el contenido editable de un equipo creado antes de eliminarlo al deshacer. */
+export const WATCH_ALL_EDITABLE_FIELDS = '*';
+const EQUIPMENT_SYNC_METADATA_FIELDS = new Set([
+  'organizationId',
+  'syncServerUrl',
+  'version',
+  'baseVersion',
+  'createdAt',
+  'updatedAt',
+  'lastSyncedAt',
+  'deletedAt',
+  'deletedBy',
+  'isDeleted',
+]);
+
 const itemOf = (id: string) => store().equipmentCatalog.find((e) => e.id === id);
+
+const editableEquipmentSnapshot = (item: SolarEquipmentItem): Record<string, unknown> => {
+  const keys = Object.keys(item).filter((key) => !EQUIPMENT_SYNC_METADATA_FIELDS.has(key)).sort();
+  return pickFields(item, keys);
+};
 
 /** Lo que el lote dejó escrito, tal como está ahora: los campos tocados de cada equipo, en un orden estable. */
 export function catalogBatchState(before: CatalogBatchBefore): [string, Record<string, unknown> | null][] {
@@ -27,7 +47,9 @@ export function catalogBatchState(before: CatalogBatchBefore): [string, Record<s
   ];
   return fieldsById.sort(([a], [b]) => a.localeCompare(b)).map(([id, fields]) => {
     const item = itemOf(id);
-    return [id, item ? pickFields(item, [...fields].sort()) : null];
+    if (!item) return [id, null];
+    if (fields.length === 1 && fields[0] === WATCH_ALL_EDITABLE_FIELDS) return [id, editableEquipmentSnapshot(item)];
+    return [id, pickFields(item, [...fields].sort())];
   });
 }
 
