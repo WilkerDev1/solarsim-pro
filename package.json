@@ -13,6 +13,7 @@
     "lint": "tsc --noEmit",
     "lint:e2e": "tsc -p e2e/tsconfig.json",
     "test:e2e:web": "playwright test",
+    "qa:electron-pdf": "tsx scripts/qa/electronPdfSmoke.ts",
     "preview": "vite preview",
     "build:electron": "node scripts/buildMcpApps.mjs && esbuild electron/main.ts --bundle --platform=node --target=node22 --external:electron --outfile=dist-electron/main.cjs && esbuild electron/preload.ts --bundle --platform=node --target=node22 --external:electron --outfile=dist-electron/preload.cjs",
     "electron:dev": "npm run build:electron && concurrently \"vite\" \"electron .\"",
