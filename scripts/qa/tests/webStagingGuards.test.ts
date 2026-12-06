@@ -15,6 +15,8 @@ import {
 import { assertSeedTarget, STAGING_ACCOUNTS as SEED_ACCOUNTS } from '../../../infra/staging/seed/seed.mjs';
 
 const repo = (p: string) => readFile(new URL(`../../../${p}`, import.meta.url), 'utf8');
+/** Resuelve `{$VAR:defecto}` como Caddy con la variable sin definir: queda el defecto (vacío si no lo hay). */
+const resolveCaddyEnv = (text: string) => text.replace(/\{\$[A-Z0-9_]+:([^}]*)\}/g, '$1');
 const GOOD_STAGING_CSP =
   "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; worker-src 'self' blob:; connect-src 'self' https://generativelanguage.googleapis.com; object-src 'none'; base-uri 'self'; frame-ancestors 'none'";
 
@@ -134,7 +136,12 @@ test('Caddy: bloqueo del registro, límite de cuerpo, modos proxy/none y CSP de 
   assert.match(proxy, /\/api\/auth\/register[\s\S]*?403/);
   assert.match(proxy, /max_size 21MB/);
   assert.match(proxy, /"apiOrigin":"same-origin"/);
-  assert.match(proxy, /"shareViewerOrigin":""/);
+  assert.match(proxy, /"shareViewerOrigin":"\{\$SOLARSIM_SHARE_VIEWER_ORIGIN:\}"/, 'el origen del visor sale de la variable, vacío por defecto');
+  const runtimeConfig = /respond `(\{"schema":1[^`]*\})`/.exec(proxy);
+  assert.ok(runtimeConfig, 'runtime-config declarado');
+  const unsetConfig = JSON.parse(resolveCaddyEnv(runtimeConfig[1].replace('{$SOLARSIM_ENV}', 'staging')));
+  assert.equal(unsetConfig.shareViewerOrigin, '', 'sin la variable, el staging no publica en ningún visor (lo exige el smoke)');
+  assert.equal(unsetConfig.apiOrigin, 'same-origin');
   assert.ok(proxy.indexOf('/api/auth/register') < proxy.indexOf('reverse_proxy'), 'el bloqueo va antes del proxy');
   const none = await repo('infra/services/solarsim-web/snippets/api-none.caddy');
   assert.match(none, /\/api\/\*[\s\S]*?404/);
@@ -146,6 +153,8 @@ test('Caddy: bloqueo del registro, límite de cuerpo, modos proxy/none y CSP de 
   };
   const staging = await repo('infra/services/solarsim-web/snippets/env-staging.caddy');
   assert.deepEqual(cspProblems(csp(staging), { env: 'staging' }), []);
+  assert.deepEqual(cspProblems(resolveCaddyEnv(csp(staging)), { env: 'staging' }), [], 'CSP con la variable sin definir');
+  assert.doesNotMatch(resolveCaddyEnv(csp(staging)), /\{\$|electsun/, 'sin la variable no queda ningún origen extra');
   assert.doesNotMatch(staging, /Strict-Transport-Security/);
   const production = await repo('infra/services/solarsim-web/snippets/env-production.caddy');
   assert.deepEqual(cspProblems(csp(production), { env: 'production' }), []);
