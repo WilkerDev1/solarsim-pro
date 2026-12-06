@@ -1,8 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, Check, FileText, Mic, Paperclip, Sparkles, Square, X } from 'lucide-react';
-import { formatVoiceTime } from '../voice/wav';
+import { ArrowDown, ArrowUp, FileText, Mic, Plus, Square, X } from 'lucide-react';
 import { pastedFiles, pasteLooksLikeFilePaths } from '../clipboardPaste';
 import { createStopLatch, composerDropEffect, composerKeyAction, leavesContainer, shouldRefocusComposer, useAutoGrow } from '../chatUi';
+import { clipboardFileReader } from '../../../platform/runtime';
+import { VoiceModeSheet } from './VoiceModeSheet';
 
 export interface ComposerAttachment { key: string; name: string; onRemove: () => void }
 
@@ -12,6 +13,8 @@ export interface ComposerVoice {
   transcribing: boolean;
   seconds: number;
   maxSeconds: number;
+  /** Niveles reales del micrófono (0 a 1) para el modo voz. */
+  levels?: readonly number[];
   /** Motivo por el que no se puede grabar ahora (sin clave…). */
   disabledReason?: string;
   onStart: () => void;
@@ -43,6 +46,8 @@ interface ComposerProps {
   notices?: React.ReactNode;
   /** Recibe una función que abre el selector de archivos (para acciones fuera del compositor, como «Adjuntar factura»). */
   pickerRef?: React.MutableRefObject<(() => void) | null>;
+  /** Tecla Intro del teclado virtual (el shell móvil pide «enviar»). */
+  enterKeyHint?: 'send' | 'enter';
   voice?: ComposerVoice;
 }
 
@@ -72,6 +77,7 @@ export function ChatComposer(props: ComposerProps) {
     if (!active || active === document.body || active === input.current) input.current?.focus({ preventScroll: true });
   }, [props.busy, input]);
   const hintId = `${props.id}-hint`;
+  // Grabar abre el modo voz (lámina sobre la conversación) en todas las superficies: móvil, panel web y Electron.
   const stopLatch = useRef(createStopLatch());
   const stop = () => { stopLatch.current.stop(); props.onCancel(); };
   const submit = () => { if (props.canSend && !stopLatch.current.blocks()) props.onSubmit(); };
@@ -94,6 +100,7 @@ export function ChatComposer(props: ComposerProps) {
       }}
     >
       {props.notices}
+      {props.voice && <VoiceModeSheet voice={props.voice} />}
       <div className="chat-composer-box" data-dragging={dragging || undefined} data-busy={props.busy || undefined}>
         {props.attachments.length > 0 && (
           <ul className="chat-composer-chips" aria-label="Archivos adjuntos">
@@ -117,6 +124,7 @@ export function ChatComposer(props: ComposerProps) {
           aria-busy={props.busy || undefined}
           placeholder={props.placeholder}
           aria-describedby={hintId}
+          enterKeyHint={props.enterKeyHint}
           onChange={(e) => props.onChange(e.target.value)}
           // Pegar archivos: una captura o un archivo que el navegador entrega se adjunta; los copiados en el gestor de archivos
           // (en Linux llegan como rutas) los lee el proceso principal de Electron. Un texto normal se pega como siempre.
@@ -124,7 +132,7 @@ export function ChatComposer(props: ComposerProps) {
             if (props.attachDisabled) return;
             const pasted = pastedFiles(e.clipboardData);
             if (pasted.length) { e.preventDefault(); props.onPickFiles(pasted); return; }
-            const readClipboard = window.electronAPI?.readClipboardFiles;
+            const readClipboard = clipboardFileReader();
             if (!readClipboard || !pasteLooksLikeFilePaths(e.clipboardData)) return;
             e.preventDefault();
             void readClipboard().then((list) => {
@@ -141,7 +149,7 @@ export function ChatComposer(props: ComposerProps) {
         <div className="chat-composer-row">
           <input ref={files} type="file" multiple accept={props.accept} hidden onChange={(e) => { props.onPickFiles(Array.from(e.target.files || [])); e.target.value = ''; }} />
           <button type="button" className="chat-icon-button" aria-label="Adjuntar archivos" title="Adjuntar PDF o imagen" disabled={props.attachDisabled} onClick={() => files.current?.click()}>
-            <Paperclip size={18} />
+            <Plus size={20} />
           </button>
           {props.voice && !props.voice.recording && (
             <button type="button" className="chat-icon-button" aria-label="Grabar nota de voz" disabled={props.voice.transcribing || !!props.voice.disabledReason}
@@ -149,17 +157,6 @@ export function ChatComposer(props: ComposerProps) {
               <Mic size={18} />
             </button>
           )}
-          {props.voice?.recording && (
-            // Grabando: cronómetro, descartar y terminar. Terminar transcribe la nota; no detiene el turno del asistente.
-            <span className="chat-voice-recording" role="status" aria-live="off">
-              <i aria-hidden />
-              <span aria-label={`Grabando, ${Math.floor(props.voice.seconds)} segundos`}>{formatVoiceTime(props.voice.seconds)}</span>
-              <small aria-hidden>/ {formatVoiceTime(props.voice.maxSeconds)}</small>
-              <button type="button" className="chat-icon-button" aria-label="Descartar nota de voz" title="Descartar" onClick={props.voice.onCancel}><X size={16} /></button>
-              <button type="button" className="chat-voice-done" aria-label="Terminar y transcribir" title="Terminar y transcribir" onClick={props.voice.onStop}><Check size={16} strokeWidth={2.5} /></button>
-            </span>
-          )}
-          {props.voice?.transcribing && <span className="chat-voice-transcribing" role="status"><span className="chat-step-spinner" aria-hidden />Transcribiendo…</span>}
           <span className="chat-composer-hint" id={hintId}>
             {!props.busy && !props.canSend && props.disabledReason && <span className="sr-only">{props.disabledReason}</span>}
             {props.busy
@@ -185,59 +182,6 @@ export function ChatComposer(props: ComposerProps) {
       </div>
       {props.footer}
     </form>
-  );
-}
-
-/** «Pensando»: puntos animados, texto de estado y pasos de herramienta cuando existen. */
-export function ChatThinking({ label, detail, steps = [], elapsed }: { label: string; detail?: string; steps?: readonly string[]; elapsed?: number }) {
-  return (
-    <div className="chat-thinking" role="status" aria-live="polite">
-      <span className="assistant-avatar" aria-hidden><Sparkles size={14} /></span>
-      <div>
-        <p className="chat-thinking-label">
-          <span className="chat-dots" aria-hidden><i /><i /><i /></span>
-          {label}
-          {elapsed !== undefined && elapsed >= 3 && <span className="chat-thinking-time" aria-hidden="true"> · {elapsed} s</span>}
-        </p>
-        {steps.length > 0 && (
-          <ol className="chat-steps" aria-label="Pasos">
-            {steps.map((step, i) => (
-              <li key={`${step}-${i}`} data-state={i === steps.length - 1 ? 'active' : 'done'}>
-                {i === steps.length - 1 ? <span className="chat-step-spinner" aria-hidden /> : <Check size={13} aria-hidden />}
-                {step}
-              </li>
-            ))}
-          </ol>
-        )}
-        {detail && <p className="chat-thinking-detail">{detail}</p>}
-      </div>
-    </div>
-  );
-}
-
-/** Estado vacío con sugerencias: pulsar una rellena el mensaje (no lo envía) para que se pueda ajustar. */
-export function ChatSuggestions({ title, description, items, onPick, action, notice }: {
-  title: string; description?: string; items: readonly string[]; onPick: (text: string) => void;
-  /** Acción real (p. ej. adjuntar factura) mostrada antes de las sugerencias de texto. */
-  action?: { label: string; icon?: React.ReactNode; onClick: () => void };
-  /** Sustituye a las sugerencias cuando falta configuración (sin clave). */
-  notice?: React.ReactNode;
-}) {
-  return (
-    <div className="chat-empty">
-      <span className="chat-empty-mark" aria-hidden><Sparkles size={20} /></span>
-      <h3>{title}</h3>
-      {description && <p>{description}</p>}
-      {notice}
-      {(action || items.length > 0) && (
-        <ul className="chat-suggestions" aria-label="Sugerencias">
-          {action && <li><button type="button" className="chat-suggestion-action" onClick={action.onClick}>{action.icon}{action.label}</button></li>}
-          {items.map((item) => (
-            <li key={item}><button type="button" onClick={() => onPick(item)}>{item}</button></li>
-          ))}
-        </ul>
-      )}
-    </div>
   );
 }
 

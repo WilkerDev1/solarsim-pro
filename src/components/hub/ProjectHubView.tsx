@@ -25,6 +25,7 @@ import { useQuotationsFeature } from "../../features/application/quotationsFeatu
 import { ConvertProposalDialog } from "../quotations/convert/ConvertProposalDialog";
 import { ProposalQuotationsSection } from "../quotations/linked/LinkedQuotationSections";
 import { paybackLabel, proposalDevices, savingsPresentation, summaryMoney } from "./proposalSummaryData";
+import { useShellMode } from "../../features/shell/useShellMode";
 import "./project-summary.css";
 import "../quotations/convert/convert-dialog.css";
 import "../quotations/linked/linked-quotations.css";
@@ -50,6 +51,8 @@ export const ProjectHubView = () => {
     "overview",
   );
   const quotationsEnabled = useQuotationsFeature();
+  // Shell móvil: pestañas cortas y contenido de la pestaña antes del panel lateral (orden en `project-summary.css`).
+  const mobile = useShellMode() === "mobile";
   const [converting, setConverting] = useState(false);
   // Sistema aislado sin comparación (o generador sin costo): estado explícito en vez de ceros.
   const savings = savingsPresentation(project);
@@ -167,7 +170,7 @@ export const ProjectHubView = () => {
           [
             ["overview", "Vista general"],
             ["finance", "Finanzas"],
-            ["history", "Historial y versiones"],
+            ["history", mobile ? "Historial" : "Historial y versiones"],
           ] as const
         ).map(([key, label]) => (
           <button
@@ -207,7 +210,7 @@ export const ProjectHubView = () => {
                   </span>
                 </div>
                 <div className="summary-table-scroll">
-                  <table>
+                  <table className="summary-stack-table">
                     <caption className="sr-only">Equipos propuestos</caption>
                     <thead>
                       <tr>
@@ -223,8 +226,8 @@ export const ProjectHubView = () => {
                             <strong>{device.name}</strong>
                             <span>{device.kind}</span>
                           </td>
-                          <td>{device.count}</td>
-                          <td>{device.nominal}</td>
+                          <td data-label="Cantidad">{device.count}</td>
+                          <td data-label="Nominal unitario">{device.nominal}</td>
                         </tr>
                       ))}
                     </tbody>

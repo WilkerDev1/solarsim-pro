@@ -1,0 +1,125 @@
+/* Vista previa del documento en el shell móvil (solo `[data-shell='mobile']`; escritorio y Electron no la ven).
+   Todo esto es cromo: lleva `data-pdf-chrome` y nunca se imprime ni se exporta. */
+
+/* Hoja modal «Secciones, diseño y exportación»: superpuesta al lienzo (no lo redimensiona), 85dvh como máximo,
+   un solo desplazamiento interno y acciones fijas abajo con el área segura. */
+[data-shell='mobile'] .pdf-sheet-modal { position: fixed; inset: 0; z-index: 55; display: flex; flex-direction: column; justify-content: flex-end; color: var(--ms-text); }
+[data-shell='mobile'] .pdf-sheet-modal-backdrop { position: absolute; inset: 0; background: var(--ms-scrim); }
+[data-shell='mobile'] .pdf-sheet-modal-panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-height: 85dvh;
+  min-height: 0;
+  background: var(--ms-surface);
+  border-radius: 22px 22px 0 0;
+  box-shadow: 0 -12px 36px -12px rgb(0 0 0 / 0.35);
+  overflow: hidden;
+}
+[data-shell='mobile'] .pdf-sheet-modal-head { flex: none; display: flex; align-items: center; gap: 8px; min-height: 56px; padding: 0 6px 0 16px; border-bottom: 1px solid var(--ms-border); }
+[data-shell='mobile'] .pdf-sheet-modal-head h2 { flex: 1; min-width: 0; font-size: 16px; font-weight: 650; letter-spacing: -0.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+[data-shell='mobile'] .pdf-sheet-modal-close { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 999px; color: var(--ms-text); cursor: pointer; }
+[data-shell='mobile'] .pdf-sheet-modal-close:active { background: var(--ms-raised); }
+[data-shell='mobile'] .pdf-sheet-modal-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 12px 16px 20px; }
+[data-shell='mobile'] .pdf-sheet-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; margin-bottom: 14px; border-radius: 14px; background: var(--ms-raised); border: 1px solid var(--ms-border); }
+[data-shell='mobile'] .pdf-sheet-tabs button { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; border-radius: 10px; font-size: 14px; font-weight: 600; color: var(--ms-muted); cursor: pointer; }
+[data-shell='mobile'] .pdf-sheet-tabs button[aria-selected='true'] { background: var(--ms-surface); color: var(--ms-text); box-shadow: var(--ms-shadow); }
+[data-shell='mobile'] .pdf-sheet-modal-actions {
+  flex: none;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--ms-border);
+  background: var(--ms-surface);
+}
+[data-shell='mobile'] .pdf-sheet-modal-actions[data-columns='2'] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+[data-shell='mobile'] .pdf-sheet-action {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
+  min-height: 52px;
+  padding: 4px 6px;
+  border-radius: 12px;
+  border: 1px solid var(--ms-border);
+  background: var(--ms-raised);
+  color: var(--ms-text);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.2;
+  cursor: pointer;
+}
+/* Icono sobre la etiqueta: «Exportar / Compartir / Imprimir» caben enteras de 320 a 430 px. */
+[data-shell='mobile'] .pdf-sheet-action > svg { flex: none; width: 18px; height: 18px; }
+[data-shell='mobile'] .pdf-sheet-action > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+[data-shell='mobile'] .pdf-sheet-action-primary { border-color: transparent; color: #fff; }
+[data-shell='mobile'] .pdf-sheet-action:disabled { opacity: 0.5; cursor: not-allowed; }
+[data-shell='mobile'] .pdf-sheet-action-status { grid-column: 1 / -1; font-size: 12px; color: var(--ms-muted); }
+@keyframes pdf-sheet-in { from { transform: translateY(24px); opacity: 0.6; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: no-preference) { [data-shell='mobile'] .pdf-sheet-modal-panel { animation: pdf-sheet-in 160ms ease-out; } }
+
+/* Filas táctiles: secciones y anexos se reordenan con ↑ / ↓ de 44 px (sin arrastre). */
+[data-shell='mobile'] .pdf-touch-move,
+[data-shell='mobile'] .pdf-touch-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  color: var(--ms-muted);
+  cursor: pointer;
+}
+[data-shell='mobile'] .pdf-touch-move:active,
+[data-shell='mobile'] .pdf-touch-icon:active { background: var(--ms-raised); }
+[data-shell='mobile'] .pdf-touch-move:disabled { opacity: 0.3; cursor: default; }
+[data-shell='mobile'] .pdf-touch-add {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  border-radius: 12px;
+  border: 1px solid var(--ms-border);
+  background: var(--ms-raised);
+  color: var(--ms-text);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+[data-shell='mobile'] .pdf-touch-add:disabled { opacity: 0.6; }
+
+/* Barra del editor de textos: una fila desplazable a lo ancho del teléfono (anula el `flex-wrap` genérico). */
+[data-shell='mobile'] .pdf-mobile > main > .pdf-editor-toolbar-mobile.sticky {
+  /* Con overflow-x el mínimo automático del flex es 0: sin esto la barra se aplasta en la columna. */
+  flex-shrink: 0;
+  width: 100%;
+  max-width: 100%;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+[data-shell='mobile'] .pdf-editor-toolbar-mobile::-webkit-scrollbar { display: none; }
+[data-shell='mobile'] .pdf-editor-tool {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  color: var(--ms-text);
+  cursor: pointer;
+}
+[data-shell='mobile'] .pdf-editor-tool:disabled { opacity: 0.35; cursor: not-allowed; }
+[data-shell='mobile'] .pdf-editor-tool:active:not(:disabled) { background: var(--ms-raised); }
+
+/* Avisos sobre el documento: a todo el ancho, sin desbordar; el de papelera apila texto y acción. */
+[data-shell='mobile'] .pdf-mobile-notice { flex-wrap: wrap; }
+[data-shell='mobile'] .pdf-mobile-notice button { min-height: 44px; }

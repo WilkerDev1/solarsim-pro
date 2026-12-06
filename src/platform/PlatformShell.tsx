@@ -1,0 +1,109 @@
+import React, { useEffect, useState, useSyncExternalStore } from 'react';
+import { useShallow } from 'zustand/react/shallow';
+import { AlertTriangle, Copy } from 'lucide-react';
+import { useSimulationStore } from '../store/useSimulationStore';
+import { isWebRuntime } from './runtime';
+import {
+  claimWriterInThisTab,
+  getStorageHealth,
+  getWriterLockStatus,
+  requestPersistentStorage,
+  startWebWriterLock,
+  subscribeStorageHealth,
+  subscribeWriterLock,
+  type StorageHealth,
+  type WriterLockStatus,
+} from './webStorageGuard';
+import { isQaFixtureContext, shouldShowWebAccessGate } from '../features/session/webAccessGate';
+import { WebAccessGate } from '../features/session/components/WebAccessGate';
+
+/**
+ * Envoltorio de plataforma alrededor de App (src/main.tsx). En Electron solo añade el aviso de cuota; en web, además,
+ * la puerta de acceso (sin usuario), el cerrojo de pestaña única y la petición de almacenamiento persistente al
+ * iniciar sesión. En PC la interfaz de escritorio queda igual. Las páginas de QA que montan App directamente no pasan
+ * por aquí.
+ */
+export const PlatformShell: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const web = isWebRuntime();
+  const [qaFixture] = useState(() => isQaFixtureContext());
+  const { currentUserId, showGate, isDark } = useSimulationStore(useShallow((s) => ({
+    currentUserId: s.syncSettings.currentUser?.id ?? null,
+    showGate: shouldShowWebAccessGate(s.syncSettings, { web, qaFixture }),
+    isDark: s.sidebarTheme === 'dark',
+  })));
+  const writer = useSyncExternalStore(subscribeWriterLock, getWriterLockStatus, getWriterLockStatus);
+
+  useEffect(() => {
+    if (web && !qaFixture) void startWebWriterLock();
+  }, [web, qaFixture]);
+
+  // Con la puerta, App (que sincroniza html.dark) no está montada: los avisos siguen el tema igual.
+  useEffect(() => {
+    if (showGate) document.documentElement.classList.toggle('dark', isDark);
+  }, [showGate, isDark]);
+
+  // Best-effort: con sesión, que el navegador no borre el trabajo local bajo presión de espacio.
+  useEffect(() => {
+    if (web && currentUserId) void requestPersistentStorage();
+  }, [web, currentUserId]);
+
+  return (
+    <>
+      {showGate ? <WebAccessGate /> : children}
+      {web && <WriterLockNotice status={writer} />}
+      <StorageQuotaNotice />
+    </>
+  );
+};
+
+/** Otra pestaña tiene el cerrojo (o lo tomó después): esta no guarda nada hasta «Usar en esta pestaña». */
+export const WriterLockNoticeView: React.FC<{ status: WriterLockStatus; onClaim: () => void }> = ({ status, onClaim }) => {
+  if (status !== 'blocked' && status !== 'lost') return null;
+  return (
+    <div className="fixed inset-0 z-[10000] flex items-end justify-center bg-black/50 p-4 sm:items-center" style={{ paddingBottom: 'max(1rem, env(safe-area-inset-bottom))' }}>
+      <div role="alertdialog" aria-modal="true" aria-labelledby="writer-lock-title" aria-describedby="writer-lock-detail" className="w-full max-w-md rounded-xl border border-[#dce2e8] bg-white p-6 text-[#182230] shadow-2xl dark:border-[#363b43] dark:bg-[#1c1f23] dark:text-[#f1f3f5]">
+        <div className="flex items-start gap-3">
+          <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300" aria-hidden="true">
+            <Copy className="h-4 w-4" />
+          </span>
+          <div className="min-w-0">
+            <h2 id="writer-lock-title" className="m-0 text-base font-semibold">SolarSim está abierto en otra pestaña</h2>
+            <p id="writer-lock-detail" className="m-0 mt-1.5 text-sm text-[#536174] dark:text-[#abb4c0]">
+              {status === 'lost'
+                ? 'Lo empezaste a usar en otra pestaña. Esta dejó de guardar para no pisar esos cambios.'
+                : 'Para no pisar las ediciones, solo una pestaña guarda a la vez. Esta no guardará cambios.'}
+            </p>
+          </div>
+        </div>
+        <div className="mt-5 flex justify-end">
+          <button type="button" autoFocus onClick={onClaim} className="rounded-lg bg-[#087b58] px-4 py-2 text-sm font-semibold text-white hover:bg-[#066344] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#087b58] focus-visible:ring-offset-2 dark:focus-visible:ring-[#6be0b5] dark:focus-visible:ring-offset-[#1c1f23]">
+            Usar en esta pestaña
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+const WriterLockNotice: React.FC<{ status: WriterLockStatus }> = ({ status }) => <WriterLockNoticeView status={status} onClaim={() => claimWriterInThisTab()} />;
+
+export const STORAGE_QUOTA_TEXT = 'El almacenamiento de este navegador está lleno y los últimos cambios no se guardaron en este equipo. Sincroniza con la nube o libera espacio (borra propuestas en la papelera o adjuntos grandes) antes de seguir.';
+
+/** Cuota llena: aviso visible hasta que una escritura vuelva a salir bien. */
+export const StorageQuotaNoticeView: React.FC<{ health: StorageHealth }> = ({ health }) => {
+  if (health.status !== 'quota_exceeded') return null;
+  return (
+    <div role="alert" className="fixed left-1/2 top-4 z-[9999] flex w-[min(34rem,calc(100vw-2rem))] -translate-x-1/2 items-start gap-3 rounded-lg border border-rose-300 bg-rose-50 p-4 text-sm text-rose-900 shadow-lg dark:border-rose-700/60 dark:bg-rose-950/85 dark:text-rose-100" style={{ marginTop: 'env(safe-area-inset-top)' }}>
+      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+      <div className="min-w-0 flex-1">
+        <p className="m-0 font-semibold">No se pudo guardar en este equipo</p>
+        <p className="m-0 mt-1">{STORAGE_QUOTA_TEXT}</p>
+      </div>
+    </div>
+  );
+};
+
+const StorageQuotaNotice: React.FC = () => {
+  const health = useSyncExternalStore(subscribeStorageHealth, getStorageHealth, getStorageHealth);
+  return <StorageQuotaNoticeView health={health} />;
+};

@@ -1,5 +1,7 @@
 import { isWriterRole } from '../../../shared/permissions';
-import { changeWorkspace } from '../sync/organizationWorkspace';
+import { changeWorkspace, workspaceScope as scopeOfSession } from '../sync/organizationWorkspace';
+import { annexSessionKey } from '../sync/manualAnnexRegistry';
+import { purgeSessionAnnexCaches } from '../sync/remoteAnnexPurge';
 import { CompanyService } from '../../services/companyService';
 import { projectDifferences } from '../sync/projectDifferences';
 import { SimulationSlice, SyncAuthSlice } from '../types';
@@ -12,6 +14,8 @@ import type { ProjectConflictInfo, ProjectSimulation } from '../../types';
 import { renameJournal } from '../undo/projectUndoJournal';
 import { cloudAccess, networkErrorMessage, reauthKey, sessionStatus, shouldAutoOpenReauth } from '../../features/session/cloudAccess';
 import { clientOutdatedText, getClientOutdated, isServerBlocked } from '../../services/clientVersionGate';
+import { getWebDefaultApiOrigin, pinnedApiOrigin } from '../../platform/runtime';
+import { requestManualAnnexSync } from '../sync/manualAnnexSync';
 
 let autoSyncDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -58,6 +62,18 @@ export const createSyncAuthSlice: SimulationSlice<SyncAuthSlice> = (set, get) =>
     }
   });
   const closedReauthPrompt = { open: false, dismissedKey: null };
+  // Caché de anexos de la cuenta (bytes descargados, vínculos y vistas previas): se purga al cerrar sesión y cuando la
+  // identidad `servidor|organización|usuario` cambia (otra cuenta, organización o servidor). Renovar el token o volver a
+  // entrar con la misma cuenta no purga nada.
+  const annexSession = () => {
+    const { syncSettings, workspaceScope } = get();
+    return { identity: annexSessionKey(syncSettings.serverUrl, syncSettings.currentUser?.organizationId, syncSettings.currentUser?.id), scope: workspaceScope || scopeOfSession(syncSettings) };
+  };
+  const purgeAnnexesIfSessionChanged = (before: ReturnType<typeof annexSession>) => {
+    const after = annexSession().identity;
+    if (after === before.identity) return;
+    void purgeSessionAnnexCaches({ previousScope: before.scope, ...(after ? { keepSession: after } : {}) });
+  };
 
   return {
   reauthPrompt: closedReauthPrompt,
@@ -82,14 +98,16 @@ export const createSyncAuthSlice: SimulationSlice<SyncAuthSlice> = (set, get) =>
     if (!result.success || !result.token || !result.user) return { success: false, error: result.error || 'Respuesta de sesión inválida.' };
     const epoch = bumpSessionEpoch();
     if (autoSyncDebounceTimer) { clearTimeout(autoSyncDebounceTimer); autoSyncDebounceTimer = null; }
+    const before = annexSession();
     set(state => { const syncSettings = { ...state.syncSettings, authToken: result.token!, currentUser: result.user!, lastSyncTimestamp: null }; return { ...changeWorkspace(state, syncSettings), syncSettings, sessionGeneration: epoch, isSyncing: false }; });
+    purgeAnnexesIfSessionChanged(before);
     void get().loadOrganizationFeaturePolicy();
     void get().syncOrganizationCompanyProfile();
     void get().syncProjectsWithServer(false);
     return { success: true };
   },
   syncSettings: {
-    serverUrl: 'https://solarsim.electsun.net',
+    serverUrl: getWebDefaultApiOrigin(),
     autoSyncEnabled: true,
     lastSyncTimestamp: null,
     authToken: null,
@@ -106,13 +124,18 @@ export const createSyncAuthSlice: SimulationSlice<SyncAuthSlice> = (set, get) =>
   isSyncing: false,
   syncFeedbackMessage: null,
 
-  setSyncSettings: (settingsPartial) => {
+  setSyncSettings: (requested) => {
+    // En web con `apiOrigin` fijado por el despliegue, la sesión no se desvía a otro servidor (staging ↔ producción).
+    const pinned = pinnedApiOrigin();
+    const settingsPartial = pinned && requested.serverUrl !== undefined ? { ...requested, serverUrl: pinned } : requested;
     if (settingsPartial.serverUrl || settingsPartial.currentUser !== undefined || settingsPartial.authToken === null) bumpSessionEpoch();
+    const before = annexSession();
     set((state) => {
       const syncSettings = { ...state.syncSettings, ...settingsPartial };
       if (settingsPartial.serverUrl && settingsPartial.serverUrl !== state.syncSettings.serverUrl && settingsPartial.authToken === undefined && settingsPartial.currentUser === undefined) { syncSettings.authToken = null; syncSettings.currentUser = null; }
       return { ...changeWorkspace(state, syncSettings), syncSettings, sessionGeneration: sessionEpoch, isSyncing: false, activeConflict: null };
     });
+    purgeAnnexesIfSessionChanged(before);
     if (settingsPartial.autoSyncEnabled && get().syncSettings.authToken) {
       get().triggerAutoSync(true);
     }
@@ -128,6 +151,7 @@ export const createSyncAuthSlice: SimulationSlice<SyncAuthSlice> = (set, get) =>
     if (res.success && res.token && res.user) {
       await clearInvalidToken(serverUrl, res.token!);
       if (epoch !== sessionEpoch || serverUrl !== get().syncSettings.serverUrl) return { success: false, error: 'La sesión cambió mientras se iniciaba el acceso.' };
+      const before = annexSession();
       set((state) => ({
         ...changeWorkspace(state, { ...state.syncSettings, authToken: res.token!, currentUser: res.user! }),
         syncSettings: {
@@ -138,6 +162,7 @@ export const createSyncAuthSlice: SimulationSlice<SyncAuthSlice> = (set, get) =>
         },
         reauthPrompt: closedReauthPrompt,
       }));
+      purgeAnnexesIfSessionChanged(before);
       void get().loadOrganizationFeaturePolicy();
     void get().syncOrganizationCompanyProfile();
       get().syncProjectsWithServer(false);
@@ -156,6 +181,7 @@ export const createSyncAuthSlice: SimulationSlice<SyncAuthSlice> = (set, get) =>
     const res = await SyncService.register(serverUrl, { name, email, password, organizationName });
     if (epoch !== sessionEpoch || serverUrl !== get().syncSettings.serverUrl) return { success: false, error: 'La sesión cambió mientras se iniciaba el acceso.' };
     if (res.success && res.token && res.user) {
+      const before = annexSession();
       set((state) => ({
         ...changeWorkspace(state, { ...state.syncSettings, authToken: res.token!, currentUser: res.user! }),
         syncSettings: {
@@ -166,6 +192,7 @@ export const createSyncAuthSlice: SimulationSlice<SyncAuthSlice> = (set, get) =>
         },
         reauthPrompt: closedReauthPrompt,
       }));
+      purgeAnnexesIfSessionChanged(before);
       void get().loadOrganizationFeaturePolicy();
     void get().syncOrganizationCompanyProfile();
       get().syncProjectsWithServer(false);
@@ -177,6 +204,7 @@ export const createSyncAuthSlice: SimulationSlice<SyncAuthSlice> = (set, get) =>
   },
 
   logoutUser: () => {
+    const previousScope = annexSession().scope;
     const epoch = bumpSessionEpoch();
     set({ sessionGeneration: epoch, isSyncing: false, featurePolicyRequest: null, activeConflict: null });
     if (autoSyncDebounceTimer) {
@@ -193,6 +221,8 @@ export const createSyncAuthSlice: SimulationSlice<SyncAuthSlice> = (set, get) =>
       },
       reauthPrompt: closedReauthPrompt,
     }));
+    // Cerrar sesión purga toda la caché de anexos de la cuenta; los anexos propios de este equipo se conservan.
+    void purgeSessionAnnexCaches({ previousScope });
   },
 
   triggerAutoSync: (immediate = false) => {
@@ -415,6 +445,9 @@ export const createSyncAuthSlice: SimulationSlice<SyncAuthSlice> = (set, get) =>
         };
       });
       // A failing download must not spin: the regular heartbeat retries it.
+      // Manual annexes (bytes + immutable link) go up after the proposals are confirmed, in the background and capped per
+      // pass: never blocks this cycle nor downloads anything.
+      if (!pullError) void requestManualAnnexSync(get);
       if (!pullError && folders.success && (get().projects.some((project) => project.syncStatus === 'pending' && !project.pendingCanonicalAck && ownsProject(project, serverUrl, currentUser.organizationId)) || (!deletionErrors && get().projectDeletionQueue.some((command) => command.scope === scope)))) get().triggerAutoSync();
       return { success: !pullError && folders.success && conflicts === 0 && deletionErrors === 0 && pendingConfirmations === 0, message };
     } catch (error) {

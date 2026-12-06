@@ -52,6 +52,8 @@ export interface EquipmentPreviewCache {
   flush(): Promise<void>;
   /** Resident entries and bytes of the memory layer (diagnostics and tests). */
   stats(): { entries: number; bytes: number };
+  /** Drops every entry of one workspace scope from memory and storage (logout or account switch). */
+  clearScope(scope: string): Promise<void>;
 }
 
 export function previewCacheKey(scope: string, assetId: string, variant: EquipmentPreviewVariant | string): string {
@@ -96,6 +98,9 @@ export function createEquipmentPreviewCache(options: EquipmentPreviewCacheOption
   const pending = new Set<Promise<void>>();
   // Last persistent access time this instance wrote or read, per key.
   const touchedAt = new Map<string, number>();
+  // Generation per workspace scope, bumped by `clearScope`.
+  const generations = new Map<string, number>();
+  const generationOf = (key: string) => generations.get(parsePreviewCacheKey(key)?.scope ?? '') ?? 0;
 
   const forget = (key: string) => {
     const previous = memory.get(key);
@@ -172,7 +177,9 @@ export function createEquipmentPreviewCache(options: EquipmentPreviewCacheOption
   const get = async (key: string) => {
     const hit = peek(key);
     if (hit) return hit;
+    const generation = generationOf(key);
     const stored = await readStorage(key);
+    if (generationOf(key) !== generation) return null;
     if (stored) remember(key, stored);
     return stored;
   };
@@ -184,21 +191,27 @@ export function createEquipmentPreviewCache(options: EquipmentPreviewCacheOption
     if (running) return running;
     const failedAt = failures.get(key);
     if (failedAt !== undefined && now() - failedAt <= negativeTtlMs) return Promise.resolve(null);
-    const task = (async () => {
-      const stored = await get(key);
-      if (stored) return stored;
+    // Generation of the key's scope when the load starts: if `clearScope` runs meanwhile (logout, account switch), what
+    // arrives afterwards belongs to the previous session and is discarded (neither memoized nor persisted).
+    const generation = generationOf(key);
+    const stale = () => generationOf(key) !== generation;
+    const task: Promise<Blob | null> = (async () => {
+      const stored = await readStorage(key);
+      if (stale()) return null;
+      if (stored) { remember(key, stored); return stored; }
       try {
         const blob = await loader();
+        if (stale()) return null;
         if (!blob) { failures.set(key, now()); return null; }
         failures.delete(key);
         remember(key, blob);
         await persist(key, blob);
         return blob;
       } catch (error) {
-        if (!isTransient(error)) failures.set(key, now());
+        if (!stale() && !isTransient(error)) failures.set(key, now());
         return null;
       }
-    })().finally(() => inFlight.delete(key));
+    })().finally(() => { if (inFlight.get(key) === task) inFlight.delete(key); });
     inFlight.set(key, task);
     return task;
   };
@@ -215,7 +228,19 @@ export function createEquipmentPreviewCache(options: EquipmentPreviewCacheOption
 
   const stats = () => ({ entries: memory.size, bytes: memorySize });
 
-  return { peek, get, load, put, flush, stats };
+  const clearScope = async (scope: string) => {
+    generations.set(scope, (generations.get(scope) ?? 0) + 1);
+    const inScope = (key: string) => parsePreviewCacheKey(key)?.scope === scope;
+    // Loads still running for this scope are orphaned: a new `load` starts fresh instead of joining a stale one.
+    for (const key of [...inFlight.keys()]) if (inScope(key)) inFlight.delete(key);
+    for (const key of [...memory.keys()]) if (inScope(key)) forget(key);
+    for (const map of [failures, touchedAt]) for (const key of [...map.keys()]) if (inScope(key)) map.delete(key);
+    if (!storage) return;
+    await flush();
+    for (const record of await storage.list()) if (inScope(record.key)) await storage.delete(record.key);
+  };
+
+  return { peek, get, load, put, flush, stats, clearScope };
 }
 
 export function createMemoryPreviewStorage(): PreviewStorage {

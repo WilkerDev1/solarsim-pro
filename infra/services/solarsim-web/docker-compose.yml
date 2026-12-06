@@ -1,0 +1,40 @@
+# Referencia de producción para el CT propio de la web (docs/SOLARSIM_WEB_STAGING_AND_CUTOVER.md).
+# Solo la web estática y su túnel: sin base de datos, sin API y sin secretos de la API. La web llama a la API pública
+# (modo none: /runtime-config.json anuncia SOLARSIM_API_ORIGIN) y la API ya acepta CORS.
+# .env junto a este archivo, 0600: SOLARSIM_WEB_IMAGE_TAG, SOLARSIM_API_ORIGIN y TUNNEL_TOKEN (túnel propio de este CT).
+services:
+  solarsim-web:
+    image: solarsim-web:${SOLARSIM_WEB_IMAGE_TAG:?Set the image tag <version>-<sha>}
+    container_name: solarsim-web
+    restart: unless-stopped
+    read_only: true
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    environment:
+      SOLARSIM_ENV: production
+      SOLARSIM_API_MODE: none
+      SOLARSIM_API_ORIGIN: ${SOLARSIM_API_ORIGIN:?Set the public API origin, e.g. https://api.example}
+    tmpfs:
+      - /var/lib/solarsim-web:uid=10001,gid=10001,mode=0700
+    # Sin puertos publicados: solo el túnel llega a la web.
+    networks:
+      - web_net
+
+  cloudflared:
+    # Fijar una versión concreta al desplegar.
+    image: cloudflare/cloudflared:${CLOUDFLARED_TAG:?Set a pinned cloudflared version}
+    container_name: cloudflared-web
+    restart: unless-stopped
+    read_only: true
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    command: tunnel --no-autoupdate --protocol http2 run
+    environment:
+      - TUNNEL_TOKEN=${TUNNEL_TOKEN:?Set the tunnel token of the web CT}
+    depends_on:
+      - solarsim-web
+    networks:
+      - web_net
+
+networks:
+  web_net: {}

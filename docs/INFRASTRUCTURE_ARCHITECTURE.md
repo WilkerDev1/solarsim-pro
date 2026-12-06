@@ -19,6 +19,7 @@ Las direcciones, usuarios y comandos SSH exactos no se publican en este reposito
 | Estado del CT | `pct status 100` en el nodo Proxmox. |
 | API pública | `https://solarsim.electsun.net` (Cloudflare → `cloudflared-tunnel` → `caddy-proxy` → `solarsim-api:3000`). Solo HTTP: no sirve para desplegar. |
 | Servidor MCP remoto (opcional) | CT dedicado a servidores MCP en `pve01`, con su propio túnel de Cloudflare; ver [Servidor MCP remoto](#servidor-mcp-remoto-ct-dedicado). |
+| Web de SolarSim (staging y corte) | CT propio en `pve01` (p. ej. CT150 `solarsim-web-stg`) con su túnel; nada en el CT100. Ver [el runbook de la web](SOLARSIM_WEB_STAGING_AND_CUTOVER.md). |
 | Visor de propuestas | `https://propuesta.electsun.net/p/<id>` (Worker `solarsim-share-viewer`, KV `PROPOSALS_KV`). Se despliega con `wrangler` desde cualquier lugar con la cuenta de Cloudflare. |
 
 En el CT (con el usuario de servicio indicado en el archivo privado):
@@ -249,6 +250,10 @@ Arquitectura, variables y modelo de amenazas en [MCP_REMOTE.md](MCP_REMOTE.md). 
 **Rollback.** El servicio no tiene estado: volver a la imagen anterior (`docker compose up -d` con la etiqueta previa) o pararlo (`docker compose down`, sin `-v`) corta el MCP remoto sin afectar a la API. Para desactivar todo el acceso de agentes, quitar `MCP_REMOTE_ENABLED` de la API y recrearla: los tokens dejan de valer al instante (las tablas de la 008 se conservan). Revocar en bloque sin desactivar: `UPDATE agent_grants SET revoked_at=clock_timestamp() WHERE revoked_at IS NULL` y `DELETE FROM agent_tokens`. Una API anterior a la 008 ignora esas tablas (rollback de la API válido).
 
 `mcp-remote/tests/containerSmoke.ts` ensaya la pila empaquetada (API + servicio + PostgreSQL efímeros en una red Docker aislada) antes de desplegar.
+
+## Web de SolarSim (CT propio)
+
+La web empaquetada (Caddy sin privilegios con el bundle de Vite, `infra/services/solarsim-web/`) no corre en el CT100: su staging sintético y su producción viven en un CT propio de `pve01` con su propio túnel, y el corte a `solarsimweb.electsun.net` solo añade un túnel y un registro DNS nuevos. Creación del CT, carga de imágenes, siembra, smoke, rollback y checklist del corte en [SOLARSIM_WEB_STAGING_AND_CUTOVER.md](SOLARSIM_WEB_STAGING_AND_CUTOVER.md).
 
 ## Rotación de secretos
 

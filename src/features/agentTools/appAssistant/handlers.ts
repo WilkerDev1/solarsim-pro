@@ -9,7 +9,8 @@
  */
 import { useSimulationStore } from '../../../store/useSimulationStore';
 import { effectiveFeatureSettings } from '../../application/featurePolicy';
-import { energyCalculationMode, netMeteringRegimeSelectorVisible } from '../../../../shared/applicationFeatures';
+import { energyCalculationMode, isBuiltInFeatureAvailable, netMeteringRegimeSelectorVisible, quotationsFeatureEnabled } from '../../../../shared/applicationFeatures';
+import { VIEW_LABELS, resolveNavigation, type NavigationState } from './navigation';
 import { effectiveGenericPrice, priceFeatureActive } from '../../../store/slices/equipmentPriceSlice';
 import { applyProjectEdits, diffProjectFields, type ProjectEditError, type ProjectFieldChange } from '../../../domain/projectEditTransaction';
 import {
@@ -28,10 +29,9 @@ import type { AgentActivityEntry, AgentChange } from '../../../store/slices/agen
 import type { ProjectSimulation } from '../../../types';
 import { visibleAssistantEquipment } from '../../assistant/tools';
 import {
-  canWriteWorkspace, workspaceReadOnlyMessage, findVisibleEquipment, findVisibleProject, fingerprint, pickFields, proposalCard, PROJECT_SECTIONS, requireEditableProject, store,
+  canWriteWorkspace, workspaceReadOnlyMessage, findVisibleEquipment, findVisibleProject, fingerprint, matchesFingerprint, pickFields, proposalCard, PROJECT_SECTIONS, requireEditableProject, store,
   type AgentToolContext, type NativeHandler,
 } from '../nativeTools';
-import { explicitCostRows, genericPriceNotice, recordAssistantGenericPrices } from './genericPriceFromEdit';
 import { assistantToolPorts, findInvoiceExtraction, rememberInvoiceExtraction, type InvoiceExtraction, type ProposalView } from './ports';
 
 /** Lo que devuelve cada herramienta propia (el cuerpo de `functionResponse.response`, sin el estado ni el resumen vivo). */
@@ -147,24 +147,16 @@ const editProposal: NativeHandler = (args, ctx) => {
         });
         if (!committed.ok) throw new Error(errorsText(committed.errors));
         const after = store().projects.find((p) => p.id === current.id)!;
-        // Un precio nuevo escrito a mano en un equipo del catálogo queda también como su precio genérico (solo el asistente
-        // de la app: `genericPriceFromEdit.ts`); deshacer este cambio anula esos registros.
-        const generic = committed.written && ctx.source === 'app-assistant' ? recordAssistantGenericPrices(current, after, explicitCostRows(ops)) : [];
         return {
           targetId: current.id,
           data: {
             proposalId: current.id, changes: committed.changes, results: results(current, after),
-            warnings: unique([...again.warnings, ...committed.warnings, ...generic.map(genericPriceNotice)]),
-            ...(generic.length ? { data: { genericPricesSaved: generic.map(({ equipmentId, name, priceUSD, previousUSD }) => ({ equipmentId, name, priceUSD, previousUSD })) } } : {}),
+            warnings: unique([...again.warnings, ...committed.warnings]),
           } satisfies ToolPayload,
           cards: [proposalCard(after)],
           changes: agentChanges(committed.changes),
           ...(committed.written ? { undo: {
             before, fields: [...PROJECT_SECTIONS], afterFingerprint: fingerprint(pickFields(after, PROJECT_SECTIONS)),
-            ...(generic.length ? {
-              priceObservationIds: generic.map((entry) => entry.observationId),
-              genericPrices: generic.map(({ equipmentId, priceUSD }) => ({ equipmentId, priceUSD })),
-            } : {}),
           } } : {}),
           activity: activityOf(ctx, committed.undoRecorded ? editKey : undefined),
         };
@@ -412,6 +404,41 @@ const openProposal: NativeHandler = async (args) => {
   return { data: { proposalId: project.id, changes: [], results: results(null, project), warnings: [], data: { opened: project.id, view } } satisfies ToolPayload, cards: [proposalCard(project)] };
 };
 
+// ── navigate_app_view ───────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/** Lo que `resolveNavigation` necesita saber de la app: propuesta activa, lo visible en este espacio y la política efectiva. */
+export function navigationState(): NavigationState {
+  const s = store();
+  const visible = (id: string) => { try { return !!findVisibleProject(id); } catch { return false; } };
+  return {
+    activeProjectId: s.activeProjectId && visible(s.activeProjectId) ? s.activeProjectId : null,
+    isProposalVisible: visible,
+    isQuotationVisible: (id) => s.quotations.some((q) => q.id === id),
+    features: { quotations: quotationsFeatureEnabled(effectiveFeatureSettings(s)), clientsDirectory: isBuiltInFeatureAvailable('clientsDirectory') },
+  };
+}
+
+const navigateAppView: NativeHandler = async (args) => {
+  const resolved = resolveNavigation({ view: args.view, proposalId: args.proposalId, quotationId: args.quotationId, settingsTab: args.settingsTab }, navigationState());
+  const proposalId = resolved.ok ? resolved.proposalId : undefined;
+  if (!resolved.ok) return { data: { error: { code: resolved.code, message: resolved.message } } satisfies ToolPayload };
+  const port = assistantToolPorts().navigate;
+  if (!port) return { data: notAvailable('Navegar desde este asistente no está disponible en esta superficie.', proposalId ? { proposalId } : {}) };
+  const { ok: _ok, chatHidden, ...effect } = resolved;
+  await port(effect);
+  const project = proposalId ? findVisibleProject(proposalId) : undefined;
+  return {
+    data: {
+      ...(proposalId ? { proposalId } : {}), changes: [], results: results(null, project ?? null), warnings: [],
+      data: {
+        ...effect, label: VIEW_LABELS[effect.view], chatHidden,
+        ...(chatHidden ? { note: 'Esa vista tapa el panel del asistente: la conversación sigue intacta y reaparece al cerrarla.' } : {}),
+      },
+    } satisfies ToolPayload,
+    ...(project ? { cards: [proposalCard(project)] } : {}),
+  };
+};
+
 // ── undo_change ─────────────────────────────────────────────────────────────────────────────
 
 /** Cambios del asistente que pide deshacer, del más reciente al más antiguo (la actividad ya está en ese orden). */
@@ -461,8 +488,6 @@ function undoOne(entry: AgentActivityEntry): { success: boolean; error?: string 
   if (editable && entry.editKey && s.activeProjectId === entry.targetId && s.undoHistory.activeId === entry.targetId && top?.coalesceKey === entry.editKey) {
     s.undo();
     useSimulationStore.setState((state) => ({ agentActivity: state.agentActivity.map((a) => (a.id === entry.id ? { ...a, status: 'undone' as const } : a)) }));
-    // Los precios genéricos que guardó ese cambio los anula el propio paso del diario (`versionHistorySlice.move`); por la
-    // actividad lo hace `undoEntry`.
     return { success: true };
   }
   return s.undoAgentActivity(entry.id);
@@ -489,7 +514,7 @@ function undoIsStale(entry: AgentActivityEntry): boolean {
   if (!current) return true;
   if (entry.undo?.op === 'trash' || entry.undo?.op === 'restore') return false;
   const fields = entry.undo!.fields || Object.keys(entry.undo!.before);
-  return fingerprint(pickFields(current, fields)) !== entry.undo!.afterFingerprint;
+  return !matchesFingerprint(entry.undo!.afterFingerprint, pickFields(current, fields));
 }
 
 const undoChange: NativeHandler = (args) => {
@@ -537,4 +562,5 @@ export const APP_ASSISTANT_HANDLERS: Record<string, NativeHandler> = {
   suggest_equipment_alternative: suggestEquipmentAlternative,
   undo_change: undoChange,
   open_proposal: openProposal,
+  navigate_app_view: navigateAppView,
 };

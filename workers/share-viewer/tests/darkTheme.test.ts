@@ -120,7 +120,7 @@ assert.ok(body.includes("getPropertyValue('--chart-consumption')") || body.inclu
 // 5. Logos are never inverted: a light plate holds them in dark mode.
 assert.ok(/<span class="pv-logo-plate">\s*<img/.test(body), 'logo sits on a plate');
 assert.ok(!/invert\(/.test(html), 'no colour inversion');
-assert.ok(/<span class="pv-logo-plate">\s*<img/.test(renderExpiredPage()), 'expired page logo sits on a plate');
+assert.ok(!/<img\b/i.test(renderExpiredPage()), 'unavailable page stays neutral without another organization logo');
 assert.ok(renderExpiredPage().includes('<meta name="color-scheme" content="light dark">'), 'expired page is themed too');
 
 // 6. Old links without metadata still render with the theme.

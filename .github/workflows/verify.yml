@@ -182,6 +182,58 @@ jobs:
       - run: docker build -f mcp-remote/Dockerfile -t solarsim-mcp-remote:qa .
       - run: npx tsx mcp-remote/tests/containerSmoke.ts
 
+  web-staging:
+    name: web-staging (web empaquetada, staging sintético, smoke)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.CHECKOUT_REF }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - run: npm ci
+      - run: docker build -f server/Dockerfile -t solarsim-api:qa-web .
+      - run: docker build -f infra/services/solarsim-web/Dockerfile -t solarsim-web:qa .
+      - run: docker build -f infra/services/solarsim-web/Dockerfile --target tools -t solarsim-web-tools:qa .
+      - name: Validar el Caddyfile en modos proxy y none
+        shell: bash
+        run: |
+          for mode in proxy none; do
+            for env in staging production; do
+              echo "caddy validate: SOLARSIM_API_MODE=$mode SOLARSIM_ENV=$env"
+              docker run --rm -e SOLARSIM_API_MODE="$mode" -e SOLARSIM_ENV="$env" solarsim-web:qa \
+                caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+            done
+          done
+      # Composición efímera (PostgreSQL + API + Caddy), siembra sintética, smoke y check-ports; baja solo su proyecto.
+      - run: npx tsx infra/tests/webStagingLocal.ts
+      - name: Recoger diagnóstico de contenedores si falla
+        if: failure()
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/diagnostics"
+          docker ps -a > "$RUNNER_TEMP/diagnostics/docker-ps.txt" 2>&1 || true
+          docker images > "$RUNNER_TEMP/diagnostics/docker-images.txt" 2>&1 || true
+          for id in $(docker ps -aq); do
+            docker logs --tail 500 "$id" > "$RUNNER_TEMP/diagnostics/container-$id.log" 2>&1 || true
+          done
+          cp -r ~/.npm/_logs "$RUNNER_TEMP/diagnostics/npm-logs" 2>/dev/null || true
+      - name: Guardar diagnóstico si falla
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: diagnostics-web-staging
+          path: ${{ runner.temp }}/diagnostics/
+          retention-days: 7
+          if-no-files-found: ignore
+
   viewer:
     name: viewer (Worker)
     needs: changes
@@ -209,7 +261,7 @@ jobs:
   gates:
     # Check requerido en la protección de ramas: falla si algún trabajo falló o se canceló.
     name: gates
-    needs: [changes, client, client-tests, server, mcp, viewer]
+    needs: [changes, client, client-tests, server, mcp, web-staging, viewer]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5

@@ -4,6 +4,7 @@ import { equipmentTotals, readEquipment } from '../../shared/equipment';
 import { isWriterRole } from '../../shared/permissions';
 import { webHeaderLogo } from '../utils/documentLogo';
 import { fetchWithSessionRetry } from './syncService';
+import { isSharePublishingAllowedInRuntime, runtimeShareViewerOrigin, SHARE_DISABLED_IN_RUNTIME_TEXT } from '../platform/runtime';
 import { ProjectSimulation, FinancialSummaryResult } from '../types';
 import { ELECTSUN_LOGO_COLOR_BASE64 } from '../assets/electsunLogo';
 import { useSimulationStore } from '../store/useSimulationStore';
@@ -35,6 +36,15 @@ export interface ShareResult {
   error?: string;
 }
 
+export interface RevokeShareResult {
+  success: boolean;
+  id?: string;
+  revoked?: boolean;
+  alreadyRevoked?: boolean;
+  revokedAt?: string;
+  error?: string;
+}
+
 export interface SharedProposalRecord {
   /** Missing only on legacy records retained without assigning an organization. */
   serverUrl?: string;
@@ -54,10 +64,14 @@ export interface SharedProposalRecord {
   expiresAt: string;
   validityDays: number;
   workerUrl: string;
+  revokedAt?: string;
+  revokedById?: string;
+  revokedByName?: string;
 }
 
 export interface RemainingTimeInfo {
   isExpired: boolean;
+  isRevoked?: boolean;
   days: number;
   hours: number;
   minutes: number;
@@ -65,6 +79,13 @@ export interface RemainingTimeInfo {
   percentRemaining: number;
   color: 'emerald' | 'amber' | 'rose';
   badgeText: string;
+}
+
+type RevokeListener = (id: string) => void;
+const revokeListeners = new Set<RevokeListener>();
+export function subscribeSharedLinkRevoked(listener: RevokeListener): () => void {
+  revokeListeners.add(listener);
+  return () => { revokeListeners.delete(listener); };
 }
 
 const STORAGE_WORKER_URL_KEY = 'solarsim_share_worker_url';
@@ -143,8 +164,45 @@ export class ShareProposalService {
     if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('solarsim_shared_links_updated'));
   }
 
+  private static notifyLinkRevoked(id: string): void {
+    revokeListeners.forEach((listener) => listener(id));
+  }
+
   private static lastShareKey(context: HistoryContext, projectId: string): string {
     return `${context.key}:last:${encodeURIComponent(projectId)}`;
+  }
+
+  private static clearLastShareIfMatches(context: HistoryContext, id: string, projectId?: string): void {
+    try {
+      const checkKey = (key: string) => {
+        try {
+          const parsed = JSON.parse(localStorage.getItem(key) || 'null');
+          if (parsed?.id === id) localStorage.removeItem(key);
+        } catch { /* ignore */ }
+      };
+      if (projectId) checkKey(this.lastShareKey(context, projectId));
+      const prefix = `${context.key}:last:`;
+      const matchingKeys: string[] = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (key?.startsWith(prefix)) matchingKeys.push(key);
+      }
+      for (const key of matchingKeys) checkKey(key);
+    } catch { /* ignore */ }
+  }
+
+  public static isRecordRevoked(record: Pick<SharedProposalRecord, 'revokedAt'> | null | undefined): boolean {
+    return typeof record?.revokedAt === 'string' && Number.isFinite(Date.parse(record.revokedAt));
+  }
+
+  public static isShareUrlRevoked(shareUrl: string | undefined): boolean {
+    if (!shareUrl) return false;
+    const match = shareUrl.match(/\/p\/([a-zA-Z0-9_-]{7,64})(?:[?#].*)?$/);
+    if (!match) return false;
+    const context = this.historyContext();
+    if (!context) return false;
+    const id = match[1];
+    return this.readRecords(context.key).some((record) => this.recordBelongsTo(record, context) && record.id === id && this.isRecordRevoked(record));
   }
 
   /** Legacy entries stay untouched unless they carry explicit, verifiable scope metadata. */
@@ -183,6 +241,9 @@ export class ShareProposalService {
   }
 
   public static getWorkerUrl(): string {
+    // Web con `shareViewerOrigin` en /runtime-config.json: manda el visor del despliegue.
+    const runtimeViewer = runtimeShareViewerOrigin();
+    if (runtimeViewer) return runtimeViewer;
     const customUrl = localStorage.getItem(STORAGE_WORKER_URL_KEY);
     if (customUrl && customUrl.trim()) {
       return customUrl.trim().replace(/\/+$/, '');
@@ -204,6 +265,8 @@ export class ShareProposalService {
     validityDays: number = 7,
     workerUrlOverride?: string
   ): Promise<ShareResult> {
+    // Staging web (`shareViewerOrigin: ''`): no se publica en ningún visor, con el motivo a la vista.
+    if (!isSharePublishingAllowedInRuntime()) return { success: false, error: SHARE_DISABLED_IN_RUNTIME_TEXT };
     const baseUrl = workerUrlOverride || this.getWorkerUrl();
     const endpoint = `${baseUrl}/api/share`;
 
@@ -380,6 +443,77 @@ export class ShareProposalService {
     }
   }
 
+  /** Revoca un enlace activo en el servidor (autenticado y verificado por organización/permiso) y limpia cachés locales. */
+  public static async revokeSharedLink(id: string, workerUrlOverride?: string): Promise<RevokeShareResult> {
+    if (typeof id !== 'string' || !/^[a-zA-Z0-9_-]{7,64}$/.test(id)) {
+      return { success: false, error: 'El identificador del enlace no es válido.' };
+    }
+    const context = this.historyContext();
+    const session = useSimulationStore.getState().syncSettings;
+    if (!context || !session.currentUser || !session.authToken) {
+      return { success: false, error: 'Inicia sesión en tu organización para revocar un enlace.' };
+    }
+    if (!isWriterRole(session.currentUser.role)) {
+      return { success: false, error: 'Esta cuenta no tiene permiso para revocar enlaces compartidos.' };
+    }
+
+    const existingRecords = this.readRecords(context.key);
+    const existing = existingRecords.find((entry) => entry.id === id && this.recordBelongsTo(entry, context));
+    const baseUrl = (workerUrlOverride || existing?.workerUrl || this.getWorkerUrl()).trim().replace(/\/+$/, '');
+    try {
+      const destination = new URL(baseUrl);
+      if (destination.protocol !== 'https:' || destination.username || destination.password || destination.search || destination.hash) {
+        return { success: false, error: 'La revocación autenticada requiere una URL HTTPS.' };
+      }
+    } catch {
+      return { success: false, error: 'La revocación autenticada requiere una URL HTTPS.' };
+    }
+
+    try {
+      const response = await fetchWithSessionRetry(`${baseUrl}/api/share/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${session.authToken}` },
+        signal: AbortSignal.timeout(12000),
+      }, context.serverUrl);
+      if (!this.contextIsCurrent(context)) {
+        return { success: false, error: 'La sesión cambió durante la revocación. Vuelve a intentarlo.' };
+      }
+      const data = await response.json().catch(() => null);
+      if (!response.ok || !data?.success) {
+        return { success: false, error: data?.error || `Error en el servidor (${response.status})` };
+      }
+      const revokedAt = typeof data.revokedAt === 'string' && Number.isFinite(Date.parse(data.revokedAt))
+        ? data.revokedAt
+        : new Date().toISOString();
+      const revokedById = typeof data.revokedById === 'string' ? data.revokedById : session.currentUser.id;
+      const revokedByName = typeof data.revokedByName === 'string' ? data.revokedByName : session.currentUser.name;
+
+      // Actualiza el registro en caché local (conservando el historial de auditoría como revocado) y limpia cualquier enlace activo en caché.
+      const latest = this.readRecords(context.key);
+      const index = latest.findIndex((entry) => entry.id === id && this.recordBelongsTo(entry, context));
+      if (index >= 0) {
+        latest[index] = { ...latest[index], revokedAt, revokedById, ...(revokedByName ? { revokedByName } : {}) };
+        this.writeRecords(context, latest);
+      }
+      this.clearLastShareIfMatches(context, id, existing?.projectId);
+      this.notifyLinkRevoked(id);
+      this.notifyHistoryUpdated();
+
+      return {
+        success: true,
+        id,
+        revoked: true,
+        alreadyRevoked: Boolean(data.alreadyRevoked),
+        revokedAt,
+      };
+    } catch (err: any) {
+      return {
+        success: false,
+        error: networkErrorMessage(err, 'No se pudo revocar el enlace en el servidor. Verifica tu conexión.'),
+      };
+    }
+  }
+
   public static getLastSharedInfo(projectId: string): {
     id: string; shareUrl: string; expiresAt: string; validityDays: number; savedAt: string;
   } | null {
@@ -387,9 +521,13 @@ export class ShareProposalService {
     if (!context) return null;
     try {
       const parsed = JSON.parse(localStorage.getItem(this.lastShareKey(context, projectId)) || 'null');
-      if (parsed && this.recordBelongsTo(parsed, context) && new Date(parsed.expiresAt) > new Date()) return parsed;
+      if (parsed && this.recordBelongsTo(parsed, context) && new Date(parsed.expiresAt) > new Date()) {
+        const storedRecord = this.readRecords(context.key).find((entry) => entry.id === parsed.id && this.recordBelongsTo(entry, context));
+        if (!this.isRecordRevoked(parsed) && !this.isRecordRevoked(storedRecord)) return parsed;
+        localStorage.removeItem(this.lastShareKey(context, projectId));
+      }
       // Explicitly scoped migrated history can replace an old single-project cache.
-      const record = this.getSharedHistory().find((entry) => entry.projectId === projectId && new Date(entry.expiresAt) > new Date());
+      const record = this.getSharedHistory().find((entry) => entry.projectId === projectId && !this.isRecordRevoked(entry) && new Date(entry.expiresAt) > new Date());
       return record ? { ...record, savedAt: record.createdAt } : null;
     } catch { return null; }
   }
@@ -462,6 +600,10 @@ export class ShareProposalService {
             const scoped = { ...record,serverUrl:context.serverUrl,organizationId:context.organizationId,workerUrl:base,shareUrl:`${base}/p/${record.id}` } as SharedProposalRecord;
             const old = this.readScopedRecords(context).find(r => r.id === record.id);
             const confirmed = old ? { ...old, ...scoped } : scoped;
+            if (this.isRecordRevoked(confirmed)) {
+              this.clearLastShareIfMatches(context, record.id, confirmed.projectId);
+              this.notifyLinkRevoked(record.id);
+            }
             if (JSON.stringify(old) !== JSON.stringify(confirmed)) {
               const records = this.readScopedRecords(context);
               const index = records.findIndex(r => r.id === record.id);
@@ -585,12 +727,12 @@ export class ShareProposalService {
     const context = this.historyContext();
     if (!context) return 0;
     const history = this.getSharedHistory();
-    const active = history.filter((record) => new Date(record.expiresAt) > new Date());
-    if (!this.writeRecords(context, active)) return 0;
-    this.hideRecords(context, history.filter(record => !active.includes(record)).map(record => record.id));
-    for (const record of history.filter((record) => !active.includes(record))) localStorage.removeItem(this.lastShareKey(context, record.projectId));
+    const kept = history.filter((record) => this.isRecordRevoked(record) || new Date(record.expiresAt) > new Date());
+    if (!this.writeRecords(context, kept)) return 0;
+    this.hideRecords(context, history.filter(record => !kept.includes(record)).map(record => record.id));
+    for (const record of history.filter((record) => !kept.includes(record))) this.clearLastShareIfMatches(context, record.id, record.projectId);
     this.notifyHistoryUpdated();
-    return history.length - active.length;
+    return history.length - kept.length;
   }
 
   public static clearAllSharedRecords(): void {
@@ -605,7 +747,20 @@ export class ShareProposalService {
   /**
    * Calcula el tiempo restante de actividad de un enlace y su porcentaje de vida útil.
    */
-  public static getRemainingTime(createdAt: string, expiresAt: string): RemainingTimeInfo {
+  public static getRemainingTime(createdAt: string, expiresAt: string, revokedAt?: string): RemainingTimeInfo {
+    if (revokedAt && Number.isFinite(Date.parse(revokedAt))) {
+      return {
+        isExpired: true,
+        isRevoked: true,
+        days: 0,
+        hours: 0,
+        minutes: 0,
+        formattedText: 'Revocado',
+        percentRemaining: 0,
+        color: 'rose',
+        badgeText: 'Revocado',
+      };
+    }
     const now = new Date().getTime();
     const exp = new Date(expiresAt).getTime();
     const created = new Date(createdAt).getTime();

@@ -90,7 +90,7 @@ export function ProposalHistory({ project }: { project: ProjectSimulation }) {
             <p>Sin diferencias de contenido.</p>
           ) : (
             <div className="summary-table-scroll">
-              <table>
+              <table className="summary-stack-table">
                 <thead>
                   <tr>
                     <th>Campo</th>
@@ -104,8 +104,8 @@ export function ProposalHistory({ project }: { project: ProjectSimulation }) {
                       <td>
                         {diff.section} · {diff.field}
                       </td>
-                      <td>{diff.formattedOld}</td>
-                      <td>{diff.formattedNew}</td>
+                      <td data-label="Versión guardada">{diff.formattedOld}</td>
+                      <td data-label="Actual">{diff.formattedNew}</td>
                     </tr>
                   ))}
                 </tbody>

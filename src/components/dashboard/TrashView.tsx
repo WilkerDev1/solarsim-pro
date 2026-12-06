@@ -2,6 +2,8 @@ import React, { useState, useMemo } from 'react';
 import { useSimulationStore } from '../../store/useSimulationStore';
 import { useShallow } from 'zustand/react/shallow';
 import { TrashProjectCard } from './TrashProjectCard';
+import { useShellMode } from '../../features/shell/useShellMode';
+import { confirmAction } from '../common/confirmAction';
 import {
   Trash2,
   Search,
@@ -19,6 +21,7 @@ export const TrashView: React.FC = () => {
     setIsTrashActive,
   } = useSimulationStore(useShallow((s) => ({ projects: s.projects, emptyTrash: s.emptyTrash, setIsTrashActive: s.setIsTrashActive })));
 
+  const mobile = useShellMode() === 'mobile';
   const [searchQuery, setSearchQuery] = useState('');
   const [showConfirmEmpty, setShowConfirmEmpty] = useState(false);
 
@@ -45,6 +48,71 @@ export const TrashView: React.FC = () => {
     emptyTrash();
     setShowConfirmEmpty(false);
   };
+  // Móvil: la confirmación es el diálogo común (role="dialog", aria-modal, Escape, acciones de 44 px).
+  const requestEmptyTrashMobile = async () => {
+    const count = trashedProjects.length;
+    if (await confirmAction({
+      title: '¿Vaciar la papelera?',
+      message: `Se eliminarán de forma definitiva ${count} propuesta${count === 1 ? '' : 's'}. Esta acción no se puede deshacer.`,
+      confirmLabel: 'Vaciar definitivamente',
+      tone: 'danger',
+    })) emptyTrash();
+  };
+
+  if (mobile) {
+    return (
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-[var(--ms-bg)] text-[var(--ms-text)]" data-trash-view="mobile">
+        {/* Cabecera compacta: título, contador y «Vaciar» (la navegación es la barra superior y el cajón). */}
+        <header className="flex shrink-0 flex-col gap-3 border-b border-[var(--ms-border)] bg-[var(--ms-surface)] px-4 py-3">
+          <div className="flex items-center gap-3">
+            <h1 className="min-w-0 flex-1 truncate text-lg font-bold tracking-tight">Papelera</h1>
+            <span className="shrink-0 rounded-full bg-[var(--ms-raised)] px-2.5 py-0.5 font-mono text-xs font-bold text-[var(--ms-muted)]" aria-label={`${trashedProjects.length} ${trashedProjects.length === 1 ? 'propuesta' : 'propuestas'}`}>
+              {trashedProjects.length}
+            </span>
+            <button
+              type="button"
+              disabled={trashedProjects.length === 0}
+              onClick={() => void requestEmptyTrashMobile()}
+              className="inline-flex min-h-[44px] shrink-0 items-center gap-2 rounded-xl border border-[var(--ms-border)] px-4 text-sm font-semibold text-[var(--ms-danger)] disabled:opacity-50"
+            >
+              <Trash2 className="h-4 w-4" aria-hidden="true" />
+              Vaciar
+            </button>
+          </div>
+          <label className="relative block">
+            <span className="sr-only">Buscar en la papelera</span>
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--ms-muted)]" aria-hidden="true" />
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Buscar por cliente, código o provincia"
+              className="min-h-[44px] w-full rounded-xl border border-[var(--ms-control-border)] bg-[var(--ms-surface)] pl-10 pr-4 text-[var(--ms-text)] placeholder:text-[var(--ms-muted)]"
+            />
+          </label>
+        </header>
+        <main className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-[calc(24px+env(safe-area-inset-bottom))] pt-4">
+          {filteredProjects.length === 0 ? (
+            <div className="flex flex-col items-center justify-center gap-3 py-16 text-center">
+              <Trash2 className="h-10 w-10 text-[var(--ms-muted)]" aria-hidden="true" />
+              <h2 className="text-base font-bold">{searchQuery ? 'No se encontraron resultados' : 'La papelera está vacía'}</h2>
+              {searchQuery && (
+                <button type="button" onClick={() => setSearchQuery('')} className="min-h-[44px] rounded-xl border border-[var(--ms-border)] px-4 text-sm font-semibold">
+                  Limpiar búsqueda
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-3">
+              {filteredProjects.map((proj) => (
+                <TrashProjectCard key={proj.id} project={proj} />
+              ))}
+            </div>
+          )}
+        </main>
+      </div>
+    );
+  }
 
   return (
     <div className="flex-1 flex flex-col h-full bg-[#f8fafc] dark:bg-[#0f1218] overflow-hidden select-none">

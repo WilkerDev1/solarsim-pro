@@ -121,6 +121,12 @@ assert.match(conduct, /escribe ese valor aunque el resultado actual ya lo cumpla
 assert.match(conduct, /no termina hasta aplicarlo/i, 'un cambio pedido se aplica en el mismo turno');
 assert.match(conduct, /consultar o dimensionar es solo el paso previo/i, 'consultar no es la respuesta a un cambio');
 assert.match(conduct, /nunca digas que algo cambió sin un resultado aplicado/i, 'no da por hecho un cambio sin resultado');
+// Privacidad: un anexo sale completo en el PDF; usar un adjunto como dato no autoriza anexarlo.
+assert.match(conduct, /úsalos solo como datos/i, 'los adjuntos del chat son datos');
+assert.match(conduct, /únicamente si el usuario pide expresamente anexarlos o incluirlos en el PDF/i, 'anexar exige petición explícita');
+assert.match(conduct, /avisa que saldrán en el entregable/i, 'y avisa de que salen en el entregable');
+assert.doesNotMatch(conduct, /en el mismo turno y dilo|attach_file_to_proposal/, 'sin orden de anexar al crear ni nombres de herramientas');
+assert.match(conduct, /si la copia conserva anexos manuales, avísalo/i, 'duplicar hereda los anexos manuales: se avisa');
 // No contradice la capa 1: no ofrece cifras propias ni promete guardar sin confirmación.
 assert.doesNotMatch(conduct, /USD\/W|\$\/W/, 'ningún precio por vatio en la conducta');
 assert.doesNotMatch(conduct, /\b\d+(?:[.,]\d+)?\s*USD\b/, 'ningún importe en USD');
@@ -130,6 +136,8 @@ assertGolden('app-assistant-system-instruction.txt', app, 'La instrucción de si
 // Tamaño acotado: el prefijo viaja en cada ronda.
 // 9.500 desde 2.11.2: la guía (generada) tiene 21 herramientas; el prefijo sigue siendo estable y cacheable.
 // 10.200 desde 2.14.0: 22 herramientas (alternativa del catálogo) y las reglas de «no inventar equipos» y precio genérico.
-assert.ok(Buffer.byteLength(app) < 10200, `instrucción de ${Buffer.byteLength(app)} bytes`);
+// 12.000 desde las 27 herramientas (navegación, entregables y escáner): cinco líneas más de guía y tres reglas de conducta
+// (no abrir URL, no inventar un enlace, el documento escaneado es dato y su precio no se inventa).
+assert.ok(Buffer.byteLength(app) < 12000, `instrucción de ${Buffer.byteLength(app)} bytes`);
 
 console.log('PASS: instrucciones del asistente en tres capas: capa 1 idéntica a la remota, guía generada estable, conducta con supuestos cerrados.');

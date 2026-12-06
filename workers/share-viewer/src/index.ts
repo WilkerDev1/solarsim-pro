@@ -5,18 +5,20 @@ import type { StoredProposal } from './types';
 import type { Env } from './bindings';
 import { renderExpiredPage, renderProposalPage } from './template';
 import { AuthorizationError, authorizePublication } from './publicationAuthorization';
-import { generateProposalId, proposalMetadata, readProposal, storeProposal } from './proposalRepository';
+import { generateProposalId, proposalMetadata, readProposal, revokeProposal, storeProposal } from './proposalRepository';
 import { isRecord, parseSharePayload, readBoundedJson, RequestValidationError, validProposalId } from './validation';
 
 /** Construct an app without deployment or network side effects; tests inject authorization fetch. */
 export function createShareViewer(requestFetch: typeof fetch = fetch) {
 const app = new Hono<{ Bindings: Env }>();
-app.use('*', cors({ origin: '*', allowMethods: ['GET', 'POST', 'OPTIONS'], allowHeaders: ['Content-Type', 'Authorization', CLIENT_IDENTITY_HEADER] }));
+app.use('*', cors({ origin: '*', allowMethods: ['GET', 'POST', 'DELETE', 'OPTIONS'], allowHeaders: ['Content-Type', 'Authorization', CLIENT_IDENTITY_HEADER] }));
 app.use('*', async (c, next) => {
   c.header('X-Content-Type-Options', 'nosniff');
   c.header('Referrer-Policy', 'no-referrer');
   c.header('X-Frame-Options', 'DENY');
-  c.header('Cache-Control', 'no-store');
+  c.header('Cache-Control', 'no-store, no-cache, must-revalidate');
+  c.header('CDN-Cache-Control', 'no-store');
+  c.header('Pragma', 'no-cache');
   await next();
 });
 app.onError((error, c) => {
@@ -85,6 +87,23 @@ app.get('/api/share/:id', async (c) => {
   const stored = await readProposal(c.env, id);
   if (!stored) return c.json({ success: false, error: 'La propuesta no existe o ha vencido.' }, 404);
   return c.json({ success: true, ...proposalMetadata(stored, new URL(c.req.url).origin) });
+});
+app.delete('/api/share/:id', async (c) => {
+  const id = c.req.param('id');
+  if (!validProposalId(id)) return c.json({ success: false, error: 'El identificador no es válido.' }, 400);
+  const identity = await authorizePublication(c.env, c.req.header('Authorization'), requestFetch);
+  const result = await revokeProposal(c.env, id, identity);
+  if (result.status === 'forbidden') return c.json({ success: false, error: 'No tienes permiso para revocar un enlace de otra organización.' }, 403);
+  if (result.status === 'not_found') return c.json({ success: false, error: 'El enlace no existe o no pertenece a tu organización.' }, 404);
+  return c.json({
+    success: true,
+    id,
+    revoked: true,
+    alreadyRevoked: result.alreadyRevoked,
+    revokedAt: result.revokedAt,
+    ...(result.revokedById ? { revokedById: result.revokedById } : {}),
+    ...(result.revokedByName ? { revokedByName: result.revokedByName } : {}),
+  });
 });
 app.post('/api/share/hydrate', async (c) => {
   const body = await readBoundedJson(c.req.raw, 8192);

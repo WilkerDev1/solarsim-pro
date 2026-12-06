@@ -159,3 +159,48 @@ export function isPriceCatalogPlanApplied(
     plan.creates.every((entry) => hasOffer(entry.id, entry.supplierPrices![0]))
   );
 }
+
+/** Clave de identidad de una fila escaneada: tipo + marca (si no está ya en el modelo) + modelo normalizado. */
+export function scannedItemKey(item: Pick<ExtractedPriceCatalogItem, 'equipmentType' | 'extractedModelName' | 'brand'>): string {
+  const brand = (item.brand ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const model = item.extractedModelName
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+    .replace(/\b(panel(es)?|modulos?|inversor(es)?|baterias?)\b/g, ' ')
+    .replace(/[^a-z0-9]/g, '');
+  const identity = brand && !model.includes(brand) ? `${brand}${model}` : model;
+  return `${item.equipmentType}:${identity}`;
+}
+
+/**
+ * Consolida las repeticiones SIN precio de una lista escaneada (p. ej. el mismo inversor «CONSULTAR» en la página 1 y en un
+ * anexo): queda UNA fila por equipo, con la evidencia de todas sus páginas (`sourcePages`). Una repetición sin precio de un
+ * equipo que sí trae precio en otra fila se suma a esa fila como evidencia (nunca le da ni le quita precio). Las filas con
+ * precio nunca se fusionan entre sí (dos precios distintos del mismo modelo se revisan por separado, como siempre). Pura y
+ * estable: conserva el orden de la primera aparición.
+ */
+export function consolidateUnpricedDuplicates(items: readonly ExtractedPriceCatalogItem[]): ExtractedPriceCatalogItem[] {
+  const pricedByKey = new Map<string, number>();
+  items.forEach((item, index) => { if (!item.priceMissing && !pricedByKey.has(scannedItemKey(item))) pricedByKey.set(scannedItemKey(item), index); });
+  const out: ExtractedPriceCatalogItem[] = [];
+  const outIndex = new Map<number, number>(); // índice de entrada → índice de salida (filas con precio)
+  const unpricedByKey = new Map<string, number>(); // clave → índice de salida de la fila sin precio conservada
+  const pending: { target: () => number | undefined; page?: number }[] = [];
+  items.forEach((item, index) => {
+    const key = scannedItemKey(item);
+    if (!item.priceMissing) { outIndex.set(index, out.length); out.push({ ...item }); return; }
+    const priced = pricedByKey.get(key);
+    if (priced !== undefined) { pending.push({ target: () => outIndex.get(priced), page: item.sourcePage }); return; }
+    const kept = unpricedByKey.get(key);
+    if (kept !== undefined) { pending.push({ target: () => kept, page: item.sourcePage }); return; }
+    unpricedByKey.set(key, out.length);
+    out.push({ ...item });
+  });
+  for (const { target, page } of pending) {
+    const at = target();
+    if (at === undefined || page === undefined) continue;
+    const row = out[at];
+    const pages = [...new Set([...(row.sourcePages ?? (row.sourcePage !== undefined ? [row.sourcePage] : [])), page])].sort((a, b) => a - b);
+    out[at] = { ...row, sourcePage: row.sourcePage ?? pages[0], ...(pages.length > 1 ? { sourcePages: pages } : {}) };
+  }
+  return out;
+}

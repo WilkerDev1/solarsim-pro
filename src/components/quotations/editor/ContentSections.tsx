@@ -17,6 +17,7 @@ import { catalogQuotationLine, type CatalogLineContext } from '../../../features
 import { ClientPicker } from '../../clients/ClientPicker';
 import { CURRENCY_NAMES, CurrencyFlag } from '../common/CurrencyFlag';
 import { InfoTip } from '../../simulator/params/ui/InfoTip';
+import { useShellMode } from '../../../features/shell/useShellMode';
 import { NumberField, TextField } from './fields';
 import { CatalogPicker } from './CatalogPicker';
 
@@ -323,6 +324,10 @@ const LineRow: React.FC<{
   const act = (update: (c: QuotationContent) => QuotationContent) => setActionError(edit(update));
   const position = index + 1;
   const detail = line.kind === 'detail';
+  // Shell móvil: tarjeta apilada (descripción arriba; Cantidad, Precio y Total debajo con su rótulo visible) y el ITBIS
+  // pasa a «⋯» junto a unidad, descuento y acciones. El escritorio conserva la fila con cabecera de tabla.
+  const mobile = useShellMode() === 'mobile';
+  const taxBox = <input type="checkbox" aria-label={`ITBIS de la línea ${position}`} checked={line.taxable} disabled={readOnly} onChange={(e) => setActionError(change({ taxable: e.target.checked }))} />;
   return (
     <li className={`qe-line${detail ? ' qe-line-detail' : ''}`} aria-label={`${detail ? 'Línea descriptiva' : 'Ítem'} ${position}`}>
       <div className="qe-line-main">
@@ -341,15 +346,13 @@ const LineRow: React.FC<{
             onCommit={(description) => change({ description })}
           />
         </div>
-        <NumberField label={`Cantidad de la línea ${position}`} hideLabel value={line.quantity} readOnly={readOnly} format={formatQuantity} emptyWhenZero={detail} placeholder={detail ? '—' : undefined} onCommit={(quantity) => change({ quantity })} />
+        <NumberField className="qe-line-qty" label={mobile ? 'Cantidad' : `Cantidad de la línea ${position}`} hideLabel={!mobile} value={line.quantity} readOnly={readOnly} format={formatQuantity} emptyWhenZero={detail} placeholder={detail ? '—' : undefined} onCommit={(quantity) => change({ quantity })} />
         {detail ? (
           <span className="qe-line-nosum">No suma al total</span>
         ) : (
           <>
-            <NumberField label={`Precio unitario de la línea ${position}`} hideLabel value={line.unitPriceCents} readOnly={readOnly} format={money} toValue={toCents} onCommit={(unitPriceCents) => change({ unitPriceCents })} />
-            <div className="qe-line-tax">
-              <input type="checkbox" aria-label={`ITBIS de la línea ${position}`} checked={line.taxable} disabled={readOnly} onChange={(e) => setActionError(change({ taxable: e.target.checked }))} />
-            </div>
+            <NumberField className="qe-line-price" label={mobile ? 'Precio unitario' : `Precio unitario de la línea ${position}`} hideLabel={!mobile} value={line.unitPriceCents} readOnly={readOnly} format={money} toValue={toCents} onCommit={(unitPriceCents) => change({ unitPriceCents })} />
+            {!mobile && <div className="qe-line-tax">{taxBox}</div>}
             <output className="qe-line-total" aria-label={`Total de la línea ${position}`}>{money(netCents)}</output>
           </>
         )}
@@ -362,6 +365,7 @@ const LineRow: React.FC<{
       {!readOnly && (
         <div className="qe-line-extra" id={`qe-extra-${line.id}`} hidden={!open}>
           <TextField className="qe-inline-field" label="Unidad" value={line.unit} readOnly={readOnly} maxLength={QUOTATION_LIMITS.unit} placeholder="UD" onCommit={(unit) => change({ unit })} />
+          {mobile && !detail && <label className="qe-line-tax-toggle">{taxBox}<span aria-hidden="true">ITBIS</span></label>}
           {!detail && <NumberField className="qe-inline-field" label="Descuento" suffix="%" value={line.discountPct} readOnly={readOnly} format={formatQuantity} onCommit={(discountPct) => change({ discountPct })} />}
           <div className="qe-line-actions">
             <button type="button" className="qe-icon-btn" aria-label={`Subir línea ${position}`} title="Subir" disabled={index === 0} onClick={() => act((c) => moveLine(c, line.id, -1))}><ArrowUp className="h-4 w-4" aria-hidden="true" /></button>

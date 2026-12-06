@@ -55,18 +55,24 @@ doc.addPage([200, 200]);
 doc.addPage([200, 200]);
 const pdf = registerChatFile('factura.pdf', (await doc.save()).buffer as ArrayBuffer);
 let r = await executeAssistantToolset({ name: 'attach_file_to_proposal', args: { proposalId: p.id, fileId: pdf.id, title: 'Factura del cliente' } }, ctx(1));
-assert.equal(r.status, 'applied', `un PDF del chat se anexa al momento (${r.status} ${r.error?.message ?? ''})`);
-// Una imagen (factura fotografiada, ficha en PNG) se anexa como una página PDF.
+assert.equal(r.status, 'pending_confirmation', `un PDF del chat espera confirmación (${r.status} ${r.error?.message ?? ''})`);
+assert.ok(r.actionId);
+const confirmedPdf = useSimulationStore.getState().confirmAgentAction(r.actionId!);
+assert.equal(confirmedPdf.success, true, confirmedPdf.error);
+// Una imagen (factura fotografiada, ficha en PNG) se anexa como una página PDF tras confirmar.
 const png = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg=='), (c) => c.charCodeAt(0));
 const image = registerChatFile('ficha.png', png.buffer as ArrayBuffer);
 r = await executeAssistantToolset({ name: 'attach_file_to_proposal', args: { proposalId: p.id, fileId: image.id } }, ctx(2));
-assert.equal(r.status, 'applied', `una imagen del chat se anexa como PDF (${r.status} ${r.error?.message ?? ''})`);
+assert.equal(r.status, 'pending_confirmation', `una imagen del chat espera confirmación (${r.status} ${r.error?.message ?? ''})`);
+assert.ok(r.actionId);
+const confirmedImg = useSimulationStore.getState().confirmAgentAction(r.actionId!);
+assert.equal(confirmedImg.success, true, confirmedImg.error);
 const attached = useSimulationStore.getState().projects.find((x) => x.id === p.id)!.customization?.attachedPdfs ?? [];
 assert.deepEqual(attached.map((a) => [a.title, a.pageCount]), [['Factura del cliente', 2], ['ficha', 1]]);
 assert.ok(attached.every((a) => a.fileName.endsWith('.pdf')), 'la imagen queda guardada como PDF');
-assert.ok(r.activityId, 'con deshacer');
+assert.ok(confirmedImg.activityId, 'con deshacer');
 
 // ── 4. Conducta ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
-assert.match(appAssistantConductLayer(), /anéxal[ao]s? a la propuesta/i, 'anexa la factura y las fichas que adjuntan al crear o actualizar');
+assert.match(appAssistantConductLayer(), /anéxal[ao]s? a la propuesta únicamente si el usuario pide expresamente/i, 'solo anexa adjuntos del chat cuando el usuario lo pide expresamente');
 
 console.log('PASS: pegar archivos desde el portapapeles y anexar a la propuesta lo adjuntado en el chat.');

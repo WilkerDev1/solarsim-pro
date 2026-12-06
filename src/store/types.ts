@@ -84,8 +84,8 @@ export interface DefaultSimulationSettings {
  * `quotation-editor` pasa a `quotations-hub`.
  */
 export type AppView = 'dashboard' | 'simulator' | 'pdf-preview' | 'project-hub' | 'companies-hub' | 'clients-hub' | 'quotations-hub' | 'quotation-editor' | 'quotation-library';
-/** Pestañas del modal de Ajustes. `agents` agrupa permisos, actividad y conexión MCP. */
-export type SettingsTab = 'sync' | 'account' | 'share' | 'ai' | 'equipment' | 'cloudflare' | 'features' | 'agents';
+/** Pestañas del modal de Ajustes. `agents` agrupa permisos, actividad y conexión MCP. `home` es el índice de Ajustes en el móvil (en escritorio, Cuenta). */
+export type SettingsTab = 'home' | 'sync' | 'account' | 'share' | 'ai' | 'equipment' | 'cloudflare' | 'features' | 'agents';
 
 export interface CommitProjectEditsOptions extends ApplyProjectEditsOptions {
   source: ProjectEditSource;
@@ -323,6 +323,9 @@ export interface UISlice {
   /** Marca de la migración del encendido: 0 = no ha corrido en esta instalación. */
   appAssistantDefaultsVersion: number;
   setAppAssistantEnabled: (enabled: boolean) => void;
+  /** Shell móvil (web con menos de 1024 px): la conversación o la vista activa. No se persiste. */
+  mobileSurface: import('../features/shell/shellMode').MobileSurface;
+  setMobileSurface: (surface: import('../features/shell/shellMode').MobileSurface) => void;
   isNewProjectModalOpen: boolean;
   isUpdateModalOpen: boolean;
   isAIDatasheetModalOpen: boolean;

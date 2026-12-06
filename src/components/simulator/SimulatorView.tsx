@@ -17,6 +17,19 @@ import { FinancialReturnTab } from './tabs/FinancialReturnTab';
 import { IncompleteNotice, ResultsPending } from './ProposalStatusHints';
 import { proposalResults } from '../../domain/proposalCompleteness';
 import { confirmAction } from '../common/confirmAction';
+import { useShellMode } from '../../features/shell/useShellMode';
+import './mobileViews.css';
+
+type MainTab = 'energia' | 'cotizacion' | 'retorno';
+type MobilePane = 'parametros' | MainTab;
+
+/** Selector segmentado del shell móvil: una vista a la vez, cada una con un único scroll vertical. */
+const MOBILE_PANES: ReadonlyArray<{ key: MobilePane; label: string }> = [
+  { key: 'parametros', label: 'Parámetros' },
+  { key: 'energia', label: 'Energía' },
+  { key: 'cotizacion', label: 'Cotización' },
+  { key: 'retorno', label: 'Retorno' },
+];
 
 export const SimulatorView: React.FC = () => {
   const {
@@ -54,9 +67,18 @@ export const SimulatorView: React.FC = () => {
   const dock = useMemo(() => createDockWriters((edits) => commitProjectEdits(projectId, edits, DOCK_COMMIT_OPTIONS)), [commitProjectEdits, projectId]);
 
   // Navigation tab for the right content area
-  const [activeMainTab, setActiveMainTab] = useState<'energia' | 'cotizacion' | 'retorno'>('energia');
+  const [activeMainTab, setActiveMainTab] = useState<MainTab>('energia');
+  // Shell móvil: «Parámetros» o una de las tres pestañas de resultados, nunca dos paneles con scroll a la vez.
+  const mobile = useShellMode() === 'mobile';
+  const [mobileParamsOpen, setMobileParamsOpen] = useState(true);
+  const mobilePane: MobilePane = mobileParamsOpen ? 'parametros' : activeMainTab;
+  const selectMobilePane = (pane: MobilePane) => {
+    if (pane === 'parametros') { setMobileParamsOpen(true); return; }
+    setActiveMainTab(pane);
+    setMobileParamsOpen(false);
+  };
   // F5a: «Cambió aquí» en la pestaña de Energía cuando el asistente cambió el consumo y no se está viendo (sin cambiar de pestaña).
-  const tabHints = useTabHighlight(projectId, activeMainTab);
+  const tabHints = useTabHighlight(projectId, mobile && mobileParamsOpen ? 'parametros' : activeMainTab);
 
   // Currency view state for confidential cost matrix ('ALL' dual | 'USD' | 'DOP')
   const [costTableCurrency, setCostTableCurrency] = useState<'ALL' | 'USD' | 'DOP'>('ALL');
@@ -152,89 +174,177 @@ export const SimulatorView: React.FC = () => {
     }
   };
 
+  // Avisos de papelera y de solo lectura (los mismos en escritorio y en móvil).
+  const statusBanners = project.isDeleted || (syncSettings.authToken && isReaderRole(syncSettings.currentUser?.role)) ? (
+    <>
+      {/* Banner de Advertencia: Proyecto en Papelera (Modo Solo Lectura) */}
+      {project.isDeleted && (
+        <div className="bg-rose-900/95 border-b border-rose-700 text-white px-6 py-2.5 text-xs font-semibold flex flex-col sm:flex-row sm:items-center justify-between gap-3 shrink-0 shadow-sm z-30">
+          <div className="flex items-center gap-2.5">
+            <span className="p-1 rounded-md bg-rose-800 text-rose-200">
+              <Trash2 className="w-4 h-4" />
+            </span>
+            <span>
+              <strong>Propuesta en Papelera (Modo Solo Lectura)</strong> — Esta propuesta fue eliminada
+              {project.deletedAt ? ` el ${new Date(project.deletedAt).toLocaleDateString('es-DO')}` : ''}
+              {project.deletedBy ? ` por ${project.deletedBy}` : ''}. No se pueden aplicar modificaciones.
+            </span>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => restoreProject(project.id)}
+              className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold flex items-center gap-1.5 transition-all shadow-xs cursor-pointer active:scale-95"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Restaurar</span>
+            </button>
+            <button
+              type="button"
+              onClick={async () => {
+                if (await confirmAction({ title: 'Eliminar definitivamente', message: `¿Eliminar DEFINITIVAMENTE la propuesta "${project.client?.name}"?\n\nEsta acción NO se puede deshacer.`, confirmLabel: 'Eliminar definitivo', tone: 'danger' })) {
+                  hardDeleteProject(project.id);
+                  setActiveView('dashboard');
+                }
+              }}
+              className="px-3 py-1.5 rounded-lg bg-rose-800 hover:bg-rose-700 text-white font-bold flex items-center gap-1.5 transition-all shadow-xs cursor-pointer active:scale-95"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>Eliminar Definitivo</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setActiveView('dashboard');
+                setIsTrashActive(true);
+              }}
+              className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white transition-colors cursor-pointer"
+              title="Volver a la Papelera"
+            >
+              <ArrowLeft className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Lector / Viewer Role Notice Banner */}
+      {syncSettings.authToken && isReaderRole(syncSettings.currentUser?.role) && !project.isDeleted && (
+        <div className="bg-blue-900 text-blue-100 px-6 py-2 text-xs font-semibold flex items-center justify-between border-b border-blue-800 shrink-0">
+          <div className="flex items-center gap-2">
+            <Shield className="w-4 h-4 text-blue-300" />
+            <span>Modo Solo Lectura: Has iniciado sesión con rol de <strong>Lector</strong>. Puedes explorar datos y exportar a PDF.</span>
+          </div>
+        </div>
+      )}
+    </>
+  ) : null;
+
+  const sidebarProps = {
+    project,
+    projects,
+    summary,
+    sidebarWidth,
+    isDragging,
+    onMouseDown: handleMouseDown,
+    isFetchingSolar,
+    solarApiStatus,
+    onFetchSolarApi: handleFetchSolarApi,
+    updateClient: project.isDeleted ? () => {} : dock.updateClient,
+    updateSpecs: project.isDeleted ? () => {} : dock.updateSpecs,
+    updateRates: project.isDeleted ? () => {} : dock.updateRates,
+    updateFinancials: project.isDeleted ? () => {} : dock.updateFinancials,
+    updateRatesAndSpecs: project.isDeleted ? () => {} : dock.updateRatesAndSpecs,
+  };
+
+  const paneTabs = mobile ? MOBILE_PANES.map(({ key, label }) => {
+    const hint = key === 'energia' ? tabHints.energia : undefined;
+    return (
+      <button
+        key={key}
+        type="button"
+        role="tab"
+        id={`sim-m-tab-${key}`}
+        aria-selected={mobilePane === key}
+        aria-controls={key === 'parametros' ? 'sim-m-pane-parametros' : 'sim-m-pane-resultados'}
+        aria-label={hint ? `${label}. ${hint}` : undefined}
+        data-assistant-changed={hint ? 'tab' : undefined}
+        onClick={() => selectMobilePane(key)}
+        className="sim-m-segment"
+      >
+        <span>{label}</span>
+        {hint && <span aria-hidden="true" data-assistant-dot className="sim-m-segment-dot" />}
+      </button>
+    );
+  }) : null;
+
+  const tabBody = (
+    <>
+      <IncompleteNotice completeness={completeness} />
+      {activeMainTab === 'energia' && (
+        <EnergyAnalysisTab
+          project={project}
+          summary={summary}
+          completeness={completeness}
+          updateMonthlyConsumption={updateMonthlyConsumption}
+          updateAllMonthlyConsumption={updateAllMonthlyConsumption}
+          setMonthlyConsumption={setMonthlyConsumption}
+          updateSpecs={updateSpecs}
+        />
+      )}
+
+      {activeMainTab === 'cotizacion' && !results.summary && <ResultsPending completeness={completeness} title="Cotización pendiente" />}
+      {activeMainTab === 'cotizacion' && results.summary && (
+        <QuotationEquipmentsTab
+          project={project}
+          summary={results.summary}
+          costTableCurrency={costTableCurrency}
+          setCostTableCurrency={setCostTableCurrency}
+        />
+      )}
+
+      {activeMainTab === 'retorno' && !results.summary && <ResultsPending completeness={completeness} title="Retorno pendiente" />}
+      {activeMainTab === 'retorno' && results.summary && (
+        <FinancialReturnTab
+          project={project}
+          summary={results.summary}
+        />
+      )}
+    </>
+  );
+
+  // Mismo árbol para móvil y escritorio: `ParameterSidebar` queda siempre en la misma posición (slot 2) y no pierde
+  // borradores locales (`CommitNumberField`) al cruzar 1024 px.
   return (
-    <div key={activeProjectId} className="flex-1 flex overflow-hidden min-h-0 bg-slate-100">
-      {/* Barra Lateral Modular de Parámetros */}
-      <ParameterSidebar
-        project={project}
-        projects={projects}
-        summary={summary}
-        sidebarWidth={sidebarWidth}
-        isDragging={isDragging}
-        onMouseDown={handleMouseDown}
-        isFetchingSolar={isFetchingSolar}
-        solarApiStatus={solarApiStatus}
-        onFetchSolarApi={handleFetchSolarApi}
-        updateClient={project.isDeleted ? () => {} : dock.updateClient}
-        updateSpecs={project.isDeleted ? () => {} : dock.updateSpecs}
-        updateRates={project.isDeleted ? () => {} : dock.updateRates}
-        updateFinancials={project.isDeleted ? () => {} : dock.updateFinancials}
-        updateRatesAndSpecs={project.isDeleted ? () => {} : dock.updateRatesAndSpecs}
-      />
+    <div
+      key={activeProjectId}
+      data-simulator-root=""
+      data-sim-mobile={mobile ? '' : undefined}
+      className={mobile ? 'sim-m-root' : 'flex-1 flex overflow-hidden min-h-0 bg-slate-100'}
+    >
+      {mobile && (
+        <div className="sim-m-bar">
+          <div role="tablist" aria-label="Vista del simulador" className="sim-m-segments">{paneTabs}</div>
+        </div>
+      )}
+      {mobile && statusBanners && <div className="sim-m-banners">{statusBanners}</div>}
+
+      {/* Barra Lateral Modular de Parámetros (misma instancia en ambos shells) */}
+      <ParameterSidebar {...sidebarProps} mobile={mobile} hidden={mobile && mobilePane !== 'parametros'} />
 
       {/* Main Content Area */}
-      <main className="flex-1 flex flex-col h-full min-h-0 overflow-hidden bg-slate-100">
-        {/* Banner de Advertencia: Proyecto en Papelera (Modo Solo Lectura) */}
-        {project.isDeleted && (
-          <div className="bg-rose-900/95 border-b border-rose-700 text-white px-6 py-2.5 text-xs font-semibold flex flex-col sm:flex-row sm:items-center justify-between gap-3 shrink-0 shadow-sm z-30">
-            <div className="flex items-center gap-2.5">
-              <span className="p-1 rounded-md bg-rose-800 text-rose-200">
-                <Trash2 className="w-4 h-4" />
-              </span>
-              <span>
-                <strong>Propuesta en Papelera (Modo Solo Lectura)</strong> — Esta propuesta fue eliminada
-                {project.deletedAt ? ` el ${new Date(project.deletedAt).toLocaleDateString('es-DO')}` : ''}
-                {project.deletedBy ? ` por ${project.deletedBy}` : ''}. No se pueden aplicar modificaciones.
-              </span>
-            </div>
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => restoreProject(project.id)}
-                className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold flex items-center gap-1.5 transition-all shadow-xs cursor-pointer active:scale-95"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-                <span>Restaurar</span>
-              </button>
-              <button
-                type="button"
-                onClick={async () => {
-                  if (await confirmAction({ title: 'Eliminar definitivamente', message: `¿Eliminar DEFINITIVAMENTE la propuesta "${project.client?.name}"?\n\nEsta acción NO se puede deshacer.`, confirmLabel: 'Eliminar definitivo', tone: 'danger' })) {
-                    hardDeleteProject(project.id);
-                    setActiveView('dashboard');
-                  }
-                }}
-                className="px-3 py-1.5 rounded-lg bg-rose-800 hover:bg-rose-700 text-white font-bold flex items-center gap-1.5 transition-all shadow-xs cursor-pointer active:scale-95"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-                <span>Eliminar Definitivo</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveView('dashboard');
-                  setIsTrashActive(true);
-                }}
-                className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white transition-colors cursor-pointer"
-                title="Volver a la Papelera"
-              >
-                <ArrowLeft className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
-        )}
+      <main
+        id={mobile ? 'sim-m-pane-resultados' : undefined}
+        role={mobile ? 'tabpanel' : undefined}
+        aria-labelledby={mobile ? `sim-m-tab-${activeMainTab}` : undefined}
+        hidden={mobile && mobilePane === 'parametros'}
+        data-sim-pane={mobile ? 'resultados' : undefined}
+        data-sim-results={mobile ? '' : undefined}
+        className={mobile ? 'sim-m-pane sim-m-results' : 'flex-1 flex flex-col h-full min-h-0 overflow-hidden bg-slate-100'}
+      >
+        {!mobile && statusBanners}
 
-        {/* Lector / Viewer Role Notice Banner */}
-        {syncSettings.authToken && isReaderRole(syncSettings.currentUser?.role) && !project.isDeleted && (
-          <div className="bg-blue-900 text-blue-100 px-6 py-2 text-xs font-semibold flex items-center justify-between border-b border-blue-800 shrink-0">
-            <div className="flex items-center gap-2">
-              <Shield className="w-4 h-4 text-blue-300" />
-              <span>Modo Solo Lectura: Has iniciado sesión con rol de <strong>Lector</strong>. Puedes explorar datos y exportar a PDF.</span>
-            </div>
-          </div>
-        )}
-
-        {/* Top Fixed View Selector Tabs */}
+        {/* Top Fixed View Selector Tabs (solo escritorio) */}
+        {!mobile && (
         <div className="bg-white border-b border-slate-200 px-4 lg:px-6 pt-3 pb-0 shrink-0 z-20 shadow-xs flex justify-between items-center gap-3">
           <div className="flex gap-2.5 lg:gap-8 min-w-0 overflow-x-auto [scrollbar-width:thin]">
             <button
@@ -309,41 +419,22 @@ export const SimulatorView: React.FC = () => {
             </button>
           </div>
         </div>
+        )}
 
         {/* Scrollable Container for Tab Contents */}
-        <div className="flex-1 overflow-y-auto p-6 gap-6 flex flex-col min-h-0">
-          <IncompleteNotice completeness={completeness} />
-          {activeMainTab === 'energia' && (
-            <EnergyAnalysisTab
-              project={project}
-              summary={summary}
-              completeness={completeness}
-              updateMonthlyConsumption={updateMonthlyConsumption}
-              updateAllMonthlyConsumption={updateAllMonthlyConsumption}
-              setMonthlyConsumption={setMonthlyConsumption}
-              updateSpecs={updateSpecs}
-            />
-          )}
-
-          {activeMainTab === 'cotizacion' && !results.summary && <ResultsPending completeness={completeness} title="Cotización pendiente" />}
-          {activeMainTab === 'cotizacion' && results.summary && (
-            <QuotationEquipmentsTab
-              project={project}
-              summary={results.summary}
-              costTableCurrency={costTableCurrency}
-              setCostTableCurrency={setCostTableCurrency}
-            />
-          )}
-
-          {activeMainTab === 'retorno' && !results.summary && <ResultsPending completeness={completeness} title="Retorno pendiente" />}
-          {activeMainTab === 'retorno' && results.summary && (
-            <FinancialReturnTab
-              project={project}
-              summary={results.summary}
-            />
-          )}
-        </div>
+        {mobile ? tabBody : (
+          <div className="flex-1 overflow-y-auto p-6 gap-6 flex flex-col min-h-0">
+            {tabBody}
+          </div>
+        )}
       </main>
+      {/* Deshacer / Rehacer en móvil: píldora flotante solo tras un cambio (se oculta mientras se escribe). */}
+      {mobile && (canUndo || canRedo) && (
+        <div role="group" aria-label="Historial de cambios" className="sim-m-history">
+          <button type="button" onClick={undo} aria-label="Deshacer" disabled={!canUndo} className="sim-m-icon-button"><Undo2 className="w-[18px] h-[18px]" aria-hidden="true" /></button>
+          <button type="button" onClick={redo} aria-label="Rehacer" disabled={!canRedo} className="sim-m-icon-button"><Redo2 className="w-[18px] h-[18px]" aria-hidden="true" /></button>
+        </div>
+      )}
     </div>
   );
 };

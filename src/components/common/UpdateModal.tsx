@@ -19,10 +19,13 @@ import {
   Zap,
 } from 'lucide-react';
 import { UpdateInfo, PlatformInfo } from '../../types';
+import { getElectronBridge } from '../../platform/runtime';
 
 export const UpdateModal: React.FC = () => {
   const { isUpdateModalOpen, closeUpdateModal, updateInfo, setUpdateInfo, sidebarTheme } = useSimulationStore(useShallow((s) => ({ isUpdateModalOpen: s.isUpdateModalOpen, closeUpdateModal: s.closeUpdateModal, updateInfo: s.updateInfo, setUpdateInfo: s.setUpdateInfo, sidebarTheme: s.sidebarTheme })));
   const isDark = sidebarTheme === 'dark';
+  // Solo se monta en Electron (App.tsx); el puente pasa por src/platform/runtime.ts.
+  const electronAPI = getElectronBridge();
 
   const [appVersion, setAppVersion] = useState('1.0.0');
   const [isChecking, setIsChecking] = useState(false);
@@ -36,22 +39,22 @@ export const UpdateModal: React.FC = () => {
 
   useEffect(() => {
     // Get current version and platform if in Electron
-    if (window.electronAPI) {
-      if (typeof window.electronAPI.getAppVersion === 'function') {
-        window.electronAPI.getAppVersion().then((ver) => {
+    if (electronAPI) {
+      if (typeof electronAPI.getAppVersion === 'function') {
+        electronAPI.getAppVersion().then((ver) => {
           if (ver) setAppVersion(ver);
         });
       }
-      if (typeof window.electronAPI.getPlatformInfo === 'function') {
-        window.electronAPI.getPlatformInfo().then((info) => {
+      if (typeof electronAPI.getPlatformInfo === 'function') {
+        electronAPI.getPlatformInfo().then((info) => {
           if (info) setPlatformInfo(info);
         });
       }
     }
 
     // Subscribe to IPC update events
-    if (window.electronAPI && typeof window.electronAPI.onUpdateStatus === 'function') {
-      const unsubscribe = window.electronAPI.onUpdateStatus((info: UpdateInfo) => {
+    if (electronAPI && typeof electronAPI.onUpdateStatus === 'function') {
+      const unsubscribe = electronAPI.onUpdateStatus((info: UpdateInfo) => {
         setUpdateInfo(info);
         setIsChecking(info.state === 'checking');
       });
@@ -71,9 +74,9 @@ export const UpdateModal: React.FC = () => {
     setIsChecking(true);
     setUpdateInfo({ state: 'checking' });
 
-    if (window.electronAPI && typeof window.electronAPI.checkForUpdates === 'function') {
+    if (electronAPI && typeof electronAPI.checkForUpdates === 'function') {
       try {
-        const res = await window.electronAPI.checkForUpdates();
+        const res = await electronAPI.checkForUpdates();
         if (!res.success) {
           setUpdateInfo({
             state: 'error',
@@ -101,10 +104,10 @@ export const UpdateModal: React.FC = () => {
   };
 
   const handleDownload = async () => {
-    if (window.electronAPI && typeof window.electronAPI.downloadUpdate === 'function') {
+    if (electronAPI && typeof electronAPI.downloadUpdate === 'function') {
       setUpdateInfo({ ...updateInfo, state: 'downloading', progressPct: 0 });
       try {
-        const result = await window.electronAPI.downloadUpdate();
+        const result = await electronAPI.downloadUpdate();
         if (result && !result.success) setUpdateInfo({ ...updateInfo, state: 'error', error: result.error || 'No se pudo descargar la actualización.' });
       } catch (error) {
         setUpdateInfo({ ...updateInfo, state: 'error', error: error instanceof Error ? error.message : 'No se pudo descargar la actualización.' });
@@ -113,14 +116,14 @@ export const UpdateModal: React.FC = () => {
   };
 
   const handleInstallLinuxPackage = async (type: 'pacman' | 'deb') => {
-    if (window.electronAPI && typeof window.electronAPI.installLinuxPackage === 'function') {
-      await window.electronAPI.installLinuxPackage(type, targetVer);
+    if (electronAPI && typeof electronAPI.installLinuxPackage === 'function') {
+      await electronAPI.installLinuxPackage(type, targetVer);
     }
   };
 
   const handleInstall = async () => {
-    if (window.electronAPI && typeof window.electronAPI.quitAndInstall === 'function') {
-      await window.electronAPI.quitAndInstall();
+    if (electronAPI && typeof electronAPI.quitAndInstall === 'function') {
+      await electronAPI.quitAndInstall();
     }
   };
 

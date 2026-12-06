@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { CloudRestrictionHint } from '../../features/session/components/CloudRestrictionHint';
-import { Plus, RefreshCw, Search, Users } from 'lucide-react';
+import { ArrowLeft, Plus, RefreshCw, Search, Users } from 'lucide-react';
+import { useShellMode } from '../../features/shell/useShellMode';
 import { canWrite } from '../../../shared/permissions';
 import { CLIENT_KINDS, type ClientKind } from '../../../shared/clients';
 import { useSimulationStore } from '../../store/useSimulationStore';
@@ -33,11 +34,23 @@ function ClientsHub() {
   const counts = useMemo(() => linkedProposalCounts(projects), [projects]);
   const active = clients.find((c) => c.id === activeClientId);
   const online = !!syncSettings.currentUser && !!syncSettings.authToken;
+  // Móvil: dos niveles. La lista ocupa la pantalla; al abrir un cliente (o «Nuevo cliente») se ve solo su detalle, con
+  // «← Clientes» para volver. En escritorio, directorio y detalle conviven como siempre.
+  const mobile = useShellMode() === 'mobile';
+  const mobileLevel = creating || active ? 'detail' : 'list';
+  const backToList = () => { setCreating(false); setActiveClientId(null); };
   return (
-    <div className="clients-hub" data-theme={sidebarTheme}>
+    <div className="clients-hub" data-theme={sidebarTheme} data-mobile-level={mobile ? mobileLevel : undefined}>
       <header>
-        <h1>Clientes</h1>
-        <div style={{ display: 'flex', gap: 12 }}>
+        {mobile && mobileLevel === 'detail' ? (
+          <button type="button" className="cl-back" onClick={backToList}>
+            <ArrowLeft className="h-5 w-5" aria-hidden="true" />
+            Clientes
+          </button>
+        ) : (
+          <h1>Clientes</h1>
+        )}
+        <div className="cl-header-actions" style={{ display: 'flex', gap: 12 }} hidden={mobile && mobileLevel === 'detail'}>
           {online && (
             <button
               type="button"
@@ -106,7 +119,7 @@ function ClientsHub() {
           )}
           {creating ? (
             <div className="cl-content">
-              <div className="cl-identity"><div><h2>Nuevo cliente</h2><p>Solo el nombre es obligatorio. Los datos impresos de cada propuesta se mantienen independientes.</p></div></div>
+              <div className="cl-identity"><div><h2>Nuevo cliente</h2><p className="cl-explainer">Solo el nombre es obligatorio. Los datos impresos de cada propuesta se mantienen independientes.</p></div></div>
               <ClientForm
                 initial={EMPTY_CLIENT}
                 clients={clients}

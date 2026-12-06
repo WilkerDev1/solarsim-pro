@@ -81,7 +81,7 @@ Todas pasan por el control de versión mínima y la sesión como el resto de `/a
 | Precio escrito a mano en la fila de costo unitario de una propuesta, al confirmar | `observation` `proposal` (siempre, decisión del usuario) | Regla 2 |
 | «Mejor proveedor», «Usar precio» de una oferta, elegir un modelo, precio genérico aplicado | ninguno | — |
 | Revisión de borradores de IA, `propose_project_update` de agentes externos | ninguno | — |
-| `edit_proposal` del asistente de la app que escribe a mano el costo unitario de un equipo del catálogo, si el equipo no tiene ofertas de proveedor y el precio no es su genérico vigente (2026-12-03) | `generic` `agent` (añade o actualiza el precio genérico; deshacer el cambio lo anula) | nunca: el usuario dio esa autoridad al asistente; el resultado lo avisa |
+| `edit_proposal` del asistente de la app que escribe a mano el costo unitario de un equipo en una propuesta (la excepción del 2026-12-03 se revocó el 2026-12-05) | ninguno (solo modifica la propuesta; nunca toca el catálogo compartido) | — (cualquier cambio real al catálogo requiere acción explícita de catálogo y confirmación aparte) |
 | Precio genérico fijado a mano (control del modal de ofertas) | `generic` `manual` | — |
 
 **Regla 1 (oferta de proveedor):** tras guardar con éxito, si el precio es > 0 y distinto del genérico vigente, se ofrece en el área de mensajes de esa pantalla (no un diálogo bloqueante): «Oferta guardada · Sin precio genérico → Usar US$ X como genérico» o «Oferta guardada · Genérico US$ A → Cambiar a US$ B». En el editor del equipo, si cambiaron varias ofertas, se ofrece una sola vez (la oferta más baja de las cambiadas). «Sí» crea un registro `generic` con `derived_from_id`.

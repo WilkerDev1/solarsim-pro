@@ -4,6 +4,7 @@ import { getDocumentTextDefinition } from '../../../../shared/documentTexts';
 import { useSimulationStore } from '../../../store/useSimulationStore';
 import { useDocumentEditor } from './DocumentEditorContext';
 import type { EditorCommand } from './RichTextEditor';
+import { useShellMode } from '../../../features/shell/useShellMode';
 
 interface DocumentEditorToolbarProps {
   isEditMode: boolean;
@@ -22,6 +23,8 @@ export const DocumentEditorToolbar: React.FC<DocumentEditorToolbarProps> = ({ is
   const undo = useSimulationStore((s) => s.undo);
   const redo = useSimulationStore((s) => s.redo);
   const [savedKey, setSavedKey] = useState<string | null>(null);
+  // Móvil: una sola fila desplazable con controles de 44 px, sin textos de ayuda que desborden.
+  const mobile = useShellMode() === 'mobile';
 
   const key = editor.activeKey;
   const definition = key ? getDocumentTextDefinition(key) : undefined;
@@ -49,11 +52,12 @@ export const DocumentEditorToolbar: React.FC<DocumentEditorToolbarProps> = ({ is
     action();
   };
 
-  const button = 'h-7 min-w-7 px-1.5 rounded-lg flex items-center justify-center gap-1 text-[11px] font-bold transition-colors disabled:opacity-35 disabled:cursor-not-allowed enabled:hover:bg-slate-100 dark:enabled:hover:bg-white/10 text-slate-700 dark:text-slate-200 cursor-pointer';
+  const button = mobile ? 'pdf-editor-tool' : 'h-7 min-w-7 px-1.5 rounded-lg flex items-center justify-center gap-1 text-[11px] font-bold transition-colors disabled:opacity-35 disabled:cursor-not-allowed enabled:hover:bg-slate-100 dark:enabled:hover:bg-white/10 text-slate-700 dark:text-slate-200 cursor-pointer';
+  const divider = mobile ? 'w-px h-6 shrink-0 bg-slate-200 dark:bg-white/10' : 'w-px h-5 bg-slate-200 dark:bg-white/10 mx-1';
 
   if (readOnlyReason) {
     return (
-      <div data-pdf-chrome className="w-[850px] sticky top-0 z-40 flex items-center gap-2 px-4 py-2 rounded-2xl bg-white/95 dark:bg-[#17171c]/95 border border-slate-200 dark:border-white/10 shadow-md text-xs text-slate-600 dark:text-slate-300">
+      <div data-pdf-chrome className={`${mobile ? 'w-full' : 'w-[850px]'} sticky top-0 z-40 flex items-center gap-2 px-4 py-2 rounded-2xl bg-white/95 dark:bg-[#17171c]/95 border border-slate-200 dark:border-white/10 shadow-md text-xs text-slate-600 dark:text-slate-300`}>
         <Lock className="w-3.5 h-3.5" />
         <span>{readOnlyReason}</span>
       </div>
@@ -65,7 +69,9 @@ export const DocumentEditorToolbar: React.FC<DocumentEditorToolbarProps> = ({ is
       data-pdf-chrome
       role="toolbar"
       aria-label="Editor del documento"
-      className="w-[850px] sticky top-0 z-40 flex items-center gap-1 px-2 py-1.5 rounded-2xl bg-white/95 dark:bg-[#17171c]/95 backdrop-blur border border-slate-200 dark:border-white/10 shadow-md"
+      className={mobile
+        ? 'pdf-editor-toolbar-mobile sticky top-0 z-40 flex items-center gap-1 px-1.5 py-1 rounded-2xl bg-white/95 dark:bg-[#17171c]/95 backdrop-blur border border-slate-200 dark:border-white/10 shadow-md'
+        : 'w-[850px] sticky top-0 z-40 flex items-center gap-1 px-2 py-1.5 rounded-2xl bg-white/95 dark:bg-[#17171c]/95 backdrop-blur border border-slate-200 dark:border-white/10 shadow-md'}
     >
       <button
         type="button"
@@ -75,14 +81,14 @@ export const DocumentEditorToolbar: React.FC<DocumentEditorToolbarProps> = ({ is
           if (isEditMode) editor.editorRef.current?.commit();
           setIsEditMode(!isEditMode);
         }}
-        className={`h-7 px-2.5 rounded-lg flex items-center gap-1.5 text-[11px] font-black cursor-pointer transition-colors ${isEditMode ? 'bg-blue-600 text-white hover:bg-blue-500' : 'bg-slate-100 dark:bg-white/10 text-slate-700 dark:text-slate-200 hover:bg-slate-200'}`}
+        className={`${mobile ? 'h-11 px-3 shrink-0 text-xs' : 'h-7 px-2.5 text-[11px]'} rounded-lg flex items-center gap-1.5 font-black cursor-pointer transition-colors ${isEditMode ? 'bg-blue-600 text-white hover:bg-blue-500' : 'bg-slate-100 dark:bg-white/10 text-slate-700 dark:text-slate-200 hover:bg-slate-200'}`}
         aria-pressed={isEditMode}
         title="Editar los textos directamente en la hoja"
       >
         <PencilLine className="w-3.5 h-3.5" />
         {isEditMode ? 'Editando' : 'Editar textos'}
       </button>
-      <div className="w-px h-5 bg-slate-200 dark:bg-white/10 mx-1" />
+      <div className={divider} />
       <button type="button" className={button} onMouseDown={keep} onClick={() => command('bold')} disabled={!rich} title="Negrita (Ctrl+B)" aria-label="Negrita">
         <Bold className="w-3.5 h-3.5" />
       </button>
@@ -92,22 +98,27 @@ export const DocumentEditorToolbar: React.FC<DocumentEditorToolbarProps> = ({ is
       <button type="button" className={button} onMouseDown={keep} onClick={() => command('list')} disabled={!rich || !definition?.multiline} title="Lista con viñetas" aria-label="Lista con viñetas">
         <List className="w-3.5 h-3.5" />
       </button>
-      <div className="w-px h-5 bg-slate-200 dark:bg-white/10 mx-1" />
-      <button type="button" className={button} onMouseDown={keep} onClick={reset} disabled={!resolved?.isCustomized || definition?.resettable === false} title="Volver al texto predeterminado">
+      <div className={divider} />
+      <button type="button" className={button} onMouseDown={keep} onClick={reset} disabled={!resolved?.isCustomized || definition?.resettable === false} title="Volver al texto predeterminado" aria-label={mobile ? 'Restablecer' : undefined}>
         <RotateCcw className="w-3.5 h-3.5" />
-        <span>Restablecer</span>
+        {!mobile && <span>Restablecer</span>}
       </button>
-      <button type="button" className={button} onMouseDown={keep} onClick={saveToTemplate} disabled={!definition?.templatable} title="Usar este texto en las próximas propuestas de la empresa">
+      <button type="button" className={button} onMouseDown={keep} onClick={saveToTemplate} disabled={!definition?.templatable} title="Usar este texto en las próximas propuestas de la empresa" aria-label={mobile ? (savedKey && savedKey === key ? 'En la plantilla' : 'Guardar en plantilla') : undefined}>
         <BookmarkCheck className="w-3.5 h-3.5" />
-        <span>{savedKey && savedKey === key ? 'En la plantilla' : 'Guardar en plantilla'}</span>
+        {!mobile && <span>{savedKey && savedKey === key ? 'En la plantilla' : 'Guardar en plantilla'}</span>}
       </button>
-      <div className="w-px h-5 bg-slate-200 dark:bg-white/10 mx-1" />
+      <div className={divider} />
       <button type="button" className={button} onMouseDown={keep} onClick={() => history(undo)} disabled={!canUndo} title="Deshacer" aria-label="Deshacer">
         <Undo2 className="w-3.5 h-3.5" />
       </button>
       <button type="button" className={button} onMouseDown={keep} onClick={() => history(redo)} disabled={!canRedo} title="Rehacer" aria-label="Rehacer">
         <Redo2 className="w-3.5 h-3.5" />
       </button>
+      {mobile ? (
+        resolved?.isCustomized && (
+          <span className="shrink-0 px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300 text-[11px] font-bold">Personalizado</span>
+        )
+      ) : (
       <div className="flex-1 min-w-0 flex items-center justify-end gap-2 pr-1 text-[11px] text-slate-500 dark:text-slate-400">
         {definition ? (
           <>
@@ -120,6 +131,7 @@ export const DocumentEditorToolbar: React.FC<DocumentEditorToolbarProps> = ({ is
           <span className="whitespace-nowrap">{isEditMode ? 'Haz clic en un texto de la hoja para editarlo' : 'Vista previa'}</span>
         )}
       </div>
+      )}
     </div>
   );
 };
