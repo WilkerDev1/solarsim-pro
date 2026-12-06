@@ -5,14 +5,15 @@ import { openExternalUrl } from '../../../utils/openExternalUrl';
 import {
   ShareProposalService,
   SharedProposalRecord,
-  DEFAULT_WORKER_URL,
 } from '../../../services/shareProposalService';
 import { useShellMode } from '../../../features/shell/useShellMode';
+import { useCloudAccess } from '../../../features/session/useCloudAccess';
 import { CloudflareHistoryCards } from './CloudflareHistoryCards';
+import { CloudflareWorkerConfigPanel } from './CloudflareWorkerConfigPanel';
 import { ShareQrDialog } from './ShareQrDialog';
+import { RevokeShareLinkDialog } from '../../common/RevokeShareLinkDialog';
 import {
   Globe,
-  Cloud,
   ExternalLink,
   Copy,
   Check,
@@ -20,8 +21,6 @@ import {
   Trash2,
   Clock,
   Sparkles,
-  CheckCircle2,
-  AlertCircle,
   QrCode,
   MessageSquare,
   Calendar,
@@ -29,6 +28,8 @@ import {
   X,
   RefreshCw,
   Eye,
+  EyeOff,
+  Ban,
   Sliders,
   ChevronDown,
   ChevronUp,
@@ -51,12 +52,13 @@ export const CloudflareProposalsSection: React.FC = () => {
   const isDark = sidebarTheme === 'dark';
 
   // Estado de lista de propuestas
+  const writeAccess = useCloudAccess({ write: true });
   const mobile = useShellMode() === 'mobile';
   const [storedHistory, setHistory] = useState<SharedProposalRecord[]>([]);
   const [loadedScope, setLoadedScope] = useState<string | null>(null);
   const history = loadedScope === historyScope ? storedHistory : [];
   const [searchQuery, setSearchQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'expired'>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'expired' | 'revoked'>('all');
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   // Modal de visualización de QR
@@ -75,6 +77,9 @@ export const CloudflareProposalsSection: React.FC = () => {
 
   // Confirmaciones y avisos
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
+  const [revokeTarget, setRevokeTarget] = useState<SharedProposalRecord | null>(null);
+  const [isRevoking, setIsRevoking] = useState(false);
+  const [revokeError, setRevokeError] = useState<string | null>(null);
   const [showClearExpiredConfirm, setShowClearExpiredConfirm] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [isSyncing, setIsSyncing] = useState(false);
@@ -91,6 +96,9 @@ export const CloudflareProposalsSection: React.FC = () => {
     let active = true;
     setSelectedQRRecord(null);
     setDeleteConfirmId(null);
+    setRevokeTarget(null);
+    setIsRevoking(false);
+    setRevokeError(null);
     setShowClearExpiredConfirm(false);
     setCopiedId(null);
     setToastMessage(null);
@@ -198,12 +206,34 @@ export const CloudflareProposalsSection: React.FC = () => {
     handleOpenBrowser(whatsappUrl);
   };
 
-  // Eliminar un registro individual
+  // Ocultar un registro individual (solo local, no revoca el enlace en servidor)
   const handleDeleteRecord = (id: string) => {
     ShareProposalService.deleteSharedRecord(id);
     setDeleteConfirmId(null);
     loadHistory();
-    showToast('Enlace ocultado en este dispositivo. El registro compartido se conserva.');
+    showToast('Enlace ocultado del historial local. El enlace en el servidor no cambió.');
+  };
+
+  // Revocar realmente un enlace en el servidor
+  const handleConfirmRevoke = async () => {
+    if (!revokeTarget) return;
+    const capturedIdentity = requestIdentity;
+    setIsRevoking(true);
+    setRevokeError(null);
+    try {
+      const result = await ShareProposalService.revokeSharedLink(revokeTarget.id, revokeTarget.workerUrl);
+      if (activeIdentity.current !== capturedIdentity) return;
+      if (!result.success) {
+        setRevokeError(result.error || 'No se pudo revocar el enlace en el servidor.');
+        return;
+      }
+      if (selectedQRRecord?.id === revokeTarget.id) setSelectedQRRecord(null);
+      setRevokeTarget(null);
+      loadHistory();
+      showToast(result.alreadyRevoked ? 'El enlace ya estaba revocado en el servidor.' : 'Enlace revocado en el servidor. Ya no es accesible.');
+    } finally {
+      if (activeIdentity.current === capturedIdentity) setIsRevoking(false);
+    }
   };
 
   // Limpiar todos los expirados
@@ -257,14 +287,16 @@ export const CloudflareProposalsSection: React.FC = () => {
   };
 
   // Filtrado y estadísticas
-  const { activeCount, expiredCount, filteredRecords } = useMemo(() => {
+  const { activeCount, expiredCount, revokedCount, filteredRecords } = useMemo(() => {
     const now = new Date().getTime();
     let active = 0;
     let expired = 0;
+    let revoked = 0;
 
     history.forEach((rec) => {
-      const exp = new Date(rec.expiresAt).getTime();
-      if (exp > now) {
+      if (ShareProposalService.isRecordRevoked(rec)) {
+        revoked++;
+      } else if (new Date(rec.expiresAt).getTime() > now) {
         active++;
       } else {
         expired++;
@@ -272,11 +304,13 @@ export const CloudflareProposalsSection: React.FC = () => {
     });
 
     const filtered = history.filter((rec) => {
-      const isExp = new Date(rec.expiresAt).getTime() <= now;
+      const isRevoked = ShareProposalService.isRecordRevoked(rec);
+      const isExp = !isRevoked && new Date(rec.expiresAt).getTime() <= now;
 
       // Filtro de estado
-      if (statusFilter === 'active' && isExp) return false;
+      if (statusFilter === 'active' && (isExp || isRevoked)) return false;
       if (statusFilter === 'expired' && !isExp) return false;
+      if (statusFilter === 'revoked' && !isRevoked) return false;
 
       // Filtro de búsqueda
       if (!searchQuery.trim()) return true;
@@ -294,6 +328,7 @@ export const CloudflareProposalsSection: React.FC = () => {
     return {
       activeCount: active,
       expiredCount: expired,
+      revokedCount: revoked,
       filteredRecords: filtered,
     };
   }, [history, statusFilter, searchQuery]);
@@ -449,76 +484,14 @@ export const CloudflareProposalsSection: React.FC = () => {
 
       {/* ⚙️ Cajón de Configuración del Worker (Colapsable) */}
       {showWorkerConfig && (
-        <div className="p-5 rounded-2xl border border-orange-500/30 bg-orange-500/5 dark:bg-orange-950/20 shadow-xs flex flex-col gap-4 animate-in fade-in slide-in-from-top-2 duration-200">
-          <div className="flex items-center justify-between [[data-settings-shell=mobile]_&]:flex-col [[data-settings-shell=mobile]_&]:items-start [[data-settings-shell=mobile]_&]:gap-1">
-            <div className="flex items-center gap-2">
-              <Cloud className="w-4 h-4 text-orange-500" />
-              <h4 className="text-sm font-bold text-slate-900 dark:text-white">
-                Ajustes de Red & Endpoint de Cloudflare Worker
-              </h4>
-            </div>
-            <span className="text-[10px] font-mono text-zinc-400 break-all">
-              Default: {DEFAULT_WORKER_URL}
-            </span>
-          </div>
-
-          <div className="flex flex-col sm:flex-row gap-2.5" data-settings-stack="">
-            <div className="relative flex-1">
-              <Globe className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
-              <input
-                type="text"
-                value={workerUrlInput}
-                onChange={(e) => setWorkerUrlInput(e.target.value)}
-                placeholder="https://propuesta.electsun.net"
-                className="w-full pl-10 pr-3 py-2 rounded-xl text-xs font-mono border border-slate-200 dark:border-zinc-700 bg-white dark:bg-[#121214] text-slate-900 dark:text-zinc-100 outline-none focus:border-orange-500"
-              />
-            </div>
-
-            <div className="flex items-center gap-2 [[data-settings-shell=mobile]_&>button]:flex-1 [[data-settings-shell=mobile]_&>button]:justify-center">
-              <button
-                type="button"
-                onClick={handleTestWorker}
-                disabled={testingWorker}
-                className="px-3.5 py-2 rounded-xl text-xs font-bold border border-orange-500/40 text-orange-600 dark:text-orange-300 hover:bg-orange-500/10 transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${testingWorker ? 'animate-spin' : ''}`} />
-                <span>Probar</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleSaveWorkerUrl}
-                className="px-4 py-2 rounded-xl text-xs font-bold bg-orange-600 hover:bg-orange-500 text-white transition-all shadow-xs cursor-pointer"
-              >
-                Guardar
-              </button>
-            </div>
-          </div>
-
-          {workerTestResult && (
-            <div
-              className={`p-3 rounded-xl text-xs flex items-center justify-between gap-2 border ${
-                workerTestResult.success
-                  ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
-                  : 'bg-rose-50 dark:bg-rose-950/30 border-rose-500/30 text-rose-700 dark:text-rose-300'
-              }`}
-            >
-              <div className="flex items-center gap-2">
-                {workerTestResult.success ? (
-                  <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
-                ) : (
-                  <AlertCircle className="w-4 h-4 text-rose-500 shrink-0" />
-                )}
-                <span>{workerTestResult.message}</span>
-              </div>
-              {workerTestResult.latencyMs !== undefined && (
-                <span className="font-mono text-[10px] opacity-75">
-                  Latencia: {workerTestResult.latencyMs}ms
-                </span>
-              )}
-            </div>
-          )}
-        </div>
+        <CloudflareWorkerConfigPanel
+          workerUrlInput={workerUrlInput}
+          onChangeUrl={setWorkerUrlInput}
+          testingWorker={testingWorker}
+          workerTestResult={workerTestResult}
+          onTest={handleTestWorker}
+          onSave={handleSaveWorkerUrl}
+        />
       )}
 
       {/* 🔍 Barra de Búsqueda y Filtros de Estado */}
@@ -582,6 +555,18 @@ export const CloudflareProposalsSection: React.FC = () => {
             >
               <Clock className="w-3 h-3 text-slate-400" />
               <span>Expirados ({expiredCount})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setStatusFilter('revoked')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
+                statusFilter === 'revoked'
+                  ? 'bg-white dark:bg-[#222226] text-rose-600 dark:text-rose-400 shadow-2xs'
+                  : 'text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <Ban className="w-3 h-3 text-rose-400" />
+              <span>Revocados ({revokedCount})</span>
             </button>
           </div>
 
@@ -651,12 +636,14 @@ export const CloudflareProposalsSection: React.FC = () => {
           <CloudflareHistoryCards
             records={filteredRecords}
             copiedId={copiedId}
+            canRevoke={writeAccess.ok}
             hasProject={(id) => projects.some((p) => p.id === id)}
             onCopy={handleCopyLink}
             onOpen={handleOpenBrowser}
             onQr={setSelectedQRRecord}
             onWhatsApp={handleShareWhatsApp}
             onOpenProject={handleOpenProjectInSimulator}
+            onRevoke={(record) => { setRevokeError(null); setRevokeTarget(record); }}
             onHide={setDeleteConfirmId}
           />
         ) : (
@@ -673,7 +660,8 @@ export const CloudflareProposalsSection: React.FC = () => {
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-[#24242a] text-xs">
                 {filteredRecords.map((record) => {
-                  const timeInfo = ShareProposalService.getRemainingTime(record.createdAt, record.expiresAt);
+                  const isRevoked = ShareProposalService.isRecordRevoked(record);
+                  const timeInfo = ShareProposalService.getRemainingTime(record.createdAt, record.expiresAt, record.revokedAt);
                   const isCopied = copiedId === record.id;
                   const projectInStore = projects.find((p) => p.id === record.projectId);
 
@@ -716,45 +704,58 @@ export const CloudflareProposalsSection: React.FC = () => {
                       <td className="py-3.5 px-4">
                         <div className="flex flex-col gap-1.5">
                           <div className="flex items-center gap-1.5">
-                            <span className="font-mono text-xs text-orange-600 dark:text-orange-400 underline decoration-orange-500/30 truncate max-w-[180px]" title={record.shareUrl}>
+                            <span
+                              className={`font-mono text-xs truncate max-w-[180px] ${
+                                isRevoked
+                                  ? 'line-through text-slate-400 dark:text-zinc-500'
+                                  : 'text-orange-600 dark:text-orange-400 underline decoration-orange-500/30'
+                              }`}
+                              title={record.shareUrl}
+                            >
                               /p/{record.id}
                             </span>
                             <button
                               type="button"
+                              disabled={isRevoked}
                               onClick={() => handleCopyLink(record.shareUrl, record.id)}
-                              className={`p-1 rounded-md transition-colors cursor-pointer ${
-                                isCopied
-                                  ? 'bg-emerald-500 text-white'
-                                  : 'text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-zinc-800'
+                              className={`p-1 rounded-md transition-colors ${
+                                isRevoked
+                                  ? 'opacity-35 cursor-not-allowed text-slate-400'
+                                  : isCopied
+                                  ? 'bg-emerald-500 text-white cursor-pointer'
+                                  : 'text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-zinc-800 cursor-pointer'
                               }`}
-                              title={isCopied ? '¡Copiado!' : 'Copiar URL completa'}
+                              title={isRevoked ? 'Enlace revocado' : isCopied ? '¡Copiado!' : 'Copiar URL completa'}
                             >
                               {isCopied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
                             </button>
 
                             <button
                               type="button"
+                              disabled={isRevoked}
                               onClick={() => handleOpenBrowser(record.shareUrl)}
-                              className="p-1 rounded-md text-slate-400 hover:text-blue-500 hover:bg-blue-500/10 transition-colors cursor-pointer"
-                              title="Abrir propuesta interactiva en el navegador"
+                              className={`p-1 rounded-md transition-colors ${isRevoked ? 'opacity-35 cursor-not-allowed text-slate-400' : 'text-slate-400 hover:text-blue-500 hover:bg-blue-500/10 cursor-pointer'}`}
+                              title={isRevoked ? 'Enlace revocado' : 'Abrir propuesta interactiva en el navegador'}
                             >
                               <ExternalLink className="w-3.5 h-3.5" />
                             </button>
 
                             <button
                               type="button"
+                              disabled={isRevoked}
                               onClick={() => setSelectedQRRecord(record)}
-                              className="p-1 rounded-md text-slate-400 hover:text-emerald-500 hover:bg-emerald-500/10 transition-colors cursor-pointer"
-                              title="Ver código QR para escanear con móvil"
+                              className={`p-1 rounded-md transition-colors ${isRevoked ? 'opacity-35 cursor-not-allowed text-slate-400' : 'text-slate-400 hover:text-emerald-500 hover:bg-emerald-500/10 cursor-pointer'}`}
+                              title={isRevoked ? 'Enlace revocado' : 'Ver código QR para escanear con móvil'}
                             >
                               <QrCode className="w-3.5 h-3.5" />
                             </button>
 
                             <button
                               type="button"
+                              disabled={isRevoked}
                               onClick={() => handleShareWhatsApp(record)}
-                              className="p-1 rounded-md text-slate-400 hover:text-green-500 hover:bg-green-500/10 transition-colors cursor-pointer"
-                              title="Reenviar por WhatsApp con mensaje predeterminado"
+                              className={`p-1 rounded-md transition-colors ${isRevoked ? 'opacity-35 cursor-not-allowed text-slate-400' : 'text-slate-400 hover:text-green-500 hover:bg-green-500/10 cursor-pointer'}`}
+                              title={isRevoked ? 'Enlace revocado' : 'Reenviar por WhatsApp con mensaje predeterminado'}
                             >
                               <MessageSquare className="w-3.5 h-3.5" />
                             </button>
@@ -841,13 +842,26 @@ export const CloudflareProposalsSection: React.FC = () => {
                             </button>
                           )}
 
+                          {writeAccess.ok && !timeInfo.isExpired && !isRevoked && (
+                            <button
+                              type="button"
+                              onClick={() => { setRevokeError(null); setRevokeTarget(record); }}
+                              className="px-2 py-1 rounded-lg border border-rose-500/30 text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 text-[11px] font-bold inline-flex items-center gap-1 transition-colors cursor-pointer"
+                              title="Revocar este enlace en el servidor (desactiva el acceso público)"
+                            >
+                              <Ban className="w-3.5 h-3.5" />
+                              <span>Revocar enlace</span>
+                            </button>
+                          )}
+
                           <button
                             type="button"
                             onClick={() => setDeleteConfirmId(record.id)}
-                            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 transition-colors cursor-pointer"
-                            title="Ocultar este enlace en este dispositivo"
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-zinc-200 hover:bg-slate-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+                            title="Ocultar del historial (solo en este dispositivo, no revoca el enlace)"
+                            aria-label="Ocultar del historial"
                           >
-                            <Trash2 className="w-4 h-4" />
+                            <EyeOff className="w-4 h-4" />
                           </button>
                         </div>
                       </td>
@@ -870,21 +884,32 @@ export const CloudflareProposalsSection: React.FC = () => {
         />
       )}
 
-      {/* ⚠️ Diálogo de Confirmación para Eliminar Registro Individual */}
+      {/* ⚠️ Diálogo de Confirmación para Revocar Enlace en el Servidor */}
+      <RevokeShareLinkDialog
+        open={Boolean(revokeTarget)}
+        linkId={revokeTarget?.id || ''}
+        label={revokeTarget ? `${revokeTarget.clientName || 'Cliente'} · ${revokeTarget.quoteNumber || revokeTarget.projectCode}` : ''}
+        busy={isRevoking}
+        error={revokeError}
+        onCancel={() => { if (!isRevoking) { setRevokeTarget(null); setRevokeError(null); } }}
+        onConfirm={handleConfirmRevoke}
+      />
+
+      {/* ⚠️ Diálogo de Confirmación para Ocultar del Historial Local */}
       {deleteConfirmId && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-150">
           <div role="alertdialog" aria-modal="true" aria-labelledby="share-delete-title" onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); setDeleteConfirmId(null); } }}
-            className="mobile-dialog w-full max-w-sm rounded-2xl border border-rose-500/40 bg-white dark:bg-[#18181b] p-5 shadow-2xl flex flex-col gap-4">
+            className="mobile-dialog w-full max-w-sm rounded-2xl border border-amber-500/40 bg-white dark:bg-[#18181b] p-5 shadow-2xl flex flex-col gap-4">
             <div className="flex items-center gap-3">
-              <div className="p-2.5 rounded-xl bg-rose-500/10 text-rose-500">
+              <div className="p-2.5 rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400">
                 <AlertTriangle className="w-5 h-5" />
               </div>
               <div>
                 <h4 id="share-delete-title" className="text-sm font-bold text-slate-900 dark:text-white">
-                  ¿Eliminar del Historial?
+                  ¿Ocultar del historial?
                 </h4>
                 <p className="text-xs text-slate-500 dark:text-zinc-400">
-                  Esta acción no cancela el enlace en Cloudflare KV si aún está vigente, pero lo removerá de tu lista local.
+                  Solo lo oculta de tu lista en este dispositivo. Si el enlace sigue vigente, seguirá abierto en el servidor; para desactivarlo usa «Revocar enlace».
                 </p>
               </div>
             </div>
@@ -901,9 +926,9 @@ export const CloudflareProposalsSection: React.FC = () => {
               <button
                 type="button"
                 onClick={() => handleDeleteRecord(deleteConfirmId)}
-                className="px-4 py-2 rounded-xl text-xs font-bold bg-rose-600 hover:bg-rose-500 text-white transition-colors cursor-pointer"
+                className="px-4 py-2 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 dark:bg-zinc-200 dark:hover:bg-white dark:text-zinc-900 text-white transition-colors cursor-pointer"
               >
-                Sí, Eliminar
+                Ocultar del historial
               </button>
             </div>
           </div>

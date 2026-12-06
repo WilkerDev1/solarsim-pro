@@ -9,7 +9,7 @@ import type { FinancialSummaryResult, ProjectSimulation } from '../../../types';
 import { energyCalculationMode } from '../../../../shared/applicationFeatures';
 import { effectiveFeatureSettings } from '../../application/featurePolicy';
 import { calculateProjectFinancialSummary } from '../../../engine/financeEngine';
-import { ShareProposalService, type ShareResult } from '../../../services/shareProposalService';
+import { ShareProposalService, subscribeSharedLinkRevoked, type ShareResult } from '../../../services/shareProposalService';
 import { networkErrorMessage } from '../../session/cloudAccess';
 import { assistantOwner } from '../../assistant/tools';
 import { store } from '../nativeTools';
@@ -100,6 +100,20 @@ export function startPublication(owner: string, proposalId: string, validityDays
   emit();
   return initial;
 }
+
+/** Elimina de la caché en memoria del asistente cualquier publicación cuyo enlace haya sido revocado. */
+export function clearPublicationByShareId(shareId: string): void {
+  const suffix = `/p/${shareId}`;
+  let removed = false;
+  for (const [key, entry] of entries.entries()) {
+    if (entry.state.shareUrl && entry.state.shareUrl.endsWith(suffix)) {
+      entries.delete(key);
+      removed = true;
+    }
+  }
+  if (removed) emit();
+}
+subscribeSharedLinkRevoked(clearPublicationByShareId);
 
 /** Sin publicaciones recordadas y con el ejecutor real (pruebas). */
 export function resetPublications(): void {

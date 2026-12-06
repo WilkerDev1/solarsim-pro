@@ -13,11 +13,12 @@ import {
   Settings,
   AlertCircle,
   RefreshCw,
-  QrCode,
+  Ban,
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { ProjectSimulation, FinancialSummaryResult } from '../../types';
 import { ShareProposalService, ShareResult, DEFAULT_WORKER_URL } from '../../services/shareProposalService';
+import { RevokeShareLinkDialog } from './RevokeShareLinkDialog';
 import { useSimulationStore } from '../../store/useSimulationStore';
 import { useShallow } from 'zustand/react/shallow';
 import { openExternalUrl } from '../../utils/openExternalUrl';
@@ -63,6 +64,10 @@ export const ShareProposalModal: React.FC<ShareProposalModalProps> = (props) => 
   const [copied, setCopied] = useState<boolean>(false);
   const [showSettings, setShowSettings] = useState<boolean>(false);
   const [workerUrl, setWorkerUrl] = useState<string>(ShareProposalService.getWorkerUrl());
+  const [showRevokeConfirm, setShowRevokeConfirm] = useState<boolean>(false);
+  const [isRevoking, setIsRevoking] = useState<boolean>(false);
+  const [revokeError, setRevokeError] = useState<string | null>(null);
+  const [revokedNotice, setRevokedNotice] = useState<string | null>(null);
 
   useEffect(() => {
     if (isOpen) {
@@ -85,6 +90,10 @@ export const ShareProposalModal: React.FC<ShareProposalModalProps> = (props) => 
       setWorkerUrl(ShareProposalService.getWorkerUrl());
       setCopied(false);
       setShowSettings(false);
+      setShowRevokeConfirm(false);
+      setIsRevoking(false);
+      setRevokeError(null);
+      setRevokedNotice(null);
     }
   }, [isOpen, requestScope]);
 
@@ -99,6 +108,7 @@ export const ShareProposalModal: React.FC<ShareProposalModalProps> = (props) => 
     const current = requestGuard.current.begin();
     setIsLoading(true);
     setCopied(false);
+    setRevokedNotice(null);
     try {
       const result = await ShareProposalService.shareProposal(
         project,
@@ -134,6 +144,28 @@ export const ShareProposalModal: React.FC<ShareProposalModalProps> = (props) => 
   const handleSaveWorkerUrl = () => {
     ShareProposalService.setWorkerUrl(workerUrl);
     setShowSettings(false);
+  };
+
+  const handleConfirmRevoke = async () => {
+    if (!shareResult?.id) return;
+    const capturedScope = requestScope;
+    const current = requestGuard.current.begin();
+    setIsRevoking(true);
+    setRevokeError(null);
+    try {
+      const res = await ShareProposalService.revokeSharedLink(shareResult.id, workerUrl);
+      if (!current()) return;
+      if (!res.success) {
+        setRevokeError(res.error || 'No se pudo revocar el enlace en el servidor.');
+        return;
+      }
+      setShowRevokeConfirm(false);
+      setResultScope(capturedScope);
+      setShareResult(null);
+      setRevokedNotice('Enlace revocado en el servidor. Ya no es accesible públicamente.');
+    } finally {
+      if (current()) setIsRevoking(false);
+    }
   };
 
   const systemKWp = Number(summary?.systemCapacityKWp || 0).toFixed(2);
@@ -284,6 +316,12 @@ export const ShareProposalModal: React.FC<ShareProposalModalProps> = (props) => 
           {/* Action to Generate or Result */}
           {!shareResult?.success ? (
             <div className="pt-2">
+              {revokedNotice && (
+                <div role="status" className="p-3.5 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-700 dark:text-emerald-300 text-xs mb-4 flex items-start gap-2.5">
+                  <Check className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+                  <div className="leading-relaxed">{revokedNotice}</div>
+                </div>
+              )}
               {shareResult?.error && (
                 <div className="p-3.5 rounded-2xl bg-rose-500/10 border border-rose-500/20 text-rose-300 text-xs mb-4 flex items-start gap-2.5">
                   <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
@@ -404,17 +442,29 @@ export const ShareProposalModal: React.FC<ShareProposalModalProps> = (props) => 
                 </button>
               </div>
 
-              {/* Regenerate Button & History Link */}
+              {/* Regenerate, Revoke & History Links */}
               <div className="flex flex-col items-center gap-1.5 pt-2">
                 <button
                   type="button"
                   onClick={handleGenerateLink}
-                  disabled={isLoading}
+                  disabled={isLoading || isRevoking}
                   className="mobile-touch text-xs text-slate-500 hover:text-emerald-400 transition-colors inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   <RefreshCw className={`w-3 h-3 ${isLoading ? 'animate-spin' : ''}`} />
                   <span>Regenerar con nueva vigencia ({validityDays} días)</span>
                 </button>
+
+                {access.ok && shareResult?.id && (
+                  <button
+                    type="button"
+                    onClick={() => { setRevokeError(null); setShowRevokeConfirm(true); }}
+                    disabled={isLoading || isRevoking}
+                    className="mobile-touch text-xs font-semibold text-rose-600 dark:text-rose-400 hover:text-rose-500 transition-colors inline-flex items-center gap-1.5 cursor-pointer pt-0.5"
+                  >
+                    <Ban className="w-3.5 h-3.5" />
+                    <span>Revocar enlace en el servidor</span>
+                  </button>
+                )}
 
                 <button
                   type="button"
@@ -432,6 +482,16 @@ export const ShareProposalModal: React.FC<ShareProposalModalProps> = (props) => 
           )}
         </div>
       </div>
+
+      <RevokeShareLinkDialog
+        open={showRevokeConfirm && Boolean(shareResult?.id)}
+        linkId={shareResult?.id || ''}
+        label={`${clientName} · ${quoteNumber}`}
+        busy={isRevoking}
+        error={revokeError}
+        onCancel={() => { if (!isRevoking) { setShowRevokeConfirm(false); setRevokeError(null); } }}
+        onConfirm={handleConfirmRevoke}
+      />
     </div>
   );
 };

@@ -84,7 +84,7 @@ export function proposalLinkState(project: ProjectSimulation, publication?: Publ
   const stale = (since: string | undefined) => !!since && !!project.updatedAt && Date.parse(project.updatedAt) > Date.parse(since);
   const shared = ShareProposalService.getLastSharedInfo(project.id);
   if (shared) return { published: true, shareUrl: shared.shareUrl, expiresAt: shared.expiresAt, validityDays: shared.validityDays, staleSinceUpdate: stale(shared.savedAt) };
-  if (publication?.status === 'published' && publication.shareUrl && (!publication.expiresAt || Date.parse(publication.expiresAt) > Date.now()))
+  if (publication?.status === 'published' && publication.shareUrl && !ShareProposalService.isShareUrlRevoked(publication.shareUrl) && (!publication.expiresAt || Date.parse(publication.expiresAt) > Date.now()))
     return { published: true, shareUrl: publication.shareUrl, ...(publication.expiresAt ? { expiresAt: publication.expiresAt } : {}), validityDays: publication.validityDays, staleSinceUpdate: stale(publication.startedAt) };
   const access = publishAccess();
   if (publication?.status === 'publishing')
