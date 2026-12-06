@@ -61,10 +61,15 @@ async function main() {
     }, env);
 
   const summary = calculateProjectFinancialSummary(BENCHMARK_PROJECT);
-  const makePayload = (clientName: string) => ({
+  const makePayload = (clientName: string, companyName = 'Organización Sintética A') => ({
     project: {
       ...BENCHMARK_PROJECT,
       client: { ...BENCHMARK_PROJECT.client, name: clientName },
+      customization: {
+        ...BENCHMARK_PROJECT.customization,
+        companyName,
+        companyPhone: '+1 (809) 555-0100',
+      },
     },
     summary,
     validityDays: 7,
@@ -163,14 +168,46 @@ async function main() {
   assert.equal(revokeBody.revokedByName, 'Ana');
   assert.ok(!rows.has(`proposal:${link1.id}`), 'servable KV entry must be removed immediately');
 
-  // 9. Rechazo posterior en todas las rutas públicas + anti-caché.
+  // 9. Rechazo posterior en todas las rutas públicas + anti-caché + estado neutro (sin marca/contacto de otra organización).
+  const assertNeutralUnavailableHtml = (html: string, label: string) => {
+    assert.ok(html.includes('Propuesta No Disponible'), `${label}: debe mostrar estado neutro`);
+    assert.ok(!html.includes('Cliente Revocable QA'), `${label}: no debe filtrar datos de la propuesta`);
+    assert.ok(!/electsun/i.test(html), `${label}: no debe mostrar marca de Electsun`);
+    assert.ok(!/Organización Sintética A/i.test(html), `${label}: no debe filtrar nombre de la organización`);
+    assert.ok(!/378-6590|809|555-0100/.test(html), `${label}: no debe incluir teléfonos`);
+    assert.ok(!/wa\.me/i.test(html), `${label}: no debe incluir enlace de contacto externo`);
+    assert.ok(!/<img\b/i.test(html), `${label}: no debe incluir logos de otra organización`);
+  };
+
   const anonPageAfter = await anonReq(`/p/${link1.id}`);
   assert.equal(anonPageAfter.status, 404);
   assert.match(anonPageAfter.headers.get('cache-control') || '', /no-store/i);
   assert.equal(anonPageAfter.headers.get('cdn-cache-control'), 'no-store');
-  const htmlAfter = await anonPageAfter.text();
-  assert.ok(!htmlAfter.includes('Cliente Revocable QA'), 'revoked proposal content must not leak');
-  assert.ok(htmlAfter.includes('Propuesta No Disponible'));
+  assertNeutralUnavailableHtml(await anonPageAfter.text(), 'revocado');
+
+  // Enlace vencido en KV → también 404 neutro.
+  const expiredId = 'expiredneutral01';
+  rows.set(`proposal:${expiredId}`, JSON.stringify({
+    id: expiredId,
+    createdAt: new Date(Date.now() - 10 * 86400_000).toISOString(),
+    expiresAt: new Date(Date.now() - 3600_000).toISOString(),
+    validityDays: 7,
+    project: makePayload('Cliente Vencido QA').project,
+    summary,
+    publishedBy: { userId: 'editor-a', userName: 'Ana', organizationId: 'org-a' },
+  }));
+  const expiredPage = await anonReq(`/p/${expiredId}`);
+  assert.equal(expiredPage.status, 404);
+  assertNeutralUnavailableHtml(await expiredPage.text(), 'vencido');
+
+  // Enlace inexistente e identificador inválido → también 404 neutro.
+  const missingPage = await anonReq('/p/00000000000000000000000000000000');
+  assert.equal(missingPage.status, 404);
+  assertNeutralUnavailableHtml(await missingPage.text(), 'inexistente');
+
+  const invalidPage = await anonReq('/p/bad!id');
+  assert.equal(invalidPage.status, 404);
+  assertNeutralUnavailableHtml(await invalidPage.text(), 'inválido');
 
   assert.equal((await anonReq(`/api/share/${link1.id}`)).status, 404);
   const hydrateAfter: any = await (await anonReq('/api/share/hydrate', 'POST', { ids: [link1.id, link2.id, legacyId] })).json();
