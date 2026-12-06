@@ -100,6 +100,18 @@ assert.equal(JSON.stringify(AGENT_TOOL_DEFINITIONS), sharedBefore, 'construir el
 assert.equal(JSON.stringify((['mcp', 'app-assistant', 'proposal-assistant'] as AgentSource[]).map((source) => listAgentTools(source))), surfacesBefore,
   'las superficies compartidas (MCP local, asistentes actuales) no ven las herramientas nuevas');
 for (const own of APP_ASSISTANT_OWN_TOOLS) assert.deepEqual(own.surfaces, ['app-assistant'], `${own.name}: solo el asistente de la app`);
+// attach_file_to_proposal: el asistente de la app tiene su declaración (anexar solo si el usuario lo pide: el anexo sale en
+// el PDF), con los mismos argumentos; la compartida, la de los agentes externos, no cambia.
+{
+  const own = declared.find((d) => d.name === 'attach_file_to_proposal')!;
+  const shared = AGENT_TOOL_DEFINITIONS.find((d) => d.name === 'attach_file_to_proposal')!;
+  assert.ok(APP_ASSISTANT_OWN_TOOLS.includes(own), 'declaración propia del asistente de la app');
+  assert.equal(own.kind, 'guarded', 'en el asistente de la app siempre exige confirmación');
+  assert.equal(shared.kind, 'draft', 'la compartida (agentes externos) conserva su kind');
+  assert.deepEqual(own.inputSchema, shared.inputSchema, 'mismos argumentos');
+  assert.match(own.description, /solo si el usuario pide expresamente anexar o incluir el archivo en el PDF/i);
+  assert.doesNotMatch(shared.description, /expresamente/, 'la compartida sigue como estaba');
+}
 // La create_proposal compartida (MCP local y remoto) conserva sus obligatorios; la del asistente es otra declaración.
 assert.deepEqual(AGENT_TOOL_DEFINITIONS.find((d) => d.name === 'create_proposal')!.inputSchema.required, ['clientName', 'distributor', 'tariffCode', 'panels', 'inverters']);
 assert.deepEqual(appAssistantToolDefinitions().find((d) => d.name === 'create_proposal')!.inputSchema.required ?? [], []);

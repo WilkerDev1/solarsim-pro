@@ -23,6 +23,7 @@ import { effectiveFeatureSettings } from '../../application/featurePolicy';
 import { operationsRenamePricedEquipment, operationsTouchPricing, operationsWriteEquipmentCost } from './pricingOps';
 import { visibleAssistantProjects } from '../../assistant/tools';
 import { executeAgentTool, runNativeTool } from '../registry';
+import { ATTACHMENT_TOOL_HANDLERS } from '../attachmentTools';
 import { store, type AgentToolContext, type NativeHandler } from '../nativeTools';
 import { APP_ASSISTANT_HANDLERS, undoNeedsConfirmation, undoStaysInProposal, type ToolPayload } from './handlers';
 import type { AgentToolScope } from '../permissionProfile';
@@ -30,8 +31,30 @@ import { appAssistantToolDefinitions } from './definitions';
 import { DELIVERABLES_HANDLERS } from './deliverables';
 import { SCAN_HANDLERS } from './scanner';
 
-/** Las herramientas propias: edición y navegación (`handlers.ts`), entregables (`deliverables.ts`) y escáner (`scanner.ts`). */
-const OWN_HANDLERS: Record<string, NativeHandler> = { ...APP_ASSISTANT_HANDLERS, ...DELIVERABLES_HANDLERS, ...SCAN_HANDLERS };
+/** En el asistente de la app, anexar un archivo del chat siempre exige confirmación (privacidad del entregable PDF). */
+const attachProposalFile: NativeHandler = async (args, ctx) => {
+  const raw = await ATTACHMENT_TOOL_HANDLERS.attach_file_to_proposal(args, ctx);
+  const proposalId = typeof args.proposalId === 'string' ? args.proposalId : undefined;
+  return {
+    data: {
+      ...(proposalId ? { proposalId } : {}),
+      changes: [],
+      results: { before: null, after: null },
+      warnings: ['El archivo saldrá al final del PDF entregable y se sincronizará con la organización si confirmas.'],
+      data: raw.data,
+    } satisfies ToolPayload,
+    plan: raw.plan,
+    cards: raw.cards,
+  };
+};
+
+/** Las herramientas propias: edición y navegación (`handlers.ts`), entregables (`deliverables.ts`), escáner (`scanner.ts`) y anexos protegidos. */
+const OWN_HANDLERS: Record<string, NativeHandler> = {
+  ...APP_ASSISTANT_HANDLERS,
+  ...DELIVERABLES_HANDLERS,
+  ...SCAN_HANDLERS,
+  attach_file_to_proposal: attachProposalFile,
+};
 
 export { APP_ASSISTANT_TOOLSET, appAssistantToolDefinitions } from './definitions';
 export { operationsRenamePricedEquipment, operationsSetManualPrice, operationsTouchPricing, operationsWriteEquipmentCost } from './pricingOps';
