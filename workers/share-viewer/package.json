@@ -17,7 +17,7 @@
     "@cloudflare/workers-types": "^5.20260819.1",
     "tsx": "^4.23.15",
     "typescript": "^5.5.4",
-    "wrangler": "^4.124.0"
+    "wrangler": "^4.171.0"
   },
   "overrides": {
     "miniflare": {

@@ -178,6 +178,7 @@
   },
   "desktopName": "solarsim-pro.desktop",
   "overrides": {
-    "postcss-selector-parser": "7.1.6"
+    "postcss-selector-parser": "7.1.6",
+    "tar": "8.1.3"
   }
 }
