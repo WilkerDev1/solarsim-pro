@@ -10,6 +10,7 @@ import {
   Globe,
   MoreVertical,
   FolderKanban,
+  Bell,
 } from 'lucide-react';
 import { NotificationDropdown } from './NotificationDropdown';
 import electsunEmblem from '../../assets/electsun-emblem-transparent.png';
@@ -34,6 +35,10 @@ export const Header: React.FC = () => {
   const activeProject = getActiveProject();
 
   const [isActionsOpen, setIsActionsOpen] = useState(false);
+  // Móvil: la campana vive dentro del menú ⋯ para que las tres pestañas tengan ancho cómodo.
+  const [noticesOpen, setNoticesOpen] = useState(false);
+  const unreadNotificationsCount = useSimulationStore((s) => s.unreadNotificationsCount);
+  const menuItemSize = mobile ? ' min-h-11 !text-sm' : '';
   const actionsMenuRef = useRef<HTMLDivElement>(null);
 
   // Close actions dropdown when clicking outside or pressing Escape
@@ -165,8 +170,8 @@ export const Header: React.FC = () => {
                 </button>
               </div>
 
-              {/* 🔔 Organization Notifications Dropdown */}
-              <NotificationDropdown />
+              {/* 🔔 Organization Notifications Dropdown (en móvil se abre desde el menú ⋯, a ancho seguro) */}
+              {mobile ? <NotificationDropdown controlled={{ open: noticesOpen, onClose: () => setNoticesOpen(false) }} /> : <NotificationDropdown />}
 
               {/* Botón de 3 Puntos Desplegable (Guardar, Compartir, Exportar) */}
               <div className="relative" ref={actionsMenuRef}>
@@ -176,7 +181,7 @@ export const Header: React.FC = () => {
                   aria-label="Opciones de la propuesta"
                   aria-haspopup="menu"
                   aria-expanded={isActionsOpen}
-                  className={`${mobile ? 'w-11 h-11 shrink-0' : 'p-2'} rounded-xl border transition-all cursor-pointer shadow-xs flex items-center justify-center ${
+                  className={`${mobile ? 'w-11 h-11 shrink-0 relative' : 'p-2'} rounded-xl border transition-all cursor-pointer shadow-xs flex items-center justify-center ${
                     isActionsOpen
                       ? isDark
                         ? 'bg-[#27272a] border-emerald-500/50 text-emerald-400'
@@ -188,11 +193,12 @@ export const Header: React.FC = () => {
                   title="Opciones del proyecto (Guardar, Compartir, Exportar)"
                 >
                   <MoreVertical className="w-4 h-4" />
+                  {mobile && unreadNotificationsCount > 0 && <span aria-hidden className="absolute top-2 right-2 h-2 w-2 rounded-full bg-rose-500" />}
                 </button>
 
                 {isActionsOpen && (
                   <div
-                    className={`absolute right-0 top-full mt-2 w-52 rounded-2xl border shadow-2xl p-1.5 z-50 animate-in fade-in zoom-in-95 duration-150 backdrop-blur-xl bg-white/95 border-slate-200 text-slate-800 dark:bg-[#18181b]/95 dark:border-[#27272a] dark:text-zinc-200`}
+                    className={`absolute right-0 top-full mt-2 ${mobile ? 'w-60 max-w-[calc(100vw-16px)]' : 'w-52'} rounded-2xl border shadow-2xl p-1.5 z-50 animate-in fade-in zoom-in-95 duration-150 backdrop-blur-xl bg-white/95 border-slate-200 text-slate-800 dark:bg-[#18181b]/95 dark:border-[#27272a] dark:text-zinc-200`}
                   >
                     {/* Guardar Cambios */}
                     <button
@@ -200,7 +206,7 @@ export const Header: React.FC = () => {
                         setIsActionsOpen(false);
                         saveActiveProject();
                       }}
-                      className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold transition-all cursor-pointer hover:bg-emerald-50 text-slate-700 hover:text-emerald-900 dark:hover:bg-emerald-950/60 dark:text-zinc-200 dark:hover:text-emerald-300`}
+                      className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold transition-all cursor-pointer hover:bg-emerald-50 text-slate-700 hover:text-emerald-900 dark:hover:bg-emerald-950/60 dark:text-zinc-200 dark:hover:text-emerald-300${menuItemSize}`}
                     >
                       <Save className="w-4 h-4 text-emerald-500" />
                       <span>Guardar Cambios</span>
@@ -212,7 +218,7 @@ export const Header: React.FC = () => {
                         setIsActionsOpen(false);
                         openShareModal();
                       }}
-                      className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold transition-all cursor-pointer hover:bg-emerald-50 text-slate-700 hover:text-emerald-900 dark:hover:bg-emerald-950/60 dark:text-zinc-200 dark:hover:text-emerald-300`}
+                      className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold transition-all cursor-pointer hover:bg-emerald-50 text-slate-700 hover:text-emerald-900 dark:hover:bg-emerald-950/60 dark:text-zinc-200 dark:hover:text-emerald-300${menuItemSize}`}
                     >
                       <Globe className="w-4 h-4 text-emerald-500" />
                       <span>Compartir Web</span>
@@ -224,11 +230,29 @@ export const Header: React.FC = () => {
                         setIsActionsOpen(false);
                         exportProjectAsJSON();
                       }}
-                      className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold transition-all cursor-pointer hover:bg-slate-100 text-slate-700 hover:text-amber-800 dark:hover:bg-[#27272a] dark:text-zinc-200 dark:hover:text-amber-300`}
+                      className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold transition-all cursor-pointer hover:bg-slate-100 text-slate-700 hover:text-amber-800 dark:hover:bg-[#27272a] dark:text-zinc-200 dark:hover:text-amber-300${menuItemSize}`}
                     >
                       <Share2 className="w-4 h-4 text-amber-500" />
                       <span>Exportar JSON</span>
                     </button>
+
+                    {mobile && (
+                      <button
+                        onClick={() => {
+                          setIsActionsOpen(false);
+                          setNoticesOpen(true);
+                        }}
+                        className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold transition-all cursor-pointer hover:bg-slate-100 text-slate-700 dark:hover:bg-[#27272a] dark:text-zinc-200${menuItemSize}`}
+                      >
+                        <Bell className="w-4 h-4 text-sky-500" />
+                        <span className="flex-1 text-left">Avisos del equipo</span>
+                        {unreadNotificationsCount > 0 && (
+                          <span className="min-w-6 px-1.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-500/15 text-rose-600 dark:text-rose-300 tabular-nums text-center">
+                            {unreadNotificationsCount}
+                          </span>
+                        )}
+                      </button>
+                    )}
                   </div>
                 )}
               </div>

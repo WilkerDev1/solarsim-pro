@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { useSimulationStore } from '../../store/useSimulationStore';
 import { useShallow } from 'zustand/react/shallow';
 import { AlertTriangle, Hash, Copy, Replace, X, ShieldAlert } from 'lucide-react';
@@ -11,36 +11,47 @@ export const ImportConflictModal: React.FC = () => {
     sidebarTheme,
   } = useSimulationStore(useShallow((s) => ({ pendingImportConflict: s.pendingImportConflict, resolveImportConflict: s.resolveImportConflict, cancelImportConflict: s.cancelImportConflict, sidebarTheme: s.sidebarTheme })));
 
+  // El foco entra en el diálogo: Escape cancela aquí y no llega a Ajustes (que puede estar abierto detrás).
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (pendingImportConflict) dialogRef.current?.focus({ preventScroll: true }); }, [pendingImportConflict]);
   if (!pendingImportConflict) return null;
 
   const isDark = sidebarTheme === 'dark';
   const { incomingProject, conflictingProject, reason } = pendingImportConflict;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-xs animate-in fade-in duration-200">
+    // z-[60]: por encima de Ajustes (z-50 en el móvil), desde donde también se importa.
+    <div className="mobile-sheet-backdrop fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/80 backdrop-blur-xs animate-in fade-in duration-200">
       <div
-        className={`w-full max-w-lg rounded-2xl border shadow-2xl overflow-hidden animate-in zoom-in-95 duration-200 transition-colors bg-white border-slate-200 text-slate-900 dark:bg-[#181822] dark:border-[#2e2e42] dark:text-zinc-100`}
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="import-conflict-title"
+        tabIndex={-1}
+        onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); cancelImportConflict(); } }}
+        className={`mobile-sheet w-full max-w-lg rounded-2xl focus:outline-none border shadow-2xl overflow-hidden animate-in zoom-in-95 duration-200 transition-colors bg-white border-slate-200 text-slate-900 dark:bg-[#181822] dark:border-[#2e2e42] dark:text-zinc-100`}
       >
         {/* Header */}
         <div
-          className={`p-5 border-b flex items-start justify-between gap-3 bg-slate-50 border-slate-200 dark:bg-[#1f1f2c] dark:border-[#2e2e42]`}
+          className={`mobile-sheet-head p-5 border-b flex items-start justify-between gap-3 bg-slate-50 border-slate-200 dark:bg-[#1f1f2c] dark:border-[#2e2e42]`}
         >
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-500 shrink-0">
+          <div className="flex min-w-0 items-center gap-3">
+            <div className="mobile-hide w-10 h-10 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-500 shrink-0">
               <ShieldAlert className="w-5 h-5" />
             </div>
             <div>
-              <h3 className={`font-black text-base text-slate-900 dark:text-white`}>
+              <h3 id="import-conflict-title" className={`font-black text-base text-slate-900 dark:text-white`}>
                 Conflicto de ID al Importar
               </h3>
-              <p className={`text-xs font-medium text-slate-500 dark:text-zinc-400`}>
+              <p className={`mobile-hide text-xs font-medium text-slate-500 dark:text-zinc-400`}>
                 El proyecto importado coincide con uno existente en tu catálogo
               </p>
             </div>
           </div>
           <button
             onClick={cancelImportConflict}
-            className={`p-1.5 rounded-lg transition-colors cursor-pointer text-slate-400 hover:text-slate-800 hover:bg-slate-100 dark:text-zinc-400 dark:hover:text-white dark:hover:bg-zinc-800`}
+            aria-label="Cancelar importación"
+            className={`mobile-icon-button p-1.5 rounded-lg transition-colors cursor-pointer text-slate-400 hover:text-slate-800 hover:bg-slate-100 dark:text-zinc-400 dark:hover:text-white dark:hover:bg-zinc-800`}
             title="Cancelar importación"
           >
             <X className="w-4 h-4" />
@@ -48,7 +59,7 @@ export const ImportConflictModal: React.FC = () => {
         </div>
 
         {/* Content & Details */}
-        <div className="p-5 space-y-4">
+        <div className="mobile-sheet-body p-5 space-y-4">
           {/* Conflict details card */}
           <div
             className={`p-3.5 rounded-xl border text-xs space-y-2 bg-amber-50/70 border-amber-200 dark:bg-[#14141c] dark:border-amber-500/30`}
@@ -154,7 +165,7 @@ export const ImportConflictModal: React.FC = () => {
 
         {/* Footer */}
         <div
-          className={`p-4 border-t flex justify-end gap-2 bg-slate-50 border-slate-200 dark:bg-[#1f1f2c] dark:border-[#2e2e42]`}
+          className={`mobile-sheet-foot p-4 border-t flex justify-end gap-2 bg-slate-50 border-slate-200 dark:bg-[#1f1f2c] dark:border-[#2e2e42]`}
         >
           <button
             onClick={cancelImportConflict}

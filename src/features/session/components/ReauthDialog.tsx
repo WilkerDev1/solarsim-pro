@@ -67,7 +67,7 @@ export const ReauthDialog: React.FC = () => {
       aria-describedby={detailId}
       data-testid="reauth-dialog"
       onCancel={(event) => { event.preventDefault(); continueOffline(); }}
-      className="w-[calc(100%-2rem)] max-w-md rounded-xl border border-[#dce2e8] bg-white p-6 text-[#182230] shadow-2xl backdrop:bg-black/50 dark:border-[#363b43] dark:bg-[#1c1f23] dark:text-[#f1f3f5]"
+      className="mobile-dialog w-[calc(100%-2rem)] max-w-md rounded-xl border border-[#dce2e8] bg-white p-6 text-[#182230] shadow-2xl backdrop:bg-black/50 dark:border-[#363b43] dark:bg-[#1c1f23] dark:text-[#f1f3f5]"
     >
       <div className="flex items-start gap-3">
         <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300" aria-hidden="true">
@@ -90,17 +90,17 @@ export const ReauthDialog: React.FC = () => {
           value={value}
           onChange={(event) => setValue(event.target.value)}
           aria-invalid={!!error || undefined}
-          className="w-full rounded-lg border border-[#dce2e8] bg-white px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#087b58] dark:border-[#363b43] dark:bg-[#141619] dark:focus-visible:ring-[#6be0b5]"
+          className="mobile-touch w-full rounded-lg border border-[#dce2e8] bg-white px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#087b58] dark:border-[#363b43] dark:bg-[#141619] dark:focus-visible:ring-[#6be0b5]"
         />
         {error && <p role="alert" className="m-0 text-xs text-[#c93545] dark:text-[#ff9aaa]">{error}</p>}
         <p className="m-0 truncate text-[11px] text-[#8792a2] dark:text-[#7d8693]" title={serverUrl}>
           {user.organizationName || 'Tu organización'} · {serverUrl.replace(/^https?:\/\//, '')}
         </p>
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="mobile-actions mt-4 flex flex-wrap items-center justify-between gap-3">
           <button type="button" onClick={useOtherAccount} className="text-xs font-medium text-[#536174] underline-offset-2 hover:underline dark:text-[#abb4c0]">
             Usar otra cuenta
           </button>
-          <div className="flex gap-3">
+          <div className="mobile-actions flex gap-3">
             <button
               type="button"
               onClick={continueOffline}

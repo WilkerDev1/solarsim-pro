@@ -175,9 +175,9 @@ export function OrganizationSection() {
         display: "block",
       }}
     >
-      <div className="cc-inline" style={{ justifyContent: "space-between" }}>
+      <div className="cc-inline cc-org-head" style={{ justifyContent: "space-between" }}>
         <h3>Equipo de {user.organizationName || "tu organización"}</h3>
-        <div className="cc-inline">
+        <div className="cc-inline cc-org-actions">
           <button
             disabled={busy}
             onClick={() => {
@@ -201,7 +201,7 @@ export function OrganizationSection() {
           </button>
         </div>
       </div>
-      <p>
+      <p data-settings-subtitle="">
         Administradores gestionan la empresa y el equipo. Editores crean y
         sincronizan propuestas. Lectores consultan los datos.
       </p>
@@ -386,7 +386,7 @@ export function OrganizationSection() {
           </div>
         </form>
       )}
-      <div className="cc-table-scroll">
+      <div className="cc-table-scroll cc-table-cards">
         <table>
           <thead>
             <tr>
@@ -399,13 +399,13 @@ export function OrganizationSection() {
           <tbody>
             {members.map((member) => (
               <tr key={member.id}>
-                <td>
+                <td data-label="Persona">
                   <strong>{member.name}</strong>
                   <div className="cc-muted">{member.email}</div>
                 </td>
-                <td>{member.role}</td>
-                <td>{member.isActive === false ? "Suspendido" : "Activo"}</td>
-                <td>
+                <td data-label="Rol">{member.role}</td>
+                <td data-label="Acceso">{member.isActive === false ? "Suspendido" : "Activo"}</td>
+                <td data-label="Acciones">
                   <div className="cc-inline">
                     <button
                       disabled={busy}
@@ -475,7 +475,7 @@ export function OrganizationSection() {
       {invitations.length > 0 && (
         <section className="cc-section">
           <h3>Invitaciones</h3>
-          <div className="cc-table-scroll">
+          <div className="cc-table-scroll cc-table-cards">
             <table>
               <thead>
                 <tr>
@@ -493,9 +493,9 @@ export function OrganizationSection() {
                     new Date(invite.expiresAt).getTime() > Date.now();
                   return (
                     <tr key={invite.id}>
-                      <td>{invite.email}</td>
-                      <td>{invite.role}</td>
-                      <td>
+                      <td data-label="Correo">{invite.email}</td>
+                      <td data-label="Rol">{invite.role}</td>
+                      <td data-label="Estado">
                         {invite.acceptedAt
                           ? "Aceptada"
                           : invite.revokedAt
@@ -507,7 +507,7 @@ export function OrganizationSection() {
                                 )
                               : "Caducada"}
                       </td>
-                      <td>
+                      <td data-label="Acción">
                         {pending && (
                           <button
                             disabled={busy}

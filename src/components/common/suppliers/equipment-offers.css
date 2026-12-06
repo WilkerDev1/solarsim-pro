@@ -298,3 +298,86 @@
 .offers-list .supplier-button {min-height:32px;padding:4px 10px;font-size:13px;}
 .equipment-offers .offers-star {display:inline-flex;align-items:center;gap:5px;}
 .offers-list li[data-in-use="true"] {box-shadow:inset 3px 0 0 var(--sp-green);padding-left:12px;}
+
+/* Shell móvil (`html[data-mobile-shell]`, nunca en Electron ni escritorio): precios del equipo y escáneres de IA como
+   hojas a pantalla completa, con un solo desplazamiento interno y el pie fijo sobre el área segura. */
+html[data-mobile-shell] .equipment-offers {
+  width: 100vw;
+  max-width: 100vw;
+  height: 100dvh;
+  max-height: 100dvh;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+}
+html[data-mobile-shell] .offers-header { padding: calc(8px + env(safe-area-inset-top)) 6px 12px 16px; gap: 8px; }
+html[data-mobile-shell] .offers-header h2 { font-size: 16px; margin-bottom: 4px; }
+html[data-mobile-shell] .offers-header small { display: none; }
+html[data-mobile-shell] .offers-header .supplier-icon { width: 44px; height: 44px; flex: none; }
+html[data-mobile-shell] .offers-body { max-height: none; padding: 16px; overscroll-behavior: contain; }
+html[data-mobile-shell] .offers-tabs button { min-height: 44px; }
+html[data-mobile-shell] .offers-fields,
+html[data-mobile-shell] .offer-fields { grid-template-columns: 1fr; }
+html[data-mobile-shell] .offer-field :is(input, select, textarea),
+html[data-mobile-shell] .offers-fields :is(input, select, textarea) { min-height: 44px; font-size: 16px; }
+html[data-mobile-shell] .offers-list article { flex-direction: column; gap: 10px; }
+html[data-mobile-shell] .offers-price { text-align: left; min-width: 0; }
+html[data-mobile-shell] .offers-row-actions { justify-content: flex-start; flex-wrap: wrap; }
+html[data-mobile-shell] .equipment-offers .supplier-button { min-height: 44px; }
+html[data-mobile-shell] .offers-footer { padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); gap: 8px; }
+html[data-mobile-shell] .offers-footer > .supplier-button,
+html[data-mobile-shell] .offers-footer .offers-footer-actions { flex: 1 1 100%; }
+html[data-mobile-shell] .offers-footer .offers-footer-actions { display: grid; grid-template-columns: 1fr 1fr; }
+html[data-mobile-shell] .offers-footer-note { display: none; }
+
+html[data-mobile-shell] .scanner-sheet-backdrop { padding: 0; align-items: stretch; justify-content: stretch; }
+html[data-mobile-shell] .scanner-sheet {
+  width: 100%;
+  max-width: none;
+  height: 100dvh;
+  max-height: 100dvh;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+html[data-mobile-shell] .scanner-sheet-head {
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  min-height: calc(56px + env(safe-area-inset-top));
+  padding: env(safe-area-inset-top) 4px 0 16px;
+}
+html[data-mobile-shell] .scanner-sheet-head h2,
+html[data-mobile-shell] .scanner-sheet-head h3 { font-size: 16px; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html[data-mobile-shell] .scanner-sheet-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+html[data-mobile-shell] .scanner-sheet-icon:active { background: var(--ms-raised); }
+html[data-mobile-shell] .scanner-sheet-feedback { flex: none; }
+html[data-mobile-shell] .scanner-sheet-body { min-height: 0; padding: 16px; overscroll-behavior: contain; }
+html[data-mobile-shell] .scanner-sheet-body :is(input:not([type='checkbox']), select) { min-height: 44px; font-size: 16px; }
+html[data-mobile-shell] .scanner-sheet-row { min-height: 44px; align-items: center; }
+html[data-mobile-shell] .scanner-sheet-check {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  cursor: pointer;
+}
+html[data-mobile-shell] .scanner-sheet-check input { width: 20px; height: 20px; }
+html[data-mobile-shell] .scanner-sheet-foot {
+  flex: none;
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+  padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
+}
+html[data-mobile-shell] .scanner-sheet-foot .scanner-sheet-primary { order: -1; width: 100%; min-height: 44px; justify-content: center; }
+html[data-mobile-shell] .scanner-sheet-foot .scanner-sheet-secondary { width: 100%; min-height: 44px; }

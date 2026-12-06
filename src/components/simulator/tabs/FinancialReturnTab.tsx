@@ -13,6 +13,7 @@ import {
   Tooltip,
   ResponsiveContainer,
 } from 'recharts';
+import { useShellMode } from '../../../features/shell/useShellMode';
 
 interface FinancialReturnTabProps {
   project: ProjectSimulation;
@@ -24,6 +25,7 @@ export const FinancialReturnTab: React.FC<FinancialReturnTabProps> = ({
   summary,
 }) => {
   const assumptions = resolveAssumptions(project);
+  const mobile = useShellMode() === 'mobile';
   const cf25 = summary?.cashFlow25Years || [];
   const year1Savings = cf25[0]?.savingsUSD || 0;
   const year1Tax = cf25[0]?.taxCreditUSD || 0;
@@ -184,7 +186,7 @@ export const FinancialReturnTab: React.FC<FinancialReturnTabProps> = ({
 
       {comparable && (<>
       {/* TABLA 2: Resumen de Ahorro Anual y Retorno de Inversión */}
-      <div className="bg-white border border-slate-200 rounded-xl overflow-x-auto shadow-xs shrink-0">
+      <div className={`bg-white border border-slate-200 rounded-xl overflow-x-auto shadow-xs shrink-0${mobile ? ' sim-m-sticky-table' : ''}`}>
         <div className="bg-[#2d5f47] text-white px-4 py-3 font-bold text-xs uppercase tracking-wider">
           Resumen de Ahorro Anual y Retorno de Inversión
         </div>
@@ -237,7 +239,7 @@ export const FinancialReturnTab: React.FC<FinancialReturnTabProps> = ({
       </div>
 
       {/* GRÁFICA DE BENEFICIO ACUMULADO (25 AÑOS) */}
-      <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs space-y-3 shrink-0">
+      <div className={`bg-white border border-slate-200 rounded-xl ${mobile ? 'p-3' : 'p-5'} shadow-xs space-y-3 shrink-0`}>
         <div className="flex flex-wrap justify-between items-center gap-2 border-b border-slate-100 pb-2">
           <h3 className="text-sm font-bold text-slate-800 uppercase tracking-wider">
             Beneficio Acumulado (25 Años)
@@ -254,11 +256,15 @@ export const FinancialReturnTab: React.FC<FinancialReturnTabProps> = ({
           </div>
         </div>
 
-        <div className="h-[320px] min-h-[320px] w-full pt-2">
+        <div className={mobile ? 'h-[240px] min-h-[240px] w-full pt-1' : 'h-[320px] min-h-[320px] w-full pt-2'}>
           <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={cumulativeChartData} margin={{ top: 10, right: 10, left: 0, bottom: 20 }}>
+            <BarChart data={cumulativeChartData} margin={mobile ? { top: 6, right: 4, left: -8, bottom: 4 } : { top: 10, right: 10, left: 0, bottom: 20 }}>
               <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
-              <XAxis dataKey="yearLabel" tick={{ fontSize: 10, fill: '#64748b', fontWeight: 'bold' }} />
+              {mobile ? (
+                <XAxis dataKey="yearLabel" tick={{ fontSize: 10, fill: '#64748b', fontWeight: 'bold' }} interval={4} tickFormatter={(label: string) => label.replace('Año ', '')} />
+              ) : (
+                <XAxis dataKey="yearLabel" tick={{ fontSize: 10, fill: '#64748b', fontWeight: 'bold' }} />
+              )}
               <YAxis
                 tick={{ fontSize: 10, fill: '#64748b', fontWeight: 'bold' }}
                 tickFormatter={(val: number) => `$${(val / 1000).toFixed(0)}k`}
@@ -277,8 +283,8 @@ export const FinancialReturnTab: React.FC<FinancialReturnTabProps> = ({
         </div>
       </div>
 
-      {/* TABLA 3: Flujo de Caja y Beneficios Acumulados (25 AÑOS) */}
-      <div className="bg-white border border-slate-200 rounded-xl overflow-x-auto shadow-xs shrink-0">
+      {/* TABLA 3: Flujo de Caja y Beneficios Acumulados (25 AÑOS); en móvil, la columna «Año» queda fija al desplazar. */}
+      <div className={`bg-white border border-slate-200 rounded-xl overflow-x-auto shadow-xs shrink-0${mobile ? ' sim-m-sticky-table sim-m-cashflow' : ''}`}>
         <div className="bg-[#2d5f47] text-white px-4 py-3 font-bold text-xs uppercase tracking-wider">
           Flujo de Caja y Beneficios Acumulados (25 Años)
         </div>
@@ -333,7 +339,7 @@ export const FinancialReturnTab: React.FC<FinancialReturnTabProps> = ({
       </div>
 
       {/* TABLA 4: Indicadores Financieros del Proyecto */}
-      <div className="bg-white border border-slate-200 rounded-xl overflow-x-auto shadow-xs shrink-0">
+      <div className={`bg-white border border-slate-200 rounded-xl overflow-x-auto shadow-xs shrink-0${mobile ? ' sim-m-indicators' : ''}`}>
         <div className="bg-[#2d5f47] text-white px-4 py-3 font-bold text-xs uppercase tracking-wider">
           Indicadores Financieros del Proyecto
         </div>

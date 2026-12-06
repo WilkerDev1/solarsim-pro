@@ -13,6 +13,8 @@ interface PriceCatalogUploadStepProps {
   handleStartScan: () => void;
   isProcessing: boolean;
   progressStatus: string;
+  /** Shell móvil: sin textos de ayuda ni «Arrastra…»; el botón de analizar va en el pie fijo de la hoja. */
+  mobile?: boolean;
 }
 
 /** Step 1 of the price-list scanner: supplier name, file drop zone and scan button. */
@@ -28,6 +30,7 @@ export const PriceCatalogUploadStep: React.FC<PriceCatalogUploadStepProps> = ({
   handleStartScan,
   isProcessing,
   progressStatus,
+  mobile = false,
 }) => (
     /* PASO 1: SUBIR ARCHIVO Y ESPECIFICAR PROVEEDOR */
     <div className="space-y-4">
@@ -48,7 +51,7 @@ export const PriceCatalogUploadStep: React.FC<PriceCatalogUploadStepProps> = ({
             placeholder="Escribe el nombre del proveedor (ej: Enersys RD, RAAS Solar, Fersan...)"
             value={manualSupplierName}
             onChange={(e) => setManualSupplierName(e.target.value)}
-            className={`flex-1 border rounded-lg px-3 py-2 text-xs font-semibold bg-white border-slate-300 text-slate-900 dark:bg-[#14141c] dark:border-[#38384a] dark:text-white`}
+            className={`flex-1 border rounded-lg px-3 py-2 ${mobile ? "min-h-[44px] text-base" : "text-xs"} font-semibold bg-white border-slate-300 text-slate-900 dark:bg-[#14141c] dark:border-[#38384a] dark:text-white`}
           />
           {existingSupplierNames.length > 0 && (
             <select
@@ -56,7 +59,7 @@ export const PriceCatalogUploadStep: React.FC<PriceCatalogUploadStepProps> = ({
                 if (e.target.value)
                   setManualSupplierName(e.target.value);
               }}
-              className={`border rounded-lg px-3 py-2 text-xs font-semibold bg-white border-slate-300 text-slate-700 dark:bg-[#14141c] dark:border-[#38384a] dark:text-zinc-300`}
+              className={`border rounded-lg px-3 py-2 ${mobile ? "min-h-[44px] text-sm" : "text-xs"} font-semibold bg-white border-slate-300 text-slate-700 dark:bg-[#14141c] dark:border-[#38384a] dark:text-zinc-300`}
               defaultValue=""
             >
               <option value="" disabled>
@@ -70,18 +73,18 @@ export const PriceCatalogUploadStep: React.FC<PriceCatalogUploadStepProps> = ({
             </select>
           )}
         </div>
-        <p
+        {!mobile && <p
           className={`text-[11px] text-slate-500 dark:text-zinc-400`}
         >
           * Si lo dejas vacío, la IA intentará detectarlo
           automáticamente en el membrete del documento.
-        </p>
+        </p>}
       </div>
 
       {/* Dropzone de Archivo */}
       <div
         onClick={() => fileInputRef.current?.click()}
-        className={`p-8 rounded-2xl border-2 border-dashed transition-all cursor-pointer text-center flex flex-col items-center justify-center gap-3 ${
+        className={`${mobile ? "p-5" : "p-8"} rounded-2xl border-2 border-dashed transition-all cursor-pointer text-center flex flex-col items-center justify-center gap-3 ${
           selectedFile
             ? "border-purple-500/50 bg-purple-500/5"
             : isDark
@@ -109,8 +112,7 @@ export const PriceCatalogUploadStep: React.FC<PriceCatalogUploadStepProps> = ({
               <p
                 className={`text-[11px] mt-0.5 text-slate-500 dark:text-zinc-400`}
               >
-                {(selectedFile.size / 1024 / 1024).toFixed(2)} MB • Clic
-                para cambiar archivo
+                {(selectedFile.size / 1024 / 1024).toFixed(2)} MB • {mobile ? "Toca para cambiar" : "Clic para cambiar archivo"}
               </p>
             </div>
           </>
@@ -120,6 +122,10 @@ export const PriceCatalogUploadStep: React.FC<PriceCatalogUploadStepProps> = ({
               <UploadCloud className="w-8 h-8 text-purple-400" />
             </div>
             <div>
+              {mobile ? (
+                <p className="font-bold text-sm">Elige un PDF o una imagen</p>
+              ) : (
+              <>
               <p className="font-bold text-xs text-zinc-200">
                 Arrastra tu archivo PDF o Imagen de cotización / lista
                 de precios
@@ -130,13 +136,15 @@ export const PriceCatalogUploadStep: React.FC<PriceCatalogUploadStepProps> = ({
                 Soporta listas de distribuidores en PDF, capturas de
                 pantalla o facturas proforma (hasta 20MB)
               </p>
+              </>
+              )}
             </div>
           </>
         )}
       </div>
 
-      {/* Botón de Escanear */}
-      <div className="flex justify-end pt-2">
+      {/* Botón de Escanear (en móvil va en el pie fijo de la hoja) */}
+      {!mobile && <div className="flex justify-end pt-2">
         <button
           type="button"
           disabled={!selectedFile || !fileBase64 || isProcessing}
@@ -155,6 +163,6 @@ export const PriceCatalogUploadStep: React.FC<PriceCatalogUploadStepProps> = ({
             </>
           )}
         </button>
-      </div>
+      </div>}
     </div>
 );

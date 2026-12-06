@@ -86,13 +86,13 @@ export const RemoteMcpPanelView: React.FC<RemoteMcpPanelViewProps> = (props) => 
           <div className="space-y-2 rounded-lg border border-amber-300 bg-amber-50 p-4 dark:border-amber-700 dark:bg-amber-950/30">
             <p className="text-sm font-medium text-amber-900 dark:text-amber-200">Copia el token ahora: no se volverá a mostrar.</p>
             <code className="block break-all text-xs text-amber-950 dark:text-amber-100">{newToken}</code>
-            <div className="flex gap-2">
+            <div className="flex gap-2" data-settings-stack="">
               <button type="button" onClick={() => props.onCopy(newToken)} className={button}><KeyRound className="h-3.5 w-3.5" />Copiar token</button>
               <button type="button" onClick={props.onDismissToken} className={button}>Listo</button>
             </div>
           </div>
         ) : (
-          <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); if (name.trim()) props.onCreate({ name: name.trim(), scope, expiresInDays: days }); }}>
+          <form className="flex flex-wrap items-end gap-2" data-settings-stack="" onSubmit={(e) => { e.preventDefault(); if (name.trim()) props.onCreate({ name: name.trim(), scope, expiresInDays: days }); }}>
             <label className="flex flex-col gap-1 text-xs text-slate-500 dark:text-zinc-400">Nombre
               <input className={field} value={name} maxLength={120} placeholder="p. ej. Claude Code portátil" onChange={(e) => setName(e.target.value)} />
             </label>

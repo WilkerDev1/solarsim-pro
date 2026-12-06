@@ -20,7 +20,10 @@ import {
   GripVertical,
   RotateCcw,
   LayoutDashboard,
+  ArrowUp,
+  ArrowDown,
 } from 'lucide-react';
+import { useShellMode } from '../../../features/shell/useShellMode';
 import { DOCUMENT_SECTION_IDS, DOCUMENT_SECTIONS, sectionLabel } from '../../../../shared/documentTexts/sections';
 import { SAVINGS_SECTION_IDS, type SectionVisibility } from '../../../../shared/documentLayout';
 import { hasSavingsComparison, noSavingsNote, resolveSavingsBasis } from '../../../../shared/offGridSupply';
@@ -64,6 +67,8 @@ export const PDFSectionToggles: React.FC<PDFSectionTogglesProps> = ({
   updateSpecs,
 }) => {
   const projectionEnabled = useSelfConsumptionProjection();
+  // Móvil: sin arrastre; el orden cambia con ↑ / ↓ y toda la fila activa o quita la sección.
+  const mobile = useShellMode() === 'mobile';
   const [draggedIdx, setDraggedIdx] = useState<number | null>(null);
   const [dragOverIdx, setDragOverIdx] = useState<number | null>(null);
 
@@ -120,15 +125,17 @@ export const PDFSectionToggles: React.FC<PDFSectionTogglesProps> = ({
             <h3 className={`text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400`}>
               1. Estructura y Orden de Páginas
             </h3>
-            <span className={`text-[10px] block text-slate-400 dark:text-zinc-500`}>
-              Arrastra con ⋮⋮ para cambiar el orden en el PDF
-            </span>
+            {!mobile && (
+              <span className={`text-[10px] block text-slate-400 dark:text-zinc-500`}>
+                Arrastra con ⋮⋮ para cambiar el orden en el PDF
+              </span>
+            )}
           </div>
           {isOrderModified && (
             <button
               type="button"
               onClick={handleResetOrder}
-              className={`text-[10px] font-semibold flex items-center gap-1 px-2 py-0.5 rounded-md border transition-colors cursor-pointer border-slate-300 bg-slate-100 text-slate-600 hover:bg-slate-200 hover:text-slate-900 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-700 dark:hover:text-white`}
+              className={`${mobile ? 'min-h-[44px] px-3 text-xs rounded-xl' : 'text-[10px] px-2 py-0.5 rounded-md'} font-semibold flex items-center gap-1 border transition-colors cursor-pointer border-slate-300 bg-slate-100 text-slate-600 hover:bg-slate-200 hover:text-slate-900 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-700 dark:hover:text-white`}
               title="Restablecer orden predeterminado"
             >
               <RotateCcw className="w-3 h-3" />
@@ -144,6 +151,77 @@ export const PDFSectionToggles: React.FC<PDFSectionTogglesProps> = ({
             const Icon = config.icon;
             const isDragging = draggedIdx === index;
             const isDragOver = dragOverIdx === index;
+            const locked = savingsLocked(sectionId);
+
+            if (mobile) {
+              const tone = config.visible
+                ? config.isConfidential
+                  ? 'bg-amber-50/80 border-amber-300 text-amber-950 dark:bg-amber-950/40 dark:border-amber-600/60 dark:text-amber-200'
+                  : 'bg-emerald-50/70 border-emerald-300 text-emerald-950 dark:bg-emerald-950/40 dark:border-emerald-600/60 dark:text-white'
+                : 'bg-slate-50 border-slate-200 text-slate-600 dark:bg-[#1b1b22] dark:border-[#2a2a36] dark:text-zinc-400';
+              return (
+                <div key={sectionId} data-section-row={sectionId} className={`pdf-touch-row rounded-xl border ${tone}`}>
+                  <div className="flex items-center gap-1">
+                    <label className={`flex-1 min-w-0 min-h-[44px] flex items-center gap-2 pl-3 pr-1 ${locked ? 'cursor-not-allowed' : 'cursor-pointer'}`}>
+                      <span className="w-6 text-center text-xs font-mono font-bold opacity-70 shrink-0">{index + 1}</span>
+                      <span className="min-w-0 flex-1 py-1">
+                        <span className="block text-sm font-semibold leading-tight line-clamp-2 [overflow-wrap:anywhere]">{config.title}</span>
+                        {locked && (
+                          <span className="block text-xs opacity-75 truncate">
+                            {savingsBasis === 'generator_missing_cost' ? 'Falta el costo del generador' : 'Sin comparación: no aplica'}
+                          </span>
+                        )}
+                      </span>
+                      {config.isConfidential && <Lock className="w-3.5 h-3.5 shrink-0 text-amber-600 dark:text-amber-400" aria-label="Confidencial" />}
+                      <input
+                        type="checkbox"
+                        checked={config.visible}
+                        disabled={locked}
+                        onChange={(e) => config.toggle(e.target.checked)}
+                        className={`w-5 h-5 rounded focus:ring-0 cursor-pointer shrink-0 ${config.isConfidential ? 'text-amber-600' : 'text-emerald-600'}`}
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      className="pdf-touch-move"
+                      disabled={index === 0}
+                      onClick={() => handleReorderSections(index, index - 1)}
+                      aria-label={`Subir ${config.title}`}
+                    >
+                      <ArrowUp className="w-4 h-4" aria-hidden />
+                    </button>
+                    <button
+                      type="button"
+                      className="pdf-touch-move"
+                      disabled={index === currentOrder.length - 1}
+                      onClick={() => handleReorderSections(index, index + 1)}
+                      aria-label={`Bajar ${config.title}`}
+                    >
+                      <ArrowDown className="w-4 h-4" aria-hidden />
+                    </button>
+                  </div>
+                  {projectionEnabled && sectionId === 'energy' && config.visible && (() => {
+                    const showSelfConsumption = project?.customization?.showSelfConsumptionInProposal !== undefined
+                      ? project.customization.showSelfConsumptionInProposal
+                      : (project?.specs?.showSelfConsumptionBreakdown !== false);
+                    return (
+                      <label className="min-h-[44px] mx-3 border-t border-slate-200 dark:border-zinc-800/80 flex items-center justify-between gap-2 text-xs cursor-pointer">
+                        <span>Autoconsumo en tablas y gráfica</span>
+                        <input
+                          type="checkbox"
+                          checked={showSelfConsumption}
+                          onChange={(e) => {
+                            updateDocumentCustomization?.({ showSelfConsumptionInProposal: e.target.checked });
+                            updateSpecs?.({ showSelfConsumptionBreakdown: e.target.checked });
+                          }}
+                          className="w-5 h-5 rounded text-blue-600 focus:ring-0 cursor-pointer shrink-0"
+                        />
+                      </label>
+                    );
+                  })()}
+                </div>
+              );
+            }
 
             return (
               <div

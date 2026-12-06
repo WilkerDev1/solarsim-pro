@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useSimulationStore } from '../../../store/useSimulationStore';
 import { useShallow } from 'zustand/react/shallow';
 import { GitCommit, X, Check, Tag } from 'lucide-react';
+import { useShellMode } from '../../../features/shell/useShellMode';
 
 interface CreateSnapshotModalProps {
   isOpen: boolean;
@@ -13,6 +14,8 @@ export const CreateSnapshotModal: React.FC<CreateSnapshotModalProps> = ({ isOpen
   const { createSnapshot } = useSimulationStore(useShallow((s) => ({ createSnapshot: s.createSnapshot })));
   const [label, setLabel] = useState('');
   const [notes, setNotes] = useState('');
+  // Shell móvil: hoja inferior sin subtítulo ni «(Hito Git)», cierre y acciones de 44 px.
+  const mobile = useShellMode() === 'mobile';
 
   if (!isOpen) return null;
 
@@ -27,22 +30,27 @@ export const CreateSnapshotModal: React.FC<CreateSnapshotModalProps> = ({ isOpen
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-150">
-      <div className="w-full max-w-md bg-[#161b22] border border-[#30363d] rounded-2xl shadow-2xl p-6 flex flex-col gap-4 text-zinc-100 select-none">
+    <div role={mobile ? 'dialog' : undefined} aria-modal={mobile || undefined} aria-label={mobile ? 'Crear punto de restauración' : undefined} className={`fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex justify-center animate-in fade-in duration-150 ${mobile ? 'items-end p-0' : 'items-center p-4'}`}>
+      <div className={`w-full max-w-md bg-[#161b22] border border-[#30363d] shadow-2xl flex flex-col gap-4 text-zinc-100 select-none ${mobile ? 'snapshot-sheet rounded-t-2xl max-h-[85dvh] overflow-y-auto overscroll-contain px-4 pt-2 pb-[max(16px,env(safe-area-inset-bottom))]' : 'rounded-2xl p-6'}`}>
         {/* Header */}
         <div className="flex items-center justify-between border-b border-[#30363d] pb-3">
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-xl bg-purple-500/20 text-purple-400 flex items-center justify-center">
               <GitCommit className="w-4 h-4" />
             </div>
+            {mobile ? (
+              <h3 className="text-base font-bold text-white">Crear punto de restauración</h3>
+            ) : (
             <div>
               <h3 className="text-sm font-bold text-white">Crear Punto de Restauración (Hito Git)</h3>
               <p className="text-[11px] text-zinc-400">Guarda una versión inmutable de esta propuesta</p>
             </div>
+            )}
           </div>
           <button
             onClick={onClose}
-            className="p-1 rounded-lg text-zinc-400 hover:text-white hover:bg-[#21262d] transition-colors cursor-pointer"
+            aria-label="Cerrar"
+            className={`${mobile ? 'w-11 h-11 flex items-center justify-center shrink-0' : 'p-1'} rounded-lg text-zinc-400 hover:text-white hover:bg-[#21262d] transition-colors cursor-pointer`}
           >
             <X className="w-4 h-4" />
           </button>

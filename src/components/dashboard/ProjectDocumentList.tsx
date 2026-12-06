@@ -10,7 +10,7 @@ import {
   stopProposalDrag,
 } from "../../features/proposals/proposalGroups";
 import { ProposalDecisionField } from "../../features/proposals/ProposalDecisionField";
-import React from "react";
+import React, { useMemo } from "react";
 import { Cloud, FileText, Laptop } from "lucide-react";
 import { ProjectSimulation } from "../../types";
 import { useSimulationStore } from "../../store/useSimulationStore";
@@ -23,15 +23,26 @@ import { ProjectActionsMenu } from "./ProjectActionsMenu";
 import { projectType, projectSyncLabel } from "./projectPresentation";
 import { ProposalDates } from "./ProposalDates";
 import { LegacyRegimeBadge } from "../../features/proposals/LegacyRegimeBadge";
+import { contractPriceForTotals } from "../../domain/proposalCompleteness";
+import { useEnergyCalculationMode } from "../../features/application/useApplicationFeatures";
+import { summaryMoney } from "../hub/proposalSummaryData";
 
 export function ProjectDocumentList({
   projects,
+  stacked = false,
 }: {
   projects: ProjectSimulation[];
+  /** Shell móvil: filas apiladas legibles (nombre, kWp/precio, estado) en lugar de la tabla ancha. */
+  stacked?: boolean;
 }) {
-  const setActiveProject = useSimulationStore(
-    (state) => state.setActiveProject,
-  );
+  if (stacked)
+    return (
+      <ul aria-label="Propuestas" className="mobile-proposal-list divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200 bg-white dark:divide-zinc-800 dark:border-zinc-800 dark:bg-zinc-900">
+        {projects.map((project) => (
+          <ProjectDocumentStackedRow key={project.id} project={project} />
+        ))}
+      </ul>
+    );
   return (
     <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white dark:border-zinc-800 dark:bg-zinc-900">
       <table className="w-full min-w-[760px] xl:min-w-[1120px] border-collapse text-left text-sm">
@@ -172,5 +183,47 @@ function ProjectDocumentRow({ project }: { project: ProjectSimulation }) {
         <ProjectActionsMenu project={project} />
       </td>
     </tr>
+  );
+}
+
+function ProjectDocumentStackedRow({ project }: { project: ProjectSimulation }) {
+  const { projects, setActiveProject } = useSimulationStore(useShallow((s) => ({ projects: s.projects, setActiveProject: s.setActiveProject })));
+  const mode = useEnergyCalculationMode();
+  const family = proposalFamily(project, projects);
+  const price = useMemo(() => contractPriceForTotals(project, mode), [project, mode]);
+  return (
+    <li data-proposal-row className="px-4 py-3">
+      <div
+        className={`flex items-start gap-2 ${family.grouped ? "proposal-family-mark" : ""}`}
+        style={{
+          marginInlineStart: Math.min(family.depth, 2) * 12,
+          ...({ "--family-color": family.color } as React.CSSProperties),
+        }}
+      >
+        <div className="min-w-0 flex-1">
+          <ProposalGroupControls project={project} />
+          <button
+            type="button"
+            onClick={() => setActiveProject(project.id, "project-hub")}
+            className="block min-h-11 w-full text-left text-base font-semibold leading-snug text-slate-900 dark:text-zinc-100"
+          >
+            {project.client.name || "Sin nombre"}
+          </button>
+          <p className="text-xs text-slate-500 dark:text-zinc-400">
+            {project.client.projectId || "Sin código"} · {project.client.province || "Sin provincia"}
+          </p>
+          <p className="mt-1 text-sm font-medium tabular-nums text-slate-800 dark:text-zinc-200">
+            {calculateTotalDCCapacityKWp(project.specs).toFixed(2)} <span className="text-xs font-normal text-slate-500 dark:text-zinc-400">kWp</span>
+            <span className="mx-1.5 text-slate-300 dark:text-zinc-600" aria-hidden>·</span>
+            {price > 0 ? <>{summaryMoney(price)} <span className="text-xs font-normal text-slate-500 dark:text-zinc-400">USD</span></> : "—"}
+          </p>
+          <LegacyRegimeBadge project={project} className="mt-1" />
+        </div>
+        <ProjectActionsMenu project={project} />
+      </div>
+      <div className="mt-2">
+        <ProposalDecisionField project={project} />
+      </div>
+    </li>
   );
 }

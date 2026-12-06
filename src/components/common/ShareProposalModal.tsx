@@ -88,6 +88,9 @@ export const ShareProposalModal: React.FC<ShareProposalModalProps> = (props) => 
     }
   }, [isOpen, requestScope]);
 
+  // El foco entra en el diálogo para que Escape lo cierre (y no llegue a Ajustes ni a la vista de detrás).
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (isOpen) dialogRef.current?.focus({ preventScroll: true }); }, [isOpen]);
   if (!isOpen) return null;
   const sharingAllowed = isSharePublishingAllowedInRuntime();
 
@@ -160,27 +163,30 @@ export const ShareProposalModal: React.FC<ShareProposalModalProps> = (props) => 
     : '';
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-xs animate-in fade-in duration-200">
+    <div className="mobile-sheet-backdrop fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-xs animate-in fade-in duration-200">
       <div
+        ref={dialogRef}
         role="dialog" aria-modal="true" aria-label="Compartir propuesta web"
-        className={`w-full max-w-lg rounded-3xl border shadow-2xl overflow-hidden transition-all flex flex-col bg-white border-slate-200 text-slate-900 dark:bg-[#14141a] dark:border-[#2a2a36] dark:text-zinc-100`}
+        tabIndex={-1}
+        onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onClose(); } }}
+        className={`mobile-sheet w-full max-w-lg rounded-3xl focus:outline-none border shadow-2xl overflow-hidden transition-all flex flex-col bg-white border-slate-200 text-slate-900 dark:bg-[#14141a] dark:border-[#2a2a36] dark:text-zinc-100`}
       >
         {/* Header */}
         <div
-          className={`px-6 py-4 border-b flex items-center justify-between border-slate-100 bg-slate-50 dark:border-[#242432] dark:bg-[#101015]`}
+          className={`mobile-sheet-head px-6 py-4 border-b flex items-center justify-between border-slate-100 bg-slate-50 dark:border-[#242432] dark:bg-[#101015]`}
         >
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-emerald-600 to-teal-500 flex items-center justify-center text-white shadow-md shadow-emerald-950/40">
+          <div className="flex min-w-0 flex-1 items-center gap-3">
+            <div className="mobile-hide w-10 h-10 rounded-2xl bg-gradient-to-tr from-emerald-600 to-teal-500 flex items-center justify-center text-white shadow-md shadow-emerald-950/40">
               <Globe className="w-5 h-5" />
             </div>
-            <div>
+            <div className="min-w-0">
               <h2 className={`font-extrabold text-base tracking-tight flex items-center gap-2 text-slate-900 dark:text-white`}>
                 Compartir Propuesta Web
-                <span className="text-[10px] font-mono font-bold text-emerald-400 bg-emerald-950/80 px-2 py-0.5 rounded-full border border-emerald-800/60">
+                <span className="mobile-hide text-[10px] font-mono font-bold text-emerald-400 bg-emerald-950/80 px-2 py-0.5 rounded-full border border-emerald-800/60">
                   Cloudflare
                 </span>
               </h2>
-              <p className={`text-xs text-slate-600 dark:text-slate-300`}>
+              <p className={`truncate text-xs text-slate-600 dark:text-slate-300`}>
                 {clientName} • {systemKWp} kWp
               </p>
             </div>
@@ -189,7 +195,9 @@ export const ShareProposalModal: React.FC<ShareProposalModalProps> = (props) => 
           <div className="flex items-center gap-1">
             <button
               onClick={() => setShowSettings(!showSettings)}
-              className={`p-2 rounded-xl border transition-colors cursor-pointer ${
+              aria-label="Configurar servidor Cloudflare"
+              aria-expanded={showSettings}
+              className={`mobile-icon-button p-2 rounded-xl border transition-colors cursor-pointer ${
                 showSettings
                   ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-400'
                   : isDark
@@ -204,7 +212,7 @@ export const ShareProposalModal: React.FC<ShareProposalModalProps> = (props) => 
             <button
               onClick={onClose}
               aria-label="Cerrar publicación web"
-              className={`p-2 rounded-xl border transition-colors cursor-pointer border-slate-200 text-slate-500 hover:text-slate-900 hover:bg-slate-100 dark:border-[#2e2e3e] dark:text-zinc-400 dark:hover:text-white dark:hover:bg-[#20202c]`}
+              className={`mobile-icon-button p-2 rounded-xl border transition-colors cursor-pointer border-slate-200 text-slate-500 hover:text-slate-900 hover:bg-slate-100 dark:border-[#2e2e3e] dark:text-zinc-400 dark:hover:text-white dark:hover:bg-[#20202c]`}
             >
               <X className="w-4 h-4" />
             </button>
@@ -220,7 +228,7 @@ export const ShareProposalModal: React.FC<ShareProposalModalProps> = (props) => 
               <span className={`font-bold text-slate-700 dark:text-slate-300`}>URL del Worker Cloudflare:</span>
               <button
                 onClick={() => setWorkerUrl(DEFAULT_WORKER_URL)}
-                className="text-[11px] text-emerald-500 hover:underline cursor-pointer"
+                className="mobile-touch text-[11px] text-emerald-500 hover:underline cursor-pointer"
               >
                 Restablecer por defecto
               </button>
@@ -244,14 +252,15 @@ export const ShareProposalModal: React.FC<ShareProposalModalProps> = (props) => 
         )}
 
         {/* Main Body */}
-        <div className="p-6 space-y-5 overflow-y-auto max-h-[75vh]">
+        <div className="mobile-sheet-body p-6 space-y-5 overflow-y-auto max-h-[75vh]">
           {/* Validity Selector */}
           <div>
             <label className={`block text-xs font-bold uppercase tracking-wider mb-2 flex items-center gap-1.5 text-slate-600 dark:text-slate-300`}>
               <Clock className="w-3.5 h-3.5 text-emerald-400" />
               Tiempo de Vigencia del Enlace
             </label>
-            <div className="grid grid-cols-4 gap-2">
+            {/* Vigencia: 4 columnas en escritorio, 2 × 2 en el móvil. */}
+            <div className="grid grid-cols-4 gap-2 [[data-mobile-shell]_&]:grid-cols-2">
               {[3, 7, 15, 30].map((days) => (
                 <button
                   key={days}
@@ -401,7 +410,7 @@ export const ShareProposalModal: React.FC<ShareProposalModalProps> = (props) => 
                   type="button"
                   onClick={handleGenerateLink}
                   disabled={isLoading}
-                  className="text-xs text-slate-500 hover:text-emerald-400 transition-colors inline-flex items-center gap-1.5 cursor-pointer"
+                  className="mobile-touch text-xs text-slate-500 hover:text-emerald-400 transition-colors inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   <RefreshCw className={`w-3 h-3 ${isLoading ? 'animate-spin' : ''}`} />
                   <span>Regenerar con nueva vigencia ({validityDays} días)</span>
@@ -413,7 +422,7 @@ export const ShareProposalModal: React.FC<ShareProposalModalProps> = (props) => 
                     onClose();
                     store.openSettingsModal('cloudflare');
                   }}
-                  className="text-[11px] text-slate-400 hover:text-orange-400 dark:hover:text-orange-300 transition-colors inline-flex items-center gap-1.5 cursor-pointer pt-1"
+                  className="mobile-touch text-[11px] text-slate-400 hover:text-orange-400 dark:hover:text-orange-300 transition-colors inline-flex items-center gap-1.5 cursor-pointer pt-1"
                 >
                   <Globe className="w-3 h-3" />
                   <span>Ver historial completo de propuestas en Ajustes</span>
