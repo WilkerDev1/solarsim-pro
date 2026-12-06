@@ -1,4 +1,5 @@
 import type { PersistStorage, StorageValue } from 'zustand/middleware';
+import { isPersistenceSuspended, isQuotaExceededError, reportStorageQuotaExceeded, reportStorageWriteSucceeded } from '../../platform/webStorageGuard';
 
 export type TextStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 
@@ -31,17 +32,31 @@ export function createDeferredJSONStorage<S>(resolve: () => TextStorage, delayMs
   const flush = () => {
     if (timer) clearTimeout(timer);
     timer = null;
+    // Otra pestaña web tiene el cerrojo de escritura (platform/webStorageGuard.ts): esta no pisa lo que aquella guarda.
+    if (isPersistenceSuspended()) {
+      pending.clear();
+      forced.clear();
+      return;
+    }
     for (const [name, value] of pending) {
       pending.delete(name);
       const force = forced.delete(name);
       const last = written.get(name);
       if (!force && last && last.version === value.version && sameState(last.state, value.state)) continue;
       const storage = resolve();
-      if (codec) {
-        storage.setItem(name, JSON.stringify({ ...value, state: codec.encode(name, value.state, storage) }));
-        codec.committed(name, storage);
-      } else storage.setItem(name, JSON.stringify(value));
+      try {
+        if (codec) {
+          storage.setItem(name, JSON.stringify({ ...value, state: codec.encode(name, value.state, storage) }));
+          codec.committed(name, storage);
+        } else storage.setItem(name, JSON.stringify(value));
+      } catch (error) {
+        if (!isQuotaExceededError(error)) throw error;
+        // Cuota llena: nunca en silencio. Queda como aviso visible y `written` no avanza, así la próxima escritura reintenta.
+        reportStorageQuotaExceeded(name, error);
+        continue;
+      }
       written.set(name, value);
+      reportStorageWriteSucceeded();
     }
   };
   const schedule = () => { timer ??= setTimeout(flush, delayMs); };

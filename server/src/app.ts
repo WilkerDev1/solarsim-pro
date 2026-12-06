@@ -31,6 +31,7 @@ import { createAuthenticator } from "./security.js";
 import { registerAuthRoutes } from "./modules/auth.js";
 import { registerUsersRoutes } from "./modules/users.js";
 import { registerProjectsRoutes } from "./modules/projects.js";
+import { registerProjectAttachmentRoutes } from "./modules/projectAttachments.js";
 import { registerEquipmentRoutes } from "./modules/equipment.js";
 import { registerEquipmentPriceRoutes } from "./modules/equipmentPrices.js";
 import { registerTariffsRoutes } from "./modules/tariffs.js";
@@ -105,7 +106,7 @@ export function createApp(options: {
       return c.json({
         status: "ok",
         service: "SolarSim Pro Sync API",
-        version: "2.14.1",
+        version: "2.15.0",
         database: "connected",
       });
     } catch {
@@ -116,6 +117,7 @@ export function createApp(options: {
   registerCompanyRoutes(app, deps);
   registerUsersRoutes(app, deps);
   registerProjectsRoutes(app, deps);
+  registerProjectAttachmentRoutes(app, deps);
   registerEquipmentRoutes(app, deps);
   registerEquipmentPriceRoutes(app, deps);
   registerFolderRoutes(app, deps);

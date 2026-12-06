@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Copy, Eye, FileText, PencilLine, Trash2 } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { ArrowLeft, Copy, Eye, FileText, PencilLine, Trash2 } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { ITBIS_RATE } from '../../../../shared/financialRules';
 import { attachmentDestinationLabel, computeQuotationTotals, effectiveQuotationStatus, formatAmount, formatMoney } from '../../../../shared/quotations';
@@ -42,10 +42,15 @@ interface QuotationDetailDockProps {
   readOnly: boolean;
   /** Tras duplicar, el catálogo selecciona la copia y la pone a la vista. */
   onDuplicated?: (copy: QuotationRecord) => void;
+  /**
+   * Shell móvil: el detalle es una pantalla modal sobre la lista, con «← Cotizaciones» en lugar del título «Detalle».
+   * Escape y ese botón la cierran. Sin `onClose` es el dock de siempre (escritorio).
+   */
+  onClose?: () => void;
 }
 
 /** Vista previa de la cotización seleccionada con sus acciones. Mirarla nunca escribe en el store. */
-export function QuotationDetailDock({ quotation, today, readOnly, onDuplicated }: QuotationDetailDockProps) {
+export function QuotationDetailDock({ quotation, today, readOnly, onDuplicated, onClose }: QuotationDetailDockProps) {
   const {
     changes, deletionQueue, syncSettings, folders, openQuotation, duplicateQuotationRecord, setQuotationStatus, deleteQuotationRecord, resolveQuotationConflict,
   } = useSimulationStore(useShallow((s) => ({
@@ -63,6 +68,23 @@ export function QuotationDetailDock({ quotation, today, readOnly, onDuplicated }
   const folder = quotation.folderId ? folders.find((f) => f.id === quotation.folderId) : undefined;
   const transitions = readOnly ? [] : quotationStatusActions(quotation.status);
   const itbisPct = Math.round(ITBIS_RATE * 100);
+  const sheet = !!onClose;
+  const back = useRef<HTMLButtonElement>(null);
+  // Al abrirse como pantalla, el foco entra por «← Cotizaciones»; Escape la cierra aunque el foco se haya perdido (salvo
+  // que otro diálogo encima, p. ej. una confirmación, ya lo haya atendido).
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  useEffect(() => {
+    if (!sheet) return undefined;
+    back.current?.focus();
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector('dialog[open]')) return;
+      event.preventDefault();
+      closeRef.current?.();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [sheet]);
 
   const changeStatus = async (to: QuotationStatus, label: string) => {
     setError(null);
@@ -101,9 +123,17 @@ export function QuotationDetailDock({ quotation, today, readOnly, onDuplicated }
   ].filter(Boolean);
 
   return (
-    <aside className="qh-panel qh-dock" aria-label="Detalle de la cotización seleccionada">
+    <aside
+      className={`qh-panel qh-dock${sheet ? ' qh-dock-sheet' : ''}`}
+      aria-label="Detalle de la cotización seleccionada"
+      {...(sheet ? { role: 'dialog', 'aria-modal': true } : {})}
+    >
       <div className="qh-dock-head">
-        <h2>Detalle</h2>
+        {sheet ? (
+          <button ref={back} type="button" className="qh-sheet-back" onClick={onClose}>
+            <ArrowLeft className="h-5 w-5" aria-hidden="true" />Cotizaciones
+          </button>
+        ) : <h2>Detalle</h2>}
         <div className="qh-dock-actions">
           <button type="button" className="qh-btn" onClick={() => openQuotation(quotation.id)}>
             {readOnly ? <Eye className="h-4 w-4" aria-hidden="true" /> : <PencilLine className="h-4 w-4" aria-hidden="true" />}

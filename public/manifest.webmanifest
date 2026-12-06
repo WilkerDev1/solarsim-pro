@@ -1,0 +1,15 @@
+{
+  "name": "SolarSim Web",
+  "short_name": "SolarSim",
+  "description": "Simulador de propuestas fotovoltaicas y de baterías.",
+  "lang": "es",
+  "dir": "ltr",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#10141d",
+  "theme_color": "#10141d",
+  "icons": [
+    { "src": "/favicon.png", "sizes": "any", "type": "image/png" }
+  ]
+}

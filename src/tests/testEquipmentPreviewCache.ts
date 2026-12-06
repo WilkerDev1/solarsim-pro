@@ -39,6 +39,46 @@ assert.notEqual(previewCacheKey('local', 'a', 'thumb'), previewCacheKey(scope, '
   assert.equal(cache.peek(key), results[0], 'peek reads memory synchronously');
 }
 
+// clearScope bumps the scope generation: a load still in flight when the session ends is discarded (neither memoized nor
+// persisted), other scopes are untouched, and a new load after the purge starts fresh instead of joining the stale one.
+{
+  const storage = createMemoryPreviewStorage();
+  const cache = createEquipmentPreviewCache({ storage });
+  const other = previewCacheKey('local', 'logo', 'thumb');
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  let calls = 0;
+  let started!: () => void;
+  const loaderStarted = new Promise<void>((resolve) => { started = resolve; });
+  const late = cache.load(key, async () => { calls++; started(); await gate; return blob('previous session'); });
+  const untouched = cache.load(other, async () => { await gate; return blob('local logo'); });
+  await loaderStarted; // the request is on the wire when the session ends
+  await cache.clearScope(scope);
+  const fresh = cache.load(key, async () => { calls++; return blob('new session'); });
+  release();
+  assert.equal(await late, null, 'the stale load resolves without a blob');
+  assert.equal(await (await fresh)?.text(), 'new session', 'a load after clearScope runs its own loader');
+  assert.equal(calls, 2);
+  await cache.flush();
+  assert.equal(await cache.peek(key)?.text(), 'new session', 'memory keeps only the new session blob');
+  assert.equal(await (await storage.get(key))?.blob.text(), 'new session', 'storage keeps only the new session blob');
+  assert.equal(await (await untouched)?.text(), 'local logo', 'other scopes are unaffected');
+  // Stale with no newer load: nothing at all is left behind.
+  let releaseOnly!: () => void;
+  const gateOnly = new Promise<void>((resolve) => { releaseOnly = resolve; });
+  const lone = previewCacheKey(scope, 'asset/lone', 'thumb');
+  let loneStarted!: () => void;
+  const loneOnWire = new Promise<void>((resolve) => { loneStarted = resolve; });
+  const pendingLone = cache.load(lone, async () => { loneStarted(); await gateOnly; return blob('lone'); });
+  await loneOnWire;
+  await cache.clearScope(scope);
+  releaseOnly();
+  assert.equal(await pendingLone, null);
+  await cache.flush();
+  assert.equal(cache.peek(lone), null, 'not memoized');
+  assert.equal(await storage.get(lone), null, 'not persisted');
+}
+
 // Persistence: a new cache over the same storage reads the stored blob without the network.
 {
   const storage = createMemoryPreviewStorage();

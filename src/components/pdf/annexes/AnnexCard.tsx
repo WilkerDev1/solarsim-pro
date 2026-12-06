@@ -1,7 +1,10 @@
 import React from 'react';
-import { ExternalLink, GripVertical, Sparkles, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, ExternalLink, GripVertical, Sparkles, Trash2 } from 'lucide-react';
+import { useShellMode } from '../../../features/shell/useShellMode';
 import type { AttachedPDFDocument } from '../../../types';
 import { AnnexThumbnail } from './AnnexThumbnail';
+import { InfoTip } from '../../simulator/params/ui';
+import { MANUAL_ANNEX_STATE_TEXT, type ManualAnnexSyncEntry, type ManualAnnexSyncState } from '../../../store/sync/manualAnnexRegistry';
 
 export function formatFileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -12,6 +15,8 @@ export function formatFileSize(bytes: number): string {
 export interface AnnexCardProps {
   doc: AttachedPDFDocument;
   idx: number;
+  /** Número de anexos de la lista (para desactivar «Bajar» en el último en móvil). */
+  total?: number;
   isDark: boolean;
   draggedAttIndex: number | null;
   dragOverAttIndex: number | null;
@@ -23,47 +28,92 @@ export interface AnnexCardProps {
   handleRemoveAttachment: (id: string) => void;
   handleToggleEnabled: (id: string, enabled: boolean) => void;
   handleToggleAddToToc: (id: string, addToTableOfContents: boolean) => void;
+  /** Estado de sincronización entre equipos de un anexo manual de una propuesta en la nube (`null` = no aplica). */
+  syncState?: ManualAnnexSyncEntry | null;
+  /** «Volver a adjuntar» (mismo anexo, archivo nuevo); solo para quien puede editar. */
+  onReattach?: (id: string) => void;
+  /** «Reintentar» la subida; solo para quien puede editar. */
+  onRetry?: (id: string) => void;
+}
+
+const STATE_TONE: Record<ManualAnnexSyncState, string> = {
+  synced: 'bg-emerald-500/10 text-emerald-700 border-emerald-500/30 dark:text-emerald-300',
+  pending: 'bg-slate-500/10 text-slate-600 border-slate-400/40 dark:text-zinc-300',
+  uploading: 'bg-sky-500/10 text-sky-700 border-sky-500/30 dark:text-sky-300',
+  too_large: 'bg-amber-500/10 text-amber-700 border-amber-500/30 dark:text-amber-300',
+  rejected: 'bg-red-500/10 text-red-700 border-red-500/30 dark:text-red-300',
+  conflict: 'bg-red-500/10 text-red-700 border-red-500/30 dark:text-red-300',
+  missing_local: 'bg-amber-500/10 text-amber-700 border-amber-500/30 dark:text-amber-300',
+  reader: 'bg-slate-500/10 text-slate-600 border-slate-400/40 dark:text-zinc-300',
+};
+
+/** Insignia discreta con ⓘ del estado entre equipos y, si corresponde, su acción. */
+function AnnexSyncBadge({ id, title, state, onReattach, onRetry }: { id: string; title: string; state: ManualAnnexSyncEntry; onReattach?: (id: string) => void; onRetry?: (id: string) => void }) {
+  const text = MANUAL_ANNEX_STATE_TEXT[state.status];
+  const canReattach = !!onReattach && (state.status === 'missing_local' || state.status === 'rejected');
+  const canRetry = !!onRetry && state.status === 'pending';
+  return (
+    <span className="inline-flex items-center gap-1" data-annex-sync={state.status}>
+      <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded border ${STATE_TONE[state.status]}`}>{text.label}</span>
+      <InfoTip label={`Estado de sincronización de ${title}`} text={state.message && !text.tip.startsWith(state.message) ? `${text.tip}\n${state.message}` : text.tip} />
+      {canReattach && (
+        <button type="button" onClick={() => onReattach!(id)} className="text-[9.5px] font-semibold text-emerald-700 hover:underline dark:text-emerald-300 cursor-pointer">
+          Volver a adjuntar
+        </button>
+      )}
+      {canRetry && (
+        <button type="button" onClick={() => onRetry!(id)} className="text-[9.5px] font-semibold text-emerald-700 hover:underline dark:text-emerald-300 cursor-pointer">
+          Reintentar
+        </button>
+      )}
+    </span>
+  );
 }
 
 /** One annex of the merge list: drag handle, page-1 preview, title, size, pages and merge/index toggles. */
 export function AnnexCard({
-  doc, idx, isDark, draggedAttIndex, dragOverAttIndex, setDraggedAttIndex, setDragOverAttIndex,
+  doc, idx, total = 0, isDark, draggedAttIndex, dragOverAttIndex, setDraggedAttIndex, setDragOverAttIndex,
   handleReorderAttachments, handleUpdateTitle, handlePreviewAttachment, handleRemoveAttachment, handleToggleEnabled, handleToggleAddToToc,
+  syncState, onReattach, onRetry,
 }: AnnexCardProps) {
   const automatic = doc.origin === 'catalog';
-  return (
-  <div
-   
-    draggable
-    onDragStart={(e) => {
+  // Móvil: sin arrastre; el orden de fusión cambia con ↑ / ↓ y los controles miden 44 px.
+  const mobile = useShellMode() === 'mobile';
+  const dragProps: React.HTMLAttributes<HTMLDivElement> & { draggable?: boolean } = mobile ? {} : {
+    draggable: true,
+    onDragStart: (e) => {
       setDraggedAttIndex(idx);
       e.dataTransfer.effectAllowed = 'move';
       e.dataTransfer.setData('text/plain', String(idx));
-    }}
-    onDragOver={(e) => {
+    },
+    onDragOver: (e) => {
       e.preventDefault();
       e.dataTransfer.dropEffect = 'move';
       if (dragOverAttIndex !== idx) {
         setDragOverAttIndex(idx);
       }
-    }}
-    onDragLeave={() => {
+    },
+    onDragLeave: () => {
       if (dragOverAttIndex === idx) {
         setDragOverAttIndex(null);
       }
-    }}
-    onDrop={(e) => {
+    },
+    onDrop: (e) => {
       e.preventDefault();
       if (draggedAttIndex !== null && draggedAttIndex !== idx) {
         handleReorderAttachments(draggedAttIndex, idx);
       }
       setDraggedAttIndex(null);
       setDragOverAttIndex(null);
-    }}
-    onDragEnd={() => {
+    },
+    onDragEnd: () => {
       setDraggedAttIndex(null);
       setDragOverAttIndex(null);
-    }}
+    },
+  };
+  return (
+  <div
+    {...dragProps}
     className={`p-3 rounded-xl border transition-all space-y-2 relative group ${
       dragOverAttIndex === idx
         ? isDark
@@ -82,12 +132,12 @@ export function AnnexCard({
     <div className="flex items-start justify-between gap-2">
       <div className="flex items-start gap-2 min-w-0 flex-1">
         {/* Manecilla de 3 rayas para arrastrar y reordenar */}
-        <div
+        {!mobile && <div
           className="p-1 cursor-grab active:cursor-grabbing text-zinc-500 hover:text-emerald-400 transition-colors shrink-0 self-center"
           title="Arrastra con el cursor para cambiar el orden de fusión"
         >
           <GripVertical className="w-4 h-4" />
-        </div>
+        </div>}
 
         <AnnexThumbnail doc={doc} />
 
@@ -97,7 +147,7 @@ export function AnnexCard({
             value={doc.title}
             onChange={(e) => handleUpdateTitle(doc.id, e.target.value)}
             placeholder="Título descriptivo del archivo..."
-            className={`text-xs font-bold w-full bg-transparent border-b border-transparent hover:border-zinc-500 focus:border-emerald-500 outline-none transition-colors text-slate-900 dark:text-zinc-100`}
+            className={`${mobile ? 'text-sm min-h-[44px]' : 'text-xs'} font-bold w-full bg-transparent border-b border-transparent hover:border-zinc-500 focus:border-emerald-500 outline-none transition-colors text-slate-900 dark:text-zinc-100`}
           />
           <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
             {automatic && (
@@ -116,6 +166,7 @@ export function AnnexCard({
             <span className="text-[9.5px] font-mono text-zinc-400 font-semibold">
               {doc.pageCountPending ? 'pendiente' : formatFileSize(doc.fileSize)}
             </span>
+            {syncState && <AnnexSyncBadge id={doc.id} title={doc.title || doc.fileName} state={syncState} onReattach={onReattach} onRetry={onRetry} />}
           </div>
         </div>
       </div>
@@ -131,8 +182,9 @@ export function AnnexCard({
         <button
           type="button"
           onClick={() => handlePreviewAttachment(doc.id, doc.fileName)}
-          className="p-1 rounded-md text-zinc-400 hover:text-emerald-400 hover:bg-emerald-500/10 transition-colors cursor-pointer"
+          className={`${mobile ? 'pdf-touch-icon' : 'p-1'} rounded-md text-zinc-400 hover:text-emerald-400 hover:bg-emerald-500/10 transition-colors cursor-pointer`}
           title="Ver o descargar PDF original en pestaña nueva"
+          aria-label={mobile ? `Abrir el PDF ${doc.title || doc.fileName}` : undefined}
         >
           <ExternalLink className="w-3.5 h-3.5" />
         </button>
@@ -140,7 +192,7 @@ export function AnnexCard({
         <button
           type="button"
           onClick={() => handleRemoveAttachment(doc.id)}
-          className="p-1 rounded-md text-red-400 hover:text-red-300 hover:bg-red-500/20 transition-colors cursor-pointer"
+          className={`${mobile ? 'pdf-touch-icon' : 'p-1'} rounded-md text-red-400 hover:text-red-300 hover:bg-red-500/20 transition-colors cursor-pointer`}
           title={automatic ? 'Quitar esta ficha automática (no se volverá a anexar hasta restaurarla)' : 'Eliminar PDF adjunto'}
           aria-label={automatic ? `Quitar la ficha automática ${doc.title}` : `Eliminar el anexo ${doc.title}`}
         >
@@ -150,8 +202,8 @@ export function AnnexCard({
     </div>
 
     {/* Fila de Opciones: Checkboxes de Inclusión */}
-    <div className="pt-1.5 border-t border-dashed border-zinc-700/40 flex items-center justify-between text-[10.5px] gap-2">
-      <label className="flex items-center gap-1.5 cursor-pointer select-none">
+    <div className={`pt-1.5 border-t border-dashed border-zinc-700/40 flex items-center justify-between ${mobile ? 'text-xs flex-wrap' : 'text-[10.5px]'} gap-2`}>
+      <label className={`flex items-center gap-1.5 cursor-pointer select-none${mobile ? ' min-h-[44px]' : ''}`}>
         <input
           type="checkbox"
           checked={doc.enabled}
@@ -163,7 +215,7 @@ export function AnnexCard({
         </span>
       </label>
 
-      <label className="flex items-center gap-1.5 cursor-pointer select-none">
+      <label className={`flex items-center gap-1.5 cursor-pointer select-none${mobile ? ' min-h-[44px]' : ''}`}>
         <input
           type="checkbox"
           checked={doc.addToTableOfContents}
@@ -174,6 +226,16 @@ export function AnnexCard({
           Mostrar en el Índice
         </span>
       </label>
+      {mobile && (
+        <span className="flex items-center gap-1 ml-auto">
+          <button type="button" className="pdf-touch-move" disabled={idx === 0} onClick={() => handleReorderAttachments(idx, idx - 1)} aria-label={`Subir ${doc.title || doc.fileName}`}>
+            <ArrowUp className="w-4 h-4" aria-hidden />
+          </button>
+          <button type="button" className="pdf-touch-move" disabled={idx >= total - 1} onClick={() => handleReorderAttachments(idx, idx + 1)} aria-label={`Bajar ${doc.title || doc.fileName}`}>
+            <ArrowDown className="w-4 h-4" aria-hidden />
+          </button>
+        </span>
+      )}
     </div>
   </div>
   );

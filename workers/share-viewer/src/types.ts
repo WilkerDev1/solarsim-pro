@@ -25,3 +25,25 @@ export interface StoredProposal {
   calculationSnapshot?: CalculationSnapshot;
   publishedBy?: { userId: string; userName?: string; organizationId: string };
 }
+
+export interface StoredHistoryEntry {
+  id: string;
+  organizationId?: string;
+  createdById?: string;
+  createdByName?: string;
+  projectId: string;
+  clientName: string;
+  projectCode: string;
+  quoteNumber: string;
+  systemKWp: number;
+  location: string;
+  companyName: string;
+  createdAt: string;
+  expiresAt: string;
+  validityDays: number;
+  shareUrl: string;
+  calculationSnapshot?: CalculationSnapshot;
+  revokedAt?: string;
+  revokedById?: string;
+  revokedByName?: string;
+}

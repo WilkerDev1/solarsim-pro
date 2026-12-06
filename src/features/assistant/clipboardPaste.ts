@@ -2,7 +2,7 @@
  * Pegar archivos en el chat del asistente. Puro sobre el `DataTransfer` del evento de pegado:
  * - una captura o un archivo que el navegador ya entrega como `File` se adjunta tal cual;
  * - archivos copiados en el gestor de archivos (en Linux suelen llegar solo como rutas o `text/uri-list`) se piden al proceso
- *   principal de Electron (`window.electronAPI.readClipboardFiles`), que lee el portapapeles por su cuenta.
+ *   principal de Electron (`clipboardFileReader()` de `src/platform/runtime.ts`), que lee el portapapeles por su cuenta.
  * Un texto normal se pega como texto.
  */
 export function pastedFiles(data: DataTransfer | null): File[] {

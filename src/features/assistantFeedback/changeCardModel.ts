@@ -9,10 +9,12 @@
  * - Lo que pidió el lote va primero; lo que cambió una regla o una dependencia (`derived`) va agrupado aparte.
  * - Resultados: las cifras del motor antes → después (solo lo que cambió); en una propuesta incompleta NUNCA hay cifras, solo los
  *   motivos (ADR 0009): ni las de antes ni ceros.
+ * - Una acción pendiente sin diff de propuesta dice lo que hará (`planned`), sin cifras del motor.
  * - Botones según el estado: Deshacer solo si está aplicado y hay actividad que deshacer; Confirmar y Rechazar solo si está pendiente.
  */
 import type { ProjectFieldChange, ProjectEditMetrics } from '../../domain/projectEditTransaction';
 import type { EngineResults } from '../../domain/proposalSnapshot';
+import type { PendingActionCard } from '../../../shared/agentCards';
 import type { AssistantToolResponse } from '../agentTools/appAssistant/toolset';
 import type { AssumptionSource, DeclaredAssumption } from '../agentTools/appAssistant/assumptions';
 import { GRID_CONNECTION_LABELS, isGridConnectionMode } from '../../../shared/gridConnection';
@@ -24,6 +26,11 @@ export const CARD_MAX_ROWS = 8;
 const MAX_TEXT = 60;
 const NO_VALUE = '—';
 
+export interface PlannedRowView {
+  label: string;
+  value: string;
+}
+
 export type ChangeCardStatus = 'applied' | 'pending_confirmation' | 'undone' | 'rejected' | 'expired' | 'error';
 
 export interface ChangeCardInput {
@@ -34,6 +41,9 @@ export interface ChangeCardInput {
   notice?: string;
   proposalId?: string;
   changes: readonly ProjectFieldChange[];
+  /** Acción pendiente sin diff de propuesta: qué se va a hacer, de su tarjeta `pending-action` (título y «etiqueta: valor»). */
+  plannedTitle?: string;
+  planned?: readonly PlannedRowView[];
   /** Resultados del motor antes y después (`results` de la respuesta de una herramienta). */
   results?: { before: EngineResults | null; after: EngineResults | null } | null;
   warnings?: readonly string[];
@@ -135,8 +145,11 @@ const rowOf = (change: ProjectFieldChange): ChangeRowView => ({
 });
 
 // ── Resultados del motor ────────────────────────────────────────────────────────────────────────────────────────────────
+/** Las cifras que compara la tarjeta (el ahorro en kWh viaja en `results` para el modelo, no se pinta aquí). */
+type CardMetric = Exclude<keyof ProjectEditMetrics, 'annualSavingsKWh'>;
+
 export interface ResultRowView {
-  key: keyof ProjectEditMetrics;
+  key: CardMetric;
   label: string;
   before: string;
   after: string;
@@ -149,7 +162,7 @@ export type ResultsView =
   /** Propuesta incompleta: los motivos y ninguna cifra. */
   | { kind: 'incomplete'; reasons: string[] };
 
-const METRICS: readonly { key: keyof ProjectEditMetrics; label: string; format: (value: number) => string }[] = [
+const METRICS: readonly { key: CardMetric; label: string; format: (value: number) => string }[] = [
   { key: 'systemCapacityKWp', label: 'Potencia del sistema', format: (v) => `${plain(v)} kWp` },
   { key: 'annualProductionKWh', label: 'Producción anual', format: (v) => `${plain(v)} kWh` },
   { key: 'energyCoveragePct', label: 'Cobertura de energía', format: (v) => `${plain(v)} %` },
@@ -199,6 +212,9 @@ export interface ChangeCardView {
   /** «4 cambios (2 ajustados solos)». */
   summary: string;
   rows: ChangeRowView[];
+  /** Lo que se va a hacer en una acción sin diff; `plannedTitle` solo si el título o el aviso no lo dicen ya. */
+  plannedTitle?: string;
+  planned: PlannedRowView[];
   /** Filas pedidas que no caben en la tarjeta. */
   hiddenRows: number;
   /** Lo que cambió una regla o una dependencia, agrupado. */
@@ -219,8 +235,17 @@ const HEADLINES: Record<ChangeCardStatus, { headline: string; title: string; ton
   error: { headline: 'No se pudo aplicar', title: 'Cambio no aplicado', tone: 'error' },
 };
 
-function summaryText(status: ChangeCardStatus, total: number, derived: number): string {
-  if (!total) return status === 'error' ? 'No se cambió nada.' : 'Sin cambios.';
+/** El título de la acción pendiente, si no repite lo que ya dicen el título de la tarjeta o su aviso. */
+function informativeTitle(plannedTitle: string | undefined, ...said: (string | undefined)[]): string | undefined {
+  const text = plannedTitle?.trim();
+  if (!text) return undefined;
+  const key = text.toLocaleLowerCase('es');
+  return said.some((other) => other?.toLocaleLowerCase('es').includes(key)) ? undefined : text;
+}
+
+function summaryText(status: ChangeCardStatus, total: number, derived: number, planned: number): string {
+  // Una acción sin diff de propuesta que espera confirmación (publicar el enlace, guardar un escaneo) no es «sin cambios».
+  if (!total) return status === 'error' ? 'No se cambió nada.' : status === 'pending_confirmation' ? 'No se ha aplicado todavía.' : status === 'applied' && planned ? 'Aplicado.' : 'Sin cambios.';
   const base = plural(total, 'cambio', 'cambios');
   const extra = derived ? ` (${plural(derived, 'ajustado solo', 'ajustados solos')})` : '';
   return status === 'pending_confirmation' ? `${base}${extra}: no se ha aplicado todavía.` : `${base}${extra}`;
@@ -237,12 +262,17 @@ export function buildChangeCardView(input: ChangeCardInput): ChangeCardView {
   const all = input.changes.map(rowOf).map((row) => (AUTOMATIC_MODE_PATHS.has(row.path) ? { ...row, derived: true } : row));
   const asked = all.filter((row) => !row.derived);
   const derived = all.filter((row) => row.derived);
+  const title = input.title?.trim() || meta.title;
+  const planned = (input.planned ?? []).map(({ label, value }) => ({ label, value }));
+  const plannedTitle = informativeTitle(input.plannedTitle, title, input.notice);
   return {
     status: input.status,
     tone: meta.tone,
-    title: input.title?.trim() || meta.title,
+    title,
     headline: meta.headline,
-    summary: summaryText(input.status, all.length, derived.length),
+    summary: summaryText(input.status, all.length, derived.length, planned.length),
+    ...(plannedTitle ? { plannedTitle } : {}),
+    planned,
     rows: asked.slice(0, CARD_MAX_ROWS),
     hiddenRows: Math.max(0, asked.length - CARD_MAX_ROWS),
     derived: derived.length ? { label: `Se ajustó solo (${derived.length})`, rows: derived.slice(0, CARD_MAX_ROWS) } : null,
@@ -255,6 +285,20 @@ export function buildChangeCardView(input: ChangeCardInput): ChangeCardView {
       confirm: input.status === 'pending_confirmation' && !!input.actionId,
       reject: input.status === 'pending_confirmation' && !!input.actionId,
     },
+  };
+}
+
+/**
+ * Una acción pendiente sin diff de propuesta (guardar un escaneo, la decisión comercial…) se explica con su tarjeta
+ * `pending-action`. Sin cifras del motor: no cambian con la acción y se leerían «— → precio de contrato».
+ */
+function plannedFrom(response: AssistantToolResponse): Pick<ChangeCardInput, 'plannedTitle' | 'planned' | 'results'> {
+  const card = response.cards?.find((c): c is PendingActionCard => c.type === 'pending-action' && (!response.actionId || c.actionId === response.actionId));
+  if (!card || (!card.title && !card.changes.length)) return {};
+  return {
+    results: null,
+    ...(card.title ? { plannedTitle: card.title } : {}),
+    ...(card.changes.length ? { planned: card.changes.map((change) => ({ label: change.label, value: change.after })) } : {}),
   };
 }
 
@@ -274,6 +318,9 @@ export function changeCardInputFromResponse(
     ...(extra.assumptions?.length ? { assumptions: extra.assumptions } : {}),
   };
   if (response.status === 'error') return { ...base, status: 'error', error: response.error ?? { code: 'unknown', message: 'No se pudo aplicar.' } };
-  if (response.status === 'pending_confirmation') return { ...base, status: 'pending_confirmation', ...(response.actionId ? { actionId: response.actionId } : {}) };
+  if (response.status === 'pending_confirmation') {
+    const pending = { ...base, status: 'pending_confirmation' as const, ...(response.actionId ? { actionId: response.actionId } : {}) };
+    return response.changes.length ? pending : { ...pending, ...plannedFrom(response) };
+  }
   return { ...base, status: 'applied', ...(response.activityId ? { activityId: response.activityId } : {}) };
 }

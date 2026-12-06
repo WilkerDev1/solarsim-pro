@@ -96,7 +96,7 @@ export function ClientDetailPanel({ client, readOnly }: { client: ClientRecord; 
             <span key={key} className="cl-chip" data-decision={summary.decisions[key as keyof typeof summary.decisions] ? key : undefined}>{label}: {summary.decisions[key as keyof typeof summary.decisions]}</span>
           ))}
         </div>
-        <p style={{ marginTop: 12, fontSize: 12 }}>
+        <p className="cl-explainer" style={{ marginTop: 12, fontSize: 12 }}>
           El monto suma el precio de contrato de las propuestas aprobadas; las de prueba y la papelera no cuentan.
         </p>
       </section>
@@ -106,7 +106,7 @@ export function ClientDetailPanel({ client, readOnly }: { client: ClientRecord; 
         {linked.length === 0 ? (
           <p>Sin propuestas enlazadas. Enlázalas desde el menú de acciones de cada propuesta o desde su resumen.</p>
         ) : (
-          <div className="cl-table-wrap">
+          <div className="cl-table-wrap cl-table-cards">
             <table>
               <thead>
                 <tr><th>Propuesta</th><th>Documento</th><th>Decisión</th><th>Creada</th><th>Actualizada</th><th><span className="sr-only">Acciones</span></th></tr>
@@ -116,15 +116,15 @@ export function ClientDetailPanel({ client, readOnly }: { client: ClientRecord; 
                   const decision = commercialState(project).status;
                   return (
                     <tr key={project.id}>
-                      <td>
+                      <td data-cell="title">
                         {project.client.name || 'Sin nombre'}
                         <small>{project.client.projectId || 'Sin código'}</small>
                       </td>
-                      <td><span className="cl-chip">{DOCUMENT_STATUS_LABELS[project.status] ?? project.status}</span></td>
-                      <td><span className="cl-chip" data-decision={decision}>{PROPOSAL_DECISIONS[decision]}</span></td>
-                      <td style={{ whiteSpace: 'nowrap' }}><DateCell project={project} kind="created" /></td>
-                      <td style={{ whiteSpace: 'nowrap' }}><DateCell project={project} kind="updated" /></td>
-                      <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                      <td data-cell="chip"><span className="cl-chip">{DOCUMENT_STATUS_LABELS[project.status] ?? project.status}</span></td>
+                      <td data-cell="chip"><span className="cl-chip" data-decision={decision}>{PROPOSAL_DECISIONS[decision]}</span></td>
+                      <td data-label="Creada" style={{ whiteSpace: 'nowrap' }}><DateCell project={project} kind="created" /></td>
+                      <td data-label="Actualizada" style={{ whiteSpace: 'nowrap' }}><DateCell project={project} kind="updated" /></td>
+                      <td data-cell="actions" style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
                         <button type="button" onClick={() => setActiveProject(project.id, 'project-hub')} aria-label={`Abrir ${project.client.name || 'propuesta'}`}>
                           <ArrowUpRight className="h-4 w-4" aria-hidden="true" />Abrir
                         </button>{' '}

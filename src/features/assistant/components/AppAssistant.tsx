@@ -1,13 +1,13 @@
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { MessageCircle, X, Maximize2, Minimize2, RotateCcw, Settings, Paperclip, Pencil } from 'lucide-react';
+import { MessageCircle, X, Maximize2, Minimize2, RotateCcw, Settings, Pencil } from 'lucide-react';
 import { useSimulationStore } from '../../../store/useSimulationStore';
 import { useShallow } from 'zustand/react/shallow';
 import { assistantOwner } from '../tools';
 import { assistantComposerState, assistantPanelKey, assistantProjectId, assistantVisibleIn } from '../assistantScope';
 import { ChatMessage } from './ChatMessage';
-import { ChatComposer, ChatSuggestions, ChatThinking, ScrollToLatest } from './ChatComposer';
-import { useChatAnnouncement, useElapsedSeconds, useStickToBottom } from '../chatUi';
-import { AssistantTurnDetails, turnSteps } from './AssistantTurnDetails';
+import { ChatComposer, ScrollToLatest } from './ChatComposer';
+import { useChatAnnouncement, useStickToBottom } from '../chatUi';
+import { AssistantTurnDetails } from './AssistantTurnDetails';
 import { assistantSession, type AssistantSession, type SessionAssistantMessage } from '../session/assistantSession';
 import { assistantPanelLayout, draggedAssistantWidth, type AssistantPanelLayout } from '../panelLayout';
 import { assistantBadge, assistantPanelBlock } from '../panelState';
@@ -21,8 +21,14 @@ import { DEFAULT_GEMINI_MODEL } from '../../../services/llm/models';
 import { CLIENT_VERSION } from '../../../services/clientIdentity';
 import { useVoiceNote } from '../voice/useVoiceNote';
 import { VOICE_NOTE_LIMITS } from '../../../services/llm/transcription';
-import '../chat.css';
-import './assistantTurn.css';
+// Los estilos (`../assistantStyles`) los carga quien monta el panel, junto a este módulo: así las suites lo importan sin CSS.
+import { useShellMode } from '../../shell/useShellMode';
+import type { MobileSurface } from '../../shell/shellMode';
+import { AssistantHome, AssistantHomePrompts } from './AssistantHome';
+import { AgentLiveStatus, TurnTrace } from './AgentStates';
+import { turnActivity, turnStepsOf } from '../agentActivity';
+import { assistantToolLabel } from '../session/assistantSession';
+import { resolveChatFile } from '../chatFiles';
 
 // Panel del asistente único (F4 → F5b): pinta la sesión (`session/assistantSession.ts`), que vive fuera de React. Se monta una
 // vez por espacio de trabajo/sesión (`assistantPanelKey`) y está en todas las vistas de trabajo. En el simulador, el resumen
@@ -30,6 +36,8 @@ import './assistantTurn.css';
 // (`assistantPanelLayout`, puro); si no, y en el resto de vistas, flota. Acoplar o flotar es el mismo elemento con otra clase:
 // no se remonta. Se puede escribir mientras trabaja (la sesión encola y entrega al terminar el paso); cerrarlo no cancela
 // («Detener» es aparte) y el botón muestra una insignia discreta con trabajo en curso o cambios sin ver.
+// En el shell móvil (web con menos de 1024 px) el mismo elemento ocupa la pantalla (`fullscreen`): es la pantalla principal,
+// con la portada `AssistantHome` mientras la conversación está vacía; al pasar a una vista se oculta sin desmontarse.
 
 const PROJECT_SUGGESTIONS = ['Ponle baterías a esta propuesta', 'Resume esta propuesta y sus supuestos', '¿Por qué el ahorro del primer año es este?'];
 const GLOBAL_SUGGESTIONS = ['Crea una propuesta', 'Muestra mis propuestas más recientes', 'Busca baterías de litio en el inventario'];
@@ -56,6 +64,9 @@ function downloadText(fileName: string, text: string) {
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+
+/** Opciones de `agentActivity` con los datos reales de la sesión: títulos de herramientas y nombres de archivos del chat. */
+const activityOptions = (turnFiles: readonly string[]) => ({ label: assistantToolLabel, resolveFileName: (ref: string) => resolveChatFile(ref)?.name, turnFiles });
 
 const useSession = (session: AssistantSession) => useSyncExternalStore(session.subscribe, session.getState, session.getState);
 
@@ -126,7 +137,7 @@ function DockResizeHandle({ session, layout }: { session: AssistantSession; layo
   );
 }
 
-function AssistantPanel({ projectId, belowToolbar, layout }: { projectId?: string; belowToolbar?: boolean; layout: AssistantPanelLayout }) {
+export function AssistantPanel({ projectId, belowToolbar, layout, surface = 'chat' }: { projectId?: string; belowToolbar?: boolean; layout: AssistantPanelLayout; surface?: MobileSurface }) {
   const session = assistantSession();
   const ai = useSession(session);
   const picker = useRef<(() => void) | null>(null);
@@ -136,11 +147,13 @@ function AssistantPanel({ projectId, belowToolbar, layout }: { projectId?: strin
   const voice = useVoiceNote((audio, capture) => void session.sendVoiceNote(audio, { capture }), session.voiceCapture);
   const log = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
-  const open = ai.panelOpen;
+  // Pantalla completa (shell móvil): no hay botón ni cierre; se ve con la superficie `chat` y se oculta, montado, con `view`.
+  const fullscreen = layout.mode === 'fullscreen';
+  const covered = fullscreen && surface !== 'chat';
+  const open = fullscreen ? true : ai.panelOpen;
   const last = ai.messages[ai.messages.length - 1];
   const liveLength = last?.role === 'assistant' ? last.liveText.length + last.turn.text.length + last.turn.toolOrder.length : 0;
   const scroll = useStickToBottom(log, [ai.messages.length, liveLength, ai.busy, open]);
-  const elapsed = useElapsedSeconds(ai.busy);
   const now = useNowWhile(state.pendingAgentActions.some((a) => a.status === 'pending'));
   const live = { agentActivity: state.agentActivity, pendingAgentActions: state.pendingAgentActions, projects: state.projects, now };
   const project = state.projects.find((p) => p.id === projectId);
@@ -150,13 +163,20 @@ function AssistantPanel({ projectId, belowToolbar, layout }: { projectId?: strin
     return reply.outcome === 'cancelled' ? 'Respuesta detenida.' : reply.outcome === 'failed' ? 'La respuesta no se completó.' : 'Respuesta lista.';
   });
   useEffect(() => {
-    if (open) input.current?.focus();
-  }, [open]);
+    // En móvil no se enfoca solo: abriría el teclado encima de la portada.
+    if (open && !fullscreen) input.current?.focus();
+  }, [open, fullscreen]);
+  // La sesión sabe si la conversación está a la vista (insignia de cambios sin ver): en móvil lo decide la superficie.
+  useEffect(() => {
+    if (fullscreen) session.setPanelOpen(!covered);
+  }, [fullscreen, covered, session]);
   const docked = open && layout.mode === 'docked';
   // Un modal o la papelera ocultan el panel; el turno sigue (las herramientas revalidan permisos y conflictos al aplicar).
   // Acoplado, con un modal encima se reserva la columna vacía: el contenido no salta de ancho al abrir y cerrar el modal.
-  const block = assistantPanelBlock(state, docked);
-  const blocked = block !== null;
+  // A pantalla completa un modal se dibuja encima y el panel sigue debajo (no hay vista que destapar); la papelera lo oculta.
+  const panelBlock = assistantPanelBlock(state, docked);
+  const block = fullscreen && panelBlock !== null && !state.isTrashActive && !state.isSettingsModalOpen ? null : panelBlock;
+  const blocked = panelBlock !== null || covered;
   // «Autocompletar con factura» pidió el selector de archivos: se abre en cuanto el panel (y su compositor) están montados.
   useEffect(() => {
     if (!open || blocked || !ai.filePickerRequested || !picker.current) return;
@@ -187,9 +207,10 @@ function AssistantPanel({ projectId, belowToolbar, layout }: { projectId?: strin
     // data-pdf-chrome: en la vista del documento el chat nunca se imprime ni se exporta. Acoplado o flotante es el MISMO
     // elemento con otra clase (no se remonta al cambiar de modo).
     <div
-      className={`assistant-widget${docked ? ' assistant-docked' : ''}${belowToolbar && !docked ? ' assistant-widget-below-toolbar' : ''}`}
+      className={`assistant-widget${docked ? ' assistant-docked' : ''}${fullscreen ? ' assistant-widget-fullscreen' : ''}${belowToolbar && !docked && !fullscreen ? ' assistant-widget-below-toolbar' : ''}`}
       style={docked ? { width: layout.width } : undefined}
       data-pdf-chrome=""
+      hidden={covered || undefined}
     >
       {docked && <DockResizeHandle session={session} layout={layout} />}
       {!open ? (
@@ -200,12 +221,12 @@ function AssistantPanel({ projectId, belowToolbar, layout }: { projectId?: strin
         </button>
       ) : (
         <section
-          className={`assistant-widget-panel ${ai.expanded && !docked ? 'assistant-expanded' : ''}`}
+          className={`assistant-widget-panel ${fullscreen ? 'assistant-fullscreen' : ai.expanded && !docked ? 'assistant-expanded' : ''}`}
           aria-label="Asistente de SolarSim"
           onKeyDown={(e) => {
             // Esc cierra el panel flotante y nunca detiene el turno (en modo cola el compositor tampoco: Detener es solo su
             // botón). Acoplado, Esc no cierra ni cancela (movería el contenido de la vista).
-            if (e.key === 'Escape' && !docked) {
+            if (e.key === 'Escape' && !docked && !fullscreen) {
               e.preventDefault();
               e.stopPropagation();
               session.setPanelOpen(false);
@@ -215,7 +236,7 @@ function AssistantPanel({ projectId, belowToolbar, layout }: { projectId?: strin
           <div className="assistant-widget-header">
             <h2>
               Asistente
-              <small>{project ? `${project.client.projectId} · ${project.client.name}` : 'Propuestas e inventario'}</small>
+              {project && <small>{`${project.client.projectId} · ${project.client.name}`}</small>}
             </h2>
             <AssistantMenu
               disabled={!ai.messages.length}
@@ -228,30 +249,21 @@ function AssistantPanel({ projectId, belowToolbar, layout }: { projectId?: strin
             <button className="assistant-icon" title="Nueva conversación" aria-label="Nueva conversación" disabled={ai.busy} onClick={() => { voice.cancel(); session.reset(); }}>
               <RotateCcw size={16} />
             </button>
-            {!docked && (
+            {!docked && !fullscreen && (
               <button className="assistant-icon" title={ai.expanded ? 'Comprimir chat' : 'Ampliar chat'} aria-label={ai.expanded ? 'Comprimir chat' : 'Ampliar chat'} onClick={() => session.setExpanded(!ai.expanded)}>
                 {ai.expanded ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
               </button>
             )}
-            <button className="assistant-icon" title="Cerrar asistente (no detiene el trabajo en curso)" aria-label="Cerrar asistente" onClick={() => session.setPanelOpen(false)}>
-              <X size={18} />
-            </button>
+            {!fullscreen && (
+              <button className="assistant-icon" title="Cerrar asistente (no detiene el trabajo en curso)" aria-label="Cerrar asistente" onClick={() => session.setPanelOpen(false)}>
+                <X size={18} />
+              </button>
+            )}
           </div>
           <div className="chat-log-wrap">
             <div className="assistant-widget-log" ref={log} onScroll={scroll.onScroll} role="log" aria-live="off" tabIndex={0} aria-label="Conversación con SolarSim">
-              {!ai.messages.length && (
-                <ChatSuggestions
-                  title={project ? 'Pregunta o pide un cambio' : '¿En qué te ayudo?'}
-                  description={project ? 'Aplico los cambios en la propuesta al momento, con deshacer.' : 'Crea una propuesta, consulta las tuyas o busca equipos del inventario.'}
-                  items={project ? PROJECT_SUGGESTIONS : GLOBAL_SUGGESTIONS}
-                  action={{ label: project ? 'Adjuntar una factura' : 'Crear desde una factura', icon: <Paperclip size={14} aria-hidden />, onClick: () => picker.current?.() }}
-                  onPick={(text) => {
-                    session.setDraft(text);
-                    requestAnimationFrame(() => input.current?.focus());
-                  }}
-                />
-              )}
-              {ai.messages.map((m) => {
+              {!ai.messages.length && <AssistantHome variant={fullscreen ? 'screen' : 'panel'} />}
+              {ai.messages.map((m, index) => {
                 if (m.role === 'user')
                   return (
                     <ChatMessage key={m.id} role="user" text={m.text} files={m.files}
@@ -267,6 +279,9 @@ function AssistantPanel({ projectId, belowToolbar, layout }: { projectId?: strin
                     </ChatMessage>
                   );
                 const text = joinText(m.turn.text, m.liveText);
+                // Estados animados REALES del turno (nunca el razonamiento) y, al terminar, sus pasos plegados.
+                const previous = ai.messages[index - 1];
+                const turnFiles = previous?.role === 'user' ? previous.files : [];
                 return (
                   <React.Fragment key={m.id}>
                     {(text || !running) && (
@@ -274,12 +289,11 @@ function AssistantPanel({ projectId, belowToolbar, layout }: { projectId?: strin
                         onCopy={!running && text ? () => navigator.clipboard.writeText(text) : undefined}
                         onRetry={m.retryText && !ai.busy ? () => void session.send(m.retryText) : undefined}>
                         {text && m.notice && <p className="assistant-turn-notice">{m.notice}</p>}
+                        {!running && <TurnTrace steps={turnStepsOf(m, activityOptions(turnFiles))} />}
                         {!running && <AssistantTurnDetails message={m} busy={ai.busy} actions={actions} live={live} />}
                       </ChatMessage>
                     )}
-                    {running && (
-                      <ChatThinking label={m.turn.toolOrder.length ? 'Trabajando…' : 'Pensando…'} steps={turnSteps(m)} detail={m.thinking} elapsed={elapsed} />
-                    )}
+                    {running && <AgentLiveStatus activity={turnActivity(m, activityOptions(turnFiles))} turnStartedAt={m.startedAt} />}
                   </React.Fragment>
                 );
               })}
@@ -290,8 +304,19 @@ function AssistantPanel({ projectId, belowToolbar, layout }: { projectId?: strin
                 </div>
               )}
             </div>
-            <ScrollToLatest visible={scroll.away} onClick={() => scroll.scrollToBottom()} />
+            <ScrollToLatest visible={scroll.away && ai.messages.length > 0} onClick={() => scroll.scrollToBottom()} />
           </div>
+          {!ai.messages.length && (
+            <AssistantHomePrompts
+              suggestions={project ? PROJECT_SUGGESTIONS : GLOBAL_SUGGESTIONS}
+              hasProposal={!!project}
+              onAttach={() => picker.current?.()}
+              onPick={(text) => {
+                session.setDraft(text);
+                requestAnimationFrame(() => input.current?.focus());
+              }}
+            />
+          )}
           <p className="sr-only" role="status" aria-live="polite" aria-atomic="true">{announcement}</p>
           <ChatComposer
             id="app-assistant-input"
@@ -303,15 +328,16 @@ function AssistantPanel({ projectId, belowToolbar, layout }: { projectId?: strin
             onCancel={session.cancel}
             onPickFiles={(files) => void session.addFiles(files)}
             pickerRef={picker}
+            enterKeyHint={fullscreen ? 'send' : undefined}
             voice={state.voiceInputEnabled !== false && voice.supported ? {
-              recording: voice.recording, transcribing: ai.transcribing || voice.processing, seconds: voice.seconds, maxSeconds: VOICE_NOTE_LIMITS.maxSeconds,
+              recording: voice.recording, transcribing: ai.transcribing || voice.processing, seconds: voice.seconds, maxSeconds: VOICE_NOTE_LIMITS.maxSeconds, levels: voice.levels,
               disabledReason: state.geminiApiKey ? undefined : 'Configura Gemini en Ajustes de IA para usar notas de voz',
               onStart: voice.start, onStop: voice.stop, onCancel: voice.cancel,
             } : undefined}
             busy={ai.busy}
             canSend={composer.canSend}
             disabledReason={composer.disabledReason}
-            placeholder={ai.busy ? 'Escribe: se entrega al terminar el paso…' : project ? 'Pide un cambio o pregunta…' : 'Pide una propuesta o pregunta…'}
+            placeholder={ai.busy ? 'Escribe…' : project ? 'Pide un cambio o pregunta…' : 'Pide una propuesta o pregunta…'}
             accept="application/pdf,image/png,image/jpeg,image/webp"
             attachments={ai.files.map((f) => ({ key: f.id, name: f.name, onRemove: () => session.removeFile(f.id) }))}
             notices={
@@ -345,7 +371,8 @@ function AssistantPanel({ projectId, belowToolbar, layout }: { projectId?: strin
 }
 
 export function AppAssistant({ llmClientFactory }: { llmClientFactory?: (apiKey: string) => LlmClient | Promise<LlmClient> } = {}) {
-  const state = useSimulationStore(useShallow((s) => ({ activeView: s.activeView, activeProjectId: s.activeProjectId, appAssistantEnabled: s.appAssistantEnabled, sidebarWidth: s.sidebarWidth })));
+  const state = useSimulationStore(useShallow((s) => ({ activeView: s.activeView, activeProjectId: s.activeProjectId, appAssistantEnabled: s.appAssistantEnabled, sidebarWidth: s.sidebarWidth, mobileSurface: s.mobileSurface })));
+  const shell = useShellMode();
   const quotations = useQuotationsFeature();
   const viewportWidth = useViewportWidth();
   const session = assistantSession();
@@ -356,7 +383,7 @@ export function AppAssistant({ llmClientFactory }: { llmClientFactory?: (apiKey:
   }, [llmClientFactory, session]);
   const projectId = assistantProjectId(state.activeView, state.activeProjectId);
   if (!state.appAssistantEnabled || !assistantVisibleIn(state.activeView, { quotations })) return null;
-  const layout = assistantPanelLayout({ view: state.activeView, viewportWidth, panelWidth, parameterSidebarWidth: state.sidebarWidth });
+  const layout = assistantPanelLayout({ view: state.activeView, viewportWidth, panelWidth, parameterSidebarWidth: state.sidebarWidth, shell });
   return (
     <AssistantPanel
       // Solo por espacio de trabajo y sesión (F5b): otra propuesta u otra vista no remontan el panel.
@@ -364,6 +391,7 @@ export function AppAssistant({ llmClientFactory }: { llmClientFactory?: (apiKey:
       projectId={projectId}
       belowToolbar={state.activeView === 'pdf-preview'}
       layout={layout}
+      surface={state.mobileSurface}
     />
   );
 }

@@ -184,3 +184,436 @@
 @media (prefers-reduced-motion: no-preference) {
   [data-assistant-changed='control'] { animation: assistant-changed-in 900ms ease-out; }
 }
+
+/* ── Shell móvil (web con menos de 1024 px) ────────────────────────────────────────────────────────────────────────────
+   Tokens `--ms-*` del cromo móvil (barra superior, cajón, hojas plegables y vistas), en claro y oscuro: la MISMA paleta que
+   el agente móvil (`--chat-*` de mobileAgent.css), para que barra, cajón, portada y chat no tengan cortes. Claro: lienzo
+   alabastro, superficies de cerámica blanca, filetes finos y tinta obsidiana. Oscuro: obsidiana profunda con superficies
+   elevadas y texto marfil. Acento solar coral (`--ms-live` para el punto vivo, `--ms-accent` como texto con contraste),
+   verde esmeralda para lo verificado y ámbar para lo pendiente. `testMobileContrast` lee estos valores y comprueba WCAG. */
+:root {
+  --mobile-topbar-h: 56px;
+  --ms-bg: #f6f6f4;
+  --ms-surface: #ffffff;
+  --ms-raised: #efeeea;
+  --ms-border: #e5e4df;
+  --ms-control-border: #77766f;
+  --ms-text: #111114;
+  --ms-muted: #52525b;
+  --ms-ink: #111114;
+  --ms-on-ink: #ffffff;
+  --ms-accent: #b53d0e;
+  --ms-on-accent: #ffffff;
+  --ms-accent-soft: #fcebe2;
+  --ms-accent-ink: #9c330b;
+  --ms-live: #e8541e;
+  --ms-solar: #b53d0e;
+  --ms-solar-soft: #fdf0e8;
+  --ms-ok: #0d7a4e;
+  --ms-warn: #b45309;
+  --ms-danger: #b3261e;
+  --ms-focus: #111114;
+  --ms-scrim: rgb(17 17 20 / 0.42);
+  --ms-shadow: 0 1px 2px rgb(17 17 20 / 0.05), 0 10px 28px -12px rgb(17 17 20 / 0.16);
+  --ms-shadow-drawer: 10px 0 36px -12px rgb(17 17 20 / 0.24);
+}
+.dark {
+  --ms-bg: #0b0b0e;
+  --ms-surface: #141418;
+  --ms-raised: #1e1e24;
+  --ms-border: #26262e;
+  --ms-control-border: #6e6e78;
+  --ms-text: #f4f4f6;
+  --ms-muted: #a1a1aa;
+  --ms-ink: #f4f4f6;
+  --ms-on-ink: #0b0b0e;
+  --ms-accent: #ff6b35;
+  --ms-on-accent: #0b0b0e;
+  --ms-accent-soft: #2a1710;
+  --ms-accent-ink: #ffb08f;
+  --ms-live: #ff6b35;
+  --ms-solar: #ff8a5c;
+  --ms-solar-soft: #2b1a12;
+  --ms-ok: #4ade80;
+  --ms-warn: #fbbf24;
+  --ms-danger: #ffb4ab;
+  --ms-focus: #f4f4f6;
+  --ms-scrim: rgb(0 0 0 / 0.62);
+  --ms-shadow: 0 1px 2px rgb(0 0 0 / 0.5), 0 12px 30px -12px rgb(0 0 0 / 0.7);
+  --ms-shadow-drawer: 10px 0 40px -10px rgb(0 0 0 / 0.8);
+}
+
+/* Superficies del navegador, con el tema: selección, cursor, barras de desplazamiento y anillo de foco. */
+/* Shell móvil: la ventana nunca se desplaza (ni por `scrollIntoView` ni por el foco); cada vista y la conversación
+   desplazan su propio contenedor, sin huecos bajo el compositor. `App` marca `html[data-mobile-shell]`. */
+html[data-mobile-shell],
+html[data-mobile-shell] body { height: 100%; overflow: hidden; overscroll-behavior: none; }
+[data-shell='mobile'] {
+  color-scheme: light;
+  accent-color: var(--ms-accent);
+  scrollbar-color: var(--ms-control-border) transparent;
+  scrollbar-width: thin;
+  -webkit-tap-highlight-color: transparent;
+}
+[data-shell='mobile'].dark { color-scheme: dark; }
+[data-shell='mobile'] ::selection { background: var(--ms-accent-soft); color: var(--ms-accent-ink); }
+[data-shell='mobile'] :is(input, textarea) { caret-color: var(--ms-accent); }
+[data-shell='mobile'] :is(button, a, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--ms-focus);
+  outline-offset: 2px;
+}
+[data-shell='mobile'] .mobile-view-surface { padding-bottom: env(safe-area-inset-bottom); background: var(--ms-bg); }
+
+/* Barra superior: 56 px más el área segura, sobre el mismo lienzo que el agente (sin corte entre barra y portada). */
+.mobile-topbar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: calc(var(--mobile-topbar-h) + env(safe-area-inset-top));
+  padding: env(safe-area-inset-top) max(10px, env(safe-area-inset-right)) 0 max(10px, env(safe-area-inset-left));
+  background: var(--ms-bg);
+  color: var(--ms-text);
+  border-bottom: 1px solid transparent;
+  position: relative;
+  z-index: 46;
+}
+/* Fuera del chat (una vista), la barra se separa del contenido con su filete. */
+.mobile-topbar[data-surface='view'] { background: var(--ms-surface); border-bottom-color: var(--ms-border); }
+.mobile-topbar-button {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  border: 1px solid var(--ms-border);
+  background: var(--ms-surface);
+  color: var(--ms-text);
+  box-shadow: var(--ms-shadow);
+  cursor: pointer;
+}
+.mobile-topbar-button:active { background: var(--ms-raised); }
+.mobile-topbar-context {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 2px 8px;
+  border-radius: 14px;
+  text-align: left;
+}
+.mobile-topbar-context > span:not([class]) { display: flex; flex-direction: column; justify-content: center; min-width: 0; }
+button.mobile-topbar-context { cursor: pointer; }
+button.mobile-topbar-context:active { background: var(--ms-raised); }
+.mobile-topbar-title { font-size: 15px; font-weight: 650; letter-spacing: -0.01em; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mobile-topbar-meta { display: flex; align-items: center; gap: 6px; font-size: 12px; line-height: 1.3; color: var(--ms-muted); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mobile-topbar-meta > span { overflow: hidden; text-overflow: ellipsis; }
+/* Punto de estado real del agente: coral vivo en línea, que respira mientras trabaja; gris sin IA configurada. */
+.mobile-topbar-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--ms-live); }
+.mobile-topbar-dot[data-state='idle'] { background: var(--ms-control-border); }
+.mobile-topbar-dot[data-state='working'] { animation: mobile-badge-breathe 1.4s ease-in-out infinite; }
+/* Mini orbe del agente (identidad, sin propuesta abierta). */
+.mobile-topbar-orb {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 1px solid var(--ms-border);
+  background:
+    radial-gradient(circle at 34% 30%, var(--ms-surface) 0 18%, transparent 46%),
+    radial-gradient(circle at 64% 66%, var(--ms-live) 0 16%, transparent 52%),
+    radial-gradient(circle at 50% 50%, var(--ms-raised), var(--ms-control-border));
+}
+.mobile-topbar-chat {
+  flex: none;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: 999px;
+  border: 1px solid var(--ms-ink);
+  background: var(--ms-ink);
+  color: var(--ms-on-ink);
+  font-size: 14px;
+  font-weight: 600;
+  box-shadow: var(--ms-shadow);
+  cursor: pointer;
+}
+/* En el chat, «Chat» es la página actual: queda discreto (borde fino sobre la superficie). */
+.mobile-topbar-chat[aria-current='page'] { background: var(--ms-surface); border-color: var(--ms-border); color: var(--ms-text); }
+.mobile-topbar-badge {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--ms-solar);
+  box-shadow: 0 0 0 2px var(--ms-surface);
+}
+.mobile-topbar-badge[data-kind='working'] { background: var(--ms-live); animation: mobile-badge-breathe 1.6s ease-in-out infinite; }
+@keyframes mobile-badge-breathe { 50% { opacity: 0.35; } }
+
+/* Cajón de navegación (diálogo modal). */
+.mobile-drawer { position: fixed; inset: 0; z-index: 60; display: flex; color: var(--ms-text); }
+.mobile-drawer-backdrop { position: absolute; inset: 0; background: var(--ms-scrim); }
+.mobile-drawer-panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: min(320px, 86vw);
+  height: 100%;
+  padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom) env(safe-area-inset-left);
+  background: var(--ms-surface);
+  border-radius: 0 22px 22px 0;
+  box-shadow: var(--ms-shadow-drawer);
+}
+.mobile-drawer-head { display: flex; align-items: center; justify-content: space-between; height: var(--mobile-topbar-h); padding: 0 6px 0 18px; border-bottom: 1px solid var(--ms-border); }
+.mobile-drawer-head h2 { font-size: 18px; font-weight: 650; letter-spacing: -0.02em; }
+.mobile-drawer-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.mobile-drawer-list { list-style: none; margin: 0; padding: 8px; }
+.mobile-drawer-list + .mobile-drawer-list { border-top: 1px solid var(--ms-border); }
+.mobile-drawer-foot { border-top: 1px solid var(--ms-border); background: var(--ms-raised); }
+.mobile-drawer-list button {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-height: 48px;
+  padding: 6px 12px;
+  border-radius: 12px;
+  font-size: 16px;
+  font-weight: 500;
+  text-align: left;
+  color: var(--ms-text);
+  cursor: pointer;
+}
+.mobile-drawer-list button > svg { flex: none; color: var(--ms-muted); }
+.mobile-drawer-list button > span:not([class]) { flex: 1; min-width: 0; }
+.mobile-drawer-list button small { display: block; font-size: 12px; font-weight: 400; line-height: 1.35; color: var(--ms-muted); overflow-wrap: anywhere; }
+.mobile-drawer-list button small[data-tone='warn'] { color: var(--ms-warn); font-weight: 600; }
+.mobile-drawer-list button:active { background: var(--ms-raised); }
+.mobile-drawer-list button[aria-current='page'] { background: var(--ms-ink); color: var(--ms-on-ink); font-weight: 650; }
+.mobile-drawer-list button[aria-current='page'] > svg { color: var(--ms-on-ink); }
+.mobile-drawer-list button[aria-current='page'] small { color: var(--ms-on-ink); }
+.mobile-drawer-list button[aria-disabled='true'] { cursor: default; }
+.mobile-drawer-list button[aria-disabled='true'] > svg { opacity: 0.7; }
+.mobile-drawer-count { flex: none; min-width: 24px; padding: 2px 7px; border-radius: 999px; background: var(--ms-raised); border: 1px solid var(--ms-border); color: var(--ms-muted); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; text-align: center; }
+.mobile-drawer-switch { flex: none; position: relative; width: 40px; height: 24px; border-radius: 999px; background: var(--ms-control-border); transition: background 0.15s ease; }
+.mobile-drawer-switch::after { content: ''; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: var(--ms-surface); transition: transform 0.15s ease; }
+[aria-checked='true'] > .mobile-drawer-switch { background: var(--ms-ink); }
+[aria-checked='true'] > .mobile-drawer-switch::after { transform: translateX(16px); }
+@keyframes mobile-drawer-in { from { transform: translateX(-16px); } to { transform: none; } }
+@media (prefers-reduced-motion: no-preference) { .mobile-drawer-panel { animation: mobile-drawer-in 160ms ease-out; } }
+@media (prefers-reduced-motion: reduce) {
+  .mobile-topbar-badge[data-kind='working'], .mobile-topbar-dot[data-state='working'] { animation: none; }
+  .mobile-drawer-switch, .mobile-drawer-switch::after { transition: none; }
+}
+
+/* Hojas plegables: explorador de carpetas (Inicio) y controles del documento (vista previa del PDF). */
+.mobile-tree { flex: none; background: var(--ms-surface); color: var(--ms-text); border-bottom: 1px solid var(--ms-border); }
+.mobile-tree-toggle, .pdf-mobile-sheet-toggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 48px;
+  padding: 0 16px;
+  font-size: 14px;
+  font-weight: 600;
+  text-align: left;
+  color: var(--ms-text);
+  cursor: pointer;
+}
+.mobile-tree-toggle > svg:first-child, .pdf-mobile-sheet-toggle > svg:first-child { color: var(--ms-muted); }
+.mobile-tree-chevron, .pdf-mobile-sheet-chevron { margin-left: auto; color: var(--ms-muted); transition: transform 0.15s ease; }
+.mobile-tree[data-open] .mobile-tree-chevron, .pdf-mobile-sheet[data-open] .pdf-mobile-sheet-chevron { transform: rotate(180deg); }
+.mobile-tree-body { height: min(56dvh, 460px); border-top: 1px solid var(--ms-border); }
+.mobile-tree-body > aside { width: 100% !important; border-right: 0; box-shadow: none; }
+.mobile-tree-body > aside > .cursor-col-resize { display: none; }
+.pdf-mobile-sheet { flex: none; background: var(--ms-surface); color: var(--ms-text); border-top: 1px solid var(--ms-border); box-shadow: 0 -6px 18px -10px rgb(16 24 40 / 0.3); position: relative; z-index: 20; }
+.pdf-mobile-sheet-body { height: min(58dvh, 520px); border-top: 1px solid var(--ms-border); }
+.pdf-mobile-sheet-body > aside { width: 100% !important; min-width: 0 !important; border-right: 0; box-shadow: none; }
+/* Barra del editor y avisos del documento: a todo el ancho del teléfono, fuera de la escala de la hoja. */
+.pdf-mobile > main > .sticky { width: 100%; max-width: 100%; flex-wrap: wrap; }
+/* Simulador: parámetros arriba (con su propio desplazamiento) y resultados debajo, en lugar de dos columnas comprimidas. */
+[data-shell='mobile'] [data-simulator-root] { flex-direction: column; }
+[data-shell='mobile'] [data-simulator-root] > aside { width: 100% !important; height: auto; max-height: 44dvh; flex: none; border-right: 0; border-bottom: 1px solid var(--pd-border); }
+[data-shell='mobile'] [data-simulator-root] > .cursor-col-resize { display: none; }
+[data-shell='mobile'] [data-simulator-root] > main { height: auto; }
+@media (prefers-reduced-motion: reduce) { .mobile-tree-chevron, .pdf-mobile-sheet-chevron { transition: none; } }
+
+/* ── Formularios, hojas y Ajustes en el shell móvil ─────────────────────────────────────────────────────────────────────
+   `html[data-mobile-shell]` cubre también los diálogos nativos y los modales montados fuera de la raíz. Nada de esto existe
+   en el escritorio (web ≥ 1024 px) ni en Electron: `App` solo marca el atributo en el shell móvil. */
+/* iOS amplía la página al enfocar un campo de menos de 16 px: ningún campo de texto baja de 16 px en el móvil. */
+html[data-mobile-shell] :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='color']), select, textarea) { font-size: 16px; }
+/* Hoja a pantalla completa: cabecera fija bajo el área segura, un único cuerpo desplazable y pie fijo sobre el teclado. */
+html[data-mobile-shell] .mobile-sheet {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: none;
+  height: 100dvh;
+  max-height: 100dvh;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  overflow: hidden;
+}
+html[data-mobile-shell] .mobile-sheet-backdrop { padding: 0; align-items: stretch; justify-content: stretch; }
+html[data-mobile-shell] .mobile-sheet-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: calc(var(--mobile-topbar-h) + env(safe-area-inset-top));
+  padding: env(safe-area-inset-top) max(6px, env(safe-area-inset-right)) 0 max(16px, env(safe-area-inset-left));
+  border-bottom: 1px solid var(--ms-border);
+}
+html[data-mobile-shell] .mobile-sheet-head > :is(h2, h3) { flex: 1; min-width: 0; font-size: 17px; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; }
+html[data-mobile-shell] .mobile-sheet-body { flex: 1; min-height: 0; max-height: none; overflow-y: auto; overscroll-behavior: contain; padding: 16px; }
+html[data-mobile-shell] .mobile-sheet-foot {
+  flex: none;
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 8px;
+  padding: 12px max(16px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom), var(--kb-inset, 0px)) max(16px, env(safe-area-inset-left));
+  border-top: 1px solid var(--ms-border);
+}
+html[data-mobile-shell] .mobile-sheet-foot > :is(button, a) { width: 100%; min-height: 44px; justify-content: center; }
+/* Botón de cierre o vuelta de 44 × 44 px en las cabeceras de hojas y diálogos. */
+html[data-mobile-shell] .mobile-icon-button { flex: none; display: inline-grid; place-items: center; width: 44px; height: 44px; min-width: 44px; min-height: 44px; border-radius: 999px; }
+/* Diálogo móvil centrado (confirmaciones): nunca más alto que lo que deja el teclado, acciones apiladas a todo el ancho. */
+html[data-mobile-shell] .mobile-dialog { max-height: calc(100dvh - var(--kb-inset, 0px) - 32px); overflow-y: auto; overscroll-behavior: contain; }
+html[data-mobile-shell] .mobile-actions { display: flex; flex-direction: column-reverse; align-items: stretch; gap: 8px; }
+html[data-mobile-shell] .mobile-actions > :is(button, a) { width: 100%; min-height: 44px; justify-content: center; }
+html[data-mobile-shell] .mobile-touch { min-height: 44px; }
+html[data-mobile-shell] .mobile-touch-square { min-width: 44px; min-height: 44px; }
+/* Pie fijo dentro del cuerpo desplazable de una hoja (acciones que viven al final del contenido). */
+html[data-mobile-shell] .mobile-sticky-foot {
+  position: sticky;
+  bottom: -16px;
+  z-index: 1;
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: stretch;
+  gap: 8px;
+  margin: 0 -16px -16px;
+  padding: 12px 16px max(12px, env(safe-area-inset-bottom), var(--kb-inset, 0px));
+}
+html[data-mobile-shell] .mobile-sticky-foot > :is(button, a) { width: 100%; min-height: 44px; justify-content: center; }
+html[data-mobile-shell] .mobile-hide { display: none; }
+/* Avisos fijos abajo (versión nueva, sincronización detenida): por encima del área segura y del teclado. */
+html[data-mobile-shell] .mobile-bottom-notice { bottom: calc(16px + max(env(safe-area-inset-bottom), var(--kb-inset, 0px))); }
+/* Avisos flotantes (toasts): a todo el ancho y por encima del área segura y del teclado. */
+html[data-mobile-shell] .mobile-toast { left: 16px; right: 16px; bottom: calc(16px + max(env(safe-area-inset-bottom), var(--kb-inset, 0px))); justify-content: center; }
+/* Interruptores (28 px de alto): área táctil de 44 px sin cambiar su dibujo. */
+html[data-mobile-shell] [role='switch']:not(.settings-m-row, .mobile-drawer-list button) { position: relative; }
+html[data-mobile-shell] [role='switch']:not(.settings-m-row, .mobile-drawer-list button)::before { content: ''; position: absolute; inset: -8px -4px; }
+
+/* Ajustes en el móvil: índice (nivel 1) y sección (nivel 2), a pantalla completa sobre la vista y la barra superior. */
+.settings-mobile { background: var(--ms-bg); color: var(--ms-text); }
+.settings-mobile [hidden] { display: none !important; }
+.settings-m-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: calc(var(--mobile-topbar-h) + env(safe-area-inset-top));
+  padding: env(safe-area-inset-top) max(6px, env(safe-area-inset-right)) 0 max(6px, env(safe-area-inset-left));
+  background: var(--ms-surface);
+  border-bottom: 1px solid var(--ms-border);
+}
+.settings-m-bar h2 { flex: 1; min-width: 0; padding: 0 10px; font-size: 17px; font-weight: 650; letter-spacing: -0.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.settings-m-bar h2:focus { outline: none; }
+.settings-m-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  color: var(--ms-text);
+  cursor: pointer;
+}
+.settings-m-icon:active { background: var(--ms-raised); }
+.settings-m-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.settings-m-index { padding: 8px 16px 24px; }
+.settings-m-group { margin: 16px 4px 8px; font-size: 13px; font-weight: 600; color: var(--ms-muted); }
+.settings-m-list { list-style: none; margin: 0; padding: 0; overflow: hidden; border: 1px solid var(--ms-border); border-radius: 16px; background: var(--ms-surface); }
+.settings-m-list > li + li { border-top: 1px solid var(--ms-border); }
+.settings-m-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-height: 56px;
+  padding: 8px 12px 8px 16px;
+  font-size: 16px;
+  font-weight: 500;
+  text-align: left;
+  color: var(--ms-text);
+  cursor: pointer;
+}
+.settings-m-row:active { background: var(--ms-raised); }
+.settings-m-row > svg:first-child { flex: none; color: var(--ms-muted); }
+.settings-m-row-label { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.settings-m-status { flex: none; max-width: 40%; font-size: 13px; font-weight: 500; color: var(--ms-muted); text-align: right; }
+.settings-m-status[data-tone='warn'] { color: var(--ms-warn); }
+.settings-m-chevron { flex: none; color: var(--ms-muted); }
+.settings-m-foot {
+  flex: none;
+  padding: 8px max(16px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  border-top: 1px solid var(--ms-border);
+  background: var(--ms-surface);
+}
+.settings-m-foot .settings-m-row { padding-left: 4px; padding-right: 4px; }
+.settings-m-switch { flex: none; position: relative; width: 40px; height: 24px; border-radius: 999px; background: var(--ms-control-border); transition: background 0.15s ease; }
+.settings-m-switch::after { content: ''; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: var(--ms-surface); transition: transform 0.15s ease; }
+[aria-checked='true'] > .settings-m-switch { background: var(--ms-ink); }
+[aria-checked='true'] > .settings-m-switch::after { transform: translateX(16px); }
+.settings-m-section { padding: 16px 16px calc(24px + max(env(safe-area-inset-bottom), var(--kb-inset, 0px))); }
+/* Dentro de una sección, el título ya está en la barra: fuera la cabecera y la bajada duplicadas de cada sección. */
+[data-settings-shell='mobile'] [data-settings-section-head] { display: none; }
+/* Tarjetas de sección con relleno de teléfono en lugar del de escritorio. */
+[data-settings-shell='mobile'] [data-settings-card] { padding: 16px; border-radius: 16px; }
+[data-settings-shell='mobile'] [data-settings-stack] { flex-direction: column; align-items: stretch; }
+[data-settings-shell='mobile'] [data-settings-stack] > :is(button, a, select, input),
+[data-settings-shell='mobile'] [data-settings-stack] > div > button { width: 100%; justify-content: center; }
+[data-settings-shell='mobile'] [data-settings-touch] { min-height: 44px; }
+/* Objetivos táctiles de 44 px en todas las secciones (los interruptores ya amplían su área con ::before). */
+[data-settings-shell='mobile'] .settings-m-section :is(button, [role='button'], summary):not([role='switch'], [data-touch-exempt]) { min-height: 44px; }
+[data-settings-shell='mobile'] .settings-m-section :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file']), select) { min-height: 44px; }
+/* Pares de campos: una columna en teléfonos estrechos, dos desde 400 px (solo en el shell móvil). */
+[data-settings-shell='mobile'] [data-settings-pair] { grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 400px) { [data-settings-shell='mobile'] [data-settings-pair] { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+[data-settings-shell='mobile'] [data-settings-subtitle] { display: none; }
+[data-settings-shell='mobile'] [data-settings-row] { padding: 16px; gap: 12px; }
+[data-settings-shell='mobile'] [data-settings-touch] { padding-left: 8px; padding-right: 8px; }
+/* Cabecera de tarjeta: el estado (Conectado, Sin clave, Sincronizar) va debajo del título, no apretado a su lado. */
+[data-settings-shell='mobile'] [data-settings-card-head] { flex-direction: column; align-items: stretch; gap: 12px; }
+[data-settings-shell='mobile'] [data-settings-card-head] > div:last-child:not(:first-child) > button { width: 100%; justify-content: center; }
+/* Clave de IA: «Ver» y «Probar» en su propia fila de 44 px, fuera del campo. */
+[data-settings-shell='mobile'] [data-settings-key-input] { padding-right: 14px; }
+[data-settings-shell='mobile'] [data-settings-key-icon] { bottom: auto; height: 44px; }
+[data-settings-shell='mobile'] [data-settings-key-actions] { position: static; display: flex; gap: 8px; margin-top: 8px; padding: 0; }
+[data-settings-shell='mobile'] [data-settings-key-actions] > button { flex: 1; justify-content: center; border-radius: 12px; border: 1px solid var(--ms-border); }
+/* Casillas e interruptores con su etiqueta: toda la fila es el objetivo táctil. */
+[data-settings-shell='mobile'] [data-settings-toggle-row] { min-height: 44px; align-items: center; }
+[data-settings-shell='mobile'] [data-settings-check] { min-width: 44px; min-height: 44px; justify-content: center; }
+/* Ver u ocultar la contraseña: 44 × 44 px dentro del campo, a la derecha. */
+[data-settings-shell='mobile'] [data-settings-password-toggle] { top: 50%; right: 0; display: grid; place-items: center; width: 44px; height: 44px; transform: translateY(-50%); }
+@media (prefers-reduced-motion: reduce) { .settings-m-switch, .settings-m-switch::after { transition: none; } }
+@media print {
+  /* La escala del lienzo móvil es solo de pantalla. */
+  .pdf-scaled-outer { width: auto !important; height: auto !important; overflow: visible !important; }
+  .pdf-scaled-inner { width: auto !important; transform: none !important; }
+}

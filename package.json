@@ -1,7 +1,7 @@
 {
   "name": "solarsim-pro",
   "private": true,
-  "version": "2.14.1",
+  "version": "2.15.0",
   "description": "Simulador Fotovoltaico Técnico-Económico Profesional",
   "author": "WilkerDev1",
   "type": "module",
@@ -9,7 +9,11 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
+    "build:web": "tsc && vite build --mode web",
     "lint": "tsc --noEmit",
+    "lint:e2e": "tsc -p e2e/tsconfig.json",
+    "test:e2e:web": "playwright test",
+    "qa:electron-pdf": "tsx scripts/qa/electronPdfSmoke.ts",
     "preview": "vite preview",
     "build:electron": "node scripts/buildMcpApps.mjs && esbuild electron/main.ts --bundle --platform=node --target=node22 --external:electron --outfile=dist-electron/main.cjs && esbuild electron/preload.ts --bundle --platform=node --target=node22 --external:electron --outfile=dist-electron/preload.cjs",
     "electron:dev": "npm run build:electron && concurrently \"vite\" \"electron .\"",
@@ -40,6 +44,7 @@
   "devDependencies": {
     "@modelcontextprotocol/ext-apps": "1.7.5",
     "@modelcontextprotocol/sdk": "1.32.2",
+    "@playwright/test": "1.65.1",
     "@types/node": "^24.9.0",
     "@types/react": "^18.3.3",
     "@types/react-dom": "^18.3.0",
@@ -174,6 +179,7 @@
   },
   "desktopName": "solarsim-pro.desktop",
   "overrides": {
-    "postcss-selector-parser": "7.1.6"
+    "postcss-selector-parser": "7.1.6",
+    "tar": "8.1.3"
   }
 }

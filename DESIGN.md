@@ -24,21 +24,53 @@ colors:
   error-text: "#ad2435"
   error-bg-dark: "#401e25"
   error-text-dark: "#ffc0c9"
-  ai-chat-bg: "#121b28"
-  ai-chat-panel: "#192536"
-  ai-chat-text: "#f1f5fa"
-  ai-chat-muted: "#bccbdd"
-  ai-chat-border: "#40536b"
-  ai-chat-green: "#75e4bc"
-  ai-chat-selected: "#163b32"
-  ai-chat-control-bg: "#213047"
-  ai-chat-control-border: "#597087"
-  ai-chat-button-bg: "#253850"
-  ai-chat-button-border: "#5b7290"
+  ai-chat-bg: "#f6f6f4"
+  ai-chat-panel: "#ffffff"
+  ai-chat-raised: "#efeeea"
+  ai-chat-text: "#111114"
+  ai-chat-muted: "#52525b"
+  ai-chat-border: "#e5e4df"
+  ai-chat-control-border: "#77766f"
+  ai-chat-ink: "#111114"
+  ai-chat-ember: "#e8541e"
+  ai-chat-ember-ink: "#b53d0e"
+  ai-chat-green: "#0d7a4e"
+  ai-chat-warn: "#b45309"
+  ai-chat-dark-bg: "#0b0b0e"
+  ai-chat-dark-panel: "#141418"
+  ai-chat-dark-raised: "#1e1e24"
+  ai-chat-dark-text: "#f4f4f6"
+  ai-chat-dark-muted: "#a1a1aa"
+  ai-chat-dark-border: "#26262e"
+  ai-chat-dark-ember: "#ff6b35"
+  ai-chat-dark-green: "#4ade80"
+  ai-chat-dark-warn: "#fbbf24"
   assistant-message-bg: "#26374d"
   assistant-muted: "#bac7d8"
   assistant-control-border: "#52647b"
   assistant-focus: "#70dbb4"
+  ms-bg: "#f2f4f7"
+  ms-surface: "#ffffff"
+  ms-raised: "#f6f7f9"
+  ms-border: "#d9dee5"
+  ms-control-border: "#76828f"
+  ms-text: "#131a24"
+  ms-muted: "#4b5868"
+  ms-accent: "#067451"
+  ms-accent-soft: "#e2f4ec"
+  ms-accent-ink: "#05593f"
+  ms-solar: "#8f5200"
+  ms-bg-dark: "#0f131a"
+  ms-surface-dark: "#171c25"
+  ms-raised-dark: "#1f2631"
+  ms-border-dark: "#2d3643"
+  ms-control-border-dark: "#74839a"
+  ms-text-dark: "#f1f4f8"
+  ms-muted-dark: "#aeb9c7"
+  ms-accent-dark: "#5fd9ae"
+  ms-accent-soft-dark: "#123a2e"
+  ms-accent-ink-dark: "#a5efd3"
+  ms-solar-dark: "#fbbf24"
 typography:
   headline:
     fontFamily: "Inter, sans-serif"
@@ -79,6 +111,7 @@ typography:
 rounded:
   control: "8px"
   container: "12px"
+  pill: "999px"
 spacing:
   control-gap: "8px"
   action-gap: "12px"
@@ -150,7 +183,7 @@ Esta extracción documenta la superficie empresarial implementada, no impone sus
 
 ### Extensión: asistente IA e inventario
 
-La extensión conserva el mismo mundo Operate. La evidencia normativa adicional es `EquipmentManagerSettingsTab.tsx` y el panel del asistente (`src/features/assistant/chat.css`). El modal «Asistente de propuestas» (`ai-invoice`, su hoja `proposal-workspace.css` con los roles `--pw-*` y su revisión por pestañas) se retiró en F6: las secciones de este documento que lo describían se eliminaron. La conversación tiene un ámbito azul marino permanente confirmado por el usuario y tokens locales `ai-chat-*`; el catálogo usa clases Tailwind equivalentes, sin convertir esas clases en tokens globales. Esta extracción registra únicamente esas superficies, sin reemplazar el sistema empresarial ni canonizar el PDF. La edición final del catálogo se evidencia además en `common/equipment/EquipmentOffersEditor.tsx`, `EquipmentAssetsEditor.tsx`, `EquipmentImagePreview.tsx` y `AIDatasheetScannerModal.tsx`.
+La extensión conserva el mismo mundo Operate. La evidencia normativa adicional es `EquipmentManagerSettingsTab.tsx` y el panel del asistente (`src/features/assistant/chat.css`). El modal «Asistente de propuestas» (`ai-invoice`, su hoja `proposal-workspace.css` con los roles `--pw-*` y su revisión por pestañas) se retiró en F6: las secciones de este documento que lo describían se eliminaron. El asistente usa el mismo tema en las tres superficies (web móvil, web de escritorio y Electron): alabastro en claro y obsidiana en oscuro, con acento coral solar y tokens locales `ai-chat-*` (sección «Asistente en las tres superficies»); el catálogo usa clases Tailwind equivalentes, sin convertir esas clases en tokens globales. Esta extracción registra únicamente esas superficies, sin reemplazar el sistema empresarial ni canonizar el PDF. La edición final del catálogo se evidencia además en `common/equipment/EquipmentOffersEditor.tsx`, `EquipmentAssetsEditor.tsx`, `EquipmentImagePreview.tsx` y `AIDatasheetScannerModal.tsx`.
 
 La navegación del asistente reutiliza el dock principal completo, con su estado IA violeta heredado; no contiene una cabecera horizontal exterior. La fuente de ese patrón compartido es `src/components/layout/PrimaryIconDock.tsx`.
 
@@ -178,7 +211,7 @@ Los rojos registrados corresponden a acciones destructivas y avisos de error, co
 
 ### Extensión IA
 
-La revisión usa verde contextual para foco y pestaña activa; preparar/aplicar conserva verde de acción y blanco. El chat mantiene azul marino en ambos temas: fondo, panel de mensaje y campo se separan tonalmente, con texto claro, bordes visibles y controles secundarios de azul más luminoso. Su acción primaria usa verde claro y texto oscuro. Estos roles pertenecen al chat y no recolorean el centro empresarial. Los avisos de revisión usan superficie de fondo y texto secundario; los bloqueadores usan el rol de error. El estado deshabilitado reduce opacidad: no expresa disponibilidad comercial ni resultados del análisis.
+La revisión usa verde contextual para foco y pestaña activa; preparar/aplicar conserva verde de acción y blanco. El chat sigue el tema de la app (alabastro en claro, obsidiana en oscuro): lienzo, tarjetas y compositor se separan tonalmente; la acción primaria es tinta (obsidiana en claro, marfil en oscuro); el coral solar marca lo vivo (punto, orbe, progreso), el esmeralda lo verificado y el ámbar lo pendiente. Estos roles pertenecen al chat y no recolorean el centro empresarial. Los avisos de revisión usan superficie de fondo y texto secundario; los bloqueadores usan el rol de error. El estado deshabilitado reduce opacidad: no expresa disponibilidad comercial ni resultados del análisis.
 
 ### Extensión de catálogo
 
@@ -295,11 +328,11 @@ El aviso contextual usa fondo seleccionado, esquinas de control y padding (13px 
 
 ### Asistente IA: compositor y conversación
 
-El compositor compartido (`ChatComposer`, del asistente de la app) es una caja única de radio (16px) sobre azul marino: fichas de adjuntos dentro de la caja, textarea sin tirador que crece con el contenido hasta (220px) y luego desplaza, adjuntar como icono circular de (34px) y enviar como botón circular de (36px) verde claro con flecha. Enter envía, Shift+Enter salta línea (Ctrl/Cmd+Enter también envía; nunca durante composición IME). Junto a los botones, una pista visible explica el atajo o, si no se puede enviar, el motivo (sin clave, sin texto); el botón deshabilitado cambia a azul apagado sin depender de opacidad. Durante un turno (F5b) el campo sigue editable, Enviar deja el mensaje en cola hasta terminar el paso en curso y Detener es un botón aparte, a su izquierda; Esc nunca detiene. Se aceptan archivos arrastrados a la caja.
+El compositor compartido (`ChatComposer`, del asistente de la app) es una cápsula flotante de cerámica (radio 24px en el panel, 26px en móvil) con sombra suave: fichas de adjuntos dentro, textarea sin tirador que crece hasta (220px) y luego desplaza, «+» y micrófono como botones circulares con filete (36px en el panel, 44px en móvil) y enviar como botón circular de tinta (38px / 44px) con flecha. Enter envía, Shift+Enter salta línea (Ctrl/Cmd+Enter también envía; nunca durante composición IME). Junto a los botones, una pista visible explica el atajo o, si no se puede enviar, el motivo (sin clave, sin texto); el botón deshabilitado pasa a la capa elevada con icono secundario, sin depender de opacidad. Durante un turno (F5b) el campo sigue editable, Enviar deja el mensaje en cola hasta terminar el paso en curso y Detener es un botón aparte, a su izquierda; Esc nunca detiene. Se aceptan archivos arrastrados a la caja.
 
-Asistente general, panel completo (F5b, [ADR 0012](docs/adr/0012-panel-completo-del-asistente.md)). Flotante abajo a la derecha (radio 16px, sombra) o, en simulador, resumen y PDF con al menos 640px libres para el contenido, acoplado como columna derecha a toda la altura: sin sombra ni radio, divisor de un píxel a la izquierda que se arrastra (entre 280px y 720px, flechas de 24px, Home al ancho de fábrica de 380px). Es el mismo elemento en los dos modos. El botón «Asistente» lleva una insignia de 9px: claro que respira mientras trabaja (sin animación con `prefers-reduced-motion`) y ámbar con respuesta o cambios sin ver. El mensaje en cola es una burbuja con borde discontinuo y «Editar». Los cambios de un turno se muestran con la tarjeta de cambio de F5a. El foco de la caja usa borde y halo verdes. Errores y ajustes pendientes aparecen como avisos sobre la caja.
+Asistente general, panel completo (F5b, [ADR 0012](docs/adr/0012-panel-completo-del-asistente.md)). Flotante abajo a la derecha (radio 22px, sombra de panel) o, en simulador, resumen y PDF con al menos 640px libres para el contenido, acoplado como columna derecha a toda la altura: sin sombra ni radio, divisor de un píxel a la izquierda que se arrastra (entre 280px y 720px, flechas de 24px, Home al ancho de fábrica de 380px). Es el mismo elemento en los dos modos. El botón «Asistente» es una cápsula de tinta con insignia de 10px: coral que respira mientras trabaja (sin animación con `prefers-reduced-motion`) y ámbar con respuesta o cambios sin ver. El mensaje en cola es una burbuja con borde discontinuo y «Editar». Los cambios de un turno se muestran con la tarjeta de cambio de F5a. El foco de la caja usa borde de control y halo coral suave. Errores y ajustes pendientes aparecen como avisos sobre la caja.
 
-La conversación usa `ChatMessage` compartido: usuario en burbuja alineada a la derecha, ancho máximo (85%), padding (10px 14px), esquinas (18px 18px 4px 18px), con fichas de los archivos enviados; asistente como texto continuo sin tarjeta, con marca circular de (26px) y autor «SolarSim IA»; los errores del análisis usan la misma columna con marca y etiqueta «No se completó» en roles de bloqueo. El markdown seguro compone párrafos, títulos de (15px), listas con viñeta verde y negritas. «Pensando» muestra puntos animados, estado, segundos transcurridos y, en el asistente general, los pasos de herramienta (título declarado en `shared/agentTools/definitions.ts`). El desplazamiento sigue los mensajes nuevos mientras se está al final; si se sube a leer, aparece «Ir al final». El estado vacío ofrece sugerencias que rellenan el mensaje sin enviarlo. Límites de archivos y privacidad se consultan en un detalle desplegable.
+La conversación usa `ChatMessage` compartido: usuario en burbuja alineada a la derecha, ancho máximo (85%), padding (10px 14px), esquinas (18px 18px 4px 18px), con fichas de los archivos enviados; usuario en obsidiana con texto blanco (en oscuro, `#23232b` con filete); asistente como texto continuo sin tarjeta, con el mini orbe (20px, 22px en móvil) y autor «SolarSim IA»; los errores del análisis usan la misma columna con marca y etiqueta «No se completó» en roles de bloqueo. El markdown seguro compone párrafos, títulos de (15px), listas con viñeta coral y negritas. El turno en curso muestra solo estados reales (sección «Asistente en las tres superficies»), nunca el razonamiento del modelo. El desplazamiento sigue los mensajes nuevos mientras se está al final; si se sube a leer, aparece «Ir al final». El estado vacío es la portada (compacta en el panel) con sugerencias flotantes que rellenan el mensaje sin enviarlo. Límites de archivos y privacidad se consultan en un detalle desplegable.
 
 ### Inventario: modelos y ofertas
 
@@ -317,9 +350,9 @@ Cada variante ofrece selección explícita, nombre/modelo editables y campos con
 
 ### Asistente general experimental
 
-La conversación vive en un panel local, encendido por defecto (F5b) y disponible en todas las vistas de trabajo. El control de apertura aparece abajo a la derecha, a (24px) de ambos bordes. El panel usa ancho (390px), ampliable a (580px), con límite de ancho de ventana menos (90px); altura normal hasta (660px) y ampliada hasta (800px), limitadas por viewport. Bajo (760px), el margen pasa a (12px) y el límite de ancho a ventana menos (24px). Cabecera, log desplazable y compositor permanecen en columna. La superficie azul marino usa radio (16px), borde fino y sombra ambiental; esta elevación pertenece al panel flotante, no a las tablas de gestión.
+La conversación vive en un panel local, encendido por defecto (F5b) y disponible en todas las vistas de trabajo. El control de apertura aparece abajo a la derecha, a (24px) de ambos bordes. El panel usa ancho (400px), ampliable a (600px), con límite de ancho de ventana menos (90px); altura normal hasta (680px) y ampliada hasta (820px), limitadas por viewport. Bajo (760px), el margen pasa a (12px) y el límite de ancho a ventana menos (24px). Cabecera, log desplazable y compositor permanecen en columna. La superficie (alabastro u obsidiana según el tema) usa radio (22px), borde fino y sombra de panel; esta elevación pertenece al panel flotante, no a las tablas de gestión.
 
-La cabecera conserva el estilo operativo existente: padding (14px 16px), divisor inferior, título (14px/600), contexto secundario y controles de icono (32px), sin introducir una nueva rampa global. Ofrece reiniciar, ampliar/comprimir y cerrar; durante consulta el envío pasa a cancelar. El textarea tiene altura (64–160px), radio (12px) y foco visible. Contexto y privacidad se presentan en un detalle desplegable. Las tarjetas de resultado del chat antiguo (propuestas y equipos con vista previa de imágenes y primera página PDF) se retiraron en F6: el panel pinta la tarjeta de cambio (`ChangeCard`). Este registro deriva de `src/features/assistant/chat.css`, `ChatMessage.tsx` y `AppAssistant.tsx`; no declara integración MCP-UI.
+La cabecera conserva la estructura operativa: alto mínimo (56px), filete inferior, título (14px/650), contexto secundario y controles de icono circulares (34px), sin introducir una nueva rampa global. Ofrece reiniciar, ampliar/comprimir y cerrar; durante consulta el envío pasa a cancelar. El textarea tiene altura (64–160px), radio (12px) y foco visible. Contexto y privacidad se presentan en un detalle desplegable. Las tarjetas de resultado del chat antiguo (propuestas y equipos con vista previa de imágenes y primera página PDF) se retiraron en F6: el panel pinta la tarjeta de cambio (`ChangeCard`). Este registro deriva de `src/features/assistant/chat.css`, `ChatMessage.tsx` y `AppAssistant.tsx`; no declara integración MCP-UI.
 
 La estructura y valores anteriores se contrastaron con código y fixtures locales. El finish reviewer emitió `ship` sobre cinco capturas a resolución nativa (1280×720, 1286×900 y mínimo 1024×700): `confirmed-light.jpg`, `equipment-dark-expanded.jpg`, `proposal-chat-light.jpg`, `proposal-minimum-dark.jpg` y `global-minimum-dark.jpg`, en `/tmp/solarsim-global-qa/`. `assets-preview.jpg` documenta además imagen y primera página PDF sintéticas después de corregir el iframe. La evidencia cubre esas superficies y estados de QA; solo se hicieron GET a archivos del servidor local, sin llamadas Gemini ni escrituras en producción. Las capturas son evidencia de prueba, no recursos del producto; los adjuntos empresariales y el modelo real quedan fuera de esta verificación.
 
@@ -381,45 +414,72 @@ El dock de parámetros del simulador (`src/components/simulator/sidebar/` y `par
 
 | Token | Claro | Oscuro | Uso |
 | --- | --- | --- | --- |
-| `pd-panel` | `#ffffff` | `#18181b` | Fondo del panel del dock |
-| `pd-border` | `#e4e4e7` | `#2e2e33` | Bordes y divisores de sección |
-| `pd-text` | `#18181b` | `#fafafa` | Títulos y valores |
-| `pd-muted` | `#52525b` | `#a1a1aa` | Etiquetas y unidades |
-| `pd-strong` | `#3f3f46` | `#d4d4d8` | Encabezado del dock y texto de campos deshabilitados |
-| `pd-subtle` | `#71717a` | `#71717a` | Texto terciario e iconos de ayuda |
-| `pd-field` | `#f4f4f5` | `#27272a` | Campos, selects y botones inactivos |
-| `pd-field-border` | `#e4e4e7` | `#3f3f46` | Borde de campos |
-| `pd-field-ro` | `#fafafa` | `#1f1f22` | Fondo de campos de solo lectura |
-| `pd-field-ro-border` | `#d4d4d8` | `#3f3f46` | Borde punteado de campos de solo lectura |
-| `pd-outline` | `#d4d4d8` | `#3f3f46` | Contorno de botones secundarios |
-| `pd-item` | `#fafafa` | `#202023` | Tarjetas de ítem y franjas de indicadores |
-| `pd-icon-tile` | `#18181b` | `#27272a` | Fondo del cuadro de icono de sección |
-| `pd-icon-tile-border` | `#18181b` | `#3f3f46` | Borde del cuadro de icono |
-| `pd-icon-tile-text` | `#ffffff` | `#fafafa` | Icono del cuadro de icono |
-| `pd-accent` | `#047857` | `#10b981` | Único acento: selección, interruptor activo, acción principal |
-| `pd-on-accent` | `#ffffff` | `#052e1c` | Texto o icono sobre el acento |
-| `pd-warn-bg` | `#fef3c7` | `#3a2a0c` | Fondo del chip «valor distinto al oficial» |
-| `pd-warn-text` | `#92400e` | `#fcd34d` | Texto del chip de advertencia |
-| `pd-negative` | `#be123c` | `#fda4af` | Descuentos y acciones destructivas |
-| `pd-switch-off` | `#d4d4d8` | `#3f3f46` | Interruptor apagado |
-| `pd-knob` | `#ffffff` | `#fafafa` | Botón interior del interruptor apagado |
-| `pd-chip-bg` | `#e4e4e7` | `#3f3f46` | Fondo de chips informativos |
-| `pd-chip-text` | `#3f3f46` | `#e4e4e7` | Texto de chips informativos |
-| `pd-solar` | `#f59e0b` | `#fbbf24` | Leyenda de energía: solar |
-| `pd-grid` | `#a1a1aa` | `#71717a` | Leyenda de energía: red |
-| `pd-bess` | `#0891b2` | `#22d3ee` | Leyenda de energía: batería |
+| `--ms-bg` | `#f6f6f4` | `#0b0b0e` | Lienzo alabastro / obsidiana |
+| `--ms-surface` | `#ffffff` | `#141418` | Botones de la barra, cajón, hojas plegables |
+| `--ms-raised` | `#efeeea` | `#1e1e24` | Pie del cajón, estado pulsado |
+| `--ms-border` | `#e5e4df` | `#26262e` | Filetes (decorativos) |
+| `--ms-control-border` | `#77766f` | `#6e6e78` | Borde de controles e interruptor (≥ 3:1) |
+| `--ms-text` | `#111114` | `#f4f4f6` | Texto principal (≥ 7:1) |
+| `--ms-muted` | `#52525b` | `#a1a1aa` | Texto secundario (≥ 4.5:1) |
+| `--ms-ink` / `--ms-on-ink` | `#111114` / `#ffffff` | `#f4f4f6` / `#0b0b0e` | «Chat» fuera del chat, destino actual del cajón, interruptor encendido |
+| `--ms-accent` / `--ms-on-accent` | `#b53d0e` / `#ffffff` | `#ff6b35` / `#0b0b0e` | Coral solar como texto y acento |
+| `--ms-accent-soft` / `--ms-accent-ink` | `#fcebe2` / `#9c330b` | `#2a1710` / `#ffb08f` | Selección de texto y fondos coral suaves |
+| `--ms-live` | `#e8541e` | `#ff6b35` | Punto vivo «Trabajando…», orbe, insignia |
+| `--ms-solar` / `--ms-solar-soft` | `#b53d0e` / `#fdf0e8` | `#ff8a5c` / `#2b1a12` | Energía (kWp) |
+| `--ms-ok` / `--ms-warn` | `#0d7a4e` / `#b45309` | `#4ade80` / `#fbbf24` | Verificado o listo / pendiente |
+| `--ms-danger` | `#b3261e` | `#ffb4ab` | Acciones destructivas |
+| `--ms-focus` | `#111114` | `#f4f4f6` | Anillo de foco (2 px, separación 2 px) |
+
+Sombras con desplazamiento real: `--ms-shadow` (dos capas: 1 px de contacto y 8 a 10 px de caída) y `--ms-shadow-drawer` (caída lateral del cajón). `--ms-scrim` oscurece el fondo del cajón. `--mobile-topbar-h` vale 56 px.
+
+### Conversación y portada (`--chat-*`)
+
+Son los tokens del asistente en las tres superficies (sección «Asistente en las tres superficies»); su lienzo, superficie, elevado, tinta y coral coinciden con `--ms-*` para que la barra superior y la conversación se lean como una sola pieza.
 
 ### Reglas de uso
 
-- **Un solo acento, solo para estado activo.** `pd-accent` aparece únicamente en la opción seleccionada, el interruptor activo, el margen seleccionado, el precio de venta y el atajo «Hoy». No colorea secciones, encabezados ni decoración.
-- **Interruptor cuadrado.** `SquareSwitch` mide 34 × 20 px, con esquinas de 5 px y botón interior de 16 px con esquinas de 3 px y margen de 2 px. Nunca es redondo. Lleva `role="switch"` y `aria-checked`.
-- **Campos de solo lectura con borde punteado.** Un valor bloqueado (identificadores) usa `Field` con la variante `locked`: borde punteado `pd-field-ro-border` sobre `pd-field-ro`. El texto deshabilitado sigue legible (`-webkit-text-fill-color` con `pd-strong`).
-- **Sin fondos de color por sección, sin emojis ni párrafos explicativos.** Las explicaciones (Ley 57-07, SIE-007, la nota de DGII) van en un `InfoTip` (icono ⓘ con tooltip y `aria-label` con el texto completo).
-- **Valor distinto al oficial.** Solo `WarnChip` usa `pd-warn-bg` y `pd-warn-text`. Los descuentos y las acciones destructivas usan `pd-negative`.
-- **Leyenda de energía.** `pd-solar`, `pd-grid` y `pd-bess` solo existen en `EnergyLegend`.
-- **Forma y tipografía.** Radio de 6 px en campos, botones, interruptor y cuadro de icono; 12 px en el panel. Inter, con valores numéricos e identificadores en `font-mono`. Etiquetas de 13 px en filas y de 12 px sobre campos; subencabezados de 11 px en mayúsculas con espaciado de .08em. Encabezado de sección de 48 px con cuadro de icono de 28 px.
-- **Contraste.** Mínimo de 4.5:1 en texto, en ambos modos.
-- **Componentes base cerrados.** Viven en `params/ui/`; si una sección necesita algo más, lo crea en su propia carpeta en vez de editarlos.
+- **Jerarquía.** Sobre la rampa existente: saludo de 24 px/650 con interlineado 1.15; nombre de la propuesta y filas 16 px; cuerpo de 16 px en la conversación móvil (14 px en escritorio); apoyo 13 px. Las cifras (kWp, kWh, USD, RD$, códigos) llevan `font-variant-numeric: tabular-nums`.
+- **Color con oficio.** Tinta para lo que se acciona; coral solar para lo vivo y la energía; esmeralda para «Completa», «Listo» y lo verificado; ámbar para lo pendiente; «Incompleta» usa el aviso del chat. Ningún color es el único portador de un estado: siempre va con texto.
+- **Formas.** Píldoras (radio completo) para destinos, sugerencias, el botón «Chat», estados y botones de las tarjetas; botones de la barra circulares; tira horizontal de tarjetas de acción rápida (20 px) que se desplaza; 20 a 22 px en la franja de la propuesta y las tarjetas elevadas; 12 px en las filas del cajón. Sin tarjetas anidadas ni rejillas de tarjetas iguales.
+- **Objetivos táctiles.** 44 × 44 px como mínimo bajo `[data-shell="mobile"]`; filas del cajón de 48 px y tarjetas de acción rápida de 128 px de alto.
+- **Teclado virtual y áreas seguras.** El panel a pantalla completa rellena `env(safe-area-inset-*)` y, abajo, `max(env(safe-area-inset-bottom), var(--kb-inset))`; el campo del compositor usa 16 px.
+- **Superficies del navegador.** `color-scheme`, `accent-color`, `::selection`, `caret-color`, `scrollbar-color` y el anillo de foco salen de los tokens, en claro y oscuro.
+- **Movimiento.** Solo de estado: cajón, insignia, punto «Trabajando…», orbe y las animaciones de estado real del asistente; todo queda estático con `prefers-reduced-motion: reduce`.
+- **Documento.** La hoja de 850 px se escala en su contenedor para verse entera; nunca se escala `.pdf-page` ni cambia el PDF exportado.
+
+## Asistente en las tres superficies
+
+Web móvil (pantalla completa bajo la barra superior), web de escritorio (≥ 1024 px) y Electron (cualquier ancho; flotante o acoplado entre 280 y 720 px, ampliar/comprimir) usan el MISMO panel, los mismos componentes y los mismos tokens. El simulador, el panel lateral, la cabecera y Ajustes de escritorio no cambian. Abrir, cerrar, acoplar o redimensionar nunca remonta la sesión ni pierde el hilo.
+
+### Tokens `--chat-*` (`src/features/assistant/chat.css`)
+
+Claro en `.assistant-widget`, oscuro en `.dark .assistant-widget`. Ninguna otra hoja define `--chat-*` ni usa colores sueltos (`testMobileContrast` lo comprueba y calcula WCAG en ambos temas).
+
+| Token | Claro | Oscuro | Uso |
+| --- | --- | --- | --- |
+| `--chat-bg` / `--chat-panel` / `--chat-raised` | `#f6f6f4` / `#ffffff` / `#efeeea` | `#0b0b0e` / `#141418` / `#1e1e24` | Lienzo, tarjetas y compositor, iconos de tarjeta |
+| `--chat-text` / `--chat-muted` | `#111114` / `#52525b` | `#f4f4f6` / `#a1a1aa` | Texto (AAA) y secundario (≥ 4.5:1) |
+| `--chat-border` / `--chat-control-border` | `#e5e4df` / `#77766f` | `#26262e` / `#6e6e78` | Filetes / bordes de control (≥ 3:1) |
+| `--chat-ink` / `--chat-on-ink` | `#111114` / `#ffffff` | `#f4f4f6` / `#0b0b0e` | Enviar, botones primarios, «Abrir asistente» |
+| `--chat-focus` | `#111114` | `#f4f4f6` | Anillo de foco por teclado (2 px; ≥ 3:1 sobre lienzo, tarjeta y elevado; interior en el menú) |
+| `--chat-user` / `--chat-user-text` | `#111114` / `#ffffff` | `#23232b` / `#fafafa` (filete `#34343f`) | Burbuja del usuario |
+| `--chat-ember` / `--chat-ember-ink` | `#e8541e` / `#b53d0e` | `#ff6b35` / `#ff8a5c` | Punto vivo y núcleo del orbe / coral como texto |
+| `--chat-green` | `#0d7a4e` | `#4ade80` | Listo, aplicado, verificado |
+| `--chat-warn` / `--chat-warn-text` | `#b45309` / `#7a3e06` | `#fbbf24` / `#fde3a7` | Pendiente de confirmar |
+
+### Componentes
+
+Sin subtítulos, leyendas ni instrucciones permanentes en ninguna superficie: lo que no es un dato o una acción no se pinta (tampoco se convierte en insignia o tooltip). Los motivos de deshabilitado van en el nombre accesible y en la nota de vistas.
+
+- **Portada** (`AssistantHome`): «Hola, …», Orbe Solar compacto y completamente estático (SVG, sin animación), titular «¿Qué preparamos hoy?» a dos tonos, la propuesta abierta (o «Ninguna propuesta abierta» como una línea discreta) y las cinco acciones rápidas como fichas compactas de icono + título (`Nueva propuesta`, `Escanear ficha`, `Escanear precios`, `PDF de la propuesta`, `Enlace de la propuesta`) que fluyen en filas: todas a la vista sin desplazar en 360 × 800, 390 × 844 y el panel flotante de 1440 × 900. Solo en móvil, los accesos a vistas con su nota de deshabilitado. En el panel de escritorio es compacta. Sugerencias flotantes sobre el compositor (`AssistantHomePrompts`).
+- **Tarjetas** (`DeliverablesCard`, `ScanReviewCard`, `ChangeCard`, «Propuesta creada»; piezas comunes en `cardChrome.tsx`): UNA superficie limpia (filete, radio 16–18 px, sin sombra pesada), sin cajas anidadas ni mini-paneles de KPIs, sin conteos duplicados, párrafos narrativos ni nombres técnicos de herramientas. Cabecera de icono pequeño + título + chip discreto (Listo, Parcial, Borrador, Aplicado…); cifras en una línea compacta (`13 pág. · 7.4 MB · 1 anexo`) o en filas separadas por una línea fina; como mucho dos botones. Entregables: «Propuesta lista» o «PDF parcial» (con el aviso honesto de anexos que faltan), «Descargar PDF» y «Copiar enlace» solo si ambos existen; sin enlace, solo el error accionable real. Escáner: como mucho dos filas (nombre ↔ `US$ 96.50` / `Sin precio`) y el botón dominante «Revisar N equipos» («Revisar los N equipos» con más de dos, «Revisar ficha»), que abre un detalle controlado con el PDF, el proveedor, la evidencia (página y cita), el estado de cada fila y la fila sin precio bloqueada con su error; nunca aplica. El foco entra al detalle y vuelve al botón al cerrarlo (también con Escape, que no cierra el panel ni detiene el turno). Estilos en `agentPanels.css`.
+- **Aprobación pendiente** (`AgentApprovalCard`): una sola superficie con borde ámbar sutil, «Confirmación pendiente», el cronómetro real desde `createdAt` y «Vale hasta HH:MM»; dentro, la tarjeta de cambio en modo `framed` (sin caja propia, sin la línea de estado ni el chip duplicados y sin la pregunta) con «Rechazar» / «Confirmar» en una fila.
+- **Modo voz** (`VoiceModeSheet`): lámina sobre la conversación con «Modo voz» y su reloj con el límite como valor (`0:03 / 3:00`), sin instrucciones; matriz radial de puntos y barras con el nivel REAL del micrófono (AnalyserNode), «Descartar» y un control circular grande para terminar y transcribir.
+- **Desplazamiento en móvil**: la ventana no se desplaza nunca (`html[data-mobile-shell]`); solo el registro de la conversación, sin huecos bajo el compositor.
+
+### Contrato de las animaciones de estado (`components/aiStateAnimations.css`)
+
+Muestran solo hechos que la sesión registró (`agentActivity.ts`): «Pensando…» (un solo estado de espera, con o sin pasos previos) / «Generando respuesta…» (`aia-thinking-shimmer`); la herramienta en curso en UNA línea compacta, punto vivo → check verde, con su frase legible (`Leyendo PDF…` → `Lista de precios leída`, `Generando PDF…` → `Propuesta lista`; sin nombres técnicos ni tiempos), el archivo real que lee (`aia-reading-files`) o los términos reales que consulta (`aia-web-search-sources`); los pasos ya terminados encima, sin repetir el activo (`aia-step-timeline`, plegada al terminar con sus duraciones registradas, resumen ≥ 44 px en móvil) y la aprobación pendiente (`aia-agent-approval-card`). Sin región `status` propia dentro del registro: el anuncio accesible es uno solo, fuera de él. Prohibido mostrar el razonamiento interno del modelo o inventar pasos. `--aia-color` sale de `--chat-ember`. Con `prefers-reduced-motion: reduce` todo queda estático; en colores forzados, texto del sistema.
 
 ## Do's and Don'ts
 
@@ -432,10 +492,11 @@ El dock de parámetros del simulador (`src/components/simulator/sidebar/` y `par
 
 ### Don't:
 
-- **Don't** reutilizar valores oscuros fijos para una superficie que cambia de tema; la conversación IA constituye el ámbito oscuro permanente confirmado por el usuario.
+- **Don't** reutilizar valores oscuros fijos para una superficie que cambia de tema; el asistente sigue el tema claro u oscuro en todas sus superficies.
 - **Don't** trasladar la paleta de una empresa al sistema de navegación.
 - **Don't** convertir una captura de QA o su contenido sintético en un recurso del producto.
 - **Don't** extender estas dimensiones del centro al PDF aprobado.
+- **Don't** montar la barra superior ni el cajón móviles en escritorio web o en Electron (allí la portada del asistente es la compacta del panel), ni usar emojis como iconos, degradados de texto, rótulos decorativos sobre encabezados o bordes izquierdos gruesos de adorno en las superficies nuevas.
 
 
 No canonizado: las etiquetas nativas del selector de archivos en inglés, visibles en las capturas de QA, son una limitación de localización del artefacto, no una regla visual para nuevas superficies. Las capturas de QA no son assets de distribución.

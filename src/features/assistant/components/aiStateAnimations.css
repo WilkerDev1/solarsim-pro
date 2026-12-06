@@ -1,0 +1,143 @@
+/* ── Animaciones de estado REAL del agente (AgentStates.tsx, AgentApprovalCard.tsx) ──────────────────────────────────────
+   Solo comunican estados verificables del producto: el modelo respondiendo, una herramienta en curso (una línea legible,
+   sin nombres técnicos), archivos reales leídos, términos reales consultados, la secuencia real de herramientas y una aprobación
+   humana pendiente. Nunca el razonamiento interno del modelo. Color: `--aia-color`, conectado al coral solar del agente
+   (`--chat-ember`) o del cromo móvil (`--ms-live`). Sin colores sueltos: todo sale de los tokens. Con
+   `prefers-reduced-motion: reduce` todo queda estático (sin ningún movimiento infinito). */
+.aia,
+.aia-live,
+.aia-trace {
+  --aia-color: var(--chat-ember, var(--ms-live));
+  --aia-ok: var(--chat-green, var(--ms-ok));
+  --aia-warn: var(--chat-warn, var(--ms-warn));
+  --aia-ink: var(--chat-text, var(--ms-text));
+  --aia-muted: var(--chat-muted, var(--ms-muted));
+  --aia-line: var(--chat-border, var(--ms-border));
+  --aia-surface: var(--chat-panel, var(--ms-surface));
+  --aia-raised: var(--chat-raised, var(--ms-raised));
+}
+.aia-timer { font-size: 12px; font-weight: 500; color: var(--aia-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* Mini orbe: esfera perlada con núcleo coral (identidad del asistente). */
+.aia-orb-mini {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 1px solid var(--aia-line);
+  background:
+    radial-gradient(circle at 34% 30%, var(--chat-orb-hi, var(--ms-surface)) 0 16%, transparent 46%),
+    radial-gradient(circle at 64% 66%, var(--aia-color) 0 14%, transparent 50%),
+    radial-gradient(circle at 50% 50%, var(--chat-orb-mid, var(--ms-raised)), var(--chat-orb-low, var(--ms-control-border)));
+}
+
+/* Estado del turno en curso: mini orbe + cuerpo (cabecera animada y línea de pasos). */
+.aia-live { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 10px; align-items: start; margin: 0 0 18px; color: var(--aia-ink); }
+.aia-live-body { min-width: 0; display: grid; gap: 10px; }
+
+/* 1. Pensando: estrella de cuatro puntas que gira y barrido sutil del texto. */
+.aia-thinking-shimmer { display: flex; align-items: center; gap: 10px; min-height: 24px; font-size: 15px; font-weight: 550; }
+.aia-star { flex: none; width: 16px; height: 16px; color: var(--aia-color); animation: aia-star-spin 2.8s cubic-bezier(0.55, 0.1, 0.35, 0.95) infinite; }
+.aia-shimmer-text {
+  color: var(--aia-ink);
+  background: linear-gradient(100deg, var(--aia-ink) 0%, var(--aia-ink) 38%, var(--aia-muted) 50%, var(--aia-ink) 62%, var(--aia-ink) 100%);
+  background-size: 260% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: aia-shimmer 2.2s linear infinite;
+}
+@keyframes aia-star-spin { 0% { transform: rotate(0) scale(0.86); } 50% { transform: rotate(180deg) scale(1.08); } 100% { transform: rotate(360deg) scale(0.86); } }
+@keyframes aia-shimmer { from { background-position: 100% 0; } to { background-position: -60% 0; } }
+
+/* 2. Herramienta en curso: UNA línea compacta, punto vivo → check verde, sin caja ni barra de progreso. */
+.aia-agent-tool-call { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 24px; font-size: 14px; }
+.aia-call-indicator { flex: none; width: 18px; height: 18px; display: grid; place-items: center; color: var(--aia-ok); }
+.aia-tool-label { flex: none; max-width: 100%; font-weight: 600; line-height: 1.3; color: var(--aia-ink); }
+.aia-live-dot { position: relative; width: 8px; height: 8px; border-radius: 50%; background: var(--aia-color); }
+.aia-live-dot::after { content: ''; position: absolute; inset: 0; border-radius: 50%; background: var(--aia-color); animation: aia-ping 1.5s cubic-bezier(0, 0, 0.2, 1) infinite; }
+@keyframes aia-ping { 0% { transform: scale(1); opacity: 0.55; } 80%, 100% { transform: scale(2.6); opacity: 0; } }
+
+/* 3. Lectura de archivos: anillo cónico → check, y chips con los nombres reales. */
+.aia-ring {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: conic-gradient(var(--aia-color) 0 30%, color-mix(in srgb, var(--aia-color) 18%, transparent) 30% 100%);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3px), black calc(100% - 3px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 3px), black calc(100% - 3px));
+  animation: aia-spin 0.9s linear infinite;
+}
+@keyframes aia-spin { to { transform: rotate(360deg); } }
+.aia-chips { flex: 1 1 0; min-width: 0; display: flex; gap: 6px; overflow: hidden; }
+.aia-chip { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; color: var(--aia-muted); font-size: 12.5px; font-weight: 500; }
+.aia-chip > svg { flex: none; color: var(--aia-muted); }
+.aia-chip > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* 4. Consulta: lupa que orbita alrededor de su centro. */
+.aia-lens { display: grid; place-items: center; color: var(--aia-color); animation: aia-orbit 1.8s linear infinite; }
+@keyframes aia-orbit { from { transform: rotate(0deg) translateX(3px) rotate(0deg); } to { transform: rotate(360deg) translateX(3px) rotate(-360deg); } }
+
+/* 5. Secuencia real de pasos: línea vertical con nodos de estado. */
+.aia-step-timeline { list-style: none; margin: 0; padding: 2px 0 0; display: grid; }
+.aia-step { position: relative; display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: 10px; align-items: start; padding: 0 0 12px; font-size: 13px; }
+.aia-step:last-child { padding-bottom: 0; }
+.aia-step::before { content: ''; position: absolute; left: 8.5px; top: 20px; bottom: 2px; width: 1px; background: var(--aia-line); }
+.aia-step:last-child::before { display: none; }
+.aia-step-node { width: 18px; height: 18px; margin-top: 1px; border-radius: 50%; display: grid; place-items: center; border: 1.5px solid var(--aia-line); background: var(--aia-surface); color: var(--aia-muted); }
+.aia-step[data-state='done'] .aia-step-node,
+.aia-step[data-state='recovered'] .aia-step-node { border-color: var(--aia-ok); color: var(--aia-ok); }
+.aia-step[data-state='running'] .aia-step-node { border-color: var(--aia-color); }
+.aia-step[data-state='pending'] .aia-step-node { border-color: var(--aia-warn); color: var(--aia-warn); }
+.aia-step[data-state='error'] .aia-step-node,
+.aia-step[data-state='interrupted'] .aia-step-node { border-color: var(--chat-block-text, var(--ms-danger)); color: var(--chat-block-text, var(--ms-danger)); }
+.aia-step-pulse { width: 6px; height: 6px; border-radius: 50%; background: var(--aia-color); animation: aia-breathe 1.2s ease-in-out infinite; }
+@keyframes aia-breathe { 50% { transform: scale(0.55); opacity: 0.5; } }
+.aia-step-text { min-width: 0; display: flex; flex-direction: column; gap: 1px; line-height: 1.35; }
+.aia-step-label { font-weight: 550; color: var(--aia-ink); }
+.aia-step-dur { font-size: 12px; color: var(--aia-muted); font-variant-numeric: tabular-nums; padding-top: 1px; }
+
+/* Pasos de un turno terminado, plegados bajo la respuesta. */
+.aia-trace { margin-top: 8px; font-size: 13px; color: var(--aia-muted); }
+.aia-trace > summary { display: inline-flex; align-items: center; min-height: 32px; cursor: pointer; font-variant-numeric: tabular-nums; }
+.aia-trace[open] > .aia-step-timeline { margin-top: 6px; padding: 12px; border: 1px solid var(--aia-line); border-radius: 16px; background: var(--aia-surface); }
+
+/* 6. Aprobación humana pendiente: UNA superficie con borde ámbar sutil, punto que pulsa, cronómetro real y vigencia; la
+   tarjeta de cambio (`framed`) va dentro sin marco propio, sin estado duplicado y con Rechazar / Confirmar en una fila. */
+.aia-agent-approval-card {
+  margin-top: 10px;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--aia-warn) 55%, var(--aia-line));
+  border-radius: 18px;
+  background: var(--aia-surface);
+  color: var(--aia-ink);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.aia-approval-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-bottom: 8px; }
+.aia-approval-dot { position: relative; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--aia-warn); }
+.aia-approval-dot::after { content: ''; position: absolute; inset: 0; border-radius: 50%; background: var(--aia-warn); animation: aia-ping 1.8s cubic-bezier(0, 0, 0.2, 1) infinite; }
+.aia-approval-label { font-size: 12.5px; font-weight: 650; color: var(--chat-warn-text, var(--aia-ink)); }
+.aia-approval-meta { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; margin-left: auto; font-size: 12px; color: var(--aia-muted); font-variant-numeric: tabular-nums; }
+.aia-approval-validity { white-space: nowrap; }
+.aia-agent-approval-card > .ai-card,
+.assistant-widget .aia-agent-approval-card > .ai-card { margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+.assistant-widget .aia-agent-approval-card .ai-foot[data-framed] { margin-top: 10px; padding-top: 0; border-top: 0; }
+
+/* Modo de colores forzados: texto del sistema, sin recortes de fondo. */
+@media (forced-colors: active) {
+  .aia-shimmer-text { background: none; -webkit-text-fill-color: currentColor; color: CanvasText; }
+}
+
+/* Movimiento reducido: versión estática completa (cero movimiento infinito). */
+@media (prefers-reduced-motion: reduce) {
+  .aia-star,
+  .aia-shimmer-text,
+  .aia-live-dot::after,
+  .aia-ring,
+  .aia-lens,
+  .aia-step-pulse,
+  .aia-approval-dot::after { animation: none; }
+  .aia-shimmer-text { background: none; -webkit-text-fill-color: currentColor; color: var(--aia-ink); }
+  .aia-live-dot::after, .aia-approval-dot::after { display: none; }
+}

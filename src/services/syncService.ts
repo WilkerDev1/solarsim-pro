@@ -4,6 +4,7 @@ import type { SolarEquipmentItem } from '../types/equipment';
 import { migrateLegacySpecs } from '../../shared/equipment';
 import { CLIENT_OUTDATED, isClientGateOpen } from '../../shared/clientVersion';
 import { CLIENT_IDENTITY_HEADER, CLIENT_IDENTITY_VALUE } from './clientIdentity';
+import { getWebDefaultApiOrigin } from '../platform/runtime';
 import { clientOutdatedText, getClientOutdated, isServerBlocked, reportClientOutdated } from './clientVersionGate';
 import { isObservationId, type EquipmentPriceObservation, type GenericPriceInfo, type ObservationInput } from '../../shared/equipmentPrices';
 import { priceHistoryFilterParams, type PriceHistoryFilter } from '../../shared/priceHistoryFilter';
@@ -278,10 +279,11 @@ function validatePushResults(results: unknown, ids: string[], content: 'project'
 
 export class SyncService {
   /**
-   * Limpia y normaliza la URL base del servidor
+   * Limpia y normaliza la URL base del servidor. Sin URL vale el servidor predeterminado: el que fijó el despliegue
+   * web (`/runtime-config.json`, p. ej. staging) o producción; nunca producción por encima de un origen fijado.
    */
   static cleanUrl(url: string): string {
-    return (url || 'https://solarsim.electsun.net').trim().replace(/\/+$/, '');
+    return (url || getWebDefaultApiOrigin()).trim().replace(/\/+$/, '');
   }
 
   /**

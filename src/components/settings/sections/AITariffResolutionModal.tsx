@@ -78,6 +78,9 @@ export const AITariffResolutionModal: React.FC<AITariffResolutionModalProps> = (
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
+  // El foco entra en el diálogo: su Escape es suyo (aria-modal) y no cierra ni retrocede Ajustes.
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (isOpen) dialogRef.current?.focus({ preventScroll: true }); }, [isOpen]);
   if (!isOpen) return null;
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -198,36 +201,45 @@ export const AITariffResolutionModal: React.FC<AITariffResolutionModalProps> = (
   const distributors: UtilityDistributor[] = ['EDEESTE', 'EDESUR', 'EDENORTE', 'CEPM'];
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/70 backdrop-blur-xs animate-fadeIn">
-      <div className="bg-white dark:bg-[#18181b] border border-slate-200 dark:border-[#27272a] rounded-3xl w-full max-w-4xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
+    <div className="mobile-sheet-backdrop fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/70 backdrop-blur-xs animate-fadeIn">
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="ai-tariff-title"
+        tabIndex={-1}
+        onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); onClose(); } }}
+        className="mobile-sheet bg-white dark:bg-[#18181b] border border-slate-200 dark:border-[#27272a] rounded-3xl w-full max-w-4xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden focus:outline-none"
+      >
         {/* Header Modal */}
-        <div className="p-6 pb-4 border-b border-slate-100 dark:border-[#27272a] flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-amber-500/10 dark:bg-amber-500/20 text-amber-600 dark:text-amber-400 flex items-center justify-center">
+        <div className="mobile-sheet-head p-6 pb-4 border-b border-slate-100 dark:border-[#27272a] flex items-center justify-between">
+          <div className="flex min-w-0 items-center gap-3">
+            <div className="mobile-hide w-10 h-10 rounded-2xl bg-amber-500/10 dark:bg-amber-500/20 text-amber-600 dark:text-amber-400 flex items-center justify-center">
               <Sparkles className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
+              <h3 id="ai-tariff-title" className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
                 Escanear Resolución Tarifaria con IA
-                <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300 font-semibold uppercase tracking-wider border border-amber-200/50">
+                <span className="mobile-hide text-[10px] px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300 font-semibold uppercase tracking-wider border border-amber-200/50">
                   Admin & Regulaciones
                 </span>
               </h3>
-              <p className="text-xs text-slate-500 dark:text-zinc-400">
+              <p className="mobile-hide text-xs text-slate-500 dark:text-zinc-400">
                 Extrae un borrador del documento y revisa sus cargos antes de actualizar el pliego.
               </p>
             </div>
           </div>
           <button
             onClick={onClose}
-            className="p-2 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#27272a] transition-colors cursor-pointer"
+            aria-label="Cerrar"
+            className="mobile-icon-button p-2 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-[#27272a] transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         {/* Modal Body Scrollable */}
-        <div className="p-6 overflow-y-auto flex flex-col gap-6">
+        <div className="mobile-sheet-body p-6 overflow-y-auto flex flex-col gap-6">
           {/* Alerta de Error */}
           {errorMessage && (
             <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 dark:bg-rose-950/30 dark:border-rose-900/50 text-rose-800 dark:text-rose-300 text-xs flex items-start gap-3">
@@ -561,7 +573,7 @@ export const AITariffResolutionModal: React.FC<AITariffResolutionModalProps> = (
 
               <label className="flex items-start gap-2 text-xs text-slate-700 dark:text-zinc-300"><input type="checkbox" checked={reviewConfirmed} disabled={!extractedMatrix} onChange={(event) => setReviewConfirmed(event.target.checked)} />He contrastado cargos, rangos de cargo fijo, cargo por uso de la red, moneda, bloques, fechas y procedencia con el documento.</label>
               {/* Botones de Aplicación */}
-              <div className="flex flex-col sm:flex-row items-center justify-end gap-3 pt-3 border-t border-slate-100 dark:border-[#27272a]">
+              <div className="mobile-sticky-foot flex flex-col sm:flex-row items-center justify-end gap-3 pt-3 border-t border-slate-100 bg-white dark:border-[#27272a] dark:bg-[#18181b]">
                 <button
                   onClick={handleApplyLocal}
                   disabled={isSyncingCloud || !reviewConfirmed || !extractedMatrix}

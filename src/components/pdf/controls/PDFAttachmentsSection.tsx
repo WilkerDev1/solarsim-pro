@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useSyncExternalStore } from 'react';
 import { Paperclip, UploadCloud, CheckCircle2, AlertCircle, Sparkles, RotateCcw } from 'lucide-react';
 import { ProjectSimulation, DocumentCustomization, AttachedPDFDocument } from '../../../types';
 import { PDFMergeService } from '../../../services/pdfMergeService';
@@ -8,7 +8,12 @@ import { fetchEquipmentAsset } from '../../../services/equipmentAssetService';
 import { useSimulationStore } from '../../../store/useSimulationStore';
 import { dismissAnnex, restoreDismissedAnnexes, workspaceCatalog } from '../../../utils/proposalAnnexes';
 import { AnnexCard } from '../annexes/AnnexCard';
-import { resolveProposalAttachmentBytes } from '../../../services/proposalAttachmentResolver';
+import { annexAssetId, resolveProposalAttachmentBytes } from '../../../services/proposalAttachmentResolver';
+import { canWrite } from '../../../../shared/permissions';
+import { ownsProject } from '../../../store/sync/projectReconciliation';
+import { manualAnnexKey, manualAnnexRegistry, type ManualAnnexSyncEntry } from '../../../store/sync/manualAnnexRegistry';
+import { reattachedAnnexList, retryManualAnnex } from '../../../store/sync/manualAnnexSync';
+import { useShellMode } from '../../../features/shell/useShellMode';
 
 interface PDFAttachmentsSectionProps {
   isDark: boolean;
@@ -22,6 +27,12 @@ export const PDFAttachmentsSection: React.FC<PDFAttachmentsSectionProps> = ({
   updateDocumentCustomization,
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  // Móvil: «Añadir PDF» es un botón (sin zona de arrastre) y los anexos se ordenan con ↑ / ↓.
+  const mobile = useShellMode() === 'mobile';
+  const reattachInputRef = useRef<HTMLInputElement>(null);
+  const reattachTarget = useRef<string | null>(null);
+  // Estados entre equipos de los anexos manuales (registro local reactivo).
+  useSyncExternalStore(manualAnnexRegistry.subscribe, manualAnnexRegistry.version);
   const [isUploading, setIsUploading] = useState(false);
   const [cachedDatasheets, setCachedDatasheets] = useState<string[]>([]);
   const [uploadError, setUploadError] = useState<string | null>(null);
@@ -87,6 +98,52 @@ export const PDFAttachmentsSection: React.FC<PDFAttachmentsSectionProps> = ({
   const detected = proposalDatasheets(currentProject, workspaceCatalog(catalog, sync.serverUrl, sync.currentUser?.organizationId))
     .filter(source => !source.item.datasheetAssetId && !cachedDatasheets.includes(source.key));
   const dismissedCount = currentProject.customization?.dismissedDatasheetKeys?.length || 0;
+
+  // Solo propuestas de la organización activa ya guardadas en el servidor: un borrador local no muestra estados.
+  const cloudOrg = sync.authToken && sync.currentUser && Number.isSafeInteger(currentProject.version) && ownsProject(currentProject, sync.serverUrl, sync.currentUser.organizationId)
+    ? sync.currentUser.organizationId : null;
+  const editor = canWrite(sync.currentUser) && !currentProject.isDeleted;
+  const annexSyncState = (doc: AttachedPDFDocument): ManualAnnexSyncEntry | null => {
+    if (!cloudOrg || doc.origin === 'catalog' || annexAssetId(doc)) return null;
+    return manualAnnexRegistry.get(manualAnnexKey(sync.serverUrl, cloudOrg, currentProject.id, doc.id)) ?? { status: 'pending', updatedAt: '' };
+  };
+  const handleRetryAnnex = (id: string) => { void retryManualAnnex(useSimulationStore.getState, currentProject.id, id); };
+  const handleReattachClick = (id: string) => {
+    reattachTarget.current = id;
+    if (reattachInputRef.current) reattachInputRef.current.value = '';
+    reattachInputRef.current?.click();
+  };
+  /** Mismo `attachment.id`: conserva orden, título, índice y `enabled`; los bytes nuevos quedan en este equipo y se suben. */
+  const handleReattachFile = async (file: File) => {
+    const id = reattachTarget.current;
+    reattachTarget.current = null;
+    if (!id) return;
+    const session = useSimulationStore.getState().sessionGeneration;
+    const target = currentProject.id;
+    const isTarget = () => {
+      const live = useSimulationStore.getState();
+      return live.sessionGeneration === session && live.activeProjectId === target && !!live.projects.find(p => p.id === target && !p.isDeleted)?.customization?.attachedPdfs?.some(att => att.id === id);
+    };
+    setUploadError(null);
+    setFeedbackMsg(null);
+    try {
+      const bytes = await file.arrayBuffer();
+      if (new TextDecoder().decode(new Uint8Array(bytes, 0, Math.min(5, bytes.byteLength))) !== '%PDF-') {
+        setUploadError('El archivo elegido no es un PDF válido. Elige otro PDF.');
+        return;
+      }
+      const pageCount = await PDFMergeService.getPdfPageCount(bytes.slice(0)).catch(() => 1);
+      if (!isTarget()) throw new Error('La propuesta o sesión cambió. Vuelve a adjuntar en la propuesta elegida.');
+      await PDFAttachmentStorage.saveAttachment(id, target, file.name, bytes);
+      if (!isTarget()) return;
+      doUpdateDoc({ attachedPdfs: reattachedAnnexList(getLatestAttachments(), id, { fileName: file.name, fileSize: file.size, pageCount }) });
+      setFeedbackMsg('✓ PDF adjuntado de nuevo en el mismo anexo. Se subirá al servidor al sincronizar.');
+      setTimeout(() => setFeedbackMsg(null), 5000);
+      void retryManualAnnex(useSimulationStore.getState, target, id);
+    } catch (error) {
+      setUploadError(error instanceof Error ? error.message : 'No se pudo volver a adjuntar el PDF.');
+    }
+  };
 
   const handleProcessFiles = async (files: FileList | File[], sourceKeys: string[] = []) => {
     const session = useSimulationStore.getState().sessionGeneration;
@@ -263,7 +320,7 @@ export const PDFAttachmentsSection: React.FC<PDFAttachmentsSectionProps> = ({
     // Same lookup as the export: local bytes, then the preview cache, then the server (automatic annexes
     // synced from another device have no local copy yet).
     const annex = getLatestAttachments().find((att) => att.id === id);
-    const buffer = annex ? await resolveProposalAttachmentBytes(annex) : await PDFAttachmentStorage.getAttachment(id);
+    const buffer = annex ? await resolveProposalAttachmentBytes(annex, currentProject.id) : await PDFAttachmentStorage.getAttachment(id);
     if (!buffer) {
       alert(`No se encontró el archivo binario de "${fileName}" en memoria local.`);
       return;
@@ -296,19 +353,21 @@ export const PDFAttachmentsSection: React.FC<PDFAttachmentsSectionProps> = ({
         </span>
       </div>
 
-      <p className={`text-[11px] leading-relaxed text-slate-500 dark:text-zinc-400`}>
-        Las fichas técnicas del catálogo de los equipos de esta propuesta se anexan solas (insignia «Automática»). Adjunta aquí planos, certificados u otros PDF: se fusionan al final de la propuesta al exportar.
-      </p>
+      {!mobile && (
+        <p className={`text-[11px] leading-relaxed text-slate-500 dark:text-zinc-400`}>
+          Las fichas técnicas del catálogo de los equipos de esta propuesta se anexan solas (insignia «Automática»). Adjunta aquí planos, certificados u otros PDF: se fusionan al final de la propuesta al exportar.
+        </p>
+      )}
 
       {detected.length > 0 && (
         <div className="space-y-2 rounded-lg border border-emerald-500/40 p-3">
           <p className="text-xs font-semibold">Fichas del catálogo para esta propuesta</p>
           {detected.map(source => <button key={source.key} type="button" disabled={isUploading || currentProject.isDeleted}
             onClick={() => void handleAddCatalogDatasheet(source)}
-            className="block w-full rounded border border-emerald-500/40 px-2 py-2 text-left text-xs disabled:opacity-50">
+            className={`block w-full rounded border border-emerald-500/40 px-2 py-2 text-left text-xs disabled:opacity-50${mobile ? ' min-h-[44px]' : ''}`}>
             {attachedPdfs.some(att => att.sourceDatasheetKey === source.key) ? '↻ Recuperar' : '+ Adjuntar'} {datasheetFileName(source.item.displayName)}
           </button>)}
-          <p className="text-[11px] opacity-70">Se descargan una vez y quedan disponibles como anexos en este dispositivo.</p>
+          {!mobile && <p className="text-[11px] opacity-70">Se descargan una vez y quedan disponibles como anexos en este dispositivo.</p>}
         </div>
       )}
       {dismissedCount > 0 && (
@@ -346,6 +405,18 @@ export const PDFAttachmentsSection: React.FC<PDFAttachmentsSectionProps> = ({
         </div>
       )}
 
+      <input
+        ref={reattachInputRef}
+        type="file"
+        accept=".pdf,application/pdf,application/x-pdf"
+        className="hidden"
+        aria-label="Elegir el PDF para volver a adjuntar"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          if (file) void handleReattachFile(file);
+        }}
+      />
+
       {/* Zona de Carga / Dropzone */}
       <input
         ref={fileInputRef}
@@ -363,6 +434,20 @@ export const PDFAttachmentsSection: React.FC<PDFAttachmentsSectionProps> = ({
         }}
       />
 
+      {mobile ? (
+        <button
+          type="button"
+          onClick={() => {
+            if (fileInputRef.current) fileInputRef.current.value = '';
+            fileInputRef.current?.click();
+          }}
+          disabled={isUploading}
+          className="pdf-touch-add"
+        >
+          <UploadCloud className="w-4 h-4" aria-hidden />
+          {isUploading ? 'Procesando PDF…' : 'Añadir PDF'}
+        </button>
+      ) : (
       <div
         onClick={() => {
           if (fileInputRef.current) {
@@ -402,6 +487,7 @@ export const PDFAttachmentsSection: React.FC<PDFAttachmentsSectionProps> = ({
           </span>
         </div>
       </div>
+      )}
 
       {/* Resumen de Fusión Activa */}
       {enabledAttachments.length > 0 && (
@@ -428,6 +514,7 @@ export const PDFAttachmentsSection: React.FC<PDFAttachmentsSectionProps> = ({
               key={doc.id}
               doc={doc}
               idx={idx}
+              total={attachedPdfs.length}
               isDark={isDark}
               draggedAttIndex={draggedAttIndex}
               dragOverAttIndex={dragOverAttIndex}
@@ -439,6 +526,9 @@ export const PDFAttachmentsSection: React.FC<PDFAttachmentsSectionProps> = ({
               handleRemoveAttachment={handleRemoveAttachment}
               handleToggleEnabled={handleToggleEnabled}
               handleToggleAddToToc={handleToggleAddToToc}
+              syncState={annexSyncState(doc)}
+              onReattach={editor ? handleReattachClick : undefined}
+              onRetry={editor ? handleRetryAnnex : undefined}
             />
           ))}
         </div>

@@ -1,5 +1,8 @@
 import { isWriterRole } from '../../../shared/permissions';
 import { PriceCatalogUploadStep } from "./PriceCatalogUploadStep";
+import { PriceCatalogSheetFooter, PriceCatalogSheetHeader } from "./PriceCatalogSheetChrome";
+import { useShellMode } from "../../features/shell/useShellMode";
+import "./suppliers/equipment-offers.css";
 import React, { useState, useMemo, useRef, useEffect } from "react";
 import { useSimulationStore } from "../../store/useSimulationStore";
 import { DEFAULT_GEMINI_MODEL } from "../../services/llm/models";
@@ -60,6 +63,8 @@ export const AIPriceCatalogScannerModal: React.FC = () => {
   } = useSimulationStore(useShallow((s) => ({ isAIPriceCatalogModalOpen: s.isAIPriceCatalogModalOpen, closeAIPriceCatalogModal: s.closeAIPriceCatalogModal, openSettingsModal: s.openSettingsModal, equipmentCatalog: s.equipmentCatalog, batchUpdateSupplierPrices: s.batchUpdateSupplierPrices, addEquipmentItem: s.addEquipmentItem, geminiApiKey: s.geminiApiKey, geminiModel: s.geminiModel, sidebarTheme: s.sidebarTheme, getActiveProject: s.getActiveProject, sessionGeneration: s.sessionGeneration, syncSettings: s.syncSettings, projects: s.projects, activeProjectId: s.activeProjectId })));
 
   const isDark = sidebarTheme === "dark";
+  // Móvil: hoja a pantalla completa (100dvh), sin subtítulo ni modelo de IA, un solo scroll y pie fijo con la acción principal.
+  const mobile = useShellMode() === "mobile";
   const canEdit =
     !syncSettings.currentUser ||
     isWriterRole(syncSettings.currentUser.role);
@@ -412,14 +417,17 @@ export const AIPriceCatalogScannerModal: React.FC = () => {
   };
 
   return (
-    <div className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200">
+    <div className={mobile ? "scanner-sheet-backdrop fixed inset-0 z-[120] flex bg-black/60" : "fixed inset-0 z-[120] flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200"}>
       <div
         role="dialog"
         aria-modal="true"
         aria-label="Importar precios de proveedores"
-        className={`w-full max-w-4xl rounded-2xl border shadow-2xl flex flex-col max-h-[92vh] overflow-hidden bg-white border-slate-200 text-slate-800 dark:bg-[#181822] dark:border-[#2e2e3e] dark:text-zinc-100`}
+        className={`${mobile ? "scanner-sheet" : "max-w-4xl rounded-2xl border shadow-2xl max-h-[92vh]"} w-full flex flex-col overflow-hidden bg-white border-slate-200 text-slate-800 dark:bg-[#181822] dark:border-[#2e2e3e] dark:text-zinc-100`}
       >
         {/* Header */}
+        {mobile ? (
+          <PriceCatalogSheetHeader onOpenSettings={() => openSettingsModal("ai")} onClose={closeAIPriceCatalogModal} />
+        ) : (
         <div
           className={`p-5 border-b flex items-start justify-between gap-3 border-slate-100 bg-slate-50/80 dark:border-[#272736] dark:bg-[#14141c]`}
         >
@@ -462,9 +470,10 @@ export const AIPriceCatalogScannerModal: React.FC = () => {
             </button>
           </div>
         </div>
+        )}
 
         {/* Content Body */}
-        <div className="p-6 overflow-y-auto space-y-5 flex-1">
+        <div className={`overflow-y-auto space-y-5 flex-1 ${mobile ? "scanner-sheet-body" : "p-6"}`}>
           {errorMessage && (
             <div className="p-3.5 rounded-xl bg-red-500/10 border border-red-500/30 text-red-400 text-xs flex items-center gap-2.5">
               <AlertTriangle className="w-4 h-4 shrink-0" />
@@ -485,6 +494,7 @@ export const AIPriceCatalogScannerModal: React.FC = () => {
               handleStartScan={handleStartScan}
               isProcessing={isProcessing}
               progressStatus={progressStatus}
+              mobile={mobile}
             />
           ) : (
             /* PASO 2: RESULTADOS Y CONFIRMACIÓN DE COINCIDENCIAS */
@@ -698,7 +708,7 @@ export const AIPriceCatalogScannerModal: React.FC = () => {
                       <button
                         type="button"
                         onClick={handleToggleSelectAll}
-                        className="cursor-pointer text-zinc-400 hover:text-zinc-200"
+                        className={`cursor-pointer text-zinc-400 hover:text-zinc-200${mobile ? " scanner-sheet-check" : ""}`}
                         title="Seleccionar o deseleccionar todos"
                       >
                         {selectedItemIds.size === scanResult.items.length ? (
@@ -744,7 +754,7 @@ export const AIPriceCatalogScannerModal: React.FC = () => {
                   </span>
                 </div>
 
-                <div className="divide-y divide-zinc-800/40 dark:divide-[#272736] max-h-[380px] overflow-y-auto">
+                <div className={`divide-y divide-zinc-800/40 dark:divide-[#272736]${mobile ? "" : " max-h-[380px] overflow-y-auto"}`}>
                   {scanResult.items.map((item) => {
                     const isChecked =
                       selectedItemIds.has(item.id) && item.action !== "ignore";
@@ -784,7 +794,8 @@ export const AIPriceCatalogScannerModal: React.FC = () => {
                                 handleToggleItemSelect(item.id);
                               }
                             }}
-                            className="mt-0.5 cursor-pointer text-zinc-400 hover:text-zinc-200"
+                            className={mobile ? "scanner-sheet-check -my-2 -ml-2 cursor-pointer text-zinc-400" : "mt-0.5 cursor-pointer text-zinc-400 hover:text-zinc-200"}
+                            aria-label={mobile ? `Seleccionar ${item.extractedModelName}` : undefined}
                             title={
                               isIgnored
                                 ? "Clic para reactivar este equipo"
@@ -858,7 +869,7 @@ export const AIPriceCatalogScannerModal: React.FC = () => {
                               onChange={(e) =>
                                 handleUpdateItemMatch(item.id, e.target.value)
                               }
-                              className={`mt-1 max-w-[260px] text-xs font-semibold rounded-lg px-2 py-1 border outline-none cursor-pointer ${
+                              className={`mt-1 ${mobile ? "max-w-full min-h-[44px] text-sm" : "max-w-[260px] text-xs"} font-semibold rounded-lg px-2 py-1 border outline-none cursor-pointer ${
                                 isIgnored
                                   ? isDark
                                     ? "bg-zinc-800/80 border-zinc-700 text-zinc-400"
@@ -921,7 +932,8 @@ export const AIPriceCatalogScannerModal: React.FC = () => {
                 </div>
               </div>
 
-              {/* Botón de Aplicar Precios */}
+              {/* Botón de Aplicar Precios (en móvil va en el pie fijo) */}
+              {!mobile && (
               <div className="flex items-center justify-between pt-2">
                 <p
                   className={`text-xs text-slate-500 dark:text-zinc-400`}
@@ -956,9 +968,23 @@ export const AIPriceCatalogScannerModal: React.FC = () => {
                   </button>
                 </div>
               </div>
+              )}
             </div>
           )}
         </div>
+        {mobile && (
+          <PriceCatalogSheetFooter
+            onClose={closeAIPriceCatalogModal}
+            hasResult={!!scanResult}
+            applicableCount={applicableItemsCount}
+            canApply={applicableItemsCount > 0 && canEdit}
+            onApply={handleApplyPricesToCatalog}
+            canScan={!!selectedFile && !!fileBase64 && !isProcessing}
+            isProcessing={isProcessing}
+            progressStatus={progressStatus}
+            onScan={handleStartScan}
+          />
+        )}
       </div>
     </div>
   );

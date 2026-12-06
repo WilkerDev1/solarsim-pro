@@ -70,7 +70,7 @@ export const SimulationPreferencesSection: React.FC = () => {
 
   return (
     <section id="sec-preferencias" className="flex flex-col gap-6 scroll-mt-6">
-      <div>
+      <div data-settings-section-head="">
         <h3 className="text-xl font-bold tracking-tight text-slate-900 dark:text-white">Preferencias de Simulación</h3>
         <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
           Configura los valores por defecto para nuevos proyectos solares.
@@ -80,14 +80,14 @@ export const SimulationPreferencesSection: React.FC = () => {
       {/* Grid 2 Columnas de Tarjetas Resumen */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         {/* Tarjeta 1: Finanzas & Impuestos */}
-        <div className="bg-white dark:bg-[#18181b] border border-slate-200/80 dark:border-[#27272a] rounded-2xl p-6 shadow-xs flex flex-col gap-5">
+        <div data-settings-card="" className="bg-white dark:bg-[#18181b] border border-slate-200/80 dark:border-[#27272a] rounded-2xl p-6 shadow-xs flex flex-col gap-5">
           <div className="flex items-center gap-2.5 pb-3 border-b border-slate-100 dark:border-[#27272a]">
             <div className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 dark:bg-emerald-950/40 dark:text-emerald-400 flex items-center justify-center">
               <Coins className="w-4 h-4" />
             </div>
             <div>
               <h4 className="text-sm font-bold text-slate-900 dark:text-white">Finanzas & Impuestos</h4>
-              <p className="text-[11px] text-slate-500 dark:text-zinc-400">Valores fiscales e incentivos Ley 57-07.</p>
+              <p data-settings-subtitle="" className="text-[11px] text-slate-500 dark:text-zinc-400">Valores fiscales e incentivos Ley 57-07.</p>
             </div>
           </div>
 
@@ -106,7 +106,7 @@ export const SimulationPreferencesSection: React.FC = () => {
               </select>
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div data-settings-pair="" className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1.5">
                   Tasa de Impuesto (ITBIS) %
@@ -160,14 +160,14 @@ export const SimulationPreferencesSection: React.FC = () => {
         </div>
 
         {/* Tarjeta 2: Parámetros Técnicos */}
-        <div className="bg-white dark:bg-[#18181b] border border-slate-200/80 dark:border-[#27272a] rounded-2xl p-6 shadow-xs flex flex-col gap-5">
+        <div data-settings-card="" className="bg-white dark:bg-[#18181b] border border-slate-200/80 dark:border-[#27272a] rounded-2xl p-6 shadow-xs flex flex-col gap-5">
           <div className="flex items-center gap-2.5 pb-3 border-b border-slate-100 dark:border-[#27272a]">
             <div className="w-8 h-8 rounded-lg bg-amber-50 text-amber-600 dark:bg-amber-950/40 dark:text-amber-400 flex items-center justify-center">
               <Zap className="w-4 h-4" />
             </div>
             <div>
               <h4 className="text-sm font-bold text-slate-900 dark:text-white">Parámetros Técnicos</h4>
-              <p className="text-[11px] text-slate-500 dark:text-zinc-400">Valores de generación y dimensionamiento.</p>
+              <p data-settings-subtitle="" className="text-[11px] text-slate-500 dark:text-zinc-400">Valores de generación y dimensionamiento.</p>
             </div>
           </div>
 
@@ -192,7 +192,7 @@ export const SimulationPreferencesSection: React.FC = () => {
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div data-settings-pair="" className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1.5">
                   Potencia Panel (W)
@@ -222,7 +222,7 @@ export const SimulationPreferencesSection: React.FC = () => {
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div data-settings-pair="" className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1.5">
                   Degradación Anual %
@@ -264,6 +264,7 @@ export const SimulationPreferencesSection: React.FC = () => {
           <h4 className="text-sm font-bold text-slate-800 dark:text-zinc-200">Categorías de Configuración</h4>
           <button
             onClick={toggleAll}
+            data-settings-touch=""
             className="text-xs font-bold text-emerald-600 dark:text-emerald-400 hover:underline cursor-pointer"
           >
             {allExpanded ? 'Colapsar todo' : 'Expandir todo'}
@@ -274,6 +275,7 @@ export const SimulationPreferencesSection: React.FC = () => {
         <div className="border border-slate-200/80 dark:border-[#27272a] rounded-2xl bg-white dark:bg-[#18181b] overflow-hidden shadow-2xs">
           <button
             onClick={() => toggleAccordion('cat1')}
+            aria-expanded={!!openAccordions.cat1}
             className="w-full p-4 flex items-center justify-between hover:bg-slate-50/80 dark:hover:bg-[#222226] transition-colors cursor-pointer text-left"
           >
             <div className="flex items-center gap-3">
@@ -282,7 +284,7 @@ export const SimulationPreferencesSection: React.FC = () => {
               </div>
               <div>
                 <span className="text-sm font-bold text-slate-900 dark:text-white">Proyecto y cliente</span>
-                <span className="block text-[11px] text-slate-400 dark:text-zinc-500">Provincia, distribuidora y validez de cotización</span>
+                <span data-settings-subtitle="" className="block text-[11px] text-slate-400 dark:text-zinc-500">Provincia, distribuidora y validez de cotización</span>
               </div>
             </div>
             {openAccordions.cat1 ? <ChevronUp className="w-4 h-4 text-slate-400" /> : <ChevronDown className="w-4 h-4 text-slate-400" />}
@@ -373,6 +375,7 @@ export const SimulationPreferencesSection: React.FC = () => {
         <div className="border border-slate-200/80 dark:border-[#27272a] rounded-2xl bg-white dark:bg-[#18181b] overflow-hidden shadow-2xs">
           <button
             onClick={() => toggleAccordion('cat3')}
+            aria-expanded={!!openAccordions.cat3}
             className="w-full p-4 flex items-center justify-between hover:bg-slate-50/80 dark:hover:bg-[#222226] transition-colors cursor-pointer text-left"
           >
             <div className="flex items-center gap-3">
@@ -381,7 +384,7 @@ export const SimulationPreferencesSection: React.FC = () => {
               </div>
               <div>
                 <span className="text-sm font-bold text-slate-900 dark:text-white">Equipamiento</span>
-                <span className="block text-[11px] text-slate-400 dark:text-zinc-500">Paneles solares, inversores, almacenamiento BESS y pérdidas</span>
+                <span data-settings-subtitle="" className="block text-[11px] text-slate-400 dark:text-zinc-500">Paneles solares, inversores, almacenamiento BESS y pérdidas</span>
               </div>
             </div>
             {openAccordions.cat3 ? <ChevronUp className="w-4 h-4 text-slate-400" /> : <ChevronDown className="w-4 h-4 text-slate-400" />}
@@ -448,7 +451,7 @@ export const SimulationPreferencesSection: React.FC = () => {
               </div>
 
               {defs.defaultHasBattery && (
-                <div className="grid grid-cols-2 gap-3">
+                <div data-settings-pair="" className="grid grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">
                       Capacidad Batería (kWh)
@@ -484,6 +487,7 @@ export const SimulationPreferencesSection: React.FC = () => {
         <div className="border border-slate-200/80 dark:border-[#27272a] rounded-2xl bg-white dark:bg-[#18181b] overflow-hidden shadow-2xs">
           <button
             onClick={() => toggleAccordion('cat4')}
+            aria-expanded={!!openAccordions.cat4}
             className="w-full p-4 flex items-center justify-between hover:bg-slate-50/80 dark:hover:bg-[#222226] transition-colors cursor-pointer text-left"
           >
             <div className="flex items-center gap-3">
@@ -492,7 +496,7 @@ export const SimulationPreferencesSection: React.FC = () => {
               </div>
               <div>
                 <span className="text-sm font-bold text-slate-900 dark:text-white">Costos y margen</span>
-                <span className="block text-[11px] text-slate-400 dark:text-zinc-500">Precio directo $/Wp, márgenes brutos y compensación</span>
+                <span data-settings-subtitle="" className="block text-[11px] text-slate-400 dark:text-zinc-500">Precio directo $/Wp, márgenes brutos y compensación</span>
               </div>
             </div>
             {openAccordions.cat4 ? <ChevronUp className="w-4 h-4 text-slate-400" /> : <ChevronDown className="w-4 h-4 text-slate-400" />}
@@ -573,6 +577,7 @@ export const SimulationPreferencesSection: React.FC = () => {
         <div className="border border-slate-200/80 dark:border-[#27272a] rounded-2xl bg-white dark:bg-[#18181b] overflow-hidden shadow-2xs">
           <button
             onClick={() => toggleAccordion('cat5')}
+            aria-expanded={!!openAccordions.cat5}
             className="w-full p-4 flex items-center justify-between hover:bg-slate-50/80 dark:hover:bg-[#222226] transition-colors cursor-pointer text-left"
           >
             <div className="flex items-center gap-3">
@@ -581,7 +586,7 @@ export const SimulationPreferencesSection: React.FC = () => {
               </div>
               <div>
                 <span className="text-sm font-bold text-slate-900 dark:text-white">Finanzas</span>
-                <span className="block text-[11px] text-slate-400 dark:text-zinc-500">Ley 57-07, amortización fiscal, escalación de tarifa y vida útil</span>
+                <span data-settings-subtitle="" className="block text-[11px] text-slate-400 dark:text-zinc-500">Ley 57-07, amortización fiscal, escalación de tarifa y vida útil</span>
               </div>
             </div>
             {openAccordions.cat5 ? <ChevronUp className="w-4 h-4 text-slate-400" /> : <ChevronDown className="w-4 h-4 text-slate-400" />}

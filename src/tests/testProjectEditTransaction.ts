@@ -6,7 +6,7 @@ import { BENCHMARK_PROJECT } from '../engine/referenceCase';
 import { calculateProjectFinancialSummary } from '../engine/financeEngine';
 import { calculateRecommendedPanelCount } from '../engine/solarEngine';
 import { applyProjectEdit, type ProjectEdit } from '../domain/projectEdit';
-import { applyProjectEdits, editsFromPatch, type ProjectFieldEdit } from '../domain/projectEditTransaction';
+import { applyProjectEdits, editsFromPatch, projectEditMetrics, type ProjectFieldEdit } from '../domain/projectEditTransaction';
 import { RD_PROVINCES } from '../data/rdProvinces';
 import { DEFAULT_EQUIPMENT_CATALOG } from '../data/defaultEquipmentCatalog';
 import { DEFAULT_AGENT_POLICY } from '../store/slices/agentSlice';
@@ -487,6 +487,30 @@ const AFTER = { systemCapacityKWp: 5.9, annualProductionKWh: 9783.6, energyCover
   const phoned = ok(applyProjectEdits(withLogo, [{ path: 'client.contactPhone', value: '809-555-0142' }], ctx));
   assert.equal(serialized, 0);
   assert.deepEqual(phoned.changes.map((c) => [c.path, c.derived]).sort(), [['client.contactPhone', false], ['customization.clientPhone', true]]);
+}
+
+// ── Ahorro anual en kWh: la misma suma que el Simulador y el PDF ─────────────────────────────────────────────────────
+{
+  const simulatorSum = (project: ProjectSimulation, mode: 'legacy' | 'self_consumption') => Math.round(calculateProjectFinancialSummary(project, mode).monthlyBreakdown
+    .reduce((sum, m) => sum + (m.effectiveSavedKWh || (m.solarSelfConsumedKWh + (m.netExportCreditKWh || 0))), 0) * 10) / 10;
+  const withRates = (rates: Partial<ProjectSimulation['rates']>): ProjectSimulation => {
+    const p = baseProject('tx-savings');
+    p.rates = { ...p.rates, ...rates };
+    return p;
+  };
+  const netMetering = withRates({ gridConnection: 'grid_export', isZeroExport: false });
+  const zeroExport = withRates({ gridConnection: 'zero_export', isZeroExport: true });
+  const generator = withRates({ gridConnection: 'off_grid', isZeroExport: true, supplyAlternative: 'generator', generatorCostPerKWh: 0.35 });
+  for (const mode of ['legacy', 'self_consumption'] as const) for (const project of [netMetering, zeroExport, generator]) {
+    const metrics = projectEditMetrics(project, mode);
+    assert.equal(metrics.annualSavingsKWh, simulatorSum(project, mode), `${mode} ${project.rates.gridConnection}`);
+    assert.ok(metrics.annualSavingsKWh! > 0);
+  }
+  // Sin comparación de ahorro (aislado) o generador sin costo: sin la cifra (ni un cero).
+  for (const rates of [{ supplyAlternative: 'no_comparison' }, { supplyAlternative: 'generator', generatorCostPerKWh: undefined }] as const) {
+    const project = withRates({ gridConnection: 'off_grid', isZeroExport: true, ...rates });
+    assert.equal('annualSavingsKWh' in projectEditMetrics(project), false, JSON.stringify(rates));
+  }
 }
 
 console.log('PASS: transacción de edición: independiente del orden, validación todo o nada, motor igual a F0, deshacer con derivadas, idempotencia y dock por la transacción.');

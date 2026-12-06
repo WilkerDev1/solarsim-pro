@@ -13,7 +13,7 @@ assert.equal(settingsEscapeCloses({ key: 'Enter', defaultPrevented: false, targe
 assert.equal(settingsEscapeCloses({ key: 'Escape', defaultPrevented: false, target: null }), true, 'sin destino (ventana) cierra');
 assert.equal(settingsEscapeCloses({ key: 'Escape', defaultPrevented: false, target: {} }), true, 'destino sin closest (documento) cierra');
 
-const source = readFileSync('src/components/settings/SettingsModal.tsx', 'utf8');
-assert.match(source, /if \(settingsEscapeCloses\(event\)\) closeSettingsModal\(\)/, 'Ajustes usa la regla general');
+const source = readFileSync('src/components/settings/SettingsWorkspace.tsx', 'utf8');
+assert.match(source, /if \(!settingsEscapeCloses\(event\)\) return;\s*if \(settingsEscapeAction\(\{ mobile, level \}\) === 'back'\) backRef\.current\(\);\s*else onClose\(\);/, 'Ajustes usa la regla general (en el móvil, Escape en una sección vuelve al índice)');
 
 console.log('Settings Escape tests passed.');

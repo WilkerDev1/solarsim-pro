@@ -1,3 +1,4 @@
+import { scanEvidence } from "./scanEvidence";
 import {
   ExtractedDatasheetData,
   ExtractedEquipmentVariant,
@@ -419,6 +420,8 @@ export function normalizeDatasheetResponse(
         );
       if (!result.displayName)
         result.displayName = [brand, modelCode].filter(Boolean).join(" ");
+      // Per-row evidence (page and short quote), when the scan provides it.
+      Object.assign(result, scanEvidence(own));
       return result;
     },
   );

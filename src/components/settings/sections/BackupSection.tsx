@@ -51,17 +51,17 @@ export const BackupSection: React.FC = () => {
 
   return (
     <section id="sec-respaldo" className="flex flex-col gap-6 scroll-mt-6">
-      <div>
+      <div data-settings-section-head="">
         <h3 className="text-xl font-bold tracking-tight text-slate-900 dark:text-white">Respaldo & Exportación</h3>
         <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
           Exporta tu base de datos local en JSON, restaura copias de seguridad o gestiona el almacenamiento local.
         </p>
       </div>
 
-      <div className="bg-white dark:bg-[#18181b] border border-slate-200/80 dark:border-[#27272a] rounded-2xl p-6 shadow-xs flex flex-col gap-6">
+      <div data-settings-card="" className="bg-white dark:bg-[#18181b] border border-slate-200/80 dark:border-[#27272a] rounded-2xl p-6 shadow-xs flex flex-col gap-6">
         <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
           {/* Exportar JSON */}
-          <div className="p-5 rounded-xl border border-slate-200/80 dark:border-[#27272a] bg-slate-50/50 dark:bg-[#121214]/50 flex flex-col justify-between gap-4">
+          <div data-settings-row="" className="p-5 rounded-xl border border-slate-200/80 dark:border-[#27272a] bg-slate-50/50 dark:bg-[#121214]/50 flex flex-col justify-between gap-4">
             <div className="flex items-start gap-3">
               <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 dark:bg-blue-950/40 dark:text-blue-400 flex items-center justify-center shrink-0">
                 <Download className="w-5 h-5" />
@@ -83,7 +83,7 @@ export const BackupSection: React.FC = () => {
           </div>
 
           {/* Importar JSON */}
-          <div className="p-5 rounded-xl border border-slate-200/80 dark:border-[#27272a] bg-slate-50/50 dark:bg-[#121214]/50 flex flex-col justify-between gap-4">
+          <div data-settings-row="" className="p-5 rounded-xl border border-slate-200/80 dark:border-[#27272a] bg-slate-50/50 dark:bg-[#121214]/50 flex flex-col justify-between gap-4">
             <div className="flex items-start gap-3">
               <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 dark:bg-emerald-950/40 dark:text-emerald-400 flex items-center justify-center shrink-0">
                 <Upload className="w-5 h-5" />
@@ -127,7 +127,7 @@ export const BackupSection: React.FC = () => {
 
         {/* Versión & Sistema */}
         <div className="pt-4 border-t border-slate-100 dark:border-[#27272a] flex flex-wrap items-center justify-between text-xs text-slate-400 dark:text-zinc-500">
-          <span>SolarSim Pro v2.14.1 • Motor Financiero Auditado Ley 57-07</span>
+          <span>SolarSim Pro v2.15.0 • Motor Financiero Auditado Ley 57-07</span>
           <span>Arquitectura Zustand Slices + PostgreSQL Sync</span>
         </div>
       </div>

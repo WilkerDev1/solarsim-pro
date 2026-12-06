@@ -9,6 +9,7 @@ import { DEFAULT_EQUIPMENT_CATALOG } from '../../../src/data/defaultEquipmentCat
 import { featureScope } from '../../../shared/applicationFeatures';
 import type { LlmClient, LlmContent, LlmPart, LlmRequest, LlmResponse } from '../../../src/services/llm/types';
 import '../../../src/index.css';
+import '../../../src/features/assistant/assistantStyles';
 const id = 'qa-assistant-project';
 const project = {
   ...structuredClone(BENCHMARK_PROJECT),

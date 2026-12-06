@@ -28,6 +28,8 @@ import { CreateFolderModal } from './sidebar/CreateFolderModal';
 import { calculateTotalDCCapacityKWp } from '../../utils/equipmentSpecsUtils';
 import { hiddenFolderIdSet, isProjectInFolderView } from '../../utils/folderVisibility';
 import { resolveGridConnection } from '../../../shared/gridConnection';
+import { useShellMode } from '../../features/shell/useShellMode';
+import './mobileDashboard.css';
 
 /** `initialStatusFilter` solo fija la decisión comercial inicial (pruebas y fixtures); por defecto, todas. */
 export const DashboardView: React.FC<{ initialStatusFilter?: string }> = ({ initialStatusFilter = 'All' }) => {
@@ -49,6 +51,8 @@ export const DashboardView: React.FC<{ initialStatusFilter?: string }> = ({ init
   const [showFiltersModal, setShowFiltersModal] = useState(false);
   const [isFolderModalOpen, setIsFolderModalOpen] = useState(false);
   const filtersRef = useRef<HTMLDivElement>(null);
+  // Shell móvil: margen de 16 px, controles de 44 px y filtros en hoja a todo el ancho.
+  const mobile = useShellMode() === 'mobile';
 
   // Filter States
   const [sortBy, setSortBy] = useState<'newest' | 'oldest' | 'power_desc' | 'power_asc'>('newest');
@@ -64,13 +68,18 @@ export const DashboardView: React.FC<{ initialStatusFilter?: string }> = ({ init
         setShowFiltersModal(false);
       }
     };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setShowFiltersModal(false);
+    };
     if (showFiltersModal) {
       document.addEventListener('mousedown', handleClickOutside);
+      if (mobile) document.addEventListener('keydown', handleKeyDown);
     }
     return () => {
       document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [showFiltersModal]);
+  }, [showFiltersModal, mobile]);
 
   // List of real registered accounts / authors
   const availableMembers = useMemo(() => {
@@ -207,7 +216,7 @@ export const DashboardView: React.FC<{ initialStatusFilter?: string }> = ({ init
   return (
     <div
       {...unlinkZone.events}
-      className={`flex-1 overflow-y-auto w-full h-full p-6 lg:p-8 font-sans transition-colors duration-200 bg-slate-50 text-slate-900 dark:bg-zinc-950 dark:text-zinc-100`}
+      className={`flex-1 overflow-y-auto w-full h-full ${mobile ? 'dashboard-mobile p-4' : 'p-6 lg:p-8'} font-sans transition-colors duration-200 bg-slate-50 text-slate-900 dark:bg-zinc-950 dark:text-zinc-100`}
     >
       <div className="max-w-[1500px] mx-auto w-full flex flex-col gap-5 pb-12">
         {/* ========================================================================= */}
@@ -240,7 +249,7 @@ export const DashboardView: React.FC<{ initialStatusFilter?: string }> = ({ init
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-3 md:flex-1 md:justify-end">
+          <div className={`flex flex-wrap items-center gap-3 md:flex-1 md:justify-end${mobile ? ' dashboard-toolbar' : ''}`}>
             {/* Buscador Integrado */}
             <div className="relative w-full sm:w-auto sm:min-w-48 sm:max-w-72 sm:flex-1">
               <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
@@ -292,13 +301,14 @@ export const DashboardView: React.FC<{ initialStatusFilter?: string }> = ({ init
               </button>
 
               {/* 🗂️ Popover Flotante de Filtros Avanzados */}
+              {showFiltersModal && mobile && <div className="dashboard-filters-backdrop" aria-hidden onClick={() => setShowFiltersModal(false)} />}
               {showFiltersModal && (
-                <div id="project-filters" className="absolute right-0 mt-3 w-80 md:w-96 rounded-3xl bg-white dark:bg-[#181d27] border border-slate-200 dark:border-[#272f3e] shadow-2xl p-5 z-50 flex flex-col gap-5 text-xs animate-in fade-in zoom-in-95 duration-150">
+                <div id="project-filters" role={mobile ? 'dialog' : undefined} aria-modal={mobile || undefined} aria-label={mobile ? 'Filtros' : undefined} className={`${mobile ? 'dashboard-filters-sheet' : 'absolute right-0 mt-3 w-80 md:w-96 rounded-3xl'} bg-white dark:bg-[#181d27] border border-slate-200 dark:border-[#272f3e] shadow-2xl p-5 z-50 flex flex-col gap-5 text-xs ${mobile ? '' : 'animate-in fade-in zoom-in-95 duration-150'}`}>
                   <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-[#272f3e]">
                     <div className="flex items-center gap-2">
                       <Filter className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
                       <span className="font-extrabold text-sm text-slate-900 dark:text-white">
-                        Filtros Avanzados
+                        {mobile ? 'Filtros' : 'Filtros Avanzados'}
                       </span>
                     </div>
                     {activeFiltersCount > 0 && (
@@ -456,12 +466,12 @@ export const DashboardView: React.FC<{ initialStatusFilter?: string }> = ({ init
           </div>
           <div role="group" aria-label="Vista de propuestas" className="flex items-center gap-1 rounded-lg border border-slate-200 bg-white p-1 dark:border-zinc-700 dark:bg-zinc-900">
             {([{ mode: 'cards', label: 'Tarjetas', Icon: LayoutGrid }, { mode: 'list', label: 'Lista', Icon: List }] as const).map(({ mode, label, Icon }) => (
-              <button key={mode} type="button" aria-pressed={dashboardViewMode === mode} onClick={() => setDashboardViewMode(mode)} className={`flex min-h-8 items-center gap-2 rounded-md px-3 text-xs font-medium transition-colors ${dashboardViewMode === mode ? 'bg-slate-100 text-slate-900 dark:bg-zinc-700 dark:text-white' : 'text-slate-600 hover:bg-slate-50 dark:text-zinc-400 dark:hover:bg-zinc-800'}`}><Icon className="h-3.5 w-3.5" />{label}</button>
+              <button key={mode} type="button" aria-pressed={dashboardViewMode === mode} onClick={() => setDashboardViewMode(mode)} className={`flex ${mobile ? 'min-h-11' : 'min-h-8'} items-center gap-2 rounded-md px-3 text-xs font-medium transition-colors ${dashboardViewMode === mode ? 'bg-slate-100 text-slate-900 dark:bg-zinc-700 dark:text-white' : 'text-slate-600 hover:bg-slate-50 dark:text-zinc-400 dark:hover:bg-zinc-800'}`}><Icon className="h-3.5 w-3.5" />{label}</button>
             ))}
           </div>
         </div>
 
-        <p className="-mt-2 text-xs leading-relaxed text-slate-500 dark:text-zinc-400">Para enlazar, mantén una propuesta sobre otra y suéltala al resaltarse. Para sacarla de su grupo, suéltala sin esperar sobre otra propuesta o en un hueco. Clic derecho para organizar el grupo.</p>
+        {!mobile && <p className="-mt-2 text-xs leading-relaxed text-slate-500 dark:text-zinc-400">Para enlazar, mantén una propuesta sobre otra y suéltala al resaltarse. Para sacarla de su grupo, suéltala sin esperar sobre otra propuesta o en un hueco. Clic derecho para organizar el grupo.</p>}
 
         {/* 📌 Banner de Filtro Activo (si se seleccionó una carpeta, distribuidora, autor o estado) */}
         {(activeFolderName ||
@@ -561,7 +571,7 @@ export const DashboardView: React.FC<{ initialStatusFilter?: string }> = ({ init
             </div>
           </div>
         ) : dashboardViewMode === 'list' ? (
-          <ProjectDocumentList projects={filteredAndSortedProjects} />
+          <ProjectDocumentList projects={filteredAndSortedProjects} stacked={mobile} />
         ) : (
           <ProposalFamilyCards projects={filteredAndSortedProjects} allProjects={projects} />
         )}

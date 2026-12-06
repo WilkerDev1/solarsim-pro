@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { offsetWithin, composerKeyAction, createStickController, fitTextarea, composerDropEffect, leavesContainer, shouldRefocusComposer, createStopLatch } from '../features/assistant/chatUi';
-import { ChatComposer, ChatThinking, ChatSuggestions } from '../features/assistant/components/ChatComposer';
+import { ChatComposer } from '../features/assistant/components/ChatComposer';
+import { AgentLiveStatus } from '../features/assistant/components/AgentStates';
+import { phaseLabel, stepPhrases, stepText } from '../features/assistant/agentActivity';
 import { ChatMessage } from '../features/assistant/components/ChatMessage';
 
 // 1. Keyboard: Enter sends, Shift+Enter breaks the line, IME composition never sends, Ctrl/Cmd+Enter still sends.
@@ -32,23 +34,43 @@ assert.doesNotMatch(sendTag(withFiles), /\sdisabled=""/, 'send enabled with text
 const busy = renderToStaticMarkup(React.createElement(ChatComposer, { ...base, value: '', busy: true, canSend: false, attachments: [] }));
 assert.match(busy, /aria-label="Detener"/, 'while busy the send button becomes stop');
 
-// 3. Thinking state with tool steps; suggestions are buttons.
-const thinking = renderToStaticMarkup(React.createElement(ChatThinking, { label: 'Consultando la aplicación…', steps: ['Buscar equipos', 'Abrir propuesta'] }));
-assert.match(thinking, /role="status"/);
-assert.match(thinking, /Buscar equipos[\s\S]*Abrir propuesta/);
-assert.match(thinking, /data-state="done"[\s\S]*data-state="active"/, 'previous steps done, last one active');
-const suggestions = renderToStaticMarkup(React.createElement(ChatSuggestions, { title: '¿Qué necesitas?', items: ['Uno', 'Dos'], onPick() {} }));
-assert.equal((suggestions.match(/<button/g) || []).length, 2);
-
+// 3. Live turn state (every surface): real tool steps, done before active; never the model's reasoning.
+const live = renderToStaticMarkup(React.createElement(AgentLiveStatus, { activity: {
+  phase: 'tool',
+  steps: [
+    { callId: 'a', name: 'search_equipment', label: 'Buscar equipos', family: 'search', state: 'done', ms: 400, chips: ['Jinko'] },
+    { callId: 'b', name: 'get_project', label: 'Abrir propuesta', family: 'search', state: 'running', chips: [] },
+  ],
+  active: { callId: 'b', name: 'get_project', label: 'Abrir propuesta', family: 'search', state: 'running', chips: [] },
+} }));
+assert.doesNotMatch(live, /role="status"|aria-live/, 'no second live region inside the log: AppAssistant announces once');
+assert.match(live, /Buscar equipos[\s\S]*Abrir propuesta…/);
+assert.match(live, /data-state="done"[\s\S]*data-state="running"/, 'previous steps done, last one running');
+assert.equal((live.match(/Abrir propuesta/g) ?? []).length, 1, 'the active step is not repeated in the timeline');
+assert.doesNotMatch(live.replace(/ data-tool="[^"]*"/g, ''), /<code|search_equipment|get_project|aia-progress/, 'no technical tool names (outside data attributes) nor progress boxes');
+// One-line phrases from real call data: «Leyendo PDF…» → «Lista de precios leída», «Generando PDF…» → «Propuesta lista».
+const scanCall = { name: 'scan_document', args: { kind: 'price_list' } };
+assert.deepEqual(stepPhrases(scanCall), { running: 'Leyendo PDF…', done: 'Lista de precios leída' });
+assert.deepEqual(stepPhrases({ name: 'get_proposal_deliverables', args: {} }), { running: 'Generando PDF…', done: 'Propuesta lista' });
+assert.equal(stepText({ label: 'Escanear', state: 'done', ...stepPhrases({ name: 'scan_document', args: { kind: 'datasheet' } }) }), 'Ficha técnica leída');
+assert.equal(stepText({ label: 'Publicar enlace del visor', state: 'pending' }), 'Publicar enlace del visor: espera tu confirmación');
+assert.equal(stepText({ label: 'Herramienta nueva', state: 'running' }), 'Herramienta nueva…', 'unknown tools fall back to their title, never the code name');
+assert.equal(phaseLabel('between'), phaseLabel('thinking'), 'one waiting label: «Pensando…»');
+const reading = renderToStaticMarkup(React.createElement(AgentLiveStatus, { activity: {
+  phase: 'tool', steps: [],
+  active: { callId: 'c', name: 'scan_document', label: 'Escanear', family: 'files', state: 'running', chips: ['precios.pdf'], ...stepPhrases(scanCall) },
+} }));
+assert.match(reading, /Leyendo PDF…[\s\S]*precios\.pdf/);
 // 4. Turns: user bubble with file chips; assistant identity; error variant announced with text.
 const user = renderToStaticMarkup(React.createElement(ChatMessage, { role: 'user', text: 'Cotiza esto', files: ['a.pdf'] }));
 assert.match(user, /assistant-message-user[\s\S]*a\.pdf[\s\S]*Cotiza esto/);
 const error = renderToStaticMarkup(React.createElement(ChatMessage, { role: 'assistant', text: 'Falló', variant: 'error' }));
 assert.match(error, /assistant-message-error/);
 assert.match(error, /No se completó/);
-// 5. Elapsed seconds stay out of the live region (no announcement every second).
-const timed = renderToStaticMarkup(React.createElement(ChatThinking, { label: 'Pensando', elapsed: 12 }));
-assert.match(timed, /<span[^>]*aria-hidden="true"[^>]*>[^<]*12 s<\/span>|<span[^>]*class="chat-thinking-time"[^>]*aria-hidden="true"/);
+// 5. Elapsed time stays out of the live region (no announcement every second).
+const timed = renderToStaticMarkup(React.createElement(AgentLiveStatus, { activity: { phase: 'thinking', steps: [] }, turnStartedAt: Date.now() - 12_000 }));
+assert.match(timed, /<span class="aia-timer" aria-hidden="true">0:1[12]<\/span>/);
+assert.match(timed, /Pensando…/);
 
 // 6. Stick-to-bottom: programmatic smooth scroll never unsticks; only the user does.
 {

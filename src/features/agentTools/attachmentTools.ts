@@ -88,7 +88,7 @@ async function imageToPdf(bytes: ArrayBuffer, mimeType: string): Promise<ArrayBu
 }
 
 /** PDF (or a chat image, as a one-page PDF) from the chat (fileId), or a PDF from an external agent (base64). Pages are counted before planning. */
-const attachFile: NativeHandler = async (args) => {
+const attachFile: NativeHandler = async (args, ctx) => {
   const project = requireEditableProject(args.proposalId);
   let name: string;
   let bytes: ArrayBuffer;
@@ -119,12 +119,22 @@ const attachFile: NativeHandler = async (args) => {
     id, origin: 'manual', fileName: name.slice(0, 200), fileSize: bytes.byteLength, pageCount: Math.max(1, pageCount), title,
     subtitle: `Anexo (${pageCount} págs)`, uploadedAt: new Date().toISOString(), enabled: true, addToTableOfContents: false,
   };
+  const pages = `${pageCount} ${pageCount === 1 ? 'pág.' : 'págs.'}`;
+  const destination = `${project.client.name}${project.client.projectId ? ` (${project.client.projectId})` : ''} · PDF entregable`;
+  const plan = customizationPlan(
+    project.id,
+    `Anexar «${title}» al PDF entregable`,
+    [
+      { label: 'Archivo', value: `${attachment.fileName} (${pages})` },
+      { label: 'Destino', value: destination },
+    ],
+    (customization) => ({ attachedPdfs: [...(customization.attachedPdfs ?? []), attachment] }),
+    // Memory cache is filled synchronously; IndexedDB persistence follows in the background.
+    (p) => void PDFAttachmentStorage.saveAttachment(id, p.id, attachment.fileName, bytes),
+  );
   return {
     data: { status: 'ready' },
-    plan: customizationPlan(project.id, `Anexar «${title}»`, [{ label: 'Anexo', value: `${title} · ${pageCount} págs` }],
-      (customization) => ({ attachedPdfs: [...(customization.attachedPdfs ?? []), attachment] }),
-      // Memory cache is filled synchronously; IndexedDB persistence follows in the background.
-      (p) => void PDFAttachmentStorage.saveAttachment(id, p.id, attachment.fileName, bytes)),
+    plan: ctx.turnId ? { ...plan, execute: () => ({ ...plan.execute(), activity: { turnId: ctx.turnId } }) } : plan,
   };
 };
 

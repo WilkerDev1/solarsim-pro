@@ -41,11 +41,67 @@ interface QuotationsListProps {
   onBulkDelete: () => void;
   onCreate?: () => void;
   onClearFilters: () => void;
+  /** Shell móvil: tarjetas táctiles en lugar de la tabla (sin selección en lote); tocar una abre su detalle. */
+  mobile?: boolean;
+}
+
+interface QuotationCardsProps {
+  quotations: readonly QuotationRecord[];
+  today: string;
+  selectedId: string | null;
+  issueFor: (id: string) => QuotationSyncIssue | null;
+  onSelect: (id: string) => void;
+}
+
+/** Shell móvil: una tarjeta por cotización (número, estado, cliente, fecha y total); tocarla abre el detalle. */
+export function QuotationCards({ quotations, today, selectedId, issueFor, onSelect }: QuotationCardsProps) {
+  return (
+    <ul className="qh-cards" aria-label="Cotizaciones ordenadas por fecha de emisión, de la más reciente a la más antigua">
+      {quotations.map((quotation) => {
+        const issue = issueFor(quotation.id);
+        const mark = issue ? ISSUE_MARKS[issue.kind] : null;
+        return (
+          <li key={quotation.id}>
+            <button
+              type="button"
+              className="qh-card"
+              data-id={quotation.id}
+              aria-haspopup="dialog"
+              aria-current={quotation.id === selectedId ? 'true' : undefined}
+              aria-label={`Ver el detalle de ${rowName(quotation)}`}
+              onClick={() => onSelect(quotation.id)}
+            >
+              <span className="qh-card-top">
+                <span className="qh-card-number" data-empty={quotation.number ? undefined : 'true'}>
+                  {quotation.number ?? 'Sin número'}
+                  {mark && (
+                    <span className="qh-mark" data-tone={mark.tone} title={mark.label}>
+                      {mark.tone === 'error' ? <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" /> : <CloudUpload className="h-3.5 w-3.5" aria-hidden="true" />}
+                      <span className="sr-only">{mark.label}</span>
+                    </span>
+                  )}
+                </span>
+                <QuotationStatusChip status={effectiveQuotationStatus(quotation, today)} />
+              </span>
+              <span className="qh-card-client">{quotation.client.name || 'Sin cliente'}</span>
+              <span className="qh-card-bottom">
+                <span className="qh-card-date">{formatQuotationDate(quotation.issueDate)}</span>
+                <span className="qh-card-total">
+                  <CurrencyFlag currency={quotation.currency} width={18} />
+                  {formatMoney(quotationTotalCents(quotation), quotation.currency)}
+                </span>
+              </span>
+            </button>
+          </li>
+        );
+      })}
+    </ul>
+  );
 }
 
 /** Lista de cotizaciones: número resaltado, cliente, fechas, total y estado al final de la fila. */
 export function QuotationsList(props: QuotationsListProps) {
-  const { quotations, totalCount, today, readOnly, selectedId, checked, folders, query, currency, bulkMessage, issueFor } = props;
+  const { quotations, totalCount, today, readOnly, selectedId, checked, folders, query, currency, bulkMessage, issueFor, mobile = false } = props;
   const [target, setTarget] = useState('');
   const allChecked = quotations.length > 0 && quotations.every((q) => checked.has(q.id));
   const someChecked = quotations.some((q) => checked.has(q.id));
@@ -87,7 +143,7 @@ export function QuotationsList(props: QuotationsListProps) {
         </div>
       </div>
 
-      {!readOnly && checked.size > 0 && (
+      {!mobile && !readOnly && checked.size > 0 && (
         <div className="qh-bulk" role="region" aria-label="Acciones en lote">
           <strong>{checked.size === 1 ? '1 seleccionada' : `${checked.size} seleccionadas`}</strong>
           <label>
@@ -124,6 +180,8 @@ export function QuotationsList(props: QuotationsListProps) {
             </>
           )}
         </div>
+      ) : mobile ? (
+        <QuotationCards quotations={quotations} today={today} selectedId={selectedId} issueFor={issueFor} onSelect={props.onSelect} />
       ) : (
         <div className="qh-table-wrap">
           <table className="qh-table">
@@ -221,7 +279,7 @@ export function QuotationsList(props: QuotationsListProps) {
 
       <div className="qh-list-footer" aria-live="polite">
         <span>{quotations.length === 1 ? '1 cotización' : `${quotations.length} cotizaciones`}</span>
-        {!readOnly && checked.size > 0 && <span>{checked.size === 1 ? '1 seleccionada' : `${checked.size} seleccionadas`}</span>}
+        {!mobile && !readOnly && checked.size > 0 && <span>{checked.size === 1 ? '1 seleccionada' : `${checked.size} seleccionadas`}</span>}
       </div>
     </section>
   );

@@ -5,6 +5,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { canWrite } from '../../../../shared/permissions';
 import type { QuotationCurrency } from '../../../../shared/quotations';
 import { createAndOpenQuotation } from '../../../features/quotations/newQuotation';
+import { useShellMode } from '../../../features/shell/useShellMode';
 import { useSimulationStore } from '../../../store/useSimulationStore';
 import { hiddenFolderIdSet } from '../../../utils/folderVisibility';
 import { localIsoDate } from '../../../utils/localDate';
@@ -18,6 +19,7 @@ import { NewQuotationMenu } from './NewQuotationMenu';
 import { QuotationDetailDock } from './QuotationDetailDock';
 import { QuotationsKpis } from './QuotationsKpis';
 import { QuotationsList } from './QuotationsList';
+import { QuotationsFilterBar } from './QuotationsFilterBar';
 import { QuotationsSidebar } from './QuotationsSidebar';
 
 /** Catálogo de cotizaciones: vistas por estado, carpetas, indicadores, lista y dock de detalle (docs/QUOTATIONS.md#catálogo). */
@@ -42,6 +44,9 @@ export function QuotationsHub() {
   const [syncing, setSyncing] = useState(false);
   const [converting, setConverting] = useState(false);
   const newButton = useRef<HTMLButtonElement | null>(null);
+  // Shell móvil: sin columna lateral (píldoras arriba), tarjetas en lugar de la tabla y el detalle como pantalla modal.
+  const mobile = useShellMode() === 'mobile';
+  const [detailOpen, setDetailOpen] = useState(false);
 
   const today = localIsoDate();
   const user = syncSettings.currentUser;
@@ -61,8 +66,11 @@ export function QuotationsHub() {
     () => filterQuotations(quotations, { ...scope, view, query, currency, today }),
     [quotations, scope.folderId, hiddenFolderIds, view, query, currency, today],
   );
-  // La selección es local: sin elección (o si deja de verse) el dock muestra la primera de la lista.
-  const selected = visible.find((q) => q.id === selectedId) ?? visible[0] ?? null;
+  // La selección es local: sin elección (o si deja de verse) el dock muestra la primera de la lista. En móvil el detalle
+  // solo se abre al tocar una tarjeta y se cierra solo si la cotización deja de verse (p. ej. al eliminarla).
+  const selected = mobile
+    ? (detailOpen ? visible.find((q) => q.id === selectedId) ?? null : null)
+    : visible.find((q) => q.id === selectedId) ?? visible[0] ?? null;
   const visibleChecked = useMemo(() => new Set(visible.filter((q) => checked.has(q.id)).map((q) => q.id)), [visible, checked]);
   const issueFor = (id: string) => quotationSyncIssue(id, { changes: quotationChanges, deletionQueue: quotationDeletionQueue, userId: user?.id, signedIn: !!user });
   const pendingCount = pendingPublishCount(quotationChanges, quotationDeletionQueue, user?.id);
@@ -120,6 +128,13 @@ export function QuotationsHub() {
     setBulkMessage(failures.length ? `${ids.length - failures.length} eliminada(s); ${failures.length} no se eliminaron: ${failures[0]}` : null);
     setChecked(new Set());
   };
+  const openDetail = (id: string) => { setSelectedId(id); if (mobile) setDetailOpen(true); };
+  const closeDetail = () => {
+    const id = selected?.id;
+    setDetailOpen(false);
+    // El foco vuelve a la tarjeta de la que salió el detalle.
+    if (id) requestAnimationFrame(() => document.querySelector<HTMLElement>(`.qh-card[data-id="${CSS.escape(id)}"]`)?.focus());
+  };
   const toggle = (id: string) => setChecked((current) => {
     const next = new Set(current);
     if (next.has(id)) next.delete(id); else next.add(id);
@@ -128,7 +143,7 @@ export function QuotationsHub() {
 
   return (
     <div className="quotations-hub" data-theme={sidebarTheme}>
-      <QuotationsSidebar
+      {!mobile && <QuotationsSidebar
         view={view}
         counts={counts}
         folders={folders}
@@ -136,23 +151,28 @@ export function QuotationsHub() {
         folderId={activeFolder?.id ?? null}
         onView={(next) => { setView(next); setBulkMessage(null); }}
         onFolder={(next) => { setFolderId(next); setBulkMessage(null); }}
-      />
-      <div className="qh-main">
+      />}
+      <div className="qh-main" {...(mobile && selected ? { inert: '', 'aria-hidden': true } : {})}>
         <header className="qh-header">
           <div>
             <h1>{title}</h1>
-            <p className="qh-header-sub">
-              {activeFolder && <span>Carpeta «{activeFolder.name}» ·</span>}
-              {!user
-                ? <span>Guardadas en este equipo.</span>
-                : quotationSyncFeedback
-                  ? <span>Sincronización pendiente de revisar.</span>
-                  : <span>{pendingCount ? `${pendingCount} cambio(s) pendientes de publicar.` : 'Sin cambios pendientes de publicar.'}</span>}
-            </p>
+            {mobile ? (
+              // En móvil solo queda lo accionable: cambios por publicar (la carpeta activa ya se ve en su píldora).
+              user && !quotationSyncFeedback && pendingCount > 0 && <p className="qh-header-sub"><span>{`${pendingCount} cambio(s) pendientes de publicar.`}</span></p>
+            ) : (
+              <p className="qh-header-sub">
+                {activeFolder && <span>Carpeta «{activeFolder.name}» ·</span>}
+                {!user
+                  ? <span>Guardadas en este equipo.</span>
+                  : quotationSyncFeedback
+                    ? <span>Sincronización pendiente de revisar.</span>
+                    : <span>{pendingCount ? `${pendingCount} cambio(s) pendientes de publicar.` : 'Sin cambios pendientes de publicar.'}</span>}
+              </p>
+            )}
           </div>
           <div className="qh-header-actions">
             <button type="button" className="qh-btn qh-btn-lg" onClick={() => useSimulationStore.getState().openQuotationLibrary('templates')}>
-              <LayoutTemplate className="h-4 w-4" aria-hidden="true" />Plantillas y firmas
+              <LayoutTemplate className="h-4 w-4" aria-hidden="true" />{mobile ? 'Plantillas' : 'Plantillas y firmas'}
             </button>
             {online && (
               <button type="button" className="qh-btn qh-btn-lg" disabled={syncing} aria-busy={syncing} onClick={() => void sync()}>
@@ -170,8 +190,19 @@ export function QuotationsHub() {
           <p className={`qh-notice ${headerMessage.error ? 'qh-notice-error' : ''}`} role={headerMessage.error ? 'alert' : 'status'}>{headerMessage.text}</p>
         )}
 
+        {mobile && (
+          <QuotationsFilterBar
+            view={view}
+            counts={counts}
+            folders={folders}
+            folderCounts={folderCounts}
+            folderId={activeFolder?.id ?? null}
+            onView={(next) => { setView(next); setBulkMessage(null); }}
+            onFolder={(next) => { setFolderId(next); setBulkMessage(null); }}
+          />
+        )}
         <QuotationsKpis kpis={kpis} />
-        <p className="qh-kpi-note">Importes en RD$: cada cotización se convierte con su propia tasa de cambio. Las vencidas son emitidas con la vigencia ya pasada.</p>
+        {!mobile && <p className="qh-kpi-note">Importes en RD$: cada cotización se convierte con su propia tasa de cambio. Las vencidas son emitidas con la vigencia ya pasada.</p>}
 
         <div className="qh-workspace">
           <QuotationsList
@@ -188,7 +219,7 @@ export function QuotationsHub() {
             issueFor={issueFor}
             onQuery={setQuery}
             onCurrency={setCurrency}
-            onSelect={setSelectedId}
+            onSelect={openDetail}
             onOpen={openQuotation}
             onToggle={toggle}
             onToggleAll={(all) => setChecked(all ? new Set(visible.map((q) => q.id)) : new Set())}
@@ -196,8 +227,9 @@ export function QuotationsHub() {
             onBulkDelete={() => void bulkDelete()}
             onCreate={readOnly ? undefined : create}
             onClearFilters={() => { setQuery(''); setCurrency('all'); setView('all'); setFolderId(null); }}
+            mobile={mobile}
           />
-          {selected ? (
+          {mobile ? null : selected ? (
             <QuotationDetailDock key={selected.id} quotation={selected} today={today} readOnly={readOnly} onDuplicated={showDuplicate} />
           ) : (
             <aside className="qh-panel qh-dock" aria-label="Detalle de la cotización seleccionada">
@@ -206,6 +238,9 @@ export function QuotationsHub() {
           )}
         </div>
       </div>
+      {mobile && selected && (
+        <QuotationDetailDock key={selected.id} quotation={selected} today={today} readOnly={readOnly} onDuplicated={showDuplicate} onClose={closeDetail} />
+      )}
     </div>
   );
 }

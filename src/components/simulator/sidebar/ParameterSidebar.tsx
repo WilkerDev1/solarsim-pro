@@ -30,6 +30,9 @@ interface ParameterSidebarProps {
   updateFinancials: (financials: Partial<FinancialParams>) => void;
   /** Tarifas y specs de una misma acción (distribuidora o tarifa con su perfil) en un solo lote de la transacción. */
   updateRatesAndSpecs?: (rates: Partial<UtilityRates>, specs?: Partial<SystemSpecs> | null) => void;
+  /** Shell móvil: panel a todo el ancho con su único scroll, sin asa de redimensionado; oculto (montado) fuera de «Parámetros». */
+  mobile?: boolean;
+  hidden?: boolean;
 }
 
 export const ParameterSidebar: React.FC<ParameterSidebarProps> = ({
@@ -47,6 +50,8 @@ export const ParameterSidebar: React.FC<ParameterSidebarProps> = ({
   updateRates,
   updateFinancials,
   updateRatesAndSpecs,
+  mobile = false,
+  hidden = false,
 }) => {
   const [isIdUnlocked, setIsIdUnlocked] = useState(false);
 
@@ -100,11 +105,18 @@ export const ParameterSidebar: React.FC<ParameterSidebarProps> = ({
 
   return (
     <>
-      {/* Left Sidebar: Parameters */}
+      {/* Mismo <aside> en móvil y escritorio para que cruzar 1024 px nunca desmonte borradores de CommitNumberField. */}
       <aside
         ref={asideRef}
-        style={{ width: parameterSidebarCssWidth(sidebarWidth) }}
-        className="flex flex-col shrink-0 h-full overflow-y-auto z-10 bg-pd-panel border-r border-pd-border shadow-sm transition-[background-color,border-color,color] duration-200"
+        id={mobile ? 'sim-m-pane-parametros' : undefined}
+        role={mobile ? 'tabpanel' : undefined}
+        aria-labelledby={mobile ? 'sim-m-tab-parametros' : undefined}
+        hidden={mobile ? hidden : undefined}
+        data-sim-pane={mobile ? 'parametros' : undefined}
+        style={mobile ? undefined : { width: parameterSidebarCssWidth(sidebarWidth) }}
+        className={mobile
+          ? 'sim-m-pane min-h-0 flex-1 overflow-y-auto overscroll-contain bg-pd-panel'
+          : 'flex flex-col shrink-0 h-full overflow-y-auto z-10 bg-pd-panel border-r border-pd-border shadow-sm transition-[background-color,border-color,color] duration-200'}
       >
         <ParameterDockPanel
           open={openSections}
@@ -117,15 +129,17 @@ export const ParameterSidebar: React.FC<ParameterSidebarProps> = ({
       </aside>
 
       {/* Vertical Drag Handle for Sidebar Resizing */}
-      <div
-        onMouseDown={onMouseDown}
-        className={`w-1.5 hover:w-2 hover:bg-pd-accent cursor-col-resize shrink-0 transition-all z-20 relative group select-none ${
-          isDragging ? 'bg-pd-accent w-2' : 'bg-pd-border'
-        }`}
-        title="Arrastra para cambiar el ancho de la barra de parámetros"
-      >
-        <div className="absolute inset-y-0 -left-1 -right-1 cursor-col-resize" />
-      </div>
+      {!mobile && (
+        <div
+          onMouseDown={onMouseDown}
+          className={`w-1.5 hover:w-2 hover:bg-pd-accent cursor-col-resize shrink-0 transition-all z-20 relative group select-none ${
+            isDragging ? 'bg-pd-accent w-2' : 'bg-pd-border'
+          }`}
+          title="Arrastra para cambiar el ancho de la barra de parámetros"
+        >
+          <div className="absolute inset-y-0 -left-1 -right-1 cursor-col-resize" />
+        </div>
+      )}
     </>
   );
 };

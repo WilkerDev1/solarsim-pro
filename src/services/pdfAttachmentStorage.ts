@@ -6,6 +6,8 @@
  * una caché en memoria para operaciones instantáneas de exportación.
  */
 
+import { remoteAnnexCacheIndex } from '../store/sync/manualAnnexRegistry';
+
 const DB_NAME = 'solarsim_pdf_attachments';
 const DB_VERSION = 1;
 const STORE_NAME = 'pdf_files';
@@ -21,19 +23,25 @@ interface StoredPDFAttachment {
 // Caché en memoria para acceso ultra-rápido durante la sesión activa
 const memoryCache = new Map<string, ArrayBuffer>();
 
-class PDFAttachmentStorageService {
+const browserIndexedDB = (): IDBFactory | undefined => (typeof window === 'undefined' ? undefined : window.indexedDB ?? undefined);
+
+export class PDFAttachmentStorageService {
   private dbPromise: Promise<IDBDatabase> | null = null;
+
+  /** `factory` se inyecta en pruebas (IndexedDB sintético); en la app es el del navegador. */
+  constructor(private readonly factory: () => IDBFactory | undefined = browserIndexedDB) {}
 
   private getDB(): Promise<IDBDatabase> {
     if (this.dbPromise) return this.dbPromise;
 
     this.dbPromise = new Promise((resolve, reject) => {
-      if (typeof window === 'undefined' || !window.indexedDB) {
+      const idb = this.factory();
+      if (!idb) {
         reject(new Error('IndexedDB no está disponible en este entorno.'));
         return;
       }
 
-      const request = indexedDB.open(DB_NAME, DB_VERSION);
+      const request = idb.open(DB_NAME, DB_VERSION);
 
       request.onupgradeneeded = (event) => {
         const db = (event.target as IDBOpenDBRequest).result;
@@ -66,6 +74,9 @@ class PDFAttachmentStorageService {
   ): Promise<void> {
     // Guardar siempre en memoria primero
     memoryCache.set(id, buffer);
+    // Bytes escritos aquí son del usuario (adjuntar, volver a adjuntar…): dejan de ser una copia descargada de la cuenta y
+    // ya no se purgan al cerrar sesión. El resolutor de anexos vuelve a registrar lo que él descarga después de guardarlo.
+    remoteAnnexCacheIndex.forget(id);
 
     try {
       const db = await this.getDB();
@@ -139,21 +150,34 @@ class PDFAttachmentStorageService {
   }
 
   /**
-   * Elimina un archivo PDF de la caché y de IndexedDB
+   * Borrado estricto: quita los bytes de la memoria y de IndexedDB y PROPAGA cualquier fallo (apertura, transacción o
+   * petición). Solo resuelve cuando IndexedDB confirmó el borrado (o cuando no existe en este entorno, donde los bytes
+   * solo vivían en memoria). No toca el índice de anexos descargados: quien purga saca el id solo si esto resolvió.
+   */
+  async deleteAttachmentStrict(id: string): Promise<void> {
+    memoryCache.delete(id);
+    if (!this.factory()) return;
+    const db = await this.getDB();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      const req = tx.objectStore(STORE_NAME).delete(id);
+      let failed = false;
+      const fail = (error: unknown) => { if (failed) return; failed = true; reject(error instanceof Error ? error : new Error(`No se pudo borrar el adjunto ${id} de IndexedDB.`)); };
+      req.onerror = () => fail(req.error);
+      tx.onerror = () => fail(tx.error);
+      tx.onabort = () => fail(tx.error);
+      tx.oncomplete = () => { if (!failed) resolve(); };
+    });
+  }
+
+  /**
+   * Elimina un archivo PDF de la caché y de IndexedDB (uso del editor: nunca lanza). Solo si el borrado se confirmó, el id
+   * sale del índice de anexos descargados; si falló, sigue ahí para que la próxima purga lo reintente.
    */
   async deleteAttachment(id: string): Promise<void> {
-    memoryCache.delete(id);
-
     try {
-      const db = await this.getDB();
-      await new Promise<void>((resolve, reject) => {
-        const tx = db.transaction(STORE_NAME, 'readwrite');
-        const store = tx.objectStore(STORE_NAME);
-        const req = store.delete(id);
-
-        req.onsuccess = () => resolve();
-        req.onerror = () => reject(req.error);
-      });
+      await this.deleteAttachmentStrict(id);
+      remoteAnnexCacheIndex.forget(id);
     } catch (err) {
       console.warn(`Error al eliminar adjunto ${id} de IndexedDB:`, err);
     }

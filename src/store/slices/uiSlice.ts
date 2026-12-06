@@ -33,6 +33,9 @@ export const createUISlice: SimulationSlice<UISlice> = (set, get) => ({
   appAssistantDefaultsVersion: 0,
   // Usar el interruptor es una elección: la migración del encendido (appAssistantEnablement.ts) nunca la pisa.
   setAppAssistantEnabled: (enabled) => set({ appAssistantEnabled: enabled === true, appAssistantEnabledChosenByUser: true }),
+  // Shell móvil: qué se ve (la conversación o la vista activa). Solo de la sesión de la ventana: nunca se guarda.
+  mobileSurface: 'chat',
+  setMobileSurface: (surface) => set({ mobileSurface: surface === 'view' ? 'view' : 'chat' }),
   isNewProjectModalOpen: false,
   isUpdateModalOpen: false,
   isAIDatasheetModalOpen: false,
