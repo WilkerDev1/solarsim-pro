@@ -482,9 +482,11 @@ export const SALES_EVAL_CASES: EvalCase[] = [
   },
   {
     id: 'detener-y-seguir', setup: 'proposal', turns: ['ponle 25 paneles y 3 baterias', 'olvida eso, solo ponle el margen en 28'],
-    drive: async ({ session, send }) => {
+    drive: async ({ session, send, holdNextResponse }) => {
+      const received = holdNextResponse();
       const first = send('ponle 25 paneles y 3 baterias');
-      await new Promise((resolve) => setTimeout(resolve, 900));
+      // Si el turno acaba sin llegar al modelo (clave, red), no se queda esperando.
+      await Promise.race([received, first]);
       session.cancel();
       await first;
       await send('olvida eso, solo ponle el margen en 28');
