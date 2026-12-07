@@ -248,7 +248,9 @@ const failureOf = async (run: () => Promise<unknown>): Promise<LlmError> => {
   await assert.rejects(switched, /La sesión cambió/);
   // Una consulta que leyó «sin clave» sigue en vuelo cuando el ADMIN la activa (auditoría de Sol, 2026-12-06): la llamada posterior
   // hace la suya y no hereda aquella respuesta; la antigua, al llegar, tampoco la pisa. Con y sin estado previo.
-  for (const patch of [known, { geminiApiKey: LOCAL_KEY }]) {
+  // Tampoco si la antigua era de la API anterior (404 durante el despliegue).
+  const stale = [() => Response.json(status(false)), () => Response.json({ error: 'Not found' }, { status: 404 })];
+  for (const patch of [known, { geminiApiKey: LOCAL_KEY }]) for (const answerLate of stale) {
     signIn(user(), patch);
     let late!: (r: Response) => void;
     handler = (c) => (c.url.endsWith('/ai-key') ? new Promise<Response>((r) => { late = r; }) : undefined);
@@ -256,7 +258,7 @@ const failureOf = async (run: () => Promise<unknown>): Promise<LlmError> => {
     await new Promise((r) => setTimeout(r, 5));
     const releaseOld = late;
     handler = (c) => (c.url.endsWith('/ai-key') ? Response.json(status(true, 2)) : undefined);
-    setTimeout(() => releaseOld(Response.json(status(false))), 20);
+    setTimeout(() => releaseOld(answerLate()), 20);
     assert.equal((await ensureAiAccess()).kind, 'organization');
     await old;
     assert.equal(currentAiAccess().kind, 'organization', 'la respuesta antigua no la pisa');
