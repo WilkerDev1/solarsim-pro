@@ -4,6 +4,8 @@ import { useShallow } from 'zustand/react/shallow';
 import { useSimulationStore } from '../../store/useSimulationStore';
 import { assistantSession } from '../../features/assistant/session/assistantSession';
 import { assistantBadge } from '../../features/assistant/panelState';
+import { useAiAccess } from '../../features/ai/aiClient';
+import { aiReady } from '../../features/ai/aiAccess';
 import { openAssistant } from '../../features/assistant/assistantEntry';
 import { PROPOSAL_SUMMARY_ACTION, activeProposal, homeProposalStatus, performHomeAction } from '../../features/assistant/homeActions';
 import type { MobileSurface } from '../../features/shell/shellMode';
@@ -21,7 +23,8 @@ export function MobileTopBar({ surface, menuOpen, onOpenMenu, menuButtonRef }: {
   onOpenMenu: () => void;
   menuButtonRef?: React.Ref<HTMLButtonElement>;
 }) {
-  const { projects, activeProjectId, aiReady } = useSimulationStore(useShallow((s) => ({ projects: s.projects, activeProjectId: s.activeProjectId, aiReady: !!s.geminiApiKey })));
+  const { projects, activeProjectId } = useSimulationStore(useShallow((s) => ({ projects: s.projects, activeProjectId: s.activeProjectId })));
+  const ready = aiReady(useAiAccess());
   const session = assistantSession();
   const ai = useSyncExternalStore(session.subscribe, session.getState, session.getState);
   const badge = assistantBadge(ai);
@@ -29,7 +32,7 @@ export function MobileTopBar({ surface, menuOpen, onOpenMenu, menuButtonRef }: {
   const project = active ? homeProposalStatus(active) : null;
   const onChat = surface === 'chat';
   // Estado REAL del agente: trabajando (turno en curso), en línea (IA configurada) o sin configurar.
-  const agentState = ai.busy ? 'working' : aiReady ? 'online' : 'idle';
+  const agentState = ai.busy ? 'working' : ready ? 'online' : 'idle';
   const agentStatus = agentState === 'working' ? 'Trabajando…' : agentState === 'online' ? 'En línea' : 'IA sin configurar';
   return (
     <header className="mobile-topbar" data-pdf-chrome="" data-surface={surface}>

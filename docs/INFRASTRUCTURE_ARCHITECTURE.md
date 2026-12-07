@@ -200,6 +200,19 @@ Lista completa en [Cotizaciones](QUOTATIONS.md#qué-exige-el-release-2100).
 5. `MIN_CLIENT_VERSION` no cambia.
 6. Rollback: ver [Cotizaciones: política de funciones con tres claves](#cotizaciones-política-de-funciones-con-tres-claves-feature_policy_v3_client_version). Además, la API anterior no desenlaza cotizaciones al borrar clientes o carpetas.
 
+### Clave de IA de la organización (migración 014)
+
+Aditivo y sin variables obligatorias ([ADR 0014](adr/0014-clave-de-ia-de-la-organizacion.md)). La API va **antes** que los clientes.
+
+1. Checkpoint y ensayo de restauración. El ensayo debe terminar en `[1..14]`.
+2. Opcional: `AI_KEY_ENCRYPTION_SECRET` (32 caracteres o más, aleatorio) en el `.env` de la API. Sin ella, el cifrado se deriva de `JWT_SECRET`. Si se pone, guardarla con los demás secretos: perderla obliga a volver a escribir la clave.
+3. **API**: aplica la 014 al arrancar. El contenedor necesita salida HTTPS a `generativelanguage.googleapis.com`. Los clientes anteriores siguen igual, con la clave de cada dispositivo.
+4. **Web** (bundle e imagen de Caddy: en modo proxy sube a 34 MB el límite de `/api/ai/gemini/*`) y **release de escritorio**, en cualquier orden. Con una API anterior también funcionan: la ruta de estado responde 404 y usan la clave del dispositivo.
+5. Un ADMIN entra en Ajustes → IA y pulsa «Usar la clave de este dispositivo para toda la organización», o la añade. Comprobar con una cuenta EDITOR que el asistente responde sin clave.
+6. Worker y MCP remoto no cambian. `MIN_CLIENT_VERSION` tampoco.
+
+Rollback: la imagen anterior de la API ignora la tabla (no borrarla). Los clientes nuevos reciben 404 y vuelven a la clave del dispositivo; quien no tenga una se queda sin IA hasta escribirla. Al volver a la API nueva, la clave guardada sigue ahí. Para cortar solo esta función sin rollback, un ADMIN quita la clave en Ajustes → IA. Una API temporal (naski) descifra la clave si arranca con los mismos secretos; si no, la muestra como pendiente de volver a escribir.
+
 ## Rollback de la API
 
 1. Detener escritores nuevos y coordinar clientes. Guardar un dump posterior que contenga las escrituras recientes.
@@ -257,7 +270,7 @@ La web empaquetada (Caddy sin privilegios con el bundle de Vite, `infra/services
 
 ## Rotación de secretos
 
-`npx tsx scripts/qa/prepareRotationSecrets.ts /ruta/absoluta/privada/nueva` genera `JWT_SECRET` y `DB_PASSWORD` candidatos en un directorio nuevo 0700 (archivo 0600) fuera del checkout, sin imprimirlos ni conectar a servicios. Rotar `JWT_SECRET` invalida todas las sesiones. Cambiar `DB_PASSWORD` en el `.env` **no cambia** la contraseña de una base existente: aplicar `ALTER ROLE` (o `\password`) y actualizar todos los consumidores antes de recrear la API. `server/tests/containerSmoke.ts` (en CI) ensaya esta rotación en contenedores propios.
+`npx tsx scripts/qa/prepareRotationSecrets.ts /ruta/absoluta/privada/nueva` genera `JWT_SECRET` y `DB_PASSWORD` candidatos en un directorio nuevo 0700 (archivo 0600) fuera del checkout, sin imprimirlos ni conectar a servicios. Rotar `JWT_SECRET` invalida todas las sesiones y, si no hay `AI_KEY_ENCRYPTION_SECRET`, deja ilegible la clave de IA de cada organización: un ADMIN debe volver a escribirla en Ajustes → IA (rotar `AI_KEY_ENCRYPTION_SECRET` tiene el mismo efecto). Cambiar `DB_PASSWORD` en el `.env` **no cambia** la contraseña de una base existente: aplicar `ALTER ROLE` (o `\password`) y actualizar todos los consumidores antes de recrear la API. `server/tests/containerSmoke.ts` (en CI) ensaya esta rotación en contenedores propios.
 
 ## Respaldo y conmutación en naski
 

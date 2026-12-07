@@ -41,6 +41,7 @@ Estado de cada caso. «Resuelto» = explica la causa y ofrece la salida.
 | Errores de red | `syncService`, `shareProposalService`, `tariffSlice`, sincronización | «Failed to fetch», «signal timed out» en inglés | Español: sin conexión o el servidor tardó |
 | Cliente desactualizado (426) | `ClientOutdatedNotice`, `syncProjectsWithServer` | Ya tenía aviso propio | Además motivo tipado `client_outdated` |
 | Clave de Gemini, cuota | `services/llm/errors.ts`, escáneres, asistente | Ya distingue causa (`invalid_key`, `rate_limited`…) | Sin cambios |
+| IA de la organización | `services/llm/organizationProxy.ts`, `assistantErrorGuide` | No existía | `session_expired` abre «Iniciar sesión»; `organization_key` pide avisar a un administrador o, a un ADMIN, lo lleva a Ajustes → IA |
 | Propuesta incompleta | `proposalCompleteness` | Ya bloquea PDF, compartir y cotización con su motivo | Sin cambios |
 
 ### Seguimiento (impacto menor)

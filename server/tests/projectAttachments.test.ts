@@ -480,6 +480,5 @@ test("migration 013 is idempotent and keeps existing links", async () => {
   const versions = (
     await pool.query("SELECT version FROM schema_migrations ORDER BY version")
   ).rows.map((r) => r.version);
-  assert.equal(versions.at(-1), 13);
   assert.equal(versions.filter((v) => v === 13).length, 1);
 });

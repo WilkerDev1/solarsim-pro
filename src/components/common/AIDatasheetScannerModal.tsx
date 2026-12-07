@@ -1,3 +1,5 @@
+import { openAiClient, useAiAccess } from "../../features/ai/aiClient";
+import { aiReady } from "../../features/ai/aiAccess";
 import { canWrite } from '../../../shared/permissions';
 import React, { useEffect, useRef, useState } from "react";
 import {
@@ -54,15 +56,15 @@ const technicalFields = {
 } as const;
 
 export const AIDatasheetScannerModal: React.FC = () => {
-  const state = useSimulationStore(useShallow((s) => ({ isAIDatasheetModalOpen: s.isAIDatasheetModalOpen, closeAIDatasheetModal: s.closeAIDatasheetModal, equipmentCatalog: s.equipmentCatalog, geminiApiKey: s.geminiApiKey, geminiModel: s.geminiModel, sidebarTheme: s.sidebarTheme, syncSettings: s.syncSettings, sessionGeneration: s.sessionGeneration, openSettingsModal: s.openSettingsModal })));
+  const state = useSimulationStore(useShallow((s) => ({ isAIDatasheetModalOpen: s.isAIDatasheetModalOpen, closeAIDatasheetModal: s.closeAIDatasheetModal, equipmentCatalog: s.equipmentCatalog, geminiModel: s.geminiModel, sidebarTheme: s.sidebarTheme, syncSettings: s.syncSettings, sessionGeneration: s.sessionGeneration, openSettingsModal: s.openSettingsModal })));
   const {
     isAIDatasheetModalOpen: open,
     closeAIDatasheetModal,
     equipmentCatalog,
-    geminiApiKey,
     geminiModel,
     sidebarTheme,
   } = state;
+  const ai = useAiAccess();
   const dark = sidebarTheme === "dark";
   // Móvil: hoja a pantalla completa (100dvh), un solo scroll y pie fijo con la acción principal.
   const mobile = useShellMode() === "mobile";
@@ -179,11 +181,13 @@ export const AIDatasheetScannerModal: React.FC = () => {
         reader.readAsDataURL(file);
       });
       if (request !== generation.current) return;
+      const client = await openAiClient();
+      if (request !== generation.current) return;
       const parsed = await parseDatasheetWithGemini(
         fileBase64,
         file.type,
         file.name,
-        geminiApiKey,
+        client,
         geminiModel,
         (message) => {
           if (request === generation.current) setProgress(message);
@@ -354,12 +358,11 @@ export const AIDatasheetScannerModal: React.FC = () => {
           </div>
         )}
         <main className={`flex-1 space-y-5 overflow-y-auto ${mobile ? "scanner-sheet-body" : "p-5"}`}>
-          {!geminiApiKey && (
+          {ai.kind === "none" && ai.reason !== "checking" && (
             <p
               className={`rounded-lg p-3 text-sm ${dark ? "bg-amber-950 text-amber-100" : "bg-amber-50 text-amber-900"}`}
             >
-              Configura tu clave de Gemini en Ajustes → IA e integraciones antes
-              de analizar.
+              {ai.message}
             </p>
           )}
           {!data && (
@@ -745,7 +748,7 @@ export const AIDatasheetScannerModal: React.FC = () => {
             <button
               type="button"
               onClick={scan}
-              disabled={!file || busy || !geminiApiKey}
+              disabled={!file || busy || !aiReady(ai)}
               className="scanner-sheet-primary rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800 focus-visible:ring-2 focus-visible:ring-emerald-500 disabled:opacity-50"
             >
               {busy ? "Analizando…" : "Analizar ficha"}

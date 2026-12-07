@@ -357,10 +357,10 @@ reset({ geminiApiKey: '' });
   assert.match(reply.error?.message ?? '', /API Key de (Google )?Gemini/, 'el panel lo reconoce como «falta la clave»');
   assert.deepEqual(session.history(), [], 'no entra nada en el historial');
   // QA 2.ª ronda: sin clave, Enviar no se queda mudo; el intento llega a la sesión y el hilo muestra el mensaje de arriba.
-  assert.deepEqual(assistantComposerState({ draft: 'crea una propuesta', hasApiKey: false, loadingFiles: 0 }), { canSend: true, disabledReason: '' },
+  assert.deepEqual(assistantComposerState({ draft: 'crea una propuesta', loadingFiles: 0 }), { canSend: true, disabledReason: '' },
     'sin clave se puede pulsar Enviar: la sesión responde con el camino a Ajustes en la conversación');
-  assert.equal(assistantComposerState({ draft: '  ', hasApiKey: false, loadingFiles: 0 }).canSend, false);
-  assert.equal(assistantComposerState({ draft: 'hola', hasApiKey: true, loadingFiles: 1 }).canSend, false);
+  assert.equal(assistantComposerState({ draft: '  ', loadingFiles: 0 }).canSend, false);
+  assert.equal(assistantComposerState({ draft: 'hola', loadingFiles: 1 }).canSend, false);
 }
 
 // ── 6. Límite de pasos: cierre con resumen y «Continuar» sin reenviar el mensaje ──────────────────────────────────────────

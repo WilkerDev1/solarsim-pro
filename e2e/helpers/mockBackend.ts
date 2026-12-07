@@ -91,6 +91,8 @@ export interface MockBackend {
   /** Publicaciones del visor (KV sintético). */
   shares: { id: string; projectId: string; createdAt: string; expiresAt: string; validityDays: number }[];
   setGeminiScript(script: GeminiScript | undefined): void;
+  /** Clave de IA de la organización en el servidor sintético (`null` = sin configurar). */
+  organizationAiKey: { key: string | null; version: number };
   /** Mensaje de diagnóstico si hubo red inesperada. */
   networkReport(): string;
 }
@@ -104,6 +106,8 @@ export interface MockBackendOptions {
   quotations?: Record<string, unknown>[];
   equipment?: (Record<string, unknown> & { id: string; version: number })[];
   extraProjects?: ProjectSimulation[];
+  /** La organización ya tiene clave de IA (sintética); por defecto no, y cada dispositivo usa la suya. */
+  organizationAiKey?: string;
 }
 
 const json = (route: Route, status: number, body: unknown, headers: Record<string, string> = {}) =>
@@ -143,6 +147,7 @@ export async function installMockBackend(page: Page, options: MockBackendOptions
     projects: new Map([...(await syntheticProposals()), ...(options.extraProjects ?? [])].map((project) => [project.id, project])),
     equipment: new Map((options.equipment ?? []).map((item) => [item.id, item])),
     equipmentBatches: [], priceBatches: [], shares: [],
+    organizationAiKey: { key: options.organizationAiKey ?? null, version: options.organizationAiKey ? 1 : 0 },
     setGeminiScript(script) { geminiScript = script; },
     networkReport() {
       return [...state.production.map((u) => `PRODUCCIÓN: ${u}`), ...state.unexpected.map((u) => `INESPERADA: ${u}`)].join('\n');
@@ -177,6 +182,24 @@ export async function installMockBackend(page: Page, options: MockBackendOptions
     if (path === '/api/auth/me') return json(route, 200, { success: true, user: userJson(account) });
     if (path === '/api/auth/refresh') return json(route, 200, { success: true, token: account.token, user: userJson(account) });
     if (path === '/api/organization/features' && method === 'GET') return json(route, 200, { organizationId: ORG_ID, version: 1, settings: FEATURE_SETTINGS });
+    // Clave de IA de la organización (ADR 0014): estado para todos, clave solo para ADMIN, y el proxy de Gemini.
+    if (path.startsWith('/api/organization/ai-key')) {
+      const stored = state.organizationAiKey;
+      const admin = account.role === 'ADMIN';
+      const status = () => ({ organizationId: ORG_ID, configured: !!stored.key, version: stored.version, ...(admin && stored.key ? { last4: stored.key.slice(-4) } : {}) });
+      if (method === 'GET' && path === '/api/organization/ai-key') return json(route, 200, status(), { 'Cache-Control': 'no-store' });
+      if (!admin) return denied();
+      if (method === 'GET' && path === '/api/organization/ai-key/reveal')
+        return stored.key ? json(route, 200, { organizationId: ORG_ID, version: stored.version, apiKey: stored.key }, { 'Cache-Control': 'no-store' }) : json(route, 404, { error: 'Sin clave' });
+      if (Number(method === 'PUT' ? body?.baseVersion : url.searchParams.get('baseVersion')) !== stored.version) return json(route, 409, { error: 'Otro administrador la cambió.', current: status() });
+      stored.key = method === 'PUT' ? String(body.apiKey) : null;
+      stored.version++;
+      return json(route, 200, status());
+    }
+    if (path.startsWith('/api/ai/gemini/')) {
+      if (!state.organizationAiKey.key) return json(route, 409, { error: { code: 409, status: 'FAILED_PRECONDITION', message: 'Sin clave', details: [{ reason: 'ORGANIZATION_KEY_MISSING' }] } });
+      return handleGemini(route, request, url);
+    }
     if (path === '/api/organization/profile' && method === 'GET')
       return json(route, 200, { success: true, organizationId: ORG_ID, version: 1, profile: { name: ORG_NAME, rncOrId: '', phone: '000-000-0000', email: 'contacto@e2e-solarsim.invalid' } });
     if (path === '/api/folders' && method === 'GET') return json(route, 200, { success: true, folders: [], deletedIds: [] });

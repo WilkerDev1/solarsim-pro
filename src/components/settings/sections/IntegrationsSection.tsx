@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { CloudRestrictionHint } from '../../../features/session/components/CloudRestrictionHint';
 import type { CloudAccessReason } from '../../../features/session/cloudAccess';
 import { useSimulationStore } from '../../../store/useSimulationStore';
@@ -24,6 +24,11 @@ import {
   ChevronDown,
 } from 'lucide-react';
 
+import { isAdminRole } from '../../../../shared/permissions';
+import { currentOrganizationAiKey } from '../../../features/ai/aiAccess';
+import { createAiClient, openAiClient, useAiAccess } from '../../../features/ai/aiClient';
+import type { LlmClient } from '../../../services/llm/types';
+import { OrganizationAiKeyPanel } from './OrganizationAiKeyPanel';
 import { VoiceNotesSettings } from './VoiceNotesSettings';
 import { useOpenSettingsSection } from '../settingsNavigationContext';
 import { getWebDefaultApiOrigin, pinnedApiOrigin } from '../../../platform/runtime';
@@ -42,7 +47,16 @@ export const IntegrationsSection: React.FC = () => {
   } = useSimulationStore(useShallow((s) => ({ geminiApiKey: s.geminiApiKey, setGeminiApiKey: s.setGeminiApiKey, geminiModel: s.geminiModel, setGeminiModel: s.setGeminiModel, syncSettings: s.syncSettings, setSyncSettings: s.setSyncSettings, syncProjectsWithServer: s.syncProjectsWithServer, isSyncing: s.isSyncing })));
 
   // AI Local State
-  const [aiKeyInput, setAiKeyInput] = useState(geminiApiKey || '');
+  const access = useAiAccess();
+  const organizationKey = useSimulationStore((s) => currentOrganizationAiKey(s));
+  const isAdmin = isAdminRole(syncSettings.currentUser?.role);
+  const viaOrganization = access.kind === 'organization';
+  // Hasta saber si la organización tiene clave no se enseña la de este dispositivo.
+  const checkingOrganization = !!syncSettings.authToken && !!syncSettings.currentUser && (!organizationKey || organizationKey.state === 'loading');
+  // Con clave de la organización no se enseña ninguna otra, tampoco con la sesión caducada.
+  const provided = !!organizationKey?.status?.configured;
+  const showDeviceKey = !provided && !checkingOrganization;
+  const [aiKeyInput, setAiKeyInput] = useState('');
   const [aiShowKey, setAiShowKey] = useState(false);
   const [aiTesting, setAiTesting] = useState(false);
   const [aiValidationResult, setAiValidationResult] = useState<{ tested: boolean; success: boolean; message: string } | null>(null);
@@ -70,18 +84,15 @@ export const IntegrationsSection: React.FC = () => {
   useEffect(() => { setSyncFeedback((current) => (current?.reason ? null : current)); }, [syncSettings.authToken, syncSettings.currentUser?.id]);
 
   // Auto-detect available models from Gemini API
-  /** Lists the account's models with the key in the x-goog-api-key header; true when the key was accepted. */
-  const handleAutoDetectModels = async (keyToUse?: string): Promise<boolean> => {
-    const key = (keyToUse || aiKeyInput).trim();
-    if (!key || key.length < 10) {
-      setAiValidationResult({ tested: true, success: false, message: 'Por favor ingresa una API Key de Gemini primero.' });
-      return false;
-    }
-
+  const detection = useRef(0);
+  /** Lista los modelos de la cuenta con el cliente que abra `open`; `true` si la clave fue aceptada. */
+  const detectModels = async (open: () => LlmClient | Promise<LlmClient>, quiet = false): Promise<boolean> => {
+    const current = ++detection.current;
     setIsDetectingModels(true);
     try {
-      // Mismo camino en Electron y en web: el puerto LlmClient.
-      const result = await listAvailableGeminiModels(key);
+      const result = await listAvailableGeminiModels(open);
+      // Otra consulta, otra clave u otra sesión ya la sustituyó.
+      if (current !== detection.current) return false;
 
       if (result.success && result.models && result.models.length > 0) {
         // Combinar con metadatos descriptivos
@@ -105,10 +116,10 @@ export const IntegrationsSection: React.FC = () => {
         });
 
         setAvailableModelsList(merged);
-        setAiValidationResult({
+        setAiValidationResult(quiet ? null : {
           tested: true,
           success: true,
-          message: `¡Se detectaron ${result.models.length} modelos disponibles en tu cuenta de Google AI Studio!`,
+          message: `¡Se detectaron ${result.models.length} modelos disponibles en ${viaOrganization ? 'la cuenta de tu organización' : 'tu cuenta de Google AI Studio'}!`,
         });
         return true;
       } else {
@@ -127,17 +138,26 @@ export const IntegrationsSection: React.FC = () => {
       });
       return false;
     } finally {
-      setIsDetectingModels(false);
+      if (current === detection.current) setIsDetectingModels(false);
     }
   };
+  const detectWithKey = (key: string) => detectModels(() => createAiClient({ kind: 'local', apiKey: key }));
+  const handleAutoDetectModels = () => {
+    if (viaOrganization) return detectModels(openAiClient);
+    const key = aiKeyInput.trim();
+    if (key.length >= 10) return detectWithKey(key);
+    setAiValidationResult({ tested: true, success: false, message: 'Por favor ingresa una API Key de Gemini primero.' });
+  };
 
-  // Sync with store on mount
+  // Al abrir, y al cambiar de clave o de sesión: el campo (solo si se muestra) y los modelos de la cuenta que toque.
   useEffect(() => {
-    if (geminiApiKey && geminiApiKey.trim().length > 10) {
-      setAiKeyInput(geminiApiKey);
-      handleAutoDetectModels(geminiApiKey);
-    }
-  }, [geminiApiKey]);
+    const deviceKey = showDeviceKey ? geminiApiKey?.trim() || '' : '';
+    setAiKeyInput(deviceKey);
+    setAiValidationResult(null);
+    if (viaOrganization) void detectModels(openAiClient, true);
+    else if (deviceKey.length > 10) void detectWithKey(deviceKey);
+    return () => { detection.current++; setIsDetectingModels(false); };
+  }, [geminiApiKey, showDeviceKey, viaOrganization, organizationKey?.scope, organizationKey?.status?.version]);
 
   useEffect(() => {
     if (geminiModel) {
@@ -186,7 +206,7 @@ export const IntegrationsSection: React.FC = () => {
 
     try {
       // The model listing already proves the key (sent in a header); a second request would put it in the URL.
-      const valid = await handleAutoDetectModels(aiKeyInput.trim());
+      const valid = await detectWithKey(aiKeyInput.trim());
       setAiTesting(false);
       if (valid) setAiValidationResult({ tested: true, success: true, message: '¡API Key válida y modelos sincronizados con éxito!' });
     } catch {
@@ -241,6 +261,19 @@ export const IntegrationsSection: React.FC = () => {
     }
   };
 
+  const detectButton = (
+    <button
+      type="button"
+      onClick={() => handleAutoDetectModels()}
+      disabled={isDetectingModels || (!viaOrganization && !aiKeyInput.trim())}
+      className="text-xs font-bold text-purple-600 dark:text-purple-400 hover:text-purple-700 dark:hover:text-purple-300 flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40"
+      title="Consultar y detectar todos los modelos disponibles en la cuenta de Google Gemini"
+    >
+      <RefreshCw className={`w-3.5 h-3.5 ${isDetectingModels ? 'animate-spin' : ''}`} />
+      <span>Auto-detectar Modelos</span>
+    </button>
+  );
+
   return (
     <section id="sec-integraciones" className="flex flex-col gap-6 scroll-mt-6">
       <div data-settings-section-head="">
@@ -273,37 +306,33 @@ export const IntegrationsSection: React.FC = () => {
             <div className="flex items-center gap-2">
               <span
                 className={`w-2.5 h-2.5 rounded-full ${
-                  geminiApiKey ? 'bg-emerald-500 ring-4 ring-emerald-500/20' : 'bg-slate-300 dark:bg-zinc-600'
+                  access.kind !== 'none' ? 'bg-emerald-500 ring-4 ring-emerald-500/20' : 'bg-slate-300 dark:bg-zinc-600'
                 }`}
               />
               <span className="text-xs font-semibold text-slate-600 dark:text-zinc-400">
-                {geminiApiKey ? 'Conectado' : 'Sin Clave'}
+                {access.kind !== 'none' ? 'Conectado' : checkingOrganization ? 'Comprobando…' : 'Sin Clave'}
               </span>
             </div>
           </div>
 
           <div className="flex flex-col gap-4">
-            <div>
+            {provided && !(isAdmin && syncSettings.authToken) && <p className="m-0 text-xs text-slate-600 dark:text-zinc-400">Tu organización proporciona la IA. No necesitas configurar ninguna clave.</p>}
+            {isAdmin && syncSettings.authToken && organizationKey?.status && (
+              <OrganizationAiKeyPanel key={organizationKey.scope} status={organizationKey.status} />
+            )}
+            {showDeviceKey && <div>
               <div className="flex items-center justify-between mb-1.5">
-                <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300">
-                  API Key de Google Gemini
+                <label htmlFor="gemini-device-key" className="block text-xs font-semibold text-slate-700 dark:text-zinc-300">
+                  {isAdmin && organizationKey?.status ? 'Clave de este dispositivo' : 'API Key de Google Gemini'}
                 </label>
-                <button
-                  type="button"
-                  onClick={() => handleAutoDetectModels()}
-                  disabled={isDetectingModels || !aiKeyInput.trim()}
-                  className="text-xs font-bold text-purple-600 dark:text-purple-400 hover:text-purple-700 dark:hover:text-purple-300 flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40"
-                  title="Consultar y detectar todos los modelos disponibles en tu cuenta de Google Gemini"
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 ${isDetectingModels ? 'animate-spin' : ''}`} />
-                  <span>Auto-detectar Modelos</span>
-                </button>
+                {detectButton}
               </div>
               <div className="relative">
                 <div data-settings-key-icon="" className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
                   <Key className="w-4 h-4" />
                 </div>
                 <input
+                  id="gemini-device-key"
                   type={aiShowKey ? 'text' : 'password'}
                   value={aiKeyInput}
                   onChange={(e) => setAiKeyInput(e.target.value)}
@@ -343,7 +372,8 @@ export const IntegrationsSection: React.FC = () => {
                 </a>
                 .
               </span>
-            </div>
+            </div>}
+            {viaOrganization && <div className="flex">{detectButton}</div>}
 
             {/* Selector de Modelos de IA con Menú Desplegable */}
             <div className="flex flex-col gap-3 pt-1">
