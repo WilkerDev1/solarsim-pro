@@ -203,6 +203,41 @@ for (const [args, expected] of [
   await edit(id, [{ op: 'set_consumption', averageMonthlyKWh: 800 }, { op: 'adjust', what: 'consumption', delta: 50 }]);
   assert.deepEqual([projectOf(id).monthlyConsumption[0], isConsumptionEstimated(projectOf(id))], [850, false]);
 }
+// Auditoría de Sol (2026-12-06): un dato indicado no vuelve a ser estimado por coincidir con un ajuste anterior; deshacer recupera la
+// marca a cualquier profundidad del diario, y también desde la tarjeta del asistente.
+{
+  const id = await fresh();
+  store.setState({ activeProjectId: id });
+  const estimated = () => [projectOf(id).monthlyConsumption[0], isConsumptionEstimated(projectOf(id))];
+  await edit(id, [{ op: 'adjust', what: 'consumption', delta: 200 }]);
+  assert.deepEqual(estimated(), [1200, true]);
+  await edit(id, [{ op: 'set_consumption', averageMonthlyKWh: 1300 }]);
+  await edit(id, [{ op: 'set_consumption', averageMonthlyKWh: 1200 }]);
+  assert.deepEqual(estimated(), [1200, false], 'lo indicó el usuario');
+  for (const expected of [[1300, false], [1200, true], [1000, true]]) { store.getState().undo(); assert.deepEqual(estimated(), expected); }
+  for (const expected of [[1200, true], [1300, false], [1200, false]]) { store.getState().redo(); assert.deepEqual(estimated(), expected); }
+  // Igual desde el dock.
+  for (let i = 0; i < 3; i++) store.getState().undo();
+  await edit(id, [{ op: 'adjust', what: 'consumption', delta: 200 }]);
+  store.getState().updateAllMonthlyConsumption(1300);
+  store.getState().updateAllMonthlyConsumption(1200);
+  assert.deepEqual(estimated(), [1200, false]);
+}
+{
+  const id = await fresh();
+  store.setState({ activeProjectId: id });
+  for (let i = 0; i < 21; i++) await edit(id, [{ op: 'adjust', what: 'consumption', delta: 10 }]);
+  for (let i = 0; i < 20; i++) store.getState().undo();
+  assert.deepEqual([projectOf(id).monthlyConsumption[0], isConsumptionEstimated(projectOf(id))], [1010, true]);
+}
+{
+  const id = await fresh();
+  await edit(id, [{ op: 'adjust', what: 'consumption', delta: 200 }]);
+  await edit(id, [{ op: 'set_consumption', averageMonthlyKWh: 900 }]);
+  const undone = store.getState().undoAgentActivity(store.getState().agentActivity[0].id);
+  assert.equal(undone.success, true, undone.error);
+  assert.deepEqual([projectOf(id).monthlyConsumption[0], isConsumptionEstimated(projectOf(id))], [1200, true], 'deshacer desde la tarjeta');
+}
 // Margen relativo es un lote de precios, como set_margin_pct; el consumo no.
 assert.equal(operationsTouchPricing([{ op: 'adjust', what: 'margin', delta: 5 }]), true);
 assert.equal(operationsTouchPricing([{ op: 'adjust', what: 'consumption', delta: 5 }]), false);

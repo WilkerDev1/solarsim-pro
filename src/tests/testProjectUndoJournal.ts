@@ -17,7 +17,7 @@ const edit = { source: 'user' as const, coalesceKey: 'edit' };
 
 // ── 1. Funciones puras ─────────────────────────────────────────────────────────────────────────────────────────────────────
 {
-  assert.deepEqual([...UNDO_SECTIONS], ['client', 'specs', 'rates', 'financials', 'monthlyConsumption', 'customization', 'status'],
+  assert.deepEqual([...UNDO_SECTIONS], ['client', 'specs', 'rates', 'financials', 'monthlyConsumption', 'consumptionEstimate', 'customization', 'status'],
     'las mismas secciones que restaura hoy restoreProjectContent');
   const a = base('a');
   let h: UndoHistory = activateJournal(EMPTY_UNDO_HISTORY, a);

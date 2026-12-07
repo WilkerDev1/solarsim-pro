@@ -110,6 +110,6 @@ export const proposalCard = (p: { id: string; status?: string; commercial?: { st
   type: 'proposal', id: p.id, title: p.client.name, detail: p.client.projectId, status: p.status, commercialStatus: p.commercial?.status,
 });
 
-export const PROJECT_SECTIONS = ['client', 'specs', 'rates', 'financials', 'monthlyConsumption', 'customization'] as const;
+export const PROJECT_SECTIONS = ['client', 'specs', 'rates', 'financials', 'monthlyConsumption', 'consumptionEstimate', 'customization'] as const;
 export const pickFields = (source: object, keys: readonly string[]) =>
   Object.fromEntries(keys.map((k) => [k, structuredClone((source as Record<string, unknown>)[k])]));

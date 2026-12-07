@@ -248,9 +248,10 @@ export function assistantToolLabel(name: string): string {
 /** Propuesta que el usuario tiene delante (ninguna en las vistas generales). */
 const openProposalId = (): string | undefined => assistantProjectId(store().activeView, store().activeProjectId);
 
-/** Lo que hizo un «sí» con lo pendiente: títulos de lo aplicado y de lo que sigue esperando su botón. */
-interface ChatConfirmation { applied: string[]; held: string[] }
-const NO_CONFIRMATION: ChatConfirmation = { applied: [], held: [] };
+/** Lo que hizo un «sí» con lo pendiente: títulos de lo aplicado, de lo confirmado que sigue en la red (revocar) y de lo que espera su botón. */
+interface ChatConfirmation { applied: string[]; running: string[]; held: string[] }
+const NO_CONFIRMATION: ChatConfirmation = { applied: [], running: [], held: [] };
+const RUNNING_NOTE = 'El usuario acaba de confirmar esto y la app lo está haciendo: aún no hay resultado y puede fallar. No lo prepares otra vez; compruébalo con get_proposal_deliverables (include: ["link"]) antes de darlo por hecho.';
 const HELD_NOTE = 'La app NO aplicó estos cambios pendientes con este mensaje: no está claro a cuál se refiere (hay varios, se abrió otra propuesta o pidió otra cosa). Siguen esperando: no los prepares otra vez ni los des por hechos; nómbralos y pide que pulse el botón de la tarjeta que corresponda.';
 
 /** Contexto vivo de la app: el mismo objeto que la última parte del mensaje del usuario (`assistantTurnContext`). */
@@ -445,12 +446,13 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
   /** `fromQueue`: el texto y los archivos salen de la cola, así que el compositor (lo que se escribe ahora) no se toca. */
   async function runTurn(text: string, files: readonly ChatFile[], fromQueue = false, confirmation: ChatConfirmation = NO_CONFIRMATION, voice = false): Promise<void> {
     const confirmedByUser = confirmation.applied;
+    const confirmedTitles = [...confirmedByUser, ...confirmation.running];
     const owner = state.owner;
     const myGeneration = generation;
     const turnId = (deps.newTurnId ?? defaultTurnId)();
     const userMessage: SessionUserMessage = {
       id: messageId(), role: 'user', text, files: files.map((f) => f.name), at: new Date().toISOString(),
-      ...(voice ? { voice: true } : {}), ...(confirmedByUser.length ? { confirmed: [...confirmedByUser] } : {}),
+      ...(voice ? { voice: true } : {}), ...(confirmedTitles.length ? { confirmed: confirmedTitles } : {}),
     };
     const assistantId = turnId;
     let assistant: SessionAssistantMessage = { id: assistantId, role: 'assistant', turn: initialTurnState(turnId), liveText: '', startedAt: Date.now(), openProposalId: openProposalId(), log: [] };
@@ -505,7 +507,7 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
           { type: 'text', text: text.slice(0, 12000) },
           ...fileParts,
           // Contexto de la app: última parte del mensaje del usuario (después viaja dentro de cada resultado).
-          { type: 'text', text: JSON.stringify({ appContext: { ...liveAppContext(), ...(confirmedByUser.length ? { confirmedByUser, note: 'El usuario acaba de confirmar esos cambios pendientes con este mensaje y la app ya los aplicó: no los repitas.' } : {}), ...(confirmation.held.length ? { notConfirmed: confirmation.held, notConfirmedNote: HELD_NOTE } : {}) } }) },
+          { type: 'text', text: JSON.stringify({ appContext: { ...liveAppContext(), ...(confirmedByUser.length ? { confirmedByUser, note: 'El usuario acaba de confirmar esos cambios pendientes con este mensaje y la app ya los aplicó: no los repitas.' } : {}), ...(confirmation.running.length ? { confirmedInProgress: confirmation.running, confirmedInProgressNote: RUNNING_NOTE } : {}), ...(confirmation.held.length ? { notConfirmed: confirmation.held, notConfirmedNote: HELD_NOTE } : {}) } }) },
         ],
       };
 
@@ -709,11 +711,12 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
       return !!target && !!open && open !== target && open !== last?.openProposalId;
     };
     const ambiguous = waiting.length > 1 && waiting.some((action) => isDestructiveTool(action.tool));
-    const result: ChatConfirmation = { applied: [], held: [] };
+    const result: ChatConfirmation = { applied: [], running: [], held: [] };
     if (!isChatConfirmation(text)) return result;
     for (const action of waiting) {
-      if (ambiguous || movedOn(action.id) || !confirmsTool(text, action.tool)) result.held.push(action.title);
-      else if (session.confirmPending(action.id).success) result.applied.push(action.title);
+      if (ambiguous || movedOn(action.id) || !confirmsTool(text, action.tool)) { result.held.push(action.title); continue; }
+      if (!session.confirmPending(action.id).success) continue;
+      (store().pendingAgentActions.find((a) => a.id === action.id)?.running ? result.running : result.applied).push(action.title);
     }
     return result;
   }
@@ -857,6 +860,10 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
       if (message) patchMessage(message.id, (m) => {
         const next: SessionAssistantMessage = { ...m, resolutions: { ...m.resolutions, [actionId]: result.success ? 'applied' : result.error || 'No se pudo aplicar.' } };
         return result.success ? syncCreatedProposals(next) : next;
+      });
+      // El fallo de lo que siguió en la red queda en el mensaje: la acción puede salir de la cola y la tarjeta no debe decir «Aplicado».
+      if (message) void result.settled?.then((error) => {
+        if (error) patchMessage(message.id, (m) => ({ ...m, resolutions: { ...m.resolutions, [actionId]: error } }));
       });
       return result;
     },

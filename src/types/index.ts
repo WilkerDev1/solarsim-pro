@@ -519,10 +519,11 @@ export interface ProjectSimulation {
   /**
    * Consumo con que nació la propuesta cuando no había datos (F2b, ADR 0009): la fábrica pone 12 × `monthlyKWh` y lo marca.
    * La propuesta se considera con consumo ESTIMADO mientras sus doce meses sigan siendo ese valor (`isConsumptionEstimated`), o
-   * uno de `adjustedKWh`: los que dejaron cambios relativos («súbele 200») sobre la estimación, que siguen sin ser un dato del cliente;
+   * `adjustedKWh`: el que dejó un cambio relativo («súbele 200») sobre la estimación, que sigue sin ser un dato del cliente. Un consumo
+   * indicado después lo borra (`settleConsumptionEstimate`) y deshacer lo recupera: la marca es una sección más del diario;
    * sin el campo, el comportamiento de siempre.
    */
-  consumptionEstimate?: { kind: 'factory_default'; monthlyKWh: number; adjustedKWh?: number[] };
+  consumptionEstimate?: { kind: 'factory_default'; monthlyKWh: number; adjustedKWh?: number };
   aiSource?: { consumptionSource?: ExtractedInvoiceData["consumptionSource"]; energyRateSource?: ExtractedInvoiceData["energyRateSource"]; extractedFromFileName?: string; modelUsed?: string; requestedModel?: string; notes?: string };
   organizationId?: string;
   syncServerUrl?: string;

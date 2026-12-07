@@ -159,7 +159,8 @@ export const createAgentSlice: SimulationSlice<AgentSlice> = (set, get) => {
         pendingAgentActions: [
           { ...action, createdAt: new Date(now).toISOString(), expiresAt: new Date(now + 10 * 60_000).toISOString(), status: 'pending' as const },
           ...s.pendingAgentActions.filter((a) => a.id !== action.id),
-        ].slice(0, MAX_PENDING),
+          // Lo que sigue en la red no sale de la cola: su tarjeta espera el resultado.
+        ].filter((a, i) => i < MAX_PENDING || ('running' in a && a.running)),
       }));
     },
     confirmAgentAction: (id) => {
@@ -174,8 +175,14 @@ export const createAgentSlice: SimulationSlice<AgentSlice> = (set, get) => {
       patchPending(id, result.success ? { status: 'applied', activityId: result.activityId, ...(result.settled ? { running: true } : {}) } : { status: 'failed', error: result.error });
       void result.settled?.then((error) => {
         patchPending(id, error ? { status: 'failed', error, running: false } : { running: false });
-        // La actividad solo guarda lo que pasó.
-        if (error) set((s) => ({ agentActivity: s.agentActivity.filter((a) => a.id !== result.activityId) }));
+        // La actividad solo guarda lo que pasó; si entretanto se cambió de organización, la entrada está en el espacio archivado.
+        if (!error) return;
+        const without = (entries: AgentActivityEntry[]) => entries.filter((a) => a.id !== result.activityId);
+        set((s) => ({
+          agentActivity: without(s.agentActivity),
+          organizationWorkspaces: Object.fromEntries(Object.entries(s.organizationWorkspaces).map(([scope, workspace]) =>
+            [scope, workspace.agentActivity?.some((a) => a.id === result.activityId) ? { ...workspace, agentActivity: without(workspace.agentActivity) } : workspace])),
+        }));
       });
       return result;
     },

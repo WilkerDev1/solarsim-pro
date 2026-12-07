@@ -12,5 +12,6 @@ export function restoreProjectContent(current: ProjectSimulation, snapshot: Proj
   return { ...current, client: snapshot.client, specs: migrateLegacySpecs(snapshot.specs), rates: snapshot.rates,
     financials: snapshot.financials, monthlyConsumption: snapshot.monthlyConsumption,
     customization: snapshot.customization, status: snapshot.status,
+    ...(current.consumptionEstimate || snapshot.consumptionEstimate ? { consumptionEstimate: snapshot.consumptionEstimate } : {}),
     ...projectMutationMetadata(current, session), updatedAt: new Date().toISOString() };
 }
