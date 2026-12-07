@@ -300,6 +300,10 @@ async function executeNative(handler: NativeHandler, definition: AgentToolDefini
     }
   }
   const actionId = globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const { replacesPending } = result.plan;
+  if (replacesPending)
+    for (const old of store().pendingAgentActions)
+      if (old.tool === definition.name && old.source === ctx.source && (old.plan as NativePlan).replacesPending === replacesPending) store().rejectAgentAction(old.id);
   store().queueAgentAction({ id: actionId, ...meta, title: result.plan.title, changes: result.plan.changes, plan: result.plan });
   return { status: 'pending_confirmation', actionId, summary: result.plan.title, cards: [...(result.cards ?? []), pendingCard(actionId, result.plan.title, result.plan.changes)] };
 }

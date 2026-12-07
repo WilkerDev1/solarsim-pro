@@ -87,6 +87,7 @@ assert.equal(distributorMismatch({ province: 'A mano', distributor: 'EDEESTE' })
 const moved = await call('edit_proposal', { proposalId: id, ops: [{ op: 'set', path: 'client.province', valueJson: JSON.stringify(STI) }] });
 assert.equal(projectOf(id).rates.distributor, 'EDEESTE', 'no se cambia en silencio');
 assert.match(moved.warnings.join(' '), /EDEESTE.*Santiago.*EDENORTE/);
+assert.doesNotMatch(moved.warnings.join(' '), /[a-z]+_[a-z]+|dilo|pregunta si/, 'el aviso sale en la tarjeta: sin herramientas ni órdenes al modelo');
 const both = await call('edit_proposal', { proposalId: id, ops: [{ op: 'set_tariff', distributor: 'EDENORTE' }] });
 assert.equal(projectOf(id).rates.distributor, 'EDENORTE');
 assert.doesNotMatch(both.warnings.join(' '), /no da servicio/);

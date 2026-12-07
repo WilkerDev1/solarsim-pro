@@ -14,7 +14,7 @@
  * «dale, ¿seguro?»): tras un «sí» solo vale preguntar por un dato («sí, ¿cuándo vence?»).
  */
 const AFFIRMATIVE = /^(s[ií]|sip|ok|okay|okey|vale|dale|hazlo|hazla|confirmo|confirma|conf[ií]rmalo|conf[ií]rmala|apl[ií]calo|apl[ií]cala|acepto|aceptar|adelante|procede|claro|correcto|de acuerdo|perfecto)(?=$|[\s,.;:!?])/i;
-const CONDITIONAL_SI = /^si\s+(no|puedes|pudieras|quieres|hay|es|está|esta|se|tu|tú|el|la|los|las|me|te|lo|un|una|algo|acaso|fuera|tienes)\b/i;
+const CONDITIONAL_SI = /^si\s+(no|puedes|pudieras|quieres|hay|es|está|esta|se|tu|tú|el|la|los|las|me|te|lo|un|una|algo|acaso|fuera|tienes)(?=\s|$)/i;
 const NEGATION = /\b(no|nunca|todav[ií]a no|espera|cancela|rechaz)/i;
 const MAX_CLAUSE_WORDS = 6;
 
@@ -23,10 +23,12 @@ const MAX_CLAUSE_WORDS = 6;
 const BRAKE_OR_CORRECTION = /\b(es?pera(te|me)?|aguanta(te)?|cancela\w*|rechaz\w*|olvida\w*|detente|deten(lo|la)?|todavia no|aun no|ahora no|mejor|pero|aunque|en vez|en lugar|salvo|excepto|cambia\w*|corrige\w*|deja(lo|la|los|las)?|manana)\b/;
 /** Excluye, limita, pospone o deja una alternativa abierta: «dale, sin publicarlo», «sí, primero enséñamela», «ok, solo el PDF», «sí, o la otra». */
 const LIMIT = /\b(o\b|sin (?!(ningun )?(problemas?|miedo|duda)\b)|solo|solamente|nada mas|menos|antes|primero|hasta|cuando(?![^.;\n]*\?))/;
+/** Lo está pensando o lo tiene que consultar: «ok, lo voy a pensar», «sí, déjame consultarlo». */
+const UNDECIDED = /\b(pensar(lo|la|melo|mela)|consultar(lo|la)|(voy a|dejame|tengo que|hay que) (pensar|consultar|ver|preguntar)|lo consulto|quizas?|tal vez|creo)\b/;
 /** Lo deja para otro momento: «sí, después», «dale, más tarde». «Sí, y después ponle…» es otra petición. */
 const LATER = /\b(mas tarde|ahorita|(despues|luego)\s*([.,;:!?\n]|$))/;
 /** Una cláusula que empieza negando («ok, no lo publiques»), o un imperativo negativo en medio («ok pues no lo publiques»). */
-const NEGATIVE_CLAUSE = /^(y |que |pues |ya )*(no|nunca|tampoco)\b/;
+const NEGATIVE_CLAUSE = /^(y |que |pues |ya |entonces |digo )*(no|nunca|tampoco)\b/;
 const NEGATIVE_IMPERATIVE = /\bno (lo |la |los |las |le |les |me |se )*\w+(es|as)\b/;
 /** Un plazo es siempre del enlace que se iba a publicar, también como añadido («sí, y que sea por 30 días»). */
 const TERM = /\b(dias?|semanas?|mes|meses)\b/;
@@ -53,7 +55,7 @@ export function isChatConfirmation(text: string): boolean {
   if (CONDITIONAL_SI.test(clause) || NEGATION.test(clause)) return false;
   if (clause.split(/\s+/).length > MAX_CLAUSE_WORDS) return false;
   const whole = plain(message);
-  if (BRAKE_OR_CORRECTION.test(whole) || NEGATIVE_IMPERATIVE.test(whole) || LIMIT.test(whole) || TERM.test(whole) || LATER.test(whole)) return false;
+  if (BRAKE_OR_CORRECTION.test(whole) || NEGATIVE_IMPERATIVE.test(whole) || LIMIT.test(whole) || TERM.test(whole) || LATER.test(whole) || UNDECIDED.test(whole)) return false;
   if (FILLER.test(whole) && QUESTION.test(whole)) return false;
   if ((whole.match(QUESTIONS) ?? []).some((question) => !ASKS_FOR_DATA.test(question))) return false;
   if (NEW_VALUE.test(plain(clause))) return false;
@@ -67,12 +69,21 @@ export function isChatConfirmation(text: string): boolean {
  * mucho, la propia acción («sí, publícalo», «sí, revócalo», «dale, bótala»). Cualquier otra palabra (otra petición, otro nombre, la
  * acción contraria) no confirma: el cambio sigue esperando y el mensaje va al modelo. Es una lista de lo que SÍ vale, no de lo que frena.
  */
-const PLAIN_YES = 'si sip ok okay okey vale dale hazlo hazla confirmo confirma confirmalo confirmala aplicalo acepto aceptar adelante procede claro correcto de acuerdo perfecto seguro segura estoy que ya pues por favor gracias';
+const PLAIN_YES = 'si sip ok okay okey vale dale hazlo hazla confirmo confirma confirmalo confirmala aplicalo acepto aceptar adelante procede claro correcto de acuerdo perfecto seguro segura estoy que ya pues por favor gracias senor senora';
 const ACTION_WORDS: Readonly<Record<string, string>> = {
   publish_proposal_link: 'publica publicar publicalo publicala comparte compartir compartelo compartela genera generar generalo crea crear crealo manda mandalo mandala mandaselo mandasela envia envialo enviala enviaselo enviasela al con cliente y dame damelo pasame pasamelo mandame mandamelo el la ese este esa esta enlace link propuesta',
   revoke_proposal_link: 'revoca revocar revocalo anula anular anulalo quita quitalo elimina eliminalo borra borralo desactiva desactivalo el ese este enlace link',
   move_proposal_to_trash: 'borra borrar borrala elimina eliminar eliminala bota botar botala tira tirala manda mandala envia enviala a la esa esta propuesta papelera',
 };
+/**
+ * Sin un sí expreso ni la acción, solo vale la afirmación pelada («ok», «dale», «perfecto»): «ok gracias», «ok ya» y «gracias por el enlace»
+ * cierran la conversación, y «ok, el enlace» lo pide. «Ya confirmó» (sin tilde, igual que «confirmo») habla del cliente.
+ */
+const BARE_YES = /^\W*((ok|okay|okey|vale|dale|claro|correcto|de acuerdo|perfecto|confirma|aceptar|pues|estoy|segur[oa]|por favor)\W*)+$/;
+const EXPRESS_YES = /\b(sip?(?! ya\b)|hazl[oa]|(?<!\b(ya|cliente) )confirmo|confirmal[oa]|aplicalo|acepto|adelante|procede|(publica|comparte|genera|crea|manda|envia|revoca|anula|quita|desactiva|borra|elimina|bota|tira)(r|(se)?l[oa])?)\b/;
+/** Depende del cliente («confirma con el cliente») o es un condicional sin tilde ni coma («si confirma», «si procede»). */
+const CLIENT_CONFIRMS = /\bconfirm\w* (con |al |el |la )*cliente\b/;
+const CONDITIONAL_CONFIRM = /^\W*si (ya )?(confirma|procede|cliente)\b/i;
 /** «Crea la propuesta» es otra petición; «crea el enlace», la publicación. */
 const ASKS_FOR_PROPOSAL = /\b(crea|genera)\w* (la |esa |esta )?propuesta\b/;
 /** Única pregunta que no pone en duda una publicación. */
@@ -87,6 +98,7 @@ export function confirmsTool(text: string, tool: string): boolean {
   if (!Object.hasOwn(ACTION_WORDS, tool)) return !ASKS_TO_DISCARD.test(plain(text));
   const said = tool === 'publish_proposal_link' ? plain(text).replace(ASKS_EXPIRY, '') : plain(text);
   if (/[?¿]/.test(said) || ASKS_FOR_PROPOSAL.test(said)) return false;
+  if (CONDITIONAL_CONFIRM.test(text) || CLIENT_CONFIRMS.test(said) || !(BARE_YES.test(said) || EXPRESS_YES.test(said))) return false;
   const allowed = new Set(`${PLAIN_YES} ${ACTION_WORDS[tool]}`.split(' '));
   return said.split(/[^a-z0-9ñ]+/).filter(Boolean).every((word) => allowed.has(word));
 }

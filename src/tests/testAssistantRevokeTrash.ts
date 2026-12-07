@@ -6,11 +6,12 @@ import { DEFAULT_AGENT_POLICY } from '../store/slices/agentSlice';
 import { executeAssistantToolset, listAssistantToolset } from '../features/agentTools/appAssistant/toolset';
 import { executeAgentTool, listAgentTools } from '../features/agentTools/registry';
 import { assistantOwner } from '../features/assistant/tools';
+import { setSharedHistorySync } from '../features/agentTools/appAssistant/deliverables';
 import { setRevocationExecutor, awaitRevocation } from '../features/agentTools/appAssistant/revocation';
 import { confirmsTool } from '../features/assistant/session/chatConfirmation';
 import { turnChangeCards } from '../features/assistant/panelState';
 import { setPublicationExecutor } from '../features/agentTools/appAssistant/publication';
-import { liveLinkState } from '../features/assistantFeedback/toolCards';
+import { linkNotice, liveLinkState } from '../features/assistantFeedback/toolCards';
 import { ScriptedLlm } from './support/scriptedLlm';
 import { ShareProposalService } from '../services/shareProposalService';
 import { SECOND_SHARED_URL, SHARED_URL, enterSyntheticOrganization, newEvalSession, projectOf, resetEvalStore, seedFreshProposal, seedSharedLink } from '../../scripts/qa/assistantEvalHarness';
@@ -37,6 +38,16 @@ for (const text of ['sí, descártala', 'sí, retira el enlace', 'sí, deshazlo'
 // Pedir que se quite algo nunca publica: «sí, bótala» no es un sí a la publicación que espera.
 for (const text of ['sí, bótala', 'dale, mándala a la papelera', 'sí, revócalo', 'ok, bórrala', 'sí, elimina ese enlace']) assert.equal(confirmsTool(text, 'publish_proposal_link'), false, `«${text}» no publica`);
 assert.equal(confirmsTool('sí, quita el descuento', 'edit_proposal'), true, 'quitar algo de la propuesta sigue siendo una edición');
+
+// Dar las gracias o cerrar la conversación no es un «sí» a lo delicado (prueba con Opus, 2026-12-07: «ok gracias» revocaba el enlace).
+for (const tool of [REVOKE, TRASH, PUBLISH]) {
+  for (const text of ['ok gracias', 'ok, gracias', 'Perfecto, gracias', 'vale gracias', 'claro, gracias', 'de acuerdo, gracias', 'ok ya', 'ok, ya', 'si ya', 'perfecto ya', 'ok gracias por el enlace', 'ok, el enlace', 'ok ese enlace', 'si ya confirmo', 'ok gracias, ya el cliente confirmo', 'ok quizas', 'si, creo', 'si confirma el cliente', 'confirma con el cliente', 'si confirma', 'si ya confirmo el cliente', 'si procede', 'ok lo voy a pensar', 'ok, entonces no', 'si, digo no'])
+    assert.equal(confirmsTool(text, tool), false, `«${text}» no confirma ${tool}`);
+  for (const text of ['sí, gracias', 'si gracias', 'sí, hazlo, gracias', 'hazlo ya', 'confirmo, gracias', 'adelante, gracias', 'sí, confirma', 'sí, procede', 'perfecto', 'ok dale', 'si señor', 'claro que sí']) assert.equal(confirmsTool(text, tool), true, `«${text}» confirma ${tool}`);
+}
+assert.equal(confirmsTool('ok, publícalo ya', PUBLISH), true);
+assert.equal(confirmsTool('ok, revócalo, gracias', REVOKE), true);
+assert.equal(confirmsTool('dale, bórrala ya', TRASH), true);
 
 const store = useSimulationStore;
 const s = () => store.getState();
@@ -306,6 +317,91 @@ try {
     assert.deepEqual(s().confirmAgentAction(revoke).error, undefined);
     await awaitRevocation(assistantOwner(), id, 1000);
     assert.ok(ShareProposalService.isShareUrlRevoked(SHARED_URL));
+  }
+  // «no, déjalo» y «ok gracias», aunque el modelo la vuelva a preparar sin que se la pidan: el enlace sigue vivo.
+  {
+    const id = await setup();
+    const revoke = (call: string) => ({ functionCalls: [{ id: call, name: REVOKE, args: { proposalId: id } }] });
+    const session = newEvalSession(new ScriptedLlm([revoke('a'), { text: 'Confirma.' }, revoke('b'), { text: 'Confirma.' }, { text: 'De nada.' }]));
+    for (const text of ['anula el enlace', 'no, dejalo', 'ok gracias']) await session.send(text);
+    await new Promise((r) => setTimeout(r, 5));
+    assert.equal(deletes.length, 0);
+    assert.equal(ShareProposalService.isShareUrlRevoked(SHARED_URL), false);
+  }
+  // «Sí, pero por 30 días»: la tarjeta de 30 reemplaza a la de 15, que ya no puede publicar.
+  {
+    const id = await setup('EDITOR', 0);
+    const days: number[] = [];
+    setPublicationExecutor(async (_p, _s, validityDays) => { days.push(validityDays); return { success: true, shareUrl: SHARED_URL }; });
+    const publish = (call: string, validityDays: number) => ({ functionCalls: [{ id: call, name: PUBLISH, args: { proposalId: id, validityDays } }] });
+    const session = newEvalSession(new ScriptedLlm([publish('a', 15), { text: 'Confirma.' }, publish('b', 30), { text: 'Confirma.' }, { text: 'Listo.' }]));
+    await session.send('publícala');
+    const old = pending()[0].id;
+    await session.send('sí, pero ponlo por 30 días');
+    assert.equal(pending().length, 1, 'solo espera la última');
+    assert.equal(session.confirmPending(old).success, false);
+    await session.send('sí');
+    await new Promise((r) => setTimeout(r, 5));
+    assert.deepEqual(days, [30]);
+    // La de otra propuesta no se toca.
+    const other = { ...structuredClone(projectOf(id)), id: 'otra-propuesta' };
+    store.setState((st) => ({ projects: [...st.projects, other] }));
+    await call(PUBLISH, { proposalId: id });
+    await call(PUBLISH, { proposalId: other.id });
+    assert.equal(pending().length, 2);
+    setPublicationExecutor();
+  }
+  // Con una publicación en la red, otra con distinta vigencia no se da por hecha.
+  {
+    const id = await setup('EDITOR', 0);
+    let release!: () => void;
+    setPublicationExecutor(() => new Promise((r) => { release = () => r({ success: true, shareUrl: SHARED_URL }); }));
+    await call(PUBLISH, { proposalId: id, validityDays: 15 });
+    assert.equal(s().confirmAgentAction(pending()[0].id).success, true);
+    await call(PUBLISH, { proposalId: id, validityDays: 30 });
+    assert.match(s().confirmAgentAction(pending()[0].id).error ?? '', /en curso/);
+    await new Promise((r) => setTimeout(r, 5));
+    release();
+    setPublicationExecutor();
+  }
+  // Un «sí» que falla o que llega a una tarjeta caducada: el modelo lo sabe y no lo da por hecho.
+  for (const why of ['falla', 'caducada'] as const) {
+    const id = await setup();
+    const llm = new ScriptedLlm([{ functionCalls: [{ id: 'r', name: REVOKE, args: { proposalId: id } }] }, { text: 'Confirma.' }, { text: 'No se pudo.' }]);
+    const session = newEvalSession(llm);
+    await session.send('revoca el enlace');
+    if (why === 'caducada') store.setState((st) => ({ pendingAgentActions: st.pendingAgentActions.map((a) => ({ ...a, expiresAt: new Date(Date.now() - 1000).toISOString() })) }));
+    else localStorage.removeItem(ShareProposalService.getHistoryScopeKey()!); // ese enlace ya no está entre los vigentes
+    await session.send('sí');
+    const request = llm.calls.at(-1)!.request as { contents: { parts: { text?: string }[] }[] };
+    const { appContext } = JSON.parse(request.contents.at(-1)!.parts.at(-1)!.text!);
+    assert.equal(deletes.length, 0);
+    assert.equal(appContext.confirmedByUser, undefined);
+    assert.equal(appContext.confirmationFailed?.length, 1, why);
+    assert.match(appContext.confirmationFailed[0].error, why === 'caducada' ? /caduc/i : /enlace/i);
+  }
+  // Sin poder consultar el historial de la organización no se afirma que no hay enlace: puede haberlo publicado otro equipo.
+  for (const answer of [() => Response.json({ success: false }, { status: 500 }), () => { throw new TypeError('sin red'); }]) {
+    const id = await setup('EDITOR', 0);
+    setSharedHistorySync();
+    globalThis.fetch = (async () => answer()) as typeof fetch;
+    const revoke = await call(REVOKE, { proposalId: id });
+    assert.equal(revoke.error.code, 'link_check_failed');
+    assert.match(revoke.error.message, /no se pudo comprobar/i);
+    const { link } = (await call('get_proposal_deliverables', { proposalId: id, include: ['link'] })).data;
+    assert.equal(link.published, false);
+    assert.match(link.reason, /no se pudo comprobar/i);
+    assert.doesNotMatch(link.reason, /no tiene un enlace/);
+    assert.match(linkNotice(link) ?? '', /no se pudo comprobar/i, 'la tarjeta también lo dice');
+  }
+  // Revocado y sin historial después: se sabe que ese ya no funciona.
+  {
+    const id = await setup();
+    await call(REVOKE, { proposalId: id });
+    s().confirmAgentAction(pending()[0].id);
+    await awaitRevocation(assistantOwner(), id, 1000);
+    setSharedHistorySync(async () => ({ errors: 1 }));
+    assert.match((await call('get_proposal_deliverables', { proposalId: id, include: ['link'] })).data.link.reason, /se revocó: ya no funciona/);
   }
   // ── El contrato externo no cambia ──────────────────────────────────────────────────────────────────────────────────────
   {

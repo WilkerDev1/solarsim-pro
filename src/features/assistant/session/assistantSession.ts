@@ -249,8 +249,9 @@ export function assistantToolLabel(name: string): string {
 const openProposalId = (): string | undefined => assistantProjectId(store().activeView, store().activeProjectId);
 
 /** Lo que hizo un «sí» con lo pendiente: títulos de lo aplicado, de lo confirmado que sigue en la red (revocar) y de lo que espera su botón. */
-interface ChatConfirmation { applied: string[]; running: string[]; held: string[] }
-const NO_CONFIRMATION: ChatConfirmation = { applied: [], running: [], held: [] };
+interface ChatConfirmation { applied: string[]; running: string[]; held: string[]; failed: { title: string; error: string }[] }
+const NO_CONFIRMATION: ChatConfirmation = { applied: [], running: [], held: [], failed: [] };
+const FAILED_NOTE = 'El usuario quiso confirmar esto y NO se aplicó, por el motivo de error. Díselo; si caducó, vuelve a prepararlo.';
 const RUNNING_NOTE = 'El usuario acaba de confirmar esto y la app lo está haciendo: aún no hay resultado y puede fallar. No lo prepares otra vez; compruébalo con get_proposal_deliverables (include: ["link"]) antes de darlo por hecho.';
 const HELD_NOTE = 'La app NO aplicó estos cambios pendientes con este mensaje: no está claro a cuál se refiere (hay varios, se abrió otra propuesta o pidió otra cosa). Siguen esperando: no los prepares otra vez ni los des por hechos; nómbralos y pide que pulse el botón de la tarjeta que corresponda.';
 
@@ -507,7 +508,7 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
           { type: 'text', text: text.slice(0, 12000) },
           ...fileParts,
           // Contexto de la app: última parte del mensaje del usuario (después viaja dentro de cada resultado).
-          { type: 'text', text: JSON.stringify({ appContext: { ...liveAppContext(), ...(confirmedByUser.length ? { confirmedByUser, note: 'El usuario acaba de confirmar esos cambios pendientes con este mensaje y la app ya los aplicó: no los repitas.' } : {}), ...(confirmation.running.length ? { confirmedInProgress: confirmation.running, confirmedInProgressNote: RUNNING_NOTE } : {}), ...(confirmation.held.length ? { notConfirmed: confirmation.held, notConfirmedNote: HELD_NOTE } : {}) } }) },
+          { type: 'text', text: JSON.stringify({ appContext: { ...liveAppContext(), ...(confirmedByUser.length ? { confirmedByUser, note: 'El usuario acaba de confirmar esos cambios pendientes con este mensaje y la app ya los aplicó: no los repitas.' } : {}), ...(confirmation.running.length ? { confirmedInProgress: confirmation.running, confirmedInProgressNote: RUNNING_NOTE } : {}), ...(confirmation.held.length ? { notConfirmed: confirmation.held, notConfirmedNote: HELD_NOTE } : {}), ...(confirmation.failed.length ? { confirmationFailed: confirmation.failed, confirmationFailedNote: FAILED_NOTE } : {}) } }) },
         ],
       };
 
@@ -697,13 +698,13 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
   /**
    * Confirma los cambios aún pendientes de la ÚLTIMA respuesta del asistente: los títulos de los aplicados y los que un «sí» dejó
    * esperando su botón. Ante la duda de a qué se refiere el «sí», no confirma: con algo destructivo entre varias acciones, ninguna;
-   * y si desde entonces se abrió otra propuesta, tampoco lo que era de la anterior.
+   * y si desde entonces se abrió otra propuesta, tampoco lo que era de la anterior. Lo que falla o caducó se devuelve con su motivo.
    */
   function confirmLatestPending(text: string): ChatConfirmation {
     const last = [...state.messages].reverse().find((m): m is SessionAssistantMessage => m.role === 'assistant');
     const waiting = (last?.turn.pendingConfirmations ?? []).flatMap((pending) => {
       const action = last?.resolutions?.[pending.actionId] ? undefined : store().pendingAgentActions.find((a) => a.id === pending.actionId);
-      return action && action.status === 'pending' && Date.parse(action.expiresAt) >= Date.now() ? [action] : [];
+      return action?.status === 'pending' ? [action] : [];
     });
     const open = openProposalId();
     const movedOn = (actionId: string) => {
@@ -711,11 +712,13 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
       return !!target && !!open && open !== target && open !== last?.openProposalId;
     };
     const ambiguous = waiting.length > 1 && waiting.some((action) => isDestructiveTool(action.tool));
-    const result: ChatConfirmation = { applied: [], running: [], held: [] };
+    const result: ChatConfirmation = { applied: [], running: [], held: [], failed: [] };
     if (!isChatConfirmation(text)) return result;
     for (const action of waiting) {
       if (ambiguous || movedOn(action.id) || !confirmsTool(text, action.tool)) { result.held.push(action.title); continue; }
-      if (!session.confirmPending(action.id).success) continue;
+      // Una caducada también pasa por aquí: no se aplica, y su tarjeta y el modelo reciben el motivo.
+      const outcome = session.confirmPending(action.id);
+      if (!outcome.success) { result.failed.push({ title: action.title, error: outcome.error || 'No se pudo aplicar.' }); continue; }
       (store().pendingAgentActions.find((a) => a.id === action.id)?.running ? result.running : result.applied).push(action.title);
     }
     return result;

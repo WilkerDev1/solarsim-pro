@@ -299,6 +299,7 @@ for (const text of [
   'Sí, ¿o no?', 'sí, o no?', 'sí, o no', 'sí o no', 'sí o qué', 'dale, ¿no?', 'sí, ¿verdad?', 'sí, ¿seguro?', 'sí, ¿estás seguro?', 'sí, ¿qué dices?', 'dale, ¿te parece?', 'sí, ¿lo publicamos?', 'sí, ¿está bien así?', 'sí. ¿O la otra?',
   'sí, ¿por qué no lo hacemos después?', 'sí, después', 'dale, más tarde', 'ok, luego.', 'sí, ahorita',
   'sí, y que sea por 30 días', 'sí, y por un mes', 'ok, déjalo así', 'sí, hazlo mañana',
+  'ok lo voy a pensar', 'ok, déjame consultarlo', 'sí, tengo que pensarlo', 'ok, entonces no', 'si, digo no', 'sí, digo, no',
   'sí, por 30 días', 'si ponlo a 30 dias', 'sí, por treinta días', 'ok pues no lo publiques', 'claro, olvídalo', 'perfecto, ¿y cuánto cuesta?', 'ok, y cuanto cuesta eso', 'sí, en vez de ese usa el otro', 'ok, aguanta', 'sí, aunque cámbiale el modelo',
 ]) assert.equal(isChatConfirmation(text), false, `«${text}» no confirma`);
 for (const text of ['sí, sin problema', 'dale sin miedo', 'si dale', 'sí, publícalo', 'sí, hazlo, gracias', 'ok, confirmado', 'sí, y ponle el precio en 1650', 'Sí.', 'dale, guárdalo', 'sí, ¿cuándo vence?', 'Sí, aplícalo. ¿Cómo queda el total?', 'sí, ¿y cómo quedaría la cuota?', 'sí, y después ponle el margen en 30'])

@@ -118,7 +118,7 @@ const PREVIEW_NOTE = 'Vista previa: NO se escribió nada y la propuesta sigue co
 function distributorWarning(changes: readonly ProjectFieldChange[], after: ProjectSimulation): string[] {
   if (!changes.some((c) => c.path === 'client.province' || c.path === 'rates.distributor')) return [];
   const mismatch = distributorMismatch({ province: after.client.province, distributor: after.rates.distributor });
-  return mismatch ? [`${mismatch.message} La distribuidora NO se cambió: dilo y pregunta si la cambias a ${mismatch.suggested} (set_tariff).`] : [];
+  return mismatch ? [`${mismatch.message} La distribuidora no se cambió. ¿La cambio a ${mismatch.suggested}?`] : [];
 }
 
 const editProposal: NativeHandler = (args, ctx) => {
@@ -262,7 +262,7 @@ const sizeSystem: NativeHandler = (args) => {
       data: {
         ...proposal.sizing, applied: false, ...(preview?.ok ? { coverage: coverageStatus(preview.project, opCtx) } : {}),
         next: !project.specs.autoCalculatePanels && proposal.sizing.panels.count !== proposal.sizing.panels.currentCount
-          ? `Los ${proposal.sizing.panels.currentCount} paneles están puestos a mano: aplica estas ops (edit_proposal) solo si el usuario pidió dimensionar o ajustar los paneles. Si solo pidió una cobertura, usa set_coverage sin resizePanels.`
+          ? `Los ${proposal.sizing.panels.currentCount} paneles no se recalculan solos: aplica estas ops (edit_proposal) solo si el usuario pidió dimensionar o ajustar los paneles. Si solo pidió una cobertura, usa set_coverage sin resizePanels.`
           : 'Para aplicarlo, llama a edit_proposal con estas ops.',
       },
     } satisfies ToolPayload,

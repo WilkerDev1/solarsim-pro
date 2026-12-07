@@ -574,7 +574,8 @@ export function operationsToEdits(project: ProjectSimulation, ops: readonly Prop
         if (written >= 0) edits.splice(written, 1);
         edits.push({ path: 'specs.panels', value: list });
       }
-      if (inverters.count > inverters.currentCount) warnings.push(`El inversor queda corto para ${panels.count} paneles: harían falta ${inverters.count} (hay ${inverters.currentCount}). No se cambió: dilo.`);
+      const total = (trial.project.specs.panels ?? []).reduce((sum, group, i) => sum + (i ? group.count ?? 0 : panels.count), 0);
+      if (inverters.count > inverters.currentCount) warnings.push(`El inversor queda corto para ${total} paneles: harían falta ${inverters.count} (hay ${inverters.currentCount}). El inversor no se cambió.`);
     }
   }
 

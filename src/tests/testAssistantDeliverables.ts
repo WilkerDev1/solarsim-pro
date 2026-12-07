@@ -18,7 +18,7 @@ import { proposalActionBlock, proposalCompleteness } from '../domain/proposalCom
 import { assistantOwner } from '../features/assistant/tools';
 import { executeAssistantToolset, listAssistantToolset } from '../features/agentTools/appAssistant/toolset';
 import { resetAssistantToolPorts, setAssistantToolPorts } from '../features/agentTools/appAssistant/ports';
-import { findProposalPdf, publishAccess, resetProposalPdfs } from '../features/agentTools/appAssistant/deliverables';
+import { findProposalPdf, publishAccess, resetProposalPdfs, setSharedHistorySync } from '../features/agentTools/appAssistant/deliverables';
 import { awaitPublication, publicationFor, resetPublications, setPublicationExecutor } from '../features/agentTools/appAssistant/publication';
 import { ALWAYS_CONFIRM_TOOLS } from '../features/agentTools/registry';
 import { decideAgentToolPermission } from '../features/agentTools/permissionProfile';
@@ -26,6 +26,9 @@ import { renderProposalPdfBytes } from '../components/pdf/export/exportProposalP
 import { DeliverablesCard } from '../features/assistantFeedback/DeliverablesCard';
 import { liveLinkState, toolCardFromResponse, type DeliverablesCardView } from '../features/assistantFeedback/toolCards';
 import type { AttachedPDFDocument, ProjectSimulation, UserProfile } from '../types';
+
+// El visor sintético contesta que la organización no tiene más enlaces que los de este equipo.
+setSharedHistorySync(async () => ({ errors: 0 }));
 
 const store = useSimulationStore;
 const s = () => store.getState();

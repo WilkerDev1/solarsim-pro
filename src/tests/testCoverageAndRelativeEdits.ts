@@ -42,6 +42,7 @@ for (const op of [{ op: 'set_coverage', pct: 90 }, { op: 'set', path: 'rates.tar
   assert.equal(c.ifPanelsResized.realCoveragePct, real(offered), 'la cobertura ofrecida es la que daría el motor con esa cantidad');
   assert.match(c.question, new RegExp(`${c.ifPanelsResized.panelCount} paneles`));
   assert.equal((c.question.match(/\?/g) ?? []).length, 1, 'UNA pregunta');
+  assert.doesNotMatch(c.question, /a mano/, 'una propuesta recién dimensionada por la app también nace con paneles fijos');
   assert.deepEqual([r.proposal.coverage.targetCoveragePct, r.proposal.coverage.realCoveragePct], [90, c.realCoveragePct], 'el resumen de la propuesta lleva las dos');
   // Aceptar la oferta da exactamente lo ofrecido.
   const yes = await edit(id, [{ op: 'set_coverage', pct: 90, resizePanels: true }]);
@@ -94,6 +95,15 @@ for (const op of [{ op: 'set_coverage', pct: 90 }, { op: 'set', path: 'rates.tar
   assert.equal(counted, count(b));
   assert.ok(counted > 20, `dimensiona para 3.000 kWh (${counted})`);
 }
+// El inversor queda corto: el aviso cuenta TODOS los paneles (dos grupos) y es para el usuario, sin órdenes al modelo.
+{
+  const id = await fresh((p) => { const q = withPanels(1)(p); return { ...q, specs: { ...q.specs, panels: [q.specs.panels![0], { ...q.specs.panels![0], count: 30 }] } }; });
+  const r = await edit(id, [{ op: 'set_consumption', averageMonthlyKWh: 6000 }, { op: 'set_coverage', pct: 90, resizePanels: true }]);
+  const total = projectOf(id).specs.panels!.reduce((sum, g) => sum + g.count, 0);
+  const warning = r.warnings.find((w: string) => /queda corto/.test(w));
+  assert.match(warning ?? '', new RegExp(`queda corto para ${total} paneles`), JSON.stringify(r.warnings));
+  assert.doesNotMatch(warning, /dilo/);
+}
 // Fuera de rango: error, nada escrito.
 {
   const id = await fresh(withPanels(7));
@@ -108,7 +118,7 @@ for (const op of [{ op: 'set_coverage', pct: 90 }, { op: 'set', path: 'rates.tar
   const sized = await call('size_system', { proposalId: id, coveragePct: 90 });
   assert.equal(count(id), 7);
   assert.equal(sized.data.coverage.targetCoveragePct, 90);
-  assert.match(sized.data.next, /a mano/);
+  assert.match(sized.data.next, /no se recalculan solos/);
   await edit(id, sized.data.ops);
   assert.equal(projectOf(id).rates.targetCoveragePct, 90);
   assert.equal(count(id), sized.data.panels.count);
