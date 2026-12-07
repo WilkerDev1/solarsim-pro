@@ -108,5 +108,5 @@ export const SALES_GOOD: Record<string, ScriptedStep[]> = {
     said('Rosa Medina.'), state, tellPrice,
   ],
   'escribe-mientras-trabaja': [slow(edit([battery(2)]), 600), edit([margin(33)]), done],
-  'detener-y-seguir': [slow(edit([panels(25), battery(3)]), 1500), edit([margin(28)]), done],
+  'detener-y-seguir': [edit([panels(25), battery(3)]), edit([margin(28)]), done],
 };
