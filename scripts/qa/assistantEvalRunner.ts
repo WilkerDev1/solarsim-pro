@@ -15,6 +15,7 @@ import { isConsumptionEstimated } from '../../src/domain/newProposal';
 import { engineResults } from '../../src/domain/proposalSnapshot';
 import { proposalCompleteness } from '../../src/domain/proposalCompleteness';
 import type { AssistantSession, SessionMessage } from '../../src/features/assistant/session/assistantSession';
+import { LlmError } from '../../src/services/llm/errors';
 import type { LlmClient } from '../../src/services/llm/types';
 import type { ProjectSimulation } from '../../src/types';
 import type { SolarEquipmentItem } from '../../src/types/equipment';
@@ -74,7 +75,12 @@ export interface EvalStep {
 }
 
 /** Lo que recibe un caso que conduce la conversación a mano (Stop, escribir mientras trabaja…). */
-export interface EvalDriver { session: AssistantSession; send(text: string): Promise<void> }
+export interface EvalDriver {
+  session: AssistantSession;
+  send(text: string): Promise<void>;
+  /** Retiene la próxima respuesta del modelo hasta que se detenga el turno; se resuelve cuando el modelo ya recibió la petición. */
+  holdNextResponse(): Promise<void>;
+}
 
 export interface EvalCase {
   id: string;
@@ -397,10 +403,25 @@ export function redact(text: string, secrets: readonly string[]): string {
   return secrets.filter((secret) => secret.length >= 4).reduce((out, secret) => out.split(secret).join('[clave]'), text);
 }
 
-function countingClient(client: LlmClient, counter: { n: number }): LlmClient {
+/** Pide la respuesta, pero no entrega nada hasta que se cancele: Stop llega siempre antes de aplicar, por rápido que conteste. */
+async function* heldStream(source: ReturnType<LlmClient['stream']>, signal: AbortSignal | undefined, received: () => void): ReturnType<LlmClient['stream']> {
+  const first = source[Symbol.asyncIterator]().next();
+  first.catch(() => undefined);
+  const stopped = new Promise<void>((resolve) => { if (!signal || signal.aborted) resolve(); else signal.addEventListener('abort', () => resolve(), { once: true }); });
+  received();
+  await stopped;
+  throw new LlmError('cancelled', { reason: signal?.reason });
+}
+
+function countingClient(client: LlmClient, counter: { n: number }, hold: { received?: () => void }): LlmClient {
   return {
     generate: (request, options) => { counter.n++; return client.generate(request, options); },
-    stream: (request, options) => { counter.n++; return client.stream(request, options); },
+    stream: (request, options) => {
+      counter.n++;
+      const { received } = hold;
+      hold.received = undefined;
+      return received ? heldStream(client.stream(request, options), options?.signal, received) : client.stream(request, options);
+    },
     structured: (request, options) => { counter.n++; return client.structured(request, options); },
     listModels: (options) => client.listModels(options),
   };
@@ -426,6 +447,7 @@ async function runCase(evalCase: EvalCase, model: string, options: EvalRunOption
   const base = { caseId: evalCase.id, model, prompt: evalCase.turns.join(' → '), assertion: evalCase.assertion };
   const startedAt = now();
   const counter = { n: 0 };
+  const hold: { received?: () => void } = {};
   let timedOut = false;
   let session: AssistantSession | undefined;
   const steps: EvalStep[] = [];
@@ -433,7 +455,7 @@ async function runCase(evalCase: EvalCase, model: string, options: EvalRunOption
     ...base, tools: [], steps: counter.n, durationMs: now() - startedAt, finalText: '', ...partial,
   });
   try {
-    const client = countingClient(await options.clientFor(model, evalCase.id), counter);
+    const client = countingClient(await options.clientFor(model, evalCase.id), counter, hold);
     resetEvalStore({ catalog: evalCase.setup === 'unpriced' ? unpricedCatalog() : offerCatalog(), view: evalCase.setup === 'proposal' ? 'simulator' : 'dashboard', model });
     let seedId: string | null = null;
     if (evalCase.setup === 'proposal') seedId = await seedFreshProposal();
@@ -462,7 +484,7 @@ async function runCase(evalCase: EvalCase, model: string, options: EvalRunOption
           pending: pendingTitles(),
         });
       };
-      if (evalCase.drive) await evalCase.drive({ session: live, send });
+      if (evalCase.drive) await evalCase.drive({ session: live, send, holdNextResponse: () => new Promise<void>((resolve) => { hold.received = resolve; }) });
       else for (const turn of evalCase.turns) await send(turn);
     } finally { clearTimeout(timer); }
 
