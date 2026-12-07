@@ -10,7 +10,8 @@
  * espera: un freno («ok, espera, no lo publiques»), una corrección («sí, pero…», «sí, mejor…») o un dato nuevo del propio cambio
  * («sí, por 30 días») NO confirman; el mensaje va al modelo con el cambio aún pendiente. «Sí, y ponle 1650» sí confirma: es otra
  * petición además del sí. Un «ok» o un «perfecto» seguido de una pregunta es una muletilla, no una confirmación; y una
- * afirmación que es ella misma la pregunta («¿sí?», «¿dale?») tampoco confirma.
+ * afirmación que es ella misma la pregunta («¿sí?», «¿dale?») tampoco confirma, ni la que se pone en duda después («sí, ¿o no?»,
+ * «dale, ¿seguro?»): tras un «sí» solo vale preguntar por un dato («sí, ¿cuándo vence?»).
  */
 const AFFIRMATIVE = /^(s[ií]|sip|ok|okay|okey|vale|dale|hazlo|hazla|confirmo|confirma|conf[ií]rmalo|conf[ií]rmala|apl[ií]calo|apl[ií]cala|acepto|aceptar|adelante|procede|claro|correcto|de acuerdo|perfecto)(?=$|[\s,.;:!?])/i;
 const CONDITIONAL_SI = /^si\s+(no|puedes|pudieras|quieres|hay|es|está|esta|se|tu|tú|el|la|los|las|me|te|lo|un|una|algo|acaso|fuera|tienes)\b/i;
@@ -20,8 +21,8 @@ const MAX_CLAUSE_WORDS = 6;
 // Sobre el texto sin tildes y en minúsculas (dictado o escrito deprisa: «epera», «todavia»).
 /** Frena o corrige, en cualquier sitio del mensaje. */
 const BRAKE_OR_CORRECTION = /\b(es?pera(te|me)?|aguanta(te)?|cancela\w*|rechaz\w*|olvida\w*|detente|deten(lo|la)?|todavia no|aun no|ahora no|mejor|pero|aunque|en vez|en lugar|salvo|excepto|cambia\w*|corrige\w*|deja(lo|la|los|las)?|manana)\b/;
-/** Excluye, limita o pospone: «dale, sin publicarlo», «sí, primero enséñamela», «ok, solo el PDF». */
-const LIMIT = /\b(sin (?!(ningun )?(problemas?|miedo|duda)\b)|solo|solamente|nada mas|menos|antes|primero|hasta|cuando(?![^.;\n]*\?))/;
+/** Excluye, limita, pospone o deja una alternativa abierta: «dale, sin publicarlo», «sí, primero enséñamela», «ok, solo el PDF», «sí, o la otra». */
+const LIMIT = /\b(o\b|sin (?!(ningun )?(problemas?|miedo|duda)\b)|solo|solamente|nada mas|menos|antes|primero|hasta|cuando(?![^.;\n]*\?))/;
 /** Una cláusula que empieza negando («ok, no lo publiques»), o un imperativo negativo en medio («ok pues no lo publiques»). */
 const NEGATIVE_CLAUSE = /^(y |que |pues |ya )*(no|nunca|tampoco)\b/;
 const NEGATIVE_IMPERATIVE = /\bno (lo |la |los |las |le |les |me |se )*\w+(es|as)\b/;
@@ -36,6 +37,10 @@ const QUESTION = /[?¿]|\b(cuanto|cuanta|cuantos|cuantas|cual|cuales|como|cuando
 /** La propia afirmación va como pregunta: se abre con «¿» o su primera cláusula acaba en «?». */
 const ASKED_AFFIRMATION = /^[¡\s]*¿|^[^,.;:!?\n]*\?/;
 
+/** Cada pregunta del mensaje, y la que pide un dato (no duda del «sí»). */
+const QUESTIONS = /¿[^?\n]*|[^.;!?\n]*\?/g;
+const ASKS_FOR_DATA = /\b(cuant[oa]s?|cuando|donde|por ?que|cual(es)? (es|son|seria))\b/;
+
 const plain = (text: string) => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
 export function isChatConfirmation(text: string): boolean {
@@ -48,6 +53,7 @@ export function isChatConfirmation(text: string): boolean {
   const whole = plain(message);
   if (BRAKE_OR_CORRECTION.test(whole) || NEGATIVE_IMPERATIVE.test(whole) || LIMIT.test(whole) || TERM.test(whole)) return false;
   if (FILLER.test(whole) && QUESTION.test(whole)) return false;
+  if ((whole.match(QUESTIONS) ?? []).some((question) => !ASKS_FOR_DATA.test(question))) return false;
   if (NEW_VALUE.test(plain(clause))) return false;
   const rest = plain(message.slice(clause.length)).replace(/^[\s,.;:!?¡¿]+/, '');
   if (rest.split(/[,.;:!?¡¿\n]+/).some((part) => NEGATIVE_CLAUSE.test(part.trim()))) return false;
