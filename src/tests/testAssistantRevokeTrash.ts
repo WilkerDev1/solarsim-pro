@@ -1,0 +1,187 @@
+// Revocar el enlace y mandar a la papelera desde el asistente de la app: SIEMPRE con confirmación humana (también con el modo sin
+// confirmación), con la propuesta y el enlace exactos en la tarjeta, con los permisos de siempre y sin volver a dar lo revocado.
+import assert from 'node:assert/strict';
+import { useSimulationStore } from '../store/useSimulationStore';
+import { DEFAULT_AGENT_POLICY } from '../store/slices/agentSlice';
+import { executeAssistantToolset, listAssistantToolset } from '../features/agentTools/appAssistant/toolset';
+import { executeAgentTool, listAgentTools } from '../features/agentTools/registry';
+import { assistantOwner } from '../features/assistant/tools';
+import { setRevocationExecutor, awaitRevocation } from '../features/agentTools/appAssistant/revocation';
+import { confirmsTool } from '../features/assistant/session/chatConfirmation';
+import { liveLinkState } from '../features/assistantFeedback/toolCards';
+import { ScriptedLlm } from './support/scriptedLlm';
+import { ShareProposalService } from '../services/shareProposalService';
+import { SECOND_SHARED_URL, SHARED_URL, enterSyntheticOrganization, newEvalSession, projectOf, resetEvalStore, seedFreshProposal, seedSharedLink } from '../../scripts/qa/assistantEvalHarness';
+
+// ── «Sí» a lo que no tiene vuelta: solo una afirmación limpia ─────────────────────────────────────────────────────────────
+const REVOKE = 'revoke_proposal_link', TRASH = 'move_proposal_to_trash';
+for (const text of ['sí', 'Si', 'dale', 'ok', 'confirmo', 'sí, por favor']) for (const tool of [REVOKE, TRASH]) assert.equal(confirmsTool(text, tool), true, `«${text}» confirma ${tool}`);
+for (const [text, tool] of [['sí, revócalo', REVOKE], ['dale, anula ese enlace', REVOKE], ['sí, bótala', TRASH], ['sí, mándala a la papelera', TRASH]]) assert.equal(confirmsTool(text, tool), true, `«${text}»`);
+for (const text of [
+  'dale, sin publicarlo', 'sí, pero la otra', 'sí, la de Pedro', 'ok, ¿y el PDF?', 'sí, y ponle margen 30', 'ok espera', 'dale, déjala', 'si puedes', 'sí, las dos', 'ok, cuánto cuesta', 'perfecto, ahora hazme el pdf', 'no', 'sí, ¿seguro?',
+]) for (const tool of [REVOKE, TRASH]) assert.equal(confirmsTool(text, tool), false, `«${text}» no confirma ${tool}`);
+assert.equal(confirmsTool('sí, bórrala', REVOKE), false, 'la propuesta no es el enlace');
+assert.equal(confirmsTool('sí, revócalo', TRASH), false, 'el enlace no es la propuesta');
+assert.equal(confirmsTool('sí, y ponle 1650', 'publish_proposal_link'), true, 'lo demás sigue igual');
+
+const store = useSimulationStore;
+const s = () => store.getState();
+let seq = 0;
+const call = async (name: string, args: Record<string, unknown> = {}) =>
+  await executeAssistantToolset({ name, args }, { source: 'app-assistant', owner: assistantOwner(), turnId: 't', callId: `c${++seq}` }) as any;
+const pending = () => s().pendingAgentActions.filter((a) => a.status === 'pending');
+const realFetch = globalThis.fetch;
+let deletes: string[] = [];
+/** Transporte sintético: solo contesta al DELETE del visor; el historial remoto no responde. */
+const viewer = (answer: () => Response | Promise<Response>) => {
+  deletes = [];
+  globalThis.fetch = (async (url: string, init?: RequestInit) => {
+    if (init?.method !== 'DELETE') throw new Error('sin red');
+    deletes.push(String(url));
+    return answer();
+  }) as typeof fetch;
+};
+const ok = () => Response.json({ success: true, revokedAt: new Date().toISOString() });
+const BYPASS = { ...DEFAULT_AGENT_POLICY, internal: { read: 'allow', draft: 'allow', guarded: 'allow' } } as const;
+const setup = async (role: 'ADMIN' | 'EDITOR' | 'LECTOR' = 'EDITOR', links: 0 | 1 | 2 = 1, policy: object = DEFAULT_AGENT_POLICY) => {
+  resetEvalStore();
+  setRevocationExecutor(); // el servicio real, con su `fetch` simulado
+  const id = await seedFreshProposal();
+  enterSyntheticOrganization(role);
+  store.setState({ agentPolicy: policy as never });
+  store.setState((st) => ({ projects: st.projects.map((p) => ({ ...p, client: { ...p.client, name: 'Ana Prueba' } })) }));
+  if (links) seedSharedLink(projectOf(id), links);
+  viewer(ok);
+  return id;
+};
+try {
+  // ── Revocar: pendiente, tarjeta exacta, irreversible ────────────────────────────────────────────────────────────────────
+  for (const policy of [DEFAULT_AGENT_POLICY, BYPASS]) {
+    const id = await setup('EDITOR', 1, policy);
+    const r = await call('revoke_proposal_link', { proposalId: id });
+    assert.equal(r.status, 'pending_confirmation', JSON.stringify(r.error));
+    assert.equal(deletes.length, 0, 'nada sale a la red sin confirmar');
+    const [action] = pending();
+    assert.match(action.title, /Ana Prueba/);
+    const card = JSON.stringify(action.changes);
+    assert.ok(card.includes(SHARED_URL), 'la tarjeta nombra el enlace exacto');
+    assert.match(card, /no se puede deshacer/i);
+    assert.match(r.warnings.join(' '), /no se puede deshacer/i);
+    for (const result of [r, await call('move_proposal_to_trash', { id })]) assert.match(result.data.next, /con varias, solo el botón/, 'no promete un «sí» que la app no acepta');
+    s().rejectAgentAction(pending().find((a) => a.tool === TRASH)!.id);
+    assert.equal(s().confirmAgentAction(action.id).success, true);
+    await awaitRevocation(assistantOwner(), id, 1000);
+    assert.equal(deletes.length, 1);
+    assert.ok(ShareProposalService.isShareUrlRevoked(SHARED_URL));
+    const after = await call('get_proposal_deliverables', { proposalId: id, include: ['link'] });
+    assert.equal(after.data.link.published, false, 'ya no se entrega');
+    assert.equal(JSON.stringify(after).includes(SHARED_URL), false);
+    assert.equal(s().agentActivity.find((a) => a.tool === 'revoke_proposal_link')?.undo, undefined, 'no ofrece deshacer lo que no se deshace');
+    // Una tarjeta anterior del chat tampoco sigue ofreciendo el enlace.
+    const old = liveLinkState({ published: true, shareUrl: SHARED_URL, staleSinceUpdate: false }, undefined, (url) => ShareProposalService.isShareUrlRevoked(url));
+    assert.equal(old?.published, false);
+    assert.equal((await call('revoke_proposal_link', { proposalId: id })).status, 'error', 'no queda enlace que revocar');
+  }
+  // Rechazar no revoca.
+  {
+    const id = await setup();
+    await call('revoke_proposal_link', { proposalId: id });
+    s().rejectAgentAction(pending()[0].id);
+    assert.equal(deletes.length, 0);
+    assert.equal(ShareProposalService.isShareUrlRevoked(SHARED_URL), false);
+  }
+  // Dos enlaces vigentes: no elige; con linkId, solo ese.
+  {
+    const id = await setup('EDITOR', 2);
+    const r = await call('revoke_proposal_link', { proposalId: id });
+    assert.equal(r.status, 'error');
+    assert.equal(r.error.code, 'ambiguous_link');
+    assert.equal(r.data.links.length, 2);
+    assert.equal(pending().length, 0);
+    const second = r.data.links.find((l: { shareUrl: string }) => l.shareUrl === SECOND_SHARED_URL);
+    await call('revoke_proposal_link', { proposalId: id, linkId: second.linkId });
+    s().confirmAgentAction(pending()[0].id);
+    await awaitRevocation(assistantOwner(), id, 1000);
+    assert.deepEqual([ShareProposalService.isShareUrlRevoked(SHARED_URL), ShareProposalService.isShareUrlRevoked(SECOND_SHARED_URL)], [false, true]);
+    assert.equal((await call('revoke_proposal_link', { proposalId: id, linkId: 'otro-enlace-ajeno' })).status, 'error');
+  }
+  // Sin enlace, sin permiso, sin sesión: el motivo, y nada por confirmar.
+  {
+    let id = await setup('EDITOR', 0);
+    assert.match((await call('revoke_proposal_link', { proposalId: id })).error.message, /no tiene .*enlace/i);
+    id = await setup('LECTOR');
+    const denied = await call('revoke_proposal_link', { proposalId: id });
+    assert.equal(denied.status, 'error');
+    assert.match(denied.error.message, /lectura|permiso|solo puede consultar/i);
+    assert.equal(pending().length, 0);
+    resetEvalStore();
+    id = await seedFreshProposal();
+    assert.equal((await call('revoke_proposal_link', { proposalId: id })).status, 'error');
+  }
+  // El rol cambia antes de confirmar: se rechaza al confirmar.
+  {
+    const id = await setup();
+    await call('revoke_proposal_link', { proposalId: id });
+    store.setState((st) => ({ syncSettings: { ...st.syncSettings, currentUser: { ...st.syncSettings.currentUser!, role: 'LECTOR' } } }));
+    assert.equal(s().confirmAgentAction(pending()[0].id).success, false);
+    assert.equal(deletes.length, 0);
+  }
+  // El visor falla: el enlace sigue vivo y se dice; nunca se da por revocado.
+  {
+    const id = await setup();
+    viewer(() => Response.json({ success: false, error: 'Servicio no disponible' }, { status: 503 }));
+    await call('revoke_proposal_link', { proposalId: id });
+    s().confirmAgentAction(pending()[0].id);
+    const state = await awaitRevocation(assistantOwner(), id, 5000);
+    assert.equal(state?.status, 'failed');
+    const after = await call('get_proposal_deliverables', { proposalId: id, include: ['link'] });
+    assert.equal(after.data.link.published, true);
+    assert.match(after.warnings.join(' '), /no se pudo revocar/i);
+  }
+  // ── Papelera ───────────────────────────────────────────────────────────────────────────────────────────────────────────
+  for (const policy of [DEFAULT_AGENT_POLICY, BYPASS]) {
+    const id = await setup('EDITOR', 0, policy);
+    const r = await call('move_proposal_to_trash', { id });
+    assert.equal(r.status, 'pending_confirmation');
+    assert.ok(!projectOf(id).isDeleted);
+    const [action] = pending();
+    assert.match(`${action.title} ${JSON.stringify(action.changes)}`, /Ana Prueba/);
+    assert.ok(JSON.stringify(action.changes).includes(projectOf(id).client.projectId!), 'y su código');
+    assert.match(JSON.stringify(action.changes), /30 días/);
+    assert.match(r.warnings.join(' '), /30 días/);
+    assert.equal(s().confirmAgentAction(action.id).success, true);
+    assert.equal(projectOf(id).isDeleted, true);
+  }
+  // Con un enlace vigente, avisa: la papelera no lo revoca.
+  {
+    const id = await setup();
+    assert.match((await call('move_proposal_to_trash', { id })).warnings.join(' '), /enlace/i);
+    const reader = await setup('LECTOR');
+    const denied = await call('move_proposal_to_trash', { id: reader });
+    assert.equal(denied.status, 'error');
+    assert.match(denied.error.message, /lectura|permiso|solo puede consultar/i);
+    assert.equal(pending().length, 0);
+  }
+  // Sesión real: «sí» manda la única pendiente; con dos a la vez no confirma ninguna (cada una, con su botón).
+  for (const [names, deleted] of [[[TRASH], true], [[REVOKE, TRASH], false]] as const) {
+    const id = await setup();
+    const llm = new ScriptedLlm([
+      { functionCalls: names.map((name, i) => ({ id: `x${i}`, name, args: name === TRASH ? { id } : { proposalId: id } })) }, { text: 'Confirma.' }, { text: 'Listo.' },
+    ]);
+    const session = newEvalSession(llm);
+    await session.send('bota esta propuesta');
+    assert.equal(pending().length, names.length);
+    await session.send('sí');
+    assert.equal(!!projectOf(id).isDeleted, deleted);
+    assert.equal(deletes.length, 0);
+  }
+  // ── El contrato externo no cambia ──────────────────────────────────────────────────────────────────────────────────────
+  {
+    const id = await setup('EDITOR', 0, { ...DEFAULT_AGENT_POLICY, external: { read: 'allow', draft: 'allow', guarded: 'allow' } });
+    const external = await executeAgentTool({ name: 'move_proposal_to_trash', args: { id } }, { source: 'mcp', owner: assistantOwner() });
+    assert.equal(external.status, 'applied', 'un agente externo en modo sin confirmación sigue igual');
+    assert.equal(listAgentTools('mcp').some((t) => t.name === 'revoke_proposal_link'), false);
+    for (const name of ['revoke_proposal_link', 'move_proposal_to_trash']) assert.ok(listAssistantToolset().some((t) => t.name === name));
+  }
+} finally { globalThis.fetch = realFetch; }
+console.log('revocar y papelera desde el asistente: OK');

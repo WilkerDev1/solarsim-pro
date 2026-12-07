@@ -16,7 +16,7 @@ const PRICING_OPERATIONS = new Set<ProposalOperation['op']>([
 export function operationsTouchPricing(ops: unknown): boolean {
   if (!Array.isArray(ops)) return false;
   return ops.some((op: ProposalOperation) => {
-    if (PRICING_OPERATIONS.has(op?.op)) return true;
+    if (PRICING_OPERATIONS.has(op?.op) || (op?.op === 'adjust' && op.what === 'margin')) return true;
     if (op?.op !== 'set' || typeof op.path !== 'string') return false;
     const [section, field] = parseFieldPath(op.path) ?? [];
     return typeof section === 'string' && typeof field === 'string' && touchesPricingEdits([{ section, field }]);

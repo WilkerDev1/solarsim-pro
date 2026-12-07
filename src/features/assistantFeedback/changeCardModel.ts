@@ -165,7 +165,7 @@ export type ResultsView =
 const METRICS: readonly { key: CardMetric; label: string; format: (value: number) => string }[] = [
   { key: 'systemCapacityKWp', label: 'Potencia del sistema', format: (v) => `${plain(v)} kWp` },
   { key: 'annualProductionKWh', label: 'Producción anual', format: (v) => `${plain(v)} kWh` },
-  { key: 'energyCoveragePct', label: 'Cobertura de energía', format: (v) => `${plain(v)} %` },
+  { key: 'energyCoveragePct', label: 'Cobertura real', format: (v) => `${plain(v)} %` },
   { key: 'contractPriceUSD', label: 'Precio de contrato', format: (v) => `$${fixed(v, 2)}` },
   { key: 'netInvestmentUSD', label: 'Inversión neta', format: (v) => `$${fixed(v, 2)}` },
   { key: 'year1SavingsUSD', label: 'Ahorro del año 1', format: (v) => `$${fixed(v, 2)}` },

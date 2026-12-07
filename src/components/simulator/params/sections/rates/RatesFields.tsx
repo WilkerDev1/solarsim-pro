@@ -9,6 +9,7 @@ import {
   generatorCostNotice, NO_COMPARISON_NOTE, SUPPLY_ALTERNATIVE_LABELS, SUPPLY_ALTERNATIVES, isSupplyAlternative,
   resolveSavingsBasis, storedSupplyAlternative,
 } from '../../../../../../shared/offGridSupply';
+import { distributorMismatch } from '../../../../../domain/provinceDistributors';
 import { AlertTriangle } from 'lucide-react';
 import { SelfConsumptionPanel } from './SelfConsumptionPanel';
 import { NetMeteringFields } from './NetMeteringFields';
@@ -39,7 +40,24 @@ export interface RatesFieldsProps {
   updateRatesAndSpecs?: (rates: Partial<UtilityRates>, specs?: Partial<SystemSpecs> | null) => void;
   /** Función de este equipo `netMeteringRegimeSelector` (visible por defecto). */
   showRegimeSelector?: boolean;
+  /** Cobertura que calcula el motor; sin ella (propuesta incompleta) solo se ve el objetivo. */
+  realCoveragePct?: number;
 }
+
+const COVERAGE_TIP = 'El objetivo sirve para dimensionar. La real es producción / consumo con los paneles que hay: como son enteros y se pueden poner a mano, casi nunca coinciden.';
+
+/** La distribuidora guardada no da servicio en la provincia: se dice y se ofrece el cambio; nunca se cambia sola. */
+export const DistributorMismatchNotice = ({ province, distributor, onChange }: { province?: string; distributor: string; onChange: (distributor: UtilityDistributor) => void }) => {
+  const mismatch = distributorMismatch({ province, distributor });
+  if (!mismatch) return null;
+  return (
+    <p role="note" data-distributor-mismatch="" className="m-0 flex flex-wrap items-center gap-x-1.5 text-xs text-pd-muted">
+      <span>{`${distributor} no sirve en esta provincia`}</span>
+      <InfoTip text={mismatch.message} />
+      <button type="button" onClick={() => onChange(mismatch.suggested)} className="cursor-pointer border-0 bg-transparent p-0 text-xs font-semibold text-pd-strong underline underline-offset-2">{`Cambiar a ${mismatch.suggested}`}</button>
+    </p>
+  );
+};
 
 const DISTRIBUTORS = ['EDEESTE', 'EDESUR', 'EDENORTE', 'CEPM'].map(value => ({ value, label: value }));
 const CONNECTION_OPTIONS: { value: GridConnectionMode; label: string }[] = [
@@ -57,7 +75,7 @@ const parseOptionalNumber = (raw: string): number | undefined => {
   return raw.trim() === '' || !Number.isFinite(value) ? undefined : value;
 };
 
-export const RatesFields: React.FC<RatesFieldsProps> = ({ project, tariffMatrix, projectionEnabled, updateRates, updateSpecs, updateRatesAndSpecs, showRegimeSelector = true }) => {
+export const RatesFields: React.FC<RatesFieldsProps> = ({ project, tariffMatrix, projectionEnabled, updateRates, updateSpecs, updateRatesAndSpecs, showRegimeSelector = true, realCoveragePct }) => {
   // Un solo origen: `projectionEnabled` (modo `self_consumption`) decide también con qué modo se estima la factura.
   const calculationMode: EnergyCalculationMode = projectionEnabled ? 'self_consumption' : 'legacy';
   const { rates } = project;
@@ -114,6 +132,7 @@ export const RatesFields: React.FC<RatesFieldsProps> = ({ project, tariffMatrix,
           onChange={value => apply(planDistributorChange(context, value as UtilityDistributor))}
         />
       </ParamRow>
+      <DistributorMismatchNotice province={project.client?.province} distributor={distributor} onChange={value => apply(planDistributorChange(context, value))} />
       <ParamRow label="Tarifa" htmlFor="pd-rates-tariff">
         <SelectField
           id="pd-rates-tariff"
@@ -156,6 +175,12 @@ export const RatesFields: React.FC<RatesFieldsProps> = ({ project, tariffMatrix,
           onChange={value => updateRates({ targetCoveragePct: parseNumber(value) })}
         />
       </ParamRow>
+      {realCoveragePct !== undefined && (
+        <p role="note" data-real-coverage="" className="m-0 -mt-1 flex items-center justify-end gap-1 text-xs text-pd-muted">
+          <span className="tabular-nums">{`Real: ${realCoveragePct.toFixed(1)} %`}</span>
+          <InfoTip text={COVERAGE_TIP} label="Cobertura objetivo y real" />
+        </p>
+      )}
       <ParamRow label="Conexión a la red" htmlFor="pd-rates-connection">
         <SelectField
           id="pd-rates-connection"

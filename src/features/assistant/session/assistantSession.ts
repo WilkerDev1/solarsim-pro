@@ -27,7 +27,7 @@
 import { useSimulationStore } from '../../../store/useSimulationStore';
 import { DEFAULT_GEMINI_MODEL, FALLBACK_GEMINI_MODEL } from '../../../services/llm/models';
 import { assistantTurnContext } from '../../../../shared/agentTools/rules';
-import { isChatConfirmation } from './chatConfirmation';
+import { confirmsTool, isDestructiveTool } from './chatConfirmation';
 import type { LlmClient, LlmContent, LlmPart, LlmToolDeclaration } from '../../../services/llm/types';
 import { listAssistantToolset, executeAssistantToolset, type AssistantToolResponse } from '../../agentTools/appAssistant/toolset';
 import { appAssistantToolDefinitions } from '../../agentTools/appAssistant/definitions';
@@ -670,14 +670,17 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
   }
 
   /** Confirma los cambios aún pendientes de la ÚLTIMA respuesta del asistente; devuelve los títulos de los aplicados. */
-  function confirmLatestPending(): string[] {
+  function confirmLatestPending(text: string): string[] {
     const last = [...state.messages].reverse().find((m): m is SessionAssistantMessage => m.role === 'assistant');
+    const waiting = (last?.turn.pendingConfirmations ?? []).flatMap((pending) => {
+      const action = last?.resolutions?.[pending.actionId] ? undefined : store().pendingAgentActions.find((a) => a.id === pending.actionId);
+      return action && action.status === 'pending' && Date.parse(action.expiresAt) >= Date.now() ? [action] : [];
+    });
     const applied: string[] = [];
-    for (const pending of last?.turn.pendingConfirmations ?? []) {
-      if (last?.resolutions?.[pending.actionId]) continue;
-      const action = store().pendingAgentActions.find((a) => a.id === pending.actionId);
-      if (!action || action.status !== 'pending' || Date.parse(action.expiresAt) < Date.now()) continue;
-      if (session.confirmPending(pending.actionId).success) applied.push(action.title);
+    for (const action of waiting) {
+      // Revocar o mandar a la papelera: un «sí» inequívoco y solo si no espera nada más (con varias, el botón de cada tarjeta).
+      if (!confirmsTool(text, action.tool) || (isDestructiveTool(action.tool) && waiting.length > 1)) continue;
+      if (session.confirmPending(action.id).success) applied.push(action.title);
     }
     return applied;
   }
@@ -711,7 +714,7 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
       let next: QueuedMessage = { text, files: [...state.files] };
       let fromQueue = false;
       // Un «sí» a lo que espera confirmación en la última respuesta equivale a pulsar «Confirmar» (lo decide el texto del usuario).
-      let confirmed = isChatConfirmation(text) ? confirmLatestPending() : [];
+      let confirmed = confirmLatestPending(text);
       // Solo el borrador del compositor recuerda si salió de una nota de voz (un texto pasado a mano, no).
       let voice = input === undefined && state.voiceDraft;
       for (;;) {

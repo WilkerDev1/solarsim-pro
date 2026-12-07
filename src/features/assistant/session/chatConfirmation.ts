@@ -48,3 +48,24 @@ export function isChatConfirmation(text: string): boolean {
   if (rest.split(/[,.;:!?¡¿\n]+/).some((part) => NEGATIVE_CLAUSE.test(part.trim()))) return false;
   return !NEW_VALUE.test(rest) || ANOTHER_REQUEST.test(rest);
 }
+
+/**
+ * Revocar un enlace y mandar a la papelera piden un «sí» inequívoco: todo el mensaje tiene que ser la afirmación y, como mucho, la
+ * propia acción («sí, revócalo», «dale, bótala»). Cualquier otra palabra (otra petición, otro nombre, la otra acción) no confirma:
+ * el cambio sigue esperando y el mensaje va al modelo. Es una lista de lo que SÍ vale, no de lo que frena.
+ */
+const PLAIN_YES = 'si sip ok okay okey vale dale hazlo hazla confirmo confirma confirmalo confirmala aplicalo acepto aceptar adelante procede claro correcto de acuerdo perfecto seguro segura estoy que ya pues por favor gracias';
+const DESTRUCTIVE_WORDS: Readonly<Record<string, string>> = {
+  revoke_proposal_link: 'revoca revocar revocalo anula anular anulalo quita quitalo elimina eliminalo borra borralo desactiva desactivalo el ese este enlace link',
+  move_proposal_to_trash: 'borra borrar borrala elimina eliminar eliminala bota botar botala tira tirala manda mandala envia enviala a la esa esta propuesta papelera',
+};
+export const isDestructiveTool = (tool: string): boolean => Object.hasOwn(DESTRUCTIVE_WORDS, tool);
+
+/** ¿Este mensaje confirma una acción pendiente de esta herramienta? */
+export function confirmsTool(text: string, tool: string): boolean {
+  if (!isChatConfirmation(text)) return false;
+  if (!isDestructiveTool(tool)) return true;
+  if (/[?¿]/.test(text)) return false;
+  const allowed = new Set(`${PLAIN_YES} ${DESTRUCTIVE_WORDS[tool]}`.split(' '));
+  return plain(text).split(/[^a-z0-9ñ]+/).filter(Boolean).every((word) => allowed.has(word));
+}

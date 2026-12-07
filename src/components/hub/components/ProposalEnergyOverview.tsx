@@ -33,7 +33,7 @@ export function ProposalEnergyOverview({
           <dd>{number(summary.annualConsumptionKWh)} kWh/año</dd>
         </div>
         <div>
-          <dt>Cobertura energética</dt>
+          <dt>Cobertura real</dt>
           <dd>{summary.energyCoveragePct.toFixed(1)}%</dd>
         </div>
       </dl>

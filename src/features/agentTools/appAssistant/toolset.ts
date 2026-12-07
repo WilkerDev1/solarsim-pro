@@ -83,7 +83,7 @@ export function listAssistantToolset(): AgentToolDefinition[] {
 }
 
 /** Herramientas compartidas cuyo `id` es el de una propuesta. */
-const PROPOSAL_BY_ID = new Set(['set_proposal_status', 'set_commercial_status', 'duplicate_proposal', 'get_project', 'get_simulation']);
+const PROPOSAL_BY_ID = new Set(['set_proposal_status', 'set_commercial_status', 'duplicate_proposal', 'move_proposal_to_trash', 'get_project', 'get_simulation']);
 function proposalOf(name: string, args: Record<string, unknown>) {
   const id = typeof args.proposalId === 'string' ? args.proposalId : PROPOSAL_BY_ID.has(name) && typeof args.id === 'string' ? args.id : undefined;
   return id ? visibleAssistantProjects().find((p) => p.id === id) : undefined;
@@ -99,7 +99,7 @@ function response(tool: string, status: AssistantToolResponse['status'], payload
     changes: payload?.changes ?? [],
     results: payload?.results ?? { before: null, after: null },
     warnings: payload?.warnings ?? [],
-    proposal: project ? proposalStateSummary(project, { open: project.id === s.activeProjectId }) : null,
+    proposal: project ? proposalStateSummary(project, { open: project.id === s.activeProjectId, mode: energyCalculationMode(effectiveFeatureSettings(s)) }) : null,
     ...(payload?.data !== undefined ? { data: payload.data } : {}),
     ...(payload?.error ? { error: payload.error } : {}),
     ...extra,
@@ -132,7 +132,7 @@ async function runOwn(handler: NativeHandler, definition: AgentToolDefinition, a
     return result;
   };
   const outcome: AgentToolOutcome = await runNativeTool(capture, effective, args, ctx, { scope });
-  const proposalId = typeof args.proposalId === 'string' ? args.proposalId : undefined;
+  const proposalId = typeof args.proposalId === 'string' ? args.proposalId : PROPOSAL_BY_ID.has(name) && typeof args.id === 'string' ? args.id : undefined;
   switch (outcome.status) {
     case 'error': return response(name, 'error', preview?.error ? preview : undefined, { error: { code: outcome.code, message: outcome.message }, ...(proposalId ? { proposalId } : {}) });
     case 'ok': return response(name, preview?.error ? 'error' : 'ok', outcome.data as ToolPayload, { cards: outcome.cards });

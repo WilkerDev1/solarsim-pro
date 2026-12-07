@@ -8,6 +8,7 @@
  * - sin datos, 1.000 kWh/mes los doce meses, marcados como ESTIMADOS (`consumptionEstimate`, ver `isConsumptionEstimated`);
  * - factor de venta = «Margen bruto objetivo» de Ajustes (`automatedSaleMarginMultiplier`), cuyo valor de fábrica es 40 % (1,40);
  * - mano de obra 170 USD/kWp (la constante compartida de ADR 0003);
+ * - la distribuidora pedida; si no, la de Ajustes si sirve en la provincia, o la principal de esta (`provinceDistributors.ts`);
  * - la tarifa de referencia de la distribuidora elegida aplicada a ese consumo, con su fila;
  * - nada del caso de referencia: ni coordenadas, ni datos del cliente, ni equipos ni baterías heredados.
  * Equipos: los elige `chooseCatalogEquipment` (oferta preferida → la más barata en stock → precio genérico señalado → sin
@@ -32,6 +33,7 @@ import { automatedSaleMarginMultiplier } from '../utils/saleMargin';
 import { SIZING_ASSUMPTIONS, chooseCatalogEquipment, recommendBatteryCount, recommendInverterCount, recommendPanelCount } from './sizing';
 import { DEFAULT_CATALOG_PANEL, groupSelectPatch, type GenericPriceLookup } from './rules/equipmentRules';
 import { pricePerKWpFromWatt } from './rules/pricingRules';
+import { distributorAssumption, resolveDistributor } from './provinceDistributors';
 
 /** Valores con que nace una propuesta nueva sin datos (decisión del dueño, ADR 0009). */
 export const NEW_PROPOSAL_DEFAULTS = {
@@ -85,6 +87,8 @@ export interface NewProposalInput {
   client?: { name?: string; company?: string; province?: string; distributor?: UtilityDistributor; tariffCode?: string; address?: string };
   /** Doce consumos mensuales conocidos; sin ellos, el consumo estimado de fábrica. */
   monthlyConsumption?: readonly number[];
+  /** Cobertura objetivo pedida (%): con ella se dimensionan los paneles. Sin ella, la de Ajustes. */
+  targetCoveragePct?: number;
 }
 
 /** Identidad, autoría y estado de sincronización de una propuesta que nace (también la copia de un duplicado). */
@@ -121,6 +125,15 @@ export function typicalTariffCode(distributor: UtilityDistributor, defaults: Pic
   const from = (defaults.defaultDistributor || 'EDEESTE') as UtilityDistributor;
   const code = defaults.defaultTariffCode || 'BTS2';
   return from === distributor ? code : mapTariffCodeOnDistributorChange(from, distributor, code);
+}
+
+/**
+ * Distribuidora y tarifa con que nace una propuesta: la pedida (o la de la factura) → la de Ajustes si sirve en la provincia
+ * indicada → la principal de esa provincia. `assumption`: qué se asumió donde sirven varias. La usa también «Nueva simulación».
+ */
+export function newProposalUtility(defaults: Pick<DefaultSimulationSettings, 'defaultDistributor' | 'defaultTariffCode'>, province?: string, requested?: UtilityDistributor) {
+  const resolution = resolveDistributor({ requested, province, settings: defaults.defaultDistributor as UtilityDistributor | undefined });
+  return { distributor: resolution.distributor, tariffCode: typicalTariffCode(resolution.distributor, defaults), assumption: province ? distributorAssumption(province, resolution) : null };
 }
 
 /**
@@ -164,8 +177,9 @@ export function createNewProposal(input: NewProposalInput): ProjectSimulation {
   const defs = input.defaults;
   const assumptions = assumptionFields(undefined, defs);
   const province = input.client?.province || defs.defaultProvince || 'Santo Domingo / Distrito Nacional';
-  const distributor = (input.client?.distributor || defs.defaultDistributor || 'EDEESTE') as UtilityDistributor;
-  const tariffCode = input.client?.tariffCode || typicalTariffCode(distributor, defs);
+  const { distributor, tariffCode: typicalTariff } = newProposalUtility(defs, input.client?.province, input.client?.distributor);
+  const tariffCode = input.client?.tariffCode || typicalTariff;
+  const targetCoveragePct = input.targetCoveragePct ?? assumptions.rates.targetCoveragePct;
   const company = input.client?.company || '';
   const name = input.client?.name || NEW_PROPOSAL_DEFAULTS.name;
   const estimated = !validMonths(input.monthlyConsumption);
@@ -211,7 +225,7 @@ export function createNewProposal(input: NewProposalInput): ProjectSimulation {
   // ── Dimensionado (supuestos en sizing.ts) ──
   const panel = readEquipment(specs).panels[0];
   const panelCount = recommendPanelCount({
-    province, monthlyConsumption, panelPowerW: panel.powerW, coveragePct: resolveAssumption('targetCoveragePct', assumptions.rates.targetCoveragePct),
+    province, monthlyConsumption, panelPowerW: panel.powerW, coveragePct: resolveAssumption('targetCoveragePct', targetCoveragePct),
     lossesPct: resolveSystemLossesPct(specs), basis: SIZING_ASSUMPTIONS.newProposalBasis,
   }).count;
   specs = editEquipment(specs, 'panel', { type: 'update', index: 0, patch: { count: panelCount } });
@@ -236,7 +250,7 @@ export function createNewProposal(input: NewProposalInput): ProjectSimulation {
     rates: {
       distributor, tariffCode,
       currency: defs.currency || 'USD',
-      targetCoveragePct: assumptions.rates.targetCoveragePct,
+      targetCoveragePct,
       isZeroExport: defs.defaultZeroExport || false,
       gridExportFeePct: assumptions.rates.gridExportFeePct,
       usdExchangeRate: assumptions.rates.usdExchangeRate,

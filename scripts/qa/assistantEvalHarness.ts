@@ -21,6 +21,7 @@ import type { LlmClient } from '../../src/services/llm/types';
 import type { AppView } from '../../src/store/types';
 import { setAssistantToolPorts } from '../../src/features/agentTools/appAssistant/ports';
 import { resetPublications, setPublicationExecutor } from '../../src/features/agentTools/appAssistant/publication';
+import { resetRevocations, setRevocationExecutor } from '../../src/features/agentTools/appAssistant/revocation';
 import { featureScope } from '../../shared/applicationFeatures';
 import type { ProjectSimulation, UserProfile } from '../../src/types';
 
@@ -65,6 +66,7 @@ let publications = 0;
 export const evalPublications = (): number => publications;
 export const publishedUrl = (proposalId: string): string => `https://visor.example.test/p/pub-${proposalId.slice(-6)}`;
 export const SHARED_URL = 'https://visor.example.test/p/qa-enlace-vigente';
+export const SECOND_SHARED_URL = 'https://visor.example.test/p/qa-enlace-segundo';
 const sharedKeys: Record<string, true> = {};
 
 /** Entra en una organización sintética con `role`: las propuestas y el catálogo que ya están pasan a ser de ella. Sin red. */
@@ -81,15 +83,15 @@ export function enterSyntheticOrganization(role: UserProfile['role']): void {
   });
 }
 
-/** Deja un enlace vigente del visor para la propuesta (la cuenta sintética ya debe estar dentro). */
-export function seedSharedLink(project: ProjectSimulation): void {
+/** Deja uno o dos enlaces vigentes del visor para la propuesta (la cuenta sintética ya debe estar dentro). */
+export function seedSharedLink(project: ProjectSimulation, count: 1 | 2 = 1): void {
   const key = ShareProposalService.getHistoryScopeKey();
   assert.ok(key, 'un enlace compartido necesita la organización sintética');
-  localStorage.setItem(key, JSON.stringify([{
-    serverUrl: EVAL_SERVER, organizationId: EVAL_ORG, id: 'qa-enlace-vigente', projectId: project.id, projectCode: project.client.projectId ?? '', quoteNumber: '',
-    clientName: project.client.name, systemKWp: 8, shareUrl: SHARED_URL, createdAt: new Date(Date.now() + 1000).toISOString(),
-    expiresAt: new Date(Date.now() + 10 * 864e5).toISOString(), validityDays: 15, workerUrl: 'https://visor.example.test',
-  }]));
+  localStorage.setItem(key, JSON.stringify([SHARED_URL, SECOND_SHARED_URL].slice(0, count).map((shareUrl, i) => ({
+    serverUrl: EVAL_SERVER, organizationId: EVAL_ORG, id: shareUrl.split('/').at(-1), projectId: project.id, projectCode: project.client.projectId ?? '', quoteNumber: '',
+    clientName: project.client.name, systemKWp: 8, shareUrl, createdAt: new Date(Date.now() + 1000 - i * 864e5).toISOString(),
+    expiresAt: new Date(Date.now() + (10 + i * 10) * 864e5).toISOString(), validityDays: i ? 30 : 15, workerUrl: 'https://visor.example.test',
+  }))));
   sharedKeys[key] = true;
 }
 
@@ -99,9 +101,18 @@ export function resetEvalStore(options: EvalStoreOptions = {}): void {
   // Enlaces compartidos y publicaciones de un caso anterior (el almacenamiento es el de memoria del entorno).
   for (const key of Object.keys(sharedKeys)) { try { localStorage.removeItem(key); } catch { /* sin almacenamiento */ } delete sharedKeys[key]; }
   resetPublications();
+  resetRevocations();
   setPublicationExecutor(async (project) => {
     publications++;
     return { success: true, id: 'qa-publicado', shareUrl: publishedUrl(project.id), expiresAt: new Date(Date.now() + 15 * 864e5).toISOString() };
+  });
+  // Revocar sin red: el visor sintético lo confirma y el historial local queda como lo deja `revokeSharedLink`.
+  setRevocationExecutor(async (linkId) => {
+    const key = ShareProposalService.getHistoryScopeKey();
+    const records = JSON.parse((key && localStorage.getItem(key)) || '[]') as { id: string; revokedAt?: string }[];
+    if (!key || !records.some((r) => r.id === linkId)) return { success: false, error: 'El visor no conoce ese enlace.' };
+    localStorage.setItem(key, JSON.stringify(records.map((r) => (r.id === linkId ? { ...r, revokedAt: new Date().toISOString() } : r))));
+    return { success: true };
   });
   store.setState({
     appAssistantEnabled: true, workspaceScope: 'local', projects: options.projects ?? [], activeProjectId: '', activeView: options.view ?? 'dashboard',
