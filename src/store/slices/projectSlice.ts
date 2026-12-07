@@ -9,7 +9,7 @@ import { energyCalculationMode } from '../../../shared/applicationFeatures';
 import { effectiveFeatureSettings } from '../../features/application/featurePolicy';
 import { SimulationSlice, ProjectSlice, SimulationStore, type CommitProjectEditsResult } from '../types';
 import { applyProjectEdits, editBatchFingerprint } from '../../domain/projectEditTransaction';
-import { createNewProposal, newProposalIdentity } from '../../domain/newProposal';
+import { createNewProposal, keepConsumptionEstimate, newProposalIdentity } from '../../domain/newProposal';
 import { effectiveGenericPrice, priceFeatureActive } from './equipmentPriceSlice';
 import { ProjectSimulation } from '../../types';
 import { BENCHMARK_PROJECT } from '../../engine/referenceCase';
@@ -216,7 +216,8 @@ export const createProjectSlice: SimulationSlice<ProjectSlice> = (set, get) => {
     if (!result.ok) return result;
     if (result.changes.length === 0) return rememberCommit(key, fingerprint, { ...result, project: before, written: false, undoRecorded: false });
     const active = projectId === state.activeProjectId;
-    const after: ProjectSimulation = { ...result.project, ...projectMutationMetadata(before, state.syncSettings), updatedAt: new Date().toISOString() };
+    const edited = options.consumptionStillEstimated ? keepConsumptionEstimate(before, result.project) : result.project;
+    const after: ProjectSimulation = { ...edited, ...projectMutationMetadata(before, state.syncSettings), updatedAt: new Date().toISOString() };
     // Una escritura: la propuesta y su paso de deshacer (rutas de la transacción, derivadas incluidas) en el mismo `set`.
     set((current) => ({
       projects: current.projects.map((p) => (p.id === projectId ? after : p)),

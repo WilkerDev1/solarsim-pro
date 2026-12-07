@@ -21,6 +21,7 @@ import { isServerBlocked } from '../../../services/clientVersionGate';
 import { cloudAccess, restrictionText } from '../../session/cloudAccess';
 import type { ProjectSimulation } from '../../../types';
 import { findVisibleProject, proposalCard, requireEditableProject, store, type NativeHandler } from '../nativeTools';
+import { assistantOwner } from '../../assistant/tools';
 import { assistantToolPorts, type RenderedProposalPdf } from './ports';
 import { awaitRevocation, liveLinks, startRevocation, type LiveLink } from './revocation';
 import { PROPOSAL_TOOL_HANDLERS } from '../proposalTools';
@@ -253,13 +254,15 @@ const revokeProposalLink: NativeHandler = async (args, ctx) => {
       changes: [{ label: 'Propuesta', value: [name, project.client.projectId].filter(Boolean).join(' · ') }, { label: 'Enlace', value: describeLink(link) }, { label: 'Atención', value: 'No se puede deshacer' }],
       execute() {
         // La confirmación puede llegar minutos después: propuesta, sesión, rol, conexión y el propio enlace, otra vez.
-        const current = findVisibleProject(project.id);
+        // Mandarla antes a la papelera no impide revocar: su enlace sigue abierto.
+        const current = store().projects.find((p) => p.id === project.id);
+        if (!current || ctx.owner !== assistantOwner()) throw new Error('Propuesta no disponible en este espacio.');
         const now = publishAccess(REVOKE_ACTION);
         if (!now.ok) throw new Error(now.reason);
         if (!liveLinks(ctx.owner, current.id).some((l) => l.linkId === link.linkId)) throw new Error('Ese enlace ya no está vigente.');
-        startRevocation(ctx.owner, current.id, link);
+        const settled = startRevocation(ctx.owner, current.id, link);
         return {
-          targetId: current.id,
+          targetId: current.id, settled,
           data: { ...base, data: { revocation: 'en curso', next: 'Compruébalo con get_proposal_deliverables (include: ["link"]) antes de darlo por revocado. No vuelvas a dar ese enlace.' } },
           cards: [proposalCard(current)],
           activity: ctx.turnId ? { turnId: ctx.turnId } : undefined,

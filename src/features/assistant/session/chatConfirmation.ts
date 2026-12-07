@@ -64,12 +64,15 @@ const DESTRUCTIVE_WORDS: Readonly<Record<string, string>> = {
   revoke_proposal_link: 'revoca revocar revocalo anula anular anulalo quita quitalo elimina eliminalo borra borralo desactiva desactivalo el ese este enlace link',
   move_proposal_to_trash: 'borra borrar borrala elimina eliminar eliminala bota botar botala tira tirala manda mandala envia enviala a la esa esta propuesta papelera',
 };
+/** Pedir que se quite la propuesta o el enlace no confirma otra cosa: «sí, bótala» nunca publica. */
+const ASKS_TO_DISCARD = /\b(bota|tirala|revoca|anula|papelera)/;
+const ASKS_TO_REMOVE = /\b(borra|elimina|quita|desactiva)/;
 export const isDestructiveTool = (tool: string): boolean => Object.hasOwn(DESTRUCTIVE_WORDS, tool);
 
 /** ¿Este mensaje confirma una acción pendiente de esta herramienta? */
 export function confirmsTool(text: string, tool: string): boolean {
   if (!isChatConfirmation(text)) return false;
-  if (!isDestructiveTool(tool)) return true;
+  if (!isDestructiveTool(tool)) return !ASKS_TO_DISCARD.test(plain(text)) && !(tool === 'publish_proposal_link' && ASKS_TO_REMOVE.test(plain(text)));
   if (/[?¿]/.test(text)) return false;
   const allowed = new Set(`${PLAIN_YES} ${DESTRUCTIVE_WORDS[tool]}`.split(' '));
   return plain(text).split(/[^a-z0-9ñ]+/).filter(Boolean).every((word) => allowed.has(word));

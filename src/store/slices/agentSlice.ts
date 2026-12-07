@@ -102,12 +102,16 @@ export interface PendingAgentAction {
   status: PendingAgentActionStatus;
   error?: string;
   activityId?: string;
+  /** Aplicada, pero su efecto sigue en la red (revocar un enlace): aún no se puede dar por hecha. */
+  running?: boolean;
 }
 
 export interface AgentActionResult {
   success: boolean;
   error?: string;
   activityId?: string;
+  /** Ver `NativeExecution.settled`. */
+  settled?: Promise<string | undefined>;
 }
 
 /** Apply/undo live in features/agentTools (they need the planners); the store only delegates to them. */
@@ -167,7 +171,12 @@ export const createAgentSlice: SimulationSlice<AgentSlice> = (set, get) => {
       }
       if (!runtime) return { success: false, error: 'Agentes no disponibles.' };
       const result = runtime.apply(action);
-      patchPending(id, result.success ? { status: 'applied', activityId: result.activityId } : { status: 'failed', error: result.error });
+      patchPending(id, result.success ? { status: 'applied', activityId: result.activityId, ...(result.settled ? { running: true } : {}) } : { status: 'failed', error: result.error });
+      void result.settled?.then((error) => {
+        patchPending(id, error ? { status: 'failed', error, running: false } : { running: false });
+        // La actividad solo guarda lo que pasó.
+        if (error) set((s) => ({ agentActivity: s.agentActivity.filter((a) => a.id !== result.activityId) }));
+      });
       return result;
     },
     rejectAgentAction: (id) => {

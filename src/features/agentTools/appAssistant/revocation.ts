@@ -45,12 +45,13 @@ export async function awaitRevocation(owner: string, proposalId: string, timeout
   return revocationFor(owner, proposalId);
 }
 
-/** Lanza la revocación (tras la confirmación humana). */
-export function startRevocation(owner: string, proposalId: string, link: LiveLink): RevocationState {
+/** Lanza la revocación (tras la confirmación humana). Se resuelve con el motivo si el visor no la confirma. */
+export function startRevocation(owner: string, proposalId: string, link: LiveLink): Promise<string | undefined> {
   const key = keyOf(owner, proposalId);
-  const running = entries.get(key)?.state;
-  if (running?.status === 'revoking') {
-    if (running.linkId === link.linkId) return running;
+  const outcome = (entry: { state: RevocationState; done: Promise<void> }) => entry.done.then(() => (entry.state.status === 'failed' ? entry.state.error : undefined));
+  const running = entries.get(key);
+  if (running?.state.status === 'revoking') {
+    if (running.state.linkId === link.linkId) return outcome(running);
     throw new Error('Otra revocación de esta propuesta está en curso: espera unos segundos.');
   }
   const state: RevocationState = { ...link, status: 'revoking' };
@@ -65,9 +66,10 @@ export function startRevocation(owner: string, proposalId: string, link: LiveLin
     }
   })();
   entries.delete(key);
-  entries.set(key, { state, done });
+  const entry = { state, done };
+  entries.set(key, entry);
   while (entries.size > MAX_ENTRIES) entries.delete(entries.keys().next().value!);
-  return state;
+  return outcome(entry);
 }
 
 export function resetRevocations(): void { entries.clear(); executor = defaultExecutor; }

@@ -114,10 +114,19 @@ export function newProposalIdentity(identity: NewProposalIdentityInput): Pick<Pr
   };
 }
 
-/** La propuesta tiene el consumo estimado de fábrica: lleva la marca y sus doce meses siguen siendo ese valor. */
+/** La propuesta tiene el consumo estimado de fábrica: lleva la marca y sus doce meses siguen siendo ese valor (o el ajustado). */
 export function isConsumptionEstimated(project: Pick<ProjectSimulation, 'consumptionEstimate' | 'monthlyConsumption'>): boolean {
   const mark = project.consumptionEstimate;
-  return !!mark && mark.kind === 'factory_default' && project.monthlyConsumption?.length === 12 && project.monthlyConsumption.every((value) => value === mark.monthlyKWh);
+  const months = project.monthlyConsumption;
+  return !!mark && mark.kind === 'factory_default' && months?.length === 12 && months.every((value) => value === months[0]) && (months[0] === mark.monthlyKWh || !!mark.adjustedKWh?.includes(months[0]));
+}
+
+/** Tras un cambio relativo sobre el consumo estimado, el resultado sigue siendo una estimación: la marca guarda su valor. */
+export function keepConsumptionEstimate(before: ProjectSimulation, after: ProjectSimulation): ProjectSimulation {
+  if (!isConsumptionEstimated(before)) return after;
+  const mark = before.consumptionEstimate!;
+  // Los anteriores se conservan: deshacer vuelve a uno de ellos.
+  return { ...after, consumptionEstimate: { ...mark, adjustedKWh: [...new Set([...(mark.adjustedKWh ?? []), after.monthlyConsumption[0]])].slice(-20) } };
 }
 
 /** Tarifa típica de una distribuidora: la de Ajustes, mapeada como lo hace el dock al cambiar de distribuidora. */

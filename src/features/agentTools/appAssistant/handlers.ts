@@ -164,7 +164,7 @@ const editProposal: NativeHandler = (args, ctx) => {
         if (changesFingerprint(recheck.changes) !== previewFingerprint) throw new Error(STALE_PREVIEW_MESSAGE);
         const before = pickFields(current, PROJECT_SECTIONS);
         const committed = store().commitProjectEdits(current.id, again.edits, {
-          source: 'assistant', turnId: ctx.turnId, coalesceKey: editKey, idempotencyKey, validation: 'strict',
+          source: 'assistant', turnId: ctx.turnId, coalesceKey: editKey, idempotencyKey, validation: 'strict', consumptionStillEstimated: again.consumptionStillEstimated,
         });
         if (!committed.ok) throw new Error(errorsText(committed.errors));
         const after = store().projects.find((p) => p.id === current.id)!;

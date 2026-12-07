@@ -189,7 +189,8 @@ installAgentRuntime({
       if (!canWriteNow()) return { success: false, error: readOnlyMessage(store().syncSettings) };
       if (isNativePlan(pending.plan)) {
         const meta = { source: pending.source, clientLabel: pending.clientLabel, tool: pending.tool, kind: pending.kind === 'guarded' ? 'guarded' : 'draft' } as const;
-        return { success: true, activityId: runNativePlan(pending.plan, meta).activityId };
+        const { activityId, execution } = runNativePlan(pending.plan, meta);
+        return { success: true, activityId, ...(execution.settled ? { settled: execution.settled } : {}) };
       }
       const activityId = applyPlan(pending.plan as AssistantAction, { source: pending.source, clientLabel: pending.clientLabel, tool: pending.tool, kind: pending.kind === 'guarded' ? 'guarded' : 'draft' });
       return { success: true, activityId };
