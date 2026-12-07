@@ -26,20 +26,20 @@
 .sim-m-pane[hidden] { display: none !important; }
 .sim-m-pane { min-height: 0; flex: 1 1 auto; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
 /* Espacio final para que la píldora de Deshacer/Rehacer no tape lo último del scroll. */
-.sim-m-pane { padding-bottom: calc(72px + env(safe-area-inset-bottom)); }
+.sim-m-pane { padding-bottom: calc(60px + env(safe-area-inset-bottom)); }
 
-/* Selector segmentado: 4 modos a todo el ancho, 44 px de alto. */
+/* Selector segmentado: 4 modos a todo el ancho. */
 .sim-m-bar {
   flex: none;
-  padding: 8px 10px;
+  padding: 5px 10px;
   background: var(--ms-surface);
   border-bottom: 1px solid var(--ms-border);
 }
 .sim-m-segments {
   display: flex;
   gap: 2px;
-  padding: 3px;
-  border-radius: 14px;
+  padding: 2px;
+  border-radius: 12px;
   background: var(--ms-raised);
   border: 1px solid var(--ms-border);
 }
@@ -52,9 +52,9 @@
   /* Ancho según la etiqueta: «Parámetros» y «Cotización» caben enteras a 320 px. */
   flex: 1 1 auto;
   min-width: 0;
-  min-height: 44px;
+  min-height: 32px;
   padding: 0 3px;
-  border-radius: 11px;
+  border-radius: 9px;
   font-size: 12.5px;
   font-weight: 600;
   letter-spacing: -0.01em;
@@ -67,17 +67,17 @@
 .sim-m-segment:active { background: var(--ms-surface); }
 .sim-m-segment-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--ms-live); }
 
-/* Avisos (papelera / solo lectura) a ancho de teléfono, con acciones de 44 px. */
+/* Avisos (papelera / solo lectura) a ancho de teléfono. */
 .sim-m-banners { flex: none; }
 .sim-m-banners > div { padding-left: 16px; padding-right: 16px; }
-.sim-m-banners button { min-height: 44px; min-width: 44px; justify-content: center; }
+.sim-m-banners button { min-height: var(--ms-control-h); min-width: var(--ms-control-h); justify-content: center; }
 .sim-m-banners > div > div:last-child { flex-wrap: wrap; }
 
 /* Resultados: margen de 12 px y separación vertical entre bloques. */
-.sim-m-results { display: flex; flex-direction: column; gap: 16px; padding: 12px 12px calc(72px + env(safe-area-inset-bottom)); }
+.sim-m-results { display: flex; flex-direction: column; gap: 12px; padding: 10px 12px calc(60px + env(safe-area-inset-bottom)); }
 .sim-m-results > * { min-width: 0; }
 
-/* Deshacer / Rehacer: píldora flotante de 44 px; desaparece mientras se edita un campo (teclado abierto). */
+/* Deshacer / Rehacer: píldora flotante; desaparece mientras se edita un campo (teclado abierto). */
 .sim-m-history {
   position: absolute;
   right: 12px;
@@ -95,8 +95,8 @@
 .sim-m-icon-button {
   display: grid;
   place-items: center;
-  width: 44px;
-  height: 44px;
+  width: var(--ms-control-h);
+  height: var(--ms-control-h);
   border-radius: 999px;
   color: var(--ms-text);
   cursor: pointer;
@@ -108,11 +108,11 @@
 [data-sim-pane='parametros'] input:not([type='checkbox']):not([type='radio']),
 [data-sim-pane='parametros'] select,
 [data-sim-pane='parametros'] textarea { font-size: 16px; }
-/* Campos, selects, chips y pasos (32/30/34 px en escritorio) a 44 px; botones de icono a 44 × 44. */
-[data-sim-pane='parametros'] :is(.h-8, .h-\[30px\], .h-\[34px\]) { height: 44px; }
-[data-sim-pane='parametros'] button.h-7 { height: 44px; }
-[data-sim-pane='parametros'] button.h-7.w-7 { width: 44px; }
-[data-sim-pane='parametros'] select { min-height: 44px; }
+/* Campos, selects, chips y pasos (32/30/34 px en escritorio) e iconos, a la densidad del shell. */
+[data-sim-pane='parametros'] :is(.h-8, .h-\[30px\], .h-\[34px\]) { height: var(--ms-control-h); }
+[data-sim-pane='parametros'] button.h-7 { height: var(--ms-control-h); }
+[data-sim-pane='parametros'] button.h-7.w-7 { width: var(--ms-control-h); }
+[data-sim-pane='parametros'] select { min-height: var(--ms-control-h); }
 
 /* Cotización: el desglose apila etiqueta y cifra cuando no caben (nunca recorta SUB-TOTAL, ITBIS ni TOTAL). */
 .sim-m-breakdown > div { flex-wrap: wrap; column-gap: 8px; row-gap: 2px; }
@@ -140,8 +140,8 @@
 .sim-m-indicators :is(th, td):nth-child(3) { display: none; }
 .sim-m-indicators :is(th, td) { padding-left: 12px !important; padding-right: 12px !important; }
 
-/* Selector de equipos (hoja a pantalla completa en un portal): filas de ≥ 48 px. */
-.sim-m-select [role='option'] { min-height: 48px; padding: 6px 8px; gap: 10px; }
+/* Selector de equipos (hoja a pantalla completa en un portal): filas de 44 px. */
+.sim-m-select [role='option'] { min-height: 44px; padding: 4px 8px; gap: 10px; }
 .sim-m-select [role='option'] .text-xs { font-size: 14px; }
 
 /*

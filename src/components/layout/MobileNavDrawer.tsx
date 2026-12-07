@@ -81,14 +81,14 @@ export function MobileNavDrawer({ open, onClose, onOpenChat, returnFocusTo }: {
         <div className="mobile-drawer-head">
           <h2>SolarSim</h2>
           <button type="button" className="mobile-topbar-button" aria-label="Cerrar menú" data-autofocus="" onClick={onClose}>
-            <X size={22} aria-hidden />
+            <X size={18} aria-hidden />
           </button>
         </div>
         <nav aria-label="Destinos" className="mobile-drawer-scroll">
           <ul className="mobile-drawer-list">
             <li>
               <button type="button" aria-current={state.mobileSurface === 'chat' && !state.isTrashActive ? 'page' : undefined} onClick={() => go(onOpenChat)}>
-                <MessageCircle size={20} aria-hidden />Asistente
+                <MessageCircle size={18} aria-hidden />Asistente
               </button>
             </li>
             {destinations.map((action) => {
@@ -101,7 +101,7 @@ export function MobileNavDrawer({ open, onClose, onOpenChat, returnFocusTo }: {
                     aria-disabled={action.disabledReason ? true : undefined}
                     onClick={() => { if (performHomeAction(action, store())) onClose(); }}
                   >
-                    <Icon size={20} aria-hidden />
+                    <Icon size={18} aria-hidden />
                     <span>{action.label}{action.disabledReason && <small>{action.disabledReason}</small>}</span>
                   </button>
                 </li>
@@ -111,7 +111,7 @@ export function MobileNavDrawer({ open, onClose, onOpenChat, returnFocusTo }: {
           <ul className="mobile-drawer-list">
             <li>
               <button type="button" onClick={() => go(() => store().openNewProjectModal())}>
-                <FilePlus2 size={20} aria-hidden />Nueva propuesta
+                <FilePlus2 size={18} aria-hidden />Nueva propuesta
               </button>
             </li>
             <li>
@@ -120,7 +120,7 @@ export function MobileNavDrawer({ open, onClose, onOpenChat, returnFocusTo }: {
                 aria-current={state.isTrashActive ? 'page' : undefined}
                 onClick={() => go(() => { store().setActiveView('dashboard'); store().setIsTrashActive(true); store().setMobileSurface('view'); })}
               >
-                <Trash2 size={20} aria-hidden />
+                <Trash2 size={18} aria-hidden />
                 <span>Papelera</span>
                 {trashed > 0 && <span className="mobile-drawer-count">{trashed > 99 ? '99+' : trashed}</span>}
               </button>
@@ -130,7 +130,7 @@ export function MobileNavDrawer({ open, onClose, onOpenChat, returnFocusTo }: {
         <ul className="mobile-drawer-list mobile-drawer-foot">
           <li>
             <button type="button" role="switch" aria-checked={dark} onClick={() => store().toggleSidebarTheme()}>
-              {dark ? <Moon size={20} aria-hidden /> : <Sun size={20} aria-hidden />}
+              {dark ? <Moon size={18} aria-hidden /> : <Sun size={18} aria-hidden />}
               <span>Tema oscuro</span>
               <span className="mobile-drawer-switch" aria-hidden="true" />
             </button>
@@ -138,7 +138,7 @@ export function MobileNavDrawer({ open, onClose, onOpenChat, returnFocusTo }: {
           <li>
             {/* Abre el índice de Ajustes; si la sesión expiró y se siguió sin conexión, la fila lo dice. */}
             <button type="button" onClick={() => go(() => store().openSettingsModal('home'))}>
-              <UserRound size={20} aria-hidden />
+              <UserRound size={18} aria-hidden />
               <span>
                 {state.currentUser?.name || 'Cuenta y ajustes'}
                 {state.session === 'reauth_required'

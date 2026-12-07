@@ -11,10 +11,12 @@ import { PROPOSAL_SUMMARY_ACTION, activeProposal, homeProposalStatus, performHom
 import type { MobileSurface } from '../../features/shell/shellMode';
 
 /**
- * Barra superior del shell móvil (56 px más el área segura): menú, propuesta abierta (tocarla abre su resumen) y el botón
- * «Chat», siempre a la vista, también sobre la vista previa del PDF. «Chat» vuelve a la conversación sin cambiar la vista
- * ni la propuesta activas. Sin propuesta abierta muestra la identidad del agente («SolarSim IA») con su estado real (En línea,
- * Trabajando…, IA sin configurar). Lleva `data-pdf-chrome`: nunca se imprime ni se exporta.
+ * Barra superior del shell móvil (48 px más el área segura), la única cabecera: menú y propuesta abierta (tocarla abre su
+ * resumen). Fuera del chat lleva además el botón «Chat», siempre a la vista, también sobre la vista previa del PDF: vuelve a
+ * la conversación sin cambiar la vista ni la propuesta activas. En el chat sobra, y su sitio lo ocupan «Nueva conversación» y
+ * «Más opciones» del panel (`.assistant-fullscreen .assistant-widget-header`, colocada sobre esta fila por `mobileAgent.css`).
+ * Sin propuesta abierta muestra la identidad del agente («SolarSim IA») con su estado real (En línea, Trabajando…, IA sin
+ * configurar). Lleva `data-pdf-chrome`: nunca se imprime ni se exporta.
  */
 export function MobileTopBar({ surface, menuOpen, onOpenMenu, menuButtonRef }: {
   /** Superficie que se ve ahora (`effectiveMobileSurface`). */
@@ -45,7 +47,7 @@ export function MobileTopBar({ surface, menuOpen, onOpenMenu, menuButtonRef }: {
         aria-expanded={menuOpen}
         onClick={onOpenMenu}
       >
-        <Menu size={22} aria-hidden />
+        <Menu size={20} aria-hidden />
       </button>
       {project ? (
         <button
@@ -59,7 +61,10 @@ export function MobileTopBar({ surface, menuOpen, onOpenMenu, menuButtonRef }: {
             {onChat && ai.busy ? (
               <span className="mobile-topbar-meta"><i className="mobile-topbar-dot" data-state="working" aria-hidden="true" /><span>Trabajando…</span></span>
             ) : (
-              <span className="mobile-topbar-meta"><span>{[project.code, project.capacity].filter(Boolean).join(' · ')}</span></span>
+              <span className="mobile-topbar-meta">
+                <span>{[project.code, project.capacity].filter(Boolean).join(' · ')}</span>
+                {project.incomplete && <span className="mobile-topbar-warn" title={project.completeness}>Incompleta</span>}
+              </span>
             )}
           </span>
         </button>
@@ -73,17 +78,18 @@ export function MobileTopBar({ surface, menuOpen, onOpenMenu, menuButtonRef }: {
           </span>
         </p>
       )}
-      <button
-        type="button"
-        className="mobile-topbar-chat"
-        aria-current={onChat ? 'page' : undefined}
-        aria-label={`Chat con el asistente${badge.label ? ` (${badge.label})` : ''}`}
-        onClick={() => openAssistant('dock-menu')}
-      >
-        <MessageCircle size={18} aria-hidden />
-        Chat
-        {badge.kind && <span className="mobile-topbar-badge" data-kind={badge.kind} aria-hidden="true" />}
-      </button>
+      {!onChat && (
+        <button
+          type="button"
+          className="mobile-topbar-chat"
+          aria-label={`Chat con el asistente${badge.label ? ` (${badge.label})` : ''}`}
+          onClick={() => openAssistant('dock-menu')}
+        >
+          <MessageCircle size={16} aria-hidden />
+          Chat
+          {badge.kind && <span className="mobile-topbar-badge" data-kind={badge.kind} aria-hidden="true" />}
+        </button>
+      )}
     </header>
   );
 }

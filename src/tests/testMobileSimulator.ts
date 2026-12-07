@@ -1,4 +1,4 @@
-// Simulador en el shell móvil: una vista a la vez con un solo scroll, tablas legibles y controles de 44 px.
+// Simulador en el shell móvil: una vista a la vez con un solo scroll, tablas legibles y controles a la densidad del shell.
 // Escritorio y Electron no cambian: todo se ramifica por `useShellMode() === 'mobile'` o por clases `sim-m-*`.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -24,8 +24,8 @@ assert.match(view, /<ParameterSidebar \{\.\.\.sidebarProps\} mobile=\{mobile\} h
 assert.match(view, /hidden=\{mobile && mobilePane === 'parametros'\}[\s\S]{0,120}data-sim-results=\{mobile \? '' : undefined\}/, 'resultados ocultos mientras se editan parámetros en móvil');
 assert.match(view, /aria-label="Deshacer"[^\n]*sim-m-icon-button/);
 assert.match(view, /aria-label="Rehacer"[^\n]*sim-m-icon-button/);
-assert.match(css, /\.sim-m-icon-button \{[^}]*width: 44px;[^}]*height: 44px;/);
-assert.match(css, /\.sim-m-segment \{[^}]*min-height: 44px;/);
+assert.match(css, /\.sim-m-icon-button \{[^}]*width: var\(--ms-control-h\);[^}]*height: var\(--ms-control-h\);/);
+assert.match(css, /\.sim-m-segment \{[^}]*min-height: 32px;/);
 assert.match(css, /\[data-simulator-root\]\[data-sim-mobile\] > aside \{[^}]*max-height: none;/, 'anula los 44dvh de la pantalla partida');
 assert.match(css, /\.sim-m-pane\[hidden\] \{ display: none !important; \}/);
 assert.match(css, /\.sim-m-pane \{[^}]*overflow-y: auto;/);

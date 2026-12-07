@@ -31,7 +31,7 @@ export const Header: React.FC = () => {
   const isDark = sidebarTheme === 'dark';
   // Shell móvil: una fila compacta de pestañas bajo la barra superior (la marca y el contexto ya van en `MobileTopBar`).
   const mobile = useShellMode() === 'mobile';
-  const tabSize = mobile ? ' flex-1 min-w-0 justify-center min-h-[44px] !px-1' : '';
+  const tabSize = mobile ? ' flex-1 justify-center min-h-[30px] !px-1 !py-0 mobile-hit' : '';
   const activeProject = getActiveProject();
 
   const [isActionsOpen, setIsActionsOpen] = useState(false);
@@ -64,7 +64,7 @@ export const Header: React.FC = () => {
   return (
     <>
       <header
-        className={`flex justify-between items-center gap-3 ${mobile ? 'px-2 h-14' : 'px-3 lg:px-6 h-16'} w-full shrink-0 z-30 relative transition-colors duration-200 ${
+        className={`flex justify-between items-center gap-3 ${mobile ? 'px-2.5 py-1 min-h-11' : 'px-3 lg:px-6 h-16'} w-full shrink-0 z-30 relative transition-colors duration-200 ${
           isDark
             ? 'bg-[#18181b] border-b border-[#27272a] text-zinc-100 shadow-md'
             : 'bg-white border-b border-slate-200 text-slate-900 shadow-xs'
@@ -116,7 +116,7 @@ export const Header: React.FC = () => {
             <div className={mobile ? 'flex items-center gap-2 flex-1 min-w-0' : 'flex items-center gap-2.5'}>
               {/* View Mode Toggle (Simulador vs Propuesta PDF) */}
               <div
-                className={`flex items-center gap-1 p-1 rounded-xl border transition-colors bg-slate-100 border-slate-200 dark:bg-[#121214] dark:border-[#27272a]${mobile ? ' flex-1 min-w-0' : ''}`}
+                className={`flex items-center gap-1 ${mobile ? 'p-0.5 flex-1 min-w-0 flex-wrap' : 'p-1'} rounded-xl border transition-colors bg-slate-100 border-slate-200 dark:bg-[#121214] dark:border-[#27272a]`}
               >
                 <button
                   onClick={() => setActiveView('project-hub')}
@@ -181,7 +181,7 @@ export const Header: React.FC = () => {
                   aria-label="Opciones de la propuesta"
                   aria-haspopup="menu"
                   aria-expanded={isActionsOpen}
-                  className={`${mobile ? 'w-11 h-11 shrink-0 relative' : 'p-2'} rounded-xl border transition-all cursor-pointer shadow-xs flex items-center justify-center ${
+                  className={`${mobile ? 'w-9 h-9 shrink-0 mobile-hit' : 'p-2'} rounded-xl border transition-all cursor-pointer shadow-xs flex items-center justify-center ${
                     isActionsOpen
                       ? isDark
                         ? 'bg-[#27272a] border-emerald-500/50 text-emerald-400'

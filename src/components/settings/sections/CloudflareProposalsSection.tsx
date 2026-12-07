@@ -511,7 +511,7 @@ export const CloudflareProposalsSection: React.FC = () => {
               onClick={() => setSearchQuery('')}
               aria-label="Limpiar búsqueda"
               data-touch-exempt=""
-              className="absolute right-2.5 top-1/2 [[data-settings-shell=mobile]_&]:right-0 [[data-settings-shell=mobile]_&]:grid [[data-settings-shell=mobile]_&]:h-11 [[data-settings-shell=mobile]_&]:w-11 [[data-settings-shell=mobile]_&]:place-items-center -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-zinc-200"
+              className="absolute right-2.5 top-1/2 [[data-settings-shell=mobile]_&]:right-0 [[data-settings-shell=mobile]_&]:grid [[data-settings-shell=mobile]_&]:h-9 [[data-settings-shell=mobile]_&]:w-9 [[data-settings-shell=mobile]_&]:place-items-center -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-zinc-200"
             >
               <X className="w-3.5 h-3.5" />
             </button>
