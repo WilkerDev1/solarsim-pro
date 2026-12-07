@@ -405,11 +405,13 @@ export function redact(text: string, secrets: readonly string[]): string {
 
 /** Pide la respuesta, pero no entrega nada hasta que se cancele: Stop llega siempre antes de aplicar, por rápido que conteste. */
 async function* heldStream(source: ReturnType<LlmClient['stream']>, signal: AbortSignal | undefined, received: () => void): ReturnType<LlmClient['stream']> {
-  const first = source[Symbol.asyncIterator]().next();
-  first.catch(() => undefined);
+  const iterator = source[Symbol.asyncIterator]();
+  iterator.next().catch(() => undefined);
   const stopped = new Promise<void>((resolve) => { if (!signal || signal.aborted) resolve(); else signal.addEventListener('abort', () => resolve(), { once: true }); });
   received();
   await stopped;
+  // Cierra la respuesta que abrió (sin esperarla: una que aún no contestó termina con su propia cancelación).
+  iterator.return?.(undefined)?.catch(() => undefined);
   throw new LlmError('cancelled', { reason: signal?.reason });
 }
 

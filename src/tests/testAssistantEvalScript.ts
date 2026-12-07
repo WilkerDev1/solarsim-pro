@@ -10,6 +10,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { useSimulationStore } from '../store/useSimulationStore';
 import { LlmError } from '../services/llm/errors';
+import type { LlmClient } from '../services/llm/types';
 import { DEFAULT_GEMINI_MODEL } from '../services/llm/models';
 import {
   EVAL_CASES, EXIT_ERROR, EXIT_FAILED, EXIT_OK, EXIT_USAGE, exitCodeFor, formatReport, parseEvalArgs, redact, runEvalSuite,
@@ -284,4 +285,14 @@ for (const wanted of ['crea una propuesta', 'ponle baterías', 'sube la cobertur
   }
 }
 
+// «Detener» en la evaluación también cierra la respuesta retenida: no queda un stream abierto hacia el modelo.
+{
+  const llm = new ScriptedLlm(GOOD['detener-y-seguir']);
+  let open = 0;
+  const tracked = { ...({} as LlmClient), stream: async function* (...args: Parameters<LlmClient['stream']>) { open++; try { yield* llm.stream(...args); } finally { open--; } } as LlmClient['stream'] };
+  const report = await runEvalSuite({ models: [DEFAULT_GEMINI_MODEL], cases: EVAL_CASES, only: ['detener-y-seguir'], clientFor: () => tracked, secrets: [] });
+  await new Promise((r) => setTimeout(r, 5));
+  assert.equal(report.results[0].status, 'pass', JSON.stringify(report.results[0]));
+  assert.equal(open, 0);
+}
 console.log('PASS: eval script (every request passes with a correct model and fails with an idle one, errors vs failures, key never printed, args and exit codes).');
