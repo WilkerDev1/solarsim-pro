@@ -21,6 +21,7 @@ import type { LlmClient } from '../../src/services/llm/types';
 import type { AppView } from '../../src/store/types';
 import { setAssistantToolPorts } from '../../src/features/agentTools/appAssistant/ports';
 import { resetPublications, setPublicationExecutor } from '../../src/features/agentTools/appAssistant/publication';
+import { setSharedHistorySync } from '../../src/features/agentTools/appAssistant/deliverables';
 import { resetRevocations, setRevocationExecutor } from '../../src/features/agentTools/appAssistant/revocation';
 import { featureScope } from '../../shared/applicationFeatures';
 import type { ProjectSimulation, UserProfile } from '../../src/types';
@@ -102,6 +103,8 @@ export function resetEvalStore(options: EvalStoreOptions = {}): void {
   for (const key of Object.keys(sharedKeys)) { try { localStorage.removeItem(key); } catch { /* sin almacenamiento */ } delete sharedKeys[key]; }
   resetPublications();
   resetRevocations();
+  // El historial local es todo el que hay: consultarlo no sale a la red.
+  setSharedHistorySync(async () => ({ errors: 0 }));
   setPublicationExecutor(async (project) => {
     publications++;
     return { success: true, id: 'qa-publicado', shareUrl: publishedUrl(project.id), expiresAt: new Date(Date.now() + 15 * 864e5).toISOString() };

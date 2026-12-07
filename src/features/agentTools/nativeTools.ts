@@ -38,6 +38,8 @@ export interface NativePlan {
   title: string;
   changes: AgentChange[];
   targetType: 'project' | 'equipment' | 'client';
+  /** Solo puede esperar una con esta clave (misma herramienta): al preparar otra, la anterior queda rechazada. */
+  replacesPending?: string;
   execute(): NativeExecution;
 }
 

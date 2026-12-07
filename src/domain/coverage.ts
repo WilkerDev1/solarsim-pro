@@ -50,6 +50,6 @@ export function coverageStatus(project: ProjectSimulation, ctx: IntentContext, a
   const today = status.realCoveragePct === null ? '' : ` y la cobertura real es ${pct(status.realCoveragePct)}`;
   return {
     ...status, ifPanelsResized: offer,
-    ...(ask ? { question: `Objetivo ${pct(status.targetCoveragePct)}; siguen los ${plural(panelCount)} puestos a mano${today}. ¿Los ajusto a ${plural(offer.panelCount)}${offer.realCoveragePct === null ? '' : ` (cobertura real ${pct(offer.realCoveragePct)})`}?` } : {}),
+    ...(ask ? { question: `Objetivo ${pct(status.targetCoveragePct)}; siguen los ${plural(panelCount)}${today}. ¿Los ajusto a ${plural(offer.panelCount)}${offer.realCoveragePct === null ? '' : ` (cobertura real ${pct(offer.realCoveragePct)})`}?` } : {}),
   };
 }

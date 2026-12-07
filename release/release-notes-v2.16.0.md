@@ -14,8 +14,8 @@ La IA funciona con la clave de la empresa sin escribirla en cada equipo, la web 
 
 ## Asistente de IA
 
-- **Confirma solo con un «sí» claro.** «Ok, espera», «sí, pero…», «sí, después» o «sí, ¿o no?» ya no aplican el cambio pendiente. Publicar, revocar y mandar a la papelera exigen que el mensaje sea solo la confirmación; si añades otra petición, esperan su botón.
-- **Revoca enlaces y manda propuestas a la papelera**, siempre con confirmación. La tarjeta muestra «En curso» hasta que el visor responde, y el error si falla.
+- **Confirma solo con un «sí» claro.** «Ok, espera», «sí, pero…», «sí, después» o «sí, ¿o no?» ya no aplican el cambio pendiente. «Ok, gracias» tampoco publica, revoca ni borra. Publicar, revocar y mandar a la papelera exigen que el mensaje sea solo la confirmación; si añades otra petición, esperan su botón.
+- **Revoca enlaces y manda propuestas a la papelera**, siempre con confirmación. La tarjeta muestra «En curso» hasta que el visor responde, y el error si falla. Si no puede consultar los enlaces de la empresa, lo dice en vez de asegurar que no hay ninguno.
 - **Responde «¿y si…?» sin cambiar nada.** «¿Y si le pongo 20 paneles?» calcula el resultado sin tocar la propuesta.
 - **Cambios relativos.** «Súbele 200 kWh» o «quítale 2 paneles» se calculan desde el valor actual.
 - **Respuestas más cortas** y precios en pesos con la tasa de la propuesta.
