@@ -9,7 +9,8 @@
  * El resto del mensaje también cuenta, porque confirmar publica o escribe lo compartido y no confirmar solo deja la tarjeta a la
  * espera: un freno («ok, espera, no lo publiques»), una corrección («sí, pero…», «sí, mejor…») o un dato nuevo del propio cambio
  * («sí, por 30 días») NO confirman; el mensaje va al modelo con el cambio aún pendiente. «Sí, y ponle 1650» sí confirma: es otra
- * petición además del sí. Un «ok» o un «perfecto» seguido de una pregunta es una muletilla, no una confirmación.
+ * petición además del sí. Un «ok» o un «perfecto» seguido de una pregunta es una muletilla, no una confirmación; y una
+ * afirmación que es ella misma la pregunta («¿sí?», «¿dale?») tampoco confirma.
  */
 const AFFIRMATIVE = /^(s[ií]|sip|ok|okay|okey|vale|dale|hazlo|hazla|confirmo|confirma|conf[ií]rmalo|conf[ií]rmala|apl[ií]calo|apl[ií]cala|acepto|aceptar|adelante|procede|claro|correcto|de acuerdo|perfecto)(?=$|[\s,.;:!?])/i;
 const CONDITIONAL_SI = /^si\s+(no|puedes|pudieras|quieres|hay|es|está|esta|se|tu|tú|el|la|los|las|me|te|lo|un|una|algo|acaso|fuera|tienes)\b/i;
@@ -32,9 +33,13 @@ const ANOTHER_REQUEST = /^(y|ademas|tambien|luego|despues)\b/;
 const FILLER = /^(ok|okay|okey|vale|claro|correcto|de acuerdo|perfecto)\b/;
 const QUESTION = /[?¿]|\b(cuanto|cuanta|cuantos|cuantas|cual|cuales|como|cuando|donde|por que)\b/;
 
+/** La propia afirmación va como pregunta: se abre con «¿» o su primera cláusula acaba en «?». */
+const ASKED_AFFIRMATION = /^[¡\s]*¿|^[^,.;:!?\n]*\?/;
+
 const plain = (text: string) => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
 export function isChatConfirmation(text: string): boolean {
+  if (ASKED_AFFIRMATION.test(text.trim())) return false;
   const message = text.trim().replace(/^[¡¿\s]+/, '');
   const clause = message.split(/[,.;:!?\n]/)[0].trim();
   if (!clause || !AFFIRMATIVE.test(clause)) return false;
