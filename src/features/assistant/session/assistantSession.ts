@@ -771,6 +771,8 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
       set({ transcribing: true, composerError: '' });
       try {
         const client = await openClient();
+        // Una conversación o una cuenta nuevas durante la espera descartan la nota antes de enviarla.
+        if (myGeneration !== generation) return null;
         const text = await transcribeAudio({
           client, model: s.transcriptionModel?.trim() || DEFAULT_TRANSCRIPTION_MODEL, language: s.transcriptionLanguage,
           audio: { mimeType: audio.mimeType, data: toBase64(audio.bytes.slice().buffer as ArrayBuffer) },

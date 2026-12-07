@@ -10,10 +10,17 @@ export const currentAiAccess = (): AiAccess => resolveAiAccess(useSimulationStor
 /** Acceso a la IA para pintar la interfaz (se vuelve a pintar si cambian la sesión, la organización o la clave local). */
 export const useAiAccess = (): AiAccess => useSimulationStore(useShallow((s) => resolveAiAccess(s)));
 
-/** Acceso para una llamada: espera a saber si la organización tiene clave antes de usar la local o rendirse. */
+/**
+ * Acceso para una llamada: espera a saber si la organización tiene clave antes de usar la local o rendirse. Si la cuenta
+ * cambia durante la espera, lanza: lo que pidió una cuenta (audio, facturas) nunca sale con el acceso de otra.
+ */
 export async function ensureAiAccess(): Promise<AiAccess> {
   const state = useSimulationStore.getState();
-  if (shouldCheckOrganizationAiKey(state)) await state.loadOrganizationAiKey();
+  if (shouldCheckOrganizationAiKey(state)) {
+    const scope = aiKeyScope(state.syncSettings);
+    await state.loadOrganizationAiKey();
+    if (aiKeyScope(useSimulationStore.getState().syncSettings) !== scope) throw new Error('La sesión cambió. Vuelve a intentarlo.');
+  }
   return currentAiAccess();
 }
 

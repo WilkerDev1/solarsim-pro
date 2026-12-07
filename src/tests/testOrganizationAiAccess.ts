@@ -258,6 +258,42 @@ const failureOf = async (run: () => Promise<unknown>): Promise<LlmError> => {
   assert.equal(proxyCalls().at(-1)!.signal!.aborted, true);
   assert.equal(proxyCalls().length, count, 'sin reintentos con la otra cuenta');
   assert.deepEqual(session.getState().messages, [], 'la conversación de la otra cuenta se descarta');
+
+  // La cuenta cambia mientras se espera el estado de la IA: ni la nota de voz ni un escaneo (`openAiClient`) salen con la otra.
+  const switchWhileChecking = async (start: () => Promise<unknown>) => {
+    let answerStatus!: (r: Response) => void;
+    handler = (c) => (c.url.endsWith('/ai-key') ? new Promise<Response>((r) => { answerStatus = r; }) : c.url.includes(':streamGenerateContent') ? sse(answer('texto ajeno')) : undefined);
+    const before = proxyCalls().length;
+    const pending = start().then((value) => ({ value }), (error: Error) => ({ error }));
+    while (!answerStatus) await new Promise((r) => setTimeout(r, 1));
+    const other = sync({ currentUser: user({ id: 'u-b', organizationId: 'org-b' }), authToken: 'token-b' });
+    store.setState({ syncSettings: other, sessionGeneration: s().sessionGeneration + 1, organizationAiKey: { scope: aiKeyScope(other)!, state: 'ready', status: { ...status(true), organizationId: 'org-b' } } });
+    answerStatus(Response.json(status(true)));
+    const result = await pending;
+    assert.equal(proxyCalls().length, before, 'nada de la cuenta anterior sale con la nueva');
+    return result;
+  };
+  session = start({ voiceInputEnabled: true });
+  assert.deepEqual(await switchWhileChecking(() => {
+    const note = session.sendVoiceNote({ bytes: new Uint8Array(4096), mimeType: 'audio/wav', seconds: 2 });
+    return note.finally(() => session.syncOwner());
+  }), { value: null });
+  assert.equal(session.getState().draft, '');
+  signIn(user(), { geminiApiKey: LOCAL_KEY });
+  const scan = await switchWhileChecking(ask);
+  assert('error' in scan && /sesión cambió/.test(scan.error.message), JSON.stringify(scan));
+
+  // Una conversación nueva durante la espera también descarta la nota antes de enviarla.
+  let free!: (r: Response) => void;
+  handler = (c) => (c.url.endsWith('/ai-key') ? new Promise<Response>((r) => { free = r; }) : c.url.includes(':streamGenerateContent') ? sse(answer('tarde')) : undefined);
+  session = start({ voiceInputEnabled: true });
+  const sent = proxyCalls().length;
+  const discarded = session.sendVoiceNote({ bytes: new Uint8Array(4096), mimeType: 'audio/wav', seconds: 2 });
+  while (!free) await new Promise((r) => setTimeout(r, 1));
+  session.reset();
+  free(Response.json(status(true)));
+  assert.equal(await discarded, null);
+  assert.equal(proxyCalls().length, sent, 'la nota descartada no llega al modelo');
 }
 
 // ── 7. Nadie más decide con la clave local ───────────────────────────────────────────────────────────────────────────────
