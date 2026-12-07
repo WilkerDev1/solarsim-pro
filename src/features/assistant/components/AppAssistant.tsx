@@ -11,7 +11,7 @@ import { ChatMessage } from './ChatMessage';
 import { ChatComposer, ScrollToLatest } from './ChatComposer';
 import { assistantErrorGuide, useChatAnnouncement, useStickToBottom } from '../chatUi';
 import { AssistantTurnDetails } from './AssistantTurnDetails';
-import { assistantSession, type AssistantSession, type SessionAssistantMessage } from '../session/assistantSession';
+import { assistantSession, voiceUnavailableMessage, type AssistantSession, type SessionAssistantMessage } from '../session/assistantSession';
 import { assistantPanelLayout, draggedAssistantWidth, type AssistantPanelLayout } from '../panelLayout';
 import { assistantBadge, assistantPanelBlock } from '../panelState';
 import { useQuotationsFeature } from '../../application/quotationsFeature';
@@ -20,7 +20,8 @@ import { AssistantMenu } from './AssistantMenu';
 import { buildChatExport, chatExportFileName } from '../chatExport';
 import { listAssistantToolset } from '../../agentTools/appAssistant/toolset';
 import { buildSystemInstruction } from '../../agentTools/appAssistant/instructions';
-import { DEFAULT_GEMINI_MODEL } from '../../../services/llm/models';
+import type { AiProvider } from '../../../../shared/organizationAi';
+import { activeAiModel } from '../../../store/slices/aiSlice';
 import { CLIENT_VERSION } from '../../../services/clientIdentity';
 import { useVoiceNote } from '../voice/useVoiceNote';
 import { VOICE_NOTE_LIMITS } from '../../../services/llm/transcription';
@@ -46,14 +47,16 @@ const PROJECT_SUGGESTIONS = ['Ponle baterías a esta propuesta', 'Resume esta pr
 const GLOBAL_SUGGESTIONS = ['Crea una propuesta', 'Muestra mis propuestas más recientes', 'Busca baterías de litio en el inventario'];
 
 /** Qué sale del equipo y qué se confirma: al pie del compositor en escritorio y en «Más opciones» a pantalla completa. */
-const PRIVACY_NOTE = 'Solo se consulta el espacio actual. Texto, archivos adjuntos, notas de voz y resultados de las herramientas se envían a Google Gemini. Los cambios dentro de una propuesta se aplican al momento y se pueden deshacer; catálogo, estados, papelera y lo compartido piden confirmación (Ajustes → Agentes e IA).';
+const privacyNote = (provider: AiProvider) => `Solo se consulta el espacio actual. ${provider === 'anthropic'
+  ? 'Texto, archivos adjuntos y resultados de las herramientas se envían a Anthropic Claude; las notas de voz, a Google Gemini para transcribirlas.'
+  : 'Texto, archivos adjuntos, notas de voz y resultados de las herramientas se envían a Google Gemini.'} Los cambios dentro de una propuesta se aplican al momento y se pueden deshacer; catálogo, estados, papelera y lo compartido piden confirmación (Ajustes → Agentes e IA).`;
 
 /** El Markdown de la conversación actual con su registro (exportación para depurar): lee la sesión y los Ajustes de ahora. */
 function currentChatExport(session: AssistantSession, project?: { client: { projectId?: string; name: string } }): string {
   const s = useSimulationStore.getState();
   const tools = listAssistantToolset();
   return buildChatExport(session.getState().messages, {
-    exportedAt: new Date().toISOString(), appVersion: CLIENT_VERSION, model: s.geminiModel?.trim() || DEFAULT_GEMINI_MODEL,
+    exportedAt: new Date().toISOString(), appVersion: CLIENT_VERSION, model: activeAiModel(s),
     ...(s.voiceInputEnabled !== false ? { transcriptionModel: s.transcriptionModel } : {}),
     permissionProfile: s.agentPolicy.appAssistantProfile, view: s.activeView,
     ...(project ? { proposal: `${project.client.projectId ?? ''} ${project.client.name}`.trim() } : {}),
@@ -149,6 +152,9 @@ export function AssistantPanel({ projectId, belowToolbar, layout, surface = 'cha
   const picker = useRef<(() => void) | null>(null);
   const state = useSimulationStore(useShallow((s) => ({ projects: s.projects, isSettingsModalOpen: s.isSettingsModalOpen, isAIDatasheetModalOpen: s.isAIDatasheetModalOpen, isAIPriceCatalogModalOpen: s.isAIPriceCatalogModalOpen, isNewProjectModalOpen: s.isNewProjectModalOpen, activeConflict: s.activeConflict, isTrashActive: s.isTrashActive, openSettingsModal: s.openSettingsModal, agentActivity: s.agentActivity, pendingAgentActions: s.pendingAgentActions, voiceInputEnabled: s.voiceInputEnabled })));
   const access = useAiAccess();
+  // Las notas de voz se transcriben siempre con Gemini, aunque se converse con Claude.
+  const voiceAccess = useAiAccess('gemini');
+  const aiProvider = access.provider;
   const admin = useSimulationStore((s) => isAdminRole(s.syncSettings.currentUser?.role));
   const requestSignIn = useSimulationStore((s) => s.requestSignIn);
   // Lo que pasa mientras la nota se decodifica también cuenta (un Detener, una conversación nueva): el estado de la sesión se
@@ -261,7 +267,7 @@ export function AssistantPanel({ projectId, belowToolbar, layout, surface = 'cha
               disabled={!ai.messages.length}
               onExport={() => downloadText(chatExportFileName(new Date()), currentChatExport(session, project))}
               onCopy={() => navigator.clipboard.writeText(currentChatExport(session, project))}
-              compact={fullscreen ? { onOpenSettings: openSettings, privacy: PRIVACY_NOTE } : undefined}
+              compact={fullscreen ? { onOpenSettings: openSettings, privacy: privacyNote(aiProvider) } : undefined}
             />
             {!fullscreen && (
               <button className="assistant-icon" title="Configurar IA" aria-label="Configurar IA" onClick={openSettings}>
@@ -343,7 +349,7 @@ export function AssistantPanel({ projectId, belowToolbar, layout, surface = 'cha
             enterKeyHint={fullscreen ? 'send' : undefined}
             voice={state.voiceInputEnabled !== false && voice.supported ? {
               recording: voice.recording, transcribing: ai.transcribing || voice.processing, seconds: voice.seconds, maxSeconds: VOICE_NOTE_LIMITS.maxSeconds, levels: voice.levels,
-              disabledReason: aiReady(access) ? undefined : access.kind === 'none' && access.reason !== 'missing' ? access.message : 'Configura Gemini en Ajustes de IA para usar notas de voz',
+              disabledReason: voiceAccess.kind !== 'none' || aiReady(voiceAccess) ? undefined : voiceUnavailableMessage(voiceAccess, aiProvider),
               onStart: voice.start, onStop: voice.stop, onCancel: voice.cancel,
             } : undefined}
             busy={ai.busy}
@@ -359,7 +365,7 @@ export function AssistantPanel({ projectId, belowToolbar, layout, surface = 'cha
                 {ai.loadingFiles > 0 && <p role="status" className="chat-notice">Leyendo archivos adjuntos…</p>}
                 {access.kind === 'none' && access.reason !== 'checking' && (
                   <div className="chat-notice">
-                    {access.reason === 'missing' ? 'Configura Gemini para conversar.' : access.message}
+                    {access.reason === 'missing' ? `Configura ${aiProvider === 'anthropic' ? 'Claude' : 'Gemini'} para conversar.` : access.message}
                     {access.reason === 'missing' && (
                       <button type="button" onClick={openSettings}>
                         <Settings size={14} aria-hidden />Abrir ajustes de IA
@@ -372,7 +378,7 @@ export function AssistantPanel({ projectId, belowToolbar, layout, surface = 'cha
             }
             footer={fullscreen ? undefined : (
               <details className="proposal-note-details">
-                <summary>Contexto y privacidad</summary>{PRIVACY_NOTE}
+                <summary>Contexto y privacidad</summary>{privacyNote(aiProvider)}
               </details>
             )}
           />
@@ -389,7 +395,7 @@ export function AppAssistant({ llmClientFactory }: { llmClientFactory?: (access:
   const viewportWidth = useViewportWidth();
   const session = assistantSession();
   const panelWidth = useSyncExternalStore(session.subscribe, () => session.getState().panelWidth);
-  // Solo fixtures de QA pasan un modelo falso; la app usa el adaptador de Gemini.
+  // Solo fixtures de QA pasan un modelo falso; la app usa el adaptador del proveedor activo.
   useEffect(() => {
     if (llmClientFactory) session.configure({ createClient: llmClientFactory });
   }, [llmClientFactory, session]);

@@ -163,6 +163,29 @@ try {
       .status,
     401,
   );
+  // Migración 015: la clave de Anthropic va aparte y la de Gemini sigue igual.
+  const anthropicKey = `sk-ant-synthetic-${suffix}-0000000000`;
+  const anthropicRoute = `${base}/api/organization/ai-keys/anthropic`;
+  const savedAnthropic = await fetch(anthropicRoute, {
+    method: "PUT",
+    headers,
+    body: JSON.stringify({ apiKey: anthropicKey, baseVersion: 0 }),
+  });
+  assert.equal(savedAnthropic.status, 200);
+  for (const [route, expected] of [
+    [anthropicRoute, anthropicKey],
+    [aiKeyRoute, aiKey],
+  ]) {
+    const revealed = (await (
+      await fetch(`${route}/reveal`, { headers })
+    ).json()) as { apiKey: string };
+    assert.equal(revealed.apiKey, expected);
+  }
+  assert.equal(
+    (await fetch(`${base}/api/ai/anthropic/v1/models`, { headers: client }))
+      .status,
+    401,
+  );
   // Rehearse coordinated DB/JWT rotation on this disposable database and API only.
   const nextPassword = randomUUID();
   const nextSecret = randomUUID() + randomUUID();

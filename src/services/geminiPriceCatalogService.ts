@@ -259,7 +259,7 @@ Extrae todos los modelos de paneles, inversores y baterías con sus precios unit
       client: options.client,
       signal: options.signal,
       invalidMessage:
-        "Gemini devolvió una lista incompleta o JSON inválido. No se aplicó ningún precio.",
+        "El modelo devolvió una lista incompleta o JSON inválido. No se aplicó ningún precio.",
       request: {
         model: customModel,
         systemInstruction: options.keepUnpricedRows ? `${PRICE_CATALOG_SYSTEM_INSTRUCTION}\n${UNPRICED_ROWS_RULE}` : PRICE_CATALOG_SYSTEM_INSTRUCTION,

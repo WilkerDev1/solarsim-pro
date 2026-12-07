@@ -8,6 +8,7 @@
  *   prohibido;
  * - Gemini (`generativelanguage.googleapis.com`): un guion local (`GeminiScript`) decide cada respuesta del modelo;
  *   nunca hay clave real ni llamada real;
+ * - Claude (`api.anthropic.com` y el proxy de la API): igual, con `AnthropicScript`;
  * - fuentes de Google: CSS vacío.
  *
  * Cualquier otra petición fuera de loopback se ABORTA y queda en `unexpected` (las pruebas exigen que esté vacío).
@@ -19,9 +20,11 @@ import {
   type SyntheticAccount,
 } from './fixtures';
 import type { ProjectSimulation } from '../../src/types';
+import { AI_PROVIDERS, ANTHROPIC_PROXY_BASE, GEMINI_PROXY_BASE, ORGANIZATION_AI_KEYS_PATH, anthropicErrorBody, organizationAiKeyPath, type AiProvider } from '../../shared/organizationAi';
 
 const PRODUCTION_HOSTS = ['solarsim.electsun.net', 'propuesta.electsun.net'];
 const GEMINI_HOST = 'generativelanguage.googleapis.com';
+const ANTHROPIC_HOST = 'api.anthropic.com';
 
 // ── Gemini guionizado ─────────────────────────────────────────────────────────────────────────────────────────────────
 export interface GeminiPart {
@@ -71,6 +74,14 @@ export function turnToolResponses(body: GeminiRequestBody): { name: string; resp
   return body.contents.slice(start).flatMap((content) => content.parts.filter((p) => p.functionResponse).map((p) => ({ name: p.functionResponse!.name, response: p.functionResponse!.response ?? {} })));
 }
 
+// ── Claude guionizado ─────────────────────────────────────────────────────────────────────────────────────────────────
+export interface AnthropicCall {
+  model: string;
+  body: { model: string; stream?: boolean; messages: { role: 'user' | 'assistant'; content: unknown }[]; tools?: { name: string }[] };
+}
+/** Texto con que responde Claude. */
+export type AnthropicScript = (call: AnthropicCall) => string;
+
 // ── Estado del backend ────────────────────────────────────────────────────────────────────────────────────────────────
 export interface RecordedRequest { method: string; url: string; path: string; body?: unknown }
 
@@ -80,6 +91,7 @@ export interface MockBackend {
   /** Peticiones al Worker sintético del visor. */
   worker: RecordedRequest[];
   gemini: GeminiCall[];
+  anthropic: AnthropicCall[];
   /** Fuera de loopback y sin simular: abortadas. */
   unexpected: string[];
   /** Hacia producción: abortadas (nunca deben ocurrir). */
@@ -91,14 +103,15 @@ export interface MockBackend {
   /** Publicaciones del visor (KV sintético). */
   shares: { id: string; projectId: string; createdAt: string; expiresAt: string; validityDays: number }[];
   setGeminiScript(script: GeminiScript | undefined): void;
-  /** Clave de IA de la organización en el servidor sintético (`null` = sin configurar). */
-  organizationAiKey: { key: string | null; version: number };
+  /** Claves de IA de la organización en el servidor sintético (`null` = sin configurar). */
+  organizationAiKeys: Record<AiProvider, { key: string | null; version: number }>;
   /** Mensaje de diagnóstico si hubo red inesperada. */
   networkReport(): string;
 }
 
 export interface MockBackendOptions {
   gemini?: GeminiScript;
+  anthropic?: AnthropicScript;
   /** Sin registro público en staging: por defecto `staging`. */
   environment?: 'staging' | 'production';
   /** Semillas opcionales 100 % sintéticas para probar vistas pobladas en E2E. */
@@ -106,8 +119,8 @@ export interface MockBackendOptions {
   quotations?: Record<string, unknown>[];
   equipment?: (Record<string, unknown> & { id: string; version: number })[];
   extraProjects?: ProjectSimulation[];
-  /** La organización ya tiene clave de IA (sintética); por defecto no, y cada dispositivo usa la suya. */
-  organizationAiKey?: string;
+  /** Claves de IA (sintéticas) que la organización ya tiene; por defecto ninguna, y cada dispositivo usa la suya. */
+  organizationAiKeys?: Partial<Record<AiProvider, string>>;
 }
 
 const json = (route: Route, status: number, body: unknown, headers: Record<string, string> = {}) =>
@@ -142,12 +155,13 @@ const randomId = (prefix: string) => `${prefix}${Math.random().toString(36).slic
 export async function installMockBackend(page: Page, options: MockBackendOptions = {}): Promise<MockBackend> {
   const annex = await syntheticAnnex();
   let geminiScript = options.gemini;
+  const storedKey = (provider: AiProvider) => ({ key: options.organizationAiKeys?.[provider] ?? null, version: options.organizationAiKeys?.[provider] ? 1 : 0 });
   const state: MockBackend = {
-    api: [], worker: [], gemini: [], unexpected: [], production: [],
+    api: [], worker: [], gemini: [], anthropic: [], unexpected: [], production: [],
     projects: new Map([...(await syntheticProposals()), ...(options.extraProjects ?? [])].map((project) => [project.id, project])),
     equipment: new Map((options.equipment ?? []).map((item) => [item.id, item])),
     equipmentBatches: [], priceBatches: [], shares: [],
-    organizationAiKey: { key: options.organizationAiKey ?? null, version: options.organizationAiKey ? 1 : 0 },
+    organizationAiKeys: { gemini: storedKey('gemini'), anthropic: storedKey('anthropic') },
     setGeminiScript(script) { geminiScript = script; },
     networkReport() {
       return [...state.production.map((u) => `PRODUCCIÓN: ${u}`), ...state.unexpected.map((u) => `INESPERADA: ${u}`)].join('\n');
@@ -182,23 +196,35 @@ export async function installMockBackend(page: Page, options: MockBackendOptions
     if (path === '/api/auth/me') return json(route, 200, { success: true, user: userJson(account) });
     if (path === '/api/auth/refresh') return json(route, 200, { success: true, token: account.token, user: userJson(account) });
     if (path === '/api/organization/features' && method === 'GET') return json(route, 200, { organizationId: ORG_ID, version: 1, settings: FEATURE_SETTINGS });
-    // Clave de IA de la organización (ADR 0014): estado para todos, clave solo para ADMIN, y el proxy de Gemini.
-    if (path.startsWith('/api/organization/ai-key')) {
-      const stored = state.organizationAiKey;
+    // Claves de IA de la organización (ADR 0014), una por proveedor: estado para todos, clave solo para ADMIN, y los proxies.
+    if (path.startsWith(ORGANIZATION_AI_KEYS_PATH)) {
       const admin = account.role === 'ADMIN';
-      const status = () => ({ organizationId: ORG_ID, configured: !!stored.key, version: stored.version, ...(admin && stored.key ? { last4: stored.key.slice(-4) } : {}) });
-      if (method === 'GET' && path === '/api/organization/ai-key') return json(route, 200, status(), { 'Cache-Control': 'no-store' });
+      const status = (provider: AiProvider) => {
+        const { key, version } = state.organizationAiKeys[provider];
+        return { organizationId: ORG_ID, provider, configured: !!key, version, ...(admin && key ? { last4: key.slice(-4) } : {}) };
+      };
+      const noStore = { 'Cache-Control': 'no-store' };
+      if (method === 'GET' && path === ORGANIZATION_AI_KEYS_PATH)
+        return json(route, 200, { organizationId: ORG_ID, providers: { gemini: status('gemini'), anthropic: status('anthropic') } }, noStore);
+      const provider = AI_PROVIDERS.find((item) => path === organizationAiKeyPath(item) || path === `${organizationAiKeyPath(item)}/reveal`);
+      if (!provider) return json(route, 404, { error: 'Proveedor de IA no admitido' });
+      const stored = state.organizationAiKeys[provider];
+      if (method === 'GET' && path === organizationAiKeyPath(provider)) return json(route, 200, status(provider), noStore);
       if (!admin) return denied();
-      if (method === 'GET' && path === '/api/organization/ai-key/reveal')
-        return stored.key ? json(route, 200, { organizationId: ORG_ID, version: stored.version, apiKey: stored.key }, { 'Cache-Control': 'no-store' }) : json(route, 404, { error: 'Sin clave' });
-      if (Number(method === 'PUT' ? body?.baseVersion : url.searchParams.get('baseVersion')) !== stored.version) return json(route, 409, { error: 'Otro administrador la cambió.', current: status() });
+      if (method === 'GET')
+        return stored.key ? json(route, 200, { organizationId: ORG_ID, provider, version: stored.version, apiKey: stored.key }, noStore) : json(route, 404, { error: 'Sin clave' });
+      if (Number(method === 'PUT' ? body?.baseVersion : url.searchParams.get('baseVersion')) !== stored.version) return json(route, 409, { error: 'Otro administrador la cambió.', current: status(provider) });
       stored.key = method === 'PUT' ? String(body.apiKey) : null;
       stored.version++;
-      return json(route, 200, status());
+      return json(route, 200, status(provider));
     }
-    if (path.startsWith('/api/ai/gemini/')) {
-      if (!state.organizationAiKey.key) return json(route, 409, { error: { code: 409, status: 'FAILED_PRECONDITION', message: 'Sin clave', details: [{ reason: 'ORGANIZATION_KEY_MISSING' }] } });
+    if (path.startsWith(`${GEMINI_PROXY_BASE}/`)) {
+      if (!state.organizationAiKeys.gemini.key) return json(route, 409, { error: { code: 409, status: 'FAILED_PRECONDITION', message: 'Sin clave', details: [{ reason: 'ORGANIZATION_KEY_MISSING' }] } });
       return handleGemini(route, request, url);
+    }
+    if (path.startsWith(`${ANTHROPIC_PROXY_BASE}/`)) {
+      if (!state.organizationAiKeys.anthropic.key) return json(route, 409, anthropicErrorBody('organization_key_error', 'Sin clave', 'ORGANIZATION_KEY_MISSING'));
+      return handleAnthropic(route, request, url.pathname.slice(ANTHROPIC_PROXY_BASE.length));
     }
     if (path === '/api/organization/profile' && method === 'GET')
       return json(route, 200, { success: true, organizationId: ORG_ID, version: 1, profile: { name: ORG_NAME, rncOrId: '', phone: '000-000-0000', email: 'contacto@e2e-solarsim.invalid' } });
@@ -389,6 +415,34 @@ export async function installMockBackend(page: Page, options: MockBackendOptions
     return route.fulfill({ status: 200, headers: { 'Content-Type': 'text/event-stream', 'Access-Control-Allow-Origin': '*' }, body: `data: ${JSON.stringify(response)}\r\n\r\n` });
   };
 
+  /** `path`: la ruta de la API de Anthropic, venga directa o por el proxy. */
+  const handleAnthropic = async (route: Route, request: Request, path: string) => {
+    const method = request.method();
+    if (method === 'OPTIONS') return route.fulfill({ status: 204, headers: corsHeaders });
+    if (method === 'GET' && path === '/v1/models') {
+      const data = [['claude-sonnet-5-5', 'Claude Sonnet 5.5'], ['claude-opus-5-5', 'Claude Opus 5.5']].map(([id, display_name]) => ({ type: 'model', id, display_name, created_at: '2026-01-01T00:00:00Z' }));
+      return json(route, 200, { data, has_more: false, first_id: data[0].id, last_id: data.at(-1)!.id });
+    }
+    const body = parseBody(request);
+    // La app siempre conversa en streaming; lo demás no está simulado.
+    if (method !== 'POST' || path !== '/v1/messages' || !body?.stream) {
+      state.unexpected.push(`${method} ${request.url()} (Claude sin simular)`);
+      return json(route, 404, anthropicErrorBody('not_found_error', 'Sin simular en E2E'));
+    }
+    const call: AnthropicCall = { model: body.model, body };
+    state.anthropic.push(call);
+    if (!options.anthropic) return json(route, 500, anthropicErrorBody('api_error', 'Guion de Claude no definido en la prueba'));
+    const events = [
+      { type: 'message_start', message: { id: randomId('msg_'), type: 'message', role: 'assistant', model: call.model, content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 100, output_tokens: 1 } } },
+      { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
+      { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: options.anthropic(call) } },
+      { type: 'content_block_stop', index: 0 },
+      { type: 'message_delta', delta: { stop_reason: 'end_turn', stop_sequence: null }, usage: { output_tokens: 20 } },
+      { type: 'message_stop' },
+    ];
+    return route.fulfill({ status: 200, headers: { 'Content-Type': 'text/event-stream', 'Access-Control-Allow-Origin': '*' }, body: events.map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join('') });
+  };
+
   await page.route('**/*', async (route) => {
     const request = route.request();
     let url: URL;
@@ -411,6 +465,7 @@ export async function installMockBackend(page: Page, options: MockBackendOptions
     if (url.origin === API_ORIGIN) return handleApi(route, request, url);
     if (url.origin === VIEWER_ORIGIN) return handleWorker(route, request, url);
     if (url.hostname === GEMINI_HOST) return handleGemini(route, request, url);
+    if (url.hostname === ANTHROPIC_HOST) return handleAnthropic(route, request, url.pathname);
     if (url.hostname === 'fonts.googleapis.com') return route.fulfill({ status: 200, contentType: 'text/css', body: '/* fuentes deshabilitadas en E2E */' });
     if (url.hostname === 'fonts.gstatic.com') return route.fulfill({ status: 404, body: '' });
     state.unexpected.push(`${request.method()} ${request.url()}`);

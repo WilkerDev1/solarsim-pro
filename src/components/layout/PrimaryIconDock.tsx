@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from "react";
 import { useSimulationStore } from "../../store/useSimulationStore";
-import { DEFAULT_GEMINI_MODEL } from "../../services/llm/models";
+import { activeAiModel } from "../../store/slices/aiSlice";
+import { LLM_PROVIDER_NAMES } from "../../services/llm/errors";
 import { useShallow } from 'zustand/react/shallow';
 import {
   Sun,
@@ -51,8 +52,9 @@ export const PrimaryIconDock: React.FC<PrimaryIconDockProps> = ({
     isTrashActive,
     setIsTrashActive,
     projects,
-    geminiModel,
-  } = useSimulationStore(useShallow((s) => ({ activeView: s.activeView, setActiveView: s.setActiveView, sidebarTheme: s.sidebarTheme, toggleSidebarTheme: s.toggleSidebarTheme, openNewProjectModal: s.openNewProjectModal, openAIDatasheetModal: s.openAIDatasheetModal, openAIPriceCatalogModal: s.openAIPriceCatalogModal, openUpdateModal: s.openUpdateModal, openSettingsModal: s.openSettingsModal, isSettingsModalOpen: s.isSettingsModalOpen, closeSettingsModal: s.closeSettingsModal, updateInfo: s.updateInfo, setActiveFolderId: s.setActiveFolderId, setActiveTeamMemberFilter: s.setActiveTeamMemberFilter, isTrashActive: s.isTrashActive, setIsTrashActive: s.setIsTrashActive, projects: s.projects, geminiModel: s.geminiModel })));
+    aiProvider,
+    activeModel,
+  } = useSimulationStore(useShallow((s) => ({ activeView: s.activeView, setActiveView: s.setActiveView, sidebarTheme: s.sidebarTheme, toggleSidebarTheme: s.toggleSidebarTheme, openNewProjectModal: s.openNewProjectModal, openAIDatasheetModal: s.openAIDatasheetModal, openAIPriceCatalogModal: s.openAIPriceCatalogModal, openUpdateModal: s.openUpdateModal, openSettingsModal: s.openSettingsModal, isSettingsModalOpen: s.isSettingsModalOpen, closeSettingsModal: s.closeSettingsModal, updateInfo: s.updateInfo, setActiveFolderId: s.setActiveFolderId, setActiveTeamMemberFilter: s.setActiveTeamMemberFilter, isTrashActive: s.isTrashActive, setIsTrashActive: s.setIsTrashActive, projects: s.projects, aiProvider: s.aiProvider, activeModel: activeAiModel(s) })));
 
   const [isAIMenuOpen, setIsAIMenuOpen] = useState(false);
   const aiMenuRef = useRef<HTMLDivElement>(null);
@@ -255,7 +257,7 @@ export const PrimaryIconDock: React.FC<PrimaryIconDockProps> = ({
             </button>
           )}
 
-          {/* 3. Botón Unificado de IA Gemini con Menú Selector */}
+          {/* 3. Botón Unificado de IA con Menú Selector */}
           <div className="relative">
             <button
               aria-expanded={isAIMenuOpen}
@@ -291,7 +293,7 @@ export const PrimaryIconDock: React.FC<PrimaryIconDockProps> = ({
                         Herramientas de IA
                       </h4>
                       <p className="text-[10px] text-slate-400">
-                        Google Gemini Multimodal
+                        {LLM_PROVIDER_NAMES[aiProvider]}
                       </p>
                     </div>
                   </div>
@@ -386,7 +388,7 @@ export const PrimaryIconDock: React.FC<PrimaryIconDockProps> = ({
                   <span className="text-[10px] text-slate-400 truncate max-w-[170px]">
                     Modelo:{" "}
                     <span className="text-zinc-300 font-mono">
-                      {geminiModel || DEFAULT_GEMINI_MODEL}
+                      {activeModel}
                     </span>
                   </span>
                   <button

@@ -96,7 +96,7 @@ export async function extractInvoiceWithLlm({ client, model, file, signal }: Inv
     client,
     signal,
     timeoutMs: INVOICE_EXTRACTION_TIMEOUT_MS,
-    invalidMessage: 'Gemini no devolvió una lectura válida de la factura. No se usó ningún dato.',
+    invalidMessage: 'La IA no devolvió una lectura válida de la factura. No se usó ningún dato.',
     request: {
       model,
       systemInstruction: INVOICE_EXTRACTION_INSTRUCTION,

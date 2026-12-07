@@ -1,15 +1,15 @@
-version: 2.14.0
+version: 2.16.0
 files:
-  - url: SolarSim-Pro-2.14.0.AppImage
-    sha512: ebeyM/DKKg6iseiKtSEfxReT+rKKurfasK7IXIfgKpI0WBiUnBciv55U3UFLTo9OrAv3kAPJXZY06OhSpEUGhw==
-    size: 176005524
-    blockMapSize: 184744
-  - url: SolarSim-Pro-2.14.0.deb
-    sha512: t2FDn22+ydjYgEX5LxRogG5COXSHvdVKZR7xeZl1zSQaRZG88MZ0BwNdVLwEe5xQKx/9lJFGanhJzdeqRDnlUg==
-    size: 135759416
-  - url: SolarSim-Pro-2.14.0.pacman
-    sha512: tcWo0sptDCj1MktPTIAtzxky+6cmdB0yPm4f83rV7NXov5QCBNb5Hbw2PFQyL3qS5Xn002W6VDTaOrZe0a7zag==
-    size: 121656084
-path: SolarSim-Pro-2.14.0.AppImage
-sha512: ebeyM/DKKg6iseiKtSEfxReT+rKKurfasK7IXIfgKpI0WBiUnBciv55U3UFLTo9OrAv3kAPJXZY06OhSpEUGhw==
-releaseDate: '2026-12-04T01:25:57.685Z'
+  - url: SolarSim-Pro-2.16.0.AppImage
+    sha512: z2rIQ9tUPydtrKClSLz2FZo7iJwyZYn5aW5AgJW9FUOUOHCSLFL39xbbcK2+mwXh1vUo5Z4R6K6BSh2ILFvR8Q==
+    size: 176098949
+    blockMapSize: 183961
+  - url: SolarSim-Pro-2.16.0.deb
+    sha512: ze9MXxB5jy63VPJZdlUSJDWXxqBktMSirszRrhrOFUMIh8qtVliADw2QeB1L3sIl9CGXgGwHNkNy6YT9HZV22A==
+    size: 135528156
+  - url: SolarSim-Pro-2.16.0.pacman
+    sha512: 5HuexSyqgWqJ4MToiowsRbXU5K/sdUIU3ZLHXKJZHqPcuM/ceFQdxDL4RHZ4UlzeDTAQH4AUxCx/oeByttmY4A==
+    size: 121487012
+path: SolarSim-Pro-2.16.0.AppImage
+sha512: z2rIQ9tUPydtrKClSLz2FZo7iJwyZYn5aW5AgJW9FUOUOHCSLFL39xbbcK2+mwXh1vUo5Z4R6K6BSh2ILFvR8Q==
+releaseDate: '2026-12-07T05:47:46.531Z'

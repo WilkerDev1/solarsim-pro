@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import {
   assertAllowedTarget,
+  containsAnthropicKey,
   containsGoogleKey,
   cspProblems,
   extractJsAssets,
@@ -91,6 +92,8 @@ test('Assets: extracción de chunks y detección de claves de Google', () => {
   assert.deepEqual(extractJsAssets('import("./lazy-1.js")'), [], 'un ./x.js fuera de /assets/ no cuenta');
   assert.equal(containsGoogleKey(`const k="AIza${'A'.repeat(35)}"`), true);
   assert.equal(containsGoogleKey('const k=""; // AIza corto'), false);
+  assert.equal(containsAnthropicKey(`const k="sk-ant-api03-${'A'.repeat(20)}"`), true);
+  assert.equal(containsAnthropicKey('const k="sk-ant-corto"'), false);
 });
 
 /** Bloque YAML de un servicio de la composición (sangría de dos espacios bajo `services:`). */

@@ -17,6 +17,7 @@
  *
  * El sello, la sincronización, el diario de deshacer y la idempotencia son del store (`commitProjectEdits`).
  */
+import { LEY5707_CREDIT_YEARS } from '../../shared/financialRules';
 import type { ProjectSimulation } from '../types';
 import type { EnergyCalculationMode } from '../../shared/applicationFeatures';
 import { migrateLegacySpecs } from '../../shared/equipment';
@@ -64,6 +65,8 @@ export interface ProjectEditMetrics {
   netInvestmentUSD: number;
   year1SavingsUSD: number;
   paybackYears: number;
+  /** Crédito de ISR de la Ley 57-07 (precio menos inversión neta) y en cuántos años se recupera; ausente si no se aplica. */
+  ley5707Credit?: { totalUSD: number; perYearUSD: number; years: number };
 }
 
 export interface ProjectEditsContext extends ProjectEditContext {
@@ -333,6 +336,7 @@ export function projectEditMetrics(project: ProjectSimulation, mode: EnergyCalcu
     systemCapacityKWp: s.systemCapacityKWp, annualProductionKWh: s.annualProductionKWh, energyCoveragePct: s.energyCoveragePct,
     ...(savedKWh !== undefined ? { annualSavingsKWh: savedKWh } : {}),
     contractPriceUSD: s.contractPriceUSD, netInvestmentUSD: s.netInvestmentUSD, year1SavingsUSD: s.year1SavingsUSD, paybackYears: s.paybackYears,
+    ...(project.financials?.applyLey5707 ? { ley5707Credit: { totalUSD: s.ley5707CreditUSD, perYearUSD: Math.round(s.ley5707CreditUSD / LEY5707_CREDIT_YEARS * 100) / 100, years: LEY5707_CREDIT_YEARS } } : {}),
   };
 }
 

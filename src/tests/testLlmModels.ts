@@ -55,7 +55,7 @@ assert(infos.every((m) => m.isRecommended), 'documented presets stay recommended
 
 // Con una clave local, el acceso carga el adaptador bajo demanda y usa el fetch global (que en pruebas lanza: sin red).
 {
-  const result = await listAvailableGeminiModels(() => createAiClient({ kind: 'local', apiKey: 'synthetic-key' }));
+  const result = await listAvailableGeminiModels(() => createAiClient({ provider: 'gemini', kind: 'local', apiKey: 'synthetic-key' }));
   assert.equal(result.success, false);
   assert.match(result.error!, /conectar/, 'the lazily loaded adapter maps the failed fetch to a network error');
   assert.equal(result.models, DEFAULT_POPULAR_MODELS);

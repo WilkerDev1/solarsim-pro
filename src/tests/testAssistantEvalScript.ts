@@ -16,6 +16,7 @@ import {
   EVAL_CASES, EXIT_ERROR, EXIT_FAILED, EXIT_OK, EXIT_USAGE, exitCodeFor, formatReport, parseEvalArgs, redact, runEvalSuite,
   type EvalReport,
 } from '../../scripts/qa/assistantEvalRunner';
+import { liveSecrets, missingLiveKeys, onlyModels } from '../../scripts/qa/liveLlm';
 import { ScriptedLlm, type ScriptedStep } from './support/scriptedLlm';
 import { frOf } from './support/assistantHarness';
 import { DECISION_GOOD } from './support/decisionEvalScripts';
@@ -102,7 +103,7 @@ const GOOD: Record<string, ScriptedStep[]> = {
     said('Ese inversor no está en el catálogo; te propongo el LuxPower de 10 kW: confírmalo.'),
   ],
   'dos-cambios': [
-    edit('Cobertura y baterías', [{ op: 'set', path: 'rates.targetCoveragePct', valueJson: '80' }, { op: 'set_storage', enabled: true }]), said('Cobertura al 80 % y con baterías.'),
+    edit('Cobertura y baterías', [{ op: 'set_coverage', pct: 80, resizePanels: true }, { op: 'set_storage', enabled: true }]), said('Cobertura al 80 % y con baterías.'),
   ],
 };
 /** Un modelo que no hace nada útil: contesta con texto y ya. Con turnos de sobra para los casos de varios mensajes. */
@@ -255,9 +256,9 @@ for (const wanted of ['crea una propuesta', 'ponle baterías', 'sube la cobertur
 
 // ── Argumentos y códigos de salida ─────────────────────────────────────────────────────────────────────────────────────────────────
 {
-  assert.deepEqual(parseEvalArgs([]), { ok: true, models: [DEFAULT_GEMINI_MODEL], only: [], list: false, json: false, timeoutSec: 180, repeat: 1 });
-  assert.deepEqual(parseEvalArgs(['--model', 'a', '--model', 'b', '--only', 'baterias,cobertura-90', '--json', '--timeout', '30', '--repeat', '3']),
-    { ok: true, models: ['a', 'b'], only: ['baterias', 'cobertura-90'], list: false, json: true, timeoutSec: 30, repeat: 3 });
+  assert.deepEqual(parseEvalArgs([]), { ok: true, models: [DEFAULT_GEMINI_MODEL], only: [], list: false, json: false, timeoutSec: 180, repeat: 1, fallback: true });
+  assert.deepEqual(parseEvalArgs(['--model', 'a', '--model', 'b', '--only', 'baterias,cobertura-90', '--json', '--timeout', '30', '--repeat', '3', '--no-fallback']),
+    { ok: true, models: ['a', 'b'], only: ['baterias', 'cobertura-90'], list: false, json: true, timeoutSec: 30, repeat: 3, fallback: false });
   assert.equal(parseEvalArgs(['--list']).ok && (parseEvalArgs(['--list']) as { list: boolean }).list, true);
   for (const bad of [['--model'], ['--nope'], ['--timeout', 'x'], ['--timeout', '0'], ['--repeat', '0'], ['--repeat', 'x'], ['--only', 'no-existe']]) {
     const parsed = parseEvalArgs(bad);
@@ -276,15 +277,35 @@ for (const wanted of ['crea una propuesta', 'ponle baterías', 'sube la cobertur
 // ── Frontera: la clave solo se lee del entorno y nunca se imprime ──────────────────────────────────────────────────────────────────
 {
   const cli = readFileSync(new URL('../../scripts/qa/evalAssistant.ts', import.meta.url), 'utf8');
-  assert.match(cli, /process\.env\.GEMINI_API_KEY/, 'la clave sale del entorno');
+  assert.match(cli, /createLiveLlm\(model, process\.env\)/, 'la clave sale del entorno');
+  assert.deepEqual(missingLiveKeys(['claude-haiku-5-5', 'gemini-4-hydrogen', 'claude-sonnet-5-5'], { GEMINI_API_KEY: 'x' }), ['ANTHROPIC_API_KEY'], 'cada modelo pide la clave de su proveedor');
+  assert.deepEqual(liveSecrets(['claude-haiku-5-5'], { GEMINI_API_KEY: 'g', ANTHROPIC_API_KEY: ' a ' }), ['a']);
   assert.ok(!/console\.(log|error|warn)\([^)]*apiKey/.test(cli), 'ningún console.* recibe la clave');
   assert.ok(!/--(api-?key|key)\b/.test(cli), 'sin argumento de línea de órdenes para la clave (quedaría en el historial del shell)');
-  assert.ok(/GEMINI_API_KEY/.test(cli) && /Falta GEMINI_API_KEY/.test(cli), 'sin clave, sale con el mensaje y el código de uso');
+  assert.match(cli, /missing\.length\).*EXIT_USAGE/, 'sin clave, sale con el mensaje y el código de uso');
   for (const file of ['../../scripts/qa/evalAssistant.ts', '../../scripts/qa/assistantEvalRunner.ts']) {
     const source = readFileSync(new URL(file, import.meta.url), 'utf8');
     assert.ok(!/shared\/geminiTransport|electron\/ai|ai-invoice|features\/assistant\/service|useAppAssistant/.test(source), `${file}: no depende de lo que F6 borra`);
     assert.ok(!/solarsim\.electsun|fetch\(/.test(source), `${file}: sin red de SolarSim ni fetch propio`);
   }
+}
+
+// Con un modelo de Claude la sesión usa ese proveedor y ese modelo; `--no-fallback` no llama a ningún otro. Los tokens se suman.
+{
+  const llm = new ScriptedLlm(GOOD['crea-propuesta'] ?? []);
+  const model = 'claude-haiku-5-5';
+  let state: unknown[] = [];
+  const spy = { ...({} as LlmClient), provider: 'anthropic' as const, stream: (async function* (...args: Parameters<LlmClient['stream']>) {
+    const s = useSimulationStore.getState();
+    state = [s.aiProvider, s.anthropicModel, args[0].model];
+    for await (const event of llm.stream(...args)) yield event.type === 'done' ? { ...event, response: { ...event.response, usage: { inputTokens: 10, cachedTokens: 4, outputTokens: 2, thinkingTokens: 1, totalTokens: 13 } } } : event;
+  }) as LlmClient['stream'] };
+  const report = await runEvalSuite({ models: [model], cases: EVAL_CASES, only: ['crea-propuesta'], clientFor: () => onlyModels(spy, [model]), secrets: [] });
+  const [result] = report.results;
+  assert.equal(result.status, 'pass', JSON.stringify(result));
+  assert.deepEqual(state, ['anthropic', model, model]);
+  assert.deepEqual(result.usage, { input: 10 * result.steps, cached: 4 * result.steps, output: 3 * result.steps });
+  await assert.rejects(async () => { for await (const event of onlyModels(spy, [model]).stream({ model: 'claude-sonnet-5-5', contents: [] })) void event; }, /no se llama a claude-sonnet-5-5/);
 }
 
 // «Detener» en la evaluación también cierra la respuesta retenida: no queda un stream abierto hacia el modelo.

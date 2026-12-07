@@ -6,9 +6,15 @@ import { lockOrganizationAdmin } from "../membership.js";
 import { readObjectBody } from "../request.js";
 import { isAdminRole } from "../../../shared/permissions.js";
 import {
+  AI_PROVIDERS,
+  DEFAULT_AI_PROVIDER,
+  ORGANIZATION_AI_KEYS_PATH,
   ORGANIZATION_AI_KEY_PATH,
-  normalizeAiKey,
+  isAiProvider,
+  normalizeProviderAiKey,
+  type AiProvider,
   type OrganizationAiKeyStatus,
+  type OrganizationAiKeysStatus,
 } from "../../../shared/organizationAi.js";
 
 export interface StoredAiKey {
@@ -17,19 +23,33 @@ export interface StoredAiKey {
   version: number;
   needsReentry: boolean;
 }
+
+/**
+ * Authenticated data of the ciphertext. Gemini keeps the one of 2.16.0 (the organization alone); the others add the
+ * provider, so a value copied between providers or organizations does not open.
+ */
+const vaultContext = (organizationId: string, provider: AiProvider) =>
+  provider === "gemini" ? organizationId : `${organizationId}:${provider}`;
+
 export async function readOrganizationAiKey(
   db: Pool | PoolClient,
   vault: AiKeyVault,
   organizationId: string,
+  provider: AiProvider = DEFAULT_AI_PROVIDER,
 ): Promise<StoredAiKey> {
-  const row = (
-    await db.query(
-      "SELECT ciphertext, version FROM organization_ai_keys WHERE organization_id=$1",
-      [organizationId],
-    )
-  ).rows[0];
+  const { rows } =
+    provider === "gemini"
+      ? await db.query(
+          "SELECT ciphertext, version FROM organization_ai_keys WHERE organization_id=$1",
+          [organizationId],
+        )
+      : await db.query(
+          "SELECT ciphertext, version FROM organization_provider_ai_keys WHERE organization_id=$1 AND provider=$2",
+          [organizationId, provider],
+        );
+  const row = rows[0];
   const apiKey = row?.ciphertext
-    ? vault.decrypt(organizationId, row.ciphertext)
+    ? vault.decrypt(vaultContext(organizationId, provider), row.ciphertext)
     : null;
   return {
     apiKey,
@@ -38,10 +58,43 @@ export async function readOrganizationAiKey(
   };
 }
 
+/** Inside the CAS transaction of `write`. `null` removes the key and keeps the row. */
+async function storeOrganizationAiKey(
+  client: PoolClient,
+  vault: AiKeyVault,
+  user: AuthUser,
+  provider: AiProvider,
+  apiKey: string | null,
+  version: number,
+): Promise<void> {
+  const values = [
+    user.organizationId,
+    apiKey &&
+      vault.encrypt(vaultContext(user.organizationId, provider), apiKey),
+    version,
+    user.id,
+  ];
+  if (provider === "gemini")
+    await client.query(
+      `INSERT INTO organization_ai_keys (organization_id,ciphertext,version,updated_by_id) VALUES ($1,$2,$3,$4)
+       ON CONFLICT (organization_id) DO UPDATE SET ciphertext=EXCLUDED.ciphertext, version=EXCLUDED.version,
+         updated_by_id=EXCLUDED.updated_by_id, updated_at=clock_timestamp()`,
+      values,
+    );
+  else
+    await client.query(
+      `INSERT INTO organization_provider_ai_keys (organization_id,ciphertext,version,updated_by_id,provider) VALUES ($1,$2,$3,$4,$5)
+       ON CONFLICT (organization_id,provider) DO UPDATE SET ciphertext=EXCLUDED.ciphertext, version=EXCLUDED.version,
+         updated_by_id=EXCLUDED.updated_by_id, updated_at=clock_timestamp()`,
+      [...values, provider],
+    );
+}
+
 /** What each role may know: members, whether there is a key; ADMIN, also its last 4 characters. */
-function statusFor(user: AuthUser, stored: StoredAiKey) {
+function statusFor(user: AuthUser, stored: StoredAiKey, route: KeyRoute) {
   const status: OrganizationAiKeyStatus = {
     organizationId: user.organizationId,
+    ...labelOf(route),
     configured: stored.apiKey !== null,
     version: stored.version,
   };
@@ -52,7 +105,15 @@ function statusFor(user: AuthUser, stored: StoredAiKey) {
   return status;
 }
 
-/** AI key of the organization (ADR 0014): status for members; set, remove and reveal only for ADMIN. */
+/** `legacy`: the route of 2.16.0, always Gemini, whose responses do not name the provider. */
+interface KeyRoute {
+  provider: AiProvider;
+  legacy?: boolean;
+}
+const labelOf = ({ provider, legacy }: KeyRoute) =>
+  legacy ? {} : { provider };
+
+/** AI keys of the organization (ADR 0014): status for members; set, remove and reveal only for ADMIN. */
 export function registerOrganizationAiKeyRoutes(
   app: Hono,
   deps: Dependencies,
@@ -74,6 +135,7 @@ export function registerOrganizationAiKeyRoutes(
   async function write(
     c: Context,
     user: AuthUser,
+    route: KeyRoute,
     baseVersion: number,
     apiKey: string | null,
   ) {
@@ -89,31 +151,31 @@ export function registerOrganizationAiKeyRoutes(
         client,
         vault,
         user.organizationId,
+        route.provider,
       );
       if (current.version !== baseVersion) {
         await client.query("ROLLBACK");
         return c.json(
           {
             error: "Otro administrador cambió la clave; revisa el estado",
-            current: statusFor(user, current),
+            current: statusFor(user, current, route),
           },
           409,
         );
       }
       const version = current.version + 1;
-      await client.query(
-        `INSERT INTO organization_ai_keys (organization_id,ciphertext,version,updated_by_id) VALUES ($1,$2,$3,$4)
-         ON CONFLICT (organization_id) DO UPDATE SET ciphertext=EXCLUDED.ciphertext, version=EXCLUDED.version,
-           updated_by_id=EXCLUDED.updated_by_id, updated_at=clock_timestamp()`,
-        [
-          user.organizationId,
-          apiKey && vault.encrypt(user.organizationId, apiKey),
-          version,
-          user.id,
-        ],
+      await storeOrganizationAiKey(
+        client,
+        vault,
+        user,
+        route.provider,
+        apiKey,
+        version,
       );
       await client.query("COMMIT");
-      return c.json(statusFor(user, { apiKey, version, needsReentry: false }));
+      return c.json(
+        statusFor(user, { apiKey, version, needsReentry: false }, route),
+      );
     } catch (error) {
       await client.query("ROLLBACK");
       throw error;
@@ -122,48 +184,103 @@ export function registerOrganizationAiKeyRoutes(
     }
   }
 
-  app.get(ORGANIZATION_AI_KEY_PATH, async (c) => {
-    const user = await session(c);
-    if (!user) return c.json({ error: "No autorizado" }, 401);
-    return c.json(
-      statusFor(
-        user,
-        await readOrganizationAiKey(pool, vault, user.organizationId),
+  /** The four operations on one key; `resolve` says which one, `null` for an unknown provider. */
+  function registerKey(
+    path: string,
+    resolve: (c: Context) => KeyRoute | null,
+  ): void {
+    const handle =
+      (
+        adminOnly: boolean,
+        run: (c: Context, user: AuthUser, route: KeyRoute) => Promise<Response>,
+      ) =>
+      async (c: Context) => {
+        const user = await session(c);
+        if (!user) return c.json({ error: "No autorizado" }, 401);
+        const route = resolve(c);
+        if (!route)
+          return c.json({ error: "Proveedor de IA no admitido" }, 404);
+        if (adminOnly && !isAdminRole(user.role)) return denied(c);
+        return run(c, user, route);
+      };
+    const read = (user: AuthUser, route: KeyRoute) =>
+      readOrganizationAiKey(pool, vault, user.organizationId, route.provider);
+
+    app.get(
+      path,
+      handle(false, async (c, user, route) =>
+        c.json(statusFor(user, await read(user, route), route)),
       ),
     );
-  });
-  app.get(`${ORGANIZATION_AI_KEY_PATH}/reveal`, async (c) => {
-    const user = await session(c);
-    if (!user) return c.json({ error: "No autorizado" }, 401);
-    if (!isAdminRole(user.role)) return denied(c);
-    const { apiKey, version } = await readOrganizationAiKey(
-      pool,
-      vault,
-      user.organizationId,
+    app.get(
+      `${path}/reveal`,
+      handle(true, async (c, user, route) => {
+        const { apiKey, version } = await read(user, route);
+        return apiKey
+          ? c.json({
+              organizationId: user.organizationId,
+              ...labelOf(route),
+              apiKey,
+              version,
+            })
+          : c.json(
+              { error: "La organización no tiene una clave guardada" },
+              404,
+            );
+      }),
     );
-    return apiKey
-      ? c.json({ organizationId: user.organizationId, apiKey, version })
-      : c.json({ error: "La organización no tiene una clave guardada" }, 404);
-  });
-  app.put(ORGANIZATION_AI_KEY_PATH, async (c) => {
+    app.put(
+      path,
+      handle(true, async (c, user, route) => {
+        const body = await readObjectBody(c);
+        const apiKey = normalizeProviderAiKey(route.provider, body.apiKey);
+        if (!apiKey)
+          return c.json({ error: "La clave no tiene un formato válido" }, 400);
+        if (!Number.isSafeInteger(body.baseVersion) || body.baseVersion < 0)
+          return c.json({ error: "baseVersion inválida" }, 400);
+        return write(c, user, route, body.baseVersion, apiKey);
+      }),
+    );
+    app.delete(
+      path,
+      handle(true, async (c, user, route) => {
+        const base = c.req.query("baseVersion") ?? "";
+        if (!/^\d{1,9}$/.test(base))
+          return c.json({ error: "baseVersion inválida" }, 400);
+        return write(c, user, route, Number(base), null);
+      }),
+    );
+  }
+
+  registerKey(ORGANIZATION_AI_KEY_PATH, () => ({
+    provider: "gemini",
+    legacy: true,
+  }));
+  app.get(ORGANIZATION_AI_KEYS_PATH, async (c) => {
     const user = await session(c);
     if (!user) return c.json({ error: "No autorizado" }, 401);
-    if (!isAdminRole(user.role)) return denied(c);
-    const body = await readObjectBody(c);
-    const apiKey = normalizeAiKey(body.apiKey);
-    if (!apiKey)
-      return c.json({ error: "La clave no tiene un formato válido" }, 400);
-    if (!Number.isSafeInteger(body.baseVersion) || body.baseVersion < 0)
-      return c.json({ error: "baseVersion inválida" }, 400);
-    return write(c, user, body.baseVersion, apiKey);
+    const entries = await Promise.all(
+      AI_PROVIDERS.map(async (provider) => [
+        provider,
+        statusFor(
+          user,
+          await readOrganizationAiKey(
+            pool,
+            vault,
+            user.organizationId,
+            provider,
+          ),
+          { provider },
+        ),
+      ]),
+    );
+    return c.json({
+      organizationId: user.organizationId,
+      providers: Object.fromEntries(entries),
+    } satisfies OrganizationAiKeysStatus);
   });
-  app.delete(ORGANIZATION_AI_KEY_PATH, async (c) => {
-    const user = await session(c);
-    if (!user) return c.json({ error: "No autorizado" }, 401);
-    if (!isAdminRole(user.role)) return denied(c);
-    const base = c.req.query("baseVersion") ?? "";
-    if (!/^\d{1,9}$/.test(base))
-      return c.json({ error: "baseVersion inválida" }, 400);
-    return write(c, user, Number(base), null);
+  registerKey(`${ORGANIZATION_AI_KEYS_PATH}/:provider`, (c) => {
+    const provider = c.req.param("provider");
+    return isAiProvider(provider) ? { provider } : null;
   });
 }

@@ -38,7 +38,7 @@ const OPERATION_HELP = [
   'set_radiation {province?, coordinates?, solarSourceMode?, valueJson? con doce HSP}',
   'set_consumption {averageMonthlyKWh | valueJson con doce consumos}',
   'set_margin_pct {pct}; apply_official_tariff; best_supplier',
-  'set_coverage {pct, resizePanels?}: cobertura OBJETIVO. Con paneles a mano no los toca: el resultado trae la real y la pregunta que debes hacer. resizePanels: true SOLO si piden ajustarlos o aceptan',
+  'set_coverage {pct, resizePanels?}: cobertura OBJETIVO; haz la pregunta del resultado',
   'adjust {what, delta | deltaPct}: cambio RELATIVO («menos 500», «10 % más», «quítale 2»): lo calcula la app desde el valor actual, no tú',
   'upsert_item {id?, description, quantity, unitPriceUSD, unit?, exonerateITBIS?, applyMargin?, hideInQuotation?} y remove_item {id}',
   'upsert_discount {id?, description, discountType, value, target?} y remove_discount {id}',
@@ -47,7 +47,7 @@ const OPERATION_HELP = [
 export const APP_ASSISTANT_OWN_TOOLS: readonly AgentToolDefinition[] = [
   {
     name: 'get_proposal_state', title: 'Estado de la propuesta', kind: 'read', category: 'proposals', card: 'proposal', surfaces: SURFACE,
-    description: `Resumen compacto de una propuesta (cliente, tarifa, consumo, equipos con precio y procedencia, margen, extras y descuentos), sus avisos y si está completa. Con includeEditablePaths, también las rutas editables con su tipo y rango (para edit_proposal; filtra con section). ${RESULT_SHAPE}`,
+    description: `Resumen compacto de una propuesta (name es el cliente; tarifa, consumo, equipos con precio y procedencia, margen, crédito de la Ley 57-07 con sus años, extras y descuentos), sus avisos y si está completa. Con includeEditablePaths, también las rutas editables con su tipo y rango (para edit_proposal; filtra con section). ${RESULT_SHAPE}`,
     inputSchema: object({
       proposalId,
       includeEditablePaths: { type: 'boolean', description: 'Añadir las rutas editables con tipo y rango (solo si las necesitas: ya van resumidas en edit_proposal).' },
@@ -93,7 +93,7 @@ export const APP_ASSISTANT_OWN_TOOLS: readonly AgentToolDefinition[] = [
       title: { type: 'string', maxLength: 150, description: 'Resumen breve del cambio.' },
       previewOnly: { type: 'boolean', description: 'true: NO escribe; calcula el precio y los resultados exactos con esas ops. Para preguntas («¿y si…?», «¿cuánto costaría con…?»).' },
       ops: {
-        type: 'array', maxItems: 40, description: 'Operaciones, en una sola capa: op y sus argumentos.',
+        type: 'array', maxItems: 40, description: 'Cada una: op y sus argumentos.',
         items: object({
           op: { type: 'string', enum: [...PROPOSAL_OPERATIONS] },
           path: { type: 'string', maxLength: 80, description: `Ruta para set; [n] es el número de fila desde 0. Rutas: ${editablePathsDigest()}.` },
@@ -112,7 +112,7 @@ export const APP_ASSISTANT_OWN_TOOLS: readonly AgentToolDefinition[] = [
           coordinates: { type: 'string', maxLength: 60, description: 'Latitud, longitud.' },
           averageMonthlyKWh: { type: 'number', minimum: 0, maximum: 10000000 },
           pct: { type: 'number', minimum: 0, maximum: 1000, description: 'Margen o cobertura en %, p. ej. 35.' },
-          resizePanels: { type: 'boolean' },
+          resizePanels: { type: 'boolean', description: 'Omítelo si solo piden una cobertura («cobertura al 90»). true solo si piden ajustar los PANELES o aceptan tu pregunta.' },
           what: { type: 'string', enum: ['consumption', 'margin', 'panels', 'coverage'] },
           delta: { type: 'number', minimum: -10000000, maximum: 10000000, description: 'Con signo: kWh al mes, puntos de % o paneles.' },
           deltaPct: { type: 'number', minimum: -100, maximum: 1000, description: '% con signo sobre el valor actual (consumo o paneles).' },
@@ -203,7 +203,7 @@ export const APP_ASSISTANT_OWN_TOOLS: readonly AgentToolDefinition[] = [
   },
   {
     name: 'apply_scan_draft', title: 'Guardar escaneo en el catálogo', kind: 'guarded', category: 'catalog', surfaces: SURFACE,
-    description: 'Escribe en el catálogo las filas elegidas de un scan_document. Siempre espera la confirmación del usuario; se puede deshacer. Una fila sin precio no se aplica.',
+    description: 'Escribe en el catálogo las filas elegidas de un scan_document. Siempre espera la confirmación del usuario; se puede deshacer. Una ficha técnica se guarda sin esperar el precio: un equipo nuevo queda sin él (dilo) y uno existente conserva el suyo. En una lista de precios, la fila sin precio no se aplica.',
     inputSchema: object({
       scanId: id('scanId de scan_document.'),
       rows: {

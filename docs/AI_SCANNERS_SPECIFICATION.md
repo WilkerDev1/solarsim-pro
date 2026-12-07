@@ -66,7 +66,7 @@ Contrato de `requestStructured`:
 
 El modelo elegido se guarda con las preferencias junto a `geminiModelChosenByUser`. Antes cada instalación guardaba el predeterminado de fábrica como si fuera una elección; al hidratar, un predeterminado anterior (`gemini-2.0-flash`, `gemini-3.5-flash-lite`, `gemini-3.7-flash`, `gemini-3.8-flash`) pasa al actual salvo elección explícita. Elegir el predeterminado equivale a seguirlo en el futuro.
 
-La clave configurada se persiste con preferencias en almacenamiento local. **localStorage no es una bóveda cifrada**: el contexto del renderizador y quien acceda al perfil local pueden leerlo. Los archivos y datos incluidos en el prompt se transmiten a Google cuando se solicita el análisis. No guardar claves en fixtures, documentos, logs ni commits; usar credenciales sintéticas en regresiones. El header evita exposición en URLs, pero no cambia las condiciones de almacenamiento local o de tratamiento de datos del proveedor.
+La clave configurada se persiste con preferencias en almacenamiento local. **localStorage no es una bóveda cifrada**: el contexto del renderizador y quien acceda al perfil local pueden leerlo. Los archivos y datos incluidos en el prompt se transmiten al proveedor de IA activo (Google o Anthropic) cuando se solicita el análisis. Con Claude, cada imagen admite hasta 7,5 MB y 8000 píxeles por lado. No guardar claves en fixtures, documentos, logs ni commits; usar credenciales sintéticas en regresiones. El header evita exposición en URLs, pero no cambia las condiciones de almacenamiento local o de tratamiento de datos del proveedor.
 
 ## Evidencia y límites de QA
 

@@ -7,6 +7,7 @@ import { useSimulationStore } from '../store/useSimulationStore';
 import { executeAssistantToolset, operationsTouchPricing } from '../features/agentTools/appAssistant/toolset';
 import { assistantOwner } from '../features/assistant/tools';
 import { engineResults } from '../domain/proposalSnapshot';
+import { calculateProjectFinancialSummary } from '../engine/financeEngine';
 import { createNewProposal, isConsumptionEstimated } from '../domain/newProposal';
 import { offerCatalog, projectOf, resetEvalStore, sectionsOf, seedFreshProposal } from '../../scripts/qa/assistantEvalHarness';
 import { DEFAULT_SIMULATION_SETTINGS } from '../store/defaultSimulationSettings';
@@ -49,6 +50,24 @@ for (const op of [{ op: 'set_coverage', pct: 90 }, { op: 'set', path: 'rates.tar
   assert.equal(count(id), c.ifPanelsResized.panelCount);
   assert.equal(yes.data.coverage.realCoveragePct, c.ifPanelsResized.realCoveragePct);
   assert.equal(yes.data.coverage.question, undefined, 'ya ajustado, no pregunta nada');
+}
+// Los resultados traen el crédito de la Ley 57-07 del motor: el monto, lo que toca cada año y en cuántos (QA con Claude, 2026-12-07).
+{
+  const id = await fresh((p) => ({ ...p, financials: { ...p.financials, applyLey5707: true } }));
+  const credit = calculateProjectFinancialSummary(projectOf(id), 'legacy').ley5707CreditUSD;
+  assert.ok(credit > 0);
+  const creditOf = (results: any) => results.metrics?.ley5707Credit;
+  assert.deepEqual(creditOf(engineResults(projectOf(id))), { totalUSD: credit, perYearUSD: Math.round(credit / 3 * 100) / 100, years: 3 });
+  // En una vista previa, el de antes y el de después: nunca el actual como si fuera el de «¿y si…?».
+  const preview = await edit(id, [{ op: 'set', path: 'specs.panels[0].count', valueJson: '40' }], { previewOnly: true });
+  const { before, after } = preview.results;
+  assert.equal(creditOf(before).totalUSD, credit);
+  assert.equal(creditOf(after).totalUSD, Math.round((after.metrics.contractPriceUSD - after.metrics.netInvestmentUSD) * 100) / 100);
+  assert.ok(creditOf(after).totalUSD > credit);
+  const off = { ...projectOf(id), financials: { ...projectOf(id).financials, applyLey5707: false } };
+  assert.equal(creditOf(engineResults(off)), undefined, 'sin la ley, no hay crédito');
+  const incomplete = { ...projectOf(id), specs: { ...projectOf(id).specs, panels: projectOf(id).specs.panels!.map((g) => ({ ...g, unitPriceUSD: undefined })) } };
+  assert.equal(creditOf(engineResults(incomplete)), undefined, 'incompleta: ninguna cifra');
 }
 // Repetir el mismo objetivo tampoco toca los paneles y vuelve a dar las cifras (no un «sin cambios» mudo).
 {
@@ -103,6 +122,24 @@ for (const op of [{ op: 'set_coverage', pct: 90 }, { op: 'set', path: 'rates.tar
   const warning = r.warnings.find((w: string) => /queda corto/.test(w));
   assert.match(warning ?? '', new RegExp(`queda corto para ${total} paneles`), JSON.stringify(r.warnings));
   assert.doesNotMatch(warning, /dilo/);
+}
+// resizePanels sin que el usuario hable de los paneles ni conteste a esa pregunta no los toca (Haiku y Sonnet 5.5 lo ponían solos).
+{
+  const ops = [{ op: 'set_coverage', pct: 90, resizePanels: true }, { op: 'set_storage', enabled: true }];
+  const say = async (userText: string, previousReply = '', auto = false, extra: Record<string, unknown> = {}) => {
+    const id = await fresh(withPanels(7, auto));
+    const r = await executeAssistantToolset({ name: 'edit_proposal', args: { proposalId: id, ops, ...extra } }, { source: 'app-assistant', owner: assistantOwner(), turnId: 't', callId: `c${++seq}`, userText, previousReply }) as any;
+    return { r, count: count(id), project: projectOf(id) };
+  };
+  const offer = 'Objetivo 90 %; siguen los 7 paneles y la cobertura real es 52 %. ¿Los ajusto a 13 paneles (cobertura real 97.1 %)?';
+  for (const [text, reply] of [['sube la cobertura al 90 % y ponle baterías', ''], ['sí', 'Listo.'], ['sí', 'La propuesta tiene 7 paneles. ¿Le pongo baterías?'], ['ahora la cobertura al 90', offer], ['sí, pero la cobertura al 80', offer], ['sí, con cobertura de 120', offer], ['sí, sube más la cobertura', offer], ['si la cobertura no alcanza, avísame', offer]]) {
+    const { r, count: panels, project } = await say(text, reply);
+    assert.equal(r.status, 'applied', JSON.stringify(r.error));
+    assert.deepEqual([panels, project.rates.targetCoveragePct, project.specs.hasBattery], [7, 90, true], `«${text}»: lo demás se aplica`);
+    assert.match(r.data.coverage.question, /¿Los ajusto a/, 'y vuelve la pregunta');
+  }
+  for (const [text, reply] of [['ajústalos para cubrir el 90', ''], ['pon los PANELES que hagan falta para 90', ''], ['dimensiónalo al 90', ''], ['sí', offer], ['dale', offer], ['sí, para cubrir el 90 %', offer], ['Sí, con esa cobertura', offer], ['ok, con la cobertura de 97,1 %', offer]]) assert.ok((await say(text, reply)).count > 7, `«${text}» los ajusta`);
+  assert.ok((await say('cobertura al 90', '', true)).count > 7, 'con el cálculo automático se recalculan siempre');
 }
 // Fuera de rango: error, nada escrito.
 {
