@@ -32,7 +32,8 @@ RUN npm run build:web
 RUN test -f dist-web/index.html \
     && grep -q 'id="root"' dist-web/index.html \
     && if find dist-web -name '*.map' | grep -q .; then echo 'El bundle no puede llevar .map' >&2; exit 1; fi \
-    && if grep -rqE 'AIza[0-9A-Za-z_-]{35}' dist-web; then echo 'El bundle contiene una clave AIza…' >&2; exit 1; fi
+    && if grep -rqE 'AIza[0-9A-Za-z_-]{35}' dist-web; then echo 'El bundle contiene una clave AIza…' >&2; exit 1; fi \
+    && if grep -rqE 'sk-ant-[0-9A-Za-z._-]{16,}' dist-web; then echo 'El bundle contiene una clave sk-ant-…' >&2; exit 1; fi
 
 # Datos sintéticos del staging, generados desde el caso de referencia del motor.
 FROM deps AS fixtures

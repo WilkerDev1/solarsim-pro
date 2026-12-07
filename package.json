@@ -28,6 +28,7 @@
     "release:sign": "tsx scripts/release.ts --sign"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "1.17.0",
     "@google/genai": "3.6.1",
     "electron-updater": "^6.8.9",
     "html2canvas": "^1.4.1",

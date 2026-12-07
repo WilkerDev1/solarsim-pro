@@ -1,6 +1,6 @@
 # ADR 0008: Puerto LlmClient propio sobre el SDK oficial @google/genai
 
-Estado: aceptado (2026-11-27). Primera fase (F1a) del asistente único: puerto, adaptador, doble de pruebas y listado de modelos. Los escáneres (F1b) ya usan el puerto; el bucle del asistente (F4) se migra después; `shared/geminiTransport.ts` y `electron/ai` se retiraron en F6 ([ADR 0013](0013-eliminacion-del-camino-antiguo.md)).
+Estado: aceptado (2026-11-27). Primera fase (F1a) del asistente único: puerto, adaptador, doble de pruebas y listado de modelos. Los escáneres (F1b) ya usan el puerto; el bucle del asistente (F4) se migra después; `shared/geminiTransport.ts` y `electron/ai` se retiraron en F6 ([ADR 0013](0013-eliminacion-del-camino-antiguo.md)). El [ADR 0015](0015-proveedor-anthropic-claude.md) añade un segundo adaptador, `anthropicAdapter.ts` sobre `@anthropic-ai/sdk`: lo que aquí se dice de «un solo adaptador» vale desde entonces para cada SDK.
 
 ## Contexto
 

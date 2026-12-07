@@ -5,6 +5,7 @@ import { useSimulationStore } from '../../../store/useSimulationStore';
 import { useShallow } from 'zustand/react/shallow';
 import { GlobalTariffMatrix, UtilityDistributor } from '../../../types/tariffs';
 import { getTariffSource, gridUseChargeReference, tariffSourceFieldLabel } from '../../../utils/aiTariffContext';
+import { activeAiModel } from '../../../store/slices/aiSlice';
 import { GeminiTariffService } from '../../../services/geminiTariffService';
 import { applyTariffScanReview, describeTariffSource, PENDING_TARIFF_SOURCE, summarizeTariffScan, tariffScanRowKey, type TariffProvenanceDecision, type TariffScanReview } from '../../../utils/tariffExtraction';
 import {
@@ -27,13 +28,13 @@ interface AITariffResolutionModalProps {
 
 export const AITariffResolutionModal: React.FC<AITariffResolutionModalProps> = ({ isOpen, onClose }) => {
   const {
-    geminiModel,
+    activeModel,
     setTariffMatrix,
     syncTariffsWithServer,
     syncSettings,
     tariffMatrix,
     sessionGeneration,
-  } = useSimulationStore(useShallow((s) => ({ geminiModel: s.geminiModel, setTariffMatrix: s.setTariffMatrix, syncTariffsWithServer: s.syncTariffsWithServer, syncSettings: s.syncSettings, tariffMatrix: s.tariffMatrix, sessionGeneration: s.sessionGeneration })));
+  } = useSimulationStore(useShallow((s) => ({ activeModel: activeAiModel(s), setTariffMatrix: s.setTariffMatrix, syncTariffsWithServer: s.syncTariffsWithServer, syncSettings: s.syncSettings, tariffMatrix: s.tariffMatrix, sessionGeneration: s.sessionGeneration })));
 
   const [file, setFile] = useState<File | null>(null);
   const [fileBase64, setFileBase64] = useState<string | null>(null);
@@ -142,7 +143,7 @@ export const AITariffResolutionModal: React.FC<AITariffResolutionModalProps> = (
         mimeType,
         userPromptNotes: userNotes,
         client,
-        preferredModel: geminiModel || undefined,
+        preferredModel: activeModel,
         currentMatrix: tariffMatrix,
         signal: request.current.signal,
       });
@@ -157,7 +158,7 @@ export const AITariffResolutionModal: React.FC<AITariffResolutionModalProps> = (
         setSelectedDistributorTab(scanned.rows[0]?.distributor ?? scanned.gridUseCharges[0]?.distributor ?? 'EDEESTE');
       }
     } catch (err: any) {
-      if (isCurrent()) setErrorMessage(err.message || 'Error al procesar el pliego tarifario con Gemini IA.');
+      if (isCurrent()) setErrorMessage(err.message || 'Error al procesar el pliego tarifario con IA.');
     } finally {
       if (isCurrent()) setIsProcessing(false);
     }
@@ -316,7 +317,7 @@ export const AITariffResolutionModal: React.FC<AITariffResolutionModalProps> = (
                 {isProcessing ? (
                   <>
                     <RefreshCw className="w-4 h-4 animate-spin" />
-                    <span>Analizando resolución con Gemini IA...</span>
+                    <span>Analizando resolución con IA...</span>
                   </>
                 ) : (
                   <>

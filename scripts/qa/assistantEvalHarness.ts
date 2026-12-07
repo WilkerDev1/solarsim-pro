@@ -21,6 +21,7 @@ import type { LlmClient } from '../../src/services/llm/types';
 import type { AppView } from '../../src/store/types';
 import { setAssistantToolPorts } from '../../src/features/agentTools/appAssistant/ports';
 import { resetPublications, setPublicationExecutor } from '../../src/features/agentTools/appAssistant/publication';
+import { DEFAULT_ANTHROPIC_MODEL, isAnthropicModelId } from '../../src/services/llm/models';
 import { setSharedHistorySync } from '../../src/features/agentTools/appAssistant/deliverables';
 import { resetRevocations, setRevocationExecutor } from '../../src/features/agentTools/appAssistant/revocation';
 import { featureScope } from '../../shared/applicationFeatures';
@@ -122,7 +123,10 @@ export function resetEvalStore(options: EvalStoreOptions = {}): void {
     equipmentCatalog: structuredClone(options.catalog ?? offerCatalog()), deletedEquipmentIds: [], equipmentConflicts: {}, sessionGeneration: 0,
     defaultSimulationSettings: DEFAULT_SIMULATION_SETTINGS, localFeatureSettings: { ...DEFAULT_FEATURE_SETTINGS },
     agentPolicy: DEFAULT_AGENT_POLICY, agentActivity: [], pendingAgentActions: [], undoHistory: EMPTY_UNDO_HISTORY, canUndo: false, canRedo: false,
-    geminiApiKey: options.apiKey ?? 'synthetic-key', geminiModel: options.model ?? 'gemini-4-hydrogen',
+    // El nombre del modelo decide el proveedor activo, como en Ajustes → IA.
+    aiProvider: isAnthropicModelId(options.model ?? '') ? 'anthropic' : 'gemini',
+    geminiApiKey: options.apiKey ?? 'synthetic-key', geminiModel: isAnthropicModelId(options.model ?? '') ? 'gemini-4-hydrogen' : options.model ?? 'gemini-4-hydrogen',
+    anthropicApiKey: 'synthetic-key', anthropicModel: isAnthropicModelId(options.model ?? '') ? options.model : DEFAULT_ANTHROPIC_MODEL,
     isNewProjectModalOpen: false, isSettingsModalOpen: false,
     syncSettings: { ...store.getState().syncSettings, currentUser: null, authToken: null, autoSyncEnabled: false },
     ...options.patch,

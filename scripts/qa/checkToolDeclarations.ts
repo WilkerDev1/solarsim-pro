@@ -1,4 +1,4 @@
-// Comprobación manual, fuera de CI: ¿acepta la API real de Gemini todas las declaraciones de herramientas?
+// Comprobación manual, fuera de CI: ¿acepta la API real (Gemini o Claude) todas las declaraciones de herramientas?
 //
 // Envía las declaraciones de shared/agentTools/definitions.ts tal como las mandará el bucle nuevo (JSON Schema por
 // parametersJsonSchema, a través del puerto LlmClient) a cada modelo indicado, primero todas juntas y, si el lote
@@ -6,6 +6,7 @@
 //
 // Uso (factura peticiones reales con tu clave; la clave solo se lee de la variable de entorno):
 //   GEMINI_API_KEY=… npx tsx scripts/qa/checkToolDeclarations.ts --model gemini-4-hydrogen --model gemini-3.8-flash
+//   ANTHROPIC_API_KEY=… npx tsx scripts/qa/checkToolDeclarations.ts --model claude-haiku-5-5
 // Opciones:
 //   --model <id>        modelo a probar (repetible; por defecto DEFAULT_GEMINI_MODEL y FALLBACK_GEMINI_MODEL)
 //   --surface <nombre>  solo las herramientas de esa superficie (app-assistant, proposal-assistant, mcp)
@@ -24,7 +25,7 @@ import { AGENT_TOOL_DEFINITIONS } from '../../shared/agentTools/definitions';
 import { appAssistantToolDefinitions } from '../../src/features/agentTools/appAssistant/definitions';
 import type { AgentSource, AgentToolDefinition } from '../../shared/agentTools/types';
 import { DEFAULT_GEMINI_MODEL, FALLBACK_GEMINI_MODEL } from '../../src/services/llm/models';
-import { createGeminiLlmClient } from '../../src/services/llm/geminiAdapter';
+import { createLiveLlm, missingLiveKeys } from './liveLlm';
 import { isLlmError } from '../../src/services/llm/errors';
 import type { LlmClient, LlmToolDeclaration, LlmToolMode } from '../../src/services/llm/types';
 
@@ -111,16 +112,16 @@ async function promptCall(llm: LlmClient, model: string, tools: LlmToolDeclarati
 
 async function main() {
   const options = parseArgs(process.argv.slice(2));
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (!apiKey) { console.error('Falta GEMINI_API_KEY en el entorno.'); process.exit(2); }
+  const missing = missingLiveKeys(options.models, process.env);
+  if (missing.length) { console.error(`Falta ${missing.join(' y ')} en el entorno.`); process.exit(2); }
   const definitions = options.toolset
     ? appAssistantToolDefinitions()
     : AGENT_TOOL_DEFINITIONS.filter((d) => !options.surface || d.surfaces.includes(options.surface));
   const declarations = definitions.map(toolDeclaration);
-  const llm = createGeminiLlmClient({ apiKey });
   let rejected = 0;
   console.log(`${declarations.length} declaraciones${options.toolset ? ' del asistente de la app' : options.surface ? ` de ${options.surface}` : ''}; modelos: ${options.models.join(', ')}`);
   for (const model of options.models) {
+    const llm = await createLiveLlm(model, process.env);
     const all = await probe(llm, model, declarations, options.mode);
     console.log(`\n${model}: lote completo ${all.ok ? 'ACEPTADO' : `RECHAZADO (${all.message})`}`);
     if (!all.ok) rejected++;
@@ -134,6 +135,7 @@ async function main() {
   }
   if (options.prompts) {
     for (const model of options.models) {
+      const llm = await createLiveLlm(model, process.env);
       console.log(`\n${model}: peticiones que deben llamar a las herramientas nuevas`);
       for (const prompt of NEW_TOOL_PROMPTS) {
         const verdict = await promptCall(llm, model, declarations, prompt.text, options.mode);

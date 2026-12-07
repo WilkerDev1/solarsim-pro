@@ -18,6 +18,11 @@ export interface ErrorGuide { title: string; text: string; action?: 'settings' |
 export function assistantErrorGuide(error: { code: string; message: string }, admin: boolean): ErrorGuide | undefined {
   if (error.code === 'organization_key') return { title: 'La IA de tu organización no está disponible.', text: error.message, action: admin ? 'settings' : undefined };
   if (error.code === 'session_expired' || error.code === 'reauth_required') return { title: 'Tu sesión expiró.', text: 'Inicia sesión y vuelve a intentarlo; tu mensaje se conserva.', action: 'sign_in' };
+  // La clave de este dispositivo: la de Gemini sigue con el texto de siempre (`isMissingKeyError`).
+  if ((error.code === 'missing_key' || error.code === 'invalid_key') && /claude/i.test(error.message))
+    return error.code === 'missing_key'
+      ? { title: 'Falta la clave de Claude.', text: 'Configúrala en Ajustes de IA y vuelve a intentarlo.', action: 'settings' }
+      : { title: 'Anthropic Claude rechazó la clave.', text: 'Revísala en Ajustes de IA y vuelve a intentarlo.', action: 'settings' };
   return undefined;
 }
 

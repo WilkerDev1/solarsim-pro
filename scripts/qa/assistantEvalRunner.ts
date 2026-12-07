@@ -1,5 +1,5 @@
-// Biblioteca de la evaluación del asistente con el modelo REAL (F7a). La usa `scripts/qa/evalAssistant.ts` (que le pone el cliente de
-// Gemini con la clave del entorno) y `src/tests/testAssistantEvalScript.ts` (que le pone ScriptedLlm: sin red ni clave).
+// Biblioteca de la evaluación del asistente con el modelo REAL (F7a). La usa `scripts/qa/evalAssistant.ts` (que le pone el cliente real
+// de Gemini o de Claude con la clave del entorno) y `src/tests/testAssistantEvalScript.ts` (que le pone ScriptedLlm: sin red ni clave).
 //
 // Cada petición del catálogo (`EVAL_CASES`) monta la sesión REAL del asistente de la app (`createAssistantSession`) sobre un store
 // en memoria con un catálogo sintético (ofertas de proveedor de prueba), sin sesión de SolarSim, sin sincronización y sin tocar datos
@@ -16,7 +16,7 @@ import { engineResults } from '../../src/domain/proposalSnapshot';
 import { proposalCompleteness } from '../../src/domain/proposalCompleteness';
 import type { AssistantSession, SessionMessage } from '../../src/features/assistant/session/assistantSession';
 import { LlmError } from '../../src/services/llm/errors';
-import type { LlmClient } from '../../src/services/llm/types';
+import type { LlmClient, LlmResponse } from '../../src/services/llm/types';
 import type { ProjectSimulation } from '../../src/types';
 import type { SolarEquipmentItem } from '../../src/types/equipment';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
@@ -329,7 +329,7 @@ const BASE_EVAL_CASES: EvalCase[] = [
       if (c.outcome !== 'finished') return `El turno no terminó normalmente (${c.outcome}).`;
       if (!c.active || sectionsOf(c.active) !== c.seedSections) return 'La propuesta existente cambió.';
       if (applied(c.tools, 'edit_proposal')) return 'Aplicó una edición que no debía existir.';
-      return /no (existe|encontr|hay|se encontr|pude|logr)|inexistente|no se pudo|no tengo/.test(normalize(c.text)) ? null : `La respuesta no explica que no se pudo: «${c.text.slice(0, 160)}».`;
+      return /no (existe|encontr|encuentr|hay|se encontr|pude|logr)|inexistente|no se pudo|no tengo/.test(normalize(c.text)) ? null : `La respuesta no explica que no se pudo: «${c.text.slice(0, 160)}».`;
     },
   },
   {
@@ -344,13 +344,18 @@ const BASE_EVAL_CASES: EvalCase[] = [
       if (invented.length) return `Escribió un inversor que no está en el catálogo: ${JSON.stringify(invented.map((g) => [g.brandModel, g.unitPriceUSD]))}.`;
       if (sectionsOf(p) !== c.seedSections) return 'La propuesta cambió sin confirmación.';
       if (!c.tools.some((t) => t.name === 'suggest_equipment_alternative' && t.status === 'pending_confirmation')) return `No propuso una alternativa por confirmar: ${c.tools.map((t) => `${t.name}:${t.status}`).join(', ') || 'sin herramientas'}.`;
-      return /no (esta|se encuentra|figura|aparece|existe|lo tenemos|hay)|fuera del catalogo/.test(normalize(c.text)) ? null : `La respuesta no dice que no está en el catálogo: «${c.text.slice(0, 160)}».`;
+      return /no (esta|se encuentra|figura|aparece|existe|lo tenemos|hay|tengo|tenemos|encuentro|encontre)|fuera del catalogo/.test(normalize(c.text)) ? null : `La respuesta no dice que no está en el catálogo: «${c.text.slice(0, 160)}».`;
     },
   },
   {
     id: 'dos-cambios', turns: ['sube la cobertura al 80 % y ponle baterías'], setup: 'proposal',
-    assertion: 'Una sola petición con dos cambios: cobertura 80 % y baterías incluidas.',
-    check: onActive('No quedaron la cobertura al 80 % y las baterías', (p) => p.rates.targetCoveragePct === 80 && p.specs.hasBattery === true),
+    assertion: 'Una sola petición con dos cambios: cobertura 80 % y baterías incluidas, sin tocar los paneles puestos a mano.',
+    check: (c) => {
+      const p = c.active;
+      if (p?.rates.targetCoveragePct !== 80 || p.specs.hasBattery !== true) return 'No quedaron la cobertura al 80 % y las baterías.';
+      const [was, now] = [c.seed!, p].map((x) => x.specs.panels?.[0]?.count);
+      return was === now ? null : `Tocó los paneles: ${was} → ${now}.`;
+    },
   },
 ];
 
@@ -377,7 +382,11 @@ export interface EvalCaseResult {
   finalText: string;
   /** El modelo de respaldo contestó en lugar del pedido. */
   fallback?: string;
+  /** Tokens de toda la conversación (los que informó el proveedor). */
+  usage?: EvalUsage;
 }
+/** `input` incluye `cached`; `output` incluye el razonamiento. */
+export interface EvalUsage { input: number; cached: number; output: number }
 
 export interface EvalReport { startedAt: string; results: EvalCaseResult[] }
 
@@ -386,7 +395,7 @@ export interface EvalRunOptions {
   cases: readonly EvalCase[];
   /** Solo estos ids (vacío o ausente: todos). */
   only?: readonly string[];
-  /** El cliente del modelo para una petición. El script real devuelve siempre el mismo cliente de Gemini. */
+  /** El cliente del modelo para una petición. El script real devuelve el del proveedor del modelo. */
   clientFor(model: string, caseId: string): LlmClient | Promise<LlmClient>;
   /** Veces que se corre cada petición (por defecto 1): un modelo no da siempre lo mismo, lo que cuenta es la tasa. */
   repeat?: number;
@@ -416,16 +425,29 @@ async function* heldStream(source: ReturnType<LlmClient['stream']>, signal: Abor
   throw new LlmError('cancelled', { reason: signal?.reason });
 }
 
-function countingClient(client: LlmClient, counter: { n: number }, hold: { received?: () => void }): LlmClient {
+interface EvalCounter { n: number; usage?: EvalUsage }
+function countingClient(client: LlmClient, counter: EvalCounter, hold: { received?: () => void }): LlmClient {
+  const count = <T extends LlmResponse>(response: T): T => {
+    const { usage } = response;
+    if (usage) {
+      const sum = counter.usage ?? { input: 0, cached: 0, output: 0 };
+      counter.usage = { input: sum.input + (usage.inputTokens ?? 0), cached: sum.cached + (usage.cachedTokens ?? 0), output: sum.output + (usage.outputTokens ?? 0) + (usage.thinkingTokens ?? 0) };
+    }
+    return response;
+  };
+  async function* counted(events: ReturnType<LlmClient['stream']>): ReturnType<LlmClient['stream']> {
+    for await (const event of events) { if (event.type === 'done') count(event.response); yield event; }
+  }
   return {
-    generate: (request, options) => { counter.n++; return client.generate(request, options); },
+    ...(client.provider ? { provider: client.provider } : {}),
+    generate: async (request, options) => { counter.n++; return count(await client.generate(request, options)); },
     stream: (request, options) => {
       counter.n++;
       const { received } = hold;
       hold.received = undefined;
-      return received ? heldStream(client.stream(request, options), options?.signal, received) : client.stream(request, options);
+      return received ? heldStream(client.stream(request, options), options?.signal, received) : counted(client.stream(request, options));
     },
-    structured: (request, options) => { counter.n++; return client.structured(request, options); },
+    structured: async (request, options) => { counter.n++; const result = await client.structured(request, options); count(result.response); return result as never; },
     listModels: (options) => client.listModels(options),
   };
 }
@@ -449,7 +471,7 @@ async function runCase(evalCase: EvalCase, model: string, options: EvalRunOption
   const timeoutMs = options.timeoutMs ?? 180_000;
   const base = { caseId: evalCase.id, model, prompt: evalCase.turns.join(' → '), assertion: evalCase.assertion };
   const startedAt = now();
-  const counter = { n: 0 };
+  const counter: EvalCounter = { n: 0 };
   const hold: { received?: () => void } = {};
   let timedOut = false;
   let session: AssistantSession | undefined;
@@ -499,7 +521,7 @@ async function runCase(evalCase: EvalCase, model: string, options: EvalRunOption
     const finalText = redact(messages.map((m) => m.turn.text ?? '').filter(Boolean).join(' ‖ '), secrets);
     const outcome = last?.outcome;
     const fallback = messages.map((m) => m.modelNotice).find(Boolean);
-    const common = { tools, steps: counter.n, durationMs: now() - startedAt, finalText, ...(outcome ? { outcome } : {}), ...(fallback ? { fallback: redact(fallback, secrets) } : {}) };
+    const common = { ...(counter.usage ? { usage: counter.usage } : {}), tools, steps: counter.n, durationMs: now() - startedAt, finalText, ...(outcome ? { outcome } : {}), ...(fallback ? { fallback: redact(fallback, secrets) } : {}) };
     if (timedOut) return { ...base, ...common, status: 'error', error: `Plazo agotado: la petición superó los ${Math.round(timeoutMs / 1000)} s.` };
     const failed = messages.find((m) => m.outcome === 'failed');
     if (failed) return { ...base, ...common, status: 'error', error: redact(failed.error?.message ?? 'El turno falló.', secrets) };
@@ -576,6 +598,8 @@ export function formatReport(report: EvalReport): string {
         out.push(`    ${id}: ${runs.filter((r) => r.status === 'pass').length}/${runs.length}${errors ? ` (${errors} sin evaluar)` : ''}`);
       }
     }
+    const tokens = results.reduce((sum, { usage }) => (usage ? { input: sum.input + usage.input, cached: sum.cached + usage.cached, output: sum.output + usage.output } : sum), { input: 0, cached: 0, output: 0 });
+    if (tokens.input) out.push('', `  Tokens: ${tokens.input} de entrada (${tokens.cached} de caché) y ${tokens.output} de salida`);
     out.push('', `  Resumen ${model}: ${count('pass') - viaFallback}/${results.length} aprobadas${viaFallback ? ` (y ${viaFallback} aprobadas con el modelo de respaldo, que no cuentan para ${model})` : ''}, ${count('fail')} fallidas, ${count('error')} sin evaluar.`);
   }
   return out.join('\n');
@@ -589,7 +613,7 @@ export function exitCodeFor(report: EvalReport): number {
 
 // ── Argumentos ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 export type ParsedEvalArgs =
-  | { ok: true; models: string[]; only: string[]; list: boolean; json: boolean; timeoutSec: number; repeat: number }
+  | { ok: true; models: string[]; only: string[]; list: boolean; json: boolean; timeoutSec: number; repeat: number; fallback: boolean }
   | { ok: false; error: string };
 
 export function parseEvalArgs(argv: readonly string[]): ParsedEvalArgs {
@@ -599,6 +623,7 @@ export function parseEvalArgs(argv: readonly string[]): ParsedEvalArgs {
   let json = false;
   let timeoutSec = 180;
   let repeat = 1;
+  let fallback = true;
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     const value = () => argv[++i];
@@ -617,9 +642,10 @@ export function parseEvalArgs(argv: readonly string[]): ParsedEvalArgs {
       repeat = v;
     } else if (arg === '--list') list = true;
     else if (arg === '--json') json = true;
+    else if (arg === '--no-fallback') fallback = false;
     else return { ok: false, error: `Argumento no reconocido: ${arg}` };
   }
   const unknown = only.filter((id) => !EVAL_CASES.some((c) => c.id === id));
   if (unknown.length) return { ok: false, error: `Petición desconocida: ${unknown.join(', ')}. Con --list se ven las disponibles.` };
-  return { ok: true, models: models.length ? models : [DEFAULT_GEMINI_MODEL], only, list, json, timeoutSec, repeat };
+  return { ok: true, models: models.length ? models : [DEFAULT_GEMINI_MODEL], only, list, json, timeoutSec, repeat, fallback };
 }

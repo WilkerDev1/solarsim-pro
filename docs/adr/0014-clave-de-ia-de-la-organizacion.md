@@ -1,6 +1,6 @@
 # ADR 0014: Clave de IA de la organización y proxy de Gemini en la API
 
-Estado: aceptado. Amplía el [puerto `LlmClient`](0008-puerto-llm-y-sdk-google-genai.md), que sigue siendo el único camino del cliente hacia el modelo.
+Estado: aceptado. Amplía el [puerto `LlmClient`](0008-puerto-llm-y-sdk-google-genai.md), que sigue siendo el único camino del cliente hacia el modelo. El [ADR 0015](0015-proveedor-anthropic-claude.md) lo extiende a Anthropic Claude: una clave por proveedor (migración 015), rutas `/api/organization/ai-keys` y proxy `/api/ai/anthropic`; lo de Gemini descrito aquí no cambia en el servidor.
 
 ## Contexto
 

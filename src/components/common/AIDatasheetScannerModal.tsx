@@ -17,6 +17,7 @@ import {
   ExtractedDatasheetData,
   ExtractedEquipmentVariant,
 } from "../../types/equipment";
+import { activeAiModel } from "../../store/slices/aiSlice";
 import { parseDatasheetWithGemini } from "../../services/geminiDatasheetService";
 import { findCatalogMatchForVariant } from "../../utils/equipmentMatchingUtils";
 import { datasheetTitle, refreshMaxPvEstimate } from "../../utils/datasheetImport";
@@ -56,12 +57,12 @@ const technicalFields = {
 } as const;
 
 export const AIDatasheetScannerModal: React.FC = () => {
-  const state = useSimulationStore(useShallow((s) => ({ isAIDatasheetModalOpen: s.isAIDatasheetModalOpen, closeAIDatasheetModal: s.closeAIDatasheetModal, equipmentCatalog: s.equipmentCatalog, geminiModel: s.geminiModel, sidebarTheme: s.sidebarTheme, syncSettings: s.syncSettings, sessionGeneration: s.sessionGeneration, openSettingsModal: s.openSettingsModal })));
+  const state = useSimulationStore(useShallow((s) => ({ isAIDatasheetModalOpen: s.isAIDatasheetModalOpen, closeAIDatasheetModal: s.closeAIDatasheetModal, equipmentCatalog: s.equipmentCatalog, activeModel: activeAiModel(s), sidebarTheme: s.sidebarTheme, syncSettings: s.syncSettings, sessionGeneration: s.sessionGeneration, openSettingsModal: s.openSettingsModal })));
   const {
     isAIDatasheetModalOpen: open,
     closeAIDatasheetModal,
     equipmentCatalog,
-    geminiModel,
+    activeModel,
     sidebarTheme,
   } = state;
   const ai = useAiAccess();
@@ -188,7 +189,7 @@ export const AIDatasheetScannerModal: React.FC = () => {
         file.type,
         file.name,
         client,
-        geminiModel,
+        activeModel,
         (message) => {
           if (request === generation.current) setProgress(message);
         },

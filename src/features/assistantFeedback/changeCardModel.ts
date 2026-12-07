@@ -146,7 +146,7 @@ const rowOf = (change: ProjectFieldChange): ChangeRowView => ({
 
 // ── Resultados del motor ────────────────────────────────────────────────────────────────────────────────────────────────
 /** Las cifras que compara la tarjeta (el ahorro en kWh viaja en `results` para el modelo, no se pinta aquí). */
-type CardMetric = Exclude<keyof ProjectEditMetrics, 'annualSavingsKWh'>;
+type CardMetric = Exclude<keyof ProjectEditMetrics, 'annualSavingsKWh' | 'ley5707Credit'>;
 
 export interface ResultRowView {
   key: CardMetric;

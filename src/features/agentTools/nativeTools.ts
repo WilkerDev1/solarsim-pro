@@ -17,6 +17,9 @@ export interface AgentToolContext {
   /** Turno del asistente y número de llamada (F3a): idempotencia y «deshacer todo el turno». */
   turnId?: string;
   callId?: string;
+  /** Lo que escribió el usuario en este turno y la respuesta anterior del asistente: para comprobar lo que de verdad pidió. */
+  userText?: string;
+  previousReply?: string;
 }
 
 export interface NativeExecution {

@@ -32,6 +32,24 @@ const pct = (value: number) => `${value.toLocaleString('es-DO', { maximumFractio
 const panelTotal = (project: ProjectSimulation) => (migrateLegacySpecs(project.specs).panels ?? []).reduce((sum, g) => sum + (g.count ?? 0), 0);
 const plural = (count: number) => `${count} ${count === 1 ? 'panel' : 'paneles'}`;
 
+const fold = (text: string) => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+/**
+ * ¿Pidió el usuario ajustar los paneles? Lo nombra en su mensaje, o contesta a la pregunta de `coverageStatus` sin pedir otra
+ * cobertura (repetir la ofrecida es aceptarla). Ante la duda, no: se escribe el objetivo y se le pregunta.
+ */
+export function asksPanelResize(userText: string, previousReply = ''): boolean {
+  const text = fold(userText);
+  if (/panel|modulo|placa|ajust|dimension|recalcul|acomod/.test(text)) return true;
+  const offered = (fold(previousReply).match(/¿[^?]*\?/g) ?? []).some((q) => /panel/.test(q) || /ajust/.test(q));
+  if (!offered || !/cobertura|cubr/.test(text)) return offered;
+  // «Sí, para cubrir el 90 %» acepta lo ofrecido; otra cifra o un matiz («sí, pero al 80») pide otra cosa.
+  const numbers = (value: string): string[] => value.replace(/(\d),(?=\d)/g, '$1.').match(/\d+(?:\.\d+)?/g) ?? [];
+  const known = numbers(previousReply);
+  return /^\W*(?:si|ok|okay|dale|claro|perfecto|de acuerdo|hazlo)\b/.test(text)
+    && !/\b(?:no|pero|mejor|otra|mas|menos|sub\w*|baj\w*|aument\w*|reduc\w*)\b/.test(text)
+    && numbers(text).every((n) => known.includes(n));
+}
+
 /** `ask`: se acaba de pedir una cobertura sin decir cuántos paneles; solo entonces lleva la pregunta. */
 export function coverageStatus(project: ProjectSimulation, ctx: IntentContext, ask = false): CoverageStatus {
   const real = (p: ProjectSimulation) => { const r = engineResults(p, ctx.calculationMode); return r.complete ? Math.round(r.metrics.energyCoveragePct * 10) / 10 : null; };

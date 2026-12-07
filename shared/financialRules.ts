@@ -5,6 +5,8 @@ export const ITBIS_RATE = 0.18;
 
 /** Ley 57-07 income-tax credit on eligible equipment, amortized over three fiscal years. */
 export const LEY5707_CREDIT_RATE = 0.4;
+/** El crédito se recupera en partes iguales durante estos años. */
+export const LEY5707_CREDIT_YEARS = 3;
 
 interface QuotationItemFlags {
   exonerateITBIS?: boolean;

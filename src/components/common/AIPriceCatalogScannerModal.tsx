@@ -6,7 +6,7 @@ import { useShellMode } from "../../features/shell/useShellMode";
 import "./suppliers/equipment-offers.css";
 import React, { useState, useMemo, useRef, useEffect } from "react";
 import { useSimulationStore } from "../../store/useSimulationStore";
-import { DEFAULT_GEMINI_MODEL } from "../../services/llm/models";
+import { activeAiModel } from "../../store/slices/aiSlice";
 import { useShallow } from 'zustand/react/shallow';
 import {
   GeminiPriceCatalogService,
@@ -55,12 +55,12 @@ export const AIPriceCatalogScannerModal: React.FC = () => {
     equipmentCatalog,
     batchUpdateSupplierPrices,
     addEquipmentItem,
-    geminiModel,
+    activeModel,
     sidebarTheme,
     getActiveProject,
     sessionGeneration,
     syncSettings,
-  } = useSimulationStore(useShallow((s) => ({ isAIPriceCatalogModalOpen: s.isAIPriceCatalogModalOpen, closeAIPriceCatalogModal: s.closeAIPriceCatalogModal, openSettingsModal: s.openSettingsModal, equipmentCatalog: s.equipmentCatalog, batchUpdateSupplierPrices: s.batchUpdateSupplierPrices, addEquipmentItem: s.addEquipmentItem, geminiModel: s.geminiModel, sidebarTheme: s.sidebarTheme, getActiveProject: s.getActiveProject, sessionGeneration: s.sessionGeneration, syncSettings: s.syncSettings, projects: s.projects, activeProjectId: s.activeProjectId })));
+  } = useSimulationStore(useShallow((s) => ({ isAIPriceCatalogModalOpen: s.isAIPriceCatalogModalOpen, closeAIPriceCatalogModal: s.closeAIPriceCatalogModal, openSettingsModal: s.openSettingsModal, equipmentCatalog: s.equipmentCatalog, batchUpdateSupplierPrices: s.batchUpdateSupplierPrices, addEquipmentItem: s.addEquipmentItem, activeModel: activeAiModel(s), sidebarTheme: s.sidebarTheme, getActiveProject: s.getActiveProject, sessionGeneration: s.sessionGeneration, syncSettings: s.syncSettings, projects: s.projects, activeProjectId: s.activeProjectId })));
 
   const isDark = sidebarTheme === "dark";
   // Móvil: hoja a pantalla completa (100dvh), sin subtítulo ni modelo de IA, un solo scroll y pie fijo con la acción principal.
@@ -199,7 +199,7 @@ export const AIPriceCatalogScannerModal: React.FC = () => {
     abort.current = new AbortController();
     setIsProcessing(true);
     setErrorMessage(null);
-    setProgressStatus("Iniciando lectura multimodal con Gemini...");
+    setProgressStatus("Iniciando lectura multimodal con IA...");
 
     try {
       const project = getActiveProject();
@@ -212,7 +212,7 @@ export const AIPriceCatalogScannerModal: React.FC = () => {
         mimeType: fileMimeType,
         fileName: selectedFile.name,
         client,
-        customModel: geminiModel,
+        customModel: activeModel,
         manualSupplierName: manualSupplierName.trim() || undefined,
         existingSuppliers: existingSupplierNames,
         currentCatalog: equipmentCatalog,
@@ -435,7 +435,7 @@ export const AIPriceCatalogScannerModal: React.FC = () => {
                 Escáner Inteligente de Listas de Precios
                 <span className="text-[10.5px] px-2.5 py-0.5 rounded-full font-bold bg-purple-500/20 text-purple-400 border border-purple-500/30 flex items-center gap-1.5">
                   <Cpu className="w-3 h-3" />
-                  <span>IA: {geminiModel || DEFAULT_GEMINI_MODEL}</span>
+                  <span>IA: {activeModel}</span>
                 </span>
               </h3>
               <p

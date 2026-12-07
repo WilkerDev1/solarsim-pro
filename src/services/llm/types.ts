@@ -1,5 +1,8 @@
 // Puerto LlmClient: tipos propios de la app para hablar con un modelo de lenguaje.
-// Este archivo no importa el SDK: solo `geminiAdapter.ts` lo hace (ADR 0008, guarda en testLlmBoundary).
+// Este archivo no importa ningún SDK: solo `geminiAdapter.ts` y `anthropicAdapter.ts` lo hacen, cada uno el suyo (ADR 0008,
+// guarda en testLlmBoundary).
+
+import type { AiProvider } from '../../../shared/organizationAi';
 
 /** Firma de pensamiento del modelo: dato opaco que se devuelve intacto en la petición siguiente. */
 export type LlmThoughtSignature = string;
@@ -23,6 +26,15 @@ export type LlmPart =
   | { type: 'inlineData'; mimeType: string; data: string }
   /** Parte del modelo de una forma que la app no interpreta: se guarda entera y se devuelve tal cual. */
   | { type: 'opaque'; part: Record<string, unknown> };
+
+/**
+ * Marca (en `opaque`) del razonamiento firmado por Claude. La firma de un proveedor es un error en el otro, y la conversación
+ * puede cambiar de modelo: cada adaptador reenvía solo el razonamiento propio.
+ */
+export const ANTHROPIC_PART_TAG = { llmProvider: 'anthropic' } as const;
+/** Parte que solo entiende Claude: razonamiento marcado o un bloque suyo guardado entero (siempre lleva `type`; Gemini, nunca). */
+export const isAnthropicPart = (part: LlmPart): boolean =>
+  part.type === 'opaque' ? typeof part.part.type === 'string' : part.type === 'text' && part.opaque?.llmProvider === ANTHROPIC_PART_TAG.llmProvider;
 
 export interface LlmContent {
   role: 'user' | 'model';
@@ -54,7 +66,7 @@ export interface LlmRequest {
 }
 
 export interface LlmStructuredRequest extends Omit<LlmRequest, 'tools' | 'toolMode' | 'allowedFunctionNames'> {
-  /** JSON Schema de la salida (se envía como `responseJsonSchema`). */
+  /** JSON Schema de la salida (Gemini: `responseJsonSchema`; Claude: `output_config.format` o una herramienta, según el esquema). */
   schema: unknown;
 }
 
@@ -122,6 +134,7 @@ export interface LlmModel {
 }
 
 export interface LlmClient {
+  readonly provider?: AiProvider;
   generate(request: LlmRequest, options?: LlmCallOptions): Promise<LlmResponse>;
   stream(request: LlmRequest, options?: LlmCallOptions): AsyncIterable<LlmStreamEvent>;
   structured<T = Record<string, unknown>>(request: LlmStructuredRequest, options?: LlmCallOptions): Promise<LlmStructuredResponse<T>>;
