@@ -54,6 +54,8 @@ export interface ProposalStateSummary {
   gridConnection: string;
   netMeteringRegime: string;
   consumption: { annualKWh: number; estimated: boolean };
+  /** `targetCoveragePct`: lo que se pide al dimensionar. `realCoveragePct`: lo que cubre de verdad (motor); `null` si está incompleta. */
+  coverage: { targetCoveragePct: number; realCoveragePct: number | null; panelsSetByHand: boolean };
   hasBattery: boolean;
   equipment: { panels: EquipmentGroupSummary[]; inverters: EquipmentGroupSummary[]; batteries: EquipmentGroupSummary[] };
   /** `dopExchangeRate`: la tasa RD$/US$ efectiva, para contestar en pesos y pasar a dólares un monto dictado en pesos. */
@@ -79,7 +81,8 @@ const groups = (list: readonly Record<string, unknown>[] | undefined, magnitude:
     };
   });
 
-export function proposalStateSummary(project: ProjectSimulation, options: { open?: boolean } = {}): ProposalStateSummary {
+export function proposalStateSummary(project: ProjectSimulation, options: { open?: boolean; mode?: EnergyCalculationMode } = {}): ProposalStateSummary {
+  const results = engineResults(project, options.mode);
   const specs = migrateLegacySpecs(project.specs);
   const assumptions = resolveAssumptions(project);
   const annualKWh = (project.monthlyConsumption ?? []).reduce((sum, value) => sum + (Number.isFinite(value) ? value : 0), 0);
@@ -95,6 +98,10 @@ export function proposalStateSummary(project: ProjectSimulation, options: { open
     gridConnection: resolveGridConnection(project.rates ?? {}),
     netMeteringRegime: resolveNetMeteringRegime(project.rates?.netMeteringRegime),
     consumption: { annualKWh, estimated: isConsumptionEstimated(project) },
+    coverage: {
+      targetCoveragePct: assumptions.targetCoveragePct, realCoveragePct: results.complete ? Math.round(results.metrics.energyCoveragePct * 10) / 10 : null,
+      panelsSetByHand: !specs.autoCalculatePanels,
+    },
     hasBattery: !!specs.hasBattery,
     equipment: {
       panels: groups(specs.panels as never, 'powerW'),

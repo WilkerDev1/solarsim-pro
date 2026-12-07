@@ -38,6 +38,8 @@ const OPERATION_HELP = [
   'set_radiation {province?, coordinates?, solarSourceMode?, valueJson? con doce HSP}',
   'set_consumption {averageMonthlyKWh | valueJson con doce consumos}',
   'set_margin_pct {pct}; apply_official_tariff; best_supplier',
+  'set_coverage {pct, resizePanels?}: cobertura OBJETIVO. Con paneles a mano no los toca: el resultado trae la real y la pregunta que debes hacer. resizePanels: true SOLO si piden ajustarlos o aceptan',
+  'adjust {what, delta | deltaPct}: cambio RELATIVO («menos 500», «10 % más», «quítale 2»): lo calcula la app desde el valor actual, no tú',
   'upsert_item {id?, description, quantity, unitPriceUSD, unit?, exonerateITBIS?, applyMargin?, hideInQuotation?} y remove_item {id}',
   'upsert_discount {id?, description, discountType, value, target?} y remove_discount {id}',
 ].join('; ');
@@ -60,10 +62,11 @@ export const APP_ASSISTANT_OWN_TOOLS: readonly AgentToolDefinition[] = [
       company: { type: 'string', maxLength: 200 },
       province: { type: 'string', maxLength: 100, description: 'Provincia de República Dominicana.' },
       address: { type: 'string', maxLength: 300 },
-      distributor: { type: 'string', enum: DISTRIBUTORS },
+      distributor: { type: 'string', enum: DISTRIBUTORS, description: 'Solo si la dice el usuario o la factura; sin ella, la de la provincia.' },
       tariffCode: { type: 'string', maxLength: 16, description: 'Código tarifario, p. ej. BTS1, BTS2, MTD.' },
       monthlyConsumptionKWh: { type: 'array', maxItems: 12, items: { type: 'number', minimum: 0, maximum: 10000000 }, description: 'Doce consumos de enero a diciembre.' },
-      averageMonthlyKWh: { type: 'number', minimum: 1, maximum: 10000000 },
+      averageMonthlyKWh: { type: 'number', minimum: 1, maximum: 10000000, description: 'Consumo total al mes. «Menos 500» no es 500: al crear no hay valor del que restar; pregunta cuánto consume.' },
+      targetCoveragePct: { type: 'number', minimum: 1, maximum: 300, description: 'Cobertura objetivo pedida; dimensiona los paneles con ella.' },
       extractionId: { type: 'string', maxLength: 128, description: 'Referencia devuelta por extract_invoice; los campos sueltos indicados mandan sobre ella.' },
     }),
   },
@@ -108,7 +111,11 @@ export const APP_ASSISTANT_OWN_TOOLS: readonly AgentToolDefinition[] = [
           province: { type: 'string', maxLength: 100 },
           coordinates: { type: 'string', maxLength: 60, description: 'Latitud, longitud.' },
           averageMonthlyKWh: { type: 'number', minimum: 0, maximum: 10000000 },
-          pct: { type: 'number', minimum: 0, maximum: 1000, description: 'Margen en %, p. ej. 35.' },
+          pct: { type: 'number', minimum: 0, maximum: 1000, description: 'Margen o cobertura en %, p. ej. 35.' },
+          resizePanels: { type: 'boolean' },
+          what: { type: 'string', enum: ['consumption', 'margin', 'panels', 'coverage'] },
+          delta: { type: 'number', minimum: -10000000, maximum: 10000000, description: 'Con signo: kWh al mes, puntos de % o paneles.' },
+          deltaPct: { type: 'number', minimum: -100, maximum: 1000, description: '% con signo sobre el valor actual (consumo o paneles).' },
           id: { type: 'string', maxLength: 128, description: 'ID del ítem o descuento (get_proposal_state); omítelo para uno nuevo.' },
           description: { type: 'string', maxLength: 200 },
           quantity: { type: 'number', minimum: 0, maximum: 1000000 },
@@ -176,6 +183,11 @@ export const APP_ASSISTANT_OWN_TOOLS: readonly AgentToolDefinition[] = [
     inputSchema: object({ proposalId: id('Sin él, la propuesta activa.'), validityDays: { type: 'integer', enum: [7, 15, 30], description: 'Vigencia; por defecto 15.' } }),
   },
   {
+    name: 'revoke_proposal_link', title: 'Revocar enlace del visor', kind: 'guarded', category: 'proposals', card: 'proposal', surfaces: SURFACE,
+    description: 'Anula un enlace publicado: deja de funcionar y no se puede deshacer. Solo si lo pide el usuario. Siempre espera su confirmación. Con varios enlaces vigentes los devuelve para que preguntes cuál.',
+    inputSchema: object({ proposalId: id('Sin él, la propuesta activa.'), linkId: id('Cuál, si hay varios (del resultado anterior).') }),
+  },
+  {
     name: 'attach_file_to_proposal', title: 'Anexar documento', kind: 'guarded', category: 'attachments', surfaces: SURFACE,
     description: 'Solo si el usuario pide expresamente anexar o incluir el archivo en el PDF; siempre espera confirmación. Anexa a la propuesta un archivo del chat (fileId): un PDF, o una imagen PNG/JPEG como una página PDF. El anexo sale completo en el entregable: avísalo. Usar sus datos (factura, ficha, hoja) no es pedir anexarlo.',
     inputSchema: findAgentTool('attach_file_to_proposal')!.inputSchema,
@@ -212,12 +224,12 @@ export const APP_ASSISTANT_OWN_TOOLS: readonly AgentToolDefinition[] = [
  * El conjunto ÚNICO que ve el asistente de la app (el bucle de F4 lo declara entero al empezar cada turno, sin cambiarlo a mitad).
  * Las propias (edición, navegación autorizada, entregables, escáner de documentos y la declaración de anexar) más las
  * compartidas que siguen siendo útiles (textos y diseño del documento, anexos, clientes, catálogo, ofertas, estado y
- * decisión comercial). Son 27: por encima
+ * decisión comercial, papelera). Son 29: por encima
  * de las 10–20 que recomienda Google, comprobadas con el modelo real y acotadas en bytes por `testAssistantToolset`.
  */
 export const APP_ASSISTANT_TOOLSET = [
   'get_proposal_state', 'create_proposal', 'extract_invoice', 'size_system', 'edit_proposal', 'suggest_equipment_alternative', 'undo_change', 'open_proposal',
-  'navigate_app_view', 'get_proposal_deliverables', 'publish_proposal_link', 'scan_document', 'apply_scan_draft',
+  'navigate_app_view', 'get_proposal_deliverables', 'publish_proposal_link', 'revoke_proposal_link', 'move_proposal_to_trash', 'scan_document', 'apply_scan_draft',
   'duplicate_proposal', 'search_projects', 'search_equipment', 'get_tariffs', 'list_supplier_offers',
   'list_document_texts', 'set_document_texts', 'set_document_layout', 'list_proposal_attachments', 'attach_file_to_proposal',
   'search_clients', 'link_proposal_to_client', 'set_proposal_status', 'set_commercial_status',

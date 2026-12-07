@@ -47,8 +47,9 @@ export function toolCardFromResponse(response: AssistantToolResponse): Assistant
 }
 
 /** El enlace al día: lo que diga la publicación en curso o terminada de esa propuesta manda sobre lo que traía la respuesta. */
-export function liveLinkState(link: ProposalLinkState | undefined, publication: PublicationState | undefined): ProposalLinkState | undefined {
-  if (!publication) return link;
+export function liveLinkState(link: ProposalLinkState | undefined, publication: PublicationState | undefined, isRevoked: (shareUrl: string) => boolean = () => false): ProposalLinkState | undefined {
+  // Revocado después de esta respuesta (desde el chat o desde «Enlaces compartidos»): la tarjeta deja de ofrecerlo.
+  if (!publication) return link?.published && isRevoked(link.shareUrl) ? { published: false, canPublish: false, reason: 'Enlace revocado.' } : link;
   if (publication.status === 'published' && publication.shareUrl && (!publication.expiresAt || Date.parse(publication.expiresAt) > Date.now()))
     return { published: true, shareUrl: publication.shareUrl, ...(publication.expiresAt ? { expiresAt: publication.expiresAt } : {}), validityDays: publication.validityDays, staleSinceUpdate: false };
   if (publication.status === 'publishing') return { published: false, canPublish: false, publishing: true, reason: 'Publicando el enlace…' };

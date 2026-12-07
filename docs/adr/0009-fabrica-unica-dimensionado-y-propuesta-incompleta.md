@@ -88,3 +88,9 @@ La subida del contrato en los caminos del asistente sale de la mano de obra (ant
 - Las propuestas nuevas se dimensionan con más holgura (mes pico); las guardadas, igual que siempre.
 - La potencia de panel de Ajustes solo se usa cuando el catálogo no ofrece un modelo con precio (antes se escribía sobre el modelo del caso de referencia): entonces elige el modelo del catálogo de esa potencia (o la más cercana), sin precio, y solo sin catálogo queda el modelo de Ajustes tal cual.
 - Lo que no cubre este ADR: `create_proposal` sin ningún argumento sigue siendo un error de argumentos, porque los obligatorios los declara `shared/agentTools/definitions.ts` (compartido con el MCP remoto, fuera del alcance de una 2.11.0 solo de cliente); la herramienta nueva con todo opcional es de F3a (hecho: `create_proposal` propia del asistente de la app en `src/features/agentTools/appAssistant/`, que sustituye a la compartida solo en ese conjunto; [AGENT_TOOLS](../AGENT_TOOLS.md#conjunto-del-asistente-de-la-app-f3a)). El MCP remoto no crea propuestas (ninguna de sus 12 herramientas ni de las rutas de agente de la API lo hace). Los avisos «guardados» con su ruta (revisión M1) quedan para F3/F5: aquí los motivos son derivados.
+
+## Enmienda (2026-12-06): distribuidora y cobertura
+
+- **Distribuidora.** Antes, sin distribuidora pedida, se usaba siempre la de Ajustes (Santiago nacía con EDEESTE) y «Nueva simulación» tenía su propia tabla parcial. Ahora hay una sola tabla y una precedencia, con la tarifa detrás ([Distribuidora por provincia](../DISTRIBUIDORAS_POR_PROVINCIA.md)). «Nueva simulación» abre con la provincia, la distribuidora y la tarifa de Ajustes. La Altagracia nace con EDEESTE, la principal, salvo que Ajustes diga CEPM; antes ese formulario ponía CEPM.
+- **Cobertura.** La fábrica acepta `targetCoveragePct`. Es el objetivo con que se dimensiona; la cobertura real la calcula el motor y casi nunca es la misma.
+- Las propuestas guardadas no cambian.

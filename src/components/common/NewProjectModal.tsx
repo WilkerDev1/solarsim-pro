@@ -9,12 +9,14 @@ import {
   getDistributorTariffOptions,
   mapTariffCodeOnDistributorChange,
 } from '../../types/tariffs';
+import { newProposalUtility } from '../../domain/newProposal';
+import { distributorMismatch, distributorsForProvince } from '../../domain/provinceDistributors';
 import { ClientPicker } from '../clients/ClientPicker';
 import type { ClientRecord } from '../../types/client';
 import '../clients/client-link.css';
 
 export const NewProjectModal: React.FC = () => {
-  const { isNewProjectModalOpen, closeNewProjectModal, createNewProject, sidebarTheme, clients, linkProposalToClient, updateClient } = useSimulationStore(useShallow((s) => ({ isNewProjectModalOpen: s.isNewProjectModalOpen, closeNewProjectModal: s.closeNewProjectModal, createNewProject: s.createNewProject, sidebarTheme: s.sidebarTheme, clients: s.clients, linkProposalToClient: s.linkProposalToClient, updateClient: s.updateClient })));
+  const { isNewProjectModalOpen, closeNewProjectModal, createNewProject, sidebarTheme, clients, linkProposalToClient, updateClient, defaults } = useSimulationStore(useShallow((s) => ({ isNewProjectModalOpen: s.isNewProjectModalOpen, closeNewProjectModal: s.closeNewProjectModal, createNewProject: s.createNewProject, sidebarTheme: s.sidebarTheme, clients: s.clients, linkProposalToClient: s.linkProposalToClient, updateClient: s.updateClient, defaults: s.defaultSimulationSettings })));
   const isDark = sidebarTheme === 'dark';
 
   const nameInputRef = useRef<HTMLInputElement>(null);
@@ -22,6 +24,7 @@ export const NewProjectModal: React.FC = () => {
   const [company, setCompany] = useState('');
   const [province, setProvince] = useState(RD_PROVINCES[0].name);
   const [distributor, setDistributor] = useState<UtilityDistributor>('EDEESTE');
+  const [distributorPicked, setDistributorPicked] = useState(false);
   const [tariffCode, setTariffCode] = useState('BTS2');
   const [address, setAddress] = useState('');
   const [showAdvanced, setShowAdvanced] = useState(false);
@@ -33,9 +36,12 @@ export const NewProjectModal: React.FC = () => {
     if (isNewProjectModalOpen) {
       setName('');
       setCompany('');
-      setProvince(RD_PROVINCES[0].name);
-      setDistributor('EDEESTE');
-      setTariffCode('BTS2');
+      // Provincia, distribuidora y tarifa de Ajustes, como una propuesta creada sin datos.
+      const utility = newProposalUtility(defaults);
+      setProvince(RD_PROVINCES.find((p) => p.name === defaults.defaultProvince)?.name ?? RD_PROVINCES[0].name);
+      setDistributor(utility.distributor);
+      setDistributorPicked(false);
+      setTariffCode(utility.tariffCode);
       setAddress('');
       setShowAdvanced(false);
       setError('');
@@ -63,35 +69,29 @@ export const NewProjectModal: React.FC = () => {
     }
   }, [isNewProjectModalOpen]);
 
-  // Adjust distributor based on selected province
+  // La misma resolución que la fábrica, el asistente y los agentes; una distribuidora elegida a mano se respeta si sirve allí.
   const handleProvinceChange = (provName: string) => {
+    const keep = distributorPicked && distributorsForProvince(provName).includes(distributor);
     setProvince(provName);
-    if (provName.includes('Punta Cana') || provName.includes('Altagracia')) {
-      setDistributor('CEPM');
-      setTariffCode('RBT-1');
-    } else if (
-      provName.includes('Santiago') ||
-      provName.includes('Puerto Plata') ||
-      provName.includes('Vega') ||
-      provName.includes('Duarte') ||
-      provName.includes('Monte Cristi')
-    ) {
-      setDistributor('EDENORTE');
-      setTariffCode('BTS2');
-    } else if (provName.includes('Cristóbal') || provName.includes('Barahona') || provName.includes('Sur')) {
-      setDistributor('EDESUR');
-      setTariffCode('BTS2');
-    } else {
-      setDistributor('EDEESTE');
-      setTariffCode('BTS2');
-    }
+    if (keep) return;
+    const utility = newProposalUtility(defaults, provName);
+    setDistributorPicked(false);
+    setDistributor(utility.distributor);
+    setTariffCode(utility.tariffCode);
   };
 
   const handleDistributorChange = (newDist: UtilityDistributor) => {
     const newTariff = mapTariffCodeOnDistributorChange(distributor, newDist, tariffCode);
+    setDistributorPicked(true);
     setDistributor(newDist);
     setTariffCode(newTariff);
   };
+  // Donde sirven varias, se dice cuál se asumió; si la elegida no sirve allí, se avisa.
+  const mismatch = distributorMismatch({ province, distributor });
+  const assumption = distributorPicked ? null : newProposalUtility(defaults, province).assumption;
+  const others = distributorsForProvince(province).filter((d) => d !== distributor).join(' o ');
+  const distributorNote = mismatch ? { text: `${distributor} no sirve en esta provincia: allí sirve ${others}.`, detail: mismatch.message }
+    : assumption ? { text: `Se asumió ${distributor}; aquí también sirve ${others}.`, detail: assumption } : null;
 
   if (!isNewProjectModalOpen) return null;
 
@@ -379,6 +379,8 @@ export const NewProjectModal: React.FC = () => {
                   </select>
                 </div>
               </div>
+
+              {distributorNote && <p role="note" data-distributor-note="" title={distributorNote.detail} className="m-0 text-[11px] text-slate-500 dark:text-zinc-400">{distributorNote.text}</p>}
 
               <div>
                 <label className={`block font-bold mb-1 text-slate-700 dark:text-zinc-300`}>

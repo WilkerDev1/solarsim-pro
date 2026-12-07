@@ -8,6 +8,11 @@
  *   inventa una URL ni publica por su cuenta.
  * - `publish_proposal_link` (guarded, SIEMPRE con confirmación humana: `ALWAYS_CONFIRM_TOOLS`): revalida al preparar y al
  *   confirmar (propuesta completa, sesión, rol de escritura, conexión) y lanza la publicación (`publication.ts`).
+ * - `revoke_proposal_link` (guarded, SIEMPRE con confirmación): revoca UN enlace exacto por el servicio de siempre
+ *   (`revocation.ts`). No se deshace; con varios vigentes no elige: los devuelve para preguntar cuál. El visor solo se toca tras
+ *   confirmar, y `get_proposal_deliverables` no vuelve a dar un enlace revocado ni uno que se está revocando.
+ * - `move_proposal_to_trash`: el plan compartido de siempre, con la propuesta exacta y los 30 días en la tarjeta. Aquí siempre
+ *   se confirma (`APP_ASSISTANT_ALWAYS_CONFIRM_TOOLS`); para los agentes externos no cambia nada.
  * Una propuesta incompleta no tiene PDF ni enlace: se devuelven sus motivos, sin cifras.
  */
 import { proposalActionBlock, proposalCompleteness } from '../../../domain/proposalCompleteness';
@@ -15,8 +20,10 @@ import { ShareProposalService } from '../../../services/shareProposalService';
 import { isServerBlocked } from '../../../services/clientVersionGate';
 import { cloudAccess, restrictionText } from '../../session/cloudAccess';
 import type { ProjectSimulation } from '../../../types';
-import { findVisibleProject, proposalCard, store, type NativeHandler } from '../nativeTools';
+import { findVisibleProject, proposalCard, requireEditableProject, store, type NativeHandler } from '../nativeTools';
 import { assistantToolPorts, type RenderedProposalPdf } from './ports';
+import { awaitRevocation, liveLinks, startRevocation, type LiveLink } from './revocation';
+import { PROPOSAL_TOOL_HANDLERS } from '../proposalTools';
 import {
   DEFAULT_PUBLICATION_VALIDITY_DAYS, awaitPublication, publicationFor, startPublication, type PublicationState, type PublicationValidityDays,
 } from './publication';
@@ -63,10 +70,10 @@ const PUBLISH_ACTION = 'publicar el enlace de la propuesta';
 const online = () => (typeof navigator === 'undefined' ? undefined : navigator.onLine !== false);
 
 /** ¿Puede esta cuenta publicar ahora? El motivo sale de `cloudAccess`/`restrictionText` (sesión, versión, conexión, rol). */
-export function publishAccess(): { ok: true } | { ok: false; reason: string } {
+export function publishAccess(action = PUBLISH_ACTION): { ok: true } | { ok: false; reason: string } {
   const sync = store().syncSettings;
   const access = cloudAccess(sync, { write: true, online: online(), outdated: isServerBlocked(sync.serverUrl.trim().replace(/\/+$/, '')) });
-  return access.ok ? { ok: true } : { ok: false, reason: restrictionText(access.reason, PUBLISH_ACTION).message };
+  return access.ok ? { ok: true } : { ok: false, reason: restrictionText(access.reason, action).message };
 }
 
 const SYNC_TIMEOUT_MS = 6000;
@@ -135,8 +142,13 @@ const getProposalDeliverables: NativeHandler = async (args, ctx) => {
   let link: ProposalLinkState | undefined;
   if (include.has('link')) {
     const publication = await awaitPublication(ctx.owner, project.id, PUBLICATION_WAIT_MS);
+    const revocation = await awaitRevocation(ctx.owner, project.id, PUBLICATION_WAIT_MS);
     await refreshSharedHistory();
     link = proposalLinkState(project, publication);
+    // Uno que se está revocando (o recién revocado) no se entrega aunque el historial aún no lo diga.
+    if (link.published && revocation && revocation.status !== 'failed' && link.shareUrl === revocation.shareUrl)
+      link = { published: false, canPublish: revocation.status === 'revoked' && publishAccess().ok, reason: revocation.status === 'revoked' ? 'El enlace se revocó: ya no funciona.' : 'El enlace se está revocando.' };
+    if (revocation?.status === 'failed' && link.published && link.shareUrl === revocation.shareUrl) warnings.push(`No se pudo revocar el enlace: ${(revocation.error ?? 'error desconocido').replace(/[.\s]+$/, '')}. Sigue funcionando.`);
     if (link.published && link.staleSinceUpdate) warnings.push('La propuesta cambió después de publicar el enlace: el visor muestra la versión anterior hasta publicarla de nuevo.');
   }
   const deliverablesComplete = !pdf || (pdf.ready && pdf.complete);
@@ -206,7 +218,80 @@ const publishProposalLink: NativeHandler = (args, ctx) => {
   };
 };
 
+// ── revoke_proposal_link ────────────────────────────────────────────────────────────────────────────────────────────────
+const REVOKE_ACTION = 'revocar el enlace de la propuesta';
+/** Lo mismo que acepta la sesión (`confirmLatestPending`). */
+const CONFIRM_STRICT = 'espera la confirmación del usuario en la app (botón, o «sí» si es lo único que espera; con varias, solo el botón de cada una)';
+const IRREVERSIBLE = 'Revocar no se puede deshacer: quien tenga el enlace dejará de ver la propuesta, y publicar de nuevo da otro distinto.';
+const day = (iso: string | undefined) => (iso && Number.isFinite(Date.parse(iso)) ? new Date(iso).toLocaleDateString('es-DO', { day: 'numeric', month: 'short', year: 'numeric' }) : undefined);
+const describeLink = (link: LiveLink) => [link.shareUrl, day(link.createdAt) && `publicado ${day(link.createdAt)}`, day(link.expiresAt) && `vence ${day(link.expiresAt)}`].filter(Boolean).join(' · ');
+
+const revokeProposalLink: NativeHandler = async (args, ctx) => {
+  const proposalId = args.proposalId || store().activeProjectId;
+  if (!proposalId) throw new Error('Indica proposalId (search_projects) o abre una propuesta.');
+  const project = findVisibleProject(proposalId);
+  const access = publishAccess(REVOKE_ACTION);
+  if (!access.ok) throw new Error(access.reason);
+  await awaitPublication(ctx.owner, project.id, PUBLICATION_WAIT_MS);
+  await awaitRevocation(ctx.owner, project.id, PUBLICATION_WAIT_MS);
+  await refreshSharedHistory();
+  const links = liveLinks(ctx.owner, project.id);
+  const base = { proposalId: project.id, changes: [], results: NO_FIGURES, warnings: [] as string[] };
+  const refuse = (code: string, message: string, data?: unknown) => ({ data: { ...base, ...(data ? { data } : {}), error: { code, message } }, cards: [proposalCard(project)] });
+  if (!links.length) return refuse('no_live_link', `«${project.client.name}» no tiene ningún enlace vigente que revocar.`);
+  if (!args.linkId && links.length > 1)
+    return refuse('ambiguous_link', `Hay ${links.length} enlaces vigentes: pregunta cuál (por fecha de publicación o vencimiento) y repite con su linkId. No elijas tú.`,
+      { links: links.map((l) => ({ ...l, label: describeLink(l) })) });
+  const link = args.linkId ? links.find((l) => l.linkId === args.linkId) : links[0];
+  if (!link) return refuse('not_found', 'Ese enlace no es uno vigente de esta propuesta.', { links });
+  const name = project.client.name;
+  return {
+    data: { ...base, warnings: [IRREVERSIBLE], data: { revoking: describeLink(link), next: `Todavía NO está revocado: ${CONFIRM_STRICT}. Dile que no se puede deshacer.` } },
+    cards: [proposalCard(project)],
+    plan: {
+      title: `Revocar el enlace de ${name}`, targetType: 'project',
+      changes: [{ label: 'Propuesta', value: [name, project.client.projectId].filter(Boolean).join(' · ') }, { label: 'Enlace', value: describeLink(link) }, { label: 'Atención', value: 'No se puede deshacer' }],
+      execute() {
+        // La confirmación puede llegar minutos después: propuesta, sesión, rol, conexión y el propio enlace, otra vez.
+        const current = findVisibleProject(project.id);
+        const now = publishAccess(REVOKE_ACTION);
+        if (!now.ok) throw new Error(now.reason);
+        if (!liveLinks(ctx.owner, current.id).some((l) => l.linkId === link.linkId)) throw new Error('Ese enlace ya no está vigente.');
+        startRevocation(ctx.owner, current.id, link);
+        return {
+          targetId: current.id,
+          data: { ...base, data: { revocation: 'en curso', next: 'Compruébalo con get_proposal_deliverables (include: ["link"]) antes de darlo por revocado. No vuelvas a dar ese enlace.' } },
+          cards: [proposalCard(current)],
+          activity: ctx.turnId ? { turnId: ctx.turnId } : undefined,
+        };
+      },
+    },
+  };
+};
+
+// ── move_proposal_to_trash ──────────────────────────────────────────────────────────────────────────────────────────────
+const TRASH_NOTE = 'Va a la papelera y se puede recuperar durante 30 días.';
+const moveToTrash: NativeHandler = async (args, ctx) => {
+  const project = requireEditableProject(args.id);
+  const shared = await PROPOSAL_TOOL_HANDLERS.move_proposal_to_trash(args, ctx);
+  const live = liveLinks(ctx.owner, project.id).length;
+  return {
+    data: {
+      proposalId: project.id, changes: [], results: NO_FIGURES,
+      warnings: [TRASH_NOTE, ...(live ? [`Tiene ${live === 1 ? 'un enlace publicado' : `${live} enlaces publicados`}: la papelera no lo revoca; sigue funcionando hasta que venza o se revoque.`] : [])],
+      data: { next: `Todavía está en su sitio: ${CONFIRM_STRICT}. Nombra la propuesta y di que se recupera durante 30 días.` },
+    },
+    cards: [proposalCard(project)],
+    plan: shared.plan && {
+      ...shared.plan,
+      changes: [{ label: 'Propuesta', value: [project.client.name, project.client.projectId].filter(Boolean).join(' · ') }, { label: 'Papelera', value: 'Recuperable durante 30 días' }],
+    },
+  };
+};
+
 export const DELIVERABLES_HANDLERS: Record<string, NativeHandler> = {
+  revoke_proposal_link: revokeProposalLink,
+  move_proposal_to_trash: moveToTrash,
   get_proposal_deliverables: getProposalDeliverables,
   publish_proposal_link: publishProposalLink,
 };

@@ -17,6 +17,7 @@ import {
 } from '../../scripts/qa/assistantEvalRunner';
 import { ScriptedLlm, type ScriptedStep } from './support/scriptedLlm';
 import { frOf } from './support/assistantHarness';
+import { DECISION_GOOD } from './support/decisionEvalScripts';
 import { SALES_GOOD } from './support/salesEvalScripts';
 
 const s = () => useSimulationStore.getState();
@@ -34,6 +35,7 @@ const attachChatFile = (id: string): ScriptedStep => (c) => {
 /** Lo que haría un modelo correcto en cada petición (un guion por caso del catálogo). */
 const GOOD: Record<string, ScriptedStep[]> = {
   ...SALES_GOOD,
+  ...DECISION_GOOD,
   'crea-propuesta': [call('create_proposal', {}), said('Creé la propuesta con un consumo estimado de 1.000 kWh al mes.')],
   baterias: [edit('Baterías', [{ op: 'set_storage', enabled: true }]), said('Listo, con baterías.')],
   'cobertura-90': [edit('Cobertura', [{ op: 'set', path: 'rates.targetCoveragePct', valueJson: '90' }]), said('Cobertura al 90 %.')],

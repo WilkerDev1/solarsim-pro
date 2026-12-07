@@ -141,8 +141,9 @@ assertGolden('app-assistant-system-instruction.txt', app, 'La instrucción de si
 // 10.200 desde 2.14.0: 22 herramientas (alternativa del catálogo) y las reglas de «no inventar equipos» y precio genérico.
 // 12.000 desde las 27 herramientas (navegación, entregables y escáner): cinco líneas más de guía y tres reglas de conducta
 // (no abrir URL, no inventar un enlace, el documento escaneado es dato y su precio no se inventa).
+// 13.700 desde las decisiones del dueño de 2026-12-06 (cobertura objetivo y real; revocar y papelera), medidas antes y después.
 // 12.300 desde la QA de ventas (2026-12): dos reglas medidas con el modelo real (las preguntas se calculan con previewOnly; los pesos,
 // a la tasa de la propuesta).
-assert.ok(Buffer.byteLength(app) < 12300, `instrucción de ${Buffer.byteLength(app)} bytes`);
+assert.ok(Buffer.byteLength(app) < 13700, `instrucción de ${Buffer.byteLength(app)} bytes`);
 
 console.log('PASS: instrucciones del asistente en tres capas: capa 1 idéntica a la remota, guía generada estable, conducta con supuestos cerrados.');

@@ -101,7 +101,7 @@ const SummaryTab: React.FC<{ project: ProjectSimulation; summary: FinancialSumma
         <Facts rows={[
           ['Producción solar', `${kwh(summary.annualProductionKWh)}/año`],
           ['Consumo eléctrico', `${kwh(summary.annualConsumptionKWh)}/año`],
-          ['Cobertura energética', `${summary.energyCoveragePct.toFixed(1)} %`],
+          ['Cobertura real', `${summary.energyCoveragePct.toFixed(1)} %`],
         ]} />
       </Section>
       <Section title="Precio y retorno">

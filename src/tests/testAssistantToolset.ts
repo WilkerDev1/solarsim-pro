@@ -87,10 +87,11 @@ reset();
 const sharedBefore = JSON.stringify(AGENT_TOOL_DEFINITIONS);
 const surfacesBefore = JSON.stringify((['mcp', 'app-assistant', 'proposal-assistant'] as AgentSource[]).map((source) => listAgentTools(source)));
 const declared = listAssistantToolset();
-// Google recomienda unas 10–20. Son 27: a las 22 anteriores se suman cinco compactas (navegación autorizada, entregables
+// 29 desde 2026-12-06: revocar el enlace y mandar a la papelera (decisión del dueño), con 32.000 bytes en total.
+// Google recomienda unas 10–20. Eran 27: a las 22 anteriores se suman cinco compactas (navegación autorizada, entregables
 // —PDF fusionado y enlace—, publicar el enlace, escanear un documento y guardar el escaneo). El tope sube con ellas y lo
 // que de verdad acota el coste por turno sigue igual: profundidad ≤ 3, ≤ 8.000 bytes por declaración y ≤ 30.000 en total.
-assert.ok(declared.length >= 10 && declared.length <= 27, `entre 10 y 27 declaraciones activas; hay ${declared.length}`);
+assert.ok(declared.length >= 10 && declared.length <= 29, `entre 10 y 29 declaraciones activas; hay ${declared.length}`);
 assert.deepEqual(declared.map((d) => d.name), [...APP_ASSISTANT_TOOLSET], 'el orden y la lista salen de APP_ASSISTANT_TOOLSET');
 assert.equal(new Set(declared.map((d) => d.name)).size, declared.length, 'nombres únicos');
 for (const d of declared) assert.ok(['read', 'draft', 'guarded'].includes(d.kind), `${d.name}: un kind existente (un kind nuevo vacía la lista en electron/mcp)`);
@@ -128,7 +129,7 @@ for (const d of declared) {
   assert.equal(d.inputSchema.type, 'object', `${d.name}: el esquema raíz es un objeto`);
 }
 const totalBytes = JSON.stringify(declared).length;
-assert.ok(totalBytes <= 30_000, `declaraciones del asistente: ${totalBytes} bytes (> 30.000)`);
+assert.ok(totalBytes <= 32_000, `declaraciones del asistente: ${totalBytes} bytes (> 32.000)`);
 
 // ── 2. «Ponle baterías» en UNA llamada de edit_proposal ─────────────────────────────────────────────────────────────────
 reset();
@@ -381,13 +382,14 @@ const sample: Record<string, Record<string, unknown>> = {
   list_proposal_attachments: { proposalId: base.id }, search_clients: { query: '' }, link_proposal_to_client: { proposalId: base.id, clientId: null },
   set_proposal_status: { id: base.id, status: 'Final' }, set_commercial_status: { id: base.id, status: 'approved' },
   navigate_app_view: { view: 'dashboard' }, get_proposal_deliverables: { proposalId: base.id, include: ['link'] },
+  revoke_proposal_link: { proposalId: base.id }, move_proposal_to_trash: { id: base.id },
   publish_proposal_link: { proposalId: base.id }, scan_document: { fileId: samplePdf.id, kind: 'price_list' },
   apply_scan_draft: { scanId: 'scan-inexistente', rows: [{ rowId: 'r1', action: 'create' }] },
 };
 // Sin puerto conectado (F4), estas responden «no disponible»; el resto debe funcionar de verdad, no solo tener la forma.
 const expectedError: Record<string, string> = { extract_invoice: 'not_available', open_proposal: 'not_available', navigate_app_view: 'not_available', scan_document: 'not_available' };
-// Estas dos se rechazan aquí con su motivo (sin sesión no se publica; el escaneo no existe): la forma común también vale para el error.
-const rejected = new Set(['publish_proposal_link', 'apply_scan_draft']);
+// Estas se rechazan aquí con su motivo (sin sesión no se publica ni se revoca; el escaneo no existe): la forma común también vale para el error.
+const rejected = new Set(['publish_proposal_link', 'revoke_proposal_link', 'apply_scan_draft']);
 for (const name of APP_ASSISTANT_TOOLSET) {
   assert.ok(sample[name], `falta un ejemplo para ${name}`);
   const result = await run(name, sample[name]);
