@@ -21,7 +21,11 @@ export async function ensureAiAccess(): Promise<AiAccess> {
     await state.loadOrganizationAiKey();
     if (aiKeyScope(useSimulationStore.getState().syncSettings) !== scope) throw new Error('La sesión cambió. Vuelve a intentarlo.');
   }
-  return currentAiAccess();
+  const access = currentAiAccess();
+  // Con sesión y clave del dispositivo: un ADMIN pudo activar la de la organización con la app abierta. Se pregunta en
+  // segundo plano, sin retrasar esta llamada; la siguiente ya usa la de la organización.
+  if (access.kind === 'local' && aiKeyScope(state.syncSettings)) void state.loadOrganizationAiKey();
+  return access;
 }
 
 export async function createAiClient(access: AiAccess): Promise<LlmClient> {

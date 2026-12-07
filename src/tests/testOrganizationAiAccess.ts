@@ -214,6 +214,24 @@ const failureOf = async (run: () => Promise<unknown>): Promise<LlmError> => {
   assert.equal(s().organizationAiKey, null, 'cambiar de organización descarta el estado');
 }
 
+// ── 5b. Un ADMIN la activa con otra persona dentro de la app: tras su siguiente uso con la clave del dispositivo, la de todos ─
+{
+  signIn(user(), { geminiApiKey: LOCAL_KEY });
+  handler = (c) => (c.url.endsWith('/ai-key') ? Response.json(status(false)) : undefined);
+  assert.equal((await ensureAiAccess()).kind, 'local');
+  await new Promise((r) => setTimeout(r, 5));
+  let release!: (r: Response) => void;
+  handler = (c) => (c.url.endsWith('/ai-key') ? new Promise<Response>((r) => { release = r; }) : undefined);
+  assert.equal((await ensureAiAccess()).kind, 'local', 'la consulta va en segundo plano: no retrasa la llamada');
+  await new Promise((r) => setTimeout(r, 5));
+  release(Response.json(status(true, 2)));
+  await new Promise((r) => setTimeout(r, 5));
+  assert.equal((await ensureAiAccess()).kind, 'organization');
+  const count = calls.length;
+  await ensureAiAccess();
+  assert.equal(calls.length, count, 'con la de la organización no se vuelve a preguntar');
+}
+
 // ── 6. Asistente: editora en un dispositivo nuevo, y sesión cambiada a mitad del turno ───────────────────────────────────
 {
   const start = (patch: Record<string, unknown> = {}) => {
