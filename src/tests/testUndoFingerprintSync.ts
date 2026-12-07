@@ -136,7 +136,7 @@ const editItem = (id: string, patch: (item: SolarEquipmentItem) => Partial<Solar
 // ── 2. P1: `apply_scan_draft` (crear + actualizar) → confirmar → sync real (ACK y pull JSONB) → deshacer ─────────────────
 const llm = new ScriptedLlm();
 setAssistantToolPorts({
-  scanDocument: ({ file, kind, supplierName, signal }) => scanChatFileWithLlm({ client: llm, apiKey: 'synthetic-key', file, kind, supplierName, signal }),
+  scanDocument: ({ file, kind, supplierName, signal }) => scanChatFileWithLlm({ client: llm, file, kind, supplierName, signal }),
 });
 const pdf = registerChatFile('lista-qa-sync.pdf', new TextEncoder().encode('%PDF-1.4 sintético').buffer as ArrayBuffer);
 const priceList = () => ({

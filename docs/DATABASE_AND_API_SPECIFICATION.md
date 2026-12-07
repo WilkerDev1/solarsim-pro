@@ -16,6 +16,10 @@ JWT_SECRET y DB_PASSWORD son obligatorios, privados y sin fallback conocido. PAT
 | POST /api/auth/login, register, refresh | Credenciales o token según ruta; sin log de secretos. |
 | GET /api/auth/me | Usuario actual; estado/rol desde BD. |
 | GET/PATCH /api/organization/features | GET autenticado; PATCH ADMIN con `{settings,baseVersion}`. Política `{organizationId,version,settings}` con `settings = {selfConsumptionProjection, netMeteringRegimeSelector, quotations}` (booleanos). Cada versión de cliente gestiona solo sus claves (`featureKeysForClient`, según `X-SolarSim-Client`): `selfConsumptionProjection` antes de `FEATURE_POLICY_V2_CLIENT_VERSION` (o sin encabezado válido); también `netMeteringRegimeSelector` desde esa versión y antes de `FEATURE_POLICY_V3_CLIENT_VERSION` (prerreleases de esta incluidas); las tres desde esta. GET, la respuesta del PATCH y `featurePolicy` de las autorizaciones de publicación devuelven solo esas claves, completadas con su defecto si faltan en la fila. PATCH (rol ADMIN actual en base de datos) exige exactamente las claves de esa versión (`isFeatureSettingsForClient`; 400 con otras, de más o desconocidas, y siempre para clientes anteriores a V2) y las fusiona con la fila guardada (`feature_settings || $1`): las claves que esa versión no conoce se conservan. 409 si cambió. |
+| GET /api/organization/ai-key | Cualquier miembro activo: `{organizationId, configured, version}`; solo a un ADMIN, además, `last4` y `needsReentry`. `no-store`. [Clave de IA](#clave-de-ia-de-la-organización-migración-014). |
+| PUT/DELETE /api/organization/ai-key | ADMIN (rol actual en la base, `lockOrganizationAdmin`). PUT `{apiKey, baseVersion}`; DELETE `?baseVersion=`. 409 con `current` si la versión cambió. Devuelve el estado, nunca la clave. |
+| GET /api/organization/ai-key/reveal | Solo ADMIN: `{organizationId, apiKey}`, `no-store`. |
+| /api/ai/gemini/v1beta/models… | Cualquier miembro activo, con sesión (nunca tokens de agente). Proxy de Gemini: `GET models`, `GET models/:id`, `POST models/:id:generateContent` y `:streamGenerateContent`; cualquier otra ruta, 404. Cuerpo hasta 32 MiB. |
 | POST /api/auth/share-authorization | Introspección JWT para publicación, rol escritor y política actual. |
 | GET/POST /api/organizations | Listado y creación de organizaciones; creador obtiene ADMIN. |
 | POST /api/auth/switch-organization | Cambio de tenant activo para el usuario actual. |
@@ -170,6 +174,23 @@ La migración aditiva 013 crea `project_attachment_files`, que dice qué archivo
 - **Estado local** (`src/store/sync/manualAnnexRegistry.ts`): clave propia de localStorage `solarsim-manual-annex-sync-v1`, por `serverUrl|orgId|projectId|attachmentId`. La base de IndexedDB `solarsim_pdf_attachments` sigue en la versión 1 (un instalador anterior la abre sin `VersionError`).
 - **Descarga bajo demanda** (`proposalAttachmentResolver`): al abrir o exportar, un anexo sin bytes locales se busca en el catálogo y luego por su vínculo (GET con caché de un minuto por sesión y propuesta), se verifica contra su sha256 y se guarda en IndexedDB. Nunca durante la sincronización. El enlace público (Worker) sigue sin anexos.
 - **UI**: cada anexo manual muestra su estado con ⓘ; «Volver a adjuntar» (falta o no es PDF) guarda el archivo nuevo bajo el mismo `attachment.id`, con su orden, título y `enabled`; «Reintentar» para pendiente o conflicto. Pruebas: `src/tests/testManualAnnexSync.ts`.
+
+## Clave de IA de la organización (migración 014)
+
+Decisión y motivos en el [ADR 0014](adr/0014-clave-de-ia-de-la-organizacion.md). Contrato común en `shared/organizationAi.ts`; rutas en `server/src/modules/organizationAiKey.ts` y `geminiProxy.ts`; cifrado en `server/src/aiKeyVault.ts`.
+
+| Columna de `organization_ai_keys` | Regla |
+|---|---|
+| `organization_id` | PK y FK a `organizations` (borrado en cascada). |
+| `ciphertext` | `v1.iv.tag.datos` (AES-256-GCM, organización como dato autenticado). NULL = quitada. |
+| `version` | Base de CAS; sube con cada cambio, también al quitarla (la fila se conserva). Sin fila = 0. |
+| `updated_by_id`, `updated_at` | Los pone el servidor. |
+
+- **Secreto de cifrado.** `AI_KEY_ENCRYPTION_SECRET` (opcional, 32 caracteres o más; uno más corto impide arrancar) o, si falta, una clave derivada de `JWT_SECRET`. Con la variable puesta se siguen leyendo los valores cifrados antes con la derivada.
+- **Errores del proxy**, con la forma de Google y el motivo en `error.details[].reason`: 424 `ORGANIZATION_KEY_REJECTED` (Google no acepta la clave), 409 `ORGANIZATION_KEY_MISSING`, 429 `ORGANIZATION_PROXY_BUSY` (90 por minuto o 6 a la vez por persona) y 504 (sin respuesta en 90 s sin streaming). Los demás errores de Google conservan su código, con el mensaje recortado y sin la clave. El 401 solo habla de la sesión.
+- **Registro.** Ni los cuerpos ni la clave se registran o se devuelven; el texto de error de Google se limpia antes de reenviarlo.
+- Cambio aditivo: no sube `MIN_CLIENT_VERSION`. Un cliente anterior no llama a estas rutas y sigue con la clave del dispositivo.
+- Pruebas: `server/tests/organizationAi.test.ts` (roles, token de agente, otra organización, ADMIN degradado con JWT antiguo, CAS, cifrado alterado, lista de rutas, streaming, cancelación y errores), `src/tests/testOrganizationAiAccess.ts` y `e2e/05-organization-ai-key.spec.ts`.
 
 ## Tokens de agente (MCP remoto)
 

@@ -1,6 +1,5 @@
 import { ExtractedDatasheetData } from "../types/equipment";
 import { MAX_INLINE_FILE_BASE64, requestStructured } from "./llm/structuredPolicy";
-import { createScannerClient } from "./llm/scannerClient";
 import type { LlmClient } from "./llm/types";
 import { normalizeDatasheetResponse } from "../utils/datasheetImport";
 import { SCAN_EVIDENCE_SCHEMA } from "../utils/scanEvidence";
@@ -147,15 +146,11 @@ export async function parseDatasheetWithGemini(
   fileBase64: string,
   mimeType: string,
   fileName: string,
-  customApiKey?: string,
+  client: LlmClient,
   customModel?: string,
   onProgress?: (status: string) => void,
   signal?: AbortSignal,
-  client?: LlmClient,
 ): Promise<ExtractedDatasheetData> {
-  const apiKey =
-    customApiKey?.trim() ||
-    (import.meta.env?.VITE_GEMINI_API_KEY as string)?.trim();
   if (
     !["application/pdf", "image/jpeg", "image/png", "image/webp"].includes(
       mimeType,
@@ -168,9 +163,8 @@ export async function parseDatasheetWithGemini(
   if (!cleanBase64 || cleanBase64.length > MAX_INLINE_FILE_BASE64)
     throw new Error("La ficha técnica está vacía o supera 20 MB.");
   onProgress?.("Analizando variantes y especificaciones de la ficha…");
-  const llm = client ?? await createScannerClient(apiKey || "");
   const result = await requestStructured({
-    client: llm,
+    client,
     signal,
     invalidMessage:
       "Gemini devolvió datos incompletos o JSON inválido. No se aplicó ningún cambio.",

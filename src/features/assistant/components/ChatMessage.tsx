@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { AlertTriangle, Check, Copy, FileText, Pencil, RotateCcw, Settings, Sparkles } from 'lucide-react';
 import { parseChatMarkdown, type ChatInline } from '../chatMarkdown';
-import { isMissingKeyError } from '../chatUi';
+import { isMissingKeyError, type ErrorGuide } from '../chatUi';
 
 function Inlines({ inlines }: { inlines: ChatInline[] }) {
   return (
@@ -69,13 +69,16 @@ interface Props {
   onRetry?: () => void;
   onReuse?: () => void;
   onOpenSettings?: () => void;
+  /** Error de acceso a la IA con salida propia (sesión o clave de la organización). */
+  guide?: ErrorGuide;
+  onSignIn?: () => void;
 }
 
 /**
  * User turns are plain-text bubbles aligned right; assistant prose renders a safe markdown subset
  * (no HTML, no links) under a one-line identity (avatar + author), with a row of turn actions.
  */
-export function ChatMessage({ role, text, children, files, variant, onCopy, onRetry, onReuse, onOpenSettings }: Props) {
+export function ChatMessage({ role, text, children, files, variant, onCopy, onRetry, onReuse, onOpenSettings, guide, onSignIn }: Props) {
   if (role === 'user')
     return (
       <article className="assistant-message assistant-message-user">
@@ -91,7 +94,9 @@ export function ChatMessage({ role, text, children, files, variant, onCopy, onRe
       </article>
     );
   const error = variant === 'error';
-  const missingKey = error && isMissingKeyError(text);
+  const missingKey = error && !guide && isMissingKeyError(text);
+  const settings = (missingKey || guide?.action === 'settings') && onOpenSettings;
+  const signIn = guide?.action === 'sign_in' && onSignIn;
   return (
     <article className={`assistant-message assistant-message-assistant${error ? ' assistant-message-error' : ''}`}>
       <h4 className="sr-only">Asistente</h4>
@@ -103,17 +108,18 @@ export function ChatMessage({ role, text, children, files, variant, onCopy, onRe
       <div className="assistant-message-text">
         {error ? (
           <>
-            <p><strong>{missingKey ? 'Falta la clave de Gemini.' : 'No pude completar la respuesta.'}</strong> {missingKey ? 'Configúrala en Ajustes de IA y vuelve a intentarlo.' : 'Tu mensaje y el borrador se conservan.'}</p>
-            <details className="chat-error-details"><summary>Detalles técnicos</summary><p>{text}</p></details>
+            <p><strong>{guide ? guide.title : missingKey ? 'Falta la clave de Gemini.' : 'No pude completar la respuesta.'}</strong> {guide ? guide.text : missingKey ? 'Configúrala en Ajustes de IA y vuelve a intentarlo.' : 'Tu mensaje y el borrador se conservan.'}</p>
+            {!guide && <details className="chat-error-details"><summary>Detalles técnicos</summary><p>{text}</p></details>}
           </>
         ) : <Markdown text={text} />}
       </div>
       {children}
       {error ? (
-        (onRetry || (missingKey && onOpenSettings)) && (
+        (onRetry || settings || signIn) && (
           <div className="chat-error-actions">
-            {missingKey && onOpenSettings && <button type="button" className="chat-error-primary" onClick={onOpenSettings}><Settings size={14} aria-hidden />Abrir ajustes de IA</button>}
-            {onRetry && <button type="button" className={missingKey ? 'chat-error-secondary' : 'chat-error-primary'} onClick={onRetry}><RotateCcw size={14} aria-hidden />Reintentar</button>}
+            {signIn && <button type="button" className="chat-error-primary" onClick={signIn}>Iniciar sesión</button>}
+            {settings && <button type="button" className="chat-error-primary" onClick={settings}><Settings size={14} aria-hidden />Abrir ajustes de IA</button>}
+            {onRetry && <button type="button" className={settings || signIn ? 'chat-error-secondary' : 'chat-error-primary'} onClick={onRetry}><RotateCcw size={14} aria-hidden />Reintentar</button>}
           </div>
         )
       ) : (onCopy || onRetry) && (

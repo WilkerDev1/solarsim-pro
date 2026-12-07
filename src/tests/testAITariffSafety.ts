@@ -66,11 +66,11 @@ const unauthorized: GeminiTransport = async (url, _body, headers) => {
   throw new GeminiRequestError('Invalid credentials', 401);
 };
 // El puerto traduce el 401 a un error tipado en español; el mensaje del servidor se conserva en `serverMessage`.
-await assert.rejects(GeminiTariffService.extractTariffMatrixFromDocument({ fileBase64: 'QA==', mimeType: 'application/pdf', apiKey: 'synthetic-test-key', client: clientFor(unauthorized) }),
+await assert.rejects(GeminiTariffService.extractTariffMatrixFromDocument({ fileBase64: 'QA==', mimeType: 'application/pdf', client: clientFor(unauthorized) }),
   (error: unknown) => error instanceof LlmError && error.kind === 'invalid_key' && error.serverMessage === 'Invalid credentials' && /API Key/.test(error.message));
 assert.equal(calls, 1, 'Never cascade requests on invalid authentication');
 const answered: GeminiTransport = async () => ({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify(document) }] } }] });
-const parsed = await GeminiTariffService.extractTariffMatrixFromDocument({ fileBase64: 'QA==', mimeType: 'application/pdf', apiKey: 'synthetic-test-key', currentMatrix: current, client: clientFor(answered) });
+const parsed = await GeminiTariffService.extractTariffMatrixFromDocument({ fileBase64: 'QA==', mimeType: 'application/pdf', currentMatrix: current, client: clientFor(answered) });
 assert.equal(parsed.schedules.CEPM.tariffs['RBT-1'].baseEnergyRateDOP, 24.1);
 
 let state: any = { sessionGeneration: 1, syncSettings: { authToken: 'synthetic-token', serverUrl: 'https://example.invalid', currentUser: { organizationId: 'qa' } } };
@@ -182,7 +182,7 @@ assert.equal(getReferenceEnergyRateUSD(updatedCEPM,'CEPM','BTS1',900,60),.5,'Leg
     assert.match(JSON.stringify(body), /fixedChargeTiersDOP/, 'la instrucción pide el cargo fijo por rango');
     return { candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify(phase5) }] } }] };
   };
-  const viaService = await GeminiTariffService.extractTariffMatrixFromDocument({ fileBase64: 'QA==', mimeType: 'application/pdf', apiKey: 'synthetic-test-key', client: clientFor(phase5Transport) });
+  const viaService = await GeminiTariffService.extractTariffMatrixFromDocument({ fileBase64: 'QA==', mimeType: 'application/pdf', client: clientFor(phase5Transport) });
   assert.equal(viaService.schedules.EDESUR.gridUseChargeDOPPerKWh, 3.9);
   assert.deepEqual(viaService.schedules.EDESUR.tariffs.BTS1.fixedChargeTiersDOP, bts1.fixedChargeTiersDOP);
 }

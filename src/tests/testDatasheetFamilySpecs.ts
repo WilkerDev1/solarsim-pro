@@ -13,7 +13,7 @@ const transport: GeminiTransport = async (_url, body) => {
   return { candidates: [{ finishReason: "STOP", content: { parts: [{ text: reply }] } }] };
 };
 const scan = (name: string) =>
-  parseDatasheetWithGemini("QQ==", "application/pdf", name, "synthetic-key", undefined, undefined, undefined, clientFromTransport(transport));
+  parseDatasheetWithGemini("QQ==", "application/pdf", name, clientFromTransport(transport));
 
 // Esquema: valores comunes de la familia y razón FV/AC.
 const props = DATASHEET_RESPONSE_SCHEMA.properties as Record<string, any>;

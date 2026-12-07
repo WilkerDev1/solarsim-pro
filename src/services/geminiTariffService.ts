@@ -1,7 +1,6 @@
 import { GlobalTariffMatrix } from '../types/tariffs';
 import { DEFAULT_RD_TARIFF_MATRIX } from '../data/rdTariffs';
 import { MAX_INLINE_FILE_BASE64, requestStructured } from './llm/structuredPolicy';
-import { createScannerClient } from './llm/scannerClient';
 import type { LlmClient } from './llm/types';
 import { applyTariffScanReview, mergeExtractedTariffs, prepareTariffScanReview, type TariffScanReview } from '../utils/tariffExtraction';
 
@@ -83,12 +82,11 @@ export interface ExtractTariffResolutionParams {
   fileBase64: string;
   mimeType: string;
   userPromptNotes?: string;
-  apiKey: string;
   preferredModel?: string;
   currentMatrix?: GlobalTariffMatrix;
   signal?: AbortSignal;
-  /** Cliente del puerto (pruebas); por defecto el adaptador de Gemini, cargado bajo demanda. */
-  client?: LlmClient;
+  /** Cliente del puerto (`openAiClient`: proxy de la organización o clave local). */
+  client: LlmClient;
 }
 
 export class GeminiTariffService {
@@ -115,12 +113,10 @@ export class GeminiTariffService {
   }
 
   private static async requestExtraction(params: ExtractTariffResolutionParams): Promise<unknown> {
-    if (!params.apiKey.trim()) throw new Error('Configura una clave Gemini para procesar el pliego.');
     if (!['application/pdf', 'image/jpeg', 'image/png', 'image/webp'].includes(params.mimeType)) throw new Error('Usa PDF, PNG, JPEG o WebP para el pliego.');
     if (!params.fileBase64 || params.fileBase64.length > MAX_INLINE_FILE_BASE64) throw new Error('El documento debe contener datos y no superar 20 MB.');
-    const client = params.client ?? await createScannerClient(params.apiKey);
     const result = await requestStructured({
-      client,
+      client: params.client,
       signal: params.signal,
       timeoutMs: 90000,
       invalidMessage: 'Gemini devolvió un JSON incompleto. No se aplicaron tarifas.',

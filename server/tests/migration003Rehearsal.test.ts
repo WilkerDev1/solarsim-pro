@@ -314,6 +314,7 @@ test("Comprehensive Migration 003 rehearsal: preserves all 8 business tables, co
     { version: 11, name: "quotations" },
     { version: 12, name: "quotation_library" },
     { version: 13, name: "project_attachment_files" },
+    { version: 14, name: "organization_ai_keys" },
   ]);
 
   // 4. Verify ZERO data loss: row counts of all 8 tables are strictly preserved

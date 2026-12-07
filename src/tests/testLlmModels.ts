@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { DEFAULT_POPULAR_MODELS, geminiModelInfos } from '../services/llm/models';
 import { listAvailableGeminiModels } from '../services/llm/listModels';
 import { createGeminiLlmClient } from '../services/llm/geminiAdapter';
+import { createAiClient } from '../features/ai/aiClient';
 import { LlmError } from '../services/llm/errors';
 import { ScriptedLlm } from './support/scriptedLlm';
 import { transportAsFetch, type RecordedRequest } from './support/transportAsFetch';
@@ -24,19 +25,17 @@ assert(infos.every((m) => m.isRecommended), 'documented presets stay recommended
 // Éxito: el puerto devuelve los modelos de la cuenta.
 {
   const llm = new ScriptedLlm([], { models });
-  const result = await listAvailableGeminiModels('synthetic-key', { client: llm });
+  const result = await listAvailableGeminiModels(() => llm);
   assert.equal(result.success, true);
   assert.deepEqual(result.models.map((m) => m.id), ['gemini-4-hydrogen', 'gemini-3.8-flash']);
   assert.equal(llm.calls[0].method, 'listModels');
   assert.equal(llm.calls[0].options?.timeoutMs, 15000, 'Settings never waits more than 15 s');
 }
-// Sin clave no se consulta; con error se devuelven los presets y el mensaje del puerto.
+// Si no se puede abrir el cliente no se consulta; con error se devuelven los presets y el mensaje del puerto.
 {
-  const llm = new ScriptedLlm([], { models });
-  const empty = await listAvailableGeminiModels('   ', { client: llm });
-  assert.deepEqual(empty, { success: false, error: 'API Key vacía.', models: DEFAULT_POPULAR_MODELS });
-  assert.equal(llm.calls.length, 0);
-  const denied = await listAvailableGeminiModels('synthetic-key', { client: new ScriptedLlm([], { models: new LlmError('invalid_key') }) });
+  const closed = await listAvailableGeminiModels(async () => { throw new Error('Configura una clave.'); });
+  assert.deepEqual(closed, { success: false, error: 'Configura una clave.', models: DEFAULT_POPULAR_MODELS });
+  const denied = await listAvailableGeminiModels(() => new ScriptedLlm([], { models: new LlmError('invalid_key') }));
   assert.equal(denied.success, false);
   assert.match(denied.error!, /API Key/);
   assert.equal(denied.models, DEFAULT_POPULAR_MODELS);
@@ -45,7 +44,7 @@ assert(infos.every((m) => m.isRecommended), 'documented presets stay recommended
 {
   const requests: RecordedRequest[] = [];
   const fetch = transportAsFetch(async () => ({ models: [{ name: 'models/gemini-4-hydrogen', displayName: 'Gemini 4 Hydrogen', supportedGenerationMethods: ['generateContent'] }] }), requests);
-  const result = await listAvailableGeminiModels('synthetic-key', { createClient: (apiKey) => createGeminiLlmClient({ apiKey, fetch }) });
+  const result = await listAvailableGeminiModels(() => createGeminiLlmClient({ apiKey: 'synthetic-key', fetch }));
   assert.equal(result.success, true);
   assert.deepEqual(result.models.map((m) => m.id), ['gemini-4-hydrogen']);
   assert.equal(requests.length, 1);
@@ -54,9 +53,9 @@ assert(infos.every((m) => m.isRecommended), 'documented presets stay recommended
   assert(!requests[0].url.includes('synthetic-key'));
 }
 
-// Sin dependencias inyectadas carga el adaptador bajo demanda y usa el fetch global (que en pruebas lanza: sin red).
+// Con una clave local, el acceso carga el adaptador bajo demanda y usa el fetch global (que en pruebas lanza: sin red).
 {
-  const result = await listAvailableGeminiModels('synthetic-key');
+  const result = await listAvailableGeminiModels(() => createAiClient({ kind: 'local', apiKey: 'synthetic-key' }));
   assert.equal(result.success, false);
   assert.match(result.error!, /conectar/, 'the lazily loaded adapter maps the failed fetch to a network error');
   assert.equal(result.models, DEFAULT_POPULAR_MODELS);

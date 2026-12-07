@@ -20,6 +20,7 @@ import { createTariffSlice } from './slices/tariffSlice';
 import { createCompanyProfileSlice } from './slices/companyProfileSlice';
 import { createVersionHistorySlice } from './slices/versionHistorySlice';
 import { createFeatureSettingsSlice } from './slices/featureSettingsSlice';
+import { createOrganizationAiKeySlice } from './slices/organizationAiKeySlice';
 import { createNotificationSlice } from './slices/notificationSlice';
 import { createEquipmentPriceSlice } from './slices/equipmentPriceSlice';
 
@@ -88,6 +89,7 @@ export const useSimulationStore = create<SimulationStore>()(
       ...createVersionHistorySlice(...a),
       ...createNotificationSlice(...a),
       ...createFeatureSettingsSlice(...a),
+      ...createOrganizationAiKeySlice(...a),
       ...createAgentSlice(...a),
       ...createEquipmentPriceSlice(...a),
     }),

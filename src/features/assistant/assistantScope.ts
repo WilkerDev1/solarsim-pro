@@ -30,7 +30,7 @@ export const assistantPanelKey = (owner: string): string => `assistant|${owner}`
  * conversación con el camino a Ajustes (y el aviso discreto del compositor sigue ahí). Solo se bloquea sin texto o mientras
  * se leen adjuntos.
  */
-export const assistantComposerState = ({ draft, loadingFiles }: { draft: string; hasApiKey: boolean; loadingFiles: number }): { canSend: boolean; disabledReason: string } =>
+export const assistantComposerState = ({ draft, loadingFiles }: { draft: string; loadingFiles: number }): { canSend: boolean; disabledReason: string } =>
   loadingFiles > 0 ? { canSend: false, disabledReason: 'Leyendo archivos adjuntos…' }
     : !draft.trim() ? { canSend: false, disabledReason: 'Escribe un mensaje.' }
       : { canSend: true, disabledReason: '' };

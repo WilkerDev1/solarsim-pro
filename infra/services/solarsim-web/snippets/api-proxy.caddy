@@ -15,8 +15,13 @@ handle @register {
 }
 
 handle /api/* {
-	# La API acepta 20 MiB; el borde corta antes, con un margen para las cabeceras del multipart.
-	request_body {
+	# La API acepta 20 MiB y, en el proxy de Gemini (ADR 0014), 32 MiB: un documento de 20 MiB en base64. Con margen.
+	@gemini path /api/ai/gemini/*
+	@rest not path /api/ai/gemini/*
+	request_body @gemini {
+		max_size 34MB
+	}
+	request_body @rest {
 		max_size 21MB
 	}
 	reverse_proxy {$SOLARSIM_API_UPSTREAM} {

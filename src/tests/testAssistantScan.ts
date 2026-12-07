@@ -59,7 +59,7 @@ const pendingCount = () => s().pendingAgentActions.filter((a) => a.status === 'p
 // El puerto real (`scanChatFileWithLlm`: los servicios de los escáneres) con un LlmClient de guion: sin red ni clave.
 const llm = new ScriptedLlm();
 const connectScanner = () => setAssistantToolPorts({
-  scanDocument: ({ file, kind, supplierName, signal }) => scanChatFileWithLlm({ client: llm, apiKey: 'synthetic-key', file, kind, supplierName, signal }),
+  scanDocument: ({ file, kind, supplierName, signal }) => scanChatFileWithLlm({ client: llm, file, kind, supplierName, signal }),
 });
 const pdf = registerChatFile('lista-proveedor.pdf', new TextEncoder().encode('%PDF-1.4 sintético').buffer as ArrayBuffer);
 const sheetFile = registerChatFile('ficha-weco.pdf', new TextEncoder().encode('%PDF-1.4 ficha').buffer as ArrayBuffer);
@@ -271,7 +271,7 @@ reset(null);
 // ── 8. El servicio: `keepUnpricedRows` conserva la fila sin precio; sin la opción la lista se rechaza como siempre ─────
 {
   const scan = (keepUnpricedRows: boolean) => GeminiPriceCatalogService.scanAndMatchPriceCatalog({
-    fileBase64: 'QQ==', mimeType: 'application/pdf', fileName: 'lista.pdf', apiKey: 'synthetic-key', currentCatalog: catalog(), dopExchangeRate: 60, existingSuppliers: ['Proveedor QA'],
+    fileBase64: 'QQ==', mimeType: 'application/pdf', fileName: 'lista.pdf', currentCatalog: catalog(), dopExchangeRate: 60, existingSuppliers: ['Proveedor QA'],
     client: new ScriptedLlm([{ data: priceList() }]), keepUnpricedRows,
   });
   await assert.rejects(scan(false), /Precio original inválido/);

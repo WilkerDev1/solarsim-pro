@@ -54,6 +54,8 @@ import { effectiveFeatureSettings } from '../../application/featurePolicy';
 import { appendThought, finishToolEntry, logValue, type TurnLogEntry } from '../chatExport';
 import { DEFAULT_TRANSCRIPTION_MODEL, VOICE_NOTE_LIMITS, transcribeAudio } from '../../../services/llm/transcription';
 import { isLlmError } from '../../../services/llm/errors';
+import { createAiClient, currentAiAccess, ensureAiAccess } from '../../ai/aiClient';
+import { AiUnavailableError, shouldCheckOrganizationAiKey, type AiAccess } from '../../ai/aiAccess';
 
 export interface SessionUserMessage {
   id: string;
@@ -148,8 +150,8 @@ export interface AssistantSessionState {
 }
 
 export interface AssistantSessionDeps {
-  /** Cliente del modelo a partir de la clave (por defecto el adaptador de Gemini, cargado bajo demanda). */
-  createClient?(apiKey: string): LlmClient | Promise<LlmClient>;
+  /** Cliente del modelo a partir del acceso resuelto (por defecto `createAiClient`: proxy de la organización o clave local). */
+  createClient?(access: AiAccess): LlmClient | Promise<LlmClient>;
   /** Espacio de trabajo y sesión (por defecto `assistantOwner`). */
   owner?(): string;
   newTurnId?(): string;
@@ -222,7 +224,6 @@ export const CONTINUE_PROMPT = 'Continúa con lo que faltaba del turno anterior.
  */
 export const thinkingFor = (model: string): { includeThoughts?: boolean } => (/^gemini-[34][.-]/.test(model) ? { includeThoughts: true } : {});
 
-const defaultCreateClient = async (apiKey: string): Promise<LlmClient> => (await import('../../../services/llm/geminiAdapter')).createGeminiLlmClient({ apiKey });
 const store = () => useSimulationStore.getState();
 let turnCounter = 0;
 const defaultTurnId = () => `turn-${Date.now().toString(36)}-${(turnCounter++).toString(36)}`;
@@ -387,6 +388,13 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
     set({ owner });
   };
 
+  /** Único camino al modelo de la sesión (turno, notas de voz y herramientas que leen documentos). */
+  const openClient = async (): Promise<LlmClient> => {
+    const access = await ensureAiAccess();
+    if (access.kind === 'none') throw new AiUnavailableError(access);
+    return (deps.createClient ?? createAiClient)(access);
+  };
+
   const assistantEnabled = () => store().appAssistantEnabled === true;
   const syncEnabled = () => {
     if (!assistantEnabled() && state.busy) controller?.abort('disabled');
@@ -447,9 +455,10 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
       update((m) => ({ ...m, turn: (Array.isArray(events) ? events : [events]).reduce((turn, event) => reduceTurnEvent(turn, event, references(turn)), m.turn) }));
 
     const s = store();
-    const apiKey = s.geminiApiKey?.trim();
-    if (!apiKey) {
-      const error = { code: 'missing_key', message: 'Configura una API Key de Google Gemini en Ajustes → IA para conversar con el asistente.' };
+    const known = currentAiAccess();
+    // Con sesión, la organización puede tener clave aunque aún no se sepa: se comprueba dentro del turno.
+    if (known.kind === 'none' && !shouldCheckOrganizationAiKey(s)) {
+      const error = { code: known.reason === 'missing' ? 'missing_key' : known.reason, message: known.message };
       assistant = { ...assistant, log: [{ at: Date.now(), type: 'closed', outcome: 'failed', toolCalls: 0, error }], outcome: 'failed', error, retryText: text, turn: reduceTurnEvent(assistant.turn, { type: 'recoverable_error', code: error.code, message: error.message, recoverable: false }) };
       set({ messages: [...state.messages, userMessage, assistant], busy: false, ...(fromQueue ? {} : { draft: '', voiceDraft: false }), ...(state.panelOpen ? {} : { unseen: true }) });
       return;
@@ -464,7 +473,7 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
     let toolCount = 0;
     let turnRef: { client: LlmClient; model: string } | undefined;
     try {
-      const client = await (deps.createClient ?? defaultCreateClient)(apiKey);
+      const client = await openClient();
       if (abort.signal.aborted || stale()) throw new DOMException('cancelled', 'AbortError');
       const model = s.geminiModel?.trim() || DEFAULT_GEMINI_MODEL;
       turnRef = { client, model };
@@ -636,7 +645,10 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
     } catch (error) {
       if (stale()) return;
       const cancelled = abort.signal.aborted;
-      const loopError: LoopError = { code: cancelled ? 'cancelled' : 'failed', message: error instanceof Error ? error.message : 'No se pudo completar la consulta.' };
+      // Sin camino al modelo no se envió nada: los adjuntos vuelven al compositor para reintentar con ellos.
+      const unavailable = !cancelled && error instanceof AiUnavailableError;
+      if (unavailable) set({ files: [...files, ...state.files] });
+      const loopError: LoopError = { code: cancelled ? 'cancelled' : unavailable ? (error.reason === 'missing' ? 'missing_key' : error.reason) : 'failed', message: error instanceof Error ? error.message : 'No se pudo completar la consulta.' };
       const disabled = abort.signal.reason === 'disabled';
       if (cancelled) reduce({ type: 'turn_finished', summary: {} });
       else reduce({ type: 'recoverable_error', code: loopError.code, message: loopError.message, recoverable: false });
@@ -747,8 +759,8 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
       const s = store();
       const fail = (message: string) => { set({ composerError: message }); return null; };
       if (s.voiceInputEnabled === false) return fail('Las notas de voz están desactivadas en Ajustes → IA.');
-      const apiKey = s.geminiApiKey?.trim();
-      if (!apiKey) return fail('Configura una API Key de Google Gemini en Ajustes → IA para usar notas de voz.');
+      const access = currentAiAccess();
+      if (access.kind === 'none' && !shouldCheckOrganizationAiKey(s)) return fail(access.message);
       if (audio.seconds < VOICE_NOTE_LIMITS.minSeconds || !audio.bytes.length) return fail('La nota de voz es demasiado corta.');
       if (audio.bytes.length > VOICE_NOTE_LIMITS.maxBytes) return fail('La nota de voz es demasiado larga: graba una más corta.');
       // Desde que se terminó de grabar (no desde que llega el audio, que tarda en decodificarse): una conversación nueva desde
@@ -758,7 +770,7 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
       const myStops = options.capture?.stops ?? stops;
       set({ transcribing: true, composerError: '' });
       try {
-        const client = await (deps.createClient ?? defaultCreateClient)(apiKey);
+        const client = await openClient();
         const text = await transcribeAudio({
           client, model: s.transcriptionModel?.trim() || DEFAULT_TRANSCRIPTION_MODEL, language: s.transcriptionLanguage,
           audio: { mimeType: audio.mimeType, data: toBase64(audio.bytes.slice().buffer as ArrayBuffer) },
@@ -868,19 +880,14 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
         openProposal: navigateToProposal,
         navigate: applyNavigationEffect,
         async scanDocument({ file, kind, supplierName, signal }) {
-          const apiKey = store().geminiApiKey?.trim();
-          const turn = activeTurn;
-          const client = turn?.client ?? (apiKey ? await (deps.createClient ?? defaultCreateClient)(apiKey) : undefined);
-          if (!client || !apiKey) throw new Error('Configura una API Key de Google Gemini en Ajustes → IA.');
-          return scanChatFileWithLlm({ client, apiKey, model: store().geminiModel?.trim() || DEFAULT_GEMINI_MODEL, file, kind, supplierName, signal });
+          const client = activeTurn?.client ?? await openClient();
+          return scanChatFileWithLlm({ client, model: store().geminiModel?.trim() || DEFAULT_GEMINI_MODEL, file, kind, supplierName, signal });
         },
         async extractInvoice({ fileId, signal }) {
           const file = resolveChatFile(fileId);
           if (!file) throw new Error(missingChatFileMessage(fileId));
-          const apiKey = store().geminiApiKey?.trim();
           const turn = activeTurn;
-          const client = turn?.client ?? (apiKey ? await (deps.createClient ?? defaultCreateClient)(apiKey) : undefined);
-          if (!client) throw new Error('Configura una API Key de Google Gemini en Ajustes → IA.');
+          const client = turn?.client ?? await openClient();
           return extractInvoiceWithLlm({ client, model: turn?.model ?? (store().geminiModel?.trim() || DEFAULT_GEMINI_MODEL), file, signal });
         },
       });
