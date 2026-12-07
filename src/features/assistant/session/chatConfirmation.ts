@@ -19,6 +19,8 @@ const MAX_CLAUSE_WORDS = 6;
 // Sobre el texto sin tildes y en minúsculas (dictado o escrito deprisa: «epera», «todavia»).
 /** Frena o corrige, en cualquier sitio del mensaje. */
 const BRAKE_OR_CORRECTION = /\b(es?pera(te|me)?|aguanta(te)?|cancela\w*|rechaz\w*|olvida\w*|detente|deten(lo|la)?|todavia no|aun no|ahora no|mejor|pero|aunque|en vez|en lugar|salvo|excepto|cambia\w*|corrige\w*|deja(lo|la|los|las)?|manana)\b/;
+/** Excluye, limita o pospone: «dale, sin publicarlo», «sí, primero enséñamela», «ok, solo el PDF». */
+const LIMIT = /\b(sin (?!(ningun )?(problemas?|miedo|duda)\b)|solo|solamente|nada mas|menos|antes|primero|hasta|cuando(?![^.;\n]*\?))/;
 /** Una cláusula que empieza negando («ok, no lo publiques»), o un imperativo negativo en medio («ok pues no lo publiques»). */
 const NEGATIVE_CLAUSE = /^(y |que |pues |ya )*(no|nunca|tampoco)\b/;
 const NEGATIVE_IMPERATIVE = /\bno (lo |la |los |las |le |les |me |se )*\w+(es|as)\b/;
@@ -39,7 +41,7 @@ export function isChatConfirmation(text: string): boolean {
   if (CONDITIONAL_SI.test(clause) || NEGATION.test(clause)) return false;
   if (clause.split(/\s+/).length > MAX_CLAUSE_WORDS) return false;
   const whole = plain(message);
-  if (BRAKE_OR_CORRECTION.test(whole) || NEGATIVE_IMPERATIVE.test(whole) || TERM.test(whole)) return false;
+  if (BRAKE_OR_CORRECTION.test(whole) || NEGATIVE_IMPERATIVE.test(whole) || LIMIT.test(whole) || TERM.test(whole)) return false;
   if (FILLER.test(whole) && QUESTION.test(whole)) return false;
   if (NEW_VALUE.test(plain(clause))) return false;
   const rest = plain(message.slice(clause.length)).replace(/^[\s,.;:!?¡¿]+/, '');

@@ -294,10 +294,11 @@ assert.ok(['sí', 'Si, hazlo', 'ok', 'dale', 'confirmo', 'si aisgnale ese precio
 // Lo que sigue a la afirmación también cuenta: un freno, una corrección o un dato nuevo del propio cambio nunca confirma.
 for (const text of [
   'ok, espera, no lo publiques todavia', 'ok epera', 'sí, no, mejor no', 'dale, pero ponlo por 30 días', 'si, pero ponlo por 30 dias', 'sí, mejor el de 8', 'ok. cancélalo', 'vale, todavía no',
+  'Dale, sin publicarlo', 'sí, pero sin compartirla', 'dale, antes revisa el precio', 'sí, primero enséñamela', 'sí, cuando el cliente confirme', 'ok, solo el PDF', 'sí, menos el inversor', 'dale hasta que yo te diga',
   'sí, y que sea por 30 días', 'sí, y por un mes', 'ok, déjalo así', 'sí, hazlo mañana',
   'sí, por 30 días', 'si ponlo a 30 dias', 'sí, por treinta días', 'ok pues no lo publiques', 'claro, olvídalo', 'perfecto, ¿y cuánto cuesta?', 'ok, y cuanto cuesta eso', 'sí, en vez de ese usa el otro', 'ok, aguanta', 'sí, aunque cámbiale el modelo',
 ]) assert.equal(isChatConfirmation(text), false, `«${text}» no confirma`);
-for (const text of ['si dale', 'sí, publícalo', 'sí, hazlo, gracias', 'ok, confirmado', 'sí, y ponle el precio en 1650', 'Sí.', 'dale, guárdalo', 'sí, ¿cuándo vence?'])
+for (const text of ['sí, sin problema', 'dale sin miedo', 'si dale', 'sí, publícalo', 'sí, hazlo, gracias', 'ok, confirmado', 'sí, y ponle el precio en 1650', 'Sí.', 'dale, guárdalo', 'sí, ¿cuándo vence?'])
   assert.equal(isChatConfirmation(text), true, `«${text}» confirma`);
 assert.ok(['si puedes ponle baterías', 'no', 'sí pero no todavía', 'cuánto cuesta', 'si no hay precio usa el genérico', ''].every((t) => !isChatConfirmation(t)));
 reset({ agentPolicy: { ...DEFAULT_AGENT_POLICY, appAssistantProfile: 'confirm' } });
