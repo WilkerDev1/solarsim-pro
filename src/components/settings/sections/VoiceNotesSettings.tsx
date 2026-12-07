@@ -1,6 +1,9 @@
 import React from 'react';
-import { ChevronDown, Mic } from 'lucide-react';
+import { AlertCircle, ChevronDown, Mic } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
+import type { AiAccess } from '../../../features/ai/aiAccess';
+import { useAiAccess } from '../../../features/ai/aiClient';
+import { isAnthropicModelId } from '../../../services/llm/models';
 import { useSimulationStore } from '../../../store/useSimulationStore';
 import { DEFAULT_TRANSCRIPTION_MODEL, TRANSCRIPTION_LANGUAGES, VOICE_NOTE_LIMITS, isTranscriptionLanguage, type VoiceSettings } from '../../../services/llm/transcription';
 import type { GeminiModelInfo } from '../../../types/aiInvoice';
@@ -23,24 +26,44 @@ function Toggle({ id, checked, disabled, onChange, label, hint }: { id: string; 
 
 /**
  * Notas de voz del asistente (Ajustes → IA): si se pueden grabar, con qué modelo de Gemini se transcriben, en qué idioma y si
- * la transcripción se envía sola o queda en el mensaje para revisarla. `models` es la lista detectada en la cuenta.
+ * la transcripción se envía sola o queda en el mensaje para revisarla. `models` son los de Gemini,
+ * también cuando el asistente usa Claude, que no transcribe audio.
  */
 export const VoiceNotesSettings: React.FC<{ models: readonly GeminiModelInfo[] }> = ({ models }) => {
   const voice = useSimulationStore(useShallow((s) => ({
     enabled: s.voiceInputEnabled, model: s.transcriptionModel, language: s.transcriptionLanguage, autoSend: s.voiceAutoSend, set: s.setVoiceSettings,
   })));
-  return <VoiceNotesFields models={models} voice={voice} />;
+  const usesClaude = useSimulationStore((s) => s.aiProvider === 'anthropic');
+  const geminiAccess = useAiAccess('gemini');
+  return <VoiceNotesFields models={models} voice={voice} geminiAccess={usesClaude ? geminiAccess : undefined} />;
+};
+
+/** Con Claude como asistente: quién transcribe, o qué falta para poder hacerlo. Mientras se comprueba la organización, nada. */
+const GeminiForVoiceNote: React.FC<{ access: AiAccess }> = ({ access }) => {
+  if (access.kind !== 'none')
+    return <p data-voice-gemini="ready" className="m-0 text-[11px] text-slate-500 dark:text-zinc-400">El asistente usa Anthropic Claude; las notas de voz se transcriben con Google Gemini.</p>;
+  if (access.reason === 'checking') return null;
+  return (
+    <p data-voice-gemini="missing" className="m-0 flex items-start gap-1.5 text-xs text-amber-800 dark:text-amber-300">
+      <AlertCircle className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden />
+      <span>{access.reason === 'missing'
+        ? 'Anthropic Claude no transcribe audio: las notas de voz requieren una clave de Google Gemini, de la organización o de este dispositivo. Elige Google Gemini arriba, añádela y vuelve a Anthropic Claude.'
+        : access.message}</span>
+    </p>
+  );
 };
 
 export interface VoiceNotesFieldsProps {
   models: readonly GeminiModelInfo[];
   voice: { enabled: boolean; model: string; language: VoiceSettings['transcriptionLanguage']; autoSend: boolean; set: (patch: Partial<VoiceSettings>) => void };
+  /** Solo con Claude como asistente: cómo se llega a Gemini para transcribir. */
+  geminiAccess?: AiAccess;
 }
 
 /** Los campos, sin store (lo que pinta `VoiceNotesSettings`). */
-export const VoiceNotesFields: React.FC<VoiceNotesFieldsProps> = ({ models, voice }) => {
+export const VoiceNotesFields: React.FC<VoiceNotesFieldsProps> = ({ models, voice, geminiAccess }) => {
   // El modelo guardado siempre está en la lista, aunque la cuenta no lo haya devuelto (o sea uno escrito a mano).
-  const options = [DEFAULT_TRANSCRIPTION_MODEL, voice.model, ...models.map((m) => m.id)].filter((id, index, list) => !!id && list.indexOf(id) === index);
+  const options = [DEFAULT_TRANSCRIPTION_MODEL, voice.model, ...models.map((m) => m.id)].filter((id, index, list) => !!id && !isAnthropicModelId(id) && list.indexOf(id) === index);
   const nameOf = (id: string) => models.find((m) => m.id === id)?.name || id;
   return (
     <div className="pt-4 border-t border-slate-100 dark:border-[#27272a] flex flex-col gap-4" data-voice-settings>
@@ -55,6 +78,7 @@ export const VoiceNotesFields: React.FC<VoiceNotesFieldsProps> = ({ models, voic
           </p>
         </div>
       </div>
+      {geminiAccess && <GeminiForVoiceNote access={geminiAccess} />}
       <Toggle id="voice-enabled" checked={voice.enabled} onChange={(value) => voice.set({ voiceInputEnabled: value })}
         label="Permitir notas de voz" hint="Muestra el botón de micrófono en el mensaje del asistente." />
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -68,7 +92,7 @@ export const VoiceNotesFields: React.FC<VoiceNotesFieldsProps> = ({ models, voic
             </select>
             <div className="absolute inset-y-0 right-0 pr-3 flex items-center pointer-events-none text-slate-400"><ChevronDown className="w-4 h-4" /></div>
           </div>
-          <span className="text-[11px] text-slate-400 dark:text-zinc-500 mt-1 block">Un modelo Flash basta y es el más rápido. Usa «Auto-detectar Modelos» para ver los de tu cuenta.</span>
+          <span className="text-[11px] text-slate-400 dark:text-zinc-500 mt-1 block">Un modelo Flash basta y es el más rápido.{geminiAccess ? '' : ' Usa «Auto-detectar Modelos» para ver los de tu cuenta.'}</span>
         </div>
         <div>
           <label htmlFor="voice-language" className={labelClass}>Idioma de las notas</label>

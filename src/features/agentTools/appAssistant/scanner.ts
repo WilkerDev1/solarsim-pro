@@ -195,13 +195,13 @@ const scanDocument: NativeHandler = async (args, ctx) => {
   };
   const warnings = [
     ...(scanned.kind === 'datasheet' ? (scanned.data.warnings ?? []).slice(0, 5).map((w) => sanitizeScannedText(w, 200)!).filter(Boolean) : []),
-    ...(kind === 'datasheet' ? ['Una ficha técnica no trae precios: priceUSD es null en todas las filas. No inventes ninguno.'] : []),
+    ...(kind === 'datasheet' ? ['Una ficha técnica no trae precios: priceUSD es null en todas las filas. No inventes ninguno; el equipo se puede guardar sin precio.'] : []),
     ...(withoutPrice ? [`${withoutPrice === 1 ? 'Una fila no trae' : `${withoutPrice} filas no traen`} precio importable: quedan sin precio (null) y no se aplican.`] : []),
   ];
   return {
     data: {
       changes: [], results: NO_FIGURES, warnings,
-      data: { scan: summary, next: 'Nada se escribió. Resume lo leído y, si el usuario quiere guardarlo, llama a apply_scan_draft con scanId y la acción de cada fila: pide su confirmación en la app.' },
+      data: { scan: summary, next: `Nada se escribió. Resume lo leído y, si el usuario quiere guardarlo, llama a apply_scan_draft con scanId y la acción de cada fila: pide su confirmación en la app.${kind === 'datasheet' ? ' Si ya pidió guardarlo, hazlo ahora: no esperes el precio.' : ''}` },
     },
   };
 };

@@ -45,8 +45,13 @@ import {
   type GeminiProxyOptions,
 } from "./modules/geminiProxy.js";
 import {
+  registerAnthropicProxyRoutes,
+  type AnthropicProxyOptions,
+} from "./modules/anthropicProxy.js";
+import {
+  AI_PROXY_MAX_BODY_BYTES,
+  ANTHROPIC_PROXY_BASE,
   GEMINI_PROXY_BASE,
-  GEMINI_PROXY_MAX_BODY_BYTES,
 } from "../../shared/organizationAi.js";
 /** Import-safe composition root: tests inject an isolated pool; only index.ts starts HTTP. */
 export function createApp(options: {
@@ -63,6 +68,8 @@ export function createApp(options: {
   aiKeyEncryptionSecret?: string;
   /** Gemini proxy: upstream transport and limits, injectable in tests. */
   geminiProxy?: GeminiProxyOptions;
+  /** Anthropic proxy: same options. */
+  anthropicProxy?: AnthropicProxyOptions;
 }) {
   assertJwtSecret(options.jwtSecret);
   const minClientVersion = parseMinClientVersion(options.minClientVersion);
@@ -79,7 +86,14 @@ export function createApp(options: {
     cors({
       origin: "*",
       allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-      allowHeaders: ["Content-Type", "Authorization", CLIENT_HEADER],
+      allowHeaders: [
+        "Content-Type",
+        "Authorization",
+        CLIENT_HEADER,
+        // Read only by the Anthropic proxy.
+        "anthropic-version",
+        "anthropic-beta",
+      ],
       exposeHeaders: ["X-Renewed-Token"],
       maxAge: 600,
     }),
@@ -93,12 +107,12 @@ export function createApp(options: {
     });
   const standardBody = limitBody(20);
   // Scanner documents travel inline in base64 (a third larger than the file).
-  const proxyBody = limitBody(GEMINI_PROXY_MAX_BODY_BYTES / (1024 * 1024));
+  const proxyBody = limitBody(AI_PROXY_MAX_BODY_BYTES / (1024 * 1024));
+  const proxyBases = [`${GEMINI_PROXY_BASE}/`, `${ANTHROPIC_PROXY_BASE}/`];
   app.use("*", (c, next) =>
-    (c.req.path.startsWith(`${GEMINI_PROXY_BASE}/`) ? proxyBody : standardBody)(
-      c,
-      next,
-    ),
+    (proxyBases.some((base) => c.req.path.startsWith(base))
+      ? proxyBody
+      : standardBody)(c, next),
   );
   registerAgentGate(app, options.pool, agentAccess, clientIp);
   app.onError((error, c) => {
@@ -157,6 +171,7 @@ export function createApp(options: {
   });
   registerOrganizationAiKeyRoutes(app, deps, aiKeyVault);
   registerGeminiProxyRoutes(app, deps, aiKeyVault, options.geminiProxy);
+  registerAnthropicProxyRoutes(app, deps, aiKeyVault, options.anthropicProxy);
   registerAgentAccessRoutes(app, deps, agentAccess);
   registerOAuthRoutes(app, deps, agentAccess, clientIp);
   return app;

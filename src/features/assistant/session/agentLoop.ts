@@ -121,9 +121,9 @@ const RETRY_ROUND: ReadonlySet<LlmFinishReason> = new Set(['malformed_function_c
 const CLOSE_TURN: Readonly<Partial<Record<LlmFinishReason, string>>> = {
   too_many_tool_calls: 'El modelo pidió demasiadas herramientas a la vez.',
   missing_thought_signature: 'Error interno del asistente con el historial del turno.',
-  safety: 'Google Gemini bloqueó la respuesta por sus filtros de seguridad.',
-  recitation: 'Google Gemini cortó la respuesta por citar contenido protegido.',
-  other: 'Google Gemini terminó la respuesta sin completarla.',
+  safety: 'El modelo bloqueó la respuesta por sus filtros de seguridad.',
+  recitation: 'El modelo cortó la respuesta por citar contenido protegido.',
+  other: 'El modelo terminó la respuesta sin completarla.',
 };
 
 const sleepFor = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -189,7 +189,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
           else if (event.type === 'functionCall') receivedThisAttempt = true;
           else if (event.type === 'done') response = event.response;
         }
-        if (!response) throw new LlmError('malformed_response');
+        if (!response) throw new LlmError('malformed_response', { message: 'El modelo devolvió una respuesta inválida. No se aplicaron datos parciales.' });
       } catch (error) {
         response = undefined;
         if (cancelled() || isLlmError(error, 'cancelled')) return close('cancelled');

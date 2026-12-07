@@ -20,7 +20,7 @@ import { AUTOMATED_PRICING } from '../../../../shared/automatedProposalPolicy';
 import { operationsTouchPricing } from './pricingOps';
 import { editableFieldPaths, engineResults, proposalWarnings, type EngineResults } from '../../../domain/proposalSnapshot';
 import { createNewProposal } from '../../../domain/newProposal';
-import { coverageStatus } from '../../../domain/coverage';
+import { asksPanelResize, coverageStatus } from '../../../domain/coverage';
 import { distributorAssumption, distributorMismatch, resolveDistributor } from '../../../domain/provinceDistributors';
 import { createProjectId } from '../../../utils/projectId';
 import { generateNextProjectSequence } from '../../../store/initialData';
@@ -125,7 +125,9 @@ const editProposal: NativeHandler = (args, ctx) => {
   // Una pregunta («¿y si le pongo 20 paneles?») no escribe: basta con ver la propuesta, también para una cuenta de solo lectura.
   const previewOnly = args.previewOnly === true;
   const project = previewOnly ? findVisibleProject(args.proposalId) : requireEditableProject(args.proposalId);
-  const ops = args.ops as ProposalOperation[];
+  // Los paneles puestos a mano son del usuario: el modelo no decide ajustarlos por él.
+  const keepPanels = !project.specs.autoCalculatePanels && ctx.userText !== undefined && !asksPanelResize(ctx.userText, ctx.previousReply);
+  const ops = (args.ops as ProposalOperation[]).map((op) => (keepPanels && op.op === 'set_coverage' && op.resizePanels ? { ...op, resizePanels: false } : op));
   const opCtx = operationContext();
   const translation = translateOperations(project, ops, opCtx);
   if (!translation.ok) return { data: failure('invalid_operations', translation.errors, { proposalId: project.id, warnings: translation.warnings }) };

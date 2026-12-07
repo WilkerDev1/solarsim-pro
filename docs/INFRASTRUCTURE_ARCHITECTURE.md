@@ -206,12 +206,25 @@ Aditivo y sin variables obligatorias ([ADR 0014](adr/0014-clave-de-ia-de-la-orga
 
 1. Checkpoint y ensayo de restauración. El ensayo debe terminar en `[1..14]`.
 2. Opcional: `AI_KEY_ENCRYPTION_SECRET` (32 caracteres o más, aleatorio) en el `.env` de la API. Sin ella, el cifrado se deriva de `JWT_SECRET`. Si se pone, guardarla con los demás secretos: perderla obliga a volver a escribir la clave.
-3. **API**: aplica la 014 al arrancar. El contenedor necesita salida HTTPS a `generativelanguage.googleapis.com`. Los clientes anteriores siguen igual, con la clave de cada dispositivo.
+3. **API**: aplica la 014 al arrancar. El contenedor necesita salida HTTPS a `generativelanguage.googleapis.com` y, desde la 015, a `api.anthropic.com`. Los clientes anteriores siguen igual, con la clave de cada dispositivo.
 4. **Web** (bundle e imagen de Caddy: en modo proxy sube a 34 MB el límite de `/api/ai/gemini/*`) y **release de escritorio**, en cualquier orden. Con una API anterior también funcionan: la ruta de estado responde 404 y usan la clave del dispositivo.
 5. Un ADMIN entra en Ajustes → IA y pulsa «Usar la clave de este dispositivo para toda la organización», o la añade. Comprobar con una cuenta EDITOR que el asistente responde sin clave.
 6. Worker y MCP remoto no cambian. `MIN_CLIENT_VERSION` tampoco.
 
 Rollback: la imagen anterior de la API ignora la tabla (no borrarla). Los clientes nuevos reciben 404 y vuelven a la clave del dispositivo; quien no tenga una se queda sin IA hasta escribirla. Al volver a la API nueva, la clave guardada sigue ahí. Para cortar solo esta función sin rollback, un ADMIN quita la clave en Ajustes → IA. Una API temporal (naski) descifra la clave si arranca con los mismos secretos; si no, la muestra como pendiente de volver a escribir.
+
+### Claves de IA por proveedor: Anthropic (migración 015)
+
+Aditivo y sin variables nuevas ([ADR 0015](adr/0015-proveedor-anthropic-claude.md)). Aquí la API va **obligatoriamente antes** que la web y el escritorio: los clientes nuevos solo consultan `/api/organization/ai-keys`, y con una API anterior reciben 404 y dejan de usar la clave de la organización, también la de Gemini.
+
+1. Checkpoint y ensayo de restauración. El ensayo debe terminar en `[1..15]`.
+2. Comprobar desde la red del contenedor de la API la salida HTTPS a `api.anthropic.com`, además de `generativelanguage.googleapis.com`.
+3. **API**: aplica la 015 al arrancar (una tabla vacía; `organization_ai_keys` no cambia). Los clientes 2.16.0 siguen igual.
+4. **Web**: bundle e imagen de Caddy, cuya CSP (`infra/services/solarsim-web/snippets/env-production.caddy` y `env-staging.caddy`) añade `https://api.anthropic.com` a `connect-src`, y cuyo modo `proxy` (`api-proxy.caddy`) sube a 34 MB el límite tanto de `/api/ai/gemini/*` como de `/api/ai/anthropic/*`. Sin la imagen nueva, el navegador bloquea Claude con la clave del dispositivo.
+5. **Release de escritorio**, tras la [verificación en vivo](adr/0015-proveedor-anthropic-claude.md#verificación-en-vivo-antes-del-release).
+6. Worker y MCP remoto no cambian. `MIN_CLIENT_VERSION` tampoco.
+
+Rollback: la API 2.16.0 ignora la tabla nueva (no borrarla) y sigue leyendo la clave de Gemini, pero los clientes nuevos pasan a la clave del dispositivo hasta que vuelva la API nueva. Si el rollback va a durar, devolver también la web a su imagen anterior.
 
 ## Rollback de la API
 

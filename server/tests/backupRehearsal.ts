@@ -173,7 +173,7 @@ try {
     (
       await pool.query("SELECT version FROM schema_migrations ORDER BY version")
     ).rows.map((row) => row.version),
-    [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14],
+    [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
   );
   assert.equal(
     Number(
@@ -209,7 +209,7 @@ try {
       equipmentTotalsPreserved: true,
       annexLinks: beforeAnnexLinks.length,
       migrationReplay: "pass",
-      migrations: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14],
+      migrations: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
       orphanProjects: 0,
       recovering: false,
     }),

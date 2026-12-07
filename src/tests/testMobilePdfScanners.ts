@@ -90,7 +90,7 @@ assert.match(datasheet, /\{!mobile && <p[\s\S]{0,120}Extrae modelos, revisa sus 
 assert.match(datasheet, /mobile \? "Elige una ficha" : "Elige una ficha o arrástrala aquí"/);
 assert.match(priceScanner, /\{mobile \? \(\s*<PriceCatalogSheetHeader /, 'precios: cabecera móvil propia');
 const mobileHeader = priceSheetChrome.slice(priceSheetChrome.indexOf('export const PriceCatalogSheetHeader'), priceSheetChrome.indexOf('interface PriceCatalogSheetFooterProps'));
-assert.ok(mobileHeader.length > 0 && !mobileHeader.includes('geminiModel') && !mobileHeader.includes('<p'), 'precios: cabecera móvil sin modelo ni subtítulo');
+assert.ok(mobileHeader.length > 0 && !mobileHeader.includes('activeModel') && !mobileHeader.includes('<p'), 'precios: cabecera móvil sin modelo ni subtítulo');
 assert.match(priceScanner, /\$\{mobile \? "" : " max-h-\[380px\] overflow-y-auto"\}/, 'precios: sin scroll anidado en móvil');
 assert.match(uploadStep, /mobile \? \(\s*<p className="font-bold text-sm">Elige un PDF o una imagen<\/p>/);
 assert.match(uploadStep, /\{!mobile && <div className="flex justify-end pt-2">/, 'analizar va en el pie fijo');

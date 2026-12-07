@@ -119,8 +119,11 @@ export function securityHeaderProblems(headers, { env = 'staging' } = {}) {
 }
 
 const GOOGLE_KEY = /AIza[0-9A-Za-z_-]{35}/;
+const ANTHROPIC_KEY = /sk-ant-[0-9A-Za-z._-]{16,}/;
 /** true si el texto contiene algo con forma de clave de API de Google. */
 export const containsGoogleKey = (text) => GOOGLE_KEY.test(String(text));
+/** true si el texto contiene algo con forma de clave de API de Anthropic. */
+export const containsAnthropicKey = (text) => ANTHROPIC_KEY.test(String(text));
 
 /**
  * Rutas de assets JS referenciadas por un HTML o por un chunk: `/assets/x.js`, `assets/x.js` y, dentro de un chunk de
@@ -297,7 +300,7 @@ export async function runSmoke(options) {
     expect(/^(zstd|gzip)$/.test(header(res, 'content-encoding')), `Content-Encoding: ${header(res, 'content-encoding') || '(ninguna)'}`);
   });
 
-  await check('ningún asset JS contiene una clave AIza…', async () => {
+  await check('ningún asset JS contiene una clave AIza… ni sk-ant-…', async () => {
     const queue = [...entryAssets];
     const seen = new Set(queue);
     let scanned = 0;
@@ -307,6 +310,7 @@ export async function runSmoke(options) {
       expect(res.status === 200, `${asset}: estado ${res.status}`);
       const text = res.text();
       expect(!containsGoogleKey(text), `${asset} contiene un patrón de clave de Google`);
+      expect(!containsAnthropicKey(text), `${asset} contiene un patrón de clave de Anthropic`);
       scanned++;
       for (const next of extractJsAssets(text, asset))
         if (!seen.has(next) && seen.size < 2000) {

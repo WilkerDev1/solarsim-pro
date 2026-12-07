@@ -1,7 +1,7 @@
 import type { EnergyCalculationMode } from '../../shared/applicationFeatures';
 import { resolveAnnualDegradation, resolveAssumptions, type ResolvedAssumptions } from '../../shared/assumptions';
 import { DEFAULT_PRICE_PER_WATT_USD, resolvePricePerWattUSD, resolveSaleMarginMultiplier } from '../../shared/projectDefaults';
-import { ITBIS_RATE, LEY5707_CREDIT_RATE, appliesItemMargin, customItemsTaxBreakdown, isItemItbisExonerated } from '../../shared/financialRules';
+import { ITBIS_RATE, LEY5707_CREDIT_RATE, LEY5707_CREDIT_YEARS, appliesItemMargin, customItemsTaxBreakdown, isItemItbisExonerated } from '../../shared/financialRules';
 import { SystemSpecs, UtilityRates, FinancialParams, FinancialSummaryResult, CashFlowYear, CostMatrixSummary, CostMatrixItem, CustomQuotationItem, CustomQuotationDiscount, ProjectSimulation } from '../types';
 import { calculateDCCapacityKWp, calculateMonthlySolarProduction, type BlockBillingInput, type GridUseChargeInput } from './solarEngine';
 import { proposalBillingTariff, type BillingTariff, type TariffBillingRatesInput } from '../../shared/tariffBilling';
@@ -617,7 +617,7 @@ export function calculateFinancialSummary(
   // 25-Year Cash Flow Projection
   const annualDegradationPct = assumptions.annualDegradationPct;
   const annualInflationPct = assumptions.annualEnergyInflationPct;
-  const annualTaxCredit = financials.applyLey5707 ? ley5707CreditUSD / 3 : 0;
+  const annualTaxCredit = financials.applyLey5707 ? ley5707CreditUSD / LEY5707_CREDIT_YEARS : 0;
 
   // Initial cash outflow for the client at Year 0:
   // contractPriceUSD is the actual turnkey amount agreed and payable by the client under the proposal.
@@ -636,7 +636,7 @@ export function calculateFinancialSummary(
 
     const yearProd = Math.round(annualProductionKWh * degradationFactor);
     const yearSavings = Math.round(year1SavingsUSD * degradationFactor * inflationFactor * 100) / 100;
-    const yearTaxCredit = year <= 3 ? Math.round(annualTaxCredit * 100) / 100 : 0;
+    const yearTaxCredit = year <= LEY5707_CREDIT_YEARS ? Math.round(annualTaxCredit * 100) / 100 : 0;
 
     let yearReplacementCost = 0;
     if (specs.hasBattery && specs.batteryReplacementCostUSD && specs.batteryReplacementCostUSD > 0) {

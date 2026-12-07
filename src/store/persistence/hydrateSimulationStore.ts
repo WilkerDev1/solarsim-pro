@@ -15,7 +15,7 @@ import { migrateDefaultSimulationSettings } from '../defaultSimulationSettings';
 import { normalizeAgentPolicy } from '../slices/agentSlice';
 import { migrateAppAssistantEnabled } from './appAssistantEnablement';
 import { migrateLegacySpecs } from '../../../shared/equipment';
-import { migrateStoredGeminiModel } from '../slices/aiSlice';
+import { migrateStoredGeminiModel, normalizeAiProviderSettings } from '../slices/aiSlice';
 import { normalizeVoiceSettings } from '../../services/llm/transcription';
 import { normalizePriceState } from '../slices/equipmentPriceSlice';
 
@@ -242,6 +242,7 @@ export function hydrateSimulationStore(state: SimulationStore | undefined, optio
     if (!Array.isArray(state.agentActivity)) state.agentActivity = [];
     state.pendingAgentActions = [];
     Object.assign(state, migrateStoredGeminiModel(state.geminiModel, state.geminiModelChosenByUser));
+    Object.assign(state, normalizeAiProviderSettings(state));
     Object.assign(state, normalizeVoiceSettings(state));
     if (state.defaultSimulationSettings) state.defaultSimulationSettings = migrateDefaultSimulationSettings(state.defaultSimulationSettings);
     Object.assign(state, normalizePriceState(state));

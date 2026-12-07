@@ -16,10 +16,13 @@ JWT_SECRET y DB_PASSWORD son obligatorios, privados y sin fallback conocido. PAT
 | POST /api/auth/login, register, refresh | Credenciales o token según ruta; sin log de secretos. |
 | GET /api/auth/me | Usuario actual; estado/rol desde BD. |
 | GET/PATCH /api/organization/features | GET autenticado; PATCH ADMIN con `{settings,baseVersion}`. Política `{organizationId,version,settings}` con `settings = {selfConsumptionProjection, netMeteringRegimeSelector, quotations}` (booleanos). Cada versión de cliente gestiona solo sus claves (`featureKeysForClient`, según `X-SolarSim-Client`): `selfConsumptionProjection` antes de `FEATURE_POLICY_V2_CLIENT_VERSION` (o sin encabezado válido); también `netMeteringRegimeSelector` desde esa versión y antes de `FEATURE_POLICY_V3_CLIENT_VERSION` (prerreleases de esta incluidas); las tres desde esta. GET, la respuesta del PATCH y `featurePolicy` de las autorizaciones de publicación devuelven solo esas claves, completadas con su defecto si faltan en la fila. PATCH (rol ADMIN actual en base de datos) exige exactamente las claves de esa versión (`isFeatureSettingsForClient`; 400 con otras, de más o desconocidas, y siempre para clientes anteriores a V2) y las fusiona con la fila guardada (`feature_settings || $1`): las claves que esa versión no conoce se conservan. 409 si cambió. |
-| GET /api/organization/ai-key | Cualquier miembro activo: `{organizationId, configured, version}`; solo a un ADMIN, además, `last4` y `needsReentry`. `no-store`. [Clave de IA](#clave-de-ia-de-la-organización-migración-014). |
+| GET /api/organization/ai-key | Siempre la clave de Gemini. Cualquier miembro activo: `{organizationId, configured, version}`; solo a un ADMIN, además, `last4` y `needsReentry`. `no-store`. [Clave de IA](#clave-de-ia-de-la-organización-migración-014). |
 | PUT/DELETE /api/organization/ai-key | ADMIN (rol actual en la base, `lockOrganizationAdmin`). PUT `{apiKey, baseVersion}`; DELETE `?baseVersion=`. 409 con `current` si la versión cambió. Devuelve el estado, nunca la clave. |
-| GET /api/organization/ai-key/reveal | Solo ADMIN: `{organizationId, apiKey}`, `no-store`. |
+| GET /api/organization/ai-key/reveal | Solo ADMIN: `{organizationId, apiKey, version}`, `no-store`. 404 sin clave guardada. |
+| GET /api/organization/ai-keys | Cualquier miembro activo: `{organizationId, providers: {gemini, anthropic}}`, cada uno con el estado que da `GET /api/organization/ai-key` más `provider`. `no-store`. [Claves por proveedor](#claves-por-proveedor-migración-015). |
+| GET/PUT/DELETE /api/organization/ai-keys/:provider y GET …/:provider/reveal | `gemini` o `anthropic`; otro, 404. Mismos permisos, CAS y respuestas que `/api/organization/ai-key`, con `provider` en cada una. |
 | /api/ai/gemini/v1beta/models… | Cualquier miembro activo, con sesión (nunca tokens de agente). Proxy de Gemini: `GET models`, `GET models/:id`, `POST models/:id:generateContent` y `:streamGenerateContent`; cualquier otra ruta, 404. Cuerpo hasta 32 MiB. |
+| /api/ai/anthropic/v1/… | Mismos permisos y límite de cuerpo. Proxy de Anthropic: `POST messages`, `GET models` (solo `limit`, `after_id` y `before_id`) y `GET models/:model`; cualquier otra ruta, 404. |
 | POST /api/auth/share-authorization | Introspección JWT para publicación, rol escritor y política actual. |
 | GET/POST /api/organizations | Listado y creación de organizaciones; creador obtiene ADMIN. |
 | POST /api/auth/switch-organization | Cambio de tenant activo para el usuario actual. |
@@ -177,7 +180,7 @@ La migración aditiva 013 crea `project_attachment_files`, que dice qué archivo
 
 ## Clave de IA de la organización (migración 014)
 
-Decisión y motivos en el [ADR 0014](adr/0014-clave-de-ia-de-la-organizacion.md). Contrato común en `shared/organizationAi.ts`; rutas en `server/src/modules/organizationAiKey.ts` y `geminiProxy.ts`; cifrado en `server/src/aiKeyVault.ts`.
+Decisión y motivos en el [ADR 0014](adr/0014-clave-de-ia-de-la-organizacion.md). Contrato común en `shared/organizationAi.ts`; rutas en `server/src/modules/organizationAiKey.ts` y `geminiProxy.ts` (sobre el núcleo común `aiProxy.ts`); cifrado en `server/src/aiKeyVault.ts`.
 
 | Columna de `organization_ai_keys` | Regla |
 |---|---|
@@ -191,6 +194,23 @@ Decisión y motivos en el [ADR 0014](adr/0014-clave-de-ia-de-la-organizacion.md)
 - **Registro.** Ni los cuerpos ni la clave se registran o se devuelven; el texto de error de Google se limpia antes de reenviarlo.
 - Cambio aditivo: no sube `MIN_CLIENT_VERSION`. Un cliente anterior no llama a estas rutas y sigue con la clave del dispositivo.
 - Pruebas: `server/tests/organizationAi.test.ts` (roles, token de agente, otra organización, ADMIN degradado con JWT antiguo, CAS, cifrado alterado, lista de rutas, streaming, cancelación y errores), `src/tests/testOrganizationAiAccess.ts` y `e2e/05-organization-ai-key.spec.ts`.
+
+### Claves por proveedor (migración 015)
+
+Decisión y motivos en el [ADR 0015](adr/0015-proveedor-anthropic-claude.md). La migración aditiva 015 (`server/src/database/015_organization_ai_keys_provider.ts`) crea `organization_provider_ai_keys` para los proveedores distintos de Gemini, que sigue en `organization_ai_keys` también cuando se usa `/api/organization/ai-keys/gemini`.
+
+| Columna de `organization_provider_ai_keys` | Regla |
+|---|---|
+| `organization_id`, `provider` | PK compuesta; `organization_id` es FK a `organizations` (borrado en cascada). Hoy la API solo escribe `anthropic`. |
+| `ciphertext` | Como en la 014, con `${organizationId}:${provider}` como dato autenticado: copiado a otra organización o proveedor no se descifra. NULL = quitada. |
+| `version`, `updated_by_id`, `updated_at` | Como en la 014; la versión de cada proveedor es independiente. |
+
+- **Formato.** `normalizeProviderAiKey`: la de Anthropic exige el prefijo `sk-ant-`. Una clave con otro formato es un 400.
+- **Proxy de Anthropic** (`server/src/modules/anthropicProxy.ts`). Envía la clave en `Authorization: Bearer` a `https://api.anthropic.com`. Del cliente solo reenvía el cuerpo, la paginación, `anthropic-version` (`AAAA-MM-DD`; si no, `2026-10-21`) y `anthropic-beta` (hasta 256 caracteres de identificadores válidos; si no, se omite). El CORS de la API admite esas dos cabeceras.
+- **Streaming.** Lo decide `stream: true` en el cuerpo. Sin respuesta a los 20 s abre el flujo; tras 15 s de silencio manda un comentario SSE entre eventos. Un error posterior al 200 viaja como `event: error`. Plazo total de 300 s; sin streaming, 90 s y 504.
+- **Errores**, con la forma de Anthropic (`{type: 'error', error: {type, message, details}}`) y el motivo en `error.details[].reason`: 424 `ORGANIZATION_KEY_REJECTED` (401, 402, `authentication_error`, `billing_error`, organización suspendida o sin saldo), 409 `ORGANIZATION_KEY_MISSING` y 429 `ORGANIZATION_PROXY_BUSY` (mismos límites que en Gemini, contados aparte). Los demás conservan su código, con el mensaje recortado y sin claves.
+- Cambio aditivo: no sube `MIN_CLIENT_VERSION`. Un cliente 2.16.0 sigue con `/api/organization/ai-key` y `/api/ai/gemini`. Un cliente nuevo con una API anterior a la 015 recibe 404 en `/api/organization/ai-keys` y usa la clave del dispositivo, también para Gemini.
+- Pruebas: `server/tests/anthropicAi.test.ts`, `src/tests/testAnthropicAdapterContract.ts`, `src/tests/testAiProviders.ts` y `src/tests/testOrganizationAiAccess.ts`.
 
 ## Tokens de agente (MCP remoto)
 

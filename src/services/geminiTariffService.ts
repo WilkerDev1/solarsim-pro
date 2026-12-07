@@ -119,7 +119,7 @@ export class GeminiTariffService {
       client: params.client,
       signal: params.signal,
       timeoutMs: 90000,
-      invalidMessage: 'Gemini devolvió un JSON incompleto. No se aplicaron tarifas.',
+      invalidMessage: 'El modelo devolvió un JSON incompleto. No se aplicaron tarifas.',
       request: {
         model: params.preferredModel,
         systemInstruction: TARIFF_EXTRACTION_SYSTEM_INSTRUCTION,

@@ -1,5 +1,5 @@
-// Único adaptador del puerto LlmClient sobre el SDK oficial @google/genai (versión exacta en package.json).
-// Es el único sitio de la app que importa el SDK (ADR 0008; lo comprueba testLlmBoundary). Corre en el renderer:
+// Adaptador del puerto LlmClient sobre el SDK oficial @google/genai (versión exacta en package.json).
+// Es el único sitio de la app que importa ese SDK (ADR 0008; lo comprueba testLlmBoundary). Corre en el renderer:
 // electron/ no lo importa ni directa ni transitivamente.
 //
 // Valores de fábrica del SDK que este archivo fija a mano:
@@ -21,16 +21,15 @@ import {
   type Model,
   type Part,
 } from '@google/genai/web';
+import { assembleResponse, DEFAULT_LLM_TIMEOUT_MS, MAX_MODEL_PAGES, parseJsonObject, startAttempt } from './adapterSupport';
 import { LlmError, llmErrorFromHttp } from './errors';
+import { isAnthropicPart } from './types';
 import type {
-  LlmCallOptions, LlmClient, LlmContent, LlmFetch, LlmFinishReason, LlmFunctionCall, LlmModel, LlmPart, LlmRequest,
+  LlmCallOptions, LlmClient, LlmContent, LlmFetch, LlmFinishReason, LlmModel, LlmPart, LlmRequest,
   LlmResponse, LlmStreamEvent, LlmStructuredRequest, LlmStructuredResponse, LlmUsage,
 } from './types';
 
 export const GEMINI_API_VERSION = 'v1beta';
-export const DEFAULT_LLM_TIMEOUT_MS = 60000;
-/** Tope de páginas del listado de modelos (1000 por página): nunca un bucle sin fin ante un token repetido. */
-const MAX_MODEL_PAGES = 10;
 
 export interface GeminiLlmClientOptions {
   apiKey: string;
@@ -101,7 +100,8 @@ function toSdkPart(part: LlmPart): Part {
       return { ...part.part } as Part;
   }
 }
-const toSdkContent = (content: LlmContent): Content => ({ role: content.role, parts: content.parts.map(toSdkPart) });
+// El razonamiento firmado por Claude (la conversación cambió de proveedor) no significa nada para Gemini: no se envía.
+const toSdkContent = (content: LlmContent): Content => ({ role: content.role, parts: content.parts.filter((p) => !isAnthropicPart(p)).map(toSdkPart) });
 
 const rest = (value: Record<string, unknown>) => (Object.keys(value).length ? { opaque: value } : {});
 function fromSdkPart(part: Part): LlmPart {
@@ -118,9 +118,6 @@ function fromSdkPart(part: Part): LlmPart {
   // Cualquier otra forma (incluida una que la app no conoce) se guarda entera y se devuelve tal cual.
   return { type: 'opaque', part: { ...(part as Record<string, unknown>) } };
 }
-const callOf = (part: LlmPart): LlmFunctionCall | undefined => (part.type === 'functionCall' ? part.call : undefined);
-const visibleText = (parts: LlmPart[]) => parts.map((p) => (p.type === 'text' && !p.thought ? p.text : '')).join('');
-
 function usageOf(response: GenerateContentResponse): LlmUsage | undefined {
   const u = response.usageMetadata;
   if (!u) return undefined;
@@ -136,17 +133,8 @@ function assertNotBlocked(response: GenerateContentResponse) {
   const blockReason = response.promptFeedback?.blockReason;
   if (blockReason) throw new LlmError('blocked', { blockReason: String(blockReason), serverMessage: response.promptFeedback?.blockReasonMessage });
 }
-function buildResponse(model: string, parts: LlmPart[], rawFinishReason: string | undefined, usage: LlmUsage | undefined): LlmResponse {
-  return {
-    model,
-    content: { role: 'model', parts },
-    text: visibleText(parts),
-    functionCalls: parts.map(callOf).filter((c): c is LlmFunctionCall => !!c),
-    finishReason: mapFinishReason(rawFinishReason),
-    ...(rawFinishReason ? { rawFinishReason } : {}),
-    ...(usage ? { usage } : {}),
-  };
-}
+const buildResponse = (model: string, parts: LlmPart[], rawFinishReason: string | undefined, usage: LlmUsage | undefined): LlmResponse =>
+  assembleResponse(model, parts, mapFinishReason(rawFinishReason), rawFinishReason, usage);
 
 function modelId(model: string): string {
   const id = model?.trim().replace(/^models\//, '');
@@ -154,31 +142,7 @@ function modelId(model: string): string {
   return id;
 }
 
-// ----- Intento: AbortController propio, plazo propio, errores del SDK → LlmError.
-interface Attempt { signal: AbortSignal; guard<T>(promise: Promise<T>): Promise<T>; translate(error: unknown): LlmError; dispose(): void }
-function startAttempt(options: LlmCallOptions | undefined, defaultTimeoutMs: number, mapError: (error: LlmError) => LlmError = (error) => error): Attempt {
-  const caller = options?.signal;
-  if (caller?.aborted) throw new LlmError('cancelled', { reason: caller.reason });
-  const controller = new AbortController();
-  const onAbort = () => controller.abort(new LlmError('cancelled', { reason: caller?.reason }));
-  caller?.addEventListener('abort', onAbort, { once: true });
-  const ms = typeof options?.timeoutMs === 'number' && Number.isFinite(options.timeoutMs) && options.timeoutMs > 0 ? options.timeoutMs : defaultTimeoutMs;
-  const timer = setTimeout(() => controller.abort(new LlmError('timeout')), ms);
-  // Una promesa que falla con nuestro motivo en cuanto se aborta: ningún await del SDK puede colgar el intento.
-  let rejectAbort!: (reason: unknown) => void;
-  const aborted = new Promise<never>((_resolve, reject) => { rejectAbort = reject; });
-  aborted.catch(() => {});
-  controller.signal.addEventListener('abort', () => rejectAbort(controller.signal.reason), { once: true });
-  const translate = (error: unknown): LlmError => (controller.signal.aborted ? controller.signal.reason as LlmError : error instanceof LlmError ? error : mapError(translateSdkError(error)));
-  return {
-    signal: controller.signal,
-    guard: async <T>(promise: Promise<T>) => {
-      try { return await Promise.race([promise, aborted]); } catch (error) { throw translate(error); }
-    },
-    translate,
-    dispose: () => { clearTimeout(timer); caller?.removeEventListener('abort', onAbort); },
-  };
-}
+// ----- Errores del SDK → LlmError.
 function translateSdkError(error: unknown): LlmError {
   if (error instanceof LlmError) return error;
   const e = error as { name?: string; status?: unknown; message?: unknown } | undefined;
@@ -232,17 +196,6 @@ function buildConfig(request: LlmRequest, signal: AbortSignal, extra: GenerateCo
   return config;
 }
 
-function parseJsonObject(text: string, finishReason: LlmFinishReason): Record<string, unknown> {
-  const cleaned = text.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
-  // Sin texto visible (vacío o solo razonamiento) no hay nada que reintentar: se distingue del JSON inválido.
-  if (!cleaned) throw new LlmError('malformed_response', { finishReason, emptyOutput: true });
-  try {
-    const parsed = JSON.parse(cleaned);
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed;
-  } catch { /* abajo */ }
-  throw new LlmError('malformed_response', { finishReason });
-}
-
 /** Mergea deltas de texto contiguos del stream cuando no llevan firma: el historial queda compacto sin perder firmas. */
 function appendStreamPart(parts: LlmPart[], part: LlmPart) {
   const last = parts.at(-1);
@@ -261,7 +214,7 @@ export function createGeminiLlmClient(options: GeminiLlmClientOptions): LlmClien
     apiVersion: GEMINI_API_VERSION,
     ...(options.fetch || options.baseUrl ? { httpOptions: { ...(options.fetch ? { fetch: options.fetch } : {}), ...(options.baseUrl ? { baseUrl: options.baseUrl } : {}) } } : {}),
   });
-  const start = (callOptions: LlmCallOptions | undefined) => startAttempt(callOptions, defaultTimeoutMs, options.mapError);
+  const start = (callOptions: LlmCallOptions | undefined) => startAttempt(callOptions, { provider: 'gemini', defaultTimeoutMs, translateSdkError, mapError: options.mapError });
   const defaultTimeoutMs = options.defaultTimeoutMs ?? DEFAULT_LLM_TIMEOUT_MS;
 
   async function generate(request: LlmRequest, callOptions?: LlmCallOptions, extra?: GenerateContentConfig): Promise<LlmResponse> {
@@ -324,6 +277,7 @@ export function createGeminiLlmClient(options: GeminiLlmClientOptions): LlmClien
   }
 
   return {
+    provider: 'gemini',
     generate: (request, callOptions) => generate(request, callOptions),
     stream: (request, callOptions) => stream(request, callOptions),
     async structured<T = Record<string, unknown>>(request: LlmStructuredRequest, callOptions?: LlmCallOptions): Promise<LlmStructuredResponse<T>> {
@@ -333,7 +287,7 @@ export function createGeminiLlmClient(options: GeminiLlmClientOptions): LlmClien
       // Una respuesta sin finishReason (ni candidatos) se trata como completa: lo que cuenta es si trae un objeto JSON.
       const finishReason = response.finishReason === 'unknown' && !response.rawFinishReason ? 'stop' : response.finishReason;
       if (finishReason !== 'stop') throw new LlmError('malformed_response', { finishReason });
-      return { data: parseJsonObject(response.text, finishReason) as T, response };
+      return { data: parseJsonObject(response.text, finishReason, 'gemini') as T, response };
     },
     async listModels(callOptions?: LlmCallOptions): Promise<LlmModel[]> {
       const attempt = start(callOptions);

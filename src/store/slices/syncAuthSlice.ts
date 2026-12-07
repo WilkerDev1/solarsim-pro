@@ -100,7 +100,7 @@ export const createSyncAuthSlice: SimulationSlice<SyncAuthSlice> = (set, get) =>
     const epoch = bumpSessionEpoch();
     if (autoSyncDebounceTimer) { clearTimeout(autoSyncDebounceTimer); autoSyncDebounceTimer = null; }
     const before = annexSession();
-    set(state => { const syncSettings = { ...state.syncSettings, authToken: result.token!, currentUser: result.user!, lastSyncTimestamp: null }; return { ...changeWorkspace(state, syncSettings), syncSettings, sessionGeneration: epoch, isSyncing: false, organizationAiKey: null }; });
+    set(state => { const syncSettings = { ...state.syncSettings, authToken: result.token!, currentUser: result.user!, lastSyncTimestamp: null }; return { ...changeWorkspace(state, syncSettings), syncSettings, sessionGeneration: epoch, isSyncing: false, organizationAiKeys: null }; });
     purgeAnnexesIfSessionChanged(before);
     void get().loadOrganizationFeaturePolicy();
     void get().loadOrganizationAiKey();
@@ -135,8 +135,8 @@ export const createSyncAuthSlice: SimulationSlice<SyncAuthSlice> = (set, get) =>
     set((state) => {
       const syncSettings = { ...state.syncSettings, ...settingsPartial };
       if (settingsPartial.serverUrl && settingsPartial.serverUrl !== state.syncSettings.serverUrl && settingsPartial.authToken === undefined && settingsPartial.currentUser === undefined) { syncSettings.authToken = null; syncSettings.currentUser = null; }
-      const organizationAiKey = state.organizationAiKey?.scope === aiKeyScope(syncSettings) ? state.organizationAiKey : null;
-      return { ...changeWorkspace(state, syncSettings), syncSettings, organizationAiKey, sessionGeneration: sessionEpoch, isSyncing: false, activeConflict: null };
+      const organizationAiKeys = state.organizationAiKeys?.scope === aiKeyScope(syncSettings) ? state.organizationAiKeys : null;
+      return { ...changeWorkspace(state, syncSettings), syncSettings, organizationAiKeys, sessionGeneration: sessionEpoch, isSyncing: false, activeConflict: null };
     });
     purgeAnnexesIfSessionChanged(before);
     if (settingsPartial.autoSyncEnabled && get().syncSettings.authToken) {
@@ -211,7 +211,7 @@ export const createSyncAuthSlice: SimulationSlice<SyncAuthSlice> = (set, get) =>
   logoutUser: () => {
     const previousScope = annexSession().scope;
     const epoch = bumpSessionEpoch();
-    set({ sessionGeneration: epoch, isSyncing: false, featurePolicyRequest: null, organizationAiKey: null, activeConflict: null });
+    set({ sessionGeneration: epoch, isSyncing: false, featurePolicyRequest: null, organizationAiKeys: null, activeConflict: null });
     if (autoSyncDebounceTimer) {
       clearTimeout(autoSyncDebounceTimer);
       autoSyncDebounceTimer = null;

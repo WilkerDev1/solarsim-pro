@@ -1,8 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { Eye, EyeOff } from 'lucide-react';
-import { normalizeAiKey, type OrganizationAiKeyStatus } from '../../../../shared/organizationAi';
+import { DEFAULT_AI_PROVIDER, normalizeProviderAiKey, type AiProvider, type OrganizationAiKeyStatus } from '../../../../shared/organizationAi';
 import { aiKeyScope } from '../../../features/ai/aiAccess';
+import { LLM_PROVIDER_NAMES } from '../../../services/llm/errors';
 import { OrganizationAiKeyService } from '../../../services/organizationAiKeyService';
 import { useSimulationStore } from '../../../store/useSimulationStore';
 import { confirmAction } from '../../common/confirmAction';
@@ -14,13 +15,20 @@ const primary = 'px-3 py-1.5 rounded-lg text-xs font-bold bg-purple-600 hover:bg
 
 const INFO = 'Toda la organización usa esta clave sin escribirla: se guarda cifrada en el servidor y solo los administradores pueden verla. Mientras exista, sustituye a la clave de cada dispositivo.';
 
+export const AI_KEY_PLACEHOLDERS: Record<AiProvider, string> = { gemini: 'AIzaSy...', anthropic: 'sk-ant-...' };
+const INVALID_KEY: Record<AiProvider, string> = {
+  gemini: 'Esa clave no tiene el formato de una API Key de Google Gemini.',
+  anthropic: 'Esa clave no tiene el formato de una API Key de Anthropic Claude (empieza por sk-ant-).',
+};
+
 /**
- * Clave de IA de la organización (ADR 0014), solo para ADMIN: ver, sustituir, quitar o adoptar la de este dispositivo.
- * La clave revelada vive únicamente en el estado de este componente: se monta con `key` por cuenta y se ata a la versión
- * que se pidió ver, así que cambiar de sesión o de clave la descarta.
+ * Clave de IA de la organización (ADR 0014) para un proveedor, solo para ADMIN: ver, sustituir, quitar o adoptar la de este dispositivo.
+ * La clave revelada vive únicamente en el estado de este componente: se monta con `key` por proveedor y cuenta, y se ata
+ * a la versión que se pidió ver, así que cambiar de proveedor, de sesión o de clave la descarta.
  */
-export const OrganizationAiKeyPanel: React.FC<{ status: OrganizationAiKeyStatus }> = ({ status }) => {
-  const { deviceKey, save } = useSimulationStore(useShallow((s) => ({ deviceKey: normalizeAiKey(s.geminiApiKey), save: s.saveOrganizationAiKey })));
+export const OrganizationAiKeyPanel: React.FC<{ status: OrganizationAiKeyStatus; provider?: AiProvider }> = ({ status, provider = DEFAULT_AI_PROVIDER }) => {
+  const name = LLM_PROVIDER_NAMES[provider];
+  const { deviceKey, save } = useSimulationStore(useShallow((s) => ({ deviceKey: normalizeProviderAiKey(provider, provider === 'anthropic' ? s.anthropicApiKey : s.geminiApiKey), save: s.saveOrganizationAiKey })));
   const [shown, setShown] = useState<{ version: number; key: string } | null>(null);
   const revealed = shown?.version === status.version ? shown.key : null;
   const [draft, setDraft] = useState<string | null>(null);
@@ -38,7 +46,7 @@ export const OrganizationAiKeyPanel: React.FC<{ status: OrganizationAiKeyStatus 
     if (failure) setError(failure);
   };
   const store = (key: string | null) => run(async () => {
-    const result = await save(key);
+    const result = await save(key, provider);
     if (result.success && mounted.current) { setDraft(null); setShown(null); }
     return result.error;
   });
@@ -46,15 +54,15 @@ export const OrganizationAiKeyPanel: React.FC<{ status: OrganizationAiKeyStatus 
     const { syncSettings } = useSimulationStore.getState();
     if (!syncSettings.authToken || !syncSettings.currentUser) return 'Inicia sesión para ver la clave.';
     const scope = aiKeyScope(syncSettings);
-    const key = await OrganizationAiKeyService.reveal({ serverUrl: syncSettings.serverUrl, token: syncSettings.authToken, organizationId: syncSettings.currentUser.organizationId });
+    const key = await OrganizationAiKeyService.reveal({ serverUrl: syncSettings.serverUrl, token: syncSettings.authToken, organizationId: syncSettings.currentUser.organizationId }, provider);
     if (mounted.current && aiKeyScope(useSimulationStore.getState().syncSettings) === scope) setShown({ version: status.version, key });
   });
   const remove = async () => {
-    if (await confirmAction({ title: 'Quitar la clave de la organización', message: 'Los miembros dejarán de tener IA salvo que configuren una clave en su dispositivo.', confirmLabel: 'Quitar', tone: 'danger' })) await store(null);
+    if (await confirmAction({ title: 'Quitar la clave de la organización', message: `Los miembros dejarán de poder usar ${name} salvo que configuren una clave en su dispositivo.`, confirmLabel: 'Quitar', tone: 'danger' })) await store(null);
   };
   const submitDraft = () => {
-    const key = normalizeAiKey(draft);
-    if (!key) return setError('Esa clave no tiene el formato de una API Key de Google Gemini.');
+    const key = normalizeProviderAiKey(provider, draft);
+    if (!key) return setError(INVALID_KEY[provider]);
     void store(key);
   };
 
@@ -63,7 +71,7 @@ export const OrganizationAiKeyPanel: React.FC<{ status: OrganizationAiKeyStatus 
   return (
     <div data-org-ai-key="" className="flex flex-col gap-2">
       <div className="flex items-center gap-1.5">
-        <span className="text-xs font-semibold text-slate-700 dark:text-zinc-300">Clave de la organización</span>
+        <span className="text-xs font-semibold text-slate-700 dark:text-zinc-300">Clave de la organización · {name}</span>
         <InfoTip text={INFO} label="Sobre la clave de la organización" />
       </div>
       {draft === null ? (
@@ -86,7 +94,7 @@ export const OrganizationAiKeyPanel: React.FC<{ status: OrganizationAiKeyStatus 
         <form data-settings-stack="" className="flex flex-wrap items-center gap-2" onSubmit={(e) => { e.preventDefault(); submitDraft(); }}>
           <input
             type="password" autoFocus autoComplete="off" spellCheck={false} value={draft} onChange={(e) => setDraft(e.target.value)}
-            aria-label="Nueva clave de la organización" placeholder="AIzaSy..."
+            aria-label="Nueva clave de la organización" placeholder={AI_KEY_PLACEHOLDERS[provider]}
             className="min-w-0 flex-1 px-3.5 py-2 rounded-xl text-sm border border-slate-200 dark:border-[#27272a] bg-white dark:bg-[#121214] text-slate-900 dark:text-zinc-100 font-mono focus:outline-hidden focus:ring-2 focus:ring-purple-500"
           />
           <button type="submit" className={primary} disabled={busy || !draft.trim()}>Guardar</button>

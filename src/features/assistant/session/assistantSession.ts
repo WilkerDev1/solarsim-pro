@@ -25,10 +25,12 @@
  * insignia).
  */
 import { useSimulationStore } from '../../../store/useSimulationStore';
-import { DEFAULT_GEMINI_MODEL, FALLBACK_GEMINI_MODEL } from '../../../services/llm/models';
+import type { AiProvider } from '../../../../shared/organizationAi';
+import { activeAiModel } from '../../../store/slices/aiSlice';
+import { fallbackModelForProvider, isAnthropicModelId } from '../../../services/llm/models';
 import { assistantTurnContext } from '../../../../shared/agentTools/rules';
 import { confirmsTool, isChatConfirmation, isDestructiveTool } from './chatConfirmation';
-import type { LlmClient, LlmContent, LlmPart, LlmToolDeclaration } from '../../../services/llm/types';
+import type { LlmClient, LlmContent, LlmPart, LlmRequest, LlmToolDeclaration } from '../../../services/llm/types';
 import { listAssistantToolset, executeAssistantToolset, type AssistantToolResponse } from '../../agentTools/appAssistant/toolset';
 import { appAssistantToolDefinitions } from '../../agentTools/appAssistant/definitions';
 import { buildSystemInstruction } from '../../agentTools/appAssistant/instructions';
@@ -55,7 +57,7 @@ import { appendThought, finishToolEntry, logValue, type TurnLogEntry } from '../
 import { DEFAULT_TRANSCRIPTION_MODEL, VOICE_NOTE_LIMITS, transcribeAudio } from '../../../services/llm/transcription';
 import { isLlmError } from '../../../services/llm/errors';
 import { createAiClient, currentAiAccess, ensureAiAccess } from '../../ai/aiClient';
-import { AiUnavailableError, shouldCheckOrganizationAiKey, type AiAccess } from '../../ai/aiAccess';
+import { AiUnavailableError, shouldCheckOrganizationAiKey, type AiAccess, type AiUnavailableReason } from '../../ai/aiAccess';
 
 export interface SessionUserMessage {
   id: string;
@@ -218,13 +220,22 @@ export const MAX_HISTORY_TURNS = 12;
 /** Bytes de adjuntos que viajan en línea con el mensaje; por encima, solo la referencia (el modelo usa extract_invoice). */
 export const INLINE_ATTACHMENT_BUDGET = 6 * 1024 * 1024;
 export const DISABLED_NOTICE = 'Detenido: el asistente se desactivó en Ajustes.';
+/** Claude no recibe audio: sin Gemini no hay con qué transcribir, y la nota nunca se le envía. */
+export const VOICE_NEEDS_GEMINI_MESSAGE = 'Las notas de voz requieren Google Gemini para transcribir audio. Configura una clave de Gemini en Ajustes → IA o escribe tu mensaje.';
+/** Por qué no se puede transcribir: con otro proveedor activo, que falte la clave de Gemini necesita su explicación. */
+export const voiceUnavailableMessage = (access: { reason: AiUnavailableReason; message: string }, activeProvider: AiProvider): string =>
+  (access.reason === 'missing' && activeProvider !== 'gemini' ? VOICE_NEEDS_GEMINI_MESSAGE : access.message);
 export const CONTINUE_PROMPT = 'Continúa con lo que faltaba del turno anterior.';
 
 /**
  * Razonamiento por familia de modelo: resúmenes de pensamiento solo en Gemini 3 y 4 (los que aceptan `thinkingConfig` con
- * nivel, como `geminiGenerationConfig`); el nivel es el de fábrica de cada modelo (Hydrogen razona alto, Flash medio).
+ * nivel, como `geminiGenerationConfig`); el nivel es el de fábrica de cada modelo (Hydrogen razona alto, Flash medio). Claude
+ * razona a nivel medio: el suyo de fábrica puede ser alto, que en un turno con varias herramientas agota el plazo.
  */
-export const thinkingFor = (model: string): { includeThoughts?: boolean } => (/^gemini-[34][.-]/.test(model) ? { includeThoughts: true } : {});
+export const thinkingFor = (model: string): Pick<LlmRequest, 'includeThoughts' | 'thinkingLevel'> => {
+  if (isAnthropicModelId(model)) return { includeThoughts: true, thinkingLevel: 'medium' };
+  return /^gemini-[34][.-]/.test(model) ? { includeThoughts: true } : {};
+};
 
 const store = () => useSimulationStore.getState();
 let turnCounter = 0;
@@ -401,10 +412,20 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
   };
 
   /** Único camino al modelo de la sesión (turno, notas de voz y herramientas que leen documentos). */
-  const openClient = async (): Promise<LlmClient> => {
-    const access = await ensureAiAccess();
+  const openClient = async (provider: AiProvider): Promise<LlmClient> => {
+    const access = await ensureAiAccess(undefined, provider);
     if (access.kind === 'none') throw new AiUnavailableError(access);
     return (deps.createClient ?? createAiClient)(access);
+  };
+
+  /**
+   * Cliente y modelo para leer un documento: los del turno en curso o, sin él, los de Ajustes. Siempre juntos: si el proveedor se
+   * cambia en Ajustes a mitad del turno, el modelo nuevo no existe en el cliente con que el turno empezó.
+   */
+  const documentReader = async (): Promise<{ client: LlmClient; model: string }> => {
+    if (activeTurn) return { ...activeTurn };
+    const s = store();
+    return { client: await openClient(s.aiProvider), model: activeAiModel(s) };
   };
 
   const assistantEnabled = () => store().appAssistantEnabled === true;
@@ -455,6 +476,7 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
       id: messageId(), role: 'user', text, files: files.map((f) => f.name), at: new Date().toISOString(),
       ...(voice ? { voice: true } : {}), ...(confirmedTitles.length ? { confirmed: confirmedTitles } : {}),
     };
+    const previousReply = state.messages.filter((m): m is SessionAssistantMessage => m.role === 'assistant').at(-1)?.turn.text ?? '';
     const assistantId = turnId;
     let assistant: SessionAssistantMessage = { id: assistantId, role: 'assistant', turn: initialTurnState(turnId), liveText: '', startedAt: Date.now(), openProposalId: openProposalId(), log: [] };
     const stale = () => myGeneration !== generation;
@@ -487,12 +509,13 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
     let toolCount = 0;
     let turnRef: { client: LlmClient; model: string } | undefined;
     try {
-      const client = await openClient();
+      // Proveedor y modelo son los de Ajustes al enviar: un cambio posterior vale para el turno siguiente.
+      const client = await openClient(s.aiProvider);
       if (abort.signal.aborted || stale()) throw new DOMException('cancelled', 'AbortError');
-      const model = s.geminiModel?.trim() || DEFAULT_GEMINI_MODEL;
+      const model = activeAiModel(s);
       turnRef = { client, model };
       activeTurn = turnRef;
-      const fallbackModel = model === DEFAULT_GEMINI_MODEL ? FALLBACK_GEMINI_MODEL : DEFAULT_GEMINI_MODEL;
+      const fallbackModel = fallbackModelForProvider(s.aiProvider, model);
       // Fijos para todo el turno.
       const tools = listAssistantToolset();
       const systemInstruction = buildSystemInstruction('app-assistant', { tools });
@@ -560,7 +583,7 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
           }
           let response: AssistantToolResponse;
           try {
-            response = await executeAssistantToolset({ name: call.name, args: call.args }, { source: 'app-assistant', owner, signal, turnId, callId: call.callId });
+            response = await executeAssistantToolset({ name: call.name, args: call.args }, { source: 'app-assistant', owner, signal, turnId, callId: call.callId, userText: text, previousReply });
           } catch (error) {
             // El bucle devuelve el error al modelo; aquí queda en el estado del turno y en el registro.
             const message = error instanceof Error ? error.message : 'La herramienta falló.';
@@ -791,8 +814,9 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
       const s = store();
       const fail = (message: string) => { set({ composerError: message }); return null; };
       if (s.voiceInputEnabled === false) return fail('Las notas de voz están desactivadas en Ajustes → IA.');
-      const access = currentAiAccess();
-      if (access.kind === 'none' && !shouldCheckOrganizationAiKey(s)) return fail(access.message);
+      // Siempre Gemini, sea cual sea el proveedor activo.
+      const access = currentAiAccess('gemini');
+      if (access.kind === 'none' && !shouldCheckOrganizationAiKey(s, 'gemini')) return fail(voiceUnavailableMessage(access, s.aiProvider));
       if (audio.seconds < VOICE_NOTE_LIMITS.minSeconds || !audio.bytes.length) return fail('La nota de voz es demasiado corta.');
       if (audio.bytes.length > VOICE_NOTE_LIMITS.maxBytes) return fail('La nota de voz es demasiado larga: graba una más corta.');
       // Desde que se terminó de grabar (no desde que llega el audio, que tarda en decodificarse): una conversación nueva desde
@@ -802,7 +826,7 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
       const myStops = options.capture?.stops ?? stops;
       set({ transcribing: true, composerError: '' });
       try {
-        const client = await openClient();
+        const client = await openClient('gemini');
         // Una conversación o una cuenta nuevas durante la espera descartan la nota antes de enviarla.
         if (myGeneration !== generation) return null;
         const text = await transcribeAudio({
@@ -819,7 +843,8 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
         if (myGeneration !== generation) return null;
         const detail = isLlmError(error, 'not_found')
           ? 'El modelo de transcripción no está disponible: elige otro en Ajustes → IA → Notas de voz.'
-          : error instanceof Error ? error.message : 'No se pudo transcribir la nota de voz.';
+          : error instanceof AiUnavailableError ? voiceUnavailableMessage(error, s.aiProvider)
+            : error instanceof Error ? error.message : 'No se pudo transcribir la nota de voz.';
         set({ transcribing: false, composerError: detail });
         return null;
       }
@@ -918,15 +943,12 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
         openProposal: navigateToProposal,
         navigate: applyNavigationEffect,
         async scanDocument({ file, kind, supplierName, signal }) {
-          const client = activeTurn?.client ?? await openClient();
-          return scanChatFileWithLlm({ client, model: store().geminiModel?.trim() || DEFAULT_GEMINI_MODEL, file, kind, supplierName, signal });
+          return scanChatFileWithLlm({ ...await documentReader(), file, kind, supplierName, signal });
         },
         async extractInvoice({ fileId, signal }) {
           const file = resolveChatFile(fileId);
           if (!file) throw new Error(missingChatFileMessage(fileId));
-          const turn = activeTurn;
-          const client = turn?.client ?? await openClient();
-          return extractInvoiceWithLlm({ client, model: turn?.model ?? (store().geminiModel?.trim() || DEFAULT_GEMINI_MODEL), file, signal });
+          return extractInvoiceWithLlm({ ...await documentReader(), file, signal });
         },
       });
     },

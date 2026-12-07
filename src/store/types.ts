@@ -269,10 +269,16 @@ export interface ImportExportSlice {
 }
 
 export interface AISlice {
+  /** Proveedor con que trabajan el asistente y los escáneres (las notas de voz se transcriben siempre con Gemini). */
+  aiProvider: import('../../shared/organizationAi').AiProvider;
   geminiApiKey: string;
   geminiModel: string;
   /** false: the install follows DEFAULT_GEMINI_MODEL, including future default changes. */
   geminiModelChosenByUser: boolean;
+  anthropicApiKey: string;
+  anthropicModel: string;
+  /** false: sigue a DEFAULT_ANTHROPIC_MODEL, también si cambia en una versión posterior. */
+  anthropicModelChosenByUser: boolean;
 
   /** Notas de voz del asistente (Ajustes → IA): se pueden grabar, con qué modelo se transcriben, idioma y envío directo. */
   voiceInputEnabled: boolean;
@@ -280,8 +286,11 @@ export interface AISlice {
   transcriptionLanguage: import('../services/llm/transcription').TranscriptionLanguage;
   voiceAutoSend: boolean;
 
+  setAiProvider: (provider: import('../../shared/organizationAi').AiProvider) => void;
   setGeminiApiKey: (key: string) => void;
   setGeminiModel: (model: string) => void;
+  setAnthropicApiKey: (key: string) => void;
+  setAnthropicModel: (model: string) => void;
   setVoiceSettings: (patch: Partial<import('../services/llm/transcription').VoiceSettings>) => void;
 }
 

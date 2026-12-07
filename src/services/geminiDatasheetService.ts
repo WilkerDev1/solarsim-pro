@@ -167,7 +167,7 @@ export async function parseDatasheetWithGemini(
     client,
     signal,
     invalidMessage:
-      "Gemini devolvió datos incompletos o JSON inválido. No se aplicó ningún cambio.",
+      "El modelo devolvió datos incompletos o JSON inválido. No se aplicó ningún cambio.",
     request: {
       model: customModel,
       systemInstruction: DATASHEET_EXTRACTION_SYSTEM_INSTRUCTION,
