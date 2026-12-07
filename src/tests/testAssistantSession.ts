@@ -290,6 +290,14 @@ reset();
 
 // ── 3b. Responder «sí» confirma lo pendiente, como pulsar «Confirmar» (feedback del dueño, 2026-11-28) ──────────────────────
 assert.ok(['sí', 'Si, hazlo', 'ok', 'dale', 'confirmo', 'si aisgnale ese precio, porque no lo agregaste?'].every(isChatConfirmation));
+// Evaluación con el modelo real (2026-12-06): «ok, espera, no lo publiques todavía» publicaba el enlace (solo se miraba «ok»).
+// Lo que sigue a la afirmación también cuenta: un freno, una corrección o un dato nuevo del propio cambio nunca confirma.
+for (const text of [
+  'ok, espera, no lo publiques todavia', 'ok epera', 'sí, no, mejor no', 'dale, pero ponlo por 30 días', 'si, pero ponlo por 30 dias', 'sí, mejor el de 8', 'ok. cancélalo', 'vale, todavía no',
+  'sí, por 30 días', 'si ponlo a 30 dias', 'sí, por treinta días', 'ok pues no lo publiques', 'claro, olvídalo', 'perfecto, ¿y cuánto cuesta?', 'ok, y cuanto cuesta eso', 'sí, en vez de ese usa el otro', 'ok, aguanta', 'sí, aunque cámbiale el modelo',
+]) assert.equal(isChatConfirmation(text), false, `«${text}» no confirma`);
+for (const text of ['si dale', 'sí, publícalo', 'sí, hazlo, gracias', 'ok, confirmado', 'sí, y ponle el precio en 1650', 'Sí.', 'dale, guárdalo', 'sí, ¿cuándo vence?'])
+  assert.equal(isChatConfirmation(text), true, `«${text}» confirma`);
 assert.ok(['si puedes ponle baterías', 'no', 'sí pero no todavía', 'cuánto cuesta', 'si no hay precio usa el genérico', ''].every((t) => !isChatConfirmation(t)));
 reset({ agentPolicy: { ...DEFAULT_AGENT_POLICY, appAssistantProfile: 'confirm' } });
 {

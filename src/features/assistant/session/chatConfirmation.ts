@@ -3,17 +3,44 @@
  * en la última respuesta y el usuario contesta afirmativamente, la app lo confirma (lo mismo que pulsar «Confirmar») antes de
  * mandar el mensaje al modelo. Lo decide el texto del usuario, nunca el modelo ni el contenido de un archivo.
  *
- * Se mira solo la primera cláusula (hasta la primera coma o signo) y debe ser corta y empezar por una afirmación:
- * «sí», «si, hazlo», «ok», «dale», «confirmo», «sí asígnale ese precio». Un «si» condicional («si puedes…», «si no hay…») no cuenta.
+ * La primera cláusula (hasta la primera coma o signo) debe ser corta y empezar por una afirmación: «sí», «si, hazlo», «ok»,
+ * «dale», «confirmo», «sí asígnale ese precio». Un «si» condicional («si puedes…», «si no hay…») no cuenta.
+ *
+ * El resto del mensaje también cuenta, porque confirmar publica o escribe lo compartido y no confirmar solo deja la tarjeta a la
+ * espera: un freno («ok, espera, no lo publiques»), una corrección («sí, pero…», «sí, mejor…») o un dato nuevo del propio cambio
+ * («sí, por 30 días») NO confirman; el mensaje va al modelo con el cambio aún pendiente. «Sí, y ponle 1650» sí confirma: es otra
+ * petición además del sí. Un «ok» o un «perfecto» seguido de una pregunta es una muletilla, no una confirmación.
  */
 const AFFIRMATIVE = /^(s[ií]|sip|ok|okay|okey|vale|dale|hazlo|hazla|confirmo|confirma|conf[ií]rmalo|conf[ií]rmala|apl[ií]calo|apl[ií]cala|acepto|aceptar|adelante|procede|claro|correcto|de acuerdo|perfecto)(?=$|[\s,.;:!?])/i;
 const CONDITIONAL_SI = /^si\s+(no|puedes|pudieras|quieres|hay|es|está|esta|se|tu|tú|el|la|los|las|me|te|lo|un|una|algo|acaso|fuera|tienes)\b/i;
 const NEGATION = /\b(no|nunca|todav[ií]a no|espera|cancela|rechaz)/i;
 const MAX_CLAUSE_WORDS = 6;
 
+// Sobre el texto sin tildes y en minúsculas (dictado o escrito deprisa: «epera», «todavia»).
+/** Frena o corrige, en cualquier sitio del mensaje. */
+const BRAKE_OR_CORRECTION = /\b(es?pera(te|me)?|aguanta(te)?|cancela\w*|rechaz\w*|olvida\w*|detente|deten(lo|la)?|todavia no|aun no|ahora no|mejor|pero|aunque|en vez|en lugar|salvo|excepto|cambia\w*|corrige\w*)\b/;
+/** Una cláusula que empieza negando («ok, no lo publiques»), o un imperativo negativo en medio («ok pues no lo publiques»). */
+const NEGATIVE_CLAUSE = /^(y |que |pues |ya )*(no|nunca|tampoco)\b/;
+const NEGATIVE_IMPERATIVE = /\bno (lo |la |los |las |le |les |me |se )*\w+(es|as)\b/;
+/** Un número o un plazo: casi siempre otro valor para lo que se iba a confirmar. */
+const NEW_VALUE = /\d|\b(dias?|semanas?|mes|meses)\b/;
+const ANOTHER_REQUEST = /^(y|ademas|tambien|luego|despues)\b/;
+const FILLER = /^(ok|okay|okey|vale|claro|correcto|de acuerdo|perfecto)\b/;
+const QUESTION = /[?¿]|\b(cuanto|cuanta|cuantos|cuantas|cual|cuales|como|cuando|donde|por que)\b/;
+
+const plain = (text: string) => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
 export function isChatConfirmation(text: string): boolean {
-  const clause = text.trim().replace(/^[¡¿\s]+/, '').split(/[,.;:!?\n]/)[0].trim();
+  const message = text.trim().replace(/^[¡¿\s]+/, '');
+  const clause = message.split(/[,.;:!?\n]/)[0].trim();
   if (!clause || !AFFIRMATIVE.test(clause)) return false;
   if (CONDITIONAL_SI.test(clause) || NEGATION.test(clause)) return false;
-  return clause.split(/\s+/).length <= MAX_CLAUSE_WORDS;
+  if (clause.split(/\s+/).length > MAX_CLAUSE_WORDS) return false;
+  const whole = plain(message);
+  if (BRAKE_OR_CORRECTION.test(whole) || NEGATIVE_IMPERATIVE.test(whole)) return false;
+  if (FILLER.test(whole) && QUESTION.test(whole)) return false;
+  if (NEW_VALUE.test(plain(clause))) return false;
+  const rest = plain(message.slice(clause.length)).replace(/^[\s,.;:!?¡¿]+/, '');
+  if (rest.split(/[,.;:!?¡¿\n]+/).some((part) => NEGATIVE_CLAUSE.test(part.trim()))) return false;
+  return !NEW_VALUE.test(rest) || ANOTHER_REQUEST.test(rest);
 }

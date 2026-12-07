@@ -56,7 +56,8 @@ export interface ProposalStateSummary {
   consumption: { annualKWh: number; estimated: boolean };
   hasBattery: boolean;
   equipment: { panels: EquipmentGroupSummary[]; inverters: EquipmentGroupSummary[]; batteries: EquipmentGroupSummary[] };
-  pricing: { mode: string; marginPct: number; laborUSDPerKWp: number };
+  /** `dopExchangeRate`: la tasa RD$/US$ efectiva, para contestar en pesos y pasar a dólares un monto dictado en pesos. */
+  pricing: { mode: string; marginPct: number; laborUSDPerKWp: number; dopExchangeRate: number };
   customItems: { id: string; description: string; quantity: number; unitPriceUSD: number }[];
   customDiscounts: { id: string; description: string; type: string; value: number }[];
   completeness: ProposalCompleteness;
@@ -104,6 +105,7 @@ export function proposalStateSummary(project: ProjectSimulation, options: { open
       mode: specs.pricingMode ?? 'cost_matrix',
       marginPct: marginPctFromMultiplier(specs.saleMarginMultiplier),
       laborUSDPerKWp: assumptions.installationUsdPerKwp,
+      dopExchangeRate: assumptions.dopExchangeRate,
     },
     customItems: (project.financials?.customItems ?? []).slice(0, MAX_LIST).map((item) => ({ id: item.id, description: item.description, quantity: item.quantity, unitPriceUSD: item.unitPriceUSD })),
     customDiscounts: (project.financials?.customDiscounts ?? []).slice(0, MAX_LIST).map((d) => ({ id: d.id, description: d.description, type: d.type, value: d.value })),

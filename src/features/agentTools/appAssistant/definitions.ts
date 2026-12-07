@@ -88,6 +88,7 @@ export const APP_ASSISTANT_OWN_TOOLS: readonly AgentToolDefinition[] = [
     inputSchema: object({
       proposalId,
       title: { type: 'string', maxLength: 150, description: 'Resumen breve del cambio.' },
+      previewOnly: { type: 'boolean', description: 'true: NO escribe; calcula el precio y los resultados exactos con esas ops. Para preguntas («¿y si…?», «¿cuánto costaría con…?»).' },
       ops: {
         type: 'array', maxItems: 40, description: 'Operaciones, en una sola capa: op y sus argumentos.',
         items: object({

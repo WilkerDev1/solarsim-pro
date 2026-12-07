@@ -149,7 +149,9 @@ const getProposalDeliverables: NativeHandler = async (args, ctx) => {
         ...(pdf ? { pdf } : {}), ...(link ? { link } : {}),
         note: deliverablesComplete
           ? 'El PDF se descarga desde su tarjeta en la app (no viaja en el chat). El enlace, solo el de este resultado: nunca escribas otro.'
-          : 'El PDF NO está completo porque faltan anexos sin archivo en este equipo: avísalo explícitamente y no lo llames completo. El enlace, solo el de este resultado.',
+          : pdf && !pdf.ready
+            ? 'El PDF no se generó: di el motivo (pdf.reason) y no lo des por listo. El enlace, solo el de este resultado.'
+            : 'El PDF NO está completo porque faltan anexos sin archivo en este equipo: avísalo explícitamente y no lo llames completo. El enlace, solo el de este resultado.',
       },
     },
     cards: [proposalCard(project)],
