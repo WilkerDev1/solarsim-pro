@@ -6,14 +6,18 @@ import type { SimulationSlice } from '../types';
 
 export interface OrganizationAiKeySlice {
   organizationAiKey: OrganizationAiKeyState | null;
-  /** Consulta el estado (al entrar, al arrancar, al volver a la ventana y antes de una llamada sin camino). */
-  loadOrganizationAiKey: () => Promise<void>;
+  /**
+   * Consulta el estado (al entrar, al arrancar, al volver a la ventana y antes de una llamada). `fresh`: para decidir una llamada
+   * no vale una consulta que ya estaba en vuelo (pudo leer «sin clave» antes de que un ADMIN la activara).
+   */
+  loadOrganizationAiKey: (options?: { fresh?: boolean }) => Promise<void>;
   /** ADMIN: guarda, sustituye o (con `null`) quita la clave, con CAS sobre la versión que se está viendo. */
   saveOrganizationAiKey: (apiKey: string | null) => Promise<{ success: boolean; error?: string }>;
 }
 
 export const createOrganizationAiKeySlice: SimulationSlice<OrganizationAiKeySlice> = (set, get) => {
-  let loading: { scope: string; token: string; promise: Promise<void> } | null = null;
+  /** `justSent`: salió en este mismo instante; las llamadas simultáneas la comparten. */
+  let loading: { scope: string; token: string; promise: Promise<void>; justSent: boolean } | null = null;
   const session = (): (AiKeySession & { scope: string }) | null => {
     const { syncSettings } = get();
     const scope = aiKeyScope(syncSettings);
@@ -24,10 +28,10 @@ export const createOrganizationAiKeySlice: SimulationSlice<OrganizationAiKeySlic
   const isCurrent = (scope: string) => session()?.scope === scope;
   return {
     organizationAiKey: null,
-    loadOrganizationAiKey: () => {
+    loadOrganizationAiKey: ({ fresh = false } = {}) => {
       const current = session();
       if (!current) return Promise.resolve();
-      if (loading?.scope === current.scope && loading.token === current.token) return loading.promise;
+      if (loading?.scope === current.scope && loading.token === current.token && (!fresh || loading.justSent)) return loading.promise;
       const { scope } = current;
       const promise = (async () => {
         // Un estado ya conocido se conserva mientras se refresca: la interfaz no parpadea.
@@ -43,7 +47,9 @@ export const createOrganizationAiKeySlice: SimulationSlice<OrganizationAiKeySlic
         const known = currentOrganizationAiKey(get())?.status;
         if (isCurrent(scope) && !(next.status && known && next.status.version < known.version)) set({ organizationAiKey: next });
       })().finally(() => { if (loading?.promise === promise) loading = null; });
-      loading = { scope, token: current.token, promise };
+      const sent = { scope, token: current.token, promise, justSent: true };
+      loading = sent;
+      queueMicrotask(() => { sent.justSent = false; });
       return promise;
     },
     saveOrganizationAiKey: async (apiKey) => {

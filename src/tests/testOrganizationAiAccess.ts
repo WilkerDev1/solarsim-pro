@@ -246,6 +246,21 @@ const failureOf = async (run: () => Promise<unknown>): Promise<LlmError> => {
   s().setSyncSettings({ currentUser: user({ id: 'u-otra', organizationId: 'org-b' }) });
   release(Response.json(status(true, 2)));
   await assert.rejects(switched, /La sesión cambió/);
+  // Una consulta que leyó «sin clave» sigue en vuelo cuando el ADMIN la activa (auditoría de Sol, 2026-12-06): la llamada posterior
+  // hace la suya y no hereda aquella respuesta; la antigua, al llegar, tampoco la pisa. Con y sin estado previo.
+  for (const patch of [known, { geminiApiKey: LOCAL_KEY }]) {
+    signIn(user(), patch);
+    let late!: (r: Response) => void;
+    handler = (c) => (c.url.endsWith('/ai-key') ? new Promise<Response>((r) => { late = r; }) : undefined);
+    const old = s().loadOrganizationAiKey();
+    await new Promise((r) => setTimeout(r, 5));
+    const releaseOld = late;
+    handler = (c) => (c.url.endsWith('/ai-key') ? Response.json(status(true, 2)) : undefined);
+    setTimeout(() => releaseOld(Response.json(status(false))), 20);
+    assert.equal((await ensureAiAccess()).kind, 'organization');
+    await old;
+    assert.equal(currentAiAccess().kind, 'organization', 'la respuesta antigua no la pisa');
+  }
 }
 
 // ── 6. Asistente: editora en un dispositivo nuevo, y sesión cambiada a mitad del turno ───────────────────────────────────
