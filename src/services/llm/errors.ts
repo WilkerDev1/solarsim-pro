@@ -1,3 +1,4 @@
+import { AI_PROXY_REASONS } from '../../../shared/organizationAi';
 import type { LlmFinishReason } from './types';
 
 /**
@@ -9,10 +10,13 @@ import type { LlmFinishReason } from './types';
  *   con el mensaje del servidor), `not_found` (404: modelo inexistente o retirado), `network` (sin respuesta HTTP).
  * - `malformed_response`: la respuesta no se pudo leer o no trae lo pedido (JSON inválido, salida truncada).
  * - `blocked`: la petición o la respuesta se bloqueó por seguridad.
+ * - `session_expired` y `organization_key`: solo por el proxy de la organización (ADR 0014): la API no acepta la sesión
+ *   (lo atiende el diálogo de reanudar sesión) o Google no acepta la clave de la organización. Nunca `invalid_key`, que
+ *   es la clave de este dispositivo.
  */
 export type LlmErrorKind =
   | 'cancelled' | 'timeout' | 'rate_limited' | 'server' | 'invalid_key' | 'bad_request' | 'not_found' | 'network'
-  | 'malformed_response' | 'blocked';
+  | 'malformed_response' | 'blocked' | 'session_expired' | 'organization_key';
 
 const MESSAGES: Record<LlmErrorKind, string> = {
   cancelled: 'Solicitud cancelada.',
@@ -25,6 +29,8 @@ const MESSAGES: Record<LlmErrorKind, string> = {
   network: 'No se pudo conectar con Google Gemini. Revisa la conexión.',
   malformed_response: 'Google Gemini devolvió una respuesta inválida. No se aplicaron datos parciales.',
   blocked: 'Google Gemini bloqueó la solicitud por sus filtros de seguridad.',
+  session_expired: 'Tu sesión expiró por seguridad. Vuelve a iniciar sesión para seguir usando la IA; tu trabajo local se conserva.',
+  organization_key: 'La clave de IA de la organización no está disponible. Pide a un administrador que la revise.',
 };
 
 export interface LlmErrorDetails {
@@ -37,6 +43,8 @@ export interface LlmErrorDetails {
   blockReason?: string;
   /** `malformed_response` de una salida estructurada sin texto visible (vacía o solo razonamiento): no es JSON inválido. */
   emptyOutput?: boolean;
+  /** `error.details[].reason` del servidor. */
+  reasons?: readonly string[];
   cause?: unknown;
   message?: string;
 }
@@ -49,6 +57,7 @@ export class LlmError extends Error {
   readonly finishReason?: LlmFinishReason;
   readonly blockReason?: string;
   readonly emptyOutput?: boolean;
+  readonly reasons: readonly string[];
   constructor(kind: LlmErrorKind, details: LlmErrorDetails = {}) {
     const base = details.message ?? MESSAGES[kind];
     super(kind === 'bad_request' && details.serverMessage ? `${base} ${details.serverMessage}` : base, { cause: details.cause });
@@ -60,6 +69,7 @@ export class LlmError extends Error {
     this.finishReason = details.finishReason;
     this.blockReason = details.blockReason;
     this.emptyOutput = details.emptyOutput;
+    this.reasons = details.reasons ?? [];
   }
 }
 
@@ -72,7 +82,9 @@ export function llmErrorFromHttp(status: number, body: unknown, cause?: unknown)
   const serverMessage = typeof error?.message === 'string' ? error.message : undefined;
   const details = Array.isArray(error?.details) ? error.details : [];
   const keyRejected = details.some((d: any) => d?.reason === 'API_KEY_INVALID') || /API key not valid/i.test(serverMessage ?? '');
-  const common = { status, serverMessage, cause };
+  const reasons = details.map((d: any) => d?.reason).filter((r): r is string => typeof r === 'string');
+  const common = { status, serverMessage, reasons, cause };
+  if (reasons.includes(AI_PROXY_REASONS.sessionExpired)) return new LlmError('session_expired', common);
   // Un 403 sin API_KEY_INVALID es de permiso (servicio deshabilitado, región, modelo sin acceso): va a `bad_request`
   // con el mensaje del servidor, no a «revisa tu clave».
   if (keyRejected || status === 401) return new LlmError('invalid_key', common);

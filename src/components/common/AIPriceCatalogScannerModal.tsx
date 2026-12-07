@@ -1,3 +1,4 @@
+import { openAiClient } from "../../features/ai/aiClient";
 import { isWriterRole } from '../../../shared/permissions';
 import { PriceCatalogUploadStep } from "./PriceCatalogUploadStep";
 import { PriceCatalogSheetFooter, PriceCatalogSheetHeader } from "./PriceCatalogSheetChrome";
@@ -54,13 +55,12 @@ export const AIPriceCatalogScannerModal: React.FC = () => {
     equipmentCatalog,
     batchUpdateSupplierPrices,
     addEquipmentItem,
-    geminiApiKey,
     geminiModel,
     sidebarTheme,
     getActiveProject,
     sessionGeneration,
     syncSettings,
-  } = useSimulationStore(useShallow((s) => ({ isAIPriceCatalogModalOpen: s.isAIPriceCatalogModalOpen, closeAIPriceCatalogModal: s.closeAIPriceCatalogModal, openSettingsModal: s.openSettingsModal, equipmentCatalog: s.equipmentCatalog, batchUpdateSupplierPrices: s.batchUpdateSupplierPrices, addEquipmentItem: s.addEquipmentItem, geminiApiKey: s.geminiApiKey, geminiModel: s.geminiModel, sidebarTheme: s.sidebarTheme, getActiveProject: s.getActiveProject, sessionGeneration: s.sessionGeneration, syncSettings: s.syncSettings, projects: s.projects, activeProjectId: s.activeProjectId })));
+  } = useSimulationStore(useShallow((s) => ({ isAIPriceCatalogModalOpen: s.isAIPriceCatalogModalOpen, closeAIPriceCatalogModal: s.closeAIPriceCatalogModal, openSettingsModal: s.openSettingsModal, equipmentCatalog: s.equipmentCatalog, batchUpdateSupplierPrices: s.batchUpdateSupplierPrices, addEquipmentItem: s.addEquipmentItem, geminiModel: s.geminiModel, sidebarTheme: s.sidebarTheme, getActiveProject: s.getActiveProject, sessionGeneration: s.sessionGeneration, syncSettings: s.syncSettings, projects: s.projects, activeProjectId: s.activeProjectId })));
 
   const isDark = sidebarTheme === "dark";
   // Móvil: hoja a pantalla completa (100dvh), sin subtítulo ni modelo de IA, un solo scroll y pie fijo con la acción principal.
@@ -193,13 +193,6 @@ export const AIPriceCatalogScannerModal: React.FC = () => {
       return;
     }
 
-    if (!geminiApiKey) {
-      setErrorMessage(
-        "Falta la Clave API de Gemini. Configúrala en Ajustes > Integraciones & IA.",
-      );
-      return;
-    }
-
     if (isProcessing) return;
     const request = ++requestGeneration.current;
     abort.current?.abort();
@@ -212,11 +205,13 @@ export const AIPriceCatalogScannerModal: React.FC = () => {
       const project = getActiveProject();
       const dopRate = resolveAssumptions(project).dopExchangeRate;
 
+      const client = await openAiClient();
+      if (request !== requestGeneration.current) return;
       const result = await GeminiPriceCatalogService.scanAndMatchPriceCatalog({
         fileBase64,
         mimeType: fileMimeType,
         fileName: selectedFile.name,
-        apiKey: geminiApiKey,
+        client,
         customModel: geminiModel,
         manualSupplierName: manualSupplierName.trim() || undefined,
         existingSuppliers: existingSupplierNames,

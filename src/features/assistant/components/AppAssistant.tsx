@@ -1,12 +1,15 @@
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { MessageCircle, X, Maximize2, Minimize2, RotateCcw, Settings, SquarePen, Pencil } from 'lucide-react';
+import { aiReady, type AiAccess } from '../../ai/aiAccess';
+import { useAiAccess } from '../../ai/aiClient';
+import { isAdminRole } from '../../../../shared/permissions';
 import { useSimulationStore } from '../../../store/useSimulationStore';
 import { useShallow } from 'zustand/react/shallow';
 import { assistantOwner } from '../tools';
 import { assistantComposerState, assistantPanelKey, assistantProjectId, assistantVisibleIn } from '../assistantScope';
 import { ChatMessage } from './ChatMessage';
 import { ChatComposer, ScrollToLatest } from './ChatComposer';
-import { useChatAnnouncement, useStickToBottom } from '../chatUi';
+import { assistantErrorGuide, useChatAnnouncement, useStickToBottom } from '../chatUi';
 import { AssistantTurnDetails } from './AssistantTurnDetails';
 import { assistantSession, type AssistantSession, type SessionAssistantMessage } from '../session/assistantSession';
 import { assistantPanelLayout, draggedAssistantWidth, type AssistantPanelLayout } from '../panelLayout';
@@ -144,7 +147,10 @@ export function AssistantPanel({ projectId, belowToolbar, layout, surface = 'cha
   const session = assistantSession();
   const ai = useSession(session);
   const picker = useRef<(() => void) | null>(null);
-  const state = useSimulationStore(useShallow((s) => ({ projects: s.projects, isSettingsModalOpen: s.isSettingsModalOpen, isAIDatasheetModalOpen: s.isAIDatasheetModalOpen, isAIPriceCatalogModalOpen: s.isAIPriceCatalogModalOpen, isNewProjectModalOpen: s.isNewProjectModalOpen, activeConflict: s.activeConflict, isTrashActive: s.isTrashActive, openSettingsModal: s.openSettingsModal, geminiApiKey: s.geminiApiKey, agentActivity: s.agentActivity, pendingAgentActions: s.pendingAgentActions, voiceInputEnabled: s.voiceInputEnabled })));
+  const state = useSimulationStore(useShallow((s) => ({ projects: s.projects, isSettingsModalOpen: s.isSettingsModalOpen, isAIDatasheetModalOpen: s.isAIDatasheetModalOpen, isAIPriceCatalogModalOpen: s.isAIPriceCatalogModalOpen, isNewProjectModalOpen: s.isNewProjectModalOpen, activeConflict: s.activeConflict, isTrashActive: s.isTrashActive, openSettingsModal: s.openSettingsModal, agentActivity: s.agentActivity, pendingAgentActions: s.pendingAgentActions, voiceInputEnabled: s.voiceInputEnabled })));
+  const access = useAiAccess();
+  const admin = useSimulationStore((s) => isAdminRole(s.syncSettings.currentUser?.role));
+  const requestSignIn = useSimulationStore((s) => s.requestSignIn);
   // Lo que pasa mientras la nota se decodifica también cuenta (un Detener, una conversación nueva): el estado de la sesión se
   // anota al terminar cada grabación (a mano o por el tope de duración) y viaja con su audio.
   const voice = useVoiceNote((audio, capture) => void session.sendVoiceNote(audio, { capture }), session.voiceCapture);
@@ -196,7 +202,7 @@ export function AssistantPanel({ projectId, belowToolbar, layout, surface = 'cha
   if (block === 'reserve') return <div className="assistant-widget assistant-docked" style={{ width: layout.width }} aria-hidden="true" data-pdf-chrome="" />;
   const badge = assistantBadge(ai);
   const openSettings = () => state.openSettingsModal('ai');
-  const composer = assistantComposerState({ draft: ai.draft, hasApiKey: !!state.geminiApiKey, loadingFiles: ai.loadingFiles });
+  const composer = assistantComposerState({ draft: ai.draft, loadingFiles: ai.loadingFiles });
   const actions = {
     confirmPending: (actionId: string) => { session.confirmPending(actionId); },
     rejectPending: (actionId: string) => session.rejectPending(actionId),
@@ -290,7 +296,7 @@ export function AssistantPanel({ projectId, belowToolbar, layout, surface = 'cha
                   return (
                     <ChatMessage key={m.id} role="assistant" variant="error" text={m.error.message}
                       onRetry={m.retryText && !ai.busy ? () => void session.send(m.retryText) : undefined}
-                      onOpenSettings={openSettings}>
+                      guide={assistantErrorGuide(m.error, admin)} onSignIn={requestSignIn} onOpenSettings={openSettings}>
                       <AssistantTurnDetails message={m} busy={ai.busy} actions={actions} live={live} />
                     </ChatMessage>
                   );
@@ -337,7 +343,7 @@ export function AssistantPanel({ projectId, belowToolbar, layout, surface = 'cha
             enterKeyHint={fullscreen ? 'send' : undefined}
             voice={state.voiceInputEnabled !== false && voice.supported ? {
               recording: voice.recording, transcribing: ai.transcribing || voice.processing, seconds: voice.seconds, maxSeconds: VOICE_NOTE_LIMITS.maxSeconds, levels: voice.levels,
-              disabledReason: state.geminiApiKey ? undefined : 'Configura Gemini en Ajustes de IA para usar notas de voz',
+              disabledReason: aiReady(access) ? undefined : access.kind === 'none' && access.reason !== 'missing' ? access.message : 'Configura Gemini en Ajustes de IA para usar notas de voz',
               onStart: voice.start, onStop: voice.stop, onCancel: voice.cancel,
             } : undefined}
             busy={ai.busy}
@@ -351,12 +357,15 @@ export function AssistantPanel({ projectId, belowToolbar, layout, surface = 'cha
                 {ai.composerError && <p role="alert" className="chat-notice" data-tone="error">{ai.composerError}</p>}
                 {voice.error && <p role="alert" className="chat-notice" data-tone="error">{voice.error}</p>}
                 {ai.loadingFiles > 0 && <p role="status" className="chat-notice">Leyendo archivos adjuntos…</p>}
-                {!state.geminiApiKey && (
+                {access.kind === 'none' && access.reason !== 'checking' && (
                   <div className="chat-notice">
-                    Configura Gemini para conversar.
-                    <button type="button" onClick={openSettings}>
-                      <Settings size={14} aria-hidden />Abrir ajustes de IA
-                    </button>
+                    {access.reason === 'missing' ? 'Configura Gemini para conversar.' : access.message}
+                    {access.reason === 'missing' && (
+                      <button type="button" onClick={openSettings}>
+                        <Settings size={14} aria-hidden />Abrir ajustes de IA
+                      </button>
+                    )}
+                    {access.reason === 'reauth_required' && <button type="button" onClick={requestSignIn}>Iniciar sesión</button>}
                   </div>
                 )}
               </>
@@ -373,7 +382,7 @@ export function AssistantPanel({ projectId, belowToolbar, layout, surface = 'cha
   );
 }
 
-export function AppAssistant({ llmClientFactory }: { llmClientFactory?: (apiKey: string) => LlmClient | Promise<LlmClient> } = {}) {
+export function AppAssistant({ llmClientFactory }: { llmClientFactory?: (access: AiAccess) => LlmClient | Promise<LlmClient> } = {}) {
   const state = useSimulationStore(useShallow((s) => ({ activeView: s.activeView, activeProjectId: s.activeProjectId, appAssistantEnabled: s.appAssistantEnabled, sidebarWidth: s.sidebarWidth, mobileSurface: s.mobileSurface })));
   const shell = useShellMode();
   const quotations = useQuotationsFeature();

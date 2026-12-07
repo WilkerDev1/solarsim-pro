@@ -500,6 +500,7 @@ export interface QuotationLibrarySlice {
   syncQuotationLibraryWithServer: () => Promise<{ success: boolean; message: string }>;
 }
 import { FeatureSettingsSlice } from './slices/featureSettingsSlice';
+import type { OrganizationAiKeySlice } from './slices/organizationAiKeySlice';
 import { AgentSlice } from './slices/agentSlice';
 import { EquipmentPriceSlice } from './slices/equipmentPriceSlice';
 
@@ -518,6 +519,7 @@ export type SimulationStore = ProjectSlice &
   VersionHistorySlice &
   NotificationSlice &
   FeatureSettingsSlice &
+  OrganizationAiKeySlice &
   AgentSlice &
   EquipmentPriceSlice;
 

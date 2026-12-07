@@ -67,6 +67,8 @@ export function parseAgentAccessConfig(
 }
 export interface ServerConfig {
   jwtSecret: string;
+  /** Optional dedicated secret for the organization AI keys (ADR 0014); without it they derive from jwtSecret. */
+  aiKeyEncryptionSecret?: string;
   minClientVersion: string;
   agentAccess: AgentAccessConfig;
   /** Client IP for rate limits: socket only unless TRUSTED_PROXIES and CLIENT_IP_HEADER are set. */
@@ -90,6 +92,15 @@ export function assertJwtSecret(secret: unknown): asserts secret is string {
       "JWT_SECRET must be a private random secret of at least 32 characters; public defaults are rejected.",
     );
 }
+/** `AI_KEY_ENCRYPTION_SECRET` is optional (empty means absent); a short one fails at startup. */
+export function parseAiKeyEncryptionSecret(value: unknown): string | undefined {
+  if (value === undefined || value === "") return undefined;
+  if (typeof value !== "string" || value.length < 32)
+    throw new Error(
+      "AI_KEY_ENCRYPTION_SECRET must be a private random secret of at least 32 characters.",
+    );
+  return value;
+}
 /** `MIN_CLIENT_VERSION` must be a stable semver (major.minor.patch); an empty value means the default. A typo fails at startup, never at runtime. */
 export function parseMinClientVersion(value: unknown): string {
   if (value === undefined || value === "") return DEFAULT_MIN_CLIENT_VERSION;
@@ -109,6 +120,9 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     throw new Error("Invalid server or database port.");
   return {
     jwtSecret: env.JWT_SECRET,
+    aiKeyEncryptionSecret: parseAiKeyEncryptionSecret(
+      env.AI_KEY_ENCRYPTION_SECRET,
+    ),
     minClientVersion: parseMinClientVersion(env.MIN_CLIENT_VERSION),
     agentAccess: parseAgentAccessConfig(env),
     clientIp: {

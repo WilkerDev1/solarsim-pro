@@ -95,9 +95,9 @@ assert(!('action' in (PRICE_CATALOG_RESPONSE_SCHEMA.properties.items.items.prope
 
 const request = (llm: ScriptedLlm, index = 0) => llm.calls[index].request as LlmStructuredRequest;
 const catalog = [{ id: 'bat-weco', type: 'battery', brand: 'WeCo', displayName: 'Batería WeCo 16K0-LV (16.06kWh)', modelSeries: '16K0-LV', capacityKWh: 16.06, supplierPrices: [] }] as unknown as SolarEquipmentItem[];
-const scanTariff = (client: ScriptedLlm, extra: Record<string, unknown> = {}) => GeminiTariffService.scanTariffDocument({ fileBase64: 'QUJD', mimeType: 'application/pdf', apiKey: 'synthetic-key', userPromptNotes: 'Cuadro EDESUR noviembre', client, ...extra });
-const scanSheet = (client: ScriptedLlm, ...rest: unknown[]) => (parseDatasheetWithGemini as (...args: unknown[]) => Promise<unknown>)('data:application/pdf;base64,QUJD', 'application/pdf', 'solis.pdf', 'synthetic-key', rest[0], rest[1], rest[2], client);
-const scanPrices = (client: ScriptedLlm, extra: Record<string, unknown> = {}) => GeminiPriceCatalogService.scanAndMatchPriceCatalog({ fileBase64: 'QUJD', mimeType: 'application/pdf', fileName: 'lista.pdf', apiKey: 'synthetic-key', currentCatalog: catalog, dopExchangeRate: 60, client, ...extra });
+const scanTariff = (client: ScriptedLlm, extra: Record<string, unknown> = {}) => GeminiTariffService.scanTariffDocument({ fileBase64: 'QUJD', mimeType: 'application/pdf', userPromptNotes: 'Cuadro EDESUR noviembre', client, ...extra });
+const scanSheet = (client: ScriptedLlm, ...rest: unknown[]) => (parseDatasheetWithGemini as (...args: unknown[]) => Promise<unknown>)('data:application/pdf;base64,QUJD', 'application/pdf', 'solis.pdf', client, rest[0], rest[1], rest[2]);
+const scanPrices = (client: ScriptedLlm, extra: Record<string, unknown> = {}) => GeminiPriceCatalogService.scanAndMatchPriceCatalog({ fileBase64: 'QUJD', mimeType: 'application/pdf', fileName: 'lista.pdf', currentCatalog: catalog, dopExchangeRate: 60, client, ...extra });
 
 // 2. Cada escáner llama a `structured` una vez, con su esquema, el adjunto inline y su plazo y límite.
 {
@@ -167,10 +167,8 @@ const scanPrices = (client: ScriptedLlm, extra: Record<string, unknown> = {}) =>
   const idle = new ScriptedLlm([{ data: tariffPayload }]);
   await assert.rejects(scanTariff(idle, { mimeType: 'text/plain' }), /Usa PDF, PNG, JPEG o WebP/);
   await assert.rejects(scanTariff(idle, { fileBase64: '' }), /no superar 20 MB/);
-  await assert.rejects(scanTariff(idle, { apiKey: ' ' }), /Configura una clave Gemini para procesar el pliego/);
-  await assert.rejects(parseDatasheetWithGemini('QQ==', 'text/plain', 'x', 'k', undefined, undefined, undefined, idle), /Formato de ficha técnica no soportado/);
-  await assert.rejects(parseDatasheetWithGemini('', 'application/pdf', 'x', 'k', undefined, undefined, undefined, idle), /vacía o supera 20 MB/);
-  await assert.rejects(scanPrices(idle, { apiKey: '' }), /No se ha configurado la clave API/);
+  await assert.rejects(parseDatasheetWithGemini('QQ==', 'text/plain', 'x', idle), /Formato de ficha técnica no soportado/);
+  await assert.rejects(parseDatasheetWithGemini('', 'application/pdf', 'x', idle), /vacía o supera 20 MB/);
   await assert.rejects(scanPrices(idle, { dopExchangeRate: 0 }), /tasa USD\/DOP/);
   assert.equal(idle.calls.length, 0, 'ninguna validación local llega a facturarse');
 }
@@ -208,20 +206,14 @@ const scanPrices = (client: ScriptedLlm, extra: Record<string, unknown> = {}) =>
     signal!.addEventListener('abort', () => reject(signal!.reason), { once: true });
   }));
   const controller = new AbortController();
-  const pending = GeminiTariffService.scanTariffDocument({ fileBase64: 'QUJD', mimeType: 'application/pdf', apiKey: 'synthetic-key', client: hanging, signal: controller.signal });
+  const pending = GeminiTariffService.scanTariffDocument({ fileBase64: 'QUJD', mimeType: 'application/pdf', client: hanging, signal: controller.signal });
   await new Promise((resolve) => setTimeout(resolve, 20));
   controller.abort(reason);
   await assert.rejects(pending, (error: unknown) => error === reason);
   assert.equal(sent, 1, 'una sola petición: cancelar no cambia de modelo');
 }
 
-// 6. El adaptador (y el SDK) se cargan bajo demanda: sin cliente inyectado, el primer escaneo lo importa y usa el fetch global
-// (que en las pruebas lanza), así que falla como un error de red tipado del puerto y sin reintentos.
-{
-  await assert.rejects(parseDatasheetWithGemini('QQ==', 'application/pdf', 'x.pdf', 'synthetic-key'), (error: unknown) => error instanceof LlmError && error.kind === 'network');
-  await assert.rejects(scanTariff(undefined as unknown as ScriptedLlm), (error: unknown) => error instanceof LlmError && error.kind === 'network');
-  await assert.rejects(parseDatasheetWithGemini('QQ==', 'application/pdf', 'x.pdf', ''), /Configura una API Key de Google Gemini en Ajustes/);
-}
+// 6. El adaptador (y el SDK) se cargan bajo demanda, y solo desde el acceso a la IA: los escáneres reciben el cliente hecho.
 const sourceFiles = (dir: string, out: string[] = []): string[] => {
   for (const name of readdirSync(dir)) {
     const full = path.join(dir, name);
@@ -229,13 +221,13 @@ const sourceFiles = (dir: string, out: string[] = []): string[] => {
   }
   return out;
 };
-const staticAdapterImports = sourceFiles('src').filter((file) => /^\s*(?:import|export)\b[^;]*?from\s*['"][^'"]*geminiAdapter['"]/m.test(readFileSync(file, 'utf8')));
+const staticAdapterImports = sourceFiles('src').filter((file) => /^\s*(?:import|export)\b(?!\s+type\b)[^;]*?from\s*['"][^'"]*geminiAdapter['"]/m.test(readFileSync(file, 'utf8')));
 assert.deepEqual(staticAdapterImports, [], 'ningún archivo de producción importa el adaptador de forma estática: solo import() bajo demanda');
-for (const file of ['src/services/llm/scannerClient.ts', 'src/services/llm/listModels.ts'])
-  assert.match(readFileSync(file, 'utf8'), /import\(\s*['"]\.\/geminiAdapter['"]\s*\)/, `${file} carga el adaptador bajo demanda`);
+const lazyAdapterImports = sourceFiles('src').filter((file) => /import\(\s*['"][^'"]*geminiAdapter['"]\s*\)/.test(readFileSync(file, 'utf8')));
+assert.deepEqual(lazyAdapterImports, ['src/features/ai/aiClient.ts'], 'un único sitio crea el cliente del modelo');
 for (const service of ['geminiTariffService', 'geminiDatasheetService', 'geminiPriceCatalogService']) {
   const source = readFileSync(`src/services/${service}.ts`, 'utf8');
-  assert(/createScannerClient/.test(source) && /requestStructured/.test(source), `${service} usa la política sobre el puerto`);
+  assert(/client: LlmClient/.test(source) && !/apiKey/i.test(source) && /requestStructured/.test(source), `${service} usa la política sobre el puerto`);
 }
 
 console.log('Scanners on the LlmClient port: schemas, inline attachments, deadlines, fallback notices, cancellation and lazy adapter (ScriptedLlm only).');

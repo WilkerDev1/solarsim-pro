@@ -4,6 +4,8 @@ import { useShellMode } from '../../features/shell/useShellMode';
 import { useShallow } from 'zustand/react/shallow';
 import { SettingsSectionId } from './settingsNavigation';
 import { settingsIndexStatus } from './settingsMobileNav';
+import { aiReady } from '../../features/ai/aiAccess';
+import { useAiAccess } from '../../features/ai/aiClient';
 import { sessionStatus } from '../../features/session/cloudAccess';
 import { SettingsWorkspace } from './SettingsWorkspace';
 import { ProfileSection } from './sections/ProfileSection';
@@ -22,10 +24,11 @@ const sectionComponents: Record<SettingsSectionId, React.ComponentType> = {
 };
 
 export const SettingsModal: React.FC = () => {
-  const { isSettingsModalOpen, closeSettingsModal, sidebarTheme, toggleSidebarTheme, settingsActiveTab, session, hasAiKey, user } = useSimulationStore(useShallow((s) => ({
+  const { isSettingsModalOpen, closeSettingsModal, sidebarTheme, toggleSidebarTheme, settingsActiveTab, session, user } = useSimulationStore(useShallow((s) => ({
     isSettingsModalOpen: s.isSettingsModalOpen, closeSettingsModal: s.closeSettingsModal, sidebarTheme: s.sidebarTheme, toggleSidebarTheme: s.toggleSidebarTheme, settingsActiveTab: s.settingsActiveTab,
-    session: sessionStatus(s.syncSettings), hasAiKey: !!s.geminiApiKey?.trim(), user: s.syncSettings.currentUser,
+    session: sessionStatus(s.syncSettings), user: s.syncSettings.currentUser,
   })));
+  const ai = useAiAccess();
   const mobile = useShellMode() === 'mobile';
   return (
     <SettingsWorkspace
@@ -36,7 +39,7 @@ export const SettingsModal: React.FC = () => {
       onClose={closeSettingsModal}
       onToggleTheme={toggleSidebarTheme}
       sections={sectionComponents}
-      indexStatus={mobile ? settingsIndexStatus({ sessionStatus: session, hasAiKey }) : undefined}
+      indexStatus={mobile ? settingsIndexStatus({ sessionStatus: session, hasAiKey: aiReady(ai) }) : undefined}
       accountLabel={user ? user.name || user.email : undefined}
     />
   );

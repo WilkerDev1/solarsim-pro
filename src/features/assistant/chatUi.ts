@@ -12,6 +12,15 @@ export function isMissingKeyError(message: string): boolean {
   return /(clave|api key)[^.]*gemini|gemini[^.]*(clave|api key)/i.test(message);
 }
 
+export interface ErrorGuide { title: string; text: string; action?: 'settings' | 'sign_in' }
+
+/** Salida de los errores de acceso a la IA (sesión caducada ≠ clave de la organización); `undefined` = el texto de siempre. */
+export function assistantErrorGuide(error: { code: string; message: string }, admin: boolean): ErrorGuide | undefined {
+  if (error.code === 'organization_key') return { title: 'La IA de tu organización no está disponible.', text: error.message, action: admin ? 'settings' : undefined };
+  if (error.code === 'session_expired' || error.code === 'reauth_required') return { title: 'Tu sesión expiró.', text: 'Inicia sesión y vuelve a intentarlo; tu mensaje se conserva.', action: 'sign_in' };
+  return undefined;
+}
+
 const useIsomorphicLayoutEffect =typeof window === 'undefined' ? useEffect : useLayoutEffect;
 
 /** Ajusta alto y desplazamiento del campo en un solo paso (al escribir y al cambiar el ancho del panel). */

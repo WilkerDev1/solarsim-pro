@@ -15,6 +15,7 @@ import { renameJournal } from '../undo/projectUndoJournal';
 import { cloudAccess, networkErrorMessage, reauthKey, sessionStatus, shouldAutoOpenReauth } from '../../features/session/cloudAccess';
 import { clientOutdatedText, getClientOutdated, isServerBlocked } from '../../services/clientVersionGate';
 import { getWebDefaultApiOrigin, pinnedApiOrigin } from '../../platform/runtime';
+import { aiKeyScope } from '../../features/ai/aiAccess';
 import { requestManualAnnexSync } from '../sync/manualAnnexSync';
 
 let autoSyncDebounceTimer: ReturnType<typeof setTimeout> | null = null;
@@ -99,9 +100,10 @@ export const createSyncAuthSlice: SimulationSlice<SyncAuthSlice> = (set, get) =>
     const epoch = bumpSessionEpoch();
     if (autoSyncDebounceTimer) { clearTimeout(autoSyncDebounceTimer); autoSyncDebounceTimer = null; }
     const before = annexSession();
-    set(state => { const syncSettings = { ...state.syncSettings, authToken: result.token!, currentUser: result.user!, lastSyncTimestamp: null }; return { ...changeWorkspace(state, syncSettings), syncSettings, sessionGeneration: epoch, isSyncing: false }; });
+    set(state => { const syncSettings = { ...state.syncSettings, authToken: result.token!, currentUser: result.user!, lastSyncTimestamp: null }; return { ...changeWorkspace(state, syncSettings), syncSettings, sessionGeneration: epoch, isSyncing: false, organizationAiKey: null }; });
     purgeAnnexesIfSessionChanged(before);
     void get().loadOrganizationFeaturePolicy();
+    void get().loadOrganizationAiKey();
     void get().syncOrganizationCompanyProfile();
     void get().syncProjectsWithServer(false);
     return { success: true };
@@ -133,7 +135,8 @@ export const createSyncAuthSlice: SimulationSlice<SyncAuthSlice> = (set, get) =>
     set((state) => {
       const syncSettings = { ...state.syncSettings, ...settingsPartial };
       if (settingsPartial.serverUrl && settingsPartial.serverUrl !== state.syncSettings.serverUrl && settingsPartial.authToken === undefined && settingsPartial.currentUser === undefined) { syncSettings.authToken = null; syncSettings.currentUser = null; }
-      return { ...changeWorkspace(state, syncSettings), syncSettings, sessionGeneration: sessionEpoch, isSyncing: false, activeConflict: null };
+      const organizationAiKey = state.organizationAiKey?.scope === aiKeyScope(syncSettings) ? state.organizationAiKey : null;
+      return { ...changeWorkspace(state, syncSettings), syncSettings, organizationAiKey, sessionGeneration: sessionEpoch, isSyncing: false, activeConflict: null };
     });
     purgeAnnexesIfSessionChanged(before);
     if (settingsPartial.autoSyncEnabled && get().syncSettings.authToken) {
@@ -164,6 +167,7 @@ export const createSyncAuthSlice: SimulationSlice<SyncAuthSlice> = (set, get) =>
       }));
       purgeAnnexesIfSessionChanged(before);
       void get().loadOrganizationFeaturePolicy();
+      void get().loadOrganizationAiKey();
     void get().syncOrganizationCompanyProfile();
       get().syncProjectsWithServer(false);
       if (authenticationAttempt === epoch) authenticationAttempt = null;
@@ -194,6 +198,7 @@ export const createSyncAuthSlice: SimulationSlice<SyncAuthSlice> = (set, get) =>
       }));
       purgeAnnexesIfSessionChanged(before);
       void get().loadOrganizationFeaturePolicy();
+      void get().loadOrganizationAiKey();
     void get().syncOrganizationCompanyProfile();
       get().syncProjectsWithServer(false);
       if (authenticationAttempt === epoch) authenticationAttempt = null;
@@ -206,7 +211,7 @@ export const createSyncAuthSlice: SimulationSlice<SyncAuthSlice> = (set, get) =>
   logoutUser: () => {
     const previousScope = annexSession().scope;
     const epoch = bumpSessionEpoch();
-    set({ sessionGeneration: epoch, isSyncing: false, featurePolicyRequest: null, activeConflict: null });
+    set({ sessionGeneration: epoch, isSyncing: false, featurePolicyRequest: null, organizationAiKey: null, activeConflict: null });
     if (autoSyncDebounceTimer) {
       clearTimeout(autoSyncDebounceTimer);
       autoSyncDebounceTimer = null;

@@ -37,6 +37,12 @@ export interface GeminiLlmClientOptions {
   /** fetch inyectable (pruebas); por defecto el global. */
   fetch?: LlmFetch;
   defaultTimeoutMs?: number;
+  /** Otro servidor con las mismas rutas (el proxy de la organización, `organizationProxy.ts`); por defecto Google. */
+  baseUrl?: string;
+  /** `generate` y `structured` también piden por streaming y devuelven la respuesta completa. */
+  streamOnly?: boolean;
+  /** Último paso de todo error, para concretar su texto según el camino. */
+  mapError?: (error: LlmError) => LlmError;
 }
 
 // ----- finishReason: del SDK a un conjunto propio cerrado.
@@ -150,7 +156,7 @@ function modelId(model: string): string {
 
 // ----- Intento: AbortController propio, plazo propio, errores del SDK → LlmError.
 interface Attempt { signal: AbortSignal; guard<T>(promise: Promise<T>): Promise<T>; translate(error: unknown): LlmError; dispose(): void }
-function startAttempt(options: LlmCallOptions | undefined, defaultTimeoutMs: number): Attempt {
+function startAttempt(options: LlmCallOptions | undefined, defaultTimeoutMs: number, mapError: (error: LlmError) => LlmError = (error) => error): Attempt {
   const caller = options?.signal;
   if (caller?.aborted) throw new LlmError('cancelled', { reason: caller.reason });
   const controller = new AbortController();
@@ -163,7 +169,7 @@ function startAttempt(options: LlmCallOptions | undefined, defaultTimeoutMs: num
   const aborted = new Promise<never>((_resolve, reject) => { rejectAbort = reject; });
   aborted.catch(() => {});
   controller.signal.addEventListener('abort', () => rejectAbort(controller.signal.reason), { once: true });
-  const translate = (error: unknown): LlmError => (controller.signal.aborted ? controller.signal.reason as LlmError : translateSdkError(error));
+  const translate = (error: unknown): LlmError => (controller.signal.aborted ? controller.signal.reason as LlmError : error instanceof LlmError ? error : mapError(translateSdkError(error)));
   return {
     signal: controller.signal,
     guard: async <T>(promise: Promise<T>) => {
@@ -178,7 +184,9 @@ function translateSdkError(error: unknown): LlmError {
   const e = error as { name?: string; status?: unknown; message?: unknown } | undefined;
   if (e?.name === 'ApiError' && typeof e.status === 'number') {
     let body: unknown;
-    try { body = JSON.parse(String(e.message)); } catch { body = undefined; }
+    // Un error a mitad de stream llega como «got status: X. {…}»; el HTTP, como el JSON solo.
+    const text = String(e.message);
+    try { body = JSON.parse(text.slice(Math.max(0, text.indexOf('{')))); } catch { body = undefined; }
     return llmErrorFromHttp(e.status, body, error);
   }
   const message = String(e?.message ?? '');
@@ -251,13 +259,18 @@ export function createGeminiLlmClient(options: GeminiLlmClientOptions): LlmClien
   const ai = new GoogleGenAI({
     apiKey,
     apiVersion: GEMINI_API_VERSION,
-    ...(options.fetch ? { httpOptions: { fetch: options.fetch } } : {}),
+    ...(options.fetch || options.baseUrl ? { httpOptions: { ...(options.fetch ? { fetch: options.fetch } : {}), ...(options.baseUrl ? { baseUrl: options.baseUrl } : {}) } } : {}),
   });
+  const start = (callOptions: LlmCallOptions | undefined) => startAttempt(callOptions, defaultTimeoutMs, options.mapError);
   const defaultTimeoutMs = options.defaultTimeoutMs ?? DEFAULT_LLM_TIMEOUT_MS;
 
   async function generate(request: LlmRequest, callOptions?: LlmCallOptions, extra?: GenerateContentConfig): Promise<LlmResponse> {
+    if (options.streamOnly) {
+      for await (const event of stream(request, callOptions, extra)) if (event.type === 'done') return event.response;
+      throw new LlmError('malformed_response');
+    }
     const model = modelId(request.model);
-    const attempt = startAttempt(callOptions, defaultTimeoutMs);
+    const attempt = start(callOptions);
     try {
       const response = await attempt.guard(ai.models.generateContent({
         model, contents: request.contents.map(toSdkContent), config: buildConfig(request, attempt.signal, extra),
@@ -270,13 +283,13 @@ export function createGeminiLlmClient(options: GeminiLlmClientOptions): LlmClien
     } finally { attempt.dispose(); }
   }
 
-  async function* stream(request: LlmRequest, callOptions?: LlmCallOptions): AsyncGenerator<LlmStreamEvent> {
+  async function* stream(request: LlmRequest, callOptions?: LlmCallOptions, extra?: GenerateContentConfig): AsyncGenerator<LlmStreamEvent> {
     const model = modelId(request.model);
-    const attempt = startAttempt(callOptions, defaultTimeoutMs);
+    const attempt = start(callOptions);
     let iterator: AsyncIterator<GenerateContentResponse> | undefined;
     try {
       const chunks = await attempt.guard(ai.models.generateContentStream({
-        model, contents: request.contents.map(toSdkContent), config: buildConfig(request, attempt.signal),
+        model, contents: request.contents.map(toSdkContent), config: buildConfig(request, attempt.signal, extra),
       }));
       iterator = chunks[Symbol.asyncIterator]();
       const parts: LlmPart[] = [];
@@ -312,7 +325,7 @@ export function createGeminiLlmClient(options: GeminiLlmClientOptions): LlmClien
 
   return {
     generate: (request, callOptions) => generate(request, callOptions),
-    stream,
+    stream: (request, callOptions) => stream(request, callOptions),
     async structured<T = Record<string, unknown>>(request: LlmStructuredRequest, callOptions?: LlmCallOptions): Promise<LlmStructuredResponse<T>> {
       const { schema, ...rest } = request;
       const response = await generate(rest, callOptions, { responseMimeType: 'application/json', responseJsonSchema: schema });
@@ -323,7 +336,7 @@ export function createGeminiLlmClient(options: GeminiLlmClientOptions): LlmClien
       return { data: parseJsonObject(response.text, finishReason) as T, response };
     },
     async listModels(callOptions?: LlmCallOptions): Promise<LlmModel[]> {
-      const attempt = startAttempt(callOptions, defaultTimeoutMs);
+      const attempt = start(callOptions);
       try {
         const pager = await attempt.guard(ai.models.list({ config: { pageSize: 1000, abortSignal: attempt.signal } }));
         const models: Model[] = [...pager.page];

@@ -11,6 +11,7 @@ try {
     fetch: createApp({
       pool,
       jwtSecret: config.jwtSecret,
+      aiKeyEncryptionSecret: config.aiKeyEncryptionSecret,
       minClientVersion: config.minClientVersion,
       agentAccess: config.agentAccess,
       clientIp: config.clientIp,

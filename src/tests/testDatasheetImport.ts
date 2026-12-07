@@ -230,7 +230,6 @@ async function main() {
       fileBase64: "YQ==",
       mimeType: "application/pdf",
       fileName: "QA.pdf",
-      apiKey: "synthetic-key",
       currentCatalog: [old],
       dopExchangeRate: 60,
       existingSuppliers: [],
