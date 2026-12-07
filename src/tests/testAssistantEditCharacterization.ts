@@ -95,7 +95,7 @@ assert.equal(entry.id, confirmed.activityId);
 assert.equal(entry.source, 'app-assistant');
 assert.equal(entry.kind, 'guarded');
 assert.equal(entry.tool, 'propose_project_update');
-assert.deepEqual(entry.undo?.fields, ['client', 'specs', 'rates', 'financials', 'monthlyConsumption', 'customization'], 'el deshacer guarda las seis secciones del proyecto');
+assert.deepEqual(entry.undo?.fields, ['client', 'specs', 'rates', 'financials', 'monthlyConsumption', 'consumptionEstimate', 'customization'], 'el deshacer guarda las secciones del proyecto, con la marca de consumo estimado');
 // F2a1: las tres escrituras se agrupan en el acto (misma clave y fuente dentro de la ventana de 600 ms) en un único paso de Ctrl+Z.
 const steps = store.getState().undoHistory.journals[project.id].undo;
 assert.equal(steps.length, 1, 'las tres escrituras son un único paso de Ctrl+Z');

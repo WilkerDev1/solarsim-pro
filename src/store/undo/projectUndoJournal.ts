@@ -18,7 +18,7 @@ import type { ProjectSimulation } from '../../types';
 export type UndoSource = 'user' | 'dock' | 'assistant' | 'external_agent' | 'system';
 
 /** Secciones que el diario sigue y restaura: las mismas que `restoreProjectContent`. */
-export const UNDO_SECTIONS = ['client', 'specs', 'rates', 'financials', 'monthlyConsumption', 'customization', 'status'] as const;
+export const UNDO_SECTIONS = ['client', 'specs', 'rates', 'financials', 'monthlyConsumption', 'consumptionEstimate', 'customization', 'status'] as const;
 export type UndoSection = (typeof UNDO_SECTIONS)[number];
 export type UndoSnapshot = Pick<ProjectSimulation, UndoSection>;
 

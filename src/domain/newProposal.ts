@@ -118,15 +118,20 @@ export function newProposalIdentity(identity: NewProposalIdentityInput): Pick<Pr
 export function isConsumptionEstimated(project: Pick<ProjectSimulation, 'consumptionEstimate' | 'monthlyConsumption'>): boolean {
   const mark = project.consumptionEstimate;
   const months = project.monthlyConsumption;
-  return !!mark && mark.kind === 'factory_default' && months?.length === 12 && months.every((value) => value === months[0]) && (months[0] === mark.monthlyKWh || !!mark.adjustedKWh?.includes(months[0]));
+  return !!mark && mark.kind === 'factory_default' && months?.length === 12 && months.every((value) => value === months[0]) && (months[0] === mark.monthlyKWh || months[0] === mark.adjustedKWh);
 }
 
-/** Tras un cambio relativo sobre el consumo estimado, el resultado sigue siendo una estimación: la marca guarda su valor. */
-export function keepConsumptionEstimate(before: ProjectSimulation, after: ProjectSimulation): ProjectSimulation {
-  if (!isConsumptionEstimated(before)) return after;
-  const mark = before.consumptionEstimate!;
-  // Los anteriores se conservan: deshacer vuelve a uno de ellos.
-  return { ...after, consumptionEstimate: { ...mark, adjustedKWh: [...new Set([...(mark.adjustedKWh ?? []), after.monthlyConsumption[0]])].slice(-20) } };
+/**
+ * La marca de estimado después de una edición. `stillEstimated`: fue un cambio relativo sobre la estimación y el resultado lo sigue
+ * siendo. Cualquier otro cambio de consumo es un dato indicado: olvida el ajuste, para que volver a ese valor no lo haga estimado.
+ */
+export function settleConsumptionEstimate(before: ProjectSimulation, after: ProjectSimulation, stillEstimated = false): ProjectSimulation {
+  const mark = before.consumptionEstimate;
+  if (!mark || after.consumptionEstimate !== mark) return after;
+  if (stillEstimated && isConsumptionEstimated(before)) return { ...after, consumptionEstimate: { ...mark, adjustedKWh: after.monthlyConsumption[0] } };
+  if (mark.adjustedKWh === undefined || JSON.stringify(after.monthlyConsumption) === JSON.stringify(before.monthlyConsumption)) return after;
+  const { adjustedKWh: _forgotten, ...base } = mark;
+  return { ...after, consumptionEstimate: base };
 }
 
 /** Tarifa típica de una distribuidora: la de Ajustes, mapeada como lo hace el dock al cambiar de distribuidora. */

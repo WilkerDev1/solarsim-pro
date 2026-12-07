@@ -11,7 +11,7 @@ import { publicationFor } from './publication';
 
 export interface LiveLink { linkId: string; shareUrl: string; createdAt?: string; expiresAt?: string }
 export interface RevocationState extends LiveLink { status: 'revoking' | 'revoked' | 'failed'; error?: string }
-export type RevocationExecutor = (linkId: string) => Promise<{ success: boolean; error?: string }>;
+export type RevocationExecutor = (linkId: string) => Promise<{ success: boolean; error?: string; revoked?: boolean }>;
 
 const defaultExecutor: RevocationExecutor = (linkId) => ShareProposalService.revokeSharedLink(linkId);
 let executor: RevocationExecutor = defaultExecutor;
@@ -58,8 +58,9 @@ export function startRevocation(owner: string, proposalId: string, link: LiveLin
   const done = (async () => {
     try {
       const result = await executor(link.linkId);
-      if (assistantOwner() !== owner) Object.assign(state, { status: 'failed', error: 'El espacio o la sesión cambió durante la revocación.' });
-      else if (result.success) state.status = 'revoked';
+      // Lo que cuenta es lo que hizo el visor, también si entretanto cambió la sesión (el estado es de `owner`, nadie más lo lee).
+      if (result.success || result.revoked) state.status = 'revoked';
+      else if (assistantOwner() !== owner) Object.assign(state, { status: 'failed', error: 'El espacio o la sesión cambió durante la revocación.' });
       else Object.assign(state, { status: 'failed', error: result.error || 'El visor no confirmó la revocación.' });
     } catch (error) {
       Object.assign(state, { status: 'failed', error: networkErrorMessage(error, 'No se pudo revocar el enlace.') });

@@ -24,7 +24,15 @@ for (const text of [
 ]) for (const tool of [REVOKE, TRASH]) assert.equal(confirmsTool(text, tool), false, `«${text}» no confirma ${tool}`);
 assert.equal(confirmsTool('sí, bórrala', REVOKE), false, 'la propuesta no es el enlace');
 assert.equal(confirmsTool('sí, revócalo', TRASH), false, 'el enlace no es la propuesta');
-assert.equal(confirmsTool('sí, y ponle 1650', 'publish_proposal_link'), true, 'lo demás sigue igual');
+assert.equal(confirmsTool('sí, y ponle 1650', 'edit_proposal'), true, 'lo demás sigue igual');
+
+// Publicar sale de la empresa: también lista cerrada. Una lista de frenos siempre deja pasar alguno («sí, retira el enlace» publicaba).
+const PUBLISH = 'publish_proposal_link';
+for (const text of ['sí', 'dale', 'ok', 'sí, publícalo', 'Sí, publícala por favor', 'dale, compártelo', 'sí, genera el enlace', 'confirmo, publica la propuesta', 'sí, publícalo y pásame el enlace', 'sí, ¿cuándo vence?', 'sí, mándaselo al cliente'])
+  assert.equal(confirmsTool(text, PUBLISH), true, `«${text}» publica`);
+for (const text of ['sí, descártala', 'sí, retira el enlace', 'sí, ciérralo', 'sí, desactívalo', 'dale, tumba ese enlace', 'sí, deshazlo', 'sí, y ponle 1650', 'sí, la de Pedro', 'sí, mándala a la papelera', 'sí, ¿o no?', 'sí, hazme el pdf'])
+  assert.equal(confirmsTool(text, PUBLISH), false, `«${text}» no publica`);
+for (const text of ['sí, descártala', 'sí, retira el enlace', 'sí, deshazlo', 'dale, ignóralo']) assert.equal(confirmsTool(text, 'edit_proposal'), false, `«${text}» no aplica una edición`);
 
 // Pedir que se quite algo nunca publica: «sí, bótala» no es un sí a la publicación que espera.
 for (const text of ['sí, bótala', 'dale, mándala a la papelera', 'sí, revócalo', 'ok, bórrala', 'sí, elimina ese enlace']) assert.equal(confirmsTool(text, 'publish_proposal_link'), false, `«${text}» no publica`);
@@ -199,6 +207,18 @@ try {
     assert.match(JSON.stringify(llm.calls.at(-1)), /notConfirmed/, 'el modelo sabe que el «sí» no aplicó nada');
     setPublicationExecutor();
   }
+  // Solo la publicación espera, y se pide descartarla: no publica.
+  for (const text of ['sí, descártala', 'sí, retira el enlace', 'sí']) {
+    const id = await setup('EDITOR', 0);
+    let published = 0;
+    setPublicationExecutor(async () => { published++; return { success: true, shareUrl: SHARED_URL }; });
+    const session = newEvalSession(new ScriptedLlm([{ functionCalls: [{ id: 'p', name: PUBLISH, args: { proposalId: id } }] }, { text: 'Confirma.' }, { text: 'Listo.' }]));
+    await session.send('publícala');
+    await session.send(text);
+    await new Promise((r) => setTimeout(r, 5));
+    assert.equal(published, text === 'sí' ? 1 : 0, `«${text}»`);
+    setPublicationExecutor();
+  }
   // Otra propuesta abierta después de pedirlo: «sí, revócalo» ya no se refiere a la de antes. Pedirlo desde otra sí vale.
   for (const switched of [true, false]) {
     const id = await setup();
@@ -231,6 +251,49 @@ try {
     assert.equal(card().status, fails ? 'error' : 'applied');
     assert.equal(!!card().error?.message, fails);
     assert.equal(logged(), !fails, 'la actividad solo guarda lo que pasó');
+  }
+  // Confirmada por chat y aún en la red: el modelo no la recibe como hecha.
+  {
+    const id = await setup();
+    let release!: (r: Response) => void;
+    viewer(() => new Promise<Response>((r) => { release = r; }));
+    const llm = new ScriptedLlm([{ functionCalls: [{ id: 'r', name: REVOKE, args: { proposalId: id } }] }, { text: 'Confirma.' }, { text: 'Está en curso.' }]);
+    const session = newEvalSession(llm);
+    await session.send('revoca el enlace');
+    const actionId = pending()[0].id;
+    await session.send('sí');
+    const request = llm.calls.at(-1)!.request as { contents: { parts: { text?: string }[] }[] };
+    const { appContext } = JSON.parse(request.contents.at(-1)!.parts.at(-1)!.text!);
+    assert.deepEqual([appContext.confirmedByUser, appContext.confirmedInProgress?.length], [undefined, 1]);
+    assert.match(appContext.confirmedInProgressNote, /get_proposal_deliverables/);
+    // Aunque la cola se llene mientras tanto, la tarjeta sigue en curso y termina en el fallo, también cuando la acción ya salió de la cola.
+    const fill = (from: string) => { for (let i = 0; i < 60; i++) s().queueAgentAction({ id: `${from}${i}`, source: 'app-assistant', tool: 'edit_proposal', kind: 'draft', title: 'x', changes: [], plan: {} }); };
+    const card = () => turnChangeCards(session.getState().messages.find((m) => m.role === 'assistant') as never, { agentActivity: s().agentActivity, pendingAgentActions: s().pendingAgentActions, now: Date.now() })[0].input;
+    fill('a');
+    assert.equal(card().status, 'running');
+    await new Promise((r) => setTimeout(r, 5));
+    release(Response.json({ success: false, error: 'Servicio no disponible' }, { status: 503 }));
+    await awaitRevocation(assistantOwner(), id, 5000);
+    await new Promise((r) => setTimeout(r, 5));
+    fill('b');
+    assert.equal(s().pendingAgentActions.some((a) => a.id === actionId), false);
+    assert.deepEqual([card().status, card().error?.message], ['error', 'Servicio no disponible']);
+  }
+  // Cambiar de organización mientras el visor contesta: la actividad archivada también dice lo que pasó.
+  for (const fails of [true, false]) {
+    const id = await setup();
+    let release!: (r: Response) => void;
+    viewer(() => new Promise<Response>((r) => { release = r; }));
+    await call(REVOKE, { proposalId: id });
+    assert.equal(s().confirmAgentAction(pending()[0].id).success, true);
+    await new Promise((r) => setTimeout(r, 5));
+    const first = s().syncSettings.currentUser!;
+    s().setSyncSettings({ currentUser: { ...first, organizationId: 'otra-organizacion' } });
+    assert.equal(s().agentActivity.some((a) => a.tool === REVOKE), false, 'la otra organización no la ve');
+    release(fails ? Response.json({ success: false, error: 'Servicio no disponible' }, { status: 503 }) : ok());
+    await new Promise((r) => setTimeout(r, 20));
+    s().setSyncSettings({ currentUser: first });
+    assert.equal(s().agentActivity.some((a) => a.tool === REVOKE), !fails, fails ? 'falló: no consta' : 'el visor la revocó: consta');
   }
   // Papelera primero: la revocación ya preparada de esa propuesta se puede completar.
   {

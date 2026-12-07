@@ -46,7 +46,7 @@ export const ALWAYS_CONFIRM_TOOLS: ReadonlySet<string> = new Set(['suggest_equip
  */
 export const APP_ASSISTANT_ALWAYS_CONFIRM_TOOLS: ReadonlySet<string> = new Set(['move_proposal_to_trash']);
 const alwaysConfirms = (tool: string, source: AgentSource) => ALWAYS_CONFIRM_TOOLS.has(tool) || (source === 'app-assistant' && APP_ASSISTANT_ALWAYS_CONFIRM_TOOLS.has(tool));
-const PROJECT_SECTIONS = ['client', 'specs', 'rates', 'financials', 'monthlyConsumption', 'customization'] as const;
+const PROJECT_SECTIONS = ['client', 'specs', 'rates', 'financials', 'monthlyConsumption', 'consumptionEstimate', 'customization'] as const;
 const store = () => useSimulationStore.getState();
 /** Queued plans carry no card of their own: expose the pending changes so MCP Apps hosts (and the app) can render them. */
 const pendingCard = (actionId: string, title: string, changes: AgentChange[]): AgentCard => ({
