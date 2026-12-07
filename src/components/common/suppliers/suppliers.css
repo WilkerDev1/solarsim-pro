@@ -739,7 +739,7 @@
   }
 }
 /* Shell móvil (web con menos de 1024 px; nunca Electron): botones e iconos de proveedores y ofertas de 44 px. */
-html[data-mobile-shell] .supplier-button { min-height: 44px; }
+html[data-mobile-shell] .supplier-button { min-height: var(--ms-control-h); }
 html[data-mobile-shell] .supplier-icon { min-width: 44px; height: 44px; }
 html[data-mobile-shell] .supplier-heading-actions { display: grid; grid-template-columns: 1fr; gap: 8px; width: 100%; }
 html[data-mobile-shell] .supplier-heading-actions > .supplier-button { width: 100%; }

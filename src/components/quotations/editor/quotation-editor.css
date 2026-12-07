@@ -1886,10 +1886,10 @@
    escritorio). Objetivos táctiles de 44 px, campos a 16 px (sin zoom de iOS), márgenes de 12 px, sin bajadas
    decorativas y el final del formulario alcanzable sobre el área segura y el teclado (`--kb-inset`). */
 [data-shell='mobile'] .quotation-editor .qe-btn {
-  min-height: 44px;
+  min-height: var(--ms-control-h);
 }
 [data-shell='mobile'] .quotation-editor .qe-btn-sm {
-  min-height: 44px;
+  min-height: var(--ms-control-h);
   padding: 8px 12px;
   font-size: 13.5px;
 }
@@ -1898,7 +1898,7 @@
   height: 44px;
 }
 [data-shell='mobile'] .quotation-editor .qe-back {
-  min-height: 44px;
+  min-height: var(--ms-control-h);
   padding: 6px 10px 6px 8px;
   color: var(--qe-text);
   font-size: 14px;
@@ -1906,19 +1906,19 @@
 [data-shell='mobile'] .quotation-editor .qe-link-btn,
 [data-shell='mobile'] .quotation-editor .qe-card-head .qe-link,
 [data-shell='mobile'] .quotation-editor .qe-mail-reset {
-  min-height: 44px;
+  min-height: var(--ms-control-h);
   display: inline-flex;
   align-items: center;
 }
 [data-shell='mobile'] .quotation-editor .qe-field :is(input:not([type="checkbox"]), select, textarea) {
-  min-height: 44px;
+  min-height: var(--ms-field-h);
   font-size: 16px;
 }
 [data-shell='mobile'] .quotation-editor .qe-field .qe-input-affix > input {
   min-height: 0;
 }
 [data-shell='mobile'] .quotation-editor .qe-input-affix {
-  min-height: 44px;
+  min-height: var(--ms-field-h);
 }
 [data-shell='mobile'] .quotation-editor .qe-field > label,
 [data-shell='mobile'] .quotation-editor .qe-label-row > label {
@@ -1990,7 +1990,7 @@
 [data-shell='mobile'] .quotation-editor .qe-pane-switch button {
   flex: 1 1 0;
   justify-content: center;
-  min-height: 44px;
+  min-height: var(--ms-control-h);
   font-size: 14px;
 }
 [data-shell='mobile'] .quotation-editor .qe-form {
@@ -2012,7 +2012,7 @@
 }
 [data-shell='mobile'] .quotation-editor .qe-tabs button {
   flex: 1 0 auto;
-  min-height: 44px;
+  min-height: var(--ms-control-h);
   padding: 4px 12px;
   font-size: 14px;
 }
@@ -2085,7 +2085,7 @@
 [data-shell='mobile'] .quotation-editor .qe-line-nosum {
   grid-column: 2 / 4;
   grid-row: 2;
-  min-height: 44px;
+  min-height: var(--ms-control-h);
   display: flex;
   align-items: center;
   font-size: 13px;
@@ -2111,8 +2111,8 @@
 [data-shell='mobile'] .quotation-editor .qe-line-more {
   grid-column: 4;
   grid-row: 2;
-  width: 44px;
-  height: 44px;
+  width: var(--ms-control-h);
+  height: var(--ms-control-h);
 }
 [data-shell='mobile'] .quotation-editor .qe-line-extra {
   gap: 8px 12px;
@@ -2175,7 +2175,7 @@
   grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr));
 }
 [data-shell='mobile'] .quotation-editor .qe-add-btn {
-  min-height: 44px;
+  min-height: var(--ms-control-h);
   justify-content: center;
   font-size: 13.5px;
 }

@@ -12,7 +12,7 @@ assert.match(header, /useShellMode\(\) === 'mobile'/);
 assert.match(header, /mobile \? <NotificationDropdown controlled=\{\{ open: noticesOpen, onClose: \(\) => setNoticesOpen\(false\) \}\} \/> : <NotificationDropdown \/>/, 'móvil: la campana sale de la barra; escritorio sin cambios');
 assert.match(header, /\{mobile && \(\s*<button[\s\S]{0,200}setNoticesOpen\(true\)[\s\S]{0,900}Avisos del equipo/, 'los avisos se abren desde el menú ⋯');
 for (const tab of ['Resumen', 'Simulador', 'Documento']) assert.ok(header.includes(tab), tab);
-assert.match(header, /min-h-\[44px\]/, 'pestañas de 44 px');
+assert.match(header, /min-h-\[30px\][^']*mobile-hit/, 'pestañas compactas con área táctil ampliada');
 
 const notices = read('../components/common/NotificationDropdown.tsx');
 assert.match(notices, /w-\[calc\(100vw-16px\)\]/, 'avisos a ancho seguro: nunca se salen por la izquierda a 320/360 px');

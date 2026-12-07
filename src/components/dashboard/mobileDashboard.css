@@ -2,11 +2,23 @@
    Lo que va en un portal (`document.body`) queda fuera de `[data-shell]`: esas hojas solo se montan en móvil y usan
    clases propias; los tokens `--ms-*` resuelven igual porque `html` lleva `.dark`. */
 
-/* Barra de Inicio: buscador, decisión, filtros, carpeta y nueva simulación a 44 px. */
-[data-shell='mobile'] .dashboard-toolbar { gap: 8px; }
-[data-shell='mobile'] .dashboard-toolbar :is(button, select, input) { min-height: 44px; }
+/* Barra de Inicio: título y «Nueva simulación» en una fila; buscador; decisión, filtros y carpeta en otra. */
+[data-shell='mobile'] .dashboard-mobile { padding: 10px 14px 16px; }
+[data-shell='mobile'] .dashboard-mobile > div { gap: 12px; }
+[data-shell='mobile'] .dashboard-mobile > div > * { margin-top: 0; }
+[data-shell='mobile'] .dashboard-mobile h1 { font-size: 19px; line-height: 36px; }
+[data-shell='mobile'] .dashboard-mobile div:has(> .dashboard-toolbar) { flex-flow: row wrap; align-items: center; gap: 8px; }
+[data-shell='mobile'] .dashboard-mobile div:has(> .dashboard-toolbar) > div:first-child { flex: 1 1 auto; }
+/* La barra se funde con la fila del título: «Nueva simulación» sube junto a él y, si no cabe (zoom al 200 %), baja sola. */
+[data-shell='mobile'] .dashboard-toolbar { display: contents; }
+[data-shell='mobile'] .dashboard-toolbar > * { order: 2; }
+[data-shell='mobile'] .dashboard-toolbar > button:last-child { order: 1; }
+[data-shell='mobile'] .dashboard-toolbar :is(button, select, input) { min-height: var(--ms-control-h); }
 [data-shell='mobile'] .dashboard-toolbar input { font-size: 16px; }
-[data-shell='mobile'] .dashboard-toolbar > button:last-child { flex: 1 1 100%; justify-content: center; }
+[data-shell='mobile'] .dashboard-toolbar :is(select, input) { min-height: var(--ms-field-h); padding-block: 0; }
+[data-shell='mobile'] .dashboard-toolbar button { padding: 0 12px; }
+[data-shell='mobile'] .dashboard-toolbar > :nth-child(2) { flex: 1 1 120px; min-width: 0; }
+[data-shell='mobile'] .dashboard-toolbar > button:not(:last-child) > svg { display: none; }
 
 /* Filtros: hoja inferior a todo el ancho (nunca un popover `w-80` anclado fuera de pantalla). */
 .dashboard-filters-backdrop { position: fixed; inset: 0; z-index: 54; background: var(--ms-scrim); }
@@ -21,23 +33,32 @@
   border-radius: 24px 24px 0 0;
   padding: 8px 16px max(16px, env(safe-area-inset-bottom));
 }
-[data-shell='mobile'] .dashboard-filters-sheet :is(button, select) { min-height: 44px; font-size: 14px; }
+[data-shell='mobile'] .dashboard-filters-sheet :is(button, select) { min-height: var(--ms-control-h); font-size: 14px; }
+[data-shell='mobile'] .dashboard-filters-sheet select { font-size: 16px; }
 [data-shell='mobile'] .dashboard-filters-sheet label { font-size: 12px; }
 
 /* Tarjetas: acción «Abrir propuesta» y chip del grupo con objetivo táctil de 44 px. */
-[data-shell='mobile'] .dashboard-mobile article button.flex.min-h-8 { min-height: 44px; }
-[data-shell='mobile'] button.proposal-group-trigger { min-height: 44px; padding: 0 8px; margin-inline-start: -8px; font-size: 13px; cursor: pointer; }
-html[data-mobile-shell] .proposal-group-context button { min-height: 44px; }
+[data-shell='mobile'] .dashboard-mobile article button.flex.min-h-8 { min-height: var(--ms-control-h); }
+[data-shell='mobile'] button.proposal-group-trigger { min-height: var(--ms-control-h); padding: 0 8px; margin-inline-start: -8px; font-size: 13px; cursor: pointer; }
+html[data-mobile-shell] .proposal-group-context button { min-height: var(--ms-control-h); }
 [data-shell='mobile'] .proposal-group-dialog { width: calc(100vw - 16px); max-width: none; max-height: 85dvh; padding: 16px; }
-[data-shell='mobile'] .proposal-group-dialog header button { width: 44px; height: 44px; display: grid; place-items: center; }
-[data-shell='mobile'] .proposal-group-dialog :is(select, footer button) { min-height: 44px; font-size: 16px; }
+[data-shell='mobile'] .proposal-group-dialog header button { width: var(--ms-control-h); height: var(--ms-control-h); display: grid; place-items: center; }
+[data-shell='mobile'] .proposal-group-dialog :is(select, footer button) { min-height: var(--ms-control-h); font-size: 16px; }
 [data-shell='mobile'] .proposal-group-dialog .proposal-color-options button { width: 44px; height: 44px; }
 
+/* Tarjeta: menos relleno y separaciones; el código y el menú ⋯ comparten fila sin abrirla. */
+[data-shell='mobile'] .dashboard-mobile article { padding: 10px 14px 12px; }
+[data-shell='mobile'] .dashboard-mobile article > .mb-3 { margin-bottom: 0; }
+[data-shell='mobile'] .dashboard-mobile article > .mt-4 { margin-top: 10px; }
+[data-shell='mobile'] .dashboard-mobile article select { width: 100%; max-width: none; }
+[data-shell='mobile'] .dashboard-mobile article > dl { margin: 10px 0; padding: 10px 0; row-gap: 8px; }
+[data-shell='mobile'] .dashboard-mobile article > dl dd { margin-top: 2px; }
+
 /* Lista apilada: el estado comercial a todo el ancho de la fila. */
-[data-shell='mobile'] .mobile-proposal-list :is(select, button[aria-haspopup='listbox']) { min-height: 44px; width: 100%; }
+[data-shell='mobile'] .mobile-proposal-list :is(select, button[aria-haspopup='listbox']) { min-height: var(--ms-field-h); width: 100%; }
 
 /* Carpetas (y su resumen): botones de 44 px. */
-[data-shell='mobile'] .dashboard-mobile section[aria-label='Carpetas de propuestas'] button { min-height: 44px; min-width: 44px; }
+[data-shell='mobile'] .dashboard-mobile section[aria-label='Carpetas de propuestas'] button { min-height: var(--ms-control-h); min-width: var(--ms-control-h); }
 
 /* Hoja de carpetas y filtros (`MobileTreePanel`): pantalla completa con cierre y un solo desplazamiento. */
 [data-shell='mobile'] .mobile-tree-body.mobile-tree-sheet {
@@ -53,14 +74,14 @@ html[data-mobile-shell] .proposal-group-context button { min-height: 44px; }
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
 [data-shell='mobile'] .mobile-tree-body.mobile-tree-sheet[hidden] { display: none; }
-.mobile-tree-sheet-head { flex: none; display: flex; align-items: center; justify-content: space-between; min-height: var(--mobile-topbar-h, 56px); padding: 0 6px 0 16px; border-bottom: 1px solid var(--ms-border); }
-.mobile-tree-sheet-head h2 { font-size: 17px; font-weight: 650; letter-spacing: -0.01em; }
+.mobile-tree-sheet-head { flex: none; display: flex; align-items: center; justify-content: space-between; min-height: var(--mobile-topbar-h); padding: 0 6px 0 16px; border-bottom: 1px solid var(--ms-border); }
+.mobile-tree-sheet-head h2 { font-size: 16px; font-weight: 650; letter-spacing: -0.01em; }
 .mobile-tree-sheet-body { flex: 1; min-height: 0; display: flex; }
 .mobile-tree-sheet-body > aside { width: 100% !important; height: 100%; border-right: 0; box-shadow: none; }
 .mobile-tree-sheet-body > aside > .cursor-col-resize { display: none; }
 /* Sin listas con scroll propio dentro del árbol: un único desplazamiento. */
 .mobile-tree-sheet-body .custom-scrollbar { max-height: none; overflow: visible; }
-.mobile-tree-sheet-body > aside :is(button, [role='button']) { min-height: 44px; }
+.mobile-tree-sheet-body > aside :is(button, [role='button']) { min-height: 40px; }
 
 /* Hojas modales en portal (mover a carpeta): clases exclusivas bajo `html[data-mobile-shell]` para no colisionar con `.mobile-sheet` común. */
 html[data-mobile-shell] .mobile-picker-sheet { position: fixed; inset: 0; z-index: 75; display: flex; align-items: flex-end; color: var(--ms-text); }
@@ -76,14 +97,14 @@ html[data-mobile-shell] .mobile-picker-sheet-panel {
   border-radius: 22px 22px 0 0;
   box-shadow: var(--ms-shadow);
 }
-html[data-mobile-shell] .mobile-picker-sheet-head { flex: none; display: flex; align-items: center; justify-content: space-between; min-height: 56px; padding: 0 6px 0 16px; border-bottom: 1px solid var(--ms-border); }
+html[data-mobile-shell] .mobile-picker-sheet-head { flex: none; display: flex; align-items: center; justify-content: space-between; min-height: var(--mobile-topbar-h); padding: 0 6px 0 16px; border-bottom: 1px solid var(--ms-border); }
 html[data-mobile-shell] .mobile-picker-sheet-head h2 { font-size: 17px; font-weight: 650; }
 html[data-mobile-shell] .mobile-picker-sheet-close { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 999px; color: var(--ms-text); cursor: pointer; }
 html[data-mobile-shell] .mobile-picker-sheet-close:active { background: var(--ms-raised); }
 html[data-mobile-shell] .mobile-picker-sheet-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; list-style: none; margin: 0; padding: 8px; }
-html[data-mobile-shell] .mobile-picker-sheet-option { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; padding: 6px 12px; border-radius: 12px; font-size: 16px; text-align: left; color: var(--ms-text); cursor: pointer; }
+html[data-mobile-shell] .mobile-picker-sheet-option { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 4px 12px; border-radius: 10px; font-size: 15px; text-align: left; color: var(--ms-text); cursor: pointer; }
 html[data-mobile-shell] .mobile-picker-sheet-option > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 html[data-mobile-shell] .mobile-picker-sheet-option:active { background: var(--ms-raised); }
 html[data-mobile-shell] .mobile-picker-sheet-option[aria-current='true'] { background: var(--ms-raised); font-weight: 600; }
 html[data-mobile-shell] .mobile-picker-sheet-check { flex: none; color: var(--ms-accent); }
-[data-shell='mobile'] .dashboard-mobile .proposal-decision select { min-height: 44px; font-size: 16px; }
+[data-shell='mobile'] .dashboard-mobile .proposal-decision select { min-height: var(--ms-field-h); font-size: 16px; }

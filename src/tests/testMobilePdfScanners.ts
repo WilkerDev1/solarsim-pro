@@ -33,7 +33,7 @@ assert.match(pdfCss, /\.pdf-sheet-modal-panel \{[^}]*max-height: 85dvh;/);
 assert.match(pdfCss, /\.pdf-sheet-modal-close \{[^}]*width: 44px; height: 44px;/);
 assert.match(pdfCss, /\.pdf-sheet-modal-scroll \{[^}]*overflow-y: auto;/, 'un solo desplazamiento interno');
 assert.match(pdfCss, /\.pdf-sheet-modal-actions \{[^}]*padding: 10px 16px calc\(10px \+ env\(safe-area-inset-bottom\)\);/);
-assert.match(pdfCss, /\.pdf-sheet-action \{[^}]*min-height: 52px;/);
+assert.match(pdfCss, /\.pdf-sheet-action \{[^}]*min-height: 44px;/);
 for (const rule of pdfCss.replace(/\/\*[\s\S]*?\*\//g, '').split('}').map((r) => r.trim()).filter((r) => r.includes('{'))) {
   assert.ok(/^(\[data-shell='mobile'\]|@|from\b|to\b)/.test(rule), `regla solo móvil: ${rule.slice(0, 60)}`);
 }
@@ -53,7 +53,7 @@ assert.equal((view.match(/\$\{mobile \? 'w-full' : 'w-\[850px\]'\}/g) ?? []).len
 assert.ok(!/className="w-\[850px\]/.test(view), 'ningún aviso fijo a 850 px');
 assert.match(toolbar, /\$\{mobile \? 'w-full' : 'w-\[850px\]'\}/, 'aviso de solo lectura a todo el ancho');
 
-// 3. Reordenar sin arrastre: ↑ / ↓ de 44 px en secciones y anexos; «Añadir PDF» sin «Arrastra…».
+// 3. Reordenar sin arrastre: ↑ / ↓ de 40 px en secciones y anexos; «Añadir PDF» sin «Arrastra…».
 for (const [name, source] of [['PDFSectionToggles', toggles], ['AnnexCard', annex]] as const) {
   assert.match(source, /useShellMode\(\) === 'mobile'/, name);
   assert.match(source, /className="pdf-touch-move"[\s\S]{0,200}aria-label=\{`Subir /, `${name}: subir`);
@@ -66,15 +66,15 @@ assert.match(annex, /const dragProps[^=]*= mobile \? \{\} : \{\s*draggable: true
 assert.match(annex, /\{!mobile && <div\s+className="p-1 cursor-grab/, 'sin manecilla en móvil');
 assert.match(attachments, /total=\{attachedPdfs\.length\}/);
 assert.match(attachments, /\{mobile \? \(\s*<button[\s\S]{0,300}className="pdf-touch-add"[\s\S]{0,200}'Añadir PDF'/);
-assert.match(pdfCss, /\.pdf-touch-move,\s*\[data-shell='mobile'\] \.pdf-touch-icon \{[^}]*width: 44px;\s*height: 44px;/);
-assert.match(pdfCss, /\.pdf-touch-add \{[^}]*min-height: 44px;/);
+assert.match(pdfCss, /\.pdf-touch-move,\s*\[data-shell='mobile'\] \.pdf-touch-icon \{[^}]*width: 40px;\s*height: 40px;/);
+assert.match(pdfCss, /\.pdf-touch-add \{[^}]*min-height: var\(--ms-control-h\);/);
 
-// 4. Barra del editor: una fila desplazable con controles de 44 px y sin «Haz clic en un texto…».
+// 4. Barra del editor: una fila desplazable con controles de 40 × 36 px y sin «Haz clic en un texto…».
 assert.match(toolbar, /const button = mobile \? 'pdf-editor-tool'/);
 assert.match(toolbar, /'pdf-editor-toolbar-mobile sticky/);
 assert.match(toolbar, /\{mobile \? \(\s*resolved\?\.isCustomized/, 'en móvil no se pinta la ayuda «Haz clic…»');
 assert.match(pdfCss, /\.pdf-mobile > main > \.pdf-editor-toolbar-mobile\.sticky \{[^}]*flex-wrap: nowrap;\s*overflow-x: auto;/);
-assert.match(pdfCss, /\.pdf-editor-tool \{[^}]*min-width: 44px;\s*height: 44px;/);
+assert.match(pdfCss, /\.pdf-editor-tool \{[^}]*min-width: 40px;\s*height: var\(--ms-control-h\);/);
 
 // 5. Escáneres: hojas a 100dvh, cabecera limpia (sin subtítulo ni modelo de IA), un solo scroll y pie fijo.
 for (const [name, source] of [['ficha técnica', datasheet], ['lista de precios', priceScanner + priceSheetChrome]] as const) {
@@ -97,7 +97,7 @@ assert.match(uploadStep, /\{!mobile && <div className="flex justify-end pt-2">/,
 
 assert.match(offersCss, /html\[data-mobile-shell\] \.scanner-sheet \{[^}]*height: 100dvh;\s*max-height: 100dvh;/);
 assert.match(offersCss, /html\[data-mobile-shell\] \.scanner-sheet-foot \{[^}]*padding: 10px 16px calc\(10px \+ env\(safe-area-inset-bottom\)\);/);
-assert.match(offersCss, /\.scanner-sheet-foot \.scanner-sheet-primary \{ order: -1; width: 100%; min-height: 44px;/, 'principal primero y a todo el ancho');
+assert.match(offersCss, /\.scanner-sheet-foot \.scanner-sheet-primary \{ order: -1; width: 100%; min-height: var\(--ms-control-h\);/, 'principal primero y a todo el ancho');
 assert.match(offersCss, /html\[data-mobile-shell\] \.scanner-sheet-check \{[^}]*width: 44px;\s*height: 44px;/);
 assert.match(offersCss, /html\[data-mobile-shell\] \.equipment-offers \{[^}]*height: 100dvh;/, 'precios del equipo a pantalla completa');
 assert.match(offersCss, /html\[data-mobile-shell\] \.offers-footer \{ padding: 10px 16px calc\(10px \+ env\(safe-area-inset-bottom\)\);/);

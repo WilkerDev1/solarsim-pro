@@ -100,13 +100,13 @@ export const TrashProjectCard: React.FC<TrashProjectCardProps> = ({ project }) =
         </div>
 
         {/* Acciones de Papelera */}
-        <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center gap-1.5 [[data-shell=mobile]_&]:gap-2" onClick={(e) => e.stopPropagation()}>
           {/* Botón Restaurar */}
           <button
             type="button"
             onClick={handleRestore}
             aria-label="Restaurar proyecto"
-            className="p-2 [[data-shell=mobile]_&]:grid [[data-shell=mobile]_&]:h-11 [[data-shell=mobile]_&]:w-11 [[data-shell=mobile]_&]:place-items-center rounded-xl text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/50 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 transition-all cursor-pointer shadow-2xs group/restore"
+            className="mobile-hit p-2 [[data-shell=mobile]_&]:grid [[data-shell=mobile]_&]:h-9 [[data-shell=mobile]_&]:w-9 [[data-shell=mobile]_&]:place-items-center rounded-xl text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/50 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 transition-all cursor-pointer shadow-2xs group/restore"
             title="Restaurar Proyecto"
           >
             <RotateCcw className="w-4 h-4 group-hover/restore:-rotate-45 transition-transform" />
@@ -117,7 +117,7 @@ export const TrashProjectCard: React.FC<TrashProjectCardProps> = ({ project }) =
             type="button"
             onClick={handleHardDelete}
             aria-label="Eliminar definitivamente"
-            className="p-2 [[data-shell=mobile]_&]:grid [[data-shell=mobile]_&]:h-11 [[data-shell=mobile]_&]:w-11 [[data-shell=mobile]_&]:place-items-center rounded-xl text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/50 hover:bg-rose-100 dark:hover:bg-rose-900/60 transition-all cursor-pointer shadow-2xs group/del"
+            className="mobile-hit p-2 [[data-shell=mobile]_&]:grid [[data-shell=mobile]_&]:h-9 [[data-shell=mobile]_&]:w-9 [[data-shell=mobile]_&]:place-items-center rounded-xl text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/50 hover:bg-rose-100 dark:hover:bg-rose-900/60 transition-all cursor-pointer shadow-2xs group/del"
             title="Eliminar Definitivamente"
           >
             <Trash2 className="w-4 h-4 group-hover/del:scale-110 transition-transform" />

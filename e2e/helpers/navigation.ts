@@ -25,7 +25,9 @@ export async function openProposal(page: Page, name: string): Promise<void> {
 /** Abre la conversación: escritorio, el panel flotante/acoplado; móvil, la superficie «Chat». */
 export async function openAssistantPanel(page: Page): Promise<void> {
   if (await isMobileShell(page)) {
-    await page.getByRole('button', { name: /^Chat con el asistente/ }).click();
+    // En el chat no hay botón «Chat»: ya se está en él.
+    const chat = page.getByRole('button', { name: /^Chat con el asistente/ });
+    if ((await page.locator('.mobile-topbar').getAttribute('data-surface')) !== 'chat') await chat.click();
   } else {
     const fab = page.getByRole('button', { name: /^Abrir asistente de IA/ });
     if (await fab.isVisible().catch(() => false)) await fab.click();

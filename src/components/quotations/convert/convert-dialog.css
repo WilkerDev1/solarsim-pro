@@ -349,7 +349,7 @@
   overscroll-behavior: contain;
 }
 [data-shell='mobile'] .qconv-search {
-  height: 44px;
+  height: var(--ms-field-h);
 }
 [data-shell='mobile'] .qconv-search input {
   font-size: 16px;
@@ -375,7 +375,7 @@
   margin-top: 0;
 }
 [data-shell='mobile'] .qconv-notes summary {
-  min-height: 44px;
+  min-height: var(--ms-control-h);
 }
 [data-shell='mobile'] .qconv-foot {
   flex-direction: column;
@@ -388,5 +388,5 @@
 }
 [data-shell='mobile'] .qconv-actions > .qconv-btn {
   flex: 1 1 0;
-  height: 44px;
+  height: var(--ms-control-h);
 }
