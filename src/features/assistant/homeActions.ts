@@ -1,6 +1,6 @@
 /**
- * Accesos de la portada del asistente y de la navegación móvil. Puro: una sola lista de destinos (vistas) y de acciones
- * rápidas, con su motivo cuando no están disponibles; `AssistantHome` y `MobileNavDrawer` la pintan y `performHomeAction` la
+ * Accesos de la portada del asistente y de la navegación móvil. Puro: una sola lista de destinos (vistas, en el cajón) y de
+ * acciones rápidas (en la portada), con su motivo cuando no están disponibles; `AssistantHome` y `MobileNavDrawer` la pintan y `performHomeAction` la
  * ejecuta contra el store que recibe. Abrir una vista pasa la superficie móvil a `view` sin tocar la propuesta activa ni la
  * conversación; lo que abre un modal (catálogo, ajustes, lectores de IA, nueva propuesta) deja la superficie como está.
  */
@@ -27,6 +27,8 @@ export interface HomeAction {
   label: string;
   /** Título corto de la tarjeta de acción rápida (sin él, `label`). */
   title?: string;
+  /** Texto de la píldora en la portada móvil (sin él, `title`); el nombre completo va en `aria-label`. */
+  short?: string;
   icon: HomeIcon;
   target: HomeTarget;
   /** Motivo por el que no se puede usar ahora; con él, la acción se muestra deshabilitada y lo dice. */
@@ -72,8 +74,8 @@ export function homeQuickActions(context: HomeContext): HomeAction[] {
     { id: 'new-proposal', label: 'Nueva propuesta', icon: 'new', target: { kind: 'modal', modal: 'new-proposal' } },
     { id: 'scan-datasheet', label: 'Escanear ficha técnica', title: 'Escanear ficha', icon: 'datasheet', target: { kind: 'modal', modal: 'datasheet' } },
     { id: 'scan-price-list', label: 'Escanear lista de precios', title: 'Escanear precios', icon: 'prices', target: { kind: 'modal', modal: 'price-list' } },
-    { id: 'proposal-pdf', label: 'PDF de la propuesta', icon: 'pdf', target: { kind: 'view', view: 'pdf-preview' }, ...proposalOutput },
-    { id: 'proposal-link', label: 'Enlace de la propuesta', icon: 'link', target: { kind: 'modal', modal: 'share' }, ...proposalOutput },
+    { id: 'proposal-pdf', label: 'PDF de la propuesta', short: 'PDF', icon: 'pdf', target: { kind: 'view', view: 'pdf-preview' }, ...proposalOutput },
+    { id: 'proposal-link', label: 'Enlace de la propuesta', short: 'Enlace', icon: 'link', target: { kind: 'modal', modal: 'share' }, ...proposalOutput },
   ];
 }
 
@@ -144,23 +146,16 @@ export function homeProposalStatus(project: ProjectSimulation): HomeProposalStat
 export interface HomeModel {
   greeting: string;
   proposal: HomeProposalStatus | null;
-  views: HomeAction[];
   quick: HomeAction[];
-  /** Por qué hay destinos deshabilitados, o vacío. */
-  gateNote: string;
 }
 
 export function homeModel(state: HomeState & { currentUser?: { name?: string; organizationName?: string } | null }, quotations: boolean): HomeModel {
   const context = homeContextFor(state, quotations);
   const active = activeProposal(state);
-  const views = homeViewActions(context);
-  const gated = views.filter((action) => action.disabledReason).map((action) => action.label);
   const firstName = state.currentUser?.name?.trim().split(/\s+/)[0] ?? '';
   return {
     greeting: firstName ? `Hola, ${firstName}` : 'Hola',
     proposal: active ? homeProposalStatus(active) : null,
-    views,
     quick: homeQuickActions(context),
-    gateNote: gated.length ? `${gated.join(' y ')}: abre una propuesta para usarlos.` : '',
   };
 }

@@ -74,6 +74,26 @@ export async function expectTouchTarget(locator: Locator, min = 44): Promise<voi
   expect(box!.height, 'alto táctil').toBeGreaterThanOrEqual(min);
 }
 
+/**
+ * Área táctil EFECTIVA: lo que de verdad responde al dedo alrededor del centro del control, incluido el pseudo-elemento que
+ * la amplía y descontando lo que tape un vecino. El dibujo puede medir menos (32–36 px).
+ */
+export async function expectHitArea(locator: Locator, min = 44): Promise<void> {
+  await expect(locator).toBeVisible();
+  const area = await locator.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    const [cx, cy] = [r.left + r.width / 2, r.top + r.height / 2];
+    const reach = (dx: number, dy: number) => {
+      let n = 0;
+      while (n < 400) { const hit = document.elementFromPoint(cx + dx * (n + 0.5), cy + dy * (n + 0.5)); if (!hit || !el.contains(hit)) break; n += 0.5; }
+      return n;
+    };
+    return { width: reach(-1, 0) + reach(1, 0), height: reach(0, -1) + reach(0, 1), name: el.getAttribute('aria-label') || el.textContent };
+  });
+  expect(area.width, `${area.name}: ancho táctil`).toBeGreaterThanOrEqual(min - 1);
+  expect(area.height, `${area.name}: alto táctil`).toBeGreaterThanOrEqual(min - 1);
+}
+
 /** Ninguna petición salió hacia producción ni hacia Internet sin simular. */
 export function expectSyntheticNetworkOnly(backend: MockBackend): void {
   expect(backend.production, backend.networkReport()).toEqual([]);

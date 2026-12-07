@@ -1,15 +1,17 @@
 /* ── Agente móvil a pantalla completa (shell web con menos de 1024 px) ────────────────────────────────────────────────────
    Solo presentación: el MISMO panel del asistente (no se remonta al cruzar el umbral) ocupa la pantalla bajo la barra
    superior; con la superficie `view` queda oculto y montado. Tokens, componentes y estados son los de todas las superficies
-   (`chat.css`, `agentPanels.css`, `components/aiStateAnimations.css`); aquí solo cambian el marco, la tipografía (16 px:
-   iOS no amplía la página al enfocar) y los objetivos táctiles (≥ 44 × 44 px). El compositor va anclado abajo y sube con
-   el teclado virtual (`--kb-inset`). Sin colores: todo sale de los tokens `--chat-*`. */
+   (`chat.css`, `agentPanels.css`, `components/aiStateAnimations.css`); aquí cambian el marco, la densidad y las áreas
+   táctiles: dibujos de 32–36 px con un `::after` que amplía el área a 44 px donde no pisa a un vecino. El campo del
+   compositor se queda en 16 px (iOS amplía la página al enfocar uno menor). El compositor va anclado abajo y sube con el
+   teclado virtual (`--kb-inset`). Sin colores: todo sale de los tokens `--chat-*`. */
 [data-shell='mobile'] .assistant-widget.assistant-widget-fullscreen[hidden] { display: none; }
 [data-shell='mobile'] .assistant-widget.assistant-widget-fullscreen {
   position: fixed;
-  /* Bajo el cuerpo de la barra superior (56 px); su área segura la deja libre el relleno del panel. */
-  inset: var(--mobile-topbar-h) 0 0 0;
-  z-index: 45;
+  /* Bajo la barra superior y su área segura. Misma capa que ella (46) y después en el documento: la cabecera del panel sube
+     a su fila. */
+  inset: calc(var(--mobile-topbar-h) + env(safe-area-inset-top)) 0 0 0;
+  z-index: 46;
   display: flex;
   background: var(--chat-bg);
 }
@@ -23,69 +25,138 @@
   box-shadow: none;
   background: var(--chat-bg);
   color: var(--chat-text);
-  padding-top: env(safe-area-inset-top);
+  /* Sin recorte: la cabecera sale por arriba, a la fila de la barra superior. Nada más desborda (el registro desplaza lo suyo). */
+  overflow: visible;
   padding-bottom: max(env(safe-area-inset-bottom), var(--kb-inset, 0px));
   padding-left: env(safe-area-inset-left);
   padding-right: env(safe-area-inset-right);
 }
-[data-shell='mobile'] .assistant-fullscreen .assistant-widget-header { min-height: 48px; padding: 2px 8px 2px 18px; gap: 2px; border-bottom: 0; }
-[data-shell='mobile'] .assistant-fullscreen .assistant-widget-header h2 { font-size: 15px; }
-/* La propuesta abierta ya va en la barra superior. */
-[data-shell='mobile'] .assistant-fullscreen .assistant-widget-header small { display: none; }
-[data-shell='mobile'] .assistant-fullscreen .assistant-icon { width: 44px; height: 44px; color: var(--chat-text); }
-[data-shell='mobile'] .assistant-fullscreen .assistant-menu-list button { min-height: 44px; }
-[data-shell='mobile'] .assistant-fullscreen .assistant-widget-log { padding: 8px 16px 24px; overscroll-behavior: contain; }
+/* Una sola cabecera: la del panel se queda en «Nueva conversación» y «Más opciones», dentro de la fila de la barra superior
+   (`.mobile-topbar[data-surface='chat']` les reserva el sitio). El título sigue para lectores de pantalla. */
+[data-shell='mobile'] .assistant-fullscreen .assistant-widget-header {
+  position: absolute;
+  top: calc(-1 * var(--mobile-topbar-h));
+  right: max(8px, env(safe-area-inset-right));
+  z-index: 5;
+  gap: 8px;
+  height: var(--mobile-topbar-h);
+  min-height: 0;
+  padding: 0;
+  border-bottom: 0;
+}
+[data-shell='mobile'] .assistant-fullscreen .assistant-widget-header h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+[data-shell='mobile'] .assistant-fullscreen .assistant-widget-header .assistant-menu { order: 2; }
+[data-shell='mobile'] .assistant-fullscreen .assistant-icon { position: relative; width: 36px; height: 36px; color: var(--chat-text); }
+[data-shell='mobile'] .assistant-fullscreen .assistant-icon::after { content: ''; position: absolute; inset: -4px; }
+[data-shell='mobile'] .assistant-fullscreen .assistant-menu-list { top: calc(100% - 4px); right: 0; width: min(290px, calc(100vw - 16px)); min-width: 0; max-width: none; max-height: calc(100dvh - var(--mobile-topbar-h) - 24px); overflow-y: auto; }
+[data-shell='mobile'] .assistant-fullscreen .assistant-menu-list button { align-items: center; min-height: 40px; font-size: 14px; }
+[data-shell='mobile'] .assistant-fullscreen .assistant-menu-list button svg { margin-top: 0; }
+[data-shell='mobile'] .assistant-fullscreen .assistant-menu-list small { white-space: normal; }
+[data-shell='mobile'] .assistant-fullscreen .assistant-menu-note { font-size: 12.5px; line-height: 1.45; }
+[data-shell='mobile'] .assistant-fullscreen .assistant-widget-log { padding: 8px 16px 16px; overscroll-behavior: contain; container-type: size; }
 
 /* Conversación */
-[data-shell='mobile'] .assistant-fullscreen .assistant-message { margin-bottom: 22px; font-size: 16px; line-height: 1.6; }
-[data-shell='mobile'] .assistant-fullscreen .assistant-message-user { max-width: 86%; padding: 12px 16px; border-radius: 22px 22px 6px 22px; }
-[data-shell='mobile'] .assistant-fullscreen .assistant-message-author { gap: 8px; margin-bottom: 6px; font-size: 13px; }
-[data-shell='mobile'] .assistant-fullscreen .assistant-message-author .assistant-avatar { width: 22px; height: 22px; }
+[data-shell='mobile'] .assistant-fullscreen .assistant-message { margin-bottom: 16px; font-size: 15px; line-height: 1.5; }
+[data-shell='mobile'] .assistant-fullscreen .assistant-message-user { max-width: 84%; padding: 8px 13px; border-radius: 18px 18px 5px 18px; box-shadow: none; }
+[data-shell='mobile'] .assistant-fullscreen .assistant-message-author { gap: 6px; margin-bottom: 3px; font-size: 12.5px; }
+[data-shell='mobile'] .assistant-fullscreen .assistant-message-author .assistant-avatar { width: 18px; height: 18px; }
 [data-shell='mobile'] .assistant-fullscreen .chat-msg-actions { opacity: 1; }
-[data-shell='mobile'] .assistant-fullscreen .chat-msg-action { width: 44px; height: 44px; }
-[data-shell='mobile'] .assistant-fullscreen .chat-error-actions button,
-[data-shell='mobile'] .assistant-fullscreen .chat-scroll-latest,
-[data-shell='mobile'] .assistant-fullscreen .chat-notice button { min-height: 44px; padding: 0 16px; }
+[data-shell='mobile'] .assistant-fullscreen .chat-msg-actions { gap: 12px; margin-top: 2px; }
+/* «Editar» va al lado de la burbuja, no dentro: no le añade una fila. */
+[data-shell='mobile'] .assistant-fullscreen .assistant-message-user { position: relative; }
+[data-shell='mobile'] .assistant-fullscreen .assistant-message-user .chat-msg-actions { position: absolute; right: calc(100% + 6px); bottom: 3px; margin: 0; }
+[data-shell='mobile'] .assistant-fullscreen .assistant-message-user .chat-msg-action { color: var(--chat-muted); }
+[data-shell='mobile'] .assistant-fullscreen .chat-msg-action { position: relative; width: 28px; height: 28px; }
+[data-shell='mobile'] .assistant-fullscreen .chat-msg-action::after { content: ''; position: absolute; inset: -6px; }
+[data-shell='mobile'] .assistant-fullscreen :is(.chat-error-actions button, .chat-notice button) { position: relative; min-height: 34px; padding: 0 14px; }
+[data-shell='mobile'] .assistant-fullscreen :is(.chat-error-actions button, .chat-notice button, .chat-scroll-latest)::after { content: ''; position: absolute; inset: -5px 0; }
+[data-shell='mobile'] .assistant-fullscreen .chat-notice { margin-bottom: 6px; padding: 8px 12px; }
 [data-shell='mobile'] .assistant-fullscreen .assistant-queued { border-radius: 16px; }
-[data-shell='mobile'] .assistant-fullscreen .assistant-queued button { min-height: 44px; padding: 0 14px; }
+[data-shell='mobile'] .assistant-fullscreen .assistant-queued button { position: relative; min-height: 28px; padding: 0 12px; }
+[data-shell='mobile'] .assistant-fullscreen .assistant-queued button::after { content: ''; position: absolute; inset: -8px; }
 
-/* Compositor */
-[data-shell='mobile'] .assistant-fullscreen .chat-composer { padding: 6px 12px; }
-[data-shell='mobile'] .assistant-fullscreen .chat-composer-box { padding: 10px 8px 8px 16px; border-radius: 26px; }
-[data-shell='mobile'] .assistant-fullscreen .chat-composer textarea { max-height: 32dvh; padding: 4px 2px 8px; font-size: 16px; line-height: 1.4; }
-[data-shell='mobile'] .assistant-fullscreen .chat-composer-hint-keys { display: none; }
-[data-shell='mobile'] .assistant-fullscreen .chat-composer-chips button { min-width: 44px; min-height: 44px; }
-[data-shell='mobile'] .assistant-fullscreen .chat-composer .chat-icon-button { width: 44px; height: 44px; }
-[data-shell='mobile'] .assistant-fullscreen .chat-composer .chat-send { width: 44px; height: 44px; }
-[data-shell='mobile'] .assistant-fullscreen .proposal-note-details { margin-top: 2px; }
-[data-shell='mobile'] .assistant-fullscreen .proposal-note-details summary { display: inline-flex; align-items: center; min-height: 44px; }
+/* Compositor: una píldora de una fila (+ · texto · micrófono · enviar), 48 px en vacío, que crece hacia arriba. La fila de
+   botones se disuelve en la caja (`display: contents`) y `order` coloca cada pieza; los adjuntos van encima, a todo el ancho. */
+[data-shell='mobile'] .assistant-fullscreen .chat-composer { padding: 4px 12px 8px; }
+[data-shell='mobile'] .assistant-fullscreen .chat-composer-box { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0 4px; min-height: 48px; padding: 5px; border-radius: 24px; box-shadow: none; }
+[data-shell='mobile'] .assistant-fullscreen .chat-composer-box:focus-within { box-shadow: none; }
+[data-shell='mobile'] .assistant-fullscreen .chat-composer-row { display: contents; }
+[data-shell='mobile'] .assistant-fullscreen .chat-composer textarea {
+  order: 2;
+  flex: 1 1 0;
+  width: auto;
+  min-width: 0;
+  min-height: 36px;
+  max-height: 32dvh;
+  padding: 7px 4px;
+  font-size: 16px;
+  line-height: 22px;
+  /* `fitTextarea` oculta el desborde hasta 220 px; aquí el tope puede ser menor (teclado abierto). */
+  overflow-y: auto !important;
+  scrollbar-width: none;
+}
+/* Los motivos siguen para lectores de pantalla; el atajo de teclado no aplica en un teléfono. */
+[data-shell='mobile'] .assistant-fullscreen .chat-composer-hint { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+[data-shell='mobile'] .assistant-fullscreen .chat-composer-chips { order: 0; flex: 1 1 100%; margin: 3px 5px 5px; }
+[data-shell='mobile'] .assistant-fullscreen .chat-composer-chips button { position: relative; }
+[data-shell='mobile'] .assistant-fullscreen .chat-composer-chips button::after { content: ''; position: absolute; inset: -4px; }
+[data-shell='mobile'] .assistant-fullscreen .chat-composer :is(.chat-icon-button, .chat-send) { position: relative; order: 3; flex: none; width: 36px; height: 36px; }
+[data-shell='mobile'] .assistant-fullscreen .chat-composer :is(.chat-icon-button, .chat-send)::after { content: ''; position: absolute; inset: -5px -2px; }
+[data-shell='mobile'] .assistant-fullscreen .chat-composer .chat-icon-button { border-color: transparent; background: transparent; }
+[data-shell='mobile'] .assistant-fullscreen .chat-composer .chat-icon-button[aria-label='Adjuntar archivos'] { order: 1; }
+/* `inset` cuenta desde dentro del borde: micrófono (1 px) y Detener (1,5 px) lo compensan. */
+[data-shell='mobile'] .assistant-fullscreen .chat-composer .chat-icon-button::after { inset: -6px -3px; }
+[data-shell='mobile'] .assistant-fullscreen .chat-composer .chat-stop::after { inset: -6.5px -3.5px; }
+/* Los extremos de la píldora llegan a 44 px: hacia fuera no tienen vecino. */
+[data-shell='mobile'] .assistant-fullscreen .chat-composer .chat-icon-button[aria-label='Adjuntar archivos']::after { inset: -5px -4px -5px -6px; }
+[data-shell='mobile'] .assistant-fullscreen .chat-composer .chat-send:last-child::after { inset: -5px -6px -5px -2px; }
 
-/* Portada: pantalla principal (todas las acciones rápidas a la vista en 360 × 800 sin desplazar) */
-[data-shell='mobile'] .assistant-home { gap: 14px; }
-[data-shell='mobile'] .assistant-home-greeting h3 { font-size: 17px; }
-[data-shell='mobile'] .assistant-orb { width: 80px; height: 80px; }
-[data-shell='mobile'] .assistant-orb-sphere { width: 72px; height: 72px; }
-[data-shell='mobile'] .assistant-home-headline { font-size: 26px; }
-[data-shell='mobile'] .assistant-home-proposal { min-height: 60px; padding: 10px 14px 10px 18px; border-radius: 18px; }
-[data-shell='mobile'] .assistant-home-proposal[data-empty] { min-height: 0; padding: 0; font-size: 14px; }
-[data-shell='mobile'] .assistant-home-proposal-name { font-size: 16px; }
-[data-shell='mobile'] .assistant-home-views { margin: 0 -16px; padding-left: 16px; padding-right: 16px; scroll-padding-inline: 16px; }
-[data-shell='mobile'] .assistant-home-card { min-height: 52px; border-radius: 16px; }
-[data-shell='mobile'] .assistant-home-card-title { font-size: 14.5px; }
-[data-shell='mobile'] .assistant-home-views button { min-height: 44px; padding: 0 16px; font-size: 14px; }
-[data-shell='mobile'] .assistant-prompt-strip button { min-height: 44px; padding: 0 16px; font-size: 14px; }
+/* Portada: cabe entera sin desplazar desde 360 × 640. Centrada en el aire que queda; con el teclado abierto cede el orbe. */
+[data-shell='mobile'] .assistant-home { align-items: center; justify-content: center; gap: 14px; min-height: 100%; padding: 0; text-align: center; }
+[data-shell='mobile'] .assistant-orb, [data-shell='mobile'] .assistant-orb-sphere { width: 48px; height: 48px; }
+[data-shell='mobile'] .assistant-home-headline { max-width: 17em; font-size: 21px; font-weight: 650; letter-spacing: -0.025em; line-height: 1.2; }
+.assistant-home-pills { list-style: none; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; max-width: 420px; margin: 4px 0 0; padding: 0; }
+.assistant-widget .assistant-home-pill {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 36px;
+  padding: 0 13px;
+  border: 1px solid var(--chat-border);
+  border-radius: 999px;
+  background: var(--chat-panel);
+  color: var(--chat-text);
+  font-size: 13.5px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.assistant-home-pill::after { content: ''; position: absolute; inset: -5px -4px; }
+.assistant-home-pill > svg { color: var(--chat-muted); }
+.assistant-widget .assistant-home-pill:active, .assistant-widget .assistant-home-pill[aria-expanded='true'] { background: var(--chat-raised); }
+.assistant-widget .assistant-home-pill[aria-disabled='true'] { border-style: dashed; background: transparent; color: var(--chat-muted); cursor: default; }
+.assistant-home-ideas { list-style: none; width: 100%; max-width: 420px; margin: 0; padding: 0; }
+.assistant-home-ideas li + li { border-top: 1px solid var(--chat-hairline); }
+.assistant-widget .assistant-home-ideas button { width: 100%; min-height: 44px; padding: 6px 8px; border-radius: 8px; background: transparent; color: var(--chat-text); font-size: 14px; line-height: 1.3; }
+.assistant-widget .assistant-home-ideas button:active { background: var(--chat-raised); }
+@container chatlog (max-height: 350px) {
+  [data-shell='mobile'] .assistant-orb { display: none; }
+  [data-shell='mobile'] .assistant-home { gap: 10px; }
+}
 
-/* Tarjetas táctiles */
-[data-shell='mobile'] .assistant-fullscreen .assistant-turn-details { gap: 10px; font-size: 13px; }
-[data-shell='mobile'] .assistant-fullscreen .assistant-turn-actions button { min-height: 44px; padding: 0 16px; }
-[data-shell='mobile'] .assistant-fullscreen :is(.ai-card, .assistant-created-card) { padding: 14px 16px; border-radius: 18px; font-size: 13.5px; }
-[data-shell='mobile'] .assistant-fullscreen .ai-card-title { font-size: 15px; }
-[data-shell='mobile'] .assistant-fullscreen .ai-card-meta { font-size: 13.5px; }
-[data-shell='mobile'] .assistant-fullscreen .ai-card-pill { min-height: 24px; font-size: 12px; }
-[data-shell='mobile'] .assistant-fullscreen :is(.ai-btn-primary, .ai-btn-secondary) { min-height: 44px; padding: 0 18px; font-size: 14px; }
-[data-shell='mobile'] .assistant-fullscreen .ai-card-close { width: 44px; height: 44px; }
-[data-shell='mobile'] .assistant-fullscreen .ai-card details > summary { min-height: 44px; }
-[data-shell='mobile'] .aia-trace > summary { min-height: 44px; }
+/* Tarjetas */
+[data-shell='mobile'] .assistant-fullscreen .assistant-turn-details { gap: 8px; font-size: 13px; }
+[data-shell='mobile'] .assistant-fullscreen .assistant-turn-actions { gap: 8px; }
+[data-shell='mobile'] .assistant-fullscreen .assistant-turn-actions button { position: relative; min-height: 32px; padding: 0 12px; }
+[data-shell='mobile'] .assistant-fullscreen :is(.ai-card, .assistant-created-card) { margin-top: 6px; padding: 12px; border-radius: 14px; font-size: 13px; }
+[data-shell='mobile'] .assistant-fullscreen .ai-card-title { font-size: 14px; }
+[data-shell='mobile'] .assistant-fullscreen .ai-card-meta { font-size: 13px; }
+[data-shell='mobile'] .assistant-fullscreen :is(.ai-btn-primary, .ai-btn-secondary) { position: relative; min-height: 36px; padding: 0 14px; font-size: 13.5px; }
+[data-shell='mobile'] .assistant-fullscreen :is(.ai-btn-primary, .ai-btn-secondary, .assistant-turn-actions button)::after { content: ''; position: absolute; inset: -4px 0; }
+[data-shell='mobile'] .assistant-fullscreen .ai-card-close { position: relative; width: 32px; height: 32px; }
+[data-shell='mobile'] .assistant-fullscreen .ai-card-close::after { content: ''; position: absolute; inset: -6px; }
+[data-shell='mobile'] .assistant-fullscreen .ai-card details > summary { min-height: 36px; }
+[data-shell='mobile'] .aia-trace > summary { min-height: 32px; }
 
 /* Modo voz */
 [data-shell='mobile'] .voice-sheet { gap: 18px; padding: max(12px, env(safe-area-inset-top)) 20px max(24px, env(safe-area-inset-bottom)); }
@@ -95,10 +166,10 @@
 [data-shell='mobile'] .voice-sheet-matrix { width: min(280px, 78vw); min-height: 140px; max-height: 280px; }
 [data-shell='mobile'] .voice-sheet-stop { width: 76px; height: 76px; box-shadow: 0 0 0 8px var(--chat-raised), var(--chat-shadow-float); }
 
-/* Zoom 200 % en pantallas de 360 px (~180 px CSS): evita solapes en cabecera y compositor sin recorte horizontal. */
+/* Zoom 200 % en pantallas de 360 px (~180 px CSS): el texto va en su propia línea, sobre los botones, y las píldoras parten. */
 @media (max-width: 240px) {
-  [data-shell='mobile'] .assistant-fullscreen .assistant-widget-header { flex-wrap: wrap; padding: 4px 8px 4px 12px; }
-  [data-shell='mobile'] .assistant-fullscreen .assistant-widget-header h2 { flex: 1 1 100%; }
-  [data-shell='mobile'] .assistant-fullscreen .chat-composer-box { padding: 8px 8px 8px 12px; }
-  [data-shell='mobile'] .assistant-fullscreen .chat-composer textarea { min-height: 44px; overflow-y: auto; }
+  [data-shell='mobile'] .assistant-fullscreen .chat-composer textarea { order: 0; flex: 1 1 100%; padding: 7px 8px; }
+  [data-shell='mobile'] .assistant-fullscreen .chat-composer-hint + .chat-send { margin-left: auto; }
+  [data-shell='mobile'] .assistant-home { justify-content: flex-start; }
+  .assistant-widget .assistant-home-pill { white-space: normal; }
 }

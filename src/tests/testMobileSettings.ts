@@ -90,10 +90,10 @@ const css = read('../index.css');
 for (const rule of ['.settings-m-icon {', '.settings-m-row {']) {
   const body = css.slice(css.indexOf(`\n${rule}`)).split('}')[0];
   const size = Number(body.match(/min-height: (\d+)px/)?.[1] ?? body.match(/\bheight: (\d+)px/)?.[1]);
-  assert.ok(size >= (rule.includes('row') ? 56 : 44), `${rule} ${size}px`);
+  assert.ok(size >= (44), `${rule} ${size}px`);
 }
 assert.match(css, /\[data-settings-shell='mobile'\] \[data-settings-section-head\] \{ display: none; \}/, 'sin cabeceras duplicadas en móvil');
-assert.match(css, /\.settings-m-section \{ padding: 16px 16px calc\(24px \+ max\(env\(safe-area-inset-bottom\), var\(--kb-inset, 0px\)\)\); \}/);
+assert.match(css, /\.settings-m-section \{ padding: 12px 12px calc\(20px \+ max\(env\(safe-area-inset-bottom\), var\(--kb-inset, 0px\)\)\); \}/);
 assert.match(css, /html\[data-mobile-shell\] :is\(input:not\(\[type='checkbox'\], \[type='radio'\], \[type='range'\], \[type='color'\]\), select, textarea\) \{ font-size: 16px; \}/, 'sin zoom de iOS');
 for (const piece of ['.mobile-sheet {', 'height: 100dvh;', '.mobile-sheet-body { flex: 1; min-height: 0; max-height: none; overflow-y: auto; overscroll-behavior: contain;', 'max(12px, env(safe-area-inset-bottom), var(--kb-inset, 0px))']) assert.ok(css.includes(piece), piece);
 // Cada sección marca su cabecera para ocultarla en móvil.
@@ -166,6 +166,6 @@ assert.match(newProject, /mobile-sticky-foot/);
 assert.match(read('../components/common/ClientOutdatedNotice.tsx'), /mobile-bottom-notice/);
 assert.match(css, /\.mobile-bottom-notice \{ bottom: calc\(16px \+ max\(env\(safe-area-inset-bottom\), var\(--kb-inset, 0px\)\)\); \}/);
 assert.match(read('../features/session/components/CloudRestrictionHint.tsx'), /mobile-touch/);
-assert.match(css, /html\[data-mobile-shell\] \.mobile-touch \{ min-height: 44px; \}/);
+assert.match(css, /html\[data-mobile-shell\] \.mobile-touch \{ min-height: var\(--ms-control-h\); \}/);
 
 console.log('testMobileSettings: OK');

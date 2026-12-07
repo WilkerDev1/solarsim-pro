@@ -44,6 +44,7 @@ import { isElectron } from './platform/runtime';
 import { draftOwnerKey } from './utils/draftOwnerKey';
 import { ReturnToQuotationPill } from './components/quotations/linked/ReturnToQuotationPill';
 import { useShellMode } from './features/shell/useShellMode';
+import { useBrowserThemeColor } from './features/shell/useBrowserThemeColor';
 import { effectiveMobileSurface, shellChrome } from './features/shell/shellMode';
 import { useVisualViewportInset } from './features/shell/useVisualViewportInset';
 import { assistantVisibleIn } from './features/assistant/assistantScope';
@@ -140,12 +141,13 @@ export const App: React.FC = () => {
       document.documentElement.classList.remove('dark');
     }
   }, [isDark]);
+  useBrowserThemeColor(shell, isDark);
 
   return (
     <div aria-hidden={!!activeConflict || undefined} {...(activeConflict ? { inert: '' } : {})}
       data-shell={shell}
       className={`${mobile ? 'h-[100dvh] w-screen flex flex-col' : 'h-screen w-screen flex flex-row'} overflow-hidden transition-colors duration-200 ${
-        isDark ? 'dark bg-[#10141d] text-zinc-100' : 'bg-[#f4f6fa] text-slate-900'
+        isDark ? `dark text-zinc-100 ${mobile ? '' : 'bg-[#10141d]'}` : `text-slate-900 ${mobile ? '' : 'bg-[#f4f6fa]'}`
       }`}
     >
       {/* App Launch Splash Screen */}

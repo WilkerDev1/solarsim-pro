@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { MessageCircle, X, Maximize2, Minimize2, RotateCcw, Settings, Pencil } from 'lucide-react';
+import { MessageCircle, X, Maximize2, Minimize2, RotateCcw, Settings, SquarePen, Pencil } from 'lucide-react';
 import { useSimulationStore } from '../../../store/useSimulationStore';
 import { useShallow } from 'zustand/react/shallow';
 import { assistantOwner } from '../tools';
@@ -41,6 +41,9 @@ import { resolveChatFile } from '../chatFiles';
 
 const PROJECT_SUGGESTIONS = ['Ponle baterías a esta propuesta', 'Resume esta propuesta y sus supuestos', '¿Por qué el ahorro del primer año es este?'];
 const GLOBAL_SUGGESTIONS = ['Crea una propuesta', 'Muestra mis propuestas más recientes', 'Busca baterías de litio en el inventario'];
+
+/** Qué sale del equipo y qué se confirma: al pie del compositor en escritorio y en «Más opciones» a pantalla completa. */
+const PRIVACY_NOTE = 'Solo se consulta el espacio actual. Texto, archivos adjuntos, notas de voz y resultados de las herramientas se envían a Google Gemini. Los cambios dentro de una propuesta se aplican al momento y se pueden deshacer; catálogo, estados, papelera y lo compartido piden confirmación (Ajustes → Agentes e IA).';
 
 /** El Markdown de la conversación actual con su registro (exportación para depurar): lee la sesión y los Ajustes de ahora. */
 function currentChatExport(session: AssistantSession, project?: { client: { projectId?: string; name: string } }): string {
@@ -202,6 +205,16 @@ export function AssistantPanel({ projectId, belowToolbar, layout, surface = 'cha
     undoTurn: (turnId: string) => { session.undoTurn(turnId); },
     continueTurn: () => void session.continueTurn(),
   };
+  // Sugerencias de la portada: tira sobre el compositor en el panel; dentro de la portada a pantalla completa.
+  const prompts = {
+    suggestions: project ? PROJECT_SUGGESTIONS : GLOBAL_SUGGESTIONS,
+    hasProposal: !!project,
+    onAttach: () => picker.current?.(),
+    onPick: (text: string) => {
+      session.setDraft(text);
+      requestAnimationFrame(() => input.current?.focus());
+    },
+  };
   const lastAssistant = [...ai.messages].reverse().find((m): m is SessionAssistantMessage => m.role === 'assistant');
   return (
     // data-pdf-chrome: en la vista del documento el chat nunca se imprime ni se exporta. Acoplado o flotante es el MISMO
@@ -242,12 +255,15 @@ export function AssistantPanel({ projectId, belowToolbar, layout, surface = 'cha
               disabled={!ai.messages.length}
               onExport={() => downloadText(chatExportFileName(new Date()), currentChatExport(session, project))}
               onCopy={() => navigator.clipboard.writeText(currentChatExport(session, project))}
+              compact={fullscreen ? { onOpenSettings: openSettings, privacy: PRIVACY_NOTE } : undefined}
             />
-            <button className="assistant-icon" title="Configurar IA" aria-label="Configurar IA" onClick={openSettings}>
-              <Settings size={16} />
-            </button>
+            {!fullscreen && (
+              <button className="assistant-icon" title="Configurar IA" aria-label="Configurar IA" onClick={openSettings}>
+                <Settings size={16} />
+              </button>
+            )}
             <button className="assistant-icon" title="Nueva conversación" aria-label="Nueva conversación" disabled={ai.busy} onClick={() => { voice.cancel(); session.reset(); }}>
-              <RotateCcw size={16} />
+              {fullscreen ? <SquarePen size={18} /> : <RotateCcw size={16} />}
             </button>
             {!docked && !fullscreen && (
               <button className="assistant-icon" title={ai.expanded ? 'Comprimir chat' : 'Ampliar chat'} aria-label={ai.expanded ? 'Comprimir chat' : 'Ampliar chat'} onClick={() => session.setExpanded(!ai.expanded)}>
@@ -262,7 +278,7 @@ export function AssistantPanel({ projectId, belowToolbar, layout, surface = 'cha
           </div>
           <div className="chat-log-wrap">
             <div className="assistant-widget-log" ref={log} onScroll={scroll.onScroll} role="log" aria-live="off" tabIndex={0} aria-label="Conversación con SolarSim">
-              {!ai.messages.length && <AssistantHome variant={fullscreen ? 'screen' : 'panel'} />}
+              {!ai.messages.length && <AssistantHome variant={fullscreen ? 'screen' : 'panel'} prompts={fullscreen ? prompts : undefined} />}
               {ai.messages.map((m, index) => {
                 if (m.role === 'user')
                   return (
@@ -306,17 +322,7 @@ export function AssistantPanel({ projectId, belowToolbar, layout, surface = 'cha
             </div>
             <ScrollToLatest visible={scroll.away && ai.messages.length > 0} onClick={() => scroll.scrollToBottom()} />
           </div>
-          {!ai.messages.length && (
-            <AssistantHomePrompts
-              suggestions={project ? PROJECT_SUGGESTIONS : GLOBAL_SUGGESTIONS}
-              hasProposal={!!project}
-              onAttach={() => picker.current?.()}
-              onPick={(text) => {
-                session.setDraft(text);
-                requestAnimationFrame(() => input.current?.focus());
-              }}
-            />
-          )}
+          {!ai.messages.length && !fullscreen && <AssistantHomePrompts {...prompts} />}
           <p className="sr-only" role="status" aria-live="polite" aria-atomic="true">{announcement}</p>
           <ChatComposer
             id="app-assistant-input"
@@ -337,7 +343,7 @@ export function AssistantPanel({ projectId, belowToolbar, layout, surface = 'cha
             busy={ai.busy}
             canSend={composer.canSend}
             disabledReason={composer.disabledReason}
-            placeholder={ai.busy ? 'Escribe…' : project ? 'Pide un cambio o pregunta…' : 'Pide una propuesta o pregunta…'}
+            placeholder={ai.busy ? 'Escribe…' : fullscreen ? 'Pide o pregunta…' : project ? 'Pide un cambio o pregunta…' : 'Pide una propuesta o pregunta…'}
             accept="application/pdf,image/png,image/jpeg,image/webp"
             attachments={ai.files.map((f) => ({ key: f.id, name: f.name, onRemove: () => session.removeFile(f.id) }))}
             notices={
@@ -355,14 +361,11 @@ export function AssistantPanel({ projectId, belowToolbar, layout, surface = 'cha
                 )}
               </>
             }
-            footer={
+            footer={fullscreen ? undefined : (
               <details className="proposal-note-details">
-                <summary>Contexto y privacidad</summary>Solo se consulta el espacio actual. Texto, archivos adjuntos, notas de
-                voz y resultados de las herramientas se envían a Google Gemini. Los cambios dentro de una propuesta se aplican al
-                momento y se pueden deshacer; catálogo, estados, papelera y lo compartido piden confirmación (Ajustes →
-                Agentes e IA).
+                <summary>Contexto y privacidad</summary>{PRIVACY_NOTE}
               </details>
-            }
+            )}
           />
         </section>
       )}

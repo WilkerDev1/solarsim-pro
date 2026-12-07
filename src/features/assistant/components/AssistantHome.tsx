@@ -1,6 +1,6 @@
-import React, { useEffect, useId, useRef } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import {
-  LayoutGrid, Sun, FileText, ReceiptText, Users, Building2, Boxes, Settings, FilePlus2, ScanLine, Tags, FileDown, Link2, ChevronRight, Paperclip,
+  LayoutGrid, Sun, FileText, ReceiptText, Users, Building2, Boxes, Settings, FilePlus2, ScanLine, Tags, FileDown, Link2, ChevronRight, Paperclip, Lightbulb,
   type LucideIcon,
 } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
@@ -10,11 +10,12 @@ import {
   PROPOSAL_SUMMARY_ACTION, homeModel, performHomeAction, type HomeAction, type HomeIcon, type HomeModel,
 } from '../homeActions';
 
-// Portada del asistente con la conversación vacía, en todas las superficies: saludo, el Orbe Solar (estático), titular, la
-// propuesta abierta y la tira de acciones rápidas, sin subtítulos ni instrucciones permanentes. En el shell móvil (`screen`)
-// es la pantalla principal y suma los accesos a vistas; en el panel acoplado o flotante de escritorio y Electron (`panel`) es
-// compacta y sin accesos (ya están en la barra lateral). Las sugerencias van aparte (`AssistantHomePrompts`), sobre el
-// compositor. Todo sale de `homeActions.ts`; aquí solo se pinta. Estilos en `agentPanels.css`.
+// Portada del asistente con la conversación vacía. En el panel acoplado o flotante de escritorio y Electron (`panel`): saludo,
+// Orbe Solar (estático), titular, propuesta abierta y fichas de acciones rápidas, con las sugerencias aparte
+// (`AssistantHomePrompts`), sobre el compositor. En el shell móvil (`screen`) es la pantalla principal y cabe entera sin
+// desplazar: orbe pequeño, una sola frase y las acciones rápidas en píldoras, con la factura y las sugerencias («Ideas»)
+// entre ellas. Allí no repite la propuesta abierta (está en la barra superior) ni los accesos a vistas (están en el cajón).
+// Todo sale de `homeActions.ts`; aquí solo se pinta. Estilos en `agentPanels.css` y `mobileAgent.css`.
 
 export const HOME_ICONS: Readonly<Record<HomeIcon, LucideIcon>> = {
   proposals: LayoutGrid, simulator: Sun, document: FileText, quotations: ReceiptText, clients: Users, company: Building2, catalog: Boxes,
@@ -57,17 +58,66 @@ export function SolarOrb() {
   );
 }
 
+export interface HomePrompts { suggestions: readonly string[]; hasProposal: boolean; onPick: (text: string) => void; onAttach: () => void }
+
+const quickLabel = (action: HomeAction) => (action.disabledReason ? `${action.label}. ${action.disabledReason}` : action.label);
+
+/** Pantalla principal del shell móvil: una frase y píldoras. */
+function HomeScreen({ model, onRun, prompts, rootRef }: { model: HomeModel; onRun: (action: HomeAction) => void; prompts?: HomePrompts; rootRef?: React.Ref<HTMLDivElement> }) {
+  const [ideas, setIdeas] = useState(false);
+  const ideasId = useId();
+  return (
+    <div className="assistant-home" data-variant="screen" ref={rootRef}>
+      <SolarOrb />
+      <h3 className="assistant-home-headline">{model.greeting}. <span>¿Qué preparamos hoy?</span></h3>
+      <ul className="assistant-home-pills" aria-label="Acciones rápidas">
+        {model.quick.map((action) => {
+          const Icon = HOME_ICONS[action.icon];
+          return (
+            <li key={action.id}>
+              <button type="button" className="assistant-home-pill" aria-label={quickLabel(action)} aria-disabled={action.disabledReason ? true : undefined} onClick={() => onRun(action)}>
+                <Icon size={15} aria-hidden />{action.short ?? action.title ?? action.label}
+              </button>
+            </li>
+          );
+        })}
+        {prompts && (
+          <>
+            <li>
+              <button type="button" className="assistant-home-pill" onClick={prompts.onAttach}>
+                <Paperclip size={15} aria-hidden />{prompts.hasProposal ? 'Adjuntar factura' : 'Crear desde factura'}
+              </button>
+            </li>
+            <li>
+              <button type="button" className="assistant-home-pill" aria-expanded={ideas} aria-controls={ideas ? ideasId : undefined} onClick={() => setIdeas((value) => !value)}>
+                <Lightbulb size={15} aria-hidden />Ideas
+              </button>
+            </li>
+          </>
+        )}
+      </ul>
+      {prompts && ideas && (
+        <ul className="assistant-home-ideas" id={ideasId} aria-label="Sugerencias">
+          {prompts.suggestions.map((text) => <li key={text}><button type="button" onClick={() => prompts.onPick(text)}>{text}</button></li>)}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 /** Presentación pura de la portada (las suites la pintan con un `HomeModel`). */
-export function AssistantHomeView({ model, onRun, onOpenProposal, rootRef, variant = 'screen' }: {
+export function AssistantHomeView({ model, onRun, onOpenProposal, rootRef, variant = 'screen', prompts }: {
   rootRef?: React.Ref<HTMLDivElement>;
   /** `screen`: pantalla principal del shell móvil; `panel`: panel del asistente de escritorio y Electron. */
   variant?: 'screen' | 'panel';
   model: HomeModel;
   onRun: (action: HomeAction) => void;
   onOpenProposal: () => void;
+  /** Solo `screen`: la factura y las sugerencias van dentro de la portada. */
+  prompts?: HomePrompts;
 }) {
-  const { proposal, views, quick } = model;
-  const run = onRun;
+  if (variant === 'screen') return <HomeScreen model={model} onRun={onRun} prompts={prompts} rootRef={rootRef} />;
+  const { proposal, quick } = model;
   return (
     <div className="assistant-home" data-variant={variant} ref={rootRef}>
       <header className="assistant-home-greeting">
@@ -103,9 +153,9 @@ export function AssistantHomeView({ model, onRun, onOpenProposal, rootRef, varia
                 <button
                   type="button"
                   className="assistant-home-card"
-                  aria-label={action.disabledReason ? `${action.label}. ${action.disabledReason}` : action.label}
+                  aria-label={quickLabel(action)}
                   aria-disabled={action.disabledReason ? true : undefined}
-                  onClick={() => run(action)}
+                  onClick={() => onRun(action)}
                 >
                   <span className="assistant-home-card-icon"><Icon size={18} aria-hidden /></span>
                   <span className="assistant-home-card-title">{action.title ?? action.label}</span>
@@ -115,36 +165,12 @@ export function AssistantHomeView({ model, onRun, onOpenProposal, rootRef, varia
           })}
         </ul>
       </section>
-
-      {variant === 'screen' && <nav aria-label="Vistas">
-        <ul className="assistant-home-views">
-          {views.map((action) => {
-            const Icon = HOME_ICONS[action.icon];
-            return (
-              <li key={action.id}>
-                <button
-                  type="button"
-                  aria-disabled={action.disabledReason ? true : undefined}
-                  title={action.disabledReason}
-                  aria-describedby={action.disabledReason ? 'assistant-home-gate' : undefined}
-                  onClick={() => run(action)}
-                >
-                  <Icon size={16} aria-hidden />{action.label}
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-        {model.gateNote && <p id="assistant-home-gate" className="sr-only">{model.gateNote}</p>}
-      </nav>}
     </div>
   );
 }
 
-/** Sugerencias flotantes sobre el compositor (portada): pulsar una rellena el mensaje para ajustarlo antes de enviarlo. */
-export function AssistantHomePrompts({ suggestions, hasProposal, onPick, onAttach }: {
-  suggestions: readonly string[]; hasProposal: boolean; onPick: (text: string) => void; onAttach: () => void;
-}) {
+/** Sugerencias flotantes sobre el compositor (portada del panel de escritorio): pulsar una rellena el mensaje para ajustarlo antes de enviarlo. */
+export function AssistantHomePrompts({ suggestions, hasProposal, onPick, onAttach }: HomePrompts) {
   return (
     <nav className="assistant-prompt-strip" aria-label="Sugerencias">
       <ul>
@@ -155,7 +181,7 @@ export function AssistantHomePrompts({ suggestions, hasProposal, onPick, onAttac
   );
 }
 
-export function AssistantHome({ variant = 'screen' }: { variant?: 'screen' | 'panel' }) {
+export function AssistantHome({ variant = 'screen', prompts }: { variant?: 'screen' | 'panel'; prompts?: HomePrompts }) {
   const state = useSimulationStore(useShallow((s) => ({ projects: s.projects, activeProjectId: s.activeProjectId, currentUser: s.syncSettings.currentUser })));
   const quotations = useQuotationsFeature();
   const model = homeModel(state, quotations);
@@ -166,5 +192,5 @@ export function AssistantHome({ variant = 'screen' }: { variant?: 'screen' | 'pa
     const frame = requestAnimationFrame(() => root.current?.closest('[role="log"]')?.scrollTo({ top: 0 }));
     return () => cancelAnimationFrame(frame);
   }, []);
-  return <AssistantHomeView rootRef={root} variant={variant} model={model} onRun={run} onOpenProposal={() => run(PROPOSAL_SUMMARY_ACTION)} />;
+  return <AssistantHomeView rootRef={root} variant={variant} prompts={prompts} model={model} onRun={run} onOpenProposal={() => run(PROPOSAL_SUMMARY_ACTION)} />;
 }
