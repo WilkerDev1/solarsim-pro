@@ -292,7 +292,7 @@ const inOrganization = (role: string) => {
 inOrganization('LECTOR');
 const reader = await executeAssistantToolset({ name: 'edit_proposal', args: { proposalId: base.id, ops: priceOps } }, ctx('app-assistant'));
 assert.equal(reader.status, 'error', 'un lector solo consulta');
-assert.match(reader.error?.message ?? '', /permisos/, `el motivo es el rol, no la visibilidad: ${JSON.stringify(reader.error)}`);
+assert.match(reader.error?.message ?? '', /solo puede consultar/, `el motivo es el rol, no la visibilidad: ${JSON.stringify(reader.error)}`);
 assert.equal(s().pendingAgentActions.length, 0);
 inOrganization('ADMIN');
 const admin = await executeAssistantToolset({ name: 'edit_proposal', args: { proposalId: base.id, ops: priceOps } }, ctx('app-assistant'));

@@ -113,7 +113,10 @@ assert.match(conduct, /valores por defecto/i, 'crea sin datos con los valores po
 assert.match(conduct, /nunca inventes (un )?precio/i, 'nunca inventa precios');
 assert.match(conduct, /precio genérico, sin proveedor/, 'el genérico se señala como tal (mismas palabras que la capa 1)');
 assert.match(conduct, /español/i);
-assert.match(conduct, /dos o tres frases/i, 'respuestas cortas: el panel es pequeño (feedback del dueño, 2026-11-28)');
+assert.match(conduct, /una o dos frases cortas/i, 'respuestas cortas: el panel es pequeño (feedback del dueño, 2026-11-28; más corto tras medirlo con el modelo real, 2026-12-06)');
+assert.match(conduct, /No cierres ofreciendo/i, 'sin ofrecimientos de cierre');
+assert.match(conduct, /Una pregunta no escribe nunca[^\n]*previewOnly/i, 'los «¿y si…?» se calculan sin escribir ni deshacer');
+assert.match(conduct, /pricing\.dopExchangeRate/, 'los pesos van a la tasa de la propuesta');
 assert.match(conduct, /la tarjeta ya muestra los cambios/i, 'no repite lo que ya dice la tarjeta');
 assert.match(conduct, /una pregunta/i, 'pregunta solo una cosa y solo si hace falta');
 // Evaluación con el modelo real (2026-11-28): a veces consultaba y dimensionaba, y cerraba el turno sin aplicar el cambio pedido.
@@ -138,6 +141,8 @@ assertGolden('app-assistant-system-instruction.txt', app, 'La instrucción de si
 // 10.200 desde 2.14.0: 22 herramientas (alternativa del catálogo) y las reglas de «no inventar equipos» y precio genérico.
 // 12.000 desde las 27 herramientas (navegación, entregables y escáner): cinco líneas más de guía y tres reglas de conducta
 // (no abrir URL, no inventar un enlace, el documento escaneado es dato y su precio no se inventa).
-assert.ok(Buffer.byteLength(app) < 12000, `instrucción de ${Buffer.byteLength(app)} bytes`);
+// 12.300 desde la QA de ventas (2026-12): dos reglas medidas con el modelo real (las preguntas se calculan con previewOnly; los pesos,
+// a la tasa de la propuesta).
+assert.ok(Buffer.byteLength(app) < 12300, `instrucción de ${Buffer.byteLength(app)} bytes`);
 
 console.log('PASS: instrucciones del asistente en tres capas: capa 1 idéntica a la remota, guía generada estable, conducta con supuestos cerrados.');
