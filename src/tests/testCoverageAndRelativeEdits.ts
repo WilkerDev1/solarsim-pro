@@ -132,13 +132,13 @@ for (const op of [{ op: 'set_coverage', pct: 90 }, { op: 'set', path: 'rates.tar
     return { r, count: count(id), project: projectOf(id) };
   };
   const offer = 'Objetivo 90 %; siguen los 7 paneles y la cobertura real es 52 %. ¿Los ajusto a 13 paneles (cobertura real 97.1 %)?';
-  for (const [text, reply] of [['sube la cobertura al 90 % y ponle baterías', ''], ['sí', 'Listo.'], ['sí', 'La propuesta tiene 7 paneles. ¿Le pongo baterías?'], ['ahora la cobertura al 90', offer]]) {
+  for (const [text, reply] of [['sube la cobertura al 90 % y ponle baterías', ''], ['sí', 'Listo.'], ['sí', 'La propuesta tiene 7 paneles. ¿Le pongo baterías?'], ['ahora la cobertura al 90', offer], ['sí, pero la cobertura al 80', offer], ['sí, con cobertura de 120', offer], ['sí, sube más la cobertura', offer], ['si la cobertura no alcanza, avísame', offer]]) {
     const { r, count: panels, project } = await say(text, reply);
     assert.equal(r.status, 'applied', JSON.stringify(r.error));
     assert.deepEqual([panels, project.rates.targetCoveragePct, project.specs.hasBattery], [7, 90, true], `«${text}»: lo demás se aplica`);
     assert.match(r.data.coverage.question, /¿Los ajusto a/, 'y vuelve la pregunta');
   }
-  for (const [text, reply] of [['ajústalos para cubrir el 90', ''], ['pon los PANELES que hagan falta para 90', ''], ['dimensiónalo al 90', ''], ['sí', offer], ['dale', offer]]) assert.ok((await say(text, reply)).count > 7, `«${text}» los ajusta`);
+  for (const [text, reply] of [['ajústalos para cubrir el 90', ''], ['pon los PANELES que hagan falta para 90', ''], ['dimensiónalo al 90', ''], ['sí', offer], ['dale', offer], ['sí, para cubrir el 90 %', offer], ['Sí, con esa cobertura', offer], ['ok, con la cobertura de 97,1 %', offer]]) assert.ok((await say(text, reply)).count > 7, `«${text}» los ajusta`);
   assert.ok((await say('cobertura al 90', '', true)).count > 7, 'con el cálculo automático se recalculan siempre');
 }
 // Fuera de rango: error, nada escrito.
