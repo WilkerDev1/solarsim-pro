@@ -23,6 +23,8 @@ const MAX_CLAUSE_WORDS = 6;
 const BRAKE_OR_CORRECTION = /\b(es?pera(te|me)?|aguanta(te)?|cancela\w*|rechaz\w*|olvida\w*|detente|deten(lo|la)?|todavia no|aun no|ahora no|mejor|pero|aunque|en vez|en lugar|salvo|excepto|cambia\w*|corrige\w*|deja(lo|la|los|las)?|manana)\b/;
 /** Excluye, limita, pospone o deja una alternativa abierta: «dale, sin publicarlo», «sí, primero enséñamela», «ok, solo el PDF», «sí, o la otra». */
 const LIMIT = /\b(o\b|sin (?!(ningun )?(problemas?|miedo|duda)\b)|solo|solamente|nada mas|menos|antes|primero|hasta|cuando(?![^.;\n]*\?))/;
+/** Lo deja para otro momento: «sí, después», «dale, más tarde». «Sí, y después ponle…» es otra petición. */
+const LATER = /\b(mas tarde|ahorita|(despues|luego)\s*([.,;:!?\n]|$))/;
 /** Una cláusula que empieza negando («ok, no lo publiques»), o un imperativo negativo en medio («ok pues no lo publiques»). */
 const NEGATIVE_CLAUSE = /^(y |que |pues |ya )*(no|nunca|tampoco)\b/;
 const NEGATIVE_IMPERATIVE = /\bno (lo |la |los |las |le |les |me |se )*\w+(es|as)\b/;
@@ -39,7 +41,7 @@ const ASKED_AFFIRMATION = /^[¡\s]*¿|^[^,.;:!?\n]*\?/;
 
 /** Cada pregunta del mensaje, y la que pide un dato (no duda del «sí»). */
 const QUESTIONS = /¿[^?\n]*|[^.;!?\n]*\?/g;
-const ASKS_FOR_DATA = /\b(cuant[oa]s?|cuando|donde|por ?que|cual(es)? (es|son|seria))\b/;
+const ASKS_FOR_DATA = /\b(cuant[oa]s?|cuando|donde|por ?que|como (queda|quedo|quedaria)|cual(es)? (es|son|seria))\b/;
 
 const plain = (text: string) => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
@@ -51,7 +53,7 @@ export function isChatConfirmation(text: string): boolean {
   if (CONDITIONAL_SI.test(clause) || NEGATION.test(clause)) return false;
   if (clause.split(/\s+/).length > MAX_CLAUSE_WORDS) return false;
   const whole = plain(message);
-  if (BRAKE_OR_CORRECTION.test(whole) || NEGATIVE_IMPERATIVE.test(whole) || LIMIT.test(whole) || TERM.test(whole)) return false;
+  if (BRAKE_OR_CORRECTION.test(whole) || NEGATIVE_IMPERATIVE.test(whole) || LIMIT.test(whole) || TERM.test(whole) || LATER.test(whole)) return false;
   if (FILLER.test(whole) && QUESTION.test(whole)) return false;
   if ((whole.match(QUESTIONS) ?? []).some((question) => !ASKS_FOR_DATA.test(question))) return false;
   if (NEW_VALUE.test(plain(clause))) return false;
