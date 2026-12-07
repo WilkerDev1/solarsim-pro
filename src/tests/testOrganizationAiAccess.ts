@@ -214,22 +214,38 @@ const failureOf = async (run: () => Promise<unknown>): Promise<LlmError> => {
   assert.equal(s().organizationAiKey, null, 'cambiar de organización descarta el estado');
 }
 
-// ── 5b. Un ADMIN la activa con otra persona dentro de la app: tras su siguiente uso con la clave del dispositivo, la de todos ─
+// ── 5b. Un ADMIN la activa con otra persona dentro de la app: la siguiente llamada ya usa la de todos ─────────────────────
 {
+  const asks = () => calls.filter((c) => c.url.endsWith('/ai-key')).length;
   signIn(user(), { geminiApiKey: LOCAL_KEY });
   handler = (c) => (c.url.endsWith('/ai-key') ? Response.json(status(false)) : undefined);
+  let before = asks();
   assert.equal((await ensureAiAccess()).kind, 'local');
-  await new Promise((r) => setTimeout(r, 5));
+  assert.equal(asks(), before + 1, 'una sola consulta: la primera comprobación ya contestó');
+  // Activada después de saber que no había: ninguna llamada posterior sale con la del dispositivo, tampoco varias a la vez.
+  handler = (c) => (c.url.endsWith('/ai-key') ? Response.json(status(true, 2)) : undefined);
+  before = asks();
+  assert.deepEqual((await Promise.all([ensureAiAccess(), ensureAiAccess()])).map((a) => a.kind), ['organization', 'organization']);
+  assert.equal(asks(), before + 1, 'las simultáneas comparten la consulta');
+  await ensureAiAccess();
+  assert.equal(asks(), before + 1, 'con la de la organización no se vuelve a preguntar');
+  // Servidor caído o lento: la clave del dispositivo sigue sirviendo, con una espera corta.
+  const known = { geminiApiKey: LOCAL_KEY, organizationAiKey: { scope: aiKeyScope(sync({ currentUser: user() }))!, state: 'ready', status: status(false) } };
+  signIn(user(), known);
+  handler = () => { throw new TypeError('sin red'); };
+  assert.equal((await ensureAiAccess()).kind, 'local');
+  signIn(user(), known);
   let release!: (r: Response) => void;
   handler = (c) => (c.url.endsWith('/ai-key') ? new Promise<Response>((r) => { release = r; }) : undefined);
-  assert.equal((await ensureAiAccess()).kind, 'local', 'la consulta va en segundo plano: no retrasa la llamada');
+  assert.equal((await ensureAiAccess(20)).kind, 'local', 'no espera indefinidamente');
+  release(Response.json(status(false)));
+  // La cuenta cambia durante esa espera: lo que pidió una no sale con el acceso de otra.
   await new Promise((r) => setTimeout(r, 5));
+  const switched = ensureAiAccess();
+  await new Promise((r) => setTimeout(r, 5));
+  s().setSyncSettings({ currentUser: user({ id: 'u-otra', organizationId: 'org-b' }) });
   release(Response.json(status(true, 2)));
-  await new Promise((r) => setTimeout(r, 5));
-  assert.equal((await ensureAiAccess()).kind, 'organization');
-  const count = calls.length;
-  await ensureAiAccess();
-  assert.equal(calls.length, count, 'con la de la organización no se vuelve a preguntar');
+  await assert.rejects(switched, /La sesión cambió/);
 }
 
 // ── 6. Asistente: editora en un dispositivo nuevo, y sesión cambiada a mitad del turno ───────────────────────────────────

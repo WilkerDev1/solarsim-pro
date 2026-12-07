@@ -10,22 +10,26 @@ export const currentAiAccess = (): AiAccess => resolveAiAccess(useSimulationStor
 /** Acceso a la IA para pintar la interfaz (se vuelve a pintar si cambian la sesión, la organización o la clave local). */
 export const useAiAccess = (): AiAccess => useSimulationStore(useShallow((s) => resolveAiAccess(s)));
 
+/** Lo que espera una llamada con clave del dispositivo a saber si la organización ya tiene la suya. */
+const ORGANIZATION_CHECK_MS = 3000;
+
 /**
- * Acceso para una llamada: espera a saber si la organización tiene clave antes de usar la local o rendirse. Si la cuenta
- * cambia durante la espera, lanza: lo que pidió una cuenta (audio, facturas) nunca sale con el acceso de otra.
+ * Acceso para una llamada: espera a saber si la organización tiene clave antes de usar la local o rendirse. También si antes
+ * no la tenía: un ADMIN pudo activarla con la app abierta, y desde entonces ninguna llamada sale con la del dispositivo. Esa
+ * segunda espera es corta: con el servidor caído, la clave del dispositivo sigue sirviendo. Si la cuenta cambia durante la
+ * espera, lanza: lo que pidió una cuenta (audio, facturas) nunca sale con el acceso de otra.
  */
-export async function ensureAiAccess(): Promise<AiAccess> {
+export async function ensureAiAccess(checkMs = ORGANIZATION_CHECK_MS): Promise<AiAccess> {
   const state = useSimulationStore.getState();
-  if (shouldCheckOrganizationAiKey(state)) {
-    const scope = aiKeyScope(state.syncSettings);
-    await state.loadOrganizationAiKey();
-    if (aiKeyScope(useSimulationStore.getState().syncSettings) !== scope) throw new Error('La sesión cambió. Vuelve a intentarlo.');
+  const scope = aiKeyScope(state.syncSettings);
+  if (shouldCheckOrganizationAiKey(state)) await state.loadOrganizationAiKey();
+  else if (scope && currentAiAccess().kind === 'local') {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([state.loadOrganizationAiKey(), new Promise<void>((resolve) => { timer = setTimeout(resolve, checkMs); })]);
+    clearTimeout(timer);
   }
-  const access = currentAiAccess();
-  // Con sesión y clave del dispositivo: un ADMIN pudo activar la de la organización con la app abierta. Se pregunta en
-  // segundo plano, sin retrasar esta llamada; la siguiente ya usa la de la organización.
-  if (access.kind === 'local' && aiKeyScope(state.syncSettings)) void state.loadOrganizationAiKey();
-  return access;
+  if (aiKeyScope(useSimulationStore.getState().syncSettings) !== scope) throw new Error('La sesión cambió. Vuelve a intentarlo.');
+  return currentAiAccess();
 }
 
 export async function createAiClient(access: AiAccess): Promise<LlmClient> {
