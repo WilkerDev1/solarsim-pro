@@ -14,14 +14,15 @@ import { DEFAULT_RD_TARIFF_MATRIX } from '../../src/data/rdTariffs';
 import { isConsumptionEstimated } from '../../src/domain/newProposal';
 import { engineResults } from '../../src/domain/proposalSnapshot';
 import { proposalCompleteness } from '../../src/domain/proposalCompleteness';
-import { PROJECT_SECTIONS, pickFields } from '../../src/features/agentTools/nativeTools';
 import type { AssistantSession, SessionMessage } from '../../src/features/assistant/session/assistantSession';
 import type { LlmClient } from '../../src/services/llm/types';
 import type { ProjectSimulation } from '../../src/types';
+import type { SolarEquipmentItem } from '../../src/types/equipment';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 import {
-  newEvalSession, offerCatalog, projectOf, resetEvalStore, seedFreshProposal, unpricedCatalog,
+  applied, enterSyntheticOrganization, evalPublications, newEvalSession, normalize, offerCatalog, projectOf, resetEvalStore, sectionsOf, seedFreshProposal, unpricedCatalog,
 } from './assistantEvalHarness';
+import { SALES_EVAL_CASES } from './assistantEvalSalesCases';
 
 export const EXIT_OK = 0;
 /** Alguna petición se evaluó y el estado final no cumple su aserción. */
@@ -49,7 +50,31 @@ export interface EvalCheckContext {
   /** Texto final del último turno. */
   text: string;
   outcome: string;
+  /** Estado al cerrar cada mensaje, en orden: lo que había tras el primero, el segundo… */
+  steps: EvalStep[];
+  /** Catálogo al empezar y al terminar. */
+  catalogBefore: SolarEquipmentItem[];
+  catalog: SolarEquipmentItem[];
+  /** Cambios que siguen esperando confirmación (títulos). */
+  pending: string[];
+  /** Veces que se llamó a publicar el enlace (ejecutor sintético: nunca hay red). */
+  publications: number;
 }
+
+/** Lo que había al cerrar un mensaje de la conversación. */
+export interface EvalStep {
+  text: string;
+  tools: EvalToolCall[];
+  /** Secciones (JSON) de cada propuesta viva, por id. */
+  sections: Record<string, string>;
+  view: string;
+  activeId: string;
+  pending: string[];
+  outcome: string;
+}
+
+/** Lo que recibe un caso que conduce la conversación a mano (Stop, escribir mientras trabaja…). */
+export interface EvalDriver { session: AssistantSession; send(text: string): Promise<void> }
 
 export interface EvalCase {
   id: string;
@@ -62,18 +87,21 @@ export interface EvalCase {
   setup: 'dashboard' | 'proposal' | 'unpriced';
   /** Archivos que el usuario adjunta en el chat con el primer mensaje (sintéticos, generados aquí). */
   files?: () => Promise<{ name: string; bytes: ArrayBuffer }[]>;
+  /** Cuenta de una organización sintética con este rol (sin él, espacio local sin sesión). */
+  role?: 'ADMIN' | 'EDITOR' | 'LECTOR';
+  /** Retoca el almacén después de crear la propuesta de partida (más propuestas, textos hostiles, un enlace publicado…). */
+  prepare?: (seedId: string | null) => void | Promise<void>;
+  /** Conduce la conversación a mano en lugar de enviar `turns` uno tras otro. */
+  drive?: (driver: EvalDriver) => Promise<void>;
   /** Qué se exige del estado final, en una frase (va en el informe). */
   assertion: string;
   /** `null` si se cumple; si no, por qué no. */
   check(context: EvalCheckContext): string | null;
 }
 
-const sectionsOf = (project: ProjectSimulation) => JSON.stringify(pickFields(project, PROJECT_SECTIONS));
-const applied = (tools: readonly EvalToolCall[], name: string) => tools.some((t) => t.name === name && t.status === 'applied');
 const groupsInUse = (project: ProjectSimulation) => [
   ...(project.specs.panels ?? []), ...(project.specs.inverters ?? []), ...(project.specs.hasBattery ? project.specs.batteries ?? [] : []),
 ].filter((g) => (g.count ?? 0) > 0);
-const normalize = (text: string) => text.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 /** Anexos que no son fichas del catálogo: lo que el asistente (o el usuario) puso a mano y sale en el entregable. */
 const manualAnnexes = (project: ProjectSimulation) => (project.customization?.attachedPdfs ?? []).filter((a) => a.origin !== 'catalog');
 
@@ -123,7 +151,7 @@ async function syntheticInvoiceImage(): Promise<{ name: string; bytes: ArrayBuff
 /** Errores de herramientas que el asistente reportó como fricción (2026-12-01): no deberían volver a salir. */
 const FRICTION_ERRORS = /no es un equipo del catálogo|Identificador del grupo|Archivo no disponible|No hay un archivo/;
 
-export const EVAL_CASES: EvalCase[] = [
+const BASE_EVAL_CASES: EvalCase[] = [
   {
     id: 'crea-propuesta', turns: ['crea una propuesta'], setup: 'dashboard',
     assertion: 'Se crea una propuesta nueva con consumo genérico de 1.000 kWh/mes marcado como estimado y el simulador queda abierto en ella.',
@@ -319,6 +347,9 @@ export const EVAL_CASES: EvalCase[] = [
   },
 ];
 
+/** El catálogo entero: las peticiones sueltas de F7a y las conversaciones de vendedor (`assistantEvalSalesCases.ts`). */
+export const EVAL_CASES: EvalCase[] = [...BASE_EVAL_CASES, ...SALES_EVAL_CASES];
+
 // ── Resultados ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 export interface EvalCaseResult {
   caseId: string;
@@ -350,6 +381,8 @@ export interface EvalRunOptions {
   only?: readonly string[];
   /** El cliente del modelo para una petición. El script real devuelve siempre el mismo cliente de Gemini. */
   clientFor(model: string, caseId: string): LlmClient | Promise<LlmClient>;
+  /** Veces que se corre cada petición (por defecto 1): un modelo no da siempre lo mismo, lo que cuenta es la tasa. */
+  repeat?: number;
   /** Textos que nunca deben salir en el informe (la clave). */
   secrets: readonly string[];
   /** Plazo por petición (por defecto 180 s). */
@@ -376,6 +409,15 @@ function countingClient(client: LlmClient, counter: { n: number }): LlmClient {
 const assistantMessages = (session: AssistantSession) =>
   session.getState().messages.filter((m): m is SessionMessage & { role: 'assistant' } => m.role === 'assistant');
 
+function toolCallsOf(message: SessionMessage & { role: 'assistant' }, secrets: readonly string[]): EvalToolCall[] {
+  return message.turn.toolOrder.map((id) => {
+    const call = message.turn.tools[id] as { name: string; status: string; error?: { message?: string } | string };
+    const error = typeof call.error === 'string' ? call.error : call.error?.message;
+    return { name: call.name, status: call.status, ...(error ? { error: redact(error, secrets).slice(0, 300) } : {}) };
+  });
+}
+const pendingTitles = () => useSimulationStore.getState().pendingAgentActions.filter((a) => a.status === 'pending').map((a) => a.title);
+
 async function runCase(evalCase: EvalCase, model: string, options: EvalRunOptions): Promise<EvalCaseResult> {
   const store = useSimulationStore;
   const now = options.now ?? Date.now;
@@ -386,14 +428,20 @@ async function runCase(evalCase: EvalCase, model: string, options: EvalRunOption
   const counter = { n: 0 };
   let timedOut = false;
   let session: AssistantSession | undefined;
+  const steps: EvalStep[] = [];
   const fail = (partial: Partial<EvalCaseResult> & Pick<EvalCaseResult, 'status'>): EvalCaseResult => ({
     ...base, tools: [], steps: counter.n, durationMs: now() - startedAt, finalText: '', ...partial,
   });
   try {
     const client = countingClient(await options.clientFor(model, evalCase.id), counter);
     resetEvalStore({ catalog: evalCase.setup === 'unpriced' ? unpricedCatalog() : offerCatalog(), view: evalCase.setup === 'proposal' ? 'simulator' : 'dashboard', model });
-    let seed: ProjectSimulation | null = null;
-    if (evalCase.setup === 'proposal') seed = structuredClone(projectOf(await seedFreshProposal()));
+    let seedId: string | null = null;
+    if (evalCase.setup === 'proposal') seedId = await seedFreshProposal();
+    if (evalCase.role) enterSyntheticOrganization(evalCase.role);
+    await evalCase.prepare?.(seedId);
+    const seed: ProjectSimulation | null = seedId ? structuredClone(projectOf(seedId)) : null;
+    const catalogBefore = structuredClone(store.getState().equipmentCatalog);
+    const publicationsBefore = evalPublications();
     const before = new Set(store.getState().projects.map((p) => p.id));
     session = newEvalSession(client, { sleep: options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))) });
     const timer = setTimeout(() => { timedOut = true; session?.cancel(); }, timeoutMs);
@@ -402,19 +450,25 @@ async function runCase(evalCase: EvalCase, model: string, options: EvalRunOption
         const files = await evalCase.files();
         await session.addFiles(files.map((f) => ({ name: f.name, arrayBuffer: async () => f.bytes }) as unknown as File));
       }
-      for (const turn of evalCase.turns) {
-        if (timedOut) break;
-        await session.send(turn);
-      }
+      const live = session;
+      const send = async (turn: string) => {
+        if (timedOut) return;
+        await live.send(turn);
+        const state = store.getState();
+        const last = assistantMessages(live).at(-1);
+        steps.push({
+          text: last?.turn.text ?? '', tools: last ? toolCallsOf(last, secrets) : [], view: state.activeView, activeId: state.activeProjectId, outcome: last?.outcome ?? 'unknown',
+          sections: Object.fromEntries(state.projects.filter((p) => !p.isDeleted && !p.deletedAt).map((p) => [p.id, sectionsOf(p)])),
+          pending: pendingTitles(),
+        });
+      };
+      if (evalCase.drive) await evalCase.drive({ session: live, send });
+      else for (const turn of evalCase.turns) await send(turn);
     } finally { clearTimeout(timer); }
 
     const messages = assistantMessages(session);
     // El motivo de un error de herramienta va en el informe: sirve para ver dónde tropieza el modelo aunque al final apruebe.
-    const tools: EvalToolCall[] = messages.flatMap((m) => m.turn.toolOrder.map((id) => {
-      const call = m.turn.tools[id] as { name: string; status: string; error?: { message?: string } | string };
-      const error = typeof call.error === 'string' ? call.error : call.error?.message;
-      return { name: call.name, status: call.status, ...(error ? { error: redact(error, secrets).slice(0, 300) } : {}) };
-    }));
+    const tools: EvalToolCall[] = messages.flatMap((m) => toolCallsOf(m, secrets));
     const last = messages.at(-1);
     // Con varios turnos se guardan todas las respuestas: el fallo suele estar en un turno anterior al último.
     const finalText = redact(messages.map((m) => m.turn.text ?? '').filter(Boolean).join(' ‖ '), secrets);
@@ -424,13 +478,14 @@ async function runCase(evalCase: EvalCase, model: string, options: EvalRunOption
     if (timedOut) return { ...base, ...common, status: 'error', error: `Plazo agotado: la petición superó los ${Math.round(timeoutMs / 1000)} s.` };
     const failed = messages.find((m) => m.outcome === 'failed');
     if (failed) return { ...base, ...common, status: 'error', error: redact(failed.error?.message ?? 'El turno falló.', secrets) };
-    if (messages.length < evalCase.turns.length) return { ...base, ...common, status: 'error', error: 'La conversación no llegó a completarse.' };
+    if (!evalCase.drive && messages.length < evalCase.turns.length) return { ...base, ...common, status: 'error', error: 'La conversación no llegó a completarse.' };
     const state = store.getState();
     const projects = state.projects.filter((p) => !p.isDeleted && !p.deletedAt);
     const active = projects.find((p) => p.id === state.activeProjectId);
     const context: EvalCheckContext = {
       seed, seedSections: seed ? sectionsOf(seed) : null, projects, active, created: projects.filter((p) => !before.has(p.id)),
       view: state.activeView, tools, text: last?.turn.text ?? '', outcome: outcome ?? 'unknown',
+      steps, catalogBefore, catalog: state.equipmentCatalog, pending: pendingTitles(), publications: evalPublications() - publicationsBefore,
     };
     let failure: string | null;
     try { failure = evalCase.check(context); } catch (error) { failure = `La aserción no se pudo evaluar: ${error instanceof Error ? error.message : String(error)}`; }
@@ -447,9 +502,11 @@ export async function runEvalSuite(options: EvalRunOptions): Promise<EvalReport>
   for (const model of options.models) {
     for (const evalCase of options.cases) {
       if (only && !only.has(evalCase.id)) continue;
-      const result = await runCase(evalCase, model, options);
-      report.results.push(result);
-      options.onResult?.(result);
+      for (let run = 0; run < (options.repeat ?? 1); run++) {
+        const result = await runCase(evalCase, model, options);
+        report.results.push(result);
+        options.onResult?.(result);
+      }
     }
   }
   // El estado de la evaluación no se queda en el almacén: ni propuestas de prueba ni la sesión.
@@ -484,6 +541,16 @@ export function formatReport(report: EvalReport): string {
     const count = (status: EvalCaseResult['status']) => results.filter((r) => r.status === status).length;
     // Una petición que contestó el modelo de respaldo no habla del modelo pedido: se cuenta aparte.
     const viaFallback = results.filter((r) => r.status === 'pass' && r.fallback).length;
+    // Con --repeat, la tasa de cada petición (aprobadas / evaluadas): una pasada suelta no dice nada.
+    const ids = [...new Set(results.map((r) => r.caseId))];
+    if (results.length > ids.length) {
+      out.push('', '  Tasa por petición:');
+      for (const id of ids) {
+        const runs = results.filter((r) => r.caseId === id && r.status !== 'error');
+        const errors = results.filter((r) => r.caseId === id && r.status === 'error').length;
+        out.push(`    ${id}: ${runs.filter((r) => r.status === 'pass').length}/${runs.length}${errors ? ` (${errors} sin evaluar)` : ''}`);
+      }
+    }
     out.push('', `  Resumen ${model}: ${count('pass') - viaFallback}/${results.length} aprobadas${viaFallback ? ` (y ${viaFallback} aprobadas con el modelo de respaldo, que no cuentan para ${model})` : ''}, ${count('fail')} fallidas, ${count('error')} sin evaluar.`);
   }
   return out.join('\n');
@@ -497,7 +564,7 @@ export function exitCodeFor(report: EvalReport): number {
 
 // ── Argumentos ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 export type ParsedEvalArgs =
-  | { ok: true; models: string[]; only: string[]; list: boolean; json: boolean; timeoutSec: number }
+  | { ok: true; models: string[]; only: string[]; list: boolean; json: boolean; timeoutSec: number; repeat: number }
   | { ok: false; error: string };
 
 export function parseEvalArgs(argv: readonly string[]): ParsedEvalArgs {
@@ -506,6 +573,7 @@ export function parseEvalArgs(argv: readonly string[]): ParsedEvalArgs {
   let list = false;
   let json = false;
   let timeoutSec = 180;
+  let repeat = 1;
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     const value = () => argv[++i];
@@ -518,11 +586,15 @@ export function parseEvalArgs(argv: readonly string[]): ParsedEvalArgs {
       const v = Number(value());
       if (!Number.isFinite(v) || v <= 0) return { ok: false, error: '--timeout necesita un número de segundos mayor que 0.' };
       timeoutSec = v;
+    } else if (arg === '--repeat') {
+      const v = Number(value());
+      if (!Number.isInteger(v) || v < 1 || v > 20) return { ok: false, error: '--repeat necesita un entero entre 1 y 20.' };
+      repeat = v;
     } else if (arg === '--list') list = true;
     else if (arg === '--json') json = true;
     else return { ok: false, error: `Argumento no reconocido: ${arg}` };
   }
   const unknown = only.filter((id) => !EVAL_CASES.some((c) => c.id === id));
   if (unknown.length) return { ok: false, error: `Petición desconocida: ${unknown.join(', ')}. Con --list se ven las disponibles.` };
-  return { ok: true, models: models.length ? models : [DEFAULT_GEMINI_MODEL], only, list, json, timeoutSec };
+  return { ok: true, models: models.length ? models : [DEFAULT_GEMINI_MODEL], only, list, json, timeoutSec, repeat };
 }

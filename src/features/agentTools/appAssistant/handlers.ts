@@ -110,8 +110,12 @@ export function translateOperations(project: ProjectSimulation, ops: readonly Pr
 const changesFingerprint = (changes: readonly ProjectFieldChange[]) => JSON.stringify(changes.map((c) => [c.path, c.before, c.after]));
 export const STALE_PREVIEW_MESSAGE = 'Los datos cambiaron desde la propuesta del cambio; pide al asistente que lo prepare de nuevo.';
 
+const PREVIEW_NOTE = 'Vista previa: NO se escribió nada y la propuesta sigue como estaba. Da la cifra de results.after; para aplicarlo, la misma llamada sin previewOnly y solo si el usuario lo pide.';
+
 const editProposal: NativeHandler = (args, ctx) => {
-  const project = requireEditableProject(args.proposalId);
+  // Una pregunta («¿y si le pongo 20 paneles?») no escribe: basta con ver la propuesta, también para una cuenta de solo lectura.
+  const previewOnly = args.previewOnly === true;
+  const project = previewOnly ? findVisibleProject(args.proposalId) : requireEditableProject(args.proposalId);
   const ops = args.ops as ProposalOperation[];
   const opCtx = operationContext();
   const translation = translateOperations(project, ops, opCtx);
@@ -122,6 +126,9 @@ const editProposal: NativeHandler = (args, ctx) => {
   if (!preview.changes.length) {
     return { data: { proposalId: project.id, changes: [], results: results(project, project), warnings: [...warnings, 'Sin cambios: la propuesta ya estaba así.'] } satisfies ToolPayload };
   }
+  // Sin plan no hay escritura, confirmación, actividad ni deshacer: solo el diff y los resultados del motor.
+  if (previewOnly)
+    return { data: { proposalId: project.id, changes: preview.changes, results: results(project, preview.project), warnings, data: { applied: false, note: PREVIEW_NOTE } } satisfies ToolPayload };
   const editKey = editKeyOf(ctx);
   const idempotencyKey = ctx.turnId && ctx.callId ? `${ctx.turnId}:${ctx.callId}` : undefined;
   const title = (typeof args.title === 'string' && args.title.trim()) || `Editar ${project.client.name}`;

@@ -114,7 +114,7 @@ assert.match(conduct, /precio que el usuario dicta o que figura en su hoja/i, 'e
 assert.match(conduct, /oferta de proveedor.*precio genérico/is, 'después, oferta y genérico');
 assert.match(conduct, /todas las filas de equipos/i, 'una hoja se pasa entera');
 assert.match(conduct, /dupl[ií]ca/i, 'sabe duplicar');
-assert.match(conduct, /dos o tres frases/i, 'respuestas cortas');
+assert.match(conduct, /una o dos frases cortas/i, 'respuestas cortas');
 assert.doesNotMatch(conduct, /qué cambió, qué supusiste, qué falta/i, 'sin el resumen largo de cada turno');
 
 console.log('PASS: precios proactivos por defecto, control estricto opcional, duplicar y conducta breve.');

@@ -10,7 +10,7 @@
 //   GEMINI_API_KEY=… npx tsx scripts/qa/evalAssistant.ts --only crea-propuesta,deshaz-eso --timeout 120 --json
 //   npx tsx scripts/qa/evalAssistant.ts --list        (no necesita clave)
 // Opciones: --model <id> (repetible; sin ella, el modelo base de la app), --only <ids> (separados por comas), --timeout <s> por
-// petición (180), --json (informe en JSON), --list (muestra las peticiones).
+// petición (180), --repeat <n> (corre cada una n veces y da la tasa), --json (informe en JSON), --list (muestra las peticiones).
 // Salida: 0 todas las aserciones se cumplen; 1 alguna no se cumple; 2 argumento inválido o falta la clave; 3 alguna petición no se
 // pudo evaluar (clave inválida, cuota, red, plazo): no es un fallo del asistente.
 //
@@ -34,11 +34,20 @@ Object.defineProperty(globalThis, 'localStorage', {
   },
 });
 
+// La única red permitida es la API de Gemini: cualquier otra petición (API de SolarSim, visor, radiación) falla aquí mismo.
+const GEMINI_HOST = 'generativelanguage.googleapis.com';
+const networkFetch = globalThis.fetch;
+globalThis.fetch = (async (...args: Parameters<typeof networkFetch>) => {
+  const target = new URL(args[0] instanceof Request ? args[0].url : String(args[0]));
+  if (target.hostname !== GEMINI_HOST) throw new TypeError(`Red bloqueada en la evaluación: ${target.hostname}`);
+  return networkFetch.apply(globalThis, args);
+}) as typeof networkFetch;
+
 const { EVAL_CASES, EXIT_ERROR, EXIT_OK, EXIT_USAGE, exitCodeFor, formatReport, formatResult, parseEvalArgs, runEvalSuite } = await import('./assistantEvalRunner');
 
 const argv = process.argv.slice(2);
 if (argv.includes('--help') || argv.includes('-h')) {
-  console.log('Uso: GEMINI_API_KEY=… npx tsx scripts/qa/evalAssistant.ts [--model <id>]… [--only <ids>] [--timeout <s>] [--json] [--list]');
+  console.log('Uso: GEMINI_API_KEY=… npx tsx scripts/qa/evalAssistant.ts [--model <id>]… [--only <ids>] [--timeout <s>] [--repeat <n>] [--json] [--list]');
   process.exit(EXIT_OK);
 }
 const parsed = parseEvalArgs(argv);
@@ -54,7 +63,7 @@ const { createGeminiLlmClient } = await import('../../src/services/llm/geminiAda
 const client = createGeminiLlmClient({ apiKey });
 if (!parsed.json) console.log(`Evaluando ${parsed.only.length || EVAL_CASES.length} peticiones con ${parsed.models.join(', ')} (plazo ${parsed.timeoutSec} s por petición)…\n`);
 const report = await runEvalSuite({
-  models: parsed.models, cases: EVAL_CASES, only: parsed.only, secrets: [apiKey], timeoutMs: parsed.timeoutSec * 1000,
+  models: parsed.models, cases: EVAL_CASES, only: parsed.only, secrets: [apiKey], timeoutMs: parsed.timeoutSec * 1000, repeat: parsed.repeat,
   clientFor: () => client,
   // En vivo, una por una: una evaluación completa tarda minutos.
   onResult: parsed.json ? undefined : (result) => console.log(formatResult(result)),

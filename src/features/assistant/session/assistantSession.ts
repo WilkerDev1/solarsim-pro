@@ -570,7 +570,9 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
             };
           }
           const { before, after } = response.results ?? { before: null, after: null };
-          if (response.proposalId && after) {
+          // Una vista previa (size_system, previewOnly) no deja nada pendiente: su «después» no es el estado de la propuesta.
+          const hypothetical = (response.data as { applied?: boolean } | undefined)?.applied === false;
+          if (response.proposalId && after && !hypothetical) {
             // Lo que ya faltaba antes del turno no es de este turno: se marca solo lo que el turno deja pendiente.
             if (!knownBefore.has(response.proposalId)) knownBefore.set(response.proposalId, new Set(before && !before.complete ? before.reasons.map((r) => r.message) : []));
             const already = knownBefore.get(response.proposalId)!;

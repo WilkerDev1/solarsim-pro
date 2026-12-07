@@ -91,7 +91,9 @@ export function findVisibleProject(id: string) {
 /** Writer role, same organization, not trashed and not in conflict. */
 export function requireEditableProject(id: string) {
   const project = findVisibleProject(id);
-  if (!canWriteWorkspace() || !canEditCommercial(project, store().syncSettings))
+  // El motivo exacto: con uno genérico el asistente mandaba a un LECTOR a revisar la papelera o a duplicar la propuesta.
+  if (!canWriteWorkspace()) throw new Error(workspaceReadOnlyMessage());
+  if (!canEditCommercial(project, store().syncSettings))
     throw new Error('Esta propuesta no admite cambios: revisa permisos, papelera o conflictos pendientes.');
   return project;
 }
