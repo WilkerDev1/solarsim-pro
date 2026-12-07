@@ -93,6 +93,8 @@ export type OperationTranslation =
     ok: true; edits: ProjectFieldEdit[]; warnings: string[];
     /** El lote pide una cobertura objetivo; `panelsGiven`: y también la cantidad de paneles (no hay nada que preguntar). */
     coverage?: { panelsGiven: boolean };
+    /** El consumo nuevo sale de ajustar el estimado de fábrica: sigue siendo una estimación. */
+    consumptionStillEstimated?: boolean;
   }
   | { ok: false; errors: ProjectEditError[]; warnings: string[] };
 
@@ -254,8 +256,10 @@ export function operationsToEdits(project: ProjectSimulation, ops: readonly Prop
   const intent = (value: ProjectIntent) => projectIntentEdits(project, value, ctx).forEach((edit) => push(edit.path, edit.value));
   // Consumo de trabajo: «ponle baterías» dimensiona con el consumo del propio lote, en cualquier orden (se calcula al final).
   let consumption: number[] = project.monthlyConsumption;
+  let estimated = isConsumptionEstimated(project);
+  let estimateAdjusted = false;
   const takeConsumption = (value: unknown) => {
-    if (Array.isArray(value) && value.length === 12 && value.every((n) => typeof n === 'number' && Number.isFinite(n))) consumption = value as number[];
+    if (Array.isArray(value) && value.length === 12 && value.every((n) => typeof n === 'number' && Number.isFinite(n))) { consumption = value as number[]; estimated = false; }
   };
   let autoBatteryCount = false;
   // Contradicciones de baterías en el mismo lote: el índice de la operación que las incluye o las quita.
@@ -283,8 +287,9 @@ export function operationsToEdits(project: ProjectSimulation, ops: readonly Prop
         fail(at, `El consumo quedaría en cero o negativo: hoy el mes más bajo tiene ${es(lowest)} kWh. Pregunta cuánto consume.`);
         return;
       }
-      if (consumption === project.monthlyConsumption && isConsumptionEstimated(project)) warnings.push(`El cambio partió del consumo estimado de fábrica (${es(consumption[0])} kWh/mes), que no es un dato del cliente: confírmalo.`);
-      takeConsumption(months);
+      if (estimated && !estimateAdjusted) warnings.push(`El cambio partió del consumo estimado de fábrica (${es(consumption[0])} kWh/mes), que no es un dato del cliente: confírmalo.`);
+      estimateAdjusted = estimated;
+      consumption = months;
       overwrite('monthlyConsumption', months);
     } else if (op.what === 'margin') {
       const pct = next(marginPct);
@@ -574,7 +579,7 @@ export function operationsToEdits(project: ProjectSimulation, ops: readonly Prop
   }
 
   if (errors.length) return { ok: false, errors, warnings };
-  return { ok: true, edits, warnings, ...(coverageAsked ? { coverage: { panelsGiven } } : {}) };
+  return { ok: true, edits, warnings, ...(coverageAsked ? { coverage: { panelsGiven } } : {}), ...(estimated && estimateAdjusted ? { consumptionStillEstimated: true } : {}) };
 }
 
 // ── size_system ─────────────────────────────────────────────────────────────────────────────

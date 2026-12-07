@@ -31,7 +31,7 @@ export interface PlannedRowView {
   value: string;
 }
 
-export type ChangeCardStatus = 'applied' | 'pending_confirmation' | 'undone' | 'rejected' | 'expired' | 'error';
+export type ChangeCardStatus = 'applied' | 'running' | 'pending_confirmation' | 'undone' | 'rejected' | 'expired' | 'error';
 
 export interface ChangeCardInput {
   status: ChangeCardStatus;
@@ -228,6 +228,7 @@ export interface ChangeCardView {
 
 const HEADLINES: Record<ChangeCardStatus, { headline: string; title: string; tone: ChangeCardView['tone'] }> = {
   applied: { headline: 'Cambios aplicados', title: 'Cambios en la propuesta', tone: 'applied' },
+  running: { headline: 'En curso', title: 'Cambio en curso', tone: 'pending' },
   pending_confirmation: { headline: 'Espera tu confirmación', title: 'Cambio por confirmar', tone: 'pending' },
   undone: { headline: 'Cambio deshecho', title: 'Cambios en la propuesta', tone: 'neutral' },
   rejected: { headline: 'Cambio rechazado', title: 'Cambio por confirmar', tone: 'neutral' },
@@ -245,7 +246,7 @@ function informativeTitle(plannedTitle: string | undefined, ...said: (string | u
 
 function summaryText(status: ChangeCardStatus, total: number, derived: number, planned: number): string {
   // Una acción sin diff de propuesta que espera confirmación (publicar el enlace, guardar un escaneo) no es «sin cambios».
-  if (!total) return status === 'error' ? 'No se cambió nada.' : status === 'pending_confirmation' ? 'No se ha aplicado todavía.' : status === 'applied' && planned ? 'Aplicado.' : 'Sin cambios.';
+  if (!total) return status === 'error' ? 'No se cambió nada.' : status === 'pending_confirmation' ? 'No se ha aplicado todavía.' : status === 'running' ? 'En curso: todavía no está hecho.' : status === 'applied' && planned ? 'Aplicado.' : 'Sin cambios.';
   const base = plural(total, 'cambio', 'cambios');
   const extra = derived ? ` (${plural(derived, 'ajustado solo', 'ajustados solos')})` : '';
   return status === 'pending_confirmation' ? `${base}${extra}: no se ha aplicado todavía.` : `${base}${extra}`;

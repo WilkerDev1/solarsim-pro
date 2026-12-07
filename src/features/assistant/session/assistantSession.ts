@@ -27,7 +27,7 @@
 import { useSimulationStore } from '../../../store/useSimulationStore';
 import { DEFAULT_GEMINI_MODEL, FALLBACK_GEMINI_MODEL } from '../../../services/llm/models';
 import { assistantTurnContext } from '../../../../shared/agentTools/rules';
-import { confirmsTool, isDestructiveTool } from './chatConfirmation';
+import { confirmsTool, isChatConfirmation, isDestructiveTool } from './chatConfirmation';
 import type { LlmClient, LlmContent, LlmPart, LlmToolDeclaration } from '../../../services/llm/types';
 import { listAssistantToolset, executeAssistantToolset, type AssistantToolResponse } from '../../agentTools/appAssistant/toolset';
 import { appAssistantToolDefinitions } from '../../agentTools/appAssistant/definitions';
@@ -104,6 +104,8 @@ export interface SessionAssistantMessage {
   toolCards?: { callId: string; card: AssistantToolCard }[];
   /** Tarjetas de cambio (ChangeCard de F5a) de las respuestas de herramientas del turno, en orden de llamada. */
   changeCards?: { callId: string; input: ChangeCardInput }[];
+  /** Propuesta abierta al pedirlo: un «sí» con otra abierta no confirma lo de esta. */
+  openProposalId?: string;
   /** Cuándo empezó el turno (ms). */
   startedAt?: number;
   /** Registro del turno para la exportación (`chatExport.ts`): rondas, razonamiento, herramientas con argumentos y resultado. */
@@ -242,6 +244,14 @@ const toolKind = (name: string) => appAssistantToolDefinitions().find((d) => d.n
 export function assistantToolLabel(name: string): string {
   return appAssistantToolDefinitions().find((d) => d.name === name)?.title ?? name.replace(/_/g, ' ');
 }
+
+/** Propuesta que el usuario tiene delante (ninguna en las vistas generales). */
+const openProposalId = (): string | undefined => assistantProjectId(store().activeView, store().activeProjectId);
+
+/** Lo que hizo un «sí» con lo pendiente: títulos de lo aplicado y de lo que sigue esperando su botón. */
+interface ChatConfirmation { applied: string[]; held: string[] }
+const NO_CONFIRMATION: ChatConfirmation = { applied: [], held: [] };
+const HELD_NOTE = 'La app NO aplicó estos cambios pendientes con este mensaje: no está claro a cuál se refiere (hay varios, se abrió otra propuesta o pidió otra cosa). Siguen esperando: no los prepares otra vez ni los des por hechos; nómbralos y pide que pulse el botón de la tarjeta que corresponda.';
 
 /** Contexto vivo de la app: el mismo objeto que la última parte del mensaje del usuario (`assistantTurnContext`). */
 export function liveAppContext(): Record<string, unknown> {
@@ -433,7 +443,8 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
   };
 
   /** `fromQueue`: el texto y los archivos salen de la cola, así que el compositor (lo que se escribe ahora) no se toca. */
-  async function runTurn(text: string, files: readonly ChatFile[], fromQueue = false, confirmedByUser: readonly string[] = [], voice = false): Promise<void> {
+  async function runTurn(text: string, files: readonly ChatFile[], fromQueue = false, confirmation: ChatConfirmation = NO_CONFIRMATION, voice = false): Promise<void> {
+    const confirmedByUser = confirmation.applied;
     const owner = state.owner;
     const myGeneration = generation;
     const turnId = (deps.newTurnId ?? defaultTurnId)();
@@ -442,7 +453,7 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
       ...(voice ? { voice: true } : {}), ...(confirmedByUser.length ? { confirmed: [...confirmedByUser] } : {}),
     };
     const assistantId = turnId;
-    let assistant: SessionAssistantMessage = { id: assistantId, role: 'assistant', turn: initialTurnState(turnId), liveText: '', startedAt: Date.now(), log: [] };
+    let assistant: SessionAssistantMessage = { id: assistantId, role: 'assistant', turn: initialTurnState(turnId), liveText: '', startedAt: Date.now(), openProposalId: openProposalId(), log: [] };
     const stale = () => myGeneration !== generation;
     const update = (fn: (m: SessionAssistantMessage) => SessionAssistantMessage) => {
       if (stale()) return;
@@ -494,7 +505,7 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
           { type: 'text', text: text.slice(0, 12000) },
           ...fileParts,
           // Contexto de la app: última parte del mensaje del usuario (después viaja dentro de cada resultado).
-          { type: 'text', text: JSON.stringify({ appContext: { ...liveAppContext(), ...(confirmedByUser.length ? { confirmedByUser, note: 'El usuario acaba de confirmar esos cambios pendientes con este mensaje y la app ya los aplicó: no los repitas.' } : {}) } }) },
+          { type: 'text', text: JSON.stringify({ appContext: { ...liveAppContext(), ...(confirmedByUser.length ? { confirmedByUser, note: 'El usuario acaba de confirmar esos cambios pendientes con este mensaje y la app ya los aplicó: no los repitas.' } : {}), ...(confirmation.held.length ? { notConfirmed: confirmation.held, notConfirmedNote: HELD_NOTE } : {}) } }) },
         ],
       };
 
@@ -681,20 +692,30 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
     };
   }
 
-  /** Confirma los cambios aún pendientes de la ÚLTIMA respuesta del asistente; devuelve los títulos de los aplicados. */
-  function confirmLatestPending(text: string): string[] {
+  /**
+   * Confirma los cambios aún pendientes de la ÚLTIMA respuesta del asistente: los títulos de los aplicados y los que un «sí» dejó
+   * esperando su botón. Ante la duda de a qué se refiere el «sí», no confirma: con algo destructivo entre varias acciones, ninguna;
+   * y si desde entonces se abrió otra propuesta, tampoco lo que era de la anterior.
+   */
+  function confirmLatestPending(text: string): ChatConfirmation {
     const last = [...state.messages].reverse().find((m): m is SessionAssistantMessage => m.role === 'assistant');
     const waiting = (last?.turn.pendingConfirmations ?? []).flatMap((pending) => {
       const action = last?.resolutions?.[pending.actionId] ? undefined : store().pendingAgentActions.find((a) => a.id === pending.actionId);
       return action && action.status === 'pending' && Date.parse(action.expiresAt) >= Date.now() ? [action] : [];
     });
-    const applied: string[] = [];
+    const open = openProposalId();
+    const movedOn = (actionId: string) => {
+      const target = last?.changeCards?.find((c) => c.input.actionId === actionId)?.input.proposalId;
+      return !!target && !!open && open !== target && open !== last?.openProposalId;
+    };
+    const ambiguous = waiting.length > 1 && waiting.some((action) => isDestructiveTool(action.tool));
+    const result: ChatConfirmation = { applied: [], held: [] };
+    if (!isChatConfirmation(text)) return result;
     for (const action of waiting) {
-      // Revocar o mandar a la papelera: un «sí» inequívoco y solo si no espera nada más (con varias, el botón de cada tarjeta).
-      if (!confirmsTool(text, action.tool) || (isDestructiveTool(action.tool) && waiting.length > 1)) continue;
-      if (session.confirmPending(action.id).success) applied.push(action.title);
+      if (ambiguous || movedOn(action.id) || !confirmsTool(text, action.tool)) result.held.push(action.title);
+      else if (session.confirmPending(action.id).success) result.applied.push(action.title);
     }
-    return applied;
+    return result;
   }
 
   const session: AssistantSession = {
@@ -731,7 +752,7 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
       let voice = input === undefined && state.voiceDraft;
       for (;;) {
         await runTurn(next.text, next.files, fromQueue, confirmed, voice);
-        confirmed = [];
+        confirmed = NO_CONFIRMATION;
         voice = false;
         if (myGeneration !== generation) return;
         const queued = state.queued;

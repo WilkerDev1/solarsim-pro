@@ -7,7 +7,7 @@ import { useSimulationStore } from '../store/useSimulationStore';
 import { executeAssistantToolset, operationsTouchPricing } from '../features/agentTools/appAssistant/toolset';
 import { assistantOwner } from '../features/assistant/tools';
 import { engineResults } from '../domain/proposalSnapshot';
-import { createNewProposal } from '../domain/newProposal';
+import { createNewProposal, isConsumptionEstimated } from '../domain/newProposal';
 import { offerCatalog, projectOf, resetEvalStore, sectionsOf, seedFreshProposal } from '../../scripts/qa/assistantEvalHarness';
 import { DEFAULT_SIMULATION_SETTINGS } from '../store/defaultSimulationSettings';
 import type { ProjectSimulation } from '../types';
@@ -184,6 +184,24 @@ for (const [args, expected] of [
   const r = await edit(id, [{ op: 'adjust', what: 'consumption', delta: -500 }]);
   assert.ok(projectOf(id).monthlyConsumption.every((v) => v === 500));
   assert.match(r.warnings.join(' '), /estimado/);
+  // Sigue siendo una estimación en las consultas posteriores, también tras otro ajuste y al deshacer.
+  assert.equal(isConsumptionEstimated(projectOf(id)), true);
+  await edit(id, [{ op: 'adjust', what: 'consumption', deltaPct: 10 }]);
+  const state = await call('get_proposal_state', { proposalId: id });
+  assert.match(state.warnings.join(' '), /Consumo estimado: 550 kWh/);
+  store.setState({ activeProjectId: id });
+  store.getState().undo();
+  assert.equal(isConsumptionEstimated(projectOf(id)), true);
+  // Un consumo indicado deja de ser estimado, aunque el mismo lote lo ajuste después.
+  await edit(id, [{ op: 'set_consumption', averageMonthlyKWh: 800 }]);
+  assert.equal(isConsumptionEstimated(projectOf(id)), false);
+  await edit(id, [{ op: 'adjust', what: 'consumption', delta: 50 }]);
+  assert.equal(isConsumptionEstimated(projectOf(id)), false);
+}
+{
+  const id = await fresh();
+  await edit(id, [{ op: 'set_consumption', averageMonthlyKWh: 800 }, { op: 'adjust', what: 'consumption', delta: 50 }]);
+  assert.deepEqual([projectOf(id).monthlyConsumption[0], isConsumptionEstimated(projectOf(id))], [850, false]);
 }
 // Margen relativo es un lote de precios, como set_margin_pct; el consumo no.
 assert.equal(operationsTouchPricing([{ op: 'adjust', what: 'margin', delta: 5 }]), true);

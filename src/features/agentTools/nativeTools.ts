@@ -29,6 +29,8 @@ export interface NativeExecution {
   subject?: AgentActivityEntry['subject'];
   /** Turno y clave del paso en el diario de deshacer (F3a), para que `undo_change` encuentre el cambio. */
   activity?: Pick<AgentActivityEntry, 'turnId' | 'editKey'>;
+  /** El efecto termina en la red: se resuelve con el motivo si falló, o con nada si se hizo. Hasta entonces, «en curso». */
+  settled?: Promise<string | undefined>;
 }
 
 /** A mutation prepared by a tool. `execute` revalidates everything because confirmation may happen minutes later. */

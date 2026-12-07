@@ -8,6 +8,8 @@ import { executeAgentTool, listAgentTools } from '../features/agentTools/registr
 import { assistantOwner } from '../features/assistant/tools';
 import { setRevocationExecutor, awaitRevocation } from '../features/agentTools/appAssistant/revocation';
 import { confirmsTool } from '../features/assistant/session/chatConfirmation';
+import { turnChangeCards } from '../features/assistant/panelState';
+import { setPublicationExecutor } from '../features/agentTools/appAssistant/publication';
 import { liveLinkState } from '../features/assistantFeedback/toolCards';
 import { ScriptedLlm } from './support/scriptedLlm';
 import { ShareProposalService } from '../services/shareProposalService';
@@ -23,6 +25,10 @@ for (const text of [
 assert.equal(confirmsTool('sí, bórrala', REVOKE), false, 'la propuesta no es el enlace');
 assert.equal(confirmsTool('sí, revócalo', TRASH), false, 'el enlace no es la propuesta');
 assert.equal(confirmsTool('sí, y ponle 1650', 'publish_proposal_link'), true, 'lo demás sigue igual');
+
+// Pedir que se quite algo nunca publica: «sí, bótala» no es un sí a la publicación que espera.
+for (const text of ['sí, bótala', 'dale, mándala a la papelera', 'sí, revócalo', 'ok, bórrala', 'sí, elimina ese enlace']) assert.equal(confirmsTool(text, 'publish_proposal_link'), false, `«${text}» no publica`);
+assert.equal(confirmsTool('sí, quita el descuento', 'edit_proposal'), true, 'quitar algo de la propuesta sigue siendo una edición');
 
 const store = useSimulationStore;
 const s = () => store.getState();
@@ -174,6 +180,69 @@ try {
     await session.send('sí');
     assert.equal(!!projectOf(id).isDeleted, deleted);
     assert.equal(deletes.length, 0);
+  }
+  // Publicación y papelera a la vez (auditoría de Sol, 2026-12-06): «sí, bótala» publicaba. Con algo destructivo entre varias, ningún
+  // texto confirma nada; el modelo recibe el porqué para pedir el botón.
+  for (const text of ['Sí, bótala', 'sí']) {
+    const id = await setup('EDITOR', 0);
+    let published = 0;
+    setPublicationExecutor(async () => { published++; return { success: true, shareUrl: SHARED_URL }; });
+    const llm = new ScriptedLlm([
+      { functionCalls: [{ id: 'p', name: 'publish_proposal_link', args: { proposalId: id } }, { id: 't', name: TRASH, args: { id } }] }, { text: 'Confirma.' }, { text: 'Usa los botones.' },
+    ]);
+    const session = newEvalSession(llm);
+    await session.send('publícala y bota esta propuesta');
+    assert.deepEqual(pending().map((a) => a.tool).sort(), [TRASH, 'publish_proposal_link']);
+    await session.send(text);
+    await new Promise((r) => setTimeout(r, 5));
+    assert.deepEqual([published, !!projectOf(id).isDeleted, pending().length], [0, false, 2], `«${text}» no confirma ninguna de las dos`);
+    assert.match(JSON.stringify(llm.calls.at(-1)), /notConfirmed/, 'el modelo sabe que el «sí» no aplicó nada');
+    setPublicationExecutor();
+  }
+  // Otra propuesta abierta después de pedirlo: «sí, revócalo» ya no se refiere a la de antes. Pedirlo desde otra sí vale.
+  for (const switched of [true, false]) {
+    const id = await setup();
+    const other = { ...structuredClone(projectOf(id)), id: 'otra-propuesta', client: { ...projectOf(id).client, name: 'Berta Prueba' } };
+    store.setState((st) => ({ projects: [...st.projects, other], activeView: 'simulator', activeProjectId: switched ? id : other.id }));
+    const llm = new ScriptedLlm([{ functionCalls: [{ id: 'r', name: REVOKE, args: { proposalId: id } }] }, { text: 'Confirma.' }, { text: 'Listo.' }]);
+    const session = newEvalSession(llm);
+    await session.send('revoca el enlace de Ana');
+    store.setState({ activeProjectId: other.id });
+    await session.send('Sí, revócalo');
+    await awaitRevocation(assistantOwner(), id, 1000);
+    assert.equal(deletes.length, switched ? 0 : 1);
+    assert.equal(pending().length, switched ? 1 : 0);
+  }
+  // La tarjeta dice la verdad: en curso mientras el visor contesta; si falla, el error y nada en la actividad.
+  for (const fails of [true, false]) {
+    const id = await setup();
+    let release!: (r: Response) => void;
+    viewer(() => new Promise<Response>((r) => { release = r; }));
+    const session = newEvalSession(new ScriptedLlm([{ functionCalls: [{ id: 'r', name: REVOKE, args: { proposalId: id } }] }, { text: 'Confirma.' }]));
+    await session.send('revoca el enlace');
+    const card = () => turnChangeCards(session.getState().messages.at(-1) as never, { agentActivity: s().agentActivity, pendingAgentActions: s().pendingAgentActions, now: Date.now() })[0].input;
+    const logged = () => s().agentActivity.some((a) => a.tool === REVOKE);
+    assert.equal(session.confirmPending(pending()[0].id).success, true);
+    assert.equal(card().status, 'running');
+    await new Promise((r) => setTimeout(r, 5));
+    release(fails ? Response.json({ success: false, error: 'Servicio no disponible' }, { status: 503 }) : ok());
+    await awaitRevocation(assistantOwner(), id, 5000);
+    await new Promise((r) => setTimeout(r, 5));
+    assert.equal(card().status, fails ? 'error' : 'applied');
+    assert.equal(!!card().error?.message, fails);
+    assert.equal(logged(), !fails, 'la actividad solo guarda lo que pasó');
+  }
+  // Papelera primero: la revocación ya preparada de esa propuesta se puede completar.
+  {
+    const id = await setup();
+    await call(REVOKE, { proposalId: id });
+    await call(TRASH, { id });
+    const of = (tool: string) => pending().find((a) => a.tool === tool)!.id;
+    const revoke = of(REVOKE);
+    assert.equal(s().confirmAgentAction(of(TRASH)).success, true);
+    assert.deepEqual(s().confirmAgentAction(revoke).error, undefined);
+    await awaitRevocation(assistantOwner(), id, 1000);
+    assert.ok(ShareProposalService.isShareUrlRevoked(SHARED_URL));
   }
   // ── El contrato externo no cambia ──────────────────────────────────────────────────────────────────────────────────────
   {

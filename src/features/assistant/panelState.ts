@@ -38,7 +38,7 @@ export interface TurnChangeCard {
  */
 export interface TurnDetailsLive {
   agentActivity: readonly Pick<AgentActivityEntry, 'id' | 'status' | 'source' | 'turnId' | 'undo'>[];
-  pendingAgentActions: readonly (Pick<PendingAgentAction, 'id' | 'status' | 'expiresAt' | 'activityId' | 'error'> & Partial<Pick<PendingAgentAction, 'createdAt'>>)[];
+  pendingAgentActions: readonly (Pick<PendingAgentAction, 'id' | 'status' | 'expiresAt' | 'activityId' | 'error'> & Partial<Pick<PendingAgentAction, 'createdAt' | 'running'>>)[];
   /** Las propuestas (para saber si una creada sigue viva o está en la papelera). */
   projects?: readonly { id: string; isDeleted?: boolean }[];
   now: number;
@@ -74,6 +74,10 @@ export function turnChangeCards(
     if (input.status === 'pending_confirmation' && input.actionId) {
       const resolution = message.resolutions?.[input.actionId];
       const action = pending(input.actionId);
+      // Confirmada, pero su efecto está en la red (revocar): en curso, y si al final falla, el fallo.
+      if (action?.status === 'applied' && action.running) return { callId, input: { ...input, status: 'running', actionId: undefined } };
+      if (resolution === 'applied' && action?.status === 'failed')
+        return { callId, input: { ...input, status: 'error', actionId: undefined, error: { code: 'confirm_failed', message: action.error || 'No se pudo aplicar.' } } };
       if (resolution === 'applied' || (!resolution && action?.status === 'applied'))
       {
         // Lo que no se puede deshacer (p. ej. publicar el enlace) queda aplicado sin ofrecer Deshacer.

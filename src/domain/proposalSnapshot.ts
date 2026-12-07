@@ -124,7 +124,7 @@ export function proposalStateSummary(project: ProjectSimulation, options: { open
 export function proposalWarnings(project: ProjectSimulation): string[] {
   const warnings: string[] = [];
   if (isConsumptionEstimated(project)) {
-    warnings.push(`Consumo estimado: ${project.consumptionEstimate!.monthlyKWh.toLocaleString('es-DO')} kWh/mes los doce meses (no se indicó consumo). Pide la factura o los consumos reales.`);
+    warnings.push(`Consumo estimado: ${project.monthlyConsumption[0].toLocaleString('es-DO')} kWh/mes los doce meses (no se indicó consumo). Pide la factura o los consumos reales.`);
   }
   const specs = migrateLegacySpecs(project.specs);
   const inUse = [...(specs.panels ?? []), ...(specs.inverters ?? []), ...(specs.hasBattery ? specs.batteries ?? [] : [])].filter((g) => (g.count ?? 0) > 0);
