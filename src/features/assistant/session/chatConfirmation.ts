@@ -18,12 +18,14 @@ const MAX_CLAUSE_WORDS = 6;
 
 // Sobre el texto sin tildes y en minúsculas (dictado o escrito deprisa: «epera», «todavia»).
 /** Frena o corrige, en cualquier sitio del mensaje. */
-const BRAKE_OR_CORRECTION = /\b(es?pera(te|me)?|aguanta(te)?|cancela\w*|rechaz\w*|olvida\w*|detente|deten(lo|la)?|todavia no|aun no|ahora no|mejor|pero|aunque|en vez|en lugar|salvo|excepto|cambia\w*|corrige\w*)\b/;
+const BRAKE_OR_CORRECTION = /\b(es?pera(te|me)?|aguanta(te)?|cancela\w*|rechaz\w*|olvida\w*|detente|deten(lo|la)?|todavia no|aun no|ahora no|mejor|pero|aunque|en vez|en lugar|salvo|excepto|cambia\w*|corrige\w*|deja(lo|la|los|las)?|manana)\b/;
 /** Una cláusula que empieza negando («ok, no lo publiques»), o un imperativo negativo en medio («ok pues no lo publiques»). */
 const NEGATIVE_CLAUSE = /^(y |que |pues |ya )*(no|nunca|tampoco)\b/;
 const NEGATIVE_IMPERATIVE = /\bno (lo |la |los |las |le |les |me |se )*\w+(es|as)\b/;
-/** Un número o un plazo: casi siempre otro valor para lo que se iba a confirmar. */
-const NEW_VALUE = /\d|\b(dias?|semanas?|mes|meses)\b/;
+/** Un plazo es siempre del enlace que se iba a publicar, también como añadido («sí, y que sea por 30 días»). */
+const TERM = /\b(dias?|semanas?|mes|meses)\b/;
+/** Un número: casi siempre otro valor para lo que se iba a confirmar. */
+const NEW_VALUE = /\d/;
 const ANOTHER_REQUEST = /^(y|ademas|tambien|luego|despues)\b/;
 const FILLER = /^(ok|okay|okey|vale|claro|correcto|de acuerdo|perfecto)\b/;
 const QUESTION = /[?¿]|\b(cuanto|cuanta|cuantos|cuantas|cual|cuales|como|cuando|donde|por que)\b/;
@@ -37,7 +39,7 @@ export function isChatConfirmation(text: string): boolean {
   if (CONDITIONAL_SI.test(clause) || NEGATION.test(clause)) return false;
   if (clause.split(/\s+/).length > MAX_CLAUSE_WORDS) return false;
   const whole = plain(message);
-  if (BRAKE_OR_CORRECTION.test(whole) || NEGATIVE_IMPERATIVE.test(whole)) return false;
+  if (BRAKE_OR_CORRECTION.test(whole) || NEGATIVE_IMPERATIVE.test(whole) || TERM.test(whole)) return false;
   if (FILLER.test(whole) && QUESTION.test(whole)) return false;
   if (NEW_VALUE.test(plain(clause))) return false;
   const rest = plain(message.slice(clause.length)).replace(/^[\s,.;:!?¡¿]+/, '');
