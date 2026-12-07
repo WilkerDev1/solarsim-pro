@@ -35,7 +35,7 @@ export async function startEphemeralPostgres(
   ]);
   const stop = async () => {
     await pool?.end().catch(() => {});
-    await exec("docker", ["rm", "-f", container]).catch(() => {});
+    await exec("docker", ["rm", "-f", "-v", container]).catch(() => {});
   };
   let pool: pg.Pool | undefined;
   try {

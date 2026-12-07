@@ -29,6 +29,8 @@ export interface NativeExecution {
   subject?: AgentActivityEntry['subject'];
   /** Turno y clave del paso en el diario de deshacer (F3a), para que `undo_change` encuentre el cambio. */
   activity?: Pick<AgentActivityEntry, 'turnId' | 'editKey'>;
+  /** El efecto termina en la red: se resuelve con el motivo si falló, o con nada si se hizo. Hasta entonces, «en curso». */
+  settled?: Promise<string | undefined>;
 }
 
 /** A mutation prepared by a tool. `execute` revalidates everything because confirmation may happen minutes later. */
@@ -36,6 +38,8 @@ export interface NativePlan {
   title: string;
   changes: AgentChange[];
   targetType: 'project' | 'equipment' | 'client';
+  /** Solo puede esperar una con esta clave (misma herramienta): al preparar otra, la anterior queda rechazada. */
+  replacesPending?: string;
   execute(): NativeExecution;
 }
 
@@ -91,7 +95,9 @@ export function findVisibleProject(id: string) {
 /** Writer role, same organization, not trashed and not in conflict. */
 export function requireEditableProject(id: string) {
   const project = findVisibleProject(id);
-  if (!canWriteWorkspace() || !canEditCommercial(project, store().syncSettings))
+  // El motivo exacto: con uno genérico el asistente mandaba a un LECTOR a revisar la papelera o a duplicar la propuesta.
+  if (!canWriteWorkspace()) throw new Error(workspaceReadOnlyMessage());
+  if (!canEditCommercial(project, store().syncSettings))
     throw new Error('Esta propuesta no admite cambios: revisa permisos, papelera o conflictos pendientes.');
   return project;
 }
@@ -106,6 +112,6 @@ export const proposalCard = (p: { id: string; status?: string; commercial?: { st
   type: 'proposal', id: p.id, title: p.client.name, detail: p.client.projectId, status: p.status, commercialStatus: p.commercial?.status,
 });
 
-export const PROJECT_SECTIONS = ['client', 'specs', 'rates', 'financials', 'monthlyConsumption', 'customization'] as const;
+export const PROJECT_SECTIONS = ['client', 'specs', 'rates', 'financials', 'monthlyConsumption', 'consumptionEstimate', 'customization'] as const;
 export const pickFields = (source: object, keys: readonly string[]) =>
   Object.fromEntries(keys.map((k) => [k, structuredClone((source as Record<string, unknown>)[k])]));

@@ -35,11 +35,18 @@ export const BYPASS_EXEMPT_TOOLS: ReadonlySet<string> = new Set(['add_commercial
  * Herramientas cuyo propósito ES la confirmación del usuario: tampoco el modo sin confirmación las aplica solas.
  * `suggest_equipment_alternative`: el equipo pedido no está en el catálogo y aceptar otro en su lugar lo decide el usuario.
  * `publish_proposal_link`: publicar hace pública la propuesta para quien tenga el enlace y no se deshace.
+ * `revoke_proposal_link`: el enlace deja de funcionar para el cliente y no se deshace.
  * `apply_scan_draft`: lo leído de un documento adjunto (datos no confiables) solo entra al catálogo compartido si el usuario lo revisa.
  * `attach_file_to_proposal`: un archivo del chat (p. ej. factura del cliente) entra al PDF entregable y se sincroniza; en la app nunca se anexa sin confirmación explícita.
  */
-export const ALWAYS_CONFIRM_TOOLS: ReadonlySet<string> = new Set(['suggest_equipment_alternative', 'publish_proposal_link', 'apply_scan_draft', 'attach_file_to_proposal']);
-const PROJECT_SECTIONS = ['client', 'specs', 'rates', 'financials', 'monthlyConsumption', 'customization'] as const;
+export const ALWAYS_CONFIRM_TOOLS: ReadonlySet<string> = new Set(['suggest_equipment_alternative', 'publish_proposal_link', 'revoke_proposal_link', 'apply_scan_draft', 'attach_file_to_proposal']);
+/**
+ * Solo desde el asistente de la app: mandar una propuesta a la papelera siempre lo confirma una persona, también en modo sin
+ * confirmación (decisión del dueño, diciembre de 2026). Los agentes externos siguen con su política (contrato congelado).
+ */
+export const APP_ASSISTANT_ALWAYS_CONFIRM_TOOLS: ReadonlySet<string> = new Set(['move_proposal_to_trash']);
+const alwaysConfirms = (tool: string, source: AgentSource) => ALWAYS_CONFIRM_TOOLS.has(tool) || (source === 'app-assistant' && APP_ASSISTANT_ALWAYS_CONFIRM_TOOLS.has(tool));
+const PROJECT_SECTIONS = ['client', 'specs', 'rates', 'financials', 'monthlyConsumption', 'consumptionEstimate', 'customization'] as const;
 const store = () => useSimulationStore.getState();
 /** Queued plans carry no card of their own: expose the pending changes so MCP Apps hosts (and the app) can render them. */
 const pendingCard = (actionId: string, title: string, changes: AgentChange[]): AgentCard => ({
@@ -182,7 +189,8 @@ installAgentRuntime({
       if (!canWriteNow()) return { success: false, error: readOnlyMessage(store().syncSettings) };
       if (isNativePlan(pending.plan)) {
         const meta = { source: pending.source, clientLabel: pending.clientLabel, tool: pending.tool, kind: pending.kind === 'guarded' ? 'guarded' : 'draft' } as const;
-        return { success: true, activityId: runNativePlan(pending.plan, meta).activityId };
+        const { activityId, execution } = runNativePlan(pending.plan, meta);
+        return { success: true, activityId, ...(execution.settled ? { settled: execution.settled } : {}) };
       }
       const activityId = applyPlan(pending.plan as AssistantAction, { source: pending.source, clientLabel: pending.clientLabel, tool: pending.tool, kind: pending.kind === 'guarded' ? 'guarded' : 'draft' });
       return { success: true, activityId };
@@ -278,7 +286,7 @@ async function executeNative(handler: NativeHandler, definition: AgentToolDefini
   // The policy or the account role may have changed while the handler awaited: decide with today's permissions,
   // never with the ones captured before the await.
   // Una sola decisión (permissionProfile.ts): política por fuente, perfil «edición en vivo», bypass y sus excepciones.
-  const decision = decideAgentToolPermission(store().agentPolicy, { source: ctx.source, kind, scope, undoable: !BYPASS_EXEMPT_TOOLS.has(definition.name) && !ALWAYS_CONFIRM_TOOLS.has(definition.name) });
+  const decision = decideAgentToolPermission(store().agentPolicy, { source: ctx.source, kind, scope, undoable: !BYPASS_EXEMPT_TOOLS.has(definition.name) && !alwaysConfirms(definition.name, ctx.source) });
   if (decision === 'deny')
     return { status: 'error', code: 'denied', message: 'Los permisos de agentes de este dispositivo no permiten esta acción.' };
   if (!canWriteNow()) return { status: 'error', code: 'tool_failed', message: readOnlyMessage(store().syncSettings) };
@@ -292,6 +300,10 @@ async function executeNative(handler: NativeHandler, definition: AgentToolDefini
     }
   }
   const actionId = globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const { replacesPending } = result.plan;
+  if (replacesPending)
+    for (const old of store().pendingAgentActions)
+      if (old.tool === definition.name && old.source === ctx.source && (old.plan as NativePlan).replacesPending === replacesPending) store().rejectAgentAction(old.id);
   store().queueAgentAction({ id: actionId, ...meta, title: result.plan.title, changes: result.plan.changes, plan: result.plan });
   return { status: 'pending_confirmation', actionId, summary: result.plan.title, cards: [...(result.cards ?? []), pendingCard(actionId, result.plan.title, result.plan.changes)] };
 }

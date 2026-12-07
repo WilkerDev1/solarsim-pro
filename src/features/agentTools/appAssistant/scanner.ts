@@ -75,18 +75,18 @@ const findDraft = (owner: string, scanId: string) => {
 };
 
 // ── Lectura (puerto real: los servicios de los escáneres con el LlmClient del turno) ─────────────────────────────────────
-export async function scanChatFileWithLlm(input: { client: LlmClient; apiKey: string; model?: string; file: ChatFile; kind: ScanDocumentKind; supplierName?: string; signal?: AbortSignal }): Promise<ScannedDocument> {
-  const { client, apiKey, model, file, kind, supplierName, signal } = input;
+export async function scanChatFileWithLlm(input: { client: LlmClient; model?: string; file: ChatFile; kind: ScanDocumentKind; supplierName?: string; signal?: AbortSignal }): Promise<ScannedDocument> {
+  const { client, model, file, kind, supplierName, signal } = input;
   const base64 = toBase64(file.bytes);
   if (kind === 'datasheet')
-    return { kind, data: await parseDatasheetWithGemini(base64, file.mimeType, file.name, apiKey, model, undefined, signal, client) };
+    return { kind, data: await parseDatasheetWithGemini(base64, file.mimeType, file.name, client, model, undefined, signal) };
   const state = store();
   const catalog = visibleAssistantEquipment();
   const active = state.projects.find((p) => p.id === state.activeProjectId);
   return {
     kind,
     data: await GeminiPriceCatalogService.scanAndMatchPriceCatalog({
-      fileBase64: base64, mimeType: file.mimeType, fileName: file.name, apiKey, customModel: model, client, signal,
+      fileBase64: base64, mimeType: file.mimeType, fileName: file.name, customModel: model, client, signal,
       manualSupplierName: supplierName?.trim() || undefined,
       existingSuppliers: [...new Set(catalog.flatMap((e) => (e.supplierPrices ?? []).map((offer) => offer.supplierName)))],
       currentCatalog: catalog, dopExchangeRate: resolveAssumptions(active).dopExchangeRate, keepUnpricedRows: true,

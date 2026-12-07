@@ -144,6 +144,25 @@ try {
       .selfConsumptionProjection,
     true,
   );
+  // Clave de IA de la organización (ADR 0014) en la imagen real: guardar, revelar y ningún proxy sin sesión.
+  const aiKey = `synthetic-${suffix}`;
+  const aiKeyRoute = `${base}/api/organization/ai-key`;
+  const savedKey = await fetch(aiKeyRoute, {
+    method: "PUT",
+    headers,
+    body: JSON.stringify({ apiKey: aiKey, baseVersion: 0 }),
+  });
+  assert.equal(savedKey.status, 200);
+  assert.ok(!(await savedKey.text()).includes(aiKey));
+  const revealedKey = (await (
+    await fetch(`${aiKeyRoute}/reveal`, { headers })
+  ).json()) as { apiKey: string };
+  assert.equal(revealedKey.apiKey, aiKey);
+  assert.equal(
+    (await fetch(`${base}/api/ai/gemini/v1beta/models`, { headers: client }))
+      .status,
+    401,
+  );
   // Rehearse coordinated DB/JWT rotation on this disposable database and API only.
   const nextPassword = randomUUID();
   const nextSecret = randomUUID() + randomUUID();
@@ -241,6 +260,16 @@ try {
       .selfConsumptionProjection,
     true,
     "Rotation preserves business data",
+  );
+  const unreadable = (await (
+    await fetch(`${rotatedBase}/api/organization/ai-key`, {
+      headers: { ...client, Authorization: `Bearer ${renewed.token}` },
+    })
+  ).json()) as { configured: boolean; needsReentry?: boolean };
+  assert.deepEqual(
+    [unreadable.configured, unreadable.needsReentry],
+    [false, true],
+    "A rotated JWT_SECRET leaves the AI key to be re-entered, never a crash",
   );
   console.log(
     "Built image smoke passed: Node24 ESM contracts, non-root, PostgreSQL health, registration, feature CAS and DB/JWT rotation.",

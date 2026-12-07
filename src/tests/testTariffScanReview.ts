@@ -266,7 +266,7 @@ assert.throws(() => assertDominicanTariffOrigin({ ...edesurCuadro, country: 'AR'
     prompt = JSON.stringify(body);
     return { candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify(payload) }] } }] };
   };
-  const base = { fileBase64: 'QA==', mimeType: 'application/pdf', apiKey: 'synthetic-test-key', currentMatrix: DEFAULT_RD_TARIFF_MATRIX };
+  const base = { fileBase64: 'QA==', mimeType: 'application/pdf', currentMatrix: DEFAULT_RD_TARIFF_MATRIX };
   await assert.rejects(GeminiTariffService.scanTariffDocument({ ...base, client: clientFromTransport(answer(argentina)) }), originError);
   assert.match(prompt, /country/);
   assert.match(prompt, /regulator/);

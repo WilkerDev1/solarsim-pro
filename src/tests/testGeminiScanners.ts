@@ -22,12 +22,12 @@ const transport: GeminiTransport = async (url, body, headers) => {
 const client = clientFromTransport(transport);
 const catalog = [{ id: 'bat-weco', type: 'battery', brand: 'WeCo', displayName: 'Batería WeCo 16K0-LV (16.06kWh)', modelSeries: '16K0-LV', capacityKWh: 16.06, supplierPrices: [] }] as unknown as SolarEquipmentItem[];
 const scanPrices = (extra: Record<string, unknown> = {}) => GeminiPriceCatalogService.scanAndMatchPriceCatalog({
-  fileBase64: 'QQ==', mimeType: 'application/pdf', fileName: 'lista.pdf', apiKey: 'synthetic-key', currentCatalog: catalog, dopExchangeRate: 60, existingSuppliers: ['Proveedor QA'], client, ...extra,
+  fileBase64: 'QQ==', mimeType: 'application/pdf', fileName: 'lista.pdf', currentCatalog: catalog, dopExchangeRate: 60, existingSuppliers: ['Proveedor QA'], client, ...extra,
 });
 
 // Ficha técnica.
 reply = JSON.stringify({ equipmentType: 'battery', brand: 'WeCo', variants: [{ modelCode: '16K0-LV', displayName: 'Batería WeCo 16K0-LV (16.06kWh)', capacityKWh: 16.06 }] });
-const sheet = await parseDatasheetWithGemini('data:application/pdf;base64,QQ==', 'application/pdf', 'weco.pdf', 'synthetic-key', undefined, undefined, undefined, client);
+const sheet = await parseDatasheetWithGemini('data:application/pdf;base64,QQ==', 'application/pdf', 'weco.pdf', client);
 assert.equal(sheet.variants[0].capacityKWh, 16.06);
 let body = bodies.at(-1);
 assert.equal(body.generationConfig.responseMimeType, 'application/json');
@@ -86,7 +86,7 @@ await assert.rejects(scanPrices(), (error: Error) => /otra moneda \(EUR\)/.test(
 reply = 'Aquí tienes: {"detectedSupplierName":"X","currencyDetected":"USD","items":[]} ¿algo más?';
 await assert.rejects(scanPrices(), /No se aplicó ningún precio/);
 reply = '{"resolutionCode":';
-await assert.rejects(GeminiTariffService.extractTariffMatrixFromDocument({ fileBase64: 'QQ==', mimeType: 'application/pdf', apiKey: 'synthetic-key', client }), /No se aplicaron tarifas/);
+await assert.rejects(GeminiTariffService.extractTariffMatrixFromDocument({ fileBase64: 'QQ==', mimeType: 'application/pdf', client }), /No se aplicaron tarifas/);
 
 // Tamaño: exactamente 20 MiB con relleno cabe; el siguiente bloque base64 se rechaza antes de llamar al modelo
 // (la longitud base64 solo distingue bloques de 3 bytes).
@@ -96,11 +96,11 @@ assert(Buffer.alloc(MAX_INLINE_FILE_BYTES + 3).toString('base64').length > MAX_I
 const tooBig = 'A'.repeat(MAX_INLINE_FILE_BASE64 + 4);
 const before = urls.length;
 await assert.rejects(scanPrices({ fileBase64: tooBig }), /20 MB/);
-await assert.rejects(GeminiTariffService.extractTariffMatrixFromDocument({ fileBase64: tooBig, mimeType: 'application/pdf', apiKey: 'synthetic-key', client }), /20 MB/);
-await assert.rejects(parseDatasheetWithGemini(tooBig, 'application/pdf', 'grande.pdf', 'synthetic-key', undefined, undefined, undefined, client), /20 MB/);
+await assert.rejects(GeminiTariffService.extractTariffMatrixFromDocument({ fileBase64: tooBig, mimeType: 'application/pdf', client }), /20 MB/);
+await assert.rejects(parseDatasheetWithGemini(tooBig, 'application/pdf', 'grande.pdf', client), /20 MB/);
 assert.equal(urls.length, before, 'size is validated before any billed request');
 reply = JSON.stringify({ equipmentType: 'battery', brand: 'WeCo', variants: [{ displayName: 'Exacta', capacityKWh: 16 }] });
-await parseDatasheetWithGemini('A'.repeat(MAX_INLINE_FILE_BASE64), 'application/pdf', 'exacta.pdf', 'synthetic-key', undefined, undefined, undefined, client);
+await parseDatasheetWithGemini('A'.repeat(MAX_INLINE_FILE_BASE64), 'application/pdf', 'exacta.pdf', client);
 assert.equal(urls.length, before + 1, 'a 20 MiB document is accepted');
 
 console.log('Scanners share injected transport, structured output, local currency rules and strict JSON parsing (synthetic only).');

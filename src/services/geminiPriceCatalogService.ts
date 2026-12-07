@@ -8,7 +8,6 @@ import {
 } from "../types/equipment";
 
 import { MAX_INLINE_FILE_BASE64, requestStructured } from "./llm/structuredPolicy";
-import { createScannerClient } from "./llm/scannerClient";
 import type { LlmClient } from "./llm/types";
 import { SCAN_EVIDENCE_SCHEMA, scanEvidence } from "../utils/scanEvidence";
 import { consolidateUnpricedDuplicates } from "../utils/priceCatalogImport";
@@ -124,7 +123,6 @@ export interface ScanPriceCatalogOptions {
   fileBase64: string;
   mimeType: string;
   fileName: string;
-  apiKey: string;
   customModel?: string;
   manualSupplierName?: string;
   existingSuppliers?: string[];
@@ -132,8 +130,8 @@ export interface ScanPriceCatalogOptions {
   dopExchangeRate?: number;
   onProgress?: (status: string) => void;
   signal?: AbortSignal;
-  /** Cliente del puerto (pruebas); por defecto el adaptador de Gemini, cargado bajo demanda. */
-  client?: LlmClient;
+  /** Cliente del puerto (`openAiClient`: proxy de la organización o clave local). */
+  client: LlmClient;
   /**
    * Conserva las filas sin precio (o en otra moneda) en vez de rechazar la lista: quedan con `priceMissing`, `priceUSD` 0 y
    * acción `ignore`, y nunca se importan. Lo usa el escáner del chat, que muestra la fila sin inventar su precio.
@@ -210,7 +208,6 @@ export class GeminiPriceCatalogService {
       fileBase64,
       mimeType,
       fileName,
-      apiKey,
       customModel,
       manualSupplierName,
       existingSuppliers = [],
@@ -218,12 +215,6 @@ export class GeminiPriceCatalogService {
       dopExchangeRate = DEFAULT_DOP_RATE,
       onProgress,
     } = options;
-
-    if (!apiKey) {
-      throw new Error(
-        "No se ha configurado la clave API de Google Gemini en Ajustes.",
-      );
-    }
 
     // Normalizar base64
     let cleanBase64 = fileBase64;
@@ -264,9 +255,8 @@ Extrae todos los modelos de paneles, inversores y baterías con sus precios unit
 
     onProgress?.("Analizando precios y referencias del catálogo…");
     // Structured output: prose around the JSON or a truncated payload is rejected (one bounded retry), never repaired.
-    const client = options.client ?? await createScannerClient(apiKey);
     const result = await requestStructured({
-      client,
+      client: options.client,
       signal: options.signal,
       invalidMessage:
         "Gemini devolvió una lista incompleta o JSON inválido. No se aplicó ningún precio.",

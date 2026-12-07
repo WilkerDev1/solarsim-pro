@@ -94,6 +94,8 @@ export interface CommitProjectEditsOptions extends ApplyProjectEditsOptions {
   coalesceKey?: string;
   /** Repetir la clave (por propuesta) no vuelve a aplicar el lote. */
   idempotencyKey?: string;
+  /** El lote ajusta un consumo estimado: conserva la marca (`settleConsumptionEstimate`). */
+  consumptionStillEstimated?: boolean;
 }
 
 export type CommitProjectEditsResult =
@@ -500,6 +502,7 @@ export interface QuotationLibrarySlice {
   syncQuotationLibraryWithServer: () => Promise<{ success: boolean; message: string }>;
 }
 import { FeatureSettingsSlice } from './slices/featureSettingsSlice';
+import type { OrganizationAiKeySlice } from './slices/organizationAiKeySlice';
 import { AgentSlice } from './slices/agentSlice';
 import { EquipmentPriceSlice } from './slices/equipmentPriceSlice';
 
@@ -518,6 +521,7 @@ export type SimulationStore = ProjectSlice &
   VersionHistorySlice &
   NotificationSlice &
   FeatureSettingsSlice &
+  OrganizationAiKeySlice &
   AgentSlice &
   EquipmentPriceSlice;
 

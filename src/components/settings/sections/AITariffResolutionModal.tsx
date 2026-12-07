@@ -18,6 +18,7 @@ import {
   Cloud,
   Receipt,
 } from 'lucide-react';
+import { openAiClient } from '../../../features/ai/aiClient';
 
 interface AITariffResolutionModalProps {
   isOpen: boolean;
@@ -26,14 +27,13 @@ interface AITariffResolutionModalProps {
 
 export const AITariffResolutionModal: React.FC<AITariffResolutionModalProps> = ({ isOpen, onClose }) => {
   const {
-    geminiApiKey,
     geminiModel,
     setTariffMatrix,
     syncTariffsWithServer,
     syncSettings,
     tariffMatrix,
     sessionGeneration,
-  } = useSimulationStore(useShallow((s) => ({ geminiApiKey: s.geminiApiKey, geminiModel: s.geminiModel, setTariffMatrix: s.setTariffMatrix, syncTariffsWithServer: s.syncTariffsWithServer, syncSettings: s.syncSettings, tariffMatrix: s.tariffMatrix, sessionGeneration: s.sessionGeneration })));
+  } = useSimulationStore(useShallow((s) => ({ geminiModel: s.geminiModel, setTariffMatrix: s.setTariffMatrix, syncTariffsWithServer: s.syncTariffsWithServer, syncSettings: s.syncSettings, tariffMatrix: s.tariffMatrix, sessionGeneration: s.sessionGeneration })));
 
   const [file, setFile] = useState<File | null>(null);
   const [fileBase64, setFileBase64] = useState<string | null>(null);
@@ -122,11 +122,6 @@ export const AITariffResolutionModal: React.FC<AITariffResolutionModalProps> = (
       return;
     }
 
-    if (!geminiApiKey) {
-      setErrorMessage('Por favor configura tu API Key de Google Gemini en la sección "IA & Integraciones".');
-      return;
-    }
-
     request.current?.abort();
     request.current = new AbortController();
     const scanOperation = ++operation.current;
@@ -140,11 +135,13 @@ export const AITariffResolutionModal: React.FC<AITariffResolutionModalProps> = (
     setAppliedSuccess(false);
 
     try {
+      const client = await openAiClient();
+      if (!isCurrent()) return;
       const scanned = await GeminiTariffService.scanTariffDocument({
         fileBase64,
         mimeType,
         userPromptNotes: userNotes,
-        apiKey: geminiApiKey,
+        client,
         preferredModel: geminiModel || undefined,
         currentMatrix: tariffMatrix,
         signal: request.current.signal,

@@ -6,7 +6,7 @@
 --   diff fp-ct100.txt fp-volumen.txt
 -- "<" = solo en CT100 o distinta (p. ej. membresia borrada en naski); ">" = solo en naski o distinta (alta o edicion).
 -- Una migracion nueva cambia filas en masa: esas diferencias no son cambios de usuarios.
--- Cubre todas las tablas de public, tambien document_assets, quotations* y project_attachment_files (migracion 013):
+-- Cubre todas las tablas de public, tambien document_assets, quotations*, project_attachment_files (migracion 013) y organization_ai_keys (014, cifrada):
 -- document_assets y project_attachment_files solo reciben INSERT, asi que una linea "<" en ellas es una fila perdida.
 select string_agg(
          format('select %L as t, %s as k, md5(x::text) as h from %I x', c.relname, coalesce(pk.expr, 'md5(x::text)'), c.relname),

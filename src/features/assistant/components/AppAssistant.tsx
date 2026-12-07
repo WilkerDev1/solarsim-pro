@@ -1,12 +1,15 @@
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { MessageCircle, X, Maximize2, Minimize2, RotateCcw, Settings, Pencil } from 'lucide-react';
+import { MessageCircle, X, Maximize2, Minimize2, RotateCcw, Settings, SquarePen, Pencil } from 'lucide-react';
+import { aiReady, type AiAccess } from '../../ai/aiAccess';
+import { useAiAccess } from '../../ai/aiClient';
+import { isAdminRole } from '../../../../shared/permissions';
 import { useSimulationStore } from '../../../store/useSimulationStore';
 import { useShallow } from 'zustand/react/shallow';
 import { assistantOwner } from '../tools';
 import { assistantComposerState, assistantPanelKey, assistantProjectId, assistantVisibleIn } from '../assistantScope';
 import { ChatMessage } from './ChatMessage';
 import { ChatComposer, ScrollToLatest } from './ChatComposer';
-import { useChatAnnouncement, useStickToBottom } from '../chatUi';
+import { assistantErrorGuide, useChatAnnouncement, useStickToBottom } from '../chatUi';
 import { AssistantTurnDetails } from './AssistantTurnDetails';
 import { assistantSession, type AssistantSession, type SessionAssistantMessage } from '../session/assistantSession';
 import { assistantPanelLayout, draggedAssistantWidth, type AssistantPanelLayout } from '../panelLayout';
@@ -41,6 +44,9 @@ import { resolveChatFile } from '../chatFiles';
 
 const PROJECT_SUGGESTIONS = ['Ponle baterías a esta propuesta', 'Resume esta propuesta y sus supuestos', '¿Por qué el ahorro del primer año es este?'];
 const GLOBAL_SUGGESTIONS = ['Crea una propuesta', 'Muestra mis propuestas más recientes', 'Busca baterías de litio en el inventario'];
+
+/** Qué sale del equipo y qué se confirma: al pie del compositor en escritorio y en «Más opciones» a pantalla completa. */
+const PRIVACY_NOTE = 'Solo se consulta el espacio actual. Texto, archivos adjuntos, notas de voz y resultados de las herramientas se envían a Google Gemini. Los cambios dentro de una propuesta se aplican al momento y se pueden deshacer; catálogo, estados, papelera y lo compartido piden confirmación (Ajustes → Agentes e IA).';
 
 /** El Markdown de la conversación actual con su registro (exportación para depurar): lee la sesión y los Ajustes de ahora. */
 function currentChatExport(session: AssistantSession, project?: { client: { projectId?: string; name: string } }): string {
@@ -141,7 +147,10 @@ export function AssistantPanel({ projectId, belowToolbar, layout, surface = 'cha
   const session = assistantSession();
   const ai = useSession(session);
   const picker = useRef<(() => void) | null>(null);
-  const state = useSimulationStore(useShallow((s) => ({ projects: s.projects, isSettingsModalOpen: s.isSettingsModalOpen, isAIDatasheetModalOpen: s.isAIDatasheetModalOpen, isAIPriceCatalogModalOpen: s.isAIPriceCatalogModalOpen, isNewProjectModalOpen: s.isNewProjectModalOpen, activeConflict: s.activeConflict, isTrashActive: s.isTrashActive, openSettingsModal: s.openSettingsModal, geminiApiKey: s.geminiApiKey, agentActivity: s.agentActivity, pendingAgentActions: s.pendingAgentActions, voiceInputEnabled: s.voiceInputEnabled })));
+  const state = useSimulationStore(useShallow((s) => ({ projects: s.projects, isSettingsModalOpen: s.isSettingsModalOpen, isAIDatasheetModalOpen: s.isAIDatasheetModalOpen, isAIPriceCatalogModalOpen: s.isAIPriceCatalogModalOpen, isNewProjectModalOpen: s.isNewProjectModalOpen, activeConflict: s.activeConflict, isTrashActive: s.isTrashActive, openSettingsModal: s.openSettingsModal, agentActivity: s.agentActivity, pendingAgentActions: s.pendingAgentActions, voiceInputEnabled: s.voiceInputEnabled })));
+  const access = useAiAccess();
+  const admin = useSimulationStore((s) => isAdminRole(s.syncSettings.currentUser?.role));
+  const requestSignIn = useSimulationStore((s) => s.requestSignIn);
   // Lo que pasa mientras la nota se decodifica también cuenta (un Detener, una conversación nueva): el estado de la sesión se
   // anota al terminar cada grabación (a mano o por el tope de duración) y viaja con su audio.
   const voice = useVoiceNote((audio, capture) => void session.sendVoiceNote(audio, { capture }), session.voiceCapture);
@@ -193,7 +202,7 @@ export function AssistantPanel({ projectId, belowToolbar, layout, surface = 'cha
   if (block === 'reserve') return <div className="assistant-widget assistant-docked" style={{ width: layout.width }} aria-hidden="true" data-pdf-chrome="" />;
   const badge = assistantBadge(ai);
   const openSettings = () => state.openSettingsModal('ai');
-  const composer = assistantComposerState({ draft: ai.draft, hasApiKey: !!state.geminiApiKey, loadingFiles: ai.loadingFiles });
+  const composer = assistantComposerState({ draft: ai.draft, loadingFiles: ai.loadingFiles });
   const actions = {
     confirmPending: (actionId: string) => { session.confirmPending(actionId); },
     rejectPending: (actionId: string) => session.rejectPending(actionId),
@@ -201,6 +210,16 @@ export function AssistantPanel({ projectId, belowToolbar, layout, surface = 'cha
     undo: (activityId: string) => { session.undoActivity(activityId); },
     undoTurn: (turnId: string) => { session.undoTurn(turnId); },
     continueTurn: () => void session.continueTurn(),
+  };
+  // Sugerencias de la portada: tira sobre el compositor en el panel; dentro de la portada a pantalla completa.
+  const prompts = {
+    suggestions: project ? PROJECT_SUGGESTIONS : GLOBAL_SUGGESTIONS,
+    hasProposal: !!project,
+    onAttach: () => picker.current?.(),
+    onPick: (text: string) => {
+      session.setDraft(text);
+      requestAnimationFrame(() => input.current?.focus());
+    },
   };
   const lastAssistant = [...ai.messages].reverse().find((m): m is SessionAssistantMessage => m.role === 'assistant');
   return (
@@ -242,12 +261,15 @@ export function AssistantPanel({ projectId, belowToolbar, layout, surface = 'cha
               disabled={!ai.messages.length}
               onExport={() => downloadText(chatExportFileName(new Date()), currentChatExport(session, project))}
               onCopy={() => navigator.clipboard.writeText(currentChatExport(session, project))}
+              compact={fullscreen ? { onOpenSettings: openSettings, privacy: PRIVACY_NOTE } : undefined}
             />
-            <button className="assistant-icon" title="Configurar IA" aria-label="Configurar IA" onClick={openSettings}>
-              <Settings size={16} />
-            </button>
+            {!fullscreen && (
+              <button className="assistant-icon" title="Configurar IA" aria-label="Configurar IA" onClick={openSettings}>
+                <Settings size={16} />
+              </button>
+            )}
             <button className="assistant-icon" title="Nueva conversación" aria-label="Nueva conversación" disabled={ai.busy} onClick={() => { voice.cancel(); session.reset(); }}>
-              <RotateCcw size={16} />
+              {fullscreen ? <SquarePen size={18} /> : <RotateCcw size={16} />}
             </button>
             {!docked && !fullscreen && (
               <button className="assistant-icon" title={ai.expanded ? 'Comprimir chat' : 'Ampliar chat'} aria-label={ai.expanded ? 'Comprimir chat' : 'Ampliar chat'} onClick={() => session.setExpanded(!ai.expanded)}>
@@ -262,7 +284,7 @@ export function AssistantPanel({ projectId, belowToolbar, layout, surface = 'cha
           </div>
           <div className="chat-log-wrap">
             <div className="assistant-widget-log" ref={log} onScroll={scroll.onScroll} role="log" aria-live="off" tabIndex={0} aria-label="Conversación con SolarSim">
-              {!ai.messages.length && <AssistantHome variant={fullscreen ? 'screen' : 'panel'} />}
+              {!ai.messages.length && <AssistantHome variant={fullscreen ? 'screen' : 'panel'} prompts={fullscreen ? prompts : undefined} />}
               {ai.messages.map((m, index) => {
                 if (m.role === 'user')
                   return (
@@ -274,7 +296,7 @@ export function AssistantPanel({ projectId, belowToolbar, layout, surface = 'cha
                   return (
                     <ChatMessage key={m.id} role="assistant" variant="error" text={m.error.message}
                       onRetry={m.retryText && !ai.busy ? () => void session.send(m.retryText) : undefined}
-                      onOpenSettings={openSettings}>
+                      guide={assistantErrorGuide(m.error, admin)} onSignIn={requestSignIn} onOpenSettings={openSettings}>
                       <AssistantTurnDetails message={m} busy={ai.busy} actions={actions} live={live} />
                     </ChatMessage>
                   );
@@ -306,17 +328,7 @@ export function AssistantPanel({ projectId, belowToolbar, layout, surface = 'cha
             </div>
             <ScrollToLatest visible={scroll.away && ai.messages.length > 0} onClick={() => scroll.scrollToBottom()} />
           </div>
-          {!ai.messages.length && (
-            <AssistantHomePrompts
-              suggestions={project ? PROJECT_SUGGESTIONS : GLOBAL_SUGGESTIONS}
-              hasProposal={!!project}
-              onAttach={() => picker.current?.()}
-              onPick={(text) => {
-                session.setDraft(text);
-                requestAnimationFrame(() => input.current?.focus());
-              }}
-            />
-          )}
+          {!ai.messages.length && !fullscreen && <AssistantHomePrompts {...prompts} />}
           <p className="sr-only" role="status" aria-live="polite" aria-atomic="true">{announcement}</p>
           <ChatComposer
             id="app-assistant-input"
@@ -331,13 +343,13 @@ export function AssistantPanel({ projectId, belowToolbar, layout, surface = 'cha
             enterKeyHint={fullscreen ? 'send' : undefined}
             voice={state.voiceInputEnabled !== false && voice.supported ? {
               recording: voice.recording, transcribing: ai.transcribing || voice.processing, seconds: voice.seconds, maxSeconds: VOICE_NOTE_LIMITS.maxSeconds, levels: voice.levels,
-              disabledReason: state.geminiApiKey ? undefined : 'Configura Gemini en Ajustes de IA para usar notas de voz',
+              disabledReason: aiReady(access) ? undefined : access.kind === 'none' && access.reason !== 'missing' ? access.message : 'Configura Gemini en Ajustes de IA para usar notas de voz',
               onStart: voice.start, onStop: voice.stop, onCancel: voice.cancel,
             } : undefined}
             busy={ai.busy}
             canSend={composer.canSend}
             disabledReason={composer.disabledReason}
-            placeholder={ai.busy ? 'Escribe…' : project ? 'Pide un cambio o pregunta…' : 'Pide una propuesta o pregunta…'}
+            placeholder={ai.busy ? 'Escribe…' : fullscreen ? 'Pide o pregunta…' : project ? 'Pide un cambio o pregunta…' : 'Pide una propuesta o pregunta…'}
             accept="application/pdf,image/png,image/jpeg,image/webp"
             attachments={ai.files.map((f) => ({ key: f.id, name: f.name, onRemove: () => session.removeFile(f.id) }))}
             notices={
@@ -345,24 +357,24 @@ export function AssistantPanel({ projectId, belowToolbar, layout, surface = 'cha
                 {ai.composerError && <p role="alert" className="chat-notice" data-tone="error">{ai.composerError}</p>}
                 {voice.error && <p role="alert" className="chat-notice" data-tone="error">{voice.error}</p>}
                 {ai.loadingFiles > 0 && <p role="status" className="chat-notice">Leyendo archivos adjuntos…</p>}
-                {!state.geminiApiKey && (
+                {access.kind === 'none' && access.reason !== 'checking' && (
                   <div className="chat-notice">
-                    Configura Gemini para conversar.
-                    <button type="button" onClick={openSettings}>
-                      <Settings size={14} aria-hidden />Abrir ajustes de IA
-                    </button>
+                    {access.reason === 'missing' ? 'Configura Gemini para conversar.' : access.message}
+                    {access.reason === 'missing' && (
+                      <button type="button" onClick={openSettings}>
+                        <Settings size={14} aria-hidden />Abrir ajustes de IA
+                      </button>
+                    )}
+                    {access.reason === 'reauth_required' && <button type="button" onClick={requestSignIn}>Iniciar sesión</button>}
                   </div>
                 )}
               </>
             }
-            footer={
+            footer={fullscreen ? undefined : (
               <details className="proposal-note-details">
-                <summary>Contexto y privacidad</summary>Solo se consulta el espacio actual. Texto, archivos adjuntos, notas de
-                voz y resultados de las herramientas se envían a Google Gemini. Los cambios dentro de una propuesta se aplican al
-                momento y se pueden deshacer; catálogo, estados, papelera y lo compartido piden confirmación (Ajustes →
-                Agentes e IA).
+                <summary>Contexto y privacidad</summary>{PRIVACY_NOTE}
               </details>
-            }
+            )}
           />
         </section>
       )}
@@ -370,7 +382,7 @@ export function AssistantPanel({ projectId, belowToolbar, layout, surface = 'cha
   );
 }
 
-export function AppAssistant({ llmClientFactory }: { llmClientFactory?: (apiKey: string) => LlmClient | Promise<LlmClient> } = {}) {
+export function AppAssistant({ llmClientFactory }: { llmClientFactory?: (access: AiAccess) => LlmClient | Promise<LlmClient> } = {}) {
   const state = useSimulationStore(useShallow((s) => ({ activeView: s.activeView, activeProjectId: s.activeProjectId, appAssistantEnabled: s.appAssistantEnabled, sidebarWidth: s.sidebarWidth, mobileSurface: s.mobileSurface })));
   const shell = useShellMode();
   const quotations = useQuotationsFeature();

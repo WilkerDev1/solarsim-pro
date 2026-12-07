@@ -15,7 +15,14 @@ export type MobileSurface = 'chat' | 'view';
 /** Primer ancho con interfaz de escritorio en web (el mínimo de la ventana de Electron, PRODUCT.md). */
 export const DESKTOP_SHELL_MIN_PX = 1024;
 /** Alto de la barra superior móvil, sin el área segura (`--mobile-topbar-h` en index.css). */
-export const MOBILE_TOPBAR_PX = 56;
+export const MOBILE_TOPBAR_PX = 48;
+
+/** Lienzo del shell móvil (`--ms-bg` en index.css): la barra de estado y la de navegación del teléfono llevan el mismo. */
+export const MOBILE_CANVAS = { light: '#f6f6f4', dark: '#0b0b0e' } as const;
+/** `theme-color` de la página: en móvil, el lienzo del tema de la app (no el del sistema); en escritorio, el de siempre. */
+export function browserThemeColor({ shell, dark }: { shell: ShellMode; dark: boolean }): string {
+  return shell === 'mobile' ? MOBILE_CANVAS[dark ? 'dark' : 'light'] : '#10141d';
+}
 
 export function shellMode({ viewportWidth, isElectron }: { viewportWidth: number; isElectron: boolean }): ShellMode {
   if (isElectron || !Number.isFinite(viewportWidth)) return 'desktop';

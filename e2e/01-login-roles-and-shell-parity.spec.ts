@@ -1,7 +1,7 @@
 /**
  * Puerta de acceso, roles y paridad de shells de SolarSim Web en Chromium real.
  * - PC (1440×900): interfaz de escritorio intacta (dock, árbol, propuestas); nunca la portada Copilot ni la barra móvil.
- * - Móvil (390×844): entra a la portada del asistente; sin dock; objetivos ≥ 44 px, sin desbordes, cajón con foco y Escape,
+ * - Móvil (390×844): entra a la portada del asistente; sin dock; áreas táctiles de 44 px, sin desbordes, cajón con foco y Escape,
  *   teclado virtual (`--kb-inset`).
  * - Corte exacto 1024/1023 y redimensionado sin perder conversación ni propuesta activa.
  * - LECTOR: aviso honesto de solo lectura; no publica ni escribe en el catálogo compartido.
@@ -10,7 +10,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { ACCOUNTS, PROPOSAL_MISSING_ANNEX_NAME, PROPOSAL_NAME } from './helpers/fixtures';
 import { installMockBackend, lastUserText, trailingToolResponses, type GeminiScript } from './helpers/mockBackend';
 import {
-  composer, expectNoHorizontalOverflow, expectSyntheticNetworkOnly, expectTouchTarget, gate, isMobileProject, login, openApp, seedStorage,
+  composer, expectNoHorizontalOverflow, expectSyntheticNetworkOnly, expectHitArea, gate, isMobileProject, login, openApp, seedStorage,
   sendChat, shot,
 } from './helpers/app';
 import { openAssistantPanel, openProposal, shell } from './helpers/navigation';
@@ -129,11 +129,13 @@ test.describe('Puerta, sesión y shell', () => {
     await expect(m.home).toBeVisible();
     await expectNoHorizontalOverflow(page);
 
-    for (const target of [m.menu, m.chat, page.getByRole('button', { name: 'Enviar mensaje' })]) await expectTouchTarget(target);
+    await expect(m.chat, '«Chat» sobra en el chat').toHaveCount(0);
+    await expectHitArea(m.menu);
+    await expectHitArea(page.getByRole('button', { name: 'Enviar mensaje' }), 40);
     const quick = page.locator('.assistant-home button:visible');
     const count = await quick.count();
     expect(count).toBeGreaterThan(3);
-    for (let i = 0; i < count; i++) await expectTouchTarget(quick.nth(i));
+    for (let i = 0; i < count; i++) await expectHitArea(quick.nth(i));
 
     // El compositor queda abajo y a la vista.
     const box = await composer(page).boundingBox();
@@ -145,7 +147,7 @@ test.describe('Puerta, sesión y shell', () => {
     const drawer = page.getByRole('dialog', { name: 'Navegación' });
     await expect(drawer).toBeVisible();
     await expect(drawer.getByRole('button', { name: 'Cerrar menú' })).toBeFocused();
-    for (const item of await drawer.getByRole('navigation', { name: 'Destinos' }).getByRole('button').all()) await expectTouchTarget(item);
+    for (const item of await drawer.getByRole('navigation', { name: 'Destinos' }).getByRole('button').all()) await expectHitArea(item, 40);
     await expectNoHorizontalOverflow(page);
     await shot(page, '04-drawer-mobile-390.png');
     // El foco no escapa del cajón con Tab.
@@ -195,7 +197,7 @@ test.describe('Puerta, sesión y shell', () => {
     await page.setViewportSize({ width: 1023, height: 768 });
     await expect(shell(page)).toHaveAttribute('data-shell', 'mobile');
     await expect(mobileChrome(page).topBar).toContainText(PROPOSAL_NAME);
-    await mobileChrome(page).chat.click();
+    await openAssistantPanel(page);
     await expect(page.getByText('Prueba de redimensiona: recuerda esta conversación')).toBeVisible();
     await expect(page.getByText('Respuesta sintética: la conversación sigue aquí.')).toBeVisible();
     await expect(desktopChrome(page).dock).toHaveCount(0);

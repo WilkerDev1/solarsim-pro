@@ -17,13 +17,13 @@
   box-shadow: 0 -12px 36px -12px rgb(0 0 0 / 0.35);
   overflow: hidden;
 }
-[data-shell='mobile'] .pdf-sheet-modal-head { flex: none; display: flex; align-items: center; gap: 8px; min-height: 56px; padding: 0 6px 0 16px; border-bottom: 1px solid var(--ms-border); }
+[data-shell='mobile'] .pdf-sheet-modal-head { flex: none; display: flex; align-items: center; gap: 8px; min-height: var(--mobile-topbar-h); padding: 0 6px 0 16px; border-bottom: 1px solid var(--ms-border); }
 [data-shell='mobile'] .pdf-sheet-modal-head h2 { flex: 1; min-width: 0; font-size: 16px; font-weight: 650; letter-spacing: -0.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 [data-shell='mobile'] .pdf-sheet-modal-close { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 999px; color: var(--ms-text); cursor: pointer; }
 [data-shell='mobile'] .pdf-sheet-modal-close:active { background: var(--ms-raised); }
-[data-shell='mobile'] .pdf-sheet-modal-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 12px 16px 20px; }
+[data-shell='mobile'] .pdf-sheet-modal-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 10px 14px 16px; }
 [data-shell='mobile'] .pdf-sheet-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; margin-bottom: 14px; border-radius: 14px; background: var(--ms-raised); border: 1px solid var(--ms-border); }
-[data-shell='mobile'] .pdf-sheet-tabs button { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; border-radius: 10px; font-size: 14px; font-weight: 600; color: var(--ms-muted); cursor: pointer; }
+[data-shell='mobile'] .pdf-sheet-tabs button { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: var(--ms-control-h); border-radius: 10px; font-size: 13.5px; font-weight: 600; color: var(--ms-muted); cursor: pointer; }
 [data-shell='mobile'] .pdf-sheet-tabs button[aria-selected='true'] { background: var(--ms-surface); color: var(--ms-text); box-shadow: var(--ms-shadow); }
 [data-shell='mobile'] .pdf-sheet-modal-actions {
   flex: none;
@@ -42,7 +42,7 @@
   justify-content: center;
   gap: 2px;
   min-width: 0;
-  min-height: 52px;
+  min-height: 44px;
   padding: 4px 6px;
   border-radius: 12px;
   border: 1px solid var(--ms-border);
@@ -62,15 +62,15 @@
 @keyframes pdf-sheet-in { from { transform: translateY(24px); opacity: 0.6; } to { transform: none; opacity: 1; } }
 @media (prefers-reduced-motion: no-preference) { [data-shell='mobile'] .pdf-sheet-modal-panel { animation: pdf-sheet-in 160ms ease-out; } }
 
-/* Filas táctiles: secciones y anexos se reordenan con ↑ / ↓ de 44 px (sin arrastre). */
+/* Filas táctiles: secciones y anexos se reordenan con ↑ / ↓ (sin arrastre). */
 [data-shell='mobile'] .pdf-touch-move,
 [data-shell='mobile'] .pdf-touch-icon {
   flex: none;
   display: grid;
   place-items: center;
-  width: 44px;
-  height: 44px;
-  border-radius: 12px;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
   color: var(--ms-muted);
   cursor: pointer;
 }
@@ -83,7 +83,7 @@
   justify-content: center;
   gap: 8px;
   width: 100%;
-  min-height: 44px;
+  min-height: var(--ms-control-h);
   border-radius: 12px;
   border: 1px solid var(--ms-border);
   background: var(--ms-raised);
@@ -111,8 +111,8 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  min-width: 44px;
-  height: 44px;
+  min-width: 40px;
+  height: var(--ms-control-h);
   border-radius: 10px;
   color: var(--ms-text);
   cursor: pointer;
@@ -122,4 +122,4 @@
 
 /* Avisos sobre el documento: a todo el ancho, sin desbordar; el de papelera apila texto y acción. */
 [data-shell='mobile'] .pdf-mobile-notice { flex-wrap: wrap; }
-[data-shell='mobile'] .pdf-mobile-notice button { min-height: 44px; }
+[data-shell='mobile'] .pdf-mobile-notice button { min-height: var(--ms-control-h); }

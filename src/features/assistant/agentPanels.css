@@ -1,7 +1,7 @@
 /* ── Asistente: portada, sugerencias, tarjetas y modo voz (todas las superficies) ─────────────────────────────────────────
    Mismos componentes en el panel flotante o acoplado de escritorio y Electron y en el shell web móvil; solo usan los tokens
-   `--chat-*` de `chat.css`. El tamaño denso es el del panel; `mobileAgent.css` agranda tipografía y objetivos táctiles
-   (≥ 44 px) a pantalla completa. Sin colores sueltos (`testMobileContrast`). */
+   `--chat-*` de `chat.css`. El tamaño denso es el del panel; `mobileAgent.css` ajusta la pantalla completa (portada de
+   píldoras, tipografía y áreas táctiles). Sin colores sueltos (`testMobileContrast`). */
 
 /* ── Portada ───────────────────────────────────────────────────────────────────────────────────────────────────────────── */
 .assistant-home { display: flex; flex-direction: column; gap: 12px; padding: 0 0 8px; color: var(--chat-text); }
@@ -63,29 +63,6 @@
 .assistant-widget .assistant-home-card:active { background: var(--chat-raised); }
 .assistant-widget .assistant-home-card[aria-disabled='true'] { border-style: dashed; border-color: var(--chat-control-border); background: transparent; color: var(--chat-muted); cursor: default; }
 .assistant-widget .assistant-home-card[aria-disabled='true'] .assistant-home-card-icon { background: transparent; color: var(--chat-muted); }
-/* Accesos a vistas (solo la pantalla principal móvil): píldoras en una tira que se desplaza. */
-.assistant-home-views { list-style: none; display: flex; gap: 8px; margin: 0 -18px; padding: 2px 18px; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; scroll-snap-type: x proximity; }
-.assistant-home-views::-webkit-scrollbar { display: none; }
-.assistant-home-views li { flex: none; scroll-snap-align: start; }
-.assistant-widget .assistant-home-views button {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 36px;
-  padding: 0 14px;
-  border: 1px solid var(--chat-border);
-  border-radius: 999px;
-  background: var(--chat-panel);
-  color: var(--chat-text);
-  font-size: 13.5px;
-  font-weight: 550;
-  white-space: nowrap;
-}
-.assistant-widget .assistant-home-views button > svg { color: var(--chat-text); }
-.assistant-widget .assistant-home-views button:active { background: var(--chat-raised); }
-.assistant-widget .assistant-home-views button[aria-disabled='true'] { border-style: dashed; border-color: var(--chat-control-border); background: transparent; color: var(--chat-muted); cursor: default; }
-.assistant-widget .assistant-home-views button[aria-disabled='true'] > svg { color: var(--chat-muted); }
-.assistant-home-note { margin: 8px 0 0; font-size: 12.5px; line-height: 1.45; color: var(--chat-muted); }
 /* Sugerencias flotantes sobre el compositor (portada). */
 .assistant-prompt-strip { flex: none; padding: 6px 0 2px; background: var(--chat-bg); }
 .assistant-prompt-strip ul { list-style: none; display: flex; gap: 8px; margin: 0; padding: 0 12px 4px; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; }

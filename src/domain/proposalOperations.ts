@@ -31,12 +31,14 @@ import {
   chooseCatalogEquipment, equipmentPrice, recommendBatteryCount, recommendInverterCount, recommendPanelCount, resolveSizingBasis, suggestedGroupPanelCount,
   type SizingAssumptionUsed,
 } from './sizing';
-import type { ProjectEditError, ProjectFieldEdit } from './projectEditTransaction';
+import { applyProjectEdits, type ProjectEditError, type ProjectFieldEdit } from './projectEditTransaction';
+import { isConsumptionEstimated } from './newProposal';
+import { marginPctFromMultiplier } from './rules/pricingRules';
 
 /** Operaciones de `edit_proposal`. El orden es el de la declaración de la herramienta. */
 export const PROPOSAL_OPERATIONS = [
   'set', 'select_equipment', 'add_equipment', 'remove_equipment', 'set_storage', 'set_tariff', 'set_net_metering', 'set_radiation',
-  'set_consumption', 'set_margin_pct', 'apply_official_tariff', 'best_supplier',
+  'set_consumption', 'set_margin_pct', 'set_coverage', 'adjust', 'apply_official_tariff', 'best_supplier',
   'upsert_item', 'remove_item', 'upsert_discount', 'remove_discount',
 ] as const;
 export type ProposalOperationKind = (typeof PROPOSAL_OPERATIONS)[number];
@@ -60,6 +62,12 @@ export interface ProposalOperation {
   coordinates?: string;
   averageMonthlyKWh?: number;
   pct?: number;
+  /** `set_coverage`: ajustar también los paneles puestos a mano (solo si el usuario pide ajustarlos). */
+  resizePanels?: boolean;
+  /** `adjust`: qué cambia respecto a su valor actual, y cuánto (`delta` en su unidad o `deltaPct` en %). */
+  what?: 'consumption' | 'margin' | 'panels' | 'coverage';
+  delta?: number;
+  deltaPct?: number;
   id?: string;
   description?: string;
   quantity?: number;
@@ -81,11 +89,18 @@ export interface OperationContext extends IntentContext {
 }
 
 export type OperationTranslation =
-  | { ok: true; edits: ProjectFieldEdit[]; warnings: string[] }
+  | {
+    ok: true; edits: ProjectFieldEdit[]; warnings: string[];
+    /** El lote pide una cobertura objetivo; `panelsGiven`: y también la cantidad de paneles (no hay nada que preguntar). */
+    coverage?: { panelsGiven: boolean };
+    /** El consumo nuevo sale de ajustar el estimado de fábrica: sigue siendo una estimación. */
+    consumptionStillEstimated?: boolean;
+  }
   | { ok: false; errors: ProjectEditError[]; warnings: string[] };
 
 const NOUN: Record<EquipmentKind, string> = { panel: 'panel', inverter: 'inversor', battery: 'batería' };
 const SYSTEM_KEYS = ['hasBattery', 'autoCalculatePanels', 'panelEfficiency', 'tempCoeff', 'annualDegradation'] as const;
+const es = (value: number) => value.toLocaleString('es-DO', { maximumFractionDigits: 2 });
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 const positive = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value > 0;
 /** Precio dado: positivo, o un 0 escrito a mano (la misma regla que `proposalCompleteness`). */
@@ -208,14 +223,26 @@ export function operationsToEdits(project: ProjectSimulation, ops: readonly Prop
   const KIND_LIST = { panel: 'panels', inverter: 'inverters', battery: 'batteries' } as const;
   const listsWithEquipmentOps = new Set<string>(ops.flatMap((op) =>
     op?.op === 'set_storage' && op.enabled ? ['batteries']
+      : (op?.op === 'adjust' && op.what === 'panels') || (op?.op === 'set_coverage' && op.resizePanels) ? ['panels']
       : (op?.op === 'select_equipment' || op?.op === 'add_equipment' || op?.op === 'remove_equipment') && op.equipment && op.equipment in KIND_LIST ? [KIND_LIST[op.equipment as keyof typeof KIND_LIST]]
         : []));
+  // Valores de trabajo de los cambios relativos (`adjust`): cada paso parte de lo que dejó el anterior del mismo lote.
+  let marginPct = marginPctFromMultiplier(baseSpecs.saleMarginMultiplier);
+  let coveragePct = resolveAssumption('targetCoveragePct', project.rates?.targetCoveragePct);
+  let coverageAsked = false;
+  let resizeAt: string | undefined;
+  let panelsGiven = false;
+  /** Escribe el valor calculado en lugar del que otra operación anterior del lote dejó en esa ruta. */
+  const overwrite = (path: string, value: unknown) => {
+    for (let n = edits.length - 1; n >= 0; n--) if (edits[n].path === path) edits.splice(n, 1);
+    push(path, value);
+  };
   const touch = (kind: EquipmentKind) => touchedLists.add(LIST_KEY[kind]);
   const setCount = (kind: EquipmentKind, index: number, count: number) => {
     specs = editEquipment(specs, kind, { type: 'update', index, patch: { count } as never });
     touch(kind);
     // Una cantidad de paneles explícita manda sobre el dimensionado automático (como elegir paneles en el dock).
-    if (kind === 'panel') specs = { ...specs, autoCalculatePanels: false };
+    if (kind === 'panel') { specs = { ...specs, autoCalculatePanels: false }; panelsGiven = true; }
   };
   // Los avisos de precio se evalúan con el lote entero: un `set` posterior del costo (el de la hoja) los retira.
   const selected: { kind: EquipmentKind; index: number; item: SolarEquipmentItem }[] = [];
@@ -229,8 +256,10 @@ export function operationsToEdits(project: ProjectSimulation, ops: readonly Prop
   const intent = (value: ProjectIntent) => projectIntentEdits(project, value, ctx).forEach((edit) => push(edit.path, edit.value));
   // Consumo de trabajo: «ponle baterías» dimensiona con el consumo del propio lote, en cualquier orden (se calcula al final).
   let consumption: number[] = project.monthlyConsumption;
+  let estimated = isConsumptionEstimated(project);
+  let estimateAdjusted = false;
   const takeConsumption = (value: unknown) => {
-    if (Array.isArray(value) && value.length === 12 && value.every((n) => typeof n === 'number' && Number.isFinite(n))) consumption = value as number[];
+    if (Array.isArray(value) && value.length === 12 && value.every((n) => typeof n === 'number' && Number.isFinite(n))) { consumption = value as number[]; estimated = false; }
   };
   let autoBatteryCount = false;
   // Contradicciones de baterías en el mismo lote: el índice de la operación que las incluye o las quita.
@@ -243,6 +272,45 @@ export function operationsToEdits(project: ProjectSimulation, ops: readonly Prop
   const addsBattery = (op: ProposalOperation) =>
     ((op.op === 'select_equipment' || op.op === 'add_equipment') && op.equipment === 'battery') ||
     (op.op === 'set' && typeof op.path === 'string' && (op.path.startsWith('specs.batteries') || (op.path === 'specs.hasBattery' && op.valueJson?.trim() === 'true')));
+
+  /** Cambio relativo: lo calcula la app desde el valor actual. Un resultado imposible se rechaza; nunca se recorta. */
+  const adjust = (op: ProposalOperation, at: string) => {
+    if (!op.what) { fail(`${at}.what`, 'Falta what: consumption, margin, panels o coverage.'); return; }
+    const points = op.what === 'margin' || op.what === 'coverage';
+    if (points && op.deltaPct !== undefined) { fail(`${at}.deltaPct`, 'El margen y la cobertura cambian en puntos: usa delta (p. ej. 5 sube de 30 % a 35 %).'); return; }
+    if ((typeof op.delta === 'number') === (typeof op.deltaPct === 'number')) { fail(at, 'Indica delta (en kWh al mes, puntos o paneles) o deltaPct (%), uno de los dos, con su signo.'); return; }
+    const next = (value: number) => Math.round((op.delta !== undefined ? value + op.delta : value * (1 + op.deltaPct! / 100)) * 100) / 100;
+    if (op.what === 'consumption') {
+      const months = consumption.map(next);
+      const lowest = Math.min(...consumption);
+      if (months.some((v) => v < 0) || !months.some((v) => v > 0)) {
+        fail(at, `El consumo quedaría en cero o negativo: hoy el mes más bajo tiene ${es(lowest)} kWh. Pregunta cuánto consume.`);
+        return;
+      }
+      if (estimated && !estimateAdjusted) warnings.push(`El cambio partió del consumo estimado de fábrica (${es(consumption[0])} kWh/mes), que no es un dato del cliente: confírmalo.`);
+      estimateAdjusted = estimated;
+      consumption = months;
+      overwrite('monthlyConsumption', months);
+    } else if (op.what === 'margin') {
+      const pct = next(marginPct);
+      if (pct < 0) { fail(at, `El margen quedaría negativo: hoy es ${es(marginPct)} %.`); return; }
+      marginPct = pct;
+      projectIntentEdits(project, { kind: 'marginPct', pct }, ctx).forEach((edit) => overwrite(edit.path, edit.value));
+    } else if (op.what === 'coverage') {
+      const pct = next(coveragePct);
+      if (pct <= 0) { fail(at, `La cobertura objetivo quedaría en cero o negativa: hoy es ${es(coveragePct)} %.`); return; }
+      coveragePct = pct;
+      coverageAsked = true;
+      overwrite('rates.targetCoveragePct', pct);
+    } else {
+      const index = op.index ?? 0;
+      const current = groupsOf('panel')[index]?.count;
+      if (current === undefined) { fail(`${at}.index`, `No existe el grupo #${index + 1} de panel.`); return; }
+      const count = Math.round(next(current));
+      if (count < 1) { fail(at, `No quedaría ningún panel: hoy hay ${current} paneles.`); return; }
+      setCount('panel', index, count);
+    }
+  };
 
   ops.forEach((op, i) => {
     const at = `ops[${i}]`;
@@ -263,6 +331,9 @@ export function operationsToEdits(project: ProjectSimulation, ops: readonly Prop
         // Una lista completa de extras sin «hideInQuotation» no vuelve visible lo que estaba oculto (como propose_project_update).
         if (op.path === 'financials.customItems' && Array.isArray(value)) value = preserveHiddenInQuotation(value as CustomQuotationItem[], project.financials?.customItems);
         if (op.path === 'monthlyConsumption') takeConsumption(value);
+        if (op.path === 'rates.targetCoveragePct' && typeof value === 'number') { coverageAsked = true; coveragePct = value; }
+        if (op.path === 'specs.saleMarginMultiplier' && typeof value === 'number') marginPct = marginPctFromMultiplier(value);
+        if (/^specs\.panels(\[\d+\]\.count)?$/.test(op.path)) panelsGiven = true;
         if (op.path === 'rates.tariffCode') tariffAsk = { at: `${at}.valueJson`, code: value };
         if (op.path === 'rates.distributor') distributorAsk = value;
         const target = /^specs\.(panels|inverters|batteries)(?:\[(\d+)\]\.(\w+))?$/.exec(op.path);
@@ -392,8 +463,17 @@ export function operationsToEdits(project: ProjectSimulation, ops: readonly Prop
       }
       case 'set_margin_pct':
         if (typeof op.pct !== 'number') { fail(`${at}.pct`, 'Falta pct: el margen en %, p. ej. 35.'); return; }
+        marginPct = op.pct;
         intent({ kind: 'marginPct', pct: op.pct });
         return;
+      case 'set_coverage':
+        if (typeof op.pct !== 'number') { fail(`${at}.pct`, 'Falta pct: la cobertura objetivo en %, p. ej. 90.'); return; }
+        coverageAsked = true;
+        coveragePct = op.pct;
+        if (op.resizePanels) resizeAt = at;
+        push('rates.targetCoveragePct', op.pct);
+        return;
+      case 'adjust': adjust(op, at); return;
       case 'apply_official_tariff': intent({ kind: 'applyOfficialTariff' }); return;
       case 'best_supplier': intent({ kind: 'bestSupplier' }); return;
       case 'upsert_item': {
@@ -479,8 +559,28 @@ export function operationsToEdits(project: ProjectSimulation, ops: readonly Prop
   if (items && !same(items, project.financials?.customItems ?? [])) edits.push({ path: 'financials.customItems', value: items });
   if (discounts && !same(discounts, project.financials?.customDiscounts ?? [])) edits.push({ path: 'financials.customDiscounts', value: discounts });
 
+  // «Ajusta los paneles para cubrir 90»: la cantidad del dimensionado con el consumo, la provincia y el panel que deja el lote.
+  // Solo paneles, como el cálculo automático del dock; si el inversor se queda corto, se dice.
+  if (resizeAt && panelsGiven) fail(resizeAt, 'resizePanels contradice la cantidad de paneles del mismo lote: indica solo una de las dos.');
+  if (resizeAt && !errors.length) {
+    const trial = applyProjectEdits(project, edits, ctx, { validation: 'strict' });
+    const sized = trial.ok ? proposeSystemSizing(trial.project, ctx, { coveragePct, includeBatteries: false }) : undefined;
+    if (sized && !sized.ok) errors.push(...sized.errors);
+    if (trial.ok && sized?.ok) {
+      const { panels, inverters } = sized.sizing;
+      if (trial.project.specs.panels?.[0]?.count !== panels.count) {
+        const list = editEquipment(specs, 'panel', { type: 'update', index: 0, patch: { count: panels.count } }).panels;
+        const written = edits.findIndex((edit) => edit.path === 'specs.panels');
+        if (written >= 0) edits.splice(written, 1);
+        edits.push({ path: 'specs.panels', value: list });
+      }
+      const total = (trial.project.specs.panels ?? []).reduce((sum, group, i) => sum + (i ? group.count ?? 0 : panels.count), 0);
+      if (inverters.count > inverters.currentCount) warnings.push(`El inversor queda corto para ${total} paneles: harían falta ${inverters.count} (hay ${inverters.currentCount}). El inversor no se cambió.`);
+    }
+  }
+
   if (errors.length) return { ok: false, errors, warnings };
-  return { ok: true, edits, warnings };
+  return { ok: true, edits, warnings, ...(coverageAsked ? { coverage: { panelsGiven } } : {}), ...(estimated && estimateAdjusted ? { consumptionStillEstimated: true } : {}) };
 }
 
 // ── size_system ─────────────────────────────────────────────────────────────────────────────
@@ -525,8 +625,9 @@ export function proposeSystemSizing(
   const dcKWp = panels.reduce((sum, g, i) => sum + g.powerW * (i === 0 ? panelCount : g.count) / 1000, 0);
   const inverterSizing = recommendInverterCount({ dcKWp, unitPowerKW: inverter.powerKW });
   if (inverters.length > 1) warnings.push('Hay varios modelos de inversor: solo se dimensiona el primero.');
+  // Con una cobertura pedida, aplicar el dimensionado escribe también ese objetivo (antes quedaba el viejo con los paneles nuevos).
   const ops: ProposalOperation[] = [
-    { op: 'set', path: 'specs.panels[0].count', valueJson: String(panelCount) },
+    options.coveragePct !== undefined ? { op: 'set_coverage', pct: options.coveragePct, resizePanels: true } : { op: 'set', path: 'specs.panels[0].count', valueJson: String(panelCount) },
     { op: 'set', path: 'specs.inverters[0].count', valueJson: String(Math.max(1, inverterSizing.count)) },
   ];
   const assumptions = [...panelSizing.assumptions, ...inverterSizing.assumptions];

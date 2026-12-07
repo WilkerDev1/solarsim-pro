@@ -49,7 +49,7 @@ const reset = () => {
 let seq = 0;
 const run = (name: string, args: Record<string, unknown>) => executeAssistantToolset({ name, args }, { source: 'app-assistant', owner: assistantOwner(), turnId: 'turn-qa-scan', callId: `q${seq++}` });
 const llm = new ScriptedLlm();
-setAssistantToolPorts({ scanDocument: ({ file, kind, supplierName, signal }) => scanChatFileWithLlm({ client: llm, apiKey: 'synthetic-key', file, kind, supplierName, signal }) });
+setAssistantToolPorts({ scanDocument: ({ file, kind, supplierName, signal }) => scanChatFileWithLlm({ client: llm, file, kind, supplierName, signal }) });
 const pdf = registerChatFile('lista-qa-2-paginas.pdf', new TextEncoder().encode('%PDF-1.4 sintético QA').buffer as ArrayBuffer);
 
 /** Lo que devuelve el lector para el PDF de QA (con la regla de filas sin precio): QA-I6 en las dos páginas, sin precio. */
@@ -179,7 +179,7 @@ for (const policy of [DEFAULT_AGENT_POLICY, BYPASS]) {
 {
   const modal = new ScriptedLlm([{ data: qaReading() }]);
   await assert.rejects(GeminiPriceCatalogService.scanAndMatchPriceCatalog({
-    fileBase64: 'QQ==', mimeType: 'application/pdf', fileName: 'lista.pdf', apiKey: 'synthetic-key', currentCatalog: [], dopExchangeRate: 60, client: modal,
+    fileBase64: 'QQ==', mimeType: 'application/pdf', fileName: 'lista.pdf', currentCatalog: [], dopExchangeRate: 60, client: modal,
   }), /Precio original inválido/);
   const request = modal.calls[0].request as LlmStructuredRequest;
   assert.deepEqual(request.schema, PRICE_CATALOG_RESPONSE_SCHEMA);

@@ -44,6 +44,7 @@ import { isElectron } from './platform/runtime';
 import { draftOwnerKey } from './utils/draftOwnerKey';
 import { ReturnToQuotationPill } from './components/quotations/linked/ReturnToQuotationPill';
 import { useShellMode } from './features/shell/useShellMode';
+import { useBrowserThemeColor } from './features/shell/useBrowserThemeColor';
 import { effectiveMobileSurface, shellChrome } from './features/shell/shellMode';
 import { useVisualViewportInset } from './features/shell/useVisualViewportInset';
 import { assistantVisibleIn } from './features/assistant/assistantScope';
@@ -55,7 +56,7 @@ const MobileNavDrawer = lazy(() => import('./components/layout/MobileNavDrawer')
 const openChat = () => void import('./features/assistant/assistantEntry').then(({ openAssistant }) => openAssistant('dock-menu'));
 
 export const App: React.FC = () => {
-  const { sessionGeneration, workspaceScope, activeView, setActiveView, sidebarTheme, syncSettings, syncProjectsWithServer, isTrashActive, isSettingsModalOpen, activeConflict, loadOrganizationFeaturePolicy } = useSimulationStore(useShallow((s) => ({ sessionGeneration: s.sessionGeneration, workspaceScope: s.workspaceScope, activeView: s.activeView, setActiveView: s.setActiveView, sidebarTheme: s.sidebarTheme, syncSettings: s.syncSettings, syncProjectsWithServer: s.syncProjectsWithServer, isTrashActive: s.isTrashActive, isSettingsModalOpen: s.isSettingsModalOpen, activeConflict: s.activeConflict, loadOrganizationFeaturePolicy: s.loadOrganizationFeaturePolicy })));
+  const { sessionGeneration, workspaceScope, activeView, setActiveView, sidebarTheme, syncSettings, syncProjectsWithServer, isTrashActive, isSettingsModalOpen, activeConflict, loadOrganizationFeaturePolicy, loadOrganizationAiKey } = useSimulationStore(useShallow((s) => ({ sessionGeneration: s.sessionGeneration, workspaceScope: s.workspaceScope, activeView: s.activeView, setActiveView: s.setActiveView, sidebarTheme: s.sidebarTheme, syncSettings: s.syncSettings, syncProjectsWithServer: s.syncProjectsWithServer, isTrashActive: s.isTrashActive, isSettingsModalOpen: s.isSettingsModalOpen, activeConflict: s.activeConflict, loadOrganizationFeaturePolicy: s.loadOrganizationFeaturePolicy, loadOrganizationAiKey: s.loadOrganizationAiKey })));
   const settingsOwner = draftOwnerKey(workspaceScope, syncSettings, true);
   const isDark = sidebarTheme === 'dark';
   useAutoUpdateCheck();
@@ -118,6 +119,16 @@ export const App: React.FC = () => {
     if (syncSettings.currentUser && syncSettings.authToken) void loadOrganizationFeaturePolicy();
   }, [syncSettings.currentUser?.id, syncSettings.currentUser?.organizationId, syncSettings.serverUrl]);
 
+  // ¿La organización tiene clave de IA? Al arrancar, al reanudar la sesión y al volver a la ventana (pudo cambiarla un ADMIN).
+  useEffect(() => {
+    if (!syncSettings.currentUser || !syncSettings.authToken) return;
+    const refresh = () => void loadOrganizationAiKey();
+    refresh();
+    window.addEventListener('focus', refresh);
+    window.addEventListener('online', refresh);
+    return () => { window.removeEventListener('focus', refresh); window.removeEventListener('online', refresh); };
+  }, [syncSettings.currentUser?.id, syncSettings.currentUser?.organizationId, syncSettings.serverUrl, !!syncSettings.authToken]);
+
   // Precarga las vistas diferidas tras el arranque para que navegar no muestre pantallas de carga.
   useEffect(() => {
     // En serie: el chunk del PDF es grande y no debe competir con el arranque.
@@ -140,12 +151,13 @@ export const App: React.FC = () => {
       document.documentElement.classList.remove('dark');
     }
   }, [isDark]);
+  useBrowserThemeColor(shell, isDark);
 
   return (
     <div aria-hidden={!!activeConflict || undefined} {...(activeConflict ? { inert: '' } : {})}
       data-shell={shell}
       className={`${mobile ? 'h-[100dvh] w-screen flex flex-col' : 'h-screen w-screen flex flex-row'} overflow-hidden transition-colors duration-200 ${
-        isDark ? 'dark bg-[#10141d] text-zinc-100' : 'bg-[#f4f6fa] text-slate-900'
+        isDark ? `dark text-zinc-100 ${mobile ? '' : 'bg-[#10141d]'}` : `text-slate-900 ${mobile ? '' : 'bg-[#f4f6fa]'}`
       }`}
     >
       {/* App Launch Splash Screen */}

@@ -1,19 +1,25 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
-import { Check, ClipboardCopy, Download, MoreHorizontal } from 'lucide-react';
+import { Check, ClipboardCopy, Download, MoreHorizontal, Settings, ShieldCheck } from 'lucide-react';
 
 /**
  * Menú «Más opciones» de la cabecera del asistente (tres puntos): exportar la conversación con su registro de herramientas
  * (para depurar un caso concreto) o copiarlo. Botón con `aria-haspopup`; flechas recorren, Escape cierra y devuelve el foco.
+ * A pantalla completa (shell móvil, `compact`) reúne además lo que en escritorio va suelto en el panel: los ajustes de IA y
+ * «Contexto y privacidad», que se despliega dentro del menú.
  */
-export function AssistantMenu({ disabled, onExport, onCopy }: { disabled: boolean; onExport: () => void; onCopy: () => Promise<void> | void }) {
+export function AssistantMenu({ disabled, onExport, onCopy, compact }: {
+  disabled: boolean; onExport: () => void; onCopy: () => Promise<void> | void;
+  compact?: { onOpenSettings: () => void; privacy: React.ReactNode };
+}) {
   const [open, setOpen] = useState(false);
+  const [privacyOpen, setPrivacyOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const menuId = useId();
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const items = useRef<(HTMLButtonElement | null)[]>([]);
   useEffect(() => {
-    if (!open) return undefined;
+    if (!open) { setPrivacyOpen(false); return undefined; }
     items.current.find((item) => item && !item.disabled)?.focus();
     const onPointer = (event: PointerEvent) => { if (!root.current?.contains(event.target as Node)) setOpen(false); };
     document.addEventListener('pointerdown', onPointer);
@@ -37,7 +43,7 @@ export function AssistantMenu({ disabled, onExport, onCopy }: { disabled: boolea
     <div className="assistant-menu" ref={root}>
       <button ref={trigger} type="button" className="assistant-icon" title="Más opciones" aria-label="Más opciones" aria-haspopup="menu" aria-expanded={open} aria-controls={open ? menuId : undefined}
         onClick={() => setOpen((value) => !value)}>
-        <MoreHorizontal size={16} />
+        <MoreHorizontal size={compact ? 20 : 16} />
       </button>
       {open && (
         <div className="assistant-menu-list" role="menu" id={menuId} aria-label="Más opciones del asistente" onKeyDown={onMenuKey}>
@@ -50,7 +56,21 @@ export function AssistantMenu({ disabled, onExport, onCopy }: { disabled: boolea
             {copied ? <Check size={14} aria-hidden /> : <ClipboardCopy size={14} aria-hidden />}
             <span>{copied ? 'Copiado' : 'Copiar registro'}</span>
           </button>
-          {disabled && <p className="assistant-menu-note">Aún no hay conversación que exportar.</p>}
+          {compact && (
+            <>
+              <button ref={(el) => { items.current[2] = el; }} type="button" role="menuitem" onClick={() => { close(false); compact.onOpenSettings(); }}>
+                <Settings size={14} aria-hidden />
+                <span>Ajustes de IA</span>
+              </button>
+              <button ref={(el) => { items.current[3] = el; }} type="button" role="menuitem" aria-expanded={privacyOpen} aria-controls={privacyOpen ? `${menuId}-privacy` : undefined}
+                onClick={() => setPrivacyOpen((value) => !value)}>
+                <ShieldCheck size={14} aria-hidden />
+                <span>Contexto y privacidad</span>
+              </button>
+              {privacyOpen && <p className="assistant-menu-note" id={`${menuId}-privacy`} role="status">{compact.privacy}</p>}
+            </>
+          )}
+          {disabled && !compact && <p className="assistant-menu-note">Aún no hay conversación que exportar.</p>}
         </div>
       )}
     </div>

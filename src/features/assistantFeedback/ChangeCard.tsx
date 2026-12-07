@@ -43,12 +43,12 @@ const ACCENT: Record<ChangeCardView['tone'], { edge: string; icon: string }> = {
   error: { edge: 'border-l-[#f08a96]', icon: 'bg-[#f08a96]/15 text-[#ffb5bd]' },
 };
 const STATUS_ICON: Record<ChangeCardStatus, LucideIcon> = {
-  applied: Check, pending_confirmation: HelpCircle, undone: Undo2, rejected: X, expired: Clock, error: AlertTriangle,
+  applied: Check, running: Clock, pending_confirmation: HelpCircle, undone: Undo2, rejected: X, expired: Clock, error: AlertTriangle,
 };
 
 /** Píldora de estado real de la tarjeta. */
 const STATUS_PILL: Record<ChangeCardStatus, [string, CardTone]> = {
-  applied: ['Aplicado', 'ok'], pending_confirmation: ['Pendiente', 'warn'], undone: ['Deshecho', 'neutral'], rejected: ['Rechazado', 'neutral'], expired: ['Caducado', 'neutral'], error: ['Error', 'error'],
+  applied: ['Aplicado', 'ok'], running: ['En curso', 'warn'], pending_confirmation: ['Pendiente', 'warn'], undone: ['Deshecho', 'neutral'], rejected: ['Rechazado', 'neutral'], expired: ['Caducado', 'neutral'], error: ['Error', 'error'],
 };
 
 /** Filas a la vista; el resto va en «Ver detalle» (el panel es pequeño: feedback del dueño, 2026-11-28). */

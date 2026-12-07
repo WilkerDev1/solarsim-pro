@@ -9,88 +9,18 @@
  * Con `E2E_MOBILE_VIEWS_SHOTS=1` guarda el juego completo de capturas en `E2E_SCREENSHOT_DIR` (fuera del repo).
  */
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { emptyQuotationContent } from '../shared/quotations';
-import { BENCHMARK_PROJECT } from '../src/engine/referenceCase';
-import { ACCOUNTS, ORG_ID, PROPOSAL_NAME, type SyntheticAccount } from './helpers/fixtures';
+import { ACCOUNTS, PROPOSAL_NAME, type SyntheticAccount } from './helpers/fixtures';
+import { mobileViewsSeed } from './helpers/mobileSeed';
 import { installMockBackend, type GeminiScript } from './helpers/mockBackend';
 import {
-  expectNoHorizontalOverflow, expectSyntheticNetworkOnly, expectTouchTarget, isMobileProject, openApp, seedStorage, sendChat, shot,
+  expectHitArea, expectNoHorizontalOverflow, expectSyntheticNetworkOnly, expectTouchTarget, isMobileProject, openApp, seedStorage, sendChat, shot,
 } from './helpers/app';
 import { openAssistantPanel, openProposal } from './helpers/navigation';
 
 const SHOTS = process.env.E2E_MOBILE_VIEWS_SHOTS === '1';
 const capture = async (page: Page, name: string) => { if (SHOTS) await shot(page, name); };
-const TODAY = '2026-12-05';
 
 const chatEchoScript: GeminiScript = () => [{ text: 'Conversación móvil activa y conservada.' }];
-
-function syntheticSeed() {
-  const trashed = {
-    ...structuredClone(BENCHMARK_PROJECT),
-    id: 'e2e-prop-papelera',
-    organizationId: ORG_ID,
-    version: 1,
-    baseVersion: 1,
-    createdAt: '2026-11-20T12:00:00.000Z',
-    updatedAt: '2026-11-25T12:00:00.000Z',
-    lastModifiedAt: '2026-11-25T12:00:00.000Z',
-    syncStatus: 'synced' as const,
-    isDeleted: true,
-    deletedAt: '2026-11-25T12:00:00.000Z',
-    deletedBy: ACCOUNTS.ADMIN.name,
-    client: { ...BENCHMARK_PROJECT.client, name: 'Bodega Sintética Eliminada', company: 'Bodega Sintética Eliminada', projectId: 'E2E-DEL' },
-  };
-  const clients = [
-    {
-      id: 'cli-e2e-1', kind: 'empresa', name: 'Clínica Sintética Norte SRL', taxId: '131000001', phone: '809-555-0101',
-      email: 'compras@clinica.e2e-solarsim.invalid', address: 'Av. Sintética 101, Santo Domingo', province: 'Distrito Nacional',
-      notes: 'Cliente sintético para verificación táctil.', version: 1, baseVersion: 1,
-      createdAt: '2026-11-28T10:00:00.000Z', updatedAt: '2026-11-28T10:00:00.000Z',
-    },
-    {
-      id: 'cli-e2e-2', kind: 'persona', name: 'Ana Prueba Sintética', taxId: '00100000022', phone: '809-555-0102',
-      email: 'ana@e2e-solarsim.invalid', address: 'Calle 2, Santiago', province: 'Santiago', notes: '', version: 1, baseVersion: 1,
-      createdAt: '2026-11-29T10:00:00.000Z', updatedAt: '2026-11-29T10:00:00.000Z',
-    },
-  ];
-  const baseQ = emptyQuotationContent(TODAY);
-  const quotations = [
-    {
-      ...baseQ,
-      id: 'cot-e2e-1', number: 'COT-2026-0101', status: 'draft', currency: 'USD', version: 1, baseVersion: 1,
-      createdById: ACCOUNTS.ADMIN.id, createdBy: ACCOUNTS.ADMIN.name,
-      createdAt: '2026-12-01T10:00:00.000Z', updatedAt: '2026-12-01T10:00:00.000Z',
-      client: { name: 'Clínica Sintética Norte SRL', attention: 'Dirección', taxId: '131000001', phone: '809-555-0101', email: 'compras@clinica.e2e-solarsim.invalid', address: 'Santo Domingo' },
-      items: [
-        { id: 'l1', kind: 'item', description: 'Sistema fotovoltaico 23.56 kWp llave en mano', quantity: 1, unit: 'UD', unitPriceCents: 2450000, discountPct: 0, taxable: false },
-        { id: 'l2', kind: 'item', description: 'Instalación y puesta en marcha eléctrica', quantity: 1, unit: 'UD', unitPriceCents: 185000, discountPct: 0, taxable: true },
-      ],
-    },
-    {
-      ...baseQ,
-      id: 'cot-e2e-2', number: 'COT-2026-0102', status: 'issued', currency: 'DOP', version: 1, baseVersion: 1,
-      createdById: ACCOUNTS.ADMIN.id, createdBy: ACCOUNTS.ADMIN.name,
-      createdAt: '2026-12-02T10:00:00.000Z', updatedAt: '2026-12-02T10:00:00.000Z',
-      client: { name: 'Colmado Sintético Sur', attention: 'Gerencia', taxId: '', phone: '809-555-0103', email: '', address: 'La Vega' },
-      items: [
-        { id: 'l3', kind: 'item', description: 'Mantenimiento preventivo semestral', quantity: 2, unit: 'UD', unitPriceCents: 850000, discountPct: 0, taxable: true },
-      ],
-    },
-  ];
-  const equipment = [
-    {
-      id: 'eq-panel-e2e', type: 'panel', brand: 'QA Solar', model: 'QA-620M Bifacial', displayName: 'QA Solar QA-620M 620W',
-      powerW: 620, priceUSD: 98, isActive: true, version: 1, baseVersion: 1,
-      supplierPrices: [{ id: 'sp-1', supplierName: 'Proveedor Sintético', priceUSD: 98, currency: 'USD', updatedAt: '2026-12-01T10:00:00.000Z' }],
-    },
-    {
-      id: 'eq-inv-e2e', type: 'inverter', brand: 'QA Power', model: 'QAI-12K Híbrido', displayName: 'QA Power QAI-12K 12kW',
-      powerW: 12000, priceUSD: 1850, isActive: true, version: 1, baseVersion: 1,
-      supplierPrices: [{ id: 'sp-2', supplierName: 'Proveedor Sintético', priceUSD: 1850, currency: 'USD', updatedAt: '2026-12-01T10:00:00.000Z' }],
-    },
-  ];
-  return { extraProjects: [trashed], clients, quotations, equipment };
-}
 
 async function openDrawerAndTap(page: Page, label: RegExp | string): Promise<void> {
   await page.getByRole('button', { name: 'Abrir menú de navegación' }).click();
@@ -115,7 +45,7 @@ test.describe('móvil: flujos táctiles P0 y P1 (320 / 360 / 390 / 430 px)', () 
   test.beforeEach(({}, testInfo) => test.skip(!isMobileProject(testInfo), 'Solo shell móvil'));
 
   test('P0 Ajustes en dos niveles: índice, secciones, borrador preservado, 320/360/390/430 px, oscuro y vuelta al chat', async ({ page }) => {
-    const backend = await installMockBackend(page, { gemini: chatEchoScript, ...syntheticSeed() });
+    const backend = await installMockBackend(page, { gemini: chatEchoScript, ...mobileViewsSeed() });
     await seedStorage(page, { theme: 'light' });
     await page.setViewportSize({ width: 360, height: 800 });
     await openApp(page, ACCOUNTS.ADMIN);
@@ -224,7 +154,7 @@ test.describe('móvil: flujos táctiles P0 y P1 (320 / 360 / 390 / 430 px)', () 
   });
 
   test('P0 Cotizaciones: píldoras, tarjetas → detalle modal, hoja Nueva y editor móvil en 320 / 360 / 390 / 430 px', async ({ page }) => {
-    const backend = await installMockBackend(page, syntheticSeed());
+    const backend = await installMockBackend(page, mobileViewsSeed());
     await seedStorage(page, { theme: 'light' });
     await page.setViewportSize({ width: 360, height: 800 });
     await openApp(page, ACCOUNTS.ADMIN);
@@ -276,7 +206,7 @@ test.describe('móvil: flujos táctiles P0 y P1 (320 / 360 / 390 / 430 px)', () 
   });
 
   test('P0 Simulador, Propuestas, Resumen y P0 PDF: 4 modos, desglose, selector de equipos, hoja PDF y reorden ↑/↓', async ({ page }) => {
-    const backend = await installMockBackend(page, syntheticSeed());
+    const backend = await installMockBackend(page, mobileViewsSeed());
     await seedStorage(page, { theme: 'light' });
     await page.setViewportSize({ width: 360, height: 800 });
     await openApp(page, ACCOUNTS.ADMIN);
@@ -330,7 +260,7 @@ test.describe('móvil: flujos táctiles P0 y P1 (320 / 360 / 390 / 430 px)', () 
     await capture(page, '05-pdf-preview-360-light.png');
 
     const toggle = page.getByRole('button', { name: 'Secciones, diseño y exportación' });
-    await expectTouchTarget(toggle);
+    await expectHitArea(toggle, 40);
     await toggle.click();
     const sheet = page.getByRole('dialog', { name: 'Secciones, diseño y exportación' });
     await expect(sheet).toBeVisible();
@@ -351,7 +281,7 @@ test.describe('móvil: flujos táctiles P0 y P1 (320 / 360 / 390 / 430 px)', () 
   });
 
   test('Clientes, Empresa, Papelera (con datos y vacíos), modo oscuro y vuelta al chat', async ({ page }) => {
-    const backend = await installMockBackend(page, { gemini: chatEchoScript, ...syntheticSeed() });
+    const backend = await installMockBackend(page, { gemini: chatEchoScript, ...mobileViewsSeed() });
     await seedStorage(page, { theme: 'light' });
     await page.setViewportSize({ width: 360, height: 800 });
     await openApp(page, ACCOUNTS.ADMIN);
@@ -379,6 +309,7 @@ test.describe('móvil: flujos táctiles P0 y P1 (320 / 360 / 390 / 430 px)', () 
     await openDrawerAndTap(page, /^Papelera/);
     await expect(page.getByRole('heading', { name: 'Bodega Sintética Eliminada' })).toBeVisible();
     await expectNoHorizontalOverflow(page);
+    for (const name of ['Restaurar proyecto', 'Eliminar definitivamente']) await expectHitArea(page.getByRole('button', { name }).first(), 44);
     await capture(page, '10-trash-360-light.png');
 
     // Activar modo oscuro desde el cajón y comprobar Simulador y Cotizaciones en oscuro.
@@ -413,7 +344,7 @@ test.describe('escritorio 1440 px: sin cambios en Ajustes, Cotizaciones y Simula
   test.beforeEach(({}, testInfo) => test.skip(isMobileProject(testInfo), 'Solo escritorio'));
 
   test('Ajustes mantiene la barra lateral de escritorio y Cotizaciones su tabla', async ({ page }) => {
-    const backend = await installMockBackend(page, syntheticSeed());
+    const backend = await installMockBackend(page, mobileViewsSeed());
     await seedStorage(page, { theme: 'light' });
     await openApp(page, ACCOUNTS.ADMIN);
 

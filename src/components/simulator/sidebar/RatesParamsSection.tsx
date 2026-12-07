@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useMemo } from 'react';
+import { engineResults } from '../../../domain/proposalSnapshot';
 import { useEnergyCalculationMode, useNetMeteringRegimeSelector } from '../../../features/application/useApplicationFeatures';
 import { useSimulationStore } from '../../../store/useSimulationStore';
 import type { ProjectSimulation, SystemSpecs, UtilityRates } from '../../../types';
@@ -20,6 +21,10 @@ export const RatesParamsSection: React.FC<RatesParamsSectionProps> = ({ project,
   const tariffMatrix = useSimulationStore(state => state.tariffMatrix);
   // Política de la organización (o local sin sesión): visible por defecto.
   const showRegimeSelector = useNetMeteringRegimeSelector();
+  const realCoveragePct = useMemo(() => {
+    const results = engineResults(project, calculationMode);
+    return results.complete ? results.metrics.energyCoveragePct : undefined;
+  }, [project, calculationMode]);
   return (
     <RatesFields
       project={project}
@@ -29,6 +34,7 @@ export const RatesParamsSection: React.FC<RatesParamsSectionProps> = ({ project,
       updateSpecs={updateSpecs}
       updateRatesAndSpecs={updateRatesAndSpecs}
       showRegimeSelector={showRegimeSelector}
+      realCoveragePct={realCoveragePct}
     />
   );
 };

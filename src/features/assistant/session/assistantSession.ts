@@ -27,7 +27,7 @@
 import { useSimulationStore } from '../../../store/useSimulationStore';
 import { DEFAULT_GEMINI_MODEL, FALLBACK_GEMINI_MODEL } from '../../../services/llm/models';
 import { assistantTurnContext } from '../../../../shared/agentTools/rules';
-import { isChatConfirmation } from './chatConfirmation';
+import { confirmsTool, isChatConfirmation, isDestructiveTool } from './chatConfirmation';
 import type { LlmClient, LlmContent, LlmPart, LlmToolDeclaration } from '../../../services/llm/types';
 import { listAssistantToolset, executeAssistantToolset, type AssistantToolResponse } from '../../agentTools/appAssistant/toolset';
 import { appAssistantToolDefinitions } from '../../agentTools/appAssistant/definitions';
@@ -54,6 +54,8 @@ import { effectiveFeatureSettings } from '../../application/featurePolicy';
 import { appendThought, finishToolEntry, logValue, type TurnLogEntry } from '../chatExport';
 import { DEFAULT_TRANSCRIPTION_MODEL, VOICE_NOTE_LIMITS, transcribeAudio } from '../../../services/llm/transcription';
 import { isLlmError } from '../../../services/llm/errors';
+import { createAiClient, currentAiAccess, ensureAiAccess } from '../../ai/aiClient';
+import { AiUnavailableError, shouldCheckOrganizationAiKey, type AiAccess } from '../../ai/aiAccess';
 
 export interface SessionUserMessage {
   id: string;
@@ -102,6 +104,8 @@ export interface SessionAssistantMessage {
   toolCards?: { callId: string; card: AssistantToolCard }[];
   /** Tarjetas de cambio (ChangeCard de F5a) de las respuestas de herramientas del turno, en orden de llamada. */
   changeCards?: { callId: string; input: ChangeCardInput }[];
+  /** Propuesta abierta al pedirlo: un «sí» con otra abierta no confirma lo de esta. */
+  openProposalId?: string;
   /** Cuándo empezó el turno (ms). */
   startedAt?: number;
   /** Registro del turno para la exportación (`chatExport.ts`): rondas, razonamiento, herramientas con argumentos y resultado. */
@@ -148,8 +152,8 @@ export interface AssistantSessionState {
 }
 
 export interface AssistantSessionDeps {
-  /** Cliente del modelo a partir de la clave (por defecto el adaptador de Gemini, cargado bajo demanda). */
-  createClient?(apiKey: string): LlmClient | Promise<LlmClient>;
+  /** Cliente del modelo a partir del acceso resuelto (por defecto `createAiClient`: proxy de la organización o clave local). */
+  createClient?(access: AiAccess): LlmClient | Promise<LlmClient>;
   /** Espacio de trabajo y sesión (por defecto `assistantOwner`). */
   owner?(): string;
   newTurnId?(): string;
@@ -222,7 +226,6 @@ export const CONTINUE_PROMPT = 'Continúa con lo que faltaba del turno anterior.
  */
 export const thinkingFor = (model: string): { includeThoughts?: boolean } => (/^gemini-[34][.-]/.test(model) ? { includeThoughts: true } : {});
 
-const defaultCreateClient = async (apiKey: string): Promise<LlmClient> => (await import('../../../services/llm/geminiAdapter')).createGeminiLlmClient({ apiKey });
 const store = () => useSimulationStore.getState();
 let turnCounter = 0;
 const defaultTurnId = () => `turn-${Date.now().toString(36)}-${(turnCounter++).toString(36)}`;
@@ -241,6 +244,16 @@ const toolKind = (name: string) => appAssistantToolDefinitions().find((d) => d.n
 export function assistantToolLabel(name: string): string {
   return appAssistantToolDefinitions().find((d) => d.name === name)?.title ?? name.replace(/_/g, ' ');
 }
+
+/** Propuesta que el usuario tiene delante (ninguna en las vistas generales). */
+const openProposalId = (): string | undefined => assistantProjectId(store().activeView, store().activeProjectId);
+
+/** Lo que hizo un «sí» con lo pendiente: títulos de lo aplicado, de lo confirmado que sigue en la red (revocar) y de lo que espera su botón. */
+interface ChatConfirmation { applied: string[]; running: string[]; held: string[]; failed: { title: string; error: string }[] }
+const NO_CONFIRMATION: ChatConfirmation = { applied: [], running: [], held: [], failed: [] };
+const FAILED_NOTE = 'El usuario quiso confirmar esto y NO se aplicó, por el motivo de error. Díselo; si caducó, vuelve a prepararlo.';
+const RUNNING_NOTE = 'El usuario acaba de confirmar esto y la app lo está haciendo: aún no hay resultado y puede fallar. No lo prepares otra vez; compruébalo con get_proposal_deliverables (include: ["link"]) antes de darlo por hecho.';
+const HELD_NOTE = 'La app NO aplicó estos cambios pendientes con este mensaje: no está claro a cuál se refiere (hay varios, se abrió otra propuesta o pidió otra cosa). Siguen esperando: no los prepares otra vez ni los des por hechos; nómbralos y pide que pulse el botón de la tarjeta que corresponda.';
 
 /** Contexto vivo de la app: el mismo objeto que la última parte del mensaje del usuario (`assistantTurnContext`). */
 export function liveAppContext(): Record<string, unknown> {
@@ -387,6 +400,13 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
     set({ owner });
   };
 
+  /** Único camino al modelo de la sesión (turno, notas de voz y herramientas que leen documentos). */
+  const openClient = async (): Promise<LlmClient> => {
+    const access = await ensureAiAccess();
+    if (access.kind === 'none') throw new AiUnavailableError(access);
+    return (deps.createClient ?? createAiClient)(access);
+  };
+
   const assistantEnabled = () => store().appAssistantEnabled === true;
   const syncEnabled = () => {
     if (!assistantEnabled() && state.busy) controller?.abort('disabled');
@@ -425,16 +445,18 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
   };
 
   /** `fromQueue`: el texto y los archivos salen de la cola, así que el compositor (lo que se escribe ahora) no se toca. */
-  async function runTurn(text: string, files: readonly ChatFile[], fromQueue = false, confirmedByUser: readonly string[] = [], voice = false): Promise<void> {
+  async function runTurn(text: string, files: readonly ChatFile[], fromQueue = false, confirmation: ChatConfirmation = NO_CONFIRMATION, voice = false): Promise<void> {
+    const confirmedByUser = confirmation.applied;
+    const confirmedTitles = [...confirmedByUser, ...confirmation.running];
     const owner = state.owner;
     const myGeneration = generation;
     const turnId = (deps.newTurnId ?? defaultTurnId)();
     const userMessage: SessionUserMessage = {
       id: messageId(), role: 'user', text, files: files.map((f) => f.name), at: new Date().toISOString(),
-      ...(voice ? { voice: true } : {}), ...(confirmedByUser.length ? { confirmed: [...confirmedByUser] } : {}),
+      ...(voice ? { voice: true } : {}), ...(confirmedTitles.length ? { confirmed: confirmedTitles } : {}),
     };
     const assistantId = turnId;
-    let assistant: SessionAssistantMessage = { id: assistantId, role: 'assistant', turn: initialTurnState(turnId), liveText: '', startedAt: Date.now(), log: [] };
+    let assistant: SessionAssistantMessage = { id: assistantId, role: 'assistant', turn: initialTurnState(turnId), liveText: '', startedAt: Date.now(), openProposalId: openProposalId(), log: [] };
     const stale = () => myGeneration !== generation;
     const update = (fn: (m: SessionAssistantMessage) => SessionAssistantMessage) => {
       if (stale()) return;
@@ -447,9 +469,10 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
       update((m) => ({ ...m, turn: (Array.isArray(events) ? events : [events]).reduce((turn, event) => reduceTurnEvent(turn, event, references(turn)), m.turn) }));
 
     const s = store();
-    const apiKey = s.geminiApiKey?.trim();
-    if (!apiKey) {
-      const error = { code: 'missing_key', message: 'Configura una API Key de Google Gemini en Ajustes → IA para conversar con el asistente.' };
+    const known = currentAiAccess();
+    // Con sesión, la organización puede tener clave aunque aún no se sepa: se comprueba dentro del turno.
+    if (known.kind === 'none' && !shouldCheckOrganizationAiKey(s)) {
+      const error = { code: known.reason === 'missing' ? 'missing_key' : known.reason, message: known.message };
       assistant = { ...assistant, log: [{ at: Date.now(), type: 'closed', outcome: 'failed', toolCalls: 0, error }], outcome: 'failed', error, retryText: text, turn: reduceTurnEvent(assistant.turn, { type: 'recoverable_error', code: error.code, message: error.message, recoverable: false }) };
       set({ messages: [...state.messages, userMessage, assistant], busy: false, ...(fromQueue ? {} : { draft: '', voiceDraft: false }), ...(state.panelOpen ? {} : { unseen: true }) });
       return;
@@ -464,7 +487,7 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
     let toolCount = 0;
     let turnRef: { client: LlmClient; model: string } | undefined;
     try {
-      const client = await (deps.createClient ?? defaultCreateClient)(apiKey);
+      const client = await openClient();
       if (abort.signal.aborted || stale()) throw new DOMException('cancelled', 'AbortError');
       const model = s.geminiModel?.trim() || DEFAULT_GEMINI_MODEL;
       turnRef = { client, model };
@@ -485,7 +508,7 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
           { type: 'text', text: text.slice(0, 12000) },
           ...fileParts,
           // Contexto de la app: última parte del mensaje del usuario (después viaja dentro de cada resultado).
-          { type: 'text', text: JSON.stringify({ appContext: { ...liveAppContext(), ...(confirmedByUser.length ? { confirmedByUser, note: 'El usuario acaba de confirmar esos cambios pendientes con este mensaje y la app ya los aplicó: no los repitas.' } : {}) } }) },
+          { type: 'text', text: JSON.stringify({ appContext: { ...liveAppContext(), ...(confirmedByUser.length ? { confirmedByUser, note: 'El usuario acaba de confirmar esos cambios pendientes con este mensaje y la app ya los aplicó: no los repitas.' } : {}), ...(confirmation.running.length ? { confirmedInProgress: confirmation.running, confirmedInProgressNote: RUNNING_NOTE } : {}), ...(confirmation.held.length ? { notConfirmed: confirmation.held, notConfirmedNote: HELD_NOTE } : {}), ...(confirmation.failed.length ? { confirmationFailed: confirmation.failed, confirmationFailedNote: FAILED_NOTE } : {}) } }) },
         ],
       };
 
@@ -561,7 +584,9 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
             };
           }
           const { before, after } = response.results ?? { before: null, after: null };
-          if (response.proposalId && after) {
+          // Una vista previa (size_system, previewOnly) no deja nada pendiente: su «después» no es el estado de la propuesta.
+          const hypothetical = (response.data as { applied?: boolean } | undefined)?.applied === false;
+          if (response.proposalId && after && !hypothetical) {
             // Lo que ya faltaba antes del turno no es de este turno: se marca solo lo que el turno deja pendiente.
             if (!knownBefore.has(response.proposalId)) knownBefore.set(response.proposalId, new Set(before && !before.complete ? before.reasons.map((r) => r.message) : []));
             const already = knownBefore.get(response.proposalId)!;
@@ -636,7 +661,10 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
     } catch (error) {
       if (stale()) return;
       const cancelled = abort.signal.aborted;
-      const loopError: LoopError = { code: cancelled ? 'cancelled' : 'failed', message: error instanceof Error ? error.message : 'No se pudo completar la consulta.' };
+      // Sin camino al modelo no se envió nada: los adjuntos vuelven al compositor para reintentar con ellos.
+      const unavailable = !cancelled && error instanceof AiUnavailableError;
+      if (unavailable) set({ files: [...files, ...state.files] });
+      const loopError: LoopError = { code: cancelled ? 'cancelled' : unavailable ? (error.reason === 'missing' ? 'missing_key' : error.reason) : 'failed', message: error instanceof Error ? error.message : 'No se pudo completar la consulta.' };
       const disabled = abort.signal.reason === 'disabled';
       if (cancelled) reduce({ type: 'turn_finished', summary: {} });
       else reduce({ type: 'recoverable_error', code: loopError.code, message: loopError.message, recoverable: false });
@@ -667,17 +695,33 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
     };
   }
 
-  /** Confirma los cambios aún pendientes de la ÚLTIMA respuesta del asistente; devuelve los títulos de los aplicados. */
-  function confirmLatestPending(): string[] {
+  /**
+   * Confirma los cambios aún pendientes de la ÚLTIMA respuesta del asistente: los títulos de los aplicados y los que un «sí» dejó
+   * esperando su botón. Ante la duda de a qué se refiere el «sí», no confirma: con algo destructivo entre varias acciones, ninguna;
+   * y si desde entonces se abrió otra propuesta, tampoco lo que era de la anterior. Lo que falla o caducó se devuelve con su motivo.
+   */
+  function confirmLatestPending(text: string): ChatConfirmation {
     const last = [...state.messages].reverse().find((m): m is SessionAssistantMessage => m.role === 'assistant');
-    const applied: string[] = [];
-    for (const pending of last?.turn.pendingConfirmations ?? []) {
-      if (last?.resolutions?.[pending.actionId]) continue;
-      const action = store().pendingAgentActions.find((a) => a.id === pending.actionId);
-      if (!action || action.status !== 'pending' || Date.parse(action.expiresAt) < Date.now()) continue;
-      if (session.confirmPending(pending.actionId).success) applied.push(action.title);
+    const waiting = (last?.turn.pendingConfirmations ?? []).flatMap((pending) => {
+      const action = last?.resolutions?.[pending.actionId] ? undefined : store().pendingAgentActions.find((a) => a.id === pending.actionId);
+      return action?.status === 'pending' ? [action] : [];
+    });
+    const open = openProposalId();
+    const movedOn = (actionId: string) => {
+      const target = last?.changeCards?.find((c) => c.input.actionId === actionId)?.input.proposalId;
+      return !!target && !!open && open !== target && open !== last?.openProposalId;
+    };
+    const ambiguous = waiting.length > 1 && waiting.some((action) => isDestructiveTool(action.tool));
+    const result: ChatConfirmation = { applied: [], running: [], held: [], failed: [] };
+    if (!isChatConfirmation(text)) return result;
+    for (const action of waiting) {
+      if (ambiguous || movedOn(action.id) || !confirmsTool(text, action.tool)) { result.held.push(action.title); continue; }
+      // Una caducada también pasa por aquí: no se aplica, y su tarjeta y el modelo reciben el motivo.
+      const outcome = session.confirmPending(action.id);
+      if (!outcome.success) { result.failed.push({ title: action.title, error: outcome.error || 'No se pudo aplicar.' }); continue; }
+      (store().pendingAgentActions.find((a) => a.id === action.id)?.running ? result.running : result.applied).push(action.title);
     }
-    return applied;
+    return result;
   }
 
   const session: AssistantSession = {
@@ -709,12 +753,12 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
       let next: QueuedMessage = { text, files: [...state.files] };
       let fromQueue = false;
       // Un «sí» a lo que espera confirmación en la última respuesta equivale a pulsar «Confirmar» (lo decide el texto del usuario).
-      let confirmed = isChatConfirmation(text) ? confirmLatestPending() : [];
+      let confirmed = confirmLatestPending(text);
       // Solo el borrador del compositor recuerda si salió de una nota de voz (un texto pasado a mano, no).
       let voice = input === undefined && state.voiceDraft;
       for (;;) {
         await runTurn(next.text, next.files, fromQueue, confirmed, voice);
-        confirmed = [];
+        confirmed = NO_CONFIRMATION;
         voice = false;
         if (myGeneration !== generation) return;
         const queued = state.queued;
@@ -747,8 +791,8 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
       const s = store();
       const fail = (message: string) => { set({ composerError: message }); return null; };
       if (s.voiceInputEnabled === false) return fail('Las notas de voz están desactivadas en Ajustes → IA.');
-      const apiKey = s.geminiApiKey?.trim();
-      if (!apiKey) return fail('Configura una API Key de Google Gemini en Ajustes → IA para usar notas de voz.');
+      const access = currentAiAccess();
+      if (access.kind === 'none' && !shouldCheckOrganizationAiKey(s)) return fail(access.message);
       if (audio.seconds < VOICE_NOTE_LIMITS.minSeconds || !audio.bytes.length) return fail('La nota de voz es demasiado corta.');
       if (audio.bytes.length > VOICE_NOTE_LIMITS.maxBytes) return fail('La nota de voz es demasiado larga: graba una más corta.');
       // Desde que se terminó de grabar (no desde que llega el audio, que tarda en decodificarse): una conversación nueva desde
@@ -758,7 +802,9 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
       const myStops = options.capture?.stops ?? stops;
       set({ transcribing: true, composerError: '' });
       try {
-        const client = await (deps.createClient ?? defaultCreateClient)(apiKey);
+        const client = await openClient();
+        // Una conversación o una cuenta nuevas durante la espera descartan la nota antes de enviarla.
+        if (myGeneration !== generation) return null;
         const text = await transcribeAudio({
           client, model: s.transcriptionModel?.trim() || DEFAULT_TRANSCRIPTION_MODEL, language: s.transcriptionLanguage,
           audio: { mimeType: audio.mimeType, data: toBase64(audio.bytes.slice().buffer as ArrayBuffer) },
@@ -818,6 +864,10 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
         const next: SessionAssistantMessage = { ...m, resolutions: { ...m.resolutions, [actionId]: result.success ? 'applied' : result.error || 'No se pudo aplicar.' } };
         return result.success ? syncCreatedProposals(next) : next;
       });
+      // El fallo de lo que siguió en la red queda en el mensaje: la acción puede salir de la cola y la tarjeta no debe decir «Aplicado».
+      if (message) void result.settled?.then((error) => {
+        if (error) patchMessage(message.id, (m) => ({ ...m, resolutions: { ...m.resolutions, [actionId]: error } }));
+      });
       return result;
     },
     rejectPending(actionId) {
@@ -868,19 +918,14 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
         openProposal: navigateToProposal,
         navigate: applyNavigationEffect,
         async scanDocument({ file, kind, supplierName, signal }) {
-          const apiKey = store().geminiApiKey?.trim();
-          const turn = activeTurn;
-          const client = turn?.client ?? (apiKey ? await (deps.createClient ?? defaultCreateClient)(apiKey) : undefined);
-          if (!client || !apiKey) throw new Error('Configura una API Key de Google Gemini en Ajustes → IA.');
-          return scanChatFileWithLlm({ client, apiKey, model: store().geminiModel?.trim() || DEFAULT_GEMINI_MODEL, file, kind, supplierName, signal });
+          const client = activeTurn?.client ?? await openClient();
+          return scanChatFileWithLlm({ client, model: store().geminiModel?.trim() || DEFAULT_GEMINI_MODEL, file, kind, supplierName, signal });
         },
         async extractInvoice({ fileId, signal }) {
           const file = resolveChatFile(fileId);
           if (!file) throw new Error(missingChatFileMessage(fileId));
-          const apiKey = store().geminiApiKey?.trim();
           const turn = activeTurn;
-          const client = turn?.client ?? (apiKey ? await (deps.createClient ?? defaultCreateClient)(apiKey) : undefined);
-          if (!client) throw new Error('Configura una API Key de Google Gemini en Ajustes → IA.');
+          const client = turn?.client ?? await openClient();
           return extractInvoiceWithLlm({ client, model: turn?.model ?? (store().geminiModel?.trim() || DEFAULT_GEMINI_MODEL), file, signal });
         },
       });

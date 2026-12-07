@@ -20,6 +20,8 @@ import { AUTOMATED_PRICING } from '../../../../shared/automatedProposalPolicy';
 import { operationsTouchPricing } from './pricingOps';
 import { editableFieldPaths, engineResults, proposalWarnings, type EngineResults } from '../../../domain/proposalSnapshot';
 import { createNewProposal } from '../../../domain/newProposal';
+import { coverageStatus } from '../../../domain/coverage';
+import { distributorAssumption, distributorMismatch, resolveDistributor } from '../../../domain/provinceDistributors';
 import { createProjectId } from '../../../utils/projectId';
 import { generateNextProjectSequence } from '../../../store/initialData';
 import { companyDocumentCustomization } from '../../../utils/companyDocumentTemplate';
@@ -110,18 +112,37 @@ export function translateOperations(project: ProjectSimulation, ops: readonly Pr
 const changesFingerprint = (changes: readonly ProjectFieldChange[]) => JSON.stringify(changes.map((c) => [c.path, c.before, c.after]));
 export const STALE_PREVIEW_MESSAGE = 'Los datos cambiaron desde la propuesta del cambio; pide al asistente que lo prepare de nuevo.';
 
+const PREVIEW_NOTE = 'Vista previa: NO se escribió nada y la propuesta sigue como estaba. Da la cifra de results.after; para aplicarlo, la misma llamada sin previewOnly y solo si el usuario lo pide.';
+
+/** La provincia o la distribuidora cambió y no encajan: se avisa y se ofrece; nunca se cambia sola. */
+function distributorWarning(changes: readonly ProjectFieldChange[], after: ProjectSimulation): string[] {
+  if (!changes.some((c) => c.path === 'client.province' || c.path === 'rates.distributor')) return [];
+  const mismatch = distributorMismatch({ province: after.client.province, distributor: after.rates.distributor });
+  return mismatch ? [`${mismatch.message} La distribuidora no se cambió. ¿La cambio a ${mismatch.suggested}?`] : [];
+}
+
 const editProposal: NativeHandler = (args, ctx) => {
-  const project = requireEditableProject(args.proposalId);
+  // Una pregunta («¿y si le pongo 20 paneles?») no escribe: basta con ver la propuesta, también para una cuenta de solo lectura.
+  const previewOnly = args.previewOnly === true;
+  const project = previewOnly ? findVisibleProject(args.proposalId) : requireEditableProject(args.proposalId);
   const ops = args.ops as ProposalOperation[];
   const opCtx = operationContext();
   const translation = translateOperations(project, ops, opCtx);
   if (!translation.ok) return { data: failure('invalid_operations', translation.errors, { proposalId: project.id, warnings: translation.warnings }) };
   const preview = applyProjectEdits(project, translation.edits, opCtx, { validation: 'strict' });
   if (!preview.ok) return { data: failure('invalid_edits', preview.errors, { proposalId: project.id, warnings: unique([...translation.warnings, ...preview.warnings]) }) };
-  const warnings = unique([...translation.warnings, ...preview.warnings]);
+  const warnings = unique([...translation.warnings, ...preview.warnings, ...distributorWarning(preview.changes, preview.project)]);
+  // Las dos coberturas, con su nombre, cuando se pidió una o cambiaron los paneles; la pregunta, solo si hay algo que decidir.
+  const asked = translation.coverage;
+  const coverageOf = (after: ProjectSimulation, changes: readonly ProjectFieldChange[]) =>
+    asked || changes.some((c) => c.path.startsWith('specs.panels')) ? { coverage: coverageStatus(after, opCtx, !!asked && !asked.panelsGiven && !previewOnly) } : undefined;
   if (!preview.changes.length) {
-    return { data: { proposalId: project.id, changes: [], results: results(project, project), warnings: [...warnings, 'Sin cambios: la propuesta ya estaba así.'] } satisfies ToolPayload };
+    const coverage = coverageOf(project, []);
+    return { data: { proposalId: project.id, changes: [], results: results(project, project), warnings: [...warnings, 'Sin cambios: la propuesta ya estaba así.'], ...(coverage ? { data: coverage } : {}) } satisfies ToolPayload };
   }
+  // Sin plan no hay escritura, confirmación, actividad ni deshacer: solo el diff y los resultados del motor.
+  if (previewOnly)
+    return { data: { proposalId: project.id, changes: preview.changes, results: results(project, preview.project), warnings, data: { applied: false, note: PREVIEW_NOTE, ...coverageOf(preview.project, preview.changes) } } satisfies ToolPayload };
   const editKey = editKeyOf(ctx);
   const idempotencyKey = ctx.turnId && ctx.callId ? `${ctx.turnId}:${ctx.callId}` : undefined;
   const title = (typeof args.title === 'string' && args.title.trim()) || `Editar ${project.client.name}`;
@@ -143,7 +164,7 @@ const editProposal: NativeHandler = (args, ctx) => {
         if (changesFingerprint(recheck.changes) !== previewFingerprint) throw new Error(STALE_PREVIEW_MESSAGE);
         const before = pickFields(current, PROJECT_SECTIONS);
         const committed = store().commitProjectEdits(current.id, again.edits, {
-          source: 'assistant', turnId: ctx.turnId, coalesceKey: editKey, idempotencyKey, validation: 'strict',
+          source: 'assistant', turnId: ctx.turnId, coalesceKey: editKey, idempotencyKey, validation: 'strict', consumptionStillEstimated: again.consumptionStillEstimated,
         });
         if (!committed.ok) throw new Error(errorsText(committed.errors));
         const after = store().projects.find((p) => p.id === current.id)!;
@@ -151,7 +172,8 @@ const editProposal: NativeHandler = (args, ctx) => {
           targetId: current.id,
           data: {
             proposalId: current.id, changes: committed.changes, results: results(current, after),
-            warnings: unique([...again.warnings, ...committed.warnings]),
+            warnings: unique([...again.warnings, ...committed.warnings, ...distributorWarning(committed.changes, after)]),
+            ...(coverageOf(after, committed.changes) ? { data: coverageOf(after, committed.changes) } : {}),
           } satisfies ToolPayload,
           cards: [proposalCard(after)],
           changes: agentChanges(committed.changes),
@@ -237,7 +259,12 @@ const sizeSystem: NativeHandler = (args) => {
       changes: preview?.ok ? preview.changes : [],
       results: results(project, preview?.ok ? preview.project : null),
       warnings: unique([...proposal.sizing.warnings, ...(translation.ok ? translation.warnings : []), ...previewWarnings]),
-      data: { ...proposal.sizing, applied: false, next: 'Para aplicarlo, llama a edit_proposal con estas ops.' },
+      data: {
+        ...proposal.sizing, applied: false, ...(preview?.ok ? { coverage: coverageStatus(preview.project, opCtx) } : {}),
+        next: !project.specs.autoCalculatePanels && proposal.sizing.panels.count !== proposal.sizing.panels.currentCount
+          ? `Los ${proposal.sizing.panels.currentCount} paneles no se recalculan solos: aplica estas ops (edit_proposal) solo si el usuario pidió dimensionar o ajustar los paneles. Si solo pidió una cobertura, usa set_coverage sin resizePanels.`
+          : 'Para aplicarlo, llama a edit_proposal con estas ops.',
+      },
     } satisfies ToolPayload,
     cards: [proposalCard(project)],
   };
@@ -269,7 +296,10 @@ export function resolveProvince(raw: string): { name: string } | { error: string
 const validMonths = (value: unknown): value is number[] =>
   Array.isArray(value) && value.length === 12 && value.every((n) => typeof n === 'number' && Number.isFinite(n) && n >= 0) && value.some((n) => n > 0);
 
-type CreationInput = { client: NonNullable<Parameters<typeof createNewProposal>[0]['client']>; monthlyConsumption?: number[] };
+/** La misma resolución que hace la fábrica, para validar la tarifa y decir qué se asumió. */
+const creationDistributor = (client: { province?: string; distributor?: UtilityDistributor }) =>
+  resolveDistributor({ requested: client.distributor, province: client.province, settings: store().defaultSimulationSettings.defaultDistributor as UtilityDistributor | undefined });
+type CreationInput = { client: NonNullable<Parameters<typeof createNewProposal>[0]['client']>; monthlyConsumption?: number[]; targetCoveragePct?: number };
 function creationInput(args: Record<string, any>, owner: string): { ok: true; input: CreationInput } | { ok: false; payload: ToolPayload } {
   const errors: ProjectEditError[] = [];
   let extraction: InvoiceExtraction | undefined;
@@ -289,9 +319,8 @@ function creationInput(args: Record<string, any>, owner: string): { ok: true; in
   if (distributor && !DISTRIBUTORS.includes(String(distributor).toUpperCase())) errors.push({ path: 'distributor', message: `Distribuidora desconocida: ${DISTRIBUTORS.join(', ')}.` });
   const tariffCode = pick('tariffCode');
   if (tariffCode) {
-    // Con la distribuidora pedida o, sin ella, la de Ajustes (la que usará la fábrica).
-    const state = store();
-    const message = tariffCodeError(state.tariffMatrix, distributor || state.defaultSimulationSettings.defaultDistributor, tariffCode);
+    // Con la distribuidora que usará la fábrica: la pedida, la de Ajustes o la de la provincia.
+    const message = tariffCodeError(store().tariffMatrix, creationDistributor({ province, distributor: distributor as UtilityDistributor | undefined }).distributor, tariffCode);
     if (message) errors.push({ path: 'tariffCode', message });
   }
   let monthlyConsumption: number[] | undefined;
@@ -309,7 +338,7 @@ function creationInput(args: Record<string, any>, owner: string): { ok: true; in
         name: pick('clientName') || undefined, company: pick('company') || undefined, province, address: pick('address') || undefined,
         distributor: distributor ? (String(distributor).toUpperCase() as UtilityDistributor) : undefined, tariffCode: pick('tariffCode') || undefined,
       },
-      monthlyConsumption,
+      monthlyConsumption, ...(typeof args.targetCoveragePct === 'number' ? { targetCoveragePct: args.targetCoveragePct } : {}),
     },
   };
 }
@@ -325,7 +354,7 @@ function buildProposal(input: CreationInput, id: string): ProjectSimulation {
     genericPriceFor: (equipmentId) => (priceFeatureActive(state) ? effectiveGenericPrice(state, equipmentId) : null),
     companyProfileId: state.activeCompanyId,
     customization: companyDocumentCustomization(state.getActiveCompany(), state.defaultDocumentCustomization, state.documentTemplatesByCompany),
-    client: input.client, monthlyConsumption: input.monthlyConsumption,
+    client: input.client, monthlyConsumption: input.monthlyConsumption, targetCoveragePct: input.targetCoveragePct,
   });
 }
 
@@ -335,8 +364,14 @@ const createProposal: NativeHandler = (args, ctx) => {
   if (!resolved.ok) return { data: resolved.payload };
   const preview = buildProposal(resolved.input, 'preview');
   const name = preview.client.name;
+  const { client } = resolved.input;
+  const creationWarnings = (project: ProjectSimulation) => {
+    const assumed = client.province ? distributorAssumption(client.province, creationDistributor(client)) : null;
+    const mismatch = client.province ? distributorMismatch({ province: client.province, distributor: project.rates.distributor }) : null;
+    return [...proposalWarnings(project), ...(assumed ? [`${assumed} Dile cuál asumiste.`] : []), ...(mismatch ? [`${mismatch.message} Se dejó la indicada.`] : [])];
+  };
   return {
-    data: { changes: [], results: results(null, preview), warnings: proposalWarnings(preview) } satisfies ToolPayload,
+    data: { changes: [], results: results(null, preview), warnings: creationWarnings(preview) } satisfies ToolPayload,
     plan: {
       title: `Crear propuesta para ${name}`, targetType: 'project',
       changes: [{ label: 'Cliente', value: name }, { label: 'Modalidad', value: 'Simple (Catálogo IA) · matriz de costos' }],
@@ -350,8 +385,8 @@ const createProposal: NativeHandler = (args, ctx) => {
         return {
           targetId: project.id,
           data: {
-            proposalId: project.id, changes: [], results: results(null, project), warnings: proposalWarnings(project),
-            data: { proposalId: project.id, code: project.client.projectId, openSimulator: true, next: 'Ábrela en el simulador con open_proposal (view simulator) para que el usuario la vea.' },
+            proposalId: project.id, changes: [], results: results(null, project), warnings: creationWarnings(project),
+            data: { coverage: coverageStatus(project, operationContext()), proposalId: project.id, code: project.client.projectId, openSimulator: true, next: 'Ábrela en el simulador con open_proposal (view simulator) para que el usuario la vea.' },
           } satisfies ToolPayload,
           cards: [proposalCard(project)],
           undo: { op: 'trash', before: {}, afterFingerprint: '' },

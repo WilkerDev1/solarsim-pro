@@ -34,7 +34,7 @@ const open = (policy = DEFAULT_AGENT_POLICY) => {
 const active = () => store.getState().getActiveProject();
 const external = () => ({ source: 'mcp' as const, owner: assistantOwner(), clientLabel: 'Claude Code' });
 const call = (title: string, edits: { section: string; field: string; valueJson: string }[]) => ({ name: 'propose_project_update', args: { id: project.id, title, edits } });
-const SECTIONS = ['client', 'specs', 'rates', 'financials', 'monthlyConsumption', 'customization'] as const;
+const SECTIONS = ['client', 'specs', 'rates', 'financials', 'monthlyConsumption', 'consumptionEstimate', 'customization'] as const;
 const sections = (p: ProjectSimulation) => JSON.stringify(SECTIONS.map((s) => p[s]));
 /** El camino antiguo, calculado a mano y sin la fachada: un `applyProjectEdit` por sección, en el orden de `applyAssistantAction`. */
 const legacyByHand = (before: ProjectSimulation, patches: { client?: object; rates?: object; financials?: object }) => {
@@ -80,7 +80,7 @@ assert.equal(steps[0].source, 'user', 'la misma fuente que dejaba el camino anti
 // (el teléfono del cliente es espejo del documento: las reglas también tocan `customization`, igual que en el camino antiguo)
 assert.deepEqual(steps[0].paths.map((p) => p.path).sort(), ['client', 'customization', 'financials', 'rates']);
 assert.ok(steps[0].fields?.some((f) => f.path === 'rates.targetCoveragePct' && f.after === 80 && !f.derived));
-// La actividad del agente se deshace como siempre (restaura las seis secciones de antes).
+// La actividad del agente se deshace como siempre (restaura las secciones de antes).
 const entry = store.getState().agentActivity[0];
 assert.equal(entry.tool, 'propose_project_update');
 assert.equal(entry.source, 'mcp');

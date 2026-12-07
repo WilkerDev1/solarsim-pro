@@ -4,6 +4,8 @@ import { Loader2 } from 'lucide-react';
 import { useSimulationStore } from '../../../store/useSimulationStore';
 import { getRuntimeConfig, isPublicRegistrationAllowedInRuntime } from '../../../platform/runtime';
 import { WEB_REGISTER_NOTICE } from '../webAccessGate';
+import { useShellMode } from '../../shell/useShellMode';
+import { useBrowserThemeColor } from '../../shell/useBrowserThemeColor';
 
 type Mode = 'login' | 'register';
 
@@ -38,6 +40,8 @@ export const WebAccessGate: React.FC = () => {
   const registrationAllowed = isPublicRegistrationAllowedInRuntime();
   const staging = getRuntimeConfig().environment === 'staging';
 
+  useBrowserThemeColor(useShellMode(), isDark);
+
   const switchMode = (next: Mode) => {
     setMode(next);
     setError(null);
@@ -70,7 +74,7 @@ export const WebAccessGate: React.FC = () => {
   return (
     <div className={isDark ? 'dark' : undefined}>
       <div
-        className="flex h-[100dvh] w-full flex-col overflow-y-auto bg-white text-[#182230] sm:items-center sm:justify-center sm:bg-[#f4f6fa] dark:bg-[#1c1f23] dark:text-[#f1f3f5] sm:dark:bg-[#10141d]"
+        className="flex h-[100dvh] w-full flex-col overflow-y-auto bg-[var(--ms-bg)] text-[#182230] sm:items-center sm:justify-center lg:bg-[#f4f6fa] dark:text-[#f1f3f5] lg:dark:bg-[#10141d]"
         style={{
           paddingTop: 'env(safe-area-inset-top)',
           paddingBottom: 'env(safe-area-inset-bottom)',

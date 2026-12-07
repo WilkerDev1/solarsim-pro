@@ -61,7 +61,7 @@ const turnOf = (input: ChangeCardInput, resolutions: Record<string, string>) =>
     items: [{ extractedModelName: 'QA-P580', brand: 'QA', equipmentType: 'panel', originalCurrency: 'USD', originalPrice: 96.5, sourcePage: 1 }],
   } }]);
   setAssistantToolPorts({
-    scanDocument: ({ file, kind, supplierName, signal }) => scanChatFileWithLlm({ client: llm, apiKey: 'synthetic-key', file, kind, supplierName, signal }),
+    scanDocument: ({ file, kind, supplierName, signal }) => scanChatFileWithLlm({ client: llm, file, kind, supplierName, signal }),
   });
   const file = registerChatFile('lista.pdf', new TextEncoder().encode('%PDF-1.4 sintético').buffer as ArrayBuffer);
   const scanned = await run('scan_document', { fileId: file.id, kind: 'price_list' });

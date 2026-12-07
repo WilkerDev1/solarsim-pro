@@ -192,7 +192,10 @@
    elevadas y texto marfil. Acento solar coral (`--ms-live` para el punto vivo, `--ms-accent` como texto con contraste),
    verde esmeralda para lo verificado y ámbar para lo pendiente. `testMobileContrast` lee estos valores y comprueba WCAG. */
 :root {
-  --mobile-topbar-h: 56px;
+  --mobile-topbar-h: 48px;
+  /* Densidad: botones de 36 px de dibujo (el área táctil la amplía `::after`, abajo) y campos de 40 px con texto de 16 px. */
+  --ms-control-h: 36px;
+  --ms-field-h: 40px;
   --ms-bg: #f6f6f4;
   --ms-surface: #ffffff;
   --ms-raised: #efeeea;
@@ -247,8 +250,9 @@
 /* Shell móvil: la ventana nunca se desplaza (ni por `scrollIntoView` ni por el foco); cada vista y la conversación
    desplazan su propio contenedor, sin huecos bajo el compositor. `App` marca `html[data-mobile-shell]`. */
 html[data-mobile-shell],
-html[data-mobile-shell] body { height: 100%; overflow: hidden; overscroll-behavior: none; }
+html[data-mobile-shell] body { height: 100%; overflow: hidden; overscroll-behavior: none; background: var(--ms-bg); }
 [data-shell='mobile'] {
+  background: var(--ms-bg);
   color-scheme: light;
   accent-color: var(--ms-accent);
   scrollbar-color: var(--ms-control-border) transparent;
@@ -264,14 +268,14 @@ html[data-mobile-shell] body { height: 100%; overflow: hidden; overscroll-behavi
 }
 [data-shell='mobile'] .mobile-view-surface { padding-bottom: env(safe-area-inset-bottom); background: var(--ms-bg); }
 
-/* Barra superior: 56 px más el área segura, sobre el mismo lienzo que el agente (sin corte entre barra y portada). */
+/* Barra superior: 48 px más el área segura, sobre el mismo lienzo que el agente y que la barra de estado del teléfono. */
 .mobile-topbar {
   flex: none;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   height: calc(var(--mobile-topbar-h) + env(safe-area-inset-top));
-  padding: env(safe-area-inset-top) max(10px, env(safe-area-inset-right)) 0 max(10px, env(safe-area-inset-left));
+  padding: env(safe-area-inset-top) max(10px, env(safe-area-inset-right)) 0 max(8px, env(safe-area-inset-left));
   background: var(--ms-bg);
   color: var(--ms-text);
   border-bottom: 1px solid transparent;
@@ -279,18 +283,17 @@ html[data-mobile-shell] body { height: 100%; overflow: hidden; overscroll-behavi
   z-index: 46;
 }
 /* Fuera del chat (una vista), la barra se separa del contenido con su filete. */
-.mobile-topbar[data-surface='view'] { background: var(--ms-surface); border-bottom-color: var(--ms-border); }
+.mobile-topbar[data-surface='view'] { border-bottom-color: var(--ms-border); }
+/* En el chat, la derecha de la fila es de «Nueva conversación» y «Más opciones» (cabecera del panel, `mobileAgent.css`). */
+.mobile-topbar[data-surface='chat'] { padding-right: calc(max(8px, env(safe-area-inset-right)) + 88px); }
 .mobile-topbar-button {
   flex: none;
   display: grid;
   place-items: center;
-  width: 44px;
-  height: 44px;
+  width: 36px;
+  height: 36px;
   border-radius: 999px;
-  border: 1px solid var(--ms-border);
-  background: var(--ms-surface);
   color: var(--ms-text);
-  box-shadow: var(--ms-shadow);
   cursor: pointer;
 }
 .mobile-topbar-button:active { background: var(--ms-raised); }
@@ -300,17 +303,18 @@ html[data-mobile-shell] body { height: 100%; overflow: hidden; overscroll-behavi
   min-height: 44px;
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 2px 8px;
-  border-radius: 14px;
+  gap: 8px;
+  padding: 0 4px;
+  border-radius: 10px;
   text-align: left;
 }
 .mobile-topbar-context > span:not([class]) { display: flex; flex-direction: column; justify-content: center; min-width: 0; }
 button.mobile-topbar-context { cursor: pointer; }
 button.mobile-topbar-context:active { background: var(--ms-raised); }
-.mobile-topbar-title { font-size: 15px; font-weight: 650; letter-spacing: -0.01em; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mobile-topbar-title { font-size: 14.5px; font-weight: 650; letter-spacing: -0.01em; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mobile-topbar-meta { display: flex; align-items: center; gap: 6px; font-size: 12px; line-height: 1.3; color: var(--ms-muted); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mobile-topbar-meta > span { overflow: hidden; text-overflow: ellipsis; }
+.mobile-topbar-meta > .mobile-topbar-warn { flex: none; color: var(--ms-warn); font-weight: 600; }
 /* Punto de estado real del agente: coral vivo en línea, que respira mientras trabaja; gris sin IA configurada. */
 .mobile-topbar-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--ms-live); }
 .mobile-topbar-dot[data-state='idle'] { background: var(--ms-control-border); }
@@ -318,8 +322,8 @@ button.mobile-topbar-context:active { background: var(--ms-raised); }
 /* Mini orbe del agente (identidad, sin propuesta abierta). */
 .mobile-topbar-orb {
   flex: none;
-  width: 30px;
-  height: 30px;
+  width: 26px;
+  height: 26px;
   border-radius: 50%;
   border: 1px solid var(--ms-border);
   background:
@@ -333,31 +337,42 @@ button.mobile-topbar-context:active { background: var(--ms-raised); }
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-height: 44px;
-  padding: 0 16px;
+  min-height: 32px;
+  padding: 0 12px;
   border-radius: 999px;
-  border: 1px solid var(--ms-ink);
   background: var(--ms-ink);
   color: var(--ms-on-ink);
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 600;
-  box-shadow: var(--ms-shadow);
   cursor: pointer;
 }
-/* En el chat, «Chat» es la página actual: queda discreto (borde fino sobre la superficie). */
-.mobile-topbar-chat[aria-current='page'] { background: var(--ms-surface); border-color: var(--ms-border); color: var(--ms-text); }
 .mobile-topbar-badge {
   position: absolute;
-  top: 6px;
-  right: 6px;
-  width: 10px;
-  height: 10px;
+  top: -1px;
+  right: 1px;
+  width: 9px;
+  height: 9px;
   border-radius: 50%;
   background: var(--ms-solar);
-  box-shadow: 0 0 0 2px var(--ms-surface);
+  box-shadow: 0 0 0 2px var(--ms-bg);
 }
 .mobile-topbar-badge[data-kind='working'] { background: var(--ms-live); animation: mobile-badge-breathe 1.6s ease-in-out infinite; }
 @keyframes mobile-badge-breathe { 50% { opacity: 0.35; } }
+
+/* Área táctil: el dibujo es compacto y un pseudo-elemento la amplía a 44 px donde la separación con los vecinos lo permite
+   (filas con 8 px de hueco). No se aplica a listas pegadas ni a tiras con desplazamiento propio: allí taparía al vecino. */
+:where(html[data-mobile-shell]) :where(.mobile-hit, .mobile-topbar-button, .mobile-topbar-chat, .dashboard-toolbar > button, .summary-actions > button, .qh-header-actions .qh-btn, .qh-dock-footer .qh-btn) { position: relative; }
+html[data-mobile-shell] :is(.mobile-hit, .mobile-topbar-button, .mobile-topbar-chat, .dashboard-toolbar > button, .summary-actions > button, .qh-header-actions .qh-btn, .qh-dock-footer .qh-btn)::after { content: ''; position: absolute; inset: -4px; }
+html[data-mobile-shell] .mobile-topbar-chat::after { inset: -6px -4px; }
+
+/* Tamaños táctiles en línea de los componentes (44 px): en el teléfono se dibujan a la densidad del shell. Solo controles:
+   nunca el documento (`.pdf-page`), que mide lo mismo en todas partes. */
+html[data-mobile-shell] :is(button, a, label, summary):is(.min-h-\[44px\], .min-h-11) { min-height: var(--ms-control-h); }
+html[data-mobile-shell] button.h-11 { height: var(--ms-control-h); }
+html[data-mobile-shell] button.w-11 { width: var(--ms-control-h); }
+html[data-mobile-shell] :is(input, select).min-h-\[44px\] { min-height: var(--ms-field-h); }
+
+html[data-mobile-shell] select { font-weight: 500; text-overflow: ellipsis; }
 
 /* Cajón de navegación (diálogo modal). */
 .mobile-drawer { position: fixed; inset: 0; z-index: 60; display: flex; color: var(--ms-text); }
@@ -366,28 +381,28 @@ button.mobile-topbar-context:active { background: var(--ms-raised); }
   position: relative;
   display: flex;
   flex-direction: column;
-  width: min(320px, 86vw);
+  width: min(300px, 82vw);
   height: 100%;
   padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom) env(safe-area-inset-left);
   background: var(--ms-surface);
-  border-radius: 0 22px 22px 0;
+  border-radius: 0 18px 18px 0;
   box-shadow: var(--ms-shadow-drawer);
 }
-.mobile-drawer-head { display: flex; align-items: center; justify-content: space-between; height: var(--mobile-topbar-h); padding: 0 6px 0 18px; border-bottom: 1px solid var(--ms-border); }
-.mobile-drawer-head h2 { font-size: 18px; font-weight: 650; letter-spacing: -0.02em; }
+.mobile-drawer-head { display: flex; align-items: center; justify-content: space-between; height: var(--mobile-topbar-h); padding: 0 10px 0 18px; border-bottom: 1px solid var(--ms-border); }
+.mobile-drawer-head h2 { font-size: 16px; font-weight: 650; letter-spacing: -0.02em; }
 .mobile-drawer-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
-.mobile-drawer-list { list-style: none; margin: 0; padding: 8px; }
+.mobile-drawer-list { list-style: none; margin: 0; padding: 6px 8px; }
 .mobile-drawer-list + .mobile-drawer-list { border-top: 1px solid var(--ms-border); }
 .mobile-drawer-foot { border-top: 1px solid var(--ms-border); background: var(--ms-raised); }
 .mobile-drawer-list button {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 12px;
   width: 100%;
-  min-height: 48px;
-  padding: 6px 12px;
-  border-radius: 12px;
-  font-size: 16px;
+  min-height: 40px;
+  padding: 4px 10px;
+  border-radius: 10px;
+  font-size: 14.5px;
   font-weight: 500;
   text-align: left;
   color: var(--ms-text);
@@ -422,9 +437,9 @@ button.mobile-topbar-context:active { background: var(--ms-raised); }
   align-items: center;
   gap: 10px;
   width: 100%;
-  min-height: 48px;
+  min-height: 40px;
   padding: 0 16px;
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 600;
   text-align: left;
   color: var(--ms-text);
@@ -478,7 +493,7 @@ html[data-mobile-shell] .mobile-sheet-head {
   padding: env(safe-area-inset-top) max(6px, env(safe-area-inset-right)) 0 max(16px, env(safe-area-inset-left));
   border-bottom: 1px solid var(--ms-border);
 }
-html[data-mobile-shell] .mobile-sheet-head > :is(h2, h3) { flex: 1; min-width: 0; font-size: 17px; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; }
+html[data-mobile-shell] .mobile-sheet-head > :is(h2, h3) { flex: 1; min-width: 0; font-size: 16px; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; }
 html[data-mobile-shell] .mobile-sheet-body { flex: 1; min-height: 0; max-height: none; overflow-y: auto; overscroll-behavior: contain; padding: 16px; }
 html[data-mobile-shell] .mobile-sheet-foot {
   flex: none;
@@ -488,14 +503,14 @@ html[data-mobile-shell] .mobile-sheet-foot {
   padding: 12px max(16px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom), var(--kb-inset, 0px)) max(16px, env(safe-area-inset-left));
   border-top: 1px solid var(--ms-border);
 }
-html[data-mobile-shell] .mobile-sheet-foot > :is(button, a) { width: 100%; min-height: 44px; justify-content: center; }
+html[data-mobile-shell] .mobile-sheet-foot > :is(button, a) { width: 100%; min-height: 40px; justify-content: center; }
 /* Botón de cierre o vuelta de 44 × 44 px en las cabeceras de hojas y diálogos. */
 html[data-mobile-shell] .mobile-icon-button { flex: none; display: inline-grid; place-items: center; width: 44px; height: 44px; min-width: 44px; min-height: 44px; border-radius: 999px; }
 /* Diálogo móvil centrado (confirmaciones): nunca más alto que lo que deja el teclado, acciones apiladas a todo el ancho. */
 html[data-mobile-shell] .mobile-dialog { max-height: calc(100dvh - var(--kb-inset, 0px) - 32px); overflow-y: auto; overscroll-behavior: contain; }
 html[data-mobile-shell] .mobile-actions { display: flex; flex-direction: column-reverse; align-items: stretch; gap: 8px; }
-html[data-mobile-shell] .mobile-actions > :is(button, a) { width: 100%; min-height: 44px; justify-content: center; }
-html[data-mobile-shell] .mobile-touch { min-height: 44px; }
+html[data-mobile-shell] .mobile-actions > :is(button, a) { width: 100%; min-height: 40px; justify-content: center; }
+html[data-mobile-shell] .mobile-touch { min-height: var(--ms-control-h); }
 html[data-mobile-shell] .mobile-touch-square { min-width: 44px; min-height: 44px; }
 /* Pie fijo dentro del cuerpo desplazable de una hoja (acciones que viven al final del contenido). */
 html[data-mobile-shell] .mobile-sticky-foot {
@@ -509,7 +524,7 @@ html[data-mobile-shell] .mobile-sticky-foot {
   margin: 0 -16px -16px;
   padding: 12px 16px max(12px, env(safe-area-inset-bottom), var(--kb-inset, 0px));
 }
-html[data-mobile-shell] .mobile-sticky-foot > :is(button, a) { width: 100%; min-height: 44px; justify-content: center; }
+html[data-mobile-shell] .mobile-sticky-foot > :is(button, a) { width: 100%; min-height: 40px; justify-content: center; }
 html[data-mobile-shell] .mobile-hide { display: none; }
 /* Avisos fijos abajo (versión nueva, sincronización detenida): por encima del área segura y del teclado. */
 html[data-mobile-shell] .mobile-bottom-notice { bottom: calc(16px + max(env(safe-area-inset-bottom), var(--kb-inset, 0px))); }
@@ -529,10 +544,10 @@ html[data-mobile-shell] [role='switch']:not(.settings-m-row, .mobile-drawer-list
   gap: 4px;
   height: calc(var(--mobile-topbar-h) + env(safe-area-inset-top));
   padding: env(safe-area-inset-top) max(6px, env(safe-area-inset-right)) 0 max(6px, env(safe-area-inset-left));
-  background: var(--ms-surface);
+  background: var(--ms-bg);
   border-bottom: 1px solid var(--ms-border);
 }
-.settings-m-bar h2 { flex: 1; min-width: 0; padding: 0 10px; font-size: 17px; font-weight: 650; letter-spacing: -0.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.settings-m-bar h2 { flex: 1; min-width: 0; padding: 0 8px; font-size: 16px; font-weight: 650; letter-spacing: -0.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .settings-m-bar h2:focus { outline: none; }
 .settings-m-icon {
   flex: none;
@@ -546,18 +561,18 @@ html[data-mobile-shell] [role='switch']:not(.settings-m-row, .mobile-drawer-list
 }
 .settings-m-icon:active { background: var(--ms-raised); }
 .settings-m-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
-.settings-m-index { padding: 8px 16px 24px; }
-.settings-m-group { margin: 16px 4px 8px; font-size: 13px; font-weight: 600; color: var(--ms-muted); }
-.settings-m-list { list-style: none; margin: 0; padding: 0; overflow: hidden; border: 1px solid var(--ms-border); border-radius: 16px; background: var(--ms-surface); }
+.settings-m-index { padding: 4px 12px 16px; }
+.settings-m-group { margin: 12px 4px 6px; font-size: 12.5px; font-weight: 600; color: var(--ms-muted); }
+.settings-m-list { list-style: none; margin: 0; padding: 0; overflow: hidden; border: 1px solid var(--ms-border); border-radius: 14px; background: var(--ms-surface); }
 .settings-m-list > li + li { border-top: 1px solid var(--ms-border); }
 .settings-m-row {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 12px;
   width: 100%;
-  min-height: 56px;
-  padding: 8px 12px 8px 16px;
-  font-size: 16px;
+  min-height: 44px;
+  padding: 6px 10px 6px 14px;
+  font-size: 14.5px;
   font-weight: 500;
   text-align: left;
   color: var(--ms-text);
@@ -571,7 +586,7 @@ html[data-mobile-shell] [role='switch']:not(.settings-m-row, .mobile-drawer-list
 .settings-m-chevron { flex: none; color: var(--ms-muted); }
 .settings-m-foot {
   flex: none;
-  padding: 8px max(16px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  padding: 2px max(12px, env(safe-area-inset-right)) max(2px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
   border-top: 1px solid var(--ms-border);
   background: var(--ms-surface);
 }
@@ -580,32 +595,33 @@ html[data-mobile-shell] [role='switch']:not(.settings-m-row, .mobile-drawer-list
 .settings-m-switch::after { content: ''; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: var(--ms-surface); transition: transform 0.15s ease; }
 [aria-checked='true'] > .settings-m-switch { background: var(--ms-ink); }
 [aria-checked='true'] > .settings-m-switch::after { transform: translateX(16px); }
-.settings-m-section { padding: 16px 16px calc(24px + max(env(safe-area-inset-bottom), var(--kb-inset, 0px))); }
+.settings-m-section { padding: 12px 12px calc(20px + max(env(safe-area-inset-bottom), var(--kb-inset, 0px))); }
 /* Dentro de una sección, el título ya está en la barra: fuera la cabecera y la bajada duplicadas de cada sección. */
 [data-settings-shell='mobile'] [data-settings-section-head] { display: none; }
 /* Tarjetas de sección con relleno de teléfono en lugar del de escritorio. */
-[data-settings-shell='mobile'] [data-settings-card] { padding: 16px; border-radius: 16px; }
+[data-settings-shell='mobile'] [data-settings-card] { padding: 14px; border-radius: 14px; }
 [data-settings-shell='mobile'] [data-settings-stack] { flex-direction: column; align-items: stretch; }
 [data-settings-shell='mobile'] [data-settings-stack] > :is(button, a, select, input),
 [data-settings-shell='mobile'] [data-settings-stack] > div > button { width: 100%; justify-content: center; }
-[data-settings-shell='mobile'] [data-settings-touch] { min-height: 44px; }
-/* Objetivos táctiles de 44 px en todas las secciones (los interruptores ya amplían su área con ::before). */
-[data-settings-shell='mobile'] .settings-m-section :is(button, [role='button'], summary):not([role='switch'], [data-touch-exempt]) { min-height: 44px; }
-[data-settings-shell='mobile'] .settings-m-section :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file']), select) { min-height: 44px; }
+[data-settings-shell='mobile'] [data-settings-touch] { min-height: var(--ms-control-h); }
+/* Botones y campos de las secciones (los interruptores ya amplían su área con ::before). */
+[data-settings-shell='mobile'] .settings-m-section :is(button, [role='button'], summary):not([role='switch'], [data-touch-exempt]) { min-height: var(--ms-control-h); }
+[data-settings-shell='mobile'] .settings-m-section :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file']), select) { min-height: var(--ms-field-h); }
 /* Pares de campos: una columna en teléfonos estrechos, dos desde 400 px (solo en el shell móvil). */
 [data-settings-shell='mobile'] [data-settings-pair] { grid-template-columns: minmax(0, 1fr); }
 @media (min-width: 400px) { [data-settings-shell='mobile'] [data-settings-pair] { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 [data-settings-shell='mobile'] [data-settings-subtitle] { display: none; }
-[data-settings-shell='mobile'] [data-settings-row] { padding: 16px; gap: 12px; }
+[data-settings-shell='mobile'] [data-settings-row] { padding: 12px 14px; gap: 10px; }
 [data-settings-shell='mobile'] [data-settings-touch] { padding-left: 8px; padding-right: 8px; }
 /* Cabecera de tarjeta: el estado (Conectado, Sin clave, Sincronizar) va debajo del título, no apretado a su lado. */
-[data-settings-shell='mobile'] [data-settings-card-head] { flex-direction: column; align-items: stretch; gap: 12px; }
+[data-settings-shell='mobile'] [data-settings-card-head] { flex-direction: column; align-items: stretch; gap: 8px; }
 [data-settings-shell='mobile'] [data-settings-card-head] > div:last-child:not(:first-child) > button { width: 100%; justify-content: center; }
-/* Clave de IA: «Ver» y «Probar» en su propia fila de 44 px, fuera del campo. */
+/* Clave de IA: «Ver» y «Probar» en su propia fila, fuera del campo. */
 [data-settings-shell='mobile'] [data-settings-key-input] { padding-right: 14px; }
-[data-settings-shell='mobile'] [data-settings-key-icon] { bottom: auto; height: 44px; }
+[data-settings-shell='mobile'] [data-settings-key-icon] { bottom: auto; height: var(--ms-field-h); }
 [data-settings-shell='mobile'] [data-settings-key-actions] { position: static; display: flex; gap: 8px; margin-top: 8px; padding: 0; }
-[data-settings-shell='mobile'] [data-settings-key-actions] > button { flex: 1; justify-content: center; border-radius: 12px; border: 1px solid var(--ms-border); }
+[data-settings-shell='mobile'] [data-settings-key-actions] > button { flex: 1; justify-content: center; border-radius: 10px; border: 1px solid var(--ms-border); }
+[data-settings-shell='mobile'] [data-settings-key-actions] > button:first-child { flex: none; display: grid; place-items: center; width: 44px; }
 /* Casillas e interruptores con su etiqueta: toda la fila es el objetivo táctil. */
 [data-settings-shell='mobile'] [data-settings-toggle-row] { min-height: 44px; align-items: center; }
 [data-settings-shell='mobile'] [data-settings-check] { min-width: 44px; min-height: 44px; justify-content: center; }

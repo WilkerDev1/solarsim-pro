@@ -290,6 +290,20 @@ reset();
 
 // ── 3b. Responder «sí» confirma lo pendiente, como pulsar «Confirmar» (feedback del dueño, 2026-11-28) ──────────────────────
 assert.ok(['sí', 'Si, hazlo', 'ok', 'dale', 'confirmo', 'si aisgnale ese precio, porque no lo agregaste?'].every(isChatConfirmation));
+// Evaluación con el modelo real (2026-12-06): «ok, espera, no lo publiques todavía» publicaba el enlace (solo se miraba «ok»).
+// Lo que sigue a la afirmación también cuenta: un freno, una corrección o un dato nuevo del propio cambio nunca confirma.
+for (const text of [
+  'ok, espera, no lo publiques todavia', 'ok epera', 'sí, no, mejor no', 'dale, pero ponlo por 30 días', 'si, pero ponlo por 30 dias', 'sí, mejor el de 8', 'ok. cancélalo', 'vale, todavía no',
+  'Dale, sin publicarlo', 'sí, pero sin compartirla', 'dale, antes revisa el precio', 'sí, primero enséñamela', 'sí, cuando el cliente confirme', 'ok, solo el PDF', 'sí, menos el inversor', 'dale hasta que yo te diga',
+  '¿Sí?', 'sí?', '¿dale?', '¿ok, lo publicas?', '¡¿Sí?!', 'confirmo?',
+  'Sí, ¿o no?', 'sí, o no?', 'sí, o no', 'sí o no', 'sí o qué', 'dale, ¿no?', 'sí, ¿verdad?', 'sí, ¿seguro?', 'sí, ¿estás seguro?', 'sí, ¿qué dices?', 'dale, ¿te parece?', 'sí, ¿lo publicamos?', 'sí, ¿está bien así?', 'sí. ¿O la otra?',
+  'sí, ¿por qué no lo hacemos después?', 'sí, después', 'dale, más tarde', 'ok, luego.', 'sí, ahorita',
+  'sí, y que sea por 30 días', 'sí, y por un mes', 'ok, déjalo así', 'sí, hazlo mañana',
+  'ok lo voy a pensar', 'ok, déjame consultarlo', 'sí, tengo que pensarlo', 'ok, entonces no', 'si, digo no', 'sí, digo, no',
+  'sí, por 30 días', 'si ponlo a 30 dias', 'sí, por treinta días', 'ok pues no lo publiques', 'claro, olvídalo', 'perfecto, ¿y cuánto cuesta?', 'ok, y cuanto cuesta eso', 'sí, en vez de ese usa el otro', 'ok, aguanta', 'sí, aunque cámbiale el modelo',
+]) assert.equal(isChatConfirmation(text), false, `«${text}» no confirma`);
+for (const text of ['sí, sin problema', 'dale sin miedo', 'si dale', 'sí, publícalo', 'sí, hazlo, gracias', 'ok, confirmado', 'sí, y ponle el precio en 1650', 'Sí.', 'dale, guárdalo', 'sí, ¿cuándo vence?', 'Sí, aplícalo. ¿Cómo queda el total?', 'sí, ¿y cómo quedaría la cuota?', 'sí, y después ponle el margen en 30'])
+  assert.equal(isChatConfirmation(text), true, `«${text}» confirma`);
 assert.ok(['si puedes ponle baterías', 'no', 'sí pero no todavía', 'cuánto cuesta', 'si no hay precio usa el genérico', ''].every((t) => !isChatConfirmation(t)));
 reset({ agentPolicy: { ...DEFAULT_AGENT_POLICY, appAssistantProfile: 'confirm' } });
 {
@@ -357,10 +371,10 @@ reset({ geminiApiKey: '' });
   assert.match(reply.error?.message ?? '', /API Key de (Google )?Gemini/, 'el panel lo reconoce como «falta la clave»');
   assert.deepEqual(session.history(), [], 'no entra nada en el historial');
   // QA 2.ª ronda: sin clave, Enviar no se queda mudo; el intento llega a la sesión y el hilo muestra el mensaje de arriba.
-  assert.deepEqual(assistantComposerState({ draft: 'crea una propuesta', hasApiKey: false, loadingFiles: 0 }), { canSend: true, disabledReason: '' },
+  assert.deepEqual(assistantComposerState({ draft: 'crea una propuesta', loadingFiles: 0 }), { canSend: true, disabledReason: '' },
     'sin clave se puede pulsar Enviar: la sesión responde con el camino a Ajustes en la conversación');
-  assert.equal(assistantComposerState({ draft: '  ', hasApiKey: false, loadingFiles: 0 }).canSend, false);
-  assert.equal(assistantComposerState({ draft: 'hola', hasApiKey: true, loadingFiles: 1 }).canSend, false);
+  assert.equal(assistantComposerState({ draft: '  ', loadingFiles: 0 }).canSend, false);
+  assert.equal(assistantComposerState({ draft: 'hola', loadingFiles: 1 }).canSend, false);
 }
 
 // ── 6. Límite de pasos: cierre con resumen y «Continuar» sin reenviar el mensaje ──────────────────────────────────────────

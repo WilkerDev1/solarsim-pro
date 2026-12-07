@@ -188,7 +188,7 @@
    márgenes de 16 px, botones de 44 px (los del editor) y sin las bajadas bajo los títulos. */
 [data-shell='mobile'] .quotation-library .qe-header {
   flex-wrap: nowrap;
-  min-height: 56px;
+  min-height: var(--mobile-topbar-h);
   padding: 4px 12px 4px 4px;
   gap: 8px;
 }
@@ -215,7 +215,7 @@
 }
 [data-shell='mobile'] .quotation-library .ql-nav button {
   flex: none;
-  min-height: 44px;
+  min-height: var(--ms-control-h);
   padding: 6px 14px;
   font-size: 14px;
   white-space: nowrap;

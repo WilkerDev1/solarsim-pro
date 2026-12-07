@@ -38,6 +38,16 @@ import { registerTariffsRoutes } from "./modules/tariffs.js";
 import { registerNotificationsRoutes } from "./modules/notifications.js";
 import { registerOrganizationRoutes } from "./modules/organization.js";
 import { registerCompanyRoutes } from "./modules/companies.js";
+import { createAiKeyVault } from "./aiKeyVault.js";
+import { registerOrganizationAiKeyRoutes } from "./modules/organizationAiKey.js";
+import {
+  registerGeminiProxyRoutes,
+  type GeminiProxyOptions,
+} from "./modules/geminiProxy.js";
+import {
+  GEMINI_PROXY_BASE,
+  GEMINI_PROXY_MAX_BODY_BYTES,
+} from "../../shared/organizationAi.js";
 /** Import-safe composition root: tests inject an isolated pool; only index.ts starts HTTP. */
 export function createApp(options: {
   pool: Pool;
@@ -49,6 +59,10 @@ export function createApp(options: {
   agentAccess?: AgentAccessConfig;
   /** Client IP for rate limits; by default only the socket address counts. */
   clientIp?: ClientIpConfig;
+  /** Encrypts the organization AI keys; derived from jwtSecret when absent (ADR 0014). */
+  aiKeyEncryptionSecret?: string;
+  /** Gemini proxy: upstream transport and limits, injectable in tests. */
+  geminiProxy?: GeminiProxyOptions;
 }) {
   assertJwtSecret(options.jwtSecret);
   const minClientVersion = parseMinClientVersion(options.minClientVersion);
@@ -71,12 +85,20 @@ export function createApp(options: {
     }),
   );
   registerClientVersionGate(app, minClientVersion);
-  app.use(
-    "*",
+  const limitBody = (mebibytes: number) =>
     bodyLimit({
-      maxSize: 20 * 1024 * 1024,
-      onError: (c) => c.json({ error: "La solicitud excede 20 MiB" }, 413),
-    }),
+      maxSize: mebibytes * 1024 * 1024,
+      onError: (c) =>
+        c.json({ error: `La solicitud excede ${mebibytes} MiB` }, 413),
+    });
+  const standardBody = limitBody(20);
+  // Scanner documents travel inline in base64 (a third larger than the file).
+  const proxyBody = limitBody(GEMINI_PROXY_MAX_BODY_BYTES / (1024 * 1024));
+  app.use("*", (c, next) =>
+    (c.req.path.startsWith(`${GEMINI_PROXY_BASE}/`) ? proxyBody : standardBody)(
+      c,
+      next,
+    ),
   );
   registerAgentGate(app, options.pool, agentAccess, clientIp);
   app.onError((error, c) => {
@@ -106,7 +128,7 @@ export function createApp(options: {
       return c.json({
         status: "ok",
         service: "SolarSim Pro Sync API",
-        version: "2.15.0",
+        version: "2.16.0",
         database: "connected",
       });
     } catch {
@@ -129,6 +151,12 @@ export function createApp(options: {
   registerTariffsRoutes(app, deps);
   registerNotificationsRoutes(app, deps);
   registerOrganizationRoutes(app, deps);
+  const aiKeyVault = createAiKeyVault({
+    jwtSecret: options.jwtSecret,
+    encryptionSecret: options.aiKeyEncryptionSecret,
+  });
+  registerOrganizationAiKeyRoutes(app, deps, aiKeyVault);
+  registerGeminiProxyRoutes(app, deps, aiKeyVault, options.geminiProxy);
   registerAgentAccessRoutes(app, deps, agentAccess);
   registerOAuthRoutes(app, deps, agentAccess, clientIp);
   return app;

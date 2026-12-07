@@ -13,6 +13,8 @@ services:
       DB_PASSWORD: ${DB_PASSWORD:?Set a private database password}
       DB_NAME: ${DB_NAME:-solarsim_prod}
       JWT_SECRET: ${JWT_SECRET:?Set a private random JWT secret (32+ characters)}
+      # Opcional (32+ caracteres): cifra las claves de IA de las organizaciones; vacío = derivada de JWT_SECRET (ADR 0014).
+      AI_KEY_ENCRYPTION_SECRET: ${AI_KEY_ENCRYPTION_SECRET:-}
       MIN_CLIENT_VERSION: ${MIN_CLIENT_VERSION:-2.7.1}
       # MCP remoto (docs/MCP_REMOTE.md): apagado si MCP_REMOTE_ENABLED no es "true".
       MCP_REMOTE_ENABLED: ${MCP_REMOTE_ENABLED:-false}

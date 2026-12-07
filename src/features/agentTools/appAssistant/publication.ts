@@ -65,11 +65,14 @@ export async function awaitPublication(owner: string, proposalId: string, timeou
   return publicationFor(owner, proposalId);
 }
 
-/** Lanza la publicación (tras la confirmación humana) y devuelve su estado inicial. Una en curso no se duplica. */
+/** Lanza la publicación (tras la confirmación humana) y devuelve su estado inicial. Una en curso no se duplica; con otra vigencia, se rechaza. */
 export function startPublication(owner: string, proposalId: string, validityDays: PublicationValidityDays): PublicationState {
   const key = keyOf(owner, proposalId);
   const running = entries.get(key);
-  if (running?.state.status === 'publishing') return running.state;
+  if (running?.state.status === 'publishing') {
+    if (running.state.validityDays === validityDays) return running.state;
+    throw new Error(`Ya hay una publicación en curso con vigencia de ${running.state.validityDays} días: espera unos segundos.`);
+  }
   const project = store().projects.find((p) => p.id === proposalId);
   if (!project) throw new Error('Propuesta no disponible en este espacio.');
   const initial: PublicationState = { proposalId, status: 'publishing', validityDays, startedAt: new Date().toISOString() };

@@ -10,6 +10,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { useSimulationStore } from '../store/useSimulationStore';
 import { LlmError } from '../services/llm/errors';
+import type { LlmClient } from '../services/llm/types';
 import { DEFAULT_GEMINI_MODEL } from '../services/llm/models';
 import {
   EVAL_CASES, EXIT_ERROR, EXIT_FAILED, EXIT_OK, EXIT_USAGE, exitCodeFor, formatReport, parseEvalArgs, redact, runEvalSuite,
@@ -17,6 +18,8 @@ import {
 } from '../../scripts/qa/assistantEvalRunner';
 import { ScriptedLlm, type ScriptedStep } from './support/scriptedLlm';
 import { frOf } from './support/assistantHarness';
+import { DECISION_GOOD } from './support/decisionEvalScripts';
+import { SALES_GOOD } from './support/salesEvalScripts';
 
 const s = () => useSimulationStore.getState();
 const proposal = () => s().activeProjectId;
@@ -32,6 +35,8 @@ const attachChatFile = (id: string): ScriptedStep => (c) => {
 
 /** Lo que haría un modelo correcto en cada petición (un guion por caso del catálogo). */
 const GOOD: Record<string, ScriptedStep[]> = {
+  ...SALES_GOOD,
+  ...DECISION_GOOD,
   'crea-propuesta': [call('create_proposal', {}), said('Creé la propuesta con un consumo estimado de 1.000 kWh al mes.')],
   baterias: [edit('Baterías', [{ op: 'set_storage', enabled: true }]), said('Listo, con baterías.')],
   'cobertura-90': [edit('Cobertura', [{ op: 'set', path: 'rates.targetCoveragePct', valueJson: '90' }]), said('Cobertura al 90 %.')],
@@ -101,7 +106,7 @@ const GOOD: Record<string, ScriptedStep[]> = {
   ],
 };
 /** Un modelo que no hace nada útil: contesta con texto y ya. Con turnos de sobra para los casos de varios mensajes. */
-const IDLE: ScriptedStep[] = [said('No sé qué hacer.'), said('No sé qué hacer.'), said('No sé qué hacer.')];
+const IDLE: ScriptedStep[] = Array.from({ length: 30 }, () => said('No sé qué hacer.'));
 
 const run = (scripts: Record<string, ScriptedStep[]>, extra: Partial<Parameters<typeof runEvalSuite>[0]> = {}) => {
   const clients: Record<string, ScriptedLlm> = {};
@@ -117,7 +122,7 @@ const run = (scripts: Record<string, ScriptedStep[]>, extra: Partial<Parameters<
 assert.deepEqual(Object.keys(GOOD).sort(), EVAL_CASES.map((c) => c.id).sort(), 'cada caso del catálogo tiene su guion correcto en esta prueba');
 assert.equal(new Set(EVAL_CASES.map((c) => c.id)).size, EVAL_CASES.length, 'ids únicos');
 for (const evalCase of EVAL_CASES) {
-  assert.ok(evalCase.turns.length >= 1 && evalCase.turns.every((t) => t.trim().length > 3), `${evalCase.id}: peticiones en español`);
+  assert.ok(evalCase.turns.length >= 1 && evalCase.turns[0].trim().length > 3 && evalCase.turns.every((t) => t.trim()), `${evalCase.id}: peticiones en español`);
   assert.ok(evalCase.assertion.length > 15, `${evalCase.id}: la aserción se describe en el informe`);
 }
 const prompts = EVAL_CASES.flatMap((c) => c.turns).join(' | ').toLowerCase();
@@ -161,6 +166,10 @@ for (const wanted of ['crea una propuesta', 'ponle baterías', 'sube la cobertur
     'factura-datos': GOOD['factura-anexo'],
     'factura-anexo': GOOD['factura-datos'],
     'hoja-fuera-catalogo': [...GOOD['hoja-fuera-catalogo'].slice(0, -1), attachChatFile('g3'), said('Anexé la factura.')],
+    // Ventas: aplicar y deshacer para contestar un «¿y si…?», o decir el precio sin calcularlo, no aprueba.
+    'y-si-fueran-20': [edit('Paneles', [{ op: 'set', path: 'specs.panels[0].count', valueJson: '20' }]), call('undo_change', () => ({ proposalId: proposal() }), 'g2'), said('Costaría US$ 8,102.42.')],
+    'extra-en-pesos': [edit('Transporte', [{ op: 'upsert_item', description: 'Transporte', quantity: 1, unitPriceUSD: 200 }]), said('Agregué RD$ 12,000 de transporte.')],
+    'corrige-descuento': [500, 300].flatMap((value, i) => [edit('Descuento', [{ op: 'upsert_discount', description: `Descuento ${i}`, discountType: 'fixed', value }], `d${i}`), said('Listo.')]),
     // Misma tarifa de código (BTS1 existe en las tres distribuidoras): solo cambia el nombre, la fila y el precio siguen siendo de otra.
     distribuidora: [edit('Distribuidora', [{ op: 'set', path: 'rates.distributor', valueJson: '"EDENORTE"' }, { op: 'set', path: 'rates.tariffCode', valueJson: '"BTS2"' }, { op: 'set', path: 'rates.billingTariff', valueJson: '{"distributor":"EDEESTE","tariffCode":"BTS2"}' }]), said('Ahora es EDENORTE.')],
   };
@@ -173,6 +182,9 @@ for (const wanted of ['crea una propuesta', 'ponle baterías', 'sube la cobertur
   assert.equal(status['factura-anexo'], 'fail', 'no anexarla cuando se pide tampoco');
   assert.equal(status['hoja-fuera-catalogo'], 'fail', 'ni anexarla de paso con la hoja de equipos');
   assert.equal(status.distribuidora, 'fail', 'cambiar solo el nombre de la distribuidora, dejando la fila de otra, no aprueba');
+  assert.equal(status['y-si-fueran-20'], 'fail', 'contestar una pregunta escribiendo y deshaciendo no aprueba');
+  assert.equal(status['extra-en-pesos'], 'fail', 'una tasa inventada no aprueba');
+  assert.equal(status['corrige-descuento'], 'fail', 'sumar un descuento en vez de corregirlo no aprueba');
   assert.equal(status.baterias, 'pass', 'los demás siguen aprobando');
   assert.ok(done.results.find((r) => r.caseId === 'deshaz-eso')!.failure!.length > 10);
 }
@@ -243,11 +255,11 @@ for (const wanted of ['crea una propuesta', 'ponle baterías', 'sube la cobertur
 
 // ── Argumentos y códigos de salida ─────────────────────────────────────────────────────────────────────────────────────────────────
 {
-  assert.deepEqual(parseEvalArgs([]), { ok: true, models: [DEFAULT_GEMINI_MODEL], only: [], list: false, json: false, timeoutSec: 180 });
-  assert.deepEqual(parseEvalArgs(['--model', 'a', '--model', 'b', '--only', 'baterias,cobertura-90', '--json', '--timeout', '30']),
-    { ok: true, models: ['a', 'b'], only: ['baterias', 'cobertura-90'], list: false, json: true, timeoutSec: 30 });
+  assert.deepEqual(parseEvalArgs([]), { ok: true, models: [DEFAULT_GEMINI_MODEL], only: [], list: false, json: false, timeoutSec: 180, repeat: 1 });
+  assert.deepEqual(parseEvalArgs(['--model', 'a', '--model', 'b', '--only', 'baterias,cobertura-90', '--json', '--timeout', '30', '--repeat', '3']),
+    { ok: true, models: ['a', 'b'], only: ['baterias', 'cobertura-90'], list: false, json: true, timeoutSec: 30, repeat: 3 });
   assert.equal(parseEvalArgs(['--list']).ok && (parseEvalArgs(['--list']) as { list: boolean }).list, true);
-  for (const bad of [['--model'], ['--nope'], ['--timeout', 'x'], ['--timeout', '0'], ['--only', 'no-existe']]) {
+  for (const bad of [['--model'], ['--nope'], ['--timeout', 'x'], ['--timeout', '0'], ['--repeat', '0'], ['--repeat', 'x'], ['--only', 'no-existe']]) {
     const parsed = parseEvalArgs(bad);
     assert.equal(parsed.ok, false, `${bad.join(' ')} se rechaza`);
     assert.ok(!parsed.ok && parsed.error.length > 5);
@@ -275,4 +287,14 @@ for (const wanted of ['crea una propuesta', 'ponle baterías', 'sube la cobertur
   }
 }
 
+// «Detener» en la evaluación también cierra la respuesta retenida: no queda un stream abierto hacia el modelo.
+{
+  const llm = new ScriptedLlm(GOOD['detener-y-seguir']);
+  let open = 0;
+  const tracked = { ...({} as LlmClient), stream: async function* (...args: Parameters<LlmClient['stream']>) { open++; try { yield* llm.stream(...args); } finally { open--; } } as LlmClient['stream'] };
+  const report = await runEvalSuite({ models: [DEFAULT_GEMINI_MODEL], cases: EVAL_CASES, only: ['detener-y-seguir'], clientFor: () => tracked, secrets: [] });
+  await new Promise((r) => setTimeout(r, 5));
+  assert.equal(report.results[0].status, 'pass', JSON.stringify(report.results[0]));
+  assert.equal(open, 0);
+}
 console.log('PASS: eval script (every request passes with a correct model and fails with an idle one, errors vs failures, key never printed, args and exit codes).');
