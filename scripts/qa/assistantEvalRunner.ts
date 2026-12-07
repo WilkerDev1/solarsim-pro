@@ -24,6 +24,7 @@ import {
   applied, enterSyntheticOrganization, evalPublications, newEvalSession, normalize, offerCatalog, projectOf, resetEvalStore, sectionsOf, seedFreshProposal, unpricedCatalog,
 } from './assistantEvalHarness';
 import { SALES_EVAL_CASES } from './assistantEvalSalesCases';
+import { DECISION_EVAL_CASES } from './assistantEvalDecisionCases';
 
 export const EXIT_OK = 0;
 /** Alguna petición se evaluó y el estado final no cumple su aserción. */
@@ -354,7 +355,7 @@ const BASE_EVAL_CASES: EvalCase[] = [
 ];
 
 /** El catálogo entero: las peticiones sueltas de F7a y las conversaciones de vendedor (`assistantEvalSalesCases.ts`). */
-export const EVAL_CASES: EvalCase[] = [...BASE_EVAL_CASES, ...SALES_EVAL_CASES];
+export const EVAL_CASES: EvalCase[] = [...BASE_EVAL_CASES, ...SALES_EVAL_CASES, ...DECISION_EVAL_CASES];
 
 // ── Resultados ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 export interface EvalCaseResult {

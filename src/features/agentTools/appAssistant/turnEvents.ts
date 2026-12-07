@@ -130,7 +130,7 @@ function callTarget(call: TurnToolCall): string | undefined {
 const EQUIPMENT_LISTS: Readonly<Record<string, string>> = { panels: 'panel', inverters: 'inverter', batteries: 'battery' };
 /** Qué parte de la propuesta toca una operación de un lote: una lista de equipos, o la sección (cliente, tarifas, costos…). */
 function operationArea(op: unknown): string | undefined {
-  const { op: kind, path, equipment } = (op ?? {}) as { op?: unknown; path?: unknown; equipment?: unknown };
+  const { op: kind, path, equipment, what } = (op ?? {}) as { op?: unknown; path?: unknown; equipment?: unknown; what?: unknown };
   if (kind === 'set' && typeof path === 'string') {
     const [section, field = ''] = path.split('.');
     const list = EQUIPMENT_LISTS[field.replace(/\[.*$/, '')];
@@ -142,6 +142,8 @@ function operationArea(op: unknown): string | undefined {
   if (kind === 'set_radiation') return 'client';
   if (kind === 'set_consumption') return 'monthlyConsumption';
   if (kind === 'set_margin_pct') return 'specs';
+  if (kind === 'set_coverage') return 'rates';
+  if (kind === 'adjust') return what === 'consumption' ? 'monthlyConsumption' : what === 'coverage' ? 'rates' : what === 'panels' ? 'equipment:panel' : 'specs';
   if (kind === 'upsert_item' || kind === 'remove_item' || kind === 'upsert_discount' || kind === 'remove_discount') return 'financials';
   return typeof kind === 'string' ? `op:${kind}` : undefined;
 }

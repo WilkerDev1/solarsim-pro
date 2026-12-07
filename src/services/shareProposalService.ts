@@ -475,10 +475,10 @@ export class ShareProposalService {
         headers: { Authorization: `Bearer ${session.authToken}` },
         signal: AbortSignal.timeout(12000),
       }, context.serverUrl);
-      if (!this.contextIsCurrent(context)) {
-        return { success: false, error: 'La sesión cambió durante la revocación. Vuelve a intentarlo.' };
-      }
       const data = await response.json().catch(() => null);
+      if (!this.contextIsCurrent(context)) {
+        return { success: false, error: 'La sesión cambió durante la revocación. Vuelve a intentarlo.', ...(response.ok && data?.success ? { revoked: true } : {}) };
+      }
       if (!response.ok || !data?.success) {
         return { success: false, error: data?.error || `Error en el servidor (${response.status})` };
       }

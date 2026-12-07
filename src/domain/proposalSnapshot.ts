@@ -54,6 +54,8 @@ export interface ProposalStateSummary {
   gridConnection: string;
   netMeteringRegime: string;
   consumption: { annualKWh: number; estimated: boolean };
+  /** `targetCoveragePct`: lo que se pide al dimensionar. `realCoveragePct`: lo que cubre de verdad (motor); `null` si está incompleta. */
+  coverage: { targetCoveragePct: number; realCoveragePct: number | null; panelsSetByHand: boolean };
   hasBattery: boolean;
   equipment: { panels: EquipmentGroupSummary[]; inverters: EquipmentGroupSummary[]; batteries: EquipmentGroupSummary[] };
   /** `dopExchangeRate`: la tasa RD$/US$ efectiva, para contestar en pesos y pasar a dólares un monto dictado en pesos. */
@@ -79,7 +81,8 @@ const groups = (list: readonly Record<string, unknown>[] | undefined, magnitude:
     };
   });
 
-export function proposalStateSummary(project: ProjectSimulation, options: { open?: boolean } = {}): ProposalStateSummary {
+export function proposalStateSummary(project: ProjectSimulation, options: { open?: boolean; mode?: EnergyCalculationMode } = {}): ProposalStateSummary {
+  const results = engineResults(project, options.mode);
   const specs = migrateLegacySpecs(project.specs);
   const assumptions = resolveAssumptions(project);
   const annualKWh = (project.monthlyConsumption ?? []).reduce((sum, value) => sum + (Number.isFinite(value) ? value : 0), 0);
@@ -95,6 +98,10 @@ export function proposalStateSummary(project: ProjectSimulation, options: { open
     gridConnection: resolveGridConnection(project.rates ?? {}),
     netMeteringRegime: resolveNetMeteringRegime(project.rates?.netMeteringRegime),
     consumption: { annualKWh, estimated: isConsumptionEstimated(project) },
+    coverage: {
+      targetCoveragePct: assumptions.targetCoveragePct, realCoveragePct: results.complete ? Math.round(results.metrics.energyCoveragePct * 10) / 10 : null,
+      panelsSetByHand: !specs.autoCalculatePanels,
+    },
     hasBattery: !!specs.hasBattery,
     equipment: {
       panels: groups(specs.panels as never, 'powerW'),
@@ -117,7 +124,7 @@ export function proposalStateSummary(project: ProjectSimulation, options: { open
 export function proposalWarnings(project: ProjectSimulation): string[] {
   const warnings: string[] = [];
   if (isConsumptionEstimated(project)) {
-    warnings.push(`Consumo estimado: ${project.consumptionEstimate!.monthlyKWh.toLocaleString('es-DO')} kWh/mes los doce meses (no se indicó consumo). Pide la factura o los consumos reales.`);
+    warnings.push(`Consumo estimado: ${project.monthlyConsumption[0].toLocaleString('es-DO')} kWh/mes los doce meses (no se indicó consumo). Pide la factura o los consumos reales.`);
   }
   const specs = migrateLegacySpecs(project.specs);
   const inUse = [...(specs.panels ?? []), ...(specs.inverters ?? []), ...(specs.hasBattery ? specs.batteries ?? [] : [])].filter((g) => (g.count ?? 0) > 0);

@@ -151,7 +151,7 @@ export const EnergyAnalysisTab: React.FC<EnergyAnalysisTabProps> = ({
             <span className="text-xs text-slate-500 font-semibold">kWh</span>
           </div>
           <span className="text-[11px] font-semibold text-emerald-700 block mt-0.5">
-            {summary.energyCoveragePct}% Cobertura Solar
+            {summary.energyCoveragePct}% Cobertura real
           </span>
         </div>
 
@@ -344,7 +344,7 @@ export const EnergyAnalysisTab: React.FC<EnergyAnalysisTabProps> = ({
                   <div className="flex items-baseline justify-between gap-3">
                     <label htmlFor={`sim-m-month-${idx}`} className="text-sm font-bold text-slate-800">{row.month}</label>
                     <span className="text-xs font-bold text-emerald-700 tabular-nums">
-                      {shown(`${row.consumptionKWh > 0 ? ((row.productionKWh / row.consumptionKWh) * 100).toFixed(1) : '0.0'}%`)} cobertura
+                      {shown(`${row.consumptionKWh > 0 ? ((row.productionKWh / row.consumptionKWh) * 100).toFixed(1) : '0.0'}%`)} cobertura real
                     </span>
                   </div>
                   <div className="relative">
@@ -372,7 +372,7 @@ export const EnergyAnalysisTab: React.FC<EnergyAnalysisTabProps> = ({
               <dt className="uppercase font-extrabold">Consumo</dt><dd className="text-right">{totalConsumptionKWh.toLocaleString()} kWh</dd>
               <dt>Producción</dt><dd className="text-right text-emerald-800">{shown(`${totalProductionKWh.toFixed(1)} kWh`)}</dd>
               <dt>{comparable ? 'Ahorro' : 'Servida'}</dt><dd className="text-right text-emerald-900">{shown(`${totalEffectiveSavedKWh.toFixed(1)} kWh`)}</dd>
-              <dt>Cobertura</dt><dd className="text-right text-emerald-800">{shown(`${avgCoveragePct.toFixed(1)}%`)}</dd>
+              <dt>Cobertura real</dt><dd className="text-right text-emerald-800">{shown(`${avgCoveragePct.toFixed(1)}%`)}</dd>
             </dl>
           </div>
         ) : (
@@ -401,7 +401,7 @@ export const EnergyAnalysisTab: React.FC<EnergyAnalysisTabProps> = ({
                     </span>
                   )}
                 </th>
-                <th className="py-2.5 px-3 text-right">% COBERTURA</th>
+                <th className="py-2.5 px-3 text-right">% COBERTURA REAL</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200 text-slate-700 font-semibold">

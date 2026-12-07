@@ -94,6 +94,8 @@ export interface CommitProjectEditsOptions extends ApplyProjectEditsOptions {
   coalesceKey?: string;
   /** Repetir la clave (por propuesta) no vuelve a aplicar el lote. */
   idempotencyKey?: string;
+  /** El lote ajusta un consumo estimado: conserva la marca (`settleConsumptionEstimate`). */
+  consumptionStillEstimated?: boolean;
 }
 
 export type CommitProjectEditsResult =

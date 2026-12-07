@@ -61,3 +61,32 @@ export function isChatConfirmation(text: string): boolean {
   if (rest.split(/[,.;:!?¡¿\n]+/).some((part) => NEGATIVE_CLAUSE.test(part.trim()))) return false;
   return !NEW_VALUE.test(rest) || ANOTHER_REQUEST.test(rest);
 }
+
+/**
+ * Publicar un enlace, revocarlo y mandar a la papelera piden un «sí» inequívoco: todo el mensaje tiene que ser la afirmación y, como
+ * mucho, la propia acción («sí, publícalo», «sí, revócalo», «dale, bótala»). Cualquier otra palabra (otra petición, otro nombre, la
+ * acción contraria) no confirma: el cambio sigue esperando y el mensaje va al modelo. Es una lista de lo que SÍ vale, no de lo que frena.
+ */
+const PLAIN_YES = 'si sip ok okay okey vale dale hazlo hazla confirmo confirma confirmalo confirmala aplicalo acepto aceptar adelante procede claro correcto de acuerdo perfecto seguro segura estoy que ya pues por favor gracias';
+const ACTION_WORDS: Readonly<Record<string, string>> = {
+  publish_proposal_link: 'publica publicar publicalo publicala comparte compartir compartelo compartela genera generar generalo crea crear crealo manda mandalo mandala mandaselo mandasela envia envialo enviala enviaselo enviasela al con cliente y dame damelo pasame pasamelo mandame mandamelo el la ese este esa esta enlace link propuesta',
+  revoke_proposal_link: 'revoca revocar revocalo anula anular anulalo quita quitalo elimina eliminalo borra borralo desactiva desactivalo el ese este enlace link',
+  move_proposal_to_trash: 'borra borrar borrala elimina eliminar eliminala bota botar botala tira tirala manda mandala envia enviala a la esa esta propuesta papelera',
+};
+/** «Crea la propuesta» es otra petición; «crea el enlace», la publicación. */
+const ASKS_FOR_PROPOSAL = /\b(crea|genera)\w* (la |esa |esta )?propuesta\b/;
+/** Única pregunta que no pone en duda una publicación. */
+const ASKS_EXPIRY = /[,.;\s]*¿?\s*(y )?cuando (se )?vence\s*\?/;
+/** En lo demás (ediciones, que se pueden deshacer), pedir que se descarte tampoco es un «sí». «Sí, quita el descuento» sigue siéndolo. */
+const ASKS_TO_DISCARD = /\b(bota|tirala|revoca|anula|papelera|descarta|desecha|retira|deshaz|ignora|despublica)/;
+export const isDestructiveTool = (tool: string): boolean => tool === 'revoke_proposal_link' || tool === 'move_proposal_to_trash';
+
+/** ¿Este mensaje confirma una acción pendiente de esta herramienta? */
+export function confirmsTool(text: string, tool: string): boolean {
+  if (!isChatConfirmation(text)) return false;
+  if (!Object.hasOwn(ACTION_WORDS, tool)) return !ASKS_TO_DISCARD.test(plain(text));
+  const said = tool === 'publish_proposal_link' ? plain(text).replace(ASKS_EXPIRY, '') : plain(text);
+  if (/[?¿]/.test(said) || ASKS_FOR_PROPOSAL.test(said)) return false;
+  const allowed = new Set(`${PLAIN_YES} ${ACTION_WORDS[tool]}`.split(' '));
+  return said.split(/[^a-z0-9ñ]+/).filter(Boolean).every((word) => allowed.has(word));
+}

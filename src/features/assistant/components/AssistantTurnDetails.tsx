@@ -14,6 +14,7 @@ import { findProposalPdf } from '../../agentTools/appAssistant/deliverables';
 import { publicationFor, publicationsVersion, subscribePublications } from '../../agentTools/appAssistant/publication';
 import { PDFMergeService } from '../../../services/pdfMergeService';
 import { openExternalUrl } from '../../../utils/openExternalUrl';
+import { ShareProposalService } from '../../../services/shareProposalService';
 import { assistantOwner } from '../tools';
 import { createdProposalStatus, pendingValidUntil, turnChangeCards, turnUndoTargets, type CreatedProposalCardView, type TurnDetailsLive } from '../panelState';
 
@@ -92,7 +93,7 @@ function TurnDeliverablesCard({ view }: { view: DeliverablesCardView }) {
   useSyncExternalStore(subscribePublications, publicationsVersion, publicationsVersion);
   const [copied, setCopied] = useState(false);
   const owner = assistantOwner();
-  const link = liveLinkState(view.link, publicationFor(owner, view.proposalId));
+  const link = liveLinkState(view.link, publicationFor(owner, view.proposalId), (shareUrl) => ShareProposalService.isShareUrlRevoked(shareUrl));
   const pdfId = view.pdf?.ready ? view.pdf.pdfId : undefined;
   const stored = () => (pdfId ? findProposalPdf(owner, pdfId) : undefined);
   const url = link?.published ? link.shareUrl : undefined;

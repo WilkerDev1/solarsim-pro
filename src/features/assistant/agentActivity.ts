@@ -25,6 +25,8 @@ const STEP_PHRASES: Readonly<Record<string, readonly [string, string]>> = {
   attach_file_to_proposal: ['Anexando documento…', 'Documento anexado'],
   get_proposal_deliverables: ['Generando PDF…', 'Propuesta lista'],
   publish_proposal_link: ['Preparando el enlace…', 'Enlace preparado'],
+  revoke_proposal_link: ['Preparando la revocación…', 'Revocación preparada'],
+  move_proposal_to_trash: ['Preparando el envío a la papelera…', 'Envío a la papelera preparado'],
   apply_scan_draft: ['Preparando el guardado en el catálogo…', 'Guardado en el catálogo preparado'],
   search_equipment: ['Buscando equipos…', 'Equipos consultados'],
   get_equipment: ['Consultando el equipo…', 'Equipo consultado'],
