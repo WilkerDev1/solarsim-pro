@@ -296,7 +296,7 @@ try {
 } finally {
   for (const name of [mcp, api, database]) {
     try {
-      docker("rm", "-f", name);
+      docker("rm", "-f", "-v", name);
     } catch {
       /* already gone */
     }
