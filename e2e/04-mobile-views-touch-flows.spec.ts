@@ -309,6 +309,7 @@ test.describe('móvil: flujos táctiles P0 y P1 (320 / 360 / 390 / 430 px)', () 
     await openDrawerAndTap(page, /^Papelera/);
     await expect(page.getByRole('heading', { name: 'Bodega Sintética Eliminada' })).toBeVisible();
     await expectNoHorizontalOverflow(page);
+    for (const name of ['Restaurar proyecto', 'Eliminar definitivamente']) await expectHitArea(page.getByRole('button', { name }).first(), 44);
     await capture(page, '10-trash-360-light.png');
 
     // Activar modo oscuro desde el cajón y comprobar Simulador y Cotizaciones en oscuro.
