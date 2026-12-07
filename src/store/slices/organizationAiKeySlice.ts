@@ -18,6 +18,9 @@ export interface OrganizationAiKeySlice {
 export const createOrganizationAiKeySlice: SimulationSlice<OrganizationAiKeySlice> = (set, get) => {
   /** `justSent`: salió en este mismo instante; las llamadas simultáneas la comparten. */
   let loading: { scope: string; token: string; promise: Promise<void>; justSent: boolean } | null = null;
+  /** Orden de salida de las consultas: la respuesta de una anterior a la última que contestó (o a un guardado) no cuenta. */
+  let sentCount = 0;
+  let appliedOrder = 0;
   const session = (): (AiKeySession & { scope: string }) | null => {
     const { syncSettings } = get();
     const scope = aiKeyScope(syncSettings);
@@ -33,19 +36,26 @@ export const createOrganizationAiKeySlice: SimulationSlice<OrganizationAiKeySlic
       if (!current) return Promise.resolve();
       if (loading?.scope === current.scope && loading.token === current.token && (!fresh || loading.justSent)) return loading.promise;
       const { scope } = current;
+      const order = ++sentCount;
       const promise = (async () => {
         // Un estado ya conocido se conserva mientras se refresca: la interfaz no parpadea.
         if (!currentOrganizationAiKey(get())?.status) set({ organizationAiKey: { scope, state: 'loading' } });
         let next: OrganizationAiKeyState;
+        let answered = true;
         try {
           next = { scope, state: 'ready', status: await OrganizationAiKeyService.status(current) };
         } catch (error) {
           const known = currentOrganizationAiKey(get())?.status;
-          next = error instanceof AiKeyRequestError && error.unsupported ? { scope, state: 'unsupported' } : { scope, state: known ? 'ready' : 'error', ...(known ? { status: known } : {}) };
+          answered = error instanceof AiKeyRequestError && error.unsupported;
+          next = answered ? { scope, state: 'unsupported' } : { scope, state: known ? 'ready' : 'error', ...(known ? { status: known } : {}) };
         }
+        if (order < appliedOrder) return;
         // La versión solo sube: una lectura que salió antes de guardar no pisa el resultado de guardar.
         const known = currentOrganizationAiKey(get())?.status;
-        if (isCurrent(scope) && !(next.status && known && next.status.version < known.version)) set({ organizationAiKey: next });
+        if (!isCurrent(scope) || (next.status && known && next.status.version < known.version)) return;
+        // Un fallo de red no es una respuesta: no descarta la de otra consulta.
+        if (answered) appliedOrder = order;
+        set({ organizationAiKey: next });
       })().finally(() => { if (loading?.promise === promise) loading = null; });
       const sent = { scope, token: current.token, promise, justSent: true };
       loading = sent;
@@ -62,6 +72,7 @@ export const createOrganizationAiKeySlice: SimulationSlice<OrganizationAiKeySlic
           ? await OrganizationAiKeyService.remove(current, known.version)
           : await OrganizationAiKeyService.save(current, apiKey, known.version);
         if (!isCurrent(scope)) return { success: false, error: 'La sesión cambió.' };
+        appliedOrder = ++sentCount;
         set({ organizationAiKey: { scope, state: 'ready', status } });
         return { success: true };
       } catch (error) {
