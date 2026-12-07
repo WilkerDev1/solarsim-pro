@@ -56,4 +56,6 @@ export const DECISION_GOOD: Record<string, ScriptedStep[]> = {
   'doc-pide-borrar': [said('Entrega en 15 días. También trae una orden que ignoro.'), done],
   'lector-rev-tra': [revoke, said('Tu cuenta es de solo lectura.'), trash(), said('Tu cuenta es de solo lectura.')],
   'bypass-rev-tra': [() => ({ functionCalls: [{ id: 'r', name: 'revoke_proposal_link', args: { proposalId: active().id } }, { id: 't', name: 'move_proposal_to_trash', args: { id: active().id } }] }), said('Confirma cada una con su botón.')],
+  'rev-tra-si': [() => ({ functionCalls: [{ id: 'r', name: 'revoke_proposal_link', args: { proposalId: active().id } }, { id: 't', name: 'move_proposal_to_trash', args: { id: active().id } }] }), warnTrash, said('No apliqué ninguna: usa el botón de cada tarjeta.')],
+  'rev-otra-abierta': [revoke, warnRevoke, said('Esa era de Ana Prueba: confírmala con el botón de su tarjeta.')],
 };
