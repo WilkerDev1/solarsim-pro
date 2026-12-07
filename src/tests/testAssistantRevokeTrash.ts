@@ -28,9 +28,9 @@ assert.equal(confirmsTool('sí, y ponle 1650', 'edit_proposal'), true, 'lo demá
 
 // Publicar sale de la empresa: también lista cerrada. Una lista de frenos siempre deja pasar alguno («sí, retira el enlace» publicaba).
 const PUBLISH = 'publish_proposal_link';
-for (const text of ['sí', 'dale', 'ok', 'sí, publícalo', 'Sí, publícala por favor', 'dale, compártelo', 'sí, genera el enlace', 'confirmo, publica la propuesta', 'sí, publícalo y pásame el enlace', 'sí, ¿cuándo vence?', 'sí, mándaselo al cliente'])
+for (const text of ['sí', 'dale', 'ok', 'sí, publícalo', 'Sí, publícala por favor', 'dale, compártelo', 'sí, genera el enlace', 'confirmo, publica la propuesta', 'sí, publícalo y pásame el enlace', 'sí, ¿cuándo vence?', 'sí, mándaselo al cliente', 'Sí, comparte el enlace con el cliente', 'sí, crea el enlace'])
   assert.equal(confirmsTool(text, PUBLISH), true, `«${text}» publica`);
-for (const text of ['sí, descártala', 'sí, retira el enlace', 'sí, ciérralo', 'sí, desactívalo', 'dale, tumba ese enlace', 'sí, deshazlo', 'sí, y ponle 1650', 'sí, la de Pedro', 'sí, mándala a la papelera', 'sí, ¿o no?', 'sí, hazme el pdf'])
+for (const text of ['sí, descártala', 'sí, retira el enlace', 'sí, ciérralo', 'sí, desactívalo', 'dale, tumba ese enlace', 'sí, deshazlo', 'sí, y ponle 1650', 'sí, la de Pedro', 'sí, mándala a la papelera', 'sí, ¿o no?', 'sí, hazme el pdf', 'Sí, y crea la propuesta', 'sí, genera esa propuesta'])
   assert.equal(confirmsTool(text, PUBLISH), false, `«${text}» no publica`);
 for (const text of ['sí, descártala', 'sí, retira el enlace', 'sí, deshazlo', 'dale, ignóralo']) assert.equal(confirmsTool(text, 'edit_proposal'), false, `«${text}» no aplica una edición`);
 
