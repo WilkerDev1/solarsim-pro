@@ -369,7 +369,7 @@
 /* ── Shell móvil (web con menos de 1024 px; nunca Electron) ──────────────────────────────────────────────────────────── */
 /* Objetivos táctiles de 44 px y acciones apiladas a todo el ancho. */
 [data-shell='mobile'] .company-center button,
-[data-settings-shell='mobile'] .company-center button { min-height: 44px; }
+[data-settings-shell='mobile'] .company-center button { min-height: var(--ms-control-h); }
 [data-settings-shell='mobile'] .company-center .cc-org-head { flex-direction: column; align-items: stretch; }
 [data-settings-shell='mobile'] .company-center .cc-org-actions,
 [data-shell='mobile'] .company-center .cc-actions,
@@ -391,12 +391,12 @@
 [data-settings-shell='mobile'] .company-center .cc-table-cards td button { font-size: 14px; }
 
 /* Centro empresarial en el shell móvil: secciones → membretes → editor, un nivel por pantalla. */
-[data-shell='mobile'] .company-center header { height: 56px; padding: 0 12px 0 16px; gap: 8px; }
+[data-shell='mobile'] .company-center header { height: var(--mobile-topbar-h); padding: 0 12px 0 16px; gap: 8px; }
 [data-shell='mobile'] .company-center .cc-back { border: 0; background: transparent; padding: 0 12px 0 4px; margin-left: -4px; font-weight: 600; }
 [data-shell='mobile'] .company-center .company-center-body { flex-direction: column; }
 [data-shell='mobile'] .company-center aside { width: auto; max-height: none; flex: 1; border: 0; padding: 12px 16px calc(16px + env(safe-area-inset-bottom)); overscroll-behavior: contain; }
 [data-shell='mobile'] .company-center aside nav { flex-direction: column; flex-wrap: nowrap; }
-[data-shell='mobile'] .company-center aside button { min-height: 56px; }
+[data-shell='mobile'] .company-center aside button { min-height: 44px; }
 [data-shell='mobile'] .company-center aside :is(h3, .cc-aside-divider) { display: none; }
 [data-shell='mobile'] .company-center[data-mobile-level='detail'] aside,
 [data-shell='mobile'] .company-center[data-mobile-level='sections'] main,
@@ -408,7 +408,7 @@
 [data-shell='mobile'] .company-center .cc-form { padding: 16px; }
 [data-shell='mobile'] .company-center .company-fields { grid-template-columns: 1fr; }
 [data-shell='mobile'] .company-center .cc-explainer { display: none; }
-[data-shell='mobile'] .company-center .cc-inline > button { min-height: 44px; }
+[data-shell='mobile'] .company-center .cc-inline > button { min-height: var(--ms-control-h); }
 /* Barra de guardar fija con cambios pendientes: sobre el área segura y el teclado virtual. */
 [data-shell='mobile'] .company-center .cc-actions[data-save-bar] {
   position: sticky;

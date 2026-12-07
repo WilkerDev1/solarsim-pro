@@ -34,7 +34,7 @@ assert.match(app, /mobile \? 'h-\[100dvh\] w-screen flex flex-col' : 'h-screen w
 // AssistantHome solo se importa desde el panel del asistente: pantalla principal en móvil, portada compacta en el panel.
 assert.ok(!/AssistantHome/.test(app));
 const panelSource = read('../features/assistant/components/AppAssistant.tsx');
-assert.match(panelSource, /!ai\.messages\.length && <AssistantHome variant=\{fullscreen \? 'screen' : 'panel'\} \/>/);
+assert.match(panelSource, /!ai\.messages\.length && <AssistantHome variant=\{fullscreen \? 'screen' : 'panel'\} prompts=/);
 assert.ok(!/ChatSuggestions|ChatThinking|m\.thinking/.test(panelSource), 'sin el estado vacío antiguo ni el razonamiento del modelo');
 
 // ── 2. El panel del asistente: web ≥ 1024 px idéntico a Electron; `fullscreen` solo en móvil ─────────────────────────────
@@ -73,7 +73,8 @@ assert.ok(!webDesktop.includes('aria-label="Vistas"'), 'escritorio: sin accesos 
 assert.ok(webDesktop.includes('assistant-prompt-strip') && webDesktop.includes('Cerrar asistente') && webDesktop.includes('Ampliar chat'));
 assert.equal(render(800, true), render(1280, true), 'Electron estrecho: el mismo panel flotante');
 const mobile = render(390, false);
-assert.ok(mobile.includes('assistant-fullscreen') && mobile.includes('assistant-widget-fullscreen') && mobile.includes('data-variant="screen"') && mobile.includes('aria-label="Vistas"'));
+assert.ok(mobile.includes('assistant-fullscreen') && mobile.includes('assistant-widget-fullscreen') && mobile.includes('data-variant="screen"') && mobile.includes('assistant-home-pill'));
+assert.ok(!mobile.includes('aria-label="Vistas"') && !mobile.includes('assistant-prompt-strip'), 'móvil: las vistas viven en el cajón y las sugerencias en «Ideas»');
 assert.ok(!mobile.includes('Cerrar asistente') && !mobile.includes('assistant-fab'), 'móvil: sin botón flotante ni cierre');
 assert.match(mobile, /enterKeyHint="send"|enterkeyhint="send"/);
 assert.ok(!/enterkeyhint/i.test(webDesktop));

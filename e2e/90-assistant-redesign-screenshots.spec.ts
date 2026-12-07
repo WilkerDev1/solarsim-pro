@@ -33,16 +33,16 @@ async function capture(page: Page, name: string): Promise<void> {
 
 /** Ninguna acción rápida queda bajo las sugerencias ni el compositor: todas a la vista sin desplazar (above the fold). */
 async function expectQuickActionsAboveFold(page: Page): Promise<void> {
-  await expect(page.locator('.assistant-home-card')).toHaveCount(5);
+  await expect(page.locator('.assistant-home-pill')).toHaveCount(7);
   const layout = await page.evaluate(() => {
     const panel = document.querySelector('.assistant-widget-panel')!;
-    const limits = [...panel.querySelectorAll('.assistant-prompt-strip, .chat-composer')].map((el) => el.getBoundingClientRect().top).filter((top) => top > 0);
+    const limits = [...panel.querySelectorAll('.chat-composer')].map((el) => el.getBoundingClientRect().top).filter((top) => top > 0);
     const log = panel.querySelector('[role="log"]')!;
     return {
       limit: Math.min(...limits),
       top: log.getBoundingClientRect().top,
       scrollTop: log.scrollTop,
-      cards: [...panel.querySelectorAll('.assistant-home-card')].map((el) => { const r = el.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, text: el.textContent }; }),
+      cards: [...panel.querySelectorAll('.assistant-home-pill')].map((el) => { const r = el.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, text: el.textContent }; }),
     };
   });
   expect(layout.scrollTop, 'la portada se lee desde arriba').toBe(0);
@@ -58,11 +58,11 @@ async function expectScrollConfined(page: Page): Promise<void> {
     const composer = document.querySelector('.assistant-fullscreen .chat-composer')!.getBoundingClientRect();
     const panel = document.querySelector('.assistant-fullscreen')!;
     const header = panel.querySelector('.assistant-widget-header')!.getBoundingClientRect();
-    return { headerTop: header.top - panel.getBoundingClientRect().top, panelScroll: panel.scrollTop, scrollY: window.scrollY, root: document.scrollingElement?.scrollTop ?? 0, body: document.body.scrollTop, gap: window.innerHeight - composer.bottom };
+    return { headerTop: header.top - document.querySelector('.mobile-topbar')!.getBoundingClientRect().top, panelScroll: panel.scrollTop, scrollY: window.scrollY, root: document.scrollingElement?.scrollTop ?? 0, body: document.body.scrollTop, gap: window.innerHeight - composer.bottom };
   });
   expect([metrics.scrollY, metrics.root, metrics.body], 'la ventana no se desplazó').toEqual([0, 0, 0]);
-  expect([metrics.panelScroll, Math.round(metrics.headerTop)], 'el marco del panel no se desplazó (cabecera a la vista)').toEqual([0, 0]);
-  // Bajo el compositor solo queda su pie («Contexto y privacidad»): ningún hueco vacío hasta el borde inferior.
+  expect([metrics.panelScroll, Math.round(metrics.headerTop)], 'el marco del panel no se desplazó (cabecera en la fila de la barra superior)').toEqual([0, 0]);
+  // El compositor llega al borde inferior: ningún hueco vacío debajo.
   expect(Math.abs(metrics.gap), `sin hueco bajo el compositor (${metrics.gap}px)`).toBeLessThanOrEqual(1);
 }
 

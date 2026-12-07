@@ -51,7 +51,7 @@ export const ShareQrDialog: React.FC<{
           Escanea este código QR con la cámara de cualquier teléfono móvil para abrir la propuesta interactiva web.
         </p>
 
-        <div className="grid grid-cols-2 gap-2 w-full pt-1 [[data-mobile-shell]_&>button]:min-h-11">
+        <div className="grid grid-cols-2 gap-2 w-full pt-1 [[data-mobile-shell]_&>button]:min-h-9">
           <button
             type="button"
             onClick={onDownload}

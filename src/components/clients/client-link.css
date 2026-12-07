@@ -210,9 +210,10 @@ button.client-link-badge:hover {
 .summary-side .client-link-section {
   margin-bottom: 24px;
 }
-/* Shell móvil (web con menos de 1024 px; nunca Electron): el diálogo es una hoja a pantalla completa con acciones de 44 px. */
+/* Shell móvil (web con menos de 1024 px; nunca Electron): el diálogo es una hoja a pantalla completa con acciones al pie.
+   Solo el diálogo: «Nueva simulación» usa la misma clase para un bloque dentro de su formulario. */
 html[data-mobile-shell] .client-link-backdrop { padding: 0; align-items: stretch; justify-content: stretch; }
-html[data-mobile-shell] .client-link-dialog {
+html[data-mobile-shell] .client-link-dialog[role='dialog'] {
   width: 100%;
   height: 100dvh;
   max-height: 100dvh;
@@ -223,7 +224,7 @@ html[data-mobile-shell] .client-link-dialog {
 }
 html[data-mobile-shell] .client-link-dialog header { align-items: center; }
 html[data-mobile-shell] .client-link-dialog .client-link-icon { width: 44px; min-height: 44px; flex-shrink: 0; }
-html[data-mobile-shell] .client-link-scope button { min-height: 44px; }
+html[data-mobile-shell] .client-link-scope button { min-height: var(--ms-control-h); }
 html[data-mobile-shell] .client-link-dialog footer { margin-top: auto; flex-direction: column-reverse; align-items: stretch; }
 html[data-mobile-shell] .client-link-dialog footer > button { width: 100%; }
 html[data-mobile-shell] .client-link-actions > button { flex: 1 1 auto; }

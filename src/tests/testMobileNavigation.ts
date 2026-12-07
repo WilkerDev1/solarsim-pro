@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { openAssistant } from '../features/assistant/assistantEntry';
 import { homeViewActions, performHomeAction } from '../features/assistant/homeActions';
-import { effectiveMobileSurface } from '../features/shell/shellMode';
+import { MOBILE_CANVAS, MOBILE_TOPBAR_PX, browserThemeColor, effectiveMobileSurface } from '../features/shell/shellMode';
 import { assistantVisibleIn } from '../features/assistant/assistantScope';
 import { assistantBadge } from '../features/assistant/panelState';
 import { base, conversationSnapshot, resetStore, s, sessionWithConversation, store } from './support/shellFixture';
@@ -59,6 +59,7 @@ const bar = read('../components/layout/MobileTopBar.tsx');
 assert.match(bar, /data-pdf-chrome=""/, 'la barra nunca se imprime ni se exporta');
 assert.match(bar, /onClick=\{\(\) => openAssistant\('dock-menu'\)\}/, '«Chat» usa la entrada del asistente');
 assert.match(bar, /assistantBadge\(ai\)/);
+assert.match(bar, /\{!onChat && \(\s*<button[\s\S]{0,120}mobile-topbar-chat/, '«Chat» solo fuera del chat');
 assert.ok(!/setActiveView|setActiveProject\b/.test(bar), 'la barra no cambia de vista ni de propuesta por su cuenta');
 assert.match(bar, /aria-haspopup="dialog"/);
 const drawer = read('../components/layout/MobileNavDrawer.tsx');
@@ -83,28 +84,56 @@ assert.match(pdf, /aria-expanded=\{controlsOpen\}/);
 const exporter = read('../components/pdf/export/exportProposalPdf.ts');
 assert.match(exporter, /transform: 'none'/, 'la hoja clonada para exportar no hereda la escala');
 const css = read('../index.css') + read('../features/assistant/chat.css') + read('../features/assistant/agentPanels.css') + read('../features/assistant/mobileAgent.css');
-assert.match(css, /--mobile-topbar-h: 56px/);
-assert.match(css, /\[data-shell='mobile'\] \.assistant-fullscreen \{[^}]*padding-top: env\(safe-area-inset-top\);[^}]*padding-bottom: max\(env\(safe-area-inset-bottom\), var\(--kb-inset, 0px\)\)/);
+assert.match(css, new RegExp(`--mobile-topbar-h: ${MOBILE_TOPBAR_PX}px`));
+assert.equal(MOBILE_TOPBAR_PX, 48);
+assert.match(css, /\.assistant-widget\.assistant-widget-fullscreen \{[^}]*inset: calc\(var\(--mobile-topbar-h\) \+ env\(safe-area-inset-top\)\) 0 0 0;/, 'bajo la barra y su área segura');
+assert.match(css, /\[data-shell='mobile'\] \.assistant-fullscreen \{[^}]*padding-bottom: max\(env\(safe-area-inset-bottom\), var\(--kb-inset, 0px\)\)/);
 assert.match(css, /\[data-shell='mobile'\] \.assistant-fullscreen \.chat-composer textarea \{[^}]*font-size: 16px/);
-// Objetivos táctiles de 44 px como mínimo en lo que se toca en el shell móvil.
-for (const selector of ['.mobile-topbar-button', '.mobile-topbar-chat', '.mobile-topbar-context', '.mobile-drawer-list button', '.mobile-tree-toggle, .pdf-mobile-sheet-toggle', "[data-shell='mobile'] .assistant-home-views button", "[data-shell='mobile'] .assistant-home-card", "[data-shell='mobile'] .assistant-prompt-strip button", "[data-shell='mobile'] .voice-sheet-stop", "[data-shell='mobile'] .voice-sheet-close"]) {
-  const rule = css.slice(css.indexOf(`\n${selector} {`)).split('}')[0];
-  const size = Number(rule.match(/min-height: (\d+)px/)?.[1] ?? rule.match(/\bheight: (\d+)px/)?.[1]);
-  assert.ok(size >= 44, `${selector}: ${size} px`);
+// Objetivos táctiles: dibujo compacto (nunca menos de 24 px, WCAG 2.5.8) y área de 44 px con su `::after` donde hay hueco
+// con los vecinos. Lo que de verdad responde al dedo lo mide `e2e/05-mobile-density.spec.ts`.
+const ruleOf = (selector: string) => { const at = css.indexOf(`${selector} {`); assert.ok(at >= 0, selector); return css.slice(at).split('}')[0]; };
+const heightOf = (selector: string) => { const rule = ruleOf(selector); return Number(rule.match(/min-height: (\d+)px/)?.[1] ?? rule.match(/\bheight: (\d+)px/)?.[1]); };
+const FS = "[data-shell='mobile'] .assistant-fullscreen ";
+const HIT = css.match(/html\[data-mobile-shell\] :is\(\.mobile-hit, \.mobile-topbar-button,[^{]*::after/)![0];
+for (const [selector, hit, min] of [
+  ['\n.mobile-topbar-button', HIT, 44],
+  ['\n.mobile-topbar-chat', 'html[data-mobile-shell] .mobile-topbar-chat::after', 44],
+  ['\n.mobile-topbar-context', null, 44],
+  [`${FS}.assistant-icon`, `${FS}.assistant-icon::after`, 44],
+  ['.assistant-widget .assistant-home-pill', '.assistant-home-pill::after', 44],
+  [`${FS}.chat-composer :is(.chat-icon-button, .chat-send)`, `${FS}.chat-composer :is(.chat-icon-button, .chat-send)::after`, 44],
+  [`${FS}.chat-msg-action`, `${FS}.chat-msg-action::after`, 40],
+  [`${FS}:is(.ai-btn-primary, .ai-btn-secondary)`, `${FS}:is(.ai-btn-primary, .ai-btn-secondary, .assistant-turn-actions button)::after`, 44],
+  ['\n.mobile-drawer-list button', null, 40],
+  ['\n.mobile-tree-toggle, .pdf-mobile-sheet-toggle', null, 40],
+  ["[data-shell='mobile'] .voice-sheet-stop", null, 44],
+  ["[data-shell='mobile'] .voice-sheet-close", null, 44],
+] as const) {
+  const drawn = heightOf(selector);
+  const extra = hit ? Number(ruleOf(hit).match(/inset: -(\d+)px/)?.[1]) * 2 : 0;
+  assert.ok(drawn >= 24 && drawn + extra >= min, `${selector.trim()}: ${drawn} + ${extra} px`);
 }
-assert.match(css, /\.assistant-fullscreen \.chat-composer \.chat-send \{ width: 44px; height: 44px;/);
-assert.match(css, /\.assistant-fullscreen \.chat-msg-action \{ width: 44px; height: 44px;/);
+// Barra del sistema (Android, PWA) del mismo color que el lienzo en cada tema; el escritorio conserva el suyo.
+const canvases = [...css.matchAll(/--ms-bg: (#[0-9a-f]{6})/g)].map((match) => match[1]);
+assert.deepEqual(canvases, [MOBILE_CANVAS.light, MOBILE_CANVAS.dark], 'el mismo lienzo que index.css');
+for (const theme of ['light', 'dark'] as const) {
+  assert.equal(browserThemeColor({ shell: 'mobile', dark: theme === 'dark' }), MOBILE_CANVAS[theme]);
+  assert.equal(browserThemeColor({ shell: 'desktop', dark: theme === 'dark' }), '#10141d');
+}
+const manifest = JSON.parse(read('../../public/manifest.webmanifest'));
+assert.deepEqual([manifest.theme_color, manifest.background_color], [MOBILE_CANVAS.dark, MOBILE_CANVAS.dark], 'arranque de la PWA: el tema predeterminado es el oscuro');
+assert.ok(read('../../index.html').includes(`<meta name="theme-color" content="${MOBILE_CANVAS.dark}" />`));
 // Capas y foco en móvil (hallazgos B1 y menores): Ajustes y ClientOutdatedNotice quedan sobre el chat (z-50) y con left-0,
 // AppAssistant se oculta con Ajustes abierto, el cajón no roba foco a un modal recién abierto y PDFProposalView solo lee ancho en ScaledDocumentCanvas.
 const settingsModal = read('../components/settings/SettingsModal.tsx');
 const settingsWorkspace = read('../components/settings/SettingsWorkspace.tsx');
 assert.match(settingsModal, /<SettingsWorkspace/);
-assert.match(settingsWorkspace, /left-0 z-50/, 'Ajustes móvil ocupa todo el ancho y queda por encima del chat (z-45) y barra (z-46)');
+assert.match(settingsWorkspace, /left-0 z-50/, 'Ajustes móvil ocupa todo el ancho y queda por encima del chat y la barra (z-46)');
 assert.match(settingsWorkspace, /aria-label="Cerrar ajustes"/, 'Ajustes móvil incluye botón táctil de cierre');
 const appAssistant = read('../features/assistant/components/AppAssistant.tsx');
 assert.match(appAssistant, /!state\.isTrashActive && !state\.isSettingsModalOpen/, 'el chat fullscreen se oculta cuando Ajustes está abierto');
 const outdatedNotice = read('../components/common/ClientOutdatedNotice.tsx');
-assert.doesNotMatch(outdatedNotice, /\bz-40\b/, 'ClientOutdatedNotice no queda detrás del chat móvil (z-45)');
+assert.doesNotMatch(outdatedNotice, /\bz-40\b/, 'ClientOutdatedNotice no queda detrás del chat móvil (z-46)');
 assert.match(drawer, /root\.contains\(active\)/, 'el cajón solo devuelve foco si no se movió a un modal');
 store.setState({ mobileSurface: 'chat' });
 
