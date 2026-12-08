@@ -30,7 +30,7 @@ import type { AiProvider } from '../../../../shared/organizationAi';
 import { activeAiModel } from '../../../store/slices/aiSlice';
 import { fallbackModelForProvider, isAnthropicModelId } from '../../../services/llm/models';
 import { assistantTurnContext } from '../../../../shared/agentTools/rules';
-import { ALREADY_RESOLVED, confirmationContext, confirmsTool, isChatConfirmation, isDestructiveTool, NO_CONFIRMATION, noButtonOutcomes, type ButtonOutcomes, type ChatConfirmation } from './chatConfirmation';
+import { ALREADY_RESOLVED, confirmationContext, confirmsTool, isChatConfirmation, isDestructiveTool, mergeButtonOutcomes, NO_CONFIRMATION, noButtonOutcomes, noteButtonConfirm, noteButtonFailure, type ButtonOutcomes, type ChatConfirmation } from './chatConfirmation';
 import type { LlmClient, LlmContent, LlmPart, LlmRequest, LlmToolDeclaration } from '../../../services/llm/types';
 import { listAssistantToolset, executeAssistantToolset, type AssistantToolResponse } from '../../agentTools/appAssistant/toolset';
 import { appAssistantToolDefinitions } from '../../agentTools/appAssistant/definitions';
@@ -644,7 +644,7 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
           const starts = turnStarts(history);
           if (starts.length > MAX_HISTORY_TURNS) history = history.slice(starts[starts.length - MAX_HISTORY_TURNS]);
         }
-      }
+      } else byButton = mergeButtonOutcomes(button, byButton);
       // Sin texto final (a veces Gemini, o un turno cortado), la última nota es la respuesta.
       if (!assistant.turn.text.trim() && assistant.progressText) reduce({ type: 'text_delta', text: assistant.progressText });
       const missing = [...new Set([...incomplete.values()].flat())];
@@ -907,17 +907,9 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
       // El botón de la tarjeta: además de aplicar, queda anotado para decírselo al modelo en el turno siguiente.
       const title = store().pendingAgentActions.find((a) => a.id === actionId)?.title;
       const mine = state.messages.some((m) => m.role === 'assistant' && m.turn.pendingConfirmations.some((p) => p.actionId === actionId));
-      const told = byButton;
-      const result = confirmAction(actionId, (error) => {
-        // Falló después, en la red: deja de contarse como aplicado.
-        if (!title || !told.confirmed.includes(title)) return;
-        told.confirmed.splice(told.confirmed.indexOf(title), 1);
-        told.failed.push({ title, error });
-      });
-      if (title && mine && result.error !== ALREADY_RESOLVED) {
-        if (result.success) told.confirmed.push(title);
-        else told.failed.push({ title, error: result.error || 'No se pudo aplicar.' });
-      }
+      // Falló después, en la red: va al acumulador vigente (el turno siguiente pudo llevarse ya el anterior).
+      const result = confirmAction(actionId, (error) => { if (title && mine) noteButtonFailure(byButton, title, error); });
+      if (title && mine) noteButtonConfirm(byButton, title, result, !!store().pendingAgentActions.find((a) => a.id === actionId)?.running);
       return result;
     },
     rejectPending(actionId) {

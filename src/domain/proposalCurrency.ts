@@ -101,14 +101,21 @@ function rowsInUsd(path: string, rows: readonly unknown[], rate: number, scope: 
   const converted: string[] = [];
   const value = rows.map((row, index) => {
     if (!isRecord(row)) return row;
+    // Un equipo se reconoce por lo que es (catálogo o modelo), no por su sitio: la lista puede venir reordenada o recortada.
+    const named = typeof row.catalogItemId === 'string' || typeof row.brandModel === 'string';
     const previous = (typeof row.id === 'string' ? storedRows.find((s) => s.id === row.id) : undefined)
-      ?? (byPosition ? storedRows[index] : storedRows.find((s) => sameText(s.description, row.description)));
+      ?? (!byPosition ? storedRows.find((s) => sameText(s.description, row.description))
+        : named ? storedRows.find((s) => (typeof row.catalogItemId === 'string' && s.catalogItemId === row.catalogItemId) || sameText(s.brandModel, row.brandModel))
+        : storedRows[index]);
     const name = String(row.description ?? row.brandModel ?? previous?.description ?? previous?.brandModel ?? `#${index + 1}`);
     const next = { ...row };
     for (const [key, sent] of Object.entries(row)) {
       const field = `${path}[].${key}`;
       const isMoney = field === DISCOUNT_VALUE_FIELD ? (row.type ?? previous?.type ?? 'fixed') === 'fixed' : fieldCurrency(field) === 'USD';
-      if (!isMoney || !amount(sent) || previous?.[key] === sent) continue;
+      // Sin cambios = ya está en US$ (también si vuelve redondeado a centavos). Un % guardado no es un monto reutilizable.
+      const wasMoney = field !== DISCOUNT_VALUE_FIELD || (previous?.type ?? 'fixed') === 'fixed';
+      const kept = previous?.[key];
+      if (!isMoney || !amount(sent) || (wasMoney && amount(kept) && Math.abs(kept - sent) < 0.005)) continue;
       const usd = dopToUsd(sent, rate, fieldUnit(field) ?? 'US$', isUnitPricePath(field));
       next[key] = usd.amountUSD;
       notes.push(`«${name}»: ${usd.account}.`);

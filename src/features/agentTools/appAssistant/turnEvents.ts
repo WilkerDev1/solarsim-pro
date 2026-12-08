@@ -1,3 +1,4 @@
+import { findProjectField, suggestFieldPaths } from '../../../domain/projectFields';
 /**
  * Eventos del turno del asistente de la app (F3c) y su reducción pura. Los emite el bucle (F4) y los consume el panel (F5):
  * aquí solo hay tipos y funciones puras, sin interfaz, sin reloj y sin store.
@@ -134,7 +135,8 @@ const ROW_AREAS: Readonly<Record<string, string>> = { customItems: 'financials:i
 function operationArea(op: unknown): string | undefined {
   const { op: kind, path, equipment, what } = (op ?? {}) as { op?: unknown; path?: unknown; equipment?: unknown; what?: unknown };
   if (kind === 'set' && typeof path === 'string') {
-    const [section, field = ''] = path.split('.');
+    // Una ruta que no existe (`energyCostPerKWh`) cuenta como la que la app le sugirió al modelo (`rates.energyCostPerKWh`).
+    const [section, field = ''] = (findProjectField(path) ? path : suggestFieldPaths(path, 1)[0] ?? path).split('.');
     const name = field.replace(/\[.*$/, '');
     const list = EQUIPMENT_LISTS[name];
     if (section === 'financials' && ROW_AREAS[name]) return ROW_AREAS[name];

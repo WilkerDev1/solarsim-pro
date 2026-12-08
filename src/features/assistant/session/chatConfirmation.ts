@@ -106,10 +106,26 @@ export function confirmsTool(text: string, tool: string): boolean {
 /** Lo que hizo un «sí» con lo pendiente: títulos de lo aplicado, de lo confirmado que sigue en la red (revocar) y de lo que espera su botón. */
 export interface ChatConfirmation { applied: string[]; running: string[]; held: string[]; failed: { title: string; error: string }[] }
 /** Lo que el usuario resolvió con el botón de una tarjeta desde el último turno: el modelo no lo ve si la app no se lo cuenta. */
-export interface ButtonOutcomes { confirmed: string[]; rejected: string[]; failed: { title: string; error: string }[] }
+export interface ButtonOutcomes { confirmed: string[]; running: string[]; rejected: string[]; failed: { title: string; error: string }[] }
 export const ALREADY_RESOLVED = 'Este cambio ya se resolvió.';
 export const NO_CONFIRMATION: ChatConfirmation = { applied: [], running: [], held: [], failed: [] };
-export const noButtonOutcomes = (): ButtonOutcomes => ({ confirmed: [], rejected: [], failed: [] });
+export const noButtonOutcomes = (): ButtonOutcomes => ({ confirmed: [], running: [], rejected: [], failed: [] });
+/** El botón «Confirmar»: aplicado, aún en la red (`running`: revocar un enlace) o fallido. */
+export function noteButtonConfirm(out: ButtonOutcomes, title: string, result: { success: boolean; error?: string }, running: boolean): void {
+  if (result.error === ALREADY_RESOLVED) return;
+  if (!result.success) out.failed.push({ title, error: result.error || 'No se pudo aplicar.' });
+  else (running ? out.running : out.confirmed).push(title);
+}
+/** Lo confirmado con el botón falló después, en la red: deja de contarse como hecho (si aún no se le dijo al modelo) y se anota el fallo. */
+export function noteButtonFailure(out: ButtonOutcomes, title: string, error: string): void {
+  for (const list of [out.confirmed, out.running]) if (list.includes(title)) list.splice(list.indexOf(title), 1);
+  out.failed.push({ title, error });
+}
+/** Lo que un turno que no llegó a salir se llevó, de vuelta delante de lo anotado después. */
+export const mergeButtonOutcomes = (first: ButtonOutcomes, later: ButtonOutcomes): ButtonOutcomes => ({
+  confirmed: [...first.confirmed, ...later.confirmed], running: [...first.running, ...later.running],
+  rejected: [...first.rejected, ...later.rejected], failed: [...first.failed, ...later.failed],
+});
 const APPLIED_NOTE = 'El usuario acaba de confirmar esos cambios pendientes con este mensaje y la app ya los aplicó: no los repitas.';
 const FAILED_NOTE = 'El usuario quiso confirmar esto y NO se aplicó, por el motivo de error. Díselo; si caducó, vuelve a prepararlo.';
 const RUNNING_NOTE = 'El usuario acaba de confirmar esto y la app lo está haciendo: aún no hay resultado y puede fallar. No lo prepares otra vez; compruébalo con get_proposal_deliverables (include: ["link"]) antes de darlo por hecho.';
@@ -123,7 +139,7 @@ export function confirmationContext(confirmation: ChatConfirmation, button: Butt
   const buttonNote = [button.confirmed.length ? BUTTON_CONFIRMED_NOTE : '', button.rejected.length ? BUTTON_REJECTED_NOTE : ''].filter(Boolean).join(' ');
   return {
     ...(confirmation.applied.length ? { confirmedByUser: confirmation.applied, note: APPLIED_NOTE } : {}),
-    ...(confirmation.running.length ? { confirmedInProgress: confirmation.running, confirmedInProgressNote: RUNNING_NOTE } : {}),
+    ...(confirmation.running.length || button.running.length ? { confirmedInProgress: [...confirmation.running, ...button.running], confirmedInProgressNote: RUNNING_NOTE } : {}),
     ...(confirmation.held.length ? { notConfirmed: confirmation.held, notConfirmedNote: HELD_NOTE } : {}),
     ...(failed.length ? { confirmationFailed: failed, confirmationFailedNote: FAILED_NOTE } : {}),
     ...(button.confirmed.length ? { confirmedByButton: button.confirmed } : {}),

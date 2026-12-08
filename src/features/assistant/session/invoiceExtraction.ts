@@ -71,7 +71,10 @@ const finite = (value: unknown) => (typeof value === 'number' && Number.isFinite
  * cliente»): no afecta a la propuesta y no es una nota ni un aviso. Si dice algo más, se conserva.
  */
 const STAMP_ONLY = /^(?:(?:(?:esta|la|el)\s+)?(?:factura|documento|recibo)\s+)?(?:(?:est[aá]\s+|lleva\s+(?:el\s+|un\s+)?|con\s+(?:el\s+)?)?(?:marcad[oa]|sellad[oa]|identificad[oa])\s+(?:como|con)\s+)?(?:(?:(?:lleva|tiene|con)\s+)?(?:el\s+|un\s+)?sello\s*(?:de\s+)?:?\s*)?(?:duplicado|copia|reimpresi[oó]n)(?:\s+(?:fiel|del?\s+(?:cliente|original|la\s+factura)))?$/i;
-export const isStampOnly = (value: string): boolean => STAMP_ONLY.test(value.replace(/[«»"'“”().]/g, ' ').replace(/\s+/g, ' ').trim());
+/** También la frase que comenta el sello sin dar ningún dato («…tiene la marca DUPLICADO; los datos se toman tal como aparecen»). */
+const STAMP_REMARK = /\b(duplicado|reimpresi[oó]n)\b/i;
+export const isStampOnly = (value: string): boolean => STAMP_ONLY.test(value.replace(/[«»"'“”().]/g, ' ').replace(/\s+/g, ' ').trim())
+  || (value.length <= 140 && STAMP_REMARK.test(value) && !/\d/.test(value));
 
 /** Normaliza la salida del modelo: doce meses solo si están los doce; si no, el promedio de los leídos, avisado. */
 export function normalizeInvoiceExtraction(raw: RawExtraction): InvoiceExtraction {
