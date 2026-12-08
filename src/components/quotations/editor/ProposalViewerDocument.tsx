@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { documentCompany } from '../../../utils/documentTextContext';
 import { useSimulationStore } from '../../../store/useSimulationStore';
 import type { FinancialSummaryResult, ProjectSimulation } from '../../../types';
 import { buildPdfLayout, normalizeSectionOrder, proposalDocumentSections } from '../../../utils/pdfLayout';
@@ -16,7 +17,7 @@ const PAGE_WIDTH = 850;
  */
 /** El visor (`ProposalViewer`) solo lo abre con la propuesta completa; la regla de páginas es la misma que la del PDF. */
 export const ProposalViewerDocument: React.FC<{ project: ProjectSimulation; summary: FinancialSummaryResult }> = React.memo(({ project, summary }) => {
-  const company = useSimulationStore((s) => s.companies.find((c) => c.id === project.companyProfileId));
+  const company = useSimulationStore((s) => documentCompany(s.companies, project));
   const area = useRef<HTMLDivElement>(null);
   const inner = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(0.5);

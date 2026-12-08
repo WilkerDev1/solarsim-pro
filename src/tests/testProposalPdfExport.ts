@@ -78,8 +78,8 @@ await assert.rejects(
   renderProposalPdfBytes({ pages: twoPages, fileName: 'x.pdf', attachments, resolveAttachmentBytes: resolveAnnex, onMissingAttachments: async () => 'cancel' }, { rasterize }),
   ProposalPdfCancelledError,
 );
-assert.equal(proposalPdfFileName('Juan Pérez & Cía.'), 'Propuesta_SolarSim_Juan_P_rez___C_a_.pdf');
-assert.equal(proposalPdfFileName(''), 'Propuesta_SolarSim_Cliente.pdf');
+assert.equal(proposalPdfFileName('Juan Pérez & Cía.'), 'Propuesta SolarSim - Juan Pérez & Cía.pdf');
+assert.equal(proposalPdfFileName(''), 'Propuesta SolarSim - Cliente.pdf');
 
 // El envoltorio descarga exactamente esos bytes, una vez, con el mismo nombre.
 const downloads: { pages: number; fileName: string }[] = [];

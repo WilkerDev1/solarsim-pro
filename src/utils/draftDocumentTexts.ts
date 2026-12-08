@@ -3,7 +3,7 @@ import { draftDocumentTextValues, type DraftDocumentText } from '../../shared/do
 import { energyCalculationMode } from '../../shared/applicationFeatures';
 import { effectiveFeatureSettings, type FeaturePolicyState } from '../features/application/featurePolicy';
 import { applyDocumentClientEdit } from '../domain/projectEdit';
-import { buildDocumentTextContext } from './documentTextContext';
+import { buildDocumentTextContext, documentCompany } from './documentTextContext';
 import { formatProposalDate } from './formatDateUtils';
 import { calculateProjectFinancialSummary } from '../engine/financeEngine';
 import type { CompanyProfile, ProjectSimulation } from '../types';
@@ -21,7 +21,7 @@ export function withDraftDocumentTexts(state: DraftTextState, project: ProjectSi
   // Contexto del proyecto ya construido, con su propio resumen (no el de la propuesta abierta antes del borrador).
   const ctx = buildDocumentTextContext(project, calculateProjectFinancialSummary(project, energyCalculationMode(effectiveFeatureSettings(state))), {
     currentDateStr: formatProposalDate(project.client?.quoteDate || project.customization?.quoteDate),
-    company: state.companies.find((company) => company.id === project.companyProfileId),
+    company: documentCompany(state.companies, project),
   });
   const next = applyDocumentTextPatch({ customization: project.customization || {}, client: project.client }, documentTextsPatch(draftDocumentTextValues(texts), project, ctx));
   return {

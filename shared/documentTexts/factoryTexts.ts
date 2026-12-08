@@ -15,6 +15,13 @@ export const FACTORY_COMPANY = {
   companyInstagram: 'Electsunrd',
 } as const;
 
+/**
+ * Nombre de la empresa que sembró el producto hasta la 2.12 (membrete local de fábrica y primera carga del perfil de
+ * la organización) y que cada propuesta copió al crearse. Guardado tal cual no es una personalización: sigue al
+ * membrete, igual que el sitio web y el pie de fábrica anteriores.
+ */
+export const RETIRED_COMPANY_NAMES: readonly string[] = ['Electsun Dominicana S.R.L.', 'Electsun Dominicana, S.R.L.', 'Electsun Dominicana SRL', 'Electsun Dominicana'];
+
 export const FACTORY_TEXTS = {
   validityNote: 'Precios sujetos a disponibilidad de inventario. Cotización válida por 7 días laborables.',
   panelWarrantyText: '25 Años de Producción Lineal',

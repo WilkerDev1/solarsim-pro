@@ -10,7 +10,14 @@ Los membretes permiten identidad fiscal, contacto, logo, recursos de marca, pred
 
 El membrete compartido usa `org-company:<organizationId>` y la versión confirmada del servidor. Se descarga al iniciar sesión, cambiar organización y sincronizar proyectos. El servidor guarda identidad, contacto, logo, sello, colores, lema, Instagram y marca de agua en `company_profile`. EDITOR/LECTOR lo consultan; el store bloquea mutaciones locales de ese perfil y el guardado emplea PATCH con `baseVersion` y comprobación ADMIN actual en BD. Un conflicto conserva el borrador para revisarlo; una respuesta de una sesión anterior o una organización distinta se descarta. Si la API no está disponible, se conserva el perfil confirmado del ámbito sin presentar un cambio local como sincronizado. Cambiar el perfil no reescribe propuestas previas ni plantillas particulares de PDF.
 
-La identidad de Electsun está preparada en `src/services/electsunCompanyProfile.ts` a partir de los contactos y logos del repositorio: Electsun Dominicana S.R.L., 809 378-6590, info@electsun.com.do, electsun.com.do y dirección en Plaza Toledo. No incluye el RNC ficticio de los defaults históricos. Su aplicación en servidor debe seleccionar explícitamente el ID de la organización verificada, con respaldo y CAS; no se crea otra organización ni se detecta pertenencia por el nombre. El registro público continúa creando organizaciones independientes.
+Dos precisiones sobre el nombre impreso:
+
+- El nombre que sembró el producto («Electsun Dominicana S.R.L.» y sus variantes, `RETIRED_COMPANY_NAMES`) no es una personalización. Una propuesta que lo copió al crearse imprime la razón social vigente del membrete (PDF y enlaces que se publiquen desde entonces) sin reescribirse; los enlaces ya publicados no cambian. Si su membrete no está en el equipo o es el local de fábrica sin configurar, se usa el de la organización (`documentCompany`). Cualquier otro nombre guardado sigue congelado; «Restablecer» sobre ese texto en la hoja lo vuelve a enlazar al membrete.
+- Una plantilla de documento guarda solo la identidad que difiere del membrete al guardarla (`withoutCompanyIdentity`): las propuestas nuevas toman el nombre, contacto y logo vigentes.
+
+El documento imprime la **razón social** (`name`), no el nombre comercial.
+
+La identidad de Electsun está preparada en `src/services/electsunCompanyProfile.ts` a partir de los contactos y logos del repositorio: Electsun S.R.L., 809 378-6590, info@electsun.com.do, electsun.net y dirección en Plaza Toledo. No incluye el RNC ficticio de los defaults históricos. Su aplicación en servidor debe seleccionar explícitamente el ID de la organización verificada, con respaldo y CAS; no se crea otra organización ni se detecta pertenencia por el nombre. El registro público continúa creando organizaciones independientes.
 
 El perfil del consultor es local y distinto de la cuenta autenticada. Los formularios ofrecen guardar/descartar y protegen cambios pendientes en la navegación del centro.
 

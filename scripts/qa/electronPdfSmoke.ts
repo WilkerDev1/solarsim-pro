@@ -17,6 +17,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BENCHMARK_PROJECT } from '../../src/engine/referenceCase';
+import { proposalPdfFileName } from '../../src/components/pdf/export/exportProposalPdf';
 import { DEFAULT_PDF_EXPECTATIONS, inspectPdf, pdfProblems } from './electronPdfSmokeInspect';
 
 const require = createRequire(import.meta.url);
@@ -24,6 +25,8 @@ const policy = require('./electronPdfSmokePolicy.cjs') as typeof import('./elect
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, '../..');
 const TIMEOUT_MS = 150_000;
+/** Espacios, acentos y ñ deben llegar intactos al nombre del archivo descargado. */
+const CLIENT_NAME = 'Ing. Peña Núñez Díaz';
 
 const args = process.argv.slice(2);
 const option = (name: string) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : undefined; };
@@ -39,6 +42,7 @@ function electronBinary(): string {
 function syntheticSeed(): string {
   const stamp = '2026-11-30T12:00:00.000Z';
   const project = { ...structuredClone(BENCHMARK_PROJECT), id: 'qa-pdf-smoke', createdAt: stamp, updatedAt: stamp, lastModifiedAt: stamp, syncStatus: 'local', isDeleted: false };
+  project.client.name = CLIENT_NAME;
   const state = { projects: [project], activeProjectId: project.id, activeView: 'pdf-preview', sidebarTheme: 'light' };
   return JSON.stringify({ state, version: 0 });
 }
@@ -92,6 +96,7 @@ async function main(): Promise<void> {
     const inspection = await inspectPdf(bytes);
     const problems = pdfProblems(inspection, DEFAULT_PDF_EXPECTATIONS);
     if (inspection.pages !== raw.domPages) problems.push(`el PDF tiene ${inspection.pages} páginas y el documento muestra ${raw.domPages}`);
+    if (raw.download.fileName !== proposalPdfFileName(CLIENT_NAME)) problems.push(`nombre de archivo inesperado: ${raw.download.fileName}`);
     if (raw.dialogCalls.length) problems.push(`diálogos del sistema: ${raw.dialogCalls.join(', ')}`);
     const marks = raw.marksMs as Record<string, number>;
     console.log(`Electron ${raw.electron} (Chromium ${raw.chrome}) · ${asar ? `asar ${asar}` : 'dist/ + dist-electron/'}`);

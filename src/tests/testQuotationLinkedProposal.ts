@@ -328,7 +328,7 @@ reset();
   ];
   // Únicas lecturas del store permitidas (texto exacto).
   const ALLOWED_STORE_READS = [
-    'useSimulationStore((s) => s.companies.find((c) => c.id === project.companyProfileId))',
+    'useSimulationStore((s) => documentCompany(s.companies, project))',
   ];
   const offenders: string[] = [];
   for (const file of files) {

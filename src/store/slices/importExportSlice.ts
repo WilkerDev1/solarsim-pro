@@ -1,3 +1,4 @@
+import { safeFileBase, safeFileName } from '../../../shared/fileName';
 import { resolveBatteryDodPct, resolveBatteryEfficiencyPct } from '../../../shared/projectDefaults';
 import { assumptionFields } from '../../../shared/assumptions';
 import { createProjectId } from '../../utils/projectId';
@@ -43,11 +44,9 @@ export const createImportExportSlice: SimulationSlice<ImportExportSlice> = (set,
       project,
     };
 
-    const clientNameSanitized = (project.client.name || 'Proyecto')
-      .replace(/[^a-zA-Z0-9_\-]/g, '_')
-      .substring(0, 40);
+    const clientName = safeFileBase((project.client.name || '').slice(0, 80)) || 'Proyecto';
     const projId = project.client.projectId || 'SP-2026';
-    const filename = `SolarSim_${clientNameSanitized}_${projId}.json`;
+    const filename = safeFileName(`SolarSim - ${clientName} - ${projId}`, 'json');
 
     const jsonStr = JSON.stringify(exportPayload, null, 2);
     const blob = new Blob([jsonStr], { type: 'application/json;charset=utf-8;' });
