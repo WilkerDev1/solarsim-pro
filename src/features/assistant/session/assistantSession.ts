@@ -30,7 +30,7 @@ import type { AiProvider } from '../../../../shared/organizationAi';
 import { activeAiModel } from '../../../store/slices/aiSlice';
 import { fallbackModelForProvider, isAnthropicModelId } from '../../../services/llm/models';
 import { assistantTurnContext } from '../../../../shared/agentTools/rules';
-import { confirmsTool, isChatConfirmation, isDestructiveTool } from './chatConfirmation';
+import { ALREADY_RESOLVED, confirmationContext, confirmsTool, isChatConfirmation, isDestructiveTool, NO_CONFIRMATION, noButtonOutcomes, type ButtonOutcomes, type ChatConfirmation } from './chatConfirmation';
 import type { LlmClient, LlmContent, LlmPart, LlmRequest, LlmToolDeclaration } from '../../../services/llm/types';
 import { listAssistantToolset, executeAssistantToolset, type AssistantToolResponse } from '../../agentTools/appAssistant/toolset';
 import { appAssistantToolDefinitions } from '../../agentTools/appAssistant/definitions';
@@ -277,15 +277,6 @@ export function assistantToolLabel(name: string): string {
 /** Propuesta que el usuario tiene delante (ninguna en las vistas generales). */
 const openProposalId = (): string | undefined => assistantProjectId(store().activeView, store().activeProjectId);
 
-/** Lo que hizo un «sí» con lo pendiente: títulos de lo aplicado, de lo confirmado que sigue en la red (revocar) y de lo que espera su botón. */
-interface ChatConfirmation { applied: string[]; running: string[]; held: string[]; failed: { title: string; error: string }[] }
-const ALREADY_RESOLVED = 'Este cambio ya se resolvió.';
-const NO_CONFIRMATION: ChatConfirmation = { applied: [], running: [], held: [], failed: [] };
-const FAILED_NOTE = 'El usuario quiso confirmar esto y NO se aplicó, por el motivo de error. Díselo; si caducó, vuelve a prepararlo.';
-const RUNNING_NOTE = 'El usuario acaba de confirmar esto y la app lo está haciendo: aún no hay resultado y puede fallar. No lo prepares otra vez; compruébalo con get_proposal_deliverables (include: ["link"]) antes de darlo por hecho.';
-const BUTTON_CONFIRMED_NOTE = 'confirmedByButton: el usuario los confirmó con el botón de su tarjeta y la app ya los aplicó; ya no están pendientes, no los repitas.';
-const BUTTON_REJECTED_NOTE = 'rejectedByButton: el usuario los rechazó con el botón de su tarjeta; no se aplicaron y ya no están pendientes.';
-const HELD_NOTE = 'La app NO aplicó estos cambios pendientes con este mensaje: no está claro a cuál se refiere (hay varios, se abrió otra propuesta o pidió otra cosa). Siguen esperando: no los prepares otra vez ni los des por hechos; nómbralos y pide que pulse el botón de la tarjeta que corresponda.';
 
 /** Contexto vivo de la app: el mismo objeto que la última parte del mensaje del usuario (`assistantTurnContext`). */
 export function liveAppContext(): Record<string, unknown> {
@@ -352,7 +343,7 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
     sessionFiles.clear();
     turnFiles = [];
     history = [];
-    byButton = { confirmed: [], rejected: [], failed: [] };
+    byButton = noButtonOutcomes();
     set({ messages: [], busy: false, draft: '', files: [], loadingFiles: 0, composerError: '', queued: null, unseen: false, transcribing: false, voiceDraft: false });
   };
 
@@ -404,7 +395,7 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
    * Lo que el usuario resolvió con el BOTÓN de una tarjeta desde el último turno: el modelo no lo ve pasar (el resultado de la
    * herramienta sigue diciendo «pendiente»), así que el turno siguiente se lo dice en su contexto, una sola vez.
    */
-  let byButton: { confirmed: string[]; rejected: string[]; failed: { title: string; error: string }[] } = { confirmed: [], rejected: [], failed: [] };
+  let byButton: ButtonOutcomes = noButtonOutcomes();
   /** Aplica el tope de memoria sin soltar nada que esté por enviarse o en uso. */
   const releaseOldFiles = () => releaseOldChatFiles(new Set([...state.files, ...(state.queued?.files ?? []), ...turnFiles].map((f) => f.id)));
   const maxFilesText = `Máximo ${CHAT_FILE_LIMITS.maxFiles} archivos por mensaje`;
@@ -429,8 +420,7 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
 
   /** `fromQueue`: el texto y los archivos salen de la cola, así que el compositor (lo que se escribe ahora) no se toca. */
   async function runTurn(text: string, files: readonly ChatFile[], fromQueue = false, confirmation: ChatConfirmation = NO_CONFIRMATION, voice = false): Promise<void> {
-    const confirmedByUser = confirmation.applied;
-    const confirmedTitles = [...confirmedByUser, ...confirmation.running];
+    const confirmedTitles = [...confirmation.applied, ...confirmation.running];
     const owner = state.owner;
     const myGeneration = generation;
     const turnId = (deps.newTurnId ?? defaultTurnId)();
@@ -497,16 +487,14 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
       const earlierFiles = earlierChatFiles(listChatFiles(), (fileId) => sessionFiles.has(fileId) && !unsent.has(fileId));
       // Lo resuelto con el botón desde el último turno se entrega aquí y se olvida (si el turno no llega a salir, se conserva).
       const button = byButton;
-      byButton = { confirmed: [], rejected: [], failed: [] };
-      const failedConfirmations = [...confirmation.failed, ...button.failed];
-      const buttonNote = [button.confirmed.length ? BUTTON_CONFIRMED_NOTE : '', button.rejected.length ? BUTTON_REJECTED_NOTE : ''].filter(Boolean).join(' ');
+      byButton = noButtonOutcomes();
       const user: LlmContent = {
         role: 'user',
         parts: [
           { type: 'text', text: text.slice(0, 12000) },
           ...fileParts,
           // Contexto de la app: última parte del mensaje del usuario (después viaja dentro de cada resultado).
-          { type: 'text', text: JSON.stringify({ appContext: { ...liveAppContext(), ...earlierFiles, ...(confirmedByUser.length ? { confirmedByUser, note: 'El usuario acaba de confirmar esos cambios pendientes con este mensaje y la app ya los aplicó: no los repitas.' } : {}), ...(confirmation.running.length ? { confirmedInProgress: confirmation.running, confirmedInProgressNote: RUNNING_NOTE } : {}), ...(confirmation.held.length ? { notConfirmed: confirmation.held, notConfirmedNote: HELD_NOTE } : {}), ...(failedConfirmations.length ? { confirmationFailed: failedConfirmations, confirmationFailedNote: FAILED_NOTE } : {}), ...(button.confirmed.length ? { confirmedByButton: button.confirmed } : {}), ...(button.rejected.length ? { rejectedByButton: button.rejected } : {}), ...(buttonNote ? { buttonNote } : {}) } }) },
+          { type: 'text', text: JSON.stringify({ appContext: { ...liveAppContext(), ...earlierFiles, ...confirmationContext(confirmation, button) } }) },
         ],
       };
 
