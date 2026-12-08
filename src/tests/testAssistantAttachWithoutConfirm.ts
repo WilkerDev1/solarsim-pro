@@ -141,6 +141,10 @@ const strict = await run('strict');
 assert.equal(strict.status, 'pending_confirmation', '«Borradores: pedir confirmación» sigue pidiéndola');
 assert.match(strict.warnings.join(' '), /si confirmas/);
 assert.equal(annexes(proposalId).length, 0);
+// Si «Borradores» pasa a «Bloquear» con el anexo ya pendiente, confirmar tampoco lo aplica: manda la política de hoy.
+setPolicy({ internal: { read: 'allow', draft: 'deny', guarded: 'confirm' } });
+assert.equal(s().confirmAgentAction(strict.actionId!).success, false, 'bloqueado al confirmar');
+assert.equal(annexes(proposalId).length, 0);
 s().rejectAgentAction(strict.actionId!);
 setPolicy({ internal: { read: 'allow', draft: 'deny', guarded: 'confirm' } });
 assert.equal((await run('draft-deny')).error?.code, 'denied');

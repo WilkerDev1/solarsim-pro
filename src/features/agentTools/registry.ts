@@ -186,6 +186,10 @@ installAgentRuntime({
       // Confirming is a new write: today's policy and account role win over those from when the action was queued.
       if (store().agentPolicy[agentPolicyKey(pending.source)][pending.kind === 'guarded' ? 'guarded' : 'draft'] === 'deny')
         return { success: false, error: 'Los permisos de agentes de este dispositivo ya no permiten esta acción.' };
+      // Con «Anexar archivos sin pedir confirmación», el anexo se decide como un borrador: «Borradores: Bloquear» también lo frena al confirmar.
+      const policy = store().agentPolicy;
+      if (pending.tool === 'attach_file_to_proposal' && pending.source === 'app-assistant' && policy.appAssistantAttachWithoutConfirm && policy.internal.draft === 'deny')
+        return { success: false, error: 'Los permisos de agentes de este dispositivo ya no permiten esta acción.' };
       if (!canWriteNow()) return { success: false, error: readOnlyMessage(store().syncSettings) };
       if (isNativePlan(pending.plan)) {
         const meta = { source: pending.source, clientLabel: pending.clientLabel, tool: pending.tool, kind: pending.kind === 'guarded' ? 'guarded' : 'draft' } as const;
