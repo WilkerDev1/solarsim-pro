@@ -29,6 +29,23 @@ assert.equal(normalized.notes?.[0], 'Cliente solicita inversor híbrido');
 assert.ok(normalized.notes!.length === 2 && normalized.notes![1].length <= 300);
 assert.equal(normalizeInvoiceExtraction({ issues: [], notes: [], averageMonthlyKWh: 900 }).notes, undefined, 'sin notas no hay campo');
 
+// QA con modelo real (PR #318, Haiku 5.5): `notes` traía «Factura marcada como DUPLICADO.» y la publicidad de la distribuidora
+// («El uso eficiente de la energía…»), e `issues` una duda sobre la potencia contratada, y el modelo se lo repetía al usuario.
+// La exclusión de sellos estaba solo en `issues`: ahora `notes` se acota a lo que afecta a la propuesta, y lo obvio se filtra.
+assert.match(INVOICE_EXTRACTION_INSTRUCTION, /notes es solo para .*manuscritas.*nunca sellos.*leyendas legales.*publicidad/is);
+assert.match(INVOICE_EXTRACTION_INSTRUCTION, /potencia contratada/i, 'un dato que no se devuelve no es una duda');
+assert.match(INVOICE_EXTRACTION_SCHEMA.properties.notes.description, /nunca sellos.*publicidad/is);
+{
+  const stamped = normalizeInvoiceExtraction({
+    averageMonthlyKWh: 900,
+    notes: ['Factura marcada como DUPLICADO.', 'DUPLICADO', '«Copia»', 'Sello: COPIA DEL CLIENTE', 'Cliente pide cambiar a medidor bidireccional', 'Duplicado del contrato: la potencia sube a 15 kW en enero'],
+    issues: ['La factura lleva el sello DUPLICADO.', 'Documento marcado como copia', 'No se lee la tarifa.'],
+  });
+  assert.deepEqual(stamped.notes, ['Cliente pide cambiar a medidor bidireccional', 'Duplicado del contrato: la potencia sube a 15 kW en enero'], 'los sellos no son notas; una nota que dice algo más se conserva');
+  assert.deepEqual(stamped.issues, ['No se lee la tarifa.'], 'ni avisos');
+  assert.equal(normalizeInvoiceExtraction({ averageMonthlyKWh: 900, notes: ['COPIA'], issues: [] }).notes, undefined);
+}
+
 const llm = new ScriptedLlm();
 forgetChatFiles();
 resetEvalStore({ catalog: offerCatalog(), view: 'dashboard' });
