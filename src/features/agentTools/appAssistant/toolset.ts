@@ -171,16 +171,19 @@ async function runShared(call: AgentToolCall, args: Record<string, unknown>, ctx
 }
 
 /**
- * `search_equipment` sin una coincidencia real (nada, o solo parecidos por especificación o por parte del nombre): el resultado
- * se lo dice al modelo para que no invente el equipo ni su precio y proponga la alternativa, que confirma el usuario.
+ * `search_equipment` sin ningún resultado: el equipo pedido no está en el catálogo, y el resultado se lo dice al modelo para
+ * que no lo invente ni invente su precio y proponga la alternativa, que confirma el usuario.
+ *
+ * Un resultado que no es «exacto» NO es una ausencia: el emparejador (`shared/equipmentMatch.ts`) solo devuelve equipos en los
+ * que aparecen todas las palabras pedidas (marca incluida) y cuya potencia o capacidad, si se pidió, coincide (1–2 %). «Jinko
+ * 650» o «Inversor weco 16 kw» dan `partial` o `spec` sobre el equipo correcto; avisar ahí de que «no está» hacía que el modelo
+ * se lo dijera al usuario con el equipo delante. Cada resultado ya explica su coincidencia en `match` y `matchReason`.
  */
 export function catalogMissWarning(args: Record<string, unknown>, data: unknown): string | undefined {
   const query = typeof args.query === 'string' ? args.query.trim() : '';
-  const equipment = (data as { equipment?: { match?: string }[] } | undefined)?.equipment;
-  if (!query || !Array.isArray(equipment)) return undefined;
-  const approximate = equipment.length > 0 && equipment.every((e) => typeof e.match === 'string' && e.match !== 'exact');
-  if (equipment.length && !approximate) return undefined;
-  return `«${query}» no está en el catálogo${approximate ? ': los resultados son solo parecidos (mira match y matchReason)' : ''}. No inventes ese equipo ni su precio: dile al usuario que no está en el catálogo y${approximate ? '' : ', si hay un equipo comparable (busca por tipo o potencia),'} propón la alternativa más cercana con suggest_equipment_alternative, que él confirma. Solo si el usuario dio modelo y precio (o están en su hoja) puedes escribirlo fuera del catálogo.`;
+  const equipment = (data as { equipment?: unknown[] } | undefined)?.equipment;
+  if (!query || !Array.isArray(equipment) || equipment.length) return undefined;
+  return `«${query}» no está en el catálogo. No inventes ese equipo ni su precio: dile al usuario que no está en el catálogo y, si hay un equipo comparable (busca por tipo o potencia), propón la alternativa más cercana con suggest_equipment_alternative, que él confirma. Solo si el usuario dio modelo y precio (o están en su hoja) puedes escribirlo fuera del catálogo.`;
 }
 
 /** Respuestas de las escrituras por `owner + turno + llamada`: un reintento del mismo turno no vuelve a aplicar. */
