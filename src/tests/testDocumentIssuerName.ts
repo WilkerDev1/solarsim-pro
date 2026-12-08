@@ -109,6 +109,9 @@ for (const stored of [undefined, LEGAL, BRAND]) assert.equal(legalLine(withName(
 assert.equal(legalLine(withName(LEGAL)), '', 'sin RNC no hay dato fiscal');
 assert.equal(legalLine(withName('Nombre a mano', RNC)), '', 'una identidad escrita a mano va sola, como hasta ahora');
 assert.equal(legalLine(withName(LEGAL, { ...RNC, texts: { 'quotation.issuerLegalName': '' } })), '', 'se puede quitar en la hoja');
+// «ELECTSUN SRL» junto a «Electsun S.R.L.» no aporta nada: solo cambian mayúsculas y puntos.
+setCompanies(org({ name: 'Electsun S.R.L.', commercialName: 'ELECTSUN SRL' }));
+assert.equal(legalLine(withName(undefined, RNC)), '', 'la misma razón social con otra grafía no se repite');
 setCompanies(org({ name: LEGAL, commercialName: '' }));
 assert.equal(legalLine(withName(LEGAL, RNC)), '', 'no se repite si ya es el nombre mostrado');
 setCompanies(branded);

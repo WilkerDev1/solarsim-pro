@@ -244,7 +244,9 @@ export const PAGE_TEXT_DEFINITIONS: DocumentTextDefinition[] = [
     emptyIsValue: true,
     defaultText: (ctx, other) => {
       const { name, legalName = "" } = ctx.company ?? {};
-      return legalName !== name && other("company.name") === name && other("company.rnc").trim() ? legalName : "";
+      // «ELECTSUN SRL» y «Electsun S.R.L.» son el mismo nombre: la razón social solo se añade si dice algo distinto.
+      const plain = (value: string) => value.normalize("NFD").replace(/[^\p{L}\p{N}]/gu, "").toLowerCase();
+      return plain(legalName) !== plain(name ?? "") && other("company.name") === name && other("company.rnc").trim() ? legalName : "";
     },
   },
   text("quotation", "quotation.issuerRncLabel", "RNC:", "RNC:"),
