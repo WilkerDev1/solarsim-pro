@@ -63,15 +63,18 @@ seed();
 r = await edit([{ op: 'set', path: 'rates.targetCoveragePct', valueJson: '90', currency: 'DOP' }]);
 errorAt(r, 'ops[0].currency', /solo convierte montos en US\$.*Cobertura objetivo.*%/);
 assert.equal(current().rates.targetCoveragePct, BENCHMARK_PROJECT.rates.targetCoveragePct);
-// Una lista entera tampoco es un monto; y la tasa no es dinero.
-errorAt(await edit([{ op: 'set', path: 'financials.customItems', valueJson: '[]', currency: 'DOP' }]), 'ops[0].currency', /no es un monto/);
+// La tasa no es dinero. Una lista con montos sí lo lleva: se convierte fila a fila y nunca pide quitar currency (obedecerlo
+// guardaba los pesos como dólares; `testAssistantCurrencyLists`).
+assert.doesNotMatch(JSON.stringify(await edit([{ op: 'set', path: 'financials.customItems', valueJson: '[]', currency: 'DOP' }])), /Quita currency|no es un monto/);
 errorAt(await edit([{ op: 'set', path: 'specs.dopExchangeRate', valueJson: '61.1', currency: 'DOP' }]), 'ops[0].currency', /no es un monto/);
 // Una moneda que no existe.
 assert.equal((await edit([{ op: 'set', path: 'rates.energyCostPerKWh', valueJson: '0.2', currency: 'EUR' }])).status, 'error');
-// En una operación que no la admite, DOP se rechaza (un descuento de 5.000 pesos no puede entrar como US$ 5.000).
+// Un descuento de 5.000 pesos nunca entra como US$ 5.000: la app lo convierte.
 r = await edit([{ op: 'upsert_discount', description: 'Cierre', discountType: 'fixed', value: 5000, currency: 'DOP' }]);
-errorAt(r, 'ops[0].currency', /solo vale en set y upsert_item.*US\$ 81\.83/);
-assert.equal(current().financials.customDiscounts?.length ?? 0, 0);
+assert.equal(r.status, 'applied', why(r));
+assert.deepEqual(current().financials.customDiscounts?.map((d) => d.value), [81.83]);
+// En una operación sin monto no hay nada que convertir.
+errorAt(await edit([{ op: 'set_margin_pct', pct: 30, currency: 'DOP' }]), 'ops[0].currency', /no aplica a set_margin_pct/);
 
 // USD explícito es lo que el campo ya espera: sin conversión ni aviso.
 seed();
@@ -86,7 +89,7 @@ assert.equal(r.status, 'applied', why(r));
 assert.equal(current().rates.annualCreditSettlementDOPPerKWh, 5);
 errorAt(await edit([{ op: 'set', path: 'rates.annualCreditSettlementDOPPerKWh', valueJson: '0.1', currency: 'USD' }]), 'ops[0].currency', /va en RD\$\/kWh.*RD\$ 6\.11/);
 
-// Montos (no precios por kWh): dos decimales. Extra dictado en pesos, mano de obra por kWp y costo de un equipo.
+// Precios unitarios (extra, mano de obra por kWp, costo de un equipo): cuatro decimales, escritos con dos si no hacen falta más.
 seed();
 r = await edit([
   { op: 'upsert_item', description: 'Transporte', quantity: 1, unitPriceUSD: 12000, currency: 'DOP' },
@@ -95,18 +98,18 @@ r = await edit([
   { op: 'set', path: 'specs.panels[0].unitPriceUSD', valueJson: '6110', currency: 'DOP' },
 ]);
 assert.equal(r.status, 'applied', why(r));
-assert.equal(current().financials.customItems?.find((i) => i.description === 'Transporte')?.unitPriceUSD, 196.4);
+assert.equal(current().financials.customItems?.find((i) => i.description === 'Transporte')?.unitPriceUSD, 196.3993);
 assert.equal(current().specs.installationUnitPriceUSD, 140);
 assert.deepEqual([current().specs.panels?.[0].unitPriceUSD, current().specs.panels?.[0].priceSource], [100, 'manual'], 'el costo en pesos de una fila elegida en el mismo lote');
-assert.ok(r.warnings.some((w) => w.includes('«Transporte»: RD$ 12,000.00 ÷ 61.1 = US$ 196.40')), JSON.stringify(r.warnings));
+assert.ok(r.warnings.some((w) => w.includes('«Transporte»: RD$ 12,000.00 ÷ 61.1 = US$ 196.3993')), JSON.stringify(r.warnings));
 assert.ok(r.warnings.some((w) => w.includes('RD$ 8,554.00 ÷ 61.1 = US$ 140.00 por kWp')), JSON.stringify(r.warnings));
 // Editar un extra existente sin tocar su precio ignora la moneda.
 const transportId = current().financials.customItems!.find((i) => i.description === 'Transporte')!.id;
 r = await edit([{ op: 'upsert_item', id: transportId, description: 'Transporte y grúa', currency: 'DOP' }]);
 assert.equal(r.status, 'applied', why(r));
-assert.equal(current().financials.customItems?.find((i) => i.id === transportId)?.unitPriceUSD, 196.4);
+assert.equal(current().financials.customItems?.find((i) => i.id === transportId)?.unitPriceUSD, 196.3993);
 
-// La cuenta, sola: redondeo a 4 decimales en precios por kWh y a 2 en montos; la tasa del lote manda sobre la guardada.
+// La cuenta, sola: redondeo a 4 decimales en precios por unidad y a 2 en totales; la tasa del lote manda sobre la guardada.
 assert.deepEqual(dopToUsd(14.85, 61.1, 'US$/kWh'), { amountUSD: 0.243, account: 'RD$ 14.85 ÷ 61.1 = US$ 0.2430 por kWh' });
 assert.equal(dopToUsd(767_000, 61.1, 'US$').amountUSD, 12553.19);
 assert.equal(batchDopRate(current(), []), 61.1);

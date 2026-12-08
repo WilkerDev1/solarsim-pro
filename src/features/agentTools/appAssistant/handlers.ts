@@ -128,12 +128,12 @@ function distributorWarning(changes: readonly ProjectFieldChange[], after: Proje
  * comparte el dock, no cambian): un monto en US$ fuera de rango que cabe leído en pesos trae la conversión ya hecha con la tasa
  * del lote, y una ruta que no existe, las editables que se le parecen.
  */
-function actionableErrors(project: ProjectSimulation, edits: readonly ProjectFieldEdit[], errors: readonly ProjectEditError[]): ProjectEditError[] {
+function actionableErrors(project: ProjectSimulation, edits: readonly ProjectFieldEdit[], errors: readonly ProjectEditError[], converted: readonly string[] = []): ProjectEditError[] {
   const didYouMean = (paths: string[]) => (paths.length ? `¿Quisiste decir ${paths.length > 1 ? `${paths.slice(0, -1).join(', ')} o ${paths.at(-1)}` : paths[0]}?` : null);
   return errors.map((error) => {
     const hint = !error.path ? null
       : !findProjectField(error.path) ? didYouMean(suggestFieldPaths(error.path))
-        : /fuera de rango/.test(error.message) ? pesoHintForRangeError(project, edits, error.path) : null;
+        : /fuera de rango/.test(error.message) ? pesoHintForRangeError(project, edits, error.path, converted) : null;
     return hint ? { ...error, message: `${error.message} ${hint}` } : error;
   });
 }
@@ -149,7 +149,7 @@ const editProposal: NativeHandler = (args, ctx) => {
   const translation = translateOperations(project, ops, opCtx);
   if (!translation.ok) return { data: failure('invalid_operations', translation.errors, { proposalId: project.id, warnings: translation.warnings }) };
   const preview = applyProjectEdits(project, translation.edits, opCtx, { validation: 'strict' });
-  if (!preview.ok) return { data: failure('invalid_edits', actionableErrors(project, translation.edits, preview.errors), { proposalId: project.id, warnings: unique([...translation.warnings, ...preview.warnings]) }) };
+  if (!preview.ok) return { data: failure('invalid_edits', actionableErrors(project, translation.edits, preview.errors, translation.convertedPaths), { proposalId: project.id, warnings: unique([...translation.warnings, ...preview.warnings]) }) };
   const warnings = unique([...translation.warnings, ...preview.warnings, ...distributorWarning(preview.changes, preview.project)]);
   // Las dos coberturas, con su nombre, cuando se pidió una o cambiaron los paneles; la pregunta, solo si hay algo que decidir.
   const asked = translation.coverage;
