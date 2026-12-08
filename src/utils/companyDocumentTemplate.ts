@@ -1,7 +1,7 @@
 import type { CompanyProfile, DocumentCustomization } from '../types';
 import { DEFAULT_DOCUMENT_CUSTOMIZATION } from '../constants/defaultDocumentCustomization';
 import { companyDocumentSnapshot } from './companyDocumentSnapshot';
-import { KNOWN_FACTORY_VALUES, RETIRED_COMPANY_NAMES, templateTexts } from '../../shared/documentTexts';
+import { KNOWN_FACTORY_VALUES, isInheritedIssuerName, issuerDisplayName, templateTexts } from '../../shared/documentTexts';
 
 /**
  * Keep reusable document settings, excluding private data from a particular proposal.
@@ -15,11 +15,13 @@ export function reusableDocumentTemplate(customization: DocumentCustomization): 
 
 /**
  * Plantilla lista para guardar: la identidad igual a la del membrete no se copia, para que las propuestas nuevas tomen
- * la vigente; solo queda lo que la plantilla cambia de verdad.
+ * la vigente; solo queda lo que la plantilla cambia de verdad. La razón social copiada tampoco cuenta como cambio.
  */
 export function withoutCompanyIdentity(template: DocumentCustomization, company: CompanyProfile): DocumentCustomization {
   const identity = companyDocumentSnapshot(company) as Record<string, unknown>;
-  return Object.fromEntries(Object.entries(template).filter(([field, value]) => !(field in identity) || (value !== undefined && value !== identity[field])));
+  const inherited = (field: string, value: unknown) => value === undefined || value === identity[field]
+    || (field === 'companyName' && typeof value === 'string' && isInheritedIssuerName(value, company.name));
+  return Object.fromEntries(Object.entries(template).filter(([field, value]) => !(field in identity) || !inherited(field, value)));
 }
 
 export function companyDocumentCustomization(
@@ -43,7 +45,7 @@ export function companyDocumentCustomization(
     const value = (result as Record<string, unknown>)[field];
     if (typeof value === 'string' && values?.includes(value)) delete (result as Record<string, unknown>)[field];
   }
-  if (result.companyName && RETIRED_COMPANY_NAMES.includes(result.companyName)) result.companyName = company.name;
+  if (result.companyName && isInheritedIssuerName(result.companyName, company.name)) result.companyName = issuerDisplayName(company);
   if (result.companyRnc === '1-31-12345-6') result.companyRnc = company.rncOrId === '1-31-12345-6' ? '' : company.rncOrId;
   return result;
 }

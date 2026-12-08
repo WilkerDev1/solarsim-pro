@@ -238,6 +238,15 @@ export const PAGE_TEXT_DEFINITIONS: DocumentTextDefinition[] = [
   text("quotation", "quotation.incentives.total", "TOTAL A DESCONTAR POR LA LEY 57-07 (40% DEL T…", "TOTAL A DESCONTAR POR LA LEY 57-07 (40% DEL TOTAL)"),
   text("quotation", "quotation.servicesHeading", "NOS ENCARGAMOS DE GESTIONAR", "NOS ENCARGAMOS DE GESTIONAR"),
   text("quotation", "quotation.label.email", "Correo:", "Correo:"),
+  {
+    // Línea fiscal: con RNC, la razón social acompaña al nombre del documento si es distinta. Un nombre escrito a mano va solo.
+    ...text("quotation", "quotation.issuerLegalName", "Razón social (junto al RNC)", "", { format: "plain" }),
+    emptyIsValue: true,
+    defaultText: (ctx, other) => {
+      const { name, legalName = "" } = ctx.company ?? {};
+      return legalName !== name && other("company.name") === name && other("company.rnc").trim() ? legalName : "";
+    },
+  },
   text("quotation", "quotation.issuerRncLabel", "RNC:", "RNC:"),
   // Retorno de inversión
   text("roi", "roi.indicatorsHeading", "Indicadores Financieros", "Indicadores Financieros"),

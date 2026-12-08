@@ -5,6 +5,7 @@
  */
 export * from './sections';
 export * from './factoryTexts';
+export * from './issuerName';
 export * from './context';
 export * from './equipmentPhrases';
 export * from './registry';

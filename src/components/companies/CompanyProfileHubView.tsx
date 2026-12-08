@@ -1,4 +1,5 @@
 import { isAdminRole } from '../../../shared/permissions';
+import { issuerDisplayName } from '../../../shared/documentTexts';
 import { useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
@@ -397,7 +398,7 @@ export function CompanyProfileHubView() {
                     onClick={() => select(company)}
                   >
                     <span>
-                      <strong>{company.commercialName || company.name}</strong>
+                      <strong>{issuerDisplayName(company)}</strong>
                       <small>
                         {company.organizationId ? "Compartido · " : "Local · "}
                         {company.id === activeCompanyId
@@ -497,8 +498,7 @@ export function CompanyProfileHubView() {
                   <h2>
                     {creating
                       ? "Nuevo membrete"
-                      : original?.commercialName ||
-                        original?.name ||
+                      : (original && issuerDisplayName(original)) ||
                         "Membrete de empresa"}
                   </h2>
                   {!creating && selected === activeCompanyId && (

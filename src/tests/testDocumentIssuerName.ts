@@ -4,6 +4,8 @@ import { DEFAULT_LOCAL_COMPANY } from '../types/companyProfile';
 import type { CompanyProfile, ProjectSimulation } from '../types';
 import { useSimulationStore } from '../store/useSimulationStore';
 import { documentTextContextFor } from '../utils/documentTextContext';
+import { companyDocumentCustomization, withoutCompanyIdentity } from '../utils/companyDocumentTemplate';
+import { issuerFromCompany } from '../features/quotations/issuer';
 
 /** El nombre de Organización llega al documento: el que sembró el producto («Electsun Dominicana…») no cuenta como personalizado. */
 const store = () => useSimulationStore.getState();
@@ -65,5 +67,67 @@ await tick();
 store().createNewProject('Plantilla antigua');
 assert.equal(store().getActiveProject().customization?.companyName, 'Electsun');
 
-console.log('Emisor del documento: el nombre de Organización llega al PDF; las identidades propias siguen congeladas.');
+// 5. El documento muestra el nombre comercial; vacío (o solo espacios), la razón social.
+const LEGAL = 'Solar Caribe Dominicana SRL';
+const BRAND = 'Solar Caribe';
+const branded = org({ name: LEGAL, commercialName: ` ${BRAND} `, rncOrId: '' });
+const withName = (companyName: string | undefined, patch: Partial<ProjectSimulation['customization']> = {}): ProjectSimulation => ({ ...existing, customization: { ...existing.customization, companyRnc: '', companyName, ...patch } });
+const resolved = (project: ProjectSimulation) => resolveDocumentText('company.name', project, documentTextContextFor(store(), project, 'legacy'));
+useSimulationStore.setState({ documentTemplatesByCompany: {} });
+setCompanies(branded);
+await tick();
+store().createNewProject('Con nombre comercial');
+assert.equal(store().getActiveProject().customization?.companyName, BRAND, 'la copia de una propuesta nueva nace con el nombre comercial');
+assert.equal(textOf('company.name'), BRAND);
+for (const commercialName of ['', '   ', undefined]) {
+  setCompanies(org({ name: LEGAL, commercialName }));
+  for (const stored of [undefined, LEGAL, OLD]) assert.equal(textOf('company.name', withName(stored)), LEGAL, `sin nombre comercial: ${stored}`);
+}
+
+// 6. Copia guardada de la razón social (o del nombre sembrado): heredada, sigue al membrete sin reescribirse. A mano: se respeta.
+setCompanies(branded);
+for (const stored of [undefined, LEGAL, OLD]) {
+  const project = withName(stored);
+  assert.deepEqual([resolved(project).text, resolved(project).source, resolved(project).isCustomized], [BRAND, 'default', false], `copia ${stored}`);
+  assert.ok(textOf('aboutUs.intro', project).startsWith(`En ${BRAND.toUpperCase()},`));
+  assert.equal(project.customization?.companyName, stored);
+}
+for (const stored of ['Nombre a mano', 'Solar Caribe Dominicana']) {
+  assert.deepEqual([resolved(withName(stored)).text, resolved(withName(stored)).isCustomized], [stored, true]);
+}
+
+// 7. La hoja: «Restablecer» vuelve al nombre comercial.
+store().setDocumentTexts({ 'company.name': 'Nombre a mano' });
+assert.equal(textOf('company.name'), 'Nombre a mano');
+store().setDocumentTexts({ 'company.name': null });
+assert.deepEqual([textOf('company.name'), resolved(store().getActiveProject()).isCustomized], [BRAND, false]);
+
+// 8. Línea fiscal de la cotización: con RNC, la razón social acompaña al nombre comercial; si no aporta nada, no se imprime.
+const RNC = { companyRnc: '1-01-00000-1' };
+const legalLine = (project: ProjectSimulation) => textOf('quotation.issuerLegalName', project);
+for (const stored of [undefined, LEGAL, BRAND]) assert.equal(legalLine(withName(stored, RNC)), LEGAL, `${stored}`);
+assert.equal(legalLine(withName(LEGAL)), '', 'sin RNC no hay dato fiscal');
+assert.equal(legalLine(withName('Nombre a mano', RNC)), '', 'una identidad escrita a mano va sola, como hasta ahora');
+assert.equal(legalLine(withName(LEGAL, { ...RNC, texts: { 'quotation.issuerLegalName': '' } })), '', 'se puede quitar en la hoja');
+setCompanies(org({ name: LEGAL, commercialName: '' }));
+assert.equal(legalLine(withName(LEGAL, RNC)), '', 'no se repite si ya es el nombre mostrado');
+setCompanies(branded);
+// El módulo Cotizaciones tiene un solo nombre, impreso con el RNC: conserva la razón social.
+assert.equal(issuerFromCompany(branded).name, LEGAL);
+
+// 9. Plantillas: ni el nombre comercial ni la razón social del membrete se congelan; las ya guardadas con ella tampoco.
+for (const companyName of [BRAND, LEGAL, OLD]) assert.ok(!('companyName' in withoutCompanyIdentity({ companyName, validityNote: 'Nota' }, branded)), companyName);
+assert.equal(withoutCompanyIdentity({ companyName: 'Nombre a mano' }, branded).companyName, 'Nombre a mano');
+for (const companyName of [LEGAL, OLD]) assert.equal(companyDocumentCustomization(branded, {}, { [ORG]: { companyName } }).companyName, BRAND, companyName);
+assert.equal(companyDocumentCustomization(branded, {}, { [ORG]: { companyName: 'Nombre a mano' } }).companyName, 'Nombre a mano');
+
+// 10. El membrete local de fábrica cuenta como configurado en cuanto tiene nombre comercial propio (el sembrado no cuenta).
+const local = (patch: Partial<CompanyProfile>): CompanyProfile => ({ ...DEFAULT_LOCAL_COMPANY, isDefault: false, ...patch });
+const fromLocal = { ...withName(undefined), companyProfileId: DEFAULT_LOCAL_COMPANY.id };
+setCompanies(branded, local({ commercialName: 'Marca local' }));
+assert.equal(textOf('company.name', fromLocal), 'Marca local');
+setCompanies(branded, local({ name: OLD, commercialName: 'ELECTSUN' }));
+assert.equal(textOf('company.name', fromLocal), BRAND);
+
+console.log('Emisor del documento: el nombre comercial de Organización llega al PDF; las identidades propias siguen congeladas.');
 process.exit(0);
