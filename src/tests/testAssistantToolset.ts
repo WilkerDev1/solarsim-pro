@@ -26,6 +26,7 @@ import { resetAssistantToolPorts, setAssistantToolPorts } from '../features/agen
 import type { ProjectSimulation } from '../types';
 import { PDFDocument } from 'pdf-lib';
 import { registerChatFile } from '../features/assistant/chatFiles';
+import { buildAITariffContext } from '../utils/aiTariffContext';
 import type { SolarEquipmentItem } from '../types/equipment';
 
 const store = useSimulationStore;
@@ -145,6 +146,13 @@ assert.ok(totalBytes <= 32_000, `declaraciones del asistente: ${totalBytes} byte
   // La regla de precios entera vive una sola vez, en la conducta; la declaración conserva solo lo que toca a la operación.
   assert.match(edit.description, /Nunca inventes un equipo ni un precio/);
   assert.doesNotMatch(declared.find((d) => d.name === 'create_proposal')!.description, /Nunca inventes precios/);
+}
+// get_tariffs es una declaración propia (con filtro); la compartida de tarifas (agentes externos) no cambia.
+{
+  const own = declared.find((d) => d.name === 'get_tariffs')!;
+  assert.ok(APP_ASSISTANT_OWN_TOOLS.includes(own));
+  assert.deepEqual(Object.keys(own.inputSchema.properties!), ['distributor', 'tariffCode']);
+  assert.deepEqual(AGENT_TOOL_DEFINITIONS.find((d) => d.name === 'get_tariffs')!.inputSchema.properties, {});
 }
 
 // ── 2. «Ponle baterías» en UNA llamada de edit_proposal ─────────────────────────────────────────────────────────────────
@@ -414,6 +422,32 @@ for (const name of APP_ASSISTANT_TOOLSET) {
   else if (rejected.has(name)) { assert.equal(result.status, 'error', name); assert.ok(result.error?.message, name); }
   else if (name === 'undo_change') assert.ok(result.status !== 'error' || result.error?.code === 'not_found', `${name}: ${JSON.stringify(result.error)}`);
   else assert.notEqual(result.status, 'error', `${name}: ${JSON.stringify(result.error)}`);
+}
+// get_tariffs: sin filtro, el índice (qué hay); con filtro, solo esas filas con el cargo por uso de la red de su distribuidora.
+{
+  const fullBytes = JSON.stringify(buildAITariffContext(s().tariffMatrix)).length;
+  const index = await run('get_tariffs', {});
+  const indexData = index.data as { distributors: { distributor: string; tariffCodes: string[] }[]; next: string; schedules?: unknown };
+  assert.equal(indexData.schedules, undefined, 'sin filtro no viaja el pliego entero');
+  assert.deepEqual(indexData.distributors.map((d) => d.distributor), ['EDEESTE', 'EDESUR', 'EDENORTE', 'CEPM']);
+  assert.ok(indexData.distributors.every((d) => d.tariffCodes.length > 0));
+  assert.match(indexData.next, /distributor.*tariffCode/);
+  assert.ok(JSON.stringify(index.data).length < 1_200 && fullBytes > 10_000, `índice de ${JSON.stringify(index.data).length} bytes frente a ${fullBytes} del pliego`);
+  type Filtered = { schedules: { distributor: string; tariffs: { code: string }[] }[]; gridUseCharges: { distributor: string }[]; warnings: string[] };
+  const one = (await run('get_tariffs', { distributor: 'EDESUR', tariffCode: 'bts-1' })).data as Filtered;
+  assert.deepEqual(one.schedules.map((x) => [x.distributor, x.tariffs.map((t) => t.code)]), [['EDESUR', ['BTS1']]], 'BTS-1, «bts 1» y BTS1 son la misma fila');
+  assert.deepEqual(one.gridUseCharges.map((g) => g.distributor), ['EDESUR']);
+  assert.ok(one.warnings.length >= 2 && one.warnings.every((w) => !/\b(EDENORTE|EDEESTE|CEPM)\//.test(w)), 'los avisos generales y los suyos, no los de otras tarifas');
+  assert.ok(JSON.stringify(one).length < 2_500, `una tarifa: ${JSON.stringify(one).length} bytes`);
+  const byDistributor = (await run('get_tariffs', { distributor: 'EDENORTE' })).data as Filtered;
+  assert.deepEqual(byDistributor.schedules.map((x) => x.distributor), ['EDENORTE']);
+  assert.deepEqual(byDistributor.schedules[0].tariffs.map((t) => t.code), indexData.distributors.find((d) => d.distributor === 'EDENORTE')!.tariffCodes);
+  const byCode = (await run('get_tariffs', { tariffCode: 'BTS2' })).data as Filtered;
+  assert.ok(byCode.schedules.length >= 3 && byCode.schedules.every((x) => x.tariffs.length === 1), 'un código sin distribuidora: esa tarifa en cada una');
+  const missing = await run('get_tariffs', { distributor: 'EDESUR', tariffCode: 'XYZ9' });
+  assert.equal(missing.status, 'error');
+  assert.match(missing.error!.message, /«XYZ9» no existe para EDESUR\. Códigos: EDESUR: .*BTS1/);
+  assert.equal((await run('get_tariffs', { distributor: 'EDEMAR' })).error?.code, 'invalid_arguments');
 }
 const unknown = await run('propose_project_update', { id: base.id, edits: [] });
 assert.equal(unknown.status, 'error');

@@ -30,6 +30,7 @@ import type { AgentToolScope } from '../permissionProfile';
 import { appAssistantToolDefinitions } from './definitions';
 import { DELIVERABLES_HANDLERS } from './deliverables';
 import { SCAN_HANDLERS } from './scanner';
+import { getTariffs } from './tariffs';
 
 /** En el asistente de la app, anexar un archivo del chat siempre exige confirmación (privacidad del entregable PDF). */
 const attachProposalFile: NativeHandler = async (args, ctx) => {
@@ -53,6 +54,7 @@ const OWN_HANDLERS: Record<string, NativeHandler> = {
   ...APP_ASSISTANT_HANDLERS,
   ...DELIVERABLES_HANDLERS,
   ...SCAN_HANDLERS,
+  get_tariffs: getTariffs,
   attach_file_to_proposal: attachProposalFile,
 };
 

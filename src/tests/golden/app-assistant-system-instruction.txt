@@ -11,7 +11,7 @@ Consultar (no cambian nada):
 - scan_document (Escanear ficha o lista de precios): Lee una ficha técnica o una lista de precios adjunta y devuelve un borrador (scanId) con filas: evidencia (página, cita), coincidencia con el catálogo y acción sugerida.
 - search_projects (Buscar propuestas): Busca propuestas del espacio actual por nombre, código o provincia.
 - search_equipment (Buscar equipos): Busca catálogo por marca/modelo.
-- get_tariffs (Consultar tarifas): Consulta las referencias de tarifa y su procedencia (bloques y cargo fijo, también por rango de consumo en BTS1) y el cargo por uso de la red SIE-007-2026 (RD$/kWh inyectado) por distribuidora, con su origen: leído de una resolución o de…
+- get_tariffs (Consultar tarifas): Consulta las tarifas de referencia y su procedencia.
 - list_supplier_offers (Consultar ofertas): Lista ofertas de proveedores por equipo, proveedor o texto.
 - list_document_texts (Consultar textos del documento): Lista los textos editables del PDF de una propuesta (clave, etiqueta, texto actual, si está personalizado y si admite plantilla).
 - list_proposal_attachments (Consultar anexos): Lista los PDF anexados a una propuesta (fichas del catálogo y anexos manuales) con su estado de fusión e índice.
