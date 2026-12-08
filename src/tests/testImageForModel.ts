@@ -44,9 +44,19 @@ function fake(width: number, height: number, resultSize: number) {
   assert.equal((await reduceImageForModel(image(3000 * KB), decoder))?.bytes.byteLength, 300 * KB);
   assert.deepEqual(seen.encoded[0].slice(0, 2), [1200, 900]);
 }
-// El resultado no es menor, o sale vacío: la original.
-assert.equal(await reduceImageForModel(image(1000 * KB), fake(4000, 3000, 1000 * KB).decoder), undefined);
+// Dentro del lado máximo, si la copia no pesa menos (o sale vacía): la original.
+assert.equal(await reduceImageForModel(image(1000 * KB), fake(1800, 1200, 1000 * KB).decoder), undefined);
 assert.equal(await reduceImageForModel(image(1000 * KB), fake(4000, 3000, 0).decoder), undefined);
+// Por encima del lado máximo va SIEMPRE la copia, aunque pese más que el original (un PNG plano de 9000 px pesa poco y el
+// proveedor rechaza imágenes de más de 8000 px por lado): lo que manda son las dimensiones.
+{
+  const { seen, decoder } = fake(9000, 3000, 400 * KB);
+  const copy = await reduceImageForModel(image(120 * KB), decoder);
+  assert.equal(copy?.bytes.byteLength, 400 * KB, 'la copia reducida, aunque pese más');
+  assert.equal(copy?.mimeType, 'image/jpeg');
+  assert.deepEqual(seen.encoded[0].slice(0, 2), [2000, 667]);
+}
+assert.equal((await reduceImageForModel(image(1000 * KB), fake(4000, 3000, 1000 * KB).decoder))?.bytes.byteLength, 1000 * KB);
 // No se puede decodificar o el lienzo falla: la original, sin lanzar, y el mapa de bits se libera igual.
 assert.equal(await reduceImageForModel(image(1000 * KB), async () => { throw new Error('formato'); }), undefined);
 {

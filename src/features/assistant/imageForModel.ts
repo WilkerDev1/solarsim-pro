@@ -3,8 +3,8 @@
  * y con los originales la tercera ya no cabe en línea con el mensaje. La original no se toca: es la que se anexa y la que leen
  * las subllamadas (factura, escáner).
  *
- * `undefined` significa «usa la original»: ya es pequeña, la copia no pesa menos, el formato no se puede decodificar o no hay
- * lienzo (Node). Nunca lanza.
+ * `undefined` significa «usa la original»: ya es pequeña, cabe en el lado máximo y la copia no pesa menos, el formato no se puede
+ * decodificar o no hay lienzo (Node). Una imagen que supera el lado máximo va siempre en su copia, pese lo que pese. Nunca lanza.
  */
 export interface ImageContent {
   bytes: ArrayBuffer;
@@ -82,7 +82,9 @@ export async function reduceImageForModel(
     const scale = Math.min(1, MAX_SIDE_PX / longSide);
     const side = (px: number) => Math.max(1, Math.round(px * scale));
     const bytes = await decoded.toJpeg(side(decoded.width), side(decoded.height), JPEG_QUALITY);
-    return bytes.byteLength > 0 && bytes.byteLength < image.bytes.byteLength ? { bytes, mimeType: 'image/jpeg' } : undefined;
+    // Por encima del lado máximo manda la copia aunque pese más: el proveedor limita los píxeles por lado, no solo el peso.
+    const fits = longSide <= MAX_SIDE_PX;
+    return bytes.byteLength > 0 && (!fits || bytes.byteLength < image.bytes.byteLength) ? { bytes, mimeType: 'image/jpeg' } : undefined;
   } catch {
     return undefined;
   } finally {
