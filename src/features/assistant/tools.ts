@@ -151,17 +151,26 @@ export function executeAssistantTool(
       (!args.unavailableOnly ||
         !e.supplierPrices?.some((p) => p.stockStatus === 'in_stock'));
     const visible = visibleAssistantEquipment();
-    let found = visible
-      .filter(
-        (e) =>
-          normalize(`${e.brand} ${e.displayName} ${e.modelSeries}`).includes(
-            query
-          ) && available(e)
-      )
-      .slice(0, 12);
+    const literal = visible.filter(
+      (e) =>
+        normalize(`${e.brand} ${e.displayName} ${e.modelSeries}`).includes(
+          query
+        ) && available(e)
+    );
     // Sin coincidencia literal («batería WeCo 16 kWh»), el emparejador compartido busca por marca, modelo y especificación.
-    const fits = found.length || !query ? [] : searchEquipmentByRequest(String(args.query), visible.filter(available));
-    if (fits.length) found = fits.map((fit) => fit.item);
+    const allFits = literal.length || !query ? [] : searchEquipmentByRequest(String(args.query), visible.filter(available), Number.MAX_SAFE_INTEGER);
+    // Un número de la consulta que es la potencia o la capacidad de un equipo («650», «Jinko 650») lo pone primero: el corte
+    // a 12 no puede dejar fuera justo el que se pidió.
+    const asked = (String(args.query ?? '').match(/\d+(?:[.,]\d+)?/g) ?? []).map((n) => Number(n.replace(',', '.')));
+    const magnitudeAsked = (e: SolarEquipmentItem) => {
+      const magnitude = e.type === 'panel' ? e.powerW : e.type === 'inverter' ? e.powerKW : e.capacityKWh;
+      return typeof magnitude === 'number' && asked.some((n) => n === magnitude || n === Math.round(magnitude));
+    };
+    const first = <T,>(list: T[], item: (entry: T) => SolarEquipmentItem) =>
+      (asked.length ? [...list.filter((entry) => magnitudeAsked(item(entry))), ...list.filter((entry) => !magnitudeAsked(item(entry)))] : list);
+    const fits = first(allFits, (fit) => fit.item).slice(0, 12);
+    const matching = allFits.length ? allFits.length : literal.length;
+    const found = fits.length ? fits.map((fit) => fit.item) : first(literal, (e) => e).slice(0, 12);
     return {
       data: {
         equipment: found.map((e, i) => ({
@@ -177,6 +186,9 @@ export function executeAssistantTool(
           ...(fits[i] ? { match: fits[i].kind, matchReason: fits[i].reason } : {}),
         })),
         limit: 12,
+        // Cuántos coinciden en total y si esta lista los recorta: «no aparece» no es «no está en el catálogo».
+        total: matching,
+        truncated: matching > found.length,
       },
       cards: found.map((e) => ({
         kind: 'equipment',

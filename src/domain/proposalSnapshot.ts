@@ -2,7 +2,8 @@
  * Estado compacto de una propuesta para las herramientas del asistente (F3a). Puro: sin store ni reloj. Es el «contexto
  * vivo» que viaja DENTRO de cada resultado de herramienta (functionResponse.response), nunca como texto aparte:
  * - `engineResults`: los resultados del motor, o los motivos de «incompleta» en su lugar (nunca ceros ni rellenos, ADR 0009);
- * - `proposalStateSummary`: cliente, tarifa, consumo, equipos con su precio y procedencia, precio y completitud;
+ * - `proposalStateSummary`: cliente, tarifa (y si factura potencia), precio del kWh con su procedencia, consumo, equipos con su
+ *   precio y procedencia, margen, mano de obra, extras con su ITBIS y su margen, descuentos, anexos manuales y completitud;
  * - `proposalWarnings`: avisos que el asistente debe repetir (consumo estimado, precio genérico, equipo sin precio);
  * - `editableFieldPaths`: las rutas editables, generadas del registro de campos (`projectFields.ts`).
  */
@@ -10,8 +11,10 @@ import type { ProjectSimulation } from '../types';
 import type { EnergyCalculationMode } from '../../shared/applicationFeatures';
 import { migrateLegacySpecs } from '../../shared/equipment';
 import { resolveAssumptions } from '../../shared/assumptions';
+import { appliesItemMargin, isItemItbisExonerated } from '../../shared/financialRules';
 import { resolveGridConnection } from '../../shared/gridConnection';
 import { resolveNetMeteringRegime } from '../../shared/netMetering';
+import { tariffChargeKind } from '../../shared/tariffRules';
 import { proposalCompleteness, type IncompleteReason, type ProposalCompleteness } from './proposalCompleteness';
 import { projectEditMetrics, type ProjectEditMetrics } from './projectEditTransaction';
 import { PROJECT_FIELDS, type ProjectFieldDefinition } from './projectFields';
@@ -51,6 +54,18 @@ export interface ProposalStateSummary {
   province: string;
   distributor?: string;
   tariffCode?: string;
+  /**
+   * La tarifa cobra potencia (demanda) además de energía; ausente si la tarifa no está clasificada. Con potencia,
+   * `demandInSavings: false` dice que el ahorro calculado solo cuenta la energía (`shared/tariffBilling.ts`).
+   */
+  tariffBillsDemand?: boolean;
+  demandInSavings?: false;
+  /**
+   * Precio del kWh con que se valora el ahorro: el guardado en US$, su equivalente en RD$ con la tasa de la propuesta y de dónde
+   * salió (`distributor_tariff`: la tarifa de referencia de la distribuidora; `invoice`: una factura; `manual`: escrito a mano).
+   * Sin `source`, la propuesta no lo guarda (anteriores al indicador).
+   */
+  energyPrice: { usdPerKWh: number; dopPerKWh: number; source?: 'distributor_tariff' | 'invoice' | 'manual' };
   gridConnection: string;
   netMeteringRegime: string;
   consumption: { annualKWh: number; estimated: boolean };
@@ -58,14 +73,26 @@ export interface ProposalStateSummary {
   coverage: { targetCoveragePct: number; realCoveragePct: number | null; panelsSetByHand: boolean };
   hasBattery: boolean;
   equipment: { panels: EquipmentGroupSummary[]; inverters: EquipmentGroupSummary[]; batteries: EquipmentGroupSummary[] };
-  /** `dopExchangeRate`: la tasa RD$/US$ efectiva, para contestar en pesos y pasar a dólares un monto dictado en pesos. */
-  pricing: { mode: string; marginPct: number; laborUSDPerKWp: number; dopExchangeRate: number };
-  customItems: { id: string; description: string; quantity: number; unitPriceUSD: number }[];
+  /**
+   * `dopExchangeRate`: la tasa RD$/US$ efectiva, para contestar en pesos y pasar a dólares un monto dictado en pesos.
+   * Mano de obra y materiales: `laborUSDPerKWp` es lo que se guarda (`specs.installationUnitPriceUSD`) y `laborTotalUSD` su total
+   * con los kWp actuales (el costo, antes de margen), que es la cifra que trae una hoja de costos.
+   */
+  pricing: { mode: string; marginPct: number; laborUSDPerKWp: number; laborTotalUSD?: number; dopExchangeRate: number };
+  /** `exonerateITBIS` y `applyMargin` con los nombres de `upsert_item`: exento o gravado, y si el margen se le aplica. */
+  customItems: { id: string; description: string; quantity: number; unitPriceUSD: number; exonerateITBIS: boolean; applyMargin: boolean; hideInQuotation?: true }[];
   customDiscounts: { id: string; description: string; type: string; value: number }[];
+  /** Anexos que alguien añadió a mano (salen al final del PDF y se conservan al duplicar); las fichas del catálogo no cuentan. */
+  manualAttachments: { count: number; titles?: string[] };
   completeness: ProposalCompleteness;
 }
 
 const MAX_LIST = 12;
+const MAX_ATTACHMENT_TITLES = 5;
+const MAX_ATTACHMENT_TITLE = 40;
+const round = (value: number, decimals: number) => Math.round((value + Number.EPSILON) * 10 ** decimals) / 10 ** decimals;
+const RATE_SOURCES = { reference: 'distributor_tariff', invoice: 'invoice', manual: 'manual' } as const;
+const shortTitle = (title: string) => (title.length > MAX_ATTACHMENT_TITLE ? `${title.slice(0, MAX_ATTACHMENT_TITLE - 1)}…` : title);
 const groups = (list: readonly Record<string, unknown>[] | undefined, magnitude: string): EquipmentGroupSummary[] =>
   (list ?? []).slice(0, MAX_LIST).map((group, index) => {
     const supplier = group.selectedSupplierInfo as { supplierName?: string } | undefined;
@@ -86,6 +113,11 @@ export function proposalStateSummary(project: ProjectSimulation, options: { open
   const specs = migrateLegacySpecs(project.specs);
   const assumptions = resolveAssumptions(project);
   const annualKWh = (project.monthlyConsumption ?? []).reduce((sum, value) => sum + (Number.isFinite(value) ? value : 0), 0);
+  const chargeKind = tariffChargeKind(project.rates?.distributor, project.rates?.tariffCode);
+  const usdPerKWh = Number.isFinite(project.rates?.energyCostPerKWh) ? project.rates.energyCostPerKWh : 0;
+  const rateSource = RATE_SOURCES[project.rates?.energyRateSource as keyof typeof RATE_SOURCES];
+  const capacityKWp = (specs.panels ?? []).reduce((sum, group) => sum + (group.powerW || 0) * (group.count || 0), 0) / 1000;
+  const manual = (project.customization?.attachedPdfs ?? []).filter((attachment) => attachment.origin !== 'catalog');
   return {
     id: project.id,
     name: project.client?.name ?? '',
@@ -95,6 +127,8 @@ export function proposalStateSummary(project: ProjectSimulation, options: { open
     province: project.client?.province ?? '',
     distributor: project.rates?.distributor,
     tariffCode: project.rates?.tariffCode,
+    ...(chargeKind === 'unknown' ? {} : chargeKind === 'demand' ? { tariffBillsDemand: true, demandInSavings: false as const } : { tariffBillsDemand: false }),
+    energyPrice: { usdPerKWh: round(usdPerKWh, 4), dopPerKWh: round(usdPerKWh * assumptions.dopExchangeRate, 2), ...(rateSource ? { source: rateSource } : {}) },
     gridConnection: resolveGridConnection(project.rates ?? {}),
     netMeteringRegime: resolveNetMeteringRegime(project.rates?.netMeteringRegime),
     consumption: { annualKWh, estimated: isConsumptionEstimated(project) },
@@ -112,10 +146,18 @@ export function proposalStateSummary(project: ProjectSimulation, options: { open
       mode: specs.pricingMode ?? 'cost_matrix',
       marginPct: marginPctFromMultiplier(specs.saleMarginMultiplier),
       laborUSDPerKWp: assumptions.installationUsdPerKwp,
+      ...(capacityKWp > 0 ? { laborTotalUSD: round(assumptions.installationUsdPerKwp * round(capacityKWp, 3), 2) } : {}),
       dopExchangeRate: assumptions.dopExchangeRate,
     },
-    customItems: (project.financials?.customItems ?? []).slice(0, MAX_LIST).map((item) => ({ id: item.id, description: item.description, quantity: item.quantity, unitPriceUSD: item.unitPriceUSD })),
+    customItems: (project.financials?.customItems ?? []).slice(0, MAX_LIST).map((item) => ({
+      id: item.id, description: item.description, quantity: item.quantity, unitPriceUSD: item.unitPriceUSD,
+      exonerateITBIS: isItemItbisExonerated(item), applyMargin: appliesItemMargin(item), ...(item.hideInQuotation ? { hideInQuotation: true as const } : {}),
+    })),
     customDiscounts: (project.financials?.customDiscounts ?? []).slice(0, MAX_LIST).map((d) => ({ id: d.id, description: d.description, type: d.type, value: d.value })),
+    manualAttachments: {
+      count: manual.length,
+      ...(manual.length ? { titles: manual.slice(0, MAX_ATTACHMENT_TITLES).map((attachment) => shortTitle(`${attachment.title || attachment.fileName}${attachment.enabled === false ? ' (desactivado)' : ''}`)) } : {}),
+    },
     completeness: proposalCompleteness(project),
   };
 }
@@ -143,6 +185,8 @@ export interface EditableFieldPath {
   type: ProjectFieldDefinition['type'];
   min?: number;
   max?: number;
+  /** Unidad del valor (`US$/kWh`, `US$/kWp`, `%`, `RD$/US$`…), del registro de campos. */
+  unit?: string;
   values?: readonly (string | boolean)[];
   optional?: boolean;
   note?: string;
@@ -156,17 +200,24 @@ export function editableFieldPaths(): EditableFieldPath[] {
     type: def.type,
     ...(def.min !== undefined ? { min: def.min } : {}),
     ...(def.max !== undefined ? { max: def.max } : {}),
+    ...(def.unit ? { unit: def.unit } : {}),
     ...(def.values ? { values: def.values } : {}),
     ...(def.optional ? { optional: true } : {}),
   }));
 }
 
-/** Las rutas editables en una línea por sección («specs.panels[n]: brandModel, powerW…»), para la descripción del esquema. */
-export function editablePathsDigest(): string {
+/**
+ * Las rutas editables en una línea por sección («specs.panels[n]: brandModel, powerW…»), para la descripción del esquema.
+ * Con `units`, cada campo lleva su unidad entre paréntesis («energyCostPerKWh (US$/kWh)»): `money` solo donde hay una moneda
+ * (montos en US$ o RD$ y la tasa), `all` en todos los que tienen unidad. Sin la opción, el texto de siempre.
+ */
+export function editablePathsDigest(options: { units?: 'money' | 'all' } = {}): string {
   const bySection = new Map<string, string[]>();
-  for (const { path } of editableFieldPaths()) {
+  for (const { path, unit } of editableFieldPaths()) {
     const at = path.lastIndexOf('.');
-    const [section, field] = at < 0 ? [path, ''] : [path.slice(0, at), path.slice(at + 1)];
+    const [section, name] = at < 0 ? [path, ''] : [path.slice(0, at), path.slice(at + 1)];
+    const shown = unit && (options.units === 'all' || (options.units === 'money' && unit.includes('$')));
+    const field = name && shown ? `${name} (${unit})` : name;
     const list = bySection.get(section) ?? [];
     if (field) list.push(field);
     bySection.set(section, list);

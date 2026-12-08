@@ -18,6 +18,7 @@ import { validateJsonSchema } from '../../../../shared/agentTools/jsonSchema';
 import { agentPolicyKey } from '../../../store/slices/agentSlice';
 import { diffProjectFields } from '../../../domain/projectEditTransaction';
 import { engineResults, proposalStateSummary, type ProposalStateSummary } from '../../../domain/proposalSnapshot';
+import { OPERATION_CURRENCIES } from '../../../domain/proposalCurrency';
 import { energyCalculationMode } from '../../../../shared/applicationFeatures';
 import { effectiveFeatureSettings } from '../../application/featurePolicy';
 import { operationsRenamePricedEquipment, operationsTouchPricing, operationsWriteEquipmentCost } from './pricingOps';
@@ -99,7 +100,8 @@ function response(tool: string, status: AssistantToolResponse['status'], payload
     changes: payload?.changes ?? [],
     results: payload?.results ?? { before: null, after: null },
     warnings: payload?.warnings ?? [],
-    proposal: project ? proposalStateSummary(project, { open: project.id === s.activeProjectId, mode: energyCalculationMode(effectiveFeatureSettings(s)) }) : null,
+    // Un error no cambió nada: no repite el resumen (el modelo ya lo tiene o lo pide con get_proposal_state).
+    proposal: project && status !== 'error' ? proposalStateSummary(project, { open: project.id === s.activeProjectId, mode: energyCalculationMode(effectiveFeatureSettings(s)) }) : null,
     ...(payload?.data !== undefined ? { data: payload.data } : {}),
     ...(payload?.error ? { error: payload.error } : {}),
     ...extra,
@@ -108,11 +110,23 @@ function response(tool: string, status: AssistantToolResponse['status'], payload
 const failed = (tool: string, code: string, message: string, extra: Partial<AssistantToolResponse> = {}) =>
   response(tool, 'error', undefined, { error: { code, message }, ...extra });
 
+/**
+ * `currency` en las operaciones de `edit_proposal` (moneda del monto; la convierte el dominio): se acepta al validar aunque la
+ * declaración aún no la liste. Cuando `definitions.ts` la declare, esto no hace nada y se puede quitar.
+ */
+function acceptingCurrency(definition: AgentToolDefinition): AgentToolDefinition['inputSchema'] {
+  const schema = definition.inputSchema;
+  const ops = definition.name === 'edit_proposal' ? schema.properties?.ops : undefined;
+  if (!ops?.items?.properties || ops.items.properties.currency) return schema;
+  const items = { ...ops.items, properties: { ...ops.items.properties, currency: { type: 'string' as const, enum: [...OPERATION_CURRENCIES] } } };
+  return { ...schema, properties: { ...schema.properties, ops: { ...ops, items } } };
+}
+
 async function runOwn(handler: NativeHandler, definition: AgentToolDefinition, args: Record<string, unknown>, ctx: AgentToolContext): Promise<AssistantToolResponse> {
   const name = definition.name;
   const policy = store().agentPolicy[agentPolicyKey(ctx.source)];
   if (policy[definition.kind] === 'deny') return failed(name, 'denied', 'Los permisos de agentes de este dispositivo no permiten esta acción.');
-  const errors = validateJsonSchema(definition.inputSchema, args);
+  const errors = validateJsonSchema(acceptingCurrency(definition), args);
   if (errors.length) return failed(name, 'invalid_arguments', errors.slice(0, 5).join(' '));
   if (ctx.signal?.aborted) return failed(name, 'cancelled', 'Solicitud cancelada.');
   // Precios ⇒ protegida entera (como touchesPricing hoy); deshacer un cambio protegido o una creación, también.
