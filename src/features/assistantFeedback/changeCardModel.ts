@@ -318,7 +318,9 @@ export function changeCardInputFromResponse(
     changes: response.changes, results: response.results, warnings: response.warnings,
     ...(extra.assumptions?.length ? { assumptions: extra.assumptions } : {}),
   };
-  if (response.status === 'error') return { ...base, status: 'error', error: response.error ?? { code: 'unknown', message: 'No se pudo aplicar.' } };
+  // La tarjeta enseña el mensaje para la persona; la pista de corrección (rutas, argumentos) es del modelo.
+  if (response.status === 'error')
+    return { ...base, status: 'error', error: response.error ? { code: response.error.code, message: response.error.userMessage || response.error.message } : { code: 'unknown', message: 'No se pudo aplicar.' } };
   if (response.status === 'pending_confirmation') {
     const pending = { ...base, status: 'pending_confirmation' as const, ...(response.actionId ? { actionId: response.actionId } : {}) };
     return response.changes.length ? pending : { ...pending, ...plannedFrom(response) };

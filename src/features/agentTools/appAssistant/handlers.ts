@@ -45,7 +45,11 @@ export interface ToolPayload {
   results?: { before: EngineResults | null; after: EngineResults | null };
   warnings?: string[];
   data?: unknown;
-  error?: { code: string; message: string; errors?: ProjectEditError[] };
+  /**
+   * `message` y `errors` son para el modelo (ruta y pista de corrección); `userMessage`, lo mismo dicho para la persona: es lo
+   * que enseña la tarjeta de error y nunca viaja al modelo (`responseForModel`).
+   */
+  error?: { code: string; message: string; errors?: ProjectEditError[]; userMessage?: string };
 }
 
 const DISTRIBUTORS = ['EDEESTE', 'EDESUR', 'EDENORTE', 'CEPM'];
@@ -56,8 +60,12 @@ const results = (before: ProjectSimulation | null, after: ProjectSimulation | nu
   return { before: before ? engineResults(before, mode) : null, after: after ? engineResults(after, mode) : null };
 };
 const errorsText = (errors: readonly ProjectEditError[]) => errors.slice(0, 6).map((e) => (e.path ? `${e.path}: ${e.message}` : e.message)).join(' ');
-const failure = (code: string, errors: ProjectEditError[], extra: Partial<ToolPayload> = {}): ToolPayload =>
-  ({ ...extra, error: { code, message: errorsText(errors), errors } });
+/** Un error del lote con la pista que solo le sirve al modelo (conversión ya hecha, ruta parecida). */
+type HintedError = ProjectEditError & { hint?: string };
+const failure = (code: string, errors: readonly HintedError[], extra: Partial<ToolPayload> = {}): ToolPayload => {
+  const forModel = errors.map(({ hint, ...error }): ProjectEditError => (hint ? { ...error, message: `${error.message} ${hint}` } : error));
+  return { ...extra, error: { code, message: errorsText(forModel), errors: forModel, userMessage: unique(errors.slice(0, 6).map((error) => error.message)).join(' ') } };
+};
 const notAvailable = (message: string, extra: Partial<ToolPayload> = {}): ToolPayload => ({ ...extra, error: { code: 'not_available', message } });
 const shown = (value: unknown) => {
   const text = value === undefined ? '—' : typeof value === 'string' ? value : JSON.stringify(value);
@@ -128,13 +136,13 @@ function distributorWarning(changes: readonly ProjectFieldChange[], after: Proje
  * comparte el dock, no cambian): un monto en US$ fuera de rango que cabe leído en pesos trae la conversión ya hecha con la tasa
  * del lote, y una ruta que no existe, las editables que se le parecen.
  */
-function actionableErrors(project: ProjectSimulation, edits: readonly ProjectFieldEdit[], errors: readonly ProjectEditError[], converted: readonly string[] = []): ProjectEditError[] {
+function actionableErrors(project: ProjectSimulation, edits: readonly ProjectFieldEdit[], errors: readonly ProjectEditError[], converted: readonly string[] = []): HintedError[] {
   const didYouMean = (paths: string[]) => (paths.length ? `¿Quisiste decir ${paths.length > 1 ? `${paths.slice(0, -1).join(', ')} o ${paths.at(-1)}` : paths[0]}?` : null);
   return errors.map((error) => {
     const hint = !error.path ? null
       : !findProjectField(error.path) ? didYouMean(suggestFieldPaths(error.path))
         : /fuera de rango/.test(error.message) ? pesoHintForRangeError(project, edits, error.path, converted) : null;
-    return hint ? { ...error, message: `${error.message} ${hint}` } : error;
+    return hint ? { ...error, hint } : error;
   });
 }
 
