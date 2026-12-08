@@ -11,8 +11,8 @@
  * si está bien formado (`closedTurnProblems`), con los PDF sustituidos por una referencia.
  *
  * Puertos de F3a que conecta: `openProposal` (navega: abre la propuesta en la vista pedida) y `extractInvoice` (lee la
- * factura adjunta con visión por LlmClient). Tras `create_proposal` aplicada con `openSimulator`, la sesión abre el simulador
- * en la propuesta nueva y se lo dice al modelo en el mismo resultado.
+ * factura adjunta con visión por LlmClient). Tras `create_proposal` aplicada con `openSimulator`, o `duplicate_proposal`
+ * aplicada, la sesión abre el simulador en la propuesta nueva y se lo dice al modelo en el mismo resultado.
  *
  * El texto en streaming vive aquí, no en el store de la simulación: un fragmento no dispara los selectores del simulador.
  *
@@ -34,7 +34,7 @@ import type { LlmClient, LlmContent, LlmPart, LlmRequest, LlmToolDeclaration } f
 import { listAssistantToolset, executeAssistantToolset, type AssistantToolResponse } from '../../agentTools/appAssistant/toolset';
 import { appAssistantToolDefinitions } from '../../agentTools/appAssistant/definitions';
 import { buildSystemInstruction } from '../../agentTools/appAssistant/instructions';
-import { setAssistantToolPorts, type NavigationEffect, type ProposalView } from '../../agentTools/appAssistant/ports';
+import { setAssistantToolPorts } from '../../agentTools/appAssistant/ports';
 import { catalogAlternativeNotice, undoAssistantActivity, type CatalogAlternative } from '../../agentTools/appAssistant/handlers';
 import {
   initialTurnState, reduceTurnEvent, toolResponseEvents, turnSummary, type AssistantTurnEvent, type TurnState,
@@ -42,13 +42,15 @@ import {
 import type { AssumptionReferences } from '../../agentTools/appAssistant/assumptions';
 import { assistantOwner } from '../tools';
 import { assistantProjectId } from '../assistantScope';
-import { CHAT_FILE_LIMITS, forgetChatFiles, missingChatFileMessage, registerChatFile, resolveChatFile, toBase64, type ChatFile } from '../chatFiles';
+import { CHAT_FILE_LIMITS, detectChatFileType, forgetChatFiles, missingChatFileMessage, modelContent, registerChatFile, releaseOldChatFiles, resolveChatFile, toBase64, type ChatFile } from '../chatFiles';
+import { reduceImageForModel, type ImageReducer } from '../imageForModel';
 import { closedTurnProblems, runAgentLoop, type LoopError, type LoopLimits, type LoopOutcome } from './agentLoop';
 import { changeCardInputFromResponse, type ChangeCardInput } from '../../assistantFeedback/changeCardModel';
 import { toolCardFromResponse, type AssistantToolCard } from '../../assistantFeedback/toolCards';
 import { scanChatFileWithLlm } from '../../agentTools/appAssistant/scanner';
 import { dockHighlightStore } from '../../../store/dockHighlightStore';
 import { extractInvoiceWithLlm } from './invoiceExtraction';
+import { applyNavigationEffect, navigateToProposal, openProposalView } from './navigation';
 import { createdProposalCard, createdProposalView, refreshCreatedProposalCard, turnUndoTargets, type CreatedProposalCardView } from '../panelState';
 import { engineResults, proposalStateSummary } from '../../../domain/proposalSnapshot';
 import { energyCalculationMode } from '../../../../shared/applicationFeatures';
@@ -78,6 +80,11 @@ export interface SessionAssistantMessage {
   turn: TurnState;
   /** Texto que está llegando en la ronda en curso (aún no aceptado). */
   liveText: string;
+  /**
+   * Última nota del modelo en una ronda que terminó en herramientas («Voy a mirar…»): se ve mientras trabaja y no entra en la
+   * respuesta final, salvo que el turno acabe sin texto final.
+   */
+  progressText?: string;
   /** Último resumen de pensamiento del modelo (se muestra mientras trabaja). */
   thinking?: string;
   outcome?: LoopOutcome;
@@ -161,6 +168,8 @@ export interface AssistantSessionDeps {
   newTurnId?(): string;
   limits?: Partial<LoopLimits>;
   sleep?(ms: number): Promise<void>;
+  /** Copia reducida de una imagen para el modelo (por defecto `reduceImageForModel`; sin lienzo no hay copia). */
+  reduceImage?: ImageReducer;
 }
 
 export interface AssistantSession {
@@ -217,7 +226,7 @@ export interface AssistantSession {
 
 /** Turnos cerrados que se conservan para el modelo (los más antiguos salen enteros: nunca se parte un par llamada/respuesta). */
 export const MAX_HISTORY_TURNS = 12;
-/** Bytes de adjuntos que viajan en línea con el mensaje; por encima, solo la referencia (el modelo usa extract_invoice). */
+/** Bytes de adjuntos que viajan en línea con el mensaje (las imágenes, ya reducidas); por encima, solo la referencia (el modelo usa extract_invoice). */
 export const INLINE_ATTACHMENT_BUDGET = 6 * 1024 * 1024;
 export const DISABLED_NOTICE = 'Detenido: el asistente se desactivó en Ajustes.';
 /** Claude no recibe audio: sin Gemini no hay con qué transcribir, y la nota nunca se le envía. */
@@ -251,6 +260,9 @@ const CREATED_PROPOSAL_HIGHLIGHTS = [
 
 const toolKind = (name: string) => appAssistantToolDefinitions().find((d) => d.name === name)?.kind;
 
+/** ¿La herramienta escribe? (todo lo declarado que no es de lectura). */
+export const isWriteTool = (name: string): boolean => toolKind(name) !== 'read';
+
 /** Nombre legible de una herramienta del conjunto (su título declarado). */
 export function assistantToolLabel(name: string): string {
   return appAssistantToolDefinitions().find((d) => d.name === name)?.title ?? name.replace(/_/g, ' ');
@@ -270,54 +282,6 @@ const HELD_NOTE = 'La app NO aplicó estos cambios pendientes con este mensaje: 
 export function liveAppContext(): Record<string, unknown> {
   const s = store();
   return (JSON.parse(assistantTurnContext(assistantProjectId(s.activeView, s.activeProjectId), s.activeView)) as { appContext: Record<string, unknown> }).appContext;
-}
-
-/**
- * Shell móvil: una navegación pedida al asistente enseña la vista (`mobileSurface` → `view`); «Chat» vuelve a la
- * conversación, que nunca se pierde. En escritorio la superficie no se usa. Ajustes es un modal: no cambia de superficie.
- */
-function showNavigatedView(): void {
-  if (store().mobileSurface !== 'view') store().setMobileSurface('view');
-}
-
-/** Abre la propuesta en la vista pedida sin tocar la superficie móvil (la creación la abre en segundo plano). */
-function openProposalView({ proposalId, view }: { proposalId: string; view: ProposalView }): void {
-  const s = store();
-  s.setActiveProject(proposalId, view === 'simulator' ? 'simulator' : 'project-hub');
-  if (view === 'pdf-preview') s.setActiveView('pdf-preview');
-}
-
-/** Abre una propuesta en la vista pedida (puerto `openProposal`): la navegación es la de la lista de propuestas. */
-export function navigateToProposal(input: { proposalId: string; view: ProposalView }): void {
-  openProposalView(input);
-  showNavigatedView();
-}
-
-/**
- * Aplica una navegación ya validada (`resolveNavigation`, puerto `navigate`). Solo cambia la vista: la conversación vive en
- * esta sesión (fuera de React) y la propuesta activa se conserva salvo que el efecto traiga otra. Una vista de propuesta
- * sobre la ya activa no la reactiva (su diario de deshacer sigue igual), también al entrar o salir del documento.
- */
-export function applyNavigationEffect(effect: NavigationEffect): void {
-  applyNavigation(effect);
-  if (effect.view !== 'settings') showNavigatedView();
-}
-
-function applyNavigation(effect: NavigationEffect): void {
-  const s = store();
-  const leaveTrash = () => { if (store().isTrashActive) store().setIsTrashActive(false); };
-  switch (effect.view) {
-    case 'simulator': case 'project-hub': case 'pdf-preview':
-      leaveTrash();
-      if (effect.proposalId && effect.proposalId !== s.activeProjectId) s.setActiveProject(effect.proposalId, effect.view === 'pdf-preview' ? 'project-hub' : effect.view);
-      if (store().activeView !== effect.view) store().setActiveView(effect.view);
-      return;
-    case 'trash': s.setActiveView('dashboard'); s.setIsTrashActive(true); return;
-    case 'settings': s.openSettingsModal(effect.settingsTab ?? s.settingsActiveTab); return;
-    case 'quotation-editor': leaveTrash(); s.openQuotation(effect.quotationId!); return;
-    case 'quotation-library': leaveTrash(); s.openQuotationLibrary(); return;
-    default: leaveTrash(); s.setActiveView(effect.view);
-  }
 }
 
 /**
@@ -400,6 +364,7 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
     activeTurn = undefined;
     forgetChatFiles([...sessionFiles]);
     sessionFiles.clear();
+    turnFiles = [];
     history = [];
     set({ messages: [], busy: false, draft: '', files: [], loadingFiles: 0, composerError: '', queued: null, unseen: false, transcribing: false, voiceDraft: false });
   };
@@ -440,20 +405,25 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
     return { settings: s.defaultSimulationSettings, ...(project ? { project } : {}) };
   };
 
-  /** Adjuntos que se descartan porque no caben: se olvidan (no quedan registrados hasta «Nueva conversación»). */
+  /** Adjuntos que se quitan antes de enviarlos: se olvidan (no quedan registrados hasta «Nueva conversación»). */
   const forgetFiles = (list: readonly ChatFile[]) => {
     if (!list.length) return;
     forgetChatFiles(list.map((f) => f.id));
     for (const f of list) sessionFiles.delete(f.id);
   };
-  const tooManyFiles = (kept: number, total: number) => `Máximo tres archivos por mensaje: quedan ${kept} de ${total}.`;
+  /** Archivos del turno en curso: sus herramientas aún pueden leerlos. */
+  let turnFiles: readonly ChatFile[] = [];
+  /** Aplica el tope de memoria sin soltar nada que esté por enviarse o en uso. */
+  const releaseOldFiles = () => releaseOldChatFiles(new Set([...state.files, ...(state.queued?.files ?? []), ...turnFiles].map((f) => f.id)));
+  const maxFilesText = `Máximo ${CHAT_FILE_LIMITS.maxFiles} archivos por mensaje`;
+  const tooManyFiles = (kept: number, total: number) => `${maxFilesText}: quedan ${kept} de ${total}.`;
 
   /** Más adjuntos de los que caben en un mensaje (solo pasa al devolver la cola): no se envía hasta quitar los que sobran. */
-  const removeExtraFiles = (total: number) => `Máximo tres archivos por mensaje: quita ${total - CHAT_FILE_LIMITS.maxFiles} para enviar.`;
+  const removeExtraFiles = (total: number) => `${maxFilesText}: quita ${total - CHAT_FILE_LIMITS.maxFiles} para enviar.`;
 
   /**
    * Devuelve lo encolado al compositor (Stop, apagado): primero lo encolado, que se escribió antes. No se descarta ningún
-   * adjunto: si entre la cola y el compositor pasan de tres, se quedan todos y el envío espera a que se quiten los que sobran.
+   * adjunto: si entre la cola y el compositor pasan del máximo, se quedan todos y el envío espera a que se quiten los que sobran.
    */
   const returnQueueToComposer = () => {
     const queued = state.queued;
@@ -502,6 +472,7 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
 
     const abort = new AbortController();
     controller = abort;
+    turnFiles = files;
     set({ messages: [...state.messages, userMessage, assistant], busy: true, ...(fromQueue ? {} : { draft: '', files: [], composerError: '', voiceDraft: false }) });
     // Lo que el turno aplicó o dejó incompleto, para el resumen (`missing`) y para decidir si se ofrece reintentar.
     const incomplete = new Map<string, string[]>();
@@ -521,9 +492,11 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
       const systemInstruction = buildSystemInstruction('app-assistant', { tools });
       let inlineBudget = INLINE_ATTACHMENT_BUDGET;
       const fileParts = files.flatMap((f): LlmPart[] => {
-        const inline = f.size <= inlineBudget;
-        if (inline) inlineBudget -= f.size;
-        return [{ type: 'text', text: fileMarker(f, inline) }, ...(inline ? [{ type: 'inlineData' as const, mimeType: f.mimeType, data: toBase64(f.bytes) }] : [])];
+        // Una imagen viaja en su copia reducida; anexar y las subllamadas usan el original.
+        const sent = modelContent(f);
+        const inline = sent.bytes.byteLength <= inlineBudget;
+        if (inline) inlineBudget -= sent.bytes.byteLength;
+        return [{ type: 'text', text: fileMarker(f, inline) }, ...(inline ? [{ type: 'inlineData' as const, mimeType: sent.mimeType, data: toBase64(sent.bytes) }] : [])];
       });
       const user: LlmContent = {
         role: 'user',
@@ -553,8 +526,13 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
           } else if (event.type === 'text') update((m) => ({ ...m, liveText: m.liveText + event.text }));
           else if (event.type === 'thought') update((m) => ({ ...m, thinking: `${m.thinking ?? ''}${event.text}`.slice(-240), log: appendThought(m.log ?? [], at, event.text) }));
           else if (event.type === 'round_finished') {
-            update((m) => ({ ...m, liveText: '', thinking: undefined, ...(event.text ? { log: [...(m.log ?? []), { at, type: 'text' as const, text: event.text }] } : {}) }));
-            if (event.text) reduce({ type: 'text_delta', text: assistant.turn.text ? `\n\n${event.text}` : event.text });
+            // En una sola escritura: la burbuja pasa de «llegando» a nota o a respuesta sin quedarse vacía en medio.
+            const note = event.toolCalls > 0;
+            update((m) => ({
+              ...m, liveText: '', thinking: undefined,
+              ...(event.text ? { log: [...(m.log ?? []), { at, type: 'text' as const, text: event.text }] } : {}),
+              ...(event.text.trim() ? (note ? { progressText: event.text } : { turn: reduceTurnEvent(m.turn, { type: 'text_delta', text: event.text }, references(m.turn)) }) : {}),
+            }));
           } else if (event.type === 'round_retry') logEntries((log) => [...log, { at, type: 'retry', round: event.round, reason: event.reason }]);
           else if (event.type === 'model_fallback')
             update((m) => ({
@@ -606,6 +584,19 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
               ...(response.proposal ? { proposal: { ...response.proposal, open: true } } : {}),
             };
           }
+          // duplicate_proposal aplicada: la copia queda abierta y es la propuesta activa. Solo cambia lo que recibe el modelo
+          // (que pase a hablar de la copia); las tarjetas y el estado del turno siguen con la respuesta de la herramienta.
+          let opened: Partial<AssistantToolResponse> | undefined;
+          const copyId = call.name === 'duplicate_proposal' && response.status === 'applied' ? (response.data as { proposalId?: string } | undefined)?.proposalId : undefined;
+          const copy = copyId ? store().projects.find((p) => p.id === copyId) : undefined;
+          if (copy && !signal.aborted && !stale() && assistantEnabled()) {
+            openProposalView({ proposalId: copy.id, view: 'simulator' });
+            opened = {
+              proposalId: copy.id,
+              data: { ...(response.data as object), sourceProposalId: response.proposalId, opened: 'simulator', note: 'La app ya abrió la copia en el simulador: es la propuesta activa y el usuario la está viendo. No hace falta abrirla.' },
+              proposal: proposalStateSummary(copy, { open: true, mode: energyCalculationMode(effectiveFeatureSettings(store())) }),
+            };
+          }
           const { before, after } = response.results ?? { before: null, after: null };
           // Una vista previa (size_system, previewOnly) no deja nada pendiente: su «después» no es el estado de la propuesta.
           const hypothetical = (response.data as { applied?: boolean } | undefined)?.applied === false;
@@ -618,7 +609,7 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
           const project = response.proposalId ? store().projects.find((p) => p.id === response.proposalId) : undefined;
           const knownAssumptions = assistant.turn.assumptions.length;
           reduce(toolResponseEvents(call.callId, response, { ...(project ? { project } : {}), args: call.args }));
-          logDone(response);
+          logDone({ ...response, ...opened });
           // La tarjeta de cambio (F5a) con los datos reales de la respuesta: diff, resultados antes/después, avisos y los
           // supuestos que esta llamada declaró. Una consulta no tiene tarjeta; un error solo si la herramienta escribe.
           const title = typeof call.args.title === 'string' && call.args.title.trim() ? call.args.title.trim() : assistantToolLabel(call.name);
@@ -631,7 +622,7 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
             title: alternative ? 'Alternativa del catálogo' : title, ...(notice ? { notice } : {}),
             assumptions: assistant.turn.assumptions.slice(knownAssumptions),
           });
-          if (card && (card.status !== 'error' || toolKind(call.name) !== 'read'))
+          if (card && (card.status !== 'error' || isWriteTool(call.name)))
             update((m) => ({ ...m, changeCards: [...(m.changeCards ?? []), { callId: call.callId, input: card }] }));
           // Entregables (PDF fusionado y enlace real) y documento escaneado: su tarjeta propia. Los bytes del PDF no van aquí.
           const toolCard = response.duplicate ? null : toolCardFromResponse(response);
@@ -646,7 +637,7 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
               ? { ...m, createdProposals: m.createdProposals.map((c) => ({ ...c, card: refreshCreatedProposalCard(c.card, response) })) }
               : m));
           // Las tarjetas son de la interfaz: el modelo recibe la forma común sin ellas.
-          const { cards: _cards, ...body } = response;
+          const { cards: _cards, ...body } = { ...response, ...opened };
           return body as unknown as Record<string, unknown>;
         },
       });
@@ -660,6 +651,8 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
           if (starts.length > MAX_HISTORY_TURNS) history = history.slice(starts[starts.length - MAX_HISTORY_TURNS]);
         }
       }
+      // Sin texto final (a veces Gemini, o un turno cortado), la última nota es la respuesta.
+      if (!assistant.turn.text.trim() && assistant.progressText) reduce({ type: 'text_delta', text: assistant.progressText });
       const missing = [...new Set([...incomplete.values()].flat())];
       if (result.outcome === 'failed') reduce({ type: 'recoverable_error', code: result.error?.code ?? 'failed', message: result.error?.message ?? 'No se pudo completar.', recoverable: false });
       else reduce({ type: 'turn_finished', summary: { missing } });
@@ -670,7 +663,7 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
           ? localTurnSummaryText(assistant.turn, 'cancelled', toolCount).replace(/^Detenido\./, DISABLED_NOTICE)
           : localTurnSummaryText(assistant.turn, result.outcome, toolCount, result.error);
       update((m) => ({
-        ...m, liveText: '', thinking: undefined, outcome: result.outcome,
+        ...m, liveText: '', progressText: undefined, thinking: undefined, outcome: result.outcome,
         log: [...(m.log ?? []), {
           at: Date.now(), type: 'closed', outcome: result.outcome, toolCalls: result.toolCalls,
           ...(result.error ? { error: { code: result.error.code, message: result.error.message } } : {}), ...(result.truncated ? { truncated: true } : {}), ...(notice ? { notice } : {}),
@@ -691,10 +684,14 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
       const disabled = abort.signal.reason === 'disabled';
       if (cancelled) reduce({ type: 'turn_finished', summary: {} });
       else reduce({ type: 'recoverable_error', code: loopError.code, message: loopError.message, recoverable: false });
-      update((m) => ({ ...m, log: [...(m.log ?? []), { at: Date.now(), type: 'closed', outcome: cancelled ? 'cancelled' : 'failed', toolCalls: toolCount, ...(cancelled ? {} : { error: loopError }) }], liveText: '', thinking: undefined, outcome: cancelled ? 'cancelled' : 'failed', ...(cancelled ? { notice: disabled ? DISABLED_NOTICE : 'Detenido.' } : { error: loopError, retryText: text }) }));
+      update((m) => ({ ...m, log: [...(m.log ?? []), { at: Date.now(), type: 'closed', outcome: cancelled ? 'cancelled' : 'failed', toolCalls: toolCount, ...(cancelled ? {} : { error: loopError }) }], liveText: '', progressText: undefined, thinking: undefined, outcome: cancelled ? 'cancelled' : 'failed', ...(cancelled ? { notice: disabled ? DISABLED_NOTICE : 'Detenido.' } : { error: loopError, retryText: text }) }));
     } finally {
       if (controller === abort) controller = undefined;
       if (activeTurn === turnRef) activeTurn = undefined;
+      if (turnFiles === files) {
+        turnFiles = [];
+        releaseOldFiles();
+      }
       // Con un mensaje en cola el turno siguiente arranca enseguida: `busy` no baja (nadie puede colar otro envío en medio).
       if (!stale()) set({ busy: !!state.queued && !abort.signal.aborted, ...(state.panelOpen ? {} : { unseen: true }) });
     }
@@ -857,17 +854,26 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
     async addFiles(list) {
       set({ composerError: '' });
       const selected = Array.from(list);
-      const free = Math.max(0, CHAT_FILE_LIMITS.maxFiles - state.files.length);
-      if (selected.length > free) set({ composerError: `Máximo tres archivos por mensaje: se adjuntan ${free} de ${selected.length}.` });
+      // Los que aún se leen (otra selección sin terminar) también ocupan sitio.
+      const free = Math.max(0, CHAT_FILE_LIMITS.maxFiles - state.files.length - state.loadingFiles);
+      if (selected.length > free) set({ composerError: `${maxFilesText}: se adjuntan ${free} de ${selected.length}.` });
       const batch = selected.slice(0, free);
       const myGeneration = generation;
       set({ loadingFiles: state.loadingFiles + batch.length });
       for (const file of batch) {
         try {
-          const registered = registerChatFile(file.name, await file.arrayBuffer());
-          if (myGeneration !== generation) { forgetChatFiles([registered.id]); continue; }
+          const bytes = await file.arrayBuffer();
+          const mimeType = detectChatFileType(bytes);
+          // Si la reducción falla, el modelo recibe el original.
+          const copy = mimeType?.startsWith('image/') && bytes.byteLength <= CHAT_FILE_LIMITS.maxBytes
+            ? await (deps.reduceImage ?? reduceImageForModel)({ bytes, mimeType }).catch(() => undefined) : undefined;
+          if (myGeneration !== generation) continue;
+          const registered = registerChatFile(file.name, bytes, copy);
           sessionFiles.add(registered.id);
-          set({ files: [...state.files, registered].slice(0, CHAT_FILE_LIMITS.maxFiles) });
+          // Si mientras se leía volvió la cola al compositor (Stop), se queda igual y se pide quitar los que sobran.
+          const files = [...state.files, registered];
+          set({ files, ...(files.length > CHAT_FILE_LIMITS.maxFiles ? { composerError: removeExtraFiles(files.length) } : {}) });
+          releaseOldFiles();
         } catch (e) {
           set({ composerError: e instanceof Error ? e.message : 'No se pudo adjuntar el archivo.' });
         } finally {
@@ -877,9 +883,10 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
     },
     removeFile(id) {
       const files = state.files.filter((f) => f.id !== id);
-      // Quitados los que sobraban, el aviso de «quita N» ya no aplica.
-      const fixed = files.length <= CHAT_FILE_LIMITS.maxFiles && /^Máximo tres archivos por mensaje: quita /.test(state.composerError);
-      set({ files, ...(fixed ? { composerError: '' } : {}) });
+      forgetFiles(state.files.filter((f) => f.id === id));
+      // El aviso de «quita N» sigue a los que quedan: cuenta los que aún sobran y se va cuando ya caben.
+      const asked = state.composerError === removeExtraFiles(state.files.length);
+      set({ files, ...(asked ? { composerError: files.length > CHAT_FILE_LIMITS.maxFiles ? removeExtraFiles(files.length) : '' } : {}) });
     },
     confirmPending(actionId) {
       const message = state.messages.find((m): m is SessionAssistantMessage => m.role === 'assistant' && m.turn.pendingConfirmations.some((p) => p.actionId === actionId));
