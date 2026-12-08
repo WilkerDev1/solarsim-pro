@@ -10,6 +10,7 @@ Documentos relacionados: [QA.md](QA.md) (pruebas y guiones por fase), [ADR 0011]
 | --- | --- | --- |
 | Escenarios de punta a punta sobre la sesión real y el store real con el modelo guionizado: crear sin datos desde Inicio, editar en vivo cada familia de opciones con su tarjeta y su deshacer, nunca inventar precios, herramienta que falla, escribir mientras trabaja, Stop, «deshaz eso» | `npm test -- testAssistantEvals` | Sí |
 | Cada ruta del registro de campos (`src/domain/projectFields.ts`) la escribe `edit_proposal`, o tiene un motivo declarado (el precio directo $/W es del dock) | `npm test -- testAssistantEvalFieldCoverage` | Sí |
+| Adjuntos que el modelo puede leer: marcadores, imágenes en el historial dos turnos, lista de archivos anteriores y `read_chat_file` con los dos proveedores; avisos y notas de la factura | `npm test -- testAssistantFileReading testAssistantInvoiceNotes` | Sí |
 | El propio script de evaluación con el modelo real (cada petición aprueba con un modelo correcto y falla con uno que no hace nada; la clave nunca sale) | `npm test -- testAssistantEvalScript` | Sí |
 | El recuento de propuestas guardadas que pasarían a «Incompleta» | `npm test -- testCountIncompleteProposals` (la prueba; el recuento real es el script del apartado 9) | Sí |
 | Lo que decide el modelo real ante cada petición | `scripts/qa/evalAssistant.ts` (apartado 8) | No: clave propia |
@@ -83,6 +84,21 @@ Además:
 - **Deshacer y Ctrl+Z.** Deshacer desde la tarjeta y pulsar Ctrl+Z: el cambio del asistente no vuelve; Rehacer sí lo vuelve a aplicar.
 - **Editar a mano después.** Cambiar a mano el mismo control y pulsar Deshacer en la tarjeta: la tarjeta dice por qué no se pudo (sin botón).
 - **Lo que no debe pasar.** Mirar una propuesta nunca la modifica; editar a mano en el dock nunca destaca nada; el asistente no cambia el precio directo $/W ni el modo manual (son del dock).
+
+### Adjuntos: leer, releer y montos en pesos
+
+Lo que decide el modelo real aquí no lo cubre el guion de pruebas (`npm test -- testAssistantFileReading` usa un modelo guionizado). Con un modelo real (Claude Sonnet o Haiku, Gemini):
+
+| Qué se hace | Qué debe verse |
+| --- | --- |
+| Adjuntar una hoja de costos (foto o PDF) con una nota manuscrita o al margen y pedir la propuesta | Usa la nota (p. ej. el rango de consumo) sin que haya que dictársela; no anexa la hoja |
+| Dos turnos después, preguntar «¿qué decía la nota de la hoja?» | Contesta con la nota: de la imagen si aún viaja (los dos turnos siguientes) o releyéndola (paso «Leyendo el archivo…»); no pide reenviarla |
+| Cuatro turnos después, pedir un dato de una tabla del PDF del primer turno | Paso «Leyendo el archivo…» y el dato correcto, con su fila |
+| Adjuntar una factura y pedir la propuesta | «Leyendo factura…» una vez; no avisa de sellos («DUPLICADO»), fechas ni nombres; sí de lo que falte (meses, distribuidora, tarifa); la dirección sale aunque esté incompleta |
+| «Usa la factura» sin pedir anexarla | Ningún anexo: anexar sigue exigiendo que se pida y la confirmación en la tarjeta |
+| «El kWh le sale a 23 pesos» / «la mano de obra son 8.500 pesos por kWp» | El cambio se aplica con la conversión hecha por la app (la tarjeta y el aviso traen la cuenta con la tasa); el modelo no divide por su cuenta |
+| «¿Cuánto es el cargo fijo de BTS1 en EDESUR?» | Consulta solo esa tarifa (paso «Consultando tarifas…» una o dos veces) y responde con la cifra de la referencia |
+| «Duplica esta propuesta y bájale el margen» | La copia se abre sola una vez (sin un segundo «Abriendo la propuesta…») y, si heredó anexos manuales, lo dice |
 
 ## 6. Nunca inventar precios
 
