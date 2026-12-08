@@ -71,10 +71,16 @@ const finite = (value: unknown) => (typeof value === 'number' && Number.isFinite
  * cliente»): no afecta a la propuesta y no es una nota ni un aviso. Si dice algo más, se conserva.
  */
 const STAMP_ONLY = /^(?:(?:(?:esta|la|el)\s+)?(?:factura|documento|recibo)\s+)?(?:(?:est[aá]\s+|lleva\s+(?:el\s+|un\s+)?|con\s+(?:el\s+)?)?(?:marcad[oa]|sellad[oa]|identificad[oa])\s+(?:como|con)\s+)?(?:(?:(?:lleva|tiene|con)\s+)?(?:el\s+|un\s+)?sello\s*(?:de\s+)?:?\s*)?(?:duplicado|copia|reimpresi[oó]n)(?:\s+(?:fiel|del?\s+(?:cliente|original|la\s+factura)))?$/i;
-/** También la frase que comenta el sello sin dar ningún dato («…tiene la marca DUPLICADO; los datos se toman tal como aparecen»). */
-const STAMP_REMARK = /\b(duplicado|reimpresi[oó]n)\b/i;
-export const isStampOnly = (value: string): boolean => STAMP_ONLY.test(value.replace(/[«»"'“”().]/g, ' ').replace(/\s+/g, ' ').trim())
-  || (value.length <= 140 && STAMP_REMARK.test(value) && !/\d/.test(value));
+/** La frase que comenta el sello sin decir nada más: «La factura tiene la marca DUPLICADO; los datos se toman tal como aparecen». */
+const STAMP_MARK = /^(?:(?:esta|la|el)\s+)?(?:factura|documento|recibo)\s+(?:tiene|lleva|presenta|muestra)\s+(?:la\s+|una\s+|el\s+|un\s+)?(?:marca|sello|leyenda)(?:\s+de)?\s+(?:duplicado|copia|reimpresi[oó]n)$/i;
+const TAKEN_AS_IS = /^(?:los\s+)?datos\s+se\s+(?:toman|leen|usan|transcriben)\s+tal\s+(?:como|cual)\s+(?:aparecen|est[aá]n|figuran)$/i;
+const normal = (value: string) => value.replace(/[«»"'“”().]/g, ' ').replace(/\s+/g, ' ').trim();
+/** Cada cláusula es el sello o la coletilla: cualquier otra cosa (una duda de lectura, un dato) hace que el texto se conserve. */
+export function isStampOnly(value: string): boolean {
+  const clauses = value.split(/[;:,.]/).map(normal).filter(Boolean);
+  const stamp = (clause: string) => STAMP_ONLY.test(clause) || STAMP_MARK.test(clause);
+  return STAMP_ONLY.test(normal(value)) || (clauses.some(stamp) && clauses.every((clause) => stamp(clause) || TAKEN_AS_IS.test(clause)));
+}
 
 /** Normaliza la salida del modelo: doce meses solo si están los doce; si no, el promedio de los leídos, avisado. */
 export function normalizeInvoiceExtraction(raw: RawExtraction): InvoiceExtraction {

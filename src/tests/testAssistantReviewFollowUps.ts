@@ -101,6 +101,8 @@ const rows = (result: ReturnType<typeof valueInFieldCurrency>) => {
 assert.equal(isStampOnly('La factura tiene la marca DUPLICADO; los datos se toman tal como aparecen.'), true);
 assert.equal(isStampOnly('Factura marcada como DUPLICADO.'), true);
 assert.equal(isStampOnly('Nota a mano: el medidor 4471 se cambió en marzo; factura duplicada por reclamo 2231.'), false, 'una nota con datos se conserva');
+assert.equal(isStampOnly('El consumo de marzo es dudoso porque el sello DUPLICADO tapa la cifra.'), false, 'una duda de lectura que menciona el sello se conserva');
+assert.equal(isStampOnly('Factura duplicado; el titular no se lee bien.'), false);
 assert.equal(isStampOnly('El cliente pide instalar en el techo del almacén.'), false);
 
 console.log('testAssistantReviewFollowUps: OK');
