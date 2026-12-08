@@ -47,6 +47,7 @@ import { CHAT_FILE_LIMITS, detectChatFileType, forgetChatFiles, listChatFiles, m
 import { reduceImageForModel, type ImageReducer } from '../imageForModel';
 import { closedTurnAttachments, earlierChatFiles, fileMarker, turnStarts } from './fileMarkers';
 import { readChatFileWithLlm } from './fileReading';
+import { responseForModel } from '../../agentTools/appAssistant/modelView';
 import { closedTurnProblems, runAgentLoop, type LoopError, type LoopLimits, type LoopOutcome } from './agentLoop';
 import { changeCardInputFromResponse, type ChangeCardInput } from '../../assistantFeedback/changeCardModel';
 import { toolCardFromResponse, type AssistantToolCard } from '../../assistantFeedback/toolCards';
@@ -619,9 +620,8 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
             update((m) => (m.createdProposals?.some((c) => c.card.proposalId === response.proposalId)
               ? { ...m, createdProposals: m.createdProposals.map((c) => ({ ...c, card: refreshCreatedProposalCard(c.card, response) })) }
               : m));
-          // Las tarjetas son de la interfaz: el modelo recibe la forma común sin ellas.
-          const { cards: _cards, ...body } = { ...response, ...opened };
-          return body as unknown as Record<string, unknown>;
+          // Las tarjetas son de la interfaz (ya salieron de `response`): el modelo recibe la forma común sin ellas ni las rutas de contabilidad.
+          return responseForModel({ ...response, ...opened });
         },
       });
       if (stale()) return;

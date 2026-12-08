@@ -11,7 +11,8 @@ import { assistantOwner } from '../features/assistant/tools';
 import { executeAssistantToolset } from '../features/agentTools/appAssistant/toolset';
 import { isBookkeepingPath, responseForModel } from '../features/agentTools/appAssistant/modelView';
 import { changeCardInputFromResponse } from '../features/assistantFeedback/changeCardModel';
-import { offerCatalog, resetEvalStore } from './support/assistantHarness';
+import { frOf, lastAssistant, newEvalSession, offerCatalog, resetEvalStore } from './support/assistantHarness';
+import { ScriptedLlm } from './support/scriptedLlm';
 
 const project = structuredClone(BENCHMARK_PROJECT);
 project.id = 'vista-modelo';
@@ -56,5 +57,32 @@ for (const path of ['specs.panels[0].unitPriceUSD', 'specs.panels[0].count', 'sp
 // Sin nada que quitar, la misma lista (sin copia).
 const plain = await call('get_proposal_state', { proposalId: project.id }, 'c-2');
 assert.equal(responseForModel(plain).changes, plain.changes);
+
+// En la sesión (C7 conectado): el modelo recibe la vista recortada y la tarjeta de cambios de la interfaz, la respuesta completa.
+{
+  const fresh = structuredClone(BENCHMARK_PROJECT);
+  fresh.id = 'vista-modelo-sesion';
+  fresh.syncStatus = 'local_only';
+  resetEvalStore({ catalog: offerCatalog(), projects: [fresh], view: 'simulator' });
+  useSimulationStore.setState({ activeProjectId: fresh.id });
+  const llm = new ScriptedLlm();
+  const session = newEvalSession(llm);
+  llm.push(
+    { functionCalls: [{ id: 'm1', name: 'edit_proposal', args: { proposalId: fresh.id, ops: [{ op: 'best_supplier' }] } }] },
+    (sent) => {
+      const { response: seen } = frOf(sent);
+      assert.equal(seen.status, 'applied', JSON.stringify(seen.error));
+      assert.equal('cards' in seen, false, 'sin tarjetas');
+      assert.ok(seen.changes.length > 0 && seen.changes.every((change: { path: string }) => !isBookkeepingPath(change.path)), 'sin contabilidad interna');
+      assert.ok(seen.proposal?.equipment.panels[0].supplierName, 'con el resumen vivo');
+      assert.ok(seen.appContext, 'y el contexto de la app');
+      return { text: 'Listo.' };
+    },
+  );
+  await session.send('Usa el proveedor más barato');
+  llm.assertDone();
+  const card = lastAssistant(session).changeCards?.[0]?.input;
+  assert.ok(card?.changes.some((change) => isBookkeepingPath(change.path)), 'la tarjeta de la interfaz conserva todas las filas');
+}
 
 console.log('PASS: vista del modelo: sin tarjetas ni contabilidad interna de los grupos; la tarjeta de cambios conserva la respuesta completa.');
