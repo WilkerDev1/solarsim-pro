@@ -130,6 +130,22 @@ for (const d of declared) {
 }
 const totalBytes = JSON.stringify(declared).length;
 assert.ok(totalBytes <= 32_000, `declaraciones del asistente: ${totalBytes} bytes (> 32.000)`);
+// `currency` está DECLARADA (el modelo la ve y el esquema la valida): antes solo se aceptaba al validar.
+{
+  const edit = declared.find((d) => d.name === 'edit_proposal')!;
+  const op = edit.inputSchema.properties!.ops.items!.properties!;
+  assert.deepEqual(op.currency.enum, ['DOP', 'USD']);
+  assert.match(op.currency.description!, /DOP.*la app los convierte/);
+  assert.match(edit.description, /set \{path, valueJson, currency\?\}/);
+  assert.match(edit.description, /upsert_item \{[^}]*unitPriceUSD, currency\?/);
+  // Las rutas dicen la unidad de los montos: el modelo sabe cuáles van en US$ y cuáles en RD$.
+  assert.match(op.path.description!, /energyCostPerKWh \(US\$\/kWh\)/);
+  assert.match(op.path.description!, /gridUseChargeDOPPerKWh \(RD\$\/kWh\)/);
+  assert.doesNotMatch(op.path.description!, /targetCoveragePct \(/, 'solo los montos llevan unidad');
+  // La regla de precios entera vive una sola vez, en la conducta; la declaración conserva solo lo que toca a la operación.
+  assert.match(edit.description, /Nunca inventes un equipo ni un precio/);
+  assert.doesNotMatch(declared.find((d) => d.name === 'create_proposal')!.description, /Nunca inventes precios/);
+}
 
 // ── 2. «Ponle baterías» en UNA llamada de edit_proposal ─────────────────────────────────────────────────────────────────
 reset();

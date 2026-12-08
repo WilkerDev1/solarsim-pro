@@ -103,13 +103,13 @@ for (const def of PROJECT_FIELDS) {
   if (/USD\b/.test(def.path) || /\(USD/.test(def.label)) assert.equal(fieldCurrency(def.path), 'USD', `${def.path} es un monto en US$`);
 }
 assert.equal(editableFieldPaths().find((p) => p.path === 'rates.energyCostPerKWh')?.unit, 'US$/kWh', 'también en las rutas que se piden con includeEditablePaths');
-// El resumen de rutas de la declaración no cambia todavía (edit_proposal está en su tope de bytes); con unidades, bajo demanda.
+// Sin opciones, el resumen de rutas va sin unidades; la declaración de edit_proposal lleva las de los montos (US$, RD$).
 assert.doesNotMatch(editablePathsDigest(), /\(/);
 assert.match(editablePathsDigest({ units: 'money' }), /energyCostPerKWh \(US\$\/kWh\).*installationUnitPriceUSD \(US\$\/kWp\)/);
 assert.doesNotMatch(editablePathsDigest({ units: 'money' }), /targetCoveragePct \(%\)/);
 assert.match(editablePathsDigest({ units: 'all' }), /targetCoveragePct \(%\)/);
 const editDeclaration = listAssistantToolset().find((d) => d.name === 'edit_proposal')!;
-assert.ok(JSON.stringify(editDeclaration).includes(editablePathsDigest()), 'la declaración lleva el resumen de rutas sin unidades, como antes');
+assert.ok(JSON.stringify(editDeclaration).includes(editablePathsDigest({ units: 'money' })), 'la declaración lleva el resumen de rutas con la unidad de cada monto');
 console.log(`Resumen de rutas: ${editablePathsDigest().length} bytes; con unidades de dinero ${editablePathsDigest({ units: 'money' }).length}; con todas ${editablePathsDigest({ units: 'all' }).length}.`);
 
 
