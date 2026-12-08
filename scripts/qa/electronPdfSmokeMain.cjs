@@ -55,10 +55,11 @@ for (const method of ['showSaveDialog', 'showSaveDialogSync', 'showOpenDialog', 
 app.on('browser-window-created', (_event, window) => {
   const contents = window.webContents;
   mark('window-created');
-  // La propuesta se siembra en localStorage antes de cualquier script de la página.
+  // La propuesta se siembra en localStorage antes de cualquier script de la página, una vez. La primera carga puede
+  // empezar antes de que el depurador registre el script: en ese caso se recarga (abajo) y la siembra entra entonces.
   contents.debugger.attach('1.3');
-  const script = `try{if(!localStorage.getItem(${JSON.stringify(STORAGE_KEY)}))localStorage.setItem(${JSON.stringify(STORAGE_KEY)},${JSON.stringify(seed)})}catch(e){}`;
-  void contents.debugger.sendCommand('Page.enable').then(() => contents.debugger.sendCommand('Page.addScriptToEvaluateOnNewDocument', { source: script }));
+  const script = `try{if(!sessionStorage.getItem('qa-seeded')){localStorage.setItem(${JSON.stringify(STORAGE_KEY)},${JSON.stringify(seed)});sessionStorage.setItem('qa-seeded','1')}}catch(e){}`;
+  const seedReady = contents.debugger.sendCommand('Page.enable').then(() => contents.debugger.sendCommand('Page.addScriptToEvaluateOnNewDocument', { source: script }));
   contents.on('console-message', (...args) => {
     const details = args[0] && typeof args[0].message === 'string' ? args[0] : { level: args[1], message: args[2] };
     const text = String(details.message);
@@ -66,7 +67,20 @@ app.on('browser-window-created', (_event, window) => {
     if (text.includes('Error generating multi-page PDF')) fail(`La exportación cayó al plan B de impresión: ${text.slice(0, 300)}`);
   });
   contents.on('render-process-gone', (_e, details) => fail(`El renderer murió: ${details.reason}`));
-  contents.on('did-finish-load', () => { mark('did-finish-load'); void drive(contents).catch((error) => fail(error.message)); });
+  let reloaded = false;
+  contents.on('did-finish-load', () => {
+    void (async () => {
+      await seedReady;
+      if (!(await run(contents, `!!sessionStorage.getItem('qa-seeded')`))) {
+        if (reloaded) throw new Error('No se pudo sembrar la propuesta sintética.');
+        reloaded = true;
+        contents.reload();
+        return;
+      }
+      mark('did-finish-load');
+      await drive(contents);
+    })().catch((error) => fail(error.message));
+  });
 });
 
 app.whenReady().then(() => {

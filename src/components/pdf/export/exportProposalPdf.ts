@@ -1,5 +1,6 @@
 import html2canvas from 'html2canvas';
 import jsPDF from 'jspdf';
+import { safeFileBase, safeFileName } from '../../../../shared/fileName';
 import type { AttachedPDFDocument } from '../../../types';
 import { PDFMergeService } from '../../../services/pdfMergeService';
 import { collectAttachmentBuffers, type AttachmentBytesResolver } from './proposalAttachmentCollection';
@@ -49,7 +50,7 @@ const PDF_HEIGHT_MM = 297;
 
 /** File name of a proposal's PDF, the same for the document view and the assistant. */
 export const proposalPdfFileName = (clientName: string | undefined): string =>
-  `Propuesta_SolarSim_${(clientName || 'Cliente').replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`;
+  safeFileName(`Propuesta SolarSim - ${safeFileBase(clientName ?? '') || 'Cliente'}`, 'pdf');
 
 function createSandbox(): HTMLDivElement {
   // Sandbox contenedor aislado fuera del flujo de scroll e invisible al usuario
