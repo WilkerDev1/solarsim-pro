@@ -145,7 +145,7 @@ try {
 
   // ── 3. Turnos siguientes: la referencia en el historial tampoco invita a anexar ────────────────────────────────────────
   assertDataOnlyMarker(markersOf(session.history())[0], fileId, 'historial');
-  assert.match(markersOf(session.history())[0], /Ya se envió en un turno anterior/);
+  assert.match(markersOf(session.history())[0], /Ya no va en línea \(turno anterior\): reléelo con read_chat_file y su id/, 'el marcador del historial dice cómo releerlo, no cómo anexarlo');
   llm.push({ text: 'Usé los doce consumos de la factura.' });
   await session.send('¿Qué consumo usaste?');
   llm.assertDone();
@@ -188,7 +188,7 @@ try {
     bigLlm.push({ text: 'Recibido.' });
     await bigSession.send('Mira esta factura');
     assert.ok(!req(bigLlm.calls[0]).contents.at(-1)!.parts.some((p) => p.type === 'inlineData'), 'no va en línea');
-    assert.match(sentMarker(bigLlm, 0), /No va en línea/);
+    assert.match(sentMarker(bigLlm, 0), /No cupo en línea y no lo ves: léelo con read_chat_file y su id/);
     assertDataOnlyMarker(sentMarker(bigLlm, 0), bigId, 'turno actual, sin línea');
     assertDataOnlyMarker(markersOf(bigSession.history())[0], bigId, 'historial, sin línea');
     bigLlm.assertDone();

@@ -12,7 +12,7 @@ export type ToolFamily = 'files' | 'search' | 'tool';
 export type StepState = 'running' | 'done' | 'error' | 'recovered' | 'pending' | 'interrupted';
 
 /** Herramientas que leen un archivo adjunto en el chat (su `fileId` es un archivo real de la conversación). */
-export const FILE_TOOLS: ReadonlySet<string> = new Set(['scan_document', 'extract_invoice', 'attach_file_to_proposal']);
+export const FILE_TOOLS: ReadonlySet<string> = new Set(['scan_document', 'extract_invoice', 'read_chat_file', 'attach_file_to_proposal']);
 /** Herramientas de consulta (catálogo, ofertas, propuestas, clientes y tarifas). */
 export const SEARCH_TOOLS: ReadonlySet<string> = new Set([
   'search_equipment', 'get_equipment', 'search_projects', 'get_project', 'search_clients', 'list_supplier_offers', 'get_price_history', 'audit_catalog', 'get_tariffs',
@@ -22,6 +22,7 @@ export const SEARCH_TOOLS: ReadonlySet<string> = new Set([
 const STEP_PHRASES: Readonly<Record<string, readonly [string, string]>> = {
   scan_document: ['Leyendo PDF…', 'Documento leído'],
   extract_invoice: ['Leyendo factura…', 'Factura leída'],
+  read_chat_file: ['Leyendo el archivo…', 'Archivo leído'],
   attach_file_to_proposal: ['Anexando documento…', 'Documento anexado'],
   get_proposal_deliverables: ['Generando PDF…', 'Propuesta lista'],
   publish_proposal_link: ['Preparando el enlace…', 'Enlace preparado'],

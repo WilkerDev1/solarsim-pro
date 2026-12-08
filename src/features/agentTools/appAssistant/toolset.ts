@@ -30,6 +30,7 @@ import type { AgentToolScope } from '../permissionProfile';
 import { appAssistantToolDefinitions } from './definitions';
 import { DELIVERABLES_HANDLERS } from './deliverables';
 import { SCAN_HANDLERS } from './scanner';
+import { readChatFile } from './chatFileReader';
 import { getTariffs } from './tariffs';
 
 /** En el asistente de la app, anexar un archivo del chat siempre exige confirmación (privacidad del entregable PDF). */
@@ -49,11 +50,12 @@ const attachProposalFile: NativeHandler = async (args, ctx) => {
   };
 };
 
-/** Las herramientas propias: edición y navegación (`handlers.ts`), entregables (`deliverables.ts`), escáner (`scanner.ts`) y anexos protegidos. */
+/** Las herramientas propias: edición y navegación (`handlers.ts`), entregables (`deliverables.ts`), escáner (`scanner.ts`), lectura de archivos del chat, tarifas filtradas y anexos protegidos. */
 const OWN_HANDLERS: Record<string, NativeHandler> = {
   ...APP_ASSISTANT_HANDLERS,
   ...DELIVERABLES_HANDLERS,
   ...SCAN_HANDLERS,
+  read_chat_file: readChatFile,
   get_tariffs: getTariffs,
   attach_file_to_proposal: attachProposalFile,
 };

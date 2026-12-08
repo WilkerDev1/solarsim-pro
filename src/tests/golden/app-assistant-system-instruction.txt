@@ -8,6 +8,7 @@ Consultar (no cambian nada):
 - open_proposal (Abrir propuesta): Abre una propuesta en la aplicación (simulador, resumen o documento).
 - navigate_app_view (Ir a una vista): Lleva la app a una vista de la lista (nunca URL ni rutas), sin cerrar el chat ni cambiar la propuesta activa.
 - get_proposal_deliverables (PDF y enlace de la propuesta): Genera el PDF fusionado real (documento + anexos; se descarga desde su tarjeta, aquí solo sus datos y los anexos que faltan) y consulta el enlace real del visor.
+- read_chat_file (Leer archivo del chat): Lee un archivo del chat de cualquier turno, aunque ya no vaya en línea, y devuelve su texto.
 - scan_document (Escanear ficha o lista de precios): Lee una ficha técnica o una lista de precios adjunta y devuelve un borrador (scanId) con filas: evidencia (página, cita), coincidencia con el catálogo y acción sugerida.
 - search_projects (Buscar propuestas): Busca propuestas del espacio actual por nombre, código o provincia.
 - search_equipment (Buscar equipos): Busca catálogo por marca/modelo.
