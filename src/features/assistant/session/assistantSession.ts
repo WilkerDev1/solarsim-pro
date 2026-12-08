@@ -34,7 +34,7 @@ import type { LlmClient, LlmContent, LlmPart, LlmRequest, LlmToolDeclaration } f
 import { listAssistantToolset, executeAssistantToolset, type AssistantToolResponse } from '../../agentTools/appAssistant/toolset';
 import { appAssistantToolDefinitions } from '../../agentTools/appAssistant/definitions';
 import { buildSystemInstruction } from '../../agentTools/appAssistant/instructions';
-import { setAssistantToolPorts, type NavigationEffect, type ProposalView } from '../../agentTools/appAssistant/ports';
+import { setAssistantToolPorts } from '../../agentTools/appAssistant/ports';
 import { catalogAlternativeNotice, undoAssistantActivity, type CatalogAlternative } from '../../agentTools/appAssistant/handlers';
 import {
   initialTurnState, reduceTurnEvent, toolResponseEvents, turnSummary, type AssistantTurnEvent, type TurnState,
@@ -50,6 +50,7 @@ import { toolCardFromResponse, type AssistantToolCard } from '../../assistantFee
 import { scanChatFileWithLlm } from '../../agentTools/appAssistant/scanner';
 import { dockHighlightStore } from '../../../store/dockHighlightStore';
 import { extractInvoiceWithLlm } from './invoiceExtraction';
+import { applyNavigationEffect, navigateToProposal, openProposalView } from './navigation';
 import { createdProposalCard, createdProposalView, refreshCreatedProposalCard, turnUndoTargets, type CreatedProposalCardView } from '../panelState';
 import { engineResults, proposalStateSummary } from '../../../domain/proposalSnapshot';
 import { energyCalculationMode } from '../../../../shared/applicationFeatures';
@@ -281,54 +282,6 @@ const HELD_NOTE = 'La app NO aplicó estos cambios pendientes con este mensaje: 
 export function liveAppContext(): Record<string, unknown> {
   const s = store();
   return (JSON.parse(assistantTurnContext(assistantProjectId(s.activeView, s.activeProjectId), s.activeView)) as { appContext: Record<string, unknown> }).appContext;
-}
-
-/**
- * Shell móvil: una navegación pedida al asistente enseña la vista (`mobileSurface` → `view`); «Chat» vuelve a la
- * conversación, que nunca se pierde. En escritorio la superficie no se usa. Ajustes es un modal: no cambia de superficie.
- */
-function showNavigatedView(): void {
-  if (store().mobileSurface !== 'view') store().setMobileSurface('view');
-}
-
-/** Abre la propuesta en la vista pedida sin tocar la superficie móvil (la creación la abre en segundo plano). */
-function openProposalView({ proposalId, view }: { proposalId: string; view: ProposalView }): void {
-  const s = store();
-  s.setActiveProject(proposalId, view === 'simulator' ? 'simulator' : 'project-hub');
-  if (view === 'pdf-preview') s.setActiveView('pdf-preview');
-}
-
-/** Abre una propuesta en la vista pedida (puerto `openProposal`): la navegación es la de la lista de propuestas. */
-export function navigateToProposal(input: { proposalId: string; view: ProposalView }): void {
-  openProposalView(input);
-  showNavigatedView();
-}
-
-/**
- * Aplica una navegación ya validada (`resolveNavigation`, puerto `navigate`). Solo cambia la vista: la conversación vive en
- * esta sesión (fuera de React) y la propuesta activa se conserva salvo que el efecto traiga otra. Una vista de propuesta
- * sobre la ya activa no la reactiva (su diario de deshacer sigue igual), también al entrar o salir del documento.
- */
-export function applyNavigationEffect(effect: NavigationEffect): void {
-  applyNavigation(effect);
-  if (effect.view !== 'settings') showNavigatedView();
-}
-
-function applyNavigation(effect: NavigationEffect): void {
-  const s = store();
-  const leaveTrash = () => { if (store().isTrashActive) store().setIsTrashActive(false); };
-  switch (effect.view) {
-    case 'simulator': case 'project-hub': case 'pdf-preview':
-      leaveTrash();
-      if (effect.proposalId && effect.proposalId !== s.activeProjectId) s.setActiveProject(effect.proposalId, effect.view === 'pdf-preview' ? 'project-hub' : effect.view);
-      if (store().activeView !== effect.view) store().setActiveView(effect.view);
-      return;
-    case 'trash': s.setActiveView('dashboard'); s.setIsTrashActive(true); return;
-    case 'settings': s.openSettingsModal(effect.settingsTab ?? s.settingsActiveTab); return;
-    case 'quotation-editor': leaveTrash(); s.openQuotation(effect.quotationId!); return;
-    case 'quotation-library': leaveTrash(); s.openQuotationLibrary(); return;
-    default: leaveTrash(); s.setActiveView(effect.view);
-  }
 }
 
 /**
