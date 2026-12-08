@@ -10,6 +10,7 @@ import { assistantOwner } from '../features/assistant/tools';
 import { executeAssistantToolset, listAssistantToolset } from '../features/agentTools/appAssistant/toolset';
 import { editableFieldPaths, editablePathsDigest, proposalStateSummary } from '../domain/proposalSnapshot';
 import { PROJECT_FIELDS, fieldCurrency, fieldUnit } from '../domain/projectFields';
+import { averageBlockEnergyRateDOP } from '../../shared/tariffRules';
 import type { AttachedPDFDocument, ProjectSimulation } from '../types';
 import { offerCatalog, resetEvalStore } from './support/assistantHarness';
 
@@ -86,7 +87,38 @@ seed();
 const r = await edit([{ op: 'apply_official_tariff' }]);
 assert.equal(r.status, 'applied', why(r));
 assert.equal(r.proposal?.energyPrice.source, 'distributor_tariff');
-assert.equal(r.proposal?.energyPrice.dopPerKWh, Math.round(current().rates.energyCostPerKWh * 61.1 * 100) / 100);
+// En RD$, el precio oficial de la fila guardada (13,43), no el US$ redondeado por la tasa (13,44).
+const stored = current().rates.billingTariff!;
+const monthly = current().monthlyConsumption.reduce((sum, v) => sum + v, 0) / 12;
+assert.equal(r.proposal?.energyPrice.dopPerKWh, Math.round(averageBlockEnergyRateDOP(stored.energyBlocks, monthly, stored.tariffCode)! * 100) / 100);
+
+// ── QA con modelo real (PR #318) ─────────────────────────────────────────────────────────────────────────────────────────────
+// Q4. Una propuesta sin baterías no las lista como equipo: el modelo veía «14 baterías» junto a hasBattery false y avisaba al
+// usuario de una contradicción que no existe (la fila guardada es solo la que se usaría al incluirlas).
+{
+  const stored = seed((p) => { p.specs.hasBattery = false; p.specs.batteries = [{ id: 'b1', brandModel: 'WeCo 16K3', capacityKWh: 16, count: 14, unitPriceUSD: 3000, dodPct: 90, efficiencyPct: 95 }] as never; });
+  assert.deepEqual([proposalStateSummary(stored).hasBattery, proposalStateSummary(stored).equipment.batteries], [false, []], 'sin baterías incluidas, ninguna en el resumen');
+  const included = proposalStateSummary({ ...stored, specs: { ...stored.specs, hasBattery: true } });
+  assert.deepEqual(included.equipment.batteries.map((g) => [g.brandModel, g.count]), [['WeCo 16K3', 14]], 'incluidas, se listan como siempre');
+}
+// Q6. Con la tarifa de la distribuidora, el precio en RD$ es el OFICIAL de la fila guardada, no el US$ guardado por la tasa de
+// hoy: al cambiar la tasa, RD$ 13,59 aparecía como 13,87 y el modelo lo citaba como tarifa oficial.
+{
+  const billingTariff = { distributor: 'EDESUR', tariffCode: 'BTS2', energyBlocks: [{ fromKWh: 0, toKWh: null, rateDOP: 13.59 }], fixedChargeDOP: 0 };
+  const official = seed((p) => {
+    p.rates = { ...p.rates, distributor: 'EDESUR', tariffCode: 'BTS2', energyCostPerKWh: 0.2265, energyRateSource: 'reference', billingTariff } as never;
+    p.specs.dopExchangeRate = 61.25;
+  });
+  assert.equal(Math.round(0.2265 * 61.25 * 100) / 100, 13.87, 'el caso: la cuenta con la tasa nueva da otra cifra');
+  assert.deepEqual(proposalStateSummary(official).energyPrice, { usdPerKWh: 0.2265, dopPerKWh: 13.59, source: 'distributor_tariff' });
+  // Por tramos: el precio medio oficial para el consumo de la propuesta.
+  const blocks = { ...billingTariff, tariffCode: 'BTS1', energyBlocks: [{ fromKWh: 0, toKWh: 200, rateDOP: 6 }, { fromKWh: 201, toKWh: 700, rateDOP: 10 }, { fromKWh: 701, toKWh: null, rateDOP: 14 }] };
+  const byBlocks = proposalStateSummary({ ...official, monthlyConsumption: Array(12).fill(400), rates: { ...official.rates, tariffCode: 'BTS1', billingTariff: blocks } as never });
+  assert.equal(byBlocks.energyPrice.dopPerKWh, 8, '(200 × 6 + 200 × 10) / 400');
+  // Sin la fila guardada, o con un precio que no es el de la tarifa, se queda la conversión con la tasa de la propuesta.
+  assert.equal(proposalStateSummary({ ...official, rates: { ...official.rates, billingTariff: undefined } }).energyPrice.dopPerKWh, 13.87);
+  assert.equal(proposalStateSummary({ ...official, rates: { ...official.rates, energyRateSource: 'manual' } }).energyPrice.dopPerKWh, 13.87);
+}
 
 // ── Unidades por ruta, desde el registro de campos ───────────────────────────────────────────────────────────────────────────
 assert.deepEqual(

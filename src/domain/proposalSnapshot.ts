@@ -14,7 +14,8 @@ import { resolveAssumptions } from '../../shared/assumptions';
 import { appliesItemMargin, isItemItbisExonerated } from '../../shared/financialRules';
 import { resolveGridConnection } from '../../shared/gridConnection';
 import { resolveNetMeteringRegime } from '../../shared/netMetering';
-import { tariffChargeKind } from '../../shared/tariffRules';
+import { averageBlockEnergyRateDOP, tariffChargeKind } from '../../shared/tariffRules';
+import { proposalBillingTariff } from '../../shared/tariffBilling';
 import { proposalCompleteness, type IncompleteReason, type ProposalCompleteness } from './proposalCompleteness';
 import { projectEditMetrics, type ProjectEditMetrics } from './projectEditTransaction';
 import { PROJECT_FIELDS, type ProjectFieldDefinition } from './projectFields';
@@ -63,7 +64,9 @@ export interface ProposalStateSummary {
   /**
    * Precio del kWh con que se valora el ahorro: el guardado en US$, su equivalente en RD$ con la tasa de la propuesta y de dónde
    * salió (`distributor_tariff`: la tarifa de referencia de la distribuidora; `invoice`: una factura; `manual`: escrito a mano).
-   * Sin `source`, la propuesta no lo guarda (anteriores al indicador).
+   * Sin `source`, la propuesta no lo guarda (anteriores al indicador). Con `distributor_tariff` y la fila de la tarifa guardada
+   * (`rates.billingTariff`), `dopPerKWh` es el precio OFICIAL en RD$ de esa fila para el consumo medio de la propuesta, no el
+   * US$ por la tasa de hoy: al mover la tasa, una tarifa de RD$ 13,59 no pasa a «13,87».
    */
   energyPrice: { usdPerKWh: number; dopPerKWh: number; source?: 'distributor_tariff' | 'invoice' | 'manual' };
   gridConnection: string;
@@ -72,6 +75,7 @@ export interface ProposalStateSummary {
   /** `targetCoveragePct`: lo que se pide al dimensionar. `realCoveragePct`: lo que cubre de verdad (motor); `null` si está incompleta. */
   coverage: { targetCoveragePct: number; realCoveragePct: number | null; panelsSetByHand: boolean };
   hasBattery: boolean;
+  /** `batteries`: solo si la propuesta las incluye (`hasBattery`); la fila guardada de una propuesta sin baterías no es equipo suyo. */
   equipment: { panels: EquipmentGroupSummary[]; inverters: EquipmentGroupSummary[]; batteries: EquipmentGroupSummary[] };
   /**
    * `dopExchangeRate`: la tasa RD$/US$ efectiva, para contestar en pesos y pasar a dólares un monto dictado en pesos.
@@ -116,6 +120,9 @@ export function proposalStateSummary(project: ProjectSimulation, options: { open
   const chargeKind = tariffChargeKind(project.rates?.distributor, project.rates?.tariffCode);
   const usdPerKWh = Number.isFinite(project.rates?.energyCostPerKWh) ? project.rates.energyCostPerKWh : 0;
   const rateSource = RATE_SOURCES[project.rates?.energyRateSource as keyof typeof RATE_SOURCES];
+  // El precio oficial en RD$ de la tarifa de referencia: el de su fila guardada, al consumo medio de la propuesta.
+  const referenceTariff = rateSource === 'distributor_tariff' ? proposalBillingTariff(project.rates) : undefined;
+  const officialDOP = referenceTariff ? averageBlockEnergyRateDOP(referenceTariff.energyBlocks, annualKWh / 12, referenceTariff.tariffCode) : undefined;
   const capacityKWp = (specs.panels ?? []).reduce((sum, group) => sum + (group.powerW || 0) * (group.count || 0), 0) / 1000;
   const manual = (project.customization?.attachedPdfs ?? []).filter((attachment) => attachment.origin !== 'catalog');
   return {
@@ -128,7 +135,7 @@ export function proposalStateSummary(project: ProjectSimulation, options: { open
     distributor: project.rates?.distributor,
     tariffCode: project.rates?.tariffCode,
     ...(chargeKind === 'unknown' ? {} : chargeKind === 'demand' ? { tariffBillsDemand: true, demandInSavings: false as const } : { tariffBillsDemand: false }),
-    energyPrice: { usdPerKWh: round(usdPerKWh, 4), dopPerKWh: round(usdPerKWh * assumptions.dopExchangeRate, 2), ...(rateSource ? { source: rateSource } : {}) },
+    energyPrice: { usdPerKWh: round(usdPerKWh, 4), dopPerKWh: round(officialDOP ?? usdPerKWh * assumptions.dopExchangeRate, 2), ...(rateSource ? { source: rateSource } : {}) },
     gridConnection: resolveGridConnection(project.rates ?? {}),
     netMeteringRegime: resolveNetMeteringRegime(project.rates?.netMeteringRegime),
     consumption: { annualKWh, estimated: isConsumptionEstimated(project) },
@@ -140,7 +147,7 @@ export function proposalStateSummary(project: ProjectSimulation, options: { open
     equipment: {
       panels: groups(specs.panels as never, 'powerW'),
       inverters: groups(specs.inverters as never, 'powerKW'),
-      batteries: groups(specs.batteries as never, 'capacityKWh'),
+      batteries: specs.hasBattery ? groups(specs.batteries as never, 'capacityKWh') : [],
     },
     pricing: {
       mode: specs.pricingMode ?? 'cost_matrix',
