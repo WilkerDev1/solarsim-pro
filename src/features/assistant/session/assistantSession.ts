@@ -908,7 +908,8 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
       const title = store().pendingAgentActions.find((a) => a.id === actionId)?.title;
       const mine = state.messages.some((m) => m.role === 'assistant' && m.turn.pendingConfirmations.some((p) => p.actionId === actionId));
       // Falló después, en la red: va al acumulador vigente (el turno siguiente pudo llevarse ya el anterior).
-      const result = confirmAction(actionId, (error) => { if (title && mine) noteButtonFailure(byButton, title, error); });
+      const at = generation; // tras «Nueva conversación» o un cambio de cuenta, el fallo ya no es de esta conversación
+      const result = confirmAction(actionId, (error) => { if (title && mine && at === generation) noteButtonFailure(byButton, title, error); });
       if (title && mine) noteButtonConfirm(byButton, title, result, !!store().pendingAgentActions.find((a) => a.id === actionId)?.running);
       return result;
     },
