@@ -42,7 +42,8 @@ import {
 import type { AssumptionReferences } from '../../agentTools/appAssistant/assumptions';
 import { assistantOwner } from '../tools';
 import { assistantProjectId } from '../assistantScope';
-import { CHAT_FILE_LIMITS, forgetChatFiles, missingChatFileMessage, registerChatFile, resolveChatFile, toBase64, type ChatFile } from '../chatFiles';
+import { CHAT_FILE_LIMITS, detectChatFileType, forgetChatFiles, missingChatFileMessage, modelContent, registerChatFile, releaseOldChatFiles, resolveChatFile, toBase64, type ChatFile } from '../chatFiles';
+import { reduceImageForModel, type ImageReducer } from '../imageForModel';
 import { closedTurnProblems, runAgentLoop, type LoopError, type LoopLimits, type LoopOutcome } from './agentLoop';
 import { changeCardInputFromResponse, type ChangeCardInput } from '../../assistantFeedback/changeCardModel';
 import { toolCardFromResponse, type AssistantToolCard } from '../../assistantFeedback/toolCards';
@@ -161,6 +162,8 @@ export interface AssistantSessionDeps {
   newTurnId?(): string;
   limits?: Partial<LoopLimits>;
   sleep?(ms: number): Promise<void>;
+  /** Copia reducida de una imagen para el modelo (por defecto `reduceImageForModel`; sin lienzo no hay copia). */
+  reduceImage?: ImageReducer;
 }
 
 export interface AssistantSession {
@@ -217,7 +220,7 @@ export interface AssistantSession {
 
 /** Turnos cerrados que se conservan para el modelo (los más antiguos salen enteros: nunca se parte un par llamada/respuesta). */
 export const MAX_HISTORY_TURNS = 12;
-/** Bytes de adjuntos que viajan en línea con el mensaje; por encima, solo la referencia (el modelo usa extract_invoice). */
+/** Bytes de adjuntos que viajan en línea con el mensaje (las imágenes, ya reducidas); por encima, solo la referencia (el modelo usa extract_invoice). */
 export const INLINE_ATTACHMENT_BUDGET = 6 * 1024 * 1024;
 export const DISABLED_NOTICE = 'Detenido: el asistente se desactivó en Ajustes.';
 /** Claude no recibe audio: sin Gemini no hay con qué transcribir, y la nota nunca se le envía. */
@@ -400,6 +403,7 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
     activeTurn = undefined;
     forgetChatFiles([...sessionFiles]);
     sessionFiles.clear();
+    turnFiles = [];
     history = [];
     set({ messages: [], busy: false, draft: '', files: [], loadingFiles: 0, composerError: '', queued: null, unseen: false, transcribing: false, voiceDraft: false });
   };
@@ -440,12 +444,16 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
     return { settings: s.defaultSimulationSettings, ...(project ? { project } : {}) };
   };
 
-  /** Adjuntos que se descartan porque no caben: se olvidan (no quedan registrados hasta «Nueva conversación»). */
+  /** Adjuntos que se quitan antes de enviarlos: se olvidan (no quedan registrados hasta «Nueva conversación»). */
   const forgetFiles = (list: readonly ChatFile[]) => {
     if (!list.length) return;
     forgetChatFiles(list.map((f) => f.id));
     for (const f of list) sessionFiles.delete(f.id);
   };
+  /** Archivos del turno en curso: sus herramientas aún pueden leerlos. */
+  let turnFiles: readonly ChatFile[] = [];
+  /** Aplica el tope de memoria sin soltar nada que esté por enviarse o en uso. */
+  const releaseOldFiles = () => releaseOldChatFiles(new Set([...state.files, ...(state.queued?.files ?? []), ...turnFiles].map((f) => f.id)));
   const maxFilesText = `Máximo ${CHAT_FILE_LIMITS.maxFiles} archivos por mensaje`;
   const tooManyFiles = (kept: number, total: number) => `${maxFilesText}: quedan ${kept} de ${total}.`;
 
@@ -503,6 +511,7 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
 
     const abort = new AbortController();
     controller = abort;
+    turnFiles = files;
     set({ messages: [...state.messages, userMessage, assistant], busy: true, ...(fromQueue ? {} : { draft: '', files: [], composerError: '', voiceDraft: false }) });
     // Lo que el turno aplicó o dejó incompleto, para el resumen (`missing`) y para decidir si se ofrece reintentar.
     const incomplete = new Map<string, string[]>();
@@ -522,9 +531,11 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
       const systemInstruction = buildSystemInstruction('app-assistant', { tools });
       let inlineBudget = INLINE_ATTACHMENT_BUDGET;
       const fileParts = files.flatMap((f): LlmPart[] => {
-        const inline = f.size <= inlineBudget;
-        if (inline) inlineBudget -= f.size;
-        return [{ type: 'text', text: fileMarker(f, inline) }, ...(inline ? [{ type: 'inlineData' as const, mimeType: f.mimeType, data: toBase64(f.bytes) }] : [])];
+        // Una imagen viaja en su copia reducida; anexar y las subllamadas usan el original.
+        const sent = modelContent(f);
+        const inline = sent.bytes.byteLength <= inlineBudget;
+        if (inline) inlineBudget -= sent.bytes.byteLength;
+        return [{ type: 'text', text: fileMarker(f, inline) }, ...(inline ? [{ type: 'inlineData' as const, mimeType: sent.mimeType, data: toBase64(sent.bytes) }] : [])];
       });
       const user: LlmContent = {
         role: 'user',
@@ -696,6 +707,10 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
     } finally {
       if (controller === abort) controller = undefined;
       if (activeTurn === turnRef) activeTurn = undefined;
+      if (turnFiles === files) {
+        turnFiles = [];
+        releaseOldFiles();
+      }
       // Con un mensaje en cola el turno siguiente arranca enseguida: `busy` no baja (nadie puede colar otro envío en medio).
       if (!stale()) set({ busy: !!state.queued && !abort.signal.aborted, ...(state.panelOpen ? {} : { unseen: true }) });
     }
@@ -866,12 +881,18 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
       set({ loadingFiles: state.loadingFiles + batch.length });
       for (const file of batch) {
         try {
-          const registered = registerChatFile(file.name, await file.arrayBuffer());
-          if (myGeneration !== generation) { forgetChatFiles([registered.id]); continue; }
+          const bytes = await file.arrayBuffer();
+          const mimeType = detectChatFileType(bytes);
+          // Si la reducción falla, el modelo recibe el original.
+          const copy = mimeType?.startsWith('image/') && bytes.byteLength <= CHAT_FILE_LIMITS.maxBytes
+            ? await (deps.reduceImage ?? reduceImageForModel)({ bytes, mimeType }).catch(() => undefined) : undefined;
+          if (myGeneration !== generation) continue;
+          const registered = registerChatFile(file.name, bytes, copy);
           sessionFiles.add(registered.id);
           // Si mientras se leía volvió la cola al compositor (Stop), se queda igual y se pide quitar los que sobran.
           const files = [...state.files, registered];
           set({ files, ...(files.length > CHAT_FILE_LIMITS.maxFiles ? { composerError: removeExtraFiles(files.length) } : {}) });
+          releaseOldFiles();
         } catch (e) {
           set({ composerError: e instanceof Error ? e.message : 'No se pudo adjuntar el archivo.' });
         } finally {
@@ -881,6 +902,7 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
     },
     removeFile(id) {
       const files = state.files.filter((f) => f.id !== id);
+      forgetFiles(state.files.filter((f) => f.id === id));
       // El aviso de «quita N» sigue a los que quedan: cuenta los que aún sobran y se va cuando ya caben.
       const asked = state.composerError === removeExtraFiles(state.files.length);
       set({ files, ...(asked ? { composerError: files.length > CHAT_FILE_LIMITS.maxFiles ? removeExtraFiles(files.length) : '' } : {}) });

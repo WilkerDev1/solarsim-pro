@@ -32,7 +32,7 @@ import { AssistantHome, AssistantHomePrompts } from './AssistantHome';
 import { AgentLiveStatus, TurnTrace } from './AgentStates';
 import { turnActivity, turnStepsOf } from '../agentActivity';
 import { assistantToolLabel } from '../session/assistantSession';
-import { resolveChatFile } from '../chatFiles';
+import { chatFileName } from '../chatFiles';
 
 // Panel del asistente único (F4 → F5b): pinta la sesión (`session/assistantSession.ts`), que vive fuera de React. Se monta una
 // vez por espacio de trabajo/sesión (`assistantPanelKey`) y está en todas las vistas de trabajo. En el simulador, el resumen
@@ -75,7 +75,7 @@ function downloadText(fileName: string, text: string) {
 }
 
 /** Opciones de `agentActivity` con los datos reales de la sesión: títulos de herramientas y nombres de archivos del chat. */
-const activityOptions = (turnFiles: readonly string[]) => ({ label: assistantToolLabel, resolveFileName: (ref: string) => resolveChatFile(ref)?.name, turnFiles });
+const activityOptions = (turnFiles: readonly string[]) => ({ label: assistantToolLabel, resolveFileName: chatFileName, turnFiles });
 
 const useSession = (session: AssistantSession) => useSyncExternalStore(session.subscribe, session.getState, session.getState);
 
