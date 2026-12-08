@@ -7,6 +7,7 @@ import { Phone, MapPin, Globe, Instagram, MapPinned } from 'lucide-react';
 import { documentLogo } from '../../../utils/documentLogo';
 import { PDF_COVER_HERO_BASE64 } from '../../../assets/pdfGraphicAssets';
 import { DEFAULT_DOCUMENT_CUSTOMIZATION } from '../../../constants/defaultDocumentCustomization';
+import { CompanyLogoImage } from '../CompanyLogoImage';
 import { EditableText } from '../editor/EditableText';
 import { EnsureDocumentEditor } from '../editor/DocumentEditorContext';
 
@@ -24,7 +25,6 @@ export const PDFCoverPage: React.FC<PDFCoverPageProps> = ({
   currentDateStr,
 }) => {
   const cust = project.customization || {};
-  const companyName = cust.companyName ?? DEFAULT_DOCUMENT_CUSTOMIZATION.companyName ?? 'electsun';
   const companySlogan = cust.companySlogan ?? DEFAULT_DOCUMENT_CUSTOMIZATION.companySlogan ?? 'El sol a tu favor';
   const rawPhone = cust.companyPhone ?? DEFAULT_DOCUMENT_CUSTOMIZATION.companyPhone ?? '+1 (809) 378-6590';
   const companyPhone = (rawPhone.includes('555-0199') || rawPhone.includes('5550199')) ? '+1 (809) 378-6590' : rawPhone;
@@ -51,9 +51,8 @@ export const PDFCoverPage: React.FC<PDFCoverPageProps> = ({
       <div className="absolute top-0 right-0 w-full flex justify-end p-6 pr-8 z-30 pointer-events-none">
         <div className="flex items-center gap-3 pointer-events-auto">
           {hasLogoImage ? (
-            <img
+            <CompanyLogoImage
               src={coverLogoSrc}
-              alt={companyName}
               className="h-20 max-h-[85px] w-auto object-contain drop-shadow-[0_4px_16px_rgba(0,0,0,0.4)]"
             />
           ) : (

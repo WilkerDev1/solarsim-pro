@@ -1,5 +1,5 @@
 import { cleanClientName } from '../../shared/proposalPresentation';
-import { createDocumentTextContext, resolveDocumentText, RETIRED_COMPANY_NAMES, type DocumentTextContext } from '../../shared/documentTexts';
+import { createDocumentTextContext, issuerDisplayName, resolveDocumentText, RETIRED_COMPANY_NAMES, type DocumentTextContext } from '../../shared/documentTexts';
 import { DEFAULT_LOCAL_COMPANY } from '../types/companyProfile';
 import type { CompanyProfile, FinancialSummaryResult, ProjectSimulation } from '../types';
 import type { EnergyCalculationMode } from '../../shared/applicationFeatures';
@@ -19,7 +19,7 @@ type SummaryFields = Pick<FinancialSummaryResult, 'annualConsumptionKWh' | 'annu
  */
 export function documentCompany(companies: readonly CompanyProfile[], project: Pick<ProjectSimulation, 'companyProfileId'>): CompanyProfile | undefined {
   const own = companies.find((company) => company.id === project.companyProfileId);
-  const unconfigured = own?.id === DEFAULT_LOCAL_COMPANY.id && [DEFAULT_LOCAL_COMPANY.name, ...RETIRED_COMPANY_NAMES].includes(own.name);
+  const unconfigured = own?.id === DEFAULT_LOCAL_COMPANY.id && (RETIRED_COMPANY_NAMES.includes(own.name) || issuerDisplayName(own) === DEFAULT_LOCAL_COMPANY.name);
   return own && !unconfigured ? own : companies.find((company) => company.organizationId) ?? own;
 }
 
@@ -61,7 +61,8 @@ export function buildDocumentTextContext(
     clientProvince: client.province || client.location || '',
     company: company
       ? {
-          name: company.name,
+          name: issuerDisplayName(company),
+          legalName: company.name,
           slogan: company.slogan,
           footer: company.address,
           phone: company.phone,
@@ -101,8 +102,8 @@ export function buildDocumentTextContext(
     batteriesSummaryText,
     batteryModelText: batteryUnit.more ? batteriesSummaryText : batteryModel,
   });
-  // El mismo nombre que se imprime como `company.name`: un nombre de fábrica guardado sigue al membrete.
-  return { ...ctx, companyName: resolveDocumentText('company.name', project, ctx).text || company?.name || 'electsun' };
+  // El mismo nombre que se imprime como `company.name`: una copia de fábrica o de la razón social sigue al membrete.
+  return { ...ctx, companyName: resolveDocumentText('company.name', project, ctx).text || ctx.company?.name || 'electsun' };
 }
 
 /** Contexto para un proyecto del store (resumen financiero con el modo de cálculo efectivo). */

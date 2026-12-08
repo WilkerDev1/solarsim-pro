@@ -1,4 +1,5 @@
 import { DEFAULT_DOCUMENT_CUSTOMIZATION } from "../constants/defaultDocumentCustomization";
+import { issuerDisplayName } from "../../shared/documentTexts";
 import type { CompanyProfile, DocumentCustomization } from "../types";
 /** Copy issuer data at creation; later profile edits never rewrite an existing proposal. */
 export function companyDocumentSnapshot(
@@ -6,7 +7,7 @@ export function companyDocumentSnapshot(
   template?: DocumentCustomization,
 ): Partial<DocumentCustomization> {
   return {
-    companyName: company.name,
+    companyName: issuerDisplayName(company),
     companyPhone: company.phone,
     companyEmail: company.email,
     companyRnc: company.rncOrId,

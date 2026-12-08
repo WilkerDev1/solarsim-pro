@@ -116,9 +116,9 @@ try {
     assert.equal(service.getLastSharedInfo(project.id)?.shareUrl, canonical.shareUrl);
   }
 
-  // El visor recibe el nombre vigente del membrete, no el de fábrica que copió la propuesta; uno propio se respeta.
-  useSimulationStore.setState({ companies: [{ ...DEFAULT_LOCAL_COMPANY, id: 'org-company:org-a', organizationId: 'org-a', name: 'Electsun' }] });
-  for (const [stored, expected] of [['Electsun Dominicana S.R.L.', 'Electsun'], [undefined, 'Electsun'], ['Empresa Propia', 'Empresa Propia']] as const) {
+  // El visor recibe el nombre comercial vigente del membrete, no el de fábrica ni la razón social que copió la propuesta; uno propio se respeta.
+  useSimulationStore.setState({ companies: [{ ...DEFAULT_LOCAL_COMPANY, id: 'org-company:org-a', organizationId: 'org-a', name: 'Electsun Caribe SRL', commercialName: 'Electsun' }] });
+  for (const [stored, expected] of [['Electsun Dominicana S.R.L.', 'Electsun'], ['Electsun Caribe SRL', 'Electsun'], [undefined, 'Electsun'], ['Empresa Propia', 'Empresa Propia']] as const) {
     let sent: any;
     globalThis.fetch = async (_url, init) => { sent = JSON.parse(String(init?.body)); return Response.json({ success: true, id: 'issuer-name', shareUrl: 'https://share.example.invalid/p/issuer-name' }); };
     const issued = { ...project, customization: { ...project.customization, companyName: stored } };

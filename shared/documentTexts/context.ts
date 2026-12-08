@@ -18,8 +18,11 @@ export interface DocumentTextContext {
   /** Provincia o localidad (puede ser vacía). */
   clientProvince: string;
   companyName: string;
-  /** Datos de la empresa emisora (perfil), usados como valor por defecto de los textos `company.*`. */
-  company?: Partial<Record<'name' | 'slogan' | 'footer' | 'phone' | 'email' | 'rnc' | 'website' | 'instagram', string>>;
+  /**
+   * Datos de la empresa emisora (perfil), usados como valor por defecto de los textos `company.*`. `name` es el nombre
+   * a mostrar (`issuerDisplayName`); `legalName`, la razón social.
+   */
+  company?: Partial<Record<'name' | 'legalName' | 'slogan' | 'footer' | 'phone' | 'email' | 'rnc' | 'website' | 'instagram', string>>;
   currentDateStr: string;
   quoteValidityDays: number;
 

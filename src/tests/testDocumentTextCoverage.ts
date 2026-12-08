@@ -61,7 +61,7 @@ for (const page of pages) {
 const CONDITIONAL = new Set([
   'energy.table.savedBilled', 'energy.legend.selfConsumption', 'energy.table.selfConsumption', // solo con la vista de autoconsumo
   'company.slogan', // se imprime con el logo ausente (cabecera y portada de texto)
-  'company.email', 'company.rnc', 'quotation.issuerRncLabel', 'client.email', // filas opcionales: se imprimen si tienen valor
+  'company.email', 'company.rnc', 'quotation.issuerLegalName', 'quotation.issuerRncLabel', 'client.email', // filas opcionales: se imprimen si tienen valor
   'quotation.label.email',
   'projectDescription.engineeringScope', // solo se edita (y se inserta en el párrafo 2)
   // Fila 06 de un sistema aislado sin comparación de ahorro (en vez del payback; ver testOffGridSupplyAlternative).

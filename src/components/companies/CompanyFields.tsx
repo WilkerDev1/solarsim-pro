@@ -15,9 +15,10 @@ export function CompanyFields({
     type?: string;
     max: number;
     wide?: boolean;
+    hint?: string;
   }[] = [
     { key: "name", label: "Razón social", max: 255 },
-    { key: "commercialName", label: "Nombre comercial", max: 255 },
+    { key: "commercialName", label: "Nombre comercial", max: 255, hint: "Es el nombre que aparece en las propuestas." },
     { key: "rncOrId", label: "RNC o identificación fiscal", max: 32 },
     { key: "phone", label: "Teléfono", type: "tel", max: 100 },
     { key: "email", label: "Correo de la empresa", type: "email", max: 255 },
@@ -51,6 +52,7 @@ export function CompanyFields({
               }))
             }
           />
+          {field.hint && <small className="company-field-hint">{field.hint}</small>}
         </label>
       ))}
     </div>

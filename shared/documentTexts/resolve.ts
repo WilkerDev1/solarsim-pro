@@ -49,9 +49,9 @@ export function storedDocumentText(definition: DocumentTextDefinition, source: D
   return typeof value === 'string' ? value : undefined;
 }
 
-function hasCustomValue(definition: DocumentTextDefinition, stored: string | undefined): stored is string {
+function hasCustomValue(definition: DocumentTextDefinition, stored: string | undefined, ctx: DocumentTextContext): stored is string {
   if (stored === undefined) return false;
-  if (definition.knownFactoryValues?.includes(stored)) return false;
+  if (definition.knownFactoryValues?.includes(stored) || definition.isInherited?.(stored, ctx)) return false;
   return definition.emptyIsValue ? true : stored.trim() !== '';
 }
 
@@ -68,7 +68,7 @@ function resolveWith(key: string, source: DocumentTextSource, ctx: DocumentTextC
   try {
     const defaultText = defaultDocumentText(definition, ctx, other);
     const stored = storedDocumentText(definition, source);
-    if (!hasCustomValue(definition, stored)) return { key, text: defaultText, source: 'default', isCustomized: false, ...(stored !== undefined ? { stored } : {}) };
+    if (!hasCustomValue(definition, stored, ctx)) return { key, text: defaultText, source: 'default', isCustomized: false, ...(stored !== undefined ? { stored } : {}) };
     const text = interpolate(definition.read ? definition.read(stored, ctx, other) : stored, ctx);
     return { key, text, source: 'custom', isCustomized: definition.customWhenStored || text !== defaultText, stored };
   } finally {

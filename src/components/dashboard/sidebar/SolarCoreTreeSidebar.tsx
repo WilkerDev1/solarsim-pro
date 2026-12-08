@@ -1,4 +1,5 @@
 import { canAdminister } from '../../../../shared/permissions';
+import { issuerDisplayName } from '../../../../shared/documentTexts';
 import React, { useState } from 'react';
 import { useSimulationStore } from '../../../store/useSimulationStore';
 import { useShallow } from 'zustand/react/shallow';
@@ -663,7 +664,7 @@ export const SolarCoreTreeSidebar: React.FC = () => {
             >
               <div className="flex items-center gap-2 truncate">
                 <Building2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                <span className="truncate">{activeCompany.commercialName || activeCompany.name}</span>
+                <span className="truncate">{issuerDisplayName(activeCompany)}</span>
               </div>
               <span className="text-[10px] text-emerald-700 dark:text-emerald-300 font-mono font-semibold shrink-0">
                 Perfiles
