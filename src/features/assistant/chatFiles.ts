@@ -25,8 +25,11 @@ export const CHAT_FILE_LIMITS = { maxFiles: 8, maxBytes: 8 * 1024 * 1024 } as co
 /** Memoria de adjuntos por conversación, originales más copias reducidas (`releaseOldChatFiles`). */
 export const CHAT_FILES_MEMORY_LIMIT = 96 * 1024 * 1024;
 
-/** Sin `file`, los bytes se soltaron por el tope de memoria: el id y el nombre se conservan para decirlo. */
-interface ChatFileEntry extends Omit<ChatFileInfo, 'available'> { file?: ChatFile }
+/**
+ * Sin `file`, los bytes se soltaron por el tope de memoria: el id y el nombre se conservan para decirlo. `unsent`: sigue en el
+ * compositor o en la cola; para las herramientas del modelo todavía no existe (`markChatFilesSent`).
+ */
+interface ChatFileEntry extends Omit<ChatFileInfo, 'available'> { file?: ChatFile; unsent?: boolean }
 // En orden de llegada.
 const files = new Map<string, ChatFileEntry>();
 let sequence = 0;
@@ -41,14 +44,26 @@ export function detectChatFileType(bytes: ArrayBuffer): ChatFile['mimeType'] | u
   return undefined;
 }
 
-export function registerChatFile(name: string, bytes: ArrayBuffer, modelCopy?: { bytes: ArrayBuffer; mimeType: 'image/jpeg' }): ChatFile {
+export function registerChatFile(name: string, bytes: ArrayBuffer, modelCopy?: { bytes: ArrayBuffer; mimeType: 'image/jpeg' }, options: { unsent?: boolean } = {}): ChatFile {
   if (bytes.byteLength > CHAT_FILE_LIMITS.maxBytes) throw new Error(`${name} supera 8 MB.`);
   const mimeType = detectChatFileType(bytes);
   if (!mimeType) throw new Error(`${name}: solo se admiten PDF, PNG, JPEG o WebP.`);
   // Id corto y legible: el modelo lo copia en sus llamadas, y un UUID largo se copia mal (un carácter cambiado y «no disponible»).
   const file: ChatFile = { id: `file-${++sequence}`, name: name.slice(0, 200), mimeType, size: bytes.byteLength, bytes, ...(modelCopy ? { modelBytes: modelCopy.bytes, modelMimeType: modelCopy.mimeType } : {}) };
-  files.set(file.id, { id: file.id, name: file.name, type: file.mimeType, size: file.size, file });
+  files.set(file.id, { id: file.id, name: file.name, type: file.mimeType, size: file.size, file, ...(options.unsent ? { unsent: true } : {}) });
   return file;
+}
+
+/**
+ * Marca archivos como enviados en un mensaje (o, con `sent` en falso, devueltos al compositor). Solo los enviados existen para
+ * las herramientas del modelo: los ids son correlativos y se adivinan, y un archivo que el usuario aún no mandó no puede salir
+ * hacia el proveedor ni anexarse.
+ */
+export function markChatFilesSent(ids: readonly string[], sent = true): void {
+  for (const id of ids) {
+    const entry = files.get(id);
+    if (entry) entry.unsent = !sent;
+  }
 }
 
 /** Lo que viaja en línea al modelo principal: la copia reducida si la hay; si no, el original. */
@@ -75,26 +90,32 @@ export function releaseOldChatFiles(keep: ReadonlySet<string>, limit: number = C
   }
 }
 
-/** Entrada por su id o, si el modelo pasó el nombre, por su nombre (solo si no hay dos con el mismo; manda la disponible). */
+/** Los archivos ya enviados en algún mensaje: los únicos que ven las herramientas del modelo. */
+const sentEntries = (): ChatFileEntry[] => [...files.values()].filter((f) => !f.unsent);
+
+/**
+ * Entrada por su id o, si el modelo pasó el nombre, por su nombre (solo si no hay dos con el mismo; manda la disponible). Solo
+ * entre los enviados: uno del compositor o de la cola no se encuentra.
+ */
 function findEntry(ref: string): ChatFileEntry | undefined {
   const key = String(ref ?? '').trim();
   const byId = files.get(key);
-  if (byId) return byId;
-  const named = [...files.values()].filter((f) => f.name.toLowerCase() === key.toLowerCase());
+  if (byId) return byId.unsent ? undefined : byId;
+  const named = sentEntries().filter((f) => f.name.toLowerCase() === key.toLowerCase());
   const available = named.filter((f) => f.file);
   if (available.length) return available.length === 1 ? available[0] : undefined;
   return named.at(-1);
 }
 
-/** Un archivo del chat por su id o su nombre, si sus bytes siguen en memoria. */
+/** Un archivo ya enviado del chat por su id o su nombre, si sus bytes siguen en memoria. Es lo que resuelven las herramientas. */
 export const resolveChatFile = (ref: string): ChatFile | undefined => findEntry(ref)?.file;
 
 /** El nombre de un archivo del chat, también si sus bytes ya se soltaron. */
 export const chatFileName = (ref: string): string | undefined => findEntry(ref)?.name;
 
-/** Error de un archivo que no está: dice qué archivos hay en el chat y con qué id, para corregir la llamada. */
+/** Error de un archivo que no está: dice qué archivos enviados hay en el chat y con qué id, para corregir la llamada. */
 export function missingChatFileMessage(ref: string): string {
-  const list = [...files.values()].filter((f) => f.file).map((f) => `«${f.name}» (id ${f.id})`);
+  const list = sentEntries().filter((f) => f.file).map((f) => `«${f.name}» (id ${f.id})`);
   const available = list.length ? ` Archivos disponibles: ${list.join(', ')}.` : '';
   const released = findEntry(ref);
   if (released && !released.file)

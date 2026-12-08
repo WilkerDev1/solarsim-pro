@@ -43,7 +43,7 @@ import {
 import type { AssumptionReferences } from '../../agentTools/appAssistant/assumptions';
 import { assistantOwner } from '../tools';
 import { assistantProjectId } from '../assistantScope';
-import { CHAT_FILE_LIMITS, detectChatFileType, forgetChatFiles, listChatFiles, missingChatFileMessage, modelContent, registerChatFile, releaseOldChatFiles, resolveChatFile, toBase64, type ChatFile } from '../chatFiles';
+import { CHAT_FILE_LIMITS, detectChatFileType, forgetChatFiles, listChatFiles, markChatFilesSent, missingChatFileMessage, modelContent, registerChatFile, releaseOldChatFiles, resolveChatFile, toBase64, type ChatFile } from '../chatFiles';
 import { reduceImageForModel, type ImageReducer } from '../imageForModel';
 import { closedTurnAttachments, earlierChatFiles, fileMarker, turnStarts } from './fileMarkers';
 import { readChatFileWithLlm } from './fileReading';
@@ -483,6 +483,8 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
       const tools = listAssistantToolset();
       const systemInstruction = buildSystemInstruction('app-assistant', { tools });
       let inlineBudget = INLINE_ATTACHMENT_BUDGET;
+      // Desde aquí los adjuntos del mensaje son archivos de la conversación: las herramientas ya pueden resolverlos.
+      markChatFilesSent(files.map((f) => f.id));
       const fileParts = files.flatMap((f): LlmPart[] => {
         // Una imagen viaja en su copia reducida; anexar y las subllamadas usan el original.
         const sent = modelContent(f);
@@ -683,7 +685,10 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
       const cancelled = abort.signal.aborted;
       // Sin camino al modelo no se envió nada: los adjuntos vuelven al compositor para reintentar con ellos.
       const unavailable = !cancelled && error instanceof AiUnavailableError;
-      if (unavailable) set({ files: [...files, ...state.files] });
+      if (unavailable) {
+        markChatFilesSent(files.map((f) => f.id), false);
+        set({ files: [...files, ...state.files] });
+      }
       const loopError: LoopError = { code: cancelled ? 'cancelled' : unavailable ? (error.reason === 'missing' ? 'missing_key' : error.reason) : 'failed', message: error instanceof Error ? error.message : 'No se pudo completar la consulta.' };
       const disabled = abort.signal.reason === 'disabled';
       if (cancelled) reduce({ type: 'turn_finished', summary: {} });
@@ -890,7 +895,7 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
           const copy = mimeType?.startsWith('image/') && bytes.byteLength <= CHAT_FILE_LIMITS.maxBytes
             ? await (deps.reduceImage ?? reduceImageForModel)({ bytes, mimeType }).catch(() => undefined) : undefined;
           if (myGeneration !== generation) continue;
-          const registered = registerChatFile(file.name, bytes, copy);
+          const registered = registerChatFile(file.name, bytes, copy, { unsent: true });
           sessionFiles.add(registered.id);
           // Si mientras se leía volvió la cola al compositor (Stop), se queda igual y se pide quitar los que sobran.
           const files = [...state.files, registered];
