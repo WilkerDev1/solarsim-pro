@@ -15,6 +15,7 @@ import { hydrateSimulationStore } from '../store/persistence/hydrateSimulationSt
 import { serializeSimulationStore } from '../store/persistence/serializeSimulationStore';
 import { captureWorkspace, changeWorkspace } from '../store/sync/organizationWorkspace';
 import { executeAgentTool } from '../features/agentTools/registry';
+import { matchesFingerprint } from '../features/agentTools/nativeTools';
 import { assistantOwner } from '../features/assistant/tools';
 import { agentSourceLabel, listAgentActivity } from '../features/agentTools/activityList';
 import type { SimulationStore } from '../store/types';
@@ -71,7 +72,12 @@ reset();
 const saved = JSON.parse(JSON.stringify(serializeSimulationStore(s()))) as SimulationStore;
 assert.doesNotThrow(() => hydrateSimulationStore(saved));
 assert.deepEqual(saved.agentActivity.map((a) => a.id), ACTIVITY.map((a) => a.id), 'ninguna entrada se descarta al hidratar');
-assert.deepEqual(saved.agentActivity.find((a) => a.id === 'legacy-update'), onDisk(legacyUpdate), 'la entrada antigua llega intacta');
+const hydratedUpdate = saved.agentActivity.find((a) => a.id === 'legacy-update')!;
+assert.deepEqual({ ...hydratedUpdate, undo: { ...hydratedUpdate.undo, afterFingerprint: '' } }, onDisk({ ...legacyUpdate, undo: { ...legacyUpdate.undo, afterFingerprint: '' } }), 'la entrada antigua llega intacta');
+// Solo la huella cambia de forma: de JSON entero a un resumen que reconoce el mismo contenido y ningún otro.
+assert.ok(hydratedUpdate.undo!.afterFingerprint.length < 64);
+assert.ok(matchesFingerprint(hydratedUpdate.undo!.afterFingerprint, after));
+assert.equal(matchesFingerprint(hydratedUpdate.undo!.afterFingerprint, before), false);
 assert.deepEqual(saved.agentActivity.find((a) => a.id === 'legacy-create'), onDisk(legacyCreate));
 
 // 3. Listado: con su etiqueta, en el filtro de los asistentes de la aplicación y nunca en el de agentes externos.

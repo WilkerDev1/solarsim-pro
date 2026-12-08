@@ -87,7 +87,7 @@ export const WriterLockNoticeView: React.FC<{ status: WriterLockStatus; onClaim:
 
 const WriterLockNotice: React.FC<{ status: WriterLockStatus }> = ({ status }) => <WriterLockNoticeView status={status} onClaim={() => claimWriterInThisTab()} />;
 
-export const STORAGE_QUOTA_TEXT = 'El almacenamiento de este navegador está lleno y los últimos cambios no se guardaron en este equipo. Sincroniza con la nube o libera espacio (borra propuestas en la papelera o adjuntos grandes) antes de seguir.';
+export const STORAGE_QUOTA_TEXT = 'Se llenó el espacio que el navegador reserva para este sitio (no es el disco de tu equipo) y los últimos cambios no quedaron guardados aquí. No cierres ni recargues esta pestaña hasta que se sincronicen con la nube. Vaciar la papelera libera espacio.';
 
 /** Cuota llena: aviso visible hasta que una escritura vuelva a salir bien. */
 export const StorageQuotaNoticeView: React.FC<{ health: StorageHealth }> = ({ health }) => {

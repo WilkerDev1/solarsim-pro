@@ -1,5 +1,6 @@
 import type { SimulationSlice } from '../types';
 import type { AgentSource, AgentToolKind } from '../../../shared/agentTools/types';
+import { compactAgentActivity } from '../agentActivity/compactActivity';
 
 export type AgentPolicyLevel = 'allow' | 'confirm' | 'deny';
 export interface AgentSourcePolicy {
@@ -80,6 +81,7 @@ export interface AgentActivityEntry {
     op?: 'fields' | 'trash' | 'restore' | 'catalog';
     before: Record<string, unknown>;
     fields?: string[];
+    /** Resumen de las secciones tras el cambio (`digestFingerprint`), nunca su contenido; lo heredado se resume al hidratar. */
     afterFingerprint: string;
     /** Registros de precio (ADR 0006) que creó un cambio explícito de catálogo: deshacer los anula. */
     priceObservationIds?: string[];
@@ -150,7 +152,7 @@ export const createAgentSlice: SimulationSlice<AgentSlice> = (set, get) => {
     setAgentPolicy: (patch) => set((s) => ({ agentPolicy: normalizeAgentPolicy({ ...s.agentPolicy, ...patch }) })),
     recordAgentActivity: (entry) => {
       const id = newId();
-      set((s) => ({ agentActivity: [{ ...entry, id, at: new Date().toISOString(), status: 'applied' as const }, ...s.agentActivity].slice(0, MAX_AGENT_ACTIVITY) }));
+      set((s) => ({ agentActivity: compactAgentActivity([{ ...entry, id, at: new Date().toISOString(), status: 'applied' as const }, ...s.agentActivity].slice(0, MAX_AGENT_ACTIVITY)) }));
       return id;
     },
     queueAgentAction: (action) => {

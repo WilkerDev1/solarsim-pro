@@ -54,7 +54,7 @@ Lo inválido se ignora campo a campo.
 
 ## Almacenamiento en el navegador (`src/platform/webStorageGuard.ts`)
 
-- **Cuota llena.** `deferredStorage.ts` captura `QuotaExceededError` (también el de Firefox) y lo convierte en un aviso visible (`StorageQuotaNotice`). Lo no guardado se reintenta en la siguiente escritura; otros errores no se tapan.
+- **Cuota llena.** `deferredStorage.ts` captura `QuotaExceededError` (también el de Firefox) y lo convierte en un aviso visible (`StorageQuotaNotice`). Lo no guardado se reintenta en la siguiente escritura; otros errores no se tapan. El límite es del navegador (~5 millones de caracteres por sitio), no del disco: nada que crezca con el uso puede guardar imágenes en línea ni ir sin tope ([registro del asistente](AGENT_TOOLS.md#permisos)).
 - **Pestaña única.** En web solo escribe la pestaña con el cerrojo `solarsim-web-writer` (`navigator.locks`, `ifAvailable`). Otra pestaña muestra «SolarSim está abierto en otra pestaña» y no persiste nada. «Usar en esta pestaña» recarga (lee lo último guardado) y toma el cerrojo con `steal`; la pestaña anterior deja de guardar. Sin Web Locks no se bloquea nada.
 - **Almacenamiento persistente.** Con sesión se pide `navigator.storage.persist()`, best-effort.
 
