@@ -13,7 +13,8 @@ import { assistantOwner } from '../features/assistant/tools';
 import { executeAssistantToolset, listAssistantToolset } from '../features/agentTools/appAssistant/toolset';
 import { resetAssistantToolPorts, setAssistantToolPorts, type NavigationEffect } from '../features/agentTools/appAssistant/ports';
 import { ASSISTANT_APP_VIEWS, ASSISTANT_SETTINGS_TABS, resolveNavigation, type NavigationState } from '../features/agentTools/appAssistant/navigation';
-import { applyNavigationEffect, createAssistantSession, navigateToProposal } from '../features/assistant/session/assistantSession';
+import { createAssistantSession } from '../features/assistant/session/assistantSession';
+import { applyNavigationEffect, navigateToProposal } from '../features/assistant/session/navigation';
 import type { ProjectSimulation } from '../types';
 
 const store = useSimulationStore;

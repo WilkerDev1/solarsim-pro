@@ -56,8 +56,8 @@ export type LoopOutcome = 'finished' | 'cancelled' | 'step_limit' | 'time_limit'
 export type LoopEvent =
   /** Empieza una petición (también un reintento): lo transmitido antes en la misma ronda se descarta. */
   | { type: 'round_started'; round: number; model: string }
-  /** La respuesta de la ronda se aceptó: su texto visible ya es parte del turno. */
-  | { type: 'round_finished'; round: number; text: string }
+  /** La respuesta de la ronda se aceptó. Con `toolCalls` su texto es una nota intermedia; sin ellas, la respuesta final. */
+  | { type: 'round_finished'; round: number; text: string; toolCalls: number }
   | { type: 'text'; text: string }
   | { type: 'thought'; text: string }
   | { type: 'tool_started'; call: LoopToolCall }
@@ -231,7 +231,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
     const calls = response.functionCalls;
     const text = visible(content);
     if (text) texts.push(text);
-    emit({ type: 'round_finished', round, text });
+    emit({ type: 'round_finished', round, text, toolCalls: calls.length });
     if (!calls.length) {
       // Respuesta final. Sin texto visible (Gemini a veces responde vacío tras una herramienta) no entra: el turno se
       // cierra con el texto local, así nunca queda un turno del modelo vacío en el historial.

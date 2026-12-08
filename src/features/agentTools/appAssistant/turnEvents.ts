@@ -1,3 +1,4 @@
+import { findProjectField, suggestFieldPaths } from '../../../domain/projectFields';
 /**
  * Eventos del turno del asistente de la app (F3c) y su reducción pura. Los emite el bucle (F4) y los consume el panel (F5):
  * aquí solo hay tipos y funciones puras, sin interfaz, sin reloj y sin store.
@@ -128,12 +129,17 @@ function callTarget(call: TurnToolCall): string | undefined {
 }
 
 const EQUIPMENT_LISTS: Readonly<Record<string, string>> = { panels: 'panel', inverters: 'inverter', batteries: 'battery' };
-/** Qué parte de la propuesta toca una operación de un lote: una lista de equipos, o la sección (cliente, tarifas, costos…). */
+/** Extras y descuentos: partes distintas de la propuesta, y cada operación es una fila (un lote puede traer varias). */
+const ROW_AREAS: Readonly<Record<string, string>> = { customItems: 'financials:items', customDiscounts: 'financials:discounts' };
+/** Qué parte de la propuesta toca una operación de un lote: una lista de equipos, los extras, los descuentos o la sección. */
 function operationArea(op: unknown): string | undefined {
   const { op: kind, path, equipment, what } = (op ?? {}) as { op?: unknown; path?: unknown; equipment?: unknown; what?: unknown };
   if (kind === 'set' && typeof path === 'string') {
-    const [section, field = ''] = path.split('.');
-    const list = EQUIPMENT_LISTS[field.replace(/\[.*$/, '')];
+    // Una ruta que no existe (`energyCostPerKWh`) cuenta como la que la app le sugirió al modelo (`rates.energyCostPerKWh`).
+    const [section, field = ''] = (findProjectField(path) ? path : suggestFieldPaths(path, 1)[0] ?? path).split('.');
+    const name = field.replace(/\[.*$/, '');
+    const list = EQUIPMENT_LISTS[name];
+    if (section === 'financials' && ROW_AREAS[name]) return ROW_AREAS[name];
     return section === 'specs' && list ? `equipment:${list}` : section === 'specs' && /^(hasBattery|battery)/.test(field) ? 'equipment:battery' : section.replace(/\[.*$/, '');
   }
   if (kind === 'select_equipment' || kind === 'add_equipment' || kind === 'remove_equipment') return typeof equipment === 'string' ? `equipment:${equipment}` : undefined;
@@ -144,42 +150,62 @@ function operationArea(op: unknown): string | undefined {
   if (kind === 'set_margin_pct') return 'specs';
   if (kind === 'set_coverage') return 'rates';
   if (kind === 'adjust') return what === 'consumption' ? 'monthlyConsumption' : what === 'coverage' ? 'rates' : what === 'panels' ? 'equipment:panel' : 'specs';
-  if (kind === 'upsert_item' || kind === 'remove_item' || kind === 'upsert_discount' || kind === 'remove_discount') return 'financials';
+  if (kind === 'upsert_item' || kind === 'remove_item') return ROW_AREAS.customItems;
+  if (kind === 'upsert_discount' || kind === 'remove_discount') return ROW_AREAS.customDiscounts;
   return typeof kind === 'string' ? `op:${kind}` : undefined;
 }
-/** Partes que toca un lote (`args.ops`), o `undefined` si la llamada no es un lote o no se sabe. */
-function callAreas(call: TurnToolCall): Set<string> | undefined {
+const isRowArea = (area: string) => Object.values(ROW_AREAS).includes(area);
+/**
+ * Partes que toca un lote (`args.ops`) y cuánto de cada una, o `undefined` si la llamada no es un lote o no se sabe. Las
+ * secciones cuentan una vez. En extras y descuentos cuenta cada fila (`upsert_*`, `remove_*`); un `set` por ruta sobre la lista
+ * no dice cuántas filas toca: como intento fallido vale por una, como reintento las cubre todas.
+ */
+function callAreas(call: TurnToolCall, role: 'failed' | 'retry'): Map<string, number> | undefined {
   const ops = call.args?.ops;
   if (!Array.isArray(ops)) return undefined;
-  const areas = new Set(ops.map(operationArea).filter((area): area is string => !!area));
+  const areas = new Map<string, number>();
+  for (const op of ops) {
+    const area = operationArea(op);
+    if (!area) continue;
+    const byPath = (op as { op?: unknown }).op === 'set';
+    if (!isRowArea(area)) areas.set(area, 1);
+    else if (byPath) areas.set(area, role === 'retry' ? Infinity : Math.max(areas.get(area) ?? 0, 1));
+    else areas.set(area, (areas.get(area) ?? 0) + 1);
+  }
   return areas.size ? areas : undefined;
 }
 /**
- * ¿El lote posterior cubre TODO lo que intentó el fallido? Un lote es atómico: si el reintento solo hace una parte, lo demás
- * sigue sin hacerse y el fallo cuenta. Sin lotes que comparar, vale la herramienta y el destino.
+ * ¿Los lotes posteriores cubren TODO lo que intentó el fallido? Un lote es atómico: si el reintento solo hace una parte (la
+ * grúa pero no el descuento, un extra de dos), lo demás sigue sin hacerse y el fallo cuenta. El reintento puede ir repartido en
+ * varias llamadas. Sin lotes que comparar, vale la herramienta y el destino.
  */
-function sameIntent(failed: TurnToolCall, later: TurnToolCall): boolean {
-  const a = callAreas(failed);
-  const b = callAreas(later);
-  return !a || !b || [...a].every((area) => b.has(area));
+function sameIntent(failed: TurnToolCall, later: readonly TurnToolCall[]): boolean {
+  const needed = callAreas(failed, 'failed');
+  if (!needed) return true;
+  const retried = later.map((call) => callAreas(call, 'retry'));
+  if (retried.some((areas) => !areas)) return true;
+  return [...needed].every(([area, count]) => retried.reduce((sum, areas) => sum + (areas!.get(area) ?? 0), 0) >= count);
 }
 
 /**
- * Llamadas que fallaron pero que el modelo reintentó con éxito en el mismo turno: una llamada POSTERIOR de la misma
- * herramienta, sobre el mismo destino (o sin destino conocido en alguna de las dos), que terminó bien y, si las dos son lotes
- * de operaciones, cubre todas las partes de la propuesta que tocaba el fallido (otra edición distinta, o solo una parte del
- * lote, no recupera nada). Ese fallo fue un paso
+ * Llamadas que fallaron pero que el modelo reintentó con éxito en el mismo turno: llamadas POSTERIORES de la misma
+ * herramienta, sobre el mismo destino (o sin destino conocido en alguna de las dos), que terminaron bien y, si son lotes de
+ * operaciones, cubren entre todas las partes de la propuesta que tocaba el fallido, fila a fila en extras y descuentos (otra
+ * edición distinta, o solo una parte del lote, no recupera nada). Ese fallo fue un paso
  * intermedio, no el resultado del turno: no cuenta como «sin completar» ni deja tarjeta de error (sigue en el registro).
  */
 export function recoveredToolCalls(state: Pick<TurnState, 'tools' | 'toolOrder'>): string[] {
   const calls = state.toolOrder.map((id) => state.tools[id]);
   return calls
-    .filter((call, index) => call.status === 'error' && calls.slice(index + 1).some((later) => {
-      if (later.name !== call.name || !SUCCEEDED.has(later.status)) return false;
+    .filter((call, index) => {
+      if (call.status !== 'error') return false;
       const a = callTarget(call);
-      const b = callTarget(later);
-      return (!a || !b || a === b) && sameIntent(call, later);
-    }))
+      const later = calls.slice(index + 1).filter((other) => {
+        const b = callTarget(other);
+        return other.name === call.name && SUCCEEDED.has(other.status) && (!a || !b || a === b);
+      });
+      return later.length > 0 && sameIntent(call, later);
+    })
     .map((call) => call.callId);
 }
 

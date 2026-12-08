@@ -12,7 +12,9 @@ import { effectiveFeatureSettings } from '../../application/featurePolicy';
 import { energyCalculationMode, isBuiltInFeatureAvailable, netMeteringRegimeSelectorVisible, quotationsFeatureEnabled } from '../../../../shared/applicationFeatures';
 import { VIEW_LABELS, resolveNavigation, type NavigationState } from './navigation';
 import { effectiveGenericPrice, priceFeatureActive } from '../../../store/slices/equipmentPriceSlice';
-import { applyProjectEdits, diffProjectFields, type ProjectEditError, type ProjectFieldChange } from '../../../domain/projectEditTransaction';
+import { applyProjectEdits, diffProjectFields, type ProjectEditError, type ProjectFieldChange, type ProjectFieldEdit } from '../../../domain/projectEditTransaction';
+import { findProjectField, suggestFieldPaths } from '../../../domain/projectFields';
+import { pesoHintForRangeError } from '../../../domain/proposalCurrency';
 import {
   operationsToEdits, proposeSystemSizing, tariffCodeError, type OperationContext, type OperationTranslation, type ProposalOperation,
 } from '../../../domain/proposalOperations';
@@ -34,7 +36,7 @@ import {
   canWriteWorkspace, workspaceReadOnlyMessage, findVisibleEquipment, findVisibleProject, fingerprint, matchesFingerprint, pickFields, proposalCard, PROJECT_SECTIONS, requireEditableProject, store,
   type AgentToolContext, type NativeHandler,
 } from '../nativeTools';
-import { assistantToolPorts, findInvoiceExtraction, rememberInvoiceExtraction, type InvoiceExtraction, type ProposalView } from './ports';
+import { assistantToolPorts, findInvoiceExtraction, rememberInvoiceExtraction, UNTRUSTED_DOCUMENT_NOTICE, type InvoiceExtraction, type ProposalView } from './ports';
 
 /** Lo que devuelve cada herramienta propia (el cuerpo de `functionResponse.response`, sin el estado ni el resumen vivo). */
 export interface ToolPayload {
@@ -43,7 +45,11 @@ export interface ToolPayload {
   results?: { before: EngineResults | null; after: EngineResults | null };
   warnings?: string[];
   data?: unknown;
-  error?: { code: string; message: string; errors?: ProjectEditError[] };
+  /**
+   * `message` y `errors` son para el modelo (ruta y pista de corrección); `userMessage`, lo mismo dicho para la persona: es lo
+   * que enseña la tarjeta de error y nunca viaja al modelo (`responseForModel`).
+   */
+  error?: { code: string; message: string; errors?: ProjectEditError[]; userMessage?: string };
 }
 
 const DISTRIBUTORS = ['EDEESTE', 'EDESUR', 'EDENORTE', 'CEPM'];
@@ -54,8 +60,12 @@ const results = (before: ProjectSimulation | null, after: ProjectSimulation | nu
   return { before: before ? engineResults(before, mode) : null, after: after ? engineResults(after, mode) : null };
 };
 const errorsText = (errors: readonly ProjectEditError[]) => errors.slice(0, 6).map((e) => (e.path ? `${e.path}: ${e.message}` : e.message)).join(' ');
-const failure = (code: string, errors: ProjectEditError[], extra: Partial<ToolPayload> = {}): ToolPayload =>
-  ({ ...extra, error: { code, message: errorsText(errors), errors } });
+/** Un error del lote con la pista que solo le sirve al modelo (conversión ya hecha, ruta parecida). */
+type HintedError = ProjectEditError & { hint?: string };
+const failure = (code: string, errors: readonly HintedError[], extra: Partial<ToolPayload> = {}): ToolPayload => {
+  const forModel = errors.map(({ hint, ...error }): ProjectEditError => (hint ? { ...error, message: `${error.message} ${hint}` } : error));
+  return { ...extra, error: { code, message: errorsText(forModel), errors: forModel, userMessage: unique(errors.slice(0, 6).map((error) => error.message)).join(' ') } };
+};
 const notAvailable = (message: string, extra: Partial<ToolPayload> = {}): ToolPayload => ({ ...extra, error: { code: 'not_available', message } });
 const shown = (value: unknown) => {
   const text = value === undefined ? '—' : typeof value === 'string' ? value : JSON.stringify(value);
@@ -121,6 +131,21 @@ function distributorWarning(changes: readonly ProjectFieldChange[], after: Proje
   return mismatch ? [`${mismatch.message} La distribuidora no se cambió. ¿La cambio a ${mismatch.suggested}?`] : [];
 }
 
+/**
+ * Los errores del lote, con lo que el asistente necesita para corregirlos a la primera (los textos de la transacción, que
+ * comparte el dock, no cambian): un monto en US$ fuera de rango que cabe leído en pesos trae la conversión ya hecha con la tasa
+ * del lote, y una ruta que no existe, las editables que se le parecen.
+ */
+function actionableErrors(project: ProjectSimulation, edits: readonly ProjectFieldEdit[], errors: readonly ProjectEditError[], converted: readonly string[] = []): HintedError[] {
+  const didYouMean = (paths: string[]) => (paths.length ? `¿Quisiste decir ${paths.length > 1 ? `${paths.slice(0, -1).join(', ')} o ${paths.at(-1)}` : paths[0]}?` : null);
+  return errors.map((error) => {
+    const hint = !error.path ? null
+      : !findProjectField(error.path) ? didYouMean(suggestFieldPaths(error.path))
+        : /fuera de rango/.test(error.message) ? pesoHintForRangeError(project, edits, error.path, converted) : null;
+    return hint ? { ...error, hint } : error;
+  });
+}
+
 const editProposal: NativeHandler = (args, ctx) => {
   // Una pregunta («¿y si le pongo 20 paneles?») no escribe: basta con ver la propuesta, también para una cuenta de solo lectura.
   const previewOnly = args.previewOnly === true;
@@ -132,7 +157,7 @@ const editProposal: NativeHandler = (args, ctx) => {
   const translation = translateOperations(project, ops, opCtx);
   if (!translation.ok) return { data: failure('invalid_operations', translation.errors, { proposalId: project.id, warnings: translation.warnings }) };
   const preview = applyProjectEdits(project, translation.edits, opCtx, { validation: 'strict' });
-  if (!preview.ok) return { data: failure('invalid_edits', preview.errors, { proposalId: project.id, warnings: unique([...translation.warnings, ...preview.warnings]) }) };
+  if (!preview.ok) return { data: failure('invalid_edits', actionableErrors(project, translation.edits, preview.errors, translation.convertedPaths), { proposalId: project.id, warnings: unique([...translation.warnings, ...preview.warnings]) }) };
   const warnings = unique([...translation.warnings, ...preview.warnings, ...distributorWarning(preview.changes, preview.project)]);
   // Las dos coberturas, con su nombre, cuando se pidió una o cambiaron los paneles; la pregunta, solo si hay algo que decidir.
   const asked = translation.coverage;
@@ -419,11 +444,12 @@ const extractInvoice: NativeHandler = async (args, ctx) => {
   const annualKWh = data.monthlyConsumptionKWh?.reduce((sum, n) => sum + n, 0);
   return {
     data: {
+      // Lo que impide crear la propuesta o pone en duda un dato va una sola vez, en los avisos.
       changes: [], results: { before: null, after: null }, warnings: issues,
       data: {
         extractionId,
-        summary: { clientName: data.clientName, distributor: data.distributor, tariffCode: data.tariffCode, province: data.province, ...(annualKWh !== undefined ? { annualKWh } : {}), months: data.monthlyConsumptionKWh ? 12 : 0 },
-        issues,
+        summary: { clientName: data.clientName, distributor: data.distributor, tariffCode: data.tariffCode, province: data.province, address: data.address, ...(annualKWh !== undefined ? { annualKWh } : {}), months: data.monthlyConsumptionKWh ? 12 : 0 },
+        ...(data.notes?.length ? { notes: data.notes, untrusted: UNTRUSTED_DOCUMENT_NOTICE } : {}),
         next: 'Pasa extractionId a create_proposal; no transcribas los consumos.',
       },
     } satisfies ToolPayload,

@@ -290,6 +290,29 @@ try {
     assert.equal(s().pendingAgentActions.some((a) => a.id === actionId), false);
     assert.deepEqual([card().status, card().error?.message], ['error', 'Servicio no disponible']);
   }
+  // Confirmada con el botón y aún en la red: el modelo la recibe como en curso; su fallo llega al turno siguiente, salvo que la
+  // conversación ya sea otra («Nueva conversación», cambio de cuenta).
+  for (const restarted of [false, true]) {
+    const id = await setup();
+    let release!: (r: Response) => void;
+    viewer(() => new Promise<Response>((r) => { release = r; }));
+    const llm = new ScriptedLlm([{ functionCalls: [{ id: 'r', name: REVOKE, args: { proposalId: id } }] }, { text: 'Confirma.' }, { text: 'En curso.' }, { text: 'Vale.' }]);
+    const session = newEvalSession(llm);
+    const context = () => JSON.parse((llm.calls.at(-1)!.request as { contents: { parts: { text?: string }[] }[] }).contents.at(-1)!.parts.at(-1)!.text!).appContext;
+    await session.send('revoca el enlace');
+    assert.equal(session.confirmPending(pending()[0].id).success, true);
+    await new Promise((r) => setTimeout(r, 5));
+    if (restarted) session.reset();
+    else {
+      await session.send('¿ya está?');
+      assert.deepEqual([context().confirmedByButton, context().confirmedInProgress?.length], [undefined, 1], 'en curso no es aplicado');
+    }
+    release(Response.json({ success: false, error: 'Servicio no disponible' }, { status: 503 }));
+    await awaitRevocation(assistantOwner(), id, 5000);
+    await new Promise((r) => setTimeout(r, 5));
+    await session.send('hola');
+    assert.equal(context().confirmationFailed?.length, restarted ? undefined : 1, restarted ? 'el fallo no pasa a la conversación nueva' : 'el fallo posterior llega al modelo');
+  }
   // Cambiar de organización mientras el visor contesta: la actividad archivada también dice lo que pasó.
   for (const fails of [true, false]) {
     const id = await setup();

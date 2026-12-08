@@ -27,6 +27,7 @@ import { createAssistantSession, type AssistantSession, type SessionMessage } fr
 import {
   ASSISTANT_PANEL_DEFAULT_PX, ASSISTANT_PANEL_MAX_PX, ASSISTANT_PANEL_MIN_PX, DOCK_MIN_CONTENT_PX, PDF_PAGE_CONTENT_PX, assistantPanelLayout, parameterSidebarPx,
 } from '../features/assistant/panelLayout';
+import { CHAT_FILE_LIMITS } from '../features/assistant/chatFiles';
 import { assistantBadge, assistantPanelBlock, createdProposalCard, turnChangeCards, turnUndoTargets } from '../features/assistant/panelState';
 import { ASSISTANT_ENTRY_PROMPTS, openAssistant } from '../features/assistant/assistantEntry';
 import { AssistantTurnDetails, type TurnDetailsLive } from '../features/assistant/components/AssistantTurnDetails';
@@ -543,18 +544,20 @@ reset();
 }
 reset();
 {
-  // 7.6 Juntar en la cola más de tres archivos: lo que no cabe se queda en el compositor con su aviso (no se pierde).
+  // 7.6 Juntar en la cola más archivos de los que caben: lo que sobra se queda en el compositor con su aviso (no se pierde).
+  const max = CHAT_FILE_LIMITS.maxFiles;
+  const names = Array.from({ length: max + 2 }, (_, i) => `doc-${i + 1}.pdf`);
   const llm = new ScriptedLlm();
   const session = newSession(llm);
   llm.push(async () => {
-    await session.addFiles([pdf('a.pdf'), pdf('b.pdf'), pdf('c.pdf')]);
+    await session.addFiles(names.slice(0, max).map(pdf));
     await session.send('uno');
-    await session.addFiles([pdf('d.pdf'), pdf('e.pdf')]);
+    await session.addFiles(names.slice(max).map(pdf));
     await session.send('dos');
     const st = session.getState();
-    assert.deepEqual(st.queued?.files.map((f) => f.name), ['a.pdf', 'b.pdf', 'c.pdf']);
-    assert.deepEqual(st.files.map((f) => f.name), ['d.pdf', 'e.pdf'], 'lo que no cabe sigue en el compositor');
-    assert.match(st.composerError, /Máximo tres archivos/);
+    assert.deepEqual(st.queued?.files.map((f) => f.name), names.slice(0, max));
+    assert.deepEqual(st.files.map((f) => f.name), names.slice(max), 'lo que no cabe sigue en el compositor');
+    assert.equal(st.composerError, `Máximo ${max} archivos por mensaje: quedan ${max} de ${max + 2}.`);
     // 7.7 Stop: lo encolado vuelve primero, delante de lo escrito después.
     session.setDraft('escribiendo otra');
     session.cancel();
@@ -563,21 +566,22 @@ reset();
   await session.send('cero');
   const st = session.getState();
   assert.equal(st.draft, 'uno\n\ndos\n\nescribiendo otra', 'el orden en que se escribió');
-  // Segunda ronda: Stop no descarta nada. Vuelven los de la cola delante de los que se quedaron en el compositor (los cinco),
+  // Segunda ronda: Stop no descarta nada. Vuelven los de la cola delante de los que se quedaron en el compositor (todos),
   // y no se envía hasta quitar los que sobran.
-  assert.deepEqual(st.files.map((f) => f.name), ['a.pdf', 'b.pdf', 'c.pdf', 'd.pdf', 'e.pdf'], 'ningún adjunto se pierde con Stop');
-  assert.match(st.composerError, /Máximo tres archivos.*quita 2/i, 'y se pide quitar los que sobran');
+  assert.deepEqual(st.files.map((f) => f.name), names, 'ningún adjunto se pierde con Stop');
+  assert.equal(st.composerError, `Máximo ${max} archivos por mensaje: quita 2 para enviar.`, 'y se pide quitar los que sobran');
   llm.assertDone();
-  await session.send('enviar con cinco');
-  assert.equal(llm.calls.length, 1, 'con más de tres adjuntos no se envía');
+  await session.send('enviar con dos de más');
+  assert.equal(llm.calls.length, 1, 'con más adjuntos del máximo no se envía');
   assert.equal(session.getState().draft, 'uno\n\ndos\n\nescribiendo otra', 'y el borrador sigue ahí');
   assert.match(session.getState().composerError, /quita 2/i);
-  session.removeFile(session.getState().files[4].id);
-  session.removeFile(session.getState().files[3].id);
+  session.removeFile(session.getState().files.at(-1)!.id);
+  assert.match(session.getState().composerError, /quita 1 /, 'el aviso cuenta lo que aún sobra');
+  session.removeFile(session.getState().files.at(-1)!.id);
   assert.equal(session.getState().composerError, '', 'al quitarlos el aviso se va');
   llm.push({ text: 'Recibidos.' });
   await session.send();
-  assert.equal(llm.calls.length, 2, 'con tres ya se envía');
+  assert.equal(llm.calls.length, 2, 'con el máximo justo ya se envía');
 }
 {
   // 7.10 El comentario de cabecera ya no dice que el asistente viene apagado de fábrica.

@@ -26,6 +26,7 @@ import { resetAssistantToolPorts, setAssistantToolPorts } from '../features/agen
 import type { ProjectSimulation } from '../types';
 import { PDFDocument } from 'pdf-lib';
 import { registerChatFile } from '../features/assistant/chatFiles';
+import { buildAITariffContext } from '../utils/aiTariffContext';
 import type { SolarEquipmentItem } from '../types/equipment';
 
 const store = useSimulationStore;
@@ -87,11 +88,13 @@ reset();
 const sharedBefore = JSON.stringify(AGENT_TOOL_DEFINITIONS);
 const surfacesBefore = JSON.stringify((['mcp', 'app-assistant', 'proposal-assistant'] as AgentSource[]).map((source) => listAgentTools(source)));
 const declared = listAssistantToolset();
+// 30 desde 2026-12-08: read_chat_file (leer un archivo del chat de cualquier turno) y el get_tariffs propio con filtro; caben
+// en los mismos 32.000 bytes porque la regla de precios dejó de repetirse en dos declaraciones (vive en la conducta).
 // 29 desde 2026-12-06: revocar el enlace y mandar a la papelera (decisión del dueño), con 32.000 bytes en total.
 // Google recomienda unas 10–20. Eran 27: a las 22 anteriores se suman cinco compactas (navegación autorizada, entregables
 // —PDF fusionado y enlace—, publicar el enlace, escanear un documento y guardar el escaneo). El tope sube con ellas y lo
 // que de verdad acota el coste por turno sigue igual: profundidad ≤ 3, ≤ 8.000 bytes por declaración y ≤ 30.000 en total.
-assert.ok(declared.length >= 10 && declared.length <= 29, `entre 10 y 29 declaraciones activas; hay ${declared.length}`);
+assert.ok(declared.length >= 10 && declared.length <= 30, `entre 10 y 30 declaraciones activas; hay ${declared.length}`);
 assert.deepEqual(declared.map((d) => d.name), [...APP_ASSISTANT_TOOLSET], 'el orden y la lista salen de APP_ASSISTANT_TOOLSET');
 assert.equal(new Set(declared.map((d) => d.name)).size, declared.length, 'nombres únicos');
 for (const d of declared) assert.ok(['read', 'draft', 'guarded'].includes(d.kind), `${d.name}: un kind existente (un kind nuevo vacía la lista en electron/mcp)`);
@@ -130,6 +133,32 @@ for (const d of declared) {
 }
 const totalBytes = JSON.stringify(declared).length;
 assert.ok(totalBytes <= 32_000, `declaraciones del asistente: ${totalBytes} bytes (> 32.000)`);
+// `currency` está DECLARADA (el modelo la ve y el esquema la valida): antes solo se aceptaba al validar.
+{
+  const edit = declared.find((d) => d.name === 'edit_proposal')!;
+  const op = edit.inputSchema.properties!.ops.items!.properties!;
+  assert.deepEqual(op.currency.enum, ['DOP', 'USD']);
+  assert.match(op.currency.description!, /DOP.*la app los convierte/);
+  assert.match(edit.description, /set \{path, valueJson, currency\?\}/);
+  assert.match(edit.description, /upsert_item \{[^}]*unitPriceUSD, currency\?/);
+  // Las rutas dicen la unidad de los montos: el modelo sabe cuáles van en US$ y cuáles en RD$.
+  assert.match(op.path.description!, /energyCostPerKWh \(US\$\/kWh\)/);
+  assert.match(op.path.description!, /gridUseChargeDOPPerKWh \(RD\$\/kWh\)/);
+  assert.doesNotMatch(op.path.description!, /targetCoveragePct \(/, 'solo los montos llevan unidad');
+  // La regla de precios entera vive una sola vez, en la conducta; la declaración conserva solo lo que toca a la operación.
+  assert.match(edit.description, /Nunca inventes un equipo ni un precio/);
+  assert.doesNotMatch(declared.find((d) => d.name === 'create_proposal')!.description, /Nunca inventes precios/);
+}
+// get_tariffs y read_chat_file son declaraciones propias; la compartida de tarifas (agentes externos) no cambia.
+{
+  const own = declared.find((d) => d.name === 'get_tariffs')!;
+  assert.ok(APP_ASSISTANT_OWN_TOOLS.includes(own));
+  assert.deepEqual(Object.keys(own.inputSchema.properties!), ['distributor', 'tariffCode']);
+  assert.deepEqual(AGENT_TOOL_DEFINITIONS.find((d) => d.name === 'get_tariffs')!.inputSchema.properties, {});
+  const reader = declared.find((d) => d.name === 'read_chat_file')!;
+  assert.equal(reader.kind, 'read', 'leer un archivo no pide confirmación');
+  assert.deepEqual(reader.inputSchema.required, ['fileId']);
+}
 
 // ── 2. «Ponle baterías» en UNA llamada de edit_proposal ─────────────────────────────────────────────────────────────────
 reset();
@@ -376,7 +405,7 @@ const sample: Record<string, Record<string, unknown>> = {
   extract_invoice: { fileId: 'x' }, open_proposal: { proposalId: base.id },
   // El equipo pedido no está en el catálogo: propone uno que sí está y espera la confirmación (nunca se aplica sola).
   suggest_equipment_alternative: { proposalId: base.id, requested: 'Inversor Inexistente 9,7 kW', equipment: 'inverter', catalogItemId: s().equipmentCatalog.find((e) => e.type === 'inverter')!.id },
-  duplicate_proposal: { id: base.id }, search_projects: { query: '' }, search_equipment: { query: '' }, get_tariffs: {}, list_supplier_offers: {}, list_document_texts: { proposalId: base.id },
+  duplicate_proposal: { id: base.id }, search_projects: { query: '' }, search_equipment: { query: '' }, get_tariffs: {}, read_chat_file: { fileId: samplePdf.id }, list_supplier_offers: {}, list_document_texts: { proposalId: base.id },
   set_document_texts: { proposalId: base.id, texts: [{ key: 'quote.validityDays', text: '20' }] }, set_document_layout: { proposalId: base.id, showHeadersFooters: true },
   attach_file_to_proposal: { proposalId: base.id, fileId: samplePdf.id, title: 'Factura' },
   list_proposal_attachments: { proposalId: base.id }, search_clients: { query: '' }, link_proposal_to_client: { proposalId: base.id, clientId: null },
@@ -387,7 +416,7 @@ const sample: Record<string, Record<string, unknown>> = {
   apply_scan_draft: { scanId: 'scan-inexistente', rows: [{ rowId: 'r1', action: 'create' }] },
 };
 // Sin puerto conectado (F4), estas responden «no disponible»; el resto debe funcionar de verdad, no solo tener la forma.
-const expectedError: Record<string, string> = { extract_invoice: 'not_available', open_proposal: 'not_available', navigate_app_view: 'not_available', scan_document: 'not_available' };
+const expectedError: Record<string, string> = { extract_invoice: 'not_available', open_proposal: 'not_available', navigate_app_view: 'not_available', scan_document: 'not_available', read_chat_file: 'not_available' };
 // Estas se rechazan aquí con su motivo (sin sesión no se publica ni se revoca; el escaneo no existe): la forma común también vale para el error.
 const rejected = new Set(['publish_proposal_link', 'revoke_proposal_link', 'apply_scan_draft']);
 for (const name of APP_ASSISTANT_TOOLSET) {
@@ -398,6 +427,32 @@ for (const name of APP_ASSISTANT_TOOLSET) {
   else if (rejected.has(name)) { assert.equal(result.status, 'error', name); assert.ok(result.error?.message, name); }
   else if (name === 'undo_change') assert.ok(result.status !== 'error' || result.error?.code === 'not_found', `${name}: ${JSON.stringify(result.error)}`);
   else assert.notEqual(result.status, 'error', `${name}: ${JSON.stringify(result.error)}`);
+}
+// get_tariffs: sin filtro, el índice (qué hay); con filtro, solo esas filas con el cargo por uso de la red de su distribuidora.
+{
+  const fullBytes = JSON.stringify(buildAITariffContext(s().tariffMatrix)).length;
+  const index = await run('get_tariffs', {});
+  const indexData = index.data as { distributors: { distributor: string; tariffCodes: string[] }[]; next: string; schedules?: unknown };
+  assert.equal(indexData.schedules, undefined, 'sin filtro no viaja el pliego entero');
+  assert.deepEqual(indexData.distributors.map((d) => d.distributor), ['EDEESTE', 'EDESUR', 'EDENORTE', 'CEPM']);
+  assert.ok(indexData.distributors.every((d) => d.tariffCodes.length > 0));
+  assert.match(indexData.next, /distributor.*tariffCode/);
+  assert.ok(JSON.stringify(index.data).length < 1_200 && fullBytes > 10_000, `índice de ${JSON.stringify(index.data).length} bytes frente a ${fullBytes} del pliego`);
+  type Filtered = { schedules: { distributor: string; tariffs: { code: string }[] }[]; gridUseCharges: { distributor: string }[]; warnings: string[] };
+  const one = (await run('get_tariffs', { distributor: 'EDESUR', tariffCode: 'bts-1' })).data as Filtered;
+  assert.deepEqual(one.schedules.map((x) => [x.distributor, x.tariffs.map((t) => t.code)]), [['EDESUR', ['BTS1']]], 'BTS-1, «bts 1» y BTS1 son la misma fila');
+  assert.deepEqual(one.gridUseCharges.map((g) => g.distributor), ['EDESUR']);
+  assert.ok(one.warnings.length >= 2 && one.warnings.every((w) => !/\b(EDENORTE|EDEESTE|CEPM)\//.test(w)), 'los avisos generales y los suyos, no los de otras tarifas');
+  assert.ok(JSON.stringify(one).length < 2_500, `una tarifa: ${JSON.stringify(one).length} bytes`);
+  const byDistributor = (await run('get_tariffs', { distributor: 'EDENORTE' })).data as Filtered;
+  assert.deepEqual(byDistributor.schedules.map((x) => x.distributor), ['EDENORTE']);
+  assert.deepEqual(byDistributor.schedules[0].tariffs.map((t) => t.code), indexData.distributors.find((d) => d.distributor === 'EDENORTE')!.tariffCodes);
+  const byCode = (await run('get_tariffs', { tariffCode: 'BTS2' })).data as Filtered;
+  assert.ok(byCode.schedules.length >= 3 && byCode.schedules.every((x) => x.tariffs.length === 1), 'un código sin distribuidora: esa tarifa en cada una');
+  const missing = await run('get_tariffs', { distributor: 'EDESUR', tariffCode: 'XYZ9' });
+  assert.equal(missing.status, 'error');
+  assert.match(missing.error!.message, /«XYZ9» no existe para EDESUR\. Códigos: EDESUR: .*BTS1/);
+  assert.equal((await run('get_tariffs', { distributor: 'EDEMAR' })).error?.code, 'invalid_arguments');
 }
 const unknown = await run('propose_project_update', { id: base.id, edits: [] });
 assert.equal(unknown.status, 'error');

@@ -27,6 +27,7 @@ import { assistantComposerState } from '../features/assistant/assistantScope';
 import { normalizeInvoiceExtraction } from '../features/assistant/session/invoiceExtraction';
 import { isChatConfirmation } from '../features/assistant/session/chatConfirmation';
 import type { ProjectSimulation } from '../types';
+import { turnChangeCards, turnVisibleText } from '../features/assistant/panelState';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { AssistantTurnDetails, formatChangeValue, turnSteps } from '../features/assistant/components/AssistantTurnDetails';
@@ -124,7 +125,7 @@ reset();
   const reply = lastAssistant(session);
   assert.equal(reply.outcome, 'finished');
   assert.equal(reply.turn.status, 'finished');
-  assert.match(reply.turn.text, /Listo: creé la propuesta/, 'texto final visible');
+  assert.equal(reply.turn.text, 'Listo: creé la propuesta con 1.000 kWh/mes estimados. Falta una factura para el consumo real.', 'solo el texto final, sin la nota «Creo la propuesta.»');
   assert.deepEqual(reply.turn.summary?.proposalIds, [createdId]);
   assert.equal(reply.turn.tools[reply.turn.toolOrder[0]].status, 'applied');
   assert.equal(s().activeView, 'simulator');
@@ -564,6 +565,109 @@ reset({ equipmentCatalog: structuredClone(DEFAULT_EQUIPMENT_CATALOG).map((item) 
   const edited = lastAssistant(session);
   assert.deepEqual(edited.turn.summary?.missing, [], 'un turno que no cambia lo que falta no repite la marca');
   assert.ok(!/ncompleta/.test(details(edited)), 'sin «Incompleta» en un turno que solo cambia la cobertura');
+}
+
+// ── 9b. Notas intermedias: se ven mientras trabaja y no entran en la respuesta final; son el respaldo si no la hay ────────
+reset({ activeProjectId: base.id, activeView: 'simulator' });
+{
+  const look = (id: string, text?: string) => ({ ...(text ? { text } : {}), functionCalls: [{ id, name: 'search_projects', args: { query: '' } }] });
+  const llm = new ScriptedLlm([look('n1', '19,3/61,1 = 0,31587.'), look('n2'), look('n3', 'Ahora la tarifa.'), { text: 'Tarifa puesta.' }]);
+  const session = newSession(llm);
+  const shown: string[] = [];
+  session.subscribe(() => {
+    const m = session.getState().messages.at(-1);
+    if (m?.role !== 'assistant') return;
+    const { text, progress } = turnVisibleText(m);
+    const line = `${progress ? '~' : ''}${text}`;
+    if (shown.at(-1) !== line) shown.push(line);
+  });
+  await session.send('Pon la tarifa');
+  llm.assertDone();
+  const reply = lastAssistant(session);
+  assert.equal(reply.turn.text, 'Tarifa puesta.');
+  assert.deepEqual(turnVisibleText(reply), { text: 'Tarifa puesta.', progress: false });
+  // Una nota pasa a progreso en el sitio y se queda hasta que otro texto la sustituye: la burbuja nunca se vacía a mitad de turno.
+  assert.deepEqual(shown, ['', '19,3/61,1 = 0,31587.', '~19,3/61,1 = 0,31587.', 'Ahora la tarifa.', '~Ahora la tarifa.', 'Tarifa puesta.']);
+  assert.deepEqual(reply.log!.flatMap((e) => (e.type === 'text' ? [e.text] : [])), ['19,3/61,1 = 0,31587.', 'Ahora la tarifa.', 'Tarifa puesta.'], 'el registro las conserva');
+  assert.deepEqual(session.history().flatMap((c) => (c.role === 'model' ? c.parts.flatMap((p) => (p.type === 'text' ? [p.text] : [])) : [])),
+    ['19,3/61,1 = 0,31587.', 'Ahora la tarifa.', 'Tarifa puesta.'], 'el historial del modelo no cambia');
+
+  // Gemini a veces cierra vacío: la última nota es la respuesta.
+  llm.push(look('g1', 'Reviso.'), look('g2', 'Tienes una propuesta.'), { text: '' });
+  await session.send('¿Cuántas tengo?');
+  const backup = lastAssistant(session);
+  assert.deepEqual([backup.outcome, backup.turn.text, backup.notice], ['finished', 'Tienes una propuesta.', undefined]);
+  // Sin ninguna nota, el resumen local de siempre.
+  llm.push(look('v1'), { text: '' });
+  await session.send('¿Y ahora?');
+  assert.equal(lastAssistant(session).turn.text, '');
+  assert.ok(lastAssistant(session).notice);
+  // Stop a mitad de turno: la nota se conserva con el aviso de detenido.
+  llm.push(look('s1', 'Voy a buscar.'));
+  const stopOnTool = session.subscribe(() => {
+    const m = session.getState().messages.at(-1);
+    if (m?.role === 'assistant' && m.turn.toolOrder.length) { stopOnTool(); session.cancel(); }
+  });
+  await session.send('Busca');
+  assert.deepEqual([lastAssistant(session).outcome, lastAssistant(session).turn.text], ['cancelled', 'Voy a buscar.']);
+  assert.match(lastAssistant(session).notice ?? '', /^Detenido/);
+  llm.assertDone();
+  assertHistoryClosed(session, 'notas intermedias');
+}
+
+// ── 9c. Una escritura que falla y se reintenta con éxito nunca enseña su tarjeta de error; sin reintento, sale al cerrar ───
+reset({ activeProjectId: base.id, activeView: 'simulator' });
+{
+  const edit = (id: string, value: string) => ({ functionCalls: [{ id, name: 'edit_proposal', args: { proposalId: base.id, title: 'Tarifa', ops: [{ op: 'set', path: 'rates.energyCostPerKWh', valueJson: value }] } }] });
+  const run = async (...steps: ConstructorParameters<typeof ScriptedLlm>[0] & object) => {
+    const session = newSession(new ScriptedLlm(steps));
+    const duringTurn = new Set<string>();
+    session.subscribe(() => {
+      const m = session.getState().messages.at(-1);
+      if (m?.role === 'assistant' && m.turn.status === 'running') for (const card of turnChangeCards(m)) duringTurn.add(card.input.status);
+    });
+    await session.send('Pon la tarifa');
+    return { during: [...duringTurn], after: turnChangeCards(lastAssistant(session)).map((c) => c.input.status) };
+  };
+  assert.deepEqual(await run(edit('e1', '14.85'), edit('e2', '0.243'), { text: 'Listo.' }), { during: ['applied'], after: ['applied'] });
+  assert.deepEqual(await run(edit('e3', '14.85'), { text: 'No pude.' }), { during: [], after: ['error'] });
+}
+
+// ── 9d. Duplicar abre la copia, como crear, y el resultado lo dice: el modelo no necesita open_proposal ───────────────────
+reset({ activeProjectId: base.id, activeView: 'project-hub' });
+{
+  let copyId = '';
+  const llm = new ScriptedLlm([
+    { functionCalls: [{ id: 'dup', name: 'duplicate_proposal', args: { id: base.id } }] },
+    (call) => {
+      const { response } = frOf(call);
+      assert.equal(response.status, 'applied', JSON.stringify(response.error));
+      copyId = response.data.proposalId;
+      assert.notEqual(copyId, base.id);
+      assert.deepEqual([s().activeProjectId, s().activeView], [copyId, 'simulator']);
+      assert.equal(response.proposalId, copyId, 'el resultado habla de la copia, no de la original');
+      assert.deepEqual([response.proposal.id, response.proposal.open], [copyId, true]);
+      assert.equal(response.data.sourceProposalId, base.id);
+      assert.equal(response.data.opened, 'simulator');
+      assert.match(response.data.note, /copia.*abiert|abrió la copia/i);
+      assert.equal(response.appContext.activeProjectId, copyId);
+      return { text: 'Copia lista.' };
+    },
+  ]);
+  const session = newSession(llm);
+  await session.send('Duplica esta propuesta');
+  llm.assertDone();
+  const entry = lastAssistant(session).log!.find((e) => e.type === 'tool') as { response?: { proposalId?: string } };
+  assert.equal(entry.response?.proposalId, copyId, 'el registro guarda lo que recibió el modelo');
+  // Detenido antes de terminar: no navega.
+  reset({ activeProjectId: base.id, activeView: 'project-hub' });
+  const stopped = newSession(new ScriptedLlm([{ functionCalls: [{ id: 'dup2', name: 'duplicate_proposal', args: { id: base.id } }] }, { text: 'no' }]));
+  const unsubscribe = stopped.subscribe(() => {
+    const m = stopped.getState().messages.at(-1);
+    if (m?.role === 'assistant' && m.turn.toolOrder.length) { unsubscribe(); stopped.cancel(); }
+  });
+  await stopped.send('Duplica');
+  assert.equal(s().activeProjectId, base.id);
 }
 
 // ── 10. Frontera: la sesión y el bucle no usan el proceso principal ni el SDK directo; el panel pinta la sesión nueva ─────────
