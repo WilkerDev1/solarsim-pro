@@ -3,7 +3,7 @@ import { canEditCommercial } from '../../features/proposals/commercial';
 import { isProposalLink } from '../../../shared/proposalLinks';
 import { applyDocumentClientEdit, applyProjectEdit, normalizeProjectEquipment, type ProjectEdit } from '../../domain/projectEdit';
 import { commercialCopy, commercialState, isProposalCommercial } from '../../../shared/proposalCommercial';
-import { companyDocumentCustomization, reusableDocumentTemplate } from '../../utils/companyDocumentTemplate';
+import { companyDocumentCustomization, reusableDocumentTemplate, withoutCompanyIdentity } from '../../utils/companyDocumentTemplate';
 import { DEFAULT_SIMULATION_SETTINGS } from '../defaultSimulationSettings';
 import { energyCalculationMode } from '../../../shared/applicationFeatures';
 import { effectiveFeatureSettings } from '../../features/application/featurePolicy';
@@ -128,10 +128,10 @@ export const createProjectSlice: SimulationSlice<ProjectSlice> = (set, get) => {
       },
       documentTemplatesByCompany: {
         ...state.documentTemplatesByCompany,
-        [companyId]: {
+        [companyId]: withoutCompanyIdentity({
           ...companyDocumentCustomization(state.companies.find(company => company.id === companyId)!, state.defaultDocumentCustomization, state.documentTemplatesByCompany),
           ...reusableDocumentTemplate(customizationPartial),
-        },
+        }, state.companies.find(company => company.id === companyId)!),
       },
       saveFeedbackMessage: '¡Plantilla de propuesta actualizada para futuros proyectos! 📑',
     }));
@@ -154,7 +154,7 @@ export const createProjectSlice: SimulationSlice<ProjectSlice> = (set, get) => {
       },
       documentTemplatesByCompany: {
         ...state.documentTemplatesByCompany,
-        [companyId]: structuredClone(currentCust),
+        [companyId]: withoutCompanyIdentity(structuredClone(currentCust), state.companies.find(company => company.id === companyId)!),
       },
       saveFeedbackMessage: '¡Configuración actual guardada como plantilla permanente para futuras propuestas! 🌟',
     }));
@@ -591,7 +591,7 @@ export const createProjectSlice: SimulationSlice<ProjectSlice> = (set, get) => {
     if (!saved.length) return { saved, skipped };
     set((current) => ({
       defaultDocumentCustomization: { ...(current.defaultDocumentCustomization || DEFAULT_DOCUMENT_CUSTOMIZATION), ...patch },
-      documentTemplatesByCompany: { ...current.documentTemplatesByCompany, [company.id]: { ...template, ...patch } },
+      documentTemplatesByCompany: { ...current.documentTemplatesByCompany, [company.id]: withoutCompanyIdentity({ ...template, ...patch }, company) },
       saveFeedbackMessage: saved.length === 1 ? 'Texto guardado en la plantilla de la empresa 📑' : `${saved.length} textos guardados en la plantilla de la empresa 📑`,
     }));
     setTimeout(() => set({ saveFeedbackMessage: null }), 3000);

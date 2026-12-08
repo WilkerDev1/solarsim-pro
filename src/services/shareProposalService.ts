@@ -11,8 +11,8 @@ import { useSimulationStore } from '../store/useSimulationStore';
 import { energyCalculationMode, featureScope } from '../../shared/applicationFeatures';
 import { effectiveFeatureSettings } from '../features/application/featurePolicy';
 import { calculateProjectFinancialSummary } from '../engine/financeEngine';
-import { publishedDocumentTexts } from '../../shared/documentTexts';
-import { buildDocumentTextContext } from '../utils/documentTextContext';
+import { publishedDocumentTexts, resolveDocumentText } from '../../shared/documentTexts';
+import { buildDocumentTextContext, documentCompany } from '../utils/documentTextContext';
 import { gridConnectionFields, resolveGridConnection } from '../../shared/gridConnection';
 import { hasSavingsComparison, publishedSupplyFields, resolveSavingsBasis } from '../../shared/offGridSupply';
 
@@ -298,6 +298,7 @@ export class ShareProposalService {
       summary = calculateProjectFinancialSummary(project, mode);
       // El régimen de medición neta queda en el snapshot (el visor lo usa si el enlace no trae la nota publicada).
       const calculationSnapshot = { mode, organizationId: session.currentUser.organizationId, policyVersion: policy.version, capturedAt: new Date().toISOString(), netMeteringRegime: resolveNetMeteringRegime(project.rates?.netMeteringRegime) };
+      const textCtx = buildDocumentTextContext(project, summary, { currentDateStr: '', company: documentCompany(state.companies, project) });
       // Remove large unnecessary base64 or temporary buffers from project payload if needed
       const projectPayload = {
         id: project.id,
@@ -312,7 +313,8 @@ export class ShareProposalService {
         financials: project.financials,
         monthlyConsumption: project.monthlyConsumption,
         customization: {
-          companyName: project.customization?.companyName,
+          // El nombre ya resuelto (el visor no conoce el membrete), igual que en el PDF.
+          companyName: resolveDocumentText('company.name', project, textCtx).text,
           companySlogan: project.customization?.companySlogan,
           companyFooterText: project.customization?.companyFooterText,
           companyPhone: project.customization?.companyPhone,
@@ -343,7 +345,7 @@ export class ShareProposalService {
           whyChooseUsText: project.customization?.whyChooseUsText,
           showSelfConsumptionInProposal: project.customization?.showSelfConsumptionInProposal,
           // Textos editados en la hoja: el Worker solo acepta strings, así que se publican resueltos como doc:<clave>.
-          ...publishedDocumentTexts(project, buildDocumentTextContext(project, summary, { currentDateStr: '', company: state.companies.find((company) => company.id === project.companyProfileId) })),
+          ...publishedDocumentTexts(project, textCtx),
         },
       };
 

@@ -1,5 +1,5 @@
 import type { DocumentTextContext } from './context';
-import { FACTORY_COMPANY, FACTORY_TEXTS, KNOWN_FACTORY_VALUES } from './factoryTexts';
+import { FACTORY_COMPANY, FACTORY_TEXTS, KNOWN_FACTORY_VALUES, RETIRED_COMPANY_NAMES } from './factoryTexts';
 import {
   isPlaceholderPhone,
   projectSummaryParagraph1Default,
@@ -95,7 +95,7 @@ const transitionPhrase = FACTORY_TEXTS.aboutUsTransitionText;
 
 const DEFINITIONS: DocumentTextDefinition[] = [
   // Empresa emisora (cabecera, pie y portada).
-  company('company.name', 'companyName', 'name', 'Nombre de la empresa'),
+  company('company.name', 'companyName', 'name', 'Nombre de la empresa', { knownFactoryValues: RETIRED_COMPANY_NAMES }),
   company('company.slogan', 'companySlogan', 'slogan', 'Eslogan'),
   company('company.footer', 'companyFooterText', 'footer', 'Dirección (pie de página)', { maxLength: 500, knownFactoryValues: [RETIRED_FACTORY_FOOTER] }),
   company('company.phone', 'companyPhone', 'phone', 'Teléfono de la empresa', {

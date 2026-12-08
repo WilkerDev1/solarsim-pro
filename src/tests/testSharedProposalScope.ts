@@ -1,3 +1,4 @@
+import { DEFAULT_LOCAL_COMPANY } from '../types/companyProfile';
 import assert from 'node:assert/strict';
 import { ShareProposalService as service, STORAGE_SHARED_HISTORY_KEY, type SharedProposalRecord } from '../services/shareProposalService';
 import { useSimulationStore } from '../store/useSimulationStore';
@@ -113,6 +114,16 @@ try {
     assert.equal(canonical.success, true);
     assert.equal(canonical.shareUrl, 'https://share.example.invalid/p/confirmed-publication');
     assert.equal(service.getLastSharedInfo(project.id)?.shareUrl, canonical.shareUrl);
+  }
+
+  // El visor recibe el nombre vigente del membrete, no el de fábrica que copió la propuesta; uno propio se respeta.
+  useSimulationStore.setState({ companies: [{ ...DEFAULT_LOCAL_COMPANY, id: 'org-company:org-a', organizationId: 'org-a', name: 'Electsun' }] });
+  for (const [stored, expected] of [['Electsun Dominicana S.R.L.', 'Electsun'], [undefined, 'Electsun'], ['Empresa Propia', 'Empresa Propia']] as const) {
+    let sent: any;
+    globalThis.fetch = async (_url, init) => { sent = JSON.parse(String(init?.body)); return Response.json({ success: true, id: 'issuer-name', shareUrl: 'https://share.example.invalid/p/issuer-name' }); };
+    const issued = { ...project, customization: { ...project.customization, companyName: stored } };
+    assert.equal((await service.shareProposal(issued, calculateProjectFinancialSummary(issued), 7, 'https://share.example.invalid')).success, true);
+    assert.equal(sent.project.customization.companyName, expected);
   }
 
   session('batch-org');
