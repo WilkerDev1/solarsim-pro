@@ -119,6 +119,8 @@ export interface SessionAssistantMessage {
   changeCards?: { callId: string; input: ChangeCardInput }[];
   /** Propuesta abierta al pedirlo: un «sí» con otra abierta no confirma lo de esta. */
   openProposalId?: string;
+  /** Propuestas que la propia sesión abrió en este turno (la creada, la copia): no cuentan como «el usuario abrió otra». */
+  sessionOpened?: string[];
   /** Cuándo empezó el turno (ms). */
   startedAt?: number;
   /** Registro del turno para la exportación (`chatExport.ts`): rondas, razonamiento, herramientas con argumentos y resultado. */
@@ -277,9 +279,12 @@ const openProposalId = (): string | undefined => assistantProjectId(store().acti
 
 /** Lo que hizo un «sí» con lo pendiente: títulos de lo aplicado, de lo confirmado que sigue en la red (revocar) y de lo que espera su botón. */
 interface ChatConfirmation { applied: string[]; running: string[]; held: string[]; failed: { title: string; error: string }[] }
+const ALREADY_RESOLVED = 'Este cambio ya se resolvió.';
 const NO_CONFIRMATION: ChatConfirmation = { applied: [], running: [], held: [], failed: [] };
 const FAILED_NOTE = 'El usuario quiso confirmar esto y NO se aplicó, por el motivo de error. Díselo; si caducó, vuelve a prepararlo.';
 const RUNNING_NOTE = 'El usuario acaba de confirmar esto y la app lo está haciendo: aún no hay resultado y puede fallar. No lo prepares otra vez; compruébalo con get_proposal_deliverables (include: ["link"]) antes de darlo por hecho.';
+const BUTTON_CONFIRMED_NOTE = 'confirmedByButton: el usuario los confirmó con el botón de su tarjeta y la app ya los aplicó; ya no están pendientes, no los repitas.';
+const BUTTON_REJECTED_NOTE = 'rejectedByButton: el usuario los rechazó con el botón de su tarjeta; no se aplicaron y ya no están pendientes.';
 const HELD_NOTE = 'La app NO aplicó estos cambios pendientes con este mensaje: no está claro a cuál se refiere (hay varios, se abrió otra propuesta o pidió otra cosa). Siguen esperando: no los prepares otra vez ni los des por hechos; nómbralos y pide que pulse el botón de la tarjeta que corresponda.';
 
 /** Contexto vivo de la app: el mismo objeto que la última parte del mensaje del usuario (`assistantTurnContext`). */
@@ -347,6 +352,7 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
     sessionFiles.clear();
     turnFiles = [];
     history = [];
+    byButton = { confirmed: [], rejected: [], failed: [] };
     set({ messages: [], busy: false, draft: '', files: [], loadingFiles: 0, composerError: '', queued: null, unseen: false, transcribing: false, voiceDraft: false });
   };
 
@@ -394,6 +400,11 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
   };
   /** Archivos del turno en curso: sus herramientas aún pueden leerlos. */
   let turnFiles: readonly ChatFile[] = [];
+  /**
+   * Lo que el usuario resolvió con el BOTÓN de una tarjeta desde el último turno: el modelo no lo ve pasar (el resultado de la
+   * herramienta sigue diciendo «pendiente»), así que el turno siguiente se lo dice en su contexto, una sola vez.
+   */
+  let byButton: { confirmed: string[]; rejected: string[]; failed: { title: string; error: string }[] } = { confirmed: [], rejected: [], failed: [] };
   /** Aplica el tope de memoria sin soltar nada que esté por enviarse o en uso. */
   const releaseOldFiles = () => releaseOldChatFiles(new Set([...state.files, ...(state.queued?.files ?? []), ...turnFiles].map((f) => f.id)));
   const maxFilesText = `Máximo ${CHAT_FILE_LIMITS.maxFiles} archivos por mensaje`;
@@ -482,13 +493,18 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
       // Los archivos de turnos anteriores siguen disponibles por su id: ni los de este mensaje (llevan marcador) ni los que aún no se enviaron.
       const unsent = new Set([...files, ...state.files, ...(state.queued?.files ?? [])].map((f) => f.id));
       const earlierFiles = earlierChatFiles(listChatFiles(), (fileId) => sessionFiles.has(fileId) && !unsent.has(fileId));
+      // Lo resuelto con el botón desde el último turno se entrega aquí y se olvida (si el turno no llega a salir, se conserva).
+      const button = byButton;
+      byButton = { confirmed: [], rejected: [], failed: [] };
+      const failedConfirmations = [...confirmation.failed, ...button.failed];
+      const buttonNote = [button.confirmed.length ? BUTTON_CONFIRMED_NOTE : '', button.rejected.length ? BUTTON_REJECTED_NOTE : ''].filter(Boolean).join(' ');
       const user: LlmContent = {
         role: 'user',
         parts: [
           { type: 'text', text: text.slice(0, 12000) },
           ...fileParts,
           // Contexto de la app: última parte del mensaje del usuario (después viaja dentro de cada resultado).
-          { type: 'text', text: JSON.stringify({ appContext: { ...liveAppContext(), ...earlierFiles, ...(confirmedByUser.length ? { confirmedByUser, note: 'El usuario acaba de confirmar esos cambios pendientes con este mensaje y la app ya los aplicó: no los repitas.' } : {}), ...(confirmation.running.length ? { confirmedInProgress: confirmation.running, confirmedInProgressNote: RUNNING_NOTE } : {}), ...(confirmation.held.length ? { notConfirmed: confirmation.held, notConfirmedNote: HELD_NOTE } : {}), ...(confirmation.failed.length ? { confirmationFailed: confirmation.failed, confirmationFailedNote: FAILED_NOTE } : {}) } }) },
+          { type: 'text', text: JSON.stringify({ appContext: { ...liveAppContext(), ...earlierFiles, ...(confirmedByUser.length ? { confirmedByUser, note: 'El usuario acaba de confirmar esos cambios pendientes con este mensaje y la app ya los aplicó: no los repitas.' } : {}), ...(confirmation.running.length ? { confirmedInProgress: confirmation.running, confirmedInProgressNote: RUNNING_NOTE } : {}), ...(confirmation.held.length ? { notConfirmed: confirmation.held, notConfirmedNote: HELD_NOTE } : {}), ...(failedConfirmations.length ? { confirmationFailed: failedConfirmations, confirmationFailedNote: FAILED_NOTE } : {}), ...(button.confirmed.length ? { confirmedByButton: button.confirmed } : {}), ...(button.rejected.length ? { rejectedByButton: button.rejected } : {}), ...(buttonNote ? { buttonNote } : {}) } }) },
         ],
       };
 
@@ -558,6 +574,8 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
           const data = response.data as { openSimulator?: boolean; next?: string } | undefined;
           if (call.name === 'create_proposal' && response.status === 'applied' && response.proposalId && data?.openSimulator && !signal.aborted && !stale() && assistantEnabled()) {
             openProposalView({ proposalId: response.proposalId, view: 'simulator' });
+            const createdId = response.proposalId;
+            update((m) => ({ ...m, sessionOpened: [...(m.sessionOpened ?? []), createdId] }));
             // La creación no pasa por un lote por ruta: el dock destaca aquí las secciones que llenó (F5a; las rutas sin ancla
             // no destacan nada).
             dockHighlightStore.publish(response.proposalId, response.changes.length ? response.changes.map((c) => ({ path: c.path, label: c.label })) : CREATED_PROPOSAL_HIGHLIGHTS);
@@ -575,6 +593,8 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
           const copy = copyId ? store().projects.find((p) => p.id === copyId) : undefined;
           if (copy && !signal.aborted && !stale() && assistantEnabled()) {
             openProposalView({ proposalId: copy.id, view: 'simulator' });
+            // La copia la abrió la sesión: un «sí» posterior a lo pendiente sobre la original sigue valiendo.
+            update((m) => ({ ...m, sessionOpened: [...(m.sessionOpened ?? []), copy.id] }));
             opened = {
               proposalId: copy.id,
               data: { ...(response.data as object), sourceProposalId: response.proposalId, opened: 'simulator', note: 'La app ya abrió la copia en el simulador: es la propuesta activa y el usuario la está viendo. No hace falta abrirla.' },
@@ -713,7 +733,7 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
     const open = openProposalId();
     const movedOn = (actionId: string) => {
       const target = last?.changeCards?.find((c) => c.input.actionId === actionId)?.input.proposalId;
-      return !!target && !!open && open !== target && open !== last?.openProposalId;
+      return !!target && !!open && open !== target && open !== last?.openProposalId && !last?.sessionOpened?.includes(open);
     };
     const ambiguous = waiting.length > 1 && waiting.some((action) => isDestructiveTool(action.tool));
     const result: ChatConfirmation = { applied: [], running: [], held: [], failed: [] };
@@ -721,10 +741,28 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
     for (const action of waiting) {
       if (ambiguous || movedOn(action.id) || !confirmsTool(text, action.tool)) { result.held.push(action.title); continue; }
       // Una caducada también pasa por aquí: no se aplica, y su tarjeta y el modelo reciben el motivo.
-      const outcome = session.confirmPending(action.id);
+      const outcome = confirmAction(action.id);
       if (!outcome.success) { result.failed.push({ title: action.title, error: outcome.error || 'No se pudo aplicar.' }); continue; }
       (store().pendingAgentActions.find((a) => a.id === action.id)?.running ? result.running : result.applied).push(action.title);
     }
+    return result;
+  }
+
+  /** Aplica una confirmación pendiente y lo deja en su mensaje (la tarjeta). La usan el botón y el «sí» escrito. */
+  function confirmAction(actionId: string, onSettledError?: (error: string) => void): { success: boolean; error?: string } {
+    const message = state.messages.find((m): m is SessionAssistantMessage => m.role === 'assistant' && m.turn.pendingConfirmations.some((p) => p.actionId === actionId));
+    if (message?.resolutions?.[actionId]) return { success: false, error: ALREADY_RESOLVED };
+    const result = store().confirmAgentAction(actionId);
+    if (message) patchMessage(message.id, (m) => {
+      const next: SessionAssistantMessage = { ...m, resolutions: { ...m.resolutions, [actionId]: result.success ? 'applied' : result.error || 'No se pudo aplicar.' } };
+      return result.success ? syncCreatedProposals(next) : next;
+    });
+    // El fallo de lo que siguió en la red queda en el mensaje: la acción puede salir de la cola y la tarjeta no debe decir «Aplicado».
+    if (message) void result.settled?.then((error) => {
+      if (!error) return;
+      patchMessage(message.id, (m) => ({ ...m, resolutions: { ...m.resolutions, [actionId]: error } }));
+      onSettledError?.(error);
+    });
     return result;
   }
 
@@ -873,22 +911,27 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
       set({ files, ...(asked ? { composerError: files.length > CHAT_FILE_LIMITS.maxFiles ? removeExtraFiles(files.length) : '' } : {}) });
     },
     confirmPending(actionId) {
-      const message = state.messages.find((m): m is SessionAssistantMessage => m.role === 'assistant' && m.turn.pendingConfirmations.some((p) => p.actionId === actionId));
-      if (message?.resolutions?.[actionId]) return { success: false, error: 'Este cambio ya se resolvió.' };
-      const result = store().confirmAgentAction(actionId);
-      if (message) patchMessage(message.id, (m) => {
-        const next: SessionAssistantMessage = { ...m, resolutions: { ...m.resolutions, [actionId]: result.success ? 'applied' : result.error || 'No se pudo aplicar.' } };
-        return result.success ? syncCreatedProposals(next) : next;
+      // El botón de la tarjeta: además de aplicar, queda anotado para decírselo al modelo en el turno siguiente.
+      const title = store().pendingAgentActions.find((a) => a.id === actionId)?.title;
+      const mine = state.messages.some((m) => m.role === 'assistant' && m.turn.pendingConfirmations.some((p) => p.actionId === actionId));
+      const told = byButton;
+      const result = confirmAction(actionId, (error) => {
+        // Falló después, en la red: deja de contarse como aplicado.
+        if (!title || !told.confirmed.includes(title)) return;
+        told.confirmed.splice(told.confirmed.indexOf(title), 1);
+        told.failed.push({ title, error });
       });
-      // El fallo de lo que siguió en la red queda en el mensaje: la acción puede salir de la cola y la tarjeta no debe decir «Aplicado».
-      if (message) void result.settled?.then((error) => {
-        if (error) patchMessage(message.id, (m) => ({ ...m, resolutions: { ...m.resolutions, [actionId]: error } }));
-      });
+      if (title && mine && result.error !== ALREADY_RESOLVED) {
+        if (result.success) told.confirmed.push(title);
+        else told.failed.push({ title, error: result.error || 'No se pudo aplicar.' });
+      }
       return result;
     },
     rejectPending(actionId) {
+      const title = store().pendingAgentActions.find((a) => a.id === actionId && a.status === 'pending')?.title;
       store().rejectAgentAction(actionId);
       const message = state.messages.find((m): m is SessionAssistantMessage => m.role === 'assistant' && m.turn.pendingConfirmations.some((p) => p.actionId === actionId));
+      if (message && title && !message.resolutions?.[actionId]) byButton.rejected.push(title);
       if (message) patchMessage(message.id, (m) => ({ ...m, resolutions: { ...m.resolutions, [actionId]: 'rejected' } }));
     },
     undoActivity(activityId) {
