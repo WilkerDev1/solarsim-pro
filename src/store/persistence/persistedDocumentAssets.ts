@@ -5,8 +5,8 @@ import type { PersistCodec, TextStorage } from './deferredStorage';
  * Imágenes del documento guardadas una sola vez en la persistencia local.
  *
  * Los logos (`customization.*LogoBase64`, logos de la empresa) y las miniaturas de anexos se repetían en cada
- * propuesta, versión del historial, cola, conflicto y archivo de organización: ~98% de cada escritura, que serializa
- * todo el espacio en el hilo principal. Al escribir, cada imagen se sustituye por `asset:sha256:<hex>` (mismo
+ * propuesta, versión del historial, cola, conflicto, cambio del asistente y archivo de organización: ~98% de cada
+ * escritura, que serializa todo el espacio en el hilo principal. Al escribir, cada imagen se sustituye por `asset:sha256:<hex>` (mismo
  * formato que la API, `shared/documentAssets.ts`) y su contenido se guarda una vez en la clave `<nombre>-assets`.
  * Al hidratar se expanden: el store, el PDF, la publicación web y la sincronización siguen viendo el base64.
  *
@@ -39,7 +39,8 @@ const subtleSha256: DocumentAssetHasher = async (text) => {
 
 type Rec = Record<string, any>;
 const isRecord = (value: unknown): value is Rec => !!value && typeof value === 'object' && !Array.isArray(value);
-interface Pass { used: Set<string>; pending: boolean }
+/** `only`: colapsa solo estas imágenes (las ya guardadas) y deja el resto en línea; esa versión parcial no se reutiliza. */
+interface Pass { used: Set<string>; pending: boolean; only?: ReadonlySet<string> }
 
 const mapArray = (value: unknown, map: (item: any) => any) => {
   if (!Array.isArray(value)) return value;
@@ -110,7 +111,7 @@ export function createPersistedDocumentAssets(options: { hash?: DocumentAssetHas
   /** Hashes present in each name's side key, and those the value being written references. */
   const stored = new Map<string, Set<string>>();
   const writing = new Map<string, Set<string>>();
-  const caches = { project: new WeakMap<object, { out: unknown; hashes: string[] }>(), customization: new WeakMap<object, { out: unknown; hashes: string[] }>(), company: new WeakMap<object, { out: unknown; hashes: string[] }>(), quotation: new WeakMap<object, { out: unknown; hashes: string[] }>() };
+  const caches = { project: new WeakMap<object, { out: unknown; hashes: string[] }>(), customization: new WeakMap<object, { out: unknown; hashes: string[] }>(), company: new WeakMap<object, { out: unknown; hashes: string[] }>(), quotation: new WeakMap<object, { out: unknown; hashes: string[] }>(), undo: new WeakMap<object, { out: unknown; hashes: string[] }>() };
 
   const runBatch = async () => {
     const texts = queue;
@@ -140,6 +141,7 @@ export function createPersistedDocumentAssets(options: { hash?: DocumentAssetHas
   const image = (text: string, pass: Pass): string => {
     if (!isAssetCandidate(text)) return text;
     const sha = hashOf.get(text);
+    if (pass.only && !(sha && pass.only.has(sha))) return text;
     if (sha) { pass.used.add(sha); return assetRef(sha); }
     pass.pending = true;
     enqueue(text);
@@ -148,6 +150,7 @@ export function createPersistedDocumentAssets(options: { hash?: DocumentAssetHas
   /** Collapsed copy of an unchanged object is reused; one with an image still being hashed is recomputed later. */
   const cached = (cache: WeakMap<object, { out: unknown; hashes: string[] }>, value: unknown, pass: Pass, collapse: (inner: Pass) => unknown) => {
     if (!isRecord(value)) return value;
+    if (pass.only) return collapse(pass);
     const hit = cache.get(value);
     if (hit) { for (const sha of hit.hashes) pass.used.add(sha); return hit.out; }
     const inner: Pass = { used: new Set(), pending: false };
@@ -158,6 +161,9 @@ export function createPersistedDocumentAssets(options: { hash?: DocumentAssetHas
     return out;
   };
   const project = (value: unknown, pass: Pass) => cached(caches.project, value, pass, (inner) => mapDocumentAssetFields(value, (text) => image(text, inner)));
+  /** Datos para deshacer un cambio del asistente: `before` lleva secciones de la propuesta, también `customization`. */
+  const undo = (value: unknown, pass: Pass) =>
+    cached(caches.undo, value, pass, (inner) => withField(value, 'before', (before) => mapDocumentAssetFields(before, (text) => image(text, inner))));
   /** Inline images of a quotation get the quotation prefix; server references (`asset:sha256:`) stay as they are. */
   const quotation = (value: unknown, pass: Pass) => cached(caches.quotation, value, pass, (inner) => mapQuotationImages(value, (text) => {
     if (isAssetRef(text)) return text;
@@ -191,6 +197,7 @@ export function createPersistedDocumentAssets(options: { hash?: DocumentAssetHas
       defaultDocumentCustomization: (value) => customization(value, pass),
       documentTemplatesByCompany: (value) => mapRecord(value, (item) => customization(item, pass)),
       companies: (value) => mapArray(value, (item) => company(item, pass)),
+      agentActivity: (value) => mapArray(value, (entry) => withField(entry, 'undo', (data) => undo(data, pass))),
       quotations: (value) => mapArray(value, (item) => quotation(item, pass)),
       quotationDeletionQueue: (value) => mapArray(value, (command) => withField(command, 'quotation', (data) => quotation(data, pass))),
       quotationLibrary: (value) => library(value, pass),
@@ -277,10 +284,13 @@ export function createPersistedDocumentAssets(options: { hash?: DocumentAssetHas
         try {
           writeAssets(name, storage, entries);
         } catch {
-          // Sin espacio para la clave de imágenes (el blob anterior en línea aún ocupa el suyo): esta escritura va en
-          // línea, como antes, para que el estado siempre se guarde. La siguiente reescritura vuelve a intentarlo
-          // cuando el blob principal ya libera espacio.
-          return state;
+          // Sin espacio para la clave de imágenes (el blob anterior en línea aún ocupa el suyo): las que faltan van en
+          // línea en esta escritura, para que el estado siempre se guarde, y las ya guardadas siguen como referencia.
+          // La siguiente reescritura vuelve a intentarlo cuando el blob principal ya libera espacio.
+          const partial: Pass = { used: new Set(), pending: false, only: known };
+          const fallback = collapseState(state, partial);
+          writing.set(name, partial.used);
+          return fallback;
         }
       }
       writing.set(name, pass.used);

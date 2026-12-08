@@ -13,6 +13,7 @@ import { normalizeBrandName, inferBrandFromText } from '../../utils/equipmentBra
 import { DEFAULT_DOCUMENT_CUSTOMIZATION } from '../../constants/defaultDocumentCustomization';
 import { migrateDefaultSimulationSettings } from '../defaultSimulationSettings';
 import { normalizeAgentPolicy } from '../slices/agentSlice';
+import { compactAgentActivity } from '../agentActivity/compactActivity';
 import { migrateAppAssistantEnabled } from './appAssistantEnablement';
 import { migrateLegacySpecs } from '../../../shared/equipment';
 import { migrateStoredGeminiModel, normalizeAiProviderSettings } from '../slices/aiSlice';
@@ -239,7 +240,8 @@ export function hydrateSimulationStore(state: SimulationStore | undefined, optio
 
     state.documentTemplatesByCompany ||= {};
     state.agentPolicy = normalizeAgentPolicy(state.agentPolicy);
-    if (!Array.isArray(state.agentActivity)) state.agentActivity = [];
+    // Hasta la 2.17.0 cada cambio guardaba la propuesta entera como huella: compactarlo al abrir libera ese espacio.
+    state.agentActivity = Array.isArray(state.agentActivity) ? compactAgentActivity(state.agentActivity) : [];
     state.pendingAgentActions = [];
     Object.assign(state, migrateStoredGeminiModel(state.geminiModel, state.geminiModelChosenByUser));
     Object.assign(state, normalizeAiProviderSettings(state));
@@ -247,6 +249,7 @@ export function hydrateSimulationStore(state: SimulationStore | undefined, optio
     if (state.defaultSimulationSettings) state.defaultSimulationSettings = migrateDefaultSimulationSettings(state.defaultSimulationSettings);
     Object.assign(state, normalizePriceState(state));
     for (const workspace of Object.values(state.organizationWorkspaces || {})) {
+      if (Array.isArray(workspace?.agentActivity)) workspace.agentActivity = compactAgentActivity(workspace.agentActivity);
       if (workspace?.defaultSimulationSettings) workspace.defaultSimulationSettings = migrateDefaultSimulationSettings(workspace.defaultSimulationSettings);
       if (workspace && ('genericPrices' in workspace || 'pricePending' in workspace || 'proposalPriceLive' in workspace)) Object.assign(workspace, normalizePriceState(workspace));
     }
