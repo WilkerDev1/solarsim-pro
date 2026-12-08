@@ -351,6 +351,9 @@ export async function installMockBackend(page: Page, options: MockBackendOptions
     if (path.startsWith('/api/equipment-prices/')) return json(route, 200, { success: true, observations: [], prices: {} });
     if (path === '/api/equipment-assets' || path.startsWith('/api/equipment-assets/')) return json(route, 404, { error: 'Activo no encontrado' });
 
+    // Ajustes → Agentes e IA consulta el acceso del MCP remoto: en la organización sintética está apagado.
+    if (path === '/api/agent-access/status' && method === 'GET') return json(route, 200, { enabled: false, oauthEnabled: false });
+
     state.unexpected.push(`${method} ${request.url()} (API sin simular)`);
     return json(route, 404, { error: `Ruta sin simular en E2E: ${method} ${path}` });
   };

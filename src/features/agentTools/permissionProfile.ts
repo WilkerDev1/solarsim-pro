@@ -11,6 +11,11 @@
  *   precios genéricos, clientes, estado y decisión comercial, papelera, borrados, compartir) pide confirmación salvo el modo
  *   sin confirmación explícito (bypass), que nunca salta lo que no se deshace.
  * - Los agentes externos (`mcp`) nunca leen el perfil.
+ * - Anexar un archivo del chat (`chatAttachment`) se confirma siempre en el asistente de la app, salvo que el usuario encienda
+ *   «Anexar archivos sin pedir confirmación» (`appAssistantAttachWithoutConfirm`, apagado de fábrica). Con el ajuste, el anexo
+ *   se decide como un borrador dentro de la propuesta (tiene deshacer): manda el nivel de «Borradores» de este equipo
+ *   («Pedir confirmación» confirma, «Bloquear» bloquea) y «Bloquear» en «Cambios sensibles» lo sigue bloqueando. El perfil
+ *   de precios no interviene (un anexo no es un precio) y el ajuste no alcanza a ninguna otra herramienta.
  *
  * La política del dispositivo manda sobre el perfil: «Bloquear» bloquea y «Pedir confirmación» en borradores confirma.
  * Los permisos de la cuenta, la papelera, los conflictos y lo que oculta la organización NO se deciden aquí: los revalida
@@ -30,6 +35,8 @@ export interface AgentPermissionRequest {
   scope: AgentToolScope;
   /** `false` para lo que la actividad no puede deshacer (BYPASS_EXEMPT_TOOLS): nunca se aplica sin confirmación. */
   undoable: boolean;
+  /** `attach_file_to_proposal` del asistente de la app: la única petición que lee `appAssistantAttachWithoutConfirm`. */
+  chatAttachment?: boolean;
 }
 
 /** ¿Aplica la edición en vivo a esta petición? Solo el asistente de la app, con el perfil, dentro de una propuesta. */
@@ -42,6 +49,11 @@ export function decideAgentToolPermission(policy: AgentPolicy, request: AgentPer
   const levels = policy[request.source === 'mcp' ? 'external' : 'internal'];
   if (levels[request.kind] === 'deny') return 'deny';
   if (request.kind === 'read') return 'apply';
+  if (request.chatAttachment && request.source === 'app-assistant' && policy.appAssistantAttachWithoutConfirm) {
+    // El usuario pidió no confirmar sus anexos: se trata como un borrador de la propuesta y manda el nivel de borradores.
+    if (levels.draft === 'deny') return 'deny';
+    return levels.draft === 'allow' ? 'apply' : 'confirm';
+  }
   if (liveEditApplies(policy, request)) {
     // Dentro de una propuesta el cambio se trata como un borrador (diff y deshacer): manda el nivel de borradores.
     if (levels.draft === 'deny') return 'deny';

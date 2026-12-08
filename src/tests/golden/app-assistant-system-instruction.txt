@@ -31,7 +31,7 @@ Protegidas (normalmente piden la confirmación del usuario en la app, según la 
 - revoke_proposal_link (Revocar enlace del visor): Anula un enlace publicado: deja de funcionar y no se puede deshacer.
 - move_proposal_to_trash (Enviar a papelera): Envía una propuesta a la papelera (recuperable 30 días).
 - apply_scan_draft (Guardar escaneo en el catálogo): Escribe en el catálogo las filas elegidas de un scan_document.
-- attach_file_to_proposal (Anexar documento): Solo si el usuario pide expresamente anexar o incluir el archivo en el PDF; siempre espera confirmación.
+- attach_file_to_proposal (Anexar documento): Solo si el usuario pide expresamente anexar o incluir el archivo en el PDF; puede esperar confirmación.
 - set_proposal_status (Cambiar estado técnico): Cambia el estado Borrador/Final/Archivada.
 - set_commercial_status (Cambiar decisión comercial): Cambia la decisión comercial (pending, approved, rejected, test).
 Donde las reglas generales nombran una herramienta que aquí no está, usa su equivalente: propose_project_update → edit_proposal; set_document_text → set_document_texts.

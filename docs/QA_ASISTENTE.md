@@ -96,6 +96,7 @@ Lo que decide el modelo real aquí no lo cubre el guion de pruebas (`npm test --
 | Cuatro turnos después, pedir un dato de una tabla del PDF del primer turno | Paso «Leyendo el archivo…» y el dato correcto, con su fila |
 | Adjuntar una factura y pedir la propuesta | «Leyendo factura…» una vez; no avisa de sellos («DUPLICADO»), fechas ni nombres; sí de lo que falte (meses, distribuidora, tarifa); la dirección sale aunque esté incompleta |
 | «Usa la factura» sin pedir anexarla | Ningún anexo: anexar sigue exigiendo que se pida y la confirmación en la tarjeta |
+| «Anexa esta factura al PDF» con «Anexar archivos sin pedir confirmación» encendido (Ajustes → Agentes) | Se anexa al momento: tarjeta «Aplicado» con archivo y destino y botón Deshacer, que lo quita; con el ajuste apagado (de fábrica), la tarjeta de confirmación de siempre. «Usa la factura» sigue sin anexar |
 | «El kWh le sale a 23 pesos» / «la mano de obra son 8.500 pesos por kWp» | El cambio se aplica con la conversión hecha por la app (la tarjeta y el aviso traen la cuenta con la tasa); el modelo no divide por su cuenta |
 | «¿Cuánto es el cargo fijo de BTS1 en EDESUR?» | Consulta solo esa tarifa (paso «Consultando tarifas…» una o dos veces) y responde con la cifra de la referencia |
 | «Duplica esta propuesta y bájale el margen» | La copia se abre sola una vez (sin un segundo «Abriendo la propuesta…») y, si heredó anexos manuales, lo dice |

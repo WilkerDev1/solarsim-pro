@@ -6,7 +6,8 @@
  * herramientas remotas y AGENT_RULES_ES quedan idénticas byte a byte (copias doradas de F0) para que la 2.11.0 sea solo de
  * cliente. Por eso `create_proposal`, `open_proposal` y `attach_file_to_proposal` tienen aquí su propia versión, que
  * sustituye a la compartida SOLO en el conjunto del asistente de la app; la compartida sigue igual para los agentes externos.
- * La de `attach_file_to_proposal` exige petición expresa y confirmación en la app (`guarded` + `ALWAYS_CONFIRM_TOOLS`).
+ * La de `attach_file_to_proposal` exige petición expresa y confirmación en la app (`guarded` + `ALWAYS_CONFIRM_TOOLS`), salvo
+ * con el ajuste «Anexar archivos sin pedir confirmación» (`permissionProfile.ts`): el resultado dice si se aplicó o espera.
  *
  * Kinds: los de siempre (`read`, `draft`, `guarded`); un kind nuevo haría que electron/mcp descartara la lista entera.
  * Esquemas: profundidad acotada (raíz → lista → objeto de una capa) y tamaño limitado; lo vigila `testAssistantToolset`.
@@ -191,7 +192,7 @@ export const APP_ASSISTANT_OWN_TOOLS: readonly AgentToolDefinition[] = [
   },
   {
     name: 'attach_file_to_proposal', title: 'Anexar documento', kind: 'guarded', category: 'attachments', surfaces: SURFACE,
-    description: 'Solo si el usuario pide expresamente anexar o incluir el archivo en el PDF; siempre espera confirmación. Anexa a la propuesta un archivo del chat (fileId): un PDF, o una imagen PNG/JPEG como una página PDF. El anexo sale completo en el entregable: avísalo. Usar sus datos (factura, ficha, hoja) no es pedir anexarlo.',
+    description: 'Solo si el usuario pide expresamente anexar o incluir el archivo en el PDF; puede esperar confirmación. Anexa a la propuesta un archivo del chat (fileId): un PDF, o una imagen PNG/JPEG como una página PDF. El anexo sale completo en el entregable: avísalo. Usar sus datos (factura, ficha, hoja) no es pedir anexarlo.',
     inputSchema: findAgentTool('attach_file_to_proposal')!.inputSchema,
   },
   {

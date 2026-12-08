@@ -37,7 +37,7 @@ export const BYPASS_EXEMPT_TOOLS: ReadonlySet<string> = new Set(['add_commercial
  * `publish_proposal_link`: publicar hace pública la propuesta para quien tenga el enlace y no se deshace.
  * `revoke_proposal_link`: el enlace deja de funcionar para el cliente y no se deshace.
  * `apply_scan_draft`: lo leído de un documento adjunto (datos no confiables) solo entra al catálogo compartido si el usuario lo revisa.
- * `attach_file_to_proposal`: un archivo del chat (p. ej. factura del cliente) entra al PDF entregable y se sincroniza; en la app nunca se anexa sin confirmación explícita.
+ * `attach_file_to_proposal`: un archivo del chat (p. ej. factura del cliente) entra al PDF entregable y se sincroniza; en la app se confirma siempre, salvo que el usuario encienda «Anexar archivos sin pedir confirmación» (`permissionProfile.ts`), que solo lee el asistente de la app.
  */
 export const ALWAYS_CONFIRM_TOOLS: ReadonlySet<string> = new Set(['suggest_equipment_alternative', 'publish_proposal_link', 'revoke_proposal_link', 'apply_scan_draft', 'attach_file_to_proposal']);
 /**
@@ -286,7 +286,7 @@ async function executeNative(handler: NativeHandler, definition: AgentToolDefini
   // The policy or the account role may have changed while the handler awaited: decide with today's permissions,
   // never with the ones captured before the await.
   // Una sola decisión (permissionProfile.ts): política por fuente, perfil «edición en vivo», bypass y sus excepciones.
-  const decision = decideAgentToolPermission(store().agentPolicy, { source: ctx.source, kind, scope, undoable: !BYPASS_EXEMPT_TOOLS.has(definition.name) && !alwaysConfirms(definition.name, ctx.source) });
+  const decision = decideAgentToolPermission(store().agentPolicy, { source: ctx.source, kind, scope, undoable: !BYPASS_EXEMPT_TOOLS.has(definition.name) && !alwaysConfirms(definition.name, ctx.source), chatAttachment: definition.name === 'attach_file_to_proposal' });
   if (decision === 'deny')
     return { status: 'error', code: 'denied', message: 'Los permisos de agentes de este dispositivo no permiten esta acción.' };
   if (!canWriteNow()) return { status: 'error', code: 'tool_failed', message: readOnlyMessage(store().syncSettings) };
