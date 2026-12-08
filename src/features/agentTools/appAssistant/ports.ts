@@ -23,7 +23,9 @@ export interface InvoiceExtraction {
   /** Doce consumos de enero a diciembre (kWh). */
   monthlyConsumptionKWh?: number[];
   averageMonthlyKWh?: number;
-  /** Lo que la lectura no pudo confirmar, en español. */
+  /** Notas u observaciones impresas o manuscritas que afectan a la propuesta, tal como se leen. */
+  notes?: string[];
+  /** Lo que impide crear la propuesta o hace dudoso un dato leído, en español. */
   issues?: string[];
 }
 

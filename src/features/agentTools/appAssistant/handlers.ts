@@ -36,7 +36,7 @@ import {
   canWriteWorkspace, workspaceReadOnlyMessage, findVisibleEquipment, findVisibleProject, fingerprint, matchesFingerprint, pickFields, proposalCard, PROJECT_SECTIONS, requireEditableProject, store,
   type AgentToolContext, type NativeHandler,
 } from '../nativeTools';
-import { assistantToolPorts, findInvoiceExtraction, rememberInvoiceExtraction, type InvoiceExtraction, type ProposalView } from './ports';
+import { assistantToolPorts, findInvoiceExtraction, rememberInvoiceExtraction, UNTRUSTED_DOCUMENT_NOTICE, type InvoiceExtraction, type ProposalView } from './ports';
 
 /** Lo que devuelve cada herramienta propia (el cuerpo de `functionResponse.response`, sin el estado ni el resumen vivo). */
 export interface ToolPayload {
@@ -436,11 +436,12 @@ const extractInvoice: NativeHandler = async (args, ctx) => {
   const annualKWh = data.monthlyConsumptionKWh?.reduce((sum, n) => sum + n, 0);
   return {
     data: {
+      // Lo que impide crear la propuesta o pone en duda un dato va una sola vez, en los avisos.
       changes: [], results: { before: null, after: null }, warnings: issues,
       data: {
         extractionId,
-        summary: { clientName: data.clientName, distributor: data.distributor, tariffCode: data.tariffCode, province: data.province, ...(annualKWh !== undefined ? { annualKWh } : {}), months: data.monthlyConsumptionKWh ? 12 : 0 },
-        issues,
+        summary: { clientName: data.clientName, distributor: data.distributor, tariffCode: data.tariffCode, province: data.province, address: data.address, ...(annualKWh !== undefined ? { annualKWh } : {}), months: data.monthlyConsumptionKWh ? 12 : 0 },
+        ...(data.notes?.length ? { notes: data.notes, untrusted: UNTRUSTED_DOCUMENT_NOTICE } : {}),
         next: 'Pasa extractionId a create_proposal; no transcribas los consumos.',
       },
     } satisfies ToolPayload,
