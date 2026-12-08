@@ -11,8 +11,8 @@
  * si está bien formado (`closedTurnProblems`), con los PDF sustituidos por una referencia.
  *
  * Puertos de F3a que conecta: `openProposal` (navega: abre la propuesta en la vista pedida) y `extractInvoice` (lee la
- * factura adjunta con visión por LlmClient). Tras `create_proposal` aplicada con `openSimulator`, la sesión abre el simulador
- * en la propuesta nueva y se lo dice al modelo en el mismo resultado.
+ * factura adjunta con visión por LlmClient). Tras `create_proposal` aplicada con `openSimulator`, o `duplicate_proposal`
+ * aplicada, la sesión abre el simulador en la propuesta nueva y se lo dice al modelo en el mismo resultado.
  *
  * El texto en streaming vive aquí, no en el store de la simulación: un fragmento no dispara los selectores del simulador.
  *
@@ -631,6 +631,19 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
               ...(response.proposal ? { proposal: { ...response.proposal, open: true } } : {}),
             };
           }
+          // duplicate_proposal aplicada: la copia queda abierta y es la propuesta activa. Solo cambia lo que recibe el modelo
+          // (que pase a hablar de la copia); las tarjetas y el estado del turno siguen con la respuesta de la herramienta.
+          let opened: Partial<AssistantToolResponse> | undefined;
+          const copyId = call.name === 'duplicate_proposal' && response.status === 'applied' ? (response.data as { proposalId?: string } | undefined)?.proposalId : undefined;
+          const copy = copyId ? store().projects.find((p) => p.id === copyId) : undefined;
+          if (copy && !signal.aborted && !stale() && assistantEnabled()) {
+            openProposalView({ proposalId: copy.id, view: 'simulator' });
+            opened = {
+              proposalId: copy.id,
+              data: { ...(response.data as object), sourceProposalId: response.proposalId, opened: 'simulator', note: 'La app ya abrió la copia en el simulador: es la propuesta activa y el usuario la está viendo. No hace falta abrirla.' },
+              proposal: proposalStateSummary(copy, { open: true, mode: energyCalculationMode(effectiveFeatureSettings(store())) }),
+            };
+          }
           const { before, after } = response.results ?? { before: null, after: null };
           // Una vista previa (size_system, previewOnly) no deja nada pendiente: su «después» no es el estado de la propuesta.
           const hypothetical = (response.data as { applied?: boolean } | undefined)?.applied === false;
@@ -643,7 +656,7 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
           const project = response.proposalId ? store().projects.find((p) => p.id === response.proposalId) : undefined;
           const knownAssumptions = assistant.turn.assumptions.length;
           reduce(toolResponseEvents(call.callId, response, { ...(project ? { project } : {}), args: call.args }));
-          logDone(response);
+          logDone({ ...response, ...opened });
           // La tarjeta de cambio (F5a) con los datos reales de la respuesta: diff, resultados antes/después, avisos y los
           // supuestos que esta llamada declaró. Una consulta no tiene tarjeta; un error solo si la herramienta escribe.
           const title = typeof call.args.title === 'string' && call.args.title.trim() ? call.args.title.trim() : assistantToolLabel(call.name);
@@ -671,7 +684,7 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
               ? { ...m, createdProposals: m.createdProposals.map((c) => ({ ...c, card: refreshCreatedProposalCard(c.card, response) })) }
               : m));
           // Las tarjetas son de la interfaz: el modelo recibe la forma común sin ellas.
-          const { cards: _cards, ...body } = response;
+          const { cards: _cards, ...body } = { ...response, ...opened };
           return body as unknown as Record<string, unknown>;
         },
       });
