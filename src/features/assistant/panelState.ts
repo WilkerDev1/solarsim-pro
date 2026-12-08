@@ -3,7 +3,7 @@
  *
  * - `assistantBadge`: la insignia discreta del botón del asistente (trabajo en curso o cambios sin ver con el panel cerrado).
  * - `turnChangeCards`: las tarjetas de cambio (ChangeCard de F5a) de un turno, sin las de un fallo que el modelo reintentó
- *   con éxito (`recoveredToolCalls`) y con su estado al día: lo deshecho (desde el
+ *   con éxito (`recoveredToolCalls`), que con el turno en curso tampoco se adelantan, y con su estado al día: lo deshecho (desde el
  *   panel o por `undo_change`) pasa a «deshecho», un Deshacer fallido muestra su motivo (y solo deja de ofrecerse si el fallo
  *   es permanente), lo confirmado o rechazado deja de pedir confirmación y lo caducado se ve caducado antes de pulsarlo.
  * - `turnUndoTargets`: lo que revierte «Deshacer todo el turno» (sin lo que ya falló de forma permanente).
@@ -25,6 +25,15 @@ export function assistantBadge(state: Pick<AssistantSessionState, 'busy' | 'unse
   if (state.busy) return { kind: 'working', label: state.queued ? 'trabajando; tu mensaje está en cola' : 'trabajando' };
   if (state.unseen) return { kind: 'unseen', label: 'respuesta o cambios sin ver' };
   return { kind: null, label: '' };
+}
+
+/**
+ * El texto de la burbuja del asistente: el que está llegando, la respuesta final o, mientras trabaja, su última nota
+ * (`progress`), que se queda en su sitio hasta que otro texto la sustituye.
+ */
+export function turnVisibleText(message: Pick<SessionAssistantMessage, 'turn' | 'liveText' | 'progressText'>): { text: string; progress: boolean } {
+  const text = message.liveText.trim() ? message.liveText : message.turn.text;
+  return text || !message.progressText ? { text, progress: false } : { text: message.progressText, progress: true };
 }
 
 export interface TurnChangeCard {
@@ -69,7 +78,9 @@ export function turnChangeCards(
     // papelera), se mantiene para reintentar.
     return { ...input, ...(message.undoBlocked?.[id] ? { activityId: undefined } : {}), error: { code: 'undo_failed', message: failed } };
   };
-  return (message.changeCards ?? []).filter(({ callId, input }) => !(input.status === 'error' && recovered.has(callId))).map(({ callId, input }) => {
+  // Y mientras el turno sigue, el fallo espera: el modelo suele corregirlo en la ronda siguiente. Al cerrar sin recuperarlo, sale.
+  const running = message.turn?.status === 'running';
+  return (message.changeCards ?? []).filter(({ callId, input }) => !(input.status === 'error' && (running || recovered.has(callId)))).map(({ callId, input }) => {
     if (input.status === 'applied') return { callId, input: applied(input) };
     if (input.status === 'pending_confirmation' && input.actionId) {
       const resolution = message.resolutions?.[input.actionId];

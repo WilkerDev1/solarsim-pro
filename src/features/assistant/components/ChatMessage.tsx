@@ -64,6 +64,8 @@ interface Props {
   children?: React.ReactNode;
   files?: readonly string[];
   variant?: 'error';
+  /** Nota de trabajo del turno en curso (atenuada): la respuesta final la sustituye. */
+  progress?: boolean;
   /** Acciones del turno (sólo se muestran las que el contenedor ofrece). */
   onCopy?: () => void | Promise<void>;
   onRetry?: () => void;
@@ -78,7 +80,7 @@ interface Props {
  * User turns are plain-text bubbles aligned right; assistant prose renders a safe markdown subset
  * (no HTML, no links) under a one-line identity (avatar + author), with a row of turn actions.
  */
-export function ChatMessage({ role, text, children, files, variant, onCopy, onRetry, onReuse, onOpenSettings, guide, onSignIn }: Props) {
+export function ChatMessage({ role, text, children, files, variant, progress, onCopy, onRetry, onReuse, onOpenSettings, guide, onSignIn }: Props) {
   if (role === 'user')
     return (
       <article className="assistant-message assistant-message-user">
@@ -105,7 +107,7 @@ export function ChatMessage({ role, text, children, files, variant, onCopy, onRe
         <span>SolarSim IA</span>
         {error && <span className="assistant-message-tag">No se completó</span>}
       </div>
-      <div className="assistant-message-text">
+      <div className="assistant-message-text" data-progress={progress || undefined}>
         {error ? (
           <>
             <p><strong>{guide ? guide.title : missingKey ? 'Falta la clave de Gemini.' : 'No pude completar la respuesta.'}</strong> {guide ? guide.text : missingKey ? 'Configúrala en Ajustes de IA y vuelve a intentarlo.' : 'Tu mensaje y el borrador se conservan.'}</p>

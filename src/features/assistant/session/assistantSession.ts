@@ -79,6 +79,11 @@ export interface SessionAssistantMessage {
   turn: TurnState;
   /** Texto que está llegando en la ronda en curso (aún no aceptado). */
   liveText: string;
+  /**
+   * Última nota del modelo en una ronda que terminó en herramientas («Voy a mirar…»): se ve mientras trabaja y no entra en la
+   * respuesta final, salvo que el turno acabe sin texto final.
+   */
+  progressText?: string;
   /** Último resumen de pensamiento del modelo (se muestra mientras trabaja). */
   thinking?: string;
   outcome?: LoopOutcome;
@@ -253,6 +258,9 @@ const CREATED_PROPOSAL_HIGHLIGHTS = [
 ] as const;
 
 const toolKind = (name: string) => appAssistantToolDefinitions().find((d) => d.name === name)?.kind;
+
+/** ¿La herramienta escribe? (todo lo declarado que no es de lectura). */
+export const isWriteTool = (name: string): boolean => toolKind(name) !== 'read';
 
 /** Nombre legible de una herramienta del conjunto (su título declarado). */
 export function assistantToolLabel(name: string): string {
@@ -565,8 +573,13 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
           } else if (event.type === 'text') update((m) => ({ ...m, liveText: m.liveText + event.text }));
           else if (event.type === 'thought') update((m) => ({ ...m, thinking: `${m.thinking ?? ''}${event.text}`.slice(-240), log: appendThought(m.log ?? [], at, event.text) }));
           else if (event.type === 'round_finished') {
-            update((m) => ({ ...m, liveText: '', thinking: undefined, ...(event.text ? { log: [...(m.log ?? []), { at, type: 'text' as const, text: event.text }] } : {}) }));
-            if (event.text) reduce({ type: 'text_delta', text: assistant.turn.text ? `\n\n${event.text}` : event.text });
+            // En una sola escritura: la burbuja pasa de «llegando» a nota o a respuesta sin quedarse vacía en medio.
+            const note = event.toolCalls > 0;
+            update((m) => ({
+              ...m, liveText: '', thinking: undefined,
+              ...(event.text ? { log: [...(m.log ?? []), { at, type: 'text' as const, text: event.text }] } : {}),
+              ...(event.text.trim() ? (note ? { progressText: event.text } : { turn: reduceTurnEvent(m.turn, { type: 'text_delta', text: event.text }, references(m.turn)) }) : {}),
+            }));
           } else if (event.type === 'round_retry') logEntries((log) => [...log, { at, type: 'retry', round: event.round, reason: event.reason }]);
           else if (event.type === 'model_fallback')
             update((m) => ({
@@ -643,7 +656,7 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
             title: alternative ? 'Alternativa del catálogo' : title, ...(notice ? { notice } : {}),
             assumptions: assistant.turn.assumptions.slice(knownAssumptions),
           });
-          if (card && (card.status !== 'error' || toolKind(call.name) !== 'read'))
+          if (card && (card.status !== 'error' || isWriteTool(call.name)))
             update((m) => ({ ...m, changeCards: [...(m.changeCards ?? []), { callId: call.callId, input: card }] }));
           // Entregables (PDF fusionado y enlace real) y documento escaneado: su tarjeta propia. Los bytes del PDF no van aquí.
           const toolCard = response.duplicate ? null : toolCardFromResponse(response);
@@ -672,6 +685,8 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
           if (starts.length > MAX_HISTORY_TURNS) history = history.slice(starts[starts.length - MAX_HISTORY_TURNS]);
         }
       }
+      // Sin texto final (a veces Gemini, o un turno cortado), la última nota es la respuesta.
+      if (!assistant.turn.text.trim() && assistant.progressText) reduce({ type: 'text_delta', text: assistant.progressText });
       const missing = [...new Set([...incomplete.values()].flat())];
       if (result.outcome === 'failed') reduce({ type: 'recoverable_error', code: result.error?.code ?? 'failed', message: result.error?.message ?? 'No se pudo completar.', recoverable: false });
       else reduce({ type: 'turn_finished', summary: { missing } });
@@ -682,7 +697,7 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
           ? localTurnSummaryText(assistant.turn, 'cancelled', toolCount).replace(/^Detenido\./, DISABLED_NOTICE)
           : localTurnSummaryText(assistant.turn, result.outcome, toolCount, result.error);
       update((m) => ({
-        ...m, liveText: '', thinking: undefined, outcome: result.outcome,
+        ...m, liveText: '', progressText: undefined, thinking: undefined, outcome: result.outcome,
         log: [...(m.log ?? []), {
           at: Date.now(), type: 'closed', outcome: result.outcome, toolCalls: result.toolCalls,
           ...(result.error ? { error: { code: result.error.code, message: result.error.message } } : {}), ...(result.truncated ? { truncated: true } : {}), ...(notice ? { notice } : {}),
@@ -703,7 +718,7 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
       const disabled = abort.signal.reason === 'disabled';
       if (cancelled) reduce({ type: 'turn_finished', summary: {} });
       else reduce({ type: 'recoverable_error', code: loopError.code, message: loopError.message, recoverable: false });
-      update((m) => ({ ...m, log: [...(m.log ?? []), { at: Date.now(), type: 'closed', outcome: cancelled ? 'cancelled' : 'failed', toolCalls: toolCount, ...(cancelled ? {} : { error: loopError }) }], liveText: '', thinking: undefined, outcome: cancelled ? 'cancelled' : 'failed', ...(cancelled ? { notice: disabled ? DISABLED_NOTICE : 'Detenido.' } : { error: loopError, retryText: text }) }));
+      update((m) => ({ ...m, log: [...(m.log ?? []), { at: Date.now(), type: 'closed', outcome: cancelled ? 'cancelled' : 'failed', toolCalls: toolCount, ...(cancelled ? {} : { error: loopError }) }], liveText: '', progressText: undefined, thinking: undefined, outcome: cancelled ? 'cancelled' : 'failed', ...(cancelled ? { notice: disabled ? DISABLED_NOTICE : 'Detenido.' } : { error: loopError, retryText: text }) }));
     } finally {
       if (controller === abort) controller = undefined;
       if (activeTurn === turnRef) activeTurn = undefined;

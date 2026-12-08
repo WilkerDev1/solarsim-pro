@@ -13,7 +13,7 @@ import { assistantErrorGuide, useChatAnnouncement, useStickToBottom } from '../c
 import { AssistantTurnDetails } from './AssistantTurnDetails';
 import { assistantSession, voiceUnavailableMessage, type AssistantSession, type SessionAssistantMessage } from '../session/assistantSession';
 import { assistantPanelLayout, draggedAssistantWidth, type AssistantPanelLayout } from '../panelLayout';
-import { assistantBadge, assistantPanelBlock } from '../panelState';
+import { assistantBadge, assistantPanelBlock, turnVisibleText } from '../panelState';
 import { useQuotationsFeature } from '../../application/quotationsFeature';
 import type { LlmClient } from '../../../services/llm/types';
 import { AssistantMenu } from './AssistantMenu';
@@ -31,7 +31,7 @@ import type { MobileSurface } from '../../shell/shellMode';
 import { AssistantHome, AssistantHomePrompts } from './AssistantHome';
 import { AgentLiveStatus, TurnTrace } from './AgentStates';
 import { turnActivity, turnStepsOf } from '../agentActivity';
-import { assistantToolLabel } from '../session/assistantSession';
+import { assistantToolLabel, isWriteTool } from '../session/assistantSession';
 import { chatFileName } from '../chatFiles';
 
 // Panel del asistente único (F4 → F5b): pinta la sesión (`session/assistantSession.ts`), que vive fuera de React. Se monta una
@@ -75,13 +75,9 @@ function downloadText(fileName: string, text: string) {
 }
 
 /** Opciones de `agentActivity` con los datos reales de la sesión: títulos de herramientas y nombres de archivos del chat. */
-const activityOptions = (turnFiles: readonly string[]) => ({ label: assistantToolLabel, resolveFileName: chatFileName, turnFiles });
+const activityOptions = (turnFiles: readonly string[]) => ({ label: assistantToolLabel, isWrite: isWriteTool, resolveFileName: chatFileName, turnFiles });
 
 const useSession = (session: AssistantSession) => useSyncExternalStore(session.subscribe, session.getState, session.getState);
-
-function joinText(a: string, b: string) {
-  return a && b ? `${a}\n\n${b}` : a || b;
-}
 
 /** Ancho de la ventana, al día con los cambios de tamaño. */
 function useViewportWidth(): number {
@@ -306,14 +302,14 @@ export function AssistantPanel({ projectId, belowToolbar, layout, surface = 'cha
                       <AssistantTurnDetails message={m} busy={ai.busy} actions={actions} live={live} />
                     </ChatMessage>
                   );
-                const text = joinText(m.turn.text, m.liveText);
+                const { text, progress } = turnVisibleText(m);
                 // Estados animados REALES del turno (nunca el razonamiento) y, al terminar, sus pasos plegados.
                 const previous = ai.messages[index - 1];
                 const turnFiles = previous?.role === 'user' ? previous.files : [];
                 return (
                   <React.Fragment key={m.id}>
                     {(text || !running) && (
-                      <ChatMessage role="assistant" text={text || m.notice || ''}
+                      <ChatMessage role="assistant" text={text || m.notice || ''} progress={progress}
                         onCopy={!running && text ? () => navigator.clipboard.writeText(text) : undefined}
                         onRetry={m.retryText && !ai.busy ? () => void session.send(m.retryText) : undefined}>
                         {text && m.notice && <p className="assistant-turn-notice">{m.notice}</p>}

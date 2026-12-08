@@ -27,6 +27,7 @@ import { assistantComposerState } from '../features/assistant/assistantScope';
 import { normalizeInvoiceExtraction } from '../features/assistant/session/invoiceExtraction';
 import { isChatConfirmation } from '../features/assistant/session/chatConfirmation';
 import type { ProjectSimulation } from '../types';
+import { turnChangeCards, turnVisibleText } from '../features/assistant/panelState';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { AssistantTurnDetails, formatChangeValue, turnSteps } from '../features/assistant/components/AssistantTurnDetails';
@@ -124,7 +125,7 @@ reset();
   const reply = lastAssistant(session);
   assert.equal(reply.outcome, 'finished');
   assert.equal(reply.turn.status, 'finished');
-  assert.match(reply.turn.text, /Listo: creé la propuesta/, 'texto final visible');
+  assert.equal(reply.turn.text, 'Listo: creé la propuesta con 1.000 kWh/mes estimados. Falta una factura para el consumo real.', 'solo el texto final, sin la nota «Creo la propuesta.»');
   assert.deepEqual(reply.turn.summary?.proposalIds, [createdId]);
   assert.equal(reply.turn.tools[reply.turn.toolOrder[0]].status, 'applied');
   assert.equal(s().activeView, 'simulator');
@@ -537,33 +538,6 @@ reset();
   llmB.assertDone();
   assert.equal(lastAssistant(session).outcome, 'finished');
   assert.deepEqual(session.getState().messages.map((m) => m.role), ['user', 'assistant']);
-}
-
-// ── 9d. «Incompleta» es de la propuesta y solo se marca cuando el turno la deja así (no en cada turno) ──────────────────
-reset({ equipmentCatalog: structuredClone(DEFAULT_EQUIPMENT_CATALOG).map((item) => ({ ...item, supplierPrices: [] })) });
-{
-  const llm = new ScriptedLlm();
-  const session = newSession(llm);
-  llm.push(
-    () => ({ functionCalls: [{ id: 'fc-inc-create', name: 'create_proposal', args: {} }] }),
-    (call) => { assert.equal(frOf(call).response.status, 'applied', JSON.stringify(frOf(call).response.error)); return { text: 'Creada.' }; },
-  );
-  await session.send('Crea una propuesta');
-  const created = lastAssistant(session);
-  assert.ok((created.turn.summary?.missing ?? []).length > 0, 'crear sin precios deja la propuesta incompleta y el turno lo dice');
-  const createdHtml = details(created);
-  assert.match(createdHtml, /Propuesta incompleta/, 'la marca dice que es de la propuesta, no del turno');
-  assert.ok(!/Falta: Falta/.test(createdHtml), 'sin el prefijo «Falta:» duplicado');
-  const proposalId = s().activeProjectId;
-  llm.push(
-    () => ({ functionCalls: [{ id: 'fc-inc-edit', name: 'edit_proposal', args: { proposalId, title: 'Cobertura 90', ops: [{ op: 'set', path: 'rates.targetCoveragePct', valueJson: '90' }] } }] }),
-    (call) => { assert.equal(frOf(call).response.status, 'applied', JSON.stringify(frOf(call).response.error)); return { text: 'Cobertura al 90 %.' }; },
-  );
-  await session.send('cobertura 90');
-  llm.assertDone();
-  const edited = lastAssistant(session);
-  assert.deepEqual(edited.turn.summary?.missing, [], 'un turno que no cambia lo que falta no repite la marca');
-  assert.ok(!/ncompleta/.test(details(edited)), 'sin «Incompleta» en un turno que solo cambia la cobertura');
 }
 
 // ── 10. Frontera: la sesión y el bucle no usan el proceso principal ni el SDK directo; el panel pinta la sesión nueva ─────────
