@@ -446,14 +446,15 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
     forgetChatFiles(list.map((f) => f.id));
     for (const f of list) sessionFiles.delete(f.id);
   };
-  const tooManyFiles = (kept: number, total: number) => `Máximo tres archivos por mensaje: quedan ${kept} de ${total}.`;
+  const maxFilesText = `Máximo ${CHAT_FILE_LIMITS.maxFiles} archivos por mensaje`;
+  const tooManyFiles = (kept: number, total: number) => `${maxFilesText}: quedan ${kept} de ${total}.`;
 
   /** Más adjuntos de los que caben en un mensaje (solo pasa al devolver la cola): no se envía hasta quitar los que sobran. */
-  const removeExtraFiles = (total: number) => `Máximo tres archivos por mensaje: quita ${total - CHAT_FILE_LIMITS.maxFiles} para enviar.`;
+  const removeExtraFiles = (total: number) => `${maxFilesText}: quita ${total - CHAT_FILE_LIMITS.maxFiles} para enviar.`;
 
   /**
    * Devuelve lo encolado al compositor (Stop, apagado): primero lo encolado, que se escribió antes. No se descarta ningún
-   * adjunto: si entre la cola y el compositor pasan de tres, se quedan todos y el envío espera a que se quiten los que sobran.
+   * adjunto: si entre la cola y el compositor pasan del máximo, se quedan todos y el envío espera a que se quiten los que sobran.
    */
   const returnQueueToComposer = () => {
     const queued = state.queued;
@@ -857,8 +858,9 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
     async addFiles(list) {
       set({ composerError: '' });
       const selected = Array.from(list);
-      const free = Math.max(0, CHAT_FILE_LIMITS.maxFiles - state.files.length);
-      if (selected.length > free) set({ composerError: `Máximo tres archivos por mensaje: se adjuntan ${free} de ${selected.length}.` });
+      // Los que aún se leen (otra selección sin terminar) también ocupan sitio.
+      const free = Math.max(0, CHAT_FILE_LIMITS.maxFiles - state.files.length - state.loadingFiles);
+      if (selected.length > free) set({ composerError: `${maxFilesText}: se adjuntan ${free} de ${selected.length}.` });
       const batch = selected.slice(0, free);
       const myGeneration = generation;
       set({ loadingFiles: state.loadingFiles + batch.length });
@@ -867,7 +869,9 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
           const registered = registerChatFile(file.name, await file.arrayBuffer());
           if (myGeneration !== generation) { forgetChatFiles([registered.id]); continue; }
           sessionFiles.add(registered.id);
-          set({ files: [...state.files, registered].slice(0, CHAT_FILE_LIMITS.maxFiles) });
+          // Si mientras se leía volvió la cola al compositor (Stop), se queda igual y se pide quitar los que sobran.
+          const files = [...state.files, registered];
+          set({ files, ...(files.length > CHAT_FILE_LIMITS.maxFiles ? { composerError: removeExtraFiles(files.length) } : {}) });
         } catch (e) {
           set({ composerError: e instanceof Error ? e.message : 'No se pudo adjuntar el archivo.' });
         } finally {
@@ -877,9 +881,9 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
     },
     removeFile(id) {
       const files = state.files.filter((f) => f.id !== id);
-      // Quitados los que sobraban, el aviso de «quita N» ya no aplica.
-      const fixed = files.length <= CHAT_FILE_LIMITS.maxFiles && /^Máximo tres archivos por mensaje: quita /.test(state.composerError);
-      set({ files, ...(fixed ? { composerError: '' } : {}) });
+      // El aviso de «quita N» sigue a los que quedan: cuenta los que aún sobran y se va cuando ya caben.
+      const asked = state.composerError === removeExtraFiles(state.files.length);
+      set({ files, ...(asked ? { composerError: files.length > CHAT_FILE_LIMITS.maxFiles ? removeExtraFiles(files.length) : '' } : {}) });
     },
     confirmPending(actionId) {
       const message = state.messages.find((m): m is SessionAssistantMessage => m.role === 'assistant' && m.turn.pendingConfirmations.some((p) => p.actionId === actionId));

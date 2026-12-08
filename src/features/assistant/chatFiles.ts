@@ -8,7 +8,7 @@ export interface ChatFile {
   bytes: ArrayBuffer;
 }
 
-export const CHAT_FILE_LIMITS = { maxFiles: 3, maxBytes: 8 * 1024 * 1024 } as const;
+export const CHAT_FILE_LIMITS = { maxFiles: 8, maxBytes: 8 * 1024 * 1024 } as const;
 const files = new Map<string, ChatFile>();
 let sequence = 0;
 
