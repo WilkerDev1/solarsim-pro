@@ -33,19 +33,32 @@ import { SCAN_HANDLERS } from './scanner';
 import { readChatFile } from './chatFileReader';
 import { getTariffs } from './tariffs';
 
-/** En el asistente de la app, anexar un archivo del chat siempre exige confirmación (privacidad del entregable PDF). */
+/**
+ * En el asistente de la app, anexar un archivo del chat exige confirmación (privacidad del entregable PDF), salvo que el
+ * usuario encienda «Anexar archivos sin pedir confirmación» (lo decide `permissionProfile.ts`). El aviso de cada caso es
+ * distinto: la vista previa habla de confirmar; lo aplicado, de que ya está en el entregable y se puede deshacer.
+ */
 const attachProposalFile: NativeHandler = async (args, ctx) => {
   const raw = await ATTACHMENT_TOOL_HANDLERS.attach_file_to_proposal(args, ctx);
   const proposalId = typeof args.proposalId === 'string' ? args.proposalId : undefined;
+  const payload = (warning: string, data: unknown): ToolPayload => ({
+    ...(proposalId ? { proposalId } : {}),
+    changes: [],
+    results: { before: null, after: null },
+    warnings: [warning],
+    data,
+  });
+  const plan = raw.plan;
   return {
-    data: {
-      ...(proposalId ? { proposalId } : {}),
-      changes: [],
-      results: { before: null, after: null },
-      warnings: ['El archivo saldrá al final del PDF entregable y se sincronizará con la organización si confirmas.'],
-      data: raw.data,
-    } satisfies ToolPayload,
-    plan: raw.plan,
+    data: payload('El archivo saldrá al final del PDF entregable y se sincronizará con la organización si confirmas.', raw.data),
+    plan: plan && {
+      ...plan,
+      // `appliedPlan` (archivo y destino) es lo que enseña la tarjeta del cambio aplicado, junto a su Deshacer.
+      execute: () => ({
+        ...plan.execute(),
+        data: payload('Anexado sin pedir confirmación, por el ajuste del usuario: sale al final del PDF entregable y se sincroniza con la organización. Se puede deshacer.', { appliedPlan: { title: plan.title, changes: plan.changes } }),
+      }),
+    },
     cards: raw.cards,
   };
 };
