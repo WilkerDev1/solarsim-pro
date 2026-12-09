@@ -30,29 +30,46 @@ import type { AgentToolScope } from '../permissionProfile';
 import { appAssistantToolDefinitions } from './definitions';
 import { DELIVERABLES_HANDLERS } from './deliverables';
 import { SCAN_HANDLERS } from './scanner';
+import { readChatFile } from './chatFileReader';
+import { getTariffs } from './tariffs';
 
-/** En el asistente de la app, anexar un archivo del chat siempre exige confirmación (privacidad del entregable PDF). */
+/**
+ * En el asistente de la app, anexar un archivo del chat exige confirmación (privacidad del entregable PDF), salvo que el
+ * usuario encienda «Anexar archivos sin pedir confirmación» (lo decide `permissionProfile.ts`). El aviso de cada caso es
+ * distinto: la vista previa habla de confirmar; lo aplicado, de que ya está en el entregable y se puede deshacer.
+ */
 const attachProposalFile: NativeHandler = async (args, ctx) => {
   const raw = await ATTACHMENT_TOOL_HANDLERS.attach_file_to_proposal(args, ctx);
   const proposalId = typeof args.proposalId === 'string' ? args.proposalId : undefined;
+  const payload = (warning: string, data: unknown): ToolPayload => ({
+    ...(proposalId ? { proposalId } : {}),
+    changes: [],
+    results: { before: null, after: null },
+    warnings: [warning],
+    data,
+  });
+  const plan = raw.plan;
   return {
-    data: {
-      ...(proposalId ? { proposalId } : {}),
-      changes: [],
-      results: { before: null, after: null },
-      warnings: ['El archivo saldrá al final del PDF entregable y se sincronizará con la organización si confirmas.'],
-      data: raw.data,
-    } satisfies ToolPayload,
-    plan: raw.plan,
+    data: payload('El archivo saldrá al final del PDF entregable y se sincronizará con la organización si confirmas.', raw.data),
+    plan: plan && {
+      ...plan,
+      // `appliedPlan` (archivo y destino) es lo que enseña la tarjeta del cambio aplicado, junto a su Deshacer.
+      execute: () => ({
+        ...plan.execute(),
+        data: payload('Anexado sin pedir confirmación, por el ajuste del usuario: sale al final del PDF entregable y se sincroniza con la organización. Se puede deshacer.', { appliedPlan: { title: plan.title, changes: plan.changes } }),
+      }),
+    },
     cards: raw.cards,
   };
 };
 
-/** Las herramientas propias: edición y navegación (`handlers.ts`), entregables (`deliverables.ts`), escáner (`scanner.ts`) y anexos protegidos. */
+/** Las herramientas propias: edición y navegación (`handlers.ts`), entregables (`deliverables.ts`), escáner (`scanner.ts`), lectura de archivos del chat, tarifas filtradas y anexos protegidos. */
 const OWN_HANDLERS: Record<string, NativeHandler> = {
   ...APP_ASSISTANT_HANDLERS,
   ...DELIVERABLES_HANDLERS,
   ...SCAN_HANDLERS,
+  read_chat_file: readChatFile,
+  get_tariffs: getTariffs,
   attach_file_to_proposal: attachProposalFile,
 };
 
@@ -99,7 +116,8 @@ function response(tool: string, status: AssistantToolResponse['status'], payload
     changes: payload?.changes ?? [],
     results: payload?.results ?? { before: null, after: null },
     warnings: payload?.warnings ?? [],
-    proposal: project ? proposalStateSummary(project, { open: project.id === s.activeProjectId, mode: energyCalculationMode(effectiveFeatureSettings(s)) }) : null,
+    // Un error no cambió nada: no repite el resumen (el modelo ya lo tiene o lo pide con get_proposal_state).
+    proposal: project && status !== 'error' ? proposalStateSummary(project, { open: project.id === s.activeProjectId, mode: energyCalculationMode(effectiveFeatureSettings(s)) }) : null,
     ...(payload?.data !== undefined ? { data: payload.data } : {}),
     ...(payload?.error ? { error: payload.error } : {}),
     ...extra,
@@ -166,16 +184,19 @@ async function runShared(call: AgentToolCall, args: Record<string, unknown>, ctx
 }
 
 /**
- * `search_equipment` sin una coincidencia real (nada, o solo parecidos por especificación o por parte del nombre): el resultado
- * se lo dice al modelo para que no invente el equipo ni su precio y proponga la alternativa, que confirma el usuario.
+ * `search_equipment` sin ningún resultado: el equipo pedido no está en el catálogo, y el resultado se lo dice al modelo para
+ * que no lo invente ni invente su precio y proponga la alternativa, que confirma el usuario.
+ *
+ * Un resultado que no es «exacto» NO es una ausencia: el emparejador (`shared/equipmentMatch.ts`) solo devuelve equipos en los
+ * que aparecen todas las palabras pedidas (marca incluida) y cuya potencia o capacidad, si se pidió, coincide (1–2 %). «Jinko
+ * 650» o «Inversor weco 16 kw» dan `partial` o `spec` sobre el equipo correcto; avisar ahí de que «no está» hacía que el modelo
+ * se lo dijera al usuario con el equipo delante. Cada resultado ya explica su coincidencia en `match` y `matchReason`.
  */
 export function catalogMissWarning(args: Record<string, unknown>, data: unknown): string | undefined {
   const query = typeof args.query === 'string' ? args.query.trim() : '';
-  const equipment = (data as { equipment?: { match?: string }[] } | undefined)?.equipment;
-  if (!query || !Array.isArray(equipment)) return undefined;
-  const approximate = equipment.length > 0 && equipment.every((e) => typeof e.match === 'string' && e.match !== 'exact');
-  if (equipment.length && !approximate) return undefined;
-  return `«${query}» no está en el catálogo${approximate ? ': los resultados son solo parecidos (mira match y matchReason)' : ''}. No inventes ese equipo ni su precio: dile al usuario que no está en el catálogo y${approximate ? '' : ', si hay un equipo comparable (busca por tipo o potencia),'} propón la alternativa más cercana con suggest_equipment_alternative, que él confirma. Solo si el usuario dio modelo y precio (o están en su hoja) puedes escribirlo fuera del catálogo.`;
+  const equipment = (data as { equipment?: unknown[] } | undefined)?.equipment;
+  if (!query || !Array.isArray(equipment) || equipment.length) return undefined;
+  return `«${query}» no está en el catálogo. No inventes ese equipo ni su precio: dile al usuario que no está en el catálogo y, si hay un equipo comparable (busca por tipo o potencia), propón la alternativa más cercana con suggest_equipment_alternative, que él confirma. Solo si el usuario dio modelo y precio (o están en su hoja) puedes escribirlo fuera del catálogo.`;
 }
 
 /** Respuestas de las escrituras por `owner + turno + llamada`: un reintento del mismo turno no vuelve a aplicar. */

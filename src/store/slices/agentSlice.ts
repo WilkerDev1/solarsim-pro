@@ -1,5 +1,6 @@
 import type { SimulationSlice } from '../types';
 import type { AgentSource, AgentToolKind } from '../../../shared/agentTools/types';
+import { compactAgentActivity } from '../agentActivity/compactActivity';
 
 export type AgentPolicyLevel = 'allow' | 'confirm' | 'deny';
 export interface AgentSourcePolicy {
@@ -22,6 +23,12 @@ export interface AgentPolicy {
   internal: AgentSourcePolicy;
   external: AgentSourcePolicy;
   appAssistantProfile: AppAssistantProfile;
+  /**
+   * «Anexar archivos sin pedir confirmación» (apagado de fábrica): con él, el asistente de la app aplica al momento
+   * `attach_file_to_proposal`, con actividad y deshacer. Solo lo lee la fuente `app-assistant` y manda sobre él la preferencia
+   * de «Borradores» y «Cambios sensibles» de este equipo (`decideAgentToolPermission`).
+   */
+  appAssistantAttachWithoutConfirm: boolean;
 }
 export type AgentPolicySource = 'internal' | 'external';
 
@@ -29,6 +36,7 @@ export const DEFAULT_AGENT_POLICY: AgentPolicy = {
   internal: { read: 'allow', draft: 'allow', guarded: 'confirm' },
   external: { read: 'allow', draft: 'allow', guarded: 'confirm' },
   appAssistantProfile: 'live-edit',
+  appAssistantAttachWithoutConfirm: false,
 };
 
 export function normalizeAgentPolicy(value: Partial<AgentPolicy> | undefined): AgentPolicy {
@@ -41,6 +49,8 @@ export function normalizeAgentPolicy(value: Partial<AgentPolicy> | undefined): A
     internal: one(value?.internal, DEFAULT_AGENT_POLICY.internal), external: one(value?.external, DEFAULT_AGENT_POLICY.external),
     // Lo guardado antes de F3b no tiene el campo: edición en vivo (decisión nº 4); solo `confirm` explícito la apaga.
     appAssistantProfile: value?.appAssistantProfile === 'confirm' || value?.appAssistantProfile === 'confirm-manual-prices' ? value.appAssistantProfile : 'live-edit',
+    // Privacidad del entregable: solo un `true` explícito quita la confirmación del anexo.
+    appAssistantAttachWithoutConfirm: value?.appAssistantAttachWithoutConfirm === true,
   };
 }
 
@@ -80,6 +90,7 @@ export interface AgentActivityEntry {
     op?: 'fields' | 'trash' | 'restore' | 'catalog';
     before: Record<string, unknown>;
     fields?: string[];
+    /** Resumen de las secciones tras el cambio (`digestFingerprint`), nunca su contenido; lo heredado se resume al hidratar. */
     afterFingerprint: string;
     /** Registros de precio (ADR 0006) que creó un cambio explícito de catálogo: deshacer los anula. */
     priceObservationIds?: string[];
@@ -150,7 +161,7 @@ export const createAgentSlice: SimulationSlice<AgentSlice> = (set, get) => {
     setAgentPolicy: (patch) => set((s) => ({ agentPolicy: normalizeAgentPolicy({ ...s.agentPolicy, ...patch }) })),
     recordAgentActivity: (entry) => {
       const id = newId();
-      set((s) => ({ agentActivity: [{ ...entry, id, at: new Date().toISOString(), status: 'applied' as const }, ...s.agentActivity].slice(0, MAX_AGENT_ACTIVITY) }));
+      set((s) => ({ agentActivity: compactAgentActivity([{ ...entry, id, at: new Date().toISOString(), status: 'applied' as const }, ...s.agentActivity].slice(0, MAX_AGENT_ACTIVITY)) }));
       return id;
     },
     queueAgentAction: (action) => {

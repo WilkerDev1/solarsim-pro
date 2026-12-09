@@ -1,5 +1,6 @@
 import type { DocumentTextContext } from './context';
 import { FACTORY_COMPANY, FACTORY_TEXTS, KNOWN_FACTORY_VALUES } from './factoryTexts';
+import { isInheritedIssuerName } from './issuerName';
 import {
   isPlaceholderPhone,
   projectSummaryParagraph1Default,
@@ -54,6 +55,8 @@ export interface DocumentTextDefinition {
   projectDependent?: boolean;
   /** Valores guardados que equivalen a «sin personalizar». */
   knownFactoryValues?: readonly string[];
+  /** Lo mismo cuando depende del membrete: el valor guardado es una copia automática y sigue al predeterminado. */
+  isInherited?: (stored: string, ctx: DocumentTextContext) => boolean;
   /**
    * Ya no se imprime en el documento. Se conserva para que las propuestas y enlaces con un valor guardado sigan
    * siendo válidos (la validación del Worker rechaza claves desconocidas); no se lista para la IA.
@@ -95,7 +98,7 @@ const transitionPhrase = FACTORY_TEXTS.aboutUsTransitionText;
 
 const DEFINITIONS: DocumentTextDefinition[] = [
   // Empresa emisora (cabecera, pie y portada).
-  company('company.name', 'companyName', 'name', 'Nombre de la empresa'),
+  company('company.name', 'companyName', 'name', 'Nombre de la empresa', { isInherited: (stored, ctx) => isInheritedIssuerName(stored, ctx.company?.legalName) }),
   company('company.slogan', 'companySlogan', 'slogan', 'Eslogan'),
   company('company.footer', 'companyFooterText', 'footer', 'Dirección (pie de página)', { maxLength: 500, knownFactoryValues: [RETIRED_FACTORY_FOOTER] }),
   company('company.phone', 'companyPhone', 'phone', 'Teléfono de la empresa', {

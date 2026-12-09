@@ -23,6 +23,11 @@ const ROWS: { kind: keyof AgentSourcePolicy; label: string; hint: string; option
 export const AgentPermissionsPanel: React.FC = () => {
   const policy = useSimulationStore((s) => s.agentPolicy);
   const setAgentPolicy = useSimulationStore((s) => s.setAgentPolicy);
+  return <AgentPermissionsFields policy={policy} setAgentPolicy={setAgentPolicy} />;
+};
+
+/** Los controles, sin store: los prueba `testAssistantAttachWithoutConfirm` con la política que se le pase. */
+export const AgentPermissionsFields: React.FC<{ policy: AgentPolicy; setAgentPolicy: (patch: Partial<AgentPolicy>) => void }> = ({ policy, setAgentPolicy }) => {
   return (
     <section aria-labelledby="agent-permissions-title" className="space-y-4">
       <div>
@@ -75,6 +80,24 @@ export const AgentPermissionsPanel: React.FC = () => {
                     <option value="confirm">Pedir confirmación para todos los precios</option>
                   </select>
                 </label>
+              )}
+              {source.key === 'internal' && (
+                // Solo el asistente de la app lo lee (permissionProfile.ts); apagado de fábrica: el anexo sale completo en el PDF.
+                <div data-settings-toggle-row="" className="flex items-start justify-between gap-4">
+                  <span className="flex items-center gap-1 text-sm font-medium text-slate-800 dark:text-zinc-200">
+                    <label htmlFor="agent-attach-without-confirm" className="cursor-pointer">Anexar archivos sin pedir confirmación</label>
+                    <InfoTip
+                      label="Qué cambia al anexar sin confirmación"
+                      text={'Cuando pidas al asistente anexar un archivo del chat a la propuesta, lo hará de inmediato. Puedes deshacerlo desde la tarjeta del cambio.\nEl asistente solo anexa si se lo pides expresamente: usar los datos de una factura no la anexa. El anexo sale completo al final del PDF entregable.\nSi en «Borradores» eliges «Pedir confirmación» o «Bloquear», o bloqueas los «Cambios sensibles», esa preferencia manda. Publicar o revocar un enlace y mandar a la papelera se confirman siempre.'}
+                    />
+                  </span>
+                  <input
+                    id="agent-attach-without-confirm" type="checkbox" role="switch"
+                    checked={policy.appAssistantAttachWithoutConfirm}
+                    onChange={(e) => setAgentPolicy({ appAssistantAttachWithoutConfirm: e.target.checked })}
+                    className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer accent-purple-600"
+                  />
+                </div>
               )}
             </div>
           </div>

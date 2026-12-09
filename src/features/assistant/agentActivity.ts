@@ -12,7 +12,7 @@ export type ToolFamily = 'files' | 'search' | 'tool';
 export type StepState = 'running' | 'done' | 'error' | 'recovered' | 'pending' | 'interrupted';
 
 /** Herramientas que leen un archivo adjunto en el chat (su `fileId` es un archivo real de la conversación). */
-export const FILE_TOOLS: ReadonlySet<string> = new Set(['scan_document', 'extract_invoice', 'attach_file_to_proposal']);
+export const FILE_TOOLS: ReadonlySet<string> = new Set(['scan_document', 'extract_invoice', 'read_chat_file', 'attach_file_to_proposal']);
 /** Herramientas de consulta (catálogo, ofertas, propuestas, clientes y tarifas). */
 export const SEARCH_TOOLS: ReadonlySet<string> = new Set([
   'search_equipment', 'get_equipment', 'search_projects', 'get_project', 'search_clients', 'list_supplier_offers', 'get_price_history', 'audit_catalog', 'get_tariffs',
@@ -22,6 +22,7 @@ export const SEARCH_TOOLS: ReadonlySet<string> = new Set([
 const STEP_PHRASES: Readonly<Record<string, readonly [string, string]>> = {
   scan_document: ['Leyendo PDF…', 'Documento leído'],
   extract_invoice: ['Leyendo factura…', 'Factura leída'],
+  read_chat_file: ['Leyendo el archivo…', 'Archivo leído'],
   attach_file_to_proposal: ['Anexando documento…', 'Documento anexado'],
   get_proposal_deliverables: ['Generando PDF…', 'Propuesta lista'],
   publish_proposal_link: ['Preparando el enlace…', 'Enlace preparado'],
@@ -163,9 +164,12 @@ export function turnStepsOf(message: ActivityMessage, options: { label: (name: s
   });
 }
 
-/** Fase y pasos del turno en curso. */
-export function turnActivity(message: ActivityMessage, options: Parameters<typeof turnStepsOf>[1]): TurnActivity {
-  const steps = turnStepsOf(message, options);
+/**
+ * Fase y pasos del turno en curso. El paso fallido de una escritura (`isWrite`) no se adelanta: el modelo suele corregirlo en la
+ * ronda siguiente y, si no, sale en la traza y en la tarjeta al cerrar el turno.
+ */
+export function turnActivity(message: ActivityMessage, options: Parameters<typeof turnStepsOf>[1] & { isWrite?: (name: string) => boolean }): TurnActivity {
+  const steps = turnStepsOf(message, options).filter((step) => !(step.state === 'error' && options.isWrite?.(step.name)));
   const active = [...steps].reverse().find((step) => step.state === 'running');
   if (active) return { phase: 'tool', steps, active };
   if (message.liveText.trim()) return { phase: 'writing', steps };

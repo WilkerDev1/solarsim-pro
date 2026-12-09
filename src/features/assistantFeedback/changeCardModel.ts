@@ -312,13 +312,24 @@ export function changeCardInputFromResponse(
   extra: { title?: string; notice?: string; assumptions?: readonly DeclaredAssumption[] } = {},
 ): ChangeCardInput | null {
   if (response.status === 'ok') return null;
-  if (response.status === 'applied' && !response.changes.length) return null;
+  if (response.status === 'applied' && !response.changes.length) {
+    // Un cambio aplicado sin diff por ruta que sí dice lo que hizo (anexar un archivo sin confirmación): su tarjeta, con Deshacer.
+    const plan = (response.data as { appliedPlan?: { title?: string; changes?: readonly { label: string; value: string }[] } } | undefined)?.appliedPlan;
+    if (!plan?.changes?.length || !response.activityId) return null;
+    return {
+      ...(extra.title ? { title: extra.title } : {}), ...(response.proposalId ? { proposalId: response.proposalId } : {}),
+      changes: [], results: null, warnings: response.warnings, status: 'applied', activityId: response.activityId,
+      ...(plan.title ? { plannedTitle: plan.title } : {}), planned: plan.changes.map(({ label, value }) => ({ label, value })),
+    };
+  }
   const base = {
     ...(extra.title ? { title: extra.title } : {}), ...(extra.notice ? { notice: extra.notice } : {}), ...(response.proposalId ? { proposalId: response.proposalId } : {}),
     changes: response.changes, results: response.results, warnings: response.warnings,
     ...(extra.assumptions?.length ? { assumptions: extra.assumptions } : {}),
   };
-  if (response.status === 'error') return { ...base, status: 'error', error: response.error ?? { code: 'unknown', message: 'No se pudo aplicar.' } };
+  // La tarjeta enseña el mensaje para la persona; la pista de corrección (rutas, argumentos) es del modelo.
+  if (response.status === 'error')
+    return { ...base, status: 'error', error: response.error ? { code: response.error.code, message: response.error.userMessage || response.error.message } : { code: 'unknown', message: 'No se pudo aplicar.' } };
   if (response.status === 'pending_confirmation') {
     const pending = { ...base, status: 'pending_confirmation' as const, ...(response.actionId ? { actionId: response.actionId } : {}) };
     return response.changes.length ? pending : { ...pending, ...plannedFrom(response) };

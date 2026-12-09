@@ -53,6 +53,18 @@ const requests = (llm: ScriptedLlm) => llm.calls.map((c) => c.request as LlmRequ
 const assertClosed = (contents: readonly LlmContent[], label: string) => assert.deepEqual(closedTurnProblems(contents), [], `${label}: el turno cerrado está bien formado`);
 const frParts = (content: LlmContent) => content.parts.filter((p) => p.type === 'functionResponse');
 
+// ── 0. `round_finished` dice si la ronda terminó en herramientas (su texto es una nota) o es la respuesta final ───────────
+{
+  const h = harness([
+    { text: 'Voy a mirar.', functionCalls: [{ id: 'a', name: 'read_a', args: {} }, { id: 'b', name: 'read_a', args: {} }] },
+    { text: 'Listo.' },
+  ]);
+  const rounds: unknown[] = [];
+  const result = await runAgentLoop(h.options({ onEvent: (e) => { if (e.type === 'round_finished') rounds.push([e.text, e.toolCalls]); } }));
+  assert.deepEqual(rounds, [['Voy a mirar.', 2], ['Listo.', 0]]);
+  assert.ok(result.contents[1].parts.some((p) => p.type === 'text' && p.text === 'Voy a mirar.'), 'la nota sigue en el historial del modelo');
+}
+
 // ── 1. Turno normal con una herramienta: historial cerrado, contexto vivo en functionResponse.response, prefijo fijo ──────
 {
   const h = harness([

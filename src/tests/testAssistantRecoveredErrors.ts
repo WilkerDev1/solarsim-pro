@@ -6,6 +6,7 @@ import {
   initialTurnState, recoveredToolCalls, reduceTurnEvents, type AssistantTurnEvent,
 } from '../features/agentTools/appAssistant/turnEvents';
 import { turnChangeCards } from '../features/assistant/panelState';
+import { turnActivity, turnStepsOf } from '../features/assistant/agentActivity';
 import { turnSteps } from '../features/assistant/components/AssistantTurnDetails';
 import type { SessionAssistantMessage } from '../features/assistant/session/assistantSession';
 
@@ -58,6 +59,27 @@ assert.deepEqual(run(done('c0', 'edit_proposal', { proposalId: 'p1' }), failed('
   assert.deepEqual(run(failed('c0', 'edit_proposal', both), done('c1', 'edit_proposal', ops({ op: 'set_storage', enabled: true }))).summary?.failedTools, ['edit_proposal'], 'solo las baterías no recuperan la cobertura');
   assert.deepEqual(run(failed('c0', 'edit_proposal', both), done('c1', 'edit_proposal', ops({ op: 'set_storage', enabled: true }, { op: 'set', path: 'rates.targetCoveragePct', valueJson: '90' }))).summary?.failedTools, []);
 }
+// 3d. Revisión del PR #318: «recuperado» es solo lo que el reintento volvió a intentar. Ítems y descuentos son partes distintas
+// (lote [descuento, grúa] que falla y reintento solo con la grúa: el descuento perdido se ve), y cada fila cuenta.
+{
+  const ops = (...list: Record<string, unknown>[]) => ({ proposalId: 'p1', ops: list });
+  const discount = { op: 'upsert_discount', description: 'Cierre', discountType: 'fixed', value: 5000 };
+  const crane = { op: 'upsert_item', description: 'Grúa', quantity: 1, unitPriceUSD: 12000 };
+  const transport = { op: 'upsert_item', description: 'Transporte', quantity: 1, unitPriceUSD: 300 };
+  const failedTools = (...events: AssistantTurnEvent[][]) => run(...events).summary?.failedTools;
+  assert.deepEqual(failedTools(failed('c0', 'edit_proposal', ops(discount, crane)), done('c1', 'edit_proposal', ops(crane))), ['edit_proposal'], 'la grúa sola no recupera el descuento');
+  assert.deepEqual(failedTools(failed('c0', 'edit_proposal', ops(discount, crane)), done('c1', 'edit_proposal', ops(crane, discount))), []);
+  assert.deepEqual(failedTools(failed('c0', 'edit_proposal', ops(crane, transport)), done('c1', 'edit_proposal', ops(crane))), ['edit_proposal'], 'un extra de dos no recupera el otro');
+  assert.deepEqual(failedTools(failed('c0', 'edit_proposal', ops(crane, transport)), done('c1', 'edit_proposal', ops({ ...crane, id: 'otro-id' }, transport))), [], 'corregir el id o el texto sigue siendo el mismo intento');
+  // Lo que el modelo reintenta en dos llamadas también queda hecho.
+  assert.deepEqual(failedTools(failed('c0', 'edit_proposal', ops(discount, crane)), done('c1', 'edit_proposal', ops(crane)), done('c2', 'edit_proposal', ops(discount))), []);
+  // La lista entera por ruta cubre sus filas; la de extras no cubre los descuentos, ni otro campo de finanzas.
+  const itemsList = { op: 'set', path: 'financials.customItems', valueJson: '[]' };
+  assert.deepEqual(failedTools(failed('c0', 'edit_proposal', ops(crane, transport)), done('c1', 'edit_proposal', ops(itemsList))), []);
+  assert.deepEqual(failedTools(failed('c0', 'edit_proposal', ops(discount)), done('c1', 'edit_proposal', ops(itemsList))), ['edit_proposal']);
+  assert.deepEqual(failedTools(failed('c0', 'edit_proposal', ops(discount)), done('c1', 'edit_proposal', ops({ op: 'set', path: 'financials.discountRatePct', valueJson: '9' }))), ['edit_proposal'], 'la tasa de descuento financiera no es un descuento');
+  assert.deepEqual(failedTools(failed('c0', 'edit_proposal', ops({ op: 'set', path: 'financials.customDiscounts[0].value', valueJson: '10' })), done('c1', 'edit_proposal', ops({ ...discount, id: 'd1' }))), []);
+}
 // 4. Dos fallos y luego un éxito: los dos quedan recuperados.
 assert.deepEqual(recoveredToolCalls(run(failed('c0', 'edit_proposal', { proposalId: 'p1' }), failed('c1', 'edit_proposal', { proposalId: 'p1' }), done('c2', 'edit_proposal', { proposalId: 'p1' }))), ['c0', 'c1']);
 
@@ -77,6 +99,29 @@ assert.deepEqual(recoveredToolCalls(run(failed('c0', 'edit_proposal', { proposal
   const alone = { ...message, turn: run(failed('c0', 'edit_proposal', { proposalId: 'p1' })), changeCards: [message.changeCards[0]] } satisfies SessionAssistantMessage;
   assert.deepEqual(turnChangeCards(alone).map((c) => c.callId), ['c0']);
   assert.deepEqual(turnSteps(alone), ['Editar propuesta (falló)']);
+}
+
+// 6. Con el turno en curso, el fallo de una escritura espera: ni tarjeta ni paso en rojo hasta que el turno cierre sin
+// recuperarlo. El de una lectura se ve como siempre.
+{
+  const card = (callId: string, status: 'error' | 'applied') => ({ callId, input: { status, title: 'Editar', changes: [], ...(status === 'error' ? { error: { code: 'x', message: 'fuera de rango' } } : {}) } });
+  const events = failed('c0', 'edit_proposal', { proposalId: 'p1' });
+  const running = reduceTurnEvents(initialTurnState('t'), [...failed('r0', 'search_equipment', { query: 'x' }), ...events]);
+  const message = { id: 't', role: 'assistant', liveText: '', turn: running, changeCards: [card('c0', 'error')] } satisfies SessionAssistantMessage;
+  const options = { label: (name: string) => name, isWrite: (name: string) => name === 'edit_proposal' };
+  const live = (m: SessionAssistantMessage) => turnActivity(m, options).steps.map((step) => [step.callId, step.state]);
+  assert.deepEqual(turnChangeCards(message), [], 'la tarjeta roja no se pinta al instante');
+  assert.deepEqual(live(message), [['r0', 'error']], 'ni su paso; el de la lectura sí');
+  // Reintento con éxito: nunca se vio el fallo.
+  const retried = { ...message, turn: reduceTurnEvents(running, done('c1', 'edit_proposal', { proposalId: 'p1' })), changeCards: [card('c0', 'error'), card('c1', 'applied')] } satisfies SessionAssistantMessage;
+  assert.deepEqual(turnChangeCards(retried).map((c) => c.callId), ['c1']);
+  assert.deepEqual(live(retried), [['r0', 'error'], ['c0', 'recovered'], ['c1', 'done']]);
+  // Cierre sin recuperarlo, normal o por error: la tarjeta sale.
+  for (const close of [{ type: 'turn_finished', summary: {} }, { type: 'recoverable_error', code: 'failed', message: 'red', recoverable: false }] satisfies AssistantTurnEvent[]) {
+    const closed = { ...message, turn: reduceTurnEvents(running, [close]) } satisfies SessionAssistantMessage;
+    assert.deepEqual(turnChangeCards(closed).map((c) => c.callId), ['c0']);
+    assert.deepEqual(turnStepsOf(closed, options).map((step) => step.state), ['error', 'error'], 'y la traza del turno lo dice');
+  }
 }
 
 console.log('testAssistantRecoveredErrors: ok');

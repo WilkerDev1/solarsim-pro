@@ -377,6 +377,7 @@ export const PDFPage2Quotation: React.FC<PDFPage2QuotationProps> = ({
           <EditableText k="quotation.validityNote" className="text-center text-[9px] text-slate-500 font-semibold italic block" boldClassName="font-bold text-slate-700" />
           <div className="mt-0.5 flex items-center justify-center gap-3 not-italic">
             <EditableText k="company.name" className="font-bold" />
+            <OptionalTextRow k="quotation.issuerLegalName"><EditableText k="quotation.issuerLegalName" placeholder="Razón social" /></OptionalTextRow>
             <OptionalTextRow k="company.rnc"><span><EditableText k="quotation.issuerRncLabel" /> <EditableText k="company.rnc" /></span></OptionalTextRow>
             <OptionalTextRow k="company.email"><EditableText k="company.email" /></OptionalTextRow>
           </div>

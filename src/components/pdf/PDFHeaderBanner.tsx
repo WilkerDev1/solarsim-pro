@@ -3,7 +3,7 @@ import { cleanClientName } from '../../../shared/proposalPresentation';
 import { PDFColorTheme } from '../../constants/pdfThemes';
 import { DocumentCustomization } from '../../types';
 import { documentLogo } from '../../utils/documentLogo';
-import { DEFAULT_DOCUMENT_CUSTOMIZATION } from '../../constants/defaultDocumentCustomization';
+import { CompanyLogoImage } from './CompanyLogoImage';
 import { EditableText } from './editor/EditableText';
 
 interface PDFHeaderBannerProps {
@@ -27,8 +27,6 @@ export const PDFHeaderBanner: React.FC<PDFHeaderBannerProps> = ({
   pageTitle,
   customization,
 }) => {
-  const companyName = customization?.companyName ?? DEFAULT_DOCUMENT_CUSTOMIZATION.companyName ?? 'electsun';
-  const companySlogan = customization?.companySlogan ?? DEFAULT_DOCUMENT_CUSTOMIZATION.companySlogan ?? 'El sol a tu favor';
   const headerLogo = documentLogo(customization || {}, 'header');
 
   const clientDisplayName = cleanClientName(clientName || 'Cliente');
@@ -54,9 +52,8 @@ export const PDFHeaderBanner: React.FC<PDFHeaderBannerProps> = ({
 
         <div className="text-right flex items-center justify-end pl-6">
           {headerLogo ? (
-            <img
+            <CompanyLogoImage
               src={headerLogo}
-              alt={companyName}
               className="h-[62px] max-h-[64px] w-auto object-contain drop-shadow-xs"
             />
           ) : (

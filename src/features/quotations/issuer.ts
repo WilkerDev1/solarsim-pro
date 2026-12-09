@@ -27,7 +27,8 @@ function realTypeLogo(logo: string): string {
 /**
  * Emisor de una cotización nueva, copiado del membrete (docs/COMPANY_CENTER.md): identidad, contacto y logo tal como
  * los tenga. Cada texto se recorta a su límite de la cotización (`QUOTATION_LIMITS`), así un membrete con un dato muy
- * largo nunca impide crearla. Sin membrete queda vacío; editar el membrete después no reescribe cotizaciones.
+ * largo nunca impide crearla. El nombre es la razón social: la cotización lo imprime con el RNC (la propuesta muestra el
+ * nombre comercial, `issuerDisplayName`). Sin membrete queda vacío; editar el membrete después no reescribe cotizaciones.
  */
 export function issuerFromCompany(company: CompanyProfile | null | undefined): QuotationIssuer {
   if (!company) return { ...EMPTY_QUOTATION_ISSUER };

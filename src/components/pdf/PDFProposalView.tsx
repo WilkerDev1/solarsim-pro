@@ -8,6 +8,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { energyCalculationMode } from '../../../shared/applicationFeatures';
 import { effectiveFeatureSettings } from '../../features/application/featurePolicy';
 import { resolveProposalAttachmentBytes } from '../../services/proposalAttachmentResolver';
+import { documentCompany } from '../../utils/documentTextContext';
 import { exportProposalPdf, proposalPdfFileName } from './export/exportProposalPdf';
 import { ProposalAnnexSync } from './annexes/ProposalAnnexSync';
 import { confirmMissingAnnexes } from './annexes/confirmMissingAnnexes';
@@ -308,7 +309,7 @@ export const PDFProposalView: React.FC = () => {
       project={project}
       summary={summary}
       currentDateStr={currentDateStr}
-      company={companies.find((company) => company.id === project.companyProfileId)}
+      company={documentCompany(companies, project)}
       mode={editorMode}
       writable={writable}
       actions={editorActions}

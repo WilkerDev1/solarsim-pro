@@ -12,6 +12,11 @@
  *
  * Precios: nunca se inventan. Elegir del catálogo toma la oferta de proveedor (preferida o la más barata utilizable); sin
  * oferta, el precio genérico, que se avisa como tal; sin ninguno, el equipo queda sin precio y la propuesta, incompleta.
+ *
+ * Moneda: los montos se guardan en US$. Un monto dictado en pesos llega con `currency: 'DOP'` (`set`, también sobre una lista
+ * entera con montos, `upsert_item` y `upsert_discount` de monto fijo) y lo convierte la app con la tasa efectiva del propio lote
+ * (`proposalCurrency.ts`), con la cuenta en un aviso. Donde hay dinero nunca se pide «quitar currency»: obedecerlo guardaría
+ * los pesos como dólares.
  */
 import type { CustomQuotationDiscount, CustomQuotationItem, ProjectSimulation, SystemSpecs } from '../types';
 import type { SolarEquipmentItem } from '../types/equipment';
@@ -27,6 +32,7 @@ import { groupAddPatch, groupRemovePatch, groupSelectPatch } from './rules/equip
 import { detachedCatalogIdentity, normalizeModelName } from '../utils/equipmentGroups';
 import { resolveBatteryDodPct, resolveBatteryEfficiencyPct } from '../../shared/projectDefaults';
 import { findProjectField } from './projectFields';
+import { batchDopRate, dopToUsd, isOperationCurrency, percentageDiscountMessage, valueInFieldCurrency, type OperationCurrency } from './proposalCurrency';
 import {
   chooseCatalogEquipment, equipmentPrice, recommendBatteryCount, recommendInverterCount, recommendPanelCount, resolveSizingBasis, suggestedGroupPanelCount,
   type SizingAssumptionUsed,
@@ -48,6 +54,11 @@ export interface ProposalOperation {
   op: ProposalOperationKind;
   path?: string;
   valueJson?: string;
+  /**
+   * `set`, `upsert_item`, `upsert_discount` y `set_net_metering`: moneda en que viene el monto. `DOP` sobre un monto en US$ lo
+   * divide la app entre la tasa del lote; sin ella (o `USD`), el valor va tal cual en la moneda del campo.
+   */
+  currency?: OperationCurrency;
   equipment?: EquipmentKind;
   index?: number;
   catalogItemId?: string;
@@ -93,6 +104,8 @@ export type OperationTranslation =
     ok: true; edits: ProjectFieldEdit[]; warnings: string[];
     /** El lote pide una cobertura objetivo; `panelsGiven`: y también la cantidad de paneles (no hay nada que preguntar). */
     coverage?: { panelsGiven: boolean };
+    /** Rutas de los montos que el lote ya convirtió desde pesos (un error de rango en ellas no propone convertir otra vez). */
+    convertedPaths?: string[];
     /** El consumo nuevo sale de ajustar el estimado de fábrica: sigue siendo una estimación. */
     consumptionStillEstimated?: boolean;
   }
@@ -189,6 +202,21 @@ export function operationsToEdits(project: ProjectSimulation, ops: readonly Prop
   let discounts: CustomQuotationDiscount[] | undefined;
   const catalog = ctx.equipmentCatalog;
   const fail = (path: string, message: string) => { errors.push({ path, message }); };
+  // Tasa RD$/US$ del lote: la que el propio lote fija (antes o después del monto), si no la de la propuesta.
+  let dopRate: number | undefined;
+  const rate = () => (dopRate ??= batchDopRate(project, ops.flatMap((op) => {
+    if (op?.op !== 'set' || typeof op.path !== 'string' || typeof op.valueJson !== 'string') return [];
+    try { return [{ path: op.path, value: JSON.parse(op.valueJson) ?? undefined }]; } catch { return []; }
+  })));
+  // Montos ya convertidos desde pesos: por ruta, y los de extras y descuentos por id (su fila se conoce al final).
+  const convertedPaths: string[] = [];
+  const convertedItems = new Set<string>();
+  const convertedDiscounts = new Set<string>();
+  /** Tipo de un descuento que el propio lote fija por ruta (`set …customDiscounts[n].type`), en cualquier posición. */
+  const batchDiscountType = (index: number): unknown => {
+    const typeOp = ops.find((op) => op?.op === 'set' && op.path === `financials.customDiscounts[${index}].type` && typeof op.valueJson === 'string');
+    try { return typeOp ? JSON.parse(typeOp.valueJson!) ?? undefined : undefined; } catch { return undefined; }
+  };
   const push = (path: string, value: unknown) => {
     if (path === 'rates.netMeteringRegime' && ctx.hidden?.netMeteringRegime) { fail(path, HIDDEN_REGIME_MESSAGE); return; }
     edits.push({ path, value });
@@ -321,6 +349,11 @@ export function operationsToEdits(project: ProjectSimulation, ops: readonly Prop
       if (storage && !storage.enabled) { contradiction(at, storage.index); return; }
       batteryAdded ??= i;
     }
+    // La moneda solo la entienden las operaciones con un monto: en otra, no hay nada que convertir.
+    if (op.currency !== undefined && !['set', 'upsert_item', 'upsert_discount', 'set_net_metering'].includes(op.op)) {
+      if (!isOperationCurrency(op.currency)) { fail(`${at}.currency`, 'currency debe ser "DOP" o "USD".'); return; }
+      if (op.currency !== 'USD') { fail(`${at}.currency`, `currency no aplica a ${op.op}: no lleva un monto. Quita currency.`); return; }
+    }
     switch (op.op) {
       case 'set': {
         if (typeof op.path !== 'string' || !op.path) { fail(`${at}.path`, 'Falta path: la ruta del registro (get_proposal_state con includeEditablePaths).'); return; }
@@ -328,6 +361,13 @@ export function operationsToEdits(project: ProjectSimulation, ops: readonly Prop
         const parsed = parseJson(at, op.valueJson, op.path);
         if (!parsed.ok) return;
         let value = parsed.value;
+        if (op.currency !== undefined) {
+          const converted = valueInFieldCurrency(op.path, value, op.currency, rate(), { project: { ...project, specs }, discountType: batchDiscountType });
+          if (!converted.ok) { fail(`${at}.currency`, converted.message); return; }
+          value = converted.value;
+          warnings.push(...converted.notes);
+          convertedPaths.push(...converted.converted);
+        }
         // Una lista completa de extras sin «hideInQuotation» no vuelve visible lo que estaba oculto (como propose_project_update).
         if (op.path === 'financials.customItems' && Array.isArray(value)) value = preserveHiddenInQuotation(value as CustomQuotationItem[], project.financials?.customItems);
         if (op.path === 'monthlyConsumption') takeConsumption(value);
@@ -436,7 +476,12 @@ export function operationsToEdits(project: ProjectSimulation, ops: readonly Prop
         if (op.regime === undefined && op.gridUseChargeDOPPerKWh === undefined) { fail(at, 'Indica regime, gridUseChargeDOPPerKWh o ambos.'); return; }
         if (op.regime !== undefined && !(NET_METERING_REGIMES as readonly string[]).includes(op.regime)) { fail(`${at}.regime`, `Régimen desconocido: ${NET_METERING_REGIMES.join(' o ')}.`); return; }
         if (op.regime !== undefined) push('rates.netMeteringRegime', op.regime);
-        if (op.gridUseChargeDOPPerKWh !== undefined) push('rates.gridUseChargeDOPPerKWh', op.gridUseChargeDOPPerKWh);
+        if (op.gridUseChargeDOPPerKWh !== undefined) {
+          // El cargo va en RD$: con `USD` se rechaza con el monto en pesos ya calculado, como en `set`.
+          const charge = op.currency === undefined ? undefined : valueInFieldCurrency('rates.gridUseChargeDOPPerKWh', op.gridUseChargeDOPPerKWh, op.currency, rate());
+          if (charge && !charge.ok) { fail(`${at}.currency`, charge.message); return; }
+          push('rates.gridUseChargeDOPPerKWh', op.gridUseChargeDOPPerKWh);
+        }
         return;
       case 'set_radiation': {
         if (op.solarSourceMode === undefined && op.province === undefined && op.coordinates === undefined && op.valueJson === undefined) {
@@ -480,11 +525,21 @@ export function operationsToEdits(project: ProjectSimulation, ops: readonly Prop
         items ??= structuredClone(project.financials?.customItems ?? []);
         const existing = op.id ? items.find((item) => item.id === op.id) : undefined;
         if (op.id && !existing) { fail(`${at}.id`, `No existe el ítem «${op.id}»: omite id para añadir uno nuevo.`); return; }
+        if (op.currency !== undefined && !isOperationCurrency(op.currency)) { fail(`${at}.currency`, 'currency debe ser "DOP" o "USD".'); return; }
+        // El precio dictado en pesos: lo convierte la app (los extras se guardan en US$), como precio unitario (4 decimales).
+        let unitPriceUSD = op.unitPriceUSD;
+        const itemId = existing?.id ?? `item_${ctx.now}_${i}`;
+        if (op.currency === 'DOP' && typeof unitPriceUSD === 'number' && Number.isFinite(unitPriceUSD)) {
+          const converted = dopToUsd(unitPriceUSD, rate(), 'US$', true);
+          unitPriceUSD = converted.amountUSD;
+          warnings.push(`«${op.description ?? existing?.description ?? ''}»: ${converted.account}.`);
+          convertedItems.add(itemId);
+        }
         const patch: Partial<CustomQuotationItem> = {
           ...(op.description !== undefined ? { description: op.description } : {}),
           ...(op.quantity !== undefined ? { quantity: op.quantity } : {}),
           ...(op.unit !== undefined ? { unit: op.unit } : {}),
-          ...(op.unitPriceUSD !== undefined ? { unitPriceUSD: op.unitPriceUSD } : {}),
+          ...(unitPriceUSD !== undefined ? { unitPriceUSD } : {}),
           ...(op.exonerateITBIS !== undefined ? { exonerateITBIS: op.exonerateITBIS, applyITBIS: op.exonerateITBIS } : {}),
           ...(op.applyMargin !== undefined ? { applyMargin: op.applyMargin } : {}),
           ...(op.hideInQuotation !== undefined ? { hideInQuotation: op.hideInQuotation } : {}),
@@ -494,7 +549,9 @@ export function operationsToEdits(project: ProjectSimulation, ops: readonly Prop
         // Nunca un precio inventado: el ítem nuevo trae el suyo.
         if (op.unitPriceUSD === undefined) { fail(`${at}.unitPriceUSD`, 'Un ítem nuevo necesita unitPriceUSD: pregúntalo, no lo inventes.'); return; }
         // Como el «+» del dock: 1 UD, ITBIS exonerado y con margen, salvo lo indicado.
-        items.push({ id: `item_${ctx.now}_${i}`, quantity: 1, unit: 'UD', exonerateITBIS: true, applyITBIS: true, applyMargin: true, ...patch } as CustomQuotationItem);
+        items.push({ id: itemId, quantity: 1, unit: 'UD', exonerateITBIS: true, applyITBIS: true, applyMargin: true, ...patch } as CustomQuotationItem);
+        // El valor por defecto no se nota en el precio hasta que descuadra con la hoja: se dice cómo quedó.
+        if (op.exonerateITBIS === undefined) warnings.push(`«${op.description}» quedó exento de ITBIS (valor por defecto); si lo lleva, envía exonerateITBIS false.`);
         return;
       }
       case 'remove_item': {
@@ -507,16 +564,28 @@ export function operationsToEdits(project: ProjectSimulation, ops: readonly Prop
         discounts ??= structuredClone(project.financials?.customDiscounts ?? []);
         const existing = op.id ? discounts.find((d) => d.id === op.id) : undefined;
         if (op.id && !existing) { fail(`${at}.id`, `No existe el descuento «${op.id}»: omite id para añadir uno nuevo.`); return; }
+        if (op.currency !== undefined && !isOperationCurrency(op.currency)) { fail(`${at}.currency`, 'currency debe ser "DOP" o "USD".'); return; }
+        // Un monto fijo dictado en pesos lo convierte la app. El tipo: el que trae la operación, si no el guardado; uno nuevo
+        // sin tipo es de monto fijo. Un porcentaje no es dinero: se dice, nunca se guarda como si lo fuera.
+        let value = op.value;
+        const discountId = existing?.id ?? `disc_${ctx.now}_${i}`;
+        if (op.currency === 'DOP' && typeof value === 'number' && Number.isFinite(value)) {
+          if ((op.discountType ?? existing?.type ?? 'fixed') === 'percentage') { fail(`${at}.currency`, percentageDiscountMessage(op.description ?? existing?.description)); return; }
+          const converted = dopToUsd(value, rate(), 'US$');
+          value = converted.amountUSD;
+          warnings.push(`«${op.description ?? existing?.description ?? ''}»: ${converted.account}.`);
+          convertedDiscounts.add(discountId);
+        }
         const patch: Partial<CustomQuotationDiscount> = {
           ...(op.description !== undefined ? { description: op.description } : {}),
           ...(op.discountType !== undefined ? { type: op.discountType } : {}),
-          ...(op.value !== undefined ? { value: op.value } : {}),
+          ...(value !== undefined ? { value } : {}),
           ...(op.target !== undefined ? { target: op.target } : {}),
         };
         if (existing) { Object.assign(existing, patch); return; }
         if (!op.description) { fail(`${at}.description`, 'Un descuento nuevo necesita description (el motivo).'); return; }
         if (op.value === undefined) { fail(`${at}.value`, 'Un descuento nuevo necesita value (USD o %).'); return; }
-        discounts.push({ id: `disc_${ctx.now}_${i}`, type: 'fixed', target: 'general', ...patch } as CustomQuotationDiscount);
+        discounts.push({ id: discountId, type: 'fixed', target: 'general', ...patch } as CustomQuotationDiscount);
         return;
       }
       case 'remove_discount': {
@@ -580,7 +649,9 @@ export function operationsToEdits(project: ProjectSimulation, ops: readonly Prop
   }
 
   if (errors.length) return { ok: false, errors, warnings };
-  return { ok: true, edits, warnings, ...(coverageAsked ? { coverage: { panelsGiven } } : {}), ...(estimated && estimateAdjusted ? { consumptionStillEstimated: true } : {}) };
+  (items ?? []).forEach((item, index) => { if (convertedItems.has(item.id)) convertedPaths.push(`financials.customItems[${index}].unitPriceUSD`); });
+  (discounts ?? []).forEach((discount, index) => { if (convertedDiscounts.has(discount.id)) convertedPaths.push(`financials.customDiscounts[${index}].value`); });
+  return { ok: true, edits, warnings, ...(convertedPaths.length ? { convertedPaths } : {}), ...(coverageAsked ? { coverage: { panelsGiven } } : {}), ...(estimated && estimateAdjusted ? { consumptionStillEstimated: true } : {}) };
 }
 
 // ── size_system ─────────────────────────────────────────────────────────────────────────────

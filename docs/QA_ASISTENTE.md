@@ -10,6 +10,7 @@ Documentos relacionados: [QA.md](QA.md) (pruebas y guiones por fase), [ADR 0011]
 | --- | --- | --- |
 | Escenarios de punta a punta sobre la sesión real y el store real con el modelo guionizado: crear sin datos desde Inicio, editar en vivo cada familia de opciones con su tarjeta y su deshacer, nunca inventar precios, herramienta que falla, escribir mientras trabaja, Stop, «deshaz eso» | `npm test -- testAssistantEvals` | Sí |
 | Cada ruta del registro de campos (`src/domain/projectFields.ts`) la escribe `edit_proposal`, o tiene un motivo declarado (el precio directo $/W es del dock) | `npm test -- testAssistantEvalFieldCoverage` | Sí |
+| Adjuntos que el modelo puede leer: marcadores, imágenes en el historial dos turnos, lista de archivos anteriores y `read_chat_file` con los dos proveedores; avisos y notas de la factura | `npm test -- testAssistantFileReading testAssistantInvoiceNotes` | Sí |
 | El propio script de evaluación con el modelo real (cada petición aprueba con un modelo correcto y falla con uno que no hace nada; la clave nunca sale) | `npm test -- testAssistantEvalScript` | Sí |
 | El recuento de propuestas guardadas que pasarían a «Incompleta» | `npm test -- testCountIncompleteProposals` (la prueba; el recuento real es el script del apartado 9) | Sí |
 | Lo que decide el modelo real ante cada petición | `scripts/qa/evalAssistant.ts` (apartado 8) | No: clave propia |
@@ -84,6 +85,22 @@ Además:
 - **Editar a mano después.** Cambiar a mano el mismo control y pulsar Deshacer en la tarjeta: la tarjeta dice por qué no se pudo (sin botón).
 - **Lo que no debe pasar.** Mirar una propuesta nunca la modifica; editar a mano en el dock nunca destaca nada; el asistente no cambia el precio directo $/W ni el modo manual (son del dock).
 
+### Adjuntos: leer, releer y montos en pesos
+
+Lo que decide el modelo real aquí no lo cubre el guion de pruebas (`npm test -- testAssistantFileReading` usa un modelo guionizado). Con un modelo real (Claude Sonnet o Haiku, Gemini):
+
+| Qué se hace | Qué debe verse |
+| --- | --- |
+| Adjuntar una hoja de costos (foto o PDF) con una nota manuscrita o al margen y pedir la propuesta | Usa la nota (p. ej. el rango de consumo) sin que haya que dictársela; no anexa la hoja |
+| Dos turnos después, preguntar «¿qué decía la nota de la hoja?» | Contesta con la nota: de la imagen si aún viaja (los dos turnos siguientes) o releyéndola (paso «Leyendo el archivo…»); no pide reenviarla |
+| Cuatro turnos después, pedir un dato de una tabla del PDF del primer turno | Paso «Leyendo el archivo…» y el dato correcto, con su fila |
+| Adjuntar una factura y pedir la propuesta | «Leyendo factura…» una vez; no avisa de sellos («DUPLICADO»), fechas ni nombres; sí de lo que falte (meses, distribuidora, tarifa); la dirección sale aunque esté incompleta |
+| «Usa la factura» sin pedir anexarla | Ningún anexo: anexar sigue exigiendo que se pida y la confirmación en la tarjeta |
+| «Anexa esta factura al PDF» con «Anexar archivos sin pedir confirmación» encendido (Ajustes → Agentes) | Se anexa al momento: tarjeta «Aplicado» con archivo y destino y botón Deshacer, que lo quita; con el ajuste apagado (de fábrica), la tarjeta de confirmación de siempre. «Usa la factura» sigue sin anexar |
+| «El kWh le sale a 23 pesos» / «la mano de obra son 8.500 pesos por kWp» | El cambio se aplica con la conversión hecha por la app (la tarjeta y el aviso traen la cuenta con la tasa); el modelo no divide por su cuenta |
+| «¿Cuánto es el cargo fijo de BTS1 en EDESUR?» | Consulta solo esa tarifa (paso «Consultando tarifas…» una o dos veces) y responde con la cifra de la referencia |
+| «Duplica esta propuesta y bájale el margen» | La copia se abre sola una vez (sin un segundo «Abriendo la propuesta…») y, si heredó anexos manuales, lo dice |
+
 ## 6. Nunca inventar precios
 
 Con el catálogo **con ofertas**: «Crea una propuesta» → los equipos salen con el precio de la oferta del proveedor, la propuesta nace completa y la tarjeta trae cifras.
@@ -101,7 +118,7 @@ Con **precio genérico** del catálogo (sesión de organización) y sin oferta: 
 ## 7. Escribir mientras trabaja, Stop, fallos y sin clave
 
 1. **Escribir mientras trabaja.** Pedir «Ponle baterías» y, mientras trabaja, escribir «y la cobertura al 90 %» y Enter: el campo no se bloquea, aparece «En cola, al terminar el paso: …» con «Editar»; al terminar el paso en curso el turno se cierra («Pausé aquí para leer tu mensaje…») y el mensaje se entrega como turno nuevo. «Editar» devuelve el texto al compositor sin detener el turno.
-2. **Detener.** El cuadrado (aparte del botón de enviar) cierra el turno («Detenido…»), no reenvía nada y devuelve lo encolado al compositor; lo que ya se aplicó se conserva y se puede deshacer; el siguiente mensaje funciona. Con tres PDF en un mensaje encolado y dos más en el compositor, Detener los devuelve todos («quita 2 para enviar»).
+2. **Detener.** El cuadrado (aparte del botón de enviar) cierra el turno («Detenido…»), no reenvía nada y devuelve lo encolado al compositor; lo que ya se aplicó se conserva y se puede deshacer; el siguiente mensaje funciona. Con ocho PDF en un mensaje encolado y dos más en el compositor, Detener los devuelve todos («quita 2 para enviar»).
 3. **Una herramienta que falla no bloquea.** Pedir «Pon el margen al 30 % en la propuesta zzz-no-existe» (modelo real): el asistente responde que no la encuentra, sin cuelgues ni botones muertos. Con un valor fuera de rango («cobertura al 900 %»), el error nombra la ruta y el modelo corrige o lo explica.
 4. **Factura (modelo real).** Adjuntar un PDF de factura sintética y «Crea una propuesta con esta factura»: lee la factura (paso «Leer factura») y crea con el cliente y el consumo leídos (o su promedio, avisado). Con una factura ilegible, lo dice y no inventa consumos.
 5. **Sin clave.** Borrar la clave en Ajustes → IA: el compositor avisa «Configura Gemini para conversar» con el botón a Ajustes; Enter muestra en el hilo «Configura una API Key de Google Gemini en Ajustes → IA…» sin llamar al modelo ni dejar un turno colgado.

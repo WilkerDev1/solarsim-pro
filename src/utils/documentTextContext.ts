@@ -1,5 +1,6 @@
 import { cleanClientName } from '../../shared/proposalPresentation';
-import { createDocumentTextContext, type DocumentTextContext } from '../../shared/documentTexts';
+import { createDocumentTextContext, issuerDisplayName, resolveDocumentText, RETIRED_COMPANY_NAMES, type DocumentTextContext } from '../../shared/documentTexts';
+import { DEFAULT_LOCAL_COMPANY } from '../types/companyProfile';
 import type { CompanyProfile, FinancialSummaryResult, ProjectSimulation } from '../types';
 import type { EnergyCalculationMode } from '../../shared/applicationFeatures';
 import { calculateProjectFinancialSummary } from '../engine/financeEngine';
@@ -11,6 +12,16 @@ import { resolveGeneratorCostPerKWh, storedSupplyAlternative } from '../../share
 import { resolveAssumptions } from '../../shared/assumptions';
 
 type SummaryFields = Pick<FinancialSummaryResult, 'annualConsumptionKWh' | 'annualProductionKWh' | 'systemCapacityKWp' | 'energyCoveragePct'>;
+
+/**
+ * Membrete emisor de una propuesta. Si el suyo no está en este equipo, o es el local de fábrica sin configurar (las
+ * propuestas creadas antes de iniciar sesión), vale el compartido de la organización.
+ */
+export function documentCompany(companies: readonly CompanyProfile[], project: Pick<ProjectSimulation, 'companyProfileId'>): CompanyProfile | undefined {
+  const own = companies.find((company) => company.id === project.companyProfileId);
+  const unconfigured = own?.id === DEFAULT_LOCAL_COMPANY.id && (RETIRED_COMPANY_NAMES.includes(own.name) || issuerDisplayName(own) === DEFAULT_LOCAL_COMPANY.name);
+  return own && !unconfigured ? own : companies.find((company) => company.organizationId) ?? own;
+}
 
 /** Contexto de los textos dinámicos a partir del proyecto y su resumen financiero. */
 export function buildDocumentTextContext(
@@ -42,16 +53,16 @@ export function buildDocumentTextContext(
   const batteriesSummaryText = `${batteryCount} ${batteryModel}`;
   const company = options.company;
 
-  return createDocumentTextContext({
+  const ctx = createDocumentTextContext({
     clientName,
     clientContactPerson: client.contactPerson || client.company || clientName || '',
     clientPhone: client.contactPhone || '',
     clientEmail: client.contactEmail || '',
     clientProvince: client.province || client.location || '',
-    companyName: project.customization?.companyName || company?.name || 'electsun',
     company: company
       ? {
-          name: company.name,
+          name: issuerDisplayName(company),
+          legalName: company.name,
           slogan: company.slogan,
           footer: company.address,
           phone: company.phone,
@@ -91,6 +102,8 @@ export function buildDocumentTextContext(
     batteriesSummaryText,
     batteryModelText: batteryUnit.more ? batteriesSummaryText : batteryModel,
   });
+  // El mismo nombre que se imprime como `company.name`: una copia de fábrica o de la razón social sigue al membrete.
+  return { ...ctx, companyName: resolveDocumentText('company.name', project, ctx).text || ctx.company?.name || 'electsun' };
 }
 
 /** Contexto para un proyecto del store (resumen financiero con el modo de cálculo efectivo). */
@@ -102,6 +115,6 @@ export function documentTextContextFor(
   const summary = project.id === state.activeProjectId ? state.getFinancialSummary() : calculateProjectFinancialSummary(project, calculationMode);
   return buildDocumentTextContext(project, summary, {
     currentDateStr: formatProposalDate(project.client?.quoteDate || project.customization?.quoteDate),
-    company: state.companies.find((company) => company.id === project.companyProfileId),
+    company: documentCompany(state.companies, project),
   });
 }

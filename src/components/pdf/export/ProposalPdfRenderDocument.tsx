@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from 'react';
+import { documentCompany } from '../../../utils/documentTextContext';
 import { useSimulationStore } from '../../../store/useSimulationStore';
 import type { FinancialSummaryResult, ProjectSimulation } from '../../../types';
 import { buildPdfLayout, normalizeSectionOrder, proposalDocumentSections } from '../../../utils/pdfLayout';
@@ -38,7 +39,7 @@ const ProposalPdfRenderDocument: React.FC<{
   summary: FinancialSummaryResult;
   onReady(pages: HTMLElement[]): void;
 }> = ({ project, summary, onReady }) => {
-  const company = useSimulationStore((s) => s.companies.find((c) => c.id === project.companyProfileId));
+  const company = useSimulationStore((s) => documentCompany(s.companies, project));
   const root = useRef<HTMLDivElement>(null);
   const ready = useRef(onReady);
   ready.current = onReady;

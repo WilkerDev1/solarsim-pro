@@ -70,9 +70,36 @@ reset();
   assert.equal(hit.status, 'ok');
   assert.deepEqual(hit.warnings, [], 'una coincidencia literal no avisa');
   assert.equal(catalogMissWarning({ query: '' }, { equipment: [] }), undefined, 'listar sin texto no es una búsqueda fallida');
-  assert.match(catalogMissWarning({ query: 'x' }, { equipment: [{ match: 'spec' }, { match: 'partial' }] })!, /solo parecidos/);
+  // Un candidato por marca y especificación, o por marca y nombre, SÍ está en el catálogo (el emparejador solo devuelve equipos
+  // en los que aparecen todas las palabras pedidas y cuya potencia o capacidad coincide): no es una ausencia.
+  assert.equal(catalogMissWarning({ query: 'x' }, { equipment: [{ match: 'spec' }, { match: 'partial' }] }), undefined);
+  assert.match(catalogMissWarning({ query: 'x' }, { equipment: [] })!, /«x» no está en el catálogo/);
   assert.equal(catalogMissWarning({ query: 'x' }, { equipment: [{ match: 'exact' }] }), undefined);
   assert.equal(catalogMissWarning({ query: 'x' }, { equipment: [{}] }), undefined);
+}
+
+// ── 2b. QA con modelo real (PR #318): marca y potencia que coinciden no llevan aviso de ausencia ───────────────────────────
+// «Jinko 650», «Jinko 650W», «Inversor weco 16 kw» y «Bateria WECO 16.0 kwh 51.2 vdc» devolvían el equipo correcto JUNTO con
+// «no está en el catálogo… dile al usuario que no está», y el modelo se lo repetía al usuario.
+{
+  const of = (type: string) => catalog.find((e) => e.type === type)!;
+  const jinko = { ...of('panel'), id: 'qa-jinko-650', brand: 'Jinko Solar', modelSeries: 'Tiger Neo', displayName: 'Módulos Jinko Solar JKM650N-78HL4 (650W)', powerW: 650 };
+  const wecoInverter = { ...of('inverter'), id: 'qa-weco-inv-16', brand: 'WeCo', modelSeries: 'HBI', displayName: 'Inversor híbrido WeCo HBI 16K-LV (16 kW)', powerKW: 16 };
+  const wecoBattery = { ...of('battery'), id: 'qa-weco-bat-16', brand: 'WeCo', modelSeries: '16K3-XP', displayName: 'Batería de litio WeCo 16K3-XP 51.2V (16 kWh)', capacityKWh: 16 };
+  reset({ equipmentCatalog: [...structuredClone(catalog), jinko, wecoInverter, wecoBattery] });
+  type Found = { equipment: { id: string; match?: string }[] };
+  for (const [query, id] of [['Jinko 650', jinko.id], ['Jinko 650W', jinko.id], ['Inversor weco 16 kw', wecoInverter.id], ['Bateria WECO 16.0 kwh 51.2 vdc', wecoBattery.id]]) {
+    const found = await run('search_equipment', { query });
+    assert.equal((found.data as Found).equipment[0]?.id, id, `«${query}» encuentra el equipo: ${JSON.stringify((found.data as Found).equipment.map((e) => [e.id, e.match]))}`);
+    assert.deepEqual(found.warnings, [], `«${query}»: el equipo está en el catálogo, sin aviso de ausencia`);
+  }
+  // El caso legítimo se conserva: la marca existe pero esa potencia no, o el modelo no existe → aviso y alternativa.
+  for (const query of ['Jinko 700W', 'Inversor weco 25 kw', 'Batería Zeta Quantum 16 kWh']) {
+    const absent = await run('search_equipment', { query });
+    assert.deepEqual((absent.data as Found).equipment, [], `«${query}» no está`);
+    assert.ok(absent.warnings.some((w) => /no está en el catálogo/.test(w) && /suggest_equipment_alternative/.test(w)), `«${query}»: ${absent.warnings.join(' | ')}`);
+  }
+  reset();
 }
 
 // ── 3. Proponer la alternativa: queda pendiente (nada cambia), con el aviso y el diff del cambio ─────────────────────
