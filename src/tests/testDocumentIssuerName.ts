@@ -104,16 +104,22 @@ assert.deepEqual([textOf('company.name'), resolved(store().getActiveProject()).i
 
 // 8. Línea fiscal de la cotización: con RNC, la razón social acompaña al nombre comercial; si no aporta nada, no se imprime.
 const RNC = { companyRnc: '1-01-00000-1' };
+const fiscal = { ...branded, rncOrId: RNC.companyRnc };
+setCompanies(fiscal);
 const legalLine = (project: ProjectSimulation) => textOf('quotation.issuerLegalName', project);
 for (const stored of [undefined, LEGAL, BRAND]) assert.equal(legalLine(withName(stored, RNC)), LEGAL, `${stored}`);
 assert.equal(legalLine(withName(LEGAL)), '', 'sin RNC no hay dato fiscal');
 assert.equal(legalLine(withName('Nombre a mano', RNC)), '', 'una identidad escrita a mano va sola, como hasta ahora');
 assert.equal(legalLine(withName(LEGAL, { ...RNC, texts: { 'quotation.issuerLegalName': '' } })), '', 'se puede quitar en la hoja');
 // «ELECTSUN SRL» junto a «Electsun S.R.L.» no aporta nada: solo cambian mayúsculas y puntos.
-setCompanies(org({ name: 'Electsun S.R.L.', commercialName: 'ELECTSUN SRL' }));
+setCompanies(org({ name: 'Electsun S.R.L.', commercialName: 'ELECTSUN SRL', rncOrId: RNC.companyRnc }));
 assert.equal(legalLine(withName(undefined, RNC)), '', 'la misma razón social con otra grafía no se repite');
-setCompanies(org({ name: LEGAL, commercialName: '' }));
+setCompanies(org({ name: LEGAL, commercialName: '', rncOrId: RNC.companyRnc }));
 assert.equal(legalLine(withName(LEGAL, RNC)), '', 'no se repite si ya es el nombre mostrado');
+// El RNC se congela al crear la propuesta: si el membrete pasa a otra sociedad con la misma marca, no se mezclan las dos.
+setCompanies({ ...fiscal, name: 'Otra Sociedad SRL', rncOrId: '1-02-00000-2' });
+assert.equal(legalLine(withName(BRAND, RNC)), '', 'la razón social nueva no acompaña al RNC anterior');
+assert.equal(legalLine(withName(BRAND, { companyRnc: '102000002' })), 'Otra Sociedad SRL', 'el mismo RNC sin guiones es el mismo');
 setCompanies(branded);
 // El módulo Cotizaciones tiene un solo nombre, impreso con el RNC: conserva la razón social.
 assert.equal(issuerFromCompany(branded).name, LEGAL);

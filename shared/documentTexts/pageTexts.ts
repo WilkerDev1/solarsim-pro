@@ -243,10 +243,12 @@ export const PAGE_TEXT_DEFINITIONS: DocumentTextDefinition[] = [
     ...text("quotation", "quotation.issuerLegalName", "Razón social (junto al RNC)", "", { format: "plain" }),
     emptyIsValue: true,
     defaultText: (ctx, other) => {
-      const { name, legalName = "" } = ctx.company ?? {};
+      const { name = "", legalName = "", rnc = "" } = ctx.company ?? {};
       // «ELECTSUN SRL» y «Electsun S.R.L.» son el mismo nombre: la razón social solo se añade si dice algo distinto.
       const plain = (value: string) => value.normalize("NFD").replace(/[^\p{L}\p{N}]/gu, "").toLowerCase();
-      return plain(legalName) !== plain(name ?? "") && other("company.name") === name && other("company.rnc").trim() ? legalName : "";
+      // El RNC de la propuesta se congela al crearla: solo lleva la razón social del membrete si sigue siendo el mismo RNC.
+      const printedRnc = plain(other("company.rnc"));
+      return plain(legalName) !== plain(name) && other("company.name") === name && printedRnc && printedRnc === plain(rnc) ? legalName : "";
     },
   },
   text("quotation", "quotation.issuerRncLabel", "RNC:", "RNC:"),
