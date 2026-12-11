@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { ProjectSimulation, FinancialSummaryResult } from '../../../types';
 import { resolveAssumptions } from '../../../../shared/assumptions';
 import { hasSavingsComparison, noSavingsNote, resolveSavingsBasis } from '../../../../shared/offGridSupply';
@@ -14,6 +14,10 @@ import {
   ResponsiveContainer,
 } from 'recharts';
 import { useShellMode } from '../../../features/shell/useShellMode';
+import { useEnergyCalculationMode } from '../../../features/application/useApplicationFeatures';
+import { proposalCompleteness } from '../../../domain/proposalCompleteness';
+import { buildEnergySummary, buildReturnStrip } from './summary/viewSummaries';
+import { ReturnSummaryStrip } from './summary/ViewSummaryPanels';
 
 interface FinancialReturnTabProps {
   project: ProjectSimulation;
@@ -26,6 +30,12 @@ export const FinancialReturnTab: React.FC<FinancialReturnTabProps> = ({
 }) => {
   const assumptions = resolveAssumptions(project);
   const mobile = useShellMode() === 'mobile';
+  // Franja al pie: inversión, venta /Wp y la factura de Energía (`buildBillBreakdown` recorre el motor: solo al cambiar).
+  const calculationMode = useEnergyCalculationMode();
+  const strip = useMemo(() => {
+    const completeness = proposalCompleteness(project);
+    return buildReturnStrip(summary, completeness, buildEnergySummary(project, calculationMode, completeness));
+  }, [project, summary, calculationMode]);
   const cf25 = summary?.cashFlow25Years || [];
   const year1Savings = cf25[0]?.savingsUSD || 0;
   const year1Tax = cf25[0]?.taxCreditUSD || 0;
@@ -393,6 +403,7 @@ export const FinancialReturnTab: React.FC<FinancialReturnTabProps> = ({
         </table>
       </div>
       </>)}
+      <ReturnSummaryStrip view={strip} />
     </div>
   );
 };

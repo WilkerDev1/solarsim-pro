@@ -244,46 +244,93 @@ const listProps = (kind: EquipmentKind, mode: 'catalog' | 'manual', specs: Parti
   assert.match(batteryOn, /aria-label="Cantidad de baterías"/);
 }
 
-// --- Sección completa: modo, pérdidas, grupos, batería y franja DC / AC / DC-AC ---
+// --- Sección completa «Equipos y precios»: modo, pérdidas, grupos con su precio, batería con interruptor, sin franjas ---
 {
-  // Propuesta completa (consumo, precio de la energía y precio en cada equipo): las cifras se muestran (ADR 0009).
   const base = multi();
   const priced = <T extends { unitPriceUSD?: number }>(groups?: T[]) => groups?.map((g) => ({ ...g, unitPriceUSD: 100 }));
-  const project = { specs: { ...base, panels: priced(base.panels), inverters: priced(base.inverters), batteries: priced(base.batteries), isDetailed: false, autoCalculatePanels: false, systemLosses: 25 },
+  const project = { id: 'pr-eq', specs: { ...base, panels: priced(base.panels), inverters: priced(base.inverters), batteries: priced(base.batteries), isDetailed: false, autoCalculatePanels: false, systemLosses: 25 },
     rates: { targetCoveragePct: 95, energyCostPerKWh: 0.2 }, monthlyConsumption: Array(12).fill(1000) } as never;
-  const summary = { batteryUsableKWh: 16, batteryBackupAutonomyHours: 5.5 } as never;
-  const section = (p: unknown) => render(h(EquipmentParamsSection, { project: p as never, summary, updateSpecs: noop }));
+  const section = (p: unknown) => render(h(EquipmentParamsSection, { project: p as never, updateSpecs: noop }));
+  const withSpecs = (specs: object) => ({ ...(project as object), specs: { ...(project as { specs: object }).specs, ...specs } });
   const catalogMarkup = section(project);
-  // Incompleta (sin consumo): lo que calcula el motor es «—», nunca un relleno.
-  const incompleteMarkup = section({ ...(project as object), monthlyConsumption: [] });
-  assert.doesNotMatch(incompleteMarkup, /~5\.5 h/);
-  assert.match(incompleteMarkup, /Autonomía/);
   assert.match(catalogMarkup, /role="radiogroup"[^>]*aria-label="Modo de equipamiento"/);
   assert.match(catalogMarkup, /Catálogo/);
   assert.match(catalogMarkup, /Pérdidas del sistema/);
   assert.match(catalogMarkup, /Paneles/);
   assert.match(catalogMarkup, /Inversores/);
   assert.match(catalogMarkup, /Baterías/);
-  assert.match(catalogMarkup, /aria-label="Incluir batería"/);
-  assert.match(catalogMarkup, /Energía útil/);
-  assert.match(catalogMarkup, /Autonomía/);
-  assert.match(catalogMarkup, /~5\.5 h/);
-  assert.match(catalogMarkup, /DC\/AC/);
-  assert.match(catalogMarkup, /7\.90 kWp/);
-  assert.match(catalogMarkup, /8\.0 kW/);
-  assert.match(catalogMarkup, /0\.99/, 'relación DC/AC');
+  // «Incluir batería»: interruptor cuadrado en el subencabezado «Baterías», junto al «+», con su ancla.
+  assert.match(catalogMarkup, /role="switch"[^>]*aria-checked="true"[^>]*aria-label="Incluir batería"/);
+  assert.ok(!/role="radiogroup"[^>]*aria-label="Incluir batería"/.test(catalogMarkup), 'ya no es una fila Sí/No');
+  assert.match(catalogMarkup, /<label[^>]*data-dock-anchor="dock-battery-label"[^>]*>Incluir<button[^>]*id="dock-battery-label"/);
+  const batteryHeader = catalogMarkup.slice(catalogMarkup.indexOf('>Baterías<'));
+  assert.ok(batteryHeader.indexOf('aria-label="Incluir batería"') < batteryHeader.indexOf('aria-label="Agregar modelo de batería"'), 'el interruptor va junto al «+»');
+  // Precio en cada tarjeta: un campo por grupo, con id y ancla `pd-cost-<tipo>-<índice>`, «c/u».
+  for (const id of ['pd-cost-panel-0', 'pd-cost-panel-1', 'pd-cost-inverter-0', 'pd-cost-battery-0']) {
+    assert.match(catalogMarkup, new RegExp(`data-dock-anchor="${id}"`), `${id}: ancla`);
+    assert.match(catalogMarkup, new RegExp(`<input[^>]*id="${id}"[^>]*value="100"`), `${id}: precio del grupo`);
+  }
+  assert.match(catalogMarkup, /aria-label="Precio por panel en dólares"/);
+  assert.match(catalogMarkup, /aria-label="Precio por panel en dólares \(modelo #2\)"/);
+  assert.match(catalogMarkup, /c\/u/);
+  // Cada precio va dentro de la tarjeta de su grupo (misma relación grupo ↔ precio que tenían las filas de costo).
+  const card = (anchor: string) => {
+    const start = catalogMarkup.indexOf(`data-dock-anchor="${anchor}"`);
+    const next = catalogMarkup.indexOf('data-dock-anchor="dock-equipment-', start + 1);
+    return catalogMarkup.slice(start, next < 0 ? undefined : next);
+  };
+  assert.match(card('dock-equipment-panel-0'), /id="pd-cost-panel-0"/);
+  assert.match(card('dock-equipment-panel-1'), /id="pd-cost-panel-1"/);
+  assert.match(card('dock-equipment-inverter-0'), /id="pd-cost-inverter-0"/);
+  assert.match(card('dock-equipment-battery-0'), /id="pd-cost-battery-0"/);
+  // Vistas previas fuera del dock (se ven en el visor).
+  for (const preview of [/Energía útil/, /Autonomía/, /Capacidad total/, /DC\/AC/, /7\.90 kWp/, />DC</, />AC</]) assert.doesNotMatch(catalogMarkup, preview, `${preview}: fuera del dock`);
   assert.match(catalogMarkup, /aria-expanded="false"[^>]*aria-controls="[^"]*"[^>]*>(?:<svg[^>]*>.*?<\/svg>)Avanzado/, 'Avanzado empieza plegado');
   assert.ok(!/Eficiencia del panel/.test(catalogMarkup), 'los parámetros del panel son solo del modo Manual');
 
-  const manualMarkup = section({ ...(project as object), specs: { ...(project as { specs: object }).specs, isDetailed: true } });
+  // Modo Manual: los mismos precios por grupo, en la tarjeta de cada modelo escrito a mano.
+  const manualMarkup = section(withSpecs({ isDetailed: true }));
   assert.match(manualMarkup, /Marca y modelo/);
   assert.match(manualMarkup, /Eficiencia del panel/);
   assert.match(manualMarkup, /Coef\. de temperatura/);
   assert.match(manualMarkup, /Degradación anual/);
+  for (const id of ['pd-cost-panel-0', 'pd-cost-panel-1', 'pd-cost-inverter-0', 'pd-cost-battery-0']) assert.match(manualMarkup, new RegExp(`id="${id}"`), `Manual: ${id}`);
 
-  const noBattery = section({ ...(project as object), specs: { ...(project as { specs: object }).specs, hasBattery: false } });
-  assert.ok(!/Energía útil/.test(noBattery), 'sin batería no hay energía útil ni autonomía');
+  // Directo $/W: los precios por equipo no aplican y no se muestran (como antes los costos unitarios).
+  const directMarkup = section(withSpecs({ pricingMode: 'direct_watt' }));
+  assert.doesNotMatch(directMarkup, /pd-cost-|c\/u|Mejor proveedor/, 'Directo: sin precios por equipo');
+  assert.match(directMarkup, /aria-label="Cantidad de paneles"/, 'Directo: las cantidades siguen');
+
+  const noBattery = section(withSpecs({ hasBattery: false }));
+  assert.match(noBattery, /role="switch"[^>]*aria-checked="false"[^>]*aria-label="Incluir batería"/, 'apagado, el interruptor sigue en el subencabezado');
   assert.ok(!/Agregar modelo de batería/.test(noBattery));
+  assert.ok(!/pd-cost-battery-/.test(noBattery), 'sin batería no hay precio de batería');
+}
+
+// --- Precio en la tarjeta: «Auto-calcular» a la izquierda y el proveedor (o «Genérico ⓘ») con «N prov.» a la derecha ---
+{
+  const supplierCatalog = [catalogItem({ id: 'p1', type: 'panel', displayName: 'Panel A 550', powerW: 550, supplierPrices: [{ id: 's1', supplierName: 'Alfa', priceUSD: 90, updatedAt: '2026-01-01' }, { id: 's2', supplierName: 'Beta', priceUSD: 95, updatedAt: '2026-01-01' }] as SolarEquipmentItem['supplierPrices'] })];
+  const specs = { panels: [{ id: 'pa', brandModel: 'Panel A 550', powerW: 550, count: 10, unitPriceUSD: 90, selectedSupplierInfo: { supplierName: 'Alfa', priceUSD: 90, supplierPriceId: 's1' } }] } as LegacyProjectSpecs;
+  const opened: string[] = [];
+  const prices = [{ value: 90, onChange: noop, suppliersLabel: '2 prov.', onOpenSuppliers: () => opened.push('p1'), supplierName: 'Alfa', supplierTitle: 'Proveedor: Alfa ($90 USD)' }];
+  const markup = render(h(EquipmentGroupList, { kind: 'panel', mode: 'catalog', specs, catalog: supplierCatalog, updateSpecs: noop, onOpenScanner: noop, prices,
+    autoCalculate: { checked: false, onChange: noop, info: 'Cubre el 95 %' } }));
+  const stepperAt = markup.indexOf('aria-label="Cantidad de paneles"');
+  const priceAt = markup.indexOf('id="pd-cost-panel-0"');
+  const autoAt = markup.indexOf('aria-label="Auto-calcular paneles"');
+  const supplierAt = markup.indexOf('>Alfa<');
+  const linkAt = markup.indexOf('>2 prov.<');
+  assert.ok(stepperAt > 0 && stepperAt < priceAt, 'fila 2: cantidad × precio');
+  assert.ok(priceAt < autoAt && autoAt < supplierAt && supplierAt < linkAt, 'fila 3: auto-calcular, proveedor y enlace');
+  assert.match(markup, /×/);
+  const generic = render(h(EquipmentGroupList, { kind: 'panel', mode: 'catalog', specs, catalog: supplierCatalog, updateSpecs: noop, onOpenScanner: noop,
+    prices: [{ value: 88, onChange: noop, genericLabel: { tip: 'Precio genérico del catálogo' }, suppliersLabel: '+ prov.', onOpenSuppliers: noop }] }));
+  assert.match(generic, />Genérico</);
+  assert.match(generic, /aria-label="Sobre el precio genérico"/);
+  assert.match(generic, />\+ prov\.</);
+  const unpriced = render(h(EquipmentGroupList, { kind: 'inverter', mode: 'catalog', specs: multi() as LegacyProjectSpecs, catalog, updateSpecs: noop, onOpenScanner: noop,
+    prices: [{ value: undefined, onChange: noop }] }));
+  assert.match(unpriced, /<input[^>]*id="pd-cost-inverter-0"[^>]*placeholder="Sin precio"|placeholder="Sin precio"[^>]*id="pd-cost-inverter-0"/, '«Sin precio» como marcador');
 }
 
 // --- Avanzado plegado: `hidden` no puede convivir con `flex` (Tailwind le gana a [hidden]) ---

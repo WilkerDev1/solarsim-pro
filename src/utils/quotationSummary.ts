@@ -1,6 +1,7 @@
 /**
  * Lógica pura del catálogo de cotizaciones (docs/QUOTATIONS.md#catálogo): vistas por estado efectivo, indicadores en
- * RD$, filtro/búsqueda/orden, etiquetas de fecha y vigencia, transiciones ofrecidas y marca de sincronización.
+ * RD$, filtro (carpeta, autor, estado, moneda)/búsqueda/orden, miembros del dock lateral, etiquetas de fecha y vigencia,
+ * transiciones ofrecidas y marca de sincronización.
  * No lee relojes: la fecha local de hoy entra como argumento (`localIsoDate`).
  */
 import {
@@ -11,7 +12,7 @@ import { isProjectInFolderView } from './folderVisibility';
 
 export type QuotationView = 'all' | 'draft' | 'issued' | 'accepted' | 'expired' | 'rejected' | 'void';
 
-/** Vistas de la columna izquierda, en orden. `title` es el título de la cabecera con la vista activa. */
+/** Vistas por estado del selector «Estado», en orden. `title` es el título de la cabecera con la vista activa. */
 export const QUOTATION_VIEWS: readonly { id: QuotationView; label: string; title: string }[] = [
   { id: 'all', label: 'Todas', title: 'Todas las cotizaciones' },
   { id: 'draft', label: 'Borradores', title: 'Borradores' },
@@ -22,14 +23,58 @@ export const QUOTATION_VIEWS: readonly { id: QuotationView; label: string; title
   { id: 'void', label: 'Anuladas', title: 'Anuladas' },
 ];
 
-/** Carpeta activa (o ninguna) y carpetas ocultas de la vista general, con la misma regla que Inicio. */
+/** Texto de cada opción del selector «Estado»: «Todos los estados (n)», «Borradores (n)»… */
+export function quotationViewOption(view: QuotationView, counts: Record<QuotationView, number>): string {
+  const label = view === 'all' ? 'Todos los estados' : QUOTATION_VIEWS.find((v) => v.id === view)?.label ?? view;
+  return `${label} (${counts[view]})`;
+}
+
+/**
+ * Carpeta activa (o ninguna) y carpetas ocultas de la vista general, con la misma regla que Inicio, y el autor elegido
+ * en «Equipo» del dock lateral (`createdBy`, sin distinguir mayúsculas ni espacios; vacío o null no filtra).
+ */
 export interface QuotationFolderScope {
   folderId: string | null;
   hiddenFolderIds: ReadonlySet<string>;
+  author?: string | null;
 }
 
+const authorKey = (name: string | null | undefined) => (name ?? '').trim().toLowerCase();
+
 const inScope = (quotation: QuotationRecord, scope?: QuotationFolderScope) =>
-  !scope || isProjectInFolderView(quotation, scope.hiddenFolderIds as Set<string>, scope.folderId);
+  !scope || (isProjectInFolderView(quotation, scope.hiddenFolderIds as Set<string>, scope.folderId)
+    && (!authorKey(scope.author) || authorKey(quotation.createdBy) === authorKey(scope.author)));
+
+export interface QuotationTeamMember {
+  name: string;
+  /** Cotizaciones suyas en la vista general (sin las de carpetas ocultas). */
+  count: number;
+}
+
+/**
+ * Miembros de «Equipo» en el dock lateral, como en Inicio: la cuenta actual primero y después los autores distintos
+ * (`createdBy`, sin duplicar por mayúsculas; se conserva la primera grafía). Sin ninguno, el perfil local.
+ */
+export function quotationTeamMembers(
+  quotations: readonly QuotationRecord[],
+  options: { hiddenFolderIds: ReadonlySet<string>; currentUserName?: string | null; fallbackName: string },
+): QuotationTeamMember[] {
+  const names = new Map<string, string>();
+  const add = (name: string | null | undefined) => {
+    const trimmed = (name ?? '').trim();
+    if (trimmed && !names.has(authorKey(trimmed))) names.set(authorKey(trimmed), trimmed);
+  };
+  add(options.currentUserName);
+  for (const quotation of quotations) add(quotation.createdBy);
+  if (!names.size) add(options.fallbackName);
+  const counts = new Map<string, number>();
+  for (const quotation of quotations) {
+    if (!inScope(quotation, { folderId: null, hiddenFolderIds: options.hiddenFolderIds })) continue;
+    const key = authorKey(quotation.createdBy);
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  return [...names].map(([key, name]) => ({ name, count: counts.get(key) ?? 0 }));
+}
 
 /** Total del documento en su moneda (centavos), con `computeQuotationTotals`. */
 export const quotationTotalCents = (quotation: Pick<QuotationRecord, 'items' | 'discounts'>): number => computeQuotationTotals(quotation).totalCents;
@@ -96,7 +141,7 @@ export function compareQuotationsByIssueDate(a: QuotationRecord, b: QuotationRec
   return a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0;
 }
 
-/** Lista visible: ámbito de carpeta, vista por estado efectivo, moneda y búsqueda por número, cliente o proyecto. */
+/** Lista visible: ámbito de carpeta y autor, vista por estado efectivo, moneda y búsqueda por número, cliente o proyecto. */
 export function filterQuotations(quotations: readonly QuotationRecord[], filter: QuotationFilter): QuotationRecord[] {
   const query = searchKey(filter.query);
   return quotations
@@ -208,4 +253,22 @@ export function pendingPublishCount(
 /** Vista en la que se ve `quotation` (p. ej. la copia recién duplicada): la activa si la contiene; si no, Borradores. */
 export function viewShowing(quotation: QuotationRecord, filter: QuotationFilter): QuotationView {
   return filterQuotations([quotation], filter).length ? filter.view : 'draft';
+}
+
+/**
+ * Filtro con el que `quotation` se ve en la lista, quitando solo lo que la esconde y en este orden: la vista por estado
+ * (pasa a `fallbackView`: «all» al elegirla en el dock lateral, Borradores para una copia duplicada), la búsqueda y la
+ * moneda, el autor y, por último, la carpeta (pasa a la suya, que puede ser una oculta).
+ */
+export function revealQuotation(quotation: QuotationRecord, filter: QuotationFilter, fallbackView: QuotationView = 'all'): QuotationFilter {
+  const shows = (candidate: QuotationFilter) => filterQuotations([quotation], candidate).length > 0;
+  let next = filter;
+  if (shows(next)) return next;
+  if (next.view !== 'all' && effectiveQuotationStatus(quotation, next.today) !== next.view) next = { ...next, view: fallbackView };
+  if (shows(next)) return next;
+  if (next.query || next.currency !== 'all') next = { ...next, query: '', currency: 'all' };
+  if (shows(next)) return next;
+  if (authorKey(next.author) && authorKey(next.author) !== authorKey(quotation.createdBy)) next = { ...next, author: null };
+  if (shows(next)) return next;
+  return { ...next, folderId: quotation.folderId ?? null };
 }
