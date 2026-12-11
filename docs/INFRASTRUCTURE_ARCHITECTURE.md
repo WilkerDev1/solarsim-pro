@@ -226,6 +226,37 @@ Aditivo y sin variables nuevas ([ADR 0015](adr/0015-proveedor-anthropic-claude.m
 
 Rollback: la API 2.16.0 ignora la tabla nueva (no borrarla) y sigue leyendo la clave de Gemini, pero los clientes nuevos pasan a la clave del dispositivo hasta que vuelva la API nueva. Si el rollback va a durar, devolver también la web a su imagen anterior.
 
+### Organización única: marcar la principal (migración 016)
+
+Desde esta API solo la organización marcada con `organizations.is_primary` da acceso ([Organización única](DATABASE_AND_API_SPECIFICATION.md#organización-única)). Sin principal, el inicio de sesión responde 503 `server_not_configured`: hay que **marcarla antes** de recrear la API. En producción es la organización real de Electsun, `org-1788200140174-n0rgw`, cuyo id nunca cambia. `org-electsun-default` (catálogo de referencia) nunca puede ser principal y la CLI la rechaza.
+
+1. **Checkpoint** y ensayo de restauración. El ensayo debe terminar en `[1..16]`.
+2. **Construir la imagen** y preparar la composición candidata como en el paso 4 del [despliegue](#despliegue-de-la-api), **sin** `up` todavía. Las órdenes siguientes usan la imagen nueva en contenedores de un solo uso, en la red de la base, mientras la API anterior sigue sirviendo:
+
+   ```bash
+   cd ~/servicios/solarsim-api
+   C=docker-compose.<versión>-<sha>.candidate.yml
+   docker compose -f $C run --rm --no-deps api node dist/server/src/cli/migrate.js
+   ```
+
+   Debe imprimir `{"migrations":[1,…,16]}`. La 016 es aditiva y la API 2.17.1 sigue funcionando sobre ella.
+3. **Inventario** (solo lectura):
+
+   ```bash
+   docker compose -f $C run --rm --no-deps api node dist/server/src/cli/primaryOrganization.js --org org-1788200140174-n0rgw --dry-run
+   ```
+
+   Revisar el JSON: `organizations` (cuentas, activas y propuestas de cada una; las demás quedan retiradas), `usersByOrganization`, `membershipsIntoTarget`, `pendingInvitations` (dejan de servir: avisar a quien la esperaba y crearle la cuenta), `agentGrants` (siguen valiendo si su dueño está en la principal) y `wouldAdopt`/`blockedWithoutAdopt`. Si `wouldAdopt` no está vacío, son cuentas cuyo único vínculo con la principal es una membresía secundaria: confirmar con el responsable antes de usar `--adopt`, que las mueve a la principal con el rol de esa membresía. Guardar la salida con el checkpoint.
+4. **Marcar**: la misma orden sin `--dry-run` (y con `--adopt` solo si se decidió en el paso anterior). Una sola transacción quita la marca anterior y pone la nueva. La API anterior ignora la columna, así que no cambia nada hasta recrearla.
+5. Opcional: `PRIMARY_ORGANIZATION_ID=org-1788200140174-n0rgw` en el `.env` de la API. Es solo una comprobación: si no coincide con la fila marcada, la API no arranca y el contenedor anterior sigue sin cambios hasta corregirla.
+6. **API**: copiar la candidata y `docker compose up -d --no-deps --no-build api`. Verificar como en el paso 5 del despliegue y además: una cuenta de Electsun inicia sesión, `GET /api/organizations` devuelve una sola organización y `POST /api/auth/register` responde 403 `registration_disabled`.
+7. **Web**: la imagen de Caddy nueva devuelve en modo `proxy` el mismo cuerpo de registro cerrado que la API. Es un cambio de texto; puede ir después.
+8. Worker y MCP remoto no cambian (el selector de organizaciones del OAuth desaparece en la API). `MIN_CLIENT_VERSION` tampoco.
+
+Instalación nueva (sin datos): `docker compose run --rm --no-deps api node dist/server/src/cli/bootstrap.js --org-name <nombre> --admin-name <nombre> --admin-email <correo>` crea la organización principal y su primer ADMIN, e imprime una sola vez su contraseña temporal. `--admin-password-stdin` (con `-T` y la contraseña por la entrada estándar) la fija sin imprimirla, como hace el staging.
+
+Rollback: la imagen anterior funciona sobre la 016 y la marca, pero vuelve a abrir el registro, las invitaciones y el acceso de las organizaciones retiradas. No quitar la marca: la API nueva la necesita al volver.
+
 ## Rollback de la API
 
 1. Detener escritores nuevos y coordinar clientes. Guardar un dump posterior que contenga las escrituras recientes.
