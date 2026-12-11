@@ -101,6 +101,18 @@ try {
   assert.match(section(render({ folderId: 'f-empty', readOnly: true }), 'folders'), /Sin cotizaciones/);
   assert.match(section(render({ folders: [] }), 'folders'), /Sin carpetas creadas.*\+ Crear primera carpeta/);
 
+  // Avisos de carpetas (los mismos que Inicio, pieza común): fallo de sincronización y conflicto con sus resoluciones.
+  useSimulationStore.setState({
+    folderSyncFeedback: 'No se pudieron sincronizar las carpetas.',
+    folderChanges: { 'f-vip': { revision: 'r', baseVersion: 1, serverFolder: { ...folders[0], name: 'Clientes VIP (servidor)' } } },
+  });
+  const notices = section(render(), 'folders');
+  assert.match(notices, /role="status"[^>]*>.*No se pudieron sincronizar las carpetas\..*Sincronizar carpetas/);
+  assert.match(notices, /role="alert"[^>]*>.*La carpeta «Clientes VIP \(servidor\)» cambió en el servidor\..*Usar versión del servidor.*Guardar mis cambios/);
+  useSimulationStore.setState({ folderSyncFeedback: null, folderChanges: {} });
+  assert.doesNotMatch(section(render(), 'folders'), /Sincronizar carpetas|cambió en el servidor/, 'sin avisos no se pinta nada');
+  assert.match(read('../components/quotations/hub/QuotationsTreeSidebar.tsx'), /<SidebarFolderSyncNotices \/>/);
+
   // ── 5. LECTOR: sin crear ni editar carpetas, y nada se arrastra ───────────────────────────────────────────────────
   useSimulationStore.setState({ syncSettings: { ...initial.syncSettings, serverUrl: 'https://qa.example.invalid', authToken: 'synthetic', currentUser: { id: 'u-r', name: 'Lectora', email: 'r@example.invalid', role: 'LECTOR', organizationId: 'org' } } });
   const reader = render({ readOnly: true, folderId: 'f-vip' });

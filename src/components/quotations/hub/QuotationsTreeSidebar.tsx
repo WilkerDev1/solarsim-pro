@@ -3,7 +3,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { ChevronDown, ChevronRight, Edit2, EyeOff, FileText, Folder, FolderOpen, Lock, Plus, ReceiptText, User, Users } from 'lucide-react';
 import { canAdminister } from '../../../../shared/permissions';
 import { CreateFolderModal } from '../../dashboard/sidebar/CreateFolderModal';
-import { SIDEBAR_ASIDE_CLASS, SIDEBAR_SCROLL_CLASS, SidebarAccountFooter, SidebarBrandHeader, SidebarResizeHandle } from '../../dashboard/sidebar/SidebarChrome';
+import { SIDEBAR_ASIDE_CLASS, SIDEBAR_SCROLL_CLASS, SidebarAccountFooter, SidebarBrandHeader, SidebarFolderSyncNotices, SidebarResizeHandle } from '../../dashboard/sidebar/SidebarChrome';
 import { TREE, folderColor, treeItemClass } from '../../dashboard/sidebar/sidebarTree';
 import { useResizableSidebar } from '../../dashboard/sidebar/useResizableSidebar';
 import { useSimulationStore } from '../../../store/useSimulationStore';
@@ -214,6 +214,7 @@ export function QuotationsTreeSidebar(props: QuotationsTreeSidebarProps) {
             </div>
 
             <div className="flex flex-col gap-1">
+              <SidebarFolderSyncNotices />
               {folders.length === 0 ? (
                 <div className={TREE.foldersEmpty}>
                   <p className={TREE.foldersEmptyText}>Sin carpetas creadas</p>

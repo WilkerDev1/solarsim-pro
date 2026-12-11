@@ -1,6 +1,6 @@
 import React from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { Building2, Laptop, LogIn, UserPlus } from 'lucide-react';
+import { Building2, Laptop, LogIn, RefreshCw, UserPlus } from 'lucide-react';
 import { issuerDisplayName } from '../../../../shared/documentTexts';
 import { useSimulationStore } from '../../../store/useSimulationStore';
 import { UpdateAvailableBanner } from './UpdateAvailableBanner';
@@ -148,3 +148,29 @@ export const SidebarAccountFooter: React.FC<{ hidden?: boolean }> = ({ hidden = 
     </div>
   );
 };
+
+/**
+ * Avisos de carpetas, encima del listado de carpetas de los dos docks: fallo de sincronización (con «Sincronizar
+ * carpetas») y una carpeta que cambió en el servidor mientras se editaba aquí (con sus dos resoluciones). Sin avisos no
+ * pinta nada.
+ */
+export function SidebarFolderSyncNotices() {
+  const { folderSyncFeedback, folderChanges, resolveFolderConflict, syncFoldersWithServer } = useSimulationStore(useShallow((s) => ({
+    folderSyncFeedback: s.folderSyncFeedback, folderChanges: s.folderChanges, resolveFolderConflict: s.resolveFolderConflict, syncFoldersWithServer: s.syncFoldersWithServer,
+  })));
+  return (
+    <>
+      {folderSyncFeedback && <div role="status" className="px-3 py-2 text-xs text-amber-700 dark:text-amber-200">
+        <p>{folderSyncFeedback}</p>
+        <button type="button" onClick={() => void syncFoldersWithServer()} className="mt-2 flex gap-2 items-center underline"><RefreshCw size={12} /> Sincronizar carpetas</button>
+      </div>}
+      {Object.entries(folderChanges).filter(([,change]) => change.serverFolder).map(([id,change]) => <div key={id} role="alert" className="px-3 py-2 text-xs text-amber-700 dark:text-amber-200">
+        <p>La carpeta «{change.serverFolder!.name}» cambió en el servidor.</p>
+        <div className="flex flex-wrap gap-3 mt-2">
+          <button type="button" className="underline" onClick={() => resolveFolderConflict(id,'accept_server')}>Usar versión del servidor</button>
+          <button type="button" className="underline" onClick={() => resolveFolderConflict(id,'keep_local')}>Guardar mis cambios</button>
+        </div>
+      </div>)}
+    </>
+  );
+}

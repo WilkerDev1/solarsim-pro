@@ -15,10 +15,9 @@ import {
   Trash2,
   EyeOff,
   Lock,
-  RefreshCw,
 } from 'lucide-react';
 import { CreateFolderModal } from './CreateFolderModal';
-import { SIDEBAR_ASIDE_CLASS, SIDEBAR_SCROLL_CLASS, SidebarAccountFooter, SidebarBrandHeader, SidebarResizeHandle } from './SidebarChrome';
+import { SIDEBAR_ASIDE_CLASS, SIDEBAR_SCROLL_CLASS, SidebarAccountFooter, SidebarBrandHeader, SidebarFolderSyncNotices, SidebarResizeHandle } from './SidebarChrome';
 import { TREE, folderColor } from './sidebarTree';
 import { useResizableSidebar } from './useResizableSidebar';
 import { ProjectFolder } from '../../../types';
@@ -29,10 +28,6 @@ export const SolarCoreTreeSidebar: React.FC = () => {
   const {
     projects,
     folders,
-    folderSyncFeedback,
-    folderChanges,
-    resolveFolderConflict,
-    syncFoldersWithServer,
     activeFolderId,
     setActiveFolderId,
     activeTeamMemberFilter,
@@ -44,7 +39,7 @@ export const SolarCoreTreeSidebar: React.FC = () => {
     setIsTrashActive,
     moveToTrash,
     localUserProfile,
-  } = useSimulationStore(useShallow((s) => ({ projects: s.projects, folders: s.folders, folderSyncFeedback: s.folderSyncFeedback, folderChanges: s.folderChanges, resolveFolderConflict: s.resolveFolderConflict, syncFoldersWithServer: s.syncFoldersWithServer, activeFolderId: s.activeFolderId, setActiveFolderId: s.setActiveFolderId, activeTeamMemberFilter: s.activeTeamMemberFilter, setActiveTeamMemberFilter: s.setActiveTeamMemberFilter, setActiveProject: s.setActiveProject, syncSettings: s.syncSettings, moveProjectToFolder: s.moveProjectToFolder, isTrashActive: s.isTrashActive, setIsTrashActive: s.setIsTrashActive, moveToTrash: s.moveToTrash, localUserProfile: s.localUserProfile })));
+  } = useSimulationStore(useShallow((s) => ({ projects: s.projects, folders: s.folders, activeFolderId: s.activeFolderId, setActiveFolderId: s.setActiveFolderId, activeTeamMemberFilter: s.activeTeamMemberFilter, setActiveTeamMemberFilter: s.setActiveTeamMemberFilter, setActiveProject: s.setActiveProject, syncSettings: s.syncSettings, moveProjectToFolder: s.moveProjectToFolder, isTrashActive: s.isTrashActive, setIsTrashActive: s.setIsTrashActive, moveToTrash: s.moveToTrash, localUserProfile: s.localUserProfile })));
   // Shell móvil: el árbol va en una hoja (`MobileTreePanel`); sin marca ni pie de cuenta (ya están en el cajón).
   const mobile = useShellMode() === 'mobile';
 
@@ -279,17 +274,7 @@ export const SolarCoreTreeSidebar: React.FC = () => {
 
             {/* Listado de Carpetas */}
             <div className="flex flex-col gap-1">
-              {folderSyncFeedback && <div role="status" className="px-3 py-2 text-xs text-amber-700 dark:text-amber-200">
-                <p>{folderSyncFeedback}</p>
-                <button type="button" onClick={() => void syncFoldersWithServer()} className="mt-2 flex gap-2 items-center underline"><RefreshCw size={12} /> Sincronizar carpetas</button>
-              </div>}
-              {Object.entries(folderChanges).filter(([,change]) => change.serverFolder).map(([id,change]) => <div key={id} role="alert" className="px-3 py-2 text-xs text-amber-700 dark:text-amber-200">
-                <p>La carpeta «{change.serverFolder!.name}» cambió en el servidor.</p>
-                <div className="flex flex-wrap gap-3 mt-2">
-                  <button type="button" className="underline" onClick={() => resolveFolderConflict(id,'accept_server')}>Usar versión del servidor</button>
-                  <button type="button" className="underline" onClick={() => resolveFolderConflict(id,'keep_local')}>Guardar mis cambios</button>
-                </div>
-              </div>)}
+              <SidebarFolderSyncNotices />
               {folders.length === 0 ? (
                 <div className={TREE.foldersEmpty}>
                   <p className={TREE.foldersEmptyText}>Sin carpetas creadas</p>

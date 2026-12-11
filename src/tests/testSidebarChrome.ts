@@ -48,15 +48,23 @@ try {
   const admin = render();
   assertGolden('solar-core-tree-sidebar-admin.html', admin, 'El dock principal con sesión de ADMIN');
 
+  // Aviso de sincronización de carpetas y un conflicto con el servidor: aviso discreto y las dos resoluciones.
+  useSimulationStore.setState({
+    folderSyncFeedback: 'No se pudieron sincronizar las carpetas.',
+    folderChanges: { 'f-vip': { baseVersion: 1, serverFolder: { ...folders[0], name: 'Clientes VIP (servidor)', version: 2 } } } as never,
+  });
+  assertGolden('solar-core-tree-sidebar-folder-sync.html', render(), 'El dock principal con avisos de carpetas');
+  useSimulationStore.setState({ folderSyncFeedback: null, folderChanges: {} });
+
   // Sin carpetas: estado vacío.
   useSimulationStore.setState({ folders: [], activeFolderId: null, activeTeamMemberFilter: null });
   assertGolden('solar-core-tree-sidebar-empty.html', render(), 'El dock principal sin carpetas');
 
   // Lo que el dock de Cotizaciones reutiliza debe salir de las piezas comunes, no de copias.
   const source = readFileSync(new URL('../components/dashboard/sidebar/SolarCoreTreeSidebar.tsx', import.meta.url), 'utf8');
-  for (const piece of ['SidebarBrandHeader', 'SidebarAccountFooter', 'useResizableSidebar', 'SidebarResizeHandle'])
+  for (const piece of ['SidebarBrandHeader', 'SidebarAccountFooter', 'useResizableSidebar', 'SidebarResizeHandle', 'SidebarFolderSyncNotices'])
     assert.match(source, new RegExp(`<?${piece}\\b`), `SolarCoreTreeSidebar usa ${piece}`);
-  assert.doesNotMatch(source, /electsunEmblem|Gestionar equipo|Conectar Nube/, 'la marca y el pie no se duplican en el dock principal');
+  assert.doesNotMatch(source, /electsunEmblem|Gestionar equipo|Conectar Nube|Usar versión del servidor/, 'la marca, el pie y los avisos de carpetas no se duplican en el dock principal');
 } finally {
   useSimulationStore.setState(initial, true);
   syncServerSnapshot();
