@@ -14,21 +14,21 @@ import {
   type StorageHealth,
   type WriterLockStatus,
 } from './webStorageGuard';
-import { isQaFixtureContext, shouldShowWebAccessGate } from '../features/session/webAccessGate';
-import { WebAccessGate } from '../features/session/components/WebAccessGate';
+import { isQaFixtureContext, shouldShowAccessGate } from '../features/session/accessGate';
+import { AccessGate } from '../features/session/components/AccessGate';
 
 /**
- * Envoltorio de plataforma alrededor de App (src/main.tsx). En Electron solo añade el aviso de cuota; en web, además,
- * la puerta de acceso (sin usuario), el cerrojo de pestaña única y la petición de almacenamiento persistente al
- * iniciar sesión. En PC la interfaz de escritorio queda igual. Las páginas de QA que montan App directamente no pasan
- * por aquí.
+ * Envoltorio de plataforma alrededor de App (src/main.tsx). En los dos runtimes: la puerta de acceso (sin usuario o con
+ * la primera configuración sin completar) y el aviso de cuota; en web, además, el cerrojo de pestaña única y la petición
+ * de almacenamiento persistente al iniciar sesión. En PC la interfaz de escritorio queda igual. Las páginas de QA que
+ * montan App directamente no pasan por aquí.
  */
 export const PlatformShell: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const web = isWebRuntime();
   const [qaFixture] = useState(() => isQaFixtureContext());
   const { currentUserId, showGate, isDark } = useSimulationStore(useShallow((s) => ({
     currentUserId: s.syncSettings.currentUser?.id ?? null,
-    showGate: shouldShowWebAccessGate(s.syncSettings, { web, qaFixture }),
+    showGate: shouldShowAccessGate(s.syncSettings, s.accessBootstrap, { qaFixture }),
     isDark: s.sidebarTheme === 'dark',
   })));
   const writer = useSyncExternalStore(subscribeWriterLock, getWriterLockStatus, getWriterLockStatus);
@@ -49,7 +49,7 @@ export const PlatformShell: React.FC<{ children: React.ReactNode }> = ({ childre
 
   return (
     <>
-      {showGate ? <WebAccessGate /> : children}
+      {showGate ? <AccessGate /> : children}
       {web && <WriterLockNotice status={writer} />}
       <StorageQuotaNotice />
     </>

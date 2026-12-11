@@ -181,11 +181,6 @@ export function runtimeShareViewerOrigin(): string | null {
   return isWebRuntime() && current.shareViewerOrigin ? current.shareViewerOrigin : null;
 }
 
-/** El registro público (organización nueva) no se ofrece en staging. */
-export function isPublicRegistrationAllowedInRuntime(): boolean {
-  return !(isWebRuntime() && current.environment === 'staging');
-}
-
 // ── Capacidades de Electron con adaptador ───────────────────────────────────────────────────────────────────────
 
 /** Lector de archivos copiados en el gestor de archivos (proceso principal); `undefined` en web. */

@@ -23,6 +23,16 @@ En la interfaz: `useCloudAccess` (misma decisión con la versión mínima y la c
 
 Para verlo a mano en `npm run dev`: `solarsimSessionQA.expire()` en la consola (servidor ficticio `*.invalid` con transporte sintético; la contraseña «qa» reanuda). Lo fija `src/tests/testCloudAccess.ts` (motivos, textos, diálogo sin bucle, sincronización tipada); el bucle de invalidación sigue en `testAuthInvalidationLoop.ts`.
 
+## Primera configuración (puerta de acceso)
+
+Sin cuenta, o con cuenta sin la primera descarga terminada, la app muestra la puerta de acceso ([detalle](WEB_RUNTIME.md#puerta-de-acceso-accessgate)) en escritorio y web:
+
+- Sin conexión en el primer uso: «Sin conexión: la primera configuración necesita internet». Al volver la conexión sigue sola.
+- Fallo de un paso: «No se pudo descargar: <paso>», la causa en español y «Lo descargado se conserva; al reintentar sigue desde <paso>».
+- Cuota llena al guardar: «No se pudo guardar en este equipo» y la configuración no se marca como hecha.
+- 426: «Actualiza SolarSim» dentro de la puerta, con la salida del runtime (buscar actualización o recargar).
+- Sesión expirada con la configuración hecha: no hay puerta; sigue el flujo de reautenticación de abajo.
+
 ## Auditoría
 
 Estado de cada caso. «Resuelto» = explica la causa y ofrece la salida.

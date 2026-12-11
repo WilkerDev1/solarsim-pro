@@ -17,13 +17,40 @@ import { clientOutdatedText, getClientOutdated, isServerBlocked } from '../../se
 import { getWebDefaultApiOrigin, pinnedApiOrigin } from '../../platform/runtime';
 import { aiKeyScope } from '../../features/ai/aiAccess';
 import { requestManualAnnexSync } from '../sync/manualAnnexSync';
+import { flushPersistedState } from '../persistence/persistFlush';
+import { CRITICAL_BOOTSTRAP_STEPS, bootstrapForSignIn, runAccessBootstrap as runBootstrapSteps, runDeferredBootstrap, type AccessBootstrap, type BootstrapEvent, type BootstrapOutcome, type BootstrapStepResult, type CriticalBootstrapStep } from '../../features/session/accessBootstrap';
+import type { AccessBootstrapRun } from '../types';
 
 let autoSyncDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+
+/** Vista inicial de la primera configuración: lo ya completado aparece como listo. */
+function initialBootstrapRun(scope: string, completed: readonly CriticalBootstrapStep[]): AccessBootstrapRun {
+  const steps = Object.fromEntries(CRITICAL_BOOTSTRAP_STEPS.map((step) => [step, { status: completed.includes(step) ? 'done' : 'waiting' }])) as AccessBootstrapRun['steps'];
+  return { scope, running: true, steps, failure: null };
+}
+
+function applyBootstrapEvent(run: AccessBootstrapRun, event: BootstrapEvent): AccessBootstrapRun {
+  if (event.type === 'failed') {
+    const steps = event.step === 'save' ? run.steps : { ...run.steps, [event.step]: { ...run.steps[event.step], status: 'error' as const } };
+    return { ...run, running: false, steps, failure: { step: event.step, reason: event.reason, message: event.message } };
+  }
+  const current = run.steps[event.step];
+  if (event.type === 'progress') return { ...run, steps: { ...run.steps, [event.step]: { ...current, progress: { done: event.done, total: event.total } } } };
+  const next = event.status === 'done' ? { ...current, status: 'done' as const, ...(event.detail ? { detail: event.detail } : {}) } : { ...current, status: 'running' as const };
+  return { ...run, steps: { ...run.steps, [event.step]: next } };
+}
+
+/** Espera entre reintentos de los diferidos; en Node no retiene el proceso. */
+const deferredWait = (ms: number) => new Promise<void>((resolve) => {
+  const timer = setTimeout(resolve, ms) as unknown as { unref?: () => void };
+  timer.unref?.();
+});
 
 
 export const createSyncAuthSlice: SimulationSlice<SyncAuthSlice> = (set, get) => {
   let sessionEpoch = 0;
   let authenticationAttempt: number | null = null;
+  let bootstrapInFlight: { epoch: number; promise: Promise<BootstrapOutcome> } | null = null;
   const bumpSessionEpoch = () => {
     sessionEpoch = Math.max(sessionEpoch, get()?.sessionGeneration || 0) + 1;
     return sessionEpoch;
@@ -155,6 +182,8 @@ export const createSyncAuthSlice: SimulationSlice<SyncAuthSlice> = (set, get) =>
       await clearInvalidToken(serverUrl, res.token!);
       if (epoch !== sessionEpoch || serverUrl !== get().syncSettings.serverUrl) return { success: false, error: 'La sesión cambió mientras se iniciaba el acceso.' };
       const before = annexSession();
+      // Otro espacio (instalación nueva, otra organización u otro servidor): la puerta descarga lo crítico por pasos.
+      const accessBootstrap = bootstrapForSignIn(get().accessBootstrap, scopeOfSession({ ...get().syncSettings, currentUser: res.user! }));
       set((state) => ({
         ...changeWorkspace(state, { ...state.syncSettings, authToken: res.token!, currentUser: res.user! }),
         syncSettings: {
@@ -163,49 +192,22 @@ export const createSyncAuthSlice: SimulationSlice<SyncAuthSlice> = (set, get) =>
           currentUser: res.user!,
           lastSyncTimestamp: null,
         },
+        accessBootstrap,
+        accessBootstrapRun: null,
         reauthPrompt: closedReauthPrompt,
       }));
       purgeAnnexesIfSessionChanged(before);
-      void get().loadOrganizationFeaturePolicy();
-      void get().loadOrganizationAiKey();
-    void get().syncOrganizationCompanyProfile();
-      get().syncProjectsWithServer(false);
+      if (accessBootstrap.status === 'done') {
+        void get().loadOrganizationFeaturePolicy();
+        void get().loadOrganizationAiKey();
+        void get().syncOrganizationCompanyProfile();
+        get().syncProjectsWithServer(false);
+      }
       if (authenticationAttempt === epoch) authenticationAttempt = null;
       return { success: true };
     }
     if (authenticationAttempt === epoch) authenticationAttempt = null;
     return { success: false, error: res.error || 'Error al iniciar sesión' };
-  },
-
-  registerUser: async (name, email, password, organizationName) => {
-    const { serverUrl } = get().syncSettings;
-    const epoch = bumpSessionEpoch();
-    authenticationAttempt = epoch;
-    set({ sessionGeneration: epoch, isSyncing: false });
-    const res = await SyncService.register(serverUrl, { name, email, password, organizationName });
-    if (epoch !== sessionEpoch || serverUrl !== get().syncSettings.serverUrl) return { success: false, error: 'La sesión cambió mientras se iniciaba el acceso.' };
-    if (res.success && res.token && res.user) {
-      const before = annexSession();
-      set((state) => ({
-        ...changeWorkspace(state, { ...state.syncSettings, authToken: res.token!, currentUser: res.user! }),
-        syncSettings: {
-          ...state.syncSettings,
-          authToken: res.token!,
-          currentUser: res.user!,
-          lastSyncTimestamp: null,
-        },
-        reauthPrompt: closedReauthPrompt,
-      }));
-      purgeAnnexesIfSessionChanged(before);
-      void get().loadOrganizationFeaturePolicy();
-      void get().loadOrganizationAiKey();
-    void get().syncOrganizationCompanyProfile();
-      get().syncProjectsWithServer(false);
-      if (authenticationAttempt === epoch) authenticationAttempt = null;
-      return { success: true };
-    }
-    if (authenticationAttempt === epoch) authenticationAttempt = null;
-    return { success: false, error: res.error || 'Error al registrar usuario' };
   },
 
   logoutUser: () => {
@@ -224,6 +226,7 @@ export const createSyncAuthSlice: SimulationSlice<SyncAuthSlice> = (set, get) =>
         authToken: null,
         currentUser: null,
       },
+      accessBootstrapRun: null,
       reauthPrompt: closedReauthPrompt,
     }));
     // Cerrar sesión purga toda la caché de anexos de la cuenta; los anexos propios de este equipo se conservan.
@@ -464,14 +467,121 @@ export const createSyncAuthSlice: SimulationSlice<SyncAuthSlice> = (set, get) =>
     }
   },
 
-  validateSession: async () => {
+  accessBootstrap: null,
+  accessBootstrapRun: null,
+
+  runAccessBootstrap: () => {
+    if (bootstrapInFlight && bootstrapInFlight.epoch === sessionEpoch) return bootstrapInFlight.promise;
+    const session = captureSession();
+    const { serverUrl, currentUser } = session;
+    if (!currentUser || !session.authToken) return Promise.resolve<BootstrapOutcome>({ status: 'stale' });
+    const scope = scopeOfSession(session);
+    const organizationId = currentUser.organizationId;
+    const marker = bootstrapForSignIn(get().accessBootstrap, scope);
+    if (marker !== get().accessBootstrap) set({ accessBootstrap: marker });
+    if (marker.status === 'done') return Promise.resolve<BootstrapOutcome>({ status: 'done' });
+    const token = () => get().syncSettings.authToken!;
+    const failed = (message: string | undefined, fallback: string): BootstrapStepResult => ({ ok: false, error: message || fallback });
+    const steps: Record<CriticalBootstrapStep, Parameters<typeof runBootstrapSteps>[0]['steps'][CriticalBootstrapStep]> = {
+      account: async () => {
+        const result = await get().validateSession({ transport: 'idle' });
+        return result.valid ? { ok: true } : failed(result.error, 'No se pudo verificar la cuenta.');
+      },
+      policy: async () => {
+        await get().loadOrganizationFeaturePolicy({ transport: 'idle' });
+        const request = get().featurePolicyRequest;
+        return request?.status === 'ready' && get().organizationFeaturePolicies[featureScope(serverUrl, organizationId)] ? { ok: true } : failed(request?.error, 'No se pudo consultar la configuración de la organización.');
+      },
+      company: async () => {
+        const result = await get().syncOrganizationCompanyProfile({ transport: 'idle' });
+        if (!result.success) return failed(result.error, 'No se pudo descargar la empresa.');
+        const version = get().companies.find((company) => company.organizationId === organizationId)?.organizationProfileVersion;
+        return { ok: true, ...(version ? { detail: `Versión ${version}` } : {}) };
+      },
+      projects: async ({ progress }) => {
+        // Descarga completa (sin cursor), con avance por propuesta; deja el cursor para que la siguiente sea incremental.
+        const pull = await SyncService.pullProjects(serverUrl, token(), null, { onProgress: progress });
+        if (!session.isCurrent()) return { ok: false, error: 'La sesión cambió.' };
+        if (!pull.success || !pull.projects) return failed(pull.error, 'No se pudieron descargar las propuestas.');
+        const pulled = pull.projects;
+        const deletedIds = pull.deletedIds ?? [];
+        const serverTimestamp = typeof pull.serverTimestamp === 'string' && Number.isFinite(Date.parse(pull.serverTimestamp)) ? pull.serverTimestamp : null;
+        set((state) => {
+          const projects = reconcilePulledProjects(state.projects, pulled, deletedIds, new Set(state.projectDeletionQueue.filter((item) => item.scope === scope).map((item) => item.id)), serverUrl, organizationId);
+          return {
+            projects,
+            ...(serverTimestamp ? { projectSyncCursor: { scope, serverTimestamp }, syncSettings: { ...state.syncSettings, lastSyncTimestamp: serverTimestamp } } : {}),
+          };
+        });
+        return { ok: true, detail: String(pulled.filter((project) => !project.isDeleted).length) };
+      },
+      catalog: async () => {
+        const result = await get().syncEquipmentWithServer({ transport: 'idle' });
+        return result.success ? { ok: true } : failed(result.message, 'No se pudo descargar el catálogo.');
+      },
+      tariffs: async () => {
+        const result = await get().fetchTariffsFromServer({ transport: 'idle' });
+        return result.success ? { ok: true } : failed(result.message, 'No se pudieron descargar las tarifas.');
+      },
+    };
+    const updateRun = (event: BootstrapEvent) => {
+      if (!session.isCurrent()) return;
+      set((state) => (state.accessBootstrapRun?.scope === scope ? { accessBootstrapRun: applyBootstrapEvent(state.accessBootstrapRun, event) } : {}));
+    };
+    set({ accessBootstrapRun: initialBootstrapRun(scope, marker.completedSteps) });
+    const epoch = sessionEpoch;
+    const promise = runBootstrapSteps({
+      steps,
+      completed: marker.completedSteps,
+      isOnline: () => typeof navigator === 'undefined' || navigator.onLine !== false,
+      outdatedMessage: () => (isServerBlocked(SyncService.cleanUrl(serverUrl)) ? clientOutdatedText(getClientOutdated()?.minVersion ?? null) : null),
+      isCurrent: session.isCurrent,
+      markStep: (step) => set((state) => (state.accessBootstrap?.scope === scope && !state.accessBootstrap.completedSteps.includes(step)
+        ? { accessBootstrap: { ...state.accessBootstrap, completedSteps: CRITICAL_BOOTSTRAP_STEPS.filter((id) => id === step || state.accessBootstrap!.completedSteps.includes(id)) } }
+        : {})),
+      persist: flushPersistedState,
+      complete: () => {
+        const before = get().accessBootstrap;
+        if (!before || before.scope !== scope) return false;
+        const done: AccessBootstrap = { ...before, status: 'done', completedAt: new Date().toISOString() };
+        set({ accessBootstrap: done });
+        if (flushPersistedState()) return true;
+        // Sin disco no hay arranque completo: en memoria vuelve a pendiente y la próxima vez se reanuda.
+        if (get().accessBootstrap === done) set({ accessBootstrap: before });
+        return false;
+      },
+      onEvent: updateRun,
+    }).then((outcome) => {
+      if (outcome.status === 'done' && session.isCurrent()) {
+        set({ accessBootstrapRun: null });
+        // Diferidos: en segundo plano, cada uno con reintento; lo que siga fallando lo recoge la sincronización periódica.
+        void runDeferredBootstrap({
+          isCurrent: session.isCurrent,
+          wait: deferredWait,
+          steps: {
+            clients: async () => { const r = await get().syncClientsWithServer(); return { ok: r.success, error: r.message }; },
+            quotations: async () => { const r = await get().syncQuotationsWithServer(); return { ok: r.success, error: r.message }; },
+            quotationLibrary: async () => { const r = await get().syncQuotationLibraryWithServer(); return { ok: r.success, error: r.message }; },
+            priceObservations: async () => { const r = await get().syncPriceObservations({ refresh: true }); return { ok: r.status !== 'error', error: r.message }; },
+            aiKey: async () => { await get().loadOrganizationAiKey({ fresh: true }); const state = get().organizationAiKeys?.state; return { ok: state === 'ready' || state === 'unsupported' }; },
+          },
+        }).catch(() => undefined);
+      }
+      return outcome;
+    });
+    bootstrapInFlight = { epoch, promise };
+    void promise.finally(() => { if (bootstrapInFlight?.promise === promise) bootstrapInFlight = null; });
+    return promise;
+  },
+
+  validateSession: async (options = {}) => {
     const session = captureSession();
     const { serverUrl, authToken } = session;
     if (!authToken) {
       return { valid: false, error: 'No hay token de sesión configurado' };
     }
 
-    const result = await SyncService.getSessionIdentity(serverUrl, authToken);
+    const result = await SyncService.getSessionIdentity(serverUrl, authToken, options);
     if (!session.isCurrent()) return { valid: false, error: 'La sesión cambió durante la verificación.' };
     if (result.success && result.user) {
       const freshUser = result.user;

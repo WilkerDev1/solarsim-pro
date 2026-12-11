@@ -19,6 +19,7 @@ import { migrateLegacySpecs } from '../../../shared/equipment';
 import { migrateStoredGeminiModel, normalizeAiProviderSettings } from '../slices/aiSlice';
 import { normalizeVoiceSettings } from '../../services/llm/transcription';
 import { normalizePriceState } from '../slices/equipmentPriceSlice';
+import { migrateAccessBootstrap } from '../../features/session/accessBootstrap';
 
 /** FNV-1a de 32 bits en hexadecimal: identifica una URL sin escribirla en el código. */
 export function serverUrlFingerprint(url: string): string {
@@ -260,6 +261,8 @@ export function hydrateSimulationStore(state: SimulationStore | undefined, optio
     dropActiveWorkspaceArchive(state);
     pinWebApiOrigin(state);
     sweepForeignAnnexCache(state);
+    // Puerta de acceso: datos sin marcador (2.17.1 o anteriores) con usuario recordado cuentan como arranque completo.
+    state.accessBootstrap = migrateAccessBootstrap(state.accessBootstrap, !!state.syncSettings?.currentUser, scopeOfSession(state.syncSettings));
 
     // Validación y auto-renovación silenciosa de sesión en segundo plano al iniciar la app
     if (state.syncSettings?.authToken && typeof window !== 'undefined') {

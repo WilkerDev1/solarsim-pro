@@ -183,7 +183,7 @@ export const createEquipmentSlice: SimulationSlice<EquipmentSlice> = (baseSet, g
     }
   },
 
-  syncEquipmentWithServer: async () => {
+  syncEquipmentWithServer: async (options = {}) => {
     const generation = get().sessionGeneration;
     if (inFlight?.generation === generation) return inFlight.promise;
     const session = get().syncSettings;
@@ -210,7 +210,7 @@ export const createEquipmentSlice: SimulationSlice<EquipmentSlice> = (baseSet, g
         }));
       };
       try {
-        const pulled = await SyncService.pullEquipment(serverUrl, get().syncSettings.authToken!);
+        const pulled = await SyncService.pullEquipment(serverUrl, get().syncSettings.authToken!, options);
         ensureSession();
         if (!pulled.success || !pulled.items) throw new Error(pulled.error || 'No se pudo descargar el catálogo.');
         baseSet((state) => {

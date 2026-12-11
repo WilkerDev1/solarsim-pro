@@ -29,7 +29,7 @@ import './index.css'
 import { isWebRuntime, loadWebRuntimeConfig } from './platform/runtime'
 import { installPreloadErrorRecovery } from './platform/preloadRecovery'
 import { startWebWriterLock } from './platform/webStorageGuard'
-import { isQaFixtureContext } from './features/session/webAccessGate'
+import { isQaFixtureContext } from './features/session/accessGate'
 
 installPreloadErrorRecovery();
 

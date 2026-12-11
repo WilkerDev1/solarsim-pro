@@ -13,7 +13,6 @@ import {
   getRuntimeConfig,
   getWebDefaultApiOrigin,
   isElectron,
-  isPublicRegistrationAllowedInRuntime,
   isRuntimeConfigFailed,
   isSharePublishingAllowedInRuntime,
   isWebRuntime,
@@ -70,7 +69,6 @@ try {
   assert.equal(getWebDefaultApiOrigin(), STAGING);
   assert.equal(SyncService.cleanUrl(''), STAGING, 'sin URL, el origen fijado y nunca producción');
   assert.equal(isSharePublishingAllowedInRuntime(), false);
-  assert.equal(isPublicRegistrationAllowedInRuntime(), false, 'staging no ofrece registro público');
   const shared = await ShareProposalService.shareProposal({} as never, {} as never);
   assert.deepEqual(shared, { success: false, error: SHARE_DISABLED_IN_RUNTIME_TEXT });
 
@@ -82,6 +80,7 @@ try {
   assert.equal(fromProduction.syncSettings.authToken, null);
   assert.equal(fromProduction.syncSettings.currentUser, null);
   assert.equal(fromProduction.workspaceScope, 'local');
+  assert.equal(fromProduction.accessBootstrap, null, 'sesión ajena soltada: vuelve a la puerta de acceso');
   // Lo guardado ya en staging conserva la sesión; una URL vacía o retirada va a staging, no a producción.
   const fromStaging = { ...stored(), syncSettings: { serverUrl: `${STAGING}/`, authToken: 'stg-token', currentUser: user, autoSyncEnabled: true, lastSyncTimestamp: null } };
   hydrateSimulationStore(fromStaging);
@@ -111,7 +110,6 @@ try {
   await loadWebRuntimeConfig({ fetchImpl: async () => json({ environment: 'production', apiOrigin: 'https://api.example.invalid/', shareViewerOrigin: 'https://viewer.example.invalid' }) });
   assert.equal(pinnedApiOrigin(), 'https://api.example.invalid');
   assert.equal(isSharePublishingAllowedInRuntime(), true);
-  assert.equal(isPublicRegistrationAllowedInRuntime(), true);
   assert.equal(ShareProposalService.getWorkerUrl(), 'https://viewer.example.invalid');
 
   // ── Fallback seguro: sin archivo (404), HTML del servidor de desarrollo, JSON roto o red caída.

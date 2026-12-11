@@ -18,7 +18,7 @@ Cada despliegue web sirve este archivo (no se versiona; `public/runtime-config.j
 | Campo | Valores | Efecto |
 | --- | --- | --- |
 | `schema` | `1` (opcional) | Versión del contrato de `/runtime-config.json`. |
-| `environment` | `staging`, `production`, `development` | `staging` muestra «Entorno de pruebas» en la puerta y no ofrece registro público. |
+| `environment` | `staging`, `production`, `development` | `staging` muestra «Entorno de pruebas» en la puerta de acceso. |
 | `apiOrigin` | `same-origin`, `none` o una URL https (http solo en loopback) | `same-origin` usa `window.location.origin`; `none` u omitido usa la API de producción predeterminada. Cuando fija un origen, Ajustes → Sincronización lo muestra en solo lectura, `setSyncSettings` no lo cambia y la hidratación pasa lo guardado de otro servidor al fijado soltando su sesión. `SyncService.cleanUrl('')` y una URL retirada usan el fijado, nunca producción. |
 | `shareViewerOrigin` | URL https o `''` | Una URL manda sobre el visor guardado. `''` deshabilita publicar al visor con el motivo a la vista (`SHARE_DISABLED_IN_RUNTIME_TEXT`). |
 
@@ -44,13 +44,19 @@ Lo inválido se ignora campo a campo.
 | Panel del MCP local en Ajustes → Agentes | Oculto (el MCP remoto sigue). |
 | Pegar archivos copiados en el gestor de archivos | Solo lo que entrega el navegador. |
 
-## Puerta de acceso (`WebAccessGate`)
+## Puerta de acceso (`AccessGate`)
 
-`PlatformShell` (alrededor de App en `src/main.tsx`) la muestra solo si `shouldShowWebAccessGate`: web y sin `currentUser`. Nunca en Electron ni en las páginas de QA (`/scripts/qa/fixtures/` o `window.__SOLARSIM_QA_FIXTURE__`), que montan App directamente. Una sesión expirada (usuario sin token) la sigue atendiendo `ReauthDialog`.
+La misma puerta en escritorio y web (`src/features/session/components/AccessGate.tsx`). `PlatformShell` (alrededor de App en `src/main.tsx`) la muestra si `shouldShowAccessGate(syncSettings, accessBootstrap, { qaFixture })` (`src/features/session/accessGate.ts`): sin `currentUser`, o con cuenta pero sin la primera configuración terminada. Nunca en las páginas de QA (`/scripts/qa/fixtures/` o `window.__SOLARSIM_QA_FIXTURE__`), que montan App directamente. Una sesión expirada (`reauth_required`) con la configuración ya hecha NO muestra la puerta: la sigue atendiendo `ReauthDialog` y lo local sigue usable.
 
-- Entra con una cuenta existente por `loginUser`: misma organización, rol (ADMIN, EDITOR, LECTOR), política y proyectos sincronizados. Las propuestas y clientes locales no se asignan a la organización (lo fija `testWebAccessGate`).
-- El enlace secundario crea una organización nueva (`registerUser`) con el texto «Crea una organización nueva independiente; para unirte a una existente pide acceso a su administrador». En staging no se ofrece.
-- Los errores llegan ya traducidos por `networkErrorMessage`. En PC es una tarjeta centrada de unos 420 px; en el móvil ocupa `100dvh` con las zonas seguras. Respeta el modo claro u oscuro.
+- **Inicio de sesión.** Solo cuentas existentes por `loginUser`: misma organización, rol (ADMIN, EDITOR, LECTOR), política y proyectos. Las propuestas y clientes locales no se asignan a la organización. No hay registro público en el cliente: la puerta dice, discreta, «¿No tienes cuenta u olvidaste la contraseña? Pídesela a un administrador de Electsun.» Sin conexión y sin configuración previa queda bloqueada con «Sin conexión: la primera configuración necesita internet».
+- **Marcador de configuración** (`accessBootstrap` en el mismo blob persistido): `{ scope, status: 'pending' | 'done', completedAt, completedSteps }`. Al hidratar un estado anterior sin marcador, una cuenta recordada pasa a `done` (quien ya usaba la app no repite nada). Iniciar sesión en el mismo ámbito (servidor + organización) conserva el marcador; en otro, empieza `pending`. Solo pasa a `done` después de que el guardado en disco se confirme (`flushPersistedState`); si falla (cuota llena) la puerta lo dice y no lo marca.
+- **Descarga inicial por pasos** (`runAccessBootstrap`, `src/features/session/accessBootstrap.ts`), en orden y con el transporte por inactividad de la descarga completa: cuenta (`/api/auth/me`), funciones de la organización, empresa y marca, propuestas (descarga completa con progreso «Propuestas 41 de 68»), catálogo y tarifas. Cada paso hecho queda en `completedSteps`; «Reintentar» sigue desde el paso fallido. El error de cada paso sale por `networkErrorMessage`. «Cerrar sesión» siempre está disponible. Una respuesta de una sesión anterior (otra cuenta, otro inicio) se descarta por la época de sesión.
+- **Pasos diferidos**, ya con la app abierta y con reintento: clientes, cotizaciones y biblioteca, observaciones de precio y estado de la clave de IA.
+- **426.** «Actualiza SolarSim» dentro de la puerta; en escritorio con la búsqueda de actualización (`UpdateModal`), en web con «Recargar página».
+- **Web.** Solo la pestaña con el cerrojo de escritura descarga; las demás esperan.
+- En PC es una tarjeta centrada; en el móvil ocupa `100dvh` con las zonas seguras. Respeta el modo claro u oscuro. Las aclaraciones van en ⓘ; solo los errores reales usan color de error.
+- **Cerrar sesión** vuelve a la puerta sin borrar el espacio de la organización (se archiva como antes); volver a entrar con la misma cuenta no repite la descarga.
+- La API aún acepta `/api/auth/register` hasta su fase; el cliente ya no lo llama.
 
 ## Almacenamiento en el navegador (`src/platform/webStorageGuard.ts`)
 
@@ -60,4 +66,4 @@ Lo inválido se ignora campo a campo.
 
 ## Pruebas
 
-`testPlatformRuntime`, `testWebStorageSafety` y `testWebAccessGate` (`npm test -- Platform WebStorage WebAccess`).
+`testPlatformRuntime`, `testWebStorageSafety`, `testAccessGate`, `testBootstrapPull` y `testUpgradeFrom2171` (`npm test -- Platform WebStorage AccessGate BootstrapPull UpgradeFrom2171`); en Playwright, `e2e/01-…` y `e2e/08-access-gate-bootstrap.spec.ts`.

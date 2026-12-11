@@ -23,7 +23,8 @@ app.on('browser-window-created',(_event,window)=>{
         if(state.heading)break;
         await new Promise(resolve=>setTimeout(resolve,100));
       }
-      assert.ok(['Propuestas','SolarSim Pro'].includes(state.heading),'Built application renders its local entry screen');
+      // Fresh profile: no session, so the entry screen is the access gate (Electron and web share it).
+      assert.ok(['Inicia sesión con tu cuenta de Electsun','Propuestas','SolarSim Pro'].includes(state.heading),'Built application renders its entry screen');
       assert.equal(state.nodeRequire,'undefined');
       assert.equal(state.nodeProcess,'undefined');
       assert.equal(state.bridge,'object');

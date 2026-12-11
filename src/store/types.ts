@@ -199,7 +199,8 @@ export interface EquipmentSlice {
   updateEquipmentItem: (id: string, updates: Partial<SolarEquipmentItem>, options?: { recordPrices?: boolean }) => string[];
   removeEquipmentItem: (id: string) => void;
   resetEquipmentCatalogToDefaults: () => void;
-  syncEquipmentWithServer: () => Promise<{ success: boolean; message: string }>;
+  /** `transport: 'idle'`: descarga por inactividad (primera configuración, `accessBootstrap.ts`). */
+  syncEquipmentWithServer: (options?: import('../services/syncService').TransportOptions) => Promise<{ success: boolean; message: string }>;
 
   // 🏷️ Gestión de Precios por Proveedor
   /** `priceSource: 'agent'` registra el cambio con la fuente del agente (`update_supplier_price`). */
@@ -236,8 +237,17 @@ export interface SyncAuthSlice {
 
   setSyncSettings: (settings: Partial<SyncSettings>) => void;
   loginUser: (email: string, password: string) => Promise<{ success: boolean; error?: string }>;
-  registerUser: (name: string, email: string, password: string, organizationName?: string) => Promise<{ success: boolean; error?: string }>;
+  /** Cierra la sesión y vuelve a la puerta de acceso; el espacio de la organización queda archivado en este equipo. */
   logoutUser: () => void;
+  /**
+   * Primera configuración (persistida): `pending` hasta que los pasos críticos se descargan y un guardado en disco lo
+   * confirma; `null` sin sesión en datos anteriores a la puerta. Ver src/features/session/accessBootstrap.ts.
+   */
+  accessBootstrap: import('../features/session/accessBootstrap').AccessBootstrap | null;
+  /** Progreso visible de la primera configuración (no se persiste). */
+  accessBootstrapRun: AccessBootstrapRun | null;
+  /** Ejecuta (o reanuda) los pasos críticos y, al terminar, lanza los diferidos en segundo plano. */
+  runAccessBootstrap: () => Promise<import('../features/session/accessBootstrap').BootstrapOutcome>;
   /** `fullPull` descarga toda la organización aunque haya cursor (resincronización manual). */
   syncProjectsWithServer: (silent?: boolean, options?: { fullPull?: boolean }) => Promise<{ success: boolean; message: string; reason?: import('../features/session/cloudAccess').CloudAccessReason }>;
   /**
@@ -251,7 +261,20 @@ export interface SyncAuthSlice {
   /** «Iniciar sesión» de una acción bloqueada: el diálogo si la sesión expiró; si no hay cuenta, Ajustes › Cuenta. */
   requestSignIn: () => void;
   triggerAutoSync: (immediate?: boolean) => void;
-  validateSession: () => Promise<{ valid: boolean; user?: UserProfile | null; error?: string }>;
+  validateSession: (options?: import('../services/syncService').TransportOptions) => Promise<{ valid: boolean; user?: UserProfile | null; error?: string }>;
+}
+
+export interface AccessBootstrapStepView {
+  status: 'waiting' | 'running' | 'done' | 'error';
+  detail?: string;
+  progress?: { done: number; total: number };
+}
+
+export interface AccessBootstrapRun {
+  scope: string;
+  running: boolean;
+  steps: Record<import('../features/session/accessBootstrap').CriticalBootstrapStep, AccessBootstrapStepView>;
+  failure: { step: import('../features/session/accessBootstrap').CriticalBootstrapStep | 'save'; reason: import('../features/session/accessBootstrap').BootstrapFailureReason; message: string } | null;
 }
 
 export interface ImportExportSlice {
@@ -407,7 +430,7 @@ export interface CompanyProfileSlice {
   setActiveCompany: (id: string) => void;
   updateLocalUserProfile: (partial: Partial<LocalUserProfile>) => void;
   getActiveCompany: () => CompanyProfile;
-  syncOrganizationCompanyProfile: () => Promise<{ success: boolean; error?: string }>;
+  syncOrganizationCompanyProfile: (options?: import('../services/syncService').TransportOptions) => Promise<{ success: boolean; error?: string }>;
   saveOrganizationCompanyProfile: (profile: Partial<CompanyProfile>, baseVersion: number) => Promise<{ success: boolean; error?: string }>;
 
 }

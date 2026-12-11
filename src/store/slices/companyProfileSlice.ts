@@ -48,11 +48,11 @@ export const createCompanyProfileSlice: SimulationSlice<CompanyProfileSlice> = (
   setActiveCompany: id => set(state => state.companies.some(c => c.id === id) ? { activeCompanyId: id, localUserProfile: { ...state.localUserProfile, activeCompanyId: id } } : {}),
   updateLocalUserProfile: partial => set(state => ({ localUserProfile: { ...state.localUserProfile, ...partial, activeCompanyId: partial.activeCompanyId && state.companies.some(c => c.id === partial.activeCompanyId) ? partial.activeCompanyId : state.activeCompanyId } })),
   getActiveCompany: () => get().companies.find(c => c.id === get().activeCompanyId) || get().companies[0] || DEFAULT_LOCAL_COMPANY,
-  syncOrganizationCompanyProfile: async () => {
+  syncOrganizationCompanyProfile: async (options = {}) => {
     const session = capture();
     if (!session.authToken || !session.currentUser) return { success: false, error: 'Inicia sesión para sincronizar la empresa.' };
     const request = ++requestId;
-    const result = await CompanyService.profile(session.serverUrl, session.authToken);
+    const result = await CompanyService.profile(session.serverUrl, session.authToken, options);
     if (!session.isCurrent() || request !== requestId) return { success: false, error: 'La sesión o solicitud cambió.' };
     if (!result.success || !result.profile || !Number.isSafeInteger(result.version) || result.organizationId !== session.currentUser.organizationId) return { success: false, error: result.error || 'Perfil de organización inválido.' };
     apply(result.profile, result.organizationId, result.version!);

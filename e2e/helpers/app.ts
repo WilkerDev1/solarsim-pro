@@ -28,14 +28,15 @@ export async function seedStorage(page: Page, options: { theme?: 'light' | 'dark
   }, [STORAGE_KEY, JSON.stringify({ state, version: 0 })] as const);
 }
 
-export const gate = (page: Page) => page.getByTestId('web-access-gate');
+export const gate = (page: Page) => page.getByTestId('access-gate');
 
 export async function login(page: Page, account: SyntheticAccount): Promise<void> {
   await expect(gate(page)).toBeVisible();
   await page.getByLabel('Correo').fill(account.email);
-  await page.getByLabel('Contraseña').fill(account.password);
-  await page.getByRole('button', { name: 'Iniciar sesión' }).click();
-  await expect(gate(page)).toBeHidden();
+  await page.getByLabel('Contraseña', { exact: true }).fill(account.password);
+  await page.getByRole('button', { name: 'Entrar' }).click();
+  // Instalación nueva: la puerta descarga lo crítico por pasos y después se retira.
+  await expect(gate(page)).toBeHidden({ timeout: 20_000 });
   await waitForSplash(page);
 }
 

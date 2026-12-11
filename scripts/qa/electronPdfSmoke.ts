@@ -38,12 +38,25 @@ function electronBinary(): string {
   return require('electron') as string;
 }
 
-/** Estado persistido mínimo: la propuesta sintética del motor de referencia, activa y en la vista del documento. */
+/**
+ * Estado persistido mínimo: la propuesta sintética del motor de referencia, activa y en la vista del documento, dentro
+ * de una sesión ya configurada para que la puerta de acceso no aparezca. La sesión es de un servidor `.invalid` y sin
+ * token (expirada): la app abre sin conexión y no hace ninguna petición; nunca hay un bypass de la puerta.
+ */
 function syntheticSeed(): string {
   const stamp = '2026-11-30T12:00:00.000Z';
-  const project = { ...structuredClone(BENCHMARK_PROJECT), id: 'qa-pdf-smoke', createdAt: stamp, updatedAt: stamp, lastModifiedAt: stamp, syncStatus: 'local', isDeleted: false };
+  const serverUrl = 'https://pdf-smoke.solarsim.invalid';
+  const organizationId = 'qa-pdf-smoke-org';
+  const scope = `${serverUrl}|${organizationId}`;
+  const project = { ...structuredClone(BENCHMARK_PROJECT), id: 'qa-pdf-smoke', createdAt: stamp, updatedAt: stamp, lastModifiedAt: stamp, syncStatus: 'local', isDeleted: false, organizationId, syncServerUrl: serverUrl };
   project.client.name = CLIENT_NAME;
-  const state = { projects: [project], activeProjectId: project.id, activeView: 'pdf-preview', sidebarTheme: 'light' };
+  const currentUser = { id: 'qa-pdf-smoke-user', name: 'QA PDF', email: 'qa@pdf-smoke.solarsim.invalid', role: 'ADMIN', organizationId };
+  const state = {
+    projects: [project], activeProjectId: project.id, activeView: 'pdf-preview', sidebarTheme: 'light',
+    syncSettings: { serverUrl, authToken: null, currentUser, autoSyncEnabled: false, lastSyncTimestamp: null },
+    workspaceScope: scope, organizationWorkspaces: {},
+    accessBootstrap: { scope, status: 'done', completedAt: stamp, completedSteps: ['account', 'policy', 'company', 'projects', 'catalog', 'tariffs'] },
+  };
   return JSON.stringify({ state, version: 0 });
 }
 

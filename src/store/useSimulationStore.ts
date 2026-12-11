@@ -5,6 +5,7 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { createDeferredJSONStorage } from './persistence/deferredStorage';
 import { createPersistedDocumentAssets } from './persistence/persistedDocumentAssets';
+import { registerPersistFlush } from './persistence/persistFlush';
 import { SimulationStore, SimulationState, NewProjectPayload } from './types';
 import { createProjectSlice } from './slices/projectSlice';
 import { createEquipmentSlice } from './slices/equipmentSlice';
@@ -61,8 +62,9 @@ documentAssets.setOnLearned(() => {
 /** Resolves once pending image hashes are known (tests and diagnostics). */
 export const settleSimulationStoreAssets = () => documentAssets.settled();
 
-/** Writes the pending persisted state now; the window flushes it on its own before closing. */
+/** Writes the pending persisted state now; the window flushes it on its own before closing. `false` if it did not fit. */
 export const flushSimulationStorePersistence = () => persistStorage.flush();
+registerPersistFlush(flushSimulationStorePersistence);
 if (typeof window !== 'undefined') {
   window.addEventListener('pagehide', flushSimulationStorePersistence);
   window.addEventListener('beforeunload', flushSimulationStorePersistence);

@@ -28,6 +28,8 @@ export function serializeSimulationStore(state: SimulationStore) {
     transcriptionLanguage: state.transcriptionLanguage,
     voiceAutoSend: state.voiceAutoSend,
     syncSettings: state.syncSettings,
+    // Primera configuración (puerta de acceso): `done` solo tras un guardado confirmado.
+    accessBootstrap: state.accessBootstrap,
     equipmentCatalog: state.equipmentCatalog,
     deletedEquipmentIds: state.deletedEquipmentIds,
     equipmentChanges: state.equipmentChanges,
