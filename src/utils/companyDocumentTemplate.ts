@@ -4,8 +4,11 @@ import { companyDocumentSnapshot } from './companyDocumentSnapshot';
 import { KNOWN_FACTORY_VALUES, isInheritedIssuerName, issuerDisplayName, templateTexts } from '../../shared/documentTexts';
 import { DEFAULT_LOCAL_COMPANY } from '../types/companyProfile';
 
-/** Las plantillas del membrete local de fábrica pueden traer su nombre de marcador («Mi empresa»): no es una personalización. */
-const placeholderNameOf = (company: CompanyProfile) => (company.id === DEFAULT_LOCAL_COMPANY.id ? DEFAULT_LOCAL_COMPANY.name : undefined);
+/**
+ * Solo el membrete de fábrica sin configurar (presentado con la marca, `factoryPlaceholderName`) hereda su nombre de
+ * marcador y su copia sin marca; uno configurado, aunque tenga el mismo id, conserva lo que diga su plantilla.
+ */
+const placeholderNameOf = (company: CompanyProfile) => company.factoryPlaceholderName;
 
 /**
  * Keep reusable document settings, excluding private data from a particular proposal.
@@ -23,7 +26,9 @@ export function reusableDocumentTemplate(customization: DocumentCustomization): 
  */
 export function withoutCompanyIdentity(template: DocumentCustomization, company: CompanyProfile): DocumentCustomization {
   const identity = companyDocumentSnapshot(company) as Record<string, unknown>;
-  const inherited = (field: string, value: unknown) => value === undefined || value === identity[field]
+  // Del de fábrica sin configurar, también su copia sin marca (contacto y logos vacíos de las propuestas antiguas).
+  const factoryCopy = company.factoryPlaceholderName ? companyDocumentSnapshot(DEFAULT_LOCAL_COMPANY) as Record<string, unknown> : undefined;
+  const inherited = (field: string, value: unknown) => value === undefined || value === identity[field] || (!!factoryCopy && value === factoryCopy[field])
     || (field === 'companyName' && typeof value === 'string' && isInheritedIssuerName(value, company.name, placeholderNameOf(company)));
   return Object.fromEntries(Object.entries(template).filter(([field, value]) => !(field in identity) || !inherited(field, value)));
 }

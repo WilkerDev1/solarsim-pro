@@ -37,6 +37,8 @@ async function run() {
     assert.equal((await store.getState().saveOrganizationCompanyProfile({ name: 'New A' }, 1)).success, true);
     assert.equal(store.getState().getActiveCompany().name, 'New A');
     assert.equal(store.getState().getActiveProject().customization?.companyName, 'ELECTSUN SRL', 'editar el perfil no reescribe la propuesta');
+    assert.notEqual(store.getState().getActiveCompany().phone, 'QA-contact', 'el perfil confirmado ya no envía ese teléfono');
+    assert.equal(store.getState().getActiveProject().customization?.companyPhone, 'QA-contact', 'la propuesta conserva el que copió');
     store.getState().setSyncSettings(settings('org-a', 'EDITOR'));
     assert.equal((await store.getState().saveOrganizationCompanyProfile({ name: 'Denied' }, 2)).success, false);
     assert.equal(saves, 1);

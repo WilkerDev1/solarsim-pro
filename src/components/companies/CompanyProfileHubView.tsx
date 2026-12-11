@@ -13,6 +13,10 @@ import {
 import { useSimulationStore } from "../../store/useSimulationStore";
 import { useShallow } from 'zustand/react/shallow';
 import { DEFAULT_LOCAL_COMPANY, CompanyProfile } from "../../types";
+import { brandedOrganizationCompany, sharedProfilePatch } from "../../features/brand/electsunBrand";
+
+/** El perfil compartido se muestra resuelto con la marca de fábrica (lo que el servidor no envía, de fábrica). */
+const formCompany = <T extends CompanyProfile | undefined>(company: T): T => (company?.organizationId ? brandedOrganizationCompany(company) : company) as T;
 import { CompanyFields } from "./CompanyFields";
 import { OrganizationManagement } from "./OrganizationManagement";
 import "./company-center.css";
@@ -37,8 +41,8 @@ export function CompanyProfileHubView() {
   const [mobileLevel, setMobileLevel] = useState<"sections" | "list" | "detail">("sections");
   const [selected, setSelected] = useState(activeCompanyId);
   const [creating, setCreating] = useState(false);
-  const initial =
-    companies.find((company) => company.id === activeCompanyId) || companies[0];
+  const initial = formCompany(
+    companies.find((company) => company.id === activeCompanyId) || companies[0]);
   const [draft, setDraft] = useState<Partial<CompanyProfile>>({ ...initial });
   const [consultant, setConsultant] = useState({ ...localUserProfile });
   const [message, setMessage] = useState("");
@@ -60,7 +64,7 @@ export function CompanyProfileHubView() {
             tone: "danger",
           });
   const importInput = useRef<HTMLInputElement>(null);
-  const original = companies.find((company) => company.id === selected);
+  const original = formCompany(companies.find((company) => company.id === selected));
   const sharedProfile = !!original?.organizationId;
   const readOnlyProfile = sharedProfile && !isAdminRole(store.syncSettings.currentUser?.role);
   const [saving, setSaving] = useState(false);
@@ -80,8 +84,8 @@ export function CompanyProfileHubView() {
       tone: "danger",
     });
   useEffect(() => {
-    const current =
-      companies.find((c) => c.id === activeCompanyId) || companies[0];
+    const current = formCompany(
+      companies.find((c) => c.id === activeCompanyId) || companies[0]);
     draftEpoch.current++;
     setSelected(current.id);
     setDraft({ ...current });
@@ -96,7 +100,7 @@ export function CompanyProfileHubView() {
     draftEpoch.current++;
     setSelected(company.id);
     setCreating(false);
-    setDraft({ ...company });
+    setDraft({ ...formCompany(company) });
     setMessage("");
     setError("");
   };
@@ -165,11 +169,12 @@ export function CompanyProfileHubView() {
     if (sharedProfile) {
       if (!original?.organizationProfileVersion) return;
       setSaving(true);
-      const result = await store.saveOrganizationCompanyProfile(saved, original.organizationProfileVersion);
+      // Solo lo modificado: lo que no se tocó sigue ausente en el servidor y sigue a la marca de fábrica.
+      const result = await store.saveOrganizationCompanyProfile(sharedProfilePatch(original, saved), original.organizationProfileVersion);
       if (generation !== useSimulationStore.getState().sessionGeneration) { setSaving(false); return; }
       setSaving(false);
       if (!result.success) { setError(result.error || "No se pudo guardar."); return; }
-      setDraft({ ...useSimulationStore.getState().companies.find(c => c.id === selected)! });
+      setDraft({ ...formCompany(useSimulationStore.getState().companies.find(c => c.id === selected)!) });
     } else if (creating) {
       const id = store.addCompany(
         saved as Omit<CompanyProfile, "id" | "createdAt" | "updatedAt">,

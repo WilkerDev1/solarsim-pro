@@ -9,6 +9,11 @@ export interface CompanyProfile {
    * fábrica; uno enviado vacío es un dato que ADMIN quitó (`src/features/brand/electsunBrand.ts`).
    */
   organizationProfileFields?: string[];
+  /**
+   * Solo en memoria, nunca se guarda: este emisor representa al membrete local de fábrica sin configurar, y su nombre de
+   * marcador («Mi empresa») guardado en una propuesta o plantilla es una copia automática.
+   */
+  factoryPlaceholderName?: string;
   /** Logo para fondos oscuros (banda de color de la cabecera del PDF). Solo lo aporta la marca de fábrica. */
   logoOnDarkBase64?: string;
   slogan?: string;

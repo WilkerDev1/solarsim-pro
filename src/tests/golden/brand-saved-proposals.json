@@ -266,6 +266,44 @@
         "quotationPage": "af2cd3cee928da7f"
       }
     },
+    "membrete de fábrica configurado, «Mi empresa» escrito a mano": {
+      "issuer": "comp-default-rd",
+      "texts": {
+        "company.name": "Mi empresa",
+        "company.slogan": " [personalizado]",
+        "company.footer": "Calle Acme 4 [personalizado]",
+        "company.phone": "809-000-0004 [personalizado]",
+        "company.email": "hola@acme.example [personalizado]",
+        "company.rnc": "",
+        "company.website": "acme.example [personalizado]",
+        "company.instagram": " [personalizado]",
+        "quotation.issuerLegalName": ""
+      },
+      "logos": {
+        "cover": "local-logo",
+        "header": "local-logo",
+        "web": "local-logo",
+        "watermark": "(vacío)"
+      },
+      "share": {
+        "companyName": "Mi empresa",
+        "companySlogan": "",
+        "companyFooterText": "Calle Acme 4",
+        "companyPhone": "809-000-0004",
+        "companyEmail": "hola@acme.example",
+        "companyRnc": "",
+        "companyWebsite": "acme.example",
+        "companyInstagram": "",
+        "webHeaderLogoBase64": "local-logo",
+        "headerLogoBase64": "local-logo",
+        "coverLogoBase64": "local-logo"
+      },
+      "html": {
+        "header": "748d820d00634b62",
+        "cover": "5529d678d1c2ee92",
+        "quotationPage": "c0ee52f1bc6460af"
+      }
+    },
     "antigua sin membrete ni copia del emisor": {
       "issuer": "(ninguno)",
       "texts": {
@@ -594,6 +632,44 @@
         "header": "f75ec19e24fe4858",
         "cover": "fce19fbd71d0aace",
         "quotationPage": "af2cd3cee928da7f"
+      }
+    },
+    "membrete de fábrica configurado, «Mi empresa» escrito a mano": {
+      "issuer": "comp-default-rd",
+      "texts": {
+        "company.name": "Mi empresa",
+        "company.slogan": " [personalizado]",
+        "company.footer": "Calle Acme 4 [personalizado]",
+        "company.phone": "809-000-0004 [personalizado]",
+        "company.email": "hola@acme.example [personalizado]",
+        "company.rnc": "",
+        "company.website": "acme.example [personalizado]",
+        "company.instagram": " [personalizado]",
+        "quotation.issuerLegalName": ""
+      },
+      "logos": {
+        "cover": "local-logo",
+        "header": "local-logo",
+        "web": "local-logo",
+        "watermark": "(vacío)"
+      },
+      "share": {
+        "companyName": "Mi empresa",
+        "companySlogan": "",
+        "companyFooterText": "Calle Acme 4",
+        "companyPhone": "809-000-0004",
+        "companyEmail": "hola@acme.example",
+        "companyRnc": "",
+        "companyWebsite": "acme.example",
+        "companyInstagram": "",
+        "webHeaderLogoBase64": "local-logo",
+        "headerLogoBase64": "local-logo",
+        "coverLogoBase64": "local-logo"
+      },
+      "html": {
+        "header": "748d820d00634b62",
+        "cover": "5529d678d1c2ee92",
+        "quotationPage": "c0ee52f1bc6460af"
       }
     },
     "antigua sin membrete ni copia del emisor": {
@@ -926,6 +1002,44 @@
         "quotationPage": "af2cd3cee928da7f"
       }
     },
+    "membrete de fábrica configurado, «Mi empresa» escrito a mano": {
+      "issuer": "org-company:org-qa",
+      "texts": {
+        "company.name": "Mi empresa [personalizado]",
+        "company.slogan": " [personalizado]",
+        "company.footer": "Calle Acme 4 [personalizado]",
+        "company.phone": "809-000-0004 [personalizado]",
+        "company.email": "hola@acme.example [personalizado]",
+        "company.rnc": " [personalizado]",
+        "company.website": "acme.example [personalizado]",
+        "company.instagram": " [personalizado]",
+        "quotation.issuerLegalName": ""
+      },
+      "logos": {
+        "cover": "local-logo",
+        "header": "local-logo",
+        "web": "local-logo",
+        "watermark": "(vacío)"
+      },
+      "share": {
+        "companyName": "Mi empresa",
+        "companySlogan": "",
+        "companyFooterText": "Calle Acme 4",
+        "companyPhone": "809-000-0004",
+        "companyEmail": "hola@acme.example",
+        "companyRnc": "",
+        "companyWebsite": "acme.example",
+        "companyInstagram": "",
+        "webHeaderLogoBase64": "local-logo",
+        "headerLogoBase64": "local-logo",
+        "coverLogoBase64": "local-logo"
+      },
+      "html": {
+        "header": "748d820d00634b62",
+        "cover": "5529d678d1c2ee92",
+        "quotationPage": "c0ee52f1bc6460af"
+      }
+    },
     "antigua sin membrete ni copia del emisor": {
       "issuer": "org-company:org-qa",
       "texts": {
@@ -1256,6 +1370,44 @@
         "quotationPage": "af2cd3cee928da7f"
       }
     },
+    "membrete de fábrica configurado, «Mi empresa» escrito a mano": {
+      "issuer": "org-company:org-qa",
+      "texts": {
+        "company.name": "Mi empresa [personalizado]",
+        "company.slogan": " [personalizado]",
+        "company.footer": "Calle Acme 4 [personalizado]",
+        "company.phone": "809-000-0004 [personalizado]",
+        "company.email": "hola@acme.example [personalizado]",
+        "company.rnc": "",
+        "company.website": "acme.example [personalizado]",
+        "company.instagram": " [personalizado]",
+        "quotation.issuerLegalName": ""
+      },
+      "logos": {
+        "cover": "local-logo",
+        "header": "local-logo",
+        "web": "local-logo",
+        "watermark": "(vacío)"
+      },
+      "share": {
+        "companyName": "Mi empresa",
+        "companySlogan": "",
+        "companyFooterText": "Calle Acme 4",
+        "companyPhone": "809-000-0004",
+        "companyEmail": "hola@acme.example",
+        "companyRnc": "",
+        "companyWebsite": "acme.example",
+        "companyInstagram": "",
+        "webHeaderLogoBase64": "local-logo",
+        "headerLogoBase64": "local-logo",
+        "coverLogoBase64": "local-logo"
+      },
+      "html": {
+        "header": "748d820d00634b62",
+        "cover": "5529d678d1c2ee92",
+        "quotationPage": "c0ee52f1bc6460af"
+      }
+    },
     "antigua sin membrete ni copia del emisor": {
       "issuer": "org-company:org-qa",
       "texts": {
@@ -1316,6 +1468,742 @@
         "header": "58282f988113e810",
         "cover": "b0876cac6d70a92a",
         "quotationPage": "0239ef2d0c33d55b"
+      }
+    }
+  },
+  "con la organización sincronizada con la lista de campos": {
+    "membrete de la organización": {
+      "issuer": "org-company:org-qa",
+      "texts": {
+        "company.name": "ELECTSUN SRL [personalizado]",
+        "company.slogan": " [personalizado]",
+        "company.footer": "Calle Ercilia Pepín #1, Plaza Toledo | Local 307 | Arroyo Manzano | Santo Domingo, RD [personalizado]",
+        "company.phone": "+1 (809) 378-6590 [personalizado]",
+        "company.email": "info@electsun.com.do [personalizado]",
+        "company.rnc": "1-31-00000-9 [personalizado]",
+        "company.website": "electsun.net [personalizado]",
+        "company.instagram": " [personalizado]",
+        "quotation.issuerLegalName": ""
+      },
+      "logos": {
+        "cover": "org-logo",
+        "header": "org-logo",
+        "web": "org-logo",
+        "watermark": "(vacío)"
+      },
+      "share": {
+        "companyName": "ELECTSUN SRL",
+        "companySlogan": "",
+        "companyFooterText": "Calle Ercilia Pepín #1, Plaza Toledo | Local 307 | Arroyo Manzano | Santo Domingo, RD",
+        "companyPhone": "+1 (809) 378-6590",
+        "companyEmail": "info@electsun.com.do",
+        "companyRnc": "1-31-00000-9",
+        "companyWebsite": "electsun.net",
+        "companyInstagram": "",
+        "webHeaderLogoBase64": "org-logo",
+        "headerLogoBase64": "org-logo",
+        "coverLogoBase64": "org-logo"
+      },
+      "html": {
+        "header": "0033aaa92a656175",
+        "cover": "2b2a5fcff8e7c223",
+        "quotationPage": "6d2ea6002f378c62"
+      }
+    },
+    "membrete de la organización con el nombre sembrado": {
+      "issuer": "org-company:org-qa",
+      "texts": {
+        "company.name": "Electsun S.R.L.",
+        "company.slogan": " [personalizado]",
+        "company.footer": "Calle Ercilia Pepín #1, Plaza Toledo | Local 307 | Arroyo Manzano | Santo Domingo, RD [personalizado]",
+        "company.phone": "+1 (809) 378-6590 [personalizado]",
+        "company.email": "info@electsun.com.do [personalizado]",
+        "company.rnc": "1-31-00000-9 [personalizado]",
+        "company.website": "electsun.net [personalizado]",
+        "company.instagram": " [personalizado]",
+        "quotation.issuerLegalName": ""
+      },
+      "logos": {
+        "cover": "org-logo",
+        "header": "org-logo",
+        "web": "org-logo",
+        "watermark": "(vacío)"
+      },
+      "share": {
+        "companyName": "Electsun S.R.L.",
+        "companySlogan": "",
+        "companyFooterText": "Calle Ercilia Pepín #1, Plaza Toledo | Local 307 | Arroyo Manzano | Santo Domingo, RD",
+        "companyPhone": "+1 (809) 378-6590",
+        "companyEmail": "info@electsun.com.do",
+        "companyRnc": "1-31-00000-9",
+        "companyWebsite": "electsun.net",
+        "companyInstagram": "",
+        "webHeaderLogoBase64": "org-logo",
+        "headerLogoBase64": "org-logo",
+        "coverLogoBase64": "org-logo"
+      },
+      "html": {
+        "header": "3c38de64a1df4643",
+        "cover": "639d7738c5dd6a68",
+        "quotationPage": "c7def0d54c2e3c5a"
+      }
+    },
+    "membrete de la organización con la razón social copiada": {
+      "issuer": "org-company:org-qa",
+      "texts": {
+        "company.name": "Electsun S.R.L.",
+        "company.slogan": " [personalizado]",
+        "company.footer": "Calle Ercilia Pepín #1, Plaza Toledo | Local 307 | Arroyo Manzano | Santo Domingo, RD [personalizado]",
+        "company.phone": "+1 (809) 378-6590 [personalizado]",
+        "company.email": "info@electsun.com.do [personalizado]",
+        "company.rnc": "1-31-00000-9 [personalizado]",
+        "company.website": "electsun.net [personalizado]",
+        "company.instagram": " [personalizado]",
+        "quotation.issuerLegalName": ""
+      },
+      "logos": {
+        "cover": "org-logo",
+        "header": "org-logo",
+        "web": "org-logo",
+        "watermark": "(vacío)"
+      },
+      "share": {
+        "companyName": "Electsun S.R.L.",
+        "companySlogan": "",
+        "companyFooterText": "Calle Ercilia Pepín #1, Plaza Toledo | Local 307 | Arroyo Manzano | Santo Domingo, RD",
+        "companyPhone": "+1 (809) 378-6590",
+        "companyEmail": "info@electsun.com.do",
+        "companyRnc": "1-31-00000-9",
+        "companyWebsite": "electsun.net",
+        "companyInstagram": "",
+        "webHeaderLogoBase64": "org-logo",
+        "headerLogoBase64": "org-logo",
+        "coverLogoBase64": "org-logo"
+      },
+      "html": {
+        "header": "3c38de64a1df4643",
+        "cover": "639d7738c5dd6a68",
+        "quotationPage": "c7def0d54c2e3c5a"
+      }
+    },
+    "membrete local configurado": {
+      "issuer": "org-company:org-qa",
+      "texts": {
+        "company.name": "Solar Caribe [personalizado]",
+        "company.slogan": "Energía local [personalizado]",
+        "company.footer": "Av. Local 2, Santiago [personalizado]",
+        "company.phone": "809-000-0002 [personalizado]",
+        "company.email": "ventas@solarcaribe.example [personalizado]",
+        "company.rnc": "1-01-00000-1 [personalizado]",
+        "company.website": "solarcaribe.example [personalizado]",
+        "company.instagram": " [personalizado]",
+        "quotation.issuerLegalName": ""
+      },
+      "logos": {
+        "cover": "local-logo",
+        "header": "local-logo",
+        "web": "local-logo",
+        "watermark": "(vacío)"
+      },
+      "share": {
+        "companyName": "Solar Caribe",
+        "companySlogan": "Energía local",
+        "companyFooterText": "Av. Local 2, Santiago",
+        "companyPhone": "809-000-0002",
+        "companyEmail": "ventas@solarcaribe.example",
+        "companyRnc": "1-01-00000-1",
+        "companyWebsite": "solarcaribe.example",
+        "companyInstagram": "",
+        "webHeaderLogoBase64": "local-logo",
+        "headerLogoBase64": "local-logo",
+        "coverLogoBase64": "local-logo"
+      },
+      "html": {
+        "header": "f3c4da265a795c33",
+        "cover": "e1e992fda719e6f0",
+        "quotationPage": "5ac51aaeac7fda73"
+      }
+    },
+    "membrete local de fábrica sin configurar («Mi empresa»)": {
+      "issuer": "org-company:org-qa",
+      "texts": {
+        "company.name": "Electsun S.R.L.",
+        "company.slogan": " [personalizado]",
+        "company.footer": "",
+        "company.phone": " [personalizado]",
+        "company.email": "",
+        "company.rnc": "",
+        "company.website": "",
+        "company.instagram": " [personalizado]",
+        "quotation.issuerLegalName": ""
+      },
+      "logos": {
+        "cover": "(ninguno)",
+        "header": "(ninguno)",
+        "web": "(ninguno)",
+        "watermark": "(vacío)"
+      },
+      "share": {
+        "companyName": "Electsun S.R.L.",
+        "companySlogan": "",
+        "companyFooterText": "",
+        "companyPhone": "",
+        "companyEmail": "",
+        "companyRnc": "",
+        "companyWebsite": "",
+        "companyInstagram": "",
+        "webHeaderLogoBase64": "(vacío)",
+        "headerLogoBase64": "(vacío)",
+        "coverLogoBase64": "(vacío)"
+      },
+      "html": {
+        "header": "939b69c5bedd13e5",
+        "cover": "c695282b708452cc",
+        "quotationPage": "463bd1126f11ff32"
+      }
+    },
+    "membrete local de fábrica con el nombre sembrado": {
+      "issuer": "org-company:org-qa",
+      "texts": {
+        "company.name": "Electsun S.R.L.",
+        "company.slogan": " [personalizado]",
+        "company.footer": "",
+        "company.phone": " [personalizado]",
+        "company.email": "",
+        "company.rnc": "",
+        "company.website": "",
+        "company.instagram": " [personalizado]",
+        "quotation.issuerLegalName": ""
+      },
+      "logos": {
+        "cover": "(ninguno)",
+        "header": "(ninguno)",
+        "web": "(ninguno)",
+        "watermark": "(vacío)"
+      },
+      "share": {
+        "companyName": "Electsun S.R.L.",
+        "companySlogan": "",
+        "companyFooterText": "",
+        "companyPhone": "",
+        "companyEmail": "",
+        "companyRnc": "",
+        "companyWebsite": "",
+        "companyInstagram": "",
+        "webHeaderLogoBase64": "(vacío)",
+        "headerLogoBase64": "(vacío)",
+        "coverLogoBase64": "(vacío)"
+      },
+      "html": {
+        "header": "939b69c5bedd13e5",
+        "cover": "c695282b708452cc",
+        "quotationPage": "463bd1126f11ff32"
+      }
+    },
+    "membrete borrado": {
+      "issuer": "org-company:org-qa",
+      "texts": {
+        "company.name": "Empresa Borrada [personalizado]",
+        "company.slogan": " [personalizado]",
+        "company.footer": "Calle Borrada [personalizado]",
+        "company.phone": "809-000-0003 [personalizado]",
+        "company.email": "b@borrada.example [personalizado]",
+        "company.rnc": "",
+        "company.website": "",
+        "company.instagram": " [personalizado]",
+        "quotation.issuerLegalName": ""
+      },
+      "logos": {
+        "cover": "deleted-logo",
+        "header": "deleted-logo",
+        "web": "deleted-logo",
+        "watermark": "(vacío)"
+      },
+      "share": {
+        "companyName": "Empresa Borrada",
+        "companySlogan": "",
+        "companyFooterText": "Calle Borrada",
+        "companyPhone": "809-000-0003",
+        "companyEmail": "b@borrada.example",
+        "companyRnc": "",
+        "companyWebsite": "",
+        "companyInstagram": "",
+        "webHeaderLogoBase64": "deleted-logo",
+        "headerLogoBase64": "deleted-logo",
+        "coverLogoBase64": "deleted-logo"
+      },
+      "html": {
+        "header": "f75ec19e24fe4858",
+        "cover": "fce19fbd71d0aace",
+        "quotationPage": "af2cd3cee928da7f"
+      }
+    },
+    "membrete de fábrica configurado, «Mi empresa» escrito a mano": {
+      "issuer": "org-company:org-qa",
+      "texts": {
+        "company.name": "Mi empresa [personalizado]",
+        "company.slogan": " [personalizado]",
+        "company.footer": "Calle Acme 4 [personalizado]",
+        "company.phone": "809-000-0004 [personalizado]",
+        "company.email": "hola@acme.example [personalizado]",
+        "company.rnc": "",
+        "company.website": "acme.example [personalizado]",
+        "company.instagram": " [personalizado]",
+        "quotation.issuerLegalName": ""
+      },
+      "logos": {
+        "cover": "local-logo",
+        "header": "local-logo",
+        "web": "local-logo",
+        "watermark": "(vacío)"
+      },
+      "share": {
+        "companyName": "Mi empresa",
+        "companySlogan": "",
+        "companyFooterText": "Calle Acme 4",
+        "companyPhone": "809-000-0004",
+        "companyEmail": "hola@acme.example",
+        "companyRnc": "",
+        "companyWebsite": "acme.example",
+        "companyInstagram": "",
+        "webHeaderLogoBase64": "local-logo",
+        "headerLogoBase64": "local-logo",
+        "coverLogoBase64": "local-logo"
+      },
+      "html": {
+        "header": "748d820d00634b62",
+        "cover": "5529d678d1c2ee92",
+        "quotationPage": "c0ee52f1bc6460af"
+      }
+    },
+    "antigua sin membrete ni copia del emisor": {
+      "issuer": "org-company:org-qa",
+      "texts": {
+        "company.name": "Electsun S.R.L.",
+        "company.slogan": "El sol a tu favor",
+        "company.footer": "",
+        "company.phone": "809-111-2222",
+        "company.email": "",
+        "company.rnc": "",
+        "company.website": "",
+        "company.instagram": "Electsunrd",
+        "quotation.issuerLegalName": ""
+      },
+      "logos": {
+        "cover": "electsun-color",
+        "header": "electsun-white",
+        "web": "electsun-color",
+        "watermark": "(ninguno)"
+      },
+      "share": {
+        "companyName": "Electsun S.R.L.",
+        "webHeaderLogoBase64": "electsun-color",
+        "headerLogoBase64": "electsun-color",
+        "coverLogoBase64": "electsun-color"
+      },
+      "html": {
+        "header": "58282f988113e810",
+        "cover": "aa50c1559240567f",
+        "quotationPage": "0239ef2d0c33d55b"
+      }
+    },
+    "antigua del membrete de fábrica sin copia del emisor": {
+      "issuer": "org-company:org-qa",
+      "texts": {
+        "company.name": "Electsun S.R.L.",
+        "company.slogan": "El sol a tu favor",
+        "company.footer": "",
+        "company.phone": "809-111-2222",
+        "company.email": "",
+        "company.rnc": "",
+        "company.website": "",
+        "company.instagram": "Electsunrd",
+        "quotation.issuerLegalName": ""
+      },
+      "logos": {
+        "cover": "electsun-color",
+        "header": "electsun-white",
+        "web": "electsun-color",
+        "watermark": "(ninguno)"
+      },
+      "share": {
+        "companyName": "Electsun S.R.L.",
+        "webHeaderLogoBase64": "electsun-color",
+        "headerLogoBase64": "electsun-color",
+        "coverLogoBase64": "electsun-color"
+      },
+      "html": {
+        "header": "58282f988113e810",
+        "cover": "aa50c1559240567f",
+        "quotationPage": "0239ef2d0c33d55b"
+      }
+    }
+  },
+  "con la organización, sin el membrete de fábrica": {
+    "membrete de la organización": {
+      "issuer": "org-company:org-qa",
+      "texts": {
+        "company.name": "ELECTSUN SRL",
+        "company.slogan": " [personalizado]",
+        "company.footer": "Calle Ercilia Pepín #1, Plaza Toledo | Local 307 | Arroyo Manzano | Santo Domingo, RD",
+        "company.phone": "+1 (809) 378-6590",
+        "company.email": "info@electsun.com.do",
+        "company.rnc": "1-31-00000-9",
+        "company.website": "electsun.net",
+        "company.instagram": " [personalizado]",
+        "quotation.issuerLegalName": ""
+      },
+      "logos": {
+        "cover": "org-logo",
+        "header": "org-logo",
+        "web": "org-logo",
+        "watermark": "(vacío)"
+      },
+      "share": {
+        "companyName": "ELECTSUN SRL",
+        "companySlogan": "",
+        "companyFooterText": "Calle Ercilia Pepín #1, Plaza Toledo | Local 307 | Arroyo Manzano | Santo Domingo, RD",
+        "companyPhone": "+1 (809) 378-6590",
+        "companyEmail": "info@electsun.com.do",
+        "companyRnc": "1-31-00000-9",
+        "companyWebsite": "electsun.net",
+        "companyInstagram": "",
+        "webHeaderLogoBase64": "org-logo",
+        "headerLogoBase64": "org-logo",
+        "coverLogoBase64": "org-logo"
+      },
+      "html": {
+        "header": "0033aaa92a656175",
+        "cover": "2b2a5fcff8e7c223",
+        "quotationPage": "6d2ea6002f378c62"
+      }
+    },
+    "membrete de la organización con el nombre sembrado": {
+      "issuer": "org-company:org-qa",
+      "texts": {
+        "company.name": "ELECTSUN SRL",
+        "company.slogan": " [personalizado]",
+        "company.footer": "Calle Ercilia Pepín #1, Plaza Toledo | Local 307 | Arroyo Manzano | Santo Domingo, RD",
+        "company.phone": "+1 (809) 378-6590",
+        "company.email": "info@electsun.com.do",
+        "company.rnc": "1-31-00000-9",
+        "company.website": "electsun.net",
+        "company.instagram": " [personalizado]",
+        "quotation.issuerLegalName": ""
+      },
+      "logos": {
+        "cover": "org-logo",
+        "header": "org-logo",
+        "web": "org-logo",
+        "watermark": "(vacío)"
+      },
+      "share": {
+        "companyName": "ELECTSUN SRL",
+        "companySlogan": "",
+        "companyFooterText": "Calle Ercilia Pepín #1, Plaza Toledo | Local 307 | Arroyo Manzano | Santo Domingo, RD",
+        "companyPhone": "+1 (809) 378-6590",
+        "companyEmail": "info@electsun.com.do",
+        "companyRnc": "1-31-00000-9",
+        "companyWebsite": "electsun.net",
+        "companyInstagram": "",
+        "webHeaderLogoBase64": "org-logo",
+        "headerLogoBase64": "org-logo",
+        "coverLogoBase64": "org-logo"
+      },
+      "html": {
+        "header": "0033aaa92a656175",
+        "cover": "2b2a5fcff8e7c223",
+        "quotationPage": "6d2ea6002f378c62"
+      }
+    },
+    "membrete de la organización con la razón social copiada": {
+      "issuer": "org-company:org-qa",
+      "texts": {
+        "company.name": "ELECTSUN SRL",
+        "company.slogan": " [personalizado]",
+        "company.footer": "Calle Ercilia Pepín #1, Plaza Toledo | Local 307 | Arroyo Manzano | Santo Domingo, RD",
+        "company.phone": "+1 (809) 378-6590",
+        "company.email": "info@electsun.com.do",
+        "company.rnc": "1-31-00000-9",
+        "company.website": "electsun.net",
+        "company.instagram": " [personalizado]",
+        "quotation.issuerLegalName": ""
+      },
+      "logos": {
+        "cover": "org-logo",
+        "header": "org-logo",
+        "web": "org-logo",
+        "watermark": "(vacío)"
+      },
+      "share": {
+        "companyName": "ELECTSUN SRL",
+        "companySlogan": "",
+        "companyFooterText": "Calle Ercilia Pepín #1, Plaza Toledo | Local 307 | Arroyo Manzano | Santo Domingo, RD",
+        "companyPhone": "+1 (809) 378-6590",
+        "companyEmail": "info@electsun.com.do",
+        "companyRnc": "1-31-00000-9",
+        "companyWebsite": "electsun.net",
+        "companyInstagram": "",
+        "webHeaderLogoBase64": "org-logo",
+        "headerLogoBase64": "org-logo",
+        "coverLogoBase64": "org-logo"
+      },
+      "html": {
+        "header": "0033aaa92a656175",
+        "cover": "2b2a5fcff8e7c223",
+        "quotationPage": "6d2ea6002f378c62"
+      }
+    },
+    "membrete local configurado": {
+      "issuer": "comp-local",
+      "texts": {
+        "company.name": "Solar Caribe",
+        "company.slogan": "Energía local",
+        "company.footer": "Av. Local 2, Santiago",
+        "company.phone": "809-000-0002",
+        "company.email": "ventas@solarcaribe.example",
+        "company.rnc": "1-01-00000-1",
+        "company.website": "solarcaribe.example",
+        "company.instagram": " [personalizado]",
+        "quotation.issuerLegalName": "Solar Caribe Dominicana SRL"
+      },
+      "logos": {
+        "cover": "local-logo",
+        "header": "local-logo",
+        "web": "local-logo",
+        "watermark": "(vacío)"
+      },
+      "share": {
+        "companyName": "Solar Caribe",
+        "companySlogan": "Energía local",
+        "companyFooterText": "Av. Local 2, Santiago",
+        "companyPhone": "809-000-0002",
+        "companyEmail": "ventas@solarcaribe.example",
+        "companyRnc": "1-01-00000-1",
+        "companyWebsite": "solarcaribe.example",
+        "companyInstagram": "",
+        "webHeaderLogoBase64": "local-logo",
+        "headerLogoBase64": "local-logo",
+        "coverLogoBase64": "local-logo"
+      },
+      "html": {
+        "header": "f3c4da265a795c33",
+        "cover": "e1e992fda719e6f0",
+        "quotationPage": "630d9dbf4e3c86ce"
+      }
+    },
+    "membrete local de fábrica sin configurar («Mi empresa»)": {
+      "issuer": "org-company:org-qa",
+      "texts": {
+        "company.name": "Mi empresa [personalizado]",
+        "company.slogan": " [personalizado]",
+        "company.footer": " [personalizado]",
+        "company.phone": " [personalizado]",
+        "company.email": " [personalizado]",
+        "company.rnc": " [personalizado]",
+        "company.website": " [personalizado]",
+        "company.instagram": " [personalizado]",
+        "quotation.issuerLegalName": ""
+      },
+      "logos": {
+        "cover": "(ninguno)",
+        "header": "(ninguno)",
+        "web": "(ninguno)",
+        "watermark": "(vacío)"
+      },
+      "share": {
+        "companyName": "Mi empresa",
+        "companySlogan": "",
+        "companyFooterText": "",
+        "companyPhone": "",
+        "companyEmail": "",
+        "companyRnc": "",
+        "companyWebsite": "",
+        "companyInstagram": "",
+        "webHeaderLogoBase64": "(vacío)",
+        "headerLogoBase64": "(vacío)",
+        "coverLogoBase64": "(vacío)"
+      },
+      "html": {
+        "header": "2bc90ea79426f9b7",
+        "cover": "2160ca325c0396f5",
+        "quotationPage": "13e561b76c950c2f"
+      }
+    },
+    "membrete local de fábrica con el nombre sembrado": {
+      "issuer": "org-company:org-qa",
+      "texts": {
+        "company.name": "ELECTSUN SRL",
+        "company.slogan": " [personalizado]",
+        "company.footer": " [personalizado]",
+        "company.phone": " [personalizado]",
+        "company.email": " [personalizado]",
+        "company.rnc": " [personalizado]",
+        "company.website": " [personalizado]",
+        "company.instagram": " [personalizado]",
+        "quotation.issuerLegalName": ""
+      },
+      "logos": {
+        "cover": "(ninguno)",
+        "header": "(ninguno)",
+        "web": "(ninguno)",
+        "watermark": "(vacío)"
+      },
+      "share": {
+        "companyName": "ELECTSUN SRL",
+        "companySlogan": "",
+        "companyFooterText": "",
+        "companyPhone": "",
+        "companyEmail": "",
+        "companyRnc": "",
+        "companyWebsite": "",
+        "companyInstagram": "",
+        "webHeaderLogoBase64": "(vacío)",
+        "headerLogoBase64": "(vacío)",
+        "coverLogoBase64": "(vacío)"
+      },
+      "html": {
+        "header": "2181a7802d01d393",
+        "cover": "6d20681a4c76ec0b",
+        "quotationPage": "5f75fc3c28a85373"
+      }
+    },
+    "membrete borrado": {
+      "issuer": "org-company:org-qa",
+      "texts": {
+        "company.name": "Empresa Borrada [personalizado]",
+        "company.slogan": " [personalizado]",
+        "company.footer": "Calle Borrada [personalizado]",
+        "company.phone": "809-000-0003 [personalizado]",
+        "company.email": "b@borrada.example [personalizado]",
+        "company.rnc": " [personalizado]",
+        "company.website": " [personalizado]",
+        "company.instagram": " [personalizado]",
+        "quotation.issuerLegalName": ""
+      },
+      "logos": {
+        "cover": "deleted-logo",
+        "header": "deleted-logo",
+        "web": "deleted-logo",
+        "watermark": "(vacío)"
+      },
+      "share": {
+        "companyName": "Empresa Borrada",
+        "companySlogan": "",
+        "companyFooterText": "Calle Borrada",
+        "companyPhone": "809-000-0003",
+        "companyEmail": "b@borrada.example",
+        "companyRnc": "",
+        "companyWebsite": "",
+        "companyInstagram": "",
+        "webHeaderLogoBase64": "deleted-logo",
+        "headerLogoBase64": "deleted-logo",
+        "coverLogoBase64": "deleted-logo"
+      },
+      "html": {
+        "header": "f75ec19e24fe4858",
+        "cover": "fce19fbd71d0aace",
+        "quotationPage": "af2cd3cee928da7f"
+      }
+    },
+    "membrete de fábrica configurado, «Mi empresa» escrito a mano": {
+      "issuer": "org-company:org-qa",
+      "texts": {
+        "company.name": "Mi empresa [personalizado]",
+        "company.slogan": " [personalizado]",
+        "company.footer": "Calle Acme 4 [personalizado]",
+        "company.phone": "809-000-0004 [personalizado]",
+        "company.email": "hola@acme.example [personalizado]",
+        "company.rnc": " [personalizado]",
+        "company.website": "acme.example [personalizado]",
+        "company.instagram": " [personalizado]",
+        "quotation.issuerLegalName": ""
+      },
+      "logos": {
+        "cover": "local-logo",
+        "header": "local-logo",
+        "web": "local-logo",
+        "watermark": "(vacío)"
+      },
+      "share": {
+        "companyName": "Mi empresa",
+        "companySlogan": "",
+        "companyFooterText": "Calle Acme 4",
+        "companyPhone": "809-000-0004",
+        "companyEmail": "hola@acme.example",
+        "companyRnc": "",
+        "companyWebsite": "acme.example",
+        "companyInstagram": "",
+        "webHeaderLogoBase64": "local-logo",
+        "headerLogoBase64": "local-logo",
+        "coverLogoBase64": "local-logo"
+      },
+      "html": {
+        "header": "748d820d00634b62",
+        "cover": "5529d678d1c2ee92",
+        "quotationPage": "c0ee52f1bc6460af"
+      }
+    },
+    "antigua sin membrete ni copia del emisor": {
+      "issuer": "org-company:org-qa",
+      "texts": {
+        "company.name": "ELECTSUN SRL",
+        "company.slogan": "El sol a tu favor",
+        "company.footer": "Calle Ercilia Pepín #1, Plaza Toledo | Local 307 | Arroyo Manzano | Santo Domingo, RD",
+        "company.phone": "+1 (809) 378-6590",
+        "company.email": "info@electsun.com.do",
+        "company.rnc": "1-31-00000-9",
+        "company.website": "electsun.net",
+        "company.instagram": "Electsunrd",
+        "quotation.issuerLegalName": ""
+      },
+      "logos": {
+        "cover": "electsun-color",
+        "header": "electsun-white",
+        "web": "electsun-color",
+        "watermark": "(ninguno)"
+      },
+      "share": {
+        "companyName": "ELECTSUN SRL",
+        "webHeaderLogoBase64": "electsun-color",
+        "headerLogoBase64": "electsun-color",
+        "coverLogoBase64": "electsun-color"
+      },
+      "html": {
+        "header": "723d409ba32d727b",
+        "cover": "7e64b25313f64817",
+        "quotationPage": "6daf4040e6411c5e"
+      }
+    },
+    "antigua del membrete de fábrica sin copia del emisor": {
+      "issuer": "org-company:org-qa",
+      "texts": {
+        "company.name": "ELECTSUN SRL",
+        "company.slogan": "El sol a tu favor",
+        "company.footer": "Calle Ercilia Pepín #1, Plaza Toledo | Local 307 | Arroyo Manzano | Santo Domingo, RD",
+        "company.phone": "+1 (809) 378-6590",
+        "company.email": "info@electsun.com.do",
+        "company.rnc": "1-31-00000-9",
+        "company.website": "electsun.net",
+        "company.instagram": "Electsunrd",
+        "quotation.issuerLegalName": ""
+      },
+      "logos": {
+        "cover": "electsun-color",
+        "header": "electsun-white",
+        "web": "electsun-color",
+        "watermark": "(ninguno)"
+      },
+      "share": {
+        "companyName": "ELECTSUN SRL",
+        "webHeaderLogoBase64": "electsun-color",
+        "headerLogoBase64": "electsun-color",
+        "coverLogoBase64": "electsun-color"
+      },
+      "html": {
+        "header": "723d409ba32d727b",
+        "cover": "7e64b25313f64817",
+        "quotationPage": "6daf4040e6411c5e"
       }
     }
   },

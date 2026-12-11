@@ -57,11 +57,16 @@ const org = orgFrom({
 /** Organización con el perfil mínimo (solo razón social y RNC, sin logo ni nombre comercial). */
 const orgMinimal = orgFrom({ name: 'Electsun S.R.L.', rncOrId: '' });
 
+/** Perfil aplicado por esta versión: guarda la lista de campos que envió el servidor (solo razón social, RNC y teléfono). */
+const orgListed: CompanyProfile = { ...orgFrom({ name: 'Electsun S.R.L.', rncOrId: '', phone: '809-111-2222' }), organizationProfileFields: ['name', 'rncOrId', 'phone'] };
+
 const environments: Record<string, CompanyProfile[]> = {
   'sin sesión, solo el membrete de fábrica': [factoryDefault],
   'sin sesión, con un membrete local configurado': [factoryDefault, local],
   'con la organización (perfil completo)': [org, { ...factoryDefault, isDefault: false }, local],
   'con la organización (perfil mínimo)': [orgMinimal, { ...factoryDefault, isDefault: false }],
+  'con la organización sincronizada con la lista de campos': [orgListed, { ...factoryDefault, isDefault: false }],
+  'con la organización, sin el membrete de fábrica': [org, local],
 };
 
 // Propuestas guardadas: la copia del emisor que hizo cada versión al crearlas.
@@ -93,6 +98,14 @@ const proposals: Record<string, { companyProfileId?: string; customization: Part
     customization: snapshot({
       companyName: 'Empresa Borrada', companyPhone: '809-000-0003', companyEmail: 'b@borrada.example', companyRnc: '', companyFooterText: 'Calle Borrada',
       companyWebsite: '', companyInstagram: '', companySlogan: '', coverLogoBase64: DELETED_LOGO, headerLogoBase64: DELETED_LOGO, webHeaderLogoBase64: DELETED_LOGO, watermarkLogoBase64: '',
+    }),
+  },
+  // El membrete de fábrica se configuró como «Acme» y luego se borró; «Mi empresa» se escribió a mano: es un nombre propio.
+  'membrete de fábrica configurado, «Mi empresa» escrito a mano': {
+    companyProfileId: factoryDefault.id,
+    customization: snapshot({
+      companyName: 'Mi empresa', companyPhone: '809-000-0004', companyEmail: 'hola@acme.example', companyRnc: '', companyFooterText: 'Calle Acme 4',
+      companyWebsite: 'acme.example', companyInstagram: '', companySlogan: '', coverLogoBase64: LOCAL_LOGO, headerLogoBase64: LOCAL_LOGO, webHeaderLogoBase64: LOCAL_LOGO, watermarkLogoBase64: '',
     }),
   },
   'antigua sin membrete ni copia del emisor': { customization: {} },

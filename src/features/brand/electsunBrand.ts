@@ -1,6 +1,8 @@
 import { issuerDisplayName, RETIRED_COMPANY_NAMES } from '../../../shared/documentTexts';
 import { ELECTSUN_EMBLEM_WATERMARK_BASE64, ELECTSUN_LOGO_COLOR_BASE64, ELECTSUN_LOGO_WHITE_BASE64 } from '../../assets/electsunLogo';
-import { DEFAULT_LOCAL_COMPANY, type CompanyProfile } from '../../types/companyProfile';
+import { DEFAULT_LOCAL_COMPANY, type CompanyProfile, type DocumentCustomization } from '../../types';
+import { FACTORY_EXAMPLE_COMPANY } from '../../store/persistence/companyProfiles';
+import { companyDocumentSnapshot } from '../../utils/companyDocumentSnapshot';
 
 /**
  * Marca de Electsun que viene de fábrica en la instalación (docs/COMPANY_CENTER.md, «Marca de fábrica»). Es única: la
@@ -49,14 +51,52 @@ export const ELECTSUN_BRAND_COMPANY: CompanyProfile = Object.freeze({
   updatedAt: '1970-01-01T00:00:00.000Z',
 });
 
+const FACTORY_NAMES = [DEFAULT_LOCAL_COMPANY.name, ...RETIRED_COMPANY_NAMES];
+
 /**
- * El membrete local de fábrica sin configurar («Mi empresa», o el nombre que sembraba el producto antes): el que estaba
- * activo en una instalación nueva antes de iniciar sesión. No es una empresa elegida por nadie.
+ * Regla histórica de `documentCompany` para elegir el membrete de la organización en las propuestas guardadas: el local
+ * de fábrica con un nombre sembrado. No basta para decidir que estaba sin configurar (puede tener datos propios).
  */
-export function isUnconfiguredFactoryCompany(company: CompanyProfile | undefined): company is CompanyProfile {
+export function isFactoryNamedCompany(company: CompanyProfile | undefined): company is CompanyProfile {
   return !!company && company.id === DEFAULT_LOCAL_COMPANY.id
     && (RETIRED_COMPANY_NAMES.includes(company.name) || issuerDisplayName(company) === DEFAULT_LOCAL_COMPANY.name);
 }
+
+const emptyOrExample = (company: CompanyProfile, field: keyof CompanyProfile) => {
+  const value = company[field];
+  return value === undefined || value === '' || value === FACTORY_EXAMPLE_COMPANY[field];
+};
+
+/**
+ * El membrete local de fábrica SIN configurar, con evidencia: su id, un nombre sembrado («Mi empresa» o los de
+ * `RETIRED_COMPANY_NAMES`) sin nombre comercial propio, y ningún dato propio (identidad fiscal, contacto, lema, logos,
+ * sello; los valores de ejemplo antiguos no cuentan). Ante cualquier personalización, es un membrete configurado.
+ */
+export function isUnconfiguredFactoryCompany(company: CompanyProfile | undefined): company is CompanyProfile {
+  if (!company || company.id !== DEFAULT_LOCAL_COMPANY.id || !FACTORY_NAMES.includes(company.name)) return false;
+  const commercial = company.commercialName?.trim() ?? '';
+  if (commercial && !FACTORY_NAMES.includes(commercial)) return false;
+  return (['rncOrId', 'phone', 'email', 'address', 'website', 'slogan', 'instagram', 'logoBase64', 'watermarkLogoBase64', 'signatureSealBase64'] as const)
+    .every((field) => emptyOrExample(company, field));
+}
+
+/** Copia del emisor sin marca que hacía el membrete de fábrica sin configurar al crear una propuesta (todo vacío). */
+const FACTORY_DOCUMENT_COPY: Record<string, unknown> = companyDocumentSnapshot(DEFAULT_LOCAL_COMPANY);
+
+/**
+ * ¿La propuesta guardó la copia del membrete de fábrica sin configurar (la sin marca de versiones anteriores o la de la
+ * marca de fábrica)? Todos sus datos del emisor (salvo el nombre) son los de esa copia o no se guardaron. Es la evidencia
+ * de que su «Mi empresa» no se escribió a mano ni se copió de un membrete configurado.
+ */
+export function isFactoryDocumentCopy(customization: Partial<DocumentCustomization> | undefined): boolean {
+  const stored = (customization ?? {}) as Record<string, unknown>;
+  const matches = (copy: Record<string, unknown>) => Object.entries(copy).every(([field, value]) => field === 'companyName' || stored[field] === undefined || stored[field] === value);
+  // También la copia con la marca de fábrica que hace esta versión en ese mismo membrete (sin sesión).
+  return matches(FACTORY_DOCUMENT_COPY) || matches(brandDocumentCopy());
+}
+
+let brandCopy: Record<string, unknown> | undefined;
+const brandDocumentCopy = () => (brandCopy ??= companyDocumentSnapshot(ELECTSUN_BRAND_COMPANY));
 
 /**
  * ¿El servidor envió este campo en el perfil confirmado? Con la lista guardada (`organizationProfileFields`) es exacto.
@@ -92,7 +132,7 @@ const builtIn = new WeakMap<CompanyProfile, CompanyProfile>();
 function builtInFor(company: CompanyProfile): CompanyProfile {
   const cached = builtIn.get(company);
   if (cached) return cached;
-  const result: CompanyProfile = { ...company, ...ELECTSUN_BUILT_IN_BRAND };
+  const result: CompanyProfile = { ...company, ...ELECTSUN_BUILT_IN_BRAND, factoryPlaceholderName: DEFAULT_LOCAL_COMPANY.name };
   builtIn.set(company, result);
   return result;
 }
@@ -155,3 +195,36 @@ export const ELECTSUN_COMPANY_PROFILE: Partial<CompanyProfile> = {
   primaryColor: ELECTSUN_BUILT_IN_BRAND.primaryColor,
   accentColor: ELECTSUN_BUILT_IN_BRAND.accentColor,
 };
+
+const placeholderFollowers = new WeakMap<CompanyProfile, CompanyProfile>();
+
+/** El emisor de una propuesta del membrete de fábrica sin configurar: marca su nombre de marcador como heredado. */
+export function followingFactoryPlaceholder(company: CompanyProfile): CompanyProfile {
+  if (company.factoryPlaceholderName) return company;
+  const cached = placeholderFollowers.get(company);
+  if (cached) return cached;
+  const result: CompanyProfile = { ...company, factoryPlaceholderName: DEFAULT_LOCAL_COMPANY.name };
+  placeholderFollowers.set(company, result);
+  return result;
+}
+
+/** Campos del perfil compartido que guarda el servidor (`server/src/modules/companies.ts`). */
+export const SHARED_PROFILE_FIELDS = [
+  'name', 'commercialName', 'rncOrId', 'phone', 'email', 'address', 'website', 'defaultPaymentTerms', 'defaultWarrantyNotes', 'slogan', 'instagram',
+  'primaryColor', 'accentColor', 'logoBase64', 'signatureSealBase64', 'watermarkLogoBase64',
+] as const satisfies readonly (keyof CompanyProfile)[];
+
+/**
+ * Lo que el Centro empresarial envía al guardar el perfil compartido: la razón social (obligatoria) y solo los campos
+ * que cambiaron respecto de lo mostrado (`shown`, resuelto con la marca). Lo que no se tocó sigue ausente en el servidor
+ * y sigue a la marca de fábrica; vaciar un campo lo envía como `''` (quitado).
+ */
+export function sharedProfilePatch(shown: Partial<CompanyProfile>, draft: Partial<CompanyProfile>): Partial<CompanyProfile> {
+  const patch: Record<string, string> = { name: (draft.name ?? '').trim() };
+  for (const field of SHARED_PROFILE_FIELDS) {
+    if (field === 'name') continue;
+    const value = (draft[field] as string | undefined) ?? '';
+    if (value !== ((shown[field] as string | undefined) ?? '')) patch[field] = value;
+  }
+  return patch as Partial<CompanyProfile>;
+}

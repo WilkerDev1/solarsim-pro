@@ -1,7 +1,7 @@
 import { cleanClientName } from '../../shared/proposalPresentation';
 import { createDocumentTextContext, issuerDisplayName, resolveDocumentText, type DocumentTextContext } from '../../shared/documentTexts';
 import { DEFAULT_LOCAL_COMPANY } from '../types/companyProfile';
-import { ELECTSUN_BRAND_COMPANY, isUnconfiguredFactoryCompany } from '../features/brand/electsunBrand';
+import { ELECTSUN_BRAND_COMPANY, followingFactoryPlaceholder, isFactoryDocumentCopy, isFactoryNamedCompany, isUnconfiguredFactoryCompany } from '../features/brand/electsunBrand';
 import type { CompanyProfile, FinancialSummaryResult, ProjectSimulation } from '../types';
 import type { EnergyCalculationMode } from '../../shared/applicationFeatures';
 import { calculateProjectFinancialSummary } from '../engine/financeEngine';
@@ -15,15 +15,18 @@ import { resolveAssumptions } from '../../shared/assumptions';
 type SummaryFields = Pick<FinancialSummaryResult, 'annualConsumptionKWh' | 'annualProductionKWh' | 'systemCapacityKWp' | 'energyCoveragePct'>;
 
 /**
- * Membrete emisor de una propuesta guardada. Si el suyo no está en este equipo, o es el local de fábrica sin configurar
- * (las propuestas creadas antes de iniciar sesión), vale el compartido de la organización tal como está guardado; sin
- * él, el local de fábrica sin configurar da paso a la marca de fábrica de Electsun (sin sesión, igual que en línea).
+ * Membrete emisor de una propuesta guardada. Si el suyo no está en este equipo, o es el local de fábrica con un nombre
+ * sembrado (regla histórica), vale el compartido de la organización tal como está guardado. Solo si el local de fábrica
+ * está sin configurar con evidencia (`isUnconfiguredFactoryCompany`) y la propuesta guardó su copia sin marca, el emisor lleva la marca de su nombre de marcador
+ * y, sin organización, es la marca de fábrica de Electsun (sin sesión, igual que en línea).
  */
-export function documentCompany(companies: readonly CompanyProfile[], project: Pick<ProjectSimulation, 'companyProfileId'>): CompanyProfile | undefined {
+export function documentCompany(companies: readonly CompanyProfile[], project: Pick<ProjectSimulation, 'companyProfileId' | 'customization'>): CompanyProfile | undefined {
   const own = companies.find((company) => company.id === project.companyProfileId);
-  const unconfigured = isUnconfiguredFactoryCompany(own);
-  if (own && !unconfigured) return own;
-  return companies.find((company) => company.organizationId) ?? (unconfigured ? ELECTSUN_BRAND_COMPANY : undefined);
+  if (own && !isFactoryNamedCompany(own)) return own;
+  const organization = companies.find((company) => company.organizationId);
+  // Evidencia doble: el membrete está sin configurar y la propuesta guardó su copia sin marca (o ninguna).
+  if (!isUnconfiguredFactoryCompany(own) || !isFactoryDocumentCopy(project.customization)) return organization ?? own;
+  return followingFactoryPlaceholder(organization ?? ELECTSUN_BRAND_COMPANY);
 }
 
 /** Contexto de los textos dinámicos a partir del proyecto y su resumen financiero. */
@@ -55,9 +58,10 @@ export function buildDocumentTextContext(
   const invertersSummaryText = `${inverterCount} ${inverterModel}`;
   const batteriesSummaryText = `${batteryCount} ${batteryModel}`;
   const company = options.company;
-  // Propuesta del membrete local de fábrica, emitida ahora con otro (el de la organización o la marca): el nombre de
-  // marcador que copió al crearse («Mi empresa») no es una personalización y sigue al emisor, sin reescribirse.
-  const placeholderName = project.companyProfileId === DEFAULT_LOCAL_COMPANY.id && company && company.id !== DEFAULT_LOCAL_COMPANY.id ? DEFAULT_LOCAL_COMPANY.name : undefined;
+  // Propuesta del membrete local de fábrica sin configurar (evidencia: el membrete lo está y la propuesta guardó su copia
+  // sin marca): el nombre de marcador («Mi empresa») no es una personalización y sigue al emisor, sin reescribirse.
+  const placeholderName = company?.factoryPlaceholderName && project.companyProfileId === DEFAULT_LOCAL_COMPANY.id && isFactoryDocumentCopy(project.customization)
+    ? company.factoryPlaceholderName : undefined; // `documentCompany` ya exige esta evidencia; se repite por si el emisor llega de otro lado
 
   const ctx = createDocumentTextContext({
     clientName,
