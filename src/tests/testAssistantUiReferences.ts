@@ -164,9 +164,18 @@ assert.ok(quoted(anchorForPath('specs.autoSupplierPricing')!.note ?? '').include
 const RETIRED: readonly [RegExp, string][] = [
   [/«Equipamiento»|«Costos y margen»|dock \((?:Costos|Equipamiento)\)|sección (?:de )?(?:Costos|Equipamiento)\b/i, 'secciones del dock con su nombre anterior'],
   [/«Sincronizar»|bot[oó]n (?:de )?sincronizar|pulsa(?:r)? sincronizar/i, 'el botón «Sincronizar» de Cotizaciones'],
-  [/Factura mensual estimada|Total de venta|Venta ?\/ ?kWp/i, 'vistas previas del dock (hoy resúmenes del visor)'],
   [/(?:franjas?|tiras?|vistas? previas?) (?:de cifras |de estad[ií]sticas )?del dock/i, 'las franjas de cifras del dock'],
 ];
+// Las cifras siguen existiendo, pero en el visor: lo retirado es buscarlas en el dock (la misma frase nombra las dos cosas).
+const DOCK_PREVIEW = /Factura mensual estimada|Total de venta|Venta ?\/ ?kWp|franjas de cifras|«—»/i;
+const retiredIn = (text: string): string | undefined => {
+  const found = RETIRED.find(([pattern]) => pattern.test(text));
+  if (found) return found[1];
+  return text.split(/[.;\n]/).some((sentence) => /\bdock\b/i.test(sentence) && DOCK_PREVIEW.test(sentence)) ? 'cifras que el dock ya no muestra (están en los resúmenes del visor)' : undefined;
+};
+assert.equal(retiredIn('hazlo en el dock (Costos).'), 'secciones del dock con su nombre anterior', 'la comprobación reconoce el aviso anterior a la 2.18.0');
+assert.match(retiredIn('Mira el «Total de venta» en el dock.') ?? '', /dock ya no muestra/);
+assert.equal(retiredIn('El «Total de venta» está al pie de Cotización y equipos. El margen se cambia en el dock.'), undefined, 'nombrar la cifra del visor no es un error');
 const navigationState = { activeProjectId: null, isProposalVisible: () => false, isQuotationVisible: () => false, features: { quotations: false, clientsDirectory: false } };
 const navigationMessages = [...ASSISTANT_APP_VIEWS, 'no-existe'].flatMap((view) => {
   const resolved = resolveNavigation({ view, settingsTab: 'no-existe' }, { ...navigationState, features: { quotations: view !== 'quotations-hub', clientsDirectory: view !== 'clients-hub' } });
@@ -180,15 +189,14 @@ const modelFacing: readonly [string, string][] = [
   ['mensajes de navegación', [...navigationMessages, ...Object.values(VIEW_LABELS)].join('\n')],
   ['aviso del régimen oculto', HIDDEN_REGIME_MESSAGE],
 ];
-for (const [where, text] of modelFacing) for (const [pattern, what] of RETIRED) assert.doesNotMatch(text, pattern, `${where}: nombra ${what}`);
+for (const [where, text] of modelFacing) assert.equal(retiredIn(text), undefined, `${where}: nombra algo que la interfaz ya no tiene`);
 
 // ── 4. El guion de QA del asistente no busca en el dock lo que está en el visor ─────────────────────────────────────────
 const guide = readFileSync('docs/QA_ASISTENTE.md', 'utf8');
 guide.split('\n').forEach((line, index) => {
-  if (!/\bdock\b/.test(line)) return;
-  for (const [pattern, what] of RETIRED) assert.doesNotMatch(line, pattern, `docs/QA_ASISTENTE.md:${index + 1} nombra ${what}`);
-  assert.doesNotMatch(line, /en el dock,? «—»|franjas de cifras/, `docs/QA_ASISTENTE.md:${index + 1}: el dock ya no muestra cifras calculadas (están en los resúmenes del visor)`);
-  for (const name of quoted(line)) if (/^(?:Equipos|Margen|Costos|Equipamiento)\b/.test(name)) assert.ok(titles.has(name), `docs/QA_ASISTENTE.md:${index + 1}: «${name}» no es una sección del dock`);
+  assert.equal(retiredIn(line), undefined, `docs/QA_ASISTENTE.md:${index + 1} nombra algo que la interfaz ya no tiene`);
+  // Una sección del dock citada por su nombre es una de las de hoy.
+  if (/\bdock\b/.test(line)) for (const name of quoted(line)) if (/^(?:Equipos|Margen|Costos|Equipamiento)\b/.test(name)) assert.ok(titles.has(name), `docs/QA_ASISTENTE.md:${index + 1}: «${name}» no es una sección del dock`);
 });
 
 console.log(`PASS: referencias del asistente a la interfaz: ${checked} anclas en su sección, mensajes con los títulos actuales del dock (${[...titles].join(' · ')}) y sin controles retirados.`);
