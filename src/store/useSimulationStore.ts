@@ -24,6 +24,7 @@ import { createFeatureSettingsSlice } from './slices/featureSettingsSlice';
 import { createOrganizationAiKeySlice } from './slices/organizationAiKeySlice';
 import { createNotificationSlice } from './slices/notificationSlice';
 import { createEquipmentPriceSlice } from './slices/equipmentPriceSlice';
+import { qaFixturesAllowedInBuild } from '../platform/runtime';
 
 // Re-export helper types and generators for backward compatibility
 export type { SimulationStore, SimulationState, NewProjectPayload };
@@ -97,7 +98,8 @@ export const useSimulationStore = create<SimulationStore>()(
     }),
 
     {
-      name: typeof window !== 'undefined' && window.location?.pathname.startsWith('/scripts/qa/fixtures/') ? 'solarsim-qa-fixture-storage' : 'solarsim-pro-storage',
+      // Las páginas de QA (solo en el servidor de desarrollo) guardan aparte; en producción esa ruta es la app normal.
+      name: typeof window !== 'undefined' && qaFixturesAllowedInBuild() && window.location?.pathname.startsWith('/scripts/qa/fixtures/') ? 'solarsim-qa-fixture-storage' : 'solarsim-pro-storage',
       storage: persistStorage,
       onRehydrateStorage: () => (state) => hydrateSimulationStore(state),
 

@@ -7,14 +7,15 @@
 import assert from 'node:assert/strict';
 import { useSimulationStore as store } from '../store/useSimulationStore';
 import {
-  CRITICAL_BOOTSTRAP_STEPS, DEFERRED_BOOTSTRAP_STEPS, OFFLINE_FIRST_RUN_TEXT, STORAGE_FULL_TEXT,
+  CRITICAL_BOOTSTRAP_STEPS, DEFERRED_BOOTSTRAP_STEPS, LOCK_LOST_TEXT, OFFLINE_FIRST_RUN_TEXT, STORAGE_FULL_TEXT,
   bootstrapForSignIn, migrateAccessBootstrap, runAccessBootstrap, runDeferredBootstrap,
   type BootstrapDeps, type BootstrapEvent, type CriticalBootstrapStep,
 } from '../features/session/accessBootstrap';
 import { shouldShowAccessGate } from '../features/session/accessGate';
 import { registerPersistFlush } from '../store/persistence/persistFlush';
 import { flushSimulationStorePersistence } from '../store/useSimulationStore';
-import { SyncService } from '../services/syncService';
+import { REQUEST_CANCELLED_TEXT, SyncService, fetchWithIdleTimeout } from '../services/syncService';
+import { acquireWebWriterLock, getWriterLockStatus, type LockManagerLike } from '../platform/webStorageGuard';
 import { resetClientOutdated } from '../services/clientVersionGate';
 import { featureScope, DEFAULT_FEATURE_SETTINGS } from '../../shared/applicationFeatures';
 import { BENCHMARK_PROJECT } from '../engine/referenceCase';
@@ -28,7 +29,7 @@ function harness(overrides: Partial<BootstrapDeps> = {}, fail: Partial<Record<Cr
     h.calls.push(step);
     if (step === 'projects') { progress(0, 2); progress(1, 2); progress(2, 2); }
     return fail[step] ? { ok: false as const, error: fail[step]! } : { ok: true as const };
-  }])) as BootstrapDeps['steps'];
+  }])) as unknown as BootstrapDeps['steps'];
   h.deps = {
     steps, completed: [], isOnline: () => true, outdatedMessage: () => null, isCurrent: () => true,
     markStep: (step) => { h.marked.push(step); },
@@ -50,7 +51,8 @@ function harness(overrides: Partial<BootstrapDeps> = {}, fail: Partial<Record<Cr
   assert.equal(h.completed, 1);
   assert.deepEqual(h.events.filter((e) => e.type === 'progress').map((e) => e.type === 'progress' && `${e.done}/${e.total}`), ['0/2', '1/2', '2/2']);
   assert.deepEqual(CRITICAL_BOOTSTRAP_STEPS, ['account', 'policy', 'company', 'projects', 'catalog', 'tariffs']);
-  assert.deepEqual(DEFERRED_BOOTSTRAP_STEPS, ['clients', 'quotations', 'quotationLibrary', 'priceObservations', 'aiKey']);
+  // Diferidos: solo lo que el latido de App no cubre (clientes, cotizaciones y biblioteca los sincroniza App al montarse).
+  assert.deepEqual(DEFERRED_BOOTSTRAP_STEPS, ['priceObservations', 'aiKey']);
 }
 {
   // Un fallo detiene el arranque en ese paso; reintentar reanuda desde él sin repetir lo ya descargado.
@@ -104,23 +106,64 @@ function harness(overrides: Partial<BootstrapDeps> = {}, fail: Partial<Record<Cr
   assert.ok(!stale.events.some((e) => e.type === 'failed'));
 }
 {
+  // Cerrojo de pestaña (web): sin él no empieza nada; perdido durante un paso, lo traído no se anota y nada posterior
+  // corre; un guardado rechazado por el cerrojo es «otra pestaña tiene el control», no «sin espacio».
+  const blocked = harness({ canWrite: () => false });
+  assert.deepEqual(await runAccessBootstrap(blocked.deps), { status: 'failed', step: 'account', reason: 'lock_lost', message: LOCK_LOST_TEXT });
+  assert.deepEqual(blocked.calls, []);
+  let owner = true;
+  const stolen = harness({ canWrite: () => owner });
+  stolen.deps.steps.projects = async () => { stolen.calls.push('projects'); owner = false; return { ok: true }; };
+  assert.deepEqual(await runAccessBootstrap(stolen.deps), { status: 'failed', step: 'projects', reason: 'lock_lost', message: LOCK_LOST_TEXT });
+  assert.deepEqual(stolen.calls, ['account', 'policy', 'company', 'projects'], 'ni catálogo ni tarifas');
+  assert.deepEqual(stolen.marked, ['account', 'policy', 'company'], 'lo de la pestaña sin control no se anota');
+  assert.equal(stolen.persisted, 0);
+  let writer = true;
+  const atSave = harness({ canWrite: () => writer, persist: () => { writer = false; return false; } });
+  assert.deepEqual(await runAccessBootstrap(atSave.deps), { status: 'failed', step: 'save', reason: 'lock_lost', message: LOCK_LOST_TEXT });
+  // Avance por bytes (antes del recuento de propuestas) llega como evento propio.
+  const withBytes = harness();
+  withBytes.deps.steps.projects = async ({ bytes }) => { bytes(0, null); bytes(1_500_000, null); return { ok: true }; };
+  await runAccessBootstrap(withBytes.deps);
+  assert.deepEqual(withBytes.events.filter((e) => e.type === 'bytes').map((e) => e.type === 'bytes' && e.received), [0, 1_500_000]);
+}
+{
+  // Transporte por inactividad: informa los bytes recibidos (con `Content-Length` sin comprimir, o sin total) y se
+  // cancela con la señal de quien lo pidió.
+  const body = new Uint8Array(3000);
+  const reported: Array<[number, number | null]> = [];
+  await fetchWithIdleTimeout(async () => new Response(body, { headers: { 'Content-Length': '3000' } }), 'Prueba', { onBytes: (r, t) => reported.push([r, t]) });
+  assert.deepEqual(reported[0], [0, 3000]);
+  assert.deepEqual(reported[reported.length - 1], [3000, 3000]);
+  const unknown: Array<[number, number | null]> = [];
+  await fetchWithIdleTimeout(async () => new Response(body, { headers: { 'Content-Length': '3000', 'Content-Encoding': 'gzip' } }), 'Prueba', { onBytes: (r, t) => unknown.push([r, t]) });
+  assert.equal(unknown[unknown.length - 1][1], null, 'comprimido: el total no es fiable');
+  const controller = new AbortController();
+  controller.abort();
+  await assert.rejects(fetchWithIdleTimeout(async () => new Response('x'), 'Prueba', { signal: controller.signal }), new RegExp(REQUEST_CANCELLED_TEXT));
+}
+{
+  // Marcador por espacio: uno de otra organización o servidor no vale para el activo.
+  const other = { scope: 'srv|org-a', status: 'done' as const, completedAt: 'hoy', completedSteps: [...CRITICAL_BOOTSTRAP_STEPS] };
+  assert.deepEqual(migrateAccessBootstrap(other, true, 'srv|org-b'), { scope: 'srv|org-b', status: 'pending', completedAt: null, completedSteps: [] }, 'la hidratación no conserva uno discordante');
+  assert.deepEqual(migrateAccessBootstrap(other, false, 'local'), other, 'sin usuario se conserva para volver a ese espacio');
+  assert.equal(shouldShowAccessGate({ serverUrl: 'srv', currentUser: { organizationId: 'org-b' } as never }, other, { qaFixture: false }), true, 'marcador de otra organización');
+}
+{
   // Diferidos: independientes, con reintento y espera creciente; un fallo no bloquea a los demás.
   const waits: number[] = [];
-  let quotationTries = 0;
+  let priceTries = 0;
   const outcome = await runDeferredBootstrap({
     isCurrent: () => true,
     wait: async (ms) => { waits.push(ms); },
     backoffMs: [5, 20],
     steps: {
-      clients: async () => ({ ok: true }),
-      quotations: async () => ({ ok: ++quotationTries >= 2 }),
-      quotationLibrary: async () => { throw new Error('caída'); },
-      priceObservations: async () => ({ ok: true }),
-      aiKey: async () => ({ ok: true }),
+      priceObservations: async () => ({ ok: ++priceTries >= 2 }),
+      aiKey: async () => { throw new Error('caída'); },
     },
   });
-  assert.deepEqual(outcome, { clients: true, quotations: true, quotationLibrary: false, priceObservations: true, aiKey: true });
-  assert.deepEqual(waits, [5, 5, 20], 'cotizaciones: 1 espera; biblioteca: 2 esperas y se rinde');
+  assert.deepEqual(outcome, { priceObservations: true, aiKey: false });
+  assert.deepEqual(waits, [5, 5, 20], 'precios: 1 espera; clave de IA: 2 esperas y se rinde');
   assert.equal(await runDeferredBootstrap({ isCurrent: () => false, wait: async () => undefined, steps: {} as never }), 'stale');
 }
 {
@@ -128,7 +171,7 @@ function harness(overrides: Partial<BootstrapDeps> = {}, fail: Partial<Record<Cr
   // espacio no repite la descarga.
   assert.equal(migrateAccessBootstrap(undefined, true, 's')?.status, 'done');
   assert.equal(migrateAccessBootstrap(undefined, false, 's'), null);
-  assert.deepEqual(migrateAccessBootstrap({ scope: 'x', status: 'pending', completedAt: null, completedSteps: ['policy', 'account', 'otro'] }, true, 's'), { scope: 'x', status: 'pending', completedAt: null, completedSteps: ['account', 'policy'] });
+  assert.deepEqual(migrateAccessBootstrap({ scope: 's', status: 'pending', completedAt: null, completedSteps: ['policy', 'account', 'otro'] }, true, 's'), { scope: 's', status: 'pending', completedAt: null, completedSteps: ['account', 'policy'] });
   const done = { scope: 's', status: 'done' as const, completedAt: 'hoy', completedSteps: [...CRITICAL_BOOTSTRAP_STEPS] };
   assert.equal(bootstrapForSignIn(done, 's'), done);
   assert.deepEqual(bootstrapForSignIn(done, 'otro'), { scope: 'otro', status: 'pending', completedAt: null, completedSteps: [] });
@@ -146,14 +189,18 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const seen: string[] = [];
+const requests: Array<{ method: string; path: string; signal?: AbortSignal | null }> = [];
+const switched = { ...accounts.ana, organizationId: 'org-cambio' };
 const delays = new Map<string, number>();
 const failures = new Map<string, () => Response>();
 let pullGate: Promise<void> | null = null;
+let equipmentGate: Promise<void> | null = null;
 const tokenAccount = (init?: RequestInit) => Object.values(accounts).find((a) => new Headers(init?.headers).get('Authorization') === `Bearer token-${a.id}`);
 globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = new URL(String(input));
   const path = url.pathname;
   seen.push(path);
+  requests.push({ method: init?.method ?? 'GET', path, signal: init?.signal });
   if (delays.has(path)) await sleep(delays.get(path)!);
   const failure = failures.get(path);
   if (failure) return failure();
@@ -162,7 +209,8 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const account = Object.values(accounts).find((a) => a.email === body.email);
     return account ? json({ success: true, token: `token-${account.id}`, user: account }) : json({ success: false, error: 'Credenciales inválidas' }, 401);
   }
-  const account = tokenAccount(init);
+  if (path === '/api/auth/switch-organization') return json({ success: true, token: 'token-switch', user: switched });
+  const account = new Headers(init?.headers).get('Authorization') === 'Bearer token-switch' ? switched : tokenAccount(init);
   if (!account) return json({ success: false, error: 'No autorizado' }, 401);
   if (path === '/api/auth/me') return json({ success: true, user: account });
   if (path === '/api/organization/features') return json({ organizationId: account.organizationId, version: 2, settings: DEFAULT_FEATURE_SETTINGS });
@@ -172,7 +220,10 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const projects = [remoteProject(`${account.organizationId}-p1`, account.organizationId), remoteProject(`${account.organizationId}-p2`, account.organizationId)];
     return json({ success: true, projects, deletedIds: [], serverTimestamp: '2026-12-11T10:00:00.000Z', count: projects.length });
   }
-  if (path === '/api/equipment') return json({ success: true, items: [], deletedIds: [] });
+  if (path === '/api/equipment' && (init?.method ?? 'GET') === 'GET') {
+    if (equipmentGate) await equipmentGate;
+    return json({ success: true, items: [], deletedIds: [] });
+  }
   if (path === '/api/tariffs') return json({ success: true, matrix: null });
   return json({ success: true, clients: [], quotations: [], templates: [], signatures: [], deletedIds: [], folders: [], prices: {}, observations: [], serverTimestamp: '2026-12-11T10:00:00.000Z' });
 }) as typeof fetch;
@@ -192,6 +243,7 @@ const reset = () => {
     accessBootstrap: null, accessBootstrapRun: null,
   });
   seen.length = 0;
+  requests.length = 0;
   delays.clear();
   failures.clear();
   flushResult = true;
@@ -231,9 +283,10 @@ try {
   assert.equal(shouldShowAccessGate(state.syncSettings, state.accessBootstrap, { qaFixture: false }), false);
   const saved = JSON.parse(localStorage.getItem('solarsim-pro-storage') ?? '{}');
   assert.equal(saved.state?.accessBootstrap?.status, 'done', 'el marcador completo llegó al disco');
-  // Los diferidos corren en segundo plano después del desbloqueo.
+  // Los diferidos corren en segundo plano después del desbloqueo, sin repetir lo que sincroniza App al montarse.
   await sleep(30);
-  assert.ok(saw('/api/clients') && saw('/api/quotations'), 'diferidos: clientes y cotizaciones');
+  assert.ok(!saw('/api/clients') && !saw('/api/quotations'), 'clientes y cotizaciones quedan para el latido de App');
+  assert.ok(store.getState().organizationAiKeys, 'diferido: estado de la clave de IA');
 
   // Cerrar sesión vuelve a la puerta sin perder el espacio de la organización; volver a entrar no repite la descarga.
   store.getState().logoutUser();
@@ -338,6 +391,107 @@ try {
   assert.equal(state.accessBootstrapRun, null);
   assert.deepEqual(await store.getState().runAccessBootstrap(), { status: 'done' });
   assert.deepEqual(store.getState().projects.map((p) => p.id).sort(), ['org-otra-p1', 'org-otra-p2']);
+
+  // ── Cerrojo de pestaña (web): otra pestaña lo roba mientras esta descarga propuestas. Esta corta lo que tenía en
+  // vuelo, no pide catálogo ni tarifas, no aplica lo que llegue y lo dice como «otra pestaña», no como «sin espacio».
+  let stealLock!: () => void;
+  const locks: LockManagerLike = { request: (_name, _options, callback) => new Promise((_resolve, reject) => { stealLock = () => reject(new Error('AbortError')); void callback({}); }) };
+  const takeLock = async () => { assert.equal(await acquireWebWriterLock({ locks }), 'owner'); };
+  const dropLockFake = async () => { await acquireWebWriterLock({ locks: null }); };
+  try {
+    reset();
+    await takeLock();
+    await signIn('ana');
+    let releasePull!: () => void;
+    pullGate = new Promise<void>((resolve) => { releasePull = resolve; });
+    const run = store.getState().runAccessBootstrap();
+    for (let i = 0; i < 50 && !saw('/api/sync/pull'); i++) await sleep(2);
+    const pullRequest = requests.find((r) => r.path === '/api/sync/pull');
+    stealLock();
+    await sleep(0);
+    assert.equal(getWriterLockStatus(), 'lost');
+    assert.equal(pullRequest?.signal?.aborted, true, 'la descarga en vuelo se cancela');
+    releasePull();
+    pullGate = null;
+    outcome = await run;
+    assert.deepEqual(outcome, { status: 'failed', step: 'projects', reason: 'lock_lost', message: LOCK_LOST_TEXT });
+    assert.ok(!saw('/api/equipment') && !saw('/api/tariffs'), 'nada posterior');
+    assert.equal(store.getState().accessBootstrapRun?.failure?.reason, 'lock_lost');
+    assert.ok(!store.getState().projects.some((p) => p.organizationId === 'org-bootstrap'), 'lo que llegó no se aplica');
+    assert.deepEqual(store.getState().accessBootstrap?.completedSteps, ['account', 'policy', 'company']);
+
+    // Durante el catálogo y con cambios pendientes: no se sube nada ni se piden tarifas.
+    await dropLockFake();
+    reset();
+    await takeLock();
+    await signIn('ana');
+    store.setState((s) => ({
+      accessBootstrap: { ...s.accessBootstrap!, completedSteps: ['account', 'policy', 'company', 'projects'] },
+      equipmentCatalog: [...s.equipmentCatalog, { ...s.equipmentCatalog[0], id: 'eq-pendiente', organizationId: 'org-bootstrap' }],
+      equipmentChanges: { 'eq-pendiente': { scope: scopeOf('org-bootstrap'), baseVersion: 0, revision: 'r1' } },
+    }));
+    let releaseEquipment!: () => void;
+    equipmentGate = new Promise<void>((resolve) => { releaseEquipment = resolve; });
+    const catalogRun = store.getState().runAccessBootstrap();
+    for (let i = 0; i < 50 && !saw('/api/equipment'); i++) await sleep(2);
+    stealLock();
+    await sleep(0);
+    releaseEquipment();
+    equipmentGate = null;
+    outcome = await catalogRun;
+    assert.equal(outcome.status === 'failed' && outcome.reason, 'lock_lost');
+    assert.deepEqual(requests.filter((r) => r.path.startsWith('/api/equipment') && r.method !== 'GET'), [], 'el catálogo no envía lo pendiente');
+    assert.ok(!saw('/api/tariffs'));
+  } finally {
+    pullGate = null;
+    equipmentGate = null;
+    await dropLockFake();
+  }
+
+  // «Cancelar y cerrar sesión» corta las peticiones en vuelo (no solo descarta lo que llegue).
+  reset();
+  await signIn('ana');
+  let releaseCancel!: () => void;
+  pullGate = new Promise<void>((resolve) => { releaseCancel = resolve; });
+  const cancelled = store.getState().runAccessBootstrap();
+  for (let i = 0; i < 50 && !saw('/api/sync/pull'); i++) await sleep(2);
+  store.getState().logoutUser();
+  assert.equal(requests.find((r) => r.path === '/api/sync/pull')?.signal?.aborted, true, 'la descarga se aborta');
+  releaseCancel();
+  pullGate = null;
+  assert.deepEqual(await cancelled, { status: 'stale' });
+
+  // Carrera en «Funciones»: otra consulta de funciones (p. ej. la validación tras hidratar) mientras el paso espera la
+  // suya no lo hace fallar: se reutiliza la petición vigente.
+  reset();
+  await signIn('ana');
+  delays.set('/api/organization/features', 30);
+  store.setState((s) => ({ accessBootstrap: { ...s.accessBootstrap!, completedSteps: ['account'] } }));
+  const racing = store.getState().runAccessBootstrap();
+  for (let i = 0; i < 50 && !saw('/api/organization/features'); i++) await sleep(2);
+  void store.getState().loadOrganizationFeaturePolicy();
+  assert.deepEqual(await racing, { status: 'done' });
+  assert.equal(seen.filter((p) => p === '/api/organization/features').length, 1, 'una sola consulta');
+  delays.clear();
+
+  // Cambiar de organización reinicia el marcador al espacio nuevo: la puerta vuelve y descarga ese espacio.
+  reset();
+  await signIn('ana');
+  assert.deepEqual(await store.getState().runAccessBootstrap(), { status: 'done' });
+  assert.equal(shouldShowAccessGate(store.getState().syncSettings, store.getState().accessBootstrap, { qaFixture: false }), false);
+  seen.length = 0;
+  assert.equal((await store.getState().switchOrganization('org-cambio')).success, true);
+  state = store.getState();
+  assert.deepEqual(state.accessBootstrap, { scope: scopeOf('org-cambio'), status: 'pending', completedAt: null, completedSteps: [] });
+  assert.equal(shouldShowAccessGate(state.syncSettings, state.accessBootstrap, { qaFixture: false }), true);
+  assert.deepEqual(criticalSeen(), [], 'sin descargas sueltas: las hace la puerta');
+  assert.deepEqual(await store.getState().runAccessBootstrap(), { status: 'done' });
+  assert.ok(store.getState().projects.some((p) => p.id === 'org-cambio-p1'));
+  // Cambiar de servidor suelta la sesión: puerta de inicio de sesión.
+  store.getState().setSyncSettings({ serverUrl: 'https://otro-servidor.example.invalid' });
+  state = store.getState();
+  assert.equal(state.syncSettings.currentUser, null);
+  assert.equal(shouldShowAccessGate(state.syncSettings, state.accessBootstrap, { qaFixture: false }), true);
 
   console.log('PASS: primera configuración por pasos: orden, reanudación, sin conexión, 426, cuota llena, inactividad y época de sesión.');
 } finally {

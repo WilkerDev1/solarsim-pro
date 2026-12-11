@@ -16,6 +16,8 @@ export interface FeatureSettingsSlice {
 
 export const createFeatureSettingsSlice: SimulationSlice<FeatureSettingsSlice> = (set, get) => {
   let requestSequence = 0;
+  /** Consulta (no guardado) en vuelo: otra consulta del mismo espacio y sesión la reutiliza en vez de descartarla. */
+  let inflightLoad: { key: string; promise: Promise<void> } | null = null;
   const request = async (settings?: ApplicationFeatureSettings, options: TransportOptions = {}) => {
     const { serverUrl, authToken, currentUser } = get().syncSettings;
     if (!currentUser || !authToken) return;
@@ -43,7 +45,16 @@ export const createFeatureSettingsSlice: SimulationSlice<FeatureSettingsSlice> =
     setLocalFeatureSettings: (settings) => {
       if (!get().syncSettings.currentUser) set({ localFeatureSettings: normalizeFeatureSettings(settings) });
     },
-    loadOrganizationFeaturePolicy: (options) => request(undefined, options),
+    // Dos consultas a la vez (p. ej. el paso «Funciones» de la puerta y la validación tras hidratar) comparten la
+    // petición: si la segunda reemplazara a la primera, el paso que espera la suya fallaría sin motivo.
+    loadOrganizationFeaturePolicy: (options) => {
+      const { serverUrl, currentUser, authToken } = get().syncSettings;
+      const key = `${get().sessionGeneration}|${currentUser ? featureScope(serverUrl, currentUser.organizationId) : ''}|${authToken ?? ''}`;
+      if (inflightLoad?.key === key && get().featurePolicyRequest?.status === 'loading') return inflightLoad.promise;
+      const promise = request(undefined, options).finally(() => { if (inflightLoad?.promise === promise) inflightLoad = null; });
+      inflightLoad = { key, promise };
+      return promise;
+    },
     saveOrganizationFeaturePolicy: (settings) => request(settings),
   };
 };

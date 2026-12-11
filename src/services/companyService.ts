@@ -51,7 +51,7 @@ async function request(
     // Primera configuración: el perfil trae los logos en base64 y se corta por inactividad, no a los 12 s.
     const response =
       options.transport === "idle"
-        ? await fetchWithIdleTimeout(call, "La descarga de la empresa")
+        ? await fetchWithIdleTimeout(call, "La descarga de la empresa", options)
         : await call();
     const data = await response.json().catch(() => null);
     if (!response.ok || !data?.success)

@@ -18,6 +18,8 @@ import {
   isWebRuntime,
   loadWebRuntimeConfig,
   pinnedApiOrigin,
+  desktopApiOrigin,
+  qaFixturesAllowedInBuild,
   resetRuntimeConfigForTests,
   resolveWebRuntimeConfig,
 } from '../platform/runtime';
@@ -140,7 +142,7 @@ try {
   assert.equal(strictTimeout.source, 'failed');
   assert.equal(isRuntimeConfigFailed(), true);
 
-  // ── Electron: nunca consulta /runtime-config.json ni fija nada, aunque un archivo exista.
+  // ── Electron: nunca consulta /runtime-config.json; el servidor queda fijado en producción (como la web con apiOrigin).
   setWindow({ location: { origin: 'file://' }, electronAPI: { checkForUpdates: async () => ({ success: true }) } });
   assert.equal(isElectron(), true);
   assert.equal(isWebRuntime(), false);
@@ -148,7 +150,19 @@ try {
   const electron = await loadWebRuntimeConfig({ fetchImpl: async () => { calls++; return json({ apiOrigin: 'same-origin', shareViewerOrigin: '' }); } });
   assert.equal(calls, 0);
   assert.equal(electron.kind, 'electron');
-  assert.equal(pinnedApiOrigin(), null);
+  assert.equal(pinnedApiOrigin(), PRODUCTION_API_ORIGIN, 'Electron fija producción: el usuario no puede cambiar el servidor');
+  assert.equal(getWebDefaultApiOrigin(), PRODUCTION_API_ORIGIN);
+  // Override solo de desarrollo/QA (variable de compilación); en una compilación de producción se ignora.
+  assert.equal(desktopApiOrigin({ DEV: true, MODE: 'development', VITE_SOLARSIM_DESKTOP_API_ORIGIN: 'http://localhost:8787/' }), 'http://localhost:8787');
+  assert.equal(desktopApiOrigin({ DEV: false, MODE: 'qa', VITE_SOLARSIM_DESKTOP_API_ORIGIN: 'https://qa.example.invalid' }), 'https://qa.example.invalid');
+  assert.equal(desktopApiOrigin({ DEV: false, MODE: 'production', VITE_SOLARSIM_DESKTOP_API_ORIGIN: 'https://otro.example.invalid' }), PRODUCTION_API_ORIGIN, 'npm run build ignora el override');
+  assert.equal(desktopApiOrigin({ DEV: true, VITE_SOLARSIM_DESKTOP_API_ORIGIN: 'http://10.0.0.5:3000' }), PRODUCTION_API_ORIGIN, 'http fuera de loopback no vale');
+  assert.equal(desktopApiOrigin(undefined), PRODUCTION_API_ORIGIN);
+  assert.equal(qaFixturesAllowedInBuild({ DEV: true, MODE: 'development' }), true);
+  assert.equal(qaFixturesAllowedInBuild({ DEV: false, MODE: 'qa' }), true);
+  assert.equal(qaFixturesAllowedInBuild({ DEV: false, MODE: 'production' }), false, 'npm run build');
+  assert.equal(qaFixturesAllowedInBuild({ DEV: false, MODE: 'web' }), false, 'npm run build:web');
+  assert.equal(qaFixturesAllowedInBuild(undefined), false);
   assert.equal(isSharePublishingAllowedInRuntime(), true);
   assert.equal(getRuntimeConfig().kind, 'electron');
 

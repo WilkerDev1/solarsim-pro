@@ -8,7 +8,11 @@
 
 export const CRITICAL_BOOTSTRAP_STEPS = ['account', 'policy', 'company', 'projects', 'catalog', 'tariffs'] as const;
 export type CriticalBootstrapStep = (typeof CRITICAL_BOOTSTRAP_STEPS)[number];
-export const DEFERRED_BOOTSTRAP_STEPS = ['clients', 'quotations', 'quotationLibrary', 'priceObservations', 'aiKey'] as const;
+/**
+ * Diferidos: solo lo que el latido de App no cubre. Clientes, cotizaciones y biblioteca los sincroniza
+ * `syncProjectsWithServer` en cuanto App se monta (al desbloquear), así que repetirlos aquí haría una segunda pasada.
+ */
+export const DEFERRED_BOOTSTRAP_STEPS = ['priceObservations', 'aiKey'] as const;
 export type DeferredBootstrapStep = (typeof DEFERRED_BOOTSTRAP_STEPS)[number];
 
 export const BOOTSTRAP_STEP_LABELS: Record<CriticalBootstrapStep | DeferredBootstrapStep, string> = {
@@ -18,14 +22,14 @@ export const BOOTSTRAP_STEP_LABELS: Record<CriticalBootstrapStep | DeferredBoots
   projects: 'Propuestas',
   catalog: 'Catálogo de equipos',
   tariffs: 'Tarifas',
-  clients: 'Clientes',
-  quotations: 'Cotizaciones',
-  quotationLibrary: 'Plantillas y firmas de cotización',
   priceObservations: 'Historial de precios',
   aiKey: 'Clave de IA de la organización',
 };
 
-/** Marcador persistido en `solarsim-pro-storage`. `scope` es el espacio (servidor|organización) al que pertenece. */
+/**
+ * Marcador persistido en `solarsim-pro-storage`. `scope` es el espacio (servidor|organización) al que pertenece: solo
+ * cuenta para la puerta si coincide con el espacio activo (`isBootstrapDoneFor`).
+ */
 export interface AccessBootstrap {
   scope: string;
   status: 'pending' | 'done';
@@ -34,10 +38,17 @@ export interface AccessBootstrap {
   completedSteps: CriticalBootstrapStep[];
 }
 
+/** El arranque vale solo para su espacio: completo y con el mismo `scope` que el espacio activo. */
+export function isBootstrapDoneFor(bootstrap: Pick<AccessBootstrap, 'status' | 'scope'> | null | undefined, scope: string): boolean {
+  return bootstrap?.status === 'done' && bootstrap.scope === scope;
+}
+
 export const OFFLINE_FIRST_RUN_TEXT = 'Sin conexión: la primera configuración necesita internet.';
 export const STORAGE_FULL_TEXT = 'No se pudo guardar en este equipo: el espacio reservado está lleno. Libera espacio y reintenta.';
+/** Otra pestaña tomó el cerrojo de escritura: esta deja de descargar y de guardar (no es falta de espacio). */
+export const LOCK_LOST_TEXT = 'SolarSim se abrió en otra pestaña y esa tiene el control. Esta dejó de descargar para no pisar sus datos.';
 
-export type BootstrapFailureReason = 'offline' | 'client_outdated' | 'storage_full' | 'error';
+export type BootstrapFailureReason = 'offline' | 'client_outdated' | 'storage_full' | 'lock_lost' | 'error';
 
 /** Resultado de un paso: `ok` o el motivo ya redactado (los fallos de red vienen de `networkErrorMessage`). */
 export type BootstrapStepResult = { ok: true; detail?: string } | { ok: false; error: string; reason?: BootstrapFailureReason };
@@ -45,12 +56,17 @@ export type BootstrapStepResult = { ok: true; detail?: string } | { ok: false; e
 export interface BootstrapStepContext {
   /** Avance de un paso largo, p. ej. «Propuestas 41 de 68». */
   progress(done: number, total: number): void;
+  /** Bytes recibidos de la respuesta (con `total` si llegó `Content-Length`), antes de poder contar propuestas. */
+  bytes(received: number, total: number | null): void;
+  /** `false` si esta pestaña perdió el cerrojo de escritura: el paso no debe escribir nada más. */
+  canWrite(): boolean;
 }
 
 export type BootstrapEvent =
   | { type: 'step'; step: CriticalBootstrapStep; status: 'running' }
   | { type: 'step'; step: CriticalBootstrapStep; status: 'done'; detail?: string }
   | { type: 'progress'; step: CriticalBootstrapStep; done: number; total: number }
+  | { type: 'bytes'; step: CriticalBootstrapStep; received: number; total: number | null }
   | { type: 'failed'; step: CriticalBootstrapStep | 'save'; reason: BootstrapFailureReason; message: string };
 
 export type BootstrapOutcome =
@@ -68,6 +84,11 @@ export interface BootstrapDeps {
   outdatedMessage(): string | null;
   /** Época de sesión: `false` si la sesión que empezó el arranque ya no es la actual. */
   isCurrent(): boolean;
+  /**
+   * Cerrojo de escritura (web): `false` si otra pestaña tomó el control. Se comprueba antes y después de cada paso y antes
+   * de guardar; al perderlo el arranque se detiene con `lock_lost`. Sin la función, siempre se puede escribir.
+   */
+  canWrite?(): boolean;
   /** Anota el paso como completado en el marcador (en memoria; viaja al disco con lo descargado). */
   markStep(step: CriticalBootstrapStep): void;
   /** Escribe ya lo pendiente en disco; `false` si no se pudo (cuota llena, pestaña sin cerrojo). */
@@ -86,6 +107,7 @@ export async function runAccessBootstrap(deps: BootstrapDeps): Promise<Bootstrap
     emit({ type: 'failed', step, reason, message });
     return { status: 'failed', step, reason, message };
   };
+  const canWrite = () => deps.canWrite?.() ?? true;
   const done = new Set(deps.completed);
   for (const step of CRITICAL_BOOTSTRAP_STEPS) {
     if (done.has(step)) {
@@ -93,6 +115,7 @@ export async function runAccessBootstrap(deps: BootstrapDeps): Promise<Bootstrap
       continue;
     }
     if (!deps.isCurrent()) return { status: 'stale' };
+    if (!canWrite()) return fail(step, 'lock_lost', LOCK_LOST_TEXT);
     const outdated = deps.outdatedMessage();
     if (outdated) return fail(step, 'client_outdated', outdated);
     if (!deps.isOnline()) return fail(step, 'offline', OFFLINE_FIRST_RUN_TEXT);
@@ -101,12 +124,16 @@ export async function runAccessBootstrap(deps: BootstrapDeps): Promise<Bootstrap
     try {
       result = await deps.steps[step]({
         progress: (count, total) => { if (deps.isCurrent()) emit({ type: 'progress', step, done: count, total }); },
+        bytes: (received, total) => { if (deps.isCurrent()) emit({ type: 'bytes', step, received, total }); },
+        canWrite,
       });
     } catch (error) {
       result = { ok: false, error: messageOf(error) };
     }
     // Una respuesta tardía de una sesión anterior nunca se anota ni se muestra.
     if (!deps.isCurrent()) return { status: 'stale' };
+    // Perdido el cerrojo durante el paso: lo que trajo no se anota y nada posterior corre.
+    if (!canWrite()) return fail(step, 'lock_lost', LOCK_LOST_TEXT);
     if (!result.ok) {
       const outdatedNow = deps.outdatedMessage();
       if (outdatedNow || result.reason === 'client_outdated') return fail(step, 'client_outdated', outdatedNow ?? result.error);
@@ -117,13 +144,16 @@ export async function runAccessBootstrap(deps: BootstrapDeps): Promise<Bootstrap
     emit({ type: 'step', step, status: 'done', ...(result.detail ? { detail: result.detail } : {}) });
   }
   if (!deps.isCurrent()) return { status: 'stale' };
-  // Lo descargado se guarda antes de dar el arranque por terminado: sin disco, la próxima vez se reanuda.
-  if (!deps.persist() || !deps.complete()) return fail('save', 'storage_full', STORAGE_FULL_TEXT);
+  if (!canWrite()) return fail('save', 'lock_lost', LOCK_LOST_TEXT);
+  // Lo descargado se guarda antes de dar el arranque por terminado: sin disco, la próxima vez se reanuda. Un guardado que
+  // rechaza el cerrojo (otra pestaña) no es falta de espacio.
+  if (!deps.persist() || !deps.complete()) return canWrite() ? fail('save', 'storage_full', STORAGE_FULL_TEXT) : fail('save', 'lock_lost', LOCK_LOST_TEXT);
   return { status: 'done' };
 }
 
 export interface DeferredDeps {
   steps: Record<DeferredBootstrapStep, () => Promise<{ ok: boolean; error?: string }>>;
+  /** Sesión vigente y, en web, con el cerrojo de escritura: si no, se detiene como `stale`. */
   isCurrent(): boolean;
   /** Espera entre reintentos (inyectable en pruebas). */
   wait(ms: number): Promise<void>;
@@ -162,11 +192,17 @@ export async function runDeferredBootstrap(deps: DeferredDeps): Promise<Record<D
   return outcome;
 }
 
-/** Marcador al hidratar. Sin el campo (datos de la 2.17.1 o anteriores) y con usuario recordado: arranque completo. */
+/**
+ * Marcador al hidratar. Sin el campo (datos de la 2.17.1 o anteriores) y con usuario recordado: arranque completo para
+ * SU espacio. Un marcador de otro espacio (otra organización o servidor) con usuario recordado no vale para este: se
+ * reinicia como pendiente del espacio activo. Sin usuario se conserva tal cual (al volver a entrar en ese espacio no se
+ * repite la descarga).
+ */
 export function migrateAccessBootstrap(stored: unknown, hasUser: boolean, scope: string): AccessBootstrap | null {
   if (stored && typeof stored === 'object') {
     const value = stored as Partial<AccessBootstrap>;
     if ((value.status === 'pending' || value.status === 'done') && typeof value.scope === 'string') {
+      if (hasUser && value.scope !== scope) return bootstrapForSignIn(null, scope);
       const completedSteps = Array.isArray(value.completedSteps)
         ? CRITICAL_BOOTSTRAP_STEPS.filter((step) => value.completedSteps!.includes(step))
         : [];
@@ -177,7 +213,10 @@ export function migrateAccessBootstrap(stored: unknown, hasUser: boolean, scope:
   return hasUser ? { scope, status: 'done', completedAt: null, completedSteps: [...CRITICAL_BOOTSTRAP_STEPS] } : null;
 }
 
-/** Marcador al iniciar sesión: el mismo espacio ya configurado no repite la descarga; uno a medias se reanuda. */
+/**
+ * Marcador al iniciar sesión o al cambiar de espacio (organización o servidor): el mismo espacio ya configurado no repite
+ * la descarga; uno a medias se reanuda; otro espacio empieza pendiente.
+ */
 export function bootstrapForSignIn(previous: AccessBootstrap | null, scope: string): AccessBootstrap {
   if (previous?.scope === scope) return previous;
   return { scope, status: 'pending', completedAt: null, completedSteps: [] };

@@ -3,7 +3,7 @@
  *
  * Cinco instalaciones reales: (a) con sesión válida, (b) sin sesión y con propuestas en el espacio local,
  * (c) sesión expirada (`currentUser` sin token), (d) con archivos de otra organización en `organizationWorkspaces`,
- * (e) con una URL de servidor propia. Se escriben en el almacenamiento tal como los dejó la 2.17.1 (sin `accessBootstrap`)
+ * (e) con una URL de servidor propia (Electron la fija en producción y archiva su espacio). Se escriben en el almacenamiento tal como los dejó la 2.17.1 (sin `accessBootstrap`)
  * y se hidratan con el `persist` real del store. Fija el espacio activo, lo archivado, la sesión y qué ve el usuario:
  * quien ya tenía sesión no vuelve a la puerta ni inicia sesión otra vez; quien no la tenía ve la puerta y sus propuestas
  * locales siguen en su espacio.
@@ -14,6 +14,12 @@ import { BENCHMARK_PROJECT } from '../engine/referenceCase';
 import { featureScope } from '../../shared/applicationFeatures';
 import { sessionStatus } from '../features/session/cloudAccess';
 import { shouldShowAccessGate } from '../features/session/accessGate';
+import { pinnedApiOrigin } from '../platform/runtime';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { readFileSync } from 'node:fs';
+import { LocalBackupLinkView } from '../features/session/components/AccessGate';
+import { localBackupFileName, localBackupPayload, localWorkspaceBackup } from '../features/session/localWorkspaceBackup';
 import type { ProjectSimulation, SyncSettings } from '../types';
 
 const STORAGE_KEY = 'solarsim-pro-storage';
@@ -81,6 +87,7 @@ try {
       workspaceScope: 'local',
       organizationWorkspaces: {},
       projects: [project('b-local-1'), project('b-local-2')],
+      clients: [{ id: 'b-client', name: 'Cliente sin cuenta', createdAt: stamp, updatedAt: stamp }],
       activeProjectId: 'b-local-1',
     });
     assert.equal(state.workspaceScope, 'local');
@@ -90,6 +97,33 @@ try {
     assert.equal(sessionStatus(state.syncSettings), 'signed_out');
     assert.equal(state.accessBootstrap, null, 'sin sesión no hay arranque que migrar');
     assert.equal(gateFor(state), true, 'sin sesión: puerta de acceso (Electron y web)');
+
+    // Salida mínima: la puerta ofrece exportar una copia .json (formato de respaldo existente) sin asignarlas ni borrarlas.
+    const backup = localWorkspaceBackup(state);
+    const notice = renderToStaticMarkup(React.createElement(LocalBackupLinkView, { count: backup.projects.length, onExport: () => undefined }));
+    assert.ok(notice.includes('Tienes 2 propuestas guardadas en este equipo sin cuenta'), 'aviso discreto en la puerta');
+    assert.ok(notice.includes('Exportar copia (.json)'));
+    assert.equal(renderToStaticMarkup(React.createElement(LocalBackupLinkView, { count: 0, onExport: () => undefined })), '', 'sin propuestas, nada');
+    assert.match(readFileSync('src/features/session/components/AccessGate.tsx', 'utf8'), /\{NO_ACCOUNT_TEXT\}<\/p>\s*<LocalBackupLink \/>/, 'en la tarjeta de inicio de sesión');
+    assert.deepEqual(backup.projects.map((p) => p.id), ['b-local-1', 'b-local-2']);
+    const payload = localBackupPayload(backup, '2026-12-11T00:00:00.000Z');
+    assert.equal(payload.type, 'projects_backup', 'mismo formato que «Exportar todo»');
+    assert.equal(payload.totalProjects, 2);
+    assert.deepEqual(payload.clients.map((c) => c.id), ['b-client']);
+    assert.match(localBackupFileName('2026-12-11T00:00:00.000Z'), /\.json$/);
+    // Con sesión siguen conservadas en el archivo `local` y se pueden exportar igual.
+    useSimulationStore.getState().setSyncSettings({ authToken: 'token-sintetico-b', currentUser: user() });
+    const signedIn = useSimulationStore.getState();
+    assert.notEqual(signedIn.workspaceScope, 'local');
+    assert.deepEqual(signedIn.organizationWorkspaces.local?.projects.map((p) => p.id), ['b-local-1', 'b-local-2'], 'archivadas, no asignadas');
+    assert.deepEqual(localWorkspaceBackup(signedIn).projects.map((p) => p.id), ['b-local-1', 'b-local-2']);
+    assert.ok(localWorkspaceBackup(signedIn).projects.every((p) => !p.organizationId));
+    // El archivo se importa con el importador de siempre.
+    useSimulationStore.getState().logoutUser();
+    useSimulationStore.setState({ projects: [], organizationWorkspaces: {} });
+    const imported = useSimulationStore.getState().importProjectsFromJSON(JSON.parse(JSON.stringify(payload)));
+    assert.equal(imported.success, true);
+    assert.equal(imported.count, 2);
   }
 
   // (c) Sesión expirada (usuario sin token): mismo espacio de la organización, ReauthDialog como hoy, sin puerta.
@@ -132,22 +166,32 @@ try {
     assert.equal(gateFor(state), false);
   }
 
-  // (e) Servidor propio: la URL se conserva (Electron no la fija) y la sesión también.
+  // (e) Servidor propio: Electron fija producción. La URL antigua no bloquea la puerta: su espacio se archiva sin perder
+  // nada, su sesión se suelta y la puerta pide entrar en producción (Ajustes la muestra en solo lectura).
   {
-    const scope = featureScope(OWN_SERVER, ORG);
-    const state = await hydrateFrom({
-      syncSettings: sync({ serverUrl: OWN_SERVER, authToken: 'token-sintetico-e', currentUser: user() }),
-      workspaceScope: scope,
-      organizationWorkspaces: {},
-      projects: [project('e-org', ORG, OWN_SERVER)],
-      activeProjectId: 'e-org',
-    });
-    assert.equal(state.syncSettings.serverUrl, OWN_SERVER);
-    assert.equal(state.syncSettings.authToken, 'token-sintetico-e');
-    assert.equal(state.workspaceScope, scope);
-    assert.deepEqual(state.projects.map((p) => p.id), ['e-org']);
-    assert.equal(state.accessBootstrap?.scope, scope);
-    assert.equal(gateFor(state), false);
+    const ownScope = featureScope(OWN_SERVER, ORG);
+    const g = globalThis as { window?: unknown };
+    g.window = { location: { origin: 'file://', pathname: '/index.html' }, electronAPI: { checkForUpdates: async () => ({ success: true }) } };
+    let state;
+    try {
+      assert.equal(pinnedApiOrigin(), PRODUCTION, 'Electron empaquetado: producción');
+      state = await hydrateFrom({
+        syncSettings: sync({ serverUrl: OWN_SERVER, authToken: 'token-sintetico-e', currentUser: user() }),
+        workspaceScope: ownScope,
+        organizationWorkspaces: {},
+        projects: [project('e-org', ORG, OWN_SERVER)],
+        activeProjectId: 'e-org',
+      });
+    } finally {
+      delete g.window;
+    }
+    assert.equal(state.syncSettings.serverUrl, PRODUCTION);
+    assert.equal(state.syncSettings.authToken, null);
+    assert.equal(state.syncSettings.currentUser, null);
+    assert.equal(state.workspaceScope, 'local');
+    assert.deepEqual(state.organizationWorkspaces[ownScope]?.projects.map((p) => p.id), ['e-org'], 'el espacio del servidor propio queda archivado');
+    assert.equal(state.accessBootstrap, null);
+    assert.equal(gateFor(state), true, 'la puerta pide entrar en producción');
   }
 
   // Lo migrado se guarda: el arranque completo queda en el mismo blob y una segunda hidratación no cambia nada.

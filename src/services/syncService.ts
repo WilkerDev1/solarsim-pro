@@ -178,15 +178,37 @@ const outdatedResponse = (minVersion: string | null) => Response.json({ success:
  */
 export interface TransportOptions {
   transport?: 'idle';
+  /** Cancela la solicitud en vuelo (p. ej. «Cancelar y cerrar sesión» o pérdida del cerrojo de pestaña). */
+  signal?: AbortSignal;
+  /**
+   * Primera configuración (web): `false` en cuanto esta pestaña pierde el cerrojo de escritura. Quien lo recibe deja de
+   * escribir y de enviar cambios (p. ej. el catálogo no sube lo pendiente desde una pestaña que ya no tiene el control).
+   */
+  stillWriter?: () => boolean;
 }
+
+/** Opciones propias de la lectura por inactividad. */
+export interface IdleReadOptions {
+  signal?: AbortSignal;
+  /** Bytes recibidos del cuerpo; `total` es `Content-Length` si llegó (sin comprimir) o `null`. */
+  onBytes?: (received: number, total: number | null) => void;
+}
+
+/** Solicitud cancelada por quien la pidió (no por inactividad ni por la red). */
+export const REQUEST_CANCELLED_TEXT = 'Descarga cancelada.';
 
 /**
  * Lee la respuesta completa con vigilancia de inactividad (`SyncService.pullTimeouts`); devuelve una `Response` ya
- * descargada. `start` recibe la señal que debe usar la solicitud.
+ * descargada. `start` recibe la señal que debe usar la solicitud. Con `signal`, abortarla corta también la lectura.
  */
-export async function fetchWithIdleTimeout(start: (signal: AbortSignal) => Promise<Response>, label: string): Promise<Response> {
+export async function fetchWithIdleTimeout(start: (signal: AbortSignal) => Promise<Response>, label: string, options: IdleReadOptions = {}): Promise<Response> {
   const { idleMs, maxMs } = SyncService.pullTimeouts;
   const controller = new AbortController();
+  const external = options.signal;
+  const cancelled = () => new Error(REQUEST_CANCELLED_TEXT);
+  if (external?.aborted) throw cancelled();
+  const onExternalAbort = () => controller.abort();
+  external?.addEventListener('abort', onExternalAbort, { once: true });
   let expired: 'idle' | 'max' | null = null;
   let idle: ReturnType<typeof setTimeout> | undefined;
   const touch = () => {
@@ -201,6 +223,7 @@ export async function fetchWithIdleTimeout(start: (signal: AbortSignal) => Promi
   touch();
   try {
     const res = await start(controller.signal);
+    if (external?.aborted) throw cancelled();
     // A deadline that fired while the headers arrived already aborted the signal (late listeners never run).
     if (expired || controller.signal.aborted) throw timeoutError();
     touch();
@@ -208,19 +231,28 @@ export async function fetchWithIdleTimeout(start: (signal: AbortSignal) => Promi
     const reader = res.body.getReader();
     // Some fetch implementations do not error the body on abort: cancelling ends the read, and `expired` reports it.
     controller.signal.addEventListener('abort', () => { reader.cancel().catch(() => undefined); }, { once: true });
+    const length = Number(res.headers.get('content-length'));
+    const total = Number.isFinite(length) && length > 0 && !res.headers.get('content-encoding') ? length : null;
     const chunks: Uint8Array[] = [];
+    let received = 0;
+    options.onBytes?.(0, total);
     for (;;) {
       const { done, value } = await reader.read();
+      if (external?.aborted) throw cancelled();
       if (expired) throw timeoutError();
       if (done) break;
       chunks.push(value);
+      received += value.byteLength;
+      options.onBytes?.(received, total);
       touch();
     }
     return new Response(new Blob(chunks as BlobPart[]), { status: res.status, statusText: res.statusText, headers: res.headers });
   } catch (error) {
+    if (external?.aborted) throw cancelled();
     if (expired) throw timeoutError();
     throw error;
   } finally {
+    external?.removeEventListener('abort', onExternalAbort);
     clearTimeout(idle);
     clearTimeout(cap);
   }
@@ -434,7 +466,7 @@ export class SyncService {
         headers: { Authorization: `Bearer ${token}` },
         ...(signal ? { signal } : {}),
       });
-      const res = options.transport === 'idle' ? await fetchWithIdleTimeout(call, 'La verificación de la cuenta') : await call();
+      const res = options.transport === 'idle' ? await fetchWithIdleTimeout(call, 'La verificación de la cuenta', options) : await call();
       this.checkRenewedToken(res, serverUrl, token);
       if (!res.ok) {
         const rejected = (res.status === 401 || res.status === 403) && res.headers.get('x-solarsim-session-status') !== 'unavailable';
@@ -644,18 +676,19 @@ export class SyncService {
   static pullTimeouts = { idleMs: 30_000, maxMs: 10 * 60_000 };
 
   /** Lee la respuesta completa con vigilancia de inactividad; devuelve una `Response` ya descargada. */
-  private static sendWithIdleTimeout(serverUrl: string, token: string, method: string, path: string, body: unknown, label: string, extraHeaders: Record<string, string> = {}): Promise<Response> {
-    return fetchWithIdleTimeout((signal) => this.send(serverUrl, token, method, path, body, signal, extraHeaders), label);
+  private static sendWithIdleTimeout(serverUrl: string, token: string, method: string, path: string, body: unknown, label: string, extraHeaders: Record<string, string> = {}, read: IdleReadOptions = {}): Promise<Response> {
+    return fetchWithIdleTimeout((signal) => this.send(serverUrl, token, method, path, body, signal, extraHeaders), label, read);
   }
 
   /**
    * Pull: Descargar proyectos cambiados en el servidor desde `lastSyncTimestamp` (el `serverTimestamp` de la
    * descarga anterior de la misma sesión). Sin cursor la descarga es completa. `deletedIds` siempre llega completo.
    */
-  static async pullProjects(serverUrl: string, token: string, lastSyncTimestamp?: string | null, options: { onProgress?: (done: number, total: number) => void } = {}): Promise<SyncPullResult> {
+  static async pullProjects(serverUrl: string, token: string, lastSyncTimestamp?: string | null, options: IdleReadOptions & { onProgress?: (done: number, total: number) => void } = {}): Promise<SyncPullResult> {
     try {
       const body = { lastSyncTimestamp: lastSyncTimestamp || '1970-01-01T00:00:00.000Z' };
-      const res = await this.sendWithIdleTimeout(serverUrl, token, 'POST', withAssetRefs('/api/sync/pull'), body, 'La descarga de proyectos');
+      // Primera configuración: avance por bytes mientras llega el cuerpo (la parte lenta) y cancelable.
+      const res = await this.sendWithIdleTimeout(serverUrl, token, 'POST', withAssetRefs('/api/sync/pull'), body, 'La descarga de proyectos', {}, { signal: options.signal, onBytes: options.onBytes });
       const { data, error } = await this.readSuccess(res, 'Error al descargar proyectos');
       if (error) return { success: false, error };
       if (!Array.isArray(data.projects)) throw new Error('Respuesta de proyectos inválida.');
@@ -665,6 +698,7 @@ export class SyncService {
         projects = [];
         options.onProgress(0, data.projects.length);
         for (const project of data.projects as ProjectSimulation[]) {
+          if (options.signal?.aborted) throw new Error(REQUEST_CANCELLED_TEXT);
           projects.push(await this.expandDocumentAssets(serverUrl, token, project));
           options.onProgress(projects.length, data.projects.length);
         }
@@ -773,7 +807,7 @@ export class SyncService {
   static async pullEquipment(serverUrl: string, token: string, options: TransportOptions = {}): Promise<{ success: boolean; items?: SolarEquipmentItem[]; deletedIds?: string[]; error?: string }> {
     try {
       const res = options.transport === 'idle'
-        ? await this.sendWithIdleTimeout(serverUrl, token, 'GET', '/api/equipment', undefined, 'La descarga del catálogo')
+        ? await this.sendWithIdleTimeout(serverUrl, token, 'GET', '/api/equipment', undefined, 'La descarga del catálogo', {}, options)
         : await this.send(serverUrl, token, 'GET', '/api/equipment');
       const { data, error } = await this.readSuccess(res, 'Error al descargar catálogo de equipos');
       return error ? { success: false, error } : { success: true, items: data.items || [], deletedIds: data.deletedIds || [] };
@@ -897,7 +931,7 @@ export class SyncService {
         },
         ...(signal ? { signal } : {}),
       });
-      const res = options.transport === 'idle' ? await fetchWithIdleTimeout(call, 'La descarga de tarifas') : await call();
+      const res = options.transport === 'idle' ? await fetchWithIdleTimeout(call, 'La descarga de tarifas', options) : await call();
 
       const parsed = await this.safeJsonParse(res, 'Error al descargar tarifas del servidor');
       if (!parsed.ok) {

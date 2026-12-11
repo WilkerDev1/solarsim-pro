@@ -4,6 +4,7 @@ import { SimulationSlice, EquipmentSlice } from '../types';
 import { DEFAULT_EQUIPMENT_CATALOG } from '../../data/defaultEquipmentCatalog';
 import { SolarEquipmentItem } from '../../types/equipment';
 import { SyncService } from '../../services/syncService';
+import { LOCK_LOST_TEXT } from '../../features/session/accessBootstrap';
 import { reuseArray, reuseIfEqual, reuseRecord } from '../sync/structuralSharing';
 import { offerObservations } from '../../../shared/equipmentPrices';
 
@@ -194,6 +195,8 @@ export const createEquipmentSlice: SimulationSlice<EquipmentSlice> = (baseSet, g
     const ensureSession = () => {
       const fresh = get().syncSettings;
       if (generation !== get().sessionGeneration || !fresh.authToken || fresh.currentUser?.id !== currentUser.id || fresh.currentUser.organizationId !== currentUser.organizationId || fresh.serverUrl !== serverUrl) throw new Error('La sesión cambió durante la sincronización del catálogo.');
+      // Primera configuración: una pestaña que perdió el cerrojo no escribe ni envía lo pendiente.
+      if (options.stillWriter && !options.stillWriter()) throw new Error(LOCK_LOST_TEXT);
     };
     const run = async () => {
       let deletionErrors = 0;
@@ -235,6 +238,7 @@ export const createEquipmentSlice: SimulationSlice<EquipmentSlice> = (baseSet, g
             deletedEquipmentIds: reuseArray(state.deletedEquipmentIds || [], [...deleted].filter((id) => !recoverable.has(id))),
           };
         });
+        ensureSession();
         if (canWrite) for (const captured of get().equipmentDeletionQueue.filter((item) => item.scope === scope)) {
           let deletion = captured;
           if (pulled.deletedIds?.includes(deletion.id)) { releaseDeletion(deletion.id); continue; }
@@ -258,6 +262,7 @@ export const createEquipmentSlice: SimulationSlice<EquipmentSlice> = (baseSet, g
         const capturedChanges = get().equipmentChanges;
         const sent = canWrite ? get().equipmentCatalog.filter((item) => capturedChanges[item.id]?.scope === scope && item.organizationId === currentUser.organizationId && !get().equipmentConflicts[item.id]) : [];
         if (sent.length) {
+          ensureSession();
           const pushed = await SyncService.pushEquipmentBatch(serverUrl, get().syncSettings.authToken!, sent);
           ensureSession();
           if (!pushed.success || !pushed.results) throw new Error(pushed.error || 'El servidor no confirmó los cambios del catálogo.');

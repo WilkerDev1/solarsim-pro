@@ -8,10 +8,12 @@ import { readFileSync } from 'node:fs';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { useSimulationStore } from '../store/useSimulationStore';
-import { accessGateStage, isQaFixtureContext, NO_ACCOUNT_TEXT, shouldShowAccessGate } from '../features/session/accessGate';
+import { accessGateStage, activeAccessScope, isQaFixtureContext, NO_ACCOUNT_TEXT, shouldShowAccessGate } from '../features/session/accessGate';
 import { AccessGate, BootstrapStepsView, canRunBootstrapInTab, stepLabel, stepStatusText, updateLinkText } from '../features/session/components/AccessGate';
-import { CRITICAL_BOOTSTRAP_STEPS, OFFLINE_FIRST_RUN_TEXT, type AccessBootstrap } from '../features/session/accessBootstrap';
-import { loadWebRuntimeConfig, resetRuntimeConfigForTests } from '../platform/runtime';
+import { CRITICAL_BOOTSTRAP_STEPS, LOCK_LOST_TEXT, OFFLINE_FIRST_RUN_TEXT, type AccessBootstrap } from '../features/session/accessBootstrap';
+import { loadWebRuntimeConfig, qaFixturesAllowedInBuild, resetRuntimeConfigForTests } from '../platform/runtime';
+import { featureScope } from '../../shared/applicationFeatures';
+import { validatesSessionAfterHydrate } from '../store/persistence/hydrateSimulationStore';
 import type { AccessBootstrapRun } from '../store/types';
 import type { ClientRecord } from '../types/client';
 import type { ProjectSimulation } from '../types';
@@ -22,26 +24,44 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 const g = globalThis as { window?: unknown };
 const initial = useSimulationStore.getState();
 const app = { qaFixture: false };
-const done: AccessBootstrap = { scope: 'x', status: 'done', completedAt: '2026-12-11T00:00:00.000Z', completedSteps: [...CRITICAL_BOOTSTRAP_STEPS] };
-const pending: AccessBootstrap = { scope: 'x', status: 'pending', completedAt: null, completedSteps: ['account'] };
+const userScope = featureScope(serverUrl, user.organizationId);
+const done: AccessBootstrap = { scope: userScope, status: 'done', completedAt: '2026-12-11T00:00:00.000Z', completedSteps: [...CRITICAL_BOOTSTRAP_STEPS] };
+const pending: AccessBootstrap = { scope: userScope, status: 'pending', completedAt: null, completedSteps: ['account'] };
 
 try {
   // ── Cuándo: los dos runtimes por igual. Instalación nueva = sin usuario o con el arranque sin completar.
-  assert.equal(shouldShowAccessGate({ currentUser: null }, null, app), true, 'sin sesión');
-  assert.equal(shouldShowAccessGate({ currentUser: null }, done, app), true, 'tras cerrar sesión');
-  assert.equal(shouldShowAccessGate({ currentUser: user }, pending, app), true, 'arranque a medias');
-  assert.equal(shouldShowAccessGate({ currentUser: user }, null, app), true, 'usuario sin marcador (no migrado): se configura');
-  assert.equal(shouldShowAccessGate({ currentUser: user }, done, app), false, 'con el arranque completo no aparece');
-  assert.equal(shouldShowAccessGate({ currentUser: null }, null, { qaFixture: true }), false, 'nunca en las páginas de QA');
+  assert.equal(shouldShowAccessGate({ serverUrl, currentUser: null }, null, app), true, 'sin sesión');
+  assert.equal(shouldShowAccessGate({ serverUrl, currentUser: null }, done, app), true, 'tras cerrar sesión');
+  assert.equal(shouldShowAccessGate({ serverUrl, currentUser: user }, pending, app), true, 'arranque a medias');
+  assert.equal(shouldShowAccessGate({ serverUrl, currentUser: user }, null, app), true, 'usuario sin marcador (no migrado): se configura');
+  assert.equal(shouldShowAccessGate({ serverUrl, currentUser: user }, done, app), false, 'con el arranque completo no aparece');
+  assert.equal(shouldShowAccessGate({ serverUrl, currentUser: null }, null, { qaFixture: true }), false, 'nunca en las páginas de QA');
   // Sesión expirada (usuario sin token) con el arranque completo: la app abre sin conexión con ReauthDialog.
-  assert.equal(shouldShowAccessGate({ currentUser: user }, done, app), false);
+  assert.equal(shouldShowAccessGate({ serverUrl, currentUser: user }, done, app), false);
+  // El marcador vale solo para su espacio (servidor + organización): uno de otra organización o servidor no abre la app.
+  assert.equal(shouldShowAccessGate({ serverUrl, currentUser: { ...user, organizationId: 'otra-org' } }, done, app), true, 'marcador de otra organización');
+  assert.equal(shouldShowAccessGate({ serverUrl: 'https://otro.example.invalid', currentUser: user }, done, app), true, 'marcador de otro servidor');
+  assert.equal(activeAccessScope({ serverUrl, currentUser: null }), 'local');
   assert.equal(accessGateStage({ currentUser: null, authToken: null }), 'sign_in');
   assert.equal(accessGateStage({ currentUser: user, authToken: null }), 'sign_in', 'expirada a medias: vuelve a iniciar sesión');
   assert.equal(accessGateStage({ currentUser: user, authToken: 't' }), 'bootstrap');
-  assert.equal(isQaFixtureContext({ location: { pathname: '/scripts/qa/fixtures/runtimeFlow.html' } }), true);
-  assert.equal(isQaFixtureContext({ location: { pathname: '/' }, __SOLARSIM_QA_FIXTURE__: true }), true);
-  assert.equal(isQaFixtureContext({ location: { pathname: '/' } }), false);
-  assert.equal(isQaFixtureContext(undefined), false);
+  // Páginas de QA: solo en compilaciones de desarrollo/QA. En `build:web` de producción esa ruta recibe el SPA por el
+  // fallback del servidor y en Electron empaquetado no hay fixtures: ahí la ruta nunca desactiva la puerta.
+  const devBuild = qaFixturesAllowedInBuild({ DEV: true, MODE: 'development' });
+  assert.equal(isQaFixtureContext({ location: { pathname: '/scripts/qa/fixtures/runtimeFlow.html' } }, devBuild), true);
+  assert.equal(isQaFixtureContext({ location: { pathname: '/' }, __SOLARSIM_QA_FIXTURE__: true }, devBuild), true);
+  assert.equal(isQaFixtureContext({ location: { pathname: '/' } }, devBuild), false);
+  assert.equal(isQaFixtureContext(undefined, devBuild), false);
+  for (const env of [{ DEV: false, MODE: 'web' }, { DEV: false, MODE: 'production' }, undefined]) {
+    const allowed = qaFixturesAllowedInBuild(env);
+    assert.equal(isQaFixtureContext({ location: { pathname: '/scripts/qa/fixtures/runtimeFlow.html' } }, allowed), false, `producción (${env?.MODE ?? 'sin Vite'})`);
+    assert.equal(isQaFixtureContext({ location: { pathname: '/' }, __SOLARSIM_QA_FIXTURE__: true }, allowed), false);
+  }
+  assert.equal(isQaFixtureContext({ location: { pathname: '/scripts/qa/fixtures/x.html' } }), false, 'por defecto, la compilación actual (aquí, sin Vite)');
+  // Tras hidratar, la validación de sesión (y su consulta de funciones) solo corre con el arranque completo de ESTE espacio.
+  assert.equal(validatesSessionAfterHydrate({ syncSettings: { serverUrl, authToken: 't', currentUser: user }, accessBootstrap: done } as never), true);
+  assert.equal(validatesSessionAfterHydrate({ syncSettings: { serverUrl, authToken: 't', currentUser: user }, accessBootstrap: pending } as never), false, 'la puerta lo hace');
+  assert.equal(validatesSessionAfterHydrate({ syncSettings: { serverUrl, authToken: null, currentUser: user }, accessBootstrap: done } as never), false);
   // La puerta va en PlatformShell (src/main.tsx), no en App; ya no depende del runtime.
   const shell = readFileSync('src/platform/PlatformShell.tsx', 'utf8');
   assert.ok(!readFileSync('src/App.tsx', 'utf8').includes('AccessGate'), 'App no monta la puerta');
@@ -68,6 +88,9 @@ try {
   assert.ok(signIn.includes('El primer inicio de sesión necesita internet.'));
   for (const gone of ['Crear una organización', 'Crea una organización', 'registr']) assert.ok(!signIn.toLowerCase().includes(gone.toLowerCase()), `sin «${gone}»`);
   assert.ok(signIn.includes('data-testid="access-gate"'));
+  assert.match(signIn, /<h1[^>]*tabindex="-1"/);
+  assert.match(signIn, /class="[^"]*min-h-\[48px\][^"]*"[^>]*>Entrar</, '«Entrar» de 48 px en el móvil');
+  assert.match(signIn, /<input[^>]*type="email"[^>]*class="[^"]*min-h-\[44px\]/);
   // Staging: insignia como siempre.
   g.window = { location: { origin: serverUrl, pathname: '/' } };
   await loadWebRuntimeConfig({ fetchImpl: async () => json({ environment: 'staging', apiOrigin: 'same-origin', shareViewerOrigin: '' }) });
@@ -105,6 +128,25 @@ try {
   assert.ok(view({ ...offline, failure: { step: 'policy', reason: 'client_outdated', message: 'x' } }, true).includes('Recargar página'), 'web: recargar');
   const quota = view({ ...offline, failure: { step: 'save', reason: 'storage_full', message: 'No se pudo guardar en este equipo: el espacio reservado está lleno. Libera espacio y reintenta.' } });
   assert.ok(quota.includes('No se pudo guardar en este equipo'));
+  // Otra pestaña tomó el control: se dice así (no «sin espacio») y no se ofrece reintentar desde esta.
+  const lockLost = view({ ...offline, failure: { step: 'projects', reason: 'lock_lost', message: LOCK_LOST_TEXT } }, true);
+  assert.ok(lockLost.includes('Otra pestaña tiene el control') && lockLost.includes(LOCK_LOST_TEXT));
+  assert.ok(!lockLost.includes('No se pudo guardar en este equipo') && !lockLost.includes('Reintentar'));
+  // Propuestas: primero «Descargando propuestas… X MB» mientras llega el cuerpo; después «N de M».
+  assert.match(stepStatusText('projects', { status: 'running', bytes: { received: 3_400_000, total: null } }), /^Descargando propuestas… 3[.,]4 MB$/);
+  assert.match(stepStatusText('projects', { status: 'running', bytes: { received: 3_400_000, total: 12_000_000 } }), /^Descargando propuestas… 3[.,]4 de 12[.,]0 MB$/);
+  assert.equal(stepStatusText('projects', { status: 'running', bytes: { received: 12_000_000, total: 12_000_000 }, progress: { done: 5, total: 68 } }), '5 de 68');
+  const byBytes = view({ ...running, steps: { ...running.steps, projects: { status: 'running', bytes: { received: 3_000_000, total: 12_000_000 } } } });
+  assert.match(byBytes, /role="progressbar"[^>]*aria-valuenow="25"/, 'barra por bytes con Content-Length');
+  const indeterminate = view({ ...running, steps: { ...running.steps, projects: { status: 'running', bytes: { received: 3_000_000, total: null } } } });
+  assert.match(indeterminate, /role="progressbar"[^>]*aria-valuetext="Descargando propuestas… 3[.,]0 MB"/, 'sin Content-Length: indeterminada con el acumulado');
+  assert.ok(!/role="progressbar"[^>]*aria-valuenow/.test(indeterminate));
+  // Accesibilidad: título enfocable para mover el foco al cambiar de pantalla, avance y final anunciados con cortesía y
+  // zonas táctiles de 44 px en el móvil (48 px «Entrar»).
+  assert.match(html, /<h1[^>]*tabindex="-1"/);
+  assert.match(html, /aria-live="polite"[^>]*>[^<]*Propuestas: 41 de 68/);
+  assert.match(failedHtml, /aria-live="polite"[^>]*>[^<]*No se pudo terminar la configuración/);
+  assert.match(html, /min-h-\[44px\][^"]*sm:min-h-\[38px\][^"]*"[^>]*>Cancelar y cerrar sesión/);
 
   // ── El login de la puerta (`loginUser`) no autoasigna proyectos ni clientes locales a la organización.
   const localProject = { ...structuredClone(initial.projects[0] ?? ({} as ProjectSimulation)), id: 'local-only-project', organizationId: undefined, syncServerUrl: undefined } as ProjectSimulation;

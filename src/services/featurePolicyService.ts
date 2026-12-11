@@ -12,7 +12,7 @@ export async function requestFeaturePolicy(serverUrl: string, authToken: string,
   const timeout = setTimeout(() => controller.abort(), 8000);
   try {
     // Primera configuración: por inactividad, como el resto de pasos críticos; si no, 8 s.
-    const response = options.transport === 'idle' && !change ? await fetchWithIdleTimeout(call, 'La consulta de funciones') : await call(controller.signal);
+    const response = options.transport === 'idle' && !change ? await fetchWithIdleTimeout(call, 'La consulta de funciones', options) : await call(controller.signal);
     if (!response.ok) {
       if (response.status === 404) throw new Error('Este servidor todavía no admite la configuración de funciones. Actualiza el backend para gestionarla.');
       if (response.status === 409) throw new Error('Otro administrador modificó esta configuración. Actualiza antes de guardar.');

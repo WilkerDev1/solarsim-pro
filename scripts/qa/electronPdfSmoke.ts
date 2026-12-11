@@ -40,12 +40,13 @@ function electronBinary(): string {
 
 /**
  * Estado persistido mínimo: la propuesta sintética del motor de referencia, activa y en la vista del documento, dentro
- * de una sesión ya configurada para que la puerta de acceso no aparezca. La sesión es de un servidor `.invalid` y sin
- * token (expirada): la app abre sin conexión y no hace ninguna petición; nunca hay un bypass de la puerta.
+ * de una sesión ya configurada para que la puerta de acceso no aparezca. Electron fija el servidor en producción (otro
+ * se archivaría y soltaría la sesión), así que la sesión es de producción pero sin token (expirada): la app abre sin
+ * conexión y no hace ninguna petición (la red externa se cancela igual); nunca hay un bypass de la puerta.
  */
 function syntheticSeed(): string {
   const stamp = '2026-11-30T12:00:00.000Z';
-  const serverUrl = 'https://pdf-smoke.solarsim.invalid';
+  const serverUrl = 'https://solarsim.electsun.net';
   const organizationId = 'qa-pdf-smoke-org';
   const scope = `${serverUrl}|${organizationId}`;
   const project = { ...structuredClone(BENCHMARK_PROJECT), id: 'qa-pdf-smoke', createdAt: stamp, updatedAt: stamp, lastModifiedAt: stamp, syncStatus: 'local', isDeleted: false, organizationId, syncServerUrl: serverUrl };

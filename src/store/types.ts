@@ -268,6 +268,8 @@ export interface AccessBootstrapStepView {
   status: 'waiting' | 'running' | 'done' | 'error';
   detail?: string;
   progress?: { done: number; total: number };
+  /** Bytes recibidos mientras llega la respuesta (antes del recuento); `total` con `Content-Length`, si no `null`. */
+  bytes?: { received: number; total: number | null };
 }
 
 export interface AccessBootstrapRun {

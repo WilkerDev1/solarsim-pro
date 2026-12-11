@@ -52,6 +52,34 @@ export function viteClientFlag(): string | undefined {
   }
 }
 
+/** Entorno de compilación de Vite (`import.meta.env`); `undefined` fuera de Vite (`tsx`, scripts). */
+function viteEnv(): { DEV?: boolean; MODE?: string; VITE_SOLARSIM_DESKTOP_API_ORIGIN?: string } | undefined {
+  try {
+    return import.meta.env as never;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Compilación de desarrollo o QA: el servidor de Vite (`npm run dev`, `electron:dev`) o `vite build --mode qa`. Nunca
+ * `npm run build` (Electron empaquetado) ni `build:web` (producción), donde las excepciones de QA no existen.
+ */
+export function qaFixturesAllowedInBuild(env = viteEnv()): boolean {
+  return !!env && (env.DEV === true || env.MODE === 'qa');
+}
+
+/**
+ * Servidor de la API del escritorio. Electron empaquetado usa siempre producción (como la web con `apiOrigin`): el
+ * usuario no puede cambiarlo. Solo en compilaciones de desarrollo/QA (`qaFixturesAllowedInBuild`) se acepta otro origen
+ * con la variable de compilación `VITE_SOLARSIM_DESKTOP_API_ORIGIN` (p. ej. `VITE_SOLARSIM_DESKTOP_API_ORIGIN=
+ * http://localhost:8787 npm run electron:dev`); la lee Vite al compilar y se ignora en `npm run build`.
+ */
+export function desktopApiOrigin(env = viteEnv()): string {
+  const override = qaFixturesAllowedInBuild(env) && typeof env?.VITE_SOLARSIM_DESKTOP_API_ORIGIN === 'string' ? cleanOrigin(env.VITE_SOLARSIM_DESKTOP_API_ORIGIN) : null;
+  return override ?? PRODUCTION_API_ORIGIN;
+}
+
 /** Puente del preload; `undefined` fuera de Electron. Úsalo solo para capacidades sin adaptador propio aquí. */
 export function getElectronBridge(): ElectronBridge | undefined {
   return currentWindow()?.electronAPI ?? undefined;
@@ -161,8 +189,12 @@ export function isRuntimeConfigFailed(): boolean {
   return isWebRuntime() && current.source === 'failed';
 }
 
-/** Origen de la API que el despliegue web fijó; `null` en Electron o sin `apiOrigin`. */
+/**
+ * Origen de la API fijado: el del despliegue web (`apiOrigin`) o, en Electron, `desktopApiOrigin()` (producción salvo el
+ * override de desarrollo). `null` solo en una web sin `apiOrigin` (Vite en desarrollo sin archivo).
+ */
 export function pinnedApiOrigin(): string | null {
+  if (isElectron()) return desktopApiOrigin();
   return isWebRuntime() ? current.apiOrigin : null;
 }
 

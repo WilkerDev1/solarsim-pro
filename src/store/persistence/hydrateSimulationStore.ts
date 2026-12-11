@@ -19,7 +19,7 @@ import { migrateLegacySpecs } from '../../../shared/equipment';
 import { migrateStoredGeminiModel, normalizeAiProviderSettings } from '../slices/aiSlice';
 import { normalizeVoiceSettings } from '../../services/llm/transcription';
 import { normalizePriceState } from '../slices/equipmentPriceSlice';
-import { migrateAccessBootstrap } from '../../features/session/accessBootstrap';
+import { isBootstrapDoneFor, migrateAccessBootstrap } from '../../features/session/accessBootstrap';
 
 /** FNV-1a de 32 bits en hexadecimal: identifica una URL sin escribirla en el código. */
 export function serverUrlFingerprint(url: string): string {
@@ -264,8 +264,8 @@ export function hydrateSimulationStore(state: SimulationStore | undefined, optio
     // Puerta de acceso: datos sin marcador (2.17.1 o anteriores) con usuario recordado cuentan como arranque completo.
     state.accessBootstrap = migrateAccessBootstrap(state.accessBootstrap, !!state.syncSettings?.currentUser, scopeOfSession(state.syncSettings));
 
-    // Validación y auto-renovación silenciosa de sesión en segundo plano al iniciar la app
-    if (state.syncSettings?.authToken && typeof window !== 'undefined') {
+    // Validación y auto-renovación silenciosa de sesión en segundo plano al iniciar la app.
+    if (typeof window !== 'undefined' && validatesSessionAfterHydrate(state)) {
       setTimeout(() => {
         state.validateSession().then((result) => { if (result.valid) return state.loadOrganizationFeaturePolicy(); }).catch(() => {});
       }, 1200);
@@ -274,13 +274,23 @@ export function hydrateSimulationStore(state: SimulationStore | undefined, optio
 
 }
 
+/**
+ * La validación silenciosa tras hidratar (y su consulta de funciones) solo corre con sesión y el arranque completo de ESTE
+ * espacio. Con la primera configuración pendiente la hace la puerta (pasos «Cuenta» y «Funciones»): una consulta paralela
+ * reemplazaría la del paso y lo haría fallar.
+ */
+export function validatesSessionAfterHydrate(state: Pick<SimulationStore, 'syncSettings' | 'accessBootstrap'>): boolean {
+  return !!state.syncSettings?.authToken && isBootstrapDoneFor(state.accessBootstrap, scopeOfSession(state.syncSettings));
+}
+
 type AnnexPurge = (options?: { previousScope?: string; keepSession?: string }) => unknown;
 
 /**
- * Web con `apiOrigin` fijado (`/runtime-config.json`): lo guardado que apunte a otro servidor pasa al fijado y suelta
- * su sesión (era de otro servidor); el espacio de trabajo cambia como al cambiar de servidor en Ajustes y se purga la
- * caché de anexos de la cuenta anterior (bytes descargados, vínculos y vistas previas de su espacio). Electron y una web
- * sin `apiOrigin` no cambian nada.
+ * Servidor fijado (`pinnedApiOrigin`): web con `apiOrigin` (`/runtime-config.json`) y Electron (producción, salvo el
+ * override de desarrollo `VITE_SOLARSIM_DESKTOP_API_ORIGIN`). Lo guardado que apunte a otro servidor pasa al fijado y
+ * suelta su sesión (era de otro servidor); el espacio de trabajo de ese servidor se archiva sin perder nada, como al
+ * cambiar de servidor en Ajustes, y se purga la caché de anexos de la cuenta anterior (bytes descargados, vínculos y
+ * vistas previas de su espacio). Solo una web sin `apiOrigin` (Vite en desarrollo) no cambia nada.
  */
 export function pinWebApiOrigin(state: SimulationStore, deps: { pinned?: string | null; purge?: AnnexPurge } = {}): void {
   const pinned = deps.pinned !== undefined ? deps.pinned : pinnedApiOrigin();
