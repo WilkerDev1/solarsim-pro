@@ -4,6 +4,7 @@
  * both sides apply. The API also sends a readable Spanish `error`; clients show it as is and branch only on `code`.
  */
 import type { OrganizationAiKeysStatus } from './organizationAi.js';
+import { normalizeRole } from './permissions.js';
 
 export const ACCOUNT_ERROR_CODES = {
   /** `POST /api/auth/register` (403): accounts are created only by an ADMIN. Same body as the web edge (Caddy). */
@@ -204,9 +205,11 @@ export function validateAccountFields(input: Record<string, unknown>): AccountFi
   return { ok: true, value };
 }
 
-/** Role accepted by the account manager (`VIEWER` is the legacy alias of LECTOR). */
+/** Roles of the account manager, in the order a form lists them. */
+export const ACCOUNT_ROLES: readonly AccountRole[] = ['ADMIN', 'EDITOR', 'LECTOR'];
+
+/** Role accepted by the account manager (`VIEWER` is the legacy alias of LECTOR, `normalizeRole`). */
 export function parseAccountRole(value: unknown): AccountRole | null {
-  const role = typeof value === 'string' ? value.trim().toUpperCase() : '';
-  if (role === 'ADMIN' || role === 'EDITOR' || role === 'LECTOR') return role;
-  return role === 'VIEWER' ? 'LECTOR' : null;
+  const role = normalizeRole(typeof value === 'string' ? value.trim().toUpperCase() : '');
+  return (ACCOUNT_ROLES as readonly string[]).includes(role) ? (role as AccountRole) : null;
 }

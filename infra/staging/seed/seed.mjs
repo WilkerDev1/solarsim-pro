@@ -104,9 +104,15 @@ async function seed({ apiBase, password }, fixtures) {
       continue;
     }
     const admin = active.find(([, a]) => a.role === 'ADMIN' && a.org === account.org)[0];
-    const res = await call('POST', '/api/users', { token: tokens[admin], body: { name: account.name, email: account.email, password, role: account.role } });
+    // La API elige una contraseña temporal (se muestra una vez); la cuenta la cambia por la de la siembra al entrar.
+    const res = await call('POST', '/api/users', { token: tokens[admin], body: { name: account.name, email: account.email, role: account.role } });
     if (res.status === 409) throw new SeedError(`${account.email} ya existe con otra contraseña: recrea el staging (volumen de la base) o usa la contraseña original`);
-    if (res.status !== 200) fail(`alta de ${account.email}`, res);
+    if (res.status !== 200 || typeof res.data?.temporaryPassword !== 'string') fail(`alta de ${account.email}`, res);
+    const temporary = res.data.temporaryPassword;
+    const first = await call('POST', '/api/auth/login', { body: { email: account.email, password: temporary } });
+    if (first.status !== 200) fail(`primer inicio de ${account.email}`, first);
+    const changed = await call('POST', '/api/auth/password', { token: first.data.token, body: { currentPassword: temporary, newPassword: password } });
+    if (changed.status !== 200) fail(`cambio de contraseña de ${account.email}`, changed);
     if (!(await login(account))) throw new SeedError(`${account.email} no puede iniciar sesión tras crearse`);
     summary.users.created++;
   }

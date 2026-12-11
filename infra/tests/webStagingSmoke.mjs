@@ -413,7 +413,7 @@ export async function runSmoke(options) {
   });
 
   await check('RBAC: EDITOR recibe 403 en POST /api/users', async () => {
-    const res = await get('/api/users', { method: 'POST', headers: auth('editor'), body: { name: 'No debe existir', email: `no-${randomUUID()}@staging.invalid`, password: randomUUID(), role: 'ADMIN' } });
+    const res = await get('/api/users', { method: 'POST', headers: auth('editor'), body: { name: 'No debe existir', email: `no-${randomUUID()}@staging.invalid`, role: 'ADMIN' } });
     expect(res.status === 403, `estado ${res.status}`);
   });
 
