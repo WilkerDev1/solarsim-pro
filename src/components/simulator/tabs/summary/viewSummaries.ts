@@ -53,17 +53,42 @@ export interface BillSummaryLine {
   after: string;
 }
 
-export interface EnergySummaryView {
+export type BillSavingsKind = 'saves' | 'pays_more' | 'no_change';
+
+export interface BillSavingsPresentation {
+  /** «−95 %» si baja, «+70 %» si sube, «0 %» sin cambio; `null` sin factura sin sistema. */
+  reductionChip: string | null;
+  /** La factura baja: chip y total con sistema llevan el acento verde. */
+  reduces: boolean;
+  /** Ahorra, paga más o queda igual (al peso). */
+  savingsKind: BillSavingsKind;
+  /** Diferencia de factura al mes, sin signo (RD$ al peso; cuadra con el chip y con «antes → después»). */
+  savings: string;
+  /** «Ahorra RD$X al mes», «Paga RD$X más al mes» o «Sin cambio en la factura». */
+  savingsText: string;
+}
+
+/**
+ * Cómo se presenta la diferencia de factura (solo presentación): el ahorro es sin sistema − con sistema; si es negativo se
+ * dice «Paga … más», nunca con signo menos, y sin el verde de acento; si al peso es 0, «Sin cambio en la factura».
+ */
+export function billSavingsPresentation(totalBeforeDOP: number, totalAfterDOP: number): BillSavingsPresentation {
+  const difference = totalBeforeDOP - totalAfterDOP;
+  const rounded = Math.round(difference);
+  const savingsKind: BillSavingsKind = rounded > 0 ? 'saves' : rounded < 0 ? 'pays_more' : 'no_change';
+  const savings = wholeDOP(Math.abs(difference));
+  const pct = totalBeforeDOP > 0 ? Math.round((1 - totalAfterDOP / totalBeforeDOP) * 100) : null;
+  const reductionChip = pct === null ? null : pct > 0 ? `−${pct} %` : pct < 0 ? `+${-pct} %` : '0 %';
+  const savingsText = savingsKind === 'saves' ? `Ahorra ${savings} al mes` : savingsKind === 'pays_more' ? `Paga ${savings} más al mes` : 'Sin cambio en la factura';
+  return { reductionChip, reduces: savingsKind === 'saves' && pct !== null && pct > 0, savingsKind, savings, savingsText };
+}
+
+export interface EnergySummaryView extends BillSavingsPresentation {
   /** Factura promedio sin sistema (RD$ al peso; se muestra tachada). */
   before: string;
   /** Factura promedio con sistema (RD$ al peso; la cifra grande). */
   after: string;
-  /** «−95 %»: cuánto baja la factura; `null` sin factura sin sistema. */
-  reductionChip: string | null;
-  /** La factura baja (acento verde) o sube (neutro). */
-  reduces: boolean;
-  /** Ahorro mensual de factura: sin sistema − con sistema (cuadra con el chip y con «antes → después»; sin la liquidación). */
-  savings: string;
+  /** Ahorro mensual de factura con signo: sin sistema − con sistema (sin la liquidación). */
   savingsPerMonthDOP: number;
   /** Liquidación anual del crédito repartida por mes (RD$); se muestra aparte, nunca sumada al ahorro. */
   settlementPerMonthDOP: number;
@@ -112,8 +137,6 @@ export function buildEnergySummary(project: ProjectSimulation, calculationMode: 
   const { totalBeforeDOP, totalAfterDOP, settlementPerMonthDOP } = breakdown;
   // Solo presentación: el ahorro del resumen es el de la factura; la liquidación anual va aparte (`settlement`).
   const savingsPerMonthDOP = totalBeforeDOP - totalAfterDOP;
-  const reductionPct = totalBeforeDOP > 0 ? Math.round((1 - totalAfterDOP / totalBeforeDOP) * 100) : null;
-  const reductionChip = reductionPct === null ? null : reductionPct >= 0 ? `−${reductionPct} %` : `+${-reductionPct} %`;
   // El cargo por uso de la red solo existe con sistema: sin sistema es «—». Sin cargo en ninguno de los dos (régimen sin
   // cargo, inyección cero o cargo 0) la fila no aporta nada y se omite.
   const lines = breakdown.lines
@@ -128,9 +151,7 @@ export function buildEnergySummary(project: ProjectSimulation, calculationMode: 
   return {
     before: wholeDOP(totalBeforeDOP),
     after: wholeDOP(totalAfterDOP),
-    reductionChip,
-    reduces: reductionPct !== null && reductionPct > 0,
-    savings: wholeDOP(savingsPerMonthDOP),
+    ...billSavingsPresentation(totalBeforeDOP, totalAfterDOP),
     savingsPerMonthDOP,
     settlementPerMonthDOP,
     totalBeforeDOP,
@@ -160,7 +181,7 @@ export const SYSTEM_TIP =
 export const BATTERY_TIP =
   ' Energía útil: capacidad nominal de las baterías ajustada por la profundidad de descarga y la eficiencia de cada modelo. Autonomía: horas que esa energía cubre el consumo promedio por hora del cliente (consumo anual / 365 / 24).';
 
-/** Las cifras de las franjas de «Equipamiento» del dock (DC, AC, DC/AC y, con batería, energía útil y autonomía). */
+/** Las cifras de las franjas de «Equipos y precios» del dock (DC, AC, DC/AC y, con batería, energía útil y autonomía). */
 export function buildSystemSummary(project: ProjectSimulation, summary: FinancialSummaryResult, completeness: ProposalCompleteness): SystemSummaryView {
   const specs = project.specs;
   const totals = equipmentTotals(readEquipment(specs));
@@ -201,7 +222,7 @@ export const DIRECT_PRICE_TIP =
   'Precio directo: Total de venta = Wp de paneles por el precio por W, más los ítems adicionales y menos los descuentos. El margen y la ganancia salen de comparar esa venta con el costo de la matriz.';
 
 /**
- * Las cifras de «Costos y margen» del dock. Desglosado: costo, ganancia y venta por Wp, venta por kWp y total. Directo $/W:
+ * Las cifras de «Margen y mano de obra» del dock. Desglosado: costo, ganancia y venta por Wp, venta por kWp y total. Directo $/W:
  * lo que mostraba su franja (precio por W y kWp, margen implícito y ganancia neta) y el total; el desglose por Wp de la
  * matriz no se muestra porque el dock tampoco lo hacía.
  */
@@ -267,8 +288,9 @@ export function buildReturnStrip(summary: FinancialSummaryResult, completeness: 
       { id: 'bill', label: 'Factura al mes', value: `${energy.before} → ${Math.round(energy.totalAfterDOP).toLocaleString('en-US')}` },
       {
         id: 'savings',
-        label: 'Ahorro al mes',
-        value: energy.savings,
+        // Igual que en Energía: con la factura al alza «Paga … más» (sin signo menos); sin diferencia, «Sin cambio».
+        label: energy.savingsKind === 'saves' ? 'Ahorro al mes' : 'Diferencia al mes',
+        value: energy.savingsKind === 'saves' ? energy.savings : energy.savingsKind === 'pays_more' ? `Paga ${energy.savings} más` : 'Sin cambio',
         ...(energy.settlement ? { note: `Más ${energy.settlement}/mes por liquidación anual (aparte)` } : {}),
       },
     );

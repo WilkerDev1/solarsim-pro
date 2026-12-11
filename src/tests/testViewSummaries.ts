@@ -12,7 +12,7 @@ import { proposalCompleteness } from '../domain/proposalCompleteness';
 import { referenceRatesPatch } from '../components/simulator/params/sections/rates/ratesLogic';
 import { UNVERIFIED_ESTIMATE_LABEL, buildBillBreakdown, unverifiedAssumptions } from '../components/simulator/params/sections/rates/tariffPresentation';
 import {
-  amountDOP, buildEnergySummary, buildPriceSummary, buildReturnStrip, buildSystemSummary, usd, wholeDOP,
+  amountDOP, billSavingsPresentation, buildEnergySummary, buildPriceSummary, buildReturnStrip, buildSystemSummary, usd, wholeDOP,
 } from '../components/simulator/tabs/summary/viewSummaries';
 import { EnergyBillSummary, PriceSystemSummary, ReturnSummaryStrip } from '../components/simulator/tabs/summary/ViewSummaryPanels';
 import type { LegacyProjectSpecs, ProjectSimulation, SystemSpecs, UtilityRates } from '../types';
@@ -100,7 +100,9 @@ for (const mode of ['legacy', 'self_consumption'] as const) {
   // Retorno: la liquidación como dato secundario, no sumado.
   const exportingSummary = calculateProjectFinancialSummary(exporting);
   const exportingStrip = buildReturnStrip(exportingSummary, complete(exporting), view);
-  assert.equal(stat(exportingStrip.stats, 'savings'), view.savings);
+  // Con poco consumo y cargo por uso de la red, la factura con sistema sube: la franja lo dice sin signo menos.
+  assert.equal(view.savingsKind, 'pays_more');
+  assert.equal(stat(exportingStrip.stats, 'savings'), `Paga ${view.savings} más`);
   assert.equal(exportingStrip.stats.find((item) => item.id === 'savings')?.note, `Más ${view.settlement}/mes por liquidación anual (aparte)`);
   assert.match(exportingStrip.tip, /una vez al año/);
   const exportingHtml = renderToStaticMarkup(h(EnergyBillSummary, { view }));
@@ -110,6 +112,48 @@ for (const mode of ['legacy', 'self_consumption'] as const) {
   assert.ok(gridUse, 'con cargo, la fila de uso de la red se muestra');
   assert.equal(gridUse.before, '—', 'sin sistema no hay cargo por uso de la red');
   assert.equal(gridUse.after, amountDOP(breakdown.lines[2].afterDOP));
+}
+
+// 2b. La factura con sistema sube (o no cambia): «Paga RD$X más al mes» sin signo menos, chip «+N %» sin verde; 0 → «Sin cambio».
+{
+  const p = project();
+  const base = buildEnergySummary(p, 'legacy', complete(p))!;
+  const total = (before: number, after: number) => ({ ...base, totalBeforeDOP: before, totalAfterDOP: after });
+  const describe = (before: number, after: number) => {
+    const savings = before - after;
+    return { savingsPerMonthDOP: savings, ...billSavingsPresentation(before, after) };
+  };
+  const up = describe(6270, 10665);
+  assert.equal(up.savingsKind, 'pays_more');
+  assert.equal(up.savingsText, 'Paga RD$4,395 más al mes');
+  assert.equal(up.reductionChip, '+70 %');
+  assert.equal(up.reduces, false);
+  assert.doesNotMatch(up.savingsText, /-|−/, 'sin signo menos');
+  const same = describe(5000, 5000.2);
+  assert.equal(same.savingsKind, 'no_change');
+  assert.equal(same.savingsText, 'Sin cambio en la factura');
+  assert.equal(same.reductionChip, '0 %');
+  const down = describe(10528, 499);
+  assert.equal(down.savingsKind, 'saves');
+  assert.equal(down.savingsText, 'Ahorra RD$10,029 al mes');
+  assert.equal(down.reductionChip, '−95 %');
+  // Panel y franja de Retorno con la factura al alza.
+  const upView = { ...total(6270, 10665), ...billSavingsPresentation(6270, 10665), savingsPerMonthDOP: -4395, settlement: null };
+  const upHtml = renderToStaticMarkup(h(EnergyBillSummary, { view: upView }));
+  assert.ok(upHtml.replace(/<[^>]+>/g, '').includes('Paga RD$4,395 más al mes'), 'el panel dice «Paga … más al mes»');
+  assert.match(upHtml, /bg-rose-50[^"]*">\+70 %/, 'chip al alza en tono negativo');
+  assert.doesNotMatch(upHtml, /Ahorra/);
+  assert.doesNotMatch(upHtml, /RD\$-/);
+  assert.doesNotMatch(upHtml, /bg-emerald-700/, 'chip sin verde');
+  assert.doesNotMatch(upHtml, /text-emerald-700/, 'total con sistema sin acento');
+  const summary = calculateProjectFinancialSummary(p);
+  const upStrip = buildReturnStrip(summary, complete(p), upView);
+  assert.equal(stat(upStrip.stats, 'savings'), 'Paga RD$4,395 más');
+  assert.equal(upStrip.stats.find((item) => item.id === 'savings')?.label, 'Diferencia al mes');
+  const sameView = { ...total(5000, 5000.2), ...billSavingsPresentation(5000, 5000.2), savingsPerMonthDOP: -0.2, settlement: null };
+  assert.match(renderToStaticMarkup(h(EnergyBillSummary, { view: sameView })), /Sin cambio en la factura/);
+  assert.equal(stat(buildReturnStrip(summary, complete(p), sameView).stats, 'savings'), 'Sin cambio');
+  assert.equal(stat(buildReturnStrip(summary, complete(p), base).stats, 'savings'), base.savings);
 }
 
 // 3. Sin medición neta (inyección cero): misma factura del dock, sin fila de uso de la red (vale 0 en los dos lados).

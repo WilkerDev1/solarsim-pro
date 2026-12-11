@@ -81,9 +81,14 @@ export const EnergyBillSummary: React.FC<{ view: EnergySummaryView }> = ({ view 
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {view.reductionChip && (
-            <span className={`rounded px-1.5 py-0.5 font-mono text-xs font-semibold ${view.reduces ? 'bg-emerald-700 text-white' : 'bg-slate-100 text-slate-700'}`}>{view.reductionChip}</span>
+            <span
+              data-bill-chip={view.savingsKind}
+              className={`rounded px-1.5 py-0.5 font-mono text-xs font-semibold ${view.reduces ? 'bg-emerald-700 text-white' : view.savingsKind === 'pays_more' ? 'border border-rose-200 bg-rose-50 text-rose-600' : 'bg-slate-100 text-slate-700'}`}
+            >{view.reductionChip}</span>
           )}
-          <span>Ahorra <span className="font-mono font-semibold">{view.savings}</span> al mes</span>
+          {view.savingsKind === 'saves' && <span>Ahorra <span className="font-mono font-semibold">{view.savings}</span> al mes</span>}
+          {view.savingsKind === 'pays_more' && <span>Paga <span className="font-mono font-semibold">{view.savings}</span> más al mes</span>}
+          {view.savingsKind === 'no_change' && <span>Sin cambio en la factura</span>}
         </div>
       </div>
 
