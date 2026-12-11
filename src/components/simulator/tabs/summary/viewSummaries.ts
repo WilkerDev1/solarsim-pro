@@ -249,8 +249,12 @@ export function buildPriceSummary(project: ProjectSimulation, summary: Financial
   }
   const assumptions = resolveAssumptions(project);
   const costWp = finiteOrNull(matrix?.costPerWattUSD);
-  const saleWp = finiteOrNull(matrix?.salePricePerWattUSD);
-  const saleKWp = finiteOrNull(matrix?.precioKilosVentasUSD) ?? (saleWp === null ? null : saleWp * 1000);
+  // Con la inversión sobrescrita (`customCostUSD`) la matriz conserva su venta original: manda la efectiva del motor,
+  // la misma que respalda el «Total de venta» de este panel y la franja de Retorno.
+  const overridden = (project.financials?.customCostUSD ?? 0) > 0;
+  const saleWp = (overridden ? finiteOrNull(summary?.salePricePerWattUSD) : null) ?? finiteOrNull(matrix?.salePricePerWattUSD);
+  const saleKWp = (overridden ? finiteOrNull(summary?.salePricePerKWpUSD) : null)
+    ?? finiteOrNull(matrix?.precioKilosVentasUSD) ?? (saleWp === null ? null : saleWp * 1000);
   // Con signo: un descuento puede dejar la venta bajo el costo y la pérdida no se esconde.
   const profitWp = costWp === null || saleWp === null ? null : cents(cents(saleWp) - cents(costWp));
   return {

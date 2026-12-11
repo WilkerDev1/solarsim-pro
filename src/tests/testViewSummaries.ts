@@ -270,6 +270,14 @@ for (const mode of ['legacy', 'self_consumption'] as const) {
   const effectiveWp = customSummary.grossInvestmentUSD / (customSummary.systemCapacityKWp * 1000);
   assert.equal(stat(customStrip.stats, 'saleWp'), `$${effectiveWp.toFixed(2)}`, 'venta /Wp efectiva, no la de la matriz');
   assert.notEqual(stat(customStrip.stats, 'saleWp'), stat(strip.stats, 'saleWp'));
+  // Cotización muestra la misma venta efectiva y la ganancia respecto de ella (pérdida si la sobrescritura queda bajo el costo).
+  const customPrice = buildPriceSummary(custom, customSummary, complete(custom));
+  assert.equal(stat(customPrice.stats, 'saleWp'), stat(customStrip.stats, 'saleWp'));
+  assert.equal(stat(customPrice.stats, 'saleKWp'), `$${usd(customSummary.salePricePerKWpUSD)}`);
+  const below = project();
+  below.financials.customCostUSD = Math.round(summary.costMatrix.costPerWattUSD * summary.systemCapacityKWp * 1000 * 0.5);
+  const belowSummary = calculateProjectFinancialSummary(below);
+  assert.match(stat(buildPriceSummary(below, belowSummary, complete(below)).stats, 'profitWp') ?? '', /^−\$/, 'sobrescritura bajo el costo: pérdida visible');
 }
 
 // 9. Componentes: un ⓘ por bloque, nunca en el PDF ni la impresión.
