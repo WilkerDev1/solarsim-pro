@@ -167,16 +167,14 @@ assert.equal(formatDOP(1234.5), 'RD$1,234.50');
   assert.ok(rows.every((row) => row.resolutionCode && row.period));
 }
 
-// 8. Dock: el método, el desglose y los supuestos se ven; con inyección cero o aislado no se muestra el cargo.
+// 8. Dock: el método y los supuestos se ven; la factura mensual estimada ya no (F1, Dock A: es una vista previa del visor);
+// con inyección cero o aislado no se muestra el cargo.
 {
   const html = render(h(RatesFields, { project: project(), projectionEnabled: false, updateRates: noop, updateSpecs: noop } as never));
   assert.match(html, /Factura por bloques de la tarifa/);
-  assert.match(html, /data-tariff-bill-breakdown/);
-  assert.match(html, /Cargo fijo/);
-  assert.match(html, /Energía por bloques/);
+  assert.doesNotMatch(html, /data-tariff-bill-breakdown|Factura mensual estimada|Sin sistema|Con sistema/, 'sin la tabla de la factura en el dock');
   assert.match(html, /Cargo por uso de la red/);
-  assert.match(html, /Sin sistema/);
-  assert.match(html, /Con sistema/);
+  assert.match(html, /aria-label="Opciones de la liquidación anual/, 'la liquidación conserva su menú');
   assert.match(html, /id="pd-rates-settlement"/, 'el precio de liquidación es editable');
   assert.match(html, /data-tariff-unverified/, 'los supuestos van en una sola línea discreta con ⓘ');
   assert.doesNotMatch(html, /data-unverified-assumption|<ul[^>]*data-tariff-unverified/, 'ya no hay una tarjeta por supuesto');
@@ -214,15 +212,16 @@ assert.equal(formatDOP(1234.5), 'RD$1,234.50');
   assert.doesNotMatch(sie, /id="pd-rates-export"/, 'SIE-007: sin retención %');
 }
 
-// 9. Un solo origen del modo de cálculo: `projectionEnabled` decide el desglose (autoconsumo físico o legado).
+// 9. Un solo origen del modo de cálculo: `buildBillBreakdown` (pura, la usa el visor) distingue el autoconsumo físico del legado;
+// el dock ya no dibuja el desglose en ninguno de los dos modos.
 {
   const p = project();
   const totalOf = (mode: 'legacy' | 'self_consumption') => formatDOP(buildBillBreakdown(p, mode)!.totalAfterDOP);
   assert.notEqual(totalOf('legacy'), totalOf('self_consumption'), 'la prueba distingue los dos modos');
-  const on = render(h(RatesFields, { project: p, projectionEnabled: true, updateRates: noop, updateSpecs: noop } as never));
-  const off = render(h(RatesFields, { project: p, projectionEnabled: false, updateRates: noop, updateSpecs: noop } as never));
-  assert.ok(on.includes(totalOf('self_consumption')), 'proyección activa: desglose del autoconsumo físico');
-  assert.ok(off.includes(totalOf('legacy')), 'proyección inactiva: desglose legado');
+  for (const projectionEnabled of [true, false]) {
+    const markup = render(h(RatesFields, { project: p, projectionEnabled, updateRates: noop, updateSpecs: noop } as never));
+    assert.ok(!markup.includes(totalOf('self_consumption')) && !markup.includes(totalOf('legacy')), `proyección ${projectionEnabled ? 'activa' : 'inactiva'}: sin desglose`);
+  }
 }
 
 console.log('testTariffPresentation: OK');

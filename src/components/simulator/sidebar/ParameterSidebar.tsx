@@ -95,7 +95,7 @@ export const ParameterSidebar: React.FC<ParameterSidebarProps> = ({
       case 'rates':
         return <RatesParamsSection project={project} updateRates={updateRates} updateSpecs={updateSpecs} updateRatesAndSpecs={updateRatesAndSpecs} />;
       case 'equipment':
-        return <EquipmentParamsSection project={project} summary={summary} updateSpecs={updateSpecs} />;
+        return <EquipmentParamsSection project={project} updateSpecs={updateSpecs} />;
       case 'costs':
         return <PricingParamsSection project={project} summary={summary} updateSpecs={updateSpecs} />;
       case 'financials':

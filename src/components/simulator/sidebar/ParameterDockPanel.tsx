@@ -8,8 +8,8 @@ const ICON_PROPS = { size: 16, strokeWidth: 1.75, 'aria-hidden': true } as const
 const SECTIONS: Record<DockSectionKey, { title: string; icon: React.ReactNode }> = {
   client: { title: 'Proyecto y cliente', icon: <User {...ICON_PROPS} /> },
   rates: { title: 'Tarifas', icon: <Receipt {...ICON_PROPS} /> },
-  equipment: { title: 'Equipamiento', icon: <Sun {...ICON_PROPS} /> },
-  costs: { title: 'Costos y margen', icon: <DollarSign {...ICON_PROPS} /> },
+  equipment: { title: 'Equipos y precios', icon: <Sun {...ICON_PROPS} /> },
+  costs: { title: 'Margen y mano de obra', icon: <DollarSign {...ICON_PROPS} /> },
   financials: { title: 'Finanzas', icon: <Landmark {...ICON_PROPS} /> },
 };
 
