@@ -42,7 +42,10 @@ export const ACCOUNT_ERROR_CODES = {
   clientUpdateRequired: 'client_update_required',
   /** 409: the email belongs to another account of the organization. */
   emailTaken: 'email_taken',
-  /** 409: the email belongs to an account of a retired organization; its data stays, so the email is not reused. */
+  /**
+   * 409: the email belongs to an account of a retired organization (emails are unique in the whole database). Its
+   * data stay, so the email is not reused: the server operator moves that account (`primaryOrganization --adopt-email`).
+   */
   emailInRetiredOrganization: 'email_in_retired_organization',
   /** 400: name, email, role, phone or job title out of the rules (`validateAccountFields`). */
   invalidAccountFields: 'invalid_account_fields',

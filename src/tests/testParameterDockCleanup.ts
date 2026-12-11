@@ -24,26 +24,30 @@ const walk = (dir: string): string[] =>
 
   const prefs = readFileSync('src/components/settings/sections/SimulationPreferencesSection.tsx', 'utf8');
   const tariffs = readFileSync('src/components/settings/sections/TariffPreferencesPanel.tsx', 'utf8');
-  const order = ['Proyecto y cliente', 'Tarifas', 'Equipamiento', 'Costos y margen', 'Finanzas'];
+  // F1 (Dock A): el dock nombra «Equipos y precios» y «Margen y mano de obra»; Ajustes conserva sus categorías de valores
+  // por defecto («Equipamiento», «Costos y margen») en el mismo orden y con los mismos iconos.
+  const order = ['Proyecto y cliente', 'Tarifas', 'Equipos y precios', 'Margen y mano de obra', 'Finanzas'];
+  const prefsOrder = ['Proyecto y cliente', 'Tarifas', 'Equipamiento', 'Costos y margen', 'Finanzas'];
   const icons: Record<string, string> = {
     'Proyecto y cliente': 'User',
     Tarifas: 'Receipt',
-    Equipamiento: 'Sun',
-    'Costos y margen': 'DollarSign',
+    'Equipos y precios': 'Sun',
+    'Margen y mano de obra': 'DollarSign',
     Finanzas: 'Landmark',
   };
+  const prefsIcons: Record<string, string> = Object.fromEntries(prefsOrder.map((title, i) => [title, icons[order[i]]]));
   assert.deepEqual(dock.map(([title]) => title), order, 'nombres y orden del dock');
   assert.deepEqual(Object.fromEntries(dock), icons, 'iconos del dock');
 
   // Tarifas vive en su propio panel; las otras cuatro, en la sección de preferencias.
   assert.match(tariffs, />Tarifas</, 'preferencias: Tarifas');
   assert.match(tariffs, /<Receipt className/, 'icono de preferencias: Tarifas');
-  const positions = order.map((t) => (t === 'Tarifas' ? prefs.indexOf('<TariffPreferencesPanel') : prefs.indexOf(`>${t}<`)));
+  const positions = prefsOrder.map((t) => (t === 'Tarifas' ? prefs.indexOf('<TariffPreferencesPanel') : prefs.indexOf(`>${t}<`)));
   assert.ok(positions.every((p) => p >= 0), 'las 5 categorías existen en preferencias');
   assert.deepEqual([...positions].sort((a, b) => a - b), positions, 'mismo orden en las preferencias');
-  for (const title of order.filter((t) => t !== 'Tarifas')) {
+  for (const title of prefsOrder.filter((t) => t !== 'Tarifas')) {
     const at = prefs.indexOf(`>${title}<`);
-    assert.match(prefs.slice(Math.max(0, at - 400), at), new RegExp(`<${icons[title]} className`), `icono de preferencias: ${title}`);
+    assert.match(prefs.slice(Math.max(0, at - 400), at), new RegExp(`<${prefsIcons[title]} className`), `icono de preferencias: ${title}`);
   }
 }
 

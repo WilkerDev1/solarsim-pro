@@ -48,7 +48,7 @@ const projectOf = (specs: Partial<LegacyProjectSpecs> = {}): ProjectSimulation =
   assert.equal(dockDefaults.DEFAULT_BATTERY_DOD_PCT, shared.DEFAULT_BATTERY_DOD_PCT);
   const battery = (specs: object) => render(h(BatteryEquipmentSection, {
     project: projectOf({ hasBattery: true, batteryDOD: undefined, batteryEfficiencyPct: undefined, ...specs } as Partial<LegacyProjectSpecs>),
-    summary: { batteryUsableKWh: 0, batteryBackupAutonomyHours: 0 } as never, isDetailed: true, updateSpecs: noop,
+    isDetailed: true, updateSpecs: noop,
   }));
   assert.equal(valueOf(battery({}), 'dock-battery-efficiency'), '90', 'el campo muestra lo que usa el motor');
   assert.equal(valueOf(battery({ batteryDOD: 0, batteryEfficiencyPct: 0 }), 'dock-battery-dod'), '90');
@@ -71,20 +71,15 @@ const projectOf = (specs: Partial<LegacyProjectSpecs> = {}): ProjectSimulation =
 }
 
 // ── Bug 2: costo y venta por Wp reales ─────────────────────────────────────────────────────
+// F1 (Dock A): la franja de costo / ganancia / venta por Wp salió del dock (se ve en el visor). Ninguna cifra de relleno
+// (0.86, 1.08, 1,080) vuelve a aparecer en la sección, con o sin matriz.
 {
   const pricing = (summary: unknown) => render(h(PricingParamsSection, { project: projectOf({ pricingMode: 'cost_matrix' }), summary: summary as never, updateSpecs: noop }));
-  const stat = (html: string, label: string) => new RegExp(`${label}[\\s\\S]*?(\\+?\\$[\\d.,]+|—)`).exec(html)?.[1];
-  const zeros = pricing({ costMatrix: { costPerWattUSD: 0, salePricePerWattUSD: 0, precioKilosVentasUSD: 0 } });
-  assert.equal(stat(zeros, 'Costo /Wp'), '$0.00', 'costo real 0, no 0.86');
-  assert.equal(stat(zeros, 'Venta /Wp'), '$0.00', 'venta real 0, no 1.08');
-  assert.doesNotMatch(zeros, /0\.86|1\.08|1,080/);
-  const none = pricing({});
-  for (const label of ['Costo /Wp', 'Ganancia /Wp', 'Venta /Wp', 'Venta /kWp']) assert.equal(stat(none, label), '—', `${label} sin matriz`);
-  assert.equal(stat(pricing({ costMatrix: { costPerWattUSD: NaN, salePricePerWattUSD: Infinity } }), 'Venta /Wp'), '—', 'no calculable');
-  const real = pricing({ costMatrix: { costPerWattUSD: 0.9, salePricePerWattUSD: 1.2, precioKilosVentasUSD: 1200 } });
-  assert.equal(stat(real, 'Costo /Wp'), '$0.90');
-  assert.equal(stat(real, 'Venta /Wp'), '$1.20');
-  assert.equal(stat(real, 'Ganancia /Wp'), '+$0.30');
+  for (const summary of [{}, { costMatrix: { costPerWattUSD: 0, salePricePerWattUSD: 0, precioKilosVentasUSD: 0 } }, { costMatrix: { costPerWattUSD: 0.9, salePricePerWattUSD: 1.2, precioKilosVentasUSD: 1200 } }]) {
+    const html = pricing(summary);
+    assert.doesNotMatch(html, /Costo \/Wp|Ganancia \/Wp|Venta \/Wp|Venta \/kWp|Total de venta/, 'sin vistas previas en el dock');
+    assert.doesNotMatch(html, /0\.86|1\.08|1,080/, 'sin cifras de relleno');
+  }
 }
 
 // ── Bug 3: precio directo coherente ─────────────────────────────────────────────────────────

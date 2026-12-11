@@ -4,8 +4,12 @@ import pg from "pg";
 import jwt from "jsonwebtoken";
 import { createApp } from "../src/app.js";
 import { migrateDatabase } from "../src/database/migrations.js";
-import { parsePrimaryOrganizationId } from "../src/config.js";
 import {
+  parseAllowUnconfiguredPrimary,
+  parsePrimaryOrganizationId,
+} from "../src/config.js";
+import {
+  adoptAccountIntoPrimary,
   assertPrimaryOrganization,
   markPrimaryOrganization,
   parsePrimaryCliArgs,
@@ -145,6 +149,31 @@ test("sin organización principal las rutas de autenticación responden 503 serv
     401,
     "never guesses an organization",
   );
+  // Startup: an unmarked server does not start unless explicitly allowed (staging, dev and tests keep the 503).
+  await assert.rejects(
+    assertPrimaryOrganization(pool, {}),
+    /ALLOW_UNCONFIGURED_PRIMARY/,
+  );
+  await assertPrimaryOrganization(pool, { allowUnconfigured: true });
+  await assert.rejects(
+    assertPrimaryOrganization(pool, {
+      expected: electsun,
+      allowUnconfigured: true,
+    }),
+    /none is marked/,
+    "the assertion still applies when allowed",
+  );
+  // Adopting needs a marked primary.
+  const unmarked = capture();
+  assert.equal(
+    await runPrimaryOrganizationCli(
+      pool,
+      ["--adopt-email", stranger.email],
+      unmarked.out,
+    ),
+    1,
+  );
+  assert.match(unmarked.lines[0], /no hay organización principal/i);
 });
 
 test("el registro público responde 403 registration_disabled y no crea nada", async () => {
@@ -288,10 +317,14 @@ test("PRIMARY_ORGANIZATION_ID solo afirma: el arranque falla si no coincide con 
   assert.equal(parsePrimaryOrganizationId(undefined), undefined);
   assert.equal(parsePrimaryOrganizationId(""), undefined);
   assert.throws(() => parsePrimaryOrganizationId("con espacios"));
-  await assertPrimaryOrganization(pool, undefined);
-  await assertPrimaryOrganization(pool, electsun);
+  assert.equal(parseAllowUnconfiguredPrimary(undefined), false);
+  assert.equal(parseAllowUnconfiguredPrimary("true"), true);
+  assert.equal(parseAllowUnconfiguredPrimary("1"), true);
+  assert.throws(() => parseAllowUnconfiguredPrimary("yes"));
+  await assertPrimaryOrganization(pool, {});
+  await assertPrimaryOrganization(pool, { expected: electsun });
   await assert.rejects(
-    assertPrimaryOrganization(pool, retired),
+    assertPrimaryOrganization(pool, { expected: retired }),
     /does not match/,
   );
 });
@@ -643,4 +676,225 @@ test("bootstrap: crea la principal y un ADMIN con contraseña temporal que debe 
   } finally {
     await fresh.stop();
   }
+});
+
+test("POST /api/users con el correo de una cuenta retirada responde 409 con un código estable y un texto cierto", async () => {
+  const signIn = await login(app, admin.email);
+  assert.equal(signIn.status, 200);
+  const taken = await call("POST", "/api/users", signIn.body.token, {
+    name: "Duplicada",
+    email: stranger.email.toUpperCase(),
+    role: "EDITOR",
+  });
+  assert.equal(taken.status, 409);
+  assert.equal(taken.body.code, ACCOUNT_ERROR_CODES.emailInRetiredOrganization);
+  assert.equal(
+    taken.body.error,
+    "Ese correo ya tiene una cuenta. Pide a quien opera el servidor que la traslade a Electsun.",
+  );
+  assert.doesNotMatch(taken.body.error, /invitación/);
+  const teammate = await call("POST", "/api/users", signIn.body.token, {
+    name: "Duplicada",
+    email: editor.email,
+    role: "EDITOR",
+  });
+  assert.equal(teammate.status, 409);
+  assert.equal(teammate.body.code, ACCOUNT_ERROR_CODES.emailTaken);
+});
+
+test("CLI --adopt-email: traslada una cuenta de una organización retirada a la principal, idempotente", async () => {
+  assert.deepEqual(
+    parsePrimaryCliArgs([
+      "--adopt-email",
+      "X@Y.test",
+      "--role",
+      "editor",
+      "--require-password-change",
+      "--dry-run",
+    ]),
+    {
+      organizationId: undefined,
+      adoptEmail: "x@y.test",
+      role: "EDITOR",
+      requirePasswordChange: true,
+      dryRun: true,
+      adopt: false,
+    },
+  );
+  assert.throws(
+    () => parsePrimaryCliArgs(["--adopt-email", "x@y.test", "--role", "OWNER"]),
+    /--role/,
+  );
+  assert.throws(
+    () => parsePrimaryCliArgs(["--adopt-email", "x@y.test", "--adopt"]),
+    /--adopt-email/,
+  );
+  assert.throws(() => parsePrimaryCliArgs(["--role", "ADMIN"]), /Uso/);
+
+  const pending = await createAccount(pool, {
+    organizationId: retired,
+    email: "pendiente@retired.test",
+    name: "Invitada pendiente",
+    role: "ADMIN",
+  });
+  await pool.query(
+    "INSERT INTO agent_grants(id,organization_id,user_id,kind,name,scope,resource) VALUES('grant-retired',$1,$2,'token','QA','read','https://mcp.test/mcp')",
+    [retired, pending.id],
+  );
+  const before = (
+    await pool.query("SELECT auth_version,version FROM users WHERE id=$1", [
+      pending.id,
+    ])
+  ).rows[0];
+  const pendingToken = (await login(app, pending.email)).body;
+  assert.equal(pendingToken.code, ACCOUNT_ERROR_CODES.organizationRetired);
+
+  assert.equal(
+    await runPrimaryOrganizationCli(
+      pool,
+      ["--adopt-email", "nadie@retired.test"],
+      () => {},
+    ),
+    1,
+    "unknown email",
+  );
+  assert.equal(
+    await runPrimaryOrganizationCli(
+      pool,
+      ["--adopt-email", pending.email, "--org", retired],
+      () => {},
+    ),
+    1,
+    "--org must be the marked primary",
+  );
+
+  const dry = capture();
+  assert.equal(
+    await runPrimaryOrganizationCli(
+      pool,
+      ["--adopt-email", pending.email, "--dry-run"],
+      dry.out,
+    ),
+    0,
+  );
+  const plan = JSON.parse(dry.lines.join("\n"));
+  assert.equal(plan.dryRun, true);
+  assert.deepEqual(
+    {
+      from: plan.account.fromOrganizationId,
+      to: plan.account.toOrganizationId,
+      role: plan.account.role,
+      changed: plan.changed,
+    },
+    { from: retired, to: electsun, role: "LECTOR", changed: true },
+    "least privilege unless --role says otherwise",
+  );
+  assert.equal(
+    (
+      await pool.query("SELECT organization_id FROM users WHERE id=$1", [
+        pending.id,
+      ])
+    ).rows[0].organization_id,
+    retired,
+    "dry run writes nothing",
+  );
+
+  const moved = capture();
+  assert.equal(
+    await runPrimaryOrganizationCli(
+      pool,
+      [
+        "--adopt-email",
+        pending.email.toUpperCase(),
+        "--role",
+        "EDITOR",
+        "--require-password-change",
+      ],
+      moved.out,
+    ),
+    0,
+  );
+  assert.equal(JSON.parse(moved.lines.join("\n")).changed, true);
+  const row = (
+    await pool.query(
+      "SELECT organization_id,role,is_active,auth_version,version,must_change_password FROM users WHERE id=$1",
+      [pending.id],
+    )
+  ).rows[0];
+  assert.deepEqual(row, {
+    organization_id: electsun,
+    role: "EDITOR",
+    is_active: true,
+    auth_version: before.auth_version + 1,
+    version: before.version + 1,
+    must_change_password: true,
+  });
+  // Trace of the previous organization: an inactive membership with its old role.
+  assert.deepEqual(
+    (
+      await pool.query(
+        "SELECT organization_id,role,is_active FROM organization_memberships WHERE user_id=$1 ORDER BY organization_id",
+        [pending.id],
+      )
+    ).rows,
+    [{ organization_id: retired, role: "ADMIN", is_active: false }],
+  );
+  // The retired organization's data are untouched.
+  assert.equal(
+    (
+      await pool.query(
+        "SELECT organization_id FROM agent_grants WHERE id='grant-retired'",
+      )
+    ).rows[0].organization_id,
+    retired,
+  );
+  assert.equal(
+    (
+      await pool.query(
+        "SELECT organization_id FROM projects WHERE id='retired-project'",
+      )
+    ).rows[0].organization_id,
+    retired,
+  );
+  const signIn = await login(app, pending.email);
+  assert.equal(signIn.status, 200);
+  assert.equal(signIn.body.user.organizationId, electsun);
+  assert.equal(signIn.body.user.role, "EDITOR");
+
+  // Idempotent: a second run changes nothing (no new auth_version).
+  const again = capture();
+  assert.equal(
+    await runPrimaryOrganizationCli(
+      pool,
+      ["--adopt-email", pending.email, "--role", "EDITOR"],
+      again.out,
+    ),
+    0,
+  );
+  assert.equal(JSON.parse(again.lines.join("\n")).changed, false);
+  assert.equal(
+    (
+      await pool.query("SELECT auth_version FROM users WHERE id=$1", [
+        pending.id,
+      ])
+    ).rows[0].auth_version,
+    before.auth_version + 1,
+  );
+  // Without --require-password-change the flag is never set.
+  const plain = await createAccount(pool, {
+    organizationId: retired,
+    email: "sin-cambio@retired.test",
+    name: "Sin cambio",
+    role: "EDITOR",
+  });
+  const result = await adoptAccountIntoPrimary(pool, { email: plain.email });
+  assert.equal(result.changed, true);
+  assert.equal(
+    (
+      await pool.query("SELECT must_change_password FROM users WHERE id=$1", [
+        plain.id,
+      ])
+    ).rows[0].must_change_password,
+    false,
+  );
 });

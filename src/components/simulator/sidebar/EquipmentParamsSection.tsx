@@ -1,22 +1,20 @@
 import React from 'react';
-import { ProjectSimulation, FinancialSummaryResult, SystemSpecs } from '../../../types';
+import { ProjectSimulation, SystemSpecs } from '../../../types';
 import { useSimulationStore } from '../../../store/useSimulationStore';
 import { storeGenericPriceFor } from '../params/logic/storeGenericPrice';
 import { useShallow } from 'zustand/react/shallow';
 import { resolveAssumption, resolveAssumptions } from '../../../../shared/assumptions';
 import { resolveSystemLossesPct } from '../params/logic/dockDefaults';
 import { BatteryEquipmentSection } from './BatteryEquipmentSection';
-import { Field, ParamRow, StatStrip, ToggleGroup } from '../params/ui';
+import { Field, ParamRow, ToggleGroup } from '../params/ui';
 import { AdvancedDisclosure } from '../params/sections/equipment/AdvancedDisclosure';
 import { EquipmentGroupList } from '../params/sections/equipment/EquipmentGroupList';
-import { formatDcAcRatio, formatKW } from '../params/sections/equipment/equipmentGroupModel';
-import { calculateTotalDCCapacityKWp, calculateTotalInverterPowerKW } from '../../../utils/equipmentSpecsUtils';
+import { BestSupplierRow, buildGroupPrices, mainCatalogEquipment, type GroupPricingOptions } from '../params/sections/pricing/groupPricing';
+import { useProposalPriceCommit } from '../params/sections/pricing/useProposalPriceCommit';
 
 interface EquipmentParamsSectionProps {
   project: ProjectSimulation;
-  summary: FinancialSummaryResult;
   updateSpecs: (specs: Partial<SystemSpecs>) => void;
-  /** Ya no se usa: los colores salen de los tokens pd-* y cambian con la clase dark. */
 }
 
 const MODES = [
@@ -24,14 +22,24 @@ const MODES = [
   { value: 'manual' as const, label: 'Manual' },
 ];
 
-export const EquipmentParamsSection: React.FC<EquipmentParamsSectionProps> = ({ project, summary, updateSpecs }) => {
-  const { equipmentCatalog, openAIDatasheetModal } = useSimulationStore(useShallow((s) => ({ equipmentCatalog: s.equipmentCatalog, openAIDatasheetModal: s.openAIDatasheetModal })));
+/**
+ * «Equipos y precios»: modo, pérdidas, los grupos de paneles, inversores y baterías y, en cada tarjeta, su precio unitario,
+ * su proveedor y el enlace a las ofertas. Con precio Directo ($/W) los precios por equipo no aplican y no se muestran.
+ */
+export const EquipmentParamsSection: React.FC<EquipmentParamsSectionProps> = ({ project, updateSpecs }) => {
+  const { equipmentCatalog, openAIDatasheetModal, openSupplierPriceModal } = useSimulationStore(
+    useShallow((s) => ({ equipmentCatalog: s.equipmentCatalog, openAIDatasheetModal: s.openAIDatasheetModal, openSupplierPriceModal: s.openSupplierPriceModal })),
+  );
   const specs = project.specs;
   const isDetailed = !!specs.isDetailed;
   const mode = isDetailed ? 'manual' : 'catalog';
+  // Precio genérico (ADR 0006): etiqueta, registro al confirmar un precio a mano y pregunta (solo con sesión). Un solo estado
+  // para los tres tipos: la pregunta va atada a su tipo y su índice.
+  const genericPricing = useProposalPriceCommit(project.id);
+  const showPrices = specs.pricingMode !== 'direct_watt';
+  const pricing: GroupPricingOptions = { specs, equipmentCatalog, openSupplierPriceModal, updateSpecs, ...genericPricing };
+  const pricesOf = (kind: 'panel' | 'inverter' | 'battery') => (showPrices ? buildGroupPrices(kind, pricing) : undefined);
 
-  const totalDCKWp = calculateTotalDCCapacityKWp(specs);
-  const totalInverterKW = calculateTotalInverterPowerKW(specs);
   const losses = resolveSystemLossesPct(specs);
   const autoInfo = `Calcula los paneles para cubrir el ${resolveAssumptions(project).targetCoveragePct}% del consumo, con ${losses}% de pérdidas.`;
   const common = { mode, specs, catalog: equipmentCatalog, updateSpecs, onOpenScanner: openAIDatasheetModal, genericPriceFor: storeGenericPriceFor } as const;
@@ -54,10 +62,12 @@ export const EquipmentParamsSection: React.FC<EquipmentParamsSectionProps> = ({ 
           onChange={(value) => updateSpecs({ systemLosses: parseFloat(value) || 0 })}
         />
       </ParamRow>
+      {showPrices && <BestSupplierRow specs={specs} selected={mainCatalogEquipment(specs, equipmentCatalog)} updateSpecs={updateSpecs} />}
 
       <EquipmentGroupList
         kind="panel"
         {...common}
+        prices={pricesOf('panel')}
         autoCalculate={{
           checked: !!specs.autoCalculatePanels,
           onChange: (checked) => updateSpecs({ autoCalculatePanels: checked }),
@@ -103,17 +113,9 @@ export const EquipmentParamsSection: React.FC<EquipmentParamsSectionProps> = ({ 
         )}
       </EquipmentGroupList>
 
-      <EquipmentGroupList kind="inverter" {...common} />
+      <EquipmentGroupList kind="inverter" {...common} prices={pricesOf('inverter')} />
 
-      <BatteryEquipmentSection project={project} summary={summary} isDetailed={isDetailed} updateSpecs={updateSpecs} />
-
-      <StatStrip
-        items={[
-          { label: 'DC', value: `${totalDCKWp.toFixed(2)} kWp` },
-          { label: 'AC', value: `${formatKW(totalInverterKW)} kW` },
-          { label: 'DC/AC', value: formatDcAcRatio(totalDCKWp, totalInverterKW) },
-        ]}
-      />
+      <BatteryEquipmentSection project={project} isDetailed={isDetailed} updateSpecs={updateSpecs} prices={pricesOf('battery')} />
     </div>
   );
 };

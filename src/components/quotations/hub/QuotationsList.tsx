@@ -3,7 +3,10 @@ import { AlertTriangle, CloudUpload, FileText, FolderInput, Search, Trash2 } fro
 import { effectiveQuotationStatus, formatMoney, type QuotationCurrency } from '../../../../shared/quotations';
 import type { ProjectFolder } from '../../../types/folder';
 import type { QuotationRecord } from '../../../types/quotation';
-import { formatQuotationDate, quotationTotalCents, quotationValidityLabel, type QuotationSyncIssue } from '../../../utils/quotationSummary';
+import {
+  QUOTATION_VIEWS, formatQuotationDate, quotationTotalCents, quotationValidityLabel, quotationViewOption, type QuotationSyncIssue, type QuotationView,
+} from '../../../utils/quotationSummary';
+import { writeQuotationDrag } from './quotationDrag';
 import { CURRENCY_NAMES, CurrencyFlag } from '../common/CurrencyFlag';
 import { QuotationStatusChip } from '../common/QuotationStatusChip';
 
@@ -29,10 +32,14 @@ interface QuotationsListProps {
   folders: readonly ProjectFolder[];
   query: string;
   currency: 'all' | QuotationCurrency;
+  /** Vista por estado efectivo del selector «Estado», con el recuento de cada una en el ámbito de carpeta y autor. */
+  view: QuotationView;
+  counts: Record<QuotationView, number>;
   bulkMessage: string | null;
   issueFor: (id: string) => QuotationSyncIssue | null;
   onQuery: (query: string) => void;
   onCurrency: (currency: 'all' | QuotationCurrency) => void;
+  onView: (view: QuotationView) => void;
   onSelect: (id: string) => void;
   onOpen: (id: string) => void;
   onToggle: (id: string) => void;
@@ -101,7 +108,7 @@ export function QuotationCards({ quotations, today, selectedId, issueFor, onSele
 
 /** Lista de cotizaciones: número resaltado, cliente, fechas, total y estado al final de la fila. */
 export function QuotationsList(props: QuotationsListProps) {
-  const { quotations, totalCount, today, readOnly, selectedId, checked, folders, query, currency, bulkMessage, issueFor, mobile = false } = props;
+  const { quotations, totalCount, today, readOnly, selectedId, checked, folders, query, currency, view, counts, bulkMessage, issueFor, mobile = false } = props;
   const [target, setTarget] = useState('');
   const allChecked = quotations.length > 0 && quotations.every((q) => checked.has(q.id));
   const someChecked = quotations.some((q) => checked.has(q.id));
@@ -132,6 +139,9 @@ export function QuotationsList(props: QuotationsListProps) {
             <span className="sr-only">Buscar cotizaciones</span>
             <input type="search" value={query} onChange={(e) => props.onQuery(e.target.value)} placeholder="Número, cliente o proyecto" />
           </label>
+          <select className="qh-select qh-status-select" aria-label="Estado" value={view} onChange={(e) => props.onView(e.target.value as QuotationView)}>
+            {QUOTATION_VIEWS.map((item) => <option key={item.id} value={item.id}>{quotationViewOption(item.id, counts)}</option>)}
+          </select>
           <label>
             <span className="sr-only">Moneda</span>
             <select className="qh-select" value={currency} onChange={(e) => props.onCurrency(e.target.value as 'all' | QuotationCurrency)}>
@@ -175,7 +185,7 @@ export function QuotationsList(props: QuotationsListProps) {
           ) : (
             <>
               <h3>Ninguna cotización coincide</h3>
-              <p>Prueba con otro número, cliente o proyecto, otra moneda u otra vista o carpeta.</p>
+              <p>Prueba con otro número, cliente o proyecto, otro estado o moneda, u otra carpeta o autor.</p>
               <button type="button" className="qh-btn" onClick={props.onClearFilters}>Quitar filtros</button>
             </>
           )}
@@ -214,6 +224,9 @@ export function QuotationsList(props: QuotationsListProps) {
                 return (
                   <tr
                     key={quotation.id}
+                    // Se arrastra a una carpeta del dock lateral (tipo propio, nunca el de las propuestas de Inicio).
+                    draggable={!readOnly || undefined}
+                    onDragStart={readOnly ? undefined : (e) => writeQuotationDrag(e.dataTransfer, quotation.id)}
                     data-id={quotation.id}
                     tabIndex={0}
                     aria-current={selected ? 'true' : undefined}

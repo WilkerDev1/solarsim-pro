@@ -60,7 +60,7 @@ import {
   GEMINI_PROXY_BASE,
 } from "../../shared/organizationAi.js";
 /** Version of this API (`/api/health`, `/api/bootstrap`); `scripts/release.ts` rewrites the first `version:` here. */
-export const API_INFO = { version: "2.17.1" } as const;
+export const API_INFO = { version: "2.18.0" } as const;
 /** Import-safe composition root: tests inject an isolated pool; only index.ts starts HTTP. */
 export function createApp(options: {
   pool: Pool;

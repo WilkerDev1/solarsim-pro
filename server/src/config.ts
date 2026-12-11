@@ -77,6 +77,8 @@ export interface ServerConfig {
   primaryOrganizationId?: string;
   /** Days after a token's issue time during which `/api/auth/refresh` still renews it (REFRESH_WINDOW_DAYS). */
   refreshWindowDays: number;
+  /** ALLOW_UNCONFIGURED_PRIMARY=true: staging, development and tests may start with no primary marked (503 on sign-in). */
+  allowUnconfiguredPrimary: boolean;
   port: number;
   database: {
     host: string;
@@ -132,8 +134,9 @@ export function readDatabaseConfig(
   };
 }
 /**
- * `PRIMARY_ORGANIZATION_ID` is optional and only an assertion: startup fails when it does not match the organization
- * marked primary in the database. It never chooses one.
+ * `PRIMARY_ORGANIZATION_ID` is only an assertion: startup fails when it does not match the organization marked primary
+ * in the database. It never chooses one. The API itself accepts it empty (staging, tests); the production compose file
+ * requires it.
  */
 export function parsePrimaryOrganizationId(value: unknown): string | undefined {
   if (value === undefined || value === "") return undefined;
@@ -153,6 +156,16 @@ export function parseRefreshWindowDays(value: unknown): number {
       "REFRESH_WINDOW_DAYS must be a whole number of days between 1 and 365.",
     );
   return days;
+}
+/**
+ * `ALLOW_UNCONFIGURED_PRIMARY`: absent or empty is false (production: the API does not start without a marked primary
+ * organization); only `true`/`1` allow it and `false`/`0` are explicit; anything else fails at startup.
+ */
+export function parseAllowUnconfiguredPrimary(value: unknown): boolean {
+  if (value === undefined || value === "" || value === "false" || value === "0")
+    return false;
+  if (value === "true" || value === "1") return true;
+  throw new Error("ALLOW_UNCONFIGURED_PRIMARY must be true or false.");
 }
 export function readConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
   assertJwtSecret(env.JWT_SECRET);
@@ -175,6 +188,9 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
       env.PRIMARY_ORGANIZATION_ID,
     ),
     refreshWindowDays: parseRefreshWindowDays(env.REFRESH_WINDOW_DAYS),
+    allowUnconfiguredPrimary: parseAllowUnconfiguredPrimary(
+      env.ALLOW_UNCONFIGURED_PRIMARY,
+    ),
     port,
     database,
   };

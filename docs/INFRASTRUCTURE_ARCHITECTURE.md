@@ -228,10 +228,10 @@ Rollback: la API 2.16.0 ignora la tabla nueva (no borrarla) y sigue leyendo la c
 
 ### Organización única: marcar la principal (migración 016)
 
-Desde esta API solo la organización marcada con `organizations.is_primary` da acceso ([Organización única](DATABASE_AND_API_SPECIFICATION.md#organización-única)). Sin principal, el inicio de sesión responde 503 `server_not_configured`: hay que **marcarla antes** de recrear la API. En producción es la organización real de Electsun, `org-1788200140174-n0rgw`, cuyo id nunca cambia. `org-electsun-default` (catálogo de referencia) nunca puede ser principal y la CLI la rechaza.
+Desde esta API solo la organización marcada con `organizations.is_primary` da acceso ([Organización única](DATABASE_AND_API_SPECIFICATION.md#organización-única)). Sin principal marcada la API **no arranca** (solo el staging, el desarrollo y las pruebas lo permiten con `ALLOW_UNCONFIGURED_PRIMARY=true`, y entonces el inicio de sesión responde 503 `server_not_configured`), y la composición de producción exige `PRIMARY_ORGANIZATION_ID`: hay que **marcarla antes** de recrear la API. Producción nunca define `ALLOW_UNCONFIGURED_PRIMARY`. En producción es la organización real de Electsun, `org-1788200140174-n0rgw`, cuyo id nunca cambia. `org-electsun-default` (catálogo de referencia) nunca puede ser principal y la CLI la rechaza.
 
 1. **Checkpoint** y ensayo de restauración. El ensayo debe terminar en `[1..16]`.
-2. **Construir la imagen** y preparar la composición candidata como en el paso 4 del [despliegue](#despliegue-de-la-api), **sin** `up` todavía. Las órdenes siguientes usan la imagen nueva en contenedores de un solo uso, en la red de la base, mientras la API anterior sigue sirviendo:
+2. **Construir la imagen** y preparar la composición candidata como en el paso 4 del [despliegue](#despliegue-de-la-api), **sin** `up` todavía, con `PRIMARY_ORGANIZATION_ID=org-1788200140174-n0rgw` ya en el `.env` de la API: la composición la exige y no se interpreta sin ella (tampoco para los `run --rm` siguientes). Las órdenes siguientes usan la imagen nueva en contenedores de un solo uso, en la red de la base, mientras la API anterior sigue sirviendo:
 
    ```bash
    cd ~/servicios/solarsim-api
@@ -247,15 +247,23 @@ Desde esta API solo la organización marcada con `organizations.is_primary` da a
    ```
 
    Revisar el JSON: `organizations` (cuentas, activas y propuestas de cada una; las demás quedan retiradas), `usersByOrganization`, `membershipsIntoTarget`, `pendingInvitations` (dejan de servir: avisar a quien la esperaba y crearle la cuenta), `agentGrants` (siguen valiendo si su dueño está en la principal) y `wouldAdopt`/`blockedWithoutAdopt`. Si `wouldAdopt` no está vacío, son cuentas cuyo único vínculo con la principal es una membresía secundaria: confirmar con el responsable antes de usar `--adopt`, que las mueve a la principal con el rol de esa membresía. Guardar la salida con el checkpoint.
+
+   **Invitación pendiente de producción.** El inventario de producción tiene una invitación pendiente; desde esta API las invitaciones responden 410 y dejan de servir. Si su correo no tiene cuenta, un ADMIN la crea desde «Cuentas del equipo». Si el correo ya tiene cuenta en una organización retirada (el correo es único en toda la base), crearla responde 409 `email_in_retired_organization` y hay que trasladarla después del paso 4:
+
+   ```bash
+   docker compose -f $C run --rm --no-deps api node dist/server/src/cli/primaryOrganization.js --adopt-email <correo> --role EDITOR --require-password-change --dry-run
+   ```
+
+   Revisar el plan (`fromOrganizationId`, `role`) y repetir sin `--dry-run`. En una transacción la cuenta pasa a la principal con ese rol (LECTOR si no se indica), se reactiva, sube `auth_version` (sus tokens anteriores mueren), deja su organización anterior como membresía inactiva y, con `--require-password-change`, debe cambiar la contraseña al entrar. Los datos de la organización retirada no se mueven. Repetirlo no cambia nada (`changed: false`). Comunicarle la contraseña de siempre o, si no la recuerda, que un ADMIN se la restablezca.
 4. **Marcar**: la misma orden sin `--dry-run` (y con `--adopt` solo si se decidió en el paso anterior). Una sola transacción quita la marca anterior y pone la nueva. La API anterior ignora la columna, así que no cambia nada hasta recrearla.
-5. Opcional: `PRIMARY_ORGANIZATION_ID=org-1788200140174-n0rgw` en el `.env` de la API. Es solo una comprobación: si no coincide con la fila marcada, la API no arranca y el contenedor anterior sigue sin cambios hasta corregirla.
+5. **Comprobación de arranque**: `PRIMARY_ORGANIZATION_ID` (definida en el paso 2) es solo una comprobación: si no coincide con la fila marcada, o no hay ninguna, la API no arranca y el contenedor anterior sigue sin cambios hasta corregirla.
 6. **API**: copiar la candidata y `docker compose up -d --no-deps --no-build api`. Verificar como en el paso 5 del despliegue y además: una cuenta de Electsun inicia sesión, `GET /api/organizations` devuelve una sola organización y `POST /api/auth/register` responde 403 `registration_disabled`.
 7. **Web**: la imagen de Caddy nueva devuelve en modo `proxy` el mismo cuerpo de registro cerrado que la API. Es un cambio de texto; puede ir después.
 8. Worker y MCP remoto no cambian (el selector de organizaciones del OAuth desaparece en la API). `MIN_CLIENT_VERSION` tampoco.
 
-Instalación nueva (sin datos): `docker compose run --rm --no-deps api node dist/server/src/cli/bootstrap.js --org-name <nombre> --admin-name <nombre> --admin-email <correo>` crea la organización principal y su primer ADMIN, e imprime una sola vez su contraseña temporal. `--admin-password-stdin` (con `-T` y la contraseña por la entrada estándar) la fija sin imprimirla, como hace el staging.
+Instalación nueva (sin datos): elegir el id, ponerlo en `PRIMARY_ORGANIZATION_ID` del `.env` y ejecutar `docker compose run --rm --no-deps api node dist/server/src/cli/bootstrap.js --org-id "$PRIMARY_ORGANIZATION_ID" --org-name <nombre> --admin-name <nombre> --admin-email <correo>`, que crea la organización principal y su primer ADMIN, e imprime una sola vez su contraseña temporal. `--admin-password-stdin` (con `-T` y la contraseña por la entrada estándar) la fija sin imprimirla, como hace el staging.
 
-Rollback: la imagen anterior funciona sobre la 016 y la marca, pero vuelve a abrir el registro, las invitaciones y el acceso de las organizaciones retiradas. No quitar la marca: la API nueva la necesita al volver.
+Rollback: la imagen anterior funciona sobre la 016 y la marca, pero vuelve a abrir el registro, las invitaciones y el acceso de las organizaciones retiradas. No quitar la marca: la API nueva la necesita al volver. Al volver a la imagen anterior, los tokens (JWT y de agente) de las cuentas de organizaciones retiradas vuelven a valer y `POST /api/auth/register` vuelve a crear organizaciones: Caddy cierra el registro solo en la web; el escritorio llama a la API directamente y no pasa por esa regla. Un rollback corto basta revisarlo al volver; uno largo exige revisar al terminar las cuentas, organizaciones, invitaciones y accesos de agente creados o usados mientras tanto (`primaryOrganization --org <id> --dry-run` los lista) y suspender o revocar lo que no corresponda.
 
 ### Gestor de cuentas (contraseñas temporales)
 

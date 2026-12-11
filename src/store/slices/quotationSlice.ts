@@ -379,10 +379,11 @@ export const createQuotationSlice: SimulationSlice<QuotationSlice> = (set, get) 
       }
       sync();
     },
-    syncQuotationsWithServer: () => {
+    syncQuotationsWithServer: (options) => {
       const initial = get(), generation = initial.sessionGeneration, user = initial.syncSettings.currentUser;
       if (running?.generation === generation) {
-        running.rerun = true;
+        // Solo una edición llegada durante la pasada pide repetirla; quien solo quiere el estado al día se une a ella.
+        if (!options?.joinRunning) running.rerun = true;
         return running.promise;
       }
       if (!user || !initial.syncSettings.authToken)
@@ -663,7 +664,7 @@ export const createQuotationSlice: SimulationSlice<QuotationSlice> = (set, get) 
               // new serverTimestamp on every list and storing it would rewrite the whole workspace on every heartbeat.
               ...(listed.serverTimestamp && (full || listed.quotations.length || listed.deletedIds.length) ? { quotationSyncCursor: { scope, serverTimestamp: listed.serverTimestamp } } : {}),
               quotationSyncFeedback: failures || unresolved || refusedDeletions
-                ? `${failures} cotización(es) pendientes: hay conflictos, rechazos del servidor, subidas de imágenes o adjuntos pendientes o permisos distintos. Revisa y sincroniza.`
+                ? `${failures} cotización(es) pendientes: hay conflictos, rechazos del servidor, subidas de imágenes o adjuntos pendientes o permisos distintos. Los conflictos y rechazos se resuelven en el detalle de cada cotización; lo demás se reintenta solo.`
                 : null,
             };
           });

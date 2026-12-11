@@ -16,8 +16,9 @@ services:
       # Opcional (32+ caracteres): cifra las claves de IA de las organizaciones; vacío = derivada de JWT_SECRET (ADR 0014).
       AI_KEY_ENCRYPTION_SECRET: ${AI_KEY_ENCRYPTION_SECRET:-}
       MIN_CLIENT_VERSION: ${MIN_CLIENT_VERSION:-2.7.1}
-      # Opcional: solo comprueba que la organización principal marcada es esta; si no coincide, la API no arranca.
-      PRIMARY_ORGANIZATION_ID: ${PRIMARY_ORGANIZATION_ID:-}
+      # Obligatoria: la organización principal marcada (primaryOrganization/bootstrap). Si no coincide con la fila
+      # marcada, o no hay ninguna, la API no arranca. Producción nunca define ALLOW_UNCONFIGURED_PRIMARY.
+      PRIMARY_ORGANIZATION_ID: ${PRIMARY_ORGANIZATION_ID:?Marca la organización principal y pon su id (docs/INFRASTRUCTURE_ARCHITECTURE.md)}
       # Días desde la emisión en que /api/auth/refresh aún renueva una sesión caducada (1–365; inválido = no arranca).
       REFRESH_WINDOW_DAYS: ${REFRESH_WINDOW_DAYS:-30}
       # MCP remoto (docs/MCP_REMOTE.md): apagado si MCP_REMOTE_ENABLED no es "true".

@@ -1,6 +1,8 @@
 /**
  * Marks the primary organization (operations; docs/INFRASTRUCTURE_ARCHITECTURE.md):
  *   node dist/server/src/cli/primaryOrganization.js --org <id> [--dry-run] [--adopt]
+ * Moves one existing account of a retired organization into the primary one:
+ *   node dist/server/src/cli/primaryOrganization.js --adopt-email <correo> [--role ADMIN|EDITOR|LECTOR] [--require-password-change] [--dry-run]
  * Reads DB_* like the API. Prints JSON; exit 1 on an operator error (nothing written).
  */
 import "dotenv/config";

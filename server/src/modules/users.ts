@@ -78,7 +78,7 @@ async function emailConflict(
       }
     : {
         error:
-          "Ese correo pertenece a una cuenta de una organización retirada. Usa otro correo.",
+          "Ese correo ya tiene una cuenta. Pide a quien opera el servidor que la traslade a Electsun.",
         code: ACCOUNT_ERROR_CODES.emailInRetiredOrganization,
       };
 }
@@ -268,14 +268,15 @@ export function registerUsersRoutes(
     } catch (error: any) {
       await client.query("ROLLBACK");
       // A concurrent creation took the email between the check and the insert.
-      if (error.code === "23505")
+      if (error.code === "23505") {
         return c.json(
-          {
-            error: "Ese correo ya pertenece a otra cuenta.",
+          (await emailConflict(client, email!, actor.organizationId)) ?? {
+            error: "Ese correo ya pertenece a otra cuenta del equipo.",
             code: ACCOUNT_ERROR_CODES.emailTaken,
           },
           409,
         );
+      }
       throw error;
     } finally {
       client.release();
