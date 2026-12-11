@@ -56,6 +56,36 @@ try {
     }
   }
   assert.ok(ready, "Isolated PostgreSQL TCP listener must become ready");
+  // Production default: with no primary organization marked the API refuses to start (it would answer 503 to every
+  // sign-in behind a healthy /api/health). Staging and this smoke opt in with ALLOW_UNCONFIGURED_PRIMARY=true.
+  let unconfiguredRefused = false;
+  try {
+    docker(
+      "run",
+      "--rm",
+      "--network",
+      network,
+      "-e",
+      `DB_HOST=${database}`,
+      "-e",
+      "DB_USER=qa_user",
+      "-e",
+      "DB_NAME=qa_db",
+      "-e",
+      `DB_PASSWORD=${password}`,
+      "-e",
+      `JWT_SECRET=${randomUUID()}${randomUUID()}`,
+      "solarsim-api:qa-modular",
+    );
+  } catch (error) {
+    unconfiguredRefused = String(
+      (error as { stderr?: string }).stderr,
+    ).includes("ALLOW_UNCONFIGURED_PRIMARY");
+  }
+  assert.ok(
+    unconfiguredRefused,
+    "Without a marked primary organization the API does not start unless explicitly allowed",
+  );
   docker(
     "run",
     "-d",
@@ -75,6 +105,8 @@ try {
     `DB_PASSWORD=${password}`,
     "-e",
     `JWT_SECRET=${randomUUID()}${randomUUID()}`,
+    "-e",
+    "ALLOW_UNCONFIGURED_PRIMARY=true",
     "solarsim-api:qa-modular",
   );
   const base = `http://${docker("port", api, "3000").split("\n")[0]}`;
@@ -374,7 +406,7 @@ try {
     "A rotated JWT_SECRET leaves the AI key to be re-entered, never a crash",
   );
   console.log(
-    "Built image smoke passed: Node24 ESM contracts, non-root, PostgreSQL health, closed registration, bootstrap and primary CLIs, feature CAS, PRIMARY_ORGANIZATION_ID and DB/JWT rotation.",
+    "Built image smoke passed: Node24 ESM contracts, non-root, PostgreSQL health, closed registration, no start without a primary unless allowed, bootstrap and primary CLIs, feature CAS, PRIMARY_ORGANIZATION_ID and DB/JWT rotation.",
   );
 } finally {
   for (const name of [api, database]) {

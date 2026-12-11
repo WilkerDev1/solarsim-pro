@@ -25,18 +25,26 @@ export async function currentPrimaryOrganization(
 }
 
 /**
- * `PRIMARY_ORGANIZATION_ID` is an assertion, never a choice: when set, startup fails unless that exact organization is
- * the one marked primary. Unset, nothing is checked (an unmarked server answers 503 `server_not_configured`).
+ * Startup check (`src/index.ts`). Without a marked primary organization every sign-in answers 503 while
+ * `/api/health` stays 200, so the API refuses to start unless `allowUnconfigured` (`ALLOW_UNCONFIGURED_PRIMARY=true`:
+ * staging, development and tests, which keep the 503). `expected` (`PRIMARY_ORGANIZATION_ID`) is an assertion, never a
+ * choice: when set, startup fails unless that exact organization is the one marked primary.
  */
 export async function assertPrimaryOrganization(
   db: Db,
-  expected: string | undefined,
+  options: { expected?: string; allowUnconfigured?: boolean },
 ): Promise<void> {
-  if (!expected) return;
   const current = await currentPrimaryOrganization(db);
-  if (current?.id !== expected)
+  if (options.expected) {
+    if (current?.id !== options.expected)
+      throw new Error(
+        `PRIMARY_ORGANIZATION_ID does not match the primary organization in the database (${current ? "another one is marked" : "none is marked"}).`,
+      );
+    return;
+  }
+  if (!current && !options.allowUnconfigured)
     throw new Error(
-      `PRIMARY_ORGANIZATION_ID does not match the primary organization in the database (${current ? "another one is marked" : "none is marked"}).`,
+      "No primary organization is marked: mark it with the primaryOrganization CLI (or bootstrap a new installation) before starting the API. Only staging, development and tests may start without one (ALLOW_UNCONFIGURED_PRIMARY=true).",
     );
 }
 
@@ -254,29 +262,185 @@ export async function markPrimaryOrganization(
   }
 }
 
-export interface PrimaryCliArgs {
-  organizationId: string;
+export interface AdoptAccountResult {
   dryRun: boolean;
-  adopt: boolean;
+  /** False when the account already belonged to the primary organization: nothing was written. */
+  changed: boolean;
+  account: {
+    userId: string;
+    email: string;
+    fromOrganizationId: string;
+    toOrganizationId: string;
+    previousRole: string;
+    role: string;
+    reactivated: boolean;
+    requirePasswordChange: boolean;
+  };
 }
 
-/** `--org <id> [--dry-run] [--adopt]`; anything else is an error. */
+/**
+ * Moves an existing account (email unique in the whole database) from a retired organization into the primary one,
+ * in ONE transaction: its own organization becomes the primary with `role` (LECTOR unless given: least privilege), it
+ * is active again, `auth_version` and `version` go up (every old token dies) and, only with `requirePasswordChange`,
+ * `must_change_password` is set. Its previous organization stays as an INACTIVE membership row (trace, and no access
+ * for an API that still reads memberships). Nothing of the retired organization (projects, clients, grants) moves or
+ * is deleted. Idempotent: an account already in the primary organization is reported with `changed: false`.
+ */
+export async function adoptAccountIntoPrimary(
+  pool: Pool,
+  options: {
+    email: string;
+    role?: AccountRoleName;
+    requirePasswordChange?: boolean;
+    dryRun?: boolean;
+    /** `--org`: when given it must be the marked primary organization. */
+    organizationId?: string;
+  },
+): Promise<AdoptAccountResult> {
+  const email = options.email.trim().toLowerCase();
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await assertMigration016(client);
+    await client.query("LOCK TABLE organizations IN SHARE ROW EXCLUSIVE MODE");
+    const primary = await currentPrimaryOrganization(client);
+    if (!primary)
+      throw new OperationError(
+        "No hay organización principal marcada: márcala antes de trasladar cuentas.",
+      );
+    if (options.organizationId && options.organizationId !== primary.id)
+      throw new OperationError(
+        `--org ${options.organizationId} no es la organización principal (${primary.id}).`,
+      );
+    const user = (
+      await client.query(
+        "SELECT id,email,organization_id,role,is_active FROM users WHERE lower(email)=$1 FOR UPDATE",
+        [email],
+      )
+    ).rows[0];
+    if (!user)
+      throw new OperationError(`No existe una cuenta con el correo ${email}.`);
+    const previousRole = normalizeRole(user.role);
+    const role = options.role ?? "LECTOR";
+    const requirePasswordChange = options.requirePasswordChange === true;
+    const changed = user.organization_id !== primary.id;
+    const result: AdoptAccountResult = {
+      dryRun: options.dryRun === true,
+      changed,
+      account: {
+        userId: user.id,
+        email: user.email,
+        fromOrganizationId: user.organization_id,
+        toOrganizationId: primary.id,
+        previousRole,
+        role: changed ? role : previousRole,
+        reactivated: changed && user.is_active !== true,
+        requirePasswordChange: changed && requirePasswordChange,
+      },
+    };
+    if (!changed || options.dryRun) {
+      await client.query("ROLLBACK");
+      return result;
+    }
+    await client.query(
+      `INSERT INTO organization_memberships(organization_id,user_id,role,is_active) VALUES($1,$2,$3,FALSE)
+       ON CONFLICT (organization_id,user_id) DO UPDATE SET is_active=FALSE`,
+      [user.organization_id, user.id, previousRole],
+    );
+    // A secondary membership into the primary (never granted anything since Solo Electsun) mirrors the new role, so
+    // an API that still reads memberships does not see an inactive row in the account's own organization.
+    await client.query(
+      "UPDATE organization_memberships SET role=$3,is_active=TRUE WHERE organization_id=$1 AND user_id=$2",
+      [primary.id, user.id, role],
+    );
+    await client.query(
+      `UPDATE users SET organization_id=$2,role=$3,is_active=TRUE,auth_version=auth_version+1,version=version+1,
+         must_change_password=(must_change_password OR $4),updated_at=clock_timestamp()
+       WHERE id=$1`,
+      [user.id, primary.id, role, requirePasswordChange],
+    );
+    await client.query("COMMIT");
+    return result;
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+type AccountRoleName = "ADMIN" | "EDITOR" | "LECTOR";
+
+export interface PrimaryCliArgs {
+  /** Required to mark; optional with `--adopt-email` (then it must be the marked primary). */
+  organizationId: string | undefined;
+  dryRun: boolean;
+  adopt: boolean;
+  adoptEmail?: string;
+  role?: AccountRoleName;
+  requirePasswordChange?: boolean;
+}
+
+const PRIMARY_CLI_USAGE =
+  "Uso: primaryOrganization --org <id> [--dry-run] [--adopt] | primaryOrganization --adopt-email <correo> [--role ADMIN|EDITOR|LECTOR] [--require-password-change] [--dry-run]";
+
+/**
+ * `--org <id> [--dry-run] [--adopt]` marks the primary organization; `--adopt-email <correo> [--role R]
+ * [--require-password-change] [--dry-run] [--org <id>]` moves one account into it. Anything else is an error.
+ */
 export function parsePrimaryCliArgs(argv: string[]): PrimaryCliArgs {
-  let organizationId: string | undefined;
+  let organizationId: string | undefined, adoptEmail: string | undefined;
+  let role: string | undefined;
   let dryRun = false,
-    adopt = false;
+    adopt = false,
+    requirePasswordChange = false;
+  const value = (i: number) => {
+    const next = argv[i];
+    if (!next || next.startsWith("--"))
+      throw new OperationError(PRIMARY_CLI_USAGE);
+    return next;
+  };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === "--dry-run") dryRun = true;
     else if (arg === "--adopt") adopt = true;
-    else if (arg === "--org") organizationId = argv[++i];
+    else if (arg === "--require-password-change") requirePasswordChange = true;
+    else if (arg === "--org") organizationId = value(++i);
     else if (arg.startsWith("--org=")) organizationId = arg.slice(6);
+    else if (arg === "--adopt-email") adoptEmail = value(++i);
+    else if (arg.startsWith("--adopt-email=")) adoptEmail = arg.slice(14);
+    else if (arg === "--role") role = value(++i);
+    else if (arg.startsWith("--role=")) role = arg.slice(7);
     else throw new OperationError(`Argumento desconocido: ${arg}`);
   }
-  if (!organizationId || organizationId.startsWith("--"))
+  if (adoptEmail !== undefined) {
+    if (adopt)
+      throw new OperationError(
+        "--adopt-email traslada una sola cuenta y no se combina con --adopt.",
+      );
+    const normalized = role?.trim().toUpperCase();
+    if (
+      role !== undefined &&
+      normalized !== "ADMIN" &&
+      normalized !== "EDITOR" &&
+      normalized !== "LECTOR"
+    )
+      throw new OperationError("--role debe ser ADMIN, EDITOR o LECTOR.");
+    if (!adoptEmail.trim()) throw new OperationError(PRIMARY_CLI_USAGE);
+    return {
+      organizationId,
+      adoptEmail: adoptEmail.trim().toLowerCase(),
+      role: normalized as AccountRoleName | undefined,
+      requirePasswordChange,
+      dryRun,
+      adopt: false,
+    };
+  }
+  if (role !== undefined || requirePasswordChange)
     throw new OperationError(
-      "Uso: primaryOrganization --org <id> [--dry-run] [--adopt]",
+      `--role y --require-password-change solo van con --adopt-email. ${PRIMARY_CLI_USAGE}`,
     );
+  if (!organizationId) throw new OperationError(PRIMARY_CLI_USAGE);
   return { organizationId, dryRun, adopt };
 }
 
@@ -290,16 +454,28 @@ export async function runPrimaryOrganizationCli(
 ): Promise<number> {
   try {
     const args = parsePrimaryCliArgs(argv);
-    if (args.organizationId === REFERENCE_CATALOG_ORGANIZATION_ID)
+    if (args.adoptEmail !== undefined) {
+      const result = await adoptAccountIntoPrimary(pool, {
+        email: args.adoptEmail,
+        role: args.role,
+        requirePasswordChange: args.requirePasswordChange,
+        dryRun: args.dryRun,
+        organizationId: args.organizationId,
+      });
+      out(JSON.stringify(result, null, 2));
+      return 0;
+    }
+    const organizationId = args.organizationId!;
+    if (organizationId === REFERENCE_CATALOG_ORGANIZATION_ID)
       throw new OperationError(
         `${REFERENCE_CATALOG_ORGANIZATION_ID} es dueña del catálogo de referencia y no puede ser la organización principal.`,
       );
     await assertMigration016(pool);
     if (args.dryRun) {
-      const inventory = await primaryInventory(pool, args.organizationId);
+      const inventory = await primaryInventory(pool, organizationId);
       if (!inventory.target)
         throw new OperationError(
-          `No existe la organización ${args.organizationId}.`,
+          `No existe la organización ${organizationId}.`,
         );
       out(
         JSON.stringify(
@@ -316,7 +492,7 @@ export async function runPrimaryOrganizationCli(
       return 0;
     }
     const result = await markPrimaryOrganization(pool, {
-      organizationId: args.organizationId,
+      organizationId,
       adopt: args.adopt,
     });
     out(JSON.stringify({ dryRun: false, ...result }, null, 2));

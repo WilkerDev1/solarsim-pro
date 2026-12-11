@@ -1,5 +1,5 @@
 -- Staging SINTÉTICO: la organización B como una de las organizaciones retiradas de producción (Solo Electsun).
--- Queda en la base con su ADMIN y una propuesta, pero no es la principal: no inicia sesión (403
+-- Queda en la base con su ADMIN, una propuesta, un cliente y un equipo, pero no es la principal: no inicia sesión (403
 -- organization_retired) y la principal no ve sus datos. Idempotente.
 --
 -- Uso (psql en el contenedor de la base; la contraseña nunca va aquí, solo su hash bcrypt):
@@ -18,4 +18,13 @@ INSERT INTO projects (id, organization_id, created_by_id, created_by_name, last_
 VALUES ('stg-b-prop-retirada', 'org-staging-b', 'usr-staging-b-admin', 'Otra Admin Sintética B',
         'Otra Admin Sintética B', 'Cliente sintético B', 'STG-B-001',
         '{"id":"stg-b-prop-retirada","client":{"name":"Cliente sintético B","projectId":"STG-B-001"},"specs":{}}'::jsonb)
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO clients (organization_id, id, kind, name, created_by_id, created_by_name)
+VALUES ('org-staging-b', 'stg-b-cliente-retirado', 'persona', 'Cliente sintético B', 'usr-staging-b-admin',
+        'Otra Admin Sintética B')
+ON CONFLICT (organization_id, id) DO NOTHING;
+
+INSERT INTO equipment_catalog (id, organization_id, type, brand, model_series, display_name, power_w)
+VALUES ('stg-b-equipo-retirado', 'org-staging-b', 'panel', 'Marca sintética B', 'B-550', 'Panel sintético B 550 W', 550)
 ON CONFLICT (id) DO NOTHING;

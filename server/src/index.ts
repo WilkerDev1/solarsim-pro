@@ -8,8 +8,11 @@ const config = readConfig();
 const pool = createDatabase(config.database);
 try {
   await initDatabase(pool);
-  // Assertion only: a mismatch stops the API instead of serving another organization.
-  await assertPrimaryOrganization(pool, config.primaryOrganizationId);
+  // No primary marked (unless explicitly allowed) or a mismatch stops the API instead of serving nobody or another one.
+  await assertPrimaryOrganization(pool, {
+    expected: config.primaryOrganizationId,
+    allowUnconfigured: config.allowUnconfiguredPrimary,
+  });
   const server = serve({
     fetch: createApp({
       pool,

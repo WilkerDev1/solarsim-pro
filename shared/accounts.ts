@@ -19,6 +19,13 @@ export const ACCOUNT_ERROR_CODES = {
   accountDisabled: 'account_disabled',
   /** Too many failed sign-ins (429, `Retry-After`). */
   rateLimited: 'rate_limited',
+  /** 409: the email belongs to another account of the organization. */
+  emailTaken: 'email_taken',
+  /**
+   * 409: the email belongs to an account of a retired organization (emails are unique in the whole database). Its
+   * data stay, so the email is not reused: the server operator moves that account (`primaryOrganization --adopt-email`).
+   */
+  emailInRetiredOrganization: 'email_in_retired_organization',
 } as const;
 
 export type AccountErrorCode = (typeof ACCOUNT_ERROR_CODES)[keyof typeof ACCOUNT_ERROR_CODES];

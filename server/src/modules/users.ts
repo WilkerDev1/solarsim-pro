@@ -4,6 +4,7 @@ import type { Dependencies } from "../dependencies.js";
 import bcrypt from "bcryptjs";
 import { normalizeRole, lockOrganizationAdmin } from "../membership.js";
 import { isAdminRole } from "../../../shared/permissions.js";
+import { ACCOUNT_ERROR_CODES } from "../../../shared/accounts.js";
 const knownRole = (role: unknown) =>
   typeof role === "string" &&
   ["ADMIN", "EDITOR", "LECTOR", "VIEWER"].includes(role.toUpperCase());
@@ -110,14 +111,28 @@ export function registerUsersRoutes(
       });
     } catch (error: any) {
       await client.query("ROLLBACK");
-      if (error.code === "23505")
+      if (error.code === "23505") {
+        // Emails are unique in the whole database: say whose account holds it (never which organization).
+        const owner = (
+          await pool.query(
+            "SELECT organization_id FROM users WHERE lower(email)=$1",
+            [email.trim().toLowerCase()],
+          )
+        ).rows[0];
         return c.json(
-          {
-            error:
-              "Correo ya registrado. Usa una invitación para incorporar una cuenta existente.",
-          },
+          owner && owner.organization_id !== actor.organizationId
+            ? {
+                error:
+                  "Ese correo ya tiene una cuenta. Pide a quien opera el servidor que la traslade a Electsun.",
+                code: ACCOUNT_ERROR_CODES.emailInRetiredOrganization,
+              }
+            : {
+                error: "Ese correo ya pertenece a otra cuenta del equipo.",
+                code: ACCOUNT_ERROR_CODES.emailTaken,
+              },
           409,
         );
+      }
       throw error;
     } finally {
       client.release();

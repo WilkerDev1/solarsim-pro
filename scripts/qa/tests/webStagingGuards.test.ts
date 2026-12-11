@@ -235,3 +235,11 @@ test('Smoke: --read-only sale antes de POST /api/auth/register para nunca crear 
   assert.ok(readOnlyIdx > 0 && registerIdx > 0, 'ambos bloques existen');
   assert.ok(readOnlyIdx < registerIdx, '--read-only debe retornar antes de probar POST /api/auth/register');
 });
+
+test('Organización principal: producción exige PRIMARY_ORGANIZATION_ID y solo el staging arranca sin principal', async () => {
+  const production = await repo('infra/services/solarsim-api/docker-compose.yml');
+  assert.match(production, /PRIMARY_ORGANIZATION_ID: \$\{PRIMARY_ORGANIZATION_ID:\?[^}]+\}/);
+  assert.doesNotMatch(production, /^\s*ALLOW_UNCONFIGURED_PRIMARY:/m);
+  const staging = await repo('infra/staging/docker-compose.staging.yml');
+  assert.match(staging, /ALLOW_UNCONFIGURED_PRIMARY: "true"/);
+});

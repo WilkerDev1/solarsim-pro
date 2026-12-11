@@ -173,6 +173,9 @@ try {
     `DB_PASSWORD=${password}`,
     "-e",
     `JWT_SECRET=${randomUUID()}${randomUUID()}`,
+    // Starts before the bootstrap CLI marks the primary organization.
+    "-e",
+    "ALLOW_UNCONFIGURED_PRIMARY=true",
     "-e",
     "MCP_REMOTE_ENABLED=true",
     "-e",
