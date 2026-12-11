@@ -195,7 +195,10 @@ for (const mode of ['legacy', 'self_consumption'] as const) {
   assert.deepEqual(price.stats.map((item) => item.label), ['Costo /Wp', 'Ganancia /Wp', 'Venta /Wp', 'Venta /kWp', 'Total de venta']);
   assert.equal(stat(price.stats, 'costWp'), `$${cents(matrix.costPerWattUSD).toFixed(2)}`);
   assert.equal(stat(price.stats, 'saleWp'), `$${cents(matrix.salePricePerWattUSD).toFixed(2)}`);
-  assert.equal(stat(price.stats, 'profitWp'), `+$${Math.max(0, cents(cents(matrix.salePricePerWattUSD) - cents(matrix.costPerWattUSD))).toFixed(2)}`);
+  {
+    const diff = cents(cents(matrix.salePricePerWattUSD) - cents(matrix.costPerWattUSD));
+    assert.equal(stat(price.stats, 'profitWp'), `${diff < 0 ? '−' : '+'}$${Math.abs(diff).toFixed(2)}`);
+  }
   assert.equal(stat(price.stats, 'saleKWp'), `$${usd(matrix.precioKilosVentasUSD)}`);
   assert.equal(stat(price.stats, 'total'), `$${usd(summary.grossInvestmentUSD)}`);
   assert.equal(price.stats.filter((item) => item.tone === 'accent').length, 1, 'un solo acento: el total');

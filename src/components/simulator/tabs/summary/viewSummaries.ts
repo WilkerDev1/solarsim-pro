@@ -241,7 +241,7 @@ export function buildPriceSummary(project: ProjectSimulation, summary: Financial
         { id: 'priceWp', label: 'Precio /Wp', value: `$${wattPrice.toFixed(2)}` },
         { id: 'priceKWp', label: 'Precio /kWp', value: `$${usd(kwpPrice)}` },
         { id: 'margin', label: 'Margen', value: shownMetric(completeness, `${resolveSaleMarginMultiplier(matrix?.saleMarginMultiplier).toFixed(2)}× · +${(matrix?.markupOnCostPct || 0).toFixed(1)}%`) },
-        { id: 'profit', label: 'Ganancia neta', value: shownMetric(completeness, `+$${usd(matrix?.gananciaUSD || 0)}`) },
+        { id: 'profit', label: 'Ganancia neta', value: shownMetric(completeness, `${(matrix?.gananciaUSD || 0) < 0 ? '−' : '+'}$${usd(Math.abs(matrix?.gananciaUSD || 0))}`) },
         total,
       ],
       tip: DIRECT_PRICE_TIP,
@@ -251,13 +251,14 @@ export function buildPriceSummary(project: ProjectSimulation, summary: Financial
   const costWp = finiteOrNull(matrix?.costPerWattUSD);
   const saleWp = finiteOrNull(matrix?.salePricePerWattUSD);
   const saleKWp = finiteOrNull(matrix?.precioKilosVentasUSD) ?? (saleWp === null ? null : saleWp * 1000);
-  const profitWp = costWp === null || saleWp === null ? null : Math.max(0, cents(cents(saleWp) - cents(costWp)));
+  // Con signo: un descuento puede dejar la venta bajo el costo y la pérdida no se esconde.
+  const profitWp = costWp === null || saleWp === null ? null : cents(cents(saleWp) - cents(costWp));
   return {
     mode: 'cost_matrix',
     caption: `Margen ${marginPctFromMultiplier(specs.saleMarginMultiplier)} % · ${assumptions.saleMarginMultiplier.toFixed(2)}× · tasa RD$${assumptions.dopExchangeRate}`,
     stats: [
       { id: 'costWp', label: 'Costo /Wp', value: shownMetric(completeness, dollars(costWp)) },
-      { id: 'profitWp', label: 'Ganancia /Wp', value: shownMetric(completeness, profitWp === null ? NO_VALUE : `+$${profitWp.toFixed(2)}`) },
+      { id: 'profitWp', label: 'Ganancia /Wp', value: shownMetric(completeness, profitWp === null ? NO_VALUE : `${profitWp < 0 ? '−' : '+'}$${Math.abs(profitWp).toFixed(2)}`) },
       { id: 'saleWp', label: 'Venta /Wp', value: shownMetric(completeness, dollars(saleWp)) },
       { id: 'saleKWp', label: 'Venta /kWp', value: shownMetric(completeness, saleKWp === null ? NO_VALUE : `$${usd(saleKWp)}`) },
       total,
