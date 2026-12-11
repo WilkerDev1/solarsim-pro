@@ -40,6 +40,8 @@ export interface SummaryStat {
   value: string;
   /** Un solo acento por panel: la cifra principal. */
   tone?: 'accent';
+  /** Dato secundario discreto bajo la cifra (gris), nunca sumado a ella. */
+  note?: string;
 }
 
 // ── Energía: factura mensual estimada ──
@@ -60,9 +62,11 @@ export interface EnergySummaryView {
   reductionChip: string | null;
   /** La factura baja (acento verde) o sube (neutro). */
   reduces: boolean;
-  /** Ahorro mensual del dock: antes − después + liquidación anual repartida por mes. */
+  /** Ahorro mensual de factura: sin sistema − con sistema (cuadra con el chip y con «antes → después»; sin la liquidación). */
   savings: string;
   savingsPerMonthDOP: number;
+  /** Liquidación anual del crédito repartida por mes (RD$); se muestra aparte, nunca sumada al ahorro. */
+  settlementPerMonthDOP: number;
   totalBeforeDOP: number;
   totalAfterDOP: number;
   lines: BillSummaryLine[];
@@ -76,6 +80,13 @@ export interface EnergySummaryView {
   tip: string;
 }
 
+/**
+ * La liquidación anual del crédito sobrante (verificado en `solarEngine.ts`: se suma al ahorro del mes de cierre). Solo
+ * presentación: el resumen la muestra aparte y no la suma al ahorro mensual; el motor y el retorno no cambian.
+ */
+export const SETTLEMENT_TIP =
+  'El crédito que sobra al cierre del año se liquida una vez al año, al precio de liquidación; se muestra aparte, repartido por mes, y el cálculo del retorno lo cuenta en el mes de cierre.';
+
 /** Explicación del bloque de la factura (1–3 frases, verificada contra `buildBillBreakdown` y `calculateBillingYear`). */
 function energyTip(project: ProjectSimulation, lines: BillBreakdownLine[]): string {
   const tariff = proposalBillingTariff(project.rates);
@@ -84,7 +95,7 @@ function energyTip(project: ProjectSimulation, lines: BillBreakdownLine[]): stri
   return [
     `Promedio de los 12 meses con ${blocks ? 'los bloques' : 'el precio único de energía'} y el cargo fijo de ${code}, según el régimen de la propuesta.`,
     'Sin sistema se factura todo el consumo; con sistema, lo que se toma de la red neteado con lo inyectado, más el cargo por uso de la red si aplica.',
-    'El ahorro suma además el crédito que sobra al cierre del año, al precio de liquidación.',
+    'El ahorro es solo de factura (sin sistema menos con sistema). ' + SETTLEMENT_TIP,
   ].join(' ');
 }
 
@@ -98,7 +109,9 @@ export function buildEnergySummary(project: ProjectSimulation, calculationMode: 
   if (resolveGridConnection(project.rates) === 'off_grid') return null;
   const breakdown = buildBillBreakdown(project, calculationMode);
   if (!breakdown) return null;
-  const { totalBeforeDOP, totalAfterDOP, savingsPerMonthDOP, settlementPerMonthDOP } = breakdown;
+  const { totalBeforeDOP, totalAfterDOP, settlementPerMonthDOP } = breakdown;
+  // Solo presentación: el ahorro del resumen es el de la factura; la liquidación anual va aparte (`settlement`).
+  const savingsPerMonthDOP = totalBeforeDOP - totalAfterDOP;
   const reductionPct = totalBeforeDOP > 0 ? Math.round((1 - totalAfterDOP / totalBeforeDOP) * 100) : null;
   const reductionChip = reductionPct === null ? null : reductionPct >= 0 ? `−${reductionPct} %` : `+${-reductionPct} %`;
   // El cargo por uso de la red solo existe con sistema: sin sistema es «—». Sin cargo en ninguno de los dos (régimen sin
@@ -119,6 +132,7 @@ export function buildEnergySummary(project: ProjectSimulation, calculationMode: 
     reduces: reductionPct !== null && reductionPct > 0,
     savings: wholeDOP(savingsPerMonthDOP),
     savingsPerMonthDOP,
+    settlementPerMonthDOP,
     totalBeforeDOP,
     totalAfterDOP,
     lines,
@@ -251,12 +265,18 @@ export function buildReturnStrip(summary: FinancialSummaryResult, completeness: 
   if (energy) {
     stats.push(
       { id: 'bill', label: 'Factura al mes', value: `${energy.before} → ${Math.round(energy.totalAfterDOP).toLocaleString('en-US')}` },
-      { id: 'savings', label: 'Ahorro al mes', value: energy.savings },
+      {
+        id: 'savings',
+        label: 'Ahorro al mes',
+        value: energy.savings,
+        ...(energy.settlement ? { note: `Más ${energy.settlement}/mes por liquidación anual (aparte)` } : {}),
+      },
     );
   }
   const tip = [
     'Inversión del cliente: el total de venta de la cotización, antes del crédito fiscal de la Ley 57-07. Venta /Wp: ese total entre los Wp de paneles.',
-    energy ? 'Factura y ahorro: promedio de los 12 meses del resumen de Energía, con la tarifa y el régimen elegidos.' : '',
+    energy ? 'Factura y ahorro: promedio de los 12 meses del resumen de Energía, con la tarifa y el régimen elegidos; el ahorro es solo de factura (sin sistema menos con sistema).' : '',
+    energy?.settlement ? SETTLEMENT_TIP : '',
   ].filter(Boolean).join(' ');
   return { stats, tip };
 }

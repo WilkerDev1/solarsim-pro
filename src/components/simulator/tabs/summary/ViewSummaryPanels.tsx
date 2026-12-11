@@ -59,6 +59,7 @@ const StatRow: React.FC<{ stats: SummaryStat[] }> = ({ stats }) => {
           >
             {item.value}
           </dd>
+          {item.note && <dd className="m-0 text-xs text-slate-500">{item.note}</dd>}
         </div>
       ))}
     </dl>
@@ -115,7 +116,7 @@ export const EnergyBillSummary: React.FC<{ view: EnergySummaryView }> = ({ view 
         {(view.settlement || view.assumptionsTip) && (
           <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs text-slate-600">
             {view.settlement ? (
-              <span>El ahorro incluye la liquidación anual del crédito: <span className="font-mono font-semibold text-slate-900">{view.settlement}</span>/mes</span>
+              <span data-bill-settlement>Más <span className="font-mono font-semibold text-slate-900">{view.settlement}</span>/mes por liquidación anual del crédito (estimado)</span>
             ) : <span />}
             {view.assumptionsTip && (
               <span data-tariff-unverified className="flex items-center gap-1">

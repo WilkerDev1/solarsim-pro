@@ -63,7 +63,11 @@ for (const mode of ['legacy', 'self_consumption'] as const) {
   assert.ok(view, `${mode}: hay resumen con factura por bloques`);
   close(view.totalBeforeDOP, breakdown.totalBeforeDOP, `${mode}: total sin sistema`);
   close(view.totalAfterDOP, breakdown.totalAfterDOP, `${mode}: total con sistema`);
-  close(view.savingsPerMonthDOP, breakdown.savingsPerMonthDOP, `${mode}: ahorro al mes = el del dock (incluye la liquidación)`);
+  // Solo presentación: el ahorro del resumen es el de la factura (sin − con), sin la liquidación anual, que va aparte.
+  close(view.savingsPerMonthDOP, breakdown.totalBeforeDOP - breakdown.totalAfterDOP, `${mode}: ahorro al mes = factura sin − con sistema`);
+  assert.equal(view.savings, wholeDOP(breakdown.totalBeforeDOP - breakdown.totalAfterDOP));
+  assert.doesNotMatch(view.tip, /El ahorro suma/);
+  assert.match(view.tip, /una vez al año/);
   assert.equal(view.before, wholeDOP(breakdown.totalBeforeDOP));
   assert.equal(view.after, wholeDOP(breakdown.totalAfterDOP));
   assert.equal(view.totalBefore, amountDOP(breakdown.totalBeforeDOP));
@@ -90,6 +94,18 @@ for (const mode of ['legacy', 'self_consumption'] as const) {
   const view = buildEnergySummary(exporting, 'legacy', complete(exporting))!;
   assert.ok(breakdown.settlementPerMonthDOP > 0, 'hay remanente liquidado');
   assert.equal(view.settlement, `RD$${amountDOP(breakdown.settlementPerMonthDOP)}`);
+  close(view.settlementPerMonthDOP, breakdown.settlementPerMonthDOP, 'liquidación por mes');
+  close(view.savingsPerMonthDOP, breakdown.totalBeforeDOP - breakdown.totalAfterDOP, 'con liquidación, el ahorro sigue siendo solo de factura');
+  assert.ok(view.savingsPerMonthDOP < breakdown.savingsPerMonthDOP, 'la liquidación no se suma al ahorro');
+  // Retorno: la liquidación como dato secundario, no sumado.
+  const exportingSummary = calculateProjectFinancialSummary(exporting);
+  const exportingStrip = buildReturnStrip(exportingSummary, complete(exporting), view);
+  assert.equal(stat(exportingStrip.stats, 'savings'), view.savings);
+  assert.equal(exportingStrip.stats.find((item) => item.id === 'savings')?.note, `Más ${view.settlement}/mes por liquidación anual (aparte)`);
+  assert.match(exportingStrip.tip, /una vez al año/);
+  const exportingHtml = renderToStaticMarkup(h(EnergyBillSummary, { view }));
+  assert.ok(exportingHtml.includes(`Más <span class="font-mono font-semibold text-slate-900">${view.settlement}</span>/mes por liquidación anual del crédito (estimado)`), 'línea gris de la liquidación');
+  assert.ok(renderToStaticMarkup(h(ReturnSummaryStrip, { view: exportingStrip })).includes('por liquidación anual (aparte)'));
   const gridUse = view.lines.find((line) => line.id === 'gridUse');
   assert.ok(gridUse, 'con cargo, la fila de uso de la red se muestra');
   assert.equal(gridUse.before, '—', 'sin sistema no hay cargo por uso de la red');
@@ -193,6 +209,7 @@ for (const mode of ['legacy', 'self_consumption'] as const) {
   assert.equal(stat(strip.stats, 'saleWp'), stat(buildPriceSummary(p, summary, completeness).stats, 'saleWp'), 'la misma venta /Wp que Cotización');
   assert.equal(stat(strip.stats, 'bill'), `${energy!.before} → ${Math.round(energy!.totalAfterDOP).toLocaleString('en-US')}`);
   assert.equal(stat(strip.stats, 'savings'), energy!.savings);
+  assert.equal(strip.stats.find((item) => item.id === 'savings')?.note, undefined, 'sin liquidación: sin nota');
   const scalar = buildReturnStrip(summary, completeness, null);
   assert.deepEqual(scalar.stats.map((item) => item.id), ['investment', 'saleWp']);
   assert.doesNotMatch(scalar.tip, /Factura/);
