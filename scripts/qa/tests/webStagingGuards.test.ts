@@ -14,6 +14,7 @@ import {
   STAGING_ACCOUNTS as SMOKE_ACCOUNTS,
 } from '../../../infra/tests/webStagingSmoke.mjs';
 import { assertSeedTarget, STAGING_ACCOUNTS as SEED_ACCOUNTS } from '../../../infra/staging/seed/seed.mjs';
+import { REGISTRATION_DISABLED_BODY } from '../../../shared/accounts.ts';
 
 const repo = (p: string) => readFile(new URL(`../../../${p}`, import.meta.url), 'utf8');
 /** Resuelve `{$VAR:defecto}` como Caddy con la variable sin definir: queda el defecto (vacío si no lo hay). */
@@ -49,8 +50,8 @@ test('Siembra: exige SOLARSIM_ENV=staging, el host solarsim-api-staging y una co
 
 test('Siembra y smoke usan las mismas cuentas sintéticas en .invalid', () => {
   assert.deepEqual(
-    Object.fromEntries(Object.entries(SEED_ACCOUNTS).map(([k, a]) => [k, { email: a.email, role: a.role }])),
-    Object.fromEntries(Object.entries(SMOKE_ACCOUNTS).map(([k, a]) => [k, { email: a.email, role: a.role }])),
+    Object.fromEntries(Object.entries(SEED_ACCOUNTS).map(([k, a]) => [k, { email: a.email, role: a.role, retired: Boolean((a as { retired?: boolean }).retired) }])),
+    Object.fromEntries(Object.entries(SMOKE_ACCOUNTS).map(([k, a]) => [k, { email: a.email, role: a.role, retired: Boolean((a as { retired?: boolean }).retired) }])),
   );
   for (const account of Object.values(SEED_ACCOUNTS)) assert.match(account.email, /\.invalid$/);
 });
@@ -206,6 +207,25 @@ test('Secretos del staging: init-env.sh con umask 077, sin imprimir y sin sobres
   const example = await repo('infra/staging/.env.staging.example');
   for (const line of example.split('\n').filter((l) => /(PASSWORD|SECRET|TOKEN)=/.test(l))) assert.match(line, /=$/, line);
   assert.match(await repo('.gitignore'), /infra\/staging\/\.env\.staging/);
+});
+
+test('Solo Electsun: la siembra no usa el registro público y la organización retirada sale de SQL sin secretos', async () => {
+  const seed = await repo('infra/staging/seed/seed.mjs');
+  assert.doesNotMatch(seed, /\/api\/auth\/register/);
+  const sql = await repo('infra/staging/seed/retiredOrganization.sql');
+  assert.match(sql, /:'password_hash'/, 'la contraseña llega solo como hash bcrypt');
+  assert.doesNotMatch(sql, /is_primary/, 'la organización retirada nunca se marca principal');
+  for (const email of sql.match(/[\w.+-]+@[\w.-]+/g) ?? []) assert.match(email, /\.invalid$/, email);
+  const local = await repo('infra/tests/webStagingLocal.ts');
+  assert.match(local, /'--admin-password-stdin'/);
+  assert.match(local, /input: seedPassword/, 'la contraseña entra por stdin, nunca en argv');
+});
+
+test('Caddy y API devuelven el mismo cuerpo al registro público', async () => {
+  const proxy = await repo('infra/services/solarsim-web/snippets/api-proxy.caddy');
+  const body = /handle @register \{[\s\S]*?respond `([^`]*)` 403/.exec(proxy);
+  assert.ok(body, 'respuesta del registro en Caddy');
+  assert.deepEqual(JSON.parse(body[1]), REGISTRATION_DISABLED_BODY);
 });
 
 test('Smoke: --read-only sale antes de POST /api/auth/register para nunca crear cuentas', async () => {

@@ -2,11 +2,15 @@
 // Siembra idempotente del staging web SINTÉTICO. Node 24 puro, sin dependencias. Nunca imprime tokens ni contraseñas.
 //
 // Exige SOLARSIM_ENV=staging y que la API sea exactamente http://solarsim-api-staging:<puerto> (la red interna de la
-// composición de staging): no puede apuntar a producción ni a otro host por error. Habla directamente con la API
-// (no con el borde web, que bloquea el registro) y envía `X-SolarSim-Client: web/<versión>`.
+// composición de staging): no puede apuntar a producción ni a otro host por error. Habla directamente con la API y
+// envía `X-SolarSim-Client: web/<versión>`.
 //
-// Siembra dos organizaciones: A con ADMIN, EDITOR y LECTOR, y B con «otra-admin», más clientes, catálogo y
-// propuestas sintéticas (fixtures.json, generado por buildFixtures.ts). Volver a ejecutarla no duplica nada.
+// Solo Electsun: el registro público está cerrado. Antes de la siembra, la organización principal A y su ADMIN los
+// crea la CLI `bootstrap` de la imagen de la API (con `--admin-password-stdin` y la contraseña de la siembra), y la
+// organización B, retirada, se siembra por SQL (retiredOrganization.sql): ver infra/tests/webStagingLocal.ts y
+// docs/SOLARSIM_WEB_STAGING_AND_CUTOVER.md. Esta siembra entra como el ADMIN de A, da de alta EDITOR y LECTOR y
+// añade clientes, catálogo y propuestas sintéticas de A (fixtures.json, generado por buildFixtures.ts). Volver a
+// ejecutarla no duplica nada.
 //
 // Variables: SOLARSIM_ENV=staging, STAGING_SEED_PASSWORD (16+), SOLARSIM_SEED_API (por defecto
 // http://solarsim-api-staging:3000), SOLARSIM_FIXTURES (por defecto ./fixtures.json junto al script).
@@ -21,7 +25,8 @@ export const STAGING_ACCOUNTS = Object.freeze({
   admin: { email: 'admin@org-a.staging.invalid', role: 'ADMIN', name: 'Admin Sintética A', org: 'a' },
   editor: { email: 'editor@org-a.staging.invalid', role: 'EDITOR', name: 'Editor Sintético A', org: 'a' },
   lector: { email: 'lector@org-a.staging.invalid', role: 'LECTOR', name: 'Lector Sintético A', org: 'a' },
-  otherAdmin: { email: 'otra-admin@org-b.staging.invalid', role: 'ADMIN', name: 'Otra Admin Sintética B', org: 'b' },
+  // Organización retirada: la siembra por SQL (retiredOrganization.sql), nunca esta siembra; no puede iniciar sesión.
+  otherAdmin: { email: 'otra-admin@org-b.staging.invalid', role: 'ADMIN', name: 'Otra Admin Sintética B', org: 'b', retired: true },
 });
 
 /**
@@ -73,6 +78,8 @@ async function seed({ apiBase, password }, fixtures) {
       return res.data.token;
     }
     if (res.status === 401) return null;
+    if (res.status === 503 && res.data?.code === 'server_not_configured')
+      throw new SeedError('la API no tiene organización principal: ejecuta antes la CLI bootstrap de la imagen de la API');
     fail(`login ${account.email}`, res);
   };
 
@@ -81,27 +88,22 @@ async function seed({ apiBase, password }, fixtures) {
 
   const summary = { orgs: 0, users: { created: 0, existing: 0 }, clients: { created: 0, existing: 0 }, equipment: { created: 0, existing: 0 }, proposals: { created: 0, existing: 0 } };
   const tokens = {};
-  for (const [key, account] of Object.entries(STAGING_ACCOUNTS)) {
+  const active = Object.entries(STAGING_ACCOUNTS).filter(([, account]) => !account.retired);
+  for (const [key, account] of active) {
     if (account.role !== 'ADMIN') continue;
-    const org = fixtures.orgs.find((o) => o.key === account.org);
-    let token = await login(account);
-    if (token) summary.users.existing++;
-    else {
-      const res = await call('POST', '/api/auth/register', { body: { name: account.name, email: account.email, password, organizationName: org.company } });
-      if (res.status !== 200) fail(`registro de ${account.email}`, res);
-      token = res.data.token;
-      summary.users.created++;
-    }
+    const token = await login(account);
+    if (!token) throw new SeedError(`${account.email} no inicia sesión: créalo con la CLI bootstrap (--admin-password-stdin con STAGING_SEED_PASSWORD)`);
+    summary.users.existing++;
     tokens[key] = token;
     summary.orgs++;
   }
-  for (const account of Object.values(STAGING_ACCOUNTS)) {
+  for (const [, account] of active) {
     if (account.role === 'ADMIN') continue;
     if (await login(account)) {
       summary.users.existing++;
       continue;
     }
-    const admin = Object.entries(STAGING_ACCOUNTS).find(([, a]) => a.role === 'ADMIN' && a.org === account.org)[0];
+    const admin = active.find(([, a]) => a.role === 'ADMIN' && a.org === account.org)[0];
     const res = await call('POST', '/api/users', { token: tokens[admin], body: { name: account.name, email: account.email, password, role: account.role } });
     if (res.status === 409) throw new SeedError(`${account.email} ya existe con otra contraseña: recrea el staging (volumen de la base) o usa la contraseña original`);
     if (res.status !== 200) fail(`alta de ${account.email}`, res);
@@ -110,7 +112,10 @@ async function seed({ apiBase, password }, fixtures) {
   }
 
   for (const org of fixtures.orgs) {
-    const adminKey = Object.entries(STAGING_ACCOUNTS).find(([, a]) => a.role === 'ADMIN' && a.org === org.key)[0];
+    const adminEntry = active.find(([, a]) => a.role === 'ADMIN' && a.org === org.key);
+    // Solo las organizaciones activas: la retirada B no inicia sesión (la siembra el SQL).
+    if (!adminEntry) continue;
+    const adminKey = adminEntry[0];
     const token = tokens[adminKey];
 
     const clients = await call('GET', '/api/clients', { token });
