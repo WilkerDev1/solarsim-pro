@@ -156,10 +156,33 @@ try {
   ) as { current: { id: string }; target: { id: string } };
   assert.equal(inventory.current.id, bootstrap.organizationId);
   assert.equal(inventory.target.id, bootstrap.organizationId);
-  const loginPassword = bootstrap.temporaryPassword;
-  const signedIn = await signIn(base, loginPassword);
-  assert.equal(signedIn.status, 200);
-  const auth = (await signedIn.json()) as { token: string };
+  // The bootstrap ADMIN signs in with the temporary password, is held to the forced change, and replaces it.
+  const temporary = await signIn(base, bootstrap.temporaryPassword);
+  assert.equal(temporary.status, 200);
+  const temporarySession = (await temporary.json()) as { token: string };
+  const held = await fetch(`${base}/api/organization/features`, {
+    headers: { ...client, Authorization: `Bearer ${temporarySession.token}` },
+  });
+  assert.equal(held.status, 403);
+  assert.equal(
+    ((await held.json()) as { code: string }).code,
+    "password_change_required",
+  );
+  const loginPassword = `qa-${randomUUID()}`;
+  const passwordChanged = await fetch(`${base}/api/auth/password`, {
+    method: "POST",
+    headers: {
+      ...client,
+      Authorization: `Bearer ${temporarySession.token}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      currentPassword: bootstrap.temporaryPassword,
+      newPassword: loginPassword,
+    }),
+  });
+  assert.equal(passwordChanged.status, 200);
+  const auth = (await passwordChanged.json()) as { token: string };
   const headers = {
     ...client,
     Authorization: `Bearer ${auth.token}`,
@@ -374,7 +397,7 @@ try {
     "A rotated JWT_SECRET leaves the AI key to be re-entered, never a crash",
   );
   console.log(
-    "Built image smoke passed: Node24 ESM contracts, non-root, PostgreSQL health, closed registration, bootstrap and primary CLIs, feature CAS, PRIMARY_ORGANIZATION_ID and DB/JWT rotation.",
+    "Built image smoke passed: Node24 ESM contracts, non-root, PostgreSQL health, closed registration, bootstrap and primary CLIs, forced password change, feature CAS, PRIMARY_ORGANIZATION_ID and DB/JWT rotation.",
   );
 } finally {
   for (const name of [api, database]) {

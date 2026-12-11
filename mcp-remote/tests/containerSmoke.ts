@@ -257,7 +257,22 @@ try {
     body: JSON.stringify({ email, password: bootstrap.temporaryPassword }),
   });
   assert.equal(signIn.status, 200);
-  const session = (await signIn.json()) as { token: string };
+  const temporarySession = (await signIn.json()) as { token: string };
+  // A temporary password is replaced before anything else (agent grants included).
+  const changed = await fetch(`${apiBase}/api/auth/password`, {
+    method: "POST",
+    headers: {
+      ...client,
+      Authorization: `Bearer ${temporarySession.token}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      currentPassword: bootstrap.temporaryPassword,
+      newPassword: `qa-${randomUUID()}`,
+    }),
+  });
+  assert.equal(changed.status, 200);
+  const session = (await changed.json()) as { token: string };
   const grant = await fetch(`${apiBase}/api/agent-access/grants`, {
     method: "POST",
     headers: { ...client, Authorization: `Bearer ${session.token}` },
