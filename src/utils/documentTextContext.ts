@@ -1,6 +1,7 @@
 import { cleanClientName } from '../../shared/proposalPresentation';
-import { createDocumentTextContext, issuerDisplayName, resolveDocumentText, RETIRED_COMPANY_NAMES, type DocumentTextContext } from '../../shared/documentTexts';
+import { createDocumentTextContext, issuerDisplayName, resolveDocumentText, type DocumentTextContext } from '../../shared/documentTexts';
 import { DEFAULT_LOCAL_COMPANY } from '../types/companyProfile';
+import { ELECTSUN_BRAND_COMPANY, isUnconfiguredFactoryCompany } from '../features/brand/electsunBrand';
 import type { CompanyProfile, FinancialSummaryResult, ProjectSimulation } from '../types';
 import type { EnergyCalculationMode } from '../../shared/applicationFeatures';
 import { calculateProjectFinancialSummary } from '../engine/financeEngine';
@@ -14,13 +15,15 @@ import { resolveAssumptions } from '../../shared/assumptions';
 type SummaryFields = Pick<FinancialSummaryResult, 'annualConsumptionKWh' | 'annualProductionKWh' | 'systemCapacityKWp' | 'energyCoveragePct'>;
 
 /**
- * Membrete emisor de una propuesta. Si el suyo no está en este equipo, o es el local de fábrica sin configurar (las
- * propuestas creadas antes de iniciar sesión), vale el compartido de la organización.
+ * Membrete emisor de una propuesta guardada. Si el suyo no está en este equipo, o es el local de fábrica sin configurar
+ * (las propuestas creadas antes de iniciar sesión), vale el compartido de la organización tal como está guardado; sin
+ * él, el local de fábrica sin configurar da paso a la marca de fábrica de Electsun (sin sesión, igual que en línea).
  */
 export function documentCompany(companies: readonly CompanyProfile[], project: Pick<ProjectSimulation, 'companyProfileId'>): CompanyProfile | undefined {
   const own = companies.find((company) => company.id === project.companyProfileId);
-  const unconfigured = own?.id === DEFAULT_LOCAL_COMPANY.id && (RETIRED_COMPANY_NAMES.includes(own.name) || issuerDisplayName(own) === DEFAULT_LOCAL_COMPANY.name);
-  return own && !unconfigured ? own : companies.find((company) => company.organizationId) ?? own;
+  const unconfigured = isUnconfiguredFactoryCompany(own);
+  if (own && !unconfigured) return own;
+  return companies.find((company) => company.organizationId) ?? (unconfigured ? ELECTSUN_BRAND_COMPANY : undefined);
 }
 
 /** Contexto de los textos dinámicos a partir del proyecto y su resumen financiero. */
@@ -52,6 +55,9 @@ export function buildDocumentTextContext(
   const invertersSummaryText = `${inverterCount} ${inverterModel}`;
   const batteriesSummaryText = `${batteryCount} ${batteryModel}`;
   const company = options.company;
+  // Propuesta del membrete local de fábrica, emitida ahora con otro (el de la organización o la marca): el nombre de
+  // marcador que copió al crearse («Mi empresa») no es una personalización y sigue al emisor, sin reescribirse.
+  const placeholderName = project.companyProfileId === DEFAULT_LOCAL_COMPANY.id && company && company.id !== DEFAULT_LOCAL_COMPANY.id ? DEFAULT_LOCAL_COMPANY.name : undefined;
 
   const ctx = createDocumentTextContext({
     clientName,
@@ -70,6 +76,7 @@ export function buildDocumentTextContext(
           rnc: company.rncOrId,
           website: company.website,
           instagram: company.instagram,
+          ...(placeholderName ? { placeholderName } : {}),
         }
       : undefined,
     currentDateStr: options.currentDateStr,

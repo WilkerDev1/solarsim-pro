@@ -4,6 +4,13 @@ export interface CompanyProfile {
   /** Server organization profile, read-only locally and updated through CAS. */
   organizationId?: string;
   organizationProfileVersion?: number;
+  /**
+   * Campos que envió el servidor en el perfil confirmado. Un campo de la marca que no está en la lista usa la marca de
+   * fábrica; uno enviado vacío es un dato que ADMIN quitó (`src/features/brand/electsunBrand.ts`).
+   */
+  organizationProfileFields?: string[];
+  /** Logo para fondos oscuros (banda de color de la cabecera del PDF). Solo lo aporta la marca de fábrica. */
+  logoOnDarkBase64?: string;
   slogan?: string;
   instagram?: string;
   watermarkLogoBase64?: string;

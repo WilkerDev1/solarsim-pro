@@ -98,7 +98,7 @@ const transitionPhrase = FACTORY_TEXTS.aboutUsTransitionText;
 
 const DEFINITIONS: DocumentTextDefinition[] = [
   // Empresa emisora (cabecera, pie y portada).
-  company('company.name', 'companyName', 'name', 'Nombre de la empresa', { isInherited: (stored, ctx) => isInheritedIssuerName(stored, ctx.company?.legalName) }),
+  company('company.name', 'companyName', 'name', 'Nombre de la empresa', { isInherited: (stored, ctx) => isInheritedIssuerName(stored, ctx.company?.legalName, ctx.company?.placeholderName) }),
   company('company.slogan', 'companySlogan', 'slogan', 'Eslogan'),
   company('company.footer', 'companyFooterText', 'footer', 'Dirección (pie de página)', { maxLength: 500, knownFactoryValues: [RETIRED_FACTORY_FOOTER] }),
   company('company.phone', 'companyPhone', 'phone', 'Teléfono de la empresa', {

@@ -4,6 +4,7 @@ import { isProposalLink } from '../../../shared/proposalLinks';
 import { applyDocumentClientEdit, applyProjectEdit, normalizeProjectEquipment, type ProjectEdit } from '../../domain/projectEdit';
 import { commercialCopy, commercialState, isProposalCommercial } from '../../../shared/proposalCommercial';
 import { companyDocumentCustomization, reusableDocumentTemplate, withoutCompanyIdentity } from '../../utils/companyDocumentTemplate';
+import { brandedCompany } from '../../features/brand/electsunBrand';
 import { DEFAULT_SIMULATION_SETTINGS } from '../defaultSimulationSettings';
 import { energyCalculationMode } from '../../../shared/applicationFeatures';
 import { effectiveFeatureSettings } from '../../features/application/featurePolicy';
@@ -129,9 +130,9 @@ export const createProjectSlice: SimulationSlice<ProjectSlice> = (set, get) => {
       documentTemplatesByCompany: {
         ...state.documentTemplatesByCompany,
         [companyId]: withoutCompanyIdentity({
-          ...companyDocumentCustomization(state.companies.find(company => company.id === companyId)!, state.defaultDocumentCustomization, state.documentTemplatesByCompany),
+          ...companyDocumentCustomization(brandedCompany(state.companies.find(company => company.id === companyId)!), state.defaultDocumentCustomization, state.documentTemplatesByCompany),
           ...reusableDocumentTemplate(customizationPartial),
-        }, state.companies.find(company => company.id === companyId)!),
+        }, brandedCompany(state.companies.find(company => company.id === companyId)!)),
       },
       saveFeedbackMessage: '¡Plantilla de propuesta actualizada para futuros proyectos! 📑',
     }));
@@ -154,7 +155,7 @@ export const createProjectSlice: SimulationSlice<ProjectSlice> = (set, get) => {
       },
       documentTemplatesByCompany: {
         ...state.documentTemplatesByCompany,
-        [companyId]: withoutCompanyIdentity(structuredClone(currentCust), state.companies.find(company => company.id === companyId)!),
+        [companyId]: withoutCompanyIdentity(structuredClone(currentCust), brandedCompany(state.companies.find(company => company.id === companyId)!)),
       },
       saveFeedbackMessage: '¡Configuración actual guardada como plantilla permanente para futuras propuestas! 🌟',
     }));
@@ -237,6 +238,7 @@ export const createProjectSlice: SimulationSlice<ProjectSlice> = (set, get) => {
     const state = get();
     const currentUser = state.syncSettings?.currentUser;
     const details = typeof payload === 'object' && payload ? payload : undefined;
+    const issuer = state.getActiveCompany(); // con la marca de fábrica (nunca «Mi empresa»)
     // F2b (ADR 0009): la fábrica única del dominio, la misma que usan el asistente y los agentes. Aquí solo se leen el
     // estado (ajustes, catálogo, matriz, empresa), el reloj y el generador de ids.
     const now = new Date().toISOString();
@@ -250,8 +252,8 @@ export const createProjectSlice: SimulationSlice<ProjectSlice> = (set, get) => {
       tariffMatrix: state.tariffMatrix,
       catalog: state.equipmentCatalog,
       genericPriceFor: (equipmentId) => (priceFeatureActive(state) ? effectiveGenericPrice(state, equipmentId) : null),
-      companyProfileId: state.activeCompanyId,
-      customization: companyDocumentCustomization(state.getActiveCompany(), state.defaultDocumentCustomization, state.documentTemplatesByCompany),
+      companyProfileId: issuer.id,
+      customization: companyDocumentCustomization(issuer, state.defaultDocumentCustomization, state.documentTemplatesByCompany),
       client: {
         name: typeof payload === 'string' ? payload : details?.name,
         company: details?.company, province: details?.province, distributor: details?.distributor, tariffCode: details?.tariffCode, address: details?.address,
@@ -580,7 +582,8 @@ export const createProjectSlice: SimulationSlice<ProjectSlice> = (set, get) => {
     const state = get();
     const active = state.getActiveProject();
     const companyId = active?.companyProfileId || (state.companies.length === 1 ? state.companies[0].id : undefined);
-    const company = state.companies.find((item) => item.id === companyId);
+    const stored = state.companies.find((item) => item.id === companyId);
+    const company = stored && brandedCompany(stored);
     if (!active || !company) {
       set({ saveFeedbackMessage: 'Selecciona la empresa emisora de esta propuesta antes de guardar su plantilla.' });
       return { saved: [], skipped: keys === 'all' ? [] : [...keys] };

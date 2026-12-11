@@ -153,15 +153,15 @@
       }
     },
     "membrete local de fábrica sin configurar («Mi empresa»)": {
-      "issuer": "comp-default-rd",
+      "issuer": "electsun-brand",
       "texts": {
-        "company.name": "Mi empresa",
+        "company.name": "ELECTSUN SRL",
         "company.slogan": " [personalizado]",
-        "company.footer": "",
-        "company.phone": "",
-        "company.email": "",
+        "company.footer": " [personalizado]",
+        "company.phone": " [personalizado]",
+        "company.email": " [personalizado]",
         "company.rnc": "",
-        "company.website": "",
+        "company.website": " [personalizado]",
         "company.instagram": " [personalizado]",
         "quotation.issuerLegalName": ""
       },
@@ -172,7 +172,7 @@
         "watermark": "(vacío)"
       },
       "share": {
-        "companyName": "Mi empresa",
+        "companyName": "ELECTSUN SRL",
         "companySlogan": "",
         "companyFooterText": "",
         "companyPhone": "",
@@ -185,21 +185,21 @@
         "coverLogoBase64": "(vacío)"
       },
       "html": {
-        "header": "2bc90ea79426f9b7",
-        "cover": "2160ca325c0396f5",
-        "quotationPage": "13e561b76c950c2f"
+        "header": "2181a7802d01d393",
+        "cover": "6d20681a4c76ec0b",
+        "quotationPage": "5f75fc3c28a85373"
       }
     },
     "membrete local de fábrica con el nombre sembrado": {
-      "issuer": "comp-default-rd",
+      "issuer": "electsun-brand",
       "texts": {
-        "company.name": "Mi empresa",
+        "company.name": "ELECTSUN SRL",
         "company.slogan": " [personalizado]",
-        "company.footer": "",
-        "company.phone": "",
-        "company.email": "",
+        "company.footer": " [personalizado]",
+        "company.phone": " [personalizado]",
+        "company.email": " [personalizado]",
         "company.rnc": "",
-        "company.website": "",
+        "company.website": " [personalizado]",
         "company.instagram": " [personalizado]",
         "quotation.issuerLegalName": ""
       },
@@ -210,7 +210,7 @@
         "watermark": "(vacío)"
       },
       "share": {
-        "companyName": "Mi empresa",
+        "companyName": "ELECTSUN SRL",
         "companySlogan": "",
         "companyFooterText": "",
         "companyPhone": "",
@@ -223,9 +223,9 @@
         "coverLogoBase64": "(vacío)"
       },
       "html": {
-        "header": "2bc90ea79426f9b7",
-        "cover": "2160ca325c0396f5",
-        "quotationPage": "13e561b76c950c2f"
+        "header": "2181a7802d01d393",
+        "cover": "6d20681a4c76ec0b",
+        "quotationPage": "5f75fc3c28a85373"
       }
     },
     "membrete borrado": {
@@ -298,15 +298,15 @@
       }
     },
     "antigua del membrete de fábrica sin copia del emisor": {
-      "issuer": "comp-default-rd",
+      "issuer": "electsun-brand",
       "texts": {
-        "company.name": "Mi empresa",
+        "company.name": "ELECTSUN SRL",
         "company.slogan": "El sol a tu favor",
-        "company.footer": "",
-        "company.phone": "",
-        "company.email": "",
+        "company.footer": "Calle Ercilia Pepín #1, Plaza Toledo | Local 307 | Arroyo Manzano | Santo Domingo, RD",
+        "company.phone": "+1 (809) 378-6590",
+        "company.email": "info@electsun.com.do",
         "company.rnc": "",
-        "company.website": "",
+        "company.website": "electsun.net",
         "company.instagram": "Electsunrd",
         "quotation.issuerLegalName": ""
       },
@@ -317,15 +317,15 @@
         "watermark": "(ninguno)"
       },
       "share": {
-        "companyName": "Mi empresa",
+        "companyName": "ELECTSUN SRL",
         "webHeaderLogoBase64": "electsun-color",
         "headerLogoBase64": "electsun-color",
         "coverLogoBase64": "electsun-color"
       },
       "html": {
-        "header": "2ae8560025be3bf4",
-        "cover": "b474974638c91cab",
-        "quotationPage": "fde52dceb1053244"
+        "header": "723d409ba32d727b",
+        "cover": "7e64b25313f64817",
+        "quotationPage": "c3da8954e73d4987"
       }
     }
   },
@@ -483,15 +483,15 @@
       }
     },
     "membrete local de fábrica sin configurar («Mi empresa»)": {
-      "issuer": "comp-default-rd",
+      "issuer": "electsun-brand",
       "texts": {
-        "company.name": "Mi empresa",
+        "company.name": "ELECTSUN SRL",
         "company.slogan": " [personalizado]",
-        "company.footer": "",
-        "company.phone": "",
-        "company.email": "",
+        "company.footer": " [personalizado]",
+        "company.phone": " [personalizado]",
+        "company.email": " [personalizado]",
         "company.rnc": "",
-        "company.website": "",
+        "company.website": " [personalizado]",
         "company.instagram": " [personalizado]",
         "quotation.issuerLegalName": ""
       },
@@ -502,7 +502,7 @@
         "watermark": "(vacío)"
       },
       "share": {
-        "companyName": "Mi empresa",
+        "companyName": "ELECTSUN SRL",
         "companySlogan": "",
         "companyFooterText": "",
         "companyPhone": "",
@@ -515,21 +515,21 @@
         "coverLogoBase64": "(vacío)"
       },
       "html": {
-        "header": "2bc90ea79426f9b7",
-        "cover": "2160ca325c0396f5",
-        "quotationPage": "13e561b76c950c2f"
+        "header": "2181a7802d01d393",
+        "cover": "6d20681a4c76ec0b",
+        "quotationPage": "5f75fc3c28a85373"
       }
     },
     "membrete local de fábrica con el nombre sembrado": {
-      "issuer": "comp-default-rd",
+      "issuer": "electsun-brand",
       "texts": {
-        "company.name": "Mi empresa",
+        "company.name": "ELECTSUN SRL",
         "company.slogan": " [personalizado]",
-        "company.footer": "",
-        "company.phone": "",
-        "company.email": "",
+        "company.footer": " [personalizado]",
+        "company.phone": " [personalizado]",
+        "company.email": " [personalizado]",
         "company.rnc": "",
-        "company.website": "",
+        "company.website": " [personalizado]",
         "company.instagram": " [personalizado]",
         "quotation.issuerLegalName": ""
       },
@@ -540,7 +540,7 @@
         "watermark": "(vacío)"
       },
       "share": {
-        "companyName": "Mi empresa",
+        "companyName": "ELECTSUN SRL",
         "companySlogan": "",
         "companyFooterText": "",
         "companyPhone": "",
@@ -553,9 +553,9 @@
         "coverLogoBase64": "(vacío)"
       },
       "html": {
-        "header": "2bc90ea79426f9b7",
-        "cover": "2160ca325c0396f5",
-        "quotationPage": "13e561b76c950c2f"
+        "header": "2181a7802d01d393",
+        "cover": "6d20681a4c76ec0b",
+        "quotationPage": "5f75fc3c28a85373"
       }
     },
     "membrete borrado": {
@@ -628,15 +628,15 @@
       }
     },
     "antigua del membrete de fábrica sin copia del emisor": {
-      "issuer": "comp-default-rd",
+      "issuer": "electsun-brand",
       "texts": {
-        "company.name": "Mi empresa",
+        "company.name": "ELECTSUN SRL",
         "company.slogan": "El sol a tu favor",
-        "company.footer": "",
-        "company.phone": "",
-        "company.email": "",
+        "company.footer": "Calle Ercilia Pepín #1, Plaza Toledo | Local 307 | Arroyo Manzano | Santo Domingo, RD",
+        "company.phone": "+1 (809) 378-6590",
+        "company.email": "info@electsun.com.do",
         "company.rnc": "",
-        "company.website": "",
+        "company.website": "electsun.net",
         "company.instagram": "Electsunrd",
         "quotation.issuerLegalName": ""
       },
@@ -647,15 +647,15 @@
         "watermark": "(ninguno)"
       },
       "share": {
-        "companyName": "Mi empresa",
+        "companyName": "ELECTSUN SRL",
         "webHeaderLogoBase64": "electsun-color",
         "headerLogoBase64": "electsun-color",
         "coverLogoBase64": "electsun-color"
       },
       "html": {
-        "header": "2ae8560025be3bf4",
-        "cover": "b474974638c91cab",
-        "quotationPage": "fde52dceb1053244"
+        "header": "723d409ba32d727b",
+        "cover": "7e64b25313f64817",
+        "quotationPage": "c3da8954e73d4987"
       }
     }
   },
@@ -815,7 +815,7 @@
     "membrete local de fábrica sin configurar («Mi empresa»)": {
       "issuer": "org-company:org-qa",
       "texts": {
-        "company.name": "Mi empresa [personalizado]",
+        "company.name": "ELECTSUN SRL",
         "company.slogan": " [personalizado]",
         "company.footer": " [personalizado]",
         "company.phone": " [personalizado]",
@@ -832,7 +832,7 @@
         "watermark": "(vacío)"
       },
       "share": {
-        "companyName": "Mi empresa",
+        "companyName": "ELECTSUN SRL",
         "companySlogan": "",
         "companyFooterText": "",
         "companyPhone": "",
@@ -845,9 +845,9 @@
         "coverLogoBase64": "(vacío)"
       },
       "html": {
-        "header": "2bc90ea79426f9b7",
-        "cover": "2160ca325c0396f5",
-        "quotationPage": "13e561b76c950c2f"
+        "header": "2181a7802d01d393",
+        "cover": "6d20681a4c76ec0b",
+        "quotationPage": "5f75fc3c28a85373"
       }
     },
     "membrete local de fábrica con el nombre sembrado": {
@@ -1145,7 +1145,7 @@
     "membrete local de fábrica sin configurar («Mi empresa»)": {
       "issuer": "org-company:org-qa",
       "texts": {
-        "company.name": "Mi empresa [personalizado]",
+        "company.name": "Electsun S.R.L.",
         "company.slogan": " [personalizado]",
         "company.footer": "",
         "company.phone": "",
@@ -1162,7 +1162,7 @@
         "watermark": "(vacío)"
       },
       "share": {
-        "companyName": "Mi empresa",
+        "companyName": "Electsun S.R.L.",
         "companySlogan": "",
         "companyFooterText": "",
         "companyPhone": "",
@@ -1175,9 +1175,9 @@
         "coverLogoBase64": "(vacío)"
       },
       "html": {
-        "header": "2bc90ea79426f9b7",
-        "cover": "2160ca325c0396f5",
-        "quotationPage": "13e561b76c950c2f"
+        "header": "939b69c5bedd13e5",
+        "cover": "c695282b708452cc",
+        "quotationPage": "463bd1126f11ff32"
       }
     },
     "membrete local de fábrica con el nombre sembrado": {

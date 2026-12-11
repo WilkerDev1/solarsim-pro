@@ -4,7 +4,7 @@ import { useSimulationStore } from '../../store/useSimulationStore';
 import type { SimulationStore } from '../../store/types';
 import { localIsoDate } from '../../utils/localDate';
 import { proposalActionBlock } from '../../domain/proposalCompleteness';
-import { newDocumentCompany } from './issuer';
+import { issuerCompanyForProposal } from '../brand/electsunBrand';
 import { createAndOpenQuotation } from './newQuotation';
 import { convertProposalToQuotation, type ConversionBlocks, type OmittedDocument, type ProposalSourceContext } from './proposalSource';
 
@@ -23,7 +23,7 @@ export function proposalConversionContext(
   return {
     today,
     clients: state.clients,
-    company: (companyProfileId && state.companies.find((c) => c.id === companyProfileId)) || newDocumentCompany(state),
+    company: issuerCompanyForProposal(state, companyProfileId),
     defaultExchangeRate: assumptionFields(undefined, state.defaultSimulationSettings).specs.dopExchangeRate,
     defaultSeller: user ? user.name : state.localUserProfile?.name ?? '',
     catalogItems: state.equipmentCatalog ?? [],

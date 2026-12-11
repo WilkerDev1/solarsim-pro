@@ -3,6 +3,10 @@
 // que hay en el equipo (sin sesión, con un membrete local configurado, con el de la organización). La marca de fábrica de
 // Electsun solo afecta a lo que se crea a partir de ahora: lo guardado nunca cambia en silencio. Las propuestas se
 // escriben aquí tal como quedaron guardadas (literales), sin pasar por la copia del membrete de la versión actual.
+// Única diferencia deliberada al llegar la marca: las propuestas del membrete local de fábrica SIN configurar («Mi
+// empresa», el marcador que nadie eligió). Su nombre guardado «Mi empresa» sigue al emisor (la organización o, sin ella,
+// la marca de fábrica) y lo que nunca guardaron (propuestas antiguas sin copia del emisor) también; lo que sí guardaron
+// (contacto vacío, sin logo) se imprime igual. Los demás membretes, plantillas y enlaces no cambian.
 // Regenerar a propósito: UPDATE_GOLDEN=1 npm test -- BrandSavedProposalsGolden, y justificar el diff en el PR.
 import { createHash } from 'node:crypto';
 import React from 'react';

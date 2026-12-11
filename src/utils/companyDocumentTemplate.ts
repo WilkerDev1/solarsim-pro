@@ -2,6 +2,10 @@ import type { CompanyProfile, DocumentCustomization } from '../types';
 import { DEFAULT_DOCUMENT_CUSTOMIZATION } from '../constants/defaultDocumentCustomization';
 import { companyDocumentSnapshot } from './companyDocumentSnapshot';
 import { KNOWN_FACTORY_VALUES, isInheritedIssuerName, issuerDisplayName, templateTexts } from '../../shared/documentTexts';
+import { DEFAULT_LOCAL_COMPANY } from '../types/companyProfile';
+
+/** Las plantillas del membrete local de fábrica pueden traer su nombre de marcador («Mi empresa»): no es una personalización. */
+const placeholderNameOf = (company: CompanyProfile) => (company.id === DEFAULT_LOCAL_COMPANY.id ? DEFAULT_LOCAL_COMPANY.name : undefined);
 
 /**
  * Keep reusable document settings, excluding private data from a particular proposal.
@@ -20,7 +24,7 @@ export function reusableDocumentTemplate(customization: DocumentCustomization): 
 export function withoutCompanyIdentity(template: DocumentCustomization, company: CompanyProfile): DocumentCustomization {
   const identity = companyDocumentSnapshot(company) as Record<string, unknown>;
   const inherited = (field: string, value: unknown) => value === undefined || value === identity[field]
-    || (field === 'companyName' && typeof value === 'string' && isInheritedIssuerName(value, company.name));
+    || (field === 'companyName' && typeof value === 'string' && isInheritedIssuerName(value, company.name, placeholderNameOf(company)));
   return Object.fromEntries(Object.entries(template).filter(([field, value]) => !(field in identity) || !inherited(field, value)));
 }
 
@@ -45,7 +49,7 @@ export function companyDocumentCustomization(
     const value = (result as Record<string, unknown>)[field];
     if (typeof value === 'string' && values?.includes(value)) delete (result as Record<string, unknown>)[field];
   }
-  if (result.companyName && isInheritedIssuerName(result.companyName, company.name)) result.companyName = issuerDisplayName(company);
+  if (result.companyName && isInheritedIssuerName(result.companyName, company.name, placeholderNameOf(company))) result.companyName = issuerDisplayName(company);
   if (result.companyRnc === '1-31-12345-6') result.companyRnc = company.rncOrId === '1-31-12345-6' ? '' : company.rncOrId;
   return result;
 }

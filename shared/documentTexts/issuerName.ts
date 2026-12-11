@@ -11,7 +11,10 @@ export const issuerDisplayName = (issuer: IssuerNames): string => issuer.commerc
 
 /**
  * Un nombre guardado igual a la razón social del membrete, o al que sembró el producto, es la copia automática que se
- * hizo al crear la propuesta o la plantilla, no una personalización: se muestra el nombre vigente del membrete.
+ * hizo al crear la propuesta o la plantilla, no una personalización: se muestra el nombre vigente del membrete. Igual el
+ * nombre de marcador del membrete local de fábrica («Mi empresa»), cuando quien llama lo indica (`placeholderName`):
+ * solo para las propuestas y plantillas de ese membrete.
  */
-export const isInheritedIssuerName = (stored: string, legalName: string | undefined): boolean =>
-  RETIRED_COMPANY_NAMES.includes(stored) || (!!legalName?.trim() && stored.trim() === legalName.trim());
+export const isInheritedIssuerName = (stored: string, legalName: string | undefined, placeholderName?: string): boolean =>
+  RETIRED_COMPANY_NAMES.includes(stored) || (!!legalName?.trim() && stored.trim() === legalName.trim())
+  || (!!placeholderName && stored.trim() === placeholderName);
