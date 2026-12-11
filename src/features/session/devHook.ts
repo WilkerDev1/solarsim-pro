@@ -1,6 +1,7 @@
 /**
  * Gancho SOLO de desarrollo: `window.solarsimSessionQA`, para ver la sesión expirada a mano sin servidor real. Se instala
- * únicamente con `import.meta.env.DEV` (`main.tsx`); en producción ni se importa. Todo va a un servidor ficticio
+ * únicamente en el servidor de Vite (`import.meta.env.MODE === 'development'`, `main.tsx`); en producción ni se importa,
+ * aunque se compile con `NODE_ENV=development`. Todo va a un servidor ficticio
  * (`https://qa-sesion.solarsim.invalid`) con un transporte sintético: nunca sale a la red ni toca producción.
  *
  *   solarsimSessionQA.expire()      // inicia una sesión ficticia y la invalida como lo haría un 401 definitivo

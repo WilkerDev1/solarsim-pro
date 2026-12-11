@@ -234,7 +234,10 @@ const qaBad = assistantEditForQa([{ path: 'rates.targetCoveragePct', value: 'muc
 assert.equal(qaBad.input?.status, 'error', 'un lote rechazado da una tarjeta de error, sin destacar');
 assert.equal(assistantEditForQa([{ path: 'rates.targetCoveragePct', value: 81 }]).input, null, 'sin cambios no hay tarjeta');
 const mainSource = readFileSync('src/main.tsx', 'utf8');
-assert.match(mainSource, /import\.meta\.env\.DEV[\s\S]{0,200}assistantFeedback\/devHook/, 'el gancho solo se instala en desarrollo');
+// Por el modo, no por `DEV`: un `vite build` con NODE_ENV=development deja DEV=true en un bundle de producción.
+assert.match(mainSource, /import\.meta\.env\.MODE === 'development'[\s\S]{0,200}assistantFeedback\/devHook/, 'el gancho solo se instala en desarrollo');
+assert.match(mainSource, /import\.meta\.env\.MODE === 'development'[\s\S]{0,200}session\/devHook/, 'el gancho de sesión solo se instala en desarrollo');
+assert.ok(!/import\.meta\.env\.DEV/.test(mainSource), 'ningún gancho depende de DEV');
 
 // ── 4. Contrato con la interfaz ─────────────────────────────────────────────────────────────────────────────────────────
 const css = readFileSync('src/index.css', 'utf8');

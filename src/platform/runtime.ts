@@ -52,21 +52,32 @@ export function viteClientFlag(): string | undefined {
   }
 }
 
-/** Entorno de compilación de Vite (`import.meta.env`); `undefined` fuera de Vite (`tsx`, scripts). */
+/** Modos de Vite donde valen las excepciones de desarrollo/QA: el servidor de Vite y `vite build --mode qa`. */
+const DEV_OR_QA_MODES: readonly string[] = ['development', 'qa'];
+
+/**
+ * Entorno de compilación de Vite; `undefined` fuera de Vite (`tsx`, scripts). Cada campo se lee por su nombre para que
+ * Vite lo sustituya por su valor: el override solo se lee en desarrollo/QA, así una compilación de producción no lo
+ * incluye en el bundle aunque la variable exista al compilar.
+ */
 function viteEnv(): { DEV?: boolean; MODE?: string; VITE_SOLARSIM_DESKTOP_API_ORIGIN?: string } | undefined {
   try {
-    return import.meta.env as never;
+    // Comparación literal (sin variable intermedia): Vite sustituye `MODE` y la rama muerta desaparece del bundle.
+    const override = import.meta.env.MODE === 'development' || import.meta.env.MODE === 'qa' ? import.meta.env.VITE_SOLARSIM_DESKTOP_API_ORIGIN : undefined;
+    return { DEV: import.meta.env.DEV, MODE: import.meta.env.MODE, VITE_SOLARSIM_DESKTOP_API_ORIGIN: override };
   } catch {
     return undefined;
   }
 }
 
 /**
- * Compilación de desarrollo o QA: el servidor de Vite (`npm run dev`, `electron:dev`) o `vite build --mode qa`. Nunca
- * `npm run build` (Electron empaquetado) ni `build:web` (producción), donde las excepciones de QA no existen.
+ * Compilación de desarrollo o QA: el servidor de Vite (`npm run dev`, `electron:dev`; modo `development`) o
+ * `vite build --mode qa`. Nunca `npm run build` (Electron empaquetado, modo `production`) ni `build:web` (modo `web`),
+ * donde las excepciones de QA no existen. Se decide por el modo y no por `DEV`: un `vite build` lanzado con
+ * `NODE_ENV=development` deja `DEV=true`, pero el modo sigue siendo el de producción.
  */
 export function qaFixturesAllowedInBuild(env = viteEnv()): boolean {
-  return !!env && (env.DEV === true || env.MODE === 'qa');
+  return !!env && typeof env.MODE === 'string' && DEV_OR_QA_MODES.includes(env.MODE);
 }
 
 /**

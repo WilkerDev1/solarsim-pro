@@ -163,6 +163,10 @@ try {
   assert.equal(qaFixturesAllowedInBuild({ DEV: false, MODE: 'production' }), false, 'npm run build');
   assert.equal(qaFixturesAllowedInBuild({ DEV: false, MODE: 'web' }), false, 'npm run build:web');
   assert.equal(qaFixturesAllowedInBuild(undefined), false);
+  // `vite build` lanzado con NODE_ENV=development deja DEV=true pero MODE='production'/'web': sigue siendo producción.
+  assert.equal(qaFixturesAllowedInBuild({ DEV: true, MODE: 'production' }), false, 'NODE_ENV=development npm run build');
+  assert.equal(qaFixturesAllowedInBuild({ DEV: true, MODE: 'web' }), false, 'NODE_ENV=development npm run build:web');
+  assert.equal(desktopApiOrigin({ DEV: true, MODE: 'production', VITE_SOLARSIM_DESKTOP_API_ORIGIN: 'http://localhost:8787' }), PRODUCTION_API_ORIGIN, 'NODE_ENV=development npm run build ignora el override');
   assert.equal(isSharePublishingAllowedInRuntime(), true);
   assert.equal(getRuntimeConfig().kind, 'electron');
 
