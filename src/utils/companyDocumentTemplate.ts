@@ -3,6 +3,7 @@ import { DEFAULT_DOCUMENT_CUSTOMIZATION } from '../constants/defaultDocumentCust
 import { companyDocumentSnapshot } from './companyDocumentSnapshot';
 import { KNOWN_FACTORY_VALUES, isInheritedIssuerName, issuerDisplayName, templateTexts } from '../../shared/documentTexts';
 import { DEFAULT_LOCAL_COMPANY } from '../types/companyProfile';
+import { isFactoryDocumentCopy } from '../features/brand/electsunBrand';
 
 /**
  * Solo el membrete de fábrica sin configurar (presentado con la marca, `factoryPlaceholderName`) hereda su nombre de
@@ -26,8 +27,9 @@ export function reusableDocumentTemplate(customization: DocumentCustomization): 
  */
 export function withoutCompanyIdentity(template: DocumentCustomization, company: CompanyProfile): DocumentCustomization {
   const identity = companyDocumentSnapshot(company) as Record<string, unknown>;
-  // Del de fábrica sin configurar, también su copia sin marca (contacto y logos vacíos de las propuestas antiguas).
-  const factoryCopy = company.factoryPlaceholderName ? companyDocumentSnapshot(DEFAULT_LOCAL_COMPANY) as Record<string, unknown> : undefined;
+  // Del de fábrica sin configurar, también su copia sin marca (contacto y logos vacíos de las propuestas antiguas), solo
+  // si el documento entero conserva esa copia (`isFactoryDocumentCopy`): un vacío elegido a propósito se respeta.
+  const factoryCopy = company.factoryPlaceholderName && isFactoryDocumentCopy(template) ? companyDocumentSnapshot(DEFAULT_LOCAL_COMPANY) as Record<string, unknown> : undefined;
   const inherited = (field: string, value: unknown) => value === undefined || value === identity[field] || (!!factoryCopy && value === factoryCopy[field])
     || (field === 'companyName' && typeof value === 'string' && isInheritedIssuerName(value, company.name, placeholderNameOf(company)));
   return Object.fromEntries(Object.entries(template).filter(([field, value]) => !(field in identity) || !inherited(field, value)));

@@ -225,6 +225,18 @@ try {
   s().createNewProject('Después de la plantilla');
   assert.deepEqual(issuerFields(s().getActiveProject()), ELECTSUN_ISSUER);
 
+  // 7.5 Vacíos elegidos a propósito en una propuesta nueva (sin sesión) y guardados como plantilla: se conservan.
+  signedOut();
+  await tick();
+  s().createNewProject('Vacíos a propósito');
+  s().updateDocumentCustomization({ companyPhone: '', coverLogoBase64: '', headerLogoBase64: '', webHeaderLogoBase64: '' });
+  s().saveCurrentProjectAsDefaultDocumentTemplate();
+  await tick();
+  s().createNewProject('Con la plantilla de vacíos');
+  const chosen = s().getActiveProject().customization!;
+  assert.deepEqual([chosen.companyPhone, chosen.coverLogoBase64, chosen.headerLogoBase64, chosen.webHeaderLogoBase64, chosen.companyEmail], ['', '', '', '', 'info@electsun.com.do'],
+    'los vacíos personalizados se respetan; lo demás sigue a la marca');
+
   // 8. Centro empresarial: guardar el perfil compartido envía solo lo modificado respecto de lo mostrado (resuelto con la marca).
   const listed: CompanyProfile = { ...DEFAULT_LOCAL_COMPANY, id: 'org-company:org-qa', organizationId: 'org-qa', organizationProfileVersion: 4, name: 'Electsun S.R.L.', rncOrId: '', phone: '809-111-2222', organizationProfileFields: ['name', 'rncOrId', 'phone'] };
   const shown = brandedOrganizationCompany(listed);
