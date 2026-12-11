@@ -10,12 +10,15 @@ import type { EnergySummaryView, PriceSummaryView, ReturnStripView, SummaryStat,
  * del shell móvil ya reasigna (`mobileViews.css`).
  */
 
-/** En escritorio las pestañas son siempre claras: el ⓘ usa el gris claro aunque la app esté en tema oscuro. */
+/**
+ * En escritorio las pestañas son siempre claras: el ⓘ usa el gris claro aunque la app esté en tema oscuro. El margen
+ * inferior (relleno `pb-14` de la envoltura, solo escritorio; un margen no cuenta al final del scroll) deja el último panel de la pestaña libre del botón flotante del asistente.
+ */
 const LIGHT_TIP_TOKENS = { '--pd-muted': '#52525b', '--pd-text': '#18181b' } as React.CSSProperties;
 
 const Panel: React.FC<{ id: string; label: string; className?: string; children: React.ReactNode }> = ({ id, label, className = '', children }) => {
   const mobile = useShellMode() === 'mobile';
-  return (
+  const section = (
     <section
       aria-label={label}
       data-view-summary={id}
@@ -26,6 +29,7 @@ const Panel: React.FC<{ id: string; label: string; className?: string; children:
       {children}
     </section>
   );
+  return mobile ? section : <div className="no-print shrink-0 pb-14 print:hidden" data-pdf-chrome="">{section}</div>;
 };
 
 const Title: React.FC<{ title: string; tip: string; caption?: string }> = ({ title, tip, caption }) => (
@@ -85,10 +89,10 @@ export const EnergyBillSummary: React.FC<{ view: EnergySummaryView }> = ({ view 
       <div className={`flex min-w-0 flex-col gap-3 ${mobile ? '' : 'min-w-[300px] flex-1'}`}>
         <table className="w-full border-collapse text-[13px]">
           <thead>
-            <tr className="text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-600">
-              <th scope="col" className="w-[46%] border-b border-slate-200 py-1.5 text-left font-semibold">Concepto</th>
-              <th scope="col" className="w-[27%] border-b border-slate-200 py-1.5 text-right font-semibold">Sin sistema</th>
-              <th scope="col" className="w-[27%] border-b border-slate-200 py-1.5 text-right font-semibold">Con sistema</th>
+            <tr className={`text-[11px] font-semibold uppercase text-slate-600 ${mobile ? 'tracking-[0.04em]' : 'tracking-[0.08em]'}`}>
+              <th scope="col" className={`${mobile ? 'w-[40%]' : 'w-[46%]'} border-b border-slate-200 py-1.5 text-left font-semibold`}>Concepto</th>
+              <th scope="col" className={`${mobile ? 'w-[30%]' : 'w-[27%]'} whitespace-nowrap border-b border-slate-200 py-1.5 pl-2 text-right font-semibold`}>Sin sistema</th>
+              <th scope="col" className={`${mobile ? 'w-[30%]' : 'w-[27%]'} whitespace-nowrap border-b border-slate-200 py-1.5 pl-2 text-right font-semibold`}>Con sistema</th>
             </tr>
           </thead>
           <tbody>
