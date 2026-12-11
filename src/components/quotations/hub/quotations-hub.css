@@ -33,9 +33,6 @@
   height: 100%;
   overflow: hidden;
   background: var(--qh-bg);
-  color: var(--qh-text);
-  font-family: Inter, sans-serif;
-  font-size: 14px;
 }
 .quotations-hub[data-theme="dark"] {
   --qh-bg: #141619;
@@ -68,10 +65,17 @@
 .quotations-hub * {
   box-sizing: border-box;
 }
-.quotations-hub :is(button, input, select) {
+/* Tipografía y reinicio de controles solo en el área del catálogo y en el detalle móvil: el dock lateral es el de Inicio
+   (utilidades de Tailwind) y debe verse idéntico, sin heredar el tamaño ni el peso de aquí. */
+.quotations-hub :is(.qh-main, .qh-dock-sheet) {
+  color: var(--qh-text);
+  font-family: Inter, sans-serif;
+  font-size: 14px;
+}
+.quotations-hub :is(.qh-main, .qh-dock-sheet) :is(button, input, select) {
   font: inherit;
 }
-.quotations-hub :focus-visible {
+.quotations-hub :is(.qh-main, .qh-dock-sheet) :focus-visible {
   outline: 2px solid var(--qh-green);
   outline-offset: 2px;
 }
@@ -280,6 +284,8 @@
   border-radius: 12px;
 }
 .qh-list {
+  /* La búsqueda se acorta según el ancho de la propia lista (ver `@container qh-list`), no el de la ventana. */
+  container: qh-list / inline-size;
   display: flex;
   flex-direction: column;
 }
@@ -359,7 +365,7 @@
 }
 .qh-table {
   width: 100%;
-  /* 546 px de columnas fijas: deja al cliente al menos ~150 px antes de desplazar la tabla. */
+  /* 562 px de columnas fijas (Estado con sitio para «Rechazada»): deja al cliente unos 118 px antes de desplazar la tabla. */
   min-width: 680px;
   border-collapse: collapse;
   table-layout: fixed;
@@ -391,7 +397,7 @@
 .qh-col-number { width: 158px; }
 .qh-col-dates { width: 108px; }
 .qh-col-total { width: 140px; text-align: right !important; }
-.qh-col-status { width: 96px; }
+.qh-col-status { width: 112px; }
 .qh-table tbody tr {
   cursor: pointer;
   background: var(--qh-panel);
@@ -771,14 +777,10 @@
 
 /* Anchos: el dock de detalle va a la derecha cuando caben la tabla entera (680 px más el borde del panel) y el detalle
    (320 px), p. ej. a 1440 px con el dock lateral de 290 px aunque la página muestre su barra de desplazamiento; si no,
-   debajo de la lista. Con la lista así de estrecha, la búsqueda se acorta para que búsqueda, estado y moneda quepan en
-   una fila. */
+   debajo de la lista. */
 @container qh-workspace (min-width: 1018px) {
   .qh-workspace-grid {
     grid-template-columns: minmax(682px, 1fr) minmax(320px, 400px);
-  }
-  .qh-search input {
-    width: 160px;
   }
   /* A la derecha de la lista, el detalle acompaña el desplazamiento de la página y ocupa el alto de la ventana. */
   .qh-dock {
@@ -798,8 +800,70 @@
   .qh-main {
     padding: 20px 18px;
   }
+}
+/* Búsqueda, estado y moneda en una fila junto al título: si la lista no da para la búsqueda completa (p. ej. a 1440 px
+   con el detalle a la derecha), se acorta; con sitio (1920 px) conserva su ancho y el texto de ayuda entero. */
+@container qh-list (max-width: 720px) {
   .qh-search input {
     width: 160px;
+  }
+}
+/* Detalle estrecho (< 380 px, p. ej. a 1440 px junto a la lista): cada ítem en dos filas, la descripción a todo el ancho y
+   debajo «cant. × precio» a la izquierda y el total a la derecha. Sin cabecera de columnas visible (queda para lectores
+   de pantalla). Con más ancho (1920 px) se ve la tabla de cuatro columnas. */
+.qh-dock:not(.qh-dock-sheet) {
+  container: qh-dock / inline-size;
+}
+@container qh-dock (max-width: 379px) {
+  .qh-items table,
+  .qh-items tbody {
+    display: block;
+  }
+  .qh-items thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+  }
+  .qh-items tr {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    column-gap: 6px;
+    row-gap: 2px;
+    align-items: baseline;
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--qh-divider);
+  }
+  .qh-items td {
+    padding: 0;
+    border-bottom: 0;
+  }
+  .qh-items td:first-child {
+    grid-column: 1 / -1;
+  }
+  .qh-items td:nth-child(3) {
+    grid-row: 2;
+    grid-column: 1;
+    text-align: left;
+    color: var(--qh-soft);
+  }
+  .qh-items td:nth-child(2) {
+    grid-row: 2;
+    grid-column: 2;
+    text-align: left;
+    color: var(--qh-soft);
+  }
+  .qh-items td:last-child {
+    grid-row: 2;
+    grid-column: 3;
+  }
+  .qh-items tr[data-kind="item"] td:nth-child(3)::after {
+    content: " ×";
+  }
+  .qh-items td:empty {
+    display: none;
   }
 }
 
@@ -884,7 +948,7 @@
   white-space: nowrap;
   cursor: pointer;
 }
-.qh-pill:is([aria-current="true"], [aria-pressed="true"]) {
+.qh-pill:is([aria-current="true"], [aria-pressed="true"], [data-active="true"]) {
   border-color: var(--qh-action);
   background: var(--qh-selected);
   color: var(--qh-green);
@@ -895,7 +959,7 @@
   font-variant-numeric: tabular-nums;
   color: var(--qh-muted);
 }
-.qh-pill:is([aria-current="true"], [aria-pressed="true"]) .qh-pill-count {
+.qh-pill:is([aria-current="true"], [aria-pressed="true"], [data-active="true"]) .qh-pill-count {
   color: inherit;
 }
 

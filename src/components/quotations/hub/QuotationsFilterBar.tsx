@@ -1,4 +1,4 @@
-import { Folder } from 'lucide-react';
+import { Folder, User, X } from 'lucide-react';
 import type { ProjectFolder } from '../../../types/folder';
 
 const countLabel = (count: number) => (count === 1 ? '1 cotización' : `${count} cotizaciones`);
@@ -8,17 +8,30 @@ export interface QuotationsFilterBarProps {
   folderCounts: ReadonlyMap<string, number>;
   folderId: string | null;
   onFolder: (folderId: string | null) => void;
+  /** Autor elegido en el dock de escritorio: en móvil no hay dock, así que se ve aquí y se puede quitar. */
+  author?: string | null;
+  onClearAuthor?: () => void;
 }
 
 /**
  * Shell móvil: sin el dock lateral, las carpetas son píldoras a todo el ancho que se desplazan en horizontal (el estado
- * va en el selector de la lista, como en escritorio). Sin carpetas no se pinta nada (ni una nota que lo explique).
+ * va en el selector de la lista, como en escritorio). Un filtro de autor que venga de escritorio se ve como una píldora
+ * que lo quita. Sin carpetas ni autor no se pinta nada (ni una nota que lo explique).
  */
-export function QuotationsFilterBar({ folders, folderCounts, folderId, onFolder }: QuotationsFilterBarProps) {
-  if (!folders.length) return null;
+export function QuotationsFilterBar({ folders, folderCounts, folderId, onFolder, author = null, onClearAuthor }: QuotationsFilterBarProps) {
+  if (!folders.length && !author) return null;
   return (
     <div className="qh-filterbar">
-      <nav aria-label="Carpetas">
+      {author && (
+        <div className="qh-pills" role="group" aria-label="Filtro de autor">
+          <button type="button" className="qh-pill" data-active="true" aria-label={`Quitar el filtro de autor: ${author}`} onClick={onClearAuthor}>
+            <User className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>{author}</span>
+            <X className="h-4 w-4 shrink-0" aria-hidden="true" />
+          </button>
+        </div>
+      )}
+      {folders.length > 0 && <nav aria-label="Carpetas">
         <ul className="qh-pills">
           {folders.map((folder) => {
             const active = folderId === folder.id;
@@ -34,7 +47,7 @@ export function QuotationsFilterBar({ folders, folderCounts, folderId, onFolder 
             );
           })}
         </ul>
-      </nav>
+      </nav>}
     </div>
   );
 }

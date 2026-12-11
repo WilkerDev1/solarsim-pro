@@ -222,6 +222,8 @@ export function QuotationsHub() {
             folderCounts={folderCounts}
             folderId={activeFolder?.id ?? null}
             onFolder={(next) => { setFolderId(next); setBulkMessage(null); }}
+            author={author}
+            onClearAuthor={() => { setAuthor(null); setBulkMessage(null); }}
           />
         )}
         <QuotationsKpis kpis={kpis} />

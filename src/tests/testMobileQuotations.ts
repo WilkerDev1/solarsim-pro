@@ -49,6 +49,12 @@ assert.match(withFolders, /aria-label="Carpetas"/);
 assert.match(withFolders, /aria-pressed="true"[^>]*>.*Clientes VIP.*aria-label="3 cotizaciones">3</);
 assert.doesNotMatch(withFolders, /Vistas por estado|qh-dot/, 'sin las píldoras de estado');
 assert.equal((withFolders.match(/class="qh-pill"/g) ?? []).length, 1);
+// El autor elegido en escritorio sigue filtrando al pasar a móvil: se ve como una píldora que lo quita.
+const withAuthor = renderToStaticMarkup(h(QuotationsFilterBar, { folders: [], folderCounts: new Map(), folderId: null, onFolder: noop, author: 'Ana Pérez', onClearAuthor: noop }));
+assert.match(withAuthor, /aria-label="Filtro de autor"/);
+assert.match(withAuthor, /<button type="button" class="qh-pill" data-active="true" aria-label="Quitar el filtro de autor: Ana Pérez"[^>]*>.*Ana Pérez.*<\/button>/);
+assert.match(renderToStaticMarkup(h(QuotationsFilterBar, { folders: [folder], folderCounts: new Map(), folderId: null, onFolder: noop, author: 'Ana Pérez', onClearAuthor: noop })), /aria-label="Filtro de autor".*aria-label="Carpetas"/, 'autor y carpetas a la vez');
+assert.equal(renderToStaticMarkup(h(QuotationsFilterBar, { folders: [], folderCounts: new Map(), folderId: null, onFolder: noop, author: null, onClearAuthor: noop })), '');
 
 // ── 2. Tarjetas táctiles en lugar de la tabla ────────────────────────────────────────────────────────────────────────
 const cards = renderToStaticMarkup(h(QuotationCards, { quotations: [quotation, draftNoNumber], today: TODAY, selectedId: null, issueFor: () => null, onSelect: noop }));
@@ -110,6 +116,7 @@ try {
 const hubSource = read('../components/quotations/hub/QuotationsHub.tsx');
 assert.match(hubSource, /const mobile = useShellMode\(\) === 'mobile';/);
 assert.match(hubSource, /\{!mobile && \(\s*<QuotationsTreeSidebar/);
+assert.match(hubSource, /<QuotationsFilterBar\b[\s\S]{0,400}?author=\{author\}[\s\S]{0,120}?onClearAuthor=/, 'la barra móvil recibe el autor activo');
 assert.match(hubSource, /\{!mobile && <p className="qh-kpi-note">/);
 assert.match(read('../components/quotations/hub/NewQuotationMenu.tsx'), /data-sheet=\{mobile \? '' : undefined\}/);
 const sections = read('../components/quotations/editor/ContentSections.tsx');
@@ -163,6 +170,23 @@ assert.match(css.hub, /\.qh-table \{[^}]*min-width: 680px;/);
 assert.doesNotMatch(css.hub, /\.qh-nav\b/, 'sin la columna anterior');
 assert.match(css.hub, /\.qh-workspace \{[^}]*container: qh-workspace \/ inline-size;/);
 assert.match(css.hub, /@container qh-workspace \(min-width: 1018px\) \{\s*\.qh-workspace-grid \{\s*grid-template-columns: minmax\(682px, 1fr\) minmax\(320px, 400px\);/);
+// La búsqueda se acorta solo si la barra de la lista no cabe en una fila (no por el ancho de la ventana ni del área).
+assert.match(css.hub, /\.qh-list \{[^}]*container: qh-list \/ inline-size;/);
+assert.match(css.hub, /@container qh-list \(max-width: 720px\) \{\s*\.qh-search input \{\s*width: 160px;/);
+assert.doesNotMatch(/@container qh-workspace[^{]*\{([\s\S]*?)\n\}/.exec(css.hub)?.[1] ?? '', /qh-search/, 'el área ancha no encoge la búsqueda');
+// Detalle estrecho (< 380 px): cada ítem en dos filas, sin la cabecera de columnas partida.
+assert.match(css.hub, /\.qh-dock:not\(\.qh-dock-sheet\) \{\s*container: qh-dock \/ inline-size;/);
+const narrowDock = /@container qh-dock \(max-width: 379px\) \{([\s\S]*?)\n\}/.exec(css.hub)?.[1] ?? '';
+assert.match(narrowDock, /\.qh-items thead \{[^}]*clip: rect\(0, 0, 0, 0\)/, 'cabecera solo para lectores de pantalla');
+assert.match(narrowDock, /\.qh-items tr \{[^}]*display: grid;/);
+assert.match(narrowDock, /\.qh-items td:first-child \{[^}]*grid-column: 1 \/ -1;/, 'descripción a todo el ancho');
+assert.match(narrowDock, /\.qh-items tr\[data-kind="item"\] td:nth-child\(3\)::after \{[^}]*content: " ×"/, '«cant. × precio»');
+// Columna Estado con sitio para el chip más largo («Rechazada»).
+assert.match(css.hub, /\.qh-col-status \{ width: 112px; \}/);
+// El reinicio tipográfico del catálogo no alcanza al dock lateral (debe verse idéntico al de Inicio).
+assert.doesNotMatch(css.hub, /\.quotations-hub :is\(button, input, select\)|\.quotations-hub :focus-visible/);
+assert.doesNotMatch(/\.quotations-hub \{[^}]*\}/.exec(css.hub)?.[0] ?? '', /font-family|font-size|\bcolor:/, 'tipografía y color solo en el área del catálogo');
+assert.match(css.hub, /:is\(\.qh-main, \.qh-dock-sheet\) :is\(button, input, select\) \{\s*font: inherit;/);
 assert.match(css.menu, /\.qh-new-menu \{[^}]*width: 300px;/);
 assert.match(css.convert, /\.qconv-list \{\s*max-height: 248px;/);
 // Correcciones pedidas.
