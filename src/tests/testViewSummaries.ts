@@ -260,6 +260,16 @@ for (const mode of ['legacy', 'self_consumption'] as const) {
   const scalar = buildReturnStrip(summary, completeness, null);
   assert.deepEqual(scalar.stats.map((item) => item.id), ['investment', 'saleWp']);
   assert.doesNotMatch(scalar.tip, /Factura/);
+
+  // Con inversión sobrescrita (`customCostUSD`) la venta /Wp es la efectiva: la inversión mostrada entre los Wp de paneles.
+  const custom = project();
+  custom.financials.customCostUSD = Math.round(summary.grossInvestmentUSD * 1.5);
+  const customSummary = calculateProjectFinancialSummary(custom);
+  const customStrip = buildReturnStrip(customSummary, complete(custom), null);
+  assert.equal(stat(customStrip.stats, 'investment'), `$${usd(custom.financials.customCostUSD)}`);
+  const effectiveWp = customSummary.grossInvestmentUSD / (customSummary.systemCapacityKWp * 1000);
+  assert.equal(stat(customStrip.stats, 'saleWp'), `$${effectiveWp.toFixed(2)}`, 'venta /Wp efectiva, no la de la matriz');
+  assert.notEqual(stat(customStrip.stats, 'saleWp'), stat(strip.stats, 'saleWp'));
 }
 
 // 9. Componentes: un ⓘ por bloque, nunca en el PDF ni la impresión.

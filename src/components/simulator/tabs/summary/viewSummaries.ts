@@ -279,7 +279,8 @@ export interface ReturnStripView {
  * la factura y el ahorro al mes del resumen de Energía. Sin factura (precio escalar o aislado) esas dos se omiten.
  */
 export function buildReturnStrip(summary: FinancialSummaryResult, completeness: ProposalCompleteness, energy: EnergySummaryView | null): ReturnStripView {
-  const saleWp = finiteOrNull(summary?.costMatrix?.salePricePerWattUSD);
+  // El precio efectivo del motor (la inversión mostrada entre los Wp): con `customCostUSD` difiere del de la matriz.
+  const saleWp = finiteOrNull(summary?.salePricePerWattUSD) ?? finiteOrNull(summary?.costMatrix?.salePricePerWattUSD);
   const stats: SummaryStat[] = [
     { id: 'investment', label: 'Inversión del cliente', value: shownMetric(completeness, `$${usd(summary?.grossInvestmentUSD || 0)}`), tone: 'accent' },
     { id: 'saleWp', label: 'Venta /Wp', value: shownMetric(completeness, dollars(saleWp)) },
