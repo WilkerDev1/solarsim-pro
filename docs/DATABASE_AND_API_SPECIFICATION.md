@@ -6,6 +6,13 @@ Contrato de esta rama; requiere cliente y backend coordinados antes de producci�
 
 JWT de acceso de siete días. Cada solicitud verifica firma y consulta usuario activo, organización y rol actuales. `/api/auth/me` renueva una sesión aún válida mediante X-Renewed-Token; `/api/auth/refresh` admite recuperación solo dentro del límite de 30 días desde iat. El cliente reintenta una sola vez ante 401; 403 no provoca renovación. VIEWER se normaliza como LECTOR en backend. Registro público crea una organización independiente; miembros de una organización se crean por ADMIN, sin unión automática a la organización predeterminada.
 
+### Inicio de sesión
+
+`POST /api/auth/login` (`server/src/modules/auth.ts`) compara primero la contraseña (contra un hash ficticio del mismo costo si el correo no existe), así que una contraseña incorrecta responde siempre igual: 401 `{error: "Credenciales inválidas", code: "invalid_credentials"}`, exista la cuenta, esté activa o suspendida. Solo la contraseña correcta de una cuenta suspendida recibe 403 `code: "account_disabled"`. Sin acceso activo a ninguna organización: 403 como antes. Los clientes muestran `error` tal cual (también la 2.17.1).
+
+- **Límite de intentos** (`LOGIN_RATE_LIMITS`, `shared/fixedWindowLimiter.ts`, en memoria y por proceso): 30 intentos fallidos por IP cada 10 min y 8 por correo cada 15 min. Cada intento reserva su lugar antes de bcrypt (también en ráfagas) y solo un inicio correcto lo devuelve y borra el contador del correo; 429 `code: "rate_limited"` con `Retry-After`. La IP sale de `shared/clientIp.ts`: detrás de Caddy o del túnel, sin `TRUSTED_PROXIES` y `CLIENT_IP_HEADER` ([IP del cliente](MCP_REMOTE.md#ip-del-cliente)), todos comparten la IP del proxy y el límite por IP es global.
+- **`last_login_at`** (migración 016) se escribe en cada inicio correcto; nunca cambia `users.version` ni `updated_at`.
+
 JWT_SECRET y DB_PASSWORD son obligatorios, privados y sin fallback conocido. PATCH y DELETE de miembros comparten bloqueo por organización, revalidan al actor después de esperar y preservan un administrador activo.
 
 ## Contratos
@@ -13,7 +20,7 @@ JWT_SECRET y DB_PASSWORD son obligatorios, privados y sin fallback conocido. PAT
 | Ruta | Permisos y contrato |
 | --- | --- |
 | GET /api/health | Consulta BD y devuelve 503 si no está disponible. Abierta: no exige versión de cliente. |
-| POST /api/auth/login, register, refresh | Credenciales o token según ruta; sin log de secretos. |
+| POST /api/auth/login, register, refresh | Credenciales o token según ruta; sin log de secretos. Inicio de sesión: [reglas](#inicio-de-sesión). |
 | GET /api/auth/me | Usuario actual; estado/rol desde BD. |
 | GET/PATCH /api/organization/features | GET autenticado; PATCH ADMIN con `{settings,baseVersion}`. Política `{organizationId,version,settings}` con `settings = {selfConsumptionProjection, netMeteringRegimeSelector, quotations}` (booleanos). Cada versión de cliente gestiona solo sus claves (`featureKeysForClient`, según `X-SolarSim-Client`): `selfConsumptionProjection` antes de `FEATURE_POLICY_V2_CLIENT_VERSION` (o sin encabezado válido); también `netMeteringRegimeSelector` desde esa versión y antes de `FEATURE_POLICY_V3_CLIENT_VERSION` (prerreleases de esta incluidas); las tres desde esta. GET, la respuesta del PATCH y `featurePolicy` de las autorizaciones de publicación devuelven solo esas claves, completadas con su defecto si faltan en la fila. PATCH (rol ADMIN actual en base de datos) exige exactamente las claves de esa versión (`isFeatureSettingsForClient`; 400 con otras, de más o desconocidas, y siempre para clientes anteriores a V2) y las fusiona con la fila guardada (`feature_settings || $1`): las claves que esa versión no conoce se conservan. 409 si cambió. |
 | GET /api/organization/ai-key | Siempre la clave de Gemini. Cualquier miembro activo: `{organizationId, configured, version}`; solo a un ADMIN, además, `last4` y `needsReentry`. `no-store`. [Clave de IA](#clave-de-ia-de-la-organización-migración-014). |
@@ -211,6 +218,21 @@ Decisión y motivos en el [ADR 0015](adr/0015-proveedor-anthropic-claude.md). La
 - **Errores**, con la forma de Anthropic (`{type: 'error', error: {type, message, details}}`) y el motivo en `error.details[].reason`: 424 `ORGANIZATION_KEY_REJECTED` (401, 402, `authentication_error`, `billing_error`, organización suspendida o sin saldo), 409 `ORGANIZATION_KEY_MISSING` y 429 `ORGANIZATION_PROXY_BUSY` (mismos límites que en Gemini, contados aparte). Los demás conservan su código, con el mensaje recortado y sin claves.
 - Cambio aditivo: no sube `MIN_CLIENT_VERSION`. Un cliente 2.16.0 sigue con `/api/organization/ai-key` y `/api/ai/gemini`. Un cliente nuevo con una API anterior a la 015 recibe 404 en `/api/organization/ai-keys` y usa la clave del dispositivo, también para Gemini.
 - Pruebas: `server/tests/anthropicAi.test.ts`, `src/tests/testAnthropicAdapterContract.ts`, `src/tests/testAiProviders.ts` y `src/tests/testOrganizationAiAccess.ts`.
+
+## Ciclo de vida de cuentas (migración 016)
+
+La migración aditiva 016 (`server/src/database/016_account_lifecycle.ts`) prepara las cuentas de una sola empresa. No cambia ninguna ruta salvo `last_login_at`; la API 2.17.1 sigue funcionando sobre una base en la 016.
+
+| Columna | Regla |
+|---|---|
+| `users.version` | `INT NOT NULL DEFAULT 1`; CAS de las ediciones de la cuenta. Iniciar sesión no la cambia. |
+| `users.must_change_password` | `BOOLEAN NOT NULL DEFAULT FALSE`; contraseña temporal pendiente de cambio. |
+| `users.password_changed_at`, `last_login_at`, `last_seen_at` | `TIMESTAMPTZ`, NULL al migrar. `last_login_at` lo escribe el inicio de sesión. |
+| `users.phone`, `users.job_title` | `VARCHAR(64)` y `VARCHAR(255)`, NULL al migrar. |
+| `organizations.is_primary` | `BOOLEAN NOT NULL DEFAULT FALSE`; índice único parcial `organizations_single_primary`: como mucho una principal. La migración no elige ninguna. Como el índice no es diferible, mover la marca exige quitarla y ponerla en la misma transacción. |
+
+- **Plegado de membresías.** Quien tiene una fila INACTIVA de `organization_memberships` en su organización principal (`users.organization_id`) ya no tenía acceso allí; la migración pone `users.is_active = FALSE` para que el código que deje de leer membresías nunca lo reactive. Solo cambia `is_active` (ni `updated_at`, ni `auth_version`, ni las membresías). Pierde también el acceso a otras organizaciones por membresía secundaria.
+- Idempotente. Pruebas: `server/tests/migration016Rehearsal.test.ts` (base en estado 015, plegado, valores por defecto, una sola principal, escrituras de la API anterior, repetición) y `server/tests/authLogin.test.ts`.
 
 ## Tokens de agente (MCP remoto)
 
