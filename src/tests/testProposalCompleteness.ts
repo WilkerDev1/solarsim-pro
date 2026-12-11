@@ -184,10 +184,10 @@ const uses: Record<string, string[]> = {
   'src/components/pdf/PDFProposalView.tsx': ['proposalResults(', 'proposalDocumentLayout('],
   'src/components/quotations/editor/ProposalViewer.tsx': ['proposalResults('],
   'src/components/quotations/editor/ProposalViewerDocument.tsx': ['proposalDocumentSections('],
-  // «Total de venta» también (QA de F2b: mostraba la cifra parcial sin los equipos sin precio).
-  'src/components/simulator/sidebar/PricingParamsSection.tsx': ['shownMetric(', 'shownMetric(completeness, `$${usd(summary?.grossInvestmentUSD'],
+  // F1 (Dock A): el dock ya no muestra «Total de venta» ni las franjas de costo/venta y de batería (las muestra el visor); el
+  // modo Directo pasa la completitud a su franja.
+  'src/components/simulator/sidebar/PricingParamsSection.tsx': ['proposalCompleteness(', 'completeness={completeness}'],
   'src/components/simulator/params/sections/pricing/DirectPrice.tsx': ['shownMetric('],
-  'src/components/simulator/sidebar/BatteryEquipmentSection.tsx': ['shownMetric('],
   // El aviso de equipos sin costo no cuenta la batería oculta de una propuesta sin baterías (QA de F2b).
   'src/components/simulator/tabs/QuotationEquipmentsTab.tsx': ['project.specs.hasBattery ? project.specs.batteries || [] : [])'],
   'src/components/clients/ClientDetailPanel.tsx': ['contractPriceForTotals('],

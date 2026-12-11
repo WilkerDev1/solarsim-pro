@@ -70,7 +70,7 @@ const OVERRIDES: Readonly<Record<string, Override>> = {
   'rates.billingTariff': { target: 'pd-rates-tariff', note: 'La fila de la tarifa va con la tarifa elegida.' },
   'rates.isZeroExport': { target: 'pd-rates-connection', note: 'La inyección cero se escribe con «Conexión a la red».' },
   'specs.daytimeSelfConsumptionRatio': { target: 'pd-rates-daytime', note: 'Alias del consumo diurno: se escribe con él.' },
-  'specs.autoSupplierPricing': { note: 'Botón «Mejor proveedor» del encabezado de costos unitarios (sin id).' },
+  'specs.autoSupplierPricing': { note: 'Botón «Mejor proveedor» de «Equipos y precios» (sin id).' },
 };
 
 const sectionOf = (def: ProjectFieldDefinition): AnchorPlace | undefined => {

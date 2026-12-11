@@ -96,7 +96,7 @@ assert.equal(shared.resolveSystemLossesPct({ isDetailed: false, systemLosses: 18
 {
   const html = (specs: object) => renderToStaticMarkup(React.createElement(EquipmentParamsSection, {
     project: { specs: { panelCount: 10, panelPowerW: 500, autoCalculatePanels: true, ...specs }, rates: {} } as never,
-    summary: { batteryUsableKWh: 0, batteryBackupAutonomyHours: 0, systemCapacityKWp: 0 } as never, updateSpecs: () => {},
+    updateSpecs: () => {},
   }));
   assert.match(html({ isDetailed: true }), /con 14% de pérdidas/, 'el dock muestra las pérdidas que usa el motor en modo detallado');
   assert.match(html({ isDetailed: false }), /con 25% de pérdidas/);
