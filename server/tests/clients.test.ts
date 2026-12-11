@@ -9,6 +9,7 @@ import {
   startEphemeralPostgres,
   type EphemeralPostgres,
 } from "./helpers/ephemeralPostgres.js";
+import { seedAdmin } from "./helpers/accounts.js";
 const secret =
   "test-only-private-secret-never-used-outside-local-tests-0123456789";
 let database: EphemeralPostgres;
@@ -31,16 +32,9 @@ async function request(
   });
   return { status: response.status, body: (await response.json()) as any };
 }
-async function register(name: string, organizationName?: string) {
-  const result = await request("POST", "/api/auth/register", undefined, {
-    name,
-    email: `${name}@example.test`,
-    password: "isolated-password",
-    organizationName,
-  });
-  assert.equal(result.status, 200);
-  return { ...result.body.user, token: result.body.token };
-}
+/** A new organization with its ADMIN, seeded in the database (public registration is not a fixture). */
+const register = (name: string, organizationName?: string) =>
+  seedAdmin(pool, app, name, { organizationName });
 async function provision(role: string, name: string, owner = admin) {
   const created = await request("POST", "/api/users", owner, {
     name,

@@ -10,6 +10,7 @@ import {
   startEphemeralPostgres,
   type EphemeralPostgres,
 } from "./helpers/ephemeralPostgres.js";
+import { seedAdmin } from "./helpers/accounts.js";
 
 // Anexos manuales entre dispositivos (Alternativa A): los bytes viven en `document_assets` (POST
 // /api/document-assets) y `project_attachment_files` vincula, una sola vez e inmutable, cada `attachment.id` de una
@@ -43,16 +44,9 @@ async function request(
   const text = await response.text();
   return { status: response.status, body: JSON.parse(text) as any, text };
 }
-async function register(name: string, organizationName?: string) {
-  const r = await request("POST", "/api/auth/register", undefined, {
-    name,
-    email: `${name}@example.test`,
-    password: "isolated-password",
-    organizationName,
-  });
-  assert.equal(r.status, 200);
-  return { ...r.body.user, token: r.body.token };
-}
+/** A new organization with its ADMIN, seeded in the database (public registration is not a fixture). */
+const register = (name: string, organizationName?: string) =>
+  seedAdmin(pool, app, name, { organizationName });
 async function provision(role: string, name: string) {
   const created = await request("POST", "/api/users", admin.token, {
     name,
