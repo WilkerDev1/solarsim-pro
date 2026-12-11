@@ -1,5 +1,6 @@
 import type { Pool, PoolClient } from "pg";
 import { normalizeRole } from "../membership.js";
+import { KEEP_OWN_PASSWORD_DATE } from "../passwords.js";
 
 type Db = Pool | PoolClient;
 
@@ -354,7 +355,7 @@ export async function adoptAccountIntoPrimary(
       [primary.id, user.id, role],
     );
     await client.query(
-      `UPDATE users SET organization_id=$2,role=$3,is_active=TRUE,auth_version=auth_version+1,version=version+1,
+      `UPDATE users SET ${requirePasswordChange ? `${KEEP_OWN_PASSWORD_DATE},` : ""}organization_id=$2,role=$3,is_active=TRUE,auth_version=auth_version+1,version=version+1,
          must_change_password=(must_change_password OR $4),updated_at=clock_timestamp()
        WHERE id=$1`,
       [user.id, primary.id, role, requirePasswordChange],

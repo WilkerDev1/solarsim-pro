@@ -212,8 +212,12 @@ test("POST /api/users generates the temporary password once, never logs it and l
     "lastSeenAt",
     "phone",
     "jobTitle",
+    "passwordChangedAt",
+    "status",
   ])
     assert.ok(key in ana, key);
+  assert.equal(ana.status, "pending_first_access");
+  assert.equal(ana.passwordChangedAt, null);
   assert.equal(ana.mustChangePassword, true);
   assert.equal(ana.lastLoginAt, null);
   assert.equal(ana.is_active, true, "2.17.1 still reads is_active");
@@ -327,6 +331,16 @@ test("POST /api/auth/password: rules, new token, flag cleared and old tokens rev
   const session = await login(app, "beto@electsun.test", temporary);
   const token = session.body.token;
   assert.equal(session.body.user.mustChangePassword, true);
+  assert.equal(
+    session.body.code,
+    C.passwordChangeRequired,
+    "sign-in answers like /me and /refresh",
+  );
+  const missing = await call("POST", "/api/auth/password", token, {
+    newPassword: "a-brand-new-password",
+  });
+  assert.equal(missing.status, 400);
+  assert.equal(missing.body.code, C.currentPasswordRequired);
   const short = await call("POST", "/api/auth/password", token, {
     currentPassword: temporary,
     newPassword: "1234567",
@@ -365,10 +379,10 @@ test("POST /api/auth/password: rules, new token, flag cleared and old tokens rev
     (await call("GET", "/api/projects", changed.body.token)).status,
     200,
   );
-  assert.equal(
-    (await login(app, "beto@electsun.test", "a-brand-new-password")).status,
-    200,
-  );
+  const own = await login(app, "beto@electsun.test", "a-brand-new-password");
+  assert.equal(own.status, 200);
+  assert.equal(own.body.user.mustChangePassword, false);
+  assert.ok(!("code" in own.body), "no code without a pending change");
   assert.equal((await login(app, "beto@electsun.test", temporary)).status, 401);
 });
 
@@ -575,6 +589,92 @@ test("POST /api/users/:id/reset-password: CAS, temporary password once, sessions
   assert.equal(withTemporary.body.user.mustChangePassword, true);
 });
 
+test("the server computes the team status: first access, reset, active and suspended", async () => {
+  const listed = async (id: string) =>
+    (await call("GET", "/api/users", admin.token)).body.users.find(
+      (u: any) => u.id === id,
+    );
+  const reset = async (id: string) => {
+    const response = await call(
+      "POST",
+      `/api/users/${id}/reset-password`,
+      admin.token,
+      { baseVersion: await versionOf(id) },
+    );
+    assert.equal(response.status, 200, JSON.stringify(response.body));
+    return response.body;
+  };
+  const created = await call("POST", "/api/users", admin.token, {
+    name: "Estado",
+    email: "estado@electsun.test",
+    role: "EDITOR",
+  });
+  const id = created.body.user.id;
+  assert.equal(created.body.user.status, "pending_first_access");
+  // Signing in with the temporary password, or resetting it before any change, is still the first access.
+  await login(app, "estado@electsun.test", created.body.temporaryPassword);
+  assert.equal((await listed(id)).status, "pending_first_access");
+  const again = await reset(id);
+  assert.equal(again.user.status, "pending_first_access");
+  assert.equal(again.user.passwordChangedAt, null);
+
+  const session = await login(
+    app,
+    "estado@electsun.test",
+    again.temporaryPassword,
+  );
+  const changed = await call("POST", "/api/auth/password", session.body.token, {
+    currentPassword: again.temporaryPassword,
+    newPassword: "a-brand-new-password",
+  });
+  assert.equal(changed.status, 200);
+  const active = await listed(id);
+  assert.equal(active.status, "active");
+  assert.ok(Date.parse(active.passwordChangedAt));
+
+  const afterReset = await reset(id);
+  assert.equal(afterReset.user.status, "password_reset_pending");
+  assert.equal(
+    afterReset.user.passwordChangedAt,
+    active.passwordChangedAt,
+    "a reset is not a change made by the person",
+  );
+
+  // An account older than migration 016 has no password_changed_at, but it already had its own password.
+  const legacy = await createAccount(pool, {
+    organizationId: electsun,
+    email: "antigua@electsun.test",
+    name: "Cuenta antigua",
+    role: "LECTOR",
+  });
+  assert.equal((await listed(legacy.id)).status, "active");
+  const legacyReset = await reset(legacy.id);
+  assert.equal(legacyReset.user.status, "password_reset_pending");
+  assert.equal(
+    legacyReset.user.passwordChangedAt,
+    legacyReset.user.createdAt,
+    "known since the account was created, never the reset date",
+  );
+  assert.equal((await reset(legacy.id)).user.status, "password_reset_pending");
+
+  // Removing access is suspending: still listed, and it can be reactivated with what was pending.
+  const removed = await call(
+    "DELETE",
+    `/api/users/${legacy.id}?baseVersion=${await versionOf(legacy.id)}`,
+    admin.token,
+  );
+  assert.equal(removed.status, 200);
+  assert.equal((await listed(legacy.id)).status, "suspended");
+  const reactivated = await call(
+    "PATCH",
+    `/api/users/${legacy.id}`,
+    admin.token,
+    { baseVersion: await versionOf(legacy.id), isActive: true },
+  );
+  assert.equal(reactivated.status, 200);
+  assert.equal(reactivated.body.user.status, "password_reset_pending");
+});
+
 test("DELETE /api/users/:id deactivates with CAS and never the caller", async () => {
   const target = await fresh("EDITOR");
   const noBase = await call("DELETE", `/api/users/${target.id}`, admin.token);
@@ -699,8 +799,17 @@ test("GET /api/bootstrap returns everything a new installation needs, never to a
     id: electsun,
     name: "Electsun S.R.L.",
   });
-  assert.equal(typeof boot.body.profile.version, "number");
-  assert.equal(boot.body.profile.name, "Electsun S.R.L.");
+  const company = await call("GET", "/api/organization/profile", editor.token);
+  assert.deepEqual(
+    boot.body.companyProfile,
+    { version: company.body.version, profile: company.body.profile },
+    "same shape as GET /api/organization/profile",
+  );
+  assert.equal(boot.body.companyProfile.profile.name, "Electsun S.R.L.");
+  assert.ok(!("profile" in boot.body));
+  const own = await call("GET", "/api/me/profile", editor.token);
+  assert.deepEqual(boot.body.account, own.body.profile);
+  assert.equal(typeof boot.body.account.version, "number");
   assert.equal(typeof boot.body.featurePolicy.version, "number");
   assert.equal(typeof boot.body.featurePolicy.settings, "object");
   assert.equal(boot.body.aiKeys.status.organizationId, electsun);
@@ -751,10 +860,41 @@ test("REFRESH_WINDOW_DAYS bounds /api/auth/refresh and an invalid value stops st
       refreshWindowDays: 7,
     }),
   );
+  for (const [method, path] of [
+    ["POST", "/api/auth/refresh"],
+    ["GET", "/api/auth/me"],
+  ]) {
+    const late = await call(
+      method,
+      path,
+      expired,
+      method === "POST" ? {} : undefined,
+      shortWindow,
+    );
+    assert.equal(late.status, 401, path);
+    assert.equal(late.body.code, C.sessionExpired, path);
+  }
+  const renewable = await call("GET", "/api/auth/me", expired);
+  assert.equal(renewable.status, 401);
   assert.equal(
-    (await call("POST", "/api/auth/refresh", expired, {}, shortWindow)).status,
-    401,
+    renewable.body.code,
+    undefined,
+    "within the window the client can still refresh",
   );
+  const forged = jwt.sign(
+    { ...context, iat: now - 10 * 86400, exp: now - 3 * 86400 },
+    `${secret}-other`,
+    { algorithm: "HS256" },
+  );
+  const unsigned = await call(
+    "POST",
+    "/api/auth/refresh",
+    forged,
+    {},
+    shortWindow,
+  );
+  assert.equal(unsigned.status, 401);
+  assert.equal(unsigned.body.code, undefined, "only a valid signature expires");
   assert.equal(
     (await call("POST", "/api/auth/refresh", expired, {})).status,
     200,

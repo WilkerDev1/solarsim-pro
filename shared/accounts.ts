@@ -26,8 +26,13 @@ export const ACCOUNT_ERROR_CODES = {
   /** `/api/auth/me` and `/api/auth/refresh` (401): the password, a reset or a suspension invalidated this token. */
   credentialsChanged: 'credentials_changed',
   /**
+   * `/api/auth/me` and `/api/auth/refresh` (401): the signature is valid but the token was issued more than
+   * `REFRESH_WINDOW_DAYS` ago, so it can no longer be renewed: sign in again.
+   */
+  sessionExpired: 'session_expired',
+  /**
    * 403 on every authenticated route except `PASSWORD_CHANGE_ALLOWED_PATHS` while the account has a temporary password
-   * (also its agent tokens); `/api/auth/me` and `/api/auth/refresh` answer 200 with this `code` and the flag.
+   * (also its agent tokens); the sign-in, `/api/auth/me` and `/api/auth/refresh` answer 200 with this `code` and the flag.
    */
   passwordChangeRequired: 'password_change_required',
   /** Account edits (409): `baseVersion` is not the stored version; the body carries `current`. */
@@ -49,6 +54,8 @@ export const ACCOUNT_ERROR_CODES = {
   emailInRetiredOrganization: 'email_in_retired_organization',
   /** 400: name, email, role, phone or job title out of the rules (`validateAccountFields`). */
   invalidAccountFields: 'invalid_account_fields',
+  /** `POST /api/auth/password` (400): the body has no current password. */
+  currentPasswordRequired: 'current_password_required',
   /** `POST /api/auth/password` (400): the current password is wrong (counts in the sign-in limiter). */
   wrongCurrentPassword: 'wrong_current_password',
   /** `POST /api/auth/password` (400): shorter than `PASSWORD_MIN_LENGTH`. */
@@ -93,6 +100,52 @@ export const LAST_SEEN_THROTTLE_MS = 5 * 60_000;
 
 export type AccountRole = 'ADMIN' | 'EDITOR' | 'LECTOR';
 
+/** The signed-in account, as the sign-in, `/api/auth/me`, `/api/auth/refresh` and `/api/auth/password` return it. */
+export interface SessionUser {
+  id: string;
+  name: string;
+  email: string;
+  role: AccountRole;
+  organizationId: string;
+  organizationName?: string;
+  authVersion?: number;
+  /** Temporary password pending (`users.must_change_password`): only `PASSWORD_CHANGE_ALLOWED_PATHS` answer. */
+  mustChangePassword: boolean;
+}
+
+/** 200 of `POST /api/auth/login`, `GET /api/auth/me`, `POST /api/auth/refresh` and `POST /api/auth/password`. */
+export interface SessionResponse {
+  success: true;
+  token: string;
+  user: SessionUser;
+  /** Present exactly when `user.mustChangePassword`: the client opens the password change before anything else. */
+  code?: typeof ACCOUNT_ERROR_CODES.passwordChangeRequired;
+}
+
+/**
+ * State of an account in «Cuentas del equipo», computed by the server (`accountStatus`):
+ * - `suspended`: no access (suspended, or its access removed: `DELETE` is the same); it can be reactivated.
+ * - `pending_first_access`: it never replaced the temporary password it was created with.
+ * - `password_reset_pending`: it had its own password and an ADMIN reset it; the new temporary one is not replaced yet.
+ * - `active`: everything else.
+ */
+export type TeamAccountStatus = 'active' | 'suspended' | 'pending_first_access' | 'password_reset_pending';
+
+/**
+ * A pending temporary password is the initial one while the account never had a password of its own
+ * (`users.password_changed_at` is NULL). The reset keeps that column, and fills it with the creation date for an
+ * account older than migration 016, which already had its own password.
+ */
+export function accountStatus(account: {
+  isActive: boolean;
+  mustChangePassword: boolean;
+  passwordChangedAt: string | null;
+}): TeamAccountStatus {
+  if (!account.isActive) return 'suspended';
+  if (!account.mustChangePassword) return 'active';
+  return account.passwordChangedAt === null ? 'pending_first_access' : 'password_reset_pending';
+}
+
 /** An entry of `GET /api/users` (ADMIN). The snake-case `is_active`/`created_at` stay for the 2.17.1 client. */
 export interface TeamAccount {
   id: string;
@@ -100,6 +153,8 @@ export interface TeamAccount {
   email: string;
   role: AccountRole;
   isActive: boolean;
+  /** What the team table shows; the server computes it (`accountStatus`). */
+  status: TeamAccountStatus;
   organizationId: string;
   createdAt: string;
   /** Always true since Solo Electsun: every account belongs to this organization only. */
@@ -107,6 +162,11 @@ export interface TeamAccount {
   /** CAS base of `PATCH /api/users/:id`, `POST …/reset-password` and `DELETE`. */
   version: number;
   mustChangePassword: boolean;
+  /**
+   * When the person last chose their own password; NULL if never, or unknown (accounts older than migration 016, until
+   * a reset fills in their creation date).
+   */
+  passwordChangedAt: string | null;
   lastLoginAt: string | null;
   lastSeenAt: string | null;
   phone: string | null;
@@ -138,18 +198,12 @@ export interface AccountProfile {
 /** `GET /api/bootstrap`: everything a new installation downloads after its mandatory first sign-in. */
 export interface BootstrapResponse {
   success: true;
-  user: {
-    id: string;
-    name: string;
-    email: string;
-    role: AccountRole;
-    organizationId: string;
-    organizationName?: string;
-    mustChangePassword: boolean;
-  };
+  user: SessionUser;
   organization: { id: string; name: string };
-  /** The shared letterhead, as `GET /api/organization/profile` returns it. */
-  profile: { version: number; [field: string]: unknown };
+  /** The signed-in account, as `GET /api/me/profile` returns its `profile`: «Mi cuenta» works offline from here. */
+  account: AccountProfile;
+  /** The shared letterhead: the `version` and `profile` of `GET /api/organization/profile`, with the same shape. */
+  companyProfile: { version: number; profile: Record<string, unknown> };
   /** As `GET /api/organization/features` (keys for the client's version). */
   featurePolicy: { version: number; settings: Record<string, boolean> };
   /** As `GET /api/organization/ai-keys` (never a key). */

@@ -142,15 +142,18 @@ export function registerAccountRoutes(
         role: user.role,
         organizationId: user.organizationId,
         organizationName: user.organizationName,
-        mustChangePassword: user.mustChangePassword === true,
+        mustChangePassword: user.mustChangePassword,
       },
       organization: { id: organization.id, name: organization.name },
-      // Same shape as `GET /api/organization/profile` (`profile` plus its `version`).
-      profile: {
-        ...organization.company_profile,
-        name: organization.name,
-        rncOrId: organization.rnc || "",
+      account: (await readProfile(pool, user.id))!,
+      // `version` and `profile` as `GET /api/organization/profile` returns them.
+      companyProfile: {
         version: organization.profile_version,
+        profile: {
+          ...organization.company_profile,
+          name: organization.name,
+          rncOrId: organization.rnc || "",
+        },
       },
       featurePolicy: {
         version: organization.feature_policy_version,

@@ -3,11 +3,16 @@ import type { Context, Hono } from "hono";
 import type { PoolClient } from "pg";
 import type { AuthUser, Dependencies } from "../dependencies.js";
 import { normalizeRole, lockOrganizationAdmin } from "../membership.js";
-import { generateTemporaryPassword, hashPassword } from "../passwords.js";
+import {
+  generateTemporaryPassword,
+  hashPassword,
+  KEEP_OWN_PASSWORD_DATE,
+} from "../passwords.js";
 import { revokeUserGrants } from "./agentAccess/tokens.js";
 import { canAdminister, isAdminRole } from "../../../shared/permissions.js";
 import {
   ACCOUNT_ERROR_CODES,
+  accountStatus,
   CLIENT_UPDATE_REQUIRED_BODY,
   parseAccountRole,
   validateAccountFields,
@@ -21,7 +26,8 @@ import {
  * the account row `FOR UPDATE` and compares `users.version` with `baseVersion` (409 `version_conflict` with `current`).
  */
 const ACCOUNT_COLUMNS = `u.id,u.name,u.email,u.organization_id,u.created_at,u.role,u.is_active,u.version,
-  u.must_change_password,u.last_login_at,u.last_seen_at,u.phone,u.job_title`;
+  u.must_change_password,u.last_login_at,u.last_seen_at,u.phone,u.job_title,
+  u.password_changed_at`;
 const roster = `SELECT ${ACCOUNT_COLUMNS} FROM users u WHERE u.organization_id=$1`;
 
 const iso = (value: Date | null) => (value ? value.toISOString() : null);
@@ -30,17 +36,24 @@ export function teamAccount(row: any): TeamAccount & {
   is_active: boolean;
   created_at: string;
 } {
+  const passwordChangedAt = iso(row.password_changed_at);
   return {
     id: row.id,
     name: row.name,
     email: row.email,
     role: normalizeRole(row.role),
     isActive: row.is_active,
+    status: accountStatus({
+      isActive: row.is_active,
+      mustChangePassword: row.must_change_password,
+      passwordChangedAt,
+    }),
     organizationId: row.organization_id,
     createdAt: iso(row.created_at)!,
     canEditIdentity: true,
     version: row.version,
     mustChangePassword: row.must_change_password,
+    passwordChangedAt,
     lastLoginAt: iso(row.last_login_at),
     lastSeenAt: iso(row.last_seen_at),
     phone: row.phone,
@@ -394,8 +407,10 @@ export function registerUsersRoutes(
       accountId,
       body.baseVersion,
       async (client, current) => {
+        // `password_changed_at` stays NULL only while the initial temporary password was never replaced
+        // (`accountStatus`): an account older than migration 016 already had its own password.
         await client.query(
-          `UPDATE users SET password_hash=$1,must_change_password=TRUE,auth_version=auth_version+1,
+          `UPDATE users SET password_hash=$1,${KEEP_OWN_PASSWORD_DATE},must_change_password=TRUE,auth_version=auth_version+1,
            version=version+1,updated_at=clock_timestamp() WHERE id=$2`,
           [passwordHash, current.id],
         );
@@ -414,7 +429,10 @@ export function registerUsersRoutes(
     return respond(c, outcome);
   });
 
-  /** Removing access deactivates the account (identity and attribution stay); `?baseVersion=` CAS. */
+  /**
+   * Removing access is suspending: the account is deactivated (identity and attribution stay), it stays in the list as
+   * `suspended` and `PATCH isActive:true` reactivates it; `?baseVersion=` CAS.
+   */
   app.delete("/api/users/:id", async (c) => {
     const { actor, allowed } = await admin(c);
     if (!actor) return c.json({ error: "No autorizado" }, 401);

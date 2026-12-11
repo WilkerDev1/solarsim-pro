@@ -28,47 +28,49 @@ const allowedWithTemporaryPassword = new Set<string>(
   PASSWORD_CHANGE_ALLOWED_PATHS,
 );
 
+type SessionToken =
+  | { payload: jwt.JwtPayload; reason?: undefined }
+  /** `expired`: valid signature, issued before the renewal window. `invalid`: anything else. */
+  | { payload: null; reason: "expired" | "invalid" };
+const INVALID_TOKEN: SessionToken = { payload: null, reason: "invalid" };
+
 /**
- * Signed session claims of a desktop bearer, or null. An expired token only counts on `/api/auth/refresh`, and only
+ * Signed session claims of a desktop bearer, or why there are none. An expired token only counts on `/api/auth/refresh`, and only
  * within `refreshWindowDays` of its signed issue time: expired access never authorizes anything else.
  */
 function verifySessionToken(
   c: Context,
   secret: string,
   refreshWindowDays: number,
-): jwt.JwtPayload | null {
+): SessionToken {
   const header = c.req.header("Authorization");
-  if (!header?.startsWith("Bearer ") || isAgentBearer(header)) return null;
+  if (!header?.startsWith("Bearer ") || isAgentBearer(header))
+    return INVALID_TOKEN;
   const token = header.slice(7);
   let payload: string | jwt.JwtPayload;
   try {
     payload = jwt.verify(token, secret, { algorithms: ["HS256"] });
   } catch (error) {
-    if (
-      c.req.path !== REFRESH_PATH ||
-      !(error instanceof jwt.TokenExpiredError)
-    )
-      return null;
+    if (!(error instanceof jwt.TokenExpiredError)) return INVALID_TOKEN;
     try {
       payload = jwt.verify(token, secret, {
         algorithms: ["HS256"],
         ignoreExpiration: true,
       });
     } catch {
-      return null;
+      return INVALID_TOKEN;
     }
-    if (
-      typeof payload === "string" ||
-      !payload.iat ||
-      Date.now() / 1000 - payload.iat > refreshWindowDays * 86400
-    )
-      return null;
+    if (typeof payload === "string" || !payload.iat) return INVALID_TOKEN;
+    if (Date.now() / 1000 - payload.iat > refreshWindowDays * 86400)
+      return { payload: null, reason: "expired" };
+    // Still renewable, but only by the refresh route.
+    if (c.req.path !== REFRESH_PATH) return INVALID_TOKEN;
   }
   return typeof payload !== "string" &&
     typeof payload.id === "string" &&
     typeof payload.organizationId === "string"
-    ? payload
-    : null;
+    ? { payload }
+    : INVALID_TOKEN;
 }
 
 export function createAuthenticator(
@@ -81,7 +83,7 @@ export function createAuthenticator(
     if (!header?.startsWith("Bearer ")) return null;
     // Agent tokens were already resolved (route allowlist, scope, current membership) by the agent gate.
     if (isAgentBearer(header)) return agentUserFor(c);
-    const payload = verifySessionToken(c, secret, refreshWindowDays);
+    const { payload } = verifySessionToken(c, secret, refreshWindowDays);
     if (!payload) return null;
     const user = await resolveMembership(
       pool,
@@ -102,7 +104,8 @@ export function createAuthenticator(
 /**
  * Why `/api/auth/me` or `/api/auth/refresh` rejected a session, so a client knows how to reconnect: a suspended account
  * (403 `account_disabled`) or a token that a password change, reset or suspension invalidated (401
- * `credentials_changed`). Anything else (unsigned, expired, a retired organization) stays a plain 401.
+ * `credentials_changed`), or a signed token too old to renew (401 `session_expired`). Anything else (unsigned, expired
+ * but still renewable on `/refresh`, a retired organization) stays a plain 401.
  */
 export async function explainRejectedSession(
   pool: Pool,
@@ -110,8 +113,11 @@ export async function explainRejectedSession(
   secret: string,
   refreshWindowDays: number,
 ): Promise<{ status: 401 | 403; code?: string }> {
-  const payload = verifySessionToken(c, secret, refreshWindowDays);
-  if (!payload) return { status: 401 };
+  const { payload, reason } = verifySessionToken(c, secret, refreshWindowDays);
+  if (!payload)
+    return reason === "expired"
+      ? { status: 401, code: ACCOUNT_ERROR_CODES.sessionExpired }
+      : { status: 401 };
   const row = (
     await pool.query(
       `SELECT u.is_active,u.auth_version,u.organization_id,o.is_primary

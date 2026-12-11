@@ -858,6 +858,13 @@ test("CLI --adopt-email: traslada una cuenta de una organización retirada a la 
   );
   const signIn = await login(app, pending.email);
   assert.equal(signIn.status, 200);
+  assert.equal(signIn.body.code, ACCOUNT_ERROR_CODES.passwordChangeRequired);
+  const team = await call("GET", "/api/users", adminLegacyToken);
+  assert.equal(
+    team.body.users.find((u: any) => u.id === pending.id).status,
+    "password_reset_pending",
+    "it already had its own password: not a first access",
+  );
   assert.equal(signIn.body.user.organizationId, electsun);
   assert.equal(signIn.body.user.role, "EDITOR");
 

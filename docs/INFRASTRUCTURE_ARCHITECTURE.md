@@ -254,7 +254,7 @@ Desde esta API solo la organización marcada con `organizations.is_primary` da a
    docker compose -f $C run --rm --no-deps api node dist/server/src/cli/primaryOrganization.js --adopt-email <correo> --role EDITOR --require-password-change --dry-run
    ```
 
-   Revisar el plan (`fromOrganizationId`, `role`) y repetir sin `--dry-run`. En una transacción la cuenta pasa a la principal con ese rol (LECTOR si no se indica), se reactiva, sube `auth_version` (sus tokens anteriores mueren), deja su organización anterior como membresía inactiva y, con `--require-password-change`, debe cambiar la contraseña al entrar. Los datos de la organización retirada no se mueven. Repetirlo no cambia nada (`changed: false`). Comunicarle la contraseña de siempre o, si no la recuerda, que un ADMIN se la restablezca.
+   `--require-password-change` solo si esa persona ya tiene el cliente con cambio de contraseña ([ventana](#gestor-de-cuentas-contraseñas-temporales)); si no, omitirlo. Revisar el plan (`fromOrganizationId`, `role`) y repetir sin `--dry-run`. En una transacción la cuenta pasa a la principal con ese rol (LECTOR si no se indica), se reactiva, sube `auth_version` (sus tokens anteriores mueren), deja su organización anterior como membresía inactiva y, con `--require-password-change`, debe cambiar la contraseña al entrar. Los datos de la organización retirada no se mueven. Repetirlo no cambia nada (`changed: false`). Comunicarle la contraseña de siempre o, si no la recuerda, que un ADMIN se la restablezca.
 4. **Marcar**: la misma orden sin `--dry-run` (y con `--adopt` solo si se decidió en el paso anterior). Una sola transacción quita la marca anterior y pone la nueva. La API anterior ignora la columna, así que no cambia nada hasta recrearla.
 5. **Comprobación de arranque**: `PRIMARY_ORGANIZATION_ID` (definida en el paso 2) es solo una comprobación: si no coincide con la fila marcada, o no hay ninguna, la API no arranca y el contenedor anterior sigue sin cambios hasta corregirla.
 6. **API**: copiar la candidata y `docker compose up -d --no-deps --no-build api`. Verificar como en el paso 5 del despliegue y además: una cuenta de Electsun inicia sesión, `GET /api/organizations` devuelve una sola organización y `POST /api/auth/register` responde 403 `registration_disabled`.
@@ -270,10 +270,18 @@ Rollback: la imagen anterior funciona sobre la 016 y la marca, pero vuelve a abr
 La API del [gestor de cuentas](DATABASE_AND_API_SPECIFICATION.md#gestor-de-cuentas) va después de marcar la principal (sección anterior) y no añade migración: usa las columnas de la 016.
 
 1. **Checkpoint** y ensayo hasta `[1..16]`, como siempre. Guardar con él la salida del `--dry-run` de `primaryOrganization` (inventario de cuentas por organización): es la referencia para revisar después quién quedó activo.
-2. **`MIN_CLIENT_VERSION`** sube en el mismo release a la versión del cliente que trae las páginas «Cuentas del equipo» y «Mi cuenta». El escritorio 2.17.1 no envía `baseVersion` ni sabe mostrar la contraseña temporal: la API le responde 400 `client_update_required` («Actualiza SolarSim para administrar cuentas») al crear, editar, restablecer o retirar cuentas. Orden del [procedimiento](MAINTENANCE_AND_UPDATES.md#versión-mínima-de-cliente): publicar el cliente, desplegar la API y después subir el mínimo en el `.env`.
-3. Opcional: `REFRESH_WINDOW_DAYS` en el `.env` (por defecto 30). Un valor fuera de 1–365 impide arrancar y el contenedor anterior sigue sirviendo.
-4. **API**: `docker compose up -d --no-deps --no-build api` y verificar además que un ADMIN lista el equipo con `version` y `mustChangePassword` (`GET /api/users`) y que `GET /api/bootstrap` responde con su sesión.
-5. Las sesiones de Electsun siguen valiendo: el despliegue no cambia `auth_version`. Quien reciba una contraseña temporal (alta o restablecimiento) solo puede cambiarla hasta hacerlo; también sus tokens de agente.
+2. Opcional: `REFRESH_WINDOW_DAYS` en el `.env` (por defecto 30). Un valor fuera de 1–365 impide arrancar y el contenedor anterior sigue sirviendo.
+3. **API primero**, con `MIN_CLIENT_VERSION` sin cambios: `docker compose up -d --no-deps --no-build api`. Verificar además que un ADMIN lista el equipo con `version`, `status` y `mustChangePassword` (`GET /api/users`) y que `GET /api/bootstrap` responde con su sesión. El cliente nuevo necesita esta API: contra la anterior, crear una cuenta da 400, `/api/auth/password`, `/api/me/profile` y `/api/bootstrap` dan 404, y las cuentas llegan sin `version`.
+4. **Cliente** (web y release de escritorio) con las páginas «Cuentas del equipo» y «Mi cuenta», solo cuando la API ya está verificada.
+5. **Subir `MIN_CLIENT_VERSION`** a la versión de ese cliente en el `.env` y recrear solo `api` ([procedimiento](MAINTENANCE_AND_UPDATES.md#versión-mínima-de-cliente)), enseguida después de publicarlo.
+6. Las sesiones de Electsun siguen valiendo: el despliegue no cambia `auth_version`. Quien reciba una contraseña temporal (alta o restablecimiento) solo puede cambiarla hasta hacerlo; también sus tokens de agente.
+
+**Ventana entre los pasos 3 y 5.** Los clientes anteriores (2.17.1 y 2.18.0) siguen sincronizando, pero no conocen las contraseñas temporales:
+
+- No administran cuentas: la API les responde 400 `client_update_required` («Actualiza SolarSim para administrar cuentas») al crear, editar, restablecer o retirar.
+- Una persona con uno de esos clientes a la que un ADMIN le restablece la contraseña (desde el cliente nuevo) **inicia sesión pero recibe 403 `password_change_required` en todo lo demás, sin pantalla para cambiarla**. Lo mismo ocurre con una cuenta recién creada o trasladada con `--require-password-change`.
+
+Por eso, hasta completar el paso 5 no se crean cuentas, no se restablecen contraseñas y no se usa `--require-password-change`, salvo que esa persona ya tenga el cliente nuevo. Si hace falta antes, adelantar el paso 5. A quien ya quedó atrapado le basta actualizar e iniciar sesión.
 
 La cuenta que crea la CLI `bootstrap` sin `--admin-password-stdin` debe cambiar su contraseña temporal al entrar; con la bandera la contraseña ya es la definitiva.
 

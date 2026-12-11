@@ -22,6 +22,7 @@ import {
   PASSWORD_MAX_LENGTH,
   PASSWORD_MIN_LENGTH,
   REGISTRATION_DISABLED_BODY,
+  type SessionResponse,
 } from "../../../shared/accounts.js";
 import type { AuthUser } from "../dependencies.js";
 import { currentPrimaryOrganization } from "../operations/primaryOrganization.js";
@@ -45,6 +46,16 @@ export const LOGIN_RATE_LIMITS = {
   perIp: { failures: 30, windowMs: 10 * 60_000 },
   perEmail: { failures: 8, windowMs: 15 * 60_000 },
 } as const;
+
+/** Every session answer: with a temporary password it carries the flag and `code: password_change_required`. */
+const sessionBody = (token: string, user: AuthUser): SessionResponse => ({
+  success: true,
+  token,
+  user,
+  ...(user.mustChangePassword
+    ? { code: ACCOUNT_ERROR_CODES.passwordChangeRequired }
+    : {}),
+});
 
 /** A sign-in is an email and a password: anything bigger is refused before it is read. */
 const LOGIN_MAX_BODY_BYTES = 16 * 1024;
@@ -184,7 +195,7 @@ export function registerAuthRoutes(
           expiresIn: "7d",
           algorithm: "HS256",
         });
-        return c.json({ success: true, token, user: context });
+        return c.json(sessionBody(token, context));
       } finally {
         if (!failed) {
           failuresByIp.refund(ip);
@@ -211,7 +222,9 @@ export function registerAuthRoutes(
         ? "Esta cuenta ha sido desactivada por el administrador"
         : code === ACCOUNT_ERROR_CODES.credentialsChanged
           ? "Tu contraseña o tu acceso cambiaron: vuelve a iniciar sesión."
-          : fallback;
+          : code === ACCOUNT_ERROR_CODES.sessionExpired
+            ? "Tu sesión caducó: vuelve a iniciar sesión."
+            : fallback;
     return c.json(code ? { error, code } : { error }, status);
   };
   const renewedSession = async (c: Context, user: AuthUser) => {
@@ -221,14 +234,7 @@ export function registerAuthRoutes(
       algorithm: "HS256",
     });
     c.header("X-Renewed-Token", token);
-    return c.json({
-      success: true,
-      token,
-      user,
-      ...(user.mustChangePassword
-        ? { code: ACCOUNT_ERROR_CODES.passwordChangeRequired }
-        : {}),
-    });
+    return c.json(sessionBody(token, user));
   };
 
   app.get("/api/auth/me", async (c) => {
@@ -268,7 +274,13 @@ export function registerAuthRoutes(
       const newPassword =
         typeof body?.newPassword === "string" ? body.newPassword : "";
       if (!currentPassword)
-        return c.json({ error: "Escribe tu contraseña actual" }, 400);
+        return c.json(
+          {
+            error: "Escribe tu contraseña actual.",
+            code: ACCOUNT_ERROR_CODES.currentPasswordRequired,
+          },
+          400,
+        );
       if (
         newPassword.length < PASSWORD_MIN_LENGTH ||
         newPassword.length > PASSWORD_MAX_LENGTH
@@ -357,7 +369,7 @@ export function registerAuthRoutes(
         });
         c.header("Cache-Control", "no-store");
         c.header("X-Renewed-Token", token);
-        return c.json({ success: true, token, user: renewed });
+        return c.json(sessionBody(token, renewed!));
       } catch (error) {
         await client.query("ROLLBACK");
         throw error;
