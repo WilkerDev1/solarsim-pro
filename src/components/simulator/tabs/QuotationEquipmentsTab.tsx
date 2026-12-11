@@ -9,6 +9,9 @@ import { visibleQuotationItems } from '../../../../shared/quotationItems';
 import { formatProposalDate } from '../../../utils/formatDateUtils';
 import { CostMatrixTable } from './CostMatrixTable';
 import { useShellMode } from '../../../features/shell/useShellMode';
+import { proposalCompleteness } from '../../../domain/proposalCompleteness';
+import { buildPriceSummary, buildSystemSummary } from './summary/viewSummaries';
+import { PriceSystemSummary } from './summary/ViewSummaryPanels';
 
 interface QuotationEquipmentsTabProps {
   project: ProjectSimulation;
@@ -38,6 +41,11 @@ export const QuotationEquipmentsTab: React.FC<QuotationEquipmentsTabProps> = ({
     () => formatProposalDate(project?.client?.quoteDate || project?.customization?.quoteDate),
     [project?.client?.quoteDate, project?.customization?.quoteDate]
   );
+  // Resumen al pie (las franjas de Equipamiento y Costos del dock); fuera de la hoja de la cotización.
+  const footer = React.useMemo(() => {
+    const completeness = proposalCompleteness(project);
+    return { system: buildSystemSummary(project, summary, completeness), price: buildPriceSummary(project, summary, completeness) };
+  }, [project, summary]);
 
   return (
     <div className="space-y-6 shrink-0">
@@ -314,6 +322,8 @@ export const QuotationEquipmentsTab: React.FC<QuotationEquipmentsTabProps> = ({
       </div>
 
       <CostMatrixTable project={project} summary={summary} currency={costTableCurrency} onCurrencyChange={setCostTableCurrency} />
+
+      <PriceSystemSummary system={footer.system} price={footer.price} />
     </div>
   );
 };
