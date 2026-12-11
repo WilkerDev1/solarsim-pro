@@ -1,7 +1,7 @@
 /**
  * Flujos táctiles reales de las vistas móviles (web < 1024 px) y paridad intacta de escritorio (1440 px):
  * - P0 Ajustes en dos niveles (índice → sección → borrador preservado → acciones finales → Escape → vuelta al chat);
- * - P0 Cotizaciones (píldoras, KPIs 2×2, tarjetas → detalle modal, «Nueva» hoja inferior, editor móvil y líneas apiladas);
+ * - P0 Cotizaciones (selector de estado, KPIs 2×2, tarjetas → detalle modal, «Nueva» hoja inferior, editor móvil y líneas apiladas);
  * - P0 Simulador (selector de 4 modos, desglose sin recorte, selector de equipos a pantalla completa, InfoTip táctil);
  * - P0 Vista previa PDF (lienzo escalado, hoja modal de secciones/diseño/exportación, reorden ↑/↓ y Escape);
  * - Propuestas, Resumen, Clientes, Empresa y Papelera (con datos y vacíos) en 320 / 360 / 390 / 430 px, claro y oscuro.
@@ -153,14 +153,14 @@ test.describe('móvil: flujos táctiles P0 y P1 (320 / 360 / 390 / 430 px)', () 
     expectSyntheticNetworkOnly(backend);
   });
 
-  test('P0 Cotizaciones: píldoras, tarjetas → detalle modal, hoja Nueva y editor móvil en 320 / 360 / 390 / 430 px', async ({ page }) => {
+  test('P0 Cotizaciones: selector de estado, tarjetas → detalle modal, hoja Nueva y editor móvil en 320 / 360 / 390 / 430 px', async ({ page }) => {
     const backend = await installMockBackend(page, mobileViewsSeed());
     await seedStorage(page, { theme: 'light' });
     await page.setViewportSize({ width: 360, height: 800 });
     await openApp(page, ACCOUNTS.ADMIN);
 
     await openDrawerAndTap(page, /^Cotizaciones/);
-    await expect(page.getByRole('navigation', { name: 'Vistas por estado' })).toBeVisible();
+    await expect(page.getByRole('combobox', { name: 'Estado' })).toBeVisible();
     await expect(page.locator('.qh-card').first()).toBeVisible();
     await expectNoHorizontalOverflow(page);
     await capture(page, '06-quotations-360-light.png');
@@ -367,10 +367,16 @@ test.describe('escritorio 1440 px: sin cambios en Ajustes, Cotizaciones y Simula
     await page.keyboard.press('Escape');
     await expect(newDialog).toBeHidden();
 
-    // Cotizaciones en escritorio conserva su tabla y columna lateral.
+    // Cotizaciones en escritorio conserva su tabla y tiene el dock lateral como el de Inicio (sin desbordar a 1440 px).
     await page.getByTitle('Cotizaciones').or(page.getByRole('button', { name: /^Cotizaciones$/ })).first().click();
     await expect(page.locator('table.qh-table')).toBeVisible();
-    await expect(page.locator('.qh-nav')).toBeVisible();
+    await expect(page.getByRole('complementary', { name: 'Cotizaciones, equipo y carpetas' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Sincronizar' })).toHaveCount(0);
+    // A 1440 px, con el dock lateral de 290 px, el detalle sigue a la derecha de la lista (consulta de contenedor).
+    const listBox = await page.locator('.qh-list').boundingBox();
+    const dockBox = await page.locator('.qh-dock').first().boundingBox();
+    expect(listBox && dockBox, 'lista y detalle visibles').toBeTruthy();
+    expect(dockBox!.x, `detalle a la derecha de la lista (lista ${listBox!.x}+${listBox!.width}, detalle ${dockBox!.x})`).toBeGreaterThanOrEqual(listBox!.x + listBox!.width);
     await expectNoHorizontalOverflow(page);
     expectSyntheticNetworkOnly(backend);
   });
