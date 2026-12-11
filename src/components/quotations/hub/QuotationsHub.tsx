@@ -4,7 +4,7 @@ import { LayoutTemplate } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { canWrite } from '../../../../shared/permissions';
 import type { QuotationCurrency } from '../../../../shared/quotations';
-import { shouldSyncQuotationsOnOpen } from '../../../features/quotations/hubSync';
+import { syncQuotationsOnOpen } from '../../../features/quotations/hubSync';
 import { createAndOpenQuotation } from '../../../features/quotations/newQuotation';
 import { useShellMode } from '../../../features/shell/useShellMode';
 import { useSimulationStore } from '../../../store/useSimulationStore';
@@ -60,10 +60,10 @@ export function QuotationsHub() {
 
   // Sin botón «Sincronizar»: abrir el catálogo (o volver a montarlo al cambiar de cuenta) trae lo último del servidor una
   // vez; después sincronizan solas cada edición y el latido, el foco y la conexión de `App.tsx`. El resultado solo se ve
-  // si queda algo por revisar (`quotationSyncFeedback`).
+  // si queda algo por revisar (`quotationSyncFeedback`). En una microtarea: los efectos de App (padre) corren después de
+  // este y, al recargar con el catálogo abierto, lanzan la sincronización global, que ya incluye las cotizaciones.
   useEffect(() => {
-    const state = useSimulationStore.getState();
-    if (shouldSyncQuotationsOnOpen(state.syncSettings)) void state.syncQuotationsWithServer();
+    queueMicrotask(() => { void syncQuotationsOnOpen(useSimulationStore.getState()); });
   }, []);
   const hiddenFolderIds = useMemo(() => hiddenFolderIdSet(folders), [folders]);
   const activeFolder = folderId ? folders.find((f) => f.id === folderId) ?? null : null;

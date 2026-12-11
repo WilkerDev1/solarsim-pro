@@ -1,3 +1,4 @@
+import type { SimulationState } from '../../store/types';
 import type { SyncSettings } from '../../types';
 
 /**
@@ -7,4 +8,16 @@ import type { SyncSettings } from '../../types';
  */
 export function shouldSyncQuotationsOnOpen(settings: Pick<SyncSettings, 'authToken' | 'currentUser' | 'autoSyncEnabled'>): boolean {
   return Boolean(settings.authToken && settings.currentUser && settings.autoSyncEnabled);
+}
+
+/**
+ * Sincronización al abrir el catálogo. Si la sincronización global ya está en marcha (arranque, latido) no hace nada: esa
+ * pasada incluye las cotizaciones. Si hay una pasada de cotizaciones en curso, se une a ella sin repetirla. Devuelve la
+ * promesa de la pasada, o `null` si no se sincroniza.
+ */
+export function syncQuotationsOnOpen(
+  state: Pick<SimulationState, 'syncSettings' | 'isSyncing' | 'syncQuotationsWithServer'>,
+): Promise<{ success: boolean; message: string }> | null {
+  if (!shouldSyncQuotationsOnOpen(state.syncSettings) || state.isSyncing) return null;
+  return state.syncQuotationsWithServer({ joinRunning: true });
 }

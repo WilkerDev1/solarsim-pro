@@ -379,10 +379,11 @@ export const createQuotationSlice: SimulationSlice<QuotationSlice> = (set, get) 
       }
       sync();
     },
-    syncQuotationsWithServer: () => {
+    syncQuotationsWithServer: (options) => {
       const initial = get(), generation = initial.sessionGeneration, user = initial.syncSettings.currentUser;
       if (running?.generation === generation) {
-        running.rerun = true;
+        // Solo una edición llegada durante la pasada pide repetirla; quien solo quiere el estado al día se une a ella.
+        if (!options?.joinRunning) running.rerun = true;
         return running.promise;
       }
       if (!user || !initial.syncSettings.authToken)

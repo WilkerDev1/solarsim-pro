@@ -200,7 +200,7 @@ try {
 {
   const hubSource = read('../components/quotations/hub/QuotationsHub.tsx');
   assert.doesNotMatch(hubSource, /RefreshCw|setSyncing|'Sincronizar'/, 'sin botón ni estado de «Sincronizar»');
-  assert.match(hubSource, /shouldSyncQuotationsOnOpen\(/);
+  assert.match(hubSource, /queueMicrotask\(\(\) => \{ void syncQuotationsOnOpen\(useSimulationStore\.getState\(\)\); \}\)/, 'tras los efectos de App: no duplica la sincronización de arranque');
   const { shouldSyncQuotationsOnOpen } = await import('../features/quotations/hubSync');
   const user = { id: 'u', name: 'U', email: 'u@example.invalid', role: 'EDITOR' as const, organizationId: 'org' };
   assert.equal(shouldSyncQuotationsOnOpen({ authToken: 'synthetic', currentUser: user, autoSyncEnabled: true }), true);
