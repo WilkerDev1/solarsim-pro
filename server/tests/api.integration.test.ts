@@ -21,7 +21,7 @@ import {
   startEphemeralPostgres,
   type EphemeralPostgres,
 } from "./helpers/ephemeralPostgres.js";
-import { seedAdmin } from "./helpers/accounts.js";
+import { provisionAccount, seedAdmin } from "./helpers/accounts.js";
 const secret =
   "test-only-private-secret-never-used-outside-local-tests-0123456789";
 let database: EphemeralPostgres;
@@ -60,20 +60,17 @@ async function request(
 const register = (name: string, organizationName?: string) =>
   seedAdmin(pool, app, name, { organizationName });
 async function provision(role: string, name: string, owner = admin) {
-  const result = await request("POST", "/api/users", owner, {
-    name,
-    email: `${name}@example.test`,
-    password: "isolated-password",
-    role,
-  });
-  assert.equal(result.status, 200);
-  const login = await request("POST", "/api/auth/login", undefined, {
-    email: `${name}@example.test`,
-    password: "isolated-password",
-  });
-  assert.equal(login.status, 200);
-  return { ...login.body.user, token: login.body.token };
+  return provisionAccount(
+    app,
+    owner.token,
+    { name, email: `${name}@example.test`, role },
+    "isolated-password",
+  );
 }
+/** CAS base of the account manager (`users.version`). */
+const versionOf = async (id: string) =>
+  (await pool.query("SELECT version FROM users WHERE id=$1", [id])).rows[0]
+    .version as number;
 const project = (id: string) => ({
   id,
   client: { name: "Prueba", projectId: "SP-TEST" },
@@ -174,7 +171,9 @@ test("signed stale role and disabled user cannot keep privileged access", async 
     "EDITOR",
     editor.id,
   ]);
-  assert.equal((await request("GET", "/api/auth/me", editor)).status, 401);
+  const disabled = await request("GET", "/api/auth/me", editor);
+  assert.equal(disabled.status, 403);
+  assert.equal(disabled.body.code, "account_disabled");
   await pool.query("UPDATE users SET is_active=TRUE WHERE id=$1", [editor.id]);
 });
 test("expired access never authorizes mutation; explicit refresh has a bounded 30-day lifetime", async () => {
@@ -244,7 +243,12 @@ test("feature policy defaults legacy, readers can view, ADMIN saves with CAS and
   for (const role of ["ADMIN", "VIEWER"]) {
     const forged = {
       token: jwt.sign(
-        { id: reader.id, organizationId: reader.organizationId, role },
+        {
+          id: reader.id,
+          organizationId: reader.organizationId,
+          authVersion: reader.authVersion,
+          role,
+        },
         secret,
         { expiresIn: "1h" },
       ),
@@ -833,14 +837,16 @@ test("organization cannot lose its last active administrator", async () => {
   assert.equal(
     (
       await request("PATCH", `/api/users/${admin.id}`, admin, {
+        baseVersion: await versionOf(admin.id),
         isActive: false,
       })
-    ).status,
-    409,
+    ).body.code,
+    "self_suspend_forbidden",
   );
   assert.equal(
     (
       await request("PATCH", `/api/users/${admin.id}`, admin, {
+        baseVersion: await versionOf(admin.id),
         role: "EDITOR",
       })
     ).status,
@@ -851,7 +857,6 @@ test("organization cannot lose its last active administrator", async () => {
       await request("POST", "/api/users", admin, {
         name: "bad",
         email: "bad@example.test",
-        password: "123",
         role: "ROOT",
       })
     ).status,
@@ -883,8 +888,16 @@ test("simultaneous ADMIN deletions retain one active administrator", async () =>
       first.organizationId,
     ]);
     pending = [
-      request("DELETE", `/api/users/${second.id}`, first),
-      request("DELETE", `/api/users/${first.id}`, second),
+      request(
+        "DELETE",
+        `/api/users/${second.id}?baseVersion=${await versionOf(second.id)}`,
+        first,
+      ),
+      request(
+        "DELETE",
+        `/api/users/${first.id}?baseVersion=${await versionOf(first.id)}`,
+        second,
+      ),
     ];
     // Both actors authenticate before either can mutate membership.
     await waitForMembershipLocks(2);
@@ -929,11 +942,16 @@ test("queued PATCH and DELETE revalidate a revoked ADMIN after the organization 
         "SELECT id FROM organizations WHERE id=$1 FOR UPDATE",
         [owner.organizationId],
       );
+      const baseVersion = await versionOf(target.id);
       pending = request(
         method,
-        `/api/users/${target.id}`,
+        method === "PATCH"
+          ? `/api/users/${target.id}`
+          : `/api/users/${target.id}?baseVersion=${baseVersion}`,
         actor,
-        method === "PATCH" ? { name: "Unauthorized mutation" } : undefined,
+        method === "PATCH"
+          ? { baseVersion, name: "Unauthorized mutation" }
+          : undefined,
       );
       await waitForMembershipLocks(1);
       // Emulate a preceding membership change while the request waits.
@@ -1125,14 +1143,13 @@ test("invitation routes are retired with an explicit 410; stored invitations are
 test("password reset invalidates previously issued access and refresh tokens", async () => {
   const owner = await register("reset-owner");
   const member = await provision("EDITOR", "reset-member", owner);
-  assert.equal(
-    (
-      await request("PATCH", "/api/users/" + member.id, owner, {
-        password: "replacement-password",
-      })
-    ).status,
-    200,
+  const reset = await request(
+    "POST",
+    `/api/users/${member.id}/reset-password`,
+    owner,
+    { baseVersion: await versionOf(member.id) },
   );
+  assert.equal(reset.status, 200);
   assert.equal((await request("GET", "/api/auth/me", member)).status, 401);
   assert.equal(
     (await request("POST", "/api/auth/refresh", member, {})).status,
@@ -1151,7 +1168,7 @@ test("password reset invalidates previously issued access and refresh tokens", a
     (
       await request("POST", "/api/auth/login", undefined, {
         email: member.email,
-        password: "replacement-password",
+        password: reset.body.temporaryPassword,
       })
     ).status,
     200,
@@ -1184,7 +1201,13 @@ test("queued project push rechecks access after the member is removed", async ()
     }
     assert.ok(waiting, "Push reached its lock before the removal");
     assert.equal(
-      (await request("DELETE", "/api/users/" + member.id, owner)).status,
+      (
+        await request(
+          "DELETE",
+          `/api/users/${member.id}?baseVersion=${await versionOf(member.id)}`,
+          owner,
+        )
+      ).status,
       200,
     );
   } finally {
@@ -1229,6 +1252,7 @@ test("a secondary membership no longer grants access; the team lists only its ow
   assert.equal(
     (
       await request("PATCH", "/api/users/" + outsider.id, owner, {
+        baseVersion: await versionOf(outsider.id),
         role: "LECTOR",
       })
     ).status,
@@ -1250,7 +1274,13 @@ test("removing a member preserves identity and attribution of past work", async 
     projects: [project("retirement-attribution")],
   });
   assert.equal(
-    (await request("DELETE", "/api/users/" + member.id, owner)).status,
+    (
+      await request(
+        "DELETE",
+        `/api/users/${member.id}?baseVersion=${await versionOf(member.id)}`,
+        owner,
+      )
+    ).status,
     200,
   );
   const account = (
@@ -1258,7 +1288,7 @@ test("removing a member preserves identity and attribution of past work", async 
   ).rows[0];
   assert.equal(account.id, member.id);
   assert.equal(account.is_active, false);
-  assert.equal((await request("GET", "/api/auth/me", member)).status, 401);
+  assert.equal((await request("GET", "/api/auth/me", member)).status, 403);
   const row = (
     await pool.query("SELECT created_by_id FROM projects WHERE id=$1", [
       "retirement-attribution",

@@ -531,6 +531,16 @@ ${credentials}
         }),
         403,
       );
+    // A temporary password is replaced in SolarSim first: no agent is connected to it.
+    if (user.mustChangePassword)
+      return c.html(
+        consentForm(p, {
+          csrf,
+          error:
+            "Cambia tu contraseña temporal en SolarSim antes de conectar un agente.",
+        }),
+        403,
+      );
     // The account's role caps the grant: a LECTOR can never authorize writes.
     const scope: AgentScope =
       form.grant_scope === "write" &&

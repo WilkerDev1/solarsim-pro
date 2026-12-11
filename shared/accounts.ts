@@ -1,7 +1,10 @@
 /**
- * Accounts of the single company (Solo Electsun): stable error codes the API returns and the clients read.
- * The API also sends a readable Spanish `error`; clients show it as is and branch only on `code`.
+ * Accounts of the single company (Solo Electsun): stable error codes the API returns and the clients read, the shapes
+ * of the account manager (`/api/users`, `/api/me/profile`, `/api/auth/password`, `/api/bootstrap`) and the field rules
+ * both sides apply. The API also sends a readable Spanish `error`; clients show it as is and branch only on `code`.
  */
+import type { OrganizationAiKeysStatus } from './organizationAi.js';
+
 export const ACCOUNT_ERROR_CODES = {
   /** `POST /api/auth/register` (403): accounts are created only by an ADMIN. Same body as the web edge (Caddy). */
   registrationDisabled: 'registration_disabled',
@@ -15,10 +18,39 @@ export const ACCOUNT_ERROR_CODES = {
   serverNotConfigured: 'server_not_configured',
   /** Sign-in (401) with a wrong password or an unknown email. */
   invalidCredentials: 'invalid_credentials',
-  /** Sign-in (403) with the right password of a suspended account. */
+  /** Sign-in, `/api/auth/me` and `/api/auth/refresh` (403): the account is suspended. */
   accountDisabled: 'account_disabled',
-  /** Too many failed sign-ins (429, `Retry-After`). */
+  /** Too many failed sign-ins or password changes (429, `Retry-After`). */
   rateLimited: 'rate_limited',
+  /** `/api/auth/me` and `/api/auth/refresh` (401): the password, a reset or a suspension invalidated this token. */
+  credentialsChanged: 'credentials_changed',
+  /**
+   * 403 on every authenticated route except `PASSWORD_CHANGE_ALLOWED_PATHS` while the account has a temporary password
+   * (also its agent tokens); `/api/auth/me` and `/api/auth/refresh` answer 200 with this `code` and the flag.
+   */
+  passwordChangeRequired: 'password_change_required',
+  /** Account edits (409): `baseVersion` is not the stored version; the body carries `current`. */
+  versionConflict: 'version_conflict',
+  /** Account edits (409): the change would leave the organization without an active ADMIN. */
+  lastAdmin: 'last_admin',
+  /** `PATCH`/`DELETE /api/users/:id` (400): nobody suspends or removes their own account. */
+  selfSuspendForbidden: 'self_suspend_forbidden',
+  /** `POST /api/users/:id/reset-password` (400) on oneself: use `/api/auth/password`. */
+  selfResetForbidden: 'self_reset_forbidden',
+  /** 400: a 2.17.1 client (no `baseVersion`, or a password chosen by the ADMIN) manages accounts. */
+  clientUpdateRequired: 'client_update_required',
+  /** 409: the email belongs to another account of the organization. */
+  emailTaken: 'email_taken',
+  /** 409: the email belongs to an account of a retired organization; its data stays, so the email is not reused. */
+  emailInRetiredOrganization: 'email_in_retired_organization',
+  /** 400: name, email, role, phone or job title out of the rules (`validateAccountFields`). */
+  invalidAccountFields: 'invalid_account_fields',
+  /** `POST /api/auth/password` (400): the current password is wrong (counts in the sign-in limiter). */
+  wrongCurrentPassword: 'wrong_current_password',
+  /** `POST /api/auth/password` (400): shorter than `PASSWORD_MIN_LENGTH`. */
+  passwordTooShort: 'password_too_short',
+  /** `POST /api/auth/password` (400): the new password is the current one. */
+  passwordUnchanged: 'password_unchanged',
 } as const;
 
 export type AccountErrorCode = (typeof ACCOUNT_ERROR_CODES)[keyof typeof ACCOUNT_ERROR_CODES];
@@ -28,3 +60,153 @@ export const REGISTRATION_DISABLED_BODY = {
   error: 'El registro público está cerrado: pide tu cuenta al administrador.',
   code: ACCOUNT_ERROR_CODES.registrationDisabled,
 } as const;
+
+/** What a 2.17.1 client reads when it manages accounts against this API (400 `client_update_required`). */
+export const CLIENT_UPDATE_REQUIRED_BODY = {
+  error: 'Actualiza SolarSim para administrar cuentas.',
+  code: ACCOUNT_ERROR_CODES.clientUpdateRequired,
+} as const;
+
+/** 403 of every route but `PASSWORD_CHANGE_ALLOWED_PATHS` while the account has a temporary password. */
+export const PASSWORD_CHANGE_REQUIRED_BODY = {
+  error: 'Debes cambiar la contraseña temporal antes de seguir usando SolarSim.',
+  code: ACCOUNT_ERROR_CODES.passwordChangeRequired,
+} as const;
+
+/** Minimum length of a password chosen by its owner (`POST /api/auth/password`). */
+export const PASSWORD_MIN_LENGTH = 8;
+/** Longest password accepted (bcrypt reads 72 bytes; more only costs time). */
+export const PASSWORD_MAX_LENGTH = 256;
+
+/** Column limits of `users` (migrations 001 and 016). */
+export const ACCOUNT_FIELD_LIMITS = { name: 255, email: 254, phone: 64, jobTitle: 255 } as const;
+
+/** Routes an account with a temporary password may still call: everything else answers 403 `password_change_required`. */
+export const PASSWORD_CHANGE_ALLOWED_PATHS = ['/api/auth/me', '/api/auth/refresh', '/api/auth/password'] as const;
+
+/** `users.last_seen_at` is written at most this often (`/api/auth/me`, `/api/auth/refresh`, `/api/sync/pull`). */
+export const LAST_SEEN_THROTTLE_MS = 5 * 60_000;
+
+export type AccountRole = 'ADMIN' | 'EDITOR' | 'LECTOR';
+
+/** An entry of `GET /api/users` (ADMIN). The snake-case `is_active`/`created_at` stay for the 2.17.1 client. */
+export interface TeamAccount {
+  id: string;
+  name: string;
+  email: string;
+  role: AccountRole;
+  isActive: boolean;
+  organizationId: string;
+  createdAt: string;
+  /** Always true since Solo Electsun: every account belongs to this organization only. */
+  canEditIdentity: true;
+  /** CAS base of `PATCH /api/users/:id`, `POST …/reset-password` and `DELETE`. */
+  version: number;
+  mustChangePassword: boolean;
+  lastLoginAt: string | null;
+  lastSeenAt: string | null;
+  phone: string | null;
+  jobTitle: string | null;
+}
+
+/** `POST /api/users` and `POST /api/users/:id/reset-password`: the temporary password, shown once (`no-store`). */
+export interface TemporaryPasswordResponse {
+  success: true;
+  user: TeamAccount;
+  temporaryPassword: string;
+}
+
+/** `GET/PATCH /api/me/profile`: the signed-in account (not the company letterhead). */
+export interface AccountProfile {
+  id: string;
+  name: string;
+  email: string;
+  role: AccountRole;
+  /** CAS base of `PATCH /api/me/profile` (the same `users.version` the ADMIN edits). */
+  version: number;
+  phone: string | null;
+  jobTitle: string | null;
+  mustChangePassword: boolean;
+  passwordChangedAt: string | null;
+  lastLoginAt: string | null;
+}
+
+/** `GET /api/bootstrap`: everything a new installation downloads after its mandatory first sign-in. */
+export interface BootstrapResponse {
+  success: true;
+  user: {
+    id: string;
+    name: string;
+    email: string;
+    role: AccountRole;
+    organizationId: string;
+    organizationName?: string;
+    mustChangePassword: boolean;
+  };
+  organization: { id: string; name: string };
+  /** The shared letterhead, as `GET /api/organization/profile` returns it. */
+  profile: { version: number; [field: string]: unknown };
+  /** As `GET /api/organization/features` (keys for the client's version). */
+  featurePolicy: { version: number; settings: Record<string, boolean> };
+  /** As `GET /api/organization/ai-keys` (never a key). */
+  aiKeys: { status: OrganizationAiKeysStatus };
+  minClientVersion: string;
+  apiVersion: string;
+  /** ISO instant of the server clock. */
+  serverTime: string;
+}
+
+export type AccountFields = {
+  name?: string;
+  email?: string;
+  phone?: string | null;
+  jobTitle?: string | null;
+};
+
+export type AccountFieldsResult = { ok: true; value: AccountFields } | { ok: false; error: string };
+
+const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f]/;
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/**
+ * Validates and normalizes the editable fields of an account. Absent fields stay absent; `phone`/`jobTitle` accept
+ * `null` or an empty string to clear them. Name and email are trimmed (email in lower case); nothing else is invented.
+ */
+export function validateAccountFields(input: Record<string, unknown>): AccountFieldsResult {
+  const value: AccountFields = {};
+  if (input.name !== undefined) {
+    const name = typeof input.name === 'string' ? input.name.trim() : '';
+    if (!name || name.length > ACCOUNT_FIELD_LIMITS.name || CONTROL_CHARACTERS.test(name))
+      return { ok: false, error: `El nombre es obligatorio (hasta ${ACCOUNT_FIELD_LIMITS.name} caracteres).` };
+    value.name = name;
+  }
+  if (input.email !== undefined) {
+    const email = typeof input.email === 'string' ? input.email.trim().toLowerCase() : '';
+    if (!EMAIL.test(email) || email.length > ACCOUNT_FIELD_LIMITS.email) return { ok: false, error: 'Correo inválido.' };
+    value.email = email;
+  }
+  for (const key of ['phone', 'jobTitle'] as const) {
+    const raw = input[key];
+    if (raw === undefined) continue;
+    if (raw === null) {
+      value[key] = null;
+      continue;
+    }
+    if (typeof raw !== 'string') return { ok: false, error: key === 'phone' ? 'Teléfono inválido.' : 'Cargo inválido.' };
+    const text = raw.trim();
+    if (text.length > ACCOUNT_FIELD_LIMITS[key] || CONTROL_CHARACTERS.test(text))
+      return {
+        ok: false,
+        error: key === 'phone' ? `Teléfono inválido (hasta ${ACCOUNT_FIELD_LIMITS.phone} caracteres).` : `Cargo inválido (hasta ${ACCOUNT_FIELD_LIMITS.jobTitle} caracteres).`,
+      };
+    value[key] = text || null;
+  }
+  return { ok: true, value };
+}
+
+/** Role accepted by the account manager (`VIEWER` is the legacy alias of LECTOR). */
+export function parseAccountRole(value: unknown): AccountRole | null {
+  const role = typeof value === 'string' ? value.trim().toUpperCase() : '';
+  if (role === 'ADMIN' || role === 'EDITOR' || role === 'LECTOR') return role;
+  return role === 'VIEWER' ? 'LECTOR' : null;
+}

@@ -16,7 +16,7 @@ import {
   startEphemeralPostgres,
   type EphemeralPostgres,
 } from "./helpers/ephemeralPostgres.js";
-import { seedAdmin } from "./helpers/accounts.js";
+import { provisionAccount, seedAdmin } from "./helpers/accounts.js";
 
 const secret =
   "test-only-private-secret-never-used-outside-local-tests-0123456789";
@@ -78,18 +78,12 @@ const asAgent = (
 /** A new organization with its ADMIN, seeded in the database (public registration is not a fixture). */
 const register = (name: string) => seedAdmin(pool, app, name);
 async function provision(role: string, name: string) {
-  const created = await request("POST", "/api/users", admin.token, {
-    name,
-    email: `${name}@example.test`,
-    password: "isolated-password",
-    role,
-  });
-  assert.equal(created.status, 200);
-  const login = await request("POST", "/api/auth/login", undefined, {
-    email: `${name}@example.test`,
-    password: "isolated-password",
-  });
-  return { ...login.body.user, token: login.body.token };
+  return provisionAccount(
+    app,
+    admin.token,
+    { name, email: `${name}@example.test`, role },
+    "isolated-password",
+  );
 }
 const createToken = (user: any, scope: string, name = "Prueba") =>
   request("POST", "/api/agent-access/grants", user.token, {
@@ -527,13 +521,14 @@ test("revocar, cambiar la cuenta o el recurso invalidan el token", async () => {
   );
   assert.ok(target, "editor listed");
   const writer = (await createToken(editor, "write")).body;
+  const versionOf = async (id: string) =>
+    (await pool.query("SELECT version FROM users WHERE id=$1", [id])).rows[0]
+      .version as number;
   const demoted = await request(
     "PATCH",
     `/api/users/${target.id}`,
     admin.token,
-    {
-      role: "LECTOR",
-    },
+    { baseVersion: await versionOf(target.id), role: "LECTOR" },
   );
   assert.equal(demoted.status, 200);
   assert.equal(
@@ -550,18 +545,17 @@ test("revocar, cambiar la cuenta o el recurso invalidan el token", async () => {
     403,
   );
   await request("PATCH", `/api/users/${target.id}`, admin.token, {
+    baseVersion: await versionOf(target.id),
     role: "EDITOR",
   });
-  // A password change bumps auth_version: every agent token of the account dies, like a session.
-  const changed = await request(
-    "PATCH",
-    `/api/users/${target.id}`,
+  // A password reset bumps auth_version and revokes the grants: every agent token of the account dies, like a session.
+  const reset = await request(
+    "POST",
+    `/api/users/${target.id}/reset-password`,
     admin.token,
-    {
-      password: "isolated-password-2",
-    },
+    { baseVersion: await versionOf(target.id) },
   );
-  assert.equal(changed.status, 200);
+  assert.equal(reset.status, 200);
   assert.equal(
     (await asAgent("GET", "/api/clients", second.token)).status,
     401,
@@ -570,26 +564,40 @@ test("revocar, cambiar la cuenta o el recurso invalidan el token", async () => {
     (await asAgent("GET", "/api/clients", writer.token)).status,
     401,
   );
-  await request("PATCH", `/api/users/${target.id}`, admin.token, {
-    password: "isolated-password",
-  });
-  const login = await request("POST", "/api/auth/login", undefined, {
+  const temporary = await request("POST", "/api/auth/login", undefined, {
     email: "agent-editor@example.test",
-    password: "isolated-password",
+    password: reset.body.temporaryPassword,
   });
-  editor = { ...login.body.user, token: login.body.token };
-  // Deactivating the member ends their agents too.
+  const changed = await request(
+    "POST",
+    "/api/auth/password",
+    temporary.body.token,
+    {
+      currentPassword: reset.body.temporaryPassword,
+      newPassword: "isolated-password",
+    },
+  );
+  assert.equal(changed.status, 200);
+  editor = { ...changed.body.user, token: changed.body.token };
+  // Suspending the member ends their agents and sessions too; reactivating needs a new sign-in.
   const third = (await createToken(reader, "read")).body;
   const readerId = users.body.users.find(
     (u: any) => u.email === "agent-reader@example.test",
   ).id;
   await request("PATCH", `/api/users/${readerId}`, admin.token, {
+    baseVersion: await versionOf(readerId),
     isActive: false,
   });
   assert.equal((await asAgent("GET", "/api/clients", third.token)).status, 401);
   await request("PATCH", `/api/users/${readerId}`, admin.token, {
+    baseVersion: await versionOf(readerId),
     isActive: true,
   });
+  const again = await request("POST", "/api/auth/login", undefined, {
+    email: "agent-reader@example.test",
+    password: "isolated-password",
+  });
+  reader = { ...again.body.user, token: again.body.token };
 });
 
 test("límite de tokens activos por usuario", async () => {

@@ -97,6 +97,21 @@ export async function revokeGrant(db: Db, grantId: string) {
 }
 
 /**
+ * Revokes every live grant of an account (its tokens stop at once). Called in the same transaction that raises
+ * `auth_version` (password change or reset, suspension), so the access list never shows a grant that no longer works.
+ */
+export async function revokeUserGrants(db: Db, userId: string) {
+  const revoked = await db.query(
+    "UPDATE agent_grants SET revoked_at=clock_timestamp() WHERE user_id=$1 AND revoked_at IS NULL RETURNING id",
+    [userId],
+  );
+  if (revoked.rows.length)
+    await db.query("DELETE FROM agent_tokens WHERE grant_id = ANY($1)", [
+      revoked.rows.map((r) => r.id),
+    ]);
+}
+
+/**
  * Resolves a bearer agent token (personal or OAuth access token) to the current account.
  * Rejects revoked or expired grants, tokens issued for another resource, and grants whose account changed
  * password, role or status since (auth_version), exactly like a desktop session. A `read` grant acts as LECTOR.

@@ -23,7 +23,12 @@ import {
   CLIENT_VERSION,
 } from "../../src/services/clientIdentity.js";
 import { asClient } from "./helpers/clientHeader.js";
-import { createAccount, login, seedOrganization } from "./helpers/accounts.js";
+import {
+  createAccount,
+  login,
+  provisionAccount,
+  seedOrganization,
+} from "./helpers/accounts.js";
 import { featureKeysForClient } from "../../shared/applicationFeatures.js";
 import type { ProjectSimulation } from "../../src/types/index.js";
 
@@ -90,34 +95,20 @@ before(async () => {
   anaToken = anaLogin.body.token;
   anaUser = anaLogin.body.user;
 
-  // 6. Provision and register Reader user (Vera) in the same organization
-  const veraProvision = await apiClient.request("/api/users", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${anaToken}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
+  // 6. Ana creates the Reader account (Vera); Vera replaces the temporary password on first sign-in
+  const vera = await provisionAccount(
+    apiClient,
+    anaToken,
+    {
       name: "Vera Reader",
       email: "vera@staging.example.invalid",
-      password: "password1234",
       role: "LECTOR",
-    }),
-  });
-  assert.equal(veraProvision.status, 200);
-
-  const veraLogin = await apiClient.request("/api/auth/login", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      email: "vera@staging.example.invalid",
-      password: "password1234",
-    }),
-  });
-  assert.equal(veraLogin.status, 200);
-  const veraData = (await veraLogin.json()) as any;
-  veraToken = veraData.token;
-  veraUser = veraData.user;
+    },
+    "password1234",
+  );
+  const { token: veraSessionToken, ...veraSessionUser } = vera;
+  veraToken = veraSessionToken;
+  veraUser = veraSessionUser;
 });
 
 after(async () => {

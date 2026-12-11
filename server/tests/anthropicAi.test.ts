@@ -28,7 +28,7 @@ import {
   startEphemeralPostgres,
   type EphemeralPostgres,
 } from "./helpers/ephemeralPostgres.js";
-import { seedAdmin } from "./helpers/accounts.js";
+import { provisionAccount, seedAdmin } from "./helpers/accounts.js";
 
 const secret =
   "test-only-private-secret-never-used-outside-local-tests-0123456789";
@@ -131,18 +131,12 @@ async function request(
 const register = (name: string, organizationName?: string) =>
   seedAdmin(pool, app, name, { organizationName });
 async function provision(role: string, name: string) {
-  const created = await request("POST", "/api/users", admin, {
-    name,
-    email: `${name}@example.test`,
-    password: "isolated-password",
-    role,
-  });
-  assert.equal(created.status, 200);
-  const login = await request("POST", "/api/auth/login", undefined, {
-    email: `${name}@example.test`,
-    password: "isolated-password",
-  });
-  return { ...login.body.user, token: login.body.token };
+  return provisionAccount(
+    app,
+    admin.token,
+    { name, email: `${name}@example.test`, role },
+    "isolated-password",
+  );
 }
 async function setKey(apiKey = KEY, user = admin, path = STATUS) {
   const { body } = await request("GET", path, user);

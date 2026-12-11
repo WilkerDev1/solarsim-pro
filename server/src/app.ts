@@ -17,6 +17,7 @@ import type { Pool } from "pg";
 import { CLIENT_HEADER } from "../../shared/clientVersion.js";
 import {
   assertJwtSecret,
+  DEFAULT_REFRESH_WINDOW_DAYS,
   parseMinClientVersion,
   type AgentAccessConfig,
 } from "./config.js";
@@ -27,7 +28,12 @@ import {
 import { registerOAuthRoutes } from "./modules/agentAccess/oauth.js";
 import type { ClientIpConfig } from "../../shared/clientIp.js";
 import { registerClientVersionGate } from "./clientVersionGate.js";
-import { createAuthenticator } from "./security.js";
+import {
+  createAuthenticator,
+  PasswordChangeRequiredError,
+} from "./security.js";
+import { PASSWORD_CHANGE_REQUIRED_BODY } from "../../shared/accounts.js";
+import { registerAccountRoutes } from "./modules/account.js";
 import { registerAuthRoutes } from "./modules/auth.js";
 import { registerUsersRoutes } from "./modules/users.js";
 import { registerProjectsRoutes } from "./modules/projects.js";
@@ -53,6 +59,8 @@ import {
   ANTHROPIC_PROXY_BASE,
   GEMINI_PROXY_BASE,
 } from "../../shared/organizationAi.js";
+/** Version of this API (`/api/health`, `/api/bootstrap`); `scripts/release.ts` rewrites the first `version:` here. */
+export const API_INFO = { version: "2.17.1" } as const;
 /** Import-safe composition root: tests inject an isolated pool; only index.ts starts HTTP. */
 export function createApp(options: {
   pool: Pool;
@@ -70,15 +78,24 @@ export function createApp(options: {
   geminiProxy?: GeminiProxyOptions;
   /** Anthropic proxy: same options. */
   anthropicProxy?: AnthropicProxyOptions;
+  /** REFRESH_WINDOW_DAYS (validated by `readConfig`); 30 days by default. */
+  refreshWindowDays?: number;
 }) {
   assertJwtSecret(options.jwtSecret);
   const minClientVersion = parseMinClientVersion(options.minClientVersion);
   const agentAccess = options.agentAccess ?? { enabled: false };
   const clientIp = options.clientIp ?? { trustedProxies: [] };
   const app = new Hono();
+  const refreshWindowDays =
+    options.refreshWindowDays ?? DEFAULT_REFRESH_WINDOW_DAYS;
   const deps = {
     ...options,
-    authenticate: createAuthenticator(options.pool, options.jwtSecret),
+    refreshWindowDays,
+    authenticate: createAuthenticator(
+      options.pool,
+      options.jwtSecret,
+      refreshWindowDays,
+    ),
   };
   if (options.logging !== false) app.use("*", logger());
   app.use(
@@ -116,6 +133,8 @@ export function createApp(options: {
   );
   registerAgentGate(app, options.pool, agentAccess, clientIp);
   app.onError((error, c) => {
+    if (error instanceof PasswordChangeRequiredError)
+      return c.json(PASSWORD_CHANGE_REQUIRED_BODY, 403);
     if (error instanceof HTTPException)
       return c.json({ error: error.message }, error.status);
     if (error instanceof SyntaxError)
@@ -142,7 +161,7 @@ export function createApp(options: {
       return c.json({
         status: "ok",
         service: "SolarSim Pro Sync API",
-        version: "2.17.1",
+        version: API_INFO.version,
         database: "connected",
       });
     } catch {
@@ -170,6 +189,11 @@ export function createApp(options: {
     encryptionSecret: options.aiKeyEncryptionSecret,
   });
   registerOrganizationAiKeyRoutes(app, deps, aiKeyVault);
+  registerAccountRoutes(app, deps, {
+    vault: aiKeyVault,
+    minClientVersion,
+    apiVersion: API_INFO.version,
+  });
   registerGeminiProxyRoutes(app, deps, aiKeyVault, options.geminiProxy);
   registerAnthropicProxyRoutes(app, deps, aiKeyVault, options.anthropicProxy);
   registerAgentAccessRoutes(app, deps, agentAccess);

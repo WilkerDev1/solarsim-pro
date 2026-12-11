@@ -18,6 +18,7 @@ try {
       minClientVersion: config.minClientVersion,
       agentAccess: config.agentAccess,
       clientIp: config.clientIp,
+      refreshWindowDays: config.refreshWindowDays,
     }).fetch,
     port: config.port,
     hostname: "0.0.0.0",
