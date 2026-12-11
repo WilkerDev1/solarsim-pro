@@ -8,6 +8,9 @@ import {
 import { migrateDatabase } from "../src/database/migrations.js";
 import { accountLifecycle } from "../src/database/016_account_lifecycle.js";
 import { resolveMembership } from "../src/membership.js";
+import { createApp } from "../src/app.js";
+import { asClient } from "./helpers/clientHeader.js";
+import { createAccount, login } from "./helpers/accounts.js";
 
 let database: EphemeralPostgres;
 let pool: pg.Pool;
@@ -231,32 +234,105 @@ test("at most one organization can be primary", async () => {
   await pool.query("UPDATE organizations SET is_primary=FALSE");
 });
 
-test("the 2.17.1 API keeps working on a database at 016 (additive only)", async () => {
-  await legacyInsertOrganization("org-after", "Creada por la API anterior");
-  await legacyInsertUser("usr-after", "org-after", "after@example.test");
-  await pool.query(
-    "UPDATE users SET name=$1,role=$2,is_active=$3,password_hash=$4,auth_version=auth_version+$5,updated_at=clock_timestamp() WHERE id=$6",
-    ["Renombrado", "ADMIN", true, "hash2", 1, "usr-after"],
+/** The real API over the migrated database, signed in as an ADMIN of `org-main`. */
+async function apiAsMainAdmin() {
+  const app = asClient(
+    createApp({
+      pool,
+      jwtSecret:
+        "test-only-private-secret-never-used-outside-local-tests-0123456789",
+      logging: false,
+    }),
   );
-  const row = (
-    await pool.query(
-      "SELECT name, role, version, must_change_password FROM users WHERE id=$1",
-      ["usr-after"],
-    )
-  ).rows[0];
-  assert.deepEqual(row, {
+  const admin = await createAccount(pool, {
+    organizationId: "org-main",
+    email: `admin-${crypto.randomUUID()}@example.test`,
+    name: "Admin principal",
+    role: "ADMIN",
+  });
+  const session = await login(app, admin.email);
+  assert.equal(session.status, 200);
+  const call = async (method: string, path: string, body?: unknown) => {
+    const response = await app.request(path, {
+      method,
+      headers: {
+        Authorization: `Bearer ${session.body.token}`,
+        ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    return { status: response.status, body: (await response.json()) as any };
+  };
+  return call;
+}
+
+test("member PATCH and DELETE work on a database at 016 and leave the new columns alone", async () => {
+  const call = await apiAsMainAdmin();
+  await legacyInsertUser("usr-after", "org-main", "after@example.test");
+  const patched = await call("PATCH", "/api/users/usr-after", {
     name: "Renombrado",
     role: "ADMIN",
-    version: 1,
-    must_change_password: false,
+    password: "replacement-password",
   });
+  assert.equal(patched.status, 200);
+  assert.deepEqual(
+    (
+      await pool.query(
+        "SELECT name, role, is_active, version, must_change_password, last_login_at FROM users WHERE id=$1",
+        ["usr-after"],
+      )
+    ).rows[0],
+    {
+      name: "Renombrado",
+      role: "ADMIN",
+      is_active: true,
+      version: 1,
+      must_change_password: false,
+      last_login_at: null,
+    },
+  );
+  assert.equal((await call("DELETE", "/api/users/usr-after")).status, 200);
+  assert.equal(await activeOf("usr-after"), false);
+});
+
+test("suspending or removing a member in their primary organization always sets users.is_active", async () => {
+  const call = await apiAsMainAdmin();
+  // Primary organization org-main plus an active secondary membership: the API cannot edit their identity.
+  await legacyInsertUser("usr-multi", "org-main", "multi@example.test");
+  await membership("org-side", "usr-multi", true);
+  const listed = (await call("GET", "/api/users")).body.users.find(
+    (u: any) => u.id === "usr-multi",
+  );
+  assert.equal(listed.canEditIdentity, false);
+
+  assert.equal(
+    (await call("PATCH", "/api/users/usr-multi", { isActive: false })).status,
+    200,
+  );
+  // Never the state that 016 folds: inactive primary membership with users.is_active TRUE.
+  assert.equal(await activeOf("usr-multi"), false);
+  assert.equal(await resolveMembership(pool, "usr-multi", "org-side"), null);
+
+  assert.equal(
+    (await call("PATCH", "/api/users/usr-multi", { isActive: true })).status,
+    200,
+  );
+  assert.equal(await activeOf("usr-multi"), true);
+  assert.ok(await resolveMembership(pool, "usr-multi", "org-main"));
+
+  assert.equal((await call("DELETE", "/api/users/usr-multi")).status, 200);
+  assert.equal(await activeOf("usr-multi"), false);
+  assert.equal(await resolveMembership(pool, "usr-multi", "org-main"), null);
+  // Nothing left for the 016 fold to find.
   assert.equal(
     (
-      await pool.query("SELECT is_primary FROM organizations WHERE id=$1", [
-        "org-after",
-      ])
-    ).rows[0].is_primary,
-    false,
+      await pool.query(
+        `SELECT count(*)::int AS count FROM users u JOIN organization_memberships m
+         ON m.user_id=u.id AND m.organization_id=u.organization_id
+         WHERE u.is_active AND NOT m.is_active`,
+      )
+    ).rows[0].count,
+    0,
   );
 });
 

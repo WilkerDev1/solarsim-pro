@@ -214,7 +214,8 @@ export function registerUsersRoutes(
               ? body.name.trim()
               : current.name,
             nextRole,
-            current.can_edit_identity ? nextActive : true,
+            // Their primary organization: users.is_active follows the membership (never the state 016 folds).
+            nextActive,
             body.password
               ? await bcrypt.hash(body.password, 12)
               : current.password_hash,
@@ -305,17 +306,18 @@ export function registerUsersRoutes(
         "UPDATE organization_invitations SET revoked_at=clock_timestamp() WHERE organization_id=$1 AND email=$2 AND accepted_at IS NULL AND revoked_at IS NULL",
         [actor.organizationId, current.email.toLowerCase()],
       );
-      if (current.can_edit_identity)
+      if (current.organization_id === actor.organizationId) {
+        // Removed from their primary organization: the account is disabled, whatever other memberships it holds.
         await client.query(
           "UPDATE users SET is_active=FALSE,updated_at=clock_timestamp() WHERE id=$1",
           [current.id],
         );
-      else if (current.organization_id === actor.organizationId)
-        await client.query(
-          "INSERT INTO organization_memberships(organization_id,user_id,role,is_active) VALUES($1,$2,$3,FALSE) ON CONFLICT(organization_id,user_id) DO UPDATE SET is_active=FALSE",
-          [actor.organizationId, current.id, normalizeRole(current.role)],
-        );
-      else
+        if (!current.can_edit_identity)
+          await client.query(
+            "INSERT INTO organization_memberships(organization_id,user_id,role,is_active) VALUES($1,$2,$3,FALSE) ON CONFLICT(organization_id,user_id) DO UPDATE SET is_active=FALSE",
+            [actor.organizationId, current.id, normalizeRole(current.role)],
+          );
+      } else
         await client.query(
           "DELETE FROM organization_memberships WHERE organization_id=$1 AND user_id=$2",
           [actor.organizationId, current.id],
