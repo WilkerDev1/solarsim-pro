@@ -1,4 +1,4 @@
-// Regla 2 del ADR 0006 §4: el precio escrito a mano en la fila de costo unitario se registra al confirmarlo (Enter o salir
+// Regla 2 del ADR 0006 §4: el precio escrito a mano en la tarjeta del equipo («Equipos y precios») se registra al confirmarlo (Enter o salir
 // del campo con la ventana enfocada), solo si cambió y cumple las condiciones; un registro vivo por (propuesta, equipo) y una
 // pregunta compacta solo si el equipo no tiene precio genérico. Sin red: el envío automático está apagado.
 import assert from 'node:assert/strict';
@@ -7,7 +7,9 @@ import { useSimulationStore as store } from '../store/useSimulationStore';
 import { BENCHMARK_PROJECT } from '../engine/referenceCase';
 import { acceptProposalGenericQuestion, commitProposalPrice, type ProposalPriceCommitInput } from '../store/slices/equipmentPriceSlice';
 import { createPriceCommitTracker, nextRowQuestion, rowQuestionFor, type RowQuestion } from '../components/simulator/params/sections/pricing/priceCommit';
-import { UnitCosts } from '../components/simulator/params/sections/pricing/UnitCosts';
+import { buildGroupPrices } from '../components/simulator/params/sections/pricing/groupPricing';
+import { EquipmentGroupList } from '../components/simulator/params/sections/equipment/EquipmentGroupList';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { serializeSimulationStore } from '../store/persistence/serializeSimulationStore';
 import { captureWorkspace, emptyWorkspace } from '../store/sync/organizationWorkspace';
 import type { ProjectSimulation, LegacyProjectSpecs } from '../types';
@@ -122,32 +124,28 @@ const generic = (priceUSD: number) => ({ priceUSD, observedAt: '2026-11-10T00:00
   assert.equal(acceptProposalGenericQuestion(store.getState(), asked.question!), null, 'otra sesión no acepta la pregunta');
 }
 
-// ── Cableado de UnitCosts: resuelve el equipo estricto y pasa la confirmación; dibuja la pregunta bajo su fila ──
+// ── Cableado del precio de cada grupo: resuelve el equipo estricto y pasa la confirmación; dibuja la pregunta bajo su tarjeta ──
 {
-  const findProps = (node: unknown, pred: (props: Record<string, any>) => boolean, out: Record<string, any>[] = []): Record<string, any>[] => {
-    if (Array.isArray(node)) node.forEach((n) => findProps(n, pred, out));
-    else if (node && typeof node === 'object' && 'props' in node) {
-      const props = (node as { props: Record<string, any> }).props;
-      if (pred(props)) out.push(props);
-      findProps(props.children, pred, out);
-    }
-    return out;
-  };
   const item = panel('eq-1');
   const specs = { ...structuredClone(BENCHMARK_PROJECT).specs, hasBattery: false, panels: [{ id: 'g-1', catalogItemId: 'eq-1', brandModel: 'Nombre cambiado', powerW: 600, count: 4, unitPriceUSD: 100, selectedSupplierInfo: { supplierName: 'Alfa', priceUSD: 95 } }] } as LegacyProjectSpecs;
   const commits: unknown[] = [];
   const asked: unknown[] = [];
-  const tree = UnitCosts({ specs, equipmentCatalog: [item], selected: {}, openSupplierPriceModal: () => {}, updateSpecs: () => {},
-    onPriceCommit: (target, previousUSD, priceUSD) => commits.push({ ...target, previousUSD, priceUSD }),
-    priceQuestionFor: (kind, index, equipmentId) => { asked.push({ kind, index, equipmentId }); return kind === 'panel' && index === 0 ? React.createElement('span', { id: 'q' }, '¿Usar como precio genérico?') : null; } });
-  const row = findProps(tree, (props) => props.id === 'pd-cost-panel-0')[0];
-  row.onCommit(100, 110);
+  const options = { specs, equipmentCatalog: [item], openSupplierPriceModal: () => {}, updateSpecs: () => {},
+    onPriceCommit: (target: object, previousUSD: number | undefined, priceUSD: number) => commits.push({ ...target, previousUSD, priceUSD }),
+    priceQuestionFor: (kind: string, index: number, equipmentId: string | undefined) => { asked.push({ kind, index, equipmentId }); return kind === 'panel' && index === 0 ? React.createElement('span', { id: 'q' }, '¿Usar como precio genérico?') : null; } };
+  const [row] = buildGroupPrices('panel', options);
+  row.onCommit!(100, 110);
   assert.deepEqual(commits[0], { kind: 'panel', index: 0, equipmentId: 'eq-1', supplierPriceUSD: 95, previousUSD: 100, priceUSD: 110 }, 'resuelve con resolveGroupCatalogItem (catalogItemId)');
-  assert.ok(row.footer, 'la pregunta va bajo el precio de su fila');
-  assert.deepEqual(asked[0], { kind: 'panel', index: 0, equipmentId: 'eq-1' }, 'la fila pasa su equipo resuelto para casar la pregunta');
-  const inverterRow = findProps(tree, (props) => props.id === 'pd-cost-inverter-0')[0];
-  inverterRow.onCommit(1, 2);
+  assert.ok(row.footer, 'la pregunta va bajo el precio de su grupo');
+  assert.deepEqual(asked[0], { kind: 'panel', index: 0, equipmentId: 'eq-1' }, 'el grupo pasa su equipo resuelto para casar la pregunta');
+  const [inverterRow] = buildGroupPrices('inverter', options);
+  inverterRow.onCommit!(1, 2);
   assert.equal((commits[1] as { equipmentId?: string }).equipmentId, undefined, 'un modelo sin resolver no tiene equipo');
+  // En la tarjeta: el campo del precio con su id y su ancla, el proveedor y la pregunta debajo, dentro de la misma tarjeta.
+  const card = renderToStaticMarkup(React.createElement(EquipmentGroupList, { kind: 'panel', mode: 'catalog', specs, catalog: [item], updateSpecs: () => {}, onOpenScanner: () => {}, prices: buildGroupPrices('panel', options) }));
+  assert.match(card, /<input[^>]*id="pd-cost-panel-0"/);
+  assert.match(card, /data-dock-anchor="pd-cost-panel-0"/);
+  assert.ok(card.indexOf('pd-cost-panel-0') < card.indexOf('>Alfa<') && card.indexOf('>Alfa<') < card.indexOf('id="q"'), 'precio, proveedor y pregunta, en ese orden');
 }
 // ── Estado de la pregunta en el dock: se casa por fila y equipo, y un confirmado rechazado en la misma fila la quita ──
 {

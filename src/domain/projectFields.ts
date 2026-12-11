@@ -132,9 +132,9 @@ function groupInternals(list: 'panels' | 'inverters' | 'batteries', noun: string
     }),
     derived(at('manualModel'), `Modelo escrito a mano (${noun})`, 'equipment', 'boolean'),
     derived(at('requestedModel'), `Modelo pedido (${noun})`, 'equipment', 'string'),
-    derived(at('priceSource'), `Procedencia del precio (${noun})`, 'costs', 'enum'),
-    derived(at('genericPriceInfo'), `Precio genérico copiado (${noun})`, 'costs'),
-    derived(at('selectedSupplierInfo'), `Proveedor elegido (${noun})`, 'costs'),
+    derived(at('priceSource'), `Procedencia del precio (${noun})`, 'equipment', 'enum'),
+    derived(at('genericPriceInfo'), `Precio genérico copiado (${noun})`, 'equipment'),
+    derived(at('selectedSupplierInfo'), `Proveedor elegido (${noun})`, 'equipment'),
     derived(at('weightKilos'), `Peso (${noun})`, 'equipment', 'number', { unit: 'kg' }),
   ];
   if (list === 'panels') defs.push(
@@ -173,7 +173,7 @@ function equipmentGroup(list: 'panels' | 'inverters' | 'batteries'): Def[] {
     text(at('brandModel'), `Marca y modelo del ${noun}`, 'equipment', 'control', { minLength: 1, requires, anchor: 'dock-equipment', anchorNote: GROUP_IN_SECTION }),
     magnitude,
     num(at('count'), `Cantidad de ${plural.toLowerCase()}`, 'equipment', 'control', { min: 1, max: 10000, integer: true, requires, anchor: 'dock-equipment', anchorNote: GROUP_IN_SECTION }),
-    num(at('unitPriceUSD'), `Costo unitario del ${noun} (USD)`, 'costs', 'control', { unit: 'US$', min: 0, max: 1_000_000, optional: true, requires: requiresWhenSet, anchor: `pd-cost-${kind}-{i}` }),
+    num(at('unitPriceUSD'), `Costo unitario del ${noun} (USD)`, 'equipment', 'control', { unit: 'US$', min: 0, max: 1_000_000, optional: true, requires: requiresWhenSet, anchor: `pd-cost-${kind}-{i}` }),
     ...groupInternals(list, noun),
   ];
   if (list === 'batteries') defs.push(
@@ -284,14 +284,14 @@ export const PROJECT_FIELDS: readonly ProjectFieldDefinition[] = [
   num('specs.inverterEfficiencyPct', 'Eficiencia del inversor (sistema)', 'equipment', 'hidden', { unit: '%', min: 0, max: 100, optional: true }),
   text('specs.installationServicesDesc', 'Descripción de la instalación', 'equipment', 'hidden', { maxLength: 2000, optional: true }),
 
-  // ── Costos y margen ──
+  // ── Margen y mano de obra (la sección «costs» del dock) ──
   choice('specs.pricingMode', 'Fijación de precio', 'costs', 'control', ['cost_matrix', 'direct_watt'], { optional: true, anchor: 'pd-pricing-mode', note: 'Al pasar a Directo se escriben también $/W y $/kWp sugeridos de la matriz de costos (dock y ruta).' }),
   num('specs.dopExchangeRate', 'Tasa DOP/USD', 'costs', 'control', { unit: 'RD$/US$', ...rule('dopExchangeRate'), optional: true, anchor: 'pd-dop-rate' }),
   num('specs.saleMarginMultiplier', 'Factor de venta (margen)', 'costs', 'control', {
     unit: 'factor', ...rule('saleMarginMultiplier'), optional: true, anchor: 'pd-margin', note: 'Factor (1,25 = 25 %). El dock muestra y teclea el margen en %; la conversión vive en el dominio (rules/pricingRules, intención marginPct).',
   }),
   num('specs.installationUnitPriceUSD', 'Mano de obra y materiales (USD/kWp)', 'costs', 'control', { unit: 'US$/kWp', ...rule('installationUsdPerKwp'), optional: true, anchor: 'pd-cost-installation' }),
-  bool('specs.autoSupplierPricing', 'Mejor proveedor', 'costs', 'action', { optional: true, anchorNote: 'Botón «Mejor proveedor»: true escribe también precio y proveedor de cada grupo principal (dock y ruta).' }),
+  bool('specs.autoSupplierPricing', 'Mejor proveedor', 'equipment', 'action', { optional: true, anchorNote: 'Botón «Mejor proveedor»: true escribe también precio y proveedor de cada grupo principal (dock y ruta).' }),
   num('specs.pricePerWattUSD', 'Precio por W (USD)', 'costs', 'control', { unit: 'US$/W', min: 0.1, max: ASSUMPTION_RULES.pricePerWattUSD.max, anchor: 'pd-price-w', requires: [NEEDS_DIRECT_PRICE], note: '$/kWp se escribe a la vez (wattPricePatch; por ruta, editIntents).' }),
   num('specs.pricePerKWpUSD', 'Precio por kWp (USD)', 'costs', 'control', { unit: 'US$/kWp', min: 100, max: ASSUMPTION_RULES.pricePerWattUSD.max * 1000, optional: true, anchor: 'pd-price-kwp', requires: [NEEDS_DIRECT_PRICE] }),
   choice('specs.directPriceSurplusTarget', 'Destino del excedente', 'costs', 'control', ['margin', 'labor'], { optional: true, anchor: 'pd-surplus-label', requires: [NEEDS_DIRECT_PRICE] }),

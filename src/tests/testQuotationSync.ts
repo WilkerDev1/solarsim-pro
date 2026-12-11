@@ -7,6 +7,7 @@ import { ClientSyncService } from '../services/clientSyncService';
 import { canTransitionQuotation, formatQuotationNumber, quotationNumberYear, validateQuotationContent } from '../../shared/quotations';
 import { isAssetRef } from '../../shared/documentAssets';
 import { quotationSyncIssue } from '../utils/quotationSummary';
+import { syncQuotationsOnOpen } from '../features/quotations/hubSync';
 import { contentEqual } from '../store/sync/projectDifferences';
 import type { QuotationContent, QuotationLine, QuotationRecord } from '../types/quotation';
 
@@ -701,12 +702,54 @@ try {
   const flightIssue = quotationSyncIssue(inFlight.quotation.id, { changes: api().quotationChanges, deletionQueue: api().quotationDeletionQueue, userId: user.id, signedIn: true });
   assert.equal(flightIssue?.kind, 'pending', 'a superseded rejection is shown as pending, not as rejected');
 
+  // 11b. Opening the catalogue while a pass is running (the startup sync) joins it: one pull, no queued rerun. A plain
+  // call during a pass (an edit) still repeats it once afterwards.
+  begin();
+  await sync();
+  const settle = async () => { for (let i = 0; i < 5; i++) await new Promise((resolve) => setTimeout(resolve, 0)); };
+  const gets = () => calls.filter((c) => c.startsWith('GET')).length;
+  let releaseJoin!: () => void;
+  holdList = new Promise((resolve) => { releaseJoin = resolve; });
+  calls.length = 0;
+  const startup = sync();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  const joined = api().syncQuotationsWithServer({ joinRunning: true });
+  assert.equal(joined, startup, 'joins the pass in progress');
+  holdList = null;
+  releaseJoin();
+  await joined;
+  await settle();
+  assert.equal(gets(), 1, `a single pull: ${JSON.stringify(calls)}`);
+  holdList = new Promise((resolve) => { releaseJoin = resolve; });
+  calls.length = 0;
+  const edited = sync();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  void sync();
+  holdList = null;
+  releaseJoin();
+  await edited;
+  await settle();
+  assert.equal(gets(), 2, `an edit during the pass repeats it: ${JSON.stringify(calls)}`);
+  // The catalogue's opening sync: skipped while the global pass runs (it includes quotations) or without auto sync.
+  calls.length = 0;
+  const opening = (patch: { isSyncing?: boolean; autoSyncEnabled?: boolean }) => syncQuotationsOnOpen({
+    ...api(), isSyncing: patch.isSyncing ?? false, syncSettings: { ...api().syncSettings, autoSyncEnabled: patch.autoSyncEnabled ?? true },
+  });
+  assert.equal(opening({ isSyncing: true }), null, 'the global pass already covers quotations');
+  assert.equal(opening({ autoSyncEnabled: false }), null, 'without automatic sync nothing is sent');
+  assert.equal(gets(), 0);
+  const opened = opening({});
+  assert.ok(opened);
+  await opened;
+  await settle();
+  assert.equal(gets(), 1);
+
   // 12. Project sync runs quotations right after clients; a quotation failure does not block proposals.
   const order: string[] = [];
   store.setState({
     syncFoldersWithServer: async () => { order.push('folders'); return { success: true, message: 'ok' }; },
     syncClientsWithServer: async () => { order.push('clients'); return { success: true, message: 'ok' }; },
-    syncQuotationsWithServer: async () => { order.push('quotations'); return { success: false, message: 'Sin conexión' }; },
+    syncQuotationsWithServer: async (options) => { order.push(options?.joinRunning ? 'quotations' : 'quotations (rerun)'); return { success: false, message: 'Sin conexión' }; },
     syncEquipmentWithServer: async () => ({ success: true, message: 'Synthetic' }),
     syncOrganizationCompanyProfile: async () => ({ success: true }),
     projects: [],

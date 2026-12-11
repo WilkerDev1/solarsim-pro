@@ -138,7 +138,7 @@ const found = new Set<string>();
 for (const file of dockSources) {
   const source = readFileSync(file, 'utf8');
   for (const match of source.matchAll(/\b(?:id|htmlFor|labelId)=["']((?:pd|dock)-[a-z0-9-]+)["']/g)) found.add(match[1]);
-  for (const match of source.matchAll(/\bid=\{`(pd-cost)-\$\{kind\}-\$\{idx\}`\}/g)) for (const kind of ['panel', 'inverter', 'battery']) found.add(`${match[1]}-${kind}-{i}`);
+  for (const match of source.matchAll(/\bid=\{`(pd-cost)-\$\{kind\}-\$\{index\}`\}/g)) for (const kind of ['panel', 'inverter', 'battery']) found.add(`${match[1]}-${kind}-{i}`);
 }
 const anchors = new Map(PROJECT_FIELDS.filter((def) => def.anchor).map((def) => [def.anchor!, def.path]));
 const missing = [...found].filter((anchor) => !anchors.has(anchor) && !(anchor in DOCK_NON_FIELD_ANCHORS));

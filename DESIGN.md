@@ -410,6 +410,8 @@ Esta actualización documental se basa en las fuentes construidas citadas. No at
 
 El dock de parámetros del simulador (`src/components/simulator/sidebar/` y `params/`) usa un sistema plano propio, independiente de los roles `cc-*` del centro empresarial. Los colores son variables CSS `--pd-*` en `src/index.css`: los valores claros van en `:root` y los oscuros en `.dark`. Se registran como `pd-*` en `tailwind.config.js` (`theme.extend.colors`) y se consumen por clase (`bg-pd-panel`, `text-pd-muted`, `border-pd-border`). El modo oscuro vive en los tokens: ningún componente del dock lee `isDark` ni escribe un color suelto de Tailwind (`emerald-*`, `slate-*`, `amber-*`).
 
+El dock solo tiene campos editables; las cifras resultantes (energía útil y autonomía, DC/AC, costo y venta por Wp, total de venta, factura mensual estimada) se ven en el visor. Secciones: «Proyecto y cliente», «Tarifas», «Equipos y precios», «Margen y mano de obra» y «Finanzas». En «Equipos y precios» cada tarjeta de equipo lleva en la fila 1 el selector de modelo (o marca y magnitud en modo Manual), en la fila 2 `[− cantidad +] × [$ precio] c/u` y en la fila 3, en gris a 11 px, «Auto-calcular» (solo el panel principal) a la izquierda y el proveedor asignado o «Genérico ⓘ» con «+ prov.»/«N prov.» a la derecha; la pregunta de la Regla 2 va debajo. Con «Directo $/W» la tarjeta no lleva precio. «Incluir» de las baterías es un `SquareSwitch` en su subencabezado, junto al «+». «Margen y mano de obra» deja fijación de precio, tasa DOP/USD, mano de obra ($/kWp), margen y sus chips.
+
 ### Tokens `pd-*`
 
 | Token | Claro | Oscuro | Uso |
