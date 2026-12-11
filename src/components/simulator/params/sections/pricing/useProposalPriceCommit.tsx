@@ -1,11 +1,11 @@
 import React from 'react';
 import { useSimulationStore } from '../../../../../store/useSimulationStore';
 import { acceptProposalGenericQuestion, commitProposalPrice, priceFeatureActive } from '../../../../../store/slices/equipmentPriceSlice';
-import type { PriceCommitTarget } from './UnitCosts';
+import type { PriceCommitTarget } from './groupPricing';
 import type { PricedKind } from './supplierPricing';
 import { nextRowQuestion, rowQuestionFor, type RowQuestion } from './priceCommit';
 
-/** «¿Usar como precio genérico? Usar · No»: una línea gris bajo el precio, sin caja ni color de aviso. */
+/** «¿Usar como precio genérico? Usar · No»: una línea gris bajo el precio de la tarjeta, sin caja ni color de aviso. */
 const GenericQuestion: React.FC<{ onUse: () => void; onDismiss: () => void }> = ({ onUse, onDismiss }) => {
   const link = 'cursor-pointer border-0 bg-transparent p-0 text-[11px] font-semibold text-pd-strong underline underline-offset-2';
   return (

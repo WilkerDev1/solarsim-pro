@@ -511,7 +511,11 @@ export interface QuotationSlice {
   linkQuotationToClient: (id: string, clientId: string | null) => QuotationActionResult;
   moveQuotationToFolder: (id: string, folderId: string | null) => QuotationActionResult;
   resolveQuotationConflict: (id: string, resolution: 'accept_server' | 'keep_local') => void;
-  syncQuotationsWithServer: () => Promise<{ success: boolean; message: string }>;
+  /**
+   * Una pasada a la vez. Una llamada durante la pasada (una edición) la repite al terminar; con `joinRunning` (apertura del
+   * catálogo, sincronización global) se une a la pasada en curso sin repetirla.
+   */
+  syncQuotationsWithServer: (options?: { joinRunning?: boolean }) => Promise<{ success: boolean; message: string }>;
 }
 
 /**

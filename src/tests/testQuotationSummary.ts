@@ -3,7 +3,7 @@ import { canTransitionQuotation, emptyQuotationContent, type QuotationStatus } f
 import type { QuotationChange, QuotationDeletionCommand, QuotationRecord } from '../types/quotation';
 import {
   QUOTATION_VIEWS, countQuotationsByView, filterQuotations, formatQuotationDate, pendingPublishCount, quotationStatusActions, quotationSyncIssue,
-  quotationTotalDopCents, quotationValidityLabel, summarizeQuotations, viewShowing,
+  quotationTeamMembers, quotationTotalDopCents, quotationValidityLabel, quotationViewOption, revealQuotation, summarizeQuotations, viewShowing,
 } from '../utils/quotationSummary';
 
 const TODAY = '2026-11-26';
@@ -104,6 +104,56 @@ const all = [draft, issued, issuedToday, expired, accepted, rejected, voided];
   assert.deepEqual(filterQuotations(scoped, { ...base, hiddenFolderIds: hidden }).map((q) => q.id).sort(), [draft.id, inVisible.id].sort());
   assert.deepEqual(filterQuotations(scoped, { ...base, hiddenFolderIds: hidden, folderId: 'f-hidden' }).map((q) => q.id), [inHidden.id]);
   assert.deepEqual(countQuotationsByView(scoped, TODAY, { folderId: null, hiddenFolderIds: hidden }).all, 2);
+}
+
+// --- Autor (filtro «Equipo» del dock): `createdBy` sin distinguir mayúsculas ni espacios; se suma a la carpeta ---------
+{
+  const base = { view: 'all' as const, folderId: null, hiddenFolderIds: new Set<string>(), query: '', currency: 'all' as const, today: TODAY };
+  const ana = quotation({ createdBy: 'Ana Pérez', status: 'draft' });
+  const anaIssued = quotation({ createdBy: ' ana pérez ', status: 'issued', validUntil: '2026-12-30', folderId: 'f-vip' });
+  const luis = quotation({ createdBy: 'Luis', status: 'draft', folderId: 'f-vip' });
+  const hiddenAna = quotation({ createdBy: 'Ana Pérez', folderId: 'f-hidden' });
+  const list = [ana, anaIssued, luis, hiddenAna];
+  const hidden = new Set(['f-hidden']);
+  assert.deepEqual(filterQuotations(list, { ...base, author: 'ANA PÉREZ' }).map((q) => q.id).sort(), [ana.id, anaIssued.id, hiddenAna.id].sort());
+  assert.deepEqual(filterQuotations(list, { ...base, author: 'Ana Pérez', hiddenFolderIds: hidden }).map((q) => q.id).sort(), [ana.id, anaIssued.id].sort(), 'respeta las carpetas ocultas');
+  assert.deepEqual(filterQuotations(list, { ...base, author: 'ana pérez', folderId: 'f-vip' }).map((q) => q.id), [anaIssued.id], 'carpeta y autor a la vez');
+  assert.deepEqual(filterQuotations(list, { ...base, author: null }).length, 4, 'sin autor no filtra');
+  assert.deepEqual(filterQuotations(list, { ...base, author: '' }).length, 4, 'autor vacío no filtra');
+  const scope = { folderId: null, hiddenFolderIds: hidden, author: 'Ana Pérez' };
+  assert.deepEqual(countQuotationsByView(list, TODAY, scope), { all: 2, draft: 1, issued: 1, accepted: 0, expired: 0, rejected: 0, void: 0 });
+  assert.deepEqual(summarizeQuotations(list, TODAY, scope).map((k) => k.count), [1, 1, 0, 0], 'indicadores con el autor');
+
+  // Miembros: la cuenta actual primero y después los autores distintos, cada uno con sus cotizaciones de la vista general.
+  assert.deepEqual(quotationTeamMembers(list, { hiddenFolderIds: hidden, currentUserName: 'Marta', fallbackName: 'Consultor Local' }), [
+    { name: 'Marta', count: 0 },
+    { name: 'Ana Pérez', count: 2 },
+    { name: 'Luis', count: 1 },
+  ]);
+  assert.deepEqual(quotationTeamMembers([], { hiddenFolderIds: hidden, currentUserName: null, fallbackName: 'Consultor Local' }), [{ name: 'Consultor Local', count: 0 }], 'sin nadie, el perfil local');
+  assert.deepEqual(quotationTeamMembers([luis], { hiddenFolderIds: new Set(), currentUserName: 'luis', fallbackName: 'X' }), [{ name: 'luis', count: 1 }], 'sin duplicar por mayúsculas');
+
+  // Opciones del selector de estado: «Todos los estados (n)» y cada vista con su recuento.
+  const counts = countQuotationsByView(list, TODAY);
+  assert.deepEqual(QUOTATION_VIEWS.map((v) => quotationViewOption(v.id, counts)), [
+    'Todos los estados (4)', 'Borradores (3)', 'Emitidas (1)', 'Aceptadas (0)', 'Vencidas (0)', 'Rechazadas (0)', 'Anuladas (0)',
+  ]);
+
+  // Mostrar una cotización elegida en el dock lateral: se quita solo lo que la esconde.
+  const filter = { ...base, hiddenFolderIds: hidden, view: 'issued' as const, query: 'zzz', currency: 'USD' as const, author: 'Luis', folderId: 'f-vip' };
+  assert.deepEqual(revealQuotation(anaIssued, { ...filter, query: '', currency: 'all', author: null }), { ...filter, query: '', currency: 'all', author: null }, 'ya visible: nada cambia');
+  const shown = revealQuotation(ana, filter, 'all');
+  assert.equal(shown.view, 'all', 'la vista por estado que la esconde pasa a «all»');
+  assert.equal(shown.query, '');
+  assert.equal(shown.currency, 'all');
+  assert.equal(shown.author, null, 'el autor que la esconde se quita');
+  assert.equal(shown.folderId, null, 'y la carpeta pasa a la suya');
+  assert.equal(filterQuotations([ana], shown).length, 1);
+  const inHidden = revealQuotation(hiddenAna, { ...base, hiddenFolderIds: hidden }, 'all');
+  assert.equal(inHidden.folderId, 'f-hidden', 'una carpeta oculta se abre para mostrarla');
+  const keepsAuthor = revealQuotation(ana, { ...base, view: 'issued', author: 'ana pérez' }, 'draft');
+  assert.equal(keepsAuthor.view, 'draft', 'la copia duplicada va a Borradores');
+  assert.equal(keepsAuthor.author, 'ana pérez', 'un autor que no la esconde se conserva');
 }
 
 // --- Fechas y vigencia ----------------------------------------------------------------------------------------------

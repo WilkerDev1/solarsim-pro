@@ -309,7 +309,7 @@ export const createSyncAuthSlice: SimulationSlice<SyncAuthSlice> = (set, get) =>
       const clients = await get().syncClientsWithServer();
       ensureCurrent();
       // Quotations are independent records too: their errors never block proposals either.
-      const quotations = await get().syncQuotationsWithServer().catch((error: unknown) => ({ success: false, message: networkErrorMessage(error, 'No se pudieron sincronizar las cotizaciones.') }));
+      const quotations = await get().syncQuotationsWithServer({ joinRunning: true }).catch((error: unknown) => ({ success: false, message: networkErrorMessage(error, 'No se pudieron sincronizar las cotizaciones.') }));
       ensureCurrent();
       // Templates and signatures: their state is shown in their own view (quotationLibrarySyncFeedback), never here.
       await get().syncQuotationLibraryWithServer().catch(() => undefined);

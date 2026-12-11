@@ -121,7 +121,7 @@ const priced = (group: { unitPriceUSD?: number; priceSource?: string } | undefin
   !!group && (positive(group.unitPriceUSD) || (group.unitPriceUSD === 0 && group.priceSource === 'manual'));
 /** Rutas del precio directo y del modo manual: el asistente no las cambia (AUTOMATED_PRICING; son del dock). */
 export const DIRECT_PRICING_PATHS: ReadonlySet<string> = new Set(['specs.pricingMode', 'specs.isDetailed', 'specs.pricePerWattUSD', 'specs.pricePerKWpUSD', 'specs.directPriceSurplusTarget']);
-const DIRECT_PRICING_MESSAGE = 'El asistente cotiza siempre en modo Simple (Catálogo IA) con matriz de costos: el precio directo $/W y el modo manual no se cambian desde aquí; hazlo en el dock (Costos).';
+const DIRECT_PRICING_MESSAGE = 'El asistente cotiza siempre en modo Simple (Catálogo IA) con matriz de costos: el precio directo $/W y el modo manual no se cambian desde aquí; hazlo en el dock («Margen y mano de obra» para el precio directo, «Equipos y precios» para el modo manual).';
 
 /** Error del código tarifario si la matriz cargada no lo tiene para esa distribuidora (lista los válidos); sin matriz, nada. */
 export function tariffCodeError(matrix: GlobalTariffMatrix | null | undefined, distributor: unknown, code: unknown): string | null {
