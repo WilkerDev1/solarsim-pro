@@ -7,7 +7,8 @@
  */
 import { createHash } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { ACCOUNTS, API_ORIGIN, syntheticProposals } from './helpers/fixtures';
+import { readFile } from 'node:fs/promises';
+import { ACCOUNTS, API_ORIGIN, STORAGE_KEY, syntheticProposals } from './helpers/fixtures';
 import { installMockBackend } from './helpers/mockBackend';
 import { expectNoHorizontalOverflow, expectSyntheticNetworkOnly, gate, isMobileProject, seedStorage, shot } from './helpers/app';
 import type { ProjectSimulation } from '../src/types';
@@ -56,16 +57,25 @@ for (const theme of ['light', 'dark'] as const) {
     await shot(page, `w2-acceso-login-${device}-${theme}.png`);
 
     await page.getByLabel('Contraseña', { exact: true }).fill(ACCOUNTS.ADMIN.password);
+    if (isMobileProject(testInfo)) {
+      // Zonas táctiles del móvil: 48 px «Entrar», 44 px los campos (DESIGN.md, «Shell web móvil»).
+      expect((await page.getByRole('button', { name: 'Entrar' }).boundingBox())!.height).toBeGreaterThanOrEqual(48);
+      expect((await page.getByLabel('Correo').boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    }
     await page.getByRole('button', { name: 'Entrar' }).click();
     await expect(page.getByRole('heading', { name: 'Preparando SolarSim' })).toBeVisible();
+    // Al cambiar de pantalla el foco va al título; el avance se anuncia con cortesía.
+    await expect(page.getByRole('heading', { name: 'Preparando SolarSim' })).toBeFocused();
+    await expect(gate(page).locator('[aria-live="polite"]')).toHaveCount(1);
     const bar = page.getByRole('progressbar', { name: 'Propuestas descargadas' });
     await expect(bar).toHaveAttribute('aria-valuemax', '68');
     await expect.poll(async () => Number(await bar.getAttribute('aria-valuenow').catch(() => '0'))).toBeGreaterThanOrEqual(30);
-    await expect(gate(page).getByText(/\d+ de 68/)).toBeVisible();
+    await expect(gate(page).locator('[data-step="projects"]').getByText(/\d+ de 68/)).toBeVisible();
     await shot(page, `w2-acceso-pasos-${device}-${theme}.png`);
 
     // Error en su paso, con lo descargado conservado.
     await expect(page.getByRole('heading', { name: 'No se pudo terminar la configuración' })).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByRole('heading', { name: 'No se pudo terminar la configuración' })).toBeFocused();
     const alert = gate(page).getByRole('alert');
     await expect(alert).toContainText('No se pudo descargar: catálogo de equipos');
     await expect(alert).toContainText('El servidor no respondió a tiempo.');
@@ -89,6 +99,37 @@ for (const theme of ['light', 'dark'] as const) {
     await page.reload();
     await expect(page.locator('[data-shell]')).toBeVisible();
     await expect(gate(page)).toHaveCount(0);
+    expectSyntheticNetworkOnly(backend);
+  });
+}
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`propuestas guardadas sin cuenta: exportar copia .json desde la puerta (${theme})`, async ({ page }, testInfo) => {
+    const device = isMobileProject(testInfo) ? 'movil-390' : 'pc-1440';
+    const backend = await installMockBackend(page);
+    const [first, second] = await syntheticProposals();
+    // Instalación anterior sin sesión: dos propuestas en el espacio local, sin organización.
+    const local = [first, second].map((project, index) => ({ ...structuredClone(project), id: `local-sin-cuenta-${index + 1}`, organizationId: undefined, syncServerUrl: undefined, syncStatus: 'local' }));
+    const state = { sidebarTheme: theme, activeView: 'dashboard', workspaceScope: 'local', organizationWorkspaces: {}, projects: local, activeProjectId: local[0].id, clients: [] };
+    await page.addInitScript(([key, value]) => { if (!window.localStorage.getItem(key)) window.localStorage.setItem(key, value); }, [STORAGE_KEY, JSON.stringify({ state, version: 0 })] as const);
+    await page.goto('/');
+
+    await expect(gate(page)).toBeVisible();
+    const notice = gate(page).getByTestId('local-backup');
+    await expect(notice).toContainText('Tienes 2 propuestas guardadas en este equipo sin cuenta');
+    await expectNoHorizontalOverflow(page);
+    await shot(page, `w2-acceso-login-local-${device}-${theme}.png`);
+    const download = page.waitForEvent('download');
+    await notice.getByRole('button', { name: 'Exportar copia (.json)' }).click();
+    const file = await download;
+    expect(file.suggestedFilename()).toMatch(/^SolarSim_Pro_Propuestas_sin_cuenta_\d{4}-\d{2}-\d{2}\.json$/);
+    const payload = JSON.parse(await readFile((await file.path())!, 'utf8')) as { type: string; projects: Array<{ id: string; organizationId?: string }> };
+    expect(payload.type).toBe('projects_backup');
+    expect(payload.projects.map((p) => p.id)).toEqual(['local-sin-cuenta-1', 'local-sin-cuenta-2']);
+    expect(payload.projects.every((p) => !p.organizationId)).toBe(true);
+    // No se borran ni se asignan: siguen en el espacio local.
+    const stored = await page.evaluate((key) => JSON.parse(window.localStorage.getItem(key) ?? '{}'), STORAGE_KEY);
+    expect((stored.state?.projects ?? []).map((p: { id: string }) => p.id)).toEqual(['local-sin-cuenta-1', 'local-sin-cuenta-2']);
     expectSyntheticNetworkOnly(backend);
   });
 }
