@@ -4,6 +4,7 @@ import { annexSessionKey } from '../sync/manualAnnexRegistry';
 import { purgeSessionAnnexCaches } from '../sync/remoteAnnexPurge';
 import { PRODUCTION_API_ORIGIN, pinnedApiOrigin } from '../../platform/runtime';
 import type { SimulationStore } from '../types';
+import { serializeSimulationStore } from './serializeSimulationStore';
 import type { LegacyProjectSpecs } from '../../types';
 import { DEFAULT_EQUIPMENT_CATALOG } from '../../data/defaultEquipmentCatalog';
 import { normalizeStoredTariffMatrix } from '../../utils/tariffExtraction';
@@ -261,8 +262,9 @@ export function hydrateSimulationStore(state: SimulationStore | undefined, optio
     dropActiveWorkspaceArchive(state);
     pinWebApiOrigin(state);
     sweepForeignAnnexCache(state);
-    // Puerta de acceso: datos sin marcador (2.17.1 o anteriores) con usuario recordado cuentan como arranque completo.
-    state.accessBootstrap = migrateAccessBootstrap(state.accessBootstrap, !!state.syncSettings?.currentUser, scopeOfSession(state.syncSettings));
+    // Puerta de acceso: datos sin marcador (2.17.1 o anteriores) con usuario recordado cuentan como arranque completo
+    // (también los espacios de otras organizaciones que dejaron archivados).
+    state.accessBootstrap = migrateAccessBootstrap(state.accessBootstrap, !!state.syncSettings?.currentUser, scopeOfSession(state.syncSettings), Object.keys(state.organizationWorkspaces || {}));
 
     // Validación y auto-renovación silenciosa de sesión en segundo plano al iniciar la app.
     if (typeof window !== 'undefined' && validatesSessionAfterHydrate(state)) {
@@ -287,7 +289,8 @@ type AnnexPurge = (options?: { previousScope?: string; keepSession?: string }) =
 
 /**
  * Servidor fijado (`pinnedApiOrigin`): web con `apiOrigin` (`/runtime-config.json`) y Electron (producción, salvo el
- * override de desarrollo `VITE_SOLARSIM_DESKTOP_API_ORIGIN`). Lo guardado que apunte a otro servidor pasa al fijado y
+ * override de desarrollo `VITE_SOLARSIM_DESKTOP_API_ORIGIN`). El mismo servidor escrito de otra forma (mayúsculas,
+ * `:443`) se normaliza conservando sesión y espacio (`sameApiOrigin`). Lo guardado que apunte a otro servidor pasa al fijado y
  * suelta su sesión (era de otro servidor); el espacio de trabajo de ese servidor se archiva sin perder nada, como al
  * cambiar de servidor en Ajustes, y se purga la caché de anexos de la cuenta anterior (bytes descargados, vínculos y
  * vistas previas de su espacio). Solo una web sin `apiOrigin` (Vite en desarrollo) no cambia nada.
@@ -295,7 +298,15 @@ type AnnexPurge = (options?: { previousScope?: string; keepSession?: string }) =
 export function pinWebApiOrigin(state: SimulationStore, deps: { pinned?: string | null; purge?: AnnexPurge } = {}): void {
   const pinned = deps.pinned !== undefined ? deps.pinned : pinnedApiOrigin();
   if (!pinned || !state.syncSettings) return;
-  if ((state.syncSettings.serverUrl || '').trim().replace(/\/+$/, '') === pinned) {
+  const stored = (state.syncSettings.serverUrl || '').trim().replace(/\/+$/, '');
+  if (stored === pinned) {
+    state.syncSettings.serverUrl = pinned;
+    return;
+  }
+  // El mismo servidor escrito de otra forma (mayúsculas en el host, `:443` explícito): no es otro servidor. Se conserva
+  // la sesión y todo lo que lleva el servidor en su clave pasa al espacio canónico (no se archiva en uno inalcanzable).
+  if (sameApiOrigin(stored, pinned)) {
+    rekeyServerUrl(state, stored, pinned);
     state.syncSettings.serverUrl = pinned;
     return;
   }
@@ -304,6 +315,58 @@ export function pinWebApiOrigin(state: SimulationStore, deps: { pinned?: string 
   Object.assign(state, changeWorkspace(state, syncSettings), { syncSettings });
   // Otro servidor y sin sesión: nada de lo descargado por la cuenta anterior se queda en este equipo.
   void (deps.purge ?? purgeSessionAnnexCaches)({ previousScope });
+}
+
+/** Origen + ruta normalizados (`new URL`: host en minúsculas, sin puerto predeterminado); `null` si no es una URL. */
+function normalizedApiUrl(value: string): string | null {
+  try {
+    const url = new URL(value.trim());
+    if (url.username || url.password || url.search || url.hash) return null;
+    return `${url.origin}${url.pathname}`.replace(/\/+$/, '');
+  } catch {
+    return null;
+  }
+}
+
+/** `true` si `stored` es el mismo servidor que `pinned` escrito de otra forma equivalente. */
+export function sameApiOrigin(stored: string, pinned: string): boolean {
+  const a = normalizedApiUrl(stored);
+  return a !== null && a === normalizedApiUrl(pinned);
+}
+
+/**
+ * Pasa al servidor canónico todo lo guardado que lleva el servidor anterior: valores iguales a él (`syncServerUrl` de
+ * propuestas y equipos) y claves de espacio `servidor|organización` (espacio activo, archivos, marcador de la puerta,
+ * cursores, colas). Recorre solo lo que se guarda en disco y copia lo que cambia. Muta el estado que se hidrata.
+ */
+function rekeyServerUrl(state: SimulationStore, from: string, to: string): void {
+  const prefix = `${from}|`;
+  const rewriteText = (text: string) => (text === from ? to : text.startsWith(prefix) ? `${to}|${text.slice(prefix.length)}` : text);
+  const rewrite = (value: unknown): unknown => {
+    if (typeof value === 'string') return rewriteText(value);
+    if (Array.isArray(value)) {
+      let changed = false;
+      const next = value.map((item) => { const out = rewrite(item); if (out !== item) changed = true; return out; });
+      return changed ? next : value;
+    }
+    if (value && typeof value === 'object') {
+      let changed = false;
+      const next: Record<string, unknown> = {};
+      for (const [key, item] of Object.entries(value)) {
+        const nextKey = rewriteText(key);
+        const out = rewrite(item);
+        if (nextKey !== key || out !== item) changed = true;
+        next[nextKey] = out;
+      }
+      return changed ? next : value;
+    }
+    return value;
+  };
+  const target = state as unknown as Record<string, unknown>;
+  for (const key of Object.keys(serializeSimulationStore(state))) {
+    if (key === 'syncSettings') continue;
+    target[key] = rewrite(target[key]);
+  }
 }
 
 /**

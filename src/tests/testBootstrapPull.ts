@@ -143,9 +143,10 @@ function harness(overrides: Partial<BootstrapDeps> = {}, fail: Partial<Record<Cr
   await assert.rejects(fetchWithIdleTimeout(async () => new Response('x'), 'Prueba', { signal: controller.signal }), new RegExp(REQUEST_CANCELLED_TEXT));
 }
 {
-  // Marcador por espacio: uno de otra organización o servidor no vale para el activo.
   const other = { scope: 'srv|org-a', status: 'done' as const, completedAt: 'hoy', completedSteps: [...CRITICAL_BOOTSTRAP_STEPS] };
-  assert.deepEqual(migrateAccessBootstrap(other, true, 'srv|org-b'), { scope: 'srv|org-b', status: 'pending', completedAt: null, completedSteps: [] }, 'la hidratación no conserva uno discordante');
+  // Marcador por espacio: uno de otra organización o servidor no vale para el activo (pendiente), pero su espacio queda
+  // recordado como configurado.
+  assert.deepEqual(migrateAccessBootstrap(other, true, 'srv|org-b'), { scope: 'srv|org-b', status: 'pending', completedAt: null, completedSteps: [], doneScopes: ['srv|org-a'] }, 'la hidratación no conserva uno discordante');
   assert.deepEqual(migrateAccessBootstrap(other, false, 'local'), other, 'sin usuario se conserva para volver a ese espacio');
   assert.equal(shouldShowAccessGate({ serverUrl: 'srv', currentUser: { organizationId: 'org-b' } as never }, other, { qaFixture: false }), true, 'marcador de otra organización');
 }
@@ -174,7 +175,8 @@ function harness(overrides: Partial<BootstrapDeps> = {}, fail: Partial<Record<Cr
   assert.deepEqual(migrateAccessBootstrap({ scope: 's', status: 'pending', completedAt: null, completedSteps: ['policy', 'account', 'otro'] }, true, 's'), { scope: 's', status: 'pending', completedAt: null, completedSteps: ['account', 'policy'] });
   const done = { scope: 's', status: 'done' as const, completedAt: 'hoy', completedSteps: [...CRITICAL_BOOTSTRAP_STEPS] };
   assert.equal(bootstrapForSignIn(done, 's'), done);
-  assert.deepEqual(bootstrapForSignIn(done, 'otro'), { scope: 'otro', status: 'pending', completedAt: null, completedSteps: [] });
+  assert.deepEqual(bootstrapForSignIn(done, 'otro'), { scope: 'otro', status: 'pending', completedAt: null, completedSteps: [], doneScopes: ['s'] });
+  assert.equal(bootstrapForSignIn(bootstrapForSignIn(done, 'otro'), 's').status, 'done', 'volver al espacio configurado no repite la descarga');
 }
 
 // ── 2. Store con transporte sintético ────────────────────────────────────────────────────────────────────────────────
@@ -482,7 +484,7 @@ try {
   seen.length = 0;
   assert.equal((await store.getState().switchOrganization('org-cambio')).success, true);
   state = store.getState();
-  assert.deepEqual(state.accessBootstrap, { scope: scopeOf('org-cambio'), status: 'pending', completedAt: null, completedSteps: [] });
+  assert.deepEqual(state.accessBootstrap, { scope: scopeOf('org-cambio'), status: 'pending', completedAt: null, completedSteps: [], doneScopes: [scopeOf('org-bootstrap')] });
   assert.equal(shouldShowAccessGate(state.syncSettings, state.accessBootstrap, { qaFixture: false }), true);
   assert.deepEqual(criticalSeen(), [], 'sin descargas sueltas: las hace la puerta');
   assert.deepEqual(await store.getState().runAccessBootstrap(), { status: 'done' });

@@ -3,7 +3,8 @@
  *
  * Cinco instalaciones reales: (a) con sesión válida, (b) sin sesión y con propuestas en el espacio local,
  * (c) sesión expirada (`currentUser` sin token), (d) con archivos de otra organización en `organizationWorkspaces`,
- * (e) con una URL de servidor propia (Electron la fija en producción y archiva su espacio). Se escriben en el almacenamiento tal como los dejó la 2.17.1 (sin `accessBootstrap`)
+ * (e) con una URL de servidor propia (Electron la fija en producción y archiva su espacio). (a) se repite en Electron, también
+ * con la URL de producción escrita de forma equivalente (mayúsculas, `:443`, barra final). Se escriben en el almacenamiento tal como los dejó la 2.17.1 (sin `accessBootstrap`)
  * y se hidratan con el `persist` real del store. Fija el espacio activo, lo archivado, la sesión y qué ve el usuario:
  * quien ya tenía sesión no vuelve a la puerta ni inicia sesión otra vez; quien no la tenía ve la puerta y sus propuestas
  * locales siguen en su espacio.
@@ -14,6 +15,7 @@ import { BENCHMARK_PROJECT } from '../engine/referenceCase';
 import { featureScope } from '../../shared/applicationFeatures';
 import { sessionStatus } from '../features/session/cloudAccess';
 import { shouldShowAccessGate } from '../features/session/accessGate';
+import { bootstrapForSignIn } from '../features/session/accessBootstrap';
 import { pinnedApiOrigin } from '../platform/runtime';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -54,6 +56,17 @@ async function hydrateFrom(state: Record<string, unknown>) {
   return useSimulationStore.getState();
 }
 const gateFor = (state: ReturnType<typeof useSimulationStore.getState>) => shouldShowAccessGate(state.syncSettings, state.accessBootstrap, { qaFixture: false });
+/** Hidrata como Electron empaquetado (puente del preload presente): el servidor queda fijado en producción. */
+async function hydrateInElectron(state: Record<string, unknown>) {
+  const g = globalThis as { window?: unknown };
+  g.window = { location: { origin: 'file://', pathname: '/index.html' }, electronAPI: { checkForUpdates: async () => ({ success: true }) } };
+  try {
+    assert.equal(pinnedApiOrigin(), PRODUCTION, 'Electron empaquetado: producción');
+    return await hydrateFrom(state);
+  } finally {
+    delete g.window;
+  }
+}
 
 try {
   // (a) Sesión válida en la organización: el espacio activo es el de la organización y no hay puerta.
@@ -78,6 +91,38 @@ try {
     assert.equal(state.accessBootstrap?.status, 'done', 'con sesión en la 2.17.1 el arranque cuenta como completo');
     assert.equal(state.accessBootstrap?.scope, scope);
     assert.equal(gateFor(state), false, 'quien ya tenía sesión no ve la puerta');
+  }
+
+  // (a') Lo mismo en Electron (servidor fijado en producción), también con la URL de producción escrita de otra forma
+  // equivalente (mayúsculas, puerto 443 explícito, barra final, espacios): conserva token, espacio y propuestas, sin puerta,
+  // y todo queda con el espacio canónico de producción.
+  for (const stored of [PRODUCTION, `${PRODUCTION}/`, ` ${PRODUCTION} `, 'https://SolarSim.electsun.net', 'https://solarsim.electsun.net:443', 'HTTPS://SOLARSIM.ELECTSUN.NET:443/']) {
+    const storedScope = featureScope(stored, ORG);
+    const scope = featureScope(PRODUCTION, ORG);
+    const otherStoredScope = featureScope(stored, OTHER_ORG);
+    const state = await hydrateInElectron({
+      syncSettings: sync({ serverUrl: stored, authToken: 'token-sintetico-a', currentUser: user(), lastSyncTimestamp: stamp }),
+      workspaceScope: storedScope,
+      organizationWorkspaces: { [otherStoredScope]: { projects: [project('a-otra', OTHER_ORG, stored.trim().replace(/\/+$/, ''))], activeProjectId: 'a-otra', folders: [] } },
+      projects: [project('a-org-1', ORG, stored.trim().replace(/\/+$/, '')), { ...project('a-org-2', ORG, stored.trim().replace(/\/+$/, '')), syncStatus: 'pending' }],
+      activeProjectId: 'a-org-2',
+      projectSyncCursor: { scope: storedScope, serverTimestamp: stamp },
+      projectDeletionQueue: [{ scope: storedScope, id: 'a-borrada', baseVersion: 2 }],
+    });
+    const label = JSON.stringify(stored);
+    assert.equal(state.syncSettings.serverUrl, PRODUCTION, label);
+    assert.equal(state.syncSettings.authToken, 'token-sintetico-a', `${label}: conserva el token`);
+    assert.equal(state.syncSettings.currentUser?.id, 'u-qa', label);
+    assert.equal(state.workspaceScope, scope, `${label}: espacio canónico`);
+    assert.deepEqual(state.projects.map((p) => p.id), ['a-org-1', 'a-org-2'], `${label}: propuestas en el espacio activo`);
+    assert.equal(state.projects.find((p) => p.id === 'a-org-2')?.syncStatus, 'pending', `${label}: el cambio pendiente se conserva`);
+    assert.ok(state.projects.every((p) => p.syncServerUrl === PRODUCTION), `${label}: propuestas del servidor canónico`);
+    assert.deepEqual(state.projectSyncCursor, { scope, serverTimestamp: stamp }, label);
+    assert.deepEqual(state.projectDeletionQueue.map((item) => item.scope), [scope], label);
+    assert.deepEqual(Object.keys(state.organizationWorkspaces), [featureScope(PRODUCTION, OTHER_ORG)], `${label}: el archivo de la otra organización con su espacio canónico`);
+    assert.equal(state.accessBootstrap?.status, 'done', label);
+    assert.equal(state.accessBootstrap?.scope, scope, label);
+    assert.equal(gateFor(state), false, `${label}: sin puerta`);
   }
 
   // (b) Sin sesión y con propuestas locales: siguen en el espacio local (nada se pierde ni se asigna) y se ve la puerta.
@@ -164,6 +209,8 @@ try {
     assert.deepEqual(state.organizationWorkspaces.local?.projects.map((p) => p.id), ['d-local']);
     assert.equal(state.accessBootstrap?.status, 'done');
     assert.equal(gateFor(state), false);
+    // La otra organización ya tenía sus datos en el equipo: volver a ella no repite la primera configuración.
+    assert.equal(bootstrapForSignIn(state.accessBootstrap, otherScope).status, 'done', 'el espacio archivado cuenta como configurado');
   }
 
   // (e) Servidor propio: Electron fija producción. La URL antigua no bloquea la puerta: su espacio se archiva sin perder

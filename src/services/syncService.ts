@@ -621,22 +621,25 @@ export class SyncService {
   /**
    * Replaces every `asset:sha256:` reference in a response with its content, downloading each image this session
    * has not seen yet. Nothing with a reference reaches the store: an image that cannot be read fails the request.
+   * With `signal` (first-run bootstrap) a cancelled session stops before each image and aborts the one in flight.
    */
-  private static async expandDocumentAssets<T>(serverUrl: string, token: string, value: T): Promise<T> {
+  private static async expandDocumentAssets<T>(serverUrl: string, token: string, value: T, signal?: AbortSignal): Promise<T> {
     const hashes = [...collectAssetRefs(value)];
     if (!hashes.length) return value;
     const known = this.knownDocumentAssets(serverUrl);
     for (const hash of hashes) {
+      if (signal?.aborted) throw new Error(REQUEST_CANCELLED_TEXT);
       known.add(hash);
       if (documentAssetContents.has(hash)) continue;
       let content: unknown;
       try {
-        const res = await this.sendWithIdleTimeout(serverUrl, token, 'GET', `/api/document-assets/${hash}`, undefined, 'La descarga de una imagen');
+        const res = await this.sendWithIdleTimeout(serverUrl, token, 'GET', `/api/document-assets/${hash}`, undefined, 'La descarga de una imagen', {}, { signal });
         const { data, error } = await this.readSuccess(res, 'Error al descargar una imagen');
         if (error) throw new Error(error);
         content = data.content;
       } catch (err: any) {
         known.delete(hash);
+        if (signal?.aborted) throw new Error(REQUEST_CANCELLED_TEXT);
         throw new Error(`No se pudo descargar un logo o imagen de la propuesta: ${networkErrorMessage(err, 'error de conexión')}`);
       }
       const actual = typeof content === 'string' ? await sha256Hex(content) : undefined;
@@ -699,10 +702,10 @@ export class SyncService {
         options.onProgress(0, data.projects.length);
         for (const project of data.projects as ProjectSimulation[]) {
           if (options.signal?.aborted) throw new Error(REQUEST_CANCELLED_TEXT);
-          projects.push(await this.expandDocumentAssets(serverUrl, token, project));
+          projects.push(await this.expandDocumentAssets(serverUrl, token, project, options.signal));
           options.onProgress(projects.length, data.projects.length);
         }
-      } else projects = await this.expandDocumentAssets(serverUrl, token, data.projects);
+      } else projects = await this.expandDocumentAssets(serverUrl, token, data.projects, options.signal);
       return {
         success: true,
         projects: projects.map(withGroupsOnly),

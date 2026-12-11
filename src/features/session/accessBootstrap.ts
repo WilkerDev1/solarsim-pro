@@ -28,7 +28,8 @@ export const BOOTSTRAP_STEP_LABELS: Record<CriticalBootstrapStep | DeferredBoots
 
 /**
  * Marcador persistido en `solarsim-pro-storage`. `scope` es el espacio (servidor|organización) al que pertenece: solo
- * cuenta para la puerta si coincide con el espacio activo (`isBootstrapDoneFor`).
+ * cuenta para la puerta si coincide con el espacio activo (`isBootstrapDoneFor`). `doneScopes` recuerda los demás
+ * espacios ya configurados en este equipo: volver a uno (otra organización, otra cuenta) no repite la descarga.
  */
 export interface AccessBootstrap {
   scope: string;
@@ -36,6 +37,8 @@ export interface AccessBootstrap {
   completedAt: string | null;
   /** Pasos críticos ya descargados y guardados con este marcador (se reanuda desde el primero que falte). */
   completedSteps: CriticalBootstrapStep[];
+  /** Otros espacios cuya primera configuración ya terminó (sus datos siguen en el equipo, archivados). */
+  doneScopes?: string[];
 }
 
 /** El arranque vale solo para su espacio: completo y con el mismo `scope` que el espacio activo. */
@@ -192,32 +195,47 @@ export async function runDeferredBootstrap(deps: DeferredDeps): Promise<Record<D
   return outcome;
 }
 
-/**
- * Marcador al hidratar. Sin el campo (datos de la 2.17.1 o anteriores) y con usuario recordado: arranque completo para
- * SU espacio. Un marcador de otro espacio (otra organización o servidor) con usuario recordado no vale para este: se
- * reinicia como pendiente del espacio activo. Sin usuario se conserva tal cual (al volver a entrar en ese espacio no se
- * repite la descarga).
- */
-export function migrateAccessBootstrap(stored: unknown, hasUser: boolean, scope: string): AccessBootstrap | null {
-  if (stored && typeof stored === 'object') {
-    const value = stored as Partial<AccessBootstrap>;
-    if ((value.status === 'pending' || value.status === 'done') && typeof value.scope === 'string') {
-      if (hasUser && value.scope !== scope) return bootstrapForSignIn(null, scope);
-      const completedSteps = Array.isArray(value.completedSteps)
-        ? CRITICAL_BOOTSTRAP_STEPS.filter((step) => value.completedSteps!.includes(step))
-        : [];
-      return { scope: value.scope, status: value.status, completedAt: typeof value.completedAt === 'string' ? value.completedAt : null, completedSteps };
-    }
-  }
-  // Quien ya tenía sesión en la 2.17.1 no ve la puerta ni vuelve a iniciar sesión.
-  return hasUser ? { scope, status: 'done', completedAt: null, completedSteps: [...CRITICAL_BOOTSTRAP_STEPS] } : null;
+/** Espacios configurados en este equipo: los recordados más el del marcador si está completo. */
+export function configuredScopes(bootstrap: AccessBootstrap | null | undefined): string[] {
+  const scopes = new Set(bootstrap?.doneScopes ?? []);
+  if (bootstrap?.status === 'done') scopes.add(bootstrap.scope);
+  return [...scopes];
 }
 
 /**
- * Marcador al iniciar sesión o al cambiar de espacio (organización o servidor): el mismo espacio ya configurado no repite
- * la descarga; uno a medias se reanuda; otro espacio empieza pendiente.
+ * Marcador al hidratar. Sin el campo (datos de la 2.17.1 o anteriores) y con usuario recordado: arranque completo para
+ * SU espacio y para los espacios de otras organizaciones que la 2.17.1 dejó archivados (`archivedScopes`: sus datos ya
+ * están en el equipo). Un marcador de otro espacio con usuario recordado no vale para este: se reinicia como pendiente
+ * del espacio activo, recordando el suyo si estaba completo. Sin usuario se conserva tal cual (al volver a entrar en ese
+ * espacio no se repite la descarga).
+ */
+export function migrateAccessBootstrap(stored: unknown, hasUser: boolean, scope: string, archivedScopes: readonly string[] = []): AccessBootstrap | null {
+  if (stored && typeof stored === 'object') {
+    const value = stored as Partial<AccessBootstrap>;
+    if ((value.status === 'pending' || value.status === 'done') && typeof value.scope === 'string') {
+      const completedSteps = Array.isArray(value.completedSteps)
+        ? CRITICAL_BOOTSTRAP_STEPS.filter((step) => value.completedSteps!.includes(step))
+        : [];
+      const doneScopes = Array.isArray(value.doneScopes) ? [...new Set(value.doneScopes.filter((item): item is string => typeof item === 'string' && item !== 'local'))] : [];
+      const marker: AccessBootstrap = { scope: value.scope, status: value.status, completedAt: typeof value.completedAt === 'string' ? value.completedAt : null, completedSteps, ...(doneScopes.length ? { doneScopes } : {}) };
+      return hasUser && value.scope !== scope ? bootstrapForSignIn(marker, scope) : marker;
+    }
+  }
+  // Quien ya tenía sesión en la 2.17.1 no ve la puerta ni vuelve a iniciar sesión.
+  if (!hasUser) return null;
+  const doneScopes = [...new Set(archivedScopes.filter((item) => item !== 'local' && item !== scope))];
+  return { scope, status: 'done', completedAt: null, completedSteps: [...CRITICAL_BOOTSTRAP_STEPS], ...(doneScopes.length ? { doneScopes } : {}) };
+}
+
+/**
+ * Marcador al iniciar sesión o al cambiar de espacio (organización o servidor): el mismo espacio conserva su marcador (uno
+ * a medias se reanuda); un espacio ya configurado en este equipo vuelve completo, sin repetir la descarga; otro espacio
+ * empieza pendiente. Los espacios configurados viajan siempre con el marcador.
  */
 export function bootstrapForSignIn(previous: AccessBootstrap | null, scope: string): AccessBootstrap {
   if (previous?.scope === scope) return previous;
-  return { scope, status: 'pending', completedAt: null, completedSteps: [] };
+  const doneScopes = configuredScopes(previous);
+  const remembered = doneScopes.length ? { doneScopes } : {};
+  if (doneScopes.includes(scope)) return { scope, status: 'done', completedAt: null, completedSteps: [...CRITICAL_BOOTSTRAP_STEPS], ...remembered };
+  return { scope, status: 'pending', completedAt: null, completedSteps: [], ...remembered };
 }

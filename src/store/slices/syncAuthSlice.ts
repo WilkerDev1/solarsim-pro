@@ -54,6 +54,8 @@ export const createSyncAuthSlice: SimulationSlice<SyncAuthSlice> = (set, get) =>
   let sessionEpoch = 0;
   let authenticationAttempt: number | null = null;
   let bootstrapInFlight: { epoch: number; promise: Promise<BootstrapOutcome>; controller: AbortController } | null = null;
+  /** Arranques lanzados: uno que termina `stale` solo suelta la vista si no empezó otro después. */
+  let bootstrapRunSeq = 0;
   const bumpSessionEpoch = () => {
     sessionEpoch = Math.max(sessionEpoch, get()?.sessionGeneration || 0) + 1;
     // Otra sesión (cerrar sesión, «Cancelar y cerrar sesión», otra cuenta, organización o servidor): la primera
@@ -550,6 +552,7 @@ export const createSyncAuthSlice: SimulationSlice<SyncAuthSlice> = (set, get) =>
     };
     set({ accessBootstrapRun: initialBootstrapRun(scope, marker.completedSteps) });
     const epoch = sessionEpoch;
+    const runSeq = ++bootstrapRunSeq;
     const promise = runBootstrapSteps({
       steps,
       completed: marker.completedSteps,
@@ -574,6 +577,12 @@ export const createSyncAuthSlice: SimulationSlice<SyncAuthSlice> = (set, get) =>
       onEvent: updateRun,
     }).then((outcome) => {
       stopWatchingLock();
+      // La sesión cambió sin otra acción que limpie la vista (p. ej. el `/me` del paso «Cuenta» trajo la cuenta en otra
+      // organización): la vista de este espacio se suelta para que la puerta relance para el espacio nuevo.
+      if (outcome.status === 'stale' && runSeq === bootstrapRunSeq) {
+        if (bootstrapInFlight?.promise === promise) bootstrapInFlight = null;
+        if (get().accessBootstrapRun?.scope === scope) set({ accessBootstrapRun: null });
+      }
       if (outcome.status === 'done' && session.isCurrent()) {
         set({ accessBootstrapRun: null });
         // Diferidos: solo lo que el latido de App (que se monta al desbloquear y sincroniza propuestas, clientes,
