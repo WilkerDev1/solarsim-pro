@@ -84,8 +84,9 @@ const broken = {
   }
   assert.equal((closed.match(/aria-expanded="false"/g) ?? []).length, 5);
   assert.doesNotMatch(closed, /aria-expanded="true"/);
-  for (const t of ['Proyecto y cliente', 'Tarifas', 'Equipamiento', 'Costos y margen', 'Finanzas']) assert.ok(closed.includes(t), t);
-  assert.ok(closed.indexOf('Proyecto y cliente') < closed.indexOf('Tarifas') && closed.indexOf('Costos y margen') < closed.indexOf('Finanzas'), 'orden actual');
+  for (const t of ['Proyecto y cliente', 'Tarifas', 'Equipos y precios', 'Margen y mano de obra', 'Finanzas']) assert.ok(closed.includes(t), t);
+  assert.ok(closed.indexOf('Proyecto y cliente') < closed.indexOf('Tarifas') && closed.indexOf('Tarifas') < closed.indexOf('Equipos y precios')
+    && closed.indexOf('Equipos y precios') < closed.indexOf('Margen y mano de obra') && closed.indexOf('Margen y mano de obra') < closed.indexOf('Finanzas'), 'orden actual');
   assert.match(closed, /2 ítems personalizados, 1 descuento/, 'badge de Finanzas');
   assert.match(closed, /Expandir todo/);
   const opened = panel({ ...allSections(false), rates: true });

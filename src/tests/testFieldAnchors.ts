@@ -10,7 +10,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { PROJECT_FIELDS, concretePath, findProjectField } from '../domain/projectFields';
 import { ANCHOR_EXEMPTIONS, DOCK_SECTION_KEYS, anchorForPath, sectionAnchorId } from '../domain/fieldAnchors';
 import { ParamRow, ParamSection, StackedField, ItemCard } from '../components/simulator/params/ui';
-import { UnitCostRow } from '../components/simulator/params/sections/pricing/UnitCostRow';
+import { UnitPriceField } from '../components/simulator/params/sections/pricing/UnitPriceField';
 import { DOCK_SECTION_KEYS as DOCK_KEYS_OF_DOCK } from '../components/simulator/params/logic/dockSections';
 
 // ── 1. Cada ruta de control tiene ancla o una exención con motivo ──────────────────────────────────────────────────
@@ -39,7 +39,13 @@ assert.equal(at('rates.fixedChargeTierBasis').precision, 'control');
 assert.equal(at('specs.panels[0].unitPriceUSD').target, 'pd-cost-panel-0');
 assert.equal(at('specs.inverters[1].unitPriceUSD').target, 'pd-cost-inverter-1');
 assert.equal(at('specs.batteries[2].unitPriceUSD').target, 'pd-cost-battery-2');
-assert.deepEqual(at('specs.batteries[2].unitPriceUSD').place, { surface: 'dock', section: 'costs' });
+// F1 (Dock A): el precio de cada grupo vive en su tarjeta, en «Equipos y precios»: el resaltado señala esa sección.
+assert.deepEqual(at('specs.batteries[2].unitPriceUSD').place, { surface: 'dock', section: 'equipment' });
+assert.deepEqual(at('specs.panels[0].unitPriceUSD').place, { surface: 'dock', section: 'equipment' });
+assert.deepEqual(at('specs.autoSupplierPricing').place, { surface: 'dock', section: 'equipment' }, '«Mejor proveedor» está en «Equipos y precios»');
+assert.deepEqual(at('specs.installationUnitPriceUSD').place, { surface: 'dock', section: 'costs' }, 'la mano de obra sigue en «Margen y mano de obra»');
+assert.equal(at('specs.installationUnitPriceUSD').target, 'pd-cost-installation');
+assert.deepEqual([at('specs.hasBattery').target, at('specs.hasBattery').place], ['dock-battery-label', { surface: 'dock', section: 'equipment' }]);
 // Filas de las listas de equipos: la fila del grupo (no hay id por campo).
 assert.deepEqual([at('specs.panels[1].count').target, at('specs.panels[1].count').precision], ['dock-equipment-panel-1', 'row']);
 assert.equal(at('specs.inverters[0].powerKW').target, 'dock-equipment-inverter-0');
@@ -85,8 +91,9 @@ function walk(dir: string, out: string[] = []): string[] {
 const sources = [...walk(path.join(root, 'src/components/simulator/sidebar')), ...walk(path.join(root, 'src/components/simulator/params'))].map((file) => readFileSync(file, 'utf8')).join('\n');
 const present = new Set<string>();
 for (const match of sources.matchAll(/\b(?:htmlFor|labelId)=["']((?:pd|dock)-[a-z0-9-]+)["']/g)) present.add(match[1]);
-// `id=` a secas NO basta (un `<input id>` suelto no genera `data-dock-anchor`): solo el de UnitCostRow, que lo expone él mismo.
-for (const match of sources.matchAll(/<UnitCostRow[^>]*?\bid=["']((?:pd|dock)-[a-z0-9-]+)["']/g)) present.add(match[1]);
+// `id=` a secas NO basta (un `<input id>` suelto no genera `data-dock-anchor`): solo el precio de la tarjeta (UnitPriceField),
+// que lo expone él mismo con la plantilla `pd-cost-${kind}-${index}`.
+assert.ok(/<UnitPriceField\s+id=\{`pd-cost-\$\{kind\}-\$\{index\}`\}/.test(sources), 'EquipmentGroupList: el precio de cada grupo lleva su ancla');
 for (const kind of ['panel', 'inverter', 'battery']) present.add(`pd-cost-${kind}-0`);
 const ROW_PREFIXES = ['dock-equipment-panel-', 'dock-equipment-inverter-', 'dock-equipment-battery-', 'dock-financials-item-', 'dock-financials-discount-'];
 for (const def of PROJECT_FIELDS) {
@@ -109,7 +116,7 @@ assert.match(html(React.createElement(ParamRow, { label: 'Cobertura', htmlFor: '
 assert.match(html(React.createElement(ParamRow, { label: 'Modo', labelId: 'dock-equipment-mode' })), /data-dock-anchor="dock-equipment-mode"/, 'ParamRow de grupo de botones: el id de la etiqueta');
 assert.doesNotMatch(html(React.createElement(ParamRow, { label: 'Sin id' })), /data-dock-anchor/, 'una fila sin id no inventa ancla');
 assert.match(html(React.createElement(StackedField, { label: 'Nombre', htmlFor: 'pd-cli-name' })), /data-dock-anchor="pd-cli-name"/, 'StackedField');
-assert.match(html(React.createElement(UnitCostRow, { id: 'pd-cost-panel-0', label: 'Panel', value: 100, onChange: () => undefined })), /data-dock-anchor="pd-cost-panel-0"/, 'UnitCostRow');
+assert.match(html(React.createElement(UnitPriceField, { id: 'pd-cost-panel-0', ariaLabel: 'Precio por panel en dólares', value: 100, onChange: () => undefined })), /data-dock-anchor="pd-cost-panel-0"/, 'UnitPriceField');
 assert.match(html(React.createElement(ItemCard, { anchor: 'dock-equipment-panel-1' })), /data-dock-anchor="dock-equipment-panel-1"/, 'ItemCard con ancla de fila');
 assert.doesNotMatch(html(React.createElement(ItemCard, {})), /data-dock-anchor/, 'ItemCard sin ancla');
 assert.match(html(React.createElement(ParamSection, { id: 'dock-rates', title: 'Tarifas', icon: null, open: false, onToggle: () => undefined })), /<section[^>]*data-dock-anchor="dock-rates"/, 'ParamSection: la sección es su ancla');
