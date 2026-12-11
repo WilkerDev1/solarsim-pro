@@ -1,50 +1,50 @@
 {
-  "version": "2.17.0",
-  "name": "SolarSim Pro v2.17.0",
-  "releaseDate": "2026-12-07T19:11:14.036Z",
-  "notes": "El asistente y los escáneres pueden funcionar con Claude, además de Gemini.",
+  "version": "2.17.1",
+  "name": "SolarSim Pro v2.17.1",
+  "releaseDate": "2026-12-09T01:54:21.605Z",
+  "notes": "El asistente aprovecha mejor lo que le envías y entiende montos en pesos, y las propuestas salen con el nombre comercial de tu empresa.",
   "downloads": {
     "windows": {
       "installer": {
-        "fileName": "SolarSim-Pro-Setup-2.17.0.exe",
-        "url": "https://github.com/WilkerDev1/solarsim-pro/releases/download/v2.17.0/SolarSim-Pro-Setup-2.17.0.exe",
-        "sha256": "ec793fc84ae22729852abfc5c2ffd1cdbc68cc53855c4fa18dedb4331b8c43f6",
-        "sha512": "W0Ig9w73nc5x26wDGq7qwvqTvMfSCcEGHvosgPD7Umc+4EUAZcnQYcPgC1h94PaDFtJPvxd8x+H6maITTt9wGQ==",
-        "size": 156965977
+        "fileName": "SolarSim-Pro-Setup-2.17.1.exe",
+        "url": "https://github.com/WilkerDev1/solarsim-pro/releases/download/v2.17.1/SolarSim-Pro-Setup-2.17.1.exe",
+        "sha256": "32b927242a7a8b8c011f794a26241bceb9232dc1a69e80cc80953f743c7cd596",
+        "sha512": "ROpYLPhw1PBMwWwAsyN7/il5WanpQJRVeOWPIkW0ezd1yc7yGk3epHhC+pkRaI3wmXc9uOniv0WSZfFBYVz7pg==",
+        "size": 156976363
       },
       "portable": {
-        "fileName": "SolarSim-Pro-2.17.0.exe",
-        "url": "https://github.com/WilkerDev1/solarsim-pro/releases/download/v2.17.0/SolarSim-Pro-2.17.0.exe",
-        "sha256": "758131f34f3e5070608367e09ee67200d8e9324af566a131aac754cc28e8e7f4",
-        "size": 135201824
+        "fileName": "SolarSim-Pro-2.17.1.exe",
+        "url": "https://github.com/WilkerDev1/solarsim-pro/releases/download/v2.17.1/SolarSim-Pro-2.17.1.exe",
+        "sha256": "0815f058c77fdff35f603d00374d8cd428e2b912688219a896e24e8f50a3a41b",
+        "size": 135213668
       }
     },
     "linux": {
       "appimage": {
-        "fileName": "SolarSim-Pro-2.17.0.AppImage",
-        "url": "https://github.com/WilkerDev1/solarsim-pro/releases/download/v2.17.0/SolarSim-Pro-2.17.0.AppImage",
-        "sha256": "7442679e1954fb8a4ba019714d133970ce77d71c630313e65b682d6a2172bd32",
-        "sha512": "U6DPiW8I5MNfLQ+5ie69bsn2oc6GjSlS4HSJr0EpV7CPUfABhoC238/GGg0ksCGukCjhKzFzOFW6xOHudxULyw==",
-        "size": 179187934
+        "fileName": "SolarSim-Pro-2.17.1.AppImage",
+        "url": "https://github.com/WilkerDev1/solarsim-pro/releases/download/v2.17.1/SolarSim-Pro-2.17.1.AppImage",
+        "sha256": "8b464ad57037ae5846ff59324f7c5fddb0019cdeb61dd143988c92205a415812",
+        "sha512": "U/0y1zcBwJHncm7nbQbHyLoczHhVEyvxZ00ALi73fePfNIdi7iZdczm5ug1zOz3REl3l6XvK+M8wglZHUwNEOA==",
+        "size": 179204040
       },
       "deb": {
-        "fileName": "SolarSim-Pro-2.17.0.deb",
-        "url": "https://github.com/WilkerDev1/solarsim-pro/releases/download/v2.17.0/SolarSim-Pro-2.17.0.deb",
-        "sha256": "e11eeaec2aab8dccd236e48d6572ac447969bc5a3347d61bffb30d2d14e8cc9e",
-        "sha512": "ijBnBGLC2gj2lbfXn+HtZVr8drFX9tnY58+R4034I9x22s3QDHKqW8rDJaZR4cw7nLVCCLU0X9cq9fHkpnlTBw==",
-        "size": 137495644
+        "fileName": "SolarSim-Pro-2.17.1.deb",
+        "url": "https://github.com/WilkerDev1/solarsim-pro/releases/download/v2.17.1/SolarSim-Pro-2.17.1.deb",
+        "sha256": "8e005d33a1a08d2725b0c8e48f40b18cf7c52261b5a3870357737c55950454ce",
+        "sha512": "hopEoPzBpZtQYPYtM80JbqeCTRKk43B+1NOmrZaAXTrdYicuiILU/3QNeOC2FCP6ctRM9cHIBwEGB4Vs0qTXXQ==",
+        "size": 137522404
       },
       "pacman": {
-        "fileName": "SolarSim-Pro-2.17.0.pacman",
-        "url": "https://github.com/WilkerDev1/solarsim-pro/releases/download/v2.17.0/SolarSim-Pro-2.17.0.pacman",
-        "sha256": "5edaa3e834e7904ea858b7f17f0879367f67220bf40c575e71d2a83ecac5425a",
-        "size": 122794136
+        "fileName": "SolarSim-Pro-2.17.1.pacman",
+        "url": "https://github.com/WilkerDev1/solarsim-pro/releases/download/v2.17.1/SolarSim-Pro-2.17.1.pacman",
+        "sha256": "2a379e5fbe3ef3c67af7ead4153a585b947ea0166d834218d46cdd949164fad1",
+        "size": 123173404
       },
       "tar": {
-        "fileName": "SolarSim-Pro-2.17.0.tar.gz",
-        "url": "https://github.com/WilkerDev1/solarsim-pro/releases/download/v2.17.0/SolarSim-Pro-2.17.0.tar.gz",
-        "sha256": "46795cb7b102db4dff9cbbb115e6f1e8ab3501641d5eeb16ef4c2853ec74f35b",
-        "size": 169549884
+        "fileName": "SolarSim-Pro-2.17.1.tar.gz",
+        "url": "https://github.com/WilkerDev1/solarsim-pro/releases/download/v2.17.1/SolarSim-Pro-2.17.1.tar.gz",
+        "sha256": "751cf6e512b91e58281ab94498422fcbc58b4047ed42461447cbfe8c007092dd",
+        "size": 169560562
       }
     }
   }
