@@ -73,6 +73,8 @@ export interface ServerConfig {
   agentAccess: AgentAccessConfig;
   /** Client IP for rate limits: socket only unless TRUSTED_PROXIES and CLIENT_IP_HEADER are set. */
   clientIp: ClientIpConfig;
+  /** Assertion only (PRIMARY_ORGANIZATION_ID): startup fails if the marked primary organization differs. */
+  primaryOrganizationId?: string;
   port: number;
   database: {
     host: string;
@@ -110,13 +112,38 @@ export function parseMinClientVersion(value: unknown): string {
     );
   return value;
 }
-export function readConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
-  assertJwtSecret(env.JWT_SECRET);
+/** Database settings alone: what the operations CLIs (`src/cli/`) need, without JWT_SECRET. */
+export function readDatabaseConfig(
+  env: NodeJS.ProcessEnv = process.env,
+): ServerConfig["database"] {
   if (!env.DB_PASSWORD || env.DB_PASSWORD === "solarsim_secret_2026")
     throw new Error("DB_PASSWORD is required; public defaults are rejected.");
-  const port = Number(env.PORT ?? 3000),
-    dbPort = Number(env.DB_PORT ?? 5432);
-  if (![port, dbPort].every((p) => Number.isInteger(p) && p > 0 && p <= 65535))
+  const dbPort = Number(env.DB_PORT ?? 5432);
+  if (!Number.isInteger(dbPort) || dbPort <= 0 || dbPort > 65535)
+    throw new Error("Invalid server or database port.");
+  return {
+    host: env.DB_HOST ?? "solarsim-db",
+    port: dbPort,
+    user: env.DB_USER ?? "solarsim_user",
+    password: env.DB_PASSWORD,
+    database: env.DB_NAME ?? "solarsim_prod",
+  };
+}
+/**
+ * `PRIMARY_ORGANIZATION_ID` is optional and only an assertion: startup fails when it does not match the organization
+ * marked primary in the database. It never chooses one.
+ */
+export function parsePrimaryOrganizationId(value: unknown): string | undefined {
+  if (value === undefined || value === "") return undefined;
+  if (typeof value !== "string" || !/^[A-Za-z0-9._:-]{1,255}$/.test(value))
+    throw new Error("PRIMARY_ORGANIZATION_ID must be an organization id.");
+  return value;
+}
+export function readConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
+  assertJwtSecret(env.JWT_SECRET);
+  const database = readDatabaseConfig(env);
+  const port = Number(env.PORT ?? 3000);
+  if (!Number.isInteger(port) || port <= 0 || port > 65535)
     throw new Error("Invalid server or database port.");
   return {
     jwtSecret: env.JWT_SECRET,
@@ -129,13 +156,10 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
       trustedProxies: parseTrustedProxies(env.TRUSTED_PROXIES),
       header: parseClientIpHeader(env.CLIENT_IP_HEADER),
     },
+    primaryOrganizationId: parsePrimaryOrganizationId(
+      env.PRIMARY_ORGANIZATION_ID,
+    ),
     port,
-    database: {
-      host: env.DB_HOST ?? "solarsim-db",
-      port: dbPort,
-      user: env.DB_USER ?? "solarsim_user",
-      password: env.DB_PASSWORD,
-      database: env.DB_NAME ?? "solarsim_prod",
-    },
+    database,
   };
 }

@@ -2,6 +2,7 @@ import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import pg from "pg";
 import { createApp } from "../src/app.js";
+import { primaryFollowsRequest } from "./helpers/primaryOrganization.js";
 import { asClient } from "./helpers/clientHeader.js";
 import { migrateDatabase } from "../src/database/migrations.js";
 import {
@@ -101,7 +102,10 @@ before(
     pool = database.pool;
     await migrateDatabase(pool);
     await migrateDatabase(pool);
-    raw = createApp({ pool, jwtSecret: secret, logging: false });
+    raw = primaryFollowsRequest(
+      createApp({ pool, jwtSecret: secret, logging: false }),
+      pool,
+    );
     app = asClient(raw);
     admin = await register("prices-admin");
     other = await register("prices-other", "Otra empresa");

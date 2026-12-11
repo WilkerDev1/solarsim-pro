@@ -3,10 +3,13 @@ import { serve } from "@hono/node-server";
 import { createApp } from "./app.js";
 import { readConfig } from "./config.js";
 import { createDatabase, initDatabase } from "./db.js";
+import { assertPrimaryOrganization } from "./operations/primaryOrganization.js";
 const config = readConfig();
 const pool = createDatabase(config.database);
 try {
   await initDatabase(pool);
+  // Assertion only: a mismatch stops the API instead of serving another organization.
+  await assertPrimaryOrganization(pool, config.primaryOrganizationId);
   const server = serve({
     fetch: createApp({
       pool,

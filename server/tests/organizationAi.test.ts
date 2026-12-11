@@ -6,6 +6,7 @@ import type { AddressInfo } from "node:net";
 import { serve } from "@hono/node-server";
 import pg from "pg";
 import { createApp } from "../src/app.js";
+import { primaryFollowsRequest } from "./helpers/primaryOrganization.js";
 import { createAiKeyVault } from "../src/aiKeyVault.js";
 import { parseAiKeyEncryptionSecret } from "../src/config.js";
 import { migrateDatabase } from "../src/database/migrations.js";
@@ -44,13 +45,16 @@ const transport = ((input: any, init: any) => {
 
 const makeApp = (extra: Record<string, unknown> = {}) =>
   asClient(
-    createApp({
+    primaryFollowsRequest(
+      createApp({
+        pool,
+        jwtSecret: secret,
+        logging: false,
+        geminiProxy: { fetch: transport },
+        ...extra,
+      }),
       pool,
-      jwtSecret: secret,
-      logging: false,
-      geminiProxy: { fetch: transport },
-      ...extra,
-    }),
+    ),
   );
 
 async function raw(
@@ -806,12 +810,15 @@ test("CORS and client version: the web preflight passes and an unidentified clie
     .toLowerCase();
   for (const name of ["authorization", "content-type", "x-solarsim-client"])
     assert.ok(allowed.includes(name));
-  const bare = createApp({
+  const bare = primaryFollowsRequest(
+    createApp({
+      pool,
+      jwtSecret: secret,
+      logging: false,
+      geminiProxy: { fetch: transport },
+    }),
     pool,
-    jwtSecret: secret,
-    logging: false,
-    geminiProxy: { fetch: transport },
-  });
+  );
   for (const path of [STATUS, "/api/ai/gemini/v1beta/models"])
     assert.equal(
       (
@@ -962,22 +969,25 @@ test("abort over real HTTP: closing the client cancels Google before and during 
   }).listen(0, "127.0.0.1");
   await once(google, "listening");
   const port = (google.address() as AddressInfo).port;
-  const live = createApp({
+  const live = primaryFollowsRequest(
+    createApp({
+      pool,
+      jwtSecret: secret,
+      logging: false,
+      geminiProxy: {
+        concurrentPerUser: 1,
+        fetch: ((url: string, init: RequestInit) =>
+          fetch(
+            url.replace(
+              "https://generativelanguage.googleapis.com",
+              `http://127.0.0.1:${port}`,
+            ),
+            init,
+          )) as typeof fetch,
+      },
+    }),
     pool,
-    jwtSecret: secret,
-    logging: false,
-    geminiProxy: {
-      concurrentPerUser: 1,
-      fetch: ((url: string, init: RequestInit) =>
-        fetch(
-          url.replace(
-            "https://generativelanguage.googleapis.com",
-            `http://127.0.0.1:${port}`,
-          ),
-          init,
-        )) as typeof fetch,
-    },
-  });
+  );
   const server = serve({ fetch: live.fetch, port: 0, hostname: "127.0.0.1" });
   await once(server, "listening");
   const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;

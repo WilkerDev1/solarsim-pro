@@ -96,20 +96,70 @@ try {
   if (!ready) console.error(docker("logs", "--tail", "10", api));
   assert.ok(ready, "Built Node24 image must start and connect to PostgreSQL");
   assert.notEqual(docker("exec", api, "id", "-u"), "0");
-  const loginPassword = randomUUID();
   const loginEmail = `${suffix}@example.invalid`;
+  const signIn = (target: string, password: string) =>
+    fetch(`${target}/api/auth/login`, {
+      method: "POST",
+      headers: { ...client, "Content-Type": "application/json" },
+      body: JSON.stringify({ email: loginEmail, password }),
+    });
+  // Solo Electsun: no primary organization yet, so the API never guesses one; public registration is closed.
+  const unconfigured = await signIn(base, "whatever-password");
+  assert.equal(unconfigured.status, 503);
+  assert.equal(
+    ((await unconfigured.json()) as { code: string }).code,
+    "server_not_configured",
+  );
   const registration = await fetch(`${base}/api/auth/register`, {
     method: "POST",
     headers: { ...client, "Content-Type": "application/json" },
     body: JSON.stringify({
       name: "Synthetic QA",
       email: loginEmail,
-      password: loginPassword,
-      organizationName: "Isolated QA",
+      password: randomUUID(),
     }),
   });
-  assert.equal(registration.status, 200);
-  const auth = (await registration.json()) as { token: string };
+  assert.equal(registration.status, 403);
+  assert.equal(
+    ((await registration.json()) as { code: string }).code,
+    "registration_disabled",
+  );
+  // The operations CLIs ship in the image: migrate (idempotent), bootstrap, then the inventory dry run of the primary organization.
+  const migrated = JSON.parse(
+    docker("exec", api, "node", "dist/server/src/cli/migrate.js"),
+  ) as { migrations: number[] };
+  assert.ok(migrated.migrations.includes(16), "migrate CLI reaches 016");
+  const bootstrap = JSON.parse(
+    docker(
+      "exec",
+      api,
+      "node",
+      "dist/server/src/cli/bootstrap.js",
+      "--org-name",
+      "Isolated QA",
+      "--admin-name",
+      "Synthetic QA",
+      "--admin-email",
+      loginEmail,
+    ),
+  ) as { organizationId: string; temporaryPassword: string };
+  const inventory = JSON.parse(
+    docker(
+      "exec",
+      api,
+      "node",
+      "dist/server/src/cli/primaryOrganization.js",
+      "--org",
+      bootstrap.organizationId,
+      "--dry-run",
+    ),
+  ) as { current: { id: string }; target: { id: string } };
+  assert.equal(inventory.current.id, bootstrap.organizationId);
+  assert.equal(inventory.target.id, bootstrap.organizationId);
+  const loginPassword = bootstrap.temporaryPassword;
+  const signedIn = await signIn(base, loginPassword);
+  assert.equal(signedIn.status, 200);
+  const auth = (await signedIn.json()) as { token: string };
   const headers = {
     ...client,
     Authorization: `Bearer ${auth.token}`,
@@ -212,6 +262,37 @@ try {
     "previous_database_credential_rejected",
   );
   docker("rm", "-f", api);
+  // PRIMARY_ORGANIZATION_ID only asserts: a value that is not the marked organization stops the API at startup.
+  let mismatchRefused = false;
+  try {
+    docker(
+      "run",
+      "--rm",
+      "--network",
+      network,
+      "-e",
+      `DB_HOST=${database}`,
+      "-e",
+      "DB_USER=qa_user",
+      "-e",
+      "DB_NAME=qa_db",
+      "-e",
+      `DB_PASSWORD=${nextPassword}`,
+      "-e",
+      `JWT_SECRET=${nextSecret}`,
+      "-e",
+      "PRIMARY_ORGANIZATION_ID=org-not-the-primary",
+      "solarsim-api:qa-modular",
+    );
+  } catch (error) {
+    mismatchRefused = String((error as { stderr?: string }).stderr).includes(
+      "PRIMARY_ORGANIZATION_ID",
+    );
+  }
+  assert.ok(
+    mismatchRefused,
+    "A mismatched PRIMARY_ORGANIZATION_ID fails startup",
+  );
   docker(
     "run",
     "-d",
@@ -231,6 +312,8 @@ try {
     `DB_PASSWORD=${nextPassword}`,
     "-e",
     `JWT_SECRET=${nextSecret}`,
+    "-e",
+    `PRIMARY_ORGANIZATION_ID=${bootstrap.organizationId}`,
     "solarsim-api:qa-modular",
   );
   const rotatedBase = `http://${docker("port", api, "3000").split("\n")[0]}`;
@@ -267,11 +350,7 @@ try {
     401,
     "Old JWT cannot refresh after rotation",
   );
-  const loggedIn = await fetch(rotatedBase + "/api/auth/login", {
-    method: "POST",
-    headers: { ...client, "Content-Type": "application/json" },
-    body: JSON.stringify({ email: loginEmail, password: loginPassword }),
-  });
+  const loggedIn = await signIn(rotatedBase, loginPassword);
   assert.equal(loggedIn.status, 200);
   const renewed = (await loggedIn.json()) as { token: string };
   const retained = await fetch(rotatedBase + "/api/organization/features", {
@@ -295,7 +374,7 @@ try {
     "A rotated JWT_SECRET leaves the AI key to be re-entered, never a crash",
   );
   console.log(
-    "Built image smoke passed: Node24 ESM contracts, non-root, PostgreSQL health, registration, feature CAS and DB/JWT rotation.",
+    "Built image smoke passed: Node24 ESM contracts, non-root, PostgreSQL health, closed registration, bootstrap and primary CLIs, feature CAS, PRIMARY_ORGANIZATION_ID and DB/JWT rotation.",
   );
 } finally {
   for (const name of [api, database]) {

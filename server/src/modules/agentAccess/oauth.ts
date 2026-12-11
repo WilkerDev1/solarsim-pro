@@ -5,7 +5,6 @@ import {
   timingSafeEqual,
 } from "node:crypto";
 import bcrypt from "bcryptjs";
-import jwt from "jsonwebtoken";
 import type { Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import {
@@ -41,7 +40,6 @@ import {
  * Sign-in uses the SolarSim account (email and password) on a page served by this API.
  */
 const CODE_SECONDS = 120;
-const TICKET_SECONDS = 300;
 const MAX_REDIRECTS = 5;
 /** OAuth bodies are tiny (forms, registration metadata): 16 KiB is generous. */
 const MAX_OAUTH_BODY = 16 * 1024;
@@ -159,7 +157,7 @@ interface AuthorizeParams {
 
 export function registerOAuthRoutes(
   app: Hono,
-  { pool, jwtSecret }: Dependencies,
+  { pool }: Dependencies,
   config: AgentAccessConfig,
   clientIpConfig: ClientIpConfig = { trustedProxies: [] },
 ): void {
@@ -191,9 +189,6 @@ export function registerOAuthRoutes(
   );
   const issuer = config.oauth.issuer;
   const resource = config.mcpUrl;
-  const ticketKey = createHash("sha256")
-    .update(`oauth-ticket:${jwtSecret}`)
-    .digest();
   const registrations = new FixedWindowLimiter(20, 3600000);
   const signInsByIp = new FixedWindowLimiter(20, 600000);
   const signInsByEmail = new FixedWindowLimiter(8, 900000);
@@ -378,8 +373,6 @@ export function registerOAuthRoutes(
       /** Anti-CSRF token, also set in the browser's cookie. */
       csrf: string;
       error?: string;
-      organizations?: { id: string; name: string }[];
-      ticket?: string;
       email?: string;
       /** Scope chosen in a previous step (kept across the organization picker). */
       scope?: AgentScope;
@@ -396,7 +389,6 @@ export function registerOAuthRoutes(
       response_type: "code",
       scope: formatOAuthScope(p.requested),
       resource,
-      ticket: options.ticket,
       csrf: options.csrf,
     })
       .filter(([, v]) => v !== undefined)
@@ -405,14 +397,7 @@ export function registerOAuthRoutes(
           `<input type="hidden" name="${k}" value="${escapeHtml(v)}">`,
       )
       .join("");
-    const credentials = options.organizations
-      ? `<label for="org">Organización</label><select id="org" name="organization_id" required>${options.organizations
-          .map(
-            (o) =>
-              `<option value="${escapeHtml(o.id)}">${escapeHtml(o.name)}</option>`,
-          )
-          .join("")}</select>`
-      : `<label for="email">Correo de SolarSim</label><input id="email" type="email" name="email" autocomplete="username" required value="${escapeHtml(options.email ?? "")}">
+    const credentials = `<label for="email">Correo de SolarSim</label><input id="email" type="email" name="email" autocomplete="username" required value="${escapeHtml(options.email ?? "")}">
 <label for="password">Contraseña</label><input id="password" type="password" name="password" autocomplete="current-password" required>`;
     const wantsWrite = p.requested === "write" && options.scope === "write";
     const write =
@@ -446,27 +431,17 @@ ${credentials}
     return c.html(consentForm(checked.value, { csrf: issueCsrf(c) }));
   });
 
-  /** Active organizations the account can enter, primary first. */
-  async function organizationsOf(userId: string, authVersion: number) {
-    const rows = (
-      await pool.query(
-        `SELECT o.id,o.name FROM users u JOIN organizations o ON o.id=u.organization_id WHERE u.id=$1
-         UNION ALL SELECT o.id,o.name FROM organization_memberships m JOIN organizations o ON o.id=m.organization_id
-         WHERE m.user_id=$1 AND m.is_active=TRUE`,
-        [userId],
-      )
-    ).rows;
-    const result: { id: string; name: string; user: AuthUser }[] = [];
-    for (const row of rows) {
-      const user = await resolveMembership(pool, userId, row.id);
-      if (
-        user &&
-        (user.authVersion ?? 0) === authVersion &&
-        !result.some((r) => r.id === row.id)
-      )
-        result.push({ id: row.id, name: row.name, user });
-    }
-    return result;
+  /** Solo Electsun: the account's own organization while it is the primary one; never a picker. */
+  async function accountOf(userId: string, authVersion: number) {
+    const own = (
+      await pool.query("SELECT organization_id FROM users WHERE id=$1", [
+        userId,
+      ])
+    ).rows[0];
+    const user = own
+      ? await resolveMembership(pool, userId, own.organization_id)
+      : null;
+    return user && (user.authVersion ?? 0) === authVersion ? user : null;
   }
 
   app.post("/oauth/authorize", async (c) => {
@@ -507,70 +482,48 @@ ${credentials}
     if (form.decision !== "allow")
       return back("La persona canceló", "access_denied");
     let userId: string, authVersion: number;
-    if (form.ticket) {
-      try {
-        const claims = jwt.verify(form.ticket, ticketKey, {
-          algorithms: ["HS256"],
-          audience: `solarsim-oauth:${p.clientId}`,
-        }) as jwt.JwtPayload;
-        userId = String(claims.sub);
-        authVersion = Number(claims.av ?? 0);
-      } catch {
-        return c.html(
-          consentForm(p, {
-            csrf,
-            error: "La sesión de autorización caducó; vuelve a iniciar sesión.",
-          }),
-          400,
-        );
-      }
-    } else {
-      const email = (form.email ?? "").trim().toLowerCase();
-      const password = form.password ?? "";
-      const ip = clientIp(c);
-      const limited = !signInsByIp.take(ip)
-        ? { limiter: signInsByIp, key: ip }
-        : !signInsByEmail.take(email)
-          ? { limiter: signInsByEmail, key: email }
-          : null;
-      if (limited) {
-        c.header(
-          "Retry-After",
-          String(limited.limiter.retryAfter(limited.key)),
-        );
-        return c.html(
-          consentForm(p, {
-            csrf,
-            error: "Demasiados intentos. Espera unos minutos.",
-            email,
-          }),
-          429,
-        );
-      }
-      const row = email
-        ? (
-            await pool.query(
-              "SELECT id,password_hash,is_active,auth_version FROM users WHERE email=$1",
-              [email],
-            )
-          ).rows[0]
-        : undefined;
-      // Same bcrypt cost whether or not the account exists: no account enumeration by timing.
-      const valid = await bcrypt.compare(
-        password,
-        row?.password_hash ?? dummyHash,
+    const email = (form.email ?? "").trim().toLowerCase();
+    const password = form.password ?? "";
+    const ip = clientIp(c);
+    const limited = !signInsByIp.take(ip)
+      ? { limiter: signInsByIp, key: ip }
+      : !signInsByEmail.take(email)
+        ? { limiter: signInsByEmail, key: email }
+        : null;
+    if (limited) {
+      c.header("Retry-After", String(limited.limiter.retryAfter(limited.key)));
+      return c.html(
+        consentForm(p, {
+          csrf,
+          error: "Demasiados intentos. Espera unos minutos.",
+          email,
+        }),
+        429,
       );
-      if (!row || !valid || !row.is_active)
-        return c.html(
-          consentForm(p, { csrf, error: "Credenciales inválidas.", email }),
-          401,
-        );
-      signInsByEmail.reset(email);
-      userId = row.id;
-      authVersion = row.auth_version ?? 0;
     }
-    const organizations = await organizationsOf(userId, authVersion);
-    if (!organizations.length)
+    const row = email
+      ? (
+          await pool.query(
+            "SELECT id,password_hash,is_active,auth_version FROM users WHERE email=$1",
+            [email],
+          )
+        ).rows[0]
+      : undefined;
+    // Same bcrypt cost whether or not the account exists: no account enumeration by timing.
+    const valid = await bcrypt.compare(
+      password,
+      row?.password_hash ?? dummyHash,
+    );
+    if (!row || !valid || !row.is_active)
+      return c.html(
+        consentForm(p, { csrf, error: "Credenciales inválidas.", email }),
+        401,
+      );
+    signInsByEmail.reset(email);
+    userId = row.id;
+    authVersion = row.auth_version ?? 0;
+    const user = await accountOf(userId, authVersion);
+    if (!user)
       return c.html(
         consentForm(p, {
           csrf,
@@ -578,26 +531,6 @@ ${credentials}
         }),
         403,
       );
-    let chosen = organizations.length === 1 ? organizations[0] : undefined;
-    if (!chosen && form.organization_id)
-      chosen = organizations.find((o) => o.id === form.organization_id);
-    if (!chosen) {
-      const ticket = jwt.sign({ av: authVersion }, ticketKey, {
-        algorithm: "HS256",
-        subject: userId,
-        audience: `solarsim-oauth:${p.clientId}`,
-        expiresIn: TICKET_SECONDS,
-      });
-      return c.html(
-        consentForm(p, {
-          csrf,
-          organizations,
-          ticket,
-          scope: form.grant_scope === "write" ? "write" : "read",
-        }),
-      );
-    }
-    const user = chosen.user;
     // The account's role caps the grant: a LECTOR can never authorize writes.
     const scope: AgentScope =
       form.grant_scope === "write" &&

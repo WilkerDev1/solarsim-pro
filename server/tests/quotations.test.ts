@@ -2,6 +2,7 @@ import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import pg from "pg";
 import { createApp } from "../src/app.js";
+import { primaryFollowsRequest } from "./helpers/primaryOrganization.js";
 import { asClient } from "./helpers/clientHeader.js";
 import { migrateDatabase } from "../src/database/migrations.js";
 import { emptyQuotationContent } from "../../shared/quotations/types.js";
@@ -116,12 +117,15 @@ before(
     pool = database.pool;
     await migrateDatabase(pool);
     await migrateDatabase(pool);
-    rawApp = createApp({
+    rawApp = primaryFollowsRequest(
+      createApp({
+        pool,
+        jwtSecret: secret,
+        logging: false,
+        agentAccess: { enabled: true, mcpUrl: "https://mcp.example.test/mcp" },
+      }),
       pool,
-      jwtSecret: secret,
-      logging: false,
-      agentAccess: { enabled: true, mcpUrl: "https://mcp.example.test/mcp" },
-    });
+    );
     app = asClient(rawApp);
     admin = await register("quotations-admin");
     other = await register("quotations-other", "Otra empresa");

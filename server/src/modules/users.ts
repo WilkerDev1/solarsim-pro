@@ -3,15 +3,14 @@ import type { Hono } from "hono";
 import type { Dependencies } from "../dependencies.js";
 import bcrypt from "bcryptjs";
 import { normalizeRole, lockOrganizationAdmin } from "../membership.js";
+import { isAdminRole } from "../../../shared/permissions.js";
 const knownRole = (role: unknown) =>
   typeof role === "string" &&
   ["ADMIN", "EDITOR", "LECTOR", "VIEWER"].includes(role.toUpperCase());
-const roster = `SELECT u.id,u.name,u.email,u.password_hash,u.organization_id,u.created_at,
-  CASE WHEN u.organization_id=$1 THEN u.role ELSE m.role END AS role,
-  (u.is_active AND COALESCE(m.is_active,TRUE)) AS is_active,
-  (u.organization_id=$1 AND NOT EXISTS(SELECT 1 FROM organization_memberships x WHERE x.user_id=u.id AND x.organization_id<>u.organization_id)) AS can_edit_identity
-  FROM users u LEFT JOIN organization_memberships m ON m.user_id=u.id AND m.organization_id=$1
-  WHERE (u.organization_id=$1 OR m.user_id IS NOT NULL)`;
+/** The team: accounts whose own organization is this one. Secondary memberships no longer grant access (Solo Electsun). */
+const roster = `SELECT u.id,u.name,u.email,u.password_hash,u.organization_id,u.created_at,u.role,u.is_active,
+  TRUE AS can_edit_identity
+  FROM users u WHERE u.organization_id=$1`;
 const publicMember = (row: any, org: string) => ({
   id: row.id,
   name: row.name,
@@ -29,7 +28,7 @@ export function registerUsersRoutes(
   app.get("/api/users", async (c) => {
     const actor = await authenticate(c);
     if (!actor) return c.json({ error: "No autorizado" }, 401);
-    if (actor.role !== "ADMIN")
+    if (!isAdminRole(actor.role))
       return c.json({ error: "Solo ADMIN puede consultar los miembros" }, 403);
     const result = await pool.query(roster + " ORDER BY u.created_at", [
       actor.organizationId,
@@ -52,7 +51,7 @@ export function registerUsersRoutes(
   app.post("/api/users", async (c) => {
     const actor = await authenticate(c);
     if (!actor) return c.json({ error: "No autorizado" }, 401);
-    if (actor.role !== "ADMIN")
+    if (!isAdminRole(actor.role))
       return c.json({ error: "Solo ADMIN puede crear usuarios" }, 403);
     const { name, email, password, role } = await readObjectBody(c);
     if (
@@ -127,7 +126,7 @@ export function registerUsersRoutes(
   app.patch("/api/users/:id", async (c) => {
     const actor = await authenticate(c);
     if (!actor) return c.json({ error: "No autorizado" }, 401);
-    if (actor.role !== "ADMIN")
+    if (!isAdminRole(actor.role))
       return c.json({ error: "Solo ADMIN puede editar miembros" }, 403);
     const body = await readObjectBody(c);
     if (
@@ -189,15 +188,15 @@ export function registerUsersRoutes(
         nextActive = body.isActive ?? current.is_active;
       if (
         current.is_active &&
-        normalizeRole(current.role) === "ADMIN" &&
-        (!nextActive || nextRole !== "ADMIN")
+        isAdminRole(normalizeRole(current.role)) &&
+        (!nextActive || !isAdminRole(nextRole))
       ) {
         const others = (
           await client.query(roster + " AND u.id<>$2", [
             actor.organizationId,
             current.id,
           ])
-        ).rows.filter((r) => r.is_active && normalizeRole(r.role) === "ADMIN");
+        ).rows.filter((r) => r.is_active && isAdminRole(normalizeRole(r.role)));
         if (!others.length) {
           await client.query("ROLLBACK");
           return c.json(
@@ -206,7 +205,7 @@ export function registerUsersRoutes(
           );
         }
       }
-      if (current.organization_id === actor.organizationId) {
+      {
         await client.query(
           "UPDATE users SET name=$1,role=$2,is_active=$3,password_hash=$4,auth_version=auth_version+$5,updated_at=clock_timestamp() WHERE id=$6",
           [
@@ -214,7 +213,6 @@ export function registerUsersRoutes(
               ? body.name.trim()
               : current.name,
             nextRole,
-            // Their primary organization: users.is_active follows the membership (never the state 016 folds).
             nextActive,
             body.password
               ? await bcrypt.hash(body.password, 12)
@@ -224,10 +222,6 @@ export function registerUsersRoutes(
           ],
         );
       }
-      await client.query(
-        "INSERT INTO organization_memberships(organization_id,user_id,role,is_active) VALUES($1,$2,$3,$4) ON CONFLICT(organization_id,user_id) DO UPDATE SET role=EXCLUDED.role,is_active=EXCLUDED.is_active",
-        [actor.organizationId, current.id, nextRole, nextActive],
-      );
       if (!nextActive || nextRole !== normalizeRole(current.role))
         await client.query(
           "UPDATE organization_invitations SET revoked_at=clock_timestamp() WHERE organization_id=$1 AND email=$2 AND accepted_at IS NULL AND revoked_at IS NULL",
@@ -259,7 +253,7 @@ export function registerUsersRoutes(
   app.delete("/api/users/:id", async (c) => {
     const actor = await authenticate(c);
     if (!actor) return c.json({ error: "No autorizado" }, 401);
-    if (actor.role !== "ADMIN")
+    if (!isAdminRole(actor.role))
       return c.json({ error: "Solo ADMIN puede retirar miembros" }, 403);
     if (c.req.param("id") === actor.id)
       return c.json({ error: "No puedes retirar tu propio acceso" }, 400);
@@ -287,13 +281,13 @@ export function registerUsersRoutes(
         await client.query("ROLLBACK");
         return c.json({ error: "Miembro no encontrado" }, 404);
       }
-      if (current.is_active && normalizeRole(current.role) === "ADMIN") {
+      if (current.is_active && isAdminRole(normalizeRole(current.role))) {
         const others = (
           await client.query(roster + " AND u.id<>$2", [
             actor.organizationId,
             current.id,
           ])
-        ).rows.filter((r) => r.is_active && normalizeRole(r.role) === "ADMIN");
+        ).rows.filter((r) => r.is_active && isAdminRole(normalizeRole(r.role)));
         if (!others.length) {
           await client.query("ROLLBACK");
           return c.json(
@@ -306,22 +300,11 @@ export function registerUsersRoutes(
         "UPDATE organization_invitations SET revoked_at=clock_timestamp() WHERE organization_id=$1 AND email=$2 AND accepted_at IS NULL AND revoked_at IS NULL",
         [actor.organizationId, current.email.toLowerCase()],
       );
-      if (current.organization_id === actor.organizationId) {
-        // Removed from their primary organization: the account is disabled, whatever other memberships it holds.
-        await client.query(
-          "UPDATE users SET is_active=FALSE,updated_at=clock_timestamp() WHERE id=$1",
-          [current.id],
-        );
-        if (!current.can_edit_identity)
-          await client.query(
-            "INSERT INTO organization_memberships(organization_id,user_id,role,is_active) VALUES($1,$2,$3,FALSE) ON CONFLICT(organization_id,user_id) DO UPDATE SET is_active=FALSE",
-            [actor.organizationId, current.id, normalizeRole(current.role)],
-          );
-      } else
-        await client.query(
-          "DELETE FROM organization_memberships WHERE organization_id=$1 AND user_id=$2",
-          [actor.organizationId, current.id],
-        );
+      // Removed from the organization: the account is disabled (identity and attribution are kept).
+      await client.query(
+        "UPDATE users SET is_active=FALSE,updated_at=clock_timestamp() WHERE id=$1",
+        [current.id],
+      );
       await client.query("COMMIT");
       return c.json({ success: true, deletedId: current.id });
     } catch (error) {
