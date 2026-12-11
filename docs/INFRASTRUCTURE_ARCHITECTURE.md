@@ -257,6 +257,20 @@ Instalación nueva (sin datos): `docker compose run --rm --no-deps api node dist
 
 Rollback: la imagen anterior funciona sobre la 016 y la marca, pero vuelve a abrir el registro, las invitaciones y el acceso de las organizaciones retiradas. No quitar la marca: la API nueva la necesita al volver.
 
+### Gestor de cuentas (contraseñas temporales)
+
+La API del [gestor de cuentas](DATABASE_AND_API_SPECIFICATION.md#gestor-de-cuentas) va después de marcar la principal (sección anterior) y no añade migración: usa las columnas de la 016.
+
+1. **Checkpoint** y ensayo hasta `[1..16]`, como siempre. Guardar con él la salida del `--dry-run` de `primaryOrganization` (inventario de cuentas por organización): es la referencia para revisar después quién quedó activo.
+2. **`MIN_CLIENT_VERSION`** sube en el mismo release a la versión del cliente que trae las páginas «Cuentas del equipo» y «Mi cuenta». El escritorio 2.17.1 no envía `baseVersion` ni sabe mostrar la contraseña temporal: la API le responde 400 `client_update_required` («Actualiza SolarSim para administrar cuentas») al crear, editar, restablecer o retirar cuentas. Orden del [procedimiento](MAINTENANCE_AND_UPDATES.md#versión-mínima-de-cliente): publicar el cliente, desplegar la API y después subir el mínimo en el `.env`.
+3. Opcional: `REFRESH_WINDOW_DAYS` en el `.env` (por defecto 30). Un valor fuera de 1–365 impide arrancar y el contenedor anterior sigue sirviendo.
+4. **API**: `docker compose up -d --no-deps --no-build api` y verificar además que un ADMIN lista el equipo con `version` y `mustChangePassword` (`GET /api/users`) y que `GET /api/bootstrap` responde con su sesión.
+5. Las sesiones de Electsun siguen valiendo: el despliegue no cambia `auth_version`. Quien reciba una contraseña temporal (alta o restablecimiento) solo puede cambiarla hasta hacerlo; también sus tokens de agente.
+
+La cuenta que crea la CLI `bootstrap` sin `--admin-password-stdin` debe cambiar su contraseña temporal al entrar; con la bandera la contraseña ya es la definitiva.
+
+Rollback: la API anterior ignora `must_change_password`, así que una cuenta con contraseña temporal entraría con ella sin cambiarla. Antes de volver atrás, revisar `SELECT email FROM users WHERE must_change_password` y avisar a esas personas.
+
 ## Rollback de la API
 
 1. Detener escritores nuevos y coordinar clientes. Guardar un dump posterior que contenga las escrituras recientes.
