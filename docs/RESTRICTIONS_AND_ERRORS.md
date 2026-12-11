@@ -37,7 +37,7 @@ Estado de cada caso. «Resuelto» = explica la causa y ofrece la salida.
 | Historial de precios | `PriceHistory` | «Sin conexión con el servidor» con la sesión expirada | La causa real |
 | Empresa compartida | `companyProfileSlice` | «Solo ADMIN puede editar…» a un ADMIN con la sesión expirada | Motivo de sesión |
 | Asistente y agentes | `nativeTools`, `registry`, `assistant/tools` | «Tu cuenta solo puede consultar.» con la sesión expirada | Motivo de sesión |
-| Clientes y cotizaciones | `ClientsHubView`, `QuotationsHub` | Botón «Sincronizar» oculto sin aviso | Pista con «Iniciar sesión» |
+| Clientes y cotizaciones | `ClientsHubView`, `QuotationsHub` | Botón «Sincronizar» oculto sin aviso | Pista con «Iniciar sesión» (Cotizaciones ya no tiene el botón: se sincroniza sola al abrirse y con cada cambio) |
 | Errores de red | `syncService`, `shareProposalService`, `tariffSlice`, sincronización | «Failed to fetch», «signal timed out» en inglés | Español: sin conexión o el servidor tardó |
 | Cliente desactualizado (426) | `ClientOutdatedNotice`, `syncProjectsWithServer` | Ya tenía aviso propio | Además motivo tipado `client_outdated` |
 | Clave de Gemini, cuota | `services/llm/errors.ts`, escáneres, asistente | Ya distingue causa (`invalid_key`, `rate_limited`…) | Sin cambios |

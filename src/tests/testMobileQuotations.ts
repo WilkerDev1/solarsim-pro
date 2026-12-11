@@ -1,6 +1,7 @@
-// Cotizaciones en el shell móvil (web < 1024 px): píldoras de filtro en lugar de la columna lateral, tarjetas táctiles en
+// Cotizaciones en el shell móvil (web < 1024 px): píldoras de carpetas en lugar del dock lateral, tarjetas táctiles en
 // lugar de la tabla, el detalle como pantalla modal y estilos móviles siempre bajo `[data-shell='mobile']` (nunca por
 // ancho), de modo que la web de escritorio y Electron (también en pantalla dividida) quedan intactos.
+import './support/assetStub';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import React from 'react';
@@ -11,11 +12,12 @@ import type { ProjectFolder } from '../types/folder';
 import { QuotationsFilterBar } from '../components/quotations/hub/QuotationsFilterBar';
 import { QuotationCards, QuotationsList } from '../components/quotations/hub/QuotationsList';
 import { QuotationDetailDock } from '../components/quotations/hub/QuotationDetailDock';
-import { QuotationsHub } from '../components/quotations/hub/QuotationsHub';
 import { useSimulationStore } from '../store/useSimulationStore';
 import { localIsoDate } from '../utils/localDate';
 import { QUOTATION_VIEWS, type QuotationView } from '../utils/quotationSummary';
 
+// Import dinámico: el dock lateral pinta la marca (`.png`), que `assetStub` resuelve una vez registrado.
+const { QuotationsHub } = await import('../components/quotations/hub/QuotationsHub');
 const read = (file: string) => readFileSync(new URL(file, import.meta.url), 'utf8');
 const TODAY = localIsoDate();
 const h = React.createElement;
@@ -39,16 +41,14 @@ const counts = Object.fromEntries(QUOTATION_VIEWS.map((v, i) => [v.id, i])) as R
 const folder: ProjectFolder = { id: 'f-1', name: 'Clientes VIP', color: '#ff0000' } as ProjectFolder;
 const noop = () => undefined;
 
-// ── 1. Píldoras de vistas y carpetas ─────────────────────────────────────────────────────────────────────────────────
-const bar = renderToStaticMarkup(h(QuotationsFilterBar, { view: 'issued', counts, folders: [], folderCounts: new Map(), folderId: null, onView: noop, onFolder: noop }));
-assert.equal((bar.match(/class="qh-pill"/g) ?? []).length, QUOTATION_VIEWS.length, 'una píldora por vista');
-assert.equal((bar.match(/aria-current="true"/g) ?? []).length, 1, 'solo la vista activa');
-assert.match(bar, /aria-label="Vistas por estado"/);
-assert.doesNotMatch(bar, /Sin carpetas|Créalas desde Inicio/, 'sin la nota redundante cuando no hay carpetas');
-assert.doesNotMatch(bar, /aria-label="Carpetas"/, 'sin carpetas no hay segunda fila');
-const withFolders = renderToStaticMarkup(h(QuotationsFilterBar, { view: 'all', counts, folders: [folder], folderCounts: new Map([['f-1', 3]]), folderId: 'f-1', onView: noop, onFolder: noop }));
+// ── 1. Píldoras de carpetas (el estado va en el selector de la lista, como en escritorio) ────────────────────────────
+const bar = renderToStaticMarkup(h(QuotationsFilterBar, { folders: [], folderCounts: new Map(), folderId: null, onFolder: noop }));
+assert.equal(bar, '', 'sin carpetas no hay fila (ni una nota que lo explique)');
+const withFolders = renderToStaticMarkup(h(QuotationsFilterBar, { folders: [folder], folderCounts: new Map([['f-1', 3]]), folderId: 'f-1', onFolder: noop }));
 assert.match(withFolders, /aria-label="Carpetas"/);
 assert.match(withFolders, /aria-pressed="true"[^>]*>.*Clientes VIP.*aria-label="3 cotizaciones">3</);
+assert.doesNotMatch(withFolders, /Vistas por estado|qh-dot/, 'sin las píldoras de estado');
+assert.equal((withFolders.match(/class="qh-pill"/g) ?? []).length, 1);
 
 // ── 2. Tarjetas táctiles en lugar de la tabla ────────────────────────────────────────────────────────────────────────
 const cards = renderToStaticMarkup(h(QuotationCards, { quotations: [quotation, draftNoNumber], today: TODAY, selectedId: null, issueFor: () => null, onSelect: noop }));
@@ -61,12 +61,19 @@ assert.match(cards, /data-empty="true"[^>]*>Sin número/);
 assert.match(cards, /Sin cliente/);
 const listProps = {
   quotations: [quotation], totalCount: 1, today: TODAY, readOnly: false, selectedId: null, checked: new Set<string>(), folders: [], query: '', currency: 'all' as const,
+  view: 'issued' as QuotationView, counts, onView: noop,
   bulkMessage: null, issueFor: () => null, onQuery: noop, onCurrency: noop, onSelect: noop, onOpen: noop, onToggle: noop, onToggleAll: noop, onBulkMove: noop, onBulkDelete: noop, onClearFilters: noop,
 };
 const mobileList = renderToStaticMarkup(h(QuotationsList, { ...listProps, mobile: true }));
 assert.doesNotMatch(mobileList, /<table/, 'móvil: sin la tabla de 680 px');
 assert.doesNotMatch(mobileList, /type="checkbox"/, 'móvil: sin selección en lote');
 assert.match(mobileList, /class="qh-cards"/);
+assert.doesNotMatch(mobileList, /draggable/, 'móvil: las tarjetas no se arrastran');
+// El selector de estado también en móvil, con la vista activa y los recuentos.
+assert.match(mobileList, /<select class="qh-select qh-status-select" aria-label="Estado">/);
+assert.match(mobileList, /<option value="issued" selected="">Emitidas \(2\)<\/option>/);
+const statusSelect = /aria-label="Estado">(.*?)<\/select>/.exec(mobileList)?.[1] ?? '';
+assert.equal((statusSelect.match(/<option /g) ?? []).length, QUOTATION_VIEWS.length, 'una opción por vista');
 const desktopList = renderToStaticMarkup(h(QuotationsList, listProps));
 assert.match(desktopList, /<table class="qh-table"/, 'escritorio: la tabla de siempre');
 assert.doesNotMatch(desktopList, /qh-cards/);
@@ -87,14 +94,14 @@ try {
   assert.match(dock, /<h2>Detalle<\/h2>/);
   assert.doesNotMatch(dock, /role="dialog"|qh-dock-sheet|qh-sheet-back/);
 
-  // El catálogo renderizado en servidor es el de escritorio (useShellMode → 'desktop'): columna, notas y dock intactos.
+  // El catálogo renderizado en servidor es el de escritorio (useShellMode → 'desktop'): dock lateral, notas y detalle.
   syncServerSnapshot();
   const hub = renderToStaticMarkup(h(QuotationsHub));
-  assert.match(hub, /class="qh-nav"/);
+  assert.match(hub, /aria-label="Cotizaciones, equipo y carpetas"/);
   assert.match(hub, /Plantillas y firmas/);
   assert.match(hub, /class="qh-kpi-note"/);
-  assert.match(hub, /Sin carpetas\. Créalas desde Inicio/);
-  assert.doesNotMatch(hub, /qh-filterbar|qh-cards|qh-dock-sheet/);
+  assert.match(hub, /Sin carpetas creadas/);
+  assert.doesNotMatch(hub, /qh-filterbar|qh-cards|qh-dock-sheet|class="qh-nav"/);
 } finally {
   useSimulationStore.setState(initial, true);
 }
@@ -102,7 +109,7 @@ try {
 // ── 4. Fuentes: el modo sale de `useShellMode`, nunca del ancho ──────────────────────────────────────────────────────
 const hubSource = read('../components/quotations/hub/QuotationsHub.tsx');
 assert.match(hubSource, /const mobile = useShellMode\(\) === 'mobile';/);
-assert.match(hubSource, /\{!mobile && <QuotationsSidebar/);
+assert.match(hubSource, /\{!mobile && \(\s*<QuotationsTreeSidebar/);
 assert.match(hubSource, /\{!mobile && <p className="qh-kpi-note">/);
 assert.match(read('../components/quotations/hub/NewQuotationMenu.tsx'), /data-sheet=\{mobile \? '' : undefined\}/);
 const sections = read('../components/quotations/editor/ContentSections.tsx');
@@ -111,7 +118,7 @@ assert.match(sections, /\{!mobile && <div className="qe-line-tax">/, 'el ITBIS p
 const editor = read('../components/quotations/editor/QuotationEditorView.tsx');
 assert.match(editor, /mobile \? 'Plantilla' : 'Plantilla y firmas'/);
 assert.match(editor, /mobile \? 'Emitir' : 'Emitir cotización'/);
-for (const file of ['QuotationsHub', 'QuotationsList', 'QuotationsFilterBar', 'QuotationDetailDock', 'NewQuotationMenu']) {
+for (const file of ['QuotationsHub', 'QuotationsList', 'QuotationsFilterBar', 'QuotationDetailDock', 'NewQuotationMenu', 'QuotationsTreeSidebar']) {
   assert.doesNotMatch(read(`../components/quotations/hub/${file}.tsx`), /innerWidth|matchMedia/, `${file}: sin leer el ancho`);
 }
 
@@ -150,9 +157,12 @@ for (const [name, source] of Object.entries(css)) {
     assert.ok(selector.startsWith("[data-shell='mobile']") || MOBILE_ONLY.test(selector), `${name}: «${selector}» debe ir bajo [data-shell='mobile']`);
   }
 }
-// Escritorio intacto: tabla, columna de 212 px, menú de 300 px y lista de propuestas con su alto máximo.
+// Escritorio intacto: tabla, menú de 300 px y lista de propuestas con su alto máximo. El dock de detalle pasa a la
+// derecha según el ancho real del área (consulta de contenedor: el dock lateral se redimensiona y el asistente se acopla).
 assert.match(css.hub, /\.qh-table \{[^}]*min-width: 680px;/);
-assert.match(css.hub, /\.qh-nav \{\s*width: 212px;/);
+assert.doesNotMatch(css.hub, /\.qh-nav\b/, 'sin la columna anterior');
+assert.match(css.hub, /\.qh-workspace \{[^}]*container: qh-workspace \/ inline-size;/);
+assert.match(css.hub, /@container qh-workspace \(min-width: 1018px\) \{\s*\.qh-workspace-grid \{\s*grid-template-columns: minmax\(682px, 1fr\) minmax\(320px, 400px\);/);
 assert.match(css.menu, /\.qh-new-menu \{[^}]*width: 300px;/);
 assert.match(css.convert, /\.qconv-list \{\s*max-height: 248px;/);
 // Correcciones pedidas.

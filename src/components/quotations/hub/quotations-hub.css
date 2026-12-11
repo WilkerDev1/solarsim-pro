@@ -129,97 +129,6 @@
   font-size: 13.5px;
 }
 
-/* Columna de vistas y carpetas */
-.qh-nav {
-  width: 212px;
-  flex-shrink: 0;
-  padding: 22px 12px;
-  background: var(--qh-panel);
-  border-right: 1px solid var(--qh-border);
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-  overflow-y: auto;
-}
-.qh-nav-title {
-  padding: 0 10px;
-  font-size: 18px;
-  font-weight: 650;
-  letter-spacing: -0.025em;
-  margin: 0;
-}
-.qh-nav-group {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.qh-nav-label {
-  padding: 0 10px 6px;
-  font-size: 11px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: var(--qh-muted);
-  margin: 0;
-}
-.qh-nav-item {
-  width: 100%;
-  min-height: 36px;
-  padding: 0 10px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--qh-soft);
-  font-size: 13.5px;
-  font-weight: 500;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  text-align: left;
-  cursor: pointer;
-}
-.qh-nav-item:hover {
-  background: var(--qh-sunken);
-}
-.qh-nav-item:is([aria-current="true"], [aria-pressed="true"]) {
-  background: var(--qh-selected);
-  color: var(--qh-green);
-  font-weight: 600;
-}
-.qh-nav-item > span:nth-child(2) {
-  flex: 1;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.qh-nav-count {
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-}
-.qh-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  flex-shrink: 0;
-  background: var(--qh-muted);
-}
-.qh-dot[data-view="all"] { background: var(--qh-text); }
-.qh-dot[data-view="draft"] { background: #8e99a8; }
-.qh-dot[data-view="issued"] { background: #3b74d6; }
-.qh-dot[data-view="accepted"] { background: #087b58; }
-.qh-dot[data-view="expired"] { background: #c98a12; }
-.qh-dot[data-view="rejected"] { background: #c93545; }
-.qh-dot[data-view="void"] { background: #5f6b7a; }
-.qh-nav-empty {
-  padding: 0 10px;
-  font-size: 12.5px;
-  line-height: 1.5;
-  color: var(--qh-muted);
-  margin: 0;
-}
-
 /* Área principal */
 .qh-main {
   flex: 1;
@@ -293,6 +202,8 @@
   margin: 0;
 }
 .qh-kpi {
+  /* Contenedor: el importe se achica en tarjetas estrechas (p. ej. a 1440 px con el dock lateral) en vez de partirse. */
+  container: qh-kpi / inline-size;
   min-width: 0;
   padding: 16px 18px;
   background: var(--qh-panel);
@@ -340,14 +251,23 @@
   font-size: 12px;
   color: var(--qh-muted);
 }
+@container qh-kpi (max-width: 270px) {
+  .qh-kpi-amount {
+    font-size: 17px;
+  }
+}
 .qh-kpi-note {
   margin: -6px 0 0;
   font-size: 12px;
   color: var(--qh-muted);
 }
 
-/* Lista y dock */
+/* Lista y dock. El área es un contenedor de consulta: el dock de detalle se coloca según el ancho que de verdad le
+   queda (el dock lateral se ensancha a mano y el asistente puede acoplarse), no según el de la ventana. */
 .qh-workspace {
+  container: qh-workspace / inline-size;
+}
+.qh-workspace-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 16px;
@@ -849,10 +769,16 @@
   line-height: 1.6;
 }
 
-/* Anchos: dock a la derecha desde 1400px; debajo de la lista en ventanas más estrechas. */
-@media (min-width: 1400px) {
-  .qh-workspace {
-    grid-template-columns: minmax(0, 1fr) minmax(340px, 400px);
+/* Anchos: el dock de detalle va a la derecha cuando caben la tabla entera (680 px más el borde del panel) y el detalle
+   (320 px), p. ej. a 1440 px con el dock lateral de 290 px aunque la página muestre su barra de desplazamiento; si no,
+   debajo de la lista. Con la lista así de estrecha, la búsqueda se acorta para que búsqueda, estado y moneda quepan en
+   una fila. */
+@container qh-workspace (min-width: 1018px) {
+  .qh-workspace-grid {
+    grid-template-columns: minmax(682px, 1fr) minmax(320px, 400px);
+  }
+  .qh-search input {
+    width: 160px;
   }
   /* A la derecha de la lista, el detalle acompaña el desplazamiento de la página y ocupa el alto de la ventana. */
   .qh-dock {
@@ -862,15 +788,13 @@
     max-height: max(420px, calc(100dvh - 270px));
   }
 }
-@media (max-width: 1280px) {
+/* Con el dock lateral de 290 px, los cuatro indicadores pasan a dos columnas por debajo de 1360 px de ventana. */
+@media (max-width: 1360px) {
   .qh-kpis {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 @media (max-width: 1100px) {
-  .qh-nav {
-    width: 196px;
-  }
   .qh-main {
     padding: 20px 18px;
   }
@@ -880,7 +804,7 @@
 }
 
 /* ── Shell móvil (web < 1024 px): `[data-shell='mobile']`, nunca por ancho (Electron dividido conserva el escritorio) ──
-   Sin columna lateral: píldoras de vistas y carpetas arriba, KPIs 2×2, tarjetas táctiles y el detalle como pantalla. */
+   Sin dock lateral: píldoras de carpetas arriba, KPIs 2×2, tarjetas táctiles y el detalle como pantalla. */
 [data-shell='mobile'] .qh-main {
   padding: 10px 12px calc(20px + env(safe-area-inset-bottom));
   gap: 12px;
@@ -911,7 +835,7 @@
 [data-shell='mobile'] .qh-new > .qh-btn > svg:last-child {
   display: none;
 }
-/* Las tres acciones caben en una fila desde 360 px: las secundarias van sin icono. */
+/* Las acciones caben en una fila desde 360 px: las secundarias van sin icono. */
 [data-shell='mobile'] .qh-header-actions > .qh-btn > svg {
   display: none;
 }
@@ -919,7 +843,7 @@
   font-size: 14px;
 }
 
-/* Vistas y carpetas: píldoras a todo el ancho que se desplazan en horizontal. */
+/* Carpetas: píldoras a todo el ancho que se desplazan en horizontal (el estado va en el selector de la lista). */
 .qh-filterbar {
   flex-shrink: 0;
   display: flex;
@@ -1006,7 +930,7 @@
   font-size: 12.5px;
 }
 
-/* Lista: búsqueda y moneda en una fila; el título repetido queda solo para lectores de pantalla. */
+/* Lista: la búsqueda a todo el ancho y debajo estado y moneda; el título repetido queda solo para lectores de pantalla. */
 [data-shell='mobile'] .qh-list-toolbar {
   padding: 12px;
 }
@@ -1022,10 +946,11 @@
 [data-shell='mobile'] .qh-filters {
   width: 100%;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 8.5rem);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 8px;
 }
 [data-shell='mobile'] .qh-search {
+  grid-column: 1 / -1;
   height: var(--ms-field-h);
   min-width: 0;
 }

@@ -1,12 +1,17 @@
+import './support/assetStub';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { canTransitionQuotation, emptyQuotationContent, type QuotationStatus } from '../../shared/quotations';
 import type { QuotationRecord } from '../types/quotation';
-import { QuotationsHub } from '../components/quotations/hub/QuotationsHub';
 import { QuotationDetailDock } from '../components/quotations/hub/QuotationDetailDock';
 import { useSimulationStore } from '../store/useSimulationStore';
 import { localIsoDate } from '../utils/localDate';
+
+// Import dinámico: el dock lateral pinta la marca (`.png`), que `assetStub` resuelve una vez registrado.
+const { QuotationsHub } = await import('../components/quotations/hub/QuotationsHub');
+const read = (file: string) => readFileSync(new URL(file, import.meta.url), 'utf8');
 
 const TODAY = localIsoDate();
 const line = (id: string, description: string, quantity: number, unit: string, priceCents: number) =>
@@ -66,6 +71,7 @@ try {
   assert.match(empty, /Nueva cotización/);
   assert.doesNotMatch(empty, /Papelera|Desde una propuesta/, 'sin entradas de fases posteriores');
   assert.match(empty, /Plantillas y firmas/, 'acceso al gestor de plantillas, firmas y sellos');
+  assert.doesNotMatch(empty, /Sincronizar/);
 
   // --- Catálogo con datos (modo local: se puede escribir) -------------------------------------------------------------
   useSimulationStore.setState({ quotations: [reference, usdIssued] });
@@ -90,6 +96,30 @@ try {
   assert.match(html, /En el PDF/);
   assert.match(html, />Duplicar</);
   assert.match(html, />Eliminar</);
+  // Estado en un selector de la barra de la lista (antes de la moneda), con el recuento de cada vista.
+  const status = /<select[^>]*aria-label="Estado"[^>]*>(.*?)<\/select>/.exec(html)?.[1] ?? '';
+  assert.match(status, /<option value="all" selected="">Todos los estados \(2\)<\/option>/);
+  assert.match(status, />Borradores \(1\)</);
+  assert.match(status, />Emitidas \(0\)</);
+  assert.match(status, />Vencidas \(1\)</);
+  assert.ok(html.indexOf('aria-label="Estado"') < html.indexOf('Todas las monedas'), 'el estado va antes de la moneda');
+  assert.match(html, /<h1>Todas las cotizaciones<\/h1>/, 'el título sigue la vista');
+  // Dock lateral como el de Inicio: marca, «Cotizaciones» con su lista, Equipo, Carpetas y la cuenta; sin papelera.
+  const sidebar = /<aside[^>]*aria-label="Cotizaciones, equipo y carpetas"[^>]*>(.*)<\/aside>/.exec(html)?.[1] ?? '';
+  assert.ok(sidebar, 'dock lateral de cotizaciones');
+  assert.doesNotMatch(html, /class="qh-nav"/, 'sin la columna de vistas por estado');
+  assert.match(sidebar, />SolarSim</);
+  assert.match(sidebar, />PRO</);
+  assert.match(sidebar, />Cotizaciones</);
+  assert.match(sidebar, />Equipo</);
+  assert.match(sidebar, />Carpetas</);
+  assert.match(sidebar, /Sin carpetas creadas/);
+  assert.match(sidebar, /Sin Cuenta/, 'pie de cuenta del modo local');
+  assert.doesNotMatch(sidebar, /Papelera/, 'las cotizaciones no tienen papelera');
+  assert.match(sidebar, /title="COT-2026-0147 · Sr\. Miguel Bona"/, 'cada cotización con número y cliente');
+  assert.match(sidebar, />Local<\/span>/, 'autor de las cotizaciones locales en Equipo');
+  assert.match(sidebar, /draggable="true"/, 'se arrastran a una carpeta');
+  assert.match(html, /<tr draggable="true" data-id="q-ref"/, 'las filas de la lista también se arrastran');
   // Un indicador por grupo con su importe en RD$ (la emitida vencida se convierte con su tasa: 18,450 × 60).
   const kpi = (id: string) => new RegExp(`<li class="qh-kpi" data-kpi="${id}">(.*?)</li>`).exec(html)?.[1] ?? '';
   assert.match(kpi('expired'), /Vencidas/);
@@ -109,6 +139,9 @@ try {
   for (const write of [/Nueva cotización/, />Duplicar</, />Eliminar</, />Emitir</, />Anular</, /Seleccionar COT/, /Mover a carpeta/, />Editar</])
     assert.doesNotMatch(reader, write, `sin ${write}`);
   assert.match(reader, />Ver</, 'puede abrir la cotización para consultarla');
+  assert.doesNotMatch(reader, /draggable="true"/, 'LECTOR: nada se arrastra a carpetas');
+  // La sincronización es automática: sin botón «Sincronizar» (tampoco con sesión).
+  assert.doesNotMatch(reader, /Sincronizar|Sincronizando/);
 
   // --- Transiciones del dock = canTransitionQuotation ----------------------------------------------------------------
   useSimulationStore.setState({ syncSettings: { ...initial.syncSettings, currentUser: null, authToken: null } });
@@ -161,6 +194,22 @@ try {
 } finally {
   useSimulationStore.setState(initial, true);
   syncServerSnapshot();
+}
+
+// --- Sincronización automática: al abrir el catálogo con sesión y autosync, una pasada; nunca un botón manual ---------
+{
+  const hubSource = read('../components/quotations/hub/QuotationsHub.tsx');
+  assert.doesNotMatch(hubSource, /RefreshCw|setSyncing|'Sincronizar'/, 'sin botón ni estado de «Sincronizar»');
+  assert.match(hubSource, /shouldSyncQuotationsOnOpen\(/);
+  const { shouldSyncQuotationsOnOpen } = await import('../features/quotations/hubSync');
+  const user = { id: 'u', name: 'U', email: 'u@example.invalid', role: 'EDITOR' as const, organizationId: 'org' };
+  assert.equal(shouldSyncQuotationsOnOpen({ authToken: 'synthetic', currentUser: user, autoSyncEnabled: true }), true);
+  assert.equal(shouldSyncQuotationsOnOpen({ authToken: 'synthetic', currentUser: user, autoSyncEnabled: false }), false, 'respeta el autosync apagado');
+  assert.equal(shouldSyncQuotationsOnOpen({ authToken: null, currentUser: user, autoSyncEnabled: true }), false, 'sesión expirada');
+  assert.equal(shouldSyncQuotationsOnOpen({ authToken: 'synthetic', currentUser: null, autoSyncEnabled: true }), false, 'sin cuenta');
+  // El aviso de la porción no manda a un botón que ya no existe.
+  const slice = read('../store/slices/quotationSlice.ts');
+  assert.doesNotMatch(slice, /Revisa y sincroniza/);
 }
 
 console.log('Quotations hub render tests passed.');

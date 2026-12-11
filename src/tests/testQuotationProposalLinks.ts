@@ -1,5 +1,6 @@
 // Conversión propuesta → cotización desde el store, listas enlazadas (por propuesta y por cliente), propuesta de origen
 // en el editor, puntos de entrada y función `quotations` apagada (docs/QUOTATION_FROM_PROPOSAL.md).
+import './support/assetStub';
 import assert from 'node:assert/strict';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
