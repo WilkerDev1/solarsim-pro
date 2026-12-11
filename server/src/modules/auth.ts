@@ -1,13 +1,32 @@
 import { readObjectBody } from "../request.js";
-import type { Hono } from "hono";
+import type { Context, Hono } from "hono";
 import type { Dependencies } from "../dependencies.js";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import { resolveMembership } from "../membership.js";
 import { featureSettingsForClient } from "../../../shared/applicationFeatures.js";
 import { CLIENT_HEADER } from "../../../shared/clientVersion.js";
+import {
+  resolveClientIp,
+  socketAddress,
+  type ClientIpConfig,
+} from "../../../shared/clientIp.js";
+import { FixedWindowLimiter } from "../../../shared/fixedWindowLimiter.js";
 
-export function registerAuthRoutes(app: Hono, deps: Dependencies): void {
+/**
+ * Failed sign-ins allowed per client IP and per email in each window (`POST /api/auth/login`). The IP comes from
+ * `shared/clientIp.ts`: behind a proxy, without TRUSTED_PROXIES and CLIENT_IP_HEADER, every client shares one bucket.
+ */
+export const LOGIN_RATE_LIMITS = {
+  perIp: { failures: 30, windowMs: 10 * 60_000 },
+  perEmail: { failures: 8, windowMs: 15 * 60_000 },
+} as const;
+
+export function registerAuthRoutes(
+  app: Hono,
+  deps: Dependencies,
+  clientIpConfig: ClientIpConfig = { trustedProxies: [] },
+): void {
   const { pool, authenticate, jwtSecret: JWT_SECRET } = deps;
   app.post("/api/auth/register", async (c) => {
     const body = await readObjectBody(c);
@@ -79,73 +98,111 @@ export function registerAuthRoutes(app: Hono, deps: Dependencies): void {
     }
   });
 
+  const clientIp = (c: Context) =>
+    resolveClientIp(
+      socketAddress(c.env),
+      (name) => c.req.header(name),
+      clientIpConfig,
+    );
+  const failuresByIp = new FixedWindowLimiter(
+    LOGIN_RATE_LIMITS.perIp.failures,
+    LOGIN_RATE_LIMITS.perIp.windowMs,
+  );
+  const failuresByEmail = new FixedWindowLimiter(
+    LOGIN_RATE_LIMITS.perEmail.failures,
+    LOGIN_RATE_LIMITS.perEmail.windowMs,
+  );
+  // Compared when the email is unknown: same bcrypt cost as a real account, so timing reveals nothing.
+  let dummyHash: Promise<string> | undefined;
+  const invalidCredentials = (c: Context) =>
+    c.json(
+      { error: "Credenciales inválidas", code: "invalid_credentials" },
+      401,
+    );
+
   app.post("/api/auth/login", async (c) => {
-    try {
-      const body = await readObjectBody(c);
-      const email =
-        typeof body?.email === "string" ? body.email.trim().toLowerCase() : "";
-      const password = typeof body?.password === "string" ? body.password : "";
-      if (!email || !password) {
-        return c.json({ error: "Correo y contraseña requeridos" }, 400);
-      }
-
-      const res = await pool.query(
-        `SELECT u.id, u.organization_id, u.name, u.email, u.password_hash, u.auth_version, u.role, u.is_active, o.name as org_name
-       FROM users u
-       JOIN organizations o ON u.organization_id = o.id
-       WHERE u.email = $1`,
-        [email],
-      );
-
-      if (res.rows.length === 0) {
-        return c.json({ error: "Credenciales inválidas" }, 401);
-      }
-
-      const user = res.rows[0];
-      if (!user.is_active) {
-        return c.json(
-          { error: "Esta cuenta ha sido desactivada por el administrador" },
-          403,
-        );
-      }
-
-      const isValid = await bcrypt.compare(password, user.password_hash);
-      if (!isValid) {
-        return c.json({ error: "Credenciales inválidas" }, 401);
-      }
-
-      let context = await resolveMembership(
-        pool,
-        user.id,
-        user.organization_id,
-      );
-      if (!context || (context.authVersion ?? 0) !== (user.auth_version ?? 0)) {
-        const candidates = await pool.query(
-          "SELECT organization_id FROM organization_memberships WHERE user_id=$1 AND is_active=TRUE ORDER BY created_at",
-          [user.id],
-        );
-        for (const candidate of candidates.rows) {
-          context = await resolveMembership(
-            pool,
-            user.id,
-            candidate.organization_id,
-          );
-          if (context) break;
-        }
-      }
-      if (!context || (context.authVersion ?? 0) !== (user.auth_version ?? 0))
-        return c.json(
-          { error: "No tienes acceso activo a una organización" },
-          403,
-        );
-      const token = jwt.sign(context, JWT_SECRET, {
-        expiresIn: "7d",
-        algorithm: "HS256",
-      });
-      return c.json({ success: true, token, user: context });
-    } catch (error: any) {
-      throw error;
+    const body = await readObjectBody(c);
+    const email =
+      typeof body?.email === "string" ? body.email.trim().toLowerCase() : "";
+    const password = typeof body?.password === "string" ? body.password : "";
+    if (!email || !password) {
+      return c.json({ error: "Correo y contraseña requeridos" }, 400);
     }
+
+    // Each attempt reserves its place before bcrypt (concurrent bursts included); only a success gives it back.
+    const ip = clientIp(c);
+    const limited = !failuresByIp.take(ip)
+      ? { limiter: failuresByIp, key: ip }
+      : !failuresByEmail.take(email)
+        ? { limiter: failuresByEmail, key: email }
+        : null;
+    if (limited) {
+      c.header("Retry-After", String(limited.limiter.retryAfter(limited.key)));
+      return c.json(
+        {
+          error:
+            "Demasiados intentos de inicio de sesión. Espera unos minutos e inténtalo de nuevo.",
+          code: "rate_limited",
+        },
+        429,
+      );
+    }
+
+    const user = (
+      await pool.query(
+        "SELECT id, organization_id, password_hash, auth_version, is_active FROM users WHERE email = $1",
+        [email],
+      )
+    ).rows[0];
+    // The password is checked first: a wrong one says the same for unknown, active and disabled accounts.
+    const isValid = await bcrypt.compare(
+      password,
+      user?.password_hash ??
+        (await (dummyHash ??= bcrypt.hash(crypto.randomUUID(), 12))),
+    );
+    if (!user || !isValid) return invalidCredentials(c);
+    if (!user.is_active) {
+      return c.json(
+        {
+          error: "Esta cuenta ha sido desactivada por el administrador",
+          code: "account_disabled",
+        },
+        403,
+      );
+    }
+
+    let context = await resolveMembership(pool, user.id, user.organization_id);
+    if (!context || (context.authVersion ?? 0) !== (user.auth_version ?? 0)) {
+      const candidates = await pool.query(
+        "SELECT organization_id FROM organization_memberships WHERE user_id=$1 AND is_active=TRUE ORDER BY created_at",
+        [user.id],
+      );
+      for (const candidate of candidates.rows) {
+        context = await resolveMembership(
+          pool,
+          user.id,
+          candidate.organization_id,
+        );
+        if (context) break;
+      }
+    }
+    if (!context || (context.authVersion ?? 0) !== (user.auth_version ?? 0))
+      return c.json(
+        { error: "No tienes acceso activo a una organización" },
+        403,
+      );
+    failuresByIp.refund(ip);
+    failuresByEmail.reset(email);
+    // Only last_login_at: never users.version nor updated_at, which clients read.
+    await pool.query(
+      "UPDATE users SET last_login_at=clock_timestamp() WHERE id=$1",
+      [user.id],
+    );
+    const token = jwt.sign(context, JWT_SECRET, {
+      expiresIn: "7d",
+      algorithm: "HS256",
+    });
+    return c.json({ success: true, token, user: context });
   });
 
   app.get("/api/auth/me", async (c) => {

@@ -149,7 +149,7 @@ export function createApp(options: {
       return c.json({ status: "error", database: "disconnected" }, 503);
     }
   });
-  registerAuthRoutes(app, deps);
+  registerAuthRoutes(app, deps, clientIp);
   registerCompanyRoutes(app, deps);
   registerUsersRoutes(app, deps);
   registerProjectsRoutes(app, deps);

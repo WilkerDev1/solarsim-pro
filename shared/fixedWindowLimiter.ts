@@ -45,6 +45,15 @@ export class FixedWindowLimiter {
     return entry ? Math.max(1, Math.ceil((entry.resetAt - this.now()) / 1000)) : 1;
   }
 
+  /**
+   * Devuelve un intento contado con `take` en la ventana actual. Sirve para reservar el cupo antes de un trabajo
+   * caro (ráfagas concurrentes incluidas) y contar al final solo los fallos.
+   */
+  refund(key: string): void {
+    const entry = this.current(key);
+    if (entry && entry.count > 0) entry.count -= 1;
+  }
+
   reset(key: string): void {
     this.hits.delete(key);
   }
