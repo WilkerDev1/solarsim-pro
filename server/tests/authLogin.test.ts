@@ -216,3 +216,100 @@ test("behind a trusted proxy the limit follows the client IP header; elsewhere t
   // A socket that is not a trusted proxy cannot borrow someone else's address.
   assert.equal((await via("203.0.113.7", "192.0.2.50")).status, 401);
 });
+
+test("a concurrent burst of right passwords never leaves the IP or the email blocked", async () => {
+  const burst = await createAccount(pool, {
+    organizationId: active.organizationId,
+    email: "login-burst@example.test",
+    name: "Ráfaga",
+    role: "EDITOR",
+    password: "right-password",
+  });
+  const ip = "192.0.2.88";
+  const outcomes = await Promise.all(
+    Array.from({ length: 38 }, () => signIn(burst.email, "right-password", ip)),
+  );
+  assert.ok(outcomes.some((o) => o.status === 200));
+  assert.ok(outcomes.every((o) => o.status === 200 || o.status === 429));
+  // Afterwards nothing is held: neither this account nor another one from the same address waits.
+  assert.equal((await signIn(burst.email, "right-password", ip)).status, 200);
+  assert.equal(
+    (await signIn(bystander.email, "right-password", ip)).status,
+    200,
+  );
+});
+
+test("rejected requests and server errors never use the allowance; oversized input is refused first", async () => {
+  let broken = false;
+  // Same pool, but the login lookup can fail as if the database were down.
+  const flakyPool = Object.create(pool) as pg.Pool;
+  (flakyPool as any).query = (...args: any[]) => {
+    if (broken && String(args[0]).includes("FROM users WHERE email"))
+      return Promise.reject(new Error("database unavailable"));
+    return (pool.query as any)(...args);
+  };
+  const flaky = asClient(
+    createApp({ pool: flakyPool, jwtSecret: secret, logging: false }),
+  );
+  const ip = "192.0.2.77";
+  const attempt = (email: string, password: string, socket = ip) =>
+    signIn(email, password, socket, {}, flaky);
+  const target = await createAccount(pool, {
+    organizationId: active.organizationId,
+    email: "login-flaky@example.test",
+    name: "Inestable",
+    role: "EDITOR",
+    password: "right-password",
+  });
+
+  // (1) An email locked elsewhere is refused before the IP allowance is touched.
+  for (let i = 0; i < LOGIN_RATE_LIMITS.perEmail.failures; i++)
+    assert.equal(
+      (await attempt("login-locked@example.test", "x", `198.51.100.${50 + i}`))
+        .status,
+      401,
+    );
+  for (let i = 0; i < 40; i++)
+    assert.equal((await attempt("login-locked@example.test", "x")).status, 429);
+  // (2) A database failure is not a failed sign-in, for the IP nor for the email.
+  broken = true;
+  for (let i = 0; i < 40; i++)
+    assert.equal((await attempt(target.email, "right-password")).status, 500);
+  broken = false;
+  // (3) An email longer than 254 characters is a 400 before any allowance is reserved.
+  const long = `${"a".repeat(255 - "@example.test".length)}@example.test`;
+  assert.equal(long.length, 255);
+  for (let i = 0; i < 40; i++)
+    assert.equal((await attempt(long, "x")).status, 400);
+  // (4) The body of a sign-in is small.
+  const huge = await flaky.request(
+    "/api/auth/login",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        email: target.email,
+        password: "p".repeat(20000),
+      }),
+    },
+    fromSocket(ip),
+  );
+  assert.equal(huge.status, 413);
+
+  // The email allowance of the target is whole...
+  for (let i = 0; i < LOGIN_RATE_LIMITS.perEmail.failures; i++)
+    assert.equal((await attempt(target.email, "wrong")).status, 401);
+  assert.equal(
+    (await attempt(target.email, "wrong", "198.51.100.99")).status,
+    429,
+  );
+  // ...and so is the IP allowance: exactly its failures remain.
+  const remaining =
+    LOGIN_RATE_LIMITS.perIp.failures - LOGIN_RATE_LIMITS.perEmail.failures;
+  for (let i = 0; i < remaining; i++)
+    assert.equal(
+      (await attempt(`flaky-unknown-${i}@example.test`, "x")).status,
+      401,
+    );
+  assert.equal((await attempt("flaky-last@example.test", "x")).status, 429);
+});

@@ -12,6 +12,7 @@ import {
   type ClientIpConfig,
 } from "../../../shared/clientIp.js";
 import { FixedWindowLimiter } from "../../../shared/fixedWindowLimiter.js";
+import { bodyLimit } from "hono/body-limit";
 
 /**
  * Failed sign-ins allowed per client IP and per email in each window (`POST /api/auth/login`). The IP comes from
@@ -21,6 +22,11 @@ export const LOGIN_RATE_LIMITS = {
   perIp: { failures: 30, windowMs: 10 * 60_000 },
   perEmail: { failures: 8, windowMs: 15 * 60_000 },
 } as const;
+
+/** A sign-in is an email and a password: anything bigger is refused before it is read. */
+const LOGIN_MAX_BODY_BYTES = 16 * 1024;
+const MAX_EMAIL_LENGTH = 254;
+let dummyHash: Promise<string> | undefined;
 
 export function registerAuthRoutes(
   app: Hono,
@@ -112,98 +118,132 @@ export function registerAuthRoutes(
     LOGIN_RATE_LIMITS.perEmail.failures,
     LOGIN_RATE_LIMITS.perEmail.windowMs,
   );
-  // Compared when the email is unknown: same bcrypt cost as a real account, so timing reveals nothing.
-  let dummyHash: Promise<string> | undefined;
+  // Compared when the email is unknown: same bcrypt cost as a real account, so timing reveals nothing. Computed once
+  // per process while the routes register, so the first unknown email does not pay for it.
+  dummyHash ??= bcrypt.hash(crypto.randomUUID(), 12);
   const invalidCredentials = (c: Context) =>
     c.json(
       { error: "Credenciales inválidas", code: "invalid_credentials" },
       401,
     );
-
-  app.post("/api/auth/login", async (c) => {
-    const body = await readObjectBody(c);
-    const email =
-      typeof body?.email === "string" ? body.email.trim().toLowerCase() : "";
-    const password = typeof body?.password === "string" ? body.password : "";
-    if (!email || !password) {
-      return c.json({ error: "Correo y contraseña requeridos" }, 400);
-    }
-
-    // Each attempt reserves its place before bcrypt (concurrent bursts included); only a success gives it back.
-    const ip = clientIp(c);
-    const limited = !failuresByIp.take(ip)
-      ? { limiter: failuresByIp, key: ip }
-      : !failuresByEmail.take(email)
-        ? { limiter: failuresByEmail, key: email }
-        : null;
-    if (limited) {
-      c.header("Retry-After", String(limited.limiter.retryAfter(limited.key)));
-      return c.json(
-        {
-          error:
-            "Demasiados intentos de inicio de sesión. Espera unos minutos e inténtalo de nuevo.",
-          code: "rate_limited",
-        },
-        429,
-      );
-    }
-
-    const user = (
-      await pool.query(
-        "SELECT id, organization_id, password_hash, auth_version, is_active FROM users WHERE email = $1",
-        [email],
-      )
-    ).rows[0];
-    // The password is checked first: a wrong one says the same for unknown, active and disabled accounts.
-    const isValid = await bcrypt.compare(
-      password,
-      user?.password_hash ??
-        (await (dummyHash ??= bcrypt.hash(crypto.randomUUID(), 12))),
+  const tooMany = (c: Context, limiter: FixedWindowLimiter, key: string) => {
+    c.header("Retry-After", String(limiter.retryAfter(key)));
+    return c.json(
+      {
+        error:
+          "Demasiados intentos de inicio de sesión. Espera unos minutos e inténtalo de nuevo.",
+        code: "rate_limited",
+      },
+      429,
     );
-    if (!user || !isValid) return invalidCredentials(c);
-    if (!user.is_active) {
-      return c.json(
-        {
-          error: "Esta cuenta ha sido desactivada por el administrador",
-          code: "account_disabled",
-        },
-        403,
-      );
-    }
+  };
 
-    let context = await resolveMembership(pool, user.id, user.organization_id);
-    if (!context || (context.authVersion ?? 0) !== (user.auth_version ?? 0)) {
-      const candidates = await pool.query(
-        "SELECT organization_id FROM organization_memberships WHERE user_id=$1 AND is_active=TRUE ORDER BY created_at",
-        [user.id],
-      );
-      for (const candidate of candidates.rows) {
-        context = await resolveMembership(
+  app.post(
+    "/api/auth/login",
+    bodyLimit({
+      maxSize: LOGIN_MAX_BODY_BYTES,
+      onError: (c) => c.json({ error: "Solicitud demasiado grande" }, 413),
+    }),
+    async (c) => {
+      const body = await readObjectBody(c);
+      const email =
+        typeof body?.email === "string" ? body.email.trim().toLowerCase() : "";
+      const password = typeof body?.password === "string" ? body.password : "";
+      if (!email || !password) {
+        return c.json({ error: "Correo y contraseña requeridos" }, 400);
+      }
+      // Limiter keys stay small: longer is not an address (RFC 5321).
+      if (email.length > MAX_EMAIL_LENGTH)
+        return c.json({ error: "Correo inválido" }, 400);
+
+      // Rejected requests count nothing: a locked email never spends the IP allowance. Checking and reserving
+      // happen without an await in between, so a concurrent burst cannot reserve past the limits.
+      const ip = clientIp(c);
+      if (failuresByEmail.exceeded(email))
+        return tooMany(c, failuresByEmail, email);
+      if (failuresByIp.exceeded(ip)) return tooMany(c, failuresByIp, ip);
+      failuresByIp.take(ip);
+      failuresByEmail.take(email);
+      // Only a failed sign-in keeps its reservation; success and server errors give it back.
+      let failed = false;
+      try {
+        const user = (
+          await pool.query(
+            "SELECT id, organization_id, password_hash, auth_version, is_active FROM users WHERE email = $1",
+            [email],
+          )
+        ).rows[0];
+        // The password is checked first: a wrong one says the same for unknown, active and disabled accounts.
+        const isValid = await bcrypt.compare(
+          password,
+          user?.password_hash ?? (await dummyHash!),
+        );
+        if (!user || !isValid) {
+          failed = true;
+          return invalidCredentials(c);
+        }
+        if (!user.is_active) {
+          failed = true;
+          return c.json(
+            {
+              error: "Esta cuenta ha sido desactivada por el administrador",
+              code: "account_disabled",
+            },
+            403,
+          );
+        }
+
+        let context = await resolveMembership(
           pool,
           user.id,
-          candidate.organization_id,
+          user.organization_id,
         );
-        if (context) break;
+        if (
+          !context ||
+          (context.authVersion ?? 0) !== (user.auth_version ?? 0)
+        ) {
+          const candidates = await pool.query(
+            "SELECT organization_id FROM organization_memberships WHERE user_id=$1 AND is_active=TRUE ORDER BY created_at",
+            [user.id],
+          );
+          for (const candidate of candidates.rows) {
+            context = await resolveMembership(
+              pool,
+              user.id,
+              candidate.organization_id,
+            );
+            if (context) break;
+          }
+        }
+        if (
+          !context ||
+          (context.authVersion ?? 0) !== (user.auth_version ?? 0)
+        ) {
+          failed = true;
+          return c.json(
+            { error: "No tienes acceso activo a una organización" },
+            403,
+          );
+        }
+        // Only last_login_at: never users.version nor updated_at, which clients read.
+        await pool.query(
+          "UPDATE users SET last_login_at=clock_timestamp() WHERE id=$1",
+          [user.id],
+        );
+        failuresByEmail.reset(email);
+        const token = jwt.sign(context, JWT_SECRET, {
+          expiresIn: "7d",
+          algorithm: "HS256",
+        });
+        return c.json({ success: true, token, user: context });
+      } finally {
+        if (!failed) {
+          failuresByIp.refund(ip);
+          failuresByEmail.refund(email);
+        }
       }
-    }
-    if (!context || (context.authVersion ?? 0) !== (user.auth_version ?? 0))
-      return c.json(
-        { error: "No tienes acceso activo a una organización" },
-        403,
-      );
-    failuresByIp.refund(ip);
-    failuresByEmail.reset(email);
-    // Only last_login_at: never users.version nor updated_at, which clients read.
-    await pool.query(
-      "UPDATE users SET last_login_at=clock_timestamp() WHERE id=$1",
-      [user.id],
-    );
-    const token = jwt.sign(context, JWT_SECRET, {
-      expiresIn: "7d",
-      algorithm: "HS256",
-    });
-    return c.json({ success: true, token, user: context });
-  });
+    },
+  );
 
   app.get("/api/auth/me", async (c) => {
     const authUser = await authenticate(c);
