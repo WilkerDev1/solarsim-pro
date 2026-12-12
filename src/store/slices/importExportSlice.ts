@@ -15,7 +15,7 @@ import { validateQuotationContent } from '../../../shared/quotations';
 import { validateClientInput } from '../../../shared/clients';
 import type { ClientRecord } from '../../types/client';
 import type { QuotationRecord } from '../../types/quotation';
-import { importLocalWorkspace } from '../sync/localImport';
+import { importLocalWorkspace, joinCopies } from '../sync/localImport';
 import { captureWorkspace, workspaceScope } from '../sync/organizationWorkspace';
 import { QUOTATION_REFERENCES, mapReferences } from '../sync/workspaceReferences';
 
@@ -261,7 +261,7 @@ export const createImportExportSlice: SimulationSlice<ImportExportSlice> = (set,
     set({
       quotations: workspace.quotations, quotationChanges: workspace.quotationChanges, clients: workspace.clients, clientChanges: workspace.clientChanges,
       quotationLibrary: workspace.quotationLibrary, // la firma fijada en una cotización emitida
-      localImport: { ...state.localImport, copies: { ...state.localImport.copies, ...copies } },
+      localImport: { ...state.localImport, copies: joinCopies(state.localImport.copies, copies) },
     });
     if (get().syncSettings.autoSyncEnabled && get().syncSettings.authToken) get().triggerAutoSync(true);
     const unread = listed.length - quotations.length, skipped = quotations.length - added;

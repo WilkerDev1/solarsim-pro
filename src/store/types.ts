@@ -589,8 +589,8 @@ export interface LocalImportSlice {
   importLocalProposals: () => Promise<{ ok: true } & import('./sync/localImport').LocalImportOffer | { ok: false; error: string }>;
   declineLocalImport: () => void;
   acknowledgeReaderLocalImport: () => void;
-  /** Copias intactas que chocaron con el servidor: gana el servidor. Devuelve cuántas propuestas dejaron de estar en conflicto. */
-  settleLocalImport: () => number;
+  /** Copias intactas que chocaron con el servidor: gana el servidor; las de un id de otra organización (`foreign`) reciben otro. Devuelve cuántas propuestas dejaron de estar en conflicto. */
+  settleLocalImport: (foreign?: import('./sync/localImportForeign').ForeignIds) => number;
 }
 
 import { FeatureSettingsSlice } from './slices/featureSettingsSlice';

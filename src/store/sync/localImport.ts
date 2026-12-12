@@ -22,6 +22,8 @@ import { isUnconfiguredFactoryCompany, resolveIssuerCompany } from '../../featur
 import { companyForIssuer, issuerFromCompany, stampForIssuer } from '../../features/quotations/issuer';
 import { printedStamp } from '../../features/quotations/library';
 import { normalizeModelName, resolveGroupCatalogItem } from '../../utils/equipmentGroups';
+import { migrateLegacySpecs } from '../../../shared/equipment';
+import { importedCommercial } from './localImportCommercial';
 import { emptyWorkspace, type OrganizationWorkspace } from './organizationWorkspace';
 import { LOCAL_COPY_MARK, derivedUuid } from './workspaceMerge';
 import { PROJECT_REFERENCES, QUOTATION_REFERENCES, TEMPLATE_REFERENCES, mapReferences, type WorkspaceEntity } from './workspaceReferences';
@@ -31,27 +33,45 @@ export interface LocalImportState {
   status: 'undecided' | 'accepted' | 'declined';
   at?: string;
   byName?: string;
+  /** Destino (`servidor|organización`) de la decisión y de `importedIds`: en otro espacio está sin decidir (`decisionFor`). */
+  scope?: string;
   /** Todo lo ya copiado: no se ofrece otra vez aunque en Electsun se borre. */
   importedIds: string[];
-  /** Copias que el servidor aún no ha confirmado: id → marca de su versión importada (`settleLocalImport`). */
-  copies: Record<string, string>;
+  /**
+   * Copias que el servidor aún no ha confirmado: id → marcas de su versión importada (`settleLocalImport`). Varias si la
+   * importó más de una cuenta: cada una cede con la suya.
+   */
+  copies: Record<string, string[]>;
+  /** Cuentas que importaron en este equipo → su nombre, para decir con cuál está pendiente de subir. */
+  importers: Record<string, string>;
   /** Cuentas LECTOR que ya leyeron por qué no pueden importar. */
   readersTold: string[];
 }
-export const EMPTY_LOCAL_IMPORT: LocalImportState = { status: 'undecided', importedIds: [], copies: {}, readersTold: [] };
+export const EMPTY_LOCAL_IMPORT: LocalImportState = { status: 'undecided', importedIds: [], copies: {}, importers: {}, readersTold: [] };
 
 export function normalizeLocalImport(stored: unknown): LocalImportState {
   const value = (stored && typeof stored === 'object' ? stored : {}) as Partial<LocalImportState>;
   const ids = (list: unknown) => (Array.isArray(list) ? list.filter((id): id is string => typeof id === 'string') : []);
+  const entries = (record: unknown) => Object.entries(record && typeof record === 'object' && !Array.isArray(record) ? record : {}) as [string, unknown][];
   return {
     status: value.status === 'accepted' || value.status === 'declined' ? value.status : 'undecided',
     ...(typeof value.at === 'string' ? { at: value.at } : {}),
     ...(typeof value.byName === 'string' ? { byName: value.byName } : {}),
+    ...(typeof value.scope === 'string' ? { scope: value.scope } : {}),
     importedIds: ids(value.importedIds),
-    copies: value.copies && typeof value.copies === 'object' ? Object.fromEntries(Object.entries(value.copies).filter(([, mark]) => typeof mark === 'string')) : {},
+    copies: Object.fromEntries(entries(value.copies).map(([id, marks]) => [id, typeof marks === 'string' ? [marks] : ids(marks)] as const).filter(([, marks]) => marks.length)),
+    importers: Object.fromEntries(entries(value.importers).filter((entry): entry is [string, string] => typeof entry[1] === 'string')),
     readersTold: ids(value.readersTold),
   };
 }
+
+/** La decisión tal como vale en `scope`: la tomada para otro destino (una organización retirada) no cuenta aquí. */
+export const decisionFor = (decision: LocalImportState, scope: string): Pick<LocalImportState, 'status' | 'importedIds'> =>
+  decision.scope === scope ? decision : { status: 'undecided', importedIds: [] };
+
+/** Añade las marcas de una importación a las que ya esperaban. */
+export const joinCopies = (copies: LocalImportState['copies'], added: Record<string, string>): LocalImportState['copies'] =>
+  ({ ...copies, ...Object.fromEntries(Object.entries(added).map(([id, mark]) => [id, [...new Set([...(copies[id] ?? []), mark])]])) });
 
 type Full = Required<OrganizationWorkspace>;
 /** Un archivo antiguo puede no traer todas las colecciones. */
@@ -250,7 +270,8 @@ export function importLocalWorkspace(orgWorkspace: Partial<OrganizationWorkspace
   const resolver = (self: string, create: boolean) => (entity: WorkspaceEntity, id: string): string => {
     const target = entity === 'project' ? (id === self || liveProjects.has(id) ? id : undefined)
       : entity === 'folder' ? folderOf(id, create)
-      : entity === 'client' ? clientTo.get(id)
+      // Un cliente que aquí ya no está vale si Electsun lo tiene.
+      : entity === 'client' ? clientTo.get(id) ?? (orgClients.has(id) ? id : undefined)
       : entity === 'equipment' ? equipmentOf(id, create)?.id
       // Una propuesta importada se emite como Electsun, igual que cualquiera de la organización.
       : entity === 'company' ? company?.id
@@ -263,18 +284,17 @@ export function importLocalWorkspace(orgWorkspace: Partial<OrganizationWorkspace
   const templates = libraryCopy<(typeof library.templates.items)[number]>('templates', (item) => mapReferences(item, TEMPLATE_REFERENCES, resolver(item.id, false)));
   templateIds = ids(templates.items);
 
-  const importProject = (project: ProjectSimulation, create: boolean): ProjectSimulation => {
+  /** `projectId`: la propuesta a la que pertenece (en el historial, la suya). */
+  const importProject = (project: ProjectSimulation, create: boolean, projectId = project.id): ProjectSimulation => {
     const next = mapReferences(project, DOCUMENT_REFERENCES, resolver(project.id, create));
-    const { commercial } = next;
+    const commercial = importedCommercial({ ...project, id: projectId }, user);
     return {
       ...next,
-      specs: linkGroups(next.specs, create),
+      // Anterior a 2.7.1: sin grupos no habría equipos que enlazar ni copiar.
+      specs: linkGroups(next.specs && migrateLegacySpecs(next.specs), create),
       ...(next.proposalLink ? { proposalLink: { ...next.proposalLink, parentId: next.proposalLink.parentId ?? null } } : {}),
-      // Responsable: quien importa. Los seguimientos conservan su texto y sus nombres; no había cuentas que nombrar.
-      ...(commercial ? { commercial: {
-        ...commercial, ownerId: user.id, ownerName: user.name, updatedById: undefined,
-        ...(commercial.reports ? { reports: commercial.reports.map((report) => ({ ...report, ownerId: undefined, createdById: undefined })) } : {}),
-      } } : {}),
+      // Responsable: quien importa; quién lo era queda escrito en los seguimientos.
+      ...(commercial ? { commercial } : {}),
       organizationId: user.organizationId, syncServerUrl: serverUrl, version: 1, baseVersion: 0, syncStatus: 'pending', pendingCanonicalAck: undefined,
       authorId: user.id, authorName: user.name, authorEmail: user.email, lastModifiedBy: user.name,
       isDeleted: false, deletedAt: undefined, deletedBy: undefined,
@@ -309,7 +329,7 @@ export function importLocalWorkspace(orgWorkspace: Partial<OrganizationWorkspace
   const snapshotsByProject = { ...org.snapshotsByProject };
   for (const { id } of projects) {
     const points = local.snapshotsByProject[id];
-    if (points?.length) snapshotsByProject[id] = points.map((point): ProjectSnapshot => (point.data ? { ...point, data: importProject(point.data, false) } : point));
+    if (points?.length) snapshotsByProject[id] = points.map((point): ProjectSnapshot => (point.data ? { ...point, data: importProject(point.data, false, id) } : point));
   }
 
   return {

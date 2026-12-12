@@ -10,7 +10,6 @@ import { importLocalWorkspace } from '../store/sync/localImport';
 import { emptyWorkspace, type OrganizationWorkspace } from '../store/sync/organizationWorkspace';
 import { registerPersistFlush } from '../store/persistence/persistFlush';
 import { serializeSimulationStore } from '../store/persistence/serializeSimulationStore';
-import { hydrateSimulationStore } from '../store/persistence/hydrateSimulationStore';
 import { BENCHMARK_PROJECT } from '../engine/referenceCase';
 import { DEFAULT_EQUIPMENT_CATALOG } from '../data/defaultEquipmentCatalog';
 import { DEFAULT_LOCAL_COMPANY } from '../types/companyProfile';
@@ -20,27 +19,27 @@ import { featureScope } from '../../shared/applicationFeatures';
 import { emptyQuotationContent } from '../../shared/quotations';
 import { printedSignature, printedStamp } from '../features/quotations/library';
 import type { ProjectSimulation, SolarEquipmentItem } from '../types';
-import { installSyntheticAccountsApi, sleep, until, withOnline } from './support/syntheticAccountsApi';
-import { createSyntheticOrgData } from './support/syntheticOrgData';
+import { withOnline } from './support/syntheticAccountsApi';
+import { STAMP, createLocalInstall, localProject, projectOf } from './support/localInstall';
 
 const serverUrl = 'https://importacion.example.invalid';
 const org = 'org-importacion';
 const scope = featureScope(serverUrl, org);
-const stamp = '2026-11-01T12:00:00.000Z';
-const api = installSyntheticAccountsApi(serverUrl, org, [
+const stamp = STAMP;
+const app = createLocalInstall(serverUrl, org, [
   { id: 'u-ana', name: 'Ana', email: 'ana@example.invalid', password: 'clave-ana-1', role: 'EDITOR' },
   { id: 'u-beto', name: 'Beto', email: 'beto@example.invalid', password: 'clave-beto-1', role: 'EDITOR' },
   { id: 'u-lector', name: 'Lia', email: 'lia@example.invalid', password: 'clave-lia-1', role: 'LECTOR' },
 ]);
-const initial = { ...store.getState() };
+const { api, initial, gateDone, sync, importNow, reopen } = app;
 const panel = DEFAULT_EQUIPMENT_CATALOG.find((item) => item.type === 'panel')!;
 const battery = DEFAULT_EQUIPMENT_CATALOG.find((item) => item.type === 'battery')!;
 const item = (id: string, name: string, extra: Partial<SolarEquipmentItem> = {}): SolarEquipmentItem => ({ ...structuredClone(panel), id, displayName: name, organizationId: undefined, powerW: 611, isCustom: true, supplierPrices: [{ id: `sp-${id}`, supplierName: 'Suplidor local', priceUSD: 99, updatedAt: stamp }] as never, ...extra });
 const panelGroup = (extra: object) => ({ ...structuredClone(BENCHMARK_PROJECT.specs.panels![0]), catalogItemId: undefined, ...extra });
-const local = (id: string, extra: Partial<ProjectSimulation> = {}): ProjectSimulation => ({ ...structuredClone(BENCHMARK_PROJECT), id, client: { ...BENCHMARK_PROJECT.client, name: `Cliente ${id}` }, createdAt: stamp, updatedAt: stamp, syncStatus: 'local_only', isDeleted: false, companyProfileId: DEFAULT_LOCAL_COMPANY.id, ...extra } as ProjectSimulation);
+const local = localProject;
 const snapshot = (project: ProjectSimulation) => ({ id: `s-${project.id}`, projectId: project.id, versionNumber: 1, label: 'v1', type: 'manual' as const, authorName: 'Local', createdAt: stamp, systemCapacityKWp: 1, netInvestmentUSD: 1, panelCount: 1, data: project });
 const quotation = (id: string, extra: object = {}) => ({
-  ...emptyQuotationContent('2026-11-01', { client: { name: 'Hotel', attention: '', taxId: '', phone: '', email: '', address: '' }, issuer: { name: 'Mi empresa', taxId: '', address: '', phone: '', email: '', website: '', logo: '' }, items: [{ id: 'l1', kind: 'product', description: 'Panel', detail: '', quantity: 1, unit: 'ud', unitPriceCents: 1000 }] as never }),
+  ...emptyQuotationContent('2026-11-01', { client: { name: 'Hotel', attention: '', taxId: '', phone: '', email: '', address: '' }, issuer: { name: 'Mi empresa', taxId: '', address: '', phone: '', email: '', website: '', logo: '' }, items: [{ id: 'l1', kind: 'item', description: 'Panel', detail: '', quantity: 1, unit: 'ud', unitPriceCents: 1000 }] as never }),
   id, number: 'COT-2026-0001', version: 0, baseVersion: 0, createdById: '', createdBy: 'Local', createdAt: stamp, updatedAt: stamp, ...extra,
 });
 
@@ -56,9 +55,9 @@ function localWorkspace(): Partial<OrganizationWorkspace> {
     activeProjectId: 'l-1',
     snapshotsByProject: { 'l-1': [snapshot({ ...main, folderId: 'f-sin-uso' })] },
     folders: [{ id: 'f-usada', name: 'Residencial', createdAt: stamp }, { id: 'f-sin-uso', name: 'Vacía', createdAt: stamp }],
-    clients: [{ id: 'c-1', kind: 'person', name: 'Uno', taxId: '', phone: '', email: '', address: '', province: '', notes: '', createdAt: stamp }, { id: 'c-igual', kind: 'company', name: 'Hotel Local', taxId: '1-01-00001-1', phone: '', email: '', address: '', province: '', notes: '', createdAt: stamp }] as never,
+    clients: [{ id: 'c-1', kind: 'persona', name: 'Uno', taxId: '', phone: '', email: '', address: '', province: '', notes: '', createdAt: stamp }, { id: 'c-igual', kind: 'empresa', name: 'Hotel Local', taxId: '1-01-00001-1', phone: '', email: '', address: '', province: '', notes: '', createdAt: stamp }] as never,
     quotations: [
-      quotation('q-1', { status: 'issued', sourceProjectId: 'l-1', folderId: 'f-usada', clientId: 'c-1', items: [{ id: 'l1', kind: 'product', description: 'Panel', detail: '', quantity: 1, unit: 'ud', unitPriceCents: 1000, catalogItemId: 'eq-propio' }], design: { ...emptyQuotationContent('2026-11-01').design, showSignature: true, signature: { name: 'Firma local', role: '', image: 'data:image/png;base64,iVBORw0KGgo=' } } }),
+      quotation('q-1', { status: 'issued', sourceProjectId: 'l-1', folderId: 'f-usada', clientId: 'c-1', items: [{ id: 'l1', kind: 'item', description: 'Panel', detail: '', quantity: 1, unit: 'ud', unitPriceCents: 1000, catalogItemId: 'eq-propio' }], design: { ...emptyQuotationContent('2026-11-01').design, showSignature: true, signature: { name: 'Firma local', role: '', image: 'data:image/png;base64,iVBORw0KGgo=' } } }),
       quotation('q-2', { sourceProjectId: 'l-papelera', issuer: { name: 'Otra Firma SRL', taxId: '', address: '', phone: '', email: '', website: '', logo: '' } }),
       quotation('q-anulada', { status: 'void' }),
     ] as never,
@@ -69,27 +68,9 @@ function localWorkspace(): Partial<OrganizationWorkspace> {
     equipmentCatalog: [...DEFAULT_EQUIPMENT_CATALOG, item('eq-propio', 'Panel propio 611'), item('eq-comun-local', 'Panel comun 600', { powerW: 600 }), item('eq-sin-uso', 'Sin uso 1')],
   };
 }
-let data = createSyntheticOrgData(org);
-const gateDone = async (id: string) => {
-  const u = api.user(id);
-  assert.equal((await store.getState().loginUser(u.email, u.password)).success, true);
-  if (store.getState().accessBootstrap?.status !== 'done') assert.deepEqual(await store.getState().runAccessBootstrap(), { status: 'done' });
-  await until(() => !store.getState().isSyncing, 'sincronización tras entrar');
-  await sleep(5);
-};
-/** Instalación de una versión sin sesión obligatoria, con `workspace` en su espacio local activo. */
-const install = (workspace: Partial<OrganizationWorkspace>, seed: () => void = () => {}) => {
-  store.setState(initial, true);
-  data = createSyntheticOrgData(org); api.data = data; api.online = true; api.seen.length = 0;
-  seed();
-  store.setState({ syncSettings: { serverUrl, authToken: null, currentUser: null, autoSyncEnabled: false, lastSyncTimestamp: null }, ...emptyWorkspace(), ...structuredClone(workspace), workspaceScope: 'local', organizationWorkspaces: {}, accessBootstrap: null, accessBootstrapRun: null, accountPending: {} } as never);
-};
-const sync = async () => { const result = await store.getState().syncProjectsWithServer(true); await sleep(5); return result; };
-const projectOf = (id: string) => store.getState().projects.find((p) => p.id === id);
-const importNow = async () => { const result = await store.getState().importLocalProposals(); assert.ok(result.ok, JSON.stringify(result)); return result; };
+let data = app.data;
+const install = (workspace: Partial<OrganizationWorkspace>, seed: () => void = () => {}) => app.install(workspace, () => { data = app.data; seed(); });
 const offered = () => shouldOfferLocalImport(store.getState());
-/** Cierre y apertura: lo que hay en el disco pasa por la hidratación real. */
-const reopen = (saved: string) => { const state = { ...store.getState(), ...JSON.parse(saved) }; store.setState(initial, true); hydrateSimulationStore(state); store.setState(state); };
 
 try {
   // ── 1. Recorrido completo: se ofrece tras la puerta, se copia con referencias resueltas y sube con quien importa como autor.
@@ -97,8 +78,8 @@ try {
   install(before, () => {
     data.seed('projects', { ...local('e-1'), organizationId: org, syncStatus: 'synced' });
     data.seed('equipment', item('eq-comun', ' PANEL  Común 600', { powerW: 600, organizationId: org }));
-    data.seed('clients', { id: 'c-electsun', kind: 'company', name: 'Hotel SRL', taxId: '101000011', phone: '', email: '', address: '', province: '', notes: '', createdAt: stamp });
-    data.seed('signatures', { id: 'firma-electsun', kind: 'signature', name: 'Oficial', personName: 'Otra persona', title: '', image: 'data:image/png;base64,iVBORw0KGgo=', isDefault: true, createdById: 'u-beto', createdBy: 'Beto', createdAt: stamp });
+    data.seed('clients', { id: 'c-electsun', kind: 'empresa', name: 'Hotel SRL', taxId: '101000011', phone: '', email: '', address: '', province: '', notes: '', createdAt: stamp });
+    data.seed('signatures', { id: 'firma-electsun', kind: 'signature', name: 'Oficial', role: '', image: 'data:image/png;base64,iVBORw0KGgo=', isDefault: true, createdById: 'u-beto', createdBy: 'Beto', createdAt: stamp });
   });
   assert.equal(offered(), false, 'sin sesión no hay oferta');
   await gateDone('u-ana');
@@ -111,13 +92,14 @@ try {
   assert.equal(offered(), false, 'no se vuelve a ofrecer');
   const imported = projectOf('l-1')!;
   assert.deepEqual([imported.syncStatus, imported.organizationId, imported.authorId, imported.authorName, imported.lastModifiedBy], ['pending', org, 'u-ana', 'Ana', 'Ana'], 'pendiente y de quien importa');
-  assert.deepEqual([imported.commercial?.ownerId, imported.commercial?.reports?.[0].ownerName, imported.commercial?.reports?.[0].ownerId], ['u-ana', 'Persona local', undefined]);
+  assert.deepEqual([imported.commercial?.ownerId, imported.commercial?.reports?.[0].ownerName, imported.commercial?.reports?.[0].ownerId, imported.commercial?.reports?.[0].note], ['u-ana', undefined, undefined, 'visita\n\nResponsable: Persona local']);
   assert.equal(imported.folderId, 'f-usada');
   assert.ok(store.getState().folders.some((f) => f.id === 'f-usada') && !store.getState().folders.some((f) => f.id === 'f-sin-uso'), 'solo las carpetas en uso');
   assert.equal(projectOf('l-2')!.folderId, undefined, 'un enlace que ya no llevaba a nada se suelta');
   assert.equal(projectOf('l-2')!.proposalLink?.parentId, 'l-1');
   assert.equal(projectOf('l-3')!.proposalLink?.parentId, null, 'su original está en la papelera: queda suelta');
   assert.equal(projectOf('l-3')!.clientId, 'c-electsun', 'el mismo RNC es el cliente que ya está en Electsun');
+  assert.deepEqual(store.getState().clients.map((c) => c.id).sort(), ['c-1', 'c-electsun'], 'y no se da de alta otra vez');
   const groups = imported.specs.panels!;
   assert.equal(groups[0].catalogItemId, 'eq-propio');
   assert.equal(groups[0].selectedSupplierInfo?.supplierPriceId, 'sp-eq-propio', 'el equipo copiado lleva su oferta');
@@ -139,6 +121,8 @@ try {
   assert.deepEqual([...data.rows.projects.keys()].sort(), ['e-1', 'l-1', 'l-2', 'l-3']);
   assert.equal(data.rows.projects.get('l-1')!.createdById, 'u-ana');
   assert.deepEqual([...data.rows.quotations.keys()].sort(), ['q-1', 'q-2']);
+  assert.deepEqual([...data.rows.clients.keys()].sort(), ['c-1', 'c-electsun']);
+  assert.deepEqual(data.rejected, [], 'la API no rechaza nada por su contenido');
   assert.ok(data.rows.equipment.has('eq-propio') && data.rows.folders.has('f-usada') && data.rows.clients.has('c-1') && data.rows.signatures.has('firma-local'));
   assert.ok(store.getState().projects.every((p) => p.syncStatus === 'synced'), 'todo confirmado');
   assert.deepEqual(store.getState().localImport.copies, {}, 'sin copias por confirmar');
@@ -357,6 +341,18 @@ try {
   assert.equal(stampAfter(stamped, 'data:image/png;base64,ELECTSUN'), 'data:image/png;base64,ELECTSUN', 'si pasa a emitir Electsun, su sello');
   const folderless = importLocalWorkspace({ ...emptyWorkspace(), folderDeletionQueue: [{ id: 'f', baseVersion: 1 }] as never }, { projects: [local('p', { folderId: 'f' })], folders: [{ id: 'f', name: 'Vieja', createdAt: stamp }] }, context).workspace;
   assert.deepEqual([folderless.folders, folderless.folderChanges, folderless.projects[0].folderId], [[], {}, undefined]);
+
+  // Lo que esta organización ya mandó borrar no se ofrece ni se copia, aunque el borrado siga en cola.
+  const queued = { ...emptyWorkspace(), projectDeletionQueue: [{ id: 'l-1' }], quotationDeletionQueue: [{ id: 'q-1' }], clientDeletionQueue: [{ id: 'c-1' }] } as never as OrganizationWorkspace;
+  const rest = importLocalWorkspace(queued, { projects: [local('l-1'), local('l-2')], quotations: [quotation('q-1'), quotation('q-2')] as never, clients: before.clients }, context);
+  assert.deepEqual([rest.workspace.projects.map((p) => p.id), rest.workspace.quotations.map((q) => q.id), rest.workspace.clients.map((c) => c.id), rest.alreadyThere], [['l-2'], ['q-2'], ['c-igual'], 1]);
+  // Cuentas de otro servidor en los seguimientos y un precio genérico que Electsun no tiene: la API los rechazaría o no llevarían a nada.
+  const stale = importLocalWorkspace(emptyWorkspace(), { projects: [local('p', {
+    commercial: { status: 'approved', note: 'n', ownerId: 'u-vieja', updatedById: 'u-vieja', reports: [{ id: 'r', projectId: 'p', status: 'approved', note: 'n', ownerId: 'u-vieja', createdById: 'u-vieja', createdAt: stamp }] },
+    specs: { ...BENCHMARK_PROJECT.specs, panels: [panelGroup({ id: 'g', brandModel: 'Panel suelto 999', genericPriceInfo: { priceUSD: 88, observedAt: stamp, observationId: 'obs-local' } })] } as never,
+  })] }, context).workspace.projects[0];
+  assert.deepEqual([stale.commercial!.ownerId, stale.commercial!.updatedById, stale.commercial!.reports![0].ownerId, stale.commercial!.reports![0].createdById], ['u', undefined, undefined, 'u']);
+  assert.deepEqual(stale.specs.panels![0].genericPriceInfo, { priceUSD: 88, observedAt: stamp, observationId: '' }, 'el precio escrito queda; el registro que nadie tiene, no');
 
   // Nada que ofrecer: instalación nueva o sin propuestas.
   install({});

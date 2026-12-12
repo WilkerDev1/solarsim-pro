@@ -115,6 +115,22 @@ function normalizeStoredProject(p: ProjectSimulation): ProjectSimulation {
   return updated;
 }
 
+/** Propuestas e historial de un espacio archivado o de una parcela; no se reescribe lo que ya estaba al día. */
+function normalizeStoredDocuments(workspace: Partial<Pick<SimulationStore, 'projects' | 'snapshotsByProject'>>): void {
+  if (Array.isArray(workspace.projects)) {
+    const projects = workspace.projects.map(normalizeStoredProject);
+    if (projects.some((project, index) => project !== workspace.projects![index])) workspace.projects = projects;
+  }
+  for (const [id, points] of Object.entries(workspace.snapshotsByProject ?? {})) {
+    if (!Array.isArray(points)) continue;
+    const next = points.map((point) => {
+      const specs = point?.data?.specs && migrateLegacySpecs(point.data.specs);
+      return specs && specs !== point.data.specs ? { ...point, data: { ...point.data, specs } } : point;
+    });
+    if (next.some((point, index) => point !== points[index])) workspace.snapshotsByProject = { ...workspace.snapshotsByProject, [id]: next };
+  }
+}
+
 export interface HydrateOptions {
   /** Solo para pruebas: la bandera del encendido del asistente (por defecto, APP_ASSISTANT_ON_BY_DEFAULT). */
   appAssistantOnByDefault?: boolean;
@@ -264,6 +280,8 @@ export function hydrateSimulationStore(state: SimulationStore | undefined, optio
       Object.assign(parcel, { pricePending, proposalPriceLive });
     }
     initializeWorkspaces(state);
+    // También lo archivado y lo apartado: pasa al espacio activo, o se importa, sin volver a hidratarse.
+    for (const workspace of [...Object.values(state.organizationWorkspaces ?? {}), ...Object.values(state.accountPending)]) if (workspace) normalizeStoredDocuments(workspace);
     dropActiveWorkspaceArchive(state);
     const downloadedScopes = downloadedArchiveScopes(state, pinnedApiOrigin());
     pinWebApiOrigin(state);

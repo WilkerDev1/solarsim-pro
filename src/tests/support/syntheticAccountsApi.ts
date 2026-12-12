@@ -25,6 +25,8 @@ export function installSyntheticAccountsApi(serverUrl: string, organizationId: s
     /** Datos con CAS, lápidas y topes (`syntheticOrgData.ts`); sin él, las propuestas en memoria de siempre. */
     data: null as SyntheticOrgData | null,
     failPush: false,
+    /** El servidor guarda el lote pero la respuesta se pierde (se cortó la red justo entonces). */
+    losePushReply: false,
     /** Sin `/api/bootstrap` ni `/api/me/profile` (API 2.17.1). */
     legacy: false,
     /** Con el cambio de contraseña ya hecho en el servidor y antes de que su respuesta llegue. */
@@ -55,6 +57,7 @@ export function installSyntheticAccountsApi(serverUrl: string, organizationId: s
     if (path === '/api/organization/features') return json({ organizationId, ...featurePolicy });
     if (path === '/api/organization/profile') return json({ success: true, organizationId, ...companyProfile });
     const stored = api.failPush && path === '/api/sync/push' ? null : api.data?.handle({ method, path, body, since: url.searchParams.get('since'), userId: u.id, userName: u.name });
+    if (stored && api.losePushReply && path === '/api/sync/push') throw new TypeError('Failed to fetch');
     if (stored) return json(stored.body, stored.status);
     if (path === '/api/sync/pull') {
       const since = Date.parse(body?.lastSyncTimestamp ?? '') || 0;

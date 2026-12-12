@@ -619,7 +619,9 @@ const closedSignOutPrompt = { open: false, syncing: false, error: null };
           return { projects: reconciled.projects, projectDeletionQueue: acknowledgeQueuedProjectDeletions(state.projectDeletionQueue, push.results!, scope, sentBatch), activeProjectId: reconciled.idChanges[state.activeProjectId] || state.activeProjectId, activeConflict, projectConflicts, snapshotsByProject, undoHistory };
         });
         if (push.results.length !== sentBatch.length) throw new Error('El servidor no confirmó todos los documentos enviados.');
-        conflicts -= get().settleLocalImport();
+        conflicts -= get().settleLocalImport({
+          projects: push.results.filter((result) => result.status === 'conflict' && result.reason === 'organization_mismatch').map((result) => result.originalId || result.id),
+        });
       }
       await get().syncOrganizationCompanyProfile();
       ensureCurrent();
