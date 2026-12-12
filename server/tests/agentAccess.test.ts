@@ -15,6 +15,7 @@ import {
   startEphemeralPostgres,
   type EphemeralPostgres,
 } from "./helpers/ephemeralPostgres.js";
+import { seedAdmin } from "./helpers/accounts.js";
 
 const secret =
   "test-only-private-secret-never-used-outside-local-tests-0123456789";
@@ -73,15 +74,8 @@ const asAgent = (
     "X-SolarSim-Agent-Client": "claude-ai",
   });
 
-async function register(name: string) {
-  const r = await request("POST", "/api/auth/register", undefined, {
-    name,
-    email: `${name}@example.test`,
-    password: "isolated-password",
-  });
-  assert.equal(r.status, 200);
-  return { ...r.body.user, token: r.body.token };
-}
+/** A new organization with its ADMIN, seeded in the database (public registration is not a fixture). */
+const register = (name: string) => seedAdmin(pool, app, name);
 async function provision(role: string, name: string) {
   const created = await request("POST", "/api/users", admin.token, {
     name,

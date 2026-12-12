@@ -9,6 +9,7 @@ import {
   readEquipment,
 } from "../../shared/equipment/index.js";
 import { asClient } from "./helpers/clientHeader.js";
+import { seedAdmin } from "./helpers/accounts.js";
 import {
   startEphemeralPostgres,
   type EphemeralPostgres,
@@ -337,17 +338,9 @@ test("migration 006 turns every stored project into groups-only, without changin
 });
 
 test("project capacity comes from the groups the client saves, not from the legacy mirror", async () => {
-  const admin = (await (
-    await app.request("/api/auth/register", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        name: "Capacidad",
-        email: "capacidad@example.test",
-        password: "isolated-password",
-      }),
-    })
-  ).json()) as any;
+  const admin = await seedAdmin(pool, app, "Capacidad", {
+    email: "capacidad@example.test",
+  });
   const push = async (
     id: string,
     specs: Record<string, unknown>,
@@ -415,17 +408,9 @@ test("project capacity comes from the groups the client saves, not from the lega
 });
 
 test("restoring a pre-2.7.1 history snapshot saves groups only and leaves the immutable history untouched", async () => {
-  const admin = (await (
-    await app.request("/api/auth/register", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        name: "Historial",
-        email: "historial@example.test",
-        password: "isolated-password",
-      }),
-    })
-  ).json()) as any;
+  const admin = await seedAdmin(pool, app, "Historial", {
+    email: "historial@example.test",
+  });
   const headers = {
     Authorization: `Bearer ${admin.token}`,
     "Content-Type": "application/json",
