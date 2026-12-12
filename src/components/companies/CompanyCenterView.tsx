@@ -6,10 +6,11 @@ import { useSimulationStore } from '../../store/useSimulationStore';
 import { draftOwnerKey } from '../../utils/draftOwnerKey';
 import { useShellMode } from '../../features/shell/useShellMode';
 import { confirmLeave, registerLeaveGuard } from '../../features/shell/viewLeaveGuard';
-import { CompanyBrandPage } from './CompanyBrandPage';
-import { TeamAccountsTab } from './TeamAccountsTab';
-import { initials, roleLabel } from './accountLabels';
+// Antes que las páginas: sus hojas de estilo parten de esta.
 import './company-center.css';
+import { CompanyBrandPage } from './CompanyBrandPage';
+import { AccountsPage } from './accounts/AccountsPage';
+import { initials, roleLabel } from './accountLabels';
 
 type CompanyTab = 'brand' | 'accounts';
 
@@ -64,7 +65,7 @@ export function CompanyCenterView() {
       </header>
       <main>
         <div className="cb-content">
-          {tab === 'brand' ? <CompanyBrandPage key={owner} registerLeaveGuard={registerLeaveGuard} /> : <TeamAccountsTab key={owner} registerLeaveGuard={registerLeaveGuard} />}
+          {tab === 'brand' ? <CompanyBrandPage key={owner} registerLeaveGuard={registerLeaveGuard} /> : <AccountsPage key={owner} registerLeaveGuard={registerLeaveGuard} />}
         </div>
       </main>
     </div>

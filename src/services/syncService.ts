@@ -504,51 +504,6 @@ export class SyncService {
     }
   }
 
-  /**
-   * Crear nuevo usuario de equipo (Solo ADMIN)
-   */
-  static async createCompanyUser(
-    serverUrl: string,
-    token: string,
-    payload: { name: string; email: string; password: string; role: UserRole }
-  ): Promise<{ success: boolean; user?: UserProfile; error?: string }> {
-    try {
-      const { data, error } = await this.readSuccess(await this.send(serverUrl, token, 'POST', '/api/users', payload), 'Error al crear usuario');
-      return error ? { success: false, error } : { success: true, user: data.user };
-    } catch (err: any) {
-      return { success: false, error: networkErrorMessage(err, 'Fallo de red al crear usuario') };
-    }
-  }
-
-  /**
-   * Actualizar usuario de equipo (Solo ADMIN)
-   */
-  static async updateCompanyUser(
-    serverUrl: string,
-    token: string,
-    userId: string,
-    payload: { name?: string; role?: UserRole; isActive?: boolean; password?: string }
-  ): Promise<{ success: boolean; user?: UserProfile; error?: string }> {
-    try {
-      const { data, error } = await this.readSuccess(await this.send(serverUrl, token, 'PATCH', `/api/users/${userId}`, payload), 'Error al actualizar usuario');
-      return error ? { success: false, error } : { success: true, user: data.user };
-    } catch (err: any) {
-      return { success: false, error: networkErrorMessage(err, 'Fallo de red al actualizar usuario') };
-    }
-  }
-
-  /**
-   * Eliminar usuario de equipo de la organización (Solo ADMIN)
-   */
-  static async deleteCompanyUser(serverUrl: string, token: string, userId: string): Promise<{ success: boolean; error?: string }> {
-    try {
-      const { error } = await this.readSuccess(await this.send(serverUrl, token, 'DELETE', `/api/users/${userId}`), 'Error al eliminar usuario');
-      return error ? { success: false, error } : { success: true };
-    } catch (err: any) {
-      return { success: false, error: networkErrorMessage(err, 'Fallo de red al eliminar usuario') };
-    }
-  }
-
   private static knownDocumentAssets(serverUrl: string): Set<string> {
     const key = this.cleanUrl(serverUrl);
     let known = serverDocumentAssets.get(key);

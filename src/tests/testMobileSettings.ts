@@ -133,8 +133,6 @@ assert.match(equipment, /min-w-\[690px\]/, 'la tabla de escritorio se conserva')
 assert.match(read('../components/common/equipment/CatalogEquipmentRow.tsx'), /if \(layout === "card"\)[\s\S]{0,2000}min-h-\[44px\]/);
 const editor = read('../components/common/EquipmentEditorModal.tsx');
 for (const piece of ['mobile-sheet suppliers-workspace', 'mobile-sheet-head', 'mobile-sheet-body', 'mobile-sheet-foot']) assert.ok(editor.includes(piece), `EquipmentEditorModal: ${piece}`);
-assert.match(read('../components/settings/sections/OrganizationSection.tsx'), /cc-table-cards[\s\S]*data-label="Acciones"/, 'miembros en tarjetas');
-assert.match(read('../components/settings/sections/OrganizationSection.tsx'), /<p data-settings-subtitle="">/, 'sin la explicación de roles en móvil');
 
 // ── 8. Clientes, Empresa y Papelera ──────────────────────────────────────────────────────────────────────────────────────
 const clientsHub = read('../components/clients/ClientsHubView.tsx');

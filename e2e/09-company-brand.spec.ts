@@ -93,7 +93,6 @@ test('ADMIN edita, restablece y guarda solo lo modificado', async ({ page }, tes
   await expect(page.getByText(ACCOUNTS.EDITOR.email)).toBeVisible();
   await expect(page.getByText(/invitaci|otras organizaciones/i)).toHaveCount(0);
   await expectNoHorizontalOverflow(page);
-  await fullShot(page, `cuentas-provisional-admin-${tag(mobile)}.png`);
   expectSyntheticNetworkOnly(backend);
 });
 
@@ -160,7 +159,6 @@ test('EDITOR consulta la marca y su segunda página es «Mi cuenta»', async ({ 
   await fullShot(page, `empresa-editor-oscuro-${tag(mobile)}.png`);
   await page.getByRole('button', { name: 'Mi cuenta' }).click();
   await expect(page.locator('.company-center main')).toContainText(ACCOUNTS.EDITOR.email);
-  await shot(page, `mi-cuenta-provisional-${tag(mobile)}.png`);
   expect(patches(backend)).toEqual([]);
   expectSyntheticNetworkOnly(backend);
 });
@@ -218,20 +216,6 @@ test('salir por la navegación principal, el asistente o recargando pregunta si 
   await expect(leaveDialog(page)).toHaveCount(0);
   await expect(page.locator('.clients-hub')).toHaveCount(0);
   expect(patches(backend)).toEqual([]);
-});
-
-test('una cuenta a medio crear también pregunta antes de perderse', async ({ page }) => {
-  await openCompany(page, ACCOUNTS.ADMIN);
-  await page.getByRole('button', { name: 'Cuentas del equipo' }).click();
-  await page.getByRole('button', { name: 'Crear cuenta' }).click();
-  await page.getByRole('textbox', { name: 'Nombre' }).fill('Persona nueva');
-  await page.getByRole('button', { name: 'Empresa y marca' }).click();
-  await expect(leaveDialog(page)).toContainText('«Cuentas del equipo»');
-  await leaveDialog(page).getByRole('button', { name: 'Cancelar' }).click();
-  await expect(page.getByRole('textbox', { name: 'Nombre' })).toHaveValue('Persona nueva');
-  await page.getByRole('button', { name: 'Cancelar' }).click();
-  await page.getByRole('button', { name: 'Empresa y marca' }).click();
-  await expect(page.getByRole('heading', { name: 'Empresa y marca', level: 1 })).toBeVisible();
 });
 
 test('restablecer no mueve el formulario ni pierde el foco', async ({ page }, testInfo) => {

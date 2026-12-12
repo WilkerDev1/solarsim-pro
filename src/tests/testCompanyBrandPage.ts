@@ -211,13 +211,11 @@ async function run() {
   for (const id of ['header', 'cover']) assert.ok(block(withoutLogo, id).includes('ELECTSUN SRL') && block(withoutLogo, id).includes('Lema QA'), `${id}: sin logo, el nombre y el lema`);
 
   // ── 8. Sin multiempresa en la interfaz ───────────────────────────────────────────────────────────────────────────────
-  const ui = ['CompanyCenterView', 'CompanyBrandPage', 'CompanyBrandPreview', 'TeamAccountsTab'].map((name) => read(`../components/companies/${name}.tsx`)).join('\n') + read('../components/settings/sections/OrganizationSection.tsx');
+  const ui = ['CompanyCenterView', 'CompanyBrandPage', 'CompanyBrandPreview', 'accounts/AccountsPage', 'accounts/AccountFormDialogs', 'accounts/MyAccountCard'].map((name) => read(`../components/companies/${name}.tsx`)).join('\n');
   assert.ok(!/switchOrganization|acceptInvitation|CompanyService\.(create|list|invit)|addCompany|deleteCompany\b|nvitaci|otras empresas/.test(ui), 'ni cambiar, crear o unirse a organizaciones, ni membretes locales');
   const css = read('../components/companies/company-center.css');
-  for (const dead of ['cc-section', 'cc-form', 'cc-status', 'cc-subtitle', 'company-field-wide', 'company-field-hint']) assert.ok(!css.includes(`.${dead}`), `CSS sin uso: ${dead}`);
-  const team = read('../components/settings/sections/OrganizationSection.tsx');
-  assert.ok(team.includes('roleLabel(member.role)') && team.includes('roleLabel(user.role)'), 'los roles con las etiquetas de la cabecera');
-  assert.match(read('../components/companies/CompanyCenterView.tsx'), /<TeamAccountsTab key=\{owner\} registerLeaveGuard=\{registerLeaveGuard\}/, 'la segunda página también protege lo que está a medias');
+  for (const dead of ['cc-section', 'cc-form', 'cc-status', 'cc-subtitle', 'company-field-wide', 'company-field-hint', 'company-fields', 'cc-actions', 'cc-inline', 'cc-notice', 'cc-error', 'cc-table-cards', 'cc-member-form', 'cc-org-head']) assert.ok(!css.includes(`.${dead}`), `CSS sin uso: ${dead}`);
+  assert.match(read('../components/companies/CompanyCenterView.tsx'), /<AccountsPage key=\{owner\} registerLeaveGuard=\{registerLeaveGuard\}/, 'la segunda página también protege lo que está a medias');
   console.log('testCompanyBrandPage: OK');
 }
 run().catch((error) => { console.error(error); process.exit(1); });

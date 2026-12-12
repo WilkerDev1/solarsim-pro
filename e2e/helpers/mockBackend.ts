@@ -2,7 +2,7 @@
  * Backend 100 % SINTÉTICO de la suite E2E web. `installMockBackend(page)` intercepta TODA la red de la página:
  *
  * - `/runtime-config.json` (staging sintético: API y visor en `.invalid`);
- * - la API Hono (`API_ORIGIN/api/**`): login con cuentas ADMIN/EDITOR/LECTOR, política, perfil, carpetas, clientes,
+ * - la API Hono (`API_ORIGIN/api/**`): login con cuentas ADMIN/EDITOR/LECTOR, política, perfil, cuentas del equipo, carpetas, clientes,
  *   cotizaciones, sync pull/push, catálogo y precios, anexos manuales (migración 013) y activos de documento;
  * - el Worker del visor (`VIEWER_ORIGIN/api/share**`) y el de producción (`propuesta.electsun.net`), este último
  *   prohibido;
@@ -20,6 +20,7 @@ import {
   type SyntheticAccount,
 } from './fixtures';
 import type { ProjectSimulation } from '../../src/types';
+import { createSyntheticTeam, type SeedAccount, type SyntheticTeam } from '../../src/tests/support/syntheticTeamServer';
 import { AI_PROVIDERS, ANTHROPIC_PROXY_BASE, GEMINI_PROXY_BASE, ORGANIZATION_AI_KEYS_PATH, anthropicErrorBody, organizationAiKeyPath, type AiProvider } from '../../shared/organizationAi';
 
 const PRODUCTION_HOSTS = ['solarsim.electsun.net', 'propuesta.electsun.net'];
@@ -107,6 +108,8 @@ export interface MockBackend {
   organizationAiKeys: Record<AiProvider, { key: string | null; version: number }>;
   /** Perfil de la empresa en el servidor sintético; cambiarlo desde la prueba simula que otro ADMIN guardó. */
   organizationProfile: { version: number; profile: Record<string, string> };
+  /** Cuentas del equipo con el contrato real (`shared/accounts.ts`); `touch` simula que otro ADMIN las cambió. */
+  team: SyntheticTeam;
   /** Mensaje de diagnóstico si hubo red inesperada. */
   networkReport(): string;
 }
@@ -125,6 +128,8 @@ export interface MockBackendOptions {
   organizationAiKeys?: Partial<Record<AiProvider, string>>;
   /** Perfil de la empresa que envía el servidor (lo que falte lo pone la marca de fábrica). */
   organizationProfile?: { version: number; profile: Record<string, string> };
+  /** Cuentas del equipo; las de `ACCOUNTS` están siempre y una semilla con su mismo `id` las sustituye. */
+  team?: SeedAccount[];
 }
 
 const json = (route: Route, status: number, body: unknown, headers: Record<string, string> = {}) =>
@@ -136,12 +141,6 @@ const corsHeaders = {
   'Access-Control-Allow-Headers': '*',
   'Access-Control-Expose-Headers': '*',
 };
-
-function accountFor(request: Request): SyntheticAccount | undefined {
-  const auth = request.headers()['authorization'] ?? '';
-  const token = auth.replace(/^Bearer\s+/i, '');
-  return Object.values(ACCOUNTS).find((account) => account.token === token);
-}
 
 function parseBody(request: Request): any {
   const raw = request.postData();
@@ -160,7 +159,20 @@ export async function installMockBackend(page: Page, options: MockBackendOptions
   const annex = await syntheticAnnex();
   let geminiScript = options.gemini;
   const storedKey = (provider: AiProvider) => ({ key: options.organizationAiKeys?.[provider] ?? null, version: options.organizationAiKeys?.[provider] ? 1 : 0 });
+  const base: SeedAccount[] = Object.values(ACCOUNTS).map(({ token: _, ...account }) => account as SeedAccount);
+  const team = createSyntheticTeam(ORG_ID, [...base.map((account) => ({ ...account, ...options.team?.find((seed) => seed.id === account.id) })), ...(options.team ?? []).filter((seed) => !base.some((account) => account.id === seed.id))]);
+  // Cambiar la contraseña invalida el token anterior y solo vale el devuelto.
+  const tokens = new Map<string, string>(Object.values(ACCOUNTS).map((account) => [account.token, account.id]));
+  const sessionOf = (id: string, token: string): SyntheticAccount | undefined => {
+    const stored = team.accounts.get(id);
+    return stored?.isActive ? { role: stored.role, id, name: stored.name, email: stored.email, password: stored.password, token } : undefined;
+  };
+  const accountFor = (request: Request) => {
+    const token = (request.headers()['authorization'] ?? '').replace(/^Bearer\s+/i, '');
+    return tokens.has(token) ? sessionOf(tokens.get(token)!, token) : undefined;
+  };
   const state: MockBackend = {
+    team,
     api: [], worker: [], gemini: [], anthropic: [], unexpected: [], production: [],
     projects: new Map([...(await syntheticProposals()), ...(options.extraProjects ?? [])].map((project) => [project.id, project])),
     equipment: new Map((options.equipment ?? []).map((item) => [item.id, item])),
@@ -187,8 +199,12 @@ export async function installMockBackend(page: Page, options: MockBackendOptions
 
     if (path === '/api/health') return json(route, 200, { status: 'ok', service: 'solarsim-api-e2e', version: 'e2e', database: 'sintética' });
     if (path === '/api/auth/login' && method === 'POST') {
-      const account = Object.values(ACCOUNTS).find((item) => item.email === body?.email && item.password === body?.password);
+      const stored = [...team.accounts.values()].find((item) => item.email === body?.email && item.password === body?.password);
+      const token = [...tokens].find(([, id]) => id === stored?.id)?.[0] ?? randomId('e2e-token-');
+      const account = stored && sessionOf(stored.id, token);
       if (!account) return json(route, 401, { success: false, error: 'Credenciales inválidas' });
+      tokens.set(token, account.id);
+      stored.lastLoginAt = nowIso();
       return json(route, 200, { success: true, token: account.token, user: userJson(account) });
     }
     if (path === '/api/auth/register') return json(route, 403, { success: false, error: 'Registro deshabilitado en el entorno sintético.' });
@@ -200,6 +216,11 @@ export async function installMockBackend(page: Page, options: MockBackendOptions
 
     if (path === '/api/auth/me') return json(route, 200, { success: true, user: userJson(account) });
     if (path === '/api/auth/refresh') return json(route, 200, { success: true, token: account.token, user: userJson(account) });
+    const accounts = team.handle({ method, path, query: url.searchParams, body, actorId: account.id });
+    if (accounts) {
+      if (path === '/api/auth/password' && accounts.status === 200) { tokens.delete(account.token); tokens.set(String(accounts.body.token), account.id); }
+      return json(route, accounts.status, accounts.body, accounts.headers);
+    }
     if (path === '/api/organization/features' && method === 'GET') return json(route, 200, { organizationId: ORG_ID, version: 1, settings: FEATURE_SETTINGS });
     // Claves de IA de la organización (ADR 0014), una por proveedor: estado para todos, clave solo para ADMIN, y los proxies.
     if (path.startsWith(ORGANIZATION_AI_KEYS_PATH)) {
@@ -282,7 +303,6 @@ export async function installMockBackend(page: Page, options: MockBackendOptions
     if (path === '/api/quotation-signatures' && method === 'GET') return json(route, 200, { success: true, signatures: [], deletedIds: [], serverTimestamp: nowIso() });
     if (path === '/api/tariffs' && method === 'GET') return json(route, 200, { success: true, tariffs: [] });
     if (path === '/api/notifications' && method === 'GET') return json(route, 200, { success: true, notifications: [] });
-    if (path === '/api/users' && method === 'GET') return json(route, 200, { success: true, users: Object.values(ACCOUNTS).map(userJson) });
 
     if (path === '/api/sync/pull' && method === 'POST') {
       const since = Date.parse(body?.lastSyncTimestamp ?? '1970-01-01T00:00:00.000Z');
