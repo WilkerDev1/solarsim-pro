@@ -27,11 +27,16 @@ async function run() {
     quitAndInstall: async () => { installs.push('windows'); return { success: true }; },
     installLinuxPackage: (type: string) => { installs.push(type); return new Promise((resolve) => { installed = resolve as never; }); },
   };
-  fakeWindow({ electronAPI: bridge });
+  fakeWindow();
   const { ProfileSection } = await import('../components/settings/sections/ProfileSection');
   const { IntegrationsSection } = await import('../components/settings/sections/IntegrationsSection');
   const { CompanyBrandPage } = await import('../components/companies/CompanyBrandPage');
-  const { UpdateModal } = await import('../components/common/UpdateModal');
+  const update = await import('../components/common/UpdateModal');
+  // Con el puente de Electron el servidor queda fijado en producción y no se cambia: solo lo ve la ventana de actualización.
+  const UpdateModal: typeof update.UpdateModal = (props) => {
+    Object.assign(globalThis.window, { electronAPI: bridge });
+    try { return update.UpdateModal(props); } finally { delete globalThis.window.electronAPI; }
+  };
 
   // ── 1. «Cerrar Sesión» e «Iniciar con otra cuenta» preguntan antes ───────────────────────────────────────────────────
   for (const [label, token] of [['Cerrar Sesión', 'token'], ['Iniciar con otra cuenta', null]] as const) {
