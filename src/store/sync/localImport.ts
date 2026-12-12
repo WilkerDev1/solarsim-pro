@@ -84,7 +84,8 @@ function importable(org: Partial<OrganizationWorkspace>, local: Partial<Organiza
 }
 
 export function localImportOffer(org: Partial<OrganizationWorkspace>, local: Partial<OrganizationWorkspace> | undefined, importedIds: readonly string[]): LocalImportOffer {
-  if (!local) return { projects: 0, quotations: 0, clients: 0, alreadyThere: 0 };
+  // Lo normal (nada guardado sin cuenta) sale sin recorrer el espacio: se consulta con cada cambio del store.
+  if (!local || !(local.projects?.length || local.quotations?.length || local.clients?.length)) return { projects: 0, quotations: 0, clients: 0, alreadyThere: 0 };
   const found = importable(org, local, importedIds);
   return { projects: found.projects.length, quotations: found.quotations.length, clients: found.clients.length, alreadyThere: found.alreadyThere };
 }

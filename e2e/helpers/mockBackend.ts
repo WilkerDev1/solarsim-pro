@@ -260,6 +260,15 @@ export async function installMockBackend(page: Page, options: MockBackendOptions
       clients.set(id, saved);
       return json(route, 201, { success: true, client: saved });
     }
+    const clientMatch = path.match(/^\/api\/clients\/([^/]+)$/);
+    if (clientMatch && method === 'PUT') {
+      if (!writer) return denied();
+      const id = decodeURIComponent(clientMatch[1]);
+      const version = Number(clients.get(id)?.version ?? 0) + 1;
+      const saved = { ...body, id, organizationId: ORG_ID, version, baseVersion: version, updatedAt: nowIso() };
+      clients.set(id, saved);
+      return json(route, version === 1 ? 201 : 200, { success: true, client: saved });
+    }
     if (path === '/api/quotations' && method === 'GET') return json(route, 200, { success: true, quotations: [...quotations.values()], deletedIds: [], serverTimestamp: nowIso(), localOnlyFieldsStored: [] });
     if (path === '/api/quotations' && method === 'POST') {
       if (!writer) return denied();

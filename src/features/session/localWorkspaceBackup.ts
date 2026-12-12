@@ -2,28 +2,32 @@
  * Propuestas guardadas en este equipo sin cuenta (espacio `local`). Una instalación anterior sin sesión las tiene en el
  * espacio activo; al iniciar sesión pasan, intactas, al archivo `organizationWorkspaces.local`. La puerta de acceso ofrece
  * exportar una copia `.json` con el formato de respaldo de siempre («Exportar todo», `type: 'projects_backup'`, que el
- * importador acepta): no se asignan a ninguna organización ni se borran. La importación explícita a Electsun es otra fase.
+ * importador acepta): exportar no las asigna a ninguna organización ni las borra. Copiarlas a Electsun es un paso explícito
+ * (`src/store/sync/localImport.ts`).
  */
 import type { ProjectSimulation } from '../../types';
 import type { ClientRecord } from '../../types/client';
+import type { QuotationRecord } from '../../types/quotation';
 import type { SimulationStore } from '../../store/types';
 import { CLIENT_VERSION } from '../../services/clientIdentity';
 
 export interface LocalWorkspaceBackup {
   projects: ProjectSimulation[];
   clients: ClientRecord[];
+  quotations: QuotationRecord[];
 }
 
-/** Propuestas (sin las de la papelera) y clientes del espacio `local`, esté activo o archivado. */
-export function localWorkspaceBackup(state: Pick<SimulationStore, 'workspaceScope' | 'projects' | 'clients' | 'organizationWorkspaces'>): LocalWorkspaceBackup {
+/** Propuestas (sin las de la papelera), clientes y cotizaciones del espacio `local`, esté activo o archivado. */
+export function localWorkspaceBackup(state: Pick<SimulationStore, 'workspaceScope' | 'projects' | 'clients' | 'quotations' | 'organizationWorkspaces'>): LocalWorkspaceBackup {
   const source = state.workspaceScope === 'local' ? state : state.organizationWorkspaces?.local;
   return {
     projects: (source?.projects ?? []).filter((project) => !project.isDeleted),
     clients: source?.clients ?? [],
+    quotations: source?.quotations ?? [],
   };
 }
 
-/** Mismo sobre que «Exportar todo» (`exportAllProjectsAsJSON`), con los clientes locales al lado. */
+/** Mismo sobre que «Exportar todo» (`exportAllProjectsAsJSON`), con los clientes y las cotizaciones locales al lado. */
 export function localBackupPayload(backup: LocalWorkspaceBackup, exportedAt = new Date().toISOString()) {
   return {
     app: 'SolarSim Pro',
@@ -33,6 +37,7 @@ export function localBackupPayload(backup: LocalWorkspaceBackup, exportedAt = ne
     totalProjects: backup.projects.length,
     projects: backup.projects,
     clients: backup.clients,
+    quotations: backup.quotations,
   };
 }
 
@@ -56,4 +61,10 @@ export function downloadJsonFile(fileName: string, payload: unknown): void {
   link.click();
   document.body.removeChild(link);
   URL.revokeObjectURL(url);
+}
+
+/** «Exportar copia (.json)» de lo guardado sin cuenta: la puerta, la oferta de importación y Ajustes. */
+export function downloadLocalBackup(state: Parameters<typeof localWorkspaceBackup>[0]): void {
+  const exportedAt = new Date().toISOString();
+  downloadJsonFile(localBackupFileName(exportedAt), localBackupPayload(localWorkspaceBackup(state), exportedAt));
 }

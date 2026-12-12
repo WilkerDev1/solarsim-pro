@@ -1,6 +1,12 @@
 import React, { useRef, useState } from 'react';
 import { useSimulationStore } from '../../../store/useSimulationStore';
 import { useShallow } from 'zustand/react/shallow';
+import { currentLocalImportOffer } from '../../../store/slices/localImportSlice';
+import { isEmptyOffer } from '../../../store/sync/localImport';
+import { downloadLocalBackup, localWorkspaceBackup } from '../../../features/session/localWorkspaceBackup';
+import { importResultText, LOCAL_ARCHIVE_TEXT, localItemsText } from '../../../features/session/localImportText';
+import { isWriterRole } from '../../../../shared/permissions';
+import { InfoTip } from '../../simulator/params/ui/InfoTip';
 import {
   Database,
   Download,
@@ -10,6 +16,44 @@ import {
   FileCode,
   RotateCcw,
 } from 'lucide-react';
+
+/**
+ * Lo guardado en este equipo sin cuenta: importarlo a Electsun si quedó algo por copiar (se rechazó la oferta) y exportarlo
+ * siempre. Discreto: sin nada archivado no se pinta.
+ */
+const LocalWorkspaceRow: React.FC = () => {
+  const { archived, offer, canImport, importLocalProposals } = useSimulationStore(useShallow((s) => {
+    const { projects, clients, quotations } = localWorkspaceBackup(s);
+    const left = currentLocalImportOffer(s);
+    return {
+      archived: s.syncSettings.currentUser ? localItemsText({ projects: projects.length, clients: clients.length, quotations: quotations.length }) : '0 clientes',
+      offer: isEmptyOffer(left) ? null : localItemsText(left),
+      canImport: !!s.syncSettings.currentUser && isWriterRole(s.syncSettings.currentUser.role),
+      importLocalProposals: s.importLocalProposals,
+    };
+  }));
+  const [state, setState] = useState<{ busy: boolean; text: string | null; failed?: boolean }>({ busy: false, text: null });
+  if (archived === '0 clientes') return null;
+  const runImport = async () => {
+    setState({ busy: true, text: null });
+    const result = await importLocalProposals();
+    setState({ busy: false, text: result.ok ? `${importResultText(result)}.` : result.error, failed: !result.ok });
+  };
+  const button = 'rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60 dark:border-[#27272a] dark:text-zinc-200 dark:hover:bg-[#27272a]';
+  return (
+    <div data-testid="local-workspace" data-settings-stack="" className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4 dark:border-[#27272a]">
+      <div className="min-w-0 text-xs text-slate-500 dark:text-zinc-400">
+        <h4 className="m-0 flex items-center gap-1 text-sm font-semibold text-slate-900 dark:text-white">Guardado en este equipo sin cuenta <InfoTip text={LOCAL_ARCHIVE_TEXT} label="Qué es esto" /></h4>
+        <p className="m-0 mt-0.5">{archived}{offer ? (canImport ? '' : ' · tu cuenta es de solo lectura y no puede importar') : ' · ya en Electsun'}</p>
+        {state.text && <p role={state.failed ? 'alert' : 'status'} className={`m-0 mt-1 ${state.failed ? 'text-rose-700 dark:text-rose-300' : 'text-emerald-700 dark:text-emerald-300'}`}>{state.text}</p>}
+      </div>
+      <div className="flex flex-wrap gap-2">
+        {offer && canImport && <button type="button" onClick={() => void runImport()} disabled={state.busy} aria-busy={state.busy || undefined} className={button}>{state.busy ? 'Importando…' : `Importar ${offer}`}</button>}
+        <button type="button" onClick={() => downloadLocalBackup(useSimulationStore.getState())} className={button}>Exportar copia (.json)</button>
+      </div>
+    </div>
+  );
+};
 
 export const BackupSection: React.FC = () => {
   const { projects, exportAllProjectsAsJSON, importProjectsFromJSON } = useSimulationStore(useShallow((s) => ({ projects: s.projects, exportAllProjectsAsJSON: s.exportAllProjectsAsJSON, importProjectsFromJSON: s.importProjectsFromJSON })));
@@ -124,6 +168,8 @@ export const BackupSection: React.FC = () => {
             <span>{backupMsg.text}</span>
           </div>
         )}
+
+        <LocalWorkspaceRow />
 
         {/* Versión & Sistema */}
         <div className="pt-4 border-t border-slate-100 dark:border-[#27272a] flex flex-wrap items-center justify-between text-xs text-slate-400 dark:text-zinc-500">

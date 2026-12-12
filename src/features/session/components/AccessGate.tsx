@@ -7,7 +7,7 @@ import { getWriterLockStatus, subscribeWriterLock, type WriterLockStatus } from 
 import { accessGateStage, canRunBootstrapInTab, NO_ACCOUNT_TEXT } from '../accessGate';
 import { BOOTSTRAP_STEP_LABELS, CRITICAL_BOOTSTRAP_STEPS, OFFLINE_FIRST_RUN_TEXT, type CriticalBootstrapStep } from '../accessBootstrap';
 import { normalizeRole } from '../../../../shared/permissions';
-import { downloadJsonFile, localBackupFileName, localBackupNotice, localBackupPayload, localWorkspaceBackup } from '../localWorkspaceBackup';
+import { downloadLocalBackup, localBackupNotice, localWorkspaceBackup } from '../localWorkspaceBackup';
 import { CLIENT_VERSION } from '../../../services/clientIdentity';
 import { InfoTip } from '../../../components/simulator/params/ui/InfoTip';
 import { UpdateModal } from '../../../components/common/UpdateModal';
@@ -171,14 +171,11 @@ const SignInCard: React.FC<{ staging: boolean; isDark: boolean; focusOnMount?: b
 
 /**
  * Propuestas guardadas en este equipo sin cuenta (instalación anterior sin sesión): un enlace discreto para exportar una
- * copia `.json`. No las asigna a ninguna organización ni las borra; con sesión siguen en el archivo `local`.
+ * copia `.json`. No las asigna a ninguna organización ni las borra; tras entrar se ofrece importarlas (`LocalImportDialog`).
  */
 const LocalBackupLink: React.FC = () => {
   const count = useSimulationStore((s) => localWorkspaceBackup(s).projects.length);
-  const exportCopy = () => {
-    const exportedAt = new Date().toISOString();
-    downloadJsonFile(localBackupFileName(exportedAt), localBackupPayload(localWorkspaceBackup(useSimulationStore.getState()), exportedAt));
-  };
+  const exportCopy = () => downloadLocalBackup(useSimulationStore.getState());
   return <LocalBackupLinkView count={count} onExport={exportCopy} />;
 };
 

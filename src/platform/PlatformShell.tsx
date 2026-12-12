@@ -18,6 +18,7 @@ import { isQaFixtureContext, passwordChangePending, shouldShowAccessGate } from 
 import { isBootstrapDoneFor } from '../features/session/accessBootstrap';
 import { activeAccessScope } from '../features/session/accessGate';
 import { AccessGate } from '../features/session/components/AccessGate';
+import { LocalImportDialog } from '../features/session/components/LocalImportDialog';
 import { SignOutDialog } from '../features/session/components/SignOutDialog';
 
 /**
@@ -60,6 +61,7 @@ export const PlatformShell: React.FC<{ children: React.ReactNode }> = ({ childre
     <>
       {showGate && !passwordOverlay ? <AccessGate /> : children}
       {passwordOverlay && <PasswordOverlay />}
+      {!showGate && !qaFixture && <LocalImportDialog />}
       <SignOutDialog />
       {web && <WriterLockNotice status={writer} />}
       <StorageQuotaNotice />
