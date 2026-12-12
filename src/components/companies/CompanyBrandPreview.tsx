@@ -3,7 +3,7 @@ import { createDocumentTextContext, issuerDisplayName, resolveDocumentText } fro
 import { PDF_COLOR_THEMES } from '../../constants/pdfThemes';
 import { companyDocumentSnapshot } from '../../utils/companyDocumentSnapshot';
 import { documentLogo } from '../../utils/documentLogo';
-import { coverAddressLines, footerAddressLines, useDocumentFont } from '../pdf/footerAddress';
+import { coverAddressLines, footerAddressLines, instagramHandle, useDocumentFont } from '../pdf/footerAddress';
 import type { CompanyProfile } from '../../types';
 
 /** Tema con que nacen las propuestas (`useDocumentLayout`). */
@@ -25,7 +25,7 @@ export function CompanyBrandPreview({ company }: { company: CompanyProfile }) {
   const slogan = text('company.slogan');
   const address = text('company.footer');
   const pageCounter = text('footer.pageCounter').replace('{page}', '2').replace('{total}', '8');
-  const contact = [text('company.phone'), text('company.website'), `@${text('company.instagram')}`];
+  const contact = [text('company.phone'), text('company.website'), instagramHandle(text('company.instagram'))];
   // Recortadas donde las recorta el PDF; aquí ocupan más líneas porque la hoja es más estrecha.
   useDocumentFont();
   const footer = footerAddressLines(address, pageCounter).join(' ');
@@ -71,10 +71,10 @@ export function CompanyBrandPreview({ company }: { company: CompanyProfile }) {
           </div>
           <div className="cb-cover-title">CLIENTE</div>
           <div className="cb-sheet-foot cb-cover-contact">
-            <span><Phone size={10} color={THEME.primary} aria-hidden="true" />{contact[0]}</span>
-            <span><Globe size={10} color={THEME.primary} aria-hidden="true" />{contact[1]}</span>
-            <span><Instagram size={10} color={THEME.primary} aria-hidden="true" />{contact[2]}</span>
-            <span><MapPin size={10} color={THEME.secondary} aria-hidden="true" />{coverAddress}</span>
+            {contact[0] && <span><Phone size={10} color={THEME.primary} aria-hidden="true" />{contact[0]}</span>}
+            {contact[1] && <span><Globe size={10} color={THEME.primary} aria-hidden="true" />{contact[1]}</span>}
+            {contact[2] && <span><Instagram size={10} color={THEME.primary} aria-hidden="true" />{contact[2]}</span>}
+            {coverAddress && <span><MapPin size={10} color={THEME.secondary} aria-hidden="true" />{coverAddress}</span>}
           </div>
         </div>
       </div>

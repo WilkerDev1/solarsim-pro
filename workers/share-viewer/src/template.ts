@@ -125,12 +125,11 @@ export function renderProposalPage(stored: StoredProposal): string {
   const custom = project.customization || {};
 
   const companyName = custom.companyName || 'electsun';
-  const companySlogan = custom.companySlogan || 'El sol a tu favor';
-  const rawCompanyPhone = custom.companyPhone || '+1 (809) 378-6590';
-  const companyPhone = (rawCompanyPhone.includes('555-0199') || rawCompanyPhone.includes('5550199')) ? '+1 (809) 378-6590' : rawCompanyPhone;
-  const companyEmail = custom.companyEmail || 'info@electsun.com.do';
-  const companyRnc = custom.companyRnc || '';
-  const companyWebsite = custom.companyWebsite || 'electsun.net';
+  // La misma regla que el PDF: un dato ausente usa el integrado; uno vacío, alguien lo quitó.
+  const companyText = (key: string) => viewerText(key, custom as Record<string, unknown>, client, createDocumentTextContext({ companyName })).trim();
+  const companySlogan = companyText('company.slogan');
+  const companyAddress = companyText('company.footer');
+  const companyRnc = companyText('company.rnc');
   const contactName = custom.contactName || client.name || 'Contacto';
   const rawClientPhone = custom.clientPhone || client.contactPhone || '809-378-6590';
   const clientPhone = (rawClientPhone.includes('555-0199') || rawClientPhone.includes('5550199')) ? '809-378-6590' : rawClientPhone;
@@ -435,12 +434,6 @@ export function renderProposalPage(stored: StoredProposal): string {
   })();
 
   const regParagraphs: string[] = docText('projectDescription.regulatoryNote').split('\n\n').filter(Boolean);
-
-  const cleanPhone = companyPhone.replace(/[^0-9]/g, '');
-  const whatsappMessage = encodeURIComponent(
-    `☀️ *Propuesta Solar Fotovoltaica (${systemCapacityKWp} kWp)*\n` +
-    `Estimado equipo de *${companyName}*, he revisado la propuesta web oficial para *${clientName}* (Cotización #${quoteNumber}) y deseo coordinar la visita técnica y siguientes pasos.`
-  );
 
   return `<!DOCTYPE html>
 <html lang="es" class="h-full bg-slate-100 text-slate-800 antialiased selection:bg-orange-500 selection:text-white">
@@ -1046,8 +1039,8 @@ ${paybackReached ? `              <tr class="bg-orange-50 text-orange-950 font-b
 
     <!-- FOOTER OFFICIAL INFORMATION -->
     <footer class="text-center text-xs text-slate-500 space-y-1.5 pt-4 pb-6 sm:pb-8 border-t border-sky-200">
-      <p class="font-bold text-slate-700">${escapeHtml(companyName)} — ${escapeHtml(companySlogan)}</p>
-      <p>${escapeHtml(custom.companyFooterText || `${province}, República Dominicana | ${companyWebsite}`)}</p>
+      <p class="font-bold text-slate-700">${escapeHtml([companyName, companySlogan].filter(Boolean).join(' — '))}</p>
+      ${companyAddress ? `<p>${escapeHtml(companyAddress)}</p>` : ''}
       ${companyRnc ? `<p>RNC: ${escapeHtml(companyRnc)}</p>` : ''}
       <p class="text-[11px] text-slate-400 pt-1.5 font-mono">
         Esta propuesta digital expira el: <span class="font-bold text-slate-600">${new Date(expiresAt).toLocaleDateString('es-DO', { day: '2-digit', month: 'long', year: 'numeric' })}</span>

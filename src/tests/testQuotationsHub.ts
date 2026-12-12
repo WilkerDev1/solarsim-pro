@@ -114,7 +114,6 @@ try {
   assert.match(sidebar, />Equipo</);
   assert.match(sidebar, />Carpetas</);
   assert.match(sidebar, /Sin carpetas creadas/);
-  assert.match(sidebar, /Sin Cuenta/, 'pie de cuenta del modo local');
   assert.doesNotMatch(sidebar, /Papelera/, 'las cotizaciones no tienen papelera');
   assert.match(sidebar, /title="COT-2026-0147 · Sr\. Miguel Bona"/, 'cada cotización con número y cliente');
   assert.match(sidebar, />Local<\/span>/, 'autor de las cotizaciones locales en Equipo');

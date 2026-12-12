@@ -77,10 +77,15 @@ export function footerAddressLines(address: string, pageCounter: string, measure
   return splitAddress(address, room(counter), Math.max(MIN_WIDTH, room(Math.max(COUNTER_WIDTH, counter))), measure);
 }
 
+/** Usuario de Instagram con una sola «@»; sin usuario, nada (tampoco la «@»). */
+export const instagramHandle = (stored: string): string => { const name = stored.trim().replace(/^@+/, ''); return name && `@${name}`; };
+
 /** Pie de la portada (`PDFCoverPage`, 11 px): solo el primer tramo de la dirección, a la derecha de `contact`. */
-export function coverAddressLines(address: string, contact: string[], measureText: MeasureText = measureInDocumentFont): string[] {
+export function coverAddressLines(address: string, contactTexts: string[], measureText: MeasureText = measureInDocumentFont): string[] {
+  // Un dato vacío no ocupa sitio: tampoco se pinta su icono.
+  const contact = contactTexts.filter(Boolean);
   const measure = (text: string) => measureText(text, 11);
-  const room = CONTENT_WIDTH - COVER_ICON - contact.reduce((total, text) => total + COVER_ICON + measure(text), COVER_GAP * (contact.length - 1));
+  const room = CONTENT_WIDTH - COVER_ICON - contact.reduce((total, text) => total + COVER_ICON + measure(text), COVER_GAP * Math.max(0, contact.length - 1));
   return splitAddress(address.split('|')[0] || address, room, Math.max(MIN_WIDTH, room - GAP), measure);
 }
 

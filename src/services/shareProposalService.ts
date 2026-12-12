@@ -29,19 +29,21 @@ export function publishedSummary(summary: FinancialSummaryResult, rates: Project
 }
 
 /**
- * Datos del emisor que viajan en el enlace publicado: el nombre ya resuelto (el visor no conoce el membrete), igual que
- * en el PDF, los textos guardados tal cual y los logos para fondo claro del visor web.
+ * Datos del emisor que viajan en el enlace publicado, ya resueltos como en el PDF (el visor no conoce el membrete): lo que
+ * la propuesta no tiene sale del perfil de la empresa o de la marca de fábrica, y un dato vacío sigue vacío. Los logos,
+ * para el fondo claro del visor web.
  */
 export function publishedIssuerFields(project: ProjectSimulation, textCtx: DocumentTextContext) {
+  const text = (key: string) => resolveDocumentText(key, project, textCtx).text;
   return {
-    companyName: resolveDocumentText('company.name', project, textCtx).text,
-    companySlogan: project.customization?.companySlogan,
-    companyFooterText: project.customization?.companyFooterText,
-    companyPhone: project.customization?.companyPhone,
-    companyEmail: project.customization?.companyEmail,
-    companyRnc: project.customization?.companyRnc,
-    companyWebsite: project.customization?.companyWebsite,
-    companyInstagram: project.customization?.companyInstagram,
+    companyName: text('company.name'),
+    companySlogan: text('company.slogan'),
+    companyFooterText: text('company.footer'),
+    companyPhone: text('company.phone'),
+    companyEmail: text('company.email'),
+    companyRnc: text('company.rnc'),
+    companyWebsite: text('company.website'),
+    companyInstagram: text('company.instagram'),
     webHeaderLogoBase64: webHeaderLogo(project.customization || {}) || "",
     headerLogoBase64: webHeaderLogo(project.customization || {}) || "",
     coverLogoBase64: project.customization?.coverLogoBase64 ?? ELECTSUN_LOGO_COLOR_BASE64,
