@@ -12,7 +12,8 @@ import { calculateProjectFinancialSummary } from '../engine/financeEngine';
 import { PDF_COLOR_THEMES } from '../constants/pdfThemes';
 import { DEFAULT_LOCAL_COMPANY, type CompanyProfile } from '../types/companyProfile';
 import { ELECTSUN_BRAND_COMPANY } from '../features/brand/electsunBrand';
-import { buildDocumentTextContext } from '../utils/documentTextContext';
+import { resolveDocumentText } from '../../shared/documentTexts';
+import { buildDocumentTextContext, documentCompany } from '../utils/documentTextContext';
 import { publishedIssuerFields } from '../services/shareProposalService';
 import type { DocumentCustomization, ProjectSimulation } from '../types';
 
@@ -53,5 +54,12 @@ const published = (customization: Partial<DocumentCustomization>) => {
 const absent = published({});
 assert.deepEqual([absent.companyPhone, absent.companySlogan, absent.companyFooterText], ['809-111-2222', '', 'Calle del perfil']);
 assert.deepEqual([published({ companyPhone: '', companySlogan: 'Propio' }).companyPhone, published({ companySlogan: 'Propio' }).companySlogan], ['', 'Propio']);
+
+// Propuesta guardada sin copia del emisor: lo que el servidor nunca envió es el integrado; lo que un ADMIN vació, vacío.
+const shared: CompanyProfile = { ...DEFAULT_LOCAL_COMPANY, id: 'org-company:o', organizationId: 'o', name: 'Electsun S.R.L.', phone: '', organizationProfileFields: ['name', 'phone'] };
+const old = withData({});
+const ctx = buildDocumentTextContext(old, calculateProjectFinancialSummary(old, 'legacy'), { currentDateStr: '', company: documentCompany([shared], old) });
+const printed = (key: string) => resolveDocumentText(key, old, ctx).text;
+assert.deepEqual([printed('company.phone'), printed('company.website'), printed('company.instagram'), printed('company.email')], ['', 'electsun.net', 'Electsunrd', 'info@electsun.com.do']);
 console.log('PASS: datos de la empresa vacíos y ausentes en portada, vista previa y enlace.');
 process.exit(0);

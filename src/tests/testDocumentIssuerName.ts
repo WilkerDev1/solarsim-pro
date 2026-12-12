@@ -81,7 +81,9 @@ assert.equal(store().getActiveProject().customization?.companyName, BRAND, 'la c
 assert.equal(textOf('company.name'), BRAND);
 for (const commercialName of ['', '   ', undefined]) {
   setCompanies(org({ name: LEGAL, commercialName }));
-  for (const stored of [undefined, LEGAL, OLD]) assert.equal(textOf('company.name', withName(stored)), LEGAL, `sin nombre comercial: ${stored}`);
+  // Vacío: lo quitaron y vale la razón social. Nunca enviado: el de la marca, como en un documento nuevo.
+  const expected = commercialName === undefined ? 'ELECTSUN SRL' : LEGAL;
+  for (const stored of [undefined, LEGAL, OLD]) assert.equal(textOf('company.name', withName(stored)), expected, `sin nombre comercial: ${stored}`);
 }
 
 // 6. Copia guardada de la razón social (o del nombre sembrado): heredada, sigue al membrete sin reescribirse. A mano: se respeta.

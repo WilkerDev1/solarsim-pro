@@ -1,6 +1,6 @@
 import { cleanClientName } from '../../shared/proposalPresentation';
 import { createDocumentTextContext, isPlaceholderCompanyName, issuerDisplayName, resolveDocumentText, type DocumentTextContext } from '../../shared/documentTexts';
-import { ELECTSUN_BRAND_COMPANY, brandedOrganizationCompany, isFactoryNamedCompany, isUnconfiguredFactoryCompany, namedIssuer, withIssuerNames } from '../features/brand/electsunBrand';
+import { ELECTSUN_BRAND_COMPANY, brandedOrganizationCompany, isFactoryNamedCompany, isUnconfiguredFactoryCompany, namedIssuer } from '../features/brand/electsunBrand';
 import type { CompanyProfile, FinancialSummaryResult, ProjectSimulation } from '../types';
 import type { EnergyCalculationMode } from '../../shared/applicationFeatures';
 import { calculateProjectFinancialSummary } from '../engine/financeEngine';
@@ -15,7 +15,7 @@ type SummaryFields = Pick<FinancialSummaryResult, 'annualConsumptionKWh' | 'annu
 
 /**
  * Membrete emisor de una propuesta guardada. Si el suyo no está en este equipo, o es el local de fábrica con un nombre
- * sembrado (regla histórica), vale el compartido de la organización tal como está guardado; sin organización, un local de
+ * sembrado (regla histórica), vale el compartido de la organización, resuelto con la marca; sin organización, un local de
  * fábrica sin configurar es la marca de fábrica de Electsun (sin sesión, igual que en línea). El nombre de marcador «Mi
  * empresa» nunca se imprime: si lo tiene el membrete o lo guardó la propuesta, el emisor lleva su nombre vigente.
  */
@@ -23,11 +23,9 @@ export function documentCompany(companies: readonly CompanyProfile[], project: P
   const own = companies.find((company) => company.id === project.companyProfileId);
   const issuer = own && !isFactoryNamedCompany(own) ? own
     : companies.find((company) => company.organizationId) ?? (isUnconfiguredFactoryCompany(own) ? ELECTSUN_BRAND_COMPANY : own);
-  if (isPlaceholderCompanyName(project.customization?.companyName)) {
-    if (!issuer) return ELECTSUN_BRAND_COMPANY;
-    // Los nombres de la organización, resueltos con la marca (los mismos que en un documento nuevo); lo demás, tal cual.
-    if (issuer.organizationId) return withIssuerNames(issuer, brandedOrganizationCompany(issuer));
-  }
+  // Como en un documento nuevo: lo que el servidor no envió es de la marca; lo que envió vacío, alguien lo quitó.
+  if (issuer?.organizationId) return brandedOrganizationCompany(issuer);
+  if (!issuer && isPlaceholderCompanyName(project.customization?.companyName)) return ELECTSUN_BRAND_COMPANY;
   return issuer && namedIssuer(issuer, companies);
 }
 

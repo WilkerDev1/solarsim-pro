@@ -1683,13 +1683,13 @@
     "membrete de la organización": {
       "issuer": "org-company:org-qa",
       "texts": {
-        "company.name": "ELECTSUN SRL [personalizado]",
+        "company.name": "ELECTSUN SRL",
         "company.slogan": " [personalizado]",
-        "company.footer": "Calle Ercilia Pepín #1, Plaza Toledo | Local 307 | Arroyo Manzano | Santo Domingo, RD [personalizado]",
+        "company.footer": "Calle Ercilia Pepín #1, Plaza Toledo | Local 307 | Arroyo Manzano | Santo Domingo, RD",
         "company.phone": "+1 (809) 378-6590 [personalizado]",
-        "company.email": "info@electsun.com.do [personalizado]",
+        "company.email": "info@electsun.com.do",
         "company.rnc": "1-31-00000-9 [personalizado]",
-        "company.website": "electsun.net [personalizado]",
+        "company.website": "electsun.net",
         "company.instagram": " [personalizado]",
         "quotation.issuerLegalName": ""
       },
@@ -1721,13 +1721,13 @@
     "membrete de la organización con el nombre sembrado": {
       "issuer": "org-company:org-qa",
       "texts": {
-        "company.name": "Electsun S.R.L.",
+        "company.name": "ELECTSUN SRL",
         "company.slogan": " [personalizado]",
-        "company.footer": "Calle Ercilia Pepín #1, Plaza Toledo | Local 307 | Arroyo Manzano | Santo Domingo, RD [personalizado]",
+        "company.footer": "Calle Ercilia Pepín #1, Plaza Toledo | Local 307 | Arroyo Manzano | Santo Domingo, RD",
         "company.phone": "+1 (809) 378-6590 [personalizado]",
-        "company.email": "info@electsun.com.do [personalizado]",
+        "company.email": "info@electsun.com.do",
         "company.rnc": "1-31-00000-9 [personalizado]",
-        "company.website": "electsun.net [personalizado]",
+        "company.website": "electsun.net",
         "company.instagram": " [personalizado]",
         "quotation.issuerLegalName": ""
       },
@@ -1738,7 +1738,7 @@
         "watermark": "(vacío)"
       },
       "share": {
-        "companyName": "Electsun S.R.L.",
+        "companyName": "ELECTSUN SRL",
         "companySlogan": "",
         "companyFooterText": "Calle Ercilia Pepín #1, Plaza Toledo | Local 307 | Arroyo Manzano | Santo Domingo, RD",
         "companyPhone": "+1 (809) 378-6590",
@@ -1751,21 +1751,21 @@
         "coverLogoBase64": "org-logo"
       },
       "html": {
-        "header": "3c38de64a1df4643",
-        "cover": "1260d2e65ddc3c5d",
-        "quotationPage": "c7def0d54c2e3c5a"
+        "header": "0033aaa92a656175",
+        "cover": "673ef7eb7e8e68af",
+        "quotationPage": "6d2ea6002f378c62"
       }
     },
     "membrete de la organización con la razón social copiada": {
       "issuer": "org-company:org-qa",
       "texts": {
-        "company.name": "Electsun S.R.L.",
+        "company.name": "ELECTSUN SRL",
         "company.slogan": " [personalizado]",
-        "company.footer": "Calle Ercilia Pepín #1, Plaza Toledo | Local 307 | Arroyo Manzano | Santo Domingo, RD [personalizado]",
+        "company.footer": "Calle Ercilia Pepín #1, Plaza Toledo | Local 307 | Arroyo Manzano | Santo Domingo, RD",
         "company.phone": "+1 (809) 378-6590 [personalizado]",
-        "company.email": "info@electsun.com.do [personalizado]",
+        "company.email": "info@electsun.com.do",
         "company.rnc": "1-31-00000-9 [personalizado]",
-        "company.website": "electsun.net [personalizado]",
+        "company.website": "electsun.net",
         "company.instagram": " [personalizado]",
         "quotation.issuerLegalName": ""
       },
@@ -1776,7 +1776,7 @@
         "watermark": "(vacío)"
       },
       "share": {
-        "companyName": "Electsun S.R.L.",
+        "companyName": "ELECTSUN SRL",
         "companySlogan": "",
         "companyFooterText": "Calle Ercilia Pepín #1, Plaza Toledo | Local 307 | Arroyo Manzano | Santo Domingo, RD",
         "companyPhone": "+1 (809) 378-6590",
@@ -1789,9 +1789,9 @@
         "coverLogoBase64": "org-logo"
       },
       "html": {
-        "header": "3c38de64a1df4643",
-        "cover": "1260d2e65ddc3c5d",
-        "quotationPage": "c7def0d54c2e3c5a"
+        "header": "0033aaa92a656175",
+        "cover": "673ef7eb7e8e68af",
+        "quotationPage": "6d2ea6002f378c62"
       }
     },
     "membrete local configurado": {
@@ -1837,11 +1837,11 @@
       "texts": {
         "company.name": "ELECTSUN SRL",
         "company.slogan": " [personalizado]",
-        "company.footer": "",
+        "company.footer": " [personalizado]",
         "company.phone": " [personalizado]",
-        "company.email": "",
+        "company.email": " [personalizado]",
         "company.rnc": "",
-        "company.website": "",
+        "company.website": " [personalizado]",
         "company.instagram": " [personalizado]",
         "quotation.issuerLegalName": ""
       },
@@ -1873,13 +1873,13 @@
     "membrete local de fábrica con el nombre sembrado": {
       "issuer": "org-company:org-qa",
       "texts": {
-        "company.name": "Electsun S.R.L.",
+        "company.name": "ELECTSUN SRL",
         "company.slogan": " [personalizado]",
-        "company.footer": "",
+        "company.footer": " [personalizado]",
         "company.phone": " [personalizado]",
-        "company.email": "",
+        "company.email": " [personalizado]",
         "company.rnc": "",
-        "company.website": "",
+        "company.website": " [personalizado]",
         "company.instagram": " [personalizado]",
         "quotation.issuerLegalName": ""
       },
@@ -1890,7 +1890,7 @@
         "watermark": "(vacío)"
       },
       "share": {
-        "companyName": "Electsun S.R.L.",
+        "companyName": "ELECTSUN SRL",
         "companySlogan": "",
         "companyFooterText": "",
         "companyPhone": "",
@@ -1903,9 +1903,9 @@
         "coverLogoBase64": "(vacío)"
       },
       "html": {
-        "header": "939b69c5bedd13e5",
-        "cover": "c7b460b8a7828dc0",
-        "quotationPage": "463bd1126f11ff32"
+        "header": "2181a7802d01d393",
+        "cover": "8db3b1b3df1114f7",
+        "quotationPage": "5f75fc3c28a85373"
       }
     },
     "membrete borrado": {
@@ -1917,7 +1917,7 @@
         "company.phone": "809-000-0003 [personalizado]",
         "company.email": "b@borrada.example [personalizado]",
         "company.rnc": "",
-        "company.website": "",
+        "company.website": " [personalizado]",
         "company.instagram": " [personalizado]",
         "quotation.issuerLegalName": ""
       },
@@ -1951,11 +1951,11 @@
       "texts": {
         "company.name": "ELECTSUN SRL",
         "company.slogan": " [personalizado]",
-        "company.footer": "",
+        "company.footer": " [personalizado]",
         "company.phone": "809-777-8888 [personalizado]",
-        "company.email": "",
+        "company.email": " [personalizado]",
         "company.rnc": "",
-        "company.website": "",
+        "company.website": " [personalizado]",
         "company.instagram": " [personalizado]",
         "quotation.issuerLegalName": ""
       },
@@ -2025,13 +2025,13 @@
     "antigua sin membrete ni copia del emisor": {
       "issuer": "org-company:org-qa",
       "texts": {
-        "company.name": "Electsun S.R.L.",
+        "company.name": "ELECTSUN SRL",
         "company.slogan": "El sol a tu favor",
-        "company.footer": "",
+        "company.footer": "Calle Ercilia Pepín #1, Plaza Toledo | Local 307 | Arroyo Manzano | Santo Domingo, RD",
         "company.phone": "809-111-2222",
-        "company.email": "",
+        "company.email": "info@electsun.com.do",
         "company.rnc": "",
-        "company.website": "",
+        "company.website": "electsun.net",
         "company.instagram": "Electsunrd",
         "quotation.issuerLegalName": ""
       },
@@ -2042,34 +2042,34 @@
         "watermark": "(ninguno)"
       },
       "share": {
-        "companyName": "Electsun S.R.L.",
+        "companyName": "ELECTSUN SRL",
         "companySlogan": "El sol a tu favor",
-        "companyFooterText": "",
+        "companyFooterText": "Calle Ercilia Pepín #1, Plaza Toledo | Local 307 | Arroyo Manzano | Santo Domingo, RD",
         "companyPhone": "809-111-2222",
-        "companyEmail": "",
+        "companyEmail": "info@electsun.com.do",
         "companyRnc": "",
-        "companyWebsite": "",
+        "companyWebsite": "electsun.net",
         "companyInstagram": "Electsunrd",
         "webHeaderLogoBase64": "electsun-color",
         "headerLogoBase64": "electsun-color",
         "coverLogoBase64": "electsun-color"
       },
       "html": {
-        "header": "58282f988113e810",
-        "cover": "0b8d714103bf0bf7",
-        "quotationPage": "0239ef2d0c33d55b"
+        "header": "723d409ba32d727b",
+        "cover": "cdd4bd7f9bc31cc4",
+        "quotationPage": "c3da8954e73d4987"
       }
     },
     "antigua del membrete de fábrica sin copia del emisor": {
       "issuer": "org-company:org-qa",
       "texts": {
-        "company.name": "Electsun S.R.L.",
+        "company.name": "ELECTSUN SRL",
         "company.slogan": "El sol a tu favor",
-        "company.footer": "",
+        "company.footer": "Calle Ercilia Pepín #1, Plaza Toledo | Local 307 | Arroyo Manzano | Santo Domingo, RD",
         "company.phone": "809-111-2222",
-        "company.email": "",
+        "company.email": "info@electsun.com.do",
         "company.rnc": "",
-        "company.website": "",
+        "company.website": "electsun.net",
         "company.instagram": "Electsunrd",
         "quotation.issuerLegalName": ""
       },
@@ -2080,22 +2080,22 @@
         "watermark": "(ninguno)"
       },
       "share": {
-        "companyName": "Electsun S.R.L.",
+        "companyName": "ELECTSUN SRL",
         "companySlogan": "El sol a tu favor",
-        "companyFooterText": "",
+        "companyFooterText": "Calle Ercilia Pepín #1, Plaza Toledo | Local 307 | Arroyo Manzano | Santo Domingo, RD",
         "companyPhone": "809-111-2222",
-        "companyEmail": "",
+        "companyEmail": "info@electsun.com.do",
         "companyRnc": "",
-        "companyWebsite": "",
+        "companyWebsite": "electsun.net",
         "companyInstagram": "Electsunrd",
         "webHeaderLogoBase64": "electsun-color",
         "headerLogoBase64": "electsun-color",
         "coverLogoBase64": "electsun-color"
       },
       "html": {
-        "header": "58282f988113e810",
-        "cover": "0b8d714103bf0bf7",
-        "quotationPage": "0239ef2d0c33d55b"
+        "header": "723d409ba32d727b",
+        "cover": "cdd4bd7f9bc31cc4",
+        "quotationPage": "c3da8954e73d4987"
       }
     }
   },
