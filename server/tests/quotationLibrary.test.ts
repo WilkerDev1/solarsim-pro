@@ -3,13 +3,14 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import pg from "pg";
 import { createApp } from "../src/app.js";
+import { primaryFollowsRequest } from "./helpers/primaryOrganization.js";
 import { asClient } from "./helpers/clientHeader.js";
 import { migrateDatabase } from "../src/database/migrations.js";
 import {
   startEphemeralPostgres,
   type EphemeralPostgres,
 } from "./helpers/ephemeralPostgres.js";
-import { seedAdmin } from "./helpers/accounts.js";
+import { provisionAccount, seedAdmin } from "./helpers/accounts.js";
 
 const secret =
   "test-only-private-secret-never-used-outside-local-tests-0123456789";
@@ -59,22 +60,12 @@ async function request(
 const register = (name: string, organizationName?: string) =>
   seedAdmin(pool, app, name, { organizationName });
 async function provision(role: string, name: string) {
-  assert.equal(
-    (
-      await request("POST", "/api/users", admin, {
-        name,
-        email: `${name}@example.test`,
-        password: "isolated-password",
-        role,
-      })
-    ).status,
-    200,
+  return provisionAccount(
+    app,
+    admin.token,
+    { name, email: `${name}@example.test`, role },
+    "isolated-password",
   );
-  const login = await request("POST", "/api/auth/login", undefined, {
-    email: `${name}@example.test`,
-    password: "isolated-password",
-  });
-  return { ...login.body.user, token: login.body.token };
 }
 const template = (overrides: Record<string, unknown> = {}) => ({
   name: "Electsun clásica",
@@ -121,7 +112,12 @@ before(
     pool = database.pool;
     await migrateDatabase(pool);
     await migrateDatabase(pool);
-    app = asClient(createApp({ pool, jwtSecret: secret, logging: false }));
+    app = asClient(
+      primaryFollowsRequest(
+        createApp({ pool, jwtSecret: secret, logging: false }),
+        pool,
+      ),
+    );
     admin = await register("library-admin");
     other = await register("library-other", "Otra empresa");
     editor = await provision("EDITOR", "library-editor");

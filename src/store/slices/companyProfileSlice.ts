@@ -53,11 +53,16 @@ export const createCompanyProfileSlice: SimulationSlice<CompanyProfileSlice> = (
   updateLocalUserProfile: partial => set(state => ({ localUserProfile: { ...state.localUserProfile, ...partial, activeCompanyId: partial.activeCompanyId && state.companies.some(c => c.id === partial.activeCompanyId) ? partial.activeCompanyId : state.activeCompanyId } })),
   // Emisor de los documentos nuevos, con la marca de fábrica de Electsun (src/features/brand/electsunBrand.ts).
   getActiveCompany: () => resolveIssuerCompany(get()),
-  syncOrganizationCompanyProfile: async () => {
+  syncOrganizationCompanyProfile: async (options = {}) => {
     const session = capture();
     if (!session.authToken || !session.currentUser) return { success: false, error: 'Inicia sesión para sincronizar la empresa.' };
+    if (options.prefetched) {
+      ++requestId;
+      apply(options.prefetched.profile, session.currentUser.organizationId, options.prefetched.version);
+      return { success: true };
+    }
     const request = ++requestId;
-    const result = await CompanyService.profile(session.serverUrl, session.authToken);
+    const result = await CompanyService.profile(session.serverUrl, session.authToken, options);
     if (!session.isCurrent() || request !== requestId) return { success: false, error: 'La sesión o solicitud cambió.' };
     if (!result.success || !result.profile || !Number.isSafeInteger(result.version) || result.organizationId !== session.currentUser.organizationId) return { success: false, error: result.error || 'Perfil de organización inválido.' };
     apply(result.profile, result.organizationId, result.version!);

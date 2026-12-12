@@ -9,12 +9,13 @@ import {
   BRAND_IMAGE_ACCEPT, brandFormValue, brandPageMode, canRemoveImage, canRestoreField, createImageReads, editBrandField, editedCompany, factoryBrandValue, pendingChanges, readBrandImage,
   rebaseBrandEdits, restoreBrandValues, saveBrandEdits, type BrandEdits, type BrandFormField, type BrandImageField,
 } from '../../features/company/companyBrandForm';
-import { restrictionText, type CloudAccessReason } from '../../features/session/cloudAccess';
+import { restrictionText } from '../../features/session/cloudAccess';
 import { useCloudAccess } from '../../features/session/useCloudAccess';
 import { useShellMode } from '../../features/shell/useShellMode';
 import { useSimulationStore } from '../../store/useSimulationStore';
 import { confirmAction } from '../common/confirmAction';
 import { InfoTip } from '../simulator/params/ui/InfoTip';
+import { BLOCKED_LABEL } from './accountLabels';
 import { CompanyBrandPreview } from './CompanyBrandPreview';
 import type { RegisterLeaveGuard } from '../../features/shell/viewLeaveGuard';
 
@@ -25,9 +26,7 @@ const LABELS: Record<BrandFormField, string> = {
   defaultPaymentTerms: 'Condiciones de pago predeterminadas',
 };
 const LIMITS: Partial<Record<BrandFormField, number>> = { rncOrId: 32, phone: 100, address: 500, defaultPaymentTerms: 1500 };
-const BLOCKED: Record<CloudAccessReason | 'not_synced', string> = {
-  offline: 'Sin conexión', reauth_required: 'Sesión expirada', signed_out: 'Sin sesión', client_outdated: 'Actualiza SolarSim', read_only: 'Solo lectura', not_synced: 'Sin sincronizar',
-};
+const BLOCKED = { ...BLOCKED_LABEL, not_synced: 'Sin sincronizar' };
 const IMAGES: { field: BrandImageField; empty: string }[] = [
   { field: 'logoBase64', empty: 'Sin logo' },
   { field: 'signatureSealBase64', empty: 'Sin sello' },

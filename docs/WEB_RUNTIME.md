@@ -18,11 +18,47 @@ Cada despliegue web sirve este archivo (no se versiona; `public/runtime-config.j
 | Campo | Valores | Efecto |
 | --- | --- | --- |
 | `schema` | `1` (opcional) | Versión del contrato de `/runtime-config.json`. |
-| `environment` | `staging`, `production`, `development` | `staging` muestra «Entorno de pruebas» en la puerta y no ofrece registro público. |
+| `environment` | `staging`, `production`, `development` | `staging` muestra «Entorno de pruebas» en la puerta de acceso. |
 | `apiOrigin` | `same-origin`, `none` o una URL https (http solo en loopback) | `same-origin` usa `window.location.origin`; `none` u omitido usa la API de producción predeterminada. Cuando fija un origen, Ajustes → Sincronización lo muestra en solo lectura, `setSyncSettings` no lo cambia y la hidratación pasa lo guardado de otro servidor al fijado soltando su sesión. `SyncService.cleanUrl('')` y una URL retirada usan el fijado, nunca producción. |
 | `shareViewerOrigin` | URL https o `''` | Una URL manda sobre el visor guardado. `''` deshabilita publicar al visor con el motivo a la vista (`SHARE_DISABLED_IN_RUNTIME_TEXT`). |
 
 Lo inválido se ignora campo a campo.
+
+### Servidor fijo en Electron
+
+El escritorio fija el servidor igual que una web con `apiOrigin`: `pinnedApiOrigin()` devuelve `desktopApiOrigin()`, que es siempre la API de producción. Ajustes → Sincronización lo muestra en solo lectura, `setSyncSettings` no lo cambia y, al hidratar, `pinWebApiOrigin` archiva el espacio de cualquier otra URL guardada (sin perder datos: sigue en `organizationWorkspaces`) y suelta su sesión; la misma URL escrita de otra forma equivalente (mayúsculas en el host, `:443`, barra final) no es otro servidor: conserva la sesión y todo lo guardado pasa a la forma canónica, así que una URL antigua nunca deja a nadie detrás de la puerta.
+
+Esa unificación (`unifyEquivalentScopes`) cubre espacio activo, archivos, marcador, cursores, colas y `syncServerUrl`, también cuando el activo ya es canónico o de otro servidor. Si dos espacios resultan ser el mismo (`servidor|organización`), se fusionan antes de renombrarlos (`mergeEquivalentWorkspaces`); el principal es el activo o, sin sesión, el archivo con la descarga más reciente. En cada colección, por `id`:
+
+| Situación | Resultado |
+| --- | --- |
+| Solo está en un espacio | Se conserva con su cola, conflicto e historial. |
+| En los dos, uno con cambios sin sincronizar (pendiente o en conflicto) | Gana ese. |
+| En los dos, ambos con cambios distintos sin sincronizar | El del principal conserva el id (salvo que esté en la papelera y el otro no); el otro queda como alta pendiente con id nuevo y la marca «(copia local)». Si el contenido coincide una vez resueltas las referencias de cada espacio queda uno; si era el mismo documento y solo en un espacio su propuesta enlazada sigue viva (en el otro está en la papelera), queda uno con el enlace vivo. |
+| En los dos, ninguno con cambios | La versión más alta del servidor. |
+| Borrado en uno | Se borra, salvo que el otro tenga cambios sin sincronizar: entonces se conserva la edición y se retira el borrado. |
+
+**Referencias.** Cuando una versión recibe id nuevo, todo lo que la nombraba en SU espacio la sigue: cada documento con cambios sin sincronizar resuelve sus referencias con el mapa de identidades (id original → id final) de su espacio de origen, nunca con el del otro. Da igual qué espacio conserve el id.
+
+- El inventario es `src/store/sync/workspaceReferences.ts`: una tabla por tipo de documento con todos sus campos `…Id`/`…Ids`, clasificados como entidad o como `fija: motivo`. Un campo nuevo sin clasificar no compila; uno clasificado como entidad se traslada solo y `testEquivalentWorkspaceReferences` falla hasta que se siembra en su inventario.
+- Fuera de las tablas, `workspaceMerge.ts` traslada lo que lleva el id en la clave o sin sufijo: historial, `proposalPriceLive`, plantillas de documento por empresa, empresa y propuesta activas, actividad del asistente (con la huella que permite deshacer) y grupos de equipos vinculados por su `id` o por el nombre.
+- Un borrador sin firma elegida imprime la predeterminada; si tras fusionar ya no es la de su espacio, la suya queda elegida.
+- Los registros de precio pendientes conservan su id (el envío sigue siendo idempotente) y cambian de equipo y propuesta con su espacio.
+- No se trasladan: documentos sin cambios, copias del servidor dentro de un conflicto y precios genéricos descargados (nombran ids del servidor), ni activos y anexos (los bytes se identifican por su propio id).
+- Un enlace que la API rechazaría se suelta: carpeta o cliente borrados en el otro espacio, o una propuesta principal que quedó como copia en la papelera.
+- Los enlaces entre propuestas pueden formar un ciclo sin resultado estable: el recorrido se corta al repetirse un estado (o al superar los niveles posibles) y lo que se copie desde ahí se queda copiado.
+
+**Límites conocidos.**
+
+- El sello predeterminado no sigue a su espacio como la firma: los documentos no guardan qué sello usan, así que un borrador con «Sello de la empresa» imprime el predeterminado que quede tras fusionar.
+- El membrete local `comp-default-rd` tiene el mismo id en todos los espacios y no se sincroniza. Si los dos lo personalizaron, el del principal conserva el id: los documentos sin cambios que lo nombran pasan a usar ese, y el otro queda como copia.
+- El registro de adjuntos de cotización ya subidos (`solarsim-quotation-uploaded-attachments`) no se migra a la URL canónica: se vuelven a subir una vez. El servidor los guarda por contenido, sin duplicados.
+
+**Anexos descargados.** `pinWebApiOrigin` pasa también a la forma canónica el índice de anexos descargados, el registro de anexos manuales y las vistas previas de equipos, antes del barrido de arranque (`sweepForeignAnnexCache`). Solo cambia el servidor: lo de otra organización, otro usuario u otro servidor se sigue purgando.
+
+Los cursores quedan en `null`: la siguiente descarga es completa. Los ajustes de un solo valor no admiten copia: gana el personalizado sobre el de fábrica; con los dos personalizados, el pliego tarifario más reciente y, en los demás, el del principal. El id de la copia sale de su contenido y el guardado es único, así que repetir la migración, o fusionar de nuevo un resultado ya fusionado con el mismo secundario, da el mismo resultado (`testEquivalentWorkspaceRemerge`).
+
+Solo para desarrollo y QA existe un override de compilación: `VITE_SOLARSIM_DESKTOP_API_ORIGIN=http://localhost:8787 npm run electron:dev` (o `vite build --mode qa`). Lo lee Vite al compilar y solo cuenta cuando `qaFixturesAllowedInBuild()` es cierto, que se decide por el modo de Vite (`development` del servidor de Vite o `qa`), no por `DEV`; `npm run build` (Electron empaquetado, modo `production`) y `build:web` (modo `web`) lo ignoran y no lo incluyen en el bundle aunque se compilen con `NODE_ENV=development` (`scripts/qa/tests/buildModeGuards.test.ts`), y el usuario no puede activarlo. Como `apiOrigin`, exige https salvo en loopback.
 
 ## Identidad del cliente
 
@@ -44,13 +80,64 @@ Lo inválido se ignora campo a campo.
 | Panel del MCP local en Ajustes → Agentes | Oculto (el MCP remoto sigue). |
 | Pegar archivos copiados en el gestor de archivos | Solo lo que entrega el navegador. |
 
-## Puerta de acceso (`WebAccessGate`)
+## Puerta de acceso (`AccessGate`)
 
-`PlatformShell` (alrededor de App en `src/main.tsx`) la muestra solo si `shouldShowWebAccessGate`: web y sin `currentUser`. Nunca en Electron ni en las páginas de QA (`/scripts/qa/fixtures/` o `window.__SOLARSIM_QA_FIXTURE__`), que montan App directamente. Una sesión expirada (usuario sin token) la sigue atendiendo `ReauthDialog`.
+La misma puerta en escritorio y web (`src/features/session/components/AccessGate.tsx`). `PlatformShell` (alrededor de App en `src/main.tsx`) la muestra si `shouldShowAccessGate(syncSettings, accessBootstrap, { qaFixture })` (`src/features/session/accessGate.ts`): sin `currentUser`, con cuenta pero sin la primera configuración terminada, o con una contraseña temporal sin cambiar. Las pantallas (`accessGateStage`) son inicio de sesión, cuenta suspendida, cambio de contraseña y descarga. Nunca en las páginas de QA (`/scripts/qa/fixtures/` o `window.__SOLARSIM_QA_FIXTURE__`), que montan App directamente; esa excepción solo existe en compilaciones de desarrollo/QA (`qaFixturesAllowedInBuild`: servidor de Vite o `vite build --mode qa`). En `build:web` de producción la ruta recibe el SPA por el fallback del servidor y en Electron empaquetado no hay fixtures: ahí la puerta aparece igual. Una sesión expirada (`reauth_required`) con la configuración ya hecha NO muestra la puerta: la sigue atendiendo `ReauthDialog` y lo local sigue usable.
 
-- Entra con una cuenta existente por `loginUser`: misma organización, rol (ADMIN, EDITOR, LECTOR), política y proyectos sincronizados. Las propuestas y clientes locales no se asignan a la organización (lo fija `testWebAccessGate`).
-- El enlace secundario crea una organización nueva (`registerUser`) con el texto «Crea una organización nueva independiente; para unirte a una existente pide acceso a su administrador». En staging no se ofrece.
-- Los errores llegan ya traducidos por `networkErrorMessage`. En PC es una tarjeta centrada de unos 420 px; en el móvil ocupa `100dvh` con las zonas seguras. Respeta el modo claro u oscuro.
+- **Inicio de sesión.** Solo cuentas existentes por `loginUser`: misma organización, rol (ADMIN, EDITOR, LECTOR), política y proyectos. Las propuestas y clientes locales no se asignan a la organización. No hay registro público en el cliente: la puerta dice, discreta, «¿No tienes cuenta u olvidaste la contraseña? Pídesela a un administrador de Electsun.» Sin conexión y sin configuración previa queda bloqueada con «Sin conexión: la primera configuración necesita internet».
+- **Marcador de configuración** (`accessBootstrap` en el mismo blob persistido): `{ scope, status: 'pending' | 'done', completedAt, completedSteps, doneScopes? }`. Al hidratar un estado anterior sin marcador, una cuenta recordada pasa a `done` (quien ya usaba la app no repite nada), y los espacios de otras organizaciones que ese estado tenía archivados quedan en `doneScopes`. El marcador vale solo para su ámbito (servidor + organización): la puerta exige que `scope` coincida con el espacio activo, `switchOrganization`, `setSyncSettings` y una cuenta que el servidor movió de organización lo cambian al espacio nuevo, y la hidratación no conserva como completo uno de otro ámbito con usuario recordado. Iniciar sesión en el mismo ámbito conserva el marcador; en otro ya configurado en este equipo (`doneScopes`: volver a otra organización, o cerrar sesión, entrar con otra cuenta y volver) vuelve `done` sin repetir la descarga, también sin conexión; en uno nuevo empieza `pending`. Si el `/me` del paso «Cuenta» trae la cuenta en otra organización, el arranque en curso termina `stale`, suelta su vista y la puerta relanza para el espacio nuevo. Solo pasa a `done` después de que el guardado en disco se confirme (`flushPersistedState`); si falla (cuota llena) la puerta lo dice y no lo marca.
+- **Descarga inicial por pasos** (`runAccessBootstrap`, `src/features/session/accessBootstrap.ts`), en orden y con el transporte por inactividad de la descarga completa: cuenta (`/api/auth/me` y `/api/bootstrap`, que trae de una vez la ficha, las funciones y la empresa; si la API no la tiene, cada paso usa su ruta), funciones de la organización, empresa y marca, propuestas (descarga completa: primero «Descargando propuestas… X MB» por bytes mientras llega el cuerpo, con barra determinada si hay `Content-Length` sin comprimir o indeterminada con el acumulado si no; después «Propuestas 41 de 68»), catálogo y tarifas. La validación de sesión tras hidratar no corre mientras el arranque de ese espacio esté pendiente, y dos consultas de funciones a la vez comparten la petición. Cada paso hecho queda en `completedSteps`; «Reintentar» sigue desde el paso fallido. El error de cada paso sale por `networkErrorMessage`. «Cerrar sesión» siempre está disponible; «Cancelar y cerrar sesión» aborta las peticiones en vuelo (`AbortController`), incluidas las imágenes `asset:sha256:` de las propuestas, y no pide ninguna más. Accesibilidad: el foco va al título al cambiar de pantalla, al fallar y tras «Reintentar»; el avance y el final se anuncian en una región `aria-live="polite"`; en el móvil las zonas táctiles miden 44 px (48 px «Entrar»). Una respuesta de una sesión anterior (otra cuenta, otro inicio) se descarta por la época de sesión.
+- **Pasos diferidos**, ya con la app abierta y con reintento: solo lo que el latido de App no cubre (observaciones de precio y estado de la clave de IA). Clientes, cotizaciones y biblioteca los sincroniza App al montarse.
+- **Propuestas sin cuenta.** Si el espacio `local` guardado (activo o archivado en `organizationWorkspaces.local`) tiene propuestas, la tarjeta de inicio de sesión muestra «Tienes N propuestas guardadas en este equipo sin cuenta · Exportar copia (.json)», que descarga esas propuestas y sus clientes locales con el formato de respaldo de siempre (`type: 'projects_backup'`, el que acepta el importador). No se asignan a ninguna organización ni se borran; con sesión siguen en el archivo `local` (`src/features/session/localWorkspaceBackup.ts`).
+- **426.** «Actualiza SolarSim» dentro de la puerta; en escritorio con la búsqueda de actualización (`UpdateModal`), en web con «Recargar página».
+- **Web.** Solo la pestaña con el cerrojo de escritura descarga; las demás esperan. La propiedad se comprueba entre pasos y antes de cada escritura: si otra pestaña roba el cerrojo, esta aborta lo que tenía en vuelo, no aplica lo que llegue, no corre ningún paso posterior (el catálogo no sube cambios pendientes) y lo dice como «Otra pestaña tiene el control», nunca como «sin espacio».
+- **MCP local (Electron).** Al desmontarse App (cerrar sesión vuelve a la puerta), el renderer avisa a main (`mcp:renderer-not-ready`) y las llamadas responden `renderer_not_ready` al instante en vez de agotar el tiempo de espera.
+- En PC es una tarjeta centrada; en el móvil ocupa `100dvh` con las zonas seguras. Respeta el modo claro u oscuro. Las aclaraciones van en ⓘ; solo los errores reales usan color de error.
+- **Cerrar sesión** vuelve a la puerta sin borrar el espacio de la organización (se archiva); volver a entrar con la misma cuenta no repite la descarga. Con cambios sin sincronizar, primero [pregunta](#cerrar-sesión-con-cambios-sin-sincronizar).
+- La API tiene cerrado `/api/auth/register` (403 `registration_disabled`); el cliente no lo llama.
+
+### Cambio obligatorio de contraseña
+
+Una cuenta con contraseña temporal (`currentUser.mustChangePassword`) ve «Crea tu nueva contraseña» antes de descargar nada (`PasswordChangeCard`). `changePassword` llama a `POST /api/auth/password`, sustituye el token por el devuelto y la descarga sigue.
+
+- **La temporal no se guarda.** Vive en una variable del slice, nunca en el estado ni en disco, y se olvida al cambiarla, al cerrar sesión, al cambiar de sesión o si el servidor la rechaza. Recién tecleada no se vuelve a pedir; tras recargar, o si el aviso llega con la app abierta, la tarjeta pide «Contraseña temporal».
+- **Con la app abierta.** Un 403 `password_change_required` de cualquier ruta muestra el mismo paso encima (`PasswordOverlay`, diálogo nativo que no se cierra con Escape). App sigue montada y la época de sesión no cambia: los borradores siguen donde estaban y los cambios locales, en su cola.
+- **Restablecida por un ADMIN.** El servidor invalida antes el token (`credentials_changed`), así que el camino habitual es `ReauthDialog` → entrar con la temporal → este paso.
+- **Reglas y errores.** Las de la API: entre 8 y 256 caracteres y distinta de la temporal. Los errores se muestran en español por `code`, en su campo y con el foco. El 429 pide esperar (en otro origen `Retry-After` no es legible y se dice «unos minutos»). Sin conexión no se puede cambiar: se dice y queda «Cerrar sesión».
+
+## Última cuenta conocida
+
+`knownAccount` guarda en el espacio la ficha de la cuenta (`account` de `/api/bootstrap`, o `/api/me/profile` después: nombre, rol, teléfono, cargo, versión). Sin red da la identidad, el rol de la interfaz (un LECTOR sigue en solo lectura aunque no haya token) y los datos del consultor. Solo vale si su `id` es el de `currentUser`, y una `version` menor nunca pisa una mayor. Una API sin esas rutas sigue funcionando con los datos del inicio de sesión.
+
+Qué pasa según lo que responda el servidor:
+
+| Respuesta | Estado | Datos de la organización |
+| --- | --- | --- |
+| Sin red, tiempo agotado, 5xx, 429, o un 403 de una ruta de datos | Nada cambia | Abiertos |
+| `/me` o `/refresh` con 401 (`session_expired`, `credentials_changed` o sin `code`) o con un 403 sin uno de los códigos de la fila siguiente (proxy, portal cautivo) | Sesión caducada (`reauth_required`) | Abiertos: se trabaja en local, los pendientes se conservan y `ReauthDialog` pide volver a entrar (si se descartó sin red, otra vez al reconectar) |
+| 403 `account_disabled` u `organization_retired` en `/me`, `/refresh` o al iniciar sesión con el correo de la cuenta recordada | Cuenta suspendida (`accessBlock`) | Cerrados: el espacio se archiva entero y la puerta muestra «Tu cuenta está suspendida» |
+
+**Suspendida** exige esa respuesta explícita: estar sin conexión nunca bloquea. No se borra nada del espacio (solo la caché de anexos descargados) y `accessBlock` se escribe en disco en el momento, así que reiniciar o quedarse sin red no lo salta. Lo quita cualquier inicio de sesión correcto; si es la misma cuenta, recupera el espacio y sube sus pendientes. Es un bloqueo de la interfaz: los datos archivados siguen en el disco sin cifrar.
+
+## Cerrar sesión con cambios sin sincronizar
+
+`requestSignOut` cuenta lo que el servidor no confirmó (`pendingChanges`: propuestas, clientes, cotizaciones, plantillas y firmas, carpetas, equipos, precios y anexos; un conflicto cuenta, una propuesta `local_only` no). Con cero cierra directo; si no, `SignOutDialog` dice cuántos hay y ofrece:
+
+- **Sincronizar y salir** (solo si se puede salir a la nube y la cuenta puede escribir; si no, se dice por qué). Cierra únicamente cuando no queda ninguno; si falla, explica cuántos quedan y sigue dentro.
+- **Salir y conservarlos en este equipo.** Escribe en disco antes de cerrar; si no se puede guardar, no cierra. Se suben al volver a entrar con la misma cuenta.
+- **Cancelar.**
+
+Siempre se vuelve a la puerta, y la siguiente entrada empieza en el panel.
+
+### Otra cuenta en el mismo equipo
+
+Lo sincronizado de la organización se comparte; lo pendiente es de quien lo hizo, porque el servidor registra como autor a quien lo sube. Al cambiar de cuenta dentro de la misma organización (`changeSession`, `src/store/sync/accountHandover.ts`):
+
+1. Los pendientes de la cuenta anterior se apartan en `accountPending["servidor|organización|cuenta"]`, con sus conflictos e historial. La otra cuenta no los ve, no los cuenta y no los sube.
+2. Los cursores de descarga se reinician para que la cuenta nueva reciba la versión del servidor de esos registros.
+3. Cuando la dueña vuelve a entrar, recupera sus pendientes y se suben.
+
+Un espacio archivado por una versión anterior no dice de quién son sus pendientes: se queda como estaba y los recibe quien entre.
 
 ## Almacenamiento en el navegador (`src/platform/webStorageGuard.ts`)
 
@@ -60,4 +147,4 @@ Lo inválido se ignora campo a campo.
 
 ## Pruebas
 
-`testPlatformRuntime`, `testWebStorageSafety` y `testWebAccessGate` (`npm test -- Platform WebStorage WebAccess`).
+`testPlatformRuntime`, `testWebStorageSafety`, `testAccessGate`, `testBootstrapPull` y `testUpgradeFrom2171` (`npm test -- Platform WebStorage AccessGate BootstrapPull UpgradeFrom2171`); en Playwright, `e2e/01-…` y `e2e/08-access-gate-bootstrap.spec.ts`.

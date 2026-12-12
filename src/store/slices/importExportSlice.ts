@@ -9,6 +9,7 @@ import { LegacyProjectSpecs, ProjectSimulation } from '../../types';
 import { BENCHMARK_LEGACY_SPECS, BENCHMARK_PROJECT } from '../../engine/referenceCase';
 import { normalizeIncomingSpecs } from '../../domain/projectEdit';
 import { generateNextProjectSequence, generateDuplicateProjectIdentifiers } from '../initialData';
+import { downloadJsonFile } from '../../features/session/localWorkspaceBackup';
 
 /**
  * Espejo escalar de DOD/eficiencia de un proyecto importado. Con grupos, sale del grupo principal (sin dato propio: DOD del motor
@@ -48,16 +49,7 @@ export const createImportExportSlice: SimulationSlice<ImportExportSlice> = (set,
     const projId = project.client.projectId || 'SP-2026';
     const filename = safeFileName(`SolarSim - ${clientName} - ${projId}`, 'json');
 
-    const jsonStr = JSON.stringify(exportPayload, null, 2);
-    const blob = new Blob([jsonStr], { type: 'application/json;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = filename;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
+    downloadJsonFile(filename, exportPayload);
 
     set({ saveFeedbackMessage: `¡Proyecto "${project.client.name}" exportado como JSON!` });
     setTimeout(() => set({ saveFeedbackMessage: null }), 3500);
@@ -77,16 +69,7 @@ export const createImportExportSlice: SimulationSlice<ImportExportSlice> = (set,
     const dateStr = new Date().toISOString().split('T')[0];
     const filename = `SolarSim_Pro_Backup_Proyectos_${dateStr}.json`;
 
-    const jsonStr = JSON.stringify(exportPayload, null, 2);
-    const blob = new Blob([jsonStr], { type: 'application/json;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = filename;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
+    downloadJsonFile(filename, exportPayload);
 
     set({ saveFeedbackMessage: `¡Respaldo de ${projects.length} proyectos exportado!` });
     setTimeout(() => set({ saveFeedbackMessage: null }), 3500);

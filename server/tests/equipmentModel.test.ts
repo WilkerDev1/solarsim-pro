@@ -2,6 +2,7 @@ import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import pg from "pg";
 import { createApp } from "../src/app.js";
+import { primaryFollowsRequest } from "./helpers/primaryOrganization.js";
 import { migrateDatabase } from "../src/database/migrations.js";
 import {
   LEGACY_MIRROR_FIELDS,
@@ -179,7 +180,12 @@ before(
     database = await startEphemeralPostgres("solarsim-equipment-model");
     pool = database.pool;
     await migrateDatabase(pool);
-    app = asClient(createApp({ pool, jwtSecret: secret, logging: false }));
+    app = asClient(
+      primaryFollowsRequest(
+        createApp({ pool, jwtSecret: secret, logging: false }),
+        pool,
+      ),
+    );
   },
   { timeout: 120000 },
 );

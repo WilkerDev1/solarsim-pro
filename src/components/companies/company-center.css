@@ -119,11 +119,6 @@
   min-height: 0;
   padding: 32px 40px 40px;
 }
-.company-fields {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 20px;
-}
 .company-center label {
   display: flex;
   flex-direction: column;
@@ -153,39 +148,6 @@
 .company-center input:read-only {
   color: var(--cc-muted);
 }
-.company-center .cc-actions {
-  display: flex;
-  justify-content: flex-end;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-  margin-top: 24px;
-}
-.company-center .cc-inline {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-.company-center .cc-inline label {
-  flex-direction: row;
-  align-items: center;
-}
-.company-center .cc-notice {
-  padding: 13px 16px;
-  background: var(--cc-selected);
-  border-radius: 8px;
-  margin: 18px 0;
-  line-height: 1.5;
-}
-.company-center .cc-error {
-  background: #fff0f0;
-  color: #ad2435;
-}
-.company-center[data-theme="dark"] .cc-error {
-  background: #401e25;
-  color: #ffc0c9;
-}
 .company-center table {
   width: 100%;
   border-collapse: collapse;
@@ -200,20 +162,6 @@
 .company-center td {
   padding: 14px 12px;
   border-bottom: 1px solid var(--cc-border);
-}
-.company-center td button {
-  font-size: 12px;
-}
-.company-center .cc-table-scroll {
-  overflow: auto;
-}
-.company-center .cc-muted {
-  color: var(--cc-muted);
-}
-.company-center .cc-member-form {
-  margin: 24px 0;
-  padding: 24px 0;
-  border-block: 1px solid var(--cc-border);
 }
 
 /* «Empresa y marca» y la barra de las dos páginas. */
@@ -340,7 +288,6 @@
   .company-center main { padding: 28px 24px; }
 }
 @media (max-width: 760px) {
-  .company-fields { grid-template-columns: 1fr; }
   .company-center main { padding: 24px 16px; }
   .company-center header { padding: 0 16px; gap: 12px; }
   .company-center .cb-user > div { display: none; }
@@ -353,27 +300,7 @@
 }
 
 /* ── Shell móvil (web con menos de 1024 px; nunca Electron) ──────────────────────────────────────────────────────────── */
-/* Objetivos táctiles de 44 px y acciones apiladas a todo el ancho. */
-[data-shell='mobile'] .company-center button,
-[data-settings-shell='mobile'] .company-center button { min-height: var(--ms-control-h); }
-:is([data-shell='mobile'], [data-settings-shell='mobile']) .company-center .cc-org-head { flex-direction: column; align-items: stretch; }
-:is([data-shell='mobile'], [data-settings-shell='mobile']) .company-center .cc-org-actions,
-[data-shell='mobile'] .company-center .cc-actions,
-[data-settings-shell='mobile'] .company-center .cc-actions { flex-direction: column-reverse; align-items: stretch; }
-:is([data-shell='mobile'], [data-settings-shell='mobile']) .company-center .cc-org-actions > button,
-[data-shell='mobile'] .company-center .cc-actions > button,
-[data-settings-shell='mobile'] .company-center .cc-actions > button { width: 100%; }
-/* Miembros e invitaciones: cada fila es una tarjeta con sus acciones debajo, sin recorte horizontal. */
-:is([data-shell='mobile'], [data-settings-shell='mobile']) .company-center .cc-table-cards { overflow: visible; }
-:is([data-shell='mobile'], [data-settings-shell='mobile']) .company-center .cc-table-cards :is(table, tbody, tr, td) { display: block; width: 100%; }
-:is([data-shell='mobile'], [data-settings-shell='mobile']) .company-center .cc-table-cards thead { display: none; }
-:is([data-shell='mobile'], [data-settings-shell='mobile']) .company-center .cc-table-cards tr { margin: 0 0 12px; padding: 12px 16px; border: 1px solid var(--cc-border); border-radius: 12px; background: var(--cc-panel); }
-:is([data-shell='mobile'], [data-settings-shell='mobile']) .company-center .cc-table-cards td { padding: 6px 0; border: 0; overflow-wrap: anywhere; }
-:is([data-shell='mobile'], [data-settings-shell='mobile']) .company-center .cc-table-cards td[data-label]:not([data-label='Persona'], [data-label='Correo'], [data-label='Acciones'])::before { content: attr(data-label) ': '; color: var(--cc-muted); font-size: 12px; font-weight: 600; }
-:is([data-shell='mobile'], [data-settings-shell='mobile']) .company-center .cc-table-cards td:is([data-label='Acciones'], [data-label='Acción']) { padding-top: 10px; }
-:is([data-shell='mobile'], [data-settings-shell='mobile']) .company-center .cc-table-cards td:is([data-label='Acciones'], [data-label='Acción']) :is(.cc-inline, button) { width: 100%; }
-:is([data-shell='mobile'], [data-settings-shell='mobile']) .company-center .cc-table-cards td:is([data-label='Acciones'], [data-label='Acción']) .cc-inline > button { flex: 1; }
-:is([data-shell='mobile'], [data-settings-shell='mobile']) .company-center .cc-table-cards td button { font-size: 14px; }
+[data-shell='mobile'] .company-center button { min-height: var(--ms-control-h); }
 
 /* «Empresa» en el shell móvil: las dos páginas arriba, una columna y las acciones fijas abajo con cambios pendientes. */
 [data-shell='mobile'] .company-center header { height: 56px; padding: 0 12px; }
@@ -387,8 +314,6 @@
 [data-shell='mobile'] .company-center :is(.cb-main, .cb-preview) { flex: 1 1 100%; max-width: none; }
 [data-shell='mobile'] .company-center .cb-images { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 12px; }
 [data-shell='mobile'] .company-center .cb-images .cb-label { align-items: flex-end; min-height: 40px; font-size: 12px; }
-[data-shell='mobile'] .company-center [data-settings-subtitle] { display: none; }
-[data-shell='mobile'] .company-center .cc-org-head { margin-bottom: 16px; }
 [data-shell='mobile'] .company-center .cb-field textarea { min-height: 140px; }
 [data-shell='mobile'] .company-center .cb-field textarea.cb-lines { min-height: 72px; }
 [data-shell='mobile'] .company-center .cb-images .cb-image-note { min-height: 44px; }

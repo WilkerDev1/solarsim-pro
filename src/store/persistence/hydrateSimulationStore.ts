@@ -1,10 +1,13 @@
 import { normalizeCompanyProfiles } from './companyProfiles';
-import { changeWorkspace, dropActiveWorkspaceArchive, initializeWorkspaces, workspaceScope as scopeOfSession } from '../sync/organizationWorkspace';
-import { annexSessionKey } from '../sync/manualAnnexRegistry';
+import { dropActiveWorkspaceArchive, initializeWorkspaces, workspaceScope as scopeOfSession } from '../sync/organizationWorkspace';
+import { annexSessionKey, manualAnnexRegistry, remoteAnnexCacheIndex } from '../sync/manualAnnexRegistry';
 import { purgeSessionAnnexCaches } from '../sync/remoteAnnexPurge';
+import { equipmentPreviewCache } from '../../services/equipmentPreviewCache';
 import { PRODUCTION_API_ORIGIN, pinnedApiOrigin } from '../../platform/runtime';
 import type { SimulationStore } from '../types';
-import type { LegacyProjectSpecs } from '../../types';
+import { changeSession } from '../sync/accountHandover';
+import { canonicalServerText, downloadedArchiveScopes, sameApiOrigin, unifyEquivalentScopes } from './equivalentServerScopes';
+import type { LegacyProjectSpecs, ProjectSimulation } from '../../types';
 import { DEFAULT_EQUIPMENT_CATALOG } from '../../data/defaultEquipmentCatalog';
 import { normalizeStoredTariffMatrix } from '../../utils/tariffExtraction';
 import { DEFAULT_RD_TARIFF_MATRIX } from '../../data/rdTariffs';
@@ -19,6 +22,7 @@ import { migrateLegacySpecs } from '../../../shared/equipment';
 import { migrateStoredGeminiModel, normalizeAiProviderSettings } from '../slices/aiSlice';
 import { normalizeVoiceSettings } from '../../services/llm/transcription';
 import { normalizePriceState } from '../slices/equipmentPriceSlice';
+import { isBootstrapDoneFor, migrateAccessBootstrap } from '../../features/session/accessBootstrap';
 
 /** FNV-1a de 32 bits en hexadecimal: identifica una URL sin escribirla en el código. */
 export function serverUrlFingerprint(url: string): string {
@@ -37,6 +41,77 @@ const RETIRED_LAN_SERVER_FINGERPRINT = '37709f52';
 function isLegacyServerUrl(url: string | undefined): boolean {
   if (url === 'https://api.electsun.com') return true;
   return !!url && url.startsWith('http://10.') && serverUrlFingerprint(url) === RETIRED_LAN_SERVER_FINGERPRINT;
+}
+
+/** Limpia una propuesta guardada por versiones anteriores (idempotente); la misma referencia si no hay nada que cambiar. */
+function normalizeStoredProject(p: ProjectSimulation): ProjectSimulation {
+  let updated = p;
+  if (p.client?.name && /\((?:Copia|Copia Importada|COPIA)\)/i.test(p.client.name)) {
+    const clean = p.client.name.replace(/\s*\((?:Copia|Copia Importada|COPIA)\)\s*/gi, '').trim();
+    const baseProjId = (p.client.projectId || 'SP-2026-001').replace(/-(?:V|C)\d+$/i, '');
+    const newProjId = p.client.projectId && (p.client.projectId.includes('-V') || p.client.projectId.includes('-C'))
+      ? p.client.projectId
+      : `${baseProjId}-V2`;
+    updated = {
+      ...updated,
+      client: {
+        ...updated.client,
+        name: clean,
+        projectId: newProjId,
+      },
+    };
+  }
+  if (updated.specs?.installationServicesDesc && updated.specs.installationServicesDesc.includes('Notas del Sistema:')) {
+    const cleanDesc = updated.specs.installationServicesDesc.split('Notas del Sistema:')[0].trim().replace(/\.\s*$/, '') + '.';
+    updated = {
+      ...updated,
+      specs: {
+        ...updated.specs,
+        installationServicesDesc: cleanDesc,
+      },
+    };
+  }
+  // Datos locales heredados (espejo de un solo modelo): se leen aquí, antes de migrarlos a grupos.
+  const legacySpecs: LegacyProjectSpecs | undefined = updated.specs;
+  if (
+    legacySpecs?.batteryBrandModel &&
+    (legacySpecs.batteryBrandModel.toLowerCase().includes('hinaess') ||
+      legacySpecs.batteryBrandModel.toLowerCase().includes('powergem') ||
+      legacySpecs.batteryBrandModel.toLowerCase().includes('banco de baterías de litio')) &&
+    legacySpecs.batteryBrandModel !== 'Batería Hinaess 16 KwH-48 vdc.'
+  ) {
+    const renamed: LegacyProjectSpecs = {
+      ...legacySpecs,
+      batteryBrandModel: 'Batería Hinaess 16 KwH-48 vdc.',
+      batteryCapacityKWh: legacySpecs.batteryCapacityKWh || 16.08,
+    };
+    updated = { ...updated, specs: renamed };
+  }
+  // Datos locales heredados: los equipos pasan a grupos una sola vez (idempotente; no cambia ningún resultado).
+  if (updated.specs) {
+    const migrated = migrateLegacySpecs(updated.specs);
+    if (migrated !== updated.specs) {
+      updated = { ...updated, specs: migrated };
+    }
+  }
+  // Sanitize legacy ghost overrides from all stored projects to guarantee 100% dynamic calculation
+  if (updated.financials && updated.id !== 'benchmark-centro-medico') {
+    if (
+      updated.financials.customITBISSavedUSD !== undefined ||
+      updated.financials.customLey5707CreditUSD !== undefined ||
+      updated.financials.customCostUSD !== undefined
+    ) {
+      const nextFin = { ...updated.financials };
+      delete nextFin.customITBISSavedUSD;
+      delete nextFin.customLey5707CreditUSD;
+      delete nextFin.customCostUSD;
+      updated = {
+        ...updated,
+        financials: nextFin,
+      };
+    }
+  }
+  return updated;
 }
 
 export interface HydrateOptions {
@@ -62,84 +137,8 @@ export function hydrateSimulationStore(state: SimulationStore | undefined, optio
     state.projects = state.projects.filter((p) => !mockProjectIds.has(p.id) && !isExpiredTrash(p));
 
     // Clean legacy projects that had '(Copia)' embedded in client.name
-    let hasChanges = false;
-    const cleaned = state.projects.map((p) => {
-      let updated = p;
-      if (p.client?.name && /\((?:Copia|Copia Importada|COPIA)\)/i.test(p.client.name)) {
-        hasChanges = true;
-        const clean = p.client.name.replace(/\s*\((?:Copia|Copia Importada|COPIA)\)\s*/gi, '').trim();
-        const baseProjId = (p.client.projectId || 'SP-2026-001').replace(/-(?:V|C)\d+$/i, '');
-        const newProjId = p.client.projectId && (p.client.projectId.includes('-V') || p.client.projectId.includes('-C'))
-          ? p.client.projectId
-          : `${baseProjId}-V2`;
-        updated = {
-          ...updated,
-          client: {
-            ...updated.client,
-            name: clean,
-            projectId: newProjId,
-          },
-        };
-      }
-      if (updated.specs?.installationServicesDesc && updated.specs.installationServicesDesc.includes('Notas del Sistema:')) {
-        hasChanges = true;
-        const cleanDesc = updated.specs.installationServicesDesc.split('Notas del Sistema:')[0].trim().replace(/\.\s*$/, '') + '.';
-        updated = {
-          ...updated,
-          specs: {
-            ...updated.specs,
-            installationServicesDesc: cleanDesc,
-          },
-        };
-      }
-      // Datos locales heredados (espejo de un solo modelo): se leen aquí, antes de migrarlos a grupos.
-      const legacySpecs: LegacyProjectSpecs | undefined = updated.specs;
-      if (
-        legacySpecs?.batteryBrandModel &&
-        (legacySpecs.batteryBrandModel.toLowerCase().includes('hinaess') ||
-          legacySpecs.batteryBrandModel.toLowerCase().includes('powergem') ||
-          legacySpecs.batteryBrandModel.toLowerCase().includes('banco de baterías de litio')) &&
-        legacySpecs.batteryBrandModel !== 'Batería Hinaess 16 KwH-48 vdc.'
-      ) {
-        hasChanges = true;
-        const renamed: LegacyProjectSpecs = {
-          ...legacySpecs,
-          batteryBrandModel: 'Batería Hinaess 16 KwH-48 vdc.',
-          batteryCapacityKWh: legacySpecs.batteryCapacityKWh || 16.08,
-        };
-        updated = { ...updated, specs: renamed };
-      }
-      // Datos locales heredados: los equipos pasan a grupos una sola vez (idempotente; no cambia ningún resultado).
-      if (updated.specs) {
-        const migrated = migrateLegacySpecs(updated.specs);
-        if (migrated !== updated.specs) {
-          hasChanges = true;
-          updated = { ...updated, specs: migrated };
-        }
-      }
-      // Sanitize legacy ghost overrides from all stored projects to guarantee 100% dynamic calculation
-      if (updated.financials && updated.id !== 'benchmark-centro-medico') {
-        if (
-          updated.financials.customITBISSavedUSD !== undefined ||
-          updated.financials.customLey5707CreditUSD !== undefined ||
-          updated.financials.customCostUSD !== undefined
-        ) {
-          hasChanges = true;
-          const nextFin = { ...updated.financials };
-          delete nextFin.customITBISSavedUSD;
-          delete nextFin.customLey5707CreditUSD;
-          delete nextFin.customCostUSD;
-          updated = {
-            ...updated,
-            financials: nextFin,
-          };
-        }
-      }
-      return updated;
-    });
-    if (hasChanges) {
-      state.projects = cleaned;
-    }
+    const cleaned = state.projects.map(normalizeStoredProject);
+    if (cleaned.some((project, index) => project !== state.projects[index])) state.projects = cleaned;
     const activeProjects = state.projects.filter((p) => !p.isDeleted);
     if (activeProjects.length > 0 && (!state.activeProjectId || !activeProjects.some((p) => p.id === state.activeProjectId))) {
       state.activeProjectId = activeProjects[0].id;
@@ -256,13 +255,18 @@ export function hydrateSimulationStore(state: SimulationStore | undefined, optio
     state.companies = normalizeCompanyProfiles(state.companies, true);
     if (!state.companies.some(c => c.id === state.activeCompanyId)) state.activeCompanyId = state.companies.find(c => c.isDefault)!.id;
     state.localUserProfile = { ...state.localUserProfile, activeCompanyId: state.activeCompanyId };
+    state.accountPending ||= {};
     initializeWorkspaces(state);
     dropActiveWorkspaceArchive(state);
+    const downloadedScopes = downloadedArchiveScopes(state, pinnedApiOrigin());
     pinWebApiOrigin(state);
     sweepForeignAnnexCache(state);
+    // Puerta de acceso: datos sin marcador (2.17.1 o anteriores) con usuario recordado cuentan como arranque completo
+    // (también los espacios archivados de otras organizaciones que completaron su descarga).
+    state.accessBootstrap = migrateAccessBootstrap(state.accessBootstrap, !!state.syncSettings?.currentUser, scopeOfSession(state.syncSettings), downloadedScopes);
 
-    // Validación y auto-renovación silenciosa de sesión en segundo plano al iniciar la app
-    if (state.syncSettings?.authToken && typeof window !== 'undefined') {
+    // Validación y auto-renovación silenciosa de sesión en segundo plano al iniciar la app.
+    if (typeof window !== 'undefined' && validatesSessionAfterHydrate(state)) {
       setTimeout(() => {
         state.validateSession().then((result) => { if (result.valid) return state.loadOrganizationFeaturePolicy(); }).catch(() => {});
       }, 1200);
@@ -271,24 +275,51 @@ export function hydrateSimulationStore(state: SimulationStore | undefined, optio
 
 }
 
+/**
+ * La validación silenciosa tras hidratar (y su consulta de funciones) solo corre con sesión y el arranque completo de ESTE
+ * espacio. Con la primera configuración pendiente la hace la puerta (pasos «Cuenta» y «Funciones»): una consulta paralela
+ * reemplazaría la del paso y lo haría fallar.
+ */
+export function validatesSessionAfterHydrate(state: Pick<SimulationStore, 'syncSettings' | 'accessBootstrap'>): boolean {
+  return !!state.syncSettings?.authToken && isBootstrapDoneFor(state.accessBootstrap, scopeOfSession(state.syncSettings));
+}
+
 type AnnexPurge = (options?: { previousScope?: string; keepSession?: string }) => unknown;
 
 /**
- * Web con `apiOrigin` fijado (`/runtime-config.json`): lo guardado que apunte a otro servidor pasa al fijado y suelta
- * su sesión (era de otro servidor); el espacio de trabajo cambia como al cambiar de servidor en Ajustes y se purga la
- * caché de anexos de la cuenta anterior (bytes descargados, vínculos y vistas previas de su espacio). Electron y una web
- * sin `apiOrigin` no cambian nada.
+ * Servidor fijado (`pinnedApiOrigin`): web con `apiOrigin` (`/runtime-config.json`) y Electron (producción, salvo el
+ * override de desarrollo `VITE_SOLARSIM_DESKTOP_API_ORIGIN`). El mismo servidor escrito de otra forma (mayúsculas,
+ * `:443`) se normaliza conservando sesión y espacio, y los espacios de la misma organización guardados con distintas formas
+ * se fusionan (`unifyEquivalentScopes`). Lo guardado que apunte a otro servidor pasa al fijado y
+ * suelta su sesión (era de otro servidor); el espacio de trabajo de ese servidor se archiva sin perder nada, como al
+ * cambiar de servidor en Ajustes, y se purga la caché de anexos de la cuenta anterior (bytes descargados, vínculos y
+ * vistas previas de su espacio). Solo una web sin `apiOrigin` (Vite en desarrollo) no cambia nada.
  */
 export function pinWebApiOrigin(state: SimulationStore, deps: { pinned?: string | null; purge?: AnnexPurge } = {}): void {
   const pinned = deps.pinned !== undefined ? deps.pinned : pinnedApiOrigin();
   if (!pinned || !state.syncSettings) return;
-  if ((state.syncSettings.serverUrl || '').trim().replace(/\/+$/, '') === pinned) {
+  // Siempre, aunque el servidor activo ya sea el canónico: el archivo de otra forma de la URL quedaría inalcanzable.
+  unifyEquivalentScopes(state, pinned, normalizeStoredProject);
+  // Lo mismo en lo que se guarda fuera del store, y antes de cualquier barrido: los anexos que esta cuenta descargó son
+  // suyos aunque el índice los nombre con otra forma del servidor. La organización y el usuario no se tocan.
+  const canonical = canonicalServerText(pinned);
+  remoteAnnexCacheIndex.rekey(canonical);
+  manualAnnexRegistry.rekey(canonical);
+  void equipmentPreviewCache.rekeyScopes(canonical);
+  const stored = (state.syncSettings.serverUrl || '').trim().replace(/\/+$/, '');
+  if (stored === pinned) {
+    state.syncSettings.serverUrl = pinned;
+    return;
+  }
+  // El mismo servidor escrito de otra forma (mayúsculas en el host, `:443` explícito): no es otro servidor. Se conserva la
+  // sesión; sus espacios ya pasaron a la forma canónica.
+  if (sameApiOrigin(stored, pinned)) {
     state.syncSettings.serverUrl = pinned;
     return;
   }
   const previousScope = state.workspaceScope || scopeOfSession(state.syncSettings);
   const syncSettings = { ...state.syncSettings, serverUrl: pinned, authToken: null, currentUser: null, lastSyncTimestamp: null };
-  Object.assign(state, changeWorkspace(state, syncSettings), { syncSettings });
+  Object.assign(state, changeSession(state, syncSettings), { syncSettings });
   // Otro servidor y sin sesión: nada de lo descargado por la cuenta anterior se queda en este equipo.
   void (deps.purge ?? purgeSessionAnnexCaches)({ previousScope });
 }

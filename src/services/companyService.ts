@@ -1,6 +1,6 @@
-import { fetchWithSessionRetry } from "./syncService";
+import { fetchWithIdleTimeout, fetchWithSessionRetry } from "./syncService";
+import type { AuthResponse, TransportOptions } from "./syncService";
 import { networkErrorMessage } from "../features/session/cloudAccess";
-import type { AuthResponse } from "./syncService";
 import type { CompanyProfile, UserRole } from "../types";
 
 export interface OrganizationSummary {
@@ -37,19 +37,24 @@ async function request(
   path: string,
   method = "GET",
   body?: unknown,
+  options: TransportOptions = {},
 ): Promise<CompanyResult & AuthResponse> {
   try {
-    const response = await fetchWithSessionRetry(
-      server.trim().replace(/\/+$/, "") + "/api/" + path,
-      {
+    const call = (signal?: AbortSignal) =>
+      fetchWithSessionRetry(server.trim().replace(/\/+$/, "") + "/api/" + path, {
         method,
         headers: {
           Authorization: "Bearer " + token,
           ...(body === undefined ? {} : { "Content-Type": "application/json" }),
         },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      },
-    );
+        ...(signal ? { signal } : {}),
+      });
+    // Primera configuración: el perfil trae los logos en base64 y se corta por inactividad, no a los 12 s.
+    const response =
+      options.transport === "idle"
+        ? await fetchWithIdleTimeout(call, "La descarga de la empresa", options)
+        : await call();
     const data = await response.json().catch(() => null);
     if (!response.ok || !data?.success)
       return {
@@ -77,7 +82,8 @@ export const CompanyService = {
     request(s, t, "organizations", "POST", { name }),
   switch: (s: string, t: string, organizationId: string) =>
     request(s, t, "auth/switch-organization", "POST", { organizationId }),
-  profile: (s: string, t: string) => request(s, t, "organization/profile"),
+  profile: (s: string, t: string, options: TransportOptions = {}) =>
+    request(s, t, "organization/profile", "GET", undefined, options),
   saveProfile: (
     s: string,
     t: string,

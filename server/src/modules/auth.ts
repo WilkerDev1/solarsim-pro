@@ -4,6 +4,10 @@ import type { Dependencies } from "../dependencies.js";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import { resolveMembership } from "../membership.js";
+import { explainRejectedSession, touchLastSeen } from "../security.js";
+import { hashPassword } from "../passwords.js";
+import { revokeUserGrants } from "./agentAccess/tokens.js";
+import { isWriterRole } from "../../../shared/permissions.js";
 import { featureSettingsForClient } from "../../../shared/applicationFeatures.js";
 import { CLIENT_HEADER } from "../../../shared/clientVersion.js";
 import {
@@ -13,6 +17,26 @@ import {
 } from "../../../shared/clientIp.js";
 import { FixedWindowLimiter } from "../../../shared/fixedWindowLimiter.js";
 import { bodyLimit } from "hono/body-limit";
+import {
+  ACCOUNT_ERROR_CODES,
+  PASSWORD_MAX_LENGTH,
+  PASSWORD_MIN_LENGTH,
+  REGISTRATION_DISABLED_BODY,
+  type SessionResponse,
+} from "../../../shared/accounts.js";
+import type { AuthUser } from "../dependencies.js";
+import { currentPrimaryOrganization } from "../operations/primaryOrganization.js";
+
+/** No primary organization marked: the server never guesses one (503 on the auth routes). */
+export const notConfigured = (c: Context) =>
+  c.json(
+    {
+      error:
+        "El servidor de SolarSim no está configurado todavía. Avisa al administrador.",
+      code: ACCOUNT_ERROR_CODES.serverNotConfigured,
+    },
+    503,
+  );
 
 /**
  * Failed sign-ins allowed per client IP and per email in each window (`POST /api/auth/login`). The IP comes from
@@ -22,6 +46,16 @@ export const LOGIN_RATE_LIMITS = {
   perIp: { failures: 30, windowMs: 10 * 60_000 },
   perEmail: { failures: 8, windowMs: 15 * 60_000 },
 } as const;
+
+/** Every session answer: with a temporary password it carries the flag and `code: password_change_required`. */
+const sessionBody = (token: string, user: AuthUser): SessionResponse => ({
+  success: true,
+  token,
+  user,
+  ...(user.mustChangePassword
+    ? { code: ACCOUNT_ERROR_CODES.passwordChangeRequired }
+    : {}),
+});
 
 /** A sign-in is an email and a password: anything bigger is refused before it is read. */
 const LOGIN_MAX_BODY_BYTES = 16 * 1024;
@@ -33,76 +67,11 @@ export function registerAuthRoutes(
   deps: Dependencies,
   clientIpConfig: ClientIpConfig = { trustedProxies: [] },
 ): void {
-  const { pool, authenticate, jwtSecret: JWT_SECRET } = deps;
-  app.post("/api/auth/register", async (c) => {
-    const body = await readObjectBody(c);
-    const { name, email, password, organizationName, organizationRnc } = body;
-    if (
-      ![name, email, password].every(
-        (v) => typeof v === "string" && v.trim(),
-      ) ||
-      password.length < 8
-    )
-      return c.json(
-        {
-          error:
-            "Nombre, correo y contraseña de al menos 8 caracteres requeridos",
-        },
-        400,
-      );
-    const client = await pool.connect();
-    try {
-      await client.query("BEGIN");
-      const orgId = `org-${crypto.randomUUID()}`,
-        userId = `usr-${crypto.randomUUID()}`;
-      // Public registration always creates a separate tenant. Joining an existing company requires ADMIN provisioning.
-      await client.query(
-        "INSERT INTO organizations (id, name, rnc, plan) VALUES ($1, $2, $3, $4)",
-        [
-          orgId,
-          typeof organizationName === "string" && organizationName.trim()
-            ? organizationName.trim()
-            : `${name.trim()} — Organización`,
-          organizationRnc || null,
-          "enterprise",
-        ],
-      );
-      await client.query(
-        "INSERT INTO users (id, organization_id, name, email, password_hash, role, is_active) VALUES ($1,$2,$3,$4,$5,$6,TRUE)",
-        [
-          userId,
-          orgId,
-          name.trim(),
-          email.toLowerCase().trim(),
-          await bcrypt.hash(password, 12),
-          "ADMIN",
-        ],
-      );
-      await client.query("COMMIT");
-      const user = {
-        id: userId,
-        name: name.trim(),
-        email: email.toLowerCase().trim(),
-        role: "ADMIN",
-        organizationId: orgId,
-      };
-      return c.json({
-        success: true,
-        token: jwt.sign(user, JWT_SECRET, {
-          expiresIn: "7d",
-          algorithm: "HS256",
-        }),
-        user,
-      });
-    } catch (error: any) {
-      await client.query("ROLLBACK");
-      if (error.code === "23505")
-        return c.json({ error: "Correo ya registrado" }, 409);
-      throw error;
-    } finally {
-      client.release();
-    }
-  });
+  const { pool, authenticate, jwtSecret: JWT_SECRET, refreshWindowDays } = deps;
+  // Solo Electsun: accounts are created by an ADMIN. Closed before the body is read; same body as the web edge.
+  app.post("/api/auth/register", (c) =>
+    c.json(REGISTRATION_DISABLED_BODY, 403),
+  );
 
   const clientIp = (c: Context) =>
     resolveClientIp(
@@ -156,6 +125,7 @@ export function registerAuthRoutes(
       if (email.length > MAX_EMAIL_LENGTH)
         return c.json({ error: "Correo inválido" }, 400);
 
+      if (!(await currentPrimaryOrganization(pool))) return notConfigured(c);
       // Rejected requests count nothing: a locked email never spends the IP allowance. Checking and reserving
       // happen without an await in between, so a concurrent burst cannot reserve past the limits.
       const ip = clientIp(c);
@@ -193,7 +163,8 @@ export function registerAuthRoutes(
           );
         }
 
-        let context = await resolveMembership(
+        // Only the account's own organization, and only while it is the primary one: never another membership.
+        const context = await resolveMembership(
           pool,
           user.id,
           user.organization_id,
@@ -202,26 +173,15 @@ export function registerAuthRoutes(
           !context ||
           (context.authVersion ?? 0) !== (user.auth_version ?? 0)
         ) {
-          const candidates = await pool.query(
-            "SELECT organization_id FROM organization_memberships WHERE user_id=$1 AND is_active=TRUE ORDER BY created_at",
-            [user.id],
-          );
-          for (const candidate of candidates.rows) {
-            context = await resolveMembership(
-              pool,
-              user.id,
-              candidate.organization_id,
-            );
-            if (context) break;
-          }
-        }
-        if (
-          !context ||
-          (context.authVersion ?? 0) !== (user.auth_version ?? 0)
-        ) {
           failed = true;
+          if (!(await currentPrimaryOrganization(pool)))
+            return notConfigured(c);
           return c.json(
-            { error: "No tienes acceso activo a una organización" },
+            {
+              error:
+                "Tu organización ya no tiene acceso a SolarSim. Pide una cuenta al administrador de Electsun.",
+              code: ACCOUNT_ERROR_CODES.organizationRetired,
+            },
             403,
           );
         }
@@ -235,7 +195,7 @@ export function registerAuthRoutes(
           expiresIn: "7d",
           algorithm: "HS256",
         });
-        return c.json({ success: true, token, user: context });
+        return c.json(sessionBody(token, context));
       } finally {
         if (!failed) {
           failuresByIp.refund(ip);
@@ -245,37 +205,183 @@ export function registerAuthRoutes(
     },
   );
 
-  app.get("/api/auth/me", async (c) => {
-    const authUser = await authenticate(c);
-    if (!authUser) {
-      return c.json(
-        { error: "No autorizado / Token inválido o expirado" },
-        401,
-      );
-    }
-
-    const freshToken = jwt.sign(authUser, JWT_SECRET, {
+  /**
+   * `/me` and `/refresh` explain a rejected session (`explainRejectedSession`) so a client knows how to reconnect, and
+   * answer an account with a temporary password with the flag and `code: password_change_required`.
+   */
+  const rejectedSession = async (c: Context, fallback: string) => {
+    if (!(await currentPrimaryOrganization(pool))) return notConfigured(c);
+    const { status, code } = await explainRejectedSession(
+      pool,
+      c,
+      JWT_SECRET,
+      refreshWindowDays,
+    );
+    const error =
+      code === ACCOUNT_ERROR_CODES.accountDisabled
+        ? "Esta cuenta ha sido desactivada por el administrador"
+        : code === ACCOUNT_ERROR_CODES.credentialsChanged
+          ? "Tu contraseña o tu acceso cambiaron: vuelve a iniciar sesión."
+          : code === ACCOUNT_ERROR_CODES.sessionExpired
+            ? "Tu sesión caducó: vuelve a iniciar sesión."
+            : fallback;
+    return c.json(code ? { error, code } : { error }, status);
+  };
+  const renewedSession = async (c: Context, user: AuthUser) => {
+    await touchLastSeen(pool, user.id);
+    const token = jwt.sign(user, JWT_SECRET, {
       expiresIn: "7d",
       algorithm: "HS256",
     });
-    c.header("X-Renewed-Token", freshToken);
-    return c.json({ success: true, token: freshToken, user: authUser });
+    c.header("X-Renewed-Token", token);
+    return c.json(sessionBody(token, user));
+  };
+
+  app.get("/api/auth/me", async (c) => {
+    const authUser = await authenticate(c);
+    if (!authUser)
+      return rejectedSession(c, "No autorizado / Token inválido o expirado");
+    return renewedSession(c, authUser);
   });
 
   app.post("/api/auth/refresh", async (c) => {
     const user = await authenticate(c);
     if (!user)
-      return c.json(
-        { error: "Token inválido, revocado o fuera del período de renovación" },
-        401,
+      return rejectedSession(
+        c,
+        "Token inválido, revocado o fuera del período de renovación",
       );
-    const token = jwt.sign(user, JWT_SECRET, {
-      algorithm: "HS256",
-      expiresIn: "7d",
-    });
-    c.header("X-Renewed-Token", token);
-    return c.json({ success: true, token, user });
+    return renewedSession(c, user);
   });
+
+  /**
+   * The account's own password change (also with a temporary password). Same limiter as the sign-in: a wrong current
+   * password counts as a failed sign-in of that email and IP. Raises `auth_version` (every other token and agent grant
+   * of the account stops), clears `must_change_password` and returns the new session token.
+   */
+  app.post(
+    "/api/auth/password",
+    bodyLimit({
+      maxSize: LOGIN_MAX_BODY_BYTES,
+      onError: (c) => c.json({ error: "Solicitud demasiado grande" }, 413),
+    }),
+    async (c) => {
+      const user = await authenticate(c);
+      if (!user || user.agent) return c.json({ error: "No autorizado" }, 401);
+      const body = await readObjectBody(c);
+      const currentPassword =
+        typeof body?.currentPassword === "string" ? body.currentPassword : "";
+      const newPassword =
+        typeof body?.newPassword === "string" ? body.newPassword : "";
+      if (!currentPassword)
+        return c.json(
+          {
+            error: "Escribe tu contraseña actual.",
+            code: ACCOUNT_ERROR_CODES.currentPasswordRequired,
+          },
+          400,
+        );
+      if (
+        newPassword.length < PASSWORD_MIN_LENGTH ||
+        newPassword.length > PASSWORD_MAX_LENGTH
+      )
+        return c.json(
+          {
+            error: `La contraseña nueva debe tener entre ${PASSWORD_MIN_LENGTH} y ${PASSWORD_MAX_LENGTH} caracteres.`,
+            code: ACCOUNT_ERROR_CODES.passwordTooShort,
+          },
+          400,
+        );
+      const ip = clientIp(c);
+      const email = user.email.toLowerCase();
+      if (failuresByEmail.exceeded(email))
+        return tooMany(c, failuresByEmail, email);
+      if (failuresByIp.exceeded(ip)) return tooMany(c, failuresByIp, ip);
+      failuresByIp.take(ip);
+      failuresByEmail.take(email);
+      let failed = false;
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN");
+        const row = (
+          await client.query(
+            "SELECT password_hash FROM users WHERE id=$1 FOR UPDATE",
+            [user.id],
+          )
+        ).rows[0];
+        // Revalidated under the row lock: a reset or suspension that landed meanwhile wins.
+        const current = await resolveMembership(
+          client,
+          user.id,
+          user.organizationId,
+        );
+        if (
+          !row ||
+          !current ||
+          (current.authVersion ?? 0) !== (user.authVersion ?? 0)
+        ) {
+          await client.query("ROLLBACK");
+          return c.json(
+            {
+              error:
+                "Tu contraseña o tu acceso cambiaron: vuelve a iniciar sesión.",
+              code: ACCOUNT_ERROR_CODES.credentialsChanged,
+            },
+            401,
+          );
+        }
+        if (!(await bcrypt.compare(currentPassword, row.password_hash))) {
+          failed = true;
+          await client.query("ROLLBACK");
+          return c.json(
+            {
+              error: "La contraseña actual no es correcta.",
+              code: ACCOUNT_ERROR_CODES.wrongCurrentPassword,
+            },
+            400,
+          );
+        }
+        if (await bcrypt.compare(newPassword, row.password_hash)) {
+          await client.query("ROLLBACK");
+          return c.json(
+            {
+              error: "La contraseña nueva debe ser distinta de la actual.",
+              code: ACCOUNT_ERROR_CODES.passwordUnchanged,
+            },
+            400,
+          );
+        }
+        await client.query(
+          `UPDATE users SET password_hash=$1,must_change_password=FALSE,password_changed_at=clock_timestamp(),
+           auth_version=auth_version+1,version=version+1,updated_at=clock_timestamp() WHERE id=$2`,
+          [await hashPassword(newPassword), user.id],
+        );
+        await revokeUserGrants(client, user.id);
+        const renewed = await resolveMembership(
+          client,
+          user.id,
+          user.organizationId,
+        );
+        await client.query("COMMIT");
+        const token = jwt.sign(renewed!, JWT_SECRET, {
+          expiresIn: "7d",
+          algorithm: "HS256",
+        });
+        c.header("Cache-Control", "no-store");
+        c.header("X-Renewed-Token", token);
+        return c.json(sessionBody(token, renewed!));
+      } catch (error) {
+        await client.query("ROLLBACK");
+        throw error;
+      } finally {
+        client.release();
+        if (!failed) {
+          failuresByIp.refund(ip);
+          failuresByEmail.refund(email);
+        }
+      }
+    },
+  );
   app.post("/api/auth/share-history-authorization", async (c) => {
     const user = await authenticate(c);
     if (!user) return c.json({ error: "No autorizado" }, 401);
@@ -310,7 +416,7 @@ export function registerAuthRoutes(
   app.post("/api/auth/share-authorization", async (c) => {
     const user = await authenticate(c);
     if (!user) return c.json({ error: "No autorizado" }, 401);
-    if (user.role === "LECTOR")
+    if (!isWriterRole(user.role))
       return c.json(
         { error: "El rol Lector no puede publicar propuestas" },
         403,

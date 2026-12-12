@@ -33,7 +33,10 @@ test.describe('Puerta, sesión y shell', () => {
     await seedStorage(page);
     await page.goto('/');
     await expect(gate(page)).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'Inicia sesión' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Inicia sesión con tu cuenta de Electsun' })).toBeVisible();
+    // Sin registro público: solo el texto discreto para pedir cuenta o contraseña.
+    await expect(gate(page)).toContainText('¿No tienes cuenta u olvidaste la contraseña? Pídesela a un administrador de Electsun.');
+    await expect(gate(page).getByRole('button', { name: /crear|registr/i })).toHaveCount(0);
     await expect(gate(page).getByText('Entorno de pruebas')).toBeVisible();
     const card = await gate(page).boundingBox();
     const viewport = page.viewportSize()!;
@@ -51,13 +54,18 @@ test.describe('Puerta, sesión y shell', () => {
     }
     // Credenciales malas: error honesto y la puerta sigue.
     await page.getByLabel('Correo').fill(ACCOUNTS.EDITOR.email);
-    await page.getByLabel('Contraseña').fill('incorrecta');
-    await page.getByRole('button', { name: 'Iniciar sesión' }).click();
+    await page.getByLabel('Contraseña', { exact: true }).fill('incorrecta');
+    await page.getByRole('button', { name: 'Entrar' }).click();
     await expect(gate(page).getByRole('alert')).toContainText('Credenciales inválidas');
 
-    await page.getByLabel('Contraseña').fill(ACCOUNTS.EDITOR.password);
-    await page.getByRole('button', { name: 'Iniciar sesión' }).click();
-    await expect(gate(page)).toBeHidden();
+    await page.getByLabel('Contraseña', { exact: true }).fill(ACCOUNTS.EDITOR.password);
+    await page.getByRole('button', { name: 'Entrar' }).click();
+    // Primera configuración: pasos en orden y después la app; nada se descarga con el transporte de 12 s.
+    await expect(gate(page)).toBeHidden({ timeout: 20_000 });
+    const criticalOrder = ['/api/auth/me', '/api/bootstrap', '/api/sync/pull', '/api/equipment', '/api/tariffs'];
+    const firstSeen = criticalOrder.map((path) => backend.api.findIndex((r) => r.path === path));
+    expect(firstSeen.every((index) => index >= 0), 'todos los pasos críticos').toBe(true);
+    expect([...firstSeen].sort((a, b) => a - b), 'en orden').toEqual(firstSeen);
 
     // Organización y rol del servidor: cada petición posterior va con el token de la EDITORA; nada local se sube.
     await expect.poll(() => backend.api.some((r) => r.path === '/api/sync/pull')).toBe(true);

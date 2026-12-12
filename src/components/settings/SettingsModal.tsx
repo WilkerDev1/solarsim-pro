@@ -13,14 +13,13 @@ import { SimulationPreferencesSection } from './sections/SimulationPreferencesSe
 import { IntegrationsSection } from './sections/IntegrationsSection';
 import { EquipmentSection } from './sections/EquipmentSection';
 import { CloudflareProposalsSection } from './sections/CloudflareProposalsSection';
-import { OrganizationSection } from './sections/OrganizationSection';
 import { ApplicationFeaturesSection } from './sections/ApplicationFeaturesSection';
 import { BackupSection } from './sections/BackupSection';
 import { AgentsSection } from './sections/AgentsSection';
 
 const sectionComponents: Record<SettingsSectionId, React.ComponentType> = {
   funciones: ApplicationFeaturesSection, cuenta: ProfileSection, preferencias: SimulationPreferencesSection, integraciones: IntegrationsSection,
-  catalogo: EquipmentSection, cloudflare: CloudflareProposalsSection, organizacion: OrganizationSection, respaldo: BackupSection, agentes: AgentsSection,
+  catalogo: EquipmentSection, cloudflare: CloudflareProposalsSection, respaldo: BackupSection, agentes: AgentsSection,
 };
 
 export const SettingsModal: React.FC = () => {

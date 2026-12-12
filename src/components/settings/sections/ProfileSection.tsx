@@ -3,13 +3,17 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useSimulationStore } from '../../../store/useSimulationStore';
 import { useShallow } from 'zustand/react/shallow';
 import { confirmLeave } from '../../../features/shell/viewLeaveGuard';
+import { consultantIdentity } from '../../../features/session/knownAccount';
+import { NO_ACCOUNT_TEXT } from '../../../features/session/accessGate';
 import { User, Edit3, LogOut, RefreshCw, CheckCircle2, AlertCircle, Shield, Building2, Eye, EyeOff } from 'lucide-react';
 
 export const ProfileSection: React.FC = () => {
-  const { syncSettings, loginUser, registerUser, logoutUser, validateSession } = useSimulationStore(useShallow((s) => ({ syncSettings: s.syncSettings, loginUser: s.loginUser, registerUser: s.registerUser, logoutUser: s.logoutUser, validateSession: s.validateSession })));
+  const { syncSettings, loginUser, requestSignOut, validateSession, knownAccount, localUserProfile } = useSimulationStore(useShallow((s) => ({ syncSettings: s.syncSettings, loginUser: s.loginUser, requestSignOut: s.requestSignOut, validateSession: s.validateSession, knownAccount: s.knownAccount, localUserProfile: s.localUserProfile })));
+  // Con o sin conexión: la última cuenta conocida de este espacio.
+  const identity = consultantIdentity({ syncSettings, knownAccount, localUserProfile });
   const currentUser = syncSettings.currentUser;
   // Ajustes se abre encima de la página: cerrar la sesión descarta lo que tenga sin guardar.
-  const signOut = async () => { if (await confirmLeave()) logoutUser(); };
+  const signOut = async () => { if (await confirmLeave()) requestSignOut(); };
   const mounted = useRef(true);
   const authRequest = useRef(0);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
@@ -18,14 +22,9 @@ export const ProfileSection: React.FC = () => {
     (request === undefined || request === authRequest.current);
 
   // Local state for Auth Form
-  const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
   const [loginEmail, setLoginEmail] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
   const [showAuthPassword, setShowAuthPassword] = useState(false);
-  const [regName, setRegName] = useState('');
-  const [regEmail, setRegEmail] = useState('');
-  const [regPassword, setRegPassword] = useState('');
-  const [regOrgName, setRegOrgName] = useState('');
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [authSuccess, setAuthSuccess] = useState<string | null>(null);
@@ -63,37 +62,17 @@ export const ProfileSection: React.FC = () => {
     setAuthSuccess(null);
     const request = ++authRequest.current;
 
-    if (authMode === 'login') {
-      const pending = loginUser(loginEmail.trim(), loginPassword);
-      const generation = useSimulationStore.getState().sessionGeneration;
-      const res = await pending;
-      if (!requestCurrent(generation, request)) { if (mounted.current) setAuthLoading(false); return; }
-      setAuthLoading(false);
-      if (res.success) {
-        setAuthSuccess('¡Sesión iniciada con éxito! Proyectos sincronizados con la empresa.');
-        setLoginPassword('');
-        setTimeout(() => { if (requestCurrent(generation, request)) setAuthSuccess(null); }, 3500);
-      } else {
-        setAuthError(res.error || 'Error al iniciar sesión');
-      }
+    const pending = loginUser(loginEmail.trim(), loginPassword);
+    const generation = useSimulationStore.getState().sessionGeneration;
+    const res = await pending;
+    if (!requestCurrent(generation, request)) { if (mounted.current) setAuthLoading(false); return; }
+    setAuthLoading(false);
+    if (res.success) {
+      setAuthSuccess('¡Sesión iniciada con éxito! Proyectos sincronizados con la empresa.');
+      setLoginPassword('');
+      setTimeout(() => { if (requestCurrent(generation, request)) setAuthSuccess(null); }, 3500);
     } else {
-      if (!regName.trim() || !regEmail.trim() || !regPassword.length) {
-        setAuthLoading(false);
-        setAuthError('Por favor completa todos los campos requeridos.');
-        return;
-      }
-      const pending = registerUser(regName.trim(), regEmail.trim(), regPassword, regOrgName.trim());
-      const generation = useSimulationStore.getState().sessionGeneration;
-      const res = await pending;
-      if (!requestCurrent(generation, request)) { if (mounted.current) setAuthLoading(false); return; }
-      setAuthLoading(false);
-      if (res.success) {
-        setAuthSuccess('¡Cuenta registrada con éxito! Bienvenido a SolarSim Pro.');
-        setRegPassword('');
-        setTimeout(() => { if (requestCurrent(generation, request)) setAuthSuccess(null); }, 3500);
-      } else {
-        setAuthError(res.error || 'Error al registrar usuario');
-      }
+      setAuthError(res.error || 'Error al iniciar sesión');
     }
   };
 
@@ -202,6 +181,11 @@ export const ProfileSection: React.FC = () => {
                     className="w-full px-3.5 py-2 rounded-xl text-sm border border-slate-200 dark:border-[#27272a] bg-slate-50/70 dark:bg-[#121214] text-slate-800 dark:text-zinc-200 focus:outline-hidden"
                   />
                 </div>
+                {(identity.jobTitle || identity.phone) && (
+                  <p data-testid="account-contact" className="m-0 text-xs text-slate-500 dark:text-zinc-400 md:col-span-2">
+                    {[identity.jobTitle, identity.phone].filter(Boolean).join(' · ')}
+                  </p>
+                )}
               </div>
 
               {/* Empresa y Servidor */}
@@ -297,63 +281,9 @@ export const ProfileSection: React.FC = () => {
             </div>
           </div>
         ) : (
-          /* Formulario de Login / Registro cuando no está autenticado */
+          /* Inicio de sesión cuando no está autenticado: las cuentas las crea un administrador de Electsun. */
           <div className="flex flex-col gap-5">
-            <div className="flex items-center gap-2 p-1 bg-slate-100 dark:bg-[#27272a] rounded-xl w-fit [[data-settings-shell=mobile]_&]:w-full [[data-settings-shell=mobile]_&>button]:flex-1">
-              <button
-                onClick={() => setAuthMode('login')}
-                className={`px-4 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                  authMode === 'login'
-                    ? 'bg-white dark:bg-[#18181b] text-slate-900 dark:text-white shadow-2xs'
-                    : 'text-slate-600 dark:text-zinc-400'
-                }`}
-              >
-                Iniciar Sesión
-              </button>
-              <button
-                onClick={() => setAuthMode('register')}
-                className={`px-4 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                  authMode === 'register'
-                    ? 'bg-white dark:bg-[#18181b] text-slate-900 dark:text-white shadow-2xs'
-                    : 'text-slate-600 dark:text-zinc-400'
-                }`}
-              >
-                Crear Cuenta de Empresa
-              </button>
-            </div>
-
             <form onSubmit={handleAuthSubmit} className="flex flex-col gap-4">
-              {authMode === 'register' && (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">
-                      Tu Nombre y Apellido
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      placeholder="Ing. Carlos Pérez"
-                      value={regName}
-                      onChange={(e) => setRegName(e.target.value)}
-                      className="w-full px-3.5 py-2 rounded-xl text-sm border border-slate-200 dark:border-[#27272a] bg-white dark:bg-[#121214] text-slate-900 dark:text-zinc-100"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">
-                      Nombre de la Empresa
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      placeholder="Nombre de tu empresa"
-                      value={regOrgName}
-                      onChange={(e) => setRegOrgName(e.target.value)}
-                      className="w-full px-3.5 py-2 rounded-xl text-sm border border-slate-200 dark:border-[#27272a] bg-white dark:bg-[#121214] text-slate-900 dark:text-zinc-100"
-                    />
-                  </div>
-                </div>
-              )}
-
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">
@@ -363,8 +293,8 @@ export const ProfileSection: React.FC = () => {
                     type="email"
                     required
                     placeholder="usuario@empresa.com"
-                    value={authMode === 'login' ? loginEmail : regEmail}
-                    onChange={(e) => (authMode === 'login' ? setLoginEmail(e.target.value) : setRegEmail(e.target.value))}
+                    value={loginEmail}
+                    onChange={(e) => setLoginEmail(e.target.value)}
                     className="w-full px-3.5 py-2 rounded-xl text-sm border border-slate-200 dark:border-[#27272a] bg-white dark:bg-[#121214] text-slate-900 dark:text-zinc-100"
                   />
                 </div>
@@ -377,8 +307,8 @@ export const ProfileSection: React.FC = () => {
                       type={showAuthPassword ? 'text' : 'password'}
                       required
                       placeholder="••••••••"
-                      value={authMode === 'login' ? loginPassword : regPassword}
-                      onChange={(e) => (authMode === 'login' ? setLoginPassword(e.target.value) : setRegPassword(e.target.value))}
+                      value={loginPassword}
+                      onChange={(e) => setLoginPassword(e.target.value)}
                       className="w-full pl-3.5 pr-10 py-2 rounded-xl text-sm border border-slate-200 dark:border-[#27272a] bg-white dark:bg-[#121214] text-slate-900 dark:text-zinc-100"
                     />
                     <button
@@ -407,14 +337,15 @@ export const ProfileSection: React.FC = () => {
                 </div>
               )}
 
-              <div className="flex justify-end pt-2" data-settings-stack="">
+              <div className="flex items-center justify-between gap-3 pt-2" data-settings-stack="">
+                <p className="m-0 text-xs text-slate-500 dark:text-zinc-400">{NO_ACCOUNT_TEXT}</p>
                 <button
                   type="submit"
                   disabled={authLoading}
                   className="px-5 py-2.5 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white transition-all shadow-xs flex items-center gap-2 cursor-pointer disabled:opacity-50"
                 >
                   {authLoading && <RefreshCw className="w-3.5 h-3.5 animate-spin" />}
-                  <span>{authMode === 'login' ? 'Iniciar Sesión' : 'Crear Cuenta y Conectar'}</span>
+                  <span>Iniciar Sesión</span>
                 </button>
               </div>
             </form>

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import pg from "pg";
 import { createApp } from "../src/app.js";
+import { primaryFollowsRequest } from "./helpers/primaryOrganization.js";
 import { migrateDatabase } from "../src/database/migrations.js";
 import { asClient } from "./helpers/clientHeader.js";
 import {
@@ -99,7 +100,12 @@ before(
     database = await startEphemeralPostgres("solarsim-document-assets");
     pool = database.pool;
     await migrateDatabase(pool);
-    app = asClient(createApp({ pool, jwtSecret: secret, logging: false }));
+    app = asClient(
+      primaryFollowsRequest(
+        createApp({ pool, jwtSecret: secret, logging: false }),
+        pool,
+      ),
+    );
     admin = await register("assets-admin");
     other = await register("assets-other", "Otra empresa");
   },

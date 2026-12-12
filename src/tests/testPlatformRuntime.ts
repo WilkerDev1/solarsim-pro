@@ -13,12 +13,13 @@ import {
   getRuntimeConfig,
   getWebDefaultApiOrigin,
   isElectron,
-  isPublicRegistrationAllowedInRuntime,
   isRuntimeConfigFailed,
   isSharePublishingAllowedInRuntime,
   isWebRuntime,
   loadWebRuntimeConfig,
   pinnedApiOrigin,
+  desktopApiOrigin,
+  qaFixturesAllowedInBuild,
   resetRuntimeConfigForTests,
   resolveWebRuntimeConfig,
 } from '../platform/runtime';
@@ -70,7 +71,6 @@ try {
   assert.equal(getWebDefaultApiOrigin(), STAGING);
   assert.equal(SyncService.cleanUrl(''), STAGING, 'sin URL, el origen fijado y nunca producción');
   assert.equal(isSharePublishingAllowedInRuntime(), false);
-  assert.equal(isPublicRegistrationAllowedInRuntime(), false, 'staging no ofrece registro público');
   const shared = await ShareProposalService.shareProposal({} as never, {} as never);
   assert.deepEqual(shared, { success: false, error: SHARE_DISABLED_IN_RUNTIME_TEXT });
 
@@ -82,6 +82,7 @@ try {
   assert.equal(fromProduction.syncSettings.authToken, null);
   assert.equal(fromProduction.syncSettings.currentUser, null);
   assert.equal(fromProduction.workspaceScope, 'local');
+  assert.equal(fromProduction.accessBootstrap, null, 'sesión ajena soltada: vuelve a la puerta de acceso');
   // Lo guardado ya en staging conserva la sesión; una URL vacía o retirada va a staging, no a producción.
   const fromStaging = { ...stored(), syncSettings: { serverUrl: `${STAGING}/`, authToken: 'stg-token', currentUser: user, autoSyncEnabled: true, lastSyncTimestamp: null } };
   hydrateSimulationStore(fromStaging);
@@ -111,7 +112,6 @@ try {
   await loadWebRuntimeConfig({ fetchImpl: async () => json({ environment: 'production', apiOrigin: 'https://api.example.invalid/', shareViewerOrigin: 'https://viewer.example.invalid' }) });
   assert.equal(pinnedApiOrigin(), 'https://api.example.invalid');
   assert.equal(isSharePublishingAllowedInRuntime(), true);
-  assert.equal(isPublicRegistrationAllowedInRuntime(), true);
   assert.equal(ShareProposalService.getWorkerUrl(), 'https://viewer.example.invalid');
 
   // ── Fallback seguro: sin archivo (404), HTML del servidor de desarrollo, JSON roto o red caída.
@@ -142,7 +142,7 @@ try {
   assert.equal(strictTimeout.source, 'failed');
   assert.equal(isRuntimeConfigFailed(), true);
 
-  // ── Electron: nunca consulta /runtime-config.json ni fija nada, aunque un archivo exista.
+  // ── Electron: nunca consulta /runtime-config.json; el servidor queda fijado en producción (como la web con apiOrigin).
   setWindow({ location: { origin: 'file://' }, electronAPI: { checkForUpdates: async () => ({ success: true }) } });
   assert.equal(isElectron(), true);
   assert.equal(isWebRuntime(), false);
@@ -150,7 +150,23 @@ try {
   const electron = await loadWebRuntimeConfig({ fetchImpl: async () => { calls++; return json({ apiOrigin: 'same-origin', shareViewerOrigin: '' }); } });
   assert.equal(calls, 0);
   assert.equal(electron.kind, 'electron');
-  assert.equal(pinnedApiOrigin(), null);
+  assert.equal(pinnedApiOrigin(), PRODUCTION_API_ORIGIN, 'Electron fija producción: el usuario no puede cambiar el servidor');
+  assert.equal(getWebDefaultApiOrigin(), PRODUCTION_API_ORIGIN);
+  // Override solo de desarrollo/QA (variable de compilación); en una compilación de producción se ignora.
+  assert.equal(desktopApiOrigin({ DEV: true, MODE: 'development', VITE_SOLARSIM_DESKTOP_API_ORIGIN: 'http://localhost:8787/' }), 'http://localhost:8787');
+  assert.equal(desktopApiOrigin({ DEV: false, MODE: 'qa', VITE_SOLARSIM_DESKTOP_API_ORIGIN: 'https://qa.example.invalid' }), 'https://qa.example.invalid');
+  assert.equal(desktopApiOrigin({ DEV: false, MODE: 'production', VITE_SOLARSIM_DESKTOP_API_ORIGIN: 'https://otro.example.invalid' }), PRODUCTION_API_ORIGIN, 'npm run build ignora el override');
+  assert.equal(desktopApiOrigin({ DEV: true, VITE_SOLARSIM_DESKTOP_API_ORIGIN: 'http://10.0.0.5:3000' }), PRODUCTION_API_ORIGIN, 'http fuera de loopback no vale');
+  assert.equal(desktopApiOrigin(undefined), PRODUCTION_API_ORIGIN);
+  assert.equal(qaFixturesAllowedInBuild({ DEV: true, MODE: 'development' }), true);
+  assert.equal(qaFixturesAllowedInBuild({ DEV: false, MODE: 'qa' }), true);
+  assert.equal(qaFixturesAllowedInBuild({ DEV: false, MODE: 'production' }), false, 'npm run build');
+  assert.equal(qaFixturesAllowedInBuild({ DEV: false, MODE: 'web' }), false, 'npm run build:web');
+  assert.equal(qaFixturesAllowedInBuild(undefined), false);
+  // `vite build` lanzado con NODE_ENV=development deja DEV=true pero MODE='production'/'web': sigue siendo producción.
+  assert.equal(qaFixturesAllowedInBuild({ DEV: true, MODE: 'production' }), false, 'NODE_ENV=development npm run build');
+  assert.equal(qaFixturesAllowedInBuild({ DEV: true, MODE: 'web' }), false, 'NODE_ENV=development npm run build:web');
+  assert.equal(desktopApiOrigin({ DEV: true, MODE: 'production', VITE_SOLARSIM_DESKTOP_API_ORIGIN: 'http://localhost:8787' }), PRODUCTION_API_ORIGIN, 'NODE_ENV=development npm run build ignora el override');
   assert.equal(isSharePublishingAllowedInRuntime(), true);
   assert.equal(getRuntimeConfig().kind, 'electron');
 

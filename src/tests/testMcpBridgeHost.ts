@@ -16,6 +16,7 @@ store.setState({
 // Fake preload API: records what the renderer announces and answers.
 let invoke: (message: McpInvokeMessage) => void = () => {};
 let unsubscribed = 0;
+let notReady = 0;
 const ready: McpRendererSnapshot[] = [];
 const responses: { requestId: string; outcome: AgentToolOutcome }[] = [];
 const api: ElectronMcpApi = {
@@ -26,6 +27,7 @@ const api: ElectronMcpApi = {
   onInvoke: (callback) => { invoke = callback; return () => { unsubscribed++; }; },
   respond: (requestId, outcome) => { responses.push({ requestId, outcome }); },
   ready: (snapshot) => { ready.push(snapshot); },
+  notReady: () => { notReady++; },
 };
 const settle = () => new Promise((r) => setTimeout(r, 10));
 
@@ -93,6 +95,9 @@ for (const { outcome } of responses) assert.doesNotThrow(() => structuredClone(o
 
 dispose();
 assert.equal(unsubscribed, 1);
+// Al desmontar App (cerrar sesión → puerta) el renderer deja de atender: main responde `renderer_not_ready` al instante
+// en lugar de esperar al tiempo límite.
+assert.equal(notReady, 1, 'anuncia que ya no atiende');
 const after = ready.length;
 store.getState().setAgentPolicy({ external: { read: 'allow', draft: 'deny', guarded: 'confirm' } });
 await settle();

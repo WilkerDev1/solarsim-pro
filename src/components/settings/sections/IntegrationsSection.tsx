@@ -33,7 +33,7 @@ import { nextRadioIndex } from '../../simulator/params/ui/ToggleGroup';
 import { AI_KEY_PLACEHOLDERS, OrganizationAiKeyPanel } from './OrganizationAiKeyPanel';
 import { VoiceNotesSettings } from './VoiceNotesSettings';
 import { useOpenSettingsSection } from '../settingsNavigationContext';
-import { getWebDefaultApiOrigin, pinnedApiOrigin } from '../../../platform/runtime';
+import { getWebDefaultApiOrigin, isElectron, pinnedApiOrigin } from '../../../platform/runtime';
 
 /** Dónde se consigue la clave de cada proveedor. */
 const KEY_SOURCE: Record<AiProvider, { site: string; keyUrl: string; keyHint: string }> = {
@@ -498,7 +498,7 @@ export const IntegrationsSection: React.FC = () => {
   const [workerTestResult, setWorkerTestResult] = useState<{ tested: boolean; success: boolean; message: string } | null>(null);
 
   // Central Server Local State
-  // Web con `apiOrigin` fijado por el despliegue: la URL se muestra en solo lectura (no desviar sesiones de staging/producción).
+  // Servidor fijado (web con `apiOrigin` del despliegue y Electron, siempre producción): la URL se muestra en solo lectura.
   const pinnedServerUrl = pinnedApiOrigin();
   const [serverUrlInput, setServerUrlInput] = useState(pinnedServerUrl ?? (syncSettings.serverUrl || getWebDefaultApiOrigin()));
   const [pingState, setPingState] = useState<{ testing: boolean; result: PingResult | null }>({
@@ -726,7 +726,7 @@ export const IntegrationsSection: React.FC = () => {
               </div>
               {pinnedServerUrl && (
                 <p id="pinned-server-url-hint" className="mt-1.5 text-[11px] text-slate-500 dark:text-zinc-400">
-                  Fijado por esta instalación web; no se puede cambiar aquí.
+                  {isElectron() ? 'Fijado en la app de escritorio; no se puede cambiar aquí.' : 'Fijado por esta instalación web; no se puede cambiar aquí.'}
                 </p>
               )}
             </div>

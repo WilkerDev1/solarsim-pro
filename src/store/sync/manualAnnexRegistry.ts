@@ -19,6 +19,8 @@ export interface ManualAnnexRegistry {
   get: (key: string) => ManualAnnexSyncEntry | undefined;
   set: (key: string, entry: ManualAnnexSyncEntry) => void;
   remove: (key: string) => void;
+  /** Reescribe el servidor de las claves (`canonicalServerText`); si dos coinciden, queda la entrada más reciente. */
+  rekey: (canonical: (key: string) => string) => void;
   /** Cambia cuando cambia cualquier entrada (para `useSyncExternalStore`). */
   version: () => number;
   subscribe: (listener: () => void) => () => void;
@@ -64,6 +66,18 @@ export function createManualAnnexRegistry(storage: Pick<Storage, 'getItem' | 'se
       save();
     },
     remove: (key) => { if (entries.delete(key)) save(); },
+    rekey: (canonical) => {
+      let changed = false;
+      for (const [key, entry] of [...entries]) {
+        const next = canonical(key);
+        if (next === key) continue;
+        changed = true;
+        entries.delete(key);
+        const existing = entries.get(next);
+        if (!existing || existing.updatedAt < entry.updatedAt) entries.set(next, entry);
+      }
+      if (changed) save();
+    },
     version: () => revision,
     subscribe: (listener) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
   };
@@ -120,6 +134,8 @@ export interface RemoteAnnexCacheIndex {
   get: (attachmentId: string) => RemoteAnnexCacheEntry | undefined;
   /** Anexos registrados, opcionalmente solo los que cumplen `filter`. */
   ids: (filter?: (entry: RemoteAnnexCacheEntry) => boolean) => string[];
+  /** Reescribe el servidor de cada sesión (`canonicalServerText`); la organización y el usuario no cambian. */
+  rekey: (canonical: (session: string) => string) => void;
 }
 
 /** Identidad `servidor|organización|usuario` de una sesión; vacía sin usuario. */
@@ -143,6 +159,14 @@ export function createRemoteAnnexCacheIndex(storage: Pick<Storage, 'getItem' | '
     forget: (attachmentId) => { if (entries.delete(attachmentId)) save(); },
     get: (attachmentId) => entries.get(attachmentId),
     ids: (filter) => [...entries.entries()].filter(([, entry]) => !filter || filter(entry)).map(([id]) => id),
+    rekey: (canonical) => {
+      let changed = false;
+      for (const [id, entry] of entries) {
+        const session = canonical(entry.session);
+        if (session !== entry.session) { changed = true; entries.set(id, { ...entry, session }); }
+      }
+      if (changed) save();
+    },
   };
 }
 
