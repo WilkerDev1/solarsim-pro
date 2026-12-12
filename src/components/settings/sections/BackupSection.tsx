@@ -80,7 +80,7 @@ export const BackupSection: React.FC = () => {
         const parsed = JSON.parse(content);
         const res = importProjectsFromJSON(parsed);
         if (res.success) {
-          setBackupMsg({ type: 'success', text: `¡Proyectos importados con éxito! (${res.count} cargados)` });
+          setBackupMsg({ type: 'success', text: res.message });
         } else {
           setBackupMsg({ type: 'error', text: res.message || 'Formato de archivo inválido.' });
         }

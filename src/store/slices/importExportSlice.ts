@@ -10,6 +10,13 @@ import { BENCHMARK_LEGACY_SPECS, BENCHMARK_PROJECT } from '../../engine/referenc
 import { normalizeIncomingSpecs } from '../../domain/projectEdit';
 import { generateNextProjectSequence, generateDuplicateProjectIdentifiers } from '../initialData';
 import { downloadJsonFile } from '../../features/session/localWorkspaceBackup';
+import { isWriterRole } from '../../../shared/permissions';
+import { validateQuotationContent } from '../../../shared/quotations';
+import { validateClientInput } from '../../../shared/clients';
+import type { ClientRecord } from '../../types/client';
+import type { QuotationRecord } from '../../types/quotation';
+import { importLocalWorkspace } from '../sync/localImport';
+import { captureWorkspace, workspaceScope } from '../sync/organizationWorkspace';
 
 /**
  * Espejo escalar de DOD/eficiencia de un proyecto importado. Con grupos, sale del grupo principal (sin dato propio: DOD del motor
@@ -29,53 +36,8 @@ function importedBatteryMirror(specs: Partial<LegacyProjectSpecs> | undefined): 
 
 const positive = (value: unknown): number | undefined => (typeof value === 'number' && value > 0 ? value : undefined);
 
-export const createImportExportSlice: SimulationSlice<ImportExportSlice> = (set, get) => ({
-  pendingImportConflict: null,
-
-  exportProjectAsJSON: (id?: string) => {
-    const targetId = id || get().activeProjectId;
-    const project = get().projects.find((p) => p.id === targetId) || get().getActiveProject();
-    if (!project) return;
-
-    const exportPayload = {
-      app: 'SolarSim Pro',
-      version: '2.18.0',
-      exportedAt: new Date().toISOString(),
-      type: 'single_project',
-      project,
-    };
-
-    const clientName = safeFileBase((project.client.name || '').slice(0, 80)) || 'Proyecto';
-    const projId = project.client.projectId || 'SP-2026';
-    const filename = safeFileName(`SolarSim - ${clientName} - ${projId}`, 'json');
-
-    downloadJsonFile(filename, exportPayload);
-
-    set({ saveFeedbackMessage: `¡Proyecto "${project.client.name}" exportado como JSON!` });
-    setTimeout(() => set({ saveFeedbackMessage: null }), 3500);
-  },
-
-  exportAllProjectsAsJSON: () => {
-    const { projects } = get();
-    const exportPayload = {
-      app: 'SolarSim Pro',
-      version: '2.18.0',
-      exportedAt: new Date().toISOString(),
-      type: 'projects_backup',
-      totalProjects: projects.length,
-      projects,
-    };
-
-    const dateStr = new Date().toISOString().split('T')[0];
-    const filename = `SolarSim_Pro_Backup_Proyectos_${dateStr}.json`;
-
-    downloadJsonFile(filename, exportPayload);
-
-    set({ saveFeedbackMessage: `¡Respaldo de ${projects.length} proyectos exportado!` });
-    setTimeout(() => set({ saveFeedbackMessage: null }), 3500);
-  },
-
-  importProjectsFromJSON: (jsonData: any) => {
+export const createImportExportSlice: SimulationSlice<ImportExportSlice> = (set, get) => {
+  const importProjects: ImportExportSlice['importProjectsFromJSON'] = (jsonData: any) => {
     try {
       let importedList: ProjectSimulation[] = [];
 
@@ -266,6 +228,101 @@ export const createImportExportSlice: SimulationSlice<ImportExportSlice> = (set,
         count: 0,
       };
     }
+  };
+
+  /**
+   * Cotizaciones y clientes de «Exportar copia (.json)» de lo guardado sin cuenta, con las reglas de su importación
+   * (`importLocalWorkspace`): mismo id, borrador sin número, sin enlaces rotos y sin tocar lo que ya está. `null`: no trae.
+   */
+  const restoreQuotations = (jsonData: any): { success: boolean; message: string } | null => {
+    const listed: unknown[] = Array.isArray(jsonData?.quotations) ? jsonData.quotations : [];
+    if (!listed.length) return null;
+    const state = get(), user = state.syncSettings.currentUser;
+    if (!user || !isWriterRole(user.role)) return { success: false, message: 'Las cotizaciones del archivo no se importaron: hace falta una cuenta que pueda editar.' };
+    const now = new Date().toISOString();
+    const own = (raw: any) => (raw && typeof raw.id === 'string' && raw.id.trim() ? { id: raw.id as string, createdAt: typeof raw.createdAt === 'string' ? raw.createdAt : now, updatedAt: now } : null);
+    const quotations = listed.flatMap((raw): QuotationRecord[] => {
+      const base = own(raw), content = validateQuotationContent(raw);
+      return base && content.ok ? [{ ...content.value, ...base, number: null, version: 0, baseVersion: 0, createdById: user.id, createdBy: user.name }] : [];
+    });
+    const clients = (Array.isArray(jsonData.clients) ? jsonData.clients : []).flatMap((raw: any): ClientRecord[] => {
+      const base = own(raw), content = validateClientInput(raw);
+      return base && content.ok ? [{ ...content.value, ...base }] : [];
+    });
+    const { workspace, copies, quotations: added } = importLocalWorkspace(captureWorkspace(state), { quotations, clients }, { scope: workspaceScope(state.syncSettings), serverUrl: state.syncSettings.serverUrl, user });
+    set({
+      quotations: workspace.quotations, quotationChanges: workspace.quotationChanges, clients: workspace.clients, clientChanges: workspace.clientChanges,
+      localImport: { ...state.localImport, copies: { ...state.localImport.copies, ...copies } },
+    });
+    if (get().syncSettings.autoSyncEnabled && get().syncSettings.authToken) get().triggerAutoSync(true);
+    const unread = listed.length - quotations.length, skipped = quotations.length - added;
+    const count = (n: number, one: string, many: string) => (n ? `${n} ${n === 1 ? one : many}` : '');
+    return {
+      success: quotations.length > 0,
+      message: [
+        added ? `Se importaron ${count(added, 'cotización', 'cotizaciones')} como borrador.` : '',
+        skipped ? `${count(skipped, 'cotización ya estaba o está anulada', 'cotizaciones ya estaban o están anuladas')}.` : '',
+        unread ? `${count(unread, 'cotización no se pudo leer', 'cotizaciones no se pudieron leer')}.` : '',
+      ].filter(Boolean).join(' '),
+    };
+  };
+
+  return {
+  pendingImportConflict: null,
+
+  exportProjectAsJSON: (id?: string) => {
+    const targetId = id || get().activeProjectId;
+    const project = get().projects.find((p) => p.id === targetId) || get().getActiveProject();
+    if (!project) return;
+
+    const exportPayload = {
+      app: 'SolarSim Pro',
+      version: '2.18.0',
+      exportedAt: new Date().toISOString(),
+      type: 'single_project',
+      project,
+    };
+
+    const clientName = safeFileBase((project.client.name || '').slice(0, 80)) || 'Proyecto';
+    const projId = project.client.projectId || 'SP-2026';
+    const filename = safeFileName(`SolarSim - ${clientName} - ${projId}`, 'json');
+
+    downloadJsonFile(filename, exportPayload);
+
+    set({ saveFeedbackMessage: `¡Proyecto "${project.client.name}" exportado como JSON!` });
+    setTimeout(() => set({ saveFeedbackMessage: null }), 3500);
+  },
+
+  exportAllProjectsAsJSON: () => {
+    const { projects } = get();
+    const exportPayload = {
+      app: 'SolarSim Pro',
+      version: '2.18.0',
+      exportedAt: new Date().toISOString(),
+      type: 'projects_backup',
+      totalProjects: projects.length,
+      projects,
+    };
+
+    const dateStr = new Date().toISOString().split('T')[0];
+    const filename = `SolarSim_Pro_Backup_Proyectos_${dateStr}.json`;
+
+    downloadJsonFile(filename, exportPayload);
+
+    set({ saveFeedbackMessage: `¡Respaldo de ${projects.length} proyectos exportado!` });
+    setTimeout(() => set({ saveFeedbackMessage: null }), 3500);
+  },
+
+  importProjectsFromJSON: (jsonData: any) => {
+    const projects = importProjects(jsonData);
+    // Después de las propuestas, para que los enlaces de las cotizaciones encuentren su destino.
+    const quotations = restoreQuotations(jsonData);
+    if (!quotations) return projects;
+    return {
+      success: projects.success || quotations.success,
+      message: [projects.success ? projects.message : '', quotations.message].filter(Boolean).join(' '),
+      count: projects.count,
+    };
   },
 
   resolveImportConflict: (strategy) => {
@@ -366,4 +423,5 @@ export const createImportExportSlice: SimulationSlice<ImportExportSlice> = (set,
   cancelImportConflict: () => {
     set({ pendingImportConflict: null });
   },
-});
+  };
+};

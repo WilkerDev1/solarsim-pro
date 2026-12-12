@@ -166,6 +166,7 @@ Reglas de la copia (`importLocalWorkspace`, `src/store/sync/localImport.ts`, pur
 - **Emisor.** «Mi empresa» sin configurar pasa a seguir a Electsun. Los nombres y contactos propios ya impresos en una propuesta se conservan.
 - **Cotizaciones** entran como borrador sin número (lo asigna la API), con sus plantillas y firmas, que no desplazan a las predeterminadas. Las anuladas y la papelera no se copian.
 - **Cantidades.** Las propuestas se envían por lotes de 100 (u 8 millones de caracteres), originales antes que variantes (`projectPushBatches.ts`). Sin conexión quedan pendientes.
+- **Restaurar el archivo exportado** («Importar Copia de Seguridad») recupera las propuestas, las cotizaciones y, si trae cotizaciones, los clientes, con estas mismas reglas para cotizaciones y clientes (`testLocalBackupRestore`). Lo que no se puede leer se salta y se dice. El archivo no lleva los PDF adjuntos, las firmas ni las plantillas: en otro equipo hay que volver a adjuntarlos o elegirlos.
 - **No se copian** los registros de precio genérico ni los equipos sin usar. Los números `SP-…` impresos se conservan y pueden coincidir con otros de la organización.
 
 ## Almacenamiento en el navegador (`src/platform/webStorageGuard.ts`)
