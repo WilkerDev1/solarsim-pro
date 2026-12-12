@@ -1147,7 +1147,6 @@ test("POST /api/users con un correo duplicado no pide una segunda conexión del 
       body: JSON.stringify({
         name: "Duplicada",
         email: editor.email,
-        password: "isolated-password-2",
         role: "EDITOR",
       }),
     });

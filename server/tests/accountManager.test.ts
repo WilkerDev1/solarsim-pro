@@ -10,6 +10,11 @@ import {
   CLIENT_UPDATE_REQUIRED_BODY,
   validateAccountFields,
 } from "../../shared/accounts.js";
+import {
+  createGrant,
+  issueOAuthTokens,
+  purgeExpired,
+} from "../src/modules/agentAccess/tokens.js";
 import { asClient } from "./helpers/clientHeader.js";
 import {
   startEphemeralPostgres,
@@ -899,6 +904,279 @@ test("REFRESH_WINDOW_DAYS bounds /api/auth/refresh and an invalid value stops st
     (await call("POST", "/api/auth/refresh", expired, {})).status,
     200,
     "the default window is 30 days",
+  );
+});
+
+test("REFRESH_WINDOW_DAYS shorter than the token life: an old but unexpired session is not renewed", async () => {
+  const account = await fresh("EDITOR");
+  const context = (await call("GET", "/api/auth/me", account.token)).body.user;
+  const now = Math.floor(Date.now() / 1000);
+  const signedAt = (daysAgo: number) =>
+    jwt.sign(
+      {
+        ...context,
+        iat: now - daysAgo * 86400,
+        exp: now + (7 - daysAgo) * 86400,
+      },
+      secret,
+      { algorithm: "HS256" },
+    );
+  const oneDay = asClient(
+    createApp({
+      pool,
+      jwtSecret: secret,
+      logging: false,
+      refreshWindowDays: 1,
+    }),
+  );
+  const renewals: [string, string, unknown?][] = [
+    ["GET", "/api/auth/me"],
+    ["POST", "/api/auth/refresh", {}],
+    // Also issues a new token (2.17.1): it must not be a way around the window.
+    [
+      "POST",
+      "/api/auth/switch-organization",
+      { organizationId: context.organizationId },
+    ],
+  ];
+  for (const [method, path, body] of renewals) {
+    const late = await call(method, path, signedAt(2), body, oneDay);
+    assert.equal(late.status, 401, path);
+    assert.equal(late.body.token, undefined, path);
+    assert.equal(late.headers.get("X-Renewed-Token"), null, path);
+    if (!path.endsWith("switch-organization"))
+      assert.equal(late.body.code, C.sessionExpired, path);
+    // Within the window, and with the default one (30 days, longer than any token), nothing changes.
+    for (const [token, target] of [
+      [signedAt(0.5), oneDay],
+      [signedAt(6.5), app],
+    ] as const) {
+      const renewed = await call(method, path, token, body, target);
+      assert.equal(renewed.status, 200, path);
+      assert.equal(typeof renewed.body.token, "string", path);
+    }
+  }
+  assert.equal(
+    (
+      await call(
+        "GET",
+        "/api/organization/profile",
+        signedAt(2),
+        undefined,
+        oneDay,
+      )
+    ).status,
+    200,
+    "the window only limits renewing: access lasts what the token says",
+  );
+});
+
+/** Waits until `count` backends of this database are blocked on a lock. */
+async function waitForBlocked(count: number) {
+  const deadline = Date.now() + 15_000;
+  for (;;) {
+    const blocked = (
+      await pool.query(
+        "SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname=current_database() AND cardinality(pg_blocking_pids(pid))>0",
+      )
+    ).rows[0].n;
+    if (blocked >= count) return;
+    assert.ok(Date.now() < deadline, `${blocked} of ${count} blocked`);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+}
+
+test("revoking an account while its agent renews its token never deadlocks and always wins", async () => {
+  const resource = mcpUrl;
+  const oauthApp = asClient(
+    createApp({
+      pool,
+      jwtSecret: secret,
+      logging: false,
+      agentAccess: {
+        enabled: true,
+        mcpUrl,
+        oauth: { issuer: "https://api.example.test" },
+      },
+    }),
+  );
+  const clientId = "client-deadlock-test";
+  await pool.query(
+    "INSERT INTO oauth_clients(client_id,client_name,redirect_uris) VALUES($1,'Agente','[]'::jsonb)",
+    [clientId],
+  );
+  const actions: {
+    name: string;
+    suspends: boolean;
+    run: (account: any, version: number) => ReturnType<typeof call>;
+  }[] = [
+    {
+      name: "suspend",
+      suspends: true,
+      run: (account, baseVersion) =>
+        call(
+          "PATCH",
+          `/api/users/${account.id}`,
+          admin.token,
+          { baseVersion, isActive: false },
+          oauthApp,
+        ),
+    },
+    {
+      name: "remove",
+      suspends: true,
+      run: (account, baseVersion) =>
+        call(
+          "DELETE",
+          `/api/users/${account.id}?baseVersion=${baseVersion}`,
+          admin.token,
+          undefined,
+          oauthApp,
+        ),
+    },
+    {
+      name: "reset",
+      suspends: false,
+      run: (account, baseVersion) =>
+        call(
+          "POST",
+          `/api/users/${account.id}/reset-password`,
+          admin.token,
+          { baseVersion },
+          oauthApp,
+        ),
+    },
+    {
+      name: "own password",
+      suspends: false,
+      run: (account) =>
+        call(
+          "POST",
+          "/api/auth/password",
+          account.token,
+          {
+            currentPassword: TEST_PASSWORD,
+            newPassword: `${TEST_PASSWORD}-nueva`,
+          },
+          oauthApp,
+        ),
+    },
+  ];
+  for (const action of actions)
+    for (const revocationFirst of [true, false]) {
+      const label = `${action.name}, ${revocationFirst ? "revocation" : "renewal"} first`;
+      const account = await fresh("EDITOR");
+      const before = await row(account.id);
+      const grantId = await createGrant(pool, {
+        user: { ...account, authVersion: before.auth_version },
+        kind: "oauth",
+        name: "Agente",
+        scope: "read",
+        resource,
+        clientId,
+      });
+      const tokens = await issueOAuthTokens(pool, grantId);
+      const renew = async () => {
+        const response = await oauthApp.request("/oauth/token", {
+          method: "POST",
+          headers: { "Content-Type": "application/x-www-form-urlencoded" },
+          body: new URLSearchParams({
+            grant_type: "refresh_token",
+            refresh_token: tokens.refresh,
+            client_id: clientId,
+          }).toString(),
+        });
+        return {
+          status: response.status,
+          body: (await response.json()) as any,
+        };
+      };
+      const revoke = () => action.run(account, before.version);
+      // Both requests queue behind this lock in a known order: the interleaving that deadlocked is not left to luck.
+      const blocker = await pool.connect();
+      let revoked!: Awaited<ReturnType<typeof revoke>>;
+      let renewed!: Awaited<ReturnType<typeof renew>>;
+      try {
+        await blocker.query("BEGIN");
+        await blocker.query(
+          "SELECT 1 FROM agent_grants WHERE id=$1 FOR UPDATE",
+          [grantId],
+        );
+        const first = revocationFirst ? revoke() : renew();
+        await waitForBlocked(1);
+        const second = revocationFirst ? renew() : revoke();
+        await waitForBlocked(2);
+        await blocker.query("COMMIT");
+        const [a, b] = await Promise.all([first, second]);
+        [revoked, renewed] = (revocationFirst ? [a, b] : [b, a]) as [
+          typeof revoked,
+          typeof renewed,
+        ];
+      } finally {
+        blocker.release();
+      }
+      assert.equal(revoked.status, 200, label);
+      assert.equal(renewed.status, revocationFirst ? 400 : 200, label);
+      if (revocationFirst)
+        assert.equal(renewed.body.error, "invalid_grant", label);
+      const after = await row(account.id);
+      assert.equal(after.is_active, !action.suspends, label);
+      assert.equal(after.auth_version, before.auth_version + 1, label);
+      assert.equal(await grantRevoked(grantId), true, label);
+      assert.equal(
+        (
+          await pool.query(
+            "SELECT count(*)::int AS n FROM agent_tokens WHERE grant_id=$1",
+            [grantId],
+          )
+        ).rows[0].n,
+        0,
+        `${label}: no token survives, not even the one just renewed`,
+      );
+    }
+});
+
+test("purging expired tokens never waits for rows another transaction holds", async () => {
+  const account = await fresh("EDITOR");
+  const { grant } = await grantFor(account.token);
+  for (const hash of ["a", "b"])
+    await pool.query(
+      "INSERT INTO agent_tokens(token_hash,grant_id,kind,expires_at) VALUES(repeat($1,64),$2,'access',clock_timestamp()-interval '3 days')",
+      [hash, grant.id],
+    );
+  const holder = await pool.connect();
+  const purger = await pool.connect();
+  try {
+    await holder.query("BEGIN");
+    await holder.query(
+      "SELECT 1 FROM agent_tokens WHERE token_hash=repeat('a',64) FOR UPDATE",
+    );
+    await purger.query("SET lock_timeout='1s'");
+    await purgeExpired(purger);
+    assert.deepEqual(
+      (
+        await pool.query(
+          "SELECT left(token_hash,1) AS h FROM agent_tokens WHERE grant_id=$1 AND kind='access'",
+          [grant.id],
+        )
+      ).rows,
+      [{ h: "a" }],
+      "the held one waits for the next purge",
+    );
+  } finally {
+    await holder.query("ROLLBACK");
+    holder.release();
+    await purger.query("RESET lock_timeout");
+    purger.release();
+  }
+  await purgeExpired(pool);
+  assert.equal(
+    (
+      await pool.query(
+        "SELECT count(*)::int AS n FROM agent_tokens WHERE token_hash=repeat('a',64)",
+      )
+    ).rows[0].n,
+    0,
   );
 });
 

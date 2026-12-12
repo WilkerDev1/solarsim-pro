@@ -283,21 +283,22 @@ Rollback: la imagen anterior funciona sobre la 016 y la marca, pero vuelve a abr
 
 ### Gestor de cuentas (contraseñas temporales)
 
-La API del [gestor de cuentas](DATABASE_AND_API_SPECIFICATION.md#gestor-de-cuentas) va después de marcar la principal (sección anterior) y no añade migración: usa las columnas de la 016.
+La API del [gestor de cuentas](DATABASE_AND_API_SPECIFICATION.md#gestor-de-cuentas) va en la misma imagen que la organización única, después de marcar la principal (sección anterior), y no añade migración: usa las columnas de la 016.
 
 1. **Checkpoint** y ensayo hasta `[1..16]`, como siempre. Guardar con él la salida del `--dry-run` de `primaryOrganization` (inventario de cuentas por organización): es la referencia para revisar después quién quedó activo.
-2. Opcional: `REFRESH_WINDOW_DAYS` en el `.env` (por defecto 30). Un valor fuera de 1–365 impide arrancar y el contenedor anterior sigue sirviendo.
+2. Opcional: `REFRESH_WINDOW_DAYS` en el `.env` (por defecto 30). Un valor fuera de 1–365 impide arrancar: como en el [paso 6 de la sección anterior](#organización-única-marcar-la-principal-migración-016), `docker compose up -d` ya habrá eliminado el contenedor anterior y la API queda en un bucle de reinicios. Comprobar el valor antes del `up` (`docker compose -f $C config | grep REFRESH_WINDOW_DAYS`) y, si ocurre, corregir el `.env` y repetir el `up`, o volver a `docker-compose.before.yml`.
 3. **API primero**, con `MIN_CLIENT_VERSION` sin cambios: `docker compose up -d --no-deps --no-build api`. Verificar además que un ADMIN lista el equipo con `version`, `status` y `mustChangePassword` (`GET /api/users`) y que `GET /api/bootstrap` responde con su sesión. El cliente nuevo necesita esta API: contra la anterior, crear una cuenta da 400, `/api/auth/password`, `/api/me/profile` y `/api/bootstrap` dan 404, y las cuentas llegan sin `version`.
 4. **Cliente** (web y release de escritorio) con las páginas «Cuentas del equipo» y «Mi cuenta», solo cuando la API ya está verificada.
-5. **Subir `MIN_CLIENT_VERSION`** a la versión de ese cliente en el `.env` y recrear solo `api` ([procedimiento](MAINTENANCE_AND_UPDATES.md#versión-mínima-de-cliente)), enseguida después de publicarlo.
-6. Las sesiones de Electsun siguen valiendo: el despliegue no cambia `auth_version`. Quien reciba una contraseña temporal (alta o restablecimiento) solo puede cambiarla hasta hacerlo; también sus tokens de agente.
+5. **Worker y MCP remoto en esa misma versión**, antes de subir el mínimo: también pasan por la compuerta de versión. Con el mínimo por encima de la suya, el Worker responde 503 al publicar propuestas y las herramientas del MCP, `service_outdated`.
+6. **Subir `MIN_CLIENT_VERSION`** a la versión de ese cliente en el `.env` y recrear solo `api` ([procedimiento](MAINTENANCE_AND_UPDATES.md#versión-mínima-de-cliente)), enseguida después de los pasos 4 y 5.
+7. Las sesiones de Electsun siguen valiendo: el despliegue no cambia `auth_version`. Quien reciba una contraseña temporal (alta o restablecimiento) solo puede cambiarla hasta hacerlo; también sus tokens de agente.
 
-**Ventana entre los pasos 3 y 5.** Los clientes anteriores (2.17.1 y 2.18.0) siguen sincronizando, pero no conocen las contraseñas temporales:
+**Ventana entre los pasos 3 y 6.** Los clientes anteriores (2.17.1 y 2.18.0) siguen sincronizando, pero no conocen las contraseñas temporales:
 
 - No administran cuentas: la API les responde 400 `client_update_required` («Actualiza SolarSim para administrar cuentas») al crear, editar, restablecer o retirar.
 - Una persona con uno de esos clientes a la que un ADMIN le restablece la contraseña (desde el cliente nuevo) **inicia sesión pero recibe 403 `password_change_required` en todo lo demás, sin pantalla para cambiarla**. Lo mismo ocurre con una cuenta recién creada o trasladada con `--require-password-change`.
 
-Por eso, hasta completar el paso 5 no se crean cuentas, no se restablecen contraseñas y no se usa `--require-password-change`, salvo que esa persona ya tenga el cliente nuevo. Si hace falta antes, adelantar el paso 5. A quien ya quedó atrapado le basta actualizar e iniciar sesión.
+Por eso, hasta completar el paso 6 no se crean cuentas, no se restablecen contraseñas y no se usa `--require-password-change`, salvo que esa persona ya tenga el cliente nuevo. Si hace falta antes, adelantar los pasos 4 a 6. A quien ya quedó atrapado le basta actualizar e iniciar sesión.
 
 La cuenta que crea la CLI `bootstrap` sin `--admin-password-stdin` debe cambiar su contraseña temporal al entrar; con la bandera la contraseña ya es la definitiva.
 

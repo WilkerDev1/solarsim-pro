@@ -654,21 +654,27 @@ ${credentials}
           ])
         ).rows[0];
       } else {
+        // The grant first and the token after it, like every revocation (`revokeGrant`, `revokeUserGrants`): the
+        // opposite order deadlocked with suspending an account. The first read only finds the grant; the token is
+        // read again under both locks, and is gone when a revocation won.
+        const tokenHash = hashSecret(form.refresh_token ?? "");
+        grant = (
+          await db.query(
+            `SELECT * FROM agent_grants WHERE id=(
+               SELECT grant_id FROM agent_tokens WHERE token_hash=$1 AND kind='refresh') FOR UPDATE`,
+            [tokenHash],
+          )
+        ).rows[0];
         const row = (
           await db.query(
             "SELECT * FROM agent_tokens WHERE token_hash=$1 AND kind='refresh' FOR UPDATE",
-            [hashSecret(form.refresh_token ?? "")],
+            [tokenHash],
           )
         ).rows[0];
         if (!row) {
           await db.query("ROLLBACK");
           return tokenError(c, "invalid_grant", "Token de renovación inválido");
         }
-        grant = (
-          await db.query("SELECT * FROM agent_grants WHERE id=$1 FOR UPDATE", [
-            row.grant_id,
-          ])
-        ).rows[0];
         if (row.used_at) {
           // Refresh token reuse: the rotated token was stolen or replayed. Revoke the whole connection.
           await revokeGrant(db, row.grant_id);

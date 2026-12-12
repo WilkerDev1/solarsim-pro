@@ -24,6 +24,12 @@ export class PasswordChangeRequiredError extends Error {
 }
 
 const REFRESH_PATH = "/api/auth/refresh";
+/** Routes that answer a new token to a token alone: none renews a session issued before the window. */
+const RENEWAL_PATHS = new Set<string>([
+  "/api/auth/me",
+  REFRESH_PATH,
+  "/api/auth/switch-organization",
+]);
 const allowedWithTemporaryPassword = new Set<string>(
   PASSWORD_CHANGE_ALLOWED_PATHS,
 );
@@ -35,8 +41,9 @@ type SessionToken =
 const INVALID_TOKEN: SessionToken = { payload: null, reason: "invalid" };
 
 /**
- * Signed session claims of a desktop bearer, or why there are none. An expired token only counts on `/api/auth/refresh`, and only
- * within `refreshWindowDays` of its signed issue time: expired access never authorizes anything else.
+ * Signed session claims of a desktop bearer, or why there are none. Renewing (`RENEWAL_PATHS`) needs a token issued
+ * within `refreshWindowDays`, whether or not it has expired: the window may be shorter than the token life. An expired
+ * token only counts on `/api/auth/refresh`: expired access never authorizes anything else.
  */
 function verifySessionToken(
   c: Context,
@@ -48,6 +55,7 @@ function verifySessionToken(
     return INVALID_TOKEN;
   const token = header.slice(7);
   let payload: string | jwt.JwtPayload;
+  let expired = false;
   try {
     payload = jwt.verify(token, secret, { algorithms: ["HS256"] });
   } catch (error) {
@@ -60,17 +68,22 @@ function verifySessionToken(
     } catch {
       return INVALID_TOKEN;
     }
-    if (typeof payload === "string" || !payload.iat) return INVALID_TOKEN;
+    expired = true;
+  }
+  if (
+    typeof payload === "string" ||
+    typeof payload.id !== "string" ||
+    typeof payload.organizationId !== "string"
+  )
+    return INVALID_TOKEN;
+  if (expired || RENEWAL_PATHS.has(c.req.path)) {
+    if (!payload.iat) return INVALID_TOKEN;
     if (Date.now() / 1000 - payload.iat > refreshWindowDays * 86400)
       return { payload: null, reason: "expired" };
-    // Still renewable, but only by the refresh route.
-    if (c.req.path !== REFRESH_PATH) return INVALID_TOKEN;
   }
-  return typeof payload !== "string" &&
-    typeof payload.id === "string" &&
-    typeof payload.organizationId === "string"
-    ? { payload }
-    : INVALID_TOKEN;
+  // Still renewable, but only by the refresh route.
+  if (expired && c.req.path !== REFRESH_PATH) return INVALID_TOKEN;
+  return { payload };
 }
 
 export function createAuthenticator(

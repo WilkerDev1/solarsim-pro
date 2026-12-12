@@ -88,6 +88,10 @@ export async function issueOAuthTokens(db: Db, grantId: string) {
   return { access, refresh };
 }
 
+/**
+ * Lock order of every transaction that touches both tables: organization, user, `agent_grants` and then
+ * `agent_tokens`. The opposite order deadlocks with a suspension, which must never fail because an agent was renewing.
+ */
 export async function revokeGrant(db: Db, grantId: string) {
   await db.query(
     "UPDATE agent_grants SET revoked_at=COALESCE(revoked_at,clock_timestamp()) WHERE id=$1",
@@ -165,20 +169,31 @@ export function grantSummary(row: Record<string, any>): AgentGrantSummary {
   };
 }
 
-/** Expired codes and tokens are useless; removing them keeps the tables small. Cheap, run opportunistically. */
+/**
+ * Expired codes and tokens are useless; removing them keeps the tables small. Cheap, run opportunistically inside
+ * other transactions. It takes rows of any account outside the lock order above, so it never waits: what another
+ * transaction holds (SKIP LOCKED) stays for the next purge.
+ */
 export async function purgeExpired(db: Db) {
   await db.query(
-    "DELETE FROM agent_tokens WHERE expires_at < clock_timestamp() - INTERVAL '1 day'",
+    `DELETE FROM agent_tokens WHERE token_hash = ANY(ARRAY(
+       SELECT token_hash FROM agent_tokens WHERE expires_at < clock_timestamp() - INTERVAL '1 day'
+       FOR UPDATE SKIP LOCKED))`,
   );
   await db.query(
-    "DELETE FROM oauth_codes WHERE expires_at < clock_timestamp() - INTERVAL '1 day'",
+    `DELETE FROM oauth_codes WHERE code_hash = ANY(ARRAY(
+       SELECT code_hash FROM oauth_codes WHERE expires_at < clock_timestamp() - INTERVAL '1 day'
+       FOR UPDATE SKIP LOCKED))`,
   );
   await db.query(
     "DELETE FROM agent_activity WHERE created_at < clock_timestamp() - INTERVAL '180 days'",
   );
   // Dynamically registered clients that never completed a sign-in in 7 days.
   await db.query(
-    `DELETE FROM oauth_clients c WHERE c.last_used_at IS NULL AND c.created_at < clock_timestamp() - INTERVAL '7 days'
-     AND NOT EXISTS (SELECT 1 FROM agent_grants g WHERE g.client_id=c.client_id)`,
+    `DELETE FROM oauth_clients WHERE client_id = ANY(ARRAY(
+       SELECT c.client_id FROM oauth_clients c
+       WHERE c.last_used_at IS NULL AND c.created_at < clock_timestamp() - INTERVAL '7 days'
+         AND NOT EXISTS (SELECT 1 FROM agent_grants g WHERE g.client_id=c.client_id)
+       FOR UPDATE SKIP LOCKED))`,
   );
 }

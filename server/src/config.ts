@@ -75,7 +75,7 @@ export interface ServerConfig {
   clientIp: ClientIpConfig;
   /** Assertion only (PRIMARY_ORGANIZATION_ID): startup fails if the marked primary organization differs. */
   primaryOrganizationId?: string;
-  /** Days after a token's issue time during which `/api/auth/refresh` still renews it (REFRESH_WINDOW_DAYS). */
+  /** Days after a token's issue time during which it can be renewed, expired or not (REFRESH_WINDOW_DAYS). */
   refreshWindowDays: number;
   /** ALLOW_UNCONFIGURED_PRIMARY=true: staging, development and tests may start with no primary marked (503 on sign-in). */
   allowUnconfiguredPrimary: boolean;

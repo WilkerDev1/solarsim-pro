@@ -9,7 +9,7 @@ export interface AuthUser extends SessionUser {
 export interface Dependencies {
   pool: Pool;
   jwtSecret: string;
-  /** REFRESH_WINDOW_DAYS: how long after its issue time an expired session can still be renewed. */
+  /** REFRESH_WINDOW_DAYS: how long after its issue time a session can still be renewed, expired or not. */
   refreshWindowDays: number;
   authenticate: (c: Context) => Promise<AuthUser | null>;
 }
