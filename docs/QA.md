@@ -41,7 +41,7 @@ solarsimFeedbackQA.card({ status: 'pending_confirmation', actionId: 'x', changes
 solarsimFeedbackQA.close()
 ```
 
-El gancho (`src/features/assistantFeedback/devHook.ts`) solo existe con `import.meta.env.DEV`. Con el asistente flotante encendido (Ajustes → Funciones), pedirle un cambio de cobertura o de descuento también destaca el control. Comprobar: el control se perfila en verde unos segundos; plegar la sección de Tarifas y repetir deja un punto en su cabecera con «Cambió aquí: …»; editar a mano en el dock no destaca nada; con el sistema en «reducir movimiento» no hay pulso.
+El gancho (`src/features/assistantFeedback/devHook.ts`) solo existe en el servidor de Vite (`import.meta.env.MODE === 'development'`). Con el asistente flotante encendido (Ajustes → Funciones), pedirle un cambio de cobertura o de descuento también destaca el control. Comprobar: el control se perfila en verde unos segundos; plegar la sección de Tarifas y repetir deja un punto en su cabecera con «Cambió aquí: …»; editar a mano en el dock no destaca nada; con el sistema en «reducir movimiento» no hay pulso.
 
 #### API que monta el panel (F5b)
 

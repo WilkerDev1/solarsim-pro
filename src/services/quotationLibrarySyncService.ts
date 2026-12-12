@@ -1,4 +1,4 @@
-import { fetchWithSessionRetry } from './syncService';
+import { fetchWithTransport, type TransportOptions } from './syncService';
 import type { LibraryKind } from '../types/quotationLibrary';
 
 /**
@@ -6,16 +6,16 @@ import type { LibraryKind } from '../types/quotationLibrary';
  * cotizaciones: `PUT {baseVersion, content}`, 409 con el registro del servidor, `DELETE ?baseVersion=`, `GET ?since=`.
  */
 export type LibraryTransport = (kind: LibraryKind, path: string, init?: RequestInit) => Promise<Response>;
-export type LibraryTransportFactory = (serverUrl: string, token: () => string) => LibraryTransport;
+export type LibraryTransportFactory = (serverUrl: string, token: () => string, options?: TransportOptions) => LibraryTransport;
 
 const PATHS: Record<LibraryKind, string> = { templates: '/api/quotation-templates', signatures: '/api/quotation-signatures' };
 const ITEM: Record<LibraryKind, 'template' | 'signature'> = { templates: 'template', signatures: 'signature' };
 
-const defaultFactory: LibraryTransportFactory = (serverUrl, token) => (kind, path, init = {}) =>
-  fetchWithSessionRetry(`${serverUrl.replace(/\/+$/, '')}${PATHS[kind]}${path}`, {
+const defaultFactory: LibraryTransportFactory = (serverUrl, token, options) => (kind, path, init = {}) =>
+  fetchWithTransport(`${serverUrl.replace(/\/+$/, '')}${PATHS[kind]}${path}`, {
     ...init,
     headers: { Authorization: `Bearer ${token()}`, 'Content-Type': 'application/json' },
-  });
+  }, 'La descarga de plantillas y firmas', options);
 let factory: LibraryTransportFactory = defaultFactory;
 
 const body = async (response: Response): Promise<Record<string, any>> => {
@@ -48,8 +48,8 @@ export const QuotationLibrarySyncService = {
   setTransportFactory(next: LibraryTransportFactory | null) {
     factory = next ?? defaultFactory;
   },
-  transport(serverUrl: string, token: () => string): LibraryTransport {
-    return factory(serverUrl, token);
+  transport(serverUrl: string, token: () => string, options?: TransportOptions): LibraryTransport {
+    return factory(serverUrl, token, options);
   },
   async list<T>(transport: LibraryTransport, kind: LibraryKind, since?: string | null): Promise<LibraryListResult<T>> {
     const response = await transport(kind, since ? `?since=${encodeURIComponent(since)}` : '');

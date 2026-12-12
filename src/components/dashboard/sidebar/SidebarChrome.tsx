@@ -3,6 +3,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { Building2, Laptop, LogIn, RefreshCw, UserPlus } from 'lucide-react';
 import { issuerDisplayName } from '../../../../shared/documentTexts';
 import { useSimulationStore } from '../../../store/useSimulationStore';
+import { isForeignFolderConflict } from '../../../utils/folderConflicts';
 import { UpdateAvailableBanner } from './UpdateAvailableBanner';
 import electsunEmblem from '../../../assets/electsun-emblem-transparent.png';
 
@@ -151,12 +152,13 @@ export const SidebarAccountFooter: React.FC<{ hidden?: boolean }> = ({ hidden = 
 
 /**
  * Avisos de carpetas, encima del listado de carpetas de los dos docks: fallo de sincronización (con «Sincronizar
- * carpetas») y una carpeta que cambió en el servidor mientras se editaba aquí (con sus dos resoluciones). Sin avisos no
+ * carpetas») y una carpeta que cambió o se borró en el servidor mientras se editaba aquí (con sus dos resoluciones). Sin avisos no
  * pinta nada.
  */
 export function SidebarFolderSyncNotices() {
-  const { folderSyncFeedback, folderChanges, resolveFolderConflict, syncFoldersWithServer } = useSimulationStore(useShallow((s) => ({
+  const { folderSyncFeedback, folderChanges, resolveFolderConflict, syncFoldersWithServer, folders, userId } = useSimulationStore(useShallow((s) => ({
     folderSyncFeedback: s.folderSyncFeedback, folderChanges: s.folderChanges, resolveFolderConflict: s.resolveFolderConflict, syncFoldersWithServer: s.syncFoldersWithServer,
+    folders: s.folders, userId: s.syncSettings.currentUser?.id,
   })));
   return (
     <>
@@ -164,11 +166,18 @@ export function SidebarFolderSyncNotices() {
         <p>{folderSyncFeedback}</p>
         <button type="button" onClick={() => void syncFoldersWithServer()} className="mt-2 flex gap-2 items-center underline"><RefreshCw size={12} /> Sincronizar carpetas</button>
       </div>}
-      {Object.entries(folderChanges).filter(([,change]) => change.serverFolder).map(([id,change]) => <div key={id} role="alert" className="px-3 py-2 text-xs text-amber-700 dark:text-amber-200">
+      {Object.entries(folderChanges).filter(([,change]) => change.serverFolder && !isForeignFolderConflict(change, userId)).map(([id,change]) => <div key={id} role="alert" className="px-3 py-2 text-xs text-amber-700 dark:text-amber-200">
         <p>La carpeta «{change.serverFolder!.name}» cambió en el servidor.</p>
         <div className="flex flex-wrap gap-3 mt-2">
           <button type="button" className="underline" onClick={() => resolveFolderConflict(id,'accept_server')}>Usar versión del servidor</button>
           <button type="button" className="underline" onClick={() => resolveFolderConflict(id,'keep_local')}>Guardar mis cambios</button>
+        </div>
+      </div>)}
+      {Object.entries(folderChanges).filter(([,change]) => change.serverDeleted && !isForeignFolderConflict(change, userId)).map(([id]) => <div key={id} role="alert" className="px-3 py-2 text-xs text-amber-700 dark:text-amber-200">
+        <p>La carpeta «{folders.find((f) => f.id === id)?.name}» se eliminó en el servidor y aquí tiene cambios sin enviar. Sus propuestas se conservan, sin carpeta.</p>
+        <div className="flex flex-wrap gap-3 mt-2">
+          <button type="button" className="underline" onClick={() => resolveFolderConflict(id,'accept_server')}>Descartar mi copia</button>
+          <button type="button" className="underline" onClick={() => resolveFolderConflict(id,'keep_local')}>Conservar como carpeta nueva</button>
         </div>
       </div>)}
     </>

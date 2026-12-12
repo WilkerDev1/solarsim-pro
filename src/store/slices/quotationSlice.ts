@@ -6,6 +6,7 @@ import {
 import type { QuotationSlice, SimulationSlice, SimulationStore } from '../types';
 import type { QuotationChange, QuotationMutationResult, QuotationRecord } from '../../types/quotation';
 import { QuotationSyncService, type QuotationWriteResult } from '../../services/quotationSyncService';
+import { networkErrorMessage } from '../../features/session/cloudAccess';
 import { workspaceScope } from '../sync/organizationWorkspace';
 import { reuseArray, reuseIfEqual, reuseRecord } from '../sync/structuralSharing';
 import {
@@ -15,6 +16,7 @@ import {
 import { localIsoDate } from '../../utils/localDate';
 import { contentEqual } from '../sync/projectDifferences';
 import { DocumentAssetService } from '../../services/documentAssetService';
+import { folderMoveTargets } from '../../utils/folderConflicts';
 import { PDFAttachmentStorage } from '../../services/pdfAttachmentStorage';
 import { publishQuotationAssets, uploadedQuotationAttachments } from '../sync/quotationAssets';
 import { trackAttachmentCopy } from '../sync/attachmentCopies';
@@ -106,7 +108,7 @@ function lockedRetry(server: QuotationRecord | undefined, base: QuotationContent
 }
 
 export const createQuotationSlice: SimulationSlice<QuotationSlice> = (set, get) => {
-  let running: { generation: number; rerun: boolean; promise: Promise<{ success: boolean; message: string }> } | null = null;
+  let running: { generation: number; rerun: boolean; pullOnly: boolean; promise: Promise<{ success: boolean; message: string }> } | null = null;
   const account = () => get().syncSettings.currentUser;
   const writable = () => canWrite(account());
   const sync = () => {
@@ -126,7 +128,7 @@ export const createQuotationSlice: SimulationSlice<QuotationSlice> = (set, get) 
   const linkError = (content: QuotationContent, previous?: QuotationContent): string | null => {
     const state = get();
     if (content.clientId && content.clientId !== previous?.clientId && !state.clients.some((c) => c.id === content.clientId)) return 'Cliente no encontrado.';
-    if (content.folderId && content.folderId !== previous?.folderId && !state.folders.some((f) => f.id === content.folderId)) return 'Carpeta no encontrada.';
+    if (content.folderId && content.folderId !== previous?.folderId && !folderMoveTargets(state.folders, state.folderChanges).some((f) => f.id === content.folderId)) return 'Carpeta no encontrada.';
     return null;
   };
   /** Adds a new draft: local workspaces number it now, organization workspaces wait for the server. */
@@ -225,7 +227,7 @@ export const createQuotationSlice: SimulationSlice<QuotationSlice> = (set, get) 
       };
       // Links to records that no longer exist are not copied.
       if (content.clientId && !state.clients.some((c) => c.id === content.clientId)) delete content.clientId;
-      if (content.folderId && !state.folders.some((f) => f.id === content.folderId)) delete content.folderId;
+      if (content.folderId && !folderMoveTargets(state.folders, state.folderChanges).some((f) => f.id === content.folderId)) delete content.folderId;
       // Adjuntos propios con id nuevo y sus bytes copiados: quitar uno en la copia nunca borra los del original. Las
       // fichas del catálogo conservan su id (el mismo en todas las cotizaciones: son una caché del activo del equipo).
       const copies: [string, string][] = [];
@@ -279,7 +281,7 @@ export const createQuotationSlice: SimulationSlice<QuotationSlice> = (set, get) 
       if ((existing.folderId ?? null) === folderId) return { ok: true };
       const locked = unlocked(existing);
       if (locked) return fail(locked);
-      if (folderId && !get().folders.some((f) => f.id === folderId)) return fail('Carpeta no encontrada.');
+      if (folderId && !folderMoveTargets(get().folders, get().folderChanges).some((f) => f.id === folderId)) return fail('Carpeta no encontrada.');
       const result = replace(existing, { ...quotationContent(existing), folderId: folderId || undefined });
       return result.ok ? { ok: true } : result;
     },
@@ -379,11 +381,12 @@ export const createQuotationSlice: SimulationSlice<QuotationSlice> = (set, get) 
       }
       sync();
     },
-    syncQuotationsWithServer: (options) => {
+    syncQuotationsWithServer: (options = {}) => {
       const initial = get(), generation = initial.sessionGeneration, user = initial.syncSettings.currentUser;
       if (running?.generation === generation) {
-        // Solo una edición llegada durante la pasada pide repetirla; quien solo quiere el estado al día se une a ella.
-        if (!options?.joinRunning) running.rerun = true;
+        // Solo una edición llegada durante la pasada pide repetirla; quien solo quiere el estado al día se une a ella
+        // (salvo que solo descargue y quien se une también quiera enviar).
+        if (!options.pullOnly && (!options.joinRunning || running.pullOnly)) running.rerun = true;
         return running.promise;
       }
       if (!user || !initial.syncSettings.authToken)
@@ -393,12 +396,17 @@ export const createQuotationSlice: SimulationSlice<QuotationSlice> = (set, get) 
         get().sessionGeneration === generation &&
         get().syncSettings.currentUser?.id === user.id &&
         get().syncSettings.serverUrl === initial.syncSettings.serverUrl &&
-        workspaceScope(get().syncSettings) === scope;
+        workspaceScope(get().syncSettings) === scope &&
+        options.stillWriter?.() !== false;
       const own = (ownerId?: string) => !ownerId || ownerId === user.id;
-      const transport = QuotationSyncService.transport(initial.syncSettings.serverUrl, () => get().syncSettings.authToken || '');
+      const transport = QuotationSyncService.transport(initial.syncSettings.serverUrl, () => get().syncSettings.authToken || '', options);
       // Se relee en cada uso: un recibo de esta misma pasada puede revelar que la API guarda los campos «solo locales».
       const support = () => quotationApiSupport(initial.syncSettings.serverUrl);
-      const assets = DocumentAssetService.transport(initial.syncSettings.serverUrl, () => get().syncSettings.authToken || '');
+      // Cada subida calcula antes un hash y puede haber varias: el token se lee tras esa espera y nunca es el de otra sesión.
+      const assets = DocumentAssetService.transport(initial.syncSettings.serverUrl, () => {
+        if (!current()) throw new Error(SESSION_CHANGED.message);
+        return get().syncSettings.authToken || '';
+      });
       const promise = (async () => {
         try {
           const cursor = get().quotationSyncCursor;
@@ -412,11 +420,14 @@ export const createQuotationSlice: SimulationSlice<QuotationSlice> = (set, get) 
             const pending = Object.values(get().quotationChanges).some((c) => own(c.ownerId)) || get().quotationDeletionQueue.some((c) => own(c.ownerId));
             const message = 'El servidor aún no admite cotizaciones.';
             set({ quotationSyncFeedback: pending ? message : null });
-            return { success: !pending, message };
+            return { success: !!options.pullOnly || !pending, message };
           }
           const full = !since;
           const remote = new Map(listed.quotations.map((q) => [q.id, q]));
           const deleted = new Set(listed.deletedIds);
+          // Left for another pass without a conflict or a rejection on record. Those are counted at the end, from the
+          // definitive ones: one may appear in the final reconciliation, or be resolved by the user during this pass.
+          const unsent = new Set<string>();
           let failures = 0;
           const patchChange = (id: string, patch: Partial<QuotationChange>, baseVersion = 0) =>
             set((s) => {
@@ -438,16 +449,14 @@ export const createQuotationSlice: SimulationSlice<QuotationSlice> = (set, get) 
               release();
               continue;
             }
-            if (command.rejected) {
-              // Rejected deletions wait for the user to retry or discard them: no retry loop.
-              failures++;
-              continue;
-            }
+            // Rejected deletions wait for the user to retry or discard them: no retry loop.
+            if (command.rejected) continue;
             // Never-published drafts are dropped without a request.
             if (!remote.has(command.id) && command.baseVersion === 0) {
               release();
               continue;
             }
+            if (options.pullOnly) continue;
             const result = await QuotationSyncService.remove(transport, command.id, command.baseVersion);
             if (!current()) return SESSION_CHANGED;
             // 404: it never existed; 409 without a record: it is already deleted (with another version).
@@ -457,7 +466,6 @@ export const createQuotationSlice: SimulationSlice<QuotationSlice> = (set, get) 
               release();
               continue;
             }
-            failures++;
             if (result.status === 409 && result.quotation) {
               // A stale deletion is never applied blindly: the server record returns for review as a deletion conflict.
               const server = result.quotation;
@@ -476,7 +484,7 @@ export const createQuotationSlice: SimulationSlice<QuotationSlice> = (set, get) 
                 quotationDeletionQueue: s.quotationDeletionQueue.map((c) =>
                   c.id === command.id ? { ...c, rejected: { status: result.status, error: result.error } } : c),
               }));
-            }
+            } else unsent.add(command.id);
           }
 
           for (const id of Object.keys(get().quotationChanges)) {
@@ -507,14 +515,11 @@ export const createQuotationSlice: SimulationSlice<QuotationSlice> = (set, get) 
             if (deleted.has(id)) {
               // Deleted by a teammate while this device holds unsynced edits: kept for review, never pushed.
               tombstone(id);
-              failures++;
               continue;
             }
-            if (waiting || change.serverDeleted) {
-              // Unresolved conflicts and 4xx rejections wait for the user (or a new edit): no retry loop.
-              failures++;
-              continue;
-            }
+            // Unresolved conflicts and 4xx rejections wait for the user (or a new edit): no retry loop.
+            if (waiting || change.serverDeleted) continue;
+            if (options.pullOnly) continue;
             // Logo, thumbnails and attachments travel as `asset:sha256:` references: upload what this device has.
             const { pending, issues } = await publishQuotationAssets(local, {
               scope,
@@ -538,7 +543,7 @@ export const createQuotationSlice: SimulationSlice<QuotationSlice> = (set, get) 
               });
             if (assetsPending) {
               // Never published without its images or attachments: an empty slot would erase them on the server.
-              failures++;
+              unsent.add(id);
               continue;
             }
             const serverCopy = remote.get(id);
@@ -550,7 +555,6 @@ export const createQuotationSlice: SimulationSlice<QuotationSlice> = (set, get) 
               continue;
             }
             if (serverCopy && change.baseVersion === 0) {
-              failures++;
               conflict(id, serverCopy);
               continue;
             }
@@ -595,9 +599,9 @@ export const createQuotationSlice: SimulationSlice<QuotationSlice> = (set, get) 
                 set((s) => installReceipt(s, id, change.revision, receipt, index === plan.length - 1, support()));
                 continue;
               }
-              failures++;
               const deadLink = saved.status === 409 ? DEAD_LINK_CODES[saved.code ?? ''] : undefined;
               if (deadLink) {
+                unsent.add(id);
                 // The linked client/folder was deleted or is not accessible: only the link goes (the printed client
                 // stays) and the change stays pending for the next pass; it is not a version conflict.
                 set((s) => ({
@@ -619,12 +623,14 @@ export const createQuotationSlice: SimulationSlice<QuotationSlice> = (set, get) 
                   if (!attachment.assetId || !isAssetRef(attachment.assetId) || !lost.has(assetRefHash(attachment.assetId))) continue;
                   if (!(await PDFAttachmentStorage.getAttachment(attachment.id).catch(() => null))) missingHere.push(`«${attachment.title || attachment.fileName}»`);
                 }
+                if (!current()) return SESSION_CHANGED;
                 if (missingHere.length) {
                   reject(id, change.revision, {
                     ...saved,
                     error: `El servidor no tiene ${missingHere.join(', ')} y este equipo tampoco: quita el adjunto o súbelo desde el equipo que lo tiene.`,
                   });
                 } else {
+                  unsent.add(id);
                   set((s) => (s.quotationChanges[id]
                     ? { quotationChanges: { ...s.quotationChanges, [id]: { ...s.quotationChanges[id], assetsPending: 'El servidor no tiene un adjunto o una imagen de este equipo: se volverá a subir en la próxima sincronización.' } } }
                     : {}));
@@ -634,16 +640,23 @@ export const createQuotationSlice: SimulationSlice<QuotationSlice> = (set, get) 
                 else tombstone(id);
               } else if (saved.status >= 400 && saved.status < 500) {
                 reject(id, change.revision, saved);
-              }
+              } else unsent.add(id);
               break;
             }
           }
 
           if (!current()) return SESSION_CHANGED;
           set((s) => {
-            // Unsynced edits to a tombstoned quotation stay as a deletion conflict; everything else about it is dropped.
+            // Unsynced edits to a tombstoned quotation stay as a deletion conflict (also those made while this pass awaited
+            // another request); everything else about it is dropped.
             const changes = reuseRecord(s.quotationChanges, Object.fromEntries(
-              Object.entries(s.quotationChanges).filter(([id, c]) => !deleted.has(id) || (c.serverDeleted && s.quotations.some((q) => q.id === id))),
+              Object.entries(s.quotationChanges)
+                .filter(([id]) => !deleted.has(id) || s.quotations.some((q) => q.id === id))
+                .map(([id, c]) => {
+                  if (!deleted.has(id) || c.serverDeleted) return [id, c];
+                  const { serverQuotation: _s, rejected: _r, deletionConflict: _d, ...kept } = c;
+                  return [id, { ...kept, serverDeleted: true }];
+                }),
             ));
             const hidden = new Set(s.quotationDeletionQueue.filter((c) => !c.rejected).map((c) => c.id));
             const known = new Map(s.quotations.map((q) => [q.id, q]));
@@ -654,23 +667,27 @@ export const createQuotationSlice: SimulationSlice<QuotationSlice> = (set, get) 
               .map((q) => (!changes[q.id] && remote.has(q.id) ? install(remote.get(q.id)!) : q));
             const added = [...remote.values()].filter((q) => !known.has(q.id) && !changes[q.id] && !hidden.has(q.id)).map(install);
             const quotations = reuseArray(s.quotations, [...kept, ...added]);
-            const unresolved = Object.values(changes).some((c) => (c.serverQuotation || c.serverDeleted || c.rejected?.revision === c.revision) && own(c.ownerId));
-            const refusedDeletions = s.quotationDeletionQueue.some((c) => c.rejected && own(c.ownerId));
+            const unresolved = Object.entries(changes).filter(([id, c]) => known.has(id) && (c.serverQuotation || c.serverDeleted || c.rejected?.revision === c.revision) && own(c.ownerId)).map(([id]) => id);
+            // Solo descarga: la copia del servidor de un cambio sin enviar no se comparó aquí (recibo perdido o conflicto). Sin
+            // avanzar el cursor, la siguiente sincronización la vuelve a recibir y decide.
+            const unseen = !!options.pullOnly && Object.keys(changes).some((id) => remote.has(id));
+            const refusedDeletions = s.quotationDeletionQueue.filter((c) => c.rejected && own(c.ownerId)).map((c) => c.id);
+            failures = new Set([...unsent, ...unresolved, ...refusedDeletions]).size;
             return {
               quotations,
               quotationChanges: changes,
               // The cursor is stored only with the download it describes, fully applied. An empty incremental list
               // leaves the cache unchanged, so the previous cursor stays valid and keeps its identity: the API sends a
               // new serverTimestamp on every list and storing it would rewrite the whole workspace on every heartbeat.
-              ...(listed.serverTimestamp && (full || listed.quotations.length || listed.deletedIds.length) ? { quotationSyncCursor: { scope, serverTimestamp: listed.serverTimestamp } } : {}),
-              quotationSyncFeedback: failures || unresolved || refusedDeletions
+              ...(listed.serverTimestamp && !unseen && (full || listed.quotations.length || listed.deletedIds.length) ? { quotationSyncCursor: { scope, serverTimestamp: listed.serverTimestamp } } : {}),
+              quotationSyncFeedback: failures
                 ? `${failures} cotización(es) pendientes: hay conflictos, rechazos del servidor, subidas de imágenes o adjuntos pendientes o permisos distintos. Los conflictos y rechazos se resuelven en el detalle de cada cotización; lo demás se reintenta solo.`
                 : null,
             };
           });
-          return { success: failures === 0, message: failures ? get().quotationSyncFeedback! : 'Cotizaciones sincronizadas.' };
+          return { success: !!options.pullOnly || failures === 0, message: failures ? get().quotationSyncFeedback! : 'Cotizaciones sincronizadas.' };
         } catch (error) {
-          const message = error instanceof Error ? error.message : 'No se pudieron sincronizar las cotizaciones.';
+          const message = networkErrorMessage(error, 'No se pudieron sincronizar las cotizaciones.');
           if (current()) set({ quotationSyncFeedback: message });
           return { success: false, message };
         }
@@ -684,7 +701,7 @@ export const createQuotationSlice: SimulationSlice<QuotationSlice> = (set, get) 
             if (current()) void get().syncQuotationsWithServer();
           });
       });
-      running = { generation, promise, rerun: false };
+      running = { generation, promise, rerun: false, pullOnly: !!options.pullOnly };
       return promise;
     },
   };

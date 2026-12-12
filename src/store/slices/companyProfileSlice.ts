@@ -2,6 +2,7 @@ import { isAdminRole } from '../../../shared/permissions';
 import { restrictionText, sessionStatus } from '../../features/session/cloudAccess';
 import { SimulationSlice, CompanyProfileSlice } from '../types';
 import { CompanyProfile, DEFAULT_LOCAL_COMPANY, DEFAULT_LOCAL_USER } from '../../types';
+import { LOCK_LOST_TEXT } from '../../features/session/accessBootstrap';
 import { CompanyService } from '../../services/companyService';
 import { normalizeCompanyProfiles } from '../persistence/companyProfiles';
 import { resolveIssuerCompany } from '../../features/brand/electsunBrand';
@@ -53,12 +54,13 @@ export const createCompanyProfileSlice: SimulationSlice<CompanyProfileSlice> = (
   updateLocalUserProfile: partial => set(state => ({ localUserProfile: { ...state.localUserProfile, ...partial, activeCompanyId: partial.activeCompanyId && state.companies.some(c => c.id === partial.activeCompanyId) ? partial.activeCompanyId : state.activeCompanyId } })),
   // Emisor de los documentos nuevos, con la marca de fábrica de Electsun (src/features/brand/electsunBrand.ts).
   getActiveCompany: () => resolveIssuerCompany(get()),
-  syncOrganizationCompanyProfile: async () => {
+  syncOrganizationCompanyProfile: async (options = {}) => {
     const session = capture();
     if (!session.authToken || !session.currentUser) return { success: false, error: 'Inicia sesión para sincronizar la empresa.' };
     const request = ++requestId;
-    const result = await CompanyService.profile(session.serverUrl, session.authToken);
+    const result = await CompanyService.profile(session.serverUrl, session.authToken, options);
     if (!session.isCurrent() || request !== requestId) return { success: false, error: 'La sesión o solicitud cambió.' };
+    if (options.stillWriter?.() === false) return { success: false, error: LOCK_LOST_TEXT };
     if (!result.success || !result.profile || !Number.isSafeInteger(result.version) || result.organizationId !== session.currentUser.organizationId) return { success: false, error: result.error || 'Perfil de organización inválido.' };
     apply(result.profile, result.organizationId, result.version!);
     return { success: true };

@@ -15,6 +15,7 @@ const mcp: ElectronMcpApi = {
   },
   respond: (requestId, outcome) => ipcRenderer.send('mcp:respond', requestId, outcome),
   ready: (snapshot) => ipcRenderer.send('mcp:renderer-ready', snapshot),
+  notReady: () => ipcRenderer.send('mcp:renderer-not-ready'),
 };
 
 contextBridge.exposeInMainWorld('electronAPI', {

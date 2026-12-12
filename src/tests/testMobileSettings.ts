@@ -96,6 +96,10 @@ assert.match(css, /\[data-settings-shell='mobile'\] \[data-settings-section-head
 assert.match(css, /\.settings-m-section \{ padding: 12px 12px calc\(20px \+ max\(env\(safe-area-inset-bottom\), var\(--kb-inset, 0px\)\)\); \}/);
 assert.match(css, /html\[data-mobile-shell\] :is\(input:not\(\[type='checkbox'\], \[type='radio'\], \[type='range'\], \[type='color'\]\), select, textarea\) \{ font-size: 16px; \}/, 'sin zoom de iOS');
 for (const piece of ['.mobile-sheet {', 'height: 100dvh;', '.mobile-sheet-body { flex: 1; min-height: 0; max-height: none; overflow-y: auto; overscroll-behavior: contain;', 'max(12px, env(safe-area-inset-bottom), var(--kb-inset, 0px))']) assert.ok(css.includes(piece), piece);
+// Ajustes › Cuenta ya no registra organizaciones (Solo Electsun): solo inicio de sesión y el texto para pedir cuenta.
+const profileSection = read('../components/settings/sections/ProfileSection.tsx');
+assert.ok(!/registerUser|Crear Cuenta de Empresa|authMode/.test(profileSection), 'sin pestaña de registro');
+assert.match(profileSection, /\{NO_ACCOUNT_TEXT\}/);
 // Cada sección marca su cabecera para ocultarla en móvil.
 for (const file of ['ProfileSection', 'SimulationPreferencesSection', 'ApplicationFeaturesSection', 'EquipmentSection', 'IntegrationsSection', 'CloudflareProposalsSection', 'BackupSection'])
   assert.match(read(`../components/settings/sections/${file}.tsx`), /data-settings-section-head/, `${file}: cabecera marcada`);

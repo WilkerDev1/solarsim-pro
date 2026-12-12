@@ -1,9 +1,10 @@
 import { networkErrorMessage } from '../../features/session/cloudAccess';
+import { LOCK_LOST_TEXT } from '../../features/session/accessBootstrap';
 import { GlobalTariffMatrix, UtilityDistributor, UtilityTariffDetails } from '../../types/tariffs';
 import { DEFAULT_RD_TARIFF_MATRIX } from '../../data/rdTariffs';
 import { SimulationSlice } from '../types';
 import { normalizeStoredTariffMatrix } from '../../utils/tariffExtraction';
-import { SyncService } from '../../services/syncService';
+import { SyncService, type TransportOptions } from '../../services/syncService';
 import { classifyTariffMatrix } from '../../data/factoryTariffMatrixVersions';
 
 /** La matriz que guarda la organización en el servidor es una de fábrica anterior sin tocar (no se persiste). */
@@ -30,10 +31,18 @@ export interface TariffSlice {
   setTariffMatrix: (matrix: GlobalTariffMatrix) => void;
   resetToDefaultTariffs: () => void;
   syncTariffsWithServer: () => Promise<{ success: boolean; message: string }>;
-  fetchTariffsFromServer: () => Promise<{ success: boolean; message: string }>;
+  fetchTariffsFromServer: (options?: TransportOptions) => Promise<{ success: boolean; message: string }>;
 }
 
-export const createTariffSlice: SimulationSlice<TariffSlice> = (set, get) => ({
+export const createTariffSlice: SimulationSlice<TariffSlice> = (set, get) => {
+  let requestSequence = 0;
+  /** Marca el indicador para esta petición; `release` lo suelta al cancelarse solo si no salió otra después. */
+  const beginRequest = () => {
+    const sequence = ++requestSequence;
+    set({ tariffSyncStatus: 'syncing', tariffSyncError: null });
+    return () => { if (sequence === requestSequence && get().tariffSyncStatus === 'syncing') set({ tariffSyncStatus: 'idle' }); };
+  };
+  return {
   tariffMatrix: DEFAULT_RD_TARIFF_MATRIX,
   tariffSyncStatus: 'idle',
   tariffSyncError: null,
@@ -112,7 +121,7 @@ export const createTariffSlice: SimulationSlice<TariffSlice> = (set, get) => ({
 
     const generation = get().sessionGeneration;
     const isCurrent = () => generation === get().sessionGeneration && get().syncSettings.serverUrl === syncSettings.serverUrl && get().syncSettings.currentUser?.organizationId === syncSettings.currentUser?.organizationId;
-    set({ tariffSyncStatus: 'syncing', tariffSyncError: null });
+    const release = beginRequest();
 
     try {
       const res = await SyncService.syncTariffMatrix(
@@ -121,7 +130,7 @@ export const createTariffSlice: SimulationSlice<TariffSlice> = (set, get) => ({
         tariffMatrix
       );
 
-      if (!isCurrent()) return { success: false, message: 'La sesión cambió durante la consulta.' };
+      if (!isCurrent()) { release(); return { success: false, message: 'La sesión cambió durante la consulta.' }; }
       if (!res.success) {
         set({ tariffSyncStatus: 'error', tariffSyncError: res.error || 'Error al sincronizar tarifas' });
         return { success: false, message: res.error || 'Error al guardar tarifas' };
@@ -134,14 +143,14 @@ export const createTariffSlice: SimulationSlice<TariffSlice> = (set, get) => ({
       set({ tariffSyncStatus: 'synced', tariffSyncError: null, organizationTariffOutdated: null });
       return { success: true, message: 'Pliego tarifario sincronizado en la nube' };
     } catch (err: any) {
-      if (!isCurrent()) return { success: false, message: 'La sesión cambió durante la consulta.' };
+      if (!isCurrent()) { release(); return { success: false, message: 'La sesión cambió durante la consulta.' }; }
       const message = networkErrorMessage(err, 'Error de conexión');
       set({ tariffSyncStatus: 'error', tariffSyncError: message });
       return { success: false, message };
     }
   },
 
-  fetchTariffsFromServer: async () => {
+  fetchTariffsFromServer: async (options = {}) => {
     const { syncSettings, tariffMatrix: initialMatrix } = get();
     if (!syncSettings.authToken) {
       return { success: false, message: 'Inicia sesión para descargar pliegos tarifarios de la nube' };
@@ -149,12 +158,13 @@ export const createTariffSlice: SimulationSlice<TariffSlice> = (set, get) => ({
 
     const generation = get().sessionGeneration;
     const isCurrent = () => generation === get().sessionGeneration && get().syncSettings.serverUrl === syncSettings.serverUrl && get().syncSettings.currentUser?.organizationId === syncSettings.currentUser?.organizationId;
-    set({ tariffSyncStatus: 'syncing', tariffSyncError: null });
+    const release = beginRequest();
 
     try {
-      const res = await SyncService.fetchTariffMatrix(syncSettings.serverUrl, syncSettings.authToken);
+      const res = await SyncService.fetchTariffMatrix(syncSettings.serverUrl, syncSettings.authToken, options);
 
-      if (!isCurrent()) return { success: false, message: 'La sesión cambió durante la consulta.' };
+      if (!isCurrent()) { release(); return { success: false, message: 'La sesión cambió durante la consulta.' }; }
+      if (options.stillWriter?.() === false) { release(); return { success: false, message: LOCK_LOST_TEXT }; }
       if (!res.success) {
         set({ tariffSyncStatus: 'error', tariffSyncError: res.error || 'Error al consultar tarifas' });
         return { success: false, message: res.error || 'Error al consultar tarifas' };
@@ -188,10 +198,12 @@ export const createTariffSlice: SimulationSlice<TariffSlice> = (set, get) => ({
         return { success: true, message: 'La nube no tiene un pliego personalizado. Se usa el pliego base de referencia; confirma su vigencia.' };
       }
     } catch (err: any) {
-      if (!isCurrent()) return { success: false, message: 'La sesión cambió durante la consulta.' };
+      if (!isCurrent()) { release(); return { success: false, message: 'La sesión cambió durante la consulta.' }; }
+      if (options.stillWriter?.() === false) { release(); return { success: false, message: LOCK_LOST_TEXT }; }
       const message = networkErrorMessage(err, 'Error de conexión');
       set({ tariffSyncStatus: 'error', tariffSyncError: message });
       return { success: false, message };
     }
   },
-});
+};
+};

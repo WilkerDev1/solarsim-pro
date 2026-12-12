@@ -23,6 +23,24 @@ En la interfaz: `useCloudAccess` (misma decisión con la versión mínima y la c
 
 Para verlo a mano en `npm run dev`: `solarsimSessionQA.expire()` en la consola (servidor ficticio `*.invalid` con transporte sintético; la contraseña «qa» reanuda). Lo fija `src/tests/testCloudAccess.ts` (motivos, textos, diálogo sin bucle, sincronización tipada); el bucle de invalidación sigue en `testAuthInvalidationLoop.ts`.
 
+## Primera configuración (puerta de acceso)
+
+Sin cuenta, o con cuenta sin la primera descarga terminada, la app muestra la puerta de acceso ([detalle](WEB_RUNTIME.md#puerta-de-acceso-accessgate)) en escritorio y web:
+
+- Sin conexión en el primer uso: «Sin conexión: la primera configuración necesita internet». Al volver la conexión sigue sola.
+- Fallo de un paso: «No se pudo descargar: <paso>», la causa en español y «Lo descargado se conserva; al reintentar sigue desde <paso>».
+- Solo descarga, también con la sincronización automática apagada: carpetas, clientes, propuestas, cotizaciones, plantillas, firmas y sellos, catálogo y tarifas. Lo pendiente de este equipo no se sube ni bloquea la entrada.
+- Carpeta con cambios sin enviar que se borró en el servidor (aquí o en cualquier sincronización): aviso en el dock, «La carpeta «X» se eliminó en el servidor y aquí tiene cambios sin enviar. Sus propuestas se conservan, sin carpeta.», con «Descartar mi copia» y «Conservar como carpeta nueva». Los clientes, cotizaciones, plantillas, firmas, propuestas y equipos en el mismo caso quedan en su propio conflicto de borrado, con su contenido. Esa carpeta no se ofrece como destino al mover.
+- Carpeta con un conflicto sin resolver de otra cuenta del equipo: sin editar ni eliminar; un ⓘ dice «Otra cuenta tiene cambios sin resolver en esta carpeta. Solo esa cuenta puede editarla, eliminarla o resolver el conflicto.» No cubre clientes, cotizaciones ni carpetas sin conflicto ([límite](WEB_RUNTIME.md#puerta-de-acceso-accessgate)).
+- Cambio de cuenta u organización con algo en vuelo: lo que llega o termina después no se instala en el espacio nuevo, y lo que aún no había salido no se sube con la sesión nueva; la sincronización interrumpida no deja bloqueada la siguiente ([vigencia](WEB_RUNTIME.md#puerta-de-acceso-accessgate)).
+- Cuota llena al guardar: «No se pudo guardar en este equipo» y la configuración no se marca como hecha.
+- Otra pestaña tomó el cerrojo (web): «Otra pestaña tiene el control» y «SolarSim se abrió en otra pestaña y esa tiene el control. Esta dejó de descargar para no pisar sus datos.» Sin «Reintentar» (se usa «Usar en esta pestaña»); nunca se presenta como falta de espacio.
+- 426: «Actualiza SolarSim» dentro de la puerta, con la salida del runtime (buscar actualización o recargar).
+- Configuración hecha para otra organización o servidor: no cuenta; la puerta vuelve a descargar el espacio activo.
+- Servidor guardado distinto de producción en Electron: se archiva su espacio, se suelta su sesión y la puerta pide entrar en producción.
+- Propuestas guardadas sin cuenta: «Tienes N propuestas guardadas en este equipo sin cuenta · Exportar copia (.json)»; no se asignan ni se borran.
+- Sesión expirada con la configuración hecha: no hay puerta; sigue el flujo de reautenticación de abajo.
+
 ## Auditoría
 
 Estado de cada caso. «Resuelto» = explica la causa y ofrece la salida.

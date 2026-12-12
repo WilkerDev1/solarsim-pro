@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { useSimulationStore as store } from '../store/useSimulationStore';
 import { QuotationSyncService } from '../services/quotationSyncService';
 import { DocumentAssetService } from '../services/documentAssetService';
+import { PDFAttachmentStorage } from '../services/pdfAttachmentStorage';
 import { createHash } from 'node:crypto';
 import { ClientSyncService } from '../services/clientSyncService';
 import { canTransitionQuotation, formatQuotationNumber, quotationNumberYear, validateQuotationContent } from '../../shared/quotations';
@@ -481,6 +482,69 @@ try {
   assert.notEqual(find(mine.quotation.id).notes, 'Llega tarde');
   assert.equal((await sync()).success, true);
   assert.equal(find(mine.quotation.id).notes, 'Llega tarde');
+
+  // 10b. Same, while this device looks for the bytes of an attachment the server lacks: no rejection appears elsewhere.
+  begin();
+  const orphan = api().createQuotationRecord({ client: printed, attachments: [{ id: 'sin-bytes', fileName: 'x.pdf', fileSize: 10, pageCount: 1, title: 'X', uploadedAt: '2026-11-01', mode: 'include', origin: 'manual', assetId: `asset:sha256:${'8'.repeat(64)}` }] });
+  assert.ok(orphan.ok);
+  const readAttachment = PDFAttachmentStorage.getAttachment;
+  let reads = 0;
+  PDFAttachmentStorage.getAttachment = async () => {
+    if (++reads === 2) api().setSyncSettings({ currentUser: { ...user, organizationId: 'other-org' } });
+    return null;
+  };
+  failNextPut = { status: 400, error: 'Falta un archivo', code: 'unknown_document_asset', missing: ['8'.repeat(64)] };
+  try {
+    assert.equal((await sync()).success, false);
+  } finally { PDFAttachmentStorage.getAttachment = readAttachment; }
+  assert.equal(reads, 2);
+  assert.deepEqual(api().quotationChanges, {}, 'The other organization gets no change from the late pass');
+  api().setSyncSettings({ currentUser: user });
+
+  // 10c. Edited here while another PUT was in flight, after the deletion list was read: kept as a deletion conflict.
+  begin();
+  const slowPut = api().createQuotationRecord({ client: printed, notes: 'Lenta' });
+  const vanished = api().createQuotationRecord({ client: printed, notes: 'Original' });
+  assert.ok(slowPut.ok && vanished.ok);
+  await sync();
+  teammateDelete(vanished.quotation.id);
+  api().updateQuotationRecord(slowPut.quotation.id, { notes: 'Lenta 2' });
+  onPut = () => { onPut = null; api().updateQuotationRecord(vanished.quotation.id, { notes: 'Editada durante la pasada' }); };
+  const lateConflict = await sync();
+  // The conflict appeared in the final reconciliation: the result and the message count it.
+  assert.equal(lateConflict.success, false);
+  assert.match(lateConflict.message, /^1 cotización/);
+  assert.match(api().quotationSyncFeedback ?? '', /^1 cotización/);
+  assert.equal(find(vanished.quotation.id)?.notes, 'Editada durante la pasada');
+  assert.equal(api().quotationChanges[vanished.quotation.id]?.serverDeleted, true);
+  // Download only (first setup): announced with its count, but never blocking.
+  assert.equal((await api().syncQuotationsWithServer({ pullOnly: true })).success, true);
+  assert.match(api().quotationSyncFeedback ?? '', /^1 cotización/);
+
+  // 10d. A new session of the SAME account while the attachment is hashed: the previous pass uploads nothing with it.
+  begin();
+  const bytes = new TextEncoder().encode('%PDF-1.4 sesion');
+  const attachmentUrl = `data:application/pdf;base64,${Buffer.from(bytes).toString('base64')}`;
+  const uploads: string[] = [];
+  DocumentAssetService.setTransportFactory((_url, token) => async () => { uploads.push(token()); return json({ error: 'no' }, 500); });
+  const withFile = api().createQuotationRecord({ client: printed, attachments: [{ id: 'con-bytes', fileName: 'x.pdf', fileSize: bytes.length, pageCount: 1, title: 'X', uploadedAt: '2026-11-01', mode: 'include', origin: 'manual', assetId: `asset:sha256:${createHash('sha256').update(attachmentUrl, 'utf8').digest('hex')}` }] });
+  assert.ok(withFile.ok);
+  PDFAttachmentStorage.getAttachment = async () => bytes.buffer.slice(0) as ArrayBuffer;
+  const subtle = crypto.subtle, digest = subtle.digest.bind(subtle);
+  let hashed = 0;
+  Object.defineProperty(subtle, 'digest', { configurable: true, value: async (algorithm: AlgorithmIdentifier, data: BufferSource) => {
+    if (new TextDecoder().decode(data) === attachmentUrl && ++hashed === 2) { const { syncSettings } = api(); api().setSyncSettings({ authToken: null }); api().setSyncSettings({ ...syncSettings }); }
+    return digest(algorithm, data);
+  } });
+  calls.length = 0;
+  try { assert.equal((await sync()).success, false); } finally {
+    delete (subtle as { digest?: unknown }).digest;
+    PDFAttachmentStorage.getAttachment = readAttachment;
+    DocumentAssetService.setTransportFactory(null);
+  }
+  assert.equal(hashed, 2, 'the session changed during the hash of the upload');
+  assert.deepEqual([uploads, calls.filter((c) => !c.startsWith('GET'))], [[], []], 'nothing leaves with the new session token');
+  assert.ok(api().quotationChanges[withFile.quotation.id], 'the change stays pending');
 
   // 11. Client and folder tombstones from the server: the API already unlinked its quotations (cascade, version
   // bumped), so the local copy is not touched and the quotations pull installs the server revision.

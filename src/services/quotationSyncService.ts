@@ -1,16 +1,16 @@
-import { fetchWithSessionRetry } from './syncService';
+import { fetchWithTransport, type TransportOptions } from './syncService';
 import type { QuotationContent } from '../../shared/quotations';
 import type { QuotationRecord } from '../types/quotation';
 
 /** Relative request under `/api/quotations` (e.g. `""`, `?since=…`, `/id`, `/id?baseVersion=2`). */
 export type QuotationTransport = (path: string, init?: RequestInit) => Promise<Response>;
-export type QuotationTransportFactory = (serverUrl: string, token: () => string) => QuotationTransport;
+export type QuotationTransportFactory = (serverUrl: string, token: () => string, options?: TransportOptions) => QuotationTransport;
 
-const defaultFactory: QuotationTransportFactory = (serverUrl, token) => (path, init = {}) =>
-  fetchWithSessionRetry(`${serverUrl.replace(/\/+$/, '')}/api/quotations${path}`, {
+const defaultFactory: QuotationTransportFactory = (serverUrl, token, options) => (path, init = {}) =>
+  fetchWithTransport(`${serverUrl.replace(/\/+$/, '')}/api/quotations${path}`, {
     ...init,
     headers: { Authorization: `Bearer ${token()}`, 'Content-Type': 'application/json' },
-  });
+  }, 'La descarga de cotizaciones', options);
 let factory: QuotationTransportFactory = defaultFactory;
 
 export type QuotationListResult =
@@ -48,8 +48,8 @@ export const QuotationSyncService = {
   setTransportFactory(next: QuotationTransportFactory | null) {
     factory = next ?? defaultFactory;
   },
-  transport(serverUrl: string, token: () => string): QuotationTransport {
-    return factory(serverUrl, token);
+  transport(serverUrl: string, token: () => string, options?: TransportOptions): QuotationTransport {
+    return factory(serverUrl, token, options);
   },
   async list(transport: QuotationTransport, since?: string | null): Promise<QuotationListResult> {
     const response = await transport(since ? `?since=${encodeURIComponent(since)}` : '');

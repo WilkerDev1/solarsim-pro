@@ -5,6 +5,7 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { createDeferredJSONStorage } from './persistence/deferredStorage';
 import { createPersistedDocumentAssets } from './persistence/persistedDocumentAssets';
+import { registerPersistFlush } from './persistence/persistFlush';
 import { SimulationStore, SimulationState, NewProjectPayload } from './types';
 import { createProjectSlice } from './slices/projectSlice';
 import { createEquipmentSlice } from './slices/equipmentSlice';
@@ -23,6 +24,7 @@ import { createFeatureSettingsSlice } from './slices/featureSettingsSlice';
 import { createOrganizationAiKeySlice } from './slices/organizationAiKeySlice';
 import { createNotificationSlice } from './slices/notificationSlice';
 import { createEquipmentPriceSlice } from './slices/equipmentPriceSlice';
+import { qaFixturesAllowedInBuild } from '../platform/runtime';
 
 // Re-export helper types and generators for backward compatibility
 export type { SimulationStore, SimulationState, NewProjectPayload };
@@ -61,8 +63,9 @@ documentAssets.setOnLearned(() => {
 /** Resolves once pending image hashes are known (tests and diagnostics). */
 export const settleSimulationStoreAssets = () => documentAssets.settled();
 
-/** Writes the pending persisted state now; the window flushes it on its own before closing. */
+/** Writes the pending persisted state now; the window flushes it on its own before closing. `false` if it did not fit. */
 export const flushSimulationStorePersistence = () => persistStorage.flush();
+registerPersistFlush(flushSimulationStorePersistence);
 if (typeof window !== 'undefined') {
   window.addEventListener('pagehide', flushSimulationStorePersistence);
   window.addEventListener('beforeunload', flushSimulationStorePersistence);
@@ -95,7 +98,8 @@ export const useSimulationStore = create<SimulationStore>()(
     }),
 
     {
-      name: typeof window !== 'undefined' && window.location?.pathname.startsWith('/scripts/qa/fixtures/') ? 'solarsim-qa-fixture-storage' : 'solarsim-pro-storage',
+      // Las páginas de QA (solo en el servidor de desarrollo) guardan aparte; en producción esa ruta es la app normal.
+      name: typeof window !== 'undefined' && qaFixturesAllowedInBuild() && window.location?.pathname.startsWith('/scripts/qa/fixtures/') ? 'solarsim-qa-fixture-storage' : 'solarsim-pro-storage',
       storage: persistStorage,
       onRehydrateStorage: () => (state) => hydrateSimulationStore(state),
 

@@ -9,6 +9,8 @@ import {
   type QuotationSignature, type QuotationTemplate,
 } from '../../types/quotationLibrary';
 import { QuotationLibrarySyncService } from '../../services/quotationLibrarySyncService';
+import type { CollectionSyncOptions } from '../../services/syncService';
+import { networkErrorMessage } from '../../features/session/cloudAccess';
 import { DocumentAssetService, DocumentAssetUploadError, assetRefFor } from '../../services/documentAssetService';
 import { workspaceScope } from '../sync/organizationWorkspace';
 import { contentEqual } from '../sync/projectDifferences';
@@ -22,6 +24,7 @@ const VALIDATORS: Record<LibraryKind, (raw: unknown) => LibraryValidation<AnyCon
   signatures: validateQuotationSignature,
 };
 const NOUN: Record<LibraryKind, string> = { templates: 'plantillas', signatures: 'firmas y sellos' };
+const SESSION_CHANGED = 'La sesión cambió.';
 const fail = (error: string) => ({ ok: false as const, error });
 
 /** Contenido validado de un registro (sin identidad ni metadatos). */
@@ -158,15 +161,23 @@ export const createQuotationLibrarySlice: SimulationSlice<QuotationLibrarySlice>
 
   const syncKind = async (
     kind: LibraryKind,
-    context: { current: () => boolean; own: (ownerId?: string) => boolean; scope: string; userId: string },
+    context: { current: () => boolean; own: (ownerId?: string) => boolean; scope: string; userId: string; options: CollectionSyncOptions },
   ): Promise<number | 'changed'> => {
     const state = get().syncSettings;
-    const transport = QuotationLibrarySyncService.transport(state.serverUrl, () => get().syncSettings.authToken || '');
-    const assets = DocumentAssetService.transport(state.serverUrl, () => get().syncSettings.authToken || '');
+    const { pullOnly } = context.options;
+    const transport = QuotationLibrarySyncService.transport(state.serverUrl, () => get().syncSettings.authToken || '', context.options);
+    // La subida calcula antes el hash: el token se lee después de esa espera y nunca es el de otra sesión.
+    const assets = DocumentAssetService.transport(state.serverUrl, () => {
+      if (!context.current()) throw new Error(SESSION_CHANGED);
+      return get().syncSettings.authToken || '';
+    });
     let failures = 0;
     const setChange = (id: string, value: Partial<LibraryChange<AnyRecord>>) =>
       patch(kind, (s) => (s.changes[id] ? { changes: { ...s.changes, [id]: { ...s.changes[id], ...value } } } : {}));
-    /** La API guarda referencias: la copia local conserva su imagen en línea si es la misma (mismo sha256). */
+    /**
+     * La API guarda referencias: la copia local conserva su imagen en línea si es la misma (mismo sha256). Calcula un
+     * hash, así que espera: quien la llama vuelve a comprobar `current()` antes de escribir.
+     */
     const keepLocalImage = async (server: AnyRecord, local: AnyRecord | undefined): Promise<AnyRecord> => {
       const image = inlineImage(kind, local);
       if (!image || (server as QuotationSignature).image !== (await assetRefFor(image))) return server;
@@ -175,7 +186,9 @@ export const createQuotationLibrarySlice: SimulationSlice<QuotationLibrarySlice>
     const install = async (server: AnyRecord) => {
       const local = collection(kind).items.find((item) => item.id === server.id);
       const kept = await keepLocalImage(server, local);
+      if (!context.current()) return false;
       patch(kind, (s) => ({ items: s.items.some((item) => item.id === server.id) ? s.items.map((item) => (item.id === server.id ? kept : item)) : [...s.items, kept] }));
+      return true;
     };
 
     const cursor = collection(kind).cursor;
@@ -183,13 +196,14 @@ export const createQuotationLibrarySlice: SimulationSlice<QuotationLibrarySlice>
     const ownPending = () => Object.values(collection(kind).changes).some((c) => context.own(c.ownerId)) || collection(kind).deletions.some((d) => context.own(d.ownerId));
     // Una API sin plantillas ni firmas (anterior a 2.10.0, o durante un rollback) responde 404 a todo: antes de subir se
     // comprueba que las admite, para no marcar como rechazados los cambios ni dar por hechos los borrados.
-    if (ownPending()) {
+    if (ownPending() && !pullOnly) {
       const probe = await QuotationLibrarySyncService.list<AnyRecord>(transport, kind, since);
       if (!context.current()) return 'changed';
       if (!probe.supported) return failures + 1;
     }
 
-    for (const command of [...collection(kind).deletions]) {
+    // Solo descarga: ni borrados ni cambios salen de este equipo; siguen en su cola.
+    if (!pullOnly) for (const command of [...collection(kind).deletions]) {
       if (!context.current()) return 'changed';
       if (!context.own(command.ownerId)) continue;
       if (command.rejected) { failures++; continue; }
@@ -202,7 +216,7 @@ export const createQuotationLibrarySlice: SimulationSlice<QuotationLibrarySlice>
       if (result.status === 409 && result.record) {
         // Un borrado obsoleto nunca se aplica a ciegas: la copia nueva del servidor vuelve a la lista.
         release();
-        await install(result.record);
+        if (!(await install(result.record))) return 'changed';
       } else if (result.status >= 400 && result.status < 500) {
         patch(kind, (s) => ({
           items: command.record && !s.items.some((item) => item.id === command.id) ? [...s.items, command.record as AnyRecord] : s.items,
@@ -211,7 +225,7 @@ export const createQuotationLibrarySlice: SimulationSlice<QuotationLibrarySlice>
       }
     }
 
-    for (const id of Object.keys(collection(kind).changes)) {
+    if (!pullOnly) for (const id of Object.keys(collection(kind).changes)) {
       if (!context.current()) return 'changed';
       const change = collection(kind).changes[id];
       const local = collection(kind).items.find((item) => item.id === id);
@@ -224,12 +238,14 @@ export const createQuotationLibrarySlice: SimulationSlice<QuotationLibrarySlice>
         try {
           content = { ...content, image: await DocumentAssetService.ensureUploaded(assets, context.scope, image) } as AnyContent;
         } catch (error) {
+          if (!context.current()) return 'changed';
           if (!(error instanceof DocumentAssetUploadError) || error.status >= 500) throw error;
           failures++;
           setChange(id, { rejected: { revision: change.revision, status: error.status, ...(error.code ? { code: error.code } : {}), error: error.message } });
           continue;
         }
       }
+      if (!context.current()) return 'changed';
       const saved = await QuotationLibrarySyncService.put<AnyRecord>(transport, kind, id, content, change.baseVersion);
       if (!context.current()) return 'changed';
       // Recibo perdido: el servidor ya tiene exactamente este contenido.
@@ -248,6 +264,7 @@ export const createQuotationLibrarySlice: SimulationSlice<QuotationLibrarySlice>
       }
       if (receipt) {
         const kept = await keepLocalImage(receipt, local);
+        if (!context.current()) return 'changed';
         patch(kind, (s) => {
           const latest = s.changes[id];
           const changes = { ...s.changes };
@@ -281,9 +298,14 @@ export const createQuotationLibrarySlice: SimulationSlice<QuotationLibrarySlice>
       const local = collection(kind).items.find((item) => item.id === server.id);
       images.set(server.id, await keepLocalImage(server, local));
     }
+    if (!context.current()) return 'changed';
     patch(kind, (s) => {
       const changes = { ...s.changes };
-      for (const id of deleted) if (changes[id] && changes[id].server === undefined) changes[id] = { ...changes[id], server: null };
+      // El borrado manda sobre cualquier copia remota anterior (conflicto CAS) o rechazo: aceptarla reviviría un id borrado.
+      for (const id of deleted) if (changes[id] && changes[id].server !== null) {
+        const { rejected: _superseded, ...kept } = changes[id];
+        changes[id] = { ...kept, server: null };
+      }
       const hidden = new Set(s.deletions.map((d) => d.id));
       const kept = s.items
         .filter((item) => changes[item.id] || (since ? !deleted.has(item.id) : remote.has(item.id)))
@@ -330,31 +352,32 @@ export const createQuotationLibrarySlice: SimulationSlice<QuotationLibrarySlice>
     deleteQuotationSignature: (id) => remove('signatures', id),
     resolveQuotationLibraryConflict: resolve,
 
-    syncQuotationLibraryWithServer: () => {
+    syncQuotationLibraryWithServer: (options = {}) => {
       const initial = get(), generation = initial.sessionGeneration, user = initial.syncSettings.currentUser;
       if (running?.generation === generation) {
-        running.rerun = true;
+        if (!options.pullOnly) running.rerun = true;
         return running.promise;
       }
       if (!user || !initial.syncSettings.authToken) return Promise.resolve({ success: false, message: 'Inicia sesión para sincronizar plantillas y firmas.' });
       const scope = workspaceScope(initial.syncSettings);
       const current = () =>
         get().sessionGeneration === generation && get().syncSettings.currentUser?.id === user.id &&
-        get().syncSettings.serverUrl === initial.syncSettings.serverUrl && workspaceScope(get().syncSettings) === scope;
-      const context = { current, own: (ownerId?: string) => !ownerId || ownerId === user.id, scope, userId: user.id };
+        get().syncSettings.serverUrl === initial.syncSettings.serverUrl && workspaceScope(get().syncSettings) === scope && options.stillWriter?.() !== false;
+      const context = { options, current, own: (ownerId?: string) => !ownerId || ownerId === user.id, scope, userId: user.id };
       const promise = (async () => {
         try {
           let failures = 0;
           for (const kind of ['templates', 'signatures'] as const) {
             const result = await syncKind(kind, context);
-            if (result === 'changed') return { success: false, message: 'La sesión cambió.' };
+            if (result === 'changed') return { success: false, message: SESSION_CHANGED };
             failures += result;
           }
+          if (!current()) return { success: false, message: SESSION_CHANGED };
           const message = failures ? `${failures} plantilla(s) o firma(s) pendientes: hay conflictos o rechazos del servidor. Revisa y sincroniza.` : null;
           set({ quotationLibrarySyncFeedback: message });
-          return { success: !failures, message: message ?? 'Plantillas y firmas sincronizadas.' };
+          return { success: !!options.pullOnly || !failures, message: message ?? 'Plantillas y firmas sincronizadas.' };
         } catch (error) {
-          const message = error instanceof Error ? error.message : 'No se pudieron sincronizar las plantillas y firmas.';
+          const message = networkErrorMessage(error, 'No se pudieron sincronizar las plantillas y firmas.');
           if (current()) set({ quotationLibrarySyncFeedback: message });
           return { success: false, message };
         }
