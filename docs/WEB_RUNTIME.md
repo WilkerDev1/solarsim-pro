@@ -34,7 +34,7 @@ Esa unificación (`unifyEquivalentScopes`) cubre espacio activo, archivos, marca
 | --- | --- |
 | Solo está en un espacio | Se conserva con su cola, conflicto e historial. |
 | En los dos, uno con cambios sin sincronizar (pendiente o en conflicto) | Gana ese. |
-| En los dos, ambos con cambios distintos sin sincronizar | El del principal conserva el id (salvo que esté en la papelera y el otro no); el otro queda como alta pendiente con id nuevo y la marca «(copia local)». Con el mismo contenido queda uno. |
+| En los dos, ambos con cambios distintos sin sincronizar | El del principal conserva el id (salvo que esté en la papelera y el otro no); el otro queda como alta pendiente con id nuevo y la marca «(copia local)». Si el contenido coincide una vez resueltas las referencias de cada espacio queda uno; si era el mismo documento y solo en un espacio su propuesta enlazada sigue viva (en el otro está en la papelera), queda uno con el enlace vivo. |
 | En los dos, ninguno con cambios | La versión más alta del servidor. |
 | Borrado en uno | Se borra, salvo que el otro tenga cambios sin sincronizar: entonces se conserva la edición y se retira el borrado. |
 
@@ -46,10 +46,17 @@ Esa unificación (`unifyEquivalentScopes`) cubre espacio activo, archivos, marca
 - Los registros de precio pendientes conservan su id (el envío sigue siendo idempotente) y cambian de equipo y propuesta con su espacio.
 - No se trasladan: documentos sin cambios, copias del servidor dentro de un conflicto y precios genéricos descargados (nombran ids del servidor), ni activos y anexos (los bytes se identifican por su propio id).
 - Un enlace que la API rechazaría se suelta: carpeta o cliente borrados en el otro espacio, o una propuesta principal que quedó como copia en la papelera.
+- Los enlaces entre propuestas pueden formar un ciclo sin resultado estable: el recorrido se corta al repetirse un estado (o al superar los niveles posibles) y lo que se copie desde ahí se queda copiado.
+
+**Límites conocidos.**
+
+- El sello predeterminado no sigue a su espacio como la firma: los documentos no guardan qué sello usan, así que un borrador con «Sello de la empresa» imprime el predeterminado que quede tras fusionar.
+- El membrete local `comp-default-rd` tiene el mismo id en todos los espacios y no se sincroniza. Si los dos lo personalizaron, el del principal conserva el id: los documentos sin cambios que lo nombran pasan a usar ese, y el otro queda como copia.
+- El registro de adjuntos de cotización ya subidos (`solarsim-quotation-uploaded-attachments`) no se migra a la URL canónica: se vuelven a subir una vez. El servidor los guarda por contenido, sin duplicados.
 
 **Anexos descargados.** `pinWebApiOrigin` pasa también a la forma canónica el índice de anexos descargados, el registro de anexos manuales y las vistas previas de equipos, antes del barrido de arranque (`sweepForeignAnnexCache`). Solo cambia el servidor: lo de otra organización, otro usuario u otro servidor se sigue purgando.
 
-Los cursores quedan en `null`: la siguiente descarga es completa. Los ajustes de un solo valor no admiten copia: gana el personalizado sobre el de fábrica; con los dos personalizados, el pliego tarifario más reciente y, en los demás, el del principal. El id de la copia sale de su contenido y el guardado es único, así que repetir la migración da el mismo resultado.
+Los cursores quedan en `null`: la siguiente descarga es completa. Los ajustes de un solo valor no admiten copia: gana el personalizado sobre el de fábrica; con los dos personalizados, el pliego tarifario más reciente y, en los demás, el del principal. El id de la copia sale de su contenido y el guardado es único, así que repetir la migración, o fusionar de nuevo un resultado ya fusionado con el mismo secundario, da el mismo resultado (`testEquivalentWorkspaceRemerge`).
 
 Solo para desarrollo y QA existe un override de compilación: `VITE_SOLARSIM_DESKTOP_API_ORIGIN=http://localhost:8787 npm run electron:dev` (o `vite build --mode qa`). Lo lee Vite al compilar y solo cuenta cuando `qaFixturesAllowedInBuild()` es cierto, que se decide por el modo de Vite (`development` del servidor de Vite o `qa`), no por `DEV`; `npm run build` (Electron empaquetado, modo `production`) y `build:web` (modo `web`) lo ignoran y no lo incluyen en el bundle aunque se compilen con `NODE_ENV=development` (`scripts/qa/tests/buildModeGuards.test.ts`), y el usuario no puede activarlo. Como `apiOrigin`, exige https salvo en loopback.
 
