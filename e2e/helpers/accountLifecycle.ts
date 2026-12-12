@@ -11,7 +11,7 @@ export interface AccountReply { status: number; body: unknown; headers?: Record<
 
 export interface AccountLifecycle {
   /** Cambia nombre, correo, teléfono o cargo de una cuenta. */
-  edit(role: Role, patch: Partial<Pick<SyntheticAccount, 'name' | 'email'> & Pick<Entry, 'phone' | 'jobTitle'>>): void;
+  edit(role: Role, patch: Partial<Pick<SyntheticAccount, 'name' | 'email' | 'role'> & Pick<Entry, 'phone' | 'jobTitle'>>): void;
   /** ADMIN crea o restablece: contraseña temporal y, salvo `keepSession`, todas las sesiones fuera. */
   temporaryPassword(role: Role, password: string, options?: { keepSession?: boolean }): void;
   /** Todas las sesiones de la cuenta caducan (`session_expired`); la contraseña sigue valiendo. */
