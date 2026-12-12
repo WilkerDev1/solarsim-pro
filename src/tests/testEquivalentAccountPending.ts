@@ -316,6 +316,36 @@ await scenario('5e · un espacio sin dueño y lo apartado de Ana', async () => {
   } }), (state, when) => assert.deepEqual(priced(enter(state, 'ana'), 'ana'), copied, when));
 });
 
+await scenario('5f · lo apartado en el espacio principal sigue al precio que ahí cambió de id', async () => {
+  // Ana descartó `p` en el espacio principal y la siguió en el otro: la descartada queda como copia, y con ella el precio que
+  // salió de esa propuesta y el genérico derivado de él, que es el que nombra la propuesta de Beto.
+  const trashed = { ...edits('A', SCOPE), projects: [project('p', PINNED, 'Propuesta A', { isDeleted: true })] };
+  const ofAna = { pricePending: { observations: [price(100, SCOPE, 'ana', { derivedFromId: po(101) }), price(101, SCOPE, 'ana', { kind: 'observation', source: 'proposal', projectId: 'p' })], voids: [] } };
+  const priceInfo = { priceUSD: 100, observedAt: stamp, observationId: po(100) };
+  const base = project('q', PINNED, 'De Beto');
+  const ofBeto = { ...base, specs: { ...base.specs, panels: [{ id: 'g', catalogItemId: 'eq-1', brandModel: 'Panel A', quantity: 1, genericPriceInfo: priceInfo }] } } as unknown as ProjectSimulation;
+  await everyBoot(signedOut({
+    organizationWorkspaces: {
+      [SCOPE]: archive({ lastAccountId: 'ana', ...trashed, ...ofAna, ...cursor(SCOPE, later) }),
+      [VSCOPE]: archive({ lastAccountId: 'ana', projects: [project('p', VARIANT, 'Propuesta B')], ...cursor(VSCOPE, stamp) }),
+    },
+    accountPending: { [`${SCOPE}|beto`]: parcel({ projects: [ofBeto] }) },
+  }), (state, when) => {
+    const generic = state.organizationWorkspaces[SCOPE].pricePending!.observations.find((o) => o.priceUSD === 100)!;
+    assert.notEqual(generic.id, po(100), `${when}: el genérico derivado cambió de id`);
+    const [group] = state.accountPending[`${SCOPE}|beto`].projects[0].specs.panels!;
+    assert.equal(group.genericPriceInfo?.observationId, generic.id, `${when}: la propuesta de Beto lo sigue`);
+  });
+});
+
+// ── 6. El aviso de cuenta suspendida también guarda su espacio: basta él para migrar.
+await scenario('6 · la otra forma solo en el bloqueo de la cuenta', async () => {
+  const accessBlock = { scope: VSCOPE, accountId: 'ana', email: 'ana@example.invalid', name: 'Ana', code: 'account_disabled', at: stamp, pendingCount: 1 };
+  const check = (state: State, when: string) => assert.deepEqual(state.accessBlock, { ...accessBlock, scope: SCOPE }, when);
+  check(await first(signedOut({ accessBlock })), 'primer arranque');
+  check(await restart(), 'segundo arranque');
+});
+
 store.setState(initial, true);
 if (failures) { console.error(`FALLO testEquivalentAccountPending: ${failures}`); process.exit(1); }
 console.log('OK testEquivalentAccountPending');

@@ -142,6 +142,55 @@ await scenario('/refresh de la credencial anterior, correcto o rechazado, despu�
   }
 });
 
+await scenario('renovación automática (401 → /refresh) de la credencial anterior, correcta o rechazada, después del cambio', async () => {
+  for (const early of [true, false]) {
+    const before = await start();
+    const base = globalThis.fetch;
+    // El token acaba de caducar para una petición de datos; su renovación queda en el aire.
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (new URL(String(input)).pathname !== '/api/sync/pull') return base(input, init);
+      globalThis.fetch = base;
+      return json({ error: 'Token caducado' }, 401);
+    }) as typeof fetch;
+    // Salió antes de aparecer la puerta (con ella puesta, el transporte ya no la dejaría salir).
+    const user = s().syncSettings.currentUser!;
+    store.setState((state) => ({ syncSettings: { ...state.syncSettings, currentUser: { ...user, mustChangePassword: false } } }));
+    const { request, promise } = await hold('/api/auth/refresh', () => SyncService.pullProjects(serverUrl, before.oldToken, null));
+    store.setState((state) => ({ syncSettings: { ...state.syncSettings, currentUser: user } }));
+    if (early) await request.arrive();
+    assert.equal((await change()).success, true);
+    const token = s().syncSettings.authToken;
+    if (!early) await request.arrive();
+    request.deliver();
+    await promise;
+    await intact(before, token);
+  }
+});
+
+await scenario('la ficha de la cuenta pedida con la credencial anterior no pisa la identidad vigente', async () => {
+  const before = await start();
+  caro.mustChange = false;
+  const user = s().syncSettings.currentUser!;
+  store.setState((state) => ({ syncSettings: { ...state.syncSettings, currentUser: { ...user, mustChangePassword: false } } }));
+  Object.assign(caro, { name: 'Nombre anterior', version: caro.version + 1 });
+  const { request, promise } = await hold('/api/me/profile', () => s().refreshKnownAccount());
+  await request.arrive();
+  store.setState((state) => ({ syncSettings: { ...state.syncSettings, currentUser: user } }));
+  // El cambio trae la identidad vigente; la ficha que la acompaña no llega (sin red a mitad, API anterior).
+  Object.assign(caro, { name: 'Nombre vigente', version: caro.version + 1 });
+  api.legacy = true;
+  try {
+    assert.equal((await change()).success, true);
+    await until(() => !s().isSyncing, 'fin de la sincronización');
+    assert.equal(s().syncSettings.currentUser?.name, 'Nombre vigente');
+    request.deliver();
+    await promise;
+    assert.equal(s().syncSettings.currentUser?.name, 'Nombre vigente');
+    assert.notEqual(s().knownAccount?.name, 'Nombre anterior');
+    await intact(before);
+  } finally { api.legacy = false; caro.name = 'Carolina'; }
+});
+
 await scenario('403 password_change_required de la credencial anterior, después del cambio', async () => {
   const before = await start();
   // Salió antes de aparecer la puerta (con ella puesta, el transporte ya no la dejaría salir).

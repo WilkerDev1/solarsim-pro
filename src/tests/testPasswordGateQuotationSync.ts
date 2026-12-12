@@ -144,6 +144,18 @@ await scenario('plantillas: lo mismo', async () => {
   await until(() => rows.size === 2 && !Object.keys(s().quotationLibrary.templates.changes).length, 'las dos publicadas');
 });
 
+await scenario('una pasada con la puerta ya puesta no deja su aviso guardado', async () => {
+  quotation('uno'); template('Una');
+  caro.mustChange = true;
+  await s().validateSession();
+  assert.ok(accessHold(s()));
+  assert.equal((await s().syncQuotationsWithServer()).success, false);
+  assert.equal((await s().syncQuotationLibraryWithServer()).success, false);
+  assert.deepEqual([s().quotationSyncFeedback, s().quotationLibrarySyncFeedback, writes.length], [null, null, 0]);
+  await change();
+  await until(() => rows.size === 2, 'las dos publicadas tras el cambio');
+});
+
 await scenario('un 403 por permisos sigue siendo un rechazo', async () => {
   const id = quotation('uno');
   const before = globalThis.fetch;

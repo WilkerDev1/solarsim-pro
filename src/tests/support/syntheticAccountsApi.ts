@@ -24,6 +24,7 @@ export function installSyntheticAccountsApi(serverUrl: string, organizationId: s
     projects: new Map<string, ProjectSimulation>(),
     /** Autor de cada envío aceptado, como lo registra el servidor. */
     pushes: [] as Array<{ userId: string; ids: string[] }>,
+    /** Cada petición, como `MÉTODO /ruta`; hacia otro servidor, con su origen (se anota aunque después falle). */
     seen: [] as string[],
     bodies: [] as Array<{ path: string; body: any }>,
     online: true,
@@ -47,9 +48,12 @@ export function installSyntheticAccountsApi(serverUrl: string, organizationId: s
   };
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input));
-    if (url.origin !== new URL(serverUrl).origin) throw new Error(`Red inesperada: ${url.href}`);
     const path = url.pathname;
     const method = init?.method ?? 'GET';
+    if (url.origin !== new URL(serverUrl).origin) {
+      api.seen.push(`${method} ${url.origin}${path}`);
+      throw new Error(`Red inesperada: ${url.href}`);
+    }
     const body = init?.body ? JSON.parse(String(init.body)) : undefined;
     api.seen.push(`${method} ${path}`);
     api.bodies.push({ path, body });

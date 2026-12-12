@@ -22,6 +22,8 @@ import type { AgentToolDefinition, AgentToolOutcome } from '../../shared/agentTo
 import type { ProjectSimulation } from '../types';
 import { installSyntheticAccountsApi, sleep, until } from './support/syntheticAccountsApi';
 import { ScriptedLlm } from './support/scriptedLlm';
+import { ShareProposalService } from '../services/shareProposalService';
+import { calculateProjectFinancialSummary } from '../engine/financeEngine';
 
 const serverUrl = 'https://puerta-agentes.example.invalid';
 const org = 'org-puerta';
@@ -213,6 +215,69 @@ await scenario('asistente: corta el turno, devuelve la cola y no envía', async 
   stop();
 });
 
+await scenario('asistente: confirmar con la puerta puesta no resuelve la tarjeta', async () => {
+  resetAssistantToolPorts();
+  const llm = new ScriptedLlm();
+  const session = createAssistantSession({ createClient: () => llm, newTurnId: () => 'turno-confirmar', sleep: async () => {} });
+  session.connectPorts();
+  s().setAgentPolicy({ appAssistantProfile: 'confirm' });
+  llm.push(() => ({ functionCalls: [{ id: 'bat', name: 'edit_proposal', args: { proposalId: 'p-abierta', title: 'Quita las baterías', ops: [{ op: 'set_storage', enabled: false }] } }] }));
+  llm.push(() => ({ text: 'Confírmalo en la tarjeta.' }));
+  await session.send('Quita las baterías');
+  const last = () => session.getState().messages.at(-1) as SessionMessage & { role: 'assistant' };
+  const [{ actionId }] = last().turn.pendingConfirmations;
+  const battery = () => s().projects.find((p) => p.id === 'p-abierta')!.specs.hasBattery;
+  assert.equal(battery(), true);
+  await requireChange();
+  const refused = session.confirmPending(actionId);
+  assert.equal(refused.success, false);
+  assert.match(refused.error ?? '', /contraseña/);
+  assert.equal(last().resolutions?.[actionId], undefined, 'la tarjeta sigue esperando, sin error');
+  assert.equal(battery(), true);
+  api.failPush = true;
+  await change();
+  assert.deepEqual(session.confirmPending(actionId).error, undefined);
+  assert.equal(last().resolutions?.[actionId], 'applied');
+  assert.equal(battery(), false);
+});
+
+await scenario('acceso a la IA: con la puerta puesta no se consulta la clave; si aparece durante la consulta, tampoco hay acceso', async () => {
+  let asked = 0;
+  let during = async () => {};
+  store.setState({ loadOrganizationAiKey: async () => { asked++; await during(); } });
+  assert.equal((await ensureAiAccess(undefined, 'gemini')).kind, 'local', 'sin puerta vale la clave del dispositivo');
+  assert.ok(asked > 0);
+  during = requireChange;
+  const late = await ensureAiAccess(undefined, 'gemini');
+  assert.deepEqual([late.kind, late.kind === 'none' && late.reason], ['none', CODE], 'la puerta llegó mientras se preguntaba');
+  asked = 0;
+  during = async () => {};
+  assert.equal((await ensureAiAccess(undefined, 'gemini')).kind, 'none');
+  assert.equal(asked, 0, 'ni siquiera se pregunta');
+});
+
+await scenario('publicar: si la puerta aparece mientras se confirma la configuración, el visor no recibe nada', async () => {
+  const VIEWER = 'https://visor.example.invalid';
+  const proposal = project();
+  const publish = () => ShareProposalService.shareProposal(proposal, calculateProjectFinancialSummary(proposal), 7, VIEWER);
+  // Sin puerta la petición sí sale (y esta red sintética la rechaza): el camino llega hasta el envío.
+  await publish();
+  assert.ok(api.seen.includes(`POST ${VIEWER}/api/share`));
+  api.seen.length = 0;
+  const server = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const response = await server(input, init);
+    if (String(input).includes('/api/organization/features')) { globalThis.fetch = server; await requireChange(); }
+    return response;
+  }) as typeof fetch;
+  let result;
+  try { result = await publish(); } finally { globalThis.fetch = server; }
+  assert.equal(s().featurePolicyRequest?.status, 'ready', 'la configuración llegó bien');
+  assert.equal(result.success, false);
+  assert.match(result.error ?? '', /contraseña/);
+  assert.deepEqual(api.seen.filter((request) => request.includes(VIEWER)), []);
+});
+
 await scenario('nada sale hacia las rutas de datos con el token temporal', async () => {
   await requireChange();
   store.setState({
@@ -230,7 +295,7 @@ await scenario('nada sale hacia las rutas de datos con el token temporal', async
     // Visor: se autentica con el mismo token.
     fetchWithSessionRetry('https://visor.example.invalid/api/share/list', { headers: { Authorization: `Bearer ${token}` } }, serverUrl),
   ]);
-  assert.deepEqual([...new Set(api.seen)], []);
+  assert.deepEqual([...new Set(api.seen)], [], 'ni a la API ni al visor');
   const held = await fetchWithSessionRetry(`${serverUrl}/api/clients`, { headers: { Authorization: `Bearer ${token}` } });
   assert.deepEqual([held.status, (await held.json()).code], [403, CODE]);
   // Lo que la propia puerta necesita sí sale.

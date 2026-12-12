@@ -158,4 +158,4 @@ Al unir espacios del [mismo servidor escrito de otra forma](#runtime-srcplatform
 
 ## Pruebas
 
-Sesión: `testPasswordChangeGate`, `testPasswordGateAgents` (la puerta para agentes, asistente y red), `testPasswordChangeStaleResponses`, `testAccountHandover` y `testEquivalentAccountPending`. Plataforma: `testPlatformRuntime`, `testWebStorageSafety`, `testAccessGate`, `testBootstrapPull` y `testUpgradeFrom2171` (`npm test -- Platform WebStorage AccessGate BootstrapPull UpgradeFrom2171`); en Playwright, `e2e/01-…`, `e2e/08-access-gate-bootstrap.spec.ts` y `e2e/09-folder-conflicts.spec.ts`.
+Sesión: `testPasswordChangeGate`, `testPasswordGateAgents` (la puerta para agentes, asistente y red), `testPasswordGateQuotationSync` (cotizaciones y plantillas a medio subir), `testPasswordChangeStaleResponses`, `testAccountHandover` y `testEquivalentAccountPending`. Plataforma: `testPlatformRuntime`, `testWebStorageSafety`, `testAccessGate`, `testBootstrapPull` y `testUpgradeFrom2171` (`npm test -- Platform WebStorage AccessGate BootstrapPull UpgradeFrom2171`); en Playwright, `e2e/01-…`, `e2e/08-access-gate-bootstrap.spec.ts` y `e2e/09-folder-conflicts.spec.ts`.
