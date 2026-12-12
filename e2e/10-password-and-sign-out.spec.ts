@@ -173,10 +173,8 @@ test('recargar en el paso no lo salta: la temporal, que ya no se recuerda, se vu
   expectSyntheticNetworkOnly(backend);
 });
 
-test('una nota de voz a medias se descarta al aparecer el cambio de contraseña', async ({ page }) => {
-  const backend = await installMockBackend(page);
-  await seedStorage(page);
-  // Micrófono sintético: un tono, y se anota cuándo lo sueltan.
+/** Micrófono sintético: un tono, y se anota cuándo lo sueltan. Devuelve cómo leerlo. */
+async function syntheticMic(page: Page) {
   await page.addInitScript(() => {
     const mic = { opened: 0, released: 0 };
     (window as unknown as { __mic: typeof mic }).__mic = mic;
@@ -194,7 +192,13 @@ test('una nota de voz a medias se descarta al aparecer el cambio de contraseña'
       return out.stream;
     };
   });
-  const mic = () => page.evaluate(() => (window as unknown as { __mic: { opened: number; released: number } }).__mic);
+  return () => page.evaluate(() => (window as unknown as { __mic: { opened: number; released: number } }).__mic);
+}
+
+test('una nota de voz a medias se descarta al aparecer el cambio de contraseña', async ({ page }) => {
+  const backend = await installMockBackend(page);
+  await seedStorage(page);
+  const mic = await syntheticMic(page);
   await openApp(page, ACCOUNTS.EDITOR);
   await openAssistantPanel(page);
   await composer(page).fill('Borrador sin enviar');
@@ -214,6 +218,29 @@ test('una nota de voz a medias se descarta al aparecer el cambio de contraseña'
   // Detrás no quedó grabando nadie, lo escrito sigue y el audio no salió del equipo.
   await expect(page.getByRole('button', { name: 'Descartar nota de voz' })).toHaveCount(0);
   await expect(composer(page)).toHaveValue('Borrador sin enviar');
+  expect(await mic()).toEqual({ opened: 1, released: 1 });
+  expect(backend.gemini).toEqual([]);
+  expectSyntheticNetworkOnly(backend);
+});
+
+test('una nota de voz a medias se descarta al suspenderse la cuenta, y no vuelve al reactivarla', async ({ page }) => {
+  const backend = await installMockBackend(page);
+  await seedStorage(page);
+  const mic = await syntheticMic(page);
+  await openApp(page, ACCOUNTS.EDITOR);
+  await openAssistantPanel(page);
+  await page.getByRole('button', { name: 'Grabar nota de voz' }).click();
+  await expect(page.getByRole('button', { name: 'Descartar nota de voz' })).toBeVisible();
+  backend.team.suspend(ACCOUNTS.EDITOR.id);
+  await refocus(page);
+  await expect(page.getByRole('heading', { name: 'Tu cuenta está suspendida' })).toBeVisible();
+  await expect.poll(async () => (await mic()).released, { message: 'la puerta suelta el micrófono' }).toBe(1);
+  backend.team.reactivate(ACCOUNTS.EDITOR.id);
+  await page.getByRole('button', { name: 'Iniciar sesión' }).click();
+  await login(page, ACCOUNTS.EDITOR);
+  await openAssistantPanel(page);
+  await expect(page.getByRole('button', { name: 'Grabar nota de voz' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Descartar nota de voz' })).toHaveCount(0);
   expect(await mic()).toEqual({ opened: 1, released: 1 });
   expect(backend.gemini).toEqual([]);
   expectSyntheticNetworkOnly(backend);
