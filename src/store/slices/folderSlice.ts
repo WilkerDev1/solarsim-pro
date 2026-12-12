@@ -4,6 +4,7 @@ import { ProjectFolder } from "../../types";
 import { fetchWithTransport } from "../../services/syncService";
 import { networkErrorMessage } from "../../features/session/cloudAccess";
 import { ownsProject } from "../sync/projectReconciliation";
+import { workspaceScope } from "../sync/organizationWorkspace";
 import { contentEqual } from "../sync/projectDifferences";
 import { reuseArray, reuseIfEqual, reuseRecord } from "../sync/structuralSharing";
 import { dropQuotationLinks } from "../sync/quotationContent";
@@ -245,13 +246,53 @@ export const createFolderSlice: SimulationSlice<FolderSlice> = (set, get) => {
       const state = get(),
         change = state.folderChanges[id];
       if (
-        !writable() ||
-        !change?.serverFolder ||
+        !(change?.serverFolder || change?.serverDeleted) ||
         (change.ownerId &&
           change.ownerId !== state.syncSettings.currentUser?.id)
       )
         return;
+      // Discarding local work is always allowed to its owner; keeping it requires write access.
+      if (resolution === "keep_local" && !writable()) return;
       const changes = { ...state.folderChanges };
+      if (change.serverDeleted) {
+        // The id is a tombstone: keeping the edits creates a new folder with a new id. Its former proposals are already
+        // outside (the server took them out in the same deletion); they are not moved into the new one.
+        const local = state.folders.find((f) => f.id === id),
+          user = state.syncSettings.currentUser;
+        delete changes[id];
+        const copy: ProjectFolder | null =
+          resolution === "keep_local" && local
+            ? {
+                ...local,
+                id: `folder-${crypto.randomUUID()}`,
+                createdAt: new Date().toISOString(),
+                createdBy: user?.name || "Local",
+                createdById: user?.id,
+                version: undefined,
+                baseVersion: 0,
+              }
+            : null;
+        if (copy)
+          changes[copy.id] = {
+            revision: crypto.randomUUID(),
+            ownerId: user?.id,
+            baseVersion: 0,
+          };
+        set({
+          folders: [
+            ...state.folders.filter((f) => f.id !== id),
+            ...(copy ? [copy] : []),
+          ],
+          folderChanges: changes,
+          folderSyncFeedback: null,
+          activeFolderId:
+            state.activeFolderId === id
+              ? (copy?.id ?? null)
+              : state.activeFolderId,
+        });
+        if (copy) sync();
+        return;
+      }
       if (resolution === "accept_server") {
         delete changes[id];
         set({
@@ -266,7 +307,9 @@ export const createFolderSlice: SimulationSlice<FolderSlice> = (set, get) => {
           revision: crypto.randomUUID(),
           ownerId: change.ownerId,
           baseVersion:
-            change.serverFolder.baseVersion ?? change.serverFolder.version ?? 0,
+            change.serverFolder!.baseVersion ??
+            change.serverFolder!.version ??
+            0,
         };
         set({ folderChanges: changes, folderSyncFeedback: null });
         sync();
@@ -285,10 +328,12 @@ export const createFolderSlice: SimulationSlice<FolderSlice> = (set, get) => {
           success: false,
           message: "Inicia sesión para sincronizar carpetas.",
         });
+      const scope = workspaceScope(initial.syncSettings);
       const current = () =>
         get().sessionGeneration === generation &&
         get().syncSettings.currentUser?.id === user.id &&
         get().syncSettings.serverUrl === initial.syncSettings.serverUrl &&
+        workspaceScope(get().syncSettings) === scope &&
         options.stillWriter?.() !== false;
       const request = (path: string, init: RequestInit = {}) =>
         fetchWithTransport(
@@ -439,9 +484,29 @@ export const createFolderSlice: SimulationSlice<FolderSlice> = (set, get) => {
           if (!current())
             return { success: false, message: "La sesión cambió." };
           set((s) => {
-            const pending = s.folders.filter(
-              (f) => s.folderChanges[f.id] && !deleted.has(f.id),
+            // Unsent edits to a folder deleted on the server stay as a deletion conflict, never published again under
+            // that id; a teammate's are kept for their owner. Everything else about a tombstone is dropped.
+            const changes = reuseRecord(
+              s.folderChanges,
+              Object.fromEntries(
+                Object.entries(s.folderChanges)
+                  .filter(
+                    ([id]) =>
+                      !deleted.has(id) || s.folders.some((f) => f.id === id),
+                  )
+                  .map(([id, change]) => [
+                    id,
+                    !deleted.has(id) || change.serverDeleted
+                      ? change
+                      : { ...change, serverFolder: undefined, serverDeleted: true },
+                  ]),
+              ),
             );
+            const own = Object.values(changes).filter(
+              (c) => !c.ownerId || c.ownerId === user.id,
+            );
+            failures += own.filter((c) => c.serverDeleted).length;
+            const pending = s.folders.filter((f) => changes[f.id]);
             const hiddenDeletes = new Set(
               s.folderDeletionQueue.map((c) => c.id),
             );
@@ -455,17 +520,20 @@ export const createFolderSlice: SimulationSlice<FolderSlice> = (set, get) => {
                 )
                 .map((f) => reuseIfEqual(s.folders.find((v) => v.id === f.id), f)),
             ]);
-            const changes = reuseRecord(
-              s.folderChanges,
-              Object.fromEntries(
-                Object.entries(s.folderChanges).filter(
-                  ([id]) => !deleted.has(id),
-                ),
-              ),
-            );
             return {
               folders,
               folderChanges: changes,
+              // The API took the proposals out of the folder in the same deletion. Local copies lose only the dead link:
+              // the push would reject it (invalid_folder). Status and CAS base stay; the server's revision comes with the pull.
+              ...(s.projects.some((p) => p.folderId && deleted.has(p.folderId))
+                ? {
+                    projects: s.projects.map((p) =>
+                      p.folderId && deleted.has(p.folderId)
+                        ? { ...p, folderId: undefined }
+                        : p,
+                    ),
+                  }
+                : {}),
               activeFolderId: folders.some((f) => f.id === s.activeFolderId)
                 ? s.activeFolderId
                 : null,

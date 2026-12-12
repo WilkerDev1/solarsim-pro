@@ -1,4 +1,5 @@
 import { networkErrorMessage } from '../../features/session/cloudAccess';
+import { LOCK_LOST_TEXT } from '../../features/session/accessBootstrap';
 import { GlobalTariffMatrix, UtilityDistributor, UtilityTariffDetails } from '../../types/tariffs';
 import { DEFAULT_RD_TARIFF_MATRIX } from '../../data/rdTariffs';
 import { SimulationSlice } from '../types';
@@ -155,6 +156,7 @@ export const createTariffSlice: SimulationSlice<TariffSlice> = (set, get) => ({
       const res = await SyncService.fetchTariffMatrix(syncSettings.serverUrl, syncSettings.authToken, options);
 
       if (!isCurrent()) return { success: false, message: 'La sesión cambió durante la consulta.' };
+      if (options.stillWriter?.() === false) return { success: false, message: LOCK_LOST_TEXT };
       if (!res.success) {
         set({ tariffSyncStatus: 'error', tariffSyncError: res.error || 'Error al consultar tarifas' });
         return { success: false, message: res.error || 'Error al consultar tarifas' };

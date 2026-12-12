@@ -6,6 +6,7 @@ import { ClientSyncService } from '../../services/clientSyncService';
 import type { CollectionSyncOptions } from '../../services/syncService';
 import { networkErrorMessage } from '../../features/session/cloudAccess';
 import { ownsProject } from '../sync/projectReconciliation';
+import { workspaceScope } from '../sync/organizationWorkspace';
 import { contentEqual } from '../sync/projectDifferences';
 import { reuseArray, reuseIfEqual, reuseRecord } from '../sync/structuralSharing';
 import { dropQuotationLinks } from '../sync/quotationContent';
@@ -180,10 +181,12 @@ export const createClientSlice: SimulationSlice<ClientSlice> = (set, get) => {
       }
       if (!user || !initial.syncSettings.authToken)
         return Promise.resolve({ success: false, message: 'Inicia sesión para sincronizar clientes.' });
+      const scope = workspaceScope(initial.syncSettings);
       const current = () =>
         get().sessionGeneration === generation &&
         get().syncSettings.currentUser?.id === user.id &&
         get().syncSettings.serverUrl === initial.syncSettings.serverUrl &&
+        workspaceScope(get().syncSettings) === scope &&
         options.stillWriter?.() !== false;
       const transport = ClientSyncService.transport(initial.syncSettings.serverUrl, () => get().syncSettings.authToken || '', options);
       const promise = (async () => {
@@ -305,9 +308,12 @@ export const createClientSlice: SimulationSlice<ClientSlice> = (set, get) => {
           }
           if (!current()) return SESSION_CHANGED;
           set((s) => {
-            // Unsynced edits to a tombstoned client stay as a deletion conflict; everything else about it is dropped.
+            // Unsynced edits to a tombstoned client stay as a deletion conflict (also those made while this pass awaited
+            // another request); everything else about it is dropped.
             const changes = reuseRecord(s.clientChanges, Object.fromEntries(
-              Object.entries(s.clientChanges).filter(([id, c]) => !deleted.has(id) || (c.serverDeleted && s.clients.some((x) => x.id === id))),
+              Object.entries(s.clientChanges)
+                .filter(([id]) => !deleted.has(id) || s.clients.some((x) => x.id === id))
+                .map(([id, c]) => [id, !deleted.has(id) || c.serverDeleted ? c : { ...c, serverClient: undefined, serverDeleted: true }]),
             ));
             const pending = s.clients.filter((c) => changes[c.id]);
             const hidden = new Set(s.clientDeletionQueue.map((c) => c.id));

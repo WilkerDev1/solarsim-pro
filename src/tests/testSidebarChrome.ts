@@ -55,6 +55,14 @@ try {
     folderChanges: { 'f-vip': { baseVersion: 1, serverFolder: { ...folders[0], name: 'Clientes VIP (servidor)', version: 2 } } } as never,
   });
   assertGolden('solar-core-tree-sidebar-folder-sync.html', render(), 'El dock principal con avisos de carpetas');
+
+  // Carpeta editada aquí y borrada en el servidor: se puede descartar o conservar como nueva; la de otra cuenta no se ofrece.
+  useSimulationStore.setState({ folderChanges: { 'f-vip': { revision: 'r', ownerId: 'u-1', baseVersion: 1, serverDeleted: true } } });
+  const deletedNotice = render();
+  assert.match(deletedNotice, /La carpeta «[^»]+» se eliminó en el servidor y aquí tiene cambios sin enviar\./);
+  assert.match(deletedNotice, />Descartar mi copia<.*>Conservar como carpeta nueva</);
+  useSimulationStore.setState({ folderChanges: { 'f-vip': { revision: 'r', ownerId: 'otra', baseVersion: 1, serverDeleted: true } } });
+  assert.doesNotMatch(render(), /se eliminó en el servidor/);
   useSimulationStore.setState({ folderSyncFeedback: null, folderChanges: {} });
 
   // Sin carpetas: estado vacío.

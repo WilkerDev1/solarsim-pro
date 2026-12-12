@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { useSimulationStore as store } from '../store/useSimulationStore';
 import { QuotationSyncService } from '../services/quotationSyncService';
 import { DocumentAssetService } from '../services/documentAssetService';
+import { PDFAttachmentStorage } from '../services/pdfAttachmentStorage';
 import { createHash } from 'node:crypto';
 import { ClientSyncService } from '../services/clientSyncService';
 import { canTransitionQuotation, formatQuotationNumber, quotationNumberYear, validateQuotationContent } from '../../shared/quotations';
@@ -481,6 +482,37 @@ try {
   assert.notEqual(find(mine.quotation.id).notes, 'Llega tarde');
   assert.equal((await sync()).success, true);
   assert.equal(find(mine.quotation.id).notes, 'Llega tarde');
+
+  // 10b. Same, while this device looks for the bytes of an attachment the server lacks: no rejection appears elsewhere.
+  begin();
+  const orphan = api().createQuotationRecord({ client: printed, attachments: [{ id: 'sin-bytes', fileName: 'x.pdf', fileSize: 10, pageCount: 1, title: 'X', uploadedAt: '2026-11-01', mode: 'include', origin: 'manual', assetId: `asset:sha256:${'8'.repeat(64)}` }] });
+  assert.ok(orphan.ok);
+  const readAttachment = PDFAttachmentStorage.getAttachment;
+  let reads = 0;
+  PDFAttachmentStorage.getAttachment = async () => {
+    if (++reads === 2) api().setSyncSettings({ currentUser: { ...user, organizationId: 'other-org' } });
+    return null;
+  };
+  failNextPut = { status: 400, error: 'Falta un archivo', code: 'unknown_document_asset', missing: ['8'.repeat(64)] };
+  try {
+    assert.equal((await sync()).success, false);
+  } finally { PDFAttachmentStorage.getAttachment = readAttachment; }
+  assert.equal(reads, 2);
+  assert.deepEqual(api().quotationChanges, {}, 'The other organization gets no change from the late pass');
+  api().setSyncSettings({ currentUser: user });
+
+  // 10c. Edited here while another PUT was in flight, after the deletion list was read: kept as a deletion conflict.
+  begin();
+  const slowPut = api().createQuotationRecord({ client: printed, notes: 'Lenta' });
+  const vanished = api().createQuotationRecord({ client: printed, notes: 'Original' });
+  assert.ok(slowPut.ok && vanished.ok);
+  await sync();
+  teammateDelete(vanished.quotation.id);
+  api().updateQuotationRecord(slowPut.quotation.id, { notes: 'Lenta 2' });
+  onPut = () => { onPut = null; api().updateQuotationRecord(vanished.quotation.id, { notes: 'Editada durante la pasada' }); };
+  await sync();
+  assert.equal(find(vanished.quotation.id)?.notes, 'Editada durante la pasada');
+  assert.equal(api().quotationChanges[vanished.quotation.id]?.serverDeleted, true);
 
   // 11. Client and folder tombstones from the server: the API already unlinked its quotations (cascade, version
   // bumped), so the local copy is not touched and the quotations pull installs the server revision.

@@ -455,6 +455,39 @@ for (const cut of ['before_upload', 'after_upload', 'lost_put_response', 'before
   }
 }
 
+// 11b. Cambiar de organización mientras se calcula el hash del PDF: los bytes no salen con la sesión nueva.
+{
+  resetManualAnnexBackoff();
+  const server = createApi();
+  const project = proposal('p-cambio', [annex('att-cambio')]);
+  server.projects.set(project.id, project);
+  const user = { id: 'u-1', organizationId: ORG, role: 'EDITOR' } as UserProfile;
+  const host = { syncSettings: { serverUrl: SERVER, authToken: 'token', currentUser: user }, projects: [project] };
+  const sentWith: string[] = [];
+  ProjectAttachmentSyncService.setTransportFactory(() => server.projectsTransport('EDITOR'));
+  DocumentAssetService.setTransportFactory((_url, token) => async (path, init) => { sentWith.push(token()); return server.assetTransport('EDITOR')(path, init); });
+  const warn = console.warn;
+  console.warn = () => undefined;
+  const subtle = crypto.subtle, digest = subtle.digest.bind(subtle);
+  let hashes = 0;
+  // El primer hash es el de la pasada; el segundo, el de la subida, ya comprobada la sesión.
+  Object.defineProperty(subtle, 'digest', { configurable: true, value: async (algorithm: AlgorithmIdentifier, data: BufferSource) => {
+    if (++hashes === 2) host.syncSettings = { serverUrl: SERVER, authToken: 'token-otra', currentUser: { ...user, organizationId: 'otra-org' } as UserProfile };
+    return digest(algorithm, data);
+  } });
+  try {
+    await PDFAttachmentStorage.saveAttachment('att-cambio', 'p-cambio', 'a.pdf', pdf('cambio'));
+    await requestManualAnnexSync(() => host);
+    assert.ok(hashes >= 2);
+    assert.deepEqual(sentWith, []);
+  } finally {
+    delete (subtle as { digest?: unknown }).digest;
+    console.warn = warn;
+    ProjectAttachmentSyncService.setTransportFactory(null);
+    DocumentAssetService.setTransportFactory(null);
+  }
+}
+
 // 12. Caché de anexos de la cuenta: cerrar sesión o cambiar de cuenta, organización o servidor purga los bytes que este
 //     equipo descargó (ficha del catálogo y anexo manual de otro equipo), los vínculos en memoria y las vistas previas del
 //     espacio anterior; los anexos que el usuario adjuntó en este equipo (propuesta local sin sincronizar) se conservan.

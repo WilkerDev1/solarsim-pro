@@ -77,8 +77,9 @@ QuotationLibrarySyncService.setTransportFactory((url, token) => async (kind, pat
       }
   return json({ success: true, [ITEM[kind]]: record, cleared });
 });
-const assetFactory = (url: string) => async (path: string, init: RequestInit = {}) => {
+const assetFactory = (url: string, token: () => string) => async (path: string, init: RequestInit = {}) => {
   assert.equal(url, serverUrl);
+  token(); // como el transporte real: se lee antes de salir a la red
   const method = init.method || 'GET';
   calls.push(`${method} assets${path}`);
   if (!online) throw new Error('Sin conexión');
@@ -347,6 +348,49 @@ assert.equal(api().quotationLibrarySyncFeedback, null);
   assert.equal(lib().templates.deletions.length, 0, 'y el borrado se aplica');
   assert.ok(tables.templates.get('qtemplate-server')?.deleted);
   assert.ok([...tables.templates.values()].some((r) => r.record.name === 'Otra pendiente'));
+}
+
+// 12. Cambiar de organización durante una espera interna (el hash de una imagen): ni se instala en el espacio nuevo ni
+// sale hacia el servidor con la sesión nueva.
+{
+  const elsewhere = { ...session, currentUser: { ...user, organizationId: 'otra-org' } };
+  /** Pausa el hash número `nth` de la imagen y cambia de organización mientras espera. */
+  const switchDuringHash = async (nth: number, run: () => Promise<{ success: boolean }>) => {
+    const subtle = crypto.subtle, digest = subtle.digest.bind(subtle);
+    let seen = 0;
+    Object.defineProperty(subtle, 'digest', { configurable: true, value: async (algorithm: AlgorithmIdentifier, data: BufferSource) => {
+      if (new TextDecoder().decode(data) === PNG && ++seen === nth) api().setSyncSettings(elsewhere as any);
+      return digest(algorithm, data);
+    } });
+    try { assert.equal((await run()).success, false); } finally { delete (subtle as { digest?: unknown }).digest; }
+    assert.equal(seen >= nth, true, 'el cambio de sesión ocurrió durante el hash');
+    assert.deepEqual(lib(), emptyQuotationLibrary(), 'el espacio nuevo queda intacto');
+    assert.equal(api().quotationLibrarySyncFeedback, null);
+  };
+  const image = { kind: 'signature' as const, name: 'Firma', image: PNG };
+
+  // a) Antes de subir la imagen: nada de esta organización viaja con la sesión de la otra.
+  begin(session);
+  assert.ok(api().createQuotationSignature(image).ok);
+  calls.length = 0;
+  await switchDuringHash(1, sync);
+  assert.deepEqual(calls.filter((c) => !c.startsWith('GET ')), [], 'ni la imagen ni la firma salen');
+
+  // b) Con el recibo del PUT ya recibido.
+  begin(session);
+  assert.ok(api().createQuotationSignature(image).ok);
+  await switchDuringHash(2, sync);
+
+  // c) Al devolver a la lista la copia de un borrado obsoleto (409).
+  begin(session);
+  const stale = api().createQuotationSignature(image);
+  assert.ok(stale.ok);
+  await sync();
+  const staleId = stale.ok ? stale.record.id : '';
+  tables.signatures.set(staleId, { record: { ...tables.signatures.get(staleId)!.record, name: 'Otra', version: 2, baseVersion: 2 }, changedAt: tick() });
+  assert.ok(api().deleteQuotationSignature(staleId).ok);
+  store.setState((s) => ({ quotationLibrary: { ...s.quotationLibrary, signatures: { ...s.quotationLibrary.signatures, items: [{ ...(stale.ok ? stale.record : null)!, version: 1 }] } } }));
+  await switchDuringHash(1, sync);
 }
 
 console.log('Quotation library sync tests passed.');

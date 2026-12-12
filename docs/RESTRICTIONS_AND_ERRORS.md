@@ -30,6 +30,8 @@ Sin cuenta, o con cuenta sin la primera descarga terminada, la app muestra la pu
 - Sin conexión en el primer uso: «Sin conexión: la primera configuración necesita internet». Al volver la conexión sigue sola.
 - Fallo de un paso: «No se pudo descargar: <paso>», la causa en español y «Lo descargado se conserva; al reintentar sigue desde <paso>».
 - Solo descarga, también con la sincronización automática apagada: carpetas, clientes, propuestas, cotizaciones, plantillas, firmas y sellos, catálogo y tarifas. Lo pendiente de este equipo no se sube ni bloquea la entrada.
+- Carpeta con cambios sin enviar que se borró en el servidor (aquí o en cualquier sincronización): aviso en el dock, «La carpeta «X» se eliminó en el servidor y aquí tiene cambios sin enviar. Sus propuestas se conservan, sin carpeta.», con «Descartar mi copia» y «Conservar como carpeta nueva». Los clientes, cotizaciones, plantillas, firmas, propuestas y equipos en el mismo caso quedan en su propio conflicto de borrado; nada se pierde en silencio.
+- Cambio de cuenta u organización con algo en vuelo: lo que llega o termina después no se instala en el espacio nuevo, ni se sube con la sesión nueva ([vigencia](WEB_RUNTIME.md#puerta-de-acceso-accessgate)).
 - Cuota llena al guardar: «No se pudo guardar en este equipo» y la configuración no se marca como hecha.
 - Otra pestaña tomó el cerrojo (web): «Otra pestaña tiene el control» y «SolarSim se abrió en otra pestaña y esa tiene el control. Esta dejó de descargar para no pisar sus datos.» Sin «Reintentar» (se usa «Usar en esta pestaña»); nunca se presenta como falta de espacio.
 - 426: «Actualiza SolarSim» dentro de la puerta, con la salida del runtime (buscar actualización o recargar).

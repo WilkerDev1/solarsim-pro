@@ -26,7 +26,7 @@ export const createFeatureSettingsSlice: SimulationSlice<FeatureSettingsSlice> =
     const sequence = ++requestSequence;
     const stillCurrent = () => {
       const session = get().syncSettings;
-      return generation === get().sessionGeneration && sequence === requestSequence && session.currentUser?.id === currentUser.id && session.currentUser.organizationId === currentUser.organizationId && session.serverUrl === serverUrl && !!session.authToken;
+      return generation === get().sessionGeneration && sequence === requestSequence && session.currentUser?.id === currentUser.id && session.currentUser.organizationId === currentUser.organizationId && session.serverUrl === serverUrl && !!session.authToken && options.stillWriter?.() !== false;
     };
     set({ featurePolicyRequest: { scope, status: settings ? 'saving' : 'loading' } });
     try {
