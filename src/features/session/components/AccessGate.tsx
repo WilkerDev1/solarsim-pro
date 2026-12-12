@@ -191,7 +191,7 @@ const SignInCard: React.FC<{ staging: boolean; isDark: boolean; focusOnMount?: b
             <span>El primer inicio de sesión necesita internet.</span>
             <InfoTip
               label="Más información sobre el primer inicio"
-              text={`Al entrar se descargan tu cuenta, la configuración de la organización, la empresa y su marca, las propuestas, el catálogo y las tarifas. Después SolarSim funciona sin conexión donde se pueda. Servidor: ${serverUrl.replace(/^https?:\/\//, '')}.`}
+              text={`Al entrar se descargan tu cuenta, la configuración de la organización, la empresa y su marca, las carpetas, los clientes, las propuestas, las cotizaciones con sus plantillas, firmas y sellos, el catálogo y las tarifas. No se sube nada de este equipo. Después SolarSim funciona sin conexión donde se pueda. Servidor: ${serverUrl.replace(/^https?:\/\//, '')}.`}
             />
           </div>
         ) : (

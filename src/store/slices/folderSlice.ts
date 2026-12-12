@@ -1,7 +1,8 @@
 import { isWriterRole } from '../../../shared/permissions';
 import { SimulationSlice, FolderSlice } from "../types";
 import { ProjectFolder } from "../../types";
-import { fetchWithSessionRetry } from "../../services/syncService";
+import { fetchWithTransport } from "../../services/syncService";
+import { networkErrorMessage } from "../../features/session/cloudAccess";
 import { ownsProject } from "../sync/projectReconciliation";
 import { contentEqual } from "../sync/projectDifferences";
 import { reuseArray, reuseIfEqual, reuseRecord } from "../sync/structuralSharing";
@@ -271,12 +272,12 @@ export const createFolderSlice: SimulationSlice<FolderSlice> = (set, get) => {
         sync();
       }
     },
-    syncFoldersWithServer: () => {
+    syncFoldersWithServer: (options = {}) => {
       const initial = get(),
         generation = initial.sessionGeneration,
         user = initial.syncSettings.currentUser;
       if (running?.generation === generation) {
-        running.rerun = true;
+        if (!options.pullOnly) running.rerun = true;
         return running.promise;
       }
       if (!user || !initial.syncSettings.authToken)
@@ -287,9 +288,10 @@ export const createFolderSlice: SimulationSlice<FolderSlice> = (set, get) => {
       const current = () =>
         get().sessionGeneration === generation &&
         get().syncSettings.currentUser?.id === user.id &&
-        get().syncSettings.serverUrl === initial.syncSettings.serverUrl;
+        get().syncSettings.serverUrl === initial.syncSettings.serverUrl &&
+        options.stillWriter?.() !== false;
       const request = (path: string, init: RequestInit = {}) =>
-        fetchWithSessionRetry(
+        fetchWithTransport(
           `${initial.syncSettings.serverUrl.replace(/\/+$/, "")}/api/folders${path}`,
           {
             ...init,
@@ -298,6 +300,8 @@ export const createFolderSlice: SimulationSlice<FolderSlice> = (set, get) => {
               "Content-Type": "application/json",
             },
           },
+          "La descarga de carpetas",
+          options,
         );
       const promise = (async () => {
         try {
@@ -340,6 +344,7 @@ export const createFolderSlice: SimulationSlice<FolderSlice> = (set, get) => {
               }));
               continue;
             }
+            if (options.pullOnly) continue;
             const r = await request(
               `/${encodeURIComponent(command.id)}?baseVersion=${command.baseVersion}`,
               { method: "DELETE" },
@@ -406,6 +411,7 @@ export const createFolderSlice: SimulationSlice<FolderSlice> = (set, get) => {
               } }));
               continue;
             }
+            if (options.pullOnly) continue;
             const r = await request(`/${encodeURIComponent(id)}`, {
               method: "PUT",
               body: JSON.stringify({ ...f, baseVersion: change.baseVersion }),
@@ -470,16 +476,13 @@ export const createFolderSlice: SimulationSlice<FolderSlice> = (set, get) => {
             };
           });
           return {
-            success: failures === 0,
+            success: !!options.pullOnly || failures === 0,
             message: failures
               ? get().folderSyncFeedback!
               : "Carpetas sincronizadas.",
           };
         } catch (error) {
-          const message =
-            error instanceof Error
-              ? error.message
-              : "No se pudieron sincronizar las carpetas.";
+          const message = networkErrorMessage(error, "No se pudieron sincronizar las carpetas.");
           if (current()) set({ folderSyncFeedback: message });
           return { success: false, message };
         }

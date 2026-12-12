@@ -191,7 +191,7 @@ export const createEquipmentSlice: SimulationSlice<EquipmentSlice> = (baseSet, g
     const { serverUrl, authToken, currentUser } = session;
     if (!authToken || !currentUser) return { success: false, message: 'Inicia sesión para sincronizar el catálogo.' };
     const scope = featureScope(serverUrl, currentUser.organizationId);
-    const canWrite = isWriterRole(currentUser.role);
+    const canWrite = isWriterRole(currentUser.role) && !options.pullOnly;
     const ensureSession = () => {
       const fresh = get().syncSettings;
       if (generation !== get().sessionGeneration || !fresh.authToken || fresh.currentUser?.id !== currentUser.id || fresh.currentUser.organizationId !== currentUser.organizationId || fresh.serverUrl !== serverUrl) throw new Error('La sesión cambió durante la sincronización del catálogo.');
@@ -303,7 +303,7 @@ export const createEquipmentSlice: SimulationSlice<EquipmentSlice> = (baseSet, g
         }
         const message = deletionErrors ? `${deletionErrors} eliminación(es) pendientes; otros equipos procesados.` : conflictCount ? `${conflictCount} equipo(s) tienen cambios remotos. Los cambios locales se conservaron; revisa las ofertas antes de reemplazarlas.` : 'Catálogo sincronizado.';
         baseSet({ equipmentSyncFeedback: message });
-        return { success: !deletionErrors && !conflictCount, message };
+        return { success: !!options.pullOnly || (!deletionErrors && !conflictCount), message };
       } catch (error) {
         const message = error instanceof Error ? error.message : 'No se pudo sincronizar el catálogo.';
         if (generation === get().sessionGeneration) baseSet({ equipmentSyncFeedback: message });

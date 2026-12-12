@@ -200,7 +200,7 @@ export interface EquipmentSlice {
   removeEquipmentItem: (id: string) => void;
   resetEquipmentCatalogToDefaults: () => void;
   /** `transport: 'idle'`: descarga por inactividad (primera configuración, `accessBootstrap.ts`). */
-  syncEquipmentWithServer: (options?: import('../services/syncService').TransportOptions) => Promise<{ success: boolean; message: string }>;
+  syncEquipmentWithServer: (options?: import('../services/syncService').CollectionSyncOptions) => Promise<{ success: boolean; message: string }>;
 
   // 🏷️ Gestión de Precios por Proveedor
   /** `priceSource: 'agent'` registra el cambio con la fuente del agente (`update_supplier_price`). */
@@ -409,7 +409,7 @@ export interface FolderSlice {
   folderDeletionQueue: { id: string; ownerId?: string; baseVersion: number }[];
   folderSyncFeedback: string | null;
   resolveFolderConflict: (id: string, resolution: 'accept_server' | 'keep_local') => void;
-  syncFoldersWithServer: () => Promise<{ success: boolean; message: string }>;
+  syncFoldersWithServer: (options?: import('../services/syncService').CollectionSyncOptions) => Promise<{ success: boolean; message: string }>;
   activeFolderId: string | null;
   activeTeamMemberFilter: string | null;
 
@@ -515,7 +515,7 @@ export interface QuotationSlice {
    * Una pasada a la vez. Una llamada durante la pasada (una edición) la repite al terminar; con `joinRunning` (apertura del
    * catálogo, sincronización global) se une a la pasada en curso sin repetirla.
    */
-  syncQuotationsWithServer: (options?: { joinRunning?: boolean }) => Promise<{ success: boolean; message: string }>;
+  syncQuotationsWithServer: (options?: import('../services/syncService').CollectionSyncOptions & { joinRunning?: boolean }) => Promise<{ success: boolean; message: string }>;
 }
 
 /**
@@ -537,7 +537,7 @@ export interface QuotationLibrarySlice {
   setDefaultQuotationSignature: (id: string) => QuotationActionResult;
   deleteQuotationSignature: (id: string) => QuotationActionResult;
   resolveQuotationLibraryConflict: (kind: LibraryKind, id: string, resolution: 'accept_server' | 'keep_local') => void;
-  syncQuotationLibraryWithServer: () => Promise<{ success: boolean; message: string }>;
+  syncQuotationLibraryWithServer: (options?: import('../services/syncService').CollectionSyncOptions) => Promise<{ success: boolean; message: string }>;
 }
 import { FeatureSettingsSlice } from './slices/featureSettingsSlice';
 import type { OrganizationAiKeySlice } from './slices/organizationAiKeySlice';

@@ -82,6 +82,7 @@ for (const theme of ['light', 'dark'] as const) {
     await expect(alert).toContainText('al reintentar sigue desde Catálogo de equipos');
     await expect(gate(page).locator('[data-step="projects"]')).toContainText('Propuestas (68)');
     await expect(gate(page).locator('[data-step="catalog"]')).toHaveAttribute('data-status', 'error');
+    for (const step of ['folders', 'clients', 'quotations', 'quotationLibrary']) await expect(gate(page).locator(`[data-step="${step}"]`)).toHaveAttribute('data-status', 'done');
     await expectNoHorizontalOverflow(page);
     await shot(page, `w2-acceso-error-${device}-${theme}.png`);
 

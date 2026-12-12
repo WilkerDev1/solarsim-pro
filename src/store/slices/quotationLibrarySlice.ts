@@ -9,6 +9,8 @@ import {
   type QuotationSignature, type QuotationTemplate,
 } from '../../types/quotationLibrary';
 import { QuotationLibrarySyncService } from '../../services/quotationLibrarySyncService';
+import type { CollectionSyncOptions } from '../../services/syncService';
+import { networkErrorMessage } from '../../features/session/cloudAccess';
 import { DocumentAssetService, DocumentAssetUploadError, assetRefFor } from '../../services/documentAssetService';
 import { workspaceScope } from '../sync/organizationWorkspace';
 import { contentEqual } from '../sync/projectDifferences';
@@ -158,10 +160,11 @@ export const createQuotationLibrarySlice: SimulationSlice<QuotationLibrarySlice>
 
   const syncKind = async (
     kind: LibraryKind,
-    context: { current: () => boolean; own: (ownerId?: string) => boolean; scope: string; userId: string },
+    context: { current: () => boolean; own: (ownerId?: string) => boolean; scope: string; userId: string; options: CollectionSyncOptions },
   ): Promise<number | 'changed'> => {
     const state = get().syncSettings;
-    const transport = QuotationLibrarySyncService.transport(state.serverUrl, () => get().syncSettings.authToken || '');
+    const { pullOnly } = context.options;
+    const transport = QuotationLibrarySyncService.transport(state.serverUrl, () => get().syncSettings.authToken || '', context.options);
     const assets = DocumentAssetService.transport(state.serverUrl, () => get().syncSettings.authToken || '');
     let failures = 0;
     const setChange = (id: string, value: Partial<LibraryChange<AnyRecord>>) =>
@@ -183,13 +186,14 @@ export const createQuotationLibrarySlice: SimulationSlice<QuotationLibrarySlice>
     const ownPending = () => Object.values(collection(kind).changes).some((c) => context.own(c.ownerId)) || collection(kind).deletions.some((d) => context.own(d.ownerId));
     // Una API sin plantillas ni firmas (anterior a 2.10.0, o durante un rollback) responde 404 a todo: antes de subir se
     // comprueba que las admite, para no marcar como rechazados los cambios ni dar por hechos los borrados.
-    if (ownPending()) {
+    if (ownPending() && !pullOnly) {
       const probe = await QuotationLibrarySyncService.list<AnyRecord>(transport, kind, since);
       if (!context.current()) return 'changed';
       if (!probe.supported) return failures + 1;
     }
 
-    for (const command of [...collection(kind).deletions]) {
+    // Solo descarga: ni borrados ni cambios salen de este equipo; siguen en su cola.
+    if (!pullOnly) for (const command of [...collection(kind).deletions]) {
       if (!context.current()) return 'changed';
       if (!context.own(command.ownerId)) continue;
       if (command.rejected) { failures++; continue; }
@@ -211,7 +215,7 @@ export const createQuotationLibrarySlice: SimulationSlice<QuotationLibrarySlice>
       }
     }
 
-    for (const id of Object.keys(collection(kind).changes)) {
+    if (!pullOnly) for (const id of Object.keys(collection(kind).changes)) {
       if (!context.current()) return 'changed';
       const change = collection(kind).changes[id];
       const local = collection(kind).items.find((item) => item.id === id);
@@ -330,18 +334,18 @@ export const createQuotationLibrarySlice: SimulationSlice<QuotationLibrarySlice>
     deleteQuotationSignature: (id) => remove('signatures', id),
     resolveQuotationLibraryConflict: resolve,
 
-    syncQuotationLibraryWithServer: () => {
+    syncQuotationLibraryWithServer: (options = {}) => {
       const initial = get(), generation = initial.sessionGeneration, user = initial.syncSettings.currentUser;
       if (running?.generation === generation) {
-        running.rerun = true;
+        if (!options.pullOnly) running.rerun = true;
         return running.promise;
       }
       if (!user || !initial.syncSettings.authToken) return Promise.resolve({ success: false, message: 'Inicia sesión para sincronizar plantillas y firmas.' });
       const scope = workspaceScope(initial.syncSettings);
       const current = () =>
         get().sessionGeneration === generation && get().syncSettings.currentUser?.id === user.id &&
-        get().syncSettings.serverUrl === initial.syncSettings.serverUrl && workspaceScope(get().syncSettings) === scope;
-      const context = { current, own: (ownerId?: string) => !ownerId || ownerId === user.id, scope, userId: user.id };
+        get().syncSettings.serverUrl === initial.syncSettings.serverUrl && workspaceScope(get().syncSettings) === scope && options.stillWriter?.() !== false;
+      const context = { options, current, own: (ownerId?: string) => !ownerId || ownerId === user.id, scope, userId: user.id };
       const promise = (async () => {
         try {
           let failures = 0;
@@ -352,9 +356,9 @@ export const createQuotationLibrarySlice: SimulationSlice<QuotationLibrarySlice>
           }
           const message = failures ? `${failures} plantilla(s) o firma(s) pendientes: hay conflictos o rechazos del servidor. Revisa y sincroniza.` : null;
           set({ quotationLibrarySyncFeedback: message });
-          return { success: !failures, message: message ?? 'Plantillas y firmas sincronizadas.' };
+          return { success: !!options.pullOnly || !failures, message: message ?? 'Plantillas y firmas sincronizadas.' };
         } catch (error) {
-          const message = error instanceof Error ? error.message : 'No se pudieron sincronizar las plantillas y firmas.';
+          const message = networkErrorMessage(error, 'No se pudieron sincronizar las plantillas y firmas.');
           if (current()) set({ quotationLibrarySyncFeedback: message });
           return { success: false, message };
         }

@@ -502,6 +502,13 @@ export const createSyncAuthSlice: SimulationSlice<SyncAuthSlice> = (set, get) =>
     const transport = { transport: 'idle' as const, signal: controller.signal, stillWriter: canWrite };
     const token = () => get().syncSettings.authToken!;
     const failed = (message: string | undefined, fallback: string): BootstrapStepResult => ({ ok: false, error: message || fallback });
+    // Colecciones: solo descarga. La primera configuración no sube lo pendiente de este equipo ni enciende la
+    // sincronización automática; eso sigue siendo decisión de quien la usa.
+    const pull = { ...transport, pullOnly: true as const };
+    const collectionStep = async (request: Promise<{ success: boolean; message: string }>, fallback: string, count?: () => number): Promise<BootstrapStepResult> => {
+      const result = await request;
+      return result.success ? { ok: true, ...(count ? { detail: String(count()) } : {}) } : failed(result.message, fallback);
+    };
     const steps: Record<CriticalBootstrapStep, Parameters<typeof runBootstrapSteps>[0]['steps'][CriticalBootstrapStep]> = {
       account: async () => {
         const result = await get().validateSession(transport);
@@ -518,6 +525,11 @@ export const createSyncAuthSlice: SimulationSlice<SyncAuthSlice> = (set, get) =>
         const version = get().companies.find((company) => company.organizationId === organizationId)?.organizationProfileVersion;
         return { ok: true, ...(version ? { detail: `Versión ${version}` } : {}) };
       },
+      // Antes que las propuestas: sin ellas, las de una carpeta oculta de la vista general aparecerían en ella.
+      folders: () => collectionStep(get().syncFoldersWithServer(pull), 'No se pudieron descargar las carpetas.', () => get().folders.length),
+      clients: () => collectionStep(get().syncClientsWithServer(pull), 'No se pudieron descargar los clientes.', () => get().clients.length),
+      quotations: () => collectionStep(get().syncQuotationsWithServer(pull), 'No se pudieron descargar las cotizaciones.', () => get().quotations.length),
+      quotationLibrary: () => collectionStep(get().syncQuotationLibraryWithServer(pull), 'No se pudieron descargar las plantillas, firmas y sellos.'),
       projects: async ({ progress, bytes, canWrite: stillOwner }) => {
         // Descarga completa (sin cursor): primero avance por bytes mientras llega el cuerpo (la parte lenta), después por
         // propuesta; deja el cursor para que la siguiente sea incremental.
@@ -537,10 +549,7 @@ export const createSyncAuthSlice: SimulationSlice<SyncAuthSlice> = (set, get) =>
         });
         return { ok: true, detail: String(pulled.filter((project) => !project.isDeleted).length) };
       },
-      catalog: async () => {
-        const result = await get().syncEquipmentWithServer(transport);
-        return result.success ? { ok: true } : failed(result.message, 'No se pudo descargar el catálogo.');
-      },
+      catalog: () => collectionStep(get().syncEquipmentWithServer(pull), 'No se pudo descargar el catálogo.'),
       tariffs: async () => {
         const result = await get().fetchTariffsFromServer(transport);
         return result.success ? { ok: true } : failed(result.message, 'No se pudieron descargar las tarifas.');
@@ -585,13 +594,13 @@ export const createSyncAuthSlice: SimulationSlice<SyncAuthSlice> = (set, get) =>
       }
       if (outcome.status === 'done' && session.isCurrent()) {
         set({ accessBootstrapRun: null });
-        // Diferidos: solo lo que el latido de App (que se monta al desbloquear y sincroniza propuestas, clientes,
-        // cotizaciones y biblioteca) no cubre. En segundo plano, con reintento, y solo mientras esta pestaña escriba.
+        // Diferidos: lo que no hace falta para trabajar. En segundo plano, con reintento, solo mientras esta pestaña
+        // escriba, y también sin subir nada.
         void runDeferredBootstrap({
           isCurrent: () => session.isCurrent() && canWrite(),
           wait: deferredWait,
           steps: {
-            priceObservations: async () => { const r = await get().syncPriceObservations({ refresh: true }); return { ok: r.status !== 'error', error: r.message }; },
+            priceObservations: async () => { const r = await get().syncPriceObservations({ refresh: true, pullOnly: true }); return { ok: r.status !== 'error', error: r.message }; },
             aiKey: async () => { await get().loadOrganizationAiKey({ fresh: true }); const state = get().organizationAiKeys?.state; return { ok: state === 'ready' || state === 'unsupported' }; },
           },
         }).catch(() => undefined);

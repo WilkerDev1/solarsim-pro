@@ -42,7 +42,7 @@ function harness(overrides: Partial<BootstrapDeps> = {}, fail: Partial<Record<Cr
 }
 
 {
-  // Orden fijo: cuenta, funciones, empresa, propuestas, catálogo y tarifas; cada uno anotado al terminar.
+  // Orden fijo (las carpetas, antes que las propuestas); cada uno anotado al terminar.
   const h = harness();
   assert.deepEqual(await runAccessBootstrap(h.deps), { status: 'done' });
   assert.deepEqual(h.calls, [...CRITICAL_BOOTSTRAP_STEPS]);
@@ -50,8 +50,8 @@ function harness(overrides: Partial<BootstrapDeps> = {}, fail: Partial<Record<Cr
   assert.equal(h.persisted, 1, 'lo descargado se guarda antes de marcar el arranque como completo');
   assert.equal(h.completed, 1);
   assert.deepEqual(h.events.filter((e) => e.type === 'progress').map((e) => e.type === 'progress' && `${e.done}/${e.total}`), ['0/2', '1/2', '2/2']);
-  assert.deepEqual(CRITICAL_BOOTSTRAP_STEPS, ['account', 'policy', 'company', 'projects', 'catalog', 'tariffs']);
-  // Diferidos: solo lo que el latido de App no cubre (clientes, cotizaciones y biblioteca los sincroniza App al montarse).
+  assert.deepEqual(CRITICAL_BOOTSTRAP_STEPS, ['account', 'policy', 'company', 'folders', 'clients', 'projects', 'quotations', 'quotationLibrary', 'catalog', 'tariffs']);
+  // Diferidos: solo lo que no es trabajo del espacio.
   assert.deepEqual(DEFERRED_BOOTSTRAP_STEPS, ['priceObservations', 'aiKey']);
 }
 {
@@ -59,12 +59,12 @@ function harness(overrides: Partial<BootstrapDeps> = {}, fail: Partial<Record<Cr
   const first = harness({}, { projects: 'La descarga de proyectos se detuvo: 30 s sin recibir datos.' });
   const outcome = await runAccessBootstrap(first.deps);
   assert.deepEqual(outcome, { status: 'failed', step: 'projects', reason: 'error', message: 'La descarga de proyectos se detuvo: 30 s sin recibir datos.' });
-  assert.deepEqual(first.calls, ['account', 'policy', 'company', 'projects']);
-  assert.deepEqual(first.marked, ['account', 'policy', 'company']);
+  assert.deepEqual(first.calls, ['account', 'policy', 'company', 'folders', 'clients', 'projects']);
+  assert.deepEqual(first.marked, ['account', 'policy', 'company', 'folders', 'clients']);
   assert.equal(first.completed, 0);
   const retry = harness({ completed: first.marked });
   assert.deepEqual(await runAccessBootstrap(retry.deps), { status: 'done' });
-  assert.deepEqual(retry.calls, ['projects', 'catalog', 'tariffs'], 'reanuda desde el paso fallido');
+  assert.deepEqual(retry.calls, ['projects', 'quotations', 'quotationLibrary', 'catalog', 'tariffs'], 'reanuda desde el paso fallido');
 }
 {
   // Sin conexión: bloqueada con el mensaje fijo, sin intentar nada; un fallo de red estando sin conexión, igual.
@@ -72,7 +72,7 @@ function harness(overrides: Partial<BootstrapDeps> = {}, fail: Partial<Record<Cr
   assert.deepEqual(await runAccessBootstrap(offline.deps), { status: 'failed', step: 'account', reason: 'offline', message: OFFLINE_FIRST_RUN_TEXT });
   assert.deepEqual(offline.calls, []);
   let online = true;
-  const dropped = harness({ isOnline: () => online, completed: ['account', 'policy', 'company'] }, { projects: 'Sin conexión con el servidor.' });
+  const dropped = harness({ isOnline: () => online, completed: ['account', 'policy', 'company', 'folders', 'clients'] }, { projects: 'Sin conexión con el servidor.' });
   dropped.deps.steps.projects = async () => { online = false; return { ok: false, error: 'Failed to fetch' }; };
   const result = await runAccessBootstrap(dropped.deps);
   assert.deepEqual(result, { status: 'failed', step: 'projects', reason: 'offline', message: OFFLINE_FIRST_RUN_TEXT });
@@ -115,8 +115,8 @@ function harness(overrides: Partial<BootstrapDeps> = {}, fail: Partial<Record<Cr
   const stolen = harness({ canWrite: () => owner });
   stolen.deps.steps.projects = async () => { stolen.calls.push('projects'); owner = false; return { ok: true }; };
   assert.deepEqual(await runAccessBootstrap(stolen.deps), { status: 'failed', step: 'projects', reason: 'lock_lost', message: LOCK_LOST_TEXT });
-  assert.deepEqual(stolen.calls, ['account', 'policy', 'company', 'projects'], 'ni catálogo ni tarifas');
-  assert.deepEqual(stolen.marked, ['account', 'policy', 'company'], 'lo de la pestaña sin control no se anota');
+  assert.deepEqual(stolen.calls, ['account', 'policy', 'company', 'folders', 'clients', 'projects'], 'ni catálogo ni tarifas');
+  assert.deepEqual(stolen.marked, ['account', 'policy', 'company', 'folders', 'clients'], 'lo de la pestaña sin control no se anota');
   assert.equal(stolen.persisted, 0);
   let writer = true;
   const atSave = harness({ canWrite: () => writer, persist: () => { writer = false; return false; } });
@@ -231,7 +231,11 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
 }) as typeof fetch;
 
 const saw = (path: string) => seen.includes(path);
-const critical = ['/api/auth/me', '/api/organization/features', '/api/organization/profile', '/api/sync/pull', '/api/equipment', '/api/tariffs'];
+const criticalPaths: Record<CriticalBootstrapStep, string[]> = {
+  account: ['/api/auth/me'], policy: ['/api/organization/features'], company: ['/api/organization/profile'], folders: ['/api/folders'], clients: ['/api/clients'],
+  projects: ['/api/sync/pull'], quotations: ['/api/quotations'], quotationLibrary: ['/api/quotation-templates', '/api/quotation-signatures'], catalog: ['/api/equipment'], tariffs: ['/api/tariffs'],
+};
+const critical = CRITICAL_BOOTSTRAP_STEPS.flatMap((step) => criticalPaths[step]);
 const criticalSeen = () => seen.filter((path) => critical.includes(path));
 const localProject = { ...structuredClone(BENCHMARK_PROJECT), id: 'solo-local', organizationId: undefined, syncServerUrl: undefined } as unknown as ProjectSimulation;
 const initial = store.getState();
@@ -285,9 +289,9 @@ try {
   assert.equal(shouldShowAccessGate(state.syncSettings, state.accessBootstrap, { qaFixture: false }), false);
   const saved = JSON.parse(localStorage.getItem('solarsim-pro-storage') ?? '{}');
   assert.equal(saved.state?.accessBootstrap?.status, 'done', 'el marcador completo llegó al disco');
-  // Los diferidos corren en segundo plano después del desbloqueo, sin repetir lo que sincroniza App al montarse.
+  // Los diferidos corren en segundo plano después del desbloqueo, sin repetir lo ya descargado.
   await sleep(30);
-  assert.ok(!saw('/api/clients') && !saw('/api/quotations'), 'clientes y cotizaciones quedan para el latido de App');
+  assert.deepEqual(criticalSeen(), critical, 'cada colección, una sola vez');
   assert.ok(store.getState().organizationAiKeys, 'diferido: estado de la clave de IA');
 
   // Cerrar sesión vuelve a la puerta sin perder el espacio de la organización; volver a entrar no repite la descarga.
@@ -305,14 +309,14 @@ try {
   const savedTimeouts = { ...SyncService.pullTimeouts };
   SyncService.pullTimeouts = { idleMs: 40, maxMs: 5_000 };
   try {
-    for (const [index, path] of critical.entries()) {
+    for (const [index, step] of CRITICAL_BOOTSTRAP_STEPS.entries()) for (const path of criticalPaths[step]) {
       reset();
       await signIn();
       store.setState((s) => ({ accessBootstrap: { ...s.accessBootstrap!, completedSteps: CRITICAL_BOOTSTRAP_STEPS.slice(0, index) } }));
       delays.set(path, 120);
       const outcome = await store.getState().runAccessBootstrap();
       assert.equal(outcome.status, 'failed', path);
-      assert.equal(outcome.status === 'failed' && outcome.step, CRITICAL_BOOTSTRAP_STEPS[index], path);
+      assert.equal(outcome.status === 'failed' && outcome.step, step, path);
       assert.match(outcome.status === 'failed' ? outcome.message : '', /sin recibir datos/, `${path}: corte por inactividad`);
     }
   } finally {
@@ -325,7 +329,7 @@ try {
   failures.set('/api/equipment', () => json({ success: false, error: 'El servidor no respondió.' }, 500));
   let outcome = await store.getState().runAccessBootstrap();
   assert.equal(outcome.status === 'failed' && outcome.step, 'catalog');
-  assert.deepEqual(store.getState().accessBootstrap?.completedSteps, ['account', 'policy', 'company', 'projects']);
+  assert.deepEqual(store.getState().accessBootstrap?.completedSteps, ['account', 'policy', 'company', 'folders', 'clients', 'projects', 'quotations', 'quotationLibrary']);
   assert.equal(store.getState().accessBootstrapRun?.failure?.step, 'catalog');
   assert.equal(store.getState().accessBootstrapRun?.steps.catalog.status, 'error');
   // El guardado se agrupa (400 ms): hasta que vence, el disco tiene un estado anterior entero. Al cerrar la ventana
@@ -423,7 +427,7 @@ try {
     assert.ok(!saw('/api/equipment') && !saw('/api/tariffs'), 'nada posterior');
     assert.equal(store.getState().accessBootstrapRun?.failure?.reason, 'lock_lost');
     assert.ok(!store.getState().projects.some((p) => p.organizationId === 'org-bootstrap'), 'lo que llegó no se aplica');
-    assert.deepEqual(store.getState().accessBootstrap?.completedSteps, ['account', 'policy', 'company']);
+    assert.deepEqual(store.getState().accessBootstrap?.completedSteps, ['account', 'policy', 'company', 'folders', 'clients']);
 
     // Durante el catálogo y con cambios pendientes: no se sube nada ni se piden tarifas.
     await dropLockFake();
@@ -431,7 +435,7 @@ try {
     await takeLock();
     await signIn('ana');
     store.setState((s) => ({
-      accessBootstrap: { ...s.accessBootstrap!, completedSteps: ['account', 'policy', 'company', 'projects'] },
+      accessBootstrap: { ...s.accessBootstrap!, completedSteps: ['account', 'policy', 'company', 'folders', 'clients', 'projects', 'quotations', 'quotationLibrary'] },
       equipmentCatalog: [...s.equipmentCatalog, { ...s.equipmentCatalog[0], id: 'eq-pendiente', organizationId: 'org-bootstrap' }],
       equipmentChanges: { 'eq-pendiente': { scope: scopeOf('org-bootstrap'), baseVersion: 0, revision: 'r1' } },
     }));
