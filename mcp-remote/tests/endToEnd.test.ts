@@ -9,6 +9,12 @@ import {
   startEphemeralPostgres,
   type EphemeralPostgres,
 } from "../../server/tests/helpers/ephemeralPostgres.js";
+import {
+  createAccount,
+  provisionAccount,
+  seedOrganization,
+} from "../../server/tests/helpers/accounts.js";
+import { asClient } from "../../server/tests/helpers/clientHeader.js";
 import { createMcpApp } from "../src/app.js";
 import type { McpRemoteConfig } from "../src/config.js";
 
@@ -87,29 +93,38 @@ before(
       maxBodyBytes: 256 * 1024,
     };
     mcp = createMcpApp({ config, fetch: apiFetch, identityTtlMs: 0 });
-    const reg = await apiCall("POST", "/api/auth/register", undefined, {
-      name: "e2e-admin",
+    // Public registration is closed: the primary organization and its ADMIN are seeded in the database.
+    const organization = await seedOrganization(database.pool, {
+      name: "e2e — Organización",
+      primary: true,
+    });
+    const seeded = await createAccount(database.pool, {
+      organizationId: organization.id,
       email: "e2e-admin@example.test",
+      name: "e2e-admin",
+      role: "ADMIN",
       password: "isolated-password",
     });
-    const admin = { ...reg.body.user, token: reg.body.token };
+    const signIn = await apiCall("POST", "/api/auth/login", undefined, {
+      email: seeded.email,
+      password: "isolated-password",
+    });
+    assert.equal(signIn.status, 200);
+    const admin = { ...signIn.body.user, token: signIn.body.token };
+    // The ADMIN creates each account; its owner replaces the temporary password on first sign-in.
+    const desktopApi = asClient(api, desktop["X-SolarSim-Client"]);
     for (const [role, name] of [
       ["EDITOR", "e2e-editor"],
       ["LECTOR", "e2e-reader"],
     ]) {
-      await apiCall("POST", "/api/users", admin.token, {
-        name,
-        email: `${name}@example.test`,
-        password: "isolated-password",
-        role,
-      });
-      const login = await apiCall("POST", "/api/auth/login", undefined, {
-        email: `${name}@example.test`,
-        password: "isolated-password",
-      });
-      if (role === "EDITOR")
-        editor = { ...login.body.user, token: login.body.token };
-      else reader = { ...login.body.user, token: login.body.token };
+      const session = await provisionAccount(
+        desktopApi,
+        admin.token,
+        { name, email: `${name}@example.test`, role },
+        "isolated-password",
+      );
+      if (role === "EDITOR") editor = session;
+      else reader = session;
     }
     const pushed = await apiCall("POST", "/api/sync/push", editor.token, {
       projects: [

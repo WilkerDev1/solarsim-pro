@@ -76,7 +76,7 @@ La misma puerta en escritorio y web (`src/features/session/components/AccessGate
 - **MCP local (Electron).** Al desmontarse App (cerrar sesión vuelve a la puerta), el renderer avisa a main (`mcp:renderer-not-ready`) y las llamadas responden `renderer_not_ready` al instante en vez de agotar el tiempo de espera.
 - En PC es una tarjeta centrada; en el móvil ocupa `100dvh` con las zonas seguras. Respeta el modo claro u oscuro. Las aclaraciones van en ⓘ; solo los errores reales usan color de error.
 - **Cerrar sesión** vuelve a la puerta sin borrar el espacio de la organización (se archiva como antes); volver a entrar con la misma cuenta no repite la descarga.
-- La API aún acepta `/api/auth/register` hasta su fase; el cliente ya no lo llama.
+- La API tiene cerrado `/api/auth/register` (403 `registration_disabled`); el cliente no lo llama.
 
 ## Almacenamiento en el navegador (`src/platform/webStorageGuard.ts`)
 

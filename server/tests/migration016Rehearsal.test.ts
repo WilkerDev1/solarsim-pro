@@ -11,6 +11,7 @@ import { resolveMembership } from "../src/membership.js";
 import { createApp } from "../src/app.js";
 import { asClient } from "./helpers/clientHeader.js";
 import { createAccount, login } from "./helpers/accounts.js";
+import { makePrimary } from "./helpers/primaryOrganization.js";
 
 let database: EphemeralPostgres;
 let pool: pg.Pool;
@@ -163,11 +164,21 @@ test("an inactive membership in the primary organization folds into users.is_act
   assert.equal(await activeOf("usr-secondary-revoked"), true);
   assert.equal(await activeOf("usr-plain"), true);
   assert.equal(await activeOf("usr-suspended"), false);
-  // Nobody without access to the primary organization gained it; the others keep theirs.
-  assert.equal(await resolveMembership(pool, "usr-removed", "org-main"), null);
-  assert.ok(await resolveMembership(pool, "usr-member", "org-main"));
-  assert.ok(await resolveMembership(pool, "usr-plain", "org-main"));
-  assert.ok(await resolveMembership(pool, "usr-secondary-revoked", "org-main"));
+  // Nobody without access to the primary organization gained it; the others keep theirs (once org-main is marked).
+  await makePrimary(pool, "org-main");
+  try {
+    assert.equal(
+      await resolveMembership(pool, "usr-removed", "org-main"),
+      null,
+    );
+    assert.ok(await resolveMembership(pool, "usr-member", "org-main"));
+    assert.ok(await resolveMembership(pool, "usr-plain", "org-main"));
+    assert.ok(
+      await resolveMembership(pool, "usr-secondary-revoked", "org-main"),
+    );
+  } finally {
+    await pool.query("UPDATE organizations SET is_primary=FALSE");
+  }
 });
 
 test("new columns have safe defaults and the migration chooses no primary organization", async () => {
@@ -234,8 +245,9 @@ test("at most one organization can be primary", async () => {
   await pool.query("UPDATE organizations SET is_primary=FALSE");
 });
 
-/** The real API over the migrated database, signed in as an ADMIN of `org-main`. */
+/** The real API over the migrated database, signed in as an ADMIN of `org-main` (marked primary). */
 async function apiAsMainAdmin() {
+  await makePrimary(pool, "org-main");
   const app = asClient(
     createApp({
       pool,
@@ -266,13 +278,20 @@ async function apiAsMainAdmin() {
   return call;
 }
 
-test("member PATCH and DELETE work on a database at 016 and leave the new columns alone", async () => {
+test("member PATCH and DELETE on a database at 016 use users.version as CAS", async () => {
   const call = await apiAsMainAdmin();
+  // An account written by the 2.17.1 API: version 1 (the column default).
   await legacyInsertUser("usr-after", "org-main", "after@example.test");
+  const chosenPassword = await call("PATCH", "/api/users/usr-after", {
+    baseVersion: 1,
+    password: "replacement-password",
+  });
+  assert.equal(chosenPassword.status, 400);
+  assert.equal(chosenPassword.body.code, "client_update_required");
   const patched = await call("PATCH", "/api/users/usr-after", {
+    baseVersion: 1,
     name: "Renombrado",
     role: "ADMIN",
-    password: "replacement-password",
   });
   assert.equal(patched.status, 200);
   assert.deepEqual(
@@ -286,27 +305,36 @@ test("member PATCH and DELETE work on a database at 016 and leave the new column
       name: "Renombrado",
       role: "ADMIN",
       is_active: true,
-      version: 1,
+      version: 2,
       must_change_password: false,
       last_login_at: null,
     },
   );
-  assert.equal((await call("DELETE", "/api/users/usr-after")).status, 200);
+  assert.equal(
+    (await call("DELETE", "/api/users/usr-after?baseVersion=2")).status,
+    200,
+  );
   assert.equal(await activeOf("usr-after"), false);
 });
 
 test("suspending or removing a member in their primary organization always sets users.is_active", async () => {
   const call = await apiAsMainAdmin();
-  // Primary organization org-main plus an active secondary membership: the API cannot edit their identity.
+  // Primary organization org-main plus an active secondary membership, which no longer grants anything: the
+  // account belongs to org-main alone and its identity is editable there.
   await legacyInsertUser("usr-multi", "org-main", "multi@example.test");
   await membership("org-side", "usr-multi", true);
   const listed = (await call("GET", "/api/users")).body.users.find(
     (u: any) => u.id === "usr-multi",
   );
-  assert.equal(listed.canEditIdentity, false);
+  assert.equal(listed.canEditIdentity, true);
 
   assert.equal(
-    (await call("PATCH", "/api/users/usr-multi", { isActive: false })).status,
+    (
+      await call("PATCH", "/api/users/usr-multi", {
+        baseVersion: 1,
+        isActive: false,
+      })
+    ).status,
     200,
   );
   // Never the state that 016 folds: inactive primary membership with users.is_active TRUE.
@@ -314,13 +342,21 @@ test("suspending or removing a member in their primary organization always sets 
   assert.equal(await resolveMembership(pool, "usr-multi", "org-side"), null);
 
   assert.equal(
-    (await call("PATCH", "/api/users/usr-multi", { isActive: true })).status,
+    (
+      await call("PATCH", "/api/users/usr-multi", {
+        baseVersion: 2,
+        isActive: true,
+      })
+    ).status,
     200,
   );
   assert.equal(await activeOf("usr-multi"), true);
   assert.ok(await resolveMembership(pool, "usr-multi", "org-main"));
 
-  assert.equal((await call("DELETE", "/api/users/usr-multi")).status, 200);
+  assert.equal(
+    (await call("DELETE", "/api/users/usr-multi?baseVersion=3")).status,
+    200,
+  );
   assert.equal(await activeOf("usr-multi"), false);
   assert.equal(await resolveMembership(pool, "usr-multi", "org-main"), null);
   // Nothing left for the 016 fold to find.
