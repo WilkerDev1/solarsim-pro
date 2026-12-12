@@ -104,13 +104,47 @@ const closedSignOutPrompt = { open: false, syncing: false, error: null };
   };
   /** Marcador del espacio al que se pasa: el mismo espacio lo conserva; otro empieza pendiente (la puerta lo descarga). */
   const markerFor = (syncSettings: SyncSettings) => (syncSettings.currentUser ? bootstrapForSignIn(get().accessBootstrap, scopeOfSession(syncSettings)) : get().accessBootstrap);
+  /**
+   * Sube al cambiar la contraseña. No es la época: la sesión es la misma (nada se remonta y lo que estaba en vuelo se
+   * confirma igual), pero lo que el servidor dijo de la credencial anterior —quién es, si debe cambiarla, si vale— ya no
+   * cuenta. El token no sirve para saberlo: una renovación normal también lo cambia.
+   */
+  let credentialsGeneration = 0;
   const captureSession = () => {
     const captured = get().syncSettings;
     const epoch = sessionEpoch;
-    return { ...captured, isCurrent: () => {
+    const credentials = credentialsGeneration;
+    const isCurrent = () => {
       const current = get().syncSettings;
       return epoch === sessionEpoch && current.serverUrl === captured.serverUrl && current.currentUser?.id === captured.currentUser?.id && current.currentUser?.organizationId === captured.currentUser?.organizationId && !!current.authToken;
-    } };
+    };
+    /** `sameCredentials`: para respuestas que escriben la identidad o el token. */
+    return { ...captured, isCurrent, sameCredentials: () => credentials === credentialsGeneration && isCurrent() };
+  };
+  /**
+   * Cambio de contraseña esperando respuesta. El servidor ya pudo invalidar el token anterior: un rechazo que llega antes
+   * que el token nuevo se apunta y solo cierra la sesión si el cambio no se confirma.
+   */
+  let passwordChangeInFlight: { epoch: number; rejected?: { code?: string } } | null = null;
+  /** El servidor rechazó la credencial actual: bloqueo si la cuenta ya no tiene acceso; si no, reautenticación. */
+  const rejectSession = (code: string | undefined) => {
+    if (passwordChangeInFlight?.epoch === sessionEpoch && !isAccountRetired(code)) { passwordChangeInFlight.rejected = { code }; return; }
+    if (autoSyncDebounceTimer) {
+      clearTimeout(autoSyncDebounceTimer);
+      autoSyncDebounceTimer = null;
+    }
+    if (isAccountRetired(code)) { blockAccess(code!); return; }
+    const epoch = authenticationAttempt === sessionEpoch ? sessionEpoch : bumpSessionEpoch();
+    set((state) => ({
+      syncSettings: { ...state.syncSettings, authToken: null },
+      sessionGeneration: epoch,
+      isSyncing: false,
+      activeConflict: null,
+      featurePolicyRequest: null,
+      reauthPrompt: { ...state.reauthPrompt, code },
+      syncFeedbackMessage: 'Tu sesión expiró por seguridad. Inicia sesión nuevamente; tu trabajo local se conserva.',
+    }));
+    get().ensureReauthPrompt();
   };
   registerTokenRenewedListener((newToken, origin) => {
     const session = get().syncSettings;
@@ -118,27 +152,7 @@ const closedSignOutPrompt = { open: false, syncing: false, error: null };
   });
   registerSessionInvalidatedListener((origin) => {
     const session = get().syncSettings;
-    if (origin && origin.serverUrl === session.serverUrl.trim().replace(/\/+$/, '') && origin.token === session.authToken) {
-      if (autoSyncDebounceTimer) {
-        clearTimeout(autoSyncDebounceTimer);
-        autoSyncDebounceTimer = null;
-      }
-      if (isAccountRetired(origin.code)) { blockAccess(origin.code!); return; }
-      const epoch = authenticationAttempt === sessionEpoch ? sessionEpoch : bumpSessionEpoch();
-      set((state) => ({
-        syncSettings: {
-          ...state.syncSettings,
-          authToken: null,
-        },
-        sessionGeneration: epoch,
-        isSyncing: false,
-        activeConflict: null,
-        featurePolicyRequest: null,
-        reauthPrompt: { ...state.reauthPrompt, code: origin.code },
-        syncFeedbackMessage: 'Tu sesión expiró por seguridad. Inicia sesión nuevamente; tu trabajo local se conserva.',
-      }));
-      get().ensureReauthPrompt();
-    }
+    if (origin && origin.serverUrl === session.serverUrl.trim().replace(/\/+$/, '') && origin.token === session.authToken) rejectSession(origin.code);
   });
   // Un ADMIN restableció la contraseña con la app abierta: la puerta pide la propia. No es otra sesión (la época no cambia),
   // así que los borradores abiertos siguen montados y lo pendiente espera.
@@ -185,7 +199,7 @@ const closedSignOutPrompt = { open: false, syncing: false, error: null };
     const session = captureSession();
     if (!session.authToken) return { success: false, error: 'Inicia sesión primero.' };
     const result = await CompanyService.switch(session.serverUrl, session.authToken, organizationId);
-    if (!session.isCurrent()) return { success: false, error: 'La sesión cambió.' };
+    if (!session.sameCredentials()) return { success: false, error: 'La sesión cambió.' };
     if (!result.success || !result.token || !result.user) return { success: false, error: result.error || 'Respuesta de sesión inválida.' };
     const epoch = bumpSessionEpoch();
     if (autoSyncDebounceTimer) { clearTimeout(autoSyncDebounceTimer); autoSyncDebounceTimer = null; }
@@ -287,8 +301,12 @@ const closedSignOutPrompt = { open: false, syncing: false, error: null };
     if (!authToken || !currentUser) return { success: false, error: 'Inicia sesión para cambiar la contraseña.' };
     const current = currentPassword || knownTemporaryPassword();
     if (!current) return { success: false, code: ACCOUNT_ERROR_CODES.currentPasswordRequired, error: passwordChangeError({ code: ACCOUNT_ERROR_CODES.currentPasswordRequired }).message };
+    const inFlight: NonNullable<typeof passwordChangeInFlight> = passwordChangeInFlight = { epoch: sessionEpoch };
     const result = await SyncService.changePassword(serverUrl, authToken, current, newPassword);
+    if (result.token) await clearInvalidToken(serverUrl, result.token);
+    if (passwordChangeInFlight === inFlight) passwordChangeInFlight = null;
     if (!result.success || !result.token || !result.user) {
+      if (inFlight.rejected && inFlight.epoch === sessionEpoch && get().syncSettings.authToken) rejectSession(inFlight.rejected.code);
       if (result.code === ACCOUNT_ERROR_CODES.wrongCurrentPassword) forgetTemporaryPassword();
       return { success: false, error: result.error, code: result.code, retryAfterSeconds: result.retryAfterSeconds };
     }
@@ -296,7 +314,7 @@ const closedSignOutPrompt = { open: false, syncing: false, error: null };
     // visto morir el anterior mientras tanto.
     const now = get().syncSettings;
     if (now.serverUrl !== serverUrl || now.currentUser?.id !== currentUser.id || now.currentUser.organizationId !== currentUser.organizationId || result.user.id !== currentUser.id) return { success: false, error: 'La contraseña cambió, pero la sesión de este equipo ya es otra. Inicia sesión con la nueva.' };
-    await clearInvalidToken(serverUrl, result.token);
+    credentialsGeneration++;
     forgetTemporaryPassword();
     set((state) => ({ syncSettings: { ...state.syncSettings, authToken: result.token!, currentUser: { ...state.syncSettings.currentUser!, ...result.user!, mustChangePassword: false } }, reauthPrompt: closedReauthPrompt }));
     if (get().accessBootstrap?.status === 'done') loadAfterSignIn();
@@ -326,7 +344,7 @@ const closedSignOutPrompt = { open: false, syncing: false, error: null };
     const session = captureSession();
     if (!session.authToken || !session.currentUser || passwordChangePending(session)) return;
     const profile = await AccountService.profile(session.serverUrl, session.authToken);
-    if (profile && session.isCurrent()) get().applyAccountProfile(profile);
+    if (profile && session.sameCredentials()) get().applyAccountProfile(profile);
   },
 
   signOutPrompt: closedSignOutPrompt,
@@ -791,7 +809,7 @@ const closedSignOutPrompt = { open: false, syncing: false, error: null };
     }
 
     const result = await SyncService.getSessionIdentity(serverUrl, authToken, options);
-    if (!session.isCurrent()) return { valid: false, error: 'La sesión cambió durante la verificación.' };
+    if (!session.sameCredentials()) return { valid: false, error: 'La sesión cambió durante la verificación.' };
     if (result.success && result.user) {
       const freshUser = result.user;
       set((state) => {
@@ -805,23 +823,7 @@ const closedSignOutPrompt = { open: false, syncing: false, error: null };
     }
     if (result.failure !== 'rejected') return { valid: false, error: result.error };
 
-    if (session.isCurrent()) {
-      if (isAccountRetired(result.code)) {
-        blockAccess(result.code!);
-        return { valid: false, error: result.error };
-      }
-      const epoch = bumpSessionEpoch();
-      set((state) => ({
-        syncSettings: { ...state.syncSettings, authToken: null },
-        sessionGeneration: epoch,
-        isSyncing: false,
-        activeConflict: null,
-        featurePolicyRequest: null,
-        reauthPrompt: { ...state.reauthPrompt, code: result.code },
-        syncFeedbackMessage: 'Tu sesión expiró por seguridad. Inicia sesión nuevamente; tu trabajo local se conserva.',
-      }));
-      get().ensureReauthPrompt();
-    }
+    rejectSession(result.code);
     return { valid: false, error: result.error || 'La sesión ha expirado en el servidor' };
   },
 };
