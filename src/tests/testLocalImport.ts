@@ -124,6 +124,7 @@ try {
   const catalog = store.getState().equipmentCatalog;
   assert.ok(catalog.some((e) => e.id === 'eq-propio') && !catalog.some((e) => ['eq-sin-uso', 'eq-comun-local'].includes(e.id)), 'solo se copia el equipo en uso que falta');
   assert.equal(documentCompany(store.getState().companies, imported)?.organizationId, org, '«Mi empresa» pasa a emitir como Electsun');
+  assert.equal(imported.companyProfileId, store.getState().companies.find((c) => c.organizationId === org)!.id, 'y lo dice su propio enlace, no un repuesto');
   assert.equal(store.getState().snapshotsByProject['l-1'][0].data.folderId, undefined, 'el historial viaja y no nombra carpetas que no se copiaron');
   const copied = store.getState().quotations.find((q) => q.id === 'q-1')!;
   assert.deepEqual([copied.status, copied.number, copied.sourceProjectId, copied.folderId, copied.items[0].catalogItemId], ['draft', null, 'l-1', 'f-usada', 'eq-propio']);
@@ -256,6 +257,16 @@ try {
   assert.equal(currentLocalImportOffer(store.getState()).projects, 0, 'ya están en Electsun: nada que importar');
   registerPersistFlush(flushSimulationStorePersistence);
 
+  // La sesión cambia mientras se prepara: no se copia nada al espacio de otra cuenta ni se gasta la oferta.
+  install(before);
+  await gateDone('u-ana');
+  const late = store.getState().importLocalProposals();
+  store.getState().logoutUser();
+  await gateDone('u-beto');
+  const lateResult = await late;
+  assert.ok(!lateResult.ok && /sesión/.test(lateResult.error), JSON.stringify(lateResult));
+  assert.deepEqual([store.getState().projects.length, offered()], [0, true]);
+
   // ── 7. Cientos: se copian deprisa y suben por lotes que la API admite, originales antes que variantes.
   const many = Array.from({ length: 500 }, (_, i) => local(`m-${String(499 - i).padStart(3, '0')}`, i < 499 ? { proposalLink: { parentId: i % 7 ? null : 'm-000' } } : {}));
   install({ projects: many });
@@ -291,6 +302,10 @@ try {
   assert.deepEqual([gone.added.length, gone.group.catalogItemId, gone.group.unitPriceUSD], [0, undefined, 77], 'quitado del catálogo: no vuelve');
   assert.equal(run(item('x', 'Panel A 611', { datasheetAssetId: 'ficha-ajena', imageAssetIds: ['img'] }), []).added[0].datasheetAssetId, undefined, 'una ficha de otra organización no viaja');
   assert.ok(resolveGroupCatalogItem({ catalogItemId: battery.id }, 'battery', [battery]));
+
+  // Una carpeta borrada en Electsun tampoco vuelve: la propuesta entra sin carpeta.
+  const folderless = importLocalWorkspace({ ...emptyWorkspace(), folderDeletionQueue: [{ id: 'f', baseVersion: 1 }] as never }, { projects: [local('p', { folderId: 'f' })], folders: [{ id: 'f', name: 'Vieja', createdAt: stamp }] }, context).workspace;
+  assert.deepEqual([folderless.folders, folderless.folderChanges, folderless.projects[0].folderId], [[], {}, undefined]);
 
   // Nada que ofrecer: instalación nueva o sin propuestas.
   install({});

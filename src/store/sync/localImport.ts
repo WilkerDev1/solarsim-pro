@@ -175,11 +175,10 @@ export function importLocalWorkspace(orgWorkspace: Partial<OrganizationWorkspace
     const named = org.equipmentCatalog.filter((other) => other.type === item.type && sameText(other.displayName, item.displayName));
     const target = same ?? named.find((other) => sameSize(other, item));
     if (target) { equipmentTo.set(id, target); return target; }
-    // Quitado del catálogo de Electsun: no vuelve. La propuesta conserva el modelo y los precios que tenía escritos.
-    if (goneEquipment.has(id) && !holder) { equipmentTo.set(id, null); return null; }
     if (!create) return null;
     const copyId = holder ? `eq-${derivedUuid(`local|${id}|${item.type}|${normalizeModelName(item.displayName)}`)}` : id;
     const there = orgEquipment.get(copyId);
+    // Quitado del catálogo de Electsun: no vuelve. La propuesta conserva el modelo y los precios que tenía escritos.
     if (there || goneEquipment.has(copyId)) { equipmentTo.set(id, there ?? null); return there ?? null; }
     // Las fichas e imágenes del servidor se nombran por su contenido en OTRA organización: la API las rechazaría.
     const copy: SolarEquipmentItem = {
