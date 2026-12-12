@@ -382,6 +382,7 @@ const render = (node: React.ReactElement) => renderToStaticMarkup(node);
   const nearTop = computeTipPosition(at(600, 20), tip, vp);
   assert.equal(nearTop.placement, 'bottom', 'sin sitio arriba: se voltea');
   assert.equal(nearTop.top, 46, 'debajo del icono con 6 px de separación');
+  assert.deepEqual(computeTipPosition(at(600, 400), tip, vp, 'below-start'), { left: at(600, 400).left, top: at(600, 400).bottom + 6, placement: 'bottom' }, 'debajo y hacia la derecha del icono: no tapa el título');
   assert.equal(computeTipPosition(at(10, 10), tip, { width: 200, height: 800 }).left, 8, 'ventana más estrecha que el tooltip');
 }
 

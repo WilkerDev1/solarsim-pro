@@ -171,7 +171,7 @@ export const PrimaryIconDock: React.FC<PrimaryIconDockProps> = ({
               )}
           </button>
 
-          {/* 2. Centro de Empresas & Perfiles (Logos, Membretes y Firmas) */}
+          {/* 2. Empresa y marca, y cuentas */}
           <button
             onClick={() => {
               beforeNavigate?.();
@@ -187,7 +187,7 @@ export const PrimaryIconDock: React.FC<PrimaryIconDockProps> = ({
                 ? "bg-emerald-900/60 text-emerald-300"
                 : "text-slate-400 hover:text-white hover:bg-[#283243]"
             }`}
-            title="Centro de Empresas & Perfiles (Logos, Membretes y Firmas)"
+            title="Empresa y cuentas"
           >
             <Building2 className="w-5 h-5" />
             {!assistantActive &&

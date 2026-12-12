@@ -105,6 +105,8 @@ export interface MockBackend {
   setGeminiScript(script: GeminiScript | undefined): void;
   /** Claves de IA de la organización en el servidor sintético (`null` = sin configurar). */
   organizationAiKeys: Record<AiProvider, { key: string | null; version: number }>;
+  /** Perfil de la empresa en el servidor sintético; cambiarlo desde la prueba simula que otro ADMIN guardó. */
+  organizationProfile: { version: number; profile: Record<string, string> };
   /** Mensaje de diagnóstico si hubo red inesperada. */
   networkReport(): string;
 }
@@ -121,6 +123,8 @@ export interface MockBackendOptions {
   extraProjects?: ProjectSimulation[];
   /** Claves de IA (sintéticas) que la organización ya tiene; por defecto ninguna, y cada dispositivo usa la suya. */
   organizationAiKeys?: Partial<Record<AiProvider, string>>;
+  /** Perfil de la empresa que envía el servidor (lo que falte lo pone la marca de fábrica). */
+  organizationProfile?: { version: number; profile: Record<string, string> };
 }
 
 const json = (route: Route, status: number, body: unknown, headers: Record<string, string> = {}) =>
@@ -162,6 +166,7 @@ export async function installMockBackend(page: Page, options: MockBackendOptions
     equipment: new Map((options.equipment ?? []).map((item) => [item.id, item])),
     equipmentBatches: [], priceBatches: [], shares: [],
     organizationAiKeys: { gemini: storedKey('gemini'), anthropic: storedKey('anthropic') },
+    organizationProfile: options.organizationProfile ?? { version: 1, profile: { name: ORG_NAME, rncOrId: '', phone: '000-000-0000', email: 'contacto@e2e-solarsim.invalid' } },
     setGeminiScript(script) { geminiScript = script; },
     networkReport() {
       return [...state.production.map((u) => `PRODUCCIÓN: ${u}`), ...state.unexpected.map((u) => `INESPERADA: ${u}`)].join('\n');
@@ -226,8 +231,16 @@ export async function installMockBackend(page: Page, options: MockBackendOptions
       if (!state.organizationAiKeys.anthropic.key) return json(route, 409, anthropicErrorBody('organization_key_error', 'Sin clave', 'ORGANIZATION_KEY_MISSING'));
       return handleAnthropic(route, request, url.pathname.slice(ANTHROPIC_PROXY_BASE.length));
     }
-    if (path === '/api/organization/profile' && method === 'GET')
-      return json(route, 200, { success: true, organizationId: ORG_ID, version: 1, profile: { name: ORG_NAME, rncOrId: '', phone: '000-000-0000', email: 'contacto@e2e-solarsim.invalid' } });
+    if (path === '/api/organization/profile') {
+      const stored = state.organizationProfile;
+      if (method === 'PATCH') {
+        if (account.role !== 'ADMIN') return json(route, 403, { error: 'Solo ADMIN puede editar la empresa' });
+        if (body?.baseVersion !== stored.version) return json(route, 409, { error: 'Otra persona modificó la empresa. Recarga y revisa antes de guardar.' });
+        Object.assign(stored.profile, body.profile);
+        stored.version++;
+      }
+      return json(route, 200, { success: true, organizationId: ORG_ID, version: stored.version, profile: stored.profile });
+    }
     if (path === '/api/folders' && method === 'GET') return json(route, 200, { success: true, folders: [], deletedIds: [] });
     if (path === '/api/clients' && method === 'GET') return json(route, 200, { success: true, clients: [...clients.values()], deletedIds: [] });
     if (path === '/api/clients' && method === 'POST') {

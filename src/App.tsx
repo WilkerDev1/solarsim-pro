@@ -9,14 +9,14 @@ import { TrashView } from './components/dashboard/TrashView';
 const loadSimulatorView = () => import('./components/simulator/SimulatorView');
 const loadPDFProposalView = () => import('./components/pdf/PDFProposalView');
 const loadProjectHubView = () => import('./components/hub/ProjectHubView');
-const loadCompanyProfileHubView = () => import('./components/companies/CompanyProfileHubView');
+const loadCompanyCenterView = () => import('./components/companies/CompanyCenterView');
 const loadClientsHubView = () => import('./components/clients/ClientsHubView');
 const loadQuotationsHubView = () => import('./components/quotations/QuotationsHubView');
 const loadQuotationEditorView = () => import('./components/quotations/editor/QuotationEditorView');
 const SimulatorView = lazy(() => loadSimulatorView().then((module) => ({ default: module.SimulatorView })));
 const PDFProposalView = lazy(() => loadPDFProposalView().then((module) => ({ default: module.PDFProposalView })));
 const ProjectHubView = lazy(() => loadProjectHubView().then((module) => ({ default: module.ProjectHubView })));
-const CompanyProfileHubView = lazy(() => loadCompanyProfileHubView().then((module) => ({ default: module.CompanyProfileHubView })));
+const CompanyCenterView = lazy(() => loadCompanyCenterView().then((module) => ({ default: module.CompanyCenterView })));
 const ClientsHubView = lazy(() => loadClientsHubView().then((module) => ({ default: module.ClientsHubView })));
 const QuotationsHubView = lazy(() => loadQuotationsHubView().then((module) => ({ default: module.QuotationsHubView })));
 const QuotationEditorView = lazy(() => loadQuotationEditorView().then((module) => ({ default: module.QuotationEditorView })));
@@ -44,6 +44,8 @@ import { isElectron } from './platform/runtime';
 import { draftOwnerKey } from './utils/draftOwnerKey';
 import { ReturnToQuotationPill } from './components/quotations/linked/ReturnToQuotationPill';
 import { useShellMode } from './features/shell/useShellMode';
+import { useGuardedView } from './features/shell/viewLeaveGuard';
+import { restoreShownView } from './features/shell/restoreShownView';
 import { useBrowserThemeColor } from './features/shell/useBrowserThemeColor';
 import { effectiveMobileSurface, shellChrome } from './features/shell/shellMode';
 import { useVisualViewportInset } from './features/shell/useVisualViewportInset';
@@ -59,6 +61,8 @@ export const App: React.FC = () => {
   const { sessionGeneration, workspaceScope, activeView, setActiveView, sidebarTheme, syncSettings, syncProjectsWithServer, isTrashActive, isSettingsModalOpen, activeConflict, loadOrganizationFeaturePolicy, loadOrganizationAiKey } = useSimulationStore(useShallow((s) => ({ sessionGeneration: s.sessionGeneration, workspaceScope: s.workspaceScope, activeView: s.activeView, setActiveView: s.setActiveView, sidebarTheme: s.sidebarTheme, syncSettings: s.syncSettings, syncProjectsWithServer: s.syncProjectsWithServer, isTrashActive: s.isTrashActive, isSettingsModalOpen: s.isSettingsModalOpen, activeConflict: s.activeConflict, loadOrganizationFeaturePolicy: s.loadOrganizationFeaturePolicy, loadOrganizationAiKey: s.loadOrganizationAiKey })));
   const settingsOwner = draftOwnerKey(workspaceScope, syncSettings, true);
   const isDark = sidebarTheme === 'dark';
+  // Con cambios sin guardar, la vista abierta se queda hasta que el usuario responda (`viewLeaveGuard.ts`).
+  const view = useGuardedView(activeView, restoreShownView);
   useAutoUpdateCheck();
 
   // Shell: en web con menos de 1024 px el asistente es la pantalla principal y la navegación va en la barra superior y el
@@ -132,7 +136,7 @@ export const App: React.FC = () => {
   // Precarga las vistas diferidas tras el arranque para que navegar no muestre pantallas de carga.
   useEffect(() => {
     // En serie: el chunk del PDF es grande y no debe competir con el arranque.
-    const preload = async () => { for (const load of [loadProjectHubView, loadSimulatorView, loadClientsHubView, loadCompanyProfileHubView, loadPDFProposalView]) await load().catch(() => undefined); };
+    const preload = async () => { for (const load of [loadProjectHubView, loadSimulatorView, loadClientsHubView, loadCompanyCenterView, loadPDFProposalView]) await load().catch(() => undefined); };
     const handle = setTimeout(() => void preload(), 3000);
     return () => clearTimeout(handle);
   }, []);
@@ -178,11 +182,11 @@ export const App: React.FC = () => {
 
       {/* 🖼️ 2. Contenedor Principal con Header Adaptativo y Vistas */}
       <div className={`flex-1 flex-col overflow-hidden min-w-0 ${mobile ? 'min-h-0 w-full mobile-view-surface' : 'h-full'} ${viewCovered ? 'hidden' : 'flex'}`} aria-hidden={isSettingsModalOpen || viewCovered || undefined} {...(isSettingsModalOpen ? { inert: '' } : {})}>
-        {(activeView === 'project-hub' || activeView === 'simulator' || activeView === 'pdf-preview') && <Header />}
+        {(view === 'project-hub' || view === 'simulator' || view === 'pdf-preview') && <Header />}
 
         <main className="flex-1 flex overflow-hidden min-h-0 w-full">
           <ErrorBoundary onReset={() => setActiveView('dashboard')}>
-            {activeView === 'dashboard' && (
+            {view === 'dashboard' && (
               <div className={`flex-1 flex h-full overflow-hidden w-full${mobile ? ' flex-col' : ''}`}>
                 {/* 🌳 Pestaña Clara / Intermedia (Solar Core Tree Explorer); en móvil, plegable sobre la lista */}
                 {mobile ? !isTrashActive && <MobileTreePanel><SolarCoreTreeSidebar /></MobileTreePanel> : <SolarCoreTreeSidebar />}
@@ -191,14 +195,14 @@ export const App: React.FC = () => {
               </div>
             )}
             <Suspense fallback={<div role="status" className="flex flex-1 items-center justify-center text-sm text-slate-500 dark:text-zinc-400">Cargando…</div>}>
-              {activeView === 'project-hub' && <ProjectHubView />}
-              {activeView === 'companies-hub' && <CompanyProfileHubView />}
-              {activeView === 'clients-hub' && <ClientsHubView />}
-              {activeView === 'quotations-hub' && <QuotationsHubView />}
-              {activeView === 'quotation-editor' && <QuotationEditorView />}
-              {activeView === 'quotation-library' && <QuotationLibraryView />}
-              {activeView === 'simulator' && <SimulatorView />}
-              {activeView === 'pdf-preview' && <PDFProposalView />}
+              {view === 'project-hub' && <ProjectHubView />}
+              {view === 'companies-hub' && <CompanyCenterView />}
+              {view === 'clients-hub' && <ClientsHubView />}
+              {view === 'quotations-hub' && <QuotationsHubView />}
+              {view === 'quotation-editor' && <QuotationEditorView />}
+              {view === 'quotation-library' && <QuotationLibraryView />}
+              {view === 'simulator' && <SimulatorView />}
+              {view === 'pdf-preview' && <PDFProposalView />}
             </Suspense>
           </ErrorBoundary>
         </main>

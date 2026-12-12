@@ -9,7 +9,8 @@ import { PDF_COVER_HERO_BASE64 } from '../../../assets/pdfGraphicAssets';
 import { DEFAULT_DOCUMENT_CUSTOMIZATION } from '../../../constants/defaultDocumentCustomization';
 import { CompanyLogoImage } from '../CompanyLogoImage';
 import { EditableText } from '../editor/EditableText';
-import { EnsureDocumentEditor } from '../editor/DocumentEditorContext';
+import { coverAddressLines, useDocumentFont } from '../footerAddress';
+import { EnsureDocumentEditor, useDocumentEditor } from '../editor/DocumentEditorContext';
 
 interface PDFCoverPageProps {
   project: ProjectSimulation;
@@ -17,6 +18,21 @@ interface PDFCoverPageProps {
   activeTheme: PDFColorTheme;
   currentDateStr: string;
 }
+
+/** Primer tramo de la dirección, en una línea o, si no cabe junto al contacto, en dos (`footerAddress.ts`). */
+const CoverAddress: React.FC = () => {
+  const { resolve } = useDocumentEditor();
+  const text = (key: string) => resolve(key).text;
+  useDocumentFont();
+  const lines = coverAddressLines(text('company.footer'), [text('company.phone'), text('company.website'), `@${text('company.instagram')}`]);
+  const fits = lines.length === 1;
+  // Dos líneas van 4 px más arriba: html2canvas baja el texto y la segunda tocaría la banda de color.
+  return (
+    <EditableText k="company.footer" className={`font-bold text-slate-800 text-[11px] whitespace-nowrap ${fits ? 'leading-none' : 'block relative -top-1 leading-[1.15]'}`}>
+      {() => (fits ? lines[0] : lines.map((line, index) => <span key={index} data-footer-line className="block">{line}</span>))}
+    </EditableText>
+  );
+};
 
 export const PDFCoverPage: React.FC<PDFCoverPageProps> = ({
   project,
@@ -286,9 +302,7 @@ export const PDFCoverPage: React.FC<PDFCoverPageProps> = ({
             >
               <MapPin className="w-3 h-3" />
             </div>
-            <EditableText k="company.footer" className="font-bold text-slate-800 text-[11px] whitespace-nowrap leading-none">
-              {(address) => address.split('|')[0] || address}
-            </EditableText>
+            <CoverAddress />
           </div>
         </div>
 

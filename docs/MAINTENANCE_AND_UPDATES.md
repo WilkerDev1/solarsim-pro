@@ -73,6 +73,12 @@ AppImage no se actualiza automáticamente: se sustituye a mano desde la release 
 
 Canales: las versiones estables no reciben betas; el canal beta admite beta/rc/final y excluye alpha.
 
+## Cambios sin guardar al instalar
+
+Instalar cierra la app sin vuelta atrás: en Windows el instalador ya lanzado espera un momento y termina el proceso, y en Linux el reinicio ya está registrado. Por eso la pregunta va antes, en la interfaz: todo botón que instala pasa por `leaveToInstall` (`src/features/shell/viewLeaveGuard.ts`), que pregunta con la guarda de la página abierta y solo entonces llama a `quitAndInstall` o `installLinuxPackage`. Si la instalación falla o se cancela, la app sigue abierta y el borrador, protegido.
+
+La guarda no se suelta al aceptar. En Linux `installLinuxPackage` dura lo que la descarga, la verificación y la contraseña de Polkit, que no tiene límite de tiempo, con la app en uso: cambiar de vista, cerrar la sesión o cerrar la ventana siguen preguntando, tanto por el borrador que había como por uno creado después de aceptar. Solo el cierre final para instalar no pregunta: el proceso principal lo deja pasar (`closeForUpdateWithoutAsking`, activado en `before-quit-for-update` en Windows y, en Linux, con el paquete ya instalado y justo antes del reinicio). Por eso, **lo que siga sin guardar cuando el paquete termina de instalarse se pierde al reiniciar**, también lo escrito después de aceptar: guárdalo antes de escribir la contraseña. Lo vigilan `testViewLeaveGuard` y `testElectronQuitLifecycle`.
+
 ## Windows: instalador y accesos directos
 
 **Decisión.** Se mantiene NSIS + electron-updater (actualización diferencial con `.blockmap`, misma ruta que todas las versiones publicadas). Migrar a Squirrel.Windows o Inno Setup obligaría a cada cliente a desinstalar a mano o a un puente de migración, y durante la transición convivirían dos instalaciones: justo el problema a evitar. NSIS bien configurado lo resuelve.

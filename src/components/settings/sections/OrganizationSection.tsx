@@ -3,16 +3,18 @@ import { useEffect, useRef, useState } from "react";
 import { useSimulationStore } from "../../../store/useSimulationStore";
 import { useShallow } from 'zustand/react/shallow';
 import { SyncService } from "../../../services/syncService";
-import {
-  CompanyService,
-  OrganizationInvitation,
-} from "../../../services/companyService";
 import type { UserProfile, UserRole } from "../../../types";
 import "../../../components/companies/company-center.css";
 import { draftOwnerKey } from "../../../utils/draftOwnerKey";
 import { confirmAction } from "../../common/confirmAction";
+import { roleLabel } from "../../companies/accountLabels";
+import type { RegisterLeaveGuard } from "../../../features/shell/viewLeaveGuard";
 
-export function OrganizationSection() {
+/** Rol con el que empieza el formulario de una cuenta nueva. */
+const NEW_ACCOUNT_ROLE: UserRole = "EDITOR";
+
+/** `registerLeaveGuard`: en «Empresa», una cuenta a medio escribir pregunta antes de perderse. */
+export function OrganizationSection({ registerLeaveGuard }: { registerLeaveGuard?: RegisterLeaveGuard }) {
   const { syncSettings, workspaceScope, sessionGeneration, sidebarTheme } =
     useSimulationStore(useShallow((s) => ({ syncSettings: s.syncSettings, workspaceScope: s.workspaceScope, sessionGeneration: s.sessionGeneration, sidebarTheme: s.sidebarTheme })));
   const ownerKey = draftOwnerKey(workspaceScope, syncSettings, true);
@@ -20,44 +22,27 @@ export function OrganizationSection() {
   const loadRequest = useRef(0);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; loadRequest.current++; }; }, []);
   const [members, setMembers] = useState<UserProfile[]>([]);
-  const [invitations, setInvitations] = useState<OrganizationInvitation[]>([]);
-  const [inviteState, setInviteState] = useState<"loading" | "ready" | "error">(
-    "loading",
-  );
-  const [inviteError, setInviteError] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
-  const [invitationCode, setInvitationCode] = useState("");
   const [email, setEmail] = useState("");
-  const [role, setRole] = useState<UserRole>("EDITOR");
+  const [role, setRole] = useState<UserRole>(NEW_ACCOUNT_ROLE);
   const [editing, setEditing] = useState<UserProfile | null>(null);
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
   const [active, setActive] = useState(true);
-  const [mode, setMode] = useState<"none" | "invite" | "create" | "edit">(
-    "none",
-  );
+  const [mode, setMode] = useState<"none" | "create" | "edit">("none");
   const user = syncSettings.currentUser;
   const isCurrent = (generation = sessionGeneration) =>
     mounted.current && useSimulationStore.getState().sessionGeneration === generation;
   const load = async () => {
     if (!syncSettings.authToken || !isAdminRole(user?.role)) return;
     const request = ++loadRequest.current;
-    setInviteState("loading");
-    setInvitations([]);
-    setInviteError("");
     setError("");
-    const [users, invites] = await Promise.all([
-      SyncService.getCompanyUsers(
-        syncSettings.serverUrl,
-        syncSettings.authToken,
-      ),
-      CompanyService.invitations(
-        syncSettings.serverUrl,
-        syncSettings.authToken,
-      ),
-    ]);
+    const users = await SyncService.getCompanyUsers(
+      syncSettings.serverUrl,
+      syncSettings.authToken,
+    );
     if (!isCurrent() || request !== loadRequest.current) return;
     if (users.success) {
       setMembers(users.users);
@@ -66,27 +51,16 @@ export function OrganizationSection() {
       setMembers([]);
       setError(users.error || "No se pudo consultar el equipo.");
     }
-    if (invites.success) {
-      setInvitations(invites.invitations || []);
-      setInviteState("ready");
-    } else {
-      setInviteState("error");
-      setInviteError(
-        invites.error || "No se pudieron consultar las invitaciones.",
-      );
-    }
   };
   useEffect(() => {
     setMembers([]);
-    setInvitations([]);
     setEditing(null);
     setName("");
     setEmail("");
-    setRole("EDITOR");
+    setRole(NEW_ACCOUNT_ROLE);
     setActive(true);
     setPassword("");
     setMode("none");
-    setInvitationCode("");
     setMessage("");
     setError("");
     setBusy(false);
@@ -94,19 +68,27 @@ export function OrganizationSection() {
   useEffect(() => {
     if (!syncSettings.authToken) {
       setPassword("");
-      setInvitationCode("");
       setMembers([]);
-      setInvitations([]);
     }
     void load();
   }, [sessionGeneration, syncSettings.authToken, ownerKey]);
   useEffect(() => { setBusy(false); }, [sessionGeneration]);
+  const dirty = mode === "create"
+    ? !!(name || email || password) || role !== NEW_ACCOUNT_ROLE
+    : mode === "edit" && !!editing && (name !== editing.name || !!password || role !== editing.role || active !== (editing.isActive !== false));
+  useEffect(() => {
+    if (!registerLeaveGuard) return;
+    registerLeaveGuard(dirty ? () => confirmAction({
+      title: "Descartar cambios", message: "Hay una cuenta sin guardar en «Cuentas del equipo». ¿Descartarla?", confirmLabel: "Descartar", tone: "danger",
+    }) : null);
+    return () => registerLeaveGuard(null);
+  }, [dirty, registerLeaveGuard]);
   const resetForm = () => {
     setEditing(null);
     setName("");
     setEmail("");
     setPassword("");
-    setRole("EDITOR");
+    setRole(NEW_ACCOUNT_ROLE);
     setActive(true);
     setMode("none");
   };
@@ -151,8 +133,7 @@ export function OrganizationSection() {
       <>
         <h3>Equipo de {user.organizationName || "tu organización"}</h3>
         <p>
-          Tu rol es {user.role}. Un administrador gestiona miembros e
-          invitaciones.
+          Tu rol es {roleLabel(user.role)}. Un administrador gestiona las cuentas.
         </p>
       </>
     );
@@ -178,15 +159,6 @@ export function OrganizationSection() {
       <div className="cc-inline cc-org-head" style={{ justifyContent: "space-between" }}>
         <h3>Equipo de {user.organizationName || "tu organización"}</h3>
         <div className="cc-inline cc-org-actions">
-          <button
-            disabled={busy}
-            onClick={() => {
-              resetForm();
-              setMode("invite");
-            }}
-          >
-            Invitar cuenta existente
-          </button>
           <button
             disabled={busy}
             onClick={() => {
@@ -223,45 +195,11 @@ export function OrganizationSection() {
           )}
         </div>
       )}
-      {invitationCode && (
-        <div className="cc-notice">
-          <strong>Invitación creada</strong>
-          <p>
-            No se envió un correo. Comparte este código con la persona invitada;
-            vence en siete días.
-          </p>
-          <div className="cc-code">{invitationCode}</div>
-          <button
-            onClick={async () => {
-              try {
-                await navigator.clipboard.writeText(invitationCode);
-                setMessage("Código copiado.");
-              } catch {
-                setMessage("Selecciona el código y cópialo manualmente.");
-              }
-            }}
-          >
-            Copiar código
-          </button>
-          <button onClick={() => setInvitationCode("")}>Ocultar código</button>
-        </div>
-      )}
       {mode !== "none" && (
         <form
           className="cc-member-form"
           onSubmit={(event) => {
             event.preventDefault();
-            if (mode === "invite")
-              void run(async () => {
-                const result = await CompanyService.invite(
-                  syncSettings.serverUrl,
-                  token,
-                  email.trim(),
-                  role,
-                );
-                if (isCurrent() && result.code) setInvitationCode(result.code);
-                return result;
-              }, "Invitación preparada.");
             if (mode === "create")
               void run(
                 () =>
@@ -296,20 +234,11 @@ export function OrganizationSection() {
           }}
         >
           <h3>
-            {mode === "invite"
-              ? "Invitar a una persona con cuenta"
-              : mode === "create"
-                ? "Crear una cuenta del equipo"
-                : "Editar acceso al equipo"}
+            {mode === "create"
+              ? "Crear una cuenta del equipo"
+              : "Editar acceso al equipo"}
           </h3>
-          {mode === "edit" && editing?.canEditIdentity === false && (
-            <p>
-              Esta cuenta pertenece a otras empresas. Aquí se modifica
-              únicamente su acceso a esta organización.
-            </p>
-          )}
           <div className="company-fields">
-            {mode !== "invite" && (
               <label>
                 Nombre
                 <input
@@ -322,7 +251,6 @@ export function OrganizationSection() {
                   onChange={(event) => setName(event.target.value)}
                 />
               </label>
-            )}
             {mode !== "edit" && (
               <label>
                 Correo
@@ -344,8 +272,7 @@ export function OrganizationSection() {
                 {roles}
               </select>
             </label>
-            {mode !== "invite" &&
-              (mode === "create" || editing?.canEditIdentity !== false) && (
+            {(mode === "create" || editing?.canEditIdentity !== false) && (
                 <label>
                   {mode === "create"
                     ? "Contraseña (mínimo 8 caracteres)"
@@ -377,11 +304,7 @@ export function OrganizationSection() {
               Cancelar
             </button>
             <button type="submit" className="cc-primary" disabled={busy}>
-              {busy
-                ? "Guardando…"
-                : mode === "invite"
-                  ? "Crear invitación"
-                  : "Guardar"}
+              {busy ? "Guardando…" : "Guardar"}
             </button>
           </div>
         </form>
@@ -403,7 +326,7 @@ export function OrganizationSection() {
                   <strong>{member.name}</strong>
                   <div className="cc-muted">{member.email}</div>
                 </td>
-                <td data-label="Rol">{member.role}</td>
+                <td data-label="Rol">{roleLabel(member.role)}</td>
                 <td data-label="Acceso">{member.isActive === false ? "Suspendido" : "Activo"}</td>
                 <td data-label="Acciones">
                   <div className="cc-inline">
@@ -459,81 +382,6 @@ export function OrganizationSection() {
       </div>
       {!members.length && (
         <p>Sin miembros cargados. Usa Actualizar para consultar el servidor.</p>
-      )}
-      {inviteState === "loading" && (
-        <p role="status">Consultando invitaciones…</p>
-      )}
-      {inviteState === "error" && (
-        <div className="cc-notice cc-error" role="alert">
-          {inviteError}{" "}
-          <button onClick={() => void load()}>Reintentar consulta</button>
-        </div>
-      )}
-      {inviteState === "ready" && !invitations.length && (
-        <p>No hay invitaciones registradas.</p>
-      )}
-      {invitations.length > 0 && (
-        <section className="cc-section">
-          <h3>Invitaciones</h3>
-          <div className="cc-table-scroll cc-table-cards">
-            <table>
-              <thead>
-                <tr>
-                  <th>Correo</th>
-                  <th>Rol</th>
-                  <th>Estado</th>
-                  <th>Acción</th>
-                </tr>
-              </thead>
-              <tbody>
-                {invitations.map((invite) => {
-                  const pending =
-                    !invite.acceptedAt &&
-                    !invite.revokedAt &&
-                    new Date(invite.expiresAt).getTime() > Date.now();
-                  return (
-                    <tr key={invite.id}>
-                      <td data-label="Correo">{invite.email}</td>
-                      <td data-label="Rol">{invite.role}</td>
-                      <td data-label="Estado">
-                        {invite.acceptedAt
-                          ? "Aceptada"
-                          : invite.revokedAt
-                            ? "Revocada"
-                            : pending
-                              ? "Pendiente · vence " +
-                                new Date(invite.expiresAt).toLocaleDateString(
-                                  "es-DO",
-                                )
-                              : "Caducada"}
-                      </td>
-                      <td data-label="Acción">
-                        {pending && (
-                          <button
-                            disabled={busy}
-                            onClick={() =>
-                              void run(
-                                () =>
-                                  CompanyService.revokeInvitation(
-                                    syncSettings.serverUrl,
-                                    token,
-                                    invite.id,
-                                  ),
-                                "Invitación revocada.",
-                              )
-                            }
-                          >
-                            Revocar
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </section>
       )}
     </div>
   );

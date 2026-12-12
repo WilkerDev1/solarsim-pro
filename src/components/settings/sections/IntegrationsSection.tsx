@@ -32,6 +32,7 @@ import type { LlmClient } from '../../../services/llm/types';
 import { nextRadioIndex } from '../../simulator/params/ui/ToggleGroup';
 import { AI_KEY_PLACEHOLDERS, OrganizationAiKeyPanel } from './OrganizationAiKeyPanel';
 import { VoiceNotesSettings } from './VoiceNotesSettings';
+import { confirmLeave, useLeaveButton, WAITING_FOR_SAVE } from '../../../features/shell/viewLeaveGuard';
 import { useOpenSettingsSection } from '../settingsNavigationContext';
 import { getWebDefaultApiOrigin, pinnedApiOrigin } from '../../../platform/runtime';
 
@@ -533,14 +534,21 @@ export const IntegrationsSection: React.FC = () => {
     }
   };
 
-  const handleTestPing = async () => {
+  const { waiting: waitingForSave, press: pressPing } = useLeaveButton();
+  const handleTestPing = () => pressPing(async () => {
+    const serverUrl = serverUrlInput.trim().replace(/\/+$/, '');
+    const currentUrl = () => useSimulationStore.getState().syncSettings.serverUrl;
     setPingState({ testing: true, result: null });
     const res = await SyncService.testConnection(serverUrlInput);
-    setPingState({ testing: false, result: res });
-    if (res.online) {
-      setSyncSettings({ serverUrl: serverUrlInput.trim().replace(/\/+$/, '') });
+    // Otro servidor cierra la sesión y, con ella, la página que haya debajo de Ajustes con cambios sin guardar.
+    if (res.online && serverUrl !== currentUrl() && !(await confirmLeave())) {
+      setServerUrlInput(currentUrl());
+      setPingState({ testing: false, result: null });
+      return;
     }
-  };
+    setPingState({ testing: false, result: res });
+    if (res.online) setSyncSettings({ serverUrl });
+  });
 
   const handleManualSync = async () => {
     setSyncFeedback(null);
@@ -716,12 +724,13 @@ export const IntegrationsSection: React.FC = () => {
                 />
                 <button
                   type="button"
-                  onClick={handleTestPing}
+                  onClick={() => void handleTestPing()}
                   disabled={pingState.testing}
+                  aria-busy={waitingForSave}
                   className="px-4 py-2 rounded-xl text-xs font-bold border border-slate-200 dark:border-[#27272a] hover:bg-slate-50 dark:hover:bg-[#27272a] text-slate-700 dark:text-zinc-200 transition-colors cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
                 >
                   {pingState.testing && <RefreshCw className="w-3 h-3 animate-spin" />}
-                  <span>Ping</span>
+                  <span aria-live="polite">{waitingForSave ? WAITING_FOR_SAVE : 'Ping'}</span>
                 </button>
               </div>
               {pinnedServerUrl && (

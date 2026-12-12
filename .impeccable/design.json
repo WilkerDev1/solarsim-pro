@@ -590,7 +590,7 @@
       {
         "name": "desktop-compact",
         "value": "1100px",
-        "purpose": "Centro empresarial: navegación 220px. Asistente: ancho automático de conversación 300px; ancho ajustado tiene precedencia. Dock compartido 64px."
+        "purpose": "Empresa: padding principal 28px 24px. Asistente: ancho automático de conversación 300px; ancho ajustado tiene precedencia. Dock compartido 64px."
       },
       {
         "name": "defensive-stack",

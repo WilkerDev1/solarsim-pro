@@ -2,6 +2,9 @@ export interface TipRect { left: number; top: number; right: number; bottom: num
 export interface TipSize { width: number; height: number }
 export interface TipViewport { width: number; height: number }
 
+/** `below-start`: debajo y hacia la derecha, para un ⓘ junto al título de la página (encima taparía el título o la barra). */
+export type TipSide = 'above-end' | 'below-start';
+
 export const TIP_MARGIN = 8;
 const TIP_GAP = 6;
 
@@ -10,11 +13,11 @@ const TIP_GAP = 6;
  * horizontalmente a [8, ancho − ancho_tooltip − 8] y volteado hacia abajo si no cabe arriba. Pura: la misma para
  * puntero y teclado.
  */
-export function computeTipPosition(anchor: TipRect, tip: TipSize, viewport: TipViewport): { left: number; top: number; placement: 'top' | 'bottom' } {
+export function computeTipPosition(anchor: TipRect, tip: TipSize, viewport: TipViewport, side: TipSide = 'above-end'): { left: number; top: number; placement: 'top' | 'bottom' } {
   const maxLeft = Math.max(TIP_MARGIN, viewport.width - tip.width - TIP_MARGIN);
-  const left = Math.min(Math.max(anchor.right - tip.width, TIP_MARGIN), maxLeft);
+  const left = Math.min(Math.max(side === 'below-start' ? anchor.left : anchor.right - tip.width, TIP_MARGIN), maxLeft);
   const above = anchor.top - tip.height - TIP_GAP;
-  if (above >= TIP_MARGIN) return { left, top: above, placement: 'top' };
+  if (side === 'above-end' && above >= TIP_MARGIN) return { left, top: above, placement: 'top' };
   const below = anchor.bottom + TIP_GAP;
   // Si tampoco cabe abajo, se acota para que no se salga por el borde inferior (ni por el superior).
   const top = Math.max(TIP_MARGIN, Math.min(below, viewport.height - tip.height - TIP_MARGIN));

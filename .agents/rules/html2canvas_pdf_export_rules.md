@@ -9,6 +9,7 @@ Esta guía establece los estándares obligatorios de diseño, maquetación y exp
 - **Estructura Segura para Textos y Pies de Página (`PDFFooter.tsx`)**:
   - Usar `whitespace-nowrap font-bold` directamente sobre contenedores sin `truncate`.
   - Usar `items-center` con `lineHeight: '1.2'` o `leading-normal` (evitar `leading-none` / `line-height: 1`).
+  - Un texto que puede no caber se reparte y se recorta con «…» **en el texto**, nunca con CSS: `footerAddress.ts` (dirección del pie, dos líneas como mucho). `html2canvas` baja el texto unos píxeles: con dos líneas, súbelas un poco.
   - Altura recomendada de pie de página: `40px` a `42px` (`height: 42px; minHeight: 42px; maxHeight: 42px`).
 
 ---

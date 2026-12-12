@@ -70,7 +70,12 @@ export const createCompanyProfileSlice: SimulationSlice<CompanyProfileSlice> = (
     if (!isAdminRole(session.currentUser.role)) return { success: false, error: 'Solo ADMIN puede editar la empresa compartida.' };
     ++requestId;
     const result = await CompanyService.saveProfile(session.serverUrl, session.authToken, profile, baseVersion);
-    if (!session.isCurrent()) return { success: false, error: 'La sesión cambió.' };
+    if (!session.isCurrent()) {
+      const { syncSettings } = get();
+      const expired = sessionStatus(syncSettings) === 'reauth_required' && syncSettings.currentUser?.id === session.currentUser.id;
+      return expired ? { success: false, reason: 'session', error: restrictionText('reauth_required', 'guardar la empresa compartida').message } : { success: false, error: 'La sesión cambió.' };
+    }
+    if (!result.success && result.status === undefined) return { success: false, reason: 'unreachable', error: result.error };
     if (!result.success || !result.profile || !Number.isSafeInteger(result.version) || result.organizationId !== session.currentUser.organizationId) return { success: false, error: result.error || 'No se pudo confirmar el perfil.' };
     ++requestId;
     apply(result.profile, result.organizationId, result.version!);

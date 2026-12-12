@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Info } from 'lucide-react';
-import { anchorVisible, computeTipPosition, scrollMovesAnchor, scrollReaction, type TipRect } from './infoTipPosition';
+import { anchorVisible, computeTipPosition, scrollMovesAnchor, scrollReaction, type TipRect, type TipSide } from './infoTipPosition';
 import { useShellMode } from '../../../../features/shell/useShellMode';
 
 /** ¿El ⓘ se ve dentro de la ventana y de sus ancestros con scroll o recorte (el dock)? */
@@ -19,6 +19,8 @@ export interface InfoTipProps {
   text: string;
   /** Nombre accesible corto del botón (no repite el texto). Por defecto «Más información». */
   label?: string;
+  /** Dónde se abre; por defecto, encima y hacia la izquierda. */
+  side?: TipSide;
 }
 
 /** Retardo de cierre: deja al puntero cruzar el hueco entre el ⓘ y el tooltip (WCAG 1.4.13, «hoverable»). */
@@ -30,7 +32,7 @@ const CLOSE_DELAY_MS = 150;
  * (WCAG 1.4.13). El scroll de un ancestro o de la ventana lo cierra si se abrió con el puntero; con foco de teclado lo
  * recoloca mientras el ⓘ siga a la vista. El cambio de tamaño lo cierra. El puntero puede pasar al tooltip: React propaga mouseenter/leave a través del portal y el cierre lleva retardo.
  */
-export const InfoTip: React.FC<InfoTipProps> = ({ text, label = 'Más información' }) => {
+export const InfoTip: React.FC<InfoTipProps> = ({ text, label = 'Más información', side }) => {
   const id = useId();
   const buttonRef = useRef<HTMLButtonElement>(null);
   const tipRef = useRef<HTMLSpanElement>(null);
@@ -53,9 +55,9 @@ export const InfoTip: React.FC<InfoTipProps> = ({ text, label = 'Más informaci�
     if (!button || !tip) return;
     const anchor = button.getBoundingClientRect();
     const size = tip.getBoundingClientRect();
-    const { left, top } = computeTipPosition(anchor, { width: size.width, height: size.height }, { width: window.innerWidth, height: window.innerHeight });
+    const { left, top } = computeTipPosition(anchor, { width: size.width, height: size.height }, { width: window.innerWidth, height: window.innerHeight }, side);
     setPos({ left, top });
-  }, []);
+  }, [side]);
 
   const cancelClose = () => { if (closeTimer.current) { clearTimeout(closeTimer.current); closeTimer.current = null; } };
   useEffect(() => cancelClose, []);

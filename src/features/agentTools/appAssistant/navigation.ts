@@ -22,7 +22,7 @@ const CHAT_HIDDEN_VIEWS: readonly AssistantAppView[] = ['settings', 'trash'];
 export const VIEW_LABELS: Readonly<Record<AssistantAppView, string>> = {
   dashboard: 'Propuestas', 'project-hub': 'Resumen de la propuesta', simulator: 'Simulador', 'pdf-preview': 'Documento de la propuesta',
   'quotations-hub': 'Cotizaciones', 'quotation-editor': 'Editor de cotización', 'quotation-library': 'Biblioteca de cotizaciones',
-  'clients-hub': 'Clientes', 'companies-hub': 'Empresas', trash: 'Papelera', settings: 'Ajustes',
+  'clients-hub': 'Clientes', 'companies-hub': 'Empresa y marca', trash: 'Papelera', settings: 'Ajustes',
 };
 
 export interface NavigationRequest {
