@@ -217,23 +217,6 @@ const closedSignOutPrompt = { open: false, syncing: false, error: null };
   sessionGeneration: 0,
   workspaceScope: '',
   organizationWorkspaces: {},
-  switchOrganization: async (organizationId) => {
-    const session = captureSession();
-    if (!session.authToken) return { success: false, error: 'Inicia sesión primero.' };
-    const result = await CompanyService.switch(session.serverUrl, session.authToken, organizationId);
-    if (!session.sameCredentials()) return { success: false, error: 'La sesión cambió.' };
-    if (!result.success || !result.token || !result.user) return { success: false, error: result.error || 'Respuesta de sesión inválida.' };
-    const epoch = bumpSessionEpoch();
-    if (autoSyncDebounceTimer) { clearTimeout(autoSyncDebounceTimer); autoSyncDebounceTimer = null; }
-    const before = annexSession();
-    set(state => { const syncSettings = { ...state.syncSettings, authToken: result.token!, currentUser: result.user!, lastSyncTimestamp: null }; return { ...changeSession(state, syncSettings), syncSettings, accessBootstrap: markerFor(syncSettings), accessBootstrapRun: null, sessionGeneration: epoch, isSyncing: false, organizationAiKeys: null }; });
-    purgeAnnexesIfSessionChanged(before);
-    // Otra organización sin configurar: la puerta la descarga por pasos (como al iniciar sesión).
-    if (get().accessBootstrap?.status === 'done') {
-      loadAfterSignIn();
-    }
-    return { success: true };
-  },
   syncSettings: {
     serverUrl: getWebDefaultApiOrigin(),
     autoSyncEnabled: true,

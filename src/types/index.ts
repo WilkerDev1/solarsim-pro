@@ -502,7 +502,6 @@ export interface UserProfile {
   organizationId: string;
   organizationName?: string;
   isActive?: boolean;
-  canEditIdentity?: boolean;
   authVersion?: number;
   /** Contraseña temporal pendiente de cambiar (`SessionUser`): la puerta pide una propia antes de seguir. */
   mustChangePassword?: boolean;

@@ -161,7 +161,8 @@ async function run() {
     assert.ok(!/type="color"/.test(admin), 'sin selectores de color');
     assert.ok(!admin.includes('membrete local'), 'el emisor vigente es el de la organización');
     // Un membrete local de una versión anterior que siga activo se dice y se puede dejar de usar.
-    const localId = store.getState().addCompany({ ...DEFAULT_LOCAL_COMPANY, name: 'Membrete antiguo', commercialName: 'Membrete antiguo', isDefault: false });
+    const localId = 'comp-antiguo';
+    store.setState((s) => ({ companies: [...s.companies, { ...DEFAULT_LOCAL_COMPANY, id: localId, name: 'Membrete antiguo', commercialName: 'Membrete antiguo', isDefault: false }] }));
     store.getState().setActiveCompany(localId);
     assert.match(paint(), /usan el membrete local «Membrete antiguo»[\s\S]*Usar estos datos/);
     store.getState().setActiveCompany(current()!.id);

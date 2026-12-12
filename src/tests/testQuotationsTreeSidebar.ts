@@ -62,7 +62,6 @@ try {
   assert.match(html, /src="\/assets\/electsun-emblem-transparent\.png"/);
   assert.match(html, />SolarSim<\/h2>/);
   assert.match(html, /cursor-col-resize/, 'asa para cambiar el ancho');
-  assert.match(html, /Sin Cuenta/, 'pie de cuenta en modo local');
   assert.doesNotMatch(html, /Papelera|Propuestas/);
 
   // ── 2. «Cotizaciones»: vista general (sin carpetas ocultas), seleccionada sin filtros, con su lista ───────────────
@@ -125,7 +124,7 @@ try {
   useSimulationStore.setState({ syncSettings: { ...initial.syncSettings, serverUrl: 'https://qa.example.invalid', authToken: 'synthetic', currentUser: { id: 'u-r', name: 'Lectora', email: 'r@example.invalid', role: 'LECTOR', organizationId: 'org' } } });
   const reader = render({ readOnly: true, folderId: 'f-vip' });
   assert.doesNotMatch(reader, /Crear Nueva Carpeta|Editar Carpeta|draggable="true"/);
-  assert.match(reader, /Gestionar equipo/, 'pie de cuenta con sesión');
+  assert.match(reader, /Empresa y cuentas/, 'pie de cuenta con sesión');
   assert.match(section(reader, 'team'), /^.*?>Lectora<\/span>/, 'la cuenta actual encabeza Equipo');
 } finally {
   useSimulationStore.setState(initial, true);

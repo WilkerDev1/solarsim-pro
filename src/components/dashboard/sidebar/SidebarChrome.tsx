@@ -1,7 +1,6 @@
 import React from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { Building2, Laptop, LogIn, RefreshCw, UserPlus } from 'lucide-react';
-import { issuerDisplayName } from '../../../../shared/documentTexts';
+import { Building2, RefreshCw } from 'lucide-react';
 import { useSimulationStore } from '../../../store/useSimulationStore';
 import { isForeignFolderConflict } from '../../../utils/folderConflicts';
 import { UpdateAvailableBanner } from './UpdateAvailableBanner';
@@ -56,28 +55,21 @@ export const SidebarBrandHeader: React.FC<{ hidden?: boolean }> = ({ hidden = fa
 );
 
 /**
- * Pie de cuenta: aviso de actualización y, con sesión, «Gestionar equipo» y el perfil; sin cuenta, la empresa activa y
- * el modo local con el acceso a la nube. `hidden` lo oculta (hoja móvil de Inicio, donde ya está en el cajón).
+ * Pie de cuenta: aviso de actualización, «Empresa y cuentas» y el perfil. `hidden` lo oculta (hoja móvil de Inicio, donde ya está en el cajón).
  */
 export const SidebarAccountFooter: React.FC<{ hidden?: boolean }> = ({ hidden = false }) => {
-  const { syncSettings, openSettingsModal, localUserProfile, getActiveCompany, setActiveView } = useSimulationStore(useShallow((s) => ({
-    syncSettings: s.syncSettings, openSettingsModal: s.openSettingsModal, localUserProfile: s.localUserProfile, getActiveCompany: s.getActiveCompany,
-    setActiveView: s.setActiveView, companies: s.companies, activeCompanyId: s.activeCompanyId,
-  })));
-  const currentUser = syncSettings.currentUser;
-  const activeCompany = getActiveCompany();
+  const { currentUser, openSettingsModal, setActiveView } = useSimulationStore(useShallow((s) => ({ currentUser: s.syncSettings.currentUser, openSettingsModal: s.openSettingsModal, setActiveView: s.setActiveView })));
   return (
     <div className={`p-4 border-t border-slate-100 dark:border-[#222734] flex-col gap-3 shrink-0 ${hidden ? 'hidden' : 'flex'}`}>
       <UpdateAvailableBanner />
-      {currentUser ? (
+      {currentUser && (
         <>
-          {/* Botón Invitar Teammates */}
           <button
-            onClick={() => openSettingsModal('account')}
+            onClick={() => setActiveView('companies-hub')}
             className="w-full py-2 px-3 rounded-xl text-xs font-semibold text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-[#202634] transition-colors flex items-center gap-2 cursor-pointer"
           >
-            <UserPlus className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-            <span>Gestionar equipo</span>
+            <Building2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+            <span>Empresa y cuentas</span>
           </button>
 
           {/* Píldora de Perfil del Usuario Activo */}
@@ -100,47 +92,6 @@ export const SidebarAccountFooter: React.FC<{ hidden?: boolean }> = ({ hidden = 
               </div>
               <span className="block text-[10px] text-slate-500 dark:text-zinc-400 truncate">
                 {currentUser.email}
-              </span>
-            </div>
-          </div>
-        </>
-      ) : (
-        <>
-          {/* Botón Acceso Rápido a Empresas */}
-          <button
-            onClick={() => setActiveView('companies-hub')}
-            className="w-full py-2 px-3 rounded-xl text-xs font-semibold text-slate-700 dark:text-zinc-300 bg-emerald-50/60 dark:bg-emerald-950/30 border border-emerald-200/60 dark:border-emerald-800/40 hover:bg-emerald-100/60 dark:hover:bg-emerald-900/40 transition-colors flex items-center justify-between cursor-pointer"
-            title="Gestionar empresas, logos y membretes"
-          >
-            <div className="flex items-center gap-2 truncate">
-              <Building2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-              <span className="truncate">{issuerDisplayName(activeCompany)}</span>
-            </div>
-            <span className="text-[10px] text-emerald-700 dark:text-emerald-300 font-mono font-semibold shrink-0">
-              Perfiles
-            </span>
-          </button>
-
-          {/* Píldora de Modo Local (Sin Cuenta) */}
-          <div
-            onClick={() => openSettingsModal('sync')}
-            className="p-2.5 rounded-xl bg-slate-50 dark:bg-[#1f2532] border border-slate-200/70 dark:border-[#2a3344] flex items-center gap-3 cursor-pointer hover:bg-slate-100/80 dark:hover:bg-[#252c3c] transition-all shadow-2xs group"
-            title="Modo local sin cuenta. Clic para conectar con organización en la nube."
-          >
-            <div className="w-8 h-8 rounded-full bg-slate-200 dark:bg-[#283244] text-slate-600 dark:text-zinc-300 font-bold text-xs flex items-center justify-center shrink-0">
-              <Laptop className="w-4 h-4 text-slate-500 dark:text-zinc-400" />
-            </div>
-            <div className="flex-1 min-w-0">
-              <div className="flex items-center gap-1.5">
-                <span className="font-bold text-xs text-slate-800 dark:text-zinc-200 truncate">
-                  {localUserProfile.name || 'Modo Local'}
-                </span>
-                <span className="text-[9px] px-1 py-0.2 bg-amber-500/10 text-amber-600 dark:text-amber-400 rounded font-mono font-semibold">
-                  Sin Cuenta
-                </span>
-              </div>
-              <span className="block text-[10px] text-emerald-600 dark:text-emerald-400 truncate flex items-center gap-1 mt-0.5 font-medium group-hover:underline">
-                <LogIn className="w-3 h-3 inline" /> Conectar Nube / Login
               </span>
             </div>
           </div>

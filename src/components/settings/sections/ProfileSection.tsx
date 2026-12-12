@@ -3,9 +3,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useSimulationStore } from '../../../store/useSimulationStore';
 import { useShallow } from 'zustand/react/shallow';
 import { consultantIdentity } from '../../../features/session/knownAccount';
-import { NO_ACCOUNT_TEXT } from '../../../features/session/accessGate';
 import { confirmLeave, useLeaveButton, WAITING_FOR_SAVE } from '../../../features/shell/viewLeaveGuard';
-import { User, Edit3, LogOut, RefreshCw, CheckCircle2, AlertCircle, Shield, Building2, Eye, EyeOff } from 'lucide-react';
+import { User, Edit3, LogOut, RefreshCw, CheckCircle2, AlertCircle, Shield, Building2 } from 'lucide-react';
 
 export const ProfileSection: React.FC = () => {
   const { syncSettings, loginUser, requestSignOut, validateSession, knownAccount, localUserProfile } = useSimulationStore(useShallow((s) => ({ syncSettings: s.syncSettings, loginUser: s.loginUser, requestSignOut: s.requestSignOut, validateSession: s.validateSession, knownAccount: s.knownAccount, localUserProfile: s.localUserProfile })));
@@ -21,14 +20,6 @@ export const ProfileSection: React.FC = () => {
   const requestCurrent = (generation: number, request?: number) => mounted.current &&
     useSimulationStore.getState().sessionGeneration === generation &&
     (request === undefined || request === authRequest.current);
-
-  // Local state for Auth Form
-  const [loginEmail, setLoginEmail] = useState('');
-  const [loginPassword, setLoginPassword] = useState('');
-  const [showAuthPassword, setShowAuthPassword] = useState(false);
-  const [authLoading, setAuthLoading] = useState(false);
-  const [authError, setAuthError] = useState<string | null>(null);
-  const [authSuccess, setAuthSuccess] = useState<string | null>(null);
 
   // Session verification state
   const [validatingSession, setValidatingSession] = useState(false);
@@ -53,27 +44,6 @@ export const ProfileSection: React.FC = () => {
         type: 'error',
         message: res.error || 'La sesión no pudo ser verificada. Por favor vuelve a iniciar sesión.',
       });
-    }
-  };
-
-  const handleAuthSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setAuthLoading(true);
-    setAuthError(null);
-    setAuthSuccess(null);
-    const request = ++authRequest.current;
-
-    const pending = loginUser(loginEmail.trim(), loginPassword);
-    const generation = useSimulationStore.getState().sessionGeneration;
-    const res = await pending;
-    if (!requestCurrent(generation, request)) { if (mounted.current) setAuthLoading(false); return; }
-    setAuthLoading(false);
-    if (res.success) {
-      setAuthSuccess('¡Sesión iniciada con éxito! Proyectos sincronizados con la empresa.');
-      setLoginPassword('');
-      setTimeout(() => { if (requestCurrent(generation, request)) setAuthSuccess(null); }, 3500);
-    } else {
-      setAuthError(res.error || 'Error al iniciar sesión');
     }
   };
 
@@ -120,7 +90,7 @@ export const ProfileSection: React.FC = () => {
 
       {/* Tarjeta de Perfil */}
       <div data-settings-card="" className="bg-white dark:bg-[#18181b] border border-slate-200/80 dark:border-[#27272a] rounded-2xl p-7 shadow-xs">
-        {currentUser ? (
+        {currentUser && (
           <div className="flex flex-col md:flex-row items-start md:items-center gap-7">
             {/* Avatar & Rol */}
             <div className="flex flex-col items-center gap-2.5 shrink-0">
@@ -282,76 +252,6 @@ export const ProfileSection: React.FC = () => {
                 </div>
               )}
             </div>
-          </div>
-        ) : (
-          /* Inicio de sesión cuando no está autenticado: las cuentas las crea un administrador de Electsun. */
-          <div className="flex flex-col gap-5">
-            <form onSubmit={handleAuthSubmit} className="flex flex-col gap-4">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">
-                    Correo Electrónico
-                  </label>
-                  <input
-                    type="email"
-                    required
-                    placeholder="usuario@empresa.com"
-                    value={loginEmail}
-                    onChange={(e) => setLoginEmail(e.target.value)}
-                    className="w-full px-3.5 py-2 rounded-xl text-sm border border-slate-200 dark:border-[#27272a] bg-white dark:bg-[#121214] text-slate-900 dark:text-zinc-100"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">
-                    Contraseña
-                  </label>
-                  <div className="relative">
-                    <input
-                      type={showAuthPassword ? 'text' : 'password'}
-                      required
-                      placeholder="••••••••"
-                      value={loginPassword}
-                      onChange={(e) => setLoginPassword(e.target.value)}
-                      className="w-full pl-3.5 pr-10 py-2 rounded-xl text-sm border border-slate-200 dark:border-[#27272a] bg-white dark:bg-[#121214] text-slate-900 dark:text-zinc-100"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowAuthPassword(!showAuthPassword)}
-                      aria-label={showAuthPassword ? 'Ocultar contraseña' : 'Ver contraseña'}
-                      data-settings-password-toggle=""
-                      className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-600 dark:hover:text-zinc-200 cursor-pointer"
-                    >
-                      {showAuthPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              {authError && (
-                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 dark:bg-rose-950/40 dark:border-rose-800 text-xs flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 shrink-0" />
-                  <span>{authError}</span>
-                </div>
-              )}
-              {authSuccess && (
-                <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 dark:bg-emerald-950/40 dark:border-emerald-800 text-xs flex items-center gap-2">
-                  <CheckCircle2 className="w-4 h-4 shrink-0" />
-                  <span>{authSuccess}</span>
-                </div>
-              )}
-
-              <div className="flex items-center justify-between gap-3 pt-2" data-settings-stack="">
-                <p className="m-0 text-xs text-slate-500 dark:text-zinc-400">{NO_ACCOUNT_TEXT}</p>
-                <button
-                  type="submit"
-                  disabled={authLoading}
-                  className="px-5 py-2.5 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white transition-all shadow-xs flex items-center gap-2 cursor-pointer disabled:opacity-50"
-                >
-                  {authLoading && <RefreshCw className="w-3.5 h-3.5 animate-spin" />}
-                  <span>Iniciar Sesión</span>
-                </button>
-              </div>
-            </form>
           </div>
         )}
       </div>

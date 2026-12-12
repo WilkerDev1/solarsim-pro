@@ -43,10 +43,6 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   seen.push(path);
   requests.push({ path, auth: new Headers(init?.headers).get('Authorization'), signal: init?.signal ?? null, afterLogout: loggedOut });
   if (path === '/api/auth/login') return json({ success: true, token: `tok-${loginUser.id}`, user: { ...loginUser, organizationId: userOrg } });
-  if (path === '/api/auth/switch-organization') {
-    userOrg = JSON.parse(String(init?.body)).organizationId;
-    return json({ success: true, token: `tok-${userOrg}`, user: { ...loginUser, organizationId: userOrg } });
-  }
   if (path === '/api/auth/me') { await sleep(5); return json({ success: true, user: { ...loginUser, organizationId: meOrg ?? userOrg } }); }
   if (path === '/api/organization/features') return json({ organizationId: userOrg, version: 1, settings: DEFAULT_FEATURE_SETTINGS });
   if (path === '/api/organization/profile') return json({ success: true, organizationId: userOrg, version: 1, profile: { name: 'Empresa' } });
@@ -81,6 +77,12 @@ function reset() {
   images = {};
   loggedOut = false;
 }
+/** El servidor movió la cuenta a otra organización: se entra de nuevo. */
+const enterOrg = async (organizationId: string) => {
+  store.getState().logoutUser();
+  userOrg = organizationId;
+  return store.getState().loginUser(loginUser.email, 'x');
+};
 const gate = () => shouldShowAccessGate(store.getState().syncSettings, store.getState().accessBootstrap, { qaFixture: false });
 const critical = () => seen.filter((path) => CRITICAL_PATHS.includes(path));
 
@@ -104,11 +106,11 @@ try {
     reset();
     assert.equal((await store.getState().loginUser(ana.email, 'x')).success, true);
     assert.deepEqual(await store.getState().runAccessBootstrap(), { status: 'done' });
-    assert.equal((await store.getState().switchOrganization('org-b')).success, true);
+    assert.equal((await enterOrg('org-b')).success, true);
     assert.equal(store.getState().accessBootstrap?.status, 'pending', 'B no está configurada');
     assert.equal(gate(), true);
     assert.deepEqual(await store.getState().runAccessBootstrap(), { status: 'done' });
-    assert.equal((await store.getState().switchOrganization('org-a')).success, true);
+    assert.equal((await enterOrg('org-a')).success, true);
     assert.equal(store.getState().accessBootstrap?.scope, scopeA);
     assert.equal(store.getState().accessBootstrap?.status, 'done', 'A ya estaba configurada');
     assert.equal(gate(), false, 'volver a A no muestra la puerta');
@@ -117,7 +119,7 @@ try {
     assert.deepEqual(critical(), [], 'sin descargas críticas repetidas');
 
     // Sin conexión al volver a B (también configurada): abre igual, nada de «Sin conexión».
-    assert.equal((await store.getState().switchOrganization('org-b')).success, true);
+    assert.equal((await enterOrg('org-b')).success, true);
     const nav = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
     Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { onLine: false } });
     try {

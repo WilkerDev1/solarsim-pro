@@ -31,27 +31,7 @@ export const createCompanyProfileSlice: SimulationSlice<CompanyProfileSlice> = (
   });
   return ({
   companies: [{ ...DEFAULT_LOCAL_COMPANY }], activeCompanyId: DEFAULT_LOCAL_COMPANY.id, localUserProfile: { ...DEFAULT_LOCAL_USER },
-  addCompany: data => {
-    const safeData = { ...data, organizationId: undefined, organizationProfileVersion: undefined };
-    const id = data.id && !get().companies.some(c => c.id === data.id) ? data.id : `comp-${crypto.randomUUID()}`;
-    const now = new Date().toISOString();
-    const company: CompanyProfile = { ...safeData, id, createdAt: now, updatedAt: now };
-    set(state => ({ companies: normalizeCompanyProfiles([...state.companies.map(c => data.isDefault ? { ...c, isDefault: false } : c), company]), ...(data.isDefault ? { activeCompanyId: id, localUserProfile: { ...state.localUserProfile, activeCompanyId: id } } : {}) }));
-    return id;
-  },
-  updateCompany: (id, partial) => set(state => {
-    if (!state.companies.some(c => c.id === id) || state.companies.find(c => c.id === id)?.organizationId) return {};
-    return { companies: normalizeCompanyProfiles(state.companies.map(c => c.id === id ? { ...c, ...partial, organizationId: undefined, organizationProfileVersion: undefined, id: c.id, createdAt: c.createdAt, updatedAt: new Date().toISOString() } : partial.isDefault ? { ...c, isDefault: false } : c)) };
-  }),
-  deleteCompany: id => set(state => {
-    if (state.companies.find(c => c.id === id)?.organizationId) return {};
-    if (state.companies.length <= 1 || !state.companies.some(c => c.id === id)) return {};
-    const companies = normalizeCompanyProfiles(state.companies.filter(c => c.id !== id));
-    const activeCompanyId = state.activeCompanyId === id ? companies.find(c => c.isDefault)!.id : state.activeCompanyId;
-    return { companies, activeCompanyId, localUserProfile: { ...state.localUserProfile, activeCompanyId } };
-  }),
   setActiveCompany: id => set(state => state.companies.some(c => c.id === id) ? { activeCompanyId: id, localUserProfile: { ...state.localUserProfile, activeCompanyId: id } } : {}),
-  updateLocalUserProfile: partial => set(state => ({ localUserProfile: { ...state.localUserProfile, ...partial, activeCompanyId: partial.activeCompanyId && state.companies.some(c => c.id === partial.activeCompanyId) ? partial.activeCompanyId : state.activeCompanyId } })),
   // Emisor de los documentos nuevos, con la marca de fábrica de Electsun (src/features/brand/electsunBrand.ts).
   getActiveCompany: () => resolveIssuerCompany(get()),
   syncOrganizationCompanyProfile: async (options = {}) => {

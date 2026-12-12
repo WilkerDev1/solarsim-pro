@@ -193,7 +193,6 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const seen: string[] = [];
 const requests: Array<{ method: string; path: string; signal?: AbortSignal | null }> = [];
-const switched = { ...accounts.ana, organizationId: 'org-cambio' };
 const delays = new Map<string, number>();
 const failures = new Map<string, () => Response>();
 let pullGate: Promise<void> | null = null;
@@ -212,8 +211,7 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const account = Object.values(accounts).find((a) => a.email === body.email);
     return account ? json({ success: true, token: `token-${account.id}`, user: account }) : json({ success: false, error: 'Credenciales inválidas' }, 401);
   }
-  if (path === '/api/auth/switch-organization') return json({ success: true, token: 'token-switch', user: switched });
-  const account = new Headers(init?.headers).get('Authorization') === 'Bearer token-switch' ? switched : tokenAccount(init);
+  const account = tokenAccount(init);
   if (!account) return json({ success: false, error: 'No autorizado' }, 401);
   if (path === '/api/auth/me') return json({ success: true, user: account });
   if (path === '/api/organization/features') return json({ organizationId: account.organizationId, version: 2, settings: DEFAULT_FEATURE_SETTINGS });
@@ -499,13 +497,15 @@ try {
   assert.equal(seen.filter((p) => p === '/api/organization/features').length, 1, 'una sola consulta');
   delays.clear();
 
-  // Cambiar de organización reinicia el marcador al espacio nuevo: la puerta vuelve y descarga ese espacio.
+  // Entrar en otra organización (el servidor movió la cuenta) reinicia el marcador al espacio nuevo: la puerta vuelve y descarga ese espacio.
   reset();
   await signIn('ana');
   assert.deepEqual(await store.getState().runAccessBootstrap(), { status: 'done' });
   assert.equal(shouldShowAccessGate(store.getState().syncSettings, store.getState().accessBootstrap, { qaFixture: false }), false);
   seen.length = 0;
-  assert.equal((await store.getState().switchOrganization('org-cambio')).success, true);
+  store.getState().logoutUser();
+  accounts.ana.organizationId = 'org-cambio';
+  await signIn('ana');
   state = store.getState();
   assert.deepEqual(state.accessBootstrap, { scope: scopeOf('org-cambio'), status: 'pending', completedAt: null, completedSteps: [], doneScopes: [scopeOf('org-bootstrap')] });
   assert.equal(shouldShowAccessGate(state.syncSettings, state.accessBootstrap, { qaFixture: false }), true);

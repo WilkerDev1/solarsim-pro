@@ -32,56 +32,6 @@ async function runTests() {
   assert(typeof store.localUserProfile.name === 'string', 'Nombre de perfil local es string');
   assert(!store.localUserProfile.name.includes('James W.'), 'No existe el placeholder ficticio "James W."');
 
-  // Actualizar perfil local
-  store.updateLocalUserProfile({
-    name: 'Ing. Carlos Mendoza',
-    email: 'carlos@mendoza-solar.do',
-    roleTitle: 'Consultor Senior Fotovoltaico',
-  });
-  const updatedUser = useSimulationStore.getState().localUserProfile;
-  assert(updatedUser.name === 'Ing. Carlos Mendoza', 'Perfil local actualizado a "Ing. Carlos Mendoza"');
-  assert(updatedUser.roleTitle === 'Consultor Senior Fotovoltaico', 'Cargo de consultor actualizado');
-
-  // -----------------------------------------------------------------
-  // 2. GESTIÓN MULTI-EMPRESA & MEMBRETES (CompanyProfileSlice)
-  // -----------------------------------------------------------------
-  console.log('\n2. Verificando Gestión Multi-Empresa & Membretes...');
-  const initialCompanies = useSimulationStore.getState().companies;
-  assert(Array.isArray(initialCompanies) && initialCompanies.length > 0, 'Al menos existe una empresa predeterminada');
-
-  const newCompanyId = `comp-test-${Date.now()}`;
-  store.addCompany({
-    id: newCompanyId,
-    name: 'Sol Caribe Dominicana SRL',
-    commercialName: 'SolCaribe Solar',
-    rncOrId: '1-32-98765-4',
-    phone: '+1 (809) 555-7890',
-    email: 'contacto@solcaribe.do',
-    address: 'Av. Winston Churchill #105, Santo Domingo, RD',
-    primaryColor: '#059669',
-    accentColor: '#3b82f6',
-    defaultPaymentTerms: '50% anticipo, 50% contra entrega',
-    defaultWarrantyNotes: '25 años módulos, 10 años inversores',
-    isDefault: false,
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-  });
-
-  let companiesAfterAdd = useSimulationStore.getState().companies;
-  assert(companiesAfterAdd.some((c) => c.id === newCompanyId), 'Empresa "Sol Caribe Dominicana SRL" agregada exitosamente');
-
-  // Seleccionar como activa
-  store.setActiveCompany(newCompanyId);
-  assert(useSimulationStore.getState().activeCompanyId === newCompanyId, 'Empresa activa cambiada a Sol Caribe');
-
-  // Actualizar empresa
-  store.updateCompany(newCompanyId, { commercialName: 'SolCaribe Energy' });
-  const updatedComp = useSimulationStore.getState().companies.find((c) => c.id === newCompanyId);
-  assert(updatedComp?.commercialName === 'SolCaribe Energy', 'Nombre comercial de empresa actualizado a SolCaribe Energy');
-
-  // Eliminar empresa
-  store.deleteCompany(newCompanyId);
-  assert(!useSimulationStore.getState().companies.some((c) => c.id === newCompanyId), 'Empresa eliminada exitosamente');
 
   // -----------------------------------------------------------------
   // 3. PILA DE DESHACER Y REHACER (Undo / Redo)

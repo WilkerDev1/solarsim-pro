@@ -205,23 +205,6 @@ await scenario('403 password_change_required de la credencial anterior, después
   await intact(before);
 });
 
-await scenario('cambiar de organización con la credencial anterior no aplica un token muerto', async () => {
-  const before = await start();
-  caro.mustChangePassword = false;
-  const base = globalThis.fetch;
-  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => (new URL(String(input)).pathname === '/api/auth/switch-organization'
-    ? new Promise<Response>((resolve) => held.push({ path: 'switch', arrive: async () => undefined, deliver: () => resolve(json({ success: true, token: 'token-muerto', user: { ...s().syncSettings.currentUser, organizationId: 'org-dos' } })) }))
-    : base(input, init))) as typeof fetch;
-  try {
-    const promise = s().switchOrganization('org-dos');
-    await until(() => held.length > 0, 'cambio de organización');
-    assert.equal((await change()).success, true);
-    held.pop()!.deliver();
-    assert.equal((await promise).success, false);
-    await intact(before);
-  } finally { globalThis.fetch = base; }
-});
-
 store.setState(initial, true);
 if (failures) { console.error(`FALLO testPasswordChangeStaleResponses: ${failures}`); process.exit(1); }
 console.log('OK testPasswordChangeStaleResponses');

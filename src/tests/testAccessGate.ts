@@ -101,7 +101,6 @@ try {
   assert.ok(!('registerUser' in useSimulationStore.getState()), 'sin registerUser');
   for (const file of ['src/services/syncService.ts', 'src/features/session/components/AccessGate.tsx', 'src/components/settings/sections/ProfileSection.tsx', 'src/platform/runtime.ts'])
     assert.ok(!/registerUser|\/api\/auth\/register'|static async register|isPublicRegistrationAllowedInRuntime|WEB_REGISTER_NOTICE|Crear Cuenta de Empresa/.test(readFileSync(file, 'utf8')), `${file} sin registro público`);
-  assert.ok(readFileSync('src/components/settings/sections/ProfileSection.tsx', 'utf8').includes('NO_ACCOUNT_TEXT'));
 
   // ── Pasos: «Propuestas 41 de 68», error por paso, reintentar y cerrar sesión.
   const steps = Object.fromEntries(CRITICAL_BOOTSTRAP_STEPS.map((step) => [step, { status: 'waiting' }])) as AccessBootstrapRun['steps'];

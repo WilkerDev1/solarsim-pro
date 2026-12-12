@@ -540,7 +540,6 @@ for (const [moment, expected] of [['hash', []], ['subida', ['token']], ['renovac
 //     espacio anterior; los anexos que el usuario adjuntó en este equipo (propuesta local sin sincronizar) se conservan.
 {
   const warn = console.warn;
-  const originalSwitch = CompanyService.switch;
   console.warn = () => undefined;
   const store = useSimulationStore;
   const user = (id: string, organizationId = ORG) => ({ id, organizationId, role: 'EDITOR', name: id, email: `${id}@example.test` }) as UserProfile;
@@ -600,10 +599,7 @@ for (const [moment, expected] of [['hash', []], ['subida', ['token']], ['renovac
     store.getState().setSyncSettings({ authToken: 'token-renovado' });
     await settleSessionAnnexPurge();
     assert.equal(await stored('att-org1'), true, 'Renovar el token de la misma cuenta no purga nada');
-    CompanyService.switch = async () => ({ success: true, token: 'token-org2', user: user('u-a', 'org-2') });
-    const switched = await store.getState().switchOrganization('org-2');
-    assert.equal(switched.success, true);
-    await settleSessionAnnexPurge();
+    await signIn(user('u-a', 'org-2'));
     assert.equal(await stored('att-org1'), false, 'Al cambiar de organización se purgan los bytes de la anterior');
     assert.equal(text(await PDFAttachmentStorage.getAttachment('att-reattached')), '%PDF-1.7 reemplazo propio');
     await download('p-org2', annex('att-org2'), 'org2');
@@ -709,7 +705,6 @@ for (const [moment, expected] of [['hash', []], ['subida', ['token']], ['renovac
     remoteAnnexCacheIndex.forget('sweep-active');
   } finally {
     console.warn = warn;
-    CompanyService.switch = originalSwitch;
   }
 }
 

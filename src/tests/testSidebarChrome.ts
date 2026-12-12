@@ -33,8 +33,7 @@ const syncServerSnapshot = () => Object.assign(useSimulationStore.getInitialStat
 const render = () => { syncServerSnapshot(); return `${renderToStaticMarkup(React.createElement(SolarCoreTreeSidebar))}\n`; };
 
 try {
-  // Modo local (sin cuenta): pie con la empresa activa y la píldora «Sin Cuenta»; carpetas sin edición de administrador.
-  // La empresa activa sin configurar es Electsun, no «Mi empresa» (marca de fábrica; decisión del usuario, 2026-12-11).
+  // Sin cuenta solo se monta detrás de la puerta: pie sin empresa ni acceso a la nube.
   useSimulationStore.setState({
     projects: projects as never, folders, folderChanges: {}, folderSyncFeedback: null, activeFolderId: null, activeTeamMemberFilter: null, isTrashActive: false,
     syncSettings: { ...initial.syncSettings, currentUser: null, authToken: null },
@@ -93,7 +92,7 @@ try {
   const source = readFileSync(new URL('../components/dashboard/sidebar/SolarCoreTreeSidebar.tsx', import.meta.url), 'utf8');
   for (const piece of ['SidebarBrandHeader', 'SidebarAccountFooter', 'useResizableSidebar', 'SidebarResizeHandle', 'SidebarFolderSyncNotices'])
     assert.match(source, new RegExp(`<?${piece}\\b`), `SolarCoreTreeSidebar usa ${piece}`);
-  assert.doesNotMatch(source, /electsunEmblem|Gestionar equipo|Conectar Nube|Usar versión del servidor/, 'la marca, el pie y los avisos de carpetas no se duplican en el dock principal');
+  assert.doesNotMatch(source, /electsunEmblem|Empresa y cuentas|Usar versión del servidor/, 'la marca, el pie y los avisos de carpetas no se duplican en el dock principal');
 } finally {
   useSimulationStore.setState(initial, true);
   syncServerSnapshot();

@@ -516,7 +516,7 @@ export const SolarCoreTreeSidebar: React.FC = () => {
         </div>
       </div>
 
-      {/* 👤 Área Inferior: Invitar Miembros & Perfil de Usuario / Modo Offline */}
+      {/* 👤 Área Inferior: empresa y perfil */}
       <SidebarAccountFooter hidden={mobile} />
 
       {/* Modal de Creación / Edición de Carpeta */}

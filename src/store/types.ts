@@ -215,7 +215,6 @@ export interface EquipmentSlice {
 export interface SyncAuthSlice {
   workspaceScope: string;
   organizationWorkspaces: Record<string, import('./sync/organizationWorkspace').OrganizationWorkspace>;
-  switchOrganization: (organizationId: string) => Promise<{ success: boolean; error?: string }>;
   sessionGeneration: number;
   projectDeletionQueue: Array<{
     scope: string;
@@ -469,11 +468,7 @@ export interface CompanyProfileSlice {
   activeCompanyId: string;
   localUserProfile: LocalUserProfile;
 
-  addCompany: (companyData: Omit<CompanyProfile, 'id' | 'createdAt' | 'updatedAt'> & { id?: string; createdAt?: string; updatedAt?: string }) => string;
-  updateCompany: (id: string, partial: Partial<CompanyProfile>) => void;
-  deleteCompany: (id: string) => void;
   setActiveCompany: (id: string) => void;
-  updateLocalUserProfile: (partial: Partial<LocalUserProfile>) => void;
   getActiveCompany: () => CompanyProfile;
   /** `prefetched`: perfil ya descargado con `/api/bootstrap` (primera configuración); no se vuelve a pedir. */
   syncOrganizationCompanyProfile: (options?: import('../services/syncService').TransportOptions & { prefetched?: { profile: Partial<import('../types').CompanyProfile>; version: number } }) => Promise<{ success: boolean; error?: string }>;
