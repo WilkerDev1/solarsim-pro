@@ -15,6 +15,7 @@ import { shouldShowAccessGate } from '../features/session/accessGate';
 import { registerPersistFlush } from '../store/persistence/persistFlush';
 import { flushSimulationStorePersistence } from '../store/useSimulationStore';
 import { REQUEST_CANCELLED_TEXT, SyncService, fetchWithIdleTimeout } from '../services/syncService';
+import { AccountService } from '../services/accountService';
 import { acquireWebWriterLock, getWriterLockStatus, type LockManagerLike } from '../platform/webStorageGuard';
 import { resetClientOutdated } from '../services/clientVersionGate';
 import { featureScope, DEFAULT_FEATURE_SETTINGS } from '../../shared/applicationFeatures';
@@ -428,6 +429,21 @@ try {
     assert.equal(store.getState().accessBootstrapRun?.failure?.reason, 'lock_lost');
     assert.ok(!store.getState().projects.some((p) => p.organizationId === 'org-bootstrap'), 'lo que llegó no se aplica');
     assert.deepEqual(store.getState().accessBootstrap?.completedSteps, ['account', 'policy', 'company', 'folders', 'clients']);
+
+    // Al terminar de llegar `/api/bootstrap` (ya leído, antes de aplicarlo): la ficha de la cuenta no se escribe.
+    await dropLockFake();
+    reset();
+    await takeLock();
+    await signIn('ana');
+    const { bootstrap } = AccountService;
+    AccountService.bootstrap = async () => {
+      stealLock();
+      await sleep(0);
+      return { account: { ...accounts.ana, jobTitle: 'Tardía', phone: null, version: 9, mustChangePassword: false, passwordChangedAt: null, lastLoginAt: null } };
+    };
+    try { outcome = await store.getState().runAccessBootstrap(); } finally { AccountService.bootstrap = bootstrap; }
+    assert.equal(outcome.status === 'failed' && outcome.reason, 'lock_lost');
+    assert.notEqual(store.getState().knownAccount?.jobTitle, 'Tardía', 'la ficha no se escribe sin el cerrojo');
 
     // Durante el catálogo y con cambios pendientes: no se sube nada ni se piden tarifas.
     await dropLockFake();

@@ -447,7 +447,8 @@ export interface UISlice {
 
 export interface FolderSlice {
   folders: ProjectFolder[];
-  folderChanges: Record<string, { revision: string; ownerId?: string; baseVersion: number; serverFolder?: ProjectFolder }>;
+  /** `serverFolder`/`serverDeleted` describen un conflicto sin resolver: cambió o se borró en el servidor con cambios locales sin enviar. */
+  folderChanges: Record<string, { revision: string; ownerId?: string; baseVersion: number; serverFolder?: ProjectFolder; serverDeleted?: boolean }>;
   folderDeletionQueue: { id: string; ownerId?: string; baseVersion: number }[];
   folderSyncFeedback: string | null;
   resolveFolderConflict: (id: string, resolution: 'accept_server' | 'keep_local') => void;

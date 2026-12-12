@@ -142,9 +142,13 @@ async function run() {
       return json({ success: true, folders: [], deletedIds: ["retired"] });
     };
     await store.getState().syncFoldersWithServer();
+    assert.equal(store.getState().folders.length, 1, "The edit stays as a deletion conflict");
+    assert.equal(store.getState().folderChanges.retired.serverDeleted, true);
+    await store.getState().syncFoldersWithServer();
+    assert.equal(puts, 0);
+    store.getState().resolveFolderConflict("retired", "accept_server");
     assert.equal(store.getState().folders.length, 0);
     assert.equal(store.getState().folderChanges.retired, undefined);
-    assert.ok(puts <= 1);
     // CAS conflicts preserve local edits until the user explicitly accepts/rebases.
     store.setState({
       folders: [folder("conflicted")],

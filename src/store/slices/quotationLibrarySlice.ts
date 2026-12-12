@@ -24,6 +24,7 @@ const VALIDATORS: Record<LibraryKind, (raw: unknown) => LibraryValidation<AnyCon
   signatures: validateQuotationSignature,
 };
 const NOUN: Record<LibraryKind, string> = { templates: 'plantillas', signatures: 'firmas y sellos' };
+const SESSION_CHANGED = 'La sesión cambió.';
 const fail = (error: string) => ({ ok: false as const, error });
 
 /** Contenido validado de un registro (sin identidad ni metadatos). */
@@ -165,11 +166,18 @@ export const createQuotationLibrarySlice: SimulationSlice<QuotationLibrarySlice>
     const state = get().syncSettings;
     const { pullOnly } = context.options;
     const transport = QuotationLibrarySyncService.transport(state.serverUrl, () => get().syncSettings.authToken || '', context.options);
-    const assets = DocumentAssetService.transport(state.serverUrl, () => get().syncSettings.authToken || '');
+    // La subida calcula antes el hash: el token se lee después de esa espera y nunca es el de otra sesión.
+    const assets = DocumentAssetService.transport(state.serverUrl, () => {
+      if (!context.current()) throw new Error(SESSION_CHANGED);
+      return get().syncSettings.authToken || '';
+    });
     let failures = 0;
     const setChange = (id: string, value: Partial<LibraryChange<AnyRecord>>) =>
       patch(kind, (s) => (s.changes[id] ? { changes: { ...s.changes, [id]: { ...s.changes[id], ...value } } } : {}));
-    /** La API guarda referencias: la copia local conserva su imagen en línea si es la misma (mismo sha256). */
+    /**
+     * La API guarda referencias: la copia local conserva su imagen en línea si es la misma (mismo sha256). Calcula un
+     * hash, así que espera: quien la llama vuelve a comprobar `current()` antes de escribir.
+     */
     const keepLocalImage = async (server: AnyRecord, local: AnyRecord | undefined): Promise<AnyRecord> => {
       const image = inlineImage(kind, local);
       if (!image || (server as QuotationSignature).image !== (await assetRefFor(image))) return server;
@@ -178,7 +186,9 @@ export const createQuotationLibrarySlice: SimulationSlice<QuotationLibrarySlice>
     const install = async (server: AnyRecord) => {
       const local = collection(kind).items.find((item) => item.id === server.id);
       const kept = await keepLocalImage(server, local);
+      if (!context.current()) return false;
       patch(kind, (s) => ({ items: s.items.some((item) => item.id === server.id) ? s.items.map((item) => (item.id === server.id ? kept : item)) : [...s.items, kept] }));
+      return true;
     };
 
     const cursor = collection(kind).cursor;
@@ -206,7 +216,7 @@ export const createQuotationLibrarySlice: SimulationSlice<QuotationLibrarySlice>
       if (result.status === 409 && result.record) {
         // Un borrado obsoleto nunca se aplica a ciegas: la copia nueva del servidor vuelve a la lista.
         release();
-        await install(result.record);
+        if (!(await install(result.record))) return 'changed';
       } else if (result.status >= 400 && result.status < 500) {
         patch(kind, (s) => ({
           items: command.record && !s.items.some((item) => item.id === command.id) ? [...s.items, command.record as AnyRecord] : s.items,
@@ -228,12 +238,14 @@ export const createQuotationLibrarySlice: SimulationSlice<QuotationLibrarySlice>
         try {
           content = { ...content, image: await DocumentAssetService.ensureUploaded(assets, context.scope, image) } as AnyContent;
         } catch (error) {
+          if (!context.current()) return 'changed';
           if (!(error instanceof DocumentAssetUploadError) || error.status >= 500) throw error;
           failures++;
           setChange(id, { rejected: { revision: change.revision, status: error.status, ...(error.code ? { code: error.code } : {}), error: error.message } });
           continue;
         }
       }
+      if (!context.current()) return 'changed';
       const saved = await QuotationLibrarySyncService.put<AnyRecord>(transport, kind, id, content, change.baseVersion);
       if (!context.current()) return 'changed';
       // Recibo perdido: el servidor ya tiene exactamente este contenido.
@@ -252,6 +264,7 @@ export const createQuotationLibrarySlice: SimulationSlice<QuotationLibrarySlice>
       }
       if (receipt) {
         const kept = await keepLocalImage(receipt, local);
+        if (!context.current()) return 'changed';
         patch(kind, (s) => {
           const latest = s.changes[id];
           const changes = { ...s.changes };
@@ -285,6 +298,7 @@ export const createQuotationLibrarySlice: SimulationSlice<QuotationLibrarySlice>
       const local = collection(kind).items.find((item) => item.id === server.id);
       images.set(server.id, await keepLocalImage(server, local));
     }
+    if (!context.current()) return 'changed';
     patch(kind, (s) => {
       const changes = { ...s.changes };
       for (const id of deleted) if (changes[id] && changes[id].server === undefined) changes[id] = { ...changes[id], server: null };
@@ -351,9 +365,10 @@ export const createQuotationLibrarySlice: SimulationSlice<QuotationLibrarySlice>
           let failures = 0;
           for (const kind of ['templates', 'signatures'] as const) {
             const result = await syncKind(kind, context);
-            if (result === 'changed') return { success: false, message: 'La sesión cambió.' };
+            if (result === 'changed') return { success: false, message: SESSION_CHANGED };
             failures += result;
           }
+          if (!current()) return { success: false, message: SESSION_CHANGED };
           const message = failures ? `${failures} plantilla(s) o firma(s) pendientes: hay conflictos o rechazos del servidor. Revisa y sincroniza.` : null;
           set({ quotationLibrarySyncFeedback: message });
           return { success: !!options.pullOnly || !failures, message: message ?? 'Plantillas y firmas sincronizadas.' };

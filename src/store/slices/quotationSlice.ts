@@ -401,7 +401,11 @@ export const createQuotationSlice: SimulationSlice<QuotationSlice> = (set, get) 
       const transport = QuotationSyncService.transport(initial.syncSettings.serverUrl, () => get().syncSettings.authToken || '', options);
       // Se relee en cada uso: un recibo de esta misma pasada puede revelar que la API guarda los campos «solo locales».
       const support = () => quotationApiSupport(initial.syncSettings.serverUrl);
-      const assets = DocumentAssetService.transport(initial.syncSettings.serverUrl, () => get().syncSettings.authToken || '');
+      // Cada subida calcula antes un hash y puede haber varias: el token se lee tras esa espera y nunca es el de otra sesión.
+      const assets = DocumentAssetService.transport(initial.syncSettings.serverUrl, () => {
+        if (!current()) throw new Error(SESSION_CHANGED.message);
+        return get().syncSettings.authToken || '';
+      });
       const promise = (async () => {
         try {
           const cursor = get().quotationSyncCursor;
@@ -624,6 +628,7 @@ export const createQuotationSlice: SimulationSlice<QuotationSlice> = (set, get) 
                   if (!attachment.assetId || !isAssetRef(attachment.assetId) || !lost.has(assetRefHash(attachment.assetId))) continue;
                   if (!(await PDFAttachmentStorage.getAttachment(attachment.id).catch(() => null))) missingHere.push(`«${attachment.title || attachment.fileName}»`);
                 }
+                if (!current()) return SESSION_CHANGED;
                 if (missingHere.length) {
                   reject(id, change.revision, {
                     ...saved,
@@ -646,9 +651,16 @@ export const createQuotationSlice: SimulationSlice<QuotationSlice> = (set, get) 
 
           if (!current()) return SESSION_CHANGED;
           set((s) => {
-            // Unsynced edits to a tombstoned quotation stay as a deletion conflict; everything else about it is dropped.
+            // Unsynced edits to a tombstoned quotation stay as a deletion conflict (also those made while this pass awaited
+            // another request); everything else about it is dropped.
             const changes = reuseRecord(s.quotationChanges, Object.fromEntries(
-              Object.entries(s.quotationChanges).filter(([id, c]) => !deleted.has(id) || (c.serverDeleted && s.quotations.some((q) => q.id === id))),
+              Object.entries(s.quotationChanges)
+                .filter(([id]) => !deleted.has(id) || s.quotations.some((q) => q.id === id))
+                .map(([id, c]) => {
+                  if (!deleted.has(id) || c.serverDeleted) return [id, c];
+                  const { serverQuotation: _s, rejected: _r, deletionConflict: _d, ...kept } = c;
+                  return [id, { ...kept, serverDeleted: true }];
+                }),
             ));
             const hidden = new Set(s.quotationDeletionQueue.filter((c) => !c.rejected).map((c) => c.id));
             const known = new Map(s.quotations.map((q) => [q.id, q]));

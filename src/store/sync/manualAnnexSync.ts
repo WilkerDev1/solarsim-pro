@@ -220,10 +220,14 @@ export function requestManualAnnexSync(getState: () => ManualAnnexSyncHost): Pro
       const { serverUrl, authToken, currentUser } = getState().syncSettings;
       if (!authToken || !currentUser) return;
       const organizationId = currentUser.organizationId;
-      const token = () => getState().syncSettings.authToken || '';
       const isCurrent = () => {
         const now = getState().syncSettings;
         return now.serverUrl === serverUrl && !!now.authToken && now.currentUser?.id === currentUser.id && now.currentUser?.organizationId === organizationId;
+      };
+      // Se lee justo antes de cada petición (tras el hash): con otra sesión no sale nada con su token.
+      const token = () => {
+        if (!isCurrent()) throw new Error('La sesión cambió.');
+        return getState().syncSettings.authToken || '';
       };
       const scope = featureScope(serverUrl, organizationId);
       const links = ProjectAttachmentSyncService.transport(serverUrl, token);

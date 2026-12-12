@@ -6,6 +6,8 @@
  *  2. Solo descarga: no sube nada local ni activa la sincronización automática.
  *  3. Un fallo se reintenta desde esa colección; lo hecho no se repite en ese espacio.
  *  4. Reingreso con otra cuenta y marcador guardado bajo otra forma de la misma URL.
+ *  5. Nada que termine tarde se instala en otro espacio ni sin el cerrojo; lo editado aquí y borrado en el servidor queda
+ *     como conflicto recuperable.
  *
  * Store real y transporte sintético.
  */
@@ -294,6 +296,201 @@ await check('marcador completo guardado con otra forma de la URL: no repite la d
   assert.equal(gate(), false);
   assert.deepEqual(await store.getState().runAccessBootstrap(), { status: 'done' });
   assert.deepEqual(stepsSeen(), []);
+});
+
+// ── Instalaciones tardías ────────────────────────────────────────────────────────────────────────────────────────────
+/** Pausa solo el hash de `content`: deja la pasada entre la comprobación de vigencia y la escritura en el store. */
+function holdHashOf(content: string) {
+  const subtle = crypto.subtle, digest = subtle.digest.bind(subtle);
+  let reached!: () => void, release!: () => void;
+  const started = new Promise<void>((resolve) => { reached = resolve; });
+  const gateOpen = new Promise<void>((resolve) => { release = resolve; });
+  Object.defineProperty(subtle, 'digest', { configurable: true, value: async (algorithm: AlgorithmIdentifier, data: BufferSource) => {
+    if (new TextDecoder().decode(data) === content) { reached(); await gateOpen; }
+    return digest(algorithm, data);
+  } });
+  return { started, release, restore: () => { delete (subtle as { digest?: unknown }).digest; } };
+}
+const INLINE = 'data:image/png;base64,iVBORw0KGgo=';
+
+await check('cambiar de organización mientras se calcula el hash de una firma no la instala en la otra', async () => {
+  await signIn('ana');
+  const [signature] = serverData('org-uno').signatures;
+  store.setState((s) => ({ quotationLibrary: { ...s.quotationLibrary, signatures: { ...s.quotationLibrary.signatures, items: [{ ...signature, image: INLINE }] } } }) as never);
+  const hash = holdHashOf(INLINE);
+  try {
+    const running = store.getState().runAccessBootstrap();
+    await hash.started;
+    store.getState().logoutUser();
+    await signIn('leo');
+    hash.release();
+    assert.deepEqual(await running, { status: 'stale' });
+    assert.deepEqual(store.getState().quotationLibrary.signatures, { items: [], changes: {}, deletions: [], cursor: null }, 'el espacio nuevo no recibe nada de org-uno');
+    flushSimulationStorePersistence();
+    const saved = JSON.parse(localStorage.getItem('solarsim-pro-storage') ?? '{}').state;
+    assert.equal(saved.workspaceScope, scopeOf(PINNED, 'org-dos'));
+    assert.deepEqual(saved.quotationLibrary.signatures.items, [], 'tampoco en disco');
+  } finally { hash.restore(); }
+});
+
+await check('perder el cerrojo mientras se calcula el hash de una firma no instala nada', async () => {
+  await signIn('ana');
+  const [signature] = serverData('org-uno').signatures;
+  store.setState((s) => ({ quotationLibrary: { ...s.quotationLibrary, signatures: { ...s.quotationLibrary.signatures, items: [{ ...signature, image: INLINE }] } } }) as never);
+  const hash = holdHashOf(INLINE);
+  let owner = true;
+  try {
+    const running = store.getState().syncQuotationLibraryWithServer({ pullOnly: true, stillWriter: () => owner });
+    await hash.started;
+    owner = false;
+    hash.release();
+    assert.equal((await running).success, false);
+    assert.deepEqual(ids(store.getState().quotationLibrary.signatures.items), ['org-uno-signature']);
+  } finally { hash.restore(); }
+});
+
+for (const [name, path, count, run] of [
+  ['carpetas', '/api/folders', () => store.getState().folders.length, () => store.getState().syncFoldersWithServer({ pullOnly: true })],
+  ['clientes', '/api/clients', () => store.getState().clients.length, () => store.getState().syncClientsWithServer({ pullOnly: true })],
+  ['cotizaciones', '/api/quotations', () => store.getState().quotations.length, () => store.getState().syncQuotationsWithServer({ pullOnly: true })],
+  ['biblioteca', '/api/quotation-templates', () => store.getState().quotationLibrary.templates.items.length, () => store.getState().syncQuotationLibraryWithServer({ pullOnly: true })],
+] as const)
+  await check(`${name}: si la cuenta pasa a otra organización durante la descarga, lo que llega no se instala`, async () => {
+    await signIn('ana');
+    let moving: Promise<unknown> | null = null;
+    // El servidor movió la cuenta: `/me` cambia el espacio sin cerrar la sesión.
+    failures.set('/api/auth/me', () => json({ success: true, user: { ...accounts.ana, organizationId: 'org-dos' } }));
+    const real = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const response = await real(input, init);
+      if (new URL(String(input)).pathname === path) await (moving ??= store.getState().validateSession());
+      return response;
+    }) as typeof fetch;
+    try {
+      assert.equal((await run()).success, false);
+    } finally { globalThis.fetch = real; }
+    assert.equal(store.getState().workspaceScope, scopeOf(PINNED, 'org-dos'));
+    assert.equal(count(), 0);
+  });
+
+await check('sin el cerrojo, los pasos de un solo documento tampoco escriben', async () => {
+  await signIn('ana');
+  const lost = { stillWriter: () => false };
+  const before = store.getState();
+  failures.set('/api/auth/me', () => json({ success: true, user: { ...accounts.ana, name: 'Otro nombre' } }));
+  failures.set('/api/tariffs', () => json({ success: true, matrix: { ...before.tariffMatrix, resolutionCode: 'DEL-SERVIDOR' } }));
+  failures.set('/api/equipment-prices/generic', () => json({ success: true, prices: { e1: { priceUSD: 9, observedAt: stamp, observationId: 'po-00000000-0000-4000-8000-000000000009' } } }));
+  const applied: string[] = [];
+  await before.validateSession(lost);
+  if (store.getState().syncSettings.currentUser?.name !== 'Ana') applied.push('cuenta');
+  await before.loadOrganizationFeaturePolicy(lost);
+  if (Object.keys(store.getState().organizationFeaturePolicies).length !== Object.keys(before.organizationFeaturePolicies).length) applied.push('funciones');
+  await before.syncOrganizationCompanyProfile(lost);
+  if (store.getState().companies.some((c) => c.organizationId === 'org-uno')) applied.push('empresa');
+  await before.fetchTariffsFromServer(lost);
+  if (store.getState().tariffMatrix.resolutionCode === 'DEL-SERVIDOR') applied.push('tarifas');
+  const prices = before.genericPrices;
+  await before.syncPriceObservations({ pullOnly: true, ...lost });
+  if (store.getState().genericPrices !== prices) applied.push('precios');
+  assert.deepEqual(applied, []);
+});
+
+// ── Editado aquí y borrado en el servidor ────────────────────────────────────────────────────────────────────────────
+/** Una carpeta con nombre y descripción sin enviar que el servidor borró, con tres propuestas dentro. */
+const deletedFolder = (ownerId = 'u-ana') => {
+  const [folder] = serverData('org-uno').folders, [project] = serverData('org-uno').projects;
+  const inside = (id: string, syncStatus: string) => ({ ...project, id, syncServerUrl: PINNED, baseVersion: 1, syncStatus });
+  return {
+    folders: [{ ...folder, name: 'Nombre nuevo', description: 'Descripción nueva', baseVersion: 1 }],
+    folderChanges: { 'org-uno-visible': { revision: 'r', ownerId, baseVersion: 1 } },
+    activeFolderId: 'org-uno-visible',
+    projects: [inside('org-uno-p1', 'synced'), inside('p-pendiente', 'pending')],
+  };
+};
+const folderGone = () => json({ success: true, folders: [], deletedIds: ['org-uno-visible'] });
+const folderState = () => { const s = store.getState(); return { folders: s.folders.map((f) => [f.id, f.name, f.description]), changes: s.folderChanges }; };
+
+for (const [name, run] of [
+  ['primera configuración', async () => { failures.set('/api/sync/pull', () => json({ success: true, deletedIds: [], projects: serverData('org-uno').projects.slice(0, 1).map((p) => ({ ...p, folderId: undefined, version: 2 })) })); assert.deepEqual(await store.getState().runAccessBootstrap(), { status: 'done' }); }],
+  ['sincronización normal', async () => { assert.equal((await store.getState().syncFoldersWithServer()).success, false, 'el conflicto se avisa'); }],
+] as const)
+  await check(`carpeta editada aquí y borrada en el servidor (${name}): queda en conflicto, no se pierde`, async () => {
+    await signIn('ana');
+    store.setState(deletedFolder() as never);
+    failures.set('/api/folders', folderGone);
+    await run();
+    assert.deepEqual(folderState().folders, [['org-uno-visible', 'Nombre nuevo', 'Descripción nueva']]);
+    assert.equal(folderState().changes['org-uno-visible']?.serverDeleted, true);
+    assert.match(store.getState().folderSyncFeedback ?? '', /^1 carpeta/);
+    assert.deepEqual(writes(), [], 'el id borrado no se vuelve a publicar');
+    // Las propuestas se conservan; solo pierden el enlace muerto, sin tocar su estado ni su versión base.
+    const pending = store.getState().projects.find((p) => p.id === 'p-pendiente')!;
+    assert.deepEqual([pending.folderId, pending.syncStatus, pending.baseVersion], [undefined, 'pending', 1]);
+    assert.ok(store.getState().projects.every((p) => p.folderId !== 'org-uno-visible'));
+    // Sigue ahí tras otra pasada y en disco.
+    await store.getState().syncFoldersWithServer();
+    flushSimulationStorePersistence();
+    const saved = JSON.parse(localStorage.getItem('solarsim-pro-storage') ?? '{}').state;
+    assert.deepEqual([saved.folders[0].name, saved.folderChanges['org-uno-visible'].serverDeleted], ['Nombre nuevo', true]);
+    // «Conservar como carpeta nueva»: otro id, alta pendiente.
+    store.getState().resolveFolderConflict('org-uno-visible', 'keep_local');
+    const [copy] = store.getState().folders;
+    assert.notEqual(copy.id, 'org-uno-visible');
+    assert.deepEqual([store.getState().folders.length, copy.name, copy.description, copy.version, copy.baseVersion], [1, 'Nombre nuevo', 'Descripción nueva', undefined, 0]);
+    assert.deepEqual(Object.entries(store.getState().folderChanges).map(([id, c]) => [id, c.baseVersion, c.serverDeleted]), [[copy.id, 0, undefined]]);
+    assert.equal(store.getState().folderSyncFeedback, null);
+  });
+
+await check('carpeta borrada en el servidor: «Descartar mi copia» la quita, y la de otra cuenta se guarda para su dueño', async () => {
+  await signIn('ana');
+  store.setState(deletedFolder() as never);
+  failures.set('/api/folders', folderGone);
+  await store.getState().syncFoldersWithServer({ pullOnly: true });
+  store.getState().resolveFolderConflict('org-uno-visible', 'accept_server');
+  assert.deepEqual([store.getState().folders, store.getState().folderChanges, store.getState().activeFolderId], [[], {}, null]);
+  store.setState(deletedFolder('u-eva') as never);
+  await store.getState().syncFoldersWithServer({ pullOnly: true });
+  assert.equal(store.getState().folderChanges['org-uno-visible']?.serverDeleted, true);
+  store.getState().resolveFolderConflict('org-uno-visible', 'accept_server');
+  assert.equal(store.getState().folders.length, 1, 'otra cuenta no lo resuelve');
+  assert.equal(store.getState().folderSyncFeedback, null, 'ni se le avisa');
+});
+
+await check('una carpeta borrada sin cambios locales desaparece y suelta sus propuestas', async () => {
+  await signIn('ana');
+  store.setState({ ...deletedFolder(), folderChanges: {} } as never);
+  failures.set('/api/folders', folderGone);
+  assert.equal((await store.getState().syncFoldersWithServer()).success, true);
+  assert.deepEqual([store.getState().folders, store.getState().folderChanges], [[], {}]);
+  assert.ok(store.getState().projects.every((p) => !p.folderId), 'un enlace a un id borrado lo rechazaría la API');
+});
+
+await check('clientes, cotizaciones, plantillas, firmas y propuestas editados aquí y borrados en el servidor: conflicto recuperable', async () => {
+  await signIn('ana');
+  const data = serverData('org-uno'), change = { revision: 'r', ownerId: 'u-ana', baseVersion: 1 };
+  store.setState({
+    clients: [{ ...data.clients[0], name: 'Editado' }], clientChanges: { 'org-uno-cliente': change },
+    quotations: [{ ...data.quotations[0], baseVersion: 1, projectLabel: 'Editada' }], quotationChanges: { 'org-uno-cot': change },
+    quotationLibrary: {
+      templates: { items: [{ ...data.templates[0], name: 'Editada' }], changes: { 'org-uno-plantilla': change }, deletions: [], cursor: null },
+      signatures: { items: [{ ...data.signatures[0], name: 'Editada' }], changes: { 'org-uno-signature': change }, deletions: [], cursor: null },
+    },
+    projects: [{ ...data.projects[0], syncServerUrl: PINNED, baseVersion: 1, syncStatus: 'pending' }],
+  } as never);
+  const gone = (key: string, id: string) => () => json({ success: true, [key]: [], deletedIds: [id], serverTimestamp: stamp });
+  failures.set('/api/clients', gone('clients', 'org-uno-cliente'));
+  failures.set('/api/quotations', gone('quotations', 'org-uno-cot'));
+  failures.set('/api/quotation-templates', gone('templates', 'org-uno-plantilla'));
+  failures.set('/api/quotation-signatures', gone('signatures', 'org-uno-signature'));
+  failures.set('/api/sync/pull', gone('projects', 'org-uno-p1'));
+  assert.deepEqual(await store.getState().runAccessBootstrap(), { status: 'done' });
+  const s = store.getState();
+  assert.deepEqual([s.clients[0]?.name, s.clientChanges['org-uno-cliente']?.serverDeleted], ['Editado', true]);
+  assert.deepEqual([s.quotations[0]?.projectLabel, s.quotationChanges['org-uno-cot']?.serverDeleted], ['Editada', true]);
+  assert.deepEqual([s.quotationLibrary.templates.items[0]?.name, s.quotationLibrary.templates.changes['org-uno-plantilla']?.server], ['Editada', null]);
+  assert.deepEqual([s.quotationLibrary.signatures.items[0]?.name, s.quotationLibrary.signatures.changes['org-uno-signature']?.server], ['Editada', null]);
+  assert.equal(s.projects[0]?.syncStatus, 'conflict');
+  assert.equal(s.projectConflicts[`${scopeOf(PINNED)}|org-uno-p1`]?.reason, 'deleted', 'la propuesta dice que se borró, igual que tras una sincronización');
 });
 
 store.setState(initial, true);

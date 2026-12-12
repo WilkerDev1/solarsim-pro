@@ -27,7 +27,7 @@ import { passwordChangeError } from '../../features/session/passwordChange';
 import { AccountService, type AccountBootstrap } from '../../services/accountService';
 import { ACCOUNT_ERROR_CODES } from '../../../shared/accounts';
 import { CRITICAL_BOOTSTRAP_STEPS, LOCK_LOST_TEXT, bootstrapForSignIn, runAccessBootstrap as runBootstrapSteps, runDeferredBootstrap, type AccessBootstrap, type BootstrapEvent, type BootstrapOutcome, type BootstrapStepResult, type CriticalBootstrapStep } from '../../features/session/accessBootstrap';
-import type { AccessBootstrapRun } from '../types';
+import type { AccessBootstrapRun, SimulationStore } from '../types';
 
 let autoSyncDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -47,6 +47,23 @@ function applyBootstrapEvent(run: AccessBootstrapRun, event: BootstrapEvent): Ac
   if (event.type === 'progress') return { ...run, steps: { ...run.steps, [event.step]: { ...current, progress: { done: event.done, total: event.total } } } };
   const next = event.status === 'done' ? { ...current, status: 'done' as const, ...(event.detail ? { detail: event.detail } : {}) } : { ...current, status: 'running' as const };
   return { ...run, steps: { ...run.steps, [event.step]: next } };
+}
+
+/**
+ * Instala una descarga de propuestas (primera configuración y sincronización normal): reconcilia y anota el conflicto de
+ * las que tenían cambios sin enviar y el servidor borró.
+ */
+function installPulledProjects(state: SimulationStore, pulled: ProjectSimulation[], deletedIds: string[], scope: string, serverUrl: string, organizationId: string) {
+  const projects = reconcilePulledProjects(state.projects, pulled, deletedIds, new Set(state.projectDeletionQueue.filter((item) => item.scope === scope).map((item) => item.id)), serverUrl, organizationId);
+  let projectConflicts = Object.fromEntries(Object.entries(state.projectConflicts).filter(([, conflict]) => conflict.scope !== scope || projects.some(project => project.id === conflict.projectId && project.syncStatus === 'conflict')));
+  for (const project of projects) {
+    if (project.syncStatus === 'conflict' && ownsProject(project, serverUrl, organizationId) && deletedIds.includes(project.id)) {
+      projectConflicts[scope + '|' + project.id] = { scope, reason: 'deleted', projectId: project.id, localVersion: project.baseVersion ?? 0, serverVersion: 0, localProject: project, serverProject: { ...project, isDeleted: true }, lastModifiedByName: '', lastModifiedAt: '', diffs: [] };
+    }
+  }
+  projectConflicts = reuseRecord(state.projectConflicts, projectConflicts);
+  const activeConflict = state.activeConflict?.scope === scope ? projectConflicts[scope + '|' + state.activeConflict.projectId] ?? null : state.activeConflict;
+  return { projects, projectConflicts, activeConflict };
 }
 
 /** Espera entre reintentos de los diferidos; en Node no retiene el proceso. */
@@ -512,18 +529,7 @@ const closedSignOutPrompt = { open: false, syncing: false, error: null };
         ensureCurrent();
         return read.success ? { project: read.project } : read.notFound ? { project: undefined } : null;
       };
-      if (!pullError) set((state) => {
-        const projects = reconcilePulledProjects(state.projects, pulled, deletedIds, new Set(state.projectDeletionQueue.filter((item) => item.scope === scope).map((item) => item.id)), serverUrl, currentUser.organizationId);
-        let projectConflicts = Object.fromEntries(Object.entries(state.projectConflicts).filter(([, conflict]) => conflict.scope !== scope || projects.some(project => project.id === conflict.projectId && project.syncStatus === 'conflict')));
-        for (const project of projects) {
-          if (project.syncStatus === 'conflict' && ownsProject(project, serverUrl, currentUser.organizationId) && deletedIds.includes(project.id)) {
-            projectConflicts[scope + '|' + project.id] = { scope, reason: 'deleted', projectId: project.id, localVersion: project.baseVersion ?? 0, serverVersion: 0, localProject: project, serverProject: { ...project, isDeleted: true }, lastModifiedByName: '', lastModifiedAt: '', diffs: [] };
-          }
-        }
-        projectConflicts = reuseRecord(state.projectConflicts, projectConflicts);
-        const activeConflict = state.activeConflict?.scope === scope ? projectConflicts[scope + '|' + state.activeConflict.projectId] ?? null : state.activeConflict;
-        return { projects, projectConflicts, activeConflict };
-      });
+      if (!pullError) set((state) => installPulledProjects(state, pulled, deletedIds, scope, serverUrl, currentUser.organizationId));
       // The cursor advances with the cache it describes; later steps read missing documents directly. An empty
       // incremental pull leaves the cache unchanged, so the previous cursor stays valid and keeps its identity.
       if (!pullError && typeof pull.serverTimestamp === 'string' && Number.isFinite(Date.parse(pull.serverTimestamp)) && (!since || pulled.length > 0)) nextCursor = { scope, serverTimestamp: pull.serverTimestamp };
@@ -698,7 +704,7 @@ const closedSignOutPrompt = { open: false, syncing: false, error: null };
         if (!isCurrent()) return { ok: false, error: 'La sesión cambió.' };
         // Cuenta, empresa y funciones llegan juntas; con una API sin esta ruta, los pasos siguientes las piden por la suya.
         downloaded = await AccountService.bootstrap(serverUrl, token(), organizationId, transport);
-        if (downloaded && isCurrent()) get().applyAccountProfile(downloaded.account);
+        if (downloaded && isCurrent() && canWrite()) get().applyAccountProfile(downloaded.account);
         return { ok: true };
       },
       policy: async () => {
@@ -733,13 +739,10 @@ const closedSignOutPrompt = { open: false, syncing: false, error: null };
         const pulled = pull.projects;
         const deletedIds = pull.deletedIds ?? [];
         const serverTimestamp = typeof pull.serverTimestamp === 'string' && Number.isFinite(Date.parse(pull.serverTimestamp)) ? pull.serverTimestamp : null;
-        set((state) => {
-          const projects = reconcilePulledProjects(state.projects, pulled, deletedIds, new Set(state.projectDeletionQueue.filter((item) => item.scope === scope).map((item) => item.id)), serverUrl, organizationId);
-          return {
-            projects,
-            ...(serverTimestamp ? { projectSyncCursor: { scope, serverTimestamp }, syncSettings: { ...state.syncSettings, lastSyncTimestamp: serverTimestamp } } : {}),
-          };
-        });
+        set((state) => ({
+          ...installPulledProjects(state, pulled, deletedIds, scope, serverUrl, organizationId),
+          ...(serverTimestamp ? { projectSyncCursor: { scope, serverTimestamp }, syncSettings: { ...state.syncSettings, lastSyncTimestamp: serverTimestamp } } : {}),
+        }));
         return { ok: true, detail: String(pulled.filter((project) => !project.isDeleted).length) };
       },
       catalog: () => collectionStep(get().syncEquipmentWithServer(pull), 'No se pudo descargar el catálogo.'),
@@ -793,7 +796,7 @@ const closedSignOutPrompt = { open: false, syncing: false, error: null };
           isCurrent: () => session.isCurrent() && canWrite(),
           wait: deferredWait,
           steps: {
-            priceObservations: async () => { const r = await get().syncPriceObservations({ refresh: true, pullOnly: true }); return { ok: r.status !== 'error', error: r.message }; },
+            priceObservations: async () => { const r = await get().syncPriceObservations({ refresh: true, pullOnly: true, stillWriter: canWrite }); return { ok: r.status !== 'error', error: r.message }; },
             aiKey: async () => { await get().loadOrganizationAiKey({ fresh: true }); const state = get().organizationAiKeys?.state; return { ok: state === 'ready' || state === 'unsupported' }; },
           },
         }).catch(() => undefined);
@@ -814,6 +817,7 @@ const closedSignOutPrompt = { open: false, syncing: false, error: null };
 
     const result = await SyncService.getSessionIdentity(serverUrl, authToken, options);
     if (!session.sameCredentials()) return { valid: false, error: 'La sesión cambió durante la verificación.' };
+    if (options.stillWriter?.() === false) return { valid: false, error: LOCK_LOST_TEXT };
     if (result.success && result.user) {
       const freshUser = result.user;
       set((state) => {

@@ -17,6 +17,7 @@ let remote = new Map<string, ClientRecord>();
 let deletedIds: string[] = [];
 const puts: string[] = [];
 let casConflictId: string | null = null;
+let onPut: (() => void) | null = null;
 
 ClientSyncService.setTransportFactory(() => async (path, init = {}) => {
   const method = init.method || 'GET';
@@ -24,6 +25,7 @@ ClientSyncService.setTransportFactory(() => async (path, init = {}) => {
   const id = decodeURIComponent(path.slice(1).split('?')[0]);
   if (method === 'PUT') {
     puts.push(id);
+    onPut?.();
     const body = JSON.parse(String(init.body));
     if (deletedIds.includes(id)) return Response.json({ error: 'borrado' }, { status: 409 });
     if (id === casConflictId) return Response.json({ error: 'conflicto', client: remote.get(id) }, { status: 409 });
@@ -106,6 +108,16 @@ try {
   reset([], [record('client-clean', 'Limpio', 1)]);
   assert.equal((await store.getState().syncClientsWithServer()).success, true);
   assert.equal(store.getState().clients.length, 0);
+  // 2d. Edited while another client's PUT was in flight, after the deletion list was read: also a deletion conflict.
+  remote = new Map([['client-slow', record('client-slow', 'Lento', 1)]]);
+  deletedIds = ['client-late'];
+  reset([], [record('client-slow', 'Lento', 1), record('client-late', 'Tardío', 1)]);
+  store.getState().updateClientRecord('client-slow', { phone: '809-555-0001' });
+  onPut = () => { onPut = null; store.getState().updateClientRecord('client-late', { phone: '809-555-0002' }); };
+  await store.getState().syncClientsWithServer();
+  assert.equal(store.getState().clients.find((c) => c.id === 'client-late')?.phone, '809-555-0002');
+  assert.equal(store.getState().clientChanges['client-late']?.serverDeleted, true);
+
   // 3. An unresolved CAS conflict followed by a teammate's deletion becomes a deletion conflict, never a silent loss.
   const base = record('client-cas', 'Cliente CAS', 1);
   const teammate = { ...record('client-cas', 'Cliente CAS', 2), phone: '809-000-0000', updatedAt: '2026-10-02T00:00:00.000Z' };
