@@ -64,7 +64,8 @@ const OpenSignOutDialog: React.FC = () => {
     if (element && !element.open) element.showModal?.();
     return () => { if (element?.open) element.close(); };
   }, []);
-  const access = cloudAccess(state.sync, { online, outdated: isServerBlocked(SyncService.cleanUrl(state.sync.serverUrl)) });
+  // `write`: una cuenta que pasó a LECTOR no puede subir lo que dejó pendiente.
+  const access = cloudAccess(state.sync, { online, write: true, outdated: isServerBlocked(SyncService.cleanUrl(state.sync.serverUrl)) });
   return (
     <dialog
       ref={ref}

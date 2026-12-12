@@ -6,7 +6,7 @@ import { ACCOUNT_ERROR_CODES, PASSWORD_CHANGE_REQUIRED_BODY, PASSWORD_MIN_LENGTH
 import { ACCOUNTS, FEATURE_SETTINGS, ORG_ID, ORG_NAME, userJson, type SyntheticAccount } from './fixtures';
 
 type Role = keyof typeof ACCOUNTS;
-interface Entry { account: SyntheticAccount; mustChange: boolean; active: boolean; version: number; phone: string | null; jobTitle: string | null; dead: Set<string> }
+interface Entry { account: SyntheticAccount; mustChange: boolean; active: boolean; version: number; phone: string | null; jobTitle: string | null; dead: Set<string>; expired: Set<string> }
 export interface AccountReply { status: number; body: unknown; headers?: Record<string, string> }
 
 export interface AccountLifecycle {
@@ -14,6 +14,8 @@ export interface AccountLifecycle {
   edit(role: Role, patch: Partial<Pick<SyntheticAccount, 'name' | 'email'> & Pick<Entry, 'phone' | 'jobTitle'>>): void;
   /** ADMIN crea o restablece: contraseña temporal y, salvo `keepSession`, todas las sesiones fuera. */
   temporaryPassword(role: Role, password: string, options?: { keepSession?: boolean }): void;
+  /** Todas las sesiones de la cuenta caducan (`session_expired`); la contraseña sigue valiendo. */
+  expire(role: Role): void;
   suspend(role: Role): void;
   reactivate(role: Role): void;
   limitPasswordAttempts(active: boolean): void;
@@ -23,7 +25,7 @@ export interface AccountLifecycle {
 }
 
 export function createAccountLifecycle(): AccountLifecycle {
-  const entries = Object.fromEntries(Object.entries(ACCOUNTS).map(([role, account]) => [role, { account: { ...account }, mustChange: false, active: true, version: 1, phone: null, jobTitle: null, dead: new Set<string>() }])) as Record<Role, Entry>;
+  const entries = Object.fromEntries(Object.entries(ACCOUNTS).map(([role, account]) => [role, { account: { ...account }, mustChange: false, active: true, version: 1, phone: null, jobTitle: null, dead: new Set<string>(), expired: new Set<string>() }])) as Record<Role, Entry>;
   let limited = false;
   let seq = 0;
   const revoke = (entry: Entry) => { entry.dead.add(entry.account.token); entry.account.token = `e2e-token-${entry.account.id}-${++seq}`; };
@@ -48,6 +50,7 @@ export function createAccountLifecycle(): AccountLifecycle {
       entry.version++;
       if (!options.keepSession) revoke(entry);
     },
+    expire(role) { const entry = entries[role]; entry.expired.add(entry.account.token); revoke(entry); },
     suspend(role) { entries[role].active = false; revoke(entries[role]); },
     reactivate(role) { entries[role].active = true; },
     limitPasswordAttempts(value) { limited = value; },
@@ -63,7 +66,7 @@ export function createAccountLifecycle(): AccountLifecycle {
       if (!entry) {
         const former = Object.values(entries).find((item) => item.dead.has(token));
         if (former && (path === '/api/auth/me' || path === '/api/auth/refresh'))
-          return former.active ? error(401, ACCOUNT_ERROR_CODES.credentialsChanged, 'Tu contraseña o tu acceso cambiaron: vuelve a iniciar sesión.') : disabled();
+          return former.expired.has(token) && former.active ? error(401, ACCOUNT_ERROR_CODES.sessionExpired, 'Tu sesión caducó: vuelve a iniciar sesión.') : former.active ? error(401, ACCOUNT_ERROR_CODES.credentialsChanged, 'Tu contraseña o tu acceso cambiaron: vuelve a iniciar sesión.') : disabled();
         return { status: 401, body: { error: 'No autorizado' } };
       }
       if (path === '/api/auth/me' || path === '/api/auth/refresh') return session(entry);

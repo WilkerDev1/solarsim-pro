@@ -7,7 +7,7 @@ const LOGO_COLOR = new URL('../../../assets/electsun-logo-color.png', import.met
 const LOGO_WHITE = new URL('../../../assets/electsun-logo-white.png', import.meta.url).href;
 
 export const inputClass =
-  'w-full min-h-[44px] sm:min-h-[42px] rounded-lg border border-[#dce2e8] bg-white px-3 py-2.5 text-base text-[#182230] sm:text-sm placeholder:text-[#8792a2] focus-visible:outline-none focus-visible:border-[#087b58] focus-visible:ring-1 focus-visible:ring-[#087b58] dark:border-[#363b43] dark:bg-[#141619] dark:text-[#f1f3f5] dark:placeholder:text-[#7d8693] dark:focus-visible:border-[#6be0b5] dark:focus-visible:ring-[#6be0b5]';
+  'w-full min-h-[44px] sm:min-h-[42px] rounded-lg border border-[#dce2e8] bg-white px-3 py-2.5 text-base text-[#182230] sm:text-sm placeholder:text-[#8792a2] focus-visible:outline-none focus-visible:border-[#087b58] focus-visible:ring-1 focus-visible:ring-[#087b58] dark:border-[#363b43] dark:bg-[#141619] dark:text-[#f1f3f5] dark:placeholder:text-[#7d8693] dark:focus-visible:border-[#6be0b5] dark:focus-visible:ring-[#6be0b5] aria-[invalid=true]:border-[#b42335] dark:aria-[invalid=true]:border-[#ff9aaa]';
 export const labelClass = 'text-[13px] font-medium text-[#182230] dark:text-[#f1f3f5]';
 // Zonas táctiles (DESIGN.md, «Shell web móvil»): 44 px en el móvil (48 px «Entrar»); en PC, las de siempre.
 const primaryBase =

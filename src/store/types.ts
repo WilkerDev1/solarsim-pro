@@ -281,11 +281,12 @@ export interface SyncAuthSlice {
   syncProjectsWithServer: (silent?: boolean, options?: { fullPull?: boolean }) => Promise<{ success: boolean; message: string; reason?: import('../features/session/cloudAccess').CloudAccessReason }>;
   /**
    * Diálogo «Tu sesión expiró por seguridad» (no se persiste). `dismissedKey` = sesión expirada (`reauthKey`) para la
-   * que el usuario eligió «Continuar sin conexión»: no se vuelve a abrir sola para ella.
+   * que el usuario eligió «Continuar sin conexión»: no se vuelve a abrir sola para ella, salvo una vez al reconectar si lo
+   * descartó sin red (`dismissedOffline`).
    */
-  reauthPrompt: { open: boolean; dismissedKey: string | null; code?: string };
+  reauthPrompt: { open: boolean; dismissedKey: string | null; dismissedOffline?: boolean; code?: string };
   /** Abre el diálogo si la sesión requiere reautenticación y no se descartó (arranque e invalidación). */
-  ensureReauthPrompt: () => void;
+  ensureReauthPrompt: (options?: { reconnected?: boolean }) => void;
   dismissReauthPrompt: () => void;
   /** «Iniciar sesión» de una acción bloqueada: el diálogo si la sesión expiró; si no hay cuenta, Ajustes › Cuenta. */
   requestSignIn: () => void;

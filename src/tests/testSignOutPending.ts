@@ -9,7 +9,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { useSimulationStore as store, flushSimulationStorePersistence } from '../store/useSimulationStore';
 import { shouldShowAccessGate } from '../features/session/accessGate';
 import { pendingChanges, pendingChangesText } from '../features/session/pendingChanges';
-import { SignOutDialogView } from '../features/session/components/SignOutDialog';
+import { SignOutDialog, SignOutDialogView } from '../features/session/components/SignOutDialog';
 import { registerPersistFlush } from '../store/persistence/persistFlush';
 import { serializeSimulationStore } from '../store/persistence/serializeSimulationStore';
 import { BENCHMARK_PROJECT } from '../engine/referenceCase';
@@ -181,7 +181,14 @@ try {
   for (const text of ['Tienes 5 cambios sin sincronizar', '3 propuestas, 1 cliente y 1 precio', 'Sincronizar y salir', 'Salir y conservarlos en este equipo', 'Cancelar']) assert.ok(html.includes(text), text);
   const offline = markup(React.createElement(SignOutDialogView, { ...base, canSync: false, reason: 'Sin conexión: ahora no se pueden subir.' }));
   assert.ok(!offline.includes('Sincronizar y salir') && offline.includes('Sin conexión: ahora no se pueden subir.'));
-  await withOnline(false, () => undefined);
+  // Cuenta que pasó a LECTOR con cambios de cuando editaba: no puede subirlos, así que no se le ofrece.
+  await fresh();
+  editAsAna();
+  const asReader = store.getState().syncSettings;
+  store.setState({ syncSettings: { ...asReader, currentUser: { ...asReader.currentUser!, role: 'LECTOR' } }, signOutPrompt: { open: true, syncing: false, error: null } });
+  const reader = await withOnline(true, () => markup(React.createElement(SignOutDialog)));
+  assert.ok(reader.includes('Salir y conservarlos en este equipo'));
+  assert.ok(!reader.includes('Sincronizar y salir') && reader.includes('Tu rol es Lector'), 'dice por qué');
   console.log('OK testSignOutPending');
 } finally {
   store.setState(initial, true);

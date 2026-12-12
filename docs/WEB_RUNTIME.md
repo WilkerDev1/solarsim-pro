@@ -106,17 +106,17 @@ Qué pasa según lo que responda el servidor:
 
 | Respuesta | Estado | Datos de la organización |
 | --- | --- | --- |
-| Sin red, 5xx o un 403 sin `code` | Nada cambia | Abiertos |
-| 401 `session_expired`, 401 `credentials_changed` o 401 sin `code` | Sesión caducada (`reauth_required`) | Abiertos: se trabaja en local, los pendientes se conservan y `ReauthDialog` pide volver a entrar |
+| Sin red, tiempo agotado, 5xx, 429, o un 403 de una ruta de datos | Nada cambia | Abiertos |
+| `/me` o `/refresh` con 401 (`session_expired`, `credentials_changed` o sin `code`) o con un 403 sin uno de los códigos de la fila siguiente (proxy, portal cautivo) | Sesión caducada (`reauth_required`) | Abiertos: se trabaja en local, los pendientes se conservan y `ReauthDialog` pide volver a entrar (si se descartó sin red, otra vez al reconectar) |
 | 403 `account_disabled` u `organization_retired` en `/me`, `/refresh` o al iniciar sesión con el correo de la cuenta recordada | Cuenta suspendida (`accessBlock`) | Cerrados: el espacio se archiva entero y la puerta muestra «Tu cuenta está suspendida» |
 
-**Suspendida** exige esa respuesta explícita: estar sin conexión nunca bloquea. No se borra nada del espacio (solo la caché de anexos descargados) y `accessBlock` se persiste, así que reiniciar o quedarse sin red no lo salta. Lo quita cualquier inicio de sesión correcto; si es la misma cuenta, recupera el espacio y sube sus pendientes. Es un bloqueo de la interfaz: los datos archivados siguen en el disco sin cifrar.
+**Suspendida** exige esa respuesta explícita: estar sin conexión nunca bloquea. No se borra nada del espacio (solo la caché de anexos descargados) y `accessBlock` se escribe en disco en el momento, así que reiniciar o quedarse sin red no lo salta. Lo quita cualquier inicio de sesión correcto; si es la misma cuenta, recupera el espacio y sube sus pendientes. Es un bloqueo de la interfaz: los datos archivados siguen en el disco sin cifrar.
 
 ## Cerrar sesión con cambios sin sincronizar
 
 `requestSignOut` cuenta lo que el servidor no confirmó (`pendingChanges`: propuestas, clientes, cotizaciones, plantillas y firmas, carpetas, equipos, precios y anexos; un conflicto cuenta, una propuesta `local_only` no). Con cero cierra directo; si no, `SignOutDialog` dice cuántos hay y ofrece:
 
-- **Sincronizar y salir** (solo si se puede salir a la nube). Cierra únicamente cuando no queda ninguno; si falla, explica cuántos quedan y sigue dentro.
+- **Sincronizar y salir** (solo si se puede salir a la nube y la cuenta puede escribir; si no, se dice por qué). Cierra únicamente cuando no queda ninguno; si falla, explica cuántos quedan y sigue dentro.
 - **Salir y conservarlos en este equipo.** Escribe en disco antes de cerrar; si no se puede guardar, no cierra. Se suben al volver a entrar con la misma cuenta.
 - **Cancelar.**
 

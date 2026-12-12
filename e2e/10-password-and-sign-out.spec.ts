@@ -1,13 +1,13 @@
 /**
  * Sesión de Solo Electsun en Chromium real (PC 1440 y móvil 390): contraseña temporal dentro de la puerta, restablecida con
- * la app abierta sin perder lo que se estaba escribiendo, sin conexión, cierre de sesión con cambios sin sincronizar, cuenta
+ * la app abierta sin perder lo que se estaba escribiendo, sin conexión, sesión caducada, cierre de sesión con cambios sin sincronizar, cuenta
  * suspendida y segunda cuenta en el mismo equipo. Backend sintético; capturas en `E2E_SCREENSHOT_DIR`.
  */
 import { expect, test, type Page } from '@playwright/test';
 import { ACCOUNTS, PROPOSAL_NAME, STORAGE_KEY, type SyntheticAccount } from './helpers/fixtures';
 import { installMockBackend, type MockBackend } from './helpers/mockBackend';
 import { composer, expectNoHorizontalOverflow, expectSyntheticNetworkOnly, expectTouchTarget, gate, isMobileProject, login, openApp, seedStorage, shot, waitForSplash } from './helpers/app';
-import { isMobileShell, openAssistantPanel } from './helpers/navigation';
+import { goToProposals, isMobileShell, openAssistantPanel } from './helpers/navigation';
 
 const TEMPORARY = 'Kx7m-Tq4w-Zh9p-Rd3n';
 const OWN = 'mi-clave-propia-2026';
@@ -194,6 +194,40 @@ test('cerrar sesión con cambios sin sincronizar: cancelar, sincronizar, conserv
   // Al volver su autora, se sube solo.
   await login(page, ACCOUNTS.EDITOR);
   await expect.poll(pushed).toBe(true);
+  expectSyntheticNetworkOnly(backend);
+});
+
+test('sesión caducada: se sigue en local, se vuelve a pedir al reconectar y lo pendiente sube al entrar', async ({ page, context }, testInfo) => {
+  const device = isMobileProject(testInfo) ? 'movil-390' : 'pc-1440';
+  const backend = await installMockBackend(page);
+  await seedStorage(page);
+  await openApp(page, ACCOUNTS.EDITOR);
+  await editOffline(page, backend, 'Clínica editada en local');
+  backend.accounts.expire('EDITOR');
+  await refocus(page);
+  const dialog = page.getByTestId('reauth-dialog');
+  await expect(dialog.getByRole('heading', { name: 'Tu sesión expiró por seguridad' })).toBeVisible();
+  await expectNoHorizontalOverflow(page);
+  await shot(page, `sesion-caducada-dialogo-${device}.png`);
+
+  // Sin red y descartado: los datos siguen abiertos y no insiste.
+  await context.setOffline(true);
+  await dialog.getByRole('button', { name: 'Continuar sin conexión' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(gate(page)).toHaveCount(0);
+  await goToProposals(page);
+  await expect(page.getByText('Clínica editada en local').filter({ visible: true }).first()).toBeVisible();
+  if (!(await isMobileShell(page))) await expect(page.getByTestId('session-status-indicator')).toBeVisible();
+  await shot(page, `sesion-caducada-local-${device}.png`);
+
+  // Al reconectar vuelve a pedirla; al entrar, lo pendiente sube.
+  backend.pushDown = false;
+  await context.setOffline(false);
+  await expect(dialog).toBeVisible();
+  await dialog.getByLabel(/^Contraseña de/).fill(ACCOUNTS.EDITOR.password);
+  await dialog.getByRole('button', { name: 'Iniciar sesión' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect.poll(() => [...backend.projects.values()].some((project) => project.client.name === 'Clínica editada en local')).toBe(true);
   expectSyntheticNetworkOnly(backend);
 });
 

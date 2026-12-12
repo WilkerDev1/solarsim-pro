@@ -6,7 +6,7 @@ import { reauthText, sessionStatus } from '../cloudAccess';
 
 /**
  * «Tu sesión expiró por seguridad» (acción requerida). Montado una vez en App; se abre solo una vez por sesión expirada
- * (`ensureReauthPrompt`) y lo reabren el indicador de la barra y las acciones bloqueadas (`requestSignIn`).
+ * (`ensureReauthPrompt`), otra al volver la conexión si se descartó sin red, y lo reabren el indicador de la barra y las acciones bloqueadas (`requestSignIn`).
  * Un <dialog> nativo modal queda en la capa superior, también sobre Ajustes.
  */
 export const ReauthDialog: React.FC = () => {
@@ -31,6 +31,11 @@ export const ReauthDialog: React.FC = () => {
 
   // Al arrancar con una sesión que ya había expirado (y al cambiar de estado), avisa una vez.
   useEffect(() => { ensureReauthPrompt(); }, [status, ensureReauthPrompt]);
+  useEffect(() => {
+    const reconnected = () => ensureReauthPrompt({ reconnected: true });
+    window.addEventListener('online', reconnected);
+    return () => window.removeEventListener('online', reconnected);
+  }, [ensureReauthPrompt]);
 
   const visible = open && status === 'reauth_required' && !!user;
   useEffect(() => {

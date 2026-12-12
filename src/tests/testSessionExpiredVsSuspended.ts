@@ -97,6 +97,16 @@ try {
   assert.equal(consultantIdentity(store.getState()).jobTitle, 'Ingeniero', 'identidad sin sesión');
   assert.notEqual(reauthText('credentials_changed').title, reauthText('session_expired').title);
   assert.match(reauthText('credentials_changed').detail, /temporal/);
+  // «Continuar sin conexión» sin red: al reconectar se vuelve a pedir una vez. Descartado con red, solo lo reabre la persona.
+  await withOnline(false, () => store.getState().dismissReauthPrompt());
+  store.getState().ensureReauthPrompt();
+  assert.equal(store.getState().reauthPrompt.open, false, 'sin red no insiste');
+  store.getState().ensureReauthPrompt({ reconnected: true });
+  assert.equal(store.getState().reauthPrompt.open, true, 'al reconectar pide volver a entrar');
+  assert.equal(store.getState().reauthPrompt.code, 'session_expired');
+  await withOnline(true, () => store.getState().dismissReauthPrompt());
+  store.getState().ensureReauthPrompt({ reconnected: true });
+  assert.equal(store.getState().reauthPrompt.open, false, 'una conexión inestable no repite el aviso');
   await store.getState().loginUser(luis.email, luis.password);
   await until(() => api.projects.has('p-caducada'), 'lo pendiente sube al volver a entrar');
 
@@ -115,6 +125,9 @@ try {
   api.suspend('u-luis');
   await store.getState().syncProjectsWithServer(true);
   await until(() => !!store.getState().accessBlock, 'cuenta suspendida');
+  const onDisk = JSON.parse(localStorage.getItem('solarsim-pro-storage')!).state;
+  assert.equal(onDisk.accessBlock?.accountId, 'u-luis', 'el bloqueo llega al disco al momento: cerrar la app no lo salta');
+  assert.equal(onDisk.syncSettings.currentUser, null);
   let state = store.getState();
   assert.equal(state.accessBlock?.code, 'account_disabled');
   assert.equal(state.accessBlock?.email, luis.email);

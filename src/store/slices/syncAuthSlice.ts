@@ -91,6 +91,8 @@ const closedSignOutPrompt = { open: false, syncing: false, error: null };
     const accessBlock = { scope: scopeOfSession(syncSettings), accountId: user.id, email: user.email, name: user.name, code, at: new Date().toISOString(), pendingCount: pendingChanges(get()).total };
     get().logoutUser();
     set({ accessBlock });
+    // Al disco ya, no en la siguiente escritura diferida: cerrar la app a la fuerza no reabre los datos.
+    flushPersistedState();
   };
   /** Lo que se descarga al entrar en un espacio ya configurado. */
   const loadAfterSignIn = () => {
@@ -164,11 +166,13 @@ const closedSignOutPrompt = { open: false, syncing: false, error: null };
 
   return {
   reauthPrompt: closedReauthPrompt,
-  ensureReauthPrompt: () => {
+  ensureReauthPrompt: ({ reconnected = false } = {}) => {
     const { syncSettings, reauthPrompt } = get();
-    if (!reauthPrompt.open && shouldAutoOpenReauth(sessionStatus(syncSettings), reauthKey(syncSettings), reauthPrompt.dismissedKey)) set({ reauthPrompt: { ...reauthPrompt, open: true } });
+    // Descartado sin red («Continuar sin conexión»): al volver la conexión ese descarte ya no vale.
+    const dismissedKey = reconnected && reauthPrompt.dismissedOffline ? null : reauthPrompt.dismissedKey;
+    if (!reauthPrompt.open && shouldAutoOpenReauth(sessionStatus(syncSettings), reauthKey(syncSettings), dismissedKey)) set({ reauthPrompt: { ...reauthPrompt, open: true } });
   },
-  dismissReauthPrompt: () => set((state) => ({ reauthPrompt: { ...state.reauthPrompt, open: false, dismissedKey: reauthKey(state.syncSettings) } })),
+  dismissReauthPrompt: () => set((state) => ({ reauthPrompt: { ...state.reauthPrompt, open: false, dismissedKey: reauthKey(state.syncSettings), dismissedOffline: typeof navigator !== 'undefined' && navigator.onLine === false } })),
   requestSignIn: () => {
     const { syncSettings, reauthPrompt } = get();
     if (sessionStatus(syncSettings) === 'reauth_required') set({ reauthPrompt: { ...reauthPrompt, open: true } });
