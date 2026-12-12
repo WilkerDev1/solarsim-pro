@@ -402,5 +402,7 @@ export function mergeEquivalentWorkspaces(first: OrganizationWorkspace, second: 
     genericPrices,
     pricePending: { observations: unionById(a.pricePending.observations, b.pricePending.observations), voids: unionById(a.pricePending.voids, b.pricePending.voids) },
     proposalPriceLive,
+    knownAccount: a.knownAccount ?? b.knownAccount,
+    lastAccountId: a.lastAccountId ?? b.lastAccountId,
   };
 }

@@ -33,7 +33,7 @@ export function ProjectActionsMenu({ project }: { project: ProjectSimulation }) 
   const [position, setPosition] = useState<{ top: number; right: number } | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
-  const readOnly = !!syncSettings.authToken && isReaderRole(syncSettings.currentUser?.role);
+  const readOnly = isReaderRole(syncSettings.currentUser?.role);
   const close = () => { setPosition(null); triggerRef.current?.focus(); };
   // «Crear cotización» y la última cotización enlazada (solo se calcula con el menú abierto).
   const quotationActions = position

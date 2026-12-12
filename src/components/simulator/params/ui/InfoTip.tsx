@@ -40,8 +40,9 @@ export const InfoTip: React.FC<InfoTipProps> = ({ text, label = 'Más informaci�
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Tras montar, el tooltip va en un portal a `body`: ni el overflow ni el apilamiento del dock (barra lateral) lo tapan.
-  const [mounted, setMounted] = useState(false);
-  useEffect(() => { setMounted(true); }, []);
+  // Dentro de un <dialog> modal el portal va al propio diálogo: lo que queda fuera de la capa superior no se ve.
+  const [host, setHost] = useState<HTMLElement | null>(null);
+  useEffect(() => { setHost(buttonRef.current?.closest('dialog') ?? document.body); }, []);
   // Shell móvil (táctil): tocar el ⓘ abre y vuelve a tocar cierra; el ratón emulado y el foco no lo abren solos.
   const touch = useShellMode() === 'mobile';
   const [pinned, setPinned] = useState(false);
@@ -147,7 +148,7 @@ export const InfoTip: React.FC<InfoTipProps> = ({ text, label = 'Más informaci�
       >
         <Info size={14} strokeWidth={2} aria-hidden="true" />
       </button>
-      {mounted ? createPortal(tooltip, document.body) : tooltip}
+      {host ? createPortal(tooltip, host) : tooltip}
     </span>
   );
 };

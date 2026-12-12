@@ -2,7 +2,7 @@ import React, { useEffect, useId, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { KeyRound, Loader2 } from 'lucide-react';
 import { useSimulationStore } from '../../../store/useSimulationStore';
-import { restrictionText, sessionStatus } from '../cloudAccess';
+import { reauthText, sessionStatus } from '../cloudAccess';
 
 /**
  * «Tu sesión expiró por seguridad» (acción requerida). Montado una vez en App; se abre solo una vez por sesión expirada
@@ -10,15 +10,16 @@ import { restrictionText, sessionStatus } from '../cloudAccess';
  * Un <dialog> nativo modal queda en la capa superior, también sobre Ajustes.
  */
 export const ReauthDialog: React.FC = () => {
-  const { open, status, user, serverUrl, ensureReauthPrompt, dismissReauthPrompt, loginUser, openSettingsModal } = useSimulationStore(useShallow((s) => ({
+  const { open, code, status, user, serverUrl, ensureReauthPrompt, dismissReauthPrompt, loginUser, requestSignOut } = useSimulationStore(useShallow((s) => ({
     open: s.reauthPrompt.open,
+    code: s.reauthPrompt.code,
     status: sessionStatus(s.syncSettings),
     user: s.syncSettings.currentUser,
     serverUrl: s.syncSettings.serverUrl,
     ensureReauthPrompt: s.ensureReauthPrompt,
     dismissReauthPrompt: s.dismissReauthPrompt,
     loginUser: s.loginUser,
-    openSettingsModal: s.openSettingsModal,
+    requestSignOut: s.requestSignOut,
   })));
   const dialog = useRef<HTMLDialogElement>(null);
   const password = useRef<HTMLInputElement>(null);
@@ -43,9 +44,10 @@ export const ReauthDialog: React.FC = () => {
   useEffect(() => { setValue(''); setError(null); setPending(false); }, [visible]);
 
   if (!visible) return null;
-  const text = restrictionText('reauth_required');
+  const text = reauthText(code);
   const continueOffline = () => { if (dialog.current?.open) dialog.current.close(); dismissReauthPrompt(); };
-  const useOtherAccount = () => { continueOffline(); openSettingsModal('account'); };
+  // Otra cuenta entra por la puerta; con cambios sin sincronizar, antes pregunta qué hacer con ellos.
+  const useOtherAccount = () => { continueOffline(); requestSignOut(); };
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!value || pending) return;

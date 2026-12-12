@@ -64,7 +64,7 @@ Solo para desarrollo y QA existe un override de compilación: `VITE_SOLARSIM_DES
 
 ## Puerta de acceso (`AccessGate`)
 
-La misma puerta en escritorio y web (`src/features/session/components/AccessGate.tsx`). `PlatformShell` (alrededor de App en `src/main.tsx`) la muestra si `shouldShowAccessGate(syncSettings, accessBootstrap, { qaFixture })` (`src/features/session/accessGate.ts`): sin `currentUser`, o con cuenta pero sin la primera configuración terminada. Nunca en las páginas de QA (`/scripts/qa/fixtures/` o `window.__SOLARSIM_QA_FIXTURE__`), que montan App directamente; esa excepción solo existe en compilaciones de desarrollo/QA (`qaFixturesAllowedInBuild`: servidor de Vite o `vite build --mode qa`). En `build:web` de producción la ruta recibe el SPA por el fallback del servidor y en Electron empaquetado no hay fixtures: ahí la puerta aparece igual. Una sesión expirada (`reauth_required`) con la configuración ya hecha NO muestra la puerta: la sigue atendiendo `ReauthDialog` y lo local sigue usable.
+La misma puerta en escritorio y web (`src/features/session/components/AccessGate.tsx`). `PlatformShell` (alrededor de App en `src/main.tsx`) la muestra si `shouldShowAccessGate(syncSettings, accessBootstrap, { qaFixture })` (`src/features/session/accessGate.ts`): sin `currentUser`, con cuenta pero sin la primera configuración terminada, o con una contraseña temporal sin cambiar. Las pantallas (`accessGateStage`) son inicio de sesión, cuenta suspendida, cambio de contraseña y descarga. Nunca en las páginas de QA (`/scripts/qa/fixtures/` o `window.__SOLARSIM_QA_FIXTURE__`), que montan App directamente; esa excepción solo existe en compilaciones de desarrollo/QA (`qaFixturesAllowedInBuild`: servidor de Vite o `vite build --mode qa`). En `build:web` de producción la ruta recibe el SPA por el fallback del servidor y en Electron empaquetado no hay fixtures: ahí la puerta aparece igual. Una sesión expirada (`reauth_required`) con la configuración ya hecha NO muestra la puerta: la sigue atendiendo `ReauthDialog` y lo local sigue usable.
 
 - **Inicio de sesión.** Solo cuentas existentes por `loginUser`: misma organización, rol (ADMIN, EDITOR, LECTOR), política y proyectos. Las propuestas y clientes locales no se asignan a la organización. No hay registro público en el cliente: la puerta dice, discreta, «¿No tienes cuenta u olvidaste la contraseña? Pídesela a un administrador de Electsun.» Sin conexión y sin configuración previa queda bloqueada con «Sin conexión: la primera configuración necesita internet».
 - **Marcador de configuración** (`accessBootstrap` en el mismo blob persistido): `{ scope, status: 'pending' | 'done', completedAt, completedSteps, doneScopes? }`. Al hidratar un estado anterior sin marcador, una cuenta recordada pasa a `done` (quien ya usaba la app no repite nada), y los espacios de otras organizaciones que ese estado tenía archivados quedan en `doneScopes`. El marcador vale solo para su ámbito (servidor + organización): la puerta exige que `scope` coincida con el espacio activo, `switchOrganization`, `setSyncSettings` y una cuenta que el servidor movió de organización lo cambian al espacio nuevo, y la hidratación no conserva como completo uno de otro ámbito con usuario recordado. Iniciar sesión en el mismo ámbito conserva el marcador; en otro ya configurado en este equipo (`doneScopes`: volver a otra organización, o cerrar sesión, entrar con otra cuenta y volver) vuelve `done` sin repetir la descarga, también sin conexión; en uno nuevo empieza `pending`. Si el `/me` del paso «Cuenta» trae la cuenta en otra organización, el arranque en curso termina `stale`, suelta su vista y la puerta relanza para el espacio nuevo. Solo pasa a `done` después de que el guardado en disco se confirme (`flushPersistedState`); si falla (cuota llena) la puerta lo dice y no lo marca.
@@ -75,8 +75,51 @@ La misma puerta en escritorio y web (`src/features/session/components/AccessGate
 - **Web.** Solo la pestaña con el cerrojo de escritura descarga; las demás esperan. La propiedad se comprueba entre pasos y antes de cada escritura: si otra pestaña roba el cerrojo, esta aborta lo que tenía en vuelo, no aplica lo que llegue, no corre ningún paso posterior (el catálogo no sube cambios pendientes) y lo dice como «Otra pestaña tiene el control», nunca como «sin espacio».
 - **MCP local (Electron).** Al desmontarse App (cerrar sesión vuelve a la puerta), el renderer avisa a main (`mcp:renderer-not-ready`) y las llamadas responden `renderer_not_ready` al instante en vez de agotar el tiempo de espera.
 - En PC es una tarjeta centrada; en el móvil ocupa `100dvh` con las zonas seguras. Respeta el modo claro u oscuro. Las aclaraciones van en ⓘ; solo los errores reales usan color de error.
-- **Cerrar sesión** vuelve a la puerta sin borrar el espacio de la organización (se archiva como antes); volver a entrar con la misma cuenta no repite la descarga.
+- **Cerrar sesión** vuelve a la puerta sin borrar el espacio de la organización (se archiva); volver a entrar con la misma cuenta no repite la descarga. Con cambios sin sincronizar, primero [pregunta](#cerrar-sesión-con-cambios-sin-sincronizar).
 - La API tiene cerrado `/api/auth/register` (403 `registration_disabled`); el cliente no lo llama.
+
+### Cambio obligatorio de contraseña
+
+Una cuenta con contraseña temporal (`currentUser.mustChangePassword`) ve «Crea tu nueva contraseña» antes de descargar nada (`PasswordChangeCard`). `changePassword` llama a `POST /api/auth/password`, sustituye el token por el devuelto y la descarga sigue.
+
+- **La temporal no se guarda.** Vive en una variable del slice, nunca en el estado ni en disco, y se olvida al cambiarla, al cerrar sesión, al cambiar de sesión o si el servidor la rechaza. Recién tecleada no se vuelve a pedir; tras recargar, o si el aviso llega con la app abierta, la tarjeta pide «Contraseña temporal».
+- **Con la app abierta.** Un 403 `password_change_required` de cualquier ruta muestra el mismo paso encima (`PasswordOverlay`, diálogo nativo que no se cierra con Escape). App sigue montada y la época de sesión no cambia: los borradores siguen donde estaban y los cambios locales, en su cola.
+- **Restablecida por un ADMIN.** El servidor invalida antes el token (`credentials_changed`), así que el camino habitual es `ReauthDialog` → entrar con la temporal → este paso.
+- **Reglas y errores.** Las de la API: entre 8 y 256 caracteres y distinta de la temporal. Los errores se muestran en español por `code`, en su campo y con el foco. El 429 pide esperar (en otro origen `Retry-After` no es legible y se dice «unos minutos»). Sin conexión no se puede cambiar: se dice y queda «Cerrar sesión».
+
+## Última cuenta conocida
+
+`knownAccount` guarda en el espacio la ficha de la cuenta (`account` de `/api/bootstrap`, o `/api/me/profile` después: nombre, rol, teléfono, cargo, versión). Sin red da la identidad, el rol de la interfaz (un LECTOR sigue en solo lectura aunque no haya token) y los datos del consultor. Solo vale si su `id` es el de `currentUser`, y una `version` menor nunca pisa una mayor. Una API sin esas rutas sigue funcionando con los datos del inicio de sesión.
+
+Qué pasa según lo que responda el servidor:
+
+| Respuesta | Estado | Datos de la organización |
+| --- | --- | --- |
+| Sin red, 5xx o un 403 sin `code` | Nada cambia | Abiertos |
+| 401 `session_expired`, 401 `credentials_changed` o 401 sin `code` | Sesión caducada (`reauth_required`) | Abiertos: se trabaja en local, los pendientes se conservan y `ReauthDialog` pide volver a entrar |
+| 403 `account_disabled` u `organization_retired` en `/me`, `/refresh` o al iniciar sesión con el correo de la cuenta recordada | Cuenta suspendida (`accessBlock`) | Cerrados: el espacio se archiva entero y la puerta muestra «Tu cuenta está suspendida» |
+
+**Suspendida** exige esa respuesta explícita: estar sin conexión nunca bloquea. No se borra nada del espacio (solo la caché de anexos descargados) y `accessBlock` se persiste, así que reiniciar o quedarse sin red no lo salta. Lo quita cualquier inicio de sesión correcto; si es la misma cuenta, recupera el espacio y sube sus pendientes. Es un bloqueo de la interfaz: los datos archivados siguen en el disco sin cifrar.
+
+## Cerrar sesión con cambios sin sincronizar
+
+`requestSignOut` cuenta lo que el servidor no confirmó (`pendingChanges`: propuestas, clientes, cotizaciones, plantillas y firmas, carpetas, equipos, precios y anexos; un conflicto cuenta, una propuesta `local_only` no). Con cero cierra directo; si no, `SignOutDialog` dice cuántos hay y ofrece:
+
+- **Sincronizar y salir** (solo si se puede salir a la nube). Cierra únicamente cuando no queda ninguno; si falla, explica cuántos quedan y sigue dentro.
+- **Salir y conservarlos en este equipo.** Escribe en disco antes de cerrar; si no se puede guardar, no cierra. Se suben al volver a entrar con la misma cuenta.
+- **Cancelar.**
+
+Siempre se vuelve a la puerta, y la siguiente entrada empieza en el panel.
+
+### Otra cuenta en el mismo equipo
+
+Lo sincronizado de la organización se comparte; lo pendiente es de quien lo hizo, porque el servidor registra como autor a quien lo sube. Al cambiar de cuenta dentro de la misma organización (`changeSession`, `src/store/sync/accountHandover.ts`):
+
+1. Los pendientes de la cuenta anterior se apartan en `accountPending["servidor|organización|cuenta"]`, con sus conflictos e historial. La otra cuenta no los ve, no los cuenta y no los sube.
+2. Los cursores de descarga se reinician para que la cuenta nueva reciba la versión del servidor de esos registros.
+3. Cuando la dueña vuelve a entrar, recupera sus pendientes y se suben.
+
+Un espacio archivado por una versión anterior no dice de quién son sus pendientes: se queda como estaba y los recibe quien entre.
 
 ## Almacenamiento en el navegador (`src/platform/webStorageGuard.ts`)
 

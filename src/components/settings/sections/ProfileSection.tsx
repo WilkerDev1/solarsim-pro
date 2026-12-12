@@ -2,11 +2,14 @@ import { isAdminRole, isReaderRole, normalizeRole } from '../../../../shared/per
 import React, { useEffect, useRef, useState } from 'react';
 import { useSimulationStore } from '../../../store/useSimulationStore';
 import { useShallow } from 'zustand/react/shallow';
+import { consultantIdentity } from '../../../features/session/knownAccount';
 import { NO_ACCOUNT_TEXT } from '../../../features/session/accessGate';
 import { User, Edit3, LogOut, RefreshCw, CheckCircle2, AlertCircle, Shield, Building2, Eye, EyeOff } from 'lucide-react';
 
 export const ProfileSection: React.FC = () => {
-  const { syncSettings, loginUser, logoutUser, validateSession } = useSimulationStore(useShallow((s) => ({ syncSettings: s.syncSettings, loginUser: s.loginUser, logoutUser: s.logoutUser, validateSession: s.validateSession })));
+  const { syncSettings, loginUser, requestSignOut, validateSession, knownAccount, localUserProfile } = useSimulationStore(useShallow((s) => ({ syncSettings: s.syncSettings, loginUser: s.loginUser, requestSignOut: s.requestSignOut, validateSession: s.validateSession, knownAccount: s.knownAccount, localUserProfile: s.localUserProfile })));
+  // Con o sin conexión: la última cuenta conocida de este espacio.
+  const identity = consultantIdentity({ syncSettings, knownAccount, localUserProfile });
   const currentUser = syncSettings.currentUser;
   const mounted = useRef(true);
   const authRequest = useRef(0);
@@ -175,6 +178,11 @@ export const ProfileSection: React.FC = () => {
                     className="w-full px-3.5 py-2 rounded-xl text-sm border border-slate-200 dark:border-[#27272a] bg-slate-50/70 dark:bg-[#121214] text-slate-800 dark:text-zinc-200 focus:outline-hidden"
                   />
                 </div>
+                {(identity.jobTitle || identity.phone) && (
+                  <p data-testid="account-contact" className="m-0 text-xs text-slate-500 dark:text-zinc-400 md:col-span-2">
+                    {[identity.jobTitle, identity.phone].filter(Boolean).join(' · ')}
+                  </p>
+                )}
               </div>
 
               {/* Empresa y Servidor */}
@@ -234,7 +242,7 @@ export const ProfileSection: React.FC = () => {
                   </button>
                   <button
                     type="button"
-                    onClick={logoutUser}
+                    onClick={requestSignOut}
                     className="px-3.5 py-2 rounded-xl text-xs font-semibold border border-slate-300 dark:border-zinc-700 text-slate-600 dark:text-zinc-400 hover:bg-slate-100 dark:hover:bg-zinc-800 transition-all cursor-pointer shrink-0"
                   >
                     Iniciar con otra cuenta
@@ -258,7 +266,7 @@ export const ProfileSection: React.FC = () => {
                       <span>Verificar Conexión</span>
                     </button>
                     <button
-                      onClick={logoutUser}
+                      onClick={requestSignOut}
                       className="px-3 py-1.5 rounded-xl text-xs font-bold border border-rose-200 dark:border-rose-900/40 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors flex items-center gap-1.5 cursor-pointer"
                     >
                       <LogOut className="w-3.5 h-3.5" />

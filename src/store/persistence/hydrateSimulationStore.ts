@@ -1,9 +1,10 @@
 import { normalizeCompanyProfiles } from './companyProfiles';
-import { changeWorkspace, dropActiveWorkspaceArchive, initializeWorkspaces, workspaceScope as scopeOfSession } from '../sync/organizationWorkspace';
+import { dropActiveWorkspaceArchive, initializeWorkspaces, workspaceScope as scopeOfSession } from '../sync/organizationWorkspace';
 import { annexSessionKey } from '../sync/manualAnnexRegistry';
 import { purgeSessionAnnexCaches } from '../sync/remoteAnnexPurge';
 import { PRODUCTION_API_ORIGIN, pinnedApiOrigin } from '../../platform/runtime';
 import type { SimulationStore } from '../types';
+import { changeSession } from '../sync/accountHandover';
 import { downloadedArchiveScopes, sameApiOrigin, unifyEquivalentScopes } from './equivalentServerScopes';
 import type { LegacyProjectSpecs, ProjectSimulation } from '../../types';
 import { DEFAULT_EQUIPMENT_CATALOG } from '../../data/defaultEquipmentCatalog';
@@ -253,6 +254,7 @@ export function hydrateSimulationStore(state: SimulationStore | undefined, optio
     state.companies = normalizeCompanyProfiles(state.companies, true);
     if (!state.companies.some(c => c.id === state.activeCompanyId)) state.activeCompanyId = state.companies.find(c => c.isDefault)!.id;
     state.localUserProfile = { ...state.localUserProfile, activeCompanyId: state.activeCompanyId };
+    state.accountPending ||= {};
     initializeWorkspaces(state);
     dropActiveWorkspaceArchive(state);
     const downloadedScopes = downloadedArchiveScopes(state, pinnedApiOrigin());
@@ -310,7 +312,7 @@ export function pinWebApiOrigin(state: SimulationStore, deps: { pinned?: string 
   }
   const previousScope = state.workspaceScope || scopeOfSession(state.syncSettings);
   const syncSettings = { ...state.syncSettings, serverUrl: pinned, authToken: null, currentUser: null, lastSyncTimestamp: null };
-  Object.assign(state, changeWorkspace(state, syncSettings), { syncSettings });
+  Object.assign(state, changeSession(state, syncSettings), { syncSettings });
   // Otro servidor y sin sesión: nada de lo descargado por la cuenta anterior se queda en este equipo.
   void (deps.purge ?? purgeSessionAnnexCaches)({ previousScope });
 }

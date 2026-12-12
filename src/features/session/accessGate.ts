@@ -5,6 +5,7 @@
  */
 import type { SyncSettings } from '../../types';
 import type { WriterLockStatus } from '../../platform/webStorageGuard';
+import type { AccessBlock } from '../../store/types';
 import { featureScope } from '../../../shared/applicationFeatures';
 import { qaFixturesAllowedInBuild } from '../../platform/runtime';
 import { isBootstrapDoneFor, type AccessBootstrap } from './accessBootstrap';
@@ -24,14 +25,26 @@ export function activeAccessScope(sync: Pick<SyncSettings, 'currentUser' | 'serv
  * organización o servidor no vale). Una sesión expirada (usuario sin token) con el arranque completo no vuelve a la
  * puerta: la app abre sin conexión y la atiende ReauthDialog. Nunca en las páginas de QA.
  */
-export function shouldShowAccessGate(sync: Pick<SyncSettings, 'currentUser' | 'serverUrl'>, bootstrap: Pick<AccessBootstrap, 'status' | 'scope'> | null | undefined, context: AccessGateContext): boolean {
+export function shouldShowAccessGate(sync: Pick<SyncSettings, 'currentUser' | 'serverUrl'> & Partial<Pick<SyncSettings, 'authToken'>>, bootstrap: Pick<AccessBootstrap, 'status' | 'scope'> | null | undefined, context: AccessGateContext): boolean {
   if (context.qaFixture) return false;
-  return !sync.currentUser || !isBootstrapDoneFor(bootstrap, activeAccessScope(sync));
+  return passwordChangePending(sync) || !sync.currentUser || !isBootstrapDoneFor(bootstrap, activeAccessScope(sync));
 }
 
-/** Qué muestra la puerta: el formulario (sin sesión utilizable) o la lista de pasos de la primera configuración. */
-export function accessGateStage(sync: Pick<SyncSettings, 'currentUser' | 'authToken'>): 'sign_in' | 'bootstrap' {
-  return sync.currentUser && sync.authToken ? 'bootstrap' : 'sign_in';
+/** Sesión válida con contraseña temporal: la API responde 403 `password_change_required` a todo salvo el cambio. */
+export function passwordChangePending(sync: Partial<Pick<SyncSettings, 'currentUser' | 'authToken'>>): boolean {
+  return !!sync.authToken && sync.currentUser?.mustChangePassword === true;
+}
+
+export type AccessGateStage = 'sign_in' | 'blocked' | 'password_change' | 'bootstrap';
+
+/**
+ * Qué muestra la puerta: la cuenta suspendida de este equipo, el formulario (sin sesión utilizable), el cambio de la
+ * contraseña temporal (antes de descargar nada) o la lista de pasos de la primera configuración.
+ */
+export function accessGateStage(sync: Pick<SyncSettings, 'currentUser' | 'authToken'>, block: AccessBlock | null = null): AccessGateStage {
+  if (passwordChangePending(sync)) return 'password_change';
+  if (sync.currentUser && sync.authToken) return 'bootstrap';
+  return !sync.currentUser && block ? 'blocked' : 'sign_in';
 }
 
 /**

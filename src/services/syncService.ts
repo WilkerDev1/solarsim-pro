@@ -5,6 +5,8 @@ import { migrateLegacySpecs } from '../../shared/equipment';
 import { CLIENT_OUTDATED, isClientGateOpen } from '../../shared/clientVersion';
 import { CLIENT_IDENTITY_HEADER, CLIENT_IDENTITY_VALUE } from './clientIdentity';
 import { getWebDefaultApiOrigin } from '../platform/runtime';
+import { ACCOUNT_ERROR_CODES } from '../../shared/accounts';
+import { notifyPasswordChangeRequired, notifySessionInvalidated, notifyTokenRenewed } from './sessionEvents';
 import { clientOutdatedText, getClientOutdated, isServerBlocked, reportClientOutdated } from './clientVersionGate';
 import { isObservationId, type EquipmentPriceObservation, type GenericPriceInfo, type ObservationInput } from '../../shared/equipmentPrices';
 import { priceHistoryFilterParams, type PriceHistoryFilter } from '../../shared/priceHistoryFilter';
@@ -73,6 +75,10 @@ export interface AuthResponse {
   user?: UserProfile;
   error?: string;
   failure?: 'rejected' | 'unavailable';
+  /** `code` de la API (`ACCOUNT_ERROR_CODES`); la interfaz ramifica por él, nunca por el texto. */
+  code?: string;
+  /** `Retry-After` de un 429, si el navegador deja leerlo (mismo origen). */
+  retryAfterSeconds?: number;
 }
 
 export interface SyncPullResult {
@@ -96,44 +102,12 @@ export interface SyncPushResult {
   error?: string;
 }
 
-export type TokenRenewedCallback = (newToken: string, origin?: { serverUrl: string; token: string }) => void;
-let tokenRenewedListeners: TokenRenewedCallback[] = [];
+export * from './sessionEvents';
 
-export function registerTokenRenewedListener(cb: TokenRenewedCallback): () => void {
-  tokenRenewedListeners.push(cb);
-  return () => {
-    tokenRenewedListeners = tokenRenewedListeners.filter((l) => l !== cb);
-  };
-}
-
-export function notifyTokenRenewed(newToken: string, origin?: { serverUrl: string; token: string }) {
-  tokenRenewedListeners.forEach((cb) => {
-    try {
-      cb(newToken, origin);
-    } catch (err) {
-      console.error('Error en listener de renovación de token:', err);
-    }
-  });
-}
-
-export type SessionInvalidatedCallback = (origin: { serverUrl: string; token: string }) => void;
-let sessionInvalidatedListeners: SessionInvalidatedCallback[] = [];
-
-export function registerSessionInvalidatedListener(cb: SessionInvalidatedCallback): () => void {
-  sessionInvalidatedListeners.push(cb);
-  return () => {
-    sessionInvalidatedListeners = sessionInvalidatedListeners.filter((l) => l !== cb);
-  };
-}
-
-export function notifySessionInvalidated(origin: { serverUrl: string; token: string }) {
-  sessionInvalidatedListeners.forEach((cb) => {
-    try {
-      cb(origin);
-    } catch (err) {
-      console.error('Error en listener de invalidación de sesión:', err);
-    }
-  });
+/** `code` de una respuesta de error de la API sin consumir su cuerpo. */
+async function responseCode(response: Response): Promise<string | undefined> {
+  const body = await response.clone().json().catch(() => null) as { code?: unknown } | null;
+  return typeof body?.code === 'string' ? body.code : undefined;
 }
 
 async function computeTokenKey(serverUrl: string, token: string): Promise<string> {
@@ -269,6 +243,10 @@ export async function fetchWithSessionRetry(url: string, init: RequestInit = {},
   const route = toApi ? url.slice(apiStart).split(/[?#]/)[0] : '';
   const send = async (options: RequestInit) => {
     const response = await fetch(url, { ...options, ...(toApi ? { headers: withClientIdentity(options.headers) } : {}), signal: options.signal ?? AbortSignal.timeout(12000) });
+    if (toApi && response.status === 403 && (await responseCode(response)) === ACCOUNT_ERROR_CODES.passwordChangeRequired) {
+      const sent = new Headers(options.headers).get('Authorization')?.replace(/^Bearer /, '');
+      if (sent) notifyPasswordChangeRequired({ serverUrl: base, token: sent });
+    }
     if (!toApi || response.status !== 426) return response;
     const body = await response.clone().json().catch(() => null);
     if (body?.error !== CLIENT_OUTDATED) return response;
@@ -301,8 +279,9 @@ export async function fetchWithSessionRetry(url: string, init: RequestInit = {},
         });
         if (refreshed.status === 401 || refreshed.status === 403) {
           // El token fue definitivamente rechazado por la API (firma inválida tras rotación o sesión revocada)
+          const code = await responseCode(refreshed);
           await markTokenInvalid(base, token);
-          notifySessionInvalidated({ serverUrl: base, token });
+          notifySessionInvalidated({ serverUrl: base, token, ...(code ? { code } : {}) });
           return null;
         }
         if (!refreshed.ok) return null;
@@ -443,7 +422,7 @@ export class SyncService {
 
       const data = await res.json();
       if (!res.ok || !data.success) {
-        return { success: false, error: data.error || 'Error al iniciar sesión' };
+        return { success: false, error: data.error || 'Error al iniciar sesión', ...(typeof data.code === 'string' ? { code: data.code } : {}) };
       }
 
       return {
@@ -459,6 +438,29 @@ export class SyncService {
   /**
    * Obtener perfil actual y verificar validez de token (con auto-renovación)
    */
+  /** Cambio propio de contraseña, también con la temporal. El token y la cuenta devueltos sustituyen a los de la sesión. */
+  static async changePassword(serverUrl: string, token: string, currentPassword: string, newPassword: string): Promise<AuthResponse> {
+    try {
+      const res = await fetchWithSessionRetry(`${this.cleanUrl(serverUrl)}/api/auth/password`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ currentPassword, newPassword }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.success || typeof data.token !== 'string' || typeof data.user?.id !== 'string') {
+        const retryAfter = Number(res.headers.get('Retry-After'));
+        return {
+          success: false, error: data?.error || 'No se pudo cambiar la contraseña. Inténtalo de nuevo.',
+          ...(typeof data?.code === 'string' ? { code: data.code } : {}),
+          ...(Number.isFinite(retryAfter) && retryAfter > 0 ? { retryAfterSeconds: retryAfter } : {}),
+        };
+      }
+      return { success: true, token: data.token, user: data.user };
+    } catch (err) {
+      return { success: false, error: networkErrorMessage(err, 'No se pudo cambiar la contraseña. Inténtalo de nuevo.') };
+    }
+  }
+
   static async getSessionIdentity(serverUrl: string, token: string, options: TransportOptions = {}): Promise<AuthResponse> {
     const base = this.cleanUrl(serverUrl);
     try {
@@ -470,7 +472,8 @@ export class SyncService {
       this.checkRenewedToken(res, serverUrl, token);
       if (!res.ok) {
         const rejected = (res.status === 401 || res.status === 403) && res.headers.get('x-solarsim-session-status') !== 'unavailable';
-        return { success: false, failure: rejected ? 'rejected' : 'unavailable', error: rejected ? 'La sesión expiró o fue revocada. Inicia sesión nuevamente.' : res.status === 426 ? (await res.json().catch(() => null))?.error || 'No se pudo verificar la sesión.' : 'No se pudo verificar la sesión. Reintenta cuando haya conexión.' };
+        const code = rejected ? await responseCode(res) : undefined;
+        return { success: false, failure: rejected ? 'rejected' : 'unavailable', ...(code ? { code } : {}), error: rejected ? 'La sesión expiró o fue revocada. Inicia sesión nuevamente.' : res.status === 426 ? (await res.json().catch(() => null))?.error || 'No se pudo verificar la sesión.' : 'No se pudo verificar la sesión. Reintenta cuando haya conexión.' };
       }
       const data = await res.json();
       const user = data?.user;

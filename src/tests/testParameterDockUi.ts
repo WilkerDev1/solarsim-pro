@@ -333,7 +333,7 @@ const render = (node: React.ReactElement) => renderToStaticMarkup(node);
 // --- InfoTip: el tooltip va en un portal a body, por encima de la barra lateral (z-40) y de los menús (z-[1100]) ---
 {
   const source = readFileSync('src/components/simulator/params/ui/InfoTip.tsx', 'utf8');
-  assert.match(source, /createPortal\(tooltip, document\.body\)/, 'portal a body');
+  assert.match(source, /closest\('dialog'\) \?\? document\.body[\s\S]*createPortal\(tooltip, host\)/, 'portal a body, o al diálogo modal que lo contiene');
   assert.match(source, /z-\[1200\]/, 'por encima de menús y barra lateral');
   assert.match(source, /document\.addEventListener\('keydown'[\s\S]*document\.removeEventListener\('keydown'/, 'Escape a nivel de documento mientras está abierto, con limpieza');
   assert.match(source, /addEventListener\('scroll', onScroll, true\)[\s\S]*removeEventListener\('scroll', onScroll, true\)/, 'scroll en captura de cualquier ancestro');

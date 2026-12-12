@@ -236,7 +236,36 @@ export interface SyncAuthSlice {
   syncFeedbackMessage: string | null;
 
   setSyncSettings: (settings: Partial<SyncSettings>) => void;
-  loginUser: (email: string, password: string) => Promise<{ success: boolean; error?: string }>;
+  loginUser: (email: string, password: string) => Promise<{ success: boolean; error?: string; code?: string }>;
+  /**
+   * La contraseña temporal se tecleó en esta sesión de la app: el paso «Crea tu nueva contraseña» no la vuelve a pedir. El
+   * texto vive en una variable del slice, nunca en el estado ni en el disco; `matchesTemporaryPassword` la compara.
+   */
+  temporaryPasswordKnown: boolean;
+  matchesTemporaryPassword: (value: string) => boolean;
+  /** `POST /api/auth/password`; `currentPassword` solo si la temporal no se tecleó ahora. Sustituye el token y continúa. */
+  changePassword: (newPassword: string, currentPassword?: string) => Promise<{ success: boolean; error?: string; code?: string; retryAfterSeconds?: number }>;
+  /** Última cuenta conocida de este espacio (features/session/knownAccount.ts); viaja con él y se usa sin red. */
+  knownAccount: import('../../shared/accounts').AccountProfile | null;
+  /** Guarda la ficha que devolvió el servidor (la de otra cuenta se descarta). */
+  applyAccountProfile: (profile: unknown) => void;
+  /** `GET /api/me/profile` en segundo plano; sin red o con una API anterior queda la última conocida. */
+  refreshKnownAccount: () => Promise<void>;
+  /** Cuenta que usó este espacio por última vez: si entra otra, sus pendientes se apartan (store/sync/accountHandover.ts). */
+  lastAccountId: string | null;
+  /** Pendientes apartados, por `servidor|organización|cuenta`, hasta que su dueño vuelva a entrar en este equipo. */
+  accountPending: Record<string, import('./sync/accountHandover').AccountParcel>;
+  /** La última cuenta de este equipo fue suspendida o retirada por el servidor: sus datos quedan archivados. */
+  accessBlock: AccessBlock | null;
+  /** Aviso de cierre de sesión con cambios sin sincronizar (no se persiste). */
+  signOutPrompt: { open: boolean; syncing: boolean; error: string | null };
+  /** «Cerrar sesión» de la interfaz: sin pendientes cierra; con ellos abre el aviso. */
+  requestSignOut: () => void;
+  cancelSignOut: () => void;
+  /** Sincroniza y cierra solo si no quedó nada sin subir. */
+  syncAndSignOut: () => Promise<void>;
+  /** Guarda en disco y cierra: los pendientes quedan archivados y se suben al volver a entrar con la misma cuenta. */
+  keepAndSignOut: () => void;
   /** Cierra la sesión y vuelve a la puerta de acceso; el espacio de la organización queda archivado en este equipo. */
   logoutUser: () => void;
   /**
@@ -254,7 +283,7 @@ export interface SyncAuthSlice {
    * Diálogo «Tu sesión expiró por seguridad» (no se persiste). `dismissedKey` = sesión expirada (`reauthKey`) para la
    * que el usuario eligió «Continuar sin conexión»: no se vuelve a abrir sola para ella.
    */
-  reauthPrompt: { open: boolean; dismissedKey: string | null };
+  reauthPrompt: { open: boolean; dismissedKey: string | null; code?: string };
   /** Abre el diálogo si la sesión requiere reautenticación y no se descartó (arranque e invalidación). */
   ensureReauthPrompt: () => void;
   dismissReauthPrompt: () => void;
@@ -262,6 +291,18 @@ export interface SyncAuthSlice {
   requestSignIn: () => void;
   triggerAutoSync: (immediate?: boolean) => void;
   validateSession: (options?: import('../services/syncService').TransportOptions) => Promise<{ valid: boolean; user?: UserProfile | null; error?: string }>;
+}
+
+export interface AccessBlock {
+  /** Espacio archivado (`servidor|organización`). */
+  scope: string;
+  accountId: string;
+  email: string;
+  name: string;
+  /** `account_disabled` u `organization_retired`. */
+  code: string;
+  at: string;
+  pendingCount: number;
 }
 
 export interface AccessBootstrapStepView {
@@ -432,7 +473,8 @@ export interface CompanyProfileSlice {
   setActiveCompany: (id: string) => void;
   updateLocalUserProfile: (partial: Partial<LocalUserProfile>) => void;
   getActiveCompany: () => CompanyProfile;
-  syncOrganizationCompanyProfile: (options?: import('../services/syncService').TransportOptions) => Promise<{ success: boolean; error?: string }>;
+  /** `prefetched`: perfil ya descargado con `/api/bootstrap` (primera configuración); no se vuelve a pedir. */
+  syncOrganizationCompanyProfile: (options?: import('../services/syncService').TransportOptions & { prefetched?: { profile: Partial<import('../types').CompanyProfile>; version: number } }) => Promise<{ success: boolean; error?: string }>;
   saveOrganizationCompanyProfile: (profile: Partial<CompanyProfile>, baseVersion: number) => Promise<{ success: boolean; error?: string }>;
 
 }

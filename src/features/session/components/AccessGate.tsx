@@ -1,6 +1,6 @@
 import React, { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { Download, Eye, EyeOff, Loader2, RotateCw, Wifi } from 'lucide-react';
+import { Download, Loader2, RotateCw, Wifi } from 'lucide-react';
 import { useSimulationStore } from '../../../store/useSimulationStore';
 import { getRuntimeConfig, desktopUpdater, isElectron } from '../../../platform/runtime';
 import { getWriterLockStatus, subscribeWriterLock, type WriterLockStatus } from '../../../platform/webStorageGuard';
@@ -17,48 +17,11 @@ import { useShellMode } from '../../shell/useShellMode';
 import { useBrowserThemeColor } from '../../shell/useBrowserThemeColor';
 import type { AccessBootstrapRun, AccessBootstrapStepView } from '../../../store/types';
 import type { UpdateInfo } from '../../../types';
-
-// Vite copia el logo como recurso; fuera de Vite (pruebas) es una URL de archivo que nadie descarga.
-const LOGO_COLOR = new URL('../../../assets/electsun-logo-color.png', import.meta.url).href;
-const LOGO_WHITE = new URL('../../../assets/electsun-logo-white.png', import.meta.url).href;
-
-const inputClass =
-  'w-full min-h-[44px] sm:min-h-[42px] rounded-lg border border-[#dce2e8] bg-white px-3 py-2.5 text-base text-[#182230] sm:text-sm placeholder:text-[#8792a2] focus-visible:outline-none focus-visible:border-[#087b58] focus-visible:ring-1 focus-visible:ring-[#087b58] dark:border-[#363b43] dark:bg-[#141619] dark:text-[#f1f3f5] dark:placeholder:text-[#7d8693] dark:focus-visible:border-[#6be0b5] dark:focus-visible:ring-[#6be0b5]';
-const labelClass = 'text-[13px] font-medium text-[#182230] dark:text-[#f1f3f5]';
-// Zonas táctiles (DESIGN.md, «Shell web móvil»): 44 px en el móvil (48 px «Entrar»); en PC, las de siempre.
-const primaryBase =
-  'inline-flex items-center justify-center gap-2 rounded-lg bg-[#087b58] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#066344] disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#087b58] focus-visible:ring-offset-2 dark:focus-visible:ring-[#6be0b5] dark:focus-visible:ring-offset-[#1c1f23]';
-const primaryClass = `${primaryBase} min-h-[48px] sm:min-h-[42px]`;
-const primarySmallClass = `${primaryBase} min-h-[44px] sm:min-h-[38px] text-[13px]`;
-const secondaryClass =
-  'inline-flex min-h-[44px] sm:min-h-[38px] items-center justify-center rounded-lg border border-[#dce2e8] bg-white px-3 py-2 text-[13px] font-medium text-[#182230] hover:bg-[#f6f8fa] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#087b58] dark:border-[#363b43] dark:bg-[#1c1f23] dark:text-[#f1f3f5] dark:hover:bg-[#24282e] dark:focus-visible:ring-[#6be0b5]';
-const mutedText = 'text-[#536174] dark:text-[#abb4c0]';
-const cardClass =
-  'w-full flex-1 px-5 py-8 sm:max-w-[420px] sm:flex-none sm:rounded-xl sm:border sm:border-[#dce2e8] sm:bg-white sm:p-8 sm:shadow-xl sm:dark:border-[#363b43] sm:dark:bg-[#1c1f23]';
-
-/** Título de pantalla: recibe el foco al cambiar de pantalla o de estado (no al abrir la app). */
-const titleClass = 'm-0 text-xl font-semibold leading-snug tracking-tight focus:outline-none';
-function useFocusOnChange(ref: React.RefObject<HTMLElement | null>, key: string, focusOnMount: boolean): void {
-  const previous = useRef<string | null>(focusOnMount ? null : key);
-  useEffect(() => {
-    if (previous.current === key) return;
-    previous.current = key;
-    ref.current?.focus();
-  }, [key, ref]);
-}
+import { BlockedCard } from './BlockedCard';
+import { PasswordChangeCard } from './PasswordChangeCard';
+import { Brand, PasswordToggle, cardClass, inputClass, labelClass, mutedText, primaryClass, primarySmallClass, secondaryClass, titleClass, useFocusOnChange, useOnline } from './gateUi';
 
 const ROLE_LABEL: Record<string, string> = { ADMIN: 'Administrador', EDITOR: 'Editor', LECTOR: 'Lector' };
-
-function useOnline(): boolean {
-  const [online, setOnline] = useState(() => typeof navigator === 'undefined' || navigator.onLine !== false);
-  useEffect(() => {
-    const update = () => setOnline(navigator.onLine !== false);
-    window.addEventListener('online', update);
-    window.addEventListener('offline', update);
-    return () => { window.removeEventListener('online', update); window.removeEventListener('offline', update); };
-  }, []);
-  return online;
-}
 
 export { canRunBootstrapInTab };
 
@@ -67,17 +30,22 @@ export { canRunBootstrapInTab };
  * por pasos. La monta `PlatformShell` cuando `shouldShowAccessGate` (sin usuario o con el arranque sin completar). En PC
  * es una tarjeta centrada; en el móvil ocupa `100dvh` respetando las zonas seguras.
  */
-export const AccessGate: React.FC = () => {
-  const { syncSettings, isDark } = useSimulationStore(useShallow((s) => ({ syncSettings: s.syncSettings, isDark: s.sidebarTheme === 'dark' })));
-  const stage = accessGateStage(syncSettings);
+export const AccessGate: React.FC<{
+  /** Sobre la app abierta (contraseña restablecida con la sesión en uso): App sigue montada y ya trae lo suyo. */
+  overlay?: boolean;
+}> = ({ overlay = false }) => {
+  const { syncSettings, accessBlock, isDark } = useSimulationStore(useShallow((s) => ({ syncSettings: s.syncSettings, accessBlock: s.accessBlock, isDark: s.sidebarTheme === 'dark' })));
+  const stage = accessGateStage(syncSettings, accessBlock);
   const staging = getRuntimeConfig().environment === 'staging';
+  // «Iniciar sesión» desde el aviso de cuenta suspendida.
+  const [signingIn, setSigningIn] = useState(false);
+  useEffect(() => { setSigningIn(false); }, [stage]);
+  const screen = stage === 'blocked' && signingIn ? 'sign_in' : stage;
   useBrowserThemeColor(useShellMode(), isDark);
-  // El actualizador sigue funcionando con la puerta delante (Electron): App no está montada.
-  useAutoUpdateCheck();
   const electron = isElectron();
   // Al pasar de una pantalla a otra (entrar, cerrar sesión) el foco va al título de la nueva; al abrir la app, no.
-  const firstStage = useRef(stage);
-  const moved = stage !== firstStage.current;
+  const firstScreen = useRef(screen);
+  const moved = overlay || screen !== firstScreen.current;
 
   return (
     <div className={isDark ? 'dark' : undefined}>
@@ -86,37 +54,39 @@ export const AccessGate: React.FC = () => {
         style={{ paddingTop: 'env(safe-area-inset-top)', paddingBottom: 'env(safe-area-inset-bottom)', paddingLeft: 'env(safe-area-inset-left)', paddingRight: 'env(safe-area-inset-right)' }}
       >
         <div className="flex w-full flex-1 flex-col sm:items-center sm:justify-center sm:px-5 sm:py-12">
-          {stage === 'sign_in' ? <SignInCard staging={staging} isDark={isDark} focusOnMount={moved} /> : <BootstrapCard isDark={isDark} focusOnMount={moved} />}
+          {screen === 'sign_in' ? <SignInCard staging={staging} isDark={isDark} focusOnMount={moved} />
+            : screen === 'blocked' ? <BlockedCard block={accessBlock!} staging={staging} isDark={isDark} focusOnMount={moved} onSignIn={() => setSigningIn(true)} />
+              : screen === 'password_change' ? <PasswordChangeCard staging={staging} isDark={isDark} focusOnMount={moved} />
+                : <BootstrapCard isDark={isDark} focusOnMount={moved} />}
         </div>
-        <GateFooter electron={electron} />
+        <GateFooter electron={electron && !overlay} />
       </div>
-      {electron && <UpdateModal />}
-      <ClientOutdatedNotice />
+      {!overlay && <GateUpdates electron={electron} />}
     </div>
   );
 };
 
-const Brand: React.FC<{ isDark: boolean; staging: boolean; compact?: boolean }> = ({ isDark, staging, compact }) => (
-  <div className="flex items-center justify-between gap-3">
-    <img src={isDark ? LOGO_WHITE : LOGO_COLOR} alt="Electsun" className={`${compact ? 'h-11' : 'h-12'} w-auto max-w-[220px]`} />
-    <div className="flex flex-col items-end gap-1">
-      <span className={`text-xs font-medium ${mutedText}`}>SolarSim Pro</span>
-      {staging && (
-        <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-semibold text-amber-900 dark:bg-amber-950/70 dark:text-amber-200">Entorno de pruebas</span>
-      )}
-    </div>
-  </div>
-);
+/** El actualizador y el aviso de versión siguen funcionando con la puerta delante: App no está montada. */
+const GateUpdates: React.FC<{ electron: boolean }> = ({ electron }) => {
+  useAutoUpdateCheck();
+  return (
+    <>
+      {electron && <UpdateModal />}
+      <ClientOutdatedNotice />
+    </>
+  );
+};
 
 const SignInCard: React.FC<{ staging: boolean; isDark: boolean; focusOnMount?: boolean }> = ({ staging, isDark, focusOnMount = false }) => {
-  const { loginUser, rememberedUser, serverUrl } = useSimulationStore(useShallow((s) => ({
+  const { loginUser, rememberedUser, blockedEmail, serverUrl } = useSimulationStore(useShallow((s) => ({
     loginUser: s.loginUser,
+    blockedEmail: s.accessBlock?.email,
     rememberedUser: s.syncSettings.currentUser,
     serverUrl: s.syncSettings.serverUrl,
   })));
   const id = useId();
   const online = useOnline();
-  const [email, setEmail] = useState(rememberedUser?.email ?? '');
+  const [email, setEmail] = useState(rememberedUser?.email ?? blockedEmail ?? '');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [pending, setPending] = useState(false);
@@ -169,15 +139,7 @@ const SignInCard: React.FC<{ staging: boolean; isDark: boolean; focusOnMount?: b
               aria-describedby={describedBy}
               className={`${inputClass} pr-12`}
             />
-            <button
-              type="button"
-              onClick={() => setShowPassword((v) => !v)}
-              aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
-              aria-pressed={showPassword}
-              className={`absolute right-0 top-1/2 flex h-11 w-11 -translate-y-1/2 sm:right-1 sm:h-9 sm:w-9 items-center justify-center rounded-md ${mutedText} hover:text-[#182230] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#087b58] dark:hover:text-[#f1f3f5]`}
-            >
-              {showPassword ? <EyeOff className="h-[18px] w-[18px]" aria-hidden="true" /> : <Eye className="h-[18px] w-[18px]" aria-hidden="true" />}
-            </button>
+            <PasswordToggle shown={showPassword} onToggle={() => setShowPassword((v) => !v)} />
           </div>
         </div>
         {error && <p id={errorId} role="alert" className="m-0 text-sm text-[#b42335] dark:text-[#ff9aaa]">{error}</p>}
@@ -367,11 +329,11 @@ export const BootstrapStepsView: React.FC<{
 };
 
 const BootstrapCard: React.FC<{ isDark: boolean; focusOnMount?: boolean }> = ({ isDark, focusOnMount = false }) => {
-  const { run, user, runAccessBootstrap, logoutUser, openUpdateModal, setUpdateInfo } = useSimulationStore(useShallow((s) => ({
+  const { run, user, runAccessBootstrap, requestSignOut, openUpdateModal, setUpdateInfo } = useSimulationStore(useShallow((s) => ({
     run: s.accessBootstrapRun,
     user: s.syncSettings.currentUser,
     runAccessBootstrap: s.runAccessBootstrap,
-    logoutUser: s.logoutUser,
+    requestSignOut: s.requestSignOut,
     openUpdateModal: s.openUpdateModal,
     setUpdateInfo: s.setUpdateInfo,
   })));
@@ -409,7 +371,7 @@ const BootstrapCard: React.FC<{ isDark: boolean; focusOnMount?: boolean }> = ({ 
       isDark={isDark}
       staging={getRuntimeConfig().environment === 'staging'}
       onRetry={() => void runAccessBootstrap()}
-      onSignOut={logoutUser}
+      onSignOut={requestSignOut}
       onUpdate={onUpdate}
       focusOnMount={focusOnMount}
     />

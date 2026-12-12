@@ -1,5 +1,6 @@
 import { isWriterRole } from '../../../shared/permissions';
-import { changeWorkspace, workspaceScope as scopeOfSession } from '../sync/organizationWorkspace';
+import { workspaceScope as scopeOfSession } from '../sync/organizationWorkspace';
+import { changeSession } from '../sync/accountHandover';
 import { annexSessionKey } from '../sync/manualAnnexRegistry';
 import { purgeSessionAnnexCaches } from '../sync/remoteAnnexPurge';
 import { CompanyService } from '../../services/companyService';
@@ -8,18 +9,23 @@ import { SimulationSlice, SyncAuthSlice } from '../types';
 import { featureScope } from '../../../shared/applicationFeatures';
 import { ownsProject, reconcilePulledProjects, acknowledgeProjectPush } from '../sync/projectReconciliation';
 import { reuseRecord } from '../sync/structuralSharing';
-import { SyncService, registerTokenRenewedListener, registerSessionInvalidatedListener, clearInvalidToken } from '../../services/syncService';
+import { SyncService, registerTokenRenewedListener, registerSessionInvalidatedListener, registerPasswordChangeRequiredListener, clearInvalidToken } from '../../services/syncService';
 import { acknowledgeQueuedProjectDeletions, createProjectDeletion, ProjectDeletionCommand } from '../sync/projectDeletion';
 import type { ProjectConflictInfo, ProjectSimulation, SyncSettings } from '../../types';
 import { renameJournal } from '../undo/projectUndoJournal';
-import { cloudAccess, networkErrorMessage, reauthKey, sessionStatus, shouldAutoOpenReauth } from '../../features/session/cloudAccess';
+import { cloudAccess, isAccountRetired, networkErrorMessage, reauthKey, restrictionText, sessionStatus, shouldAutoOpenReauth } from '../../features/session/cloudAccess';
 import { clientOutdatedText, getClientOutdated, isServerBlocked } from '../../services/clientVersionGate';
 import { getWebDefaultApiOrigin, pinnedApiOrigin } from '../../platform/runtime';
 import { aiKeyScope } from '../../features/ai/aiAccess';
 import { requestManualAnnexSync } from '../sync/manualAnnexSync';
 import { flushPersistedState } from '../persistence/persistFlush';
 import { getWriterLockStatus, subscribeWriterLock } from '../../platform/webStorageGuard';
-import { canRunBootstrapInTab } from '../../features/session/accessGate';
+import { canRunBootstrapInTab, passwordChangePending } from '../../features/session/accessGate';
+import { pendingChanges, pendingChangesText, pendingCountText } from '../../features/session/pendingChanges';
+import { currentKnownAccount, parseAccountProfile } from '../../features/session/knownAccount';
+import { passwordChangeError } from '../../features/session/passwordChange';
+import { AccountService, type AccountBootstrap } from '../../services/accountService';
+import { ACCOUNT_ERROR_CODES } from '../../../shared/accounts';
 import { CRITICAL_BOOTSTRAP_STEPS, LOCK_LOST_TEXT, bootstrapForSignIn, runAccessBootstrap as runBootstrapSteps, runDeferredBootstrap, type AccessBootstrap, type BootstrapEvent, type BootstrapOutcome, type BootstrapStepResult, type CriticalBootstrapStep } from '../../features/session/accessBootstrap';
 import type { AccessBootstrapRun } from '../types';
 
@@ -63,6 +69,37 @@ export const createSyncAuthSlice: SimulationSlice<SyncAuthSlice> = (set, get) =>
     bootstrapInFlight?.controller.abort();
     return sessionEpoch;
   };
+  /**
+   * Contraseña temporal recién tecleada: solo en esta variable (nunca en el estado ni en el disco), solo para la sesión
+   * que la usó y hasta que se cambia, se cierra la sesión o la API la rechaza.
+   */
+  let temporaryPassword: { session: string; value: string } | null = null;
+  const knownTemporaryPassword = () => (temporaryPassword && temporaryPassword.session === reauthKey(get().syncSettings) ? temporaryPassword.value : null);
+  const forgetTemporaryPassword = () => {
+    temporaryPassword = null;
+    if (get()?.temporaryPasswordKnown) set({ temporaryPasswordKnown: false });
+  };
+  /** Cierre de sesión en curso: cancelar (o abrir otro) lo invalida. */
+  let signOutAttempt = 0;
+  const signedOutView = { activeView: 'dashboard' as const, activeQuotationId: null, quotationReturn: null, isTrashActive: false, isSettingsModalOpen: false, isShareModalOpen: false, isNewProjectModalOpen: false, isAIDatasheetModalOpen: false, isAIPriceCatalogModalOpen: false, supplierPriceModalEquipment: null };
+const closedSignOutPrompt = { open: false, syncing: false, error: null };
+  /** Cuenta suspendida o retirada según el servidor: se archiva el espacio entero (nada se borra) y la puerta lo explica. */
+  const blockAccess = (code: string) => {
+    const { syncSettings } = get();
+    const user = syncSettings.currentUser;
+    if (!user) return;
+    const accessBlock = { scope: scopeOfSession(syncSettings), accountId: user.id, email: user.email, name: user.name, code, at: new Date().toISOString(), pendingCount: pendingChanges(get()).total };
+    get().logoutUser();
+    set({ accessBlock });
+  };
+  /** Lo que se descarga al entrar en un espacio ya configurado. */
+  const loadAfterSignIn = () => {
+    void get().loadOrganizationFeaturePolicy();
+    void get().loadOrganizationAiKey();
+    void get().syncOrganizationCompanyProfile();
+    void get().refreshKnownAccount();
+    void get().syncProjectsWithServer(false);
+  };
   /** Marcador del espacio al que se pasa: el mismo espacio lo conserva; otro empieza pendiente (la puerta lo descarga). */
   const markerFor = (syncSettings: SyncSettings) => (syncSettings.currentUser ? bootstrapForSignIn(get().accessBootstrap, scopeOfSession(syncSettings)) : get().accessBootstrap);
   const captureSession = () => {
@@ -84,6 +121,7 @@ export const createSyncAuthSlice: SimulationSlice<SyncAuthSlice> = (set, get) =>
         clearTimeout(autoSyncDebounceTimer);
         autoSyncDebounceTimer = null;
       }
+      if (isAccountRetired(origin.code)) { blockAccess(origin.code!); return; }
       const epoch = authenticationAttempt === sessionEpoch ? sessionEpoch : bumpSessionEpoch();
       set((state) => ({
         syncSettings: {
@@ -94,10 +132,21 @@ export const createSyncAuthSlice: SimulationSlice<SyncAuthSlice> = (set, get) =>
         isSyncing: false,
         activeConflict: null,
         featurePolicyRequest: null,
+        reauthPrompt: { ...state.reauthPrompt, code: origin.code },
         syncFeedbackMessage: 'Tu sesión expiró por seguridad. Inicia sesión nuevamente; tu trabajo local se conserva.',
       }));
       get().ensureReauthPrompt();
     }
+  });
+  // Un ADMIN restableció la contraseña con la app abierta: la puerta pide la propia. No es otra sesión (la época no cambia),
+  // así que los borradores abiertos siguen montados y lo pendiente espera.
+  registerPasswordChangeRequiredListener((origin) => {
+    const session = get().syncSettings;
+    if (origin.serverUrl !== session.serverUrl.trim().replace(/\/+$/, '') || origin.token !== session.authToken || !session.currentUser || session.currentUser.mustChangePassword) return;
+    if (autoSyncDebounceTimer) { clearTimeout(autoSyncDebounceTimer); autoSyncDebounceTimer = null; }
+    bootstrapInFlight?.controller.abort();
+    bootstrapInFlight = null;
+    set({ syncSettings: { ...session, currentUser: { ...session.currentUser, mustChangePassword: true } }, accessBootstrapRun: null });
   });
   const closedReauthPrompt = { open: false, dismissedKey: null };
   // Caché de anexos de la cuenta (bytes descargados, vínculos y vistas previas): se purga al cerrar sesión y cuando la
@@ -119,7 +168,7 @@ export const createSyncAuthSlice: SimulationSlice<SyncAuthSlice> = (set, get) =>
     const { syncSettings, reauthPrompt } = get();
     if (!reauthPrompt.open && shouldAutoOpenReauth(sessionStatus(syncSettings), reauthKey(syncSettings), reauthPrompt.dismissedKey)) set({ reauthPrompt: { ...reauthPrompt, open: true } });
   },
-  dismissReauthPrompt: () => set({ reauthPrompt: { open: false, dismissedKey: reauthKey(get().syncSettings) } }),
+  dismissReauthPrompt: () => set((state) => ({ reauthPrompt: { ...state.reauthPrompt, open: false, dismissedKey: reauthKey(state.syncSettings) } })),
   requestSignIn: () => {
     const { syncSettings, reauthPrompt } = get();
     if (sessionStatus(syncSettings) === 'reauth_required') set({ reauthPrompt: { ...reauthPrompt, open: true } });
@@ -137,14 +186,11 @@ export const createSyncAuthSlice: SimulationSlice<SyncAuthSlice> = (set, get) =>
     const epoch = bumpSessionEpoch();
     if (autoSyncDebounceTimer) { clearTimeout(autoSyncDebounceTimer); autoSyncDebounceTimer = null; }
     const before = annexSession();
-    set(state => { const syncSettings = { ...state.syncSettings, authToken: result.token!, currentUser: result.user!, lastSyncTimestamp: null }; return { ...changeWorkspace(state, syncSettings), syncSettings, accessBootstrap: markerFor(syncSettings), accessBootstrapRun: null, sessionGeneration: epoch, isSyncing: false, organizationAiKeys: null }; });
+    set(state => { const syncSettings = { ...state.syncSettings, authToken: result.token!, currentUser: result.user!, lastSyncTimestamp: null }; return { ...changeSession(state, syncSettings), syncSettings, accessBootstrap: markerFor(syncSettings), accessBootstrapRun: null, sessionGeneration: epoch, isSyncing: false, organizationAiKeys: null }; });
     purgeAnnexesIfSessionChanged(before);
     // Otra organización sin configurar: la puerta la descarga por pasos (como al iniciar sesión).
     if (get().accessBootstrap?.status === 'done') {
-      void get().loadOrganizationFeaturePolicy();
-      void get().loadOrganizationAiKey();
-      void get().syncOrganizationCompanyProfile();
-      void get().syncProjectsWithServer(false);
+      loadAfterSignIn();
     }
     return { success: true };
   },
@@ -172,12 +218,13 @@ export const createSyncAuthSlice: SimulationSlice<SyncAuthSlice> = (set, get) =>
     const settingsPartial = pinned && requested.serverUrl !== undefined ? { ...requested, serverUrl: pinned } : requested;
     if (settingsPartial.serverUrl || settingsPartial.currentUser !== undefined || settingsPartial.authToken === null) bumpSessionEpoch();
     const before = annexSession();
+    if (settingsPartial.serverUrl || settingsPartial.currentUser !== undefined || settingsPartial.authToken === null) forgetTemporaryPassword();
     set((state) => {
       const syncSettings = { ...state.syncSettings, ...settingsPartial };
       if (settingsPartial.serverUrl && settingsPartial.serverUrl !== state.syncSettings.serverUrl && settingsPartial.authToken === undefined && settingsPartial.currentUser === undefined) { syncSettings.authToken = null; syncSettings.currentUser = null; }
       const organizationAiKeys = state.organizationAiKeys?.scope === aiKeyScope(syncSettings) ? state.organizationAiKeys : null;
       const accessBootstrap = syncSettings.currentUser ? bootstrapForSignIn(state.accessBootstrap, scopeOfSession(syncSettings)) : state.accessBootstrap;
-      return { ...changeWorkspace(state, syncSettings), syncSettings, organizationAiKeys, accessBootstrap, ...(accessBootstrap !== state.accessBootstrap ? { accessBootstrapRun: null } : {}), sessionGeneration: sessionEpoch, isSyncing: false, activeConflict: null };
+      return { ...changeSession(state, syncSettings), syncSettings, organizationAiKeys, accessBootstrap, ...(accessBootstrap !== state.accessBootstrap ? { accessBootstrapRun: null } : {}), sessionGeneration: sessionEpoch, isSyncing: false, activeConflict: null };
     });
     purgeAnnexesIfSessionChanged(before);
     if (settingsPartial.autoSyncEnabled && get().syncSettings.authToken) {
@@ -187,6 +234,7 @@ export const createSyncAuthSlice: SimulationSlice<SyncAuthSlice> = (set, get) =>
 
   loginUser: async (email, password) => {
     const { serverUrl } = get().syncSettings;
+    forgetTemporaryPassword();
     const epoch = bumpSessionEpoch();
     authenticationAttempt = epoch;
     set({ sessionGeneration: epoch, isSyncing: false });
@@ -199,7 +247,7 @@ export const createSyncAuthSlice: SimulationSlice<SyncAuthSlice> = (set, get) =>
       // Otro espacio (instalación nueva, otra organización u otro servidor): la puerta descarga lo crítico por pasos.
       const accessBootstrap = bootstrapForSignIn(get().accessBootstrap, scopeOfSession({ ...get().syncSettings, currentUser: res.user! }));
       set((state) => ({
-        ...changeWorkspace(state, { ...state.syncSettings, authToken: res.token!, currentUser: res.user! }),
+        ...changeSession(state, { ...state.syncSettings, authToken: res.token!, currentUser: res.user! }),
         syncSettings: {
           ...state.syncSettings,
           authToken: res.token!,
@@ -208,24 +256,126 @@ export const createSyncAuthSlice: SimulationSlice<SyncAuthSlice> = (set, get) =>
         },
         accessBootstrap,
         accessBootstrapRun: null,
+        accessBlock: null,
+        signOutPrompt: closedSignOutPrompt,
         reauthPrompt: closedReauthPrompt,
       }));
       purgeAnnexesIfSessionChanged(before);
-      if (accessBootstrap.status === 'done') {
-        void get().loadOrganizationFeaturePolicy();
-        void get().loadOrganizationAiKey();
-        void get().syncOrganizationCompanyProfile();
-        get().syncProjectsWithServer(false);
-      }
+      if (res.user.mustChangePassword) {
+        // Nada sale hacia las rutas de datos hasta cambiarla; la recién tecleada es la «actual» del cambio.
+        temporaryPassword = { session: reauthKey(get().syncSettings), value: password };
+        set({ temporaryPasswordKnown: true });
+      } else if (accessBootstrap.status === 'done') loadAfterSignIn();
       if (authenticationAttempt === epoch) authenticationAttempt = null;
       return { success: true };
     }
     if (authenticationAttempt === epoch) authenticationAttempt = null;
-    return { success: false, error: res.error || 'Error al iniciar sesión' };
+    // La cuenta recordada en este equipo ya no tiene acceso (la API solo lo dice con la contraseña correcta).
+    const remembered = get().syncSettings.currentUser;
+    if (remembered && isAccountRetired(res.code) && remembered.email.trim().toLowerCase() === email.trim().toLowerCase()) blockAccess(res.code!);
+    return { success: false, error: res.error || 'Error al iniciar sesión', ...(res.code ? { code: res.code } : {}) };
+  },
+
+  temporaryPasswordKnown: false,
+  matchesTemporaryPassword: (value) => !!value && knownTemporaryPassword() === value,
+  changePassword: async (newPassword, currentPassword) => {
+    const { serverUrl, authToken, currentUser } = get().syncSettings;
+    if (!authToken || !currentUser) return { success: false, error: 'Inicia sesión para cambiar la contraseña.' };
+    const current = currentPassword || knownTemporaryPassword();
+    if (!current) return { success: false, code: ACCOUNT_ERROR_CODES.currentPasswordRequired, error: passwordChangeError({ code: ACCOUNT_ERROR_CODES.currentPasswordRequired }).message };
+    const result = await SyncService.changePassword(serverUrl, authToken, current, newPassword);
+    if (!result.success || !result.token || !result.user) {
+      if (result.code === ACCOUNT_ERROR_CODES.wrongCurrentPassword) forgetTemporaryPassword();
+      return { success: false, error: result.error, code: result.code, retryAfterSeconds: result.retryAfterSeconds };
+    }
+    // Con el cambio hecho, el token devuelto es el único que vale: se aplica a la misma cuenta aunque otra petición haya
+    // visto morir el anterior mientras tanto.
+    const now = get().syncSettings;
+    if (now.serverUrl !== serverUrl || now.currentUser?.id !== currentUser.id || now.currentUser.organizationId !== currentUser.organizationId || result.user.id !== currentUser.id) return { success: false, error: 'La contraseña cambió, pero la sesión de este equipo ya es otra. Inicia sesión con la nueva.' };
+    await clearInvalidToken(serverUrl, result.token);
+    forgetTemporaryPassword();
+    set((state) => ({ syncSettings: { ...state.syncSettings, authToken: result.token!, currentUser: { ...state.syncSettings.currentUser!, ...result.user!, mustChangePassword: false } }, reauthPrompt: closedReauthPrompt }));
+    if (get().accessBootstrap?.status === 'done') loadAfterSignIn();
+    return { success: true };
+  },
+
+  knownAccount: null,
+  lastAccountId: null,
+  accountPending: {},
+  accessBlock: null,
+  applyAccountProfile: (value) => {
+    const profile = parseAccountProfile(value);
+    set((state) => {
+      const user = state.syncSettings.currentUser;
+      if (!profile || !user || profile.id !== user.id) return {};
+      const known = currentKnownAccount(state);
+      // Una respuesta más vieja que la guardada (la versión solo sube) no la pisa.
+      if (known && profile.version < known.version) return {};
+      const identity = user.name !== profile.name || user.email !== profile.email || user.role !== profile.role;
+      return {
+        knownAccount: profile,
+        ...(identity ? { syncSettings: { ...state.syncSettings, currentUser: { ...user, name: profile.name, email: profile.email, role: profile.role } } } : {}),
+      };
+    });
+  },
+  refreshKnownAccount: async () => {
+    const session = captureSession();
+    if (!session.authToken || !session.currentUser || passwordChangePending(session)) return;
+    const profile = await AccountService.profile(session.serverUrl, session.authToken);
+    if (profile && session.isCurrent()) get().applyAccountProfile(profile);
+  },
+
+  signOutPrompt: closedSignOutPrompt,
+  requestSignOut: () => {
+    signOutAttempt++;
+    if (!pendingChanges(get()).total) get().logoutUser();
+    else set({ signOutPrompt: { ...closedSignOutPrompt, open: true } });
+  },
+  cancelSignOut: () => {
+    signOutAttempt++;
+    set({ signOutPrompt: closedSignOutPrompt });
+  },
+  syncAndSignOut: async () => {
+    if (get().signOutPrompt.syncing) return;
+    const attempt = ++signOutAttempt;
+    const account = reauthKey(get().syncSettings);
+    const active = () => attempt === signOutAttempt && reauthKey(get().syncSettings) === account;
+    const stop = (error: string) => { if (active()) set({ signOutPrompt: { open: true, syncing: false, error } }); };
+    set({ signOutPrompt: { open: true, syncing: true, error: null } });
+    let detail = '';
+    let left = pendingChanges(get()).total;
+    // Una pasada puede dejar trabajo para la siguiente (p. ej. una propuesta que esperaba su carpeta): se repite mientras avance.
+    for (let pass = 0; pass < 4 && left; pass++) {
+      for (let waited = 0; get().isSyncing && waited < 60_000; waited += 100) await deferredWait(100);
+      if (!active()) return;
+      const result = await get().syncProjectsWithServer(true);
+      if (!active()) return;
+      if (pendingChanges(get()).annexes) await requestManualAnnexSync(get);
+      if (!active()) return;
+      detail = result.success ? '' : result.message;
+      const next = pendingChanges(get()).total;
+      if (next >= left) { left = next; break; }
+      left = next;
+    }
+    if (!active()) return;
+    if (!get().syncSettings.authToken) return stop(restrictionText('reauth_required').message);
+    if (left) return stop(`${left === 1 ? 'Queda' : 'Quedan'} ${pendingCountText(left)} (${pendingChangesText(pendingChanges(get()))}).${detail ? ` ${detail}` : ''}`);
+    get().logoutUser();
+  },
+  keepAndSignOut: () => {
+    // Primero al disco: si no cabe (o guarda otra pestaña), salir perdería los cambios.
+    if (!flushPersistedState()) {
+      set({ signOutPrompt: { open: true, syncing: false, error: 'No se pudo guardar en este equipo, así que la sesión sigue abierta. Sincroniza los cambios o libera espacio antes de salir.' } });
+      return;
+    }
+    get().logoutUser();
+    flushPersistedState();
   },
 
   logoutUser: () => {
     const previousScope = annexSession().scope;
+    signOutAttempt++;
+    forgetTemporaryPassword();
     const epoch = bumpSessionEpoch();
     set({ sessionGeneration: epoch, isSyncing: false, featurePolicyRequest: null, organizationAiKeys: null, activeConflict: null });
     if (autoSyncDebounceTimer) {
@@ -233,7 +383,7 @@ export const createSyncAuthSlice: SimulationSlice<SyncAuthSlice> = (set, get) =>
       autoSyncDebounceTimer = null;
     }
     set((state) => ({
-      ...changeWorkspace(state, { ...state.syncSettings, authToken: null, currentUser: null }),
+      ...changeSession(state, { ...state.syncSettings, authToken: null, currentUser: null }),
       syncSettings: {
         ...state.syncSettings,
         lastSyncTimestamp: null,
@@ -241,7 +391,10 @@ export const createSyncAuthSlice: SimulationSlice<SyncAuthSlice> = (set, get) =>
         currentUser: null,
       },
       accessBootstrapRun: null,
+      signOutPrompt: closedSignOutPrompt,
       reauthPrompt: closedReauthPrompt,
+      // Quien entre después empieza en el panel, no en la pantalla o ventana donde quedó la cuenta anterior.
+      ...signedOutView,
     }));
     // Cerrar sesión purga toda la caché de anexos de la cuenta; los anexos propios de este equipo se conservan.
     void purgeSessionAnnexCaches({ previousScope });
@@ -488,7 +641,9 @@ export const createSyncAuthSlice: SimulationSlice<SyncAuthSlice> = (set, get) =>
     if (bootstrapInFlight && bootstrapInFlight.epoch === sessionEpoch) return bootstrapInFlight.promise;
     const session = captureSession();
     const { serverUrl, currentUser } = session;
-    if (!currentUser || !session.authToken) return Promise.resolve<BootstrapOutcome>({ status: 'stale' });
+    if (!currentUser || !session.authToken || passwordChangePending(session)) return Promise.resolve<BootstrapOutcome>({ status: 'stale' });
+    /** También se detiene si la API exige cambiar la contraseña a mitad: se reanuda tras el cambio. */
+    const isCurrent = () => session.isCurrent() && !passwordChangePending(get().syncSettings);
     const scope = scopeOfSession(session);
     const organizationId = currentUser.organizationId;
     const marker = bootstrapForSignIn(get().accessBootstrap, scope);
@@ -501,19 +656,31 @@ export const createSyncAuthSlice: SimulationSlice<SyncAuthSlice> = (set, get) =>
     const stopWatchingLock = subscribeWriterLock(() => { if (!canWrite()) controller.abort(); });
     const transport = { transport: 'idle' as const, signal: controller.signal, stillWriter: canWrite };
     const token = () => get().syncSettings.authToken!;
+    let downloaded: AccountBootstrap | null = null;
     const failed = (message: string | undefined, fallback: string): BootstrapStepResult => ({ ok: false, error: message || fallback });
     const steps: Record<CriticalBootstrapStep, Parameters<typeof runBootstrapSteps>[0]['steps'][CriticalBootstrapStep]> = {
       account: async () => {
         const result = await get().validateSession(transport);
-        return result.valid ? { ok: true } : failed(result.error, 'No se pudo verificar la cuenta.');
+        if (!result.valid) return failed(result.error, 'No se pudo verificar la cuenta.');
+        if (!isCurrent()) return { ok: false, error: 'La sesión cambió.' };
+        // Cuenta, empresa y funciones llegan juntas; con una API sin esta ruta, los pasos siguientes las piden por la suya.
+        downloaded = await AccountService.bootstrap(serverUrl, token(), organizationId, transport);
+        if (downloaded && isCurrent()) get().applyAccountProfile(downloaded.account);
+        return { ok: true };
       },
       policy: async () => {
+        const policy = downloaded?.policy;
+        if (policy) {
+          const key = featureScope(serverUrl, organizationId);
+          set((state) => ({ organizationFeaturePolicies: { ...state.organizationFeaturePolicies, [key]: policy }, featurePolicyRequest: { scope: key, status: 'ready' } }));
+          return { ok: true };
+        }
         await get().loadOrganizationFeaturePolicy(transport);
         const request = get().featurePolicyRequest;
         return request?.status === 'ready' && get().organizationFeaturePolicies[featureScope(serverUrl, organizationId)] ? { ok: true } : failed(request?.error, 'No se pudo consultar la configuración de la organización.');
       },
       company: async () => {
-        const result = await get().syncOrganizationCompanyProfile(transport);
+        const result = await get().syncOrganizationCompanyProfile({ ...transport, prefetched: downloaded?.company });
         if (!result.success) return failed(result.error, 'No se pudo descargar la empresa.');
         const version = get().companies.find((company) => company.organizationId === organizationId)?.organizationProfileVersion;
         return { ok: true, ...(version ? { detail: `Versión ${version}` } : {}) };
@@ -547,7 +714,7 @@ export const createSyncAuthSlice: SimulationSlice<SyncAuthSlice> = (set, get) =>
       },
     };
     const updateRun = (event: BootstrapEvent) => {
-      if (!session.isCurrent()) return;
+      if (!isCurrent() || runSeq !== bootstrapRunSeq) return;
       set((state) => (state.accessBootstrapRun?.scope === scope ? { accessBootstrapRun: applyBootstrapEvent(state.accessBootstrapRun, event) } : {}));
     };
     set({ accessBootstrapRun: initialBootstrapRun(scope, marker.completedSteps) });
@@ -558,7 +725,7 @@ export const createSyncAuthSlice: SimulationSlice<SyncAuthSlice> = (set, get) =>
       completed: marker.completedSteps,
       isOnline: () => typeof navigator === 'undefined' || navigator.onLine !== false,
       outdatedMessage: () => (isServerBlocked(SyncService.cleanUrl(serverUrl)) ? clientOutdatedText(getClientOutdated()?.minVersion ?? null) : null),
-      isCurrent: session.isCurrent,
+      isCurrent,
       canWrite,
       markStep: (step) => set((state) => (state.accessBootstrap?.scope === scope && !state.accessBootstrap.completedSteps.includes(step)
         ? { accessBootstrap: { ...state.accessBootstrap, completedSteps: CRITICAL_BOOTSTRAP_STEPS.filter((id) => id === step || state.accessBootstrap!.completedSteps.includes(id)) } }
@@ -583,7 +750,7 @@ export const createSyncAuthSlice: SimulationSlice<SyncAuthSlice> = (set, get) =>
         if (bootstrapInFlight?.promise === promise) bootstrapInFlight = null;
         if (get().accessBootstrapRun?.scope === scope) set({ accessBootstrapRun: null });
       }
-      if (outcome.status === 'done' && session.isCurrent()) {
+      if (outcome.status === 'done' && isCurrent()) {
         set({ accessBootstrapRun: null });
         // Diferidos: solo lo que el latido de App (que se monta al desbloquear y sincroniza propuestas, clientes,
         // cotizaciones y biblioteca) no cubre. En segundo plano, con reintento, y solo mientras esta pestaña escriba.
@@ -617,13 +784,19 @@ export const createSyncAuthSlice: SimulationSlice<SyncAuthSlice> = (set, get) =>
       set((state) => {
         const syncSettings = { ...state.syncSettings, currentUser: freshUser };
         // La cuenta pasó a otra organización: su marcador no vale para el espacio nuevo.
-        return { ...changeWorkspace(state, syncSettings), syncSettings, accessBootstrap: bootstrapForSignIn(state.accessBootstrap, scopeOfSession(syncSettings)) };
+        return { ...changeSession(state, syncSettings), syncSettings, accessBootstrap: bootstrapForSignIn(state.accessBootstrap, scopeOfSession(syncSettings)) };
       });
+      // En la primera configuración la ficha llega con `/api/bootstrap`.
+      if (options.transport !== 'idle') void get().refreshKnownAccount();
       return { valid: true, user: freshUser };
     }
     if (result.failure !== 'rejected') return { valid: false, error: result.error };
 
     if (session.isCurrent()) {
+      if (isAccountRetired(result.code)) {
+        blockAccess(result.code!);
+        return { valid: false, error: result.error };
+      }
       const epoch = bumpSessionEpoch();
       set((state) => ({
         syncSettings: { ...state.syncSettings, authToken: null },
@@ -631,6 +804,7 @@ export const createSyncAuthSlice: SimulationSlice<SyncAuthSlice> = (set, get) =>
         isSyncing: false,
         activeConflict: null,
         featurePolicyRequest: null,
+        reauthPrompt: { ...state.reauthPrompt, code: result.code },
         syncFeedbackMessage: 'Tu sesión expiró por seguridad. Inicia sesión nuevamente; tu trabajo local se conserva.',
       }));
       get().ensureReauthPrompt();

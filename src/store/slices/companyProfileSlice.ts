@@ -56,6 +56,11 @@ export const createCompanyProfileSlice: SimulationSlice<CompanyProfileSlice> = (
   syncOrganizationCompanyProfile: async (options = {}) => {
     const session = capture();
     if (!session.authToken || !session.currentUser) return { success: false, error: 'Inicia sesión para sincronizar la empresa.' };
+    if (options.prefetched) {
+      ++requestId;
+      apply(options.prefetched.profile, session.currentUser.organizationId, options.prefetched.version);
+      return { success: true };
+    }
     const request = ++requestId;
     const result = await CompanyService.profile(session.serverUrl, session.authToken, options);
     if (!session.isCurrent() || request !== requestId) return { success: false, error: 'La sesión o solicitud cambió.' };

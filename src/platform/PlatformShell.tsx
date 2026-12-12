@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useSyncExternalStore } from 'react';
+import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { AlertTriangle, Copy } from 'lucide-react';
 import { useSimulationStore } from '../store/useSimulationStore';
@@ -14,8 +14,11 @@ import {
   type StorageHealth,
   type WriterLockStatus,
 } from './webStorageGuard';
-import { isQaFixtureContext, shouldShowAccessGate } from '../features/session/accessGate';
+import { isQaFixtureContext, passwordChangePending, shouldShowAccessGate } from '../features/session/accessGate';
+import { isBootstrapDoneFor } from '../features/session/accessBootstrap';
+import { activeAccessScope } from '../features/session/accessGate';
 import { AccessGate } from '../features/session/components/AccessGate';
+import { SignOutDialog } from '../features/session/components/SignOutDialog';
 
 /**
  * Envoltorio de plataforma alrededor de App (src/main.tsx). En los dos runtimes: la puerta de acceso (sin usuario o con
@@ -26,11 +29,17 @@ import { AccessGate } from '../features/session/components/AccessGate';
 export const PlatformShell: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const web = isWebRuntime();
   const [qaFixture] = useState(() => isQaFixtureContext());
-  const { currentUserId, showGate, isDark } = useSimulationStore(useShallow((s) => ({
+  const { currentUserId, showGate, onlyPassword, isDark } = useSimulationStore(useShallow((s) => ({
     currentUserId: s.syncSettings.currentUser?.id ?? null,
     showGate: shouldShowAccessGate(s.syncSettings, s.accessBootstrap, { qaFixture }),
+    onlyPassword: passwordChangePending(s.syncSettings) && isBootstrapDoneFor(s.accessBootstrap, activeAccessScope(s.syncSettings)),
     isDark: s.sidebarTheme === 'dark',
   })));
+  // Contraseña restablecida con la app abierta: el paso va encima y App sigue montada, con sus borradores. Si la app no se
+  // había abierto todavía, la puerta normal: nada se monta detrás.
+  const appOpen = useRef(false);
+  const passwordOverlay = showGate && onlyPassword && appOpen.current;
+  useEffect(() => { appOpen.current = !showGate || passwordOverlay; });
   const writer = useSyncExternalStore(subscribeWriterLock, getWriterLockStatus, getWriterLockStatus);
 
   useEffect(() => {
@@ -49,10 +58,37 @@ export const PlatformShell: React.FC<{ children: React.ReactNode }> = ({ childre
 
   return (
     <>
-      {showGate ? <AccessGate /> : children}
+      {showGate && !passwordOverlay ? <AccessGate /> : children}
+      {passwordOverlay && <PasswordOverlay />}
+      <SignOutDialog />
       {web && <WriterLockNotice status={writer} />}
       <StorageQuotaNotice />
     </>
+  );
+};
+
+/** La puerta a pantalla completa sobre la app abierta. Modal nativo: lo de detrás queda inerte pero montado. */
+const PasswordOverlay: React.FC = () => {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const element = ref.current;
+    if (element && !element.open) element.showModal?.();
+    return () => { if (element?.open) element.close(); };
+  }, []);
+  return (
+    <dialog
+      ref={ref}
+      aria-label="Cambio de contraseña"
+      data-testid="password-overlay"
+      // Escape no lo cierra (algunos navegadores cierran igual al segundo intento: se vuelve a abrir).
+      onCancel={(event) => event.preventDefault()}
+      onClose={() => { if (ref.current?.isConnected && !ref.current.open) ref.current.showModal?.(); }}
+      // Los atajos de App (deshacer, guardar…) no actúan detrás del paso.
+      onKeyDown={(event) => event.stopPropagation()}
+      className="m-0 h-[100dvh] max-h-none w-full max-w-none overflow-y-auto border-0 bg-transparent p-0"
+    >
+      <AccessGate overlay />
+    </dialog>
   );
 };
 
