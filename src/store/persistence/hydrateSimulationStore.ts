@@ -1,3 +1,4 @@
+import { normalizeLocalImport } from '../sync/localImport';
 import { normalizeCompanyProfiles } from './companyProfiles';
 import { dropActiveWorkspaceArchive, initializeWorkspaces, workspaceScope as scopeOfSession } from '../sync/organizationWorkspace';
 import { annexSessionKey, manualAnnexRegistry, remoteAnnexCacheIndex } from '../sync/manualAnnexRegistry';
@@ -256,6 +257,7 @@ export function hydrateSimulationStore(state: SimulationStore | undefined, optio
     if (!state.companies.some(c => c.id === state.activeCompanyId)) state.activeCompanyId = state.companies.find(c => c.isDefault)!.id;
     state.localUserProfile = { ...state.localUserProfile, activeCompanyId: state.activeCompanyId };
     state.accountPending ||= {};
+    state.localImport = normalizeLocalImport(state.localImport);
     for (const parcel of Object.values(state.accountPending)) {
       if (!parcel || !('pricePending' in parcel)) continue;
       const { pricePending, proposalPriceLive } = normalizePriceState(parcel);

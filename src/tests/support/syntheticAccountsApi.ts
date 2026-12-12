@@ -4,6 +4,7 @@
  */
 import { DEFAULT_FEATURE_SETTINGS } from '../../../shared/applicationFeatures';
 import type { ProjectSimulation } from '../../types';
+import type { SyntheticOrgData } from './syntheticOrgData';
 import { createSyntheticTeam, type SeedAccount } from './syntheticTeamServer';
 
 export const json = (body: unknown, status = 200, headers: Record<string, string> = {}) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', ...headers } });
@@ -21,6 +22,8 @@ export function installSyntheticAccountsApi(serverUrl: string, organizationId: s
     seen: [] as string[],
     bodies: [] as Array<{ path: string; body: any }>,
     online: true,
+    /** Datos con CAS, lápidas y topes (`syntheticOrgData.ts`); sin él, las propuestas en memoria de siempre. */
+    data: null as SyntheticOrgData | null,
     failPush: false,
     /** Sin `/api/bootstrap` ni `/api/me/profile` (API 2.17.1). */
     legacy: false,
@@ -51,6 +54,8 @@ export function installSyntheticAccountsApi(serverUrl: string, organizationId: s
     const u = team.sessionOf(token)!;
     if (path === '/api/organization/features') return json({ organizationId, ...featurePolicy });
     if (path === '/api/organization/profile') return json({ success: true, organizationId, ...companyProfile });
+    const stored = api.failPush && path === '/api/sync/push' ? null : api.data?.handle({ method, path, body, since: url.searchParams.get('since'), userId: u.id, userName: u.name });
+    if (stored) return json(stored.body, stored.status);
     if (path === '/api/sync/pull') {
       const since = Date.parse(body?.lastSyncTimestamp ?? '') || 0;
       const projects = [...api.projects.values()].filter((p) => Date.parse(p.updatedAt) >= since);

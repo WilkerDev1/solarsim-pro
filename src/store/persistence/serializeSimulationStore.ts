@@ -35,6 +35,8 @@ export function serializeSimulationStore(state: SimulationStore) {
     knownAccount: state.knownAccount,
     lastAccountId: state.lastAccountId,
     accountPending: state.accountPending,
+    // Decisión de la instalación sobre lo guardado sin cuenta, en la misma escritura que las copias importadas.
+    localImport: state.localImport,
     equipmentCatalog: state.equipmentCatalog,
     deletedEquipmentIds: state.deletedEquipmentIds,
     equipmentChanges: state.equipmentChanges,

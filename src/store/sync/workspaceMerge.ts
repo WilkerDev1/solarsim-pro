@@ -74,7 +74,7 @@ const contentOf = (item: object): string => {
 };
 
 /** Id con forma de UUID derivado de un texto (cuatro FNV-1a de 32 bits con semillas distintas). Identifica; no es criptográfico. */
-function derivedUuid(text: string): string {
+export function derivedUuid(text: string): string {
   const hashes = [0x811c9dc5, 0x01234567, 0x89abcdef, 0x5bd1e995];
   for (let i = 0; i < text.length; i++) {
     const code = text.charCodeAt(i);

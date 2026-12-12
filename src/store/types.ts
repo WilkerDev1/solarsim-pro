@@ -584,6 +584,18 @@ export interface QuotationLibrarySlice {
   resolveQuotationLibraryConflict: (kind: LibraryKind, id: string, resolution: 'accept_server' | 'keep_local') => void;
   syncQuotationLibraryWithServer: (options?: import('../services/syncService').CollectionSyncOptions) => Promise<{ success: boolean; message: string }>;
 }
+
+/** Importación explícita de lo guardado en este equipo sin cuenta (docs/WEB_RUNTIME.md, «Propuestas de este equipo sin cuenta»). */
+export interface LocalImportSlice {
+  /** De la instalación, no de un espacio ni de una cuenta. */
+  localImport: import('./sync/localImport').LocalImportState;
+  importLocalProposals: () => Promise<{ ok: true } & import('./sync/localImport').LocalImportOffer | { ok: false; error: string }>;
+  declineLocalImport: () => void;
+  acknowledgeReaderLocalImport: () => void;
+  /** Copias intactas que chocaron con el servidor: gana el servidor. Devuelve cuántas propuestas dejaron de estar en conflicto. */
+  settleLocalImport: () => number;
+}
+
 import { FeatureSettingsSlice } from './slices/featureSettingsSlice';
 import type { OrganizationAiKeySlice } from './slices/organizationAiKeySlice';
 import { AgentSlice } from './slices/agentSlice';
@@ -606,6 +618,7 @@ export type SimulationStore = ProjectSlice &
   FeatureSettingsSlice &
   OrganizationAiKeySlice &
   AgentSlice &
+  LocalImportSlice &
   EquipmentPriceSlice;
 
 export type SimulationState = SimulationStore;

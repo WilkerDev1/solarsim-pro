@@ -1,5 +1,6 @@
 import { isWriterRole } from '../../../shared/permissions';
 import { workspaceScope as scopeOfSession } from '../sync/organizationWorkspace';
+import { projectPushBatches } from '../sync/projectPushBatches';
 import { changeSession } from '../sync/accountHandover';
 import { annexSessionKey } from '../sync/manualAnnexRegistry';
 import { purgeSessionAnnexCaches } from '../sync/remoteAnnexPurge';
@@ -512,6 +513,8 @@ const closedSignOutPrompt = { open: false, syncing: false, error: null };
       // Templates and signatures: their state is shown in their own view (quotationLibrarySyncFeedback), never here.
       await get().syncQuotationLibraryWithServer().catch(() => undefined);
       ensureCurrent();
+      // Antes de enviar propuestas: una carpeta o un cliente importados que el servidor ya borró no las arrastran.
+      get().settleLocalImport();
       // Folder errors must not prevent downloading independent project updates.
       // Incremental: only what changed since this scope's last applied pull; tombstones always arrive in full.
       const cursor = get().projectSyncCursor;
@@ -530,6 +533,7 @@ const closedSignOutPrompt = { open: false, syncing: false, error: null };
         return read.success ? { project: read.project } : read.notFound ? { project: undefined } : null;
       };
       if (!pullError) set((state) => installPulledProjects(state, pulled, deletedIds, scope, serverUrl, currentUser.organizationId));
+      get().settleLocalImport();
       // The cursor advances with the cache it describes; later steps read missing documents directly. An empty
       // incremental pull leaves the cache unchanged, so the previous cursor stays valid and keeps its identity.
       if (!pullError && typeof pull.serverTimestamp === 'string' && Number.isFinite(Date.parse(pull.serverTimestamp)) && (!since || pulled.length > 0)) nextCursor = { scope, serverTimestamp: pull.serverTimestamp };
@@ -593,12 +597,16 @@ const closedSignOutPrompt = { open: false, syncing: false, error: null };
         else deletionErrors++;
       }
       const sent = canWrite ? get().projects.filter((project) => project.syncStatus === 'pending' && !project.pendingCanonicalAck && ownsProject(project, serverUrl, currentUser.organizationId) && (!project.folderId || (!get().folderChanges[project.folderId] && !get().folderDeletionQueue.some(c => c.id === project.folderId)))) : [];
-      if (sent.length) {
-        const push = await SyncService.pushProjects(serverUrl, token(), sent);
+      for (const batch of projectPushBatches(sent)) {
+        // Se relee: una edición hecha mientras subía el lote anterior va en este.
+        const ids = new Set(batch);
+        const sentBatch = get().projects.filter((project) => ids.has(project.id) && project.syncStatus === 'pending' && !project.pendingCanonicalAck);
+        if (!sentBatch.length) continue;
+        const push = await SyncService.pushProjects(serverUrl, token(), sentBatch);
         ensureCurrent();
         if (!push.success || !push.results) throw new Error(push.error || 'No se pudo confirmar el envío de proyectos.');
         set((state) => {
-          const reconciled = acknowledgeProjectPush(state.projects, sent, push.results!, serverUrl, currentUser.organizationId);
+          const reconciled = acknowledgeProjectPush(state.projects, sentBatch, push.results!, serverUrl, currentUser.organizationId);
           conflicts += reconciled.conflicts.length;
           const projectConflicts = { ...state.projectConflicts };
           let activeConflict = state.activeConflict;
@@ -625,14 +633,20 @@ const closedSignOutPrompt = { open: false, syncing: false, error: null };
               delete snapshotsByProject[oldId];
             }
           }
-          return { projects: reconciled.projects, projectDeletionQueue: acknowledgeQueuedProjectDeletions(state.projectDeletionQueue, push.results!, scope, sent), activeProjectId: reconciled.idChanges[state.activeProjectId] || state.activeProjectId, activeConflict, projectConflicts, snapshotsByProject, undoHistory };
+          return { projects: reconciled.projects, projectDeletionQueue: acknowledgeQueuedProjectDeletions(state.projectDeletionQueue, push.results!, scope, sentBatch), activeProjectId: reconciled.idChanges[state.activeProjectId] || state.activeProjectId, activeConflict, projectConflicts, snapshotsByProject, undoHistory };
         });
-        if (push.results.length !== sent.length) throw new Error('El servidor no confirmó todos los documentos enviados.');
+        if (push.results.length !== sentBatch.length) throw new Error('El servidor no confirmó todos los documentos enviados.');
+        conflicts -= get().settleLocalImport();
       }
       await get().syncOrganizationCompanyProfile();
       ensureCurrent();
-      const equipment = await get().syncEquipmentWithServer();
+      let equipment = await get().syncEquipmentWithServer();
       ensureCurrent();
+      if (!equipment.success && Object.keys(get().equipmentConflicts).length) {
+        get().settleLocalImport();
+        if (!Object.keys(get().equipmentConflicts).length) equipment = await get().syncEquipmentWithServer();
+        ensureCurrent();
+      }
       // Price records (ADR 0006) are independent of every other step: their result never fails the sync, the queue
       // stays until acknowledged and an API without the feature (404) is silently skipped.
       await get().syncPriceObservations().catch(() => undefined);
