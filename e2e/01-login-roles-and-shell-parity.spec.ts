@@ -62,7 +62,7 @@ test.describe('Puerta, sesión y shell', () => {
     await page.getByRole('button', { name: 'Entrar' }).click();
     // Primera configuración: pasos en orden y después la app; nada se descarga con el transporte de 12 s.
     await expect(gate(page)).toBeHidden({ timeout: 20_000 });
-    const criticalOrder = ['/api/auth/me', '/api/organization/features', '/api/organization/profile', '/api/sync/pull', '/api/equipment', '/api/tariffs'];
+    const criticalOrder = ['/api/auth/me', '/api/bootstrap', '/api/sync/pull', '/api/equipment', '/api/tariffs'];
     const firstSeen = criticalOrder.map((path) => backend.api.findIndex((r) => r.path === path));
     expect(firstSeen.every((index) => index >= 0), 'todos los pasos críticos').toBe(true);
     expect([...firstSeen].sort((a, b) => a - b), 'en orden').toEqual(firstSeen);

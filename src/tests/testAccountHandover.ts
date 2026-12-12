@@ -70,6 +70,20 @@ try {
   assert.equal(back.equipmentDeletionQueue.length, 1);
   assert.equal(back.tariffMatrix, rest.tariffMatrix, 'los ajustes del espacio no cambian');
 
+  // Un borrador sin firma elegida sigue usando la predeterminada de la organización: que la parcela solo lleve la firma sin
+  // sincronizar no la convierte en la de ese borrador.
+  const signature = (id: string, isDefault: boolean) => ({ id, kind: 'signature', name: id, isDefault, updatedAt: '2026-12-01T00:00:00.000Z', baseVersion: 1 });
+  const signing: OrganizationWorkspace = {
+    ...emptyWorkspace(), lastAccountId: 'ana',
+    quotations: [{ id: 'q-ana', status: 'draft', design: { showSignature: true } }] as never,
+    quotationChanges: { 'q-ana': change('ana') } as never,
+    quotationLibrary: { templates: emptyWorkspace().quotationLibrary!.templates, signatures: { items: [signature('s-empresa', true), signature('s-ana', false)], changes: { 's-ana': change('ana') }, deletions: [], cursor: null } } as never,
+  };
+  const signed = splitAccountPending(signing, 'ana');
+  const signedBack = restoreAccountPending(signed.workspace, signed.parcel!, scope);
+  assert.equal(signedBack.quotations![0].design.signatureId, undefined, 'el relevo no cambia la firma de una cotización');
+  assert.deepEqual(signedBack.quotationLibrary!.signatures.items.map((s) => s.id).sort(), ['s-ana', 's-empresa']);
+
   // Por la sesión: la carpeta privada pendiente de Ana no queda en ninguna copia del espacio de Beto.
   const ana = { ...initial, ...workspace(), syncSettings: session('ana'), workspaceScope: scope, organizationWorkspaces: { [scope]: workspace() }, accountPending: {} };
   const asBeto = { ...ana, ...changeSession(ana, session('beto')), syncSettings: session('beto') };
