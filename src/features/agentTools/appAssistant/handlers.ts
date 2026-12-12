@@ -374,13 +374,14 @@ function creationInput(args: Record<string, any>, owner: string): { ok: true; in
 function buildProposal(input: CreationInput, id: string): ProjectSimulation {
   const state = store();
   const user = state.syncSettings.currentUser;
+  const issuer = state.getActiveCompany(); // con la marca de fábrica (nunca «Mi empresa»)
   return createNewProposal({
     source: 'assistant', defaults: state.defaultSimulationSettings,
     identity: { id, now: new Date().toISOString(), sequence: generateNextProjectSequence(state.projects), user, serverUrl: user ? state.syncSettings.serverUrl.trim().replace(/\/+$/, '') : undefined },
     tariffMatrix: state.tariffMatrix, catalog: state.equipmentCatalog,
     genericPriceFor: (equipmentId) => (priceFeatureActive(state) ? effectiveGenericPrice(state, equipmentId) : null),
-    companyProfileId: state.activeCompanyId,
-    customization: companyDocumentCustomization(state.getActiveCompany(), state.defaultDocumentCustomization, state.documentTemplatesByCompany),
+    companyProfileId: issuer.id,
+    customization: companyDocumentCustomization(issuer, state.defaultDocumentCustomization, state.documentTemplatesByCompany),
     client: input.client, monthlyConsumption: input.monthlyConsumption, targetCoveragePct: input.targetCoveragePct,
   });
 }
