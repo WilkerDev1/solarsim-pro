@@ -34,7 +34,7 @@ El importador guarda primero los modelos revisados y su intención de sincroniza
 
 ## Identidad empresarial
 
-El perfil compartido y el membrete principal se sincronizan por organización con control ADMIN y CAS; véase [Centro empresarial](COMPANY_CENTER.md). Electsun utiliza su perfil explícito, contactos y logos verificados en el repositorio. El RNC de ejemplo no se considera información legal verificada: el default nuevo queda vacío y las plantillas antiguas no copian ese valor de fábrica a propuestas nuevas. Los snapshots anteriores se conservan. El registro público continúa separado y no une automáticamente cuentas nuevas a Electsun.
+El perfil compartido y el membrete principal se sincronizan por organización con control ADMIN y CAS; véase [Empresa y marca](COMPANY_CENTER.md). Electsun utiliza su perfil explícito, contactos y logos verificados en el repositorio. El RNC de ejemplo no se considera información legal verificada: el default nuevo queda vacío y las plantillas antiguas no copian ese valor de fábrica a propuestas nuevas. Los snapshots anteriores se conservan. El registro público continúa separado y no une automáticamente cuentas nuevas a Electsun.
 
 ## Verificación y operación
 

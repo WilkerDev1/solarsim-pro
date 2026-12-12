@@ -9,14 +9,14 @@ import { TrashView } from './components/dashboard/TrashView';
 const loadSimulatorView = () => import('./components/simulator/SimulatorView');
 const loadPDFProposalView = () => import('./components/pdf/PDFProposalView');
 const loadProjectHubView = () => import('./components/hub/ProjectHubView');
-const loadCompanyProfileHubView = () => import('./components/companies/CompanyProfileHubView');
+const loadCompanyCenterView = () => import('./components/companies/CompanyCenterView');
 const loadClientsHubView = () => import('./components/clients/ClientsHubView');
 const loadQuotationsHubView = () => import('./components/quotations/QuotationsHubView');
 const loadQuotationEditorView = () => import('./components/quotations/editor/QuotationEditorView');
 const SimulatorView = lazy(() => loadSimulatorView().then((module) => ({ default: module.SimulatorView })));
 const PDFProposalView = lazy(() => loadPDFProposalView().then((module) => ({ default: module.PDFProposalView })));
 const ProjectHubView = lazy(() => loadProjectHubView().then((module) => ({ default: module.ProjectHubView })));
-const CompanyProfileHubView = lazy(() => loadCompanyProfileHubView().then((module) => ({ default: module.CompanyProfileHubView })));
+const CompanyCenterView = lazy(() => loadCompanyCenterView().then((module) => ({ default: module.CompanyCenterView })));
 const ClientsHubView = lazy(() => loadClientsHubView().then((module) => ({ default: module.ClientsHubView })));
 const QuotationsHubView = lazy(() => loadQuotationsHubView().then((module) => ({ default: module.QuotationsHubView })));
 const QuotationEditorView = lazy(() => loadQuotationEditorView().then((module) => ({ default: module.QuotationEditorView })));
@@ -132,7 +132,7 @@ export const App: React.FC = () => {
   // Precarga las vistas diferidas tras el arranque para que navegar no muestre pantallas de carga.
   useEffect(() => {
     // En serie: el chunk del PDF es grande y no debe competir con el arranque.
-    const preload = async () => { for (const load of [loadProjectHubView, loadSimulatorView, loadClientsHubView, loadCompanyProfileHubView, loadPDFProposalView]) await load().catch(() => undefined); };
+    const preload = async () => { for (const load of [loadProjectHubView, loadSimulatorView, loadClientsHubView, loadCompanyCenterView, loadPDFProposalView]) await load().catch(() => undefined); };
     const handle = setTimeout(() => void preload(), 3000);
     return () => clearTimeout(handle);
   }, []);
@@ -192,7 +192,7 @@ export const App: React.FC = () => {
             )}
             <Suspense fallback={<div role="status" className="flex flex-1 items-center justify-center text-sm text-slate-500 dark:text-zinc-400">Cargando…</div>}>
               {activeView === 'project-hub' && <ProjectHubView />}
-              {activeView === 'companies-hub' && <CompanyProfileHubView />}
+              {activeView === 'companies-hub' && <CompanyCenterView />}
               {activeView === 'clients-hub' && <ClientsHubView />}
               {activeView === 'quotations-hub' && <QuotationsHubView />}
               {activeView === 'quotation-editor' && <QuotationEditorView />}

@@ -1,18 +1,18 @@
-# Centro empresarial
+# Empresa y marca
 
-Modo Operate. Extender el centro existente con el sistema visual ya establecido en Dashboard/Ajustes: Inter, superficies neutras por tema, verde para acciones y selección, formas de 12px, separación consistente. Mantener cabecera y navegación lateral; reemplazar valores oscuros rígidos por tokens. No cambiar la identidad global ni el PDF aprobado.
+Modo Operate. Vista «Empresa» con el sistema visual de Dashboard/Ajustes: Inter, superficies neutras por tema, verde para acciones y selección, formas de 8 y 12 px. No cambia la identidad global ni el PDF aprobado.
 
-Usuarios ADMIN gestionan perfiles documentales y organizaciones independientes con equipos y datos separados; EDITOR/LECTOR consultan el ámbito autorizado. Perfil documental no concede acceso a datos. La cuenta autenticada no es el perfil consultor local. Tareas: seleccionar/crear empresa, completar identidad, membrete y condiciones; configurar organización, cambiar contexto, gestionar miembros e invitaciones. Mostrar origen local/nube y compatibilidad del servidor; ninguna opción simulada ni cifras inventadas.
+Dos páginas en una barra superior común: «Empresa y marca» (ADMIN edita, EDITOR/LECTOR consultan) y «Cuentas del equipo» / «Mi cuenta» (provisional hasta su fase). Una sola empresa: sin selector de organización, membretes locales ni invitaciones. Sin selectores de color de marca.
 
-Formulario desde datos reales, guardar/cancelar explícitos, advertir borrador antes de cambiar selección, errores accionables. Ninguna edición reescribe documentos previos: snapshot en propuestas nuevas. Mínimo Electron1024×700, tema claro/oscuro, foco/teclado y estados vacíos/consulta/error. Pruebas sintéticas aisladas; ningún ensayo escribe en producción.
+Formulario desde datos reales, guardar/descartar explícitos arriba, cambios pendientes contados junto al estado, pregunta antes de salir con cambios. Las explicaciones van en ⓘ; errores y conflictos en una línea de texto, nunca en cajas de color. Ninguna edición reescribe documentos previos.
 
 ## Direction contract
-THESIS: Un centro de trabajo que separa identidad documental de autorización empresarial; formularios y tablas, sin métricas decorativas.
-OWN-WORLD: Inter y neutros de Dashboard/Ajustes, verde de selección, bordes finos, formas de 12px, tema claro/oscuro real.
-STORY: Elegir membrete, completar identidad, guardar; seleccionar organización y gestionar equipo mediante permisos actuales.
-FIRST VIEWPORT: Cabecera de 64px, navegación lateral de 264px, contenido de 980px; título y contexto preceden el formulario o tabla, acciones junto a la tarea.
-FORM: Extensión del mundo existente con formulario dividido por propósito y tabla de miembros. Código existente como autoridad; sin comp generada ni semilla de sustitución.
+THESIS: Una ficha de empresa que se edita viendo cómo se imprime.
+OWN-WORLD: Inter y neutros de Dashboard/Ajustes, verde de selección, bordes finos, tema claro/oscuro real; la vista previa usa los colores del documento.
+STORY: Revisar los datos de Electsun, corregir uno, verlo en el encabezado, guardar.
+FIRST VIEWPORT: Cabecera de 64px con las dos pestañas y la cuenta; título, estado de sincronización y acciones; formulario y vista previa en 1240px.
+FORM: Tarjeta única con Identidad, Contacto, Marca y Cotizaciones; en consulta, la misma estructura como lista de datos.
 FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance
 
 ## Quality bar
-Operación empresarial cotidiana: jerarquía clara, controles honestos, tareas alcanzables, ningún dato ficticio presentado como real. Formularios recuperables, identidad de cuenta separada del consultor, acceso contextual protegido. Mínimo1024×700 y escritorio1920×978, ambos temas; sin overflow horizontal, foco visible y errores accionables. PDF aprobado conserva composición. Capturas QA sintéticas, no pruebas en producción.
+Jerarquía y densidad de la maqueta aprobada. 1440×900, 1024×700 y móvil de 390 px en ambos temas; sin desborde horizontal, foco visible, objetivos táctiles de 44px. PDF aprobado sin cambios. Capturas sintéticas, sin pruebas en producción.

@@ -2,7 +2,7 @@ import { CompanyService } from "../../../src/services/companyService";
 import { SyncService } from "../../../src/services/syncService";
 /** Disposable visual fixtures. Never authenticate or transmit company data. */
 import { createRoot } from "react-dom/client";
-import { CompanyProfileHubView } from "../../../src/components/companies/CompanyProfileHubView";
+import { CompanyCenterView } from "../../../src/components/companies/CompanyCenterView";
 import { useSimulationStore } from "../../../src/store/useSimulationStore";
 import { DEFAULT_LOCAL_COMPANY } from "../../../src/types";
 import "../../../src/index.css";
@@ -25,13 +25,6 @@ useSimulationStore.setState({
   sidebarTheme: theme,
   companies: [
     company,
-    {
-      ...company,
-      id: "qa-brand-two",
-      commercialName: "Proyectos Industriales del Caribe",
-      name: "Proyectos Industriales del Caribe SRL",
-      isDefault: false,
-    },
   ],
   activeCompanyId: company.id,
   projects: [],
@@ -63,50 +56,12 @@ if (params.has("role")) {
       currentUser: user,
     },
   });
-  CompanyService.list = async () => ({
-    success: true,
-    organizations: [
-      {
-        id: "qa-org",
-        name: user.organizationName,
-        rnc: "",
-        role: user.role,
-        version: 1,
-      },
-      {
-        id: "qa-org-two",
-        name: "Proyectos Industriales",
-        rnc: "",
-        role: "EDITOR",
-        version: 1,
-      },
-    ],
-  });
   CompanyService.profile = async () => ({
     success: true,
-    profile: company,
+    organizationId: "qa-org",
+    profile: { name: "Electsun S.R.L.", rncOrId: "" },
     version: 1,
   });
-  CompanyService.invitations = async () =>
-    params.has("inviteError")
-      ? {
-          success: false,
-          error:
-            "No se pudieron consultar las invitaciones. Servidor de prueba sin conexión.",
-        }
-      : {
-          success: true,
-          invitations: [
-            {
-              id: "qa-invite",
-              email: "persona@example.test",
-              role: "EDITOR",
-              expiresAt: "2030-01-01T00:00:00Z",
-              acceptedAt: null,
-              revokedAt: null,
-            },
-          ],
-        };
   SyncService.getCompanyUsers = async () => ({
     success: true,
     users: [
@@ -123,4 +78,4 @@ if (params.has("role")) {
   });
   SyncService.getMe = async () => user;
 }
-createRoot(document.getElementById("root")!).render(<CompanyProfileHubView />);
+createRoot(document.getElementById("root")!).render(<CompanyCenterView />);

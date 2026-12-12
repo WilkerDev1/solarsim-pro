@@ -133,7 +133,7 @@ assert.match(equipment, /min-w-\[690px\]/, 'la tabla de escritorio se conserva')
 assert.match(read('../components/common/equipment/CatalogEquipmentRow.tsx'), /if \(layout === "card"\)[\s\S]{0,2000}min-h-\[44px\]/);
 const editor = read('../components/common/EquipmentEditorModal.tsx');
 for (const piece of ['mobile-sheet suppliers-workspace', 'mobile-sheet-head', 'mobile-sheet-body', 'mobile-sheet-foot']) assert.ok(editor.includes(piece), `EquipmentEditorModal: ${piece}`);
-assert.match(read('../components/settings/sections/OrganizationSection.tsx'), /cc-table-cards[\s\S]*data-label="Acciones"/, 'miembros e invitaciones en tarjetas');
+assert.match(read('../components/settings/sections/OrganizationSection.tsx'), /cc-table-cards[\s\S]*data-label="Acciones"/, 'miembros en tarjetas');
 assert.match(read('../components/settings/sections/OrganizationSection.tsx'), /<p data-settings-subtitle="">/, 'sin la explicación de roles en móvil');
 
 // ── 8. Clientes, Empresa y Papelera ──────────────────────────────────────────────────────────────────────────────────────
@@ -143,12 +143,12 @@ assert.match(clientsHub, /className="cl-back"[\s\S]{0,120}Clientes/, '← Client
 const clientsCss = read('../components/clients/clients-hub.css');
 assert.match(clientsCss, /\[data-shell='mobile'\] \.clients-hub\[data-mobile-level='list'\] main,\n\[data-shell='mobile'\] \.clients-hub\[data-mobile-level='detail'\] aside \{ display: none; \}/);
 assert.match(clientsCss, /\.cl-table-cards thead \{ display: none; \}/, 'propuestas del cliente en tarjetas');
-const company = read('../components/companies/CompanyProfileHubView.tsx');
-assert.match(company, /useState<"sections" \| "list" \| "detail">\("sections"\)/, 'Empresa: secciones → membretes → editor');
-assert.match(company, /label: "Membretes"/, '← Membretes');
-assert.match(company, /data-save-bar=\{dirty \? "" : undefined\}/, 'barra de guardar con cambios');
+const company = read('../components/companies/CompanyBrandPage.tsx');
+assert.match(company, /data-save-bar=\{mobile \? '' : undefined\}/, 'Empresa y marca: barra de guardar fija');
+assert.match(company, /mobile && dirty && actions/, 'solo con cambios pendientes');
 const companyCss = read('../components/companies/company-center.css');
-assert.match(companyCss, /\.cc-actions\[data-save-bar\] \{[^}]*position: sticky;[^}]*max\(12px, env\(safe-area-inset-bottom\), var\(--kb-inset, 0px\)\)/);
+assert.match(companyCss, /\.cb-actions\[data-save-bar\] \{[^}]*position: sticky;[^}]*max\(12px, env\(safe-area-inset-bottom\), var\(--kb-inset, 0px\)\)/);
+assert.match(companyCss, /\[data-shell='mobile'\][^\n]*\.cb-tabs button, \.cb-actions button[^\n]*\{ min-height: 44px; \}/, 'objetivos táctiles de 44 px');
 const trash = read('../components/dashboard/TrashView.tsx');
 assert.match(trash, /if \(mobile\) \{[\s\S]{0,600}<h1[^>]*>Papelera<\/h1>/, 'Papelera: cabecera compacta');
 assert.match(trash, /confirmAction\(\{/, 'vaciar confirma con el diálogo común (aria-modal, Escape)');
