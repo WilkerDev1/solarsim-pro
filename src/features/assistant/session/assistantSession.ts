@@ -64,6 +64,7 @@ import { DEFAULT_TRANSCRIPTION_MODEL, VOICE_NOTE_LIMITS, transcribeAudio } from 
 import { isLlmError } from '../../../services/llm/errors';
 import { createAiClient, currentAiAccess, ensureAiAccess } from '../../ai/aiClient';
 import { accessHold } from '../../session/accessGate';
+import { STOP_NOTICES } from './stopNotices';
 import { AiUnavailableError, shouldCheckOrganizationAiKey, type AiAccess, type AiUnavailableReason } from '../../ai/aiAccess';
 
 export interface SessionUserMessage {
@@ -235,10 +236,6 @@ export interface AssistantSession {
 export const MAX_HISTORY_TURNS = 12;
 /** Bytes de adjuntos que viajan en línea con el mensaje (las imágenes, ya reducidas); por encima, solo la referencia (el modelo lo lee con read_chat_file o extract_invoice). */
 export const INLINE_ATTACHMENT_BUDGET = 6 * 1024 * 1024;
-export const DISABLED_NOTICE = 'Detenido: el asistente se desactivó en Ajustes.';
-export const PASSWORD_NOTICE = 'Detenido: cambia tu contraseña temporal para seguir.';
-/** Por qué se cortó un turno que nadie paró con Stop (`AbortSignal.reason`). */
-const STOP_NOTICES: Partial<Record<string, string>> = { disabled: DISABLED_NOTICE, held: PASSWORD_NOTICE };
 /** Claude no recibe audio: sin Gemini no hay con qué transcribir, y la nota nunca se le envía. */
 export const VOICE_NEEDS_GEMINI_MESSAGE = 'Las notas de voz requieren Google Gemini para transcribir audio. Configura una clave de Gemini en Ajustes → IA o escribe tu mensaje.';
 /** Por qué no se puede transcribir: con otro proveedor activo, que falte la clave de Gemini necesita su explicación. */

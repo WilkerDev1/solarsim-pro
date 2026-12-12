@@ -3,7 +3,7 @@ import { ProjectSimulation, UserProfile, UserRole } from '../types';
 import type { SolarEquipmentItem } from '../types/equipment';
 import { migrateLegacySpecs } from '../../shared/equipment';
 import { CLIENT_OUTDATED, isClientGateOpen } from '../../shared/clientVersion';
-import { CLIENT_IDENTITY_HEADER, CLIENT_IDENTITY_VALUE } from './clientIdentity';
+import { withClientIdentity } from './clientIdentity';
 import { getWebDefaultApiOrigin } from '../platform/runtime';
 import { ACCOUNT_ERROR_CODES, PASSWORD_CHANGE_REQUIRED_BODY } from '../../shared/accounts';
 import { credentialOnHold, notifyPasswordChangeRequired, notifySessionInvalidated, notifyTokenRenewed } from './sessionEvents';
@@ -134,13 +134,6 @@ export async function clearInvalidToken(serverUrl: string, token: string): Promi
 }
 
 const refreshRequests = new Map<string, Promise<string | null>>();
-
-/** Identidad del cliente en una solicitud, conservando la forma de los encabezados que recibió. */
-function withClientIdentity(headers: HeadersInit | undefined): HeadersInit {
-  if (headers instanceof Headers) { const copy = new Headers(headers); copy.set(CLIENT_IDENTITY_HEADER, CLIENT_IDENTITY_VALUE); return copy; }
-  if (Array.isArray(headers)) return [...headers.filter(([name]) => name.toLowerCase() !== CLIENT_IDENTITY_HEADER.toLowerCase()), [CLIENT_IDENTITY_HEADER, CLIENT_IDENTITY_VALUE]];
-  return { ...headers, [CLIENT_IDENTITY_HEADER]: CLIENT_IDENTITY_VALUE };
-}
 
 /** 426 con la forma `client_outdated` de la API; el cuerpo se reescribe con el texto en español para quien lo muestre. */
 const outdatedResponse = (minVersion: string | null) => Response.json({ success: false, error: clientOutdatedText(minVersion), code: CLIENT_OUTDATED, minVersion }, { status: 426 });

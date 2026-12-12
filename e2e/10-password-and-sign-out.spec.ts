@@ -159,7 +159,9 @@ test('los atajos de la app no actúan detrás del cambio de contraseña', async 
   await openApp(page, ACCOUNTS.EDITOR);
   await goToProposals(page);
   await page.getByRole('button', { name: /Nueva simulación/i }).first().click();
-  const draft = page.locator('input[type="text"]:focus');
+  const behind = page.getByRole('dialog', { name: /Nueva Simulación Solar/i });
+  const draft = behind.locator('input[type="text"]').first();
+  await expect(draft).toBeFocused();
   await draft.fill('Ferretería a medio escribir');
   // Oyente en captura sobre `document`, como los de varias ventanas de la app (Escape y trampas de foco).
   await page.evaluate(() => {
@@ -195,7 +197,7 @@ test('los atajos de la app no actúan detrás del cambio de contraseña', async 
   await page.getByLabel('Repite la contraseña').fill(OWN);
   await page.keyboard.press('Enter');
   await expect(page.getByTestId('password-overlay')).toHaveCount(0);
-  await expect(page.locator('input[type="text"]').filter({ visible: true }).first()).toHaveValue('Ferretería a medio escribir');
+  await expect(draft).toHaveValue('Ferretería a medio escribir');
   expectSyntheticNetworkOnly(backend);
 });
 

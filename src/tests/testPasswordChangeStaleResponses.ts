@@ -144,7 +144,11 @@ await scenario('/refresh de la credencial anterior, correcto o rechazado, despu�
 
 await scenario('403 password_change_required de la credencial anterior, después del cambio', async () => {
   const before = await start();
+  // Salió antes de aparecer la puerta (con ella puesta, el transporte ya no la dejaría salir).
+  const user = s().syncSettings.currentUser!;
+  store.setState((state) => ({ syncSettings: { ...state.syncSettings, currentUser: { ...user, mustChangePassword: false } } }));
   const { request, promise } = await hold('/api/sync/pull', () => SyncService.pullProjects(serverUrl, before.oldToken, null));
+  store.setState((state) => ({ syncSettings: { ...state.syncSettings, currentUser: user } }));
   await request.arrive();
   assert.equal((await change()).success, true);
   request.deliver();
