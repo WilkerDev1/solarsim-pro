@@ -40,7 +40,11 @@ Sin cuenta, o con cuenta sin la primera descarga terminada, la app muestra la pu
 - 426: «Actualiza SolarSim» dentro de la puerta, con la salida del runtime (buscar actualización o recargar).
 - Configuración hecha para otra organización o servidor: no cuenta; la puerta vuelve a descargar el espacio activo.
 - Servidor guardado distinto de producción en Electron: se archiva su espacio, se suelta su sesión y la puerta pide entrar en producción.
-- Propuestas guardadas sin cuenta: «Tienes N propuestas guardadas en este equipo sin cuenta · Exportar copia (.json)»; no se asignan ni se borran.
+- Propuestas guardadas sin cuenta: «Tienes N propuestas guardadas en este equipo sin cuenta · Exportar copia (.json)». Tras la primera configuración, «Importar N propuestas locales a Electsun», una vez por instalación ([detalle](WEB_RUNTIME.md#propuestas-de-este-equipo-sin-cuenta)); después, en Ajustes → Respaldo y exportación.
+  - LECTOR: «La tuya es de solo lectura y no puede importarlo a Electsun: sigue archivado aquí hasta que entre en este equipo una cuenta que pueda editar.»
+  - Sin conexión: se importa y «Pendiente de subir a Electsun cuando vuelva la conexión.»
+  - Sin sitio en el disco o en el navegador: se dice, no se copia nada y se puede repetir.
+  - Otra pestaña con el control (web): «SolarSim está abierto en otra pestaña: importa desde allí.»
 - Contraseña temporal: «Crea tu nueva contraseña», antes de la descarga o encima de la app si el aviso llega después ([detalle](WEB_RUNTIME.md#cambio-obligatorio-de-contraseña)).
 - Cuenta suspendida u organización retirada: «Tu cuenta está suspendida»; los datos se conservan archivados y no se pueden abrir.
 - Cerrar sesión con pendientes: «Tienes N cambios sin sincronizar» y sus [tres salidas](WEB_RUNTIME.md#cerrar-sesión-con-cambios-sin-sincronizar).
@@ -75,5 +79,5 @@ Estado de cada caso. «Resuelto» = explica la causa y ofrece la salida.
 - Botones deshabilitados u ocultos sin motivo: «Aplicar & Sincronizar en la Nube» (`AITariffResolutionModal`), aplicar lote del escáner de precios (LECTOR), interruptores de `ApplicationFeaturesSection`, «Nuevo cliente», «Nueva cotización» y «Crear cotización» (LECTOR), alcance «write» del MCP remoto.
 - Captura de precios activa con la sesión expirada (`priceFeatureActive` solo mira `currentUser`): se acumula en la cola y se envía al reanudar, sin aviso.
 - Editor de cotizaciones: «Guardado en este equipo» con la sesión expirada (pendiente de publicar).
-- Mensajes de solo retorno con «Inicia sesión…» (carpetas, versiones, pliegos tarifarios, organizaciones): no distinguen sesión expirada de modo local.
+- Mensajes de solo retorno con «Inicia sesión…» (carpetas, versiones, pliegos tarifarios): no distinguen sesión expirada de sesión cerrada.
 - Compartir usa `fetch` directo al Worker: sin la puerta 426 ni el refresco 401 de la API.

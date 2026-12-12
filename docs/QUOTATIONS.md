@@ -106,7 +106,7 @@ El contenido es un `draft` con `sourceProjectId`; primero las `pricedLines` como
 
 ### Numeración
 
-- **Espacio local (sin cuenta):** el número se asigna al crear (y al duplicar) con `quotationNumberCounters` (`año → última secuencia`, año de la fecha de emisión), que pertenece al espacio de trabajo. Nunca baja: borrar una cotización no libera su número, y la secuencia tampoco queda por debajo de un número ya en uso.
+- **Espacio local (sin cuenta):** el número se asigna al crear (y al duplicar) con `quotationNumberCounters` (`año → última secuencia`, año de la fecha de emisión), que pertenece al espacio de trabajo. Nunca baja: borrar una cotización no libera su número, y la secuencia tampoco queda por debajo de un número ya en uso. Al [importarlas a Electsun](WEB_RUNTIME.md#propuestas-de-este-equipo-sin-cuenta) entran como borrador sin ese número.
 - **Con sesión (espacio de una organización):** `number` es `null` hasta el primer PUT; el número de la respuesta se guarda y ya no cambia (al aplicar una copia del servidor se conserva el número local si ya existe).
 
 ### Colas y descarga
