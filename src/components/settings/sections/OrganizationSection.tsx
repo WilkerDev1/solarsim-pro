@@ -7,8 +7,14 @@ import type { UserProfile, UserRole } from "../../../types";
 import "../../../components/companies/company-center.css";
 import { draftOwnerKey } from "../../../utils/draftOwnerKey";
 import { confirmAction } from "../../common/confirmAction";
+import { roleLabel } from "../../companies/accountLabels";
+import type { RegisterLeaveGuard } from "../../../features/shell/viewLeaveGuard";
 
-export function OrganizationSection() {
+/** Rol con el que empieza el formulario de una cuenta nueva. */
+const NEW_ACCOUNT_ROLE: UserRole = "EDITOR";
+
+/** `registerLeaveGuard`: en «Empresa», una cuenta a medio escribir pregunta antes de perderse. */
+export function OrganizationSection({ registerLeaveGuard }: { registerLeaveGuard?: RegisterLeaveGuard }) {
   const { syncSettings, workspaceScope, sessionGeneration, sidebarTheme } =
     useSimulationStore(useShallow((s) => ({ syncSettings: s.syncSettings, workspaceScope: s.workspaceScope, sessionGeneration: s.sessionGeneration, sidebarTheme: s.sidebarTheme })));
   const ownerKey = draftOwnerKey(workspaceScope, syncSettings, true);
@@ -20,7 +26,7 @@ export function OrganizationSection() {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [email, setEmail] = useState("");
-  const [role, setRole] = useState<UserRole>("EDITOR");
+  const [role, setRole] = useState<UserRole>(NEW_ACCOUNT_ROLE);
   const [editing, setEditing] = useState<UserProfile | null>(null);
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
@@ -51,7 +57,7 @@ export function OrganizationSection() {
     setEditing(null);
     setName("");
     setEmail("");
-    setRole("EDITOR");
+    setRole(NEW_ACCOUNT_ROLE);
     setActive(true);
     setPassword("");
     setMode("none");
@@ -67,12 +73,22 @@ export function OrganizationSection() {
     void load();
   }, [sessionGeneration, syncSettings.authToken, ownerKey]);
   useEffect(() => { setBusy(false); }, [sessionGeneration]);
+  const dirty = mode === "create"
+    ? !!(name || email || password) || role !== NEW_ACCOUNT_ROLE
+    : mode === "edit" && !!editing && (name !== editing.name || !!password || role !== editing.role || active !== (editing.isActive !== false));
+  useEffect(() => {
+    if (!registerLeaveGuard) return;
+    registerLeaveGuard(dirty ? () => confirmAction({
+      title: "Descartar cambios", message: "Hay una cuenta sin guardar en «Cuentas del equipo». ¿Descartarla?", confirmLabel: "Descartar", tone: "danger",
+    }) : null);
+    return () => registerLeaveGuard(null);
+  }, [dirty, registerLeaveGuard]);
   const resetForm = () => {
     setEditing(null);
     setName("");
     setEmail("");
     setPassword("");
-    setRole("EDITOR");
+    setRole(NEW_ACCOUNT_ROLE);
     setActive(true);
     setMode("none");
   };
@@ -117,7 +133,7 @@ export function OrganizationSection() {
       <>
         <h3>Equipo de {user.organizationName || "tu organización"}</h3>
         <p>
-          Tu rol es {user.role}. Un administrador gestiona las cuentas.
+          Tu rol es {roleLabel(user.role)}. Un administrador gestiona las cuentas.
         </p>
       </>
     );
@@ -222,12 +238,6 @@ export function OrganizationSection() {
               ? "Crear una cuenta del equipo"
               : "Editar acceso al equipo"}
           </h3>
-          {mode === "edit" && editing?.canEditIdentity === false && (
-            <p>
-              Esta cuenta pertenece a otras empresas. Aquí se modifica
-              únicamente su acceso a esta organización.
-            </p>
-          )}
           <div className="company-fields">
               <label>
                 Nombre
@@ -316,7 +326,7 @@ export function OrganizationSection() {
                   <strong>{member.name}</strong>
                   <div className="cc-muted">{member.email}</div>
                 </td>
-                <td data-label="Rol">{member.role}</td>
+                <td data-label="Rol">{roleLabel(member.role)}</td>
                 <td data-label="Acceso">{member.isActive === false ? "Suspendido" : "Activo"}</td>
                 <td data-label="Acciones">
                   <div className="cc-inline">

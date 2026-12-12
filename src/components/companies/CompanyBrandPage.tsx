@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { CircleCheck, CloudOff, RotateCcw, Trash2, Upload } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { issuerDisplayName } from '../../../shared/documentTexts';
@@ -6,7 +6,7 @@ import { PDF_COLOR_THEMES } from '../../constants/pdfThemes';
 import type { CompanyProfile } from '../../types';
 import { brandedOrganizationCompany, resolveIssuerCompany } from '../../features/brand/electsunBrand';
 import {
-  BRAND_IMAGE_ACCEPT, brandFormValue, brandPageMode, canRestoreField, editBrandField, editedCompany, factoryBrandValue, pendingChanges, readBrandImage,
+  BRAND_IMAGE_ACCEPT, brandFormValue, brandPageMode, canRemoveImage, canRestoreField, createImageReads, editBrandField, editedCompany, factoryBrandValue, pendingChanges, readBrandImage,
   rebaseBrandEdits, restoreBrandValues, saveBrandEdits, type BrandEdits, type BrandFormField, type BrandImageField,
 } from '../../features/company/companyBrandForm';
 import { restrictionText, type CloudAccessReason } from '../../features/session/cloudAccess';
@@ -16,7 +16,7 @@ import { useSimulationStore } from '../../store/useSimulationStore';
 import { confirmAction } from '../common/confirmAction';
 import { InfoTip } from '../simulator/params/ui/InfoTip';
 import { CompanyBrandPreview } from './CompanyBrandPreview';
-import type { LeaveGuard } from './CompanyCenterView';
+import type { RegisterLeaveGuard } from '../../features/shell/viewLeaveGuard';
 
 const FORM_ID = 'company-brand-form';
 const LABELS: Record<BrandFormField, string> = {
@@ -28,11 +28,13 @@ const LIMITS: Partial<Record<BrandFormField, number>> = { rncOrId: 32, phone: 10
 const BLOCKED: Record<CloudAccessReason | 'not_synced', string> = {
   offline: 'Sin conexión', reauth_required: 'Sesión expirada', signed_out: 'Sin sesión', client_outdated: 'Actualiza SolarSim', read_only: 'Solo lectura', not_synced: 'Sin sincronizar',
 };
-const IMAGES: { field: BrandImageField; alt: string; empty: string; quitar: string }[] = [
-  { field: 'logoBase64', alt: 'Logo para fondo claro', empty: 'Sin logo', quitar: 'Quitar logo para fondo claro' },
-  { field: 'signatureSealBase64', alt: 'Sello o firma', empty: 'Sin sello', quitar: 'Quitar sello o firma' },
-  { field: 'watermarkLogoBase64', alt: 'Marca de agua', empty: 'Sin marca de agua', quitar: 'Quitar marca de agua' },
+const IMAGES: { field: BrandImageField; empty: string }[] = [
+  { field: 'logoBase64', empty: 'Sin logo' },
+  { field: 'signatureSealBase64', empty: 'Sin sello' },
+  // Nunca vacía: sin una propia, el PDF imprime el emblema de Electsun.
+  { field: 'watermarkLogoBase64', empty: '' },
 ];
+const lower = (field: BrandFormField) => LABELS[field].toLocaleLowerCase('es');
 
 const organizationCompany = (): CompanyProfile | undefined => {
   const { companies, syncSettings } = useSimulationStore.getState();
@@ -40,10 +42,10 @@ const organizationCompany = (): CompanyProfile | undefined => {
   return found && brandedOrganizationCompany(found);
 };
 
-const Tip = ({ text, label }: { text: string; label: string }) => <span className="cb-tip"><InfoTip text={text} label={label} /></span>;
+const Tip = ({ text, label, below }: { text: string; label: string; below?: boolean }) => <span className="cb-tip"><InfoTip text={text} label={label} side={below ? 'below-start' : undefined} /></span>;
 
 /** «Empresa y marca»: ADMIN edita el perfil de Electsun con CAS; los demás lo consultan. */
-export function CompanyBrandPage({ registerLeaveGuard }: { registerLeaveGuard: (guard: LeaveGuard) => void }) {
+export function CompanyBrandPage({ registerLeaveGuard }: { registerLeaveGuard: RegisterLeaveGuard }) {
   const store = useSimulationStore(useShallow((s) => ({
     companies: s.companies, activeCompanyId: s.activeCompanyId, user: s.syncSettings.currentUser, setActiveCompany: s.setActiveCompany,
     sync: s.syncOrganizationCompanyProfile, requestSignIn: s.requestSignIn, openUpdateModal: s.openUpdateModal,
@@ -55,15 +57,16 @@ export function CompanyBrandPage({ registerLeaveGuard }: { registerLeaveGuard: (
   // Sin el perfil de la organización (sin sesión o sin sincronizar) se muestra lo que imprimen las propuestas nuevas.
   const confirmed = shared ? brandedOrganizationCompany(shared) : issuer;
   const [{ base, edits }, setForm] = useState<{ base: CompanyProfile; edits: BrandEdits }>({ base: confirmed, edits: {} });
-  const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null);
+  const [notice, setNotice] = useState<{ text: string; error: boolean; /** Deja de ser cierto al volver a conectar. */ transient?: boolean } | null>(null);
   const [saving, setSaving] = useState(false);
   const [syncing, setSyncing] = useState(false);
-  const [unreachable, setUnreachable] = useState(false);
+  /** Lo último que se quedó sin respuesta del servidor: «Reintentar» lo repite. */
+  const [unreachable, setUnreachable] = useState<'sync' | 'save' | null>(null);
   const savingRef = useRef(false);
   const form = useRef({ base, edits });
   form.current = { base, edits };
   const mounted = useRef(true);
-  const uploadEpoch = useRef(0);
+  const [reads] = useState(createImageReads);
   const noticeRef = useRef<HTMLParagraphElement>(null);
   // En el móvil se guarda desde la barra inferior: el resultado, arriba, se trae a la vista.
   useEffect(() => { if (notice) noticeRef.current?.scrollIntoView({ block: 'nearest' }); }, [notice]);
@@ -92,7 +95,8 @@ export function CompanyBrandPage({ registerLeaveGuard }: { registerLeaveGuard: (
     const ok = (await store.sync()).success || (await store.sync()).success;
     if (!mounted.current) return;
     setSyncing(false);
-    setUnreachable(!ok);
+    setUnreachable(ok ? null : 'sync');
+    if (ok) setNotice((current) => (current?.transient ? null : current));
   };
   useEffect(() => {
     mounted.current = true;
@@ -112,10 +116,10 @@ export function CompanyBrandPage({ registerLeaveGuard }: { registerLeaveGuard: (
     setForm((current) => ({ ...current, edits: editBrandField(current.base, current.edits, field, value) }));
     setNotice((current) => (current?.error ? current : null));
   };
-  const discard = () => { uploadEpoch.current++; setForm({ base: confirmed, edits: {} }); setNotice(null); };
+  const discard = () => { reads.cancel(); setForm({ base: confirmed, edits: {} }); setNotice(null); };
   const save = async () => {
     if (!editable || !dirty) return;
-    uploadEpoch.current++;
+    reads.cancel();
     savingRef.current = true;
     setSaving(true);
     setNotice(null);
@@ -128,36 +132,47 @@ export function CompanyBrandPage({ registerLeaveGuard }: { registerLeaveGuard: (
     if (!mounted.current) return;
     setSaving(false);
     if (result.status === 'saved') {
-      setUnreachable(false);
+      setUnreachable(null);
       setForm({ base: result.base, edits: {} });
       setNotice({ text: 'Cambios guardados. Las propuestas existentes conservan sus datos.', error: false });
     } else if (result.status === 'conflict') {
+      setUnreachable(null);
       setForm({ base: result.base, edits: result.edits });
       reportRebase(result.base.organizationProfileVersion, result.overlapping);
-    } else setNotice({ text: result.error, error: true });
+    } else {
+      setUnreachable(result.reason === 'unreachable' ? 'save' : null);
+      // Una sesión expirada es una restricción con su propia salida («Iniciar sesión»), no un error de los datos.
+      setNotice({ text: result.error, error: result.reason !== 'session', transient: !!result.reason });
+    }
+  };
+  /** Cambia un campo con su botón, que desaparece: con teclado (o ratón) el foco pasa al campo; al tocar, no abre el teclado. */
+  const replace = (field: BrandFormField, value: string, event: MouseEvent) => {
+    if (IMAGES.some((image) => image.field === field)) reads.cancel(field as BrandImageField);
+    edit(field, value);
+    if (event.detail === 0 || !mobile) document.getElementById(`cb-${field}`)?.focus();
   };
   const upload = async (field: BrandImageField, file: File | undefined) => {
     if (!file) return;
-    const epoch = uploadEpoch.current;
+    const current = reads.start(field);
     const { dataUrl, error } = await readBrandImage(file);
-    if (!mounted.current || epoch !== uploadEpoch.current) return;
-    if (error) setNotice({ text: error, error: true });
-    else { edit(field, dataUrl!); setNotice(null); }
+    if (!mounted.current || !current()) return;
+    if (dataUrl === undefined) setNotice({ text: error, error: true });
+    else { edit(field, dataUrl); setNotice(null); }
   };
 
   const blocked = page.mode === 'locked' ? page.reason : access.ok ? (version && !unreachable ? null : 'not_synced' as const) : access.reason;
   const blockedAction = blocked === 'reauth_required' || blocked === 'signed_out' ? { label: 'Iniciar sesión', run: store.requestSignIn }
     : blocked === 'client_outdated' ? { label: 'Buscar actualización', run: store.openUpdateModal }
-    : blocked === 'not_synced' ? { label: syncing ? 'Sincronizando…' : 'Reintentar', run: () => void refresh() } : null;
+    : blocked === 'not_synced' ? { label: syncing ? 'Sincronizando…' : 'Reintentar', run: () => void (unreachable === 'save' && dirty ? save() : refresh()) } : null;
   const count = pendingChanges(edits);
   const status = (
     <div className="cb-status" role="status">
       {blocked ? <CloudOff size={14} aria-hidden="true" /> : <CircleCheck size={14} className="cb-ok" aria-hidden="true" />}
       <span className={blocked ? 'cb-blocked' : 'cb-ok'}>{blocked ? BLOCKED[blocked] : 'Sincronizado'}{version ? ` · versión ${version}` : ''}</span>
       {page.mode === 'locked' && <span>· solo lectura</span>}
-      {page.mode === 'locked' && page.reason !== 'not_synced' && <Tip label="Por qué no se puede editar" text={restrictionText(page.reason, 'cambiar la marca').message} />}
+      {page.mode === 'locked' && page.reason !== 'not_synced' && <Tip below label="Por qué no se puede editar" text={restrictionText(page.reason, 'cambiar la marca').message} />}
       {count > 0 && <span>· {count === 1 ? '1 cambio sin guardar' : `${count} cambios sin guardar`}</span>}
-      {blockedAction && <button type="button" className="cb-link" disabled={syncing} onClick={blockedAction.run}>{blockedAction.label}</button>}
+      {blockedAction && <button type="button" className="cb-link" disabled={syncing || saving} onClick={blockedAction.run}>{blockedAction.label}</button>}
     </div>
   );
   const actions = (
@@ -168,24 +183,26 @@ export function CompanyBrandPage({ registerLeaveGuard }: { registerLeaveGuard: (
   );
 
   const preview = editedCompany(base, edits);
-  const reset = (field: BrandFormField) => page.mode === 'edit' && canRestoreField(base, edits, field) && (
-    <button type="button" className="cb-reset" disabled={!editable} aria-label={`Restablecer ${LABELS[field].toLocaleLowerCase('es')}`} title="Volver al valor de Electsun" onClick={() => edit(field, factoryBrandValue(field)!)}>
-      Restablecer
-    </button>
-  );
-  const text = (field: BrandFormField, options: { type?: string; placeholder?: string; tip?: ReactNode; optional?: boolean; wide?: boolean; prefix?: string; required?: boolean } = {}) => {
+  const restorable = (field: BrandFormField) => page.mode === 'edit' && canRestoreField(base, edits, field);
+  const restoreProps = (field: BrandFormField) => ({
+    type: 'button' as const, disabled: !editable, 'aria-label': `Restablecer ${lower(field)}`, title: 'Volver al valor de Electsun',
+    onClick: (event: MouseEvent) => replace(field, factoryBrandValue(field)!, event),
+  });
+  const text = (field: BrandFormField, options: { type?: string; placeholder?: string; tip?: ReactNode; optional?: boolean; wide?: boolean; prefix?: string; required?: boolean; lines?: number } = {}) => {
     const id = `cb-${field}`;
     const value = field === 'instagram' ? brandFormValue(base, edits, field).replace(/^@/, '') : brandFormValue(base, edits, field);
-    const input = (
-      <input id={id} type={options.type ?? 'text'} value={value} placeholder={options.placeholder} required={options.required} readOnly={!editable}
-        maxLength={LIMITS[field] ?? 255} autoComplete="off" onChange={(event) => edit(field, event.target.value)} />
-    );
+    const common = { id, value, placeholder: options.placeholder, required: options.required, readOnly: !editable, maxLength: LIMITS[field] ?? 255, autoComplete: 'off' };
+    // Varias líneas solo para verlo entero: sigue siendo un dato de una línea, así que Intro envía como en los demás.
+    const input = options.lines
+      ? <textarea {...common} className="cb-lines" rows={options.lines} onChange={(event) => edit(field, event.target.value)}
+          onKeyDown={(event) => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} />
+      : <input {...common} type={options.type ?? 'text'} onChange={(event) => edit(field, event.target.value)} />;
     return (
       <div className={`cb-field${options.wide ? ' cb-wide' : ''}`}>
         <div className="cb-label">
           <label htmlFor={id}>{LABELS[field]}{options.optional && <span className="cb-optional"> (opcional)</span>}</label>
           {options.tip}
-          {reset(field)}
+          {restorable(field) && <button {...restoreProps(field)} className="cb-reset">Restablecer</button>}
         </div>
         {options.prefix ? <div className="cb-prefixed"><span aria-hidden="true">{options.prefix}</span>{input}</div> : input}
       </div>
@@ -211,7 +228,7 @@ export function CompanyBrandPage({ registerLeaveGuard }: { registerLeaveGuard: (
         <div>
           <div className="cb-heading">
             <h1>Empresa y marca</h1>
-            {page.mode === 'read' && <Tip label="Quién puede cambiar la marca" text="Solo un administrador modifica la marca." />}
+            {page.mode === 'read' && <Tip below label="Quién puede cambiar la marca" text="Solo un administrador modifica la marca." />}
           </div>
           {status}
           {shared && issuer.id !== shared.id && (
@@ -231,7 +248,7 @@ export function CompanyBrandPage({ registerLeaveGuard }: { registerLeaveGuard: (
             <section aria-labelledby="cb-identity">
               <h2 id="cb-identity">Identidad</h2>
               <dl className="cb-grid">
-                {datum('Nombre comercial', base.commercialName ?? '')}
+                {datum('Nombre comercial', base.commercialName ?? '', { empty: 'Se imprime la razón social' })}
                 {datum('Razón social', base.name)}
                 {datum('RNC', base.rncOrId, { empty: 'Sin RNC · no se imprime' })}
               </dl>
@@ -249,11 +266,11 @@ export function CompanyBrandPage({ registerLeaveGuard }: { registerLeaveGuard: (
             <section aria-labelledby="cb-brand">
               <h2 id="cb-brand">Marca</h2>
               <div className="cb-images">
-                {IMAGES.map(({ field, alt, empty }) => (
+                {IMAGES.map(({ field, empty }) => (
                   <Fragment key={field}>
                     <figure data-brand-image={field}>
                       <figcaption>{LABELS[field]}</figcaption>
-                      {base[field] ? <div className="cb-image"><img src={base[field]} alt={alt} /></div> : <div className="cb-image cb-image-empty">{empty}</div>}
+                      {brandFormValue(base, {}, field) ? <div className="cb-image"><img src={brandFormValue(base, {}, field)} alt={LABELS[field]} /></div> : <div className="cb-image cb-image-empty">{empty}</div>}
                     </figure>
                     {field === 'logoBase64' && <figure data-brand-image="logoOnDark"><figcaption>Logo para fondo oscuro</figcaption>{darkLogoFrame}</figure>}
                   </Fragment>
@@ -271,7 +288,7 @@ export function CompanyBrandPage({ registerLeaveGuard }: { registerLeaveGuard: (
             <section aria-labelledby="cb-identity">
               <h2 id="cb-identity">Identidad</h2>
               <div className="cb-grid">
-                {text('commercialName')}
+                {text('commercialName', { placeholder: 'Se imprime la razón social' })}
                 {text('name', { required: true })}
                 {text('rncOrId', { optional: true, placeholder: 'Sin RNC: no se imprime', tip: <Tip label="Sobre el RNC" text="Si lo completas, se imprime junto a la razón social en la página de cotización de las propuestas y en las cotizaciones." /> })}
               </div>
@@ -283,7 +300,7 @@ export function CompanyBrandPage({ registerLeaveGuard }: { registerLeaveGuard: (
                 {text('email', { type: 'email' })}
                 {text('instagram', { prefix: '@' })}
                 {text('website')}
-                {text('address', { wide: true })}
+                {text('address', { wide: true, lines: 2 })}
               </div>
             </section>
             <section aria-labelledby="cb-brand">
@@ -292,21 +309,22 @@ export function CompanyBrandPage({ registerLeaveGuard }: { registerLeaveGuard: (
                 <Tip label="Formatos de imagen" text="PNG, JPEG o WebP de hasta 2 MB. Mejor con fondo transparente." />
               </div>
               <div className="cb-images">
-                {IMAGES.map(({ field, alt, empty, quitar }) => {
+                {IMAGES.map(({ field, empty }) => {
                   const value = brandFormValue(base, edits, field);
                   return (
                     <Fragment key={field}>
                     <div className="cb-field" data-brand-image={field}>
-                      <div className="cb-label"><span>{LABELS[field]}{field === 'signatureSealBase64' && <span className="cb-optional"> (opcional)</span>}</span>{reset(field)}</div>
-                      {value ? <div className="cb-image"><img src={value} alt={alt} /></div> : <div className="cb-image cb-image-empty">{empty}</div>}
+                      <div className="cb-label"><span>{LABELS[field]}{field === 'signatureSealBase64' && <span className="cb-optional"> (opcional)</span>}</span></div>
+                      {value ? <div className="cb-image"><img src={value} alt={LABELS[field]} /></div> : <div className="cb-image cb-image-empty">{empty}</div>}
                       <div className="cb-image-actions">
                         <label className="cb-upload" data-disabled={!editable || undefined}>
-                          {!value && <Upload size={14} aria-hidden="true" />}
-                          {value ? 'Reemplazar' : 'Subir imagen'}
-                          <input type="file" aria-label={`${value ? 'Reemplazar' : 'Subir'} ${LABELS[field].toLocaleLowerCase('es')}`} accept={BRAND_IMAGE_ACCEPT} disabled={!editable}
+                          <Upload size={14} aria-hidden="true" data-optional={value ? '' : undefined} />
+                          <span>{value ? 'Reemplazar' : 'Subir imagen'}</span>
+                          <input id={`cb-${field}`} type="file" aria-label={`${value ? 'Reemplazar' : 'Subir'} ${lower(field)}`} accept={BRAND_IMAGE_ACCEPT} disabled={!editable}
                             onChange={(event) => { void upload(field, event.target.files?.[0]); event.target.value = ''; }} />
                         </label>
-                        {value && <button type="button" aria-label={quitar} title={quitar} disabled={!editable} onClick={() => edit(field, '')}><Trash2 size={14} aria-hidden="true" /></button>}
+                        {restorable(field) && <button {...restoreProps(field)}><RotateCcw size={14} aria-hidden="true" /></button>}
+                        {value && canRemoveImage(field) && <button type="button" aria-label={`Quitar ${lower(field)}`} title={`Quitar ${lower(field)}`} disabled={!editable} onClick={(event) => replace(field, '', event)}><Trash2 size={14} aria-hidden="true" /></button>}
                       </div>
                     </div>
                     {field === 'logoBase64' && darkLogoField}
@@ -314,7 +332,7 @@ export function CompanyBrandPage({ registerLeaveGuard }: { registerLeaveGuard: (
                   );
                 })}
               </div>
-              <div className="cb-grid cb-grid-half">{text('slogan')}</div>
+              <div className="cb-grid cb-grid-half">{text('slogan', { tip: <Tip label="Dónde se imprime el lema" text="Acompaña al nombre en el encabezado y la portada del PDF cuando no hay logo." /> })}</div>
             </section>
             <section aria-labelledby="cb-quotes">
               <h2 id="cb-quotes">Cotizaciones</h2>
@@ -327,7 +345,7 @@ export function CompanyBrandPage({ registerLeaveGuard }: { registerLeaveGuard: (
               </div>
             </section>
             <div className="cb-restore">
-              <button type="button" disabled={!editable} onClick={() => { setForm((current) => ({ ...current, edits: restoreBrandValues(current.base, current.edits) })); setNotice(null); }}>
+              <button type="button" disabled={!editable} onClick={() => { reads.cancel(); setForm((current) => ({ ...current, edits: restoreBrandValues(current.base, current.edits) })); setNotice(null); }}>
                 <RotateCcw size={16} aria-hidden="true" />
                 Restaurar valores de Electsun
               </button>

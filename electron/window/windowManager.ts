@@ -1,6 +1,7 @@
 import { app, BrowserWindow, ipcMain, dialog } from 'electron';
 import path from 'path';
 import fs from 'fs';
+import { keepWindowOpenWithUnsavedChanges } from './unloadPrompt';
 import { MAIN_WINDOW_DEFAULT_SIZE, MAIN_WINDOW_MIN_SIZE } from './windowLayout';
 
 let mainWindow: BrowserWindow | null = null;
@@ -45,6 +46,9 @@ export function createMainWindow(): BrowserWindow {
       nodeIntegration: false,
     },
   });
+
+  const window = mainWindow;
+  keepWindowOpenWithUnsavedChanges(window.webContents, (options) => dialog.showMessageBoxSync(window, options));
 
   const isDev = process.env.NODE_ENV === 'development' || !app.isPackaged;
 

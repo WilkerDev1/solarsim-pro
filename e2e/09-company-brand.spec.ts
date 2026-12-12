@@ -4,9 +4,9 @@
  */
 import { expect, test, type Page } from '@playwright/test';
 import { ACCOUNTS, type SyntheticAccount } from './helpers/fixtures';
-import { installMockBackend, type MockBackend } from './helpers/mockBackend';
-import { expectNoHorizontalOverflow, expectSyntheticNetworkOnly, expectTouchTarget, isMobileProject, openApp, seedStorage, shot } from './helpers/app';
-import { isMobileShell } from './helpers/navigation';
+import { installMockBackend, trailingToolResponses, type MockBackend } from './helpers/mockBackend';
+import { expectHitArea, expectNoHorizontalOverflow, expectSyntheticNetworkOnly, expectTouchTarget, isMobileProject, openApp, seedStorage, sendChat, shot } from './helpers/app';
+import { isMobileShell, openAssistantPanel } from './helpers/navigation';
 
 const TERMS = '50 % de anticipo al aceptar la cotización, 40 % a la entrega de los equipos en obra y 10 % al completar la instalación y la puesta en marcha.';
 const electsun = () => ({ version: 6, profile: { name: 'Electsun S.R.L.', rncOrId: '', defaultPaymentTerms: TERMS } });
@@ -34,6 +34,16 @@ async function fullShot(page: Page, name: string): Promise<void> {
   await shot(page, name);
   await page.setViewportSize(size);
 }
+/** Va a otra vista como lo haría el usuario: la barra lateral o, en el móvil, el menú. */
+async function navigateTo(page: Page, name: 'Clientes' | 'Papelera'): Promise<void> {
+  if (await isMobileShell(page)) {
+    await page.getByRole('button', { name: 'Abrir menú de navegación' }).click();
+    await page.getByRole('dialog', { name: 'Navegación' }).getByRole('button', { name: new RegExp(`^${name}`) }).click();
+  } else await (name === 'Clientes' ? page.getByRole('button', { name: 'Clientes', exact: true }) : page.getByTitle(/^Papelera de Reciclaje/)).click();
+}
+const leaveDialog = (page: Page) => page.getByRole('alertdialog', { name: 'Descartar cambios' });
+const brandImage = (page: Page, name: string) => page.locator(`[data-brand-image="${name}"]`);
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 const tag = (mobile: boolean) => (mobile ? '390' : '1440');
 
 test('ADMIN edita, restablece y guarda solo lo modificado', async ({ page }, testInfo) => {
@@ -49,11 +59,13 @@ test('ADMIN edita, restablece y guarda solo lo modificado', async ({ page }, tes
   await field(page, 'Teléfono').fill('809-111-2222');
   await field(page, 'Lema').fill('Otro lema');
   await expect(page.getByText('· 2 cambios sin guardar')).toBeVisible();
-  await expect(page.getByTestId('brand-preview-header')).toContainText('809-111-2222');
+  await expect(page.getByTestId('brand-preview-cover')).toContainText('809-111-2222');
   await shot(page, `empresa-admin-cambios-${tag(mobile)}.png`);
   const reset = page.getByRole('button', { name: 'Restablecer teléfono' });
   if (mobile) {
-    for (const target of [reset, page.getByRole('button', { name: 'Guardar cambios' }), page.getByRole('button', { name: 'Descartar' }), page.getByRole('button', { name: 'Cuentas del equipo' }), field(page, 'Teléfono'), page.getByRole('button', { name: 'Quitar marca de agua' })])
+    await field(page, 'Teléfono').evaluate((el) => el.scrollIntoView({ block: 'center' }));
+    await expectHitArea(reset);
+    for (const target of [page.getByRole('button', { name: 'Guardar cambios' }), page.getByRole('button', { name: 'Descartar' }), page.getByRole('button', { name: 'Cuentas del equipo' }), field(page, 'Teléfono'), page.getByRole('button', { name: 'Quitar logo para fondo claro' })])
       await expectTouchTarget(target);
   }
   await reset.click();
@@ -64,8 +76,8 @@ test('ADMIN edita, restablece y guarda solo lo modificado', async ({ page }, tes
   expect(patches(backend)).toEqual([{ profile: { name: 'Electsun S.R.L.', slogan: 'Otro lema' }, baseVersion: 6 }]);
 
   // Quitar un logo lo envía vacío; «Restaurar valores de Electsun» lo devuelve con el lema y no toca las condiciones.
-  await page.getByRole('button', { name: 'Quitar marca de agua' }).click();
-  await expect(page.getByText('Sin marca de agua')).toBeVisible();
+  await page.getByRole('button', { name: 'Quitar logo para fondo claro' }).click();
+  await expect(page.getByText('Sin logo', { exact: true }).first()).toBeVisible();
   await page.getByRole('button', { name: 'Restaurar valores de Electsun' }).click();
   await expect(field(page, 'Lema')).toHaveValue('El sol a tu favor');
   await expect(field(page, 'Condiciones de pago predeterminadas')).toHaveValue(TERMS);
@@ -73,7 +85,7 @@ test('ADMIN edita, restablece y guarda solo lo modificado', async ({ page }, tes
 
   // Salir con cambios pregunta; cancelar los conserva.
   await page.getByRole('button', { name: 'Cuentas del equipo' }).click();
-  await page.getByRole('alertdialog').or(page.getByRole('dialog', { name: 'Descartar cambios' })).getByRole('button', { name: 'Cancelar' }).click();
+  await leaveDialog(page).getByRole('button', { name: 'Cancelar' }).click();
   await expect(field(page, 'Lema')).toHaveValue('El sol a tu favor');
   await page.getByRole('button', { name: 'Descartar', exact: true }).click();
   await page.getByRole('button', { name: 'Cuentas del equipo' }).click();
@@ -119,12 +131,21 @@ test('sin conexión, ADMIN consulta sin editar y conserva lo escrito', async ({ 
   // Con red pero sin respuesta del servidor: no se presenta como sincronizado y el guardado fallido conserva lo escrito.
   await page.route('**/api/organization/profile', (route) => route.abort());
   await page.getByRole('button', { name: 'Guardar cambios' }).click();
-  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(page.getByRole('alert')).toContainText('No hay conexión con el servidor');
+  await expect(page.getByText(/Failed to fetch/)).toHaveCount(0);
+  await expect(page.getByText('Sin sincronizar · versión 6')).toBeVisible();
   await expect(field(page, 'Teléfono')).toHaveValue('809-111-2222');
+  // «Reintentar» vuelve a guardar lo que no salió.
+  await page.unroute('**/api/organization/profile');
+  await page.getByRole('button', { name: 'Reintentar' }).click();
+  await expect(page.getByText('Sincronizado · versión 7')).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await page.route('**/api/organization/profile', (route) => route.abort());
+  await field(page, 'Teléfono').fill('809-111-3333');
   await page.getByRole('button', { name: 'Descartar', exact: true }).click();
   await page.getByRole('button', { name: 'Cuentas del equipo' }).click();
   await page.getByRole('button', { name: 'Empresa y marca' }).click();
-  await expect(page.getByText('Sin sincronizar · versión 6')).toBeVisible();
+  await expect(page.getByText('Sin sincronizar · versión 7')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Reintentar' })).toBeVisible();
 });
 
@@ -155,4 +176,158 @@ test('ADMIN en el tema oscuro, sin desborde en el mínimo de escritorio', async 
     await page.setViewportSize(size);
   }
   await fullShot(page, `empresa-admin-oscuro-${tag(isMobileProject(testInfo))}.png`);
+});
+
+test('salir por la navegación principal, el asistente o recargando pregunta si hay cambios', async ({ page }, testInfo) => {
+  const backend = await openCompany(page, ACCOUNTS.ADMIN);
+  await field(page, 'Teléfono').fill('809-111-2222');
+  await navigateTo(page, 'Clientes');
+  await expect(leaveDialog(page)).toBeVisible();
+  await expect(leaveDialog(page)).toContainText('«Empresa y marca»');
+  if (isMobileProject(testInfo)) await shot(page, 'empresa-salir-con-cambios-390.png');
+  else await shot(page, 'empresa-salir-con-cambios-1440.png');
+  await leaveDialog(page).getByRole('button', { name: 'Cancelar' }).click();
+  await expect(field(page, 'Teléfono')).toHaveValue('809-111-2222');
+  // La papelera cambia dos cosas a la vez: cancelar deja las dos como estaban.
+  await navigateTo(page, 'Papelera');
+  await leaveDialog(page).getByRole('button', { name: 'Cancelar' }).click();
+  await expect(field(page, 'Teléfono')).toHaveValue('809-111-2222');
+  await expect(page.getByText('· 1 cambio sin guardar')).toBeVisible();
+
+  // El asistente navega por la misma guarda.
+  backend.setGeminiScript(({ body }) => (trailingToolResponses(body).length ? [{ text: 'Listo.' }] : [{ functionCall: { name: 'navigate_app_view', args: { view: 'clients-hub' } } }]));
+  await openAssistantPanel(page);
+  await sendChat(page, 'Abre los clientes');
+  await leaveDialog(page).getByRole('button', { name: 'Cancelar' }).click();
+  await expect(field(page, 'Teléfono')).toHaveValue('809-111-2222');
+
+  // Recargar: el aviso del navegador.
+  const unload = page.waitForEvent('dialog');
+  await page.evaluate(() => { setTimeout(() => window.location.reload(), 0); });
+  const prompt = await unload;
+  expect(prompt.type()).toBe('beforeunload');
+  await prompt.dismiss();
+  await expect(field(page, 'Teléfono')).toHaveValue('809-111-2222');
+
+  await navigateTo(page, 'Clientes');
+  await leaveDialog(page).getByRole('button', { name: 'Descartar' }).click();
+  await expect(page.locator('.company-center')).toHaveCount(0);
+  await expect(page.locator('.clients-hub')).toBeVisible();
+  // Ya sin cambios, nada pregunta.
+  await navigateTo(page, 'Papelera');
+  await expect(leaveDialog(page)).toHaveCount(0);
+  await expect(page.locator('.clients-hub')).toHaveCount(0);
+  expect(patches(backend)).toEqual([]);
+});
+
+test('una cuenta a medio crear también pregunta antes de perderse', async ({ page }) => {
+  await openCompany(page, ACCOUNTS.ADMIN);
+  await page.getByRole('button', { name: 'Cuentas del equipo' }).click();
+  await page.getByRole('button', { name: 'Crear cuenta' }).click();
+  await page.getByRole('textbox', { name: 'Nombre' }).fill('Persona nueva');
+  await page.getByRole('button', { name: 'Empresa y marca' }).click();
+  await expect(leaveDialog(page)).toContainText('«Cuentas del equipo»');
+  await leaveDialog(page).getByRole('button', { name: 'Cancelar' }).click();
+  await expect(page.getByRole('textbox', { name: 'Nombre' })).toHaveValue('Persona nueva');
+  await page.getByRole('button', { name: 'Cancelar' }).click();
+  await page.getByRole('button', { name: 'Empresa y marca' }).click();
+  await expect(page.getByRole('heading', { name: 'Empresa y marca', level: 1 })).toBeVisible();
+});
+
+test('restablecer no mueve el formulario ni pierde el foco', async ({ page }, testInfo) => {
+  const mobile = isMobileProject(testInfo);
+  await openCompany(page, ACCOUNTS.ADMIN);
+  const top = async (target: ReturnType<typeof field>) => (await target.boundingBox())!.y;
+  await field(page, 'Teléfono').scrollIntoViewIfNeeded();
+  const before = await top(field(page, 'Teléfono'));
+  await field(page, 'Teléfono').fill('809-111-2222');
+  expect(Math.abs((await top(field(page, 'Teléfono'))) - before), 'el campo no salta mientras se escribe').toBeLessThanOrEqual(1);
+  await page.getByRole('button', { name: 'Restablecer teléfono' }).press('Enter');
+  await expect(field(page, 'Teléfono')).toBeFocused();
+  await expect(field(page, 'Teléfono')).toHaveValue('+1 (809) 378-6590');
+
+  // Imágenes: «Restablecer» va con las acciones y el recuadro no se mueve. La marca de agua no se puede quitar.
+  await expect(page.getByRole('button', { name: 'Quitar marca de agua' })).toHaveCount(0);
+  const logo = brandImage(page, 'logoBase64');
+  const frame = logo.locator('.cb-image');
+  await frame.scrollIntoViewIfNeeded();
+  const frameTop = (await frame.boundingBox())!.y - (await logo.boundingBox())!.y;
+  const height = (await logo.boundingBox())!.height;
+  await logo.locator('input[type="file"]').setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: PNG });
+  const restore = page.getByRole('button', { name: 'Restablecer logo para fondo claro' });
+  await expect(restore).toBeVisible();
+  if (mobile) await expectTouchTarget(restore);
+  expect((await frame.boundingBox())!.y - (await logo.boundingBox())!.y).toBeCloseTo(frameTop, 0);
+  expect((await logo.boundingBox())!.height).toBeCloseTo(height, 0);
+  expect((await frame.boundingBox())!.y).toBeCloseTo((await brandImage(page, 'logoOnDark').locator('.cb-image').boundingBox())!.y, 0);
+  await page.getByRole('button', { name: 'Quitar logo para fondo claro' }).press('Enter');
+  await expect(logo.locator('input[type="file"]')).toBeFocused();
+  await restore.press('Enter');
+  await expect(logo.locator('input[type="file"]')).toBeFocused();
+
+  // El contenido manda, no la extensión.
+  await logo.locator('input[type="file"]').setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: Buffer.from('<html>no soy una imagen</html>') });
+  await expect(page.getByRole('alert')).toContainText('Usa una imagen PNG, JPEG o WebP');
+  await expect(page.getByText(/cambios? sin guardar/)).toHaveCount(0);
+});
+
+test('textos largos: la dirección se ve entera, la vista previa no se rompe y la barra no se desborda', async ({ page }, testInfo) => {
+  const mobile = isMobileProject(testInfo);
+  const account = ACCOUNTS.ADMIN;
+  const name = account.name;
+  account.name = 'María Altagracia de los Ángeles Fernández-Rodríguez y Santana del Orbe Villanueva de la Concepción';
+  try {
+    await openCompany(page, account);
+    const hidden = () => field(page, 'Dirección').evaluate((el) => el.scrollHeight - el.clientHeight);
+    expect(await hidden(), 'la dirección de fábrica cabe').toBeLessThanOrEqual(0);
+    await field(page, 'Dirección').fill('Avenida Winston Churchill esquina Gustavo Mejía Ricart, Torre Empresarial, Piso 12, Suite 1204-B, Ensanche Piantini, Santo Domingo, Distrito Nacional, República Dominicana, código postal 10148');
+    expect(await hidden(), 'y crece con una más larga').toBeLessThanOrEqual(0);
+    await expect(page.getByTestId('brand-preview-header')).toContainText('Avenida Winston Churchill');
+
+    await page.getByRole('button', { name: 'Quitar logo para fondo claro' }).click();
+    await field(page, 'Nombre comercial').fill('Electsun Energía Solar Fotovoltaica e Ingeniería Eléctrica Integral del Caribe Dominicano');
+    await field(page, 'Lema').fill('El sol a tu favor, todos los días del año, con la energía más limpia y el mejor servicio de toda la República Dominicana');
+    const widths = await page.locator('.cb-sheet-band').evaluate((band) => [...band.children].map((child) => child.getBoundingClientRect().width));
+    expect(widths[0], 'la columna del cliente conserva su sitio').toBeGreaterThan(110);
+    for (const id of ['header', 'cover', 'quote']) {
+      const cut = await page.getByTestId(`brand-preview-${id}`).evaluate((sheet) => {
+        const box = sheet.getBoundingClientRect();
+        return [...sheet.querySelectorAll('span, strong')].filter((el) => { const r = el.getBoundingClientRect(); return r.width > 0 && (r.bottom > box.bottom + 1 || r.right > box.right + 1); }).map((el) => el.textContent);
+      });
+      expect(cut, `${id}: nada se corta`).toEqual([]);
+    }
+    await expectNoHorizontalOverflow(page);
+    if (!mobile) {
+      await page.setViewportSize({ width: 1024, height: 700 });
+      const tabs = (await page.locator('.cb-tabs').boundingBox())!;
+      const last = (await page.getByRole('button', { name: 'Cuentas del equipo' }).boundingBox())!;
+      const user = (await page.locator('.cb-user').boundingBox())!;
+      expect(last.x + last.width, 'la pestaña no sale de su barra').toBeLessThanOrEqual(tabs.x + tabs.width + 1);
+      expect(user.x, 'ni la tapa la cuenta').toBeGreaterThanOrEqual(last.x + last.width);
+      expect(user.x + user.width).toBeLessThanOrEqual(1024);
+    }
+  } finally { account.name = name; }
+});
+
+test('el motivo de solo lectura no tapa el título ni las pestañas', async ({ page }, testInfo) => {
+  await openCompany(page, ACCOUNTS.EDITOR);
+  const tip = page.getByRole('button', { name: 'Quién puede cambiar la marca' });
+  await (isMobileProject(testInfo) ? tip.click() : tip.hover());
+  const tooltip = page.getByRole('tooltip', { name: 'Solo un administrador modifica la marca.' }).or(page.locator('[role="tooltip"].visible'));
+  await expect(tooltip.first()).toBeVisible();
+  const box = (await tooltip.first().boundingBox())!;
+  const title = (await page.getByRole('heading', { name: 'Empresa y marca', level: 1 }).boundingBox())!;
+  expect(box.y).toBeGreaterThanOrEqual(title.y + title.height - 1);
+});
+
+test('la sesión que expira al guardar se explica como sesión, no como error', async ({ page }) => {
+  await openCompany(page, ACCOUNTS.ADMIN);
+  await field(page, 'Teléfono').fill('809-111-2222');
+  await page.route('**/api/organization/profile', (route) => (route.request().method() === 'PATCH' ? route.fulfill({ status: 401, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: '{"error":"No autorizado"}' }) : route.fallback()));
+  await page.route('**/api/auth/refresh', (route) => route.fulfill({ status: 401, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: '{"error":"No autorizado"}' }));
+  await page.getByRole('button', { name: 'Guardar cambios' }).click();
+  await expect(page.locator('.cb-message')).toContainText('Tu sesión expiró por seguridad');
+  await expect(page.locator('.cb-message-error')).toHaveCount(0);
+  await expect(page.getByText('La sesión cambió.')).toHaveCount(0);
+  await expect(page.getByRole('textbox', { name: 'Teléfono', exact: true, includeHidden: true })).toHaveValue('809-111-2222');
 });

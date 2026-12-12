@@ -4,7 +4,7 @@ Modo Operate. Vista «Empresa» con el sistema visual de Dashboard/Ajustes: Inte
 
 Dos páginas en una barra superior común: «Empresa y marca» (ADMIN edita, EDITOR/LECTOR consultan) y «Cuentas del equipo» / «Mi cuenta» (provisional hasta su fase). Una sola empresa: sin selector de organización, membretes locales ni invitaciones. Sin selectores de color de marca.
 
-Formulario desde datos reales, guardar/descartar explícitos arriba, cambios pendientes contados junto al estado, pregunta antes de salir con cambios. Las explicaciones van en ⓘ; errores y conflictos en una línea de texto, nunca en cajas de color. Ninguna edición reescribe documentos previos.
+Formulario desde datos reales, guardar/descartar explícitos arriba, cambios pendientes contados junto al estado, pregunta antes de salir con cambios por cualquier camino. Restablecer nunca mueve el formulario. Las explicaciones van en ⓘ; errores y conflictos en una línea de texto, nunca en cajas de color. Ninguna edición reescribe documentos previos.
 
 ## Direction contract
 THESIS: Una ficha de empresa que se edita viendo cómo se imprime.

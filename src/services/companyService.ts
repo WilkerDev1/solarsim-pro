@@ -1,4 +1,5 @@
 import { fetchWithSessionRetry } from "./syncService";
+import { networkErrorMessage } from "../features/session/cloudAccess";
 import type { AuthResponse } from "./syncService";
 import type { CompanyProfile, UserRole } from "../types";
 
@@ -20,6 +21,7 @@ export interface OrganizationInvitation {
 export interface CompanyResult {
   success: boolean;
   error?: string;
+  /** Código HTTP; ausente si el servidor no respondió. */
   status?: number;
   organizations?: OrganizationSummary[];
   organization?: OrganizationSummary;
@@ -65,10 +67,7 @@ async function request(
   } catch (error) {
     return {
       success: false,
-      error:
-        error instanceof Error
-          ? error.message
-          : "No se pudo conectar al servidor.",
+      error: networkErrorMessage(error, "No se pudo conectar al servidor."),
     };
   }
 }

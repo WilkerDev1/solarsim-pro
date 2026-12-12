@@ -408,7 +408,8 @@ export interface CompanyProfileSlice {
   updateLocalUserProfile: (partial: Partial<LocalUserProfile>) => void;
   getActiveCompany: () => CompanyProfile;
   syncOrganizationCompanyProfile: () => Promise<{ success: boolean; error?: string }>;
-  saveOrganizationCompanyProfile: (profile: Partial<CompanyProfile>, baseVersion: number) => Promise<{ success: boolean; error?: string }>;
+  /** `reason`: el servidor no respondió o la sesión expiró durante el guardado (no es un rechazo de los datos). */
+  saveOrganizationCompanyProfile: (profile: Partial<CompanyProfile>, baseVersion: number) => Promise<{ success: boolean; error?: string; reason?: 'unreachable' | 'session' }>;
 
 }
 
