@@ -87,10 +87,10 @@ export const QuotationSyncService = {
     transport: QuotationTransport,
     id: string,
     baseVersion: number,
-  ): Promise<{ ok: boolean; status: number; error: string; quotation: QuotationRecord | null }> {
+  ): Promise<{ ok: boolean; status: number; error: string; code?: string; quotation: QuotationRecord | null }> {
     const response = await transport(`/${encodeURIComponent(id)}?baseVersion=${baseVersion}`, { method: 'DELETE' });
     if (response.ok) return { ok: true, status: response.status, error: '', quotation: null };
     const data = await body(response);
-    return { ok: false, status: response.status, error: data.error || 'No se pudo eliminar la cotización.', quotation: record(data.quotation) };
+    return { ok: false, status: response.status, error: data.error || 'No se pudo eliminar la cotización.', ...(typeof data.code === 'string' ? { code: data.code } : {}), quotation: record(data.quotation) };
   },
 };

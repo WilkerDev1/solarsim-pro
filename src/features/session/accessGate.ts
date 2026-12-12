@@ -36,6 +36,12 @@ export function passwordChangePending(sync: Partial<Pick<SyncSettings, 'currentU
   return !!sync.authToken && sync.currentUser?.mustChangePassword === true;
 }
 
+/**
+ * El servidor respondió por la SESIÓN (contraseña temporal pendiente, o una credencial que ya no vale) y no por lo que se
+ * subía: una cola nunca lo anota como rechazo definitivo de un cambio. Vale también si llega con la contraseña ya cambiada.
+ */
+export const refusedBySession = (result: { status: number; code?: string }): boolean => result.status === 401 || result.code === 'password_change_required';
+
 export type AccessGateStage = 'sign_in' | 'blocked' | 'password_change' | 'bootstrap';
 
 /**

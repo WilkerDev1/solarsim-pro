@@ -21,6 +21,7 @@ import { PDFAttachmentStorage } from '../../services/pdfAttachmentStorage';
 import { publishQuotationAssets, uploadedQuotationAttachments } from '../sync/quotationAssets';
 import { trackAttachmentCopy } from '../sync/attachmentCopies';
 import { UNKNOWN_DOCUMENT_ASSET, assetRefHash, isAssetRef } from '../../../shared/documentAssets';
+import { passwordChangePending, refusedBySession } from '../../features/session/accessGate';
 
 const SESSION_CHANGED = { success: false, message: 'La sesión cambió.' };
 const fail = (error: string) => ({ ok: false as const, error });
@@ -397,6 +398,8 @@ export const createQuotationSlice: SimulationSlice<QuotationSlice> = (set, get) 
         get().syncSettings.currentUser?.id === user.id &&
         get().syncSettings.serverUrl === initial.syncSettings.serverUrl &&
         workspaceScope(get().syncSettings) === scope &&
+        // Con la contraseña temporal pendiente no sale nada: lo que falte espera al cambio, sin marcarse como rechazado.
+        !passwordChangePending(get().syncSettings) &&
         options.stillWriter?.() !== false;
       const own = (ownerId?: string) => !ownerId || ownerId === user.id;
       const transport = QuotationSyncService.transport(initial.syncSettings.serverUrl, () => get().syncSettings.authToken || '', options);
@@ -458,7 +461,7 @@ export const createQuotationSlice: SimulationSlice<QuotationSlice> = (set, get) 
             }
             if (options.pullOnly) continue;
             const result = await QuotationSyncService.remove(transport, command.id, command.baseVersion);
-            if (!current()) return SESSION_CHANGED;
+            if (!current() || (!result.ok && refusedBySession(result))) return SESSION_CHANGED;
             // 404: it never existed; 409 without a record: it is already deleted (with another version).
             if (result.ok || result.status === 404 || (result.status === 409 && !result.quotation)) {
               remote.delete(command.id);
@@ -582,14 +585,14 @@ export const createQuotationSlice: SimulationSlice<QuotationSlice> = (set, get) 
             for (const [index, content] of plan.entries()) {
               let sent = content;
               let saved = await QuotationSyncService.put(transport, id, sent, baseVersion);
-              if (!current()) return SESSION_CHANGED;
+              if (!current() || (!saved.ok && refusedBySession(saved))) return SESSION_CHANGED;
               const retry = !saved.ok && saved.status === 400 && saved.code === 'quotation_locked' ? lockedRetry(remote.get(id), change.base, sent, baseVersion) : null;
               if (retry) {
                 // Respaldo: un cambio de estado sin otras ediciones que la API toma por una edición de la bloqueada (los
                 // campos «solo locales» no coinciden con lo guardado) se reintenta una vez con la copia del servidor.
                 sent = retry;
                 saved = await QuotationSyncService.put(transport, id, sent, baseVersion);
-                if (!current()) return SESSION_CHANGED;
+                if (!current() || (!saved.ok && refusedBySession(saved))) return SESSION_CHANGED;
               }
               if (saved.ok) {
                 noteQuotationReceipt(initial.syncSettings.serverUrl, sent, saved.quotation);

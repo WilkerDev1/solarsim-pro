@@ -73,10 +73,10 @@ export const QuotationLibrarySyncService = {
     if (response.ok && saved) return { ok: true, record: saved, cleared };
     return { ok: false, status: response.status, error: data.error || 'No se pudo guardar.', ...(typeof data.code === 'string' ? { code: data.code } : {}), record: saved };
   },
-  async remove<T>(transport: LibraryTransport, kind: LibraryKind, id: string, baseVersion: number): Promise<{ ok: boolean; status: number; error: string; record: T | null }> {
+  async remove<T>(transport: LibraryTransport, kind: LibraryKind, id: string, baseVersion: number): Promise<{ ok: boolean; status: number; error: string; code?: string; record: T | null }> {
     const response = await transport(kind, `/${encodeURIComponent(id)}?baseVersion=${baseVersion}`, { method: 'DELETE' });
     if (response.ok) return { ok: true, status: response.status, error: '', record: null };
     const data = await body(response);
-    return { ok: false, status: response.status, error: data.error || 'No se pudo eliminar.', record: record<T>(data[ITEM[kind]]) };
+    return { ok: false, status: response.status, error: data.error || 'No se pudo eliminar.', ...(typeof data.code === 'string' ? { code: data.code } : {}), record: record<T>(data[ITEM[kind]]) };
   },
 };
