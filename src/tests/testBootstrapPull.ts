@@ -328,6 +328,9 @@ try {
   assert.deepEqual(store.getState().accessBootstrap?.completedSteps, ['account', 'policy', 'company', 'projects']);
   assert.equal(store.getState().accessBootstrapRun?.failure?.step, 'catalog');
   assert.equal(store.getState().accessBootstrapRun?.steps.catalog.status, 'error');
+  // El guardado se agrupa (400 ms): hasta que vence, el disco tiene un estado anterior entero. Al cerrar la ventana
+  // (`pagehide`, `beforeunload`) se escribe lo pendiente; aquí se hace lo mismo en vez de depender del temporizador.
+  assert.equal(flushSimulationStorePersistence(), true);
   assert.equal(JSON.parse(localStorage.getItem('solarsim-pro-storage') ?? '{}').state?.accessBootstrap?.status, 'pending', 'en disco sigue pendiente');
   failures.clear();
   seen.length = 0;

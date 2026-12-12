@@ -8,6 +8,10 @@
  * Las tablas son exhaustivas por tipos: `ReferencePaths<T>` enumera todo campo `…Id`/`…Ids` de un documento, así que uno
  * nuevo sin clasificar no compila (`npm run lint`). Clasificado como entidad, se traslada solo y
  * `testEquivalentWorkspaceReferences` exige sembrarlo. `fija: …` dice por qué un id no cambia nunca al fusionar.
+ *
+ * ⚠ LÍMITE: el aviso de compilación solo ve nombres que terminan en `Id` o `Ids`. Una referencia con otro nombre (`parent`,
+ * `clientRef`, `equipmentKey`) o guardada como clave de un registro NO lo dispara y quedaría sin trasladar: nómbrala con el
+ * sufijo o trasládala a mano en `workspaceMerge.ts`.
  */
 import type { CompanyProfile, LocalUserProfile, ProjectConflictInfo, ProjectFolder, ProjectSimulation, ProjectSnapshot, SolarEquipmentItem } from '../../types';
 import type { ClientRecord } from '../../types/client';

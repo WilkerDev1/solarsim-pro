@@ -6,8 +6,9 @@
  * Por `id`, en cada colección:
  *  - solo está en un espacio: se conserva;
  *  - en los dos y solo uno tiene cambios sin sincronizar (pendiente o en conflicto): gana ese, con su cola y su conflicto;
- *  - en los dos, ambos con cambios sin sincronizar: contenido igual ⇒ uno solo; distinto ⇒ el del espacio principal conserva
- *    el id y el otro queda como copia pendiente con id nuevo y la marca «(copia local)»;
+ *  - en los dos, ambos con cambios sin sincronizar: contenido igual (con las referencias resueltas) ⇒ uno solo; igual salvo
+ *    que su propuesta enlazada solo sigue viva en un espacio ⇒ el de ese; distinto ⇒ el del espacio principal conserva el id y
+ *    el otro queda como copia pendiente con id nuevo y la marca «(copia local)»;
  *  - en los dos y ninguno con cambios: la versión más alta del servidor;
  *  - borrado pendiente en uno: gana si el otro no tiene cambios; si los tiene, se conserva la edición y se retira el borrado.
  *
@@ -61,7 +62,13 @@ const canonicalJson = (value: unknown): string => JSON.stringify(value, (_key, c
 
 /** Contenido de un registro sin identidad de sincronización ni sellos de tiempo. */
 const META = new Set(['version', 'baseVersion', 'syncStatus', 'syncServerUrl', 'organizationId', 'updatedAt', 'lastModifiedAt', 'lastModifiedBy', 'deletedAt', 'deletedBy', 'pendingCanonicalAck', 'confirmedLocalOnly', 'discardLocalOnly', 'number']);
-const contentOf = (item: object): string => canonicalJson(Object.fromEntries(Object.entries(item).filter(([key]) => !META.has(key))));
+const contents = new WeakMap<object, string>();
+/** Se recuerda por objeto: la fusión no muta nada y las pasadas de propuestas comparan los mismos documentos. */
+const contentOf = (item: object): string => {
+  let content = contents.get(item);
+  if (content === undefined) contents.set(item, (content = canonicalJson(Object.fromEntries(Object.entries(item).filter(([key]) => !META.has(key))))));
+  return content;
+};
 
 /** Id con forma de UUID derivado de un texto (cuatro FNV-1a de 32 bits con semillas distintas). Identifica; no es criptográfico. */
 function derivedUuid(text: string): string {
@@ -80,6 +87,9 @@ const newest = <T extends Item>(a: T, b: T): Side => {
   return difference > 0 || (difference === 0 && (b.updatedAt ?? '') > (a.updatedAt ?? '')) ? 'secondary' : 'primary';
 };
 
+/** Id de la copia de un registro. Del contenido guardado, no del resuelto: no depende de qué más se haya copiado. */
+const copyIdOf = (prefix: string, raw: Item): string => `${prefix}-${derivedUuid(`${prefix}|${raw.id}|${contentOf(raw)}`)}`;
+
 interface CollectionInput<T extends Item> {
   items: readonly T[];
   /** Tiene cambios de este equipo que el servidor no ha confirmado. */
@@ -88,6 +98,26 @@ interface CollectionInput<T extends Item> {
   deleted: ReadonlySet<string>;
   /** Registro con cambios y sus referencias ya resueltas en ese espacio (los registros sin cambios no pasan por aquí). */
   resolve?: (item: T) => T;
+  /** Enlaces del documento a propuestas, y el documento sin ellos. */
+  links?: (item: T) => { ids: (string | null | undefined)[]; rest: object };
+  /** Propuestas que tras fusionar están en la papelera. */
+  trashed?: ReadonlySet<string>;
+}
+
+/**
+ * El mismo documento con los mismos enlaces guardados, y solo en un espacio lo enlazado acabó en la papelera (o perdió por
+ * eso el enlace): devuelve el espacio donde sigue vivo. Con cualquier otra diferencia, `undefined`: se conservan los dos.
+ */
+function onlyLiveSide<T extends Item>(primary: CollectionInput<T>, secondary: CollectionInput<T>, a: T, b: T, finalA: T, finalB: T): Side | undefined {
+  const { links } = primary;
+  if (!links || links(a).ids.join('|') !== links(b).ids.join('|')) return undefined;
+  const dead = (input: CollectionInput<T>, raw: T, resolved: T) => {
+    const now = links(resolved).ids;
+    return links(raw).ids.some((id, index) => !!id && (!now[index] || !!input.trashed?.has(now[index])));
+  };
+  const deadA = dead(primary, a, finalA);
+  if (deadA === dead(secondary, b, finalB) || contentOf(links(finalA).rest) !== contentOf(links(finalB).rest)) return undefined;
+  return deadA ? 'secondary' : 'primary';
 }
 
 interface MergedCollection<T> {
@@ -107,6 +137,8 @@ function mergeCollection<T extends Item>(
   makeCopy: (item: T, id: string, merged: T[], side: Side) => T,
   /** Con cambios en los dos: `true` si el id debe quedarse en el secundario (el principal está en la papelera). */
   prefersSecondary: (a: T, b: T) => boolean = () => false,
+  /** Ids que se quedan en dos documentos aunque su contenido resuelto coincida. */
+  apart: ReadonlySet<string> = new Set(),
 ): MergedCollection<T> {
   const others = new Map(secondary.items.map((item) => [item.id, item]));
   const source = new Map<string, Side>();
@@ -128,10 +160,15 @@ function mergeCollection<T extends Item>(
     const finalB = resolved(secondary, b);
     const dirtyA = primary.dirty(a);
     const dirtyB = secondary.dirty(b);
-    // Igual tal como estaba guardado, o igual una vez resueltas las referencias (la fusión ya corrió antes sobre `a`).
-    if (!dirtyA || !dirtyB || contentOf(a) === contentOf(b) || contentOf(finalA) === contentOf(finalB)) {
+    // Se compara lo resuelto: el mismo documento guardado puede acabar nombrando cosas distintas en cada espacio.
+    if (!dirtyA || !dirtyB || (!apart.has(a.id) && contentOf(finalA) === contentOf(finalB))) {
       const side: Side = dirtyA === dirtyB ? newest(a, b) : dirtyA ? 'primary' : 'secondary';
       keep(side === 'primary' ? finalA : finalB, side);
+      continue;
+    }
+    const live = apart.has(a.id) ? undefined : onlyLiveSide(primary, secondary, a, b, finalA, finalB);
+    if (live) {
+      keep(live === 'primary' ? finalA : finalB, live);
       continue;
     }
     const swap = prefersSecondary(a, b);
@@ -145,8 +182,7 @@ function mergeCollection<T extends Item>(
     else if (secondary.dirty(b)) { revived.add(b.id); keep(finalB, 'secondary'); }
   }
   for (const { raw, resolved: item, side } of losers) {
-    // Del contenido guardado, no del resuelto: el id no depende de qué más se haya copiado.
-    const id = `${prefix}-${derivedUuid(`${prefix}|${raw.id}|${contentOf(raw)}`)}`;
+    const id = copyIdOf(prefix, raw);
     moved[side].set(raw.id, id);
     // Ya estaba: la misma fusión corrió antes sobre este espacio.
     if (!items.some((existing) => existing.id === id)) items.push(makeCopy(item, id, items, side));
@@ -320,16 +356,20 @@ export function mergeEquivalentWorkspaces(first: OrganizationWorkspace, second: 
   /** Propuesta (o unas secciones suyas) con lo de su espacio; lo que se nombra a sí misma (reportes) sigue a `finalId`. */
   const resolveProject = <D extends Partial<ProjectSimulation>>(side: Side, doc: D, originalId: string, finalId: string): D => {
     const next = mapReferences(doc, PROJECT_REFERENCES, (entity, id) => (entity === 'project' && id === originalId ? finalId : resolver(side)(entity, id)));
-    return next.specs ? { ...next, specs: linkCopiedEquipment(side, next.specs) } : next;
+    const specs = linkCopiedEquipment(side, next.specs as ProjectSimulation['specs']);
+    return specs === next.specs ? next : { ...next, specs };
   };
   const isDirtyProject = (p: ProjectSimulation) => (p.syncStatus ? p.syncStatus !== 'synced' : !serverVersion(p));
   /** Copias que están en la papelera: la API no admite enlazar una propuesta nueva con una borrada. */
   let trashedCopies = new Set<string>();
+  /** Propuestas que se quedan en dos copias pase lo que pase (ver abajo, enlaces en ciclo). */
+  const apart = new Set<string>();
   const withoutTrashedParent = (p: ProjectSimulation, trashed: (id: string) => boolean): ProjectSimulation =>
     (p.proposalLink?.parentId && trashed(p.proposalLink.parentId) ? { ...p, proposalLink: { ...p.proposalLink, parentId: null } } : p);
   const projectInput = (side: Side): CollectionInput<ProjectSimulation> => ({
     items: from[side].projects, dirty: isDirtyProject, deleted: idsOf(from[side].projectDeletionQueue.filter((c) => c.scope === scope)),
     resolve: (p) => withoutTrashedParent(withoutGone(resolveProject(side, p, p.id, p.id)), (id) => trashedCopies.has(id)),
+    links: (p) => ({ ids: [p.proposalLink?.parentId], rest: p.proposalLink ? { ...p, proposalLink: { ...p.proposalLink, parentId: null } } : p }),
   });
   const mergeProjects = () => mergeCollection('proj', projectInput('primary'), projectInput('secondary'), (p, id, merged) => {
     const identifiers = generateDuplicateProjectIdentifiers(p, merged);
@@ -341,16 +381,40 @@ export function mergeEquivalentWorkspaces(first: OrganizationWorkspace, second: 
       ...(p.commercial ? { commercial: { ...p.commercial, ownerId: undefined, ownerName: undefined, ...(p.commercial.reports ? { reports: p.commercial.reports.map((report) => ({ ...report, projectId: id, ownerId: undefined })) } : {}) } } : {}),
       version: 1, baseVersion: 0, pendingCanonicalAck: undefined, syncStatus: 'pending' as const,
     };
-  }, (x, y) => !!x.isDeleted && !y.isDeleted);
+  }, (x, y) => !!x.isDeleted && !y.isDeleted, apart);
   // Las propuestas se enlazan entre sí (`proposalLink`): se repite con las identidades de la pasada anterior hasta que no
-  // cambian. Cada pasada fija al menos un nivel de la cadena de principales; el tope solo cubre un ciclo guardado.
+  // cambian. Cada pasada fija al menos un nivel de la cadena de principales. Si los enlaces de los dos espacios forman un
+  // ciclo puede no haber punto fijo: al repetirse un estado (o con más pasadas que niveles posibles: varios ciclos a la vez
+  // tardan en repetirlo), lo que se copie desde ahí se queda copiado. `apart` solo crece, así que termina siempre y con cada
+  // enlace apuntando a un documento que existe.
+  // También puede haber varios puntos fijos: si el principal ya trae copias de este secundario (se fusionó antes), se parte
+  // de ellas y no de cero, para llegar al mismo resultado y no a otro con más copias.
+  const projectsOfB = new Map(b.projects.map((p) => [p.id, p]));
+  const copiesInA = new Map(a.projects.map((p) => [p.id, p]));
+  const earlier = new Map<string, string>();
+  for (const { id } of a.projects) {
+    const other = projectsOfB.get(id);
+    const copy = other && isDirtyProject(other) ? copiesInA.get(copyIdOf('proj', other)) : undefined;
+    // Si el secundario también la trae, ya son dos documentos en los dos espacios: no hay nada que separar.
+    if (!copy || projectsOfB.has(copy.id)) continue;
+    earlier.set(id, copy.id);
+    apart.add(id);
+    if (copy.isDeleted) trashedCopies.add(copy.id);
+  }
+  moved.secondary.project = earlier;
+  const stateOf = (ids: BySide<Map<string, string>>) => JSON.stringify([[...ids.primary], [...ids.secondary], [...trashedCopies]]);
+  const levels = Math.max(a.projects.length, b.projects.length);
+  const seen = new Set<string>();
   let projects = mergeProjects();
-  for (let pass = a.projects.length + b.projects.length, settled = '[[],[],[]]'; pass >= 0; pass--) {
+  for (let settled = stateOf({ primary: new Map(), secondary: earlier }), cyclic = false; ;) {
     register('project', projects);
     const copies = new Set(copyIds(projects));
     trashedCopies = new Set(projects.items.filter((p) => p.isDeleted && copies.has(p.id)).map((p) => p.id));
-    const now = JSON.stringify([[...projects.moved.primary], [...projects.moved.secondary], [...trashedCopies]]);
+    const now = stateOf(projects.moved);
     if (now === settled) break;
+    cyclic ||= seen.has(now) || seen.size > levels;
+    if (cyclic) for (const side of SIDES) for (const id of projects.moved[side].keys()) apart.add(id);
+    seen.add(now);
     settled = now;
     projects = mergeProjects();
   }
@@ -371,7 +435,15 @@ export function mergeEquivalentWorkspaces(first: OrganizationWorkspace, second: 
     const next = withoutGone(mapReferences(q, QUOTATION_REFERENCES, resolver(side)));
     return next.status === 'draft' ? withOwnSignature(side, next) : next;
   };
-  const quotationInput = (side: Side): CollectionInput<QuotationRecord> => ({ items: from[side].quotations, dirty: (q) => !!from[side].quotationChanges[q.id], deleted: idsOf(from[side].quotationDeletionQueue), resolve: resolveQuotation(side) });
+  const trashedProjects = new Set(projects.items.filter((p) => p.isDeleted).map((p) => p.id));
+  const quotationInput = (side: Side): CollectionInput<QuotationRecord> => ({
+    items: from[side].quotations, dirty: (q) => !!from[side].quotationChanges[q.id], deleted: idsOf(from[side].quotationDeletionQueue), resolve: resolveQuotation(side),
+    links: (q) => ({
+      ids: [q.sourceProjectId, ...(q.attachments ?? []).map((attachment) => attachment.sourceProjectId)],
+      rest: { ...q, sourceProjectId: undefined, attachments: (q.attachments ?? []).map((attachment) => ({ ...attachment, sourceProjectId: undefined })) },
+    }),
+    trashed: trashedProjects,
+  });
   // Como «Conservar la mía» de una borrada en el servidor: borrador nuevo, sin número (lo asigna la API).
   const quotations = mergeCollection('quotation', quotationInput('primary'), quotationInput('secondary'), ({ confirmedLocalOnly: _confirmed, discardLocalOnly: _discard, ...q }, id, _merged, side) =>
     withOwnSignature(side, { ...q, id, number: null, status: 'draft' as const, projectLabel: marked(q.projectLabel, QUOTATION_LIMITS.label).trim(), version: 0, baseVersion: 0 }));
