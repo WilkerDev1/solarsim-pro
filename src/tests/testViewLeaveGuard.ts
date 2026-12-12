@@ -8,6 +8,7 @@ import { restoreShownView } from '../features/shell/restoreShownView';
 import { useSimulationStore } from '../store/useSimulationStore';
 import type { AppView } from '../store/types';
 import { UNLOAD_PROMPT, keepWindowOpenWithUnsavedChanges } from '../../electron/window/unloadPrompt';
+import { fakeContainer, fakeWindow } from './support/mountedTree';
 import { mustFinish } from './support/mustFinish';
 
 const finish = mustFinish('testViewLeaveGuard');
@@ -24,21 +25,8 @@ function question() {
   return state;
 }
 
-/** Lo mínimo de un DOM para montar un componente que no pinta nada: aquí interesa el hook real con sus efectos. */
-function fakeContainer(): HTMLElement {
-  const node: Record<string, unknown> = { nodeType: 1, nodeName: 'DIV', tagName: 'DIV', namespaceURI: 'http://www.w3.org/1999/xhtml', addEventListener() {}, removeEventListener() {}, textContent: '' };
-  node.ownerDocument = { nodeType: 9, nodeName: '#document', defaultView: globalThis.window, addEventListener() {}, removeEventListener() {}, activeElement: null };
-  return node as unknown as HTMLElement;
-}
-
 async function run() {
-  const listeners: ((event: { preventDefault(): void; returnValue?: unknown }) => void)[] = [];
-  (globalThis as { window?: unknown }).window = {
-    HTMLIFrameElement: class {},
-    addEventListener: (type: string, listener: never) => { if (type === 'beforeunload' && !listeners.includes(listener)) listeners.push(listener); },
-    removeEventListener: (_type: string, listener: never) => { const at = listeners.indexOf(listener); if (at >= 0) listeners.splice(at, 1); },
-  };
-  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  const listeners = fakeWindow();
 
   // ── 1. Sin guarda se navega como siempre ───────────────────────────────────────────────────────────────────────────
   assert.equal(isLeaveGuarded(), false);
@@ -99,7 +87,7 @@ async function run() {
   const order: string[] = [];
   const pending = question();
   const guard = () => { order.push('pregunta'); return pending.guard(); };
-  const install = (result?: { success: boolean }) => async () => { order.push(`instala:${isLeaveGuarded() || listeners.length > 0 ? 'con aviso' : 'sin aviso'}`); return result; };
+  const install = (result?: { success: boolean }) => async () => { order.push(`instala:${isLeaveGuarded() && listeners.length === 1 ? 'protegido' : 'sin proteger'}`); return result; };
   registerLeaveGuard(guard);
   const cancelled = leaveToInstall(install());
   assert.deepEqual(order, ['pregunta'], 'nada se instala antes de responder');
@@ -118,16 +106,41 @@ async function run() {
   assert.deepEqual([isLeaveGuarded(), listeners.length], [true, 1]);
   await failing(() => registerLeaveGuard(null), async () => ({ success: false }));
   assert.deepEqual([isLeaveGuarded(), listeners.length], [false, 0], 'no resucita la guarda de una página cerrada');
-  // Dos clics seguidos: una pregunta y una instalación.
+  // En Linux `install()` dura lo que la descarga y la contraseña de Polkit, con la app abierta: la guarda no se suelta. Vale
+  // para el borrador que ya había y para uno creado DESPUÉS de aceptar.
+  for (const when of ['antes', 'después'] as const) {
+    registerLeaveGuard(when === 'antes' ? guard : null);
+    let finishInstall!: (result: { success: boolean }) => void;
+    const slow = leaveToInstall(() => new Promise((resolve) => { finishInstall = resolve; }));
+    if (when === 'antes') pending.answer(true);
+    await new Promise((done) => setTimeout(done, 0));
+    assert.ok(finishInstall, 'la instalación está en marcha');
+    if (when === 'después') registerLeaveGuard(guard);
+    assert.deepEqual([isLeaveGuarded(), listeners.length, shownView('companies-hub', 'clients-hub')], [true, 1, 'companies-hub'], `borrador de ${when}: la X y la navegación siguen protegidas`);
+    const asked = pending.asked;
+    const leaving = confirmLeave();
+    assert.equal(pending.asked, asked + 1, `borrador de ${when}: salir pregunta`);
+    pending.answer(false);
+    assert.equal(await leaving, false);
+    // Otro clic en instalar ni pregunta ni instala dos veces.
+    await leaveToInstall(async () => { assert.fail('segunda instalación'); });
+    assert.equal(pending.asked, asked + 1);
+    // Polkit cancelado: nada se perdió y se puede volver a intentar.
+    finishInstall({ success: false });
+    await slow;
+    assert.deepEqual([isLeaveGuarded(), listeners.length], [true, 1]);
+  }
+  // Dos clics seguidos: una pregunta y una instalación. El aviso del renderer sigue puesto: quien no pregunta al cerrar para
+  // instalar es el proceso principal (testElectronQuitLifecycle).
   registerLeaveGuard(guard);
   order.length = 0;
   const twice = [leaveToInstall(install({ success: true })), leaveToInstall(install({ success: true }))];
   pending.answer(true);
   await Promise.all(twice);
-  assert.deepEqual(order, ['pregunta', 'instala:sin aviso'], 'el cierre que sigue no encuentra `beforeunload`');
-  // La app se está cerrando: lo que la página registre mientras tanto no reactiva el aviso.
-  registerLeaveGuard(guard);
-  assert.deepEqual([isLeaveGuarded(), listeners.length], [false, 0]);
+  assert.deepEqual(order, ['pregunta', 'instala:protegido']);
+  await leaveToInstall(install({ success: true }));
+  assert.equal(order.length, 2, 'con el cierre en marcha no se instala otra vez');
+  assert.deepEqual([isLeaveGuarded(), listeners.length], [true, 1]);
 
   // Todos los disparadores de instalación pasan por ahí.
   const modal = read('../components/common/UpdateModal.tsx');
