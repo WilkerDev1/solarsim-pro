@@ -229,6 +229,93 @@ await scenario('4d · un archivo antiguo sin dueño sigue siendo de quien entre 
   assert.deepEqual(clean.accountPending, {});
 });
 
+// ── 5. Los precios en cola siguen al equipo y a la propuesta que su cuenta tenía en ese espacio, también si quedan como copia.
+const po = (n: number) => `po-00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+const price = (n: number, scope: string, userId: string, extra: Data = {}) => ({ id: po(n), equipmentId: 'eq-1', kind: 'generic', priceUSD: n, source: 'manual', observedAt: stamp, scope, userId, ...extra });
+const panel = (name: string, server: string) => ({ id: 'eq-1', type: 'panel', brand: 'X', modelSeries: 'X', displayName: name, organizationId: ORG, syncServerUrl: server, version: 1, baseVersion: 1, createdAt: stamp, updatedAt: stamp });
+/** Lo que una cuenta editó en un espacio: `eq-1` y la propuesta `p`. */
+const edits = (tag: string, scope: string) => {
+  const server = scope.split('|')[0];
+  return { projects: [project('p', server, `Propuesta ${tag}`)], equipmentCatalog: [panel(`Panel ${tag}`, server)], equipmentChanges: { 'eq-1': { revision: tag, scope, baseVersion: 1 } } };
+};
+/** Sus precios en cola: el genérico `n` de `eq-1` y el de la propuesta, `n + 1`, que es el registro vivo del par. */
+const queue = (n: number, scope: string, userId: string) => [price(n, scope, userId), price(n + 1, scope, userId, { kind: 'observation', source: 'proposal', projectId: 'p' })];
+const prices = (n: number, scope: string, userId: string) => ({ pricePending: { observations: queue(n, scope, userId), voids: [] }, proposalPriceLive: { 'p|eq-1': po(n + 1) } });
+/** Los precios de una cuenta, con el nombre de lo que nombra cada uno. */
+const priced = (state: State, userId: string) => state.pricePending.observations.filter((o) => o.userId === userId).map((o) => {
+  const equipment = state.equipmentCatalog.find((e) => e.id === o.equipmentId)?.displayName ?? '(sin equipo)';
+  if (!o.projectId) return `$${o.priceUSD} ${equipment}`;
+  const live = state.proposalPriceLive[`${o.projectId}|${o.equipmentId}`] === o.id ? ' · vivo' : '';
+  return `$${o.priceUSD} ${equipment} · ${state.projects.find((p) => p.id === o.projectId)?.client.name ?? '(sin propuesta)'}${live}`;
+}).sort();
+const kept = ['$100 Panel A', '$101 Panel A · Propuesta A · vivo'];
+const copied = ['$200 Panel B (copia local)', '$201 Panel B (copia local) · Propuesta B (copia local) · vivo'];
+const each = [...kept, ...copied];
+/** Primer arranque, migración repetida sin llegar al disco y segundo arranque. */
+async function everyBoot(data: Data, check: (state: State, when: string) => void) {
+  const one = await first(data);
+  check(one, 'primer arranque');
+  const saved = stable(durable(one));
+  assert.equal(stable(durable(await first(data))), saved, 'repetir la migración da lo mismo');
+  check(await restart(), 'segundo arranque');
+}
+const withAna = { syncSettings: session('ana'), workspaceScope: SCOPE, lastAccountId: 'ana', projects: [], accountPending: {}, organizationWorkspaces: {} };
+
+await scenario('5a · dos espacios de Beto con la sesión de Ana: cada precio con su copia', async () => {
+  const archives = {
+    [VSCOPE]: archive({ lastAccountId: 'beto', ...edits('A', VSCOPE), ...prices(100, VSCOPE, 'beto'), ...cursor(VSCOPE, later) }),
+    [PSCOPE]: archive({ lastAccountId: 'beto', ...edits('B', PSCOPE), ...prices(200, PSCOPE, 'beto'), ...cursor(PSCOPE, stamp) }),
+  };
+  await everyBoot({ ...withAna, organizationWorkspaces: archives }, (state, when) => {
+    assert.deepEqual(priced(state, 'ana'), [], when);
+    const beto = enter(state, 'beto');
+    assert.deepEqual(priced(beto, 'beto'), each, when);
+    assert.deepEqual(priced(enter(enter(beto, 'ana'), 'beto'), 'beto'), each, `${when}: tras otro relevo`);
+  });
+  // Una versión anterior volvió a escribir las otras formas: ni copias ni precios de más.
+  const migrated = durable(store.getState());
+  const again = enter(await first({ ...migrated, organizationWorkspaces: { ...(migrated.organizationWorkspaces as Data), ...archives } }), 'beto');
+  assert.deepEqual(priced(again, 'beto'), each, 'fusionada otra vez');
+});
+
+await scenario('5b · parcelas ya apartadas cuyos precios seguían en el espacio de Ana', async () => {
+  await everyBoot(signedOut({
+    organizationWorkspaces: { [SCOPE]: archive({ lastAccountId: 'ana', ...prices(100, SCOPE, 'beto') }), [VSCOPE]: archive({ lastAccountId: 'ana', ...prices(200, VSCOPE, 'beto') }) },
+    accountPending: { [`${SCOPE}|beto`]: parcel(edits('A', SCOPE)), [`${VSCOPE}|beto`]: parcel(edits('B', VSCOPE)) },
+  }), (state, when) => assert.deepEqual(priced(enter(state, 'beto'), 'beto'), each, when));
+});
+
+await scenario('5c · lo apartado de la propia sesión o de quien era dueño del archivo', async () => {
+  const other = { [VSCOPE]: archive({ lastAccountId: 'ana', ...prices(200, VSCOPE, 'beto') }) };
+  const pending = { [`${VSCOPE}|beto`]: parcel(edits('B', VSCOPE)) };
+  const own = { lastAccountId: 'beto', ...edits('A', SCOPE), ...prices(100, SCOPE, 'beto') };
+  await everyBoot({ ...withAna, ...own, syncSettings: session('beto'), organizationWorkspaces: other, accountPending: pending },
+    (state, when) => assert.deepEqual(priced(state, 'beto'), each, `${when}: con la sesión abierta`));
+  await everyBoot(signedOut({ organizationWorkspaces: { ...other, [SCOPE]: archive({ ...own, ...cursor(SCOPE, later) }) }, accountPending: pending }),
+    (state, when) => assert.deepEqual(priced(enter(state, 'beto'), 'beto'), each, `${when}: sin sesión`));
+  // El espacio activo con la otra forma y una parcela bajo la canónica, sin más espacios.
+  await everyBoot({ ...withAna, syncSettings: session('ana', VARIANT), workspaceScope: VSCOPE, ...prices(200, VSCOPE, 'beto'), accountPending: { [`${SCOPE}|beto`]: { ...parcel(edits('A', SCOPE)), ...prices(100, SCOPE, 'beto') }, ...pending } },
+    (state, when) => assert.deepEqual(priced(enter(state, 'beto'), 'beto'), each, `${when}: sin otros espacios`));
+});
+
+await scenario('5d · la copia de una persona no se lleva los precios de otra', async () => {
+  const betoToo = { pricePending: { observations: [...queue(200, VSCOPE, 'ana'), ...queue(900, VSCOPE, 'beto')], voids: [] } };
+  await everyBoot(signedOut({ organizationWorkspaces: {
+    [SCOPE]: archive({ lastAccountId: 'ana', ...edits('A', SCOPE), ...prices(100, SCOPE, 'ana'), ...cursor(SCOPE, later) }),
+    [VSCOPE]: archive({ lastAccountId: 'ana', ...edits('B', VSCOPE), ...prices(200, VSCOPE, 'ana'), ...betoToo, ...cursor(VSCOPE, stamp) }),
+  } }), (state, when) => {
+    assert.deepEqual(priced(enter(state, 'ana'), 'ana'), each, when);
+    const ofBeto = enter(state, 'beto').pricePending.observations.filter((o) => o.userId === 'beto');
+    assert.deepEqual(ofBeto.map((o) => [o.id, o.equipmentId, o.projectId]), [[po(900), 'eq-1', undefined], [po(901), 'eq-1', 'p']], `${when}: Beto puso precio a lo del servidor`);
+  });
+});
+
+await scenario('5e · un espacio sin dueño y lo apartado de Ana', async () => {
+  await everyBoot(signedOut({ organizationWorkspaces: {
+    [SCOPE]: archive({ ...edits('A', SCOPE), ...cursor(SCOPE, later) }), [VSCOPE]: archive({ lastAccountId: 'ana', ...edits('B', VSCOPE), ...prices(200, VSCOPE, 'ana') }),
+  } }), (state, when) => assert.deepEqual(priced(enter(state, 'ana'), 'ana'), copied, when));
+});
+
 store.setState(initial, true);
 if (failures) { console.error(`FALLO testEquivalentAccountPending: ${failures}`); process.exit(1); }
 console.log('OK testEquivalentAccountPending');

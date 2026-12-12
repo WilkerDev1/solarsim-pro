@@ -142,13 +142,13 @@ Siempre se vuelve a la puerta, y la siguiente entrada empieza en el panel.
 
 Lo sincronizado de la organización se comparte; lo pendiente es de quien lo hizo, porque el servidor registra como autor a quien lo sube. Al cambiar de cuenta dentro de la misma organización (`changeSession`, `src/store/sync/accountHandover.ts`):
 
-1. Los pendientes de la cuenta anterior se apartan en `accountPending["servidor|organización|cuenta"]`, con sus conflictos e historial. La otra cuenta no los ve, no los cuenta y no los sube.
+1. Los pendientes de la cuenta anterior se apartan en `accountPending["servidor|organización|cuenta"]`, con sus conflictos e historial. Con ellos van sus precios en cola (`pricePending`) y los de propuesta aún sin enviar (`proposalPriceLive`). La otra cuenta no los ve, no los cuenta y no los sube.
 2. Los cursores de descarga se reinician para que la cuenta nueva reciba la versión del servidor de esos registros.
 3. Cuando la dueña vuelve a entrar, recupera sus pendientes y se suben.
 
 Un espacio archivado por una versión anterior no dice de quién son sus pendientes: se queda como estaba y los recibe quien entre primero.
 
-Al unir espacios del [mismo servidor escrito de otra forma](#runtime-srcplatformruntimets) (`unifyEquivalentScopes`, `src/store/persistence/equivalentServerScopes.ts`) se conserva esa propiedad: si los espacios son de cuentas distintas, lo pendiente de cada una se aparta antes de fusionar; dos parcelas de la misma cuenta se unen con las reglas de `workspaceMerge.ts` (lo distinto con el mismo id queda como «(copia local)»), y lo de la cuenta de la sesión vuelve a su espacio en ese arranque. Si uno de los espacios no dice de quién es y trae pendientes, el resultado queda sin dueño: esos los recibe quien entre primero y los de las cuentas conocidas quedan apartados.
+Al unir espacios del [mismo servidor escrito de otra forma](#runtime-srcplatformruntimets) (`unifyEquivalentScopes`, `src/store/persistence/equivalentServerScopes.ts`) se conserva esa propiedad: si los espacios son de cuentas distintas, lo pendiente de cada una se aparta antes de fusionar; dos parcelas de la misma cuenta se unen con las reglas de `workspaceMerge.ts` (lo distinto con el mismo id queda como «(copia local)»), y lo de la cuenta de la sesión vuelve a su espacio en ese arranque, igual que lo de la dueña de cada espacio archivado. Los precios en cola siguen a su documento: si el equipo o la propuesta de la parcela queda como copia, su precio pasa a apuntar a la copia con el id derivado de siempre, y repetir la unión no cambia nada. Si uno de los espacios no dice de quién es y trae pendientes, el resultado queda sin dueño: esos los recibe quien entre primero y los de las cuentas conocidas quedan apartados.
 
 ## Almacenamiento en el navegador (`src/platform/webStorageGuard.ts`)
 

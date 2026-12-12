@@ -7,7 +7,7 @@
  * que escribe todo de una vez; si no llega, el próximo arranque repite la migración con el mismo resultado.
  */
 import { captureWorkspace, hiddenPrivateFolders, type OrganizationWorkspace } from '../sync/organizationWorkspace';
-import { accountPendingKey, followSharedIds, joinParcels, restoreAccountPending, splitAccountPending, type AccountParcel } from '../sync/accountHandover';
+import { accountPendingKey, claimParcelPrices, followSharedIds, joinParcels, restoreAccountPending, splitAccountPending, type AccountParcel } from '../sync/accountHandover';
 import { mergeWorkspacesWithIds } from '../sync/workspaceMerge';
 import type { ProjectSimulation } from '../../types';
 import type { SimulationStore } from '../types';
@@ -176,10 +176,12 @@ export function unifyEquivalentScopes(state: SimulationStore, pinned: string, no
 
   const parkedIn = new Map<string, Parked[]>();
   const source = (key: string, workspace: OrganizationWorkspace, owner = workspace.lastAccountId ?? null): Source => {
-    const parked = parkedBySpace.get(key) ?? [];
+    const claimed = claimParcelPrices(workspace, owner, parkedBySpace.get(key) ?? [], (accountId, parcel) => ({ key, accountId, parcel }));
     parkedBySpace.delete(key);
-    return { key, workspace, owner, parked };
+    return { key, owner, ...claimed };
   };
+  const account = state.syncSettings.currentUser?.id ?? null;
+  const activeSource = () => source(activeKey, captureWorkspace(state), account ?? state.lastAccountId ?? null);
   const archives: Record<string, OrganizationWorkspace> = {};
   for (const [scope, entries] of groups) {
     // El archivo con la clave exacta del espacio activo es una copia vieja de él: solo aporta las carpetas privadas de otra
@@ -200,8 +202,7 @@ export function unifyEquivalentScopes(state: SimulationStore, pinned: string, no
       if (shadow) archives[scope] = shadow.workspace;
       continue;
     }
-    const account = state.syncSettings.currentUser?.id ?? null;
-    const { workspace: merged, parked } = mergeOwnedWorkspaces([source(activeKey, captureWorkspace(state), account ?? state.lastAccountId ?? null), ...sources], scope, account);
+    const { workspace: merged, parked } = mergeOwnedWorkspaces([activeSource(), ...sources], scope, account);
     parkedIn.set(scope, parked);
     const known = new Set(merged.folders.map((folder) => folder.id));
     const folders = [...merged.folders, ...hiddenPrivateFolders(shadow?.workspace.folders ?? [], state.syncSettings).filter((folder) => !known.has(folder.id))];
@@ -209,7 +210,12 @@ export function unifyEquivalentScopes(state: SimulationStore, pinned: string, no
     Object.assign(state, merged, { folders: folders.filter((folder) => !hidden.has(folder.id)) });
     if (hidden.size) archives[scope] = { ...merged, folders };
   }
-  state.organizationWorkspaces = archives;
+  // El espacio activo sin otros con que unirse: lo apartado bajo su forma también reclama ahí sus precios.
+  if (parkedBySpace.has(activeKey)) {
+    const { workspace, parked } = activeSource();
+    Object.assign(state, workspace);
+    parkedIn.set(state.workspaceScope, [...(parkedIn.get(state.workspaceScope) ?? []), ...parked]);
+  }
 
   // Todo lo apartado, una parcela por cuenta. Primero lo que ya tenía la forma canónica: es donde estaría el resultado de una
   // fusión anterior, y partir de él evita copiar dos veces. Después por clave; lo recién separado, al final de la suya.
@@ -223,9 +229,18 @@ export function unifyEquivalentScopes(state: SimulationStore, pinned: string, no
       accountPending[key] = accountPending[key] ? joinParcels(accountPending[key], parcel, scope) : parcel;
     }
   }
-  // Lo de la cuenta de la sesión vuelve ya a su espacio: hasta ahora estaba bajo una clave que nadie consultaba.
-  const ownKey = accountPendingKey(state.workspaceScope, state.syncSettings.currentUser?.id ?? '');
-  const { [ownKey]: own, ...rest } = accountPending;
-  if (own) Object.assign(state, restoreAccountPending(captureWorkspace(state), own, state.workspaceScope));
-  state.accountPending = own ? rest : accountPending;
+  // Lo de la cuenta de la sesión, y lo de quien es dueño de un archivo, vuelve ya a su espacio: hasta ahora estaba bajo una
+  // clave que nadie consultaba.
+  const restoreOwn = (scope: string, accountId: string | null | undefined, workspace: () => OrganizationWorkspace): OrganizationWorkspace | null => {
+    const key = accountPendingKey(scope, accountId ?? '');
+    const own = accountId ? accountPending[key] : undefined;
+    if (!own) return null;
+    delete accountPending[key];
+    return restoreAccountPending(workspace(), own, scope);
+  };
+  Object.assign(state, restoreOwn(state.workspaceScope, account, () => captureWorkspace(state)));
+  for (const [scope, workspace] of Object.entries(archives))
+    if (scope !== state.workspaceScope) archives[scope] = restoreOwn(scope, workspace.lastAccountId, () => workspace) ?? workspace;
+  state.organizationWorkspaces = archives;
+  state.accountPending = accountPending;
 }

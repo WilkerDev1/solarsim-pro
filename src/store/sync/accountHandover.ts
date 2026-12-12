@@ -5,7 +5,7 @@
  * conflictos y su historial, cuando entra de nuevo su dueño. Los cursores se borran para que la siguiente descarga sea
  * completa y traiga las versiones del servidor. Ver docs/WEB_RUNTIME.md («Otra cuenta en el mismo equipo»).
  *
- * `pricePending` no se aparta: cada entrada lleva su `userId` y solo se envía con su cuenta.
+ * Sus precios en cola van con ellos: si al unir dos espacios un equipo o una propuesta queda como copia, el precio la sigue.
  */
 import type { SyncSettings } from '../../types';
 import type { SimulationStore } from '../types';
@@ -23,6 +23,7 @@ const PARCEL_KEYS = [
   'clients', 'clientChanges', 'clientDeletionQueue',
   'quotations', 'quotationChanges', 'quotationDeletionQueue', 'quotationLibrary',
   'equipmentCatalog', 'equipmentChanges', 'equipmentDeletionQueue', 'equipmentConflicts', 'deletedEquipmentIds',
+  'pricePending', 'proposalPriceLive',
 ] as const;
 export type AccountParcel = Pick<OrganizationWorkspace, (typeof PARCEL_KEYS)[number]>;
 
@@ -40,6 +41,17 @@ function partition<T>(items: readonly T[], moves: (item: T) => boolean): [moved:
 function partitionRecord<V>(record: Record<string, V>, moves: (key: string, value: V) => boolean): [moved: Record<string, V>, kept: Record<string, V>] {
   const [moved, kept] = partition(Object.entries(record), ([key, value]) => moves(key, value));
   return [Object.fromEntries(moved), Object.fromEntries(kept)];
+}
+
+type Prices = Pick<Required<OrganizationWorkspace>, 'pricePending' | 'proposalPriceLive'>;
+/** Precios en cola de una cuenta y los registros vivos que son suyos (uno ya enviado es de su propuesta: se queda). */
+function splitPrices({ pricePending, proposalPriceLive }: Prices, accountId: string): { moved: Prices; kept: Prices } {
+  const own = (entry: { userId: string }) => entry.userId === accountId;
+  const [observations, keptObservations] = partition(pricePending.observations, own);
+  const [voids, keptVoids] = partition(pricePending.voids, own);
+  const ids = new Set(observations.map((entry) => entry.id));
+  const [live, keptLive] = partitionRecord(proposalPriceLive, (_key, id) => ids.has(id));
+  return { moved: { pricePending: { observations, voids }, proposalPriceLive: live }, kept: { pricePending: { observations: keptObservations, voids: keptVoids }, proposalPriceLive: keptLive } };
 }
 
 /** Separa lo que `ownerId` dejó sin sincronizar. `parcel` es `null` si no había nada. */
@@ -70,7 +82,7 @@ export function splitAccountPending(source: OrganizationWorkspace, ownerId: stri
   const [equipment, keptEquipment] = partition(ws.equipmentCatalog, (item) => item.id in ws.equipmentChanges);
   const equipmentIds = new Set([...Object.keys(ws.equipmentChanges), ...ws.equipmentDeletionQueue.map((command) => command.id)]);
   const [deletedEquipmentIds, keptDeletedEquipment] = partition(ws.deletedEquipmentIds ?? [], (id) => equipmentIds.has(id));
-
+  const prices = splitPrices(ws, ownerId);
   const parcel: AccountParcel = {
     projects, snapshotsByProject, projectConflicts, projectDeletionQueue: ws.projectDeletionQueue,
     folders: folders.moved.items, folderChanges: folders.moved.changes, folderDeletionQueue: folders.moved.deletions,
@@ -78,11 +90,12 @@ export function splitAccountPending(source: OrganizationWorkspace, ownerId: stri
     quotations: quotations.moved.items, quotationChanges: quotations.moved.changes, quotationDeletionQueue: quotations.moved.deletions,
     quotationLibrary: { templates: templates.moved, signatures: signatures.moved },
     equipmentCatalog: equipment, equipmentChanges: ws.equipmentChanges, equipmentDeletionQueue: ws.equipmentDeletionQueue,
-    equipmentConflicts: ws.equipmentConflicts, deletedEquipmentIds,
+    equipmentConflicts: ws.equipmentConflicts, deletedEquipmentIds, ...prices.moved,
   };
   const isEmpty = !projects.length && !ws.projectDeletionQueue.length
     && [folders, clients, quotations, templates, signatures].every(({ moved }) => !Object.keys(moved.changes).length && !moved.deletions.length)
     && !equipmentIds.size;
+  // Solo precios en cola no hace parcela: nombran lo del servidor y, con su `userId`, nadie más los envía.
   if (isEmpty) return { workspace: source, parcel: null };
   return {
     parcel,
@@ -96,10 +109,37 @@ export function splitAccountPending(source: OrganizationWorkspace, ownerId: stri
       quotationLibrary: { templates: templates.kept, signatures: signatures.kept },
       // Un equipo de fábrica que la otra cuenta editó o quitó vuelve al de fábrica hasta que llegue el del servidor.
       equipmentCatalog: [...keptEquipment, ...DEFAULT_EQUIPMENT_CATALOG.filter((item) => equipmentIds.has(item.id))],
-      equipmentChanges: {}, equipmentDeletionQueue: [], equipmentConflicts: {}, deletedEquipmentIds: keptDeletedEquipment,
+      equipmentChanges: {}, equipmentDeletionQueue: [], equipmentConflicts: {}, deletedEquipmentIds: keptDeletedEquipment, ...prices.kept,
       projectSyncCursor: null, quotationSyncCursor: null,
     },
   };
+}
+
+/**
+ * Pasa a cada parcela los precios que su cuenta aún tenga en la cola del espacio; quien no es el dueño y solo tiene precios
+ * recibe una parcela. Antes de unir espacios: después ya no se sabe de cuál salió cada precio.
+ */
+export function claimParcelPrices<P extends { accountId: string; parcel: AccountParcel }>(source: OrganizationWorkspace, owner: string | null, parked: readonly P[], create: (accountId: string, parcel: AccountParcel) => P): { workspace: OrganizationWorkspace; parked: P[] } {
+  const empty = emptyWorkspace() as Required<OrganizationWorkspace>;
+  let prices: Prices = { pricePending: source.pricePending ?? empty.pricePending, proposalPriceLive: source.proposalPriceLive ?? empty.proposalPriceLive };
+  const { observations, voids } = prices.pricePending;
+  const others = owner ? [...observations, ...voids].map((entry) => entry.userId).filter((id) => id !== owner) : [];
+  const next = [...parked];
+  for (const accountId of new Set([...parked.map((entry) => entry.accountId).filter((id) => id !== owner), ...others])) {
+    const { moved, kept } = splitPrices(prices, accountId);
+    if (!moved.pricePending.observations.length && !moved.pricePending.voids.length) continue;
+    prices = kept;
+    const at = next.findIndex((entry) => entry.accountId === accountId);
+    const { parcel } = next[at] ?? { parcel: pickParcel({ ...empty, equipmentCatalog: [] }) };
+    const own = parcel.pricePending ?? empty.pricePending;
+    const joined: AccountParcel = {
+      ...parcel,
+      pricePending: { observations: [...moved.pricePending.observations, ...own.observations], voids: [...moved.pricePending.voids, ...own.voids] },
+      proposalPriceLive: { ...moved.proposalPriceLive, ...parcel.proposalPriceLive },
+    };
+    if (at < 0) next.push(create(accountId, joined)); else next[at] = { ...next[at], parcel: joined };
+  }
+  return { workspace: { ...source, ...prices }, parked: next };
 }
 
 /** Une dos parcelas de la MISMA cuenta sin perder nada: lo distinto con el mismo id queda como copia (`workspaceMerge.ts`). */

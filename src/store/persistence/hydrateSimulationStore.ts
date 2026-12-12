@@ -256,6 +256,11 @@ export function hydrateSimulationStore(state: SimulationStore | undefined, optio
     if (!state.companies.some(c => c.id === state.activeCompanyId)) state.activeCompanyId = state.companies.find(c => c.isDefault)!.id;
     state.localUserProfile = { ...state.localUserProfile, activeCompanyId: state.activeCompanyId };
     state.accountPending ||= {};
+    for (const parcel of Object.values(state.accountPending)) {
+      if (!parcel || !('pricePending' in parcel)) continue;
+      const { pricePending, proposalPriceLive } = normalizePriceState(parcel);
+      Object.assign(parcel, { pricePending, proposalPriceLive });
+    }
     initializeWorkspaces(state);
     dropActiveWorkspaceArchive(state);
     const downloadedScopes = downloadedArchiveScopes(state, pinnedApiOrigin());
