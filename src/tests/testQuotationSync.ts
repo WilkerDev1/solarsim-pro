@@ -510,9 +510,41 @@ try {
   teammateDelete(vanished.quotation.id);
   api().updateQuotationRecord(slowPut.quotation.id, { notes: 'Lenta 2' });
   onPut = () => { onPut = null; api().updateQuotationRecord(vanished.quotation.id, { notes: 'Editada durante la pasada' }); };
-  await sync();
+  const lateConflict = await sync();
+  // The conflict appeared in the final reconciliation: the result and the message count it.
+  assert.equal(lateConflict.success, false);
+  assert.match(lateConflict.message, /^1 cotización/);
+  assert.match(api().quotationSyncFeedback ?? '', /^1 cotización/);
   assert.equal(find(vanished.quotation.id)?.notes, 'Editada durante la pasada');
   assert.equal(api().quotationChanges[vanished.quotation.id]?.serverDeleted, true);
+  // Download only (first setup): announced with its count, but never blocking.
+  assert.equal((await api().syncQuotationsWithServer({ pullOnly: true })).success, true);
+  assert.match(api().quotationSyncFeedback ?? '', /^1 cotización/);
+
+  // 10d. A new session of the SAME account while the attachment is hashed: the previous pass uploads nothing with it.
+  begin();
+  const bytes = new TextEncoder().encode('%PDF-1.4 sesion');
+  const attachmentUrl = `data:application/pdf;base64,${Buffer.from(bytes).toString('base64')}`;
+  const uploads: string[] = [];
+  DocumentAssetService.setTransportFactory((_url, token) => async () => { uploads.push(token()); return json({ error: 'no' }, 500); });
+  const withFile = api().createQuotationRecord({ client: printed, attachments: [{ id: 'con-bytes', fileName: 'x.pdf', fileSize: bytes.length, pageCount: 1, title: 'X', uploadedAt: '2026-11-01', mode: 'include', origin: 'manual', assetId: `asset:sha256:${createHash('sha256').update(attachmentUrl, 'utf8').digest('hex')}` }] });
+  assert.ok(withFile.ok);
+  PDFAttachmentStorage.getAttachment = async () => bytes.buffer.slice(0) as ArrayBuffer;
+  const subtle = crypto.subtle, digest = subtle.digest.bind(subtle);
+  let hashed = 0;
+  Object.defineProperty(subtle, 'digest', { configurable: true, value: async (algorithm: AlgorithmIdentifier, data: BufferSource) => {
+    if (new TextDecoder().decode(data) === attachmentUrl && ++hashed === 2) { const { syncSettings } = api(); api().setSyncSettings({ authToken: null }); api().setSyncSettings({ ...syncSettings }); }
+    return digest(algorithm, data);
+  } });
+  calls.length = 0;
+  try { assert.equal((await sync()).success, false); } finally {
+    delete (subtle as { digest?: unknown }).digest;
+    PDFAttachmentStorage.getAttachment = readAttachment;
+    DocumentAssetService.setTransportFactory(null);
+  }
+  assert.equal(hashed, 2, 'the session changed during the hash of the upload');
+  assert.deepEqual([uploads, calls.filter((c) => !c.startsWith('GET'))], [[], []], 'nothing leaves with the new session token');
+  assert.ok(api().quotationChanges[withFile.quotation.id], 'the change stays pending');
 
   // 11. Client and folder tombstones from the server: the API already unlinked its quotations (cascade, version
   // bumped), so the local copy is not touched and the quotations pull installs the server revision.

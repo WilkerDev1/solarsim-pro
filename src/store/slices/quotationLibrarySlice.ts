@@ -301,7 +301,11 @@ export const createQuotationLibrarySlice: SimulationSlice<QuotationLibrarySlice>
     if (!context.current()) return 'changed';
     patch(kind, (s) => {
       const changes = { ...s.changes };
-      for (const id of deleted) if (changes[id] && changes[id].server === undefined) changes[id] = { ...changes[id], server: null };
+      // El borrado manda sobre cualquier copia remota anterior (conflicto CAS) o rechazo: aceptarla reviviría un id borrado.
+      for (const id of deleted) if (changes[id] && changes[id].server !== null) {
+        const { rejected: _superseded, ...kept } = changes[id];
+        changes[id] = { ...kept, server: null };
+      }
       const hidden = new Set(s.deletions.map((d) => d.id));
       const kept = s.items
         .filter((item) => changes[item.id] || (since ? !deleted.has(item.id) : remote.has(item.id)))

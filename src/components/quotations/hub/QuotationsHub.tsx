@@ -8,6 +8,7 @@ import { syncQuotationsOnOpen } from '../../../features/quotations/hubSync';
 import { createAndOpenQuotation } from '../../../features/quotations/newQuotation';
 import { useShellMode } from '../../../features/shell/useShellMode';
 import { useSimulationStore } from '../../../store/useSimulationStore';
+import { folderMoveTargets } from '../../../utils/folderConflicts';
 import { hiddenFolderIdSet } from '../../../utils/folderVisibility';
 import { localIsoDate } from '../../../utils/localDate';
 import {
@@ -30,11 +31,11 @@ import { QuotationsTreeSidebar } from './QuotationsTreeSidebar';
  */
 export function QuotationsHub() {
   const {
-    quotations, quotationChanges, quotationDeletionQueue, quotationSyncFeedback, folders, sidebarTheme, syncSettings,
+    quotations, quotationChanges, quotationDeletionQueue, quotationSyncFeedback, folders, folderChanges, sidebarTheme, syncSettings,
     openQuotation, moveQuotationToFolder, deleteQuotationRecord,
   } = useSimulationStore(useShallow((s) => ({
     quotations: s.quotations, quotationChanges: s.quotationChanges, quotationDeletionQueue: s.quotationDeletionQueue,
-    quotationSyncFeedback: s.quotationSyncFeedback, folders: s.folders, sidebarTheme: s.sidebarTheme, syncSettings: s.syncSettings,
+    quotationSyncFeedback: s.quotationSyncFeedback, folders: s.folders, folderChanges: s.folderChanges, sidebarTheme: s.sidebarTheme, syncSettings: s.syncSettings,
     openQuotation: s.openQuotation, moveQuotationToFolder: s.moveQuotationToFolder, deleteQuotationRecord: s.deleteQuotationRecord,
   })));
   const [view, setView] = useState<QuotationView>('all');
@@ -238,7 +239,7 @@ export function QuotationsHub() {
               readOnly={readOnly}
               selectedId={selected?.id ?? null}
               checked={visibleChecked}
-              folders={folders}
+              folders={folderMoveTargets(folders, folderChanges)}
               query={query}
               currency={currency}
               view={view}

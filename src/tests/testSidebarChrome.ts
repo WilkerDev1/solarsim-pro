@@ -14,6 +14,7 @@ import { assertGolden } from './support/golden';
 
 // Import dinámico: el gancho de `assetStub` tiene que estar registrado antes de cargar el `.png` de la marca.
 const { SolarCoreTreeSidebar } = await import('../components/dashboard/sidebar/SolarCoreTreeSidebar');
+const { FoldersResumeGrid } = await import('../components/dashboard/FoldersResumeGrid');
 
 const folders: ProjectFolder[] = [
   { id: 'f-vip', name: 'Clientes VIP', color: '#3b82f6', createdAt: '2026-11-01T00:00:00.000Z' },
@@ -63,6 +64,25 @@ try {
   assert.match(deletedNotice, />Descartar mi copia<.*>Conservar como carpeta nueva</);
   useSimulationStore.setState({ folderChanges: { 'f-vip': { revision: 'r', ownerId: 'otra', baseVersion: 1, serverDeleted: true } } });
   assert.doesNotMatch(render(), /se eliminó en el servidor/);
+
+  // Conflicto de otra cuenta (borrada o cambiada en el servidor): ni el dock ni la cuadrícula de carpetas ofrecen editarla o
+  // eliminarla; un ⓘ dice por qué. Las demás carpetas conservan sus controles.
+  const grid = () => { syncServerSnapshot(); return renderToStaticMarkup(React.createElement(FoldersResumeGrid)); };
+  const edits = (html: string) => (html.match(/title="Editar Carpeta"/g) ?? []).length;
+  useSimulationStore.setState({ folderSyncFeedback: null, folderChanges: {} });
+  assert.equal(edits(render()), 2);
+  assert.match(grid(), /Editar carpeta Clientes VIP.*Eliminar carpeta Clientes VIP/);
+  for (const conflict of [{ serverDeleted: true }, { serverFolder: { ...folders[0], version: 2 } }]) {
+    useSimulationStore.setState({ folderChanges: { 'f-vip': { revision: 'r', ownerId: 'otra', baseVersion: 1, ...conflict } } });
+    const [dock, cards] = [render(), grid()];
+    assert.equal(edits(dock), 1, 'solo la otra carpeta se puede editar');
+    assert.doesNotMatch(dock, /cambió en el servidor|Usar versión del servidor/, 'ni se ofrece resolver lo ajeno');
+    assert.doesNotMatch(cards, /(Editar|Eliminar) carpeta Clientes VIP/);
+    assert.match(cards, /Editar carpeta Archivo.*Eliminar carpeta Archivo/);
+    for (const html of [dock, cards]) assert.match(html, /aria-label="Conflicto de otra cuenta en «Clientes VIP»".*Otra cuenta tiene cambios sin resolver en esta carpeta/);
+    useSimulationStore.setState({ folderChanges: { 'f-vip': { revision: 'r', ownerId: 'u-1', baseVersion: 1, ...conflict } } });
+    assert.equal(edits(render()), 2, 'su dueño conserva los controles');
+  }
   useSimulationStore.setState({ folderSyncFeedback: null, folderChanges: {} });
 
   // Sin carpetas: estado vacío.
