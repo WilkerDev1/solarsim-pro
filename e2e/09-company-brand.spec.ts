@@ -419,19 +419,17 @@ async function pretendDesktop(page: Page): Promise<void> {
 }
 const notifyUpdate = (page: Page, info: unknown) => page.evaluate((value) => (window as unknown as { notifyUpdate: (info: unknown) => void }).notifyUpdate(value), info);
 
-test('cambiar de servidor pregunta antes de perder lo escrito', async ({ page }, testInfo) => {
-  test.skip(isMobileProject(testInfo), 'La web tiene el servidor fijado por el despliegue; solo el escritorio lo cambia.');
+// Cambiar de servidor (solo en desarrollo, sin servidor fijado) pregunta antes: src/tests/testLeaveGuardWiring.ts.
+test('el servidor es fijo en el escritorio: probarlo no toca lo escrito', async ({ page }, testInfo) => {
+  test.skip(isMobileProject(testInfo), 'Se comprueba como escritorio.');
   await openCompany(page, ACCOUNTS.ADMIN);
   await pretendDesktop(page);
   await field(page, 'Teléfono').fill('809-111-2222');
-  await page.route('https://otro.invalid/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*' }, body: '{"status":"ok"}' }));
   const url = page.getByPlaceholder('https://solarsim.electsun.net');
   await openProfileSettings(page, 'integraciones');
-  const before = await url.inputValue();
-  await url.fill('https://otro.invalid');
+  await expect(url).not.toBeEditable();
   await page.getByRole('button', { name: 'Ping' }).click();
-  await leaveDialog(page).getByRole('button', { name: 'Cancelar' }).click();
-  await expect(url).toHaveValue(before);
+  await expect(leaveDialog(page)).toHaveCount(0);
   await closeSettings(page);
   await expect(field(page, 'Teléfono')).toHaveValue('809-111-2222');
   await expect(page.getByText('· 1 cambio sin guardar')).toBeVisible();
