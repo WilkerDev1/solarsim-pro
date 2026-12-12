@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import pg from "pg";
 import { createApp } from "../src/app.js";
+import { primaryFollowsRequest } from "./helpers/primaryOrganization.js";
 import { parseAgentAccessConfig } from "../src/config.js";
 import { migrateDatabase } from "../src/database/migrations.js";
 import {
@@ -15,7 +16,7 @@ import {
   startEphemeralPostgres,
   type EphemeralPostgres,
 } from "./helpers/ephemeralPostgres.js";
-import { seedAdmin } from "./helpers/accounts.js";
+import { provisionAccount, seedAdmin } from "./helpers/accounts.js";
 
 const secret =
   "test-only-private-secret-never-used-outside-local-tests-0123456789";
@@ -77,18 +78,12 @@ const asAgent = (
 /** A new organization with its ADMIN, seeded in the database (public registration is not a fixture). */
 const register = (name: string) => seedAdmin(pool, app, name);
 async function provision(role: string, name: string) {
-  const created = await request("POST", "/api/users", admin.token, {
-    name,
-    email: `${name}@example.test`,
-    password: "isolated-password",
-    role,
-  });
-  assert.equal(created.status, 200);
-  const login = await request("POST", "/api/auth/login", undefined, {
-    email: `${name}@example.test`,
-    password: "isolated-password",
-  });
-  return { ...login.body.user, token: login.body.token };
+  return provisionAccount(
+    app,
+    admin.token,
+    { name, email: `${name}@example.test`, role },
+    "isolated-password",
+  );
 }
 const createToken = (user: any, scope: string, name = "Prueba") =>
   request("POST", "/api/agent-access/grants", user.token, {
@@ -103,18 +98,26 @@ before(
     pool = database.pool;
     await migrateDatabase(pool);
     app = asClient(
-      createApp({
+      primaryFollowsRequest(
+        createApp({
+          pool,
+          jwtSecret: secret,
+          logging: false,
+          agentAccess: {
+            enabled: true,
+            mcpUrl: MCP_URL,
+            oauth: { issuer: ISSUER },
+          },
+        }),
         pool,
-        jwtSecret: secret,
-        logging: false,
-        agentAccess: {
-          enabled: true,
-          mcpUrl: MCP_URL,
-          oauth: { issuer: ISSUER },
-        },
-      }),
+      ),
     );
-    disabled = asClient(createApp({ pool, jwtSecret: secret, logging: false }));
+    disabled = asClient(
+      primaryFollowsRequest(
+        createApp({ pool, jwtSecret: secret, logging: false }),
+        pool,
+      ),
+    );
     admin = await register("agent-admin");
     other = await register("agent-other");
     editor = await provision("EDITOR", "agent-editor");
@@ -492,12 +495,15 @@ test("revocar, cambiar la cuenta o el recurso invalidan el token", async () => {
   );
   assert.equal((await asAgent("GET", "/api/clients", first.token)).status, 401);
   const foreignApp = asClient(
-    createApp({
+    primaryFollowsRequest(
+      createApp({
+        pool,
+        jwtSecret: secret,
+        logging: false,
+        agentAccess: { enabled: true, mcpUrl: "https://otro.example.test/mcp" },
+      }),
       pool,
-      jwtSecret: secret,
-      logging: false,
-      agentAccess: { enabled: true, mcpUrl: "https://otro.example.test/mcp" },
-    }),
+    ),
   );
   const second = (await createToken(editor, "read")).body;
   assert.equal(
@@ -515,13 +521,14 @@ test("revocar, cambiar la cuenta o el recurso invalidan el token", async () => {
   );
   assert.ok(target, "editor listed");
   const writer = (await createToken(editor, "write")).body;
+  const versionOf = async (id: string) =>
+    (await pool.query("SELECT version FROM users WHERE id=$1", [id])).rows[0]
+      .version as number;
   const demoted = await request(
     "PATCH",
     `/api/users/${target.id}`,
     admin.token,
-    {
-      role: "LECTOR",
-    },
+    { baseVersion: await versionOf(target.id), role: "LECTOR" },
   );
   assert.equal(demoted.status, 200);
   assert.equal(
@@ -538,18 +545,17 @@ test("revocar, cambiar la cuenta o el recurso invalidan el token", async () => {
     403,
   );
   await request("PATCH", `/api/users/${target.id}`, admin.token, {
+    baseVersion: await versionOf(target.id),
     role: "EDITOR",
   });
-  // A password change bumps auth_version: every agent token of the account dies, like a session.
-  const changed = await request(
-    "PATCH",
-    `/api/users/${target.id}`,
+  // A password reset bumps auth_version and revokes the grants: every agent token of the account dies, like a session.
+  const reset = await request(
+    "POST",
+    `/api/users/${target.id}/reset-password`,
     admin.token,
-    {
-      password: "isolated-password-2",
-    },
+    { baseVersion: await versionOf(target.id) },
   );
-  assert.equal(changed.status, 200);
+  assert.equal(reset.status, 200);
   assert.equal(
     (await asAgent("GET", "/api/clients", second.token)).status,
     401,
@@ -558,26 +564,40 @@ test("revocar, cambiar la cuenta o el recurso invalidan el token", async () => {
     (await asAgent("GET", "/api/clients", writer.token)).status,
     401,
   );
-  await request("PATCH", `/api/users/${target.id}`, admin.token, {
-    password: "isolated-password",
-  });
-  const login = await request("POST", "/api/auth/login", undefined, {
+  const temporary = await request("POST", "/api/auth/login", undefined, {
     email: "agent-editor@example.test",
-    password: "isolated-password",
+    password: reset.body.temporaryPassword,
   });
-  editor = { ...login.body.user, token: login.body.token };
-  // Deactivating the member ends their agents too.
+  const changed = await request(
+    "POST",
+    "/api/auth/password",
+    temporary.body.token,
+    {
+      currentPassword: reset.body.temporaryPassword,
+      newPassword: "isolated-password",
+    },
+  );
+  assert.equal(changed.status, 200);
+  editor = { ...changed.body.user, token: changed.body.token };
+  // Suspending the member ends their agents and sessions too; reactivating needs a new sign-in.
   const third = (await createToken(reader, "read")).body;
   const readerId = users.body.users.find(
     (u: any) => u.email === "agent-reader@example.test",
   ).id;
   await request("PATCH", `/api/users/${readerId}`, admin.token, {
+    baseVersion: await versionOf(readerId),
     isActive: false,
   });
   assert.equal((await asAgent("GET", "/api/clients", third.token)).status, 401);
   await request("PATCH", `/api/users/${readerId}`, admin.token, {
+    baseVersion: await versionOf(readerId),
     isActive: true,
   });
+  const again = await request("POST", "/api/auth/login", undefined, {
+    email: "agent-reader@example.test",
+    password: "isolated-password",
+  });
+  reader = { ...again.body.user, token: again.body.token };
 });
 
 test("límite de tokens activos por usuario", async () => {
@@ -905,46 +925,32 @@ test("OAuth: metadatos, registro, consentimiento, PKCE, rotación y reutilizaci�
   );
 });
 
-test("OAuth: loopback con puerto variable (Claude Code) y organización a elegir", async () => {
+test("OAuth: loopback con puerto variable (Claude Code) y una sola organización, sin selector", async () => {
   const reg = await request("POST", "/oauth/register", undefined, {
     redirect_uris: ["http://localhost/callback"],
     client_name: "claude-code",
   });
   const { verifier, challenge } = pkce();
   const redirect = "http://localhost:43123/callback";
-  // A member of two organizations picks one; the password is not sent again (signed short-lived ticket).
-  const second = await request("POST", "/api/organizations", admin.token, {
-    name: "Segunda empresa",
-  });
-  assert.equal(second.status, 200);
-  const pick = await authorize(reg.body.client_id, redirect, challenge, {
+  // A secondary membership into another organization no longer offers a choice (Solo Electsun).
+  await pool.query(
+    "INSERT INTO organization_memberships(organization_id,user_id,role,is_active) VALUES($1,$2,'ADMIN',TRUE) ON CONFLICT DO NOTHING",
+    [other.organizationId, admin.id],
+  );
+  const ok = await authorize(reg.body.client_id, redirect, challenge, {
     decision: "allow",
     email: "agent-admin@example.test",
     password: "isolated-password",
     grant_scope: "write",
   });
-  assert.equal(pick.status, 200);
-  const html = await pick.text();
-  assert.ok(html.includes("Segunda empresa"));
-  assert.ok(!html.includes("isolated-password"));
-  assert.ok(
-    html.includes('value="write" checked'),
-    "the scope chosen in step 1 is kept",
-  );
-  const ticket = /name="ticket" value="([^"]+)"/.exec(html)![1];
-  const forged = await authorize(reg.body.client_id, redirect, challenge, {
+  assert.equal(ok.status, 302, "no organization picker");
+  // A ticket from the retired picker is ignored: credentials are required.
+  const ticketOnly = await authorize(reg.body.client_id, redirect, challenge, {
     decision: "allow",
-    ticket: ticket.slice(0, -2) + "xx",
-    organization_id: admin.organizationId,
+    ticket: "anything",
+    organization_id: other.organizationId,
   });
-  assert.equal(forged.status, 400);
-  const ok = await authorize(reg.body.client_id, redirect, challenge, {
-    decision: "allow",
-    ticket,
-    organization_id: admin.organizationId,
-    grant_scope: "write",
-  });
-  assert.equal(ok.status, 302);
+  assert.equal(ticketOnly.status, 401);
   const location = new URL(ok.headers.get("location")!);
   assert.equal(location.port, "43123");
   const issued = await token({
@@ -959,6 +965,13 @@ test("OAuth: loopback con puerto variable (Claude Code) y organización a elegir
     ((await issued.json()) as any).scope,
     "solarsim:read solarsim:write",
   );
+  const grant = (
+    await pool.query(
+      "SELECT organization_id FROM agent_grants WHERE user_id=$1 AND kind='oauth' ORDER BY created_at DESC LIMIT 1",
+      [admin.id],
+    )
+  ).rows[0];
+  assert.equal(grant.organization_id, admin.organizationId);
 });
 
 /** Fresh app (fresh in-memory limiters) on the same database. */
@@ -966,13 +979,20 @@ const freshApp = (clientIp?: {
   trustedProxies: string[];
   header?: "cf-connecting-ip" | "x-forwarded-for";
 }) =>
-  createApp({
+  primaryFollowsRequest(
+    createApp({
+      pool,
+      jwtSecret: secret,
+      logging: false,
+      agentAccess: {
+        enabled: true,
+        mcpUrl: MCP_URL,
+        oauth: { issuer: ISSUER },
+      },
+      ...(clientIp ? { clientIp } : {}),
+    }),
     pool,
-    jwtSecret: secret,
-    logging: false,
-    agentAccess: { enabled: true, mcpUrl: MCP_URL, oauth: { issuer: ISSUER } },
-    ...(clientIp ? { clientIp } : {}),
-  });
+  );
 const socket = (remoteAddress: string) => ({
   incoming: { socket: { remoteAddress } },
 });

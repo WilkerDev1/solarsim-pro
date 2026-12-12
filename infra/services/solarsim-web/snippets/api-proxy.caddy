@@ -5,13 +5,13 @@ handle /runtime-config.json {
 	respond `{"schema":1,"environment":"{$SOLARSIM_ENV}","apiOrigin":"same-origin","shareViewerOrigin":"{$SOLARSIM_SHARE_VIEWER_ORIGIN:}"}` 200
 }
 
-# El registro público crea organizaciones nuevas: en el borde web queda cerrado (se da de alta desde el escritorio o
-# por un ADMIN). Va antes del proxy y cubre la barra final.
+# El registro público está cerrado: las cuentas las crea un ADMIN. La API responde lo mismo (`shared/accounts.ts`,
+# REGISTRATION_DISABLED_BODY); el borde lo corta antes del proxy y cubre la barra final.
 @register path /api/auth/register /api/auth/register/*
 handle @register {
 	header Cache-Control "no-store"
 	header Content-Type "application/json; charset=utf-8"
-	respond `{"error":"El registro no está disponible en la web.","code":"registration_disabled"}` 403
+	respond `{"error":"El registro público está cerrado: pide tu cuenta al administrador.","code":"registration_disabled"}` 403
 }
 
 handle /api/* {
