@@ -28,16 +28,20 @@ export const createFeatureSettingsSlice: SimulationSlice<FeatureSettingsSlice> =
       const session = get().syncSettings;
       return generation === get().sessionGeneration && sequence === requestSequence && session.currentUser?.id === currentUser.id && session.currentUser.organizationId === currentUser.organizationId && session.serverUrl === serverUrl && !!session.authToken && options.stillWriter?.() !== false;
     };
-    set({ featurePolicyRequest: { scope, status: settings ? 'saving' : 'loading' } });
+    const mine: FeatureSettingsSlice['featurePolicyRequest'] = { scope, status: settings ? 'saving' : 'loading' };
+    set({ featurePolicyRequest: mine });
+    /** Petición cancelada (cerrojo o sesión): suelta su indicador solo si sigue siendo el suyo. */
+    const release = () => { if (get().featurePolicyRequest === mine) set({ featurePolicyRequest: null }); };
     try {
       const confirmed = get().organizationFeaturePolicies[scope];
       if (settings && !isAdminRole(currentUser.role)) throw new Error('Solo un administrador puede cambiar esta configuración.');
       if (settings && !confirmed) throw new Error('Consulta primero la configuración del servidor.');
       const policy = await requestFeaturePolicy(serverUrl, authToken, currentUser.organizationId, settings ? { settings: pickFeatureSettings(normalizeFeatureSettings(settings), organizationManagedFeatures(confirmed)), baseVersion: confirmed.version } : undefined, options);
-      if (!stillCurrent()) return;
+      if (!stillCurrent()) return release();
       set((state) => ({ organizationFeaturePolicies: { ...state.organizationFeaturePolicies, [scope]: policy }, featurePolicyRequest: { scope, status: 'ready' } }));
     } catch (error) {
-      if (stillCurrent()) set({ featurePolicyRequest: { scope, status: 'error', error: error instanceof Error ? error.message : 'No se pudo consultar la configuración.' } });
+      if (!stillCurrent()) return release();
+      set({ featurePolicyRequest: { scope, status: 'error', error: error instanceof Error ? error.message : 'No se pudo consultar la configuración.' } });
     }
   };
   return {

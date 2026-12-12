@@ -17,10 +17,12 @@ import {
   Lock,
 } from 'lucide-react';
 import { CreateFolderModal } from './CreateFolderModal';
+import { ForeignFolderConflictTip } from './ForeignFolderConflictTip';
 import { SIDEBAR_ASIDE_CLASS, SIDEBAR_SCROLL_CLASS, SidebarAccountFooter, SidebarBrandHeader, SidebarFolderSyncNotices, SidebarResizeHandle } from './SidebarChrome';
 import { TREE, folderColor } from './sidebarTree';
 import { useResizableSidebar } from './useResizableSidebar';
 import { ProjectFolder } from '../../../types';
+import { folderMoveTargets, isForeignFolderConflict } from '../../../utils/folderConflicts';
 import { hiddenFolderIdSet, isProjectInFolderView } from '../../../utils/folderVisibility';
 import { useShellMode } from '../../../features/shell/useShellMode';
 
@@ -28,6 +30,7 @@ export const SolarCoreTreeSidebar: React.FC = () => {
   const {
     projects,
     folders,
+    folderChanges,
     activeFolderId,
     setActiveFolderId,
     activeTeamMemberFilter,
@@ -39,7 +42,7 @@ export const SolarCoreTreeSidebar: React.FC = () => {
     setIsTrashActive,
     moveToTrash,
     localUserProfile,
-  } = useSimulationStore(useShallow((s) => ({ projects: s.projects, folders: s.folders, activeFolderId: s.activeFolderId, setActiveFolderId: s.setActiveFolderId, activeTeamMemberFilter: s.activeTeamMemberFilter, setActiveTeamMemberFilter: s.setActiveTeamMemberFilter, setActiveProject: s.setActiveProject, syncSettings: s.syncSettings, moveProjectToFolder: s.moveProjectToFolder, isTrashActive: s.isTrashActive, setIsTrashActive: s.setIsTrashActive, moveToTrash: s.moveToTrash, localUserProfile: s.localUserProfile })));
+  } = useSimulationStore(useShallow((s) => ({ projects: s.projects, folders: s.folders, folderChanges: s.folderChanges, activeFolderId: s.activeFolderId, setActiveFolderId: s.setActiveFolderId, activeTeamMemberFilter: s.activeTeamMemberFilter, setActiveTeamMemberFilter: s.setActiveTeamMemberFilter, setActiveProject: s.setActiveProject, syncSettings: s.syncSettings, moveProjectToFolder: s.moveProjectToFolder, isTrashActive: s.isTrashActive, setIsTrashActive: s.setIsTrashActive, moveToTrash: s.moveToTrash, localUserProfile: s.localUserProfile })));
   // Shell móvil: el árbol va en una hoja (`MobileTreePanel`); sin marca ni pie de cuenta (ya están en el cajón).
   const mobile = useShellMode() === 'mobile';
 
@@ -71,6 +74,9 @@ export const SolarCoreTreeSidebar: React.FC = () => {
 
   // Set of folder IDs that should be hidden from general views
   const hiddenFolderIds = React.useMemo(() => hiddenFolderIdSet(folders), [folders]);
+
+  // Una carpeta borrada en el servidor (conflicto sin resolver) no recibe propuestas
+  const moveTargets = React.useMemo(() => new Set(folderMoveTargets(folders, folderChanges).map((f) => f.id)), [folders, folderChanges]);
 
   // General projects: active projects that are NOT in a hidden folder
   const generalProjects = React.useMemo(() => {
@@ -301,9 +307,11 @@ export const SolarCoreTreeSidebar: React.FC = () => {
                   return (
                     <div
                       key={folder.id}
-                      onDragOver={(e) => handleDragOver(e, folder.id)}
-                      onDragLeave={handleDragLeave}
-                      onDrop={(e) => handleDropOnFolder(e, folder.id)}
+                      {...(moveTargets.has(folder.id) ? {
+                        onDragOver: (e: React.DragEvent) => handleDragOver(e, folder.id),
+                        onDragLeave: handleDragLeave,
+                        onDrop: (e: React.DragEvent) => handleDropOnFolder(e, folder.id),
+                      } : {})}
                       className={`rounded-xl transition-all ${
                         isDragOver ? TREE.dropTarget : ''
                       }`}
@@ -358,7 +366,7 @@ export const SolarCoreTreeSidebar: React.FC = () => {
                           >
                             {folderProjects.length}
                           </span>
-                          {isAdmin && (
+                          {isForeignFolderConflict(folderChanges[folder.id], currentUser?.id) ? <ForeignFolderConflictTip name={folder.name} /> : isAdmin && (
                             <button
                               type="button"
                               onClick={(e) => {

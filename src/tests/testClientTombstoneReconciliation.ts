@@ -114,9 +114,30 @@ try {
   reset([], [record('client-slow', 'Lento', 1), record('client-late', 'Tardío', 1)]);
   store.getState().updateClientRecord('client-slow', { phone: '809-555-0001' });
   onPut = () => { onPut = null; store.getState().updateClientRecord('client-late', { phone: '809-555-0002' }); };
-  await store.getState().syncClientsWithServer();
+  const late = await store.getState().syncClientsWithServer();
+  // The conflict appeared in the final reconciliation: the result and the message count it.
+  assert.equal(late.success, false);
+  assert.match(late.message, /^1 cliente/);
+  assert.match(store.getState().clientSyncFeedback ?? '', /^1 cliente/);
   assert.equal(store.getState().clients.find((c) => c.id === 'client-late')?.phone, '809-555-0002');
   assert.equal(store.getState().clientChanges['client-late']?.serverDeleted, true);
+
+  // 2e. Same race during a download-only pass (first setup): it is announced, but does not block.
+  remote = new Map();
+  deletedIds = ['client-late'];
+  reset([], [record('client-late', 'Tardío', 1)]);
+  store.getState().updateClientRecord('client-late', { phone: '809-555-0003' });
+  assert.equal((await store.getState().syncClientsWithServer({ pullOnly: true })).success, true);
+  assert.match(store.getState().clientSyncFeedback ?? '', /^1 cliente/);
+  // 2f. A conflict the user resolves while the pass is still sending is no longer pending when it ends.
+  remote = new Map([['client-slow', record('client-slow', 'Lento', 1)], ['client-solved', { ...record('client-solved', 'Servidor', 2) }]]);
+  deletedIds = [];
+  reset([], [record('client-slow', 'Lento', 1), record('client-solved', 'Local', 1)]);
+  store.setState({ clientChanges: { 'client-solved': { revision: 'r', ownerId: user.id, baseVersion: 1, serverClient: record('client-solved', 'Servidor', 2) } } });
+  store.getState().updateClientRecord('client-slow', { phone: '809-555-0004' });
+  onPut = () => { onPut = null; store.getState().resolveClientConflict('client-solved', 'accept_server'); };
+  const solved = await store.getState().syncClientsWithServer();
+  assert.deepEqual([solved.success, store.getState().clientSyncFeedback], [true, null]);
 
   // 3. An unresolved CAS conflict followed by a teammate's deletion becomes a deletion conflict, never a silent loss.
   const base = record('client-cas', 'Cliente CAS', 1);

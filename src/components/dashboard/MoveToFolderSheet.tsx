@@ -4,6 +4,7 @@ import { Check, Folder, FolderMinus, X } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import type { ProjectSimulation } from '../../types';
 import { useSimulationStore } from '../../store/useSimulationStore';
+import { folderMoveTargets } from '../../utils/folderConflicts';
 import './mobileDashboard.css';
 
 /**
@@ -11,7 +12,7 @@ import './mobileDashboard.css';
  * Hoja inferior modal con un solo desplazamiento; Escape o ✕ la cierran.
  */
 export function MoveToFolderSheet({ project, onClose }: { project: ProjectSimulation; onClose: () => void }) {
-  const { folders, moveProjectToFolder, sidebarTheme } = useSimulationStore(useShallow((s) => ({ folders: s.folders, moveProjectToFolder: s.moveProjectToFolder, sidebarTheme: s.sidebarTheme })));
+  const { folders, folderChanges, moveProjectToFolder, sidebarTheme } = useSimulationStore(useShallow((s) => ({ folders: s.folders, folderChanges: s.folderChanges, moveProjectToFolder: s.moveProjectToFolder, sidebarTheme: s.sidebarTheme })));
   const panel = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -28,7 +29,7 @@ export function MoveToFolderSheet({ project, onClose }: { project: ProjectSimula
     onClose();
   };
   const current = project.folderId || null;
-  const options: { id: string | null; name: string; color?: string }[] = [{ id: null, name: 'Sin carpeta' }, ...folders.map((folder) => ({ id: folder.id, name: folder.name, color: folder.color }))];
+  const options: { id: string | null; name: string; color?: string }[] = [{ id: null, name: 'Sin carpeta' }, ...folderMoveTargets(folders, folderChanges).map((folder) => ({ id: folder.id, name: folder.name, color: folder.color }))];
 
   return createPortal(
     <div className={sidebarTheme === 'dark' ? 'dark' : ''}>

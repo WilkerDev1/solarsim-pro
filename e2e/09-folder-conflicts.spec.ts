@@ -1,0 +1,120 @@
+/**
+ * Conflictos de carpeta en la interfaz real (`docs/WEB_RUNTIME.md`, «Editado aquí y borrado en el servidor»):
+ * - una carpeta editada aquí y borrada en el servidor: aviso con sus dos salidas y fuera de los destinos para mover;
+ * - el conflicto de otra cuenta del mismo equipo: sin editar, eliminar ni resolver, solo un ⓘ con el motivo.
+ * Todo con el backend sintético; las capturas van a `E2E_SCREENSHOT_DIR`.
+ */
+import { expect, test, type Page } from '@playwright/test';
+import { ACCOUNTS, API_ORIGIN, ORG_ID, PROPOSAL_NAME, userJson } from './helpers/fixtures';
+import { installMockBackend } from './helpers/mockBackend';
+import { goToProposals } from './helpers/navigation';
+import { expectNoHorizontalOverflow, expectSyntheticNetworkOnly, isMobileProject, login, openApp, seedStorage, shot } from './helpers/app';
+
+const HELD = 'Licitaciones Cibao';
+const EDITED = 'Licitaciones Cibao 2026';
+const OPEN = 'Residenciales';
+
+const folder = (id: string, name: string, color: string) => ({
+  id, name, color, description: '', hideFromGeneral: false, visibility: 'public', createdAt: '2026-11-02T12:00:00.000Z',
+  createdBy: ACCOUNTS.ADMIN.name, createdById: ACCOUNTS.ADMIN.id, organizationId: ORG_ID, version: 1, baseVersion: 1,
+});
+
+/** Carpetas en el servidor sintético; `remove()` borra la primera como si lo hiciera otro equipo. */
+async function folderServer(page: Page) {
+  let deleted = false;
+  const writes: string[] = [];
+  const reply = (status: number, body: unknown) => ({ status, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify(body) });
+  await page.route(`${API_ORIGIN}/api/folders**`, async (route) => {
+    const method = route.request().method();
+    if (method === 'OPTIONS') return route.fallback();
+    if (method === 'GET') {
+      const folders = [folder('carpeta-e2e-a', HELD, '#059669'), folder('carpeta-e2e-b', OPEN, '#2563eb')];
+      return route.fulfill(reply(200, { success: true, folders: deleted ? folders.slice(1) : folders, deletedIds: deleted ? ['carpeta-e2e-a'] : [] }));
+    }
+    writes.push(`${method} ${new URL(route.request().url()).pathname}`);
+    return route.fulfill(reply(503, { error: 'Servicio no disponible.' }));
+  });
+  return { writes, remove: () => { deleted = true; } };
+}
+
+/** Edita la carpeta sin que el servidor la reciba; después el servidor la borra y la sincronización lo descubre. */
+async function editThenDeletedOnServer(page: Page, server: { remove(): void }) {
+  const grid = page.getByRole('region', { name: 'Carpetas de propuestas' });
+  await grid.getByRole('button', { name: `Editar carpeta ${HELD}` }).click();
+  await page.getByPlaceholder(/^Ej: Commercial Proposals/).fill(EDITED);
+  await page.getByRole('button', { name: 'Guardar Cambios' }).click();
+  await expect(grid.getByRole('button', { name: `Editar carpeta ${EDITED}` })).toBeVisible();
+  server.remove();
+}
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`carpeta borrada en el servidor y conflicto de otra cuenta (PC, ${theme})`, async ({ page }, testInfo) => {
+    test.skip(isMobileProject(testInfo), 'El dock lateral es de escritorio; el móvil tiene su propia prueba.');
+    const backend = await installMockBackend(page);
+    const server = await folderServer(page);
+    // La segunda cuenta del equipo también es ADMIN: sin el conflicto ajeno sí vería editar y eliminar.
+    const other = { ...userJson(ACCOUNTS.EDITOR), name: 'Otra Admin Sintética', role: 'ADMIN' };
+    await page.route(`${API_ORIGIN}/api/auth/*`, async (route) => {
+      const request = route.request();
+      const mine = request.headers().authorization === `Bearer ${ACCOUNTS.EDITOR.token}` || (request.postData() ?? '').includes(ACCOUNTS.EDITOR.email);
+      if (request.method() === 'OPTIONS' || !mine) return route.fallback();
+      return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify({ success: true, token: ACCOUNTS.EDITOR.token, user: other }) });
+    });
+    await seedStorage(page, { theme });
+    await openApp(page, ACCOUNTS.ADMIN);
+    await editThenDeletedOnServer(page, server);
+    await page.getByRole('button', { name: 'Sincronizar carpetas' }).click();
+
+    const notice = page.getByRole('alert').filter({ hasText: `La carpeta «${EDITED}» se eliminó en el servidor` });
+    await expect(notice).toBeVisible();
+    await expect(notice.getByRole('button', { name: 'Descartar mi copia' })).toBeVisible();
+    await expect(notice.getByRole('button', { name: 'Conservar como carpeta nueva' })).toBeVisible();
+    await shot(page, `w2-acceso-carpeta-borrada-pc-1440-${theme}.png`);
+
+    // Otra cuenta en el mismo equipo: ni aviso con acciones ni controles de esa carpeta.
+    await page.getByTitle('Cuenta de organización conectada').click();
+    await page.getByRole('button', { name: 'Cerrar Sesión' }).click();
+    await login(page, ACCOUNTS.EDITOR);
+    await page.getByRole('button', { name: /^Volver a SolarSim/ }).click();
+    const grid = page.getByRole('region', { name: 'Carpetas de propuestas' });
+    await expect(grid.getByRole('button', { name: `Editar carpeta ${OPEN}` })).toBeVisible();
+    await expect(grid.getByRole('button', { name: `Editar carpeta ${EDITED}` })).toHaveCount(0);
+    await expect(grid.getByRole('button', { name: `Eliminar carpeta ${EDITED}` })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Descartar mi copia' })).toHaveCount(0);
+    const tips = page.getByRole('button', { name: `Conflicto de otra cuenta en «${EDITED}»` });
+    await expect(tips).toHaveCount(2); // dock y lista de carpetas
+    await tips.last().scrollIntoViewIfNeeded();
+    await shot(page, `w2-acceso-carpeta-otra-cuenta-pc-1440-${theme}.png`);
+    await tips.last().hover();
+    await expect(page.getByText('Otra cuenta tiene cambios sin resolver en esta carpeta.').last()).toBeVisible();
+    await page.waitForTimeout(300);
+    await shot(page, `w2-acceso-carpeta-otra-cuenta-aviso-pc-1440-${theme}.png`);
+
+    expect(server.writes.every((write) => write === 'PUT /api/folders/carpeta-e2e-a'), server.writes.join(', ')).toBe(true);
+    expectSyntheticNetworkOnly(backend);
+  });
+}
+
+test('móvil: la hoja «Mover a carpeta» no ofrece la carpeta borrada en el servidor', async ({ page }, testInfo) => {
+  test.skip(!isMobileProject(testInfo), 'La hoja inferior es del shell móvil.');
+  const backend = await installMockBackend(page);
+  const server = await folderServer(page);
+  await seedStorage(page);
+  await openApp(page, ACCOUNTS.ADMIN);
+  await goToProposals(page);
+  await editThenDeletedOnServer(page, server);
+  // El aviso y «Sincronizar carpetas» están en el panel «Carpetas y filtros».
+  await page.getByRole('button', { name: 'Carpetas y filtros', exact: true }).click();
+  await page.getByRole('button', { name: 'Sincronizar carpetas' }).click();
+  await expect(page.getByRole('button', { name: 'Conservar como carpeta nueva' })).toBeVisible();
+  await page.getByRole('button', { name: 'Cerrar carpetas y filtros' }).click();
+
+  await page.getByRole('button', { name: `Acciones de ${PROPOSAL_NAME}` }).first().click();
+  await page.getByRole('menuitem', { name: 'Mover a carpeta…' }).click();
+  const sheet = page.getByRole('dialog', { name: 'Mover a carpeta' });
+  await expect(sheet.getByRole('button', { name: OPEN })).toBeVisible();
+  await expect(sheet.getByRole('button', { name: EDITED })).toHaveCount(0);
+  await expectNoHorizontalOverflow(page);
+  await shot(page, 'w2-acceso-mover-sin-carpeta-borrada-movil-390-light.png');
+  expectSyntheticNetworkOnly(backend);
+});

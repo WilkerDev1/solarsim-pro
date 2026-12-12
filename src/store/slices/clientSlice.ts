@@ -195,6 +195,9 @@ export const createClientSlice: SimulationSlice<ClientSlice> = (set, get) => {
           if (!current()) return SESSION_CHANGED;
           const remote = new Map(listed.clients.map((c) => [c.id, c]));
           const deleted = new Set(listed.deletedIds);
+          // Sent and refused without a conflict record. Conflicts are counted at the end, from the definitive ones: one may
+          // appear in the final reconciliation, or be resolved by the user while this pass was sending.
+          const refused = new Set<string>();
           let failures = 0;
           const conflict = (id: string, serverClient: ClientRecord, baseVersion?: number) =>
             set((s) => ({
@@ -220,8 +223,8 @@ export const createClientSlice: SimulationSlice<ClientSlice> = (set, get) => {
               release();
               continue;
             }
-            failures++;
-            if (result.status === 409 && result.client) {
+            if (!(result.status === 409 && result.client)) refused.add(command.id);
+            else {
               // A stale deletion is never applied blindly: the server record returns for review.
               const serverClient = result.client;
               set((s) => ({
@@ -251,13 +254,9 @@ export const createClientSlice: SimulationSlice<ClientSlice> = (set, get) => {
               set((s) => ({
                 clientChanges: { ...s.clientChanges, [id]: { ...s.clientChanges[id], serverClient: undefined, serverDeleted: true } },
               }));
-              failures++;
               continue;
             }
-            if (change.serverClient || change.serverDeleted) {
-              failures++;
-              continue;
-            }
+            if (change.serverClient || change.serverDeleted) continue;
             const serverClient = remote.get(id);
             if (serverClient && contentEqual(clientContent(serverClient), clientContent(local))) {
               // Recover a lost PUT receipt only from identical authoritative content.
@@ -278,7 +277,6 @@ export const createClientSlice: SimulationSlice<ClientSlice> = (set, get) => {
               continue;
             }
             if (serverClient && change.baseVersion === 0) {
-              failures++;
               conflict(id, serverClient);
               continue;
             }
@@ -286,8 +284,8 @@ export const createClientSlice: SimulationSlice<ClientSlice> = (set, get) => {
             const saved = await ClientSyncService.put(transport, local, change.baseVersion);
             if (!current()) return SESSION_CHANGED;
             if (!saved.ok) {
-              failures++;
               if (saved.status === 409 && saved.client) conflict(id, saved.client);
+              else refused.add(id);
               continue;
             }
             remote.set(id, saved.client);
@@ -316,6 +314,8 @@ export const createClientSlice: SimulationSlice<ClientSlice> = (set, get) => {
                 .map(([id, c]) => [id, !deleted.has(id) || c.serverDeleted ? c : { ...c, serverClient: undefined, serverDeleted: true }]),
             ));
             const pending = s.clients.filter((c) => changes[c.id]);
+            const inConflict = pending.filter(({ id }) => (changes[id].serverClient || changes[id].serverDeleted) && (!changes[id].ownerId || changes[id].ownerId === user.id));
+            failures = new Set([...refused, ...inConflict.map((c) => c.id)]).size;
             const hidden = new Set(s.clientDeletionQueue.map((c) => c.id));
             const clients = reuseArray(s.clients, [
               ...pending,
@@ -328,7 +328,7 @@ export const createClientSlice: SimulationSlice<ClientSlice> = (set, get) => {
               clientChanges: changes,
               activeClientId: clients.some((c) => c.id === s.activeClientId) ? s.activeClientId : null,
               clientSyncFeedback:
-                failures || Object.values(changes).some((c) => (c.serverClient || c.serverDeleted) && (!c.ownerId || c.ownerId === user.id))
+                failures
                   ? `${failures} cliente(s) pendientes: hay cambios o permisos distintos. Sincroniza y revisa.`
                   : null,
             };

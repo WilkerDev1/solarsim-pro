@@ -354,32 +354,45 @@ assert.equal(api().quotationLibrarySyncFeedback, null);
 // sale hacia el servidor con la sesión nueva.
 {
   const elsewhere = { ...session, currentUser: { ...user, organizationId: 'otra-org' } };
-  /** Pausa el hash número `nth` de la imagen y cambia de organización mientras espera. */
-  const switchDuringHash = async (nth: number, run: () => Promise<{ success: boolean }>) => {
+  /**
+   * Pausa el hash número `nth` de la imagen y cambia de organización mientras espera. El espacio nuevo tiene un registro
+   * con el MISMO id y otra revisión: en uno vacío, una escritura indebida por id no se vería.
+   */
+  const switchDuringHash = async (nth: number, id: string, run: () => Promise<{ success: boolean }>) => {
+    const seeded = {
+      ...emptyQuotationLibrary(),
+      signatures: {
+        items: [{ ...signatures()[0], ...image, id, name: 'De la otra organización', organizationId: 'otra-org', role: '', isDefault: false, version: 7, baseVersion: 7, createdById: user.id, createdBy: user.name, createdAt: '2026-01-01', updatedAt: '2026-01-01' }],
+        changes: { [id]: { revision: 'de-la-otra', ownerId: user.id, baseVersion: 7 } }, deletions: [], cursor: null,
+      },
+    };
+    const untouched = structuredClone(seeded);
     const subtle = crypto.subtle, digest = subtle.digest.bind(subtle);
     let seen = 0;
     Object.defineProperty(subtle, 'digest', { configurable: true, value: async (algorithm: AlgorithmIdentifier, data: BufferSource) => {
-      if (new TextDecoder().decode(data) === PNG && ++seen === nth) api().setSyncSettings(elsewhere as any);
+      if (new TextDecoder().decode(data) === PNG && ++seen === nth) { api().setSyncSettings(elsewhere as any); store.setState({ quotationLibrary: seeded }); }
       return digest(algorithm, data);
     } });
     try { assert.equal((await run()).success, false); } finally { delete (subtle as { digest?: unknown }).digest; }
     assert.equal(seen >= nth, true, 'el cambio de sesión ocurrió durante el hash');
-    assert.deepEqual(lib(), emptyQuotationLibrary(), 'el espacio nuevo queda intacto');
+    assert.deepEqual(lib(), untouched, 'el registro del espacio nuevo queda intacto');
     assert.equal(api().quotationLibrarySyncFeedback, null);
   };
   const image = { kind: 'signature' as const, name: 'Firma', image: PNG };
 
   // a) Antes de subir la imagen: nada de esta organización viaja con la sesión de la otra.
   begin(session);
-  assert.ok(api().createQuotationSignature(image).ok);
+  const beforeUpload = api().createQuotationSignature(image);
+  assert.ok(beforeUpload.ok);
   calls.length = 0;
-  await switchDuringHash(1, sync);
+  await switchDuringHash(1, beforeUpload.ok ? beforeUpload.record.id : '', sync);
   assert.deepEqual(calls.filter((c) => !c.startsWith('GET ')), [], 'ni la imagen ni la firma salen');
 
   // b) Con el recibo del PUT ya recibido.
   begin(session);
-  assert.ok(api().createQuotationSignature(image).ok);
-  await switchDuringHash(2, sync);
+  const withReceipt = api().createQuotationSignature(image);
+  assert.ok(withReceipt.ok);
+  await switchDuringHash(2, withReceipt.ok ? withReceipt.record.id : '', sync);
 
   // c) Al devolver a la lista la copia de un borrado obsoleto (409).
   begin(session);
@@ -390,7 +403,47 @@ assert.equal(api().quotationLibrarySyncFeedback, null);
   tables.signatures.set(staleId, { record: { ...tables.signatures.get(staleId)!.record, name: 'Otra', version: 2, baseVersion: 2 }, changedAt: tick() });
   assert.ok(api().deleteQuotationSignature(staleId).ok);
   store.setState((s) => ({ quotationLibrary: { ...s.quotationLibrary, signatures: { ...s.quotationLibrary.signatures, items: [{ ...(stale.ok ? stale.record : null)!, version: 1 }] } } }));
-  await switchDuringHash(1, sync);
+  await switchDuringHash(1, staleId, sync);
+
+  // d) Sesión nueva de la MISMA cuenta durante el hash: la pasada anterior no sube la imagen ni publica la firma con ella.
+  begin(session);
+  assert.ok(api().createQuotationSignature(image).ok);
+  calls.length = 0;
+  const subtle = crypto.subtle, digest = subtle.digest.bind(subtle);
+  let hashed = 0;
+  Object.defineProperty(subtle, 'digest', { configurable: true, value: async (algorithm: AlgorithmIdentifier, data: BufferSource) => {
+    if (new TextDecoder().decode(data) === PNG && ++hashed === 1) { api().setSyncSettings({ authToken: null } as any); api().setSyncSettings(session as any); }
+    return digest(algorithm, data);
+  } });
+  try { assert.equal((await sync()).success, false); } finally { delete (subtle as { digest?: unknown }).digest; }
+  assert.equal(hashed, 1);
+  assert.deepEqual(calls.filter((c) => !c.startsWith('GET ')), [], 'nada sale con el token de la sesión nueva');
+  assert.equal(Object.keys(lib().signatures.changes).length, 1, 'el cambio sigue pendiente');
+}
+
+// 13. Conflicto CAS y después borrado en el servidor: manda el borrado. La copia remota anterior no puede volver a la
+// lista como registro limpio, y el contenido local se puede descartar o conservar con otro id.
+for (const kind of ['signatures', 'templates'] as const) for (const resolution of ['accept_server', 'keep_local'] as const) {
+  begin(session);
+  const created = kind === 'signatures' ? api().createQuotationSignature({ kind: 'signature', name: 'Original', image: PNG }) : api().createQuotationTemplate(template('Original'));
+  assert.ok(created.ok);
+  const id = created.ok ? created.record.id : '';
+  const edit = (name: string) => (kind === 'signatures' ? api().updateQuotationSignature(id, { name }) : api().updateQuotationTemplate(id, { name }));
+  const items = () => lib()[kind].items as { id: string; name: string; version: number }[];
+  assert.equal((await sync()).success, true);
+  const table = tables[kind];
+  table.set(id, { record: { ...table.get(id)!.record, name: 'Del servidor', version: 2, baseVersion: 2 }, changedAt: tick() });
+  assert.ok(edit('Local').ok);
+  await sync();
+  assert.equal(lib()[kind].changes[id].server?.version, 2, `${kind}: conflicto CAS`);
+  table.set(id, { record: { ...table.get(id)!.record, version: 3 }, changedAt: tick(), deleted: true });
+  assert.equal((await sync()).success, false, 'sigue pendiente de resolver');
+  assert.equal(lib()[kind].changes[id].server, null, `${kind}: el borrado tiene prioridad sobre la copia anterior`);
+  assert.equal(items().find((item) => item.id === id)?.name, 'Local', 'el contenido local se conserva para decidir');
+  api().resolveQuotationLibraryConflict(kind, id, resolution);
+  assert.ok(!items().some((item) => item.id === id), `${kind}: el id borrado no reaparece`);
+  assert.equal((await sync()).success, true);
+  assert.deepEqual(items().map((item) => [item.name, item.version]), resolution === 'keep_local' ? [['Local', 1]] : []);
 }
 
 console.log('Quotation library sync tests passed.');

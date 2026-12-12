@@ -8,6 +8,7 @@ import { workspaceScope } from "../sync/organizationWorkspace";
 import { contentEqual } from "../sync/projectDifferences";
 import { reuseArray, reuseIfEqual, reuseRecord } from "../sync/structuralSharing";
 import { dropQuotationLinks } from "../sync/quotationContent";
+import { FOREIGN_FOLDER_CONFLICT_TEXT, folderMoveTargets, isForeignFolderConflict } from "../../utils/folderConflicts";
 
 // Compare the editable definition, excluding server attribution and receipt metadata.
 const folderContent = (folder: ProjectFolder) => ({
@@ -65,6 +66,12 @@ export const createFolderSlice: SimulationSlice<FolderSlice> = (set, get) => {
       baseVersion,
     },
   });
+  /** Editing or deleting would replace the owner of another account's unresolved edits, or drop them: refused and said. */
+  const heldByAnother = (id: string) => {
+    if (!isForeignFolderConflict(get().folderChanges[id], get().syncSettings.currentUser?.id)) return false;
+    set({ folderSyncFeedback: FOREIGN_FOLDER_CONFLICT_TEXT });
+    return true;
+  };
   const sync = () => {
     if (get().syncSettings.authToken && get().syncSettings.autoSyncEnabled)
       void get().syncFoldersWithServer();
@@ -118,7 +125,8 @@ export const createFolderSlice: SimulationSlice<FolderSlice> = (set, get) => {
         !existing ||
         (existing.visibility === "private" &&
           existing.createdById &&
-          existing.createdById !== state.syncSettings.currentUser?.id)
+          existing.createdById !== state.syncSettings.currentUser?.id) ||
+        heldByAnother(id)
       )
         return;
       if (
@@ -171,7 +179,8 @@ export const createFolderSlice: SimulationSlice<FolderSlice> = (set, get) => {
         !folder ||
         (folder.visibility === "private" &&
           folder.createdById &&
-          folder.createdById !== state.syncSettings.currentUser?.id)
+          folder.createdById !== state.syncSettings.currentUser?.id) ||
+        heldByAnother(id)
       )
         return;
       const changes = { ...state.folderChanges };
@@ -225,7 +234,8 @@ export const createFolderSlice: SimulationSlice<FolderSlice> = (set, get) => {
             state.syncSettings.serverUrl,
             user.organizationId,
           )) ||
-        (targetFolderId && !state.folders.some((f) => f.id === targetFolderId))
+        (targetFolderId &&
+          !folderMoveTargets(state.folders, state.folderChanges).some((f) => f.id === targetFolderId))
       )
         return;
       set({
@@ -285,6 +295,21 @@ export const createFolderSlice: SimulationSlice<FolderSlice> = (set, get) => {
           ],
           folderChanges: changes,
           folderSyncFeedback: null,
+          // Links left to the dead id (data saved by an earlier version): dropped as the download does, without touching
+          // status or CAS base. Among the quotations, only drafts waiting to be sent: the API already unlinked the rest and
+          // the pull brings it.
+          projects: state.projects.some((p) => p.folderId === id)
+            ? state.projects.map((p) =>
+                p.folderId === id ? { ...p, folderId: undefined } : p,
+              )
+            : state.projects,
+          quotations: state.quotations.some((q) => q.folderId === id)
+            ? state.quotations.map((q) =>
+                q.folderId === id && q.status === "draft" && state.quotationChanges[q.id]
+                  ? { ...q, folderId: undefined }
+                  : q,
+              )
+            : state.quotations,
           activeFolderId:
             state.activeFolderId === id
               ? (copy?.id ?? null)
@@ -538,7 +563,7 @@ export const createFolderSlice: SimulationSlice<FolderSlice> = (set, get) => {
                 ? s.activeFolderId
                 : null,
               folderSyncFeedback:
-                failures || Object.values(changes).some((c) => c.serverFolder)
+                failures || own.some((c) => c.serverFolder)
                   ? `${failures} carpeta(s) pendientes: hay cambios o permisos distintos. Sincroniza y revisa.`
                   : null,
             };

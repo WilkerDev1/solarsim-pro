@@ -373,6 +373,103 @@ for (const [name, path, count, run] of [
     assert.equal(count(), 0);
   });
 
+await check('la cuenta pasa a otra organización durante la sincronización general: la siguiente no queda bloqueada', async () => {
+  await signIn('ana');
+  await store.getState().runAccessBootstrap();
+  const real = globalThis.fetch;
+  let hold: 'move' | 'wait' | null = 'move';
+  const releases: (() => void)[] = [];
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const response = await real(input, init);
+    if (new URL(String(input)).pathname === '/api/folders' && hold) {
+      const mode = hold;
+      hold = null;
+      if (mode === 'move') await store.getState().validateSession();
+      await new Promise<void>((resolve) => { releases.push(resolve); });
+    }
+    return response;
+  }) as typeof fetch;
+  const held = async (count: number) => { for (let i = 0; i < 500 && releases.length < count; i++) await new Promise((resolve) => setTimeout(resolve, 2)); assert.equal(releases.length, count); };
+  try {
+    accounts.ana.organizationId = 'org-dos';
+    const generation = store.getState().sessionGeneration;
+    const old = store.getState().syncProjectsWithServer();
+    await held(1);
+    assert.equal(store.getState().workspaceScope, scopeOf(PINNED, 'org-dos'));
+    assert.ok(store.getState().sessionGeneration > generation, 'otro espacio es otra generación');
+    assert.equal(store.getState().isSyncing, false, 'el indicador de la anterior se suelta en el acto');
+    assert.deepEqual(await store.getState().runAccessBootstrap(), { status: 'done' });
+    // La nueva está a medias cuando la antigua por fin termina: no puede pisarla.
+    hold = 'wait';
+    const next = store.getState().syncProjectsWithServer();
+    await held(2);
+    releases[0]();
+    assert.equal((await old).success, false);
+    assert.deepEqual([store.getState().isSyncing, store.getState().syncFeedbackMessage], [true, 'Sincronizando…'], 'la antigua no toca el estado de la nueva');
+    releases[1]();
+    const result = await next;
+    assert.deepEqual([result.success, store.getState().isSyncing], [true, false], result.message);
+    assertEverything('org-dos');
+  } finally { globalThis.fetch = real; accounts.ana.organizationId = 'org-uno'; }
+});
+
+await check('`/me` con la misma cuenta y organización no interrumpe la sincronización en curso', async () => {
+  await signIn('ana');
+  await store.getState().runAccessBootstrap();
+  const generation = store.getState().sessionGeneration;
+  const real = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (new URL(String(input)).pathname === '/api/folders') await store.getState().validateSession();
+    return real(input, init);
+  }) as typeof fetch;
+  try { assert.equal((await store.getState().syncProjectsWithServer()).success, true); } finally { globalThis.fetch = real; }
+  assert.equal(store.getState().sessionGeneration, generation);
+});
+
+await check('perder el cerrojo suelta el indicador de la petición cancelada, sin pisar una más reciente', async () => {
+  await signIn('ana');
+  const policy = () => store.getState().featurePolicyRequest?.status;
+  const tariffs = () => store.getState().tariffSyncStatus;
+  const stuck: string[] = [];
+  for (const [path, fail] of [['ok', false], ['fallo de red', true]] as const) {
+    for (const route of ['/api/organization/features', '/api/tariffs']) if (fail) failures.set(route, () => { throw new TypeError('Failed to fetch'); }); else failures.delete(route);
+    await store.getState().loadOrganizationFeaturePolicy({ stillWriter: () => false });
+    await store.getState().fetchTariffsFromServer({ stillWriter: () => false });
+    if (policy() === 'loading') stuck.push(`funciones (${path})`);
+    if (tariffs() !== 'idle') stuck.push(`tarifas (${path}): ${tariffs()}`);
+    store.setState({ featurePolicyRequest: null, tariffSyncStatus: 'idle', tariffSyncError: null });
+  }
+  failures.clear();
+  assert.deepEqual(stuck, []);
+  // Una petición nueva sale mientras la cancelada sigue esperando: su indicador es suyo.
+  const real = globalThis.fetch;
+  const waiting: (() => void)[] = [];
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => { const response = await real(input, init); await new Promise<void>((resolve) => { waiting.push(resolve); }); return response; }) as typeof fetch;
+  const until = async (count: number) => { for (let i = 0; i < 500 && waiting.length < count; i++) await new Promise((resolve) => setTimeout(resolve, 2)); assert.equal(waiting.length, count); };
+  try {
+    let owner = true;
+    const lost = store.getState().fetchTariffsFromServer({ stillWriter: () => owner });
+    await until(1);
+    const newer = store.getState().fetchTariffsFromServer();
+    await until(2);
+    owner = false;
+    waiting[0]();
+    await lost;
+    assert.equal(tariffs(), 'syncing', 'la más reciente sigue en curso');
+    waiting[1]();
+    await newer;
+    assert.equal(tariffs(), 'synced');
+    owner = true;
+    const lostPolicy = store.getState().loadOrganizationFeaturePolicy({ stillWriter: () => owner });
+    await until(3);
+    store.setState({ featurePolicyRequest: { scope: scopeOf(PINNED), status: 'saving' } }); // un guardado posterior
+    owner = false;
+    waiting[2]();
+    await lostPolicy;
+    assert.equal(policy(), 'saving');
+  } finally { globalThis.fetch = real; }
+});
+
 await check('sin el cerrojo, los pasos de un solo documento tampoco escriben', async () => {
   await signIn('ana');
   const lost = { stillWriter: () => false };
@@ -463,6 +560,82 @@ await check('una carpeta borrada sin cambios locales desaparece y suelta sus pro
   assert.equal((await store.getState().syncFoldersWithServer()).success, true);
   assert.deepEqual([store.getState().folders, store.getState().folderChanges], [[], {}]);
   assert.ok(store.getState().projects.every((p) => !p.folderId), 'un enlace a un id borrado lo rechazaría la API');
+});
+
+// ── Conflicto de otra cuenta, destinos de movimiento y enlaces residuales ────────────────────────────────────────────
+for (const [name, conflict] of [['borrada en el servidor', { serverDeleted: true }], ['cambiada en el servidor', { serverFolder: { ...serverData('org-uno').folders[0], version: 2 } }]] as const)
+  await check(`carpeta con un conflicto de otra cuenta (${name}): ni editarla ni eliminarla lo destruye`, async () => {
+    await signIn('ana');
+    const eva = deletedFolder('u-eva');
+    const changes = { 'org-uno-visible': { ...eva.folderChanges['org-uno-visible'], ...conflict } };
+    store.setState({ ...eva, folderChanges: changes } as never);
+    store.getState().updateFolder('org-uno-visible', { name: 'De Ana' });
+    assert.deepEqual([store.getState().folderChanges, store.getState().folders[0].name], [changes, 'Nombre nuevo'], 'editar no cambia de dueño el conflicto');
+    assert.match(store.getState().folderSyncFeedback ?? '', /otra cuenta/i, 'se dice por qué no se aplicó');
+    store.getState().resolveFolderConflict('org-uno-visible', 'accept_server');
+    store.getState().deleteFolder('org-uno-visible');
+    assert.deepEqual([store.getState().folderChanges, store.getState().folders.length, store.getState().folderDeletionQueue], [changes, 1, []]);
+    assert.ok(store.getState().projects.every((p) => p.folderId === 'org-uno-visible'), 'las propuestas no se tocan');
+    // Su dueño sí puede.
+    store.getState().setSyncSettings({ currentUser: accounts.eva, authToken: 'token-u-eva' });
+    store.getState().deleteFolder('org-uno-visible');
+    assert.equal(store.getState().folders.length, 0);
+  });
+
+await check('a otra cuenta no se le anuncia como pendiente un conflicto de carpeta que no puede resolver', async () => {
+  await signIn('ana');
+  const [folder] = serverData('org-uno').folders;
+  store.setState({ ...deletedFolder('u-eva'), folderChanges: { 'org-uno-visible': { revision: 'r', ownerId: 'u-eva', baseVersion: 1, serverFolder: { ...folder, version: 2 } } } } as never);
+  assert.equal((await store.getState().syncFoldersWithServer()).success, true);
+  assert.equal(store.getState().folderSyncFeedback, null);
+  assert.ok(store.getState().folderChanges['org-uno-visible']?.serverFolder, 'se guarda para su dueño');
+});
+
+await check('una carpeta borrada en el servidor no admite propuestas ni cotizaciones, y al resolver no quedan enlaces a su id', async () => {
+  for (const resolution of ['keep_local', 'accept_server'] as const) {
+    reset();
+    await signIn('ana');
+    const { projects, ...rest } = deletedFolder();
+    const [quotation] = serverData('org-uno').quotations;
+    store.setState({ ...rest, projects: projects.map((p) => ({ ...p, folderId: undefined })), quotations: [{ ...quotation, baseVersion: 1 }], quotationChanges: {} } as never);
+    failures.set('/api/folders', folderGone);
+    await store.getState().syncFoldersWithServer();
+    store.getState().moveProjectToFolder('org-uno-p1', 'org-uno-visible');
+    const moved = store.getState().projects.find((p) => p.id === 'org-uno-p1')!;
+    assert.deepEqual([moved.folderId, moved.syncStatus], [undefined, 'synced'], 'la propuesta no entra en la carpeta borrada');
+    assert.equal(store.getState().moveQuotationToFolder('org-uno-cot', 'org-uno-visible').ok, false, 'ni una cotización');
+    assert.equal(store.getState().createQuotationRecord({ folderId: 'org-uno-visible' }).ok, false, 'ni una nueva');
+    // Enlaces residuales (guardados por una versión anterior): se sueltan al resolver, sin tocar estado ni versión base.
+    const other = { ...quotation, id: 'cot-emitida', status: 'issued', folderId: 'org-uno-visible', baseVersion: 1 };
+    store.setState((s) => ({
+      projects: s.projects.map((p) => ({ ...p, folderId: 'org-uno-visible' })),
+      quotations: [{ ...s.quotations[0], folderId: 'org-uno-visible' }, other], quotationChanges: { 'org-uno-cot': { revision: 'q', ownerId: 'u-ana', baseVersion: 1 } },
+    }) as never);
+    const before = store.getState().projects.map((p) => [p.id, p.syncStatus, p.baseVersion]);
+    store.getState().resolveFolderConflict('org-uno-visible', resolution);
+    const s = store.getState();
+    assert.ok(s.projects.every((p) => !p.folderId), `${resolution}: ninguna propuesta conserva el id borrado`);
+    assert.deepEqual(s.projects.map((p) => [p.id, p.syncStatus, p.baseVersion]), before);
+    assert.deepEqual([s.quotations.find((q) => q.id === 'org-uno-cot')?.folderId, s.quotationChanges['org-uno-cot']], [undefined, { revision: 'q', ownerId: 'u-ana', baseVersion: 1 }], 'el borrador pendiente pierde el enlace');
+    assert.equal(s.quotations.find((q) => q.id === 'cot-emitida')?.folderId, 'org-uno-visible', 'una emitida no se edita: la API la desenlaza y llega con su descarga');
+    assert.deepEqual(Object.keys(s.quotationChanges), ['org-uno-cot'], 'no aparecen cambios nuevos por enviar');
+  }
+});
+
+await check('carpeta: un conflicto de edición seguido de su borrado pasa a conflicto de borrado y al aceptar no reaparece', async () => {
+  await signIn('ana');
+  store.setState(deletedFolder() as never);
+  const [folder] = serverData('org-uno').folders;
+  const real = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => (init?.method === 'PUT' ? json({ folder: { ...folder, version: 2 } }, 409) : real(input, init))) as typeof fetch;
+  try { await store.getState().syncFoldersWithServer(); } finally { globalThis.fetch = real; }
+  assert.ok(store.getState().folderChanges['org-uno-visible'].serverFolder, 'conflicto CAS');
+  failures.set('/api/folders', folderGone);
+  await store.getState().syncFoldersWithServer();
+  const change = store.getState().folderChanges['org-uno-visible'];
+  assert.deepEqual([change.serverDeleted, change.serverFolder, store.getState().folders[0].name], [true, undefined, 'Nombre nuevo']);
+  store.getState().resolveFolderConflict('org-uno-visible', 'accept_server');
+  assert.deepEqual([store.getState().folders, store.getState().folderChanges], [[], {}]);
 });
 
 await check('clientes, cotizaciones, plantillas, firmas y propuestas editados aquí y borrados en el servidor: conflicto recuperable', async () => {

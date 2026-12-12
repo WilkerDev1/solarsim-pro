@@ -199,6 +199,8 @@ export async function runManualAnnexSync(deps: ManualAnnexSyncDeps): Promise<Man
 
 /** Estado mínimo de la app que necesita la cola (evita importar el store: sin ciclos). */
 export interface ManualAnnexSyncHost {
+  /** Cambia con cada sesión (entrar, salir, otra organización), también con la misma cuenta; renovar el token no la cambia. */
+  sessionGeneration: number;
   syncSettings: { serverUrl: string; authToken: string | null; currentUser: UserProfile | null };
   projects: ProjectSimulation[];
 }
@@ -217,12 +219,12 @@ export function requestManualAnnexSync(getState: () => ManualAnnexSyncHost): Pro
   running = (async () => {
     do {
       rerun = false;
-      const { serverUrl, authToken, currentUser } = getState().syncSettings;
+      const { sessionGeneration: generation, syncSettings: { serverUrl, authToken, currentUser } } = getState();
       if (!authToken || !currentUser) return;
       const organizationId = currentUser.organizationId;
       const isCurrent = () => {
-        const now = getState().syncSettings;
-        return now.serverUrl === serverUrl && !!now.authToken && now.currentUser?.id === currentUser.id && now.currentUser?.organizationId === organizationId;
+        const { sessionGeneration, syncSettings: now } = getState();
+        return sessionGeneration === generation && now.serverUrl === serverUrl && !!now.authToken && now.currentUser?.id === currentUser.id && now.currentUser?.organizationId === organizationId;
       };
       // Se lee justo antes de cada petición (tras el hash): con otra sesión no sale nada con su token.
       const token = () => {

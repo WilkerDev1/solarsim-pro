@@ -627,10 +627,15 @@ export const createSyncAuthSlice: SimulationSlice<SyncAuthSlice> = (set, get) =>
     if (options.stillWriter?.() === false) return { valid: false, error: LOCK_LOST_TEXT };
     if (result.success && result.user) {
       const freshUser = result.user;
+      // La cuenta pasó a otro espacio sin cerrar la sesión: es otra generación. Lo que estaba en vuelo queda invalidado y
+      // suelta el indicador aquí mismo, porque una sincronización descartada ya no lo toca.
+      const moved = scopeOfSession({ ...get().syncSettings, currentUser: freshUser }) !== scopeOfSession(get().syncSettings);
+      if (moved && autoSyncDebounceTimer) { clearTimeout(autoSyncDebounceTimer); autoSyncDebounceTimer = null; }
+      const released = moved ? { sessionGeneration: authenticationAttempt === sessionEpoch ? sessionEpoch : bumpSessionEpoch(), isSyncing: false, syncFeedbackMessage: null } : {};
       set((state) => {
         const syncSettings = { ...state.syncSettings, currentUser: freshUser };
         // La cuenta pasó a otra organización: su marcador no vale para el espacio nuevo.
-        return { ...changeWorkspace(state, syncSettings), syncSettings, accessBootstrap: bootstrapForSignIn(state.accessBootstrap, scopeOfSession(syncSettings)) };
+        return { ...changeWorkspace(state, syncSettings), ...released, syncSettings, accessBootstrap: bootstrapForSignIn(state.accessBootstrap, scopeOfSession(syncSettings)) };
       });
       return { valid: true, user: freshUser };
     }
