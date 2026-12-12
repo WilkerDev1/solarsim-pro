@@ -33,6 +33,7 @@ const render = () => { syncServerSnapshot(); return `${renderToStaticMarkup(Reac
 
 try {
   // Modo local (sin cuenta): pie con la empresa activa y la píldora «Sin Cuenta»; carpetas sin edición de administrador.
+  // La empresa activa sin configurar es Electsun, no «Mi empresa» (marca de fábrica; decisión del usuario, 2026-12-11).
   useSimulationStore.setState({
     projects: projects as never, folders, folderChanges: {}, folderSyncFeedback: null, activeFolderId: null, activeTeamMemberFilter: null, isTrashActive: false,
     syncSettings: { ...initial.syncSettings, currentUser: null, authToken: null },

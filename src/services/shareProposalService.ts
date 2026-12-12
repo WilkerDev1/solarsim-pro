@@ -11,7 +11,7 @@ import { useSimulationStore } from '../store/useSimulationStore';
 import { energyCalculationMode, featureScope } from '../../shared/applicationFeatures';
 import { effectiveFeatureSettings } from '../features/application/featurePolicy';
 import { calculateProjectFinancialSummary } from '../engine/financeEngine';
-import { publishedDocumentTexts, resolveDocumentText } from '../../shared/documentTexts';
+import { publishedDocumentTexts, resolveDocumentText, type DocumentTextContext } from '../../shared/documentTexts';
 import { buildDocumentTextContext, documentCompany } from '../utils/documentTextContext';
 import { gridConnectionFields, resolveGridConnection } from '../../shared/gridConnection';
 import { hasSavingsComparison, publishedSupplyFields, resolveSavingsBasis } from '../../shared/offGridSupply';
@@ -25,6 +25,26 @@ export function publishedSummary(summary: FinancialSummaryResult, rates: Project
   const { paybackReached, irrDefined, ...rest } = summary;
   if (!hasSavingsComparison(resolveSavingsBasis(rates))) return rest as FinancialSummaryResult;
   return { ...rest, ...(paybackReached === false ? { paybackReached } : {}), ...(irrDefined === false ? { irrDefined } : {}) } as FinancialSummaryResult;
+}
+
+/**
+ * Datos del emisor que viajan en el enlace publicado: el nombre ya resuelto (el visor no conoce el membrete), igual que
+ * en el PDF, los textos guardados tal cual y los logos para fondo claro del visor web.
+ */
+export function publishedIssuerFields(project: ProjectSimulation, textCtx: DocumentTextContext) {
+  return {
+    companyName: resolveDocumentText('company.name', project, textCtx).text,
+    companySlogan: project.customization?.companySlogan,
+    companyFooterText: project.customization?.companyFooterText,
+    companyPhone: project.customization?.companyPhone,
+    companyEmail: project.customization?.companyEmail,
+    companyRnc: project.customization?.companyRnc,
+    companyWebsite: project.customization?.companyWebsite,
+    companyInstagram: project.customization?.companyInstagram,
+    webHeaderLogoBase64: webHeaderLogo(project.customization || {}) || "",
+    headerLogoBase64: webHeaderLogo(project.customization || {}) || "",
+    coverLogoBase64: project.customization?.coverLogoBase64 ?? ELECTSUN_LOGO_COLOR_BASE64,
+  };
 }
 
 export interface ShareResult {
@@ -313,18 +333,7 @@ export class ShareProposalService {
         financials: project.financials,
         monthlyConsumption: project.monthlyConsumption,
         customization: {
-          // El nombre ya resuelto (el visor no conoce el membrete), igual que en el PDF.
-          companyName: resolveDocumentText('company.name', project, textCtx).text,
-          companySlogan: project.customization?.companySlogan,
-          companyFooterText: project.customization?.companyFooterText,
-          companyPhone: project.customization?.companyPhone,
-          companyEmail: project.customization?.companyEmail,
-          companyRnc: project.customization?.companyRnc,
-          companyWebsite: project.customization?.companyWebsite,
-          companyInstagram: project.customization?.companyInstagram,
-          webHeaderLogoBase64: webHeaderLogo(project.customization || {}) || "",
-          headerLogoBase64: webHeaderLogo(project.customization || {}) || "",
-          coverLogoBase64: project.customization?.coverLogoBase64 ?? ELECTSUN_LOGO_COLOR_BASE64,
+          ...publishedIssuerFields(project, textCtx),
           contactName: project.customization?.contactName,
           clientPhone: project.customization?.clientPhone,
           clientEmail: project.customization?.clientEmail,

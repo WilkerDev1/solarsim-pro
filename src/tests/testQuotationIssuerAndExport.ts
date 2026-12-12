@@ -5,6 +5,8 @@ import { createAndOpenQuotation } from '../features/quotations/newQuotation';
 import { issuerFromCompany } from '../features/quotations/issuer';
 import { quotationPdfFileName } from '../features/quotations/exportQuotationPdf';
 import type { CompanyProfile } from '../types/companyProfile';
+import { ELECTSUN_BUILT_IN_BRAND } from '../features/brand/electsunBrand';
+import { ELECTSUN_LOGO_COLOR_BASE64 } from '../assets/electsunLogo';
 
 const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
 const company = (extra: Partial<CompanyProfile>): CompanyProfile => ({
@@ -34,9 +36,10 @@ assert.equal(created().issuer.logo, ref);
 const explicit = created({ issuer: { name: 'Manual', taxId: '', address: '', phone: '', email: '', website: '', logo: '' } });
 assert.equal(explicit.issuer.name, 'Manual');
 
-// Sin membrete: emisor vacío (no se inventan datos).
+// Sin membrete: la marca de fábrica de Electsun (src/features/brand/electsunBrand.ts), nunca datos inventados ni «Mi empresa».
 store.setState({ companies: [], activeCompanyId: 'missing' });
-assert.deepEqual(created().issuer, { name: '', taxId: '', address: '', phone: '', email: '', website: '', logo: '' });
+assert.deepEqual({ ...created().issuer, logo: created().issuer.logo === ELECTSUN_LOGO_COLOR_BASE64 },
+  { name: 'Electsun S.R.L.', taxId: '', address: ELECTSUN_BUILT_IN_BRAND.address, phone: '+1 (809) 378-6590', email: 'info@electsun.com.do', website: 'electsun.net', logo: true });
 
 // Un logo que la cotización no admite (p. ej. SVG) no impide crearla: el borrador nace sin logo.
 store.setState({ companies: [company({ logoBase64: 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=' })], activeCompanyId: 'comp-a' });

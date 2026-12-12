@@ -25,7 +25,9 @@ async function run() {
     assert.equal(store.getState().getActiveCompany().name, 'Shared A');
     store.getState().createNewProject({ name: 'Snapshot client' });
     const project = store.getState().getActiveProject();
-    assert.equal(project.customization?.companyName, 'Shared A');
+    // Sin nombre comercial en el servidor, el de la marca de fábrica (src/features/brand/electsunBrand.ts); la razón social es la del servidor.
+    assert.equal(project.customization?.companyName, 'ELECTSUN SRL');
+    assert.equal(project.customization?.companyPhone, 'QA-contact');
     let saves = 0;
     CompanyService.saveProfile = async (_server, _token, profile, version) => {
       saves++;
@@ -34,7 +36,9 @@ async function run() {
     };
     assert.equal((await store.getState().saveOrganizationCompanyProfile({ name: 'New A' }, 1)).success, true);
     assert.equal(store.getState().getActiveCompany().name, 'New A');
-    assert.equal(store.getState().getActiveProject().customization?.companyName, 'Shared A');
+    assert.equal(store.getState().getActiveProject().customization?.companyName, 'ELECTSUN SRL', 'editar el perfil no reescribe la propuesta');
+    assert.notEqual(store.getState().getActiveCompany().phone, 'QA-contact', 'el perfil confirmado ya no envía ese teléfono');
+    assert.equal(store.getState().getActiveProject().customization?.companyPhone, 'QA-contact', 'la propuesta conserva el que copió');
     store.getState().setSyncSettings(settings('org-a', 'EDITOR'));
     assert.equal((await store.getState().saveOrganizationCompanyProfile({ name: 'Denied' }, 2)).success, false);
     assert.equal(saves, 1);
