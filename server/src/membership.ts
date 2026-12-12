@@ -18,7 +18,7 @@ export async function resolveMembership(
   organizationId: string,
 ): Promise<AuthUser | null> {
   const result = await db.query(
-    `SELECT u.id,u.name,u.email,u.auth_version,u.role,
+    `SELECT u.id,u.name,u.email,u.auth_version,u.role,u.must_change_password,
     o.id AS organization_id,o.name AS org_name
     FROM users u JOIN organizations o ON o.id=u.organization_id
     WHERE u.id=$1 AND o.id=$2 AND o.is_primary AND u.is_active=TRUE`,
@@ -34,6 +34,7 @@ export async function resolveMembership(
         organizationId: row.organization_id,
         organizationName: row.org_name,
         authVersion: row.auth_version,
+        mustChangePassword: row.must_change_password === true,
       }
     : null;
 }

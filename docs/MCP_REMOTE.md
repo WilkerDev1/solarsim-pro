@@ -41,7 +41,7 @@ Reglas comunes, aplicadas por la API en cada petición:
 
 - Solo se aceptan en las rutas de `AGENT_ROUTES` (`shared/agentAccess.ts`): leer propuestas, clientes, catálogo, tarifas, precios genéricos e historial de precios de equipos; crear o editar clientes; enlazar una propuesta con un cliente. Nunca `/api/auth/*` (un token de agente no puede convertirse en sesión), usuarios, organización, publicación, borrados, papelera ni registros de precio (`POST /api/equipment-prices/batch`).
 - Alcance `read` = LECTOR aunque la cuenta sea EDITOR o ADMIN. Alcance `write` = el rol **actual** de la cuenta (si la degradan a LECTOR, deja de escribir al instante).
-- Cambiar la contraseña o desactivar a la persona (sube `auth_version`) invalida todos sus accesos, como una sesión.
+- Cambiar o restablecer la contraseña, suspender o retirar a la persona (sube `auth_version`) invalida todos sus accesos, como una sesión, y los marca revocados (`revokeUserGrants`). Mientras la cuenta tenga una contraseña temporal, sus tokens reciben 403 `password_change_required` y el consentimiento OAuth se niega ([gestor de cuentas](DATABASE_AND_API_SPECIFICATION.md#gestor-de-cuentas)).
 - El token solo vale para el `MCP_REMOTE_URL` configurado (audiencia); un token emitido para otro recurso se rechaza.
 - En la base solo se guarda el SHA-256 del token.
 - Reutilizar un código de autorización o un token de renovación ya usado revoca la conexión entera.

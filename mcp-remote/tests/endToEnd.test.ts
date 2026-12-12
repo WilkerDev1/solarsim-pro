@@ -11,8 +11,10 @@ import {
 } from "../../server/tests/helpers/ephemeralPostgres.js";
 import {
   createAccount,
+  provisionAccount,
   seedOrganization,
 } from "../../server/tests/helpers/accounts.js";
+import { asClient } from "../../server/tests/helpers/clientHeader.js";
 import { createMcpApp } from "../src/app.js";
 import type { McpRemoteConfig } from "../src/config.js";
 
@@ -109,23 +111,20 @@ before(
     });
     assert.equal(signIn.status, 200);
     const admin = { ...signIn.body.user, token: signIn.body.token };
+    // The ADMIN creates each account; its owner replaces the temporary password on first sign-in.
+    const desktopApi = asClient(api, desktop["X-SolarSim-Client"]);
     for (const [role, name] of [
       ["EDITOR", "e2e-editor"],
       ["LECTOR", "e2e-reader"],
     ]) {
-      await apiCall("POST", "/api/users", admin.token, {
-        name,
-        email: `${name}@example.test`,
-        password: "isolated-password",
-        role,
-      });
-      const login = await apiCall("POST", "/api/auth/login", undefined, {
-        email: `${name}@example.test`,
-        password: "isolated-password",
-      });
-      if (role === "EDITOR")
-        editor = { ...login.body.user, token: login.body.token };
-      else reader = { ...login.body.user, token: login.body.token };
+      const session = await provisionAccount(
+        desktopApi,
+        admin.token,
+        { name, email: `${name}@example.test`, role },
+        "isolated-password",
+      );
+      if (role === "EDITOR") editor = session;
+      else reader = session;
     }
     const pushed = await apiCall("POST", "/api/sync/push", editor.token, {
       projects: [

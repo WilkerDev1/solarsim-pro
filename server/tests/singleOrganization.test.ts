@@ -685,7 +685,6 @@ test("POST /api/users con el correo de una cuenta retirada responde 409 con un c
   const taken = await call("POST", "/api/users", signIn.body.token, {
     name: "Duplicada",
     email: stranger.email.toUpperCase(),
-    password: "isolated-password-2",
     role: "EDITOR",
   });
   assert.equal(taken.status, 409);
@@ -698,7 +697,6 @@ test("POST /api/users con el correo de una cuenta retirada responde 409 con un c
   const teammate = await call("POST", "/api/users", signIn.body.token, {
     name: "Duplicada",
     email: editor.email,
-    password: "isolated-password-2",
     role: "EDITOR",
   });
   assert.equal(teammate.status, 409);
@@ -871,6 +869,13 @@ test("CLI --adopt-email: traslada una cuenta de una organización retirada a la 
   );
   const signIn = await login(app, pending.email);
   assert.equal(signIn.status, 200);
+  assert.equal(signIn.body.code, ACCOUNT_ERROR_CODES.passwordChangeRequired);
+  const team = await call("GET", "/api/users", adminLegacyToken);
+  assert.equal(
+    team.body.users.find((u: any) => u.id === pending.id).status,
+    "password_reset_pending",
+    "it already had its own password: not a first access",
+  );
   assert.equal(signIn.body.user.organizationId, electsun);
   assert.equal(signIn.body.user.role, "EDITOR");
 
@@ -1142,7 +1147,6 @@ test("POST /api/users con un correo duplicado no pide una segunda conexión del 
       body: JSON.stringify({
         name: "Duplicada",
         email: editor.email,
-        password: "isolated-password-2",
         role: "EDITOR",
       }),
     });
