@@ -34,6 +34,9 @@ const allowedWithTemporaryPassword = new Set<string>(
   PASSWORD_CHANGE_ALLOWED_PATHS,
 );
 
+/** Tolerated clock skew for a token whose signed `iat` is ahead of this server. */
+const ISSUED_AT_SKEW_SECONDS = 300;
+
 type SessionToken =
   | { payload: jwt.JwtPayload; reason?: undefined }
   /** `expired`: valid signature, issued before the renewal window. `invalid`: anything else. */
@@ -78,7 +81,10 @@ function verifySessionToken(
     return INVALID_TOKEN;
   if (expired || RENEWAL_PATHS.has(c.req.path)) {
     if (!payload.iat) return INVALID_TOKEN;
-    if (Date.now() / 1000 - payload.iat > refreshWindowDays * 86400)
+    const age = Date.now() / 1000 - payload.iat;
+    // Issued in the future beyond clock skew (clock set back after issuing): it would stretch the window.
+    if (age < -ISSUED_AT_SKEW_SECONDS) return INVALID_TOKEN;
+    if (age > refreshWindowDays * 86400)
       return { payload: null, reason: "expired" };
   }
   // Still renewable, but only by the refresh route.

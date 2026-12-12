@@ -940,6 +940,22 @@ test("REFRESH_WINDOW_DAYS shorter than the token life: an old but unexpired sess
     ],
   ];
   for (const [method, path, body] of renewals) {
+    // Issued in the future (server clock set back after issuing): beyond a small skew it renews nothing.
+    for (const target of [oneDay, app]) {
+      const future = await call(method, path, signedAt(-3), body, target);
+      assert.equal(future.status, 401, `${path}: iat in the future`);
+      assert.equal(future.body.token, undefined, path);
+    }
+    const skewed = jwt.sign(
+      { ...context, iat: now + 30, exp: now + 3600 },
+      secret,
+      { algorithm: "HS256" },
+    );
+    assert.equal(
+      (await call(method, path, skewed, body, oneDay)).status,
+      200,
+      `${path}: a few seconds of clock skew are tolerated`,
+    );
     const late = await call(method, path, signedAt(2), body, oneDay);
     assert.equal(late.status, 401, path);
     assert.equal(late.body.token, undefined, path);
@@ -1096,6 +1112,7 @@ test("revoking an account while its agent renews its token never deadlocks and a
       const blocker = await pool.connect();
       let revoked!: Awaited<ReturnType<typeof revoke>>;
       let renewed!: Awaited<ReturnType<typeof renew>>;
+      const pending: Promise<unknown>[] = [];
       try {
         await blocker.query("BEGIN");
         await blocker.query(
@@ -1103,8 +1120,10 @@ test("revoking an account while its agent renews its token never deadlocks and a
           [grantId],
         );
         const first = revocationFirst ? revoke() : renew();
+        pending.push(first);
         await waitForBlocked(1);
         const second = revocationFirst ? renew() : revoke();
+        pending.push(second);
         await waitForBlocked(2);
         await blocker.query("COMMIT");
         const [a, b] = await Promise.all([first, second]);
@@ -1112,6 +1131,11 @@ test("revoking an account while its agent renews its token never deadlocks and a
           typeof revoked,
           typeof renewed,
         ];
+      } catch (error) {
+        // Never hand the pool a connection with the lock still held: release it and let both requests settle.
+        await blocker.query("ROLLBACK").catch(() => {});
+        await Promise.allSettled(pending);
+        throw error;
       } finally {
         blocker.release();
       }
