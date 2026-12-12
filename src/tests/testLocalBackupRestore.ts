@@ -80,6 +80,15 @@ assert.equal(importFile(onlyQuotations).success, false);
 assert.equal(store.getState().quotations.length, 0);
 assert.equal(importFile({ quotations: [] }).success, false, 'un archivo vacío sigue sin ser válido');
 
+// 6. El servidor ya la tenía (restaurada antes en otro equipo): la copia intacta cede y no deja un conflicto que resolver.
+signIn();
+importFile(onlyQuotations);
+const served = { ...store.getState().quotations[0], number: 'COT-2026-0042', notes: 'del servidor', version: 5, baseVersion: 5 };
+store.setState((s) => ({ quotationChanges: { ...s.quotationChanges, 'q-1': { ...s.quotationChanges['q-1'], serverQuotation: served } } }));
+store.getState().settleLocalImport();
+assert.deepEqual([store.getState().quotations[0].number, store.getState().quotations[0].notes], ['COT-2026-0042', 'del servidor']);
+assert.equal(store.getState().quotationChanges['q-1'], undefined);
+
 store.setState(initial, true);
 console.log('Local backup restore tests passed.');
 process.exit(0);
