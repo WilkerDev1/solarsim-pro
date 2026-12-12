@@ -11,6 +11,7 @@ import { resolveMembership } from "../src/membership.js";
 import { createApp } from "../src/app.js";
 import { asClient } from "./helpers/clientHeader.js";
 import { createAccount, login } from "./helpers/accounts.js";
+import { makePrimary } from "./helpers/primaryOrganization.js";
 
 let database: EphemeralPostgres;
 let pool: pg.Pool;
@@ -163,11 +164,21 @@ test("an inactive membership in the primary organization folds into users.is_act
   assert.equal(await activeOf("usr-secondary-revoked"), true);
   assert.equal(await activeOf("usr-plain"), true);
   assert.equal(await activeOf("usr-suspended"), false);
-  // Nobody without access to the primary organization gained it; the others keep theirs.
-  assert.equal(await resolveMembership(pool, "usr-removed", "org-main"), null);
-  assert.ok(await resolveMembership(pool, "usr-member", "org-main"));
-  assert.ok(await resolveMembership(pool, "usr-plain", "org-main"));
-  assert.ok(await resolveMembership(pool, "usr-secondary-revoked", "org-main"));
+  // Nobody without access to the primary organization gained it; the others keep theirs (once org-main is marked).
+  await makePrimary(pool, "org-main");
+  try {
+    assert.equal(
+      await resolveMembership(pool, "usr-removed", "org-main"),
+      null,
+    );
+    assert.ok(await resolveMembership(pool, "usr-member", "org-main"));
+    assert.ok(await resolveMembership(pool, "usr-plain", "org-main"));
+    assert.ok(
+      await resolveMembership(pool, "usr-secondary-revoked", "org-main"),
+    );
+  } finally {
+    await pool.query("UPDATE organizations SET is_primary=FALSE");
+  }
 });
 
 test("new columns have safe defaults and the migration chooses no primary organization", async () => {
@@ -234,8 +245,9 @@ test("at most one organization can be primary", async () => {
   await pool.query("UPDATE organizations SET is_primary=FALSE");
 });
 
-/** The real API over the migrated database, signed in as an ADMIN of `org-main`. */
+/** The real API over the migrated database, signed in as an ADMIN of `org-main` (marked primary). */
 async function apiAsMainAdmin() {
+  await makePrimary(pool, "org-main");
   const app = asClient(
     createApp({
       pool,
@@ -297,13 +309,14 @@ test("member PATCH and DELETE work on a database at 016 and leave the new column
 
 test("suspending or removing a member in their primary organization always sets users.is_active", async () => {
   const call = await apiAsMainAdmin();
-  // Primary organization org-main plus an active secondary membership: the API cannot edit their identity.
+  // Primary organization org-main plus an active secondary membership, which no longer grants anything: the
+  // account belongs to org-main alone and its identity is editable there.
   await legacyInsertUser("usr-multi", "org-main", "multi@example.test");
   await membership("org-side", "usr-multi", true);
   const listed = (await call("GET", "/api/users")).body.users.find(
     (u: any) => u.id === "usr-multi",
   );
-  assert.equal(listed.canEditIdentity, false);
+  assert.equal(listed.canEditIdentity, true);
 
   assert.equal(
     (await call("PATCH", "/api/users/usr-multi", { isActive: false })).status,

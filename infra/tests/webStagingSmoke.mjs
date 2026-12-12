@@ -22,8 +22,13 @@ export const STAGING_ACCOUNTS = Object.freeze({
   admin: { email: 'admin@org-a.staging.invalid', role: 'ADMIN' },
   editor: { email: 'editor@org-a.staging.invalid', role: 'EDITOR' },
   lector: { email: 'lector@org-a.staging.invalid', role: 'LECTOR' },
-  otherAdmin: { email: 'otra-admin@org-b.staging.invalid', role: 'ADMIN' },
+  // Organización retirada (Solo Electsun): sembrada por SQL, nunca inicia sesión.
+  otherAdmin: { email: 'otra-admin@org-b.staging.invalid', role: 'ADMIN', retired: true },
 });
+/** Propuesta, cliente y equipo de la organización retirada B (infra/staging/seed/retiredOrganization.sql). */
+export const RETIRED_PROPOSAL_ID = 'stg-b-prop-retirada';
+export const RETIRED_CLIENT_ID = 'stg-b-cliente-retirado';
+export const RETIRED_EQUIPMENT_ID = 'stg-b-equipo-retirado';
 /** Prefijos de los ids sintéticos por organización (propuestas, clientes y equipos). */
 export const ORG_A_PREFIX = 'stg-a-';
 export const ORG_B_PREFIX = 'stg-b-';
@@ -368,6 +373,7 @@ export async function runSmoke(options) {
     const body = { name: 'Bloqueo QA', email: `bloqueo-${randomUUID()}@staging.invalid`, password: randomUUID(), organizationName: 'No debe existir' };
     const res = await get('/api/auth/register', { method: 'POST', headers: client, body });
     expect(res.status === 403, `estado ${res.status}`);
+    expect(res.json()?.code === 'registration_disabled', `código ${res.json()?.code}`);
     for (const variant of ['/api/auth/register/', '/API/auth/register', '/api/auth/%72egister', '/api//auth/register', '/api/auth/./register']) {
       const other = await get(variant, { method: 'POST', headers: client, body });
       expect(other.status >= 400 && other.status !== 426, `${variant}: estado ${other.status}`);
@@ -376,6 +382,7 @@ export async function runSmoke(options) {
 
   const tokens = {};
   for (const [key, account] of Object.entries(STAGING_ACCOUNTS)) {
+    if (account.retired) continue;
     await check(`login sintético ${account.role} (${key})`, async () => {
       const res = await get('/api/auth/login', { method: 'POST', headers: client, body: { email: account.email, password } });
       expect(res.status === 200, `estado ${res.status}`);
@@ -420,18 +427,32 @@ export async function runSmoke(options) {
     expect(JSON.stringify(emails) === JSON.stringify(expected), `${emails.length} usuarios, distintos de los sintéticos`);
   });
 
-  await check('aislamiento: otra-admin no ve propuestas de la organización A', async () => {
+  await check('organización retirada: otra-admin no entra (403 organization_retired) y A no ve sus propuestas, clientes ni equipos', async () => {
+    const retired = await get('/api/auth/login', { method: 'POST', headers: client, body: { email: STAGING_ACCOUNTS.otherAdmin.email, password } });
+    expect(retired.status === 403, `login B: estado ${retired.status}`);
+    expect(retired.json()?.code === 'organization_retired', `login B: código ${retired.json()?.code}`);
+    expect(!retired.json()?.token, 'login B: no debe dar token');
+    const wrong = await get('/api/auth/login', { method: 'POST', headers: client, body: { email: STAGING_ACCOUNTS.otherAdmin.email, password: `${password}-mal` } });
+    expect(wrong.status === 401, `contraseña errónea de B: estado ${wrong.status} (no revela la cuenta)`);
     const own = await get('/api/sync/pull', { method: 'POST', headers: auth('admin'), body: {} });
     expect(own.status === 200, `pull A: estado ${own.status}`);
     const orgA = (own.json().projects ?? []).map((p) => p.id);
     expect(orgA.some((id) => id.startsWith(ORG_A_PREFIX)), 'la organización A no tiene propuestas sembradas');
-    const other = await get('/api/sync/pull', { method: 'POST', headers: auth('otherAdmin'), body: {} });
-    expect(other.status === 200, `pull B: estado ${other.status}`);
-    const orgB = (other.json().projects ?? []).map((p) => p.id);
-    expect(orgB.some((id) => id.startsWith(ORG_B_PREFIX)), 'la organización B no tiene propuestas sembradas');
-    expect(!orgB.some((id) => id.startsWith(ORG_A_PREFIX) || orgA.includes(id)), 'B ve propuestas de A');
-    const direct = await get(`/api/projects/${encodeURIComponent(orgA.find((id) => id.startsWith(ORG_A_PREFIX)))}`, { headers: auth('otherAdmin') });
-    expect(direct.status === 404 || direct.status === 403, `lectura directa: estado ${direct.status}`);
+    expect(!orgA.some((id) => id.startsWith(ORG_B_PREFIX)), 'A ve propuestas de la organización retirada');
+    const direct = await get(`/api/projects/${encodeURIComponent(RETIRED_PROPOSAL_ID)}`, { headers: auth('admin') });
+    expect(direct.status === 404, `lectura directa de la propuesta retirada: estado ${direct.status}`);
+    const clients = await get('/api/clients', { headers: auth('admin') });
+    expect(clients.status === 200, `clientes A: estado ${clients.status}`);
+    const clientIds = [...(clients.json().clients ?? []).map((c) => c.id), ...(clients.json().deletedIds ?? [])];
+    expect(!clientIds.includes(RETIRED_CLIENT_ID), 'A ve el cliente de la organización retirada');
+    expect(!clientIds.some((id) => id.startsWith(ORG_B_PREFIX)), 'A ve clientes de la organización retirada');
+    const equipment = await get('/api/equipment', { headers: auth('admin') });
+    expect(equipment.status === 200, `equipos A: estado ${equipment.status}`);
+    const equipmentIds = (equipment.json().items ?? []).map((item) => item.id);
+    expect(!equipmentIds.includes(RETIRED_EQUIPMENT_ID), 'A ve el equipo de la organización retirada');
+    expect(!equipmentIds.some((id) => id.startsWith(ORG_B_PREFIX)), 'A ve equipos de la organización retirada');
+    const organizations = await get('/api/organizations', { headers: auth('admin') });
+    expect(organizations.status === 200 && (organizations.json().organizations ?? []).length === 1, 'solo la organización principal');
   });
 
   return summarize(results);

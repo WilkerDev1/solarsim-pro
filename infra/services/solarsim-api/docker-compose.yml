@@ -16,6 +16,9 @@ services:
       # Opcional (32+ caracteres): cifra las claves de IA de las organizaciones; vacío = derivada de JWT_SECRET (ADR 0014).
       AI_KEY_ENCRYPTION_SECRET: ${AI_KEY_ENCRYPTION_SECRET:-}
       MIN_CLIENT_VERSION: ${MIN_CLIENT_VERSION:-2.7.1}
+      # Obligatoria: la organización principal marcada (primaryOrganization/bootstrap). Si no coincide con la fila
+      # marcada, o no hay ninguna, la API no arranca. Producción nunca define ALLOW_UNCONFIGURED_PRIMARY.
+      PRIMARY_ORGANIZATION_ID: ${PRIMARY_ORGANIZATION_ID:?Marca la organización principal y pon su id (docs/INFRASTRUCTURE_ARCHITECTURE.md)}
       # MCP remoto (docs/MCP_REMOTE.md): apagado si MCP_REMOTE_ENABLED no es "true".
       MCP_REMOTE_ENABLED: ${MCP_REMOTE_ENABLED:-false}
       MCP_REMOTE_URL: ${MCP_REMOTE_URL:-}

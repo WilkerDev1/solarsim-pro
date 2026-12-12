@@ -452,7 +452,11 @@ test("Comprehensive Migration 003 rehearsal: preserves all 8 business tables, co
     assert.equal(u.auth_version, 0, "Default user auth_version is 0");
   }
 
-  // 7. Verify primary memberships resolve seamlessly without data migration required
+  // 7. Verify primary memberships resolve seamlessly without data migration required. Since Solo Electsun only the
+  // primary organization resolves: the rehearsal's legacy accounts live in the seeded one, marked here for the check.
+  await pool.query(
+    "UPDATE organizations SET is_primary=TRUE WHERE id='org-electsun-default'",
+  );
   const adminContext = await resolveMembership(
     pool,
     "usr-admin-1",
@@ -490,32 +494,25 @@ test("Comprehensive Migration 003 rehearsal: preserves all 8 business tables, co
     "Cross-organization access rejected without membership",
   );
 
-  // 8. Verify secondary memberships can be created, honored, and revoked in migration 003 table
+  // 8. Secondary memberships stay in the 003 table but no longer grant access (Solo Electsun), active or not.
   await pool.query(
     "INSERT INTO organization_memberships (organization_id, user_id, role, is_active) VALUES ($1, $2, $3, TRUE)",
     ["org-partner-solar", "usr-editor-1", "EDITOR"],
   );
-
-  const secondaryAccess = await resolveMembership(
-    pool,
-    "usr-editor-1",
-    "org-partner-solar",
+  assert.equal(
+    await resolveMembership(pool, "usr-editor-1", "org-partner-solar"),
+    null,
+    "An active secondary membership grants nothing",
   );
-  assert.ok(secondaryAccess);
-  assert.equal(secondaryAccess.role, "EDITOR");
-  assert.equal(secondaryAccess.organizationId, "org-partner-solar");
-
-  // Revoke secondary membership
   await pool.query(
     "UPDATE organization_memberships SET is_active=FALSE WHERE organization_id=$1 AND user_id=$2",
     ["org-partner-solar", "usr-editor-1"],
   );
-  const revokedAccess = await resolveMembership(
-    pool,
-    "usr-editor-1",
-    "org-partner-solar",
+  assert.equal(
+    await resolveMembership(pool, "usr-editor-1", "org-partner-solar"),
+    null,
+    "Inactive membership access rejected",
   );
-  assert.equal(revokedAccess, null, "Inactive membership access rejected");
 
   // Primary membership must remain intact even if secondary is revoked
   const primaryRemains = await resolveMembership(
