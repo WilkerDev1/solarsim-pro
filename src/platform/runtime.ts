@@ -46,7 +46,8 @@ const currentWindow = (): (Window & typeof globalThis) | undefined => (typeof wi
 /** Variable de compilación de `npm run build:web` (`vite.config.ts`); `undefined` en Electron y en `tsx`. */
 export function viteClientFlag(): string | undefined {
   try {
-    return import.meta.env?.VITE_SOLARSIM_CLIENT;
+    // Sin `?.`: con él Vite no sustituye el campo sino el objeto `env` entero, y todas las `VITE_*` acabarían en el bundle.
+    return import.meta.env.VITE_SOLARSIM_CLIENT;
   } catch {
     return undefined;
   }
