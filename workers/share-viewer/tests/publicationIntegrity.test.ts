@@ -170,8 +170,7 @@ async function main() {
       body.project.customization!.companyFooterText = footerSource === 'custom' ? footerAttack : '';
       body.project.client.province = footerSource === 'province' ? footerAttack : 'Santo Domingo';
       const safeHtml = await publishedHtml(body);
-      // Sin dirección en el pie (quitada), la provincia ya no la rellena; si se imprime en otro sitio, escapada.
-      if (footerSource === 'custom') assert.ok(safeHtml.includes(escapeHtml(footerAttack)));
+      assert.ok(safeHtml.includes(escapeHtml(footerAttack)));
       assert.ok(!safeHtml.includes(footerAttack));
     }
 

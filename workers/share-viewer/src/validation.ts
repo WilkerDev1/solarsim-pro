@@ -1,5 +1,5 @@
 import type { ShareProposalPayload } from './types';
-import { DOC_TEXT_PREFIX, getDocumentTextDefinition, isDocTextKey } from '../../../shared/documentTexts';
+import { DOC_TEXT_PREFIX, PUBLISHED_ISSUER_SCHEMA, getDocumentTextDefinition, isDocTextKey } from '../../../shared/documentTexts';
 import { LEGACY_MIRROR_NUMBER_FIELDS, LEGACY_MIRROR_TEXT_FIELDS } from '../../../shared/equipment';
 import { isGridConnectionMode } from '../../../shared/gridConnection';
 import { GENERATOR_COST_RULE_MESSAGE, isSupplyAlternative, isValidGeneratorCost } from '../../../shared/offGridSupply';
@@ -158,6 +158,7 @@ export function parseSharePayload(value: unknown): ShareProposalPayload {
   if (typeof snapshot.capturedAt !== 'string' || !Number.isFinite(Date.parse(snapshot.capturedAt))) throw new RequestValidationError('La fecha de cálculo no es válida.');
   if (typeof snapshot.organizationId !== 'string' || snapshot.organizationId.length > 160) throw new RequestValidationError('La organización del cálculo no es válida.');
   if (snapshot.netMeteringRegime !== undefined && (!isNetMeteringRegime(snapshot.netMeteringRegime) || snapshot.netMeteringRegime !== resolveNetMeteringRegime(rates.netMeteringRegime))) throw new RequestValidationError('El régimen de medición neta del cálculo no es válido.');
+  if (snapshot.issuerSchema !== undefined && snapshot.issuerSchema !== PUBLISHED_ISSUER_SCHEMA) throw new RequestValidationError('El formato de los datos del emisor no es válido.');
   if (!Number.isSafeInteger(snapshot.policyVersion) || (snapshot.policyVersion as number) < 0) throw new RequestValidationError('La versión de la política no es válida.');
   if (!Number.isInteger(body.validityDays) || (body.validityDays as number) < 1 || (body.validityDays as number) > 90) throw new RequestValidationError('La vigencia debe estar entre 1 y 90 días.');
   return value as ShareProposalPayload;

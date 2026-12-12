@@ -20,3 +20,9 @@ export const isPlaceholderCompanyName = (name: string | undefined): boolean => n
 export const isInheritedIssuerName = (stored: string, legalName: string | undefined): boolean =>
   RETIRED_COMPANY_NAMES.includes(stored) || (!!legalName?.trim() && stored.trim() === legalName.trim())
   || isPlaceholderCompanyName(stored);
+
+/**
+ * Marca de un enlace publicado (`calculationSnapshot.issuerSchema`) cuyos datos del emisor llegan resueltos: vacío es
+ * «quitado». Los enlaces sin ella son anteriores a 2.19.0 y el visor los enseña con la regla de entonces.
+ */
+export const PUBLISHED_ISSUER_SCHEMA = 1;

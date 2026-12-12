@@ -6,7 +6,7 @@ import { resolveAssumption, resolveAssumptions } from '../../../shared/assumptio
 import { resolveNetMeteringRegime } from '../../../shared/netMetering';
 import { ELECTSUN_LOGO_COLOR_BASE64 } from '../../../shared/electsunLogoColor';
 import { escapeHtml, formatInlineMarkdown, formatMarkdown, safeLogoUrl, scriptJson } from './escaping';
-import { createDocumentTextContext, docTextKey, interpolate, viewerText } from '../../../shared/documentTexts';
+import { PUBLISHED_ISSUER_SCHEMA, createDocumentTextContext, docTextKey, interpolate, viewerText } from '../../../shared/documentTexts';
 import { ENERGY_FLOW_CSS, renderEnergyFlowSection } from './energyFlow';
 import { isBuiltInFeatureAvailable } from '../../../shared/applicationFeatures';
 import { resolveGridConnection } from '../../../shared/gridConnection';
@@ -125,11 +125,11 @@ export function renderProposalPage(stored: StoredProposal): string {
   const custom = project.customization || {};
 
   const companyName = custom.companyName || 'electsun';
-  // La misma regla que el PDF: un dato ausente usa el integrado; uno vacío, alguien lo quitó.
+  // Enlace con los datos del emisor resueltos (`issuerSchema`): la misma regla que el PDF, un dato ausente usa el integrado y
+  // uno vacío, alguien lo quitó. Uno anterior no distingue «vacío» de «nunca se envió»: se ve como cuando se compartió.
+  const issuerResolved = stored.calculationSnapshot?.issuerSchema === PUBLISHED_ISSUER_SCHEMA;
   const companyText = (key: string) => viewerText(key, custom as Record<string, unknown>, client, createDocumentTextContext({ companyName })).trim();
-  const companySlogan = companyText('company.slogan');
-  const companyAddress = companyText('company.footer');
-  const companyRnc = companyText('company.rnc');
+  const companyRnc = issuerResolved ? companyText('company.rnc') : custom.companyRnc || '';
   const contactName = custom.contactName || client.name || 'Contacto';
   const rawClientPhone = custom.clientPhone || client.contactPhone || '809-378-6590';
   const clientPhone = (rawClientPhone.includes('555-0199') || rawClientPhone.includes('5550199')) ? '809-378-6590' : rawClientPhone;
@@ -147,6 +147,8 @@ export function renderProposalPage(stored: StoredProposal): string {
   const assumptions = resolveAssumptions({ ...project, rates });
   const quoteValidityDays = resolveAssumption('quoteValidityDays', client.quoteValidityDays, stored.validityDays);
   const province = client.province || client.location || 'Santo Domingo';
+  const issuerLine = issuerResolved ? [companyName, companyText('company.slogan')].filter(Boolean).join(' — ') : `${companyName} — ${custom.companySlogan || 'El sol a tu favor'}`;
+  const companyAddress = issuerResolved ? companyText('company.footer') : custom.companyFooterText || `${province}, República Dominicana | ${custom.companyWebsite || 'electsun.net'}`;
   const clientAddress = client.address || `${province}, República Dominicana`;
   const distributor = rates.distributor || client.distributor || 'EDEESTE';
   const rawTariffCode = rates.tariffCode || client.tariffCode || (distributor === 'CEPM' ? 'RBT-1' : 'BTS2');
@@ -1039,7 +1041,7 @@ ${paybackReached ? `              <tr class="bg-orange-50 text-orange-950 font-b
 
     <!-- FOOTER OFFICIAL INFORMATION -->
     <footer class="text-center text-xs text-slate-500 space-y-1.5 pt-4 pb-6 sm:pb-8 border-t border-sky-200">
-      <p class="font-bold text-slate-700">${escapeHtml([companyName, companySlogan].filter(Boolean).join(' — '))}</p>
+      <p class="font-bold text-slate-700">${escapeHtml(issuerLine)}</p>
       ${companyAddress ? `<p>${escapeHtml(companyAddress)}</p>` : ''}
       ${companyRnc ? `<p>RNC: ${escapeHtml(companyRnc)}</p>` : ''}
       <p class="text-[11px] text-slate-400 pt-1.5 font-mono">
