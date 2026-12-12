@@ -16,7 +16,7 @@ import { useSimulationStore } from '../../store/useSimulationStore';
 import { confirmAction } from '../common/confirmAction';
 import { InfoTip } from '../simulator/params/ui/InfoTip';
 import { CompanyBrandPreview } from './CompanyBrandPreview';
-import type { RegisterLeaveGuard } from '../../features/shell/viewLeaveGuard';
+import { waitForSave, type RegisterLeaveGuard } from '../../features/shell/viewLeaveGuard';
 
 const FORM_ID = 'company-brand-form';
 const LABELS: Record<BrandFormField, string> = {
@@ -110,7 +110,7 @@ export function CompanyBrandPage({ registerLeaveGuard }: { registerLeaveGuard: R
   useEffect(() => {
     registerLeaveGuard(dirty ? async () => {
       // Con el PATCH ya enviado no hay nada que descartar: se sale si guarda y solo se pregunta si falla.
-      if (await pendingSave.current) return true;
+      if (pendingSave.current && await waitForSave(pendingSave.current)) return true;
       return confirmAction({
         title: 'Descartar cambios', message: 'Hay cambios sin guardar en «Empresa y marca». ¿Descartarlos?', confirmLabel: 'Descartar', tone: 'danger',
       });

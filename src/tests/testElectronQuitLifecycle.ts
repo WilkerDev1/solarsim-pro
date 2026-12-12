@@ -48,7 +48,7 @@ async function start(platform: 'win32' | 'linux') {
   const file = mcpConfigPath(userData);
   saveMcpConfig(file, { ...loadMcpConfig(file), enabled: true, port });
 
-  const state = { /** La página tiene cambios sin guardar. */ dirty: true, /** Botón del diálogo nativo. */ choice: 0, asked: 0, installerReady: true };
+  const state = { /** La página tiene cambios sin guardar. */ dirty: true, /** Botón del diálogo nativo. */ choice: 0, asked: 0, installerReady: true, /** Descarga y contraseña de Polkit. */ installing: Promise.resolve() as Promise<void> };
   const windows: FakeWindow[] = [];
   class FakeWindow extends EventEmitter {
     static getAllWindows = () => windows;
@@ -96,7 +96,7 @@ async function start(platform: 'win32' | 'linux') {
       setImmediate(() => { nativeUpdater.emit('before-quit-for-update'); app.quit(); });
     },
   });
-  (globalThis as { __installLinux?: unknown }).__installLinux = async () => { log.push('package-installed'); };
+  (globalThis as { __installLinux?: unknown }).__installLinux = async () => { await state.installing; log.push('package-installed'); };
 
   const real = createRequire(import.meta.url);
   const platformBefore = Object.getOwnPropertyDescriptor(process, 'platform')!;
@@ -159,7 +159,28 @@ async function start(platform: 'win32' | 'linux') {
 // ── 3. Linux: `relaunch` queda registrado, así que el cierre tampoco puede cancelarse ────────────────────────────────────
 if (process.arch === 'x64') {
   const main = await start('linux');
-  await main.invoke('install-linux-package', 'deb', '1.0.1');
+  // Hasta que el paquete está instalado la app sigue en uso: cerrarla con cambios pregunta, y cancelar la autorización no
+  // deja desactivada la pregunta.
+  for (const outcome of ['cancelada', 'instalada'] as const) {
+    let settle!: () => void;
+    main.state.installing = new Promise((resolve, reject) => { settle = outcome === 'instalada' ? resolve : () => reject(new Error('Autorización cancelada')); });
+    const install = main.invoke('install-linux-package', 'deb', '1.0.1');
+    await tick();
+    const asked = main.state.asked;
+    main.windows[0].close();
+    assert.deepEqual([main.state.asked, main.windows.length], [asked + 1, 1], 'la X pregunta mientras se instala');
+    if (outcome === 'cancelada') {
+      settle();
+      assert.equal((await install as { success: boolean }).success, false);
+      main.windows[0].close();
+      assert.equal(main.state.asked, asked + 2, 'y después de cancelar la autorización');
+    } else {
+      main.log.length = 0;
+      main.state.asked = 0;
+      settle();
+      await install;
+    }
+  }
   await tick();
   assert.deepEqual(main.log.filter((entry) => !entry.startsWith('status')), ['package-installed', 'relaunch', 'before-quit', 'closed', 'will-quit']);
   assert.equal(main.state.asked, 0);
