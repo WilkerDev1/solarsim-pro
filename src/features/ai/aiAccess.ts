@@ -33,7 +33,7 @@ export interface AiAccessInput {
   organizationAiKeys: OrganizationAiKeysState | null;
 }
 
-export type AiUnavailableReason = 'missing' | 'checking' | 'reauth_required' | 'unavailable';
+export type AiUnavailableReason = 'missing' | 'checking' | 'reauth_required' | 'password_change_required' | 'unavailable';
 export type AiAccess =
   | { provider: AiProvider; kind: 'organization'; scope: string; admin: boolean }
   | { provider: AiProvider; kind: 'local'; apiKey: string }

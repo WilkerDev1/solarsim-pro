@@ -3,6 +3,7 @@ import type { ElectronMcpApi } from '../../../shared/agentTools/bridge';
 import type { AgentToolOutcome } from '../../../shared/agentTools/types';
 import { isDeviceFeatureAvailable } from '../../../shared/applicationFeatures';
 import { useSimulationStore } from '../../store/useSimulationStore';
+import { accessHold } from '../session/accessGate';
 import { assistantOwner } from '../assistant/tools';
 import { executeAgentTool, listAgentTools } from './registry';
 
@@ -20,6 +21,12 @@ export function connectMcpBridge(api: ElectronMcpApi, options: McpBridgeOptions 
   let announced = '';
   const announce = () => {
     if (disposed) return;
+    // Cambio de contraseña obligatorio (o cuenta suspendida): App sigue montada, pero para main es como si no estuviera.
+    if (accessHold(useSimulationStore.getState())) {
+      if (announced) api.notReady();
+      announced = '';
+      return;
+    }
     const tools = available() ? listAgentTools('mcp') : [];
     const key = JSON.stringify(tools);
     if (key === announced) return;
@@ -44,8 +51,11 @@ export function connectMcpBridge(api: ElectronMcpApi, options: McpBridgeOptions 
 
   let policy = useSimulationStore.getState().agentPolicy;
   let generation = useSimulationStore.getState().sessionGeneration;
+  let held = !!accessHold(useSimulationStore.getState());
   const stopStore = useSimulationStore.subscribe((state) => {
-    if (state.agentPolicy === policy && state.sessionGeneration === generation) return;
+    const nowHeld = !!accessHold(state);
+    if (state.agentPolicy === policy && state.sessionGeneration === generation && nowHeld === held) return;
+    held = nowHeld;
     policy = state.agentPolicy;
     generation = state.sessionGeneration;
     announce();

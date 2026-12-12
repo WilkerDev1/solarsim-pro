@@ -1,6 +1,7 @@
 // Runtime for the shared agent tools: one entry point for both in-app assistants and the local MCP bridge.
 import { AGENT_TOOL_DEFINITIONS, findAgentTool } from '../../../shared/agentTools/definitions';
 import { readOnlyMessage } from '../session/cloudAccess';
+import { accessHold } from '../session/accessGate';
 import { validateJsonSchema } from '../../../shared/agentTools/jsonSchema';
 import type { AgentSource, AgentToolCall, AgentToolDefinition, AgentToolOutcome } from '../../../shared/agentTools/types';
 import type { AgentCard } from '../../../shared/agentCards';
@@ -124,6 +125,12 @@ function canWriteNow(): boolean {
   return user ? !!s.syncSettings.authToken && isWriterRole(user.role) : s.workspaceScope === 'local';
 }
 
+/** La puerta tiene parada la app (contraseña temporal, cuenta suspendida): ninguna herramienta lee ni escribe. */
+function heldOutcome(): Extract<AgentToolOutcome, { status: 'error' }> | null {
+  const hold = accessHold(store());
+  return hold && { status: 'error', ...hold };
+}
+
 type PlanMeta = { source: AgentSource; clientLabel?: string; tool: string; kind: 'draft' | 'guarded' };
 const isNativePlan = (plan: unknown): plan is NativePlan => !!plan && typeof (plan as NativePlan).execute === 'function';
 
@@ -140,6 +147,8 @@ function runNativePlan(plan: NativePlan, meta: PlanMeta) {
 
 function undoEntry(entry: AgentActivityEntry) {
   const s = store();
+  const held = heldOutcome();
+  if (held) return { success: false, error: held.message };
   if (!canWriteNow()) return { success: false, error: readOnlyMessage(store().syncSettings) };
   if (entry.undo?.op === 'trash' || entry.undo?.op === 'restore') {
     const project = s.projects.find((p) => p.id === entry.targetId);
@@ -183,6 +192,9 @@ function undoEntry(entry: AgentActivityEntry) {
 installAgentRuntime({
   apply(pending: PendingAgentAction) {
     try {
+      // Sin resolverla: la acción sigue esperando y se puede confirmar al volver.
+      const held = heldOutcome();
+      if (held) return { success: false, held: true, error: held.message };
       // Confirming is a new write: today's policy and account role win over those from when the action was queued.
       if (store().agentPolicy[agentPolicyKey(pending.source)][pending.kind === 'guarded' ? 'guarded' : 'draft'] === 'deny')
         return { success: false, error: 'Los permisos de agentes de este dispositivo ya no permiten esta acción.' };
@@ -208,6 +220,8 @@ installAgentRuntime({
 async function actionStatus(args: Record<string, unknown>, ctx: AgentToolContext): Promise<AgentToolOutcome> {
   const deadline = Date.now() + Math.min(20, Number(args.waitSeconds) || 0) * 1000;
   for (;;) {
+    const held = heldOutcome();
+    if (held) return held;
     const action = store().pendingAgentActions.find((a) => a.id === args.actionId);
     if (!action) return { status: 'error', code: 'not_found', message: 'Acción desconocida o ya descartada.' };
     const expired = action.status === 'pending' && Date.parse(action.expiresAt) < Date.now();
@@ -218,6 +232,8 @@ async function actionStatus(args: Record<string, unknown>, ctx: AgentToolContext
 }
 
 export async function executeAgentTool(call: AgentToolCall, ctx: AgentToolContext): Promise<AgentToolOutcome> {
+  const held = heldOutcome();
+  if (held) return held;
   const definition = findAgentTool(call.name);
   // `proposal-assistant` (el modal retirado en F6) solo queda como origen de actividad guardada: ya nada ejecuta con esa fuente.
   if (!definition || ctx.source === 'proposal-assistant' || !definition.surfaces.includes(ctx.source))
@@ -273,6 +289,8 @@ export const runNativeTool = (handler: NativeHandler, definition: AgentToolDefin
   executeNative(handler, definition, args, ctx, options.scope ?? 'shared');
 
 async function executeNative(handler: NativeHandler, definition: AgentToolDefinition, args: Record<string, unknown>, ctx: AgentToolContext, scope: AgentToolScope = 'shared'): Promise<AgentToolOutcome> {
+  const heldBefore = heldOutcome();
+  if (heldBefore) return heldBefore;
   if (ctx.owner !== assistantOwner()) return { status: 'error', code: 'stale_owner', message: 'El espacio o la sesión cambió.' };
   let result;
   try {
@@ -281,6 +299,8 @@ async function executeNative(handler: NativeHandler, definition: AgentToolDefini
     return { status: 'error', code: 'tool_failed', message: error instanceof Error ? error.message : 'Herramienta no disponible.' };
   }
   // Preparation may have awaited (e.g. counting PDF pages): the request could be cancelled or the session changed meanwhile.
+  const heldAfter = heldOutcome();
+  if (heldAfter) return heldAfter;
   if (ctx.signal?.aborted) return { status: 'error', code: 'cancelled', message: 'Solicitud cancelada.' };
   if (ctx.owner !== assistantOwner()) return { status: 'error', code: 'stale_owner', message: 'El espacio o la sesión cambió.' };
   if (JSON.stringify(result.data ?? null).length > MAX_RESULT_BYTES)

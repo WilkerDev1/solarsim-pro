@@ -5,6 +5,7 @@ import { useShallow } from 'zustand/react/shallow';
 import type { AiProvider } from '../../../shared/organizationAi';
 import type { LlmClient } from '../../services/llm/types';
 import type { OrganizationProxySession } from '../../services/llm/organizationProxy';
+import { accessHold } from '../session/accessGate';
 import { AiUnavailableError, aiKeyScope, resolveAiAccess, shouldCheckOrganizationAiKey, type AiAccess } from './aiAccess';
 
 export const currentAiAccess = (provider?: AiProvider): AiAccess => resolveAiAccess(useSimulationStore.getState(), provider);
@@ -21,11 +22,14 @@ const ORGANIZATION_CHECK_MS = 3000;
  * `OrganizationAiKeyService`); si ya se supo que no había, o la consulta anterior falló, como mucho `checkMs`: un ADMIN pudo activarla
  * con la app abierta, pero con el servidor caído la clave del dispositivo sigue sirviendo. Si la cuenta cambia durante la
  * espera, lanza: lo que pidió una cuenta (audio, facturas) nunca sale con el acceso de otra. El proveedor es el del momento de
- * la llamada, aunque se cambie en Ajustes durante la espera: quien llama ya eligió el modelo.
+ * la llamada, aunque se cambie en Ajustes durante la espera: quien llama ya eligió el modelo. Con la puerta puesta (contraseña
+ * temporal, cuenta suspendida) no hay acceso, tampoco con la clave del dispositivo, y no se pregunta nada.
  */
 export async function ensureAiAccess(checkMs = ORGANIZATION_CHECK_MS, requested?: AiProvider): Promise<AiAccess> {
   const state = useSimulationStore.getState();
   const provider = requested ?? state.aiProvider;
+  const held = heldAccess(provider);
+  if (held) return held;
   const scope = aiKeyScope(state.syncSettings);
   if (shouldCheckOrganizationAiKey(state, provider)) await state.loadOrganizationAiKey({ fresh: true });
   else if (scope && currentAiAccess(provider).kind === 'local') {
@@ -34,8 +38,13 @@ export async function ensureAiAccess(checkMs = ORGANIZATION_CHECK_MS, requested?
     clearTimeout(timer);
   }
   if (aiKeyScope(useSimulationStore.getState().syncSettings) !== scope) throw new Error('La sesión cambió. Vuelve a intentarlo.');
-  return currentAiAccess(provider);
+  return heldAccess(provider) ?? currentAiAccess(provider);
 }
+
+const heldAccess = (provider: AiProvider): AiAccess | null => {
+  const hold = accessHold(useSimulationStore.getState());
+  return hold && { provider, kind: 'none', reason: hold.code === 'password_change_required' ? hold.code : 'unavailable', message: hold.message };
+};
 
 /** Sesión con que el proxy autentica cada petición del cliente. */
 function proxySession(access: Extract<AiAccess, { kind: 'organization' }>): OrganizationProxySession {

@@ -9,7 +9,7 @@ import { SimulationSlice, SyncAuthSlice } from '../types';
 import { featureScope } from '../../../shared/applicationFeatures';
 import { ownsProject, reconcilePulledProjects, acknowledgeProjectPush } from '../sync/projectReconciliation';
 import { reuseRecord } from '../sync/structuralSharing';
-import { SyncService, registerTokenRenewedListener, registerSessionInvalidatedListener, registerPasswordChangeRequiredListener, clearInvalidToken } from '../../services/syncService';
+import { SyncService, registerTokenRenewedListener, registerSessionInvalidatedListener, registerPasswordChangeRequiredListener, registerCredentialHold, clearInvalidToken } from '../../services/syncService';
 import { acknowledgeQueuedProjectDeletions, createProjectDeletion, ProjectDeletionCommand } from '../sync/projectDeletion';
 import type { ProjectConflictInfo, ProjectSimulation, SyncSettings } from '../../types';
 import { renameJournal } from '../undo/projectUndoJournal';
@@ -153,6 +153,10 @@ const closedSignOutPrompt = { open: false, syncing: false, error: null };
   registerSessionInvalidatedListener((origin) => {
     const session = get().syncSettings;
     if (origin && origin.serverUrl === session.serverUrl.trim().replace(/\/+$/, '') && origin.token === session.authToken) rejectSession(origin.code);
+  });
+  registerCredentialHold((token) => {
+    const session = get()?.syncSettings;
+    return !!session && passwordChangePending(session) && token === session.authToken;
   });
   // Un ADMIN restableció la contraseña con la app abierta: la puerta pide la propia. No es otra sesión (la época no cambia),
   // así que los borradores abiertos siguen montados y lo pendiente espera.

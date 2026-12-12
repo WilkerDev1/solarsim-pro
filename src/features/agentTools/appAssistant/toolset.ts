@@ -27,6 +27,7 @@ import { ATTACHMENT_TOOL_HANDLERS } from '../attachmentTools';
 import { store, type AgentToolContext, type NativeHandler } from '../nativeTools';
 import { APP_ASSISTANT_HANDLERS, undoNeedsConfirmation, undoStaysInProposal, type ToolPayload } from './handlers';
 import type { AgentToolScope } from '../permissionProfile';
+import { accessHold } from '../../session/accessGate';
 import { appAssistantToolDefinitions } from './definitions';
 import { DELIVERABLES_HANDLERS } from './deliverables';
 import { SCAN_HANDLERS } from './scanner';
@@ -227,6 +228,9 @@ function withActionStatus(cached: AssistantToolResponse): AssistantToolResponse 
 export async function executeAssistantToolset(call: AgentToolCall, ctx: AgentToolContext): Promise<AssistantToolResponse> {
   const definition = appAssistantToolDefinitions().find((d) => d.name === call.name);
   if (!definition) return failed(call.name, 'unknown_tool', 'Esa herramienta no está en el conjunto del asistente.');
+  // Antes que la respuesta guardada: con la puerta puesta tampoco se repite lo que ya se leyó.
+  const held = accessHold(store());
+  if (held) return failed(call.name, held.code, held.message);
   const args = call.args && typeof call.args === 'object' && !Array.isArray(call.args) ? call.args : {};
   const key = definition.kind !== 'read' && ctx.turnId && ctx.callId ? `${ctx.owner}\u0000${ctx.turnId}\u0000${ctx.callId}` : undefined;
   const fingerprint = `${call.name}\u0000${JSON.stringify(args)}`;

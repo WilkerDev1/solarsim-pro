@@ -152,6 +152,53 @@ test('contraseña restablecida con la app abierta: el paso va encima y lo que se
   expectSyntheticNetworkOnly(backend);
 });
 
+test('los atajos de la app no actúan detrás del cambio de contraseña', async ({ page }, testInfo) => {
+  test.skip(isMobileProject(testInfo), 'atajos de teclado: solo PC');
+  const backend = await installMockBackend(page);
+  await seedStorage(page);
+  await openApp(page, ACCOUNTS.EDITOR);
+  await goToProposals(page);
+  await page.getByRole('button', { name: /Nueva simulación/i }).first().click();
+  const draft = page.locator('input[type="text"]:focus');
+  await draft.fill('Ferretería a medio escribir');
+  // Oyente en captura sobre `document`, como los de varias ventanas de la app (Escape y trampas de foco).
+  await page.evaluate(() => {
+    const seen: string[] = [];
+    (window as unknown as { __keys: string[] }).__keys = seen;
+    document.addEventListener('keydown', (event) => seen.push(event.key), true);
+    window.addEventListener('keydown', (event) => seen.push(`window:${event.key}`));
+  });
+  backend.accounts.temporaryPassword('EDITOR', TEMPORARY, { keepSession: true });
+  await refocus(page);
+  await expect(passwordTitle(page)).toBeVisible();
+  // Con el foco en un campo del paso y sin foco en nada (tras pulsar en el fondo).
+  for (const blurred of [false, true]) {
+    await page.getByLabel('Contraseña temporal', { exact: true }).focus();
+    if (blurred) await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+    for (const key of ['Escape', 'Control+z', 'Control+Shift+z']) await page.keyboard.press(key);
+  }
+  const leaked = await page.evaluate(() => (window as unknown as { __keys: string[] }).__keys.filter((key) => key.startsWith('window:') || key === 'Escape'));
+  expect(leaked).toEqual([]);
+  // El teclado sí sirve en el paso: el ⓘ se cierra con Escape y se recorre con Tab.
+  const tip = page.getByTestId('password-overlay').locator('button[aria-describedby]').first();
+  await tip.focus();
+  const text = page.locator(`[id="${await tip.getAttribute('aria-describedby')}"]`);
+  await expect(text).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(text).toBeHidden();
+  await page.getByLabel('Contraseña temporal', { exact: true }).focus();
+  await page.keyboard.press('Tab');
+  expect(await page.evaluate(() => !!document.activeElement?.closest('[data-testid="password-overlay"]'))).toBe(true);
+  await expect(page.getByLabel('Contraseña temporal', { exact: true })).not.toBeFocused();
+  await page.getByLabel('Contraseña temporal', { exact: true }).fill(TEMPORARY);
+  await page.getByLabel('Nueva contraseña', { exact: true }).fill(OWN);
+  await page.getByLabel('Repite la contraseña').fill(OWN);
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('password-overlay')).toHaveCount(0);
+  await expect(page.locator('input[type="text"]').filter({ visible: true }).first()).toHaveValue('Ferretería a medio escribir');
+  expectSyntheticNetworkOnly(backend);
+});
+
 test('cerrar sesión con cambios sin sincronizar: cancelar, sincronizar, conservar y otra cuenta', async ({ page }, testInfo) => {
   const device = isMobileProject(testInfo) ? 'movil-390' : 'pc-1440';
   const backend = await installMockBackend(page);

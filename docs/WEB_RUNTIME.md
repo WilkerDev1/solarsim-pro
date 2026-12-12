@@ -94,7 +94,7 @@ La misma puerta en escritorio y web (`src/features/session/components/AccessGate
 - **Propuestas sin cuenta.** Si el espacio `local` guardado (activo o archivado en `organizationWorkspaces.local`) tiene propuestas, la tarjeta de inicio de sesión muestra «Tienes N propuestas guardadas en este equipo sin cuenta · Exportar copia (.json)», que descarga esas propuestas y sus clientes locales con el formato de respaldo de siempre (`type: 'projects_backup'`, el que acepta el importador). No se asignan a ninguna organización ni se borran; con sesión siguen en el archivo `local` (`src/features/session/localWorkspaceBackup.ts`).
 - **426.** «Actualiza SolarSim» dentro de la puerta; en escritorio con la búsqueda de actualización (`UpdateModal`), en web con «Recargar página».
 - **Web.** Solo la pestaña con el cerrojo de escritura descarga; las demás esperan. La propiedad se comprueba entre pasos y antes de cada escritura: si otra pestaña roba el cerrojo, esta aborta lo que tenía en vuelo, no aplica lo que llegue, no corre ningún paso posterior (el catálogo no sube cambios pendientes) y lo dice como «Otra pestaña tiene el control», nunca como «sin espacio».
-- **MCP local (Electron).** Al desmontarse App (cerrar sesión vuelve a la puerta), el renderer avisa a main (`mcp:renderer-not-ready`) y las llamadas responden `renderer_not_ready` al instante en vez de agotar el tiempo de espera.
+- **MCP local (Electron).** Al desmontarse App (cerrar sesión vuelve a la puerta), el renderer avisa a main (`mcp:renderer-not-ready`) y las llamadas responden `renderer_not_ready` al instante en vez de agotar el tiempo de espera. Lo mismo con el [cambio obligatorio de contraseña](#cambio-obligatorio-de-contraseña), aunque ahí App siga montada; al cambiarla se vuelve a anunciar.
 - En PC es una tarjeta centrada; en el móvil ocupa `100dvh` con las zonas seguras. Respeta el modo claro u oscuro. Las aclaraciones van en ⓘ; solo los errores reales usan color de error.
 - **Cerrar sesión** vuelve a la puerta sin borrar el espacio de la organización (se archiva); volver a entrar con la misma cuenta no repite la descarga. Con cambios sin sincronizar, primero [pregunta](#cerrar-sesión-con-cambios-sin-sincronizar).
 - La API tiene cerrado `/api/auth/register` (403 `registration_disabled`); el cliente no lo llama.
@@ -105,6 +105,8 @@ Una cuenta con contraseña temporal (`currentUser.mustChangePassword`) ve «Crea
 
 - **La temporal no se guarda.** Vive en una variable del slice, nunca en el estado ni en disco, y se olvida al cambiarla, al cerrar sesión, al cambiar de sesión o si el servidor la rechaza. Recién tecleada no se vuelve a pedir; tras recargar, o si el aviso llega con la app abierta, la tarjeta pide «Contraseña temporal».
 - **Con la app abierta.** Un 403 `password_change_required` de cualquier ruta muestra el mismo paso encima (`PasswordOverlay`, diálogo nativo que no se cierra con Escape). App sigue montada y la época de sesión no cambia: los borradores siguen donde estaban y los cambios locales, en su cola.
+- **Mientras tanto nada actúa por la persona.** `accessHold` (`src/features/session/accessGate.ts`; también con la cuenta suspendida) lo comprueban el puente MCP, todas las entradas de las herramientas de agentes (leer, escribir, confirmar, deshacer y las que ya estaban en marcha), el asistente (corta el turno, devuelve la cola al compositor y no envía) y el acceso a la IA, también con la clave del dispositivo. El transporte retiene además toda petición con ese token que no sea `/api/auth/*`, a la API o al visor (`credentialOnHold`: responde el mismo 403 sin salir a la red). Los atajos de App no reciben el teclado.
+- **Respuestas tardías.** Cambiar la contraseña sube la generación de la credencial (`credentialsGeneration` en `syncAuthSlice.ts`), no la época: una respuesta de `/me`, de la ficha o de un cambio de organización que salió con la anterior se descarta, sea correcta o un rechazo. Un rechazo que llega mientras el cambio espera respuesta se aplaza y solo cierra la sesión si el cambio no se confirma.
 - **Restablecida por un ADMIN.** El servidor invalida antes el token (`credentials_changed`), así que el camino habitual es `ReauthDialog` → entrar con la temporal → este paso.
 - **Reglas y errores.** Las de la API: entre 8 y 256 caracteres y distinta de la temporal. Los errores se muestran en español por `code`, en su campo y con el foco. El 429 pide esperar (en otro origen `Retry-After` no es legible y se dice «unos minutos»). Sin conexión no se puede cambiar: se dice y queda «Cerrar sesión».
 
@@ -140,7 +142,9 @@ Lo sincronizado de la organización se comparte; lo pendiente es de quien lo hiz
 2. Los cursores de descarga se reinician para que la cuenta nueva reciba la versión del servidor de esos registros.
 3. Cuando la dueña vuelve a entrar, recupera sus pendientes y se suben.
 
-Un espacio archivado por una versión anterior no dice de quién son sus pendientes: se queda como estaba y los recibe quien entre.
+Un espacio archivado por una versión anterior no dice de quién son sus pendientes: se queda como estaba y los recibe quien entre primero.
+
+Al unir espacios del [mismo servidor escrito de otra forma](#runtime-srcplatformruntimets) (`unifyEquivalentScopes`, `src/store/persistence/equivalentServerScopes.ts`) se conserva esa propiedad: si los espacios son de cuentas distintas, lo pendiente de cada una se aparta antes de fusionar; dos parcelas de la misma cuenta se unen con las reglas de `workspaceMerge.ts` (lo distinto con el mismo id queda como «(copia local)»), y lo de la cuenta de la sesión vuelve a su espacio en ese arranque. Si uno de los espacios no dice de quién es y trae pendientes, el resultado queda sin dueño: esos los recibe quien entre primero y los de las cuentas conocidas quedan apartados.
 
 ## Almacenamiento en el navegador (`src/platform/webStorageGuard.ts`)
 
@@ -150,4 +154,4 @@ Un espacio archivado por una versión anterior no dice de quién son sus pendien
 
 ## Pruebas
 
-`testPlatformRuntime`, `testWebStorageSafety`, `testAccessGate`, `testBootstrapPull` y `testUpgradeFrom2171` (`npm test -- Platform WebStorage AccessGate BootstrapPull UpgradeFrom2171`); en Playwright, `e2e/01-…` y `e2e/08-access-gate-bootstrap.spec.ts`.
+Sesión: `testPasswordChangeGate`, `testPasswordGateAgents` (la puerta para agentes, asistente y red), `testPasswordChangeStaleResponses`, `testAccountHandover` y `testEquivalentAccountPending`. Plataforma: `testPlatformRuntime`, `testWebStorageSafety`, `testAccessGate`, `testBootstrapPull` y `testUpgradeFrom2171` (`npm test -- Platform WebStorage AccessGate BootstrapPull UpgradeFrom2171`); en Playwright, `e2e/01-…` y `e2e/08-access-gate-bootstrap.spec.ts`.

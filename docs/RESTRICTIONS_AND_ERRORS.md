@@ -8,6 +8,7 @@ Qué hace la app cuando una acción no puede salir a la nube, y qué ve el usuar
 
 - `sessionStatus(syncSettings)`: `active`, `signed_out` o `reauth_required`. El último se deriva de lo persistido: la cuenta se recuerda (`currentUser`) y el token no existe porque el servidor lo rechazó (refresco 401/403 en `fetchWithSessionRetry` o `validateSession` al arrancar). Sobrevive a reinicios sin campos nuevos.
 - `cloudAccess(syncSettings, { outdated, online, write })`: `{ ok: true, token… }` o `{ ok: false, reason, message }`. Prioridad de motivos: sesión (`signed_out`, `reauth_required`), `password_change_required` (contraseña temporal sin cambiar), `client_outdated` (426), `offline` (`navigator.onLine`), `read_only` (LECTOR en una escritura).
+- `accessHold(estado)` (`accessGate.ts`): la puerta tiene parada la app entera (contraseña temporal sin cambiar o cuenta suspendida). Agentes, asistente e IA no actúan y el transporte retiene las peticiones de datos ([detalle](WEB_RUNTIME.md#cambio-obligatorio-de-contraseña)).
 - `restrictionText(reason, acción?)`: título, detalle, mensaje de la acción bloqueada y la acción que lo resuelve (`sign_in`, `update`, `retry`, `ask_admin`).
 - `networkErrorMessage(error, respaldo)`: «Failed to fetch», `TimeoutError` y `AbortError` pasan a español; un mensaje propio de la API se conserva.
 - `readOnlyMessage(syncSettings)`: el asistente ya no dice «Tu cuenta solo puede consultar» cuando lo que pasa es que la sesión expiró.

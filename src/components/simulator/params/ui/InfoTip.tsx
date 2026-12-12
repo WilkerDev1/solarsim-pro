@@ -96,11 +96,14 @@ export const InfoTip: React.FC<InfoTipProps> = ({ text, label = 'MÃ¡s informaciÃ
     const onKeyDown = (event: KeyboardEvent) => { if (event.key === 'Escape') setDismissed(true); };
     window.addEventListener('resize', onResize);
     window.addEventListener('scroll', onScroll, true);
-    document.addEventListener('keydown', onKeyDown);
+    // Dentro de un paso que no deja pasar el teclado a la app (`PlatformShell`), `document` no recibe Escape: se escucha antes.
+    const shielded = !!buttonRef.current?.closest('[data-key-shield]');
+    const keys: Pick<Window, 'addEventListener' | 'removeEventListener'> = shielded ? window : document as unknown as Window;
+    keys.addEventListener('keydown', onKeyDown, shielded);
     return () => {
       window.removeEventListener('resize', onResize);
       window.removeEventListener('scroll', onScroll, true);
-      document.removeEventListener('keydown', onKeyDown);
+      keys.removeEventListener('keydown', onKeyDown, shielded);
       document.removeEventListener('pointerdown', onPointerDown);
     };
   }, [open, place, text, touch]);

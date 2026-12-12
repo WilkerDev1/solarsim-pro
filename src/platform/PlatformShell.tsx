@@ -75,15 +75,27 @@ const PasswordOverlay: React.FC = () => {
     if (element && !element.open) element.showModal?.();
     return () => { if (element?.open) element.close(); };
   }, []);
+  // Los atajos de App siguen registrados detrás, varios en captura sobre `document`. Se frenan antes (captura en `window`):
+  // lo pulsado sin foco en ningún diálogo abierto, y siempre Escape y Tab (cierran ventanas de App y mueven su foco). Solo
+  // se corta la propagación: escribir, recorrer el paso con Tab y el Escape nativo del diálogo siguen igual.
+  useEffect(() => {
+    const shield = (event: KeyboardEvent) => {
+      const inDialog = event.target instanceof Element && !!event.target.closest('dialog[open]');
+      if (!inDialog || event.key === 'Escape' || event.key === 'Tab') event.stopPropagation();
+    };
+    window.addEventListener('keydown', shield, true);
+    return () => window.removeEventListener('keydown', shield, true);
+  }, []);
   return (
     <dialog
       ref={ref}
       aria-label="Cambio de contraseña"
       data-testid="password-overlay"
+      data-key-shield=""
       // Escape no lo cierra (algunos navegadores cierran igual al segundo intento: se vuelve a abrir).
       onCancel={(event) => event.preventDefault()}
       onClose={() => { if (ref.current?.isConnected && !ref.current.open) ref.current.showModal?.(); }}
-      // Los atajos de App (deshacer, guardar…) no actúan detrás del paso.
+      // Lo escrito en el paso tampoco llega a los atajos de App (deshacer, guardar…).
       onKeyDown={(event) => event.stopPropagation()}
       className="m-0 h-[100dvh] max-h-none w-full max-w-none overflow-y-auto border-0 bg-transparent p-0"
     >

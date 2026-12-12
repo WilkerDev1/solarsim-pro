@@ -5,8 +5,8 @@ import { migrateLegacySpecs } from '../../shared/equipment';
 import { CLIENT_OUTDATED, isClientGateOpen } from '../../shared/clientVersion';
 import { CLIENT_IDENTITY_HEADER, CLIENT_IDENTITY_VALUE } from './clientIdentity';
 import { getWebDefaultApiOrigin } from '../platform/runtime';
-import { ACCOUNT_ERROR_CODES } from '../../shared/accounts';
-import { notifyPasswordChangeRequired, notifySessionInvalidated, notifyTokenRenewed } from './sessionEvents';
+import { ACCOUNT_ERROR_CODES, PASSWORD_CHANGE_REQUIRED_BODY } from '../../shared/accounts';
+import { credentialOnHold, notifyPasswordChangeRequired, notifySessionInvalidated, notifyTokenRenewed } from './sessionEvents';
 import { clientOutdatedText, getClientOutdated, isServerBlocked, reportClientOutdated } from './clientVersionGate';
 import { isObservationId, type EquipmentPriceObservation, type GenericPriceInfo, type ObservationInput } from '../../shared/equipmentPrices';
 import { priceHistoryFilterParams, type PriceHistoryFilter } from '../../shared/priceHistoryFilter';
@@ -278,6 +278,8 @@ export async function fetchWithSessionRetry(url: string, init: RequestInit = {},
       headers: { 'Content-Type': 'application/json' },
     });
   }
+  // Contraseña temporal pendiente: ni la API ni el visor reciben nada con este token hasta que se cambie.
+  if (token && base && !route.startsWith('/api/auth/') && credentialOnHold(token)) return Response.json(PASSWORD_CHANGE_REQUIRED_BODY, { status: 403 });
   // La API ya dijo que esta versión no puede sincronizar: no se reintenta hasta actualizar (trabajo local intacto).
   if (toApi && !isClientGateOpen(init.method ?? 'GET', route) && isServerBlocked(base)) return outdatedResponse(getClientOutdated()?.minVersion ?? null);
 

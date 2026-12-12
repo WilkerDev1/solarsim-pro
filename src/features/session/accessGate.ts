@@ -9,6 +9,7 @@ import type { AccessBlock } from '../../store/types';
 import { featureScope } from '../../../shared/applicationFeatures';
 import { qaFixturesAllowedInBuild } from '../../platform/runtime';
 import { isBootstrapDoneFor, type AccessBootstrap } from './accessBootstrap';
+import { restrictionText } from './cloudAccess';
 
 export interface AccessGateContext {
   /** Página de QA aislada (`scripts/qa/fixtures/`), que monta la app a su manera. */
@@ -45,6 +46,19 @@ export function accessGateStage(sync: Pick<SyncSettings, 'currentUser' | 'authTo
   if (passwordChangePending(sync)) return 'password_change';
   if (sync.currentUser && sync.authToken) return 'bootstrap';
   return !sync.currentUser && block ? 'blocked' : 'sign_in';
+}
+
+/**
+ * La puerta tiene parada la app entera: contraseña temporal sin cambiar (con App montada detrás del modal, para no perder
+ * borradores) o cuenta suspendida. Nadie actúa en nombre de la persona hasta que se resuelva: lo comprueban el puente MCP,
+ * las herramientas de agentes, el asistente y el acceso a la IA; la red la retiene el transporte (`credentialOnHold`).
+ * `null` si la app se puede usar (también sin sesión o con ella caducada: eso no bloquea lo local).
+ */
+export function accessHold(state: { syncSettings: Pick<SyncSettings, 'currentUser' | 'authToken'>; accessBlock: AccessBlock | null }): { code: 'password_change_required' | 'account_blocked'; message: string } | null {
+  const stage = accessGateStage(state.syncSettings, state.accessBlock);
+  if (stage === 'password_change') return { code: 'password_change_required', message: restrictionText('password_change_required').message };
+  if (stage === 'blocked') return { code: 'account_blocked', message: 'Esta cuenta ya no tiene acceso a SolarSim en este equipo. Sus datos se conservan.' };
+  return null;
 }
 
 /**
