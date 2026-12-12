@@ -226,6 +226,84 @@ Aditivo y sin variables nuevas ([ADR 0015](adr/0015-proveedor-anthropic-claude.m
 
 Rollback: la API 2.16.0 ignora la tabla nueva (no borrarla) y sigue leyendo la clave de Gemini, pero los clientes nuevos pasan a la clave del dispositivo hasta que vuelva la API nueva. Si el rollback va a durar, devolver también la web a su imagen anterior.
 
+### Organización única: marcar la principal (migración 016)
+
+Desde esta API solo la organización marcada con `organizations.is_primary` da acceso ([Organización única](DATABASE_AND_API_SPECIFICATION.md#organización-única)). Sin principal marcada la API **no arranca** (solo el staging, el desarrollo y las pruebas lo permiten con `ALLOW_UNCONFIGURED_PRIMARY=true`, y entonces el inicio de sesión responde 503 `server_not_configured`), y la composición de producción exige `PRIMARY_ORGANIZATION_ID`: hay que **marcarla antes** de recrear la API. Producción nunca define `ALLOW_UNCONFIGURED_PRIMARY`. En producción es la organización real de Electsun, `org-1788200140174-n0rgw`, cuyo id nunca cambia. `org-electsun-default` (catálogo de referencia) nunca puede ser principal y la CLI la rechaza.
+
+> **No desplegar esta API sin el gestor de cuentas.** La organización única (PR #330) y el gestor de cuentas (PR #334) se fusionan y se despliegan **juntos, en una sola imagen**. En una imagen que solo tenga la primera, `must_change_password` se guarda pero **no restringe nada**: quien entra con la contraseña temporal de `bootstrap`, o trasladado con `--require-password-change`, usa toda la API y puede crear accesos de agente sin haberla cambiado. La obligación existe solo desde el gestor de cuentas (403 `password_change_required`). Antes de construir, comprobar que la revisión lo trae: `git grep -q password_change_required <sha> -- shared/accounts.ts`.
+
+1. **Checkpoint** y ensayo de restauración. El ensayo debe terminar en `[1..16]`.
+2. **Construir la imagen** y preparar la composición candidata como en el paso 4 del [despliegue](#despliegue-de-la-api), **sin** `up` todavía, con `PRIMARY_ORGANIZATION_ID=org-1788200140174-n0rgw` ya en el `.env` de la API: la composición la exige y no se interpreta sin ella (tampoco para los `run --rm` siguientes). **La candidata no puede salir solo de cambiar la etiqueta de la composición anterior** (el `sed` del paso 4): esa composición no declara la variable en `environment:` del servicio `api`, y ponerla en el `.env` no basta para que llegue al contenedor. Tras el `sed`, añadir a mano en `environment:` de `api` de la candidata la línea de `infra/services/solarsim-api/docker-compose.yml` de esta revisión (`PRIMARY_ORGANIZATION_ID: ${PRIMARY_ORGANIZATION_ID:?…}` y, para el gestor de cuentas, `REFRESH_WINDOW_DAYS: ${REFRESH_WINDOW_DAYS:-30}`: sin declararla, el valor del `.env` no se aplica y rige el predeterminado de 30 días), sin tocar `docker-compose.yml` ni la copia del checkpoint (`docker-compose.before.yml`), que son la vuelta atrás. Comprobar antes de seguir que `docker compose -f $C config | grep PRIMARY_ORGANIZATION_ID` muestra el id; si no muestra nada, la candidata está mal preparada. Las órdenes siguientes usan la imagen nueva en contenedores de un solo uso, en la red de la base, mientras la API anterior sigue sirviendo:
+
+   ```bash
+   cd ~/servicios/solarsim-api
+   C=docker-compose.<versión>-<sha>.candidate.yml
+   docker compose -f $C run --rm --no-deps api node dist/server/src/cli/migrate.js
+   ```
+
+   Debe imprimir `{"migrations":[1,…,16]}`. La 016 es aditiva y la API 2.17.1 sigue funcionando sobre ella.
+3. **Inventario** (solo lectura):
+
+   ```bash
+   docker compose -f $C run --rm --no-deps api node dist/server/src/cli/primaryOrganization.js --org org-1788200140174-n0rgw --dry-run
+   ```
+
+   Revisar el JSON: `organizations` (cuentas, activas y propuestas de cada una; las demás quedan retiradas), `usersByOrganization`, `membershipsIntoTarget`, `pendingInvitations` (dejan de servir: avisar a quien la esperaba y crearle la cuenta), `agentGrants` (siguen valiendo si su dueño está en la principal) y `wouldAdopt`/`blockedWithoutAdopt`. Si `wouldAdopt` no está vacío, son cuentas cuyo único vínculo con la principal es una membresía secundaria: confirmar con el responsable antes de usar `--adopt`, que las mueve a la principal con el rol de esa membresía. Guardar la salida con el checkpoint.
+
+   **Invitación pendiente de producción.** El inventario de producción tiene una invitación pendiente; desde esta API las invitaciones responden 410 y dejan de servir. Si su correo no tiene cuenta, un ADMIN la crea desde «Cuentas del equipo». Si el correo ya tiene cuenta en una organización retirada (el correo es único en toda la base), crearla responde 409 `email_in_retired_organization` y hay que trasladarla después del paso 4:
+
+   ```bash
+   docker compose -f $C run --rm --no-deps api node dist/server/src/cli/primaryOrganization.js --adopt-email <correo> --role EDITOR --dry-run
+   ```
+
+   No añadir aquí `--require-password-change`: en este paso nadie tiene todavía el cliente con cambio de contraseña y la persona quedaría bloqueada ([ventana](#gestor-de-cuentas-contraseñas-temporales)). Revisar el plan (`fromOrganizationId`, `role`, `suspendedIn`) y repetir sin `--dry-run`. Si `suspendedIn` no está vacío, un ADMIN había suspendido a esa persona (`own`: su cuenta; `primary`: su membresía en Electsun) y la orden se niega (`error`, salida 1): confirmarlo con el responsable antes de añadir `--reactivate`, que le devuelve el acceso. En una transacción la cuenta pasa a la principal con ese rol (LECTOR si no se indica), sube `auth_version` (sus tokens anteriores mueren), se revocan sus accesos de agente, deja su organización anterior como membresía inactiva y, con `--require-password-change`, debe cambiar la contraseña al entrar. Los datos de la organización retirada no se mueven. Repetirlo no cambia nada (`changed: false`). Comunicarle la contraseña de siempre o, si no la recuerda, que un ADMIN se la restablezca.
+4. **Marcar**: la misma orden sin `--dry-run` (y con `--adopt` solo si se decidió en el paso anterior). Una sola transacción quita la marca anterior y pone la nueva. La API anterior ignora la columna, así que no cambia nada hasta recrearla.
+5. **Comprobar antes del `up`**, con la API anterior todavía sirviendo. `PRIMARY_ORGANIZATION_ID` (definida en el paso 2) es solo una comprobación: si no coincide con la fila marcada, o no hay ninguna, la API nueva no arranca. Con el mismo id que está en el `.env`, escrito a mano:
+
+   ```bash
+   docker compose -f $C config | grep PRIMARY_ORGANIZATION_ID
+   docker compose -f $C run --rm --no-deps api node dist/server/src/cli/primaryOrganization.js --org "<id>" --dry-run
+   ```
+
+   Seguir solo si `current.id` es exactamente ese id (`current` es la principal marcada; `null` significa que falta el paso 4) y la primera orden muestra el mismo valor.
+6. **API**: copiar la candidata y `docker compose up -d --no-deps --no-build api`. **Este paso elimina el contenedor anterior antes de saber si el nuevo arranca**: con un valor que no coincide, `restart: unless-stopped` deja la API en un bucle de reinicios y sin servicio. (Solo si la variable *falta* se conserva el contenedor anterior, porque Compose no llega a interpretar la composición). Comprobar enseguida `docker compose ps api` y `docker compose logs --tail 50 api`; si reinicia con `PRIMARY_ORGANIZATION_ID does not match…` y no se corrige al momento (arreglar el `.env` y repetir el `up`), volver a la composición del checkpoint:
+
+   ```bash
+   cp ~/backups/<checkpoint>/docker-compose.before.yml docker-compose.yml
+   docker compose up -d --no-deps --no-build api
+   ```
+
+   La imagen anterior funciona sobre la 016 (ver el rollback de esta sección). Con la API arrancada, verificar como en el paso 5 del despliegue y además: una cuenta de Electsun inicia sesión, `GET /api/organizations` devuelve una sola organización y `POST /api/auth/register` responde 403 `registration_disabled`.
+7. **Web**: la imagen de Caddy nueva devuelve en modo `proxy` el mismo cuerpo de registro cerrado que la API. Es un cambio de texto; puede ir después.
+8. Worker y MCP remoto no cambian (el selector de organizaciones del OAuth desaparece en la API). `MIN_CLIENT_VERSION` tampoco.
+
+Instalación nueva (sin datos): elegir el id, ponerlo en `PRIMARY_ORGANIZATION_ID` del `.env` y ejecutar, con ese mismo id escrito a mano (la shell del host no lee el `.env`: `"$PRIMARY_ORGANIZATION_ID"` llegaría vacío), `docker compose run --rm --no-deps api node dist/server/src/cli/bootstrap.js --org-id "<id>" --org-name <nombre> --admin-name <nombre> --admin-email <correo>`, que crea la organización principal y su primer ADMIN, e imprime una sola vez su contraseña temporal. `--admin-password-stdin` (con `-T` y la contraseña por la entrada estándar) la fija sin imprimirla, como hace el staging.
+
+Rollback: la imagen anterior funciona sobre la 016 y la marca, pero vuelve a abrir el registro, las invitaciones y el acceso de las organizaciones retiradas. No quitar la marca: la API nueva la necesita al volver. Al volver a la imagen anterior, los tokens (JWT y de agente) de las cuentas de organizaciones retiradas vuelven a valer y `POST /api/auth/register` vuelve a crear organizaciones: Caddy cierra el registro solo en la web; el escritorio llama a la API directamente y no pasa por esa regla. Un rollback corto basta revisarlo al volver; uno largo exige revisar al terminar las cuentas, organizaciones, invitaciones y accesos de agente creados o usados mientras tanto (`primaryOrganization --org <id> --dry-run` los lista) y suspender o revocar lo que no corresponda.
+
+### Gestor de cuentas (contraseñas temporales)
+
+La API del [gestor de cuentas](DATABASE_AND_API_SPECIFICATION.md#gestor-de-cuentas) va en la misma imagen que la organización única, después de marcar la principal (sección anterior), y no añade migración: usa las columnas de la 016.
+
+1. **Checkpoint** y ensayo hasta `[1..16]`, como siempre. Guardar con él la salida del `--dry-run` de `primaryOrganization` (inventario de cuentas por organización): es la referencia para revisar después quién quedó activo.
+2. Opcional: `REFRESH_WINDOW_DAYS` en el `.env` (por defecto 30). Un valor fuera de 1–365 impide arrancar: como en el [paso 6 de la sección anterior](#organización-única-marcar-la-principal-migración-016), `docker compose up -d` ya habrá eliminado el contenedor anterior y la API queda en un bucle de reinicios. Comprobar el valor antes del `up` (`docker compose -f $C config | grep REFRESH_WINDOW_DAYS`) y, si ocurre, corregir el `.env` y repetir el `up`, o volver a `docker-compose.before.yml`.
+3. **API primero**, con `MIN_CLIENT_VERSION` sin cambios: `docker compose up -d --no-deps --no-build api`. Verificar además que un ADMIN lista el equipo con `version`, `status` y `mustChangePassword` (`GET /api/users`) y que `GET /api/bootstrap` responde con su sesión. El cliente nuevo necesita esta API: contra la anterior, crear una cuenta da 400, `/api/auth/password`, `/api/me/profile` y `/api/bootstrap` dan 404, y las cuentas llegan sin `version`.
+4. **Cliente** (web y release de escritorio) con las páginas «Cuentas del equipo» y «Mi cuenta», solo cuando la API ya está verificada.
+5. **Worker y MCP remoto en esa misma versión**, antes de subir el mínimo: también pasan por la compuerta de versión. Con el mínimo por encima de la suya, el Worker responde 503 al publicar propuestas y las herramientas del MCP, `service_outdated`.
+6. **Subir `MIN_CLIENT_VERSION`** a la versión de ese cliente en el `.env` y recrear solo `api` ([procedimiento](MAINTENANCE_AND_UPDATES.md#versión-mínima-de-cliente)), enseguida después de los pasos 4 y 5.
+7. Las sesiones de Electsun siguen valiendo: el despliegue no cambia `auth_version`. Quien reciba una contraseña temporal (alta o restablecimiento) solo puede cambiarla hasta hacerlo; también sus tokens de agente.
+
+**Ventana entre los pasos 3 y 6.** Los clientes anteriores (2.17.1 y 2.18.0) siguen sincronizando, pero no conocen las contraseñas temporales:
+
+- No administran cuentas: la API les responde 400 `client_update_required` («Actualiza SolarSim para administrar cuentas») al crear, editar, restablecer o retirar.
+- Una persona con uno de esos clientes a la que un ADMIN le restablece la contraseña (desde el cliente nuevo) **inicia sesión pero recibe 403 `password_change_required` en todo lo demás, sin pantalla para cambiarla**. Lo mismo ocurre con una cuenta recién creada o trasladada con `--require-password-change`.
+
+Por eso, hasta completar el paso 6 no se crean cuentas, no se restablecen contraseñas y no se usa `--require-password-change`, salvo que esa persona ya tenga el cliente nuevo. Si hace falta antes, adelantar los pasos 4 a 6. A quien ya quedó atrapado le basta actualizar e iniciar sesión.
+
+La cuenta que crea la CLI `bootstrap` sin `--admin-password-stdin` debe cambiar su contraseña temporal al entrar; con la bandera la contraseña ya es la definitiva.
+
+Rollback: la API anterior ignora `must_change_password`, así que una cuenta con contraseña temporal entraría con ella sin cambiarla. Antes de volver atrás, revisar `SELECT email FROM users WHERE must_change_password` y avisar a esas personas.
+
 ## Rollback de la API
 
 1. Detener escritores nuevos y coordinar clientes. Guardar un dump posterior que contenga las escrituras recientes.

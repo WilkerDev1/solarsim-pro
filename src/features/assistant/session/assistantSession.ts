@@ -63,6 +63,8 @@ import { appendThought, finishToolEntry, logValue, type TurnLogEntry } from '../
 import { DEFAULT_TRANSCRIPTION_MODEL, VOICE_NOTE_LIMITS, transcribeAudio } from '../../../services/llm/transcription';
 import { isLlmError } from '../../../services/llm/errors';
 import { createAiClient, currentAiAccess, ensureAiAccess } from '../../ai/aiClient';
+import { accessHold } from '../../session/accessGate';
+import { STOP_NOTICES } from './stopNotices';
 import { AiUnavailableError, shouldCheckOrganizationAiKey, type AiAccess, type AiUnavailableReason } from '../../ai/aiAccess';
 
 export interface SessionUserMessage {
@@ -234,7 +236,6 @@ export interface AssistantSession {
 export const MAX_HISTORY_TURNS = 12;
 /** Bytes de adjuntos que viajan en línea con el mensaje (las imágenes, ya reducidas); por encima, solo la referencia (el modelo lo lee con read_chat_file o extract_invoice). */
 export const INLINE_ATTACHMENT_BUDGET = 6 * 1024 * 1024;
-export const DISABLED_NOTICE = 'Detenido: el asistente se desactivó en Ajustes.';
 /** Claude no recibe audio: sin Gemini no hay con qué transcribir, y la nota nunca se le envía. */
 export const VOICE_NEEDS_GEMINI_MESSAGE = 'Las notas de voz requieren Google Gemini para transcribir audio. Configura una clave de Gemini en Ajustes → IA o escribe tu mensaje.';
 /** Por qué no se puede transcribir: con otro proveedor activo, que falte la clave de Gemini necesita su explicación. */
@@ -372,8 +373,12 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
   };
 
   const assistantEnabled = () => store().appAssistantEnabled === true;
+  /** La puerta tiene parada la app (contraseña temporal): ni modelo ni herramientas, aunque el panel siga montado detrás. */
+  const held = () => accessHold(store());
   const syncEnabled = () => {
-    if (!assistantEnabled() && state.busy) controller?.abort('disabled');
+    if (!state.busy) return;
+    if (!assistantEnabled()) controller?.abort('disabled');
+    else if (held()) controller?.abort('held');
   };
 
   const references = (turn: TurnState): AssumptionReferences => {
@@ -454,6 +459,7 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
 
     const abort = new AbortController();
     controller = abort;
+    const stopNotice = () => STOP_NOTICES[String(abort.signal.reason)];
     turnFiles = files;
     set({ messages: [...state.messages, userMessage, assistant], busy: true, ...(fromQueue ? {} : { draft: '', files: [], composerError: '', voiceDraft: false }) });
     // Lo que el turno aplicó o dejó incompleto, para el resumen (`missing`) y para decidir si se ofrece reintentar.
@@ -653,8 +659,8 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
       const appliedSomething = Object.values(assistant.turn.tools).some((call) => call.status === 'applied' || call.status === 'pending_confirmation');
       const notice = result.outcome === 'finished'
         ? (assistant.turn.text.trim() ? undefined : localTurnSummaryText(assistant.turn, 'finished', toolCount))
-        : result.outcome === 'cancelled' && abort.signal.reason === 'disabled'
-          ? localTurnSummaryText(assistant.turn, 'cancelled', toolCount).replace(/^Detenido\./, DISABLED_NOTICE)
+        : result.outcome === 'cancelled' && stopNotice()
+          ? localTurnSummaryText(assistant.turn, 'cancelled', toolCount).replace(/^Detenido\./, stopNotice()!)
           : localTurnSummaryText(assistant.turn, result.outcome, toolCount, result.error);
       update((m) => ({
         ...m, liveText: '', progressText: undefined, thinking: undefined, outcome: result.outcome,
@@ -678,10 +684,9 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
         set({ files: [...files, ...state.files] });
       }
       const loopError: LoopError = { code: cancelled ? 'cancelled' : unavailable ? (error.reason === 'missing' ? 'missing_key' : error.reason) : 'failed', message: error instanceof Error ? error.message : 'No se pudo completar la consulta.' };
-      const disabled = abort.signal.reason === 'disabled';
       if (cancelled) reduce({ type: 'turn_finished', summary: {} });
       else reduce({ type: 'recoverable_error', code: loopError.code, message: loopError.message, recoverable: false });
-      update((m) => ({ ...m, log: [...(m.log ?? []), { at: Date.now(), type: 'closed', outcome: cancelled ? 'cancelled' : 'failed', toolCalls: toolCount, ...(cancelled ? {} : { error: loopError }) }], liveText: '', progressText: undefined, thinking: undefined, outcome: cancelled ? 'cancelled' : 'failed', ...(cancelled ? { notice: disabled ? DISABLED_NOTICE : 'Detenido.' } : { error: loopError, retryText: text }) }));
+      update((m) => ({ ...m, log: [...(m.log ?? []), { at: Date.now(), type: 'closed', outcome: cancelled ? 'cancelled' : 'failed', toolCalls: toolCount, ...(cancelled ? {} : { error: loopError }) }], liveText: '', progressText: undefined, thinking: undefined, outcome: cancelled ? 'cancelled' : 'failed', ...(cancelled ? { notice: stopNotice() ?? 'Detenido.' } : { error: loopError, retryText: text }) }));
     } finally {
       if (controller === abort) controller = undefined;
       if (activeTurn === turnRef) activeTurn = undefined;
@@ -746,6 +751,7 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
     const message = state.messages.find((m): m is SessionAssistantMessage => m.role === 'assistant' && m.turn.pendingConfirmations.some((p) => p.actionId === actionId));
     if (message?.resolutions?.[actionId]) return { success: false, error: ALREADY_RESOLVED };
     const result = store().confirmAgentAction(actionId);
+    if (result.held) return result;
     if (message) patchMessage(message.id, (m) => {
       const next: SessionAssistantMessage = { ...m, resolutions: { ...m.resolutions, [actionId]: result.success ? 'applied' : result.error || 'No se pudo aplicar.' } };
       return result.success ? syncCreatedProposals(next) : next;
@@ -767,7 +773,8 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
     },
     async send(input) {
       syncOwner();
-      if (state.loadingFiles > 0) return;
+      // El panel queda detrás de la puerta: lo escrito sigue en el compositor.
+      if (held() || state.loadingFiles > 0) return;
       const text = (input ?? state.draft).trim();
       if (!text) return;
       if (state.busy) {
@@ -798,8 +805,8 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
         if (myGeneration !== generation) return;
         const queued = state.queued;
         if (!queued) { if (state.busy && !controller) set({ busy: false }); return; }
-        // Apagado en Ajustes mientras esperaba: no se envía; vuelve al compositor.
-        if (!assistantEnabled()) { returnQueueToComposer(); set({ busy: false }); return; }
+        // Apagado en Ajustes (o contraseña temporal) mientras esperaba: no se envía; vuelve al compositor.
+        if (!assistantEnabled() || held()) { returnQueueToComposer(); set({ busy: false }); return; }
         set({ queued: null });
         next = { text: queued.text, files: [...queued.files] };
         fromQueue = true;

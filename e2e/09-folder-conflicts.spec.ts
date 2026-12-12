@@ -1,14 +1,15 @@
 /**
  * Conflictos de carpeta en la interfaz real (`docs/WEB_RUNTIME.md`, «Editado aquí y borrado en el servidor»):
  * - una carpeta editada aquí y borrada en el servidor: aviso con sus dos salidas y fuera de los destinos para mover;
- * - el conflicto de otra cuenta del mismo equipo: sin editar, eliminar ni resolver, solo un ⓘ con el motivo.
+ * - otra cuenta del mismo equipo no ve ese conflicto (queda apartado para su dueña, que lo recupera al volver);
+ * - el conflicto ajeno que una versión anterior dejó en el espacio común: sin editar, eliminar ni resolver, solo un ⓘ.
  * Todo con el backend sintético; las capturas van a `E2E_SCREENSHOT_DIR`.
  */
 import { expect, test, type Page } from '@playwright/test';
-import { ACCOUNTS, API_ORIGIN, ORG_ID, PROPOSAL_NAME, userJson } from './helpers/fixtures';
+import { ACCOUNTS, API_ORIGIN, ORG_ID, PROPOSAL_NAME, STORAGE_KEY } from './helpers/fixtures';
 import { installMockBackend } from './helpers/mockBackend';
 import { goToProposals } from './helpers/navigation';
-import { expectNoHorizontalOverflow, expectSyntheticNetworkOnly, isMobileProject, login, openApp, seedStorage, shot } from './helpers/app';
+import { expectNoHorizontalOverflow, expectSyntheticNetworkOnly, isMobileProject, login, openApp, seedStorage, shot, waitForSplash } from './helpers/app';
 
 const HELD = 'Licitaciones Cibao';
 const EDITED = 'Licitaciones Cibao 2026';
@@ -53,13 +54,7 @@ for (const theme of ['light', 'dark'] as const) {
     const backend = await installMockBackend(page);
     const server = await folderServer(page);
     // La segunda cuenta del equipo también es ADMIN: sin el conflicto ajeno sí vería editar y eliminar.
-    const other = { ...userJson(ACCOUNTS.EDITOR), name: 'Otra Admin Sintética', role: 'ADMIN' };
-    await page.route(`${API_ORIGIN}/api/auth/*`, async (route) => {
-      const request = route.request();
-      const mine = request.headers().authorization === `Bearer ${ACCOUNTS.EDITOR.token}` || (request.postData() ?? '').includes(ACCOUNTS.EDITOR.email);
-      if (request.method() === 'OPTIONS' || !mine) return route.fallback();
-      return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify({ success: true, token: ACCOUNTS.EDITOR.token, user: other }) });
-    });
+    backend.accounts.edit('EDITOR', { name: 'Otra Admin Sintética', role: 'ADMIN' });
     await seedStorage(page, { theme });
     await openApp(page, ACCOUNTS.ADMIN);
     await editThenDeletedOnServer(page, server);
@@ -71,12 +66,42 @@ for (const theme of ['light', 'dark'] as const) {
     await expect(notice.getByRole('button', { name: 'Conservar como carpeta nueva' })).toBeVisible();
     await shot(page, `w2-acceso-carpeta-borrada-pc-1440-${theme}.png`);
 
-    // Otra cuenta en el mismo equipo: ni aviso con acciones ni controles de esa carpeta.
-    await page.getByTitle('Cuenta de organización conectada').click();
-    await page.getByRole('button', { name: 'Cerrar Sesión' }).click();
+    // Otra cuenta en el mismo equipo: ni la copia sin sincronizar, ni su aviso, ni controles de esa carpeta.
+    const signOut = async (keep: boolean) => {
+      await page.getByTitle('Cuenta de organización conectada').click();
+      await page.getByRole('button', { name: 'Cerrar Sesión' }).click();
+      if (keep) await page.getByRole('button', { name: /^Salir y conservarlos? en este equipo$/ }).click();
+    };
+    await signOut(true);
     await login(page, ACCOUNTS.EDITOR);
-    await page.getByRole('button', { name: /^Volver a SolarSim/ }).click();
     const grid = page.getByRole('region', { name: 'Carpetas de propuestas' });
+    await expect(grid.getByRole('button', { name: `Editar carpeta ${OPEN}` })).toBeVisible();
+    await expect(page.getByText(EDITED)).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Descartar mi copia' })).toHaveCount(0);
+
+    // Su dueña vuelve y lo encuentra con sus dos salidas.
+    await signOut(false);
+    await login(page, ACCOUNTS.ADMIN);
+    await expect(notice.getByRole('button', { name: 'Descartar mi copia' })).toBeVisible();
+    await expect(notice.getByRole('button', { name: 'Conservar como carpeta nueva' })).toBeVisible();
+
+    // Una versión anterior no apartaba nada: el conflicto ajeno quedó en el espacio común que hoy abre la otra cuenta.
+    await signOut(true);
+    await login(page, ACCOUNTS.EDITOR);
+    await expect(grid.getByRole('button', { name: `Editar carpeta ${OPEN}` })).toBeVisible();
+    await page.addInitScript(([key, owner]) => {
+      if (window.sessionStorage.getItem('e2e-legacy')) return;
+      window.sessionStorage.setItem('e2e-legacy', '1');
+      const data = JSON.parse(window.localStorage.getItem(key)!);
+      const space = Object.keys(data.state.accountPending).find((name) => name.endsWith(`|${owner}`))!;
+      const { folders, folderChanges } = data.state.accountPending[space];
+      data.state.folders.push(...folders);
+      Object.assign(data.state.folderChanges, folderChanges);
+      delete data.state.accountPending[space];
+      window.localStorage.setItem(key, JSON.stringify(data));
+    }, [STORAGE_KEY, ACCOUNTS.ADMIN.id] as const);
+    await page.reload();
+    await waitForSplash(page);
     await expect(grid.getByRole('button', { name: `Editar carpeta ${OPEN}` })).toBeVisible();
     await expect(grid.getByRole('button', { name: `Editar carpeta ${EDITED}` })).toHaveCount(0);
     await expect(grid.getByRole('button', { name: `Eliminar carpeta ${EDITED}` })).toHaveCount(0);

@@ -30,6 +30,11 @@ export function serializeSimulationStore(state: SimulationStore) {
     syncSettings: state.syncSettings,
     // Primera configuración (puerta de acceso): `done` solo tras un guardado confirmado.
     accessBootstrap: state.accessBootstrap,
+    // Cuenta suspendida en este equipo, última cuenta conocida del espacio y pendientes apartados por cuenta.
+    accessBlock: state.accessBlock,
+    knownAccount: state.knownAccount,
+    lastAccountId: state.lastAccountId,
+    accountPending: state.accountPending,
     equipmentCatalog: state.equipmentCatalog,
     deletedEquipmentIds: state.deletedEquipmentIds,
     equipmentChanges: state.equipmentChanges,

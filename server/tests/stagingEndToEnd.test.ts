@@ -6,6 +6,7 @@ import {
   type EphemeralPostgres,
 } from "./helpers/ephemeralPostgres.js";
 import { createApp } from "../src/app.js";
+import { primaryFollowsRequest } from "./helpers/primaryOrganization.js";
 import { migrateDatabase } from "../src/database/migrations.js";
 import { createShareViewer } from "../../workers/share-viewer/src/index.js";
 import { BENCHMARK_PROJECT } from "../../src/engine/referenceCase.js";
@@ -22,7 +23,12 @@ import {
   CLIENT_VERSION,
 } from "../../src/services/clientIdentity.js";
 import { asClient } from "./helpers/clientHeader.js";
-import { createAccount, login, seedOrganization } from "./helpers/accounts.js";
+import {
+  createAccount,
+  login,
+  provisionAccount,
+  seedOrganization,
+} from "./helpers/accounts.js";
 import { featureKeysForClient } from "../../shared/applicationFeatures.js";
 import type { ProjectSimulation } from "../../src/types/index.js";
 
@@ -50,12 +56,15 @@ before(async () => {
 
   // 3. Create API application instance
   // The suite runs the real client code: the API accepts the version the client itself reports (package.json).
-  apiApp = createApp({
+  apiApp = primaryFollowsRequest(
+    createApp({
+      pool,
+      jwtSecret,
+      logging: false,
+      minClientVersion: CLIENT_VERSION,
+    }),
     pool,
-    jwtSecret,
-    logging: false,
-    minClientVersion: CLIENT_VERSION,
-  });
+  );
   apiClient = asClient(apiApp, CLIENT_IDENTITY_VALUE);
 
   // 4. Create Worker instance with fetch routed to the synthetic API instance
@@ -86,34 +95,20 @@ before(async () => {
   anaToken = anaLogin.body.token;
   anaUser = anaLogin.body.user;
 
-  // 6. Provision and register Reader user (Vera) in the same organization
-  const veraProvision = await apiClient.request("/api/users", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${anaToken}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
+  // 6. Ana creates the Reader account (Vera); Vera replaces the temporary password on first sign-in
+  const vera = await provisionAccount(
+    apiClient,
+    anaToken,
+    {
       name: "Vera Reader",
       email: "vera@staging.example.invalid",
-      password: "password1234",
       role: "LECTOR",
-    }),
-  });
-  assert.equal(veraProvision.status, 200);
-
-  const veraLogin = await apiClient.request("/api/auth/login", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      email: "vera@staging.example.invalid",
-      password: "password1234",
-    }),
-  });
-  assert.equal(veraLogin.status, 200);
-  const veraData = (await veraLogin.json()) as any;
-  veraToken = veraData.token;
-  veraUser = veraData.user;
+    },
+    "password1234",
+  );
+  const { token: veraSessionToken, ...veraSessionUser } = vera;
+  veraToken = veraSessionToken;
+  veraUser = veraSessionUser;
 });
 
 after(async () => {
@@ -433,7 +428,8 @@ test("Staging E2E: Demostración rigurosa del recorrido autenticado de 10 pasos"
     assert.equal(meResult?.role, "ADMIN");
     assert.equal(meResult?.organizationId, anaUser.organizationId);
 
-    // PASO 5: Ajustes → Organización y equipo carga miembros e invitaciones
+    // PASO 5: Ajustes → Organización y equipo carga miembros; las invitaciones ya no existen (una sola empresa) y la
+    // 2.17.1 muestra el motivo que da la API (410), no un aviso de servidor anticuado.
     const teamResult = await SyncService.getCompanyUsers(serverUrl, freshToken);
     assert.equal(
       teamResult.success,
@@ -448,14 +444,12 @@ test("Staging E2E: Demostración rigurosa del recorrido autenticado de 10 pasos"
       serverUrl,
       freshToken,
     );
-    assert.equal(
-      invitationsResult.success,
-      true,
-      "Paso 5: Carga de invitaciones debe tener éxito",
-    );
-    assert.ok(
-      Array.isArray(invitationsResult.invitations),
-      "Paso 5: Invitaciones debe ser un arreglo",
+    assert.equal(invitationsResult.success, false);
+    assert.equal(invitationsResult.status, 410);
+    assert.match(
+      invitationsResult.error ?? "",
+      /invitaciones ya no existen/,
+      "Paso 5: el cliente muestra el motivo de la API",
     );
 
     // PASO 6: Centro empresarial → Organizaciones y equipo funciona

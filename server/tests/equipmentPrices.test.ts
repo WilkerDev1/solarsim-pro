@@ -2,13 +2,14 @@ import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import pg from "pg";
 import { createApp } from "../src/app.js";
+import { primaryFollowsRequest } from "./helpers/primaryOrganization.js";
 import { asClient } from "./helpers/clientHeader.js";
 import { migrateDatabase } from "../src/database/migrations.js";
 import {
   startEphemeralPostgres,
   type EphemeralPostgres,
 } from "./helpers/ephemeralPostgres.js";
-import { seedAdmin } from "./helpers/accounts.js";
+import { provisionAccount, seedAdmin } from "./helpers/accounts.js";
 
 const secret =
   "test-only-private-secret-never-used-outside-local-tests-0123456789";
@@ -45,19 +46,12 @@ async function request(
 const register = (name: string, organizationName?: string) =>
   seedAdmin(pool, app, name, { organizationName });
 async function provision(role: string, name: string) {
-  const created = await request("POST", "/api/users", admin, {
-    name,
-    email: `${name}@example.test`,
-    password: "isolated-password",
-    role,
-  });
-  assert.equal(created.status, 200);
-  const login = await request("POST", "/api/auth/login", undefined, {
-    email: `${name}@example.test`,
-    password: "isolated-password",
-  });
-  assert.equal(login.status, 200);
-  return { ...login.body.user, token: login.body.token };
+  return provisionAccount(
+    app,
+    admin.token,
+    { name, email: `${name}@example.test`, role },
+    "isolated-password",
+  );
 }
 const observation = (patch: Record<string, unknown> = {}) => ({
   id: newId(),
@@ -101,7 +95,10 @@ before(
     pool = database.pool;
     await migrateDatabase(pool);
     await migrateDatabase(pool);
-    raw = createApp({ pool, jwtSecret: secret, logging: false });
+    raw = primaryFollowsRequest(
+      createApp({ pool, jwtSecret: secret, logging: false }),
+      pool,
+    );
     app = asClient(raw);
     admin = await register("prices-admin");
     other = await register("prices-other", "Otra empresa");

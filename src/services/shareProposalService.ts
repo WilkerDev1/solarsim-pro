@@ -1,4 +1,5 @@
-import { networkErrorMessage } from '../features/session/cloudAccess';
+import { networkErrorMessage, restrictionText } from '../features/session/cloudAccess';
+import { credentialOnHold } from './sessionEvents';
 import { publishedNetMeteringRates, resolveNetMeteringRegime } from '../../shared/netMetering';
 import { equipmentTotals, readEquipment } from '../../shared/equipment';
 import { isWriterRole } from '../../shared/permissions';
@@ -358,6 +359,8 @@ export class ShareProposalService {
         },
       };
 
+      // Este envío no pasa por `fetchWithSessionRetry`: la misma retención con la contraseña temporal pendiente.
+      if (credentialOnHold(session.authToken)) return { success: false, error: restrictionText('password_change_required', 'publicar la propuesta').message };
       const response = await fetch(endpoint, {
         method: 'POST',
         headers: {

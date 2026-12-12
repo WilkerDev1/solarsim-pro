@@ -19,6 +19,8 @@
  *
  * El id de la copia sale de su contenido: repetir la fusión (guardado que no llegó al disco) da la misma copia, no otra más.
  * Los cursores quedan en `null`: la siguiente descarga es completa.
+ *
+ * No mira de quién es cada cambio: quien la llama separa antes lo de cuentas distintas (`splitAccountPending`).
  */
 import type { CompanyProfile, ProjectFolder, ProjectSimulation } from '../../types';
 import type { ClientRecord } from '../../types/client';
@@ -291,7 +293,11 @@ function mergeCompanies(a: Full, b: Full): MergedCollection<CompanyProfile> {
 }
 
 /** Fusiona `second` en `first` (el principal). Los dos llevan ya `scope` en sus claves, colas y conflictos. */
-export function mergeEquivalentWorkspaces(first: OrganizationWorkspace, second: OrganizationWorkspace, scope: string): Full {
+export const mergeEquivalentWorkspaces = (first: OrganizationWorkspace, second: OrganizationWorkspace, scope: string): Full =>
+  mergeWorkspacesWithIds(first, second, scope).workspace;
+
+/** La misma fusión y, por espacio, en qué id acabó cada registro: para lo que se guarda fuera de él y lo nombra (`accountPending`). */
+export function mergeWorkspacesWithIds(first: OrganizationWorkspace, second: OrganizationWorkspace, scope: string): { workspace: Full; finalId: BySide<ResolveId> } {
   const a = complete(first);
   const b = complete(second);
   const from: BySide<Full> = { primary: a, secondary: b };
@@ -572,7 +578,7 @@ export function mergeEquivalentWorkspaces(first: OrganizationWorkspace, second: 
 
   const present = idsOf(equipment.items);
   const isVisible = (id: string) => projects.items.some((p) => p.id === id && !p.isDeleted);
-  return {
+  const workspace: Full = {
     projects: projects.items,
     activeProjectId: SIDES.map((side) => resolver(side)('project', from[side].activeProjectId)).find((id) => !!id && isVisible(id)) ?? projects.items.find((p) => !p.isDeleted)?.id ?? '',
     folders: folders.items,
@@ -607,5 +613,8 @@ export function mergeEquivalentWorkspaces(first: OrganizationWorkspace, second: 
     genericPrices,
     pricePending: { observations: unionById(observations.primary, observations.secondary), voids: unionById(a.pricePending.voids, b.pricePending.voids) },
     proposalPriceLive,
+    knownAccount: a.knownAccount ?? b.knownAccount,
+    lastAccountId: a.lastAccountId ?? b.lastAccountId,
   };
+  return { workspace, finalId: bothSides(resolver) };
 }

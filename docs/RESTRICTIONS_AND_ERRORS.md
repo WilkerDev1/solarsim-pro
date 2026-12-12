@@ -7,7 +7,8 @@ Qué hace la app cuando una acción no puede salir a la nube, y qué ve el usuar
 `src/features/session/cloudAccess.ts` (puro) decide y redacta:
 
 - `sessionStatus(syncSettings)`: `active`, `signed_out` o `reauth_required`. El último se deriva de lo persistido: la cuenta se recuerda (`currentUser`) y el token no existe porque el servidor lo rechazó (refresco 401/403 en `fetchWithSessionRetry` o `validateSession` al arrancar). Sobrevive a reinicios sin campos nuevos.
-- `cloudAccess(syncSettings, { outdated, online, write })`: `{ ok: true, token… }` o `{ ok: false, reason, message }`. Prioridad de motivos: sesión (`signed_out`, `reauth_required`), `client_outdated` (426), `offline` (`navigator.onLine`), `read_only` (LECTOR en una escritura).
+- `cloudAccess(syncSettings, { outdated, online, write })`: `{ ok: true, token… }` o `{ ok: false, reason, message }`. Prioridad de motivos: sesión (`signed_out`, `reauth_required`), `password_change_required` (contraseña temporal sin cambiar), `client_outdated` (426), `offline` (`navigator.onLine`), `read_only` (LECTOR en una escritura).
+- `accessHold(estado)` (`accessGate.ts`): la puerta tiene parada la app entera (contraseña temporal sin cambiar o cuenta suspendida). Agentes, asistente e IA no actúan y el transporte retiene las peticiones de datos ([detalle](WEB_RUNTIME.md#cambio-obligatorio-de-contraseña)).
 - `restrictionText(reason, acción?)`: título, detalle, mensaje de la acción bloqueada y la acción que lo resuelve (`sign_in`, `update`, `retry`, `ask_admin`).
 - `networkErrorMessage(error, respaldo)`: «Failed to fetch», `TimeoutError` y `AbortError` pasan a español; un mensaje propio de la API se conserva.
 - `readOnlyMessage(syncSettings)`: el asistente ya no dice «Tu cuenta solo puede consultar» cuando lo que pasa es que la sesión expiró.
@@ -16,8 +17,9 @@ En la interfaz: `useCloudAccess` (misma decisión con la versión mínima y la c
 
 ## Sesión expirada (reautenticación)
 
-- Store (`syncAuthSlice`): `reauthPrompt { open, dismissedKey }` (no se persiste), `ensureReauthPrompt`, `dismissReauthPrompt`, `requestSignIn`. La invalidación y el arranque llaman a `ensureReauthPrompt`, que abre el diálogo una sola vez por sesión expirada (`reauthKey` = servidor, organización y usuario). Tras «Continuar sin conexión» solo el usuario lo reabre. Iniciar o cerrar sesión limpia el estado; una expiración nueva tras reanudar vuelve a avisar.
-- `ReauthDialog` (montado en `App`): «Tu sesión expiró por seguridad», qué queda limitado y que lo local se conserva; contraseña de la cuenta recordada, «Iniciar sesión», «Continuar sin conexión» y «Usar otra cuenta» (Ajustes › Cuenta).
+- Store (`syncAuthSlice`): `reauthPrompt { open, dismissedKey }` (no se persiste), `ensureReauthPrompt`, `dismissReauthPrompt`, `requestSignIn`. La invalidación y el arranque llaman a `ensureReauthPrompt`, que abre el diálogo una sola vez por sesión expirada (`reauthKey` = servidor, organización y usuario). Tras «Continuar sin conexión» solo el usuario lo reabre, salvo que lo descartara sin red: al volver la conexión se pide una vez más (`ensureReauthPrompt({ reconnected: true })`). Iniciar o cerrar sesión limpia el estado; una expiración nueva tras reanudar vuelve a avisar.
+- `ReauthDialog` (montado en `App`): «Tu sesión expiró por seguridad», qué queda limitado y que lo local se conserva; contraseña de la cuenta recordada, «Iniciar sesión», «Continuar sin conexión» y «Usar otra cuenta» (cierra sesión con `requestSignOut`, que avisa si hay cambios sin sincronizar). El texto depende del `code` del rechazo (`reauthText`): con `credentials_changed` pide la contraseña nueva o la temporal.
+- Caducada no es suspendida: [regla exacta](WEB_RUNTIME.md#última-cuenta-conocida).
 - `SessionStatusIndicator` en la barra lateral: llave ámbar mientras dure el estado; reabre el diálogo.
 - `syncProjectsWithServer` devuelve `reason` sin tocar la red cuando no puede salir.
 
@@ -39,7 +41,10 @@ Sin cuenta, o con cuenta sin la primera descarga terminada, la app muestra la pu
 - Configuración hecha para otra organización o servidor: no cuenta; la puerta vuelve a descargar el espacio activo.
 - Servidor guardado distinto de producción en Electron: se archiva su espacio, se suelta su sesión y la puerta pide entrar en producción.
 - Propuestas guardadas sin cuenta: «Tienes N propuestas guardadas en este equipo sin cuenta · Exportar copia (.json)»; no se asignan ni se borran.
-- Sesión expirada con la configuración hecha: no hay puerta; sigue el flujo de reautenticación de abajo.
+- Contraseña temporal: «Crea tu nueva contraseña», antes de la descarga o encima de la app si el aviso llega después ([detalle](WEB_RUNTIME.md#cambio-obligatorio-de-contraseña)).
+- Cuenta suspendida u organización retirada: «Tu cuenta está suspendida»; los datos se conservan archivados y no se pueden abrir.
+- Cerrar sesión con pendientes: «Tienes N cambios sin sincronizar» y sus [tres salidas](WEB_RUNTIME.md#cerrar-sesión-con-cambios-sin-sincronizar).
+- Sesión expirada con la configuración hecha: no hay puerta; sigue el flujo de reautenticación de arriba.
 
 ## Auditoría
 

@@ -35,6 +35,8 @@ El asistente general (desde F4) declara el [conjunto del asistente de la app](#c
 
 Las ediciones de contacto de `set_document_text` aplican las mismas reglas que la interfaz (`applyDocumentClientEdit`, [ADR 0004](adr/0004-edicion-de-proyecto.md)): reconciliación con el catálogo y autocálculo de paneles. `propose_project_update` aplica con la fachada de F3c ([contrato congelado](AGENT_CONTRACT_FREEZE.md#fachada-de-propose_project_update)), que normaliza equipos con `normalizeProjectEquipment`, la misma normalización que una edición. Ninguna herramienta de lectura escribe la propuesta.
 
+Con un cambio de contraseña obligatorio pendiente o la cuenta suspendida, ninguna herramienta lee, escribe, confirma ni deshace, venga del asistente o del MCP local: responden `password_change_required` o `account_blocked` (`accessHold`). Una acción que esperaba confirmación sigue esperando.
+
 ### Textos del documento frente a datos del proyecto
 
 Lo que el PDF imprime como texto (garantías, vigencia, nota legal y términos, servicios, alcance, párrafos, datos de la empresa) vive en el [registro de textos](PROPOSAL_DOCUMENT_EDITOR.md#el-registro-de-textos) y se cambia solo con `set_document_text`/`set_document_texts`, que escriben con `documentTextsPatch`. Lo que el motor calcula o cotiza (equipos, consumos, tarifas, precios, extras) va por `propose_project_update`. Las reglas (`AGENT_RULES_ES`) lo dicen así a todos los agentes.

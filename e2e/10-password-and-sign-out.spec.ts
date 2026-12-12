@@ -1,0 +1,355 @@
+/**
+ * Sesión de Solo Electsun en Chromium real (PC 1440 y móvil 390): contraseña temporal dentro de la puerta, restablecida con
+ * la app abierta sin perder lo que se estaba escribiendo, sin conexión, sesión caducada, cierre de sesión con cambios sin sincronizar, cuenta
+ * suspendida y segunda cuenta en el mismo equipo. Backend sintético; capturas en `E2E_SCREENSHOT_DIR`.
+ */
+import { expect, test, type Page } from '@playwright/test';
+import { ACCOUNTS, PROPOSAL_NAME, STORAGE_KEY, type SyntheticAccount } from './helpers/fixtures';
+import { installMockBackend, type MockBackend } from './helpers/mockBackend';
+import { composer, expectNoHorizontalOverflow, expectSyntheticNetworkOnly, expectTouchTarget, gate, isMobileProject, login, openApp, seedStorage, shot, waitForSplash } from './helpers/app';
+import { goToProposals, isMobileShell, openAssistantPanel } from './helpers/navigation';
+
+const TEMPORARY = 'Kx7m-Tq4w-Zh9p-Rd3n';
+const OWN = 'mi-clave-propia-2026';
+const CAROLINA = { name: 'Carolina Ventura', email: 'carolina.ventura@electsun.invalid' };
+const stored = (page: Page) => page.evaluate((key) => window.localStorage.getItem(key) ?? '', STORAGE_KEY);
+const passwordTitle = (page: Page) => page.getByRole('heading', { name: 'Crea tu nueva contraseña' });
+
+async function signIn(page: Page, email: string, password: string) {
+  await page.getByLabel('Correo').fill(email);
+  await page.getByLabel('Contraseña', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Entrar' }).click();
+}
+
+/** Como el latido de App al volver a la ventana. */
+const refocus = (page: Page) => page.evaluate(() => window.dispatchEvent(new Event('focus')));
+
+async function openAccountSettings(page: Page, account: SyntheticAccount) {
+  if (await isMobileShell(page)) {
+    await page.getByRole('button', { name: 'Abrir menú de navegación' }).click();
+    await page.getByRole('dialog', { name: 'Navegación' }).getByRole('button', { name: new RegExp(account.name) }).click();
+    await page.locator('[data-settings-shell="mobile"]').locator('button[data-section="cuenta"]').click();
+  } else {
+    await page.getByTitle('Cuenta de organización conectada').click();
+  }
+  await expect(page.locator('#sec-cuenta')).toBeVisible();
+}
+
+/** Deja una propuesta con cambios que el servidor aún no tiene, como una edición sin red, y vuelve a abrir la app. */
+async function editOffline(page: Page, backend: MockBackend, name: string) {
+  backend.pushDown = true;
+  await page.addInitScript(([key, from, to]) => {
+    if (window.sessionStorage.getItem('e2e-edited')) return;
+    window.sessionStorage.setItem('e2e-edited', '1');
+    const data = JSON.parse(window.localStorage.getItem(key)!);
+    for (const project of data.state.projects) if (project.client.name === from) { project.client.name = to; project.syncStatus = 'pending'; }
+    window.localStorage.setItem(key, JSON.stringify(data));
+  }, [STORAGE_KEY, PROPOSAL_NAME, name] as const);
+  await page.reload();
+  await waitForSplash(page);
+}
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`contraseña temporal: reglas, errores, sin conexión y continuar (${theme})`, async ({ page, context }, testInfo) => {
+    const device = isMobileProject(testInfo) ? 'movil-390' : 'pc-1440';
+    const backend = await installMockBackend(page);
+    backend.accounts.edit('EDITOR', CAROLINA);
+    backend.accounts.temporaryPassword('EDITOR', TEMPORARY);
+    await seedStorage(page, { theme });
+    await page.goto('/');
+    await signIn(page, CAROLINA.email, TEMPORARY);
+
+    await expect(passwordTitle(page)).toBeVisible();
+    await expect(passwordTitle(page)).toBeFocused();
+    await expect(gate(page)).toContainText(CAROLINA.email);
+    await expect(page.getByLabel('Contraseña temporal', { exact: true })).toHaveCount(0);
+    const next = page.getByLabel('Nueva contraseña', { exact: true });
+    const repeat = page.getByLabel('Repite la contraseña');
+    await expect(next).toHaveAttribute('autocomplete', 'new-password');
+    if (isMobileProject(testInfo)) {
+      expect((await page.getByRole('button', { name: 'Guardar y continuar' }).boundingBox())!.height).toBeGreaterThanOrEqual(48);
+      await expectTouchTarget(page.getByRole('button', { name: 'Mostrar contraseña' }));
+    }
+    // Nada de datos hasta cambiarla.
+    expect(backend.api.map((r) => r.path).filter((path) => path !== '/api/health')).toEqual(['/api/auth/login']);
+
+    // Validación local: error en su campo, con el foco.
+    await next.fill('corta');
+    await repeat.fill('corta');
+    await page.getByRole('button', { name: 'Guardar y continuar' }).click();
+    await expect(gate(page).getByRole('alert')).toHaveText('La contraseña debe tener al menos 8 caracteres.');
+    await expect(next).toBeFocused();
+    await expect(next).toHaveAttribute('aria-invalid', 'true');
+    await expectNoHorizontalOverflow(page);
+    await shot(page, `cambio-error-${device}-${theme}.png`);
+    await next.fill(TEMPORARY);
+    await repeat.fill(TEMPORARY);
+    await expect(gate(page).getByRole('img', { name: 'Pendiente' })).toHaveCount(1);
+
+    await next.fill(OWN);
+    await repeat.fill(OWN);
+    await expect(gate(page).getByText('Las contraseñas coinciden')).toBeVisible();
+    await expect(gate(page).getByRole('img', { name: 'Cumple' })).toHaveCount(2);
+    await shot(page, `cambio-${device}-${theme}.png`);
+
+    // Sin conexión se dice y se puede cerrar sesión.
+    await context.setOffline(true);
+    await expect(gate(page).getByRole('alert').filter({ hasText: 'necesitas internet' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Guardar y continuar' })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Cerrar sesión' })).toBeEnabled();
+    await shot(page, `cambio-sin-conexion-${device}-${theme}.png`);
+    await context.setOffline(false);
+
+    // Límite de intentos.
+    backend.accounts.limitPasswordAttempts(true);
+    await page.getByRole('button', { name: 'Guardar y continuar' }).click();
+    await expect(gate(page).getByRole('alert')).toContainText('Demasiados intentos. Espera');
+    backend.accounts.limitPasswordAttempts(false);
+
+    // La temporal nunca llega al disco; con la propia sigue la primera configuración.
+    expect(await stored(page)).not.toContain(TEMPORARY);
+    await page.getByRole('button', { name: 'Guardar y continuar' }).click();
+    await expect(gate(page)).toBeHidden({ timeout: 20_000 });
+    const change = backend.api.filter((r) => r.path === '/api/auth/password').at(-1)!;
+    expect(change.body).toEqual({ currentPassword: TEMPORARY, newPassword: OWN });
+    const disk = await stored(page);
+    expect(disk).not.toContain(OWN);
+    expect(disk).not.toContain(TEMPORARY);
+    await page.reload();
+    await expect(page.locator('[data-shell]')).toBeVisible();
+    await expect(gate(page)).toHaveCount(0);
+    expectSyntheticNetworkOnly(backend);
+  });
+}
+
+test('contraseña restablecida con la app abierta: el paso va encima y lo que se escribía sigue ahí', async ({ page }, testInfo) => {
+  const device = isMobileProject(testInfo) ? 'movil-390' : 'pc-1440';
+  const backend = await installMockBackend(page);
+  await seedStorage(page);
+  await openApp(page, ACCOUNTS.EDITOR);
+  if (!(await isMobileShell(page))) await openAssistantPanel(page);
+  await composer(page).fill('Borrador sin enviar');
+  backend.accounts.temporaryPassword('EDITOR', TEMPORARY, { keepSession: true });
+  await refocus(page);
+  await expect(passwordTitle(page)).toBeVisible();
+  await expect(page.getByTestId('password-overlay')).toBeVisible();
+  // Escape no lo salta y la temporal, que aquí no se tecleó, se pide.
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await expect(passwordTitle(page)).toBeVisible();
+  const temporary = page.getByLabel('Contraseña temporal', { exact: true });
+  await temporary.fill('no-es-esta-clave');
+  await page.getByLabel('Nueva contraseña', { exact: true }).fill(OWN);
+  await page.getByLabel('Repite la contraseña').fill(OWN);
+  await page.getByRole('button', { name: 'Guardar y continuar' }).click();
+  await expect(gate(page).getByRole('alert')).toContainText('La contraseña temporal no es correcta');
+  await expect(temporary).toBeFocused();
+  await shot(page, `cambio-tardio-${device}.png`);
+  await temporary.fill(TEMPORARY);
+  await page.getByRole('button', { name: 'Guardar y continuar' }).click();
+  await expect(page.getByTestId('password-overlay')).toHaveCount(0);
+  await expect(composer(page)).toHaveValue('Borrador sin enviar');
+  expectSyntheticNetworkOnly(backend);
+});
+
+test('una nota de voz a medias se descarta al aparecer el cambio de contraseña', async ({ page }) => {
+  const backend = await installMockBackend(page);
+  await seedStorage(page);
+  // Micrófono sintético: un tono, y se anota cuándo lo sueltan.
+  await page.addInitScript(() => {
+    const mic = { opened: 0, released: 0 };
+    (window as unknown as { __mic: typeof mic }).__mic = mic;
+    navigator.mediaDevices.getUserMedia = async () => {
+      const context = new AudioContext();
+      const tone = context.createOscillator();
+      const out = context.createMediaStreamDestination();
+      tone.connect(out);
+      tone.start();
+      mic.opened++;
+      for (const track of out.stream.getTracks()) {
+        const stop = track.stop.bind(track);
+        track.stop = () => { mic.released++; stop(); };
+      }
+      return out.stream;
+    };
+  });
+  const mic = () => page.evaluate(() => (window as unknown as { __mic: { opened: number; released: number } }).__mic);
+  await openApp(page, ACCOUNTS.EDITOR);
+  await openAssistantPanel(page);
+  await composer(page).fill('Borrador sin enviar');
+  await page.getByRole('button', { name: 'Grabar nota de voz' }).click();
+  await expect(page.getByRole('button', { name: 'Descartar nota de voz' })).toBeVisible();
+  expect(await mic()).toEqual({ opened: 1, released: 0 });
+
+  backend.accounts.temporaryPassword('EDITOR', TEMPORARY, { keepSession: true });
+  await refocus(page);
+  await expect(passwordTitle(page)).toBeVisible();
+  await expect.poll(async () => (await mic()).released, { message: 'la puerta suelta el micrófono' }).toBe(1);
+  await page.getByLabel('Contraseña temporal', { exact: true }).fill(TEMPORARY);
+  await page.getByLabel('Nueva contraseña', { exact: true }).fill(OWN);
+  await page.getByLabel('Repite la contraseña').fill(OWN);
+  await page.getByRole('button', { name: 'Guardar y continuar' }).click();
+  await expect(page.getByTestId('password-overlay')).toHaveCount(0);
+  // Detrás no quedó grabando nadie, lo escrito sigue y el audio no salió del equipo.
+  await expect(page.getByRole('button', { name: 'Descartar nota de voz' })).toHaveCount(0);
+  await expect(composer(page)).toHaveValue('Borrador sin enviar');
+  expect(await mic()).toEqual({ opened: 1, released: 1 });
+  expect(backend.gemini).toEqual([]);
+  expectSyntheticNetworkOnly(backend);
+});
+
+test('los atajos de la app no actúan detrás del cambio de contraseña', async ({ page }, testInfo) => {
+  test.skip(isMobileProject(testInfo), 'atajos de teclado: solo PC');
+  const backend = await installMockBackend(page);
+  await seedStorage(page);
+  await openApp(page, ACCOUNTS.EDITOR);
+  await goToProposals(page);
+  await page.getByRole('button', { name: /Nueva simulación/i }).first().click();
+  const behind = page.getByRole('dialog', { name: /Nueva Simulación Solar/i });
+  const draft = behind.locator('input[type="text"]').first();
+  await expect(draft).toBeFocused();
+  await draft.fill('Ferretería a medio escribir');
+  // Oyente en captura sobre `document`, como los de varias ventanas de la app (Escape y trampas de foco).
+  await page.evaluate(() => {
+    const seen: string[] = [];
+    (window as unknown as { __keys: string[] }).__keys = seen;
+    document.addEventListener('keydown', (event) => seen.push(event.key), true);
+    window.addEventListener('keydown', (event) => seen.push(`window:${event.key}`));
+  });
+  backend.accounts.temporaryPassword('EDITOR', TEMPORARY, { keepSession: true });
+  await refocus(page);
+  await expect(passwordTitle(page)).toBeVisible();
+  // Con el foco en un campo del paso y sin foco en nada (tras pulsar en el fondo).
+  for (const blurred of [false, true]) {
+    await page.getByLabel('Contraseña temporal', { exact: true }).focus();
+    if (blurred) await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+    for (const key of ['Escape', 'Control+z', 'Control+Shift+z']) await page.keyboard.press(key);
+  }
+  const leaked = await page.evaluate(() => (window as unknown as { __keys: string[] }).__keys.filter((key) => key.startsWith('window:') || key === 'Escape'));
+  expect(leaked).toEqual([]);
+  // El teclado sí sirve en el paso: el ⓘ se cierra con Escape y se recorre con Tab.
+  const tip = page.getByTestId('password-overlay').locator('button[aria-describedby]').first();
+  await tip.focus();
+  const text = page.locator(`[id="${await tip.getAttribute('aria-describedby')}"]`);
+  await expect(text).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(text).toBeHidden();
+  await page.getByLabel('Contraseña temporal', { exact: true }).focus();
+  await page.keyboard.press('Tab');
+  expect(await page.evaluate(() => !!document.activeElement?.closest('[data-testid="password-overlay"]'))).toBe(true);
+  await expect(page.getByLabel('Contraseña temporal', { exact: true })).not.toBeFocused();
+  await page.getByLabel('Contraseña temporal', { exact: true }).fill(TEMPORARY);
+  await page.getByLabel('Nueva contraseña', { exact: true }).fill(OWN);
+  await page.getByLabel('Repite la contraseña').fill(OWN);
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('password-overlay')).toHaveCount(0);
+  await expect(draft).toHaveValue('Ferretería a medio escribir');
+  expectSyntheticNetworkOnly(backend);
+});
+
+test('cerrar sesión con cambios sin sincronizar: cancelar, sincronizar, conservar y otra cuenta', async ({ page }, testInfo) => {
+  const device = isMobileProject(testInfo) ? 'movil-390' : 'pc-1440';
+  const backend = await installMockBackend(page);
+  await seedStorage(page);
+  await openApp(page, ACCOUNTS.EDITOR);
+  await editOffline(page, backend, 'Clínica editada por la editora');
+  const pushed = () => [...backend.projects.values()].some((project) => project.client.name === 'Clínica editada por la editora');
+
+  await openAccountSettings(page, ACCOUNTS.EDITOR);
+  const dialog = page.getByTestId('sign-out-dialog');
+  await page.locator('#sec-cuenta').getByRole('button', { name: 'Cerrar Sesión' }).click();
+  await expect(dialog.getByRole('heading', { name: 'Tienes 1 cambio sin sincronizar' })).toBeVisible();
+  await expect(dialog).toContainText('1 propuesta.');
+  await expectNoHorizontalOverflow(page);
+  await shot(page, `cierre-pendientes-${device}.png`);
+  await dialog.getByRole('button', { name: 'Cancelar' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.locator('#sec-cuenta')).toBeVisible();
+
+  // Sincronizar falla: sigue dentro y lo explica.
+  await page.locator('#sec-cuenta').getByRole('button', { name: 'Cerrar Sesión' }).click();
+  await dialog.getByRole('button', { name: 'Sincronizar y salir' }).click();
+  await expect(dialog.getByRole('alert')).toContainText('Queda 1 cambio sin sincronizar');
+  await shot(page, `cierre-error-${device}.png`);
+
+  // Conservarlos: vuelve a la puerta y nada se perdió.
+  await dialog.getByRole('button', { name: 'Salir y conservarlo en este equipo' }).click();
+  await expect(page.getByRole('heading', { name: 'Inicia sesión con tu cuenta de Electsun' })).toBeVisible();
+  expect(await stored(page)).toContain('Clínica editada por la editora');
+
+  // Otra cuenta de la misma organización ni lo ve ni lo sube.
+  backend.pushDown = false;
+  await login(page, ACCOUNTS.ADMIN);
+  await expect.poll(async () => JSON.parse(await stored(page)).state.projects.map((p: { client: { name: string } }) => p.client.name)).toContain(PROPOSAL_NAME);
+  expect(JSON.parse(await stored(page)).state.projects.map((p: { client: { name: string } }) => p.client.name)).not.toContain('Clínica editada por la editora');
+  expect(pushed()).toBe(false);
+  await openAccountSettings(page, ACCOUNTS.ADMIN);
+  await page.locator('#sec-cuenta').getByRole('button', { name: 'Cerrar Sesión' }).click();
+
+  // Al volver su autora, se sube solo.
+  await login(page, ACCOUNTS.EDITOR);
+  await expect.poll(pushed).toBe(true);
+  expectSyntheticNetworkOnly(backend);
+});
+
+test('sesión caducada: se sigue en local, se vuelve a pedir al reconectar y lo pendiente sube al entrar', async ({ page, context }, testInfo) => {
+  const device = isMobileProject(testInfo) ? 'movil-390' : 'pc-1440';
+  const backend = await installMockBackend(page);
+  await seedStorage(page);
+  await openApp(page, ACCOUNTS.EDITOR);
+  await editOffline(page, backend, 'Clínica editada en local');
+  backend.accounts.expire('EDITOR');
+  await refocus(page);
+  const dialog = page.getByTestId('reauth-dialog');
+  await expect(dialog.getByRole('heading', { name: 'Tu sesión expiró por seguridad' })).toBeVisible();
+  await expectNoHorizontalOverflow(page);
+  await shot(page, `sesion-caducada-dialogo-${device}.png`);
+
+  // Sin red y descartado: los datos siguen abiertos y no insiste.
+  await context.setOffline(true);
+  await dialog.getByRole('button', { name: 'Continuar sin conexión' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(gate(page)).toHaveCount(0);
+  await goToProposals(page);
+  await expect(page.getByText('Clínica editada en local').filter({ visible: true }).first()).toBeVisible();
+  if (!(await isMobileShell(page))) await expect(page.getByTestId('session-status-indicator')).toBeVisible();
+  await shot(page, `sesion-caducada-local-${device}.png`);
+
+  // Al reconectar vuelve a pedirla; al entrar, lo pendiente sube.
+  backend.pushDown = false;
+  await context.setOffline(false);
+  await expect(dialog).toBeVisible();
+  await dialog.getByLabel(/^Contraseña de/).fill(ACCOUNTS.EDITOR.password);
+  await dialog.getByRole('button', { name: 'Iniciar sesión' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect.poll(() => [...backend.projects.values()].some((project) => project.client.name === 'Clínica editada en local')).toBe(true);
+  expectSyntheticNetworkOnly(backend);
+});
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`cuenta suspendida: se bloquea, se explica y vuelve al reactivarla (${theme})`, async ({ page }, testInfo) => {
+    const device = isMobileProject(testInfo) ? 'movil-390' : 'pc-1440';
+    const backend = await installMockBackend(page);
+    await seedStorage(page, { theme });
+    await openApp(page, ACCOUNTS.EDITOR);
+    await editOffline(page, backend, 'Clínica pendiente');
+    backend.accounts.suspend('EDITOR');
+    await refocus(page);
+    await expect(page.getByRole('heading', { name: 'Tu cuenta está suspendida' })).toBeVisible();
+    await expect(gate(page)).toContainText(ACCOUNTS.EDITOR.email);
+    await expect(gate(page)).toContainText('1 cambio sin sincronizar');
+    await expect(page.getByText('Clínica pendiente')).toHaveCount(0);
+    await expectNoHorizontalOverflow(page);
+    await shot(page, `cuenta-suspendida-${device}-${theme}.png`);
+    await page.reload();
+    await expect(page.getByRole('heading', { name: 'Tu cuenta está suspendida' })).toBeVisible();
+
+    backend.accounts.reactivate('EDITOR');
+    backend.pushDown = false;
+    await page.getByRole('button', { name: 'Iniciar sesión' }).click();
+    await expect(page.getByLabel('Correo')).toHaveValue(ACCOUNTS.EDITOR.email);
+    await login(page, ACCOUNTS.EDITOR);
+    await expect.poll(() => [...backend.projects.values()].some((project) => project.client.name === 'Clínica pendiente')).toBe(true);
+    expectSyntheticNetworkOnly(backend);
+  });
+}

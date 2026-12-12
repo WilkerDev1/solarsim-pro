@@ -15,6 +15,7 @@ import { DocumentAssetService, DocumentAssetUploadError, assetRefFor } from '../
 import { workspaceScope } from '../sync/organizationWorkspace';
 import { contentEqual } from '../sync/projectDifferences';
 import { DOCUMENT_IMAGE_TYPES, normalizeDocumentDataUrl } from '../../../shared/fileSignatures';
+import { passwordChangePending, refusedBySession } from '../../features/session/accessGate';
 
 type AnyRecord = QuotationTemplate | QuotationSignature;
 type AnyContent = QuotationTemplateContent | QuotationSignatureContent;
@@ -210,7 +211,7 @@ export const createQuotationLibrarySlice: SimulationSlice<QuotationLibrarySlice>
       const release = () => patch(kind, (s) => ({ deletions: s.deletions.filter((d) => d.id !== command.id) }));
       if (!command.baseVersion) { release(); continue; }
       const result = await QuotationLibrarySyncService.remove<AnyRecord>(transport, kind, command.id, command.baseVersion);
-      if (!context.current()) return 'changed';
+      if (!context.current() || (!result.ok && refusedBySession(result))) return 'changed';
       if (result.ok || result.status === 404 || (result.status === 409 && !result.record)) { release(); continue; }
       failures++;
       if (result.status === 409 && result.record) {
@@ -238,7 +239,7 @@ export const createQuotationLibrarySlice: SimulationSlice<QuotationLibrarySlice>
         try {
           content = { ...content, image: await DocumentAssetService.ensureUploaded(assets, context.scope, image) } as AnyContent;
         } catch (error) {
-          if (!context.current()) return 'changed';
+          if (!context.current() || (error instanceof DocumentAssetUploadError && refusedBySession(error))) return 'changed';
           if (!(error instanceof DocumentAssetUploadError) || error.status >= 500) throw error;
           failures++;
           setChange(id, { rejected: { revision: change.revision, status: error.status, ...(error.code ? { code: error.code } : {}), error: error.message } });
@@ -247,7 +248,7 @@ export const createQuotationLibrarySlice: SimulationSlice<QuotationLibrarySlice>
       }
       if (!context.current()) return 'changed';
       const saved = await QuotationLibrarySyncService.put<AnyRecord>(transport, kind, id, content, change.baseVersion);
-      if (!context.current()) return 'changed';
+      if (!context.current() || (!saved.ok && refusedBySession(saved))) return 'changed';
       // Recibo perdido: el servidor ya tiene exactamente este contenido.
       const receipt = saved.ok ? saved.record : saved.status === 409 && saved.record && contentEqual(libraryContent(kind, saved.record), content) ? saved.record : null;
       if (saved.ok && saved.cleared.length) {
@@ -362,7 +363,9 @@ export const createQuotationLibrarySlice: SimulationSlice<QuotationLibrarySlice>
       const scope = workspaceScope(initial.syncSettings);
       const current = () =>
         get().sessionGeneration === generation && get().syncSettings.currentUser?.id === user.id &&
-        get().syncSettings.serverUrl === initial.syncSettings.serverUrl && workspaceScope(get().syncSettings) === scope && options.stillWriter?.() !== false;
+        get().syncSettings.serverUrl === initial.syncSettings.serverUrl && workspaceScope(get().syncSettings) === scope &&
+        // Con la contraseña temporal pendiente no sale nada: lo que falte espera al cambio, sin marcarse como rechazado.
+        !passwordChangePending(get().syncSettings) && options.stillWriter?.() !== false;
       const context = { options, current, own: (ownerId?: string) => !ownerId || ownerId === user.id, scope, userId: user.id };
       const promise = (async () => {
         try {

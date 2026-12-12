@@ -19,6 +19,7 @@ import {
   ACCOUNTS, API_ORIGIN, FEATURE_SETTINGS, ORG_ID, ORG_NAME, VIEWER_ORIGIN, syntheticAnnex, syntheticProposals, userJson,
   type SyntheticAccount,
 } from './fixtures';
+import { createAccountLifecycle, type AccountLifecycle } from './accountLifecycle';
 import type { ProjectSimulation } from '../../src/types';
 import { AI_PROVIDERS, ANTHROPIC_PROXY_BASE, GEMINI_PROXY_BASE, ORGANIZATION_AI_KEYS_PATH, anthropicErrorBody, organizationAiKeyPath, type AiProvider } from '../../shared/organizationAi';
 
@@ -88,6 +89,10 @@ export interface RecordedRequest { method: string; url: string; path: string; bo
 export interface MockBackend {
   /** Peticiones de la app a la API sintética. */
   api: RecordedRequest[];
+  /** Contraseñas temporales, suspensión y ficha de las cuentas. */
+  accounts: AccountLifecycle;
+  /** Con `true`, el envío de propuestas responde 503 (los cambios se quedan pendientes). */
+  pushDown: boolean;
   /** Peticiones al Worker sintético del visor. */
   worker: RecordedRequest[];
   gemini: GeminiCall[];
@@ -133,11 +138,7 @@ const corsHeaders = {
   'Access-Control-Expose-Headers': '*',
 };
 
-function accountFor(request: Request): SyntheticAccount | undefined {
-  const auth = request.headers()['authorization'] ?? '';
-  const token = auth.replace(/^Bearer\s+/i, '');
-  return Object.values(ACCOUNTS).find((account) => account.token === token);
-}
+const tokenOf = (request: Request) => (request.headers()['authorization'] ?? '').replace(/^Bearer\s+/i, '');
 
 function parseBody(request: Request): any {
   const raw = request.postData();
@@ -156,7 +157,12 @@ export async function installMockBackend(page: Page, options: MockBackendOptions
   const annex = await syntheticAnnex();
   let geminiScript = options.gemini;
   const storedKey = (provider: AiProvider) => ({ key: options.organizationAiKeys?.[provider] ?? null, version: options.organizationAiKeys?.[provider] ? 1 : 0 });
+  const accounts = createAccountLifecycle();
+  const accountFor = (request: Request): SyntheticAccount | undefined => accounts.find(tokenOf(request));
+  const companyProfile = () => ({ version: 1, profile: { name: ORG_NAME, rncOrId: '', phone: '000-000-0000', email: 'contacto@e2e-solarsim.invalid' } });
   const state: MockBackend = {
+    accounts,
+    pushDown: false,
     api: [], worker: [], gemini: [], anthropic: [], unexpected: [], production: [],
     projects: new Map([...(await syntheticProposals()), ...(options.extraProjects ?? [])].map((project) => [project.id, project])),
     equipment: new Map((options.equipment ?? []).map((item) => [item.id, item])),
@@ -181,11 +187,8 @@ export async function installMockBackend(page: Page, options: MockBackendOptions
     state.api.push({ method, url: request.url(), path, body });
 
     if (path === '/api/health') return json(route, 200, { status: 'ok', service: 'solarsim-api-e2e', version: 'e2e', database: 'sintética' });
-    if (path === '/api/auth/login' && method === 'POST') {
-      const account = Object.values(ACCOUNTS).find((item) => item.email === body?.email && item.password === body?.password);
-      if (!account) return json(route, 401, { success: false, error: 'Credenciales inválidas' });
-      return json(route, 200, { success: true, token: account.token, user: userJson(account) });
-    }
+    const reply = accounts.handle(method, path, tokenOf(request), body, companyProfile);
+    if (reply) return json(route, reply.status, reply.body, reply.headers);
     if (path === '/api/auth/register') return json(route, 403, { success: false, error: 'Registro deshabilitado en el entorno sintético.' });
 
     const account = accountFor(request);
@@ -193,8 +196,6 @@ export async function installMockBackend(page: Page, options: MockBackendOptions
     const writer = account.role !== 'LECTOR';
     const denied = () => json(route, 403, { error: 'Permisos insuficientes' });
 
-    if (path === '/api/auth/me') return json(route, 200, { success: true, user: userJson(account) });
-    if (path === '/api/auth/refresh') return json(route, 200, { success: true, token: account.token, user: userJson(account) });
     if (path === '/api/organization/features' && method === 'GET') return json(route, 200, { organizationId: ORG_ID, version: 1, settings: FEATURE_SETTINGS });
     // Claves de IA de la organización (ADR 0014), una por proveedor: estado para todos, clave solo para ADMIN, y los proxies.
     if (path.startsWith(ORGANIZATION_AI_KEYS_PATH)) {
@@ -227,7 +228,7 @@ export async function installMockBackend(page: Page, options: MockBackendOptions
       return handleAnthropic(route, request, url.pathname.slice(ANTHROPIC_PROXY_BASE.length));
     }
     if (path === '/api/organization/profile' && method === 'GET')
-      return json(route, 200, { success: true, organizationId: ORG_ID, version: 1, profile: { name: ORG_NAME, rncOrId: '', phone: '000-000-0000', email: 'contacto@e2e-solarsim.invalid' } });
+      return json(route, 200, { success: true, organizationId: ORG_ID, ...companyProfile() });
     if (path === '/api/folders' && method === 'GET') return json(route, 200, { success: true, folders: [], deletedIds: [] });
     if (path === '/api/clients' && method === 'GET') return json(route, 200, { success: true, clients: [...clients.values()], deletedIds: [] });
     if (path === '/api/clients' && method === 'POST') {
@@ -278,6 +279,7 @@ export async function installMockBackend(page: Page, options: MockBackendOptions
     }
     if (path === '/api/sync/push' && method === 'POST') {
       if (!writer) return denied();
+      if (state.pushDown) return json(route, 503, { success: false, error: 'El servidor no respondió.' });
       const results = (body?.projects ?? []).map((incoming: ProjectSimulation) => {
         const current = state.projects.get(incoming.id);
         const version = (current?.version ?? 0) + 1;
