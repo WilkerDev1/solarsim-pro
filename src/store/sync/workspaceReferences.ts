@@ -20,8 +20,12 @@ import type { QuotationSignature, QuotationTemplate } from '../../types/quotatio
 import type { AgentActivityEntry } from '../slices/agentSlice';
 import type { PendingPriceObservation, PendingPriceVoid } from '../slices/equipmentPriceSlice';
 
-/** Entidades del espacio que pueden recibir un id nuevo. Nada del espacio referencia una cotización. */
-export const WORKSPACE_ENTITIES = ['folder', 'client', 'equipment', 'company', 'signature', 'template', 'project'] as const;
+/**
+ * Entidades del espacio que pueden recibir un id nuevo. Nada del espacio referencia una cotización. Un registro de precio
+ * (`price`) solo lo recibe si está en cola y cambia de equipo, propuesta u origen: la API no admite el mismo id con otro
+ * contenido.
+ */
+export const WORKSPACE_ENTITIES = ['folder', 'client', 'equipment', 'company', 'signature', 'template', 'project', 'price'] as const;
 export type WorkspaceEntity = (typeof WORKSPACE_ENTITIES)[number];
 type Target = WorkspaceEntity | `fija: ${string}`;
 
@@ -40,7 +44,6 @@ export type ReferenceTable<T> = Readonly<Record<ReferencePaths<T>, Target>>;
 const USER = 'fija: cuenta del servidor, no es del espacio';
 const ORGANIZATION = 'fija: organización del servidor';
 const ASSET = 'fija: activo del servidor, por su contenido';
-const OBSERVATION = 'fija: el id de un registro de precio hace idempotente su envío';
 const OFFER = 'fija: oferta dentro del propio equipo, viaja con él';
 
 export const PROJECT_REFERENCES: ReferenceTable<ProjectSimulation> = {
@@ -56,9 +59,9 @@ export const PROJECT_REFERENCES: ReferenceTable<ProjectSimulation> = {
   'customization.attachedPdfs.[].assetId': ASSET,
   'customization.layout.themeId': 'fija: tema de fábrica',
   'client.projectId': 'fija: código impreso (SP-…), no es el id de la propuesta',
-  'specs.panels.[].genericPriceInfo.observationId': OBSERVATION,
-  'specs.inverters.[].genericPriceInfo.observationId': OBSERVATION,
-  'specs.batteries.[].genericPriceInfo.observationId': OBSERVATION,
+  'specs.panels.[].genericPriceInfo.observationId': 'price',
+  'specs.inverters.[].genericPriceInfo.observationId': 'price',
+  'specs.batteries.[].genericPriceInfo.observationId': 'price',
   'specs.panels.[].selectedSupplierInfo.supplierPriceId': OFFER,
   'specs.inverters.[].selectedSupplierInfo.supplierPriceId': OFFER,
   'specs.batteries.[].selectedSupplierInfo.supplierPriceId': OFFER,
@@ -96,7 +99,7 @@ export const PROFILE_REFERENCES: ReferenceTable<LocalUserProfile> = { activeComp
 export const EQUIPMENT_REFERENCES: ReferenceTable<SolarEquipmentItem> = { organizationId: ORGANIZATION, datasheetAssetId: ASSET, 'imageAssetIds.[]': ASSET, preferredSupplierId: OFFER };
 
 export const OBSERVATION_REFERENCES: ReferenceTable<PendingPriceObservation> = {
-  equipmentId: 'equipment', projectId: 'project', derivedFromId: OBSERVATION, supplierOfferId: OFFER, userId: USER,
+  equipmentId: 'equipment', projectId: 'project', derivedFromId: 'price', supplierOfferId: OFFER, userId: USER,
 };
 export const VOID_REFERENCES: ReferenceTable<PendingPriceVoid> = { userId: USER };
 
@@ -108,7 +111,7 @@ export const ACTIVITY_REFERENCES: ReferenceTable<AgentActivityEntry> = {
   'subject.proposalId': 'project',
   targetId: 'fija: depende de `targetType`, la resuelve `workspaceMerge.ts`',
   turnId: 'fija: turno del asistente',
-  'undo.priceObservationIds.[]': OBSERVATION,
+  'undo.priceObservationIds.[]': 'price',
 };
 
 /** Id final, en un lado, de la entidad que allí se llamaba `id`. */
