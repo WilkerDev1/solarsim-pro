@@ -22,6 +22,7 @@ import {
   CLIENT_VERSION,
 } from "../../src/services/clientIdentity.js";
 import { asClient } from "./helpers/clientHeader.js";
+import { createAccount, login, seedOrganization } from "./helpers/accounts.js";
 import { featureKeysForClient } from "../../shared/applicationFeatures.js";
 import type { ProjectSimulation } from "../../src/types/index.js";
 
@@ -65,21 +66,25 @@ before(async () => {
   };
   workerApp = createShareViewer(apiFetch as typeof fetch);
 
-  // 5. Register Admin user (Ana)
-  const anaReg = await apiClient.request("/api/auth/register", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      name: "Ana Staging",
-      email: "ana@staging.example.invalid",
-      password: "password1234",
-      organizationName: "QA SolarSim Dominicana",
-    }),
+  // 5. Seed the organization and its Admin user (Ana), then sign in
+  const organization = await seedOrganization(pool, {
+    name: "QA SolarSim Dominicana",
   });
-  assert.equal(anaReg.status, 200);
-  const anaData = (await anaReg.json()) as any;
-  anaToken = anaData.token;
-  anaUser = anaData.user;
+  await createAccount(pool, {
+    organizationId: organization.id,
+    email: "ana@staging.example.invalid",
+    name: "Ana Staging",
+    role: "ADMIN",
+    password: "password1234",
+  });
+  const anaLogin = await login(
+    apiClient,
+    "ana@staging.example.invalid",
+    "password1234",
+  );
+  assert.equal(anaLogin.status, 200);
+  anaToken = anaLogin.body.token;
+  anaUser = anaLogin.body.user;
 
   // 6. Provision and register Reader user (Vera) in the same organization
   const veraProvision = await apiClient.request("/api/users", {

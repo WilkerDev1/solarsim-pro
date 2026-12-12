@@ -30,7 +30,6 @@ import { BatteryEquipmentSection } from '../components/simulator/sidebar/Battery
 import { PricingParamsSection } from '../components/simulator/sidebar/PricingParamsSection';
 import { FinancialsParamsSection } from '../components/simulator/sidebar/FinancialsParamsSection';
 import { DirectPrice } from '../components/simulator/params/sections/pricing/DirectPrice';
-import { UnitCosts } from '../components/simulator/params/sections/pricing/UnitCosts';
 
 const h = React.createElement;
 const noop = () => {};
@@ -101,7 +100,7 @@ assert.equal(averageMonthlyConsumption({ monthlyConsumption: [100, 300] }), 200)
 {
   const section = (specs: object, rates: object = {}) => render(h(EquipmentParamsSection, {
     project: { specs: { panelCount: 10, panelPowerW: 500, autoCalculatePanels: true, isDetailed: false, ...specs }, rates } as never,
-    summary: emptySummary, updateSpecs: noop,
+    updateSpecs: noop,
   }));
   assert.match(section({}), /cubrir el 95% del consumo, con 25% de pérdidas/);
   assert.match(section({ systemLosses: 0 }, { targetCoveragePct: 0 }), /cubrir el 95% del consumo, con 0% de pérdidas/); // ADR 0003: cobertura 0 = sin dato (95 %); pérdidas 0 sí vale
@@ -125,7 +124,7 @@ assert.equal(averageMonthlyConsumption({ monthlyConsumption: [100, 300] }), 200)
 // ── Batería: DOD y eficiencia (0 guardado = default) y selección de catálogo vacía ─────────
 {
   const battery = (specs: object) => render(h(BatteryEquipmentSection, {
-    project: projectOf({ hasBattery: true, ...specs }), summary: emptySummary, isDetailed: true, updateSpecs: noop,
+    project: projectOf({ hasBattery: true, ...specs }), isDetailed: true, updateSpecs: noop,
   }));
   const defaults = battery({ batteryDOD: undefined, batteryEfficiencyPct: undefined, batteryReplacementCostUSD: undefined });
   assert.equal(valueOf(defaults, 'dock-battery-dod'), '90');
@@ -170,13 +169,16 @@ assert.deepEqual(DEFAULT_UNIT_PRICE_USD, { panel: 103.32, inverter: 2300, batter
 {
   const bare = { ...base.specs, panels: undefined, inverters: undefined, batteries: undefined, hasBattery: true, autoSupplierPricing: false,
     panelUnitPriceUSD: undefined, inverterUnitPriceUSD: undefined, batteryUnitPriceUSD: undefined, installationUnitPriceUSD: undefined } as LegacyProjectSpecs;
-  const costs = (specs: LegacyProjectSpecs) => render(h(UnitCosts, { specs, equipmentCatalog: [], selected: {}, openSupplierPriceModal: noop, updateSpecs: noop }));
-  const html = costs(bare);
+  // F1 (Dock A): el precio de cada grupo va en su tarjeta («Equipos y precios»); la mano de obra queda en «Margen y mano de obra».
+  const equipmentHtml = (specs: LegacyProjectSpecs) => render(h(EquipmentParamsSection, { project: projectOf(specs), updateSpecs: noop }));
+  const pricingHtml = (specs: LegacyProjectSpecs) => render(h(PricingParamsSection, { project: projectOf({ ...specs, pricingMode: 'cost_matrix' }), summary: emptySummary, updateSpecs: noop }));
+  const html = equipmentHtml(bare);
   assert.deepEqual(
-    [...html.matchAll(/<input[^>]*value="([^"]*)"/g)].map((m) => m[1]).filter((v) => ['103.32', '2300', '1990', '170'].includes(v)),
-    ['103.32', '2300', '1990', '170'], 'costos unitarios por defecto sin precio propio',
+    ['pd-cost-panel-0', 'pd-cost-inverter-0', 'pd-cost-battery-0'].map((id) => valueOf(html, id)),
+    ['103.32', '2300', '1990'], 'costos unitarios por defecto sin precio propio',
   );
-  assert.doesNotMatch(costs({ ...bare, installationUnitPriceUSD: 0 } as LegacyProjectSpecs), /value="170"/, 'mano de obra 0 se respeta');
+  assert.equal(valueOf(pricingHtml(bare), 'pd-cost-installation'), '170');
+  assert.doesNotMatch(pricingHtml({ ...bare, installationUnitPriceUSD: 0 } as LegacyProjectSpecs), /value="170"/, 'mano de obra 0 se respeta');
 }
 // Un grupo guardado sin precio (borrador de IA) se muestra «sin precio» y el motor lo cuenta 0; con precio se muestra.
 {
@@ -184,7 +186,7 @@ assert.deepEqual(DEFAULT_UNIT_PRICE_USD, { panel: 103.32, inverter: 2300, batter
     panels: [{ id: 'p1', brandModel: 'Panel sin precio', powerW: 600, count: 10 }, { id: 'p2', brandModel: 'Panel con precio', powerW: 600, count: 2, unitPriceUSD: 95 }],
     inverters: [{ id: 'i1', brandModel: 'Inversor sin precio', powerKW: 5, count: 1 }],
     batteries: [{ id: 'b1', brandModel: 'Batería con precio', capacityKWh: 10, count: 1, unitPriceUSD: 1500 }] } as typeof base.specs;
-  const html = render(h(UnitCosts, { specs: unpriced, equipmentCatalog: [], selected: {}, openSupplierPriceModal: noop, updateSpecs: noop }));
+  const html = render(h(EquipmentParamsSection, { project: projectOf(unpriced as LegacyProjectSpecs), updateSpecs: noop }));
   const input = (id: string) => html.match(new RegExp(`<input[^>]*id="${id}"[^>]*>`))?.[0] ?? '';
   const valueOfInput = (id: string) => input(id).match(/value="([^"]*)"/)?.[1];
   assert.equal(valueOfInput('pd-cost-panel-0'), '', 'panel sin precio: campo vacío');
@@ -207,14 +209,10 @@ assert.deepEqual(DEFAULT_UNIT_PRICE_USD, { panel: 103.32, inverter: 2300, batter
   assert.equal(valueOf(html, 'pd-dop-rate'), '60');
   assert.equal(valueOf(html, 'pd-margin'), '25');
   assert.match(html, /1\.25×/);
-  for (const label of ['Costo /Wp', 'Ganancia /Wp', 'Venta /Wp', 'Venta /kWp']) {
-    assert.match(html, new RegExp(`${label}[\\s\\S]*?—`), `${label} sin matriz: «—», no una cifra inventada (antes 0.86 / 1.08)`);
-  }
+  // Las cifras por Wp y por kWp ya no están en el dock (F1, Dock A): se ven en el visor.
+  for (const label of ['Costo /Wp', 'Ganancia /Wp', 'Venta /Wp', 'Venta /kWp']) assert.doesNotMatch(html, new RegExp(label), `${label}: fuera del dock`);
   assert.equal(valueOf(pricing({ dopExchangeRate: 0 }), 'pd-dop-rate'), '60', 'una tasa 0 no es válida: la vista usa la misma regla que el cálculo (antes mostraba 0)');
   assert.equal(valueOf(pricing({ saleMarginMultiplier: 0 }), 'pd-margin'), '25');
-  const withZeros = pricing({}, { costMatrix: { costPerWattUSD: 0, salePricePerWattUSD: 0 } });
-  assert.match(withZeros, /Costo \/Wp[\s\S]*?\$0\.00/, 'costo/Wp real 0 se muestra como 0.00 (antes 0.86)');
-  assert.match(withZeros, /Venta \/Wp[\s\S]*?\$0\.00/, 'venta/Wp real 0 se muestra como 0.00 (antes 1.08)');
 }
 {
   const direct = (specs: object, matrix?: object) => render(h(DirectPrice, {

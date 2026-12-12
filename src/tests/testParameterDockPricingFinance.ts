@@ -6,8 +6,8 @@ import { calculateFinancialSummary } from '../engine/financeEngine';
 import type { CustomQuotationDiscount, CustomQuotationItem, FinancialParams, ProjectSimulation, LegacyProjectSpecs } from '../types';
 import type { SolarEquipmentItem } from '../types/equipment';
 import { PricingParamsSection } from '../components/simulator/sidebar/PricingParamsSection';
-import { UnitCosts } from '../components/simulator/params/sections/pricing/UnitCosts';
-import { resolveProjectEquipment } from '../utils/equipmentMatchingUtils';
+import { BestSupplierRow, buildGroupPrices, mainCatalogEquipment } from '../components/simulator/params/sections/pricing/groupPricing';
+import { PriceSource } from '../components/simulator/params/sections/pricing/UnitPriceField';
 import { FinancialsParamsSection } from '../components/simulator/sidebar/FinancialsParamsSection';
 import { computeQuotationAdjustments } from '../components/simulator/params/logic/quotationAdjustments';
 import { kwpPricePatch, wattPricePatch } from '../components/simulator/params/logic/pricingSync';
@@ -63,9 +63,15 @@ const equipment = (type: 'panel' | 'inverter' | 'battery', displayName: string, 
   assert.match(html, /aria-pressed="true"[^>]*>25</, 'el chip del margen actual está activo');
   assert.equal((html.match(/aria-pressed="true"[^>]*>(10|15|20|30|35)</g) || []).length, 0);
   for (const pct of [10, 15, 20, 25, 30, 35]) assert.match(html, new RegExp(`>${pct}</button>`));
-  assert.match(html, /Venta \/Wp/);
-  assert.match(html, /Total de venta/);
+  // F1 (Dock A): las vistas previas (costo, ganancia y venta por Wp, venta por kWp, total) pasaron al visor.
+  for (const preview of [/Venta \/Wp/, /Costo \/Wp/, /Ganancia \/Wp/, /Venta \/kWp/, /Total de venta/]) assert.doesNotMatch(html, preview, `${preview}: ya no está en el dock`);
+  // Los precios por equipo viven en «Equipos y precios»: aquí quedan tasa, mano de obra, margen y chips.
+  assert.doesNotMatch(html, /pd-cost-(panel|inverter|battery)-|Mejor proveedor/, 'sin precios por equipo en la sección de margen');
+  assert.ok(html.indexOf('pd-dop-rate') < html.indexOf('pd-cost-installation') && html.indexOf('pd-cost-installation') < html.indexOf('pd-margin'), 'orden: tasa, mano de obra, margen');
+  assert.match(html, /\/kWp/, 'mano de obra en $/kWp');
   assert.doesNotMatch(html, /emerald|amber|blue-|isDark/, 'sin colores sueltos de Tailwind');
+  const direct = projectOf({ pricingMode: 'direct_watt', ...wattPricePatch(1.2) });
+  assert.doesNotMatch(render(h(PricingParamsSection, { project: direct, summary: summaryOf(direct), updateSpecs: noop })), /Total de venta|pd-cost-installation/, 'Directo: sin total ni mano de obra desglosada');
 }
 
 // ── «Mejor proveedor» ──────────────────────────────────────────────────────────────────────
@@ -100,19 +106,16 @@ const equipment = (type: 'panel' | 'inverter' | 'battery', displayName: string, 
 
   // El botón aparece solo si hay proveedores y refleja el modo automático.
   const catalog = [equipment('panel', 'PANEL-T', [sp('p1', 'A', 100), sp('p2', 'B', 90)])];
-  const renderCosts = (current: LegacyProjectSpecs, items: SolarEquipmentItem[]) =>
-    render(h(UnitCosts, {
-      specs: current,
-      equipmentCatalog: items,
-      selected: { panel: resolveProjectEquipment(items, 'panel', current.panelBrandModel, current.panelPowerW) },
-      openSupplierPriceModal: noop,
-      updateSpecs: noop,
-    }));
-  const htmlOff = renderCosts(specs, catalog);
-  assert.match(htmlOff, /aria-pressed="false"[^>]*>(<svg[^>]*>.*?<\/svg>)?Mejor proveedor/);
-  assert.match(htmlOff, />2 prov\.</);
-  assert.match(renderCosts({ ...specs, autoSupplierPricing: true }, catalog), /aria-pressed="true"[^>]*>(<svg[^>]*>.*?<\/svg>)?Mejor proveedor/);
-  assert.doesNotMatch(renderCosts(specs, []), /Mejor proveedor<\/button>/, 'sin proveedores no hay botón');
+  const renderBest = (current: LegacyProjectSpecs, items: SolarEquipmentItem[]) =>
+    render(h(BestSupplierRow, { specs: current, selected: mainCatalogEquipment(current, items), updateSpecs: noop }));
+  assert.match(renderBest(specs, catalog), /aria-pressed="false"[^>]*>(<svg[^>]*>.*?<\/svg>)?Mejor proveedor/);
+  assert.match(renderBest({ ...specs, autoSupplierPricing: true }, catalog), /aria-pressed="true"[^>]*>(<svg[^>]*>.*?<\/svg>)?Mejor proveedor/);
+  assert.equal(renderBest(specs, []), '', 'sin proveedores no hay botón');
+  const [panelPrice] = buildGroupPrices('panel', { specs, equipmentCatalog: catalog, openSupplierPriceModal: noop, updateSpecs: noop });
+  assert.equal(panelPrice.suppliersLabel, '2 prov.');
+  assert.match(render(h(PriceSource, panelPrice)), />2 prov\.</);
+  assert.equal(buildGroupPrices('panel', { specs, equipmentCatalog: [equipment('panel', 'PANEL-T', [])], openSupplierPriceModal: noop, updateSpecs: noop })[0].suppliersLabel, '+ prov.', 'en el catálogo sin ofertas');
+  assert.equal(buildGroupPrices('panel', { specs, equipmentCatalog: [], openSupplierPriceModal: noop, updateSpecs: noop })[0].suppliersLabel, undefined, 'fuera del catálogo: sin enlace de proveedores');
 }
 
 // ── Edición a mano desactiva el modo automático ────────────────────────────────────────────
@@ -146,6 +149,7 @@ const equipment = (type: 'panel' | 'inverter' | 'battery', displayName: string, 
 
   const html = render(h(PricingParamsSection, { project: projectOf({ pricingMode: 'cost_matrix', installationUnitPriceUSD: 185 }), summary: summaryOf(projectOf()), updateSpecs: noop }));
   assert.match(html, /id="pd-cost-installation"[^>]*value="185"|value="185"[^>]*id="pd-cost-installation"/);
+  assert.match(html, /data-dock-anchor="pd-cost-installation"/, 'la mano de obra conserva su ancla');
 }
 
 // ── Precio genérico (ADR 0006 §5): etiqueta «Genérico» y edición a mano que lo vuelve manual ──
@@ -153,7 +157,8 @@ const equipment = (type: 'panel' | 'inverter' | 'battery', displayName: string, 
   const generic = { priceUSD: 88, observedAt: '2026-11-10T12:00:00.000Z', observationId: 'po-00000000-0000-4000-8000-000000000001' };
   const genericSpecs = (extra: Record<string, unknown> = {}) => specsOf({ hasBattery: false, panels: [{ id: 'g', brandModel: 'PANEL-G', powerW: 600, count: 10, unitPriceUSD: 88, priceSource: 'generic', genericPriceInfo: generic, ...extra }] as never });
   const costs = (specs: LegacyProjectSpecs, showGenericLabel = true) =>
-    render(h(UnitCosts, { specs, equipmentCatalog: [], selected: {}, openSupplierPriceModal: noop, updateSpecs: noop, showGenericLabel }));
+    buildGroupPrices('panel', { specs, equipmentCatalog: [], openSupplierPriceModal: noop, updateSpecs: noop, showGenericLabel })
+      .map((price) => render(h(PriceSource, price))).join('');
   const labeled = costs(genericSpecs());
   assert.match(labeled, />Genérico</, 'la fila muestra «Genérico»');
   assert.match(labeled, /no cambia el precio de esta propuesta/, 'el ⓘ explica que la copia no se reprecia');
@@ -173,7 +178,7 @@ const equipment = (type: 'panel' | 'inverter' | 'battery', displayName: string, 
   assert.equal(best.panels?.[0].genericPriceInfo, undefined);
 }
 
-// ── Cableado del componente (UnitCosts no usa hooks: se invoca como función y se recorre el árbol) ──
+// ── Cableado: precio de cada grupo (buildGroupPrices), «Mejor proveedor» (BestSupplierRow) y mano de obra ──
 {
   const findProps = (node: unknown, pred: (props: Record<string, any>) => boolean, out: Record<string, any>[] = []): Record<string, any>[] => {
     if (Array.isArray(node)) node.forEach((n) => findProps(n, pred, out));
@@ -181,25 +186,29 @@ const equipment = (type: 'panel' | 'inverter' | 'battery', displayName: string, 
       const props = (node as { props: Record<string, any> }).props;
       if (pred(props)) out.push(props);
       findProps(props.children, pred, out);
-      findProps(props.action, pred, out);
+      findProps(props.hint, pred, out);
     }
     return out;
   };
   const calls: Partial<LegacyProjectSpecs>[] = [];
   const panel = equipment('panel', 'PANEL-T', [sp('p1', 'A', 100), sp('p2', 'B', 90)]);
   const specs = specsOf({ hasBattery: false, autoSupplierPricing: true, panels: undefined, panelBrandModel: 'PANEL-T', panelPowerW: 600 });
-  const tree = UnitCosts({ specs, equipmentCatalog: [panel], selected: { panel }, openSupplierPriceModal: (item) => calls.push({ panelBrandModel: item.displayName }), updateSpecs: (p) => calls.push(p) });
-  const row = findProps(tree, (props) => props.id === 'pd-cost-panel-0')[0];
+  const [row] = buildGroupPrices('panel', { specs, equipmentCatalog: [panel], openSupplierPriceModal: (item) => calls.push({ panelBrandModel: item.displayName }), updateSpecs: (p) => calls.push(p) });
   row.onChange(99);
   assert.equal(calls[0].autoSupplierPricing, false, 'editar a mano apaga el modo automático');
   assert.equal(calls[0].panels?.[0].unitPriceUSD, 99);
-  findProps(tree, (props) => props.suppliersLabel === '2 prov.')[0].onOpenSuppliers();
+  assert.equal(row.suppliersLabel, '2 prov.');
+  row.onOpenSuppliers!();
   assert.equal(calls[1].panelBrandModel, 'PANEL-T', 'N prov. abre el modal del equipo');
-  findProps(tree, (props) => props.pressed !== undefined)[0].onClick();
+  const best = BestSupplierRow({ specs, selected: { panel }, updateSpecs: (p) => calls.push(p) });
+  findProps(best, (props) => props.pressed !== undefined)[0].onClick();
   assert.equal(calls[2].panels?.[0].unitPriceUSD, 90, '«Mejor proveedor» aplica el precio más bajo');
   assert.equal(calls[2].autoSupplierPricing, true);
-  findProps(tree, (props) => props.id === 'pd-cost-installation')[0].onChange(185);
+  const pricing = PricingParamsSection({ project: projectOf({ pricingMode: 'cost_matrix' }), summary: summaryOf(projectOf()), updateSpecs: (p) => calls.push(p) });
+  findProps(pricing, (props) => props.id === 'pd-cost-installation')[0].onValue(185);
   assert.deepEqual(calls[3], { installationUnitPriceUSD: 185 }, 'mano de obra no toca el modo automático');
+  // Sin batería incluida, las baterías no tienen precio (la tarjeta tampoco se dibuja).
+  assert.deepEqual(buildGroupPrices('battery', { specs, equipmentCatalog: [], openSupplierPriceModal: noop, updateSpecs: noop }), []);
 }
 
 // ── Totales de descuentos e ITBIS ──────────────────────────────────────────────────────────

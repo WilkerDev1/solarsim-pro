@@ -16,6 +16,7 @@ import {
   startEphemeralPostgres,
   type EphemeralPostgres,
 } from "./helpers/ephemeralPostgres.js";
+import { seedAdmin } from "./helpers/accounts.js";
 const secret =
   "test-only-private-secret-never-used-outside-local-tests-0123456789";
 let database: EphemeralPostgres;
@@ -48,16 +49,9 @@ async function request(
   });
   return { status: response.status, body: (await response.json()) as any };
 }
-async function register(name: string, organizationName?: string) {
-  const result = await request("POST", "/api/auth/register", undefined, {
-    name,
-    email: `${name}@example.test`,
-    password: "isolated-password",
-    organizationName,
-  });
-  assert.equal(result.status, 200);
-  return { ...result.body.user, token: result.body.token };
-}
+/** A new organization with its ADMIN, seeded in the database (public registration is not a fixture). */
+const register = (name: string, organizationName?: string) =>
+  seedAdmin(pool, app, name, { organizationName });
 async function provision(role: string, name: string, owner = admin) {
   const result = await request("POST", "/api/users", owner, {
     name,
@@ -119,9 +113,24 @@ test("startup rejects missing secrets and publicly exposed defaults", () => {
   );
 });
 test("registration creates an isolated organization; duplicate registration rolls back its organization", async () => {
-  assert.notEqual(admin.organizationId, "org-electsun-default");
-  assert.notEqual(admin.organizationId, other.organizationId);
-  assert.equal(admin.role, "ADMIN");
+  const registered = await request("POST", "/api/auth/register", undefined, {
+    name: "registrant",
+    email: "registrant@example.test",
+    password: "isolated-password",
+  });
+  assert.equal(registered.status, 200);
+  const registrant = registered.body.user;
+  assert.notEqual(registrant.organizationId, "org-electsun-default");
+  assert.notEqual(registrant.organizationId, admin.organizationId);
+  assert.equal(registrant.role, "ADMIN");
+  assert.equal(
+    (
+      await pool.query("SELECT name FROM organizations WHERE id=$1", [
+        registrant.organizationId,
+      ])
+    ).rows[0].name,
+    "registrant — Organización",
+  );
   const before = (await pool.query("SELECT COUNT(*) FROM organizations"))
     .rows[0].count;
   assert.equal(

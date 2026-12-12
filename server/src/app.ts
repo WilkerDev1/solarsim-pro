@@ -142,14 +142,14 @@ export function createApp(options: {
       return c.json({
         status: "ok",
         service: "SolarSim Pro Sync API",
-        version: "2.17.1",
+        version: "2.18.0",
         database: "connected",
       });
     } catch {
       return c.json({ status: "error", database: "disconnected" }, 503);
     }
   });
-  registerAuthRoutes(app, deps);
+  registerAuthRoutes(app, deps, clientIp);
   registerCompanyRoutes(app, deps);
   registerUsersRoutes(app, deps);
   registerProjectsRoutes(app, deps);

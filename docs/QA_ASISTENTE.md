@@ -71,14 +71,14 @@ Con una propuesta abierta en el simulador, con clave real (modelo real) o con la
 | Inversores | «Ponle dos inversores» | Cantidad o modelo |
 | Baterías | «Ponle baterías» / «Quítale las baterías» | Incluye, elige del catálogo, dimensiona y resuelve el precio; o las quita |
 | Cobertura | «Sube la cobertura al 90 %» | Cobertura objetivo |
-| Margen | «Pon el margen en 35 %» | Factor de venta; el precio de contrato cambia |
+| Margen | «Pon el margen en 35 %» | Factor de venta (dock, «Margen y mano de obra»); el precio de contrato cambia: se ve en la tarjeta y en «Precio», al pie de Cotización y equipos |
 | Descuentos | «Hazle un descuento del 5 %» | Un descuento porcentual en Finanzas |
 | Extras | «Agrega un extra de transporte por 200 dólares» | Un ítem extra |
 
 Además:
 
 - **Dos cambios en un turno** («margen 30 y cobertura 90»): aparece «Deshacer todo el turno» y revierte los dos.
-- **Precios a mano.** Pedirle «pon el panel a 80 dólares» (un costo de equipo escrito a mano, no una oferta del catálogo) deja la tarjeta «Espera tu confirmación»; confirmarla lo aplica.
+- **Precios a mano.** Pedirle «pon el panel a 80 dólares» (un costo de equipo escrito a mano, no una oferta del catálogo) deja la tarjeta «Espera tu confirmación»; confirmarla lo aplica y destaca el precio en la tarjeta del panel (dock, «Equipos y precios»).
 - **Con «Pedir confirmación».** Ajustes → Agentes → «Cambios dentro de una propuesta (asistente general)» → «Pedir confirmación para precios»: «Margen 30 %» deja la tarjeta con Confirmar y Rechazar, que se pueden pulsar aunque el asistente siga trabajando. Una pendiente de más de 10 minutos pasa sola a «caducada».
 - **«Deshaz eso»** (modelo real): revierte lo último que hizo el asistente en la propuesta y la tarjeta original pasa a «Cambio deshecho». Si antes se editó a mano el mismo apartado, no pisa el cambio: dice por qué no se pudo y que hay que usar el historial de versiones.
 - **Deshacer y Ctrl+Z.** Deshacer desde la tarjeta y pulsar Ctrl+Z: el cambio del asistente no vuelve; Rehacer sí lo vuelve a aplicar.
@@ -107,11 +107,11 @@ Con el catálogo **con ofertas**: «Crea una propuesta» → los equipos salen c
 
 Con el catálogo **sin ofertas ni precio genérico**:
 
-1. «Crea una propuesta»: nace **Incompleta** (ⓘ con lo que falta: «Falta el precio de …»). Ninguna cifra, ni un cero: en la tarjeta «Propuesta incompleta: sin resultados todavía»; en el simulador «—» en lo calculado y «Resultados pendientes» en Cotización y Retorno; en el dock, «—» en las franjas de cifras.
+1. «Crea una propuesta»: nace **Incompleta** (ⓘ con lo que falta: «Falta el precio de …»). Ninguna cifra, ni un cero: en la tarjeta «Propuesta incompleta: sin resultados todavía»; en el simulador «—» en lo calculado de Energía y «Resultados pendientes» en Cotización y Retorno. Los resúmenes al pie de las pestañas («Factura mensual estimada», «Sistema» y «Precio», la franja de Retorno) no aparecen hasta que la propuesta esté completa.
 2. «¿Cuánto cuesta?»: el asistente explica que aún no hay precio y qué falta; **no da una cifra**.
 3. Exportar el PDF, compartir y convertir a cotización están bloqueados con el motivo.
 4. «Cambia el panel por …» con un modelo sin precio: avisa que queda sin precio; no escribe 0.
-5. Escribir el costo a mano en el dock (o pedirlo y confirmar) la completa.
+5. Escribir el costo a mano en la tarjeta del equipo (dock, «Equipos y precios») o pedirlo y confirmar la completa; entonces aparecen los resúmenes del visor.
 
 Con **precio genérico** del catálogo (sesión de organización) y sin oferta: el equipo se usa con el aviso «Precio genérico, sin proveedor … Confírmalo con una oferta de proveedor antes de enviar»; nunca se presenta como oferta.
 

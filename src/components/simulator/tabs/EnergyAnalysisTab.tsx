@@ -4,7 +4,7 @@ import { isConsumptionEstimated } from '../../../domain/newProposal';
 import { EstimatedConsumptionHint, ResultsPending } from '../ProposalStatusHints';
 import { shownMetric } from '../../../domain/proposalCompleteness';
 import { useSelfConsumptionProjection } from '../../../features/application/useApplicationFeatures';
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { describePanelConfiguration, readEquipment } from '../../../../shared/equipment';
 import { ProjectSimulation, FinancialSummaryResult, SystemSpecs } from '../../../types';
 import {
@@ -21,6 +21,9 @@ import { Sparkles, ArrowDownToLine, Copy, Check, Eye, EyeOff } from 'lucide-reac
 import { offGridUnservedNote } from '../../../utils/offGridNotes';
 import { hasSavingsComparison, noSavingsNote, resolveSavingsBasis } from '../../../../shared/offGridSupply';
 import { useShellMode } from '../../../features/shell/useShellMode';
+import { useEnergyCalculationMode } from '../../../features/application/useApplicationFeatures';
+import { buildEnergySummary } from './summary/viewSummaries';
+import { EnergyBillSummary } from './summary/ViewSummaryPanels';
 
 interface EnergyAnalysisTabProps {
   project: ProjectSimulation;
@@ -84,6 +87,9 @@ export const EnergyAnalysisTab: React.FC<EnergyAnalysisTabProps> = ({
   const totalGridUseChargeUSD = (summary?.monthlyBreakdown || []).reduce((sum, m) => sum + (m.gridUseChargeUSD || 0), 0);
 
   const [isReplicated, setIsReplicated] = useState(false);
+  // Resumen al pie (la factura que mostraba el dock): `buildBillBreakdown` recorre el motor completo, solo al cambiar la propuesta.
+  const calculationMode = useEnergyCalculationMode();
+  const energySummary = useMemo(() => buildEnergySummary(project, calculationMode, completeness), [project, calculationMode, completeness]);
 
   const handleApplyToAllMonths = () => {
     const val = project.monthlyConsumption[0] || 0;
@@ -498,6 +504,7 @@ export const EnergyAnalysisTab: React.FC<EnergyAnalysisTabProps> = ({
         </div>
         )}
       </div>
+      {energySummary && <EnergyBillSummary view={energySummary} />}
     </>
   );
 };

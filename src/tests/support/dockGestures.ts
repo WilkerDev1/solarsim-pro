@@ -91,7 +91,7 @@ const ratesContext = (p: ProjectSimulation): ChangeContext => ({
 });
 const applyPlan = (w: DockWriters, plan: { rates: ProjectSimulation['rates'] | Partial<ProjectSimulation['rates']>; specs: Partial<ProjectSimulation['specs']> | null }) =>
   w.updateRatesAndSpecs(plan.rates, plan.specs);
-/** Equipos que `PricingParamsSection` resuelve para «Mejor proveedor». */
+/** Equipos que `EquipmentParamsSection` resuelve para «Mejor proveedor» (mainCatalogEquipment). */
 const selectedItems = (p: ProjectSimulation, catalog: SolarEquipmentItem[]) => {
   const { panels, inverters, batteries } = readEquipment(p.specs);
   return {
@@ -127,7 +127,7 @@ export const DOCK_GESTURES: DockGesture[] = [
   { label: 'consumo diurno 60', base: gestureBase, dock: (w) => w.updateSpecs(daytimeSliderChange(60)) },
   // Cliente: provincia (RadiationSource borra la radiación propia).
   { label: 'provincia', base: gestureBase, dock: (w) => w.updateClient({ province: otherProvince, customMonthlyHSP: undefined }) },
-  // Costos y margen (PricingParamsSection, DirectPrice).
+  // Margen y mano de obra (PricingParamsSection, DirectPrice).
   { label: 'margen 30 %', base: gestureBase, dock: (w) => w.updateSpecs({ saleMarginMultiplier: multiplierFromMarginInput(30) }) },
   { label: 'margen 27,35 %', base: gestureBase, dock: (w) => w.updateSpecs({ saleMarginMultiplier: multiplierFromMarginInput(27.35) }) },
   { label: 'margen rápido 35 %', base: gestureBase, dock: (w) => w.updateSpecs({ saleMarginMultiplier: multiplierFromQuickMargin(35) }) },
@@ -137,7 +137,7 @@ export const DOCK_GESTURES: DockGesture[] = [
   { label: '$/W 1,25', base: withDirect('gesture-watt'), dock: (w) => w.updateSpecs(wattPricePatch(1.25)) },
   { label: '$/kWp 1330', base: withDirect('gesture-kwp'), dock: (w) => w.updateSpecs(kwpPricePatch(1330)) },
   { label: 'sugerir de costos', base: withDirect('gesture-suggest'), dock: (w, c) => w.updateSpecs(wattPricePatch(roundedWattPrice(c.summary.costMatrix?.salePricePerWattUSD, resolvePricePerWattUSD(c.project.specs, { pricePerWattUSD: c.project.financials.pricePerWattUSD })))) },
-  // Precios por modelo (UnitCosts).
+  // Precios por modelo (tarjetas de «Equipos y precios»: buildGroupPrices y BestSupplierRow).
   { label: 'mejor proveedor', base: gestureBase, dock: (w, c) => w.updateSpecs(bestSupplierPricingPatch(c.project.specs, selectedItems(c.project, c.catalog))) },
   { label: 'mejor proveedor con batería', base: gestureVariant, dock: (w, c) => w.updateSpecs(bestSupplierPricingPatch(c.project.specs, selectedItems(c.project, c.catalog))) },
   { label: 'precio a mano panel', base: gestureBase, dock: (w, c) => w.updateSpecs(manualUnitPricePatch(c.project.specs, 'panel', 0, 120)) },
