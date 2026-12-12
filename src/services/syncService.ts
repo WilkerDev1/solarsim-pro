@@ -79,6 +79,8 @@ export interface AuthResponse {
   code?: string;
   /** `Retry-After` de un 429, si el navegador deja leerlo (mismo origen). */
   retryAfterSeconds?: number;
+  /** Sin respuesta válida del servidor: el cambio pudo haberse aplicado. */
+  unconfirmed?: boolean;
 }
 
 export interface SyncPullResult {
@@ -453,11 +455,12 @@ export class SyncService {
           success: false, error: data?.error || 'No se pudo cambiar la contraseña. Inténtalo de nuevo.',
           ...(typeof data?.code === 'string' ? { code: data.code } : {}),
           ...(Number.isFinite(retryAfter) && retryAfter > 0 ? { retryAfterSeconds: retryAfter } : {}),
+          ...(res.ok || res.status >= 500 ? { unconfirmed: true } : {}),
         };
       }
       return { success: true, token: data.token, user: data.user };
     } catch (err) {
-      return { success: false, error: networkErrorMessage(err, 'No se pudo cambiar la contraseña. Inténtalo de nuevo.') };
+      return { success: false, error: networkErrorMessage(err, 'No se pudo cambiar la contraseña. Inténtalo de nuevo.'), unconfirmed: true };
     }
   }
 

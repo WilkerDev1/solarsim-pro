@@ -40,18 +40,19 @@ El registro público está cerrado (403 `registration_disabled`): las cuentas la
 
 **Cuentas del equipo** (ADMIN). Arriba, su propia cuenta; debajo, la lista con nombre, correo, rol, estado y último acceso, con búsqueda y filtros por rol y estado. En el móvil cada fila es una tarjeta. Las acciones van en el menú de cada fila: editar datos, restablecer contraseña, cambiar rol, suspender o reactivar y quitar acceso. La fila propia no tiene menú; su ⓘ dice por qué.
 
-**Mi cuenta** (todos). Nombre, correo y rol son de solo lectura: los cambia un administrador. Teléfono y cargo se editan (`PATCH /api/me/profile`), y la contraseña se cambia con la actual (`POST /api/auth/password`). «Cerrar sesión» confirma antes.
+**Mi cuenta** (todos). Nombre, correo y rol son de solo lectura: los cambia un administrador. Teléfono y cargo se editan (`PATCH /api/me/profile`), y la contraseña se cambia con la actual (`POST /api/auth/password`). «Cerrar sesión» (`requestSignOut`) solo pregunta si hay cambios sin sincronizar o trabajo a medias en la página. Sin conexión o con la sesión caducada se muestra la última cuenta conocida de este equipo (`currentKnownAccount`).
 
-Reglas (`src/features/accounts/`; las vigilan `testTeamAccounts`, `testTeamAccountsPage` y `e2e/10-team-accounts.spec.ts`):
+Reglas (`src/features/accounts/`; las vigilan `testTeamAccounts`, `testTeamAccountsPage`, `testAccountsWorkGuard` y `e2e/10-team-accounts.spec.ts`):
 
 - **Contraseña temporal.** La genera la API al crear o restablecer y se ve una sola vez. Vive en el estado del diálogo: no pasa por el store, el disco ni la consola, y solo se copia al pulsar «Copiar». Cerrar sin copiarla pregunta.
 - **Estado.** Lo calcula la API (`status`): activa, suspendida, pendiente de primer acceso o restablecimiento pendiente. «Último acceso» es lo más reciente entre `lastLoginAt` y `lastSeenAt`. `passwordChangedAt` no se muestra: en un restablecimiento pendiente es un relleno del servidor, no la fecha del último cambio.
 - **Quitar el acceso es suspender.** La cuenta sigue en la lista, conserva su autoría y puede reactivarse.
 - **Conflicto (409).** Cada cambio envía `baseVersion`. Si otra persona guardó antes, la fila se actualiza; en un formulario lo escrito se conserva y se nombran los campos que cambiaron los dos, y una acción directa no se aplica hasta repetirla.
 - **Respuesta perdida.** Se vuelve a leer la lista para saber si el cambio llegó. Si una cuenta se creó o restableció pero su contraseña temporal no llegó, el aviso pide restablecerla.
-- **Contraseña propia.** El cambio invalida las demás sesiones; el token devuelto sustituye al guardado y la sesión de este equipo sigue abierta.
+- **Contraseña propia.** Usa el mismo `store.changePassword` que el cambio obligatorio. El cambio invalida las demás sesiones; el token devuelto sustituye al guardado y la sesión de este equipo sigue abierta, salvo que mientras tanto haya entrado otra cuenta: entonces se descarta. Si la respuesta no llega, el aviso dice que no se pudo confirmar el cambio.
 - **Sin conexión, sesión expirada o versión antigua**: solo lectura, con el motivo en un ⓘ. La última lista recibida se conserva en memoria, sin guardarse.
-- **Salir a medias** usa la misma guarda que la marca: un formulario con cambios, una contraseña temporal a la vista o un cambio en marcha.
+- **Salir a medias** usa la misma guarda que la marca: un formulario con cambios, una contraseña temporal a la vista o un cambio en marcha. Un cambio en marcha se espera (`useWorkGuard`): si termina bien se sale, salvo que deje una contraseña temporal por entregar; si falla, pregunta.
+- **Listas atrasadas.** Una lista pedida antes de un cambio no pisa su resultado: se descarta y se vuelve a pedir (`createListOrder`).
 
 Mientras haya una contraseña temporal, la API solo deja cambiarla (403 `password_change_required` en lo demás, también para los agentes). Una instalación nueva descarga empresa, cuenta, funciones y estado de las claves de IA con `GET /api/bootstrap` tras el inicio de sesión obligatorio. El escritorio 2.17.1 no administra cuentas contra esta API (400 `client_update_required`): el release sube `MIN_CLIENT_VERSION`.
 

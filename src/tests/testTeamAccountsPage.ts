@@ -63,11 +63,21 @@ async function run() {
   // ── 4. Mi cuenta con la ficha del servidor ───────────────────────────────────────────────────────────────────────────
   const rafael = team.view('u-rafael');
   const card = (profile: typeof rafael | null) => renderToStaticMarkup(createElement(MyAccountCard, {
-    user: { id: 'u-rafael', name: 'Rafael Almonte', email: 'rafael@example.invalid', role: 'ADMIN', organizationId: ORG }, profile, locked: false, onEdit: () => undefined, onPassword: () => undefined, onSignOut: () => undefined,
+    identity: { name: 'Rafael Almonte', email: 'rafael@example.invalid', role: 'ADMIN', phone: profile?.phone ?? '', jobTitle: profile?.jobTitle ?? '' }, known: !!profile, locked: false, onEdit: () => undefined, onPassword: () => undefined, onSignOut: () => undefined,
   }));
   for (const text of ['Gerente general', '809-555-0142']) assert.ok(card(rafael).includes(text), text);
   assert.ok(card({ ...rafael, phone: null }).includes('Sin indicar'));
   assert.ok(card(null).includes('Sin cargar') && button(card(null), 'Editar datos').disabled, 'sin la versión del servidor no hay CAS');
+
+  // Sin sesión utilizable ni lista, la ficha conocida de esta cuenta (nunca la de otra).
+  signIn('u-luis');
+  team.touch('u-luis', { phone: '829-555-0177', jobTitle: 'Asesor comercial' });
+  store.getState().applyAccountProfile(team.profile('u-luis'));
+  store.getState().setSyncSettings({ authToken: null });
+  const offline = page();
+  for (const text of ['829-555-0177', 'Asesor comercial', 'solo lectura']) assert.ok(offline.includes(text), `sin conexión: ${text}`);
+  store.setState({ knownAccount: team.profile('u-rafael') });
+  assert.ok(!page().includes('Gerente general') && page().includes('Sin cargar'), 'la ficha de otra cuenta no se enseña');
 
   // ── 5. La contraseña temporal: avisa de que no vuelve a verse y solo se copia al pulsar ──────────────────────────────
   const secret = 'Temporal-Sintetica-42';

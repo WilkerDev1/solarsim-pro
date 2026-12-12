@@ -5,12 +5,14 @@ import { ACCOUNT_ROLES, type AccountProfile, type AccountRole, type TeamAccount,
 import { isAdminRole } from '../../../../shared/permissions';
 import { accountContext, operationError, removeAccess, resetAccountPassword, updateAccount, type OperationError, type Outcome, type TemporaryOutcome } from '../../../features/accounts/accountOperations';
 import {
-  ACCOUNT_STATUSES, NO_FILTERS, ROLE_DESCRIPTIONS, accountActions, accountStatusLabel, filterAccounts, lastAccessText, mergeAccounts, teamSummary, type AccountAction, type AccountFilters,
+  ACCOUNT_STATUSES, NO_FILTERS, ROLE_DESCRIPTIONS, accountActions, accountStatusLabel, createListOrder, filterAccounts, lastAccessText, mergeAccounts, teamSummary, type AccountAction, type AccountFilters,
 } from '../../../features/accounts/teamAccounts';
+import { useWorkGuard } from '../../../features/accounts/useWorkGuard';
 import { restrictionText } from '../../../features/session/cloudAccess';
+import { consultantIdentity, currentKnownAccount } from '../../../features/session/knownAccount';
 import { useCloudAccess } from '../../../features/session/useCloudAccess';
 import { useShellMode } from '../../../features/shell/useShellMode';
-import type { RegisterLeaveGuard } from '../../../features/shell/viewLeaveGuard';
+import { confirmLeave, type RegisterLeaveGuard } from '../../../features/shell/viewLeaveGuard';
 import { TeamAccountsService } from '../../../services/teamAccountsService';
 import { useSimulationStore } from '../../../store/useSimulationStore';
 import { draftOwnerKey } from '../../../utils/draftOwnerKey';
@@ -27,10 +29,9 @@ type OpenDialog =
   | { kind: 'create' | 'profile' | 'password' }
   | { kind: 'edit' | 'role'; account: TeamAccount }
   | { kind: 'temporary'; account: TeamAccount; password: string; created: boolean };
-interface AccountData { accounts: TeamAccount[] | null; profile: AccountProfile | null }
 
-/** Lo último que respondió el servidor, solo en memoria: cambiar de pestaña sin conexión no vacía la página. */
-let lastLoaded: { owner: string; data: AccountData } | null = null;
+/** La última lista que respondió el servidor, solo en memoria: cambiar de pestaña sin conexión no vacía la página. */
+let lastLoaded: { owner: string; accounts: TeamAccount[] } | null = null;
 
 const ROLES_TEXT = ACCOUNT_ROLES.map((role) => `${roleLabel(role)}: ${ROLE_DESCRIPTIONS[role]}`).join('\n');
 const SELF_TEXT = 'Tus datos se editan en «Mi cuenta». Tu rol y tu acceso solo los cambia otro administrador: siempre queda al menos uno activo.';
@@ -45,14 +46,18 @@ function Status({ status }: { status: TeamAccountStatus }) {
 /** Segunda página de «Empresa»: «Cuentas del equipo» (ADMIN, con «Mi cuenta» arriba) o solo «Mi cuenta» (los demás). */
 export function AccountsPage({ registerLeaveGuard }: { registerLeaveGuard: RegisterLeaveGuard }) {
   const store = useSimulationStore(useShallow((s) => ({
-    syncSettings: s.syncSettings, workspaceScope: s.workspaceScope, requestSignIn: s.requestSignIn, openUpdateModal: s.openUpdateModal, logoutUser: s.logoutUser,
+    syncSettings: s.syncSettings, workspaceScope: s.workspaceScope, requestSignIn: s.requestSignIn, openUpdateModal: s.openUpdateModal, requestSignOut: s.requestSignOut,
+    applyAccountProfile: s.applyAccountProfile, knownAccount: s.knownAccount, localUserProfile: s.localUserProfile,
   })));
   const user = store.syncSettings.currentUser;
   const admin = isAdminRole(user?.role);
   const access = useCloudAccess();
   const mobile = useShellMode() === 'mobile';
   const owner = draftOwnerKey(store.workspaceScope, store.syncSettings);
-  const [data, setData] = useState<AccountData>(() => (lastLoaded?.owner === owner ? lastLoaded.data : { accounts: null, profile: null }));
+  const [list, setList] = useState<TeamAccount[] | null>(() => (lastLoaded?.owner === owner ? lastLoaded.accounts : null));
+  const [order] = useState(createListOrder);
+  // La ficha propia vive en el store (`knownAccount`): es la misma con o sin conexión.
+  const mine = currentKnownAccount(store);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<OperationError | null>(null);
   const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null);
@@ -67,48 +72,54 @@ export function AccountsPage({ registerLeaveGuard }: { registerLeaveGuard: Regis
   const noticeRef = useRef<HTMLParagraphElement>(null);
 
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
-  useEffect(() => { if (data.accounts || data.profile) lastLoaded = { owner, data }; }, [data, owner]);
+  useEffect(() => { if (list) lastLoaded = { owner, accounts: list }; }, [list, owner]);
   useEffect(() => { if (notice) noticeRef.current?.scrollIntoView({ block: 'nearest' }); }, [notice]);
 
-  const mergeAll = (accounts: TeamAccount[]) => setData((current) => ({ ...current, accounts: mergeAccounts(current.accounts ?? [], accounts) }));
-  const mergeOne = (account: TeamAccount) => setData((current) => {
-    const accounts = current.accounts ?? [];
-    return { ...current, accounts: accounts.some((item) => item.id === account.id) ? mergeAccounts(accounts, accounts.map((item) => (item.id === account.id ? account : item))) : [...accounts, account] };
-  });
-  /** La ficha propia: para un ADMIN es su fila, que comparte versión con la lista. */
-  const mergeMine = (profile: AccountProfile) => setData((current) => ({
-    profile: admin ? current.profile : profile,
-    accounts: current.accounts?.map((account) => (account.id === profile.id && profile.version > account.version ? { ...account, ...profile } : account)) ?? null,
-  }));
-  const load = useCallback(async () => {
+  const mergeAll = (accounts: TeamAccount[]) => {
+    setList((current) => mergeAccounts(current ?? [], accounts));
+    const own = accounts.find((account) => account.id === user?.id);
+    if (own) store.applyAccountProfile(own);
+  };
+  /** Resultado de un cambio: una lista que se pidió antes puede no traerlo. */
+  const mergeOne = (account: TeamAccount) => {
+    order.changed();
+    setList((current) => {
+      const accounts = current ?? [];
+      return accounts.some((item) => item.id === account.id) ? mergeAccounts(accounts, accounts.map((item) => (item.id === account.id ? account : item))) : [...accounts, account];
+    });
+  };
+  /** La ficha propia: para un ADMIN también es su fila, que comparte versión. */
+  const mergeMine = (profile: AccountProfile) => {
+    order.changed();
+    store.applyAccountProfile(profile);
+    setList((current) => current?.map((account) => (account.id === profile.id && profile.version > account.version ? { ...account, ...profile } : account)) ?? null);
+  };
+  const load = useCallback(async (): Promise<void> => {
     const context = accountContext();
     if (!context) return;
+    const ticket = order.begin();
     setLoading(true);
     const result = admin ? await TeamAccountsService.list(context.serverUrl, context.token) : await TeamAccountsService.profile(context.serverUrl, context.token);
-    if (!mounted.current) return;
+    const turn = order.check(ticket);
+    if (!mounted.current || turn === 'superseded') return;
+    if (turn === 'repeat') return load();
     setLoading(false);
     if (!result.ok) return setLoadError(operationError(result, admin ? 'consultar las cuentas' : 'consultar tu cuenta'));
     setLoadError(null);
     if ('accounts' in result) mergeAll(result.accounts);
-    else mergeMine(result.profile);
+    else store.applyAccountProfile(result.profile);
   }, [admin]);
   // Al abrir la página y al recuperar la sesión o la conexión.
   useEffect(() => { if (access.ok) void load(); }, [access.ok, load]);
 
-  // Lo que se perdería al salir: un formulario con cambios, una contraseña temporal sin cerrar o el resultado de una acción en marcha.
-  const unsaved = dialog?.kind === 'temporary' ? 'La contraseña temporal no volverá a mostrarse. ¿Salir de todos modos?'
-    : busyId ? 'Se está aplicando un cambio en «Cuentas del equipo» y no verás su resultado. ¿Salir de todos modos?'
+  // Lo que se perdería al salir: una contraseña temporal sin cerrar o un formulario con cambios. Un envío en marcha se espera.
+  const question = dialog?.kind === 'temporary' ? { title: 'Salir sin la contraseña', message: 'La contraseña temporal no volverá a mostrarse. ¿Salir de todos modos?', confirmLabel: 'Salir', tone: 'danger' as const }
     : !dirty ? null
-      : dialog?.kind === 'create' ? 'Hay una cuenta sin crear en «Cuentas del equipo». ¿Descartarla?'
-        : `Hay cambios sin guardar en «${admin ? 'Cuentas del equipo' : 'Mi cuenta'}». ¿Descartarlos?`;
-  const leaving = dialog?.kind === 'temporary' || !!busyId;
-  const askToDiscard = () => confirmAction({
-    title: dialog?.kind === 'temporary' ? 'Salir sin la contraseña' : busyId ? 'Cambio en marcha' : 'Descartar cambios', message: unsaved!, confirmLabel: leaving ? 'Salir' : 'Descartar', tone: 'danger',
-  });
-  useEffect(() => {
-    registerLeaveGuard(unsaved ? askToDiscard : null);
-    return () => registerLeaveGuard(null);
-  }, [unsaved, registerLeaveGuard]);
+      : {
+        title: 'Descartar cambios', confirmLabel: 'Descartar', tone: 'danger' as const,
+        message: dialog?.kind === 'create' ? 'Hay una cuenta sin crear en «Cuentas del equipo». ¿Descartarla?' : `Hay cambios sin guardar en «${admin ? 'Cuentas del equipo' : 'Mi cuenta'}». ¿Descartarlos?`,
+      };
+  const { working, track } = useWorkGuard(registerLeaveGuard, question);
 
   if (!user) return (
     <>
@@ -117,37 +128,38 @@ export function AccountsPage({ registerLeaveGuard }: { registerLeaveGuard: Regis
     </>
   );
 
-  const accounts = data.accounts ?? [];
-  const mine = admin ? accounts.find((account) => account.id === user.id) ?? null : data.profile;
+  const accounts = list ?? [];
   const blocked = access.ok ? null : restrictionText(access.reason, admin ? 'cambiar las cuentas' : 'cambiar tu cuenta').message;
   const open = (next: OpenDialog, from: HTMLElement | null) => { opener.current = from; setNotice(null); setDialog(next); };
   const close = () => { setDirty(false); setDialog(null); };
-  const requestClose = async () => { if (!dirty || await askToDiscard()) close(); };
+  const requestClose = async () => { if (!working && (!question || await confirmAction(question))) close(); };
   const returnFocus = () => (opener.current?.isConnected ? opener.current : heading.current);
-  const report = (error: OperationError) => { if (error.accounts) mergeAll(error.accounts); setNotice({ text: error.message, error: !error.session }); };
+  const report = (error: OperationError) => { if (error.accounts) { order.changed(); mergeAll(error.accounts); } setNotice({ text: error.message, error: !error.session }); };
   const saved = (text: string) => { close(); setNotice({ text, error: false }); };
-  const form = { onClose: () => void requestClose(), returnFocus, onDirty: setDirty, blocked };
+  const form = { onClose: () => void requestClose(), returnFocus, onDirty: setDirty, track, blocked };
 
   /** Acción directa sobre una fila (sin formulario): la fila queda ocupada y el resultado se anuncia arriba. */
-  const run = async (account: TeamAccount, operation: (context: NonNullable<ReturnType<typeof accountContext>>) => Promise<TemporaryOutcome | Outcome<TeamAccount>>, done: string) => {
+  const run = (account: TeamAccount, operation: (context: NonNullable<ReturnType<typeof accountContext>>) => Promise<TemporaryOutcome | Outcome<TeamAccount>>, done: string) => track(async () => {
     const context = accountContext();
-    if (!context) return;
+    if (!context) return null;
     const from = document.activeElement as HTMLElement | null;
     setBusyId(account.id);
     setNotice(null);
     const outcome = await operation(context);
-    if (!mounted.current) return;
+    if (!mounted.current) return null;
     setBusyId(null);
+    const failure = outcome.status === 'error' ? outcome.message
+      : outcome.status === 'conflict' ? `Otra persona cambió la cuenta de ${outcome.account.name}. Ya ves sus datos actuales: revísalos y repite la acción.` : null;
     if (outcome.status === 'error') report(outcome);
     else {
       mergeOne(outcome.account);
-      if (outcome.status === 'temporary') return open({ kind: 'temporary', account: outcome.account, password: outcome.temporaryPassword, created: false }, from);
-      if (outcome.status === 'conflict') setNotice({ text: `Otra persona cambió la cuenta de ${outcome.account.name}. Ya ves sus datos actuales: revísalos y repite la acción.`, error: true });
-      else setNotice({ text: done, error: false });
+      if (outcome.status === 'temporary') { open({ kind: 'temporary', account: outcome.account, password: outcome.temporaryPassword, created: false }, from); return null; }
+      setNotice({ text: failure ?? done, error: !!failure });
     }
     // Un filtro puede quitar la fila: el foco no se pierde, pasa al resultado.
     requestAnimationFrame(() => { if (document.activeElement === document.body) noticeRef.current?.focus(); });
-  };
+    return failure;
+  });
   const act = async (action: AccountAction, account: TeamAccount, from: HTMLElement) => {
     const { name } = account;
     const firstName = name.split(/\s+/)[0];
@@ -168,13 +180,12 @@ export function AccountsPage({ registerLeaveGuard }: { registerLeaveGuard: Regis
       if (ok) await run(account, (context) => (remove ? removeAccess(context, account) : updateAccount(context, account, { isActive: false })), remove ? `${firstName} ya no tiene acceso. Su cuenta queda suspendida.` : `La cuenta de ${name} está suspendida.`);
     }
   };
-  const signOut = async () => {
-    if (await confirmAction({ title: 'Cerrar sesión', message: 'Tu trabajo se conserva en este equipo. Para volver a entrar necesitas conexión y tu contraseña.', confirmLabel: 'Cerrar sesión' })) store.logoutUser();
-  };
+  // Como en Ajustes: primero lo que esté a medias aquí y después los cambios sin sincronizar (`SignOutDialog`).
+  const signOut = async () => { if (await confirmLeave()) store.requestSignOut(); };
 
   const resolve = access.ok ? null : access.reason === 'client_outdated' ? { label: 'Buscar actualización', run: store.openUpdateModal }
     : access.reason === 'reauth_required' || access.reason === 'signed_out' ? { label: 'Iniciar sesión', run: store.requestSignIn } : null;
-  const loaded = admin ? !!data.accounts : !!data.profile;
+  const loaded = admin ? !!list : !!mine;
   const statusLine = (
     <div className="cb-status" role="status">
       {admin && loaded && <span className="ac-summary">{teamSummary(accounts)}</span>}
@@ -197,7 +208,7 @@ export function AccountsPage({ registerLeaveGuard }: { registerLeaveGuard: Regis
     </div>
   );
   const myCard = (title?: React.ReactNode) => (
-    <MyAccountCard user={user} profile={mine} heading={title} locked={!access.ok}
+    <MyAccountCard identity={consultantIdentity(store)} known={!!mine} heading={title} locked={!access.ok}
       onEdit={(from) => open({ kind: 'profile' }, from)} onPassword={(from) => open({ kind: 'password' }, from)} onSignOut={() => void signOut()} />
   );
   const dialogs = dialog && (
@@ -217,7 +228,7 @@ export function AccountsPage({ registerLeaveGuard }: { registerLeaveGuard: Regis
     ) : dialog.kind === 'profile' ? (
       mine && <EditAccountDialog<AccountProfile> {...form} account={mine} own onSaved={(profile) => { mergeMine(profile); saved('Tus datos se guardaron.'); }} onUpdated={mergeMine} onError={() => undefined} />
     ) : (
-      <ChangePasswordDialog {...form} email={user.email} onSaved={() => { saved('Tu contraseña cambió. Esta sesión sigue abierta; las de otros equipos se cerraron.'); void load(); }} />
+      <ChangePasswordDialog {...form} email={user.email} onSaved={() => { saved('Tu contraseña cambió. Esta sesión sigue abierta; las de otros equipos se cerraron.'); if (admin) void load(); }} />
     )
   );
 

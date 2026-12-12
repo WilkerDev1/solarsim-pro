@@ -6,8 +6,8 @@ import { expect, test, type Page } from '@playwright/test';
 import type { SeedAccount } from '../src/tests/support/syntheticTeamServer';
 import { ACCOUNTS } from './helpers/fixtures';
 import { installMockBackend, type MockBackend } from './helpers/mockBackend';
-import { expectHitArea, expectNoHorizontalOverflow, expectSyntheticNetworkOnly, expectTouchTarget, isMobileProject, openApp, seedStorage, shot } from './helpers/app';
-import { isMobileShell } from './helpers/navigation';
+import { expectHitArea, gate, expectNoHorizontalOverflow, expectSyntheticNetworkOnly, expectTouchTarget, isMobileProject, openApp, seedStorage, shot } from './helpers/app';
+import { openCompany } from './helpers/navigation';
 
 const ago = (days: number, hour: number, minute: number) => { const date = new Date(); date.setDate(date.getDate() - days); date.setHours(hour, minute, 0, 0); return date.toISOString(); };
 const mail = (name: string) => `${name}@e2e-solarsim.invalid`;
@@ -24,10 +24,7 @@ async function openAccounts(page: Page, role: 'ADMIN' | 'EDITOR' = 'ADMIN', them
   const backend = await installMockBackend(page, { team: TEAM });
   await seedStorage(page, { theme });
   await openApp(page, ACCOUNTS[role]);
-  if (await isMobileShell(page)) {
-    await page.getByRole('button', { name: 'Abrir menú de navegación' }).click();
-    await page.getByRole('dialog', { name: 'Navegación' }).getByRole('button', { name: /^Empresa/ }).click();
-  } else await page.getByTitle('Empresa y cuentas').click();
+  await openCompany(page);
   const title = role === 'ADMIN' ? 'Cuentas del equipo' : 'Mi cuenta';
   await page.locator('.cb-tabs').getByRole('button', { name: title }).click();
   await expect(page.getByRole('heading', { name: title, level: 1 })).toBeVisible();
@@ -128,7 +125,7 @@ test('crear una cuenta enseña la contraseña temporal una sola vez', async ({ p
   await page.getByRole('button', { name: 'Crear cuenta' }).click();
   const form = dialog(page, 'Crear cuenta');
   await expect(form.getByRole('textbox', { name: 'Nombre' })).toBeFocused();
-  await shot(page, `crear-cuenta-${tag(mobile)}.png`);
+  await shot(page, `crear-cuenta-claro-${tag(mobile)}.png`);
   await form.getByRole('button', { name: 'Crear cuenta' }).click();
   await expect(form.getByRole('textbox', { name: 'Nombre' })).toBeFocused();
   await expect(form.getByRole('textbox', { name: 'Nombre' })).toHaveAttribute('aria-invalid', 'true');
@@ -155,7 +152,7 @@ test('crear una cuenta enseña la contraseña temporal una sola vez', async ({ p
   expect(await created.getByRole('textbox', { name: 'Contraseña temporal' }).evaluate((input) => input.scrollWidth - input.clientWidth), 'se lee entera').toBeLessThanOrEqual(0);
   await expect(created).toContainText(`${mail('maria.polanco')} · Lector · Ingeniera`);
   expect(await page.evaluate(() => navigator.clipboard.readText()), 'no se copia sola').toBe('lo que ya tenía copiado');
-  await shot(page, `contrasena-temporal-${tag(mobile)}.png`);
+  await shot(page, `contrasena-temporal-claro-${tag(mobile)}.png`);
   // Cerrar sin copiar pregunta; «Copiar» lo hace solo al pulsarlo.
   await created.getByRole('button', { name: 'Cerrar' }).click();
   await confirm(page, 'Cerrar sin copiar').getByRole('button', { name: 'Cancelar' }).click();
@@ -308,6 +305,12 @@ test('tema oscuro y mínimo de escritorio, sin desbordes', async ({ page }, test
   await fullShot(page, 'cuentas-admin-1024.png');
 });
 
+test('«Mi cuenta» de un EDITOR en tema oscuro', async ({ page }, testInfo) => {
+  await openAccounts(page, 'EDITOR', 'dark');
+  await expectNoHorizontalOverflow(page);
+  await shot(page, `mi-cuenta-editor-oscuro-${tag(isMobileProject(testInfo))}.png`);
+});
+
 test('«Mi cuenta»: un EDITOR cambia su teléfono, su cargo y su contraseña', async ({ page }, testInfo) => {
   const mobile = isMobileProject(testInfo);
   const backend = await openAccounts(page, 'EDITOR');
@@ -357,8 +360,150 @@ test('«Mi cuenta»: un EDITOR cambia su teléfono, su cargo y su contraseña', 
   await expect(page.getByText('Tus datos se guardaron.')).toBeVisible();
   await expect(page.getByText('Sesión expirada')).toHaveCount(0);
 
+  // Sin conexión (y tras recargar) la ficha sigue siendo la última conocida.
+  await page.context().setOffline(true);
+  await expect(page.getByText('Sin conexión', { exact: true }).first()).toBeVisible();
+  await expect(main).toContainText('Coordinador comercial');
+  await expect(main).toContainText('809-555-2222');
+  await page.context().setOffline(false);
+
+  // Sin cambios pendientes, «Cerrar sesión» vuelve a la puerta, como en Ajustes.
   await page.getByRole('button', { name: 'Cerrar sesión' }).click();
-  await expect(confirm(page, 'Cerrar sesión')).toContainText('Tu trabajo se conserva en este equipo.');
-  await confirm(page, 'Cerrar sesión').getByRole('button', { name: 'Cancelar' }).click();
+  await expect(page.getByRole('heading', { name: 'Inicia sesión con tu cuenta de Electsun' })).toBeVisible();
   expectSyntheticNetworkOnly(backend);
+});
+
+/** Retiene la respuesta de una ruta de cuentas; el servidor ya aplicó el cambio. */
+function hold(backend: MockBackend, method: string, path: RegExp) {
+  let release!: () => void;
+  let arrived!: () => void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  const waiting = new Promise<void>((resolve) => { arrived = resolve; });
+  backend.beforeAccountReply = (m, p) => {
+    if (m !== method || !path.test(p)) return undefined;
+    backend.beforeAccountReply = null;
+    arrived();
+    return held;
+  };
+  return { waiting, release };
+}
+/** Salida que no pasa por la página: una herramienta del asistente, un atajo. Lo de detrás de un diálogo no recibe clics. */
+const goToBrand = (page: Page) => page.locator('.cb-tabs').getByRole('button', { name: 'Empresa y marca', includeHidden: true }).evaluate((element) => (element as HTMLElement).click());
+const brandHeading = (page: Page) => page.getByRole('heading', { name: 'Empresa y marca', level: 1 });
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`un ADMIN restablece la contraseña y la persona crea la suya al entrar (${theme})`, async ({ page }, testInfo) => {
+    const tagged = `${theme === 'light' ? 'claro' : 'oscuro'}-${tag(isMobileProject(testInfo))}`;
+    const backend = await openAccounts(page, 'ADMIN', theme);
+    await action(page, LUIS, /Restablecer contraseña/);
+    await confirm(page, 'Restablecer contraseña').getByRole('button', { name: 'Restablecer contraseña' }).click();
+    const shown = dialog(page, 'Contraseña restablecida');
+    const temporary = await shown.getByRole('textbox', { name: 'Contraseña temporal' }).inputValue();
+    expect(temporary).toBe(backend.team.issued[0]);
+    await shot(page, `contrasena-restablecida-${tagged}.png`);
+    await shown.getByRole('button', { name: 'Listo' }).click();
+    await expect(row(page, LUIS)).toContainText('Restablecimiento pendiente');
+    await expectNotKept(page, temporary);
+    await page.getByRole('button', { name: 'Cerrar sesión' }).click();
+
+    // La anterior ya no sirve; con la temporal se queda en el paso obligatorio y no se descarga nada.
+    const enter = async (password: string) => {
+      await page.getByLabel('Correo').fill(ACCOUNTS.EDITOR.email);
+      await page.getByLabel('Contraseña', { exact: true }).fill(password);
+      await page.getByRole('button', { name: 'Entrar' }).click();
+    };
+    await enter(ACCOUNTS.EDITOR.password);
+    await expect(gate(page).getByRole('alert')).toContainText('Credenciales inválidas');
+    const before = backend.api.length;
+    await enter(temporary);
+    const step = page.getByRole('heading', { name: 'Crea tu nueva contraseña' });
+    await expect(step).toBeVisible();
+    await shot(page, `cambio-obligatorio-${tagged}.png`);
+    expect([...new Set(backend.api.slice(before).map((call) => call.path).filter((path) => path !== '/api/health'))]).toEqual(['/api/auth/login']);
+    await page.reload();
+    await expect(step, 'recargar no lo salta').toBeVisible();
+
+    await page.getByLabel('Contraseña temporal', { exact: true }).fill(temporary);
+    await page.getByLabel('Nueva contraseña', { exact: true }).fill('la-clave-de-luis');
+    await page.getByLabel('Repite la contraseña').fill('la-clave-de-luis');
+    await page.getByRole('button', { name: 'Guardar y continuar' }).click();
+    await expect(gate(page)).toBeHidden({ timeout: 20_000 });
+    await expect(page.locator('[data-shell]')).toBeVisible();
+    expect(backend.team.view(ACCOUNTS.EDITOR.id)).toMatchObject({ status: 'active', mustChangePassword: false });
+    expectSyntheticNetworkOnly(backend);
+  });
+}
+
+test('una lista que salió antes de crear una cuenta no la oculta', async ({ page, context }) => {
+  const backend = await openAccounts(page);
+  // Al volver la conexión se pide la lista otra vez; su respuesta se retrasa hasta después de crear la cuenta.
+  await context.setOffline(true);
+  await expect(page.getByText('Sin conexión', { exact: true }).first()).toBeVisible();
+  const list = hold(backend, 'GET', /^\/api\/users$/);
+  await context.setOffline(false);
+  await list.waiting;
+  await page.getByRole('button', { name: 'Crear cuenta' }).click();
+  const form = dialog(page, 'Crear cuenta');
+  await form.getByRole('textbox', { name: 'Nombre' }).fill('María Polanco');
+  await form.getByRole('textbox', { name: 'Correo' }).fill(mail('maria.polanco'));
+  await form.getByRole('button', { name: 'Crear cuenta' }).click();
+  await dialog(page, 'Cuenta creada').getByRole('button', { name: 'Listo' }).click();
+  await expect(row(page, 'María Polanco')).toBeVisible();
+  const stale = page.waitForResponse((response) => response.url().endsWith('/api/users') && response.request().method() === 'GET');
+  list.release();
+  await stale;
+  await page.waitForTimeout(500);
+  await expect(row(page, 'María Polanco')).toBeVisible();
+  await expect(page.getByText('6 cuentas · 5 con acceso · 1 suspendida')).toBeVisible();
+});
+
+test('salir mientras se crea una cuenta espera su contraseña temporal', async ({ page }) => {
+  const backend = await openAccounts(page);
+  const creation = hold(backend, 'POST', /^\/api\/users$/);
+  await page.getByRole('button', { name: 'Crear cuenta' }).click();
+  const form = dialog(page, 'Crear cuenta');
+  await form.getByRole('textbox', { name: 'Nombre' }).fill('María Polanco');
+  await form.getByRole('textbox', { name: 'Correo' }).fill(mail('maria.polanco'));
+  await form.getByRole('button', { name: 'Crear cuenta' }).click();
+  await creation.waiting;
+  // Ni Escape ni otra salida descartan un envío en marcha.
+  await page.keyboard.press('Escape');
+  await goToBrand(page);
+  await page.waitForTimeout(300);
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+  await expect(form).toBeVisible();
+  creation.release();
+  const question = confirm(page, 'Salir sin la contraseña');
+  await expect(question).toBeVisible();
+  await question.getByRole('button', { name: 'Cancelar' }).click();
+  await expect(dialog(page, 'Cuenta creada').getByRole('textbox', { name: 'Contraseña temporal' })).toHaveValue(backend.team.issued[0]);
+  await dialog(page, 'Cuenta creada').getByRole('button', { name: 'Listo' }).click();
+  await expect(row(page, 'María Polanco')).toBeVisible();
+});
+
+test('salir con un cambio en marcha: si se aplica, sale; si falla, pregunta', async ({ page }) => {
+  const backend = await openAccounts(page);
+  let change = hold(backend, 'PATCH', /^\/api\/users\//);
+  await action(page, LUIS, /Suspender/);
+  await confirm(page, 'Suspender cuenta').getByRole('button', { name: 'Suspender' }).click();
+  await change.waiting;
+  await goToBrand(page);
+  await page.waitForTimeout(300);
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Cuentas del equipo', level: 1 })).toBeVisible();
+  change.release();
+  await expect(brandHeading(page)).toBeVisible();
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+
+  await page.locator('.cb-tabs').getByRole('button', { name: 'Cuentas del equipo' }).click();
+  await expect(row(page, LUIS)).toContainText('Suspendida');
+  backend.team.touch(ACCOUNTS.EDITOR.id, { jobTitle: 'Supervisor' });
+  change = hold(backend, 'PATCH', /^\/api\/users\//);
+  await action(page, LUIS, /Reactivar/);
+  await change.waiting;
+  await goToBrand(page);
+  change.release();
+  await expect(confirm(page, 'El cambio no se completó')).toContainText(`Otra persona cambió la cuenta de ${LUIS}`);
+  await confirm(page, 'El cambio no se completó').getByRole('button', { name: 'Cancelar' }).click();
+  await expect(page.getByRole('heading', { name: 'Cuentas del equipo', level: 1 })).toBeVisible();
 });

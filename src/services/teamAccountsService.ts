@@ -1,10 +1,10 @@
 /**
- * Transporte del gestor de cuentas (`/api/users`, `/api/me/profile`, `POST /api/auth/password`; contrato en
+ * Transporte del gestor de cuentas (`/api/users`, `/api/me/profile`; contrato en
  * `shared/accounts.ts`). Las contraseñas temporales pasan por aquí una vez y solo como valor devuelto: nunca se registran.
  */
 import { networkErrorMessage } from '../features/session/cloudAccess';
 import type { AccountProfile, AccountRole, TeamAccount } from '../../shared/accounts';
-import { fetchWithSessionRetry, notifyTokenRenewed, SyncService } from './syncService';
+import { fetchWithSessionRetry, SyncService } from './syncService';
 
 export interface AccountFailure {
   ok: false;
@@ -30,8 +30,6 @@ async function request<T>(serverUrl: string, token: string, method: string, path
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
     const data = await response.json().catch(() => null);
-    const renewed = response.headers.get('x-renewed-token');
-    if (renewed) notifyTokenRenewed(renewed, { serverUrl: SyncService.cleanUrl(serverUrl), token });
     if (!response.ok || !data?.success)
       return {
         ok: false, status: response.status, error: typeof data?.error === 'string' ? data.error : response.status === 404 ? OLD_SERVER : `No se pudo completar la operación (HTTP ${response.status}).`,
@@ -61,6 +59,4 @@ export const TeamAccountsService = {
   removeAccess: (server: string, token: string, id: string, baseVersion: number) => request(server, token, 'DELETE', `${userPath(id)}?baseVersion=${baseVersion}`, undefined, readAccount),
   profile: (server: string, token: string) => request(server, token, 'GET', 'me/profile', undefined, readProfile),
   updateProfile: (server: string, token: string, baseVersion: number, changes: Pick<AccountChanges, 'phone' | 'jobTitle'>) => request(server, token, 'PATCH', 'me/profile', { baseVersion, ...changes }, readProfile),
-  changePassword: (server: string, token: string, currentPassword: string, newPassword: string) =>
-    request(server, token, 'POST', 'auth/password', { currentPassword, newPassword }, (data) => (typeof data.token === 'string' && data.token ? { token: data.token as string } : null)),
 };

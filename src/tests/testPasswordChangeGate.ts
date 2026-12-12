@@ -21,7 +21,7 @@ const org = 'org-clave';
 const scope = featureScope(serverUrl, org);
 const TEMP = 'temporal-Xy7-sintetica';
 const NEW = 'mi-clave-nueva-sintetica';
-const api = installSyntheticAccountsApi(serverUrl, org, [{ id: 'u-caro', name: 'Carolina Ventura', email: 'carolina@example.invalid', password: TEMP, mustChangePassword: true, role: 'EDITOR', phone: '809-555-0101', jobTitle: 'Asesora' }]);
+const api = installSyntheticAccountsApi(serverUrl, org, [{ id: 'u-caro', name: 'Carolina Ventura', email: 'carolina@example.invalid', password: TEMP, mustChangePassword: true, role: 'EDITOR', phone: '809-555-0101', jobTitle: 'Asesora' }, { id: 'u-otro', name: 'Otro Usuario', email: 'otro@example.invalid', password: 'clave-de-otro', role: 'EDITOR' }]);
 const caro = api.user('u-caro');
 const initial = { ...store.getState() };
 /** React lee el estado inicial al renderizar en el servidor. */
@@ -159,6 +159,27 @@ try {
   assert.equal(store.getState().accessBootstrapRun, null);
   assert.equal((await store.getState().changePassword(NEW, TEMP)).success, true);
   assert.deepEqual(await store.getState().runAccessBootstrap(), { status: 'done' });
+
+  // ── Otra cuenta entra en este equipo mientras el cambio está en marcha: su sesión conserva su token, llegue cuando llegue.
+  const otherSession = () => {
+    const { id, name, email, role } = api.user('u-otro');
+    store.getState().setSyncSettings({ authToken: 'token-de-otro', currentUser: { id, name, email, role, organizationId: org, organizationName: 'Org sintética' } });
+  };
+  const digest = crypto.subtle.digest.bind(crypto.subtle);
+  /** `response`: antes de que llegue la respuesta. `digest`: ya comprobada, mientras se limpia el token (una espera más). */
+  for (const when of ['response', 'digest'] as const) {
+    reset();
+    await store.getState().loginUser(caro.email, TEMP);
+    api.beforePasswordResponse = when === 'response' ? otherSession : () => {
+      crypto.subtle.digest = (async (...args: Parameters<typeof digest>) => { crypto.subtle.digest = digest; const value = await digest(...args); otherSession(); return value; }) as typeof digest;
+    };
+    const crossed = await store.getState().changePassword(`clave-cruzada-${when}`);
+    const { currentUser, authToken } = store.getState().syncSettings;
+    assert.deepEqual([currentUser?.id, currentUser?.name, authToken], ['u-otro', 'Otro Usuario', 'token-de-otro'], `${when}: el token nuevo no entra en la otra cuenta`);
+    if (when === 'response') assert.match(crossed.error ?? '', /ya es otra/);
+    assert.equal(caro.password, `clave-cruzada-${when}`, 'el servidor sí la cambió');
+  }
+  crypto.subtle.digest = digest;
 
   // ── Cerrar sesión en el paso olvida la temporal.
   reset();

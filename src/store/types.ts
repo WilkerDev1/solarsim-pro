@@ -243,8 +243,8 @@ export interface SyncAuthSlice {
    */
   temporaryPasswordKnown: boolean;
   matchesTemporaryPassword: (value: string) => boolean;
-  /** `POST /api/auth/password`; `currentPassword` solo si la temporal no se tecleó ahora. Sustituye el token y continúa. */
-  changePassword: (newPassword: string, currentPassword?: string) => Promise<{ success: boolean; error?: string; code?: string; retryAfterSeconds?: number }>;
+  /** `POST /api/auth/password`; `currentPassword` solo si la temporal no se tecleó ahora. Sustituye el token y continúa. `unconfirmed`: sin respuesta, pudo cambiar. */
+  changePassword: (newPassword: string, currentPassword?: string) => Promise<{ success: boolean; error?: string; code?: string; retryAfterSeconds?: number; unconfirmed?: boolean }>;
   /** Última cuenta conocida de este espacio (features/session/knownAccount.ts); viaja con él y se usa sin red. */
   knownAccount: import('../../shared/accounts').AccountProfile | null;
   /** Guarda la ficha que devolvió el servidor (la de otra cuenta se descarta). */

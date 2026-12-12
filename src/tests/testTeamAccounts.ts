@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { ACCOUNT_ERROR_CODES as CODES, type TeamAccount } from '../../shared/accounts';
 import { TeamAccountsService } from '../services/teamAccountsService';
 import {
-  accountActions, accountStatusLabel, accountDraft, draftChanges, filterAccounts, lastAccessText, mergeAccounts, passwordProblem, rebaseDraft, teamSummary, validateAccountDraft,
+  accountActions, accountStatusLabel, accountDraft, createListOrder, draftChanges, filterAccounts, lastAccessText, mergeAccounts, passwordProblem, rebaseDraft, teamSummary, validateAccountDraft,
 } from '../features/accounts/teamAccounts';
 import { createAccount, removeAccess, resetAccountPassword, updateAccount, updateOwnProfile } from '../features/accounts/accountOperations';
 import { changeOwnPassword } from '../features/accounts/ownPassword';
@@ -178,6 +178,15 @@ async function run() {
   // Una lista que salió antes no pisa una fila más nueva.
   assert.equal(mergeAccounts([account('u-luis')], [{ ...account('u-luis'), version: 1, name: 'Vieja' }])[0].name, 'Luis Batista');
 
+  // Respuestas fuera de orden: solo vale la última consulta, y la pedida antes de un cambio propio se repite.
+  const order = createListOrder();
+  const [older, newer] = [order.begin(), order.begin()];
+  assert.deepEqual([order.check(newer), order.check(older)], ['ok', 'superseded']);
+  const before = order.begin();
+  order.changed();
+  assert.equal(order.check(before), 'repeat', 'la lista que salió antes de crear una cuenta no la trae');
+  assert.equal(order.check(order.begin()), 'ok');
+
   // ── 8. Mi perfil: teléfono y cargo con CAS ───────────────────────────────────────────────────────────────────────────
   // Con la temporal pendiente la API solo deja cambiarla: ni siquiera se lee la ficha.
   signIn('u-luis');
@@ -206,19 +215,31 @@ async function run() {
   const tooMany = await changeOwnPassword('clave-luis-1', 'clave-nueva-1');
   assert.ok(!tooMany.success && !tooMany.field && /^Demasiados intentos\. Espera unos minutos/.test(tooMany.message));
   team.passwordLimited = false;
-  const before = store.getState();
+  // La respuesta se pierde: pudo cambiar, y se dice cómo salir de dudas.
+  intercept = () => 'offline';
+  const unsure = await changeOwnPassword('clave-luis-1', 'clave-nueva-1');
+  assert.ok(!unsure.success && /^No hay conexión con el servidor/.test(unsure.message) && /prueba a iniciar sesión con la nueva/.test(unsure.message));
+  intercept = () => Response.json({ error: 'Error interno' }, { status: 500 });
+  const broken = await changeOwnPassword('clave-luis-1', 'clave-nueva-1');
+  assert.ok(!broken.success && /^Error interno .*prueba a iniciar sesión con la nueva/.test(broken.message));
+  intercept = null;
+  const session = store.getState();
   const oldToken = token;
   const changed = await changeOwnPassword('clave-luis-1', 'clave-nueva-1');
   assert.ok(changed.success);
   token = store.getState().syncSettings.authToken!;
   assert.notEqual(token, oldToken, 'el token devuelto sustituye al anterior');
   assert.deepEqual([team.sessionOf(oldToken), team.sessionOf(token)?.id], [null, 'u-luis'], 'que ya no vale');
-  assert.equal(store.getState().sessionGeneration, before.sessionGeneration, 'es la misma sesión');
-  assert.equal(store.getState().workspaceScope, before.workspaceScope);
+  assert.equal(store.getState().sessionGeneration, session.sessionGeneration, 'es la misma sesión');
+  assert.equal(store.getState().workspaceScope, session.workspaceScope);
   assert.ok(!JSON.stringify(serializeSimulationStore(store.getState())).includes('clave-nueva-1'));
   assert.ok((await TeamAccountsService.profile(SERVER, store.getState().syncSettings.authToken!)).ok);
 
   // ── 10. Sesión expirada durante una acción ───────────────────────────────────────────────────────────────────────────
+  signIn('u-luis');
+  team.expire('u-luis');
+  const expiredPassword = await changeOwnPassword('clave-nueva-1', 'clave-nueva-2');
+  assert.ok(!expiredPassword.success && expiredPassword.message === restrictionText('reauth_required', 'cambiar tu contraseña').message);
   signIn('u-rafael');
   team.expire('u-rafael');
   const expired = await updateAccount(ctx(), account('u-luis'), { role: 'LECTOR' });

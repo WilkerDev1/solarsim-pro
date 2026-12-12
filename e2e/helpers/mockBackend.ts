@@ -111,6 +111,8 @@ export interface MockBackend {
   organizationProfile: { version: number; profile: Record<string, string> };
   /** Cuentas y sesiones con las reglas del servidor; sus métodos simulan lo que hace otro ADMIN o el paso del tiempo. */
   team: SyntheticTeam;
+  /** Retiene una respuesta de cuentas ya calculada (el servidor ya aplicó el cambio) hasta que se resuelva. */
+  beforeAccountReply: ((method: string, path: string) => Promise<void> | undefined) | null;
   /** Mensaje de diagnóstico si hubo red inesperada. */
   networkReport(): string;
 }
@@ -170,6 +172,7 @@ export async function installMockBackend(page: Page, options: MockBackendOptions
   });
   const state: MockBackend = {
     team,
+    beforeAccountReply: null,
     pushDown: false,
     api: [], worker: [], gemini: [], anthropic: [], unexpected: [], production: [],
     projects: new Map([...(await syntheticProposals()), ...(options.extraProjects ?? [])].map((project) => [project.id, project])),
@@ -198,7 +201,10 @@ export async function installMockBackend(page: Page, options: MockBackendOptions
     if (path === '/api/health') return json(route, 200, { status: 'ok', service: 'solarsim-api-e2e', version: 'e2e', database: 'sintética' });
     // Cuentas y rechazos de sesión, con las reglas del servidor; `null` es una sesión válida en una ruta de datos.
     const reply = team.handle({ method, path, query: url.searchParams, body, token: tokenOf(request) });
-    if (reply) return json(route, reply.status, reply.body, reply.headers);
+    if (reply) {
+      await state.beforeAccountReply?.(method, path);
+      return json(route, reply.status, reply.body, reply.headers);
+    }
 
     const account = team.sessionOf(tokenOf(request))!;
     const writer = account.role !== 'LECTOR';

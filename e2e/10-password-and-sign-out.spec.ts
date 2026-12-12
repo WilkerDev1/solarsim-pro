@@ -6,8 +6,8 @@
 import { expect, test, type Page } from '@playwright/test';
 import { ACCOUNTS, PROPOSAL_NAME, STORAGE_KEY, type SyntheticAccount } from './helpers/fixtures';
 import { installMockBackend, type MockBackend } from './helpers/mockBackend';
-import { composer, expectNoHorizontalOverflow, expectSyntheticNetworkOnly, expectTouchTarget, gate, isMobileProject, login, openApp, seedStorage, shot, waitForSplash } from './helpers/app';
-import { goToProposals, isMobileShell, openAssistantPanel } from './helpers/navigation';
+import { expectNoHorizontalOverflow, expectSyntheticNetworkOnly, expectTouchTarget, gate, isMobileProject, login, openApp, seedStorage, shot, waitForSplash } from './helpers/app';
+import { goToProposals, isMobileShell, openCompany } from './helpers/navigation';
 
 const TEMPORARY = 'Kx7m-Tq4w-Zh9p-Rd3n';
 const OWN = 'mi-clave-propia-2026';
@@ -126,11 +126,12 @@ test('contraseña restablecida con la app abierta: el paso va encima y lo que se
   const device = isMobileProject(testInfo) ? 'movil-390' : 'pc-1440';
   const backend = await installMockBackend(page);
   await seedStorage(page);
-  await openApp(page, ACCOUNTS.EDITOR);
-  if (!(await isMobileShell(page))) await openAssistantPanel(page);
-  await composer(page).fill('Borrador sin enviar');
-  // Restablecer cierra la sesión (`auth_version`): se vuelve a entrar con la temporal, y entonces toca cambiarla.
-  backend.team.resetPassword(ACCOUNTS.EDITOR.id, TEMPORARY);
+  await openApp(page, ACCOUNTS.ADMIN);
+  await openCompany(page);
+  const phone = page.locator('#cb-phone');
+  await phone.fill('809-555-0199');
+  // Otro ADMIN la restablece y eso cierra la sesión (`auth_version`): se vuelve a entrar con la temporal y toca cambiarla.
+  backend.team.resetPassword(ACCOUNTS.ADMIN.id, TEMPORARY);
   await refocus(page);
   const reauth = page.getByTestId('reauth-dialog');
   await reauth.getByLabel(/^Contraseña de/).fill(TEMPORARY);
@@ -146,7 +147,7 @@ test('contraseña restablecida con la app abierta: el paso va encima y lo que se
   await page.getByLabel('Repite la contraseña').fill(OWN);
   await page.getByRole('button', { name: 'Guardar y continuar' }).click();
   await expect(page.getByTestId('password-overlay')).toHaveCount(0);
-  await expect(composer(page)).toHaveValue('Borrador sin enviar');
+  await expect(phone).toHaveValue('809-555-0199');
   expectSyntheticNetworkOnly(backend);
 });
 

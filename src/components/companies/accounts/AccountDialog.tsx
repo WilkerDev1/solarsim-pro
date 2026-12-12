@@ -8,6 +8,8 @@ interface AccountDialogProps {
   footer: ReactNode;
   /** Pide cerrar (×, Escape, gesto de volver): quien lo abre decide si antes pregunta. */
   onClose: () => void;
+  /** Con un envío en marcha no se puede cerrar: se perdería su resultado. */
+  busy?: boolean;
   /** Con él, el contenido es un formulario y, en el móvil, ocupa la pantalla. */
   onSubmit?: () => void;
   /** A dónde vuelve el foco; si ya no está en la página, al encabezado de la lista. */
@@ -15,7 +17,7 @@ interface AccountDialogProps {
 }
 
 /** Diálogo modal de cuentas. Vive dentro de `.company-center` (tokens y botones) y el navegador lo sube a la capa superior. */
-export function AccountDialog({ title, icon, children, footer, onClose, onSubmit, returnFocus }: AccountDialogProps) {
+export function AccountDialog({ title, icon, children, footer, onClose, busy, onSubmit, returnFocus }: AccountDialogProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const closing = useRef(false);
   const titleId = useId();
@@ -43,7 +45,7 @@ export function AccountDialog({ title, icon, children, footer, onClose, onSubmit
       <div className="ac-dialog-head">
         {icon}
         <h2 id={titleId}>{title}</h2>
-        <button type="button" className="ac-icon-button" aria-label="Cerrar" onClick={onClose}><X size={18} aria-hidden="true" /></button>
+        <button type="button" className="ac-icon-button" aria-label="Cerrar" disabled={busy} onClick={onClose}><X size={18} aria-hidden="true" /></button>
       </div>
       <div className="ac-dialog-body">{children}</div>
       <div className="ac-dialog-foot">{footer}</div>

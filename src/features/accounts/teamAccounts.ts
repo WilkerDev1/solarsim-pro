@@ -67,6 +67,20 @@ export function mergeAccounts(known: TeamAccount[], next: TeamAccount[]): TeamAc
   return next.map((account) => { const current = known.find((item) => item.id === account.id); return current && current.version > account.version ? current : account; });
 }
 
+/**
+ * Orden de las consultas de la lista. `superseded`: otra más nueva está en marcha o ya llegó. `repeat`: se pidió antes de un
+ * cambio que esta página ya enseña (una cuenta recién creada) y puede no traerlo: hay que volver a pedirla.
+ */
+export function createListOrder() {
+  let latest = 0;
+  let changedAt = 0;
+  return {
+    begin: () => ++latest,
+    changed: () => { changedAt = latest; },
+    check: (ticket: number): 'ok' | 'superseded' | 'repeat' => (ticket !== latest ? 'superseded' : ticket <= changedAt ? 'repeat' : 'ok'),
+  };
+}
+
 // ── Formularios ─────────────────────────────────────────────────────────────────────────────────────────────────────
 export interface AccountDraft { name: string; email: string; phone: string; jobTitle: string }
 export type AccountField = keyof AccountDraft;

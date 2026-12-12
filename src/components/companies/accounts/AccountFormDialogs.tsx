@@ -7,6 +7,7 @@ import {
   ACCOUNT_FIELD_LABELS, ROLE_DESCRIPTIONS, accountDraft, draftChanges, passwordProblem, rebaseDraft, validateAccountDraft,
   type AccountDraft, type AccountField as Field, type PasswordField, type PasswordForm,
 } from '../../../features/accounts/teamAccounts';
+import type { TrackWork } from '../../../features/accounts/useWorkGuard';
 import { roleLabel } from '../accountLabels';
 import { AccountDialog, AccountField, focusField } from './AccountDialog';
 
@@ -15,6 +16,8 @@ export interface FormDialogProps {
   returnFocus: () => HTMLElement | null;
   /** Hay algo escrito: salir pregunta. */
   onDirty: (dirty: boolean) => void;
+  /** Envía: mientras dura no se cierra ni se sale sin su resultado. */
+  track: TrackWork;
   /** Motivo por el que ahora no se puede enviar (sin conexión, sesión expirada); lo escrito se conserva. */
   blocked: string | null;
 }
@@ -64,13 +67,16 @@ export function CreateAccountDialog({ onResult, ...props }: FormDialogProps & { 
     fail(found);
     if (Object.keys(found).length) return;
     form.setBusy(true);
-    const outcome = await createAccount(context, { ...draft, role });
-    if (!form.mounted.current) return;
-    form.setBusy(false);
-    if (outcome.status === 'temporary' || (outcome.status === 'error' && outcome.applied)) return onResult(outcome);
-    if (outcome.status !== 'error') return;
-    if (outcome.field) fail({ [outcome.field]: outcome.message });
-    else form.setError(outcome.message);
+    await props.track(async () => {
+      const outcome = await createAccount(context, { ...draft, role });
+      if (!form.mounted.current || outcome.status === 'conflict') return null;
+      form.setBusy(false);
+      const failure = outcome.status === 'error' ? outcome.message : null;
+      if (outcome.status === 'temporary' || outcome.applied) onResult(outcome);
+      else if (outcome.field) fail({ [outcome.field]: outcome.message });
+      else form.setError(outcome.message);
+      return failure;
+    });
   };
   const input = (field: Field, optional = false) => (
     <AccountField id={`ac-new-${field}`} label={ACCOUNT_FIELD_LABELS[field]} optional={optional} error={errors[field]}>
@@ -79,7 +85,7 @@ export function CreateAccountDialog({ onResult, ...props }: FormDialogProps & { 
     </AccountField>
   );
   return (
-    <AccountDialog title="Crear cuenta" onClose={props.onClose} onSubmit={() => void submit()} returnFocus={props.returnFocus}
+    <AccountDialog title="Crear cuenta" onClose={props.onClose} busy={form.busy} onSubmit={() => void submit()} returnFocus={props.returnFocus}
       footer={<Footer onClose={props.onClose} busy={form.busy} disabled={!!props.blocked} label="Crear cuenta" busyLabel="Creando…" />}>
       {input('name')}
       {input('email')}
@@ -117,19 +123,24 @@ export function EditAccountDialog<T extends TeamAccount | AccountProfile>({ acco
     fail(found);
     if (Object.keys(found).length) return;
     form.setBusy(true);
-    const outcome = own ? await updateOwnProfile(context, base as AccountProfile, changes) : await updateAccount(context, base as TeamAccount, changes);
-    if (!form.mounted.current) return;
-    form.setBusy(false);
-    if (outcome.status === 'done') return onSaved(outcome.account as T);
-    if (outcome.status === 'conflict') {
-      const rebased = rebaseDraft(base, outcome.account, draft);
-      setForm({ base: outcome.account as T, draft: rebased.draft });
-      onUpdated(outcome.account as T);
-      return form.setError(overlapText(own ? 'Tu cuenta cambió en otro lugar.' : 'Otra persona cambió esta cuenta.', rebased.overlapping));
-    }
-    if (outcome.accounts) onError(outcome);
-    if (outcome.field) fail({ [outcome.field]: outcome.message });
-    else form.setError(outcome.message);
+    await props.track(async () => {
+      const outcome = own ? await updateOwnProfile(context, base as AccountProfile, changes) : await updateAccount(context, base as TeamAccount, changes);
+      if (!form.mounted.current) return null;
+      form.setBusy(false);
+      if (outcome.status === 'done') { onSaved(outcome.account as T); return null; }
+      if (outcome.status === 'conflict') {
+        const rebased = rebaseDraft(base, outcome.account, draft);
+        const message = overlapText(own ? 'Tu cuenta cambió en otro lugar.' : 'Otra persona cambió esta cuenta.', rebased.overlapping);
+        setForm({ base: outcome.account as T, draft: rebased.draft });
+        onUpdated(outcome.account as T);
+        form.setError(message);
+        return message;
+      }
+      if (outcome.accounts) onError(outcome);
+      if (outcome.field) fail({ [outcome.field]: outcome.message });
+      else form.setError(outcome.message);
+      return outcome.message;
+    });
   };
   const input = (field: Field) => (
     <AccountField key={field} id={`ac-edit-${field}`} label={ACCOUNT_FIELD_LABELS[field]} optional={field === 'phone' || field === 'jobTitle'} error={errors[field]}>
@@ -139,7 +150,7 @@ export function EditAccountDialog<T extends TeamAccount | AccountProfile>({ acco
     </AccountField>
   );
   return (
-    <AccountDialog title={own ? 'Editar mis datos' : `Editar datos de ${account.name}`} onClose={props.onClose} onSubmit={() => void submit()} returnFocus={props.returnFocus}
+    <AccountDialog title={own ? 'Editar mis datos' : `Editar datos de ${account.name}`} onClose={props.onClose} busy={form.busy} onSubmit={() => void submit()} returnFocus={props.returnFocus}
       footer={<Footer onClose={props.onClose} busy={form.busy} disabled={!!props.blocked || !dirty} label="Guardar" busyLabel="Guardando…" />}>
       {!own && <>{input('name')}{input('email')}</>}
       <div className="ac-pair">{input('jobTitle')}{input('phone')}</div>
@@ -159,20 +170,20 @@ export function ChangeRoleDialog({ account, onSaved, onUpdated, onError, ...prop
     if (form.busy || props.blocked || !context || role === base.role) return;
     form.setError('');
     form.setBusy(true);
-    const outcome = await updateAccount(context, base, { role });
-    if (!form.mounted.current) return;
-    form.setBusy(false);
-    if (outcome.status === 'done') return onSaved(outcome.account);
-    if (outcome.status === 'conflict') {
-      setBase(outcome.account);
-      onUpdated(outcome.account);
-      return form.setError(`Otra persona cambió esta cuenta: ahora es ${roleLabel(outcome.account.role)}. Revisa el rol y vuelve a guardar.`);
-    }
-    if (outcome.accounts) onError(outcome);
-    form.setError(outcome.message);
+    await props.track(async () => {
+      const outcome = await updateAccount(context, base, { role });
+      if (!form.mounted.current) return null;
+      form.setBusy(false);
+      if (outcome.status === 'done') { onSaved(outcome.account); return null; }
+      const message = outcome.status === 'conflict' ? `Otra persona cambió esta cuenta: ahora es ${roleLabel(outcome.account.role)}. Revisa el rol y vuelve a guardar.` : outcome.message;
+      if (outcome.status === 'conflict') { setBase(outcome.account); onUpdated(outcome.account); }
+      else if (outcome.accounts) onError(outcome);
+      form.setError(message);
+      return message;
+    });
   };
   return (
-    <AccountDialog title={`Cambiar el rol de ${account.name}`} onClose={props.onClose} onSubmit={() => void submit()} returnFocus={props.returnFocus}
+    <AccountDialog title={`Cambiar el rol de ${account.name}`} onClose={props.onClose} busy={form.busy} onSubmit={() => void submit()} returnFocus={props.returnFocus}
       footer={<Footer onClose={props.onClose} busy={form.busy} disabled={!!props.blocked || role === base.role} label="Cambiar rol" busyLabel="Guardando…" />}>
       <fieldset className="ac-roles" disabled={form.busy}>
         <legend className="sr-only">Rol</legend>
@@ -203,15 +214,18 @@ export function ChangePasswordDialog({ email, onSaved, ...props }: FormDialogPro
     const found = passwordProblem(values);
     if (found) return fail(found);
     form.setBusy(true);
-    const outcome = await changeOwnPassword(values.current, values.next);
-    if (!form.mounted.current) return;
-    form.setBusy(false);
-    if (outcome.success) return onSaved();
-    if (outcome.field) fail({ field: outcome.field, message: outcome.message });
-    else form.setError(outcome.message);
+    await props.track(async () => {
+      const outcome = await changeOwnPassword(values.current, values.next);
+      if (!form.mounted.current) return null;
+      form.setBusy(false);
+      if (outcome.success) { onSaved(); return null; }
+      if (outcome.field) fail({ field: outcome.field, message: outcome.message });
+      else form.setError(outcome.message);
+      return outcome.message;
+    });
   };
   return (
-    <AccountDialog title="Cambiar mi contraseña" onClose={props.onClose} onSubmit={() => void submit()} returnFocus={props.returnFocus}
+    <AccountDialog title="Cambiar mi contraseña" onClose={props.onClose} busy={form.busy} onSubmit={() => void submit()} returnFocus={props.returnFocus}
       footer={<Footer onClose={props.onClose} busy={form.busy} disabled={!!props.blocked} label="Cambiar contraseña" busyLabel="Cambiando…" />}>
       {/* Para que el gestor de contraseñas del navegador sepa de qué cuenta es. */}
       <input type="email" name="username" autoComplete="username" value={email} readOnly hidden />
