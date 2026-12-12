@@ -17,6 +17,7 @@ Precisiones sobre el nombre impreso:
 - La razón social vigente del membrete y el nombre que sembró el producto («Electsun Dominicana S.R.L.» y sus variantes, `RETIRED_COMPANY_NAMES`; y el marcador «Mi empresa», `PLACEHOLDER_COMPANY_NAME`), guardados en una propuesta o plantilla, son copias automáticas y no una personalización (`isInheritedIssuerName`). Una propuesta que los copió al crearse muestra el nombre vigente del membrete (PDF y enlaces que se publiquen desde entonces) sin reescribirse; los enlaces ya publicados no cambian. Si su membrete no está en el equipo o es el local de fábrica sin configurar, se usa el de la organización (`documentCompany`) y, sin ella, la marca de fábrica ([Marca de fábrica](#marca-de-fábrica)). Cualquier otro nombre guardado sigue congelado (también una razón social o un nombre comercial anteriores que el membrete ya no tiene); «Restablecer» sobre ese texto en la hoja lo vuelve a enlazar al membrete.
 - Una plantilla de documento guarda solo la identidad que difiere del membrete al guardarla (`withoutCompanyIdentity`): las propuestas nuevas toman el nombre, contacto y logo vigentes.
 
+El registro público está cerrado (403 `registration_disabled`).
 
 El perfil del consultor es local y distinto de la cuenta autenticada. Los formularios ofrecen guardar/descartar y protegen cambios pendientes en la navegación del centro.
 
