@@ -39,7 +39,8 @@ if (stdioMode) {
   app.whenReady().then(async () => {
     const mcp = createMcpController(getMainWindow);
     registerMcpIpc(mcp, getMainWindow);
-    app.on('before-quit', () => void mcp.shutdown());
+    // `will-quit`, no `before-quit`: este último se emite antes de que la ventana pueda cancelar el cierre (cambios sin guardar).
+    app.on('will-quit', () => void mcp.shutdown());
     const openWindow = () => watchMcpWindow(mcp, createMainWindow());
 
     createApplicationMenu();

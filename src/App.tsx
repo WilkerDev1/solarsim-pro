@@ -45,6 +45,7 @@ import { draftOwnerKey } from './utils/draftOwnerKey';
 import { ReturnToQuotationPill } from './components/quotations/linked/ReturnToQuotationPill';
 import { useShellMode } from './features/shell/useShellMode';
 import { useGuardedView } from './features/shell/viewLeaveGuard';
+import { restoreShownView } from './features/shell/restoreShownView';
 import { useBrowserThemeColor } from './features/shell/useBrowserThemeColor';
 import { effectiveMobileSurface, shellChrome } from './features/shell/shellMode';
 import { useVisualViewportInset } from './features/shell/useVisualViewportInset';
@@ -61,10 +62,7 @@ export const App: React.FC = () => {
   const settingsOwner = draftOwnerKey(workspaceScope, syncSettings, true);
   const isDark = sidebarTheme === 'dark';
   // Con cambios sin guardar, la vista abierta se queda hasta que el usuario responda (`viewLeaveGuard.ts`).
-  const view = useGuardedView(activeView, (shown) => {
-    useSimulationStore.getState().setActiveView(shown);
-    useSimulationStore.getState().setIsTrashActive(false);
-  });
+  const view = useGuardedView(activeView, restoreShownView);
   useAutoUpdateCheck();
 
   // Shell: en web con menos de 1024 px el asistente es la pantalla principal y la navegación va en la barra superior y el

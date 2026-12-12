@@ -19,18 +19,25 @@ const onBeforeUnload = (event: BeforeUnloadEvent) => {
   event.returnValue = '';
 };
 
-export const registerLeaveGuard: RegisterLeaveGuard = (guard) => {
-  current = guard;
+/** Instalando una actualización con el permiso del usuario: la app se va a cerrar y ya no se protege nada. */
+let installing = false;
+
+const syncUnloadWarning = () => {
   if (typeof window === 'undefined') return;
-  if (guard) window.addEventListener('beforeunload', onBeforeUnload);
+  if (isLeaveGuarded()) window.addEventListener('beforeunload', onBeforeUnload);
   else window.removeEventListener('beforeunload', onBeforeUnload);
 };
 
-export const isLeaveGuarded = (): boolean => current !== null;
+export const registerLeaveGuard: RegisterLeaveGuard = (guard) => {
+  current = guard;
+  syncUnloadWarning();
+};
+
+export const isLeaveGuarded = (): boolean => current !== null && !installing;
 
 /** Pregunta si hace falta. Dos salidas mientras el diálogo está abierto comparten la misma respuesta. */
 export function confirmLeave(): Promise<boolean> {
-  if (!current) return Promise.resolve(true);
+  if (!current || installing) return Promise.resolve(true);
   asking ??= current().finally(() => { asking = null; });
   return asking;
 }
@@ -57,4 +64,20 @@ export function useGuardedView(requested: AppView, restore: (view: AppView) => v
     return () => { active = false; };
   }, [held]);
   return view;
+}
+
+/**
+ * Instala una actualización, que cierra la app sin vuelta atrás: se pregunta ANTES de lanzar el instalador (en Windows mata el
+ * proceso aunque el cierre se cancele) y, aceptado, nada vuelve a preguntar. Si falla, la app sigue y el borrador, protegido.
+ */
+export async function leaveToInstall(install: () => Promise<{ success: boolean } | void>): Promise<void> {
+  if (!(await confirmLeave()) || installing) return;
+  installing = true;
+  syncUnloadWarning();
+  let closing = false;
+  try {
+    closing = (await install())?.success !== false;
+  } finally {
+    if (!closing) { installing = false; syncUnloadWarning(); }
+  }
 }
