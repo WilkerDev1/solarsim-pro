@@ -3,13 +3,14 @@ import { DEFAULT_DOCUMENT_CUSTOMIZATION } from '../constants/defaultDocumentCust
 import { companyDocumentSnapshot } from './companyDocumentSnapshot';
 import { KNOWN_FACTORY_VALUES, isInheritedIssuerName, issuerDisplayName, templateTexts } from '../../shared/documentTexts';
 import { DEFAULT_LOCAL_COMPANY } from '../types/companyProfile';
-import { isFactoryDocumentCopy } from '../features/brand/electsunBrand';
+import { isBuiltInIssuer } from '../features/brand/electsunBrand';
 
-/**
- * Solo el membrete de fábrica sin configurar (presentado con la marca, `factoryPlaceholderName`) hereda su nombre de
- * marcador y su copia sin marca; uno configurado, aunque tenga el mismo id, conserva lo que diga su plantilla.
- */
-const placeholderNameOf = (company: CompanyProfile) => company.factoryPlaceholderName;
+/** Copia del emisor sin marca que hacía el membrete de fábrica sin configurar al crear una propuesta (todo vacío). */
+const FACTORY_DOCUMENT_COPY = companyDocumentSnapshot(DEFAULT_LOCAL_COMPANY) as Record<string, unknown>;
+
+/** ¿Los datos del emisor guardados (salvo el nombre) son todos los de esa copia o no se guardaron? */
+const isFactoryDocumentCopy = (template: DocumentCustomization) => Object.entries(FACTORY_DOCUMENT_COPY)
+  .every(([field, value]) => field === 'companyName' || [undefined, value].includes((template as Record<string, unknown>)[field]));
 
 /**
  * Keep reusable document settings, excluding private data from a particular proposal.
@@ -23,15 +24,16 @@ export function reusableDocumentTemplate(customization: DocumentCustomization): 
 
 /**
  * Plantilla lista para guardar: la identidad igual a la del membrete no se copia, para que las propuestas nuevas tomen
- * la vigente; solo queda lo que la plantilla cambia de verdad. La razón social copiada tampoco cuenta como cambio.
+ * la vigente; solo queda lo que la plantilla cambia de verdad. La razón social copiada y «Mi empresa» tampoco
+ * cuentan como cambio.
  */
 export function withoutCompanyIdentity(template: DocumentCustomization, company: CompanyProfile): DocumentCustomization {
   const identity = companyDocumentSnapshot(company) as Record<string, unknown>;
   // Del de fábrica sin configurar, también su copia sin marca (contacto y logos vacíos de las propuestas antiguas), solo
   // si el documento entero conserva esa copia (`isFactoryDocumentCopy`): un vacío elegido a propósito se respeta.
-  const factoryCopy = company.factoryPlaceholderName && isFactoryDocumentCopy(template) ? companyDocumentSnapshot(DEFAULT_LOCAL_COMPANY) as Record<string, unknown> : undefined;
+  const factoryCopy = isBuiltInIssuer(company) && isFactoryDocumentCopy(template) ? FACTORY_DOCUMENT_COPY : undefined;
   const inherited = (field: string, value: unknown) => value === undefined || value === identity[field] || (!!factoryCopy && value === factoryCopy[field])
-    || (field === 'companyName' && typeof value === 'string' && isInheritedIssuerName(value, company.name, placeholderNameOf(company)));
+    || (field === 'companyName' && typeof value === 'string' && isInheritedIssuerName(value, company.name));
   return Object.fromEntries(Object.entries(template).filter(([field, value]) => !(field in identity) || !inherited(field, value)));
 }
 
@@ -56,7 +58,7 @@ export function companyDocumentCustomization(
     const value = (result as Record<string, unknown>)[field];
     if (typeof value === 'string' && values?.includes(value)) delete (result as Record<string, unknown>)[field];
   }
-  if (result.companyName && isInheritedIssuerName(result.companyName, company.name, placeholderNameOf(company))) result.companyName = issuerDisplayName(company);
+  if (result.companyName && isInheritedIssuerName(result.companyName, company.name)) result.companyName = issuerDisplayName(company);
   if (result.companyRnc === '1-31-12345-6') result.companyRnc = company.rncOrId === '1-31-12345-6' ? '' : company.rncOrId;
   return result;
 }

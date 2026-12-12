@@ -130,9 +130,9 @@ export const createProjectSlice: SimulationSlice<ProjectSlice> = (set, get) => {
       documentTemplatesByCompany: {
         ...state.documentTemplatesByCompany,
         [companyId]: withoutCompanyIdentity({
-          ...companyDocumentCustomization(brandedCompany(state.companies.find(company => company.id === companyId)!), state.defaultDocumentCustomization, state.documentTemplatesByCompany),
+          ...companyDocumentCustomization(brandedCompany(state.companies.find(company => company.id === companyId)!, state.companies), state.defaultDocumentCustomization, state.documentTemplatesByCompany),
           ...reusableDocumentTemplate(customizationPartial),
-        }, brandedCompany(state.companies.find(company => company.id === companyId)!)),
+        }, brandedCompany(state.companies.find(company => company.id === companyId)!, state.companies)),
       },
       saveFeedbackMessage: '¡Plantilla de propuesta actualizada para futuros proyectos! 📑',
     }));
@@ -155,7 +155,7 @@ export const createProjectSlice: SimulationSlice<ProjectSlice> = (set, get) => {
       },
       documentTemplatesByCompany: {
         ...state.documentTemplatesByCompany,
-        [companyId]: withoutCompanyIdentity(structuredClone(currentCust), brandedCompany(state.companies.find(company => company.id === companyId)!)),
+        [companyId]: withoutCompanyIdentity(structuredClone(currentCust), brandedCompany(state.companies.find(company => company.id === companyId)!, state.companies)),
       },
       saveFeedbackMessage: '¡Configuración actual guardada como plantilla permanente para futuras propuestas! 🌟',
     }));
@@ -583,7 +583,7 @@ export const createProjectSlice: SimulationSlice<ProjectSlice> = (set, get) => {
     const active = state.getActiveProject();
     const companyId = active?.companyProfileId || (state.companies.length === 1 ? state.companies[0].id : undefined);
     const stored = state.companies.find((item) => item.id === companyId);
-    const company = stored && brandedCompany(stored);
+    const company = stored && brandedCompany(stored, state.companies);
     if (!active || !company) {
       set({ saveFeedbackMessage: 'Selecciona la empresa emisora de esta propuesta antes de guardar su plantilla.' });
       return { saved: [], skipped: keys === 'all' ? [] : [...keys] };

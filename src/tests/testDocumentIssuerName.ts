@@ -86,7 +86,7 @@ for (const commercialName of ['', '   ', undefined]) {
 
 // 6. Copia guardada de la razón social (o del nombre sembrado): heredada, sigue al membrete sin reescribirse. A mano: se respeta.
 setCompanies(branded);
-for (const stored of [undefined, LEGAL, OLD]) {
+for (const stored of [undefined, LEGAL, OLD, 'Mi empresa']) {
   const project = withName(stored);
   assert.deepEqual([resolved(project).text, resolved(project).source, resolved(project).isCustomized], [BRAND, 'default', false], `copia ${stored}`);
   assert.ok(textOf('aboutUs.intro', project).startsWith(`En ${BRAND.toUpperCase()},`));
@@ -125,9 +125,10 @@ setCompanies(branded);
 assert.equal(issuerFromCompany(branded).name, LEGAL);
 
 // 9. Plantillas: ni el nombre comercial ni la razón social del membrete se congelan; las ya guardadas con ella tampoco.
-for (const companyName of [BRAND, LEGAL, OLD]) assert.ok(!('companyName' in withoutCompanyIdentity({ companyName, validityNote: 'Nota' }, branded)), companyName);
+// «Mi empresa» cuenta como el nombre sembrado en cualquier membrete (decisión del usuario, 2026-12-11).
+for (const companyName of [BRAND, LEGAL, OLD, 'Mi empresa']) assert.ok(!('companyName' in withoutCompanyIdentity({ companyName, validityNote: 'Nota' }, branded)), companyName);
 assert.equal(withoutCompanyIdentity({ companyName: 'Nombre a mano' }, branded).companyName, 'Nombre a mano');
-for (const companyName of [LEGAL, OLD]) assert.equal(companyDocumentCustomization(branded, {}, { [ORG]: { companyName } }).companyName, BRAND, companyName);
+for (const companyName of [LEGAL, OLD, 'Mi empresa']) assert.equal(companyDocumentCustomization(branded, {}, { [ORG]: { companyName } }).companyName, BRAND, companyName);
 assert.equal(companyDocumentCustomization(branded, {}, { [ORG]: { companyName: 'Nombre a mano' } }).companyName, 'Nombre a mano');
 
 // 10. El membrete local de fábrica cuenta como configurado en cuanto tiene nombre comercial propio (el sembrado no cuenta).

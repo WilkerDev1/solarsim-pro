@@ -3,7 +3,7 @@ import { QUOTATION_LIMITS } from '../../../shared/quotations';
 import { DOCUMENT_IMAGE_TYPES, normalizeDocumentDataUrl } from '../../../shared/fileSignatures';
 import type { CompanyProfile } from '../../types/companyProfile';
 import type { QuotationIssuer } from '../../types/quotation';
-import { resolveIssuerCompany } from '../brand/electsunBrand';
+import { namedIssuer, resolveIssuerCompany } from '../brand/electsunBrand';
 
 /** RNC de ejemplo de los perfiles antiguos: nunca se copia a un documento (mismo criterio que las propuestas). */
 const EXAMPLE_RNC = '1-31-12345-6';
@@ -49,13 +49,14 @@ const nameKey = (value: string | undefined) =>
 
 /**
  * Membrete que emitió la cotización: el de RNC igual (normalizado) si la cotización tiene RNC; si no, el de nombre
- * igual (normalizado). Sin coincidencia, ninguno: el sello de otra empresa nunca se imprime.
+ * igual (normalizado), tal como está guardado o con el nombre que lleva en los documentos. Sin
+ * coincidencia, ninguno: el sello de otra empresa nunca se imprime.
  */
 export function companyForIssuer(companies: readonly CompanyProfile[], issuer: Pick<QuotationIssuer, 'name' | 'taxId'>): CompanyProfile | undefined {
   const taxId = normalizeTaxId(issuer.taxId);
   if (taxId) return companies.find((company) => company.rncOrId !== EXAMPLE_RNC && normalizeTaxId(company.rncOrId) === taxId);
   const name = nameKey(issuer.name);
-  return name ? companies.find((company) => nameKey(company.name) === name) : undefined;
+  return name ? companies.find((company) => nameKey(company.name) === name) ?? companies.find((company) => nameKey(namedIssuer(company, companies).name) === name) : undefined;
 }
 
 /** Sello del membrete que emitió la cotización, o `null`. */

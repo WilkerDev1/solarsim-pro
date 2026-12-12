@@ -1,7 +1,6 @@
 import { cleanClientName } from '../../shared/proposalPresentation';
-import { createDocumentTextContext, issuerDisplayName, resolveDocumentText, type DocumentTextContext } from '../../shared/documentTexts';
-import { DEFAULT_LOCAL_COMPANY } from '../types/companyProfile';
-import { ELECTSUN_BRAND_COMPANY, followingFactoryPlaceholder, isFactoryDocumentCopy, isFactoryNamedCompany, isUnconfiguredFactoryCompany } from '../features/brand/electsunBrand';
+import { createDocumentTextContext, isPlaceholderCompanyName, issuerDisplayName, resolveDocumentText, type DocumentTextContext } from '../../shared/documentTexts';
+import { ELECTSUN_BRAND_COMPANY, brandedOrganizationCompany, isFactoryNamedCompany, isUnconfiguredFactoryCompany, namedIssuer, withIssuerNames } from '../features/brand/electsunBrand';
 import type { CompanyProfile, FinancialSummaryResult, ProjectSimulation } from '../types';
 import type { EnergyCalculationMode } from '../../shared/applicationFeatures';
 import { calculateProjectFinancialSummary } from '../engine/financeEngine';
@@ -16,17 +15,20 @@ type SummaryFields = Pick<FinancialSummaryResult, 'annualConsumptionKWh' | 'annu
 
 /**
  * Membrete emisor de una propuesta guardada. Si el suyo no está en este equipo, o es el local de fábrica con un nombre
- * sembrado (regla histórica), vale el compartido de la organización tal como está guardado. Solo si el local de fábrica
- * está sin configurar con evidencia (`isUnconfiguredFactoryCompany`) y la propuesta guardó su copia sin marca, el emisor lleva la marca de su nombre de marcador
- * y, sin organización, es la marca de fábrica de Electsun (sin sesión, igual que en línea).
+ * sembrado (regla histórica), vale el compartido de la organización tal como está guardado; sin organización, un local de
+ * fábrica sin configurar es la marca de fábrica de Electsun (sin sesión, igual que en línea). El nombre de marcador «Mi
+ * empresa» nunca se imprime: si lo tiene el membrete o lo guardó la propuesta, el emisor lleva su nombre vigente.
  */
 export function documentCompany(companies: readonly CompanyProfile[], project: Pick<ProjectSimulation, 'companyProfileId' | 'customization'>): CompanyProfile | undefined {
   const own = companies.find((company) => company.id === project.companyProfileId);
-  if (own && !isFactoryNamedCompany(own)) return own;
-  const organization = companies.find((company) => company.organizationId);
-  // Evidencia doble: el membrete está sin configurar y la propuesta guardó su copia sin marca (o ninguna).
-  if (!isUnconfiguredFactoryCompany(own) || !isFactoryDocumentCopy(project.customization)) return organization ?? own;
-  return followingFactoryPlaceholder(organization ?? ELECTSUN_BRAND_COMPANY);
+  const issuer = own && !isFactoryNamedCompany(own) ? own
+    : companies.find((company) => company.organizationId) ?? (isUnconfiguredFactoryCompany(own) ? ELECTSUN_BRAND_COMPANY : own);
+  if (isPlaceholderCompanyName(project.customization?.companyName)) {
+    if (!issuer) return ELECTSUN_BRAND_COMPANY;
+    // Los nombres de la organización, resueltos con la marca (los mismos que en un documento nuevo); lo demás, tal cual.
+    if (issuer.organizationId) return withIssuerNames(issuer, brandedOrganizationCompany(issuer));
+  }
+  return issuer && namedIssuer(issuer, companies);
 }
 
 /** Contexto de los textos dinámicos a partir del proyecto y su resumen financiero. */
@@ -58,10 +60,6 @@ export function buildDocumentTextContext(
   const invertersSummaryText = `${inverterCount} ${inverterModel}`;
   const batteriesSummaryText = `${batteryCount} ${batteryModel}`;
   const company = options.company;
-  // Propuesta del membrete local de fábrica sin configurar (evidencia: el membrete lo está y la propuesta guardó su copia
-  // sin marca): el nombre de marcador («Mi empresa») no es una personalización y sigue al emisor, sin reescribirse.
-  const placeholderName = company?.factoryPlaceholderName && project.companyProfileId === DEFAULT_LOCAL_COMPANY.id && isFactoryDocumentCopy(project.customization)
-    ? company.factoryPlaceholderName : undefined; // `documentCompany` ya exige esta evidencia; se repite por si el emisor llega de otro lado
 
   const ctx = createDocumentTextContext({
     clientName,
@@ -80,7 +78,6 @@ export function buildDocumentTextContext(
           rnc: company.rncOrId,
           website: company.website,
           instagram: company.instagram,
-          ...(placeholderName ? { placeholderName } : {}),
         }
       : undefined,
     currentDateStr: options.currentDateStr,
