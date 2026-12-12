@@ -113,8 +113,9 @@ export function registerUsersRoutes(
       await client.query("ROLLBACK");
       if (error.code === "23505") {
         // Emails are unique in the whole database: say whose account holds it (never which organization).
+        // On the connection already held (after ROLLBACK): a second one could wait for a saturated pool.
         const owner = (
-          await pool.query(
+          await client.query(
             "SELECT organization_id FROM users WHERE lower(email)=$1",
             [email.trim().toLowerCase()],
           )

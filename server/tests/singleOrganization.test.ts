@@ -1,5 +1,6 @@
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import pg from "pg";
 import jwt from "jsonwebtoken";
 import { createApp } from "../src/app.js";
@@ -719,9 +720,19 @@ test("CLI --adopt-email: traslada una cuenta de una organización retirada a la 
       adoptEmail: "x@y.test",
       role: "EDITOR",
       requirePasswordChange: true,
+      reactivate: false,
       dryRun: true,
       adopt: false,
     },
+  );
+  assert.equal(
+    parsePrimaryCliArgs(["--adopt-email", "x@y.test", "--reactivate"])
+      .reactivate,
+    true,
+  );
+  assert.throws(
+    () => parsePrimaryCliArgs(["--org", "x", "--reactivate"]),
+    /--reactivate/,
   );
   assert.throws(
     () => parsePrimaryCliArgs(["--adopt-email", "x@y.test", "--role", "OWNER"]),
@@ -899,4 +910,248 @@ test("CLI --adopt-email: traslada una cuenta de una organización retirada a la 
     ).rows[0].must_change_password,
     false,
   );
+});
+
+/** Runs `--adopt-email` through the CLI body and parses what it prints. */
+async function adoptCli(...argv: string[]) {
+  const output = capture();
+  const code = await runPrimaryOrganizationCli(
+    pool,
+    ["--adopt-email", ...argv],
+    output.out,
+  );
+  return { code, result: JSON.parse(output.lines.join("\n")) as any };
+}
+const accountRow = async (id: string) =>
+  (
+    await pool.query(
+      "SELECT organization_id,role,is_active,auth_version,version,must_change_password FROM users WHERE id=$1",
+      [id],
+    )
+  ).rows[0];
+
+test("--adopt-email: una cuenta suspendida en la principal no recupera el acceso sin --reactivate", async () => {
+  // What API 2.17.1 left when an ADMIN suspended a secondary member: the membership is inactive, the account is not.
+  const account = await createAccount(pool, {
+    organizationId: retired,
+    email: "suspendida-principal@retired.test",
+    name: "Suspendida en la principal",
+    role: "ADMIN",
+  });
+  await pool.query(
+    "INSERT INTO organization_memberships(organization_id,user_id,role,is_active) VALUES($1,$2,'EDITOR',FALSE)",
+    [electsun, account.id],
+  );
+  const before = await accountRow(account.id);
+
+  const plan = await adoptCli(account.email, "--role", "EDITOR", "--dry-run");
+  assert.equal(plan.code, 1, "the dry run announces the refusal");
+  assert.equal(plan.result.dryRun, true);
+  assert.equal(plan.result.changed, false);
+  assert.deepEqual(plan.result.account.suspendedIn, ["primary"]);
+  assert.equal(plan.result.account.reactivated, false);
+  assert.match(plan.result.error, /--reactivate/);
+  const refused = await adoptCli(account.email, "--role", "EDITOR");
+  assert.equal(refused.code, 1);
+  assert.deepEqual(refused.result.account.suspendedIn, ["primary"]);
+  assert.match(refused.result.error, /--reactivate/);
+  assert.deepEqual(await accountRow(account.id), before, "nothing written");
+  assert.equal(
+    (
+      await pool.query(
+        "SELECT is_active FROM organization_memberships WHERE organization_id=$1 AND user_id=$2",
+        [electsun, account.id],
+      )
+    ).rows[0].is_active,
+    false,
+  );
+  assert.equal((await login(app, account.email)).status, 403);
+
+  const allowed = await adoptCli(
+    account.email,
+    "--role",
+    "EDITOR",
+    "--reactivate",
+  );
+  assert.equal(allowed.code, 0);
+  assert.equal(allowed.result.changed, true);
+  assert.equal(allowed.result.error, undefined);
+  assert.deepEqual(allowed.result.account.suspendedIn, ["primary"]);
+  assert.equal(allowed.result.account.reactivated, true);
+  assert.equal(allowed.result.account.isActive, true);
+  assert.equal((await login(app, account.email)).status, 200);
+});
+
+test("--adopt-email: una cuenta desactivada en su organización no se reactiva sin --reactivate", async () => {
+  const account = await createAccount(pool, {
+    organizationId: retired,
+    email: "suspendida-propia@retired.test",
+    name: "Suspendida en la propia",
+    role: "EDITOR",
+    isActive: false,
+  });
+  const before = await accountRow(account.id);
+  const plan = await adoptCli(account.email, "--dry-run");
+  assert.equal(plan.code, 1);
+  assert.deepEqual(plan.result.account.suspendedIn, ["own"]);
+  assert.equal(plan.result.account.isActive, false);
+  assert.equal(plan.result.account.reactivated, false);
+  const refused = await adoptCli(account.email);
+  assert.equal(refused.code, 1);
+  assert.match(refused.result.error, /--reactivate/);
+  assert.deepEqual(await accountRow(account.id), before, "nothing written");
+  assert.notEqual((await login(app, account.email)).status, 200);
+
+  const dry = await adoptCli(account.email, "--reactivate", "--dry-run");
+  assert.equal(dry.code, 0);
+  assert.equal(dry.result.account.reactivated, true);
+  assert.deepEqual(await accountRow(account.id), before, "still a dry run");
+  const allowed = await adoptCli(account.email, "--reactivate");
+  assert.equal(allowed.code, 0);
+  assert.equal(allowed.result.account.reactivated, true);
+  assert.equal((await accountRow(account.id)).is_active, true);
+});
+
+test("--adopt-email sobre una cuenta que ya es de la principal: no ignora en silencio lo que se pide", async () => {
+  const account = await createAccount(pool, {
+    organizationId: electsun,
+    email: "ya-principal@electsun.test",
+    name: "Ya en la principal",
+    role: "EDITOR",
+  });
+  const before = await accountRow(account.id);
+  const same = await adoptCli(account.email);
+  assert.equal(same.code, 0);
+  assert.equal(same.result.changed, false);
+  assert.equal(same.result.account.isActive, true);
+  assert.deepEqual(same.result.account.suspendedIn, []);
+  assert.equal((await adoptCli(account.email, "--role", "EDITOR")).code, 0);
+
+  for (const [argv, option] of [
+    [["--role", "ADMIN"], /--role/],
+    [["--role", "LECTOR", "--dry-run"], /--role/],
+    [["--require-password-change"], /--require-password-change/],
+  ] as [string[], RegExp][]) {
+    const different = await adoptCli(account.email, ...argv);
+    assert.equal(different.code, 1, argv.join(" "));
+    assert.equal(different.result.changed, false);
+    assert.equal(different.result.account.role, "EDITOR");
+    assert.match(different.result.error, option);
+  }
+  // Suspended by its ADMIN: the CLI says so and never gives the access back, not even with --reactivate.
+  await pool.query("UPDATE users SET is_active=FALSE WHERE id=$1", [
+    account.id,
+  ]);
+  const suspended = await adoptCli(account.email);
+  assert.equal(suspended.code, 0);
+  assert.equal(suspended.result.account.isActive, false);
+  assert.deepEqual(suspended.result.account.suspendedIn, ["own"]);
+  const reactivate = await adoptCli(account.email, "--reactivate");
+  assert.equal(reactivate.code, 1);
+  assert.match(reactivate.result.error, /--reactivate/);
+  assert.deepEqual(await accountRow(account.id), {
+    ...before,
+    is_active: false,
+  });
+});
+
+test("--adopt-email revoca los accesos de agente anteriores en la misma transacción", async () => {
+  const mcpUrl = "https://mcp.example.test/mcp";
+  const agentApp = asClient(
+    createApp({
+      pool,
+      jwtSecret: secret,
+      logging: false,
+      agentAccess: { enabled: true, mcpUrl },
+    }),
+  );
+  const account = await createAccount(pool, {
+    organizationId: retired,
+    email: "con-agente@retired.test",
+    name: "Con agente",
+    role: "EDITOR",
+  });
+  // A live connection from when a secondary membership gave it access to the primary, and another one to the retired.
+  for (const [id, organizationId] of [
+    ["grant-adopt-primary", electsun],
+    ["grant-adopt-retired", retired],
+  ]) {
+    await pool.query(
+      "INSERT INTO agent_grants(id,organization_id,user_id,kind,name,scope,resource) VALUES($1,$2,$3,'token','Agente','read',$4)",
+      [id, organizationId, account.id, mcpUrl],
+    );
+    await pool.query(
+      "INSERT INTO agent_tokens(token_hash,grant_id,kind,expires_at) VALUES($1,$2,'pat',clock_timestamp()+interval '30 days')",
+      [createHash("sha256").update(id).digest("hex"), id],
+    );
+  }
+  const dry = await adoptCli(account.email, "--role", "EDITOR", "--dry-run");
+  assert.equal(dry.code, 0);
+  const live = async () =>
+    (
+      await pool.query(
+        "SELECT id FROM agent_grants WHERE user_id=$1 AND revoked_at IS NULL ORDER BY id",
+        [account.id],
+      )
+    ).rows.map((row) => row.id);
+  assert.equal((await live()).length, 2, "a dry run revokes nothing");
+  assert.equal((await adoptCli(account.email, "--role", "EDITOR")).code, 0);
+
+  const session = await login(agentApp, account.email);
+  assert.equal(session.status, 200);
+  const grants = await agentApp.request("/api/agent-access/grants", {
+    headers: { Authorization: `Bearer ${session.body.token}` },
+  });
+  assert.equal(grants.status, 200);
+  assert.deepEqual(
+    ((await grants.json()) as any).grants,
+    [],
+    "the access list never shows a grant that no longer works",
+  );
+  assert.deepEqual(await live(), []);
+  assert.equal(
+    (
+      await pool.query(
+        "SELECT count(*)::int AS n FROM agent_tokens WHERE grant_id LIKE 'grant-adopt-%'",
+      )
+    ).rows[0].n,
+    0,
+  );
+});
+
+test("POST /api/users con un correo duplicado no pide una segunda conexión del pool", async () => {
+  // One connection: asking for another while holding it would wait until the pool times out (500).
+  const small = new pg.Pool({
+    ...pool.options,
+    password: "isolated-test-only",
+    max: 1,
+    connectionTimeoutMillis: 1500,
+  });
+  try {
+    const smallApp = asClient(
+      createApp({ pool: small, jwtSecret: secret, logging: false }),
+    );
+    const signIn = await login(smallApp, admin.email);
+    assert.equal(signIn.status, 200);
+    const response = await smallApp.request("/api/users", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${signIn.body.token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        name: "Duplicada",
+        email: editor.email,
+        password: "isolated-password-2",
+        role: "EDITOR",
+      }),
+    });
+    assert.equal(response.status, 409);
+    assert.equal(
+      ((await response.json()) as any).code,
+      ACCOUNT_ERROR_CODES.emailTaken,
+    );
+  } finally {
+    await small.end();
+  }
 });
