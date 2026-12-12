@@ -54,6 +54,8 @@ export interface EquipmentPreviewCache {
   stats(): { entries: number; bytes: number };
   /** Drops every entry of one workspace scope from memory and storage (logout or account switch). */
   clearScope(scope: string): Promise<void>;
+  /** Moves entries whose scope is written differently (`rename`) so they stay available offline and are still purged. */
+  rekeyScopes(rename: (scope: string) => string): Promise<void>;
 }
 
 export function previewCacheKey(scope: string, assetId: string, variant: EquipmentPreviewVariant | string): string {
@@ -240,7 +242,28 @@ export function createEquipmentPreviewCache(options: EquipmentPreviewCacheOption
     for (const record of await storage.list()) if (inScope(record.key)) await storage.delete(record.key);
   };
 
-  return { peek, get, load, put, flush, stats, clearScope };
+  const rekeyScopes = (rename: (scope: string) => string) => track((async () => {
+    if (!storage) return;
+    const records = await storage.list();
+    const known = new Set(records.map((record) => record.key));
+    for (const { key } of records) {
+      const parsed = parsePreviewCacheKey(key);
+      const scope = parsed && rename(parsed.scope);
+      if (!parsed || !scope || scope === parsed.scope) continue;
+      const next = previewCacheKey(scope, parsed.assetId, parsed.variant);
+      // A purge of the new scope (logout) meanwhile also covers what was still under the old name.
+      const generation = generationOf(next);
+      const record = known.has(next) ? null : await storage.get(key);
+      if (record && generationOf(next) === generation) {
+        await storage.put({ ...record, key: next });
+        if (generationOf(next) !== generation) await storage.delete(next);
+        failures.delete(next);
+      }
+      await storage.delete(key);
+    }
+  })());
+
+  return { peek, get, load, put, flush, stats, clearScope, rekeyScopes };
 }
 
 export function createMemoryPreviewStorage(): PreviewStorage {

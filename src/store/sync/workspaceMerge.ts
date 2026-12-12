@@ -11,6 +11,11 @@
  *  - en los dos y ninguno con cambios: la versión más alta del servidor;
  *  - borrado pendiente en uno: gana si el otro no tiene cambios; si los tiene, se conserva la edición y se retira el borrado.
  *
+ * Cada registro con cambios sin sincronizar resuelve sus referencias por id con el mapa de identidades de SU espacio de origen
+ * (`workspaceReferences.ts`) y solo después se compara y se fusiona: una cotización sigue a la propuesta, la firma y los
+ * equipos que tenía en su lado, conserve quien conserve el id. Un registro sin cambios no se toca: nombra documentos del
+ * servidor. Orden: primero lo referenciado, después quien referencia.
+ *
  * El id de la copia sale de su contenido: repetir la fusión (guardado que no llegó al disco) da la misma copia, no otra más.
  * Los cursores quedan en `null`: la siguiente descarga es completa.
  */
@@ -19,16 +24,22 @@ import type { ClientRecord } from '../../types/client';
 import type { QuotationRecord } from '../../types/quotation';
 import type { LibraryCollectionState } from '../../types/quotationLibrary';
 import { DEFAULT_LOCAL_COMPANY, DEFAULT_LOCAL_USER } from '../../types/companyProfile';
+import { resolveGroupCatalogItem } from '../../utils/equipmentGroups';
 import { CLIENT_LIMITS } from '../../../shared/clients';
-import { QUOTATION_LIBRARY_LIMITS, QUOTATION_LIMITS } from '../../../shared/quotations';
+import { QUOTATION_LIBRARY_LIMITS, QUOTATION_LIMITS, defaultQuotationSignature } from '../../../shared/quotations';
 import { DEFAULT_DOCUMENT_CUSTOMIZATION } from '../../constants/defaultDocumentCustomization';
 import { classifyTariffMatrix } from '../../data/factoryTariffMatrixVersions';
 import { compactAgentActivity } from '../agentActivity/compactActivity';
+import { digestFingerprint, fingerprint, matchesFingerprint } from '../agentActivity/undoFingerprint';
 import { DEFAULT_SIMULATION_SETTINGS } from '../defaultSimulationSettings';
 import { generateDuplicateProjectIdentifiers } from '../initialData';
 import { normalizeCompanyProfiles } from '../persistence/companyProfiles';
 import { MAX_AGENT_ACTIVITY } from '../slices/agentSlice';
 import { emptyWorkspace, type OrganizationWorkspace } from './organizationWorkspace';
+import {
+  ACTIVITY_REFERENCES, CONFLICT_REFERENCES, OBSERVATION_REFERENCES, PROJECT_REFERENCES, QUOTATION_REFERENCES, SNAPSHOT_REFERENCES, TEMPLATE_REFERENCES,
+  mapReferences, type ResolveId, type WorkspaceEntity,
+} from './workspaceReferences';
 
 /** Marca visible de la copia. La hidratación solo limpia «(Copia)»; `cleanClientName` quita esta al imprimir. */
 export const LOCAL_COPY_MARK = ' (copia local)';
@@ -36,7 +47,9 @@ const NAME_LIMIT = 255;
 
 type Full = Required<OrganizationWorkspace>;
 type Item = { id: string; version?: number; baseVersion?: number; updatedAt?: string };
-type Side = 'primary' | 'secondary';
+const SIDES = ['primary', 'secondary'] as const;
+type Side = (typeof SIDES)[number];
+type BySide<T> = Record<Side, T>;
 
 const marked = (name: string | undefined, max = Infinity): string => `${(name || '').slice(0, max - LOCAL_COPY_MARK.length)}${LOCAL_COPY_MARK}`;
 
@@ -73,14 +86,16 @@ interface CollectionInput<T extends Item> {
   dirty: (item: T) => boolean;
   /** Ids con un borrado (pendiente o ya conocido) en ese espacio. */
   deleted: ReadonlySet<string>;
+  /** Registro con cambios y sus referencias ya resueltas en ese espacio (los registros sin cambios no pasan por aquí). */
+  resolve?: (item: T) => T;
 }
 
 interface MergedCollection<T> {
   items: T[];
   /** De qué espacio salió cada registro: su cola y su conflicto viajan con él. */
   source: Map<string, Side>;
-  /** Id del secundario → id de su copia, cuando los dos tenían cambios distintos. */
-  copies: Map<string, string>;
+  /** Por espacio: id que tenía allí → id de su copia, solo lo que perdió el id (cambios distintos en los dos). */
+  moved: BySide<Map<string, string>>;
   /** Borrados que se retiran: el otro espacio tenía cambios sin sincronizar de ese registro. */
   revived: Set<string>;
 }
@@ -89,48 +104,54 @@ function mergeCollection<T extends Item>(
   prefix: string,
   primary: CollectionInput<T>,
   secondary: CollectionInput<T>,
-  makeCopy: (item: T, id: string, merged: T[]) => T,
+  makeCopy: (item: T, id: string, merged: T[], side: Side) => T,
   /** Con cambios en los dos: `true` si el id debe quedarse en el secundario (el principal está en la papelera). */
   prefersSecondary: (a: T, b: T) => boolean = () => false,
 ): MergedCollection<T> {
   const others = new Map(secondary.items.map((item) => [item.id, item]));
   const source = new Map<string, Side>();
-  const copies = new Map<string, string>();
+  const moved: BySide<Map<string, string>> = { primary: new Map(), secondary: new Map() };
   const revived = new Set<string>();
   const items: T[] = [];
-  const pendingCopies: T[] = [];
+  const losers: { raw: T; resolved: T; side: Side }[] = [];
   const keep = (item: T, side: Side) => { items.push(item); source.set(item.id, side); };
+  const resolved = (input: CollectionInput<T>, item: T) => (input.resolve && input.dirty(item) ? input.resolve(item) : item);
   for (const a of primary.items) {
     const b = others.get(a.id);
     others.delete(a.id);
+    const finalA = resolved(primary, a);
     if (!b) {
-      if (!secondary.deleted.has(a.id)) keep(a, 'primary');
-      else if (primary.dirty(a)) { revived.add(a.id); keep(a, 'primary'); }
+      if (!secondary.deleted.has(a.id)) keep(finalA, 'primary');
+      else if (primary.dirty(a)) { revived.add(a.id); keep(finalA, 'primary'); }
       continue;
     }
+    const finalB = resolved(secondary, b);
     const dirtyA = primary.dirty(a);
     const dirtyB = secondary.dirty(b);
-    if (!dirtyA || !dirtyB || contentOf(a) === contentOf(b)) {
+    // Igual tal como estaba guardado, o igual una vez resueltas las referencias (la fusión ya corrió antes sobre `a`).
+    if (!dirtyA || !dirtyB || contentOf(a) === contentOf(b) || contentOf(finalA) === contentOf(finalB)) {
       const side: Side = dirtyA === dirtyB ? newest(a, b) : dirtyA ? 'primary' : 'secondary';
-      keep(side === 'primary' ? a : b, side);
+      keep(side === 'primary' ? finalA : finalB, side);
       continue;
     }
     const swap = prefersSecondary(a, b);
-    keep(swap ? b : a, swap ? 'secondary' : 'primary');
-    pendingCopies.push(swap ? a : b);
+    keep(swap ? finalB : finalA, swap ? 'secondary' : 'primary');
+    losers.push(swap ? { raw: a, resolved: finalA, side: 'primary' } : { raw: b, resolved: finalB, side: 'secondary' });
   }
   for (const b of secondary.items) {
     if (!others.has(b.id)) continue;
-    if (!primary.deleted.has(b.id)) keep(b, 'secondary');
-    else if (secondary.dirty(b)) { revived.add(b.id); keep(b, 'secondary'); }
+    const finalB = resolved(secondary, b);
+    if (!primary.deleted.has(b.id)) keep(finalB, 'secondary');
+    else if (secondary.dirty(b)) { revived.add(b.id); keep(finalB, 'secondary'); }
   }
-  for (const item of pendingCopies) {
-    const id = `${prefix}-${derivedUuid(`${prefix}|${item.id}|${contentOf(item)}`)}`;
-    copies.set(item.id, id);
+  for (const { raw, resolved: item, side } of losers) {
+    // Del contenido guardado, no del resuelto: el id no depende de qué más se haya copiado.
+    const id = `${prefix}-${derivedUuid(`${prefix}|${raw.id}|${contentOf(raw)}`)}`;
+    moved[side].set(raw.id, id);
     // Ya estaba: la misma fusión corrió antes sobre este espacio.
-    if (!items.some((existing) => existing.id === id)) items.push(makeCopy(item, id, items));
+    if (!items.some((existing) => existing.id === id)) items.push(makeCopy(item, id, items, side));
   }
-  return { items, source, copies, revived };
+  return { items, source, moved, revived };
 }
 
 /** Registros por id (cola de cambios, conflictos): cada uno del espacio del que salió su registro. */
@@ -166,21 +187,19 @@ function unionById<T extends { id: string }>(primary: readonly T[], secondary: r
 /** Alta nueva para la API: la copia nunca hereda conflictos ni rechazos del original. */
 const newChange = (ownerId?: string) => ({ revision: globalThis.crypto.randomUUID(), ...(ownerId ? { ownerId } : {}), baseVersion: 0 });
 
+const copyIds = (merged: MergedCollection<{ id: string }>): string[] => SIDES.flatMap((side) => [...merged.moved[side].values()]);
+
 /** Añade el alta de cada copia que aún no la tenga, con el dueño del cambio original. */
-function withCopyChanges<C extends { ownerId?: string }>(changes: Record<string, C>, originals: readonly Record<string, C>[], merged: MergedCollection<{ id: string }>, added: ReadonlySet<string>): Record<string, C> {
-  if (!merged.copies.size) return changes;
+function withCopyChanges<C extends { ownerId?: string }>(changes: Record<string, C>, originals: BySide<Record<string, C>>, merged: MergedCollection<{ id: string }>, added: ReadonlySet<string>): Record<string, C> {
   const next = { ...changes };
-  for (const [from, to] of merged.copies) {
-    if (next[to] || !added.has(to)) continue;
-    const loser = originals[merged.source.get(from) === 'primary' ? 1 : 0][from];
-    next[to] = newChange(loser?.ownerId) as unknown as C;
-  }
+  for (const side of SIDES) for (const [from, to] of merged.moved[side])
+    if (!next[to] && added.has(to)) next[to] = newChange(originals[side][from]?.ownerId) as unknown as C;
   return next;
 }
 
 const addedCopies = (merged: MergedCollection<{ id: string }>, ...sides: readonly (readonly { id: string }[])[]): Set<string> => {
   const before = new Set(sides.flatMap((items) => items.map((item) => item.id)));
-  return new Set([...merged.copies.values()].filter((id) => !before.has(id)));
+  return new Set(copyIds(merged).filter((id) => !before.has(id)));
 };
 
 /** Un archivo antiguo puede no traer todas las colecciones; lo que falta es lo de un espacio vacío. */
@@ -198,15 +217,17 @@ function mergeTariffs(a: Full['tariffMatrix'], b: Full['tariffMatrix']): Full['t
   return (b.lastUpdatedAt ?? '') > (a.lastUpdatedAt ?? '') ? b : a;
 }
 
-function mergeLibrary<T extends Item & { name: string; isDefault: boolean }>(prefix: string, a: LibraryCollectionState<T>, b: LibraryCollectionState<T>): LibraryCollectionState<T> {
-  const input = (side: LibraryCollectionState<T>): CollectionInput<T> => ({ items: side.items, dirty: (item) => !!side.changes[item.id], deleted: idsOf(side.deletions) });
-  const merged = mergeCollection(prefix, input(a), input(b), (item, id) => ({ ...item, id, name: marked(item.name, QUOTATION_LIBRARY_LIMITS.name), isDefault: false, version: 0, baseVersion: 0 }));
-  return {
+type LibraryItem = Item & { name: string; isDefault: boolean };
+function mergeLibrary<T extends LibraryItem>(prefix: string, a: LibraryCollectionState<T>, b: LibraryCollectionState<T>, resolve: (side: Side) => (item: T) => T = () => (item) => item): { state: LibraryCollectionState<T>; merged: MergedCollection<T> } {
+  const input = (from: LibraryCollectionState<T>, side: Side): CollectionInput<T> => ({ items: from.items, dirty: (item) => !!from.changes[item.id], deleted: idsOf(from.deletions), resolve: resolve(side) });
+  const deletions = (from: LibraryCollectionState<T>, side: Side) => from.deletions.map((command) => (command.record ? { ...command, record: resolve(side)(command.record) } : command));
+  const merged = mergeCollection(prefix, input(a, 'primary'), input(b, 'secondary'), (item, id) => ({ ...item, id, name: marked(item.name, QUOTATION_LIBRARY_LIMITS.name), isDefault: false, version: 0, baseVersion: 0 }));
+  return { merged, state: {
     items: merged.items,
-    changes: withCopyChanges(byId(a.changes, b.changes, merged), [a.changes, b.changes], merged, addedCopies(merged, a.items, b.items)),
-    deletions: mergeDeletions(a.deletions, b.deletions, merged.revived),
+    changes: withCopyChanges(byId(a.changes, b.changes, merged), { primary: a.changes, secondary: b.changes }, merged, addedCopies(merged, a.items, b.items)),
+    deletions: mergeDeletions(deletions(a, 'primary'), deletions(b, 'secondary'), merged.revived),
     cursor: null,
-  };
+  } };
 }
 
 /** Empresas: solo las de la organización vienen del servidor. Una local distinta en cada espacio se conserva como copia. */
@@ -233,174 +254,255 @@ function mergeCompanies(a: Full, b: Full): MergedCollection<CompanyProfile> {
 }
 
 /** Fusiona `second` en `first` (el principal). Los dos llevan ya `scope` en sus claves, colas y conflictos. */
-export function mergeEquivalentWorkspaces(first: OrganizationWorkspace, second: OrganizationWorkspace, scope: string): OrganizationWorkspace {
+export function mergeEquivalentWorkspaces(first: OrganizationWorkspace, second: OrganizationWorkspace, scope: string): Full {
   const a = complete(first);
   const b = complete(second);
-  const sides = [a, b] as const;
+  const from: BySide<Full> = { primary: a, secondary: b };
 
+  // ── Identidades: por lado y entidad, id original → id final. Cada colección añade las suyas al fusionarse.
+  const moved: BySide<Partial<Record<WorkspaceEntity, Map<string, string>>>> = { primary: {}, secondary: {} };
+  const register = (entity: WorkspaceEntity, merged: MergedCollection<{ id: string }>) => { for (const side of SIDES) moved[side][entity] = merged.moved[side]; };
+  const resolver = (side: Side): ResolveId => (entity, id) => moved[side][entity]?.get(id) ?? id;
+  /** La misma transformación en los registros de un espacio, dicha una vez. */
+  const bothSides = <T>(make: (side: Side) => T): BySide<T> => ({ primary: make('primary'), secondary: make('secondary') });
+
+  // ── Lo que no referencia a nadie.
   const folderInput = (w: Full): CollectionInput<ProjectFolder> => ({ items: w.folders, dirty: (f) => !!w.folderChanges[f.id] || !serverVersion(f), deleted: idsOf(w.folderDeletionQueue) });
   const folders = mergeCollection('folder', folderInput(a), folderInput(b), ({ version: _version, ...f }, id) => ({ ...f, id, name: marked(f.name, NAME_LIMIT), baseVersion: 0 }));
+  register('folder', folders);
 
   const clientInput = (w: Full): CollectionInput<ClientRecord> => ({ items: w.clients, dirty: (c) => !!w.clientChanges[c.id], deleted: idsOf(w.clientDeletionQueue) });
   const clients = mergeCollection('client', clientInput(a), clientInput(b), ({ version: _version, ...c }, id) => ({ ...c, id, name: marked(c.name, CLIENT_LIMITS.name), baseVersion: 0 }));
+  register('client', clients);
 
   const equipmentInput = (w: Full): CollectionInput<Full['equipmentCatalog'][number]> => ({
     items: w.equipmentCatalog, dirty: (e) => !!w.equipmentChanges[e.id],
     deleted: new Set([...w.deletedEquipmentIds, ...w.equipmentDeletionQueue.filter((c) => c.scope === scope).map((c) => c.id)]),
   });
   const equipment = mergeCollection('eq', equipmentInput(a), equipmentInput(b), (e, id) => ({ ...e, id, displayName: marked(e.displayName, NAME_LIMIT), version: 1, baseVersion: 0 }));
+  register('equipment', equipment);
   const equipmentChanges = byId(a.equipmentChanges, b.equipmentChanges, equipment);
   for (const id of addedCopies(equipment, a.equipmentCatalog, b.equipmentCatalog)) equipmentChanges[id] = { ...newChange(), scope };
 
   const companies = mergeCompanies(a, b);
+  register('company', companies);
 
-  /** Referencias de un registro pendiente del secundario a lo que allí se copió (el original sigue siendo del principal). */
-  const follow = (copies: Map<string, string>, id: string | undefined) => (id ? copies.get(id) ?? id : id);
-  const relinkSpecs = (specs: ProjectSimulation['specs']): ProjectSimulation['specs'] => {
-    if (!specs || !equipment.copies.size) return specs;
-    const groups = <G extends { catalogItemId?: string }>(list: G[] | undefined) => list?.map((g) => (g.catalogItemId && equipment.copies.has(g.catalogItemId) ? { ...g, catalogItemId: equipment.copies.get(g.catalogItemId) } : g));
-    return { ...specs, ...(specs.panels ? { panels: groups(specs.panels) } : {}), ...(specs.inverters ? { inverters: groups(specs.inverters) } : {}), ...(specs.batteries ? { batteries: groups(specs.batteries) } : {}) } as ProjectSimulation['specs'];
+  // ── Biblioteca de cotizaciones: las plantillas nombran una firma.
+  const signatures = mergeLibrary('qsignature', a.quotationLibrary.signatures, b.quotationLibrary.signatures);
+  register('signature', signatures.merged);
+  const templates = mergeLibrary('qtemplate', a.quotationLibrary.templates, b.quotationLibrary.templates, (side) => (t) => mapReferences(t, TEMPLATE_REFERENCES, resolver(side)));
+  register('template', templates.merged);
+
+  // ── Propuestas.
+  const folderDeletionQueue = mergeDeletions(a.folderDeletionQueue, b.folderDeletionQueue, folders.revived);
+  const clientDeletionQueue = mergeDeletions(a.clientDeletionQueue, b.clientDeletionQueue, clients.revived);
+  const goneFolders = new Set(folderDeletionQueue.map((c) => c.id).filter((id) => !folders.source.has(id)));
+  const goneClients = new Set(clientDeletionQueue.map((c) => c.id).filter((id) => !clients.source.has(id)));
+  /** Carpeta o cliente que el otro espacio borró: el documento pierde solo el enlace, como al borrarlos (la API lo rechazaría). */
+  const withoutGone = <D extends { folderId?: string; clientId?: string }>(doc: D): D => {
+    const folderGone = !!doc.folderId && goneFolders.has(doc.folderId);
+    const clientGone = !!doc.clientId && goneClients.has(doc.clientId);
+    return folderGone || clientGone ? { ...doc, ...(folderGone ? { folderId: undefined } : {}), ...(clientGone ? { clientId: undefined } : {}) } : doc;
+  };
+  /**
+   * Un grupo sin `catalogItemId` también encuentra su equipo por su propio `id` o por el nombre exacto
+   * (`resolveGroupCatalogItem`). Si ese equipo quedó como copia, el enlace se escribe: si no, resolvería al del otro espacio.
+   */
+  const linkCopiedEquipment = (side: Side, specs: ProjectSimulation['specs']): ProjectSimulation['specs'] => {
+    const copied = moved[side].equipment;
+    if (!specs || !copied?.size) return specs;
+    const linked = <G extends { id?: string; catalogItemId?: string; manualModel?: boolean; brandModel?: string }>(groups: G[] | undefined, kind: 'panel' | 'inverter' | 'battery') => groups?.map((group) => {
+      const copy = group.catalogItemId ? undefined : copied.get(resolveGroupCatalogItem(group, kind, from[side].equipmentCatalog)?.id ?? '');
+      return copy ? { ...group, catalogItemId: copy } : group;
+    });
+    return { ...specs, ...(specs.panels ? { panels: linked(specs.panels, 'panel') } : {}), ...(specs.inverters ? { inverters: linked(specs.inverters, 'inverter') } : {}), ...(specs.batteries ? { batteries: linked(specs.batteries, 'battery') } : {}) };
+  };
+  /** Propuesta (o unas secciones suyas) con lo de su espacio; lo que se nombra a sí misma (reportes) sigue a `finalId`. */
+  const resolveProject = <D extends Partial<ProjectSimulation>>(side: Side, doc: D, originalId: string, finalId: string): D => {
+    const next = mapReferences(doc, PROJECT_REFERENCES, (entity, id) => (entity === 'project' && id === originalId ? finalId : resolver(side)(entity, id)));
+    return next.specs ? { ...next, specs: linkCopiedEquipment(side, next.specs) } : next;
   };
   const isDirtyProject = (p: ProjectSimulation) => (p.syncStatus ? p.syncStatus !== 'synced' : !serverVersion(p));
-  const projectInput = (w: Full): CollectionInput<ProjectSimulation> => ({ items: w.projects, dirty: isDirtyProject, deleted: idsOf(w.projectDeletionQueue.filter((c) => c.scope === scope)) });
-  const projects = mergeCollection('proj', projectInput(a), projectInput(b), (p, id, merged) => {
+  /** Copias que están en la papelera: la API no admite enlazar una propuesta nueva con una borrada. */
+  let trashedCopies = new Set<string>();
+  const withoutTrashedParent = (p: ProjectSimulation, trashed: (id: string) => boolean): ProjectSimulation =>
+    (p.proposalLink?.parentId && trashed(p.proposalLink.parentId) ? { ...p, proposalLink: { ...p.proposalLink, parentId: null } } : p);
+  const projectInput = (side: Side): CollectionInput<ProjectSimulation> => ({
+    items: from[side].projects, dirty: isDirtyProject, deleted: idsOf(from[side].projectDeletionQueue.filter((c) => c.scope === scope)),
+    resolve: (p) => withoutTrashedParent(withoutGone(resolveProject(side, p, p.id, p.id)), (id) => trashedCopies.has(id)),
+  });
+  const mergeProjects = () => mergeCollection('proj', projectInput('primary'), projectInput('secondary'), (p, id, merged) => {
     const identifiers = generateDuplicateProjectIdentifiers(p, merged);
     return {
-      ...p, id, client: { ...p.client, name: marked(p.client?.name), projectId: identifiers.projectId, quoteNumber: identifiers.quoteNumber },
+      ...withoutTrashedParent(p, (parent) => !!merged.find((item) => item.id === parent)?.isDeleted),
+      id, client: { ...p.client, name: marked(p.client?.name), projectId: identifiers.projectId, quoteNumber: identifiers.quoteNumber },
       // La API exige que los reportes nombren su propuesta y rechaza en un alta a un responsable dado de baja: la nota y los
       // reportes se conservan; el responsable se vuelve a elegir.
       ...(p.commercial ? { commercial: { ...p.commercial, ownerId: undefined, ownerName: undefined, ...(p.commercial.reports ? { reports: p.commercial.reports.map((report) => ({ ...report, projectId: id, ownerId: undefined })) } : {}) } } : {}),
       version: 1, baseVersion: 0, pendingCanonicalAck: undefined, syncStatus: 'pending' as const,
     };
   }, (x, y) => !!x.isDeleted && !y.isDeleted);
-  /** De qué espacio viene un registro fusionado: el de su origen o, si es una copia, el contrario al que conservó el id. */
-  const cameFromSecond = (merged: MergedCollection<{ id: string }>, id: string): boolean => {
-    for (const [from, to] of merged.copies) if (to === id) return merged.source.get(from) === 'primary';
-    return merged.source.get(id) === 'secondary';
-  };
-  const folderDeletionQueue = mergeDeletions(a.folderDeletionQueue, b.folderDeletionQueue, folders.revived);
-  const clientDeletionQueue = mergeDeletions(a.clientDeletionQueue, b.clientDeletionQueue, clients.revived);
-  const goneFolders = idsOf(folderDeletionQueue);
-  const goneClients = idsOf(clientDeletionQueue);
-  const mergedProjects = projects.items.map((item): ProjectSimulation => {
-    if (!isDirtyProject(item)) return item;
-    const p: ProjectSimulation = cameFromSecond(projects, item.id) ? {
-      ...item, specs: relinkSpecs(item.specs),
-      ...(item.folderId ? { folderId: follow(folders.copies, item.folderId) } : {}),
-      ...(item.clientId ? { clientId: follow(clients.copies, item.clientId) } : {}),
-      ...(item.companyProfileId ? { companyProfileId: follow(companies.copies, item.companyProfileId) } : {}),
-    } : item;
-    // Carpeta o cliente que el otro espacio borró: la propuesta pierde solo el enlace, como al borrarlos (la API lo rechazaría).
-    const folderGone = !!p.folderId && goneFolders.has(p.folderId) && !folders.source.has(p.folderId);
-    const clientGone = !!p.clientId && goneClients.has(p.clientId) && !clients.source.has(p.clientId);
-    return folderGone || clientGone ? { ...p, ...(folderGone ? { folderId: undefined } : {}), ...(clientGone ? { clientId: undefined } : {}) } : p;
-  });
+  // Las propuestas se enlazan entre sí (`proposalLink`): se repite con las identidades de la pasada anterior hasta que no
+  // cambian. Cada pasada fija al menos un nivel de la cadena de principales; el tope solo cubre un ciclo guardado.
+  let projects = mergeProjects();
+  for (let pass = a.projects.length + b.projects.length, settled = '[[],[],[]]'; pass >= 0; pass--) {
+    register('project', projects);
+    const copies = new Set(copyIds(projects));
+    trashedCopies = new Set(projects.items.filter((p) => p.isDeleted && copies.has(p.id)).map((p) => p.id));
+    const now = JSON.stringify([[...projects.moved.primary], [...projects.moved.secondary], [...trashedCopies]]);
+    if (now === settled) break;
+    settled = now;
+    projects = mergeProjects();
+  }
 
-  const quotationInput = (w: Full): CollectionInput<QuotationRecord> => ({ items: w.quotations, dirty: (q) => !!w.quotationChanges[q.id], deleted: idsOf(w.quotationDeletionQueue) });
+  // ── Cotizaciones.
+  /**
+   * Un borrador sin firma elegida imprime la predeterminada (`selectedQuotationSignature`). Si tras fusionar ya no es la de
+   * su espacio, la suya queda elegida: nunca sale con la firma de otra persona.
+   */
+  const withOwnSignature = (side: Side, q: QuotationRecord): QuotationRecord => {
+    const merged = signatures.state.items;
+    if (!q.design?.showSignature || merged.some((s) => s.id === q.design.signatureId && s.kind === 'signature')) return q;
+    const own = defaultQuotationSignature(from[side].quotationLibrary.signatures.items, 'signature');
+    const ownId = own && resolver(side)('signature', own.id);
+    return !ownId || ownId === defaultQuotationSignature(merged, 'signature')?.id || !merged.some((s) => s.id === ownId) ? q : { ...q, design: { ...q.design, signatureId: ownId } };
+  };
+  const resolveQuotation = (side: Side) => (q: QuotationRecord): QuotationRecord => {
+    const next = withoutGone(mapReferences(q, QUOTATION_REFERENCES, resolver(side)));
+    return next.status === 'draft' ? withOwnSignature(side, next) : next;
+  };
+  const quotationInput = (side: Side): CollectionInput<QuotationRecord> => ({ items: from[side].quotations, dirty: (q) => !!from[side].quotationChanges[q.id], deleted: idsOf(from[side].quotationDeletionQueue), resolve: resolveQuotation(side) });
   // Como «Conservar la mía» de una borrada en el servidor: borrador nuevo, sin número (lo asigna la API).
-  const quotations = mergeCollection('quotation', quotationInput(a), quotationInput(b), ({ confirmedLocalOnly: _confirmed, discardLocalOnly: _discard, ...q }, id) => ({ ...q, id, number: null, status: 'draft' as const, projectLabel: marked(q.projectLabel, QUOTATION_LIMITS.label).trim(), version: 0, baseVersion: 0 }));
-  const quotationChanges = withCopyChanges(byId(a.quotationChanges, b.quotationChanges, quotations), [a.quotationChanges, b.quotationChanges], quotations, addedCopies(quotations, a.quotations, b.quotations));
-  const mergedQuotations = quotations.items.map((q) => (!cameFromSecond(quotations, q.id) || !quotationChanges[q.id] ? q : {
-    ...q,
-    ...(q.folderId ? { folderId: follow(folders.copies, q.folderId) } : {}),
-    ...(q.clientId ? { clientId: follow(clients.copies, q.clientId) } : {}),
-    ...(q.sourceProjectId ? { sourceProjectId: follow(projects.copies, q.sourceProjectId) } : {}),
-  }));
+  const quotations = mergeCollection('quotation', quotationInput('primary'), quotationInput('secondary'), ({ confirmedLocalOnly: _confirmed, discardLocalOnly: _discard, ...q }, id, _merged, side) =>
+    withOwnSignature(side, { ...q, id, number: null, status: 'draft' as const, projectLabel: marked(q.projectLabel, QUOTATION_LIMITS.label).trim(), version: 0, baseVersion: 0 }));
+  const quotationChanges = withCopyChanges(byId(a.quotationChanges, b.quotationChanges, quotations), { primary: a.quotationChanges, secondary: b.quotationChanges }, quotations, addedCopies(quotations, a.quotations, b.quotations));
+
+  // ── Colas de borrado: la copia de recuperación es un documento de su espacio; la orden nombra uno del servidor.
+  const projectDeletions = bothSides((side) => from[side].projectDeletionQueue.map((c) => (c.project ? { ...c, project: withoutGone(resolveProject(side, c.project, c.id, c.id)) } : c)));
+  const quotationDeletions = bothSides((side) => from[side].quotationDeletionQueue.map((c) => (c.quotation ? { ...c, quotation: resolveQuotation(side)(c.quotation) } : c)));
 
   // Historial: los puntos de los dos espacios; el de una propuesta copiada viaja con su copia.
   const snapshotsByProject: Full['snapshotsByProject'] = {};
-  for (const [index, side] of sides.entries()) {
-    for (const [id, snapshots] of Object.entries(side.snapshotsByProject)) {
-      const copy = projects.copies.get(id);
-      const owner = copy && cameFromSecond(projects, copy) === (index === 1) ? copy : id;
-      const own = owner === id ? snapshots : snapshots.map((s) => ({ ...s, projectId: owner, data: { ...s.data, id: owner } }));
+  for (const side of SIDES) {
+    for (const [id, snapshots] of Object.entries(from[side].snapshotsByProject)) {
+      const owner = resolver(side)('project', id);
+      const own = snapshots.map((snapshot) => {
+        const next = mapReferences(snapshot, SNAPSHOT_REFERENCES, resolver(side));
+        return next.data ? { ...next, data: { ...resolveProject(side, next.data, id, owner), id: next.data.id === id ? owner : next.data.id } } : next;
+      });
       snapshotsByProject[owner] = unionById(snapshotsByProject[owner] ?? [], own).sort((x, y) => (y.createdAt ?? '').localeCompare(x.createdAt ?? ''));
     }
   }
 
+  // Un conflicto solo viaja con quien conserva el id: la copia es un documento nuevo. `serverProject` es del servidor.
   const projectConflicts: Full['projectConflicts'] = {};
-  for (const [index, side] of sides.entries()) {
-    for (const [key, conflict] of Object.entries(side.projectConflicts)) {
+  for (const side of SIDES) {
+    for (const [key, conflict] of Object.entries(from[side].projectConflicts)) {
       const source = conflict.scope === scope ? projects.source.get(conflict.projectId) : undefined;
-      if (source ? source === (index ? 'secondary' : 'primary') : !projectConflicts[key]) projectConflicts[key] = conflict;
+      if (!source) projectConflicts[key] ??= conflict;
+      else if (source === side) projectConflicts[key] = {
+        ...mapReferences(conflict, CONFLICT_REFERENCES, resolver(side)),
+        ...(conflict.localProject ? { localProject: resolveProject(side, conflict.localProject, conflict.projectId, conflict.projectId) } : {}),
+      };
     }
   }
 
+  // ── Precios: mismos ids de registro (el envío sigue siendo idempotente), con el equipo y la propuesta de su espacio.
+  const observations = bothSides((side) => from[side].pricePending.observations.map((entry) => mapReferences(entry, OBSERVATION_REFERENCES, resolver(side))));
   const proposalPriceLive: Full['proposalPriceLive'] = {};
-  for (const [index, side] of sides.entries()) {
-    for (const [key, observationId] of Object.entries(side.proposalPriceLive)) {
+  for (const side of SIDES) {
+    for (const [key, observationId] of Object.entries(from[side].proposalPriceLive)) {
       const split = key.lastIndexOf('|');
-      const projectId = key.slice(0, split);
-      const equipmentId = key.slice(split + 1);
-      const copy = projects.copies.get(projectId);
-      if (copy && cameFromSecond(projects, copy) === (index === 1)) proposalPriceLive[`${copy}|${index ? follow(equipment.copies, equipmentId) : equipmentId}`] = observationId;
-      else if (proposalPriceLive[key] === undefined || projects.source.get(projectId) === 'secondary') proposalPriceLive[key] = observationId;
+      const projectId = resolver(side)('project', key.slice(0, split));
+      const next = `${projectId}|${resolver(side)('equipment', key.slice(split + 1))}`;
+      if (proposalPriceLive[next] === undefined || projects.source.get(projectId) === side) proposalPriceLive[next] = observationId;
     }
   }
 
-  // Actividad del asistente: la de una propuesta copiada apunta a su copia, para que deshacer actúe sobre ella.
-  const activityOf = (side: Full, isSecond: boolean) => side.agentActivity.map((entry) => {
-    const copy = projects.copies.get(entry.targetId) ?? (entry.subject ? projects.copies.get(entry.subject.proposalId) : undefined);
-    if (!copy || cameFromSecond(projects, copy) !== isSecond) return entry;
-    return { ...entry, ...(entry.targetType === 'project' ? { targetId: copy } : {}), ...(entry.subject ? { subject: { ...entry.subject, proposalId: copy } } : {}) };
-  });
-  const agentActivity = compactAgentActivity(unionById(activityOf(a, false), activityOf(b, true)).sort((x, y) => (y.at ?? '').localeCompare(x.at ?? '')).slice(0, MAX_AGENT_ACTIVITY));
+  // ── Actividad del asistente: apunta a lo de su espacio, para que deshacer actúe (y restaure) ahí.
+  const pick = (value: object, fields: readonly string[]) => Object.fromEntries(fields.map((field) => [field, (value as Record<string, unknown>)[field]]));
+  const activityOf = (side: Side): Full['agentActivity'] => {
+    if (!Object.values(moved[side]).some((ids) => ids.size)) return from[side].agentActivity;
+    const resolve = resolver(side);
+    const rekeyed = (record: unknown) => Object.fromEntries(Object.entries((record ?? {}) as Record<string, unknown>).map(([id, value]) => [resolve('equipment', id), value]));
+    // Cada propuesta como estaba y como queda, retrocediendo cambio a cambio: la huella de un deshacer que aún valía se
+    // recalcula con las referencias nuevas; una que ya no coincidía se queda igual (sigue sin poder deshacerse).
+    const states = new Map<string, { was: object; is: object }>();
+    return from[side].agentActivity.map((entry) => {
+      const entity = entry.targetType;
+      const targetId = resolve(entity, entry.targetId);
+      const next = { ...mapReferences(entry, ACTIVITY_REFERENCES, resolve), targetId };
+      const undo = entry.undo;
+      if (!undo) return next;
+      if (undo.op === 'catalog') return { ...next, undo: { ...undo, before: { ...undo.before, updated: rekeyed(undo.before.updated), created: rekeyed(undo.before.created) } } };
+      if (entity !== 'project' || undo.op === 'trash' || undo.op === 'restore' || !undo.before) return next;
+      const before = resolveProject(side, undo.before as Partial<ProjectSimulation>, entry.targetId, targetId) as Record<string, unknown>;
+      const raw = from[side].projects.find((p) => p.id === entry.targetId);
+      const state = states.get(entry.targetId) ?? (raw && { was: raw, is: isDirtyProject(raw) ? resolveProject(side, raw, raw.id, targetId) : raw });
+      const fields = undo.fields ?? Object.keys(undo.before);
+      if (!state || entry.status !== 'applied' || !matchesFingerprint(undo.afterFingerprint, pick(state.was, fields))) return { ...next, undo: { ...undo, before } };
+      states.set(entry.targetId, { was: { ...state.was, ...pick(undo.before, fields) }, is: { ...state.is, ...pick(before, fields) } });
+      return { ...next, undo: { ...undo, before, afterFingerprint: digestFingerprint(fingerprint(pick(state.is, fields))) } };
+    });
+  };
+  const agentActivity = compactAgentActivity(unionById(activityOf('primary'), activityOf('secondary')).sort((x, y) => (y.at ?? '').localeCompare(x.at ?? '')).slice(0, MAX_AGENT_ACTIVITY));
 
+  // Precios genéricos del servidor: hablan de los equipos del servidor (el id original), nunca de una copia local.
   const genericPrices = { ...b.genericPrices };
   for (const [id, info] of Object.entries(a.genericPrices)) if (!genericPrices[id] || genericPrices[id].observedAt <= info.observedAt) genericPrices[id] = info;
 
   const quotationNumberCounters = { ...a.quotationNumberCounters };
   for (const [year, count] of Object.entries(b.quotationNumberCounters)) quotationNumberCounters[year] = Math.max(quotationNumberCounters[year] ?? 0, count);
 
-  const documentTemplatesByCompany = { ...b.documentTemplatesByCompany, ...a.documentTemplatesByCompany };
-  for (const [from, to] of companies.copies) if (b.documentTemplatesByCompany[from]) documentTemplatesByCompany[to] = b.documentTemplatesByCompany[from];
+  // ── Empresa activa, plantillas por empresa y ajustes de un solo valor.
+  const customization = (side: Side, value: Full['defaultDocumentCustomization']) => mapReferences({ customization: value }, PROJECT_REFERENCES, resolver(side)).customization;
+  const documentTemplates = bothSides((side) => Object.fromEntries(Object.entries(from[side].documentTemplatesByCompany).map(([id, value]) => [resolver(side)('company', id), customization(side, value)])));
 
   const isKnownCompany = (id: string) => companies.items.some((company) => company.id === id);
-  const activeCompanyId = a.activeCompanyId !== DEFAULT_LOCAL_COMPANY.id && isKnownCompany(a.activeCompanyId) ? a.activeCompanyId
-    : isKnownCompany(b.activeCompanyId) ? b.activeCompanyId : a.activeCompanyId;
+  const active = bothSides((side) => resolver(side)('company', from[side].activeCompanyId));
+  const bothFactory = a.activeCompanyId === DEFAULT_LOCAL_COMPANY.id && b.activeCompanyId === DEFAULT_LOCAL_COMPANY.id;
+  const activeCompanyId = (a.activeCompanyId !== DEFAULT_LOCAL_COMPANY.id || bothFactory) && isKnownCompany(active.primary) ? active.primary
+    : isKnownCompany(active.secondary) ? active.secondary : active.primary;
   const { activeCompanyId: _a, ...profileA } = a.localUserProfile;
   const { activeCompanyId: _b, ...profileB } = b.localUserProfile;
   const { activeCompanyId: _f, ...factoryProfile } = DEFAULT_LOCAL_USER;
 
   const present = idsOf(equipment.items);
-  const isVisible = (id: string) => mergedProjects.some((p) => p.id === id && !p.isDeleted);
+  const isVisible = (id: string) => projects.items.some((p) => p.id === id && !p.isDeleted);
   return {
-    projects: mergedProjects,
-    activeProjectId: [a.activeProjectId, b.activeProjectId].find((id) => !!id && isVisible(id)) ?? mergedProjects.find((p) => !p.isDeleted)?.id ?? '',
+    projects: projects.items,
+    activeProjectId: SIDES.map((side) => resolver(side)('project', from[side].activeProjectId)).find((id) => !!id && isVisible(id)) ?? projects.items.find((p) => !p.isDeleted)?.id ?? '',
     folders: folders.items,
-    folderChanges: withCopyChanges(byId(a.folderChanges, b.folderChanges, folders), [a.folderChanges, b.folderChanges], folders, addedCopies(folders, a.folders, b.folders)),
+    folderChanges: withCopyChanges(byId(a.folderChanges, b.folderChanges, folders), { primary: a.folderChanges, secondary: b.folderChanges }, folders, addedCopies(folders, a.folders, b.folders)),
     folderDeletionQueue,
     clients: clients.items,
-    clientChanges: withCopyChanges(byId(a.clientChanges, b.clientChanges, clients), [a.clientChanges, b.clientChanges], clients, addedCopies(clients, a.clients, b.clients)),
+    clientChanges: withCopyChanges(byId(a.clientChanges, b.clientChanges, clients), { primary: a.clientChanges, secondary: b.clientChanges }, clients, addedCopies(clients, a.clients, b.clients)),
     clientDeletionQueue,
-    quotations: mergedQuotations,
+    quotations: quotations.items,
     quotationChanges,
-    quotationDeletionQueue: mergeDeletions(a.quotationDeletionQueue, b.quotationDeletionQueue, quotations.revived),
+    quotationDeletionQueue: mergeDeletions(quotationDeletions.primary, quotationDeletions.secondary, quotations.revived),
     quotationSyncCursor: null,
     quotationNumberCounters,
-    quotationLibrary: {
-      templates: mergeLibrary('qtemplate', a.quotationLibrary.templates, b.quotationLibrary.templates),
-      signatures: mergeLibrary('qsignature', a.quotationLibrary.signatures, b.quotationLibrary.signatures),
-    },
+    quotationLibrary: { templates: templates.state, signatures: signatures.state },
     equipmentCatalog: equipment.items,
     deletedEquipmentIds: [...new Set([...a.deletedEquipmentIds, ...b.deletedEquipmentIds])].filter((id) => !present.has(id)),
     equipmentChanges,
     equipmentDeletionQueue: mergeDeletions(a.equipmentDeletionQueue, b.equipmentDeletionQueue, equipment.revived, (c) => `${c.scope}|${c.id}`),
     equipmentConflicts: byId(a.equipmentConflicts, b.equipmentConflicts, equipment),
     snapshotsByProject,
-    projectDeletionQueue: mergeDeletions(a.projectDeletionQueue, b.projectDeletionQueue, projects.revived, (c) => `${c.scope}|${c.id}`),
+    projectDeletionQueue: mergeDeletions(projectDeletions.primary, projectDeletions.secondary, projects.revived, (c) => `${c.scope}|${c.id}`),
     projectConflicts,
     tariffMatrix: mergeTariffs(a.tariffMatrix, b.tariffMatrix),
     defaultSimulationSettings: customized(a.defaultSimulationSettings, b.defaultSimulationSettings, DEFAULT_SIMULATION_SETTINGS),
-    defaultDocumentCustomization: customized(a.defaultDocumentCustomization, b.defaultDocumentCustomization, DEFAULT_DOCUMENT_CUSTOMIZATION),
-    documentTemplatesByCompany,
+    defaultDocumentCustomization: customized(customization('primary', a.defaultDocumentCustomization), customization('secondary', b.defaultDocumentCustomization), DEFAULT_DOCUMENT_CUSTOMIZATION),
+    documentTemplatesByCompany: { ...documentTemplates.secondary, ...documentTemplates.primary },
     companies: normalizeCompanyProfiles(companies.items),
     activeCompanyId,
     localUserProfile: { ...customized(profileA, profileB, factoryProfile), activeCompanyId },
     agentActivity,
     projectSyncCursor: null,
     genericPrices,
-    pricePending: { observations: unionById(a.pricePending.observations, b.pricePending.observations), voids: unionById(a.pricePending.voids, b.pricePending.voids) },
+    pricePending: { observations: unionById(observations.primary, observations.secondary), voids: unionById(a.pricePending.voids, b.pricePending.voids) },
     proposalPriceLive,
     knownAccount: a.knownAccount ?? b.knownAccount,
     lastAccountId: a.lastAccountId ?? b.lastAccountId,

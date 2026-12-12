@@ -29,7 +29,7 @@ export function sameApiOrigin(stored: string, pinned: string): boolean {
 }
 
 /** Reescribe `servidor` o `servidor|…` a la forma canónica si el servidor es el fijado; cualquier otro texto, igual. */
-function canonicalizer(pinned: string): (text: string) => string {
+export function canonicalServerText(pinned: string): (text: string) => string {
   const heads = new Map<string, string>();
   return (text) => {
     if (!/^\s*https?:/i.test(text)) return text;
@@ -98,7 +98,7 @@ function* storedScopes(state: SimulationStore): Generator<string | undefined> {
  * como configurados al migrar la 2.17.1. Se mira antes de fusionar, porque la fusión deja los cursores en `null`.
  */
 export function downloadedArchiveScopes(state: Pick<SimulationStore, 'organizationWorkspaces'>, pinned: string | null): string[] {
-  const canonical = pinned ? canonicalizer(pinned) : (text: string) => text;
+  const canonical = pinned ? canonicalServerText(pinned) : (text: string) => text;
   return [...new Set(Object.entries(state.organizationWorkspaces ?? {})
     .filter(([key, workspace]) => workspace?.projectSyncCursor?.scope === key)
     .map(([key]) => canonical(key)))];
@@ -113,7 +113,7 @@ const lastPull = (workspace: OrganizationWorkspace) => Date.parse(workspace.proj
  * archivo parecería distinta.
  */
 export function unifyEquivalentScopes(state: SimulationStore, pinned: string, normalizeProject: (project: ProjectSimulation) => ProjectSimulation): void {
-  const canonical = canonicalizer(pinned);
+  const canonical = canonicalServerText(pinned);
   let pending = false;
   for (const text of storedScopes(state)) if (text && canonical(text) !== text) { pending = true; break; }
   if (!pending) return;
