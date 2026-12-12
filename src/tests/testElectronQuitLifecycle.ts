@@ -48,7 +48,7 @@ async function start(platform: 'win32' | 'linux') {
   const file = mcpConfigPath(userData);
   saveMcpConfig(file, { ...loadMcpConfig(file), enabled: true, port });
 
-  const state = { /** La página tiene cambios sin guardar. */ dirty: true, /** Botón del diálogo nativo. */ choice: 0, asked: 0, installerReady: true, /** Descarga y contraseña de Polkit. */ installing: Promise.resolve() as Promise<void> };
+  const state = { /** La página tiene cambios sin guardar. */ dirty: true, /** Botón del diálogo nativo. */ choice: 0, asked: 0, installerReady: true, /** El instalador falla DESPUÉS de lanzarse (spawn asíncrono). */ failsLater: false, /** Descarga y contraseña de Polkit. */ installing: Promise.resolve() as Promise<void> };
   const windows: FakeWindow[] = [];
   class FakeWindow extends EventEmitter {
     static getAllWindows = () => windows;
@@ -92,6 +92,7 @@ async function start(platform: 'win32' | 'linux') {
   const autoUpdater = Object.assign(new EventEmitter(), {
     quitAndInstall: (...args: unknown[]) => {
       if (!state.installerReady) { autoUpdater.emit('error', new Error('Sin instalador')); return; }
+      if (state.failsLater) { setImmediate(() => autoUpdater.emit('error', new Error('Instalador ausente'))); return; }
       log.push(`installer:${args.join()}`);
       setImmediate(() => { nativeUpdater.emit('before-quit-for-update'); app.quit(); });
     },
@@ -146,7 +147,16 @@ async function start(platform: 'win32' | 'linux') {
   assert.deepEqual(await main.invoke('quit-and-install'), { success: false, error: 'Sin instalador' });
   main.app.quit();
   assert.equal(main.state.asked, 1, 'una instalación fallida no desactiva el aviso de cierre');
+  // Si falla después de lanzarse, el IPC ya devolvió `success: true`: la interfaz se entera por el estado «error», que
+  // llega al renderer y le devuelve el botón (UpdateModal → installerFailed; testLeaveGuardWiring), y la app sigue abierta.
   main.state.installerReady = true;
+  main.state.failsLater = true;
+  main.log.length = 0;
+  assert.deepEqual(await main.invoke('quit-and-install'), { success: true });
+  await tick();
+  assert.deepEqual(main.log, ['status:error'], 'el error asíncrono del instalador llega a la interfaz');
+  assert.equal(main.windows.length, 1, 'y la app sigue abierta');
+  main.state.failsLater = false;
   main.log.length = 0;
   assert.deepEqual(await main.invoke('quit-and-install'), { success: true });
   await tick();

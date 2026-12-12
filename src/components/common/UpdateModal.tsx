@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { ReleaseNotes } from '../../features/updates/releaseNotes';
 import { useSimulationStore } from '../../store/useSimulationStore';
 import { useShallow } from 'zustand/react/shallow';
-import { leaveToInstall, useLeaveButton, WAITING_FOR_SAVE } from '../../features/shell/viewLeaveGuard';
+import { installerFailed, leaveToInstall, useLeaveButton, WAITING_FOR_SAVE } from '../../features/shell/viewLeaveGuard';
 import { openExternalUrl } from '../../utils/openExternalUrl';
 import {
   X,
@@ -58,6 +58,7 @@ export const UpdateModal: React.FC = () => {
     // Subscribe to IPC update events
     if (electronAPI && typeof electronAPI.onUpdateStatus === 'function') {
       const unsubscribe = electronAPI.onUpdateStatus((info: UpdateInfo) => {
+        if (info.state === 'error') installerFailed();
         setUpdateInfo(info);
         setIsChecking(info.state === 'checking');
       });
@@ -120,13 +121,13 @@ export const UpdateModal: React.FC = () => {
 
   const handleInstallLinuxPackage = async (type: 'pacman' | 'deb') => {
     if (electronAPI && typeof electronAPI.installLinuxPackage === 'function') {
-      await press(() => leaveToInstall(() => electronAPI.installLinuxPackage(type, targetVer)));
+      await press((started) => leaveToInstall(() => electronAPI.installLinuxPackage(type, targetVer), started));
     }
   };
 
   const handleInstall = async () => {
     if (electronAPI && typeof electronAPI.quitAndInstall === 'function') {
-      await press(() => leaveToInstall(() => electronAPI.quitAndInstall()));
+      await press((started) => leaveToInstall(() => electronAPI.quitAndInstall(), started));
     }
   };
 

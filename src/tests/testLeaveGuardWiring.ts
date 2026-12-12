@@ -3,8 +3,9 @@
 import './support/cssStub';
 import './support/assetStub';
 import assert from 'node:assert/strict';
+import { createElement } from 'react';
 import { confirmQueue } from '../components/common/confirmAction';
-import { registerLeaveGuard, confirmLeave, isLeaveGuarded } from '../features/shell/viewLeaveGuard';
+import { registerLeaveGuard, confirmLeave, isLeaveGuarded, useLeaveButton, waitForSave } from '../features/shell/viewLeaveGuard';
 import { CompanyService } from '../services/companyService';
 import { SyncService } from '../services/syncService';
 import { useSimulationStore as store } from '../store/useSimulationStore';
@@ -22,8 +23,10 @@ const user = () => store.getState().syncSettings.currentUser?.id;
 async function run() {
   const installs: string[] = [];
   let installed: (result: { success: boolean }) => void = () => {};
+  let updateStatus: (info: { state: string; error?: string; version?: string }) => void = () => {};
   const bridge = {
-    getAppVersion: async () => '1.0.0', getPlatformInfo: async () => ({ platform: 'linux', isAppImage: false, isArchLinux: false, isDebian: true }), onUpdateStatus: () => () => {},
+    getAppVersion: async () => '1.0.0', getPlatformInfo: async () => ({ platform: 'linux', isAppImage: false, isArchLinux: false, isDebian: true }),
+    onUpdateStatus: (listener: typeof updateStatus) => { updateStatus = listener; return () => {}; },
     quitAndInstall: async () => { installs.push('windows'); return { success: true }; },
     installLinuxPackage: (type: string) => { installs.push(type); return new Promise((resolve) => { installed = resolve as never; }); },
   };
@@ -81,6 +84,35 @@ async function run() {
     assert.deepEqual([asked, user()], [2, 'u']);
     await settings.unmount();
   } finally { SyncService.testConnection = testConnection; registerLeaveGuard(null); }
+
+  // ── 2b. El botón que sale: un clic repetido no repite la salida, y un guardado que falla no deja pegada la espera ──────────
+  {
+    let leaves = 0, release!: () => void;
+    let press!: ReturnType<typeof useLeaveButton>['press'];
+    const Exit = () => {
+      const button = useLeaveButton();
+      press = button.press;
+      return createElement('button', { onClick: () => button.press(() => { leaves++; return new Promise<void>((done) => { release = done; }); }) }, button.waiting ? WAITING : 'Salir');
+    };
+    const exit = await mountTree(Exit, {});
+    await exit.fire(() => exit.button('Salir').props.onClick());
+    await exit.fire(() => exit.button('Salir').props.onClick());
+    await exit.fire(() => press(async () => { leaves++; }));
+    assert.equal(leaves, 1, 'mientras la salida sigue en marcha, otro clic no la repite');
+    await exit.fire(() => release());
+    await exit.fire(() => exit.button('Salir').props.onClick());
+    assert.equal(leaves, 2, 'terminada la salida, se puede volver a pulsar');
+    // Un guardado que lanza una excepción también tiene que soltar la espera.
+    await exit.fire(() => exit.button('Salir').props.onClick());
+    let fail!: (error: Error) => void, crashing!: Promise<string>;
+    await exit.fire(() => { crashing = waitForSave(new Promise<never>((_, reject) => { fail = reject; })).catch((error: Error) => error.message); });
+    assert.equal(exit.has(WAITING), true, 'pulsado y con un guardado en vuelo, se espera');
+    await exit.fire(() => fail(new Error('Excepción QA')));
+    assert.equal(await crashing, 'Excepción QA');
+    assert.equal(exit.has(WAITING), false, 'el guardado terminó con una excepción: el botón recupera su texto');
+    await exit.fire(() => release());
+    await exit.unmount();
+  }
 
   // ── 3. Con el guardado en vuelo se espera su resultado, y el botón pulsado lo dice ───────────────────────────────────
   const originals = { profile: CompanyService.profile, saveProfile: CompanyService.saveProfile };
@@ -155,8 +187,32 @@ async function run() {
     assert.equal(confirmQueue.current()?.title, 'Descartar cambios');
     await settings.fire(() => confirmQueue.resolve(false));
     assert.equal(user(), 'u');
+    // Otra salida que espera un guardado: solo su botón lo dice, no el de instalar, que ya pasó la guarda.
+    await page.fire(() => page.find((node) => node.type === 'form', 'formulario').props.onSubmit({ preventDefault() {} }));
+    assert.ok(page.has('Guardando…'), 'el PATCH está en camino');
+    await settings.fire(() => settings.button('Cerrar Sesión').props.onClick());
+    assert.deepEqual([settings.has(WAITING), modal.has(WAITING)], [true, false], 'solo el botón cuya salida espera al guardado lo dice');
+    await page.fire(() => respond(true));
+    await settings.fire(() => settings.has(WAITING));
+    assert.equal(confirmQueue.current(), null, 'guardado: la salida sigue sin preguntar');
+    await settings.fire(() => undefined);
     await modal.fire(() => installed({ success: false }));
     assert.ok(isLeaveGuarded() && page.has('1 cambio sin guardar'), 'Polkit cancelado: el borrador sigue ahí');
+
+    // ── 5. Windows: el instalador «arrancó» (success) pero el actualizador emite «error» y la app sigue abierta ───────────
+    const installNow = async () => {
+      await modal.fire(() => store.setState({ updateInfo: { state: 'downloaded', version: '9.9.9' } }));
+      await modal.fire(() => modal.button('Reiniciar e Instalar Ahora').props.onClick());
+      await modal.fire(() => confirmQueue.resolve(true));
+    };
+    await installNow();
+    assert.deepEqual(installs, ['deb', 'windows']);
+    await installNow();
+    assert.deepEqual(installs, ['deb', 'windows'], 'con el instalador en marcha, otro clic no lo lanza otra vez');
+    await modal.fire(() => updateStatus({ state: 'error', error: 'Sin instalador' }));
+    assert.ok(isLeaveGuarded() && page.has('1 cambio sin guardar'), 'el error no suelta la guarda del borrador');
+    await installNow();
+    assert.deepEqual(installs, ['deb', 'windows', 'windows'], 'tras el error, «Reiniciar e Instalar Ahora» vuelve a responder');
     for (const view of [settings, integrations, modal, page]) await view.unmount();
   } finally { Object.assign(CompanyService, originals); SyncService.testConnection = testConnection; }
   finish();
