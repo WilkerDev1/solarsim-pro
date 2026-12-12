@@ -5,6 +5,8 @@ import { migrateLegacySpecs } from '../../shared/equipment';
 import { CLIENT_OUTDATED, isClientGateOpen } from '../../shared/clientVersion';
 import { CLIENT_IDENTITY_HEADER, CLIENT_IDENTITY_VALUE } from './clientIdentity';
 import { getWebDefaultApiOrigin } from '../platform/runtime';
+import { ACCOUNT_ERROR_CODES } from '../../shared/accounts';
+import { notifyPasswordChangeRequired, notifySessionInvalidated, notifyTokenRenewed } from './sessionEvents';
 import { clientOutdatedText, getClientOutdated, isServerBlocked, reportClientOutdated } from './clientVersionGate';
 import { isObservationId, type EquipmentPriceObservation, type GenericPriceInfo, type ObservationInput } from '../../shared/equipmentPrices';
 import { priceHistoryFilterParams, type PriceHistoryFilter } from '../../shared/priceHistoryFilter';
@@ -73,6 +75,10 @@ export interface AuthResponse {
   user?: UserProfile;
   error?: string;
   failure?: 'rejected' | 'unavailable';
+  /** `code` de la API (`ACCOUNT_ERROR_CODES`); la interfaz ramifica por él, nunca por el texto. */
+  code?: string;
+  /** `Retry-After` de un 429, si el navegador deja leerlo (mismo origen). */
+  retryAfterSeconds?: number;
 }
 
 export interface SyncPullResult {
@@ -96,44 +102,12 @@ export interface SyncPushResult {
   error?: string;
 }
 
-export type TokenRenewedCallback = (newToken: string, origin?: { serverUrl: string; token: string }) => void;
-let tokenRenewedListeners: TokenRenewedCallback[] = [];
+export * from './sessionEvents';
 
-export function registerTokenRenewedListener(cb: TokenRenewedCallback): () => void {
-  tokenRenewedListeners.push(cb);
-  return () => {
-    tokenRenewedListeners = tokenRenewedListeners.filter((l) => l !== cb);
-  };
-}
-
-export function notifyTokenRenewed(newToken: string, origin?: { serverUrl: string; token: string }) {
-  tokenRenewedListeners.forEach((cb) => {
-    try {
-      cb(newToken, origin);
-    } catch (err) {
-      console.error('Error en listener de renovación de token:', err);
-    }
-  });
-}
-
-export type SessionInvalidatedCallback = (origin: { serverUrl: string; token: string }) => void;
-let sessionInvalidatedListeners: SessionInvalidatedCallback[] = [];
-
-export function registerSessionInvalidatedListener(cb: SessionInvalidatedCallback): () => void {
-  sessionInvalidatedListeners.push(cb);
-  return () => {
-    sessionInvalidatedListeners = sessionInvalidatedListeners.filter((l) => l !== cb);
-  };
-}
-
-export function notifySessionInvalidated(origin: { serverUrl: string; token: string }) {
-  sessionInvalidatedListeners.forEach((cb) => {
-    try {
-      cb(origin);
-    } catch (err) {
-      console.error('Error en listener de invalidación de sesión:', err);
-    }
-  });
+/** `code` de una respuesta de error de la API sin consumir su cuerpo. */
+async function responseCode(response: Response): Promise<string | undefined> {
+  const body = await response.clone().json().catch(() => null) as { code?: unknown } | null;
+  return typeof body?.code === 'string' ? body.code : undefined;
 }
 
 async function computeTokenKey(serverUrl: string, token: string): Promise<string> {
@@ -171,6 +145,93 @@ function withClientIdentity(headers: HeadersInit | undefined): HeadersInit {
 /** 426 con la forma `client_outdated` de la API; el cuerpo se reescribe con el texto en español para quien lo muestre. */
 const outdatedResponse = (minVersion: string | null) => Response.json({ success: false, error: clientOutdatedText(minVersion), code: CLIENT_OUTDATED, minVersion }, { status: 426 });
 
+/**
+ * Transporte de una solicitud a la API. `idle`: se corta por inactividad (sin recibir datos), no por duración total,
+ * como la descarga de proyectos; lo usan los pasos críticos de la primera configuración (`accessBootstrap.ts`). Sin
+ * opción, el plazo fijo de siempre (12 s).
+ */
+export interface TransportOptions {
+  transport?: 'idle';
+  /** Cancela la solicitud en vuelo (p. ej. «Cancelar y cerrar sesión» o pérdida del cerrojo de pestaña). */
+  signal?: AbortSignal;
+  /**
+   * Primera configuración (web): `false` en cuanto esta pestaña pierde el cerrojo de escritura. Quien lo recibe deja de
+   * escribir y de enviar cambios (p. ej. el catálogo no sube lo pendiente desde una pestaña que ya no tiene el control).
+   */
+  stillWriter?: () => boolean;
+}
+
+/** Opciones propias de la lectura por inactividad. */
+export interface IdleReadOptions {
+  signal?: AbortSignal;
+  /** Bytes recibidos del cuerpo; `total` es `Content-Length` si llegó (sin comprimir) o `null`. */
+  onBytes?: (received: number, total: number | null) => void;
+}
+
+/** Solicitud cancelada por quien la pidió (no por inactividad ni por la red). */
+export const REQUEST_CANCELLED_TEXT = 'Descarga cancelada.';
+
+/**
+ * Lee la respuesta completa con vigilancia de inactividad (`SyncService.pullTimeouts`); devuelve una `Response` ya
+ * descargada. `start` recibe la señal que debe usar la solicitud. Con `signal`, abortarla corta también la lectura.
+ */
+export async function fetchWithIdleTimeout(start: (signal: AbortSignal) => Promise<Response>, label: string, options: IdleReadOptions = {}): Promise<Response> {
+  const { idleMs, maxMs } = SyncService.pullTimeouts;
+  const controller = new AbortController();
+  const external = options.signal;
+  const cancelled = () => new Error(REQUEST_CANCELLED_TEXT);
+  if (external?.aborted) throw cancelled();
+  const onExternalAbort = () => controller.abort();
+  external?.addEventListener('abort', onExternalAbort, { once: true });
+  let expired: 'idle' | 'max' | null = null;
+  let idle: ReturnType<typeof setTimeout> | undefined;
+  const touch = () => {
+    if (expired) return;
+    clearTimeout(idle);
+    idle = setTimeout(() => { expired = 'idle'; controller.abort(); }, idleMs);
+  };
+  const cap = setTimeout(() => { expired = 'max'; controller.abort(); }, maxMs);
+  const timeoutError = () => new Error(expired === 'idle'
+    ? `${label} se detuvo: ${Math.ceil(idleMs / 1000)} s sin recibir datos.`
+    : `${label} superó ${Math.ceil(maxMs / 60_000)} min.`);
+  touch();
+  try {
+    const res = await start(controller.signal);
+    if (external?.aborted) throw cancelled();
+    // A deadline that fired while the headers arrived already aborted the signal (late listeners never run).
+    if (expired || controller.signal.aborted) throw timeoutError();
+    touch();
+    if (!res.body) return res;
+    const reader = res.body.getReader();
+    // Some fetch implementations do not error the body on abort: cancelling ends the read, and `expired` reports it.
+    controller.signal.addEventListener('abort', () => { reader.cancel().catch(() => undefined); }, { once: true });
+    const length = Number(res.headers.get('content-length'));
+    const total = Number.isFinite(length) && length > 0 && !res.headers.get('content-encoding') ? length : null;
+    const chunks: Uint8Array[] = [];
+    let received = 0;
+    options.onBytes?.(0, total);
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (external?.aborted) throw cancelled();
+      if (expired) throw timeoutError();
+      if (done) break;
+      chunks.push(value);
+      received += value.byteLength;
+      options.onBytes?.(received, total);
+      touch();
+    }
+    return new Response(new Blob(chunks as BlobPart[]), { status: res.status, statusText: res.statusText, headers: res.headers });
+  } catch (error) {
+    if (external?.aborted) throw cancelled();
+    if (expired) throw timeoutError();
+    throw error;
+  } finally {
+    external?.removeEventListener('abort', onExternalAbort);
+    clearTimeout(idle);
+    clearTimeout(cap);
+  }
+}
+
 /** One bounded refresh on 401. A revoked account or forbidden role is never retried. */
 export async function fetchWithSessionRetry(url: string, init: RequestInit = {}, sessionServerUrl?: string): Promise<Response> {
   const authorization = new Headers(init.headers).get('Authorization');
@@ -182,6 +243,10 @@ export async function fetchWithSessionRetry(url: string, init: RequestInit = {},
   const route = toApi ? url.slice(apiStart).split(/[?#]/)[0] : '';
   const send = async (options: RequestInit) => {
     const response = await fetch(url, { ...options, ...(toApi ? { headers: withClientIdentity(options.headers) } : {}), signal: options.signal ?? AbortSignal.timeout(12000) });
+    if (toApi && response.status === 403 && (await responseCode(response)) === ACCOUNT_ERROR_CODES.passwordChangeRequired) {
+      const sent = new Headers(options.headers).get('Authorization')?.replace(/^Bearer /, '');
+      if (sent) notifyPasswordChangeRequired({ serverUrl: base, token: sent });
+    }
     if (!toApi || response.status !== 426) return response;
     const body = await response.clone().json().catch(() => null);
     if (body?.error !== CLIENT_OUTDATED) return response;
@@ -214,8 +279,9 @@ export async function fetchWithSessionRetry(url: string, init: RequestInit = {},
         });
         if (refreshed.status === 401 || refreshed.status === 403) {
           // El token fue definitivamente rechazado por la API (firma inválida tras rotación o sesión revocada)
+          const code = await responseCode(refreshed);
           await markTokenInvalid(base, token);
-          notifySessionInvalidated({ serverUrl: base, token });
+          notifySessionInvalidated({ serverUrl: base, token, ...(code ? { code } : {}) });
           return null;
         }
         if (!refreshed.ok) return null;
@@ -356,7 +422,7 @@ export class SyncService {
 
       const data = await res.json();
       if (!res.ok || !data.success) {
-        return { success: false, error: data.error || 'Error al iniciar sesión' };
+        return { success: false, error: data.error || 'Error al iniciar sesión', ...(typeof data.code === 'string' ? { code: data.code } : {}) };
       }
 
       return {
@@ -370,45 +436,44 @@ export class SyncService {
   }
 
   /**
-   * Registro inicial de usuario
+   * Obtener perfil actual y verificar validez de token (con auto-renovación)
    */
-  static async register(serverUrl: string, payload: { name: string; email: string; password: string; organizationName?: string }): Promise<AuthResponse> {
-    const base = this.cleanUrl(serverUrl);
+  /** Cambio propio de contraseña, también con la temporal. El token y la cuenta devueltos sustituyen a los de la sesión. */
+  static async changePassword(serverUrl: string, token: string, currentPassword: string, newPassword: string): Promise<AuthResponse> {
     try {
-      const res = await fetchWithSessionRetry(`${base}/api/auth/register`, {
+      const res = await fetchWithSessionRetry(`${this.cleanUrl(serverUrl)}/api/auth/password`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ currentPassword, newPassword }),
       });
-
-      const data = await res.json();
-      if (!res.ok || !data.success) {
-        return { success: false, error: data.error || 'Error al registrar usuario' };
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.success || typeof data.token !== 'string' || typeof data.user?.id !== 'string') {
+        const retryAfter = Number(res.headers.get('Retry-After'));
+        return {
+          success: false, error: data?.error || 'No se pudo cambiar la contraseña. Inténtalo de nuevo.',
+          ...(typeof data?.code === 'string' ? { code: data.code } : {}),
+          ...(Number.isFinite(retryAfter) && retryAfter > 0 ? { retryAfterSeconds: retryAfter } : {}),
+        };
       }
-
-      return {
-        success: true,
-        token: data.token,
-        user: data.user,
-      };
-    } catch (err: any) {
-      return { success: false, error: networkErrorMessage(err, 'Fallo de conexión al registrar') };
+      return { success: true, token: data.token, user: data.user };
+    } catch (err) {
+      return { success: false, error: networkErrorMessage(err, 'No se pudo cambiar la contraseña. Inténtalo de nuevo.') };
     }
   }
 
-  /**
-   * Obtener perfil actual y verificar validez de token (con auto-renovación)
-   */
-  static async getSessionIdentity(serverUrl: string, token: string): Promise<AuthResponse> {
+  static async getSessionIdentity(serverUrl: string, token: string, options: TransportOptions = {}): Promise<AuthResponse> {
     const base = this.cleanUrl(serverUrl);
     try {
-      const res = await fetchWithSessionRetry(`${base}/api/auth/me`, {
+      const call = (signal?: AbortSignal) => fetchWithSessionRetry(`${base}/api/auth/me`, {
         headers: { Authorization: `Bearer ${token}` },
+        ...(signal ? { signal } : {}),
       });
+      const res = options.transport === 'idle' ? await fetchWithIdleTimeout(call, 'La verificación de la cuenta', options) : await call();
       this.checkRenewedToken(res, serverUrl, token);
       if (!res.ok) {
         const rejected = (res.status === 401 || res.status === 403) && res.headers.get('x-solarsim-session-status') !== 'unavailable';
-        return { success: false, failure: rejected ? 'rejected' : 'unavailable', error: rejected ? 'La sesión expiró o fue revocada. Inicia sesión nuevamente.' : 'No se pudo verificar la sesión. Reintenta cuando haya conexión.' };
+        const code = rejected ? await responseCode(res) : undefined;
+        return { success: false, failure: rejected ? 'rejected' : 'unavailable', ...(code ? { code } : {}), error: rejected ? 'La sesión expiró o fue revocada. Inicia sesión nuevamente.' : res.status === 426 ? (await res.json().catch(() => null))?.error || 'No se pudo verificar la sesión.' : 'No se pudo verificar la sesión. Reintenta cuando haya conexión.' };
       }
       const data = await res.json();
       const user = data?.user;
@@ -416,8 +481,8 @@ export class SyncService {
         return { success: false, failure: 'unavailable', error: 'El servidor devolvió un perfil de sesión inválido.' };
       }
       return { success: true, user };
-    } catch {
-      return { success: false, failure: 'unavailable', error: 'No se pudo verificar la sesión. Reintenta cuando haya conexión.' };
+    } catch (err) {
+      return { success: false, failure: 'unavailable', error: networkErrorMessage(err, 'No se pudo verificar la sesión. Reintenta cuando haya conexión.') };
     }
   }
 
@@ -514,22 +579,25 @@ export class SyncService {
   /**
    * Replaces every `asset:sha256:` reference in a response with its content, downloading each image this session
    * has not seen yet. Nothing with a reference reaches the store: an image that cannot be read fails the request.
+   * With `signal` (first-run bootstrap) a cancelled session stops before each image and aborts the one in flight.
    */
-  private static async expandDocumentAssets<T>(serverUrl: string, token: string, value: T): Promise<T> {
+  private static async expandDocumentAssets<T>(serverUrl: string, token: string, value: T, signal?: AbortSignal): Promise<T> {
     const hashes = [...collectAssetRefs(value)];
     if (!hashes.length) return value;
     const known = this.knownDocumentAssets(serverUrl);
     for (const hash of hashes) {
+      if (signal?.aborted) throw new Error(REQUEST_CANCELLED_TEXT);
       known.add(hash);
       if (documentAssetContents.has(hash)) continue;
       let content: unknown;
       try {
-        const res = await this.sendWithIdleTimeout(serverUrl, token, 'GET', `/api/document-assets/${hash}`, undefined, 'La descarga de una imagen');
+        const res = await this.sendWithIdleTimeout(serverUrl, token, 'GET', `/api/document-assets/${hash}`, undefined, 'La descarga de una imagen', {}, { signal });
         const { data, error } = await this.readSuccess(res, 'Error al descargar una imagen');
         if (error) throw new Error(error);
         content = data.content;
       } catch (err: any) {
         known.delete(hash);
+        if (signal?.aborted) throw new Error(REQUEST_CANCELLED_TEXT);
         throw new Error(`No se pudo descargar un logo o imagen de la propuesta: ${networkErrorMessage(err, 'error de conexión')}`);
       }
       const actual = typeof content === 'string' ? await sha256Hex(content) : undefined;
@@ -569,60 +637,33 @@ export class SyncService {
   static pullTimeouts = { idleMs: 30_000, maxMs: 10 * 60_000 };
 
   /** Lee la respuesta completa con vigilancia de inactividad; devuelve una `Response` ya descargada. */
-  private static async sendWithIdleTimeout(serverUrl: string, token: string, method: string, path: string, body: unknown, label: string, extraHeaders: Record<string, string> = {}): Promise<Response> {
-    const { idleMs, maxMs } = this.pullTimeouts;
-    const controller = new AbortController();
-    let expired: 'idle' | 'max' | null = null;
-    let idle: ReturnType<typeof setTimeout> | undefined;
-    const touch = () => {
-      if (expired) return;
-      clearTimeout(idle);
-      idle = setTimeout(() => { expired = 'idle'; controller.abort(); }, idleMs);
-    };
-    const cap = setTimeout(() => { expired = 'max'; controller.abort(); }, maxMs);
-    const timeoutError = () => new Error(expired === 'idle'
-      ? `${label} se detuvo: ${Math.ceil(idleMs / 1000)} s sin recibir datos.`
-      : `${label} superó ${Math.ceil(maxMs / 60_000)} min.`);
-    touch();
-    try {
-      const res = await this.send(serverUrl, token, method, path, body, controller.signal, extraHeaders);
-      // A deadline that fired while the headers arrived already aborted the signal (late listeners never run).
-      if (expired || controller.signal.aborted) throw timeoutError();
-      touch();
-      if (!res.body) return res;
-      const reader = res.body.getReader();
-      // Some fetch implementations do not error the body on abort: cancelling ends the read, and `expired` reports it.
-      controller.signal.addEventListener('abort', () => { reader.cancel().catch(() => undefined); }, { once: true });
-      const chunks: Uint8Array[] = [];
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (expired) throw timeoutError();
-        if (done) break;
-        chunks.push(value);
-        touch();
-      }
-      return new Response(new Blob(chunks as BlobPart[]), { status: res.status, statusText: res.statusText, headers: res.headers });
-    } catch (error) {
-      if (expired) throw timeoutError();
-      throw error;
-    } finally {
-      clearTimeout(idle);
-      clearTimeout(cap);
-    }
+  private static sendWithIdleTimeout(serverUrl: string, token: string, method: string, path: string, body: unknown, label: string, extraHeaders: Record<string, string> = {}, read: IdleReadOptions = {}): Promise<Response> {
+    return fetchWithIdleTimeout((signal) => this.send(serverUrl, token, method, path, body, signal, extraHeaders), label, read);
   }
 
   /**
    * Pull: Descargar proyectos cambiados en el servidor desde `lastSyncTimestamp` (el `serverTimestamp` de la
    * descarga anterior de la misma sesión). Sin cursor la descarga es completa. `deletedIds` siempre llega completo.
    */
-  static async pullProjects(serverUrl: string, token: string, lastSyncTimestamp?: string | null): Promise<SyncPullResult> {
+  static async pullProjects(serverUrl: string, token: string, lastSyncTimestamp?: string | null, options: IdleReadOptions & { onProgress?: (done: number, total: number) => void } = {}): Promise<SyncPullResult> {
     try {
       const body = { lastSyncTimestamp: lastSyncTimestamp || '1970-01-01T00:00:00.000Z' };
-      const res = await this.sendWithIdleTimeout(serverUrl, token, 'POST', withAssetRefs('/api/sync/pull'), body, 'La descarga de proyectos');
+      // Primera configuración: avance por bytes mientras llega el cuerpo (la parte lenta) y cancelable.
+      const res = await this.sendWithIdleTimeout(serverUrl, token, 'POST', withAssetRefs('/api/sync/pull'), body, 'La descarga de proyectos', {}, { signal: options.signal, onBytes: options.onBytes });
       const { data, error } = await this.readSuccess(res, 'Error al descargar proyectos');
       if (error) return { success: false, error };
       if (!Array.isArray(data.projects)) throw new Error('Respuesta de proyectos inválida.');
-      const projects: ProjectSimulation[] = await this.expandDocumentAssets(serverUrl, token, data.projects);
+      let projects: ProjectSimulation[];
+      if (options.onProgress) {
+        // Avance por propuesta (primera configuración): las imágenes de cada una se resuelven antes de contarla.
+        projects = [];
+        options.onProgress(0, data.projects.length);
+        for (const project of data.projects as ProjectSimulation[]) {
+          if (options.signal?.aborted) throw new Error(REQUEST_CANCELLED_TEXT);
+          projects.push(await this.expandDocumentAssets(serverUrl, token, project, options.signal));
+          options.onProgress(projects.length, data.projects.length);
+        }
+      } else projects = await this.expandDocumentAssets(serverUrl, token, data.projects, options.signal);
       return {
         success: true,
         projects: projects.map(withGroupsOnly),
@@ -724,9 +765,12 @@ export class SyncService {
   /**
    * Pull: Descargar catálogo global de equipos desde el servidor
    */
-  static async pullEquipment(serverUrl: string, token: string): Promise<{ success: boolean; items?: SolarEquipmentItem[]; deletedIds?: string[]; error?: string }> {
+  static async pullEquipment(serverUrl: string, token: string, options: TransportOptions = {}): Promise<{ success: boolean; items?: SolarEquipmentItem[]; deletedIds?: string[]; error?: string }> {
     try {
-      const { data, error } = await this.readSuccess(await this.send(serverUrl, token, 'GET', '/api/equipment'), 'Error al descargar catálogo de equipos');
+      const res = options.transport === 'idle'
+        ? await this.sendWithIdleTimeout(serverUrl, token, 'GET', '/api/equipment', undefined, 'La descarga del catálogo', {}, options)
+        : await this.send(serverUrl, token, 'GET', '/api/equipment');
+      const { data, error } = await this.readSuccess(res, 'Error al descargar catálogo de equipos');
       return error ? { success: false, error } : { success: true, items: data.items || [], deletedIds: data.deletedIds || [] };
     } catch (err: any) {
       return { success: false, error: networkErrorMessage(err, 'Error de conexión al obtener equipos') };
@@ -838,15 +882,17 @@ export class SyncService {
   /**
    * Pull: Descargar matriz tarifaria eléctrica (SIE / CEPM) desde el servidor
    */
-  static async fetchTariffMatrix(serverUrl: string, token: string): Promise<{ success: boolean; matrix?: import('../types/tariffs').GlobalTariffMatrix | null; error?: string }> {
+  static async fetchTariffMatrix(serverUrl: string, token: string, options: TransportOptions = {}): Promise<{ success: boolean; matrix?: import('../types/tariffs').GlobalTariffMatrix | null; error?: string }> {
     const base = this.cleanUrl(serverUrl);
     try {
-      const res = await fetchWithSessionRetry(`${base}/api/tariffs`, {
+      const call = (signal?: AbortSignal) => fetchWithSessionRetry(`${base}/api/tariffs`, {
         method: 'GET',
         headers: {
           Authorization: `Bearer ${token}`,
         },
+        ...(signal ? { signal } : {}),
       });
+      const res = options.transport === 'idle' ? await fetchWithIdleTimeout(call, 'La descarga de tarifas', options) : await call();
 
       const parsed = await this.safeJsonParse(res, 'Error al descargar tarifas del servidor');
       if (!parsed.ok) {

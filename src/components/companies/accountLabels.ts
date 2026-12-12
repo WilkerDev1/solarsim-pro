@@ -9,5 +9,5 @@ export const initials = (name: string): string => name.trim().split(/\s+/).slice
 
 /** Por qué una página de «Empresa» está en solo lectura, en dos palabras; la explicación va en su ⓘ. */
 export const BLOCKED_LABEL: Record<CloudAccessReason, string> = {
-  offline: 'Sin conexión', reauth_required: 'Sesión expirada', signed_out: 'Sin sesión', client_outdated: 'Actualiza SolarSim', read_only: 'Solo lectura',
+  offline: 'Sin conexión', reauth_required: 'Sesión expirada', signed_out: 'Sin sesión', client_outdated: 'Actualiza SolarSim', password_change_required: 'Contraseña temporal', read_only: 'Solo lectura',
 };

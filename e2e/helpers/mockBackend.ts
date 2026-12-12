@@ -16,8 +16,7 @@
  */
 import type { Page, Request, Route } from '@playwright/test';
 import {
-  ACCOUNTS, API_ORIGIN, FEATURE_SETTINGS, ORG_ID, ORG_NAME, VIEWER_ORIGIN, syntheticAnnex, syntheticProposals, userJson,
-  type SyntheticAccount,
+  ACCOUNTS, API_ORIGIN, FEATURE_SETTINGS, ORG_ID, ORG_NAME, VIEWER_ORIGIN, syntheticAnnex, syntheticProposals,
 } from './fixtures';
 import type { ProjectSimulation } from '../../src/types';
 import { createSyntheticTeam, type SeedAccount, type SyntheticTeam } from '../../src/tests/support/syntheticTeamServer';
@@ -89,6 +88,8 @@ export interface RecordedRequest { method: string; url: string; path: string; bo
 export interface MockBackend {
   /** Peticiones de la app a la API sintética. */
   api: RecordedRequest[];
+  /** Con `true`, el envío de propuestas responde 503 (los cambios se quedan pendientes). */
+  pushDown: boolean;
   /** Peticiones al Worker sintético del visor. */
   worker: RecordedRequest[];
   gemini: GeminiCall[];
@@ -108,7 +109,7 @@ export interface MockBackend {
   organizationAiKeys: Record<AiProvider, { key: string | null; version: number }>;
   /** Perfil de la empresa en el servidor sintético; cambiarlo desde la prueba simula que otro ADMIN guardó. */
   organizationProfile: { version: number; profile: Record<string, string> };
-  /** Cuentas del equipo con el contrato real (`shared/accounts.ts`); `touch` simula que otro ADMIN las cambió. */
+  /** Cuentas y sesiones con las reglas del servidor; sus métodos simulan lo que hace otro ADMIN o el paso del tiempo. */
   team: SyntheticTeam;
   /** Mensaje de diagnóstico si hubo red inesperada. */
   networkReport(): string;
@@ -132,8 +133,9 @@ export interface MockBackendOptions {
   team?: SeedAccount[];
 }
 
+/** Como la API: solo `X-Renewed-Token` se puede leer desde otro origen (`Retry-After` no). */
 const json = (route: Route, status: number, body: unknown, headers: Record<string, string> = {}) =>
-  route.fulfill({ status, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*', ...headers }, body: JSON.stringify(body) });
+  route.fulfill({ status, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Expose-Headers': 'X-Renewed-Token', ...headers }, body: JSON.stringify(body) });
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -141,6 +143,8 @@ const corsHeaders = {
   'Access-Control-Allow-Headers': '*',
   'Access-Control-Expose-Headers': '*',
 };
+
+const tokenOf = (request: Request) => (request.headers()['authorization'] ?? '').replace(/^Bearer\s+/i, '');
 
 function parseBody(request: Request): any {
   const raw = request.postData();
@@ -159,20 +163,14 @@ export async function installMockBackend(page: Page, options: MockBackendOptions
   const annex = await syntheticAnnex();
   let geminiScript = options.gemini;
   const storedKey = (provider: AiProvider) => ({ key: options.organizationAiKeys?.[provider] ?? null, version: options.organizationAiKeys?.[provider] ? 1 : 0 });
-  const base: SeedAccount[] = Object.values(ACCOUNTS).map(({ token: _, ...account }) => account as SeedAccount);
-  const team = createSyntheticTeam(ORG_ID, [...base.map((account) => ({ ...account, ...options.team?.find((seed) => seed.id === account.id) })), ...(options.team ?? []).filter((seed) => !base.some((account) => account.id === seed.id))]);
-  // Cambiar la contraseña invalida el token anterior y solo vale el devuelto.
-  const tokens = new Map<string, string>(Object.values(ACCOUNTS).map((account) => [account.token, account.id]));
-  const sessionOf = (id: string, token: string): SyntheticAccount | undefined => {
-    const stored = team.accounts.get(id);
-    return stored?.isActive ? { role: stored.role, id, name: stored.name, email: stored.email, password: stored.password, token } : undefined;
-  };
-  const accountFor = (request: Request) => {
-    const token = (request.headers()['authorization'] ?? '').replace(/^Bearer\s+/i, '');
-    return tokens.has(token) ? sessionOf(tokens.get(token)!, token) : undefined;
-  };
+  const base: SeedAccount[] = Object.values(ACCOUNTS);
+  const team = createSyntheticTeam(ORG_ID, [...base.map((account) => ({ ...account, ...options.team?.find((seed) => seed.id === account.id) })), ...(options.team ?? []).filter((seed) => !base.some((account) => account.id === seed.id))], {
+    organizationName: ORG_NAME,
+    bootstrap: () => ({ companyProfile: state.organizationProfile, featurePolicy: { version: 1, settings: FEATURE_SETTINGS } }),
+  });
   const state: MockBackend = {
     team,
+    pushDown: false,
     api: [], worker: [], gemini: [], anthropic: [], unexpected: [], production: [],
     projects: new Map([...(await syntheticProposals()), ...(options.extraProjects ?? [])].map((project) => [project.id, project])),
     equipment: new Map((options.equipment ?? []).map((item) => [item.id, item])),
@@ -198,29 +196,14 @@ export async function installMockBackend(page: Page, options: MockBackendOptions
     state.api.push({ method, url: request.url(), path, body });
 
     if (path === '/api/health') return json(route, 200, { status: 'ok', service: 'solarsim-api-e2e', version: 'e2e', database: 'sintética' });
-    if (path === '/api/auth/login' && method === 'POST') {
-      const stored = [...team.accounts.values()].find((item) => item.email === body?.email && item.password === body?.password);
-      const token = [...tokens].find(([, id]) => id === stored?.id)?.[0] ?? randomId('e2e-token-');
-      const account = stored && sessionOf(stored.id, token);
-      if (!account) return json(route, 401, { success: false, error: 'Credenciales inválidas' });
-      tokens.set(token, account.id);
-      stored.lastLoginAt = nowIso();
-      return json(route, 200, { success: true, token: account.token, user: userJson(account) });
-    }
-    if (path === '/api/auth/register') return json(route, 403, { success: false, error: 'Registro deshabilitado en el entorno sintético.' });
+    // Cuentas y rechazos de sesión, con las reglas del servidor; `null` es una sesión válida en una ruta de datos.
+    const reply = team.handle({ method, path, query: url.searchParams, body, token: tokenOf(request) });
+    if (reply) return json(route, reply.status, reply.body, reply.headers);
 
-    const account = accountFor(request);
-    if (!account) return json(route, 401, { error: 'No autorizado' });
+    const account = team.sessionOf(tokenOf(request))!;
     const writer = account.role !== 'LECTOR';
     const denied = () => json(route, 403, { error: 'Permisos insuficientes' });
 
-    if (path === '/api/auth/me') return json(route, 200, { success: true, user: userJson(account) });
-    if (path === '/api/auth/refresh') return json(route, 200, { success: true, token: account.token, user: userJson(account) });
-    const accounts = team.handle({ method, path, query: url.searchParams, body, actorId: account.id });
-    if (accounts) {
-      if (path === '/api/auth/password' && accounts.status === 200) { tokens.delete(account.token); tokens.set(String(accounts.body.token), account.id); }
-      return json(route, accounts.status, accounts.body, accounts.headers);
-    }
     if (path === '/api/organization/features' && method === 'GET') return json(route, 200, { organizationId: ORG_ID, version: 1, settings: FEATURE_SETTINGS });
     // Claves de IA de la organización (ADR 0014), una por proveedor: estado para todos, clave solo para ADMIN, y los proxies.
     if (path.startsWith(ORGANIZATION_AI_KEYS_PATH)) {
@@ -311,6 +294,7 @@ export async function installMockBackend(page: Page, options: MockBackendOptions
     }
     if (path === '/api/sync/push' && method === 'POST') {
       if (!writer) return denied();
+      if (state.pushDown) return json(route, 503, { success: false, error: 'El servidor no respondió.' });
       const results = (body?.projects ?? []).map((incoming: ProjectSimulation) => {
         const current = state.projects.get(incoming.id);
         const version = (current?.version ?? 0) + 1;
@@ -396,7 +380,8 @@ export async function installMockBackend(page: Page, options: MockBackendOptions
     if (method === 'OPTIONS') return route.fulfill({ status: 204, headers: corsHeaders });
     const body = parseBody(request);
     state.worker.push({ method, url: request.url(), path: url.pathname, body });
-    const account = accountFor(request);
+    const session = team.sessionOf(tokenOf(request));
+    const account = session?.mustChangePassword ? null : session;
     if (url.pathname === '/api/health') return json(route, 200, { status: 'ok', service: 'share-viewer-e2e' });
     if (url.pathname === '/api/share' && method === 'POST') {
       if (!account) return json(route, 401, { success: false, error: 'No autorizado' });

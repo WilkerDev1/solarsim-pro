@@ -1,16 +1,18 @@
-import { fetchWithSessionRetry } from './syncService';
+import { fetchWithIdleTimeout, fetchWithSessionRetry, type TransportOptions } from './syncService';
 import { isCompatibleFeatureSettings, managedFeatureKeys, normalizeFeatureSettings, type ApplicationFeatureSettings, type OrganizationFeaturePolicy } from '../../shared/applicationFeatures';
 
-export async function requestFeaturePolicy(serverUrl: string, authToken: string, organizationId: string, change?: { settings: Partial<ApplicationFeatureSettings>; baseVersion: number }): Promise<OrganizationFeaturePolicy> {
+export async function requestFeaturePolicy(serverUrl: string, authToken: string, organizationId: string, change?: { settings: Partial<ApplicationFeatureSettings>; baseVersion: number }, options: TransportOptions = {}): Promise<OrganizationFeaturePolicy> {
+  const call = (signal: AbortSignal) => fetchWithSessionRetry(`${serverUrl.trim().replace(/\/+$/, '')}/api/organization/features`, {
+    method: change ? 'PATCH' : 'GET',
+    headers: { Authorization: `Bearer ${authToken}`, ...(change ? { 'Content-Type': 'application/json' } : {}) },
+    body: change ? JSON.stringify(change) : undefined,
+    signal,
+  });
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 8000);
   try {
-    const response = await fetchWithSessionRetry(`${serverUrl.trim().replace(/\/+$/, '')}/api/organization/features`, {
-      method: change ? 'PATCH' : 'GET',
-      headers: { Authorization: `Bearer ${authToken}`, ...(change ? { 'Content-Type': 'application/json' } : {}) },
-      body: change ? JSON.stringify(change) : undefined,
-      signal: controller.signal,
-    });
+    // Primera configuración: por inactividad, como el resto de pasos críticos; si no, 8 s.
+    const response = options.transport === 'idle' && !change ? await fetchWithIdleTimeout(call, 'La consulta de funciones', options) : await call(controller.signal);
     if (!response.ok) {
       if (response.status === 404) throw new Error('Este servidor todavía no admite la configuración de funciones. Actualiza el backend para gestionarla.');
       if (response.status === 409) throw new Error('Otro administrador modificó esta configuración. Actualiza antes de guardar.');

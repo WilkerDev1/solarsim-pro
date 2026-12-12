@@ -56,5 +56,7 @@ export function connectMcpBridge(api: ElectronMcpApi, options: McpBridgeOptions 
     disposed = true;
     stopInvoke();
     stopStore();
+    // Sin App (cerrar sesión → puerta de acceso) nadie ejecuta herramientas: main responde `renderer_not_ready` al instante.
+    api.notReady();
   };
 }

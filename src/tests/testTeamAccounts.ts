@@ -22,8 +22,7 @@ const team = createSyntheticTeam(ORG, [
   { id: 'u-luis', name: 'Luis Ángel Batista', email: 'luis@example.invalid', role: 'EDITOR', password: 'clave-luis-1' },
   { id: 'u-junior', name: 'Junior Castillo', email: 'junior@example.invalid', role: 'LECTOR', isActive: false },
 ]);
-let token = 'token-inicial';
-let actorId = 'u-rafael';
+let token = team.issue('u-rafael');
 /** Respuesta fija para el siguiente caso raro; `drop`: el servidor aplica el cambio y la respuesta se pierde. */
 let intercept: ((path: string, method: string) => Response | 'drop' | 'offline' | null) | null = null;
 const sent: { method: string; path: string; body: any }[] = [];
@@ -36,18 +35,16 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   const forced = intercept?.(url.pathname, method);
   if (forced === 'offline') throw new TypeError('Failed to fetch');
   if (forced instanceof Response) return forced;
-  if (new Headers(init?.headers).get('Authorization') !== `Bearer ${token}`) return Response.json({ error: 'No autorizado' }, { status: 401 });
-  const result = team.handle({ method, path: url.pathname, query: url.searchParams, body, actorId });
+  const result = team.handle({ method, path: url.pathname, query: url.searchParams, body, token: new Headers(init?.headers).get('Authorization')?.slice(7) });
   if (forced === 'drop') throw new TypeError('Failed to fetch');
   if (!result) return Response.json({ success: true });
-  if (url.pathname === '/api/auth/password' && result.status === 200) token = String(result.body.token);
   return Response.json(result.body, { status: result.status, headers: result.headers });
 }) as typeof fetch;
 const ctx = () => ({ serverUrl: SERVER, token });
-const signIn = (id: string, value = token) => {
-  actorId = id; token = value;
+const signIn = (id: string) => {
+  token = team.issue(id);
   const { name, email, role } = team.accounts.get(id)!;
-  store.getState().setSyncSettings({ serverUrl: SERVER, authToken: value, autoSyncEnabled: false, currentUser: { id, name, email, role, organizationId: ORG, organizationName: 'Electsun S.R.L.' } });
+  store.getState().setSyncSettings({ serverUrl: SERVER, authToken: token, autoSyncEnabled: false, currentUser: { id, name, email, role, organizationId: ORG, organizationName: 'Electsun S.R.L.' } });
 };
 const account = (id: string): TeamAccount => team.view(id);
 
@@ -182,6 +179,11 @@ async function run() {
   assert.equal(mergeAccounts([account('u-luis')], [{ ...account('u-luis'), version: 1, name: 'Vieja' }])[0].name, 'Luis Batista');
 
   // ── 8. Mi perfil: teléfono y cargo con CAS ───────────────────────────────────────────────────────────────────────────
+  // Con la temporal pendiente la API solo deja cambiarla: ni siquiera se lee la ficha.
+  signIn('u-luis');
+  const pending = await TeamAccountsService.profile(SERVER, token);
+  assert.ok(!pending.ok && pending.code === CODES.passwordChangeRequired);
+  team.touch('u-luis', { password: 'clave-luis-1', mustChangePassword: false });
   signIn('u-luis');
   const profile = await TeamAccountsService.profile(SERVER, token);
   assert.ok(profile.ok && profile.profile.jobTitle === 'Técnico');
@@ -198,7 +200,6 @@ async function run() {
   assert.equal(passwordProblem({ current: 'clave-luis-1', next: 'clave-luis-1', repeat: 'clave-luis-1' })?.field, 'next');
   assert.equal(passwordProblem({ current: 'a', next: 'clave-nueva-1', repeat: 'clave-nueva-2' })?.field, 'repeat');
   assert.equal(passwordProblem({ current: 'a', next: 'clave-nueva-1', repeat: 'clave-nueva-1' }), null);
-  team.touch('u-luis', { password: 'clave-luis-1', mustChangePassword: false });
   const wrong = await changeOwnPassword('equivocada', 'clave-nueva-1');
   assert.ok(!wrong.success && wrong.field === 'current' && wrong.message === 'La contraseña actual no es correcta.');
   team.passwordLimited = true;
@@ -209,17 +210,18 @@ async function run() {
   const oldToken = token;
   const changed = await changeOwnPassword('clave-luis-1', 'clave-nueva-1');
   assert.ok(changed.success);
-  assert.notEqual(token, oldToken);
-  assert.equal(store.getState().syncSettings.authToken, token, 'el token devuelto sustituye al anterior');
+  token = store.getState().syncSettings.authToken!;
+  assert.notEqual(token, oldToken, 'el token devuelto sustituye al anterior');
+  assert.deepEqual([team.sessionOf(oldToken), team.sessionOf(token)?.id], [null, 'u-luis'], 'que ya no vale');
   assert.equal(store.getState().sessionGeneration, before.sessionGeneration, 'es la misma sesión');
   assert.equal(store.getState().workspaceScope, before.workspaceScope);
   assert.ok(!JSON.stringify(serializeSimulationStore(store.getState())).includes('clave-nueva-1'));
   assert.ok((await TeamAccountsService.profile(SERVER, store.getState().syncSettings.authToken!)).ok);
 
   // ── 10. Sesión expirada durante una acción ───────────────────────────────────────────────────────────────────────────
-  signIn('u-rafael', 'token-admin');
-  token = 'rotado';
-  const expired = await updateAccount({ serverUrl: SERVER, token: 'token-admin' }, account('u-luis'), { role: 'LECTOR' });
+  signIn('u-rafael');
+  team.expire('u-rafael');
+  const expired = await updateAccount(ctx(), account('u-luis'), { role: 'LECTOR' });
   assert.ok(expired.status === 'error' && expired.message === restrictionText('reauth_required', 'cambiar las cuentas').message && expired.session);
   assert.equal(account('u-luis').role, 'EDITOR');
   console.log('testTeamAccounts: OK');

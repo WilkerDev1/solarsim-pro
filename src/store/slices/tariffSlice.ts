@@ -3,7 +3,7 @@ import { GlobalTariffMatrix, UtilityDistributor, UtilityTariffDetails } from '..
 import { DEFAULT_RD_TARIFF_MATRIX } from '../../data/rdTariffs';
 import { SimulationSlice } from '../types';
 import { normalizeStoredTariffMatrix } from '../../utils/tariffExtraction';
-import { SyncService } from '../../services/syncService';
+import { SyncService, type TransportOptions } from '../../services/syncService';
 import { classifyTariffMatrix } from '../../data/factoryTariffMatrixVersions';
 
 /** La matriz que guarda la organización en el servidor es una de fábrica anterior sin tocar (no se persiste). */
@@ -30,7 +30,7 @@ export interface TariffSlice {
   setTariffMatrix: (matrix: GlobalTariffMatrix) => void;
   resetToDefaultTariffs: () => void;
   syncTariffsWithServer: () => Promise<{ success: boolean; message: string }>;
-  fetchTariffsFromServer: () => Promise<{ success: boolean; message: string }>;
+  fetchTariffsFromServer: (options?: TransportOptions) => Promise<{ success: boolean; message: string }>;
 }
 
 export const createTariffSlice: SimulationSlice<TariffSlice> = (set, get) => ({
@@ -141,7 +141,7 @@ export const createTariffSlice: SimulationSlice<TariffSlice> = (set, get) => ({
     }
   },
 
-  fetchTariffsFromServer: async () => {
+  fetchTariffsFromServer: async (options = {}) => {
     const { syncSettings, tariffMatrix: initialMatrix } = get();
     if (!syncSettings.authToken) {
       return { success: false, message: 'Inicia sesión para descargar pliegos tarifarios de la nube' };
@@ -152,7 +152,7 @@ export const createTariffSlice: SimulationSlice<TariffSlice> = (set, get) => ({
     set({ tariffSyncStatus: 'syncing', tariffSyncError: null });
 
     try {
-      const res = await SyncService.fetchTariffMatrix(syncSettings.serverUrl, syncSettings.authToken);
+      const res = await SyncService.fetchTariffMatrix(syncSettings.serverUrl, syncSettings.authToken, options);
 
       if (!isCurrent()) return { success: false, message: 'La sesión cambió durante la consulta.' };
       if (!res.success) {

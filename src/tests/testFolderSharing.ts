@@ -75,8 +75,12 @@ async function run() {
     const serialized = serializeSimulationStore(store.getState());
     assert.ok(serialized.folderChanges[publicFolder.id]);
     assert.equal(serialized.folderChanges[privateFolder.id].ownerId, "owner");
+    store.setState((s) => ({ folders: [...s.folders, folder("ya-sincronizada")] }));
     store.getState().setSyncSettings(session("member"));
-    assert.ok(store.getState().folders.some((f) => f.id === publicFolder.id));
+    assert.ok(store.getState().folders.some((f) => f.id === "ya-sincronizada"));
+    // Lo que la otra cuenta dejó sin sincronizar es suyo aunque la carpeta sea pública (accountHandover.ts).
+    assert.ok(!store.getState().folders.some((f) => f.id === publicFolder.id));
+    assert.deepEqual(store.getState().folderChanges, {});
     assert.ok(!store.getState().folders.some((f) => f.id === privateFolder.id));
     store.getState().setSyncSettings(session("owner"));
     assert.ok(store.getState().folders.some((f) => f.id === privateFolder.id));

@@ -36,6 +36,8 @@ Precisiones sobre el nombre impreso:
 
 La segunda página (`AccountsPage`) usa la API del [gestor de cuentas](DATABASE_AND_API_SPECIFICATION.md#gestor-de-cuentas) con el contrato de `shared/accounts.ts`. Ajustes ya no gestiona cuentas: un enlace antiguo a esa sección abre «Cuenta y perfiles». Los permisos efectivos se consultan en BD y siempre queda un ADMIN activo.
 
+El registro público está cerrado (403 `registration_disabled`): las cuentas las crea un ADMIN aquí.
+
 **Cuentas del equipo** (ADMIN). Arriba, su propia cuenta; debajo, la lista con nombre, correo, rol, estado y último acceso, con búsqueda y filtros por rol y estado. En el móvil cada fila es una tarjeta. Las acciones van en el menú de cada fila: editar datos, restablecer contraseña, cambiar rol, suspender o reactivar y quitar acceso. La fila propia no tiene menú; su ⓘ dice por qué.
 
 **Mi cuenta** (todos). Nombre, correo y rol son de solo lectura: los cambia un administrador. Teléfono y cargo se editan (`PATCH /api/me/profile`), y la contraseña se cambia con la actual (`POST /api/auth/password`). «Cerrar sesión» confirma antes.

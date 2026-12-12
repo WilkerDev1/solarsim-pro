@@ -31,7 +31,7 @@ Reglas que no cambian con la web:
 | `/assets/*` existente | El archivo con `public, max-age=31536000, immutable`, comprimido con zstd o gzip. |
 | `/assets/*` inexistente | 404 en texto, nunca el SPA. |
 | `/runtime-config.json` | `{"schema":1,"environment":"staging"\|"production","apiOrigin":…}` con `no-store`. `apiOrigin` es `"same-origin"` en modo `proxy` y `SOLARSIM_API_ORIGIN` (un origen `https://…` o `"none"`) en modo `none`. Es lo que lee la plataforma web del cliente. |
-| `/api/auth/register` (y con barra final) | 403 JSON `registration_disabled` en modo `proxy`, el mismo cuerpo que da la API (`REGISTRATION_DISABLED_BODY`, `shared/accounts.ts`): el registro público está cerrado y las cuentas las crea un ADMIN. |
+| `/api/auth/register` (y con barra final) | 403 JSON `registration_disabled` en modo `proxy`, el mismo cuerpo que da la API (`REGISTRATION_DISABLED_BODY`, `shared/accounts.ts`): el registro público está cerrado y las cuentas las crea un ADMIN (el cliente ya no ofrece registro). |
 | `/api/*` | Modo `proxy`: a `SOLARSIM_API_UPSTREAM` con cuerpo máximo de 21 MB (la API acepta 20 MiB) y 34 MB en `/api/ai/gemini/*` y `/api/ai/anthropic/*` (la API acepta 32 MiB). Modo `none`: 404 JSON `api_not_here`. |
 | Cualquier otra ruta | Archivo estático si existe; si no, `index.html` (SPA). Siempre `no-cache`. |
 
