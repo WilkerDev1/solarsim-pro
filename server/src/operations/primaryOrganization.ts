@@ -1,5 +1,6 @@
 import type { Pool, PoolClient } from "pg";
 import { normalizeRole } from "../membership.js";
+import { revokeUserGrants } from "../modules/agentAccess/tokens.js";
 import { KEEP_OWN_PASSWORD_DATE } from "../passwords.js";
 
 type Db = Pool | PoolClient;
@@ -263,17 +264,29 @@ export async function markPrimaryOrganization(
   }
 }
 
+/**
+ * Where an ADMIN had suspended the account: `own` (`users.is_active`) or `primary` (an inactive secondary membership
+ * into the primary organization, what API 2.17.1 left when it suspended a secondary member).
+ */
+export type AccountSuspension = "own" | "primary";
+
 export interface AdoptAccountResult {
   dryRun: boolean;
-  /** False when the account already belonged to the primary organization: nothing was written. */
+  /** False when the account already belonged to the primary organization or the request was refused. */
   changed: boolean;
+  /** Why the request was refused (the CLI exits 1). Nothing was written; a dry run announces the same refusal. */
+  error?: string;
   account: {
     userId: string;
     email: string;
     fromOrganizationId: string;
     toOrganizationId: string;
     previousRole: string;
+    /** The role after the operation (the current one when nothing changes). */
     role: string;
+    /** `users.is_active` after the operation (the current one when nothing changes). */
+    isActive: boolean;
+    suspendedIn: AccountSuspension[];
     reactivated: boolean;
     requirePasswordChange: boolean;
   };
@@ -281,11 +294,12 @@ export interface AdoptAccountResult {
 
 /**
  * Moves an existing account (email unique in the whole database) from a retired organization into the primary one,
- * in ONE transaction: its own organization becomes the primary with `role` (LECTOR unless given: least privilege), it
- * is active again, `auth_version` and `version` go up (every old token dies) and, only with `requirePasswordChange`,
- * `must_change_password` is set. Its previous organization stays as an INACTIVE membership row (trace, and no access
- * for an API that still reads memberships). Nothing of the retired organization (projects, clients, grants) moves or
- * is deleted. Idempotent: an account already in the primary organization is reported with `changed: false`.
+ * in ONE transaction: its own organization becomes the primary with `role` (LECTOR unless given: least privilege),
+ * `auth_version` and `version` go up (every old token dies), its agent grants are revoked and, only with
+ * `requirePasswordChange`, `must_change_password` is set. A suspended account is refused unless `reactivate`. Its
+ * previous organization stays as an INACTIVE membership row (trace, and no access for an API that still reads
+ * memberships). Nothing of the retired organization (projects, clients, equipment) moves or is deleted. Idempotent: an account already in the primary organization is reported with `changed: false`, and with
+ * `error` when the options ask for something it does not have (this never edits a team account).
  */
 export async function adoptAccountIntoPrimary(
   pool: Pool,
@@ -293,6 +307,8 @@ export async function adoptAccountIntoPrimary(
     email: string;
     role?: AccountRoleName;
     requirePasswordChange?: boolean;
+    /** Gives the access back to an account an ADMIN had suspended. */
+    reactivate?: boolean;
     dryRun?: boolean;
     /** `--org`: when given it must be the marked primary organization. */
     organizationId?: string;
@@ -315,7 +331,7 @@ export async function adoptAccountIntoPrimary(
       );
     const user = (
       await client.query(
-        "SELECT id,email,organization_id,role,is_active FROM users WHERE lower(email)=$1 FOR UPDATE",
+        "SELECT id,email,organization_id,role,is_active,must_change_password FROM users WHERE lower(email)=$1 FOR UPDATE",
         [email],
       )
     ).rows[0];
@@ -324,10 +340,47 @@ export async function adoptAccountIntoPrimary(
     const previousRole = normalizeRole(user.role);
     const role = options.role ?? "LECTOR";
     const requirePasswordChange = options.requirePasswordChange === true;
-    const changed = user.organization_id !== primary.id;
+    const belongsToPrimary = user.organization_id === primary.id;
+    const suspendedIn: AccountSuspension[] = [];
+    if (user.is_active !== true) suspendedIn.push("own");
+    if (
+      !belongsToPrimary &&
+      (
+        await client.query(
+          "SELECT 1 FROM organization_memberships WHERE organization_id=$1 AND user_id=$2 AND NOT is_active FOR UPDATE",
+          [primary.id, user.id],
+        )
+      ).rows.length
+    )
+      suspendedIn.push("primary");
+    let error: string | undefined;
+    if (belongsToPrimary) {
+      const ignored = [
+        ...(options.role && options.role !== previousRole
+          ? [`--role ${options.role} (su rol es ${previousRole})`]
+          : []),
+        ...(requirePasswordChange && user.must_change_password !== true
+          ? ["--require-password-change"]
+          : []),
+        ...(options.reactivate && suspendedIn.length ? ["--reactivate"] : []),
+      ];
+      if (ignored.length)
+        error = `La cuenta ya es de la organización principal y esta orden no la modifica; no se aplicó: ${ignored.join(", ")}. Un ADMIN lo cambia desde la aplicación.`;
+    } else if (suspendedIn.length && !options.reactivate)
+      error = `La cuenta está suspendida en ${suspendedIn
+        .map((where) =>
+          where === "own"
+            ? "su propia organización"
+            : "la organización principal",
+        )
+        .join(
+          " y en ",
+        )}. Confírmalo con el responsable y repite con --reactivate para devolverle el acceso.`;
+    const changed = !belongsToPrimary && error === undefined;
     const result: AdoptAccountResult = {
       dryRun: options.dryRun === true,
       changed,
+      ...(error ? { error } : {}),
       account: {
         userId: user.id,
         email: user.email,
@@ -335,7 +388,9 @@ export async function adoptAccountIntoPrimary(
         toOrganizationId: primary.id,
         previousRole,
         role: changed ? role : previousRole,
-        reactivated: changed && user.is_active !== true,
+        isActive: changed || user.is_active === true,
+        suspendedIn,
+        reactivated: changed && suspendedIn.length > 0,
         requirePasswordChange: changed && requirePasswordChange,
       },
     };
@@ -360,6 +415,7 @@ export async function adoptAccountIntoPrimary(
        WHERE id=$1`,
       [user.id, primary.id, role, requirePasswordChange],
     );
+    await revokeUserGrants(client, user.id);
     await client.query("COMMIT");
     return result;
   } catch (error) {
@@ -380,21 +436,23 @@ export interface PrimaryCliArgs {
   adoptEmail?: string;
   role?: AccountRoleName;
   requirePasswordChange?: boolean;
+  reactivate?: boolean;
 }
 
 const PRIMARY_CLI_USAGE =
-  "Uso: primaryOrganization --org <id> [--dry-run] [--adopt] | primaryOrganization --adopt-email <correo> [--role ADMIN|EDITOR|LECTOR] [--require-password-change] [--dry-run]";
+  "Uso: primaryOrganization --org <id> [--dry-run] [--adopt] | primaryOrganization --adopt-email <correo> [--role ADMIN|EDITOR|LECTOR] [--require-password-change] [--reactivate] [--dry-run]";
 
 /**
  * `--org <id> [--dry-run] [--adopt]` marks the primary organization; `--adopt-email <correo> [--role R]
- * [--require-password-change] [--dry-run] [--org <id>]` moves one account into it. Anything else is an error.
+ * [--require-password-change] [--reactivate] [--dry-run] [--org <id>]` moves one account into it. Anything else is an error.
  */
 export function parsePrimaryCliArgs(argv: string[]): PrimaryCliArgs {
   let organizationId: string | undefined, adoptEmail: string | undefined;
   let role: string | undefined;
   let dryRun = false,
     adopt = false,
-    requirePasswordChange = false;
+    requirePasswordChange = false,
+    reactivate = false;
   const value = (i: number) => {
     const next = argv[i];
     if (!next || next.startsWith("--"))
@@ -406,6 +464,7 @@ export function parsePrimaryCliArgs(argv: string[]): PrimaryCliArgs {
     if (arg === "--dry-run") dryRun = true;
     else if (arg === "--adopt") adopt = true;
     else if (arg === "--require-password-change") requirePasswordChange = true;
+    else if (arg === "--reactivate") reactivate = true;
     else if (arg === "--org") organizationId = value(++i);
     else if (arg.startsWith("--org=")) organizationId = arg.slice(6);
     else if (arg === "--adopt-email") adoptEmail = value(++i);
@@ -433,13 +492,14 @@ export function parsePrimaryCliArgs(argv: string[]): PrimaryCliArgs {
       adoptEmail: adoptEmail.trim().toLowerCase(),
       role: normalized as AccountRoleName | undefined,
       requirePasswordChange,
+      reactivate,
       dryRun,
       adopt: false,
     };
   }
-  if (role !== undefined || requirePasswordChange)
+  if (role !== undefined || requirePasswordChange || reactivate)
     throw new OperationError(
-      `--role y --require-password-change solo van con --adopt-email. ${PRIMARY_CLI_USAGE}`,
+      `--role, --require-password-change y --reactivate solo van con --adopt-email. ${PRIMARY_CLI_USAGE}`,
     );
   if (!organizationId) throw new OperationError(PRIMARY_CLI_USAGE);
   return { organizationId, dryRun, adopt };
@@ -460,11 +520,12 @@ export async function runPrimaryOrganizationCli(
         email: args.adoptEmail,
         role: args.role,
         requirePasswordChange: args.requirePasswordChange,
+        reactivate: args.reactivate,
         dryRun: args.dryRun,
         organizationId: args.organizationId,
       });
       out(JSON.stringify(result, null, 2));
-      return 0;
+      return result.error ? 1 : 0;
     }
     const organizationId = args.organizationId!;
     if (organizationId === REFERENCE_CATALOG_ORGANIZATION_ID)
