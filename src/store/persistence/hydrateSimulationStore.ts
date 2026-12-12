@@ -1,10 +1,11 @@
 import { normalizeCompanyProfiles } from './companyProfiles';
 import { changeWorkspace, dropActiveWorkspaceArchive, initializeWorkspaces, workspaceScope as scopeOfSession } from '../sync/organizationWorkspace';
-import { annexSessionKey } from '../sync/manualAnnexRegistry';
+import { annexSessionKey, manualAnnexRegistry, remoteAnnexCacheIndex } from '../sync/manualAnnexRegistry';
 import { purgeSessionAnnexCaches } from '../sync/remoteAnnexPurge';
+import { equipmentPreviewCache } from '../../services/equipmentPreviewCache';
 import { PRODUCTION_API_ORIGIN, pinnedApiOrigin } from '../../platform/runtime';
 import type { SimulationStore } from '../types';
-import { downloadedArchiveScopes, sameApiOrigin, unifyEquivalentScopes } from './equivalentServerScopes';
+import { canonicalServerText, downloadedArchiveScopes, sameApiOrigin, unifyEquivalentScopes } from './equivalentServerScopes';
 import type { LegacyProjectSpecs, ProjectSimulation } from '../../types';
 import { DEFAULT_EQUIPMENT_CATALOG } from '../../data/defaultEquipmentCatalog';
 import { normalizeStoredTariffMatrix } from '../../utils/tariffExtraction';
@@ -297,6 +298,12 @@ export function pinWebApiOrigin(state: SimulationStore, deps: { pinned?: string 
   if (!pinned || !state.syncSettings) return;
   // Siempre, aunque el servidor activo ya sea el canónico: el archivo de otra forma de la URL quedaría inalcanzable.
   unifyEquivalentScopes(state, pinned, normalizeStoredProject);
+  // Lo mismo en lo que se guarda fuera del store, y antes de cualquier barrido: los anexos que esta cuenta descargó son
+  // suyos aunque el índice los nombre con otra forma del servidor. La organización y el usuario no se tocan.
+  const canonical = canonicalServerText(pinned);
+  remoteAnnexCacheIndex.rekey(canonical);
+  manualAnnexRegistry.rekey(canonical);
+  void equipmentPreviewCache.rekeyScopes(canonical);
   const stored = (state.syncSettings.serverUrl || '').trim().replace(/\/+$/, '');
   if (stored === pinned) {
     state.syncSettings.serverUrl = pinned;

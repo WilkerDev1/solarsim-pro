@@ -38,6 +38,17 @@ Esa unificación (`unifyEquivalentScopes`) cubre espacio activo, archivos, marca
 | En los dos, ninguno con cambios | La versión más alta del servidor. |
 | Borrado en uno | Se borra, salvo que el otro tenga cambios sin sincronizar: entonces se conserva la edición y se retira el borrado. |
 
+**Referencias.** Cuando una versión recibe id nuevo, todo lo que la nombraba en SU espacio la sigue: cada documento con cambios sin sincronizar resuelve sus referencias con el mapa de identidades (id original → id final) de su espacio de origen, nunca con el del otro. Da igual qué espacio conserve el id.
+
+- El inventario es `src/store/sync/workspaceReferences.ts`: una tabla por tipo de documento con todos sus campos `…Id`/`…Ids`, clasificados como entidad o como `fija: motivo`. Un campo nuevo sin clasificar no compila; uno clasificado como entidad se traslada solo y `testEquivalentWorkspaceReferences` falla hasta que se siembra en su inventario.
+- Fuera de las tablas, `workspaceMerge.ts` traslada lo que lleva el id en la clave o sin sufijo: historial, `proposalPriceLive`, plantillas de documento por empresa, empresa y propuesta activas, actividad del asistente (con la huella que permite deshacer) y grupos de equipos vinculados por su `id` o por el nombre.
+- Un borrador sin firma elegida imprime la predeterminada; si tras fusionar ya no es la de su espacio, la suya queda elegida.
+- Los registros de precio pendientes conservan su id (el envío sigue siendo idempotente) y cambian de equipo y propuesta con su espacio.
+- No se trasladan: documentos sin cambios, copias del servidor dentro de un conflicto y precios genéricos descargados (nombran ids del servidor), ni activos y anexos (los bytes se identifican por su propio id).
+- Un enlace que la API rechazaría se suelta: carpeta o cliente borrados en el otro espacio, o una propuesta principal que quedó como copia en la papelera.
+
+**Anexos descargados.** `pinWebApiOrigin` pasa también a la forma canónica el índice de anexos descargados, el registro de anexos manuales y las vistas previas de equipos, antes del barrido de arranque (`sweepForeignAnnexCache`). Solo cambia el servidor: lo de otra organización, otro usuario u otro servidor se sigue purgando.
+
 Los cursores quedan en `null`: la siguiente descarga es completa. Los ajustes de un solo valor no admiten copia: gana el personalizado sobre el de fábrica; con los dos personalizados, el pliego tarifario más reciente y, en los demás, el del principal. El id de la copia sale de su contenido y el guardado es único, así que repetir la migración da el mismo resultado.
 
 Solo para desarrollo y QA existe un override de compilación: `VITE_SOLARSIM_DESKTOP_API_ORIGIN=http://localhost:8787 npm run electron:dev` (o `vite build --mode qa`). Lo lee Vite al compilar y solo cuenta cuando `qaFixturesAllowedInBuild()` es cierto, que se decide por el modo de Vite (`development` del servidor de Vite o `qa`), no por `DEV`; `npm run build` (Electron empaquetado, modo `production`) y `build:web` (modo `web`) lo ignoran y no lo incluyen en el bundle aunque se compilen con `NODE_ENV=development` (`scripts/qa/tests/buildModeGuards.test.ts`), y el usuario no puede activarlo. Como `apiOrigin`, exige https salvo en loopback.
