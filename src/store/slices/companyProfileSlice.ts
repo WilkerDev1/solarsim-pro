@@ -4,6 +4,7 @@ import { SimulationSlice, CompanyProfileSlice } from '../types';
 import { CompanyProfile, DEFAULT_LOCAL_COMPANY, DEFAULT_LOCAL_USER } from '../../types';
 import { CompanyService } from '../../services/companyService';
 import { normalizeCompanyProfiles } from '../persistence/companyProfiles';
+import { resolveIssuerCompany } from '../../features/brand/electsunBrand';
 
 export const createCompanyProfileSlice: SimulationSlice<CompanyProfileSlice> = (set, get) => {
   let requestId = 0;
@@ -17,10 +18,13 @@ export const createCompanyProfileSlice: SimulationSlice<CompanyProfileSlice> = (
   const apply = (profile: Partial<CompanyProfile>, organizationId: string, version: number) => set(state => {
     const id = 'org-company:' + organizationId;
     const existing = state.companies.find(company => company.id === id);
-    // The profile is versioned by the server: an already applied version would only bump updatedAt.
-    if (existing?.organizationProfileVersion === version) return {};
+    // The profile is versioned by the server: an already applied version would only bump updatedAt. One applied by an older
+    // version lacks the list of sent fields (brand resolution): it is applied again once.
+    if (existing?.organizationProfileVersion === version && existing.organizationProfileFields) return {};
     const first = !existing;
-    const company: CompanyProfile = { ...DEFAULT_LOCAL_COMPANY, ...profile, id, organizationId, organizationProfileVersion: version, isDefault: first ? true : existing.isDefault, createdAt: existing?.createdAt || new Date().toISOString(), updatedAt: new Date().toISOString() };
+    // Campos que envió el servidor: los de la marca que falten usan la de fábrica al resolverla (no se copian aquí).
+    const organizationProfileFields = Object.keys(profile).filter(key => (profile as Record<string, unknown>)[key] !== undefined);
+    const company: CompanyProfile = { ...DEFAULT_LOCAL_COMPANY, ...profile, id, organizationId, organizationProfileVersion: version, organizationProfileFields, isDefault: first ? true : existing.isDefault, createdAt: existing?.createdAt || new Date().toISOString(), updatedAt: new Date().toISOString() };
     const companies = normalizeCompanyProfiles([company, ...state.companies.filter(c => c.id !== id).map(c => first ? { ...c, isDefault: false } : c)]);
     return { companies, ...(first ? { activeCompanyId: id, localUserProfile: { ...state.localUserProfile, activeCompanyId: id } } : {}) };
   });
@@ -47,7 +51,8 @@ export const createCompanyProfileSlice: SimulationSlice<CompanyProfileSlice> = (
   }),
   setActiveCompany: id => set(state => state.companies.some(c => c.id === id) ? { activeCompanyId: id, localUserProfile: { ...state.localUserProfile, activeCompanyId: id } } : {}),
   updateLocalUserProfile: partial => set(state => ({ localUserProfile: { ...state.localUserProfile, ...partial, activeCompanyId: partial.activeCompanyId && state.companies.some(c => c.id === partial.activeCompanyId) ? partial.activeCompanyId : state.activeCompanyId } })),
-  getActiveCompany: () => get().companies.find(c => c.id === get().activeCompanyId) || get().companies[0] || DEFAULT_LOCAL_COMPANY,
+  // Emisor de los documentos nuevos, con la marca de fábrica de Electsun (src/features/brand/electsunBrand.ts).
+  getActiveCompany: () => resolveIssuerCompany(get()),
   syncOrganizationCompanyProfile: async () => {
     const session = capture();
     if (!session.authToken || !session.currentUser) return { success: false, error: 'Inicia sesión para sincronizar la empresa.' };
