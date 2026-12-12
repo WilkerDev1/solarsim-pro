@@ -44,6 +44,15 @@ export function notifySessionInvalidated(origin: { serverUrl: string; token: str
   });
 }
 
+/**
+ * Credencial retenida: la sesión vigente tiene una contraseña temporal pendiente. El transporte responde por la API (el
+ * mismo 403) sin enviar nada, salvo las rutas `/api/auth/*` que la puerta necesita. La regla la pone el store.
+ */
+type CredentialHold = (token: string) => boolean;
+let credentialHold: CredentialHold = () => false;
+export function registerCredentialHold(hold: CredentialHold): void { credentialHold = hold; }
+export const credentialOnHold = (token: string): boolean => credentialHold(token);
+
 /** 403 `password_change_required` en una ruta de datos: la cuenta tiene una contraseña temporal pendiente. */
 type PasswordChangeRequiredCallback = (origin: { serverUrl: string; token: string }) => void;
 let passwordChangeListeners: PasswordChangeRequiredCallback[] = [];

@@ -794,6 +794,40 @@ test("last_seen_at is written at most every 5 minutes and never touches version 
   }
 });
 
+test("the pull reports activity on its own connection: a pool with a single connection still records last_seen_at", async () => {
+  const account = await fresh("EDITOR");
+  await pool.query("UPDATE users SET last_seen_at=NULL WHERE id=$1", [
+    account.id,
+  ]);
+  // One connection only: asking the pool for a second one while the pull still holds its own would wait until it times out.
+  const single = new pg.Pool({
+    ...pool.options,
+    // `options` never carries the password of the throwaway container.
+    password: "isolated-test-only",
+    max: 1,
+    connectionTimeoutMillis: 1500,
+  });
+  const original = console.error;
+  console.error = () => {};
+  try {
+    const narrow = asClient(
+      createApp({ pool: single, jwtSecret: secret, logging: false }),
+    );
+    const pulled = await call(
+      "POST",
+      "/api/sync/pull",
+      account.token,
+      {},
+      narrow,
+    );
+    assert.equal(pulled.status, 200, JSON.stringify(pulled.body));
+    assert.ok((await row(account.id)).last_seen_at);
+  } finally {
+    console.error = original;
+    await single.end();
+  }
+});
+
 test("GET /api/bootstrap returns everything a new installation needs, never to agents", async () => {
   const editor = await fresh("EDITOR");
   const boot = await call("GET", "/api/bootstrap", editor.token);

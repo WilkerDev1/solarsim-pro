@@ -3,6 +3,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { ChevronDown, ChevronRight, Edit2, EyeOff, FileText, Folder, FolderOpen, Lock, Plus, ReceiptText, User, Users } from 'lucide-react';
 import { canAdminister } from '../../../../shared/permissions';
 import { CreateFolderModal } from '../../dashboard/sidebar/CreateFolderModal';
+import { ForeignFolderConflictTip } from '../../dashboard/sidebar/ForeignFolderConflictTip';
 import { SIDEBAR_ASIDE_CLASS, SIDEBAR_SCROLL_CLASS, SidebarAccountFooter, SidebarBrandHeader, SidebarFolderSyncNotices, SidebarResizeHandle } from '../../dashboard/sidebar/SidebarChrome';
 import { TREE, folderColor, treeItemClass } from '../../dashboard/sidebar/sidebarTree';
 import { useResizableSidebar } from '../../dashboard/sidebar/useResizableSidebar';
@@ -10,6 +11,7 @@ import { useSimulationStore } from '../../../store/useSimulationStore';
 import type { ProjectFolder } from '../../../types/folder';
 import type { QuotationRecord } from '../../../types/quotation';
 import { compareQuotationsByIssueDate, quotationTeamMembers } from '../../../utils/quotationSummary';
+import { isForeignFolderConflict } from '../../../utils/folderConflicts';
 import { isProjectInFolderView } from '../../../utils/folderVisibility';
 import { hasQuotationDrag, readQuotationDrag, writeQuotationDrag } from './quotationDrag';
 
@@ -45,7 +47,7 @@ const itemLabel = (quotation: QuotationRecord) => `${quotation.number ?? 'Sin nÃ
  */
 export function QuotationsTreeSidebar(props: QuotationsTreeSidebarProps) {
   const { quotations, folders, hiddenFolderIds, folderId, author, selectedId, readOnly } = props;
-  const { currentUser, localUserName } = useSimulationStore(useShallow((s) => ({ currentUser: s.syncSettings.currentUser, localUserName: s.localUserProfile?.name })));
+  const { currentUser, localUserName, folderChanges } = useSimulationStore(useShallow((s) => ({ folderChanges: s.folderChanges, currentUser: s.syncSettings.currentUser, localUserName: s.localUserProfile?.name })));
   const isAdmin = canAdminister(currentUser);
   const { width, isResizing, startResizing } = useResizableSidebar();
 
@@ -71,7 +73,8 @@ export function QuotationsTreeSidebar(props: QuotationsTreeSidebarProps) {
   };
 
   // Solo se aceptan cotizaciones (tipo MIME propio); una propuesta de Inicio arrastrada aquÃ­ no se marca ni se suelta.
-  const dropTarget = (target: string | null) => (readOnly ? {} : {
+  // Una carpeta borrada en el servidor (conflicto sin resolver) tampoco recibe.
+  const dropTarget = (target: string | null) => (readOnly || (target && folderChanges[target]?.serverDeleted) ? {} : {
     onDragOver: (e: React.DragEvent) => {
       if (!hasQuotationDrag(e.dataTransfer)) return;
       e.preventDefault();
@@ -270,7 +273,7 @@ export function QuotationsTreeSidebar(props: QuotationsTreeSidebarProps) {
                             </span>
                           </button>
                         </div>
-                        {isAdmin && (
+                        {isForeignFolderConflict(folderChanges[folder.id], currentUser?.id) ? <ForeignFolderConflictTip name={folder.name} /> : isAdmin && (
                           <button
                             type="button"
                             onClick={(e) => { e.stopPropagation(); openFolderModal(folder); }}

@@ -19,6 +19,8 @@
  *
  * El id de la copia sale de su contenido: repetir la fusión (guardado que no llegó al disco) da la misma copia, no otra más.
  * Los cursores quedan en `null`: la siguiente descarga es completa.
+ *
+ * No mira de quién es cada cambio: quien la llama separa antes lo de cuentas distintas (`splitAccountPending`).
  */
 import type { CompanyProfile, ProjectFolder, ProjectSimulation } from '../../types';
 import type { ClientRecord } from '../../types/client';
@@ -36,6 +38,7 @@ import { DEFAULT_SIMULATION_SETTINGS } from '../defaultSimulationSettings';
 import { generateDuplicateProjectIdentifiers } from '../initialData';
 import { normalizeCompanyProfiles } from '../persistence/companyProfiles';
 import { MAX_AGENT_ACTIVITY } from '../slices/agentSlice';
+import type { PendingPriceObservation } from '../slices/equipmentPriceSlice';
 import { emptyWorkspace, type OrganizationWorkspace } from './organizationWorkspace';
 import {
   ACTIVITY_REFERENCES, CONFLICT_REFERENCES, OBSERVATION_REFERENCES, PROJECT_REFERENCES, QUOTATION_REFERENCES, SNAPSHOT_REFERENCES, TEMPLATE_REFERENCES,
@@ -290,7 +293,11 @@ function mergeCompanies(a: Full, b: Full): MergedCollection<CompanyProfile> {
 }
 
 /** Fusiona `second` en `first` (el principal). Los dos llevan ya `scope` en sus claves, colas y conflictos. */
-export function mergeEquivalentWorkspaces(first: OrganizationWorkspace, second: OrganizationWorkspace, scope: string): Full {
+export const mergeEquivalentWorkspaces = (first: OrganizationWorkspace, second: OrganizationWorkspace, scope: string): Full =>
+  mergeWorkspacesWithIds(first, second, scope).workspace;
+
+/** La misma fusión y, por espacio, en qué id acabó cada registro: para lo que se guarda fuera de él y lo nombra (`accountPending`). */
+export function mergeWorkspacesWithIds(first: OrganizationWorkspace, second: OrganizationWorkspace, scope: string): { workspace: Full; finalId: BySide<ResolveId> } {
   const a = complete(first);
   const b = complete(second);
   const from: BySide<Full> = { primary: a, secondary: b };
@@ -359,6 +366,35 @@ export function mergeEquivalentWorkspaces(first: OrganizationWorkspace, second: 
     const specs = linkCopiedEquipment(side, next.specs as ProjectSimulation['specs']);
     return specs === next.specs ? next : { ...next, specs };
   };
+  // ── Precios pendientes. La API compara el registro entero: con el mismo id y otro equipo, propuesta u origen responde
+  // `conflict`, y el cliente lo daría por resuelto sin haberlo guardado (p. ej. si el servidor ya lo tenía y se perdió el
+  // recibo). El que cambia de referencias es otro registro, con un id que sale del original y de lo que pasa a nombrar; el
+  // que se reenvía igual conserva el suyo. Uno ya anulado en la cola tampoco cambia: nadie lo usa, y su anulación nombra ese id.
+  const voidedPrices = bothSides((side) => idsOf(from[side].pricePending.voids));
+  const movedPrice = (side: Side, entry: PendingPriceObservation): PendingPriceObservation => {
+    if (voidedPrices[side].has(entry.id)) return entry;
+    const next = mapReferences(entry, OBSERVATION_REFERENCES, resolver(side));
+    return next === entry ? entry : { ...next, id: `po-${derivedUuid(`po|${entry.id}|${next.equipmentId}|${next.projectId ?? ''}|${next.derivedFromId ?? ''}`)}` };
+  };
+  /** Depende de las propuestas copiadas y las propuestas nombran precios: se recalcula en cada pasada de `mergeProjects`. */
+  const registerPrices = () => {
+    for (const side of SIDES) {
+      const ids = new Map<string, string>();
+      moved[side].price = ids;
+      const queue = from[side].pricePending.observations;
+      // Un genérico nombra el registro del que salió: se repite hasta que cada cadena está completa.
+      for (let pass = 0, changed = true; changed && pass <= queue.length; pass++) {
+        changed = false;
+        for (const entry of queue) {
+          const { id } = movedPrice(side, entry);
+          if (id === (ids.get(entry.id) ?? entry.id)) continue;
+          ids.set(entry.id, id);
+          changed = true;
+        }
+      }
+    }
+  };
+
   const isDirtyProject = (p: ProjectSimulation) => (p.syncStatus ? p.syncStatus !== 'synced' : !serverVersion(p));
   /** Copias que están en la papelera: la API no admite enlazar una propuesta nueva con una borrada. */
   let trashedCopies = new Set<string>();
@@ -402,12 +438,14 @@ export function mergeEquivalentWorkspaces(first: OrganizationWorkspace, second: 
     if (copy.isDeleted) trashedCopies.add(copy.id);
   }
   moved.secondary.project = earlier;
+  registerPrices();
   const stateOf = (ids: BySide<Map<string, string>>) => JSON.stringify([[...ids.primary], [...ids.secondary], [...trashedCopies]]);
   const levels = Math.max(a.projects.length, b.projects.length);
   const seen = new Set<string>();
   let projects = mergeProjects();
   for (let settled = stateOf({ primary: new Map(), secondary: earlier }), cyclic = false; ;) {
     register('project', projects);
+    registerPrices();
     const copies = new Set(copyIds(projects));
     trashedCopies = new Set(projects.items.filter((p) => p.isDeleted && copies.has(p.id)).map((p) => p.id));
     const now = stateOf(projects.moved);
@@ -479,15 +517,14 @@ export function mergeEquivalentWorkspaces(first: OrganizationWorkspace, second: 
     }
   }
 
-  // ── Precios: mismos ids de registro (el envío sigue siendo idempotente), con el equipo y la propuesta de su espacio.
-  const observations = bothSides((side) => from[side].pricePending.observations.map((entry) => mapReferences(entry, OBSERVATION_REFERENCES, resolver(side))));
+  const observations = bothSides((side) => from[side].pricePending.observations.map((entry) => movedPrice(side, entry)));
   const proposalPriceLive: Full['proposalPriceLive'] = {};
   for (const side of SIDES) {
     for (const [key, observationId] of Object.entries(from[side].proposalPriceLive)) {
       const split = key.lastIndexOf('|');
       const projectId = resolver(side)('project', key.slice(0, split));
       const next = `${projectId}|${resolver(side)('equipment', key.slice(split + 1))}`;
-      if (proposalPriceLive[next] === undefined || projects.source.get(projectId) === side) proposalPriceLive[next] = observationId;
+      if (proposalPriceLive[next] === undefined || projects.source.get(projectId) === side) proposalPriceLive[next] = resolver(side)('price', observationId);
     }
   }
 
@@ -504,7 +541,7 @@ export function mergeEquivalentWorkspaces(first: OrganizationWorkspace, second: 
       const entity = entry.targetType;
       const targetId = resolve(entity, entry.targetId);
       const next = { ...mapReferences(entry, ACTIVITY_REFERENCES, resolve), targetId };
-      const undo = entry.undo;
+      const undo = next.undo;
       if (!undo) return next;
       if (undo.op === 'catalog') return { ...next, undo: { ...undo, before: { ...undo.before, updated: rekeyed(undo.before.updated), created: rekeyed(undo.before.created) } } };
       if (entity !== 'project' || undo.op === 'trash' || undo.op === 'restore' || !undo.before) return next;
@@ -541,7 +578,7 @@ export function mergeEquivalentWorkspaces(first: OrganizationWorkspace, second: 
 
   const present = idsOf(equipment.items);
   const isVisible = (id: string) => projects.items.some((p) => p.id === id && !p.isDeleted);
-  return {
+  const workspace: Full = {
     projects: projects.items,
     activeProjectId: SIDES.map((side) => resolver(side)('project', from[side].activeProjectId)).find((id) => !!id && isVisible(id)) ?? projects.items.find((p) => !p.isDeleted)?.id ?? '',
     folders: folders.items,
@@ -579,4 +616,5 @@ export function mergeEquivalentWorkspaces(first: OrganizationWorkspace, second: 
     knownAccount: a.knownAccount ?? b.knownAccount,
     lastAccountId: a.lastAccountId ?? b.lastAccountId,
   };
+  return { workspace, finalId: bothSides(resolver) };
 }

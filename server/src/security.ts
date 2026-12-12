@@ -157,7 +157,7 @@ export async function explainRejectedSession(
  * `users.last_seen_at`, at most once per `LAST_SEEN_THROTTLE_MS`. Never `version` nor `updated_at`: clients read those.
  * Best effort: a failure here never fails the request that reported the activity.
  */
-export async function touchLastSeen(pool: Pool, userId: string) {
+export async function touchLastSeen(pool: Pick<Pool, "query">, userId: string) {
   try {
     await pool.query(
       `UPDATE users SET last_seen_at=clock_timestamp() WHERE id=$1

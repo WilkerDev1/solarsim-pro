@@ -99,10 +99,13 @@ export const InfoTip: React.FC<InfoTipProps> = ({ text, label = 'MÃ¡s informaciÃ
     window.addEventListener('resize', onResize);
     window.addEventListener('scroll', onScroll, true);
     document.addEventListener('keydown', onKeyDown);
+    // Dentro de un paso que no deja pasar el teclado a la app (`PlatformShell`), `document` no recibe Escape: se escucha antes.
+    if (buttonRef.current?.closest('[data-key-shield]')) window.addEventListener('keydown', onKeyDown, true);
     return () => {
       window.removeEventListener('resize', onResize);
       window.removeEventListener('scroll', onScroll, true);
       document.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keydown', onKeyDown, true);
       document.removeEventListener('pointerdown', onPointerDown);
     };
   }, [open, place, text, touch]);

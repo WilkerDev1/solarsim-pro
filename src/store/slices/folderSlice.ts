@@ -1,11 +1,14 @@
 import { isWriterRole } from '../../../shared/permissions';
 import { SimulationSlice, FolderSlice } from "../types";
 import { ProjectFolder } from "../../types";
-import { fetchWithSessionRetry } from "../../services/syncService";
+import { fetchWithTransport } from "../../services/syncService";
+import { networkErrorMessage } from "../../features/session/cloudAccess";
 import { ownsProject } from "../sync/projectReconciliation";
+import { workspaceScope } from "../sync/organizationWorkspace";
 import { contentEqual } from "../sync/projectDifferences";
 import { reuseArray, reuseIfEqual, reuseRecord } from "../sync/structuralSharing";
 import { dropQuotationLinks } from "../sync/quotationContent";
+import { FOREIGN_FOLDER_CONFLICT_TEXT, folderMoveTargets, isForeignFolderConflict } from "../../utils/folderConflicts";
 
 // Compare the editable definition, excluding server attribution and receipt metadata.
 const folderContent = (folder: ProjectFolder) => ({
@@ -63,6 +66,12 @@ export const createFolderSlice: SimulationSlice<FolderSlice> = (set, get) => {
       baseVersion,
     },
   });
+  /** Editing or deleting would replace the owner of another account's unresolved edits, or drop them: refused and said. */
+  const heldByAnother = (id: string) => {
+    if (!isForeignFolderConflict(get().folderChanges[id], get().syncSettings.currentUser?.id)) return false;
+    set({ folderSyncFeedback: FOREIGN_FOLDER_CONFLICT_TEXT });
+    return true;
+  };
   const sync = () => {
     if (get().syncSettings.authToken && get().syncSettings.autoSyncEnabled)
       void get().syncFoldersWithServer();
@@ -116,7 +125,8 @@ export const createFolderSlice: SimulationSlice<FolderSlice> = (set, get) => {
         !existing ||
         (existing.visibility === "private" &&
           existing.createdById &&
-          existing.createdById !== state.syncSettings.currentUser?.id)
+          existing.createdById !== state.syncSettings.currentUser?.id) ||
+        heldByAnother(id)
       )
         return;
       if (
@@ -169,7 +179,8 @@ export const createFolderSlice: SimulationSlice<FolderSlice> = (set, get) => {
         !folder ||
         (folder.visibility === "private" &&
           folder.createdById &&
-          folder.createdById !== state.syncSettings.currentUser?.id)
+          folder.createdById !== state.syncSettings.currentUser?.id) ||
+        heldByAnother(id)
       )
         return;
       const changes = { ...state.folderChanges };
@@ -223,7 +234,8 @@ export const createFolderSlice: SimulationSlice<FolderSlice> = (set, get) => {
             state.syncSettings.serverUrl,
             user.organizationId,
           )) ||
-        (targetFolderId && !state.folders.some((f) => f.id === targetFolderId))
+        (targetFolderId &&
+          !folderMoveTargets(state.folders, state.folderChanges).some((f) => f.id === targetFolderId))
       )
         return;
       set({
@@ -244,13 +256,68 @@ export const createFolderSlice: SimulationSlice<FolderSlice> = (set, get) => {
       const state = get(),
         change = state.folderChanges[id];
       if (
-        !writable() ||
-        !change?.serverFolder ||
+        !(change?.serverFolder || change?.serverDeleted) ||
         (change.ownerId &&
           change.ownerId !== state.syncSettings.currentUser?.id)
       )
         return;
+      // Discarding local work is always allowed to its owner; keeping it requires write access.
+      if (resolution === "keep_local" && !writable()) return;
       const changes = { ...state.folderChanges };
+      if (change.serverDeleted) {
+        // The id is a tombstone: keeping the edits creates a new folder with a new id. Its former proposals are already
+        // outside (the server took them out in the same deletion); they are not moved into the new one.
+        const local = state.folders.find((f) => f.id === id),
+          user = state.syncSettings.currentUser;
+        delete changes[id];
+        const copy: ProjectFolder | null =
+          resolution === "keep_local" && local
+            ? {
+                ...local,
+                id: `folder-${crypto.randomUUID()}`,
+                createdAt: new Date().toISOString(),
+                createdBy: user?.name || "Local",
+                createdById: user?.id,
+                version: undefined,
+                baseVersion: 0,
+              }
+            : null;
+        if (copy)
+          changes[copy.id] = {
+            revision: crypto.randomUUID(),
+            ownerId: user?.id,
+            baseVersion: 0,
+          };
+        set({
+          folders: [
+            ...state.folders.filter((f) => f.id !== id),
+            ...(copy ? [copy] : []),
+          ],
+          folderChanges: changes,
+          folderSyncFeedback: null,
+          // Links left to the dead id (data saved by an earlier version): dropped as the download does, without touching
+          // status or CAS base. Among the quotations, only drafts waiting to be sent: the API already unlinked the rest and
+          // the pull brings it.
+          projects: state.projects.some((p) => p.folderId === id)
+            ? state.projects.map((p) =>
+                p.folderId === id ? { ...p, folderId: undefined } : p,
+              )
+            : state.projects,
+          quotations: state.quotations.some((q) => q.folderId === id)
+            ? state.quotations.map((q) =>
+                q.folderId === id && q.status === "draft" && state.quotationChanges[q.id]
+                  ? { ...q, folderId: undefined }
+                  : q,
+              )
+            : state.quotations,
+          activeFolderId:
+            state.activeFolderId === id
+              ? (copy?.id ?? null)
+              : state.activeFolderId,
+        });
+        if (copy) sync();
+        return;
+      }
       if (resolution === "accept_server") {
         delete changes[id];
         set({
@@ -265,18 +332,20 @@ export const createFolderSlice: SimulationSlice<FolderSlice> = (set, get) => {
           revision: crypto.randomUUID(),
           ownerId: change.ownerId,
           baseVersion:
-            change.serverFolder.baseVersion ?? change.serverFolder.version ?? 0,
+            change.serverFolder!.baseVersion ??
+            change.serverFolder!.version ??
+            0,
         };
         set({ folderChanges: changes, folderSyncFeedback: null });
         sync();
       }
     },
-    syncFoldersWithServer: () => {
+    syncFoldersWithServer: (options = {}) => {
       const initial = get(),
         generation = initial.sessionGeneration,
         user = initial.syncSettings.currentUser;
       if (running?.generation === generation) {
-        running.rerun = true;
+        if (!options.pullOnly) running.rerun = true;
         return running.promise;
       }
       if (!user || !initial.syncSettings.authToken)
@@ -284,12 +353,15 @@ export const createFolderSlice: SimulationSlice<FolderSlice> = (set, get) => {
           success: false,
           message: "Inicia sesión para sincronizar carpetas.",
         });
+      const scope = workspaceScope(initial.syncSettings);
       const current = () =>
         get().sessionGeneration === generation &&
         get().syncSettings.currentUser?.id === user.id &&
-        get().syncSettings.serverUrl === initial.syncSettings.serverUrl;
+        get().syncSettings.serverUrl === initial.syncSettings.serverUrl &&
+        workspaceScope(get().syncSettings) === scope &&
+        options.stillWriter?.() !== false;
       const request = (path: string, init: RequestInit = {}) =>
-        fetchWithSessionRetry(
+        fetchWithTransport(
           `${initial.syncSettings.serverUrl.replace(/\/+$/, "")}/api/folders${path}`,
           {
             ...init,
@@ -298,6 +370,8 @@ export const createFolderSlice: SimulationSlice<FolderSlice> = (set, get) => {
               "Content-Type": "application/json",
             },
           },
+          "La descarga de carpetas",
+          options,
         );
       const promise = (async () => {
         try {
@@ -340,6 +414,7 @@ export const createFolderSlice: SimulationSlice<FolderSlice> = (set, get) => {
               }));
               continue;
             }
+            if (options.pullOnly) continue;
             const r = await request(
               `/${encodeURIComponent(command.id)}?baseVersion=${command.baseVersion}`,
               { method: "DELETE" },
@@ -406,6 +481,7 @@ export const createFolderSlice: SimulationSlice<FolderSlice> = (set, get) => {
               } }));
               continue;
             }
+            if (options.pullOnly) continue;
             const r = await request(`/${encodeURIComponent(id)}`, {
               method: "PUT",
               body: JSON.stringify({ ...f, baseVersion: change.baseVersion }),
@@ -433,9 +509,29 @@ export const createFolderSlice: SimulationSlice<FolderSlice> = (set, get) => {
           if (!current())
             return { success: false, message: "La sesión cambió." };
           set((s) => {
-            const pending = s.folders.filter(
-              (f) => s.folderChanges[f.id] && !deleted.has(f.id),
+            // Unsent edits to a folder deleted on the server stay as a deletion conflict, never published again under
+            // that id; a teammate's are kept for their owner. Everything else about a tombstone is dropped.
+            const changes = reuseRecord(
+              s.folderChanges,
+              Object.fromEntries(
+                Object.entries(s.folderChanges)
+                  .filter(
+                    ([id]) =>
+                      !deleted.has(id) || s.folders.some((f) => f.id === id),
+                  )
+                  .map(([id, change]) => [
+                    id,
+                    !deleted.has(id) || change.serverDeleted
+                      ? change
+                      : { ...change, serverFolder: undefined, serverDeleted: true },
+                  ]),
+              ),
             );
+            const own = Object.values(changes).filter(
+              (c) => !c.ownerId || c.ownerId === user.id,
+            );
+            failures += own.filter((c) => c.serverDeleted).length;
+            const pending = s.folders.filter((f) => changes[f.id]);
             const hiddenDeletes = new Set(
               s.folderDeletionQueue.map((c) => c.id),
             );
@@ -449,37 +545,37 @@ export const createFolderSlice: SimulationSlice<FolderSlice> = (set, get) => {
                 )
                 .map((f) => reuseIfEqual(s.folders.find((v) => v.id === f.id), f)),
             ]);
-            const changes = reuseRecord(
-              s.folderChanges,
-              Object.fromEntries(
-                Object.entries(s.folderChanges).filter(
-                  ([id]) => !deleted.has(id),
-                ),
-              ),
-            );
             return {
               folders,
               folderChanges: changes,
+              // The API took the proposals out of the folder in the same deletion. Local copies lose only the dead link:
+              // the push would reject it (invalid_folder). Status and CAS base stay; the server's revision comes with the pull.
+              ...(s.projects.some((p) => p.folderId && deleted.has(p.folderId))
+                ? {
+                    projects: s.projects.map((p) =>
+                      p.folderId && deleted.has(p.folderId)
+                        ? { ...p, folderId: undefined }
+                        : p,
+                    ),
+                  }
+                : {}),
               activeFolderId: folders.some((f) => f.id === s.activeFolderId)
                 ? s.activeFolderId
                 : null,
               folderSyncFeedback:
-                failures || Object.values(changes).some((c) => c.serverFolder)
+                failures || own.some((c) => c.serverFolder)
                   ? `${failures} carpeta(s) pendientes: hay cambios o permisos distintos. Sincroniza y revisa.`
                   : null,
             };
           });
           return {
-            success: failures === 0,
+            success: !!options.pullOnly || failures === 0,
             message: failures
               ? get().folderSyncFeedback!
               : "Carpetas sincronizadas.",
           };
         } catch (error) {
-          const message =
-            error instanceof Error
-              ? error.message
-              : "No se pudieron sincronizar las carpetas.";
+          const message = networkErrorMessage(error, "No se pudieron sincronizar las carpetas.");
           if (current()) set({ folderSyncFeedback: message });
           return { success: false, message };
         }

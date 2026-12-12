@@ -9,7 +9,7 @@ import { SimulationSlice, SyncAuthSlice } from '../types';
 import { featureScope } from '../../../shared/applicationFeatures';
 import { ownsProject, reconcilePulledProjects, acknowledgeProjectPush } from '../sync/projectReconciliation';
 import { reuseRecord } from '../sync/structuralSharing';
-import { SyncService, registerTokenRenewedListener, registerSessionInvalidatedListener, registerPasswordChangeRequiredListener, clearInvalidToken } from '../../services/syncService';
+import { SyncService, registerTokenRenewedListener, registerSessionInvalidatedListener, registerPasswordChangeRequiredListener, registerCredentialHold, clearInvalidToken } from '../../services/syncService';
 import { acknowledgeQueuedProjectDeletions, createProjectDeletion, ProjectDeletionCommand } from '../sync/projectDeletion';
 import type { ProjectConflictInfo, ProjectSimulation, SyncSettings } from '../../types';
 import { renameJournal } from '../undo/projectUndoJournal';
@@ -27,7 +27,7 @@ import { passwordChangeError } from '../../features/session/passwordChange';
 import { AccountService, type AccountBootstrap } from '../../services/accountService';
 import { ACCOUNT_ERROR_CODES } from '../../../shared/accounts';
 import { CRITICAL_BOOTSTRAP_STEPS, LOCK_LOST_TEXT, bootstrapForSignIn, runAccessBootstrap as runBootstrapSteps, runDeferredBootstrap, type AccessBootstrap, type BootstrapEvent, type BootstrapOutcome, type BootstrapStepResult, type CriticalBootstrapStep } from '../../features/session/accessBootstrap';
-import type { AccessBootstrapRun } from '../types';
+import type { AccessBootstrapRun, SimulationStore } from '../types';
 
 let autoSyncDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -47,6 +47,23 @@ function applyBootstrapEvent(run: AccessBootstrapRun, event: BootstrapEvent): Ac
   if (event.type === 'progress') return { ...run, steps: { ...run.steps, [event.step]: { ...current, progress: { done: event.done, total: event.total } } } };
   const next = event.status === 'done' ? { ...current, status: 'done' as const, ...(event.detail ? { detail: event.detail } : {}) } : { ...current, status: 'running' as const };
   return { ...run, steps: { ...run.steps, [event.step]: next } };
+}
+
+/**
+ * Instala una descarga de propuestas (primera configuración y sincronización normal): reconcilia y anota el conflicto de
+ * las que tenían cambios sin enviar y el servidor borró.
+ */
+function installPulledProjects(state: SimulationStore, pulled: ProjectSimulation[], deletedIds: string[], scope: string, serverUrl: string, organizationId: string) {
+  const projects = reconcilePulledProjects(state.projects, pulled, deletedIds, new Set(state.projectDeletionQueue.filter((item) => item.scope === scope).map((item) => item.id)), serverUrl, organizationId);
+  let projectConflicts = Object.fromEntries(Object.entries(state.projectConflicts).filter(([, conflict]) => conflict.scope !== scope || projects.some(project => project.id === conflict.projectId && project.syncStatus === 'conflict')));
+  for (const project of projects) {
+    if (project.syncStatus === 'conflict' && ownsProject(project, serverUrl, organizationId) && deletedIds.includes(project.id)) {
+      projectConflicts[scope + '|' + project.id] = { scope, reason: 'deleted', projectId: project.id, localVersion: project.baseVersion ?? 0, serverVersion: 0, localProject: project, serverProject: { ...project, isDeleted: true }, lastModifiedByName: '', lastModifiedAt: '', diffs: [] };
+    }
+  }
+  projectConflicts = reuseRecord(state.projectConflicts, projectConflicts);
+  const activeConflict = state.activeConflict?.scope === scope ? projectConflicts[scope + '|' + state.activeConflict.projectId] ?? null : state.activeConflict;
+  return { projects, projectConflicts, activeConflict };
 }
 
 /** Espera entre reintentos de los diferidos; en Node no retiene el proceso. */
@@ -104,13 +121,47 @@ const closedSignOutPrompt = { open: false, syncing: false, error: null };
   };
   /** Marcador del espacio al que se pasa: el mismo espacio lo conserva; otro empieza pendiente (la puerta lo descarga). */
   const markerFor = (syncSettings: SyncSettings) => (syncSettings.currentUser ? bootstrapForSignIn(get().accessBootstrap, scopeOfSession(syncSettings)) : get().accessBootstrap);
+  /**
+   * Sube al cambiar la contraseña. No es la época: la sesión es la misma (nada se remonta y lo que estaba en vuelo se
+   * confirma igual), pero lo que el servidor dijo de la credencial anterior —quién es, si debe cambiarla, si vale— ya no
+   * cuenta. El token no sirve para saberlo: una renovación normal también lo cambia.
+   */
+  let credentialsGeneration = 0;
   const captureSession = () => {
     const captured = get().syncSettings;
     const epoch = sessionEpoch;
-    return { ...captured, isCurrent: () => {
+    const credentials = credentialsGeneration;
+    const isCurrent = () => {
       const current = get().syncSettings;
       return epoch === sessionEpoch && current.serverUrl === captured.serverUrl && current.currentUser?.id === captured.currentUser?.id && current.currentUser?.organizationId === captured.currentUser?.organizationId && !!current.authToken;
-    } };
+    };
+    /** `sameCredentials`: para respuestas que escriben la identidad o el token. */
+    return { ...captured, isCurrent, sameCredentials: () => credentials === credentialsGeneration && isCurrent() };
+  };
+  /**
+   * Cambio de contraseña esperando respuesta. El servidor ya pudo invalidar el token anterior: un rechazo que llega antes
+   * que el token nuevo se apunta y solo cierra la sesión si el cambio no se confirma.
+   */
+  let passwordChangeInFlight: { epoch: number; rejected?: { code?: string } } | null = null;
+  /** El servidor rechazó la credencial actual: bloqueo si la cuenta ya no tiene acceso; si no, reautenticación. */
+  const rejectSession = (code: string | undefined) => {
+    if (passwordChangeInFlight?.epoch === sessionEpoch && !isAccountRetired(code)) { passwordChangeInFlight.rejected = { code }; return; }
+    if (autoSyncDebounceTimer) {
+      clearTimeout(autoSyncDebounceTimer);
+      autoSyncDebounceTimer = null;
+    }
+    if (isAccountRetired(code)) { blockAccess(code!); return; }
+    const epoch = authenticationAttempt === sessionEpoch ? sessionEpoch : bumpSessionEpoch();
+    set((state) => ({
+      syncSettings: { ...state.syncSettings, authToken: null },
+      sessionGeneration: epoch,
+      isSyncing: false,
+      activeConflict: null,
+      featurePolicyRequest: null,
+      reauthPrompt: { ...state.reauthPrompt, code },
+      syncFeedbackMessage: 'Tu sesión expiró por seguridad. Inicia sesión nuevamente; tu trabajo local se conserva.',
+    }));
+    get().ensureReauthPrompt();
   };
   registerTokenRenewedListener((newToken, origin) => {
     const session = get().syncSettings;
@@ -118,27 +169,11 @@ const closedSignOutPrompt = { open: false, syncing: false, error: null };
   });
   registerSessionInvalidatedListener((origin) => {
     const session = get().syncSettings;
-    if (origin && origin.serverUrl === session.serverUrl.trim().replace(/\/+$/, '') && origin.token === session.authToken) {
-      if (autoSyncDebounceTimer) {
-        clearTimeout(autoSyncDebounceTimer);
-        autoSyncDebounceTimer = null;
-      }
-      if (isAccountRetired(origin.code)) { blockAccess(origin.code!); return; }
-      const epoch = authenticationAttempt === sessionEpoch ? sessionEpoch : bumpSessionEpoch();
-      set((state) => ({
-        syncSettings: {
-          ...state.syncSettings,
-          authToken: null,
-        },
-        sessionGeneration: epoch,
-        isSyncing: false,
-        activeConflict: null,
-        featurePolicyRequest: null,
-        reauthPrompt: { ...state.reauthPrompt, code: origin.code },
-        syncFeedbackMessage: 'Tu sesión expiró por seguridad. Inicia sesión nuevamente; tu trabajo local se conserva.',
-      }));
-      get().ensureReauthPrompt();
-    }
+    if (origin && origin.serverUrl === session.serverUrl.trim().replace(/\/+$/, '') && origin.token === session.authToken) rejectSession(origin.code);
+  });
+  registerCredentialHold((token) => {
+    const session = get()?.syncSettings;
+    return !!session && passwordChangePending(session) && token === session.authToken;
   });
   // Un ADMIN restableció la contraseña con la app abierta: la puerta pide la propia. No es otra sesión (la época no cambia),
   // así que los borradores abiertos siguen montados y lo pendiente espera.
@@ -185,7 +220,7 @@ const closedSignOutPrompt = { open: false, syncing: false, error: null };
     const session = captureSession();
     if (!session.authToken) return { success: false, error: 'Inicia sesión primero.' };
     const result = await CompanyService.switch(session.serverUrl, session.authToken, organizationId);
-    if (!session.isCurrent()) return { success: false, error: 'La sesión cambió.' };
+    if (!session.sameCredentials()) return { success: false, error: 'La sesión cambió.' };
     if (!result.success || !result.token || !result.user) return { success: false, error: result.error || 'Respuesta de sesión inválida.' };
     const epoch = bumpSessionEpoch();
     if (autoSyncDebounceTimer) { clearTimeout(autoSyncDebounceTimer); autoSyncDebounceTimer = null; }
@@ -287,16 +322,20 @@ const closedSignOutPrompt = { open: false, syncing: false, error: null };
     if (!authToken || !currentUser) return { success: false, error: 'Inicia sesión para cambiar la contraseña.' };
     const current = currentPassword || knownTemporaryPassword();
     if (!current) return { success: false, code: ACCOUNT_ERROR_CODES.currentPasswordRequired, error: passwordChangeError({ code: ACCOUNT_ERROR_CODES.currentPasswordRequired }).message };
+    const inFlight: NonNullable<typeof passwordChangeInFlight> = passwordChangeInFlight = { epoch: sessionEpoch };
     const result = await SyncService.changePassword(serverUrl, authToken, current, newPassword);
+    if (result.token) await clearInvalidToken(serverUrl, result.token);
+    if (passwordChangeInFlight === inFlight) passwordChangeInFlight = null;
     if (!result.success || !result.token || !result.user) {
+      if (inFlight.rejected && inFlight.epoch === sessionEpoch && get().syncSettings.authToken) rejectSession(inFlight.rejected.code);
       if (result.code === ACCOUNT_ERROR_CODES.wrongCurrentPassword) forgetTemporaryPassword();
       return { success: false, error: result.error, code: result.code, retryAfterSeconds: result.retryAfterSeconds, unconfirmed: result.unconfirmed };
     }
     // Con el cambio hecho, el token devuelto es el único que vale: se aplica a la misma cuenta aunque otra petición haya
     // visto morir el anterior mientras tanto. Entre comprobar la cuenta y guardar no hay esperas: otra pudo entrar.
-    await clearInvalidToken(serverUrl, result.token);
     const now = get().syncSettings;
     if (now.serverUrl !== serverUrl || now.currentUser?.id !== currentUser.id || now.currentUser.organizationId !== currentUser.organizationId || result.user.id !== currentUser.id) return { success: false, error: 'La contraseña cambió, pero la sesión de este equipo ya es otra. Inicia sesión con la nueva.' };
+    credentialsGeneration++;
     forgetTemporaryPassword();
     set((state) => ({ syncSettings: { ...state.syncSettings, authToken: result.token!, currentUser: { ...state.syncSettings.currentUser!, ...result.user!, mustChangePassword: false } }, reauthPrompt: closedReauthPrompt }));
     if (get().accessBootstrap?.status === 'done') loadAfterSignIn();
@@ -326,7 +365,7 @@ const closedSignOutPrompt = { open: false, syncing: false, error: null };
     const session = captureSession();
     if (!session.authToken || !session.currentUser || passwordChangePending(session)) return;
     const profile = await AccountService.profile(session.serverUrl, session.authToken);
-    if (profile && session.isCurrent()) get().applyAccountProfile(profile);
+    if (profile && session.sameCredentials()) get().applyAccountProfile(profile);
   },
 
   signOutPrompt: closedSignOutPrompt,
@@ -490,18 +529,7 @@ const closedSignOutPrompt = { open: false, syncing: false, error: null };
         ensureCurrent();
         return read.success ? { project: read.project } : read.notFound ? { project: undefined } : null;
       };
-      if (!pullError) set((state) => {
-        const projects = reconcilePulledProjects(state.projects, pulled, deletedIds, new Set(state.projectDeletionQueue.filter((item) => item.scope === scope).map((item) => item.id)), serverUrl, currentUser.organizationId);
-        let projectConflicts = Object.fromEntries(Object.entries(state.projectConflicts).filter(([, conflict]) => conflict.scope !== scope || projects.some(project => project.id === conflict.projectId && project.syncStatus === 'conflict')));
-        for (const project of projects) {
-          if (project.syncStatus === 'conflict' && ownsProject(project, serverUrl, currentUser.organizationId) && deletedIds.includes(project.id)) {
-            projectConflicts[scope + '|' + project.id] = { scope, reason: 'deleted', projectId: project.id, localVersion: project.baseVersion ?? 0, serverVersion: 0, localProject: project, serverProject: { ...project, isDeleted: true }, lastModifiedByName: '', lastModifiedAt: '', diffs: [] };
-          }
-        }
-        projectConflicts = reuseRecord(state.projectConflicts, projectConflicts);
-        const activeConflict = state.activeConflict?.scope === scope ? projectConflicts[scope + '|' + state.activeConflict.projectId] ?? null : state.activeConflict;
-        return { projects, projectConflicts, activeConflict };
-      });
+      if (!pullError) set((state) => installPulledProjects(state, pulled, deletedIds, scope, serverUrl, currentUser.organizationId));
       // The cursor advances with the cache it describes; later steps read missing documents directly. An empty
       // incremental pull leaves the cache unchanged, so the previous cursor stays valid and keeps its identity.
       if (!pullError && typeof pull.serverTimestamp === 'string' && Number.isFinite(Date.parse(pull.serverTimestamp)) && (!since || pulled.length > 0)) nextCursor = { scope, serverTimestamp: pull.serverTimestamp };
@@ -662,6 +690,13 @@ const closedSignOutPrompt = { open: false, syncing: false, error: null };
     const token = () => get().syncSettings.authToken!;
     let downloaded: AccountBootstrap | null = null;
     const failed = (message: string | undefined, fallback: string): BootstrapStepResult => ({ ok: false, error: message || fallback });
+    // Colecciones: solo descarga. La primera configuración no sube lo pendiente de este equipo ni enciende la
+    // sincronización automática; eso sigue siendo decisión de quien la usa.
+    const pull = { ...transport, pullOnly: true as const };
+    const collectionStep = async (request: Promise<{ success: boolean; message: string }>, fallback: string, count?: () => number): Promise<BootstrapStepResult> => {
+      const result = await request;
+      return result.success ? { ok: true, ...(count ? { detail: String(count()) } : {}) } : failed(result.message, fallback);
+    };
     const steps: Record<CriticalBootstrapStep, Parameters<typeof runBootstrapSteps>[0]['steps'][CriticalBootstrapStep]> = {
       account: async () => {
         const result = await get().validateSession(transport);
@@ -669,7 +704,7 @@ const closedSignOutPrompt = { open: false, syncing: false, error: null };
         if (!isCurrent()) return { ok: false, error: 'La sesión cambió.' };
         // Cuenta, empresa y funciones llegan juntas; con una API sin esta ruta, los pasos siguientes las piden por la suya.
         downloaded = await AccountService.bootstrap(serverUrl, token(), organizationId, transport);
-        if (downloaded && isCurrent()) get().applyAccountProfile(downloaded.account);
+        if (downloaded && isCurrent() && canWrite()) get().applyAccountProfile(downloaded.account);
         return { ok: true };
       },
       policy: async () => {
@@ -689,6 +724,11 @@ const closedSignOutPrompt = { open: false, syncing: false, error: null };
         const version = get().companies.find((company) => company.organizationId === organizationId)?.organizationProfileVersion;
         return { ok: true, ...(version ? { detail: `Versión ${version}` } : {}) };
       },
+      // Antes que las propuestas: sin ellas, las de una carpeta oculta de la vista general aparecerían en ella.
+      folders: () => collectionStep(get().syncFoldersWithServer(pull), 'No se pudieron descargar las carpetas.', () => get().folders.length),
+      clients: () => collectionStep(get().syncClientsWithServer(pull), 'No se pudieron descargar los clientes.', () => get().clients.length),
+      quotations: () => collectionStep(get().syncQuotationsWithServer(pull), 'No se pudieron descargar las cotizaciones.', () => get().quotations.length),
+      quotationLibrary: () => collectionStep(get().syncQuotationLibraryWithServer(pull), 'No se pudieron descargar las plantillas, firmas y sellos.'),
       projects: async ({ progress, bytes, canWrite: stillOwner }) => {
         // Descarga completa (sin cursor): primero avance por bytes mientras llega el cuerpo (la parte lenta), después por
         // propuesta; deja el cursor para que la siguiente sea incremental.
@@ -699,19 +739,13 @@ const closedSignOutPrompt = { open: false, syncing: false, error: null };
         const pulled = pull.projects;
         const deletedIds = pull.deletedIds ?? [];
         const serverTimestamp = typeof pull.serverTimestamp === 'string' && Number.isFinite(Date.parse(pull.serverTimestamp)) ? pull.serverTimestamp : null;
-        set((state) => {
-          const projects = reconcilePulledProjects(state.projects, pulled, deletedIds, new Set(state.projectDeletionQueue.filter((item) => item.scope === scope).map((item) => item.id)), serverUrl, organizationId);
-          return {
-            projects,
-            ...(serverTimestamp ? { projectSyncCursor: { scope, serverTimestamp }, syncSettings: { ...state.syncSettings, lastSyncTimestamp: serverTimestamp } } : {}),
-          };
-        });
+        set((state) => ({
+          ...installPulledProjects(state, pulled, deletedIds, scope, serverUrl, organizationId),
+          ...(serverTimestamp ? { projectSyncCursor: { scope, serverTimestamp }, syncSettings: { ...state.syncSettings, lastSyncTimestamp: serverTimestamp } } : {}),
+        }));
         return { ok: true, detail: String(pulled.filter((project) => !project.isDeleted).length) };
       },
-      catalog: async () => {
-        const result = await get().syncEquipmentWithServer(transport);
-        return result.success ? { ok: true } : failed(result.message, 'No se pudo descargar el catálogo.');
-      },
+      catalog: () => collectionStep(get().syncEquipmentWithServer(pull), 'No se pudo descargar el catálogo.'),
       tariffs: async () => {
         const result = await get().fetchTariffsFromServer(transport);
         return result.success ? { ok: true } : failed(result.message, 'No se pudieron descargar las tarifas.');
@@ -756,13 +790,13 @@ const closedSignOutPrompt = { open: false, syncing: false, error: null };
       }
       if (outcome.status === 'done' && isCurrent()) {
         set({ accessBootstrapRun: null });
-        // Diferidos: solo lo que el latido de App (que se monta al desbloquear y sincroniza propuestas, clientes,
-        // cotizaciones y biblioteca) no cubre. En segundo plano, con reintento, y solo mientras esta pestaña escriba.
+        // Diferidos: lo que no hace falta para trabajar. En segundo plano, con reintento, solo mientras esta pestaña
+        // escriba, y también sin subir nada.
         void runDeferredBootstrap({
           isCurrent: () => session.isCurrent() && canWrite(),
           wait: deferredWait,
           steps: {
-            priceObservations: async () => { const r = await get().syncPriceObservations({ refresh: true }); return { ok: r.status !== 'error', error: r.message }; },
+            priceObservations: async () => { const r = await get().syncPriceObservations({ refresh: true, pullOnly: true, stillWriter: canWrite }); return { ok: r.status !== 'error', error: r.message }; },
             aiKey: async () => { await get().loadOrganizationAiKey({ fresh: true }); const state = get().organizationAiKeys?.state; return { ok: state === 'ready' || state === 'unsupported' }; },
           },
         }).catch(() => undefined);
@@ -782,13 +816,19 @@ const closedSignOutPrompt = { open: false, syncing: false, error: null };
     }
 
     const result = await SyncService.getSessionIdentity(serverUrl, authToken, options);
-    if (!session.isCurrent()) return { valid: false, error: 'La sesión cambió durante la verificación.' };
+    if (!session.sameCredentials()) return { valid: false, error: 'La sesión cambió durante la verificación.' };
+    if (options.stillWriter?.() === false) return { valid: false, error: LOCK_LOST_TEXT };
     if (result.success && result.user) {
       const freshUser = result.user;
+      // La cuenta pasó a otro espacio sin cerrar la sesión: es otra generación. Lo que estaba en vuelo queda invalidado y
+      // suelta el indicador aquí mismo, porque una sincronización descartada ya no lo toca.
+      const moved = scopeOfSession({ ...get().syncSettings, currentUser: freshUser }) !== scopeOfSession(get().syncSettings);
+      if (moved && autoSyncDebounceTimer) { clearTimeout(autoSyncDebounceTimer); autoSyncDebounceTimer = null; }
+      const released = moved ? { sessionGeneration: authenticationAttempt === sessionEpoch ? sessionEpoch : bumpSessionEpoch(), isSyncing: false, syncFeedbackMessage: null } : {};
       set((state) => {
         const syncSettings = { ...state.syncSettings, currentUser: freshUser };
         // La cuenta pasó a otra organización: su marcador no vale para el espacio nuevo.
-        return { ...changeSession(state, syncSettings), syncSettings, accessBootstrap: bootstrapForSignIn(state.accessBootstrap, scopeOfSession(syncSettings)) };
+        return { ...changeSession(state, syncSettings), ...released, syncSettings, accessBootstrap: bootstrapForSignIn(state.accessBootstrap, scopeOfSession(syncSettings)) };
       });
       // En la primera configuración la ficha llega con `/api/bootstrap`.
       if (options.transport !== 'idle') void get().refreshKnownAccount();
@@ -796,23 +836,7 @@ const closedSignOutPrompt = { open: false, syncing: false, error: null };
     }
     if (result.failure !== 'rejected') return { valid: false, error: result.error };
 
-    if (session.isCurrent()) {
-      if (isAccountRetired(result.code)) {
-        blockAccess(result.code!);
-        return { valid: false, error: result.error };
-      }
-      const epoch = bumpSessionEpoch();
-      set((state) => ({
-        syncSettings: { ...state.syncSettings, authToken: null },
-        sessionGeneration: epoch,
-        isSyncing: false,
-        activeConflict: null,
-        featurePolicyRequest: null,
-        reauthPrompt: { ...state.reauthPrompt, code: result.code },
-        syncFeedbackMessage: 'Tu sesión expiró por seguridad. Inicia sesión nuevamente; tu trabajo local se conserva.',
-      }));
-      get().ensureReauthPrompt();
-    }
+    rejectSession(result.code);
     return { valid: false, error: result.error || 'La sesión ha expirado en el servidor' };
   },
 };

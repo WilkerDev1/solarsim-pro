@@ -3,10 +3,10 @@ import { ProjectSimulation, UserProfile, UserRole } from '../types';
 import type { SolarEquipmentItem } from '../types/equipment';
 import { migrateLegacySpecs } from '../../shared/equipment';
 import { CLIENT_OUTDATED, isClientGateOpen } from '../../shared/clientVersion';
-import { CLIENT_IDENTITY_HEADER, CLIENT_IDENTITY_VALUE } from './clientIdentity';
+import { withClientIdentity } from './clientIdentity';
 import { getWebDefaultApiOrigin } from '../platform/runtime';
-import { ACCOUNT_ERROR_CODES } from '../../shared/accounts';
-import { notifyPasswordChangeRequired, notifySessionInvalidated, notifyTokenRenewed } from './sessionEvents';
+import { ACCOUNT_ERROR_CODES, PASSWORD_CHANGE_REQUIRED_BODY } from '../../shared/accounts';
+import { credentialOnHold, notifyPasswordChangeRequired, notifySessionInvalidated, notifyTokenRenewed } from './sessionEvents';
 import { clientOutdatedText, getClientOutdated, isServerBlocked, reportClientOutdated } from './clientVersionGate';
 import { isObservationId, type EquipmentPriceObservation, type GenericPriceInfo, type ObservationInput } from '../../shared/equipmentPrices';
 import { priceHistoryFilterParams, type PriceHistoryFilter } from '../../shared/priceHistoryFilter';
@@ -137,13 +137,6 @@ export async function clearInvalidToken(serverUrl: string, token: string): Promi
 
 const refreshRequests = new Map<string, Promise<string | null>>();
 
-/** Identidad del cliente en una solicitud, conservando la forma de los encabezados que recibió. */
-function withClientIdentity(headers: HeadersInit | undefined): HeadersInit {
-  if (headers instanceof Headers) { const copy = new Headers(headers); copy.set(CLIENT_IDENTITY_HEADER, CLIENT_IDENTITY_VALUE); return copy; }
-  if (Array.isArray(headers)) return [...headers.filter(([name]) => name.toLowerCase() !== CLIENT_IDENTITY_HEADER.toLowerCase()), [CLIENT_IDENTITY_HEADER, CLIENT_IDENTITY_VALUE]];
-  return { ...headers, [CLIENT_IDENTITY_HEADER]: CLIENT_IDENTITY_VALUE };
-}
-
 /** 426 con la forma `client_outdated` de la API; el cuerpo se reescribe con el texto en español para quien lo muestre. */
 const outdatedResponse = (minVersion: string | null) => Response.json({ success: false, error: clientOutdatedText(minVersion), code: CLIENT_OUTDATED, minVersion }, { status: 426 });
 
@@ -161,6 +154,15 @@ export interface TransportOptions {
    * escribir y de enviar cambios (p. ej. el catálogo no sube lo pendiente desde una pestaña que ya no tiene el control).
    */
   stillWriter?: () => boolean;
+}
+
+/** Sincronización de una colección. */
+export interface CollectionSyncOptions extends TransportOptions {
+  /**
+   * Solo descarga (primera configuración): trae lo del servidor y no envía nada. Lo pendiente de este equipo sigue en su
+   * cola y no cuenta como fallo: subirlo o resolverlo le toca a la sincronización normal.
+   */
+  pullOnly?: boolean;
 }
 
 /** Opciones propias de la lectura por inactividad. */
@@ -234,6 +236,13 @@ export async function fetchWithIdleTimeout(start: (signal: AbortSignal) => Promi
   }
 }
 
+/** Solicitud con sesión: por inactividad (`transport: 'idle'`) o con el plazo fijo de siempre. `label` nombra la descarga en el error. */
+export function fetchWithTransport(url: string, init: RequestInit, label: string, options: TransportOptions = {}): Promise<Response> {
+  return options.transport === 'idle'
+    ? fetchWithIdleTimeout((signal) => fetchWithSessionRetry(url, { ...init, signal }), label, options)
+    : fetchWithSessionRetry(url, init);
+}
+
 /** One bounded refresh on 401. A revoked account or forbidden role is never retried. */
 export async function fetchWithSessionRetry(url: string, init: RequestInit = {}, sessionServerUrl?: string): Promise<Response> {
   const authorization = new Headers(init.headers).get('Authorization');
@@ -264,6 +273,8 @@ export async function fetchWithSessionRetry(url: string, init: RequestInit = {},
       headers: { 'Content-Type': 'application/json' },
     });
   }
+  // Contraseña temporal pendiente: ni la API ni el visor reciben nada con este token hasta que se cambie.
+  if (token && base && !route.startsWith('/api/auth/') && credentialOnHold(token)) return Response.json(PASSWORD_CHANGE_REQUIRED_BODY, { status: 403 });
   // La API ya dijo que esta versión no puede sincronizar: no se reintenta hasta actualizar (trabajo local intacto).
   if (toApi && !isClientGateOpen(init.method ?? 'GET', route) && isServerBlocked(base)) return outdatedResponse(getClientOutdated()?.minVersion ?? null);
 

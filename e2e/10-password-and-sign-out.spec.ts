@@ -6,8 +6,8 @@
 import { expect, test, type Page } from '@playwright/test';
 import { ACCOUNTS, PROPOSAL_NAME, STORAGE_KEY, type SyntheticAccount } from './helpers/fixtures';
 import { installMockBackend, type MockBackend } from './helpers/mockBackend';
-import { expectNoHorizontalOverflow, expectSyntheticNetworkOnly, expectTouchTarget, gate, isMobileProject, login, openApp, seedStorage, shot, waitForSplash } from './helpers/app';
-import { goToProposals, isMobileShell, openCompany } from './helpers/navigation';
+import { composer, expectNoHorizontalOverflow, expectSyntheticNetworkOnly, expectTouchTarget, gate, isMobileProject, login, openApp, seedStorage, shot, waitForSplash } from './helpers/app';
+import { goToProposals, isMobileShell, openAssistantPanel, openCompany } from './helpers/navigation';
 
 const TEMPORARY = 'Kx7m-Tq4w-Zh9p-Rd3n';
 const OWN = 'mi-clave-propia-2026';
@@ -170,6 +170,101 @@ test('recargar en el paso no lo salta: la temporal, que ya no se recuerda, se vu
   await temporary.fill(TEMPORARY);
   await page.getByRole('button', { name: 'Guardar y continuar' }).click();
   await expect(gate(page)).toBeHidden({ timeout: 20_000 });
+  expectSyntheticNetworkOnly(backend);
+});
+
+test('una nota de voz a medias se descarta al aparecer el cambio de contraseña', async ({ page }) => {
+  const backend = await installMockBackend(page);
+  await seedStorage(page);
+  // Micrófono sintético: un tono, y se anota cuándo lo sueltan.
+  await page.addInitScript(() => {
+    const mic = { opened: 0, released: 0 };
+    (window as unknown as { __mic: typeof mic }).__mic = mic;
+    navigator.mediaDevices.getUserMedia = async () => {
+      const context = new AudioContext();
+      const tone = context.createOscillator();
+      const out = context.createMediaStreamDestination();
+      tone.connect(out);
+      tone.start();
+      mic.opened++;
+      for (const track of out.stream.getTracks()) {
+        const stop = track.stop.bind(track);
+        track.stop = () => { mic.released++; stop(); };
+      }
+      return out.stream;
+    };
+  });
+  const mic = () => page.evaluate(() => (window as unknown as { __mic: { opened: number; released: number } }).__mic);
+  await openApp(page, ACCOUNTS.EDITOR);
+  await openAssistantPanel(page);
+  await composer(page).fill('Borrador sin enviar');
+  await page.getByRole('button', { name: 'Grabar nota de voz' }).click();
+  await expect(page.getByRole('button', { name: 'Descartar nota de voz' })).toBeVisible();
+  expect(await mic()).toEqual({ opened: 1, released: 0 });
+
+  backend.team.touch(ACCOUNTS.EDITOR.id, { password: TEMPORARY, mustChangePassword: true });
+  await refocus(page);
+  await expect(passwordTitle(page)).toBeVisible();
+  await expect.poll(async () => (await mic()).released, { message: 'la puerta suelta el micrófono' }).toBe(1);
+  await page.getByLabel('Contraseña temporal', { exact: true }).fill(TEMPORARY);
+  await page.getByLabel('Nueva contraseña', { exact: true }).fill(OWN);
+  await page.getByLabel('Repite la contraseña').fill(OWN);
+  await page.getByRole('button', { name: 'Guardar y continuar' }).click();
+  await expect(page.getByTestId('password-overlay')).toHaveCount(0);
+  // Detrás no quedó grabando nadie, lo escrito sigue y el audio no salió del equipo.
+  await expect(page.getByRole('button', { name: 'Descartar nota de voz' })).toHaveCount(0);
+  await expect(composer(page)).toHaveValue('Borrador sin enviar');
+  expect(await mic()).toEqual({ opened: 1, released: 1 });
+  expect(backend.gemini).toEqual([]);
+  expectSyntheticNetworkOnly(backend);
+});
+
+test('los atajos de la app no actúan detrás del cambio de contraseña', async ({ page }, testInfo) => {
+  test.skip(isMobileProject(testInfo), 'atajos de teclado: solo PC');
+  const backend = await installMockBackend(page);
+  await seedStorage(page);
+  await openApp(page, ACCOUNTS.EDITOR);
+  await goToProposals(page);
+  await page.getByRole('button', { name: /Nueva simulación/i }).first().click();
+  const behind = page.getByRole('dialog', { name: /Nueva Simulación Solar/i });
+  const draft = behind.locator('input[type="text"]').first();
+  await expect(draft).toBeFocused();
+  await draft.fill('Ferretería a medio escribir');
+  // Oyente en captura sobre `document`, como los de varias ventanas de la app (Escape y trampas de foco).
+  await page.evaluate(() => {
+    const seen: string[] = [];
+    (window as unknown as { __keys: string[] }).__keys = seen;
+    document.addEventListener('keydown', (event) => seen.push(event.key), true);
+    window.addEventListener('keydown', (event) => seen.push(`window:${event.key}`));
+  });
+  backend.team.touch(ACCOUNTS.EDITOR.id, { password: TEMPORARY, mustChangePassword: true });
+  await refocus(page);
+  await expect(passwordTitle(page)).toBeVisible();
+  // Con el foco en un campo del paso y sin foco en nada (tras pulsar en el fondo).
+  for (const blurred of [false, true]) {
+    await page.getByLabel('Contraseña temporal', { exact: true }).focus();
+    if (blurred) await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+    for (const key of ['Escape', 'Control+z', 'Control+Shift+z']) await page.keyboard.press(key);
+  }
+  const leaked = await page.evaluate(() => (window as unknown as { __keys: string[] }).__keys.filter((key) => key.startsWith('window:') || key === 'Escape'));
+  expect(leaked).toEqual([]);
+  // El teclado sí sirve en el paso: el ⓘ se cierra con Escape y se recorre con Tab.
+  const tip = page.getByTestId('password-overlay').locator('button[aria-describedby]').first();
+  await tip.focus();
+  const text = page.locator(`[id="${await tip.getAttribute('aria-describedby')}"]`);
+  await expect(text).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(text).toBeHidden();
+  await page.getByLabel('Contraseña temporal', { exact: true }).focus();
+  await page.keyboard.press('Tab');
+  expect(await page.evaluate(() => !!document.activeElement?.closest('[data-testid="password-overlay"]'))).toBe(true);
+  await expect(page.getByLabel('Contraseña temporal', { exact: true })).not.toBeFocused();
+  await page.getByLabel('Contraseña temporal', { exact: true }).fill(TEMPORARY);
+  await page.getByLabel('Nueva contraseña', { exact: true }).fill(OWN);
+  await page.getByLabel('Repite la contraseña').fill(OWN);
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('password-overlay')).toHaveCount(0);
+  await expect(draft).toHaveValue('Ferretería a medio escribir');
   expectSyntheticNetworkOnly(backend);
 });
 

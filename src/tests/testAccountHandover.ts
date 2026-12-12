@@ -93,6 +93,16 @@ try {
   const asAna = { ...asBeto, ...changeSession(asBeto, session('ana')) };
   assert.deepEqual(asAna.accountPending, {});
   assert.ok(asAna.folders!.some((f) => f.id === 'f-priv') && asAna.clientChanges!.c1);
+  // Sus precios en cola viajan con sus pendientes: la otra cuenta no los tiene, y vuelven iguales y con su registro vivo.
+  const priceOf = (n: number, userId: string) => ({ id: `po-${n}`, equipmentId: 'eq-ana', kind: 'generic', priceUSD: n, source: 'manual', observedAt: '2026-12-01T00:00:00.000Z', scope, userId });
+  const queued = { pricePending: { observations: [priceOf(1, 'ana'), priceOf(2, 'tercera')], voids: [{ id: 'po-9', scope, userId: 'ana' }] }, proposalPriceLive: { 'p|eq-ana': 'po-1', 'p|eq-x': 'po-servidor' } };
+  const pricedAna = { ...ana, ...queued } as never as typeof ana;
+  const pricedBeto = { ...pricedAna, ...changeSession(pricedAna, session('beto')), syncSettings: session('beto') };
+  assert.deepEqual([pricedBeto.pricePending.observations.map((o) => o.id), pricedBeto.pricePending.voids, pricedBeto.proposalPriceLive], [['po-2'], [], { 'p|eq-x': 'po-servidor' }]);
+  const pricedBack = changeSession(pricedBeto, session('ana'));
+  assert.deepEqual(pricedBack.pricePending!.observations.map((o) => o.id).sort(), ['po-1', 'po-2']);
+  assert.deepEqual([pricedBack.pricePending!.voids, pricedBack.proposalPriceLive], [queued.pricePending.voids, queued.proposalPriceLive]);
+
   // Renovar o verificar la misma sesión no toca nada.
   assert.equal(changeSession(ana, session('ana')).projectSyncCursor, ana.projectSyncCursor);
   // Un archivo de una versión anterior no dice de quién es: sigue como estaba.

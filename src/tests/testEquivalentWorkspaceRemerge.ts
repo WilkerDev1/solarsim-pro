@@ -5,7 +5,8 @@
  *  2. Enlaces entre propuestas en ciclo: si no se estabilizan se corta pronto, y con varios resultados estables se repite el
  *     de la fusión anterior.
  *  3. Parejas de espacios aleatorias con semilla fija: fusionar una, dos y tres veces da lo mismo, sin enlaces a ids que no
- *     existen y sin perder ningún documento pendiente.
+ *     existen y sin perder ningún documento ni precio pendiente; un registro de precio con el mismo id lleva el mismo
+ *     contenido (la API rechaza el mismo id con otro).
  */
 import assert from 'node:assert/strict';
 import { emptyWorkspace, type OrganizationWorkspace } from '../store/sync/organizationWorkspace';
@@ -176,6 +177,30 @@ function randomSide(r: Random): Full {
   });
 }
 
+/**
+ * Precios en cola, sobre una pareja ya creada: el mismo id es siempre el mismo registro, esté en un espacio o en los dos.
+ * Con su propio generador: las semillas siguen dando los mismos documentos.
+ */
+function withRandomPrices(seed: number, ...sides: [Full, Full]): [Full, Full] {
+  const r = seeded(seed ^ 0x5bd1e995);
+  const po = (n: number) => `po-00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+  const common = { priceUSD: 100, observedAt: stamp, scope: SCOPE, userId: USER };
+  const records = [
+    { ...common, id: po(3), equipmentId: r.pick(['e', 'otro']), kind: 'generic' as const, source: 'proposal' as const, derivedFromId: po(r.pick([1, 2])) },
+    { ...common, id: po(1), equipmentId: r.pick(['e', 'otro']), kind: 'observation' as const, source: 'proposal' as const, projectId: r.pick(PROJECTS) },
+    { ...common, id: po(2), equipmentId: r.pick(['e', 'otro']), kind: 'observation' as const, source: 'proposal' as const, projectId: r.pick(PROJECTS) },
+  ];
+  return sides.map((side) => {
+    const observations = records.filter(() => r.chance(0.7));
+    return {
+      ...side,
+      projects: side.projects.map((p) => (r.chance(0.5) ? { ...p, specs: { ...p.specs, panels: [{ ...p.specs.panels![0], genericPriceInfo: { priceUSD: 100, observedAt: stamp, observationId: po(3) } }] } } : p)),
+      pricePending: { observations, voids: observations.filter(() => r.chance(0.2)).map(({ id }) => ({ id, scope: SCOPE, userId: USER })) },
+      proposalPriceLive: Object.fromEntries(observations.flatMap((o) => ('projectId' in o ? [[`${o.projectId}|${o.equipmentId}`, o.id]] : []))),
+    };
+  }) as [Full, Full];
+}
+
 /** Las primeras, más las que cambiaban al refusionar en versiones anteriores de la fusión. */
 const SEEDS = [...Array.from({ length: Number(process.env.REMERGE_PAIRS) || 450 }, (_, index) => index + 1), 1082, 1223, 1842, 2201, 26384];
 check(`${SEEDS.length} parejas aleatorias: refusionar no cambia nada`, () => {
@@ -183,8 +208,7 @@ check(`${SEEDS.length} parejas aleatorias: refusionar no cambia nada`, () => {
   let first = '';
   for (const seed of SEEDS) {
     const r = seeded(seed);
-    const a = randomSide(r);
-    const b = randomSide(r);
+    const [a, b] = withRandomPrices(seed, randomSide(r), randomSide(r));
     const merged = merge(a, b);
     try {
       const present = new Set(merged.projects.map((p) => p.id));
@@ -194,6 +218,16 @@ check(`${SEEDS.length} parejas aleatorias: refusionar no cambia nada`, () => {
         for (const p of w.projects.filter((item) => item.syncStatus === 'pending')) assert.ok(merged.projects.some((m) => m.client.name.startsWith(p.client.name) && !!m.isDeleted === !!p.isDeleted), `se perdió la propuesta ${p.id}`);
         for (const q of w.quotations.filter((item) => w.quotationChanges[item.id])) assert.ok(merged.quotations.some((m) => m.projectLabel.startsWith(q.projectLabel)), `se perdió la cotización ${q.id}`);
       }
+      const prices = new Map(merged.pricePending.observations.map((o) => [o.id, o]));
+      assert.equal(prices.size, merged.pricePending.observations.length, 'registros de precio sin repetir');
+      const copyOf = (id: string | undefined, name: string) => id === name || !!id?.startsWith('proj-') || !!id?.startsWith('eq-');
+      for (const w of [a, b]) for (const o of w.pricePending.observations) {
+        if (prices.has(o.id)) assert.deepEqual(prices.get(o.id), o, `${o.id}: mismo id con otro contenido`);
+        else assert.ok(merged.pricePending.observations.some((m) => m.kind === o.kind && copyOf(m.equipmentId, o.equipmentId) && (!o.projectId || copyOf(m.projectId, o.projectId))), `se perdió el precio ${o.id}`);
+      }
+      const known = new Set([...prices.keys(), ...[a, b].flatMap((w) => w.pricePending.observations.map((o) => o.id)), ...[1, 2, 3].map((n) => `po-00000000-0000-4000-8000-${String(n).padStart(12, '0')}`)]);
+      for (const id of [...Object.values(merged.proposalPriceLive), ...merged.pricePending.observations.map((o) => o.derivedFromId), ...merged.projects.map((p) => p.specs.panels?.[0].genericPriceInfo?.observationId)])
+        assert.ok(!id || known.has(id), `nombra un precio que no existe: ${id}`);
       assertStable(merged, b);
     } catch (error) { broken.push(String(seed)); first ||= (error as Error).message; }
   }

@@ -113,6 +113,14 @@ try {
   assert.doesNotMatch(section(render(), 'folders'), /Sincronizar carpetas|cambió en el servidor/, 'sin avisos no se pinta nada');
   assert.match(read('../components/quotations/hub/QuotationsTreeSidebar.tsx'), /<SidebarFolderSyncNotices \/>/);
 
+  // Conflicto de otra cuenta: sin «Editar», con el motivo en un ⓘ.
+  useSimulationStore.setState({ folderChanges: { 'f-vip': { revision: 'r', ownerId: 'otra', baseVersion: 1, serverDeleted: true } } });
+  const foreign = section(render(), 'folders');
+  assert.doesNotMatch(foreign, /Editar la carpeta «Clientes VIP»/);
+  assert.match(foreign, /Editar la carpeta «Sin uso»/);
+  assert.match(foreign, /aria-label="Conflicto de otra cuenta en «Clientes VIP»"/);
+  useSimulationStore.setState({ folderChanges: {} });
+
   // ── 5. LECTOR: sin crear ni editar carpetas, y nada se arrastra ───────────────────────────────────────────────────
   useSimulationStore.setState({ syncSettings: { ...initial.syncSettings, serverUrl: 'https://qa.example.invalid', authToken: 'synthetic', currentUser: { id: 'u-r', name: 'Lectora', email: 'r@example.invalid', role: 'LECTOR', organizationId: 'org' } } });
   const reader = render({ readOnly: true, folderId: 'f-vip' });

@@ -6,12 +6,15 @@
  * plano, con reintento. Ver docs/WEB_RUNTIME.md («Puerta de acceso»).
  */
 
-export const CRITICAL_BOOTSTRAP_STEPS = ['account', 'policy', 'company', 'projects', 'catalog', 'tariffs'] as const;
-export type CriticalBootstrapStep = (typeof CRITICAL_BOOTSTRAP_STEPS)[number];
 /**
- * Diferidos: solo lo que el latido de App no cubre. Clientes, cotizaciones y biblioteca los sincroniza
- * `syncProjectsWithServer` en cuanto App se monta (al desbloquear), así que repetirlos aquí haría una segunda pasada.
+ * Todas las colecciones del espacio son críticas: con la sincronización automática apagada nadie más las descargaría, y
+ * un diferido vive solo en memoria (tres intentos; se pierde si se cierra la app). Las carpetas van antes que las
+ * propuestas (`hideFromGeneral`) y los clientes antes que lo que los enlaza. Son solo descargas: lo pendiente de este
+ * equipo no sube aquí.
  */
+export const CRITICAL_BOOTSTRAP_STEPS = ['account', 'policy', 'company', 'folders', 'clients', 'projects', 'quotations', 'quotationLibrary', 'catalog', 'tariffs'] as const;
+export type CriticalBootstrapStep = (typeof CRITICAL_BOOTSTRAP_STEPS)[number];
+/** Diferidos: lo que no es trabajo del espacio y se puede usar la app sin ello (los precios vuelven con cualquier sincronización; la clave, al abrir la app). */
 export const DEFERRED_BOOTSTRAP_STEPS = ['priceObservations', 'aiKey'] as const;
 export type DeferredBootstrapStep = (typeof DEFERRED_BOOTSTRAP_STEPS)[number];
 
@@ -19,7 +22,11 @@ export const BOOTSTRAP_STEP_LABELS: Record<CriticalBootstrapStep | DeferredBoots
   account: 'Cuenta',
   policy: 'Funciones de la organización',
   company: 'Empresa y marca',
+  folders: 'Carpetas',
+  clients: 'Clientes',
   projects: 'Propuestas',
+  quotations: 'Cotizaciones',
+  quotationLibrary: 'Plantillas, firmas y sellos',
   catalog: 'Catálogo de equipos',
   tariffs: 'Tarifas',
   priceObservations: 'Historial de precios',

@@ -58,8 +58,9 @@ export function registerProjectsRoutes(app: Hono, deps: Dependencies): void {
         [user.organizationId],
       );
       await client.query("COMMIT");
-      // Activity of the account (agents excluded): throttled, never `version` nor `updated_at`.
-      if (!user.agent) await touchLastSeen(pool, user.id);
+      // Activity of the account (agents excluded): throttled, never `version` nor `updated_at`. On this same connection:
+      // asking the pool for another one while holding this would exhaust it under concurrent pulls.
+      if (!user.agent) await touchLastSeen(client, user.id);
       return projectJson(c, pool, user.organizationId, {
         success: true,
         serverTimestamp: cursor,
