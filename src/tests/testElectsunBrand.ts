@@ -2,8 +2,8 @@
 // documentos nuevos. Sin sesión o antes de sincronizar, Electsun (nunca «Mi empresa»); con el perfil del servidor, ese
 // perfil, y lo que el servidor no envía, de fábrica; un campo vacío es un dato quitado por ADMIN. La cabecera del PDF
 // (banda de color) usa el logo blanco; la portada, el visor web y las cotizaciones, el de color. Lo guardado no cambia
-// (lo fija testBrandSavedProposalsGolden), salvo el nombre de marcador «Mi empresa» de las propuestas del membrete local
-// de fábrica sin configurar, que sigue a la marca sin reescribirse.
+// (lo fija testBrandSavedProposalsGolden), salvo el nombre de marcador «Mi empresa»: nunca es una personalización y sigue
+// siempre al emisor, sin reescribirse (decisión del usuario, 2026-12-11: «que pasen todos a Electsun»).
 import assert from 'node:assert/strict';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -15,10 +15,11 @@ import { ELECTSUN_EMBLEM_WATERMARK_BASE64, ELECTSUN_LOGO_COLOR_BASE64, ELECTSUN_
 import {
   ELECTSUN_BUILT_IN_BRAND, ELECTSUN_COMPANY_PROFILE, brandedOrganizationCompany, issuerCompanyForProposal, resolveIssuerCompany, sharedProfilePatch,
 } from '../features/brand/electsunBrand';
-import { documentTextContextFor } from '../utils/documentTextContext';
+import { documentCompany, documentTextContextFor } from '../utils/documentTextContext';
 import { resolveDocumentText } from '../../shared/documentTexts';
 import { documentLogo, webHeaderLogo } from '../utils/documentLogo';
-import { issuerFromCompany, newDocumentCompany } from '../features/quotations/issuer';
+import { issuerFromCompany, newDocumentCompany, stampForIssuer } from '../features/quotations/issuer';
+import { publishedIssuerFields } from '../services/shareProposalService';
 import { proposalConversionContext } from '../features/quotations/proposalConversion';
 import { buildProjectFromDraft } from '../domain/proposalDraft';
 import { executeAssistantToolset } from '../features/agentTools/appAssistant/toolset';
@@ -168,7 +169,8 @@ try {
   assert.deepEqual([s().getActiveProject().customization?.companyName, s().getActiveProject().customization?.headerLogoBase64], ['Solar Caribe SRL', 'data:image/png;base64,TE9D']);
   assert.equal(issuerCompanyForProposal(s(), local.id), local);
 
-  // 6. «Mi empresa» guardado: sigue a la marca solo si el membrete de la propuesta es el local de fábrica sin configurar.
+  // 6. «Mi empresa» guardado nunca se imprime: sigue al membrete de la propuesta y, si no hay otro, a Electsun. Antes quedaba
+  // congelado fuera del local de fábrica sin configurar; lo cambia la decisión del usuario (2026-12-11).
   // La copia sin marca que hacía el membrete de fábrica sin configurar (todo vacío salvo el nombre).
   const saved = (companyProfileId: string, companyName = 'Mi empresa'): ProjectSimulation => ({ ...offline, companyProfileId, customization: { ...offline.customization, companyName,
     companyPhone: '', companyEmail: '', companyRnc: '', companyFooterText: '', companyWebsite: '', companyInstagram: '', companySlogan: '', coverLogoBase64: '', headerLogoBase64: '', webHeaderLogoBase64: '', watermarkLogoBase64: '' } });
@@ -178,33 +180,36 @@ try {
   assert.equal(textOf('company.phone', placeholder).text, '', 'los demás datos guardados se respetan');
   assert.equal(placeholder.customization?.companyName, 'Mi empresa', 'sin reescribir lo guardado');
   signedOut({ companies: [{ ...factory }, local] });
-  assert.equal(textOf('company.name', saved(local.id)).text, 'Mi empresa', 'escrito en otro membrete: es un nombre propio');
+  assert.equal(textOf('company.name', saved(local.id)).text, 'Solar Caribe SRL', 'en otro membrete: el nombre de ese membrete');
   signedOut({ companies: [{ ...factory, name: 'Acme Solar' }] });
-  assert.equal(textOf('company.name', saved(factory.id)).text, 'Mi empresa', 'el de fábrica ya configurado: sigue congelado');
+  assert.equal(textOf('company.name', saved(factory.id)).text, 'Acme Solar', 'el de fábrica ya configurado: su nombre');
   signedOut();
   await signIn({ name: 'Electsun S.R.L.', commercialName: 'ELECTSUN SRL', rncOrId: '' });
   assert.equal(textOf('company.name', saved(factory.id)).text, 'ELECTSUN SRL', 'con la organización: su nombre');
-  assert.equal(textOf('company.name', saved('org-company:org-qa')).text, 'Mi empresa', 'en el membrete de la organización es un nombre escrito');
+  assert.equal(textOf('company.name', saved('org-company:org-qa')).text, 'ELECTSUN SRL', 'en el membrete de la organización: su nombre');
   assert.equal(issuerCompanyForProposal(s(), factory.id).id, 'org-company:org-qa');
 
-  // 7. «Sin configurar» se decide con evidencia, nunca solo por el id ni por un nombre histórico; ante la duda, congelado.
-  // 7.1 El membrete de fábrica se configuró («Acme»), se escribió «Mi empresa» a mano y después se borró el membrete.
+  // 7. Los demás datos: «sin configurar» se decide con evidencia, nunca solo por el id ni por un nombre histórico.
+  // 7.1 Membrete borrado o propuesta con otros datos: «Mi empresa» tampoco se conserva (decisión del usuario, 2026-12-11);
+  // el teléfono guardado, sí.
   const acmeSaved: ProjectSimulation = { ...offline, companyProfileId: factory.id, customization: { ...offline.customization, companyName: 'Mi empresa', companyPhone: '809-000-0004', coverLogoBase64: 'data:image/png;base64,QUNNRQ==' } };
   const factoryCopy: ProjectSimulation = { ...offline, companyProfileId: factory.id, customization: { ...offline.customization, companyName: 'Mi empresa', companyPhone: '', companyEmail: '', companyRnc: '', companyFooterText: '', companyWebsite: '', companyInstagram: '', companySlogan: '', coverLogoBase64: '', headerLogoBase64: '', webHeaderLogoBase64: '', watermarkLogoBase64: '' } };
   const orgOnly = s().companies.filter((c) => c.organizationId);
   store.setState({ companies: orgOnly, activeCompanyId: orgOnly[0].id });
-  assert.equal(textOf('company.name', acmeSaved).text, 'Mi empresa', 'membrete borrado: no hay evidencia de que estuviera sin configurar');
-  assert.equal(textOf('company.name', factoryCopy).text, 'Mi empresa', 'ni siquiera con la copia de fábrica: sin el membrete, congelado');
+  assert.equal(textOf('company.name', acmeSaved).text, 'ELECTSUN SRL', 'membrete borrado: el de la organización');
+  assert.equal(textOf('company.phone', acmeSaved).text, '809-000-0004');
+  assert.equal(textOf('company.name', factoryCopy).text, 'ELECTSUN SRL');
   store.setState({ companies: [...orgOnly, { ...factory, isDefault: false }] });
-  assert.equal(textOf('company.name', acmeSaved).text, 'Mi empresa', 'la copia de la propuesta no es la de fábrica: congelado');
+  assert.equal(textOf('company.name', acmeSaved).text, 'ELECTSUN SRL', 'con otros datos guardados, también');
   assert.equal(textOf('company.name', factoryCopy).text, 'ELECTSUN SRL');
 
-  // 7.2 El de fábrica configurado («Acme Solar»/«Acme») con una plantilla que dice «Mi empresa»: se respeta, como antes.
+  // 7.2 El de fábrica configurado («Acme Solar»/«Acme») con una plantilla que dice «Mi empresa»: la propuesta nueva
+  // nace con el nombre del membrete (antes copiaba el marcador; decisión del usuario, 2026-12-11).
   const acme: CompanyProfile = { ...factory, name: 'Acme Solar', commercialName: 'Acme' };
   signedOut({ companies: [acme], documentTemplatesByCompany: { [factory.id]: { companyName: 'Mi empresa' } } });
   await tick();
   s().createNewProject('Acme con plantilla');
-  assert.equal(s().getActiveProject().customization?.companyName, 'Mi empresa');
+  assert.equal(s().getActiveProject().customization?.companyName, 'Acme');
 
   // 7.3 Un nombre histórico no basta: razón social sembrada pero nombre comercial, teléfono y logo propios → se usa lo suyo.
   const caribe: CompanyProfile = { ...factory, name: 'Electsun Dominicana S.R.L.', commercialName: 'Solar Caribe', phone: '809-000-0005', logoBase64: 'data:image/png;base64,Q0FSSUJF' };
@@ -236,6 +241,56 @@ try {
   const chosen = s().getActiveProject().customization!;
   assert.deepEqual([chosen.companyPhone, chosen.coverLogoBase64, chosen.headerLogoBase64, chosen.webHeaderLogoBase64, chosen.companyEmail], ['', '', '', '', 'info@electsun.com.do'],
     'los vacíos personalizados se respetan; lo demás sigue a la marca');
+
+  // 7.6 Hallazgo de revisión: en una propuesta antigua del de fábrica sin configurar, editar solo el teléfono no devuelve el
+  // nombre a «Mi empresa» (hoja, PDF, enlace, cotización y plantilla), sin sesión y con la organización sincronizada.
+  for (const synced of [false, true]) {
+    signedOut();
+    // Perfil sin nombre comercial: el nombre es el resuelto con la marca, el mismo que sale sin sesión.
+    if (synced) await signIn({ name: 'Electsun S.R.L.', rncOrId: '' }, 9);
+    store.setState({ projects: [{ ...factoryCopy, id: 'antigua-telefono' }], activeProjectId: 'antigua-telefono' });
+    assert.equal(textOf('company.name', s().getActiveProject()).text, 'ELECTSUN SRL');
+    s().setDocumentTexts({ 'company.phone': '809-777-8888' });
+    const edited = s().getActiveProject();
+    const where = synced ? 'con la organización' : 'sin sesión';
+    assert.equal(edited.customization?.companyName, 'Mi empresa', 'lo guardado no se reescribe');
+    assert.deepEqual([textOf('company.name', edited).text, textOf('company.name', edited).isCustomized], ['ELECTSUN SRL', false], where);
+    assert.deepEqual([textOf('company.phone', edited).text, textOf('company.email', edited).text], ['809-777-8888', ''], `${where}: teléfono editado y correo vacío guardados`);
+    const issuer = documentCompany(s().companies, edited);
+    assert.equal(issuer, documentCompany(s().companies, edited), 'misma referencia: lo usan selectores del store');
+    const editedCover = renderToStaticMarkup(React.createElement(DocumentEditorProvider, { project: edited, summary: s().getFinancialSummary(), currentDateStr: '11 dic', company: issuer,
+      children: React.createElement(PDFCoverPage, { project: edited, summary: s().getFinancialSummary(), activeTheme: theme, currentDateStr: '11 dic' }) }));
+    assert.ok(/ELECTSUN SRL/i.test(editedCover) && editedCover.includes('809-777-8888') && !/mi empresa/i.test(editedCover), `${where}: PDF`);
+    const published = publishedIssuerFields(edited, documentTextContextFor(s(), edited, 'legacy'));
+    assert.deepEqual([published.companyName, published.companyPhone], ['ELECTSUN SRL', '809-777-8888'], `${where}: enlace`);
+    assert.equal(proposalConversionContext(s(), edited.companyProfileId).company?.name, 'Electsun S.R.L.', `${where}: cotización`);
+    s().saveCurrentProjectAsDefaultDocumentTemplate();
+    const phoneTemplate = s().documentTemplatesByCompany[factory.id] ?? {};
+    assert.deepEqual(['companyName' in phoneTemplate, phoneTemplate.companyPhone], [false, '809-777-8888'], `${where}: plantilla`);
+  }
+
+  // 7.7 El membrete mismo se llama «Mi empresa» pero tiene datos propios: solo su nombre es el de Electsun.
+  const phoneOnly: CompanyProfile = { ...factory, phone: '809-000-0006', signatureSealBase64: 'data:image/png;base64,U0VMTE8=' };
+  for (const own of [phoneOnly, { ...phoneOnly, id: 'comp-otro' }]) {
+    signedOut({ companies: [own], activeCompanyId: own.id });
+    assert.equal(s().getActiveCompany(), s().getActiveCompany());
+    assert.deepEqual([s().getActiveCompany().name, s().getActiveCompany().commercialName, s().getActiveCompany().phone], ['Electsun S.R.L.', 'ELECTSUN SRL', '809-000-0006']);
+    assert.equal(textOf('company.name', saved(own.id)).text, 'ELECTSUN SRL');
+    assert.equal(textOf('company.name', saved('comp-borrado')).text, 'ELECTSUN SRL', 'sin membrete ni organización: la marca');
+    assert.equal(stampForIssuer(s().companies, issuerFromCompany(newDocumentCompany(s()))), phoneOnly.signatureSealBase64, 'su cotización conserva su sello');
+    await tick();
+    s().createNewProject('Solo con teléfono');
+    s().saveCurrentProjectAsDefaultDocumentTemplate();
+    assert.ok(!('companyName' in (s().documentTemplatesByCompany[own.id] ?? {})), 'la plantilla no fija el nombre resuelto');
+  }
+  // Con nombre comercial propio, ese es su único nombre: la razón social «Mi empresa» tampoco llega a la cotización.
+  signedOut({ companies: [{ ...phoneOnly, commercialName: 'Marca local' }] });
+  assert.deepEqual([s().getActiveCompany().name, s().getActiveCompany().commercialName], ['Marca local', 'Marca local']);
+  // Un perfil compartido llamado «Mi empresa» es uno sin nombre: usa el de fábrica.
+  signedOut();
+  await signIn({ name: 'Mi empresa', rncOrId: '', phone: '809-111-2222' }, 11);
+  assert.deepEqual([s().getActiveCompany().name, s().getActiveCompany().phone], ['Electsun S.R.L.', '809-111-2222']);
+  assert.equal(textOf('company.name', saved(factory.id)).text, 'ELECTSUN SRL');
 
   // 8. Centro empresarial: guardar el perfil compartido envía solo lo modificado respecto de lo mostrado (resuelto con la marca).
   const listed: CompanyProfile = { ...DEFAULT_LOCAL_COMPANY, id: 'org-company:org-qa', organizationId: 'org-qa', organizationProfileVersion: 4, name: 'Electsun S.R.L.', rncOrId: '', phone: '809-111-2222', organizationProfileFields: ['name', 'rncOrId', 'phone'] };

@@ -1,14 +1,15 @@
-import { issuerDisplayName, RETIRED_COMPANY_NAMES } from '../../../shared/documentTexts';
+import { isPlaceholderCompanyName, issuerDisplayName, RETIRED_COMPANY_NAMES } from '../../../shared/documentTexts';
 import { ELECTSUN_EMBLEM_WATERMARK_BASE64, ELECTSUN_LOGO_COLOR_BASE64, ELECTSUN_LOGO_WHITE_BASE64 } from '../../assets/electsunLogo';
-import { DEFAULT_LOCAL_COMPANY, type CompanyProfile, type DocumentCustomization } from '../../types';
+import { DEFAULT_LOCAL_COMPANY, type CompanyProfile } from '../../types';
 import { FACTORY_EXAMPLE_COMPANY } from '../../store/persistence/companyProfiles';
-import { companyDocumentSnapshot } from '../../utils/companyDocumentSnapshot';
 
 /**
  * Marca de Electsun que viene de fábrica en la instalación (docs/COMPANY_CENTER.md, «Marca de fábrica»). Es única: la
  * app emite como Electsun con sesión y sin ella. Regla de resolución (`brandedOrganizationCompany`): manda el último
  * perfil confirmado por el servidor; un campo que el servidor no envía usa el de fábrica y uno vacío (`''`) es un dato
- * que ADMIN quitó. Nada de esto reescribe propuestas guardadas: solo decide qué copian los documentos nuevos.
+ * que ADMIN quitó. Nada de esto reescribe propuestas guardadas: decide qué copian los documentos nuevos. El nombre de
+ * marcador «Mi empresa» nunca es un nombre propio: en un membrete (`namedIssuer`) o guardado en una propuesta
+ * (`isInheritedIssuerName`, `documentCompany`) siempre da paso al del emisor.
  */
 
 /** Campos de la marca que el perfil del servidor puede sustituir (o quitar con `''`). */
@@ -59,7 +60,7 @@ const FACTORY_NAMES = [DEFAULT_LOCAL_COMPANY.name, ...RETIRED_COMPANY_NAMES];
  */
 export function isFactoryNamedCompany(company: CompanyProfile | undefined): company is CompanyProfile {
   return !!company && company.id === DEFAULT_LOCAL_COMPANY.id
-    && (RETIRED_COMPANY_NAMES.includes(company.name) || issuerDisplayName(company) === DEFAULT_LOCAL_COMPANY.name);
+    && (RETIRED_COMPANY_NAMES.includes(company.name) || isPlaceholderCompanyName(issuerDisplayName(company)));
 }
 
 const emptyOrExample = (company: CompanyProfile, field: keyof CompanyProfile) => {
@@ -80,30 +81,14 @@ export function isUnconfiguredFactoryCompany(company: CompanyProfile | undefined
     .every((field) => emptyOrExample(company, field));
 }
 
-/** Copia del emisor sin marca que hacía el membrete de fábrica sin configurar al crear una propuesta (todo vacío). */
-const FACTORY_DOCUMENT_COPY: Record<string, unknown> = companyDocumentSnapshot(DEFAULT_LOCAL_COMPANY);
-
-/**
- * ¿La propuesta guardó la copia del membrete de fábrica sin configurar (la sin marca de versiones anteriores o la de la
- * marca de fábrica)? Todos sus datos del emisor (salvo el nombre) son los de esa copia o no se guardaron. Es la evidencia
- * de que su «Mi empresa» no se escribió a mano ni se copió de un membrete configurado.
- */
-export function isFactoryDocumentCopy(customization: Partial<DocumentCustomization> | undefined): boolean {
-  const stored = (customization ?? {}) as Record<string, unknown>;
-  const matches = (copy: Record<string, unknown>) => Object.entries(copy).every(([field, value]) => field === 'companyName' || stored[field] === undefined || stored[field] === value);
-  // También la copia con la marca de fábrica que hace esta versión en ese mismo membrete (sin sesión).
-  return matches(FACTORY_DOCUMENT_COPY) || matches(brandDocumentCopy());
-}
-
-let brandCopy: Record<string, unknown> | undefined;
-const brandDocumentCopy = () => (brandCopy ??= companyDocumentSnapshot(ELECTSUN_BRAND_COMPANY));
-
 /**
  * ¿El servidor envió este campo en el perfil confirmado? Con la lista guardada (`organizationProfileFields`) es exacto.
  * Un perfil aplicado por una versión anterior no la tiene hasta la próxima sincronización: entonces cuenta como enviado
- * todo campo con valor, también vacío (puede ser un dato quitado por ADMIN), y como ausente lo que nunca llegó.
+ * todo campo con valor, también vacío (puede ser un dato quitado por ADMIN), y como ausente lo que nunca llegó. El nombre
+ * de marcador («Mi empresa») cuenta como ausente: no es un nombre.
  */
 function sentByServer(company: CompanyProfile, field: BrandField): boolean {
+  if (isPlaceholderCompanyName(company[field])) return false;
   return company.organizationProfileFields ? company.organizationProfileFields.includes(field) : company[field] !== undefined;
 }
 
@@ -132,18 +117,51 @@ const builtIn = new WeakMap<CompanyProfile, CompanyProfile>();
 function builtInFor(company: CompanyProfile): CompanyProfile {
   const cached = builtIn.get(company);
   if (cached) return cached;
-  const result: CompanyProfile = { ...company, ...ELECTSUN_BUILT_IN_BRAND, factoryPlaceholderName: DEFAULT_LOCAL_COMPANY.name };
+  const result: CompanyProfile = { ...company, ...ELECTSUN_BUILT_IN_BRAND };
   builtIn.set(company, result);
   return result;
 }
 
+/** ¿Es el membrete local de fábrica sin configurar presentado con la marca (`builtInFor`)? Solo la marca trae logo blanco. */
+export const isBuiltInIssuer = (company: CompanyProfile): boolean => company.id === DEFAULT_LOCAL_COMPANY.id && !!company.logoOnDarkBase64;
+
+const renamed = new WeakMap<CompanyProfile, CompanyProfile>();
+
+/** El membrete con los nombres de otro y todo lo demás suyo. Misma referencia mientras los nombres no cambien (selectores). */
+export function withIssuerNames(company: CompanyProfile, { name, commercialName }: Pick<CompanyProfile, 'name' | 'commercialName'>): CompanyProfile {
+  if (company.name === name && company.commercialName === commercialName) return company;
+  const cached = renamed.get(company);
+  if (cached && cached.name === name && cached.commercialName === commercialName) return cached;
+  const result: CompanyProfile = { ...company, name, commercialName };
+  renamed.set(company, result);
+  return result;
+}
+
+/** El emisor vigente de la app: el membrete de la organización resuelto con la marca o, sin él, la marca de fábrica. */
+function currentBrand(companies: readonly CompanyProfile[]): CompanyProfile {
+  const organization = companies.find((company) => company.organizationId);
+  return organization ? brandedOrganizationCompany(organization) : ELECTSUN_BRAND_COMPANY;
+}
+
+/**
+ * Un membrete que se llama «Mi empresa» (con datos propios o no) lleva el nombre del emisor vigente; sus demás datos no
+ * cambian. Si solo una de sus dos casillas de nombre es el marcador, manda la otra.
+ */
+export function namedIssuer(company: CompanyProfile, companies: readonly CompanyProfile[]): CompanyProfile {
+  if (!isPlaceholderCompanyName(company.name) && !isPlaceholderCompanyName(company.commercialName)) return company;
+  if (company.organizationId) return withIssuerNames(company, brandedOrganizationCompany(company));
+  const own = [company.name, company.commercialName?.trim()].find((name) => name && !isPlaceholderCompanyName(name));
+  return withIssuerNames(company, own ? { name: own, commercialName: own } : currentBrand(companies));
+}
+
 /**
  * Un membrete guardado tal como lo ven los documentos nuevos: el de la organización y el local de fábrica sin configurar,
- * con la marca; cualquier otro, tal cual. Las plantillas de documento se comparan con esta identidad.
+ * con la marca; cualquier otro, tal cual (salvo el nombre de marcador, `namedIssuer`). Las plantillas de documento se
+ * comparan con esta identidad.
  */
-export function brandedCompany(company: CompanyProfile): CompanyProfile {
+export function brandedCompany(company: CompanyProfile, companies: readonly CompanyProfile[]): CompanyProfile {
   if (company.organizationId) return brandedOrganizationCompany(company);
-  return isUnconfiguredFactoryCompany(company) ? builtInFor(company) : company;
+  return isUnconfiguredFactoryCompany(company) ? builtInFor(company) : namedIssuer(company, companies);
 }
 
 /**
@@ -151,32 +169,26 @@ export function brandedCompany(company: CompanyProfile): CompanyProfile {
  * - El membrete de la organización: resuelto con la marca de fábrica.
  * - El local de fábrica sin configurar: el de la organización si ya se sincronizó; si no (sin sesión o sin sincronizar),
  *   la marca de fábrica. Así en línea y sin conexión salen los mismos datos de Electsun, nunca «Mi empresa».
- * - Un membrete local configurado: tal cual.
+ * - Un membrete local configurado: tal cual (si no tiene nombre, con el del emisor vigente: `namedIssuer`).
  */
 export function resolveIssuerCompany(state: { companies: readonly CompanyProfile[]; activeCompanyId: string }): CompanyProfile {
-  const active = state.companies.find((company) => company.id === state.activeCompanyId) ?? state.companies[0] ?? DEFAULT_LOCAL_COMPANY;
-  if (active.organizationId) return brandedOrganizationCompany(active);
-  if (isUnconfiguredFactoryCompany(active)) {
-    const organization = state.companies.find((company) => company.organizationId);
-    return organization ? brandedOrganizationCompany(organization) : builtInFor(active);
-  }
-  return active;
+  return newDocumentIssuer(state.companies.find((company) => company.id === state.activeCompanyId) ?? state.companies[0] ?? DEFAULT_LOCAL_COMPANY, state.companies);
+}
+
+function newDocumentIssuer(company: CompanyProfile, companies: readonly CompanyProfile[]): CompanyProfile {
+  const organization = companies.find((candidate) => candidate.organizationId);
+  return isUnconfiguredFactoryCompany(company) && organization ? brandedOrganizationCompany(organization) : brandedCompany(company, companies);
 }
 
 /**
- * Emisor de un documento nuevo que nace de una propuesta (convertirla en cotización): su membrete si es uno configurado
- * (el de la organización, resuelto con la marca); si era el local de fábrica sin configurar, la marca (la de la
- * organización si ya se sincronizó); si ya no existe, el de los documentos nuevos.
+ * Emisor de un documento nuevo que nace de una propuesta (convertirla en cotización): su membrete con la misma regla que
+ * los documentos nuevos; si ya no existe, el de los documentos nuevos.
  */
 export function issuerCompanyForProposal(
   state: { companies: readonly CompanyProfile[]; activeCompanyId: string }, companyProfileId: string | undefined,
 ): CompanyProfile {
   const own = companyProfileId ? state.companies.find((company) => company.id === companyProfileId) : undefined;
-  if (!own) return resolveIssuerCompany(state);
-  if (own.organizationId) return brandedOrganizationCompany(own);
-  if (!isUnconfiguredFactoryCompany(own)) return own;
-  const organization = state.companies.find((company) => company.organizationId);
-  return organization ? brandedOrganizationCompany(organization) : builtInFor(own);
+  return own ? newDocumentIssuer(own, state.companies) : resolveIssuerCompany(state);
 }
 
 /** Perfil de Electsun para aplicar explícitamente a una organización verificada (nunca detectándola por el nombre). */
@@ -195,18 +207,6 @@ export const ELECTSUN_COMPANY_PROFILE: Partial<CompanyProfile> = {
   primaryColor: ELECTSUN_BUILT_IN_BRAND.primaryColor,
   accentColor: ELECTSUN_BUILT_IN_BRAND.accentColor,
 };
-
-const placeholderFollowers = new WeakMap<CompanyProfile, CompanyProfile>();
-
-/** El emisor de una propuesta del membrete de fábrica sin configurar: marca su nombre de marcador como heredado. */
-export function followingFactoryPlaceholder(company: CompanyProfile): CompanyProfile {
-  if (company.factoryPlaceholderName) return company;
-  const cached = placeholderFollowers.get(company);
-  if (cached) return cached;
-  const result: CompanyProfile = { ...company, factoryPlaceholderName: DEFAULT_LOCAL_COMPANY.name };
-  placeholderFollowers.set(company, result);
-  return result;
-}
 
 /** Campos del perfil compartido que guarda el servidor (`server/src/modules/companies.ts`). */
 export const SHARED_PROFILE_FIELDS = [

@@ -3,10 +3,10 @@
 // que hay en el equipo (sin sesión, con un membrete local configurado, con el de la organización). La marca de fábrica de
 // Electsun solo afecta a lo que se crea a partir de ahora: lo guardado nunca cambia en silencio. Las propuestas se
 // escriben aquí tal como quedaron guardadas (literales), sin pasar por la copia del membrete de la versión actual.
-// Única diferencia deliberada al llegar la marca: las propuestas del membrete local de fábrica SIN configurar («Mi
-// empresa», el marcador que nadie eligió). Su nombre guardado «Mi empresa» sigue al emisor (la organización o, sin ella,
-// la marca de fábrica) y lo que nunca guardaron (propuestas antiguas sin copia del emisor) también; lo que sí guardaron
-// (contacto vacío, sin logo) se imprime igual. Los demás membretes, plantillas y enlaces no cambian.
+// Diferencias deliberadas al llegar la marca: un nombre guardado «Mi empresa» sigue siempre al emisor (su membrete, la
+// organización o, sin ellos, la marca de fábrica), también escrito a mano (decisión del usuario, 2026-12-11: «que pasen
+// todos a Electsun»); y en las propuestas del membrete local de fábrica SIN configurar, lo que nunca guardaron. Lo que sí
+// guardaron (contacto vacío o editado, sin logo) se imprime igual. Los demás membretes, plantillas y enlaces no cambian.
 // Regenerar a propósito: UPDATE_GOLDEN=1 npm test -- BrandSavedProposalsGolden, y justificar el diff en el PR.
 import { createHash } from 'node:crypto';
 import React from 'react';
@@ -100,7 +100,10 @@ const proposals: Record<string, { companyProfileId?: string; customization: Part
       companyWebsite: '', companyInstagram: '', companySlogan: '', coverLogoBase64: DELETED_LOGO, headerLogoBase64: DELETED_LOGO, webHeaderLogoBase64: DELETED_LOGO, watermarkLogoBase64: '',
     }),
   },
-  // El membrete de fábrica se configuró como «Acme» y luego se borró; «Mi empresa» se escribió a mano: es un nombre propio.
+  // Sin configurar, con solo el teléfono editado en la hoja: el nombre sigue al emisor igual que sin editarlo.
+  'membrete local de fábrica sin configurar, con el teléfono editado': { companyProfileId: factoryDefault.id, customization: { ...factorySnapshot, companyPhone: '809-777-8888' } },
+  // El membrete de fábrica se configuró como «Acme» y luego se borró; «Mi empresa» se escribió a mano. Antes quedaba
+  // congelado; por la decisión del usuario (2026-12-11) tampoco se conserva. Sus otros datos, sí.
   'membrete de fábrica configurado, «Mi empresa» escrito a mano': {
     companyProfileId: factoryDefault.id,
     customization: snapshot({

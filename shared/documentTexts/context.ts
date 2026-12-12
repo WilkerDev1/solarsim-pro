@@ -20,10 +20,9 @@ export interface DocumentTextContext {
   companyName: string;
   /**
    * Datos de la empresa emisora (perfil), usados como valor por defecto de los textos `company.*`. `name` es el nombre
-   * a mostrar (`issuerDisplayName`); `legalName`, la razón social; `placeholderName`, el nombre de marcador del membrete
-   * local de fábrica que la propuesta copió al crearse y que, guardado tal cual, sigue a este emisor.
+   * a mostrar (`issuerDisplayName`); `legalName`, la razón social.
    */
-  company?: Partial<Record<'name' | 'legalName' | 'slogan' | 'footer' | 'phone' | 'email' | 'rnc' | 'website' | 'instagram' | 'placeholderName', string>>;
+  company?: Partial<Record<'name' | 'legalName' | 'slogan' | 'footer' | 'phone' | 'email' | 'rnc' | 'website' | 'instagram', string>>;
   currentDateStr: string;
   quoteValidityDays: number;
 

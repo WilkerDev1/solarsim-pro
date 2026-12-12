@@ -266,10 +266,48 @@
         "quotationPage": "af2cd3cee928da7f"
       }
     },
-    "membrete de fábrica configurado, «Mi empresa» escrito a mano": {
-      "issuer": "comp-default-rd",
+    "membrete local de fábrica sin configurar, con el teléfono editado": {
+      "issuer": "electsun-brand",
       "texts": {
-        "company.name": "Mi empresa",
+        "company.name": "ELECTSUN SRL",
+        "company.slogan": " [personalizado]",
+        "company.footer": " [personalizado]",
+        "company.phone": "809-777-8888 [personalizado]",
+        "company.email": " [personalizado]",
+        "company.rnc": "",
+        "company.website": " [personalizado]",
+        "company.instagram": " [personalizado]",
+        "quotation.issuerLegalName": ""
+      },
+      "logos": {
+        "cover": "(ninguno)",
+        "header": "(ninguno)",
+        "web": "(ninguno)",
+        "watermark": "(vacío)"
+      },
+      "share": {
+        "companyName": "ELECTSUN SRL",
+        "companySlogan": "",
+        "companyFooterText": "",
+        "companyPhone": "809-777-8888",
+        "companyEmail": "",
+        "companyRnc": "",
+        "companyWebsite": "",
+        "companyInstagram": "",
+        "webHeaderLogoBase64": "(vacío)",
+        "headerLogoBase64": "(vacío)",
+        "coverLogoBase64": "(vacío)"
+      },
+      "html": {
+        "header": "2181a7802d01d393",
+        "cover": "eb7bfede9b320266",
+        "quotationPage": "5f75fc3c28a85373"
+      }
+    },
+    "membrete de fábrica configurado, «Mi empresa» escrito a mano": {
+      "issuer": "electsun-brand",
+      "texts": {
+        "company.name": "ELECTSUN SRL",
         "company.slogan": " [personalizado]",
         "company.footer": "Calle Acme 4 [personalizado]",
         "company.phone": "809-000-0004 [personalizado]",
@@ -286,7 +324,7 @@
         "watermark": "(vacío)"
       },
       "share": {
-        "companyName": "Mi empresa",
+        "companyName": "ELECTSUN SRL",
         "companySlogan": "",
         "companyFooterText": "Calle Acme 4",
         "companyPhone": "809-000-0004",
@@ -299,9 +337,9 @@
         "coverLogoBase64": "local-logo"
       },
       "html": {
-        "header": "748d820d00634b62",
-        "cover": "5529d678d1c2ee92",
-        "quotationPage": "c0ee52f1bc6460af"
+        "header": "36cc0dacc9d1b4ba",
+        "cover": "40c3869f2943397b",
+        "quotationPage": "c0f0c654041f58a9"
       }
     },
     "antigua sin membrete ni copia del emisor": {
@@ -634,10 +672,48 @@
         "quotationPage": "af2cd3cee928da7f"
       }
     },
-    "membrete de fábrica configurado, «Mi empresa» escrito a mano": {
-      "issuer": "comp-default-rd",
+    "membrete local de fábrica sin configurar, con el teléfono editado": {
+      "issuer": "electsun-brand",
       "texts": {
-        "company.name": "Mi empresa",
+        "company.name": "ELECTSUN SRL",
+        "company.slogan": " [personalizado]",
+        "company.footer": " [personalizado]",
+        "company.phone": "809-777-8888 [personalizado]",
+        "company.email": " [personalizado]",
+        "company.rnc": "",
+        "company.website": " [personalizado]",
+        "company.instagram": " [personalizado]",
+        "quotation.issuerLegalName": ""
+      },
+      "logos": {
+        "cover": "(ninguno)",
+        "header": "(ninguno)",
+        "web": "(ninguno)",
+        "watermark": "(vacío)"
+      },
+      "share": {
+        "companyName": "ELECTSUN SRL",
+        "companySlogan": "",
+        "companyFooterText": "",
+        "companyPhone": "809-777-8888",
+        "companyEmail": "",
+        "companyRnc": "",
+        "companyWebsite": "",
+        "companyInstagram": "",
+        "webHeaderLogoBase64": "(vacío)",
+        "headerLogoBase64": "(vacío)",
+        "coverLogoBase64": "(vacío)"
+      },
+      "html": {
+        "header": "2181a7802d01d393",
+        "cover": "eb7bfede9b320266",
+        "quotationPage": "5f75fc3c28a85373"
+      }
+    },
+    "membrete de fábrica configurado, «Mi empresa» escrito a mano": {
+      "issuer": "electsun-brand",
+      "texts": {
+        "company.name": "ELECTSUN SRL",
         "company.slogan": " [personalizado]",
         "company.footer": "Calle Acme 4 [personalizado]",
         "company.phone": "809-000-0004 [personalizado]",
@@ -654,7 +730,7 @@
         "watermark": "(vacío)"
       },
       "share": {
-        "companyName": "Mi empresa",
+        "companyName": "ELECTSUN SRL",
         "companySlogan": "",
         "companyFooterText": "Calle Acme 4",
         "companyPhone": "809-000-0004",
@@ -667,9 +743,9 @@
         "coverLogoBase64": "local-logo"
       },
       "html": {
-        "header": "748d820d00634b62",
-        "cover": "5529d678d1c2ee92",
-        "quotationPage": "c0ee52f1bc6460af"
+        "header": "36cc0dacc9d1b4ba",
+        "cover": "40c3869f2943397b",
+        "quotationPage": "c0f0c654041f58a9"
       }
     },
     "antigua sin membrete ni copia del emisor": {
@@ -1002,10 +1078,48 @@
         "quotationPage": "af2cd3cee928da7f"
       }
     },
+    "membrete local de fábrica sin configurar, con el teléfono editado": {
+      "issuer": "org-company:org-qa",
+      "texts": {
+        "company.name": "ELECTSUN SRL",
+        "company.slogan": " [personalizado]",
+        "company.footer": " [personalizado]",
+        "company.phone": "809-777-8888 [personalizado]",
+        "company.email": " [personalizado]",
+        "company.rnc": " [personalizado]",
+        "company.website": " [personalizado]",
+        "company.instagram": " [personalizado]",
+        "quotation.issuerLegalName": ""
+      },
+      "logos": {
+        "cover": "(ninguno)",
+        "header": "(ninguno)",
+        "web": "(ninguno)",
+        "watermark": "(vacío)"
+      },
+      "share": {
+        "companyName": "ELECTSUN SRL",
+        "companySlogan": "",
+        "companyFooterText": "",
+        "companyPhone": "809-777-8888",
+        "companyEmail": "",
+        "companyRnc": "",
+        "companyWebsite": "",
+        "companyInstagram": "",
+        "webHeaderLogoBase64": "(vacío)",
+        "headerLogoBase64": "(vacío)",
+        "coverLogoBase64": "(vacío)"
+      },
+      "html": {
+        "header": "2181a7802d01d393",
+        "cover": "eb7bfede9b320266",
+        "quotationPage": "5f75fc3c28a85373"
+      }
+    },
     "membrete de fábrica configurado, «Mi empresa» escrito a mano": {
       "issuer": "org-company:org-qa",
       "texts": {
-        "company.name": "Mi empresa [personalizado]",
+        "company.name": "ELECTSUN SRL",
         "company.slogan": " [personalizado]",
         "company.footer": "Calle Acme 4 [personalizado]",
         "company.phone": "809-000-0004 [personalizado]",
@@ -1022,7 +1136,7 @@
         "watermark": "(vacío)"
       },
       "share": {
-        "companyName": "Mi empresa",
+        "companyName": "ELECTSUN SRL",
         "companySlogan": "",
         "companyFooterText": "Calle Acme 4",
         "companyPhone": "809-000-0004",
@@ -1035,9 +1149,9 @@
         "coverLogoBase64": "local-logo"
       },
       "html": {
-        "header": "748d820d00634b62",
-        "cover": "5529d678d1c2ee92",
-        "quotationPage": "c0ee52f1bc6460af"
+        "header": "36cc0dacc9d1b4ba",
+        "cover": "40c3869f2943397b",
+        "quotationPage": "c0f0c654041f58a9"
       }
     },
     "antigua sin membrete ni copia del emisor": {
@@ -1370,10 +1484,48 @@
         "quotationPage": "af2cd3cee928da7f"
       }
     },
+    "membrete local de fábrica sin configurar, con el teléfono editado": {
+      "issuer": "org-company:org-qa",
+      "texts": {
+        "company.name": "Electsun S.R.L.",
+        "company.slogan": " [personalizado]",
+        "company.footer": "",
+        "company.phone": "809-777-8888 [personalizado]",
+        "company.email": "",
+        "company.rnc": "",
+        "company.website": "",
+        "company.instagram": " [personalizado]",
+        "quotation.issuerLegalName": ""
+      },
+      "logos": {
+        "cover": "(ninguno)",
+        "header": "(ninguno)",
+        "web": "(ninguno)",
+        "watermark": "(vacío)"
+      },
+      "share": {
+        "companyName": "Electsun S.R.L.",
+        "companySlogan": "",
+        "companyFooterText": "",
+        "companyPhone": "809-777-8888",
+        "companyEmail": "",
+        "companyRnc": "",
+        "companyWebsite": "",
+        "companyInstagram": "",
+        "webHeaderLogoBase64": "(vacío)",
+        "headerLogoBase64": "(vacío)",
+        "coverLogoBase64": "(vacío)"
+      },
+      "html": {
+        "header": "939b69c5bedd13e5",
+        "cover": "598e279e8f9ff5d5",
+        "quotationPage": "463bd1126f11ff32"
+      }
+    },
     "membrete de fábrica configurado, «Mi empresa» escrito a mano": {
       "issuer": "org-company:org-qa",
       "texts": {
-        "company.name": "Mi empresa [personalizado]",
+        "company.name": "Electsun S.R.L.",
         "company.slogan": " [personalizado]",
         "company.footer": "Calle Acme 4 [personalizado]",
         "company.phone": "809-000-0004 [personalizado]",
@@ -1390,7 +1542,7 @@
         "watermark": "(vacío)"
       },
       "share": {
-        "companyName": "Mi empresa",
+        "companyName": "Electsun S.R.L.",
         "companySlogan": "",
         "companyFooterText": "Calle Acme 4",
         "companyPhone": "809-000-0004",
@@ -1403,9 +1555,9 @@
         "coverLogoBase64": "local-logo"
       },
       "html": {
-        "header": "748d820d00634b62",
-        "cover": "5529d678d1c2ee92",
-        "quotationPage": "c0ee52f1bc6460af"
+        "header": "2ad1322349f31302",
+        "cover": "e19eb343b236a8e2",
+        "quotationPage": "645695b6208f98ee"
       }
     },
     "antigua sin membrete ni copia del emisor": {
@@ -1627,7 +1779,7 @@
     "membrete local de fábrica sin configurar («Mi empresa»)": {
       "issuer": "org-company:org-qa",
       "texts": {
-        "company.name": "Electsun S.R.L.",
+        "company.name": "ELECTSUN SRL",
         "company.slogan": " [personalizado]",
         "company.footer": "",
         "company.phone": " [personalizado]",
@@ -1644,7 +1796,7 @@
         "watermark": "(vacío)"
       },
       "share": {
-        "companyName": "Electsun S.R.L.",
+        "companyName": "ELECTSUN SRL",
         "companySlogan": "",
         "companyFooterText": "",
         "companyPhone": "",
@@ -1657,9 +1809,9 @@
         "coverLogoBase64": "(vacío)"
       },
       "html": {
-        "header": "939b69c5bedd13e5",
-        "cover": "c695282b708452cc",
-        "quotationPage": "463bd1126f11ff32"
+        "header": "2181a7802d01d393",
+        "cover": "6d20681a4c76ec0b",
+        "quotationPage": "5f75fc3c28a85373"
       }
     },
     "membrete local de fábrica con el nombre sembrado": {
@@ -1738,10 +1890,48 @@
         "quotationPage": "af2cd3cee928da7f"
       }
     },
+    "membrete local de fábrica sin configurar, con el teléfono editado": {
+      "issuer": "org-company:org-qa",
+      "texts": {
+        "company.name": "ELECTSUN SRL",
+        "company.slogan": " [personalizado]",
+        "company.footer": "",
+        "company.phone": "809-777-8888 [personalizado]",
+        "company.email": "",
+        "company.rnc": "",
+        "company.website": "",
+        "company.instagram": " [personalizado]",
+        "quotation.issuerLegalName": ""
+      },
+      "logos": {
+        "cover": "(ninguno)",
+        "header": "(ninguno)",
+        "web": "(ninguno)",
+        "watermark": "(vacío)"
+      },
+      "share": {
+        "companyName": "ELECTSUN SRL",
+        "companySlogan": "",
+        "companyFooterText": "",
+        "companyPhone": "809-777-8888",
+        "companyEmail": "",
+        "companyRnc": "",
+        "companyWebsite": "",
+        "companyInstagram": "",
+        "webHeaderLogoBase64": "(vacío)",
+        "headerLogoBase64": "(vacío)",
+        "coverLogoBase64": "(vacío)"
+      },
+      "html": {
+        "header": "2181a7802d01d393",
+        "cover": "eb7bfede9b320266",
+        "quotationPage": "5f75fc3c28a85373"
+      }
+    },
     "membrete de fábrica configurado, «Mi empresa» escrito a mano": {
       "issuer": "org-company:org-qa",
       "texts": {
-        "company.name": "Mi empresa [personalizado]",
+        "company.name": "ELECTSUN SRL",
         "company.slogan": " [personalizado]",
         "company.footer": "Calle Acme 4 [personalizado]",
         "company.phone": "809-000-0004 [personalizado]",
@@ -1758,7 +1948,7 @@
         "watermark": "(vacío)"
       },
       "share": {
-        "companyName": "Mi empresa",
+        "companyName": "ELECTSUN SRL",
         "companySlogan": "",
         "companyFooterText": "Calle Acme 4",
         "companyPhone": "809-000-0004",
@@ -1771,9 +1961,9 @@
         "coverLogoBase64": "local-logo"
       },
       "html": {
-        "header": "748d820d00634b62",
-        "cover": "5529d678d1c2ee92",
-        "quotationPage": "c0ee52f1bc6460af"
+        "header": "36cc0dacc9d1b4ba",
+        "cover": "40c3869f2943397b",
+        "quotationPage": "c0f0c654041f58a9"
       }
     },
     "antigua sin membrete ni copia del emisor": {
@@ -1995,7 +2185,7 @@
     "membrete local de fábrica sin configurar («Mi empresa»)": {
       "issuer": "org-company:org-qa",
       "texts": {
-        "company.name": "Mi empresa [personalizado]",
+        "company.name": "ELECTSUN SRL",
         "company.slogan": " [personalizado]",
         "company.footer": " [personalizado]",
         "company.phone": " [personalizado]",
@@ -2012,7 +2202,7 @@
         "watermark": "(vacío)"
       },
       "share": {
-        "companyName": "Mi empresa",
+        "companyName": "ELECTSUN SRL",
         "companySlogan": "",
         "companyFooterText": "",
         "companyPhone": "",
@@ -2025,9 +2215,9 @@
         "coverLogoBase64": "(vacío)"
       },
       "html": {
-        "header": "2bc90ea79426f9b7",
-        "cover": "2160ca325c0396f5",
-        "quotationPage": "13e561b76c950c2f"
+        "header": "2181a7802d01d393",
+        "cover": "6d20681a4c76ec0b",
+        "quotationPage": "5f75fc3c28a85373"
       }
     },
     "membrete local de fábrica con el nombre sembrado": {
@@ -2106,10 +2296,48 @@
         "quotationPage": "af2cd3cee928da7f"
       }
     },
+    "membrete local de fábrica sin configurar, con el teléfono editado": {
+      "issuer": "org-company:org-qa",
+      "texts": {
+        "company.name": "ELECTSUN SRL",
+        "company.slogan": " [personalizado]",
+        "company.footer": " [personalizado]",
+        "company.phone": "809-777-8888 [personalizado]",
+        "company.email": " [personalizado]",
+        "company.rnc": " [personalizado]",
+        "company.website": " [personalizado]",
+        "company.instagram": " [personalizado]",
+        "quotation.issuerLegalName": ""
+      },
+      "logos": {
+        "cover": "(ninguno)",
+        "header": "(ninguno)",
+        "web": "(ninguno)",
+        "watermark": "(vacío)"
+      },
+      "share": {
+        "companyName": "ELECTSUN SRL",
+        "companySlogan": "",
+        "companyFooterText": "",
+        "companyPhone": "809-777-8888",
+        "companyEmail": "",
+        "companyRnc": "",
+        "companyWebsite": "",
+        "companyInstagram": "",
+        "webHeaderLogoBase64": "(vacío)",
+        "headerLogoBase64": "(vacío)",
+        "coverLogoBase64": "(vacío)"
+      },
+      "html": {
+        "header": "2181a7802d01d393",
+        "cover": "eb7bfede9b320266",
+        "quotationPage": "5f75fc3c28a85373"
+      }
+    },
     "membrete de fábrica configurado, «Mi empresa» escrito a mano": {
       "issuer": "org-company:org-qa",
       "texts": {
-        "company.name": "Mi empresa [personalizado]",
+        "company.name": "ELECTSUN SRL",
         "company.slogan": " [personalizado]",
         "company.footer": "Calle Acme 4 [personalizado]",
         "company.phone": "809-000-0004 [personalizado]",
@@ -2126,7 +2354,7 @@
         "watermark": "(vacío)"
       },
       "share": {
-        "companyName": "Mi empresa",
+        "companyName": "ELECTSUN SRL",
         "companySlogan": "",
         "companyFooterText": "Calle Acme 4",
         "companyPhone": "809-000-0004",
@@ -2139,9 +2367,9 @@
         "coverLogoBase64": "local-logo"
       },
       "html": {
-        "header": "748d820d00634b62",
-        "cover": "5529d678d1c2ee92",
-        "quotationPage": "c0ee52f1bc6460af"
+        "header": "36cc0dacc9d1b4ba",
+        "cover": "40c3869f2943397b",
+        "quotationPage": "c0f0c654041f58a9"
       }
     },
     "antigua sin membrete ni copia del emisor": {
