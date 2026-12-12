@@ -18,7 +18,7 @@ import { documentCompany } from '../utils/documentTextContext';
 import { resolveGroupCatalogItem } from '../utils/equipmentGroups';
 import { featureScope } from '../../shared/applicationFeatures';
 import { emptyQuotationContent } from '../../shared/quotations';
-import { printedSignature } from '../features/quotations/library';
+import { printedSignature, printedStamp } from '../features/quotations/library';
 import type { ProjectSimulation, SolarEquipmentItem } from '../types';
 import { installSyntheticAccountsApi, sleep, until, withOnline } from './support/syntheticAccountsApi';
 import { createSyntheticOrgData } from './support/syntheticOrgData';
@@ -268,6 +268,24 @@ try {
   assert.ok(!lateResult.ok && /sesión/.test(lateResult.error), JSON.stringify(lateResult));
   assert.deepEqual([store.getState().projects.length, offered()], [0, true]);
 
+  // Ana importa sin conexión, entra y sincroniza Beto, y vuelve Ana: sus copias apartadas siguen cediendo ante el servidor.
+  install(before);
+  await gateDone('u-ana');
+  api.online = false;
+  await importNow();
+  store.getState().logoutUser();
+  api.online = true;
+  data.seed('projects', { ...local('l-1', { client: { ...BENCHMARK_PROJECT.client, name: 'Editada en Electsun' } }), organizationId: org, syncStatus: 'synced' });
+  data.purge('projects', 'l-3');
+  await gateDone('u-beto');
+  await sync(); await sync();
+  store.getState().logoutUser();
+  await gateDone('u-ana');
+  await sync(); await sync();
+  assert.deepEqual([projectOf('l-1')?.client.name, projectOf('l-3'), Object.keys(store.getState().projectConflicts).length], ['Editada en Electsun', undefined, 0], 'sin conflictos que resolver a mano');
+  assert.ok(data.rows.projects.has('l-2'), 'y lo demás sube');
+  assert.deepEqual(store.getState().localImport.copies, {}, 'sin marcas de más');
+
   // ── 7. Cientos: se copian deprisa y suben por lotes que la API admite, originales antes que variantes.
   const many = Array.from({ length: 500 }, (_, i) => local(`m-${String(499 - i).padStart(3, '0')}`, i < 499 ? { proposalLink: { parentId: i % 7 ? null : 'm-000' } } : {}));
   install({ projects: many });
@@ -326,6 +344,17 @@ try {
   assert.equal(printedAfter({ design }, library()).name, undefined, 'un borrador que no imprimía firma no estrena la de otra persona');
   assert.equal(printedAfter({ design }, library(signer('f-local', 'Actual', true))).name, 'Actual');
   assert.equal(printedAfter({ design: { ...design, signatureId: 'f-2' } }, library(signer('f-local', 'Actual', true), signer('f-2', 'Elegida', false))).name, 'Elegida');
+  // Sello: un emisor propio no sale con el de Electsun; sin poder elegir el suyo en un borrador, no se imprime ninguno.
+  const seal = (image: string) => ({ ...signer('s-electsun', 'Sello', true), kind: 'stamp' as const, image });
+  const stampAfter = (extra: object, orgStamp: string | null) => {
+    const out = importLocalWorkspace({ ...emptyWorkspace(), quotationLibrary: library(...(orgStamp ? [seal(orgStamp)] as never[] : [])) }, { quotations: [quotation('q', extra)] as never }, context).workspace;
+    return printedStamp(out.quotations[0], out.quotationLibrary.signatures.items, null);
+  };
+  const ownIssuer = { name: 'Otra Firma SRL', taxId: '', address: '', phone: '', email: '', website: '', logo: '' };
+  const stamped = { status: 'issued', design: { ...design, showStamp: true, stampImage: png } };
+  assert.equal(stampAfter({ ...stamped, issuer: ownIssuer }, 'data:image/png;base64,ELECTSUN'), null, 'nunca el sello de otro emisor');
+  assert.equal(stampAfter({ ...stamped, issuer: ownIssuer }, png), png, 'el mismo sello se conserva');
+  assert.equal(stampAfter(stamped, 'data:image/png;base64,ELECTSUN'), 'data:image/png;base64,ELECTSUN', 'si pasa a emitir Electsun, su sello');
   const folderless = importLocalWorkspace({ ...emptyWorkspace(), folderDeletionQueue: [{ id: 'f', baseVersion: 1 }] as never }, { projects: [local('p', { folderId: 'f' })], folders: [{ id: 'f', name: 'Vieja', createdAt: stamp }] }, context).workspace;
   assert.deepEqual([folderless.folders, folderless.folderChanges, folderless.projects[0].folderId], [[], {}, undefined]);
 

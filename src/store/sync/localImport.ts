@@ -19,7 +19,8 @@ import { isQuotationContentLocked, selectedQuotationSignature, validateQuotation
 import { normalizeTaxId } from '../../../shared/clients';
 import { isPlaceholderCompanyName } from '../../../shared/documentTexts';
 import { isUnconfiguredFactoryCompany, resolveIssuerCompany } from '../../features/brand/electsunBrand';
-import { companyForIssuer, issuerFromCompany } from '../../features/quotations/issuer';
+import { companyForIssuer, issuerFromCompany, stampForIssuer } from '../../features/quotations/issuer';
+import { printedStamp } from '../../features/quotations/library';
 import { normalizeModelName, resolveGroupCatalogItem } from '../../utils/equipmentGroups';
 import { emptyWorkspace, type OrganizationWorkspace } from './organizationWorkspace';
 import { LOCAL_COPY_MARK, derivedUuid } from './workspaceMerge';
@@ -240,7 +241,7 @@ export function importLocalWorkspace(orgWorkspace: Partial<OrganizationWorkspace
     if (signer) signerOf.set(id, signer.id);
   }
   local.quotationLibrary = { ...local.quotationLibrary, signatures: { ...local.quotationLibrary.signatures, items: localSignatures } };
-  const signatures = libraryCopy('signatures');
+  const signatures = libraryCopy<QuotationSignature>('signatures');
   const signatureIds = ids(signatures.items);
 
   // ── Documentos: cada referencia lleva a algo del destino o se suelta.
@@ -291,9 +292,15 @@ export function importLocalWorkspace(orgWorkspace: Partial<OrganizationWorkspace
     // Queda elegida la firma que imprimía aquí; sin ella no se imprime ninguna, en vez de la predeterminada de otra persona.
     const signer = signerOf.get(quotation.id);
     const signatureId = signer && signatureIds.has(signer) ? signer : undefined;
+    // Un borrador no puede elegir sello: imprime el predeterminado del destino. Con un emisor propio, solo si es el mismo.
+    const sealOf = (item: Pick<QuotationRecord, 'status' | 'design'>, from: readonly QuotationSignature[], companies: Full['companies']) => printedStamp(item, from, stampForIssuer(companies, quotation.issuer));
+    const seal = inherited || !next.design ? null : sealOf({ design: next.design, status: 'draft' }, signatures.items, org.companies);
+    const foreignStamp = !!seal && seal !== sealOf(quotation, localSignatures, local.companies);
     quotationChanges[quotation.id] = mark(quotation.id);
     return {
-      ...next, ...owned, ...(inherited ? { issuer } : {}), ...(next.design?.showSignature ? { design: { ...next.design, signatureId, showSignature: !!signatureId } } : {}),
+      ...next, ...owned, ...(inherited ? { issuer } : {}), design: {
+        ...next.design, ...(next.design?.showSignature ? { signatureId, showSignature: !!signatureId } : {}), ...(foreignStamp ? { showStamp: false } : {}),
+      },
       number: null, status: 'draft', version: 0, baseVersion: 0,
     };
   });

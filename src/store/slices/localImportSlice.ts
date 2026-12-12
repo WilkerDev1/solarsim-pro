@@ -4,7 +4,7 @@ import { canRunBootstrapInTab, passwordChangePending, shouldShowAccessGate } fro
 import { getWriterLockStatus } from '../../platform/webStorageGuard';
 import { flushPersistedState } from '../persistence/persistFlush';
 import { EMPTY_LOCAL_IMPORT, importLocalWorkspace, isEmptyOffer, localImportOffer, type LocalImportOffer } from '../sync/localImport';
-import { captureWorkspace, workspaceScope } from '../sync/organizationWorkspace';
+import { captureWorkspace, workspaceScope, type OrganizationWorkspace } from '../sync/organizationWorkspace';
 
 export const IMPORT_STORAGE_FULL_TEXT = 'No hay espacio en este equipo para copiar las propuestas. No se cambió nada: siguen archivadas aquí. Expórtalas o libera espacio y vuelve a intentarlo.';
 
@@ -102,18 +102,26 @@ export const createLocalImportSlice: SimulationSlice<LocalImportSlice> = (set, g
       const settled = before.filter((project) => project.syncStatus === 'conflict' && after.get(project.id)?.syncStatus !== 'conflict').length;
 
       // Lo ya confirmado, resuelto o editado a mano deja de ser una copia por confirmar.
+      // Las de otra cuenta esperan apartadas (`accountPending`) y las de otro espacio, archivadas: conservan su marca.
       const s = get();
-      const revisions: Record<string, string | undefined> = {
-        ...Object.fromEntries([s.folderChanges, s.clientChanges, s.quotationChanges, s.quotationLibrary.signatures.changes, s.quotationLibrary.templates.changes, s.equipmentChanges]
-          .flatMap((changes) => Object.entries(changes as Record<string, { revision: string }>).map(([id, change]) => [id, change.revision]))),
-        ...Object.fromEntries(s.projects.filter((project) => project.syncStatus !== 'synced').map((project) => [project.id, project.updatedAt])),
-      };
-      const left = Object.fromEntries(Object.entries(copies).filter(([id, revision]) => revisions[id] === revision));
+      const archived = Object.entries(s.organizationWorkspaces).filter(([key]) => key !== 'local' && key !== s.workspaceScope).map(([, space]) => space);
+      const waiting = new Set([s, ...Object.values(s.accountPending), ...archived].flatMap(pendingRevisions));
+      const left = Object.fromEntries(Object.entries(copies).filter(([id, revision]) => waiting.has(`${id}|${revision}`)));
       if (Object.keys(left).length !== Object.keys(copies).length) set((current) => ({ localImport: { ...current.localImport, copies: left } }));
       return settled;
     },
   };
 };
+
+/** `id|marca` de lo que un espacio o una parcela tiene sin sincronizar. Un archivo antiguo puede no traer todas las colecciones. */
+function pendingRevisions(space: Partial<OrganizationWorkspace> | undefined): string[] {
+  const library = space?.quotationLibrary;
+  return [
+    ...[space?.folderChanges, space?.clientChanges, space?.quotationChanges, library?.signatures?.changes, library?.templates?.changes, space?.equipmentChanges]
+      .flatMap((changes) => Object.entries((changes ?? {}) as Record<string, { revision?: string }>).map(([id, change]) => `${id}|${change.revision}`)),
+    ...(space?.projects ?? []).filter((project) => project.syncStatus !== 'synced').map((project) => `${project.id}|${project.updatedAt}`),
+  ];
+}
 
 /** Un equipo importado que Electsun ya había quitado no vuelve; las propuestas importadas sueltan el enlace y conservan sus datos. */
 function dropEquipment(state: SimulationStore, gone: ReadonlySet<string>): Partial<SimulationStore> {
