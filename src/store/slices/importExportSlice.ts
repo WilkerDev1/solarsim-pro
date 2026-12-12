@@ -17,6 +17,7 @@ import type { ClientRecord } from '../../types/client';
 import type { QuotationRecord } from '../../types/quotation';
 import { importLocalWorkspace } from '../sync/localImport';
 import { captureWorkspace, workspaceScope } from '../sync/organizationWorkspace';
+import { QUOTATION_REFERENCES, mapReferences } from '../sync/workspaceReferences';
 
 /**
  * Espejo escalar de DOD/eficiencia de un proyecto importado. Con grupos, sale del grupo principal (sin dato propio: DOD del motor
@@ -34,10 +35,12 @@ function importedBatteryMirror(specs: Partial<LegacyProjectSpecs> | undefined): 
   return { batteryDOD: resolveBatteryDodPct(specs?.batteryDOD), batteryEfficiencyPct: specs?.batteryEfficiencyPct };
 }
 
+const hasQuotations = (jsonData: any): boolean => Array.isArray(jsonData?.quotations) && jsonData.quotations.length > 0;
+
 const positive = (value: unknown): number | undefined => (typeof value === 'number' && value > 0 ? value : undefined);
 
 export const createImportExportSlice: SimulationSlice<ImportExportSlice> = (set, get) => {
-  const importProjects: ImportExportSlice['importProjectsFromJSON'] = (jsonData: any) => {
+  const importProjects = (jsonData: any, importedAs: Map<string, string>): ReturnType<ImportExportSlice['importProjectsFromJSON']> => {
     try {
       let importedList: ProjectSimulation[] = [];
 
@@ -158,6 +161,7 @@ export const createImportExportSlice: SimulationSlice<ImportExportSlice> = (set,
               incomingProject: incoming,
               conflictingProject: conflicting,
               reason,
+              ...(hasQuotations(jsonData) ? { backup: jsonData } : {}),
             },
           });
 
@@ -179,6 +183,7 @@ export const createImportExportSlice: SimulationSlice<ImportExportSlice> = (set,
           finalId = createProjectId("proj-imported");
         }
         existingIds.add(finalId);
+        if (proj.id) importedAs.set(proj.id, finalId);
 
         const currentUser = get().syncSettings?.currentUser;
         processedProjects.push({
@@ -233,17 +238,20 @@ export const createImportExportSlice: SimulationSlice<ImportExportSlice> = (set,
   /**
    * Cotizaciones y clientes de «Exportar copia (.json)» de lo guardado sin cuenta, con las reglas de su importación
    * (`importLocalWorkspace`): mismo id, borrador sin número, sin enlaces rotos y sin tocar lo que ya está. `null`: no trae.
+   * `importedAs`: id en el archivo → id con el que entró la propuesta, para que sus cotizaciones la sigan.
    */
-  const restoreQuotations = (jsonData: any): { success: boolean; message: string } | null => {
-    const listed: unknown[] = Array.isArray(jsonData?.quotations) ? jsonData.quotations : [];
-    if (!listed.length) return null;
+  const restoreQuotations = (jsonData: any, importedAs: ReadonlyMap<string, string>): { success: boolean; message: string } | null => {
+    if (!hasQuotations(jsonData)) return null;
+    const listed: unknown[] = jsonData.quotations;
     const state = get(), user = state.syncSettings.currentUser;
     if (!user || !isWriterRole(user.role)) return { success: false, message: 'Las cotizaciones del archivo no se importaron: hace falta una cuenta que pueda editar.' };
     const now = new Date().toISOString();
     const own = (raw: any) => (raw && typeof raw.id === 'string' && raw.id.trim() ? { id: raw.id as string, createdAt: typeof raw.createdAt === 'string' ? raw.createdAt : now, updatedAt: now } : null);
     const quotations = listed.flatMap((raw): QuotationRecord[] => {
       const base = own(raw), content = validateQuotationContent(raw);
-      return base && content.ok ? [{ ...content.value, ...base, number: null, version: 0, baseVersion: 0, createdById: user.id, createdBy: user.name }] : [];
+      if (!base || !content.ok) return [];
+      const quotation: QuotationRecord = { ...content.value, ...base, number: null, version: 0, baseVersion: 0, createdById: user.id, createdBy: user.name };
+      return [mapReferences(quotation, QUOTATION_REFERENCES, (entity, id) => (entity === 'project' ? importedAs.get(id) ?? id : id))];
     });
     const clients = (Array.isArray(jsonData.clients) ? jsonData.clients : []).flatMap((raw: any): ClientRecord[] => {
       const base = own(raw), content = validateClientInput(raw);
@@ -252,6 +260,7 @@ export const createImportExportSlice: SimulationSlice<ImportExportSlice> = (set,
     const { workspace, copies, quotations: added } = importLocalWorkspace(captureWorkspace(state), { quotations, clients }, { scope: workspaceScope(state.syncSettings), serverUrl: state.syncSettings.serverUrl, user });
     set({
       quotations: workspace.quotations, quotationChanges: workspace.quotationChanges, clients: workspace.clients, clientChanges: workspace.clientChanges,
+      quotationLibrary: workspace.quotationLibrary, // la firma fijada en una cotización emitida
       localImport: { ...state.localImport, copies: { ...state.localImport.copies, ...copies } },
     });
     if (get().syncSettings.autoSyncEnabled && get().syncSettings.authToken) get().triggerAutoSync(true);
@@ -314,9 +323,11 @@ export const createImportExportSlice: SimulationSlice<ImportExportSlice> = (set,
   },
 
   importProjectsFromJSON: (jsonData: any) => {
-    const projects = importProjects(jsonData);
+    const importedAs = new Map<string, string>();
+    const projects = importProjects(jsonData, importedAs);
+    if (get().pendingImportConflict?.backup === jsonData) return projects;
     // Después de las propuestas, para que los enlaces de las cotizaciones encuentren su destino.
-    const quotations = restoreQuotations(jsonData);
+    const quotations = restoreQuotations(jsonData, importedAs);
     if (!quotations) return projects;
     return {
       success: projects.success || quotations.success,
@@ -408,6 +419,8 @@ export const createImportExportSlice: SimulationSlice<ImportExportSlice> = (set,
       pendingImportConflict: null,
       saveFeedbackMessage: toastMsg,
     });
+    const quotations = conflict.backup ? restoreQuotations(conflict.backup, new Map([[incomingProject.id, targetActiveId]])) : null;
+    if (quotations) set({ saveFeedbackMessage: `${toastMsg} ${quotations.message}` });
     // Sobrescribir cambia el contenido: el diario anterior se descarta (también si era la propuesta abierta).
     if (strategy === 'overwrite') get().forgetUndoJournal(targetActiveId);
     const imported = get().projects.find((p) => p.id === targetActiveId);

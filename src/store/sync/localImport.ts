@@ -15,7 +15,7 @@ import type { ProjectFolder, ProjectSimulation, ProjectSnapshot, SolarEquipmentI
 import type { ClientRecord } from '../../types/client';
 import type { QuotationRecord } from '../../types/quotation';
 import type { EquipmentKind } from '../../../shared/equipment';
-import { defaultQuotationSignature } from '../../../shared/quotations';
+import { isQuotationContentLocked, selectedQuotationSignature, validateQuotationSignature, type QuotationSignature } from '../../../shared/quotations';
 import { normalizeTaxId } from '../../../shared/clients';
 import { isPlaceholderCompanyName } from '../../../shared/documentTexts';
 import { isUnconfiguredFactoryCompany, resolveIssuerCompany } from '../../features/brand/electsunBrand';
@@ -222,6 +222,24 @@ export function importLocalWorkspace(orgWorkspace: Partial<OrganizationWorkspace
     const added = from.items.filter((item) => !taken.has(item.id)).map((item) => ({ ...resolve(item), ...owned, isDefault: false, version: 0, baseVersion: 0 }));
     return { ...into, items: [...into.items, ...added], changes: { ...into.changes, ...Object.fromEntries(added.map((item) => [item.id, mark(item.id)])) } };
   };
+  // Firma que imprimía cada cotización aquí: emitida, su copia fija; borrador, la elegida o la predeterminada. Una copia fija
+  // que ya no está en la biblioteca vuelve a ella: un borrador solo imprime firmas de la biblioteca.
+  const localSignatures = [...local.quotationLibrary.signatures.items];
+  const signerOf = new Map<string, string>();
+  for (const { id, status, design, createdAt } of found.quotations) {
+    if (!design?.showSignature) continue;
+    const { signature } = design;
+    if (!isQuotationContentLocked(status)) { const signer = selectedQuotationSignature(design, localSignatures); if (signer) signerOf.set(id, signer.id); continue; }
+    if (!signature) continue;
+    let signer = localSignatures.find((item) => item.kind === 'signature' && item.name === signature.name && item.role === signature.role && item.image === signature.image);
+    const content = signer ? null : validateQuotationSignature({ ...signature, kind: 'signature', isDefault: false });
+    if (content?.ok) {
+      signer = { ...content.value, id: `sig-${derivedUuid(`local|${JSON.stringify(signature)}`)}`, version: 0, baseVersion: 0, createdById: '', createdBy: '', createdAt, updatedAt: createdAt } satisfies QuotationSignature;
+      localSignatures.push(signer);
+    }
+    if (signer) signerOf.set(id, signer.id);
+  }
+  local.quotationLibrary = { ...local.quotationLibrary, signatures: { ...local.quotationLibrary.signatures, items: localSignatures } };
   const signatures = libraryCopy('signatures');
   const signatureIds = ids(signatures.items);
 
@@ -265,17 +283,17 @@ export function importLocalWorkspace(orgWorkspace: Partial<OrganizationWorkspace
   for (const project of projects) copies[project.id] = project.updatedAt;
 
   // Las cotizaciones entran como borrador: su número y sus estados los lleva la API de Electsun.
-  const ownSignature = defaultQuotationSignature(local.quotationLibrary.signatures.items, 'signature')?.id;
   const issuer = issuerFromCompany(resolveIssuerCompany(org));
   const quotationChanges = { ...org.quotationChanges };
   const quotations = found.quotations.map((quotation): QuotationRecord => {
     const { confirmedLocalOnly: _confirmed, discardLocalOnly: _discard, ...next } = mapReferences(quotation, QUOTATION_REFERENCES, resolver(quotation.id, true));
     const inherited = !quotation.issuer?.name || isPlaceholderCompanyName(quotation.issuer.name) || isUnconfiguredFactoryCompany(companyForIssuer(local.companies, quotation.issuer));
-    // Sin firma elegida imprimía la predeterminada de este equipo: queda elegida para no salir con la de otra persona.
-    const signature = next.design?.showSignature && !signatureIds.has(next.design.signatureId ?? '') && ownSignature && signatureIds.has(ownSignature) ? ownSignature : undefined;
+    // Queda elegida la firma que imprimía aquí; sin ella no se imprime ninguna, en vez de la predeterminada de otra persona.
+    const signer = signerOf.get(quotation.id);
+    const signatureId = signer && signatureIds.has(signer) ? signer : undefined;
     quotationChanges[quotation.id] = mark(quotation.id);
     return {
-      ...next, ...owned, ...(inherited ? { issuer } : {}), ...(signature ? { design: { ...next.design, signatureId: signature } } : {}),
+      ...next, ...owned, ...(inherited ? { issuer } : {}), ...(next.design?.showSignature ? { design: { ...next.design, signatureId, showSignature: !!signatureId } } : {}),
       number: null, status: 'draft', version: 0, baseVersion: 0,
     };
   });

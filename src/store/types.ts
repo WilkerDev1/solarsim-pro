@@ -325,6 +325,8 @@ export interface ImportExportSlice {
     incomingProject: ProjectSimulation;
     conflictingProject: ProjectSimulation;
     reason: string;
+    /** Archivo con cotizaciones: se restauran al resolver, cuando ya se sabe a qué propuesta quedan unidas. */
+    backup?: unknown;
   } | null;
 
   exportProjectAsJSON: (id?: string) => void;

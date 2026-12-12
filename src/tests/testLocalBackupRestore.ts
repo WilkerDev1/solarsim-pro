@@ -60,12 +60,33 @@ assert.equal(both.count, 1);
 assert.ok(store.getState().projects.some((item) => item.id === 'p-1'));
 assert.deepEqual(store.getState().quotations.map((item) => [item.id, item.sourceProjectId]), [['q-1', 'p-1'], ['q-2', undefined]], 'ningún enlace sin destino');
 
-// 4. Una propuesta que choca abre su diálogo, y las cotizaciones no se pierden por el camino.
+// 4. Una propuesta que choca abre su diálogo: las cotizaciones esperan a saber a qué propuesta quedan unidas.
+for (const [strategy, sameId] of [['next_sequence', true], ['copy_version', true], ['overwrite', true], ['next_sequence', false], ['overwrite', false]] as const) {
+  const existing = sameId ? 'p-1' : 'p-otra', why = `${strategy}, ${sameId ? 'mismo id' : 'mismo número'}`;
+  signIn();
+  store.setState({ projects: [{ ...project, id: existing }] as never });
+  const anexo = { id: 'a1', fileName: 'a.pdf', fileSize: 1, pageCount: 1, title: 'A', uploadedAt: stamp, mode: 'include', origin: 'proposal', sourceProjectId: 'p-1' };
+  assert.equal(importFile(file({ projects: [project], quotations: [quotation('q-1', { sourceProjectId: 'p-1', attachments: [anexo] })] })).success, true);
+  assert.ok(store.getState().pendingImportConflict);
+  assert.equal(store.getState().quotations.length, 0, `${why}: todavía no`);
+  store.getState().resolveImportConflict(strategy);
+  const target = store.getState().activeProjectId, [linked] = store.getState().quotations;
+  assert.equal(target === existing, strategy === 'overwrite', why);
+  assert.equal(linked?.sourceProjectId, target, `${why}: unida a la propuesta que quedó`);
+  assert.equal(linked.attachments[0].sourceProjectId, target, why);
+  assert.match(store.getState().saveFeedbackMessage ?? '', /1 cotización/, why);
+}
 signIn();
-store.setState({ projects: [{ ...project, id: 'p-otra' }] as never });
-assert.equal(importFile(file({ projects: [project], quotations: [quotation('q-1')] })).success, true);
-assert.ok(store.getState().pendingImportConflict);
-assert.equal(store.getState().quotations.length, 1);
+store.setState({ projects: [project] as never });
+importFile(file({ projects: [project], quotations: [quotation('q-1')] }));
+store.getState().cancelImportConflict();
+assert.equal(store.getState().quotations.length, 0, 'cancelar no importa nada');
+// Con varias propuestas no hay diálogo: la que choca entra con otro id y su cotización la sigue.
+signIn();
+store.setState({ projects: [project] as never });
+importFile(file({ projects: [project, { ...project, id: 'p-2' }], quotations: [quotation('q-1', { sourceProjectId: 'p-1' }), quotation('q-2', { sourceProjectId: 'p-2' })] }));
+const copyId = store.getState().projects.find((item) => !['p-1', 'p-2'].includes(item.id))!.id;
+assert.deepEqual(store.getState().quotations.map((item) => item.sourceProjectId), [copyId, 'p-2']);
 
 // 5. El archivo no es de fiar: lo inválido se salta y se dice; un LECTOR no importa cotizaciones.
 signIn();

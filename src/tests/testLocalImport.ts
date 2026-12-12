@@ -18,6 +18,7 @@ import { documentCompany } from '../utils/documentTextContext';
 import { resolveGroupCatalogItem } from '../utils/equipmentGroups';
 import { featureScope } from '../../shared/applicationFeatures';
 import { emptyQuotationContent } from '../../shared/quotations';
+import { printedSignature } from '../features/quotations/library';
 import type { ProjectSimulation, SolarEquipmentItem } from '../types';
 import { installSyntheticAccountsApi, sleep, until, withOnline } from './support/syntheticAccountsApi';
 import { createSyntheticOrgData } from './support/syntheticOrgData';
@@ -57,12 +58,12 @@ function localWorkspace(): Partial<OrganizationWorkspace> {
     folders: [{ id: 'f-usada', name: 'Residencial', createdAt: stamp }, { id: 'f-sin-uso', name: 'Vacía', createdAt: stamp }],
     clients: [{ id: 'c-1', kind: 'person', name: 'Uno', taxId: '', phone: '', email: '', address: '', province: '', notes: '', createdAt: stamp }, { id: 'c-igual', kind: 'company', name: 'Hotel Local', taxId: '1-01-00001-1', phone: '', email: '', address: '', province: '', notes: '', createdAt: stamp }] as never,
     quotations: [
-      quotation('q-1', { status: 'issued', sourceProjectId: 'l-1', folderId: 'f-usada', clientId: 'c-1', items: [{ id: 'l1', kind: 'product', description: 'Panel', detail: '', quantity: 1, unit: 'ud', unitPriceCents: 1000, catalogItemId: 'eq-propio' }], design: { ...emptyQuotationContent('2026-11-01').design, showSignature: true } }),
+      quotation('q-1', { status: 'issued', sourceProjectId: 'l-1', folderId: 'f-usada', clientId: 'c-1', items: [{ id: 'l1', kind: 'product', description: 'Panel', detail: '', quantity: 1, unit: 'ud', unitPriceCents: 1000, catalogItemId: 'eq-propio' }], design: { ...emptyQuotationContent('2026-11-01').design, showSignature: true, signature: { name: 'Firma local', role: '', image: 'data:image/png;base64,iVBORw0KGgo=' } } }),
       quotation('q-2', { sourceProjectId: 'l-papelera', issuer: { name: 'Otra Firma SRL', taxId: '', address: '', phone: '', email: '', website: '', logo: '' } }),
       quotation('q-anulada', { status: 'void' }),
     ] as never,
     quotationLibrary: {
-      signatures: { items: [{ id: 'firma-local', kind: 'signature', name: 'Firma local', personName: 'Persona', title: '', image: 'data:image/png;base64,iVBORw0KGgo=', isDefault: true, version: 0, baseVersion: 0, createdById: '', createdBy: 'Local', createdAt: stamp, updatedAt: stamp }] as never, changes: {}, deletions: [], cursor: null },
+      signatures: { items: [{ id: 'firma-local', kind: 'signature', name: 'Firma local', role: '', image: 'data:image/png;base64,iVBORw0KGgo=', isDefault: true, version: 0, baseVersion: 0, createdById: '', createdBy: 'Local', createdAt: stamp, updatedAt: stamp }] as never, changes: {}, deletions: [], cursor: null },
       templates: { items: [], changes: {}, deletions: [], cursor: null },
     },
     equipmentCatalog: [...DEFAULT_EQUIPMENT_CATALOG, item('eq-propio', 'Panel propio 611'), item('eq-comun-local', 'Panel comun 600', { powerW: 600 }), item('eq-sin-uso', 'Sin uso 1')],
@@ -304,6 +305,27 @@ try {
   assert.ok(resolveGroupCatalogItem({ catalogItemId: battery.id }, 'battery', [battery]));
 
   // Una carpeta borrada en Electsun tampoco vuelve: la propuesta entra sin carpeta.
+  // Firma: el borrador importado imprime la que imprimía aquí, o ninguna; nunca la predeterminada de Electsun.
+  const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+  const signer = (id: string, name: string, isDefault: boolean) => ({ id, kind: 'signature' as const, name, role: 'Ventas', image: png, isDefault, version: 0, baseVersion: 0, createdById: '', createdBy: '', createdAt: stamp, updatedAt: stamp });
+  const library = (...items: ReturnType<typeof signer>[]) => ({ signatures: { items, changes: {}, deletions: [], cursor: null }, templates: { items: [], changes: {}, deletions: [], cursor: null } });
+  const printedAfter = (extra: object, localLibrary: ReturnType<typeof library>) => {
+    const out = importLocalWorkspace({ ...emptyWorkspace(), quotationLibrary: library(signer('f-electsun', 'Oficial', true)) }, { quotations: [quotation('q', extra)] as never, quotationLibrary: localLibrary }, context).workspace;
+    return { name: printedSignature(out.quotations[0], out.quotationLibrary.signatures.items)?.name, signatures: out.quotationLibrary.signatures };
+  };
+  const design = { ...emptyQuotationContent('2026-11-01').design, showSignature: true };
+  const frozen = { name: 'Firma borrada', role: 'Ventas', image: png };
+  const lost = printedAfter({ status: 'issued', design: { ...design, signature: frozen } }, library(signer('f-local', 'Actual', true)));
+  assert.equal(lost.name, 'Firma borrada', 'la firma fijada se recupera aunque ya no esté en la biblioteca');
+  assert.equal(lost.signatures.items.length, 3);
+  assert.equal(Object.keys(lost.signatures.changes).length, 2, 'y queda por subir');
+  const kept = printedAfter({ status: 'issued', design: { ...design, signature: { name: 'Actual', role: 'Ventas', image: png } } }, library(signer('f-local', 'Actual', false)));
+  assert.deepEqual([kept.name, kept.signatures.items.length], ['Actual', 2], 'si sigue en la biblioteca, es esa y no otra');
+  assert.equal(printedAfter({ status: 'issued', design }, library(signer('f-local', 'Actual', true))).name, undefined, 'emitida sin firma: sigue sin firma');
+  assert.equal(printedAfter({ status: 'issued', design: { ...design, signature: { ...frozen, image: '' } } }, library()).name, undefined);
+  assert.equal(printedAfter({ design }, library()).name, undefined, 'un borrador que no imprimía firma no estrena la de otra persona');
+  assert.equal(printedAfter({ design }, library(signer('f-local', 'Actual', true))).name, 'Actual');
+  assert.equal(printedAfter({ design: { ...design, signatureId: 'f-2' } }, library(signer('f-local', 'Actual', true), signer('f-2', 'Elegida', false))).name, 'Elegida');
   const folderless = importLocalWorkspace({ ...emptyWorkspace(), folderDeletionQueue: [{ id: 'f', baseVersion: 1 }] as never }, { projects: [local('p', { folderId: 'f' })], folders: [{ id: 'f', name: 'Vieja', createdAt: stamp }] }, context).workspace;
   assert.deepEqual([folderless.folders, folderless.folderChanges, folderless.projects[0].folderId], [[], {}, undefined]);
 
