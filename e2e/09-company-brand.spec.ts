@@ -2,7 +2,7 @@
  * «Empresa»: la barra de dos páginas y «Empresa y marca» en Chromium real con red sintética, en 1440 y 390 px.
  * ADMIN edita con CAS (guardar, restablecer, conflicto, sin conexión); EDITOR solo consulta.
  */
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { ACCOUNTS, type SyntheticAccount } from './helpers/fixtures';
 import { installMockBackend, trailingToolResponses, type MockBackend } from './helpers/mockBackend';
 import { expectHitArea, expectNoHorizontalOverflow, expectSyntheticNetworkOnly, expectTouchTarget, isMobileProject, openApp, seedStorage, sendChat, shot } from './helpers/app';
@@ -314,4 +314,134 @@ test('la sesión que expira al guardar se explica como sesión, no como error', 
   await expect(page.locator('.cb-message-error')).toHaveCount(0);
   await expect(page.getByText('La sesión cambió.')).toHaveCount(0);
   await expect(page.getByRole('textbox', { name: 'Teléfono', exact: true, includeHidden: true })).toHaveValue('809-111-2222');
+});
+
+// ── Salidas que cierran la sesión o la app ─────────────────────────────────────────────────────────────────────────────
+async function openProfileSettings(page: Page): Promise<Locator> {
+  if (await isMobileShell(page)) {
+    await page.getByRole('button', { name: 'Abrir menú de navegación' }).click();
+    await page.getByRole('dialog', { name: 'Navegación' }).getByRole('button', { name: new RegExp(ACCOUNTS.ADMIN.name) }).click();
+    await page.locator('[data-settings-shell="mobile"] button[data-section="cuenta"]').click();
+  } else {
+    await page.getByTitle('Centro de Configuración').click();
+    await page.locator('[data-settings-shell="desktop"]').getByRole('button', { name: 'Cuenta y perfiles' }).click();
+  }
+  return page.locator('[data-settings-shell]');
+}
+async function closeSettings(page: Page): Promise<void> {
+  await page.keyboard.press('Escape');
+  if (await page.locator('[data-settings-shell]').isVisible()) await page.keyboard.press('Escape');
+  await expect(page.locator('[data-settings-shell]')).toBeHidden();
+}
+
+for (const expired of [false, true]) test(`${expired ? '«Iniciar con otra cuenta»' : '«Cerrar Sesión»'} pregunta antes de perder lo escrito`, async ({ page }) => {
+  await openCompany(page, ACCOUNTS.ADMIN);
+  await field(page, 'Teléfono').fill('809-111-2222');
+  if (expired) {
+    const denied = { status: 401, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: '{"error":"No autorizado"}' };
+    await page.route('**/api/auth/refresh', (route) => route.fulfill(denied));
+    await page.route('**/api/organization/profile', (route) => (route.request().method() === 'PATCH' ? route.fulfill(denied) : route.fallback()));
+    await page.getByRole('button', { name: 'Guardar cambios' }).click();
+    await page.getByTestId('reauth-dialog').getByRole('button', { name: 'Continuar sin conexión' }).click();
+  }
+  const button = () => page.getByRole('button', { name: expired ? 'Iniciar con otra cuenta' : 'Cerrar Sesión' });
+  await openProfileSettings(page);
+  await button().click();
+  await leaveDialog(page).getByRole('button', { name: 'Cancelar' }).click();
+  await expect(button()).toBeVisible();
+  await closeSettings(page);
+  await expect(field(page, 'Teléfono')).toHaveValue('809-111-2222');
+  await openProfileSettings(page);
+  await button().click();
+  await leaveDialog(page).getByRole('button', { name: 'Descartar' }).click();
+  await expect(button()).toHaveCount(0);
+});
+
+test('salir con el guardado en vuelo espera su resultado y solo pregunta si falla', async ({ page }) => {
+  const backend = await openCompany(page, ACCOUNTS.ADMIN);
+  let release!: (outcome: 'ok' | 'fail') => void;
+  let arrived!: () => void;
+  const hold = () => { const sent = new Promise<void>((resolve) => { arrived = resolve; }); return sent; };
+  await page.route('**/api/organization/profile', async (route) => {
+    if (route.request().method() !== 'PATCH') return route.fallback();
+    const outcome = new Promise<'ok' | 'fail'>((resolve) => { release = resolve; });
+    arrived();
+    return (await outcome) === 'ok' ? route.fallback() : route.abort();
+  });
+
+  // Falla: entonces sí hay algo que descartar, y se pregunta después de saberlo.
+  await field(page, 'Teléfono').fill('809-111-2222');
+  let sent = hold();
+  await page.getByRole('button', { name: 'Guardar cambios' }).click();
+  await sent;
+  await page.getByRole('button', { name: 'Cuentas del equipo' }).click();
+  await page.waitForTimeout(300);
+  await expect(leaveDialog(page), 'con el PATCH en camino no se ofrece descartar').toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Guardando…' })).toBeVisible();
+  release('fail');
+  await leaveDialog(page).getByRole('button', { name: 'Cancelar' }).click();
+  await expect(field(page, 'Teléfono')).toHaveValue('809-111-2222');
+
+  // Termina bien: sale sin preguntar y lo guardado, guardado está.
+  sent = hold();
+  await page.getByRole('button', { name: 'Guardar cambios' }).click();
+  await sent;
+  await navigateTo(page, 'Clientes');
+  await page.waitForTimeout(300);
+  await expect(leaveDialog(page)).toHaveCount(0);
+  await expect(page.locator('.company-center')).toHaveCount(1);
+  release('ok');
+  await expect(page.locator('.clients-hub')).toBeVisible();
+  await expect(leaveDialog(page)).toHaveCount(0);
+  expect(backend.organizationProfile).toMatchObject({ version: 7, profile: { phone: '809-111-2222' } });
+});
+
+test('instalar una actualización pregunta antes de lanzar el instalador', async ({ page }, testInfo) => {
+  test.skip(isMobileProject(testInfo), 'El actualizador es del escritorio.');
+  await openCompany(page, ACCOUNTS.ADMIN);
+  await field(page, 'Teléfono').fill('809-111-2222');
+  // La web con un puente de Electron de mentira: lo que se prueba es la interfaz real del actualizador.
+  await page.evaluate(() => {
+    const calls: string[] = [];
+    let notify: (info: unknown) => void = () => {};
+    Object.assign(window, { updaterCalls: calls, notifyUpdate: (info: unknown) => notify(info) });
+    const warned = () => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+    const bridge: Partial<NonNullable<Window['electronAPI']>> = {
+      getAppVersion: async () => '1.0.0',
+      getPlatformInfo: async () => ({ platform: 'linux', isAppImage: false, isArchLinux: false, isDebian: true }),
+      onUpdateStatus: (callback) => { notify = callback as never; return () => {}; },
+      checkForUpdates: async () => ({ success: true }),
+      quitAndInstall: async () => { calls.push(`instalar:${warned() ? 'avisa' : 'sin aviso'}`); return { success: true }; },
+      installLinuxPackage: async () => { calls.push(`paquete:${warned() ? 'avisa' : 'sin aviso'}`); return { success: false, error: 'Autorización cancelada' }; },
+    };
+    window.electronAPI = bridge as never;
+  });
+  await field(page, 'Teléfono').fill('809-111-3333');
+  const calls = () => page.evaluate(() => (window as unknown as { updaterCalls: string[] }).updaterCalls);
+  const notify = (info: unknown) => page.evaluate((value) => (window as unknown as { notifyUpdate: (info: unknown) => void }).notifyUpdate(value), info);
+  // El puente apareció con la app abierta: cambiar el tema vuelve a pintar `App` y monta el actualizador.
+  await page.getByTitle(/tema|modo (claro|oscuro)/i).first().click();
+  await page.getByTitle('Buscar Actualizaciones de Software').click();
+
+  // Linux: descarga, instala y reinicia con un solo botón. Si falla, la app sigue y el borrador continúa protegido.
+  await notify({ state: 'available', version: '9.9.9' });
+  const deb = page.getByRole('button', { name: /Debian|\.deb|Instalar/i }).first();
+  await deb.click();
+  await leaveDialog(page).getByRole('button', { name: 'Cancelar' }).click();
+  expect(await calls()).toEqual([]);
+  await deb.click();
+  await leaveDialog(page).getByRole('button', { name: 'Descartar' }).click();
+  await expect.poll(calls).toEqual(['paquete:sin aviso']);
+
+  // Windows: ya descargada.
+  await notify({ state: 'downloaded', version: '9.9.9' });
+  const install = page.getByRole('button', { name: 'Reiniciar e Instalar Ahora' });
+  await install.click();
+  await shot(page, 'empresa-instalar-con-cambios-1440.png');
+  await leaveDialog(page).getByRole('button', { name: 'Cancelar' }).click();
+  expect(await calls()).toEqual(['paquete:sin aviso']);
+  await install.click();
+  await leaveDialog(page).getByRole('button', { name: 'Descartar' }).click();
+  await expect.poll(calls).toEqual(['paquete:sin aviso', 'instalar:sin aviso']);
+  await expect(leaveDialog(page)).toHaveCount(0);
 });

@@ -62,6 +62,8 @@ export function CompanyBrandPage({ registerLeaveGuard }: { registerLeaveGuard: R
   /** Lo último que se quedó sin respuesta del servidor: «Reintentar» lo repite. */
   const [unreachable, setUnreachable] = useState<'sync' | 'save' | null>(null);
   const savingRef = useRef(false);
+  /** Guardado en vuelo: si terminó guardando todo. */
+  const pendingSave = useRef<Promise<boolean> | null>(null);
   const form = useRef({ base, edits });
   form.current = { base, edits };
   const mounted = useRef(true);
@@ -105,9 +107,13 @@ export function CompanyBrandPage({ registerLeaveGuard }: { registerLeaveGuard: R
   useEffect(() => { if (access.ok) void refresh(); }, [access.ok]);
 
   useEffect(() => {
-    registerLeaveGuard(dirty ? () => confirmAction({
-      title: 'Descartar cambios', message: 'Hay cambios sin guardar en «Empresa y marca». ¿Descartarlos?', confirmLabel: 'Descartar', tone: 'danger',
-    }) : null);
+    registerLeaveGuard(dirty ? async () => {
+      // Con el PATCH ya enviado no hay nada que descartar: se sale si guarda y solo se pregunta si falla.
+      if (await pendingSave.current) return true;
+      return confirmAction({
+        title: 'Descartar cambios', message: 'Hay cambios sin guardar en «Empresa y marca». ¿Descartarlos?', confirmLabel: 'Descartar', tone: 'danger',
+      });
+    } : null);
     return () => registerLeaveGuard(null);
   }, [dirty, registerLeaveGuard]);
 
@@ -117,7 +123,11 @@ export function CompanyBrandPage({ registerLeaveGuard }: { registerLeaveGuard: R
   };
   const discard = () => { reads.cancel(); setForm({ base: confirmed, edits: {} }); setNotice(null); };
   const save = async () => {
-    if (!editable || !dirty) return;
+    if (!editable || !dirty || pendingSave.current) return;
+    pendingSave.current = sendSave();
+    try { await pendingSave.current; } finally { pendingSave.current = null; }
+  };
+  const sendSave = async (): Promise<boolean> => {
     reads.cancel();
     savingRef.current = true;
     setSaving(true);
@@ -128,7 +138,7 @@ export function CompanyBrandPage({ registerLeaveGuard }: { registerLeaveGuard: R
       current: organizationCompany,
     });
     savingRef.current = false;
-    if (!mounted.current) return;
+    if (!mounted.current) return result.status === 'saved';
     setSaving(false);
     if (result.status === 'saved') {
       setUnreachable(null);
@@ -143,6 +153,7 @@ export function CompanyBrandPage({ registerLeaveGuard }: { registerLeaveGuard: R
       // Una sesión expirada es una restricción con su propia salida («Iniciar sesión»), no un error de los datos.
       setNotice({ text: result.error, error: result.reason !== 'session', transient: !!result.reason });
     }
+    return result.status === 'saved';
   };
   /** Cambia un campo con su botón, que desaparece: con teclado (o ratón) el foco pasa al campo; al tocar, no abre el teclado. */
   const replace = (field: BrandFormField, value: string, event: MouseEvent) => {

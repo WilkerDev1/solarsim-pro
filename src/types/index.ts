@@ -592,7 +592,8 @@ declare global {
       printToPDF: () => Promise<{ success: boolean; filePath?: string; cancelled?: boolean; error?: string }>;
       checkForUpdates: () => Promise<{ success: boolean; message?: string; error?: string; updateInfo?: UpdateInfo }>;
       downloadUpdate: () => Promise<{ success: boolean; error?: string }>;
-      quitAndInstall: () => Promise<void>;
+      /** `success: false`: no había instalador que lanzar y la app sigue abierta. */
+      quitAndInstall: () => Promise<{ success: boolean; error?: string }>;
       onUpdateStatus: (callback: (info: UpdateInfo) => void) => () => void;
       getAppVersion: () => Promise<string>;
       /** PDF e imágenes copiados en el gestor de archivos; los lee el proceso principal (electron/clipboard). */

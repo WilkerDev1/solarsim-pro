@@ -16,6 +16,7 @@ import {
 import { CompanyBrandPreview } from '../components/companies/CompanyBrandPreview';
 import { PDFWatermark } from '../components/pdf/PDFWatermark';
 import { companyDocumentSnapshot } from '../utils/companyDocumentSnapshot';
+import { mustFinish } from './support/mustFinish';
 
 const read = (file: string) => readFileSync(new URL(file, import.meta.url), 'utf8');
 const ORG = 'org-electsun-qa';
@@ -24,6 +25,7 @@ const shown = (sent: Partial<CompanyProfile>, version = 6): CompanyProfile => br
   ...DEFAULT_LOCAL_COMPANY, ...sent, id: `org-company:${ORG}`, organizationId: ORG, organizationProfileVersion: version, organizationProfileFields: Object.keys(sent),
 });
 
+const finish = mustFinish('testCompanyBrandPage');
 async function run() {
   // Dinámico: el CSS de la página necesita `cssStub` ya registrado.
   const { CompanyCenterView } = await import('../components/companies/CompanyCenterView');
@@ -216,6 +218,6 @@ async function run() {
   const css = read('../components/companies/company-center.css');
   for (const dead of ['cc-section', 'cc-form', 'cc-status', 'cc-subtitle', 'company-field-wide', 'company-field-hint', 'company-fields', 'cc-actions', 'cc-inline', 'cc-notice', 'cc-error', 'cc-table-cards', 'cc-member-form', 'cc-org-head']) assert.ok(!css.includes(`.${dead}`), `CSS sin uso: ${dead}`);
   assert.match(read('../components/companies/CompanyCenterView.tsx'), /<AccountsPage key=\{owner\} registerLeaveGuard=\{registerLeaveGuard\}/, 'la segunda página también protege lo que está a medias');
-  console.log('testCompanyBrandPage: OK');
+  finish();
 }
 run().catch((error) => { console.error(error); process.exit(1); });

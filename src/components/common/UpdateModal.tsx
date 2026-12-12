@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { ReleaseNotes } from '../../features/updates/releaseNotes';
 import { useSimulationStore } from '../../store/useSimulationStore';
 import { useShallow } from 'zustand/react/shallow';
+import { leaveToInstall } from '../../features/shell/viewLeaveGuard';
 import { openExternalUrl } from '../../utils/openExternalUrl';
 import {
   X,
@@ -117,13 +118,13 @@ export const UpdateModal: React.FC = () => {
 
   const handleInstallLinuxPackage = async (type: 'pacman' | 'deb') => {
     if (electronAPI && typeof electronAPI.installLinuxPackage === 'function') {
-      await electronAPI.installLinuxPackage(type, targetVer);
+      await leaveToInstall(() => electronAPI.installLinuxPackage(type, targetVer));
     }
   };
 
   const handleInstall = async () => {
     if (electronAPI && typeof electronAPI.quitAndInstall === 'function') {
-      await electronAPI.quitAndInstall();
+      await leaveToInstall(() => electronAPI.quitAndInstall());
     }
   };
 

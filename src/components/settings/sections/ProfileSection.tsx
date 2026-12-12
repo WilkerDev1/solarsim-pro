@@ -2,11 +2,14 @@ import { isAdminRole, isReaderRole, normalizeRole } from '../../../../shared/per
 import React, { useEffect, useRef, useState } from 'react';
 import { useSimulationStore } from '../../../store/useSimulationStore';
 import { useShallow } from 'zustand/react/shallow';
+import { confirmLeave } from '../../../features/shell/viewLeaveGuard';
 import { User, Edit3, LogOut, RefreshCw, CheckCircle2, AlertCircle, Shield, Building2, Eye, EyeOff } from 'lucide-react';
 
 export const ProfileSection: React.FC = () => {
   const { syncSettings, loginUser, registerUser, logoutUser, validateSession } = useSimulationStore(useShallow((s) => ({ syncSettings: s.syncSettings, loginUser: s.loginUser, registerUser: s.registerUser, logoutUser: s.logoutUser, validateSession: s.validateSession })));
   const currentUser = syncSettings.currentUser;
+  // Ajustes se abre encima de la página: cerrar la sesión descarta lo que tenga sin guardar.
+  const signOut = async () => { if (await confirmLeave()) logoutUser(); };
   const mounted = useRef(true);
   const authRequest = useRef(0);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
@@ -258,7 +261,7 @@ export const ProfileSection: React.FC = () => {
                   </button>
                   <button
                     type="button"
-                    onClick={logoutUser}
+                    onClick={() => void signOut()}
                     className="px-3.5 py-2 rounded-xl text-xs font-semibold border border-slate-300 dark:border-zinc-700 text-slate-600 dark:text-zinc-400 hover:bg-slate-100 dark:hover:bg-zinc-800 transition-all cursor-pointer shrink-0"
                   >
                     Iniciar con otra cuenta
@@ -282,7 +285,7 @@ export const ProfileSection: React.FC = () => {
                       <span>Verificar Conexión</span>
                     </button>
                     <button
-                      onClick={logoutUser}
+                      onClick={() => void signOut()}
                       className="px-3 py-1.5 rounded-xl text-xs font-bold border border-rose-200 dark:border-rose-900/40 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors flex items-center gap-1.5 cursor-pointer"
                     >
                       <LogOut className="w-3.5 h-3.5" />
