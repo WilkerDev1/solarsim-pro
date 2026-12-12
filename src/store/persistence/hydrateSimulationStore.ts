@@ -4,8 +4,8 @@ import { annexSessionKey } from '../sync/manualAnnexRegistry';
 import { purgeSessionAnnexCaches } from '../sync/remoteAnnexPurge';
 import { PRODUCTION_API_ORIGIN, pinnedApiOrigin } from '../../platform/runtime';
 import type { SimulationStore } from '../types';
-import { serializeSimulationStore } from './serializeSimulationStore';
-import type { LegacyProjectSpecs } from '../../types';
+import { downloadedArchiveScopes, sameApiOrigin, unifyEquivalentScopes } from './equivalentServerScopes';
+import type { LegacyProjectSpecs, ProjectSimulation } from '../../types';
 import { DEFAULT_EQUIPMENT_CATALOG } from '../../data/defaultEquipmentCatalog';
 import { normalizeStoredTariffMatrix } from '../../utils/tariffExtraction';
 import { DEFAULT_RD_TARIFF_MATRIX } from '../../data/rdTariffs';
@@ -41,6 +41,77 @@ function isLegacyServerUrl(url: string | undefined): boolean {
   return !!url && url.startsWith('http://10.') && serverUrlFingerprint(url) === RETIRED_LAN_SERVER_FINGERPRINT;
 }
 
+/** Limpia una propuesta guardada por versiones anteriores (idempotente); la misma referencia si no hay nada que cambiar. */
+function normalizeStoredProject(p: ProjectSimulation): ProjectSimulation {
+  let updated = p;
+  if (p.client?.name && /\((?:Copia|Copia Importada|COPIA)\)/i.test(p.client.name)) {
+    const clean = p.client.name.replace(/\s*\((?:Copia|Copia Importada|COPIA)\)\s*/gi, '').trim();
+    const baseProjId = (p.client.projectId || 'SP-2026-001').replace(/-(?:V|C)\d+$/i, '');
+    const newProjId = p.client.projectId && (p.client.projectId.includes('-V') || p.client.projectId.includes('-C'))
+      ? p.client.projectId
+      : `${baseProjId}-V2`;
+    updated = {
+      ...updated,
+      client: {
+        ...updated.client,
+        name: clean,
+        projectId: newProjId,
+      },
+    };
+  }
+  if (updated.specs?.installationServicesDesc && updated.specs.installationServicesDesc.includes('Notas del Sistema:')) {
+    const cleanDesc = updated.specs.installationServicesDesc.split('Notas del Sistema:')[0].trim().replace(/\.\s*$/, '') + '.';
+    updated = {
+      ...updated,
+      specs: {
+        ...updated.specs,
+        installationServicesDesc: cleanDesc,
+      },
+    };
+  }
+  // Datos locales heredados (espejo de un solo modelo): se leen aquí, antes de migrarlos a grupos.
+  const legacySpecs: LegacyProjectSpecs | undefined = updated.specs;
+  if (
+    legacySpecs?.batteryBrandModel &&
+    (legacySpecs.batteryBrandModel.toLowerCase().includes('hinaess') ||
+      legacySpecs.batteryBrandModel.toLowerCase().includes('powergem') ||
+      legacySpecs.batteryBrandModel.toLowerCase().includes('banco de baterías de litio')) &&
+    legacySpecs.batteryBrandModel !== 'Batería Hinaess 16 KwH-48 vdc.'
+  ) {
+    const renamed: LegacyProjectSpecs = {
+      ...legacySpecs,
+      batteryBrandModel: 'Batería Hinaess 16 KwH-48 vdc.',
+      batteryCapacityKWh: legacySpecs.batteryCapacityKWh || 16.08,
+    };
+    updated = { ...updated, specs: renamed };
+  }
+  // Datos locales heredados: los equipos pasan a grupos una sola vez (idempotente; no cambia ningún resultado).
+  if (updated.specs) {
+    const migrated = migrateLegacySpecs(updated.specs);
+    if (migrated !== updated.specs) {
+      updated = { ...updated, specs: migrated };
+    }
+  }
+  // Sanitize legacy ghost overrides from all stored projects to guarantee 100% dynamic calculation
+  if (updated.financials && updated.id !== 'benchmark-centro-medico') {
+    if (
+      updated.financials.customITBISSavedUSD !== undefined ||
+      updated.financials.customLey5707CreditUSD !== undefined ||
+      updated.financials.customCostUSD !== undefined
+    ) {
+      const nextFin = { ...updated.financials };
+      delete nextFin.customITBISSavedUSD;
+      delete nextFin.customLey5707CreditUSD;
+      delete nextFin.customCostUSD;
+      updated = {
+        ...updated,
+        financials: nextFin,
+      };
+    }
+  }
+  return updated;
+}
+
 export interface HydrateOptions {
   /** Solo para pruebas: la bandera del encendido del asistente (por defecto, APP_ASSISTANT_ON_BY_DEFAULT). */
   appAssistantOnByDefault?: boolean;
@@ -64,84 +135,8 @@ export function hydrateSimulationStore(state: SimulationStore | undefined, optio
     state.projects = state.projects.filter((p) => !mockProjectIds.has(p.id) && !isExpiredTrash(p));
 
     // Clean legacy projects that had '(Copia)' embedded in client.name
-    let hasChanges = false;
-    const cleaned = state.projects.map((p) => {
-      let updated = p;
-      if (p.client?.name && /\((?:Copia|Copia Importada|COPIA)\)/i.test(p.client.name)) {
-        hasChanges = true;
-        const clean = p.client.name.replace(/\s*\((?:Copia|Copia Importada|COPIA)\)\s*/gi, '').trim();
-        const baseProjId = (p.client.projectId || 'SP-2026-001').replace(/-(?:V|C)\d+$/i, '');
-        const newProjId = p.client.projectId && (p.client.projectId.includes('-V') || p.client.projectId.includes('-C'))
-          ? p.client.projectId
-          : `${baseProjId}-V2`;
-        updated = {
-          ...updated,
-          client: {
-            ...updated.client,
-            name: clean,
-            projectId: newProjId,
-          },
-        };
-      }
-      if (updated.specs?.installationServicesDesc && updated.specs.installationServicesDesc.includes('Notas del Sistema:')) {
-        hasChanges = true;
-        const cleanDesc = updated.specs.installationServicesDesc.split('Notas del Sistema:')[0].trim().replace(/\.\s*$/, '') + '.';
-        updated = {
-          ...updated,
-          specs: {
-            ...updated.specs,
-            installationServicesDesc: cleanDesc,
-          },
-        };
-      }
-      // Datos locales heredados (espejo de un solo modelo): se leen aquí, antes de migrarlos a grupos.
-      const legacySpecs: LegacyProjectSpecs | undefined = updated.specs;
-      if (
-        legacySpecs?.batteryBrandModel &&
-        (legacySpecs.batteryBrandModel.toLowerCase().includes('hinaess') ||
-          legacySpecs.batteryBrandModel.toLowerCase().includes('powergem') ||
-          legacySpecs.batteryBrandModel.toLowerCase().includes('banco de baterías de litio')) &&
-        legacySpecs.batteryBrandModel !== 'Batería Hinaess 16 KwH-48 vdc.'
-      ) {
-        hasChanges = true;
-        const renamed: LegacyProjectSpecs = {
-          ...legacySpecs,
-          batteryBrandModel: 'Batería Hinaess 16 KwH-48 vdc.',
-          batteryCapacityKWh: legacySpecs.batteryCapacityKWh || 16.08,
-        };
-        updated = { ...updated, specs: renamed };
-      }
-      // Datos locales heredados: los equipos pasan a grupos una sola vez (idempotente; no cambia ningún resultado).
-      if (updated.specs) {
-        const migrated = migrateLegacySpecs(updated.specs);
-        if (migrated !== updated.specs) {
-          hasChanges = true;
-          updated = { ...updated, specs: migrated };
-        }
-      }
-      // Sanitize legacy ghost overrides from all stored projects to guarantee 100% dynamic calculation
-      if (updated.financials && updated.id !== 'benchmark-centro-medico') {
-        if (
-          updated.financials.customITBISSavedUSD !== undefined ||
-          updated.financials.customLey5707CreditUSD !== undefined ||
-          updated.financials.customCostUSD !== undefined
-        ) {
-          hasChanges = true;
-          const nextFin = { ...updated.financials };
-          delete nextFin.customITBISSavedUSD;
-          delete nextFin.customLey5707CreditUSD;
-          delete nextFin.customCostUSD;
-          updated = {
-            ...updated,
-            financials: nextFin,
-          };
-        }
-      }
-      return updated;
-    });
-    if (hasChanges) {
-      state.projects = cleaned;
-    }
+    const cleaned = state.projects.map(normalizeStoredProject);
+    if (cleaned.some((project, index) => project !== state.projects[index])) state.projects = cleaned;
     const activeProjects = state.projects.filter((p) => !p.isDeleted);
     if (activeProjects.length > 0 && (!state.activeProjectId || !activeProjects.some((p) => p.id === state.activeProjectId))) {
       state.activeProjectId = activeProjects[0].id;
@@ -260,11 +255,12 @@ export function hydrateSimulationStore(state: SimulationStore | undefined, optio
     state.localUserProfile = { ...state.localUserProfile, activeCompanyId: state.activeCompanyId };
     initializeWorkspaces(state);
     dropActiveWorkspaceArchive(state);
+    const downloadedScopes = downloadedArchiveScopes(state, pinnedApiOrigin());
     pinWebApiOrigin(state);
     sweepForeignAnnexCache(state);
     // Puerta de acceso: datos sin marcador (2.17.1 o anteriores) con usuario recordado cuentan como arranque completo
-    // (también los espacios de otras organizaciones que dejaron archivados).
-    state.accessBootstrap = migrateAccessBootstrap(state.accessBootstrap, !!state.syncSettings?.currentUser, scopeOfSession(state.syncSettings), Object.keys(state.organizationWorkspaces || {}));
+    // (también los espacios archivados de otras organizaciones que completaron su descarga).
+    state.accessBootstrap = migrateAccessBootstrap(state.accessBootstrap, !!state.syncSettings?.currentUser, scopeOfSession(state.syncSettings), downloadedScopes);
 
     // Validación y auto-renovación silenciosa de sesión en segundo plano al iniciar la app.
     if (typeof window !== 'undefined' && validatesSessionAfterHydrate(state)) {
@@ -290,7 +286,8 @@ type AnnexPurge = (options?: { previousScope?: string; keepSession?: string }) =
 /**
  * Servidor fijado (`pinnedApiOrigin`): web con `apiOrigin` (`/runtime-config.json`) y Electron (producción, salvo el
  * override de desarrollo `VITE_SOLARSIM_DESKTOP_API_ORIGIN`). El mismo servidor escrito de otra forma (mayúsculas,
- * `:443`) se normaliza conservando sesión y espacio (`sameApiOrigin`). Lo guardado que apunte a otro servidor pasa al fijado y
+ * `:443`) se normaliza conservando sesión y espacio, y los espacios de la misma organización guardados con distintas formas
+ * se fusionan (`unifyEquivalentScopes`). Lo guardado que apunte a otro servidor pasa al fijado y
  * suelta su sesión (era de otro servidor); el espacio de trabajo de ese servidor se archiva sin perder nada, como al
  * cambiar de servidor en Ajustes, y se purga la caché de anexos de la cuenta anterior (bytes descargados, vínculos y
  * vistas previas de su espacio). Solo una web sin `apiOrigin` (Vite en desarrollo) no cambia nada.
@@ -298,15 +295,16 @@ type AnnexPurge = (options?: { previousScope?: string; keepSession?: string }) =
 export function pinWebApiOrigin(state: SimulationStore, deps: { pinned?: string | null; purge?: AnnexPurge } = {}): void {
   const pinned = deps.pinned !== undefined ? deps.pinned : pinnedApiOrigin();
   if (!pinned || !state.syncSettings) return;
+  // Siempre, aunque el servidor activo ya sea el canónico: el archivo de otra forma de la URL quedaría inalcanzable.
+  unifyEquivalentScopes(state, pinned, normalizeStoredProject);
   const stored = (state.syncSettings.serverUrl || '').trim().replace(/\/+$/, '');
   if (stored === pinned) {
     state.syncSettings.serverUrl = pinned;
     return;
   }
-  // El mismo servidor escrito de otra forma (mayúsculas en el host, `:443` explícito): no es otro servidor. Se conserva
-  // la sesión y todo lo que lleva el servidor en su clave pasa al espacio canónico (no se archiva en uno inalcanzable).
+  // El mismo servidor escrito de otra forma (mayúsculas en el host, `:443` explícito): no es otro servidor. Se conserva la
+  // sesión; sus espacios ya pasaron a la forma canónica.
   if (sameApiOrigin(stored, pinned)) {
-    rekeyServerUrl(state, stored, pinned);
     state.syncSettings.serverUrl = pinned;
     return;
   }
@@ -315,58 +313,6 @@ export function pinWebApiOrigin(state: SimulationStore, deps: { pinned?: string 
   Object.assign(state, changeWorkspace(state, syncSettings), { syncSettings });
   // Otro servidor y sin sesión: nada de lo descargado por la cuenta anterior se queda en este equipo.
   void (deps.purge ?? purgeSessionAnnexCaches)({ previousScope });
-}
-
-/** Origen + ruta normalizados (`new URL`: host en minúsculas, sin puerto predeterminado); `null` si no es una URL. */
-function normalizedApiUrl(value: string): string | null {
-  try {
-    const url = new URL(value.trim());
-    if (url.username || url.password || url.search || url.hash) return null;
-    return `${url.origin}${url.pathname}`.replace(/\/+$/, '');
-  } catch {
-    return null;
-  }
-}
-
-/** `true` si `stored` es el mismo servidor que `pinned` escrito de otra forma equivalente. */
-export function sameApiOrigin(stored: string, pinned: string): boolean {
-  const a = normalizedApiUrl(stored);
-  return a !== null && a === normalizedApiUrl(pinned);
-}
-
-/**
- * Pasa al servidor canónico todo lo guardado que lleva el servidor anterior: valores iguales a él (`syncServerUrl` de
- * propuestas y equipos) y claves de espacio `servidor|organización` (espacio activo, archivos, marcador de la puerta,
- * cursores, colas). Recorre solo lo que se guarda en disco y copia lo que cambia. Muta el estado que se hidrata.
- */
-function rekeyServerUrl(state: SimulationStore, from: string, to: string): void {
-  const prefix = `${from}|`;
-  const rewriteText = (text: string) => (text === from ? to : text.startsWith(prefix) ? `${to}|${text.slice(prefix.length)}` : text);
-  const rewrite = (value: unknown): unknown => {
-    if (typeof value === 'string') return rewriteText(value);
-    if (Array.isArray(value)) {
-      let changed = false;
-      const next = value.map((item) => { const out = rewrite(item); if (out !== item) changed = true; return out; });
-      return changed ? next : value;
-    }
-    if (value && typeof value === 'object') {
-      let changed = false;
-      const next: Record<string, unknown> = {};
-      for (const [key, item] of Object.entries(value)) {
-        const nextKey = rewriteText(key);
-        const out = rewrite(item);
-        if (nextKey !== key || out !== item) changed = true;
-        next[nextKey] = out;
-      }
-      return changed ? next : value;
-    }
-    return value;
-  };
-  const target = state as unknown as Record<string, unknown>;
-  for (const key of Object.keys(serializeSimulationStore(state))) {
-    if (key === 'syncSettings') continue;
-    target[key] = rewrite(target[key]);
-  }
 }
 
 /**

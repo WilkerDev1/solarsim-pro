@@ -204,12 +204,12 @@ export function configuredScopes(bootstrap: AccessBootstrap | null | undefined):
 
 /**
  * Marcador al hidratar. Sin el campo (datos de la 2.17.1 o anteriores) y con usuario recordado: arranque completo para
- * SU espacio y para los espacios de otras organizaciones que la 2.17.1 dejó archivados (`archivedScopes`: sus datos ya
- * están en el equipo). Un marcador de otro espacio con usuario recordado no vale para este: se reinicia como pendiente
- * del espacio activo, recordando el suyo si estaba completo. Sin usuario se conserva tal cual (al volver a entrar en ese
- * espacio no se repite la descarga).
+ * SU espacio y para los archivados que completaron su descarga (`downloadedScopes`, de `downloadedArchiveScopes`); uno
+ * parcial cotizaría con tarifas y catálogo de fábrica, así que lo configura la puerta al entrar en él. Un marcador de otro
+ * espacio con usuario recordado no vale para este: se reinicia como pendiente del espacio activo, recordando el suyo si
+ * estaba completo. Sin usuario se conserva tal cual (al volver a entrar en ese espacio no se repite la descarga).
  */
-export function migrateAccessBootstrap(stored: unknown, hasUser: boolean, scope: string, archivedScopes: readonly string[] = []): AccessBootstrap | null {
+export function migrateAccessBootstrap(stored: unknown, hasUser: boolean, scope: string, downloadedScopes: readonly string[] = []): AccessBootstrap | null {
   if (stored && typeof stored === 'object') {
     const value = stored as Partial<AccessBootstrap>;
     if ((value.status === 'pending' || value.status === 'done') && typeof value.scope === 'string') {
@@ -223,7 +223,7 @@ export function migrateAccessBootstrap(stored: unknown, hasUser: boolean, scope:
   }
   // Quien ya tenía sesión en la 2.17.1 no ve la puerta ni vuelve a iniciar sesión.
   if (!hasUser) return null;
-  const doneScopes = [...new Set(archivedScopes.filter((item) => item !== 'local' && item !== scope))];
+  const doneScopes = [...new Set(downloadedScopes.filter((item) => item !== 'local' && item !== scope))];
   return { scope, status: 'done', completedAt: null, completedSteps: [...CRITICAL_BOOTSTRAP_STEPS], ...(doneScopes.length ? { doneScopes } : {}) };
 }
 

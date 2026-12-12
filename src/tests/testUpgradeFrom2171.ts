@@ -197,7 +197,7 @@ try {
       syncSettings: sync({ authToken: 'token-sintetico-d', currentUser: user() }),
       workspaceScope: scope,
       organizationWorkspaces: {
-        [otherScope]: { projects: [project('d-other', OTHER_ORG)], activeProjectId: 'd-other', folders: [], clients: [{ id: 'd-client', name: 'Cliente de la otra' }] },
+        [otherScope]: { projectSyncCursor: { scope: otherScope, serverTimestamp: stamp }, projects: [project('d-other', OTHER_ORG)], activeProjectId: 'd-other', folders: [], clients: [{ id: 'd-client', name: 'Cliente de la otra' }] },
         local: { projects: [project('d-local')], activeProjectId: 'd-local', folders: [] },
       },
       projects: [project('d-org', ORG)],
@@ -211,6 +211,24 @@ try {
     assert.equal(gateFor(state), false);
     // La otra organización ya tenía sus datos en el equipo: volver a ella no repite la primera configuración.
     assert.equal(bootstrapForSignIn(state.accessBootstrap, otherScope).status, 'done', 'el espacio archivado cuenta como configurado');
+  }
+
+  // (d bis) Archivo cuya descarga nunca terminó (sin cursor, o con el de otro espacio): se conserva, pero no cuenta como configurado.
+  {
+    const scope = featureScope(PRODUCTION, ORG);
+    const otherScope = featureScope(PRODUCTION, OTHER_ORG);
+    for (const projectSyncCursor of [undefined, null, { scope, serverTimestamp: stamp }]) {
+      const state = await hydrateFrom({
+        syncSettings: sync({ authToken: 'token-sintetico-d', currentUser: user() }),
+        workspaceScope: scope,
+        organizationWorkspaces: { [otherScope]: { projectSyncCursor, projects: [project('d-parcial', OTHER_ORG)], activeProjectId: 'd-parcial', folders: [], clients: [] } },
+        projects: [project('d-org', ORG)],
+        activeProjectId: 'd-org',
+      });
+      assert.deepEqual(state.organizationWorkspaces[otherScope]?.projects.map((p) => p.id), ['d-parcial']);
+      assert.equal(state.accessBootstrap?.status, 'done', 'el espacio activo sigue configurado');
+      assert.equal(bootstrapForSignIn(state.accessBootstrap, otherScope).status, 'pending', 'un archivo a medias pasa por la primera configuración');
+    }
   }
 
   // (e) Servidor propio: Electron fija producción. La URL antigua no bloquea la puerta: su espacio se archiva sin perder

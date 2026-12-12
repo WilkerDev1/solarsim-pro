@@ -26,7 +26,19 @@ Lo inválido se ignora campo a campo.
 
 ### Servidor fijo en Electron
 
-El escritorio fija el servidor igual que una web con `apiOrigin`: `pinnedApiOrigin()` devuelve `desktopApiOrigin()`, que es siempre la API de producción. Ajustes → Sincronización lo muestra en solo lectura, `setSyncSettings` no lo cambia y, al hidratar, `pinWebApiOrigin` archiva el espacio de cualquier otra URL guardada (sin perder datos) y suelta su sesión; la misma URL escrita de otra forma equivalente (mayúsculas en el host, `:443`, barra final) no es otro servidor: conserva la sesión y pasa espacio, archivos, marcador, cursores, colas y `syncServerUrl` a la forma canónica, así que una URL antigua nunca deja a nadie detrás de la puerta.
+El escritorio fija el servidor igual que una web con `apiOrigin`: `pinnedApiOrigin()` devuelve `desktopApiOrigin()`, que es siempre la API de producción. Ajustes → Sincronización lo muestra en solo lectura, `setSyncSettings` no lo cambia y, al hidratar, `pinWebApiOrigin` archiva el espacio de cualquier otra URL guardada (sin perder datos: sigue en `organizationWorkspaces`) y suelta su sesión; la misma URL escrita de otra forma equivalente (mayúsculas en el host, `:443`, barra final) no es otro servidor: conserva la sesión y todo lo guardado pasa a la forma canónica, así que una URL antigua nunca deja a nadie detrás de la puerta.
+
+Esa unificación (`unifyEquivalentScopes`) cubre espacio activo, archivos, marcador, cursores, colas y `syncServerUrl`, también cuando el activo ya es canónico o de otro servidor. Si dos espacios resultan ser el mismo (`servidor|organización`), se fusionan antes de renombrarlos (`mergeEquivalentWorkspaces`); el principal es el activo o, sin sesión, el archivo con la descarga más reciente. En cada colección, por `id`:
+
+| Situación | Resultado |
+| --- | --- |
+| Solo está en un espacio | Se conserva con su cola, conflicto e historial. |
+| En los dos, uno con cambios sin sincronizar (pendiente o en conflicto) | Gana ese. |
+| En los dos, ambos con cambios distintos sin sincronizar | El del principal conserva el id (salvo que esté en la papelera y el otro no); el otro queda como alta pendiente con id nuevo y la marca «(copia local)». Con el mismo contenido queda uno. |
+| En los dos, ninguno con cambios | La versión más alta del servidor. |
+| Borrado en uno | Se borra, salvo que el otro tenga cambios sin sincronizar: entonces se conserva la edición y se retira el borrado. |
+
+Los cursores quedan en `null`: la siguiente descarga es completa. Los ajustes de un solo valor no admiten copia: gana el personalizado sobre el de fábrica; con los dos personalizados, el pliego tarifario más reciente y, en los demás, el del principal. El id de la copia sale de su contenido y el guardado es único, así que repetir la migración da el mismo resultado.
 
 Solo para desarrollo y QA existe un override de compilación: `VITE_SOLARSIM_DESKTOP_API_ORIGIN=http://localhost:8787 npm run electron:dev` (o `vite build --mode qa`). Lo lee Vite al compilar y solo cuenta cuando `qaFixturesAllowedInBuild()` es cierto, que se decide por el modo de Vite (`development` del servidor de Vite o `qa`), no por `DEV`; `npm run build` (Electron empaquetado, modo `production`) y `build:web` (modo `web`) lo ignoran y no lo incluyen en el bundle aunque se compilen con `NODE_ENV=development` (`scripts/qa/tests/buildModeGuards.test.ts`), y el usuario no puede activarlo. Como `apiOrigin`, exige https salvo en loopback.
 

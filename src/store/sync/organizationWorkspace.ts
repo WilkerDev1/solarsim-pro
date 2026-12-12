@@ -320,7 +320,7 @@ export function initializeWorkspaces(state: SimulationStore): void {
   });
 }
 /** Private folders of another member: kept out of the store, so only the active scope's archive remembers them. */
-const hiddenPrivateFolders = (
+export const hiddenPrivateFolders = (
   folders: OrganizationWorkspace["folders"],
   session: SyncSettings,
 ) =>
