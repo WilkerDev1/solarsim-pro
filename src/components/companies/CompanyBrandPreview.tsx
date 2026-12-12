@@ -3,6 +3,7 @@ import { createDocumentTextContext, issuerDisplayName, resolveDocumentText } fro
 import { PDF_COLOR_THEMES } from '../../constants/pdfThemes';
 import { companyDocumentSnapshot } from '../../utils/companyDocumentSnapshot';
 import { documentLogo } from '../../utils/documentLogo';
+import { coverAddressLines, footerAddressLines, useDocumentFont } from '../pdf/footerAddress';
 import type { CompanyProfile } from '../../types';
 
 /** Tema con que nacen las propuestas (`useDocumentLayout`). */
@@ -23,6 +24,12 @@ export function CompanyBrandPreview({ company }: { company: CompanyProfile }) {
   const name = text('company.name');
   const slogan = text('company.slogan');
   const address = text('company.footer');
+  const pageCounter = text('footer.pageCounter').replace('{page}', '2').replace('{total}', '8');
+  const contact = [text('company.phone'), text('company.website'), `@${text('company.instagram')}`];
+  // Recortadas donde las recorta el PDF; aquí ocupan más líneas porque la hoja es más estrecha.
+  useDocumentFont();
+  const footer = footerAddressLines(address, pageCounter).join(' ');
+  const coverAddress = coverAddressLines(address, contact).join(' ');
   const rnc = text('company.rnc');
   const coverLogo = documentLogo(document, 'cover');
   const headerLogo = documentLogo(document, 'header');
@@ -51,7 +58,7 @@ export function CompanyBrandPreview({ company }: { company: CompanyProfile }) {
           </div>
           <div className="cb-sheet-accent" style={{ background: THEME.secondary }} />
           <div className="cb-sheet-lines" aria-hidden="true"><i /><i /><i /></div>
-          <div className="cb-sheet-foot"><span>{address}</span><span>Página 2 de 8</span></div>
+          <div className="cb-sheet-foot"><span>{footer}</span><span>{pageCounter}</span></div>
         </div>
       </div>
       <div className="cb-preview-block">
@@ -64,10 +71,10 @@ export function CompanyBrandPreview({ company }: { company: CompanyProfile }) {
           </div>
           <div className="cb-cover-title">CLIENTE</div>
           <div className="cb-sheet-foot cb-cover-contact">
-            <span><Phone size={10} color={THEME.primary} aria-hidden="true" />{text('company.phone')}</span>
-            <span><Globe size={10} color={THEME.primary} aria-hidden="true" />{text('company.website')}</span>
-            <span><Instagram size={10} color={THEME.primary} aria-hidden="true" />{`@${text('company.instagram')}`}</span>
-            <span><MapPin size={10} color={THEME.secondary} aria-hidden="true" />{address.split('|')[0] || address}</span>
+            <span><Phone size={10} color={THEME.primary} aria-hidden="true" />{contact[0]}</span>
+            <span><Globe size={10} color={THEME.primary} aria-hidden="true" />{contact[1]}</span>
+            <span><Instagram size={10} color={THEME.primary} aria-hidden="true" />{contact[2]}</span>
+            <span><MapPin size={10} color={THEME.secondary} aria-hidden="true" />{coverAddress}</span>
           </div>
         </div>
       </div>
