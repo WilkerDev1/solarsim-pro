@@ -14,6 +14,7 @@ import { DEFAULT_EQUIPMENT_CATALOG } from '../../data/defaultEquipmentCatalog';
 import { EMPTY_UNDO_HISTORY } from '../undo/projectUndoJournal';
 import { captureWorkspace, changeWorkspace, emptyWorkspace, initializeWorkspaces, workspaceScope, type OrganizationWorkspace } from './organizationWorkspace';
 import { mergeEquivalentWorkspaces } from './workspaceMerge';
+import { PROJECT_REFERENCES, mapReferences, type ResolveId } from './workspaceReferences';
 
 /** Colecciones con cambios propios; el resto del espacio (tarifas, empresa, ajustes) es de la organización. */
 const PARCEL_KEYS = [
@@ -101,6 +102,25 @@ export function splitAccountPending(source: OrganizationWorkspace, ownerId: stri
   };
 }
 
+/** Une dos parcelas de la MISMA cuenta sin perder nada: lo distinto con el mismo id queda como copia (`workspaceMerge.ts`). */
+export const joinParcels = (first: AccountParcel, second: AccountParcel, scope: string): AccountParcel =>
+  pickParcel(mergeEquivalentWorkspaces({ ...emptyWorkspace(), ...first }, { ...emptyWorkspace(), ...second }, scope));
+
+/**
+ * Lo que una parcela nombra y no lleva consigo —empresas y registros de precio— se queda en el espacio. Si al fusionarlo con
+ * otro cambia de id, la parcela lo sigue. Las demás referencias son suyas o nombran lo del servidor, que conserva su id.
+ */
+export function followSharedIds(parcel: AccountParcel, finalId: ResolveId): AccountParcel {
+  const follow = <D extends object>(doc: D): D => mapReferences(doc, PROJECT_REFERENCES, (entity, id) => (entity === 'company' || entity === 'price' ? finalId(entity, id) : id));
+  return {
+    ...parcel,
+    projects: parcel.projects.map(follow),
+    snapshotsByProject: Object.fromEntries(Object.entries(parcel.snapshotsByProject).map(([id, list]) => [id, list.map((snapshot) => (snapshot.data ? { ...snapshot, data: follow(snapshot.data) } : snapshot))])),
+    projectDeletionQueue: parcel.projectDeletionQueue.map((command) => (command.project ? { ...command, project: follow(command.project) } : command)),
+    projectConflicts: Object.fromEntries(Object.entries(parcel.projectConflicts).map(([key, conflict]) => [key, conflict.localProject ? { ...conflict, localProject: follow(conflict.localProject) } : conflict])),
+  };
+}
+
 /** Devuelve a su dueño lo apartado. Solo se fusionan las colecciones de la parcela; los ajustes son los del espacio. */
 export function restoreAccountPending(workspace: OrganizationWorkspace, parcel: AccountParcel, scope: string): OrganizationWorkspace {
   const merged = mergeEquivalentWorkspaces(workspace, { ...emptyWorkspace(), ...parcel }, scope);
@@ -131,7 +151,7 @@ export function changeSession(state: SimulationStore, nextSession: SyncSettings)
     if (split.parcel) {
       const key = accountPendingKey(scope, owner!);
       const earlier = accountPending[key];
-      accountPending = { ...accountPending, [key]: earlier ? pickParcel(mergeEquivalentWorkspaces({ ...emptyWorkspace(), ...split.parcel }, { ...emptyWorkspace(), ...earlier }, scope)) : split.parcel };
+      accountPending = { ...accountPending, [key]: earlier ? joinParcels(split.parcel, earlier, scope) : split.parcel };
     }
   }
   const ownKey = accountPendingKey(scope, account.id);
