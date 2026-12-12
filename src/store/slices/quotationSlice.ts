@@ -6,6 +6,7 @@ import {
 import type { QuotationSlice, SimulationSlice, SimulationStore } from '../types';
 import type { QuotationChange, QuotationMutationResult, QuotationRecord } from '../../types/quotation';
 import { QuotationSyncService, type QuotationWriteResult } from '../../services/quotationSyncService';
+import { networkErrorMessage } from '../../features/session/cloudAccess';
 import { workspaceScope } from '../sync/organizationWorkspace';
 import { reuseArray, reuseIfEqual, reuseRecord } from '../sync/structuralSharing';
 import {
@@ -106,7 +107,7 @@ function lockedRetry(server: QuotationRecord | undefined, base: QuotationContent
 }
 
 export const createQuotationSlice: SimulationSlice<QuotationSlice> = (set, get) => {
-  let running: { generation: number; rerun: boolean; promise: Promise<{ success: boolean; message: string }> } | null = null;
+  let running: { generation: number; rerun: boolean; pullOnly: boolean; promise: Promise<{ success: boolean; message: string }> } | null = null;
   const account = () => get().syncSettings.currentUser;
   const writable = () => canWrite(account());
   const sync = () => {
@@ -379,11 +380,12 @@ export const createQuotationSlice: SimulationSlice<QuotationSlice> = (set, get) 
       }
       sync();
     },
-    syncQuotationsWithServer: (options) => {
+    syncQuotationsWithServer: (options = {}) => {
       const initial = get(), generation = initial.sessionGeneration, user = initial.syncSettings.currentUser;
       if (running?.generation === generation) {
-        // Solo una edición llegada durante la pasada pide repetirla; quien solo quiere el estado al día se une a ella.
-        if (!options?.joinRunning) running.rerun = true;
+        // Solo una edición llegada durante la pasada pide repetirla; quien solo quiere el estado al día se une a ella
+        // (salvo que solo descargue y quien se une también quiera enviar).
+        if (!options.pullOnly && (!options.joinRunning || running.pullOnly)) running.rerun = true;
         return running.promise;
       }
       if (!user || !initial.syncSettings.authToken)
@@ -393,9 +395,10 @@ export const createQuotationSlice: SimulationSlice<QuotationSlice> = (set, get) 
         get().sessionGeneration === generation &&
         get().syncSettings.currentUser?.id === user.id &&
         get().syncSettings.serverUrl === initial.syncSettings.serverUrl &&
-        workspaceScope(get().syncSettings) === scope;
+        workspaceScope(get().syncSettings) === scope &&
+        options.stillWriter?.() !== false;
       const own = (ownerId?: string) => !ownerId || ownerId === user.id;
-      const transport = QuotationSyncService.transport(initial.syncSettings.serverUrl, () => get().syncSettings.authToken || '');
+      const transport = QuotationSyncService.transport(initial.syncSettings.serverUrl, () => get().syncSettings.authToken || '', options);
       // Se relee en cada uso: un recibo de esta misma pasada puede revelar que la API guarda los campos «solo locales».
       const support = () => quotationApiSupport(initial.syncSettings.serverUrl);
       const assets = DocumentAssetService.transport(initial.syncSettings.serverUrl, () => get().syncSettings.authToken || '');
@@ -412,7 +415,7 @@ export const createQuotationSlice: SimulationSlice<QuotationSlice> = (set, get) 
             const pending = Object.values(get().quotationChanges).some((c) => own(c.ownerId)) || get().quotationDeletionQueue.some((c) => own(c.ownerId));
             const message = 'El servidor aún no admite cotizaciones.';
             set({ quotationSyncFeedback: pending ? message : null });
-            return { success: !pending, message };
+            return { success: !!options.pullOnly || !pending, message };
           }
           const full = !since;
           const remote = new Map(listed.quotations.map((q) => [q.id, q]));
@@ -448,6 +451,7 @@ export const createQuotationSlice: SimulationSlice<QuotationSlice> = (set, get) 
               release();
               continue;
             }
+            if (options.pullOnly) continue;
             const result = await QuotationSyncService.remove(transport, command.id, command.baseVersion);
             if (!current()) return SESSION_CHANGED;
             // 404: it never existed; 409 without a record: it is already deleted (with another version).
@@ -515,6 +519,7 @@ export const createQuotationSlice: SimulationSlice<QuotationSlice> = (set, get) 
               failures++;
               continue;
             }
+            if (options.pullOnly) continue;
             // Logo, thumbnails and attachments travel as `asset:sha256:` references: upload what this device has.
             const { pending, issues } = await publishQuotationAssets(local, {
               scope,
@@ -655,6 +660,9 @@ export const createQuotationSlice: SimulationSlice<QuotationSlice> = (set, get) 
             const added = [...remote.values()].filter((q) => !known.has(q.id) && !changes[q.id] && !hidden.has(q.id)).map(install);
             const quotations = reuseArray(s.quotations, [...kept, ...added]);
             const unresolved = Object.values(changes).some((c) => (c.serverQuotation || c.serverDeleted || c.rejected?.revision === c.revision) && own(c.ownerId));
+            // Solo descarga: la copia del servidor de un cambio sin enviar no se comparó aquí (recibo perdido o conflicto). Sin
+            // avanzar el cursor, la siguiente sincronización la vuelve a recibir y decide.
+            const unseen = !!options.pullOnly && Object.keys(changes).some((id) => remote.has(id));
             const refusedDeletions = s.quotationDeletionQueue.some((c) => c.rejected && own(c.ownerId));
             return {
               quotations,
@@ -662,15 +670,15 @@ export const createQuotationSlice: SimulationSlice<QuotationSlice> = (set, get) 
               // The cursor is stored only with the download it describes, fully applied. An empty incremental list
               // leaves the cache unchanged, so the previous cursor stays valid and keeps its identity: the API sends a
               // new serverTimestamp on every list and storing it would rewrite the whole workspace on every heartbeat.
-              ...(listed.serverTimestamp && (full || listed.quotations.length || listed.deletedIds.length) ? { quotationSyncCursor: { scope, serverTimestamp: listed.serverTimestamp } } : {}),
+              ...(listed.serverTimestamp && !unseen && (full || listed.quotations.length || listed.deletedIds.length) ? { quotationSyncCursor: { scope, serverTimestamp: listed.serverTimestamp } } : {}),
               quotationSyncFeedback: failures || unresolved || refusedDeletions
                 ? `${failures} cotización(es) pendientes: hay conflictos, rechazos del servidor, subidas de imágenes o adjuntos pendientes o permisos distintos. Los conflictos y rechazos se resuelven en el detalle de cada cotización; lo demás se reintenta solo.`
                 : null,
             };
           });
-          return { success: failures === 0, message: failures ? get().quotationSyncFeedback! : 'Cotizaciones sincronizadas.' };
+          return { success: !!options.pullOnly || failures === 0, message: failures ? get().quotationSyncFeedback! : 'Cotizaciones sincronizadas.' };
         } catch (error) {
-          const message = error instanceof Error ? error.message : 'No se pudieron sincronizar las cotizaciones.';
+          const message = networkErrorMessage(error, 'No se pudieron sincronizar las cotizaciones.');
           if (current()) set({ quotationSyncFeedback: message });
           return { success: false, message };
         }
@@ -684,7 +692,7 @@ export const createQuotationSlice: SimulationSlice<QuotationSlice> = (set, get) 
             if (current()) void get().syncQuotationsWithServer();
           });
       });
-      running = { generation, promise, rerun: false };
+      running = { generation, promise, rerun: false, pullOnly: !!options.pullOnly };
       return promise;
     },
   };

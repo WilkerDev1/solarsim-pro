@@ -84,10 +84,12 @@ await check('1. los precios pendientes siguen al equipo y a la propuesta de su e
   const state = { syncSettings: session, genericPrices: merged.genericPrices, pricePending: merged.pricePending };
   assert.equal(effectiveGenericPrice(state, 'eq')?.priceUSD, 100, 'el genérico del secundario no se aplica al equipo del principal');
   assert.equal(effectiveGenericPrice(state, copy.id)?.priceUSD, 999, 'la copia conserva su genérico pendiente');
+  const [, , generic, live] = merged.pricePending.observations;
   assert.deepEqual(merged.pricePending.observations.map((o) => [o.id, o.equipmentId, o.projectId]), [
-    [po(100), 'eq', undefined], [po(101), 'eq', 'p'], [po(999), copy.id, undefined], [po(1000), copy.id, copiedProject.id],
-  ], 'mismos ids de registro (el envío sigue siendo idempotente), referencias de su espacio');
-  assert.deepEqual(merged.proposalPriceLive, { 'p|eq': po(101), [`${copiedProject.id}|${copy.id}`]: po(1000) });
+    [po(100), 'eq', undefined], [po(101), 'eq', 'p'], [generic.id, copy.id, undefined], [live.id, copy.id, copiedProject.id],
+  ], 'los que se reenvían iguales conservan su id; referencias de su espacio');
+  assert.equal(new Set([po(999), po(1000), generic.id, live.id]).size, 4, 'los que cambian de equipo o propuesta son registros nuevos (testEquivalentWorkspacePriceReceipt)');
+  assert.deepEqual(merged.proposalPriceLive, { 'p|eq': po(101), [`${copiedProject.id}|${copy.id}`]: live.id });
 });
 
 await check('1b. equipo copiado y propuesta no copiada: el registro vivo también sigue al equipo', () => {
@@ -137,7 +139,7 @@ await check('3. con la principal en la papelera gana la secundaria y cada cotiza
   const copy = find(merged.projects, (p) => p.id !== 'p');
   assert.deepEqual([kept.client.name, kept.isDeleted, copy.isDeleted], ['Propuesta B', false, true]);
   assert.deepEqual(merged.quotations.map((q) => [q.id, q.sourceProjectId]), [['qA', copy.id], ['qB', 'p']]);
-  assert.deepEqual(merged.pricePending.observations.map((o) => o.projectId), [copy.id, 'p']);
+  assert.deepEqual(merged.pricePending.observations.map((o) => [o.projectId, o.id === po(1) || o.id === po(2)]), [[copy.id, false], ['p', true]]);
   assert.equal(merged.activeProjectId, 'p');
 });
 
@@ -176,12 +178,12 @@ await check('4. normalizar la URL conserva los anexos descargados de la misma cu
 // ── 2. Inventario ────────────────────────────────────────────────────────────────────────────────────────────────────
 
 /** El id que cada entidad tiene en los DOS espacios. Al ser únicos como texto, un cruce se ve en cualquier parte. */
-const ID: Record<WorkspaceEntity, string> = { folder: 'id-folder', client: 'id-client', equipment: 'id-equipment', company: 'id-company', signature: 'id-signature', template: 'id-template', project: 'id-project' };
+const ID: Record<WorkspaceEntity, string> = { folder: 'id-folder', client: 'id-client', equipment: 'id-equipment', company: 'id-company', signature: 'id-signature', template: 'id-template', project: 'id-project', price: po(7) };
 const linkedCustomization = (tag: Tag): Full['defaultDocumentCustomization'] => ({ ...DEFAULT_DOCUMENT_CUSTOMIZATION, attachedPdfs: [{ id: `att-${tag}`, title: `Ficha ${tag}`, fileName: `${tag}.pdf`, fileSize: 1, pageCount: 1, enabled: true, addToTableOfContents: true, uploadedAt: stamp, catalogItemId: ID.equipment }] });
 const linkedSpecs = (qty: number) => ({ ...structuredClone(BENCHMARK_PROJECT).specs,
-  panels: [{ id: 'grupo-panel', brandModel: 'Panel', quantity: qty, catalogItemId: ID.equipment }],
-  inverters: [{ id: 'grupo-inversor', brandModel: 'Inversor', quantity: 1, catalogItemId: ID.equipment }],
-  batteries: [{ id: 'grupo-bateria', brandModel: 'Batería', quantity: 1, catalogItemId: ID.equipment }],
+  panels: [{ id: 'grupo-panel', brandModel: 'Panel', quantity: qty, catalogItemId: ID.equipment, genericPriceInfo: { priceUSD: 100, observedAt: stamp, observationId: ID.price } }],
+  inverters: [{ id: 'grupo-inversor', brandModel: 'Inversor', quantity: 1, catalogItemId: ID.equipment, genericPriceInfo: { priceUSD: 100, observedAt: stamp, observationId: ID.price } }],
+  batteries: [{ id: 'grupo-bateria', brandModel: 'Batería', quantity: 1, catalogItemId: ID.equipment, genericPriceInfo: { priceUSD: 100, observedAt: stamp, observationId: ID.price } }],
 }) as unknown as ProjectSimulation['specs'];
 const linkedProject = (id: string, tag: Tag, extra: Partial<ProjectSimulation> = {}) => project(id, `${tag} ${id === ID.project ? 'principal' : 'otra'}`, {
   folderId: ID.folder, clientId: ID.client, companyProfileId: ID.company, specs: linkedSpecs(tag === 'A' ? 10 : 20), customization: linkedCustomization(tag),
@@ -221,12 +223,16 @@ function inventorySide(tag: Tag, options: { trashed?: boolean; factory?: boolean
     snapshotsByProject: { [ID.project]: [{ id: `punto-${tag}`, projectId: ID.project, name: tag, createdAt: stamp, data: main } as unknown as Full['snapshotsByProject'][string][number]] },
     quotations: [linkedQuotation('id-quotation', tag)], quotationChanges: { 'id-quotation': change() },
     quotationDeletionQueue: [{ id: `cot-borrada-${tag}`, baseVersion: 1, operationId: tag, quotation: linkedQuotation(`cot-borrada-${tag}`, tag) }] as unknown as Full['quotationDeletionQueue'],
-    pricePending: { observations: [observation(tag === 'A' ? 1 : 2, ID.equipment, { source: 'proposal', projectId: ID.project })], voids: [] },
-    proposalPriceLive: { [`${ID.project}|${ID.equipment}`]: po(tag === 'A' ? 1 : 2) },
+    // El derivado va antes que su origen: el orden de la cola no importa. `supplierName` dice de qué espacio es cada uno.
+    pricePending: { observations: [
+      observation(8, ID.equipment, { source: 'proposal', derivedFromId: ID.price, supplierName: `${tag} derivado` }),
+      observation(7, ID.equipment, { kind: 'observation', source: 'proposal', projectId: ID.project, supplierName: `${tag} precio` }),
+    ], voids: [] },
+    proposalPriceLive: { [`${ID.project}|${ID.equipment}`]: ID.price },
     agentActivity: [
       activity('nueva', 'project', ID.project, { at: later, subject: { proposalId: ID.project, label: tag, outsideOpen: false }, undo: { before: { specs: beforeSpecs }, afterFingerprint: digestFingerprint(fingerprint({ specs: main.specs })) } }),
       activity('vieja', 'project', ID.project, { undo: { before: { specs: linkedSpecs(2) }, afterFingerprint: digestFingerprint(fingerprint({ specs: beforeSpecs })) } }),
-      activity('lote', 'equipment', ID.equipment, { undo: { op: 'catalog', before: { updated: { [ID.equipment]: { displayName: 'antes' } }, created: { [ID.equipment]: 'huella' } }, afterFingerprint: '' } }),
+      activity('lote', 'equipment', ID.equipment, { undo: { op: 'catalog', priceObservationIds: [ID.price], before: { updated: { [ID.equipment]: { displayName: 'antes' } }, created: { [ID.equipment]: 'huella' } }, afterFingerprint: '' } }),
       activity('cliente', 'client', ID.client),
     ],
   });
@@ -252,7 +258,7 @@ function referencingDocuments(w: Full): Row[] {
     ...w.quotationDeletionQueue.map((c) => row('cotización (cola de borrado)', QUOTATION_REFERENCES, tagOf(c.quotation!.projectLabel), c.quotation!)),
     ...w.quotationLibrary.templates.items.map((t) => row('plantilla', TEMPLATE_REFERENCES, tagOf(t.name), t)),
     ...w.quotationLibrary.templates.deletions.map((c) => row('plantilla (cola de borrado)', TEMPLATE_REFERENCES, tagOf(c.record!.name), c.record!)),
-    ...w.pricePending.observations.map((o) => row('precio pendiente', OBSERVATION_REFERENCES, o.id === po(1) ? 'A' : 'B', o)),
+    ...w.pricePending.observations.map((o) => row('precio pendiente', OBSERVATION_REFERENCES, tagOf(o.supplierName), o)),
     ...w.agentActivity.map((e) => row('actividad', ACTIVITY_REFERENCES, e.title as Tag, e)),
   ];
 }
@@ -268,7 +274,7 @@ function finalIds(w: Full, tag: Tag): Record<WorkspaceEntity, string> {
   return {
     folder: own(w.folders, (f) => f.name), client: own(w.clients, (c) => c.name), equipment: own(w.equipmentCatalog, (e) => e.displayName), company: own(w.companies, (c) => c.name),
     signature: own(w.quotationLibrary.signatures.items, (s) => s.name), template: own(w.quotationLibrary.templates.items, (t) => t.name),
-    project: find(w.projects, (p) => p.client.name.startsWith(`${tag} principal`)).id,
+    project: find(w.projects, (p) => p.client.name.startsWith(`${tag} principal`)).id, price: find(w.pricePending.observations, (o) => o.supplierName === `${tag} precio`).id,
   };
 }
 const same = (actual: unknown, expected: unknown, message: string) => assert.deepEqual(JSON.parse(JSON.stringify(actual)), JSON.parse(JSON.stringify(expected)), message);
@@ -298,7 +304,9 @@ for (const swap of [false, true]) {
     const ids = { A: finalIds(merged, 'A'), B: finalIds(merged, 'B') };
     for (const entity of WORKSPACE_ENTITIES) {
       assert.notEqual(ids.A[entity], ids.B[entity], `${entity}: hay una versión por espacio`);
-      assert.equal(ids[swap && entity === 'project' ? 'B' : 'A'][entity], ID[entity], `${entity}: quién conserva el id`);
+      // Con la propuesta del principal copiada, los dos precios cambian de referencias: ninguno conserva el id.
+      if (swap && entity === 'price') assert.ok(!Object.values(ids).some((own) => own.price === ID.price));
+      else assert.equal(ids[swap && entity === 'project' ? 'B' : 'A'][entity], ID[entity], `${entity}: quién conserva el id`);
     }
     const wrong: string[] = [];
     for (const { table, references, tag, document } of referencingDocuments(merged)) for (const [path, target] of Object.entries(references).filter(isReference)) {
@@ -319,9 +327,8 @@ for (const swap of [false, true]) {
     assert.equal(child('A').proposalLink?.parentId, swap ? null : ID.project, 'una principal copiada en la papelera no se puede enlazar: la API lo rechazaría');
 
     // Mapas con ids en la clave y campos sueltos.
-    const live = { A: po(1), B: po(2) };
     for (const tag of ['A', 'B'] as Tag[]) {
-      assert.equal(merged.proposalPriceLive[`${ids[tag].project}|${ids[tag].equipment}`], live[tag]);
+      assert.equal(merged.proposalPriceLive[`${ids[tag].project}|${ids[tag].equipment}`], ids[tag].price);
       same(merged.documentTemplatesByCompany[ids[tag].company].attachedPdfs?.map((pdf) => [pdf.id, pdf.catalogItemId]), [[`att-${tag}`, ids[tag].equipment]], 'plantilla de documento de su empresa');
       same(merged.snapshotsByProject[ids[tag].project].map((s) => [s.id, s.projectId, s.data.id]), [[`punto-${tag}`, ids[tag].project, ids[tag].project]], 'historial');
       const entry = (name: string) => find(merged.agentActivity, (e) => e.id === `act-${name}-${tag}`);
@@ -341,8 +348,8 @@ for (const swap of [false, true]) {
   });
 
   await check(`idempotencia, ${label}: repetir la fusión no cambia nada ni crea copias`, () => {
-    const ids = (w: Full) => [w.folders, w.clients, w.equipmentCatalog, w.companies, w.quotationLibrary.signatures.items, w.quotationLibrary.templates.items, w.projects, w.quotations].map((items) => items.map((item) => item.id));
-    assert.deepEqual(ids(merged).map((list) => new Set(list).size), [2, 2, 2, 3, 2, 2, 4, 2]);
+    const ids = (w: Full) => [w.folders, w.clients, w.equipmentCatalog, w.companies, w.quotationLibrary.signatures.items, w.quotationLibrary.templates.items, w.projects, w.quotations, w.pricePending.observations].map((items) => items.map((item) => item.id));
+    assert.deepEqual(ids(merged).map((list) => new Set(list).size), [2, 2, 2, 3, 2, 2, 4, 2, 4]);
     assert.deepEqual(ids(mergeEquivalentWorkspaces(a, b, SCOPE) as Full), ids(merged), 'desde cero: los mismos ids');
     const twice = mergeEquivalentWorkspaces(merged, b, SCOPE) as Full;
     same(twice, merged, 'segunda vez');

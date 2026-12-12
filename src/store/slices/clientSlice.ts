@@ -3,6 +3,8 @@ import { clientContent, validateClientInput, type ClientInput } from '../../../s
 import type { SimulationSlice } from '../types';
 import type { ClientChange, ClientDeletionCommand, ClientMutationResult, ClientRecord } from '../../types/client';
 import { ClientSyncService } from '../../services/clientSyncService';
+import type { CollectionSyncOptions } from '../../services/syncService';
+import { networkErrorMessage } from '../../features/session/cloudAccess';
 import { ownsProject } from '../sync/projectReconciliation';
 import { contentEqual } from '../sync/projectDifferences';
 import { reuseArray, reuseIfEqual, reuseRecord } from '../sync/structuralSharing';
@@ -22,7 +24,7 @@ export interface ClientSlice {
   /** Links or unlinks (null) a proposal; the client data printed in the proposal is never changed. */
   linkProposalToClient: (projectId: string, clientId: string | null) => { ok: true } | { ok: false; error: string };
   resolveClientConflict: (id: string, resolution: 'accept_server' | 'keep_local') => void;
-  syncClientsWithServer: () => Promise<{ success: boolean; message: string }>;
+  syncClientsWithServer: (options?: CollectionSyncOptions) => Promise<{ success: boolean; message: string }>;
 }
 
 const SESSION_CHANGED = { success: false, message: 'La sesión cambió.' };
@@ -170,10 +172,10 @@ export const createClientSlice: SimulationSlice<ClientSlice> = (set, get) => {
         sync();
       }
     },
-    syncClientsWithServer: () => {
+    syncClientsWithServer: (options = {}) => {
       const initial = get(), generation = initial.sessionGeneration, user = initial.syncSettings.currentUser;
       if (running?.generation === generation) {
-        running.rerun = true;
+        if (!options.pullOnly) running.rerun = true;
         return running.promise;
       }
       if (!user || !initial.syncSettings.authToken)
@@ -181,8 +183,9 @@ export const createClientSlice: SimulationSlice<ClientSlice> = (set, get) => {
       const current = () =>
         get().sessionGeneration === generation &&
         get().syncSettings.currentUser?.id === user.id &&
-        get().syncSettings.serverUrl === initial.syncSettings.serverUrl;
-      const transport = ClientSyncService.transport(initial.syncSettings.serverUrl, () => get().syncSettings.authToken || '');
+        get().syncSettings.serverUrl === initial.syncSettings.serverUrl &&
+        options.stillWriter?.() !== false;
+      const transport = ClientSyncService.transport(initial.syncSettings.serverUrl, () => get().syncSettings.authToken || '', options);
       const promise = (async () => {
         try {
           const listed = await ClientSyncService.list(transport);
@@ -205,6 +208,7 @@ export const createClientSlice: SimulationSlice<ClientSlice> = (set, get) => {
               release();
               continue;
             }
+            if (options.pullOnly) continue;
             const result = await ClientSyncService.remove(transport, command.id, command.baseVersion);
             if (!current()) return SESSION_CHANGED;
             if (result.ok || result.status === 404) {
@@ -275,6 +279,7 @@ export const createClientSlice: SimulationSlice<ClientSlice> = (set, get) => {
               conflict(id, serverClient);
               continue;
             }
+            if (options.pullOnly) continue;
             const saved = await ClientSyncService.put(transport, local, change.baseVersion);
             if (!current()) return SESSION_CHANGED;
             if (!saved.ok) {
@@ -323,9 +328,9 @@ export const createClientSlice: SimulationSlice<ClientSlice> = (set, get) => {
             };
           });
           unlinkDeleted(deleted);
-          return { success: failures === 0, message: failures ? get().clientSyncFeedback! : 'Clientes sincronizados.' };
+          return { success: !!options.pullOnly || failures === 0, message: failures ? get().clientSyncFeedback! : 'Clientes sincronizados.' };
         } catch (error) {
-          const message = error instanceof Error ? error.message : 'No se pudieron sincronizar los clientes.';
+          const message = networkErrorMessage(error, 'No se pudieron sincronizar los clientes.');
           if (current()) set({ clientSyncFeedback: message });
           return { success: false, message };
         }

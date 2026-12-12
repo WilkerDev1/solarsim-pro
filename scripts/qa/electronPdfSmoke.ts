@@ -56,7 +56,7 @@ function syntheticSeed(): string {
     projects: [project], activeProjectId: project.id, activeView: 'pdf-preview', sidebarTheme: 'light',
     syncSettings: { serverUrl, authToken: null, currentUser, autoSyncEnabled: false, lastSyncTimestamp: null },
     workspaceScope: scope, organizationWorkspaces: {},
-    accessBootstrap: { scope, status: 'done', completedAt: stamp, completedSteps: ['account', 'policy', 'company', 'projects', 'catalog', 'tariffs'] },
+    accessBootstrap: { scope, status: 'done', completedAt: stamp, completedSteps: ['account', 'policy', 'company', 'folders', 'clients', 'projects', 'quotations', 'quotationLibrary', 'catalog', 'tariffs'] },
   };
   return JSON.stringify({ state, version: 0 });
 }

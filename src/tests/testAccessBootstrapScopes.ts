@@ -18,7 +18,7 @@ const ana = { id: 'u-ana', name: 'Ana', email: 'ana@example.invalid', role: 'ADM
 const beto = { id: 'u-beto', name: 'Beto', email: 'beto@example.invalid', role: 'ADMIN' as const, organizationId: 'org-b' };
 const scopeA = featureScope(serverUrl, 'org-a');
 const scopeB = featureScope(serverUrl, 'org-b');
-const CRITICAL_PATHS = ['/api/auth/me', '/api/organization/features', '/api/organization/profile', '/api/sync/pull', '/api/equipment', '/api/tariffs'];
+const CRITICAL_PATHS = ['/api/auth/me', '/api/organization/features', '/api/organization/profile', '/api/folders', '/api/clients', '/api/sync/pull', '/api/quotations', '/api/quotation-templates', '/api/quotation-signatures', '/api/equipment', '/api/tariffs'];
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });

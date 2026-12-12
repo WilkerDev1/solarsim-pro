@@ -161,6 +161,15 @@ export interface TransportOptions {
   stillWriter?: () => boolean;
 }
 
+/** Sincronización de una colección. */
+export interface CollectionSyncOptions extends TransportOptions {
+  /**
+   * Solo descarga (primera configuración): trae lo del servidor y no envía nada. Lo pendiente de este equipo sigue en su
+   * cola y no cuenta como fallo: subirlo o resolverlo le toca a la sincronización normal.
+   */
+  pullOnly?: boolean;
+}
+
 /** Opciones propias de la lectura por inactividad. */
 export interface IdleReadOptions {
   signal?: AbortSignal;
@@ -230,6 +239,13 @@ export async function fetchWithIdleTimeout(start: (signal: AbortSignal) => Promi
     clearTimeout(idle);
     clearTimeout(cap);
   }
+}
+
+/** Solicitud con sesión: por inactividad (`transport: 'idle'`) o con el plazo fijo de siempre. `label` nombra la descarga en el error. */
+export function fetchWithTransport(url: string, init: RequestInit, label: string, options: TransportOptions = {}): Promise<Response> {
+  return options.transport === 'idle'
+    ? fetchWithIdleTimeout((signal) => fetchWithSessionRetry(url, { ...init, signal }), label, options)
+    : fetchWithSessionRetry(url, init);
 }
 
 /** One bounded refresh on 401. A revoked account or forbidden role is never retried. */

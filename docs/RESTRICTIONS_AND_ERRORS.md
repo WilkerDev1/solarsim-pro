@@ -30,6 +30,7 @@ Sin cuenta, o con cuenta sin la primera descarga terminada, la app muestra la pu
 
 - Sin conexión en el primer uso: «Sin conexión: la primera configuración necesita internet». Al volver la conexión sigue sola.
 - Fallo de un paso: «No se pudo descargar: <paso>», la causa en español y «Lo descargado se conserva; al reintentar sigue desde <paso>».
+- Solo descarga, también con la sincronización automática apagada: carpetas, clientes, propuestas, cotizaciones, plantillas, firmas y sellos, catálogo y tarifas. Lo pendiente de este equipo no se sube ni bloquea la entrada.
 - Cuota llena al guardar: «No se pudo guardar en este equipo» y la configuración no se marca como hecha.
 - Otra pestaña tomó el cerrojo (web): «Otra pestaña tiene el control» y «SolarSim se abrió en otra pestaña y esa tiene el control. Esta dejó de descargar para no pisar sus datos.» Sin «Reintentar» (se usa «Usar en esta pestaña»); nunca se presenta como falta de espacio.
 - 426: «Actualiza SolarSim» dentro de la puerta, con la salida del runtime (buscar actualización o recargar).
