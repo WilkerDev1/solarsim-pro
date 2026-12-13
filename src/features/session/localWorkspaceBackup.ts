@@ -5,7 +5,7 @@
  * importador acepta): exportar no las asigna a ninguna organización ni las borra. Copiarlas a Electsun es un paso explícito
  * (`src/store/sync/localImport.ts`).
  */
-import type { ProjectSimulation } from '../../types';
+import type { ProjectFolder, ProjectSimulation } from '../../types';
 import type { ClientRecord } from '../../types/client';
 import type { QuotationRecord } from '../../types/quotation';
 import type { SimulationStore } from '../../store/types';
@@ -15,19 +15,19 @@ export interface LocalWorkspaceBackup {
   projects: ProjectSimulation[];
   clients: ClientRecord[];
   quotations: QuotationRecord[];
+  /** Solo las que usan esas propuestas y cotizaciones. */
+  folders: ProjectFolder[];
 }
 
-/** Propuestas (sin las de la papelera), clientes y cotizaciones del espacio `local`, esté activo o archivado. */
-export function localWorkspaceBackup(state: Pick<SimulationStore, 'workspaceScope' | 'projects' | 'clients' | 'quotations' | 'organizationWorkspaces'>): LocalWorkspaceBackup {
+/** Propuestas (sin las de la papelera), clientes, cotizaciones y carpetas en uso del espacio `local`, esté activo o archivado. */
+export function localWorkspaceBackup(state: Pick<SimulationStore, 'workspaceScope' | 'projects' | 'clients' | 'quotations' | 'folders' | 'organizationWorkspaces'>): LocalWorkspaceBackup {
   const source = state.workspaceScope === 'local' ? state : state.organizationWorkspaces?.local;
-  return {
-    projects: (source?.projects ?? []).filter((project) => !project.isDeleted),
-    clients: source?.clients ?? [],
-    quotations: source?.quotations ?? [],
-  };
+  const projects = (source?.projects ?? []).filter((project) => !project.isDeleted), quotations = source?.quotations ?? [];
+  const used = new Set([...projects, ...quotations].map((document) => document.folderId));
+  return { projects, clients: source?.clients ?? [], quotations, folders: (source?.folders ?? []).filter((folder) => used.has(folder.id)) };
 }
 
-/** Mismo sobre que «Exportar todo» (`exportAllProjectsAsJSON`), con los clientes y las cotizaciones locales al lado. */
+/** Mismo sobre que «Exportar todo» (`exportAllProjectsAsJSON`), con los clientes, las cotizaciones y las carpetas locales al lado. */
 export function localBackupPayload(backup: LocalWorkspaceBackup, exportedAt = new Date().toISOString()) {
   return {
     app: 'SolarSim Pro',
@@ -38,6 +38,7 @@ export function localBackupPayload(backup: LocalWorkspaceBackup, exportedAt = ne
     projects: backup.projects,
     clients: backup.clients,
     quotations: backup.quotations,
+    folders: backup.folders,
   };
 }
 

@@ -110,6 +110,65 @@ store.getState().settleLocalImport();
 assert.deepEqual([store.getState().quotations[0].number, store.getState().quotations[0].notes], ['COT-2026-0042', 'del servidor']);
 assert.equal(store.getState().quotationChanges['q-1'], undefined);
 
+// 7. Sin cotizaciones en el archivo: los clientes y las carpetas en uso vuelven igual, y las variantes siguen a su original.
+const folder = (id: string, name: string) => ({ id, name, createdAt: stamp });
+const second = { ...project, id: 'p-2', client: { ...project.client, name: 'Dos', projectId: 'SP-R-2', quoteNumber: 'C-R-2' } };
+const without = file({
+  projects: [{ ...project, folderId: 'f-1' }, { ...second, clientId: 'c-perdido', folderId: 'f-perdida', proposalLink: { parentId: 'p-1', color: '#2563b8' } }, { ...second, id: 'p-papelera', isDeleted: true, folderId: 'f-papelera' }],
+  clients: [client('c-1', 'Uno')], folders: [folder('f-1', 'Residencial'), folder('f-sin-uso', 'Vacía'), folder('f-papelera', 'Vieja')],
+});
+assert.deepEqual(without.folders.map((item: { id: string }) => item.id), ['f-1'], 'el archivo lleva solo las carpetas en uso');
+signIn();
+const noQuotations = importFile(without);
+assert.equal(noQuotations.success, true);
+assert.match(noQuotations.message, /2 proyecto.*1 cliente/);
+const saved = (id: string) => store.getState().projects.find((item) => item.id === id)!;
+assert.deepEqual([saved('p-1').clientId, saved('p-1').folderId], ['c-1', 'f-1']);
+assert.deepEqual([store.getState().clients.map((item) => item.id), store.getState().folders.map((item) => item.name)], [['c-1'], ['Residencial']]);
+assert.ok(store.getState().clientChanges['c-1'] && store.getState().folderChanges['f-1'], 'quedan por sincronizar');
+assert.deepEqual([saved('p-2').clientId, saved('p-2').folderId], [undefined, undefined], 'sin destino: nada apunta a un cliente o carpeta que no existe');
+assert.deepEqual(saved('p-2').proposalLink, { parentId: 'p-1', color: '#2563b8' });
+// Repetirlo: las propuestas entran como copias nuevas, unidas entre sí; ni el cliente ni la carpeta se duplican.
+importFile(without);
+const twins = store.getState().projects.filter((item) => !['p-1', 'p-2'].includes(item.id));
+assert.deepEqual([twins.length, store.getState().clients.length, store.getState().folders.length], [2, 1, 1]);
+assert.equal(twins.find((item) => item.proposalLink)!.proposalLink!.parentId, twins.find((item) => !item.proposalLink)!.id, 'la variante sigue a la copia de su original');
+// Solo clientes, y un enlace circular escrito a mano.
+signIn();
+const onlyClients = importFile(file({ clients: [client('c-1', 'Uno'), client('c-2', 'Dos')] }));
+assert.deepEqual([onlyClients.success, store.getState().clients.length], [true, 2], onlyClients.message);
+assert.match(onlyClients.message, /2 clientes/);
+signIn();
+importFile({ projects: [{ ...project, proposalLink: { parentId: 'p-2' } }, { ...second, proposalLink: { parentId: 'p-1' } }] });
+assert.ok(store.getState().projects.some((item) => !item.proposalLink?.parentId), 'nunca un círculo: la API lo rechazaría');
+// El cliente del archivo es uno que Electsun ya tiene (mismo RNC), o el mismo id: las propuestas usan el suyo.
+signIn();
+store.setState({ clients: [client('c-electsun', 'Hotel SRL', '101000011')] as never });
+importFile(file({ projects: [project, second], clients: [client('c-1', 'Hotel', '1-01-00001-1')] }));
+assert.deepEqual([store.getState().clients.length, saved('p-1').clientId], [1, 'c-electsun']);
+// Una sola propuesta que choca: los clientes esperan a la respuesta, como las cotizaciones.
+for (const strategy of ['next_sequence', 'overwrite'] as const) {
+  signIn();
+  store.setState({ projects: [{ ...project, clientId: 'c-suyo' }], clients: [client('c-suyo', 'Suyo')] } as never);
+  importFile(file({ projects: [project], clients: [client('c-1', 'Uno')] }));
+  assert.equal(store.getState().clients.length, 1, 'todavía no');
+  store.getState().resolveImportConflict(strategy);
+  assert.deepEqual([saved(store.getState().activeProjectId).clientId, store.getState().clients.length], ['c-1', 2], strategy);
+}
+// Un archivo de una sola propuesta (sin clientes): al sobrescribir no se lleva el cliente que la propuesta ya tenía.
+signIn();
+store.setState({ projects: [{ ...project, clientId: 'c-suyo' }], clients: [client('c-suyo', 'Suyo')] } as never);
+importFile({ project });
+store.getState().resolveImportConflict('overwrite');
+assert.equal(saved('p-1').clientId, 'c-suyo');
+signIn();
+importFile({ project });
+assert.equal(saved('p-1').clientId, undefined, 'y una nueva no nombra un cliente que nadie tiene');
+// Un LECTOR no da de alta clientes, y sus propuestas no los nombran.
+signIn('LECTOR');
+importFile(without);
+assert.deepEqual([store.getState().clients.length, store.getState().folders.length, store.getState().projects.filter((item) => item.clientId || item.folderId).length], [0, 0, 0]);
+
 store.setState(initial, true);
 console.log('Local backup restore tests passed.');
 process.exit(0);
