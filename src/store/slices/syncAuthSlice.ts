@@ -338,9 +338,10 @@ const closedSignOutPrompt = { open: false, syncing: false, error: null };
       return { success: false, error: result.error, code: result.code, retryAfterSeconds: result.retryAfterSeconds };
     }
     // Con el cambio hecho, el token devuelto es el único que vale: se aplica a la misma cuenta aunque otra petición haya
-    // visto morir el anterior mientras tanto.
+    // visto morir el anterior mientras tanto (ese rechazo se aplaza sin cambiar de época). A una sesión posterior no: un
+    // administrador pudo restablecerla, y esta respuesta le quitaría el cambio pendiente.
     const now = get().syncSettings;
-    if (now.serverUrl !== serverUrl || now.currentUser?.id !== currentUser.id || now.currentUser.organizationId !== currentUser.organizationId || result.user.id !== currentUser.id) return { success: false, error: 'La contraseña cambió, pero la sesión de este equipo ya es otra. Inicia sesión con la nueva.' };
+    if (inFlight.epoch !== sessionEpoch || now.serverUrl !== serverUrl || now.currentUser?.id !== currentUser.id || now.currentUser.organizationId !== currentUser.organizationId || result.user.id !== currentUser.id) return { success: false, error: 'La contraseña cambió, pero la sesión de este equipo ya es otra. Inicia sesión con la nueva.' };
     credentialsGeneration++;
     forgetTemporaryPassword();
     set((state) => ({ syncSettings: { ...state.syncSettings, authToken: result.token!, currentUser: { ...state.syncSettings.currentUser!, ...result.user!, mustChangePassword: false } }, reauthPrompt: closedReauthPrompt }));
