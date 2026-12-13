@@ -12,7 +12,7 @@ import { normalizeIncomingSpecs } from '../../domain/projectEdit';
 import { generateNextProjectSequence, generateDuplicateProjectIdentifiers } from '../initialData';
 import { downloadJsonFile } from '../../features/session/localWorkspaceBackup';
 import { isWriterRole } from '../../../shared/permissions';
-import { validateQuotationContent } from '../../../shared/quotations';
+import { validateQuotationContent, validateQuotationSignature, validateQuotationTemplate, type LibraryValidation } from '../../../shared/quotations';
 import { validateClientInput } from '../../../shared/clients';
 import type { ClientRecord } from '../../types/client';
 import type { QuotationRecord } from '../../types/quotation';
@@ -36,7 +36,7 @@ function importedBatteryMirror(specs: Partial<LegacyProjectSpecs> | undefined): 
   return { batteryDOD: resolveBatteryDodPct(specs?.batteryDOD), batteryEfficiencyPct: specs?.batteryEfficiencyPct };
 }
 
-const listed = (jsonData: any, key: 'quotations' | 'clients' | 'folders'): any[] => (Array.isArray(jsonData?.[key]) ? jsonData[key] : []);
+const listed = (jsonData: any, key: 'quotations' | 'clients' | 'folders' | 'signatures' | 'templates'): any[] => (Array.isArray(jsonData?.[key]) ? jsonData[key] : []);
 /** El archivo trae algo más que propuestas («Exportar copia (.json)» de lo guardado sin cuenta). */
 const hasExtras = (jsonData: any): boolean => (['quotations', 'clients', 'folders'] as const).some((key) => listed(jsonData, key).length > 0);
 
@@ -300,6 +300,7 @@ export const createImportExportSlice: SimulationSlice<ImportExportSlice> = (set,
    * uso, con las reglas de su importación (`importLocalWorkspace`): mismo id, borrador sin número, sin enlaces rotos y sin
    * tocar lo que ya está. Vale para cualquier archivo: una propuesta nunca queda apuntando a un cliente o una carpeta que aquí
    * no existen. `importedAs`: id en el archivo → id con el que entra la propuesta, para que sus cotizaciones la sigan.
+   * Con las cotizaciones vienen las firmas, el sello y las plantillas que usan.
    */
   const restoreFile = (jsonData: any, incoming: ProjectSimulation[], importedAs: ReadonlyMap<string, string>): RestoredFile => {
     const state = get(), user = state.syncSettings.currentUser;
@@ -317,13 +318,22 @@ export const createImportExportSlice: SimulationSlice<ImportExportSlice> = (set,
       const base = own(item), content = validateClientInput(item);
       return base && content.ok ? [{ ...content.value, ...base }] : [];
     });
+    // Firmas, sello y plantillas de esas cotizaciones. Un archivo anterior no los trae: sus borradores entran sin firma.
+    const shelf = <C extends object>(key: 'signatures' | 'templates', validate: (item: unknown) => LibraryValidation<C>) => ({
+      items: !writer ? [] : listed(jsonData, key).flatMap((item) => {
+        const base = own(item), content = validate(item);
+        return base && content.ok ? [{ ...content.value, ...base, version: 0, baseVersion: 0, createdById: writer.id, createdBy: writer.name }] : [];
+      }),
+      changes: {}, deletions: [], cursor: null,
+    });
+    const quotationLibrary = { signatures: shelf('signatures', validateQuotationSignature), templates: shelf('templates', validateQuotationTemplate) };
     const folders = !writer ? [] : listed(jsonData, 'folders').flatMap((item) => fileFolder(item, now));
     // De las propuestas solo se resuelve a qué cliente y carpeta llevan; el resto ya lo decidió `importProjects`.
     const linkOf = (index: number) => `enlaces|${index}`;
     const links = incoming.map(({ clientId, folderId }, index) => ({ id: linkOf(index), clientId, folderId }) as ProjectSimulation);
     const { workspace, copies, quotations: added } = importLocalWorkspace(
-      { ...captureWorkspace(state), projects: [...incoming, ...state.projects] }, { projects: links, quotations, clients, folders },
-      { scope: workspaceScope(state.syncSettings), serverUrl: state.syncSettings.serverUrl, user: user ?? { id: '', name: '', email: '', organizationId: '' } },
+      { ...captureWorkspace(state), projects: [...incoming, ...state.projects] }, { projects: links, quotations, clients, folders, quotationLibrary },
+      { libraryInUseOnly: true, scope: workspaceScope(state.syncSettings), serverUrl: state.syncSettings.serverUrl, user: user ?? { id: '', name: '', email: '', organizationId: '' } },
     );
     const linked = new Map(workspace.projects.map((project) => [project.id, project]));
     links.forEach(({ id }) => { delete copies[id]; });
@@ -332,7 +342,7 @@ export const createImportExportSlice: SimulationSlice<ImportExportSlice> = (set,
       patch: writer ? {
         quotations: workspace.quotations, quotationChanges: workspace.quotationChanges, clients: workspace.clients, clientChanges: workspace.clientChanges,
         folders: workspace.folders, folderChanges: workspace.folderChanges,
-        quotationLibrary: workspace.quotationLibrary, // la firma fijada en una cotización emitida
+        quotationLibrary: workspace.quotationLibrary, // también la firma fijada en una cotización emitida
         localImport: { ...state.localImport, copies: joinCopies(state.localImport.copies, copies) },
       } : {},
       extras: !raw.quotations.length && !raw.clients.length ? null : !writer

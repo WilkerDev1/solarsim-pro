@@ -15,7 +15,7 @@ import type { ProjectFolder, ProjectSimulation, ProjectSnapshot, SolarEquipmentI
 import type { ClientRecord } from '../../types/client';
 import type { QuotationRecord } from '../../types/quotation';
 import type { EquipmentKind } from '../../../shared/equipment';
-import { isQuotationContentLocked, selectedQuotationSignature, validateQuotationSignature, type QuotationSignature } from '../../../shared/quotations';
+import { isQuotationContentLocked, selectedQuotationSignature, validateQuotationSignature, type QuotationSignature, type QuotationTemplate } from '../../../shared/quotations';
 import { normalizeTaxId } from '../../../shared/clients';
 import { isPlaceholderCompanyName } from '../../../shared/documentTexts';
 import { isUnconfiguredFactoryCompany, resolveIssuerCompany } from '../../features/brand/electsunBrand';
@@ -24,6 +24,7 @@ import { printedStamp } from '../../features/quotations/library';
 import { normalizeModelName, resolveGroupCatalogItem } from '../../utils/equipmentGroups';
 import { migrateLegacySpecs } from '../../../shared/equipment';
 import { importedCommercial } from './localImportCommercial';
+import { libraryImportId, libraryInUse, sameImage } from './localImportLibrary';
 import { emptyWorkspace, type OrganizationWorkspace } from './organizationWorkspace';
 import { LOCAL_COPY_MARK, derivedUuid } from './workspaceMerge';
 import { PROJECT_REFERENCES, QUOTATION_REFERENCES, TEMPLATE_REFERENCES, mapReferences, type WorkspaceEntity } from './workspaceReferences';
@@ -118,6 +119,8 @@ export interface LocalImportContext {
   /** Quien importa: queda como autora en Electsun. */
   user: Pick<UserProfile, 'id' | 'name' | 'email' | 'organizationId'>;
   importedIds?: readonly string[];
+  /** De la biblioteca solo entra lo que usan las cotizaciones importadas (al restaurar un archivo). */
+  libraryInUseOnly?: boolean;
 }
 export interface LocalImportResult extends LocalImportOffer {
   /** Colecciones del espacio de la organización con las copias añadidas. */
@@ -234,13 +237,28 @@ export function importLocalWorkspace(orgWorkspace: Partial<OrganizationWorkspace
     return next as unknown as ProjectSimulation['specs'];
   };
 
-  // ── Biblioteca de cotizaciones: entera y sin desplazar a las predeterminadas de Electsun.
+  // ── Biblioteca de cotizaciones: entera y sin desplazar a las predeterminadas de Electsun. Lo que Electsun tiene con el mismo
+  // id y otro contenido (firma, sello o plantilla) no se toca: lo de aquí entra con otro id y lo importado lo sigue.
   const library = org.quotationLibrary;
-  const libraryCopy = <T extends { id: string; isDefault: boolean }>(kind: 'templates' | 'signatures', resolve: (item: T) => T = (item) => item) => {
+  const libraryTo = { templates: new Map<string, string>(), signatures: new Map<string, string>() };
+  const libraryCopy = <T extends QuotationSignature | QuotationTemplate>(kind: 'templates' | 'signatures', used: ReadonlySet<string>, resolve: (item: T) => T = (item) => item) => {
     const from = local.quotationLibrary[kind] as unknown as { items: T[] };
     const into = library[kind] as unknown as { items: T[]; changes: Record<string, unknown>; deletions: { id: string }[] };
-    const taken = new Set([...ids(into.items), ...ids(into.deletions), ...(context.importedIds ?? [])]);
-    const added = from.items.filter((item) => !taken.has(item.id)).map((item) => ({ ...resolve(item), ...owned, isDefault: false, version: 0, baseVersion: 0 }));
+    const there = new Map(into.items.map((item) => [item.id, item]));
+    const gone = new Set([...ids(into.deletions), ...(context.importedIds ?? [])]);
+    const added: T[] = [];
+    for (const raw of from.items) {
+      // Sin que nadie lo use: no se trae de un archivo ni vuelve a entrar por haberse editado en Electsun tras importarlo.
+      if (!used.has(raw.id) && (context.libraryInUseOnly || gone.has(raw.id))) continue;
+      const item = resolve(raw), id = libraryImportId(kind, item, there);
+      if (there.has(id)) { libraryTo[kind].set(raw.id, id); continue; }
+      if (gone.has(id)) continue;
+      const copy = { ...item, id, ...owned, isDefault: false, version: 0, baseVersion: 0 };
+      added.push(copy); there.set(id, copy); libraryTo[kind].set(raw.id, id);
+    }
+    // Un enlace que aquí ya no llevaba a nada vale solo si Electsun lo tiene.
+    const known = ids(from.items);
+    for (const { id } of into.items) if (!known.has(id)) libraryTo[kind].set(id, id);
     return { ...into, items: [...into.items, ...added], changes: { ...into.changes, ...Object.fromEntries(added.map((item) => [item.id, mark(item.id)])) } };
   };
   // Firma que imprimía cada cotización aquí: emitida, su copia fija; borrador, la elegida o la predeterminada. Una copia fija
@@ -252,7 +270,7 @@ export function importLocalWorkspace(orgWorkspace: Partial<OrganizationWorkspace
     const { signature } = design;
     if (!isQuotationContentLocked(status)) { const signer = selectedQuotationSignature(design, localSignatures); if (signer) signerOf.set(id, signer.id); continue; }
     if (!signature) continue;
-    let signer = localSignatures.find((item) => item.kind === 'signature' && item.name === signature.name && item.role === signature.role && item.image === signature.image);
+    let signer = localSignatures.find((item) => item.kind === 'signature' && item.name === signature.name && item.role === signature.role && sameImage(item.image, signature.image));
     const content = signer ? null : validateQuotationSignature({ ...signature, kind: 'signature', isDefault: false });
     if (content?.ok) {
       signer = { ...content.value, id: `sig-${derivedUuid(`local|${JSON.stringify(signature)}`)}`, version: 0, baseVersion: 0, createdById: '', createdBy: '', createdAt, updatedAt: createdAt } satisfies QuotationSignature;
@@ -261,8 +279,11 @@ export function importLocalWorkspace(orgWorkspace: Partial<OrganizationWorkspace
     if (signer) signerOf.set(id, signer.id);
   }
   local.quotationLibrary = { ...local.quotationLibrary, signatures: { ...local.quotationLibrary.signatures, items: localSignatures } };
-  const signatures = libraryCopy<QuotationSignature>('signatures');
-  const signatureIds = ids(signatures.items);
+  const localTemplates = local.quotationLibrary.templates.items;
+  const inUse = libraryInUse(found.quotations, localSignatures, localTemplates);
+  const signatures = libraryCopy<QuotationSignature>('signatures', new Set([
+    ...inUse.signatures, ...signerOf.values(), ...(context.libraryInUseOnly ? [] : localTemplates.flatMap((template) => template.design?.signatureId ?? [])),
+  ]));
 
   // ── Documentos: cada referencia lleva a algo del destino o se suelta.
   const liveProjects = new Set([...org.projects.filter((project) => !project.isDeleted), ...found.projects].map((project) => project.id));
@@ -275,14 +296,12 @@ export function importLocalWorkspace(orgWorkspace: Partial<OrganizationWorkspace
       : entity === 'equipment' ? equipmentOf(id, create)?.id
       // Una propuesta importada se emite como Electsun, igual que cualquiera de la organización.
       : entity === 'company' ? company?.id
-      : entity === 'signature' ? (signatureIds.has(id) ? id : undefined)
-      : entity === 'template' ? (templateIds.has(id) ? id : undefined)
+      : entity === 'signature' ? libraryTo.signatures.get(id)
+      : entity === 'template' ? libraryTo.templates.get(id)
       : undefined;
     return target as string;
   };
-  let templateIds = new Set<string>();
-  const templates = libraryCopy<(typeof library.templates.items)[number]>('templates', (item) => mapReferences(item, TEMPLATE_REFERENCES, resolver(item.id, false)));
-  templateIds = ids(templates.items);
+  const templates = libraryCopy<QuotationTemplate>('templates', inUse.templates, (item) => mapReferences(item, TEMPLATE_REFERENCES, resolver(item.id, false)));
 
   /** `projectId`: la propuesta a la que pertenece (en el historial, la suya). */
   const importProject = (project: ProjectSimulation, create: boolean, projectId = project.id): ProjectSimulation => {
@@ -311,11 +330,12 @@ export function importLocalWorkspace(orgWorkspace: Partial<OrganizationWorkspace
     const inherited = !quotation.issuer?.name || isPlaceholderCompanyName(quotation.issuer.name) || isUnconfiguredFactoryCompany(companyForIssuer(local.companies, quotation.issuer));
     // Queda elegida la firma que imprimía aquí; sin ella no se imprime ninguna, en vez de la predeterminada de otra persona.
     const signer = signerOf.get(quotation.id);
-    const signatureId = signer && signatureIds.has(signer) ? signer : undefined;
+    const signatureId = signer && libraryTo.signatures.get(signer);
     // Un borrador no puede elegir sello: imprime el predeterminado del destino. Con un emisor propio, solo si es el mismo.
     const sealOf = (item: Pick<QuotationRecord, 'status' | 'design'>, from: readonly QuotationSignature[], companies: Full['companies']) => printedStamp(item, from, stampForIssuer(companies, quotation.issuer));
     const seal = inherited || !next.design ? null : sealOf({ design: next.design, status: 'draft' }, signatures.items, org.companies);
-    const foreignStamp = !!seal && seal !== sealOf(quotation, localSignatures, local.companies);
+    const ownSeal = seal && sealOf(quotation, localSignatures, local.companies);
+    const foreignStamp = !!seal && !(ownSeal && sameImage(seal, ownSeal));
     quotationChanges[quotation.id] = mark(quotation.id);
     return {
       ...next, ...owned, ...(inherited ? { issuer } : {}), design: {

@@ -187,6 +187,7 @@ Reglas de la copia (`importLocalWorkspace`, `src/store/sync/localImport.ts`, pur
 - **Equipos que chocan.** El de Electsun gana y los precios escritos en la propuesta no cambian. Es el mismo si coinciden id y tipo, y además nombre o tamaño; o nombre y tamaño. Un id igual de otro equipo recibe uno nuevo, siempre el mismo; un homónimo de otro tamaño entra como «(copia local)»; uno quitado del catálogo no vuelve y la propuesta conserva su modelo escrito.
 - **Emisor.** «Mi empresa» sin configurar pasa a seguir a Electsun. Los nombres y contactos propios ya impresos en una propuesta se conservan.
 - **Cotizaciones** entran como borrador sin número (lo asigna la API), con sus plantillas y firmas, que no desplazan a las predeterminadas. Cada una conserva la firma que imprimía aquí (la fijada al emitirla vuelve a la biblioteca si ya no estaba) o queda sin firma: nunca estrena la predeterminada de otra persona. Con un emisor propio tampoco sale con el sello de Electsun: si el suyo no es el mismo, queda sin sello. Las anuladas y la papelera no se copian.
+- **Firmas, sellos y plantillas que chocan** (`localImportLibrary.ts`). Con el mismo id se compara el contenido (nombre, cargo e imagen, también si Electsun la guarda como `asset:sha256:`; en las plantillas, diseño y textos; la marca de predeterminada no cuenta). Idéntico: se usa el de Electsun. Distinto: el de Electsun no se toca, el local entra con un id nuevo, siempre el mismo, y las cotizaciones y plantillas importadas apuntan a él. Lo que ya se importó y se editó después en Electsun solo se vuelve a copiar si una cotización importada lo usa. Lo vigila `testLocalImportLibrary`.
 - **Cantidades.** Las propuestas se envían por lotes de 100 (u 8 millones de caracteres), originales antes que variantes (`projectPushBatches.ts`). Sin conexión quedan pendientes.
 - **No se copian** los registros de precio genérico ni los equipos sin usar. Los números `SP-…` impresos se conservan y pueden coincidir con otros de la organización.
 
@@ -198,7 +199,7 @@ Reglas de la copia (`importLocalWorkspace`, `src/store/sync/localImport.ts`, pur
 | --- | --- |
 | Propuestas, con su contenido completo y los equipos y precios escritos en ellas | Las de la papelera y el historial de versiones |
 | Enlace de cada variante con su original, si las dos van | Catálogo de equipos, ofertas y registros de precio |
-| Clientes y cotizaciones | Biblioteca de firmas y plantillas |
+| Clientes y cotizaciones, con las firmas, el sello y las plantillas que usan | El resto de la biblioteca de firmas y plantillas |
 | Carpetas que usan esas propuestas y cotizaciones | Archivos PDF adjuntos: hay que volver a adjuntarlos en otro equipo |
 
 Al restaurar:
@@ -206,7 +207,7 @@ Al restaurar:
 - Los clientes y las carpetas entran aunque no haya cotizaciones, con las reglas de la importación: el mismo RNC o una carpeta compartida del mismo nombre es la de Electsun. Una propuesta suelta el cliente o la carpeta que no existe ni en el archivo ni en el destino; vale para cualquier `.json` que se importe.
 - Un archivo exportado desde otra organización (una retirada, por ejemplo) también sube: sus propuestas cambian de id al enviarlas y conservan los enlaces entre variantes y los del cliente y la carpeta que existan aquí.
 - Las propuestas entran como copias: el estado comercial y los seguimientos empiezan de nuevo, como al duplicar, y el número `SP-…` se conserva.
-- Las cotizaciones entran como borrador sin número y siguen a su propuesta aunque entre con otro id. La firma fijada en una emitida vuelve a la biblioteca; la de un borrador se vuelve a elegir.
+- Las cotizaciones entran como borrador sin número y siguen a su propuesta aunque entre con otro id. La firma fijada en una emitida vuelve a la biblioteca, y cada borrador conserva la que imprimía (elegida o predeterminada), con la misma regla si el id choca. De la biblioteca del archivo solo entra lo que usan las cotizaciones que entran, sin desplazar a las predeterminadas. En un archivo anterior, que no la trae, los borradores quedan sin firma y hay que volver a elegirla.
 - Si hay que resolver un choque, todo espera a la respuesta y cancelar no importa nada. El aviso dice cuántos clientes y cotizaciones entraron, cuántos ya estaban y cuántos no se pudieron leer.
 - LECTOR restaura solo las propuestas, en este equipo, y se le dice.
 

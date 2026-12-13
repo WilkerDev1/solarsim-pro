@@ -8,7 +8,10 @@
 import type { ProjectFolder, ProjectSimulation } from '../../types';
 import type { ClientRecord } from '../../types/client';
 import type { QuotationRecord } from '../../types/quotation';
+import type { QuotationSignature, QuotationTemplate } from '../../types/quotationLibrary';
 import type { SimulationStore } from '../../store/types';
+import { defaultQuotationSignature } from '../../../shared/quotations';
+import { libraryInUse } from '../../store/sync/localImportLibrary';
 import { CLIENT_VERSION } from '../../services/clientIdentity';
 
 export interface LocalWorkspaceBackup {
@@ -17,17 +20,28 @@ export interface LocalWorkspaceBackup {
   quotations: QuotationRecord[];
   /** Solo las que usan esas propuestas y cotizaciones. */
   folders: ProjectFolder[];
+  /** Firmas, sello y plantillas que usan esas cotizaciones: un borrador solo guarda su id, no su imagen. */
+  signatures: QuotationSignature[];
+  templates: QuotationTemplate[];
 }
 
-/** Propuestas (sin las de la papelera), clientes, cotizaciones y carpetas en uso del espacio `local`, esté activo o archivado. */
-export function localWorkspaceBackup(state: Pick<SimulationStore, 'workspaceScope' | 'projects' | 'clients' | 'quotations' | 'folders' | 'organizationWorkspaces'>): LocalWorkspaceBackup {
+/** Propuestas (sin las de la papelera), clientes, cotizaciones, y carpetas, firmas y plantillas en uso del espacio `local`, esté activo o archivado. */
+export function localWorkspaceBackup(state: Pick<SimulationStore, 'workspaceScope' | 'projects' | 'clients' | 'quotations' | 'quotationLibrary' | 'folders' | 'organizationWorkspaces'>): LocalWorkspaceBackup {
   const source = state.workspaceScope === 'local' ? state : state.organizationWorkspaces?.local;
   const projects = (source?.projects ?? []).filter((project) => !project.isDeleted), quotations = source?.quotations ?? [];
   const used = new Set([...projects, ...quotations].map((document) => document.folderId));
-  return { projects, clients: source?.clients ?? [], quotations, folders: (source?.folders ?? []).filter((folder) => used.has(folder.id)) };
+  const signatures = source?.quotationLibrary?.signatures?.items ?? [], templates = source?.quotationLibrary?.templates?.items ?? [];
+  const library = libraryInUse(quotations, signatures, templates);
+  // Al restaurar cambian las fechas, que desempatan dos predeterminadas: en el archivo solo lo es la que se imprime.
+  const defaults = new Set(['signature', 'stamp'].map((kind) => defaultQuotationSignature(signatures, kind as 'signature' | 'stamp')?.id));
+  return {
+    projects, clients: source?.clients ?? [], quotations, folders: (source?.folders ?? []).filter((folder) => used.has(folder.id)),
+    signatures: signatures.filter((item) => library.signatures.has(item.id)).map((item) => (item.isDefault && !defaults.has(item.id) ? { ...item, isDefault: false } : item)),
+    templates: templates.filter((item) => library.templates.has(item.id)),
+  };
 }
 
-/** Mismo sobre que «Exportar todo» (`exportAllProjectsAsJSON`), con los clientes, las cotizaciones y las carpetas locales al lado. */
+/** Mismo sobre que «Exportar todo» (`exportAllProjectsAsJSON`), con los clientes, las cotizaciones (y su biblioteca en uso) y las carpetas locales al lado. */
 export function localBackupPayload(backup: LocalWorkspaceBackup, exportedAt = new Date().toISOString()) {
   return {
     app: 'SolarSim Pro',
@@ -39,6 +53,8 @@ export function localBackupPayload(backup: LocalWorkspaceBackup, exportedAt = ne
     clients: backup.clients,
     quotations: backup.quotations,
     folders: backup.folders,
+    signatures: backup.signatures,
+    templates: backup.templates,
   };
 }
 
