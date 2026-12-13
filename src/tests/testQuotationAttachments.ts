@@ -10,11 +10,11 @@ import {
 import { estimateClosingHeight, estimateSignaturesHeight, paginateQuotation, SHEET_LAYOUT } from '../features/quotations/paginate';
 import { quotationSignatureFor, quotationStampFor } from '../features/quotations/library';
 import { createAndOpenQuotation } from '../features/quotations/newQuotation';
-import { addAttachments, moveAttachment, removeAttachment, setDesign, updateAttachment } from '../domain/quotationEdit';
+import { addAttachments, moveAttachment, removeAttachment, setDesign, setIssuer, updateAttachment } from '../domain/quotationEdit';
 import { quotationEditorActions } from '../features/quotations/editorActions';
 import { useSimulationStore as store } from '../store/useSimulationStore';
 import { emptyQuotationLibrary } from '../types/quotationLibrary';
-import { emptyQuotationContent, validateQuotationContent, type QuotationAttachment, type QuotationSignature } from '../../shared/quotations';
+import { emptyQuotationContent, freezePrintedDesign, templateFromQuotation, validateQuotationContent, withoutLocalOnlyMissingIn, type QuotationAttachment, type QuotationSignature } from '../../shared/quotations';
 import { bytesToDataUrl, dataUrlToBytes } from '../utils/dataUrl';
 import type { SolarEquipmentItem } from '../types/equipment';
 
@@ -213,6 +213,24 @@ assert.equal(quotationSignatureFor({ ...design, showSignature: false }, library)
 assert.equal(quotationStampFor(design, library, 'seal-membrete'), 'data:image/png;base64,c3RhbXA=', 'el sello predeterminado de la organización');
 assert.equal(quotationStampFor(design, [], 'seal-membrete'), 'seal-membrete', 'sin sello propio, el del membrete');
 assert.equal(quotationStampFor({ ...design, showStamp: false }, library, 'seal-membrete'), null);
+// Sello propio (`stampId`, cotización importada con otro emisor): el suyo; si se borró, nunca el predeterminado.
+const pinned = { ...design, stampId: 'stamp-own' };
+const withOwn = [...library, sig('stamp-own', 'stamp', false, { image: 'data:image/png;base64,cHJvcGlv' })];
+assert.equal(quotationStampFor(pinned, withOwn, 'seal-membrete'), 'data:image/png;base64,cHJvcGlv');
+assert.equal(quotationStampFor(pinned, library, 'seal-membrete'), 'seal-membrete');
+assert.equal(quotationStampFor({ ...design, stampId: 's-def' }, library, null), null, 'una firma no sirve de sello');
+assert.equal(freezePrintedDesign(pinned, withOwn).stampImage, 'data:image/png;base64,cHJvcGlv');
+assert.equal(freezePrintedDesign(pinned, withOwn).stampId, 'stamp-own', 'reabrirla sigue con el suyo');
+assert.equal(freezePrintedDesign(pinned, library).stampImage, undefined);
+const own = emptyQuotationContent('2026-11-26', { design: pinned });
+assert.equal(setIssuer(own, own.issuer).design.stampId, undefined, 'otro emisor no hereda el sello');
+assert.equal(setDesign(own, { showStamp: true, stampId: undefined }).design.stampId, undefined);
+assert.equal((templateFromQuotation(own, 'P').design as { stampId?: string }).stampId, undefined, 'una plantilla no lo lleva');
+const validOwn = validateQuotationContent(own);
+assert.ok(validOwn.ok && validOwn.value.design.stampId === 'stamp-own');
+// Un cliente 2.18 que cambia el estado de una bloqueada deja fuera el campo: no cuenta como edición.
+assert.deepEqual(withoutLocalOnlyMissingIn(own, { ...own, design }).design, design);
+assert.equal(withoutLocalOnlyMissingIn(own, own), own);
 
 // ── Paginación: la firma con nombre y cargo largos cuenta su altura y el cierre nunca invade el pie ──
 const base = estimateSignaturesHeight('Ana');

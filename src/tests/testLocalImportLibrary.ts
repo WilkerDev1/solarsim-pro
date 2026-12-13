@@ -12,7 +12,7 @@ import { emptyWorkspace } from '../store/sync/organizationWorkspace';
 import { sha256HexSync } from '../utils/sha256';
 import { assetRef } from '../../shared/documentAssets';
 import { featureScope } from '../../shared/applicationFeatures';
-import { emptyQuotationContent, validateQuotationTemplate, type QuotationSignature, type QuotationTemplate } from '../../shared/quotations';
+import { emptyQuotationContent, freezePrintedDesign, validateQuotationTemplate, type QuotationSignature, type QuotationTemplate } from '../../shared/quotations';
 
 const serverUrl = 'https://biblioteca.example.invalid', org = 'org-biblioteca', scope = featureScope(serverUrl, org);
 const stamp = '2026-11-01T12:00:00.000Z';
@@ -73,11 +73,37 @@ for (const same of [signer('f-1', 'Ana Local'), signer('f-1', 'Ana Local', { ima
 assert.equal(run(library([signer('f-1', 'Editada')]), library([local]), [], { importedIds: ['f-1'] }).quotationLibrary.signatures.items.length, 1);
 assert.equal(signs(run(library([signer('f-1', 'Editada')]), library([local]), [quotation('q', { design: { showSignature: true } })], { importedIds: ['f-1'] }))?.name, 'Ana Local');
 
-// ── 2. Sello: el local con el mismo id se conserva aparte y la cotización con emisor propio no imprime el de Electsun.
+// ── 2. Sello: el local con el mismo id se conserva aparte y la cotización con emisor propio imprime el suyo, no el de Electsun.
 const stamped = { design: { showStamp: true, showSignature: false } };
 const clash = run(library([seal('s-1', other)]), library([seal('s-1', png)]), [quotation('q', stamped)]);
 assert.deepEqual(clash.quotationLibrary.signatures.items.map((item) => [item.image, item.isDefault]), [[other, true], [png, false]]);
-assert.equal(printedStamp(clash.quotations[0], clash.quotationLibrary.signatures.items, null), null);
+const stampOf = (out: ReturnType<typeof run>, issuerSeal: string | null = null) => printedStamp(out.quotations[0], out.quotationLibrary.signatures.items, issuerSeal);
+assert.equal(stampOf(clash), png);
+// Emitida con su copia fija (esté o no en la biblioteca), borrador con sello elegido, y sello del membrete local.
+const issued = { status: 'issued', design: { showStamp: true, showSignature: false, stampImage: png } };
+const letterhead = { companies: [{ id: 'co', name: ownIssuer.name, signatureSealBase64: png }] } as never;
+const local1 = library([seal('s-1', png, { isDefault: false }), seal('s-2', other)]);
+for (const [why, shelf, extra, rest] of [
+  ['emitida, sello aún en la biblioteca', local1, issued, {}],
+  ['emitida, sello ya borrado', library([]), issued, {}],
+  ['borrador con sello elegido', local1, { design: { ...stamped.design, stampId: 's-1' } }, {}],
+  ['borrador con el del membrete', library([]), stamped, letterhead],
+  ['emitida con el del membrete', library([]), { status: 'issued', design: stamped.design }, letterhead],
+] as const) for (const theirs of [[], [seal('s-electsun', other)], [seal('s-1', other)]]) {
+  const bring = (orgLibrary: never) => importLocalWorkspace({ ...emptyWorkspace(), quotationLibrary: orgLibrary }, { quotations: [quotation('q', extra)], quotationLibrary: shelf, ...(rest as object) }, context).workspace;
+  const out = bring(library(theirs));
+  assert.equal(stampOf(out), png, why);
+  assert.deepEqual(out.quotationLibrary.signatures.items.filter((item) => item.isDefault), theirs, `${why}: no desplaza al de Electsun`);
+  // Al emitirla se fija el mismo, y repetir la importación no añade otro.
+  assert.equal(freezePrintedDesign(out.quotations[0].design, out.quotationLibrary.signatures.items).stampImage, png, why);
+  const { items } = out.quotationLibrary.signatures;
+  assert.equal(bring(library(items)).quotationLibrary.signatures.items.length, items.length, why);
+  // Si luego se borra su sello, tampoco estrena el de otro emisor.
+  assert.equal(printedStamp(out.quotations[0], theirs, null), null, why);
+}
+// El mismo sello ya en Electsun con otro id: es ese, sin copia.
+const twin = run(library([seal('s-electsun', png)]), library([]), [quotation('q', issued)]);
+assert.deepEqual([twin.quotationLibrary.signatures.items.length, twin.quotations[0].design.stampId, stampOf(twin)], [1, 's-electsun', png]);
 const sameSeal = run(library([seal('s-1', assetRef(hash(png)))]), library([seal('s-1', png)]), [quotation('q', stamped)]);
 assert.equal(sameSeal.quotationLibrary.signatures.items.length, 1);
 assert.equal(printedStamp(sameSeal.quotations[0], sameSeal.quotationLibrary.signatures.items, null), assetRef(hash(png)), 'es el mismo sello, guardado por su referencia');
@@ -104,6 +130,7 @@ const signIn = (extra: object = {}) => {
 };
 const file = (workspace: object) => JSON.parse(JSON.stringify(localBackupPayload(localWorkspaceBackup({ ...store.getState(), workspaceScope: 'local', ...emptyWorkspace(), ...workspace } as never), stamp)));
 const shelf = library([local, signer('f-2', 'Elegida'), signer('f-3', 'De la plantilla'), signer('f-sin-uso', 'Nadie'), seal('s-1', png), seal('s-viejo', other, { isDefault: false })], [template('t-1', 'Mi plantilla', { design: { ...design, signatureId: 'f-3' } }), template('t-sin-uso', 'Otra')]);
+const seals = () => Object.fromEntries(store.getState().quotations.map((item) => [item.id, printedStamp(item, store.getState().quotationLibrary.signatures.items, null)]));
 const drafts = [
   quotation('q-elegida', { design: { showSignature: true, signatureId: 'f-2', templateId: 't-1' } }), quotation('q-predeterminada', { design: { showSignature: true } }),
   quotation('q-sin-firma', { design: { showSignature: false } }), quotation('q-sello', stamped),
@@ -111,10 +138,12 @@ const drafts = [
 const backup = file({ quotations: drafts, quotationLibrary: shelf });
 assert.deepEqual([backup.signatures.map((item: { id: string }) => item.id).sort(), backup.templates.map((item: { id: string }) => item.id)], [['f-1', 'f-2', 'f-3', 's-1'], ['t-1']]);
 signIn();
+const printsBefore = { 'q-elegida': png, 'q-predeterminada': png, 'q-sin-firma': png, 'q-sello': png };
 const restored = store.getState().importProjectsFromJSON(backup);
 assert.equal(restored.success, true, restored.message);
 const printed = () => Object.fromEntries(store.getState().quotations.map((item) => [item.id, printedSignature(item, store.getState().quotationLibrary.signatures.items)?.name]));
 assert.deepEqual(printed(), { 'q-elegida': 'Elegida', 'q-predeterminada': 'Ana Local', 'q-sin-firma': undefined, 'q-sello': undefined });
+assert.deepEqual(seals(), printsBefore, 'el sello que imprimía, aunque aquí no sea el predeterminado');
 const shelfNow = () => store.getState().quotationLibrary;
 assert.deepEqual(shelfNow().signatures.items.map((item) => [item.id, item.isDefault]).sort(), [['f-1', false], ['f-2', false], ['f-3', false], ['s-1', false]], 'ninguna desplaza a las predeterminadas');
 assert.ok(Object.keys(shelfNow().signatures.changes).length === 4 && shelfNow().templates.changes['t-1'], 'quedan por subir');
@@ -124,9 +153,22 @@ store.setState((s) => ({ quotationLibrary: { ...s.quotationLibrary, signatures: 
 store.getState().importProjectsFromJSON(backup);
 assert.deepEqual([store.getState().quotations.length, shelfNow().signatures.items.length], [4, 3]);
 // Electsun tiene otra firma con ese id, y su predeterminada: la restaurada sigue imprimiendo la suya.
-signIn({ quotationLibrary: library([signer('f-1', 'Otra Persona', { isDefault: true })]) });
+signIn({ quotationLibrary: library([signer('f-1', 'Otra Persona', { isDefault: true }), seal('s-1', other)]) });
 store.getState().importProjectsFromJSON(backup);
+assert.deepEqual(seals(), printsBefore);
+assert.deepEqual(shelfNow().signatures.items.filter((item) => item.kind === 'stamp' && item.isDefault).map((item) => item.image), [other], 'el predeterminado de Electsun sigue siendo el suyo');
 assert.deepEqual(printed(), { 'q-elegida': 'Elegida', 'q-predeterminada': 'Ana Local', 'q-sin-firma': undefined, 'q-sello': undefined });
+
+// Emitidas con el sello fijado (aunque ya no esté en la biblioteca) y cotizaciones que imprimían el del membrete: igual.
+for (const orgLibrary of [library([]), library([seal('s-electsun', other)])]) {
+  signIn({ quotationLibrary: orgLibrary });
+  const made = file({
+    quotations: [quotation('q-emitida', issued), quotation('q-membrete', stamped), quotation('q-membrete-emitida', { status: 'issued', design: stamped.design }), quotation('q-sin-sello', { design: { showStamp: false } })],
+    quotationLibrary: library([]), ...(letterhead as object),
+  });
+  store.getState().importProjectsFromJSON(made);
+  assert.deepEqual(seals(), { 'q-emitida': png, 'q-membrete': png, 'q-membrete-emitida': png, 'q-sin-sello': null });
+}
 
 // ── 5. Archivos anteriores (sin biblioteca) y archivos que no son de fiar.
 signIn({ quotationLibrary: library([signer('f-9', 'De Electsun', { isDefault: true })]) });

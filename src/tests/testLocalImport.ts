@@ -328,7 +328,7 @@ try {
   assert.equal(printedAfter({ design }, library()).name, undefined, 'un borrador que no imprimía firma no estrena la de otra persona');
   assert.equal(printedAfter({ design }, library(signer('f-local', 'Actual', true))).name, 'Actual');
   assert.equal(printedAfter({ design: { ...design, signatureId: 'f-2' } }, library(signer('f-local', 'Actual', true), signer('f-2', 'Elegida', false))).name, 'Elegida');
-  // Sello: un emisor propio no sale con el de Electsun; sin poder elegir el suyo en un borrador, no se imprime ninguno.
+  // Sello: un emisor propio no sale con el de Electsun; queda elegido el suyo.
   const seal = (image: string) => ({ ...signer('s-electsun', 'Sello', true), kind: 'stamp' as const, image });
   const stampAfter = (extra: object, orgStamp: string | null) => {
     const out = importLocalWorkspace({ ...emptyWorkspace(), quotationLibrary: library(...(orgStamp ? [seal(orgStamp)] as never[] : [])) }, { quotations: [quotation('q', extra)] as never }, context).workspace;
@@ -336,7 +336,8 @@ try {
   };
   const ownIssuer = { name: 'Otra Firma SRL', taxId: '', address: '', phone: '', email: '', website: '', logo: '' };
   const stamped = { status: 'issued', design: { ...design, showStamp: true, stampImage: png } };
-  assert.equal(stampAfter({ ...stamped, issuer: ownIssuer }, 'data:image/png;base64,ELECTSUN'), null, 'nunca el sello de otro emisor');
+  assert.equal(stampAfter({ ...stamped, issuer: ownIssuer }, 'data:image/png;base64,ELECTSUN'), png, 'nunca el sello de otro emisor: el suyo');
+  assert.equal(stampAfter({ design: { ...design, showStamp: true }, issuer: ownIssuer }, 'data:image/png;base64,ELECTSUN'), null, 'sin sello propio no estrena el de Electsun');
   assert.equal(stampAfter({ ...stamped, issuer: ownIssuer }, png), png, 'el mismo sello se conserva');
   assert.equal(stampAfter(stamped, 'data:image/png;base64,ELECTSUN'), 'data:image/png;base64,ELECTSUN', 'si pasa a emitir Electsun, su sello');
   const folderless = importLocalWorkspace({ ...emptyWorkspace(), folderDeletionQueue: [{ id: 'f', baseVersion: 1 }] as never }, { projects: [local('p', { folderId: 'f' })], folders: [{ id: 'f', name: 'Vieja', createdAt: stamp }] }, context).workspace;

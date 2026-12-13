@@ -78,6 +78,7 @@ export const QUOTATION_REFERENCES: ReferenceTable<QuotationRecord> = {
   clientId: 'client',
   sourceProjectId: 'project',
   'design.signatureId': 'signature',
+  'design.stampId': 'signature',
   'design.templateId': 'template',
   'items.[].catalogItemId': 'equipment',
   'attachments.[].catalogItemId': 'equipment',

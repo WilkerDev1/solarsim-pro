@@ -4,9 +4,10 @@
  */
 import { assetRef, isAssetRef } from '../../../shared/documentAssets';
 import {
-  defaultQuotationSignature, isQuotationContentLocked, selectedQuotationSignature, validateQuotationSignature, validateQuotationTemplate,
+  isQuotationContentLocked, selectedQuotationSignature, selectedQuotationStamp, validateQuotationSignature, validateQuotationTemplate,
   type QuotationSignature, type QuotationTemplate,
 } from '../../../shared/quotations';
+import { printedStamp } from '../../features/quotations/library';
 import type { QuotationRecord } from '../../types/quotation';
 import type { LibraryKind } from '../../types/quotationLibrary';
 import { sha256HexSync } from '../../utils/sha256';
@@ -37,17 +38,44 @@ export function libraryImportId<T extends QuotationSignature | QuotationTemplate
   return id;
 }
 
-/** Lo que imprimen o nombran estas cotizaciones: firma (elegida o predeterminada), sello predeterminado, plantilla y la firma de esta. */
+/**
+ * Cotizaciones que nombran en `design.stampId` el sello que imprimen, sea el predeterminado de su espacio, el elegido, la copia
+ * fija de una emitida o el del membrete (`issuerSeal`): fuera de ese espacio nada de eso las sigue. `signatures` añade los que
+ * no estaban en la biblioteca. Un sello que la biblioteca no admite (no es una imagen válida) queda sin nombrar.
+ */
+export function withOwnStamps(quotations: readonly QuotationRecord[], signatures: readonly QuotationSignature[], issuerSeal: (quotation: QuotationRecord) => string | null): { quotations: QuotationRecord[]; signatures: QuotationSignature[] } {
+  const library = [...signatures];
+  return {
+    signatures: library,
+    quotations: quotations.map((quotation) => {
+      const { status, design, createdAt } = quotation;
+      const image = design && printedStamp(quotation, library, issuerSeal(quotation));
+      if (!image) return quotation;
+      const locked = isQuotationContentLocked(status);
+      let stamp = (locked ? null : selectedQuotationStamp(design, library)) ?? library.find((item) => item.kind === 'stamp' && sameImage(item.image, image));
+      if (!stamp) {
+        const content = validateQuotationSignature({ kind: 'stamp', name: 'Sello importado', role: '', image, isDefault: false });
+        if (!content.ok) return quotation;
+        stamp = { ...content.value, id: `sig-${derivedUuid(`local|sello|${imageRef(image)}`)}`, version: 0, baseVersion: 0, createdById: '', createdBy: '', createdAt, updatedAt: createdAt };
+        library.push(stamp);
+      }
+      return { ...quotation, design: { ...design, stampId: stamp.id, ...(locked ? { stampImage: image } : {}) } };
+    }),
+  };
+}
+
+/** Lo que imprimen o nombran estas cotizaciones: firma (elegida o predeterminada), sello (el suyo o el predeterminado), plantilla y la firma de esta. */
 export function libraryInUse(quotations: readonly Pick<QuotationRecord, 'status' | 'design'>[], signatures: readonly QuotationSignature[], templates: readonly QuotationTemplate[]): { signatures: Set<string>; templates: Set<string> } {
   const used = { signatures: new Set<string | undefined>(), templates: new Set<string | undefined>() };
   for (const { status, design } of quotations) {
     if (!design) continue;
     used.templates.add(design.templateId);
     used.signatures.add(design.signatureId);
+    if (design.showStamp) used.signatures.add(design.stampId);
     // Una emitida imprime su copia fija, no la biblioteca.
     if (isQuotationContentLocked(status)) continue;
     used.signatures.add(selectedQuotationSignature(design, signatures)?.id);
-    if (design.showStamp) used.signatures.add(defaultQuotationSignature(signatures, 'stamp')?.id);
+    used.signatures.add(selectedQuotationStamp(design, signatures)?.id);
   }
   for (const template of templates) if (used.templates.has(template.id)) used.signatures.add(template.design?.signatureId);
   const known = (items: readonly { id: string }[], ids: ReadonlySet<string | undefined>) => new Set(items.map((item) => item.id).filter((id) => ids.has(id)));

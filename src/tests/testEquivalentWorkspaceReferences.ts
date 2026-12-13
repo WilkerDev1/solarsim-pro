@@ -192,7 +192,7 @@ const linkedProject = (id: string, tag: Tag, extra: Partial<ProjectSimulation> =
 });
 const linkedQuotation = (id: string, tag: Tag) => quotation(id, `${tag} cotización`, {
   folderId: ID.folder, clientId: ID.client, sourceProjectId: ID.project,
-  design: { ...emptyQuotationContent('2026-12-01').design, signatureId: ID.signature, templateId: ID.template },
+  design: { ...emptyQuotationContent('2026-12-01').design, signatureId: ID.signature, stampId: ID.signature, templateId: ID.template },
   items: [{ id: `linea-${tag}`, description: tag, quantity: 1, unitPrice: 1, catalogItemId: ID.equipment }] as unknown as QuotationRecord['items'],
   attachments: [{ id: `adj-${tag}`, name: tag, catalogItemId: ID.equipment, sourceProjectId: ID.project }] as unknown as QuotationRecord['attachments'],
 });

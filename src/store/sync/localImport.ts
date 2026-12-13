@@ -24,7 +24,7 @@ import { printedStamp } from '../../features/quotations/library';
 import { normalizeModelName, resolveGroupCatalogItem } from '../../utils/equipmentGroups';
 import { migrateLegacySpecs } from '../../../shared/equipment';
 import { importedCommercial } from './localImportCommercial';
-import { libraryImportId, libraryInUse, sameImage } from './localImportLibrary';
+import { libraryImportId, libraryInUse, sameImage, withOwnStamps } from './localImportLibrary';
 import { emptyWorkspace, type OrganizationWorkspace } from './organizationWorkspace';
 import { LOCAL_COPY_MARK, derivedUuid } from './workspaceMerge';
 import { PROJECT_REFERENCES, QUOTATION_REFERENCES, TEMPLATE_REFERENCES, mapReferences, type WorkspaceEntity } from './workspaceReferences';
@@ -261,9 +261,21 @@ export function importLocalWorkspace(orgWorkspace: Partial<OrganizationWorkspace
     for (const { id } of into.items) if (!known.has(id)) libraryTo[kind].set(id, id);
     return { ...into, items: [...into.items, ...added], changes: { ...into.changes, ...Object.fromEntries(added.map((item) => [item.id, mark(item.id)])) } };
   };
+  // Sello: un borrador que sigue con su emisor lleva elegido el que imprimía aquí. El que pasa a emitir Electsun usa el de Electsun.
+  const inheritsIssuer = ({ issuer }: QuotationRecord) => !issuer?.name || isPlaceholderCompanyName(issuer.name) || isUnconfiguredFactoryCompany(companyForIssuer(local.companies, issuer));
+  const own = withOwnStamps(found.quotations.filter((quotation) => !inheritsIssuer(quotation)), local.quotationLibrary.signatures.items, ({ issuer }) => stampForIssuer(local.companies, issuer));
+  const stampOf = new Map<string, string>();
+  for (const { id, design } of own.quotations) if (design?.showStamp && design.stampId) stampOf.set(id, design.stampId);
+  // El mismo sello ya en Electsun, con este u otro id: es ese.
+  const stampTwin = (id: string) => {
+    const image = own.signatures.find((item) => item.id === id && item.kind === 'stamp')?.image;
+    const twins = library.signatures.items.filter((item) => image && item.kind === 'stamp' && sameImage(item.image, image));
+    return (twins.find((item) => item.id === id) ?? twins[0])?.id;
+  };
   // Firma que imprimía cada cotización aquí: emitida, su copia fija; borrador, la elegida o la predeterminada. Una copia fija
   // que ya no está en la biblioteca vuelve a ella: un borrador solo imprime firmas de la biblioteca.
-  const localSignatures = [...local.quotationLibrary.signatures.items];
+  const inLibrary = ids(local.quotationLibrary.signatures.items);
+  const localSignatures = own.signatures.filter((item) => inLibrary.has(item.id) || !stampTwin(item.id));
   const signerOf = new Map<string, string>();
   for (const { id, status, design, createdAt } of found.quotations) {
     if (!design?.showSignature) continue;
@@ -282,7 +294,7 @@ export function importLocalWorkspace(orgWorkspace: Partial<OrganizationWorkspace
   const localTemplates = local.quotationLibrary.templates.items;
   const inUse = libraryInUse(found.quotations, localSignatures, localTemplates);
   const signatures = libraryCopy<QuotationSignature>('signatures', new Set([
-    ...inUse.signatures, ...signerOf.values(), ...(context.libraryInUseOnly ? [] : localTemplates.flatMap((template) => template.design?.signatureId ?? [])),
+    ...inUse.signatures, ...signerOf.values(), ...[...stampOf.values()].filter((id) => !stampTwin(id)), ...(context.libraryInUseOnly ? [] : localTemplates.flatMap((template) => template.design?.signatureId ?? [])),
   ]));
 
   // ── Documentos: cada referencia lleva a algo del destino o se suelta.
@@ -327,19 +339,22 @@ export function importLocalWorkspace(orgWorkspace: Partial<OrganizationWorkspace
   const quotationChanges = { ...org.quotationChanges };
   const quotations = found.quotations.map((quotation): QuotationRecord => {
     const { confirmedLocalOnly: _confirmed, discardLocalOnly: _discard, ...next } = mapReferences(quotation, QUOTATION_REFERENCES, resolver(quotation.id, true));
-    const inherited = !quotation.issuer?.name || isPlaceholderCompanyName(quotation.issuer.name) || isUnconfiguredFactoryCompany(companyForIssuer(local.companies, quotation.issuer));
+    const inherited = inheritsIssuer(quotation);
     // Queda elegida la firma que imprimía aquí; sin ella no se imprime ninguna, en vez de la predeterminada de otra persona.
     const signer = signerOf.get(quotation.id);
     const signatureId = signer && libraryTo.signatures.get(signer);
-    // Un borrador no puede elegir sello: imprime el predeterminado del destino. Con un emisor propio, solo si es el mismo.
+    const stamp = stampOf.get(quotation.id);
+    const stampId = stamp && (stampTwin(stamp) ?? libraryTo.signatures.get(stamp));
+    // Sin sello propio que elegir imprimiría el predeterminado del destino: con un emisor propio, solo si es el mismo.
     const sealOf = (item: Pick<QuotationRecord, 'status' | 'design'>, from: readonly QuotationSignature[], companies: Full['companies']) => printedStamp(item, from, stampForIssuer(companies, quotation.issuer));
-    const seal = inherited || !next.design ? null : sealOf({ design: next.design, status: 'draft' }, signatures.items, org.companies);
+    const { stampId: _stamp, ...design } = next.design ?? {};
+    const seal = inherited || stampId || !next.design ? null : sealOf({ design: design as QuotationRecord['design'], status: 'draft' }, signatures.items, org.companies);
     const ownSeal = seal && sealOf(quotation, localSignatures, local.companies);
     const foreignStamp = !!seal && !(ownSeal && sameImage(seal, ownSeal));
     quotationChanges[quotation.id] = mark(quotation.id);
     return {
       ...next, ...owned, ...(inherited ? { issuer } : {}), design: {
-        ...next.design, ...(next.design?.showSignature ? { signatureId, showSignature: !!signatureId } : {}), ...(foreignStamp ? { showStamp: false } : {}),
+        ...(design as QuotationRecord['design']), ...(stampId ? { stampId } : {}), ...(next.design?.showSignature ? { signatureId, showSignature: !!signatureId } : {}), ...(foreignStamp ? { showStamp: false } : {}),
       },
       number: null, status: 'draft', version: 0, baseVersion: 0,
     };

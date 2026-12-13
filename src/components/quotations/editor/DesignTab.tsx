@@ -76,6 +76,7 @@ export const DesignTab: React.FC<DesignTabProps> = ({ content, readOnly, canSave
   const defaultSigner = defaultQuotationSignature(signatures, 'signature');
   const selectedSigner = (design.signatureId && signers.some((s) => s.id === design.signatureId) ? design.signatureId : defaultSigner?.id) ?? null;
   const hasStamp = !!defaultQuotationSignature(signatures, 'stamp');
+  const ownStamp = design.showStamp && !!design.stampId;
   const isSwatch = ACCENT_SWATCHES.some((s) => s.value === design.accent);
   const submitTemplate = () => {
     const name = (naming ?? '').trim();
@@ -184,10 +185,10 @@ export const DesignTab: React.FC<DesignTabProps> = ({ content, readOnly, canSave
         )}
         <Switch label="Mostrar la firma en el documento" checked={design.showSignature} disabled={readOnly} onChange={(showSignature) => change({ showSignature })} />
         <div className="qe-switch-with-tip">
-          <Switch label="Sello de la empresa" checked={design.showStamp} disabled={readOnly} onChange={(showStamp) => change({ showStamp })} />
+          <Switch label="Sello de la empresa" checked={design.showStamp} disabled={readOnly} onChange={(showStamp) => change({ showStamp, stampId: undefined })} />
           <InfoTip
             label="De dónde sale el sello"
-            text={hasStamp ? 'Se imprime el sello predeterminado de la organización.' : 'Sin sello importado se imprime el del membrete o, si no hay, uno generado con el logo, el RNC y el teléfono del emisor.'}
+            text={ownStamp ? 'Se imprime el sello que traía esta cotización. Para usar el de la organización, apágalo y vuelve a encenderlo.' : hasStamp ? 'Se imprime el sello predeterminado de la organización.' : 'Sin sello importado se imprime el del membrete o, si no hay, uno generado con el logo, el RNC y el teléfono del emisor.'}
           />
         </div>
       </section>

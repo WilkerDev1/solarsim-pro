@@ -11,7 +11,8 @@ import type { QuotationRecord } from '../../types/quotation';
 import type { QuotationSignature, QuotationTemplate } from '../../types/quotationLibrary';
 import type { SimulationStore } from '../../store/types';
 import { defaultQuotationSignature } from '../../../shared/quotations';
-import { libraryInUse } from '../../store/sync/localImportLibrary';
+import { stampForIssuer } from '../quotations/issuer';
+import { libraryInUse, withOwnStamps } from '../../store/sync/localImportLibrary';
 import { CLIENT_VERSION } from '../../services/clientIdentity';
 
 export interface LocalWorkspaceBackup {
@@ -26,11 +27,13 @@ export interface LocalWorkspaceBackup {
 }
 
 /** Propuestas (sin las de la papelera), clientes, cotizaciones, y carpetas, firmas y plantillas en uso del espacio `local`, esté activo o archivado. */
-export function localWorkspaceBackup(state: Pick<SimulationStore, 'workspaceScope' | 'projects' | 'clients' | 'quotations' | 'quotationLibrary' | 'folders' | 'organizationWorkspaces'>): LocalWorkspaceBackup {
+export function localWorkspaceBackup(state: Pick<SimulationStore, 'workspaceScope' | 'projects' | 'clients' | 'quotations' | 'quotationLibrary' | 'companies' | 'folders' | 'organizationWorkspaces'>): LocalWorkspaceBackup {
   const source = state.workspaceScope === 'local' ? state : state.organizationWorkspaces?.local;
-  const projects = (source?.projects ?? []).filter((project) => !project.isDeleted), quotations = source?.quotations ?? [];
+  const projects = (source?.projects ?? []).filter((project) => !project.isDeleted);
+  // El membrete no va en el archivo: cada cotización nombra el sello que imprime y ese sello va con las firmas.
+  const { quotations, signatures } = withOwnStamps(source?.quotations ?? [], source?.quotationLibrary?.signatures?.items ?? [], ({ issuer }) => stampForIssuer(source?.companies ?? [], issuer));
   const used = new Set([...projects, ...quotations].map((document) => document.folderId));
-  const signatures = source?.quotationLibrary?.signatures?.items ?? [], templates = source?.quotationLibrary?.templates?.items ?? [];
+  const templates = source?.quotationLibrary?.templates?.items ?? [];
   const library = libraryInUse(quotations, signatures, templates);
   // Al restaurar cambian las fechas, que desempatan dos predeterminadas: en el archivo solo lo es la que se imprime.
   const defaults = new Set(['signature', 'stamp'].map((kind) => defaultQuotationSignature(signatures, kind as 'signature' | 'stamp')?.id));
