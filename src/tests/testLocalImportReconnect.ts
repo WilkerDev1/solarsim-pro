@@ -88,6 +88,23 @@ try {
   assert.ok(offered());
   assert.deepEqual(checks(), [1, 1], 'dos avisos seguidos son una petición');
 
+  // ── 5b. La red se corta a mitad de la ficha (cabeceras 200, cuerpo cortado): no es una respuesta definitiva y se reintenta.
+  await openOffline('u-ana');
+  const transport = globalThis.fetch;
+  let cut = 0;
+  globalThis.fetch = async (input, init) => {
+    const response = await transport(input, init);
+    if (!String(input instanceof Request ? input.url : input).endsWith('/api/me/profile') || cut++) return response;
+    return new Response(new ReadableStream({ start: (body) => body.error(new TypeError('conexión cortada')) }), { status: 200 });
+  };
+  api.online = true;
+  await sync(); await sleep(20);
+  assert.equal(cut, 1);
+  assert.equal(offered(), false);
+  await sync(); await sleep(20);
+  globalThis.fetch = transport;
+  assert.ok(offered(), 'tras un corte pasajero se vuelve a preguntar');
+
   // ── 6. La sesión ya no vale: no se ofrece nada y se pide volver a entrar, sin bucle.
   await openOffline('u-ana');
   app.api.user('u-ana').authVersion++;

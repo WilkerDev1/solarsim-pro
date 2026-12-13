@@ -19,9 +19,10 @@ async function getJson(serverUrl: string, token: string, path: string, options: 
   const call = (signal?: AbortSignal) => fetchWithSessionRetry(`${SyncService.cleanUrl(serverUrl)}${path}`, { headers: { Authorization: `Bearer ${token}` }, ...(signal ? { signal } : {}) });
   try {
     const response = options.transport === 'idle' ? await fetchWithIdleTimeout(call, 'La descarga de la cuenta', options) : await call();
-    onStatus?.(response.status);
-    if (!response.ok) return null;
+    if (!response.ok) { onStatus?.(response.status); return null; }
     const data = await response.json();
+    // Con el cuerpo ya leído: un corte a mitad de la respuesta no es una respuesta.
+    onStatus?.(response.status);
     return data?.success ? data : null;
   } catch {
     return null;
