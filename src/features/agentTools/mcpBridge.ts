@@ -42,7 +42,9 @@ export function connectMcpBridge(api: ElectronMcpApi, options: McpBridgeOptions 
       return;
     }
     // Sesión caducada: lo de la organización no se ve y una búsqueda parecería vacía. Se dice qué pasa, también al leer.
-    if (sessionStatus(useSimulationStore.getState().syncSettings) === 'reauth_required') {
+    // Con el acceso retenido (contraseña temporal, cuenta suspendida) manda su propio aviso, que da el registro.
+    const state = useSimulationStore.getState();
+    if (!accessHold(state) && sessionStatus(state.syncSettings) === 'reauth_required') {
       api.respond(requestId, { status: 'error', code: 'reauth_required', message: restrictionText('reauth_required').message });
       return;
     }
