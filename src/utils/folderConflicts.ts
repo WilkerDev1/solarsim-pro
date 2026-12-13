@@ -15,3 +15,33 @@ export const folderMoveTargets = <T extends { id: string }>(folders: readonly T[
 
 export const FOREIGN_FOLDER_CONFLICT_TEXT =
   'Otra cuenta tiene cambios sin resolver en esta carpeta. Solo esa cuenta puede editarla, eliminarla o resolver el conflicto.';
+export const FOREIGN_FOLDER_CONFLICT_ADMIN_TEXT = `${FOREIGN_FOLDER_CONFLICT_TEXT} Como administrador puedes descartar sus cambios.`;
+
+/** Por qué una propuesta espera a su carpeta, y si lo que falta por enviar es de otra cuenta de este equipo. */
+export interface FolderHold { reason: 'missing' | 'deleting'; foreign: boolean }
+
+/**
+ * ¿Debe esperar la propuesta a su carpeta? Solo si el servidor aún no la tiene (alta sin subir o ya borrada allí) o si hay
+ * un borrado de ella en cola. Una edición o un conflicto de versión, propio o ajeno, no la retiene: la carpeta existe.
+ */
+export function folderHold(folderId: string | undefined, state: Pick<FolderSlice, 'folderChanges' | 'folderDeletionQueue'>, userId: string | undefined): FolderHold | null {
+  if (!folderId) return null;
+  const foreign = (ownerId: string | undefined) => !!ownerId && ownerId !== userId;
+  const deletion = state.folderDeletionQueue.find((command) => command.id === folderId);
+  if (deletion) return { reason: 'deleting', foreign: foreign(deletion.ownerId) };
+  const change = state.folderChanges[folderId];
+  if (!change || !(change.serverDeleted || (change.baseVersion === 0 && !change.serverFolder))) return null;
+  return { reason: 'missing', foreign: foreign(change.ownerId) };
+}
+
+/** Cuántas propuestas se quedaron sin subir y por qué; `null` sin retenidas. */
+export function heldProposalsText(holds: readonly FolderHold[]): string | null {
+  if (!holds.length) return null;
+  const foreign = holds.filter((hold) => hold.foreign);
+  const causes = [
+    ...(foreign.some((hold) => hold.reason === 'missing') ? ['su carpeta tiene cambios sin enviar de otra cuenta de este equipo y aún no está en el servidor'] : []),
+    ...(foreign.some((hold) => hold.reason === 'deleting') ? ['otra cuenta de este equipo eliminó su carpeta y ese borrado aún no se ha enviado'] : []),
+    ...(foreign.length < holds.length ? ['su carpeta aún tiene cambios tuyos por enviar'] : []),
+  ];
+  return `${holds.length} propuesta(s) sin subir: ${causes.join('; ')}. ${foreign.length ? 'Entra con esa cuenta o mueve la propuesta a otra carpeta para subirla.' : 'Vuelve a sincronizar.'}`;
+}

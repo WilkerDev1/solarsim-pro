@@ -3,6 +3,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { KeyRound, Loader2 } from 'lucide-react';
 import { useSimulationStore } from '../../../store/useSimulationStore';
 import { reauthText, sessionStatus } from '../cloudAccess';
+import { passwordChangePending } from '../accessGate';
 
 /**
  * «Tu sesión expiró por seguridad» (acción requerida). Montado una vez en App; se abre solo una vez por sesión expirada
@@ -10,10 +11,11 @@ import { reauthText, sessionStatus } from '../cloudAccess';
  * Un <dialog> nativo modal queda en la capa superior, también sobre Ajustes.
  */
 export const ReauthDialog: React.FC = () => {
-  const { open, code, status, user, serverUrl, ensureReauthPrompt, dismissReauthPrompt, loginUser, requestSignOut } = useSimulationStore(useShallow((s) => ({
+  const { open, code, status, held, user, serverUrl, ensureReauthPrompt, dismissReauthPrompt, loginUser, requestSignOut } = useSimulationStore(useShallow((s) => ({
     open: s.reauthPrompt.open,
     code: s.reauthPrompt.code,
     status: sessionStatus(s.syncSettings),
+    held: passwordChangePending(s.syncSettings),
     user: s.syncSettings.currentUser,
     serverUrl: s.syncSettings.serverUrl,
     ensureReauthPrompt: s.ensureReauthPrompt,
@@ -37,7 +39,8 @@ export const ReauthDialog: React.FC = () => {
     return () => window.removeEventListener('online', reconnected);
   }, [ensureReauthPrompt]);
 
-  const visible = open && status === 'reauth_required' && !!user;
+  // Con la contraseña temporal sin cambiar la puerta está delante y pide ella el inicio de sesión: aquí se podría seguir sin conexión.
+  const visible = open && !held && status === 'reauth_required' && !!user;
   useEffect(() => {
     const element = dialog.current;
     if (!visible || !element) return;

@@ -193,6 +193,20 @@ assert.deepEqual(api().quotationNumberCounters, {}, 'No local counter in an orga
 const orgCopy = api().duplicateQuotationRecord(orgDraft.quotation.id);
 assert.ok(orgCopy.ok && orgCopy.quotation.number === null);
 
+// Duplicating: a folder deleted on the server is not a destination (the API rejects its id); a live one is kept.
+{
+  const live = api().createFolder('Viva')!, gone = api().createFolder('Borrada en el servidor')!;
+  for (const target of [live, gone]) {
+    assert.ok(api().moveQuotationToFolder(orgDraft.quotation.id, target.id).ok);
+    if (target === gone) store.setState((s) => ({ folderChanges: { ...s.folderChanges, [gone.id]: { ...s.folderChanges[gone.id], serverDeleted: true } } }));
+    const duplicated = api().duplicateQuotationRecord(orgDraft.quotation.id);
+    assert.ok(duplicated.ok);
+    assert.equal(duplicated.quotation.folderId, target === live ? live.id : undefined, target === live ? 'carpeta viva' : 'carpeta borrada en el servidor');
+    store.setState((s) => ({ quotations: s.quotations.filter((q) => q.id !== duplicated.quotation.id) }));
+  }
+  assert.ok(api().moveQuotationToFolder(orgDraft.quotation.id, null).ok);
+}
+
 // Readers cannot write.
 store.getState().setSyncSettings({ currentUser: { ...editor, role: 'LECTOR' } });
 assert.equal(api().createQuotationRecord().ok, false);
