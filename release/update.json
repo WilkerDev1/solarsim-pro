@@ -1,50 +1,50 @@
 {
-  "version": "2.18.0",
-  "name": "SolarSim Pro v2.18.0",
-  "releaseDate": "2026-12-11T23:35:58.496Z",
-  "notes": "Un dock de parámetros más corto, con el precio de cada equipo junto a su selector, resúmenes de resultados al pie de cada vista del simulador y un hub de cotizaciones con el mismo panel lateral que Inicio.",
+  "version": "2.19.0",
+  "name": "SolarSim Pro v2.19.0",
+  "releaseDate": "2026-12-13T23:25:07.491Z",
+  "notes": "SolarSim pasa a ser una aplicación de una sola empresa: Electsun viene configurada de fábrica, cada persona entra con su cuenta y todo lo de la empresa y el equipo queda en dos páginas.",
   "downloads": {
     "windows": {
       "installer": {
-        "fileName": "SolarSim-Pro-Setup-2.18.0.exe",
-        "url": "https://github.com/WilkerDev1/solarsim-pro/releases/download/v2.18.0/SolarSim-Pro-Setup-2.18.0.exe",
-        "sha256": "3ad48dde36ac262af12c3252512463fb8d97ef1cc013218b4d61706afa0760be",
-        "sha512": "tFw+eI/s48Z8epKFgQn3E2keCEvMAK+238HtjMHAR3iF/9wQlGpSbH4chUdSofMZ3DdA0/Hh4Gg9Payso4iEQg==",
-        "size": 156982291
+        "fileName": "SolarSim-Pro-Setup-2.19.0.exe",
+        "url": "https://github.com/WilkerDev1/solarsim-pro/releases/download/v2.19.0/SolarSim-Pro-Setup-2.19.0.exe",
+        "sha256": "1e5f7aefea82d5b08a74617f0335c0cbaa67752cf1ca4995a54e111af40415a4",
+        "sha512": "i0RgXXAnMLdbuXqfUQHUlLurKiZdq0dpE8dhD4dvTFD13U7SdRsTeUhAEfVtsUk/C3UOebSGTNelfGfLwLr/+Q==",
+        "size": 157273707
       },
       "portable": {
-        "fileName": "SolarSim-Pro-2.18.0.exe",
-        "url": "https://github.com/WilkerDev1/solarsim-pro/releases/download/v2.18.0/SolarSim-Pro-2.18.0.exe",
-        "sha256": "b721bb1038a6b25fafc00f2e7df69414e6f23917ba34cfa5e6926cd691089865",
-        "size": 135239482
+        "fileName": "SolarSim-Pro-2.19.0.exe",
+        "url": "https://github.com/WilkerDev1/solarsim-pro/releases/download/v2.19.0/SolarSim-Pro-2.19.0.exe",
+        "sha256": "b7e0240535ce4ee081d3274b79c087d57fbcc6067f6a0df4302998198a5cabe3",
+        "size": 135505613
       }
     },
     "linux": {
       "appimage": {
-        "fileName": "SolarSim-Pro-2.18.0.AppImage",
-        "url": "https://github.com/WilkerDev1/solarsim-pro/releases/download/v2.18.0/SolarSim-Pro-2.18.0.AppImage",
-        "sha256": "bb6c583f47bd73495dfbd63044f504b0c9e55b444b434d46185ab3befcc9945e",
-        "sha512": "Odq0bI+glHGHxBSugwpFDae3Y9WwWvJu1tZxiJQ9Y70EM4MYR31Ay8F5UNuN82etYbdOOrEl5gNGRpKakf/3GA==",
-        "size": 179212380
+        "fileName": "SolarSim-Pro-2.19.0.AppImage",
+        "url": "https://github.com/WilkerDev1/solarsim-pro/releases/download/v2.19.0/SolarSim-Pro-2.19.0.AppImage",
+        "sha256": "352e5baaab049c97d357c1d72b5f2604f93cf7d04a40c38294d6048bded3c99d",
+        "sha512": "BmNwe1n7MEMjUVKcwwzbp8RCmUCpwbmr5owVcJH8zZgBRkfGMeyJN32sUuI6T5AxBxp/bJrZXHCyEHVIUKj6TA==",
+        "size": 179512195
       },
       "deb": {
-        "fileName": "SolarSim-Pro-2.18.0.deb",
-        "url": "https://github.com/WilkerDev1/solarsim-pro/releases/download/v2.18.0/SolarSim-Pro-2.18.0.deb",
-        "sha256": "bfce8c5e38e8dad170d6446ed4c90ab565d75ed0acebcbf19b36a3e4024744f9",
-        "sha512": "2LSqfx/fIiODWULq5VL6AF+gkZ4B1UMudoF0u0WXlAHe+vnYbwsOVcEbQs4KO3OpLygg/x/XWtaUY6tZTpBYsQ==",
-        "size": 137519740
+        "fileName": "SolarSim-Pro-2.19.0.deb",
+        "url": "https://github.com/WilkerDev1/solarsim-pro/releases/download/v2.19.0/SolarSim-Pro-2.19.0.deb",
+        "sha256": "dee8e443138de15902614258f37cba790a92af97dfd17f7828435d4084aaa580",
+        "sha512": "dt+Rrf+y9eHlak0vLf+uzIYWoQdhv89RDJh0AvazFU/JZBgpfp+p3a3Tn1PPSvLeTpYKaJg2WrUvqUuknWFIng==",
+        "size": 137958524
       },
       "pacman": {
-        "fileName": "SolarSim-Pro-2.18.0.pacman",
-        "url": "https://github.com/WilkerDev1/solarsim-pro/releases/download/v2.18.0/SolarSim-Pro-2.18.0.pacman",
-        "sha256": "9754e293916ba6b6d8cc220ebb63f1aef0a33236df69f7e1a8e387cc57ce82ae",
-        "size": 123173016
+        "fileName": "SolarSim-Pro-2.19.0.pacman",
+        "url": "https://github.com/WilkerDev1/solarsim-pro/releases/download/v2.19.0/SolarSim-Pro-2.19.0.pacman",
+        "sha256": "ae88dc723af85ccc468cecadaaa4184f47193bf514a3b09e8344a6da85f46d34",
+        "size": 123464024
       },
       "tar": {
-        "fileName": "SolarSim-Pro-2.18.0.tar.gz",
-        "url": "https://github.com/WilkerDev1/solarsim-pro/releases/download/v2.18.0/SolarSim-Pro-2.18.0.tar.gz",
-        "sha256": "ac2d6180d659f2a7f32c87810446e39cd4529746a951014ce416b45b88a5ada9",
-        "size": 169567551
+        "fileName": "SolarSim-Pro-2.19.0.tar.gz",
+        "url": "https://github.com/WilkerDev1/solarsim-pro/releases/download/v2.19.0/SolarSim-Pro-2.19.0.tar.gz",
+        "sha256": "454654f9fbf4170e727d62515a9a83cab9b96741ff276f802cc0ce3466ab9b33",
+        "size": 169864352
       }
     }
   }
