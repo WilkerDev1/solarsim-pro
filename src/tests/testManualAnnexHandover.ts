@@ -10,14 +10,15 @@ import { useSimulationStore as store } from '../store/useSimulationStore';
 import { BENCHMARK_PROJECT } from '../engine/referenceCase';
 import { AnnexCard } from '../components/pdf/annexes/AnnexCard';
 import { pendingChanges } from '../features/session/pendingChanges';
-import { DocumentAssetService } from '../services/documentAssetService';
+import { DocumentAssetService, assetRefFor } from '../services/documentAssetService';
 import { PDFAttachmentStorage } from '../services/pdfAttachmentStorage';
 import { ProjectAttachmentSyncService } from '../services/projectAttachmentSyncService';
 import { emptyWorkspace } from '../store/sync/organizationWorkspace';
 import { unifyEquivalentScopes } from '../store/persistence/equivalentServerScopes';
 import { createManualAnnexRegistry, isForeignAnnex, manualAnnexKey, manualAnnexRegistry, MANUAL_ANNEX_SYNC_STORAGE_KEY } from '../store/sync/manualAnnexRegistry';
 import { MANUAL_ANNEX_RECHECK_MS, requestManualAnnexSync, resetManualAnnexBackoff, retryManualAnnex, runManualAnnexSync } from '../store/sync/manualAnnexSync';
-import { assetRef } from '../../shared/documentAssets';
+import { assetRef, assetRefHash } from '../../shared/documentAssets';
+import { bytesToDataUrl } from '../utils/dataUrl';
 import { featureScope } from '../../shared/applicationFeatures';
 import type { AttachedPDFDocument, ProjectSimulation, UserProfile } from '../types';
 
@@ -26,6 +27,7 @@ const initial = { ...store.getState() };
 const pdf = (label: string) => new TextEncoder().encode(`%PDF-1.7 ${label}`).buffer as ArrayBuffer;
 const user = (id: string, role = 'EDITOR') => ({ id, name: id, email: `${id}@example.invalid`, role, organizationId: ORG }) as UserProfile;
 const annex = (id: string): AttachedPDFDocument => ({ id, fileName: `${id}.pdf`, fileSize: 20, pageCount: 1, title: id, uploadedAt: '2026-12-01T00:00:00.000Z', enabled: true, addToTableOfContents: false, origin: 'manual' });
+const sha = async (label: string) => assetRefHash(await assetRefFor(bytesToDataUrl(pdf(label), 'application/pdf')));
 const proposal = (id: string, annexes: string[], extra: Partial<ProjectSimulation> = {}) => {
   const base = structuredClone(BENCHMARK_PROJECT);
   return { ...base, id, organizationId: ORG, syncServerUrl: SERVER, syncStatus: 'synced', version: 2, baseVersion: 2, isDeleted: false, customization: { ...base.customization, attachedPdfs: annexes.map(annex) }, ...extra } as ProjectSimulation;
@@ -122,13 +124,34 @@ try {
   const many = ['a', 'b', 'c', 'd', 'e'].map((letter) => `att-4${letter}`);
   await fresh([proposal('p4', many), proposal('p4b', [])], many);
   signIn('u-beto');
-  links.set('p4|att-4a', { sha256: 'a'.repeat(64), by: 'u-ana' });
+  links.set('p4|att-4a', { sha256: await sha('att-4a'), by: 'u-ana' });
   store.setState({ projects: [proposal('p4', many), proposal('p4b', ['att-4z'])] });
   await PDFAttachmentStorage.saveAttachment('att-4z', 'p4b', 'z.pdf', pdf('otro de Beto'));
   await pass();
   assert.equal(links.get('p4b|att-4z')?.by, 'u-beto', 'los ajenos no gastan el turno de los propios');
   assert.equal(entry('p4', 'att-4a')?.status, 'synced');
   assert.deepEqual(uploads, ['u-beto']);
+  // Con OTRO archivo en el servidor el PDF de Ana no ha subido: conflicto, suyo y a la vista también cuando vuelve.
+  for (const role of ['EDITOR', 'LECTOR']) {
+    await fresh([proposal('p4c', ['att-4c'])], ['att-4c']);
+    signIn('u-beto', role);
+    links.set('p4c|att-4c', { sha256: 'a'.repeat(64), by: 'u-carla' });
+    await pass();
+    assert.deepEqual([entry('p4c', 'att-4c')?.status, entry('p4c', 'att-4c')?.ownerId, uploads], ['conflict', 'u-ana', []], role);
+    signIn('u-ana');
+    await pass();
+    assert.deepEqual([entry('p4c', 'att-4c')?.status, links.get('p4c|att-4c')?.by], ['conflict', 'u-carla'], 'Ana ve que el suyo no subió');
+  }
+  // Lo mismo si es la propia Ana quien vuelve sin permiso de escritura.
+  await fresh([proposal('p4d', ['att-4d'])], ['att-4d']);
+  online = false;
+  await pass();
+  online = true;
+  links.set('p4d|att-4d', { sha256: 'a'.repeat(64), by: 'u-carla' });
+  signIn('u-ana', 'LECTOR');
+  await pass();
+  assert.equal(entry('p4d', 'att-4d')?.status, 'conflict');
+
   // Una cuenta de solo lectura tampoco cambia el dueño, y lo ajeno se vuelve a mirar cada 10 minutos, no en cada pasada.
   let asked = 0;
   const now = Date.now();
@@ -138,6 +161,34 @@ try {
   });
   for (const at of [now + MANUAL_ANNEX_RECHECK_MS + 5000, now + MANUAL_ANNEX_RECHECK_MS + 6000]) await lector(at);
   assert.deepEqual([asked, entry('p4', 'att-4b')?.ownerId], [1, 'u-ana']);
+
+  // ── 4b. Estados que una sincronización no mira pero de los que un anexo vuelve: papelera, conflicto, carpeta privada, un punto
+  //      del historial o sin servidor anotado. Beto lo trae de vuelta y sigue siendo de Ana.
+  const restores: [string, (id: string) => ProjectSimulation, (id: string) => object, (id: string) => void][] = [
+    ['papelera', (id) => proposal('p7', [id], { isDeleted: true, deletedAt: '2026-12-01T00:00:00.000Z' }), () => ({}), () => store.getState().restoreProject('p7')],
+    ['conflicto', (id) => proposal('p7', [id], { syncStatus: 'conflict' }), () => ({}), (id) => store.setState({ projects: [proposal('p7', [id])] })],
+    ['conflicto sin la propuesta', () => proposal('p7b', []), (id) => ({ projectConflicts: { p7: { projectId: 'p7', scope, localProject: proposal('p7', [id]), serverProject: null } } }), (id) => store.setState({ projects: [proposal('p7', [id])] })],
+    ['borrado en cola', () => proposal('p7b', []), (id) => ({ projectDeletionQueue: [{ id: 'p7', scope, baseVersion: 2, project: proposal('p7', [id]) }] }), (id) => store.setState({ projects: [proposal('p7', [id])] })],
+    ['carpeta privada', (id) => proposal('p7', [id], { folderId: 'f-ana' }), () => ({ folders: [{ id: 'f-ana', name: 'De Ana', visibility: 'private', createdById: 'u-ana', createdAt: '2026-12-01T00:00:00.000Z' }] }), () => undefined],
+    ['historial', () => proposal('p7', []), (id) => ({ snapshotsByProject: { p7: [{ id: 's', projectId: 'p7', data: proposal('p7', [id]) }] } }), (id) => store.setState({ projects: [proposal('p7', [id])] })],
+    ['sin servidor anotado', (id) => proposal('p7', [id], { syncServerUrl: undefined }), () => ({}), () => undefined],
+  ];
+  for (const [index, [why, project, extra, restore]] of restores.entries()) {
+    const id = `att-7-${index}`;
+    await fresh([project(id)], [id]);
+    store.setState(extra(id) as never);
+    signIn('u-beto');
+    restore(id);
+    // Restaurar es un cambio: el servidor lo confirma y solo entonces sale la cola de anexos.
+    store.setState((s) => ({ projects: s.projects.map((item) => ({ ...item, syncStatus: 'synced' as const })) }));
+    assert.ok(store.getState().projects.some((item) => item.id === 'p7' && !item.isDeleted && item.customization?.attachedPdfs?.some((att) => att.id === id)), why);
+    await pass();
+    assert.deepEqual([uploads, links.size, entry('p7', id)?.ownerId], [[], 0, 'u-ana'], why);
+    signIn('u-ana');
+    store.setState({ projects: [proposal('p7', [id])] });
+    await pass();
+    assert.deepEqual([uploads, links.get(`p7|${id}`)?.by], [['u-ana'], 'u-ana'], why);
+  }
 
   // ── 5. Instalación que actualiza: un registro sin dueño es de la cuenta que trabajaba en ese espacio; si tampoco se sabe
   //      (archivado por una versión anterior), lo sube quien entre primero, como el resto de sus pendientes. Nada se pierde.
@@ -158,7 +209,7 @@ try {
     syncSettings: { ...s.syncSettings, authToken: null, currentUser: null }, workspaceScope: 'local', projects: [],
     organizationWorkspaces: {
       [scope]: { ...emptyWorkspace(), lastAccountId: 'u-beto', projects: [proposal('p6b', ['att-6b'])] },
-      [featureScope(`${SERVER}:443`, ORG)]: { ...emptyWorkspace(), lastAccountId: 'u-ana', projects: [proposal('p6', ['att-6'], { syncServerUrl: `${SERVER}:443` })] },
+      [featureScope(`${SERVER}:443`, ORG)]: { ...emptyWorkspace(), lastAccountId: 'u-ana', projects: [proposal('p6', ['att-6'], { syncServerUrl: `${SERVER}:443`, isDeleted: true })] },
     },
   }) as never);
   const state = { ...store.getState() };

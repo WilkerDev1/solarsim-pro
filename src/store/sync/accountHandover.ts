@@ -190,7 +190,7 @@ export function changeSession(state: SimulationStore, nextSession: SyncSettings)
   const owner = workspace?.lastAccountId ?? null;
   const handover = !!workspace && !!owner && owner !== account.id;
   if (workspace && handover) {
-    claimManualAnnexes(workspace.projects, owner!);
+    claimManualAnnexes(workspace, owner!, nextSession.serverUrl);
     const split = splitAccountPending(workspace, owner!);
     workspace = split.workspace;
     if (split.parcel) {

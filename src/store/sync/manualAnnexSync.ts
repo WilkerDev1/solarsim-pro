@@ -1,4 +1,5 @@
 import type { AttachedPDFDocument, ProjectSimulation, UserProfile } from '../../types';
+import type { SimulationStore } from '../types';
 import { assetRefHash } from '../../../shared/documentAssets';
 import { featureScope } from '../../../shared/applicationFeatures';
 import { isWriterRole } from '../../../shared/permissions';
@@ -118,10 +119,23 @@ export function manualAnnexCandidates(projects: readonly ProjectSimulation[], se
   return [...out, ...foreign];
 }
 
-/** Lo que espera subir en estas propuestas y no tiene dueño pasa a ser de `ownerId` (relevo entre cuentas, `accountHandover.ts`). */
-export function claimManualAnnexes(projects: readonly ProjectSimulation[] | undefined, ownerId: string, registry: Pick<ManualAnnexRegistry, 'claim'> = manualAnnexRegistry): void {
-  registry.claim((projects ?? []).flatMap((project) => (project.isDeleted || !project.syncServerUrl || !project.organizationId ? []
-    : (project.customization?.attachedPdfs ?? []).filter(isManual).map((att) => manualAnnexKey(project.syncServerUrl!, project.organizationId!, project.id, att.id)))), ownerId);
+/**
+ * Lo que espera subir en este espacio y no tiene dueño pasa a ser de `ownerId` (relevo entre cuentas, `accountHandover.ts`).
+ * También lo que la cola no mira pero puede volver con otra cuenta: papelera, historial, conflictos y borrados en cola.
+ */
+export function claimManualAnnexes(
+  { projects, snapshotsByProject, projectConflicts, projectDeletionQueue }: Partial<Pick<SimulationStore, 'projects' | 'snapshotsByProject' | 'projectConflicts' | 'projectDeletionQueue'>>,
+  ownerId: string, serverUrl: string, registry: Pick<ManualAnnexRegistry, 'claim'> = manualAnnexRegistry,
+): void {
+  const documents: [id: string, document: ProjectSimulation | null | undefined][] = [
+    ...(projects ?? []).map((project) => [project.id, project] as [string, ProjectSimulation]),
+    ...Object.entries(snapshotsByProject ?? {}).flatMap(([id, points]) => (points ?? []).map((point) => [id, point.data] as [string, ProjectSimulation])),
+    ...Object.values(projectConflicts ?? {}).flatMap(({ projectId, localProject, serverProject }) => [localProject, serverProject].map((project) => [projectId, project] as [string, ProjectSimulation | null])),
+    ...(projectDeletionQueue ?? []).map(({ id, project }) => [id, project] as [string, ProjectSimulation | undefined]),
+  ];
+  // Sin servidor anotado, una propuesta de la organización es de este (`ownsProject`).
+  registry.claim(documents.flatMap(([id, project]) => (!project?.organizationId ? []
+    : (project.customization?.attachedPdfs ?? []).filter(isManual).map((att) => manualAnnexKey(project.syncServerUrl || serverUrl, project.organizationId!, id, att.id)))), ownerId);
 }
 
 /** Una pasada de la cola: como mucho `maxPerPass` anexos, nunca bloquea ni lanza. */
@@ -159,22 +173,23 @@ export async function runManualAnnexSync(deps: ManualAnnexSyncDeps): Promise<Man
       if (links.status === 'retry') { mark('pending', { message: links.message }); return report; }
       if (links.status === 'not_found') { mark('pending'); break; }
       const link = links.links.find((item) => item.attachmentId === att.id);
-      if (isForeignAnnex(registry.get(key), deps.accountId)) {
-        if (link) { mark('synced', { sha256: link.sha256 }); continue; }
-        // Con sus bytes aquí, espera a su cuenta; sin ellos, falta en este equipo como cualquier otro.
-        const here = await deps.attachmentBytes(att.id).catch(() => null);
-        if (!isCurrent()) return report;
-        if (here) mark('pending'); else if (deps.canWrite) mark('missing_local', { message: MANUAL_ANNEX_MESSAGES.missingLocal }); else mark('reader', { message: MANUAL_ANNEX_MESSAGES.reader });
-        continue;
-      }
-      if (!deps.canWrite) {
+      const foreign = isForeignAnnex(registry.get(key), deps.accountId);
+      // Quien no puede escribir y nunca dejó aquí este PDF no tiene nada que comparar: vale el del servidor.
+      if (!deps.canWrite && !registry.get(key)?.ownerId) {
         if (link) mark('synced', { sha256: link.sha256 }); else mark('reader', { message: MANUAL_ANNEX_MESSAGES.reader });
         continue;
       }
       const bytes = await deps.attachmentBytes(att.id).catch(() => null);
       if (!isCurrent()) return report;
       if (!bytes) {
-        if (link) mark('synced', { sha256: link.sha256 }); else mark('missing_local', { message: MANUAL_ANNEX_MESSAGES.missingLocal });
+        if (link) mark('synced', { sha256: link.sha256 });
+        else if (deps.canWrite) mark('missing_local', { message: MANUAL_ANNEX_MESSAGES.missingLocal });
+        else mark('reader', { message: MANUAL_ANNEX_MESSAGES.reader });
+        continue;
+      }
+      if (!link && (foreign || !deps.canWrite)) {
+        // El de otra cuenta espera a la suya.
+        if (foreign) mark('pending'); else mark('reader', { message: MANUAL_ANNEX_MESSAGES.reader });
         continue;
       }
       const tooLarge = bytes.byteLength > MAX_MANUAL_ANNEX_BYTES;

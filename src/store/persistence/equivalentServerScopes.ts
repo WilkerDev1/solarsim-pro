@@ -177,7 +177,7 @@ export function unifyEquivalentScopes(state: SimulationStore, pinned: string, no
 
   const parkedIn = new Map<string, Parked[]>();
   const source = (key: string, workspace: OrganizationWorkspace, owner = workspace.lastAccountId ?? null): Source => {
-    if (owner) claimManualAnnexes(workspace.projects, owner); // después de unir ya no se sabe de quién era cada uno
+    if (owner) claimManualAnnexes(workspace, owner, pinned); // después de unir ya no se sabe de quién era cada uno
     const claimed = claimParcelPrices(workspace, owner, parkedBySpace.get(key) ?? [], (accountId, parcel) => ({ key, accountId, parcel }));
     parkedBySpace.delete(key);
     return { key, owner, ...claimed };

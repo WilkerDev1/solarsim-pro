@@ -156,8 +156,8 @@ Lo sincronizado de la organización se comparte; lo pendiente es de quien lo hiz
 
 **Anexos PDF sin subir.** Su propuesta puede estar ya sincronizada, así que no se apartan: se ven con ella y se exportan. Lo que se guarda es de quién son (`ownerId` en el registro de anexos, `manualAnnexRegistry.ts`):
 
-- Lo anota cada pasada de la cola y, al cambiar de cuenta, el relevo: todo anexo manual de ese espacio que espere subir y no tenga dueño pasa a ser de la cuenta que sale, también si nunca se llegó a intentar.
-- La otra cuenta no lo sube, no lo cuenta al salir y no puede reintentarlo; lo ve como «Pendiente de otra cuenta». Cada 10 minutos consulta si el servidor ya lo tiene (subido desde otro equipo), y lo suyo va siempre delante. Al volver la dueña, se sube a su nombre.
+- Lo anota cada pasada de la cola y, al cambiar de cuenta, el relevo: todo anexo manual de ese espacio que espere subir y no tenga dueño pasa a ser de la cuenta que sale, también si nunca se llegó a intentar o si su propuesta no está a la vista (papelera, historial, conflictos y borrados en cola): otra cuenta puede traerla de vuelta.
+- La otra cuenta no lo sube, no lo cuenta al salir y no puede reintentarlo; lo ve como «Pendiente de otra cuenta». Cada 10 minutos consulta si el servidor ya lo tiene (subido desde otro equipo), y lo suyo va siempre delante. Solo se da por sincronizado si es el mismo archivo (`sha256`); si es otro, queda en «Conflicto de archivo», todavía de su dueña. Al volver la dueña, se sube a su nombre.
 - Si los bytes no están en este equipo, es un «Falta en este equipo» normal, y quien lo vuelve a adjuntar pasa a ser su dueño.
 - **Instalaciones que actualizan.** Un registro sin dueño es de la cuenta que trabajaba en el espacio. Si el espacio lo archivó una versión anterior y tampoco lo dice, lo sube quien entre primero, igual que el resto de sus pendientes. El PDF no se borra en ningún caso.
 - **Límite.** El dueño es del anexo en esa propuesta. Si otra cuenta la duplica, el PDF de la copia se sube a nombre de quien duplicó.
