@@ -526,3 +526,23 @@ for (const theme of ['light', 'dark'] as const) {
     expectSyntheticNetworkOnly(backend);
   });
 }
+
+test('cerrar sesión sin red en un equipo ya configurado: la puerta pide internet para entrar, no para configurarlo', async ({ page, context }, testInfo) => {
+  const backend = await installMockBackend(page);
+  await seedStorage(page, { theme: 'light' });
+  await page.goto('/');
+  await waitForSplash(page);
+  await expect(gate(page)).toBeVisible();
+  await context.setOffline(true);
+  await expect(gate(page).getByRole('alert')).toHaveText('Sin conexión: la primera configuración necesita internet.');
+  await context.setOffline(false);
+  await login(page, ACCOUNTS.EDITOR);
+  await openAccountSettings(page, ACCOUNTS.EDITOR);
+  await context.setOffline(true);
+  await page.locator('#sec-cuenta').getByRole('button', { name: 'Cerrar Sesión' }).click();
+  await expect(gate(page).getByRole('alert')).toHaveText('Sin conexión: para iniciar sesión necesitas internet.');
+  await expect(gate(page)).not.toContainText('primera configuración');
+  await expectNoHorizontalOverflow(page);
+  await shot(page, `puerta-sin-red-tras-cerrar-${isMobileProject(testInfo) ? '390' : '1440'}-claro.png`);
+  expectSyntheticNetworkOnly(backend);
+});

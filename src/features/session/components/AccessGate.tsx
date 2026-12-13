@@ -5,7 +5,8 @@ import { useSimulationStore } from '../../../store/useSimulationStore';
 import { getRuntimeConfig, desktopUpdater, isElectron } from '../../../platform/runtime';
 import { getWriterLockStatus, subscribeWriterLock, type WriterLockStatus } from '../../../platform/webStorageGuard';
 import { accessGateStage, canRunBootstrapInTab, NO_ACCOUNT_TEXT } from '../accessGate';
-import { BOOTSTRAP_STEP_LABELS, CRITICAL_BOOTSTRAP_STEPS, OFFLINE_FIRST_RUN_TEXT, type CriticalBootstrapStep } from '../accessBootstrap';
+import { BOOTSTRAP_STEP_LABELS, CRITICAL_BOOTSTRAP_STEPS, OFFLINE_FIRST_RUN_TEXT, configuredScopes, type CriticalBootstrapStep } from '../accessBootstrap';
+import { SIGN_IN_OFFLINE_TEXT } from '../passwordChange';
 import { normalizeRole } from '../../../../shared/permissions';
 import { downloadLocalBackup, localBackupNotice, localWorkspaceBackup } from '../localWorkspaceBackup';
 import { CLIENT_VERSION } from '../../../services/clientIdentity';
@@ -80,11 +81,13 @@ const GateUpdates: React.FC<{ electron: boolean }> = ({ electron }) => {
 };
 
 const SignInCard: React.FC<{ staging: boolean; isDark: boolean; focusOnMount?: boolean }> = ({ staging, isDark, focusOnMount = false }) => {
-  const { loginUser, rememberedUser, blockedEmail, serverUrl } = useSimulationStore(useShallow((s) => ({
+  const { loginUser, rememberedUser, blockedEmail, serverUrl, configured } = useSimulationStore(useShallow((s) => ({
     loginUser: s.loginUser,
     blockedEmail: s.accessBlock?.email,
     rememberedUser: s.syncSettings.currentUser,
     serverUrl: s.syncSettings.serverUrl,
+    // Algún espacio de este equipo ya terminó su primera configuración (p. ej. tras cerrar sesión).
+    configured: configuredScopes(s.accessBootstrap).length > 0,
   })));
   const id = useId();
   const online = useOnline();
@@ -161,7 +164,7 @@ const SignInCard: React.FC<{ staging: boolean; isDark: boolean; focusOnMount?: b
         ) : (
           <p role="alert" className="m-0 flex items-center gap-1.5 text-xs font-medium text-[#b42335] dark:text-[#ff9aaa]">
             <Wifi className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            {OFFLINE_FIRST_RUN_TEXT}
+            {configured ? SIGN_IN_OFFLINE_TEXT : OFFLINE_FIRST_RUN_TEXT}
           </p>
         )}
       </form>
