@@ -72,15 +72,25 @@ let installing = false;
  * la guarda no se suelta y salir vuelve a preguntar, también por lo escrito después de aceptar. Que el cierre final no
  * pregunte es cosa del proceso principal (`closeForUpdateWithoutAsking`), no de quitar aquí el aviso.
  */
-export async function leaveToInstall(install: () => Promise<{ success: boolean } | void>): Promise<void> {
+export async function leaveToInstall(install: () => Promise<{ success: boolean } | void>, onStarted?: () => void): Promise<void> {
   if (installing || !(await confirmLeave()) || installing) return;
   installing = true;
+  onStarted?.();
   let closing = false;
   try {
     closing = (await install())?.success !== false;
   } finally {
     if (!closing) installing = false;
   }
+}
+
+/**
+ * El instalador no llegó a cerrar la app: electron-updater emite «error» DESPUÉS de que el IPC de Windows ya devolvió
+ * `success: true` (por ejemplo, falta el archivo descargado). Sin soltar `installing`, «Reiniciar e Instalar Ahora» dejaría
+ * de responder hasta reiniciar. La guarda del borrador no se toca: sigue puesta.
+ */
+export function installerFailed(): void {
+  installing = false;
 }
 
 // ── Esperar a un guardado en vuelo ─────────────────────────────────────────────────────────────────────────────────────
@@ -99,16 +109,18 @@ export async function waitForSave<T>(save: Promise<T>): Promise<T> {
 /**
  * Botón que sale (cerrar sesión, cambiar de servidor, instalar) desde un diálogo que tapa la página. `waiting`: lo pulsaron y
  * se espera a que termine un guardado; el botón lo dice con `WAITING_FOR_SAVE`. Pulsarlo otra vez mientras tanto no hace nada.
+ * `started`: la salida ya pasó la guarda y está en marcha (instalando); desde ahí el botón ya no espera a ningún guardado,
+ * aunque otra salida sí lo espere.
  */
 export function useLeaveButton() {
   const saving = useSyncExternalStore(subscribeWaits, () => waits > 0, () => false);
   const [pressed, setPressed] = useState(false);
   const busy = useRef(false);
-  const press = async (leave: () => Promise<unknown>): Promise<void> => {
+  const press = async (leave: (started: () => void) => Promise<unknown>): Promise<void> => {
     if (busy.current) return;
     busy.current = true;
     setPressed(true);
-    try { await leave(); } finally { busy.current = false; setPressed(false); }
+    try { await leave(() => setPressed(false)); } finally { busy.current = false; setPressed(false); }
   };
   return { waiting: pressed && saving, press };
 }
