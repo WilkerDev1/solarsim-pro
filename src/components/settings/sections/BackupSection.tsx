@@ -1,10 +1,10 @@
 import React, { useRef, useState } from 'react';
 import { useSimulationStore } from '../../../store/useSimulationStore';
 import { useShallow } from 'zustand/react/shallow';
-import { currentLocalImportOffer } from '../../../store/slices/localImportSlice';
+import { currentLocalImportOffer, localArchiveStatus } from '../../../store/slices/localImportSlice';
 import { isEmptyOffer } from '../../../store/sync/localImport';
 import { downloadLocalBackup, localWorkspaceBackup } from '../../../features/session/localWorkspaceBackup';
-import { importResultText, LOCAL_ARCHIVE_TEXT, localItemsText } from '../../../features/session/localImportText';
+import { importResultText, LOCAL_ARCHIVE_TEXT, localArchiveText, localItemsText } from '../../../features/session/localImportText';
 import { isWriterRole } from '../../../../shared/permissions';
 import { InfoTip } from '../../simulator/params/ui/InfoTip';
 import {
@@ -22,13 +22,15 @@ import {
  * siempre. Discreto: sin nada archivado no se pinta.
  */
 const LocalWorkspaceRow: React.FC = () => {
-  const { archived, offer, canImport, importLocalProposals } = useSimulationStore(useShallow((s) => {
+  const { archived, offer, where, canImport, importLocalProposals } = useSimulationStore(useShallow((s) => {
     const { projects, clients, quotations } = localWorkspaceBackup(s);
     const left = currentLocalImportOffer(s);
+    const canImport = !!s.syncSettings.currentUser && isWriterRole(s.syncSettings.currentUser.role);
     return {
       archived: s.syncSettings.currentUser ? localItemsText({ projects: projects.length, clients: clients.length, quotations: quotations.length }) : '0 clientes',
       offer: isEmptyOffer(left) ? null : localItemsText(left),
-      canImport: !!s.syncSettings.currentUser && isWriterRole(s.syncSettings.currentUser.role),
+      where: localArchiveText(localArchiveStatus(s), canImport),
+      canImport,
       importLocalProposals: s.importLocalProposals,
     };
   }));
@@ -44,7 +46,7 @@ const LocalWorkspaceRow: React.FC = () => {
     <div data-testid="local-workspace" data-settings-stack="" className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4 dark:border-[#27272a]">
       <div className="min-w-0 text-xs text-slate-500 dark:text-zinc-400">
         <h4 className="m-0 flex items-center gap-1 text-sm font-semibold text-slate-900 dark:text-white">Guardado en este equipo sin cuenta <InfoTip text={LOCAL_ARCHIVE_TEXT} label="Qué es esto" /></h4>
-        <p className="m-0 mt-0.5">{archived}{offer ? (canImport ? '' : ' · tu cuenta es de solo lectura y no puede importar') : ' · ya en Electsun'}</p>
+        <p className="m-0 mt-0.5">{archived}{where && ` · ${where}`}</p>
         {state.text && <p role={state.failed ? 'alert' : 'status'} className={`m-0 mt-1 ${state.failed ? 'text-rose-700 dark:text-rose-300' : 'text-emerald-700 dark:text-emerald-300'}`}>{state.text}</p>}
       </div>
       <div className="flex flex-wrap gap-2">

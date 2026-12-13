@@ -15,6 +15,7 @@ import { BENCHMARK_LEGACY_SPECS, BENCHMARK_PROJECT } from '../engine/referenceCa
 import { DEFAULT_EQUIPMENT_CATALOG } from '../data/defaultEquipmentCatalog';
 import { featureScope } from '../../shared/applicationFeatures';
 import { emptyQuotationContent } from '../../shared/quotations';
+import { localArchiveText } from '../features/session/localImportText';
 import type { ProjectSimulation, SolarEquipmentItem } from '../types';
 import { withOnline } from './support/syntheticAccountsApi';
 import { STAMP, createLocalInstall, localProject as local, projectOf } from './support/localInstall';
@@ -96,6 +97,11 @@ try {
   assert.deepEqual(localArchiveStatus(state()), { kind: 'offer' });
   await importOffline();
   assert.deepEqual(localArchiveStatus(state()), { kind: 'pending' }, 'tampoco para Ana hasta que suba');
+  // Sin marca de copia (alguien la editó) sigue sin subir.
+  const { copies } = state().localImport;
+  store.setState((s) => ({ localImport: { ...s.localImport, copies: {} } }));
+  assert.deepEqual(localArchiveStatus(state()), { kind: 'pending' });
+  store.setState((s) => ({ localImport: { ...s.localImport, copies } }));
   await switchTo('u-lector');
   assert.deepEqual(localArchiveStatus(state()), { kind: 'pending', account: 'Ana' });
   await switchTo('u-beto');
@@ -115,6 +121,12 @@ try {
   assert.deepEqual([Object.keys(state().clientChanges), Object.keys(state().quotationChanges), Object.keys(state().folderChanges), state().localImport.copies], [[], [], [], {}]);
   assert.deepEqual([app.data.rows.projects.size, app.data.rows.quotations.size, app.data.rows.clients.size], [2, 1, 1]);
   cleanRun();
+  // Ajustes lo dice con esas palabras, nunca «ya en Electsun» por adelantado.
+  assert.deepEqual([
+    localArchiveText({ kind: 'there' }, true), localArchiveText({ kind: 'offer' }, true), localArchiveText({ kind: 'pending' }, true),
+    localArchiveText({ kind: 'pending', account: 'Ana' }, true), localArchiveText({ kind: 'unverified' }, true),
+  ], ['ya en Electsun', '', 'pendiente de subir', 'pendiente de subir con la cuenta de Ana', 'falta verificar tu cuenta con Electsun']);
+  assert.match(localArchiveText({ kind: 'offer' }, false), /solo lectura/);
   // Lo que Ana sí subió y alguien borró después no se ofrece a Beto.
   app.data.purge('projects', 'b-2');
   await switchTo('u-beto');

@@ -62,8 +62,10 @@ export function localArchiveStatus(state: SimulationStore): LocalArchiveStatus {
   const scope = importTarget(state);
   if (!local || !scope) return { kind: 'unverified' };
   const archived = [...(local.projects ?? []).filter((project) => !project.isDeleted), ...(local.quotations ?? []), ...(local.clients ?? [])].map((item) => item.id);
-  const unsent = new Set([...state.projects.filter((project) => project.syncStatus !== 'synced').map((project) => project.id), ...Object.keys(state.quotationChanges), ...Object.keys(state.clientChanges)]);
-  if (archived.some((id) => unsent.has(id) && state.localImport.copies[id])) return { kind: 'pending' };
+  // Nunca subido (`baseVersion` 0): un cambio pendiente sobre algo que Electsun ya tiene no cuenta.
+  const unsent = new Set(state.projects.filter((project) => project.syncStatus !== 'synced' && !project.baseVersion).map((project) => project.id));
+  for (const changes of [state.quotationChanges, state.clientChanges]) for (const [id, change] of Object.entries(changes)) if (!change.baseVersion) unsent.add(id);
+  if (archived.some((id) => unsent.has(id))) return { kind: 'pending' };
   const there = new Set([...state.projects, ...state.quotations, ...state.clients].map((item) => item.id));
   const parked = parkedCopies(state, scope);
   const waiting = archived.find((id) => parked.has(id) && !there.has(id));

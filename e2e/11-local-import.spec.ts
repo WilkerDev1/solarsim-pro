@@ -22,7 +22,7 @@ async function seedLocalWork(page: Page, theme: 'light' | 'dark', count = 12) {
   const { organizationId: _o, syncServerUrl: _s, version: _v, baseVersion: _b, folderId: _f, ...project } = base;
   const projects = Array.from({ length: count }, (_, i) => ({ ...project, id: `local-${i}`, syncStatus: 'local_only', companyProfileId: 'comp-default', client: { ...project.client, name: `Villa Local ${i + 1}` }, customization: { ...project.customization, attachedPdfs: [] } }));
   const at = '2026-11-01T12:00:00.000Z';
-  const clients = ['Villa Local 1', 'Villa Local 2'].map((name, i) => ({ id: `cliente-local-${i}`, kind: 'person', name, taxId: '', phone: '', email: '', address: '', province: '', notes: '', createdAt: at }));
+  const clients = ['Villa Local 1', 'Villa Local 2'].map((name, i) => ({ id: `cliente-local-${i}`, kind: 'persona', name, taxId: '', phone: '', email: '', address: '', province: '', notes: '', createdAt: at }));
   await page.addInitScript(([key, local]) => {
     const data = JSON.parse(window.localStorage.getItem(key) ?? '{"state":{},"version":0}');
     if (data.state.projects?.length || data.state.syncSettings?.currentUser || window.sessionStorage.getItem('e2e-local')) return;
@@ -36,15 +36,18 @@ async function enter(page: Page, account: SyntheticAccount) {
   await login(page, account);
   await waitForSplash(page);
 }
-async function openBackupSettings(page: Page, account: SyntheticAccount = ACCOUNTS.EDITOR) {
+async function openSettings(page: Page, account: SyntheticAccount, section: 'cuenta' | 'respaldo') {
   if (await isMobileShell(page)) {
     await page.getByRole('button', { name: 'Abrir menú de navegación' }).click();
     await page.getByRole('dialog', { name: 'Navegación' }).getByRole('button', { name: new RegExp(account.name) }).click();
-    await page.locator('[data-settings-shell="mobile"]').locator('button[data-section="respaldo"]').click();
+    await page.locator('[data-settings-shell="mobile"]').locator(`button[data-section="${section}"]`).click();
   } else {
     await page.getByTitle('Cuenta de organización conectada').click();
-    await page.getByRole('button', { name: /Respaldo/ }).first().click();
+    if (section === 'respaldo') await page.getByRole('button', { name: /Respaldo/ }).first().click();
   }
+}
+async function openBackupSettings(page: Page, account: SyntheticAccount = ACCOUNTS.EDITOR) {
+  await openSettings(page, account, 'respaldo');
   await row(page).scrollIntoViewIfNeeded();
   await expect(row(page)).toBeVisible();
 }
@@ -121,3 +124,41 @@ test('una cuenta de solo lectura recibe la explicación y no importa', async ({ 
   await expect(row(page).getByRole('button', { name: /Importar/ })).toHaveCount(0);
   expect(pushed(backend)).toEqual([]);
 });
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`lo importado sin subir lo dice Ajustes, y otra cuenta puede importarlo (${theme})`, async ({ page }, testInfo) => {
+    const suffix = `${isMobileProject(testInfo) ? 'movil-390' : 'pc-1440'}-${theme === 'dark' ? 'oscuro' : 'claro'}.png`;
+    const backend = await installMockBackend(page);
+    backend.pushDown = true;
+    await seedLocalWork(page, theme, 3);
+    await enter(page, ACCOUNTS.EDITOR);
+    await dialog(page).getByRole('button', { name: 'Importar 3 propuestas' }).click();
+    await dialog(page).getByRole('button', { name: 'Listo' }).click();
+    await openBackupSettings(page);
+    await expect(row(page)).toContainText('3 propuestas · pendiente de subir');
+    await expect(row(page)).not.toContainText('ya en Electsun');
+    await expect(row(page).getByRole('button', { name: /Importar/ })).toHaveCount(0);
+    await shot(page, `importar-pendiente-${suffix}`);
+
+    // La editora sale sin poder subirlas; nadie más las ve hasta que alguien las importe.
+    await page.reload();
+    await waitForSplash(page);
+    await openSettings(page, ACCOUNTS.EDITOR, 'cuenta');
+    await page.locator('#sec-cuenta').getByRole('button', { name: 'Cerrar Sesión' }).click();
+    await page.getByTestId('sign-out-dialog').getByRole('button', { name: /^Salir y conservarlo/ }).click();
+    await login(page, ACCOUNTS.ADMIN);
+    await waitForSplash(page);
+    await expect(dialog(page)).toHaveCount(0);
+    await openBackupSettings(page, ACCOUNTS.ADMIN);
+    await expect(row(page)).toContainText(`3 propuestas · pendiente de subir con la cuenta de ${ACCOUNTS.EDITOR.name}`);
+    await expectNoHorizontalOverflow(page);
+    await shot(page, `importar-pendiente-otra-cuenta-${suffix}`);
+    expect(pushed(backend)).toEqual([]);
+
+    backend.pushDown = false;
+    await row(page).getByRole('button', { name: 'Importar 3 propuestas' }).click();
+    await expect.poll(() => pushed(backend).length).toBe(3);
+    await expect(row(page)).toContainText('3 propuestas · ya en Electsun');
+    expectSyntheticNetworkOnly(backend);
+  });
+}
