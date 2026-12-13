@@ -106,13 +106,27 @@ async function run() {
   const retired = await createAccount(ctx(), { ...values, email: 'retirada@example.invalid' });
   assert.ok(retired.status === 'error' && retired.field === 'email' && /traslade a Electsun/.test(retired.message));
 
-  // La respuesta se pierde pero la cuenta existe: se dice y se enseña en la lista, sin crear otra.
+  // La respuesta se pierde y hay una cuenta con ese correo: puede ser la recién creada o una que ya estaba. Se enseña cuál es y
+  // se pide comprobarla, sin afirmar que esta operación la creó.
   intercept = (path, method) => (path === '/api/users' && method === 'POST' ? 'drop' : null);
   const lost = await createAccount(ctx(), { ...values, email: 'perdida@example.invalid' });
-  assert.ok(lost.status === 'error' && /se creó/.test(lost.message) && /Restablecer contraseña/.test(lost.message) && lost.accounts?.some((a) => a.email === 'perdida@example.invalid') && lost.applied);
+  assert.ok(lost.status === 'error' && lost.accounts?.some((a) => a.email === 'perdida@example.invalid'));
+  assert.match(lost.message, /^No se pudo confirmar si la cuenta se creó\./);
+  assert.ok(lost.message.includes('Carolina Ventura · perdida@example.invalid · Editor · Pendiente de primer acceso'), lost.message);
+  // Otra persona con el correo de una cuenta pendiente: la API respondió 409 y esa respuesta se perdió. No se creó nada.
+  const total = team.accounts.size;
+  const impostor = await createAccount(ctx(), { ...values, name: 'OTRA PERSONA', role: 'ADMIN', email: 'carolina@example.invalid' });
+  assert.equal(team.accounts.size, total);
+  assert.ok(impostor.status === 'error' && !('applied' in impostor), 'que la cuenta exista no confirma esta operación');
+  assert.ok(!/se creó, pero/.test(impostor.message) && !impostor.message.includes('OTRA PERSONA'), impostor.message);
+  assert.ok(impostor.message.includes('Carolina Ventura · carolina@example.invalid · Editor · Pendiente de primer acceso'), impostor.message);
+  assert.ok(impostor.message.indexOf('Comprueba') < impostor.message.indexOf('«Restablecer contraseña»'), 'primero se comprueba quién es');
+  // Una cuenta que ya funciona nunca recibe la sugerencia de restablecerla.
+  const working = await createAccount(ctx(), { ...values, name: 'OTRA PERSONA', email: 'luis@example.invalid' });
+  assert.ok(working.status === 'error' && working.message.includes('Luis Ángel Batista · luis@example.invalid · Editor · Activa') && !/Restablecer/.test(working.message), JSON.stringify(working));
   intercept = () => 'offline';
   const offline = await createAccount(ctx(), { ...values, email: 'otra@example.invalid' });
-  assert.ok(offline.status === 'error' && /^No hay conexión con el servidor/.test(offline.message) && !offline.applied);
+  assert.ok(offline.status === 'error' && /^No hay conexión con el servidor/.test(offline.message));
   intercept = () => Response.json({ error: 'Demasiadas solicitudes.' }, { status: 429 });
   const limited = await createAccount(ctx(), { ...values, email: 'otra@example.invalid' });
   assert.ok(limited.status === 'error' && limited.message === 'Demasiadas solicitudes.');
@@ -134,7 +148,15 @@ async function run() {
   assert.ok(conflictReset.status === 'conflict' && conflictReset.account.version === stale.version + 1 && team.issued.length === issued, 'con otra versión no se genera nada');
   intercept = (path) => (path.endsWith('/reset-password') ? 'drop' : null);
   const lostReset = await resetAccountPassword(ctx(), account('u-luis'));
-  assert.ok(lostReset.status === 'error' && lostReset.applied && /no llegó/.test(lostReset.message));
+  assert.ok(lostReset.status === 'error' && /^No se pudo confirmar si la contraseña de Luis Ángel Batista se restableció\./.test(lostReset.message), 'se dice la duda');
+  // La cuenta ya tenía una temporal y otra edición sube su versión: aquí no se restableció nada.
+  const pendingReset = account('u-luis');
+  const passwordBefore = team.accounts.get('u-luis')!.password;
+  team.touch('u-luis', { jobTitle: 'Supervisor' });
+  const unclear = await resetAccountPassword(ctx(), pendingReset);
+  assert.equal(team.accounts.get('u-luis')!.password, passwordBefore);
+  assert.ok(unclear.status === 'error' && !('applied' in unclear) && /^No se pudo confirmar/.test(unclear.message), JSON.stringify(unclear));
+  assert.ok(unclear.message.includes('Luis Ángel Batista · luis@example.invalid · Editor · Restablecimiento pendiente'), unclear.message);
   intercept = null;
 
   // ── 6. Rol, suspender, reactivar y quitar acceso ─────────────────────────────────────────────────────────────────────
@@ -245,6 +267,21 @@ async function run() {
   const expired = await updateAccount(ctx(), account('u-luis'), { role: 'LECTOR' });
   assert.ok(expired.status === 'error' && expired.message === restrictionText('reauth_required', 'cambiar las cuentas').message && expired.session);
   assert.equal(account('u-luis').role, 'EDITOR');
+
+  // ── 11. Perder el rol: el 403 se distingue para volver a comprobar los permisos, también al releer la lista ──────────────
+  signIn('u-rafael');
+  team.touch('u-rafael', { role: 'LECTOR' });
+  for (const denied of [
+    await updateAccount(ctx(), account('u-luis'), { isActive: false }), await removeAccess(ctx(), account('u-luis')),
+    await resetAccountPassword(ctx(), account('u-luis')), await createAccount(ctx(), { ...values, email: 'nueva@example.invalid' }),
+  ]) assert.ok(denied.status === 'error' && denied.forbidden, JSON.stringify(denied));
+  intercept = (_, method) => (method === 'PATCH' ? 'offline' : null);
+  const reread = await updateAccount(ctx(), account('u-luis'), { isActive: false });
+  assert.ok(reread.status === 'error' && reread.forbidden, 'la relectura de la lista también lo dice');
+  intercept = () => 'offline';
+  const cut = await updateAccount(ctx(), account('u-luis'), { isActive: false });
+  assert.ok(cut.status === 'error' && !cut.forbidden);
+  intercept = null;
   console.log('testTeamAccounts: OK');
 }
 run().catch((error) => { console.error(error); process.exit(1); });

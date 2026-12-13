@@ -2,7 +2,7 @@
  * «Cuentas del equipo» (ADMIN) y «Mi cuenta» (los demás) en Chromium real, en 1440 y 390 px, contra el gestor de cuentas
  * sintético con el contrato de `shared/accounts.ts`: contraseña temporal una sola vez, CAS, estados y solo lectura.
  */
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import type { SeedAccount } from '../src/tests/support/syntheticTeamServer';
 import { ACCOUNTS } from './helpers/fixtures';
 import { installMockBackend, type MockBackend } from './helpers/mockBackend';
@@ -40,6 +40,16 @@ const tag = (mobile: boolean) => (mobile ? '390' : '1440');
 async function action(page: Page, name: string, item: RegExp): Promise<void> {
   await row(page, name).getByRole('button', { name: `Acciones para ${name}` }).click();
   await page.getByRole('menuitem', { name: item }).click();
+}
+/** «Listo» sin haber copiado la contraseña temporal pregunta, como × y Escape. */
+async function doneWithoutCopying(page: Page, shown: Locator): Promise<void> {
+  await shown.getByRole('button', { name: 'Listo' }).click();
+  const question = confirm(page, 'Cerrar sin copiar');
+  await question.getByRole('button', { name: 'Cancelar' }).click();
+  await expect(shown).toBeVisible();
+  await shown.getByRole('button', { name: 'Listo' }).click();
+  await question.getByRole('button', { name: 'Cerrar' }).click();
+  await expect(shown).toHaveCount(0);
 }
 /** La contraseña temporal no queda en el almacenamiento del navegador ni en la página. */
 async function expectNotKept(page: Page, secret: string): Promise<void> {
@@ -187,7 +197,7 @@ test('restablecer, suspender, reactivar, quitar acceso y cambiar el rol', async 
   const unload = page.waitForEvent('dialog');
   await page.evaluate(() => { setTimeout(() => window.location.reload(), 0); });
   await (await unload).dismiss();
-  await temporary.getByRole('button', { name: 'Listo' }).click();
+  await doneWithoutCopying(page, temporary);
   await expect(row(page, LUIS)).toContainText('Restablecimiento pendiente');
   await expect(row(page, LUIS).getByRole('button', { name: /^Acciones/ })).toBeFocused();
 
@@ -401,7 +411,7 @@ for (const theme of ['light', 'dark'] as const) {
     const temporary = await shown.getByRole('textbox', { name: 'Contraseña temporal' }).inputValue();
     expect(temporary).toBe(backend.team.issued[0]);
     await shot(page, `contrasena-restablecida-${tagged}.png`);
-    await shown.getByRole('button', { name: 'Listo' }).click();
+    await doneWithoutCopying(page, shown);
     await expect(row(page, LUIS)).toContainText('Restablecimiento pendiente');
     await expectNotKept(page, temporary);
     await page.getByRole('button', { name: 'Cerrar sesión' }).click();
@@ -447,7 +457,7 @@ test('una lista que salió antes de crear una cuenta no la oculta', async ({ pag
   await form.getByRole('textbox', { name: 'Nombre' }).fill('María Polanco');
   await form.getByRole('textbox', { name: 'Correo' }).fill(mail('maria.polanco'));
   await form.getByRole('button', { name: 'Crear cuenta' }).click();
-  await dialog(page, 'Cuenta creada').getByRole('button', { name: 'Listo' }).click();
+  await doneWithoutCopying(page, dialog(page, 'Cuenta creada'));
   await expect(row(page, 'María Polanco')).toBeVisible();
   const stale = page.waitForResponse((response) => response.url().endsWith('/api/users') && response.request().method() === 'GET');
   list.release();
@@ -477,7 +487,7 @@ test('salir mientras se crea una cuenta espera su contraseña temporal', async (
   await expect(question).toBeVisible();
   await question.getByRole('button', { name: 'Cancelar' }).click();
   await expect(dialog(page, 'Cuenta creada').getByRole('textbox', { name: 'Contraseña temporal' })).toHaveValue(backend.team.issued[0]);
-  await dialog(page, 'Cuenta creada').getByRole('button', { name: 'Listo' }).click();
+  await doneWithoutCopying(page, dialog(page, 'Cuenta creada'));
   await expect(row(page, 'María Polanco')).toBeVisible();
 });
 
@@ -506,4 +516,127 @@ test('salir con un cambio en marcha: si se aplica, sale; si falla, pregunta', as
   await expect(confirm(page, 'El cambio no se completó')).toContainText(`Otra persona cambió la cuenta de ${LUIS}`);
   await confirm(page, 'El cambio no se completó').getByRole('button', { name: 'Cancelar' }).click();
   await expect(page.getByRole('heading', { name: 'Cuentas del equipo', level: 1 })).toBeVisible();
+});
+
+test('con un restablecimiento en marcha no se abre otro formulario y su contraseña llega', async ({ page }) => {
+  const backend = await openAccounts(page);
+  const reset = hold(backend, 'POST', /\/reset-password$/);
+  await action(page, LUIS, /Restablecer contraseña/);
+  await confirm(page, 'Restablecer contraseña').getByRole('button', { name: 'Restablecer contraseña' }).click();
+  await reset.waiting;
+  for (const name of ['Crear cuenta', 'Editar datos', 'Cambiar contraseña', `Acciones para ${LUIS}`, 'Acciones para Yokasta Méndez Peralta']) {
+    await expect(page.getByRole('button', { name }), name).toBeDisabled();
+    await page.getByRole('button', { name }).evaluate((element) => (element as HTMLElement).click());
+  }
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByRole('menu')).toHaveCount(0);
+  reset.release();
+  await expect(dialog(page, 'Contraseña restablecida').getByRole('textbox', { name: 'Contraseña temporal' })).toHaveValue(backend.team.issued[0]);
+  await doneWithoutCopying(page, dialog(page, 'Contraseña restablecida'));
+  await expect(row(page, LUIS).getByRole('button', { name: /^Acciones/ })).toBeFocused();
+  for (const name of ['Crear cuenta', 'Editar datos', 'Cambiar contraseña']) await expect(page.getByRole('button', { name }), name).toBeEnabled();
+});
+
+test('respuesta perdida: se enseña la cuenta encontrada sin afirmar que se creó', async ({ page }, testInfo) => {
+  const backend = await openAccounts(page);
+  // La API rechazó el correo (409) y esa respuesta no llegó: no se creó nada.
+  await page.route('**/api/users', (route) => (route.request().method() === 'POST' ? route.abort('failed') : route.fallback()));
+  await page.getByRole('button', { name: 'Crear cuenta' }).click();
+  const form = dialog(page, 'Crear cuenta');
+  await form.getByRole('textbox', { name: 'Nombre' }).fill('Otra Persona');
+  await form.getByRole('textbox', { name: 'Correo' }).fill(ACCOUNTS.LECTOR.email);
+  await form.getByRole('button', { name: 'Crear cuenta' }).click();
+  await expect(form.getByRole('alert')).toContainText('No se pudo confirmar si la cuenta se creó.');
+  await expect(form.getByRole('alert')).toContainText(`Carolina Ventura Rosario · ${ACCOUNTS.LECTOR.email} · Editor · Pendiente de primer acceso`);
+  await expect(page.getByText(/se creó, pero/)).toHaveCount(0);
+  await expect(form.getByRole('textbox', { name: 'Nombre' }), 'lo escrito se conserva').toHaveValue('Otra Persona');
+  await shot(page, `crear-cuenta-sin-confirmar-${tag(isMobileProject(testInfo))}.png`);
+  expect(backend.team.accounts.size).toBe(TEAM.length);
+});
+
+/** Otro ADMIN cambia el rol del usuario abierto. */
+const demote = (backend: MockBackend) => backend.team.touch(ACCOUNTS.ADMIN.id, { role: 'LECTOR' });
+async function expectOnlyMine(page: Page): Promise<void> {
+  await expect(page.getByRole('heading', { name: 'Mi cuenta', level: 1 })).toBeVisible();
+  await expect(page.getByText('Un administrador cambió tu rol: ahora eres Lector.')).toBeVisible();
+  await expect(page.getByRole('button', { name: /Crear cuenta|^Acciones/ })).toHaveCount(0);
+  await expect(page.getByText(LUIS)).toHaveCount(0);
+  await expect(page.getByRole('menu')).toHaveCount(0);
+}
+
+test('al perder el rol, el primer 403 retira la gestión del equipo', async ({ page }, testInfo) => {
+  const backend = await openAccounts(page);
+  demote(backend);
+  await action(page, LUIS, /Suspender/);
+  await confirm(page, 'Suspender cuenta').getByRole('button', { name: 'Suspender' }).click();
+  await expectOnlyMine(page);
+  await expectNoHorizontalOverflow(page);
+  expect(backend.team.accounts.get(ACCOUNTS.EDITOR.id)?.isActive).toBe(true);
+  await shot(page, `cuentas-rol-perdido-${tag(isMobileProject(testInfo))}.png`);
+});
+
+test('al perder el rol con un formulario abierto, se retira y se dice', async ({ page }) => {
+  const backend = await openAccounts(page);
+  await page.getByRole('button', { name: 'Crear cuenta' }).click();
+  const form = dialog(page, 'Crear cuenta');
+  await form.getByRole('textbox', { name: 'Nombre' }).fill('María Polanco');
+  await form.getByRole('textbox', { name: 'Correo' }).fill(mail('maria.polanco'));
+  demote(backend);
+  await form.getByRole('button', { name: 'Crear cuenta' }).click();
+  await expect(form).toHaveCount(0);
+  await expectOnlyMine(page);
+  expect(backend.team.accounts.size).toBe(TEAM.length);
+});
+
+test('al perder el rol, la pregunta abierta sobre otra cuenta se retira sin aplicarse', async ({ page, context }) => {
+  const backend = await openAccounts(page);
+  await action(page, LUIS, /Suspender/);
+  await expect(confirm(page, 'Suspender cuenta')).toBeVisible();
+  demote(backend);
+  await context.setOffline(true);
+  await expect(page.getByText('Sin conexión', { exact: true }).first()).toBeVisible();
+  await context.setOffline(false);
+  await expectOnlyMine(page);
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+  expect(backend.team.accounts.get(ACCOUNTS.EDITOR.id)?.isActive).toBe(true);
+});
+
+test('al perder el rol, una contraseña temporal a la vista sigue hasta cerrarla', async ({ page, context }) => {
+  const backend = await openAccounts(page);
+  await action(page, LUIS, /Restablecer contraseña/);
+  await confirm(page, 'Restablecer contraseña').getByRole('button', { name: 'Restablecer contraseña' }).click();
+  const shown = dialog(page, 'Contraseña restablecida');
+  await expect(shown).toBeVisible();
+  demote(backend);
+  // Al volver la conexión la lista se vuelve a pedir: 403.
+  await context.setOffline(true);
+  await expect(page.getByText('Sin conexión', { exact: true }).first()).toBeVisible();
+  await context.setOffline(false);
+  await expect(page.locator('h1', { hasText: 'Mi cuenta' })).toBeVisible();
+  await expect(shown.getByRole('textbox', { name: 'Contraseña temporal' })).toHaveValue(backend.team.issued[0]);
+  await doneWithoutCopying(page, shown);
+  await expectOnlyMine(page);
+});
+
+test('un 403 sin poder comprobar los permisos bloquea la gestión hasta resolverlos', async ({ page }, testInfo) => {
+  const backend = await openAccounts(page);
+  demote(backend);
+  await page.route('**/api/auth/me', (route) => route.abort('failed'));
+  await action(page, LUIS, /Suspender/);
+  await confirm(page, 'Suspender cuenta').getByRole('button', { name: 'Suspender' }).click();
+  await expect(page.getByText('No se pudieron comprobar tus permisos')).toBeVisible();
+  for (const name of ['Crear cuenta', `Acciones para ${LUIS}`]) await expect(page.getByRole('button', { name })).toBeDisabled();
+  await shot(page, `cuentas-permisos-sin-comprobar-${tag(isMobileProject(testInfo))}.png`);
+  await page.unroute('**/api/auth/me');
+  await page.getByRole('button', { name: 'Reintentar' }).click();
+  await expectOnlyMine(page);
+});
+
+test('el foco pasa al resultado aunque el fotograma se adelante al repintado', async ({ page }) => {
+  await openAccounts(page);
+  // Un fotograma que cae antes de que React retire la fila: la carrera que fallaba de vez en cuando.
+  await page.evaluate(() => { window.requestAnimationFrame = (callback) => { queueMicrotask(() => callback(performance.now())); return 0; }; });
+  await page.getByRole('combobox', { name: 'Filtrar por estado' }).selectOption('suspended');
+  await action(page, 'Junior Castillo Reyes', /Reactivar/);
+  await expect(page.getByText('La cuenta de Junior Castillo Reyes está activa de nuevo.')).toBeFocused();
 });

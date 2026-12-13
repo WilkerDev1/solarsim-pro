@@ -7,7 +7,7 @@ import {
   ACCOUNT_FIELD_LABELS, ROLE_DESCRIPTIONS, accountDraft, draftChanges, passwordProblem, rebaseDraft, validateAccountDraft,
   type AccountDraft, type AccountField as Field, type PasswordField, type PasswordForm,
 } from '../../../features/accounts/teamAccounts';
-import type { TrackWork } from '../../../features/accounts/useWorkGuard';
+import type { TrackWork, Work } from '../../../features/accounts/useWorkGuard';
 import { roleLabel } from '../accountLabels';
 import { AccountDialog, AccountField, focusField } from './AccountDialog';
 
@@ -18,26 +18,35 @@ export interface FormDialogProps {
   onDirty: (dirty: boolean) => void;
   /** Envía: mientras dura no se cierra ni se sale sin su resultado. */
   track: TrackWork;
-  /** Motivo por el que ahora no se puede enviar (sin conexión, sesión expirada); lo escrito se conserva. */
+  /** Motivo por el que ahora no se puede enviar (sin conexión, sesión expirada, permisos por comprobar); lo escrito se conserva. */
   blocked: string | null;
+  /** Repite la comprobación de la que depende `blocked`. */
+  onRetry?: () => void;
 }
 const INPUTS: Record<Field, { type: string; autoComplete: string }> = {
   name: { type: 'text', autoComplete: 'off' }, email: { type: 'email', autoComplete: 'off' }, phone: { type: 'tel', autoComplete: 'off' }, jobTitle: { type: 'text', autoComplete: 'off' },
 };
 
-function useForm({ dirty, onDirty }: { dirty: boolean; onDirty: (dirty: boolean) => void }) {
+function useForm({ dirty, onDirty, track }: { dirty: boolean; onDirty: (dirty: boolean) => void; track: TrackWork }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   useEffect(() => { onDirty(dirty || busy); }, [dirty, busy]);
   useEffect(() => () => onDirty(false), []);
-  return { busy, setBusy, error, setError, mounted };
+  /** Envía y deja el formulario ocupado hasta su resultado. Con otro envío en marcha no sale nada. */
+  const send = async (work: Work) => {
+    setBusy(true);
+    if (await track(work) || !mounted.current) return;
+    setBusy(false);
+    setError('Hay otro cambio en marcha. Espera a que termine y vuelve a intentarlo.');
+  };
+  return { busy, setBusy, error, setError, mounted, send };
 }
-const FormNote = ({ error, blocked }: { error: string; blocked: string | null }) => (
+const FormNote = ({ error, blocked, onRetry }: { error: string; blocked: string | null; onRetry?: () => void }) => (
   <>
     {error && <p className="cb-message cb-message-error" role="alert">{error}</p>}
-    {blocked && <p className="cb-message" role="status">{blocked}</p>}
+    {blocked && <p className="cb-message" role="status">{blocked}{onRetry && <> <button type="button" className="cb-link" onClick={onRetry}>Reintentar</button></>}</p>}
   </>
 );
 const Footer = ({ onClose, busy, disabled, label, busyLabel }: { onClose: () => void; busy: boolean; disabled: boolean; label: string; busyLabel: string }) => (
@@ -53,11 +62,11 @@ const EMPTY: AccountDraft = { name: '', email: '', phone: '', jobTitle: '' };
 const NEW_ROLE: AccountRole = 'EDITOR';
 
 /** Crear cuenta: la API genera la contraseña temporal, que se enseña a continuación. */
-export function CreateAccountDialog({ onResult, ...props }: FormDialogProps & { onResult: (outcome: Extract<TemporaryOutcome, { status: 'temporary' }> | OperationError) => void }) {
+export function CreateAccountDialog({ onResult, onError, ...props }: FormDialogProps & { onResult: (outcome: Extract<TemporaryOutcome, { status: 'temporary' }>) => void; onError: (error: OperationError) => void }) {
   const [draft, setDraft] = useState(EMPTY);
   const [role, setRole] = useState<AccountRole>(NEW_ROLE);
   const [errors, setErrors] = useState<Partial<Record<Field, string>>>({});
-  const form = useForm({ dirty: Object.values(draft).some((value) => !!value.trim()) || role !== NEW_ROLE, onDirty: props.onDirty });
+  const form = useForm({ dirty: Object.values(draft).some((value) => !!value.trim()) || role !== NEW_ROLE, onDirty: props.onDirty, track: props.track });
   const fail = (found: Partial<Record<Field, string>>) => { setErrors(found); const first = (['name', 'email', 'jobTitle', 'phone'] as const).find((field) => found[field]); if (first) focusField(`ac-new-${first}`); };
   const submit = async () => {
     const context = accountContext();
@@ -66,16 +75,15 @@ export function CreateAccountDialog({ onResult, ...props }: FormDialogProps & { 
     form.setError('');
     fail(found);
     if (Object.keys(found).length) return;
-    form.setBusy(true);
-    await props.track(async () => {
+    await form.send(async () => {
       const outcome = await createAccount(context, { ...draft, role });
       if (!form.mounted.current || outcome.status === 'conflict') return null;
       form.setBusy(false);
-      const failure = outcome.status === 'error' ? outcome.message : null;
-      if (outcome.status === 'temporary' || outcome.applied) onResult(outcome);
-      else if (outcome.field) fail({ [outcome.field]: outcome.message });
+      if (outcome.status === 'temporary') { onResult(outcome); return null; }
+      onError(outcome);
+      if (outcome.field) fail({ [outcome.field]: outcome.message });
       else form.setError(outcome.message);
-      return failure;
+      return outcome.message;
     });
   };
   const input = (field: Field, optional = false) => (
@@ -94,7 +102,7 @@ export function CreateAccountDialog({ onResult, ...props }: FormDialogProps & { 
       </AccountField>
       <div className="ac-pair">{input('jobTitle', true)}{input('phone', true)}</div>
       <p className="cb-message">Al crearla verás una contraseña temporal para entregársela.</p>
-      <FormNote error={form.error} blocked={props.blocked} />
+      <FormNote error={form.error} blocked={props.blocked} onRetry={props.onRetry} />
     </AccountDialog>
   );
 }
@@ -109,7 +117,7 @@ export function EditAccountDialog<T extends TeamAccount | AccountProfile>({ acco
   const [errors, setErrors] = useState<Partial<Record<Field, string>>>({});
   const changes = draftChanges(base, draft);
   const dirty = Object.keys(changes).length > 0;
-  const form = useForm({ dirty, onDirty: props.onDirty });
+  const form = useForm({ dirty, onDirty: props.onDirty, track: props.track });
   const fields: Field[] = own ? ['jobTitle', 'phone'] : ['name', 'email', 'jobTitle', 'phone'];
   const fail = (found: Partial<Record<Field, string>>) => { setErrors(found); const first = fields.find((field) => found[field]); if (first) focusField(`ac-edit-${first}`); };
   const submit = async () => {
@@ -122,8 +130,7 @@ export function EditAccountDialog<T extends TeamAccount | AccountProfile>({ acco
     form.setError('');
     fail(found);
     if (Object.keys(found).length) return;
-    form.setBusy(true);
-    await props.track(async () => {
+    await form.send(async () => {
       const outcome = own ? await updateOwnProfile(context, base as AccountProfile, changes) : await updateAccount(context, base as TeamAccount, changes);
       if (!form.mounted.current) return null;
       form.setBusy(false);
@@ -136,7 +143,7 @@ export function EditAccountDialog<T extends TeamAccount | AccountProfile>({ acco
         form.setError(message);
         return message;
       }
-      if (outcome.accounts) onError(outcome);
+      onError(outcome);
       if (outcome.field) fail({ [outcome.field]: outcome.message });
       else form.setError(outcome.message);
       return outcome.message;
@@ -154,7 +161,7 @@ export function EditAccountDialog<T extends TeamAccount | AccountProfile>({ acco
       footer={<Footer onClose={props.onClose} busy={form.busy} disabled={!!props.blocked || !dirty} label="Guardar" busyLabel="Guardando…" />}>
       {!own && <>{input('name')}{input('email')}</>}
       <div className="ac-pair">{input('jobTitle')}{input('phone')}</div>
-      <FormNote error={form.error} blocked={props.blocked} />
+      <FormNote error={form.error} blocked={props.blocked} onRetry={props.onRetry} />
     </AccountDialog>
   );
 }
@@ -164,20 +171,19 @@ export function ChangeRoleDialog({ account, onSaved, onUpdated, onError, ...prop
 }) {
   const [base, setBase] = useState(account);
   const [role, setRole] = useState(account.role);
-  const form = useForm({ dirty: role !== base.role, onDirty: props.onDirty });
+  const form = useForm({ dirty: role !== base.role, onDirty: props.onDirty, track: props.track });
   const submit = async () => {
     const context = accountContext();
     if (form.busy || props.blocked || !context || role === base.role) return;
     form.setError('');
-    form.setBusy(true);
-    await props.track(async () => {
+    await form.send(async () => {
       const outcome = await updateAccount(context, base, { role });
       if (!form.mounted.current) return null;
       form.setBusy(false);
       if (outcome.status === 'done') { onSaved(outcome.account); return null; }
       const message = outcome.status === 'conflict' ? `Otra persona cambió esta cuenta: ahora es ${roleLabel(outcome.account.role)}. Revisa el rol y vuelve a guardar.` : outcome.message;
       if (outcome.status === 'conflict') { setBase(outcome.account); onUpdated(outcome.account); }
-      else if (outcome.accounts) onError(outcome);
+      else onError(outcome);
       form.setError(message);
       return message;
     });
@@ -194,7 +200,7 @@ export function ChangeRoleDialog({ account, onSaved, onUpdated, onError, ...prop
           </label>
         ))}
       </fieldset>
-      <FormNote error={form.error} blocked={props.blocked} />
+      <FormNote error={form.error} blocked={props.blocked} onRetry={props.onRetry} />
     </AccountDialog>
   );
 }
@@ -205,7 +211,7 @@ export function ChangePasswordDialog({ email, onSaved, ...props }: FormDialogPro
   const [values, setValues] = useState<PasswordForm>({ current: '', next: '', repeat: '' });
   const [problem, setProblem] = useState<{ field: PasswordField; message: string } | null>(null);
   const [visible, setVisible] = useState(false);
-  const form = useForm({ dirty: Object.values(values).some(Boolean), onDirty: props.onDirty });
+  const form = useForm({ dirty: Object.values(values).some(Boolean), onDirty: props.onDirty, track: props.track });
   const fail = (found: { field: PasswordField; message: string }) => { setProblem(found); focusField(`ac-password-${found.field}`); };
   const submit = async () => {
     if (form.busy || props.blocked) return;
@@ -213,8 +219,7 @@ export function ChangePasswordDialog({ email, onSaved, ...props }: FormDialogPro
     setProblem(null);
     const found = passwordProblem(values);
     if (found) return fail(found);
-    form.setBusy(true);
-    await props.track(async () => {
+    await form.send(async () => {
       const outcome = await changeOwnPassword(values.current, values.next);
       if (!form.mounted.current) return null;
       form.setBusy(false);
@@ -237,7 +242,7 @@ export function ChangePasswordDialog({ email, onSaved, ...props }: FormDialogPro
       ))}
       <button type="button" className="cb-link ac-reveal" aria-pressed={visible} onClick={() => setVisible(!visible)}>{visible ? <EyeOff size={14} aria-hidden="true" /> : <Eye size={14} aria-hidden="true" />}{visible ? 'Ocultar contraseñas' : 'Mostrar contraseñas'}</button>
       <p className="cb-message">Se cerrará tu sesión en los demás equipos y los agentes de IA conectados con tu cuenta.</p>
-      <FormNote error={form.error} blocked={props.blocked} />
+      <FormNote error={form.error} blocked={props.blocked} onRetry={props.onRetry} />
     </AccountDialog>
   );
 }

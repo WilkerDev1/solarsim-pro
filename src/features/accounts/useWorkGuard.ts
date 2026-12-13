@@ -5,14 +5,15 @@ import type { RegisterLeaveGuard } from '../shell/viewLeaveGuard';
 type Question = Parameters<typeof confirmAction>[0];
 /** Envío a la API: termina cuando su resultado ya está en la página; devuelve el motivo si no se completó. */
 export type Work = () => Promise<string | null>;
-export type TrackWork = (work: Work) => Promise<void>;
+/** `false`: había otro envío en marcha y este no empezó. */
+export type TrackWork = (work: Work) => Promise<boolean>;
 
 /**
  * Guarda de salida de «Cuentas»: con un envío en marcha se espera su resultado, porque salir lo perdería (una contraseña
  * temporal se enseña una sola vez). Después se pregunta por lo que quede a la vista (`question`) o por el fallo; si todo
- * terminó bien, se sale sin preguntar.
+ * terminó bien, se sale sin preguntar. Los envíos van de uno en uno: el resultado de uno nunca sustituye al de otro.
  */
-export function useWorkGuard(registerLeaveGuard: RegisterLeaveGuard, question: Question | null): { working: boolean; track: TrackWork } {
+export function useWorkGuard(registerLeaveGuard: RegisterLeaveGuard, question: Question | null): { working: boolean; isBusy: () => boolean; track: TrackWork } {
   const current = useRef(question);
   current.current = question;
   const inFlight = useRef<Promise<string | null> | null>(null);
@@ -43,12 +44,16 @@ export function useWorkGuard(registerLeaveGuard: RegisterLeaveGuard, question: Q
   }, [guarded, registerLeaveGuard, leave]);
 
   const track = useCallback(async (work: Work) => {
+    if (inFlight.current) return false;
     const running = work().catch(() => 'No se pudo completar la operación.');
     inFlight.current = running;
     setWorking(true);
     await running;
-    if (inFlight.current === running) inFlight.current = null;
+    inFlight.current = null;
     if (mounted.current) setWorking(false);
+    return true;
   }, []);
-  return { working, track };
+  /** Al momento, sin esperar a que `working` se repinte. */
+  const isBusy = useCallback(() => !!inFlight.current, []);
+  return { working, isBusy, track };
 }

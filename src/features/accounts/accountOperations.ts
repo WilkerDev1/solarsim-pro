@@ -1,12 +1,14 @@
 /**
  * Operaciones del gestor de cuentas: traducen cada respuesta de la API a lo que la página tiene que enseñar. Si la
- * respuesta se pierde, se consulta la lista para saber si el cambio llegó a aplicarse, en vez de adivinarlo.
+ * respuesta se pierde, se consulta la lista. Que los datos pedidos estén guardados basta para un cambio; para una contraseña
+ * temporal no: que la cuenta exista o tenga una pendiente no dice quién la generó, así que se enseña y se pide comprobarla.
  */
 import { ACCOUNT_ERROR_CODES as CODES, type AccountProfile, type AccountRole, type TeamAccount } from '../../../shared/accounts';
 import { TeamAccountsService, type AccountChanges, type AccountFailure } from '../../services/teamAccountsService';
 import { useSimulationStore } from '../../store/useSimulationStore';
 import { restrictionText, sessionStatus } from '../session/cloudAccess';
-import type { AccountDraft, AccountField } from './teamAccounts';
+import { roleLabel } from '../../components/companies/accountLabels';
+import { accountStatusLabel, type AccountDraft, type AccountField } from './teamAccounts';
 
 export interface AccountContext { serverUrl: string; token: string }
 export interface OperationError {
@@ -16,8 +18,8 @@ export interface OperationError {
   field?: AccountField;
   /** Lista recién consultada, si hizo falta. */
   accounts?: TeamAccount[];
-  /** El cambio sí se aplicó, aunque su respuesta no llegó. */
-  applied?: boolean;
+  /** 403: la cuenta que actúa quizá ya no es ADMIN; hay que comprobar sus permisos antes de seguir. */
+  forbidden?: boolean;
   /** La sesión expiró: es una restricción con su propia salida, no un error de los datos. */
   session?: boolean;
 }
@@ -30,22 +32,22 @@ export function accountContext(): AccountContext | null {
 }
 
 const currentToken = (ctx: AccountContext) => accountContext()?.token ?? ctx.token;
-const reload = async (ctx: AccountContext): Promise<TeamAccount[] | undefined> => {
-  const list = await TeamAccountsService.list(ctx.serverUrl, currentToken(ctx));
-  return list.ok ? list.accounts : undefined;
-};
+const isForbidden = (failure: AccountFailure) => failure.status === 403 && failure.code !== CODES.passwordChangeRequired;
+/** La cuenta como está en el equipo, para que el administrador la reconozca. */
+const identityText = (account: TeamAccount) => `${account.name} · ${account.email} · ${roleLabel(account.role)} · ${accountStatusLabel(account.status)}`;
 
 /** Fallo → texto de la API (o el común de sesión expirada) y el campo que hay que corregir. */
 export function operationError(failure: AccountFailure, action = 'cambiar las cuentas'): OperationError {
   if (failure.status === 401 && sessionStatus(useSimulationStore.getState().syncSettings) !== 'active') return { status: 'error', message: restrictionText('reauth_required', action).message, session: true };
   const email = failure.code === CODES.emailTaken || failure.code === CODES.emailInRetiredOrganization;
-  return { status: 'error', message: failure.error, ...(failure.code ? { code: failure.code } : {}), ...(email ? { field: 'email' as const } : {}) };
+  return { status: 'error', message: failure.error, ...(failure.code ? { code: failure.code } : {}), ...(email ? { field: 'email' as const } : {}), ...(isForbidden(failure) ? { forbidden: true } : {}) };
 }
 async function settle(ctx: AccountContext, failure: AccountFailure): Promise<OperationError | { status: 'conflict'; account: TeamAccount }> {
   if (failure.code === CODES.versionConflict && failure.current) return { status: 'conflict', account: failure.current as TeamAccount };
   const error = operationError(failure);
-  const accounts = failure.unconfirmed || failure.status === 404 ? await reload(ctx) : undefined;
-  return accounts ? { ...error, accounts } : error;
+  if (!failure.unconfirmed && failure.status !== 404) return error;
+  const list = await TeamAccountsService.list(ctx.serverUrl, currentToken(ctx));
+  return list.ok ? { ...error, accounts: list.accounts } : isForbidden(list) ? { ...error, forbidden: true } : error;
 }
 
 export async function createAccount(ctx: AccountContext, values: AccountDraft & { role: AccountRole }): Promise<TemporaryOutcome> {
@@ -53,9 +55,14 @@ export async function createAccount(ctx: AccountContext, values: AccountDraft & 
   const result = await TeamAccountsService.create(ctx.serverUrl, ctx.token, { name: values.name.trim(), email, role: values.role, phone: values.phone.trim() || null, jobTitle: values.jobTitle.trim() || null });
   if (result.ok) return { status: 'temporary', account: result.account, temporaryPassword: result.temporaryPassword };
   const error = await settle(ctx, result);
-  // Sin respuesta, la API solo pudo crearla si ese correo está ahora en la lista: un correo ya usado sí responde (409).
-  if (error.status === 'error' && error.accounts?.some((account) => account.email === email && account.status === 'pending_first_access'))
-    return { ...error, applied: true, message: `La cuenta de ${values.name.trim()} se creó, pero su contraseña temporal no llegó. Usa «Restablecer contraseña» para obtener otra.` };
+  // Sin respuesta no se sabe si la API la creó o rechazó el correo (409) porque la cuenta ya estaba.
+  const found = error.status === 'error' && error.accounts?.find((account) => account.email === email);
+  if (error.status === 'error' && found)
+    return {
+      ...error,
+      message: `No se pudo confirmar si la cuenta se creó. Ese correo es ahora de: ${identityText(found)}. ${found.status === 'pending_first_access'
+        ? 'Comprueba que sea la que querías crear; si lo es y nadie tiene su contraseña temporal, usa «Restablecer contraseña» para obtener otra.' : 'Comprueba quién es antes de volver a intentarlo.'}`,
+    };
   return error;
 }
 
@@ -65,7 +72,10 @@ export async function resetAccountPassword(ctx: AccountContext, account: TeamAcc
   const error = await settle(ctx, result);
   const latest = error.status === 'error' && error.accounts?.find((item) => item.id === account.id);
   if (error.status === 'error' && latest && latest.version > account.version && latest.mustChangePassword)
-    return { ...error, applied: true, message: `La contraseña de ${account.name} se restableció, pero la temporal no llegó. Restablécela otra vez para obtenerla.` };
+    return {
+      ...error,
+      message: `No se pudo confirmar si la contraseña de ${account.name} se restableció. La cuenta cambió y ahora es: ${identityText(latest)}. Comprueba si otro administrador la cambió; si nadie tiene su contraseña temporal, restablécela otra vez para obtener otra.`,
+    };
   return error;
 }
 

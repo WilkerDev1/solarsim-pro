@@ -29,7 +29,7 @@ export function TemporaryPasswordDialog({ account, password, created, onClose, r
       icon={<CircleCheck size={22} className="ac-ok" aria-hidden="true" />}
       onClose={() => void dismiss()}
       returnFocus={returnFocus}
-      footer={<button type="button" className="cc-primary" onClick={onClose}>Listo</button>}
+      footer={<button type="button" className="cc-primary" onClick={() => void dismiss()}>Listo</button>}
     >
       <div className="ac-person ac-person-box">
         <span className="cb-avatar ac-avatar" aria-hidden="true">{initials(account.name)}</span>

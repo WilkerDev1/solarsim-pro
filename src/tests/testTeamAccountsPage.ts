@@ -5,6 +5,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { useSimulationStore as store } from '../store/useSimulationStore';
+import { confirmQueue } from '../components/common/confirmAction';
+import { fakeWindow, mountTree } from './support/mountedTree';
 import { createSyntheticTeam } from './support/syntheticTeamServer';
 import { resolveSettingsSection, settingsSections } from '../components/settings/settingsNavigation';
 
@@ -21,6 +23,7 @@ const buttons = (html: string) => [...html.matchAll(/<button\b([^>]*)>(.*?)<\/bu
 const button = (html: string, label: string) => { const found = buttons(html).find((item) => item.label === label); assert.ok(found, `falta «${label}» en: ${buttons(html).map((item) => item.label).join(' | ')}`); return found; };
 
 async function run() {
+  fakeWindow();
   const { AccountsPage } = await import('../components/companies/accounts/AccountsPage');
   const { MyAccountCard } = await import('../components/companies/accounts/MyAccountCard');
   const { TemporaryPasswordDialog } = await import('../components/companies/accounts/TemporaryPasswordDialog');
@@ -86,6 +89,18 @@ async function run() {
   assert.equal(dialog(true).split(secret).length, 2, 'aparece una sola vez');
   assert.ok(dialog(true).includes('Se muestra solo esta vez.'));
   button(dialog(true), 'Copiar');
+  // «Listo» cierra como × y Escape: sin copiarla, pregunta.
+  let closed = 0;
+  const open = await mountTree(TemporaryPasswordDialog, { account: team.view('u-luis'), password: secret, created: true, onClose: () => { closed++; }, returnFocus: () => null });
+  const done = () => open.fire(() => open.find((node) => !!node.props.footer, 'diálogo').props.footer.props.onClick());
+  await done();
+  assert.deepEqual([closed, confirmQueue.current()?.title], [0, 'Cerrar sin copiar']);
+  await open.fire(() => confirmQueue.resolve(false));
+  assert.equal(closed, 0);
+  await done();
+  await open.fire(() => confirmQueue.resolve(true));
+  assert.equal(closed, 1);
+  await open.unmount();
   const source = read('../components/companies/accounts/TemporaryPasswordDialog.tsx');
   assert.equal(source.split('clipboard').length, 2, 'un solo acceso al portapapeles');
   assert.match(source, /onClick=\{\(\) => void copy\(\)\}/);

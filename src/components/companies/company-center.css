@@ -87,7 +87,7 @@
 .company-center button:hover {
   background: var(--cc-selected);
 }
-.company-center button:disabled {
+.company-center button:is(:disabled, [aria-disabled='true']) {
   opacity: 0.5;
   cursor: default;
 }
