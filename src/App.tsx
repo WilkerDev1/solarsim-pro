@@ -41,6 +41,7 @@ import { ErrorBoundary } from './components/common/ErrorBoundary';
 const AppAssistant = lazy(() => Promise.all([import('./features/assistant/components/AppAssistant'), import('./features/assistant/assistantStyles')]).then(([module]) => ({ default: module.AppAssistant })));
 import { AgentRuntimeHost } from './features/agentTools/AgentRuntimeHost';
 import { isElectron } from './platform/runtime';
+import { preloadInBackground } from './platform/preloadRecovery';
 import { draftOwnerKey } from './utils/draftOwnerKey';
 import { ReturnToQuotationPill } from './components/quotations/linked/ReturnToQuotationPill';
 import { useShellMode } from './features/shell/useShellMode';
@@ -136,7 +137,7 @@ export const App: React.FC = () => {
   // Precarga las vistas diferidas tras el arranque para que navegar no muestre pantallas de carga.
   useEffect(() => {
     // En serie: el chunk del PDF es grande y no debe competir con el arranque.
-    const preload = async () => { for (const load of [loadProjectHubView, loadSimulatorView, loadClientsHubView, loadCompanyCenterView, loadPDFProposalView]) await load().catch(() => undefined); };
+    const preload = async () => { for (const load of [loadProjectHubView, loadSimulatorView, loadClientsHubView, loadCompanyCenterView, loadPDFProposalView]) await preloadInBackground(load); };
     const handle = setTimeout(() => void preload(), 3000);
     return () => clearTimeout(handle);
   }, []);
