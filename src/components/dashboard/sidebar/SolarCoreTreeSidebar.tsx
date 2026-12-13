@@ -366,7 +366,7 @@ export const SolarCoreTreeSidebar: React.FC = () => {
                           >
                             {folderProjects.length}
                           </span>
-                          {isForeignFolderConflict(folderChanges[folder.id], currentUser?.id) ? <ForeignFolderConflictTip name={folder.name} /> : isAdmin && (
+                          {isForeignFolderConflict(folderChanges[folder.id], currentUser?.id) ? <ForeignFolderConflictTip folderId={folder.id} name={folder.name} /> : isAdmin && (
                             <button
                               type="button"
                               onClick={(e) => {

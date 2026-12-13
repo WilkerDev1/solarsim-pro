@@ -19,6 +19,7 @@ import type { AccessBootstrapRun, AccessBootstrapStepView } from '../../../store
 import type { UpdateInfo } from '../../../types';
 import { BlockedCard } from './BlockedCard';
 import { PasswordChangeCard } from './PasswordChangeCard';
+import { TemporarySignInCard } from './TemporarySignInCard';
 import { Brand, PasswordToggle, cardClass, inputClass, labelClass, mutedText, primaryClass, primarySmallClass, secondaryClass, titleClass, useFocusOnChange, useOnline } from './gateUi';
 
 const ROLE_LABEL: Record<string, string> = { ADMIN: 'Administrador', EDITOR: 'Editor', LECTOR: 'Lector' };
@@ -57,7 +58,8 @@ export const AccessGate: React.FC<{
           {screen === 'sign_in' ? <SignInCard staging={staging} isDark={isDark} focusOnMount={moved} />
             : screen === 'blocked' ? <BlockedCard block={accessBlock!} staging={staging} isDark={isDark} focusOnMount={moved} onSignIn={() => setSigningIn(true)} />
               : screen === 'password_change' ? <PasswordChangeCard staging={staging} isDark={isDark} focusOnMount={moved} />
-                : <BootstrapCard isDark={isDark} focusOnMount={moved} />}
+                : screen === 'temporary_sign_in' ? <TemporarySignInCard staging={staging} isDark={isDark} focusOnMount={moved} />
+                  : <BootstrapCard isDark={isDark} focusOnMount={moved} />}
         </div>
         <GateFooter electron={electron && !overlay} />
       </div>

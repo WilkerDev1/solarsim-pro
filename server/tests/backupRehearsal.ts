@@ -1,6 +1,8 @@
 /** Run only against an explicitly isolated socket, never a TCP database. */
 import assert from "node:assert/strict";
 import path from "node:path";
+import { readdirSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import pg from "pg";
 import { createHash } from "node:crypto";
 import { migrateDatabase } from "../src/database/migrations.js";
@@ -10,6 +12,10 @@ import {
   equipmentTotals,
   readEquipment,
 } from "../../shared/equipment/index.js";
+/** One numbered file per migration: the rehearsal follows the revision being deployed instead of a list kept by hand. */
+const LATEST_MIGRATION = readdirSync(
+  fileURLToPath(new URL("../src/database", import.meta.url)),
+).filter((name) => /^\d{3}_.+\.ts$/.test(name)).length;
 const socket = process.argv[2];
 if (
   !socket ||
@@ -169,11 +175,13 @@ try {
   assert.deepEqual(await annexLinks(), beforeAnnexLinks);
   assert.equal(await fingerprint(), beforeContent);
   assert.deepEqual(await equipment(), afterEquipment);
+  const appliedMigrations: number[] = (
+    await pool.query("SELECT version FROM schema_migrations ORDER BY version")
+  ).rows.map((row) => row.version);
   assert.deepEqual(
-    (
-      await pool.query("SELECT version FROM schema_migrations ORDER BY version")
-    ).rows.map((row) => row.version),
-    [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
+    appliedMigrations,
+    Array.from({ length: LATEST_MIGRATION }, (_, index) => index + 1),
+    `The restored backup reaches migration ${LATEST_MIGRATION} with none missing`,
   );
   assert.equal(
     Number(
@@ -209,7 +217,7 @@ try {
       equipmentTotalsPreserved: true,
       annexLinks: beforeAnnexLinks.length,
       migrationReplay: "pass",
-      migrations: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
+      migrations: appliedMigrations,
       orphanProjects: 0,
       recovering: false,
     }),

@@ -452,7 +452,8 @@ export interface FolderSlice {
   folderChanges: Record<string, { revision: string; ownerId?: string; baseVersion: number; serverFolder?: ProjectFolder; serverDeleted?: boolean }>;
   folderDeletionQueue: { id: string; ownerId?: string; baseVersion: number }[];
   folderSyncFeedback: string | null;
-  resolveFolderConflict: (id: string, resolution: 'accept_server' | 'keep_local') => void;
+  /** `discard_foreign`: un ADMIN descarta el conflicto de otra cuenta de este equipo (queda lo que diga el servidor). */
+  resolveFolderConflict: (id: string, resolution: 'accept_server' | 'keep_local' | 'discard_foreign') => void;
   syncFoldersWithServer: (options?: import('../services/syncService').CollectionSyncOptions) => Promise<{ success: boolean; message: string }>;
   activeFolderId: string | null;
   activeTeamMemberFilter: string | null;

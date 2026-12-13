@@ -8,7 +8,8 @@ import { CompanyService } from '../../services/companyService';
 import { projectDifferences } from '../sync/projectDifferences';
 import { SimulationSlice, SyncAuthSlice } from '../types';
 import { featureScope } from '../../../shared/applicationFeatures';
-import { ownsProject, reconcilePulledProjects, acknowledgeProjectPush } from '../sync/projectReconciliation';
+import { folderHold, heldProposalsText } from '../../utils/folderConflicts';
+import { ownsProject, pendingUploads, reconcilePulledProjects, acknowledgeProjectPush } from '../sync/projectReconciliation';
 import { reuseRecord } from '../sync/structuralSharing';
 import { SyncService, registerTokenRenewedListener, registerSessionInvalidatedListener, registerPasswordChangeRequiredListener, registerCredentialHold, clearInvalidToken } from '../../services/syncService';
 import { acknowledgeQueuedProjectDeletions, createProjectDeletion, ProjectDeletionCommand } from '../sync/projectDeletion';
@@ -185,6 +186,8 @@ const closedSignOutPrompt = { open: false, syncing: false, error: null };
     bootstrapInFlight?.controller.abort();
     bootstrapInFlight = null;
     set({ syncSettings: { ...session, currentUser: { ...session.currentUser, mustChangePassword: true } }, accessBootstrapRun: null });
+    // Al disco ya: cerrar la app a la fuerza no reabre los datos.
+    flushPersistedState();
   });
   const closedReauthPrompt = { open: false, dismissedKey: null };
   // Caché de anexos de la cuenta (bytes descargados, vínculos y vistas previas): se purga al cerrar sesión y cuando la
@@ -204,6 +207,8 @@ const closedSignOutPrompt = { open: false, syncing: false, error: null };
   reauthPrompt: closedReauthPrompt,
   ensureReauthPrompt: ({ reconnected = false } = {}) => {
     const { syncSettings, reauthPrompt } = get();
+    // Contraseña temporal sin cambiar: lo pide la puerta, sin la opción de seguir sin conexión.
+    if (passwordChangePending(syncSettings)) return;
     // Descartado sin red («Continuar sin conexión»): al volver la conexión ese descarte ya no vale.
     const dismissedKey = reconnected && reauthPrompt.dismissedOffline ? null : reauthPrompt.dismissedKey;
     if (!reauthPrompt.open && shouldAutoOpenReauth(sessionStatus(syncSettings), reauthKey(syncSettings), dismissedKey)) set({ reauthPrompt: { ...reauthPrompt, open: true } });
@@ -211,6 +216,7 @@ const closedSignOutPrompt = { open: false, syncing: false, error: null };
   dismissReauthPrompt: () => set((state) => ({ reauthPrompt: { ...state.reauthPrompt, open: false, dismissedKey: reauthKey(state.syncSettings), dismissedOffline: typeof navigator !== 'undefined' && navigator.onLine === false } })),
   requestSignIn: () => {
     const { syncSettings, reauthPrompt } = get();
+    if (passwordChangePending(syncSettings)) return;
     if (sessionStatus(syncSettings) === 'reauth_required') set({ reauthPrompt: { ...reauthPrompt, open: true } });
     else get().openSettingsModal('account');
   },
@@ -288,6 +294,7 @@ const closedSignOutPrompt = { open: false, syncing: false, error: null };
         // Nada sale hacia las rutas de datos hasta cambiarla; la recién tecleada es la «actual» del cambio.
         temporaryPassword = { session: reauthKey(get().syncSettings), value: password };
         set({ temporaryPasswordKnown: true });
+        flushPersistedState();
       } else if (accessBootstrap.status === 'done') loadAfterSignIn();
       if (authenticationAttempt === epoch) authenticationAttempt = null;
       return { success: true };
@@ -316,9 +323,10 @@ const closedSignOutPrompt = { open: false, syncing: false, error: null };
       return { success: false, error: result.error, code: result.code, retryAfterSeconds: result.retryAfterSeconds, unconfirmed: result.unconfirmed };
     }
     // Con el cambio hecho, el token devuelto es el único que vale: se aplica a la misma cuenta aunque otra petición haya
-    // visto morir el anterior mientras tanto. Entre comprobar la cuenta y guardar no hay esperas: otra pudo entrar.
+    // visto morir el anterior mientras tanto (ese rechazo se aplaza sin cambiar de época). A una sesión posterior no: un
+    // administrador pudo restablecerla, y esta respuesta le quitaría el cambio pendiente.
     const now = get().syncSettings;
-    if (now.serverUrl !== serverUrl || now.currentUser?.id !== currentUser.id || now.currentUser.organizationId !== currentUser.organizationId || result.user.id !== currentUser.id) return { success: false, error: 'La contraseña cambió, pero la sesión de este equipo ya es otra. Inicia sesión con la nueva.' };
+    if (inFlight.epoch !== sessionEpoch || now.serverUrl !== serverUrl || now.currentUser?.id !== currentUser.id || now.currentUser.organizationId !== currentUser.organizationId || result.user.id !== currentUser.id) return { success: false, error: 'La contraseña cambió, pero la sesión de este equipo ya es otra. Inicia sesión con la nueva.' };
     credentialsGeneration++;
     forgetTemporaryPassword();
     set((state) => ({ syncSettings: { ...state.syncSettings, authToken: result.token!, currentUser: { ...state.syncSettings.currentUser!, ...result.user!, mustChangePassword: false } }, reauthPrompt: closedReauthPrompt }));
@@ -579,11 +587,14 @@ const closedSignOutPrompt = { open: false, syncing: false, error: null };
         if (changed && (changed.version !== command.baseVersion || !changed.isDeleted)) recoverDeletion(command, changed);
         else deletionErrors++;
       }
-      const sent = canWrite ? get().projects.filter((project) => project.syncStatus === 'pending' && !project.pendingCanonicalAck && ownsProject(project, serverUrl, currentUser.organizationId) && (!project.folderId || (!get().folderChanges[project.folderId] && !get().folderDeletionQueue.some(c => c.id === project.folderId)))) : [];
+      /** Pendientes de este espacio y, si su carpeta las retiene, por qué (`folderHold`). */
+      const holdOf = (project: ProjectSimulation) => folderHold(project.folderId, get(), currentUser.id);
+      const pending = () => pendingUploads(get().projects, serverUrl, currentUser.organizationId);
+      const sent = canWrite ? pending().filter((project) => !holdOf(project)) : [];
       for (const batch of projectPushBatches(sent)) {
         // Se relee: una edición hecha mientras subía el lote anterior va en este.
         const ids = new Set(batch);
-        const sentBatch = get().projects.filter((project) => ids.has(project.id) && project.syncStatus === 'pending' && !project.pendingCanonicalAck);
+        const sentBatch = pending().filter((project) => ids.has(project.id) && !holdOf(project));
         if (!sentBatch.length) continue;
         const push = await SyncService.pushProjects(serverUrl, token(), sentBatch);
         ensureCurrent();
@@ -640,7 +651,10 @@ const closedSignOutPrompt = { open: false, syncing: false, error: null };
       const pendingConfirmations = get().projects.filter(project => project.pendingCanonicalAck && ownsProject(project, serverUrl, currentUser.organizationId)).length;
       const unresolvedConflicts = get().projects.filter(project => project.syncStatus === 'conflict' && ownsProject(project, serverUrl, currentUser.organizationId)).length;
       conflicts = Math.max(conflicts, unresolvedConflicts);
-      const message = pullError ? `No se pudieron descargar los proyectos: ${pullError}${sent.length ? ' Los cambios locales se enviaron igualmente.' : ''}` : !folders.success ? `Proyectos descargados; carpetas pendientes: ${folders.message}` : pendingConfirmations ? `${pendingConfirmations} documento(s) guardados en la nube, pendientes de verificar. Vuelve a sincronizar.` : deletionErrors ? `${deletionErrors} eliminación(es) pendientes de confirmar; otros proyectos procesados.` : conflicts ? `${conflicts} proyecto(s) requieren resolver conflictos.` : !clients.success ? `Proyectos sincronizados; clientes pendientes: ${clients.message}` : !quotations.success ? `Proyectos sincronizados; cotizaciones pendientes: ${quotations.message}` : 'Sincronización completada.';
+      const held = canWrite ? pending().flatMap((project) => holdOf(project) ?? []) : [];
+      const heldText = heldProposalsText(held);
+      const outcome = pullError ? `No se pudieron descargar los proyectos: ${pullError}${sent.length ? ' Los cambios locales se enviaron igualmente.' : ''}` : !folders.success ? `Proyectos descargados; carpetas pendientes: ${folders.message}` : pendingConfirmations ? `${pendingConfirmations} documento(s) guardados en la nube, pendientes de verificar. Vuelve a sincronizar.` : deletionErrors ? `${deletionErrors} eliminación(es) pendientes de confirmar; otros proyectos procesados.` : conflicts ? `${conflicts} proyecto(s) requieren resolver conflictos.` : !clients.success ? `Proyectos sincronizados; clientes pendientes: ${clients.message}` : !quotations.success ? `Proyectos sincronizados; cotizaciones pendientes: ${quotations.message}` : heldText ? '' : 'Sincronización completada.';
+      const message = [outcome, heldText].filter(Boolean).join(' ');
       set((state) => {
         const lastSyncTimestamp = deletionErrors || pullError ? state.syncSettings.lastSyncTimestamp : nextCursor?.serverTimestamp ?? state.syncSettings.lastSyncTimestamp;
         return {
@@ -654,8 +668,10 @@ const closedSignOutPrompt = { open: false, syncing: false, error: null };
       // Manual annexes (bytes + immutable link) go up after the proposals are confirmed, in the background and capped per
       // pass: never blocks this cycle nor downloads anything.
       if (!pullError) void requestManualAnnexSync(get);
-      if (!pullError && folders.success && (get().projects.some((project) => project.syncStatus === 'pending' && !project.pendingCanonicalAck && ownsProject(project, serverUrl, currentUser.organizationId)) || (!deletionErrors && get().projectDeletionQueue.some((command) => command.scope === scope)))) get().triggerAutoSync();
-      return { success: !pullError && folders.success && conflicts === 0 && deletionErrors === 0 && pendingConfirmations === 0, message };
+      // Nor may a proposal held by another account's folder change: nothing this session sends can release it. One held by an own
+      // change made during this cycle does relaunch: the next folder pass sends it. A read-only account sends nothing.
+      if (canWrite && !pullError && folders.success && (pending().some((project) => !holdOf(project)?.foreign) || (!deletionErrors && get().projectDeletionQueue.some((command) => command.scope === scope)))) get().triggerAutoSync();
+      return { success: !pullError && folders.success && conflicts === 0 && deletionErrors === 0 && pendingConfirmations === 0 && held.length === 0, message };
     } catch (error) {
       const failure = networkErrorMessage(error, 'No se pudo sincronizar.');
       const message = pullError && !failure.includes(pullError) ? `${failure} No se pudieron descargar los proyectos: ${pullError}` : failure;
@@ -829,6 +845,7 @@ const closedSignOutPrompt = { open: false, syncing: false, error: null };
         // La cuenta pasó a otra organización: su marcador no vale para el espacio nuevo.
         return { ...changeSession(state, syncSettings), ...released, syncSettings, accessBootstrap: bootstrapForSignIn(state.accessBootstrap, scopeOfSession(syncSettings)) };
       });
+      if (freshUser.mustChangePassword) flushPersistedState();
       // En la primera configuración la ficha llega con `/api/bootstrap`.
       if (options.transport !== 'idle') void get().refreshKnownAccount();
       return { valid: true, user: freshUser };

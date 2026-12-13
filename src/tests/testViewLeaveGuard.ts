@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
-import { confirmLeave, isLeaveGuarded, leaveToInstall, registerLeaveGuard, shownView, useGuardedView } from '../features/shell/viewLeaveGuard';
+import { confirmLeave, installerFailed, isLeaveGuarded, leaveToInstall, registerLeaveGuard, shownView, useGuardedView } from '../features/shell/viewLeaveGuard';
 import { restoreShownView } from '../features/shell/restoreShownView';
 import { useSimulationStore } from '../store/useSimulationStore';
 import type { AppView } from '../store/types';
@@ -141,6 +141,16 @@ async function run() {
   await leaveToInstall(install({ success: true }));
   assert.equal(order.length, 2, 'con el cierre en marcha no se instala otra vez');
   assert.deepEqual([isLeaveGuarded(), listeners.length], [true, 1]);
+  // Windows: el instalador se lanzó (`success: true`) pero no llegó a cerrar la app (falta el archivo descargado) y el
+  // actualizador emite «error» después: el botón de instalar tiene que volver a responder y el borrador seguir protegido.
+  installerFailed();
+  order.length = 0;
+  const retry = leaveToInstall(install({ success: true }));
+  pending.answer(true);
+  await retry;
+  assert.deepEqual(order, ['pregunta', 'instala:protegido'], 'tras el error del actualizador se puede volver a instalar');
+  assert.deepEqual([isLeaveGuarded(), listeners.length], [true, 1], 'y el borrador sigue protegido');
+  installerFailed();
 
   // Todos los disparadores de instalación pasan por ahí.
   const modal = read('../components/common/UpdateModal.tsx');

@@ -2,14 +2,16 @@
  * Conflictos de carpeta en la interfaz real (`docs/WEB_RUNTIME.md`, «Editado aquí y borrado en el servidor»):
  * - una carpeta editada aquí y borrada en el servidor: aviso con sus dos salidas y fuera de los destinos para mover;
  * - otra cuenta del mismo equipo no ve ese conflicto (queda apartado para su dueña, que lo recupera al volver);
- * - el conflicto ajeno que una versión anterior dejó en el espacio común: sin editar, eliminar ni resolver, solo un ⓘ.
+ * - el conflicto ajeno que una versión anterior dejó en el espacio común: sin editar, eliminar ni resolver, solo un ⓘ
+ *   con el motivo y, para un ADMIN, descartarlo con confirmación;
+ * - una propuesta retenida por la carpeta sin subir de otra cuenta: se dice en el dock y al sincronizar a mano.
  * Todo con el backend sintético; las capturas van a `E2E_SCREENSHOT_DIR`.
  */
 import { expect, test, type Page } from '@playwright/test';
-import { ACCOUNTS, API_ORIGIN, ORG_ID, PROPOSAL_NAME, STORAGE_KEY } from './helpers/fixtures';
+import { ACCOUNTS, API_ORIGIN, ORG_ID, PROPOSAL_ID, PROPOSAL_NAME, STORAGE_KEY } from './helpers/fixtures';
 import { installMockBackend } from './helpers/mockBackend';
 import { goToProposals } from './helpers/navigation';
-import { expectNoHorizontalOverflow, expectSyntheticNetworkOnly, isMobileProject, login, openApp, seedStorage, shot, waitForSplash } from './helpers/app';
+import { expectHitArea, expectNoHorizontalOverflow, expectSyntheticNetworkOnly, isMobileProject, login, openApp, seedStorage, shot, waitForSplash } from './helpers/app';
 
 const HELD = 'Licitaciones Cibao';
 const EDITED = 'Licitaciones Cibao 2026';
@@ -115,7 +117,63 @@ for (const theme of ['light', 'dark'] as const) {
     await page.waitForTimeout(300);
     await shot(page, `w2-acceso-carpeta-otra-cuenta-aviso-pc-1440-${theme}.png`);
 
+    // ADMIN: descartar lo de la cuenta que no vuelve, con confirmación que nombra la carpeta. Cancelar no toca nada.
+    const discard = page.getByRole('button', { name: `Descartar los cambios de otra cuenta en «${EDITED}»` });
+    await expect(discard).toHaveCount(2); // dock y lista de carpetas
+    await discard.last().click();
+    const dialog = page.getByRole('dialog', { name: 'Descartar los cambios de otra cuenta' }).or(page.getByRole('alertdialog', { name: 'Descartar los cambios de otra cuenta' }));
+    await expect(dialog).toContainText(`La edición pendiente que otra cuenta hizo en la carpeta «${EDITED}» se perderá`);
+    await shot(page, `w2-acceso-descartar-otra-cuenta-confirmar-pc-1440-${theme}.png`);
+    await dialog.getByRole('button', { name: 'Cancelar' }).click();
+    await expect(tips).toHaveCount(2);
+    await discard.last().click();
+    await dialog.getByRole('button', { name: 'Descartar cambios' }).click();
+    await expect(tips).toHaveCount(0);
+    await expect(page.getByText(EDITED)).toHaveCount(0);
+    await expect(grid.getByRole('button', { name: `Editar carpeta ${OPEN}` })).toBeVisible();
+    await shot(page, `w2-acceso-descartar-otra-cuenta-hecho-pc-1440-${theme}.png`);
+
     expect(server.writes.every((write) => write === 'PUT /api/folders/carpeta-e2e-a'), server.writes.join(', ')).toBe(true);
+    expectSyntheticNetworkOnly(backend);
+  });
+}
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`propuesta retenida por la carpeta sin subir de otra cuenta (PC, ${theme})`, async ({ page }, testInfo) => {
+    test.skip(isMobileProject(testInfo), 'El dock lateral y Ajustes a dos columnas son de escritorio.');
+    const backend = await installMockBackend(page);
+    const server = await folderServer(page);
+    await seedStorage(page, { theme });
+    await openApp(page, ACCOUNTS.ADMIN);
+    await expect(page.getByRole('region', { name: 'Carpetas de propuestas' })).toBeVisible();
+    // Otra cuenta creó aquí una carpeta que nunca subió y una propuesta editada quedó dentro.
+    const local = { ...folder('carpeta-e2e-local', EDITED, '#d97706'), createdById: 'otra-cuenta', version: undefined, baseVersion: 0 };
+    await page.addInitScript(([key, proposalId, json]) => {
+      const saved = JSON.parse(window.localStorage.getItem(key) ?? 'null'), added = JSON.parse(json);
+      if (!saved?.state?.projects || saved.state.folders.some((f: { id: string }) => f.id === added.id)) return;
+      saved.state.folders.push(added);
+      saved.state.folderChanges = { [added.id]: { revision: 'r', ownerId: 'otra-cuenta', baseVersion: 0 } };
+      for (const project of saved.state.projects) if (project.id === proposalId) Object.assign(project, { folderId: added.id, syncStatus: 'pending', updatedAt: new Date().toISOString() });
+      window.localStorage.setItem(key, JSON.stringify(saved));
+    }, [STORAGE_KEY, PROPOSAL_ID, JSON.stringify(local)] as const);
+    await page.reload();
+    const text = '1 propuesta(s) sin subir: su carpeta tiene cambios sin enviar de otra cuenta de este equipo y aún no está en el servidor. Entra con esa cuenta o mueve la propuesta a otra carpeta para subirla.';
+    await expect(page.getByRole('status').filter({ hasText: text })).toBeVisible();
+    await shot(page, `w2-acceso-propuesta-retenida-dock-pc-1440-${theme}.png`);
+
+    // Al sincronizar a mano no se anuncia como completada.
+    await page.getByTitle('Cuenta de organización conectada').click();
+    await page.getByRole('button', { name: 'IA e integraciones' }).click();
+    const button = page.getByRole('button', { name: 'Sincronizar Ahora' });
+    await button.click();
+    const result = page.locator('#sec-integraciones').getByText(text);
+    await result.scrollIntoViewIfNeeded();
+    await expect(result).toBeVisible();
+    await expect(page.getByText('¡Sincronización exitosa!')).toHaveCount(0);
+    await shot(page, `w2-acceso-propuesta-retenida-sincronizar-pc-1440-${theme}.png`);
+
+    expect(backend.api.filter((request) => request.path === '/api/sync/push'), 'la propuesta no sale').toEqual([]);
+    expect(server.writes, 'ni la carpeta ajena').toEqual([]);
     expectSyntheticNetworkOnly(backend);
   });
 }
@@ -141,5 +199,22 @@ test('móvil: la hoja «Mover a carpeta» no ofrece la carpeta borrada en el ser
   await expect(sheet.getByRole('button', { name: EDITED })).toHaveCount(0);
   await expectNoHorizontalOverflow(page);
   await shot(page, 'w2-acceso-mover-sin-carpeta-borrada-movil-390-light.png');
+
+  // El mismo conflicto, de otra cuenta: el ⓘ y «Descartar…» caben juntos con 44 px táctiles cada uno.
+  await page.addInitScript((key) => {
+    const saved = JSON.parse(window.localStorage.getItem(key) ?? 'null');
+    if (!saved?.state?.folderChanges) return;
+    for (const change of Object.values(saved.state.folderChanges) as { ownerId?: string }[]) change.ownerId = 'otra-cuenta';
+    window.localStorage.setItem(key, JSON.stringify(saved));
+  }, STORAGE_KEY);
+  await page.reload();
+  await goToProposals(page);
+  const grid = page.getByRole('region', { name: 'Carpetas de propuestas' });
+  const tip = grid.getByRole('button', { name: `Conflicto de otra cuenta en «${EDITED}»` });
+  await tip.scrollIntoViewIfNeeded();
+  await expectHitArea(tip);
+  await expectHitArea(grid.getByRole('button', { name: `Descartar los cambios de otra cuenta en «${EDITED}»` }));
+  await expectNoHorizontalOverflow(page);
+  await shot(page, 'w2-acceso-descartar-otra-cuenta-movil-390-light.png');
   expectSyntheticNetworkOnly(backend);
 });

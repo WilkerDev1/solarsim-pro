@@ -74,6 +74,23 @@ async function run() {
   assert.equal(answer(), false);
   assert.equal(isLeaveGuarded(), false, 'el fallo ya se vio');
 
+  // ── Un segundo envío con otro en marcha no empieza: el primero sigue siendo el que se espera.
+  await render(null);
+  end = await send();
+  let second: unknown;
+  let started = false;
+  await act(async () => { second = await track(async () => { started = true; return null; }); });
+  assert.deepEqual([started, second, working], [false, false, true], 'el segundo se rechaza y lo dice');
+  answer = await leave();
+  assert.equal(answer(), undefined, 'salir sigue esperando al primero');
+  await end(null, 'contraseña temporal');
+  assert.equal(asked(), 'contraseña temporal');
+  await reply(false);
+  let third: unknown;
+  await act(async () => { third = await track(async () => null); });
+  assert.equal(third, true, 'terminado el primero, se puede enviar otro');
+  await render(null);
+
   // ── La página se cierra por fuerza (otra cuenta) mientras se espera: nadie se queda colgado.
   end = await send();
   answer = await leave();

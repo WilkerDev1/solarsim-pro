@@ -128,6 +128,22 @@ await scenario('si el cambio no se confirma, el rechazo aplazado sí cierra la s
   assert.equal(s().reauthPrompt.code, 'credentials_changed');
 });
 
+await scenario('la respuesta del cambio llega a otra sesión de la misma cuenta, restablecida entretanto: no la desbloquea', async () => {
+  await start();
+  const password = await hold('/api/auth/password', change);
+  await password.request.arrive();
+  s().logoutUser();
+  api.team.resetPassword('u-caro', 'temporal-1');
+  assert.equal((await s().loginUser(caro.email, 'temporal-1')).success, true);
+  const token = s().syncSettings.authToken;
+  password.request.deliver();
+  assert.equal(((await password.promise) as { success: boolean }).success, false);
+  assert.equal(s().syncSettings.authToken, token, 'conserva el token vigente');
+  assert.equal(s().syncSettings.currentUser?.mustChangePassword, true);
+  assert.equal(accessGateStage(s().syncSettings, s().accessBlock), 'password_change');
+  assert.deepEqual(await s().changePassword(NEW), { success: true }, 'y el cambio pendiente se completa');
+});
+
 await scenario('/refresh de la credencial anterior, correcto o rechazado, después del cambio', async () => {
   for (const early of [true, false]) {
     const before = await start();

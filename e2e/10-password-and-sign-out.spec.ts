@@ -173,6 +173,131 @@ test('recargar en el paso no lo salta: la temporal, que ya no se recuerda, se vu
   expectSyntheticNetworkOnly(backend);
 });
 
+for (const theme of ['light', 'dark'] as const) {
+  test(`contraseña temporal rechazada antes de cambiarla: la puerta no abre los datos de la organización (${theme})`, async ({ page, context }, testInfo) => {
+    const device = isMobileProject(testInfo) ? 'movil-390' : 'pc-1440';
+    const backend = await installMockBackend(page);
+    backend.team.touch(ACCOUNTS.EDITOR.id, CAROLINA);
+    backend.team.resetPassword(ACCOUNTS.EDITOR.id, TEMPORARY);
+    await seedStorage(page, { theme });
+    // Otra cuenta ya configuró la organización en este equipo.
+    await openApp(page, ACCOUNTS.ADMIN);
+    await openAccountSettings(page, ACCOUNTS.ADMIN);
+    await page.locator('#sec-cuenta').getByRole('button', { name: 'Cerrar Sesión' }).click();
+    await signIn(page, CAROLINA.email, TEMPORARY);
+    await expect(passwordTitle(page)).toBeVisible();
+
+    // La credencial muere antes de completar el cambio.
+    const SECOND = 'Nw3x-Bb6t-Qe8r-Yz5k';
+    backend.team.resetPassword(ACCOUNTS.EDITOR.id, SECOND);
+    await page.getByLabel('Nueva contraseña', { exact: true }).fill(OWN);
+    await page.getByLabel('Repite la contraseña').fill(OWN);
+    await page.getByRole('button', { name: 'Guardar y continuar' }).click();
+    const title = page.getByRole('heading', { name: 'Vuelve a iniciar sesión' });
+    const locked = async (target: Page) => {
+      await expect(target.getByRole('heading', { name: 'Vuelve a iniciar sesión' })).toBeVisible();
+      await expect(gate(target)).toContainText(CAROLINA.email);
+      await expect(target.locator('[data-shell]')).toHaveCount(0);
+      await expect(target.getByTestId('reauth-dialog')).toHaveCount(0);
+      await expect(target.getByRole('button', { name: 'Continuar sin conexión' })).toHaveCount(0);
+      await expect(target.getByText(PROPOSAL_NAME)).toHaveCount(0);
+    };
+    await locked(page);
+    await expect(title).toBeFocused();
+    await expectNoHorizontalOverflow(page);
+    if (isMobileProject(testInfo)) {
+      await expectTouchTarget(page.getByRole('button', { name: 'Entrar' }));
+      await expectTouchTarget(page.getByRole('button', { name: 'Mostrar contraseña' }));
+    }
+    await shot(page, `temporal-rechazada-${device}-${theme}.png`);
+
+    // Arranque en frío sin red, y otra pestaña con lo que hay en disco.
+    await page.addInitScript(() => Object.defineProperty(Navigator.prototype, 'onLine', { configurable: true, get: () => !window.sessionStorage.getItem('e2e-offline') }));
+    await page.evaluate(() => window.sessionStorage.setItem('e2e-offline', '1'));
+    await page.reload();
+    await locked(page);
+    await expect(gate(page).getByRole('alert')).toHaveText('Sin conexión: para iniciar sesión necesitas internet.');
+    await page.getByLabel('Contraseña', { exact: true }).fill(SECOND);
+    await expect(page.getByRole('button', { name: 'Entrar' })).toBeDisabled();
+    await shot(page, `temporal-rechazada-sin-conexion-${device}-${theme}.png`);
+    const other = await context.newPage();
+    const otherBackend = await installMockBackend(other);
+    await other.goto('/');
+    await locked(other);
+    expectSyntheticNetworkOnly(otherBackend);
+    await other.close();
+    await page.evaluate(() => window.sessionStorage.removeItem('e2e-offline'));
+    await page.reload();
+    await locked(page);
+
+    // Otra persona entra con normalidad.
+    await page.getByRole('button', { name: 'Cerrar sesión' }).click();
+    await login(page, ACCOUNTS.ADMIN);
+    await expect(page.locator('[data-shell]')).toBeVisible();
+    await openAccountSettings(page, ACCOUNTS.ADMIN);
+    await page.locator('#sec-cuenta').getByRole('button', { name: 'Cerrar Sesión' }).click();
+
+    // Su dueña entra con la nueva temporal, la cambia y todo abre.
+    await signIn(page, CAROLINA.email, SECOND);
+    await expect(passwordTitle(page)).toBeVisible();
+    await page.getByLabel('Nueva contraseña', { exact: true }).fill(OWN);
+    await page.getByLabel('Repite la contraseña').fill(OWN);
+    await page.getByRole('button', { name: 'Guardar y continuar' }).click();
+    await expect(gate(page)).toBeHidden({ timeout: 20_000 });
+    await expect(page.locator('[data-shell]')).toBeVisible();
+    expectSyntheticNetworkOnly(backend);
+  });
+}
+
+test('restablecida con la app abierta y rechazada otra vez: la puerta sigue encima, sin atajos, y lo guardado se sube al cambiarla', async ({ page }, testInfo) => {
+  const device = isMobileProject(testInfo) ? 'movil-390' : 'pc-1440';
+  const SECOND = 'Nw3x-Bb6t-Qe8r-Yz5k';
+  const backend = await installMockBackend(page);
+  await seedStorage(page);
+  await openApp(page, ACCOUNTS.EDITOR);
+  await editOffline(page, backend, 'Clínica guardada antes del cambio');
+  backend.team.touch(ACCOUNTS.EDITOR.id, { password: TEMPORARY, mustChangePassword: true });
+  await refocus(page);
+  await expect(passwordTitle(page)).toBeVisible();
+  backend.team.resetPassword(ACCOUNTS.EDITOR.id, SECOND);
+  await page.getByLabel('Contraseña temporal', { exact: true }).fill(TEMPORARY);
+  await page.getByLabel('Nueva contraseña', { exact: true }).fill(OWN);
+  await page.getByLabel('Repite la contraseña').fill(OWN);
+  await page.getByRole('button', { name: 'Guardar y continuar' }).click();
+
+  const overlay = page.getByTestId('password-overlay');
+  await expect(overlay.getByRole('heading', { name: 'Vuelve a iniciar sesión' })).toBeVisible();
+  await expect(page.getByTestId('reauth-dialog')).toHaveCount(0);
+  await page.evaluate(() => {
+    const seen: string[] = [];
+    (window as unknown as { __keys: string[] }).__keys = seen;
+    document.addEventListener('keydown', (event) => { if (event.key === 'Escape') seen.push(event.key); }, true);
+    window.addEventListener('keydown', (event) => seen.push(`window:${event.key}`));
+    (document.activeElement as HTMLElement).blur();
+  });
+  for (const key of ['Escape', 'Escape', 'Control+z', 'Control+Shift+z']) await page.keyboard.press(key);
+  expect(await page.evaluate(() => (window as unknown as { __keys: string[] }).__keys)).toEqual([]);
+  await expect(overlay).toBeVisible();
+  await shot(page, `temporal-rechazada-app-abierta-${device}.png`);
+
+  backend.pushDown = false;
+  const password = overlay.getByLabel('Contraseña', { exact: true });
+  await password.fill(TEMPORARY);
+  await overlay.getByRole('button', { name: 'Entrar' }).click();
+  await expect(overlay.getByRole('alert')).toHaveText('Credenciales inválidas');
+  await expect(password).toBeFocused();
+  await password.fill(SECOND);
+  await overlay.getByRole('button', { name: 'Entrar' }).click();
+  await expect(passwordTitle(page)).toBeVisible();
+  await page.getByLabel('Nueva contraseña', { exact: true }).fill(OWN);
+  await page.getByLabel('Repite la contraseña').fill(OWN);
+  await page.getByRole('button', { name: 'Guardar y continuar' }).click();
+  await expect(overlay).toHaveCount(0);
+  await expect(page.locator('[data-shell]')).toBeVisible();
+  await expect.poll(() => [...backend.projects.values()].some((project) => project.client.name === 'Clínica guardada antes del cambio')).toBe(true);
+  expectSyntheticNetworkOnly(backend);
+});
+
 /** Micrófono sintético: un tono, y se anota cuándo lo sueltan. Devuelve cómo leerlo. */
 async function syntheticMic(page: Page) {
   await page.addInitScript(() => {

@@ -9,6 +9,9 @@
 .company-center .ac-avatar-large { width: 48px; height: 48px; font-size: 16px; }
 .company-center .ac-ok { color: var(--cc-green); flex-shrink: 0; }
 
+/* El resultado se trae a la vista con el estado de encima, donde está «Reintentar». */
+.company-center .cb-title [aria-live] > .cb-message { scroll-margin-block: 96px; }
+
 /* Mi cuenta */
 .company-center .ac-mine { padding: 24px; display: flex; flex-direction: column; gap: 16px; }
 .company-center .ac-mine-row { display: flex; align-items: center; flex-wrap: wrap; gap: 20px 32px; }

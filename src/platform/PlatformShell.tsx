@@ -72,6 +72,7 @@ export const PlatformShell: React.FC<{ children: React.ReactNode }> = ({ childre
 /** La puerta a pantalla completa sobre la app abierta. Modal nativo: lo de detrás queda inerte pero montado. */
 const PasswordOverlay: React.FC = () => {
   const ref = useRef<HTMLDialogElement>(null);
+  const signedIn = useSimulationStore((s) => !!s.syncSettings.authToken);
   useEffect(() => {
     const element = ref.current;
     if (element && !element.open) element.showModal?.();
@@ -91,7 +92,7 @@ const PasswordOverlay: React.FC = () => {
   return (
     <dialog
       ref={ref}
-      aria-label="Cambio de contraseña"
+      aria-label={signedIn ? 'Cambio de contraseña' : 'Inicio de sesión'}
       data-testid="password-overlay"
       data-key-shield=""
       // Escape no lo cierra (algunos navegadores cierran igual al segundo intento: se vuelve a abrir).
