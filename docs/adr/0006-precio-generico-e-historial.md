@@ -66,7 +66,7 @@ Todas pasan por el control de versión mínima y la sesión como el resto de `/a
 - El precio genérico efectivo = mapa del servidor con lo pendiente aplicado encima (un `generic` en cola gana; una anulación en cola del vigente lo quita hasta la siguiente descarga).
 - Sincronización: paso propio de `syncAll`, **después** del catálogo y sin bloquear nunca el resto (como los clientes). Solo envía lo de `scope` y `userId` actuales y con permiso de escritura; quita de la cola por `id` lo que el servidor confirmó (`created`, `duplicate`, `rejected`, `conflict`, `voided`, `already_voided`); `not_found` sigue en cola. Lotes de 200 + 200. Usa la guarda de sesión (`ensureSession`/`sessionGeneration`).
 - Espacios de trabajo: las claves nuevas van en `keys` y `OptionalWorkspaceKey` de `organizationWorkspace.ts`, con valores vacíos en `emptyWorkspace`.
-- **Sin sesión (modo local) la función está apagada**: ni registros ni preguntas ni etiqueta «Genérico». Los datos locales nunca se suben al iniciar sesión (AGENTS.md).
+- **Sin sesión (modo local) la función está apagada**: ni registros ni preguntas ni etiqueta «Genérico». Iniciar sesión no sube datos locales; la importación explícita ([detalle](../WEB_RUNTIME.md#propuestas-de-este-equipo-sin-cuenta)) copia propuestas y equipos en uso, no registros de precio.
 - LECTOR ve el precio genérico pero no registra ni ve preguntas.
 - Hidratar, descargar, resolver conflictos o restablecer el catálogo nunca crean registros.
 

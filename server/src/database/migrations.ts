@@ -14,6 +14,7 @@ import { quotationLibrary } from "./012_quotation_library.js";
 import { projectAttachmentFiles } from "./013_project_attachment_files.js";
 import { organizationAiKeys } from "./014_organization_ai_keys.js";
 import { organizationProviderAiKeys } from "./015_organization_ai_keys_provider.js";
+import { accountLifecycle } from "./016_account_lifecycle.js";
 /** Additive, recorded migrations, guarded by a cross-process transaction lock. */
 export async function migrateDatabase(pool: Pool): Promise<void> {
   const client = await pool.connect();
@@ -68,6 +69,7 @@ export async function migrateDatabase(pool: Pool): Promise<void> {
         name: "organization_ai_keys_provider",
         run: organizationProviderAiKeys,
       },
+      { version: 16, name: "account_lifecycle", run: accountLifecycle },
     ]) {
       if (applied.has(migration.version)) continue;
       await migration.run(client);

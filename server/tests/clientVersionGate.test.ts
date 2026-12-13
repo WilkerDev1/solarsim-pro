@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import type { Pool } from "pg";
 import { createApp } from "../src/app.js";
 import { readConfig } from "../src/config.js";
+import { REGISTRATION_DISABLED_BODY } from "../../shared/accounts.js";
 const secret =
   "test-only-private-secret-never-used-outside-local-tests-0123456789";
 // The gate runs before any route: a pool that only answers the health probe is enough to prove what it lets through.
@@ -151,4 +152,29 @@ test("MIN_CLIENT_VERSION is read from the environment, defaults to 2.7.1 and rej
       /MIN_CLIENT_VERSION/,
       bad,
     );
+});
+
+test("with a current client, public registration answers 403 registration_disabled without touching the database", async () => {
+  let queries = 0;
+  const counting = {
+    query: async () => {
+      queries += 1;
+      return { rows: [{}] };
+    },
+  } as unknown as Pool;
+  const response = await createApp({
+    pool: counting,
+    jwtSecret: secret,
+    logging: false,
+  }).request("/api/auth/register", {
+    method: "POST",
+    headers: {
+      "X-SolarSim-Client": "desktop/2.17.1",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ name: "x", email: "x@example.invalid" }),
+  });
+  assert.equal(response.status, 403);
+  assert.deepEqual(await response.json(), REGISTRATION_DISABLED_BODY);
+  assert.equal(queries, 0);
 });

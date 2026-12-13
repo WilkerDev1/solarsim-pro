@@ -124,6 +124,7 @@ try {
     const issued = { ...project, customization: { ...project.customization, companyName: stored } };
     assert.equal((await service.shareProposal(issued, calculateProjectFinancialSummary(issued), 7, 'https://share.example.invalid')).success, true);
     assert.equal(sent.project.customization.companyName, expected);
+    assert.equal(sent.calculationSnapshot.issuerSchema, 1, 'el visor sabe que un dato vacío está quitado');
   }
 
   session('batch-org');

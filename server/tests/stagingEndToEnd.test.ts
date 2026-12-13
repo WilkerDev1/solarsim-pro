@@ -6,6 +6,7 @@ import {
   type EphemeralPostgres,
 } from "./helpers/ephemeralPostgres.js";
 import { createApp } from "../src/app.js";
+import { primaryFollowsRequest } from "./helpers/primaryOrganization.js";
 import { migrateDatabase } from "../src/database/migrations.js";
 import { createShareViewer } from "../../workers/share-viewer/src/index.js";
 import { BENCHMARK_PROJECT } from "../../src/engine/referenceCase.js";
@@ -16,12 +17,17 @@ import {
   SyncService,
   fetchWithSessionRetry,
 } from "../../src/services/syncService.js";
-import { CompanyService } from "../../src/services/companyService.js";
 import {
   CLIENT_IDENTITY_VALUE,
   CLIENT_VERSION,
 } from "../../src/services/clientIdentity.js";
 import { asClient } from "./helpers/clientHeader.js";
+import {
+  createAccount,
+  login,
+  provisionAccount,
+  seedOrganization,
+} from "./helpers/accounts.js";
 import { featureKeysForClient } from "../../shared/applicationFeatures.js";
 import type { ProjectSimulation } from "../../src/types/index.js";
 
@@ -49,12 +55,15 @@ before(async () => {
 
   // 3. Create API application instance
   // The suite runs the real client code: the API accepts the version the client itself reports (package.json).
-  apiApp = createApp({
+  apiApp = primaryFollowsRequest(
+    createApp({
+      pool,
+      jwtSecret,
+      logging: false,
+      minClientVersion: CLIENT_VERSION,
+    }),
     pool,
-    jwtSecret,
-    logging: false,
-    minClientVersion: CLIENT_VERSION,
-  });
+  );
   apiClient = asClient(apiApp, CLIENT_IDENTITY_VALUE);
 
   // 4. Create Worker instance with fetch routed to the synthetic API instance
@@ -65,50 +74,40 @@ before(async () => {
   };
   workerApp = createShareViewer(apiFetch as typeof fetch);
 
-  // 5. Register Admin user (Ana)
-  const anaReg = await apiClient.request("/api/auth/register", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      name: "Ana Staging",
-      email: "ana@staging.example.invalid",
-      password: "password1234",
-      organizationName: "QA SolarSim Dominicana",
-    }),
+  // 5. Seed the organization and its Admin user (Ana), then sign in
+  const organization = await seedOrganization(pool, {
+    name: "QA SolarSim Dominicana",
   });
-  assert.equal(anaReg.status, 200);
-  const anaData = (await anaReg.json()) as any;
-  anaToken = anaData.token;
-  anaUser = anaData.user;
+  await createAccount(pool, {
+    organizationId: organization.id,
+    email: "ana@staging.example.invalid",
+    name: "Ana Staging",
+    role: "ADMIN",
+    password: "password1234",
+  });
+  const anaLogin = await login(
+    apiClient,
+    "ana@staging.example.invalid",
+    "password1234",
+  );
+  assert.equal(anaLogin.status, 200);
+  anaToken = anaLogin.body.token;
+  anaUser = anaLogin.body.user;
 
-  // 6. Provision and register Reader user (Vera) in the same organization
-  const veraProvision = await apiClient.request("/api/users", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${anaToken}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
+  // 6. Ana creates the Reader account (Vera); Vera replaces the temporary password on first sign-in
+  const vera = await provisionAccount(
+    apiClient,
+    anaToken,
+    {
       name: "Vera Reader",
       email: "vera@staging.example.invalid",
-      password: "password1234",
       role: "LECTOR",
-    }),
-  });
-  assert.equal(veraProvision.status, 200);
-
-  const veraLogin = await apiClient.request("/api/auth/login", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      email: "vera@staging.example.invalid",
-      password: "password1234",
-    }),
-  });
-  assert.equal(veraLogin.status, 200);
-  const veraData = (await veraLogin.json()) as any;
-  veraToken = veraData.token;
-  veraUser = veraData.user;
+    },
+    "password1234",
+  );
+  const { token: veraSessionToken, ...veraSessionUser } = vera;
+  veraToken = veraSessionToken;
+  veraUser = veraSessionUser;
 });
 
 after(async () => {
@@ -428,7 +427,8 @@ test("Staging E2E: Demostración rigurosa del recorrido autenticado de 10 pasos"
     assert.equal(meResult?.role, "ADMIN");
     assert.equal(meResult?.organizationId, anaUser.organizationId);
 
-    // PASO 5: Ajustes → Organización y equipo carga miembros e invitaciones
+    // PASO 5: Ajustes → Organización y equipo carga miembros; las invitaciones ya no existen (una sola empresa) y la
+    // 2.17.1 muestra el motivo que da la API (410), no un aviso de servidor anticuado.
     const teamResult = await SyncService.getCompanyUsers(serverUrl, freshToken);
     assert.equal(
       teamResult.success,
@@ -439,29 +439,28 @@ test("Staging E2E: Demostración rigurosa del recorrido autenticado de 10 pasos"
       teamResult.users.length >= 2,
       "Paso 5: Debe cargar al menos Ana y Vera",
     );
-    const invitationsResult = await CompanyService.invitations(
-      serverUrl,
-      freshToken,
-    );
-    assert.equal(
-      invitationsResult.success,
-      true,
-      "Paso 5: Carga de invitaciones debe tener éxito",
-    );
-    assert.ok(
-      Array.isArray(invitationsResult.invitations),
-      "Paso 5: Invitaciones debe ser un arreglo",
+    // El cliente actual ya no las llama: las siguen pidiendo los escritorios 2.17.1 y 2.18.0.
+    const legacyGet = async (path: string) => {
+      const response = await fetchWithSessionRetry(`${serverUrl}/api/${path}`, {
+        headers: { Authorization: `Bearer ${freshToken}` },
+      });
+      return { status: response.status, body: await response.json() };
+    };
+    const invitationsResult = await legacyGet("organization/invitations");
+    assert.equal(invitationsResult.status, 410);
+    assert.match(
+      invitationsResult.body.error,
+      /invitaciones ya no existen/,
+      "Paso 5: la API da el motivo",
     );
 
-    // PASO 6: Centro empresarial → Organizaciones y equipo funciona
-    const orgsResult = await CompanyService.list(serverUrl, freshToken);
-    assert.equal(
-      orgsResult.success,
-      true,
-      "Paso 6: Centro empresarial lista organizaciones",
+    // PASO 6: La lista de organizaciones de los escritorios anteriores sigue dando solo la principal
+    const orgsResult = await legacyGet("organizations");
+    assert.equal(orgsResult.status, 200);
+    assert.deepEqual(
+      orgsResult.body.organizations.map((item: { id: string }) => item.id),
+      [anaUser.organizationId],
     );
-    assert.ok(orgsResult.organizations && orgsResult.organizations.length > 0);
-    assert.equal(orgsResult.organizations![0].id, anaUser.organizationId);
 
     // PASO 7: Sincronización se completa (push y pull hacia base de datos real PostgreSQL)
     const syncProject: ProjectSimulation = {

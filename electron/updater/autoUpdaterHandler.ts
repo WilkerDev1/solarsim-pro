@@ -1,4 +1,4 @@
-import { app, ipcMain, shell } from 'electron';
+import { app, autoUpdater as nativeUpdater, ipcMain, shell } from 'electron';
 import fs from 'fs';
 import https from 'https';
 import { installVerifiedLinuxPackage } from './linuxPackageUpdater';
@@ -6,6 +6,7 @@ import { assertNewerReleaseVersion, compareReleaseVersions } from './releaseVers
 import { selectEligibleRelease } from './releaseChannel';
 import { autoUpdater } from 'electron-updater';
 import { getMainWindow } from '../window/windowManager';
+import { closeForUpdateWithoutAsking } from '../window/unloadPrompt';
 import { isOpenableExternalUrl } from '../../shared/externalUrl';
 import { duplicateWindowsInstallError, installDownloadedWindowsUpdate, isPortableWindowsBuild, usesNsisAutoUpdate } from './windowsInstaller';
 
@@ -64,6 +65,8 @@ function fetchLatestGitHubRelease(): Promise<any> {
 export function registerAutoUpdater() {
   autoUpdater.allowPrerelease = app.getVersion().split('+')[0].includes('-');
   let linuxInstallInProgress = false;
+  // electron-updater lo emite con el instalador ya lanzado, justo antes de cerrar la app.
+  nativeUpdater.on('before-quit-for-update', closeForUpdateWithoutAsking);
   // AutoUpdater Events
   autoUpdater.on('checking-for-update', () => {
     sendUpdateStatus({ state: 'checking' });
@@ -218,7 +221,7 @@ export function registerAutoUpdater() {
   ipcMain.handle('quit-and-install', async () => {
     if (process.platform === 'linux') return { success: false, error: 'Instala un paquete Linux con firma verificada.' };
     if (isPortableWindows) return { success: false, error: PORTABLE_UPDATE_ERROR };
-    installDownloadedWindowsUpdate(autoUpdater);
+    return installDownloadedWindowsUpdate(autoUpdater);
   });
 
   ipcMain.handle('install-linux-package', async (_event, packageType: 'pacman' | 'deb', version: string) => {
@@ -242,6 +245,7 @@ export function registerAutoUpdater() {
       }, () => sendUpdateStatus({ state: 'installing' }));
 
       // Installation successful, restart app
+      closeForUpdateWithoutAsking();
       app.relaunch();
       app.quit();
       return { success: true };

@@ -213,7 +213,9 @@ export function createPersistedDocumentAssets(options: { hash?: DocumentAssetHas
   const collapseState = (state: Rec, pass: Pass): Rec => {
     const top = workspace(state, pass);
     const archives = mapRecord(state.organizationWorkspaces, (archive) => isRecord(archive) ? workspace(archive, pass) : archive);
-    return archives === state.organizationWorkspaces ? top : { ...top, organizationWorkspaces: archives };
+    const parcels = mapRecord(state.accountPending, (parcel) => isRecord(parcel) ? workspace(parcel, pass) : parcel);
+    if (archives === state.organizationWorkspaces && parcels === state.accountPending) return top;
+    return { ...top, ...(archives === undefined ? {} : { organizationWorkspaces: archives }), ...(parcels === undefined ? {} : { accountPending: parcels }) };
   };
 
   /** Expands one workspace: proposals and company images through every `asset:sha256:`, quotations only by their prefix. */
@@ -235,11 +237,14 @@ export function createPersistedDocumentAssets(options: { hash?: DocumentAssetHas
     return { ...expanded, ...held };
   };
   const expandState = (state: Rec): Rec => {
-    const { organizationWorkspaces, ...top } = state;
+    const { organizationWorkspaces, accountPending, ...top } = state;
     const expanded = expandWorkspace(top);
-    if (organizationWorkspaces === undefined) return expanded;
-    const archives = mapRecord(organizationWorkspaces, (archive) => (isRecord(archive) ? expandWorkspace(archive) : archive));
-    return { ...expanded, organizationWorkspaces: archives };
+    const each = (value: unknown) => mapRecord(value, (archive) => (isRecord(archive) ? expandWorkspace(archive) : archive));
+    return {
+      ...expanded,
+      ...(organizationWorkspaces === undefined ? {} : { organizationWorkspaces: each(organizationWorkspaces) }),
+      ...(accountPending === undefined ? {} : { accountPending: each(accountPending) }),
+    };
   };
 
   /** Valid entries of the side key; a corrupt or missing key reads as empty. */

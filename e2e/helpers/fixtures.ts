@@ -8,7 +8,8 @@ import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import { BENCHMARK_PROJECT } from '../../src/engine/referenceCase';
 import { calculateProjectFinancialSummary } from '../../src/engine/financeEngine';
 import { DEFAULT_FEATURE_SETTINGS, energyCalculationMode, normalizeFeatureSettings } from '../../shared/applicationFeatures';
-import type { AttachedPDFDocument, ProjectSimulation, UserRole } from '../../src/types';
+import type { AccountRole } from '../../shared/accounts';
+import type { AttachedPDFDocument, ProjectSimulation } from '../../src/types';
 
 /** Orígenes sintéticos (TLD `.invalid`, RFC 2606): ninguna petición puede salir de verdad hacia ellos. */
 export const API_ORIGIN = 'https://api.e2e-solarsim.invalid';
@@ -20,24 +21,18 @@ export const SYNTHETIC_GEMINI_KEY = 'e2e-sintetica-sin-valor-real';
 export const STORAGE_KEY = 'solarsim-pro-storage';
 
 export interface SyntheticAccount {
-  role: UserRole;
+  role: AccountRole;
   id: string;
   name: string;
   email: string;
   password: string;
-  token: string;
 }
 
 export const ACCOUNTS: Record<'ADMIN' | 'EDITOR' | 'LECTOR', SyntheticAccount> = {
-  ADMIN: { role: 'ADMIN', id: 'u-e2e-admin', name: 'Admin Sintética', email: 'admin@e2e-solarsim.invalid', password: 'clave-sintetica-admin', token: 'e2e-token-admin' },
-  EDITOR: { role: 'EDITOR', id: 'u-e2e-editor', name: 'Editora Sintética', email: 'editor@e2e-solarsim.invalid', password: 'clave-sintetica-editor', token: 'e2e-token-editor' },
-  LECTOR: { role: 'LECTOR', id: 'u-e2e-lector', name: 'Lector Sintético', email: 'lector@e2e-solarsim.invalid', password: 'clave-sintetica-lector', token: 'e2e-token-lector' },
+  ADMIN: { role: 'ADMIN', id: 'u-e2e-admin', name: 'Admin Sintética', email: 'admin@e2e-solarsim.invalid', password: 'clave-sintetica-admin' },
+  EDITOR: { role: 'EDITOR', id: 'u-e2e-editor', name: 'Editora Sintética', email: 'editor@e2e-solarsim.invalid', password: 'clave-sintetica-editor' },
+  LECTOR: { role: 'LECTOR', id: 'u-e2e-lector', name: 'Lector Sintético', email: 'lector@e2e-solarsim.invalid', password: 'clave-sintetica-lector' },
 };
-
-export const userJson = (account: SyntheticAccount) => ({
-  id: account.id, name: account.name, email: account.email, role: account.role,
-  organizationId: ORG_ID, organizationName: ORG_NAME, isActive: true, canEditIdentity: account.role === 'ADMIN',
-});
 
 export const FEATURE_SETTINGS = { ...DEFAULT_FEATURE_SETTINGS, quotations: true };
 

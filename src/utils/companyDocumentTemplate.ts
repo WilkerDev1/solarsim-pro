@@ -2,6 +2,15 @@ import type { CompanyProfile, DocumentCustomization } from '../types';
 import { DEFAULT_DOCUMENT_CUSTOMIZATION } from '../constants/defaultDocumentCustomization';
 import { companyDocumentSnapshot } from './companyDocumentSnapshot';
 import { KNOWN_FACTORY_VALUES, isInheritedIssuerName, issuerDisplayName, templateTexts } from '../../shared/documentTexts';
+import { DEFAULT_LOCAL_COMPANY } from '../types/companyProfile';
+import { isBuiltInIssuer } from '../features/brand/electsunBrand';
+
+/** Copia del emisor sin marca que hacía el membrete de fábrica sin configurar al crear una propuesta (todo vacío). */
+const FACTORY_DOCUMENT_COPY = companyDocumentSnapshot(DEFAULT_LOCAL_COMPANY) as Record<string, unknown>;
+
+/** ¿Los datos del emisor guardados (salvo el nombre) son todos los de esa copia o no se guardaron? */
+const isFactoryDocumentCopy = (template: DocumentCustomization) => Object.entries(FACTORY_DOCUMENT_COPY)
+  .every(([field, value]) => field === 'companyName' || [undefined, value].includes((template as Record<string, unknown>)[field]));
 
 /**
  * Keep reusable document settings, excluding private data from a particular proposal.
@@ -15,11 +24,15 @@ export function reusableDocumentTemplate(customization: DocumentCustomization): 
 
 /**
  * Plantilla lista para guardar: la identidad igual a la del membrete no se copia, para que las propuestas nuevas tomen
- * la vigente; solo queda lo que la plantilla cambia de verdad. La razón social copiada tampoco cuenta como cambio.
+ * la vigente; solo queda lo que la plantilla cambia de verdad. La razón social copiada y «Mi empresa» tampoco
+ * cuentan como cambio.
  */
 export function withoutCompanyIdentity(template: DocumentCustomization, company: CompanyProfile): DocumentCustomization {
   const identity = companyDocumentSnapshot(company) as Record<string, unknown>;
-  const inherited = (field: string, value: unknown) => value === undefined || value === identity[field]
+  // Del de fábrica sin configurar, también su copia sin marca (contacto y logos vacíos de las propuestas antiguas), solo
+  // si el documento entero conserva esa copia (`isFactoryDocumentCopy`): un vacío elegido a propósito se respeta.
+  const factoryCopy = isBuiltInIssuer(company) && isFactoryDocumentCopy(template) ? FACTORY_DOCUMENT_COPY : undefined;
+  const inherited = (field: string, value: unknown) => value === undefined || value === identity[field] || (!!factoryCopy && value === factoryCopy[field])
     || (field === 'companyName' && typeof value === 'string' && isInheritedIssuerName(value, company.name));
   return Object.fromEntries(Object.entries(template).filter(([field, value]) => !(field in identity) || !inherited(field, value)));
 }

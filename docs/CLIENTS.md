@@ -52,7 +52,7 @@ Las escrituras van a `clientChanges` (revisión + `baseVersion`) y los borrados 
 
 El transporte HTTP (`src/services/clientSyncService.ts`) es inyectable (`ClientSyncService.setTransportFactory`). Las pruebas no tocan la red.
 
-Los clientes forman parte del espacio de trabajo (`organizationWorkspace`). Los creados en modo local permanecen en el espacio local y **nunca se asignan automáticamente** a una organización al iniciar sesión.
+Los clientes forman parte del espacio de trabajo (`organizationWorkspace`). Los creados sin cuenta (versiones anteriores) permanecen en el espacio local y **nunca se asignan automáticamente** a la organización: solo se copian con la [importación explícita](WEB_RUNTIME.md#propuestas-de-este-equipo-sin-cuenta), donde el mismo RNC o cédula es el cliente que Electsun ya tiene.
 
 ## Interfaz
 

@@ -32,8 +32,9 @@ import type { LlmClient } from '../../../services/llm/types';
 import { nextRadioIndex } from '../../simulator/params/ui/ToggleGroup';
 import { AI_KEY_PLACEHOLDERS, OrganizationAiKeyPanel } from './OrganizationAiKeyPanel';
 import { VoiceNotesSettings } from './VoiceNotesSettings';
+import { confirmLeave, useLeaveButton, WAITING_FOR_SAVE } from '../../../features/shell/viewLeaveGuard';
 import { useOpenSettingsSection } from '../settingsNavigationContext';
-import { getWebDefaultApiOrigin, pinnedApiOrigin } from '../../../platform/runtime';
+import { getWebDefaultApiOrigin, isElectron, pinnedApiOrigin } from '../../../platform/runtime';
 
 /** Dónde se consigue la clave de cada proveedor. */
 const KEY_SOURCE: Record<AiProvider, { site: string; keyUrl: string; keyHint: string }> = {
@@ -498,7 +499,7 @@ export const IntegrationsSection: React.FC = () => {
   const [workerTestResult, setWorkerTestResult] = useState<{ tested: boolean; success: boolean; message: string } | null>(null);
 
   // Central Server Local State
-  // Web con `apiOrigin` fijado por el despliegue: la URL se muestra en solo lectura (no desviar sesiones de staging/producción).
+  // Servidor fijado (web con `apiOrigin` del despliegue y Electron, siempre producción): la URL se muestra en solo lectura.
   const pinnedServerUrl = pinnedApiOrigin();
   const [serverUrlInput, setServerUrlInput] = useState(pinnedServerUrl ?? (syncSettings.serverUrl || getWebDefaultApiOrigin()));
   const [pingState, setPingState] = useState<{ testing: boolean; result: PingResult | null }>({
@@ -533,14 +534,21 @@ export const IntegrationsSection: React.FC = () => {
     }
   };
 
-  const handleTestPing = async () => {
+  const { waiting: waitingForSave, press: pressPing } = useLeaveButton();
+  const handleTestPing = () => pressPing(async () => {
+    const serverUrl = serverUrlInput.trim().replace(/\/+$/, '');
+    const currentUrl = () => useSimulationStore.getState().syncSettings.serverUrl;
     setPingState({ testing: true, result: null });
     const res = await SyncService.testConnection(serverUrlInput);
-    setPingState({ testing: false, result: res });
-    if (res.online) {
-      setSyncSettings({ serverUrl: serverUrlInput.trim().replace(/\/+$/, '') });
+    // Otro servidor cierra la sesión y, con ella, la página que haya debajo de Ajustes con cambios sin guardar.
+    if (res.online && serverUrl !== currentUrl() && !(await confirmLeave())) {
+      setServerUrlInput(currentUrl());
+      setPingState({ testing: false, result: null });
+      return;
     }
-  };
+    setPingState({ testing: false, result: res });
+    if (res.online) setSyncSettings({ serverUrl });
+  });
 
   const handleManualSync = async () => {
     setSyncFeedback(null);
@@ -716,17 +724,18 @@ export const IntegrationsSection: React.FC = () => {
                 />
                 <button
                   type="button"
-                  onClick={handleTestPing}
+                  onClick={() => void handleTestPing()}
                   disabled={pingState.testing}
+                  aria-busy={waitingForSave}
                   className="px-4 py-2 rounded-xl text-xs font-bold border border-slate-200 dark:border-[#27272a] hover:bg-slate-50 dark:hover:bg-[#27272a] text-slate-700 dark:text-zinc-200 transition-colors cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
                 >
                   {pingState.testing && <RefreshCw className="w-3 h-3 animate-spin" />}
-                  <span>Ping</span>
+                  <span aria-live="polite">{waitingForSave ? WAITING_FOR_SAVE : 'Ping'}</span>
                 </button>
               </div>
               {pinnedServerUrl && (
                 <p id="pinned-server-url-hint" className="mt-1.5 text-[11px] text-slate-500 dark:text-zinc-400">
-                  Fijado por esta instalación web; no se puede cambiar aquí.
+                  {isElectron() ? 'Fijado en la app de escritorio; no se puede cambiar aquí.' : 'Fijado por esta instalación web; no se puede cambiar aquí.'}
                 </p>
               )}
             </div>

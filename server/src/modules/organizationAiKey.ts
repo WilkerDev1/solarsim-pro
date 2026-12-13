@@ -105,6 +105,28 @@ function statusFor(user: AuthUser, stored: StoredAiKey, route: KeyRoute) {
   return status;
 }
 
+/** Status of every provider's key as `user` may see it (`GET /api/organization/ai-keys`, `/api/bootstrap`). */
+export async function organizationAiKeysStatus(
+  db: Pool | PoolClient,
+  vault: AiKeyVault,
+  user: AuthUser,
+): Promise<OrganizationAiKeysStatus> {
+  const entries = await Promise.all(
+    AI_PROVIDERS.map(async (provider) => [
+      provider,
+      statusFor(
+        user,
+        await readOrganizationAiKey(db, vault, user.organizationId, provider),
+        { provider },
+      ),
+    ]),
+  );
+  return {
+    organizationId: user.organizationId,
+    providers: Object.fromEntries(entries),
+  };
+}
+
 /** `legacy`: the route of 2.16.0, always Gemini, whose responses do not name the provider. */
 interface KeyRoute {
   provider: AiProvider;
@@ -259,25 +281,7 @@ export function registerOrganizationAiKeyRoutes(
   app.get(ORGANIZATION_AI_KEYS_PATH, async (c) => {
     const user = await session(c);
     if (!user) return c.json({ error: "No autorizado" }, 401);
-    const entries = await Promise.all(
-      AI_PROVIDERS.map(async (provider) => [
-        provider,
-        statusFor(
-          user,
-          await readOrganizationAiKey(
-            pool,
-            vault,
-            user.organizationId,
-            provider,
-          ),
-          { provider },
-        ),
-      ]),
-    );
-    return c.json({
-      organizationId: user.organizationId,
-      providers: Object.fromEntries(entries),
-    } satisfies OrganizationAiKeysStatus);
+    return c.json(await organizationAiKeysStatus(pool, vault, user));
   });
   registerKey(`${ORGANIZATION_AI_KEYS_PATH}/:provider`, (c) => {
     const provider = c.req.param("provider");

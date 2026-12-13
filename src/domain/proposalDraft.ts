@@ -71,7 +71,7 @@ export function buildProjectFromDraft(state:SimulationStore,input:ExtractedInvoi
       // Identidad de la propuesta nueva: la de la fábrica única (ADR 0009); el consumo es el del borrador, así que la marca de
       // consumo estimado de fábrica no aplica (create_proposal la pone si no hubo consumo).
       ...(createNewProject?{...newProposalIdentity({id:createProjectId(),now,sequence:seq!,user,serverUrl:user?state.syncSettings.serverUrl.trim().replace(/\/+$/,''):undefined}),
-        companyProfileId:state.activeCompanyId,consumptionEstimate:undefined}
+        companyProfileId:state.getActiveCompany().id,consumptionEstimate:undefined}
         :projectMutationMetadata(base,state.syncSettings)),
       updatedAt:now,lastModifiedAt:now,lastModifiedBy:user?.name || base.lastModifiedBy || 'Ing. Solar',
       client:{...base.client,name:data.clientName || base.client.name,company:data.companyName ?? base.client.company,address:data.address ?? base.client.address,

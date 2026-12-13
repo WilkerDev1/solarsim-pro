@@ -4,7 +4,7 @@ import { normalizeTariffCode } from './tariffRules';
 
 /** Removes duplicate/version suffixes such as "(Copia)" or "(V2)" from a client name. */
 export function cleanClientName(name: string): string {
-  return name.replace(/\s*\((?:Copia|Copia Importada|COPIA|V\d+|C\d+)\)\s*/gi, '').trim();
+  return name.replace(/\s*\((?:Copia|Copia Importada|Copia local|COPIA|V\d+|C\d+)\)\s*/gi, '').trim();
 }
 
 /** Human label for a tariff code; CEPM uses its own RBT/RMT schedule. */

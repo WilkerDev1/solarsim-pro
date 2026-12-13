@@ -2,6 +2,7 @@ import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import pg from "pg";
 import { createApp } from "../src/app.js";
+import { primaryFollowsRequest } from "./helpers/primaryOrganization.js";
 import { asClient } from "./helpers/clientHeader.js";
 import { migrateDatabase } from "../src/database/migrations.js";
 import { normalizeTaxId, validateClientInput } from "../../shared/clients.js";
@@ -9,6 +10,7 @@ import {
   startEphemeralPostgres,
   type EphemeralPostgres,
 } from "./helpers/ephemeralPostgres.js";
+import { provisionAccount, seedAdmin } from "./helpers/accounts.js";
 const secret =
   "test-only-private-secret-never-used-outside-local-tests-0123456789";
 let database: EphemeralPostgres;
@@ -31,30 +33,16 @@ async function request(
   });
   return { status: response.status, body: (await response.json()) as any };
 }
-async function register(name: string, organizationName?: string) {
-  const result = await request("POST", "/api/auth/register", undefined, {
-    name,
-    email: `${name}@example.test`,
-    password: "isolated-password",
-    organizationName,
-  });
-  assert.equal(result.status, 200);
-  return { ...result.body.user, token: result.body.token };
-}
+/** A new organization with its ADMIN, seeded in the database (public registration is not a fixture). */
+const register = (name: string, organizationName?: string) =>
+  seedAdmin(pool, app, name, { organizationName });
 async function provision(role: string, name: string, owner = admin) {
-  const created = await request("POST", "/api/users", owner, {
-    name,
-    email: `${name}@example.test`,
-    password: "isolated-password",
-    role,
-  });
-  assert.equal(created.status, 200);
-  const login = await request("POST", "/api/auth/login", undefined, {
-    email: `${name}@example.test`,
-    password: "isolated-password",
-  });
-  assert.equal(login.status, 200);
-  return { ...login.body.user, token: login.body.token };
+  return provisionAccount(
+    app,
+    owner.token,
+    { name, email: `${name}@example.test`, role },
+    "isolated-password",
+  );
 }
 const project = (id: string, clientId?: unknown, baseVersion?: number) => ({
   id,
@@ -72,7 +60,12 @@ before(
     pool = database.pool;
     await migrateDatabase(pool);
     await migrateDatabase(pool);
-    app = asClient(createApp({ pool, jwtSecret: secret, logging: false }));
+    app = asClient(
+      primaryFollowsRequest(
+        createApp({ pool, jwtSecret: secret, logging: false }),
+        pool,
+      ),
+    );
     admin = await register("clients-admin");
     other = await register("clients-other", "Otra empresa");
     editor = await provision("EDITOR", "clients-editor");

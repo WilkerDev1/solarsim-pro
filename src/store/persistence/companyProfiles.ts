@@ -1,6 +1,7 @@
 import { DEFAULT_LOCAL_COMPANY } from "../../types/companyProfile";
 import type { CompanyProfile } from "../../types/companyProfile";
-const factory: Partial<CompanyProfile> = {
+/** Valores de ejemplo que sembraban versiones antiguas en el membrete local de fábrica (no son datos de nadie). */
+export const FACTORY_EXAMPLE_COMPANY: Partial<CompanyProfile> = {
   rncOrId: "1-31-12345-6",
   phone: "809-555-0100",
   email: "contacto@electsun.com.do",
@@ -25,8 +26,8 @@ export function normalizeCompanyProfiles(
     .map((p) => {
       const next = { ...p };
       if (migrateFactory && p.id === DEFAULT_LOCAL_COMPANY.id && !p.dataVersion)
-        for (const key of Object.keys(factory) as (keyof CompanyProfile)[])
-          if (next[key] === factory[key])
+        for (const key of Object.keys(FACTORY_EXAMPLE_COMPANY) as (keyof CompanyProfile)[])
+          if (next[key] === FACTORY_EXAMPLE_COMPANY[key])
             Object.assign(next, { [key]: DEFAULT_LOCAL_COMPANY[key] });
       next.dataVersion = 1;
       return next;

@@ -199,7 +199,8 @@ export interface EquipmentSlice {
   updateEquipmentItem: (id: string, updates: Partial<SolarEquipmentItem>, options?: { recordPrices?: boolean }) => string[];
   removeEquipmentItem: (id: string) => void;
   resetEquipmentCatalogToDefaults: () => void;
-  syncEquipmentWithServer: () => Promise<{ success: boolean; message: string }>;
+  /** `transport: 'idle'`: descarga por inactividad (primera configuración, `accessBootstrap.ts`). */
+  syncEquipmentWithServer: (options?: import('../services/syncService').CollectionSyncOptions) => Promise<{ success: boolean; message: string }>;
 
   // 🏷️ Gestión de Precios por Proveedor
   /** `priceSource: 'agent'` registra el cambio con la fuente del agente (`update_supplier_price`). */
@@ -214,7 +215,6 @@ export interface EquipmentSlice {
 export interface SyncAuthSlice {
   workspaceScope: string;
   organizationWorkspaces: Record<string, import('./sync/organizationWorkspace').OrganizationWorkspace>;
-  switchOrganization: (organizationId: string) => Promise<{ success: boolean; error?: string }>;
   sessionGeneration: number;
   projectDeletionQueue: Array<{
     scope: string;
@@ -235,23 +235,89 @@ export interface SyncAuthSlice {
   syncFeedbackMessage: string | null;
 
   setSyncSettings: (settings: Partial<SyncSettings>) => void;
-  loginUser: (email: string, password: string) => Promise<{ success: boolean; error?: string }>;
-  registerUser: (name: string, email: string, password: string, organizationName?: string) => Promise<{ success: boolean; error?: string }>;
+  loginUser: (email: string, password: string) => Promise<{ success: boolean; error?: string; code?: string }>;
+  /**
+   * La contraseña temporal se tecleó en esta sesión de la app: el paso «Crea tu nueva contraseña» no la vuelve a pedir. El
+   * texto vive en una variable del slice, nunca en el estado ni en el disco; `matchesTemporaryPassword` la compara.
+   */
+  temporaryPasswordKnown: boolean;
+  matchesTemporaryPassword: (value: string) => boolean;
+  /** `POST /api/auth/password`; `currentPassword` solo si la temporal no se tecleó ahora. Sustituye el token y continúa. `unconfirmed`: sin respuesta, pudo cambiar. */
+  changePassword: (newPassword: string, currentPassword?: string) => Promise<{ success: boolean; error?: string; code?: string; retryAfterSeconds?: number; unconfirmed?: boolean }>;
+  /** Última cuenta conocida de este espacio (features/session/knownAccount.ts); viaja con él y se usa sin red. */
+  knownAccount: import('../../shared/accounts').AccountProfile | null;
+  /** Guarda la ficha que devolvió el servidor (la de otra cuenta se descarta). */
+  applyAccountProfile: (profile: unknown) => void;
+  /** `GET /api/me/profile` en segundo plano; sin red o con una API anterior queda la última conocida. */
+  refreshKnownAccount: () => Promise<void>;
+  /** Cuenta que usó este espacio por última vez: si entra otra, sus pendientes se apartan (store/sync/accountHandover.ts). */
+  lastAccountId: string | null;
+  /** Pendientes apartados, por `servidor|organización|cuenta`, hasta que su dueño vuelva a entrar en este equipo. */
+  accountPending: Record<string, import('./sync/accountHandover').AccountParcel>;
+  /** La última cuenta de este equipo fue suspendida o retirada por el servidor: sus datos quedan archivados. */
+  accessBlock: AccessBlock | null;
+  /** Aviso de cierre de sesión con cambios sin sincronizar (no se persiste). */
+  signOutPrompt: { open: boolean; syncing: boolean; error: string | null };
+  /** «Cerrar sesión» de la interfaz: sin pendientes cierra; con ellos abre el aviso. */
+  requestSignOut: () => void;
+  cancelSignOut: () => void;
+  /** Sincroniza y cierra solo si no quedó nada sin subir. */
+  syncAndSignOut: () => Promise<void>;
+  /** Guarda en disco y cierra: los pendientes quedan archivados y se suben al volver a entrar con la misma cuenta. */
+  keepAndSignOut: () => void;
+  /** Cierra la sesión y vuelve a la puerta de acceso; el espacio de la organización queda archivado en este equipo. */
   logoutUser: () => void;
+  /**
+   * Primera configuración (persistida): `pending` hasta que los pasos críticos se descargan y un guardado en disco lo
+   * confirma; `null` sin sesión en datos anteriores a la puerta. Ver src/features/session/accessBootstrap.ts.
+   */
+  accessBootstrap: import('../features/session/accessBootstrap').AccessBootstrap | null;
+  /** Progreso visible de la primera configuración (no se persiste). */
+  accessBootstrapRun: AccessBootstrapRun | null;
+  /** Ejecuta (o reanuda) los pasos críticos y, al terminar, lanza los diferidos en segundo plano. */
+  runAccessBootstrap: () => Promise<import('../features/session/accessBootstrap').BootstrapOutcome>;
   /** `fullPull` descarga toda la organización aunque haya cursor (resincronización manual). */
   syncProjectsWithServer: (silent?: boolean, options?: { fullPull?: boolean }) => Promise<{ success: boolean; message: string; reason?: import('../features/session/cloudAccess').CloudAccessReason }>;
   /**
    * Diálogo «Tu sesión expiró por seguridad» (no se persiste). `dismissedKey` = sesión expirada (`reauthKey`) para la
-   * que el usuario eligió «Continuar sin conexión»: no se vuelve a abrir sola para ella.
+   * que el usuario eligió «Continuar sin conexión»: no se vuelve a abrir sola para ella, salvo una vez al reconectar si lo
+   * descartó sin red (`dismissedOffline`).
    */
-  reauthPrompt: { open: boolean; dismissedKey: string | null };
+  reauthPrompt: { open: boolean; dismissedKey: string | null; dismissedOffline?: boolean; code?: string };
   /** Abre el diálogo si la sesión requiere reautenticación y no se descartó (arranque e invalidación). */
-  ensureReauthPrompt: () => void;
+  ensureReauthPrompt: (options?: { reconnected?: boolean }) => void;
   dismissReauthPrompt: () => void;
   /** «Iniciar sesión» de una acción bloqueada: el diálogo si la sesión expiró; si no hay cuenta, Ajustes › Cuenta. */
   requestSignIn: () => void;
   triggerAutoSync: (immediate?: boolean) => void;
-  validateSession: () => Promise<{ valid: boolean; user?: UserProfile | null; error?: string }>;
+  validateSession: (options?: import('../services/syncService').TransportOptions) => Promise<{ valid: boolean; user?: UserProfile | null; error?: string }>;
+}
+
+export interface AccessBlock {
+  /** Espacio archivado (`servidor|organización`). */
+  scope: string;
+  accountId: string;
+  email: string;
+  name: string;
+  /** `account_disabled` u `organization_retired`. */
+  code: string;
+  at: string;
+  pendingCount: number;
+}
+
+export interface AccessBootstrapStepView {
+  status: 'waiting' | 'running' | 'done' | 'error';
+  detail?: string;
+  progress?: { done: number; total: number };
+  /** Bytes recibidos mientras llega la respuesta (antes del recuento); `total` con `Content-Length`, si no `null`. */
+  bytes?: { received: number; total: number | null };
+}
+
+export interface AccessBootstrapRun {
+  scope: string;
+  running: boolean;
+  steps: Record<import('../features/session/accessBootstrap').CriticalBootstrapStep, AccessBootstrapStepView>;
+  failure: { step: import('../features/session/accessBootstrap').CriticalBootstrapStep | 'save'; reason: import('../features/session/accessBootstrap').BootstrapFailureReason; message: string } | null;
 }
 
 export interface ImportExportSlice {
@@ -259,6 +325,8 @@ export interface ImportExportSlice {
     incomingProject: ProjectSimulation;
     conflictingProject: ProjectSimulation;
     reason: string;
+    /** Archivo con cotizaciones: se restauran al resolver, cuando ya se sabe a qué propuesta quedan unidas. */
+    backup?: unknown;
   } | null;
 
   exportProjectAsJSON: (id?: string) => void;
@@ -380,11 +448,13 @@ export interface UISlice {
 
 export interface FolderSlice {
   folders: ProjectFolder[];
-  folderChanges: Record<string, { revision: string; ownerId?: string; baseVersion: number; serverFolder?: ProjectFolder }>;
+  /** `serverFolder`/`serverDeleted` describen un conflicto sin resolver: cambió o se borró en el servidor con cambios locales sin enviar. */
+  folderChanges: Record<string, { revision: string; ownerId?: string; baseVersion: number; serverFolder?: ProjectFolder; serverDeleted?: boolean }>;
   folderDeletionQueue: { id: string; ownerId?: string; baseVersion: number }[];
   folderSyncFeedback: string | null;
-  resolveFolderConflict: (id: string, resolution: 'accept_server' | 'keep_local') => void;
-  syncFoldersWithServer: () => Promise<{ success: boolean; message: string }>;
+  /** `discard_foreign`: un ADMIN descarta el conflicto de otra cuenta de este equipo (queda lo que diga el servidor). */
+  resolveFolderConflict: (id: string, resolution: 'accept_server' | 'keep_local' | 'discard_foreign') => void;
+  syncFoldersWithServer: (options?: import('../services/syncService').CollectionSyncOptions) => Promise<{ success: boolean; message: string }>;
   activeFolderId: string | null;
   activeTeamMemberFilter: string | null;
 
@@ -401,14 +471,12 @@ export interface CompanyProfileSlice {
   activeCompanyId: string;
   localUserProfile: LocalUserProfile;
 
-  addCompany: (companyData: Omit<CompanyProfile, 'id' | 'createdAt' | 'updatedAt'> & { id?: string; createdAt?: string; updatedAt?: string }) => string;
-  updateCompany: (id: string, partial: Partial<CompanyProfile>) => void;
-  deleteCompany: (id: string) => void;
   setActiveCompany: (id: string) => void;
-  updateLocalUserProfile: (partial: Partial<LocalUserProfile>) => void;
   getActiveCompany: () => CompanyProfile;
-  syncOrganizationCompanyProfile: () => Promise<{ success: boolean; error?: string }>;
-  saveOrganizationCompanyProfile: (profile: Partial<CompanyProfile>, baseVersion: number) => Promise<{ success: boolean; error?: string }>;
+  /** `prefetched`: perfil ya descargado con `/api/bootstrap` (primera configuración); no se vuelve a pedir. */
+  syncOrganizationCompanyProfile: (options?: import('../services/syncService').TransportOptions & { prefetched?: { profile: Partial<import('../types').CompanyProfile>; version: number } }) => Promise<{ success: boolean; error?: string }>;
+  /** `reason`: el servidor no respondió o la sesión expiró durante el guardado (no es un rechazo de los datos). */
+  saveOrganizationCompanyProfile: (profile: Partial<CompanyProfile>, baseVersion: number) => Promise<{ success: boolean; error?: string; reason?: 'unreachable' | 'session' }>;
 
 }
 
@@ -490,7 +558,7 @@ export interface QuotationSlice {
    * Una pasada a la vez. Una llamada durante la pasada (una edición) la repite al terminar; con `joinRunning` (apertura del
    * catálogo, sincronización global) se une a la pasada en curso sin repetirla.
    */
-  syncQuotationsWithServer: (options?: { joinRunning?: boolean }) => Promise<{ success: boolean; message: string }>;
+  syncQuotationsWithServer: (options?: import('../services/syncService').CollectionSyncOptions & { joinRunning?: boolean }) => Promise<{ success: boolean; message: string }>;
 }
 
 /**
@@ -512,8 +580,20 @@ export interface QuotationLibrarySlice {
   setDefaultQuotationSignature: (id: string) => QuotationActionResult;
   deleteQuotationSignature: (id: string) => QuotationActionResult;
   resolveQuotationLibraryConflict: (kind: LibraryKind, id: string, resolution: 'accept_server' | 'keep_local') => void;
-  syncQuotationLibraryWithServer: () => Promise<{ success: boolean; message: string }>;
+  syncQuotationLibraryWithServer: (options?: import('../services/syncService').CollectionSyncOptions) => Promise<{ success: boolean; message: string }>;
 }
+
+/** Importación explícita de lo guardado en este equipo sin cuenta (docs/WEB_RUNTIME.md, «Propuestas de este equipo sin cuenta»). */
+export interface LocalImportSlice {
+  /** De la instalación, no de un espacio ni de una cuenta. */
+  localImport: import('./sync/localImport').LocalImportState;
+  importLocalProposals: () => Promise<{ ok: true } & import('./sync/localImport').LocalImportOffer | { ok: false; error: string }>;
+  declineLocalImport: () => void;
+  acknowledgeReaderLocalImport: () => void;
+  /** Copias intactas que chocaron con el servidor: gana el servidor; las de un id de otra organización (`foreign`) reciben otro. Devuelve cuántas propuestas dejaron de estar en conflicto. */
+  settleLocalImport: (foreign?: import('./sync/localImportForeign').ForeignIds) => number;
+}
+
 import { FeatureSettingsSlice } from './slices/featureSettingsSlice';
 import type { OrganizationAiKeySlice } from './slices/organizationAiKeySlice';
 import { AgentSlice } from './slices/agentSlice';
@@ -536,6 +616,7 @@ export type SimulationStore = ProjectSlice &
   FeatureSettingsSlice &
   OrganizationAiKeySlice &
   AgentSlice &
+  LocalImportSlice &
   EquipmentPriceSlice;
 
 export type SimulationState = SimulationStore;

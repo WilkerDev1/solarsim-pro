@@ -1,6 +1,6 @@
 import { cleanClientName } from '../../shared/proposalPresentation';
-import { createDocumentTextContext, issuerDisplayName, resolveDocumentText, RETIRED_COMPANY_NAMES, type DocumentTextContext } from '../../shared/documentTexts';
-import { DEFAULT_LOCAL_COMPANY } from '../types/companyProfile';
+import { createDocumentTextContext, isPlaceholderCompanyName, issuerDisplayName, resolveDocumentText, type DocumentTextContext } from '../../shared/documentTexts';
+import { ELECTSUN_BRAND_COMPANY, brandedOrganizationCompany, isFactoryNamedCompany, isUnconfiguredFactoryCompany, namedIssuer } from '../features/brand/electsunBrand';
 import type { CompanyProfile, FinancialSummaryResult, ProjectSimulation } from '../types';
 import type { EnergyCalculationMode } from '../../shared/applicationFeatures';
 import { calculateProjectFinancialSummary } from '../engine/financeEngine';
@@ -14,13 +14,19 @@ import { resolveAssumptions } from '../../shared/assumptions';
 type SummaryFields = Pick<FinancialSummaryResult, 'annualConsumptionKWh' | 'annualProductionKWh' | 'systemCapacityKWp' | 'energyCoveragePct'>;
 
 /**
- * Membrete emisor de una propuesta. Si el suyo no está en este equipo, o es el local de fábrica sin configurar (las
- * propuestas creadas antes de iniciar sesión), vale el compartido de la organización.
+ * Membrete emisor de una propuesta guardada. Si el suyo no está en este equipo, o es el local de fábrica con un nombre
+ * sembrado (regla histórica), vale el compartido de la organización, resuelto con la marca; sin organización, un local de
+ * fábrica sin configurar es la marca de fábrica de Electsun (sin sesión, igual que en línea). El nombre de marcador «Mi
+ * empresa» nunca se imprime: si lo tiene el membrete o lo guardó la propuesta, el emisor lleva su nombre vigente.
  */
-export function documentCompany(companies: readonly CompanyProfile[], project: Pick<ProjectSimulation, 'companyProfileId'>): CompanyProfile | undefined {
+export function documentCompany(companies: readonly CompanyProfile[], project: Pick<ProjectSimulation, 'companyProfileId' | 'customization'>): CompanyProfile | undefined {
   const own = companies.find((company) => company.id === project.companyProfileId);
-  const unconfigured = own?.id === DEFAULT_LOCAL_COMPANY.id && (RETIRED_COMPANY_NAMES.includes(own.name) || issuerDisplayName(own) === DEFAULT_LOCAL_COMPANY.name);
-  return own && !unconfigured ? own : companies.find((company) => company.organizationId) ?? own;
+  const issuer = own && !isFactoryNamedCompany(own) ? own
+    : companies.find((company) => company.organizationId) ?? (isUnconfiguredFactoryCompany(own) ? ELECTSUN_BRAND_COMPANY : own);
+  // Como en un documento nuevo: lo que el servidor no envió es de la marca; lo que envió vacío, alguien lo quitó.
+  if (issuer?.organizationId) return brandedOrganizationCompany(issuer);
+  if (!issuer && isPlaceholderCompanyName(project.customization?.companyName)) return ELECTSUN_BRAND_COMPANY;
+  return issuer && namedIssuer(issuer, companies);
 }
 
 /** Contexto de los textos dinámicos a partir del proyecto y su resumen financiero. */

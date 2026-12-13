@@ -217,6 +217,8 @@ function design(raw: unknown): QuotationDesign {
   const signatureId = optionalText(data.signatureId, QUOTATION_LIMITS.id, 'Diseño: id de firma inválido');
   if (templateId) result.templateId = templateId;
   if (signatureId) result.signatureId = signatureId;
+  const stampId = optionalText(data.stampId, QUOTATION_LIMITS.id, 'Diseño: id de sello inválido');
+  if (stampId) result.stampId = stampId;
   if (data.signature != null) {
     const printed = object(data.signature, 'Diseño: la firma impresa es inválida');
     result.signature = {

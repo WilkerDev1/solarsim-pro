@@ -433,7 +433,7 @@ for (const cut of ['before_upload', 'after_upload', 'lost_put_response', 'before
   const project = proposal('p-app', [annex('att-app1'), annex('att-app2')]);
   server.projects.set(project.id, project);
   const user = { id: 'u-1', organizationId: ORG, role: 'EDITOR' } as UserProfile;
-  const host = { syncSettings: { serverUrl: SERVER, authToken: 'token', currentUser: user }, projects: [project] };
+  const host = { sessionGeneration: 1, syncSettings: { serverUrl: SERVER, authToken: 'token', currentUser: user }, projects: [project] };
   server.faults.put = 'network';
   // Sin IndexedDB en Node, el almacén usa su caché en memoria (y avisa): mismo camino de lectura que la app.
   const warn = console.warn;
@@ -455,12 +455,91 @@ for (const cut of ['before_upload', 'after_upload', 'lost_put_response', 'before
   }
 }
 
+// 11b. Cambiar de organización mientras se calcula el hash del PDF: los bytes no salen con la sesión nueva.
+{
+  resetManualAnnexBackoff();
+  const server = createApi();
+  const project = proposal('p-cambio', [annex('att-cambio')]);
+  server.projects.set(project.id, project);
+  const user = { id: 'u-1', organizationId: ORG, role: 'EDITOR' } as UserProfile;
+  const host = { sessionGeneration: 1, syncSettings: { serverUrl: SERVER, authToken: 'token', currentUser: user }, projects: [project] };
+  const sentWith: string[] = [];
+  ProjectAttachmentSyncService.setTransportFactory(() => server.projectsTransport('EDITOR'));
+  DocumentAssetService.setTransportFactory((_url, token) => async (path, init) => { sentWith.push(token()); return server.assetTransport('EDITOR')(path, init); });
+  const warn = console.warn;
+  console.warn = () => undefined;
+  const subtle = crypto.subtle, digest = subtle.digest.bind(subtle);
+  let hashes = 0;
+  // El primer hash es el de la pasada; el segundo, el de la subida, ya comprobada la sesión.
+  Object.defineProperty(subtle, 'digest', { configurable: true, value: async (algorithm: AlgorithmIdentifier, data: BufferSource) => {
+    if (++hashes === 2) host.syncSettings = { serverUrl: SERVER, authToken: 'token-otra', currentUser: { ...user, organizationId: 'otra-org' } as UserProfile };
+    return digest(algorithm, data);
+  } });
+  try {
+    await PDFAttachmentStorage.saveAttachment('att-cambio', 'p-cambio', 'a.pdf', pdf('cambio'));
+    await requestManualAnnexSync(() => host);
+    assert.ok(hashes >= 2);
+    assert.deepEqual(sentWith, []);
+  } finally {
+    delete (subtle as { digest?: unknown }).digest;
+    console.warn = warn;
+    ProjectAttachmentSyncService.setTransportFactory(null);
+    DocumentAssetService.setTransportFactory(null);
+  }
+}
+
+// 11c. Sesión nueva de la MISMA cuenta (cerrar y volver a entrar) mientras se calcula el hash o se suben los bytes: la
+//      pasada anterior no envía nada con el token nuevo. Renovar el token dentro de la misma sesión no la detiene.
+for (const [moment, expected] of [['hash', []], ['subida', ['token']], ['renovación', ['token-2', 'vínculo token-2']]] as const) {
+  resetManualAnnexBackoff();
+  const server = createApi();
+  const id = `att-sesion-${moment}`, projectId = `p-sesion-${moment}`;
+  const project = proposal(projectId, [annex(id)]);
+  server.projects.set(project.id, project);
+  const user = { id: 'u-1', organizationId: ORG, role: 'EDITOR' } as UserProfile;
+  const host = { sessionGeneration: 1, syncSettings: { serverUrl: SERVER, authToken: 'token', currentUser: user }, projects: [project] };
+  const signInAgain = () => { host.sessionGeneration = 2; host.syncSettings = { ...host.syncSettings, authToken: 'token-2', currentUser: { ...user } }; host.projects = []; };
+  const sentWith: string[] = [];
+  ProjectAttachmentSyncService.setTransportFactory((_url, token) => async (path, init = {}) => {
+    const value = token();
+    if (init.method === 'PUT') sentWith.push(`vínculo ${value}`);
+    return server.projectsTransport('EDITOR')(path, init);
+  });
+  DocumentAssetService.setTransportFactory((_url, token) => async (path, init) => {
+    sentWith.push(token());
+    const response = await server.assetTransport('EDITOR')(path, init);
+    if (moment === 'subida') signInAgain();
+    return response;
+  });
+  const warn = console.warn;
+  console.warn = () => undefined;
+  const subtle = crypto.subtle, digest = subtle.digest.bind(subtle);
+  let hashes = 0;
+  Object.defineProperty(subtle, 'digest', { configurable: true, value: async (algorithm: AlgorithmIdentifier, data: BufferSource) => {
+    if (++hashes === 2) {
+      if (moment === 'hash') signInAgain();
+      if (moment === 'renovación') host.syncSettings = { ...host.syncSettings, authToken: 'token-2' };
+    }
+    return digest(algorithm, data);
+  } });
+  try {
+    await PDFAttachmentStorage.saveAttachment(id, projectId, 'a.pdf', pdf(`sesión ${moment}`));
+    await requestManualAnnexSync(() => host);
+    assert.deepEqual(sentWith, expected, moment);
+    assert.equal(manualAnnexRegistry.get(manualAnnexKey(SERVER, ORG, projectId, id))?.status, moment === 'renovación' ? 'synced' : 'uploading', moment);
+  } finally {
+    delete (subtle as { digest?: unknown }).digest;
+    console.warn = warn;
+    ProjectAttachmentSyncService.setTransportFactory(null);
+    DocumentAssetService.setTransportFactory(null);
+  }
+}
+
 // 12. Caché de anexos de la cuenta: cerrar sesión o cambiar de cuenta, organización o servidor purga los bytes que este
 //     equipo descargó (ficha del catálogo y anexo manual de otro equipo), los vínculos en memoria y las vistas previas del
 //     espacio anterior; los anexos que el usuario adjuntó en este equipo (propuesta local sin sincronizar) se conservan.
 {
   const warn = console.warn;
-  const originalSwitch = CompanyService.switch;
   console.warn = () => undefined;
   const store = useSimulationStore;
   const user = (id: string, organizationId = ORG) => ({ id, organizationId, role: 'EDITOR', name: id, email: `${id}@example.test` }) as UserProfile;
@@ -520,10 +599,7 @@ for (const cut of ['before_upload', 'after_upload', 'lost_put_response', 'before
     store.getState().setSyncSettings({ authToken: 'token-renovado' });
     await settleSessionAnnexPurge();
     assert.equal(await stored('att-org1'), true, 'Renovar el token de la misma cuenta no purga nada');
-    CompanyService.switch = async () => ({ success: true, token: 'token-org2', user: user('u-a', 'org-2') });
-    const switched = await store.getState().switchOrganization('org-2');
-    assert.equal(switched.success, true);
-    await settleSessionAnnexPurge();
+    await signIn(user('u-a', 'org-2'));
     assert.equal(await stored('att-org1'), false, 'Al cambiar de organización se purgan los bytes de la anterior');
     assert.equal(text(await PDFAttachmentStorage.getAttachment('att-reattached')), '%PDF-1.7 reemplazo propio');
     await download('p-org2', annex('att-org2'), 'org2');
@@ -629,7 +705,6 @@ for (const cut of ['before_upload', 'after_upload', 'lost_put_response', 'before
     remoteAnnexCacheIndex.forget('sweep-active');
   } finally {
     console.warn = warn;
-    CompanyService.switch = originalSwitch;
   }
 }
 

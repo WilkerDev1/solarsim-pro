@@ -6,6 +6,7 @@ import type { AddressInfo } from "node:net";
 import { serve } from "@hono/node-server";
 import pg from "pg";
 import { createApp } from "../src/app.js";
+import { primaryFollowsRequest } from "./helpers/primaryOrganization.js";
 import { createAiKeyVault } from "../src/aiKeyVault.js";
 import { parseAiKeyEncryptionSecret } from "../src/config.js";
 import { migrateDatabase } from "../src/database/migrations.js";
@@ -20,6 +21,7 @@ import {
   startEphemeralPostgres,
   type EphemeralPostgres,
 } from "./helpers/ephemeralPostgres.js";
+import { provisionAccount, seedAdmin } from "./helpers/accounts.js";
 
 const secret =
   "test-only-private-secret-never-used-outside-local-tests-0123456789";
@@ -43,13 +45,16 @@ const transport = ((input: any, init: any) => {
 
 const makeApp = (extra: Record<string, unknown> = {}) =>
   asClient(
-    createApp({
+    primaryFollowsRequest(
+      createApp({
+        pool,
+        jwtSecret: secret,
+        logging: false,
+        geminiProxy: { fetch: transport },
+        ...extra,
+      }),
       pool,
-      jwtSecret: secret,
-      logging: false,
-      geminiProxy: { fetch: transport },
-      ...extra,
-    }),
+    ),
   );
 
 async function raw(
@@ -93,29 +98,16 @@ async function request(
     headers: response.headers,
   };
 }
-async function register(name: string, organizationName?: string) {
-  const result = await request("POST", "/api/auth/register", undefined, {
-    name,
-    email: `${name}@example.test`,
-    password: "isolated-password",
-    organizationName,
-  });
-  assert.equal(result.status, 200);
-  return { ...result.body.user, token: result.body.token };
-}
+/** A new organization with its ADMIN, seeded in the database (public registration is not a fixture). */
+const register = (name: string, organizationName?: string) =>
+  seedAdmin(pool, app, name, { organizationName });
 async function provision(role: string, name: string) {
-  const created = await request("POST", "/api/users", admin, {
-    name,
-    email: `${name}@example.test`,
-    password: "isolated-password",
-    role,
-  });
-  assert.equal(created.status, 200);
-  const login = await request("POST", "/api/auth/login", undefined, {
-    email: `${name}@example.test`,
-    password: "isolated-password",
-  });
-  return { ...login.body.user, token: login.body.token };
+  return provisionAccount(
+    app,
+    admin.token,
+    { name, email: `${name}@example.test`, role },
+    "isolated-password",
+  );
 }
 /** Leaves the organization of `admin` with `key` stored, whatever the previous test did. */
 async function setKey(key = KEY, user = admin) {
@@ -812,12 +804,15 @@ test("CORS and client version: the web preflight passes and an unidentified clie
     .toLowerCase();
   for (const name of ["authorization", "content-type", "x-solarsim-client"])
     assert.ok(allowed.includes(name));
-  const bare = createApp({
+  const bare = primaryFollowsRequest(
+    createApp({
+      pool,
+      jwtSecret: secret,
+      logging: false,
+      geminiProxy: { fetch: transport },
+    }),
     pool,
-    jwtSecret: secret,
-    logging: false,
-    geminiProxy: { fetch: transport },
-  });
+  );
   for (const path of [STATUS, "/api/ai/gemini/v1beta/models"])
     assert.equal(
       (
@@ -968,22 +963,25 @@ test("abort over real HTTP: closing the client cancels Google before and during 
   }).listen(0, "127.0.0.1");
   await once(google, "listening");
   const port = (google.address() as AddressInfo).port;
-  const live = createApp({
+  const live = primaryFollowsRequest(
+    createApp({
+      pool,
+      jwtSecret: secret,
+      logging: false,
+      geminiProxy: {
+        concurrentPerUser: 1,
+        fetch: ((url: string, init: RequestInit) =>
+          fetch(
+            url.replace(
+              "https://generativelanguage.googleapis.com",
+              `http://127.0.0.1:${port}`,
+            ),
+            init,
+          )) as typeof fetch,
+      },
+    }),
     pool,
-    jwtSecret: secret,
-    logging: false,
-    geminiProxy: {
-      concurrentPerUser: 1,
-      fetch: ((url: string, init: RequestInit) =>
-        fetch(
-          url.replace(
-            "https://generativelanguage.googleapis.com",
-            `http://127.0.0.1:${port}`,
-          ),
-          init,
-        )) as typeof fetch,
-    },
-  });
+  );
   const server = serve({ fetch: live.fetch, port: 0, hostname: "127.0.0.1" });
   await once(server, "listening");
   const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;

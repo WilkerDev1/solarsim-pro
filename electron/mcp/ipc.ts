@@ -69,6 +69,10 @@ export function registerMcpIpc(controller: McpController, getWindow: () => Brows
   ipcMain.on('mcp:renderer-ready', (event, snapshot: unknown) => {
     if (trusted(event) && isSnapshot(snapshot)) controller.bridge.setReady(snapshot);
   });
+  // App se desmontó (p. ej. cerrar sesión vuelve a la puerta de acceso): las llamadas fallan ya con `renderer_not_ready`.
+  ipcMain.on('mcp:renderer-not-ready', (event) => {
+    if (trusted(event)) controller.bridge.rendererGone();
+  });
 }
 
 /** A reload, crash or close drops the renderer's tool snapshot; it announces itself again when it is back. */

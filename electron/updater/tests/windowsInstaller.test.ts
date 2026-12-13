@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
 import { duplicateWindowsInstallError, installDownloadedWindowsUpdate, isPortableWindowsBuild, usesNsisAutoUpdate } from '../windowsInstaller';
@@ -70,7 +71,13 @@ assert.equal(duplicateWindowsInstallError('linux', machineExe, env, exists), nul
 
 // 5. Instalar la actualización: silenciosa (sin asistente ni página «para quién») y reabre la app.
 const calls: unknown[][] = [];
-installDownloadedWindowsUpdate({ quitAndInstall: (...args: unknown[]) => { calls.push(args); } });
+const updater = Object.assign(new EventEmitter(), { quitAndInstall: (...args: unknown[]) => { calls.push(args); } });
+assert.deepEqual(installDownloadedWindowsUpdate(updater), { success: true });
 assert.deepEqual(calls, [[true, true]]);
+// Sin instalador que lanzar, la app no se cierra: la interfaz tiene que saberlo.
+updater.on('error', () => {});
+updater.quitAndInstall = () => { updater.emit('error', new Error('Sin instalador')); };
+assert.deepEqual(installDownloadedWindowsUpdate(updater), { success: false, error: 'Sin instalador' });
+assert.equal(updater.listenerCount('error'), 1, 'no deja escuchas');
 
 console.log('Windows installer: scope, fixed shortcut, portable and silent update passed.');

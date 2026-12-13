@@ -320,7 +320,8 @@ try {
     viewer(() => new Promise<Response>((r) => { release = r; }));
     await call(REVOKE, { proposalId: id });
     assert.equal(s().confirmAgentAction(pending()[0].id).success, true);
-    await new Promise((r) => setTimeout(r, 5));
+    // La petición sale en segundo plano: se espera a ella, no a un tiempo fijo (en un equipo cargado no bastaba).
+    for (let i = 0; !release && i < 400; i++) await new Promise((r) => setTimeout(r, 5));
     const first = s().syncSettings.currentUser!;
     s().setSyncSettings({ currentUser: { ...first, organizationId: 'otra-organizacion' } });
     assert.equal(s().agentActivity.some((a) => a.tool === REVOKE), false, 'la otra organización no la ve');

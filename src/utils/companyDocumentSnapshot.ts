@@ -19,7 +19,8 @@ export function companyDocumentSnapshot(
         ? template?.companySlogan || ""
         : ""),
     coverLogoBase64: company.logoBase64 || "",
-    headerLogoBase64: company.logoBase64 || "",
+    // La cabecera es una banda de color: el logo para fondo oscuro si el membrete lo tiene (la marca de fábrica).
+    headerLogoBase64: company.logoOnDarkBase64 || company.logoBase64 || "",
     webHeaderLogoBase64: company.logoBase64 || "",
     watermarkLogoBase64: company.watermarkLogoBase64 || "",
   };

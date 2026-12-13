@@ -57,7 +57,7 @@ La API puede exigir una versión mínima de cliente para que un equipo desactual
 - **Rechazo.** Sin encabezado, malformado o con versión menor que `MIN_CLIENT_VERSION`, toda ruta de datos responde **426 Upgrade Required** con `{ "error": "client_outdated", "minVersion", "message" }`. Quedan abiertas `/api/health`, inicio de sesión, renovación de token, `/api/auth/me` y los `OPTIONS` de CORS. Contrato completo en [API y base de datos](DATABASE_AND_API_SPECIFICATION.md#versión-mínima-de-cliente).
 - **Qué ve el usuario.** El cliente 2.7.1+ deja de reintentar la sincronización, sigue guardando su trabajo en el equipo y muestra «Actualiza SolarSim para seguir sincronizando» con la versión mínima y un botón que abre el actualizador. Un cliente anterior (sin el encabezado) solo ve errores de sincronización: por eso se avisa al equipo antes.
 - **Cómo subir el mínimo**, siempre en este orden:
-  1. Publicar y firmar la release de escritorio con la versión nueva (ver arriba) y desplegar el Worker con esa versión.
+  1. Publicar y firmar la release de escritorio con la versión nueva (ver arriba) y desplegar el Worker y el [MCP remoto](INFRASTRUCTURE_ARCHITECTURE.md#servidor-mcp-remoto-ct-dedicado) con esa versión: los dos pasan por la misma compuerta (atrasados, publicar responde 503 y las herramientas del MCP, `service_outdated`).
   2. Avisar al equipo (con la fecha) y confirmar que quienes sincronizan ya actualizaron; las propuestas pendientes de un equipo atrasado se sincronizan al actualizar.
   3. Subir `MIN_CLIENT_VERSION` (por ejemplo `2.8.0`) en el `.env` de `~/servicios/solarsim-api/` del CT y recrear solo la API (`docker compose up -d --no-deps --no-build api`). Debe ser `major.minor.patch`; un valor inválido impide arrancar. La variable por defecto en la composición y en `shared/clientVersion.ts` es `2.7.1` (la primera versión sin espejo heredado); un mantenimiento sin cambio de contrato, como la 2.7.2, no la sube.
   4. Comprobar con `curl -s -o /dev/null -w '%{http_code}' -X POST https://solarsim.electsun.net/api/sync/pull` (426 sin encabezado) y con un cliente actualizado (sincroniza). Para volver atrás basta bajar la variable y recrear la API; los clientes bloqueados recuperan la sincronización al reiniciar la aplicación.
@@ -72,6 +72,12 @@ AppImage no se actualiza automáticamente: se sustituye a mano desde la release 
 `npm run release:manifests` genera manifiestos sin firmar solo para inspección; no habilita la instalación en Linux. `npm run release:sign` genera los manifiestos y firma paquetes Linux, `latest.json` y `update.json` con la clave privada correspondiente a la huella fijada.
 
 Canales: las versiones estables no reciben betas; el canal beta admite beta/rc/final y excluye alpha.
+
+## Cambios sin guardar al instalar
+
+Instalar cierra la app sin vuelta atrás: en Windows el instalador ya lanzado espera un momento y termina el proceso, y en Linux el reinicio ya está registrado. Por eso la pregunta va antes, en la interfaz: todo botón que instala pasa por `leaveToInstall` (`src/features/shell/viewLeaveGuard.ts`), que pregunta con la guarda de la página abierta y solo entonces llama a `quitAndInstall` o `installLinuxPackage`. Si la instalación falla o se cancela, la app sigue abierta y el borrador, protegido.
+
+La guarda no se suelta al aceptar. En Linux `installLinuxPackage` dura lo que la descarga, la verificación y la contraseña de Polkit, que no tiene límite de tiempo, con la app en uso: cambiar de vista, cerrar la sesión o cerrar la ventana siguen preguntando, tanto por el borrador que había como por uno creado después de aceptar. Solo el cierre final para instalar no pregunta: el proceso principal lo deja pasar (`closeForUpdateWithoutAsking`, activado en `before-quit-for-update` en Windows y, en Linux, con el paquete ya instalado y justo antes del reinicio). Por eso, **lo que siga sin guardar cuando el paquete termina de instalarse se pierde al reiniciar**, también lo escrito después de aceptar: guárdalo antes de escribir la contraseña. Lo vigilan `testViewLeaveGuard` y `testElectronQuitLifecycle`.
 
 ## Windows: instalador y accesos directos
 

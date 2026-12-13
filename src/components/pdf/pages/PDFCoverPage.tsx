@@ -3,13 +3,14 @@ import { describePanelConfiguration, equipmentTotals, readEquipment, uniformPane
 import { cleanClientName } from '../../../../shared/proposalPresentation';
 import { ProjectSimulation, FinancialSummaryResult } from '../../../types';
 import { PDFColorTheme } from '../../../constants/pdfThemes';
-import { Phone, MapPin, Globe, Instagram, MapPinned } from 'lucide-react';
+import { Phone, MapPin, Globe, Instagram, MapPinned, type LucideIcon } from 'lucide-react';
 import { documentLogo } from '../../../utils/documentLogo';
 import { PDF_COVER_HERO_BASE64 } from '../../../assets/pdfGraphicAssets';
 import { DEFAULT_DOCUMENT_CUSTOMIZATION } from '../../../constants/defaultDocumentCustomization';
 import { CompanyLogoImage } from '../CompanyLogoImage';
 import { EditableText } from '../editor/EditableText';
-import { EnsureDocumentEditor } from '../editor/DocumentEditorContext';
+import { coverAddressLines, instagramHandle, useDocumentFont } from '../footerAddress';
+import { EnsureDocumentEditor, useDocumentEditor } from '../editor/DocumentEditorContext';
 
 interface PDFCoverPageProps {
   project: ProjectSimulation;
@@ -17,6 +18,35 @@ interface PDFCoverPageProps {
   activeTheme: PDFColorTheme;
   currentDateStr: string;
 }
+
+/** Primer tramo de la dirección, en una línea o, si no cabe junto al contacto, en dos (`footerAddress.ts`). */
+const CoverAddress: React.FC = () => {
+  const { resolve } = useDocumentEditor();
+  const text = (key: string) => resolve(key).text;
+  useDocumentFont();
+  const lines = coverAddressLines(text('company.footer'), [text('company.phone'), text('company.website'), instagramHandle(text('company.instagram'))]);
+  const fits = lines.length === 1;
+  // Dos líneas van 4 px más arriba: html2canvas baja el texto y la segunda tocaría la banda de color.
+  return (
+    <EditableText k="company.footer" className={`font-bold text-slate-800 text-[11px] whitespace-nowrap ${fits ? 'leading-none' : 'block relative -top-1 leading-[1.15]'}`}>
+      {() => (fits ? lines[0] : lines.map((line, index) => <span key={index} data-footer-line className="block">{line}</span>))}
+    </EditableText>
+  );
+};
+
+/** Un dato del contacto con su icono. Vacío (quitado) no deja el icono suelto; al editar sigue ahí para volver a escribirlo. */
+const CoverContact: React.FC<{ k: string; icon: LucideIcon; color: string; className?: string; children?: React.ReactElement | ((text: string) => string) }> = ({ k, icon: Icon, color, className = '', children }) => {
+  const { resolve, canEdit } = useDocumentEditor();
+  if (!canEdit && !resolve(k).text.trim()) return null;
+  return (
+    <div className={`flex items-center gap-1.5${className && ` ${className}`}`}>
+      <div className="w-6 h-6 rounded-md text-white flex items-center justify-center shadow-xs shrink-0" style={{ backgroundColor: color }}>
+        <Icon className="w-3 h-3" />
+      </div>
+      {React.isValidElement(children) ? children : <EditableText k={k} className="font-bold text-slate-900 text-[11px] whitespace-nowrap leading-none">{children as ((text: string) => string) | undefined}</EditableText>}
+    </div>
+  );
+};
 
 export const PDFCoverPage: React.FC<PDFCoverPageProps> = ({
   project,
@@ -248,48 +278,11 @@ export const PDFCoverPage: React.FC<PDFCoverPageProps> = ({
 
         <div className="flex justify-between items-center w-full relative z-10 text-xs">
           <div className="flex items-center gap-5">
-            <div className="flex items-center gap-1.5">
-              <div
-                className="w-6 h-6 rounded-md text-white flex items-center justify-center shadow-xs shrink-0"
-                style={{ backgroundColor: activeTheme.primary }}
-              >
-                <Phone className="w-3 h-3" />
-              </div>
-              <EditableText k="company.phone" className="font-bold text-slate-900 text-[11px] whitespace-nowrap leading-none" />
-            </div>
-
-            <div className="flex items-center gap-1.5">
-              <div
-                className="w-6 h-6 rounded-md text-white flex items-center justify-center shadow-xs shrink-0"
-                style={{ backgroundColor: activeTheme.primary }}
-              >
-                <Globe className="w-3 h-3" />
-              </div>
-              <EditableText k="company.website" className="font-bold text-slate-900 text-[11px] whitespace-nowrap leading-none" />
-            </div>
-
-            <div className="flex items-center gap-1.5">
-              <div
-                className="w-6 h-6 rounded-md text-white flex items-center justify-center shadow-xs shrink-0"
-                style={{ backgroundColor: activeTheme.primary }}
-              >
-                <Instagram className="w-3 h-3" />
-              </div>
-              <EditableText k="company.instagram" className="font-bold text-slate-900 text-[11px] whitespace-nowrap leading-none">{(handle) => `@${handle}`}</EditableText>
-            </div>
+            <CoverContact k="company.phone" icon={Phone} color={activeTheme.primary} />
+            <CoverContact k="company.website" icon={Globe} color={activeTheme.primary} />
+            <CoverContact k="company.instagram" icon={Instagram} color={activeTheme.primary}>{instagramHandle}</CoverContact>
           </div>
-
-          <div className="flex items-center gap-1.5 text-slate-700">
-            <div
-              className="w-6 h-6 rounded-md text-white flex items-center justify-center shadow-xs shrink-0"
-              style={{ backgroundColor: activeTheme.secondary }}
-            >
-              <MapPin className="w-3 h-3" />
-            </div>
-            <EditableText k="company.footer" className="font-bold text-slate-800 text-[11px] whitespace-nowrap leading-none">
-              {(address) => address.split('|')[0] || address}
-            </EditableText>
-          </div>
+          <CoverContact k="company.footer" icon={MapPin} color={activeTheme.secondary} className="text-slate-700"><CoverAddress /></CoverContact>
         </div>
 
         {/* Bottom Decorative Dual-Tone Colored Bar */}

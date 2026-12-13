@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import pg from "pg";
 import { createApp } from "../src/app.js";
+import { primaryFollowsRequest } from "./helpers/primaryOrganization.js";
 import { migrateDatabase } from "../src/database/migrations.js";
 import { asClient } from "./helpers/clientHeader.js";
 import {
@@ -10,6 +11,7 @@ import {
   type EphemeralPostgres,
 } from "./helpers/ephemeralPostgres.js";
 import { assetRef, withAssetRefs } from "../../shared/documentAssets.js";
+import { seedAdmin } from "./helpers/accounts.js";
 
 // Logos y miniaturas de anexos se guardan una vez por organización (`document_assets`, sha256 del texto) y las
 // propuestas los referencian. Los clientes que no piden `?assetRefs=1` siguen recibiendo el contenido.
@@ -56,16 +58,9 @@ async function request(
     bytes: text.length,
   };
 }
-async function register(name: string, organizationName?: string) {
-  const result = await request("POST", "/api/auth/register", undefined, {
-    name,
-    email: `${name}@example.test`,
-    password: "isolated-password",
-    organizationName,
-  });
-  assert.equal(result.status, 200);
-  return { ...result.body.user, token: result.body.token };
-}
+/** A new organization with its ADMIN, seeded in the database (public registration is not a fixture). */
+const register = (name: string, organizationName?: string) =>
+  seedAdmin(pool, app, name, { organizationName });
 const proposal = (
   id: string,
   cover = shared,
@@ -105,7 +100,12 @@ before(
     database = await startEphemeralPostgres("solarsim-document-assets");
     pool = database.pool;
     await migrateDatabase(pool);
-    app = asClient(createApp({ pool, jwtSecret: secret, logging: false }));
+    app = asClient(
+      primaryFollowsRequest(
+        createApp({ pool, jwtSecret: secret, logging: false }),
+        pool,
+      ),
+    );
     admin = await register("assets-admin");
     other = await register("assets-other", "Otra empresa");
   },

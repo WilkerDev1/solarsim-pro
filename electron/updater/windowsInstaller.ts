@@ -20,10 +20,25 @@ export function usesNsisAutoUpdate(platform: string, env: Env, isPackaged: boole
  * Silenciosa (`/S`): sin el asistente, que en cada actualización preguntaba «para quién instalar» y con
  * «Para todos los usuarios» creaba una segunda instalación con otro acceso directo en el escritorio público.
  * Con `/S` el instalador conserva el ámbito y la carpeta registrados y reabre la app (`--force-run`).
- * electron-updater cierra la app (`before-quit-for-update`) después de lanzar el instalador, que espera a que termine.
+ * electron-updater cierra la app (`before-quit-for-update`) después de lanzar el instalador, que espera un momento y
+ * termina el proceso: ese cierre ya no se puede cancelar. Si no llega a lanzarlo, emite «error» y la app sigue abierta.
  */
-export function installDownloadedWindowsUpdate(updater: { quitAndInstall(isSilent?: boolean, isForceRunAfter?: boolean): void }): void {
-  updater.quitAndInstall(true, true);
+export function installDownloadedWindowsUpdate(updater: WindowsUpdater): { success: boolean; error?: string } {
+  let failure: Error | undefined;
+  const onError = (error: Error) => { failure = error; };
+  updater.on('error', onError);
+  try {
+    updater.quitAndInstall(true, true);
+  } finally {
+    updater.off('error', onError);
+  }
+  return failure ? { success: false, error: failure.message } : { success: true };
+}
+
+interface WindowsUpdater {
+  quitAndInstall(isSilent?: boolean, isForceRunAfter?: boolean): void;
+  on(event: 'error', listener: (error: Error) => void): unknown;
+  off(event: 'error', listener: (error: Error) => void): unknown;
 }
 
 const PRODUCT_FOLDER = 'SolarSim Pro';

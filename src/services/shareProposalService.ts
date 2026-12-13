@@ -1,4 +1,5 @@
-import { networkErrorMessage } from '../features/session/cloudAccess';
+import { networkErrorMessage, restrictionText } from '../features/session/cloudAccess';
+import { credentialOnHold } from './sessionEvents';
 import { publishedNetMeteringRates, resolveNetMeteringRegime } from '../../shared/netMetering';
 import { equipmentTotals, readEquipment } from '../../shared/equipment';
 import { isWriterRole } from '../../shared/permissions';
@@ -11,7 +12,7 @@ import { useSimulationStore } from '../store/useSimulationStore';
 import { energyCalculationMode, featureScope } from '../../shared/applicationFeatures';
 import { effectiveFeatureSettings } from '../features/application/featurePolicy';
 import { calculateProjectFinancialSummary } from '../engine/financeEngine';
-import { publishedDocumentTexts, resolveDocumentText } from '../../shared/documentTexts';
+import { PUBLISHED_ISSUER_SCHEMA, publishedDocumentTexts, resolveDocumentText, type DocumentTextContext } from '../../shared/documentTexts';
 import { buildDocumentTextContext, documentCompany } from '../utils/documentTextContext';
 import { gridConnectionFields, resolveGridConnection } from '../../shared/gridConnection';
 import { hasSavingsComparison, publishedSupplyFields, resolveSavingsBasis } from '../../shared/offGridSupply';
@@ -25,6 +26,28 @@ export function publishedSummary(summary: FinancialSummaryResult, rates: Project
   const { paybackReached, irrDefined, ...rest } = summary;
   if (!hasSavingsComparison(resolveSavingsBasis(rates))) return rest as FinancialSummaryResult;
   return { ...rest, ...(paybackReached === false ? { paybackReached } : {}), ...(irrDefined === false ? { irrDefined } : {}) } as FinancialSummaryResult;
+}
+
+/**
+ * Datos del emisor que viajan en el enlace publicado, ya resueltos como en el PDF (el visor no conoce el membrete): lo que
+ * la propuesta no tiene sale del perfil de la empresa o de la marca de fábrica, y un dato vacío sigue vacío. Los logos,
+ * para el fondo claro del visor web.
+ */
+export function publishedIssuerFields(project: ProjectSimulation, textCtx: DocumentTextContext) {
+  const text = (key: string) => resolveDocumentText(key, project, textCtx).text;
+  return {
+    companyName: text('company.name'),
+    companySlogan: text('company.slogan'),
+    companyFooterText: text('company.footer'),
+    companyPhone: text('company.phone'),
+    companyEmail: text('company.email'),
+    companyRnc: text('company.rnc'),
+    companyWebsite: text('company.website'),
+    companyInstagram: text('company.instagram'),
+    webHeaderLogoBase64: webHeaderLogo(project.customization || {}) || "",
+    headerLogoBase64: webHeaderLogo(project.customization || {}) || "",
+    coverLogoBase64: project.customization?.coverLogoBase64 ?? ELECTSUN_LOGO_COLOR_BASE64,
+  };
 }
 
 export interface ShareResult {
@@ -297,7 +320,7 @@ export class ShareProposalService {
       // The caller's preview may have been calculated before settings changed.
       summary = calculateProjectFinancialSummary(project, mode);
       // El régimen de medición neta queda en el snapshot (el visor lo usa si el enlace no trae la nota publicada).
-      const calculationSnapshot = { mode, organizationId: session.currentUser.organizationId, policyVersion: policy.version, capturedAt: new Date().toISOString(), netMeteringRegime: resolveNetMeteringRegime(project.rates?.netMeteringRegime) };
+      const calculationSnapshot = { mode, organizationId: session.currentUser.organizationId, policyVersion: policy.version, capturedAt: new Date().toISOString(), netMeteringRegime: resolveNetMeteringRegime(project.rates?.netMeteringRegime), issuerSchema: PUBLISHED_ISSUER_SCHEMA };
       const textCtx = buildDocumentTextContext(project, summary, { currentDateStr: '', company: documentCompany(state.companies, project) });
       // Remove large unnecessary base64 or temporary buffers from project payload if needed
       const projectPayload = {
@@ -313,18 +336,7 @@ export class ShareProposalService {
         financials: project.financials,
         monthlyConsumption: project.monthlyConsumption,
         customization: {
-          // El nombre ya resuelto (el visor no conoce el membrete), igual que en el PDF.
-          companyName: resolveDocumentText('company.name', project, textCtx).text,
-          companySlogan: project.customization?.companySlogan,
-          companyFooterText: project.customization?.companyFooterText,
-          companyPhone: project.customization?.companyPhone,
-          companyEmail: project.customization?.companyEmail,
-          companyRnc: project.customization?.companyRnc,
-          companyWebsite: project.customization?.companyWebsite,
-          companyInstagram: project.customization?.companyInstagram,
-          webHeaderLogoBase64: webHeaderLogo(project.customization || {}) || "",
-          headerLogoBase64: webHeaderLogo(project.customization || {}) || "",
-          coverLogoBase64: project.customization?.coverLogoBase64 ?? ELECTSUN_LOGO_COLOR_BASE64,
+          ...publishedIssuerFields(project, textCtx),
           contactName: project.customization?.contactName,
           clientPhone: project.customization?.clientPhone,
           clientEmail: project.customization?.clientEmail,
@@ -349,6 +361,8 @@ export class ShareProposalService {
         },
       };
 
+      // Este envío no pasa por `fetchWithSessionRetry`: la misma retención con la contraseña temporal pendiente.
+      if (credentialOnHold(session.authToken)) return { success: false, error: restrictionText('password_change_required', 'publicar la propuesta').message };
       const response = await fetch(endpoint, {
         method: 'POST',
         headers: {

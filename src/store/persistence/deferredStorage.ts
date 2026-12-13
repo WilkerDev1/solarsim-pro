@@ -24,19 +24,22 @@ const sameState = (left: unknown, right: unknown) => {
  * persist calls setItem on every set(); serializing the whole workspace there blocks the UI thread.
  * Writes are coalesced and skipped when every persisted slice keeps its reference (`rewrite` forces one).
  */
-export function createDeferredJSONStorage<S>(resolve: () => TextStorage, delayMs = 400, codec?: PersistCodec): PersistStorage<S> & { flush: () => void; rewrite: (name: string, value: StorageValue<S>) => void } {
+export function createDeferredJSONStorage<S>(resolve: () => TextStorage, delayMs = 400, codec?: PersistCodec): PersistStorage<S> & { flush: () => boolean; rewrite: (name: string, value: StorageValue<S>) => void } {
   const pending = new Map<string, StorageValue<S>>();
+  /** Claves cuya última escritura falló por cuota: no están en disco hasta que una escritura posterior salga bien. */
+  const failed = new Set<string>();
   const written = new Map<string, StorageValue<S>>();
   const forced = new Set<string>();
   let timer: ReturnType<typeof setTimeout> | null = null;
-  const flush = () => {
+  /** Escribe lo pendiente. `true` solo si todo lo de esta instancia está en disco (sin cuota llena ni pestaña bloqueada). */
+  const flush = (): boolean => {
     if (timer) clearTimeout(timer);
     timer = null;
     // Otra pestaña web tiene el cerrojo de escritura (platform/webStorageGuard.ts): esta no pisa lo que aquella guarda.
     if (isPersistenceSuspended()) {
       pending.clear();
       forced.clear();
-      return;
+      return false;
     }
     for (const [name, value] of pending) {
       pending.delete(name);
@@ -53,11 +56,14 @@ export function createDeferredJSONStorage<S>(resolve: () => TextStorage, delayMs
         if (!isQuotaExceededError(error)) throw error;
         // Cuota llena: nunca en silencio. Queda como aviso visible y `written` no avanza, así la próxima escritura reintenta.
         reportStorageQuotaExceeded(name, error);
+        failed.add(name);
         continue;
       }
       written.set(name, value);
+      failed.delete(name);
       reportStorageWriteSucceeded();
     }
+    return failed.size === 0;
   };
   const schedule = () => { timer ??= setTimeout(flush, delayMs); };
   return {
@@ -81,6 +87,7 @@ export function createDeferredJSONStorage<S>(resolve: () => TextStorage, delayMs
     },
     removeItem: name => {
       pending.delete(name);
+      failed.delete(name);
       written.delete(name);
       forced.delete(name);
       const storage = resolve();

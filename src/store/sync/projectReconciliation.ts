@@ -7,6 +7,10 @@ export function ownsProject(project: ProjectSimulation, serverUrl: string, organ
   return project.organizationId === organizationId && (!project.syncServerUrl || project.syncServerUrl === serverUrl.trim().replace(/\/+$/, ''));
 }
 
+/** Propuestas de este espacio con cambios por enviar (las que esperan confirmar un recibo ya salieron). */
+export const pendingUploads = (projects: ProjectSimulation[], serverUrl: string, organizationId: string): ProjectSimulation[] =>
+  projects.filter((project) => project.syncStatus === 'pending' && !project.pendingCanonicalAck && ownsProject(project, serverUrl, organizationId));
+
 export function reconcilePulledProjects(local: ProjectSimulation[], remote: ProjectSimulation[], deletedIds: string[], pendingDeletions: Set<string>, serverUrl: string, organizationId: string): ProjectSimulation[] {
   serverUrl = serverUrl.trim().replace(/\/+$/, '');
   const remoteMap = new Map(remote.map((project) => [project.id, project]));

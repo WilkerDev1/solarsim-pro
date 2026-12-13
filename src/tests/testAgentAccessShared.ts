@@ -20,6 +20,17 @@ assert.equal(failures.exceeded('ip'), false);
 failures.take('ip');
 failures.take('ip');
 assert.equal(failures.exceeded('ip'), true, 'exceeded() counts nothing itself');
+const reserved = new FixedWindowLimiter(2, 1000, 10, () => now);
+assert.equal(reserved.take('ip'), true);
+reserved.refund('ip');
+assert.equal(reserved.take('ip'), true);
+assert.equal(reserved.take('ip'), true, 'a refunded attempt gives its place back');
+assert.equal(reserved.take('ip'), false);
+reserved.refund('unknown-key');
+assert.equal(reserved.size, 1, 'refunding a key without a window creates nothing');
+now = 2000;
+reserved.refund('ip');
+assert.equal(reserved.take('ip'), true, 'refunding an expired window changes nothing');
 
 // Client IP: only the socket by default; proxy headers only from configured trusted proxies.
 assert.equal(normalizeIp('::ffff:10.0.0.5'), '10.0.0.5');

@@ -22,6 +22,12 @@ export const FACTORY_COMPANY = {
  */
 export const RETIRED_COMPANY_NAMES: readonly string[] = ['Electsun Dominicana S.R.L.', 'Electsun Dominicana, S.R.L.', 'Electsun Dominicana SRL', 'Electsun Dominicana'];
 
+/**
+ * Nombre de marcador del membrete local de fábrica. La app es solo de Electsun: guardado en un membrete, una propuesta o
+ * una plantilla nunca es un nombre propio (docs/COMPANY_CENTER.md, «Marca de fábrica»).
+ */
+export const PLACEHOLDER_COMPANY_NAME = 'Mi empresa';
+
 export const FACTORY_TEXTS = {
   validityNote: 'Precios sujetos a disponibilidad de inventario. Cotización válida por 7 días laborables.',
   panelWarrantyText: '25 Años de Producción Lineal',

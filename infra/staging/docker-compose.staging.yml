@@ -47,6 +47,8 @@ services:
       DB_PASSWORD: ${STAGING_DB_PASSWORD:?Genera los secretos con init-env.sh}
       JWT_SECRET: ${STAGING_JWT_SECRET:?Genera los secretos con init-env.sh}
       MIN_CLIENT_VERSION: ${STAGING_MIN_CLIENT_VERSION:-2.9.0}
+      # Sintético: arranca sin organización principal (503 server_not_configured) hasta que la siembra ejecuta bootstrap.
+      ALLOW_UNCONFIGURED_PRIMARY: "true"
       MCP_REMOTE_ENABLED: "false"
     tmpfs:
       - /tmp:mode=1777

@@ -4,6 +4,7 @@ import { aiReady, type AiAccess } from '../../ai/aiAccess';
 import { useAiAccess } from '../../ai/aiClient';
 import { isAdminRole } from '../../../../shared/permissions';
 import { useSimulationStore } from '../../../store/useSimulationStore';
+import { accessHold } from '../../session/accessGate';
 import { useShallow } from 'zustand/react/shallow';
 import { assistantOwner } from '../tools';
 import { assistantComposerState, assistantPanelKey, assistantProjectId, assistantVisibleIn } from '../assistantScope';
@@ -146,7 +147,7 @@ export function AssistantPanel({ projectId, belowToolbar, layout, surface = 'cha
   const session = assistantSession();
   const ai = useSession(session);
   const picker = useRef<(() => void) | null>(null);
-  const state = useSimulationStore(useShallow((s) => ({ projects: s.projects, isSettingsModalOpen: s.isSettingsModalOpen, isAIDatasheetModalOpen: s.isAIDatasheetModalOpen, isAIPriceCatalogModalOpen: s.isAIPriceCatalogModalOpen, isNewProjectModalOpen: s.isNewProjectModalOpen, activeConflict: s.activeConflict, isTrashActive: s.isTrashActive, openSettingsModal: s.openSettingsModal, agentActivity: s.agentActivity, pendingAgentActions: s.pendingAgentActions, voiceInputEnabled: s.voiceInputEnabled })));
+  const state = useSimulationStore(useShallow((s) => ({ projects: s.projects, isSettingsModalOpen: s.isSettingsModalOpen, isAIDatasheetModalOpen: s.isAIDatasheetModalOpen, isAIPriceCatalogModalOpen: s.isAIPriceCatalogModalOpen, isNewProjectModalOpen: s.isNewProjectModalOpen, activeConflict: s.activeConflict, isTrashActive: s.isTrashActive, openSettingsModal: s.openSettingsModal, agentActivity: s.agentActivity, pendingAgentActions: s.pendingAgentActions, voiceInputEnabled: s.voiceInputEnabled, held: !!accessHold(s) })));
   const access = useAiAccess();
   // Las notas de voz se transcriben siempre con Gemini, aunque se converse con Claude.
   const voiceAccess = useAiAccess('gemini');
@@ -187,14 +188,15 @@ export function AssistantPanel({ projectId, belowToolbar, layout, surface = 'cha
   // A pantalla completa un modal se dibuja encima y el panel sigue debajo (no hay vista que destapar); la papelera lo oculta.
   const panelBlock = assistantPanelBlock(state, docked);
   const block = fullscreen && panelBlock !== null && !state.isTrashActive && !state.isSettingsModalOpen ? null : panelBlock;
-  const blocked = panelBlock !== null || covered;
+  // La puerta (contraseña temporal) va encima de todo: el panel sigue montado con su borrador, pero nadie puede usarlo.
+  const blocked = panelBlock !== null || covered || state.held;
   // «Autocompletar con factura» pidió el selector de archivos: se abre en cuanto el panel (y su compositor) están montados.
   useEffect(() => {
     if (!open || blocked || !ai.filePickerRequested || !picker.current) return;
     session.consumeFilePickerRequest();
     picker.current();
   }, [open, blocked, ai.filePickerRequested, session]);
-  // Sin el panel a la vista (cerrado, o tapado por un modal o la papelera) no hay controles para parar una grabación: se
+  // Sin el panel a la vista (cerrado, o tapado por un modal, la papelera o la puerta) no hay controles para parar una grabación: se
   // descarta, también la que aún espera el permiso del micrófono. Nunca se envía audio grabado sin que el usuario lo vea.
   const cancelVoice = voice.cancel;
   useEffect(() => {

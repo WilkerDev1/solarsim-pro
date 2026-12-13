@@ -31,22 +31,15 @@ async function run() {
   try {
     const api = store.getState();
     api.setSyncSettings(settings("company-a"));
-    const companyId = api.addCompany({
-      ...DEFAULT_LOCAL_COMPANY,
-      id: "a-brand",
-      name: "Empresa A",
-      rncOrId: "QA-A",
-      isDefault: true,
-    });
+    // Membrete propio de una versión anterior.
+    const companyId = "a-brand";
+    const brand = { ...DEFAULT_LOCAL_COMPANY, id: companyId, name: "Empresa A", rncOrId: "QA-A", isDefault: true };
+    store.setState((s) => ({ companies: [...s.companies.map((c) => ({ ...c, isDefault: false })), brand], activeCompanyId: companyId }));
     api.createNewProject({ name: "Cliente aislado A" });
     const document = store.getState().getActiveProject();
     assert.equal(document.customization?.companyName, "Empresa A");
     assert.equal(document.companyProfileId, companyId);
-    api.updateCompany(companyId, {
-      name: "Empresa A editada",
-      id: "forged",
-      createdAt: "forged",
-    });
+    store.setState((s) => ({ companies: s.companies.map((c) => (c.id === companyId ? { ...c, name: "Empresa A editada" } : c)) }));
     assert.equal(
       store.getState().getActiveProject().customization?.companyName,
       "Empresa A",
@@ -74,39 +67,6 @@ async function run() {
     assert.ok(!store.getState().projects.some((p) => p.organizationId));
     api.setSyncSettings(settings("company-b"));
     assert.equal(store.getState().activeProjectId, bId);
-    const unknownBefore = store
-      .getState()
-      .companies.filter((c) => c.isDefault)
-      .map((c) => c.id);
-    api.updateCompany("unknown", { isDefault: true });
-    assert.deepEqual(
-      store
-        .getState()
-        .companies.filter((c) => c.isDefault)
-        .map((c) => c.id),
-      unknownBefore,
-    );
-    const extra = api.addCompany({
-      ...DEFAULT_LOCAL_COMPANY,
-      id: "new-default",
-      name: "Nuevo emisor",
-      isDefault: true,
-    });
-    assert.equal(
-      store.getState().companies.filter((c) => c.isDefault).length,
-      1,
-    );
-    api.deleteCompany(extra);
-    assert.equal(
-      store.getState().companies.filter((c) => c.isDefault).length,
-      1,
-    );
-    assert.ok(
-      store
-        .getState()
-        .companies.some((c) => c.id === store.getState().activeCompanyId),
-    );
-
     const migrated: SimulationStore = {
       ...store.getState(),
       workspaceScope: "",

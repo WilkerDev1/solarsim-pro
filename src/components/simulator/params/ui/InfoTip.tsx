@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Info } from 'lucide-react';
-import { anchorVisible, computeTipPosition, scrollMovesAnchor, scrollReaction, type TipRect } from './infoTipPosition';
+import { anchorVisible, computeTipPosition, scrollMovesAnchor, scrollReaction, type TipRect, type TipSide } from './infoTipPosition';
 import { useShellMode } from '../../../../features/shell/useShellMode';
 
 /** ¿El ⓘ se ve dentro de la ventana y de sus ancestros con scroll o recorte (el dock)? */
@@ -19,6 +19,8 @@ export interface InfoTipProps {
   text: string;
   /** Nombre accesible corto del botón (no repite el texto). Por defecto «Más información». */
   label?: string;
+  /** Dónde se abre; por defecto, encima y hacia la izquierda. */
+  side?: TipSide;
 }
 
 /** Retardo de cierre: deja al puntero cruzar el hueco entre el ⓘ y el tooltip (WCAG 1.4.13, «hoverable»). */
@@ -30,7 +32,7 @@ const CLOSE_DELAY_MS = 150;
  * (WCAG 1.4.13). El scroll de un ancestro o de la ventana lo cierra si se abrió con el puntero; con foco de teclado lo
  * recoloca mientras el ⓘ siga a la vista. El cambio de tamaño lo cierra. El puntero puede pasar al tooltip: React propaga mouseenter/leave a través del portal y el cierre lleva retardo.
  */
-export const InfoTip: React.FC<InfoTipProps> = ({ text, label = 'Más información' }) => {
+export const InfoTip: React.FC<InfoTipProps> = ({ text, label = 'Más información', side }) => {
   const id = useId();
   const buttonRef = useRef<HTMLButtonElement>(null);
   const tipRef = useRef<HTMLSpanElement>(null);
@@ -40,8 +42,9 @@ export const InfoTip: React.FC<InfoTipProps> = ({ text, label = 'Más informaci�
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Tras montar, el tooltip va en un portal a `body`: ni el overflow ni el apilamiento del dock (barra lateral) lo tapan.
-  const [mounted, setMounted] = useState(false);
-  useEffect(() => { setMounted(true); }, []);
+  // Dentro de un <dialog> modal el portal va al propio diálogo: lo que queda fuera de la capa superior no se ve.
+  const [host, setHost] = useState<HTMLElement | null>(null);
+  useEffect(() => { setHost(buttonRef.current?.closest('dialog') ?? document.body); }, []);
   // Shell móvil (táctil): tocar el ⓘ abre y vuelve a tocar cierra; el ratón emulado y el foco no lo abren solos.
   const touch = useShellMode() === 'mobile';
   const [pinned, setPinned] = useState(false);
@@ -53,9 +56,9 @@ export const InfoTip: React.FC<InfoTipProps> = ({ text, label = 'Más informaci�
     if (!button || !tip) return;
     const anchor = button.getBoundingClientRect();
     const size = tip.getBoundingClientRect();
-    const { left, top } = computeTipPosition(anchor, { width: size.width, height: size.height }, { width: window.innerWidth, height: window.innerHeight });
+    const { left, top } = computeTipPosition(anchor, { width: size.width, height: size.height }, { width: window.innerWidth, height: window.innerHeight }, side);
     setPos({ left, top });
-  }, []);
+  }, [side]);
 
   const cancelClose = () => { if (closeTimer.current) { clearTimeout(closeTimer.current); closeTimer.current = null; } };
   useEffect(() => cancelClose, []);
@@ -96,10 +99,13 @@ export const InfoTip: React.FC<InfoTipProps> = ({ text, label = 'Más informaci�
     window.addEventListener('resize', onResize);
     window.addEventListener('scroll', onScroll, true);
     document.addEventListener('keydown', onKeyDown);
+    // Dentro de un paso que no deja pasar el teclado a la app (`PlatformShell`), `document` no recibe Escape: se escucha antes.
+    if (buttonRef.current?.closest('[data-key-shield]')) window.addEventListener('keydown', onKeyDown, true);
     return () => {
       window.removeEventListener('resize', onResize);
       window.removeEventListener('scroll', onScroll, true);
       document.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keydown', onKeyDown, true);
       document.removeEventListener('pointerdown', onPointerDown);
     };
   }, [open, place, text, touch]);
@@ -147,7 +153,7 @@ export const InfoTip: React.FC<InfoTipProps> = ({ text, label = 'Más informaci�
       >
         <Info size={14} strokeWidth={2} aria-hidden="true" />
       </button>
-      {mounted ? createPortal(tooltip, document.body) : tooltip}
+      {host ? createPortal(tooltip, host) : tooltip}
     </span>
   );
 };

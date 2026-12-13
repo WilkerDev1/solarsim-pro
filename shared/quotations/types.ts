@@ -70,6 +70,11 @@ export interface QuotationDesign {
   showSignature: boolean;
   showStamp: boolean;
   /**
+   * Sello de la biblioteca que imprime un borrador en vez del predeterminado. Lo pone la importación de cotizaciones con otro
+   * emisor, para que sigan con su sello. Si ya no está en la biblioteca no se imprime ninguno de ella: nunca el de otro emisor.
+   */
+  stampId?: string;
+  /**
    * Copia de la firma que se imprime, fijada al salir de borrador. Una cotización bloqueada solo imprime esta copia
    * (sin ella, ninguna firma: así no cambian las emitidas antes de existir la biblioteca).
    */

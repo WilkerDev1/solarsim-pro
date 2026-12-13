@@ -14,7 +14,7 @@ Documentos canónicos y vigentes. No se mantienen documentos fechados: el histor
 - [API y base de datos](DATABASE_AND_API_SPECIFICATION.md): autenticación, versiones, sincronización y migraciones.
 - [Recursos compartidos](SHARED_RESOURCES.md): carpetas, registro de propuestas web, ofertas y adjuntos.
 - [Catálogo de equipos](EQUIPMENT_CATALOG.md): modelos, ofertas de proveedores, fichas, vistas previas, anexos automáticos y reconciliación con propuestas.
-- [Centro empresarial](COMPANY_CENTER.md): organizaciones, equipos, membretes y aislamiento.
+- [Empresa y marca](COMPANY_CENTER.md): datos y marca de Electsun, cuentas, emisor de los documentos y aislamiento.
 - [Editor del documento de propuesta](PROPOSAL_DOCUMENT_EDITOR.md): textos editables en la hoja, registro de textos, plantillas, diseño y propuesta web.
 - [Seguimiento comercial](PROPOSAL_COMMERCIAL_TRACKING.md): decisiones del cliente, responsables y reportes.
 - [Directorio de clientes](CLIENTS.md): clientes por organización, enlace opcional con propuestas y resumen de estados.

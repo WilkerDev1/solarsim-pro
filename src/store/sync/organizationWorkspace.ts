@@ -48,6 +48,8 @@ const keys = [
   "genericPrices",
   "pricePending",
   "proposalPriceLive",
+  "knownAccount",
+  "lastAccountId",
 ] as const;
 // Keys added after 2.6 are optional: archives written by older versions lack them and fall back to emptyWorkspace().
 type OptionalWorkspaceKey =
@@ -56,6 +58,8 @@ type OptionalWorkspaceKey =
   | "genericPrices"
   | "pricePending"
   | "proposalPriceLive"
+  | "knownAccount"
+  | "lastAccountId"
   | "quotations"
   | "quotationChanges"
   | "quotationDeletionQueue"
@@ -119,6 +123,9 @@ export function emptyWorkspace(): OrganizationWorkspace {
     genericPrices: {},
     pricePending: { observations: [], voids: [] },
     proposalPriceLive: {},
+    // Last known account and who used this workspace last (accountHandover.ts).
+    knownAccount: null,
+    lastAccountId: null,
   });
 }
 /** One-time partition of legacy mixed project caches. No document is reassigned. */
@@ -320,7 +327,7 @@ export function initializeWorkspaces(state: SimulationStore): void {
   });
 }
 /** Private folders of another member: kept out of the store, so only the active scope's archive remembers them. */
-const hiddenPrivateFolders = (
+export const hiddenPrivateFolders = (
   folders: OrganizationWorkspace["folders"],
   session: SyncSettings,
 ) =>

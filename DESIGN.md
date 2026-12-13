@@ -248,9 +248,9 @@ Las cuatro métricas repiten el rol `summary-metric`, con cifras tabulares, peso
 
 ## Layout
 
-La cabecera ocupa (64px); el cuerpo separa navegación lateral y contenido con scroll propio. En escritorio amplio, la navegación mide (264px), el área principal usa padding (36px 40px) y el contenido se limita a (980px), centrado en el espacio disponible. Los formularios agrupan dos columnas iguales con separación de campo; dirección y campos largos pueden abarcar ambas columnas. Las acciones se alinean al final y permiten wrap.
+La cabecera ocupa (64px) y lleva las dos páginas de «Empresa» como pestañas, sin navegación lateral; debajo, un único contenedor con scroll propio. El área principal usa padding (32px 40px 40px) y el contenido se limita a (1240px): un formulario en tarjeta (padding 28px), dividido por filetes, y la vista previa (340–380px) a su lado, que baja cuando no cabe. Los campos fluyen en columnas de al menos (200px); dirección abarca dos. Guardar y descartar van arriba, junto al título.
 
-En el breakpoint implementado (1100px), la navegación pasa a (220px), el padding principal a (28px 24px) y el del formulario a (22px). Es una aplicación Electron para Linux y Windows, verificada desde (1024×700). El CSS también contiene una disposición defensiva bajo (760px): navegación superior envolvente y campos de una columna. Esto describe el código existente; no constituye un compromiso de producto móvil.
+En el breakpoint implementado (1100px), el padding principal pasa a (28px 24px). Es una aplicación Electron para Linux y Windows, verificada desde (1024×700). En el shell web móvil la página es de una columna, con controles de (44px) y las acciones fijas abajo mientras haya cambios.
 
 ### Extensión IA e inventario
 

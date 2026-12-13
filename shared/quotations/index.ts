@@ -20,7 +20,7 @@ export {
 } from './attachmentDestinations.js';
 export {
   QUOTATION_LIBRARY_LIMITS, addDaysIso, applyTemplateToNewContent, checkSignatureImage, defaultQuotationSignature, defaultQuotationTemplate,
-  designFromTemplate, freezePrintedDesign, selectedQuotationSignature, templateFromQuotation, validateQuotationSignature, validateQuotationTemplate,
+  designFromTemplate, freezePrintedDesign, selectedQuotationSignature, selectedQuotationStamp, templateFromQuotation, validateQuotationSignature, validateQuotationTemplate,
   type LibraryValidation, type QuotationLibraryMeta, type QuotationSignature, type QuotationSignatureContent, type QuotationSignatureKind,
   type QuotationTemplate, type QuotationTemplateContent, type QuotationTemplateDesign,
 } from './library.js';

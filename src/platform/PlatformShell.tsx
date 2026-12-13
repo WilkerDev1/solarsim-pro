@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useSyncExternalStore } from 'react';
+import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { AlertTriangle, Copy } from 'lucide-react';
 import { useSimulationStore } from '../store/useSimulationStore';
@@ -14,23 +14,33 @@ import {
   type StorageHealth,
   type WriterLockStatus,
 } from './webStorageGuard';
-import { isQaFixtureContext, shouldShowWebAccessGate } from '../features/session/webAccessGate';
-import { WebAccessGate } from '../features/session/components/WebAccessGate';
+import { isQaFixtureContext, passwordChangePending, shouldShowAccessGate } from '../features/session/accessGate';
+import { isBootstrapDoneFor } from '../features/session/accessBootstrap';
+import { activeAccessScope } from '../features/session/accessGate';
+import { AccessGate } from '../features/session/components/AccessGate';
+import { LocalImportDialog } from '../features/session/components/LocalImportDialog';
+import { SignOutDialog } from '../features/session/components/SignOutDialog';
 
 /**
- * Envoltorio de plataforma alrededor de App (src/main.tsx). En Electron solo añade el aviso de cuota; en web, además,
- * la puerta de acceso (sin usuario), el cerrojo de pestaña única y la petición de almacenamiento persistente al
- * iniciar sesión. En PC la interfaz de escritorio queda igual. Las páginas de QA que montan App directamente no pasan
- * por aquí.
+ * Envoltorio de plataforma alrededor de App (src/main.tsx). En los dos runtimes: la puerta de acceso (sin usuario o con
+ * la primera configuración sin completar) y el aviso de cuota; en web, además, el cerrojo de pestaña única y la petición
+ * de almacenamiento persistente al iniciar sesión. En PC la interfaz de escritorio queda igual. Las páginas de QA que
+ * montan App directamente no pasan por aquí.
  */
 export const PlatformShell: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const web = isWebRuntime();
   const [qaFixture] = useState(() => isQaFixtureContext());
-  const { currentUserId, showGate, isDark } = useSimulationStore(useShallow((s) => ({
+  const { currentUserId, showGate, onlyPassword, isDark } = useSimulationStore(useShallow((s) => ({
     currentUserId: s.syncSettings.currentUser?.id ?? null,
-    showGate: shouldShowWebAccessGate(s.syncSettings, { web, qaFixture }),
+    showGate: shouldShowAccessGate(s.syncSettings, s.accessBootstrap, { qaFixture }),
+    onlyPassword: passwordChangePending(s.syncSettings) && isBootstrapDoneFor(s.accessBootstrap, activeAccessScope(s.syncSettings)),
     isDark: s.sidebarTheme === 'dark',
   })));
+  // Contraseña restablecida con la app abierta: el paso va encima y App sigue montada, con sus borradores. Si la app no se
+  // había abierto todavía, la puerta normal: nada se monta detrás.
+  const appOpen = useRef(false);
+  const passwordOverlay = showGate && onlyPassword && appOpen.current;
+  useEffect(() => { appOpen.current = !showGate || passwordOverlay; });
   const writer = useSyncExternalStore(subscribeWriterLock, getWriterLockStatus, getWriterLockStatus);
 
   useEffect(() => {
@@ -49,10 +59,51 @@ export const PlatformShell: React.FC<{ children: React.ReactNode }> = ({ childre
 
   return (
     <>
-      {showGate ? <WebAccessGate /> : children}
+      {showGate && !passwordOverlay ? <AccessGate /> : children}
+      {passwordOverlay && <PasswordOverlay />}
+      {!showGate && !qaFixture && <LocalImportDialog />}
+      <SignOutDialog />
       {web && <WriterLockNotice status={writer} />}
       <StorageQuotaNotice />
     </>
+  );
+};
+
+/** La puerta a pantalla completa sobre la app abierta. Modal nativo: lo de detrás queda inerte pero montado. */
+const PasswordOverlay: React.FC = () => {
+  const ref = useRef<HTMLDialogElement>(null);
+  const signedIn = useSimulationStore((s) => !!s.syncSettings.authToken);
+  useEffect(() => {
+    const element = ref.current;
+    if (element && !element.open) element.showModal?.();
+    return () => { if (element?.open) element.close(); };
+  }, []);
+  // Los atajos de App siguen registrados detrás, varios en captura sobre `document`. Se frenan antes (captura en `window`):
+  // lo pulsado sin foco en ningún diálogo abierto, y siempre Escape y Tab (cierran ventanas de App y mueven su foco). Solo
+  // se corta la propagación: escribir, recorrer el paso con Tab y el Escape nativo del diálogo siguen igual.
+  useEffect(() => {
+    const shield = (event: KeyboardEvent) => {
+      const inDialog = event.target instanceof Element && !!event.target.closest('dialog[open]');
+      if (!inDialog || event.key === 'Escape' || event.key === 'Tab') event.stopPropagation();
+    };
+    window.addEventListener('keydown', shield, true);
+    return () => window.removeEventListener('keydown', shield, true);
+  }, []);
+  return (
+    <dialog
+      ref={ref}
+      aria-label={signedIn ? 'Cambio de contraseña' : 'Inicio de sesión'}
+      data-testid="password-overlay"
+      data-key-shield=""
+      // Escape no lo cierra (algunos navegadores cierran igual al segundo intento: se vuelve a abrir).
+      onCancel={(event) => event.preventDefault()}
+      onClose={() => { if (ref.current?.isConnected && !ref.current.open) ref.current.showModal?.(); }}
+      // Lo escrito en el paso tampoco llega a los atajos de App (deshacer, guardar…).
+      onKeyDown={(event) => event.stopPropagation()}
+      className="m-0 h-[100dvh] max-h-none w-full max-w-none overflow-y-auto border-0 bg-transparent p-0"
+    >
+      <AccessGate overlay />
+    </dialog>
   );
 };
 

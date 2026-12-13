@@ -23,6 +23,7 @@ import type { AgentAccessConfig } from "../../config.js";
 import type { AuthUser, Dependencies } from "../../dependencies.js";
 import { lockCurrentMembership } from "../../membership.js";
 import { readObjectBody } from "../../request.js";
+import { PASSWORD_CHANGE_REQUIRED_BODY } from "../../../../shared/accounts.js";
 import {
   authenticateAgentToken,
   createGrant,
@@ -91,6 +92,9 @@ export function registerAgentGate(
       failures.take(ip);
       return c.json({ error: "Token de agente inválido o revocado" }, 401);
     }
+    // A temporary password stops the account's agents too, until its owner replaces it.
+    if (user.mustChangePassword)
+      return c.json(PASSWORD_CHANGE_REQUIRED_BODY, 403);
     if (!perGrant.take(user.agent.grantId))
       return tooMany(c, perGrant, user.agent.grantId);
     if (!scopeAllows(user.agent.scope, route.scope))

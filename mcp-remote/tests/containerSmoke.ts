@@ -173,6 +173,9 @@ try {
     `DB_PASSWORD=${password}`,
     "-e",
     `JWT_SECRET=${randomUUID()}${randomUUID()}`,
+    // Starts before the bootstrap CLI marks the primary organization.
+    "-e",
+    "ALLOW_UNCONFIGURED_PRIMARY=true",
     "-e",
     "MCP_REMOTE_ENABLED=true",
     "-e",
@@ -235,17 +238,44 @@ try {
     "Host other than the public one is refused (DNS rebinding)",
   );
 
-  const registration = await fetch(`${apiBase}/api/auth/register`, {
+  // Public registration is closed: the image's bootstrap CLI creates the primary organization and its ADMIN.
+  const email = `${suffix}@example.invalid`;
+  const bootstrap = JSON.parse(
+    docker(
+      "exec",
+      api,
+      "node",
+      "dist/server/src/cli/bootstrap.js",
+      "--org-name",
+      "Isolated QA",
+      "--admin-name",
+      "Synthetic QA",
+      "--admin-email",
+      email,
+    ),
+  ) as { temporaryPassword: string };
+  const signIn = await fetch(`${apiBase}/api/auth/login`, {
     method: "POST",
     headers: client,
+    body: JSON.stringify({ email, password: bootstrap.temporaryPassword }),
+  });
+  assert.equal(signIn.status, 200);
+  const temporarySession = (await signIn.json()) as { token: string };
+  // A temporary password is replaced before anything else (agent grants included).
+  const changed = await fetch(`${apiBase}/api/auth/password`, {
+    method: "POST",
+    headers: {
+      ...client,
+      Authorization: `Bearer ${temporarySession.token}`,
+      "Content-Type": "application/json",
+    },
     body: JSON.stringify({
-      name: "Synthetic QA",
-      email: `${suffix}@example.invalid`,
-      password: randomUUID(),
-      organizationName: "Isolated QA",
+      currentPassword: bootstrap.temporaryPassword,
+      newPassword: `qa-${randomUUID()}`,
     }),
   });
-  const session = (await registration.json()) as { token: string };
+  assert.equal(changed.status, 200);
+  const session = (await changed.json()) as { token: string };
   const grant = await fetch(`${apiBase}/api/agent-access/grants`, {
     method: "POST",
     headers: { ...client, Authorization: `Bearer ${session.token}` },
