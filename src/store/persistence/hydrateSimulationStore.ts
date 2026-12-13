@@ -323,13 +323,14 @@ type AnnexPurge = (options?: { previousScope?: string; keepSession?: string }) =
 export function pinWebApiOrigin(state: SimulationStore, deps: { pinned?: string | null; purge?: AnnexPurge } = {}): void {
   const pinned = deps.pinned !== undefined ? deps.pinned : pinnedApiOrigin();
   if (!pinned || !state.syncSettings) return;
+  const canonical = canonicalServerText(pinned);
+  // Antes de unir espacios: al hacerlo se anota de quién es cada anexo sin subir, ya con el servidor canónico.
+  manualAnnexRegistry.rekey(canonical);
   // Siempre, aunque el servidor activo ya sea el canónico: el archivo de otra forma de la URL quedaría inalcanzable.
   unifyEquivalentScopes(state, pinned, normalizeStoredProject);
   // Lo mismo en lo que se guarda fuera del store, y antes de cualquier barrido: los anexos que esta cuenta descargó son
   // suyos aunque el índice los nombre con otra forma del servidor. La organización y el usuario no se tocan.
-  const canonical = canonicalServerText(pinned);
   remoteAnnexCacheIndex.rekey(canonical);
-  manualAnnexRegistry.rekey(canonical);
   void equipmentPreviewCache.rekeyScopes(canonical);
   const stored = (state.syncSettings.serverUrl || '').trim().replace(/\/+$/, '');
   if (stored === pinned) {

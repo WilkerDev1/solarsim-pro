@@ -154,6 +154,15 @@ Lo sincronizado de la organización se comparte; lo pendiente es de quien lo hiz
 2. Los cursores de descarga se reinician para que la cuenta nueva reciba la versión del servidor de esos registros.
 3. Cuando la dueña vuelve a entrar, recupera sus pendientes y se suben.
 
+**Anexos PDF sin subir.** Su propuesta puede estar ya sincronizada, así que no se apartan: se ven con ella y se exportan. Lo que se guarda es de quién son (`ownerId` en el registro de anexos, `manualAnnexRegistry.ts`):
+
+- Lo anota cada pasada de la cola y, al cambiar de cuenta, el relevo: todo anexo manual de ese espacio que espere subir y no tenga dueño pasa a ser de la cuenta que sale, también si nunca se llegó a intentar.
+- La otra cuenta no lo sube, no lo cuenta al salir y no puede reintentarlo; lo ve como «Pendiente de otra cuenta». Cada 10 minutos consulta si el servidor ya lo tiene (subido desde otro equipo), y lo suyo va siempre delante. Al volver la dueña, se sube a su nombre.
+- Si los bytes no están en este equipo, es un «Falta en este equipo» normal, y quien lo vuelve a adjuntar pasa a ser su dueño.
+- **Instalaciones que actualizan.** Un registro sin dueño es de la cuenta que trabajaba en el espacio. Si el espacio lo archivó una versión anterior y tampoco lo dice, lo sube quien entre primero, igual que el resto de sus pendientes. El PDF no se borra en ningún caso.
+- **Límite.** El dueño es del anexo en esa propuesta. Si otra cuenta la duplica, el PDF de la copia se sube a nombre de quien duplicó.
+- Lo vigila `testManualAnnexHandover`.
+
 Un espacio archivado por una versión anterior no dice de quién son sus pendientes: se queda como estaba y los recibe quien entre primero.
 
 Al unir espacios del [mismo servidor escrito de otra forma](#runtime-srcplatformruntimets) (`unifyEquivalentScopes`, `src/store/persistence/equivalentServerScopes.ts`) se conserva esa propiedad: si los espacios son de cuentas distintas, lo pendiente de cada una se aparta antes de fusionar; dos parcelas de la misma cuenta se unen con las reglas de `workspaceMerge.ts` (lo distinto con el mismo id queda como «(copia local)»), y lo de la cuenta de la sesión vuelve a su espacio en ese arranque, igual que lo de la dueña de cada espacio archivado. Los precios en cola siguen a su documento: si el equipo o la propuesta de la parcela queda como copia, su precio pasa a apuntar a la copia con el id derivado de siempre, y repetir la unión no cambia nada. Si uno de los espacios no dice de quién es y trae pendientes, el resultado queda sin dueño: esos los recibe quien entre primero y los de las cuentas conocidas quedan apartados.

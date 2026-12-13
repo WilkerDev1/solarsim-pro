@@ -5,6 +5,9 @@
  * conflictos y su historial, cuando entra de nuevo su dueño. Los cursores se borran para que la siguiente descarga sea
  * completa y traiga las versiones del servidor. Ver docs/WEB_RUNTIME.md («Otra cuenta en el mismo equipo»).
  *
+ * Los anexos PDF sin subir no viajan en la parcela: su propuesta puede estar ya sincronizada y ser de todos. Su dueño se
+ * anota en el registro de anexos (`claimManualAnnexes`), lo único que `changeSession` escribe fuera de lo que devuelve.
+ *
  * Sus precios en cola van con ellos: si al unir dos espacios un equipo o una propuesta queda como copia, el precio la sigue.
  */
 import type { SyncSettings } from '../../types';
@@ -14,6 +17,7 @@ import { DEFAULT_EQUIPMENT_CATALOG } from '../../data/defaultEquipmentCatalog';
 import { EMPTY_UNDO_HISTORY } from '../undo/projectUndoJournal';
 import { captureWorkspace, changeWorkspace, emptyWorkspace, initializeWorkspaces, workspaceScope, type OrganizationWorkspace } from './organizationWorkspace';
 import { mergeEquivalentWorkspaces } from './workspaceMerge';
+import { claimManualAnnexes } from './manualAnnexSync';
 import { PROJECT_REFERENCES, mapReferences, type ResolveId } from './workspaceReferences';
 
 /** Colecciones con cambios propios; el resto del espacio (tarifas, empresa, ajustes) es de la organización. */
@@ -186,6 +190,7 @@ export function changeSession(state: SimulationStore, nextSession: SyncSettings)
   const owner = workspace?.lastAccountId ?? null;
   const handover = !!workspace && !!owner && owner !== account.id;
   if (workspace && handover) {
+    claimManualAnnexes(workspace.projects, owner!);
     const split = splitAccountPending(workspace, owner!);
     workspace = split.workspace;
     if (split.parcel) {

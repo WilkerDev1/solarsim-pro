@@ -13,12 +13,27 @@ export interface ManualAnnexSyncEntry {
   sha256?: string;
   updatedAt: string;
   message?: string;
+  /**
+   * Cuenta que dejó este PDF sin subir. Solo ella lo sube (el servidor registra como autor a quien lo hace). Sin dueño:
+   * registro de una versión anterior, o nadie lo ha revisado aún; el relevo entre cuentas se lo anota a quien sale.
+   */
+  ownerId?: string;
 }
+
+/** Lo dejó otra cuenta de este equipo: esta no lo sube ni lo cuenta como suyo. */
+export const isForeignAnnex = (entry: ManualAnnexSyncEntry | undefined, accountId: string | undefined): boolean => !!entry?.ownerId && entry.ownerId !== accountId;
+
+/** Estados que esperan subir: un registro así sin dueño lo reclama la cuenta que sale. */
+const WAITING: readonly ManualAnnexSyncState[] = ['pending', 'uploading', 'reader'];
+/** `reader`, `missing_local` y lo de otra cuenta se vuelven a consultar pasado este tiempo. */
+export const MANUAL_ANNEX_RECHECK_MS = 10 * 60_000;
 
 export interface ManualAnnexRegistry {
   get: (key: string) => ManualAnnexSyncEntry | undefined;
   set: (key: string, entry: ManualAnnexSyncEntry) => void;
   remove: (key: string) => void;
+  /** Anota `ownerId` en lo que espera subir y no tiene dueño, también si aún no tiene registro. Una sola escritura. */
+  claim: (keys: Iterable<string>, ownerId: string) => void;
   /** Reescribe el servidor de las claves (`canonicalServerText`); si dos coinciden, queda la entrada más reciente. */
   rekey: (canonical: (key: string) => string) => void;
   /** Cambia cuando cambia cualquier entrada (para `useSyncExternalStore`). */
@@ -50,7 +65,9 @@ export function createManualAnnexRegistry(storage: Pick<Storage, 'getItem' | 'se
   const save = () => {
     // Las entradas más antiguas salen primero si se pasa del tope (vuelven a calcularse en la siguiente pasada).
     if (entries.size > MAX_ENTRIES) {
-      const oldest = [...entries.entries()].sort((a, b) => a[1].updatedAt.localeCompare(b[1].updatedAt)).slice(0, entries.size - MAX_ENTRIES);
+      // Lo que espera subir, al final: con su registro se perdería de quién es.
+      const waits = (entry: ManualAnnexSyncEntry) => Number(WAITING.includes(entry.status));
+      const oldest = [...entries.entries()].sort((a, b) => waits(a[1]) - waits(b[1]) || a[1].updatedAt.localeCompare(b[1].updatedAt)).slice(0, entries.size - MAX_ENTRIES);
       for (const [key] of oldest) entries.delete(key);
     }
     try { storage?.setItem(MANUAL_ANNEX_SYNC_STORAGE_KEY, JSON.stringify(Object.fromEntries(entries))); } catch { /* cuota o modo privado */ }
@@ -61,9 +78,22 @@ export function createManualAnnexRegistry(storage: Pick<Storage, 'getItem' | 'se
     get: (key) => entries.get(key),
     set: (key, entry) => {
       const current = entries.get(key);
-      if (current && current.status === entry.status && current.sha256 === entry.sha256 && current.message === entry.message) return;
+      // Repetir lo mismo no reescribe, salvo para renovar la hora de la última consulta.
+      if (current && current.status === entry.status && current.sha256 === entry.sha256 && current.message === entry.message && current.ownerId === entry.ownerId
+        && !(Date.parse(entry.updatedAt) - Date.parse(current.updatedAt) >= MANUAL_ANNEX_RECHECK_MS)) return;
       entries.set(key, entry);
       save();
+    },
+    claim: (keys, ownerId) => {
+      let changed = false;
+      for (const key of keys) {
+        const current = entries.get(key);
+        if (current && (current.ownerId || !WAITING.includes(current.status))) continue;
+        // Sin revisar todavía: la hora cero hace que la primera pasada lo consulte enseguida.
+        entries.set(key, { ...(current ?? { status: 'pending', updatedAt: new Date(0).toISOString() }), ownerId });
+        changed = true;
+      }
+      if (changed) save();
     },
     remove: (key) => { if (entries.delete(key)) save(); },
     rekey: (canonical) => {
@@ -74,7 +104,9 @@ export function createManualAnnexRegistry(storage: Pick<Storage, 'getItem' | 'se
         changed = true;
         entries.delete(key);
         const existing = entries.get(next);
-        if (!existing || existing.updatedAt < entry.updatedAt) entries.set(next, entry);
+        const kept = !existing || existing.updatedAt < entry.updatedAt ? entry : existing;
+        const ownerId = kept.ownerId ?? (kept === entry ? existing : entry)?.ownerId;
+        entries.set(next, ownerId && kept.status !== 'synced' ? { ...kept, ownerId } : kept);
       }
       if (changed) save();
     },
@@ -96,6 +128,10 @@ export const MANUAL_ANNEX_STATE_TEXT: Record<ManualAnnexSyncState, { label: stri
   missing_local: { label: 'Falta en este equipo', tip: 'Aún no está en el servidor; llegará cuando el equipo que lo adjuntó sincronice. Si ese archivo ya no existe, vuelve a adjuntarlo.' },
   reader: { label: 'Solo lectura', tip: 'Solo un editor puede subirlo. Este PDF aún no está en el servidor.' },
 };
+/** Lo que otra cuenta de este equipo dejó sin subir. */
+export const FOREIGN_ANNEX_TEXT = { label: 'Pendiente de otra cuenta', tip: 'Lo adjuntó otra cuenta en este equipo y aún no se subió. Se subirá a su nombre cuando vuelva a entrar aquí. Mientras tanto, desde este equipo se exporta igual.' };
+/** Texto de un anexo para la cuenta que lo mira. */
+export const manualAnnexText = (entry: ManualAnnexSyncEntry, foreign: boolean) => (foreign && WAITING.includes(entry.status) ? FOREIGN_ANNEX_TEXT : MANUAL_ANNEX_STATE_TEXT[entry.status]);
 
 /** Vínculos por sesión y proyecto durante un minuto: una exportación con varios anexos pregunta una vez. Un fallo no se guarda. */
 const LINK_CACHE_MS = 60_000;

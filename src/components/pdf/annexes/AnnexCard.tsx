@@ -4,7 +4,7 @@ import { useShellMode } from '../../../features/shell/useShellMode';
 import type { AttachedPDFDocument } from '../../../types';
 import { AnnexThumbnail } from './AnnexThumbnail';
 import { InfoTip } from '../../simulator/params/ui';
-import { MANUAL_ANNEX_STATE_TEXT, type ManualAnnexSyncEntry, type ManualAnnexSyncState } from '../../../store/sync/manualAnnexRegistry';
+import { manualAnnexText, type ManualAnnexSyncEntry, type ManualAnnexSyncState } from '../../../store/sync/manualAnnexRegistry';
 
 export function formatFileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -30,6 +30,8 @@ export interface AnnexCardProps {
   handleToggleAddToToc: (id: string, addToTableOfContents: boolean) => void;
   /** Estado de sincronización entre equipos de un anexo manual de una propuesta en la nube (`null` = no aplica). */
   syncState?: ManualAnnexSyncEntry | null;
+  /** Lo dejó sin subir otra cuenta de este equipo: se dice y no se ofrece reintentar. */
+  syncForeign?: boolean;
   /** «Volver a adjuntar» (mismo anexo, archivo nuevo); solo para quien puede editar. */
   onReattach?: (id: string) => void;
   /** «Reintentar» la subida; solo para quien puede editar. */
@@ -48,10 +50,10 @@ const STATE_TONE: Record<ManualAnnexSyncState, string> = {
 };
 
 /** Insignia discreta con ⓘ del estado entre equipos y, si corresponde, su acción. */
-function AnnexSyncBadge({ id, title, state, onReattach, onRetry }: { id: string; title: string; state: ManualAnnexSyncEntry; onReattach?: (id: string) => void; onRetry?: (id: string) => void }) {
-  const text = MANUAL_ANNEX_STATE_TEXT[state.status];
+function AnnexSyncBadge({ id, title, state, foreign = false, onReattach, onRetry }: { id: string; title: string; state: ManualAnnexSyncEntry; foreign?: boolean; onReattach?: (id: string) => void; onRetry?: (id: string) => void }) {
+  const text = manualAnnexText(state, foreign);
   const canReattach = !!onReattach && (state.status === 'missing_local' || state.status === 'rejected');
-  const canRetry = !!onRetry && state.status === 'pending';
+  const canRetry = !!onRetry && !foreign && state.status === 'pending';
   return (
     <span className="inline-flex items-center gap-1" data-annex-sync={state.status}>
       <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded border ${STATE_TONE[state.status]}`}>{text.label}</span>
@@ -74,7 +76,7 @@ function AnnexSyncBadge({ id, title, state, onReattach, onRetry }: { id: string;
 export function AnnexCard({
   doc, idx, total = 0, isDark, draggedAttIndex, dragOverAttIndex, setDraggedAttIndex, setDragOverAttIndex,
   handleReorderAttachments, handleUpdateTitle, handlePreviewAttachment, handleRemoveAttachment, handleToggleEnabled, handleToggleAddToToc,
-  syncState, onReattach, onRetry,
+  syncState, syncForeign, onReattach, onRetry,
 }: AnnexCardProps) {
   const automatic = doc.origin === 'catalog';
   // Móvil: sin arrastre; el orden de fusión cambia con ↑ / ↓ y los controles miden 44 px.
@@ -166,7 +168,7 @@ export function AnnexCard({
             <span className="text-[9.5px] font-mono text-zinc-400 font-semibold">
               {doc.pageCountPending ? 'pendiente' : formatFileSize(doc.fileSize)}
             </span>
-            {syncState && <AnnexSyncBadge id={doc.id} title={doc.title || doc.fileName} state={syncState} onReattach={onReattach} onRetry={onRetry} />}
+            {syncState && <AnnexSyncBadge id={doc.id} title={doc.title || doc.fileName} state={syncState} foreign={syncForeign} onReattach={onReattach} onRetry={onRetry} />}
           </div>
         </div>
       </div>

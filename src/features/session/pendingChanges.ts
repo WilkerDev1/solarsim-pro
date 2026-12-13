@@ -6,7 +6,7 @@
 import type { SimulationStore } from '../../store/types';
 import { featureScope } from '../../../shared/applicationFeatures';
 import { ownsProject } from '../../store/sync/projectReconciliation';
-import { manualAnnexKey, manualAnnexRegistry, type ManualAnnexRegistry } from '../../store/sync/manualAnnexRegistry';
+import { isForeignAnnex, manualAnnexKey, manualAnnexRegistry, type ManualAnnexRegistry } from '../../store/sync/manualAnnexRegistry';
 
 export const PENDING_CATEGORIES = ['projects', 'clients', 'quotations', 'library', 'folders', 'equipment', 'prices', 'annexes'] as const;
 export type PendingCategory = (typeof PENDING_CATEGORIES)[number];
@@ -52,8 +52,8 @@ export function pendingChanges(state: PendingState, registry: Pick<ManualAnnexRe
     for (const project of ownProjects) {
       if (project.isDeleted) continue;
       for (const annex of project.customization?.attachedPdfs ?? []) {
-        const status = registry.get(manualAnnexKey(serverUrl, user.organizationId, project.id, annex.id))?.status;
-        if (status === 'pending' || status === 'uploading') counts.annexes++;
+        const entry = registry.get(manualAnnexKey(serverUrl, user.organizationId, project.id, annex.id));
+        if ((entry?.status === 'pending' || entry?.status === 'uploading') && !isForeignAnnex(entry, user.id)) counts.annexes++;
       }
     }
   }

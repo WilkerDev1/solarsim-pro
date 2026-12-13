@@ -15,18 +15,20 @@ import {
 } from '../../services/projectAttachmentSyncService';
 import { isPermanentUploadFailure } from './quotationAssets';
 import { ownsProject } from './projectReconciliation';
-import { manualAnnexKey, manualAnnexRegistry, type ManualAnnexRegistry, type ManualAnnexSyncEntry, type ManualAnnexSyncState } from './manualAnnexRegistry';
+import { MANUAL_ANNEX_RECHECK_MS, isForeignAnnex, manualAnnexKey, manualAnnexRegistry, type ManualAnnexRegistry, type ManualAnnexSyncEntry, type ManualAnnexSyncState } from './manualAnnexRegistry';
 
 /**
  * Cola de subida de anexos manuales (Equipo A → servidor). Solo propuestas propias de la organización activa, ya
  * confirmadas por el servidor y fuera de la papelera; solo anexos manuales sin activo de catálogo. Los bytes locales
  * (IndexedDB) nunca se borran ni se tocan: un anexo pasa a `synced` solo cuando el servidor tiene sus bytes y confirma
  * el vínculo con el mismo sha256. Lo que falla por red, sesión o 5xx queda `pending` para la siguiente pasada.
+ *
+ * Un anexo pendiente es de la cuenta que lo dejó (`ownerId`, como el resto de sus pendientes: `accountHandover.ts`). Otra
+ * cuenta solo pregunta, cada diez minutos, si el servidor ya lo tiene; nunca lo sube.
  */
 export const MAX_MANUAL_ANNEX_BYTES = QUOTATION_LIBRARY_LIMITS.attachmentBytes;
 export const MANUAL_ANNEXES_PER_PASS = 4;
-/** `reader` y `missing_local` se vuelven a consultar pasado este tiempo (otro equipo pudo subir el PDF). */
-export const MANUAL_ANNEX_RECHECK_MS = 10 * 60_000;
+export { MANUAL_ANNEX_RECHECK_MS };
 /** Una API sin la ruta nueva (404) no se vuelve a consultar hasta pasado este tiempo. */
 export const MANUAL_ANNEX_UNSUPPORTED_BACKOFF_MS = 15 * 60_000;
 
@@ -41,6 +43,8 @@ export const MANUAL_ANNEX_MESSAGES = {
 export interface ManualAnnexSyncDeps {
   serverUrl: string;
   organizationId: string;
+  /** Cuenta de la sesión: lo que dejó otra no se sube. */
+  accountId?: string;
   canWrite: boolean;
   projects: readonly ProjectSimulation[];
   /** Bytes del anexo en este equipo (`PDFAttachmentStorage.getAttachment`). */
@@ -86,26 +90,38 @@ export function safeAnnexFileName(name: string | undefined): string {
 }
 
 /** ¿Hay que revisar este anexo en esta pasada? Lo confirmado y lo que espera una acción del usuario, no. */
-export function isManualAnnexDue(entry: ManualAnnexSyncEntry | undefined, canWrite: boolean, now: number): boolean {
+export function isManualAnnexDue(entry: ManualAnnexSyncEntry | undefined, canWrite: boolean, now: number, accountId?: string): boolean {
   if (!entry) return true;
+  const stale = now - Date.parse(entry.updatedAt) >= MANUAL_ANNEX_RECHECK_MS;
+  if (isForeignAnnex(entry, accountId)) return stale && ['pending', 'uploading', 'reader', 'missing_local'].includes(entry.status);
   switch (entry.status) {
     case 'pending': case 'uploading': return true;
-    case 'reader': return canWrite || now - Date.parse(entry.updatedAt) >= MANUAL_ANNEX_RECHECK_MS;
-    case 'missing_local': return now - Date.parse(entry.updatedAt) >= MANUAL_ANNEX_RECHECK_MS;
+    case 'reader': return canWrite || stale;
+    case 'missing_local': return stale;
     default: return false;
   }
 }
 
-/** Anexos manuales por revisar, agrupados por propuesta (en el orden de la lista de propuestas). */
-export function manualAnnexCandidates(projects: readonly ProjectSimulation[], serverUrl: string, organizationId: string, canWrite: boolean, registry: ManualAnnexRegistry, now: number) {
+/** Anexos manuales por revisar, agrupados por propuesta (en el orden de la lista de propuestas); los de otra cuenta, al final. */
+export function manualAnnexCandidates(projects: readonly ProjectSimulation[], serverUrl: string, organizationId: string, canWrite: boolean, registry: ManualAnnexRegistry, now: number, accountId?: string) {
   const out: Array<{ project: ProjectSimulation; annexes: AttachedPDFDocument[] }> = [];
+  const foreign: typeof out = [];
   for (const project of projects) {
     if (!isServerProject(project, serverUrl, organizationId)) continue;
-    const annexes = (project.customization?.attachedPdfs ?? []).filter((att) =>
-      isManual(att) && isManualAnnexDue(registry.get(manualAnnexKey(serverUrl, organizationId, project.id, att.id)), canWrite, now));
-    if (annexes.length) out.push({ project, annexes });
+    const entryOf = (att: AttachedPDFDocument) => registry.get(manualAnnexKey(serverUrl, organizationId, project.id, att.id));
+    const due = (project.customization?.attachedPdfs ?? []).filter((att) => isManual(att) && isManualAnnexDue(entryOf(att), canWrite, now, accountId));
+    for (const [list, theirs] of [[out, false], [foreign, true]] as const) {
+      const annexes = due.filter((att) => isForeignAnnex(entryOf(att), accountId) === theirs);
+      if (annexes.length) list.push({ project, annexes });
+    }
   }
-  return out;
+  return [...out, ...foreign];
+}
+
+/** Lo que espera subir en estas propuestas y no tiene dueño pasa a ser de `ownerId` (relevo entre cuentas, `accountHandover.ts`). */
+export function claimManualAnnexes(projects: readonly ProjectSimulation[] | undefined, ownerId: string, registry: Pick<ManualAnnexRegistry, 'claim'> = manualAnnexRegistry): void {
+  registry.claim((projects ?? []).flatMap((project) => (project.isDeleted || !project.syncServerUrl || !project.organizationId ? []
+    : (project.customization?.attachedPdfs ?? []).filter(isManual).map((att) => manualAnnexKey(project.syncServerUrl!, project.organizationId!, project.id, att.id)))), ownerId);
 }
 
 /** Una pasada de la cola: como mucho `maxPerPass` anexos, nunca bloquea ni lanza. */
@@ -117,7 +133,7 @@ export async function runManualAnnexSync(deps: ManualAnnexSyncDeps): Promise<Man
   const server = deps.serverUrl.trim().replace(/\/+$/, '');
   const report: ManualAnnexSyncReport = { processed: 0, synced: 0, more: false, unsupported: false };
   if ((unsupportedUntil.get(server) ?? 0) > now()) return { ...report, unsupported: true };
-  const groups = manualAnnexCandidates(deps.projects, server, deps.organizationId, deps.canWrite, registry, now());
+  const groups = manualAnnexCandidates(deps.projects, server, deps.organizationId, deps.canWrite, registry, now(), deps.accountId);
   for (const { project, annexes } of groups) {
     let links: ProjectAttachmentListResult | null = null;
     for (const att of annexes) {
@@ -127,7 +143,9 @@ export async function runManualAnnexSync(deps: ManualAnnexSyncDeps): Promise<Man
       const key = manualAnnexKey(server, deps.organizationId, project.id, att.id);
       const mark = (status: ManualAnnexSyncState, extra: { sha256?: string; message?: string } = {}) => {
         if (!isCurrent()) return;
-        registry.set(key, { status, updatedAt: new Date(now()).toISOString(), ...extra });
+        // Sin bytes aquí (o sin poder escribir) no se le atribuye a nadie; con dueño, lo conserva hasta que se suba.
+        const ownerId = status === 'synced' ? undefined : registry.get(key)?.ownerId ?? (status === 'missing_local' || status === 'reader' ? undefined : deps.accountId);
+        registry.set(key, { status, updatedAt: new Date(now()).toISOString(), ...extra, ...(ownerId ? { ownerId } : {}) });
         if (status === 'synced') report.synced++;
       };
       // Lo que ya conoce el servidor de esta propuesta (una consulta por propuesta y pasada).
@@ -141,6 +159,14 @@ export async function runManualAnnexSync(deps: ManualAnnexSyncDeps): Promise<Man
       if (links.status === 'retry') { mark('pending', { message: links.message }); return report; }
       if (links.status === 'not_found') { mark('pending'); break; }
       const link = links.links.find((item) => item.attachmentId === att.id);
+      if (isForeignAnnex(registry.get(key), deps.accountId)) {
+        if (link) { mark('synced', { sha256: link.sha256 }); continue; }
+        // Con sus bytes aquí, espera a su cuenta; sin ellos, falta en este equipo como cualquier otro.
+        const here = await deps.attachmentBytes(att.id).catch(() => null);
+        if (!isCurrent()) return report;
+        if (here) mark('pending'); else if (deps.canWrite) mark('missing_local', { message: MANUAL_ANNEX_MESSAGES.missingLocal }); else mark('reader', { message: MANUAL_ANNEX_MESSAGES.reader });
+        continue;
+      }
       if (!deps.canWrite) {
         if (link) mark('synced', { sha256: link.sha256 }); else mark('reader', { message: MANUAL_ANNEX_MESSAGES.reader });
         continue;
@@ -235,7 +261,7 @@ export function requestManualAnnexSync(getState: () => ManualAnnexSyncHost): Pro
       const links = ProjectAttachmentSyncService.transport(serverUrl, token);
       const assets = DocumentAssetService.transport(serverUrl, token);
       const report = await runManualAnnexSync({
-        serverUrl, organizationId, canWrite: isWriterRole(currentUser.role), projects: getState().projects, isCurrent,
+        serverUrl, organizationId, accountId: currentUser.id, canWrite: isWriterRole(currentUser.role), projects: getState().projects, isCurrent,
         attachmentBytes: (id) => PDFAttachmentStorage.getAttachment(id),
         listLinks: (projectId) => ProjectAttachmentSyncService.list(links, projectId),
         putLink: (projectId, attachmentId, input) => ProjectAttachmentSyncService.put(links, projectId, attachmentId, input),
@@ -248,10 +274,16 @@ export function requestManualAnnexSync(getState: () => ManualAnnexSyncHost): Pro
   return running;
 }
 
-/** «Reintentar» / «Volver a adjuntar»: el anexo vuelve a `pending` y sale una pasada enseguida. */
-export function retryManualAnnex(getState: () => ManualAnnexSyncHost, projectId: string, attachmentId: string, registry: ManualAnnexRegistry = manualAnnexRegistry): Promise<void> {
+/**
+ * «Reintentar» / «Volver a adjuntar»: el anexo vuelve a `pending` y sale una pasada enseguida. Con un archivo nuevo
+ * (`reattached`) pasa a ser de quien lo adjuntó; reintentar no hace suyo el PDF de otra cuenta.
+ */
+export function retryManualAnnex(getState: () => ManualAnnexSyncHost, projectId: string, attachmentId: string, { reattached = false }: { reattached?: boolean } = {}): Promise<void> {
   const { serverUrl, currentUser } = getState().syncSettings;
-  if (currentUser) registry.set(manualAnnexKey(serverUrl, currentUser.organizationId, projectId, attachmentId), { status: 'pending', updatedAt: new Date().toISOString() });
+  if (currentUser) {
+    const key = manualAnnexKey(serverUrl, currentUser.organizationId, projectId, attachmentId);
+    if (reattached || !isForeignAnnex(manualAnnexRegistry.get(key), currentUser.id)) manualAnnexRegistry.set(key, { status: 'pending', updatedAt: new Date().toISOString(), ownerId: currentUser.id });
+  }
   return requestManualAnnexSync(getState);
 }
 
