@@ -3,7 +3,10 @@ import { clientContent, validateClientInput, type ClientInput } from '../../../s
 import type { SimulationSlice } from '../types';
 import type { ClientChange, ClientDeletionCommand, ClientMutationResult, ClientRecord } from '../../types/client';
 import { ClientSyncService } from '../../services/clientSyncService';
+import type { CollectionSyncOptions } from '../../services/syncService';
+import { networkErrorMessage } from '../../features/session/cloudAccess';
 import { ownsProject } from '../sync/projectReconciliation';
+import { workspaceScope } from '../sync/organizationWorkspace';
 import { contentEqual } from '../sync/projectDifferences';
 import { reuseArray, reuseIfEqual, reuseRecord } from '../sync/structuralSharing';
 import { dropQuotationLinks } from '../sync/quotationContent';
@@ -22,7 +25,7 @@ export interface ClientSlice {
   /** Links or unlinks (null) a proposal; the client data printed in the proposal is never changed. */
   linkProposalToClient: (projectId: string, clientId: string | null) => { ok: true } | { ok: false; error: string };
   resolveClientConflict: (id: string, resolution: 'accept_server' | 'keep_local') => void;
-  syncClientsWithServer: () => Promise<{ success: boolean; message: string }>;
+  syncClientsWithServer: (options?: CollectionSyncOptions) => Promise<{ success: boolean; message: string }>;
 }
 
 const SESSION_CHANGED = { success: false, message: 'La sesión cambió.' };
@@ -170,25 +173,31 @@ export const createClientSlice: SimulationSlice<ClientSlice> = (set, get) => {
         sync();
       }
     },
-    syncClientsWithServer: () => {
+    syncClientsWithServer: (options = {}) => {
       const initial = get(), generation = initial.sessionGeneration, user = initial.syncSettings.currentUser;
       if (running?.generation === generation) {
-        running.rerun = true;
+        if (!options.pullOnly) running.rerun = true;
         return running.promise;
       }
       if (!user || !initial.syncSettings.authToken)
         return Promise.resolve({ success: false, message: 'Inicia sesión para sincronizar clientes.' });
+      const scope = workspaceScope(initial.syncSettings);
       const current = () =>
         get().sessionGeneration === generation &&
         get().syncSettings.currentUser?.id === user.id &&
-        get().syncSettings.serverUrl === initial.syncSettings.serverUrl;
-      const transport = ClientSyncService.transport(initial.syncSettings.serverUrl, () => get().syncSettings.authToken || '');
+        get().syncSettings.serverUrl === initial.syncSettings.serverUrl &&
+        workspaceScope(get().syncSettings) === scope &&
+        options.stillWriter?.() !== false;
+      const transport = ClientSyncService.transport(initial.syncSettings.serverUrl, () => get().syncSettings.authToken || '', options);
       const promise = (async () => {
         try {
           const listed = await ClientSyncService.list(transport);
           if (!current()) return SESSION_CHANGED;
           const remote = new Map(listed.clients.map((c) => [c.id, c]));
           const deleted = new Set(listed.deletedIds);
+          // Sent and refused without a conflict record. Conflicts are counted at the end, from the definitive ones: one may
+          // appear in the final reconciliation, or be resolved by the user while this pass was sending.
+          const refused = new Set<string>();
           let failures = 0;
           const conflict = (id: string, serverClient: ClientRecord, baseVersion?: number) =>
             set((s) => ({
@@ -205,6 +214,7 @@ export const createClientSlice: SimulationSlice<ClientSlice> = (set, get) => {
               release();
               continue;
             }
+            if (options.pullOnly) continue;
             const result = await ClientSyncService.remove(transport, command.id, command.baseVersion);
             if (!current()) return SESSION_CHANGED;
             if (result.ok || result.status === 404) {
@@ -213,8 +223,8 @@ export const createClientSlice: SimulationSlice<ClientSlice> = (set, get) => {
               release();
               continue;
             }
-            failures++;
-            if (result.status === 409 && result.client) {
+            if (!(result.status === 409 && result.client)) refused.add(command.id);
+            else {
               // A stale deletion is never applied blindly: the server record returns for review.
               const serverClient = result.client;
               set((s) => ({
@@ -244,13 +254,9 @@ export const createClientSlice: SimulationSlice<ClientSlice> = (set, get) => {
               set((s) => ({
                 clientChanges: { ...s.clientChanges, [id]: { ...s.clientChanges[id], serverClient: undefined, serverDeleted: true } },
               }));
-              failures++;
               continue;
             }
-            if (change.serverClient || change.serverDeleted) {
-              failures++;
-              continue;
-            }
+            if (change.serverClient || change.serverDeleted) continue;
             const serverClient = remote.get(id);
             if (serverClient && contentEqual(clientContent(serverClient), clientContent(local))) {
               // Recover a lost PUT receipt only from identical authoritative content.
@@ -271,15 +277,15 @@ export const createClientSlice: SimulationSlice<ClientSlice> = (set, get) => {
               continue;
             }
             if (serverClient && change.baseVersion === 0) {
-              failures++;
               conflict(id, serverClient);
               continue;
             }
+            if (options.pullOnly) continue;
             const saved = await ClientSyncService.put(transport, local, change.baseVersion);
             if (!current()) return SESSION_CHANGED;
             if (!saved.ok) {
-              failures++;
               if (saved.status === 409 && saved.client) conflict(id, saved.client);
+              else refused.add(id);
               continue;
             }
             remote.set(id, saved.client);
@@ -300,11 +306,16 @@ export const createClientSlice: SimulationSlice<ClientSlice> = (set, get) => {
           }
           if (!current()) return SESSION_CHANGED;
           set((s) => {
-            // Unsynced edits to a tombstoned client stay as a deletion conflict; everything else about it is dropped.
+            // Unsynced edits to a tombstoned client stay as a deletion conflict (also those made while this pass awaited
+            // another request); everything else about it is dropped.
             const changes = reuseRecord(s.clientChanges, Object.fromEntries(
-              Object.entries(s.clientChanges).filter(([id, c]) => !deleted.has(id) || (c.serverDeleted && s.clients.some((x) => x.id === id))),
+              Object.entries(s.clientChanges)
+                .filter(([id]) => !deleted.has(id) || s.clients.some((x) => x.id === id))
+                .map(([id, c]) => [id, !deleted.has(id) || c.serverDeleted ? c : { ...c, serverClient: undefined, serverDeleted: true }]),
             ));
             const pending = s.clients.filter((c) => changes[c.id]);
+            const inConflict = pending.filter(({ id }) => (changes[id].serverClient || changes[id].serverDeleted) && (!changes[id].ownerId || changes[id].ownerId === user.id));
+            failures = new Set([...refused, ...inConflict.map((c) => c.id)]).size;
             const hidden = new Set(s.clientDeletionQueue.map((c) => c.id));
             const clients = reuseArray(s.clients, [
               ...pending,
@@ -317,15 +328,15 @@ export const createClientSlice: SimulationSlice<ClientSlice> = (set, get) => {
               clientChanges: changes,
               activeClientId: clients.some((c) => c.id === s.activeClientId) ? s.activeClientId : null,
               clientSyncFeedback:
-                failures || Object.values(changes).some((c) => (c.serverClient || c.serverDeleted) && (!c.ownerId || c.ownerId === user.id))
+                failures
                   ? `${failures} cliente(s) pendientes: hay cambios o permisos distintos. Sincroniza y revisa.`
                   : null,
             };
           });
           unlinkDeleted(deleted);
-          return { success: failures === 0, message: failures ? get().clientSyncFeedback! : 'Clientes sincronizados.' };
+          return { success: !!options.pullOnly || failures === 0, message: failures ? get().clientSyncFeedback! : 'Clientes sincronizados.' };
         } catch (error) {
-          const message = error instanceof Error ? error.message : 'No se pudieron sincronizar los clientes.';
+          const message = networkErrorMessage(error, 'No se pudieron sincronizar los clientes.');
           if (current()) set({ clientSyncFeedback: message });
           return { success: false, message };
         }

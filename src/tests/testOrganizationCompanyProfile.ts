@@ -20,9 +20,6 @@ async function run() {
     assert.equal(shared.name, 'Shared A');
     assert.equal(shared.organizationId, 'org-a');
     assert.equal(shared.organizationProfileVersion, 1);
-    store.getState().updateCompany(shared.id, { name: 'Local overwrite' });
-    store.getState().deleteCompany(shared.id);
-    assert.equal(store.getState().getActiveCompany().name, 'Shared A');
     store.getState().createNewProject({ name: 'Snapshot client' });
     const project = store.getState().getActiveProject();
     // Sin nombre comercial en el servidor, el de la marca de fábrica (src/features/brand/electsunBrand.ts); la razón social es la del servidor.

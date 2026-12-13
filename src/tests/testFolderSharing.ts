@@ -75,8 +75,12 @@ async function run() {
     const serialized = serializeSimulationStore(store.getState());
     assert.ok(serialized.folderChanges[publicFolder.id]);
     assert.equal(serialized.folderChanges[privateFolder.id].ownerId, "owner");
+    store.setState((s) => ({ folders: [...s.folders, folder("ya-sincronizada")] }));
     store.getState().setSyncSettings(session("member"));
-    assert.ok(store.getState().folders.some((f) => f.id === publicFolder.id));
+    assert.ok(store.getState().folders.some((f) => f.id === "ya-sincronizada"));
+    // Lo que la otra cuenta dejó sin sincronizar es suyo aunque la carpeta sea pública (accountHandover.ts).
+    assert.ok(!store.getState().folders.some((f) => f.id === publicFolder.id));
+    assert.deepEqual(store.getState().folderChanges, {});
     assert.ok(!store.getState().folders.some((f) => f.id === privateFolder.id));
     store.getState().setSyncSettings(session("owner"));
     assert.ok(store.getState().folders.some((f) => f.id === privateFolder.id));
@@ -138,9 +142,13 @@ async function run() {
       return json({ success: true, folders: [], deletedIds: ["retired"] });
     };
     await store.getState().syncFoldersWithServer();
+    assert.equal(store.getState().folders.length, 1, "The edit stays as a deletion conflict");
+    assert.equal(store.getState().folderChanges.retired.serverDeleted, true);
+    await store.getState().syncFoldersWithServer();
+    assert.equal(puts, 0);
+    store.getState().resolveFolderConflict("retired", "accept_server");
     assert.equal(store.getState().folders.length, 0);
     assert.equal(store.getState().folderChanges.retired, undefined);
-    assert.ok(puts <= 1);
     // CAS conflicts preserve local edits until the user explicitly accepts/rebases.
     store.setState({
       folders: [folder("conflicted")],

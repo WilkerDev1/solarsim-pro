@@ -123,6 +123,8 @@ export interface AgentActionResult {
   activityId?: string;
   /** Ver `NativeExecution.settled`. */
   settled?: Promise<string | undefined>;
+  /** No se intentó: la puerta tiene parada la app (`accessHold`). La acción sigue esperando su confirmación. */
+  held?: true;
 }
 
 /** Apply/undo live in features/agentTools (they need the planners); the store only delegates to them. */
@@ -183,6 +185,7 @@ export const createAgentSlice: SimulationSlice<AgentSlice> = (set, get) => {
       }
       if (!runtime) return { success: false, error: 'Agentes no disponibles.' };
       const result = runtime.apply(action);
+      if (result.held) return result;
       patchPending(id, result.success ? { status: 'applied', activityId: result.activityId, ...(result.settled ? { running: true } : {}) } : { status: 'failed', error: result.error });
       void result.settled?.then((error) => {
         patchPending(id, error ? { status: 'failed', error, running: false } : { running: false });

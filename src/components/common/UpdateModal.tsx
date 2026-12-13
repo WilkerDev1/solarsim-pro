@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { ReleaseNotes } from '../../features/updates/releaseNotes';
 import { useSimulationStore } from '../../store/useSimulationStore';
 import { useShallow } from 'zustand/react/shallow';
+import { installerFailed, leaveToInstall, useLeaveButton, WAITING_FOR_SAVE } from '../../features/shell/viewLeaveGuard';
 import { openExternalUrl } from '../../utils/openExternalUrl';
 import {
   X,
@@ -26,6 +27,8 @@ export const UpdateModal: React.FC = () => {
   const isDark = sidebarTheme === 'dark';
   // Solo se monta en Electron (App.tsx); el puente pasa por src/platform/runtime.ts.
   const electronAPI = getElectronBridge();
+
+  const { waiting: waitingForSave, press } = useLeaveButton();
 
   const [appVersion, setAppVersion] = useState('1.0.0');
   const [isChecking, setIsChecking] = useState(false);
@@ -55,6 +58,7 @@ export const UpdateModal: React.FC = () => {
     // Subscribe to IPC update events
     if (electronAPI && typeof electronAPI.onUpdateStatus === 'function') {
       const unsubscribe = electronAPI.onUpdateStatus((info: UpdateInfo) => {
+        if (info.state === 'error') installerFailed();
         setUpdateInfo(info);
         setIsChecking(info.state === 'checking');
       });
@@ -117,13 +121,13 @@ export const UpdateModal: React.FC = () => {
 
   const handleInstallLinuxPackage = async (type: 'pacman' | 'deb') => {
     if (electronAPI && typeof electronAPI.installLinuxPackage === 'function') {
-      await electronAPI.installLinuxPackage(type, targetVer);
+      await press((started) => leaveToInstall(() => electronAPI.installLinuxPackage(type, targetVer), started));
     }
   };
 
   const handleInstall = async () => {
     if (electronAPI && typeof electronAPI.quitAndInstall === 'function') {
-      await electronAPI.quitAndInstall();
+      await press((started) => leaveToInstall(() => electronAPI.quitAndInstall(), started));
     }
   };
 
@@ -240,10 +244,11 @@ export const UpdateModal: React.FC = () => {
                   {/* 1-Click Native Pacman Install */}
                   <button
                     onClick={() => handleInstallLinuxPackage('pacman')}
+                    aria-busy={waitingForSave}
                     className="w-full bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold py-3 px-4 rounded-xl transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer text-xs active:scale-95"
                   >
                     <Zap className="w-4 h-4 text-amber-300 fill-amber-300" />
-                    <span>Actualizar con 1 Clic en Arch Linux (.pacman)</span>
+                    <span aria-live="polite">{waitingForSave ? WAITING_FOR_SAVE : 'Actualizar con 1 Clic en Arch Linux (.pacman)'}</span>
                   </button>
 
                   {/* Terminal Command Quick Copy */}
@@ -294,10 +299,11 @@ export const UpdateModal: React.FC = () => {
                   {/* Debian / Ubuntu */}
                   <button
                     onClick={() => handleInstallLinuxPackage('deb')}
+                    aria-busy={waitingForSave}
                     className="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-3 px-4 rounded-xl transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer text-xs active:scale-95"
                   >
                     <Zap className="w-4 h-4 text-amber-300 fill-amber-300" />
-                    <span>Actualizar con 1 Clic (.deb)</span>
+                    <span aria-live="polite">{waitingForSave ? WAITING_FOR_SAVE : 'Actualizar con 1 Clic (.deb)'}</span>
                   </button>
                   <div className="grid grid-cols-2 gap-2">
                     <button
@@ -389,9 +395,10 @@ export const UpdateModal: React.FC = () => {
 
               <button
                 onClick={handleInstall}
+                aria-busy={waitingForSave}
                 className="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-3 rounded-xl transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer text-xs active:scale-95"
               >
-                <span>Reiniciar e Instalar Ahora</span>
+                <span aria-live="polite">{waitingForSave ? WAITING_FOR_SAVE : 'Reiniciar e Instalar Ahora'}</span>
                 <ArrowRight className="w-4 h-4" />
               </button>
             </div>

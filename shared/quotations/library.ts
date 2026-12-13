@@ -10,7 +10,7 @@ import type { QuotationContent, QuotationDesign } from './types.js';
 
 export type QuotationSignatureKind = 'signature' | 'stamp';
 /** Diseño que guarda una plantilla: el de la cotización sin el enlace a la plantilla. */
-export type QuotationTemplateDesign = Omit<QuotationDesign, 'templateId' | 'signature' | 'stampImage'>;
+export type QuotationTemplateDesign = Omit<QuotationDesign, 'templateId' | 'signature' | 'stampId' | 'stampImage'>;
 
 export interface QuotationTemplateContent {
   name: string;
@@ -87,7 +87,7 @@ export function validateQuotationTemplate(raw: unknown): LibraryValidation<Quota
   if (typeof paymentTerms !== 'string') return { ok: false, error: paymentTerms.error };
   const design = validateQuotationDesign(raw.design);
   if (!design.ok) return design;
-  const { templateId: _templateId, signature: _signature, stampImage: _stamp, ...templateDesign } = design.value;
+  const { templateId: _templateId, signature: _signature, stampId: _stampId, stampImage: _stamp, ...templateDesign } = design.value;
   const days = raw.validityDays ?? null;
   if (days !== null && (typeof days !== 'number' || !Number.isSafeInteger(days) || days < 1 || days > QUOTATION_LIBRARY_LIMITS.maxValidityDays))
     return { ok: false, error: `La vigencia debe ser un número entero de días entre 1 y ${QUOTATION_LIBRARY_LIMITS.maxValidityDays}` };
@@ -150,7 +150,7 @@ export function defaultQuotationSignature<T extends QuotationSignatureContent & 
 
 /** Diseño de una cotización con la plantilla elegida (enlazada por `templateId`); los textos no se tocan. */
 export function designFromTemplate(template: Pick<QuotationTemplate, 'id' | 'design'>): QuotationDesign {
-  const { signature: _signature, stampImage: _stamp, ...design } = template.design as QuotationDesign;
+  const { signature: _signature, stampId: _stampId, stampImage: _stamp, ...design } = template.design as QuotationDesign;
   return { ...design, templateId: template.id };
 }
 
@@ -173,7 +173,7 @@ export function templateFromQuotation(
   content: Pick<QuotationContent, 'design' | 'notes' | 'paymentTerms' | 'issueDate' | 'validUntil'>,
   name: string,
 ): QuotationTemplateContent {
-  const { templateId: _templateId, signature: _signature, stampImage: _stamp, ...design } = content.design;
+  const { templateId: _templateId, signature: _signature, stampId: _stampId, stampImage: _stamp, ...design } = content.design;
   const span = content.validUntil && isIsoDate(content.validUntil) && isIsoDate(content.issueDate)
     ? Math.round((Date.UTC(...ymd(content.validUntil)) - Date.UTC(...ymd(content.issueDate))) / 86_400_000)
     : 0;
@@ -197,6 +197,13 @@ export function selectedQuotationSignature<T extends SignatureLike>(design: Quot
   return chosen ?? defaultQuotationSignature(signatures, 'signature') ?? null;
 }
 
+/** Sello de la biblioteca que imprimiría un borrador: el suyo (`stampId`), si sigue ahí, o el predeterminado. */
+export function selectedQuotationStamp<T extends SignatureLike>(design: QuotationDesign, signatures: readonly T[]): T | null {
+  if (!design.showStamp) return null;
+  if (design.stampId) return signatures.find((s) => s.id === design.stampId && s.kind === 'stamp') ?? null;
+  return defaultQuotationSignature(signatures, 'stamp') ?? null;
+}
+
 /**
  * Diseño con la copia fija de lo que se imprime (firma y sello de la biblioteca), al salir de borrador. Desde entonces
  * la cotización ya no depende de la biblioteca: borrar una firma o cambiar la predeterminada no cambia su PDF.
@@ -204,7 +211,7 @@ export function selectedQuotationSignature<T extends SignatureLike>(design: Quot
 export function freezePrintedDesign(design: QuotationDesign, signatures: readonly SignatureLike[]): QuotationDesign {
   const { signature: _signature, stampImage: _stamp, ...rest } = design;
   const signer = selectedQuotationSignature(design, signatures);
-  const stamp = design.showStamp ? defaultQuotationSignature(signatures, 'stamp') : undefined;
+  const stamp = selectedQuotationStamp(design, signatures);
   return {
     ...rest,
     ...(signer ? { signature: { name: signer.name, role: signer.role, image: signer.image } } : {}),

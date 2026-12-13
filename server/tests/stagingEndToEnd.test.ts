@@ -17,7 +17,6 @@ import {
   SyncService,
   fetchWithSessionRetry,
 } from "../../src/services/syncService.js";
-import { CompanyService } from "../../src/services/companyService.js";
 import {
   CLIENT_IDENTITY_VALUE,
   CLIENT_VERSION,
@@ -440,27 +439,28 @@ test("Staging E2E: Demostración rigurosa del recorrido autenticado de 10 pasos"
       teamResult.users.length >= 2,
       "Paso 5: Debe cargar al menos Ana y Vera",
     );
-    const invitationsResult = await CompanyService.invitations(
-      serverUrl,
-      freshToken,
-    );
-    assert.equal(invitationsResult.success, false);
+    // El cliente actual ya no las llama: las siguen pidiendo los escritorios 2.17.1 y 2.18.0.
+    const legacyGet = async (path: string) => {
+      const response = await fetchWithSessionRetry(`${serverUrl}/api/${path}`, {
+        headers: { Authorization: `Bearer ${freshToken}` },
+      });
+      return { status: response.status, body: await response.json() };
+    };
+    const invitationsResult = await legacyGet("organization/invitations");
     assert.equal(invitationsResult.status, 410);
     assert.match(
-      invitationsResult.error ?? "",
+      invitationsResult.body.error,
       /invitaciones ya no existen/,
-      "Paso 5: el cliente muestra el motivo de la API",
+      "Paso 5: la API da el motivo",
     );
 
-    // PASO 6: Centro empresarial → Organizaciones y equipo funciona
-    const orgsResult = await CompanyService.list(serverUrl, freshToken);
-    assert.equal(
-      orgsResult.success,
-      true,
-      "Paso 6: Centro empresarial lista organizaciones",
+    // PASO 6: La lista de organizaciones de los escritorios anteriores sigue dando solo la principal
+    const orgsResult = await legacyGet("organizations");
+    assert.equal(orgsResult.status, 200);
+    assert.deepEqual(
+      orgsResult.body.organizations.map((item: { id: string }) => item.id),
+      [anaUser.organizationId],
     );
-    assert.ok(orgsResult.organizations && orgsResult.organizations.length > 0);
-    assert.equal(orgsResult.organizations![0].id, anaUser.organizationId);
 
     // PASO 7: Sincronización se completa (push y pull hacia base de datos real PostgreSQL)
     const syncProject: ProjectSimulation = {

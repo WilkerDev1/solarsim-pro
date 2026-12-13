@@ -33,4 +33,6 @@ export interface ElectronMcpApi {
   onInvoke(callback: (message: McpInvokeMessage) => void): () => void;
   respond(requestId: string, outcome: AgentToolOutcome): void;
   ready(snapshot: McpRendererSnapshot): void;
+  /** The renderer stopped executing tools (App unmounted, e.g. sign-out back to the access gate): main answers `renderer_not_ready` at once. */
+  notReady(): void;
 }

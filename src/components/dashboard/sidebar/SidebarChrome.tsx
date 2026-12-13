@@ -1,8 +1,11 @@
 import React from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { Building2, Laptop, LogIn, RefreshCw, UserPlus } from 'lucide-react';
-import { issuerDisplayName } from '../../../../shared/documentTexts';
+import { Building2, RefreshCw } from 'lucide-react';
 import { useSimulationStore } from '../../../store/useSimulationStore';
+import { canWrite } from '../../../../shared/permissions';
+import { pendingUploads } from '../../../store/sync/projectReconciliation';
+import { uploadHolds } from '../../../store/sync/proposalHold';
+import { heldProposalsText, isForeignFolderConflict } from '../../../utils/folderConflicts';
 import { UpdateAvailableBanner } from './UpdateAvailableBanner';
 import electsunEmblem from '../../../assets/electsun-emblem-transparent.png';
 
@@ -55,28 +58,21 @@ export const SidebarBrandHeader: React.FC<{ hidden?: boolean }> = ({ hidden = fa
 );
 
 /**
- * Pie de cuenta: aviso de actualización y, con sesión, «Gestionar equipo» y el perfil; sin cuenta, la empresa activa y
- * el modo local con el acceso a la nube. `hidden` lo oculta (hoja móvil de Inicio, donde ya está en el cajón).
+ * Pie de cuenta: aviso de actualización, «Empresa y cuentas» y el perfil. `hidden` lo oculta (hoja móvil de Inicio, donde ya está en el cajón).
  */
 export const SidebarAccountFooter: React.FC<{ hidden?: boolean }> = ({ hidden = false }) => {
-  const { syncSettings, openSettingsModal, localUserProfile, getActiveCompany, setActiveView } = useSimulationStore(useShallow((s) => ({
-    syncSettings: s.syncSettings, openSettingsModal: s.openSettingsModal, localUserProfile: s.localUserProfile, getActiveCompany: s.getActiveCompany,
-    setActiveView: s.setActiveView, companies: s.companies, activeCompanyId: s.activeCompanyId,
-  })));
-  const currentUser = syncSettings.currentUser;
-  const activeCompany = getActiveCompany();
+  const { currentUser, openSettingsModal, setActiveView } = useSimulationStore(useShallow((s) => ({ currentUser: s.syncSettings.currentUser, openSettingsModal: s.openSettingsModal, setActiveView: s.setActiveView })));
   return (
     <div className={`p-4 border-t border-slate-100 dark:border-[#222734] flex-col gap-3 shrink-0 ${hidden ? 'hidden' : 'flex'}`}>
       <UpdateAvailableBanner />
-      {currentUser ? (
+      {currentUser && (
         <>
-          {/* Botón Invitar Teammates */}
           <button
-            onClick={() => openSettingsModal('account')}
+            onClick={() => setActiveView('companies-hub')}
             className="w-full py-2 px-3 rounded-xl text-xs font-semibold text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-[#202634] transition-colors flex items-center gap-2 cursor-pointer"
           >
-            <UserPlus className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-            <span>Gestionar equipo</span>
+            <Building2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+            <span>Empresa y cuentas</span>
           </button>
 
           {/* Píldora de Perfil del Usuario Activo */}
@@ -103,47 +99,6 @@ export const SidebarAccountFooter: React.FC<{ hidden?: boolean }> = ({ hidden = 
             </div>
           </div>
         </>
-      ) : (
-        <>
-          {/* Botón Acceso Rápido a Empresas */}
-          <button
-            onClick={() => setActiveView('companies-hub')}
-            className="w-full py-2 px-3 rounded-xl text-xs font-semibold text-slate-700 dark:text-zinc-300 bg-emerald-50/60 dark:bg-emerald-950/30 border border-emerald-200/60 dark:border-emerald-800/40 hover:bg-emerald-100/60 dark:hover:bg-emerald-900/40 transition-colors flex items-center justify-between cursor-pointer"
-            title="Gestionar empresas, logos y membretes"
-          >
-            <div className="flex items-center gap-2 truncate">
-              <Building2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-              <span className="truncate">{issuerDisplayName(activeCompany)}</span>
-            </div>
-            <span className="text-[10px] text-emerald-700 dark:text-emerald-300 font-mono font-semibold shrink-0">
-              Perfiles
-            </span>
-          </button>
-
-          {/* Píldora de Modo Local (Sin Cuenta) */}
-          <div
-            onClick={() => openSettingsModal('sync')}
-            className="p-2.5 rounded-xl bg-slate-50 dark:bg-[#1f2532] border border-slate-200/70 dark:border-[#2a3344] flex items-center gap-3 cursor-pointer hover:bg-slate-100/80 dark:hover:bg-[#252c3c] transition-all shadow-2xs group"
-            title="Modo local sin cuenta. Clic para conectar con organización en la nube."
-          >
-            <div className="w-8 h-8 rounded-full bg-slate-200 dark:bg-[#283244] text-slate-600 dark:text-zinc-300 font-bold text-xs flex items-center justify-center shrink-0">
-              <Laptop className="w-4 h-4 text-slate-500 dark:text-zinc-400" />
-            </div>
-            <div className="flex-1 min-w-0">
-              <div className="flex items-center gap-1.5">
-                <span className="font-bold text-xs text-slate-800 dark:text-zinc-200 truncate">
-                  {localUserProfile.name || 'Modo Local'}
-                </span>
-                <span className="text-[9px] px-1 py-0.2 bg-amber-500/10 text-amber-600 dark:text-amber-400 rounded font-mono font-semibold">
-                  Sin Cuenta
-                </span>
-              </div>
-              <span className="block text-[10px] text-emerald-600 dark:text-emerald-400 truncate flex items-center gap-1 mt-0.5 font-medium group-hover:underline">
-                <LogIn className="w-3 h-3 inline" /> Conectar Nube / Login
-              </span>
-            </div>
-          </div>
-        </>
       )}
     </div>
   );
@@ -151,24 +106,41 @@ export const SidebarAccountFooter: React.FC<{ hidden?: boolean }> = ({ hidden = 
 
 /**
  * Avisos de carpetas, encima del listado de carpetas de los dos docks: fallo de sincronización (con «Sincronizar
- * carpetas») y una carpeta que cambió en el servidor mientras se editaba aquí (con sus dos resoluciones). Sin avisos no
- * pinta nada.
+ * carpetas»), propuestas que no suben por la carpeta de otra cuenta y una carpeta que cambió o se borró en el servidor
+ * mientras se editaba aquí (con sus dos resoluciones). Sin avisos no pinta nada.
  */
 export function SidebarFolderSyncNotices() {
-  const { folderSyncFeedback, folderChanges, resolveFolderConflict, syncFoldersWithServer } = useSimulationStore(useShallow((s) => ({
+  const { folderSyncFeedback, folderChanges, resolveFolderConflict, syncFoldersWithServer, folders, userId } = useSimulationStore(useShallow((s) => ({
     folderSyncFeedback: s.folderSyncFeedback, folderChanges: s.folderChanges, resolveFolderConflict: s.resolveFolderConflict, syncFoldersWithServer: s.syncFoldersWithServer,
+    folders: s.folders, userId: s.syncSettings.currentUser?.id,
   })));
+  // Solo lo que retiene otra cuenta: lo propio sale en la pasada siguiente.
+  const heldText = useSimulationStore((s) => {
+    const { currentUser: user, serverUrl } = s.syncSettings;
+    if (!user || !canWrite(user)) return null;
+    const { hold } = uploadHolds(s, { serverUrl, organizationId: user.organizationId, userId: user.id });
+    return heldProposalsText(pendingUploads(s.projects, serverUrl, user.organizationId)
+      .flatMap((project) => hold(project) ?? []).filter((held) => held.foreign));
+  });
   return (
     <>
       {folderSyncFeedback && <div role="status" className="px-3 py-2 text-xs text-amber-700 dark:text-amber-200">
         <p>{folderSyncFeedback}</p>
         <button type="button" onClick={() => void syncFoldersWithServer()} className="mt-2 flex gap-2 items-center underline"><RefreshCw size={12} /> Sincronizar carpetas</button>
       </div>}
-      {Object.entries(folderChanges).filter(([,change]) => change.serverFolder).map(([id,change]) => <div key={id} role="alert" className="px-3 py-2 text-xs text-amber-700 dark:text-amber-200">
+      {heldText && <p role="status" className="px-3 py-2 text-xs text-amber-700 dark:text-amber-200">{heldText}</p>}
+      {Object.entries(folderChanges).filter(([,change]) => change.serverFolder && !isForeignFolderConflict(change, userId)).map(([id,change]) => <div key={id} role="alert" className="px-3 py-2 text-xs text-amber-700 dark:text-amber-200">
         <p>La carpeta «{change.serverFolder!.name}» cambió en el servidor.</p>
         <div className="flex flex-wrap gap-3 mt-2">
           <button type="button" className="underline" onClick={() => resolveFolderConflict(id,'accept_server')}>Usar versión del servidor</button>
           <button type="button" className="underline" onClick={() => resolveFolderConflict(id,'keep_local')}>Guardar mis cambios</button>
+        </div>
+      </div>)}
+      {Object.entries(folderChanges).filter(([,change]) => change.serverDeleted && !isForeignFolderConflict(change, userId)).map(([id]) => <div key={id} role="alert" className="px-3 py-2 text-xs text-amber-700 dark:text-amber-200">
+        <p>La carpeta «{folders.find((f) => f.id === id)?.name}» se eliminó en el servidor y aquí tiene cambios sin enviar. Sus propuestas se conservan, sin carpeta.</p>
+        <div className="flex flex-wrap gap-3 mt-2">
+          <button type="button" className="underline" onClick={() => resolveFolderConflict(id,'accept_server')}>Descartar mi copia</button>
+          <button type="button" className="underline" onClick={() => resolveFolderConflict(id,'keep_local')}>Conservar como carpeta nueva</button>
         </div>
       </div>)}
     </>

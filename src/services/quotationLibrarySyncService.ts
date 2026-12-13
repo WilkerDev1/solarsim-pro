@@ -1,4 +1,4 @@
-import { fetchWithSessionRetry } from './syncService';
+import { fetchWithTransport, type TransportOptions } from './syncService';
 import type { LibraryKind } from '../types/quotationLibrary';
 
 /**
@@ -6,16 +6,16 @@ import type { LibraryKind } from '../types/quotationLibrary';
  * cotizaciones: `PUT {baseVersion, content}`, 409 con el registro del servidor, `DELETE ?baseVersion=`, `GET ?since=`.
  */
 export type LibraryTransport = (kind: LibraryKind, path: string, init?: RequestInit) => Promise<Response>;
-export type LibraryTransportFactory = (serverUrl: string, token: () => string) => LibraryTransport;
+export type LibraryTransportFactory = (serverUrl: string, token: () => string, options?: TransportOptions) => LibraryTransport;
 
 const PATHS: Record<LibraryKind, string> = { templates: '/api/quotation-templates', signatures: '/api/quotation-signatures' };
 const ITEM: Record<LibraryKind, 'template' | 'signature'> = { templates: 'template', signatures: 'signature' };
 
-const defaultFactory: LibraryTransportFactory = (serverUrl, token) => (kind, path, init = {}) =>
-  fetchWithSessionRetry(`${serverUrl.replace(/\/+$/, '')}${PATHS[kind]}${path}`, {
+const defaultFactory: LibraryTransportFactory = (serverUrl, token, options) => (kind, path, init = {}) =>
+  fetchWithTransport(`${serverUrl.replace(/\/+$/, '')}${PATHS[kind]}${path}`, {
     ...init,
     headers: { Authorization: `Bearer ${token()}`, 'Content-Type': 'application/json' },
-  });
+  }, 'La descarga de plantillas y firmas', options);
 let factory: LibraryTransportFactory = defaultFactory;
 
 const body = async (response: Response): Promise<Record<string, any>> => {
@@ -48,8 +48,8 @@ export const QuotationLibrarySyncService = {
   setTransportFactory(next: LibraryTransportFactory | null) {
     factory = next ?? defaultFactory;
   },
-  transport(serverUrl: string, token: () => string): LibraryTransport {
-    return factory(serverUrl, token);
+  transport(serverUrl: string, token: () => string, options?: TransportOptions): LibraryTransport {
+    return factory(serverUrl, token, options);
   },
   async list<T>(transport: LibraryTransport, kind: LibraryKind, since?: string | null): Promise<LibraryListResult<T>> {
     const response = await transport(kind, since ? `?since=${encodeURIComponent(since)}` : '');
@@ -73,10 +73,10 @@ export const QuotationLibrarySyncService = {
     if (response.ok && saved) return { ok: true, record: saved, cleared };
     return { ok: false, status: response.status, error: data.error || 'No se pudo guardar.', ...(typeof data.code === 'string' ? { code: data.code } : {}), record: saved };
   },
-  async remove<T>(transport: LibraryTransport, kind: LibraryKind, id: string, baseVersion: number): Promise<{ ok: boolean; status: number; error: string; record: T | null }> {
+  async remove<T>(transport: LibraryTransport, kind: LibraryKind, id: string, baseVersion: number): Promise<{ ok: boolean; status: number; error: string; code?: string; record: T | null }> {
     const response = await transport(kind, `/${encodeURIComponent(id)}?baseVersion=${baseVersion}`, { method: 'DELETE' });
     if (response.ok) return { ok: true, status: response.status, error: '', record: null };
     const data = await body(response);
-    return { ok: false, status: response.status, error: data.error || 'No se pudo eliminar.', record: record<T>(data[ITEM[kind]]) };
+    return { ok: false, status: response.status, error: data.error || 'No se pudo eliminar.', ...(typeof data.code === 'string' ? { code: data.code } : {}), record: record<T>(data[ITEM[kind]]) };
   },
 };

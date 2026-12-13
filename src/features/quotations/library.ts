@@ -1,5 +1,5 @@
 import {
-  defaultQuotationSignature, defaultQuotationTemplate, isQuotationContentLocked, selectedQuotationSignature,
+  defaultQuotationTemplate, isQuotationContentLocked, selectedQuotationSignature, selectedQuotationStamp,
   type QuotationContent, type QuotationDesign, type QuotationPrintedSignature,
 } from '../../../shared/quotations';
 import type { QuotationSignature, QuotationTemplate } from '../../types/quotationLibrary';
@@ -10,12 +10,12 @@ export function quotationSignatureFor(design: QuotationDesign, signatures: reado
 }
 
 /**
- * Sello que imprimiría un borrador con `showStamp`: el predeterminado de la organización (p. ej. el logo de Electsun
- * importado como sello) o, si no hay, el del membrete que la emitió (`stampForIssuer`).
+ * Sello que imprimiría un borrador con `showStamp`: el suyo (`stampId`, una cotización importada con otro emisor), el
+ * predeterminado de la organización (p. ej. el logo de Electsun importado como sello) o, si no hay, el del membrete que la emitió (`stampForIssuer`).
  */
 export function quotationStampFor(design: QuotationDesign, signatures: readonly QuotationSignature[], issuerSeal: string | null): string | null {
   if (!design.showStamp) return null;
-  return defaultQuotationSignature(signatures, 'stamp')?.image ?? issuerSeal ?? null;
+  return selectedQuotationStamp(design, signatures)?.image ?? issuerSeal ?? null;
 }
 
 /**

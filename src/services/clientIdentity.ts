@@ -28,3 +28,10 @@ export const CLIENT_NAME: ClientName = resolveClientName({ electron: isElectron(
 export const CLIENT_VERSION: string = version;
 export const CLIENT_IDENTITY_HEADER = CLIENT_HEADER;
 export const CLIENT_IDENTITY_VALUE = formatClientHeader(CLIENT_NAME, CLIENT_VERSION);
+
+/** Identidad del cliente en una solicitud, conservando la forma de los encabezados que recibió. */
+export function withClientIdentity(headers: HeadersInit | undefined): HeadersInit {
+  if (headers instanceof Headers) { const copy = new Headers(headers); copy.set(CLIENT_IDENTITY_HEADER, CLIENT_IDENTITY_VALUE); return copy; }
+  if (Array.isArray(headers)) return [...headers.filter(([name]) => name.toLowerCase() !== CLIENT_IDENTITY_HEADER.toLowerCase()), [CLIENT_IDENTITY_HEADER, CLIENT_IDENTITY_VALUE]];
+  return { ...headers, [CLIENT_IDENTITY_HEADER]: CLIENT_IDENTITY_VALUE };
+}

@@ -2,30 +2,24 @@ import { isAdminRole, isReaderRole, normalizeRole } from '../../../../shared/per
 import React, { useEffect, useRef, useState } from 'react';
 import { useSimulationStore } from '../../../store/useSimulationStore';
 import { useShallow } from 'zustand/react/shallow';
-import { User, Edit3, LogOut, RefreshCw, CheckCircle2, AlertCircle, Shield, Building2, Eye, EyeOff } from 'lucide-react';
+import { consultantIdentity } from '../../../features/session/knownAccount';
+import { confirmLeave, useLeaveButton, WAITING_FOR_SAVE } from '../../../features/shell/viewLeaveGuard';
+import { User, Edit3, LogOut, RefreshCw, CheckCircle2, AlertCircle, Shield, Building2 } from 'lucide-react';
 
 export const ProfileSection: React.FC = () => {
-  const { syncSettings, loginUser, registerUser, logoutUser, validateSession } = useSimulationStore(useShallow((s) => ({ syncSettings: s.syncSettings, loginUser: s.loginUser, registerUser: s.registerUser, logoutUser: s.logoutUser, validateSession: s.validateSession })));
+  const { syncSettings, loginUser, requestSignOut, validateSession, knownAccount, localUserProfile } = useSimulationStore(useShallow((s) => ({ syncSettings: s.syncSettings, loginUser: s.loginUser, requestSignOut: s.requestSignOut, validateSession: s.validateSession, knownAccount: s.knownAccount, localUserProfile: s.localUserProfile })));
+  // Con o sin conexión: la última cuenta conocida de este espacio.
+  const identity = consultantIdentity({ syncSettings, knownAccount, localUserProfile });
   const currentUser = syncSettings.currentUser;
+  // Ajustes se abre encima de la página: cerrar la sesión descarta lo que tenga sin guardar.
+  const { waiting: waitingForSave, press } = useLeaveButton();
+  const signOut = () => press(async () => { if (await confirmLeave()) requestSignOut(); });
   const mounted = useRef(true);
   const authRequest = useRef(0);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const requestCurrent = (generation: number, request?: number) => mounted.current &&
     useSimulationStore.getState().sessionGeneration === generation &&
     (request === undefined || request === authRequest.current);
-
-  // Local state for Auth Form
-  const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
-  const [loginEmail, setLoginEmail] = useState('');
-  const [loginPassword, setLoginPassword] = useState('');
-  const [showAuthPassword, setShowAuthPassword] = useState(false);
-  const [regName, setRegName] = useState('');
-  const [regEmail, setRegEmail] = useState('');
-  const [regPassword, setRegPassword] = useState('');
-  const [regOrgName, setRegOrgName] = useState('');
-  const [authLoading, setAuthLoading] = useState(false);
-  const [authError, setAuthError] = useState<string | null>(null);
-  const [authSuccess, setAuthSuccess] = useState<string | null>(null);
 
   // Session verification state
   const [validatingSession, setValidatingSession] = useState(false);
@@ -50,47 +44,6 @@ export const ProfileSection: React.FC = () => {
         type: 'error',
         message: res.error || 'La sesión no pudo ser verificada. Por favor vuelve a iniciar sesión.',
       });
-    }
-  };
-
-  const handleAuthSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setAuthLoading(true);
-    setAuthError(null);
-    setAuthSuccess(null);
-    const request = ++authRequest.current;
-
-    if (authMode === 'login') {
-      const pending = loginUser(loginEmail.trim(), loginPassword);
-      const generation = useSimulationStore.getState().sessionGeneration;
-      const res = await pending;
-      if (!requestCurrent(generation, request)) { if (mounted.current) setAuthLoading(false); return; }
-      setAuthLoading(false);
-      if (res.success) {
-        setAuthSuccess('¡Sesión iniciada con éxito! Proyectos sincronizados con la empresa.');
-        setLoginPassword('');
-        setTimeout(() => { if (requestCurrent(generation, request)) setAuthSuccess(null); }, 3500);
-      } else {
-        setAuthError(res.error || 'Error al iniciar sesión');
-      }
-    } else {
-      if (!regName.trim() || !regEmail.trim() || !regPassword.length) {
-        setAuthLoading(false);
-        setAuthError('Por favor completa todos los campos requeridos.');
-        return;
-      }
-      const pending = registerUser(regName.trim(), regEmail.trim(), regPassword, regOrgName.trim());
-      const generation = useSimulationStore.getState().sessionGeneration;
-      const res = await pending;
-      if (!requestCurrent(generation, request)) { if (mounted.current) setAuthLoading(false); return; }
-      setAuthLoading(false);
-      if (res.success) {
-        setAuthSuccess('¡Cuenta registrada con éxito! Bienvenido a SolarSim Pro.');
-        setRegPassword('');
-        setTimeout(() => { if (requestCurrent(generation, request)) setAuthSuccess(null); }, 3500);
-      } else {
-        setAuthError(res.error || 'Error al registrar usuario');
-      }
     }
   };
 
@@ -137,7 +90,7 @@ export const ProfileSection: React.FC = () => {
 
       {/* Tarjeta de Perfil */}
       <div data-settings-card="" className="bg-white dark:bg-[#18181b] border border-slate-200/80 dark:border-[#27272a] rounded-2xl p-7 shadow-xs">
-        {currentUser ? (
+        {currentUser && (
           <div className="flex flex-col md:flex-row items-start md:items-center gap-7">
             {/* Avatar & Rol */}
             <div className="flex flex-col items-center gap-2.5 shrink-0">
@@ -199,6 +152,11 @@ export const ProfileSection: React.FC = () => {
                     className="w-full px-3.5 py-2 rounded-xl text-sm border border-slate-200 dark:border-[#27272a] bg-slate-50/70 dark:bg-[#121214] text-slate-800 dark:text-zinc-200 focus:outline-hidden"
                   />
                 </div>
+                {(identity.jobTitle || identity.phone) && (
+                  <p data-testid="account-contact" className="m-0 text-xs text-slate-500 dark:text-zinc-400 md:col-span-2">
+                    {[identity.jobTitle, identity.phone].filter(Boolean).join(' · ')}
+                  </p>
+                )}
               </div>
 
               {/* Empresa y Servidor */}
@@ -258,10 +216,11 @@ export const ProfileSection: React.FC = () => {
                   </button>
                   <button
                     type="button"
-                    onClick={logoutUser}
+                    onClick={() => void signOut()}
+                    aria-busy={waitingForSave}
                     className="px-3.5 py-2 rounded-xl text-xs font-semibold border border-slate-300 dark:border-zinc-700 text-slate-600 dark:text-zinc-400 hover:bg-slate-100 dark:hover:bg-zinc-800 transition-all cursor-pointer shrink-0"
                   >
-                    Iniciar con otra cuenta
+                    <span aria-live="polite">{waitingForSave ? WAITING_FOR_SAVE : 'Iniciar con otra cuenta'}</span>
                   </button>
                 </form>
               ) : (
@@ -282,139 +241,17 @@ export const ProfileSection: React.FC = () => {
                       <span>Verificar Conexión</span>
                     </button>
                     <button
-                      onClick={logoutUser}
+                      onClick={() => void signOut()}
+                      aria-busy={waitingForSave}
                       className="px-3 py-1.5 rounded-xl text-xs font-bold border border-rose-200 dark:border-rose-900/40 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors flex items-center gap-1.5 cursor-pointer"
                     >
-                      <LogOut className="w-3.5 h-3.5" />
-                      <span>Cerrar Sesión</span>
+                      {waitingForSave ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <LogOut className="w-3.5 h-3.5" />}
+                      <span aria-live="polite">{waitingForSave ? WAITING_FOR_SAVE : 'Cerrar Sesión'}</span>
                     </button>
                   </div>
                 </div>
               )}
             </div>
-          </div>
-        ) : (
-          /* Formulario de Login / Registro cuando no está autenticado */
-          <div className="flex flex-col gap-5">
-            <div className="flex items-center gap-2 p-1 bg-slate-100 dark:bg-[#27272a] rounded-xl w-fit [[data-settings-shell=mobile]_&]:w-full [[data-settings-shell=mobile]_&>button]:flex-1">
-              <button
-                onClick={() => setAuthMode('login')}
-                className={`px-4 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                  authMode === 'login'
-                    ? 'bg-white dark:bg-[#18181b] text-slate-900 dark:text-white shadow-2xs'
-                    : 'text-slate-600 dark:text-zinc-400'
-                }`}
-              >
-                Iniciar Sesión
-              </button>
-              <button
-                onClick={() => setAuthMode('register')}
-                className={`px-4 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                  authMode === 'register'
-                    ? 'bg-white dark:bg-[#18181b] text-slate-900 dark:text-white shadow-2xs'
-                    : 'text-slate-600 dark:text-zinc-400'
-                }`}
-              >
-                Crear Cuenta de Empresa
-              </button>
-            </div>
-
-            <form onSubmit={handleAuthSubmit} className="flex flex-col gap-4">
-              {authMode === 'register' && (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">
-                      Tu Nombre y Apellido
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      placeholder="Ing. Carlos Pérez"
-                      value={regName}
-                      onChange={(e) => setRegName(e.target.value)}
-                      className="w-full px-3.5 py-2 rounded-xl text-sm border border-slate-200 dark:border-[#27272a] bg-white dark:bg-[#121214] text-slate-900 dark:text-zinc-100"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">
-                      Nombre de la Empresa
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      placeholder="Nombre de tu empresa"
-                      value={regOrgName}
-                      onChange={(e) => setRegOrgName(e.target.value)}
-                      className="w-full px-3.5 py-2 rounded-xl text-sm border border-slate-200 dark:border-[#27272a] bg-white dark:bg-[#121214] text-slate-900 dark:text-zinc-100"
-                    />
-                  </div>
-                </div>
-              )}
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">
-                    Correo Electrónico
-                  </label>
-                  <input
-                    type="email"
-                    required
-                    placeholder="usuario@empresa.com"
-                    value={authMode === 'login' ? loginEmail : regEmail}
-                    onChange={(e) => (authMode === 'login' ? setLoginEmail(e.target.value) : setRegEmail(e.target.value))}
-                    className="w-full px-3.5 py-2 rounded-xl text-sm border border-slate-200 dark:border-[#27272a] bg-white dark:bg-[#121214] text-slate-900 dark:text-zinc-100"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">
-                    Contraseña
-                  </label>
-                  <div className="relative">
-                    <input
-                      type={showAuthPassword ? 'text' : 'password'}
-                      required
-                      placeholder="••••••••"
-                      value={authMode === 'login' ? loginPassword : regPassword}
-                      onChange={(e) => (authMode === 'login' ? setLoginPassword(e.target.value) : setRegPassword(e.target.value))}
-                      className="w-full pl-3.5 pr-10 py-2 rounded-xl text-sm border border-slate-200 dark:border-[#27272a] bg-white dark:bg-[#121214] text-slate-900 dark:text-zinc-100"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowAuthPassword(!showAuthPassword)}
-                      aria-label={showAuthPassword ? 'Ocultar contraseña' : 'Ver contraseña'}
-                      data-settings-password-toggle=""
-                      className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-600 dark:hover:text-zinc-200 cursor-pointer"
-                    >
-                      {showAuthPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              {authError && (
-                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 dark:bg-rose-950/40 dark:border-rose-800 text-xs flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 shrink-0" />
-                  <span>{authError}</span>
-                </div>
-              )}
-              {authSuccess && (
-                <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 dark:bg-emerald-950/40 dark:border-emerald-800 text-xs flex items-center gap-2">
-                  <CheckCircle2 className="w-4 h-4 shrink-0" />
-                  <span>{authSuccess}</span>
-                </div>
-              )}
-
-              <div className="flex justify-end pt-2" data-settings-stack="">
-                <button
-                  type="submit"
-                  disabled={authLoading}
-                  className="px-5 py-2.5 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white transition-all shadow-xs flex items-center gap-2 cursor-pointer disabled:opacity-50"
-                >
-                  {authLoading && <RefreshCw className="w-3.5 h-3.5 animate-spin" />}
-                  <span>{authMode === 'login' ? 'Iniciar Sesión' : 'Crear Cuenta y Conectar'}</span>
-                </button>
-              </div>
-            </form>
           </div>
         )}
       </div>

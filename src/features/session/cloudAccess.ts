@@ -1,5 +1,6 @@
 import { isWriterRole } from '../../../shared/permissions';
 import type { SyncSettings, UserProfile } from '../../types';
+import { ACCOUNT_ERROR_CODES } from '../../../shared/accounts';
 
 /**
  * Acceso a la nube (sincronizar, compartir, catálogo y precios de la organización, asistente remoto…).
@@ -11,7 +12,7 @@ import type { SyncSettings, UserProfile } from '../../types';
 /** `reauth_required`: la cuenta se recuerda (`currentUser`) pero el servidor rechazó el token, que ya no existe. */
 export type SessionStatus = 'signed_out' | 'active' | 'reauth_required';
 
-export type CloudAccessReason = 'signed_out' | 'reauth_required' | 'client_outdated' | 'offline' | 'read_only';
+export type CloudAccessReason = 'signed_out' | 'reauth_required' | 'password_change_required' | 'client_outdated' | 'offline' | 'read_only';
 
 /** Lo que resuelve cada motivo: iniciar sesión, actualizar la app, reintentar con conexión o pedir permisos. */
 export type RestrictionAction = 'sign_in' | 'update' | 'retry' | 'ask_admin';
@@ -48,6 +49,8 @@ export function cloudAccess(sync: SyncSettings, context: CloudAccessContext = {}
   const status = sessionStatus(sync);
   const deny = (reason: CloudAccessReason): CloudAccess => ({ ok: false, reason, message: restrictionText(reason).message });
   if (status !== 'active') return deny(status);
+  // Con la contraseña temporal pendiente la API rechaza todo: ni se intenta (la puerta pide la propia).
+  if (sync.currentUser!.mustChangePassword) return deny('password_change_required');
   if (context.outdated) return deny('client_outdated');
   if (context.online === false) return deny('offline');
   if (context.write && !isWriterRole(sync.currentUser!.role)) return deny('read_only');
@@ -87,6 +90,14 @@ export function restrictionText(reason: CloudAccessReason, action?: string): Res
         action: 'sign_in',
         actionLabel: 'Iniciar sesión',
       };
+    case 'password_change_required':
+      return {
+        title: 'Cambia tu contraseña temporal',
+        detail: 'Un administrador te dio una contraseña temporal. Elige la tuya para volver a sincronizar; tu trabajo se conserva en este equipo.',
+        message: `Tu contraseña es temporal. ${toDo ? `${toDo}cámbiala` : 'Cámbiala'}; tu trabajo local se conserva.`,
+        action: 'sign_in',
+        actionLabel: 'Cambiar contraseña',
+      };
     case 'client_outdated':
       return {
         title: 'Actualiza SolarSim',
@@ -113,6 +124,19 @@ export function restrictionText(reason: CloudAccessReason, action?: string): Res
       };
   }
 }
+
+/**
+ * Diálogo de la sesión que terminó. `credentials_changed`: la contraseña cambió o un administrador la restableció, así que
+ * la de siempre puede no servir. Cualquier otro motivo es una sesión caducada.
+ */
+export function reauthText(code?: string): RestrictionText {
+  const text = restrictionText('reauth_required');
+  if (code !== ACCOUNT_ERROR_CODES.credentialsChanged) return text;
+  return { ...text, title: 'Vuelve a iniciar sesión', detail: `Tu contraseña cambió o un administrador la restableció. Entra con la nueva, o con la temporal que te dieron. Mientras tanto no podrás ${CLOUD_FEATURES_TEXT}; tu trabajo local se conserva.` };
+}
+
+/** Rechazos explícitos que retiran la cuenta de este equipo. Nada más (red, 5xx, 403 sin `code`) bloquea los datos. */
+export const isAccountRetired = (code?: string): boolean => code === ACCOUNT_ERROR_CODES.accountDisabled || code === ACCOUNT_ERROR_CODES.organizationRetired;
 
 /**
  * Por qué no se puede escribir en el espacio de una cuenta: con la sesión expirada el rol no importa (no es «solo

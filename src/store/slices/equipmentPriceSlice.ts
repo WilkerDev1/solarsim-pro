@@ -12,6 +12,7 @@ import {
   type ObservationInput,
   type PriceObservationSource,
 } from '../../../shared/equipmentPrices';
+import { LOCK_LOST_TEXT } from '../../features/session/accessBootstrap';
 import { SyncService } from '../../services/syncService';
 import { reuseIfEqual } from '../sync/structuralSharing';
 import type { SolarEquipmentItem } from '../../types/equipment';
@@ -52,8 +53,8 @@ export interface EquipmentPriceSlice {
   setGenericPrice: (equipmentId: string, priceUSD: number, source: PriceObservationSource, ctx?: GenericPriceContext) => string | null;
   /** Encola la anulación de un registro (p. ej. el genérico vigente). */
   voidPriceObservation: (id: string) => boolean;
-  /** Envía la cola del usuario actual en lotes y, con `refresh` (por defecto), vuelve a descargar los genéricos. Nunca lanza. */
-  syncPriceObservations: (options?: { refresh?: boolean }) => Promise<PriceSyncResult>;
+  /** Envía la cola del usuario actual en lotes y, con `refresh` (por defecto), vuelve a descargar los genéricos. Con `pullOnly` (primera configuración) solo descarga. Nunca lanza. */
+  syncPriceObservations: (options?: { refresh?: boolean; pullOnly?: boolean; stillWriter?: () => boolean }) => Promise<PriceSyncResult>;
   /**
    * Regla 2: registro vivo por (propuesta, equipo), `"<projectId>|<equipmentId>"` → id del registro. Se guarda con el
    * espacio de trabajo (un mapa por organización) para anular el anterior al registrar otro precio del mismo par.
@@ -376,6 +377,7 @@ export const createEquipmentPriceSlice: SimulationSlice<EquipmentPriceSlice> = (
         const fresh = get().syncSettings;
         if (generation !== get().sessionGeneration || !fresh.authToken || fresh.currentUser?.id !== currentUser.id || fresh.currentUser.organizationId !== currentUser.organizationId || fresh.serverUrl !== serverUrl)
           throw new Error('La sesión cambió durante la sincronización de precios.');
+        if (options.stillWriter?.() === false) throw new Error(LOCK_LOST_TEXT);
       };
       const owns = (entry: { scope: string; userId: string }) => entry.scope === scope && entry.userId === currentUser.id;
       const run = async (): Promise<PriceSyncResult> => {
@@ -383,7 +385,7 @@ export const createEquipmentPriceSlice: SimulationSlice<EquipmentPriceSlice> = (
         // generic leaves the local map stale: download it even on a send-only pass (the previous generic comes back).
         let mapStale = false;
         try {
-          if (isWriterRole(currentUser.role)) {
+          if (isWriterRole(currentUser.role) && !options.pullOnly) {
             const captured = get().pricePending;
             const observations = captured.observations.filter(owns);
             const voids = captured.voids.filter(owns);

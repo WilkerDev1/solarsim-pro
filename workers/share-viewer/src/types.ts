@@ -8,6 +8,8 @@ export interface CalculationSnapshot {
   policyVersion: number;
   /** Régimen de medición neta del cálculo publicado. Opcional: los enlaces anteriores no lo traen (régimen anterior). */
   netMeteringRegime?: NetMeteringRegime;
+  /** `PUBLISHED_ISSUER_SCHEMA`: los datos del emisor llegaron resueltos. Ausente en los enlaces anteriores a 2.19.0. */
+  issuerSchema?: number;
 }
 export interface ShareProposalPayload {
   project: Pick<ProjectSimulation, 'id' | 'client' | 'specs' | 'rates' | 'financials' | 'monthlyConsumption' | 'customization'>;

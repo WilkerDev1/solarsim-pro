@@ -46,10 +46,50 @@ const currentWindow = (): (Window & typeof globalThis) | undefined => (typeof wi
 /** Variable de compilación de `npm run build:web` (`vite.config.ts`); `undefined` en Electron y en `tsx`. */
 export function viteClientFlag(): string | undefined {
   try {
-    return import.meta.env?.VITE_SOLARSIM_CLIENT;
+    // Sin `?.`: con él Vite no sustituye el campo sino el objeto `env` entero, y todas las `VITE_*` acabarían en el bundle.
+    return import.meta.env.VITE_SOLARSIM_CLIENT;
   } catch {
     return undefined;
   }
+}
+
+/** Modos de Vite donde valen las excepciones de desarrollo/QA: el servidor de Vite y `vite build --mode qa`. */
+const DEV_OR_QA_MODES: readonly string[] = ['development', 'qa'];
+
+/**
+ * Entorno de compilación de Vite; `undefined` fuera de Vite (`tsx`, scripts). Cada campo se lee por su nombre para que
+ * Vite lo sustituya por su valor: el override solo se lee en desarrollo/QA, así una compilación de producción no lo
+ * incluye en el bundle aunque la variable exista al compilar.
+ */
+function viteEnv(): { DEV?: boolean; MODE?: string; VITE_SOLARSIM_DESKTOP_API_ORIGIN?: string } | undefined {
+  try {
+    // Comparación literal (sin variable intermedia): Vite sustituye `MODE` y la rama muerta desaparece del bundle.
+    const override = import.meta.env.MODE === 'development' || import.meta.env.MODE === 'qa' ? import.meta.env.VITE_SOLARSIM_DESKTOP_API_ORIGIN : undefined;
+    return { DEV: import.meta.env.DEV, MODE: import.meta.env.MODE, VITE_SOLARSIM_DESKTOP_API_ORIGIN: override };
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Compilación de desarrollo o QA: el servidor de Vite (`npm run dev`, `electron:dev`; modo `development`) o
+ * `vite build --mode qa`. Nunca `npm run build` (Electron empaquetado, modo `production`) ni `build:web` (modo `web`),
+ * donde las excepciones de QA no existen. Se decide por el modo y no por `DEV`: un `vite build` lanzado con
+ * `NODE_ENV=development` deja `DEV=true`, pero el modo sigue siendo el de producción.
+ */
+export function qaFixturesAllowedInBuild(env = viteEnv()): boolean {
+  return !!env && typeof env.MODE === 'string' && DEV_OR_QA_MODES.includes(env.MODE);
+}
+
+/**
+ * Servidor de la API del escritorio. Electron empaquetado usa siempre producción (como la web con `apiOrigin`): el
+ * usuario no puede cambiarlo. Solo en compilaciones de desarrollo/QA (`qaFixturesAllowedInBuild`) se acepta otro origen
+ * con la variable de compilación `VITE_SOLARSIM_DESKTOP_API_ORIGIN` (p. ej. `VITE_SOLARSIM_DESKTOP_API_ORIGIN=
+ * http://localhost:8787 npm run electron:dev`); la lee Vite al compilar y se ignora en `npm run build`.
+ */
+export function desktopApiOrigin(env = viteEnv()): string {
+  const override = qaFixturesAllowedInBuild(env) && typeof env?.VITE_SOLARSIM_DESKTOP_API_ORIGIN === 'string' ? cleanOrigin(env.VITE_SOLARSIM_DESKTOP_API_ORIGIN) : null;
+  return override ?? PRODUCTION_API_ORIGIN;
 }
 
 /** Puente del preload; `undefined` fuera de Electron. Úsalo solo para capacidades sin adaptador propio aquí. */
@@ -161,8 +201,12 @@ export function isRuntimeConfigFailed(): boolean {
   return isWebRuntime() && current.source === 'failed';
 }
 
-/** Origen de la API que el despliegue web fijó; `null` en Electron o sin `apiOrigin`. */
+/**
+ * Origen de la API fijado: el del despliegue web (`apiOrigin`) o, en Electron, `desktopApiOrigin()` (producción salvo el
+ * override de desarrollo). `null` solo en una web sin `apiOrigin` (Vite en desarrollo sin archivo).
+ */
 export function pinnedApiOrigin(): string | null {
+  if (isElectron()) return desktopApiOrigin();
   return isWebRuntime() ? current.apiOrigin : null;
 }
 
@@ -179,11 +223,6 @@ export function isSharePublishingAllowedInRuntime(): boolean {
 /** Visor fijado por el despliegue web (no vacío); `null` si vale el de la app. */
 export function runtimeShareViewerOrigin(): string | null {
   return isWebRuntime() && current.shareViewerOrigin ? current.shareViewerOrigin : null;
-}
-
-/** El registro público (organización nueva) no se ofrece en staging. */
-export function isPublicRegistrationAllowedInRuntime(): boolean {
-  return !(isWebRuntime() && current.environment === 'staging');
 }
 
 // ── Capacidades de Electron con adaptador ───────────────────────────────────────────────────────────────────────

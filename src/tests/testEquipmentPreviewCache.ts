@@ -211,6 +211,24 @@ assert.equal(sniffAssetMimeType(bytes(0xff, 0xd8, 0xff, 0xe0)), 'image/jpeg');
 assert.equal(sniffAssetMimeType(new TextEncoder().encode('RIFF\0\0\0\0WEBPVP8 ')), 'image/webp');
 assert.equal(sniffAssetMimeType(new TextEncoder().encode('<svg onload=alert(1)>')), null, 'SVG and unknown content are rejected');
 
+// The same server written differently: entries move to the canonical scope (offline use, logout purge) and only those.
+{
+  const storage = createMemoryPreviewStorage();
+  const before = createEquipmentPreviewCache({ storage });
+  const keys = { moved: previewCacheKey('https://Host|org', 'ficha', 'source'), other: previewCacheKey('https://Host|org-2', 'ficha', 'source'), local: previewCacheKey('local', 'logo', 'source') };
+  for (const key of Object.values(keys)) await before.put(key, new Blob([key]));
+  const cache = createEquipmentPreviewCache({ storage });
+  const rename = (name: string) => (name === 'https://Host|org' ? 'https://host|org' : name);
+  await cache.rekeyScopes(rename);
+  await cache.rekeyScopes(rename);
+  const canonicalKey = previewCacheKey('https://host|org', 'ficha', 'source');
+  assert.equal(await (await cache.get(canonicalKey))?.text(), keys.moved, 'Still available without network');
+  assert.deepEqual((await storage.list()).map((record) => record.key).sort(), [canonicalKey, keys.other, keys.local].sort());
+  await before.put(keys.moved, new Blob(['late']));
+  await Promise.all([cache.rekeyScopes(rename), cache.clearScope('https://host|org')]);
+  assert.deepEqual((await storage.list()).map((record) => record.key).sort(), [keys.other, keys.local].sort(), 'A logout during the move purges both names');
+}
+
 // Loader: content typing, sessions, and cache layering over the synthetic transport.
 {
   const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2]);

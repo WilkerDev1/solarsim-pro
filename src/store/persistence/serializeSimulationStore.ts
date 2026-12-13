@@ -28,6 +28,15 @@ export function serializeSimulationStore(state: SimulationStore) {
     transcriptionLanguage: state.transcriptionLanguage,
     voiceAutoSend: state.voiceAutoSend,
     syncSettings: state.syncSettings,
+    // Primera configuración (puerta de acceso): `done` solo tras un guardado confirmado.
+    accessBootstrap: state.accessBootstrap,
+    // Cuenta suspendida en este equipo, última cuenta conocida del espacio y pendientes apartados por cuenta.
+    accessBlock: state.accessBlock,
+    knownAccount: state.knownAccount,
+    lastAccountId: state.lastAccountId,
+    accountPending: state.accountPending,
+    // Decisión de la instalación sobre lo guardado sin cuenta, en la misma escritura que las copias importadas.
+    localImport: state.localImport,
     equipmentCatalog: state.equipmentCatalog,
     deletedEquipmentIds: state.deletedEquipmentIds,
     equipmentChanges: state.equipmentChanges,

@@ -34,3 +34,11 @@ export async function openAssistantPanel(page: Page): Promise<void> {
   }
   await expect(page.locator('.chat-composer-box textarea').last()).toBeVisible();
 }
+
+/** «Empresa» (marca y cuentas), desde la barra lateral o el menú móvil. */
+export async function openCompany(page: Page): Promise<void> {
+  if (await isMobileShell(page)) {
+    await page.getByRole('button', { name: 'Abrir menú de navegación' }).click();
+    await page.getByRole('dialog', { name: 'Navegación' }).getByRole('button', { name: /^Empresa/ }).click();
+  } else await page.getByTitle('Empresa y cuentas').click();
+}

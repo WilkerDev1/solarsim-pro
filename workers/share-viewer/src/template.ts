@@ -6,7 +6,7 @@ import { resolveAssumption, resolveAssumptions } from '../../../shared/assumptio
 import { resolveNetMeteringRegime } from '../../../shared/netMetering';
 import { ELECTSUN_LOGO_COLOR_BASE64 } from '../../../shared/electsunLogoColor';
 import { escapeHtml, formatInlineMarkdown, formatMarkdown, safeLogoUrl, scriptJson } from './escaping';
-import { createDocumentTextContext, docTextKey, interpolate, viewerText } from '../../../shared/documentTexts';
+import { PUBLISHED_ISSUER_SCHEMA, createDocumentTextContext, docTextKey, interpolate, viewerText } from '../../../shared/documentTexts';
 import { ENERGY_FLOW_CSS, renderEnergyFlowSection } from './energyFlow';
 import { isBuiltInFeatureAvailable } from '../../../shared/applicationFeatures';
 import { resolveGridConnection } from '../../../shared/gridConnection';
@@ -125,12 +125,11 @@ export function renderProposalPage(stored: StoredProposal): string {
   const custom = project.customization || {};
 
   const companyName = custom.companyName || 'electsun';
-  const companySlogan = custom.companySlogan || 'El sol a tu favor';
-  const rawCompanyPhone = custom.companyPhone || '+1 (809) 378-6590';
-  const companyPhone = (rawCompanyPhone.includes('555-0199') || rawCompanyPhone.includes('5550199')) ? '+1 (809) 378-6590' : rawCompanyPhone;
-  const companyEmail = custom.companyEmail || 'info@electsun.com.do';
-  const companyRnc = custom.companyRnc || '';
-  const companyWebsite = custom.companyWebsite || 'electsun.net';
+  // Enlace con los datos del emisor resueltos (`issuerSchema`): la misma regla que el PDF, un dato ausente usa el integrado y
+  // uno vacío, alguien lo quitó. Uno anterior no distingue «vacío» de «nunca se envió»: se ve como cuando se compartió.
+  const issuerResolved = stored.calculationSnapshot?.issuerSchema === PUBLISHED_ISSUER_SCHEMA;
+  const companyText = (key: string) => viewerText(key, custom as Record<string, unknown>, client, createDocumentTextContext({ companyName })).trim();
+  const companyRnc = issuerResolved ? companyText('company.rnc') : custom.companyRnc || '';
   const contactName = custom.contactName || client.name || 'Contacto';
   const rawClientPhone = custom.clientPhone || client.contactPhone || '809-378-6590';
   const clientPhone = (rawClientPhone.includes('555-0199') || rawClientPhone.includes('5550199')) ? '809-378-6590' : rawClientPhone;
@@ -148,6 +147,8 @@ export function renderProposalPage(stored: StoredProposal): string {
   const assumptions = resolveAssumptions({ ...project, rates });
   const quoteValidityDays = resolveAssumption('quoteValidityDays', client.quoteValidityDays, stored.validityDays);
   const province = client.province || client.location || 'Santo Domingo';
+  const issuerLine = issuerResolved ? [companyName, companyText('company.slogan')].filter(Boolean).join(' — ') : `${companyName} — ${custom.companySlogan || 'El sol a tu favor'}`;
+  const companyAddress = issuerResolved ? companyText('company.footer') : custom.companyFooterText || `${province}, República Dominicana | ${custom.companyWebsite || 'electsun.net'}`;
   const clientAddress = client.address || `${province}, República Dominicana`;
   const distributor = rates.distributor || client.distributor || 'EDEESTE';
   const rawTariffCode = rates.tariffCode || client.tariffCode || (distributor === 'CEPM' ? 'RBT-1' : 'BTS2');
@@ -435,12 +436,6 @@ export function renderProposalPage(stored: StoredProposal): string {
   })();
 
   const regParagraphs: string[] = docText('projectDescription.regulatoryNote').split('\n\n').filter(Boolean);
-
-  const cleanPhone = companyPhone.replace(/[^0-9]/g, '');
-  const whatsappMessage = encodeURIComponent(
-    `☀️ *Propuesta Solar Fotovoltaica (${systemCapacityKWp} kWp)*\n` +
-    `Estimado equipo de *${companyName}*, he revisado la propuesta web oficial para *${clientName}* (Cotización #${quoteNumber}) y deseo coordinar la visita técnica y siguientes pasos.`
-  );
 
   return `<!DOCTYPE html>
 <html lang="es" class="h-full bg-slate-100 text-slate-800 antialiased selection:bg-orange-500 selection:text-white">
@@ -1046,8 +1041,8 @@ ${paybackReached ? `              <tr class="bg-orange-50 text-orange-950 font-b
 
     <!-- FOOTER OFFICIAL INFORMATION -->
     <footer class="text-center text-xs text-slate-500 space-y-1.5 pt-4 pb-6 sm:pb-8 border-t border-sky-200">
-      <p class="font-bold text-slate-700">${escapeHtml(companyName)} — ${escapeHtml(companySlogan)}</p>
-      <p>${escapeHtml(custom.companyFooterText || `${province}, República Dominicana | ${companyWebsite}`)}</p>
+      <p class="font-bold text-slate-700">${escapeHtml(issuerLine)}</p>
+      ${companyAddress ? `<p>${escapeHtml(companyAddress)}</p>` : ''}
       ${companyRnc ? `<p>RNC: ${escapeHtml(companyRnc)}</p>` : ''}
       <p class="text-[11px] text-slate-400 pt-1.5 font-mono">
         Esta propuesta digital expira el: <span class="font-bold text-slate-600">${new Date(expiresAt).toLocaleDateString('es-DO', { day: '2-digit', month: 'long', year: 'numeric' })}</span>

@@ -11,7 +11,7 @@ import { AnnexCard } from '../annexes/AnnexCard';
 import { annexAssetId, resolveProposalAttachmentBytes } from '../../../services/proposalAttachmentResolver';
 import { canWrite } from '../../../../shared/permissions';
 import { ownsProject } from '../../../store/sync/projectReconciliation';
-import { manualAnnexKey, manualAnnexRegistry, type ManualAnnexSyncEntry } from '../../../store/sync/manualAnnexRegistry';
+import { isForeignAnnex, manualAnnexKey, manualAnnexRegistry, type ManualAnnexSyncEntry } from '../../../store/sync/manualAnnexRegistry';
 import { reattachedAnnexList, retryManualAnnex } from '../../../store/sync/manualAnnexSync';
 import { useShellMode } from '../../../features/shell/useShellMode';
 
@@ -139,7 +139,7 @@ export const PDFAttachmentsSection: React.FC<PDFAttachmentsSectionProps> = ({
       doUpdateDoc({ attachedPdfs: reattachedAnnexList(getLatestAttachments(), id, { fileName: file.name, fileSize: file.size, pageCount }) });
       setFeedbackMsg('✓ PDF adjuntado de nuevo en el mismo anexo. Se subirá al servidor al sincronizar.');
       setTimeout(() => setFeedbackMsg(null), 5000);
-      void retryManualAnnex(useSimulationStore.getState, target, id);
+      void retryManualAnnex(useSimulationStore.getState, target, id, { reattached: true });
     } catch (error) {
       setUploadError(error instanceof Error ? error.message : 'No se pudo volver a adjuntar el PDF.');
     }
@@ -527,6 +527,7 @@ export const PDFAttachmentsSection: React.FC<PDFAttachmentsSectionProps> = ({
               handleToggleEnabled={handleToggleEnabled}
               handleToggleAddToToc={handleToggleAddToToc}
               syncState={annexSyncState(doc)}
+              syncForeign={isForeignAnnex(annexSyncState(doc) ?? undefined, sync.currentUser?.id)}
               onReattach={editor ? handleReattachClick : undefined}
               onRetry={editor ? handleRetryAnnex : undefined}
             />

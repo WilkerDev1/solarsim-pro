@@ -160,9 +160,10 @@ export function currencyChangeSummary(content: QuotationContent, currency: Quota
   };
 }
 
-/** Reemplaza los datos impresos del emisor (p. ej. «Actualizar desde el membrete»). */
+/** Reemplaza los datos impresos del emisor (p. ej. «Actualizar desde el membrete»). El sello que traía era del anterior. */
 export function setIssuer(content: QuotationContent, issuer: QuotationIssuer): QuotationContent {
-  return { ...content, issuer: { ...issuer } };
+  const { stampId: _stamp, ...design } = content.design;
+  return { ...content, issuer: { ...issuer }, design };
 }
 
 /** Cambia la tasa (DOP por USD) sin tocar importes. */
@@ -173,7 +174,7 @@ export function setExchangeRate(content: QuotationContent, exchangeRate: number)
 /** Cambia el diseño (plantilla, disposición, acento, tipografía, firma y sello). Elegir otra firma o tipografía a mano conserva el enlace a la plantilla. */
 export function setDesign(content: QuotationContent, patch: Partial<QuotationDesign>): QuotationContent {
   const design = { ...content.design, ...patch };
-  for (const key of ['templateId', 'signatureId'] as const) if (key in patch && !patch[key]) delete design[key];
+  for (const key of ['templateId', 'signatureId', 'stampId'] as const) if (key in patch && !patch[key]) delete design[key];
   return { ...content, design };
 }
 

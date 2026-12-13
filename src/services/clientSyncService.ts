@@ -1,15 +1,15 @@
-import { fetchWithSessionRetry } from './syncService';
+import { fetchWithTransport, type TransportOptions } from './syncService';
 import type { ClientRecord } from '../types/client';
 
 /** Relative request under `/api/clients` (e.g. `""`, `/id`, `/id?baseVersion=2`). */
 export type ClientTransport = (path: string, init?: RequestInit) => Promise<Response>;
-export type ClientTransportFactory = (serverUrl: string, token: () => string) => ClientTransport;
+export type ClientTransportFactory = (serverUrl: string, token: () => string, options?: TransportOptions) => ClientTransport;
 
-const defaultFactory: ClientTransportFactory = (serverUrl, token) => (path, init = {}) =>
-  fetchWithSessionRetry(`${serverUrl.replace(/\/+$/, '')}/api/clients${path}`, {
+const defaultFactory: ClientTransportFactory = (serverUrl, token, options) => (path, init = {}) =>
+  fetchWithTransport(`${serverUrl.replace(/\/+$/, '')}/api/clients${path}`, {
     ...init,
     headers: { Authorization: `Bearer ${token()}`, 'Content-Type': 'application/json' },
-  });
+  }, 'La descarga de clientes', options);
 let factory: ClientTransportFactory = defaultFactory;
 
 export type ClientWriteResult =
@@ -30,8 +30,8 @@ export const ClientSyncService = {
   setTransportFactory(next: ClientTransportFactory | null) {
     factory = next ?? defaultFactory;
   },
-  transport(serverUrl: string, token: () => string): ClientTransport {
-    return factory(serverUrl, token);
+  transport(serverUrl: string, token: () => string, options?: TransportOptions): ClientTransport {
+    return factory(serverUrl, token, options);
   },
   async list(transport: ClientTransport): Promise<{ clients: ClientRecord[]; deletedIds: string[] }> {
     const response = await transport('');

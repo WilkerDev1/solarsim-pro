@@ -215,7 +215,7 @@ export const SHARED_PROFILE_FIELDS = [
 ] as const satisfies readonly (keyof CompanyProfile)[];
 
 /**
- * Lo que el Centro empresarial envía al guardar el perfil compartido: la razón social (obligatoria) y solo los campos
+ * Lo que «Empresa y marca» envía al guardar el perfil compartido: la razón social (obligatoria) y solo los campos
  * que cambiaron respecto de lo mostrado (`shown`, resuelto con la marca). Lo que no se tocó sigue ausente en el servidor
  * y sigue a la marca de fábrica; vaciar un campo lo envía como `''` (quitado).
  */

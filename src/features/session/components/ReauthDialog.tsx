@@ -2,23 +2,26 @@ import React, { useEffect, useId, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { KeyRound, Loader2 } from 'lucide-react';
 import { useSimulationStore } from '../../../store/useSimulationStore';
-import { restrictionText, sessionStatus } from '../cloudAccess';
+import { reauthText, sessionStatus } from '../cloudAccess';
+import { passwordChangePending } from '../accessGate';
 
 /**
  * «Tu sesión expiró por seguridad» (acción requerida). Montado una vez en App; se abre solo una vez por sesión expirada
- * (`ensureReauthPrompt`) y lo reabren el indicador de la barra y las acciones bloqueadas (`requestSignIn`).
+ * (`ensureReauthPrompt`), otra al volver la conexión si se descartó sin red, y lo reabren el indicador de la barra y las acciones bloqueadas (`requestSignIn`).
  * Un <dialog> nativo modal queda en la capa superior, también sobre Ajustes.
  */
 export const ReauthDialog: React.FC = () => {
-  const { open, status, user, serverUrl, ensureReauthPrompt, dismissReauthPrompt, loginUser, openSettingsModal } = useSimulationStore(useShallow((s) => ({
+  const { open, code, status, held, user, serverUrl, ensureReauthPrompt, dismissReauthPrompt, loginUser, requestSignOut } = useSimulationStore(useShallow((s) => ({
     open: s.reauthPrompt.open,
+    code: s.reauthPrompt.code,
     status: sessionStatus(s.syncSettings),
+    held: passwordChangePending(s.syncSettings),
     user: s.syncSettings.currentUser,
     serverUrl: s.syncSettings.serverUrl,
     ensureReauthPrompt: s.ensureReauthPrompt,
     dismissReauthPrompt: s.dismissReauthPrompt,
     loginUser: s.loginUser,
-    openSettingsModal: s.openSettingsModal,
+    requestSignOut: s.requestSignOut,
   })));
   const dialog = useRef<HTMLDialogElement>(null);
   const password = useRef<HTMLInputElement>(null);
@@ -30,8 +33,14 @@ export const ReauthDialog: React.FC = () => {
 
   // Al arrancar con una sesión que ya había expirado (y al cambiar de estado), avisa una vez.
   useEffect(() => { ensureReauthPrompt(); }, [status, ensureReauthPrompt]);
+  useEffect(() => {
+    const reconnected = () => ensureReauthPrompt({ reconnected: true });
+    window.addEventListener('online', reconnected);
+    return () => window.removeEventListener('online', reconnected);
+  }, [ensureReauthPrompt]);
 
-  const visible = open && status === 'reauth_required' && !!user;
+  // Con la contraseña temporal sin cambiar la puerta está delante y pide ella el inicio de sesión: aquí se podría seguir sin conexión.
+  const visible = open && !held && status === 'reauth_required' && !!user;
   useEffect(() => {
     const element = dialog.current;
     if (!visible || !element) return;
@@ -43,9 +52,10 @@ export const ReauthDialog: React.FC = () => {
   useEffect(() => { setValue(''); setError(null); setPending(false); }, [visible]);
 
   if (!visible) return null;
-  const text = restrictionText('reauth_required');
+  const text = reauthText(code);
   const continueOffline = () => { if (dialog.current?.open) dialog.current.close(); dismissReauthPrompt(); };
-  const useOtherAccount = () => { continueOffline(); openSettingsModal('account'); };
+  // Otra cuenta entra por la puerta; con cambios sin sincronizar, antes pregunta qué hacer con ellos.
+  const useOtherAccount = () => { continueOffline(); requestSignOut(); };
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!value || pending) return;
