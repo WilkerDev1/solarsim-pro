@@ -57,5 +57,7 @@ try:
     print('PASS: backup restore, every migration twice (the list is in the JSON above), contents/equipment totals/counts/orphans and pg_amcheck. No network, no production writes.')
 finally:
     if container_id:
+        # A killed server leaves its socket files, owned by the container's user: only a clean stop lets rmtree finish.
+        subprocess.run(['docker', 'stop', container_id], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         subprocess.run(['docker', 'rm', '-f', container_id], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     shutil.rmtree(private, ignore_errors=True)
