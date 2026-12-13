@@ -63,6 +63,13 @@
   --pd-bess: #22d3ee;
 }
 
+/* Lienzo de resultados del simulador en escritorio: claro en los dos temas. Los avisos de propuesta incompleta llevan ahí los valores claros. */
+[data-sim-canvas='light'] :is([data-proposal-incomplete], [data-results-pending]) {
+  --pd-text: #18181b;
+  --pd-muted: #52525b;
+  --pd-outline: #d4d4d8;
+}
+
 @layer base {
   button:focus-visible, a:focus-visible, input:focus-visible,
   select:focus-visible, textarea:focus-visible, summary:focus-visible {

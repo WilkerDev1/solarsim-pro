@@ -205,14 +205,12 @@ export const UpdateModal: React.FC = () => {
                 <Sparkles className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
                 <div className="space-y-1">
                   <h4 className="font-extrabold text-sm">¡Nueva versión disponible: v{targetVer}!</h4>
-                  <p className="opacity-85 text-[11px]">
-                    Gran actualización con soporte de BESS, partición de carga diurna/nocturna, auditoría de Ley 57-07, descuentos comerciales y mejoras de rendimiento.
-                  </p>
+                  {!updateInfo.releaseNotes?.trim() && <p className="opacity-85 text-[11px]">Hay una versión nueva de SolarSim Pro.</p>}
                 </div>
               </div>
 
               {/* Release Notes */}
-              {updateInfo.releaseNotes && (
+              {updateInfo.releaseNotes?.trim() && (
                 <div
                   className={`border rounded-xl p-3 max-h-56 overflow-y-auto space-y-1.5 bg-slate-50 border-slate-200 text-slate-700 dark:bg-[#141418] dark:border-[#2a2a36] dark:text-zinc-300`}
                 >
