@@ -31,7 +31,7 @@ Reglas que no cambian con la web:
 | `/assets/*` existente | El archivo con `public, max-age=31536000, immutable`, comprimido con zstd o gzip. |
 | `/assets/*` inexistente | 404 en texto, nunca el SPA. |
 | `/runtime-config.json` | `{"schema":1,"environment":"staging"\|"production","apiOrigin":…}` con `no-store`. `apiOrigin` es `"same-origin"` en modo `proxy` y `SOLARSIM_API_ORIGIN` (un origen `https://…` o `"none"`) en modo `none`. Es lo que lee la plataforma web del cliente. |
-| `/api/auth/register` (y con barra final) | 403 JSON `registration_disabled` en modo `proxy`: el registro público crea organizaciones nuevas y en la web queda cerrado; las cuentas se crean desde el escritorio o las da de alta un ADMIN. |
+| `/api/auth/register` (y con barra final) | 403 JSON `registration_disabled` en modo `proxy`, el mismo cuerpo que da la API (`REGISTRATION_DISABLED_BODY`, `shared/accounts.ts`): el registro público está cerrado y las cuentas las crea un ADMIN. |
 | `/api/*` | Modo `proxy`: a `SOLARSIM_API_UPSTREAM` con cuerpo máximo de 21 MB (la API acepta 20 MiB) y 34 MB en `/api/ai/gemini/*` y `/api/ai/anthropic/*` (la API acepta 32 MiB). Modo `none`: 404 JSON `api_not_here`. |
 | Cualquier otra ruta | Archivo estático si existe; si no, `index.html` (SPA). Siempre `no-cache`. |
 
@@ -54,13 +54,13 @@ npx tsx infra/tests/webStagingLocal.ts
 npx tsx --test scripts/qa/tests/webStagingGuards.test.ts
 ```
 
-`webStagingLocal.ts` crea el proyecto compose `solarsim-web-qa-<uuid>` con secretos aleatorios en un directorio temporal 0700 (archivo 0600) y un puerto libre de `127.0.0.1`; siembra dos veces (la segunda no debe crear nada), ejecuta el smoke completo desde el host, el smoke de solo lectura desde el contenedor `tools` por la red interna y `check-ports.sh`; al terminar, también si falla o con `Ctrl+C`, imprime el diagnóstico si hizo falta y ejecuta `down -v` **solo** de ese proyecto. El trabajo `web-staging` de `verify.yml` hace lo mismo y forma parte de `gates`.
+`webStagingLocal.ts` crea el proyecto compose `solarsim-web-qa-<uuid>` con secretos aleatorios en un directorio temporal 0700 (archivo 0600) y un puerto libre de `127.0.0.1`; arranca la instalación con la CLI `bootstrap` de la imagen de la API (organización principal A y su ADMIN, contraseña por la entrada estándar), crea la organización retirada B con `infra/staging/seed/retiredOrganization.sql`, siembra dos veces (la segunda no debe crear nada), ejecuta el smoke completo desde el host, el smoke de solo lectura desde el contenedor `tools` por la red interna y `check-ports.sh`; al terminar, también si falla o con `Ctrl+C`, imprime el diagnóstico si hizo falta y ejecuta `down -v` **solo** de ese proyecto. El trabajo `web-staging` de `verify.yml` hace lo mismo y forma parte de `gates`.
 
-Qué comprueba el smoke (`node infra/tests/webStagingSmoke.mjs --base <origen>`): `/healthz`, `/` y la caída al SPA en una ruta profunda, el 404 de un asset inexistente, un asset real (MIME, `immutable`, compresión), cabeceras y CSP, que ningún asset JS (los del HTML y los chunks que estos referencian) contenga `AIza…` ni `sk-ant-…`, `/runtime-config.json`, `/api/health` por el proxy con la base conectada, 401 de `/api/auth/me` sin token, 426 de `/api/sync/pull` sin `X-SolarSim-Client` y 401 con ella sin token, el 403 del registro (también con variantes de la ruta), el inicio de sesión de las cuentas sintéticas ADMIN, EDITOR y LECTOR, permisos (el LECTOR recibe 403 al escribir, el EDITOR guarda y borra un equipo sintético y recibe 403 en `POST /api/users`, el ADMIN lista exactamente sus 3 usuarios) y el aislamiento entre organizaciones (`otra-admin` no ve ni puede leer las propuestas de la organización A).
+Qué comprueba el smoke (`node infra/tests/webStagingSmoke.mjs --base <origen>`): `/healthz`, `/` y la caída al SPA en una ruta profunda, el 404 de un asset inexistente, un asset real (MIME, `immutable`, compresión), cabeceras y CSP, que ningún asset JS (los del HTML y los chunks que estos referencian) contenga `AIza…` ni `sk-ant-…`, `/runtime-config.json`, `/api/health` por el proxy con la base conectada, 401 de `/api/auth/me` sin token, 426 de `/api/sync/pull` sin `X-SolarSim-Client` y 401 con ella sin token, el 403 del registro (también con variantes de la ruta), el inicio de sesión de las cuentas sintéticas ADMIN, EDITOR y LECTOR, permisos (el LECTOR recibe 403 al escribir, el EDITOR guarda y borra un equipo sintético y recibe 403 en `POST /api/users`, el ADMIN lista exactamente sus 3 usuarios) y la organización retirada (`otra-admin` recibe 403 `organization_retired` con su contraseña y 401 con una incorrecta; A no ve la propuesta de B, `GET /api/organizations` devuelve una sola).
 
 Guardia de host del smoke: solo acepta loopback, `solarsim-web-staging` o un host pasado con `--allow-host`; `*.electsun.net` se rechaza salvo con `--allow-host` **y** `--read-only` (en ese modo no inicia sesión ni escribe). La siembra exige `SOLARSIM_ENV=staging` y la API `http://solarsim-api-staging:<puerto>`, el nombre de la red interna del staging. Ninguna de las dos imprime tokens ni contraseñas.
 
-Cuentas sintéticas (contraseña común `STAGING_SEED_PASSWORD` del `.env.staging`): `admin@org-a.staging.invalid` (ADMIN), `editor@org-a.staging.invalid` (EDITOR), `lector@org-a.staging.invalid` (LECTOR) en la «Organización Sintética A», y `otra-admin@org-b.staging.invalid` (ADMIN) en la B. Cada organización recibe 2 clientes, 3 equipos y 2 propuestas con ids `stg-a-…`/`stg-b-…`.
+Cuentas sintéticas (contraseña común `STAGING_SEED_PASSWORD` del `.env.staging`): `admin@org-a.staging.invalid` (ADMIN), `editor@org-a.staging.invalid` (EDITOR), `lector@org-a.staging.invalid` (LECTOR) en la «Organización Sintética A», y `otra-admin@org-b.staging.invalid` (ADMIN) en la «Organización Sintética B (retirada)». El ADMIN de A sale de la CLI `bootstrap`; EDITOR y LECTOR los crea la siembra con `POST /api/users`. A recibe 2 clientes, 3 equipos y 2 propuestas `stg-a-…`; B, creada por SQL (no es principal), tiene su cuenta y la propuesta `stg-b-prop-retirada`.
 
 ## CT de staging en pve01
 
@@ -111,6 +111,15 @@ Antes de cargarla, la misma revisión debe haber pasado `webStagingLocal.ts` (en
 cd ~/servicios/solarsim-web-stg
 C="docker compose -p solarsim-web-stg --env-file .env.staging -f docker-compose.staging.yml"
 $C up -d --wait
+# Solo la primera vez (o tras down -v): organización principal A y su ADMIN; la contraseña va por stdin, nunca en argv.
+API=$($C ps -q solarsim-api-staging)
+grep '^STAGING_SEED_PASSWORD=' .env.staging | cut -d= -f2- | docker exec -i $API node dist/server/src/cli/bootstrap.js \
+  --org-name 'Organización Sintética A' --org-id org-staging-a --admin-name 'Admin Sintética A' \
+  --admin-email admin@org-a.staging.invalid --admin-password-stdin
+# Organización retirada B (idempotente): solo el hash bcrypt sale del contenedor.
+HASH=$(grep '^STAGING_SEED_PASSWORD=' .env.staging | cut -d= -f2- | tr -d '\n' | docker exec -i $API node --input-type=module -e \
+  "import b from 'bcryptjs'; let p=''; for await (const c of process.stdin) p+=c; console.log(await b.hash(p, 12));")
+$C exec -T solarsim-db-staging psql -v ON_ERROR_STOP=1 -v password_hash="$HASH" -U solarsim_staging -d solarsim_staging -q -f - < seed/retiredOrganization.sql
 $C --profile seed run --rm tools                                   # siembra (idempotente)
 $C --profile seed run --rm tools webStagingSmoke.mjs --base http://solarsim-web-staging:8080
 sh check-ports.sh solarsim-web-stg

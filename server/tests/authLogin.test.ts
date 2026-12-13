@@ -64,7 +64,10 @@ before(
     pool = database.pool;
     await migrateDatabase(pool);
     app = asClient(createApp({ pool, jwtSecret: secret, logging: false }));
-    const organization = await seedOrganization(pool, { name: "Electsun" });
+    const organization = await seedOrganization(pool, {
+      name: "Electsun",
+      primary: true,
+    });
     const account = (name: string, isActive = true) =>
       createAccount(pool, {
         organizationId: organization.id,

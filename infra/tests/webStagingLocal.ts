@@ -5,8 +5,10 @@
 // 1. Proyecto compose único `solarsim-web-qa-<uuid>` con infra/staging/docker-compose.staging.yml.
 // 2. Secretos aleatorios en un directorio 0700 con archivo 0600, borrados al final; nunca se imprimen.
 // 3. Puerto local libre en 127.0.0.1 para la web.
-// 4. Siembra sintética dos veces (idempotencia), smoke completo desde el host, smoke de solo lectura desde el
-//    contenedor tools por la red interna y check-ports.sh.
+// 4. Arranque Solo Electsun: la CLI bootstrap de la imagen de la API crea la organización principal A y su ADMIN
+//    (contraseña de la siembra por stdin, nunca en argv) y retiredOrganization.sql siembra la organización
+//    retirada B en la base. Después, siembra sintética dos veces (idempotencia), smoke completo desde el host, smoke
+//    de solo lectura desde el contenedor tools por la red interna y check-ports.sh.
 // 5. En finally: `down -v` SOLO de ese proyecto efímero (nunca otro) y borrado de los secretos.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
@@ -37,9 +39,21 @@ const freePort = () =>
     });
   });
 
-function run(command: string, args: string[], options: { env?: NodeJS.ProcessEnv; timeout?: number } = {}) {
-  const result = spawnSync(command, args, { cwd: root, stdio: 'inherit', env: options.env ?? process.env, timeout: options.timeout ?? 300_000 });
-  if (result.status !== 0) throw new Error(`${command} ${args.slice(0, 6).join(' ')}… salió con ${result.status ?? result.signal}`);
+function run(command: string, args: string[], options: { env?: NodeJS.ProcessEnv; timeout?: number; input?: string; capture?: boolean } = {}) {
+  const result = spawnSync(command, args, {
+    cwd: root,
+    stdio: [options.input === undefined ? 'inherit' : 'pipe', options.capture ? 'pipe' : 'inherit', 'inherit'],
+    input: options.input,
+    encoding: 'utf8',
+    env: options.env ?? process.env,
+    timeout: options.timeout ?? 300_000,
+  });
+  if (result.status !== 0) {
+    // Lo capturado son respuestas JSON de las CLI (nunca contraseñas): se muestran para diagnosticar.
+    if (options.capture && result.stdout) console.error(String(result.stdout).slice(0, 2000));
+    throw new Error(`${command} ${args.slice(0, 6).join(' ')}… salió con ${result.status ?? result.signal}`);
+  }
+  return options.capture ? String(result.stdout) : '';
 }
 
 let secretsDir = '';
@@ -96,6 +110,42 @@ try {
 
   started = true;
   run('docker', compose('up', '-d', '--wait', '--wait-timeout', '180'));
+
+  // La contraseña de la siembra entra por stdin (`docker exec -i`; `compose exec -T` no lo reenvía): nunca en argv ni
+  // en el entorno.
+  const apiContainer = run('docker', compose('ps', '-q', 'solarsim-api-staging'), { capture: true }).trim();
+  if (!/^[0-9a-f]{12,64}$/.test(apiContainer)) throw new Error('sin contenedor de la API');
+  console.log('\n== Arranque: organización principal A y su ADMIN (CLI bootstrap) ==');
+  const bootstrap = JSON.parse(
+    run(
+      'docker',
+      [
+        'exec', '-i', apiContainer,
+        'node', 'dist/server/src/cli/bootstrap.js',
+        '--org-name', 'Organización Sintética A', '--org-id', 'org-staging-a',
+        '--admin-name', 'Admin Sintética A', '--admin-email', 'admin@org-a.staging.invalid',
+        '--admin-password-stdin',
+      ],
+      { input: seedPassword, capture: true },
+    ),
+  ) as { organizationId: string; temporaryPassword: string | null };
+  if (bootstrap.organizationId !== 'org-staging-a' || bootstrap.temporaryPassword !== null) throw new Error('bootstrap inesperado');
+
+  console.log('\n== Organización retirada B (SQL) ==');
+  // Solo el hash bcrypt sale del contenedor de la API; la contraseña entra por stdin.
+  const passwordHash = run(
+    'docker',
+    ['exec', '-i', apiContainer, 'node', '--input-type=module', '-e',
+      "import b from 'bcryptjs'; let p=''; for await (const c of process.stdin) p+=c; console.log(await b.hash(p, 12));"],
+    { input: seedPassword, capture: true },
+  ).trim();
+  if (!/^\$2[aby]\$12\$[./A-Za-z0-9]{53}$/.test(passwordHash)) throw new Error('hash bcrypt inesperado');
+  run(
+    'docker',
+    compose('exec', '-T', 'solarsim-db-staging', 'psql', '-v', 'ON_ERROR_STOP=1', '-v', `password_hash=${passwordHash}`,
+      '-U', 'solarsim_staging', '-d', 'solarsim_staging', '-q', '-f', '-'),
+    { input: readFileSync(path.join(root, 'infra/staging/seed/retiredOrganization.sql'), 'utf8') },
+  );
 
   console.log('\n== Siembra sintética (1.ª pasada) ==');
   run('docker', compose('--profile', 'seed', 'run', '--rm', '--no-deps', 'tools'));

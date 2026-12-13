@@ -9,6 +9,10 @@ import {
   startEphemeralPostgres,
   type EphemeralPostgres,
 } from "../../server/tests/helpers/ephemeralPostgres.js";
+import {
+  createAccount,
+  seedOrganization,
+} from "../../server/tests/helpers/accounts.js";
 import { createMcpApp } from "../src/app.js";
 import type { McpRemoteConfig } from "../src/config.js";
 
@@ -87,12 +91,24 @@ before(
       maxBodyBytes: 256 * 1024,
     };
     mcp = createMcpApp({ config, fetch: apiFetch, identityTtlMs: 0 });
-    const reg = await apiCall("POST", "/api/auth/register", undefined, {
-      name: "e2e-admin",
+    // Public registration is closed: the primary organization and its ADMIN are seeded in the database.
+    const organization = await seedOrganization(database.pool, {
+      name: "e2e — Organización",
+      primary: true,
+    });
+    const seeded = await createAccount(database.pool, {
+      organizationId: organization.id,
       email: "e2e-admin@example.test",
+      name: "e2e-admin",
+      role: "ADMIN",
       password: "isolated-password",
     });
-    const admin = { ...reg.body.user, token: reg.body.token };
+    const signIn = await apiCall("POST", "/api/auth/login", undefined, {
+      email: seeded.email,
+      password: "isolated-password",
+    });
+    assert.equal(signIn.status, 200);
+    const admin = { ...signIn.body.user, token: signIn.body.token };
     for (const [role, name] of [
       ["EDITOR", "e2e-editor"],
       ["LECTOR", "e2e-reader"],

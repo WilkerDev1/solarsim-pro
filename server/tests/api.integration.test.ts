@@ -4,6 +4,11 @@ import { setTimeout as delay } from "node:timers/promises";
 import pg from "pg";
 import jwt from "jsonwebtoken";
 import { createApp } from "../src/app.js";
+import {
+  makePrimary,
+  primaryFollowsRequest,
+} from "./helpers/primaryOrganization.js";
+import { REGISTRATION_DISABLED_BODY } from "../../shared/accounts.js";
 import { asClient } from "./helpers/clientHeader.js";
 import { migrateDatabase } from "../src/database/migrations.js";
 import { projectCreatedAtBackfill } from "../src/database/007_project_created_at.js";
@@ -22,6 +27,8 @@ const secret =
 let database: EphemeralPostgres;
 let pool: pg.Pool;
 let app: ReturnType<typeof createApp>;
+/** Without `primaryFollowsRequest`: for the single-company rules themselves. */
+let raw: ReturnType<typeof createApp>;
 let admin: any, other: any, editor: any, reader: any;
 /** Cliente que ya entiende la política de tres claves (`quotations`). */
 const NEW = {
@@ -88,7 +95,13 @@ before(
     pool = database.pool;
     await migrateDatabase(pool);
     await migrateDatabase(pool); // idempotent upgrades preserve records
-    app = asClient(createApp({ pool, jwtSecret: secret, logging: false }));
+    raw = asClient(createApp({ pool, jwtSecret: secret, logging: false }));
+    app = asClient(
+      primaryFollowsRequest(
+        createApp({ pool, jwtSecret: secret, logging: false }),
+        pool,
+      ),
+    );
     admin = await register("admin");
     other = await register("other", "Otra empresa");
     editor = await provision("EDITOR", "editor");
@@ -112,40 +125,27 @@ test("startup rejects missing secrets and publicly exposed defaults", () => {
     /DB_PASSWORD/,
   );
 });
-test("registration creates an isolated organization; duplicate registration rolls back its organization", async () => {
+test("public registration is closed: 403 registration_disabled and nothing is created", async () => {
+  const before = (await pool.query("SELECT COUNT(*) FROM organizations"))
+    .rows[0].count;
   const registered = await request("POST", "/api/auth/register", undefined, {
     name: "registrant",
     email: "registrant@example.test",
     password: "isolated-password",
   });
-  assert.equal(registered.status, 200);
-  const registrant = registered.body.user;
-  assert.notEqual(registrant.organizationId, "org-electsun-default");
-  assert.notEqual(registrant.organizationId, admin.organizationId);
-  assert.equal(registrant.role, "ADMIN");
-  assert.equal(
-    (
-      await pool.query("SELECT name FROM organizations WHERE id=$1", [
-        registrant.organizationId,
-      ])
-    ).rows[0].name,
-    "registrant — Organización",
-  );
-  const before = (await pool.query("SELECT COUNT(*) FROM organizations"))
-    .rows[0].count;
-  assert.equal(
-    (
-      await request("POST", "/api/auth/register", undefined, {
-        name: "duplicate",
-        email: "admin@example.test",
-        password: "isolated-password",
-      })
-    ).status,
-    409,
-  );
+  assert.equal(registered.status, 403);
+  assert.deepEqual(registered.body, REGISTRATION_DISABLED_BODY);
   assert.equal(
     (await pool.query("SELECT COUNT(*) FROM organizations")).rows[0].count,
     before,
+  );
+  assert.equal(
+    (
+      await pool.query("SELECT 1 FROM users WHERE email=$1", [
+        "registrant@example.test",
+      ])
+    ).rows.length,
+    0,
   );
 });
 test("signed stale role and disabled user cannot keep privileged access", async () => {
@@ -966,57 +966,79 @@ test("malformed JSON object bodies are rejected before touching data", async () 
     400,
   );
   assert.equal(
-    (await request("POST", "/api/auth/register", undefined, 42)).status,
+    (await request("POST", "/api/auth/login", undefined, 42)).status,
     400,
   );
 });
 
-test("independent organizations use contextual roles and isolated project data", async () => {
+test("retired organizations: their sessions end, their data stays intact and invisible, no new ones", async () => {
   const owner = await register("multi-owner", "Empresa inicial");
   const foreign = await register("multi-foreign", "Otra empresa");
-  const created = await request("POST", "/api/organizations", owner, {
-    name: "Empresa independiente",
-  });
-  assert.equal(created.status, 200);
-  const target = created.body.organization.id;
-  const switched = await request(
-    "POST",
-    "/api/auth/switch-organization",
-    owner,
-    { organizationId: target },
-  );
-  assert.equal(switched.status, 200);
-  const context = { ...switched.body.user, token: switched.body.token };
-  assert.equal(context.organizationId, target);
-  assert.equal(
-    (await request("GET", "/api/auth/me", context)).body.user.organizationId,
-    target,
-  );
   assert.equal(
     (
-      await request("POST", "/api/auth/switch-organization", foreign, {
-        organizationId: target,
-      })
-    ).status,
-    403,
-  );
-  assert.equal(
-    (
-      await request("POST", "/api/sync/push", context, {
-        projects: [project("multi-private-project")],
+      await request("POST", "/api/sync/push", foreign, {
+        projects: [project("multi-foreign-project")],
       })
     ).status,
     200,
   );
-  const sourceProjects = (await request("POST", "/api/sync/pull", owner, {}))
-    .body.projects;
-  assert.ok(!sourceProjects.some((p: any) => p.id === "multi-private-project"));
-  const list = (await request("GET", "/api/organizations", owner)).body
+  // From here on the raw app: the database alone decides which organization is the primary one.
+  await makePrimary(pool, owner.organizationId);
+  const call = async (
+    method: string,
+    path: string,
+    user?: any,
+    body?: unknown,
+  ) => {
+    const response = await raw.request(path, {
+      method,
+      headers: {
+        ...(user ? { Authorization: `Bearer ${user.token}` } : {}),
+        ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    return { status: response.status, body: (await response.json()) as any };
+  };
+  assert.equal((await call("GET", "/api/auth/me", foreign)).status, 401);
+  assert.equal((await call("POST", "/api/sync/pull", foreign, {})).status, 401);
+  const signIn = await call("POST", "/api/auth/login", undefined, {
+    email: foreign.email,
+    password: "isolated-password",
+  });
+  assert.equal(signIn.status, 403);
+  assert.equal(signIn.body.code, "organization_retired");
+  const created = await call("POST", "/api/organizations", owner, {
+    name: "Empresa independiente",
+  });
+  assert.equal(created.status, 410);
+  assert.equal(created.body.code, "organizations_retired");
+  assert.equal(
+    (
+      await call("POST", "/api/auth/switch-organization", owner, {
+        organizationId: foreign.organizationId,
+      })
+    ).status,
+    403,
+  );
+  const ownProjects = (await call("POST", "/api/sync/pull", owner, {})).body
+    .projects;
+  assert.ok(!ownProjects.some((p: any) => p.id === "multi-foreign-project"));
+  assert.equal(
+    (
+      await pool.query("SELECT organization_id FROM projects WHERE id=$1", [
+        "multi-foreign-project",
+      ])
+    ).rows[0].organization_id,
+    foreign.organizationId,
+  );
+  const list = (await call("GET", "/api/organizations", owner)).body
     .organizations;
-  assert.equal(list.length, 2);
-  assert.ok(!list.some((o: any) => o.id === foreign.organizationId));
+  assert.deepEqual(
+    list.map((o: any) => o.id),
+    [owner.organizationId],
+  );
 });
-
 test("company profile uses CAS, preserves omitted RNC, and rejects foreign/editor writes", async () => {
   const owner = await register("profile-owner");
   const member = await provision("EDITOR", "profile-editor", owner);
@@ -1070,88 +1092,36 @@ test("company profile uses CAS, preserves omitted RNC, and rejects foreign/edito
   );
 });
 
-test("invitations bind email and role; revocation cannot be bypassed with a pending code", async () => {
+test("invitation routes are retired with an explicit 410; stored invitations are kept", async () => {
   const owner = await register("invite-owner");
   const invited = await register("invite-member");
-  const stranger = await register("invite-stranger");
-  const issue = async () => {
-    const r = await request("POST", "/api/organization/invitations", owner, {
-      email: invited.email,
-      role: "EDITOR",
-    });
-    assert.equal(r.status, 200);
-    return r.body;
-  };
-  const first = await issue();
-  const spare = await issue();
-  assert.equal(
-    (
-      await request("POST", "/api/auth/accept-invitation", stranger, {
-        code: first.code,
-      })
-    ).status,
-    403,
+  await pool.query(
+    "INSERT INTO organization_invitations(id,organization_id,email,role,token_hash,created_by,expires_at) VALUES('inv-kept',$1,$2,'EDITOR',repeat('b',64),$3,clock_timestamp()+interval '7 days')",
+    [owner.organizationId, invited.email, owner.id],
   );
-  assert.equal(
-    (
-      await request("POST", "/api/auth/accept-invitation", invited, {
-        code: first.code,
-      })
-    ).status,
-    200,
-  );
-  const session = (
-    await request("POST", "/api/auth/switch-organization", invited, {
-      organizationId: owner.organizationId,
-    })
-  ).body;
-  const contextual = { ...session.user, token: session.token };
-  assert.equal(contextual.role, "EDITOR");
-  assert.equal((await request("GET", "/api/users", contextual)).status, 403);
-  const members = (await request("GET", "/api/users", owner)).body.users;
-  assert.equal(
-    members.find((u: any) => u.id === invited.id).canEditIdentity,
-    false,
-  );
-  assert.equal(
-    (
-      await request("PATCH", "/api/users/" + invited.id, owner, {
-        name: "Nombre ajeno",
-      })
-    ).status,
-    403,
-  );
-  assert.equal(
-    (
-      await request("PATCH", "/api/users/" + invited.id, owner, {
-        password: "foreign-password",
-      })
-    ).status,
-    403,
-  );
-  assert.equal(
-    (await request("DELETE", "/api/users/" + invited.id, owner)).status,
-    200,
-  );
-  assert.equal((await request("GET", "/api/auth/me", contextual)).status, 401);
-  assert.equal(
-    (
-      await request("POST", "/api/auth/accept-invitation", invited, {
-        code: spare.code,
-      })
-    ).status,
-    403,
-  );
-  assert.equal((await request("GET", "/api/auth/me", invited)).status, 200);
+  for (const [method, path, user, body] of [
+    ["GET", "/api/organization/invitations", owner],
+    [
+      "POST",
+      "/api/organization/invitations",
+      owner,
+      { email: invited.email, role: "EDITOR" },
+    ],
+    ["DELETE", "/api/organization/invitations/inv-kept", owner],
+    ["POST", "/api/auth/accept-invitation", invited, { code: "b".repeat(64) }],
+  ] as [string, string, any, unknown?][]) {
+    const response = await request(method, path, user, body);
+    assert.equal(response.status, 410, `${method} ${path}`);
+    assert.equal(response.body.code, "invitations_retired");
+    assert.ok(response.body.error);
+  }
   const stored = (
     await pool.query(
-      "SELECT token_hash FROM organization_invitations WHERE id=$1",
-      [first.invitation.id],
+      "SELECT accepted_at,revoked_at FROM organization_invitations WHERE id='inv-kept'",
     )
-  ).rows[0].token_hash;
-  assert.notEqual(stored, first.code);
+  ).rows[0];
+  assert.deepEqual(stored, { accepted_at: null, revoked_at: null });
 });
-
 test("password reset invalidates previously issued access and refresh tokens", async () => {
   const owner = await register("reset-owner");
   const member = await provision("EDITOR", "reset-member", owner);
@@ -1188,29 +1158,9 @@ test("password reset invalidates previously issued access and refresh tokens", a
   );
 });
 
-test("queued project push rechecks secondary membership after removal", async () => {
+test("queued project push rechecks access after the member is removed", async () => {
   const owner = await register("queued-owner");
-  const invited = await register("queued-invited");
-  const invite = (
-    await request("POST", "/api/organization/invitations", owner, {
-      email: invited.email,
-      role: "EDITOR",
-    })
-  ).body;
-  assert.equal(
-    (
-      await request("POST", "/api/auth/accept-invitation", invited, {
-        code: invite.code,
-      })
-    ).status,
-    200,
-  );
-  const session = (
-    await request("POST", "/api/auth/switch-organization", invited, {
-      organizationId: owner.organizationId,
-    })
-  ).body;
-  const context = { token: session.token };
+  const member = await provision("EDITOR", "queued-member", owner);
   const blocker = await pool.connect();
   let pending: Promise<any> | undefined;
   try {
@@ -1218,7 +1168,7 @@ test("queued project push rechecks secondary membership after removal", async ()
     await blocker.query("SELECT pg_advisory_xact_lock(hashtext($1))", [
       `solarsim-projects:${owner.organizationId}`,
     ]);
-    pending = request("POST", "/api/sync/push", context, {
+    pending = request("POST", "/api/sync/push", member, {
       projects: [project("queued-revoked-project")],
     });
     let waiting = false;
@@ -1232,9 +1182,9 @@ test("queued project push rechecks secondary membership after removal", async ()
       }
       await delay(10);
     }
-    assert.ok(waiting, "Push reached its lock before membership removal");
+    assert.ok(waiting, "Push reached its lock before the removal");
     assert.equal(
-      (await request("DELETE", "/api/users/" + invited.id, owner)).status,
+      (await request("DELETE", "/api/users/" + member.id, owner)).status,
       200,
     );
   } finally {
@@ -1252,6 +1202,39 @@ test("queued project push rechecks secondary membership after removal", async ()
   );
 });
 
+test("a secondary membership no longer grants access; the team lists only its own accounts", async () => {
+  const owner = await register("secondary-owner");
+  const outsider = await register("secondary-outsider");
+  await pool.query(
+    "INSERT INTO organization_memberships(organization_id,user_id,role,is_active) VALUES($1,$2,'EDITOR',TRUE)",
+    [owner.organizationId, outsider.id],
+  );
+  await makePrimary(pool, owner.organizationId);
+  const contextual = jwt.sign(
+    {
+      id: outsider.id,
+      organizationId: owner.organizationId,
+      role: "EDITOR",
+      authVersion: 0,
+    },
+    secret,
+    { expiresIn: "7d", algorithm: "HS256" },
+  );
+  const me = await raw.request("/api/auth/me", {
+    headers: { Authorization: `Bearer ${contextual}` },
+  });
+  assert.equal(me.status, 401);
+  const members = (await request("GET", "/api/users", owner)).body.users;
+  assert.ok(!members.some((u: any) => u.id === outsider.id));
+  assert.equal(
+    (
+      await request("PATCH", "/api/users/" + outsider.id, owner, {
+        role: "LECTOR",
+      })
+    ).status,
+    404,
+  );
+});
 test("private custom Electsun equipment does not become a public reference", async () => {
   await pool.query(
     "INSERT INTO equipment_catalog(id,organization_id,type,brand,model_series,display_name) VALUES('private-electsun-model','org-electsun-default','panel','Private','Private','Private company model')",
@@ -1260,32 +1243,12 @@ test("private custom Electsun equipment does not become a public reference", asy
   assert.ok(!catalog.some((item: any) => item.id === "private-electsun-model"));
 });
 
-test("retiring primary access preserves identity and attribution from past secondary work", async () => {
+test("removing a member preserves identity and attribution of past work", async () => {
   const owner = await register("retirement-owner");
   const member = await provision("EDITOR", "retirement-member", owner);
-  const foreign = await register("retirement-foreign");
-  const invite = (
-    await request("POST", "/api/organization/invitations", foreign, {
-      email: member.email,
-      role: "EDITOR",
-    })
-  ).body;
-  await request("POST", "/api/auth/accept-invitation", member, {
-    code: invite.code,
-  });
-  const switched = (
-    await request("POST", "/api/auth/switch-organization", member, {
-      organizationId: foreign.organizationId,
-    })
-  ).body;
-  const contextual = { token: switched.token };
-  await request("POST", "/api/sync/push", contextual, {
+  await request("POST", "/api/sync/push", member, {
     projects: [project("retirement-attribution")],
   });
-  assert.equal(
-    (await request("DELETE", "/api/users/" + member.id, foreign)).status,
-    200,
-  );
   assert.equal(
     (await request("DELETE", "/api/users/" + member.id, owner)).status,
     200,
@@ -1303,7 +1266,6 @@ test("retiring primary access preserves identity and attribution from past secon
   ).rows[0];
   assert.equal(row.created_by_id, member.id);
 });
-
 test("folders default to public, private folders belong to their creator and writes use CAS", async () => {
   const owner = await register("folders-owner");
   const member = await provision("EDITOR", "folders-member", owner);

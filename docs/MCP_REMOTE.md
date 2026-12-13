@@ -35,7 +35,7 @@ El servidor de autorización vive en la API porque necesita las cuentas (contras
 Dos formas de obtener un token `ssm_…`; ambas crean un **acceso** ligado a una persona, una organización, un alcance y la URL del endpoint MCP (audiencia RFC 8707):
 
 - **Token personal** (`ssm_pat_…`): se crea en Ajustes → Agentes e IA, se muestra una sola vez, caduca a los 30, 90 o 365 días (sin opción «nunca») y se revoca allí. Máximo 20 activos por persona. Para Claude Code, Codex, Gemini CLI, agentes de la API de Anthropic u OpenAI y cualquier cliente que permita una cabecera `Authorization`.
-- **OAuth 2.1** (`ssm_at_…` de 1 h y `ssm_rt_…` de 30 días, rotativo): para conectores de ChatGPT y Claude.ai. El cliente se registra solo (registro dinámico, cliente público, sin secreto), el usuario inicia sesión con su correo y contraseña de SolarSim en una página de la API, elige organización si tiene varias y concede «solo consultar» o «consultar y editar».
+- **OAuth 2.1** (`ssm_at_…` de 1 h y `ssm_rt_…` de 30 días, rotativo): para conectores de ChatGPT y Claude.ai. El cliente se registra solo (registro dinámico, cliente público, sin secreto), el usuario inicia sesión con su correo y contraseña de SolarSim en una página de la API (siempre en la organización principal: no hay selector) y concede «solo consultar» o «consultar y editar».
 
 Reglas comunes, aplicadas por la API en cada petición:
 
@@ -160,7 +160,7 @@ Procedimiento en [INFRASTRUCTURE_ARCHITECTURE.md](INFRASTRUCTURE_ARCHITECTURE.md
 
 ## Verificación
 
-- `server/tests/agentAccess.test.ts`: configuración, desactivado por defecto, tokens personales, lista de rutas, alcance y rol, CAS y papelera, actividad, revocación, `auth_version`, audiencia, límite por persona, OAuth (metadatos, registro, consentimiento, PKCE, `iss`, rotación, reuso, revocación, loopback, varias organizaciones que conservan el alcance elegido), CSRF de inicio de sesión, cuerpos raros y tamaño, `nosniff`, IP falsificada y proxies de confianza, formato del token antes de la base, fallos por IP y límite por acceso, carrera de degradación al crear un token y aislamiento entre organizaciones.
+- `server/tests/agentAccess.test.ts`: configuración, desactivado por defecto, tokens personales, lista de rutas, alcance y rol, CAS y papelera, actividad, revocación, `auth_version`, audiencia, límite por persona, OAuth (metadatos, registro, consentimiento, PKCE, `iss`, rotación, reuso, revocación, loopback, una sola organización sin selector), CSRF de inicio de sesión, cuerpos raros y tamaño, `nosniff`, IP falsificada y proxies de confianza, formato del token antes de la base, fallos por IP y límite por acceso, carrera de degradación al crear un token y aislamiento entre organizaciones.
 - `src/tests/testAgentAccessShared.ts`: limitador (desalojo), IP del cliente y lista de rutas; `src/tests/testPermissions.ts` vigila también `server/src` y `mcp-remote/src` (las comprobaciones de rol en línea heredadas de la API quedan congeladas por archivo).
 - `mcp-remote/tests/protocol.test.ts`: transporte, 401 con metadatos, Origin, tamaños, versiones, herramientas por alcance, `guarded`, errores de la API, tasa y salud (API sintética).
 - `mcp-remote/tests/endToEnd.test.ts`: API real con PostgreSQL efímero + servicio + cliente del SDK oficial de MCP, y flujo OAuth completo.
