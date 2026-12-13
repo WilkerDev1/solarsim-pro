@@ -194,8 +194,12 @@ try {
   // this throwaway database, with the password on standard input (never in argv).
   execFileSync(process.execPath, ['--import', 'tsx', 'server/src/cli/bootstrap.ts', '--org-name', 'QA SolarSim — A', '--admin-name', 'Ana QA', '--admin-email', 'ana@staging.example.invalid', '--admin-password-stdin'], { cwd: root, input: password, stdio: ['pipe', 'ignore', 'inherit'], timeout: 60000, env: { ...runtimeEnv, DB_HOST: '127.0.0.1', DB_PORT: dbPort, DB_USER: 'qa', DB_NAME: 'solarsim_runtime_qa', DB_PASSWORD: dbPassword } });
   const admin = await request('/api/auth/login', { email: 'ana@staging.example.invalid', password });
-  await request('/api/users', { name: 'Bruno QA', email: 'bruno@staging.example.invalid', password, role: 'EDITOR' }, admin.token);
-  await request('/api/users', { name: 'Vera QA', email: 'vera@staging.example.invalid', password, role: 'VIEWER' }, admin.token);
+  // The ADMIN creates each account (the API picks a temporary password, shown once); its owner replaces it on first sign-in.
+  for (const account of [{ name: 'Bruno QA', email: 'bruno@staging.example.invalid', role: 'EDITOR' }, { name: 'Vera QA', email: 'vera@staging.example.invalid', role: 'VIEWER' }]) {
+    const { temporaryPassword } = await request('/api/users', account, admin.token);
+    const first = await request('/api/auth/login', { email: account.email, password: temporaryPassword });
+    await request('/api/auth/password', { currentPassword: temporaryPassword, newPassword: password }, first.token);
+  }
   // Synthetic configuration only. JWTs are never persisted or printed.
   writeFileSync(fixtureConfig, JSON.stringify({ api, worker, organizationId: admin.user.organizationId, instanceId }), { mode: 0o600 });
   const rehearsal = start(process.execPath, ['--import', 'tsx', 'scripts/qa/stagingRehearsal.ts'], { ...runtimeEnv, QA_API_URL: api, QA_WORKER_URL: worker });

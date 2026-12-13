@@ -10,7 +10,7 @@ import {
   startEphemeralPostgres,
   type EphemeralPostgres,
 } from "./helpers/ephemeralPostgres.js";
-import { seedAdmin } from "./helpers/accounts.js";
+import { provisionAccount, seedAdmin } from "./helpers/accounts.js";
 const secret =
   "test-only-private-secret-never-used-outside-local-tests-0123456789";
 let database: EphemeralPostgres;
@@ -37,19 +37,12 @@ async function request(
 const register = (name: string, organizationName?: string) =>
   seedAdmin(pool, app, name, { organizationName });
 async function provision(role: string, name: string, owner = admin) {
-  const created = await request("POST", "/api/users", owner, {
-    name,
-    email: `${name}@example.test`,
-    password: "isolated-password",
-    role,
-  });
-  assert.equal(created.status, 200);
-  const login = await request("POST", "/api/auth/login", undefined, {
-    email: `${name}@example.test`,
-    password: "isolated-password",
-  });
-  assert.equal(login.status, 200);
-  return { ...login.body.user, token: login.body.token };
+  return provisionAccount(
+    app,
+    owner.token,
+    { name, email: `${name}@example.test`, role },
+    "isolated-password",
+  );
 }
 const project = (id: string, clientId?: unknown, baseVersion?: number) => ({
   id,

@@ -75,6 +75,8 @@ export interface ServerConfig {
   clientIp: ClientIpConfig;
   /** Assertion only (PRIMARY_ORGANIZATION_ID): startup fails if the marked primary organization differs. */
   primaryOrganizationId?: string;
+  /** Days after a token's issue time during which it can be renewed, expired or not (REFRESH_WINDOW_DAYS). */
+  refreshWindowDays: number;
   /** ALLOW_UNCONFIGURED_PRIMARY=true: staging, development and tests may start with no primary marked (503 on sign-in). */
   allowUnconfiguredPrimary: boolean;
   port: number;
@@ -142,6 +144,19 @@ export function parsePrimaryOrganizationId(value: unknown): string | undefined {
     throw new Error("PRIMARY_ORGANIZATION_ID must be an organization id.");
   return value;
 }
+/** Default of REFRESH_WINDOW_DAYS: how long an expired session can still be renewed. */
+export const DEFAULT_REFRESH_WINDOW_DAYS = 30;
+/** REFRESH_WINDOW_DAYS: whole days from 1 to 365; anything else stops startup instead of guessing. */
+export function parseRefreshWindowDays(value: unknown): number {
+  if (value === undefined || value === "") return DEFAULT_REFRESH_WINDOW_DAYS;
+  const days =
+    typeof value === "string" && /^\d+$/.test(value) ? Number(value) : NaN;
+  if (!Number.isSafeInteger(days) || days < 1 || days > 365)
+    throw new Error(
+      "REFRESH_WINDOW_DAYS must be a whole number of days between 1 and 365.",
+    );
+  return days;
+}
 /**
  * `ALLOW_UNCONFIGURED_PRIMARY`: absent or empty is false (production: the API does not start without a marked primary
  * organization); only `true`/`1` allow it and `false`/`0` are explicit; anything else fails at startup.
@@ -172,6 +187,7 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     primaryOrganizationId: parsePrimaryOrganizationId(
       env.PRIMARY_ORGANIZATION_ID,
     ),
+    refreshWindowDays: parseRefreshWindowDays(env.REFRESH_WINDOW_DAYS),
     allowUnconfiguredPrimary: parseAllowUnconfiguredPrimary(
       env.ALLOW_UNCONFIGURED_PRIMARY,
     ),

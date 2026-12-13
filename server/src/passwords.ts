@@ -23,3 +23,11 @@ export function generateTemporaryPassword(): string {
   }
   return groups.join("-");
 }
+
+/**
+ * SET fragment for an UPDATE of `users` that turns `must_change_password` on for an existing account. An account that
+ * already had its own password but no date (older than migration 016) gets its creation date, so `accountStatus`
+ * never takes it for one that never signed in. An account still on its initial temporary password keeps NULL.
+ */
+export const KEEP_OWN_PASSWORD_DATE = `password_changed_at=CASE WHEN must_change_password THEN password_changed_at
+  ELSE COALESCE(password_changed_at,created_at,clock_timestamp()) END`;

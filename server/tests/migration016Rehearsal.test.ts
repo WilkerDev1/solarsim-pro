@@ -278,13 +278,20 @@ async function apiAsMainAdmin() {
   return call;
 }
 
-test("member PATCH and DELETE work on a database at 016 and leave the new columns alone", async () => {
+test("member PATCH and DELETE on a database at 016 use users.version as CAS", async () => {
   const call = await apiAsMainAdmin();
+  // An account written by the 2.17.1 API: version 1 (the column default).
   await legacyInsertUser("usr-after", "org-main", "after@example.test");
+  const chosenPassword = await call("PATCH", "/api/users/usr-after", {
+    baseVersion: 1,
+    password: "replacement-password",
+  });
+  assert.equal(chosenPassword.status, 400);
+  assert.equal(chosenPassword.body.code, "client_update_required");
   const patched = await call("PATCH", "/api/users/usr-after", {
+    baseVersion: 1,
     name: "Renombrado",
     role: "ADMIN",
-    password: "replacement-password",
   });
   assert.equal(patched.status, 200);
   assert.deepEqual(
@@ -298,12 +305,15 @@ test("member PATCH and DELETE work on a database at 016 and leave the new column
       name: "Renombrado",
       role: "ADMIN",
       is_active: true,
-      version: 1,
+      version: 2,
       must_change_password: false,
       last_login_at: null,
     },
   );
-  assert.equal((await call("DELETE", "/api/users/usr-after")).status, 200);
+  assert.equal(
+    (await call("DELETE", "/api/users/usr-after?baseVersion=2")).status,
+    200,
+  );
   assert.equal(await activeOf("usr-after"), false);
 });
 
@@ -319,7 +329,12 @@ test("suspending or removing a member in their primary organization always sets 
   assert.equal(listed.canEditIdentity, true);
 
   assert.equal(
-    (await call("PATCH", "/api/users/usr-multi", { isActive: false })).status,
+    (
+      await call("PATCH", "/api/users/usr-multi", {
+        baseVersion: 1,
+        isActive: false,
+      })
+    ).status,
     200,
   );
   // Never the state that 016 folds: inactive primary membership with users.is_active TRUE.
@@ -327,13 +342,21 @@ test("suspending or removing a member in their primary organization always sets 
   assert.equal(await resolveMembership(pool, "usr-multi", "org-side"), null);
 
   assert.equal(
-    (await call("PATCH", "/api/users/usr-multi", { isActive: true })).status,
+    (
+      await call("PATCH", "/api/users/usr-multi", {
+        baseVersion: 2,
+        isActive: true,
+      })
+    ).status,
     200,
   );
   assert.equal(await activeOf("usr-multi"), true);
   assert.ok(await resolveMembership(pool, "usr-multi", "org-main"));
 
-  assert.equal((await call("DELETE", "/api/users/usr-multi")).status, 200);
+  assert.equal(
+    (await call("DELETE", "/api/users/usr-multi?baseVersion=3")).status,
+    200,
+  );
   assert.equal(await activeOf("usr-multi"), false);
   assert.equal(await resolveMembership(pool, "usr-multi", "org-main"), null);
   // Nothing left for the 016 fold to find.

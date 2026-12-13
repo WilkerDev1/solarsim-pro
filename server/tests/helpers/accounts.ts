@@ -147,3 +147,59 @@ export async function seedAdmin(
   assert.equal(session.status, 200);
   return { ...session.body.user, token: session.body.token };
 }
+
+/** `fetch`-like call against an app or a running API, as `login` does. */
+async function send(
+  target: RequestTarget | string,
+  method: string,
+  path: string,
+  token: string,
+  body: unknown,
+): Promise<{ status: number; body: any }> {
+  const init: RequestInit = {
+    method,
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+      ...(typeof target === "string"
+        ? { "X-SolarSim-Client": TEST_CLIENT }
+        : {}),
+    },
+    body: JSON.stringify(body),
+  };
+  const response =
+    typeof target === "string"
+      ? await fetch(`${target.replace(/\/+$/, "")}${path}`, init)
+      : await target.request(path, init);
+  return { status: response.status, body: await response.json() };
+}
+
+/**
+ * The account manager's path for a new teammate: an ADMIN creates the account (`POST /api/users`, the server picks a
+ * temporary password), the person signs in with it and replaces it (`POST /api/auth/password`). Returns the session
+ * user with the token issued by the password change, so the account is ready for the rest of a test.
+ */
+export async function provisionAccount(
+  target: RequestTarget | string,
+  adminToken: string,
+  account: { name: string; email: string; role: string },
+  password: string = TEST_PASSWORD,
+): Promise<any> {
+  const created = await send(target, "POST", "/api/users", adminToken, account);
+  assert.equal(created.status, 200, JSON.stringify(created.body));
+  const first = await login(
+    target,
+    account.email,
+    created.body.temporaryPassword,
+  );
+  assert.equal(first.status, 200, JSON.stringify(first.body));
+  const changed = await send(
+    target,
+    "POST",
+    "/api/auth/password",
+    first.body.token,
+    { currentPassword: created.body.temporaryPassword, newPassword: password },
+  );
+  assert.equal(changed.status, 200, JSON.stringify(changed.body));
+  return { ...changed.body.user, token: changed.body.token };
+}

@@ -9,6 +9,7 @@ import { isWriterRole } from "../../../shared/permissions.js";
 import { resolveMembership } from "../membership.js";
 import { lockCurrentMembership } from "../membership.js";
 import { readObjectBody } from "../request.js";
+import { touchLastSeen } from "../security.js";
 import type { Hono } from "hono";
 import type { Dependencies } from "../dependencies.js";
 import {
@@ -57,6 +58,9 @@ export function registerProjectsRoutes(app: Hono, deps: Dependencies): void {
         [user.organizationId],
       );
       await client.query("COMMIT");
+      // Activity of the account (agents excluded): throttled, never `version` nor `updated_at`. On this same connection:
+      // asking the pool for another one while holding this would exhaust it under concurrent pulls.
+      if (!user.agent) await touchLastSeen(client, user.id);
       return projectJson(c, pool, user.organizationId, {
         success: true,
         serverTimestamp: cursor,
