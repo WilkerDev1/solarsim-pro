@@ -90,6 +90,8 @@ export interface MockBackend {
   api: RecordedRequest[];
   /** Con `true`, el envío de propuestas responde 503 (los cambios se quedan pendientes). */
   pushDown: boolean;
+  /** La API no contesta (servidor caído o red a medias): ninguna petición llega. */
+  apiDown: boolean;
   /** Peticiones al Worker sintético del visor. */
   worker: RecordedRequest[];
   gemini: GeminiCall[];
@@ -174,6 +176,7 @@ export async function installMockBackend(page: Page, options: MockBackendOptions
     team,
     beforeAccountReply: null,
     pushDown: false,
+    apiDown: false,
     api: [], worker: [], gemini: [], anthropic: [], unexpected: [], production: [],
     projects: new Map([...(await syntheticProposals()), ...(options.extraProjects ?? [])].map((project) => [project.id, project])),
     equipment: new Map((options.equipment ?? []).map((item) => [item.id, item])),
@@ -194,6 +197,7 @@ export async function installMockBackend(page: Page, options: MockBackendOptions
   const handleApi = async (route: Route, request: Request, url: URL) => {
     const method = request.method();
     const path = url.pathname;
+    if (state.apiDown) return route.abort('connectionrefused');
     if (method === 'OPTIONS') return route.fulfill({ status: 204, headers: corsHeaders });
     const body = parseBody(request);
     state.api.push({ method, url: request.url(), path, body });

@@ -59,7 +59,7 @@ const MobileNavDrawer = lazy(() => import('./components/layout/MobileNavDrawer')
 const openChat = () => void import('./features/assistant/assistantEntry').then(({ openAssistant }) => openAssistant('dock-menu'));
 
 export const App: React.FC = () => {
-  const { sessionGeneration, workspaceScope, activeView, setActiveView, sidebarTheme, syncSettings, syncProjectsWithServer, isTrashActive, isSettingsModalOpen, activeConflict, loadOrganizationFeaturePolicy, loadOrganizationAiKey } = useSimulationStore(useShallow((s) => ({ sessionGeneration: s.sessionGeneration, workspaceScope: s.workspaceScope, activeView: s.activeView, setActiveView: s.setActiveView, sidebarTheme: s.sidebarTheme, syncSettings: s.syncSettings, syncProjectsWithServer: s.syncProjectsWithServer, isTrashActive: s.isTrashActive, isSettingsModalOpen: s.isSettingsModalOpen, activeConflict: s.activeConflict, loadOrganizationFeaturePolicy: s.loadOrganizationFeaturePolicy, loadOrganizationAiKey: s.loadOrganizationAiKey })));
+  const { sessionGeneration, workspaceScope, activeView, setActiveView, sidebarTheme, syncSettings, syncProjectsWithServer, isTrashActive, isSettingsModalOpen, activeConflict, loadOrganizationFeaturePolicy, loadOrganizationAiKey, confirmKnownAccount } = useSimulationStore(useShallow((s) => ({ sessionGeneration: s.sessionGeneration, workspaceScope: s.workspaceScope, activeView: s.activeView, setActiveView: s.setActiveView, sidebarTheme: s.sidebarTheme, syncSettings: s.syncSettings, syncProjectsWithServer: s.syncProjectsWithServer, isTrashActive: s.isTrashActive, isSettingsModalOpen: s.isSettingsModalOpen, activeConflict: s.activeConflict, loadOrganizationFeaturePolicy: s.loadOrganizationFeaturePolicy, loadOrganizationAiKey: s.loadOrganizationAiKey, confirmKnownAccount: s.confirmKnownAccount })));
   const settingsOwner = draftOwnerKey(workspaceScope, syncSettings, true);
   const isDark = sidebarTheme === 'dark';
   // Con cambios sin guardar, la vista abierta se queda hasta que el usuario responda (`viewLeaveGuard.ts`).
@@ -128,10 +128,12 @@ export const App: React.FC = () => {
   useEffect(() => {
     if (!syncSettings.currentUser || !syncSettings.authToken) return;
     const refresh = () => void loadOrganizationAiKey();
+    // Con la sincronización automática apagada, aquí se confirma la cuenta de una app que se abrió sin red.
+    const resume = () => { refresh(); void confirmKnownAccount(); };
     refresh();
-    window.addEventListener('focus', refresh);
-    window.addEventListener('online', refresh);
-    return () => { window.removeEventListener('focus', refresh); window.removeEventListener('online', refresh); };
+    window.addEventListener('focus', resume);
+    window.addEventListener('online', resume);
+    return () => { window.removeEventListener('focus', resume); window.removeEventListener('online', resume); };
   }, [syncSettings.currentUser?.id, syncSettings.currentUser?.organizationId, syncSettings.serverUrl, !!syncSettings.authToken]);
 
   // Precarga las vistas diferidas tras el arranque para que navegar no muestre pantallas de carga.

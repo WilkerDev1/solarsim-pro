@@ -15,10 +15,11 @@ export interface AccountBootstrap {
   policy?: OrganizationFeaturePolicy;
 }
 
-async function getJson(serverUrl: string, token: string, path: string, options: TransportOptions): Promise<Record<string, any> | null> {
+async function getJson(serverUrl: string, token: string, path: string, options: TransportOptions, onStatus?: (status: number) => void): Promise<Record<string, any> | null> {
   const call = (signal?: AbortSignal) => fetchWithSessionRetry(`${SyncService.cleanUrl(serverUrl)}${path}`, { headers: { Authorization: `Bearer ${token}` }, ...(signal ? { signal } : {}) });
   try {
     const response = options.transport === 'idle' ? await fetchWithIdleTimeout(call, 'La descarga de la cuenta', options) : await call();
+    onStatus?.(response.status);
     if (!response.ok) return null;
     const data = await response.json();
     return data?.success ? data : null;
@@ -28,7 +29,12 @@ async function getJson(serverUrl: string, token: string, path: string, options: 
 }
 
 export const AccountService = {
-  profile: async (serverUrl: string, token: string): Promise<AccountProfile | null> => parseAccountProfile((await getJson(serverUrl, token, '/api/me/profile', {}))?.profile),
+  /** `final`: la API contestó (con la ficha, o que no la tiene) y repetir no cambia nada; falso sin red o con un fallo pasajero. */
+  profile: async (serverUrl: string, token: string): Promise<{ profile: AccountProfile | null; final: boolean }> => {
+    let status = 0;
+    const data = await getJson(serverUrl, token, '/api/me/profile', {}, (value) => { status = value; });
+    return { profile: parseAccountProfile(data?.profile), final: (status >= 200 && status < 300) || status === 404 };
+  },
 
   bootstrap: async (serverUrl: string, token: string, organizationId: string, options: TransportOptions = {}): Promise<AccountBootstrap | null> => {
     const data = await getJson(serverUrl, token, '/api/bootstrap', options);
