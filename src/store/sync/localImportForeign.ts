@@ -1,8 +1,9 @@
 /**
- * Copias importadas cuyo id ya es de OTRA organización en el servidor (la clave es única en toda la base): la API responde
+ * Copias (importadas, o restauradas de un `.json`) cuyo id ya es de OTRA organización en el servidor (la clave es única en toda la base): la API responde
  * `organization_mismatch` y no enseña el documento, así que no hay nada que comparar ni que elegir. Reciben un id nuevo y todo
  * lo que las nombra las sigue. El id sale del espacio y del anterior: repetir la importación, aquí o en otro equipo, da el
- * mismo, y si ese ya está en Electsun vuelve a mandar el de Electsun. Puro.
+ * mismo, y si ese ya está en Electsun vuelve a mandar el de Electsun. Vale para toda propuesta que el servidor nunca confirmó
+ * (`baseVersion` 0): lo confirmado no cambia de id. Los equipos, solo si se importaron. Puro.
  */
 import type { ProjectSimulation } from '../../types';
 import type { SimulationStore } from '../types';
@@ -24,7 +25,7 @@ export function renameForeignCopies(state: SimulationStore, scope: string, forei
   const dropped = new Set<string>();
   for (const id of foreign.projects ?? []) {
     const project = state.projects.find((item) => item.id === id);
-    if (!project || !imported.has(id) || project.baseVersion) continue;
+    if (!project || project.baseVersion) continue;
     let target = `proj-${derivedUuid(`${scope}|${id}`)}`;
     if (projectIds.has(target)) {
       // Ya está en Electsun con ese id: la copia intacta sobra; una editada se conserva aparte.
@@ -95,6 +96,6 @@ export function renameForeignCopies(state: SimulationStore, scope: string, forei
       const [project, equipment] = key.split('|');
       return [equipment === undefined ? key : `${resolve('project', project)}|${resolve('equipment', equipment)}`, id];
     })),
-    localImport: { ...state.localImport, copies, importedIds: [...new Set([...state.localImport.importedIds, ...to.project.values(), ...to.equipment.values()])] },
+    localImport: { ...state.localImport, copies, importedIds: [...new Set([...state.localImport.importedIds, ...[...to.project, ...to.equipment].filter(([from]) => imported.has(from)).map(([, id]) => id)])] },
   };
 }

@@ -17,8 +17,15 @@ export const FOREIGN_FOLDER_CONFLICT_TEXT =
   'Otra cuenta tiene cambios sin resolver en esta carpeta. Solo esa cuenta puede editarla, eliminarla o resolver el conflicto.';
 export const FOREIGN_FOLDER_CONFLICT_ADMIN_TEXT = `${FOREIGN_FOLDER_CONFLICT_TEXT} Como administrador puedes descartar sus cambios.`;
 
-/** Por qué una propuesta espera a su carpeta, y si lo que falta por enviar es de otra cuenta de este equipo. */
-export interface FolderHold { reason: 'missing' | 'deleting'; foreign: boolean }
+/**
+ * Por qué una propuesta espera a su carpeta, y si lo que falta por enviar es de otra cuenta de este equipo. `original`: una
+ * variante cuyo original no llegó al servidor por un conflicto (`store/sync/proposalHold.ts`).
+ */
+export interface FolderHold { reason: 'missing' | 'deleting' | 'original'; foreign: boolean }
+
+/** El servidor no tiene la carpeta: alta sin subir o ya borrada allí. Una edición o un conflicto de versión no cuentan. */
+export const isFolderMissing = (change: FolderChange | undefined): boolean =>
+  !!change && !!(change.serverDeleted || (change.baseVersion === 0 && !change.serverFolder));
 
 /**
  * ¿Debe esperar la propuesta a su carpeta? Solo si el servidor aún no la tiene (alta sin subir o ya borrada allí) o si hay
@@ -30,18 +37,19 @@ export function folderHold(folderId: string | undefined, state: Pick<FolderSlice
   const deletion = state.folderDeletionQueue.find((command) => command.id === folderId);
   if (deletion) return { reason: 'deleting', foreign: foreign(deletion.ownerId) };
   const change = state.folderChanges[folderId];
-  if (!change || !(change.serverDeleted || (change.baseVersion === 0 && !change.serverFolder))) return null;
-  return { reason: 'missing', foreign: foreign(change.ownerId) };
+  return isFolderMissing(change) ? { reason: 'missing', foreign: foreign(change.ownerId) } : null;
 }
 
 /** Cuántas propuestas se quedaron sin subir y por qué; `null` sin retenidas. */
 export function heldProposalsText(holds: readonly FolderHold[]): string | null {
   if (!holds.length) return null;
   const foreign = holds.filter((hold) => hold.foreign);
+  const originals = holds.filter((hold) => hold.reason === 'original');
   const causes = [
     ...(foreign.some((hold) => hold.reason === 'missing') ? ['su carpeta tiene cambios sin enviar de otra cuenta de este equipo y aún no está en el servidor'] : []),
     ...(foreign.some((hold) => hold.reason === 'deleting') ? ['otra cuenta de este equipo eliminó su carpeta y ese borrado aún no se ha enviado'] : []),
-    ...(foreign.length < holds.length ? ['su carpeta aún tiene cambios tuyos por enviar'] : []),
+    ...(originals.length ? ['su propuesta original no se ha podido subir'] : []),
+    ...(foreign.length + originals.length < holds.length ? ['su carpeta aún tiene cambios tuyos por enviar'] : []),
   ];
-  return `${holds.length} propuesta(s) sin subir: ${causes.join('; ')}. ${foreign.length ? 'Entra con esa cuenta o mueve la propuesta a otra carpeta para subirla.' : 'Vuelve a sincronizar.'}`;
+  return `${holds.length} propuesta(s) sin subir: ${causes.join('; ')}. ${foreign.length ? 'Entra con esa cuenta o mueve la propuesta a otra carpeta para subirla.' : originals.length === holds.length ? 'Revisa primero la original.' : 'Vuelve a sincronizar.'}`;
 }

@@ -8,7 +8,8 @@ import { CompanyService } from '../../services/companyService';
 import { projectDifferences } from '../sync/projectDifferences';
 import { SimulationSlice, SyncAuthSlice } from '../types';
 import { featureScope } from '../../../shared/applicationFeatures';
-import { folderHold, heldProposalsText } from '../../utils/folderConflicts';
+import { heldProposalsText } from '../../utils/folderConflicts';
+import { isReleasable, uploadHolds } from '../sync/proposalHold';
 import { ownsProject, pendingUploads, reconcilePulledProjects, acknowledgeProjectPush } from '../sync/projectReconciliation';
 import { reuseRecord } from '../sync/structuralSharing';
 import { SyncService, registerTokenRenewedListener, registerSessionInvalidatedListener, registerPasswordChangeRequiredListener, registerCredentialHold, clearInvalidToken } from '../../services/syncService';
@@ -129,6 +130,8 @@ const closedSignOutPrompt = { open: false, syncing: false, error: null };
    * cuenta. El token no sirve para saberlo: una renovación normal también lo cambia.
    */
   let credentialsGeneration = 0;
+  /** Altas en conflicto sin nada que resolver que esta ejecución de la app ya volvió a enviar (`espacio|id`). */
+  const resent = new Set<string>();
   const captureSession = () => {
     const captured = get().syncSettings;
     const epoch = sessionEpoch;
@@ -587,15 +590,27 @@ const closedSignOutPrompt = { open: false, syncing: false, error: null };
         if (changed && (changed.version !== command.baseVersion || !changed.isDeleted)) recoverDeletion(command, changed);
         else deletionErrors++;
       }
-      /** Pendientes de este espacio y, si su carpeta las retiene, por qué (`folderHold`). */
-      const holdOf = (project: ProjectSimulation) => folderHold(project.folderId, get(), currentUser.id);
+      // Un alta rechazada sin copia del servidor no abre diálogo (una variante enviada antes que su original): se vuelve a
+      // intentar una vez por ejecución, ya con su enlace en orden. Si la API insiste, sigue en conflicto.
+      const stuck = canWrite && !pullError ? get().projects.filter((project) => project.syncStatus === 'conflict' && project.baseVersion === 0 && ownsProject(project, serverUrl, currentUser.organizationId)
+        && !get().projectConflicts[`${scope}|${project.id}`] && !resent.has(`${scope}|${project.id}`)).map((project) => project.id) : [];
+      if (stuck.length) {
+        for (const id of stuck) resent.add(`${scope}|${id}`);
+        set((state) => ({ projects: state.projects.map((project) => (stuck.includes(project.id) ? { ...project, syncStatus: 'pending' as const } : project)) }));
+      }
+      /** Pendientes de este espacio y, si su carpeta o su original las retienen, por qué (`uploadHolds`). */
+      const holds = () => uploadHolds(get(), { serverUrl, organizationId: currentUser.organizationId, userId: currentUser.id });
       const pending = () => pendingUploads(get().projects, serverUrl, currentUser.organizationId);
-      const sent = canWrite ? pending().filter((project) => !holdOf(project)) : [];
-      for (const batch of projectPushBatches(sent)) {
-        // Se relee: una edición hecha mientras subía el lote anterior va en este.
+      const sendable = () => { const { hold } = holds(); return canWrite ? pending().filter((project) => !hold(project)) : []; };
+      const sent = sendable();
+      /** Lo que esta misma pasada devolvió a la cola (`settleLocalImport`: otro id, un enlace suelto). */
+      const requeued = new Set<string>();
+      const pushBatch = async (batch: string[]) => {
+        // Se relee: una edición hecha mientras subía el lote anterior va en este, y una variante cuyo original cambió de id
+        // o no llegó al servidor espera.
         const ids = new Set(batch);
-        const sentBatch = pending().filter((project) => ids.has(project.id) && !holdOf(project));
-        if (!sentBatch.length) continue;
+        const sentBatch = holds().ready(sendable().filter((project) => ids.has(project.id)));
+        if (!sentBatch.length) return;
         const push = await SyncService.pushProjects(serverUrl, token(), sentBatch);
         ensureCurrent();
         if (!push.success || !push.results) throw new Error(push.error || 'No se pudo confirmar el envío de proyectos.');
@@ -630,9 +645,25 @@ const closedSignOutPrompt = { open: false, syncing: false, error: null };
           return { projects: reconciled.projects, projectDeletionQueue: acknowledgeQueuedProjectDeletions(state.projectDeletionQueue, push.results!, scope, sentBatch), activeProjectId: reconciled.idChanges[state.activeProjectId] || state.activeProjectId, activeConflict, projectConflicts, snapshotsByProject, undoHistory };
         });
         if (push.results.length !== sentBatch.length) throw new Error('El servidor no confirmó todos los documentos enviados.');
+        const before = new Set(pending().map((project) => project.id));
         conflicts -= get().settleLocalImport({
           projects: push.results.filter((result) => result.status === 'conflict' && result.reason === 'organization_mismatch').map((result) => result.originalId || result.id),
         });
+        for (const project of pending()) if (!before.has(project.id)) requeued.add(project.id);
+        // Rechazadas solo porque su original, del mismo lote, también lo fue: no hay nada que resolver en ellas; esperan.
+        const { hold } = holds();
+        const refused = new Set(push.results.filter((result) => result.status === 'conflict' && result.reason === 'invalid_proposal_link' && !result.serverProject).map((result) => result.originalId || result.id));
+        const waiting = new Set(get().projects.filter((project) => refused.has(project.id) && project.syncStatus === 'conflict' && hold(project)).map((project) => project.id));
+        if (waiting.size) {
+          conflicts -= waiting.size;
+          set((state) => ({ projects: state.projects.map((project) => (waiting.has(project.id) ? { ...project, syncStatus: 'pending' as const } : project)) }));
+        }
+      };
+      for (const batch of projectPushBatches(sent)) await pushBatch(batch);
+      // Una sola pasada más, con las variantes que esperaban a un original renombrado; lo que aún vuelva queda para la siguiente.
+      if (requeued.size) {
+        requeued.clear();
+        for (const batch of projectPushBatches(sendable())) await pushBatch(batch);
       }
       await get().syncOrganizationCompanyProfile();
       ensureCurrent();
@@ -651,8 +682,10 @@ const closedSignOutPrompt = { open: false, syncing: false, error: null };
       const pendingConfirmations = get().projects.filter(project => project.pendingCanonicalAck && ownsProject(project, serverUrl, currentUser.organizationId)).length;
       const unresolvedConflicts = get().projects.filter(project => project.syncStatus === 'conflict' && ownsProject(project, serverUrl, currentUser.organizationId)).length;
       conflicts = Math.max(conflicts, unresolvedConflicts);
+      const { hold: holdOf } = holds();
       const held = canWrite ? pending().flatMap((project) => holdOf(project) ?? []) : [];
-      const heldText = heldProposalsText(held);
+      const unsent = pending().filter((project) => requeued.has(project.id) && !holdOf(project)).length;
+      const heldText = [heldProposalsText(held), unsent ? `${unsent} propuesta(s) cambiaron al enviarlas y siguen pendientes. Vuelve a sincronizar.` : ''].filter(Boolean).join(' ');
       const outcome = pullError ? `No se pudieron descargar los proyectos: ${pullError}${sent.length ? ' Los cambios locales se enviaron igualmente.' : ''}` : !folders.success ? `Proyectos descargados; carpetas pendientes: ${folders.message}` : pendingConfirmations ? `${pendingConfirmations} documento(s) guardados en la nube, pendientes de verificar. Vuelve a sincronizar.` : deletionErrors ? `${deletionErrors} eliminación(es) pendientes de confirmar; otros proyectos procesados.` : conflicts ? `${conflicts} proyecto(s) requieren resolver conflictos.` : !clients.success ? `Proyectos sincronizados; clientes pendientes: ${clients.message}` : !quotations.success ? `Proyectos sincronizados; cotizaciones pendientes: ${quotations.message}` : heldText ? '' : 'Sincronización completada.';
       const message = [outcome, heldText].filter(Boolean).join(' ');
       set((state) => {
@@ -668,10 +701,11 @@ const closedSignOutPrompt = { open: false, syncing: false, error: null };
       // Manual annexes (bytes + immutable link) go up after the proposals are confirmed, in the background and capped per
       // pass: never blocks this cycle nor downloads anything.
       if (!pullError) void requestManualAnnexSync(get);
-      // Nor may a proposal held by another account's folder change: nothing this session sends can release it. One held by an own
-      // change made during this cycle does relaunch: the next folder pass sends it. A read-only account sends nothing.
-      if (canWrite && !pullError && folders.success && (pending().some((project) => !holdOf(project)?.foreign) || (!deletionErrors && get().projectDeletionQueue.some((command) => command.scope === scope)))) get().triggerAutoSync();
-      return { success: !pullError && folders.success && conflicts === 0 && deletionErrors === 0 && pendingConfirmations === 0 && held.length === 0, message };
+      // Nor may a proposal held by another account's folder change, or a variant whose original is in conflict: nothing this
+      // session sends can release them. One held by an own change made during this cycle does relaunch: the next folder pass
+      // sends it. A read-only account sends nothing.
+      if (canWrite && !pullError && folders.success && (pending().some((project) => isReleasable(holdOf(project))) || (!deletionErrors && get().projectDeletionQueue.some((command) => command.scope === scope)))) get().triggerAutoSync();
+      return { success: !pullError && folders.success && conflicts === 0 && deletionErrors === 0 && pendingConfirmations === 0 && held.length === 0 && unsent === 0, message };
     } catch (error) {
       const failure = networkErrorMessage(error, 'No se pudo sincronizar.');
       const message = pullError && !failure.includes(pullError) ? `${failure} No se pudieron descargar los proyectos: ${pullError}` : failure;

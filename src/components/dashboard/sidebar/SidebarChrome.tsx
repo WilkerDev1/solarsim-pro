@@ -4,7 +4,8 @@ import { Building2, RefreshCw } from 'lucide-react';
 import { useSimulationStore } from '../../../store/useSimulationStore';
 import { canWrite } from '../../../../shared/permissions';
 import { pendingUploads } from '../../../store/sync/projectReconciliation';
-import { folderHold, heldProposalsText, isForeignFolderConflict } from '../../../utils/folderConflicts';
+import { uploadHolds } from '../../../store/sync/proposalHold';
+import { heldProposalsText, isForeignFolderConflict } from '../../../utils/folderConflicts';
 import { UpdateAvailableBanner } from './UpdateAvailableBanner';
 import electsunEmblem from '../../../assets/electsun-emblem-transparent.png';
 
@@ -117,8 +118,9 @@ export function SidebarFolderSyncNotices() {
   const heldText = useSimulationStore((s) => {
     const { currentUser: user, serverUrl } = s.syncSettings;
     if (!user || !canWrite(user)) return null;
+    const { hold } = uploadHolds(s, { serverUrl, organizationId: user.organizationId, userId: user.id });
     return heldProposalsText(pendingUploads(s.projects, serverUrl, user.organizationId)
-      .flatMap((project) => folderHold(project.folderId, s, user.id) ?? []).filter((hold) => hold.foreign));
+      .flatMap((project) => hold(project) ?? []).filter((held) => held.foreign));
   });
   return (
     <>

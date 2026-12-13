@@ -1,5 +1,6 @@
 import type { SimulationSlice, LocalImportSlice, SimulationStore } from '../types';
 import { isWriterRole } from '../../../shared/permissions';
+import { isFolderMissing } from '../../utils/folderConflicts';
 import { canRunBootstrapInTab, passwordChangePending, shouldShowAccessGate } from '../../features/session/accessGate';
 import { getWriterLockStatus } from '../../platform/webStorageGuard';
 import { flushPersistedState } from '../persistence/persistFlush';
@@ -243,7 +244,7 @@ function settleProjects(state: SimulationStore, scope: string, copies: LocalImpo
     }
   }
   const alive = new Set(state.projects.filter((project) => !gone.has(project.id) && !(replaced.get(project.id) ?? project).isDeleted).map((project) => project.id));
-  const folders = new Set(state.folders.filter((folder) => !state.folderChanges[folder.id]).map((folder) => folder.id));
+  const folders = new Set(state.folders.filter((folder) => !isFolderMissing(state.folderChanges[folder.id])).map((folder) => folder.id));
   const clients = new Set(state.clients.filter((client) => !state.clientChanges[client.id]).map((client) => client.id));
   const conflicted = new Set(clashed.map((project) => project.id));
   const projects = state.projects.flatMap((project): ProjectRecord[] => {
