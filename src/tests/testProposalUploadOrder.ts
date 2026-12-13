@@ -5,7 +5,9 @@
  *     id en otro lote) y sube cuando el original está en el servidor.
  *  2. Lo que la propia sincronización devuelve a la cola se reenvía en ella; si algo queda, no se declara completada.
  *  3. Un `.json` restaurado con ids de otra organización entra con ids nuevos.
- *  4. Una copia importada rechazada por otro motivo no pierde una carpeta que el servidor tiene.
+ *  4. Un ciclo de enlaces nunca deja propuestas esperando: se suelta el de la más antigua y suben todas.
+ *  5. Una variante nueva espera mientras su original esté en la papelera y sale al restaurarlo; si se elimina, sube sin enlace.
+ *  6. Una copia importada rechazada por otro motivo no pierde una carpeta que el servidor tiene.
  */
 import assert from 'node:assert/strict';
 import { useSimulationStore as store, flushSimulationStorePersistence } from '../store/useSimulationStore';
@@ -208,8 +210,151 @@ await check('3. lo que el servidor ya confirmó nunca cambia de id', async () =>
   assert.deepEqual(statuses(), { 'p-1': 'conflict' });
 });
 
-// ── 4. Carpeta válida con una edición pendiente ──────────────────────────────────────────────────────────────────────
-await check('4. copia importada rechazada por su cliente: conserva la carpeta que el servidor tiene, con una edición ajena sin enviar', async () => {
+// ── 4. Ciclos de enlaces ─────────────────────────────────────────────────────────────────────────────────────────────
+const accepted = () => store.setState((s) => ({ localImport: { ...s.localImport, status: 'accepted', scope: s.workspaceScope, importedIds: s.projects.map((p) => p.id) } }));
+const parents = (...ids: string[]) => ids.map((id) => app.data.rows.projects.get(id)?.proposalLink?.parentId ?? null);
+const older = { createdAt: '2026-10-01T12:00:00.000Z' };
+await check('4. 99 sueltas y dos enlazadas entre sí: suben las 101, la más antigua queda como original y no hay bucle', async () => {
+  await begin([...Array.from({ length: 99 }, (_, i) => fresh(`c-${i}`)), variant('v-a', 'v-b'), variant('v-b', 'v-a', older)]);
+  accepted();
+  autoSync(true);
+  const result = await sync();
+  const before = pulls();
+  await sleep(3500);
+  autoSync(false);
+  assert.equal(pulls(), before, 'la sincronización automática no se relanza sola');
+  assert.deepEqual(result, { success: true, message: 'Sincronización completada.' });
+  assert.equal(onServer().length, 101);
+  assert.deepEqual(Object.values(statuses()).filter((status) => status !== 'synced'), []);
+  assert.deepEqual(parents('v-a', 'v-b'), ['v-b', null]);
+});
+
+await check('4. ciclo en un solo lote, de tres con una variante colgada y enlace a sí misma: suben en la primera', async () => {
+  await begin([variant('v-a', 'v-b'), variant('v-b', 'v-c', older), variant('v-c', 'v-a'), variant('hoja', 'v-a'), variant('sola', 'sola', { proposalLink: { parentId: 'sola', color: '#2563b8' } })]);
+  assert.deepEqual(await sync(), { success: true, message: 'Sincronización completada.' });
+  assert.deepEqual(onServer(), ['hoja', 'sola', 'v-a', 'v-b', 'v-c']);
+  assert.deepEqual(parents('v-a', 'v-b', 'v-c', 'hoja', 'sola'), ['v-b', null, 'v-a', 'v-a', null]);
+  assert.equal(projectOf('sola')!.proposalLink?.color, '#2563b8');
+});
+
+await check('4. un ciclo que ya quedó en conflicto sin diálogo también sale', async () => {
+  await begin([variant('cc-a', 'cc-b', { syncStatus: 'conflict' }), variant('cc-b', 'cc-a', { syncStatus: 'conflict' })]);
+  assert.equal((await sync()).success, true);
+  assert.deepEqual(onServer(), ['cc-a', 'cc-b']);
+});
+
+await check('4. si una pasada no sube nada, lo que ella misma devolvió a la cola no relanza la automática', async () => {
+  await begin([fresh('n-1'), variant('n-2', 'n-1')], {}, () => { app.data.foreign.projects.has = () => true; });
+  autoSync(true);
+  const result = await sync();
+  const before = pulls();
+  await sleep(3500);
+  autoSync(false);
+  assert.equal(result.success, false);
+  assert.deepEqual(Object.values(statuses()), ['pending', 'pending']);
+  assert.equal(pulls(), before);
+});
+
+// ── 5. Original en la papelera ───────────────────────────────────────────────────────────────────────────────────────
+/** El original, ya en el servidor, con la versión y la papelera que le pone otro equipo (tras `begin`: llega en la descarga). */
+const remoteOriginal = (id: string, version: number, isDeleted: boolean) =>
+  app.data.seed('projects', { ...fresh(id), syncStatus: 'synced', version, baseVersion: version, isDeleted, updatedAt: new Date(Date.now() + 60_000).toISOString() });
+const known = (id: string, extra: Partial<ProjectSimulation> = {}) => fresh(id, { baseVersion: 1, syncStatus: 'synced', ...extra });
+
+await check('5. variante nueva con el original en la papelera: no se envía, se explica, no hay bucle y sale al restaurarlo', async () => {
+  await begin([known('p-1'), variant('t-1', 'p-1'), variant('t-2', 't-1'), fresh('suelta')]);
+  remoteOriginal('p-1', 2, true);
+  autoSync(true);
+  const result = await sync();
+  const before = pulls();
+  await sleep(3500);
+  autoSync(false);
+  assert.equal(pulls(), before, 'la sincronización automática no se relanza sola');
+  assert.deepEqual(statuses(), { 'p-1': 'synced', 't-1': 'pending', 't-2': 'pending', suelta: 'synced' });
+  assert.equal(result.success, false);
+  assert.match(result.message, /^2 propuesta\(s\) sin subir: su propuesta original está en la papelera\. Restáurala/);
+  remoteOriginal('p-1', 3, false);
+  assert.deepEqual(await sync(), { success: true, message: 'Sincronización completada.' });
+  assert.deepEqual(parents('t-1', 't-2'), ['p-1', 't-1']);
+});
+
+await check('5. papelera y restauración hechas aquí, sin sincronizar entre medias: la variante espera y sube con él', async () => {
+  await begin([known('p-1'), variant('t-3', 'p-1')], {}, () => remoteOriginal('p-1', 1, false));
+  state().moveToTrash('p-1');
+  await sync();
+  assert.deepEqual(statuses(), { 'p-1': 'synced', 't-3': 'pending' });
+  state().restoreProject('p-1');
+  assert.equal((await sync()).success, true);
+  assert.deepEqual(parents('t-3'), ['p-1']);
+});
+
+await check('5. variante de una variante ya subida cuyo original está en la papelera: también espera; la ya subida guarda', async () => {
+  const link = { proposalLink: { parentId: 'p-1' } };
+  await begin([known('p-1'), variant('m-1', 'p-1', { baseVersion: 1 }), variant('t-4', 'm-1')], {}, () => app.data.seed('projects', { ...fresh('m-1', link), client: { ...fresh('m-1').client, name: 'Antes' } }));
+  remoteOriginal('p-1', 2, true);
+  await sync();
+  assert.deepEqual(statuses(), { 'p-1': 'synced', 'm-1': 'synced', 't-4': 'pending' });
+  remoteOriginal('p-1', 3, false);
+  assert.equal((await sync()).success, true);
+  assert.deepEqual(parents('t-4'), ['m-1']);
+});
+
+await check('5. la que ya quedó en conflicto por la papelera sale al restaurarlo, también tras gastar su reintento', async () => {
+  await begin([known('p-1'), variant('t-5', 'p-1', { syncStatus: 'conflict' })], {}, () => remoteOriginal('p-1', 1, false));
+  // Dos veces: otro equipo lo manda a la papelera justo entre la descarga y el envío, y lo restaura antes de la siguiente.
+  for (const version of [2, 4]) {
+    beforePush(() => remoteOriginal('p-1', version, true));
+    await sync();
+    assert.equal(statuses()['t-5'], 'conflict');
+    remoteOriginal('p-1', version + 1, false);
+  }
+  assert.equal((await sync()).success, true);
+  assert.deepEqual(parents('t-5'), ['p-1']);
+  // Y con el original aún en la papelera deja de ser un conflicto: espera.
+  await begin([known('p-1'), variant('t-6', 'p-1', { syncStatus: 'conflict' })]);
+  remoteOriginal('p-1', 2, true);
+  await sync(); await sync();
+  assert.deepEqual(statuses(), { 'p-1': 'synced', 't-6': 'pending' });
+  remoteOriginal('p-1', 3, false);
+  assert.equal((await sync()).success, true);
+});
+
+await check('5. original eliminado definitivamente: la variante sube sin el enlace', async () => {
+  // m-1, ya subida, conserva su enlace a la eliminada; una variante nueva suya tampoco la admitiría la API.
+  const link = { proposalLink: { parentId: 'p-1' } };
+  await begin([known('p-1', { isDeleted: true }), known('m-1', link), variant('t-7', 'p-1'), variant('t-8', 't-7'), variant('t-9', 'm-1')], {}, () => { app.data.seed('projects', { ...fresh('m-1', link), syncStatus: 'synced' }); app.data.purge('projects', 'p-1'); });
+  assert.deepEqual(await sync(), { success: true, message: 'Sincronización completada.' });
+  assert.deepEqual(parents('t-7', 't-8', 't-9', 'm-1'), [null, 't-7', null, 'p-1']);
+});
+
+await check('5. eliminado aquí: la variante espera a que el borrado se confirme y entonces sube sin el enlace', async () => {
+  await begin([known('p-1', { isDeleted: true, version: 2, baseVersion: 2 }), variant('t-10', 'p-1')], {}, () => remoteOriginal('p-1', 2, true));
+  state().hardDeleteProject('p-1');
+  const handle = app.data.handle;
+  let online = false;
+  app.data.handle = (request) => {
+    if (!request.path.startsWith('/api/projects/')) return handle(request);
+    const id = request.path.slice('/api/projects/'.length);
+    if (request.method !== 'DELETE') return { status: 200, body: { success: true, project: app.data.rows.projects.get(id) } };
+    if (!online) return { status: 500, body: { error: 'No disponible' } };
+    app.data.purge('projects', id);
+    return { status: 200, body: { success: true, deletedIds: [id] } };
+  };
+  assert.equal((await sync()).success, false);
+  assert.deepEqual([statuses(), projectOf('t-10')!.proposalLink?.parentId], [{ 't-10': 'pending' }, 'p-1']);
+  online = true;
+  assert.equal((await sync()).success, true);
+  assert.deepEqual([onServer(), parents('t-10')], [['t-10'], [null]]);
+});
+
+await check('5. original eliminado allí con cambios sin enviar aquí: la variante nueva espera a que se resuelva', async () => {
+  await begin([known('p-1', { syncStatus: 'pending' }), variant('t-11', 'p-1')], {}, () => app.data.purge('projects', 'p-1'));
+  await sync();
+  assert.deepEqual(statuses(), { 'p-1': 'conflict', 't-11': 'pending' });
+});
+
+// ── 6. Carpeta válida con una edición pendiente ──────────────────────────────────────────────────────────────────────
+await check('6. copia importada rechazada por su cliente: conserva la carpeta que el servidor tiene, con una edición ajena sin enviar', async () => {
   const client = { id: 'c-1', kind: 'persona', name: 'Uno', taxId: '', phone: '', email: '', address: '', province: '', notes: '', createdAt: STAMP };
   app.install({ projects: [localProject('i-1', { clientId: 'c-1', folderId: 'f-local' })], clients: [client] as never, folders: [{ ...folder('f-local'), name: 'Residencial' }] },
     () => app.data.seed('folders', { ...folder('f-1'), name: 'Residencial' }));

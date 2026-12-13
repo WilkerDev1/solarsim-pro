@@ -19,9 +19,10 @@ export const FOREIGN_FOLDER_CONFLICT_ADMIN_TEXT = `${FOREIGN_FOLDER_CONFLICT_TEX
 
 /**
  * Por qué una propuesta espera a su carpeta, y si lo que falta por enviar es de otra cuenta de este equipo. `original`: una
- * variante cuyo original no llegó al servidor por un conflicto (`store/sync/proposalHold.ts`).
+ * variante cuyo original no llegó al servidor por un conflicto; `trashed`: variante nueva con su original en la papelera
+ * (`store/sync/proposalHold.ts`).
  */
-export interface FolderHold { reason: 'missing' | 'deleting' | 'original'; foreign: boolean }
+export interface FolderHold { reason: 'missing' | 'deleting' | 'original' | 'trashed'; foreign: boolean }
 
 /** El servidor no tiene la carpeta: alta sin subir o ya borrada allí. Una edición o un conflicto de versión no cuentan. */
 export const isFolderMissing = (change: FolderChange | undefined): boolean =>
@@ -45,11 +46,14 @@ export function heldProposalsText(holds: readonly FolderHold[]): string | null {
   if (!holds.length) return null;
   const foreign = holds.filter((hold) => hold.foreign);
   const originals = holds.filter((hold) => hold.reason === 'original');
+  const trashed = holds.filter((hold) => hold.reason === 'trashed');
+  const ownFolder = holds.length > foreign.length + originals.length + trashed.length;
   const causes = [
     ...(foreign.some((hold) => hold.reason === 'missing') ? ['su carpeta tiene cambios sin enviar de otra cuenta de este equipo y aún no está en el servidor'] : []),
     ...(foreign.some((hold) => hold.reason === 'deleting') ? ['otra cuenta de este equipo eliminó su carpeta y ese borrado aún no se ha enviado'] : []),
     ...(originals.length ? ['su propuesta original no se ha podido subir'] : []),
-    ...(foreign.length + originals.length < holds.length ? ['su carpeta aún tiene cambios tuyos por enviar'] : []),
+    ...(trashed.length ? ['su propuesta original está en la papelera'] : []),
+    ...(ownFolder ? ['su carpeta aún tiene cambios tuyos por enviar'] : []),
   ];
-  return `${holds.length} propuesta(s) sin subir: ${causes.join('; ')}. ${foreign.length ? 'Entra con esa cuenta o mueve la propuesta a otra carpeta para subirla.' : originals.length === holds.length ? 'Revisa primero la original.' : 'Vuelve a sincronizar.'}`;
+  return `${holds.length} propuesta(s) sin subir: ${causes.join('; ')}. ${foreign.length ? 'Entra con esa cuenta o mueve la propuesta a otra carpeta para subirla.' : ownFolder ? 'Vuelve a sincronizar.' : originals.length ? 'Revisa primero la original.' : 'Restáurala para subirlas, o quítales la propuesta principal.'}`;
 }
