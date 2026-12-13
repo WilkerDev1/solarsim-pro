@@ -7,7 +7,8 @@ import { CompanyService } from '../../services/companyService';
 import { projectDifferences } from '../sync/projectDifferences';
 import { SimulationSlice, SyncAuthSlice } from '../types';
 import { featureScope } from '../../../shared/applicationFeatures';
-import { ownsProject, reconcilePulledProjects, acknowledgeProjectPush } from '../sync/projectReconciliation';
+import { folderHold, heldProposalsText } from '../../utils/folderConflicts';
+import { ownsProject, pendingUploads, reconcilePulledProjects, acknowledgeProjectPush } from '../sync/projectReconciliation';
 import { reuseRecord } from '../sync/structuralSharing';
 import { SyncService, registerTokenRenewedListener, registerSessionInvalidatedListener, registerPasswordChangeRequiredListener, registerCredentialHold, clearInvalidToken } from '../../services/syncService';
 import { acknowledgeQueuedProjectDeletions, createProjectDeletion, ProjectDeletionCommand } from '../sync/projectDeletion';
@@ -599,7 +600,10 @@ const closedSignOutPrompt = { open: false, syncing: false, error: null };
         if (changed && (changed.version !== command.baseVersion || !changed.isDeleted)) recoverDeletion(command, changed);
         else deletionErrors++;
       }
-      const sent = canWrite ? get().projects.filter((project) => project.syncStatus === 'pending' && !project.pendingCanonicalAck && ownsProject(project, serverUrl, currentUser.organizationId) && (!project.folderId || (!get().folderChanges[project.folderId] && !get().folderDeletionQueue.some(c => c.id === project.folderId)))) : [];
+      /** Pendientes de este espacio y, si su carpeta las retiene, por qué (`folderHold`). */
+      const holdOf = (project: ProjectSimulation) => folderHold(project.folderId, get(), currentUser.id);
+      const pending = () => pendingUploads(get().projects, serverUrl, currentUser.organizationId);
+      const sent = canWrite ? pending().filter((project) => !holdOf(project)) : [];
       if (sent.length) {
         const push = await SyncService.pushProjects(serverUrl, token(), sent);
         ensureCurrent();
@@ -648,7 +652,10 @@ const closedSignOutPrompt = { open: false, syncing: false, error: null };
       const pendingConfirmations = get().projects.filter(project => project.pendingCanonicalAck && ownsProject(project, serverUrl, currentUser.organizationId)).length;
       const unresolvedConflicts = get().projects.filter(project => project.syncStatus === 'conflict' && ownsProject(project, serverUrl, currentUser.organizationId)).length;
       conflicts = Math.max(conflicts, unresolvedConflicts);
-      const message = pullError ? `No se pudieron descargar los proyectos: ${pullError}${sent.length ? ' Los cambios locales se enviaron igualmente.' : ''}` : !folders.success ? `Proyectos descargados; carpetas pendientes: ${folders.message}` : pendingConfirmations ? `${pendingConfirmations} documento(s) guardados en la nube, pendientes de verificar. Vuelve a sincronizar.` : deletionErrors ? `${deletionErrors} eliminación(es) pendientes de confirmar; otros proyectos procesados.` : conflicts ? `${conflicts} proyecto(s) requieren resolver conflictos.` : !clients.success ? `Proyectos sincronizados; clientes pendientes: ${clients.message}` : !quotations.success ? `Proyectos sincronizados; cotizaciones pendientes: ${quotations.message}` : 'Sincronización completada.';
+      const held = canWrite ? pending().flatMap((project) => holdOf(project) ?? []) : [];
+      const heldText = heldProposalsText(held);
+      const outcome = pullError ? `No se pudieron descargar los proyectos: ${pullError}${sent.length ? ' Los cambios locales se enviaron igualmente.' : ''}` : !folders.success ? `Proyectos descargados; carpetas pendientes: ${folders.message}` : pendingConfirmations ? `${pendingConfirmations} documento(s) guardados en la nube, pendientes de verificar. Vuelve a sincronizar.` : deletionErrors ? `${deletionErrors} eliminación(es) pendientes de confirmar; otros proyectos procesados.` : conflicts ? `${conflicts} proyecto(s) requieren resolver conflictos.` : !clients.success ? `Proyectos sincronizados; clientes pendientes: ${clients.message}` : !quotations.success ? `Proyectos sincronizados; cotizaciones pendientes: ${quotations.message}` : heldText ? '' : 'Sincronización completada.';
+      const message = [outcome, heldText].filter(Boolean).join(' ');
       set((state) => {
         const lastSyncTimestamp = deletionErrors || pullError ? state.syncSettings.lastSyncTimestamp : nextCursor?.serverTimestamp ?? state.syncSettings.lastSyncTimestamp;
         return {
@@ -662,8 +669,10 @@ const closedSignOutPrompt = { open: false, syncing: false, error: null };
       // Manual annexes (bytes + immutable link) go up after the proposals are confirmed, in the background and capped per
       // pass: never blocks this cycle nor downloads anything.
       if (!pullError) void requestManualAnnexSync(get);
-      if (!pullError && folders.success && (get().projects.some((project) => project.syncStatus === 'pending' && !project.pendingCanonicalAck && ownsProject(project, serverUrl, currentUser.organizationId)) || (!deletionErrors && get().projectDeletionQueue.some((command) => command.scope === scope)))) get().triggerAutoSync();
-      return { success: !pullError && folders.success && conflicts === 0 && deletionErrors === 0 && pendingConfirmations === 0, message };
+      // Nor may a proposal held by another account's folder change: nothing this session sends can release it. One held by an own
+      // change made during this cycle does relaunch: the next folder pass sends it. A read-only account sends nothing.
+      if (canWrite && !pullError && folders.success && (pending().some((project) => !holdOf(project)?.foreign) || (!deletionErrors && get().projectDeletionQueue.some((command) => command.scope === scope)))) get().triggerAutoSync();
+      return { success: !pullError && folders.success && conflicts === 0 && deletionErrors === 0 && pendingConfirmations === 0 && held.length === 0, message };
     } catch (error) {
       const failure = networkErrorMessage(error, 'No se pudo sincronizar.');
       const message = pullError && !failure.includes(pullError) ? `${failure} No se pudieron descargar los proyectos: ${pullError}` : failure;

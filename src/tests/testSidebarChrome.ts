@@ -80,10 +80,34 @@ try {
     assert.doesNotMatch(cards, /(Editar|Eliminar) carpeta Clientes VIP/);
     assert.match(cards, /Editar carpeta Archivo.*Eliminar carpeta Archivo/);
     for (const html of [dock, cards]) assert.match(html, /aria-label="Conflicto de otra cuenta en «Clientes VIP»".*Otra cuenta tiene cambios sin resolver en esta carpeta/);
+    // Solo un ADMIN tiene la salida para la cuenta que no vuelve; el ⓘ se la menciona.
+    for (const html of [dock, cards]) assert.match(html, /aria-label="Descartar los cambios de otra cuenta en «Clientes VIP»"/);
+    for (const html of [dock, cards]) assert.match(html, /Como administrador puedes descartar sus cambios/);
+    const admin = useSimulationStore.getState().syncSettings;
+    useSimulationStore.setState({ syncSettings: { ...admin, currentUser: { ...admin.currentUser!, role: 'EDITOR' } } });
+    for (const html of [render(), grid()]) {
+      assert.match(html, /Conflicto de otra cuenta en «Clientes VIP»/);
+      assert.doesNotMatch(html, /Descartar los cambios de otra cuenta|Como administrador/);
+    }
+    useSimulationStore.setState({ syncSettings: admin });
     useSimulationStore.setState({ folderChanges: { 'f-vip': { revision: 'r', ownerId: 'u-1', baseVersion: 1, ...conflict } } });
     assert.equal(edits(render()), 2, 'su dueño conserva los controles');
   }
   useSimulationStore.setState({ folderSyncFeedback: null, folderChanges: {} });
+
+  // Propuestas que no suben por la carpeta de otra cuenta: el dock lo dice (la sincronización automática no muestra su
+  // mensaje). Ni lo propio, que sale en la pasada siguiente, ni lo ya sincronizado, ni una cuenta de solo lectura.
+  const held = /1 propuesta\(s\) sin subir:.*otra cuenta.*mueve la propuesta a otra carpeta/;
+  const session = useSimulationStore.getState().syncSettings;
+  for (const [ownerId, syncStatus, role, shown] of [['otra', 'pending', 'ADMIN', true], ['u-1', 'pending', 'ADMIN', false], ['otra', 'synced', 'ADMIN', false], ['otra', 'pending', 'LECTOR', false]] as const) {
+    useSimulationStore.setState({
+      projects: projects.map((p) => (p.id === 'p-2' ? { ...p, organizationId: 'org', syncStatus } : p)) as never,
+      folderChanges: { 'f-vip': { revision: 'r', ownerId, baseVersion: 0 } },
+      syncSettings: { ...session, currentUser: { ...session.currentUser!, role } },
+    });
+    assert.equal(held.test(render()), shown, `${ownerId}, ${syncStatus}, ${role}`);
+  }
+  useSimulationStore.setState({ projects: projects as never, folderChanges: {}, syncSettings: session });
 
   // Sin carpetas: estado vacío.
   useSimulationStore.setState({ folders: [], activeFolderId: null, activeTeamMemberFilter: null });
