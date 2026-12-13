@@ -19,6 +19,24 @@ assert.equal(build.nsis.perMachine, false, 'instalación por usuario, como todas
 assert.equal(build.nsis.createDesktopShortcut, true, 'el valor «always» recrearía el acceso directo que el usuario borró');
 assert.notEqual(build.nsis.deleteAppDataOnUninstall, true, 'desinstalar una copia duplicada no debe borrar los datos locales');
 
+// 1b. Icono propio: sin él electron-builder incrusta el de Electron en el .exe, y el acceso directo lo toma de ahí.
+assert.equal(build.nsis.installerIcon, build.win.icon);
+assert.equal(build.nsis.uninstallerIcon, build.win.icon);
+const ico = fs.readFileSync(path.join(root, build.win.icon));
+assert.deepEqual([ico.readUInt16LE(0), ico.readUInt16LE(2)], [0, 1], 'cabecera ICO');
+const iconSizes = Array.from({ length: ico.readUInt16LE(4) }, (_, i) => {
+  const entry = 6 + i * 16;
+  const [length, offset] = [ico.readUInt32LE(entry + 8), ico.readUInt32LE(entry + 12)];
+  assert.ok(length > 0 && offset + length <= ico.length, 'cada imagen está dentro del archivo');
+  assert.equal(ico.readUInt16LE(entry + 6), 32, 'con transparencia');
+  return ico[entry] || 256;
+});
+assert.deepEqual(iconSizes.sort((a, b) => a - b), [16, 24, 32, 48, 64, 128, 256], 'tamaños que piden Windows y NSIS');
+// Linux: el mismo isotipo, cuadrado y de 512 px, del que salen los iconos de los paquetes.
+const png = fs.readFileSync(path.join(root, build.linux.icon));
+assert.deepEqual([png.toString('latin1', 1, 4), png.readUInt32BE(16), png.readUInt32BE(20)], ['PNG', 512, 512]);
+for (const icon of [build.win.icon, build.linux.icon]) assert.ok(!icon.startsWith('build/'), '`build/` está en .gitignore: no llegaría a CI');
+
 // 2. El script NSIS propio existe, está enlazado y fija el ámbito de la instalación.
 assert.equal(typeof build.nsis.include, 'string');
 const includePath = path.join(root, build.nsis.include);

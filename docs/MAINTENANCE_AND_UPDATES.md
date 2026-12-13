@@ -85,6 +85,8 @@ La guarda no se suelta al aceptar. En Linux `installLinuxPackage` dura lo que la
 
 **Invariantes** (comprobados por `electron/updater/tests/windowsInstaller.test.ts`): `appId` `com.solarsim.pro` (el GUID de NSIS se deriva de él), `productName` y `shortcutName` «SolarSim Pro» fijos, `perMachine: false` (por usuario, en `%LOCALAPPDATA%\Programs\SolarSim Pro`), sin `guid` explícito y sin borrar datos al desinstalar. Cambiar cualquiera crea una segunda instalación o un segundo acceso directo.
 
+**Icono.** `electron/installer/icon.ico` (16 a 256 px; `build.win.icon`, `nsis.installerIcon` y `nsis.uninstallerIcon`) y `electron/installer/icon.png` (512 px, `build.linux.icon`) salen de `src/assets/electsun-emblem-transparent.png`. Sin ellos electron-builder incrusta el icono de Electron, que es el que muestra el acceso directo. No van en `build/` (está en `.gitignore`).
+
 **Cómo se instala una actualización.**
 - La app descargada con NSIS llama a `quitAndInstall(true, true)` (`electron/updater/windowsInstaller.ts`): instalador silencioso (`--updated /S`), sin asistente; conserva carpeta y ámbito registrados y reabre la app. Si se cierra la app con la actualización descargada, también se instala en silencio.
 - Con `--updated` la plantilla de electron-builder no recrea el acceso directo que el usuario borró y renombra el antiguo si cambió el nombre. Una instalación manual (sin `--updated`, con asistente) sí recrea `SolarSim Pro.lnk` en el mismo sitio: lo sobrescribe, no lo duplica.

@@ -78,6 +78,7 @@
     ],
     "artifactName": "SolarSim-Pro-${version}.${ext}",
     "win": {
+      "icon": "electron/installer/icon.ico",
       "target": [
         {
           "target": "nsis",
@@ -94,6 +95,8 @@
       ]
     },
     "nsis": {
+      "installerIcon": "electron/installer/icon.ico",
+      "uninstallerIcon": "electron/installer/icon.ico",
       "artifactName": "SolarSim-Pro-Setup-${version}.${ext}",
       "oneClick": false,
       "perMachine": false,
@@ -110,6 +113,7 @@
       "artifactName": "SolarSim-Pro-${version}.${ext}"
     },
     "linux": {
+      "icon": "electron/installer/icon.png",
       "target": [
         "AppImage",
         "deb",
