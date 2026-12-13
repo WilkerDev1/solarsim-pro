@@ -273,7 +273,7 @@ export function QuotationsTreeSidebar(props: QuotationsTreeSidebarProps) {
                             </span>
                           </button>
                         </div>
-                        {isForeignFolderConflict(folderChanges[folder.id], currentUser?.id) ? <ForeignFolderConflictTip name={folder.name} /> : isAdmin && (
+                        {isForeignFolderConflict(folderChanges[folder.id], currentUser?.id) ? <ForeignFolderConflictTip folderId={folder.id} name={folder.name} /> : isAdmin && (
                           <button
                             type="button"
                             onClick={(e) => { e.stopPropagation(); openFolderModal(folder); }}

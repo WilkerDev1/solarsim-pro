@@ -1,4 +1,4 @@
-import { isWriterRole } from '../../../shared/permissions';
+import { canAdminister, isWriterRole } from '../../../shared/permissions';
 import { SimulationSlice, FolderSlice } from "../types";
 import { ProjectFolder } from "../../types";
 import { fetchWithTransport } from "../../services/syncService";
@@ -254,12 +254,11 @@ export const createFolderSlice: SimulationSlice<FolderSlice> = (set, get) => {
     },
     resolveFolderConflict: (id, resolution) => {
       const state = get(),
-        change = state.folderChanges[id];
-      if (
-        !(change?.serverFolder || change?.serverDeleted) ||
-        (change.ownerId &&
-          change.ownerId !== state.syncSettings.currentUser?.id)
-      )
+        change = state.folderChanges[id],
+        account = state.syncSettings.currentUser;
+      if (!(change?.serverFolder || change?.serverDeleted)) return;
+      // Another account's conflict is only for its owner, except for an ADMIN who explicitly discards it.
+      if (isForeignFolderConflict(change, account?.id) ? resolution !== "discard_foreign" || !account || !canAdminister(account) : resolution === "discard_foreign")
         return;
       // Discarding local work is always allowed to its owner; keeping it requires write access.
       if (resolution === "keep_local" && !writable()) return;
@@ -318,7 +317,7 @@ export const createFolderSlice: SimulationSlice<FolderSlice> = (set, get) => {
         if (copy) sync();
         return;
       }
-      if (resolution === "accept_server") {
+      if (resolution !== "keep_local") {
         delete changes[id];
         set({
           folders: state.folders.map((f) =>
@@ -458,11 +457,14 @@ export const createFolderSlice: SimulationSlice<FolderSlice> = (set, get) => {
           for (const [id, change] of Object.entries(get().folderChanges)) {
             if (!current())
               return { success: false, message: "La sesión cambió." };
-            if (change.ownerId && change.ownerId !== user.id) continue;
+            // Another account's work is never sent. Only its creation is reconciled with the download, so that a lost
+            // receipt does not keep hiding that the server already has the folder (its proposals would wait for nothing).
+            const foreign = !!change.ownerId && change.ownerId !== user.id;
+            if (foreign && change.baseVersion !== 0) continue;
             const f = get().folders.find((v) => v.id === id);
             if (!f || deleted.has(id)) continue;
             if (change.serverFolder) {
-              failures++;
+              if (!foreign) failures++;
               continue;
             }
             const serverFolder = remote.get(id);
@@ -474,14 +476,14 @@ export const createFolderSlice: SimulationSlice<FolderSlice> = (set, get) => {
             }
             if (serverFolder && change.baseVersion === 0) {
               // A lost creation ACK or legacy definition must not discard divergent local work.
-              failures++;
+              if (!foreign) failures++;
               set((s) => ({ folderChanges: {
                 ...s.folderChanges,
                 [id]: { ...s.folderChanges[id], serverFolder },
               } }));
               continue;
             }
-            if (options.pullOnly) continue;
+            if (options.pullOnly || foreign) continue;
             const r = await request(`/${encodeURIComponent(id)}`, {
               method: "PUT",
               body: JSON.stringify({ ...f, baseVersion: change.baseVersion }),

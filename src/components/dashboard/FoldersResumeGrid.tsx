@@ -36,7 +36,7 @@ export const FoldersResumeGrid: React.FC = () => {
             <span className="block break-words text-sm font-medium text-slate-900 dark:text-zinc-100">{folder.name}</span>
             <span className="mt-1 flex items-center gap-1.5 text-xs text-slate-500 dark:text-zinc-400">{projects.filter((project) => !project.isDeleted && project.folderId === folder.id).length} propuestas{folder.hideFromGeneral && <><EyeOff className="h-3 w-3" />Oculta en principal</>}</span>
           </button>
-          {isForeignFolderConflict(folderChanges[folder.id], syncSettings.currentUser?.id) ? <ForeignFolderConflictTip name={folder.name} /> : isAdmin && <div className="flex shrink-0 items-center gap-1">
+          {isForeignFolderConflict(folderChanges[folder.id], syncSettings.currentUser?.id) ? <ForeignFolderConflictTip folderId={folder.id} name={folder.name} /> : isAdmin && <div className="flex shrink-0 items-center gap-1">
             <button type="button" aria-label={`Editar carpeta ${folder.name}`} onClick={() => edit(folder)} className="flex h-8 w-8 items-center justify-center rounded-md text-slate-500 hover:bg-slate-100 dark:text-zinc-400 dark:hover:bg-zinc-800"><Edit3 className="h-3.5 w-3.5" /></button>
             <button type="button" aria-label={`Eliminar carpeta ${folder.name}`} onClick={async () => { if (await confirmAction({ title: 'Eliminar carpeta', message: `¿Eliminar la carpeta «${folder.name}»? Sus proyectos se conservarán.`, confirmLabel: 'Eliminar', tone: 'danger' })) deleteFolder(folder.id); }} className="flex h-8 w-8 items-center justify-center rounded-md text-slate-500 hover:bg-rose-50 hover:text-rose-700 dark:text-zinc-400 dark:hover:bg-rose-950 dark:hover:text-rose-300"><Trash2 className="h-3.5 w-3.5" /></button>
           </div>}

@@ -446,4 +446,66 @@ for (const kind of ['signatures', 'templates'] as const) for (const resolution o
   assert.deepEqual(items().map((item) => [item.name, item.version]), resolution === 'keep_local' ? [['Local', 1]] : []);
 }
 
+// 14. Conflicto sin resolver mientras el servidor sigue cambiando: «Usar la del servidor» instala la última versión recibida,
+// no la del momento del conflicto. Un conflicto cuenta una sola vez en el mensaje.
+for (const kind of ['signatures', 'templates'] as const) {
+  begin(session);
+  const created = kind === 'signatures' ? api().createQuotationSignature({ kind: 'signature', name: 'Original', image: PNG }) : api().createQuotationTemplate(template('Original'));
+  assert.ok(created.ok);
+  const id = created.ok ? created.record.id : '';
+  assert.equal((await sync()).success, true);
+  const table = tables[kind];
+  const serverEdit = (name: string, version: number) => table.set(id, { record: { ...table.get(id)!.record, name, version, baseVersion: version }, changedAt: tick() });
+  serverEdit('Servidor v2', 2);
+  assert.ok((kind === 'signatures' ? api().updateQuotationSignature(id, { name: 'Local' }) : api().updateQuotationTemplate(id, { name: 'Local' })).ok);
+  assert.match((await sync()).message, /^1 plantilla/, `${kind}: un conflicto es uno`);
+  assert.match((await sync()).message, /^1 plantilla/, `${kind}: también en las pasadas siguientes`);
+  serverEdit('Servidor v3', 3);
+  await sync();
+  await sync();
+  const change = lib()[kind].changes[id];
+  assert.deepEqual([change.server?.version, change.server?.name], [3, 'Servidor v3'], `${kind}: la copia del conflicto se pone al día`);
+  assert.equal(lib()[kind].items.find((item) => item.id === id)?.name, 'Local', 'lo local sigue esperando la decisión');
+  api().resolveQuotationLibraryConflict(kind, id, 'accept_server');
+  assert.deepEqual(lib()[kind].items.map((item) => [item.name, item.version]), [['Servidor v3', 3]], `${kind}: se instala la vigente`);
+  assert.equal((await sync()).success, true);
+}
+
+// 14b. Una copia anticuada guardada por una versión anterior (el cursor ya pasó la v3) se corrige en la sincronización
+// siguiente a aceptarla.
+{
+  begin(session);
+  const created = api().createQuotationTemplate(template('Original'));
+  const id = created.ok ? created.record.id : '';
+  await sync();
+  const v2 = { ...lib().templates.items[0], name: 'Servidor v2', version: 2, baseVersion: 2 };
+  tables.templates.set(id, { record: { ...v2, name: 'Servidor v3', version: 3, baseVersion: 3 }, changedAt: tick() });
+  store.setState((s) => ({ quotationLibrary: { ...s.quotationLibrary, templates: { ...s.quotationLibrary.templates,
+    changes: { [id]: { revision: 'r', ownerId: user.id, baseVersion: 1, server: v2 } }, cursor: { ...s.quotationLibrary.templates.cursor!, serverTimestamp: tick() } } } }));
+  api().resolveQuotationLibraryConflict('templates', id, 'accept_server');
+  await sync();
+  assert.deepEqual(lib().templates.items.map((item) => [item.name, item.version]), [['Servidor v3', 3]]);
+}
+
+// 15. Un borrado rechazado cuyo registro desaparece del servidor ya está hecho: sale de la cola y no queda «1 pendiente».
+for (const kind of ['signatures', 'templates'] as const) {
+  begin(session);
+  const created = kind === 'signatures' ? api().createQuotationSignature({ kind: 'signature', name: 'Original', image: PNG }) : api().createQuotationTemplate(template('Original'));
+  const id = created.ok ? created.record.id : '';
+  assert.equal((await sync()).success, true);
+  const record = lib()[kind].items[0];
+  store.setState((s) => ({ quotationLibrary: { ...s.quotationLibrary, [kind]: { ...s.quotationLibrary[kind],
+    deletions: [{ id, ownerId: user.id, baseVersion: 1, record, rejected: { status: 403, error: 'Sin permiso' } }] } } }) as never);
+  assert.match((await sync()).message, /^1 plantilla/, `${kind}: rechazado, sigue pendiente de revisar`);
+  tables[kind].set(id, { record: { ...tables[kind].get(id)!.record, version: 2 }, changedAt: tick(), deleted: true });
+  assert.equal((await sync()).success, true, `${kind}: el servidor ya lo borró`);
+  assert.deepEqual([lib()[kind].items, lib()[kind].deletions, api().quotationLibrarySyncFeedback], [[], [], null]);
+
+  // 15b. Un equipo que ya quedó así (registro fuera de la lista, comando rechazado en cola y cursor pasado el borrado) se recupera.
+  store.setState((s) => ({ quotationLibrary: { ...s.quotationLibrary, [kind]: { ...s.quotationLibrary[kind],
+    deletions: [{ id, ownerId: user.id, baseVersion: 1, record, rejected: { status: 403, error: 'Sin permiso' } }], cursor: { ...lib()[kind].cursor!, serverTimestamp: tick() } } } }) as never);
+  assert.equal((await sync()).success, true, `${kind}: la cola atascada se suelta`);
+  assert.deepEqual([lib()[kind].items, lib()[kind].deletions], [[], []]);
+}
+
 console.log('Quotation library sync tests passed.');
