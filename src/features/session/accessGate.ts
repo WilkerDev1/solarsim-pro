@@ -24,16 +24,21 @@ export function activeAccessScope(sync: Pick<SyncSettings, 'currentUser' | 'serv
 /**
  * «Instalación nueva»: sin usuario recordado o con el arranque sin completar PARA ESTE ESPACIO (un marcador de otra
  * organización o servidor no vale). Una sesión expirada (usuario sin token) con el arranque completo no vuelve a la
- * puerta: la app abre sin conexión y la atiende ReauthDialog. Nunca en las páginas de QA.
+ * puerta: la app abre sin conexión y la atiende ReauthDialog, salvo con la contraseña temporal sin cambiar
+ * (`passwordChangePending`). Nunca en las páginas de QA.
  */
-export function shouldShowAccessGate(sync: Pick<SyncSettings, 'currentUser' | 'serverUrl'> & Partial<Pick<SyncSettings, 'authToken'>>, bootstrap: Pick<AccessBootstrap, 'status' | 'scope'> | null | undefined, context: AccessGateContext): boolean {
+export function shouldShowAccessGate(sync: Pick<SyncSettings, 'currentUser' | 'serverUrl'>, bootstrap: Pick<AccessBootstrap, 'status' | 'scope'> | null | undefined, context: AccessGateContext): boolean {
   if (context.qaFixture) return false;
   return passwordChangePending(sync) || !sync.currentUser || !isBootstrapDoneFor(bootstrap, activeAccessScope(sync));
 }
 
-/** Sesión válida con contraseña temporal: la API responde 403 `password_change_required` a todo salvo el cambio. */
-export function passwordChangePending(sync: Partial<Pick<SyncSettings, 'currentUser' | 'authToken'>>): boolean {
-  return !!sync.authToken && sync.currentUser?.mustChangePassword === true;
+/**
+ * La cuenta del equipo tiene una contraseña temporal sin cambiar. Vale con o sin token: que la API rechace la credencial a
+ * medias (`credentials_changed`), reiniciar o quedarse sin red no abre los datos. Solo lo quita cambiarla, o un inicio de
+ * sesión en el que la API ya no lo pida.
+ */
+export function passwordChangePending(sync: Partial<Pick<SyncSettings, 'currentUser'>>): boolean {
+  return sync.currentUser?.mustChangePassword === true;
 }
 
 /**
@@ -42,28 +47,29 @@ export function passwordChangePending(sync: Partial<Pick<SyncSettings, 'currentU
  */
 export const refusedBySession = (result: { status: number; code?: string }): boolean => result.status === 401 || result.code === 'password_change_required';
 
-export type AccessGateStage = 'sign_in' | 'blocked' | 'password_change' | 'bootstrap';
+export type AccessGateStage = 'sign_in' | 'blocked' | 'password_change' | 'temporary_sign_in' | 'bootstrap';
 
 /**
  * Qué muestra la puerta: la cuenta suspendida de este equipo, el formulario (sin sesión utilizable), el cambio de la
- * contraseña temporal (antes de descargar nada) o la lista de pasos de la primera configuración.
+ * contraseña temporal (antes de descargar nada; si la credencial murió, primero volver a entrar con esa cuenta) o la lista
+ * de pasos de la primera configuración.
  */
 export function accessGateStage(sync: Pick<SyncSettings, 'currentUser' | 'authToken'>, block: AccessBlock | null = null): AccessGateStage {
-  if (passwordChangePending(sync)) return 'password_change';
+  if (passwordChangePending(sync)) return sync.authToken ? 'password_change' : 'temporary_sign_in';
   if (sync.currentUser && sync.authToken) return 'bootstrap';
   return !sync.currentUser && block ? 'blocked' : 'sign_in';
 }
 
 /**
- * La puerta tiene parada la app entera: contraseña temporal sin cambiar (con App montada detrás del modal, para no perder
- * borradores) o cuenta suspendida. Nadie actúa en nombre de la persona hasta que se resuelva: lo comprueban el puente MCP,
- * las herramientas de agentes, el asistente y el acceso a la IA; la red la retiene el transporte (`credentialOnHold`).
- * `null` si la app se puede usar (también sin sesión o con ella caducada: eso no bloquea lo local).
+ * La puerta tiene parada la app entera: contraseña temporal sin cambiar, aunque ya no haya token (con App montada detrás del
+ * modal, para no perder borradores), o cuenta suspendida. Nadie actúa en nombre de la persona hasta que se resuelva: lo
+ * comprueban el puente MCP, las herramientas de agentes, el asistente y el acceso a la IA; la red la retiene el transporte
+ * (`credentialOnHold`).
+ * `null` si la app se puede usar (también sin sesión o con ella caducada sin cambio pendiente: eso no bloquea lo local).
  */
 export function accessHold(state: { syncSettings: Pick<SyncSettings, 'currentUser' | 'authToken'>; accessBlock: AccessBlock | null }): { code: 'password_change_required' | 'account_blocked'; message: string } | null {
-  const stage = accessGateStage(state.syncSettings, state.accessBlock);
-  if (stage === 'password_change') return { code: 'password_change_required', message: restrictionText('password_change_required').message };
-  if (stage === 'blocked') return { code: 'account_blocked', message: 'Esta cuenta ya no tiene acceso a SolarSim en este equipo. Sus datos se conservan.' };
+  if (passwordChangePending(state.syncSettings)) return { code: 'password_change_required', message: restrictionText('password_change_required').message };
+  if (accessGateStage(state.syncSettings, state.accessBlock) === 'blocked') return { code: 'account_blocked', message: 'Esta cuenta ya no tiene acceso a SolarSim en este equipo. Sus datos se conservan.' };
   return null;
 }
 

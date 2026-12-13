@@ -184,6 +184,8 @@ const closedSignOutPrompt = { open: false, syncing: false, error: null };
     bootstrapInFlight?.controller.abort();
     bootstrapInFlight = null;
     set({ syncSettings: { ...session, currentUser: { ...session.currentUser, mustChangePassword: true } }, accessBootstrapRun: null });
+    // Al disco ya: cerrar la app a la fuerza no reabre los datos.
+    flushPersistedState();
   });
   const closedReauthPrompt = { open: false, dismissedKey: null };
   // Caché de anexos de la cuenta (bytes descargados, vínculos y vistas previas): se purga al cerrar sesión y cuando la
@@ -203,6 +205,8 @@ const closedSignOutPrompt = { open: false, syncing: false, error: null };
   reauthPrompt: closedReauthPrompt,
   ensureReauthPrompt: ({ reconnected = false } = {}) => {
     const { syncSettings, reauthPrompt } = get();
+    // Contraseña temporal sin cambiar: lo pide la puerta, sin la opción de seguir sin conexión.
+    if (passwordChangePending(syncSettings)) return;
     // Descartado sin red («Continuar sin conexión»): al volver la conexión ese descarte ya no vale.
     const dismissedKey = reconnected && reauthPrompt.dismissedOffline ? null : reauthPrompt.dismissedKey;
     if (!reauthPrompt.open && shouldAutoOpenReauth(sessionStatus(syncSettings), reauthKey(syncSettings), dismissedKey)) set({ reauthPrompt: { ...reauthPrompt, open: true } });
@@ -210,6 +214,7 @@ const closedSignOutPrompt = { open: false, syncing: false, error: null };
   dismissReauthPrompt: () => set((state) => ({ reauthPrompt: { ...state.reauthPrompt, open: false, dismissedKey: reauthKey(state.syncSettings), dismissedOffline: typeof navigator !== 'undefined' && navigator.onLine === false } })),
   requestSignIn: () => {
     const { syncSettings, reauthPrompt } = get();
+    if (passwordChangePending(syncSettings)) return;
     if (sessionStatus(syncSettings) === 'reauth_required') set({ reauthPrompt: { ...reauthPrompt, open: true } });
     else get().openSettingsModal('account');
   },
@@ -304,6 +309,7 @@ const closedSignOutPrompt = { open: false, syncing: false, error: null };
         // Nada sale hacia las rutas de datos hasta cambiarla; la recién tecleada es la «actual» del cambio.
         temporaryPassword = { session: reauthKey(get().syncSettings), value: password };
         set({ temporaryPasswordKnown: true });
+        flushPersistedState();
       } else if (accessBootstrap.status === 'done') loadAfterSignIn();
       if (authenticationAttempt === epoch) authenticationAttempt = null;
       return { success: true };
@@ -830,6 +836,7 @@ const closedSignOutPrompt = { open: false, syncing: false, error: null };
         // La cuenta pasó a otra organización: su marcador no vale para el espacio nuevo.
         return { ...changeSession(state, syncSettings), ...released, syncSettings, accessBootstrap: bootstrapForSignIn(state.accessBootstrap, scopeOfSession(syncSettings)) };
       });
+      if (freshUser.mustChangePassword) flushPersistedState();
       // En la primera configuración la ficha llega con `/api/bootstrap`.
       if (options.transport !== 'idle') void get().refreshKnownAccount();
       return { valid: true, user: freshUser };
