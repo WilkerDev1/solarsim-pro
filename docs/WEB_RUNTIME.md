@@ -69,7 +69,7 @@ Solo para desarrollo y QA existe un override de compilación: `VITE_SOLARSIM_DES
 - `npm run build:web` (`vite build --mode web`): `base: '/'`, salida en `dist-web/`, sin mapas de código y `VITE_SOLARSIM_CLIENT=web`.
 - `npm run build` (Electron) no cambia: `base: './'` y `dist/`.
 - `index.html` declara `viewport-fit=cover`, `interactive-widget=resizes-content`, `theme-color` y `public/manifest.webmanifest`.
-- Tras un despliegue, un chunk que ya no existe (`vite:preloadError`) recarga la página una vez; si vuelve a fallar en menos de un minuto no recarga de nuevo (`src/platform/preloadRecovery.ts`).
+- Tras un despliegue, un chunk que ya no existe (`vite:preloadError`) recarga la página una vez; si vuelve a fallar en menos de un minuto no recarga de nuevo. El mismo aviso salta sin red, y recargar entonces perdería la página y lo escrito: solo se recarga si el chunk lo pidió alguien (no la precarga de fondo), no hay cambios sin guardar y el servidor acaba de responder con la aplicación (`src/platform/preloadRecovery.ts`; `testPreloadRecovery` y `e2e/12-offline-preload.spec.ts`).
 
 ## Diferencias de interfaz
 
@@ -152,22 +152,45 @@ Al unir espacios del [mismo servidor escrito de otra forma](#runtime-srcplatform
 
 ## Propuestas de este equipo sin cuenta
 
-Hasta 2.18 se podía trabajar sin sesión. Ese trabajo queda en `organizationWorkspaces.local` y, al terminar la primera configuración, `LocalImportDialog` ofrece **una vez por instalación** «Importar N propuestas locales a Electsun». Igual en escritorio y en web; en web «este equipo» es el almacenamiento de ese navegador y solo importa la pestaña con el cerrojo de escritura.
+Hasta 2.18 se podía trabajar sin sesión. Ese trabajo queda en `organizationWorkspaces.local` y, al terminar la primera configuración, `LocalImportDialog` ofrece **una vez por instalación y destino** «Importar N propuestas locales a Electsun». Igual en escritorio y en web; en web «este equipo» es el almacenamiento de ese navegador y solo importa la pestaña con el cerrojo de escritura.
 
 - **Aceptar** copia al espacio de Electsun lo que falte, pendiente de sincronizar, a nombre de quien importa. **No importar** (o Escape) lo deja archivado. En los dos casos el original no se toca y no se vuelve a preguntar, tampoco a otra cuenta: en Ajustes → Respaldo y exportación, «Guardado en este equipo sin cuenta» permite importarlo después y exportarlo siempre. La decisión vive en `localImport` (`undecided`, `accepted`, `declined`), fuera de los espacios.
+- **Solo a un destino confirmado.** Hace falta que la API haya confirmado la cuenta en la organización principal (la ficha de `/api/bootstrap` o `/api/me/profile`, `knownAccount`, que se guarda con el espacio y vale después sin conexión). Una sesión recordada de una organización retirada nunca la tiene: no se ofrece ni se gasta nada. La decisión y los ids importados llevan su destino (`scope`, `servidor|organización`); tomados para otro espacio no cuentan, y se vuelve a ofrecer.
 - **LECTOR** no puede importar: se le explica una vez por cuenta, no gasta la oferta y los datos siguen para una cuenta que pueda editar.
+- **Ajustes dice dónde está cada cosa** (`localArchiveStatus`): «ya en Electsun» solo si el servidor lo confirmó; si no, «pendiente de subir», «pendiente de subir con la cuenta de X» o «falta verificar tu cuenta con Electsun». Lo que otra cuenta importó y dejó sin subir (`accountPending`) lo puede importar cualquier cuenta con escritura; al volver la primera, su copia intacta cede.
 
-Reglas de la copia (`importLocalWorkspace`, `src/store/sync/localImport.ts`, puro; las vigilan `testLocalImport` y `e2e/11-local-import.spec.ts`):
+Reglas de la copia (`importLocalWorkspace`, `src/store/sync/localImport.ts`, puro; las vigilan `testLocalImport`, `testLocalImportRecovery` (contra un servidor sintético con las comprobaciones de la API) y `e2e/11-local-import.spec.ts`):
 
-- **Cada registro conserva su id.** Por eso repetirla no duplica: lo que ya está en Electsun, en su papelera o en la cola de borrados no se copia. Si el servidor ya lo tenía y aquí no se sabía, la copia intacta cede (`settleLocalImport`): queda la versión del servidor, y lo borrado definitivamente no vuelve. Si alguien editó la copia antes de saberlo, es un conflicto normal.
+- **Cada registro conserva su id.** Por eso repetirla no duplica: lo que ya está en Electsun, en su papelera o en la cola de borrados no se copia. Si el servidor ya lo tenía y aquí no se sabía, la copia intacta cede (`settleLocalImport`) sea cual sea el motivo del rechazo: queda la versión del servidor, y lo borrado definitivamente no vuelve. Si alguien editó la copia antes de saberlo, es un conflicto normal.
+- **Un id que ya es de otra organización** (`organization_mismatch`) no se puede comparar con nada: la propuesta o el equipo recibe un id nuevo, calculado del destino y del anterior, y todo lo que lo nombra lo sigue (`localImportForeign.ts`). Repetir la importación, aquí o en otro equipo, da el mismo.
+- **Seguimiento comercial.** El responsable pasa a ser quien importa. La API no guarda nombres sueltos, así que el responsable y quien registró cada reporte se escriben en su nota antes de subir (`localImportCommercial.ts`).
+- **Propuestas antiguas.** Las anteriores a 2.7.1 se pasan a grupos de equipos al leer el archivo y al importar, para que sus equipos se enlacen o se copien.
 - **Copias y decisión en una sola escritura a disco.** Un cierre a mitad deja las dos o ninguna. Sin sitio, se deshace y se dice.
 - **Ninguna referencia sin destino.** Se copian solo las carpetas y equipos en uso; con una carpeta compartida del mismo nombre, o un cliente del mismo RNC, se usa el de Electsun. El enlace a algo que no existe en el destino se suelta.
 - **Equipos que chocan.** El de Electsun gana y los precios escritos en la propuesta no cambian. Es el mismo si coinciden id y tipo, y además nombre o tamaño; o nombre y tamaño. Un id igual de otro equipo recibe uno nuevo, siempre el mismo; un homónimo de otro tamaño entra como «(copia local)»; uno quitado del catálogo no vuelve y la propuesta conserva su modelo escrito.
 - **Emisor.** «Mi empresa» sin configurar pasa a seguir a Electsun. Los nombres y contactos propios ya impresos en una propuesta se conservan.
 - **Cotizaciones** entran como borrador sin número (lo asigna la API), con sus plantillas y firmas, que no desplazan a las predeterminadas. Cada una conserva la firma que imprimía aquí (la fijada al emitirla vuelve a la biblioteca si ya no estaba) o queda sin firma: nunca estrena la predeterminada de otra persona. Con un emisor propio tampoco sale con el sello de Electsun: si el suyo no es el mismo, queda sin sello. Las anuladas y la papelera no se copian.
 - **Cantidades.** Las propuestas se envían por lotes de 100 (u 8 millones de caracteres), originales antes que variantes (`projectPushBatches.ts`). Sin conexión quedan pendientes.
-- **Restaurar el archivo exportado** («Importar Copia de Seguridad») recupera las propuestas, las cotizaciones y, si trae cotizaciones, los clientes, con estas mismas reglas para cotizaciones y clientes (`testLocalBackupRestore`). Cada cotización sigue a su propuesta aunque entre con otro id; si hay que resolver un choque, esperan a la respuesta y cancelar no importa nada. Lo que no se puede leer se salta y se dice. El archivo no lleva los PDF adjuntos ni la biblioteca: en otro equipo se vuelven a adjuntar, y la firma de un borrador se vuelve a elegir.
 - **No se copian** los registros de precio genérico ni los equipos sin usar. Los números `SP-…` impresos se conservan y pueden coincidir con otros de la organización.
+
+### Copia exportada (`.json`)
+
+«Exportar copia (.json)» (la puerta, la oferta y Ajustes) descarga lo guardado sin cuenta; «Importar Copia de Seguridad» lo restaura (`testLocalBackupRestore`).
+
+| Lleva | No lleva |
+| --- | --- |
+| Propuestas, con su contenido completo y los equipos y precios escritos en ellas | Las de la papelera y el historial de versiones |
+| Enlace de cada variante con su original, si las dos van | Catálogo de equipos, ofertas y registros de precio |
+| Clientes y cotizaciones | Biblioteca de firmas y plantillas |
+| Carpetas que usan esas propuestas y cotizaciones | Archivos PDF adjuntos: hay que volver a adjuntarlos en otro equipo |
+
+Al restaurar:
+
+- Los clientes y las carpetas entran aunque no haya cotizaciones, con las reglas de la importación: el mismo RNC o una carpeta compartida del mismo nombre es la de Electsun. Una propuesta suelta el cliente o la carpeta que no existe ni en el archivo ni en el destino; vale para cualquier `.json` que se importe.
+- Las propuestas entran como copias: el estado comercial y los seguimientos empiezan de nuevo, como al duplicar, y el número `SP-…` se conserva.
+- Las cotizaciones entran como borrador sin número y siguen a su propuesta aunque entre con otro id. La firma fijada en una emitida vuelve a la biblioteca; la de un borrador se vuelve a elegir.
+- Si hay que resolver un choque, todo espera a la respuesta y cancelar no importa nada. El aviso dice cuántos clientes y cotizaciones entraron, cuántos ya estaban y cuántos no se pudieron leer.
+- LECTOR restaura solo las propuestas, en este equipo, y se le dice.
 
 ## Almacenamiento en el navegador (`src/platform/webStorageGuard.ts`)
 
