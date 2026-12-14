@@ -142,6 +142,54 @@ export const DATASHEET_RESPONSE_SCHEMA = {
   required: ["equipmentType", "brand", "variants"],
 };
 
+/** Formatos que los escáneres de documentos envían en línea. */
+export const SCAN_MIME_TYPES = ["application/pdf", "image/jpeg", "image/png", "image/webp"];
+/** Base64 sin el prefijo `data:…;base64,` de una URL de datos. */
+export const inlineBase64 = (file: string) => (file.includes("base64,") ? file.split("base64,")[1] : file);
+
+export interface StructuredScan {
+  client: LlmClient;
+  signal?: AbortSignal;
+  model?: string;
+  systemInstruction: string;
+  schema: Record<string, unknown>;
+  /** Documento en línea (nunca por la Files API) y el texto que lo acompaña. */
+  file: { mimeType: string; data: string };
+  text: string;
+  /** El pliego tarifario manda primero el documento y después las notas; fichas y precios, al revés. */
+  fileFirst?: boolean;
+  timeoutMs?: number;
+  maxOutputTokens?: number;
+  invalidMessage: string;
+  /** Recibe el aviso del modelo de reserva, si lo hubo. */
+  onProgress?: (status: string) => void;
+}
+
+/**
+ * Petición estructurada común a los tres escáneres (fichas, listas de precios y pliegos): un solo turno con el documento
+ * en línea y su esquema JSON. La prosa alrededor del JSON o una respuesta truncada se rechazan (`requestStructured`),
+ * nunca se reparan.
+ */
+export async function runStructuredScan(scan: StructuredScan): Promise<Record<string, unknown>> {
+  const file = { type: "inlineData", ...scan.file } as const;
+  const text = { type: "text", text: scan.text } as const;
+  const result = await requestStructured({
+    client: scan.client,
+    signal: scan.signal,
+    timeoutMs: scan.timeoutMs,
+    invalidMessage: scan.invalidMessage,
+    request: {
+      model: scan.model,
+      systemInstruction: scan.systemInstruction,
+      contents: [{ role: "user", parts: scan.fileFirst ? [file, text] : [text, file] }],
+      schema: scan.schema,
+      maxOutputTokens: scan.maxOutputTokens,
+    },
+  });
+  if (result.modelWarning) scan.onProgress?.(result.modelWarning);
+  return result.data;
+}
+
 export async function parseDatasheetWithGemini(
   fileBase64: string,
   mimeType: string,
@@ -151,41 +199,15 @@ export async function parseDatasheetWithGemini(
   onProgress?: (status: string) => void,
   signal?: AbortSignal,
 ): Promise<ExtractedDatasheetData> {
-  if (
-    !["application/pdf", "image/jpeg", "image/png", "image/webp"].includes(
-      mimeType,
-    )
-  )
-    throw new Error("Formato de ficha técnica no soportado.");
-  const cleanBase64 = fileBase64.includes("base64,")
-    ? fileBase64.split("base64,")[1]
-    : fileBase64;
-  if (!cleanBase64 || cleanBase64.length > MAX_INLINE_FILE_BASE64)
-    throw new Error("La ficha técnica está vacía o supera 20 MB.");
+  if (!SCAN_MIME_TYPES.includes(mimeType)) throw new Error("Formato de ficha técnica no soportado.");
+  const data = inlineBase64(fileBase64);
+  if (!data || data.length > MAX_INLINE_FILE_BASE64) throw new Error("La ficha técnica está vacía o supera 20 MB.");
   onProgress?.("Analizando variantes y especificaciones de la ficha…");
-  const result = await requestStructured({
-    client,
-    signal,
-    invalidMessage:
-      "El modelo devolvió datos incompletos o JSON inválido. No se aplicó ningún cambio.",
-    request: {
-      model: customModel,
-      systemInstruction: DATASHEET_EXTRACTION_SYSTEM_INSTRUCTION,
-      contents: [
-        {
-          role: "user",
-          parts: [
-            {
-              type: "text",
-              text: `Analiza la ficha técnica ${JSON.stringify(fileName)}. Extrae cada variante identificable. Campos desconocidos: omitir. No inventes datos.`,
-            },
-            { type: "inlineData", mimeType, data: cleanBase64 },
-          ],
-        },
-      ],
-      schema: DATASHEET_RESPONSE_SCHEMA,
-    },
-  });
-  if (result.modelWarning) onProgress?.(result.modelWarning);
-  return normalizeDatasheetResponse(result.data);
+  return normalizeDatasheetResponse(await runStructuredScan({
+    client, signal, onProgress, model: customModel, file: { mimeType, data },
+    systemInstruction: DATASHEET_EXTRACTION_SYSTEM_INSTRUCTION,
+    schema: DATASHEET_RESPONSE_SCHEMA,
+    text: `Analiza la ficha técnica ${JSON.stringify(fileName)}. Extrae cada variante identificable. Campos desconocidos: omitir. No inventes datos.`,
+    invalidMessage: "El modelo devolvió datos incompletos o JSON inválido. No se aplicó ningún cambio.",
+  }));
 }
