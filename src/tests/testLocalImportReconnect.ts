@@ -34,6 +34,25 @@ async function openOffline(id: string) {
   api.seen.length = 0;
 }
 
+/** Retiene la primera petición a `path` hasta `release`: entonces entrega lo que el servidor contestó al enviarla, o falla la red. */
+function holdFirst(path: string, outcome: 'answers' | 'fails') {
+  const transport = globalThis.fetch;
+  let count = 0;
+  let release = () => {};
+  let markSent = () => {};
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  const sent = new Promise<void>((resolve) => { markSent = resolve; });
+  globalThis.fetch = async (input, init) => {
+    if (!String(input instanceof Request ? input.url : input).endsWith(path) || count++) return transport(input, init);
+    const response = outcome === 'answers' ? await transport(input, init) : null;
+    markSent();
+    await gate;
+    if (!response) throw new TypeError('Failed to fetch');
+    return response;
+  };
+  return { sent, release: () => release(), count: () => count, restore: () => { globalThis.fetch = transport; } };
+}
+
 try {
   // ── 1. Vuelve la red: la sincronización confirma la cuenta y aparece la oferta; después no se pregunta más.
   await openOffline('u-ana');
@@ -104,6 +123,85 @@ try {
   await sync(); await sleep(20);
   globalThis.fetch = transport;
   assert.ok(offered(), 'tras un corte pasajero se vuelve a preguntar');
+
+  // ── 5c. La red vuelve con la comprobación anterior todavía en curso y esa comprobación acaba fallando (sin sincronización
+  // automática no hay otra pasada): el aviso no se pierde y se repite una sola vez.
+  await openOffline('u-ana');
+  {
+    const held = holdFirst('/api/auth/me', 'fails');
+    const opening = store.getState().validateSession();
+    await held.sent;
+    api.online = true;
+    for (let i = 0; i < 3; i++) await store.getState().confirmKnownAccount();
+    assert.equal(held.count(), 1, 'con una en curso no se lanza otra');
+    held.release();
+    assert.equal((await opening).valid, false);
+    await sleep(20);
+    assert.ok(offered(), 'al terminar la que estaba en curso se confirma la cuenta');
+    assert.deepEqual([held.count(), asked('/api/me/profile')], [2, 1], 'varios avisos son una sola repetición');
+    held.restore();
+  }
+  // Si la repetición también falla no hay bucle: se espera al siguiente aviso.
+  await openOffline('u-ana');
+  {
+    const held = holdFirst('/api/auth/me', 'fails');
+    const opening = store.getState().validateSession();
+    await held.sent;
+    await store.getState().confirmKnownAccount();
+    held.release();
+    await opening; await sleep(30);
+    assert.equal(held.count(), 2, 'una repetición y nada más');
+    held.restore();
+  }
+  // Si la que estaba en curso sale bien, no hace falta repetir nada.
+  await openOffline('u-ana');
+  {
+    api.online = true;
+    const held = holdFirst('/api/auth/me', 'answers');
+    const opening = store.getState().validateSession();
+    await held.sent;
+    await store.getState().confirmKnownAccount();
+    held.release();
+    await opening; await sleep(20);
+    assert.ok(offered());
+    assert.deepEqual([held.count(), asked('/api/me/profile')], [1, 1]);
+    held.restore();
+  }
+
+  // ── 5d. Contraseña temporal pendiente y cuenta sin confirmar: el foco no vuelve a preguntar por la cuenta.
+  await openOffline('u-ana');
+  app.api.user('u-ana').mustChangePassword = true;
+  api.online = true;
+  await sync(); await sleep(20);
+  assert.equal(store.getState().syncSettings.currentUser?.mustChangePassword, true);
+  assert.ok(store.getState().syncSettings.authToken);
+  api.seen.length = 0;
+  for (let i = 0; i < 3; i++) await store.getState().confirmKnownAccount();
+  assert.deepEqual(checks(), [0, 0], 'con el cambio pendiente no se valida');
+  app.api.user('u-ana').mustChangePassword = false;
+
+  // ── 5e. Una respuesta de `/me` anterior al bloqueo llega después: no lo levanta.
+  await openOffline('u-ana');
+  {
+    api.online = true;
+    const held = holdFirst('/api/auth/me', 'answers');
+    const opening = store.getState().validateSession();
+    await held.sent;
+    app.api.user('u-ana').mustChangePassword = true;
+    await sync(); await sleep(20);
+    assert.equal(store.getState().syncSettings.currentUser?.mustChangePassword, true);
+    // Ni un instante: la puerta se abriría hasta que otra petición volviera a recibir el 403 (sin red, no volvería a cerrarse).
+    let lifted = false;
+    const stop = store.subscribe((state) => { lifted ||= !state.syncSettings.currentUser?.mustChangePassword; });
+    held.release();
+    await opening; await sleep(20);
+    stop();
+    assert.equal(lifted, false, 'el bloqueo no se levanta');
+    assert.equal(store.getState().syncSettings.currentUser?.mustChangePassword, true);
+    assert.equal(store.getState().knownAccount, null);
+    held.restore();
+    app.api.user('u-ana').mustChangePassword = false;
+  }
 
   // ── 6. La sesión ya no vale: no se ofrece nada y se pide volver a entrar, sin bucle.
   await openOffline('u-ana');
