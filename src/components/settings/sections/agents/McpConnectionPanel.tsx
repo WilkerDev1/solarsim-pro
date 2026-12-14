@@ -43,9 +43,7 @@ export const McpConnectionPanelView: React.FC<ViewProps> = ({ status, busy, unav
       </div>
       {unavailable ? (
         <p className="rounded-xl border border-dashed border-slate-300 p-6 text-sm text-slate-500 dark:border-zinc-700 dark:text-zinc-400">La conexión MCP solo está disponible en la aplicación de escritorio.</p>
-      ) : !status ? (
-        <p className="text-sm text-slate-500 dark:text-zinc-400">Cargando estado…</p>
-      ) : (
+      ) : !status ? <p className="text-sm text-slate-500 dark:text-zinc-400">Cargando estado…</p> : (
         <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
@@ -114,16 +112,12 @@ export const McpConnectionPanel: React.FC = () => {
   };
 
   return (
-    <McpConnectionPanelView
-      status={status} busy={busy} unavailable={!api} message={message}
-      onToggle={(enabled) => api && run(() => api.setEnabled(enabled))}
+    <McpConnectionPanelView status={status} busy={busy} unavailable={!api} message={message} onToggle={(enabled) => api && run(() => api.setEnabled(enabled))}
       onCopyToken={async () => { if (api && await api.copyToken()) flash('Token copiado al portapapeles.'); }}
       onRegenerate={async () => {
         if (!api) return;
         const ok = await confirmAction({ title: 'Regenerar token', message: 'Los clientes conectados con el token actual dejarán de funcionar hasta que configures el nuevo.', confirmLabel: 'Regenerar', tone: 'danger' });
         if (ok) await run(() => api.regenerateToken());
-      }}
-      onCopy={copy}
-    />
+      }} onCopy={copy} />
   );
 };

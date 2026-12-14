@@ -52,9 +52,7 @@ const Switch: React.FC<{ label: string; checked: boolean; disabled: boolean; onC
   return (
     <div className="qe-switch-row">
       <span id={id}>{label}</span>
-      <button type="button" role="switch" aria-checked={checked} aria-labelledby={id} disabled={disabled} className="qe-switch" onClick={() => onChange(!checked)}>
-        <span aria-hidden="true" />
-      </button>
+      <button type="button" role="switch" aria-checked={checked} aria-labelledby={id} disabled={disabled} className="qe-switch" onClick={() => onChange(!checked)}><span aria-hidden="true" /></button>
     </div>
   );
 };
@@ -139,13 +137,9 @@ export const DesignTab: React.FC<DesignTabProps> = ({ content, readOnly, canSave
             ))}
             <label className="qe-swatch-custom" data-selected={!isSwatch} title="Color personalizado" style={!isSwatch ? { background: customAccent ?? design.accent } : undefined}>
               <span className="sr-only">Color personalizado</span>
-              <input
-                type="color"
-                value={customAccent ?? design.accent}
-                disabled={readOnly}
+              <input type="color" value={customAccent ?? design.accent} disabled={readOnly}
                 onChange={(event) => { setCustomAccent(event.target.value); onPreviewAccent?.(event.target.value.toLowerCase()); }}
-                onBlur={() => { if (customAccent && customAccent !== design.accent) change({ accent: customAccent.toLowerCase() }); setCustomAccent(null); onPreviewAccent?.(null); }}
-              />
+                onBlur={() => { if (customAccent && customAccent !== design.accent) change({ accent: customAccent.toLowerCase() }); setCustomAccent(null); onPreviewAccent?.(null); }} />
               {isSwatch && <Pipette className="h-3.5 w-3.5" aria-hidden="true" />}
             </label>
           </div>
@@ -180,16 +174,12 @@ export const DesignTab: React.FC<DesignTabProps> = ({ content, readOnly, canSave
               </button>
             ))}
           </div>
-        ) : (
-          <p className="qe-muted">Sin firmas importadas: bajo la raya se imprime el vendedor y queda el espacio para firmar a mano.</p>
-        )}
+        ) : <p className="qe-muted">Sin firmas importadas: bajo la raya se imprime el vendedor y queda el espacio para firmar a mano.</p>}
         <Switch label="Mostrar la firma en el documento" checked={design.showSignature} disabled={readOnly} onChange={(showSignature) => change({ showSignature })} />
         <div className="qe-switch-with-tip">
           <Switch label="Sello de la empresa" checked={design.showStamp} disabled={readOnly} onChange={(showStamp) => change({ showStamp, stampId: undefined })} />
-          <InfoTip
-            label="De dónde sale el sello"
-            text={ownStamp ? 'Se imprime el sello que traía esta cotización. Para usar el de la organización, apágalo y vuelve a encenderlo.' : hasStamp ? 'Se imprime el sello predeterminado de la organización.' : 'Sin sello importado se imprime el del membrete o, si no hay, uno generado con el logo, el RNC y el teléfono del emisor.'}
-          />
+          <InfoTip label="De dónde sale el sello"
+            text={ownStamp ? 'Se imprime el sello que traía esta cotización. Para usar el de la organización, apágalo y vuelve a encenderlo.' : hasStamp ? 'Se imprime el sello predeterminado de la organización.' : 'Sin sello importado se imprime el del membrete o, si no hay, uno generado con el logo, el RNC y el teléfono del emisor.'} />
         </div>
       </section>
 

@@ -134,9 +134,7 @@ export const QuotationPreview: React.FC<{
                   const next = view === 'pdf' ? 'email' : 'pdf';
                   setView(next);
                   document.getElementById(`qe-view-tab-${next}`)?.focus();
-                }}>
-                <Icon className="h-3.5 w-3.5" aria-hidden="true" />{label}
-              </button>
+                }}><Icon className="h-3.5 w-3.5" aria-hidden="true" />{label}</button>
             ))}
           </div>
           {view === 'pdf' && (
@@ -174,11 +172,7 @@ export const QuotationPreview: React.FC<{
           <QuotationEmailPreview quotation={quotation} draft={emailDraft} onDraftChange={setEmailDraft} onGoToClientEmail={onGoToClientEmail} />
         </div>
       )}
-      {exportSheet && (
-        <div ref={exportRoot} aria-hidden="true" className="qe-export-root">
-          <QuotationSheet quotation={exportSheet.quotation} stampImage={exportSheet.stamp} />
-        </div>
-      )}
+      {exportSheet && <div ref={exportRoot} aria-hidden="true" className="qe-export-root"><QuotationSheet quotation={exportSheet.quotation} stampImage={exportSheet.stamp} /></div>}
     </section>
   );
 };

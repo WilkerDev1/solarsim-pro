@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { CircleHelp, Clock, CloudOff, Ellipsis, KeyRound, CirclePause, Plus, Search } from 'lucide-react';
+import { Clock, CloudOff, Ellipsis, KeyRound, CirclePause, Plus, Search } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { ACCOUNT_ROLES, type AccountProfile, type AccountRole, type TeamAccount, type TeamAccountStatus } from '../../../../shared/accounts';
 import { isAdminRole } from '../../../../shared/permissions';
@@ -306,9 +306,7 @@ export function AccountsPage({ registerLeaveGuard }: { registerLeaveGuard: Regis
       <ChangeRoleDialog {...teamForm} account={dialog.account} onSaved={(account) => { mergeOne(account); saved(`${account.name} ahora es ${roleLabel(account.role)}.`); }} onUpdated={mergeOne} />
     ) : dialog.kind === 'profile' ? (
       mine && <EditAccountDialog<AccountProfile> {...form} account={mine} own onSaved={(profile) => { mergeMine(profile); saved('Tus datos se guardaron.'); }} onUpdated={mergeMine} onError={() => undefined} />
-    ) : (
-      <ChangePasswordDialog {...form} email={user.email} onSaved={() => { saved('Tu contraseña cambió. Esta sesión sigue abierta; las de otros equipos se cerraron.'); if (admin) void load(); }} />
-    )
+    ) : <ChangePasswordDialog {...form} email={user.email} onSaved={() => { saved('Tu contraseña cambió. Esta sesión sigue abierta; las de otros equipos se cerraron.'); if (admin) void load(); }} />
   );
 
   // Los diálogos van primeros en las dos páginas: perder el rol con uno abierto no lo remonta.
@@ -343,9 +341,7 @@ export function AccountsPage({ registerLeaveGuard }: { registerLeaveGuard: Regis
     return (
       <button type="button" className="ac-icon-button ac-more" aria-label={`Acciones para ${account.name}`} aria-haspopup="menu" aria-expanded={expanded} aria-controls={expanded ? 'ac-menu' : undefined} aria-busy={busyId === account.id || undefined}
         disabled={!access.ok} aria-disabled={idleWait || !!permission || undefined}
-        onClick={(event) => { if (!working && !permission) setMenu(expanded ? null : { account, anchor: event.currentTarget }); }}>
-        <Ellipsis size={16} aria-hidden="true" />
-      </button>
+        onClick={(event) => { if (!working && !permission) setMenu(expanded ? null : { account, anchor: event.currentTarget }); }}><Ellipsis size={16} aria-hidden="true" /></button>
     );
   };
   const empty = !loaded ? (access.ok && !loadError ? 'Cargando cuentas…' : 'La lista del equipo no está disponible ahora.') : filtered ? 'Ninguna cuenta coincide con la búsqueda.' : 'Todavía no hay cuentas.';

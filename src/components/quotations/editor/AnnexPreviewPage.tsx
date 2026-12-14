@@ -56,14 +56,8 @@ export const AnnexPreviewPage: React.FC<{
   const kind = isImage ? 'Imagen' : 'PDF';
   const meta = [kind, pageCountLabel(attachment.pageCount), formatFileSize(attachment.fileSize)].filter(Boolean).join(' · ');
   return (
-    <div
-      data-quotation-annex-preview={index}
-      aria-label={`${label}: vista previa de «${attachment.title || attachment.fileName}»`}
-      style={{
-        width: SHEET_LAYOUT.width, height: SHEET_LAYOUT.height, boxSizing: 'border-box', background: '#ffffff', color: SHEET_INK, fontFamily: SANS,
-        display: 'flex', flexDirection: 'column',
-      }}
-    >
+    <div data-quotation-annex-preview={index} aria-label={`${label}: vista previa de «${attachment.title || attachment.fileName}»`}
+      style={{ width: SHEET_LAYOUT.width, height: SHEET_LAYOUT.height, boxSizing: 'border-box', background: '#ffffff', color: SHEET_INK, fontFamily: SANS, display: 'flex', flexDirection: 'column', }}>
       <div style={{ height: 6, background: accent, flexShrink: 0 }} />
       <div style={{ padding: '40px 56px 0', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 24 }}>
         <span style={{ fontSize: 13, fontWeight: 700, letterSpacing: '0.08em', textTransform: 'uppercase', color: accent }}>{label}</span>

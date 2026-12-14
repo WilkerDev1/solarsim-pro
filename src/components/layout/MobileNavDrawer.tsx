@@ -53,13 +53,7 @@ export function MobileNavDrawer({ open, onClose, onOpenChat, returnFocusTo }: {
   const current = (view: string) => state.mobileSurface === 'view' && !state.isTrashActive && state.activeView === view;
 
   return (
-    <div
-      ref={dialog}
-      className="mobile-drawer"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Navegación"
-      data-pdf-chrome=""
+    <div ref={dialog} className="mobile-drawer" role="dialog" aria-modal="true" aria-label="Navegación" data-pdf-chrome=""
       onKeyDown={(e) => {
         if (e.key === 'Escape') {
           e.preventDefault();
@@ -74,15 +68,12 @@ export function MobileNavDrawer({ open, onClose, onOpenChat, returnFocusTo }: {
         const last = items[items.length - 1];
         if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
         else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
-      }}
-    >
+      }}>
       <div className="mobile-drawer-backdrop" onClick={onClose} aria-hidden="true" />
       <div className="mobile-drawer-panel">
         <div className="mobile-drawer-head">
           <h2>SolarSim</h2>
-          <button type="button" className="mobile-topbar-button" aria-label="Cerrar menú" data-autofocus="" onClick={onClose}>
-            <X size={18} aria-hidden />
-          </button>
+          <button type="button" className="mobile-topbar-button" aria-label="Cerrar menú" data-autofocus="" onClick={onClose}><X size={18} aria-hidden /></button>
         </div>
         <nav aria-label="Destinos" className="mobile-drawer-scroll">
           <ul className="mobile-drawer-list">
@@ -95,12 +86,8 @@ export function MobileNavDrawer({ open, onClose, onOpenChat, returnFocusTo }: {
               const Icon = HOME_ICONS[action.icon];
               return (
                 <li key={action.id}>
-                  <button
-                    type="button"
-                    aria-current={action.target.kind === 'view' && current(action.target.view) ? 'page' : undefined}
-                    aria-disabled={action.disabledReason ? true : undefined}
-                    onClick={() => { if (performHomeAction(action, store())) onClose(); }}
-                  >
+                  <button type="button" aria-current={action.target.kind === 'view' && current(action.target.view) ? 'page' : undefined} aria-disabled={action.disabledReason ? true : undefined}
+                    onClick={() => { if (performHomeAction(action, store())) onClose(); }}>
                     <Icon size={18} aria-hidden />
                     <span>{action.label}{action.disabledReason && <small>{action.disabledReason}</small>}</span>
                   </button>
@@ -109,17 +96,10 @@ export function MobileNavDrawer({ open, onClose, onOpenChat, returnFocusTo }: {
             })}
           </ul>
           <ul className="mobile-drawer-list">
+            <li><button type="button" onClick={() => go(() => store().openNewProjectModal())}><FilePlus2 size={18} aria-hidden />Nueva propuesta</button></li>
             <li>
-              <button type="button" onClick={() => go(() => store().openNewProjectModal())}>
-                <FilePlus2 size={18} aria-hidden />Nueva propuesta
-              </button>
-            </li>
-            <li>
-              <button
-                type="button"
-                aria-current={state.isTrashActive ? 'page' : undefined}
-                onClick={() => go(() => { store().setActiveView('dashboard'); store().setIsTrashActive(true); store().setMobileSurface('view'); })}
-              >
+              <button type="button" aria-current={state.isTrashActive ? 'page' : undefined}
+                onClick={() => go(() => { store().setActiveView('dashboard'); store().setIsTrashActive(true); store().setMobileSurface('view'); })}>
                 <Trash2 size={18} aria-hidden />
                 <span>Papelera</span>
                 {trashed > 0 && <span className="mobile-drawer-count">{trashed > 99 ? '99+' : trashed}</span>}

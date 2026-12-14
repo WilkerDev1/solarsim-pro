@@ -93,9 +93,7 @@ export const QuotationEmailPreview: React.FC<{
                   <span className="qe-mail-note">no es válido: el correo se abrirá sin destinatario.</span>
                   {onGoToClientEmail && <button type="button" className="qe-link" onClick={onGoToClientEmail}>Corregir</button>}
                 </>
-              ) : onGoToClientEmail ? (
-                <button type="button" className="qe-mail-chip qe-mail-chip-missing qe-mail-chip-button" onClick={onGoToClientEmail}>Agregar correo del cliente</button>
-              ) : (
+              ) : onGoToClientEmail ? <button type="button" className="qe-mail-chip qe-mail-chip-missing qe-mail-chip-button" onClick={onGoToClientEmail}>Agregar correo del cliente</button> : (
                 <span className="qe-mail-chip qe-mail-chip-missing">Sin correo del cliente</span>
               )}
             </span>
@@ -118,13 +116,7 @@ export const QuotationEmailPreview: React.FC<{
               <span className="qe-mail-card-ref">{summary.reference}</span>
               <span className="qe-mail-card-total">{summary.total}</span>
             </div>
-            {summary.rows.length > 0 && (
-              <dl className="qe-mail-card-rows">
-                {summary.rows.map((row) => (
-                  <div key={row.label}><dt>{row.label}</dt><dd>{row.value}</dd></div>
-                ))}
-              </dl>
-            )}
+            {summary.rows.length > 0 && <dl className="qe-mail-card-rows">{summary.rows.map((row) => <div key={row.label}><dt>{row.label}</dt><dd>{row.value}</dd></div>)}</dl>}
           </div>
           <div className="qe-mail-closing">
             <textarea className="qe-mail-text" aria-label="Despedida" value={text.closing} rows={Math.max(1, text.closing.split('\n').length)} onChange={(e) => set('closing')(e.target.value)} />
@@ -164,11 +156,7 @@ export const QuotationEmailPreview: React.FC<{
           </button>
         )}
       </div>
-      {stale && (
-        <p className="qe-field-hint qe-preview-hint" role="note">
-          La cotización cambió después de editar el texto (número, estado o cliente): revísalo o usa «Restablecer texto».
-        </p>
-      )}
+      {stale && <p className="qe-field-hint qe-preview-hint" role="note">La cotización cambió después de editar el texto (número, estado o cliente): revísalo o usa «Restablecer texto».</p>}
       {feedback && (
         <p className={feedback.tone === 'error' ? 'qe-field-error qe-preview-hint' : 'qe-field-hint qe-preview-hint'} role={feedback.tone === 'error' ? 'alert' : 'status'}>{feedback.message}</p>
       )}

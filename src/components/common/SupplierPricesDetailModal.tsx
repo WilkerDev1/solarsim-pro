@@ -119,25 +119,15 @@ function EquipmentPrices({ equipmentId }: { equipmentId: string }) {
   };
 
   return (
-    <dialog
-      ref={dialog}
-      className="equipment-offers suppliers-workspace"
-      data-theme={state.sidebarTheme}
-      aria-labelledby="equipment-offers-title"
-      onCancel={(event) => {
-        event.preventDefault();
-        void close();
-      }}
-    >
+    <dialog ref={dialog} className="equipment-offers suppliers-workspace" data-theme={state.sidebarTheme} aria-labelledby="equipment-offers-title"
+      onCancel={(event) => { event.preventDefault(); void close(); }}>
       <header className="offers-header">
         <div>
           <h2 id="equipment-offers-title">Precios del equipo</h2>
           <p>{item?.displayName || "Equipo no disponible"}</p>
           {item && <small>{[item.brand, TYPE_LABELS[item.type]].filter(Boolean).join(" · ")}</small>}
         </div>
-        <button className="supplier-icon" aria-label="Cerrar precios" onClick={close}>
-          <X size={18} />
-        </button>
+        <button className="supplier-icon" aria-label="Cerrar precios" onClick={close}><X size={18} /></button>
       </header>
       {item && state.historyAvailable && !editor && (
         <div className="offers-tabs" role="tablist" aria-label="Secciones de precios">
@@ -149,45 +139,15 @@ function EquipmentPrices({ equipmentId }: { equipmentId: string }) {
         </div>
       )}
       <div className="offers-body" id="offers-panel" role={state.historyAvailable && !editor ? "tabpanel" : undefined} aria-labelledby={state.historyAvailable && !editor ? `offers-tab-${tab}` : undefined}>
-        {!item ? (
-          <p role="alert">Este equipo ya no está en el catálogo. Cierra la ventana y revisa la lista actual.</p>
-        ) : tab === "history" && !editor ? (
-          <PriceHistoryView item={item} />
-        ) : editor ? (
-          <form
-            id="equipment-offer-form"
-            noValidate
-            onSubmit={(event) => {
-              event.preventDefault();
-              save();
-            }}
-          >
-            <button
-              type="button"
-              className="offers-back"
-              onClick={async () => {
-                if (await abandon()) {
-                  setEditor(null);
-                  setFeedback("");
-                }
-              }}
-            >
+        {!item ? <p role="alert">Este equipo ya no está en el catálogo. Cierra la ventana y revisa la lista actual.</p> : tab === "history" && !editor ? <PriceHistoryView item={item} /> : editor ? (
+          <form id="equipment-offer-form" noValidate onSubmit={(event) => { event.preventDefault(); save(); }}>
+            <button type="button" className="offers-back" onClick={async () => { if (await abandon()) { setEditor(null); setFeedback(""); } }}>
               <ArrowLeft size={15} />
               Volver a precios
             </button>
             <h3>{editor.id ? `Editar oferta de ${editor.original?.supplierName}` : "Agregar oferta"}</h3>
-            <OfferFields
-              draft={draft}
-              onChange={(next) => {
-                setDraft(next);
-                if (error) setError(null);
-              }}
-              supplierNames={names}
-              error={error}
-              disabled={!writable}
-              autoFocus
-              onEditExisting={(id) => open(offers.find((offer) => offer.id === id))}
-            />
+            <OfferFields draft={draft} onChange={(next) => { setDraft(next); if (error) setError(null); }} supplierNames={names} error={error} disabled={!writable} autoFocus
+              onEditExisting={(id) => open(offers.find((offer) => offer.id === id))} />
             {feedback && <p role="alert" className="offers-feedback">{feedback}</p>}
           </form>
         ) : (
@@ -200,9 +160,7 @@ function EquipmentPrices({ equipmentId }: { equipmentId: string }) {
             )}
             {summary && (
               <section className="offers-auto" data-auto-price data-kind={summary.kind} aria-labelledby="offers-auto-title">
-                <h3 id="offers-auto-title">
-                  Precio automático <InfoTip text={autoPriceTip(state.historyAvailable)} label="Cómo se elige el precio automático" />
-                </h3>
+                <h3 id="offers-auto-title">Precio automático <InfoTip text={autoPriceTip(state.historyAvailable)} label="Cómo se elige el precio automático" /></h3>
                 {summary.kind === "none" ? (
                   <>
                     <strong className="offers-auto-value offers-auto-none">Sin precio</strong>
@@ -260,42 +218,25 @@ function EquipmentPrices({ equipmentId }: { equipmentId: string }) {
                           </div>
                           <div className="offers-row-actions">
                             {canApply && (
-                              <button
-                                className="supplier-button"
-                                onClick={() => {
-                                  state.applySupplierPriceToProject(item.type, offer, item);
-                                  setFeedback("Precio aplicado a la propuesta activa.");
-                                }}
-                              >
+                              <button className="supplier-button" onClick={() => { state.applySupplierPriceToProject(item.type, offer, item); setFeedback("Precio aplicado a la propuesta activa."); }}>
                                 Usar en la propuesta
                               </button>
                             )}
                             {writable && (
                               <>
-                                <button
-                                  className="supplier-button supplier-quiet offers-star"
-                                  aria-pressed={preferred}
+                                <button className="supplier-button supplier-quiet offers-star" aria-pressed={preferred}
                                   aria-label={preferred ? `${offer.supplierName} es la oferta preferida (quitar preferencia)` : `Marcar ${offer.supplierName} como preferida`}
                                   title={preferred ? "Las propuestas usan esta oferta mientras esté disponible" : "Usar siempre esta oferta en las propuestas mientras esté disponible"}
-                                  onClick={() => state.setPreferredSupplier(equipmentId, preferred ? undefined : offer.id)}
-                                >
+                                  onClick={() => state.setPreferredSupplier(equipmentId, preferred ? undefined : offer.id)}>
                                   <Star size={15} fill={preferred ? "currentColor" : "none"} aria-hidden="true" />
                                   {preferred ? "Preferida" : "Preferir"}
                                 </button>
-                                <button className="supplier-button" aria-label={`Editar oferta de ${offer.supplierName}`} onClick={() => open(offer)}>
-                                  Editar
-                                </button>
-                                <button
-                                  className="supplier-icon supplier-danger"
-                                  aria-label={`Eliminar oferta de ${offer.supplierName}`}
-                                  title="Eliminar oferta"
+                                <button className="supplier-button" aria-label={`Editar oferta de ${offer.supplierName}`} onClick={() => open(offer)}>Editar</button>
+                                <button className="supplier-icon supplier-danger" aria-label={`Eliminar oferta de ${offer.supplierName}`} title="Eliminar oferta"
                                   onClick={async () => {
                                     if (await confirmAction({ title: "Eliminar oferta", message: `¿Eliminar la oferta de ${offer.supplierName} para este equipo?`, confirmLabel: "Eliminar", tone: "danger" }))
                                       state.removeSupplierPrice(equipmentId, offer.id);
-                                  }}
-                                >
-                                  <Trash2 size={16} />
-                                </button>
+                                  }}><Trash2 size={16} /></button>
                               </>
                             )}
                           </div>
@@ -312,43 +253,21 @@ function EquipmentPrices({ equipmentId }: { equipmentId: string }) {
       <footer className="offers-footer">
         {editor ? (
           <>
-            <p className="offers-footer-note">
-              Se guarda en este equipo <InfoTip text={SYNC_TIP} label="Cuándo se envía al servidor" />
-            </p>
+            <p className="offers-footer-note">Se guarda en este equipo <InfoTip text={SYNC_TIP} label="Cuándo se envía al servidor" /></p>
             <div className="offers-actions offers-footer-actions">
-              <button
-                type="button"
-                className="supplier-button"
-                onClick={async () => {
-                  if (await abandon()) setEditor(null);
-                }}
-              >
-                Cancelar
-              </button>
-              <button type="submit" form="equipment-offer-form" className="supplier-button supplier-primary" disabled={!writable}>
-                {editor.id ? "Guardar cambios" : "Guardar oferta"}
-              </button>
+              <button type="button" className="supplier-button" onClick={async () => { if (await abandon()) setEditor(null); }}>Cancelar</button>
+              <button type="submit" form="equipment-offer-form" className="supplier-button supplier-primary" disabled={!writable}>{editor.id ? "Guardar cambios" : "Guardar oferta"}</button>
             </div>
           </>
         ) : (
           <>
             {writable ? (
-              <button
-                className="supplier-button"
-                onClick={() => {
-                  state.closeSupplierPriceModal();
-                  state.openAIPriceCatalogModal();
-                }}
-              >
+              <button className="supplier-button" onClick={() => { state.closeSupplierPriceModal(); state.openAIPriceCatalogModal(); }}>
                 <Sparkles size={15} />
                 Importar lista de precios
               </button>
-            ) : (
-              <span />
-            )}
-            <button className="supplier-button" onClick={close}>
-              Cerrar
-            </button>
+            ) : <span />}
+            <button className="supplier-button" onClick={close}>Cerrar</button>
           </>
         )}
       </footer>

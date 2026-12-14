@@ -2,20 +2,9 @@ import React, { useEffect, useRef, useState } from "react";
 import { formatOfferPrice } from "../../../features/equipmentPrices/offerForm";
 import { Trash2 } from "lucide-react";
 import { contentEqual } from "../../../store/sync/projectDifferences";
-import type {
-  EquipmentSupplierPrice,
-  SolarEquipmentItem,
-} from "../../../types/equipment";
-import {
-  STOCK_LABELS,
-  type StockStatus,
-} from "../../../utils/supplierOfferUpdates";
-import {
-  buildOffer,
-  draftFromOffer,
-  offerUsdEquivalent,
-  validateOfferDraft,
-} from "../../../features/equipmentPrices/offerForm";
+import type { EquipmentSupplierPrice, SolarEquipmentItem } from "../../../types/equipment";
+import { STOCK_LABELS, type StockStatus } from "../../../utils/supplierOfferUpdates";
+import { buildOffer, draftFromOffer, offerUsdEquivalent, validateOfferDraft } from "../../../features/equipmentPrices/offerForm";
 import { EquipmentPreviewThumb } from "../equipment/EquipmentPreviewThumb";
 import { InfoTip } from "../../simulator/params/ui/InfoTip";
 
@@ -27,26 +16,17 @@ const money = (value: number) => {
   const decimals = Number.isInteger(rounded) ? 0 : 2;
   return rounded.toLocaleString("es-DO", { minimumFractionDigits: decimals, maximumFractionDigits: 2 });
 };
-const isDopOffer = (offer: EquipmentSupplierPrice) =>
-  offer.currency === "DOP" && typeof offer.priceDOP === "number" && offer.priceDOP > 0 && offer.priceUSD > 0;
+const isDopOffer = (offer: EquipmentSupplierPrice) => offer.currency === "DOP" && typeof offer.priceDOP === "number" && offer.priceDOP > 0 && offer.priceUSD > 0;
 
 export { formatOfferPrice };
 
-export type QuickPriceResult =
-  | { ok: false; error: string }
-  | { ok: true; changed: false }
-  | { ok: true; changed: true; offer: EquipmentSupplierPrice };
+export type QuickPriceResult = { ok: false; error: string } | { ok: true; changed: false } | { ok: true; changed: true; offer: EquipmentSupplierPrice };
 
 /**
  * Edición rápida del precio: el importe se escribe en la moneda de la oferta (RD$ con su tasa implícita) y se guarda
  * con `buildOffer`, que conserva todo lo demás. El mismo importe no produce guardado (ni registro de precio).
  */
-export function quickPriceResult(
-  offer: EquipmentSupplierPrice,
-  input: string,
-  defaultRate: number,
-  now: string,
-): QuickPriceResult {
+export function quickPriceResult(offer: EquipmentSupplierPrice, input: string, defaultRate: number, now: string): QuickPriceResult {
   const draft = draftFromOffer(offer, defaultRate);
   const next = { ...draft, amount: input.replace(/[\s,]/g, "") };
   const check = validateOfferDraft(next, [], offer.id);
@@ -122,38 +102,22 @@ export function SupplierOfferRow({
     if (error) setQuickError(error);
     else closeQuick(true);
   };
-  const preview = quick !== null && dop
-    ? offerUsdEquivalent({ ...draftFromOffer(baseline.current, defaultRate), amount: quick.replace(/[\s,]/g, "") })
-    : null;
+  const preview = quick !== null && dop ? offerUsdEquivalent({ ...draftFromOffer(baseline.current, defaultRate), amount: quick.replace(/[\s,]/g, "") }) : null;
   const date = new Date(offer.updatedAt);
   return (
     <>
       <tr data-selected={selected || undefined} data-editing={editing || undefined}>
-        <td>
-          <input
-            type="checkbox"
-            aria-label={`Seleccionar ${name}`}
-            checked={selected}
-            disabled={locked}
-            onChange={onSelect}
-          />
-        </td>
+        <td><input type="checkbox" aria-label={`Seleccionar ${name}`} checked={selected} disabled={locked} onChange={onSelect} /></td>
         <td className="supplier-model">
           <div className="supplier-model-layout">
-            <EquipmentPreviewThumb
-              item={equipment}
-              size={36}
-              className="equipment-preview-thumb"
-            />
+            <EquipmentPreviewThumb item={equipment} size={36} className="equipment-preview-thumb" />
             <div>
               <strong>{name}</strong>
               <span>
                 {equipment.brand || "Sin marca"} · {TYPE_LABELS[equipment.type] ?? "Equipo"}
                 {offer.sku ? ` · ${offer.sku}` : ""}
               </span>
-              {offer.notes && !editing && (
-                <span className="supplier-note">{offer.notes}</span>
-              )}
+              {offer.notes && !editing && <span className="supplier-note">{offer.notes}</span>}
             </div>
           </div>
         </td>
@@ -170,11 +134,7 @@ export function SupplierOfferRow({
               if (saved && unchanged) baseline.current = saved;
             }}
           >
-            {Object.entries(STOCK_LABELS).map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
+            {Object.entries(STOCK_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select>
         </td>
         <td className="supplier-price-cell">
@@ -185,14 +145,9 @@ export function SupplierOfferRow({
                 {lockNote && <InfoTip label={`Solo lectura: ${name}`} text={lockNote} />}
               </span>
             ) : (
-              <button
-                ref={priceButton}
-                type="button"
-                className="supplier-price-button"
-                aria-label={`Editar precio de ${name}: ${formatted}`}
-                title="Clic para cambiar el precio"
-                onClick={startQuick}
-              >{formatted}</button>
+              <button ref={priceButton} type="button" className="supplier-price-button" aria-label={`Editar precio de ${name}: ${formatted}`} title="Clic para cambiar el precio" onClick={startQuick}>
+                {formatted}
+              </button>
             )
           ) : (
             <div className="supplier-price-edit">
@@ -244,35 +199,16 @@ export function SupplierOfferRow({
         </td>
         <td>
           <div className="supplier-row-actions">
-            <button
-              className="supplier-text-button"
-              type="button"
-              disabled={locked}
-              onClick={onEdit}
-              aria-expanded={editing}
-              aria-label={`Editar oferta de ${name}`}
-              title="Moneda, SKU y notas"
-            >
+            <button className="supplier-text-button" type="button" disabled={locked} onClick={onEdit} aria-expanded={editing} aria-label={`Editar oferta de ${name}`} title="Moneda, SKU y notas">
               Editar
             </button>
-            <button
-              className="supplier-icon supplier-danger"
-              disabled={locked}
-              type="button"
-              onClick={onRemove}
-              aria-label={`Eliminar oferta de ${name}`}
-              title="Eliminar oferta"
-            >
+            <button className="supplier-icon supplier-danger" disabled={locked} type="button" onClick={onRemove} aria-label={`Eliminar oferta de ${name}`} title="Eliminar oferta">
               <Trash2 size={16} />
             </button>
           </div>
         </td>
       </tr>
-      {editing && editor && (
-        <tr className="supplier-edit-row">
-          <td colSpan={6}>{editor}</td>
-        </tr>
-      )}
+      {editing && editor && <tr className="supplier-edit-row"><td colSpan={6}>{editor}</td></tr>}
     </>
   );
 }

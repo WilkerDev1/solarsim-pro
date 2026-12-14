@@ -191,10 +191,8 @@ export const RemoteMcpPanel: React.FC = () => {
   };
 
   return (
-    <RemoteMcpPanelView
-      signedIn={signedIn} canWriteRole={Boolean(user) && canWrite(user)} status={status} grants={grants} activity={activity}
-      newToken={newToken} busy={busy} error={error} message={message} onCopy={copy}
-      onDismissToken={() => setNewToken(undefined)}
+    <RemoteMcpPanelView signedIn={signedIn} canWriteRole={Boolean(user) && canWrite(user)} status={status} grants={grants} activity={activity}
+      newToken={newToken} busy={busy} error={error} message={message} onCopy={copy} onDismissToken={() => setNewToken(undefined)}
       onCreate={async (input) => {
         if (!transport) return;
         setBusy(true);
@@ -214,7 +212,6 @@ export const RemoteMcpPanel: React.FC = () => {
         try { await AgentAccessService.revoke(transport, grant.id); await refresh(); flash('Acceso revocado.'); }
         catch (e) { setError(e instanceof Error ? e.message : 'No se pudo revocar.'); }
         finally { setBusy(false); }
-      }}
-    />
+      }} />
   );
 };

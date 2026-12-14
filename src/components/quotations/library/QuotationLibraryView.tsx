@@ -63,9 +63,7 @@ export const QuotationLibraryView: React.FC = () => {
         <nav className="ql-nav" aria-label="Recursos">
           <span className="ql-nav-title">Recursos</span>
           {(['templates', 'signatures'] as const).map((id) => (
-            <button key={id} type="button" aria-current={section === id ? 'page' : undefined} onClick={() => open(id)}>
-              {id === 'templates' ? 'Plantillas' : 'Firmas y sellos'}
-            </button>
+            <button key={id} type="button" aria-current={section === id ? 'page' : undefined} onClick={() => open(id)}>{id === 'templates' ? 'Plantillas' : 'Firmas y sellos'}</button>
           ))}
         </nav>
         <main className="ql-main">
@@ -216,13 +214,8 @@ const TemplateEditor: React.FC<{ template: QuotationTemplate; signatures: readon
         <label className="qe-check"><input type="checkbox" checked={template.design.showSignature} onChange={(event) => setError(design({ showSignature: event.target.checked }))} />Mostrar la firma</label>
         <label className="qe-check"><input type="checkbox" checked={template.design.showStamp} onChange={(event) => setError(design({ showStamp: event.target.checked }))} />Sello de la empresa</label>
       </div>
-      <NumberField
-        label="Vigencia (días)"
-        hint="Vacío o 0: sin vigencia. La fecha se calcula desde la emisión."
-        value={template.validityDays ?? 0}
-        format={(days) => (days ? String(days) : '')}
-        onCommit={(days) => save({ validityDays: days ? Math.round(days) : null })}
-      />
+      <NumberField label="Vigencia (días)" hint="Vacío o 0: sin vigencia. La fecha se calcula desde la emisión." value={template.validityDays ?? 0} format={(days) => (days ? String(days) : '')}
+        onCommit={(days) => save({ validityDays: days ? Math.round(days) : null })} />
       <TextField label="Condiciones de pago" multiline rows={3} value={template.paymentTerms} maxLength={QUOTATION_LIMITS.paymentTerms} onCommit={(paymentTerms) => save({ paymentTerms })} />
       <TextField label="Notas" multiline rows={4} value={template.notes} maxLength={QUOTATION_LIMITS.notes} onCommit={(notes) => save({ notes })} />
       {error && <p className="qe-field-error" role="alert">{error}</p>}
@@ -310,9 +303,7 @@ const SignaturesSection: React.FC<{ writable: boolean }> = ({ writable }) => {
                       <TextField label="Nombre" value={signature.name} maxLength={QUOTATION_LIBRARY_LIMITS.name} onCommit={(name) => { const r = store().updateQuotationSignature(signature.id, { name }); return r.ok ? null : r.error; }} />
                       {kind === 'signature' && <TextField label="Cargo" value={signature.role} maxLength={QUOTATION_LIBRARY_LIMITS.role} placeholder="Ventas" onCommit={(role) => { const r = store().updateQuotationSignature(signature.id, { role }); return r.ok ? null : r.error; }} />}
                     </div>
-                  ) : (
-                    <p><strong>{signature.name}</strong>{signature.role ? ` · ${signature.role}` : ''}</p>
-                  )}
+                  ) : <p><strong>{signature.name}</strong>{signature.role ? ` · ${signature.role}` : ''}</p>}
                   {signature.isDefault && <span className="qe-chip">Predeterminada</span>}
                   <ChangeIssue kind="signatures" id={signature.id} change={changes[signature.id]} />
                   {writable && (
@@ -334,9 +325,5 @@ const SignaturesSection: React.FC<{ writable: boolean }> = ({ writable }) => {
 
 const SignaturePreview: React.FC<{ image: string; name: string }> = ({ image, name }) => {
   const src = useAssetImage(image);
-  return (
-    <div className="ql-signature-image">
-      {src ? <img src={src} alt={name} className="h-auto max-h-[72px] w-auto max-w-[220px]" /> : <span className="qe-muted">Imagen en el servidor</span>}
-    </div>
-  );
+  return <div className="ql-signature-image">{src ? <img src={src} alt={name} className="h-auto max-h-[72px] w-auto max-w-[220px]" /> : <span className="qe-muted">Imagen en el servidor</span>}</div>;
 };

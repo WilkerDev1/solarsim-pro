@@ -10,9 +10,7 @@ export function MyAccountCard({ identity, known, heading, locked, busy, onEdit, 
   busy?: boolean;
   onEdit: (opener: HTMLElement) => void; onPassword: (opener: HTMLElement) => void; onSignOut: () => void;
 }) {
-  const datum = (label: string, value: string) => (
-    <div className="cb-datum"><dt>{label}</dt><dd className={value ? undefined : 'cb-empty'}>{value || (known ? 'Sin indicar' : 'Sin cargar')}</dd></div>
-  );
+  const datum = (label: string, value: string) => <div className="cb-datum"><dt>{label}</dt><dd className={value ? undefined : 'cb-empty'}>{value || (known ? 'Sin indicar' : 'Sin cargar')}</dd></div>;
   return (
     <section className="cb-card ac-mine" aria-label="Mi cuenta">
       {heading}

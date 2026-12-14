@@ -86,15 +86,8 @@ export function EquipmentOffersEditor({ prices, onChange, editing, onEditingChan
       }}
     >
       <p className="text-[13px] font-semibold !text-[color:var(--sp-text)]">{editingOriginal ? `Editar oferta de ${editingOriginal.supplierName}` : 'Nueva oferta'}</p>
-      <OfferFields
-        draft={editing.draft}
-        onChange={(draft) => onEditingChange({ ...editing, draft, error: null })}
-        supplierNames={supplierNames}
-        error={editing.error}
-        onEditExisting={(id) => open(id)}
-        disabled={disabled}
-        autoFocus
-      />
+      <OfferFields draft={editing.draft} onChange={(draft) => onEditingChange({ ...editing, draft, error: null })} supplierNames={supplierNames} error={editing.error} onEditExisting={(id) => open(id)}
+        disabled={disabled} autoFocus />
       <div className="flex flex-wrap justify-end gap-2">
         <button type="button" className="supplier-button" onClick={() => onEditingChange(null)}>Cancelar</button>
         <button type="button" className="supplier-button" disabled={disabled} onClick={save}>{editingOriginal ? 'Aplicar cambios' : 'Agregar a la lista'}</button>
@@ -107,9 +100,7 @@ export function EquipmentOffersEditor({ prices, onChange, editing, onEditingChan
       {prices.length > 0 && (
         <ul className="divide-y divide-[var(--sp-line)] border-y border-[var(--sp-line)]">
           {prices.map((offer) =>
-            editingOriginal?.id === offer.id ? (
-              <li key={offer.id} className="py-3">{form}</li>
-            ) : (
+            editingOriginal?.id === offer.id ? <li key={offer.id} className="py-3">{form}</li> : (
               <li key={offer.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-2.5">
                 <div className="min-w-0 flex-1">
                   <strong className="block text-[14px] font-semibold [overflow-wrap:anywhere]">{offer.supplierName || 'Proveedor sin nombre'}</strong>

@@ -121,16 +121,11 @@ export const SettingsWorkspace: React.FC<SettingsWorkspaceProps> = ({ open, tab,
 
   const onIndex = mobile && level === 'index';
   return (
-    <div
-      ref={rootRef}
-      data-settings-shell={mobile ? 'mobile' : 'desktop'}
-      data-settings-level={mobile ? level : undefined}
-      role={mobile ? 'dialog' : undefined}
+    <div ref={rootRef} data-settings-shell={mobile ? 'mobile' : 'desktop'} data-settings-level={mobile ? level : undefined} role={mobile ? 'dialog' : undefined}
       aria-label={mobile ? 'Ajustes' : undefined}
       className={mobile
         ? `settings-workspace settings-mobile fixed inset-0 left-0 z-50 flex flex-col overflow-hidden ${isDark ? 'dark' : ''}`
-        : `settings-workspace fixed inset-y-0 right-0 flex overflow-hidden left-16 z-40 border-l border-slate-200 dark:border-zinc-800 ${isDark ? 'dark bg-zinc-950 text-zinc-100' : 'bg-slate-50 text-slate-900'}`}
-    >
+        : `settings-workspace fixed inset-y-0 right-0 flex overflow-hidden left-16 z-40 border-l border-slate-200 dark:border-zinc-800 ${isDark ? 'dark bg-zinc-950 text-zinc-100' : 'bg-slate-50 text-slate-900'}`}>
       {mobile ? (
         <div className={onIndex ? 'flex min-h-0 flex-1 flex-col' : 'hidden'} hidden={!onIndex}>
           <header className="settings-m-bar">
@@ -173,13 +168,8 @@ export const SettingsWorkspace: React.FC<SettingsWorkspaceProps> = ({ open, tab,
             </button>
           </div>
         </div>
-      ) : (
-        <SettingsSidebar activeSection={activeSection} onSelectSection={selectSection} onClose={onClose} isDark={isDark} onToggleTheme={onToggleTheme} />
-      )}
-      <div
-        className={mobile ? (!onIndex ? 'flex min-h-0 flex-1 flex-col' : 'hidden') : 'flex min-w-0 flex-1 flex-col'}
-        hidden={mobile ? onIndex : undefined}
-      >
+      ) : <SettingsSidebar activeSection={activeSection} onSelectSection={selectSection} onClose={onClose} isDark={isDark} onToggleTheme={onToggleTheme} />}
+      <div className={mobile ? (!onIndex ? 'flex min-h-0 flex-1 flex-col' : 'hidden') : 'flex min-w-0 flex-1 flex-col'} hidden={mobile ? onIndex : undefined}>
         <header className={mobile ? 'settings-m-bar' : 'flex min-h-16 items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 sm:px-6 dark:border-zinc-800 dark:bg-zinc-900'}>
           {mobile ? (
             <>
@@ -192,9 +182,7 @@ export const SettingsWorkspace: React.FC<SettingsWorkspaceProps> = ({ open, tab,
           )}
         </header>
         <main ref={scrollRef} aria-label={section.label} className={mobile ? 'settings-m-scroll settings-m-section' : 'min-h-0 flex-1 overflow-y-auto px-6 py-8 lg:px-10'}>
-          <div className={mobile ? undefined : 'mx-auto w-full max-w-5xl pb-12'}>
-            {mountedSections}
-          </div>
+          <div className={mobile ? undefined : 'mx-auto w-full max-w-5xl pb-12'}>{mountedSections}</div>
         </main>
       </div>
     </div>

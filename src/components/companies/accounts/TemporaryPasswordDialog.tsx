@@ -24,13 +24,8 @@ export function TemporaryPasswordDialog({ account, password, created, onClose, r
     })) onClose();
   };
   return (
-    <AccountDialog
-      title={created ? 'Cuenta creada' : 'Contraseña restablecida'}
-      icon={<CircleCheck size={22} className="ac-ok" aria-hidden="true" />}
-      onClose={() => void dismiss()}
-      returnFocus={returnFocus}
-      footer={<button type="button" className="cc-primary" onClick={() => void dismiss()}>Listo</button>}
-    >
+    <AccountDialog title={created ? 'Cuenta creada' : 'Contraseña restablecida'} icon={<CircleCheck size={22} className="ac-ok" aria-hidden="true" />} onClose={() => void dismiss()}
+      returnFocus={returnFocus} footer={<button type="button" className="cc-primary" onClick={() => void dismiss()}>Listo</button>}>
       <div className="ac-person ac-person-box">
         <span className="cb-avatar ac-avatar" aria-hidden="true">{initials(account.name)}</span>
         <div><strong>{account.name}</strong><span>{[account.email, roleLabel(account.role), account.jobTitle].filter(Boolean).join(' · ')}</span></div>

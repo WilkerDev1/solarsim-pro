@@ -30,16 +30,7 @@ export const SettingsModal: React.FC = () => {
   const ai = useAiAccess();
   const mobile = useShellMode() === 'mobile';
   return (
-    <SettingsWorkspace
-      open={isSettingsModalOpen}
-      tab={settingsActiveTab}
-      mobile={mobile}
-      isDark={sidebarTheme === 'dark'}
-      onClose={closeSettingsModal}
-      onToggleTheme={toggleSidebarTheme}
-      sections={sectionComponents}
-      indexStatus={mobile ? settingsIndexStatus({ sessionStatus: session, hasAiKey: aiReady(ai) }) : undefined}
-      accountLabel={user ? user.name || user.email : undefined}
-    />
+    <SettingsWorkspace open={isSettingsModalOpen} tab={settingsActiveTab} mobile={mobile} isDark={sidebarTheme === 'dark'} onClose={closeSettingsModal} onToggleTheme={toggleSidebarTheme}
+      sections={sectionComponents} indexStatus={mobile ? settingsIndexStatus({ sessionStatus: session, hasAiKey: aiReady(ai) }) : undefined} accountLabel={user ? user.name || user.email : undefined} />
   );
 };

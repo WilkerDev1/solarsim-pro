@@ -26,12 +26,7 @@ export function ProposalClientBadge({ project }: { project: ProjectSimulation })
   const openClient = useOpenClient();
   if (!project.clientId) return null;
   return client ? (
-    <button
-      type="button"
-      className="client-link-badge"
-      title="Abrir cliente enlazado"
-      onClick={(event) => { event.stopPropagation(); openClient(client.id); }}
-    >
+    <button type="button" className="client-link-badge" title="Abrir cliente enlazado" onClick={(event) => { event.stopPropagation(); openClient(client.id); }}>
       <UserRound className="h-3.5 w-3.5" aria-hidden="true" />
       <span>Cliente: {client.name}</span>
     </button>
@@ -61,15 +56,8 @@ export function ClientLinkDialog({ project, onClose }: { project: ProjectSimulat
   return createPortal(
     <div className={sidebarTheme === 'dark' ? 'dark' : ''}>
       <div className="client-link-backdrop" onMouseDown={onClose}>
-        <div
-          ref={dialogRef}
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="client-link-title"
-          className="client-link-dialog client-link-scope"
-          onMouseDown={(event) => event.stopPropagation()}
-          onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onClose(); } }}
-        >
+        <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="client-link-title" className="client-link-dialog client-link-scope" onMouseDown={(event) => event.stopPropagation()}
+          onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onClose(); } }}>
           <header>
             <div>
               <h2 id="client-link-title">Cliente de la propuesta</h2>
@@ -77,16 +65,8 @@ export function ClientLinkDialog({ project, onClose }: { project: ProjectSimulat
             </div>
             <button type="button" className="client-link-icon" aria-label="Cerrar" onClick={onClose}><X className="h-4 w-4" aria-hidden="true" /></button>
           </header>
-          <ClientPicker
-            clients={clients}
-            selectedId={project.clientId ?? null}
-            onSelect={link}
-            onCreate={(name) => {
-              const created = createClientRecord({ name });
-              if (created.ok) link(created.client);
-              else setError(created.error);
-            }}
-          />
+          <ClientPicker clients={clients} selectedId={project.clientId ?? null} onSelect={link}
+            onCreate={(name) => { const created = createClientRecord({ name }); if (created.ok) link(created.client); else setError(created.error); }} />
           {error && <p role="alert" className="client-link-error">{error}</p>}
           <footer>
             {project.clientId && <button type="button" onClick={() => link(null)}>Quitar enlace</button>}
@@ -118,20 +98,10 @@ export function ProposalClientSection({ project }: { project: ProjectSimulation 
           <div><dt>Tipo</dt><dd>{CLIENT_KINDS[client.kind]}{client.taxId ? ` · ${client.taxId}` : ''}</dd></div>
           {(client.phone || client.email) && <div><dt>Contacto</dt><dd>{[client.phone, client.email].filter(Boolean).join(' · ')}</dd></div>}
         </dl>
-      ) : (
-        <p>{project.clientId ? 'El cliente enlazado aún no está disponible en este equipo. Sincroniza para verlo.' : 'Sin cliente enlazado.'}</p>
-      )}
+      ) : <p>{project.clientId ? 'El cliente enlazado aún no está disponible en este equipo. Sincroniza para verlo.' : 'Sin cliente enlazado.'}</p>}
       <div className="client-link-actions">
-        {client && (
-          <button type="button" onClick={() => openClient(client.id)}>
-            <ArrowUpRight className="h-4 w-4" aria-hidden="true" />Ver cliente
-          </button>
-        )}
-        {canLink && (
-          <button type="button" onClick={() => setOpen(true)}>
-            <Link2 className="h-4 w-4" aria-hidden="true" />{project.clientId ? 'Cambiar' : 'Enlazar cliente'}
-          </button>
-        )}
+        {client && <button type="button" onClick={() => openClient(client.id)}><ArrowUpRight className="h-4 w-4" aria-hidden="true" />Ver cliente</button>}
+        {canLink && <button type="button" onClick={() => setOpen(true)}><Link2 className="h-4 w-4" aria-hidden="true" />{project.clientId ? 'Cambiar' : 'Enlazar cliente'}</button>}
         {canLink && client && (
           <button
             type="button"

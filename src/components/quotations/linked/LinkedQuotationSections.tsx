@@ -20,14 +20,8 @@ export const ProposalQuotationsSection: React.FC<{ projectId: string; className?
         <h2 id={`proposal-quotations-${projectId}`}>Cotizaciones</h2>
         <p>Creadas desde esta propuesta.</p>
       </header>
-      <LinkedQuotationsList
-        quotations={linked}
-        today={localIsoDate()}
-        onOpen={openQuotation}
-        label="Cotizaciones creadas desde esta propuesta"
-        emptyText="Aún no hay cotizaciones creadas desde esta propuesta."
-        theme={sidebarTheme}
-      />
+      <LinkedQuotationsList quotations={linked} today={localIsoDate()} onOpen={openQuotation} label="Cotizaciones creadas desde esta propuesta"
+        emptyText="Aún no hay cotizaciones creadas desde esta propuesta." theme={sidebarTheme} />
     </section>
   );
 };
@@ -43,14 +37,8 @@ export const ClientQuotationsSection: React.FC<{ clientId: string }> = ({ client
   return (
     <section className="cl-section" aria-labelledby="client-quotations-title">
       <h3 id="client-quotations-title">Cotizaciones</h3>
-      <LinkedQuotationsList
-        quotations={linked}
-        today={localIsoDate()}
-        onOpen={openQuotation}
-        label="Cotizaciones del cliente"
-        emptyText="Sin cotizaciones enlazadas a este cliente."
-        theme={sidebarTheme}
-      />
+      <LinkedQuotationsList quotations={linked} today={localIsoDate()} onOpen={openQuotation} label="Cotizaciones del cliente" emptyText="Sin cotizaciones enlazadas a este cliente."
+        theme={sidebarTheme} />
     </section>
   );
 };

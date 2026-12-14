@@ -133,16 +133,8 @@ export const ConvertProposalDialog: React.FC<ConvertProposalDialogProps> = ({ in
   ];
 
   return (
-    <dialog
-      ref={dialog}
-      className="qconv"
-      data-theme={sidebarTheme}
-      aria-modal="true"
-      aria-labelledby={titleId}
-      aria-describedby={descriptionId}
-      onCancel={(event) => { event.preventDefault(); onClose(); }}
-      onKeyDown={onKeyDown}
-    >
+    <dialog ref={dialog} className="qconv" data-theme={sidebarTheme} aria-modal="true" aria-labelledby={titleId} aria-describedby={descriptionId}
+      onCancel={(event) => { event.preventDefault(); onClose(); }} onKeyDown={onKeyDown}>
       <div className="qconv-head">
         <div>
           <h2 id={titleId}>Crear cotización desde una propuesta</h2>
@@ -159,9 +151,7 @@ export const ConvertProposalDialog: React.FC<ConvertProposalDialogProps> = ({ in
             <span className="sr-only">Buscar propuesta</span>
             <input ref={search} type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Buscar por cliente, número o carpeta" />
           </label>
-          {shown.length === 0 ? (
-            <p className="qconv-empty">{projects.some((p) => !p.isDeleted) ? 'Ninguna propuesta coincide con la búsqueda.' : 'Todavía no hay propuestas que convertir.'}</p>
-          ) : (
+          {shown.length === 0 ? <p className="qconv-empty">{projects.some((p) => !p.isDeleted) ? 'Ninguna propuesta coincide con la búsqueda.' : 'Todavía no hay propuestas que convertir.'}</p> : (
             <div className="qconv-list">
               {shown.map((project) => (
                 <label key={project.id} className="qconv-option" data-selected={project.id === selectedId || undefined}>
