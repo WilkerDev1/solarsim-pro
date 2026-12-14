@@ -52,15 +52,11 @@ export function CatalogEquipmentRow({
   resolveEquipmentConflict: (id: string, resolution: "accept_server" | "keep_local" | "fork") => void;
 }) {
   const price = displayedEquipmentPrice(item, genericPrice);
-  const nominal =
-    item.type === "panel"
-      ? `${item.powerW ?? "—"} Wp`
-      : item.type === "inverter"
-        ? `${item.powerKW ?? "—"} kW AC`
-        : `${item.capacityKWh ?? "—"} kWh`;
+  const nominal = item.type === "panel" ? `${item.powerW ?? "—"} Wp` : item.type === "inverter" ? `${item.powerKW ?? "—"} kW AC` : `${item.capacityKWh ?? "—"} kWh`;
   if (layout === "card") {
     const typeLabel = item.type === "panel" ? "Panel" : item.type === "inverter" ? "Inversor" : "Batería";
-    const action = "inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-slate-300 px-3 text-sm font-medium text-slate-700 disabled:opacity-50 dark:border-[#363b43] dark:text-zinc-200";
+    const action =
+      "inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-slate-300 px-3 text-sm font-medium text-slate-700 disabled:opacity-50 dark:border-[#363b43] dark:text-zinc-200";
     return (
       <li className="flex flex-col gap-3 p-4" data-equipment-card={item.id}>
         <div className="flex items-start gap-3">
@@ -70,7 +66,8 @@ export function CatalogEquipmentRow({
             <p className="mt-0.5 text-xs text-slate-600 dark:text-zinc-400">{typeLabel} · <span className="tabular-nums">{nominal}</span></p>
           </div>
           <span className="inline-flex shrink-0 items-center gap-1 text-right">
-            <span data-price-kind={price.kind} className={`font-semibold tabular-nums ${price.kind === "generic" ? "text-amber-700 dark:text-amber-300" : price.kind === "none" ? "font-medium text-slate-500 dark:text-zinc-400" : "text-slate-900 dark:text-zinc-100"}`}>
+            <span data-price-kind={price.kind}
+              className={`font-semibold tabular-nums ${price.kind === "generic" ? "text-amber-700 dark:text-amber-300" : price.kind === "none" ? "font-medium text-slate-500 dark:text-zinc-400" : "text-slate-900 dark:text-zinc-100"}`}>
               {price.kind === "none" ? "Sin precio" : formatGenericUSD(price.priceUSD)}
             </span>
             {price.kind === "generic" && <InfoTip text={GENERIC_PRICE_TIP} label="Sobre el precio genérico" />}
@@ -107,13 +104,7 @@ export function CatalogEquipmentRow({
                 {item.displayName}
               </button>
               <p className={`mt-1 text-xs text-slate-600 dark:text-zinc-400`}>
-                {item.brand || "Sin marca"} · {item.modelSeries || "Sin modelo"}{" "}
-                ·{" "}
-                {item.type === "panel"
-                  ? "Panel"
-                  : item.type === "inverter"
-                    ? "Inversor"
-                    : "Batería"}
+                {item.brand || "Sin marca"} · {item.modelSeries || "Sin modelo"} · {item.type === "panel" ? "Panel" : item.type === "inverter" ? "Inversor" : "Batería"}
               </p>
             </div>
           </div>
@@ -156,7 +147,7 @@ export function CatalogEquipmentRow({
           <td colSpan={4} className={`px-4 py-3 bg-amber-50 text-amber-950 dark:bg-amber-950 dark:text-amber-100`}>
             <p className="mb-2 text-sm">Cambios de este equipo pendientes de resolver con el servidor.</p>
             <div className="flex flex-wrap gap-2">
-              <button className={button} disabled={!canEdit || !conflict.serverItem} onClick={() => resolveEquipmentConflict(item.id, "accept_server") }>Usar servidor</button>
+              <button className={button} disabled={!canEdit || !conflict.serverItem} onClick={() => resolveEquipmentConflict(item.id, "accept_server")}>Usar servidor</button>
               <button className={button} disabled={!canEdit || !conflict.serverItem} onClick={() => resolveEquipmentConflict(item.id, "keep_local")}>Conservar local</button>
               <button className={button} disabled={!canEdit} onClick={() => resolveEquipmentConflict(item.id, "fork")}>Guardar copia</button>
             </div>

@@ -1,31 +1,27 @@
 import { useState } from "react";
 import type { ProjectSimulation, ProjectSnapshot } from "../../../types";
 import { useSimulationStore } from "../../../store/useSimulationStore";
-import { useShallow } from 'zustand/react/shallow';
+import { useShallow } from "zustand/react/shallow";
 import { canEditCommercial } from "../../../features/proposals/commercial";
 import { projectDifferences } from "../../../store/sync/projectDifferences";
 import { CreateSnapshotModal } from "./CreateSnapshotModal";
 import { confirmAction } from "../../common/confirmAction";
 export function ProposalHistory({ project }: { project: ProjectSimulation }) {
-  const { snapshotsByProject, restoreSnapshot, syncSettings } =
-    useSimulationStore(useShallow((s) => ({ snapshotsByProject: s.snapshotsByProject, restoreSnapshot: s.restoreSnapshot, syncSettings: s.syncSettings })));
+  const { snapshotsByProject, restoreSnapshot, syncSettings } = useSimulationStore(
+    useShallow((s) => ({ snapshotsByProject: s.snapshotsByProject, restoreSnapshot: s.restoreSnapshot, syncSettings: s.syncSettings })),
+  );
   const [creating, setCreating] = useState(false);
   const [comparing, setComparing] = useState<ProjectSnapshot | null>(null);
   const [feedback, setFeedback] = useState("");
   const snapshots = snapshotsByProject[project.id] || [];
   const canEdit = canEditCommercial(project, syncSettings);
-  const differences = comparing
-    ? projectDifferences(comparing.data, project)
-    : [];
+  const differences = comparing ? projectDifferences(comparing.data, project) : [];
   return (
     <section className="summary-section">
       <header className="summary-section-actions">
         <div>
           <h2>Historial y versiones locales</h2>
-          <p>
-            Los puntos de guardado permiten revisar y recuperar contenido
-            técnico.
-          </p>
+          <p>Los puntos de guardado permiten revisar y recuperar contenido técnico.</p>
         </div>
         <button disabled={!canEdit} onClick={() => setCreating(true)}>Guardar versión</button>
       </header>
@@ -36,10 +32,7 @@ export function ProposalHistory({ project }: { project: ProjectSimulation }) {
             <article key={snapshot.id}>
               <div>
                 <strong>v{snapshot.versionNumber} · {snapshot.label}</strong>
-                <p>
-                  {snapshot.authorName} ·{" "}
-                  {new Date(snapshot.createdAt).toLocaleString("es-DO")}
-                </p>
+                <p>{snapshot.authorName} · {new Date(snapshot.createdAt).toLocaleString("es-DO")}</p>
                 {snapshot.notes && <p>{snapshot.notes}</p>}
               </div>
               <div className="summary-actions">
@@ -54,11 +47,7 @@ export function ProposalHistory({ project }: { project: ProjectSimulation }) {
                       })
                     ) {
                       const ok = restoreSnapshot(project.id, snapshot.id);
-                      setFeedback(
-                        ok
-                          ? "Contenido técnico restaurado. Se conservó el seguimiento comercial."
-                          : "No se pudo restaurar la versión.",
-                      );
+                      setFeedback(ok ? "Contenido técnico restaurado. Se conservó el seguimiento comercial." : "No se pudo restaurar la versión.");
                     }
                   }}>
                   Restaurar contenido

@@ -1,11 +1,11 @@
-import { canWrite, isWriterRole } from '../../../shared/permissions';
-import { restrictionText, sessionStatus } from '../../features/session/cloudAccess';
-import { proposalActionBlock, proposalResults, shownMetric } from '../../domain/proposalCompleteness';
-import { IncompleteNotice, PENDING_VALUE, ResultsPending } from '../simulator/ProposalStatusHints';
+import { canWrite, isWriterRole } from "../../../shared/permissions";
+import { restrictionText, sessionStatus } from "../../features/session/cloudAccess";
+import { proposalActionBlock, proposalResults, shownMetric } from "../../domain/proposalCompleteness";
+import { IncompleteNotice, PENDING_VALUE, ResultsPending } from "../simulator/ProposalStatusHints";
 import { useMemo, useState } from "react";
 import { ArrowLeft, MapPin, Share2, FileText, FilePlus2 } from "lucide-react";
 import { useSimulationStore } from "../../store/useSimulationStore";
-import { useShallow } from 'zustand/react/shallow';
+import { useShallow } from "zustand/react/shallow";
 import { useEnergyCalculationMode } from "../../features/application/useApplicationFeatures";
 import { calculateProjectFinancialSummary } from "../../engine/financeEngine";
 import { noSavingsNote, supplyPresentation, supplySummaryText } from "../../../shared/offGridSupply";
@@ -28,16 +28,18 @@ import "../quotations/convert/convert-dialog.css";
 import "../quotations/linked/linked-quotations.css";
 const money = summaryMoney;
 export const ProjectHubView = () => {
-  const {
-    projects,
-    activeProjectId,
-    setActiveView,
-    openShareModal,
-    restoreProject,
-    syncSettings,
-    workspaceScope,
-    sessionGeneration,
-  } = useSimulationStore(useShallow((s) => ({ projects: s.projects, activeProjectId: s.activeProjectId, setActiveView: s.setActiveView, openShareModal: s.openShareModal, restoreProject: s.restoreProject, syncSettings: s.syncSettings, workspaceScope: s.workspaceScope, sessionGeneration: s.sessionGeneration })));
+  const { projects, activeProjectId, setActiveView, openShareModal, restoreProject, syncSettings, workspaceScope, sessionGeneration } = useSimulationStore(
+    useShallow((s) => ({
+      projects: s.projects,
+      activeProjectId: s.activeProjectId,
+      setActiveView: s.setActiveView,
+      openShareModal: s.openShareModal,
+      restoreProject: s.restoreProject,
+      syncSettings: s.syncSettings,
+      workspaceScope: s.workspaceScope,
+      sessionGeneration: s.sessionGeneration,
+    })),
+  );
   const project = projects.find((p) => p.id === activeProjectId);
   const mode = useEnergyCalculationMode();
   const summary = useMemo(() => (project ? calculateProjectFinancialSummary(project, mode) : null), [project, mode]);
@@ -82,14 +84,11 @@ export const ProjectHubView = () => {
           </div>
           <p>
             <MapPin size={14} />
-            {project.client.province ||
-              project.client.location ||
-              "Sin ubicación"}
+            {project.client.province || project.client.location || "Sin ubicación"}
             <span>·</span>
             {projectSyncLabel(project)}
             <span>·</span>
             <ProposalDates project={project} />
-
           </p>
         </div>
         <div className="summary-actions">
@@ -104,8 +103,10 @@ export const ProjectHubView = () => {
             </button>
           )}
           <button className="summary-primary" disabled={project.isDeleted || pending}
-            title={blockedReason ?? (syncSettings.authToken ? undefined : restrictionText(sessionStatus(syncSettings) === 'reauth_required' ? 'reauth_required' : 'signed_out', 'compartir la propuesta').message)}
-            onClick={openShareModal}>
+            title={
+              blockedReason ??
+              (syncSettings.authToken ? undefined : restrictionText(sessionStatus(syncSettings) === "reauth_required" ? "reauth_required" : "signed_out", "compartir la propuesta").message)
+            } onClick={openShareModal}>
             <Share2 size={16} />
             Compartir propuesta
           </button>
@@ -114,26 +115,39 @@ export const ProjectHubView = () => {
       {project.isDeleted && (
         <div className="summary-warning" role="status">
           Esta propuesta está en la papelera y es de solo lectura.
-          {(!syncSettings.currentUser ||
-            isWriterRole(syncSettings.currentUser.role)) && (
-            <button onClick={() => restoreProject(project.id)}>Restaurar propuesta</button>
-          )}
+          {(!syncSettings.currentUser || isWriterRole(syncSettings.currentUser.role)) && <button onClick={() => restoreProject(project.id)}>Restaurar propuesta</button>}
         </div>
       )}
       {pending && <IncompleteNotice completeness={completeness} />}
       <div className="summary-metrics">
         <div>
           <span>Potencia instalada</span>
-          <strong>{pending ? PENDING_VALUE : <>{summary.systemCapacityKWp.toFixed(2)} <small>kWp</small></>}</strong>
+          <strong>
+            {pending ? (PENDING_VALUE) : (
+              <>
+                {summary.systemCapacityKWp.toFixed(2)} <small>kWp</small>
+              </>
+            )}
+          </strong>
         </div>
         <div>
           <span>Precio de la propuesta</span>
-          <strong>{pending ? PENDING_VALUE : <>{money(summary.contractPriceUSD)} <small>USD</small></>}</strong>
+          <strong>
+            {pending ? (PENDING_VALUE) : (
+              <>
+                {money(summary.contractPriceUSD)} <small>USD</small>
+              </>
+            )}
+          </strong>
         </div>
         <div>
           <span>Ahorro estimado · año 1</span>
           <strong data-savings-state={comparable ? undefined : savingsBasis} title={comparable ? undefined : noSavingsNote(savingsBasis)}>
-            {pending ? PENDING_VALUE : comparable ? <>{money(summary.year1SavingsUSD)} <small>USD</small></> : noSavingsLabel}
+            {pending ? (PENDING_VALUE) : comparable ? (
+              <>
+                {money(summary.year1SavingsUSD)} <small>USD</small>
+              </>
+            ) : (noSavingsLabel)}
           </strong>
         </div>
         <div>
@@ -160,20 +174,8 @@ export const ProjectHubView = () => {
                   <p>Configuración técnica incluida en esta propuesta.</p>
                 </header>
                 <div className="summary-technical-line">
-                  <span>
-                    Inversores:{" "}
-                    <strong>
-                      {calculateTotalInverterPowerKW(project.specs).toFixed(1)}{" "}
-                      kW AC
-                    </strong>
-                  </span>
-                  <span>
-                    Almacenamiento:{" "}
-                    <strong>
-                      {calculateTotalBatteryCapacityKWh(project.specs).toFixed(2)}{" "}
-                      kWh
-                    </strong>
-                  </span>
+                  <span>Inversores: <strong>{calculateTotalInverterPowerKW(project.specs).toFixed(1)} kW AC</strong></span>
+                  <span>Almacenamiento: <strong>{calculateTotalBatteryCapacityKWh(project.specs).toFixed(2)} kWh</strong></span>
                 </div>
                 <div className="summary-table-scroll">
                   <table className="summary-stack-table">
@@ -213,16 +215,8 @@ export const ProjectHubView = () => {
                       supplyPresentation(project.rates).kind === "utility" ? "Distribuidora / tarifa" : "Suministro actual",
                       supplySummaryText(project.rates, `${project.rates.distributor} · ${project.rates.tariffCode}`),
                     ],
-                    [
-                      "Autor de la propuesta",
-                      project.authorName || "Sin autor",
-                    ],
-                    [
-                      "Cálculo energético",
-                      mode === "legacy"
-                        ? "Clásico"
-                        : "Proyección de autoconsumo",
-                    ],
+                    ["Autor de la propuesta", project.authorName || "Sin autor"],
+                    ["Cálculo energético", mode === "legacy" ? "Clásico" : "Proyección de autoconsumo"],
                   ].map(([label, value]) => (
                     <div key={label}>
                       <dt>{label}</dt>
@@ -239,26 +233,14 @@ export const ProjectHubView = () => {
               <section className="summary-section">
                 <header>
                   <h2>Inversión y beneficios fiscales</h2>
-                  <p>
-                    El precio pagable y el beneficio fiscal se presentan por
-                    separado.
-                  </p>
+                  <p>El precio pagable y el beneficio fiscal se presentan por separado.</p>
                 </header>
                 <dl className="summary-financial-rows">
                   {[
-                    [
-                      "Precio pagable de la propuesta",
-                      money(summary.contractPriceUSD),
-                    ],
+                    ["Precio pagable de la propuesta", money(summary.contractPriceUSD)],
                     ["ITBIS exonerado", money(summary.itbisSavedUSD)],
-                    [
-                      "Crédito ISR estimado · Ley 57-07",
-                      money(summary.ley5707CreditUSD),
-                    ],
-                    [
-                      "Inversión neta tras crédito fiscal",
-                      money(summary.netInvestmentUSD),
-                    ],
+                    ["Crédito ISR estimado · Ley 57-07", money(summary.ley5707CreditUSD)],
+                    ["Inversión neta tras crédito fiscal", money(summary.netInvestmentUSD)],
                   ].map(([label, value]) => (
                     <div key={label}>
                       <dt>{label}</dt>
@@ -267,23 +249,21 @@ export const ProjectHubView = () => {
                   ))}
                 </dl>
                 <p className="summary-note">
-                  Los beneficios fiscales dependen de su aplicabilidad. El
-                  crédito ISR proyectado se distribuye en tres ejercicios y no
-                  equivale a un descuento cobrado al firmar.
+                  Los beneficios fiscales dependen de su aplicabilidad. El crédito ISR proyectado se distribuye en tres ejercicios y no equivale a un descuento cobrado al firmar.
                 </p>
               </section>
               <section className="summary-section">
                 <header><h2>Rentabilidad proyectada</h2></header>
                 <dl className="summary-facts">
-                  {(comparable ? [
-                    ["TIR", irrText(summary)],
-                    ["VAN", `${money(summary.npvUSD)} USD`],
-                    ["ROI a 25 años", `${summary.roi25YrPct.toFixed(1)}%`],
-                    [
-                      "Ahorro acumulado a 25 años",
-                      `${money(summary.total25YearSavingsUSD)} USD`,
-                    ],
-                  ] : [["TIR, VAN y ROI", noSavingsLabel]]).map(([label, value]) => (
+                  {(comparable
+                    ? [
+                        ["TIR", irrText(summary)],
+                        ["VAN", `${money(summary.npvUSD)} USD`],
+                        ["ROI a 25 años", `${summary.roi25YrPct.toFixed(1)}%`],
+                        ["Ahorro acumulado a 25 años", `${money(summary.total25YearSavingsUSD)} USD`],
+                      ]
+                    : [["TIR, VAN y ROI", noSavingsLabel]]
+                  ).map(([label, value]) => (
                     <div key={label}>
                       <dt>{label}</dt>
                       <dd>{value}</dd>
