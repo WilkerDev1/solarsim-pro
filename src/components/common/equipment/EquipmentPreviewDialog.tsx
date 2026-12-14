@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Download, FileText, X } from 'lucide-react';
 import { useSimulationStore } from '../../../store/useSimulationStore';

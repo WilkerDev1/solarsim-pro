@@ -1,6 +1,6 @@
 // «Agregar equipo» del catálogo: un solo botón con un menú de dos caminos (escribir los datos a mano o leerlos de la
 // ficha técnica con IA). Teclado: Enter/Espacio abre, flechas recorren, Escape cierra y devuelve el foco al botón.
-import React, { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ChevronDown, FileText, PencilLine, Plus } from 'lucide-react';
 
 export function AddEquipmentMenu({ disabled, onManual, onDatasheet, initiallyOpen = false }: {

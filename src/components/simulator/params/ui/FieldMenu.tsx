@@ -1,8 +1,9 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
-import { Check, ChevronDown } from 'lucide-react';
+import { ChevronDown } from 'lucide-react';
 import { cx } from './cx';
-import { moveActiveIndex, placePopover, type PopoverPlacement } from './selectNavigation';
+import { moveActiveIndex } from './selectNavigation';
+import { PopoverRowContent, usePopover } from './usePopover';
 
 export interface FieldMenuItem {
   label: string;
@@ -39,18 +40,11 @@ const ITEM_HEIGHT = 32;
  */
 export const FieldMenu: React.FC<FieldMenuProps> = ({ ariaLabel, items, attention }) => {
   const menuId = React.useId();
-  const triggerRef = React.useRef<HTMLButtonElement>(null);
-  const panelRef = React.useRef<HTMLDivElement>(null);
   const itemRefs = React.useRef<Array<HTMLButtonElement | null>>([]);
   const [open, setOpen] = React.useState(false);
   const [focusIndex, setFocusIndex] = React.useState(-1);
-  const [place, setPlace] = React.useState<PopoverPlacement | null>(null);
-
-  const reposition = React.useCallback(() => {
-    const anchor = triggerRef.current?.parentElement ?? triggerRef.current;
-    if (!anchor) return;
-    setPlace(placePopover(anchor.getBoundingClientRect(), { width: window.innerWidth, height: window.innerHeight }, items.length * ITEM_HEIGHT + 8));
-  }, [items.length]);
+  // El panel se alinea con el campo completo (el padre de la flecha).
+  const { triggerRef, panelRef, place, setPlace } = usePopover(open, items.length * ITEM_HEIGHT + 8, () => closeMenu(), (trigger) => trigger.parentElement ?? trigger);
 
   const openMenu = (focus: number) => { setFocusIndex(focus); setOpen(true); };
   const closeMenu = (restoreFocus = false) => {
@@ -81,32 +75,10 @@ export const FieldMenu: React.FC<FieldMenuProps> = ({ ariaLabel, items, attentio
     else setFocusIndex(action.index);
   };
 
-  React.useLayoutEffect(() => {
-    if (!open) return undefined;
-    reposition();
-    window.addEventListener('resize', reposition);
-    window.addEventListener('scroll', reposition, true);
-    return () => {
-      window.removeEventListener('resize', reposition);
-      window.removeEventListener('scroll', reposition, true);
-    };
-  }, [open, reposition]);
-
   // El foco entra en el ítem activo en cuanto el panel está colocado.
   React.useEffect(() => {
     if (open && place && focusIndex >= 0) itemRefs.current[focusIndex]?.focus();
   }, [open, place !== null, focusIndex]);
-
-  React.useEffect(() => {
-    if (!open) return undefined;
-    const onPointerDown = (event: PointerEvent) => {
-      const target = event.target as Node;
-      if (triggerRef.current?.contains(target) || panelRef.current?.contains(target)) return;
-      closeMenu();
-    };
-    document.addEventListener('pointerdown', onPointerDown);
-    return () => document.removeEventListener('pointerdown', onPointerDown);
-  }, [open]);
 
   const panel = open && place && typeof document !== 'undefined'
     ? createPortal(
@@ -136,9 +108,7 @@ export const FieldMenu: React.FC<FieldMenuProps> = ({ ariaLabel, items, attentio
               item.checked ? 'cursor-default font-semibold text-pd-accent' : 'font-medium text-pd-text',
             )}
           >
-            <Check size={14} strokeWidth={2.5} aria-hidden="true" className={cx('flex-none', !item.checked && 'invisible')} />
-            <span className="min-w-0 flex-1 truncate">{item.label}</span>
-            {item.hint && <span className="flex-none pl-2 font-mono text-[11px] font-medium text-pd-muted">{item.hint}</span>}
+            <PopoverRowContent checked={!!item.checked} label={item.label} hint={item.hint} />
           </button>
         ))}
       </div>,

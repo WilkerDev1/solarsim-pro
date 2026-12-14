@@ -1,6 +1,6 @@
 import React, { useId, useState } from 'react';
 import { LayoutTemplate, PenLine, Pipette, Save } from 'lucide-react';
-import { QUOTATION_LIBRARY_LIMITS, defaultQuotationSignature, designFromTemplate, templateFromQuotation, type QuotationDesign } from '../../../../shared/quotations';
+import { QUOTATION_LIBRARY_LIMITS, defaultQuotationSignature, designFromTemplate, type QuotationDesign } from '../../../../shared/quotations';
 import type { QuotationContent } from '../../../types/quotation';
 import type { QuotationSignature, QuotationTemplate } from '../../../types/quotationLibrary';
 import { setDesign } from '../../../domain/quotationEdit';
@@ -198,6 +198,3 @@ export const DesignTab: React.FC<DesignTabProps> = ({ content, readOnly, canSave
     </>
   );
 };
-
-/** Contenido de plantilla a partir de la cotización (lo usa «Guardar como plantilla»). */
-export const templateContentOf = (content: QuotationContent, name: string) => templateFromQuotation(content, name);

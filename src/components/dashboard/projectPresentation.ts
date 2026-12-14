@@ -51,11 +51,6 @@ export function projectDateStamps(project: Pick<ProjectSimulation, 'createdAt' |
   return [stamp('created', project.createdAt), stamp('updated', project.updatedAt)].filter((s): s is ProjectDateStamp => s !== null);
 }
 
-/** Una sola fecha de la propuesta (para columnas separadas); "—" si falta o no es válida. */
-export function projectDateText(project: Pick<ProjectSimulation, 'createdAt' | 'updatedAt'>, kind: ProjectDateKind): string {
-  return projectDateStamps(project).find((s) => s.kind === kind)?.text ?? '—';
-}
-
 /** "Creada 12/10/2026 · Actualizada 2/11/2026" (`short`: "Act."); "Sin fecha" si ninguna es válida. */
 export function projectDateSummary(project: Pick<ProjectSimulation, 'createdAt' | 'updatedAt'>, labels: ProjectDateLabels = 'long'): string {
   const stamps = projectDateStamps(project);

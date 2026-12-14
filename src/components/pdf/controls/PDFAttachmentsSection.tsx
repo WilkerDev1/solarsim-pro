@@ -247,20 +247,10 @@ export const PDFAttachmentsSection: React.FC<PDFAttachmentsSectionProps> = ({ is
     }
   };
 
-  const handleToggleEnabled = (id: string, enabled: boolean) => {
-    const list = getLatestAttachments();
-    doUpdateDoc({ attachedPdfs: list.map((att) => (att.id === id ? { ...att, enabled } : att)) });
-  };
-
-  const handleToggleAddToToc = (id: string, addToTableOfContents: boolean) => {
-    const list = getLatestAttachments();
-    doUpdateDoc({ attachedPdfs: list.map((att) => (att.id === id ? { ...att, addToTableOfContents } : att)) });
-  };
-
-  const handleUpdateTitle = (id: string, title: string) => {
-    const list = getLatestAttachments();
-    doUpdateDoc({ attachedPdfs: list.map((att) => (att.id === id ? { ...att, title } : att)) });
-  };
+  const patchAttachment = (id: string, patch: Partial<AttachedPDFDocument>) => doUpdateDoc({ attachedPdfs: getLatestAttachments().map((att) => (att.id === id ? { ...att, ...patch } : att)) });
+  const handleToggleEnabled = (id: string, enabled: boolean) => patchAttachment(id, { enabled });
+  const handleToggleAddToToc = (id: string, addToTableOfContents: boolean) => patchAttachment(id, { addToTableOfContents });
+  const handleUpdateTitle = (id: string, title: string) => patchAttachment(id, { title });
 
   // Removing an automatic datasheet dismisses it, so the sync does not attach it again.
   const handleRemoveAttachment = async (id: string) => {

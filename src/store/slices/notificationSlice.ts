@@ -1,7 +1,7 @@
 import { SimulationSlice, NotificationSlice } from '../types';
 import { TeamNotification } from '../../types';
 
-export const createNotificationSlice: SimulationSlice<NotificationSlice> = (set, get) => ({
+export const createNotificationSlice: SimulationSlice<NotificationSlice> = (set) => ({
   notifications: [],
   unreadNotificationsCount: 0,
 

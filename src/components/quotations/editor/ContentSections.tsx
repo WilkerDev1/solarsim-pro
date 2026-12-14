@@ -2,7 +2,7 @@ import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { AlignLeft, ArrowDown, ArrowUp, Building2, Check, ChevronDown, Copy, CornerDownRight, Eye, FileSymlink, MoreHorizontal, Package, Plus, RefreshCw, Trash2, Unlink } from 'lucide-react';
 import { confirmAction } from '../../common/confirmAction';
 import {
-  QUOTATION_LIMITS, QUOTATION_SHEET_TEXTS, computeQuotationTotals, currencySymbol, formatAmount, formatExchangeRate, formatMoney, formatQuantity, toCents,
+  QUOTATION_LIMITS, QUOTATION_SHEET_TEXTS, computeQuotationTotals, currencySymbol, formatAmount, formatExchangeRate, formatQuantity, toCents,
   type QuotationCurrency,
 } from '../../../../shared/quotations';
 import type { QuotationContent, QuotationLine } from '../../../types/quotation';
@@ -433,18 +433,3 @@ export const NotesSection: React.FC<SectionProps> = ({ content, readOnly, edit }
     <TextField label="Notas" multiline rows={4} value={content.notes} readOnly={readOnly} maxLength={QUOTATION_LIMITS.notes} onCommit={(notes) => edit((c) => setDocumentFields(c, { notes }))} />
   </Card>
 );
-
-export const SummarySection: React.FC<{ content: QuotationContent }> = ({ content }) => {
-  const totals = useMemo(() => computeQuotationTotals(content), [content]);
-  return (
-    <section className="qe-card qe-summary" aria-labelledby="qe-summary-title">
-      <h2 id="qe-summary-title">Resumen</h2>
-      <dl>
-        <div><dt>{QUOTATION_SHEET_TEXTS.subtotal}</dt><dd>{formatMoney(totals.subtotalCents, content.currency)}</dd></div>
-        {totals.discountCents > 0 && <div><dt>{QUOTATION_SHEET_TEXTS.discount}</dt><dd>{formatMoney(-totals.discountCents, content.currency)}</dd></div>}
-        <div><dt>{QUOTATION_SHEET_TEXTS.itbis}</dt><dd>{formatMoney(totals.taxCents, content.currency)}</dd></div>
-        <div className="qe-summary-total"><dt>Total</dt><dd>{formatMoney(totals.totalCents, content.currency)}</dd></div>
-      </dl>
-    </section>
-  );
-};

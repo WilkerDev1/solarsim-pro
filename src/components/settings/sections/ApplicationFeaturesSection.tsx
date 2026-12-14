@@ -1,5 +1,5 @@
 import { isAdminRole } from '../../../../shared/permissions';
-import React, { useEffect } from 'react';
+import { useEffect } from 'react';
 import { LockKeyhole, RefreshCw } from 'lucide-react';
 import { BUILT_IN_APPLICATION_FEATURES, APPLICATION_FEATURES, featureScope, type ApplicationFeatureId } from '../../../../shared/applicationFeatures';
 import { FEATURE_POLICY_V2_CLIENT_VERSION, FEATURE_POLICY_V3_CLIENT_VERSION } from '../../../../shared/clientVersion';

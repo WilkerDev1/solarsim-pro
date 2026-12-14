@@ -1,7 +1,6 @@
 // Ofertas dentro del editor del equipo: lista (Editar / Eliminar) y el formulario único `OfferFields` con las mismas
 // reglas que el modal de precios y la vista Proveedores (src/features/equipmentPrices/offerForm.ts). Las ofertas se
 // guardan con el equipo; el borrador abierto lo guarda el modal (`resolvePendingOffer`) al confirmar el equipo.
-import React from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import type { EquipmentSupplierPrice } from '../../../types/equipment';
 import { buildOffer, draftFromOffer, validateOfferDraft, type OfferDraft, type OfferValidation } from '../../../features/equipmentPrices/offerForm';

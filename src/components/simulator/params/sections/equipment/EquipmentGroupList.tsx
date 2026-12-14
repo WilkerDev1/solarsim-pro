@@ -110,32 +110,24 @@ export const EquipmentGroupList: React.FC<EquipmentGroupListProps> = ({ kind, mo
     const id = `${baseId}-${index}`;
     const brandValue = view.brandModel || (index === 0 ? config.manualBrandFallback : '');
     const price = prices?.[index];
-    if (price) {
-      return (
-        <>
-          <div className="min-w-0">
-            <label htmlFor={`${id}-brand`} className={fieldLabel}>Marca y modelo</label>
-            <Field id={`${id}-brand`} value={brandValue} onChange={value => actions.setBrand(index, value)} />
-          </div>
-          <div className="min-w-0">
-            <label htmlFor={`${id}-magnitude`} className={fieldLabel}>{config.magnitudeLabel}</label>
-            <Field id={`${id}-magnitude`} type="number" mono min={config.magnitudeMin} step={config.magnitudeStep} value={view.magnitude ?? ''} onChange={value => actions.setMagnitude(index, parseFloat(value) || 0)} />
-          </div>
-          {priceRows(view, index, price)}
-        </>
-      );
-    }
+    const brandField = (
+      <div className="min-w-0">
+        <label htmlFor={`${id}-brand`} className={fieldLabel}>Marca y modelo</label>
+        <Field id={`${id}-brand`} value={brandValue} onChange={value => actions.setBrand(index, value)} />
+      </div>
+    );
+    const magnitudeField = (
+      <div className="min-w-0">
+        <label htmlFor={`${id}-magnitude`} className={fieldLabel}>{config.magnitudeLabel}</label>
+        <Field id={`${id}-magnitude`} type="number" mono min={config.magnitudeMin} step={config.magnitudeStep} value={view.magnitude ?? ''} onChange={value => actions.setMagnitude(index, parseFloat(value) || 0)} />
+      </div>
+    );
+    if (price) return <>{brandField}{magnitudeField}{priceRows(view, index, price)}</>;
     return (
       <>
-        <div className="min-w-0">
-          <label htmlFor={`${id}-brand`} className={fieldLabel}>Marca y modelo</label>
-          <Field id={`${id}-brand`} value={brandValue} onChange={value => actions.setBrand(index, value)} />
-        </div>
+        {brandField}
         <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2.5">
-          <div className="min-w-0">
-            <label htmlFor={`${id}-magnitude`} className={fieldLabel}>{config.magnitudeLabel}</label>
-            <Field id={`${id}-magnitude`} type="number" mono min={config.magnitudeMin} step={config.magnitudeStep} value={view.magnitude ?? ''} onChange={value => actions.setMagnitude(index, parseFloat(value) || 0)} />
-          </div>
+          {magnitudeField}
           <div><span className={fieldLabel}>Cantidad</span>{stepper(view, index, index === 0 && autoCalculate?.checked, true)}</div>
         </div>
         {index === 0 && autoCalculate && <AutoCalculateRow kindNoun={config.plural} auto={autoCalculate} />}

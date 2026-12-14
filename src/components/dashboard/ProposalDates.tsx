@@ -1,4 +1,3 @@
-import React from 'react';
 import type { ProjectSimulation } from '../../types';
 import { projectDateLabel, projectDateStamps, type ProjectDateLabels } from './projectPresentation';
 

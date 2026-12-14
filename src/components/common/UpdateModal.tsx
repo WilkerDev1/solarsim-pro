@@ -114,6 +114,13 @@ export const UpdateModal: React.FC = () => {
   };
 
   const handleOpenUrl = (url: string) => { void openExternalUrl(url); };
+  const directDownload = (url: string, icon: React.ReactNode, label: string) => (
+    <button onClick={() => handleOpenUrl(url)}
+      className="p-2 rounded-lg border text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer border-slate-300 bg-white hover:bg-slate-50 text-slate-800 dark:border-[#343446] dark:bg-[#1a1a24] dark:hover:bg-[#242432] dark:text-zinc-200">
+      {icon}
+      <span>{label}</span>
+    </button>
+  );
 
   return (
     <dialog ref={dialog} aria-modal="true" aria-labelledby={titleId} onCancel={(event) => { event.preventDefault(); closeUpdateModal(); }}
@@ -214,16 +221,8 @@ export const UpdateModal: React.FC = () => {
 
                   {/* Direct Download Options */}
                   <div className="grid grid-cols-2 gap-2 pt-1">
-                    <button onClick={() => handleOpenUrl(pacmanUrl)}
-                      className={`p-2 rounded-lg border text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer border-slate-300 bg-white hover:bg-slate-50 text-slate-800 dark:border-[#343446] dark:bg-[#1a1a24] dark:hover:bg-[#242432] dark:text-zinc-200`}>
-                      <Package className="w-3.5 h-3.5 text-cyan-400" />
-                      <span>Descargar .pacman</span>
-                    </button>
-                    <button onClick={() => handleOpenUrl(appImageUrl)}
-                      className={`p-2 rounded-lg border text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer border-slate-300 bg-white hover:bg-slate-50 text-slate-800 dark:border-[#343446] dark:bg-[#1a1a24] dark:hover:bg-[#242432] dark:text-zinc-200`}>
-                      <Download className="w-3.5 h-3.5 text-emerald-400" />
-                      <span>Descargar AppImage</span>
-                    </button>
+                    {directDownload(pacmanUrl, <Package className="w-3.5 h-3.5 text-cyan-400" />, 'Descargar .pacman')}
+                    {directDownload(appImageUrl, <Download className="w-3.5 h-3.5 text-emerald-400" />, 'Descargar AppImage')}
                   </div>
                 </div>
               ) : (
@@ -235,16 +234,8 @@ export const UpdateModal: React.FC = () => {
                     <span aria-live="polite">{waitingForSave ? WAITING_FOR_SAVE : 'Actualizar con 1 Clic (.deb)'}</span>
                   </button>
                   <div className="grid grid-cols-2 gap-2">
-                    <button onClick={() => handleOpenUrl(debUrl)}
-                      className={`p-2 rounded-lg border text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer border-slate-300 bg-white hover:bg-slate-50 text-slate-800 dark:border-[#343446] dark:bg-[#1a1a24] dark:hover:bg-[#242432] dark:text-zinc-200`}>
-                      <Package className="w-3.5 h-3.5 text-cyan-400" />
-                      <span>Descargar .deb</span>
-                    </button>
-                    <button onClick={() => handleOpenUrl(appImageUrl)}
-                      className={`p-2 rounded-lg border text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer border-slate-300 bg-white hover:bg-slate-50 text-slate-800 dark:border-[#343446] dark:bg-[#1a1a24] dark:hover:bg-[#242432] dark:text-zinc-200`}>
-                      <Download className="w-3.5 h-3.5 text-emerald-400" />
-                      <span>Descargar AppImage</span>
-                    </button>
+                    {directDownload(debUrl, <Package className="w-3.5 h-3.5 text-cyan-400" />, 'Descargar .deb')}
+                    {directDownload(appImageUrl, <Download className="w-3.5 h-3.5 text-emerald-400" />, 'Descargar AppImage')}
                   </div>
                 </div>
               )}

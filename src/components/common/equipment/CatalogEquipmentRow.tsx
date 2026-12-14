@@ -1,4 +1,3 @@
-import React from "react";
 import { Trash2 } from "lucide-react";
 import type { SolarEquipmentItem } from "../../../types/equipment";
 import { EquipmentPreviewThumb } from "./EquipmentPreviewThumb";

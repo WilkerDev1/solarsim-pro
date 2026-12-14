@@ -10,7 +10,7 @@
 // Lo que cambia de un modelo a otro (docs: thinking, structured-outputs, preserved-thinking/prefix-checks) está en `profileOf`.
 import Anthropic from '@anthropic-ai/sdk';
 import { jsonSchemaOutputFormat } from '@anthropic-ai/sdk/helpers/json-schema';
-import { assembleResponse, attemptTimeout, DEFAULT_LLM_TIMEOUT_MS, MAX_MODEL_PAGES, parseJsonObject, startAttempt } from './adapterSupport';
+import { assembleResponse, attemptTimeout, DEFAULT_LLM_TIMEOUT_MS, MAX_MODEL_PAGES, modelId as cleanModelId, parseJsonObject, startAttempt } from './adapterSupport';
 import { LlmError, llmErrorFromAnthropicHttp, type LlmErrorDetails, type LlmErrorKind } from './errors';
 import { ANTHROPIC_PART_TAG, isAnthropicPart } from './types';
 import type {
@@ -39,6 +39,7 @@ export interface AnthropicLlmClientOptions {
 }
 
 const fail = (kind: LlmErrorKind, details: LlmErrorDetails = {}) => new LlmError(kind, { provider: 'anthropic', ...details });
+const modelId = (model: string) => cleanModelId(model, 'anthropic');
 
 // ----- stop_reason: del SDK al conjunto propio. `satisfies` obliga a decidir cada valor que añada una versión nueva del SDK.
 const STOP_REASONS = {
@@ -78,12 +79,6 @@ function profileOf(model: string): ModelProfile {
     forcedTools: version <= 500 || (family === 'haiku' && version === 505),
     maxOutputTokens: adaptive ? 128_000 : version >= 405 || family === 'sonnet' ? 64_000 : 32_000,
   };
-}
-
-function modelId(model: string): string {
-  const id = model?.trim().replace(/^models\//, '');
-  if (!id || !/^[a-zA-Z0-9._-]+$/.test(id)) throw fail('bad_request', { message: 'El identificador del modelo Claude no es válido.' });
-  return id;
 }
 
 // ----- Historial: del puerto a `messages`.

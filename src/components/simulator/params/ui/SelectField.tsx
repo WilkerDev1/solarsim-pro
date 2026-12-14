@@ -1,8 +1,9 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
-import { Check, ChevronDown } from 'lucide-react';
+import { ChevronDown } from 'lucide-react';
 import { cx, fieldShell } from './cx';
-import { extendTypeAhead, findTypeAheadMatch, moveActiveIndex, placePopover, resolveSelectKey, type PopoverPlacement, type TypeAheadState } from './selectNavigation';
+import { extendTypeAhead, findTypeAheadMatch, moveActiveIndex, resolveSelectKey, type TypeAheadState } from './selectNavigation';
+import { POPOVER_PANEL_CLASS, PopoverRowContent, usePopover } from './usePopover';
 
 export interface SelectOption {
   value: string;
@@ -31,25 +32,15 @@ const OPTION_HEIGHT = 32;
 /** Listbox propio (combobox select-only de WAI-ARIA): el botón completo abre un panel en un portal, el foco no sale del botón. */
 export const SelectField: React.FC<SelectFieldProps> = ({ value, onChange, options, id, ariaLabel, disabled, badge, defaultOpen }) => {
   const listId = React.useId();
-  const triggerRef = React.useRef<HTMLButtonElement>(null);
-  const panelRef = React.useRef<HTMLDivElement>(null);
   const typeAhead = React.useRef<TypeAheadState>({ buffer: '', at: 0 });
   const centerOnOpen = React.useRef(false);
   const [open, setOpen] = React.useState(Boolean(defaultOpen) && !disabled);
   const [active, setActive] = React.useState(-1);
-  const [place, setPlace] = React.useState<PopoverPlacement | null>(null);
 
   const selectedIndex = options.findIndex(option => option.value === value);
   const selected = options[selectedIndex];
   const optionId = (index: number) => `${listId}-opt-${index}`;
-  const desiredHeight = Math.min(PANEL_MAX_HEIGHT, options.length * OPTION_HEIGHT + 8);
-
-  const reposition = React.useCallback(() => {
-    const trigger = triggerRef.current;
-    if (!trigger) return;
-    const rect = trigger.getBoundingClientRect();
-    setPlace(placePopover(rect, { width: window.innerWidth, height: window.innerHeight }, desiredHeight));
-  }, [desiredHeight]);
+  const { triggerRef, panelRef, place, setPlace } = usePopover(open, Math.min(PANEL_MAX_HEIGHT, options.length * OPTION_HEIGHT + 8), () => closeList());
 
   const openList = (nextActive?: number) => {
     if (disabled || !options.length) return;
@@ -70,30 +61,6 @@ export const SelectField: React.FC<SelectFieldProps> = ({ value, onChange, optio
   };
 
   React.useEffect(() => { if (disabled && open) closeList(); }, [disabled, open]);
-
-  // Posición: al abrir y al desplazar o redimensionar cualquier contenedor (el dock hace scroll).
-  React.useLayoutEffect(() => {
-    if (!open) return undefined;
-    reposition();
-    window.addEventListener('resize', reposition);
-    window.addEventListener('scroll', reposition, true);
-    return () => {
-      window.removeEventListener('resize', reposition);
-      window.removeEventListener('scroll', reposition, true);
-    };
-  }, [open, reposition]);
-
-  // Clic fuera: cierra sin mover el foco.
-  React.useEffect(() => {
-    if (!open) return undefined;
-    const onPointerDown = (event: PointerEvent) => {
-      const target = event.target as Node;
-      if (triggerRef.current?.contains(target) || panelRef.current?.contains(target)) return;
-      closeList();
-    };
-    document.addEventListener('pointerdown', onPointerDown);
-    return () => document.removeEventListener('pointerdown', onPointerDown);
-  }, [open]);
 
   // Mantiene visible la opción activa; al abrir centra la seleccionada.
   React.useLayoutEffect(() => {
@@ -134,15 +101,13 @@ export const SelectField: React.FC<SelectFieldProps> = ({ value, onChange, optio
     ? createPortal(
       <div ref={panelRef} id={listId} role="listbox" aria-label={ariaLabel} onMouseDown={event => event.preventDefault()}
         style={{ top: place.top, bottom: place.bottom, left: place.left, minWidth: place.minWidth, maxHeight: place.maxHeight, transformOrigin: place.placement === 'top' ? 'bottom left' : 'top left' }}
-        className="pd-select-panel fixed z-[1100] w-max max-w-[min(20rem,calc(100vw-1rem))] overflow-y-auto overscroll-contain rounded-lg border border-pd-border bg-pd-panel p-1 shadow-lg">
+        className={POPOVER_PANEL_CLASS}>
         {options.map((option, index) => {
           const isSelected = index === selectedIndex;
           return (
             <div key={option.value} id={optionId(index)} role="option" aria-selected={isSelected} onMouseMove={() => { if (active !== index) setActive(index); }} onClick={() => choose(index)}
               className={cx('flex h-8 cursor-pointer items-center gap-2 rounded-md px-2 text-[13px]', index === active && 'bg-pd-field', isSelected ? 'font-semibold text-pd-accent' : 'font-medium text-pd-text')}>
-              <Check size={14} strokeWidth={2.5} aria-hidden="true" className={cx('flex-none', !isSelected && 'invisible')} />
-              <span className="min-w-0 flex-1 truncate">{option.label}</span>
-              {option.hint && <span className="flex-none pl-2 font-mono text-[11px] font-medium text-pd-muted">{option.hint}</span>}
+              <PopoverRowContent checked={isSelected} label={option.label} hint={option.hint} />
             </div>
           );
         })}

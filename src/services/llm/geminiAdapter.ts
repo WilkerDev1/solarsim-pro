@@ -21,7 +21,7 @@ import {
   type Model,
   type Part,
 } from '@google/genai/web';
-import { assembleResponse, DEFAULT_LLM_TIMEOUT_MS, MAX_MODEL_PAGES, parseJsonObject, startAttempt } from './adapterSupport';
+import { assembleResponse, DEFAULT_LLM_TIMEOUT_MS, MAX_MODEL_PAGES, modelId as cleanModelId, parseJsonObject, startAttempt } from './adapterSupport';
 import { LlmError, llmErrorFromHttp } from './errors';
 import { isAnthropicPart } from './types';
 import type {
@@ -131,11 +131,7 @@ function assertNotBlocked(response: GenerateContentResponse) {
 const buildResponse = (model: string, parts: LlmPart[], rawFinishReason: string | undefined, usage: LlmUsage | undefined): LlmResponse =>
   assembleResponse(model, parts, mapFinishReason(rawFinishReason), rawFinishReason, usage);
 
-function modelId(model: string): string {
-  const id = model?.trim().replace(/^models\//, '');
-  if (!id || !/^[a-zA-Z0-9._-]+$/.test(id)) throw new LlmError('bad_request', { message: 'El identificador del modelo Gemini no es válido.' });
-  return id;
-}
+const modelId = (model: string) => cleanModelId(model, 'gemini');
 
 // ----- Errores del SDK → LlmError.
 function translateSdkError(error: unknown): LlmError {

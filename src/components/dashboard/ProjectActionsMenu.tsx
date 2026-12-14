@@ -1,6 +1,6 @@
 import { isReaderRole } from '../../../shared/permissions';
 import { restrictionText } from '../../features/session/cloudAccess';
-import React, { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AlertTriangle, Copy, FilePlus2, FileText, FolderInput, GitBranch, MoreHorizontal, Loader2, Share2, Trash2, UserRound } from 'lucide-react';
 import { ProjectSimulation } from '../../types';

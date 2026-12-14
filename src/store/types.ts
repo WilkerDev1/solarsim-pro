@@ -13,7 +13,6 @@ import {
   DocumentLayoutSettings,
   SyncSettings,
   UserProfile,
-  UserRole,
   ProjectFolder,
   CompanyProfile,
   LocalUserProfile,
