@@ -3,6 +3,7 @@ import { isValidGridUseCharge, MAX_GRID_USE_CHARGE_DOP_PER_KWH } from '../../sha
 import { normalizeTariffCode, tariffMatrixKey } from '../../shared/tariffRules';
 import { FixedChargeTier, GlobalTariffMatrix, UtilityDistributor, UtilityTariffDetails } from '../types/tariffs';
 import { getTariffSource, gridUseChargeReference, knownTariffPeriod, TARIFF_DISTRIBUTORS, tariffSourceFieldLabel } from './aiTariffContext';
+import { foldText } from '../../shared/text';
 
 const numericFields = ['baseEnergyRateDOP', 'baseEnergyRateUSD', 'fixedChargeDOP', 'fixedChargeUSD', 'demandChargePerKWDOP', 'demandChargePerKWUSD', 'peakEnergyRateDOP', 'offPeakEnergyRateDOP', 'netMeteringRetentionPct'] as const;
 const record = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
@@ -117,7 +118,7 @@ export function mergeExtractedTariffs(raw: unknown, current: GlobalTariffMatrix)
 // Revisión del escáner de resoluciones: origen, procedencia, comparación con la matriz y tarifas no soportadas.
 // ---------------------------------------------------------------------------------------------------------------------------
 
-const fold = (value: string) => value.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+const fold = (value: string) => foldText(value).replace(/\s+/g, ' ').trim();
 const optionalText = (value: unknown, max = 500) => (typeof value === 'string' && value.trim() && value.length <= max ? value.trim() : null);
 /** Lo observado nunca se pierde por largo: una cadena no vacía cuenta como observada (y se valida entera). */
 const observedText = (value: unknown) => (typeof value === 'string' && value.trim() ? value.trim() : null);

@@ -7,8 +7,9 @@ import type { ProjectSimulation } from '../../types';
 import type { QuotationDeletionCommand, QuotationRecord } from '../../types/quotation';
 import { compareQuotationsByIssueDate } from '../../utils/quotationSummary';
 import { DOCUMENT_STATUS_LABELS } from '../../utils/clientSummary';
+import { foldText } from '../../../shared/text';
 
-const searchKey = (value: string | undefined) => (value ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
+const searchKey = (value: string | undefined) => foldText(value).trim();
 
 /** Ids con un borrado en cola: ya no se listan (el store las quita, esto lo asegura también para copias antiguas). */
 const pendingDeletion = (queue: readonly Pick<QuotationDeletionCommand, 'id' | 'rejected'>[] | undefined) =>

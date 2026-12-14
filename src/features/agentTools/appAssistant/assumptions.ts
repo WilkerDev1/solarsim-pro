@@ -19,6 +19,7 @@ import { NEW_PROPOSAL_DEFAULTS } from '../../../domain/newProposal';
 import { SIZING_ASSUMPTIONS, type SizingAssumptionUsed } from '../../../domain/sizing';
 import { findProjectField, parseFieldPath, readPath } from '../../../domain/projectFields';
 import { ASSUMPTION_RULES, isValidAssumption, type AssumptionKey } from '../../../../shared/assumptions';
+import { isRecord } from '../../../../shared/text';
 
 export const ASSUMPTION_SOURCES = ['settings', 'factory', 'sizing', 'proposal'] as const;
 export type AssumptionSource = (typeof ASSUMPTION_SOURCES)[number];
@@ -50,7 +51,6 @@ export interface AssumptionReferences {
 export type AssumptionValidation = { ok: true; assumption: DeclaredAssumption } | { ok: false; reason: string };
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /** Hojas de SIZING_ASSUMPTIONS por ruta (`battery.peakDailyFraction`), en orden de declaración. */
 function sizingLeaves(value: Record<string, unknown> = SIZING_ASSUMPTIONS as unknown as Record<string, unknown>, prefix = ''): [string, unknown][] {

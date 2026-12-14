@@ -5,13 +5,12 @@ import type { AgentCard } from '../../../shared/agentCards';
 import type { AgentActivityEntry, AgentChange } from '../../store/slices/agentSlice';
 import { useSimulationStore } from '../../store/useSimulationStore';
 import { fingerprint, matchesFingerprint } from '../../store/agentActivity/undoFingerprint';
-import { isWriterRole } from '../../../shared/permissions';
 import { canEditCommercial } from '../proposals/commercial';
 import { effectiveGenericPrice, priceFeatureActive } from '../../store/slices/equipmentPriceSlice';
 import { energyCalculationMode } from '../../../shared/applicationFeatures';
 import { effectiveFeatureSettings } from '../application/featurePolicy';
 import type { ProjectSimulation } from '../../types';
-import { visibleAssistantEquipment, visibleAssistantProjects } from '../assistant/tools';
+import { canWriteWorkspace, visibleAssistantEquipment, visibleAssistantProjects } from '../assistant/tools';
 
 export interface AgentToolContext {
   source: AgentSource;
@@ -57,13 +56,7 @@ export interface NativeResult { data?: unknown; cards?: AgentCard[]; plan?: Nati
 export type NativeHandler = (args: Record<string, any>, ctx: AgentToolContext) => NativeResult | Promise<NativeResult>;
 
 export const store = () => useSimulationStore.getState();
-export { fingerprint, matchesFingerprint };
-
-export function canWriteWorkspace(): boolean {
-  const s = store();
-  const user = s.syncSettings.currentUser;
-  return user ? !!s.syncSettings.authToken && isWriterRole(user.role) : s.workspaceScope === 'local';
-}
+export { canWriteWorkspace, fingerprint, matchesFingerprint };
 
 /** Motivo de `canWriteWorkspace() === false`: sesión expirada o rol de solo lectura. */
 export const workspaceReadOnlyMessage = (): string => readOnlyMessage(store().syncSettings);

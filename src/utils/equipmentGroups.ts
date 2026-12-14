@@ -2,6 +2,7 @@ import type { BatteryItemSpec, InverterItemSpec, PanelItemSpec, SystemSpecs } fr
 import type { SolarEquipmentItem } from '../types/equipment';
 import type { EquipmentKind } from '../../shared/equipment';
 import { DEFAULT_UNIT_PRICE_USD, LIST_KEY, applyLegacyEquipmentPatch, editEquipment, migrateLegacySpecs } from '../../shared/equipment';
+import { foldText } from '../../shared/text';
 
 /**
  * Compuertas del cliente sobre `shared/equipment` (ADR 0001). Los grupos (`panels`, `inverters`, `batteries`) son
@@ -59,7 +60,7 @@ export type CatalogLinkedGroup = { id?: string; catalogItemId?: string; manualMo
 export type CatalogLinkPatch = { catalogItemId?: string; manualModel?: true };
 
 /** Nombre sin diferencias de mayúsculas, acentos ni espacios: «  panel  K 550 » es el mismo modelo que «Panel K 550». */
-export const normalizeModelName = (name: string) => name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().split(/\s+/).filter(Boolean).join(' ');
+export const normalizeModelName = (name: string) => foldText(name).split(/\s+/).filter(Boolean).join(' ');
 
 /**
  * Identidad de catálogo que debe olvidar un grupo cuando su marca/modelo se reescribe a mano. Solo cambios de

@@ -14,9 +14,9 @@
   /* Anillo de foco por teclado (≥ 3:1 sobre lienzo, tarjetas y superficies elevadas). */
   --chat-focus: #111114; --chat-user: #111114; --chat-user-text: #ffffff; --chat-user-border: #111114; --chat-ember: #e8541e; --chat-ember-ink: #b53d0e;
   --chat-ember-soft: #fcebe2; --chat-solar: #b53d0e; --chat-green: #0d7a4e; --chat-green-ink: #ffffff; --chat-green-soft: #e3f3eb; --chat-warn: #b45309;
-  --chat-warn-bg: #fdf3e1; --chat-warn-border: #f1c98a; --chat-warn-text: #7a3e06; --chat-block-bg: #fdecec; --chat-block-border: #f0b4b4;
-  --chat-block-text: #8f1d1d; --chat-info-bg: #f1f1ee; --chat-info-border: #dcdbd5; --chat-info-text: #2b2b31; --chat-orb-hi: #ffffff; --chat-orb-mid: #d6d5cf;
-  --chat-orb-low: #8a8983; --chat-orb-dot: #9b9a93; --chat-shadow: 0 1px 2px rgb(17 17 20 / 0.05), 0 12px 30px -16px rgb(17 17 20 / 0.22);
+  --chat-warn-bg: #fdf3e1; --chat-warn-text: #7a3e06; --chat-block-bg: #fdecec; --chat-block-border: #f0b4b4;
+  --chat-block-text: #8f1d1d; --chat-info-bg: #f1f1ee; --chat-info-text: #2b2b31; --chat-orb-hi: #ffffff; --chat-orb-mid: #d6d5cf;
+  --chat-orb-low: #8a8983; --chat-shadow: 0 1px 2px rgb(17 17 20 / 0.05), 0 12px 30px -16px rgb(17 17 20 / 0.22);
   --chat-shadow-float: 0 2px 6px rgb(17 17 20 / 0.05), 0 18px 40px -18px rgb(17 17 20 / 0.32);
   --chat-shadow-panel: 0 2px 8px rgb(17 17 20 / 0.06), 0 28px 60px -24px rgb(17 17 20 / 0.36); --aia-color: var(--chat-ember);
 }
@@ -24,9 +24,9 @@
   --chat-bg: #0b0b0e; --chat-panel: #141418; --chat-raised: #1e1e24; --chat-text: #f4f4f6; --chat-muted: #a1a1aa; --chat-border: #26262e;
   --chat-hairline: #2a2a33; --chat-control-border: #6e6e78; --chat-ink: #f4f4f6; --chat-on-ink: #0b0b0e; --chat-focus: #f4f4f6; --chat-user: #23232b;
   --chat-user-text: #fafafa; --chat-user-border: #34343f; --chat-ember: #ff6b35; --chat-ember-ink: #ff8a5c; --chat-ember-soft: #2a1710; --chat-solar: #ff8a5c;
-  --chat-green: #4ade80; --chat-green-ink: #052e16; --chat-green-soft: #0f2a1b; --chat-warn: #fbbf24; --chat-warn-bg: #2a1f0b; --chat-warn-border: #6b4e16;
+  --chat-green: #4ade80; --chat-green-ink: #052e16; --chat-green-soft: #0f2a1b; --chat-warn: #fbbf24; --chat-warn-bg: #2a1f0b;
   --chat-warn-text: #fde3a7; --chat-block-bg: #2a1316; --chat-block-border: #6b2a32; --chat-block-text: #ffc9cf; --chat-info-bg: #1a1a20;
-  --chat-info-border: #33333d; --chat-info-text: #e4e4e7; --chat-orb-hi: #e9e9ee; --chat-orb-mid: #3c3c46; --chat-orb-low: #121216; --chat-orb-dot: #55555f;
+  --chat-info-text: #e4e4e7; --chat-orb-hi: #e9e9ee; --chat-orb-mid: #3c3c46; --chat-orb-low: #121216;
   --chat-shadow: 0 1px 2px rgb(0 0 0 / 0.5), 0 14px 32px -16px rgb(0 0 0 / 0.8);
   --chat-shadow-float: 0 2px 8px rgb(0 0 0 / 0.5), 0 20px 44px -18px rgb(0 0 0 / 0.9);
   --chat-shadow-panel: 0 2px 10px rgb(0 0 0 / 0.55), 0 30px 64px -24px rgb(0 0 0 / 0.95);

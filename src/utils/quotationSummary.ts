@@ -9,6 +9,7 @@ import {
 } from '../../shared/quotations';
 import type { QuotationChange, QuotationDeletionCommand, QuotationRecord } from '../types/quotation';
 import { isProjectInFolderView } from './folderVisibility';
+import { foldText, shortIsoDate } from '../../shared/text';
 
 export type QuotationView = 'all' | 'draft' | 'issued' | 'accepted' | 'expired' | 'rejected' | 'void';
 
@@ -117,7 +118,7 @@ export function summarizeQuotations(quotations: readonly QuotationRecord[], toda
 export interface QuotationFilter extends QuotationFolderScope { view: QuotationView; query: string; currency: 'all' | QuotationCurrency; today: string; }
 
 /** Minúsculas sin acentos, para buscar sin importar cómo se escribió. */
-const searchKey = (value: string) => value.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
+const searchKey = (value: string) => foldText(value).trim();
 
 /** Fecha de emisión descendente; a igual fecha, número descendente y después la creación más reciente. */
 export function compareQuotationsByIssueDate(a: QuotationRecord, b: QuotationRecord): number {
@@ -140,15 +141,8 @@ export function filterQuotations(quotations: readonly QuotationRecord[], filter:
     .sort(compareQuotationsByIssueDate);
 }
 
-const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
-
-/** '2026-11-23' → '23 nov 2026' (sin Intl: no depende del idioma del sistema). Lo que no sea una fecha → '—'. */
-export function formatQuotationDate(iso: string | null | undefined): string {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso ?? '');
-  const month = match ? Number(match[2]) : 0;
-  if (!match || month < 1 || month > 12) return '—';
-  return `${Number(match[3])} ${MONTHS[month - 1]} ${match[1]}`;
-}
+/** '2026-11-23' → '23 nov 2026'. Lo que no sea una fecha → '—'. */
+export const formatQuotationDate = (iso: string | null | undefined): string => shortIsoDate(iso) ?? '—';
 
 /**
  * Vigencia en la lista. Borradores y emitidas dicen si vencen o vencieron (decidido con `effectiveQuotationStatus`; el

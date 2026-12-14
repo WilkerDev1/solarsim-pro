@@ -25,6 +25,7 @@ import {
   hasSavingsComparison, noSavingsNote, resolveGeneratorCostPerKWh, resolveSavingsBasis, resolveSupplyAlternative, savingsValuationCostPerKWh,
 } from '../../../shared/offGridSupply';
 import type { AssistantAction, AssistantToolCall, AssistantToolResult } from './types';
+import { foldText } from '../../../shared/text';
 /** Campos escalares del asistente que equivalen a un dato de grupo; el almacén los aplica al grupo único. */
 const SCALAR_EQUIPMENT_FIELDS: Record<string, EquipmentKind> = {
   panelPowerW: 'panel', panelCount: 'panel', panelUnitPriceUSD: 'panel', inverterPowerKW: 'inverter', inverterCount: 'inverter',
@@ -36,7 +37,6 @@ export function assistantOwner() {
   return `${draftOwnerKey(s.workspaceScope, s.syncSettings, true)}|${s.sessionGeneration}`;
 }
 export function assistantFingerprint(value: unknown) { return JSON.stringify(value); }
-const normalize = (s: unknown) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 function inScope(item: { organizationId?: string; syncServerUrl?: string }) {
   const s = useSimulationStore.getState();
   const session = s.syncSettings;
@@ -58,7 +58,8 @@ const timestamp = (value: unknown) => {
   return Number.isFinite(t) ? t : 0;
 };
 const recency = (p: { updatedAt?: string; createdAt?: string }) => timestamp(p.updatedAt) || timestamp(p.createdAt);
-function canWrite() {
+/** Quién puede escribir: con sesión, una cuenta con rol de escritura; sin ella, el espacio local. */
+export function canWriteWorkspace(): boolean {
   const s = useSimulationStore.getState();
   const user = s.syncSettings.currentUser;
   return user ? !!s.syncSettings.authToken && isWriterRole(user.role) : s.workspaceScope === 'local';
@@ -69,8 +70,8 @@ export function executeAssistantTool(call: AssistantToolCall, owner: string, opt
   const s = useSimulationStore.getState();
   if (options.requireAssistantEnabled !== false && !s.appAssistantEnabled) throw new Error('Activa el asistente experimental en Funciones de la aplicación.');
   if (name === 'search_projects') {
-    const query = normalize(args.query);
-    const found = visibleAssistantProjects().filter((p) => normalize(`${p.client.name} ${p.client.projectId} ${p.client.province}`).includes(query))
+    const query = foldText(args.query);
+    const found = visibleAssistantProjects().filter((p) => foldText(`${p.client.name} ${p.client.projectId} ${p.client.province}`).includes(query))
       // Most recently modified first, like the API's search: an empty query answers «la última propuesta».
       .sort((a, b) => recency(b) - recency(a))
       .slice(0, 12);
@@ -90,11 +91,11 @@ export function executeAssistantTool(call: AssistantToolCall, owner: string, opt
     if (args.unavailableOnly !== undefined && typeof args.unavailableOnly !== 'boolean') throw new Error('Filtro de disponibilidad inválido.');
     if (args.type !== undefined && !['panel', 'inverter', 'battery'].includes(String(args.type)))
       throw new Error('Tipo de equipo inválido: panel, inverter o battery.');
-    const query = normalize(args.query);
+    const query = foldText(args.query);
     const available = (e: SolarEquipmentItem) =>
       (!args.type || e.type === args.type) && (!args.unavailableOnly || !e.supplierPrices?.some((p) => p.stockStatus === 'in_stock'));
     const visible = visibleAssistantEquipment();
-    const literal = visible.filter((e) => normalize(`${e.brand} ${e.displayName} ${e.modelSeries}`).includes(query) && available(e));
+    const literal = visible.filter((e) => foldText(`${e.brand} ${e.displayName} ${e.modelSeries}`).includes(query) && available(e));
     // Sin coincidencia literal («batería WeCo 16 kWh»), el emparejador compartido busca por marca, modelo y especificación.
     const allFits = literal.length || !query ? [] : searchEquipmentByRequest(String(args.query), visible.filter(available), Number.MAX_SAFE_INTEGER);
     // Un número de la consulta que es la potencia o la capacidad de un equipo («650», «Jinko 650») lo pone primero: el corte
@@ -206,7 +207,7 @@ export function executeAssistantTool(call: AssistantToolCall, owner: string, opt
   }
   if (name === 'get_tariffs') return { data: buildAITariffContext(s.tariffMatrix) };
   if (name === 'propose_project_update' || name === 'propose_equipment_update') {
-    if (!canWrite()) throw new Error(readOnlyMessage(useSimulationStore.getState().syncSettings));
+    if (!canWriteWorkspace()) throw new Error(readOnlyMessage(useSimulationStore.getState().syncSettings));
     const kind = name === 'propose_project_update' ? 'project' : 'equipment';
     const targetId = String(args.id || '');
     const target = kind === 'project' ? visibleAssistantProjects().find((p) => p.id === targetId) : visibleAssistantEquipment().find((e) => e.id === targetId);

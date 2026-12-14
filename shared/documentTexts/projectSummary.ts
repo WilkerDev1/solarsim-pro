@@ -100,37 +100,19 @@ export function resolveDynamicProjectSummaryParagraph2(
   const inverterBlock = isPreformattedInverters ? formattedInverterDesc : `${invCount} ${formattedInverterDesc}`;
   const batteryBlock = isPreformattedBatteries ? formattedBatteryDesc : `${batCount} ${formattedBatteryDesc}`;
 
+  /** Sin palabras ni potencias repetidas por la sustitución («Inversor Inversor», «(10 kW) (10 kW)»). */
+  const tidy = (value: string) => value.replace(/Inversor(?:es)?\s+Inversor(?:es)?/gi, invLabel).replace(/Bater[íi]as?\s+Bater[íi]as?/gi, batLabel)
+    .replace(/(\(\d+(?:\.\d+)?\s*k?W\))\s+\1/gi, '$1').replace(/(\(\d+(?:\.\d+)?\s*kWh\))\s+\1/gi, '$1');
+
   // 2a. Inversores y baterías dentro de un mismo bloque en negrita: se actualiza el bloque completo.
   const combined = /instalación\s+de\s+\*\*[^*]*?bater[íi]a[^*]*\*\*/i;
   if (hasStorage && combined.test(text)) {
     text = text.replace(combined, `instalación de **${inverterBlock} y ${batteryBlock}**`);
-    text = text.replace(/Inversor(?:es)?\s+Inversor(?:es)?/gi, invLabel);
-    text = text.replace(/Bater[íi]as?\s+Bater[íi]as?/gi, batLabel);
-    text = text.replace(/(\(\d+(?:\.\d+)?\s*k?W\))\s+\1/gi, '$1');
-    text = text.replace(/(\(\d+(?:\.\d+)?\s*kWh\))\s+\1/gi, '$1');
-    return text;
+    return tidy(text);
   }
 
-  // 2. Keep inverter count and model synchronized:
-  text = text.replace(
-    /instalación\s+de\s+\*\*\s*(?:\d+\s+)?(?:Inversor(?:es)?\s+)?[^*]+\*\*/i,
-    `instalación de **${isPreformattedInverters ? formattedInverterDesc : `${invCount} ${formattedInverterDesc}`}**`
-  );
-
-  // 3. Keep battery count and model synchronized if has battery:
-  if (totals.hasBattery && (totals.batteryNominalKWh || 0) > 0) {
-    if (/Bater[íi]a/i.test(text)) {
-      text = text.replace(
-        /y\s+\*\*\s*(?:\d+\s+)?(?:Bater[íi]as?\s+)?[^*]+\*\*/i,
-        `y **${isPreformattedBatteries ? formattedBatteryDesc : `${batCount} ${formattedBatteryDesc}`}**`
-      );
-    }
-  }
-
-  text = text.replace(/Inversor(?:es)?\s+Inversor(?:es)?/gi, invLabel);
-  text = text.replace(/Bater[íi]as?\s+Bater[íi]as?/gi, batLabel);
-  text = text.replace(/(\(\d+(?:\.\d+)?\s*k?W\))\s+\1/gi, '$1');
-  text = text.replace(/(\(\d+(?:\.\d+)?\s*kWh\))\s+\1/gi, '$1');
-
-  return text;
+  // 2b. Si van por separado, cada bloque con su cantidad y su modelo.
+  text = text.replace(/instalación\s+de\s+\*\*\s*(?:\d+\s+)?(?:Inversor(?:es)?\s+)?[^*]+\*\*/i, `instalación de **${inverterBlock}**`);
+  if (hasStorage && /Bater[íi]a/i.test(text)) text = text.replace(/y\s+\*\*\s*(?:\d+\s+)?(?:Bater[íi]as?\s+)?[^*]+\*\*/i, `y **${batteryBlock}**`);
+  return tidy(text);
 }

@@ -61,9 +61,7 @@
 .assistant-turn-details { display: grid; gap: 8px; margin-top: 10px; font-size: 12.5px; line-height: 1.5; }
 .assistant-turn-details h3 { margin: 0 0 2px; font-size: 12.5px; font-weight: 650; color: var(--chat-muted); }
 .assistant-turn-list { display: grid; gap: 2px; margin: 0; padding-left: 16px; }
-.assistant-turn-label { font-weight: 600; }
-.assistant-turn-muted, .assistant-turn-notes, .assistant-turn-notice, .assistant-created-pending, .assistant-turn-validity { color: var(--chat-muted); }
-.assistant-turn-pending { padding-left: 8px; border-left: 2px solid var(--chat-warn); }
+.assistant-turn-notes, .assistant-turn-notice { color: var(--chat-muted); }
 .assistant-turn-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .assistant-turn-actions button {
   display: inline-flex; align-items: center; gap: 5px; min-height: 32px; padding: 0 12px; border: 1px solid var(--chat-border); border-radius: 999px;
@@ -75,7 +73,6 @@
 .assistant-turn-notes > span { display: inline-flex; align-items: center; gap: 2px; }
 .assistant-turn-notice { margin: 6px 0 0; font-size: 12.5px; }
 .assistant-turn-undo-error { color: var(--chat-block-text); }
-.assistant-created-pending, .assistant-turn-validity { display: inline-flex; align-items: center; gap: 2px; margin: 0; }
 
 /* ── Tarjetas (entregables, escáner, cambios, propuesta creada) ──────────────────────────────────────────────────────────
    UNA superficie limpia: borde fino, sin sombra pesada, sin cajas anidadas ni mini-paneles de KPIs. Cabecera con icono
@@ -143,20 +140,11 @@
 .assistant-widget .ai-strong { color: var(--chat-text); }
 .assistant-widget .ai-warn { color: var(--chat-warn-text); }
 .assistant-widget .ai-error { color: var(--chat-block-text); }
-.assistant-widget .ai-icon { color: var(--chat-ember-ink); }
-.assistant-widget .ai-tone { font-size: 12px; color: var(--chat-muted); }
-.assistant-widget .ai-tone[data-tone='applied'] { color: var(--chat-green); }
-.assistant-widget .ai-tone[data-tone='pending'] { color: var(--chat-warn-text); }
-.assistant-widget .ai-tone[data-tone='error'] { color: var(--chat-block-text); }
 /* Sin cajas anidadas: las filas de `ChangeCard` van sobre la misma superficie, separadas por una línea fina. */
 .assistant-widget .ai-well { border-radius: 0; background: transparent; }
 .assistant-widget .ai-well > * { padding-left: 0; padding-right: 0; }
 .assistant-widget .ai-divide > * + * { border-color: var(--chat-hairline); }
-.assistant-widget .ai-code { border: 1px solid var(--chat-border); border-radius: 10px; background: var(--chat-panel); color: var(--chat-text); }
 .assistant-widget .ai-foot { border-color: var(--chat-hairline); }
-.assistant-widget .ai-tag { background: var(--chat-info-bg); color: var(--chat-info-text); }
-.assistant-widget .ai-tag[data-match='exact'] { background: var(--chat-green-soft); color: var(--chat-green); }
-.assistant-widget .ai-tag:is([data-match='spec'], [data-match='ambiguous']) { background: var(--chat-warn-bg); color: var(--chat-warn-text); }
 .assistant-widget :is(.ai-btn-primary, .ai-btn-secondary) { min-height: 36px; padding: 0 16px; border: 1px solid; border-radius: 999px; font-size: 13px; font-weight: 650; cursor: pointer; }
 .assistant-widget :is(.ai-btn-primary, .ai-btn-secondary):disabled { opacity: 0.5; cursor: default; }
 .assistant-widget .ai-btn-primary, .assistant-widget .ai-btn-primary:hover { border-color: var(--chat-ink); background: var(--chat-ink); color: var(--chat-on-ink); }

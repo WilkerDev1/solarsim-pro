@@ -1,5 +1,6 @@
 import type { EquipmentType, SolarEquipmentItem } from '../src/types/equipment';
 import { KNOWN_SOLAR_BRANDS, areBrandsMatching, inferBrandFromText, isGenericBrand, normalizeBrandName } from './equipmentBrands';
+import { foldText } from './text.js';
 
 /**
  * Emparejador único entre lo que se pide en texto libre o en campos sueltos («batería WeCo 16 kWh», «inversor híbrido
@@ -73,8 +74,7 @@ const formatNumber = (n: number) => String(Number(n.toFixed(3)));
 /** Alias de marca escritos con guion o espacio («We-Co», «Sol Ark») a su forma compacta, igual en pedido y equipo. */
 const SPLIT_BRAND_ALIASES = Object.keys(KNOWN_SOLAR_BRANDS).filter(k => k.includes('-'))
   .map(k => [new RegExp(`\\b${k.split('-').join('[\\s-]?')}\\b`, 'g'), k.replace(/-/g, '')] as const);
-const canonical = (text: string) => SPLIT_BRAND_ALIASES.reduce((value, [pattern, compactAlias]) => value.replace(pattern, compactAlias),
-  text.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, ''))
+const canonical = (text: string) => SPLIT_BRAND_ALIASES.reduce((value, [pattern, compactAlias]) => value.replace(pattern, compactAlias), foldText(text))
   .replace(/\blux[\s-]*power(?:[\s-]*tek)?\b/g, 'luxpowertek').replace(/\bcanadian(?![\s-]*solar)/g, 'canadian solar')
   // Unidad escrita en palabras, solo como palabra completa («kilowatts» → kw; «Growatt» queda intacta).
   .replace(/\bkilo(?:watts?|vatios?)\b/g, 'kw').replace(/\b(?:watts?|vatios?)\b/g, 'w');

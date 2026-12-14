@@ -31,6 +31,7 @@ import type { ProjectSimulation } from '../../../types';
 import { visibleAssistantEquipment } from '../../assistant/tools';
 import { addProject, findVisibleEquipment, findVisibleProject, fingerprint, matchesFingerprint, pickFields, pricingContext, proposalCard, PROJECT_SECTIONS, readyProject, requireEditableProject, requireWriter, store, type AgentToolContext, type NativeHandler } from '../nativeTools';
 import { assistantToolPorts, findInvoiceExtraction, rememberInvoiceExtraction, UNTRUSTED_DOCUMENT_NOTICE, type InvoiceExtraction, type ProposalView } from './ports';
+import { foldText } from '../../../../shared/text';
 
 /** Lo que devuelve cada herramienta propia (el cuerpo de `functionResponse.response`, sin el estado ni el resumen vivo). */
 export interface ToolPayload {
@@ -49,7 +50,7 @@ export interface ToolPayload {
 const DISTRIBUTORS = ['EDEESTE', 'EDESUR', 'EDENORTE', 'CEPM'];
 const calculationMode = () => energyCalculationMode(effectiveFeatureSettings(store()));
 const unique = (list: string[]) => [...new Set(list)];
-const normalizeText = (value: string) => value.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
+const normalizeText = (value: string) => foldText(value).trim();
 const results = (before: ProjectSimulation | null, after: ProjectSimulation | null) => {
   const mode = calculationMode();
   return { before: before ? engineResults(before, mode) : null, after: after ? engineResults(after, mode) : null };

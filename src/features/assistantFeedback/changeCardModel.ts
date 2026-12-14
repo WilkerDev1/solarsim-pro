@@ -20,6 +20,7 @@ import type { AssumptionSource, DeclaredAssumption } from '../agentTools/appAssi
 import { GRID_CONNECTION_LABELS, isGridConnectionMode } from '../../../shared/gridConnection';
 import { SUPPLY_ALTERNATIVE_LABELS, isSupplyAlternative } from '../../../shared/offGridSupply';
 import { NET_METERING_REGIME_LABELS, isNetMeteringRegime } from '../../../shared/netMetering';
+import { counted, isRecord } from '../../../shared/text';
 
 /** Filas que muestra la tarjeta antes de «y N más». */
 export const CARD_MAX_ROWS = 8;
@@ -85,8 +86,6 @@ const UNIT_RULES: readonly UnitRule[] = [
 ];
 
 const pattern = (path: string) => path.replace(/\[\d+\]/g, '[]');
-const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 /** Un grupo de equipos: `10× Canadian 590 W`. */
 const isGroup = (value: unknown): value is { brandModel?: unknown; count?: unknown } => isRecord(value) && ('brandModel' in value || 'count' in value);
 const groupText = (group: { brandModel?: unknown; count?: unknown }) =>
@@ -111,11 +110,11 @@ export function formatFieldValue(path: string, value: unknown): string {
   }
   if (Array.isArray(value)) {
     if (key === 'monthlyConsumption' && value.every((item) => typeof item === 'number')) return `${plain((value as number[]).reduce((a, b) => a + b, 0))} kWh/año`;
-    if (/^financials\.customItems$/.test(key)) return plural(value.length, 'ítem', 'ítems');
-    if (/^financials\.customDiscounts$/.test(key)) return plural(value.length, 'descuento', 'descuentos');
+    if (/^financials\.customItems$/.test(key)) return counted(value.length, 'ítem', 'ítems');
+    if (/^financials\.customDiscounts$/.test(key)) return counted(value.length, 'descuento', 'descuentos');
     if (!value.length) return 'ninguno';
     if (value.every(isGroup)) return shorten(value.map(groupText).join(', '));
-    return plural(value.length, 'elemento', 'elementos');
+    return counted(value.length, 'elemento', 'elementos');
   }
   if (isGroup(value)) return shorten(groupText(value));
   return '(ver detalle)';
@@ -228,8 +227,8 @@ function informativeTitle(plannedTitle: string | undefined, ...said: (string | u
 function summaryText(status: ChangeCardStatus, total: number, derived: number, planned: number): string {
   // Una acción sin diff de propuesta que espera confirmación (publicar el enlace, guardar un escaneo) no es «sin cambios».
   if (!total) return status === 'error' ? 'No se cambió nada.' : status === 'pending_confirmation' ? 'No se ha aplicado todavía.' : status === 'running' ? 'En curso: todavía no está hecho.' : status === 'applied' && planned ? 'Aplicado.' : 'Sin cambios.';
-  const base = plural(total, 'cambio', 'cambios');
-  const extra = derived ? ` (${plural(derived, 'ajustado solo', 'ajustados solos')})` : '';
+  const base = counted(total, 'cambio', 'cambios');
+  const extra = derived ? ` (${counted(derived, 'ajustado solo', 'ajustados solos')})` : '';
   return status === 'pending_confirmation' ? `${base}${extra}: no se ha aplicado todavía.` : `${base}${extra}`;
 }
 

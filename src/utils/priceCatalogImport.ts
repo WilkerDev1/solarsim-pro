@@ -1,6 +1,7 @@
 import { isWriterRole } from '../../shared/permissions';
 import { genericPriceDecision } from '../../shared/equipmentPrices';
 import type { EquipmentSupplierPrice, ExtractedPriceCatalogItem, SolarEquipmentItem } from '../types/equipment';
+import { foldText } from '../../shared/text';
 
 const normalizedName = (value: string) => value.normalize('NFKC').trim().replace(/\s+/g, ' ').toLocaleLowerCase('es');
 export interface PriceImportScope { user?: { role: string; organizationId: string } | null; serverUrl?: string; }
@@ -104,10 +105,8 @@ export function isPriceCatalogPlanApplied(plan: ReturnType<typeof planPriceCatal
 
 /** Clave de identidad de una fila escaneada: tipo + marca (si no está ya en el modelo) + modelo normalizado. */
 export function scannedItemKey(item: Pick<ExtractedPriceCatalogItem, 'equipmentType' | 'extractedModelName' | 'brand'>): string {
-  const brand = (item.brand ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
-  const model = item.extractedModelName.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
-    .replace(/\b(panel(es)?|modulos?|inversor(es)?|baterias?)\b/g, ' ')
-    .replace(/[^a-z0-9]/g, '');
+  const brand = foldText(item.brand).replace(/[^a-z0-9]/g, '');
+  const model = foldText(item.extractedModelName).replace(/\b(panel(es)?|modulos?|inversor(es)?|baterias?)\b/g, ' ').replace(/[^a-z0-9]/g, '');
   const identity = brand && !model.includes(brand) ? `${brand}${model}` : model;
   return `${item.equipmentType}:${identity}`;
 }

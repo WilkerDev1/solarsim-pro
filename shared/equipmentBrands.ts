@@ -3,6 +3,8 @@
  * de Equipos Fotovoltaicos y Almacenamiento BESS (SolarSim Pro).
  */
 
+import { foldText } from './text.js';
+
 // Marcas canónicas oficiales reconocidas en la industria fotovoltaica
 export const KNOWN_SOLAR_BRANDS: Record<string, string> = {
   'canadiansolar': 'Canadian Solar', 'canadian': 'Canadian Solar', 'luxpower': 'LuxpowerTek', 'luxpowertek': 'LuxpowerTek', 'lux': 'LuxpowerTek',
@@ -17,7 +19,7 @@ export const KNOWN_SOLAR_BRANDS: Record<string, string> = {
 /** Valores de marca que no identifican a ningún fabricante («Fabricante», «Desconocido», «General»…). */
 const GENERIC_BRANDS = new Set(['fabricante', 'desconocido', 'desconocida', 'general', 'generico', 'generica', 'na', 'nd', 'otro', 'otros', 'otra', 'varios', 'sinmarca', 'nomarca', 'unknown', 'generic']);
 export function isGenericBrand(brand?: string | null): boolean {
-  const key = (brand || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '');
+  const key = foldText(brand).replace(/[^a-z0-9]/g, '');
   return !key || GENERIC_BRANDS.has(key);
 }
 
@@ -90,7 +92,7 @@ export function inferBrandFromText(displayName = '', modelSeries = ''): string {
   // (sin descriptores como «Híbrido», «Microinversor» o «Trifásico», ni códigos con cifras).
   // Todos los filtros van dentro de la búsqueda: cifras y unidades («550W», «10kW») se saltan, no la detienen.
   const firstWord = displayName.trim().split(/\s+/).find((w) => {
-    const key = w.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9-]/g, '');
+    const key = foldText(w).replace(/[^a-z0-9-]/g, '');
     return key.length > 2 && !/\d/.test(key) && !DESCRIPTOR_WORDS.has(key) && !DESCRIPTOR_WORDS.has(key.replace(/-/g, '')) && !isGenericBrand(key);
   });
   if (firstWord) return normalizeBrandName(firstWord.replace(/[^\p{L}\p{N}-]/gu, ''));

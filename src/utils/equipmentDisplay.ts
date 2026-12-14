@@ -1,6 +1,7 @@
 // Cómo se muestra un equipo en el catálogo y en el selector del dock: precio y resumen de la fila. Puro.
 import { resolveAutoPrice, type GenericPriceInfo } from '../../shared/equipmentPrices';
 import type { SolarEquipmentItem } from '../types/equipment';
+import { foldText } from '../../shared/text';
 
 export type DisplayedPrice = { offers: number } & (
   | { kind: 'supplier'; priceUSD: number; perWpUSD?: number; supplierName: string }
@@ -27,8 +28,7 @@ export interface EquipmentRowSummary {
   brand?: string;
 }
 
-const plain = (text: string) => text.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
-const compact = (text: string) => plain(text).replace(/[^a-z0-9]/g, '');
+const compact = (text: string) => foldText(text).replace(/[^a-z0-9]/g, '');
 const TYPE_PREFIX = /^(?:m[oó]dulos?|paneles|panel|inversor(?:es)?|bater[ií]as?)(?:\s+(?:solar(?:es)?|fotovoltaicos?))?\s+(?!del?\s)/i;
 
 const magnitudeOf = (item: SolarEquipmentItem): { value?: number; unit: string; written: RegExp } =>
@@ -62,7 +62,7 @@ const PANEL_RULES: Rule[] = [
 ];
 
 function typeTags(item: SolarEquipmentItem): string[] {
-  const text = plain([item.category, item.displayName, item.cellType, item.chemistry].filter(Boolean).join(' '));
+  const text = foldText([item.category, item.displayName, item.cellType, item.chemistry].filter(Boolean).join(' '));
   const match = (rules: Rule[]) => rules.filter(([, pattern]) => pattern.test(text)).map(([label]) => label);
   let tags: string[];
   if (item.type === 'inverter') tags = match(INVERTER_RULES);

@@ -9,6 +9,7 @@
 import type { ProjectSimulation } from '../types';
 import { resolveAssumptions } from '../../shared/assumptions';
 import { PROJECT_FIELDS, fieldCurrency, fieldUnit, findProjectField, readPath, parseFieldPath } from './projectFields';
+import { isRecord } from '../../shared/text';
 
 export const OPERATION_CURRENCIES = ['DOP', 'USD'] as const;
 /** Moneda en que viene el monto de una operación (`set`, `upsert_item`); sin ella, la del campo. */
@@ -75,7 +76,6 @@ export interface CurrencyScope { project?: ProjectSimulation; discountType?: (in
 const DISCOUNT_VALUE = /^financials\.customDiscounts\[(\d+)\]\.value$/;
 const DISCOUNT_VALUE_FIELD = 'financials.customDiscounts[].value';
 const isUnitPricePath = (path: string) => /\.unitPriceUSD$/.test(path);
-const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
 const amount = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
 const sameText = (a: unknown, b: unknown) => typeof a === 'string' && typeof b === 'string' && a.trim().toLowerCase() === b.trim().toLowerCase();
 const percentageMessage = (name: string) =>

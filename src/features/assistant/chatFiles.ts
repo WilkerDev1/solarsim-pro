@@ -126,3 +126,7 @@ export function toBase64(bytes: ArrayBuffer): string {
   for (let i = 0; i < view.length; i += 0x8000) binary += String.fromCharCode(...view.subarray(i, i + 0x8000));
   return btoa(binary);
 }
+
+/** Turno de una subllamada que manda el archivo original (imagen o PDF) con su encargo. */
+export const fileRequest = (instruction: string, file: ChatFile) =>
+  [{ role: 'user' as const, parts: [{ type: 'text' as const, text: instruction }, { type: 'inlineData' as const, mimeType: file.mimeType, data: toBase64(file.bytes) }] }];

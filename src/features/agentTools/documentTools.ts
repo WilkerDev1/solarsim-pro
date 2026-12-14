@@ -9,6 +9,7 @@ import { withSectionVisible, type DocumentLayout } from '../../../shared/documen
 import { assistantProjectId } from '../assistant/assistantScope';
 import { proposalSubject, textChangeRows } from './documentTextLog';
 import { editProject, findVisibleProject, fingerprint, pickFields, readyProject, requireEditableProject, store, type NativeHandler } from './nativeTools';
+import { foldText } from '../../../shared/text';
 
 /** Propuesta abierta según el selector canónico: en dashboard/hubs `activeProjectId` solo recuerda la última visitada. */
 const openProposalId = () => assistantProjectId(store().activeView, store().activeProjectId);
@@ -58,13 +59,12 @@ function textsPlan(proposalId: string, values: Record<string, string | null>, ti
   });
 }
 
-const fold = (value: string) => value.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 
 /** Every word of the query must appear in the key, label or text (accent-insensitive). */
 function matchesQuery(query: string | undefined, t: { key: string; label: string; text: string }) {
-  const words = fold(query || '').split(/\s+/).filter(Boolean);
+  const words = foldText(query || '').split(/\s+/).filter(Boolean);
   if (!words.length) return true;
-  const haystack = fold(`${t.key} ${t.label} ${t.text}`);
+  const haystack = foldText(`${t.key} ${t.label} ${t.text}`);
   return words.every((w) => haystack.includes(w));
 }
 

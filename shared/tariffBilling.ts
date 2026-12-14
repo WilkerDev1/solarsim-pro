@@ -30,6 +30,7 @@
 import { averageBlockEnergyRateDOP, tariffMatrixKey, type EnergyBlock } from './tariffRules.js';
 import { exportsToGrid, resolveGridConnection } from './gridConnection.js';
 import { resolveNetMeteringRegime } from './netMetering.js';
+import { isRecord } from './text.js';
 
 /** Rango del cargo fijo con límites impresos inclusivos (0–100, 101–…); `toKWh: null` es el último rango abierto. */
 export interface FixedChargeTier { fromKWh: number; toKWh: number | null; chargeDOP: number; }
@@ -53,7 +54,6 @@ export interface BillingTariff {
 }
 
 const finiteNonNegative = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0;
-const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
 
 /**
  * Tramos contiguos desde 0 con el último abierto, con la misma convención que `averageBlockEnergyRateDOP`: cada uno empieza

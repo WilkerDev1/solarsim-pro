@@ -28,6 +28,7 @@ import { expandEditIntents } from './editIntents';
 import {
   fieldLabel, findProjectField, formatFieldPath, parseFieldPath, readPath, PROJECT_FIELDS, type PathToken, type ProjectFieldDefinition,
 } from './projectFields';
+import { isRecord } from '../../shared/text';
 
 /** Quién origina el lote: lo guarda el diario de deshacer y, en F3, decide la política de permisos. */
 export type ProjectEditSource = 'user' | 'dock' | 'assistant' | 'external_agent' | 'system';
@@ -94,7 +95,6 @@ export type ProjectEditsResult =
   | { ok: false; errors: ProjectEditError[]; warnings: string[] };
 
 const sameJson = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 const clone = <T>(value: T): T => (value === undefined ? value : structuredClone(value));
 const shown = (value: unknown): string => {
   const text = typeof value === 'string' ? `«${value}»` : JSON.stringify(value) ?? String(value);

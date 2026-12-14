@@ -112,9 +112,12 @@ export type OperationTranslation =
   | { ok: false; errors: ProjectEditError[]; warnings: string[] };
 
 const NOUN: Record<EquipmentKind, string> = { panel: 'panel', inverter: 'inversor', battery: 'batería' };
+const LIST_KIND: Record<string, EquipmentKind> = { panels: 'panel', inverters: 'inverter', batteries: 'battery' };
 const SYSTEM_KEYS = ['hasBattery', 'autoCalculatePanels', 'panelEfficiency', 'tempCoeff', 'annualDegradation'] as const;
 const es = (value: number) => value.toLocaleString('es-DO', { maximumFractionDigits: 2 });
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+/** Solo los datos que la operación trae: lo ausente no pisa lo guardado. */
+const given = <T>(fields: Partial<T>) => Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined)) as Partial<T>;
 const positive = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value > 0;
 /** Precio dado: positivo, o un 0 escrito a mano (la misma regla que `proposalCompleteness`). */
 const priced = (group: { unitPriceUSD?: number; priceSource?: string } | undefined) =>
@@ -248,11 +251,10 @@ export function operationsToEdits(project: ProjectSimulation, ops: readonly Prop
   // admite la lista y uno de sus campos a la vez («se pisan»), y la lista sola lo perdería.
   const touchedLists = new Set<string>();
   // Y las que alguna operación de equipos del lote va a tocar, antes o después: un `set` sobre ellas también va a la copia.
-  const KIND_LIST = { panel: 'panels', inverter: 'inverters', battery: 'batteries' } as const;
   const listsWithEquipmentOps = new Set<string>(ops.flatMap((op) =>
     op?.op === 'set_storage' && op.enabled ? ['batteries']
       : (op?.op === 'adjust' && op.what === 'panels') || (op?.op === 'set_coverage' && op.resizePanels) ? ['panels']
-      : (op?.op === 'select_equipment' || op?.op === 'add_equipment' || op?.op === 'remove_equipment') && op.equipment && op.equipment in KIND_LIST ? [KIND_LIST[op.equipment as keyof typeof KIND_LIST]]
+      : (op?.op === 'select_equipment' || op?.op === 'add_equipment' || op?.op === 'remove_equipment') && op.equipment && op.equipment in LIST_KEY ? [LIST_KEY[op.equipment as EquipmentKind]]
         : []));
   // Valores de trabajo de los cambios relativos (`adjust`): cada paso parte de lo que dejó el anterior del mismo lote.
   let marginPct = marginPctFromMultiplier(baseSpecs.saleMarginMultiplier);
@@ -300,6 +302,26 @@ export function operationsToEdits(project: ProjectSimulation, ops: readonly Prop
   const addsBattery = (op: ProposalOperation) =>
     ((op.op === 'select_equipment' || op.op === 'add_equipment') && op.equipment === 'battery') ||
     (op.op === 'set' && typeof op.path === 'string' && (op.path.startsWith('specs.batteries') || (op.path === 'specs.hasBattery' && op.valueJson?.trim() === 'true')));
+
+  /** Fila de una lista (extras, descuentos) que la operación edita, o el id de la nueva; `null` si ya se rechazó. */
+  const listRow = <T extends { id: string }>(at: string, op: ProposalOperation, rows: T[], noun: string, newId: string): { existing?: T; id: string } | null => {
+    const existing = op.id ? rows.find((row) => row.id === op.id) : undefined;
+    if (op.id && !existing) { fail(`${at}.id`, `No existe ${noun} «${op.id}»: omite id para añadir uno nuevo.`); return null; }
+    if (op.currency !== undefined && !isOperationCurrency(op.currency)) { fail(`${at}.currency`, 'currency debe ser "DOP" o "USD".'); return null; }
+    return { existing, id: existing?.id ?? newId };
+  };
+  const without = <T extends { id: string }>(at: string, id: string | undefined, rows: T[], noun: string): T[] => {
+    if (!id || !rows.some((row) => row.id === id)) fail(`${at}.id`, `No existe ${noun} «${id ?? ''}» (los ids salen de get_proposal_state).`);
+    return rows.filter((row) => row.id !== id);
+  };
+  /** Un monto dictado en pesos lo convierte la app a US$, con la cuenta en un aviso; cualquier otro va tal cual. */
+  const dictated = (op: ProposalOperation, amount: number | undefined, existing: { description?: string } | undefined, unitPrice: boolean, onConverted: () => void) => {
+    if (op.currency !== 'DOP' || typeof amount !== 'number' || !Number.isFinite(amount)) return amount;
+    const converted = dopToUsd(amount, rate(), 'US$', unitPrice);
+    warnings.push(`«${op.description ?? existing?.description ?? ''}»: ${converted.account}.`);
+    onConverted();
+    return converted.amountUSD;
+  };
 
   /** Cambio relativo: lo calcula la app desde el valor actual. Un resultado imposible se rechaza; nunca se recorta. */
   const adjust = (op: ProposalOperation, at: string) => {
@@ -378,8 +400,7 @@ export function operationsToEdits(project: ProjectSimulation, ops: readonly Prop
         if (op.path === 'rates.distributor') distributorAsk = value;
         const target = /^specs\.(panels|inverters|batteries)(?:\[(\d+)\]\.(\w+))?$/.exec(op.path);
         if (target && (touchedLists.has(target[1]) || listsWithEquipmentOps.has(target[1]))) {
-          const kindOf = { panels: 'panel', inverters: 'inverter', batteries: 'battery' } as const;
-          const listKind = kindOf[target[1] as keyof typeof kindOf];
+          const listKind = LIST_KIND[target[1]];
           touchedLists.add(target[1]);
           if (!target[2]) { specs = { ...specs, [target[1]]: completeGroups(listKind, value, groupsOf(listKind), `${ctx.now}-${i}`) } as SystemSpecs; return; }
           const index = Number(target[2]);
@@ -403,7 +424,7 @@ export function operationsToEdits(project: ProjectSimulation, ops: readonly Prop
         }
         const whole = /^specs\.(panels|inverters|batteries)$/.exec(op.path);
         if (whole) {
-          const listKind = ({ panels: 'panel', inverters: 'inverter', batteries: 'battery' } as const)[whole[1] as 'panels' | 'inverters' | 'batteries'];
+          const listKind = LIST_KIND[whole[1]];
           value = completeGroups(listKind, value, groupsOf(listKind), `${ctx.now}-${i}`);
         }
         push(op.path, value);
@@ -522,77 +543,46 @@ export function operationsToEdits(project: ProjectSimulation, ops: readonly Prop
       case 'best_supplier': intent({ kind: 'bestSupplier' }); return;
       case 'upsert_item': {
         items ??= structuredClone(project.financials?.customItems ?? []);
-        const existing = op.id ? items.find((item) => item.id === op.id) : undefined;
-        if (op.id && !existing) { fail(`${at}.id`, `No existe el ítem «${op.id}»: omite id para añadir uno nuevo.`); return; }
-        if (op.currency !== undefined && !isOperationCurrency(op.currency)) { fail(`${at}.currency`, 'currency debe ser "DOP" o "USD".'); return; }
-        // El precio dictado en pesos: lo convierte la app (los extras se guardan en US$), como precio unitario (4 decimales).
-        let unitPriceUSD = op.unitPriceUSD;
-        const itemId = existing?.id ?? `item_${ctx.now}_${i}`;
-        if (op.currency === 'DOP' && typeof unitPriceUSD === 'number' && Number.isFinite(unitPriceUSD)) {
-          const converted = dopToUsd(unitPriceUSD, rate(), 'US$', true);
-          unitPriceUSD = converted.amountUSD;
-          warnings.push(`«${op.description ?? existing?.description ?? ''}»: ${converted.account}.`);
-          convertedItems.add(itemId);
-        }
-        const patch: Partial<CustomQuotationItem> = {
-          ...(op.description !== undefined ? { description: op.description } : {}),
-          ...(op.quantity !== undefined ? { quantity: op.quantity } : {}),
-          ...(op.unit !== undefined ? { unit: op.unit } : {}),
-          ...(unitPriceUSD !== undefined ? { unitPriceUSD } : {}),
-          ...(op.exonerateITBIS !== undefined ? { exonerateITBIS: op.exonerateITBIS, applyITBIS: op.exonerateITBIS } : {}),
-          ...(op.applyMargin !== undefined ? { applyMargin: op.applyMargin } : {}),
-          ...(op.hideInQuotation !== undefined ? { hideInQuotation: op.hideInQuotation } : {}),
-        };
+        const row = listRow(at, op, items, 'el ítem', `item_${ctx.now}_${i}`);
+        if (!row) return;
+        const { existing, id } = row;
+        // Precio unitario (4 decimales); los extras se guardan en US$.
+        const unitPriceUSD = dictated(op, op.unitPriceUSD, existing, true, () => convertedItems.add(id));
+        const patch = given<CustomQuotationItem>({
+          description: op.description, quantity: op.quantity, unit: op.unit, unitPriceUSD,
+          exonerateITBIS: op.exonerateITBIS, applyITBIS: op.exonerateITBIS, applyMargin: op.applyMargin, hideInQuotation: op.hideInQuotation,
+        });
         if (existing) { Object.assign(existing, patch); return; }
         if (!op.description) { fail(`${at}.description`, 'Un ítem nuevo necesita description.'); return; }
         // Nunca un precio inventado: el ítem nuevo trae el suyo.
         if (op.unitPriceUSD === undefined) { fail(`${at}.unitPriceUSD`, 'Un ítem nuevo necesita unitPriceUSD: pregúntalo, no lo inventes.'); return; }
         // Como el «+» del dock: 1 UD, ITBIS exonerado y con margen, salvo lo indicado.
-        items.push({ id: itemId, quantity: 1, unit: 'UD', exonerateITBIS: true, applyITBIS: true, applyMargin: true, ...patch } as CustomQuotationItem);
+        items.push({ id, quantity: 1, unit: 'UD', exonerateITBIS: true, applyITBIS: true, applyMargin: true, ...patch } as CustomQuotationItem);
         // El valor por defecto no se nota en el precio hasta que descuadra con la hoja: se dice cómo quedó.
         if (op.exonerateITBIS === undefined) warnings.push(`«${op.description}» quedó exento de ITBIS (valor por defecto); si lo lleva, envía exonerateITBIS false.`);
         return;
       }
-      case 'remove_item': {
-        items ??= structuredClone(project.financials?.customItems ?? []);
-        if (!op.id || !items.some((item) => item.id === op.id)) { fail(`${at}.id`, `No existe el ítem «${op.id ?? ''}» (los ids salen de get_proposal_state).`); return; }
-        items = items.filter((item) => item.id !== op.id);
-        return;
-      }
       case 'upsert_discount': {
         discounts ??= structuredClone(project.financials?.customDiscounts ?? []);
-        const existing = op.id ? discounts.find((d) => d.id === op.id) : undefined;
-        if (op.id && !existing) { fail(`${at}.id`, `No existe el descuento «${op.id}»: omite id para añadir uno nuevo.`); return; }
-        if (op.currency !== undefined && !isOperationCurrency(op.currency)) { fail(`${at}.currency`, 'currency debe ser "DOP" o "USD".'); return; }
-        // Un monto fijo dictado en pesos lo convierte la app. El tipo: el que trae la operación, si no el guardado; uno nuevo
-        // sin tipo es de monto fijo. Un porcentaje no es dinero: se dice, nunca se guarda como si lo fuera.
-        let value = op.value;
-        const discountId = existing?.id ?? `disc_${ctx.now}_${i}`;
-        if (op.currency === 'DOP' && typeof value === 'number' && Number.isFinite(value)) {
-          if ((op.discountType ?? existing?.type ?? 'fixed') === 'percentage') { fail(`${at}.currency`, percentageDiscountMessage(op.description ?? existing?.description)); return; }
-          const converted = dopToUsd(value, rate(), 'US$');
-          value = converted.amountUSD;
-          warnings.push(`«${op.description ?? existing?.description ?? ''}»: ${converted.account}.`);
-          convertedDiscounts.add(discountId);
+        const row = listRow(at, op, discounts, 'el descuento', `disc_${ctx.now}_${i}`);
+        if (!row) return;
+        const { existing, id } = row;
+        // El tipo: el que trae la operación, si no el guardado; uno nuevo sin tipo es de monto fijo. Un porcentaje no es
+        // dinero: se dice, nunca se guarda como si lo fuera.
+        if (op.currency === 'DOP' && Number.isFinite(op.value) && (op.discountType ?? existing?.type ?? 'fixed') === 'percentage') {
+          fail(`${at}.currency`, percentageDiscountMessage(op.description ?? existing?.description));
+          return;
         }
-        const patch: Partial<CustomQuotationDiscount> = {
-          ...(op.description !== undefined ? { description: op.description } : {}),
-          ...(op.discountType !== undefined ? { type: op.discountType } : {}),
-          ...(value !== undefined ? { value } : {}),
-          ...(op.target !== undefined ? { target: op.target } : {}),
-        };
+        const value = dictated(op, op.value, existing, false, () => convertedDiscounts.add(id));
+        const patch = given<CustomQuotationDiscount>({ description: op.description, type: op.discountType, value, target: op.target });
         if (existing) { Object.assign(existing, patch); return; }
         if (!op.description) { fail(`${at}.description`, 'Un descuento nuevo necesita description (el motivo).'); return; }
         if (op.value === undefined) { fail(`${at}.value`, 'Un descuento nuevo necesita value (USD o %).'); return; }
-        discounts.push({ id: discountId, type: 'fixed', target: 'general', ...patch } as CustomQuotationDiscount);
+        discounts.push({ id, type: 'fixed', target: 'general', ...patch } as CustomQuotationDiscount);
         return;
       }
-      case 'remove_discount': {
-        discounts ??= structuredClone(project.financials?.customDiscounts ?? []);
-        if (!op.id || !discounts.some((d) => d.id === op.id)) { fail(`${at}.id`, `No existe el descuento «${op.id ?? ''}» (los ids salen de get_proposal_state).`); return; }
-        discounts = discounts.filter((d) => d.id !== op.id);
-        return;
-      }
+      case 'remove_item': items = without(at, op.id, items ?? structuredClone(project.financials?.customItems ?? []), 'el ítem'); return;
+      case 'remove_discount': discounts = without(at, op.id, discounts ?? structuredClone(project.financials?.customDiscounts ?? []), 'el descuento'); return;
       default:
         fail(`${at}.op`, `Operación desconocida «${String((op as { op?: unknown }).op)}»: usa una de ${PROPOSAL_OPERATIONS.join(', ')}.`);
     }

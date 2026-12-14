@@ -217,14 +217,7 @@ export function removeAttachment(content: QuotationContent, id: string): Quotati
   return content.attachments.some((a) => a.id === id) ? { ...content, attachments: content.attachments.filter((a) => a.id !== id) } : content;
 }
 
-export function moveAttachment(content: QuotationContent, id: string, offset: -1 | 1): QuotationContent {
-  const index = content.attachments.findIndex((a) => a.id === id);
-  const target = index + offset;
-  if (index < 0 || target < 0 || target >= content.attachments.length) return content;
-  const attachments = [...content.attachments];
-  [attachments[index], attachments[target]] = [attachments[target], attachments[index]];
-  return { ...content, attachments };
-}
+export const moveAttachment = (content: QuotationContent, id: string, offset: -1 | 1): QuotationContent => moveAttachmentAmong(content, id, offset, content.attachments.map((a) => a.id));
 
 /**
  * Enlaza la cotización con una propuesta de origen (`sourceProjectId`) o, con `null`, quita el enlace. Solo el enlace:

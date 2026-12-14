@@ -3,6 +3,7 @@ import { getProjectBatteries, getProjectInverters, getProjectPanels } from './eq
 import type { SolarEquipmentItem } from '../types/equipment';
 
 import type { CatalogAuditCode } from '../../shared/catalogAuditCodes';
+import { foldText } from '../../shared/text';
 export type { CatalogAuditCode } from '../../shared/catalogAuditCodes';
 
 export interface CatalogAuditFinding {
@@ -31,7 +32,7 @@ const median = (values: number[]) => {
   const mid = Math.floor(sorted.length / 2);
   return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
 };
-const normalizeName = (value: string) => value.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+const normalizeName = (value: string) => foldText(value).replace(/\s+/g, ' ').trim();
 
 /** Pure inventory audit used by agents and the catalog UI. */
 export function auditCatalog(

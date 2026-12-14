@@ -7,7 +7,7 @@
 .aia, .aia-live, .aia-trace {
   --aia-color: var(--chat-ember, var(--ms-live)); --aia-ok: var(--chat-green, var(--ms-ok)); --aia-warn: var(--chat-warn, var(--ms-warn));
   --aia-ink: var(--chat-text, var(--ms-text)); --aia-muted: var(--chat-muted, var(--ms-muted)); --aia-line: var(--chat-border, var(--ms-border));
-  --aia-surface: var(--chat-panel, var(--ms-surface)); --aia-raised: var(--chat-raised, var(--ms-raised));
+  --aia-surface: var(--chat-panel, var(--ms-surface));
 }
 .aia-timer { font-size: 12px; font-weight: 500; color: var(--aia-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 

@@ -1,5 +1,7 @@
 /** Client records shared by the app, the API and the agent tools. A linked client is independent of the name printed in a proposal. */
 
+import { foldText } from './text.js';
+
 export const CLIENT_KINDS = { persona: 'Persona', empresa: 'Empresa' } as const;
 export type ClientKind = keyof typeof CLIENT_KINDS;
 
@@ -59,7 +61,7 @@ export function clientContent(client: Partial<ClientInput>): ClientInput {
 /** Name key for duplicate warnings: case, accents, punctuation, spacing and a trailing legal suffix are immaterial. */
 export function clientNameKey(name: unknown): string {
   return typeof name === 'string'
-    ? name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
+    ? foldText(name).replace(/[^a-z0-9]+/g, ' ').trim()
         // Dominican legal suffixes do not distinguish two clients.
         .replace(/\s+(s r l|srl|s a s|sas|e i r l|eirl|s a|sa)$/, '')
     : '';

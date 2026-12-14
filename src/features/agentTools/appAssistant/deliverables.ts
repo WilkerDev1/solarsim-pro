@@ -129,10 +129,15 @@ const incompletePayload = (project: ProjectSimulation) => ({
   },
 });
 
+/** La propuesta indicada o, sin `proposalId`, la abierta. */
+function askedProject(args: Record<string, any>): ProjectSimulation {
+  const id = args.proposalId || store().activeProjectId;
+  if (!id) throw new Error('Indica proposalId (search_projects) o abre una propuesta.');
+  return findVisibleProject(id);
+}
+
 const getProposalDeliverables: NativeHandler = async (args, ctx) => {
-  const proposalId = args.proposalId || store().activeProjectId;
-  if (!proposalId) throw new Error('Indica proposalId (search_projects) o abre una propuesta.');
-  const project = findVisibleProject(proposalId);
+  const project = askedProject(args);
   if (proposalActionBlock(project).blocked) return { data: incompletePayload(project), cards: [proposalCard(project)] };
   const include = new Set<string>(Array.isArray(args.include) && args.include.length ? args.include : INCLUDE);
   const warnings: string[] = [];
@@ -197,12 +202,10 @@ function publishableProject(proposalId: string): ProjectSimulation {
 }
 
 const publishProposalLink: NativeHandler = (args, ctx) => {
-  const proposalId = args.proposalId || store().activeProjectId;
-  if (!proposalId) throw new Error('Indica proposalId (search_projects) o abre una propuesta.');
-  const visible = findVisibleProject(proposalId);
+  const visible = askedProject(args);
   const block = proposalActionBlock(visible);
   if (block.blocked) return { data: { ...incompletePayload(visible), error: { code: 'incomplete', message: block.reason ?? 'La propuesta está incompleta.' } }, cards: [proposalCard(visible)] };
-  const project = publishableProject(proposalId);
+  const project = publishableProject(visible.id);
   const validityDays = (args.validityDays ?? DEFAULT_PUBLICATION_VALIDITY_DAYS) as PublicationValidityDays;
   const name = project.client.name;
   const confirmNotice = `Publicar el enlace del visor de «${name}» (cualquiera con el enlace podrá verla) con vigencia de ${validityDays} días.`;
@@ -242,9 +245,7 @@ const day = (iso: string | undefined) => (iso && Number.isFinite(Date.parse(iso)
 const describeLink = (link: LiveLink) => [link.shareUrl, day(link.createdAt) && `publicado ${day(link.createdAt)}`, day(link.expiresAt) && `vence ${day(link.expiresAt)}`].filter(Boolean).join(' · ');
 
 const revokeProposalLink: NativeHandler = async (args, ctx) => {
-  const proposalId = args.proposalId || store().activeProjectId;
-  if (!proposalId) throw new Error('Indica proposalId (search_projects) o abre una propuesta.');
-  const project = findVisibleProject(proposalId);
+  const project = askedProject(args);
   const access = publishAccess(REVOKE_ACTION);
   if (!access.ok) throw new Error(access.reason);
   await awaitPublication(ctx.owner, project.id, PUBLICATION_WAIT_MS);

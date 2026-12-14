@@ -5,6 +5,7 @@ import { DEFAULT_QUOTATION_DESIGN } from './types.js';
 import type {
   QuotationAttachment, QuotationContent, QuotationDesign, QuotationDiscount, QuotationIssuer, QuotationLine, QuotationPrintedClient,
 } from './types.js';
+import { isRecord } from '../text.js';
 
 export const QUOTATION_LIMITS = {
   id: 64,
@@ -62,7 +63,6 @@ const ACCENT = /^#[0-9a-fA-F]{6}$/;
 const IMAGE_DATA_URL = /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
 const ASSET_ID = /^[A-Za-z0-9:_-]+$/;
 
-const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
 const oneOf = <T extends string>(options: readonly T[], value: unknown): value is T => typeof value === 'string' && (options as readonly string[]).includes(value);
 
 /** 'YYYY-MM-DD' de calendario real (sin `Date` dependiente de zona horaria para comparar). */
@@ -328,23 +328,18 @@ function parse(data: Record<string, unknown>): QuotationContent {
   return value;
 }
 
-/** Diseño de cotización o de plantilla normalizado (mismas reglas que `design` del contenido); nunca lanza. */
-export function validateQuotationDesign(data: unknown): { ok: true; value: QuotationDesign } | { ok: false; error: string } {
+/** Los rechazos (`Invalid`) salen como `{ ok: false }`; cualquier otro error es un fallo nuestro y se lanza. */
+function attempt<T>(read: () => T): { ok: true; value: T } | { ok: false; error: string } {
   try {
-    return { ok: true, value: design(data) };
+    return { ok: true, value: read() };
   } catch (error) {
     if (error instanceof Invalid) return { ok: false, error: error.message };
     throw error;
   }
 }
 
+/** Diseño de cotización o de plantilla normalizado (mismas reglas que `design` del contenido); nunca lanza. */
+export const validateQuotationDesign = (data: unknown) => attempt<QuotationDesign>(() => design(data));
+
 /** Valida y normaliza contenido no confiable; descarta claves desconocidas y nunca lanza. */
-export function validateQuotationContent(data: unknown): QuotationValidation {
-  if (!isRecord(data)) return { ok: false, error: 'Cotización inválida' };
-  try {
-    return { ok: true, value: parse(data) };
-  } catch (error) {
-    if (error instanceof Invalid) return { ok: false, error: error.message };
-    throw error;
-  }
-}
+export const validateQuotationContent = (data: unknown): QuotationValidation => (isRecord(data) ? attempt(() => parse(data)) : { ok: false, error: 'Cotización inválida' });

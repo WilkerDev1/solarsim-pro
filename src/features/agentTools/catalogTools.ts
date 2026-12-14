@@ -7,9 +7,9 @@ import { genericPriceDecision } from '../../../shared/equipmentPrices';
 import { effectiveGenericPrice, priceFeatureActive } from '../../store/slices/equipmentPriceSlice';
 import { visibleAssistantEquipment, visibleAssistantProjects } from '../assistant/tools';
 import { findVisibleEquipment, fingerprint, ready, requireWriter, store, type NativeHandler } from './nativeTools';
+import { foldText } from '../../../shared/text';
 
 const STOCK_LABEL = { in_stock: 'En stock', on_order: 'Bajo pedido', out_of_stock: 'Agotado', consult: 'Consultar' } as const;
-const normalize = (s: unknown) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
 const auditCatalogTool: NativeHandler = (args) => {
   const s = store();
@@ -33,14 +33,14 @@ const auditCatalogTool: NativeHandler = (args) => {
 };
 
 const listSupplierOffers: NativeHandler = (args) => {
-  const query = normalize(args.query);
-  const supplier = normalize(args.supplier);
+  const query = foldText(args.query);
+  const supplier = foldText(args.supplier);
   const offers = visibleAssistantEquipment().filter((e) => !args.equipmentId || e.id === args.equipmentId).flatMap((e) => (e.supplierPrices || []).map((o) => ({
       equipmentId: e.id, equipmentName: e.displayName, type: e.type, offerId: o.id, supplierName: o.supplierName,
       priceUSD: o.priceUSD, currency: o.currency, priceDOP: o.priceDOP, stockStatus: o.stockStatus, sku: o.sku, updatedAt: o.updatedAt,
       preferred: e.preferredSupplierId === o.id,
     })))
-    .filter((o) => (!supplier || normalize(o.supplierName).includes(supplier)) && (!query || normalize(`${o.equipmentName} ${o.supplierName} ${o.sku}`).includes(query)))
+    .filter((o) => (!supplier || foldText(o.supplierName).includes(supplier)) && (!query || foldText(`${o.equipmentName} ${o.supplierName} ${o.sku}`).includes(query)))
     .slice(0, 50);
   return { data: { offers, limit: 50 } };
 };

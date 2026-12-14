@@ -30,7 +30,7 @@ import { VOICE_NOTE_LIMITS } from '../../../services/llm/transcription';
 import { useShellMode } from '../../shell/useShellMode';
 import type { MobileSurface } from '../../shell/shellMode';
 import { AssistantHome, AssistantHomePrompts } from './AssistantHome';
-import { AgentLiveStatus, TurnTrace } from './AgentStates';
+import { AgentLiveStatus, TurnTrace, useNow } from './AgentStates';
 import { turnActivity, turnStepsOf } from '../agentActivity';
 import { assistantToolLabel, isWriteTool } from '../session/assistantSession';
 import { chatFileName } from '../chatFiles';
@@ -89,21 +89,6 @@ function useViewportWidth(): number {
     return () => window.removeEventListener('resize', onResize);
   }, []);
   return width;
-}
-
-/**
- * Hora actual para la caducidad de las confirmaciones pendientes: solo late (cada 30 s) mientras hay alguna pendiente, para
- * que una tarjeta se vea caducada sin tener que pulsarla.
- */
-function useNowWhile(active: boolean): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!active) return;
-    setNow(Date.now());
-    const timer = window.setInterval(() => setNow(Date.now()), 30_000);
-    return () => window.clearInterval(timer);
-  }, [active]);
-  return now;
 }
 
 /** Borde izquierdo de la columna acoplada: arrastrar o flechas (24 px; Inicio vuelve al ancho de fábrica). */
@@ -166,7 +151,8 @@ export function AssistantPanel({ projectId, belowToolbar, layout, surface = 'cha
   const last = ai.messages[ai.messages.length - 1];
   const liveLength = last?.role === 'assistant' ? last.liveText.length + last.turn.text.length + last.turn.toolOrder.length : 0;
   const scroll = useStickToBottom(log, [ai.messages.length, liveLength, ai.busy, open]);
-  const now = useNowWhile(state.pendingAgentActions.some((a) => a.status === 'pending'));
+  // Solo late (cada 30 s) con algún cambio pendiente, para que su tarjeta se vea caducada sin tener que pulsarla.
+  const now = useNow(state.pendingAgentActions.some((a) => a.status === 'pending'), 30_000);
   const live = { agentActivity: state.agentActivity, pendingAgentActions: state.pendingAgentActions, projects: state.projects, now };
   const project = state.projects.find((p) => p.id === projectId);
   const announcement = useChatAnnouncement(ai.busy, () => {
