@@ -3,7 +3,6 @@ export { filterClients };
 import type { ProposalDecision } from '../../shared/proposalCommercial';
 import { salesPerformance } from '../features/proposals/commercial';
 import type { ProjectSimulation } from '../types';
-import type { ClientRecord } from '../types/client';
 
 export const DOCUMENT_STATUS_LABELS: Record<ProjectSimulation['status'], string> = {
   Draft: 'Borrador',

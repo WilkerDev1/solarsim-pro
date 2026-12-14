@@ -1,7 +1,7 @@
 import { useSelfConsumptionProjection } from '../../../features/application/useApplicationFeatures';
 import { EditableText } from '../editor/EditableText';
 import { RichText } from '../editor/RichText';
-import { PDFPageShell } from '../PDFPageShell';
+import { PDFPageShell, type PDFPageProps } from '../PDFPageShell';
 import { usePdfRenderStatic } from '../PdfRenderContext';
 import React from 'react';
 import { Leaf } from 'lucide-react';
@@ -16,37 +16,19 @@ import {
   ResponsiveContainer,
   LabelList,
 } from 'recharts';
-import { ProjectSimulation, FinancialSummaryResult, DocumentCustomization } from '../../../types';
-import { PDFColorTheme } from '../../../constants/pdfThemes';
-import { PDFHeaderBanner } from '../PDFHeaderBanner';
-import { PDFFooter } from '../PDFFooter';
-import { PDFWatermark } from '../PDFWatermark';
+import { ProjectSimulation, DocumentCustomization } from '../../../types';
 
-interface PDFPage1EnergyProps {
-  project: ProjectSimulation;
-  summary: FinancialSummaryResult;
-  activeTheme: PDFColorTheme;
-  showHeadersFooters: boolean;
-  currentDateStr: string;
-  pageNum?: number;
-  totalPages?: number;
+type PDFPage1EnergyProps = Omit<PDFPageProps, 'pageNum' | 'totalPages'> & Partial<Pick<PDFPageProps, 'pageNum' | 'totalPages'>> & {
   isEditMode?: boolean;
   updateDocumentCustomization?: (customization: Partial<DocumentCustomization>) => void;
   updateSpecs?: (specs: Partial<ProjectSimulation['specs']>) => void;
-}
+};
 
 export const PDFPage1Energy: React.FC<PDFPage1EnergyProps> = ({
-  project,
-  summary,
-  activeTheme,
-  showHeadersFooters,
-  currentDateStr,
-  pageNum = 1,
-  totalPages = 1,
-  isEditMode,
-  updateDocumentCustomization,
-  updateSpecs,
+  updateDocumentCustomization, updateSpecs, pageNum = 1, totalPages = 1, ...rest
 }) => {
+  const page = { ...rest, pageNum, totalPages };
+  const { project, summary, activeTheme } = page;
   const isStatic = usePdfRenderStatic();
   const projectionEnabled = useSelfConsumptionProjection();
   const showSelfConsumption = projectionEnabled && (project.customization?.showSelfConsumptionInProposal !== undefined
@@ -56,23 +38,13 @@ export const PDFPage1Energy: React.FC<PDFPage1EnergyProps> = ({
   const totalConsumptionKWh = summary.monthlyBreakdown.reduce((sum, m) => sum + m.consumptionKWh, 0);
   const totalProductionKWh = summary.monthlyBreakdown.reduce((sum, m) => sum + m.productionKWh, 0);
   const totalSelfConsumedKWh = summary.monthlyBreakdown.reduce((sum, m) => sum + m.solarSelfConsumedKWh, 0);
-  const totalExportedKWh = summary.monthlyBreakdown.reduce((sum, m) => sum + m.gridExportedKWh, 0);
   const totalEffectiveSavedKWh = summary.monthlyBreakdown.reduce(
     (sum, m) => sum + (m.effectiveSavedKWh || (m.solarSelfConsumedKWh + (m.netExportCreditKWh || 0))),
     0
   );
 
   return (
-    <PDFPageShell
-      project={project}
-      summary={summary}
-      activeTheme={activeTheme}
-      showHeadersFooters={showHeadersFooters}
-      currentDateStr={currentDateStr}
-      pageNum={pageNum}
-      totalPages={totalPages}
-      sectionId="energy"
-    >
+    <PDFPageShell {...page} sectionId="energy">
 
       {/* Main Content */}
       <div className="flex-1 flex flex-col px-7 py-3 overflow-hidden">

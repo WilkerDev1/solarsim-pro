@@ -126,7 +126,6 @@ export const PDFProposalView: React.FC = () => {
   const [controlsOpen, setControlsOpen] = useState(false);
   const controlsToggle = useRef<HTMLButtonElement>(null);
   const closeControls = React.useCallback(() => setControlsOpen(false), []);
-  const activeProjectId = useSimulationStore((s) => s.activeProjectId);
   const activeProjectFromStore = useSimulationStore((s) =>
     s.projects.find((p) => p.id === s.activeProjectId)
   );

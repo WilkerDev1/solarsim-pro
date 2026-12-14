@@ -1,48 +1,31 @@
-import { PDFPageShell } from '../PDFPageShell';
+import { PDFPageShell, type PDFPageProps } from '../PDFPageShell';
 import React from 'react';
-import { ProjectSimulation, FinancialSummaryResult, DocumentCustomization } from '../../../types';
-import { PDFColorTheme } from '../../../constants/pdfThemes';
-import { PDFHeaderBanner } from '../PDFHeaderBanner';
-import { PDFFooter } from '../PDFFooter';
-import { PDFWatermark } from '../PDFWatermark';
 import { FileText, ShieldAlert, Sparkles, Zap, BatteryCharging, Sun } from 'lucide-react';
 
 import { EditableText } from '../editor/EditableText';
 import { OptionalTextRow } from '../editor/OptionalTextRow';
 import { calculateTotalBatteryCapacityKWh } from '../../../utils/equipmentSpecsUtils';
 
-interface PDFProjectDescriptionPageProps {
-  project: ProjectSimulation;
-  summary: FinancialSummaryResult;
-  activeTheme: PDFColorTheme;
-  showHeadersFooters: boolean;
-  currentDateStr: string;
-  pageNum: number;
-  totalPages: number;
-}
+/** Indicador rápido del proyecto: icono en insignia, etiqueta editable y valor. */
+const Metric: React.FC<{ k: string; icon: React.ReactNode; badge?: string; badgeStyle?: React.CSSProperties; box?: string; label?: string; value?: string; children: React.ReactNode }> = ({
+  k, icon, badge = '', badgeStyle, box = 'border-slate-200 bg-slate-50/90', label = 'text-slate-400', value = 'text-slate-900', children,
+}) => (
+  <div className={`p-3 rounded-2xl border ${box} flex items-center gap-2.5 shadow-xs`}>
+    <div className={`w-8 h-8 rounded-xl flex items-center justify-center ${badge ? `${badge} ` : ''}text-white shadow-2xs shrink-0`} style={badgeStyle}>{icon}</div>
+    <div>
+      <span className={`text-[9.5px] uppercase font-black ${label} block`}><EditableText k={k} /></span>
+      <span className={`text-sm font-black font-mono ${value} block`}>{children}</span>
+    </div>
+  </div>
+);
 
-export const PDFProjectDescriptionPage: React.FC<PDFProjectDescriptionPageProps> = ({
-  project,
-  summary,
-  activeTheme,
-  showHeadersFooters,
-  currentDateStr,
-  pageNum,
-  totalPages,
-}) => {
+export const PDFProjectDescriptionPage: React.FC<PDFPageProps> = (page) => {
+  const { project, summary, activeTheme } = page;
   const totalBESSKWh = calculateTotalBatteryCapacityKWh(project.specs);
+  const hasStorage = Boolean(project.specs.hasBattery) && totalBESSKWh > 0;
 
   return (
-    <PDFPageShell
-      project={project}
-      summary={summary}
-      activeTheme={activeTheme}
-      showHeadersFooters={showHeadersFooters}
-      currentDateStr={currentDateStr}
-      pageNum={pageNum}
-      totalPages={totalPages}
-      sectionId="projectDescription"
-    >
+    <PDFPageShell {...page} sectionId="projectDescription">
 
       {/* Body */}
       <div className="px-10 pt-3.5 pb-3 flex-1 flex flex-col justify-between text-xs text-slate-800 relative z-10 min-h-0">
@@ -74,58 +57,20 @@ export const PDFProjectDescriptionPage: React.FC<PDFProjectDescriptionPageProps>
           </div>
 
           {/* Quick Metrics Cards (4 indicators when system has battery, 3 otherwise) */}
-          <div className={`grid ${project.specs.hasBattery && totalBESSKWh > 0 ? 'grid-cols-4 gap-2.5' : 'grid-cols-3 gap-3'}`}>
-            <div className="p-3 rounded-2xl border border-slate-200 bg-slate-50/90 flex items-center gap-2.5 shadow-xs">
-              <div
-                className="w-8 h-8 rounded-xl flex items-center justify-center text-white shadow-2xs shrink-0"
-                style={{ backgroundColor: activeTheme.primary }}
-              >
-                <Zap className="w-4 h-4" />
-              </div>
-              <div>
-                <span className="text-[9.5px] uppercase font-black text-slate-400 block"><EditableText k="projectDescription.metric.power" /></span>
-                <span className="text-sm font-black font-mono text-slate-900 block">
-                  {summary.systemCapacityKWp.toFixed(2)} kWp
-                </span>
-              </div>
-            </div>
-
-            <div className="p-3 rounded-2xl border border-slate-200 bg-slate-50/90 flex items-center gap-2.5 shadow-xs">
-              <div className="w-8 h-8 rounded-xl flex items-center justify-center bg-sky-600 text-white shadow-2xs shrink-0">
-                <Sparkles className="w-4 h-4" />
-              </div>
-              <div>
-                <span className="text-[9.5px] uppercase font-black text-slate-400 block"><EditableText k="projectDescription.metric.coverage" /></span>
-                <span className="text-sm font-black font-mono text-sky-700 block">
-                  {summary.energyCoveragePct.toFixed(1)}% Anual
-                </span>
-              </div>
-            </div>
-
-            <div className="p-3 rounded-2xl border border-slate-200 bg-slate-50/90 flex items-center gap-2.5 shadow-xs">
-              <div className="w-8 h-8 rounded-xl flex items-center justify-center bg-slate-800 text-white shadow-2xs shrink-0">
-                <Sun className="w-4 h-4 text-amber-400" />
-              </div>
-              <div>
-                <span className="text-[9.5px] uppercase font-black text-slate-400 block"><EditableText k="projectDescription.metric.production" /></span>
-                <span className="text-sm font-black font-mono text-slate-900 block">
-                  {Math.round(summary.annualProductionKWh).toLocaleString()} kWh
-                </span>
-              </div>
-            </div>
-
-            {project.specs.hasBattery && totalBESSKWh > 0 && (
-              <div className="p-3 rounded-2xl border border-emerald-200 bg-emerald-50/90 flex items-center gap-2.5 shadow-xs">
-                <div className="w-8 h-8 rounded-xl flex items-center justify-center bg-emerald-600 text-white shadow-2xs shrink-0">
-                  <BatteryCharging className="w-4 h-4" />
-                </div>
-                <div>
-                  <span className="text-[9.5px] uppercase font-black text-emerald-800 block"><EditableText k="projectDescription.metric.storage" /></span>
-                  <span className="text-sm font-black font-mono text-emerald-950 block">
-                    {totalBESSKWh.toFixed(1)} kWh
-                  </span>
-                </div>
-              </div>
+          <div className={`grid ${hasStorage ? 'grid-cols-4 gap-2.5' : 'grid-cols-3 gap-3'}`}>
+            <Metric k="projectDescription.metric.power" icon={<Zap className="w-4 h-4" />} badgeStyle={{ backgroundColor: activeTheme.primary }}>
+              {summary.systemCapacityKWp.toFixed(2)} kWp
+            </Metric>
+            <Metric k="projectDescription.metric.coverage" icon={<Sparkles className="w-4 h-4" />} badge="bg-sky-600" value="text-sky-700">
+              {summary.energyCoveragePct.toFixed(1)}% Anual
+            </Metric>
+            <Metric k="projectDescription.metric.production" icon={<Sun className="w-4 h-4 text-amber-400" />} badge="bg-slate-800">
+              {Math.round(summary.annualProductionKWh).toLocaleString()} kWh
+            </Metric>
+            {hasStorage && (
+              <Metric k="projectDescription.metric.storage" icon={<BatteryCharging className="w-4 h-4" />} badge="bg-emerald-600" box="border-emerald-200 bg-emerald-50/90" label="text-emerald-800" value="text-emerald-950">
+                {totalBESSKWh.toFixed(1)} kWh
+              </Metric>
             )}
           </div>
         </div>

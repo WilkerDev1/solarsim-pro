@@ -3,16 +3,7 @@ import { ProjectSimulation, FinancialSummaryResult } from '../../../types';
 import { resolveAssumptions } from '../../../../shared/assumptions';
 import { hasSavingsComparison, noSavingsNote, resolveSavingsBasis } from '../../../../shared/offGridSupply';
 import { IRR_NOT_APPLICABLE_LABEL, PAYBACK_NOT_REACHED_LABEL, isIrrDefined, isPaybackReached } from '../../../../shared/returnIndicators';
-import {
-  BarChart,
-  Bar,
-  Cell,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  ResponsiveContainer,
-} from 'recharts';
+import { BarChart, Bar, Cell, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { useShellMode } from '../../../features/shell/useShellMode';
 import { useEnergyCalculationMode } from '../../../features/application/useApplicationFeatures';
 import { proposalCompleteness } from '../../../domain/proposalCompleteness';
@@ -24,10 +15,55 @@ interface FinancialReturnTabProps {
   summary: FinancialSummaryResult;
 }
 
-export const FinancialReturnTab: React.FC<FinancialReturnTabProps> = ({
-  project,
-  summary,
-}) => {
+type CashFlowYear = FinancialSummaryResult['cashFlow25Years'][number];
+
+/** Importe con dos decimales; `usdMin2` conserva los decimales de más que traiga el valor (tabla de flujo de caja). */
+const usd = (value: number) => `$${value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const usdMin2 = (value: number) => `$${value.toLocaleString('en-US', { minimumFractionDigits: 2 })}`;
+const signed = (value: number, format: (value: number) => string) => `${value < 0 ? '-' : ''}${format(Math.abs(value))}`;
+
+/** Tarjeta de indicador principal: rótulo, valor y nota. */
+const Kpi: React.FC<{ label: string; note: string; noteClass?: string; children: React.ReactNode }> = ({ label, note, noteClass = 'text-emerald-700 font-semibold', children }) => (
+  <div className="bg-white border border-slate-200 rounded-xl p-3.5 shadow-sm">
+    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block mb-1">{label}</span>
+    <div className="flex flex-wrap items-baseline gap-x-1">{children}</div>
+    <span className={`text-[11px] ${noteClass} block mt-0.5`}>{note}</span>
+  </div>
+);
+
+/** Tabla con su banda de título; `extraClass` añade las clases de la tabla fija en móvil. */
+const TableCard: React.FC<{ title: string; extraClass?: string; head: React.ReactNode; children: React.ReactNode }> = ({ title, extraClass = '', head, children }) => (
+  <div className={`bg-white border border-slate-200 rounded-xl overflow-x-auto shadow-xs shrink-0${extraClass}`}>
+    <div className="bg-[#2d5f47] text-white px-4 py-3 font-bold text-xs uppercase tracking-wider">{title}</div>
+    <table className="w-full text-left text-xs border-collapse">
+      <thead className="bg-slate-100 font-bold text-slate-700 border-b border-slate-200">
+        <tr>{head}</tr>
+      </thead>
+      <tbody className="divide-y divide-slate-200 text-slate-700 font-semibold">{children}</tbody>
+    </table>
+  </div>
+);
+
+/** Fila de la tabla de inversión: concepto e importe en USD. `emphasis` es una fila de total (más alta). */
+const InvestmentRow: React.FC<{ row?: string; label: string; labelClass: string; valueClass: string; emphasis?: boolean; children: React.ReactNode }> = ({ row = '', label, labelClass, valueClass, emphasis, children }) => {
+  const pad = emphasis ? 'py-2.5 px-4' : 'py-2 px-4';
+  return (
+    <tr className={`hover:bg-slate-50${row}`}>
+      <td className={`${pad} ${labelClass}`}>{label}</td>
+      <td className={`${pad} text-right font-mono ${valueClass}`}>{children} USD</td>
+    </tr>
+  );
+};
+
+const IndicatorRow: React.FC<{ label: React.ReactNode; detail: React.ReactNode; mono?: boolean; children: React.ReactNode }> = ({ label, detail, mono, children }) => (
+  <tr>
+    <td className="py-2.5 px-4 font-bold text-slate-800">{label}</td>
+    <td className={`py-2.5 px-4 text-right font-bold text-emerald-700${mono ? ' font-mono' : ''}`}>{children}</td>
+    <td className="py-2.5 px-4 text-slate-500 text-[11px] font-normal">{detail}</td>
+  </tr>
+);
+
+export const FinancialReturnTab: React.FC<FinancialReturnTabProps> = ({ project, summary }) => {
   const assumptions = resolveAssumptions(project);
   const mobile = useShellMode() === 'mobile';
   // Franja al pie: inversión, venta /Wp y la factura de Energía (`buildBillBreakdown` recorre el motor: solo al cambiar).
@@ -37,15 +73,6 @@ export const FinancialReturnTab: React.FC<FinancialReturnTabProps> = ({
     return buildReturnStrip(summary, completeness, buildEnergySummary(project, calculationMode, completeness));
   }, [project, summary, calculationMode]);
   const cf25 = summary?.cashFlow25Years || [];
-  const year1Savings = cf25[0]?.savingsUSD || 0;
-  const year1Tax = cf25[0]?.taxCreditUSD || 0;
-
-  const avg10Savings = cf25[9]?.savingsUSD || 0;
-  const avg10Tax = cf25[9]?.taxCreditUSD || 0;
-
-  const avg25Savings = cf25[cf25.length - 1]?.savingsUSD || 0;
-  const avg25Tax = cf25[cf25.length - 1]?.taxCreditUSD || 0;
-
   const cumulativeChartData = cf25.map((row) => ({
     yearLabel: `Año ${row.year}`,
     cumulative: Math.round(row.cumulativeCashFlowUSD || 0),
@@ -57,6 +84,22 @@ export const FinancialReturnTab: React.FC<FinancialReturnTabProps> = ({
   const comparable = hasSavingsComparison(savingsBasis);
   const paybackReached = isPaybackReached(summary);
   const irrDefined = isIrrDefined(summary);
+  const paybackYear = Math.ceil(summary.paybackYears);
+
+  /** Hito del resumen anual (año 1, payback, 10 y 25): ahorro, incentivo, total y beneficio acumulado del año. */
+  const milestone = (year: CashFlowYear | undefined, label: React.ReactNode, style: { row?: string; label: string; total?: string; cumulative: string }, cumulative: (value: number) => string = usd) => {
+    const savings = year?.savingsUSD || 0;
+    const tax = year?.taxCreditUSD || 0;
+    return (
+      <tr className={`hover:bg-slate-50${style.row ?? ''}`}>
+        <td className={`py-2.5 px-4 ${style.label}`}>{label}</td>
+        <td className="py-2.5 px-4 text-right">{usd(savings)}</td>
+        <td className="py-2.5 px-4 text-right text-emerald-700">{usd(tax)}</td>
+        <td className={`py-2.5 px-4 text-right${style.total ?? ''}`}>{usd(savings + tax)}</td>
+        <td className={`py-2.5 px-4 text-right font-bold ${style.cumulative}`}>{cumulative(year?.cumulativeCashFlowUSD || 0)}</td>
+      </tr>
+    );
+  };
 
   return (
     <div className="space-y-6 shrink-0">
@@ -72,336 +115,162 @@ export const FinancialReturnTab: React.FC<FinancialReturnTabProps> = ({
           {noSavingsNote(savingsBasis)}
         </div>
       )}
-      {/* Indicadores Financieros Principales */}
       {comparable && (
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] [&>*]:min-w-0 [&>*]:[overflow-wrap:anywhere] gap-3 shrink-0">
-        <div className="bg-white border border-slate-200 rounded-xl p-3.5 shadow-sm">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block mb-1">
-            PERÍODO DE RETORNO (PAYBACK)
-          </span>
-          <div className="flex flex-wrap items-baseline gap-x-1">
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] [&>*]:min-w-0 [&>*]:[overflow-wrap:anywhere] gap-3 shrink-0">
+          <Kpi label="PERÍODO DE RETORNO (PAYBACK)" note="Recuperación de inversión neta">
             {paybackReached ? (<>
               <span className="text-2xl font-black text-emerald-800">{summary.paybackYears}</span>
               <span className="text-xs text-slate-600 font-bold">Años</span>
             </>) : <span className="text-xl font-black text-red-700">{PAYBACK_NOT_REACHED_LABEL}</span>}
-          </div>
-          <span className="text-[11px] text-emerald-700 font-semibold block mt-0.5">
-            Recuperación de inversión neta
-          </span>
-        </div>
-
-        <div className="bg-white border border-slate-200 rounded-xl p-3.5 shadow-sm">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block mb-1">
-            TASA INTERNA DE RETORNO (TIR)
-          </span>
-          <div className="flex flex-wrap items-baseline gap-x-1">
+          </Kpi>
+          <Kpi label="TASA INTERNA DE RETORNO (TIR)" note="Rentabilidad anualizada (IRR)">
             <span className={irrDefined ? 'text-2xl font-black text-emerald-700' : 'text-xl font-black text-red-700'}>{irrDefined ? `${summary.irrPct}%` : IRR_NOT_APPLICABLE_LABEL}</span>
-          </div>
-          <span className="text-[11px] text-emerald-700 font-semibold block mt-0.5">
-            Rentabilidad anualizada (IRR)
-          </span>
-        </div>
-
-        <div className="bg-white border border-slate-200 rounded-xl p-3.5 shadow-sm">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block mb-1">
-            VALOR ACTUAL NETO (VAN)
-          </span>
-          <div className="flex flex-wrap items-baseline gap-x-1">
-            <span className="text-xl font-bold text-slate-900">${summary.npvUSD.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
-          </div>
-          <span className="text-[11px] text-slate-500 font-medium block mt-0.5">
-            Tasa de descuento: {assumptions.discountRatePct}%
-          </span>
-        </div>
-
-        <div className="bg-white border border-slate-200 rounded-xl p-3.5 shadow-sm">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block mb-1">
-            AHORRO ACUMULADO 25 AÑOS
-          </span>
-          <div className="flex flex-wrap items-baseline gap-x-1">
-            <span className="text-xl font-bold text-emerald-800">${summary.total25YearSavingsUSD.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
-          </div>
-          <span className="text-[11px] text-emerald-700 font-semibold block mt-0.5">
-            Beneficio neto proyectado
-          </span>
-        </div>
-
-        <div className="bg-white border border-slate-200 rounded-xl p-3.5 shadow-sm">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block mb-1">
-            RETORNO DE INVERSIÓN (ROI)
-          </span>
-          <div className="flex flex-wrap items-baseline gap-x-1">
+          </Kpi>
+          <Kpi label="VALOR ACTUAL NETO (VAN)" note={`Tasa de descuento: ${assumptions.discountRatePct}%`} noteClass="text-slate-500 font-medium">
+            <span className="text-xl font-bold text-slate-900">{usd(summary.npvUSD)}</span>
+          </Kpi>
+          <Kpi label="AHORRO ACUMULADO 25 AÑOS" note="Beneficio neto proyectado">
+            <span className="text-xl font-bold text-emerald-800">{usd(summary.total25YearSavingsUSD)}</span>
+          </Kpi>
+          <Kpi label="RETORNO DE INVERSIÓN (ROI)" note="ROI a 25 años">
             <span className="text-2xl font-black text-emerald-800">{summary.roi25YrPct}%</span>
-          </div>
-          <span className="text-[11px] text-emerald-700 font-semibold block mt-0.5">
-            ROI a 25 años
-          </span>
+          </Kpi>
         </div>
-      </div>
-
       )}
 
-      {/* TABLA 1: Inversión Inicial e Incentivos */}
-      <div className="bg-white border border-slate-200 rounded-xl overflow-x-auto shadow-xs shrink-0">
-        <div className="bg-[#2d5f47] text-white px-4 py-3 font-bold text-xs uppercase tracking-wider">
-          {comparable ? 'Cálculo de Ahorro y Retorno de Inversión' : 'Inversión e Incentivos Fiscales'}
-        </div>
-        <table className="w-full text-left text-xs border-collapse">
-          <thead className="bg-slate-100 font-bold text-slate-700 border-b border-slate-200">
-            <tr>
-              <th className="py-2.5 px-4 w-[60%]">CONCEPTO FINANCIERO</th>
-              <th className="py-2.5 px-4 text-right w-[40%]">VALOR (USD)</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-200 text-slate-700 font-semibold">
-            {summary.itbisSavedUSD > 0 && (
-              <>
-                <tr className="hover:bg-slate-50">
-                  <td className="py-2 px-4 text-slate-600">Precio de Lista con ITBIS (USD)</td>
-                  <td className="py-2 px-4 text-right font-mono text-slate-600">
-                    ${(summary.grossInvestmentUSD + summary.itbisSavedUSD).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD
-                  </td>
-                </tr>
-                <tr className="hover:bg-slate-50">
-                  <td className="py-2 px-4 text-emerald-800 font-semibold">Exoneración 18% ITBIS (Ley 57-07) (USD)</td>
-                  <td className="py-2 px-4 text-right font-mono font-bold text-emerald-700">
-                    -${summary.itbisSavedUSD.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD
-                  </td>
-                </tr>
-              </>
-            )}
-            <tr className="hover:bg-slate-50 bg-slate-100/60 font-bold">
-              <td className="py-2.5 px-4 text-slate-900">Total a Pagar en Contrato (Año 0) (USD)</td>
-              <td className="py-2.5 px-4 text-right font-mono font-bold text-slate-900">
-                ${summary.grossInvestmentUSD.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD
-              </td>
-            </tr>
-            {summary.ley5707CreditUSD > 0 && (
-              <tr className="hover:bg-slate-50">
-                <td className="py-2 px-4 text-emerald-800 font-semibold">Crédito Fiscal 40% DGII (Ley 57-07 a 3 años) (USD)</td>
-                <td className="py-2 px-4 text-right font-mono font-bold text-emerald-700">
-                  -${summary.ley5707CreditUSD.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD
-                </td>
-              </tr>
-            )}
-            <tr className="hover:bg-slate-50 bg-emerald-50/70 font-bold border-t-2 border-emerald-200">
-              <td className="py-2.5 px-4 text-emerald-950">Inversión Neta Final tras Crédito Fiscal (USD)</td>
-              <td className="py-2.5 px-4 text-right font-mono font-black text-emerald-800 text-sm">
-                ${summary.netInvestmentUSD.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
+      {/* Tabla 1: inversión inicial e incentivos */}
+      <TableCard
+        title={comparable ? 'Cálculo de Ahorro y Retorno de Inversión' : 'Inversión e Incentivos Fiscales'}
+        head={<>
+          <th className="py-2.5 px-4 w-[60%]">CONCEPTO FINANCIERO</th>
+          <th className="py-2.5 px-4 text-right w-[40%]">VALOR (USD)</th>
+        </>}
+      >
+        {summary.itbisSavedUSD > 0 && (
+          <>
+            <InvestmentRow label="Precio de Lista con ITBIS (USD)" labelClass="text-slate-600" valueClass="text-slate-600">{usd(summary.grossInvestmentUSD + summary.itbisSavedUSD)}</InvestmentRow>
+            <InvestmentRow label="Exoneración 18% ITBIS (Ley 57-07) (USD)" labelClass="text-emerald-800 font-semibold" valueClass="font-bold text-emerald-700">-{usd(summary.itbisSavedUSD)}</InvestmentRow>
+          </>
+        )}
+        <InvestmentRow emphasis row=" bg-slate-100/60 font-bold" label="Total a Pagar en Contrato (Año 0) (USD)" labelClass="text-slate-900" valueClass="font-bold text-slate-900">{usd(summary.grossInvestmentUSD)}</InvestmentRow>
+        {summary.ley5707CreditUSD > 0 && (
+          <InvestmentRow label="Crédito Fiscal 40% DGII (Ley 57-07 a 3 años) (USD)" labelClass="text-emerald-800 font-semibold" valueClass="font-bold text-emerald-700">-{usd(summary.ley5707CreditUSD)}</InvestmentRow>
+        )}
+        <InvestmentRow emphasis row=" bg-emerald-50/70 font-bold border-t-2 border-emerald-200" label="Inversión Neta Final tras Crédito Fiscal (USD)" labelClass="text-emerald-950" valueClass="font-black text-emerald-800 text-sm">{usd(summary.netInvestmentUSD)}</InvestmentRow>
+      </TableCard>
 
       {comparable && (<>
-      {/* TABLA 2: Resumen de Ahorro Anual y Retorno de Inversión */}
-      <div className={`bg-white border border-slate-200 rounded-xl overflow-x-auto shadow-xs shrink-0${mobile ? ' sim-m-sticky-table' : ''}`}>
-        <div className="bg-[#2d5f47] text-white px-4 py-3 font-bold text-xs uppercase tracking-wider">
-          Resumen de Ahorro Anual y Retorno de Inversión
-        </div>
-        <table className="w-full text-left text-xs border-collapse">
-          <thead className="bg-slate-100 font-bold text-slate-700 border-b border-slate-200">
-            <tr>
-              <th className="py-2.5 px-4">AÑO</th>
-              <th className="py-2.5 px-4 text-right">AHORRO ENERGÉTICO (USD)</th>
-              <th className="py-2.5 px-4 text-right">INCENTIVO FISCAL (USD)</th>
-              <th className="py-2.5 px-4 text-right">AHORRO TOTAL ANUAL (USD)</th>
-              <th className="py-2.5 px-4 text-right font-bold">BENEFICIO ACUMULADO (USD)</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-200 text-slate-700 font-semibold">
-            <tr className="hover:bg-slate-50">
-              <td className="py-2.5 px-4 font-bold text-slate-800">Año 1</td>
-              <td className="py-2.5 px-4 text-right">${year1Savings.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-              <td className="py-2.5 px-4 text-right text-emerald-700">${year1Tax.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-              <td className="py-2.5 px-4 text-right font-semibold">${(year1Savings + year1Tax).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-              <td className="py-2.5 px-4 text-right font-bold text-red-600">
-                {(cf25[0]?.cumulativeCashFlowUSD || 0) < 0 ? '-' : ''}${Math.abs(cf25[0]?.cumulativeCashFlowUSD || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-              </td>
-            </tr>
+        {/* Tabla 2: resumen de ahorro anual y retorno de inversión */}
+        <TableCard
+          title="Resumen de Ahorro Anual y Retorno de Inversión"
+          extraClass={mobile ? ' sim-m-sticky-table' : ''}
+          head={<>
+            <th className="py-2.5 px-4">AÑO</th>
+            <th className="py-2.5 px-4 text-right">AHORRO ENERGÉTICO (USD)</th>
+            <th className="py-2.5 px-4 text-right">INCENTIVO FISCAL (USD)</th>
+            <th className="py-2.5 px-4 text-right">AHORRO TOTAL ANUAL (USD)</th>
+            <th className="py-2.5 px-4 text-right font-bold">BENEFICIO ACUMULADO (USD)</th>
+          </>}
+        >
+          {milestone(cf25[0], 'Año 1', { label: 'font-bold text-slate-800', total: ' font-semibold', cumulative: 'text-red-600' }, (value) => signed(value, usd))}
+          {paybackReached && milestone(cf25[paybackYear - 1], <>Año {paybackYear} (Retorno Payback: {summary.paybackYears} años)</>, { row: ' bg-emerald-50/60 font-bold', label: 'text-emerald-900', cumulative: 'text-emerald-800' })}
+          {milestone(cf25[9], 'Año 10', { label: 'font-bold text-slate-800', total: ' font-semibold', cumulative: 'text-emerald-700' })}
+          {milestone(cf25[cf25.length - 1], 'Año 25 (Final de Vida Útil)', { row: ' font-bold bg-slate-50', label: 'text-slate-900', total: ' font-bold text-slate-900', cumulative: 'text-emerald-800' })}
+        </TableCard>
 
-            {paybackReached && <tr className="hover:bg-slate-50 bg-emerald-50/60 font-bold">
-              <td className="py-2.5 px-4 text-emerald-900">Año {Math.ceil(summary.paybackYears)} (Retorno Payback: {summary.paybackYears} años)</td>
-              <td className="py-2.5 px-4 text-right">${(cf25[Math.ceil(summary.paybackYears) - 1]?.savingsUSD || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-              <td className="py-2.5 px-4 text-right text-emerald-700">${(cf25[Math.ceil(summary.paybackYears) - 1]?.taxCreditUSD || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-              <td className="py-2.5 px-4 text-right">${((cf25[Math.ceil(summary.paybackYears) - 1]?.savingsUSD || 0) + (cf25[Math.ceil(summary.paybackYears) - 1]?.taxCreditUSD || 0)).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-              <td className="py-2.5 px-4 text-right font-bold text-emerald-800">${(cf25[Math.ceil(summary.paybackYears) - 1]?.cumulativeCashFlowUSD || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-            </tr>}
-
-            <tr className="hover:bg-slate-50">
-              <td className="py-2.5 px-4 font-bold text-slate-800">Año 10</td>
-              <td className="py-2.5 px-4 text-right">${avg10Savings.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-              <td className="py-2.5 px-4 text-right text-emerald-700">${avg10Tax.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-              <td className="py-2.5 px-4 text-right font-semibold">${(avg10Savings + avg10Tax).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-              <td className="py-2.5 px-4 text-right font-bold text-emerald-700">${(cf25[9]?.cumulativeCashFlowUSD || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-            </tr>
-
-            <tr className="hover:bg-slate-50 font-bold bg-slate-50">
-              <td className="py-2.5 px-4 text-slate-900">Año 25 (Final de Vida Útil)</td>
-              <td className="py-2.5 px-4 text-right">${avg25Savings.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-              <td className="py-2.5 px-4 text-right text-emerald-700">${avg25Tax.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-              <td className="py-2.5 px-4 text-right font-bold text-slate-900">${(avg25Savings + avg25Tax).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-              <td className="py-2.5 px-4 text-right font-bold text-emerald-800">${(cf25[cf25.length - 1]?.cumulativeCashFlowUSD || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-
-      {/* GRÁFICA DE BENEFICIO ACUMULADO (25 AÑOS) */}
-      <div className={`bg-white border border-slate-200 rounded-xl ${mobile ? 'p-3' : 'p-5'} shadow-xs space-y-3 shrink-0`}>
-        <div className="flex flex-wrap justify-between items-center gap-2 border-b border-slate-100 pb-2">
-          <h3 className="text-sm font-bold text-slate-800 uppercase tracking-wider">
-            Beneficio Acumulado (25 Años)
-          </h3>
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-semibold">
-            <div className="flex items-center gap-1.5">
-              <span className="w-3 h-3 rounded-xs bg-red-500"></span>
-              <span className="text-slate-700">Inversión Neta Negativa</span>
+        {/* Gráfica de beneficio acumulado (25 años) */}
+        <div className={`bg-white border border-slate-200 rounded-xl ${mobile ? 'p-3' : 'p-5'} shadow-xs space-y-3 shrink-0`}>
+          <div className="flex flex-wrap justify-between items-center gap-2 border-b border-slate-100 pb-2">
+            <h3 className="text-sm font-bold text-slate-800 uppercase tracking-wider">
+              Beneficio Acumulado (25 Años)
+            </h3>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-semibold">
+              <div className="flex items-center gap-1.5">
+                <span className="w-3 h-3 rounded-xs bg-red-500"></span>
+                <span className="text-slate-700">Inversión Neta Negativa</span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <span className="w-3 h-3 rounded-xs bg-emerald-600"></span>
+                <span className="text-slate-700">Beneficio Acumulado Positivo</span>
+              </div>
             </div>
-            <div className="flex items-center gap-1.5">
-              <span className="w-3 h-3 rounded-xs bg-emerald-600"></span>
-              <span className="text-slate-700">Beneficio Acumulado Positivo</span>
-            </div>
+          </div>
+
+          <div className={mobile ? 'h-[240px] min-h-[240px] w-full pt-1' : 'h-[320px] min-h-[320px] w-full pt-2'}>
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={cumulativeChartData} margin={mobile ? { top: 6, right: 4, left: -8, bottom: 4 } : { top: 10, right: 10, left: 0, bottom: 20 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
+                {mobile ? (
+                  <XAxis dataKey="yearLabel" tick={{ fontSize: 10, fill: '#64748b', fontWeight: 'bold' }} interval={4} tickFormatter={(label: string) => label.replace('Año ', '')} />
+                ) : (
+                  <XAxis dataKey="yearLabel" tick={{ fontSize: 10, fill: '#64748b', fontWeight: 'bold' }} />
+                )}
+                <YAxis tick={{ fontSize: 10, fill: '#64748b', fontWeight: 'bold' }} tickFormatter={(val: number) => `$${(val / 1000).toFixed(0)}k`} />
+                <Tooltip formatter={(val: number) => [`$${val.toLocaleString()} USD`, 'Beneficio Acumulado']} />
+                <Bar dataKey="cumulative" radius={[2, 2, 0, 0]}>
+                  {cumulativeChartData.map((entry, index) => (
+                    <Cell key={`cell-${index}`} fill={entry.cumulative < 0 ? '#ef4444' : '#16a34a'} />
+                  ))}
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
           </div>
         </div>
 
-        <div className={mobile ? 'h-[240px] min-h-[240px] w-full pt-1' : 'h-[320px] min-h-[320px] w-full pt-2'}>
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={cumulativeChartData} margin={mobile ? { top: 6, right: 4, left: -8, bottom: 4 } : { top: 10, right: 10, left: 0, bottom: 20 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
-              {mobile ? (
-                <XAxis dataKey="yearLabel" tick={{ fontSize: 10, fill: '#64748b', fontWeight: 'bold' }} interval={4} tickFormatter={(label: string) => label.replace('Año ', '')} />
-              ) : (
-                <XAxis dataKey="yearLabel" tick={{ fontSize: 10, fill: '#64748b', fontWeight: 'bold' }} />
-              )}
-              <YAxis
-                tick={{ fontSize: 10, fill: '#64748b', fontWeight: 'bold' }}
-                tickFormatter={(val: number) => `$${(val / 1000).toFixed(0)}k`}
-              />
-              <Tooltip formatter={(val: number) => [`$${val.toLocaleString()} USD`, 'Beneficio Acumulado']} />
-              <Bar dataKey="cumulative" radius={[2, 2, 0, 0]}>
-                {cumulativeChartData.map((entry, index) => (
-                  <Cell
-                    key={`cell-${index}`}
-                    fill={entry.cumulative < 0 ? '#ef4444' : '#16a34a'}
-                  />
-                ))}
-              </Bar>
-            </BarChart>
-          </ResponsiveContainer>
-        </div>
-      </div>
+        {/* Tabla 3: flujo de caja y beneficios acumulados (25 años); en móvil, la columna «Año» queda fija al desplazar. */}
+        <TableCard
+          title="Flujo de Caja y Beneficios Acumulados (25 Años)"
+          extraClass={mobile ? ' sim-m-sticky-table sim-m-cashflow' : ''}
+          head={<>
+            <th className="py-2.5 px-4 w-[8%] text-center">Año</th>
+            <th className="py-2.5 px-4 text-right w-[16%]">Energía Generada (kWh)</th>
+            <th className="py-2.5 px-4 text-right w-[16%]">Ahorro Energía (USD)</th>
+            <th className="py-2.5 px-4 text-right w-[15%]">Incentivo Fiscal (USD)</th>
+            <th className="py-2.5 px-4 text-right w-[15%]">Ahorro Anual Total (USD)</th>
+            <th className="py-2.5 px-4 text-right w-[15%]">Cash Flow (USD)</th>
+            <th className="py-2.5 px-4 text-right w-[15%]">CF Beneficio Acumulado (USD)</th>
+          </>}
+        >
+          <tr className="hover:bg-slate-50 font-bold bg-slate-50/50">
+            <td className="py-2.5 px-4 text-center">0</td>
+            {[1, 2, 3, 4].map((column) => <td key={column} className="py-2.5 px-4 text-right text-slate-400">-</td>)}
+            <td className="py-2.5 px-4 text-right text-red-600">-{usdMin2(summary.grossInvestmentUSD)}</td>
+            <td className="py-2.5 px-4 text-right text-red-600">-{usdMin2(summary.grossInvestmentUSD)}</td>
+          </tr>
 
-      {/* TABLA 3: Flujo de Caja y Beneficios Acumulados (25 AÑOS); en móvil, la columna «Año» queda fija al desplazar. */}
-      <div className={`bg-white border border-slate-200 rounded-xl overflow-x-auto shadow-xs shrink-0${mobile ? ' sim-m-sticky-table sim-m-cashflow' : ''}`}>
-        <div className="bg-[#2d5f47] text-white px-4 py-3 font-bold text-xs uppercase tracking-wider">
-          Flujo de Caja y Beneficios Acumulados (25 Años)
-        </div>
-        <table className="w-full text-left text-xs border-collapse">
-          <thead className="bg-slate-100 font-bold text-slate-700 border-b border-slate-200">
-            <tr>
-              <th className="py-2.5 px-4 w-[8%] text-center">Año</th>
-              <th className="py-2.5 px-4 text-right w-[16%]">Energía Generada (kWh)</th>
-              <th className="py-2.5 px-4 text-right w-[16%]">Ahorro Energía (USD)</th>
-              <th className="py-2.5 px-4 text-right w-[15%]">Incentivo Fiscal (USD)</th>
-              <th className="py-2.5 px-4 text-right w-[15%]">Ahorro Anual Total (USD)</th>
-              <th className="py-2.5 px-4 text-right w-[15%]">Cash Flow (USD)</th>
-              <th className="py-2.5 px-4 text-right w-[15%]">CF Beneficio Acumulado (USD)</th>
+          {cf25.map((row) => (
+            <tr key={row.year} className="hover:bg-slate-50">
+              <td className="py-2 px-4 text-center font-bold">{row.year}</td>
+              <td className="py-2 px-4 text-right font-medium">{row.productionKWh.toLocaleString()}</td>
+              <td className="py-2 px-4 text-right font-medium">{usdMin2(row.savingsUSD)}</td>
+              <td className="py-2 px-4 text-right text-emerald-700 font-semibold">{row.taxCreditUSD > 0 ? usdMin2(row.taxCreditUSD) : '$0.00'}</td>
+              <td className="py-2 px-4 text-right font-semibold">{usdMin2(row.savingsUSD + row.taxCreditUSD)}</td>
+              <td className={`py-2 px-4 text-right font-semibold ${row.netCashFlowUSD < 0 ? 'text-red-600' : 'text-emerald-700'}`}>{signed(row.netCashFlowUSD, usdMin2)}</td>
+              <td className={`py-2 px-4 text-right font-bold ${row.cumulativeCashFlowUSD < 0 ? 'text-red-600' : 'text-emerald-700'}`}>{signed(row.cumulativeCashFlowUSD, usdMin2)}</td>
             </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-200 text-slate-700 font-semibold">
-            <tr className="hover:bg-slate-50 font-bold bg-slate-50/50">
-              <td className="py-2.5 px-4 text-center">0</td>
-              <td className="py-2.5 px-4 text-right text-slate-400">-</td>
-              <td className="py-2.5 px-4 text-right text-slate-400">-</td>
-              <td className="py-2.5 px-4 text-right text-slate-400">-</td>
-              <td className="py-2.5 px-4 text-right text-slate-400">-</td>
-              <td className="py-2.5 px-4 text-right text-red-600">-${summary.grossInvestmentUSD.toLocaleString('en-US', { minimumFractionDigits: 2 })}</td>
-              <td className="py-2.5 px-4 text-right text-red-600">-${summary.grossInvestmentUSD.toLocaleString('en-US', { minimumFractionDigits: 2 })}</td>
-            </tr>
+          ))}
+        </TableCard>
 
-            {cf25.map((row) => {
-              const totalAnnualSavings = row.savingsUSD + row.taxCreditUSD;
-              const isCumulativeNegative = row.cumulativeCashFlowUSD < 0;
-              const isCashFlowNegative = row.netCashFlowUSD < 0;
-
-              return (
-                <tr key={row.year} className="hover:bg-slate-50">
-                  <td className="py-2 px-4 text-center font-bold">{row.year}</td>
-                  <td className="py-2 px-4 text-right font-medium">{row.productionKWh.toLocaleString()}</td>
-                  <td className="py-2 px-4 text-right font-medium">${row.savingsUSD.toLocaleString('en-US', { minimumFractionDigits: 2 })}</td>
-                  <td className="py-2 px-4 text-right text-emerald-700 font-semibold">
-                    {row.taxCreditUSD > 0 ? `$${row.taxCreditUSD.toLocaleString('en-US', { minimumFractionDigits: 2 })}` : '$0.00'}
-                  </td>
-                  <td className="py-2 px-4 text-right font-semibold">${totalAnnualSavings.toLocaleString('en-US', { minimumFractionDigits: 2 })}</td>
-                  <td className={`py-2 px-4 text-right font-semibold ${isCashFlowNegative ? 'text-red-600' : 'text-emerald-700'}`}>
-                    {row.netCashFlowUSD < 0 ? '-' : ''}${Math.abs(row.netCashFlowUSD).toLocaleString('en-US', { minimumFractionDigits: 2 })}
-                  </td>
-                  <td className={`py-2 px-4 text-right font-bold ${isCumulativeNegative ? 'text-red-600' : 'text-emerald-700'}`}>
-                    {row.cumulativeCashFlowUSD < 0 ? '-' : ''}${Math.abs(row.cumulativeCashFlowUSD).toLocaleString('en-US', { minimumFractionDigits: 2 })}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-
-      {/* TABLA 4: Indicadores Financieros del Proyecto */}
-      <div className={`bg-white border border-slate-200 rounded-xl overflow-x-auto shadow-xs shrink-0${mobile ? ' sim-m-indicators' : ''}`}>
-        <div className="bg-[#2d5f47] text-white px-4 py-3 font-bold text-xs uppercase tracking-wider">
-          Indicadores Financieros del Proyecto
-        </div>
-        <table className="w-full text-left text-xs border-collapse">
-          <thead className="bg-slate-100 font-bold text-slate-700 border-b border-slate-200">
-            <tr>
-              <th className="py-2.5 px-4 w-[40%]">Indicador</th>
-              <th className="py-2.5 px-4 text-right w-[20%]">Valor</th>
-              <th className="py-2.5 px-4 w-[40%]">Detalles</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-200 text-slate-700 font-semibold">
-            <tr>
-              <td className="py-2.5 px-4 font-bold text-slate-800">Payback (Periodo de Recuperación)</td>
-              <td className="py-2.5 px-4 text-right font-bold text-emerald-700">{paybackReached ? summary.paybackYears : PAYBACK_NOT_REACHED_LABEL}</td>
-              <td className="py-2.5 px-4 text-slate-500 text-[11px] font-normal">Años hasta recuperar la inversión inicial</td>
-            </tr>
-            <tr>
-              <td className="py-2.5 px-4 font-bold text-slate-800">TIR (Tasa Interna de Retorno)</td>
-              <td className="py-2.5 px-4 text-right font-bold text-emerald-700">{irrDefined ? `${summary.irrPct}%` : IRR_NOT_APPLICABLE_LABEL}</td>
-              <td className="py-2.5 px-4 text-slate-500 text-[11px] font-normal">Rendimiento anual del proyecto</td>
-            </tr>
-            <tr>
-              <td className="py-2.5 px-4 font-bold text-slate-800">VAN a tasa descuento {assumptions.discountRatePct}%</td>
-              <td className="py-2.5 px-4 text-right font-bold text-emerald-700">${summary.npvUSD.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-              <td className="py-2.5 px-4 text-slate-500 text-[11px] font-normal">Valor actual neto — positivo = proyecto viable</td>
-            </tr>
-            <tr>
-              <td className="py-2.5 px-4 font-bold text-slate-800">Ahorro Total 25 Años</td>
-              <td className="py-2.5 px-4 text-right font-bold text-emerald-700">${summary.total25YearSavingsUSD.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-              <td className="py-2.5 px-4 text-slate-500 text-[11px] font-normal">Beneficio acumulado al final del periodo</td>
-            </tr>
-            <tr>
-              <td className="py-2.5 px-4 font-bold text-slate-800">ROI Total del Proyecto</td>
-              <td className="py-2.5 px-4 text-right font-bold text-emerald-700">{summary.roi25YrPct}%</td>
-              <td className="py-2.5 px-4 text-slate-500 text-[11px] font-normal">Retorno sobre inversión total en 25 años</td>
-            </tr>
-            <tr>
-              <td className="py-2.5 px-4 font-bold text-slate-800">Reducción CO2 estimada (25 años)</td>
-              <td className="py-2.5 px-4 text-right font-bold text-emerald-700">{(summary.co2AvoidedTonsPerYear * 25).toFixed(2)} Ton</td>
-              <td className="py-2.5 px-4 text-slate-500 text-[11px] font-normal">Factor emisión red RD: {assumptions.co2FactorKgPerKWh} kg CO2/kWh</td>
-            </tr>
-            <tr>
-              <td className="py-2.5 px-4 font-bold text-slate-800">Precio por Watt instalado</td>
-              <td className="py-2.5 px-4 text-right font-bold text-emerald-700 font-mono">
-                ${(summary.salePricePerWattUSD ?? (summary.systemCapacityKWp > 0 ? summary.grossInvestmentUSD / (summary.systemCapacityKWp * 1000) : 0)).toFixed(2)} USD/W
-              </td>
-              <td className="py-2.5 px-4 text-slate-500 text-[11px] font-normal">Competitividad vs mercado</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
+        {/* Tabla 4: indicadores financieros del proyecto */}
+        <TableCard
+          title="Indicadores Financieros del Proyecto"
+          extraClass={mobile ? ' sim-m-indicators' : ''}
+          head={<>
+            <th className="py-2.5 px-4 w-[40%]">Indicador</th>
+            <th className="py-2.5 px-4 text-right w-[20%]">Valor</th>
+            <th className="py-2.5 px-4 w-[40%]">Detalles</th>
+          </>}
+        >
+          <IndicatorRow label="Payback (Periodo de Recuperación)" detail="Años hasta recuperar la inversión inicial">{paybackReached ? summary.paybackYears : PAYBACK_NOT_REACHED_LABEL}</IndicatorRow>
+          <IndicatorRow label="TIR (Tasa Interna de Retorno)" detail="Rendimiento anual del proyecto">{irrDefined ? `${summary.irrPct}%` : IRR_NOT_APPLICABLE_LABEL}</IndicatorRow>
+          <IndicatorRow label={`VAN a tasa descuento ${assumptions.discountRatePct}%`} detail="Valor actual neto — positivo = proyecto viable">{usd(summary.npvUSD)}</IndicatorRow>
+          <IndicatorRow label="Ahorro Total 25 Años" detail="Beneficio acumulado al final del periodo">{usd(summary.total25YearSavingsUSD)}</IndicatorRow>
+          <IndicatorRow label="ROI Total del Proyecto" detail="Retorno sobre inversión total en 25 años">{summary.roi25YrPct}%</IndicatorRow>
+          <IndicatorRow label="Reducción CO2 estimada (25 años)" detail={`Factor emisión red RD: ${assumptions.co2FactorKgPerKWh} kg CO2/kWh`}>{(summary.co2AvoidedTonsPerYear * 25).toFixed(2)} Ton</IndicatorRow>
+          <IndicatorRow mono label="Precio por Watt instalado" detail="Competitividad vs mercado">
+            ${(summary.salePricePerWattUSD ?? (summary.systemCapacityKWp > 0 ? summary.grossInvestmentUSD / (summary.systemCapacityKWp * 1000) : 0)).toFixed(2)} USD/W
+          </IndicatorRow>
+        </TableCard>
       </>)}
       <ReturnSummaryStrip view={strip} />
     </div>

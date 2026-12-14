@@ -13,7 +13,7 @@ import {
 import { buildAITariffContext } from '../../utils/aiTariffContext';
 import { readEquipment, type EquipmentKind } from '../../../shared/equipment';
 import { proposalCompleteness } from '../../domain/proposalCompleteness';
-import { editableAssistantFields, validateAssistantEdits } from './validation';
+import { validateAssistantEdits } from './validation';
 import { preserveHiddenInQuotation } from '../../../shared/quotationItems';
 import type { CustomQuotationItem } from '../../types';
 import type { SolarEquipmentItem } from '../../types/equipment';

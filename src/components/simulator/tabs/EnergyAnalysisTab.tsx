@@ -1,29 +1,20 @@
-import { GRID_USE_CHARGE_ESTIMATE_NOTICE } from '../../../../shared/netMetering';
-import type { ProposalCompleteness } from '../../../domain/proposalCompleteness';
-import { isConsumptionEstimated } from '../../../domain/newProposal';
-import { EstimatedConsumptionHint, ResultsPending } from '../ProposalStatusHints';
-import { shownMetric } from '../../../domain/proposalCompleteness';
-import { useSelfConsumptionProjection } from '../../../features/application/useApplicationFeatures';
 import React, { useMemo, useState } from 'react';
+import { Bar, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { ArrowDownToLine, Check, Copy, Sparkles } from 'lucide-react';
 import { describePanelConfiguration, readEquipment } from '../../../../shared/equipment';
-import { ProjectSimulation, FinancialSummaryResult, SystemSpecs } from '../../../types';
-import {
-  ComposedChart,
-  Bar,
-  Line,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  ResponsiveContainer,
-} from 'recharts';
-import { Sparkles, ArrowDownToLine, Copy, Check, Eye, EyeOff } from 'lucide-react';
-import { offGridUnservedNote } from '../../../utils/offGridNotes';
+import { GRID_USE_CHARGE_ESTIMATE_NOTICE } from '../../../../shared/netMetering';
 import { hasSavingsComparison, noSavingsNote, resolveSavingsBasis } from '../../../../shared/offGridSupply';
+import { isConsumptionEstimated } from '../../../domain/newProposal';
+import { shownMetric, type ProposalCompleteness } from '../../../domain/proposalCompleteness';
+import { useEnergyCalculationMode, useSelfConsumptionProjection } from '../../../features/application/useApplicationFeatures';
 import { useShellMode } from '../../../features/shell/useShellMode';
-import { useEnergyCalculationMode } from '../../../features/application/useApplicationFeatures';
+import { FinancialSummaryResult, ProjectSimulation, SystemSpecs } from '../../../types';
+import { offGridUnservedNote } from '../../../utils/offGridNotes';
+import { EstimatedConsumptionHint, ResultsPending } from '../ProposalStatusHints';
 import { buildEnergySummary } from './summary/viewSummaries';
 import { EnergyBillSummary } from './summary/ViewSummaryPanels';
+
+type MonthRow = FinancialSummaryResult['monthlyBreakdown'][number];
 
 interface EnergyAnalysisTabProps {
   project: ProjectSimulation;
@@ -52,6 +43,23 @@ export function energyTableLabels(comparable: boolean, showSelfConsumption: bool
   };
 }
 
+const StatCard: React.FC<{ label: string; children: React.ReactNode }> = ({ label, children }) => (
+  <div className="bg-white border border-slate-200/80 rounded-xl p-3.5 shadow-sm">
+    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block mb-1">{label}</span>
+    {children}
+  </div>
+);
+
+const Figure: React.FC<{ tone: string; unit: string; children: React.ReactNode }> = ({ tone, unit, children }) => (
+  <div className="flex flex-wrap items-baseline gap-x-1">
+    <span className={`text-xl font-bold ${tone}`}>{children}</span>
+    <span className="text-xs text-slate-500 font-semibold">{unit}</span>
+  </div>
+);
+
+const coverageText = (row: MonthRow) => `${row.consumptionKWh > 0 ? ((row.productionKWh / row.consumptionKWh) * 100).toFixed(1) : '0.0'}%`;
+const savedKWhText = (row: MonthRow) => (row.effectiveSavedKWh ?? (row.solarSelfConsumedKWh + (row.netExportCreditKWh || 0))).toFixed(1);
+
 export const EnergyAnalysisTab: React.FC<EnergyAnalysisTabProps> = ({
   project,
   summary,
@@ -68,23 +76,20 @@ export const EnergyAnalysisTab: React.FC<EnergyAnalysisTabProps> = ({
   const projectionEnabled = useSelfConsumptionProjection();
   const panelsLabel = describePanelConfiguration(readEquipment(project.specs));
   const showSelfConsumption = projectionEnabled && project.specs.showSelfConsumptionBreakdown !== false;
-  const totalConsumptionKWh = (summary?.monthlyBreakdown || []).reduce((sum, m) => sum + (m.consumptionKWh || 0), 0);
-  const totalProductionKWh = (summary?.monthlyBreakdown || []).reduce((sum, m) => sum + (m.productionKWh || 0), 0);
-  const totalSelfConsumedKWh = (summary?.monthlyBreakdown || []).reduce((sum, m) => sum + (m.solarSelfConsumedKWh || 0), 0);
-  const totalExportedKWh = (summary?.monthlyBreakdown || []).reduce((sum, m) => sum + (m.gridExportedKWh || 0), 0);
-  const totalNetExportCreditKWh = (summary?.monthlyBreakdown || []).reduce((sum, m) => sum + (m.netExportCreditKWh || 0), 0);
-  const totalRetainedKWh = (summary?.monthlyBreakdown || []).reduce((sum, m) => sum + (m.retainedExportKWh || 0), 0);
-  const totalEffectiveSavedKWh = (summary?.monthlyBreakdown || []).reduce(
-    (sum, m) => sum + (m.effectiveSavedKWh || (m.solarSelfConsumedKWh + (m.netExportCreditKWh || 0))),
-    0
-  );
+  const total = (pick: (month: MonthRow) => number | undefined) => (summary?.monthlyBreakdown || []).reduce((sum, month) => sum + (pick(month) || 0), 0);
+  const totalConsumptionKWh = total((m) => m.consumptionKWh);
+  const totalProductionKWh = total((m) => m.productionKWh);
+  const totalSelfConsumedKWh = total((m) => m.solarSelfConsumedKWh);
+  const totalNetExportCreditKWh = total((m) => m.netExportCreditKWh);
+  const totalRetainedKWh = total((m) => m.retainedExportKWh);
+  const totalEffectiveSavedKWh = total((m) => m.effectiveSavedKWh || (m.solarSelfConsumedKWh + (m.netExportCreditKWh || 0)));
   const avgCoveragePct = summary?.energyCoveragePct || 0;
   // Sistema aislado sin comparación (o generador sin costo): sin cifras de ahorro en USD, solo energía servida.
   const savingsBasis = resolveSavingsBasis(project.rates);
   const comparable = hasSavingsComparison(savingsBasis);
   const labels = energyTableLabels(comparable, showSelfConsumption);
   // Régimen SIE-007-2026: cargo por uso de la red descontado del ahorro (estimado, no verificado con facturas).
-  const totalGridUseChargeUSD = (summary?.monthlyBreakdown || []).reduce((sum, m) => sum + (m.gridUseChargeUSD || 0), 0);
+  const totalGridUseChargeUSD = total((m) => m.gridUseChargeUSD);
 
   const [isReplicated, setIsReplicated] = useState(false);
   // Resumen al pie (la factura que mostraba el dock): `buildBillBreakdown` recorre el motor completo, solo al cambiar la propuesta.
@@ -92,32 +97,17 @@ export const EnergyAnalysisTab: React.FC<EnergyAnalysisTabProps> = ({
   const energySummary = useMemo(() => buildEnergySummary(project, calculationMode, completeness), [project, calculationMode, completeness]);
 
   const handleApplyToAllMonths = () => {
-    const val = project.monthlyConsumption[0] || 0;
-    if (updateAllMonthlyConsumption) {
-      updateAllMonthlyConsumption(val);
-    } else {
-      for (let i = 0; i < 12; i++) {
-        updateMonthlyConsumption(i, val);
-      }
-    }
+    const value = project.monthlyConsumption[0] || 0;
+    if (updateAllMonthlyConsumption) updateAllMonthlyConsumption(value);
+    else for (let i = 0; i < 12; i++) updateMonthlyConsumption(i, value);
   };
 
   const handleReplicateProductionToConsumption = () => {
     if (!summary?.monthlyBreakdown || summary.monthlyBreakdown.length !== 12) return;
-
-    // Extraer la producción estimada de cada uno de los 12 meses redondeada a 1 decimal
-    const prodValues = summary.monthlyBreakdown.map((m) =>
-      Math.max(0, Math.round((m.productionKWh || 0) * 10) / 10)
-    );
-
-    if (setMonthlyConsumption) {
-      setMonthlyConsumption(prodValues, true);
-    } else {
-      for (let i = 0; i < 12; i++) {
-        updateMonthlyConsumption(i, prodValues[i]);
-      }
-    }
-
+    // Producción estimada de cada uno de los 12 meses, redondeada a 1 decimal.
+    const production = summary.monthlyBreakdown.map((m) => Math.max(0, Math.round((m.productionKWh || 0) * 10) / 10));
+    if (setMonthlyConsumption) setMonthlyConsumption(production, true);
+    else production.forEach((value, i) => updateMonthlyConsumption(i, value));
     setIsReplicated(true);
     setTimeout(() => setIsReplicated(false), 2200);
   };
@@ -133,60 +123,21 @@ export const EnergyAnalysisTab: React.FC<EnergyAnalysisTabProps> = ({
       {pending && completeness && <ResultsPending completeness={completeness} />}
       {!pending && <>
       <div className="grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] [&>*]:min-w-0 [&>*]:[overflow-wrap:anywhere] gap-3 shrink-0">
-        {/* Card 1: CAPACIDAD INSTALADA */}
-        <div className="bg-white border border-slate-200/80 rounded-xl p-3.5 shadow-sm">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block mb-1">
-            CAPACIDAD INSTALADA
-          </span>
-          <div className="flex flex-wrap items-baseline gap-x-1">
-            <span className="text-xl font-bold text-emerald-800">{summary.systemCapacityKWp}</span>
-            <span className="text-xs text-slate-500 font-semibold">kWp</span>
-          </div>
-          <span className="text-[11px] text-slate-500 font-medium block mt-0.5">
-            {panelsLabel}
-          </span>
-        </div>
-
-        {/* Card 2: GENERACIÓN ANUAL */}
-        <div className="bg-white border border-slate-200/80 rounded-xl p-3.5 shadow-sm">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block mb-1">
-            GENERACIÓN ANUAL
-          </span>
-          <div className="flex flex-wrap items-baseline gap-x-1">
-            <span className="text-xl font-bold text-slate-900">{summary.annualProductionKWh.toLocaleString()}</span>
-            <span className="text-xs text-slate-500 font-semibold">kWh</span>
-          </div>
-          <span className="text-[11px] font-semibold text-emerald-700 block mt-0.5">
-            {summary.energyCoveragePct}% Cobertura real
-          </span>
-        </div>
-
-        {/* Card 3: CONSUMO ANUAL */}
-        <div className="bg-white border border-slate-200/80 rounded-xl p-3.5 shadow-sm">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block mb-1">
-            CONSUMO ANUAL
-          </span>
-          <div className="flex flex-wrap items-baseline gap-x-1">
-            <span className="text-xl font-bold text-slate-900">{summary.annualConsumptionKWh.toLocaleString()}</span>
-            <span className="text-xs text-slate-500 font-semibold">kWh</span>
-          </div>
-          <span className="text-[11px] text-slate-500 font-medium block mt-0.5">
-            Prom: {Math.round(summary.annualConsumptionKWh / 12).toLocaleString()} kWh/mes
-          </span>
-        </div>
-
-        {/* Card 4: AHORRO ENERGÉTICO ANUAL */}
-        <div className="bg-white border border-slate-200/80 rounded-xl p-3.5 shadow-sm">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block mb-1">
-            {labels.cardTitle}
-          </span>
+        <StatCard label="CAPACIDAD INSTALADA">
+          <Figure tone="text-emerald-800" unit="kWp">{summary.systemCapacityKWp}</Figure>
+          <span className="text-[11px] text-slate-500 font-medium block mt-0.5">{panelsLabel}</span>
+        </StatCard>
+        <StatCard label="GENERACIÓN ANUAL">
+          <Figure tone="text-slate-900" unit="kWh">{summary.annualProductionKWh.toLocaleString()}</Figure>
+          <span className="text-[11px] font-semibold text-emerald-700 block mt-0.5">{summary.energyCoveragePct}% Cobertura real</span>
+        </StatCard>
+        <StatCard label="CONSUMO ANUAL">
+          <Figure tone="text-slate-900" unit="kWh">{summary.annualConsumptionKWh.toLocaleString()}</Figure>
+          <span className="text-[11px] text-slate-500 font-medium block mt-0.5">Prom: {Math.round(summary.annualConsumptionKWh / 12).toLocaleString()} kWh/mes</span>
+        </StatCard>
+        <StatCard label={labels.cardTitle}>
           {comparable ? (
-            <div className="flex flex-wrap items-baseline gap-x-1">
-              <span className="text-xl font-bold text-emerald-700">
-                ${summary.year1SavingsUSD.toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}
-              </span>
-              <span className="text-xs text-slate-500 font-semibold">USD</span>
-            </div>
+            <Figure tone="text-emerald-700" unit="USD">${summary.year1SavingsUSD.toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}</Figure>
           ) : (
             <div className="flex flex-wrap items-baseline gap-x-1" data-savings-state={savingsBasis} title={noSavingsNote(savingsBasis)}>
               <span className="text-xl font-bold text-slate-900">{Math.round(totalSelfConsumedKWh).toLocaleString()}</span>
@@ -218,21 +169,11 @@ export const EnergyAnalysisTab: React.FC<EnergyAnalysisTabProps> = ({
               </span>
             )}
           </div>
-        </div>
-
-        {/* Card 5: IMPACTO AMBIENTAL */}
-        <div className="bg-white border border-slate-200/80 rounded-xl p-3.5 shadow-sm">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block mb-1">
-            IMPACTO AMBIENTAL
-          </span>
-          <div className="flex flex-wrap items-baseline gap-x-1">
-            <span className="text-xl font-bold text-emerald-800">-{summary.co2AvoidedTonsPerYear}</span>
-            <span className="text-xs text-slate-500 font-semibold">Tons CO₂</span>
-          </div>
-          <span className="text-[11px] text-emerald-700 font-medium block mt-0.5">
-            🌱 Reducción CO₂ por año
-          </span>
-        </div>
+        </StatCard>
+        <StatCard label="IMPACTO AMBIENTAL">
+          <Figure tone="text-emerald-800" unit="Tons CO₂">-{summary.co2AvoidedTonsPerYear}</Figure>
+          <span className="text-[11px] text-emerald-700 font-medium block mt-0.5">🌱 Reducción CO₂ por año</span>
+        </StatCard>
       </div>
 
       {/* GRÁFICA DE ENERGÍA: BARRAS (+ LÍNEA DE AUTOCONSUMO SI ESTÁ ACTIVO) */}
@@ -350,7 +291,7 @@ export const EnergyAnalysisTab: React.FC<EnergyAnalysisTabProps> = ({
                   <div className="flex items-baseline justify-between gap-3">
                     <label htmlFor={`sim-m-month-${idx}`} className="text-sm font-bold text-slate-800">{row.month}</label>
                     <span className="text-xs font-bold text-emerald-700 tabular-nums">
-                      {shown(`${row.consumptionKWh > 0 ? ((row.productionKWh / row.consumptionKWh) * 100).toFixed(1) : '0.0'}%`)} cobertura real
+                      {shown(coverageText(row))} cobertura real
                     </span>
                   </div>
                   <div className="relative">
@@ -367,7 +308,7 @@ export const EnergyAnalysisTab: React.FC<EnergyAnalysisTabProps> = ({
                   <div className="flex flex-wrap justify-between gap-x-3 gap-y-0.5 text-xs font-semibold text-slate-500 tabular-nums">
                     <span>Producción {shown(row.productionKWh.toFixed(1))}</span>
                     <span className="text-emerald-800">
-                      {comparable ? 'Ahorro' : 'Servida'} {shown((row.effectiveSavedKWh ?? (row.solarSelfConsumedKWh + (row.netExportCreditKWh || 0))).toFixed(1))}
+                      {comparable ? 'Ahorro' : 'Servida'} {shown(savedKWhText(row))}
                       {labels.showMoney && !pending && ` · $${row.savingsUSD.toFixed(1)}`}
                     </span>
                   </div>
@@ -411,7 +352,9 @@ export const EnergyAnalysisTab: React.FC<EnergyAnalysisTabProps> = ({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200 text-slate-700 font-semibold">
-              {summary.monthlyBreakdown.map((row, idx) => (
+              {summary.monthlyBreakdown.map((row, idx) => {
+                const production = <span className="tabular-nums">{shown(row.productionKWh.toFixed(1))}</span>;
+                return (
                 <tr key={idx} className="hover:bg-slate-50">
                   <td className="py-2 px-3 font-bold text-slate-800">{row.month}</td>
                   <td className="py-2 px-3 text-center">
@@ -444,44 +387,32 @@ export const EnergyAnalysisTab: React.FC<EnergyAnalysisTabProps> = ({
                           type="button"
                           onClick={handleReplicateProductionToConsumption}
                           className={`px-2 py-1 rounded-md text-[10.5px] font-bold flex items-center gap-1 transition-all shadow-2xs hover:shadow-xs active:scale-95 cursor-pointer shrink-0 border ${
-                            isReplicated
-                              ? 'bg-emerald-100 text-emerald-900 border-emerald-400'
-                              : 'bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-300'
+                            isReplicated ? 'bg-emerald-100 text-emerald-900 border-emerald-400' : 'bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-300'
                           }`}
                           title="Replicar la producción estimada mes a mes en la columna de consumo (para cotizaciones basadas en producción con 100% de cobertura)"
                         >
-                          {isReplicated ? (
-                            <>
-                              <Check className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
-                              <span>¡Replicado!</span>
-                            </>
-                          ) : (
-                            <>
-                              <Copy className="w-3.5 h-3.5 text-amber-700 shrink-0" />
-                              <span>Replicar a consumo</span>
-                            </>
-                          )}
+                          {isReplicated ? <Check className="w-3.5 h-3.5 text-emerald-700 shrink-0" /> : <Copy className="w-3.5 h-3.5 text-amber-700 shrink-0" />}
+                          <span>{isReplicated ? '¡Replicado!' : 'Replicar a consumo'}</span>
                         </button>
-                        <span className="tabular-nums">{shown(row.productionKWh.toFixed(1))}</span>
+                        {production}
                       </div>
-                    ) : (
-                      <span className="tabular-nums">{shown(row.productionKWh.toFixed(1))}</span>
-                    )}
+                    ) : production}
                   </td>
                   {showSelfConsumption && (
                     <td className="py-2 px-3 text-right font-semibold text-blue-800">{shown(row.solarSelfConsumedKWh.toFixed(1))}</td>
                   )}
                   <td className="py-2 px-3 text-right font-bold text-emerald-800">
-                    <span>{shown((row.effectiveSavedKWh ?? (row.solarSelfConsumedKWh + (row.netExportCreditKWh || 0))).toFixed(1))}</span>
+                    <span>{shown(savedKWhText(row))}</span>
                     {labels.showMoney && !pending && (
                       <span className="block text-[10px] text-emerald-600 font-semibold">${row.savingsUSD.toFixed(1)}</span>
                     )}
                   </td>
                   <td className="py-2 px-3 text-right text-emerald-700 font-bold">
-                    {shown(`${row.consumptionKWh > 0 ? ((row.productionKWh / row.consumptionKWh) * 100).toFixed(1) : '0.0'}%`)}
+                    {shown(coverageText(row))}
                   </td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
             <tfoot className="bg-emerald-50/80 font-bold text-slate-900 border-t-2 border-emerald-200">
               <tr>

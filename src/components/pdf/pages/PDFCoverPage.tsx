@@ -3,10 +3,9 @@ import { describePanelConfiguration, equipmentTotals, readEquipment, uniformPane
 import { cleanClientName } from '../../../../shared/proposalPresentation';
 import { ProjectSimulation, FinancialSummaryResult } from '../../../types';
 import { PDFColorTheme } from '../../../constants/pdfThemes';
-import { Phone, MapPin, Globe, Instagram, MapPinned, type LucideIcon } from 'lucide-react';
+import { Phone, MapPin, Globe, Instagram, type LucideIcon } from 'lucide-react';
 import { documentLogo } from '../../../utils/documentLogo';
 import { PDF_COVER_HERO_BASE64 } from '../../../assets/pdfGraphicAssets';
-import { DEFAULT_DOCUMENT_CUSTOMIZATION } from '../../../constants/defaultDocumentCustomization';
 import { CompanyLogoImage } from '../CompanyLogoImage';
 import { EditableText } from '../editor/EditableText';
 import { coverAddressLines, instagramHandle, useDocumentFont } from '../footerAddress';
@@ -55,13 +54,6 @@ export const PDFCoverPage: React.FC<PDFCoverPageProps> = ({
   currentDateStr,
 }) => {
   const cust = project.customization || {};
-  const companySlogan = cust.companySlogan ?? DEFAULT_DOCUMENT_CUSTOMIZATION.companySlogan ?? 'El sol a tu favor';
-  const rawPhone = cust.companyPhone ?? DEFAULT_DOCUMENT_CUSTOMIZATION.companyPhone ?? '+1 (809) 378-6590';
-  const companyPhone = (rawPhone.includes('555-0199') || rawPhone.includes('5550199')) ? '+1 (809) 378-6590' : rawPhone;
-  const companyFooterText = cust.companyFooterText ?? DEFAULT_DOCUMENT_CUSTOMIZATION.companyFooterText ?? 'Calle Ercilia Pepín #1, Plaza Toledo, Local 307, Arroyo Manzano, Sto. Dgo. Rep. Dom.';
-  const companyWebsite = cust.companyWebsite ?? DEFAULT_DOCUMENT_CUSTOMIZATION.companyWebsite ?? 'electsun.net';
-  const companyInstagram = cust.companyInstagram ?? DEFAULT_DOCUMENT_CUSTOMIZATION.companyInstagram ?? 'Electsunrd';
-
   const coverLogoSrc = documentLogo(cust, 'cover');
   const hasLogoImage = Boolean(coverLogoSrc);
 

@@ -5,7 +5,7 @@
  * secuencia real de herramientas del turno. Nunca muestran el razonamiento interno del modelo ni inventan pasos. Con
  * `prefers-reduced-motion: reduce` todo queda estático (la hoja de estilos lo garantiza).
  */
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AlertTriangle, Check, Clock, FileText, Search, X } from 'lucide-react';
 import { formatClock, formatStepDuration, phaseLabel, stepText, type TurnActivity, type TurnStep } from '../agentActivity';
 

@@ -13,7 +13,6 @@ export const PDFExtraTocEditor: React.FC<PDFExtraTocEditorProps> = ({ isDark, ex
   const [newExtraTitle, setNewExtraTitle] = useState('');
   const [newExtraSubtitle, setNewExtraSubtitle] = useState('');
   const [newExtraPageCount, setNewExtraPageCount] = useState<number>(1);
-  const [isAddingOpen, setIsAddingOpen] = useState(false);
 
   const handleAddExtraItem = () => {
     if (!newExtraTitle.trim() || !updateDocumentCustomization) return;
@@ -29,7 +28,6 @@ export const PDFExtraTocEditor: React.FC<PDFExtraTocEditorProps> = ({ isDark, ex
     setNewExtraTitle('');
     setNewExtraSubtitle('');
     setNewExtraPageCount(1);
-    setIsAddingOpen(false);
   };
 
   const handleAddPreset = (preset: { title: string; subtitle: string; pageCount: number }) => {

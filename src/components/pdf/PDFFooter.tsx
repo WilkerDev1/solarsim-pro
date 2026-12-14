@@ -10,11 +10,7 @@ interface PDFFooterProps {
   customization?: DocumentCustomization;
 }
 
-export const PDFFooter: React.FC<PDFFooterProps> = ({
-  pageNum,
-  totalPages,
-  customization,
-}) => {
+export const PDFFooter: React.FC<PDFFooterProps> = ({ pageNum, totalPages }) => {
   const { resolve } = useDocumentEditor();
   const counter = (text: string) => text.replace('{page}', String(pageNum)).replace('{total}', String(totalPages));
   useDocumentFont();

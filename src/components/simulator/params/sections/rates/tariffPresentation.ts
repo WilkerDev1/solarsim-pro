@@ -5,7 +5,7 @@
  */
 import { resolveAssumptions } from '../../../../../../shared/assumptions';
 import { exportsToGrid, resolveGridConnection } from '../../../../../../shared/gridConnection';
-import { FACTORY_GRID_USE_CHARGES, gridUseChargeApplies, legacyAnnualSettlementApplies, resolveLegacySettlementDOPPerKWh, resolveNetMeteringRegime } from '../../../../../../shared/netMetering';
+import { FACTORY_GRID_USE_CHARGES, legacyAnnualSettlementApplies, resolveLegacySettlementDOPPerKWh, resolveNetMeteringRegime } from '../../../../../../shared/netMetering';
 import {
   ENERGY_VALUATION_METHOD_LABELS,
   ESTIMATED_ANNUAL_CREDIT_SETTLEMENT,

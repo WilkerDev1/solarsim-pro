@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { FileText } from 'lucide-react';
 import type { AttachedPDFDocument } from '../../../types';
 import { equipmentPreviewCache, previewCacheKey } from '../../../services/equipmentPreviewCache';

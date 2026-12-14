@@ -22,7 +22,6 @@ import type { AssistantToolResponse } from './toolset';
 export const TURN_EVENT_TYPES = [
   'text_delta', 'tool_call_started', 'tool_call_finished', 'confirmation_pending', 'assumption_declared', 'recoverable_error', 'turn_finished',
 ] as const;
-export type TurnEventType = (typeof TURN_EVENT_TYPES)[number];
 
 /** Estado con que termina una llamada (el de `AssistantToolResponse`). */
 export type ToolCallStatus = AssistantToolResponse['status'];

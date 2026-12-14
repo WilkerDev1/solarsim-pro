@@ -300,13 +300,6 @@ export const PDFAttachmentsSection: React.FC<PDFAttachmentsSectionProps> = ({
     });
   };
 
-  const handleUpdateSubtitle = (id: string, subtitle: string) => {
-    const list = getLatestAttachments();
-    doUpdateDoc({
-      attachedPdfs: list.map((att) => (att.id === id ? { ...att, subtitle } : att)),
-    });
-  };
-
   // Removing an automatic datasheet dismisses it, so the sync does not attach it again.
   const handleRemoveAttachment = async (id: string) => {
     await PDFAttachmentStorage.deleteAttachment(id);
