@@ -1,6 +1,6 @@
 import { AI_PROVIDERS, DEFAULT_AI_PROVIDER, ORGANIZATION_AI_KEYS_PATH, isOrganizationAiKeyStatus, organizationAiKeyPath, type AiProvider, type OrganizationAiKeyStatus } from '../../shared/organizationAi';
 import { networkErrorMessage } from '../features/session/cloudAccess';
-import { fetchWithSessionRetry } from './syncService';
+import { apiFetch } from './syncService';
 
 export interface AiKeySession { serverUrl: string; token: string; organizationId: string }
 
@@ -15,13 +15,7 @@ export class AiKeyRequestError extends Error {
 async function call(session: AiKeySession, method: 'GET' | 'PUT' | 'DELETE', path: string, body?: unknown): Promise<any> {
   let response: Response;
   try {
-    response = await fetchWithSessionRetry(`${session.serverUrl.trim().replace(/\/+$/, '')}${path}`, {
-      method,
-      cache: 'no-store',
-      headers: { Authorization: `Bearer ${session.token}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
-      ...(body ? { body: JSON.stringify(body) } : {}),
-      signal: AbortSignal.timeout(8000),
-    });
+    response = await apiFetch(session.serverUrl, session.token, path, { method, body, cache: 'no-store', signal: AbortSignal.timeout(8000) });
   } catch (error) {
     throw new AiKeyRequestError(networkErrorMessage(error, 'No se pudo conectar con el servidor.'));
   }

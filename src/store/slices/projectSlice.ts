@@ -12,11 +12,15 @@ import { SimulationSlice, ProjectSlice, SimulationStore, type CommitProjectEdits
 import { applyProjectEdits, editBatchFingerprint } from '../../domain/projectEditTransaction';
 import { createNewProposal, newProposalIdentity, settleConsumptionEstimate } from '../../domain/newProposal';
 import { effectiveGenericPrice, priceFeatureActive } from './equipmentPriceSlice';
-import { ProjectSimulation } from '../../types';
+import { CompanyProfile, DocumentCustomization, ProjectSimulation } from '../../types';
 import { BENCHMARK_PROJECT } from '../../engine/referenceCase';
-import { INITIAL_PROJECTS, generateNextProjectSequence, generateDuplicateProjectIdentifiers } from '../initialData';
-import { calculateFinancialSummary, calculateCostMatrixSummary } from '../../engine/financeEngine';
+import { INITIAL_PROJECTS, generateNextProjectSequence, generateDuplicateProjectIdentifiers, withoutCustomCredits } from '../initialData';
+import { calculateFinancialSummary } from '../../engine/financeEngine';
+import { autoSync } from '../sync/collectionSync';
+import { without } from '../sync/structuralSharing';
 import { projectMutationMetadata } from '../sync/projectMutation';
+import { notify } from '../notify';
+import { serverBase } from '../../services/clientVersionGate';
 import { DEFAULT_EDIT_COALESCE_KEY, activateJournal, recordUndo, undoAvailability, type UndoRecordOptions } from '../undo/projectUndoJournal';
 import { DEFAULT_DOCUMENT_CUSTOMIZATION } from '../../constants/defaultDocumentCustomization';
 import { canEditDocument } from '../../components/pdf/editor/documentEditorState';
@@ -25,18 +29,29 @@ import { applyDocumentTextPatch, companyTemplateTextPatch, documentTextsPatch } 
 import { documentTextContextFor } from '../../utils/documentTextContext';
 import { dockHighlightStore } from '../dockHighlightStore';
 
+
+const ISSUER_MISSING = (action: 'guardar' | 'restablecer') => `Selecciona la empresa emisora de esta propuesta antes de ${action} su plantilla.`;
+const firstActive = (projects: ProjectSimulation[]) => projects.find((p) => !p.isDeleted)?.id ?? '';
+const genericPrices = (state: SimulationStore) => (equipmentId: string) => (priceFeatureActive(state) ? effectiveGenericPrice(state, equipmentId) : null);
+const calculationMode = (state: SimulationStore) => energyCalculationMode(effectiveFeatureSettings(state));
+const failed = (error: string) => ({ success: false, error });
+
 export const createProjectSlice: SimulationSlice<ProjectSlice> = (set, get) => {
+  const syncNow = autoSync(get, () => get().triggerAutoSync(true));
+  const projectById = (id: string | null | undefined) => get().projects.find((p) => p.id === id);
+  const openProject = () => projectById(get().activeProjectId || get().getActiveProject()?.id);
+  /** Sello de una edición: espera a sincronizarse sobre la última versión confirmada. */
+  const stamp = (project: ProjectSimulation, updatedAt = new Date().toISOString()) => ({ ...projectMutationMetadata(project, get().syncSettings), updatedAt });
+  const edited = (id: string, change: (project: ProjectSimulation) => Partial<ProjectSimulation>, at?: string) =>
+    get().projects.map((p) => (p.id === id ? { ...p, ...change(p), ...stamp(p, at) } : p));
+
   /** Proposals in the trash are read-only until restored, whatever UI or tool calls the store. */
-  const isActiveProjectTrashed = () => {
-    const state = get();
-    return !!state.projects.find((p) => p.id === (state.activeProjectId || state.getActiveProject()?.id))?.isDeleted;
-  };
+  const isActiveProjectTrashed = () => !!openProject()?.isDeleted;
 
   /** Same rule as the editor UI: writers only, never trashed or conflicted proposals. */
   const canEditActiveDocument = () => {
-    const state = get();
-    const active = state.projects.find((p) => p.id === (state.activeProjectId || state.getActiveProject()?.id));
-    return !!active && canEditDocument({ project: active, user: state.syncSettings.currentUser });
+    const active = openProject();
+    return !!active && canEditDocument({ project: active, user: get().syncSettings.currentUser });
   };
 
   /**
@@ -69,17 +84,61 @@ export const createProjectSlice: SimulationSlice<ProjectSlice> = (set, get) => {
     set((state) => {
       const before = state.projects.find((p) => p.id === state.activeProjectId);
       if (!before) return {};
-      const after = settleConsumptionEstimate(before, { ...before, ...edit(before, state), ...projectMutationMetadata(before, get().syncSettings), updatedAt: new Date().toISOString() });
+      const after = settleConsumptionEstimate(before, { ...before, ...edit(before, state), ...stamp(before) });
       return { projects: state.projects.map((p) => (p === before ? after : p)), ...undoAfterEdit(state, before, after) };
     });
     get().triggerAutoSync(false);
   };
 
-  /** La papelera y el borrado olvidan el diario de deshacer de esas propuestas y activan el de la que queda abierta. */
-  const activateAfterRemoval = (ids: string[]) => {
+  /** Salida de propuestas de la lista activa: sus diarios de deshacer se olvidan y se abre la siguiente si hacía falta. */
+  const settleRemoval = (ids: string[], projects: ProjectSimulation[], message: string, ms: number) => {
+    const { activeProjectId } = get();
+    notify(set, message, ms, { projects, activeProjectId: ids.includes(activeProjectId) ? firstActive(projects) : activeProjectId });
     ids.forEach((id) => get().forgetUndoJournal(id));
-    const active = get().projects.find((p) => p.id === get().activeProjectId);
+    const active = projectById(get().activeProjectId);
     if (active && !active.isDeleted) get().activateUndoJournal(active);
+    syncNow();
+  };
+
+  /** Una propuesta nueva entra la primera de la lista, con su propia base de deshacer: Ctrl+Z nunca escribe en ella otra. */
+  const addProject = (project: ProjectSimulation, patch: Partial<SimulationStore>, message: string, ms: number) => {
+    notify(set, message, ms, { projects: [project, ...get().projects], ...patch });
+    get().activateUndoJournal(project); // solo si quedó activa (si no, no hace nada)
+    syncNow();
+  };
+
+  const signedServer = () => (get().syncSettings.currentUser ? serverBase(get().syncSettings.serverUrl) : undefined);
+
+  const issuerId = (project: ProjectSimulation | undefined) => project?.companyProfileId || (get().companies.length === 1 ? get().companies[0].id : undefined);
+  const brandedIssuer = (id: string | null | undefined): CompanyProfile | undefined => {
+    const { companies } = get(), company = companies.find((item) => item.id === id);
+    return company && brandedCompany(company, companies);
+  };
+  /** Empresa cuya plantilla se edita: la de la propuesta abierta o, sin ninguna, la activa. */
+  const templateIssuer = () => {
+    const project = projectById(get().activeProjectId);
+    return brandedIssuer(project ? issuerId(project) : get().activeCompanyId);
+  };
+  const saveTemplate = (company: CompanyProfile, template: Partial<DocumentCustomization>, defaults: Partial<DocumentCustomization>, message: string) =>
+    notify(set, message, 3000, {
+      defaultDocumentCustomization: { ...(get().defaultDocumentCustomization || DEFAULT_DOCUMENT_CUSTOMIZATION), ...defaults },
+      documentTemplatesByCompany: { ...get().documentTemplatesByCompany, [company.id]: withoutCompanyIdentity(template, company) },
+    });
+  const companyTemplate = (company: CompanyProfile) => companyDocumentCustomization(company, get().defaultDocumentCustomization, get().documentTemplatesByCompany);
+
+  /** Quién firma un cambio comercial. */
+  const consultant = () => {
+    const { syncSettings: { currentUser: user }, localUserProfile } = get();
+    return { id: user?.id, name: user?.name || localUserProfile.name || 'Consultor local' };
+  };
+  const editableCommercial = (id: string | null) => {
+    const project = projectById(id);
+    return project && canEditCommercial(project, get().syncSettings) ? project : undefined;
+  };
+  const writeProject = (id: string, change: (project: ProjectSimulation) => Partial<ProjectSimulation>, at?: string) => {
+    set({ projects: edited(id, change, at) });
+    get().triggerAutoSync();
+    return { success: true };
   };
 
   /** ADR 0004: las reglas de la edición viven en `applyProjectEdit`; aquí solo se persiste, sincroniza y deshace. */
@@ -107,83 +166,38 @@ export const createProjectSlice: SimulationSlice<ProjectSlice> = (set, get) => {
   },
   setSearchQuery: (query) => set({ searchQuery: query }),
   setStatusFilter: (filter) => set({ statusFilter: filter }),
-  updateDefaultSimulationSettings: (settingsPartial) =>
-    set((state) => ({
-      defaultSimulationSettings: {
-        ...state.defaultSimulationSettings,
-        ...settingsPartial,
-      },
-    })),
+  updateDefaultSimulationSettings: (patch) => set((state) => ({ defaultSimulationSettings: { ...state.defaultSimulationSettings, ...patch } })),
 
-  updateDefaultDocumentCustomization: (customizationPartial) => {
-    const project = get().projects.find(project => project.id === get().activeProjectId);
-    const companyId = project ? project.companyProfileId || (get().companies.length === 1 ? get().companies[0].id : undefined) : get().activeCompanyId;
-    if (!companyId || !get().companies.some(company => company.id === companyId)) {
-      set({ saveFeedbackMessage: 'Selecciona la empresa emisora de esta propuesta antes de guardar su plantilla.' });
-      return;
-    }
-    set((state) => ({
-      defaultDocumentCustomization: {
-        ...(state.defaultDocumentCustomization || DEFAULT_DOCUMENT_CUSTOMIZATION),
-        ...customizationPartial,
-      },
-      documentTemplatesByCompany: {
-        ...state.documentTemplatesByCompany,
-        [companyId]: withoutCompanyIdentity({
-          ...companyDocumentCustomization(brandedCompany(state.companies.find(company => company.id === companyId)!, state.companies), state.defaultDocumentCustomization, state.documentTemplatesByCompany),
-          ...reusableDocumentTemplate(customizationPartial),
-        }, brandedCompany(state.companies.find(company => company.id === companyId)!, state.companies)),
-      },
-      saveFeedbackMessage: '¡Plantilla de propuesta actualizada para futuros proyectos! 📑',
-    }));
-    setTimeout(() => set({ saveFeedbackMessage: null }), 3000);
+  updateDefaultDocumentCustomization: (patch) => {
+    const company = templateIssuer();
+    if (!company) return set({ saveFeedbackMessage: ISSUER_MISSING('guardar') });
+    saveTemplate(company, { ...companyTemplate(company), ...reusableDocumentTemplate(patch) }, patch, '¡Plantilla de propuesta actualizada para futuros proyectos! 📑');
   },
 
   saveCurrentProjectAsDefaultDocumentTemplate: () => {
     const active = get().getActiveProject();
     if (!active) return;
-    const companyId = active.companyProfileId || (get().companies.length === 1 ? get().companies[0].id : undefined);
-    if (!companyId || !get().companies.some(company => company.id === companyId)) {
-      set({ saveFeedbackMessage: 'Selecciona la empresa emisora de esta propuesta antes de guardar su plantilla.' });
-      return;
-    }
-    const currentCust = reusableDocumentTemplate(active.customization || {});
-    set((state) => ({
-      defaultDocumentCustomization: {
-        ...(state.defaultDocumentCustomization || DEFAULT_DOCUMENT_CUSTOMIZATION),
-        ...currentCust,
-      },
-      documentTemplatesByCompany: {
-        ...state.documentTemplatesByCompany,
-        [companyId]: withoutCompanyIdentity(structuredClone(currentCust), brandedCompany(state.companies.find(company => company.id === companyId)!, state.companies)),
-      },
-      saveFeedbackMessage: '¡Configuración actual guardada como plantilla permanente para futuras propuestas! 🌟',
-    }));
-    setTimeout(() => set({ saveFeedbackMessage: null }), 3000);
+    const company = brandedIssuer(issuerId(active));
+    if (!company) return set({ saveFeedbackMessage: ISSUER_MISSING('guardar') });
+    const template = reusableDocumentTemplate(active.customization || {});
+    saveTemplate(company, structuredClone(template), template, '¡Configuración actual guardada como plantilla permanente para futuras propuestas! 🌟');
   },
 
   resetDefaultDocumentCustomization: () => {
-    const project = get().projects.find(project => project.id === get().activeProjectId);
-    const companyId = project ? project.companyProfileId || (get().companies.length === 1 ? get().companies[0].id : undefined) : get().activeCompanyId;
-    if (!companyId || !get().companies.some(company => company.id === companyId)) {
-      set({ saveFeedbackMessage: 'Selecciona la empresa emisora de esta propuesta antes de restablecer su plantilla.' });
-      return;
-    }
-    set({
-      defaultDocumentCustomization: DEFAULT_DOCUMENT_CUSTOMIZATION,
-      documentTemplatesByCompany: Object.fromEntries(Object.entries(get().documentTemplatesByCompany).filter(([id]) => id !== companyId)),
-      saveFeedbackMessage: 'Plantilla de propuesta restablecida a los valores de fábrica originales 🔄',
+    const company = templateIssuer();
+    if (!company) return set({ saveFeedbackMessage: ISSUER_MISSING('restablecer') });
+    notify(set, 'Plantilla de propuesta restablecida a los valores de fábrica originales 🔄', 3000, {
+      defaultDocumentCustomization: DEFAULT_DOCUMENT_CUSTOMIZATION, documentTemplatesByCompany: without(get().documentTemplatesByCompany, company.id),
     });
-    setTimeout(() => set({ saveFeedbackMessage: null }), 3000);
   },
 
   updateProjectById: (id, edit, options) => {
-    const target = get().projects.find((p) => p.id === id);
+    const target = projectById(id);
     if (!target || target.isDeleted || target.deletedAt) return false;
     set((state) => {
       const before = state.projects.find((p) => p.id === id);
       if (!before) return {};
-      const next = { ...before, ...projectMutationMetadata(before, get().syncSettings), updatedAt: new Date().toISOString(), ...edit(before) };
+      const next = { ...before, ...stamp(before), ...edit(before) };
       // A restored snapshot is already a consistent project: merging it with the groups being undone would keep new data.
       const after = options?.restore ? next : settleConsumptionEstimate(before, normalizeProjectEquipment(before, next));
       // Solo la propuesta activa registra deshacer (como antes); una editada por id estando cerrada vuelve a sembrarse al abrirla.
@@ -211,14 +225,13 @@ export const createProjectSlice: SimulationSlice<ProjectSlice> = (set, get) => {
     const result = applyProjectEdits(before, edits, {
       equipmentCatalog: state.equipmentCatalog, tariffMatrix: state.tariffMatrix,
       // Elegir un modelo por ruta usa el precio genérico efectivo, como el selector del dock (sin sesión, apagado).
-      genericPriceFor: (equipmentId) => (priceFeatureActive(state) ? effectiveGenericPrice(state, equipmentId) : null),
-      calculationMode: energyCalculationMode(effectiveFeatureSettings(state)),
+      genericPriceFor: genericPrices(state),
+      calculationMode: calculationMode(state),
     }, { validation: options.validation, metrics: options.metrics });
     if (!result.ok) return result;
     if (result.changes.length === 0) return rememberCommit(key, fingerprint, { ...result, project: before, written: false, undoRecorded: false });
     const active = projectId === state.activeProjectId;
-    const edited = settleConsumptionEstimate(before, result.project, options.consumptionStillEstimated);
-    const after: ProjectSimulation = { ...edited, ...projectMutationMetadata(before, state.syncSettings), updatedAt: new Date().toISOString() };
+    const after: ProjectSimulation = { ...settleConsumptionEstimate(before, result.project, options.consumptionStillEstimated), ...stamp(before) };
     // Una escritura: la propuesta y su paso de deshacer (rutas de la transacción, derivadas incluidas) en el mismo `set`.
     set((current) => ({
       projects: current.projects.map((p) => (p.id === projectId ? after : p)),
@@ -236,315 +249,155 @@ export const createProjectSlice: SimulationSlice<ProjectSlice> = (set, get) => {
 
   createNewProject: (payload) => {
     const state = get();
-    const currentUser = state.syncSettings?.currentUser;
     const details = typeof payload === 'object' && payload ? payload : undefined;
     const issuer = state.getActiveCompany(); // con la marca de fábrica (nunca «Mi empresa»)
     // F2b (ADR 0009): la fábrica única del dominio, la misma que usan el asistente y los agentes. Aquí solo se leen el
     // estado (ajustes, catálogo, matriz, empresa), el reloj y el generador de ids.
-    const now = new Date().toISOString();
-    const newProj = createNewProposal({
+    const project = createNewProposal({
       source: 'menu',
       defaults: state.defaultSimulationSettings,
       identity: {
-        id: createProjectId(), now, sequence: generateNextProjectSequence(state.projects), user: currentUser,
-        serverUrl: currentUser ? state.syncSettings.serverUrl.trim().replace(/\/+$/, '') : undefined,
+        id: createProjectId(), now: new Date().toISOString(), sequence: generateNextProjectSequence(state.projects),
+        user: state.syncSettings.currentUser, serverUrl: signedServer(),
       },
       tariffMatrix: state.tariffMatrix,
       catalog: state.equipmentCatalog,
-      genericPriceFor: (equipmentId) => (priceFeatureActive(state) ? effectiveGenericPrice(state, equipmentId) : null),
+      genericPriceFor: genericPrices(state),
       companyProfileId: issuer.id,
-      customization: companyDocumentCustomization(issuer, state.defaultDocumentCustomization, state.documentTemplatesByCompany),
+      customization: companyTemplate(issuer),
       client: {
         name: typeof payload === 'string' ? payload : details?.name,
         company: details?.company, province: details?.province, distributor: details?.distributor, tariffCode: details?.tariffCode, address: details?.address,
       },
     });
-    const id = newProj.id;
-
-    set((state) => ({
-      projects: [newProj, ...state.projects],
-      activeProjectId: id,
-      activeView: 'simulator',
-      isNewProjectModalOpen: false,
-      saveFeedbackMessage: '¡Nueva propuesta creada con éxito! ✨',
-    }));
-    get().activateUndoJournal(newProj); // su propia base: Ctrl+Z nunca escribe en ella el contenido de otra propuesta
-
-    setTimeout(() => set({ saveFeedbackMessage: null }), 2500);
-
-    if (get().syncSettings.autoSyncEnabled && get().syncSettings.authToken) {
-      get().triggerAutoSync(true);
-    }
+    addProject(project, { activeProjectId: project.id, activeView: 'simulator', isNewProjectModalOpen: false }, '¡Nueva propuesta creada con éxito! ✨', 2500);
   },
 
   duplicateProject: (id, options) => {
-    const original = get().projects.find((p) => p.id === id);
+    const original = projectById(id);
     if (!original) return undefined;
-
-    const dupIdentifiers = generateDuplicateProjectIdentifiers(original, get().projects);
-    const newId = createProjectId();
-    const currentUser = get().syncSettings?.currentUser;
-    const clonedFinancials = { ...original.financials };
-    delete clonedFinancials.customITBISSavedUSD;
-    delete clonedFinancials.customLey5707CreditUSD;
-    delete clonedFinancials.customCostUSD;
-
-    const now = new Date().toISOString();
-    // Identidad y sincronización de la copia: las mismas que una propuesta nueva (fábrica única, ADR 0009); sin sesión, la
-    // autoría de la original.
-    const identity = newProposalIdentity({
-      id: newId, now, sequence: { projectId: dupIdentifiers.projectId, quoteNumber: dupIdentifiers.quoteNumber }, user: currentUser,
-      serverUrl: currentUser ? get().syncSettings.serverUrl.trim().replace(/\/+$/, '') : undefined,
-    });
+    const { cleanName, versionSuffix, ...sequence } = generateDuplicateProjectIdentifiers(original, get().projects);
+    const user = get().syncSettings.currentUser;
     const cloned: ProjectSimulation = {
       ...original,
-      commercial: commercialCopy(original, currentUser || undefined),
-      proposalLink: {parentId: original.id},
-      ...identity,
-      authorId: currentUser?.id || original.authorId,
-      authorName: currentUser?.name || original.authorName || 'Ing. Solar',
-      authorEmail: currentUser?.email || original.authorEmail,
-      client: {
-        ...original.client,
-        name: `${dupIdentifiers.cleanName} (Copia)`,
-        projectId: dupIdentifiers.projectId,
-        quoteNumber: dupIdentifiers.quoteNumber,
-      },
-      financials: clonedFinancials,
+      commercial: commercialCopy(original, user || undefined),
+      proposalLink: { parentId: original.id },
+      // Identidad y sincronización de la copia: las mismas que una propuesta nueva (fábrica única, ADR 0009); sin sesión, la
+      // autoría de la original.
+      ...newProposalIdentity({ id: createProjectId(), now: new Date().toISOString(), sequence, user, serverUrl: signedServer() }),
+      authorId: user?.id || original.authorId,
+      authorName: user?.name || original.authorName || 'Ing. Solar',
+      authorEmail: user?.email || original.authorEmail,
+      client: { ...original.client, ...sequence, name: `${cleanName} (Copia)` },
+      financials: withoutCustomCredits(original.financials),
     };
-
-    set((state) => ({
-      projects: [cloned, ...state.projects],
-      ...(options?.activate === false ? {} : { activeProjectId: newId }),
-      saveFeedbackMessage: `¡Proyecto duplicado como versión ${dupIdentifiers.versionSuffix}! ✨`,
-    }));
-    get().activateUndoJournal(cloned); // solo si la copia quedó activa (si no, no hace nada)
-
-    setTimeout(() => set({ saveFeedbackMessage: null }), 3000);
-
-    if (get().syncSettings.autoSyncEnabled && get().syncSettings.authToken) {
-      get().triggerAutoSync(true);
-    }
-    return newId;
+    addProject(cloned, options?.activate === false ? {} : { activeProjectId: cloned.id }, `¡Proyecto duplicado como versión ${versionSuffix}! ✨`, 3000);
+    return cloned.id;
   },
 
   moveToTrash: (id) => {
-    const target = get().projects.find((p) => p.id === id);
-    if (!target) return;
-
-    const currentUser = get().syncSettings?.currentUser;
-    const nowIso = new Date().toISOString();
-    const serverUrl = get().syncSettings?.serverUrl;
-    const authToken = get().syncSettings?.authToken;
-    const hasSyncAuth = !!(authToken && get().syncSettings?.autoSyncEnabled);
-
-    const nextProjects = get().projects.map((p) =>
-      p.id === id
-        ? {
-            ...p,
-            isDeleted: true,
-            deletedAt: nowIso,
-            deletedBy: currentUser?.name || 'Ing. Solar',
-            ...projectMutationMetadata(p, get().syncSettings),
-            updatedAt: nowIso,
-          }
-        : p
-    );
-
-    const activeRemaining = nextProjects.filter((p) => !p.isDeleted);
-    const nextActiveId = activeRemaining.length > 0 ? activeRemaining[0].id : '';
-
-    set((state) => ({
-      projects: nextProjects,
-      activeProjectId: state.activeProjectId === id ? nextActiveId : state.activeProjectId,
-      saveFeedbackMessage: 'Proyecto movido a la papelera. 🗑️',
-    }));
-    activateAfterRemoval([id]);
-
-    setTimeout(() => set({ saveFeedbackMessage: null }), 2500);
-
-    if (hasSyncAuth) {
-      get().triggerAutoSync(true);
-    }
+    if (!projectById(id)) return;
+    const now = new Date().toISOString();
+    const deletedBy = get().syncSettings.currentUser?.name || 'Ing. Solar';
+    settleRemoval([id], edited(id, () => ({ isDeleted: true, deletedAt: now, deletedBy }), now), 'Proyecto movido a la papelera. 🗑️', 2500);
   },
 
-  deleteProject: (id) => {
-    get().moveToTrash(id);
-  },
+  deleteProject: (id) => get().moveToTrash(id),
 
   restoreProject: (id) => {
-    const target = get().projects.find((p) => p.id === id);
+    const target = projectById(id);
     if (!target) return;
-
-    const currentUser = get().syncSettings?.currentUser;
-    const nowIso = new Date().toISOString();
-    const serverUrl = get().syncSettings?.serverUrl;
-    const authToken = get().syncSettings?.authToken;
-    const hasSyncAuth = !!(authToken && get().syncSettings?.autoSyncEnabled);
-
-    const nextProjects = get().projects.map((p) =>
-      p.id === id
-        ? {
-            ...p,
-            isDeleted: false,
-            deletedAt: null,
-            deletedBy: null,
-            ...projectMutationMetadata(p, get().syncSettings),
-            updatedAt: nowIso,
-          }
-        : p
-    );
-
-    set({
-      projects: nextProjects,
-      activeProjectId: id,
-      saveFeedbackMessage: `Proyecto "${target.client?.name || 'Solar'}" restaurado exitosamente. ✨`,
+    notify(set, `Proyecto "${target.client?.name || 'Solar'}" restaurado exitosamente. ✨`, 3000, {
+      projects: edited(id, () => ({ isDeleted: false, deletedAt: null, deletedBy: null })), activeProjectId: id,
     });
-    const restored = get().projects.find((p) => p.id === id);
-    if (restored) get().activateUndoJournal(restored); // base nueva: los pasos de antes de la papelera se olvidaron
-
-    setTimeout(() => set({ saveFeedbackMessage: null }), 3000);
-
-    if (hasSyncAuth) {
-      get().triggerAutoSync(true);
-    }
+    get().activateUndoJournal(projectById(id)!); // base nueva: los pasos de antes de la papelera se olvidaron
+    syncNow();
   },
 
   hardDeleteProject: (id) => {
-    const target = get().projects.find((p) => p.id === id);
+    const target = projectById(id);
     if (!target) return;
-
-    const serverUrl = get().syncSettings?.serverUrl;
-    const authToken = get().syncSettings?.authToken;
-    const hasSyncAuth = !!(authToken && get().syncSettings?.autoSyncEnabled);
-
     get().queueProjectDeletion(target);
-    const nextProjects = get().projects.filter((p) => p.id !== id);
-    const activeRemaining = nextProjects.filter((p) => !p.isDeleted);
-    const nextActiveId = activeRemaining.length > 0 ? activeRemaining[0].id : '';
-
-    set((state) => ({
-      projects: nextProjects,
-      activeProjectId: state.activeProjectId === id ? nextActiveId : state.activeProjectId,
-      saveFeedbackMessage: 'Proyecto eliminado definitivamente.',
-    }));
-    activateAfterRemoval([id]);
-
-    setTimeout(() => set({ saveFeedbackMessage: null }), 2500);
-
-    if (hasSyncAuth && serverUrl && authToken) {
-
-      get().triggerAutoSync(true);
-    }
+    settleRemoval([id], get().projects.filter((p) => p.id !== id), 'Proyecto eliminado definitivamente.', 2500);
   },
 
   emptyTrash: () => {
-    const serverUrl = get().syncSettings?.serverUrl;
-    const authToken = get().syncSettings?.authToken;
-    const hasSyncAuth = !!(authToken && get().syncSettings?.autoSyncEnabled);
-
-    const trashedCount = get().projects.filter((p) => p.isDeleted).length;
-    if (trashedCount === 0) return;
-
-    const trashedIds = get().projects.filter((p) => p.isDeleted).map((p) => p.id);
-    get().projects.filter((p) => p.isDeleted).forEach((project) => get().queueProjectDeletion(project));
-    const nextProjects = get().projects.filter((p) => !p.isDeleted);
-    const nextActiveId = nextProjects.length > 0 ? nextProjects[0].id : '';
-
-    set((state) => ({
-      projects: nextProjects,
-      activeProjectId: state.projects.find((p) => p.id === state.activeProjectId)?.isDeleted
-        ? nextActiveId
-        : state.activeProjectId,
-      saveFeedbackMessage: `Se vació la papelera (${trashedCount} propuesta(s) eliminada(s)).`,
-    }));
-    activateAfterRemoval(trashedIds);
-
-    setTimeout(() => set({ saveFeedbackMessage: null }), 3000);
-
-    if (hasSyncAuth && serverUrl && authToken) {
-
-      get().triggerAutoSync(true);
-    }
+    const trashed = get().projects.filter((p) => p.isDeleted);
+    if (!trashed.length) return;
+    trashed.forEach((project) => get().queueProjectDeletion(project));
+    settleRemoval(trashed.map((p) => p.id), get().projects.filter((p) => !p.isDeleted), `Se vació la papelera (${trashed.length} propuesta(s) eliminada(s)).`, 3000);
   },
 
   linkProposals: (id, parentId) => {
-    const state=get(), project=state.projects.find(p=>p.id===id);
-    const writable=(p: typeof project)=>p && canEditCommercial(p,state.syncSettings);
-    if(!writable(project))return {success:false,error:'La propuesta no permite cambios.'};
-    if(parentId===null){set({projects:state.projects.map(p=>p.id===id?{...p,proposalLink:{parentId:null,color:p.proposalLink?.color},...projectMutationMetadata(p,state.syncSettings),updatedAt:new Date().toISOString()}:p)});state.triggerAutoSync();return {success:true};}
-    const parent=state.projects.find(p=>p.id===parentId);if(!writable(parent))return {success:false,error:'La propuesta principal no está disponible para enlazar.'};
-    const visited=new Set([id]);let cursor=parent;while(cursor){if(visited.has(cursor.id))return {success:false,error:'No se puede crear un enlace circular.'};visited.add(cursor.id);cursor=state.projects.find(p=>p.id===cursor?.proposalLink?.parentId);}
-    set({projects:state.projects.map(p=>p.id===id?{...p,proposalLink:{parentId,color:undefined},...projectMutationMetadata(p,state.syncSettings),updatedAt:new Date().toISOString()}:p)});
-    state.triggerAutoSync();return {success:true};
+    if (!editableCommercial(id)) return failed('La propuesta no permite cambios.');
+    if (parentId === null) return writeProject(id, (p) => ({ proposalLink: { parentId: null, color: p.proposalLink?.color } }));
+    if (!editableCommercial(parentId)) return failed('La propuesta principal no está disponible para enlazar.');
+    const visited = new Set([id]);
+    for (let cursor = projectById(parentId); cursor; cursor = projectById(cursor.proposalLink?.parentId)) {
+      if (visited.has(cursor.id)) return failed('No se puede crear un enlace circular.');
+      visited.add(cursor.id);
+    }
+    return writeProject(id, () => ({ proposalLink: { parentId, color: undefined } }));
   },
-  setProposalGroupColor: (id,color) => {
-    const state=get();if(!isProposalLink({parentId:null,color}))return {success:false,error:'Color de grupo inválido.'};
-    let project=state.projects.find(p=>p.id===id);const visited=new Set<string>();while(project?.proposalLink?.parentId && !visited.has(project.id)){visited.add(project.id);const parent=state.projects.find(p=>p.id===project?.proposalLink?.parentId);if(!parent)break;project=parent;}
-    if(!project || !canEditCommercial(project,state.syncSettings))return {success:false,error:'El grupo no permite cambios.'};
-    const root=project;set({projects:state.projects.map(p=>p.id===root.id?{...p,proposalLink:{parentId:p.proposalLink?.parentId||null,color},...projectMutationMetadata(p,state.syncSettings),updatedAt:new Date().toISOString()}:p)});state.triggerAutoSync();return {success:true};
+  setProposalGroupColor: (id, color) => {
+    if (!isProposalLink({ parentId: null, color })) return failed('Color de grupo inválido.');
+    // El color vive en la propuesta principal del grupo.
+    const visited = new Set<string>();
+    let root = projectById(id);
+    while (root?.proposalLink?.parentId && !visited.has(root.id)) {
+      visited.add(root.id);
+      const parent = projectById(root.proposalLink.parentId);
+      if (!parent) break;
+      root = parent;
+    }
+    if (!root || !editableCommercial(root.id)) return failed('El grupo no permite cambios.');
+    return writeProject(root.id, (p) => ({ proposalLink: { parentId: p.proposalLink?.parentId || null, color } }));
   },
-  addProposalCommercialReport: (id,report,updateCurrent) => {
-    const state=get(), project=state.projects.find(p=>p.id===id), user=state.syncSettings.currentUser;
-    if(!project || !canEditCommercial(project,state.syncSettings))return {success:false,error:'La propuesta no permite cambios.'};
-    const current=commercialState(project), now=new Date().toISOString();
-    const reports=[...(current.reports||[])];
+  addProposalCommercialReport: (id, report, updateCurrent) => {
+    const project = editableCommercial(id);
+    if (!project) return failed('La propuesta no permite cambios.');
+    const current = commercialState(project), now = new Date().toISOString(), author = consultant(), note = report.note.trim();
+    const reports = [...(current.reports || [])];
     // Preserve the pre-history note once, with its original state and attribution.
-    if(!reports.length && current.note.trim())reports.push({id:`legacy-${project.id}`,projectId:id,status:current.status,note:current.note,ownerId:current.ownerId,ownerName:current.ownerName,createdAt:current.updatedAt || project.updatedAt,createdById:current.updatedById,createdByName:current.updatedByName});
-    reports.push({...report,note:report.note.trim(),id:crypto.randomUUID(),projectId:id,createdAt:now,createdById:user?.id,createdByName:user?.name||state.localUserProfile.name||'Consultor local'});
-    const next={...current,...(updateCurrent?{status:report.status,ownerId:report.ownerId,ownerName:report.ownerName}:{}),note:report.note.trim(),reports,updatedAt:now,updatedById:user?.id,updatedByName:user?.name||state.localUserProfile.name||'Consultor local'};
-    if(!isProposalCommercial(next))return {success:false,error:'Escribe una nota de hasta 4000 caracteres. Límite: 500 reportes por propuesta.'};
-    state.createSnapshot(id,'Antes de agregar reporte comercial',undefined,'auto');
-    set({projects:get().projects.map(p=>p.id===id?{...p,commercial:next,...projectMutationMetadata(p,state.syncSettings),updatedAt:now}:p)});state.triggerAutoSync();return {success:true};
+    if (!reports.length && current.note.trim()) {
+      reports.push({
+        id: `legacy-${project.id}`, projectId: id, status: current.status, note: current.note, ownerId: current.ownerId, ownerName: current.ownerName,
+        createdAt: current.updatedAt || project.updatedAt, createdById: current.updatedById, createdByName: current.updatedByName,
+      });
+    }
+    reports.push({ ...report, note, id: crypto.randomUUID(), projectId: id, createdAt: now, createdById: author.id, createdByName: author.name });
+    const next = {
+      ...current, ...(updateCurrent ? { status: report.status, ownerId: report.ownerId, ownerName: report.ownerName } : {}),
+      note, reports, updatedAt: now, updatedById: author.id, updatedByName: author.name,
+    };
+    if (!isProposalCommercial(next)) return failed('Escribe una nota de hasta 4000 caracteres. Límite: 500 reportes por propuesta.');
+    get().createSnapshot(id, 'Antes de agregar reporte comercial', undefined, 'auto');
+    return writeProject(id, () => ({ commercial: next }), now);
   },
   setProposalCommercialState: (id, patch) => {
-    const state = get(), project = state.projects.find(p => p.id === id), user = state.syncSettings.currentUser;
-    if (!project || !canEditCommercial(project, state.syncSettings)) return { success: false, error: 'Esta propuesta no permite cambios. Revisa permisos, papelera o conflictos pendientes.' };
-    const previous = commercialState(project);
-    const next = { ...previous, ...patch, updatedAt: new Date().toISOString(), updatedById: user?.id, updatedByName: user?.name || state.localUserProfile.name || 'Consultor local' };
-    if (!isProposalCommercial(next)) return {success:false,error:'Estado inválido o nota demasiado larga (máximo 4000 caracteres).'};
-    if (previous.status === next.status && previous.note === next.note && previous.ownerId === next.ownerId && previous.ownerName === next.ownerName) return {success:true};
-    state.createSnapshot(id, 'Antes de actualizar seguimiento comercial', undefined, 'auto');
-    set({ projects: get().projects.map(p => p.id === id ? { ...p, commercial: next, ...projectMutationMetadata(p, state.syncSettings), updatedAt: next.updatedAt } : p) });
-    state.triggerAutoSync();
-    return {success:true};
+    const project = editableCommercial(id);
+    if (!project) return failed('Esta propuesta no permite cambios. Revisa permisos, papelera o conflictos pendientes.');
+    const previous = commercialState(project), now = new Date().toISOString(), author = consultant();
+    const next = { ...previous, ...patch, updatedAt: now, updatedById: author.id, updatedByName: author.name };
+    if (!isProposalCommercial(next)) return failed('Estado inválido o nota demasiado larga (máximo 4000 caracteres).');
+    if ((['status', 'note', 'ownerId', 'ownerName'] as const).every((key) => previous[key] === next[key])) return { success: true };
+    get().createSnapshot(id, 'Antes de actualizar seguimiento comercial', undefined, 'auto');
+    return writeProject(id, () => ({ commercial: next }), now);
   },
 
   setProjectStatus: (id, status) => {
-    set((state) => ({
-      projects: state.projects.map((p) =>
-        p.id === id ? { ...p, status, ...projectMutationMetadata(p, get().syncSettings), updatedAt: new Date().toISOString() } : p
-      ),
-      saveFeedbackMessage: `Estado actualizado a "${status}"`,
-    }));
-    setTimeout(() => set({ saveFeedbackMessage: null }), 2000);
-
-    if (get().syncSettings.autoSyncEnabled && get().syncSettings.authToken) {
-      get().triggerAutoSync(true);
-    }
+    notify(set, `Estado actualizado a "${status}"`, 2000, { projects: edited(id, () => ({ status })) });
+    syncNow();
   },
 
   saveActiveProject: () => {
-    set((state) => ({
-      projects: state.projects.map((p) =>
-        p.id === state.activeProjectId ? { ...p, ...projectMutationMetadata(p, get().syncSettings), updatedAt: new Date().toISOString() } : p
-      ),
-      saveFeedbackMessage: '¡Proyecto guardado con éxito! ✨',
-    }));
-
-    setTimeout(() => set({ saveFeedbackMessage: null }), 2500);
-
-    if (get().syncSettings.autoSyncEnabled && get().syncSettings.authToken) {
-      get().triggerAutoSync(true);
-    }
+    notify(set, '¡Proyecto guardado con éxito! ✨', 2500, { projects: edited(get().activeProjectId, () => ({})) });
+    syncNow();
   },
 
   updateClient: (patch) => editActiveProject({ kind: 'client', patch }),
-
   updateSpecs: (patch) => editActiveProject({ kind: 'specs', patch }),
-
   updateRates: (patch) => editActiveProject({ kind: 'rates', patch }),
-
   updateFinancials: (patch) => editActiveProject({ kind: 'financials', patch }),
 
   updateMonthlyConsumption: (index, value) => updateActiveProject((p, state) => {
@@ -572,7 +425,7 @@ export const createProjectSlice: SimulationSlice<ProjectSlice> = (set, get) => {
   })),
 
   setDocumentTexts: (values) => !canEditActiveDocument() ? undefined : updateActiveProject((p, state) => {
-    const ctx = documentTextContextFor(state, p, energyCalculationMode(effectiveFeatureSettings(state)));
+    const ctx = documentTextContextFor(state, p, calculationMode(state));
     const patch = documentTextsPatch(values, p, ctx);
     const next = applyDocumentTextPatch({ customization: p.customization || {}, client: p.client }, patch);
     return applyDocumentClientEdit(p, { customization: next.customization, client: next.client as ProjectSimulation['client'] }, { equipmentCatalog: state.equipmentCatalog });
@@ -581,23 +434,16 @@ export const createProjectSlice: SimulationSlice<ProjectSlice> = (set, get) => {
   saveDocumentTextsToCompanyTemplate: (keys) => {
     const state = get();
     const active = state.getActiveProject();
-    const companyId = active?.companyProfileId || (state.companies.length === 1 ? state.companies[0].id : undefined);
-    const stored = state.companies.find((item) => item.id === companyId);
-    const company = stored && brandedCompany(stored, state.companies);
+    const company = brandedIssuer(issuerId(active));
     if (!active || !company) {
-      set({ saveFeedbackMessage: 'Selecciona la empresa emisora de esta propuesta antes de guardar su plantilla.' });
+      set({ saveFeedbackMessage: ISSUER_MISSING('guardar') });
       return { saved: [], skipped: keys === 'all' ? [] : [...keys] };
     }
-    const template = state.documentTemplatesByCompany[company.id] || reusableDocumentTemplate(companyDocumentCustomization(company, state.defaultDocumentCustomization, state.documentTemplatesByCompany));
-    const ctx = documentTextContextFor(state, active, energyCalculationMode(effectiveFeatureSettings(state)));
-    const { patch, saved, skipped } = companyTemplateTextPatch(keys, active, ctx, template);
-    if (!saved.length) return { saved, skipped };
-    set((current) => ({
-      defaultDocumentCustomization: { ...(current.defaultDocumentCustomization || DEFAULT_DOCUMENT_CUSTOMIZATION), ...patch },
-      documentTemplatesByCompany: { ...current.documentTemplatesByCompany, [company.id]: withoutCompanyIdentity({ ...template, ...patch }, company) },
-      saveFeedbackMessage: saved.length === 1 ? 'Texto guardado en la plantilla de la empresa 📑' : `${saved.length} textos guardados en la plantilla de la empresa 📑`,
-    }));
-    setTimeout(() => set({ saveFeedbackMessage: null }), 3000);
+    const template = state.documentTemplatesByCompany[company.id] || reusableDocumentTemplate(companyTemplate(company));
+    const { patch, saved, skipped } = companyTemplateTextPatch(keys, active, documentTextContextFor(state, active, calculationMode(state)), template);
+    if (saved.length) {
+      saveTemplate(company, { ...template, ...patch }, patch, saved.length === 1 ? 'Texto guardado en la plantilla de la empresa 📑' : `${saved.length} textos guardados en la plantilla de la empresa 📑`);
+    }
     return { saved, skipped };
   },
 
@@ -605,8 +451,7 @@ export const createProjectSlice: SimulationSlice<ProjectSlice> = (set, get) => {
     if (isActiveProjectTrashed()) return;
     // Decisión (b) del ADR 0004: el precio es una edición más (normaliza, autodimensiona, sincroniza y se puede deshacer).
     editActiveProject({ kind: 'supplierPrice', equipmentType, supplierPrice, equipmentItem });
-    set({ saveFeedbackMessage: `¡Precio aplicado: ${supplierPrice.supplierName} ($${supplierPrice.priceUSD} USD)! 🏷️` });
-    setTimeout(() => set({ saveFeedbackMessage: null }), 3000);
+    notify(set, `¡Precio aplicado: ${supplierPrice.supplierName} ($${supplierPrice.priceUSD} USD)! 🏷️`);
   },
 
   getActiveProject: () => {
@@ -625,8 +470,7 @@ export const createProjectSlice: SimulationSlice<ProjectSlice> = (set, get) => {
       p.rates || BENCHMARK_PROJECT.rates,
       p.financials || BENCHMARK_PROJECT.financials,
       p.monthlyConsumption || BENCHMARK_PROJECT.monthlyConsumption,
-      p.client?.customMonthlyHSP,
-      energyCalculationMode(effectiveFeatureSettings(get()))
+      p.client?.customMonthlyHSP, calculationMode(get()),
     );
   },
 };

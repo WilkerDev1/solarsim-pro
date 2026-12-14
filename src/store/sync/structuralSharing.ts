@@ -14,3 +14,9 @@ export const reuseRecord = <T>(previous: Record<string, T>, next: Record<string,
   const keys = Object.keys(next);
   return keys.length === Object.keys(previous).length && keys.every(key => key in previous && previous[key] === next[key]) ? previous : next;
 };
+
+/** El registro sin una clave. */
+export const without = <T>(record: Record<string, T>, id: string): Record<string, T> => {
+  const { [id]: _removed, ...rest } = record;
+  return rest;
+};

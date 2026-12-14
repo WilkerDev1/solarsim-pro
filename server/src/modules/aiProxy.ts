@@ -1,6 +1,7 @@
-import type { Context } from "hono";
+import type { Context, Hono } from "hono";
 import type { AiKeyVault } from "../aiKeyVault.js";
 import type { Dependencies } from "../dependencies.js";
+import { refuse } from "../http/orgRoute.js";
 import { readOrganizationAiKey } from "./organizationAiKey.js";
 import { FixedWindowLimiter } from "../../../shared/fixedWindowLimiter.js";
 import type { AiProvider } from "../../../shared/organizationAi.js";
@@ -66,11 +67,45 @@ export interface ProxyTarget {
   stream?: boolean | ((body: ArrayBuffer) => boolean | ProxyError);
 }
 
-async function upstreamError(
-  dialect: AiProxyDialect,
-  response: Response,
-  apiKey: string,
-): Promise<ProxyError> {
+/** The provider's JSON error, or undefined when the body is something else: nothing of it is forwarded then. */
+export function parseUpstreamError(text: string): any {
+  try {
+    const parsed = JSON.parse(text);
+    return (Array.isArray(parsed) ? parsed[0] : parsed)?.error;
+  } catch {
+    return undefined;
+  }
+}
+export const latin1 = {
+  decode: (chunk: Uint8Array) => Buffer.from(chunk).toString("latin1"),
+  encode: (text: string) => new Uint8Array(Buffer.from(text, "latin1")),
+};
+
+/** `GET models` (only the paging parameters listed, each with its format) and `GET models/:model`. */
+export function registerModelRoutes(
+  app: Hono,
+  forward: AiForwarder,
+  spec: { route: string; path: string; modelId: RegExp; paging: Record<string, RegExp> },
+): void {
+  app.get(spec.route, (c) => {
+    const query = new URLSearchParams();
+    for (const [name, format] of Object.entries(spec.paging)) {
+      const value = c.req.query(name);
+      if (value && !format.test(value)) refuse(400, "Paginación inválida");
+      if (value) query.set(name, value);
+    }
+    return forward(c, { method: "GET", path: `${spec.path}${query.size ? `?${query}` : ""}` });
+  });
+  app.get(`${spec.route}/:model`, (c) => {
+    const model = c.req.param("model");
+    return spec.modelId.test(model) ? forward(c, { method: "GET", path: `${spec.path}/${model}` }) : unsupported();
+  });
+}
+export const unsupported = () => refuse(404, "Operación de IA no admitida");
+
+type AiForwarder = (c: Context, target: ProxyTarget) => Promise<Response>;
+
+async function upstreamError(dialect: AiProxyDialect, response: Response, apiKey: string): Promise<ProxyError> {
   let text = "";
   try {
     const reader = response.body?.getReader();
@@ -94,12 +129,7 @@ async function upstreamError(
 function eventStream(
   dialect: AiProxyDialect,
   upstream: Promise<Response>,
-  options: {
-    apiKey: string;
-    heartbeatMs: number;
-    abort: () => void;
-    done: () => void;
-  },
+  options: { apiKey: string; heartbeatMs: number; abort: () => void; done: () => void },
 ): ReadableStream<Uint8Array> {
   const filter = dialect.streamFilter(options.apiKey);
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
@@ -127,9 +157,7 @@ function eventStream(
         if (!chunk.length) return false;
         controller.enqueue(chunk);
         lastWrite = Date.now();
-        tail = (tail + Buffer.from(chunk.slice(-4)).toString("latin1")).slice(
-          -4,
-        );
+        tail = (tail + Buffer.from(chunk.slice(-4)).toString("latin1")).slice(-4);
         return true;
       };
       const closeWith = ({ body }: ProxyError) => {
@@ -141,11 +169,7 @@ function eventStream(
         if (!reader) {
           const response = await upstream.catch(() => null);
           if (!response?.ok || !response.body)
-            return closeWith(
-              response
-                ? await upstreamError(dialect, response, options.apiKey)
-                : dialect.unreachable,
-            );
+            return closeWith(response ? await upstreamError(dialect, response, options.apiKey) : dialect.unreachable);
           reader = response.body.getReader();
         }
         for (;;) {
@@ -159,8 +183,7 @@ function eventStream(
         }
       } catch {
         // Cut halfway: the client sees an error or a broken connection, never a stream that looks complete.
-        if (dialect.interrupted && !cancelled && between())
-          return closeWith(dialect.interrupted);
+        if (dialect.interrupted && !cancelled && between()) return closeWith(dialect.interrupted);
         finish();
         controller.error(new Error("upstream stream failed"));
       }
@@ -179,18 +202,13 @@ export function createAiForwarder(
   vault: AiKeyVault,
   dialect: AiProxyDialect,
   options: AiProxyOptions = {},
-): (c: Context, target: ProxyTarget) => Promise<Response> {
-  const send = options.fetch ?? fetch;
-  const concurrent = options.concurrentPerUser ?? 6;
-  const firstByteGraceMs = options.firstByteGraceMs ?? 20_000;
-  const heartbeatMs = options.heartbeatMs ?? 15_000;
-  const unaryTimeoutMs = options.unaryTimeoutMs ?? 90_000;
-  const streamTimeoutMs = options.streamTimeoutMs ?? 300_000;
-  const rate = new FixedWindowLimiter(options.ratePerMinute ?? 90, 60_000);
+): AiForwarder {
+  const { fetch: send = fetch, ratePerMinute = 90, concurrentPerUser = 6, firstByteGraceMs = 20_000 } = options;
+  const { heartbeatMs = 15_000, unaryTimeoutMs = 90_000, streamTimeoutMs = 300_000 } = options;
+  const rate = new FixedWindowLimiter(ratePerMinute, 60_000);
   const inFlight = new Map<string, number>();
 
-  const fail = (c: Context, { status, body }: ProxyError) =>
-    c.json(body, status as 400);
+  const fail = (c: Context, { status, body }: ProxyError) => c.json(body, status as 400);
   const busy = (c: Context, retryAfter: number) => {
     c.header("Retry-After", String(retryAfter));
     return fail(c, dialect.busy);
@@ -198,28 +216,21 @@ export function createAiForwarder(
 
   return async function forward(c, target) {
     const user = await deps.authenticate(c);
-    if (!user) return c.json({ error: "No autorizado" }, 401);
-    if (user.agent)
-      return c.json({ error: "Esta ruta no admite tokens de agente" }, 403);
+    if (!user) return refuse(401, "No autorizado");
+    if (user.agent) refuse(403, "Esta ruta no admite tokens de agente");
     c.header("Cache-Control", "no-store, no-transform");
-    if (
-      target.method === "POST" &&
-      !/^application\/json\b/i.test(c.req.header("Content-Type") ?? "")
-    )
-      return c.json({ error: "Se requiere application/json" }, 415);
+    if (target.method === "POST" && !/^application\/json\b/i.test(c.req.header("Content-Type") ?? ""))
+      refuse(415, "Se requiere application/json");
     if (!rate.take(user.id)) return busy(c, rate.retryAfter(user.id));
     const running = inFlight.get(user.id) ?? 0;
-    if (running >= concurrent) return busy(c, 5);
+    if (running >= concurrentPerUser) return busy(c, 5);
     inFlight.set(user.id, running + 1);
 
     const controller = new AbortController();
     const abort = () => controller.abort();
     const client = c.req.raw.signal;
     client.addEventListener("abort", abort, { once: true });
-    let timer = setTimeout(
-      abort,
-      target.stream ? streamTimeoutMs : unaryTimeoutMs,
-    );
+    let timer = setTimeout(abort, target.stream ? streamTimeoutMs : unaryTimeoutMs);
     let released = false;
     const release = () => {
       if (released) return;
@@ -233,15 +244,9 @@ export function createAiForwarder(
 
     let streaming = false;
     try {
-      const { apiKey } = await readOrganizationAiKey(
-        deps.pool,
-        vault,
-        user.organizationId,
-        dialect.provider,
-      );
+      const { apiKey } = await readOrganizationAiKey(deps.pool, vault, user.organizationId, dialect.provider);
       if (!apiKey) return fail(c, dialect.keyMissing);
-      const body =
-        target.method === "POST" ? await c.req.arrayBuffer() : undefined;
+      const body = target.method === "POST" ? await c.req.arrayBuffer() : undefined;
       let stream = target.stream === true;
       if (typeof target.stream === "function") {
         const answer = target.stream(body!);
@@ -255,11 +260,8 @@ export function createAiForwarder(
       if (client.aborted) abort();
       const upstream = send(`${dialect.upstream}${target.path}`, {
         method: target.method,
-        headers: {
-          ...dialect.headers(apiKey, c),
-          ...(body ? { "Content-Type": "application/json" } : {}),
-        },
-        ...(body ? { body } : {}),
+        headers: { ...dialect.headers(apiKey, c), ...(body && { "Content-Type": "application/json" }) },
+        ...(body && { body }),
         // A redirect would carry the key to another address.
         redirect: "error",
         signal: controller.signal,
@@ -267,40 +269,23 @@ export function createAiForwarder(
       if (stream) {
         upstream.catch(() => {});
         let grace: ReturnType<typeof setTimeout>;
-        const early = await Promise.race([
-          upstream,
-          new Promise<null>((resolve) => {
-            grace = setTimeout(() => resolve(null), firstByteGraceMs);
-          }),
-        ]).finally(() => clearTimeout(grace));
-        if (early && !early.ok)
-          return fail(c, await upstreamError(dialect, early, apiKey));
+        const silence = new Promise<null>((resolve) => (grace = setTimeout(() => resolve(null), firstByteGraceMs)));
+        const early = await Promise.race([upstream, silence]).finally(() => clearTimeout(grace));
+        if (early && !early.ok) return fail(c, await upstreamError(dialect, early, apiKey));
         streaming = true;
         c.header("Content-Type", "text/event-stream; charset=utf-8");
         c.header("X-Accel-Buffering", "no");
-        return c.body(
-          eventStream(dialect, upstream, {
-            apiKey,
-            heartbeatMs,
-            abort,
-            done: release,
-          }),
-        );
+        return c.body(eventStream(dialect, upstream, { apiKey, heartbeatMs, abort, done: release }));
       }
       const response = await upstream;
-      if (!response.ok)
-        return fail(c, await upstreamError(dialect, response, apiKey));
+      if (!response.ok) return fail(c, await upstreamError(dialect, response, apiKey));
       const text = await response.text();
       c.header("Content-Type", "application/json; charset=utf-8");
       return c.body(dialect.scrub(text, apiKey));
     } catch (error) {
-      if (!controller.signal.aborted && !(error instanceof TypeError))
-        throw error;
+      if (!controller.signal.aborted && !(error instanceof TypeError)) throw error;
       // The message may quote the request: it is neither logged nor returned.
-      return fail(
-        c,
-        controller.signal.aborted ? dialect.timeout : dialect.unreachable,
-      );
+      return fail(c, controller.signal.aborted ? dialect.timeout : dialect.unreachable);
     } finally {
       if (!streaming) release();
     }

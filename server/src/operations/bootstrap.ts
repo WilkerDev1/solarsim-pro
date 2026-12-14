@@ -1,10 +1,8 @@
 import type { Pool } from "pg";
 import { migrateDatabase } from "../database/migrations.js";
 import { generateTemporaryPassword, hashPassword } from "../passwords.js";
-import {
-  OperationError,
-  REFERENCE_CATALOG_ORGANIZATION_ID,
-} from "./primaryOrganization.js";
+import { one, transaction } from "../sql.js";
+import { OperationError, REFERENCE_CATALOG_ORGANIZATION_ID, refusal } from "./primaryOrganization.js";
 
 export interface BootstrapArgs {
   organizationName: string;
@@ -33,86 +31,41 @@ const EMAIL = /^\S+@\S+\.\S+$/;
  * New installation (staging, development, smokes): migrates, then creates the primary organization and its first
  * ADMIN with a temporary password, in one transaction. Refuses a database that already has a primary organization.
  */
-export async function bootstrapInstallation(
-  pool: Pool,
-  args: BootstrapArgs,
-): Promise<BootstrapResult> {
+export async function bootstrapInstallation(pool: Pool, args: BootstrapArgs): Promise<BootstrapResult> {
   const organizationName = args.organizationName.trim();
   const adminName = args.adminName.trim();
   const adminEmail = args.adminEmail.trim().toLowerCase();
   const organizationId = args.organizationId ?? `org-${crypto.randomUUID()}`;
-  if (!organizationName || organizationName.length > 255)
-    throw new OperationError(
-      "Nombre de la organización requerido (hasta 255).",
-    );
-  if (!adminName || adminName.length > 255)
-    throw new OperationError("Nombre del administrador requerido (hasta 255).");
-  if (adminEmail.length > 254 || !EMAIL.test(adminEmail))
-    throw new OperationError("Correo del administrador inválido.");
-  if (
-    organizationId === REFERENCE_CATALOG_ORGANIZATION_ID ||
-    !/^[A-Za-z0-9._:-]{1,64}$/.test(organizationId)
-  )
-    throw new OperationError("Id de organización inválido.");
+  if (!organizationName || organizationName.length > 255) refusal("Nombre de la organización requerido (hasta 255).");
+  if (!adminName || adminName.length > 255) refusal("Nombre del administrador requerido (hasta 255).");
+  if (adminEmail.length > 254 || !EMAIL.test(adminEmail)) refusal("Correo del administrador inválido.");
+  if (organizationId === REFERENCE_CATALOG_ORGANIZATION_ID || !/^[A-Za-z0-9._:-]{1,64}$/.test(organizationId))
+    refusal("Id de organización inválido.");
   if (args.adminPassword !== undefined && args.adminPassword.length < 12)
-    throw new OperationError(
-      "La contraseña elegida para el administrador debe tener al menos 12 caracteres.",
-    );
+    refusal("La contraseña elegida para el administrador debe tener al menos 12 caracteres.");
   await migrateDatabase(pool);
-  const temporaryPassword =
-    args.adminPassword === undefined ? generateTemporaryPassword() : null;
-  const passwordHash = await hashPassword(
-    temporaryPassword ?? args.adminPassword!,
-  );
+  const temporaryPassword = args.adminPassword === undefined ? generateTemporaryPassword() : null;
+  const passwordHash = await hashPassword(temporaryPassword ?? args.adminPassword!);
   const adminId = `usr-${crypto.randomUUID()}`;
-  const client = await pool.connect();
-  try {
-    await client.query("BEGIN");
-    await client.query("LOCK TABLE organizations IN SHARE ROW EXCLUSIVE MODE");
-    if (
-      (await client.query("SELECT 1 FROM organizations WHERE is_primary")).rows
-        .length
-    )
-      throw new OperationError(
-        "La instalación ya tiene organización principal; usa primaryOrganization para cambiarla.",
-      );
-    if (
-      (await client.query("SELECT 1 FROM users WHERE email=$1", [adminEmail]))
-        .rows.length
-    )
-      throw new OperationError(`El correo ${adminEmail} ya tiene cuenta.`);
-    const inserted = await client.query(
+  await transaction(pool, async (db) => {
+    await db.query("LOCK TABLE organizations IN SHARE ROW EXCLUSIVE MODE");
+    if (await one(db, "SELECT 1 FROM organizations WHERE is_primary"))
+      refusal("La instalación ya tiene organización principal; usa primaryOrganization para cambiarla.");
+    if (await one(db, "SELECT 1 FROM users WHERE email=$1", [adminEmail]))
+      refusal(`El correo ${adminEmail} ya tiene cuenta.`);
+    const inserted = await one(
+      db,
       "INSERT INTO organizations (id,name,plan,is_primary) VALUES ($1,$2,'enterprise',TRUE) ON CONFLICT (id) DO NOTHING RETURNING id",
       [organizationId, organizationName],
     );
-    if (!inserted.rows.length)
-      throw new OperationError(`Ya existe la organización ${organizationId}.`);
-    await client.query(
+    if (!inserted) refusal(`Ya existe la organización ${organizationId}.`);
+    await db.query(
       `INSERT INTO users (id,organization_id,name,email,password_hash,role,is_active,must_change_password)
        VALUES ($1,$2,$3,$4,$5,'ADMIN',TRUE,$6)`,
-      [
-        adminId,
-        organizationId,
-        adminName,
-        adminEmail,
-        passwordHash,
-        temporaryPassword !== null,
-      ],
+      [adminId, organizationId, adminName, adminEmail, passwordHash, temporaryPassword !== null],
     );
-    await client.query("COMMIT");
-  } catch (error) {
-    await client.query("ROLLBACK");
-    throw error;
-  } finally {
-    client.release();
-  }
-  return {
-    organizationId,
-    organizationName,
-    adminId,
-    adminEmail,
-    temporaryPassword,
-  };
+  });
+  return { organizationId, organizationName, adminId, adminEmail, temporaryPassword };
 }
 
 /**
@@ -132,23 +85,17 @@ export async function parseBootstrapArgs(
       continue;
     }
     const [flag, inline] = argv[i].split(/=(.*)/s, 2);
-    if (!options.includes(flag))
-      throw new OperationError(`Argumento desconocido: ${argv[i]}`);
+    if (!options.includes(flag)) refusal(`Argumento desconocido: ${argv[i]}`);
     values[flag] = inline ?? argv[++i];
   }
   const usage =
     "Uso: bootstrap --org-name <nombre> --admin-name <nombre> --admin-email <correo> [--org-id <id>] [--admin-password-stdin]";
   for (const required of ["--org-name", "--admin-name", "--admin-email"])
-    if (!values[required] || values[required]!.startsWith("--"))
-      throw new OperationError(usage);
+    if (!values[required] || values[required]!.startsWith("--")) refusal(usage);
   // One line: a trailing newline from `echo` or a here-string is not part of the password.
-  const adminPassword = passwordFromStdin
-    ? (await readStdin()).replace(/\r?\n$/, "")
-    : undefined;
+  const adminPassword = passwordFromStdin ? (await readStdin()).replace(/\r?\n$/, "") : undefined;
   if (passwordFromStdin && !adminPassword)
-    throw new OperationError(
-      "--admin-password-stdin: la entrada estándar no trae la contraseña del administrador.",
-    );
+    refusal("--admin-password-stdin: la entrada estándar no trae la contraseña del administrador.");
   return {
     organizationName: values["--org-name"]!,
     organizationId: values["--org-id"],
@@ -166,17 +113,12 @@ export async function runBootstrapCli(
   readStdin?: () => Promise<string>,
 ): Promise<number> {
   try {
-    const result = await bootstrapInstallation(
-      pool,
-      await parseBootstrapArgs(argv, readStdin),
-    );
+    const result = await bootstrapInstallation(pool, await parseBootstrapArgs(argv, readStdin));
     out(JSON.stringify(result, null, 2));
     return 0;
   } catch (error) {
-    if (error instanceof OperationError) {
-      out(JSON.stringify({ error: error.message }));
-      return 1;
-    }
-    throw error;
+    if (!(error instanceof OperationError)) throw error;
+    out(JSON.stringify({ error: error.message }));
+    return 1;
   }
 }

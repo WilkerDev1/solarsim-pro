@@ -1,10 +1,11 @@
+import { serverBase } from '../../services/clientVersionGate';
 import { ProjectSimulation } from '../../types';
 import { projectDifferences } from './projectDifferences';
 import { reuseArray, reuseIfEqual } from './structuralSharing';
 import { SyncPushOutcome } from '../../services/syncService';
 
 export function ownsProject(project: ProjectSimulation, serverUrl: string, organizationId: string): boolean {
-  return project.organizationId === organizationId && (!project.syncServerUrl || project.syncServerUrl === serverUrl.trim().replace(/\/+$/, ''));
+  return project.organizationId === organizationId && (!project.syncServerUrl || project.syncServerUrl === serverBase(serverUrl));
 }
 
 /** Propuestas de este espacio con cambios por enviar (las que esperan confirmar un recibo ya salieron). */
@@ -12,7 +13,7 @@ export const pendingUploads = (projects: ProjectSimulation[], serverUrl: string,
   projects.filter((project) => project.syncStatus === 'pending' && !project.pendingCanonicalAck && ownsProject(project, serverUrl, organizationId));
 
 export function reconcilePulledProjects(local: ProjectSimulation[], remote: ProjectSimulation[], deletedIds: string[], pendingDeletions: Set<string>, serverUrl: string, organizationId: string): ProjectSimulation[] {
-  serverUrl = serverUrl.trim().replace(/\/+$/, '');
+  serverUrl = serverBase(serverUrl);
   const remoteMap = new Map(remote.map((project) => [project.id, project]));
   const deleted = new Set(deletedIds);
   const next: ProjectSimulation[] = [];
@@ -50,7 +51,7 @@ export function reconcilePulledProjects(local: ProjectSimulation[], remote: Proj
 }
 
 export function acknowledgeProjectPush(fresh: ProjectSimulation[], sent: ProjectSimulation[], outcomes: SyncPushOutcome[], serverUrl: string, organizationId: string) {
-  serverUrl = serverUrl.trim().replace(/\/+$/, '');
+  serverUrl = serverBase(serverUrl);
   const sentMap = new Map(sent.map((project) => [project.id, project]));
   const results = new Map(outcomes.map((outcome) => [outcome.originalId || outcome.id, outcome]));
   const idChanges: Record<string, string> = {};
