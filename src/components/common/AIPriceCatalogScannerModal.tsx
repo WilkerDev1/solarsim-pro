@@ -319,9 +319,7 @@ export const AIPriceCatalogScannerModal: React.FC = () => {
                           🚫 Omitir nuevos ({newItemsCount})
                         </button>
                         <button type="button" onClick={() => setAllNew("create_new")} title="Marcar todos los no coincidentes para agregarlos al catálogo"
-                          className="px-2 py-0.5 rounded font-semibold bg-purple-500/15 hover:bg-purple-500/25 text-purple-300 border border-purple-500/30 cursor-pointer">
-                          + Crear nuevos
-                        </button>
+                          className="px-2 py-0.5 rounded font-semibold bg-purple-500/15 hover:bg-purple-500/25 text-purple-300 border border-purple-500/30 cursor-pointer">+ Crear nuevos</button>
                       </div>
                     )}
                   </div>

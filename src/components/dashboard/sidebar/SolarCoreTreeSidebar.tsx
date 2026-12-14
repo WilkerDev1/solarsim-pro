@@ -73,17 +73,11 @@ export const SolarCoreTreeSidebar: React.FC = () => {
   // Distinct team members based strictly on real registered account or project authors
   const teamMembers = React.useMemo(() => {
     const memberSet = new Set<string>();
-    if (currentUser?.name) {
-      memberSet.add(currentUser.name);
-    }
+    if (currentUser?.name) memberSet.add(currentUser.name);
     activeProjects.forEach((p) => {
-      if (p.authorName && p.authorName.trim()) {
-        memberSet.add(p.authorName.trim());
-      }
+      if (p.authorName && p.authorName.trim()) memberSet.add(p.authorName.trim());
     });
-    if (memberSet.size === 0) {
-      memberSet.add(localUserProfile?.name || 'Consultor Local');
-    }
+    if (memberSet.size === 0) memberSet.add(localUserProfile?.name || 'Consultor Local');
     return Array.from(memberSet);
   }, [activeProjects, currentUser, localUserProfile]);
 
@@ -112,9 +106,7 @@ export const SolarCoreTreeSidebar: React.FC = () => {
         setIsTrashOpen(true);
       } else {
         moveProjectToFolder(projectId, folderId);
-        if (folderId) {
-          setOpenFolderIds((prev) => ({ ...prev, [folderId]: true }));
-        }
+        if (folderId) setOpenFolderIds((prev) => ({ ...prev, [folderId]: true }));
       }
     }
   };
@@ -303,9 +295,7 @@ export const SolarCoreTreeSidebar: React.FC = () => {
                           : isTrashActive
                           ? 'bg-rose-200 text-rose-900 dark:bg-rose-800 dark:text-rose-100'
                           : 'bg-slate-100 dark:bg-[#242b3b] text-slate-600 dark:text-zinc-400'
-                      }`}>
-                      {trashedProjects.length}
-                    </span>
+                      }`}>{trashedProjects.length}</span>
                   </div>
                 </div>
 

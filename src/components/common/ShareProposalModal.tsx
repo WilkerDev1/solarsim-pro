@@ -195,9 +195,7 @@ export const ShareProposalModal: React.FC<ShareProposalModalProps> = (props) => 
                   : isDark
                   ? 'border-[#2e2e3e] text-zinc-400 hover:text-zinc-200 hover:bg-[#20202c]'
                   : 'border-slate-200 text-slate-500 hover:text-slate-800 hover:bg-slate-100'
-              }`} title="Configurar servidor Cloudflare">
-              <Settings className="w-4 h-4" />
-            </button>
+              }`} title="Configurar servidor Cloudflare"><Settings className="w-4 h-4" /></button>
 
             <button onClick={onClose} aria-label="Cerrar publicación web"
               className={`mobile-icon-button p-2 rounded-xl border transition-colors cursor-pointer border-slate-200 text-slate-500 hover:text-slate-900 hover:bg-slate-100 dark:border-[#2e2e3e] dark:text-zinc-400 dark:hover:text-white dark:hover:bg-[#20202c]`}>

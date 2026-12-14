@@ -134,9 +134,7 @@ export const QuotationPreview: React.FC<{
                   const next = view === 'pdf' ? 'email' : 'pdf';
                   setView(next);
                   document.getElementById(`qe-view-tab-${next}`)?.focus();
-                }}>
-                <Icon className="h-3.5 w-3.5" aria-hidden="true" />{label}
-              </button>
+                }}><Icon className="h-3.5 w-3.5" aria-hidden="true" />{label}</button>
             ))}
           </div>
           {view === 'pdf' && (

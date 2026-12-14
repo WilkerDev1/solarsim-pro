@@ -4,7 +4,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { TrashProjectCard } from './TrashProjectCard';
 import { useShellMode } from '../../features/shell/useShellMode';
 import { confirmAction } from '../common/confirmAction';
-import { Trash2, Search, ArrowLeft, Clock, AlertTriangle, RotateCcw, Sparkles } from 'lucide-react';
+import { Trash2, Search, ArrowLeft, Clock, AlertTriangle } from 'lucide-react';
 
 export const TrashView: React.FC = () => {
   const {
@@ -97,9 +97,7 @@ export const TrashView: React.FC = () => {
           <div className="flex items-center gap-3.5">
             <button onClick={() => setIsTrashActive(false)}
               className="p-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-[#202634] dark:hover:bg-[#283244] text-slate-600 dark:text-zinc-300 transition-colors cursor-pointer"
-              title="Volver al Catálogo de Proyectos">
-              <ArrowLeft className="w-5 h-5" />
-            </button>
+              title="Volver al Catálogo de Proyectos"><ArrowLeft className="w-5 h-5" /></button>
 
             <div className="w-10 h-10 rounded-2xl bg-rose-500/10 text-rose-500 border border-rose-500/20 flex items-center justify-center shadow-xs"><Trash2 className="w-5 h-5" /></div>
 

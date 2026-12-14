@@ -34,9 +34,7 @@ export const Header: React.FC = () => {
   // Close actions dropdown when clicking outside or pressing Escape
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
-      if (actionsMenuRef.current && !actionsMenuRef.current.contains(e.target as Node)) {
-        setIsActionsOpen(false);
-      }
+      if (actionsMenuRef.current && !actionsMenuRef.current.contains(e.target as Node)) setIsActionsOpen(false);
     };
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setIsActionsOpen(false);

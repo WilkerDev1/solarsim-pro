@@ -236,9 +236,7 @@ function EquipmentPrices({ equipmentId }: { equipmentId: string }) {
                                   onClick={async () => {
                                     if (await confirmAction({ title: "Eliminar oferta", message: `¿Eliminar la oferta de ${offer.supplierName} para este equipo?`, confirmLabel: "Eliminar", tone: "danger" }))
                                       state.removeSupplierPrice(equipmentId, offer.id);
-                                  }}>
-                                  <Trash2 size={16} />
-                                </button>
+                                  }}><Trash2 size={16} /></button>
                               </>
                             )}
                           </div>

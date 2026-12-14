@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { useSimulationStore } from '../../../store/useSimulationStore';
 import { useShallow } from 'zustand/react/shallow';
-import { Receipt, ChevronDown, ChevronUp, Check, Sparkles, Cloud, RefreshCw, Zap, Coins, DollarSign, AlertTriangle } from 'lucide-react';
-import { GlobalTariffMatrix, UtilityDistributor, getDistributorTariffOptions } from '../../../types/tariffs';
+import { Receipt, ChevronDown, ChevronUp, Sparkles, Cloud, RefreshCw, AlertTriangle } from 'lucide-react';
+import { GlobalTariffMatrix, UtilityDistributor } from '../../../types/tariffs';
 import { confirmAction } from '../../common/confirmAction';
 import { DEFAULT_GRID_EXPORT_FEE_PCT } from '../../../../shared/assumptions';
 import { canAdminister } from '../../../../shared/permissions';
@@ -260,9 +260,7 @@ export const TariffPreferencesPanel: React.FC<TariffPreferencesPanelProps> = ({ 
                     resetToDefaultTariffs();
                   }
                 }} className="px-2.5 py-1.5 rounded-xl text-xs text-slate-400 hover:text-slate-600 dark:hover:text-zinc-300 hover:bg-slate-100 dark:hover:bg-[#27272a] transition-all cursor-pointer"
-                title="Restablecer valores iniciales por defecto">
-                Restablecer
-              </button>
+                title="Restablecer valores iniciales por defecto">Restablecer</button>
             </div>
           </div>
 
@@ -275,9 +273,7 @@ export const TariffPreferencesPanel: React.FC<TariffPreferencesPanelProps> = ({ 
                     prefDistributorTab === dist
                       ? 'bg-emerald-600 text-white shadow-2xs'
                       : 'text-slate-600 dark:text-zinc-400 hover:bg-slate-100 dark:hover:bg-[#27272a]'
-                  }`}>
-                  {dist}
-                </button>
+                  }`}>{dist}</button>
               ))}
             </div>
 
@@ -289,17 +285,13 @@ export const TariffPreferencesPanel: React.FC<TariffPreferencesPanelProps> = ({ 
                     tariffCurrencyMode === 'USD'
                       ? 'bg-emerald-600 text-white shadow-xs'
                       : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white'
-                  }`} title="Editar tarifas directamente en Dólares ($ USD)">
-                  $ USD (Dólares)
-                </button>
+                  }`} title="Editar tarifas directamente en Dólares ($ USD)">$ USD (Dólares)</button>
                 <button type="button" onClick={() => setTariffCurrencyMode('DOP')}
                   className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                     tariffCurrencyMode === 'DOP'
                       ? 'bg-emerald-600 text-white shadow-xs'
                       : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white'
-                  }`} title="Editar tarifas en Pesos Dominicanos (RD$)">
-                  RD$ DOP (Pesos)
-                </button>
+                  }`} title="Editar tarifas en Pesos Dominicanos (RD$)">RD$ DOP (Pesos)</button>
               </div>
             </div>
           </div>

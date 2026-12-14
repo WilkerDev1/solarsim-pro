@@ -64,9 +64,7 @@ export const DashboardView: React.FC<{ initialStatusFilter?: string }> = ({ init
   // Close filter popover when clicking outside
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
-      if (filtersRef.current && !filtersRef.current.contains(event.target as Node)) {
-        setShowFiltersModal(false);
-      }
+      if (filtersRef.current && !filtersRef.current.contains(event.target as Node)) setShowFiltersModal(false);
     };
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') setShowFiltersModal(false);
@@ -84,13 +82,9 @@ export const DashboardView: React.FC<{ initialStatusFilter?: string }> = ({ init
   // List of real registered accounts / authors
   const availableMembers = useMemo(() => {
     const memberSet = new Set<string>();
-    if (syncSettings.currentUser?.name) {
-      memberSet.add(syncSettings.currentUser.name);
-    }
+    if (syncSettings.currentUser?.name) memberSet.add(syncSettings.currentUser.name);
     projects.forEach((p) => {
-      if (!p.isDeleted && p.authorName && p.authorName.trim()) {
-        memberSet.add(p.authorName.trim());
-      }
+      if (!p.isDeleted && p.authorName && p.authorName.trim()) memberSet.add(p.authorName.trim());
     });
     return Array.from(memberSet);
   }, [projects, syncSettings.currentUser]);
@@ -168,9 +162,7 @@ export const DashboardView: React.FC<{ initialStatusFilter?: string }> = ({ init
     const filtered = list.filter(project => statusFilter === 'All' || commercialState(project).status === statusFilter);
     // Sorting
     filtered.sort((a, b) => {
-      if (sortBy === 'oldest') {
-        return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
-      }
+      if (sortBy === 'oldest') return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
       if (sortBy === 'power_desc') {
         const pA = calculateTotalDCCapacityKWp(a.specs);
         const pB = calculateTotalDCCapacityKWp(b.specs);
@@ -228,9 +220,7 @@ export const DashboardView: React.FC<{ initialStatusFilter?: string }> = ({ init
                   )}
                   <button type="button" onClick={() => setActiveFolderId(null)}
                     className="ml-1 text-emerald-600 hover:text-emerald-900 dark:hover:text-white cursor-pointer p-0.5 rounded-full hover:bg-emerald-100 dark:hover:bg-emerald-900 transition-colors"
-                    title="Quitar filtro de carpeta y ver todos los proyectos">
-                    <X className="w-3.5 h-3.5" />
-                  </button>
+                    title="Quitar filtro de carpeta y ver todos los proyectos"><X className="w-3.5 h-3.5" /></button>
                 </span>
               </div>
             )}
@@ -245,9 +235,7 @@ export const DashboardView: React.FC<{ initialStatusFilter?: string }> = ({ init
                 className="placeholder:text-slate-500 dark:placeholder:text-zinc-400 w-full pl-10 pr-4 py-2.5 rounded-lg text-xs border border-slate-200/90 dark:border-[#272f3e] bg-white dark:bg-[#181d27] text-slate-900 dark:text-zinc-100 shadow-2xs focus:outline-hidden focus:border-emerald-500" />
               {searchQuery && (
                 <button onClick={() => setSearchQuery('')} aria-label="Limpiar búsqueda"
-                  className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-600 dark:hover:text-white cursor-pointer">
-                  <X className="w-3.5 h-3.5" />
-                </button>
+                  className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-600 dark:hover:text-white cursor-pointer"><X className="w-3.5 h-3.5" /></button>
               )}
             </div>
 
@@ -302,9 +290,7 @@ export const DashboardView: React.FC<{ initialStatusFilter?: string }> = ({ init
                             sortBy === item.id
                               ? 'bg-emerald-600 text-white shadow-2xs'
                               : 'bg-slate-50 dark:bg-[#1f2532] text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-[#252c3c]'
-                          }`}>
-                          {item.label}
-                        </button>
+                          }`}>{item.label}</button>
                       ))}
                     </div>
                   </div>
@@ -322,9 +308,7 @@ export const DashboardView: React.FC<{ initialStatusFilter?: string }> = ({ init
                             distributorFilter === dist
                               ? 'bg-emerald-600 text-white shadow-2xs'
                               : 'bg-slate-50 dark:bg-[#1f2532] text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-[#252c3c]'
-                          }`}>
-                          {dist === 'All' ? 'Todas' : dist}
-                        </button>
+                          }`}>{dist === 'All' ? 'Todas' : dist}</button>
                       ))}
                     </div>
                   </div>
@@ -345,9 +329,7 @@ export const DashboardView: React.FC<{ initialStatusFilter?: string }> = ({ init
                             projectTypeFilter === type.id
                               ? 'bg-emerald-600 text-white shadow-2xs'
                               : 'bg-slate-50 dark:bg-[#1f2532] text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-[#252c3c]'
-                          }`}>
-                          {type.label}
-                        </button>
+                          }`}>{type.label}</button>
                       ))}
                     </div>
                   </div>

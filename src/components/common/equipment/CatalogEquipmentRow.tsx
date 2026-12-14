@@ -138,9 +138,7 @@ export function CatalogEquipmentRow({
           <span className="inline-flex items-center gap-1">
             <button data-price-kind={price.kind} aria-label={`Ver precios de ${item.displayName}`}
               className={`text-left font-semibold tabular-nums hover:underline focus-visible:ring-2 focus-visible:ring-emerald-500 ${price.kind === "generic" ? "text-amber-700 dark:text-amber-300" : price.kind === "none" ? "font-medium text-slate-500 dark:text-zinc-400" : ""}`}
-              onClick={() => openSupplierPriceModal(item)}>
-              {price.kind === "none" ? "Sin precio" : formatGenericUSD(price.priceUSD)}
-            </button>
+              onClick={() => openSupplierPriceModal(item)}>{price.kind === "none" ? "Sin precio" : formatGenericUSD(price.priceUSD)}</button>
             {price.kind === "generic" && <InfoTip text={GENERIC_PRICE_TIP} label="Sobre el precio genérico" />}
           </span>
           <p className={`mt-1 text-xs text-slate-600 dark:text-zinc-400`}>{priceOrigin(item, price)}</p>

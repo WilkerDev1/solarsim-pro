@@ -6,29 +6,7 @@ import { useSimulationStore } from "../../store/useSimulationStore";
 import { useShallow } from 'zustand/react/shallow';
 import { SolarEquipmentItem, EquipmentType } from "../../types/equipment";
 import { SupplierManagerSection } from "./SupplierManagerSection";
-import {
-  Sun,
-  Cpu,
-  BatteryCharging,
-  Search,
-  Plus,
-  Sparkles,
-  Edit2,
-  Trash2,
-  Check,
-  X,
-  RefreshCw,
-  Layers,
-  Sliders,
-  ShieldCheck,
-  Cloud,
-  Zap,
-  Info,
-  Building2,
-  DollarSign,
-  Tag,
-  FileText,
-} from "lucide-react";
+import { Search, Trash2, RefreshCw, DollarSign } from "lucide-react";
 import { CatalogEquipmentRow } from "./equipment/CatalogEquipmentRow";
 import { useShellMode } from "../../features/shell/useShellMode";
 import { AddEquipmentMenu } from "./equipment/AddEquipmentMenu";
@@ -654,9 +632,7 @@ export const EquipmentManagerSettingsTab: React.FC<
                 Cancelar
               </button>
               <button type="button" onClick={handleConfirmDelete} disabled={!canEdit}
-                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold shadow-md shadow-rose-600/20 transition-all cursor-pointer">
-                Eliminar Equipo
-              </button>
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold shadow-md shadow-rose-600/20 transition-all cursor-pointer">Eliminar Equipo</button>
             </div>
           </div>
         </div>

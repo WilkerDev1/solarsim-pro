@@ -4,7 +4,7 @@ import { useSimulationStore } from '../../../store/useSimulationStore';
 import { useShallow } from 'zustand/react/shallow';
 import { consultantIdentity } from '../../../features/session/knownAccount';
 import { confirmLeave, useLeaveButton, WAITING_FOR_SAVE } from '../../../features/shell/viewLeaveGuard';
-import { User, Edit3, LogOut, RefreshCw, CheckCircle2, AlertCircle, Shield, Building2 } from 'lucide-react';
+import { User, LogOut, RefreshCw, CheckCircle2, AlertCircle, Shield, Building2 } from 'lucide-react';
 
 export const ProfileSection: React.FC = () => {
   const { syncSettings, loginUser, requestSignOut, validateSession, knownAccount, localUserProfile } = useSimulationStore(useShallow((s) => ({ syncSettings: s.syncSettings, loginUser: s.loginUser, requestSignOut: s.requestSignOut, validateSession: s.validateSession, knownAccount: s.knownAccount, localUserProfile: s.localUserProfile })));
@@ -98,9 +98,7 @@ export const ProfileSection: React.FC = () => {
                     : isReaderRole(currentUser.role)
                     ? 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800'
                     : 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800'
-                }`}>
-                {!isAuthenticated ? 'Reautenticación Requerida' : displayRole}
-              </span>
+                }`}>{!isAuthenticated ? 'Reautenticación Requerida' : displayRole}</span>
             </div>
 
             {/* Campos de Usuario */}

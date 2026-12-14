@@ -224,9 +224,7 @@ export function QuotationsTreeSidebar(props: QuotationsTreeSidebarProps) {
                         </div>
                         {isForeignFolderConflict(folderChanges[folder.id], currentUser?.id) ? <ForeignFolderConflictTip folderId={folder.id} name={folder.name} /> : isAdmin && (
                           <button type="button" onClick={(e) => { e.stopPropagation(); openFolderModal(folder); }} className={`${TREE.folderEdit} ml-1.5 shrink-0`} title="Editar Carpeta"
-                            aria-label={`Editar la carpeta «${folder.name}»`}>
-                            <Edit2 className="w-3 h-3" />
-                          </button>
+                            aria-label={`Editar la carpeta «${folder.name}»`}><Edit2 className="w-3 h-3" /></button>
                         )}
                       </div>
                       {isOpen && renderItems(inFolder, readOnly ? 'Sin cotizaciones' : 'Arrastra cotizaciones aquí', 'max-h-60')}

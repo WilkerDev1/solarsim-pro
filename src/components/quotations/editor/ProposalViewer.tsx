@@ -213,9 +213,7 @@ export const ProposalViewer: React.FC<ProposalViewerProps> = React.memo(({ proje
               if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
               event.preventDefault();
               focusTab(PROPOSAL_VIEWER_TABS[(index + (event.key === 'ArrowRight' ? 1 : PROPOSAL_VIEWER_TABS.length - 1)) % PROPOSAL_VIEWER_TABS.length].id);
-            }}>
-            <Icon className="h-3.5 w-3.5" aria-hidden="true" />{label}
-          </button>
+            }}><Icon className="h-3.5 w-3.5" aria-hidden="true" />{label}</button>
         ))}
       </div>
       <div className="pv-body" role="tabpanel" id="pv-panel" aria-labelledby={`pv-tab-${tab}`} tabIndex={0}>

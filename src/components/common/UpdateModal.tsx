@@ -90,9 +90,7 @@ export const UpdateModal: React.FC = () => {
     if (electronAPI && typeof electronAPI.checkForUpdates === 'function') {
       try {
         const res = await electronAPI.checkForUpdates();
-        if (!res.success) {
-          setUpdateInfo({ state: 'error', error: res.error || 'No se pudo conectar con GitHub Releases.' });
-        }
+        if (!res.success) setUpdateInfo({ state: 'error', error: res.error || 'No se pudo conectar con GitHub Releases.' });
       } catch (err: any) {
         setUpdateInfo({ state: 'error', error: err?.message || 'Error de conexión con el repositorio.' });
       } finally {
@@ -126,9 +124,7 @@ export const UpdateModal: React.FC = () => {
   };
 
   const handleInstall = async () => {
-    if (electronAPI && typeof electronAPI.quitAndInstall === 'function') {
-      await press((started) => leaveToInstall(() => electronAPI.quitAndInstall(), started));
-    }
+    if (electronAPI && typeof electronAPI.quitAndInstall === 'function') await press((started) => leaveToInstall(() => electronAPI.quitAndInstall(), started));
   };
 
   const handleCopyTerminal = () => {
@@ -330,9 +326,7 @@ export const UpdateModal: React.FC = () => {
               <div
                 className={`w-12 h-12 rounded-full flex items-center justify-center mx-auto ${
                   isDark ? 'bg-emerald-950/80 text-emerald-400 border border-emerald-800' : 'bg-emerald-100 text-emerald-700'
-                }`}>
-                <CheckCircle2 className="w-7 h-7" />
-              </div>
+                }`}><CheckCircle2 className="w-7 h-7" /></div>
               <div className="space-y-1">
                 <h4 className={`font-extrabold text-base text-slate-900 dark:text-white`}>¡Descarga Completa!</h4>
                 <p className={`text-xs text-slate-600 dark:text-zinc-400`}>La nueva versión de SolarSim Pro está lista para ser instalada.</p>

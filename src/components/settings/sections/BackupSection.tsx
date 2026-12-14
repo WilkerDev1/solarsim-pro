@@ -7,7 +7,7 @@ import { downloadLocalBackup, localWorkspaceBackup } from '../../../features/ses
 import { importResultText, LOCAL_ARCHIVE_TEXT, localArchiveText, localItemsText } from '../../../features/session/localImportText';
 import { isWriterRole } from '../../../../shared/permissions';
 import { InfoTip } from '../../simulator/params/ui/InfoTip';
-import { Database, Download, Upload, AlertTriangle, CheckCircle2, FileCode, RotateCcw } from 'lucide-react';
+import { Download, Upload, AlertTriangle, CheckCircle2, FileCode } from 'lucide-react';
 
 /**
  * Lo guardado en este equipo sin cuenta: importarlo a Electsun si quedó algo por copiar (se rechazó la oferta) y exportarlo

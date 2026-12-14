@@ -117,9 +117,7 @@ export const CreateFolderModal: React.FC<CreateFolderModalProps> = ({ isOpen, on
                   hideFromGeneral
                     ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
                     : 'bg-slate-200/60 dark:bg-zinc-800 text-slate-500 dark:text-zinc-400'
-                }`}>
-                <EyeOff className="w-4 h-4" />
-              </div>
+                }`}><EyeOff className="w-4 h-4" /></div>
               <div className="flex flex-col">
                 <label htmlFor="hide-from-general-toggle" className="text-xs font-semibold text-slate-800 dark:text-zinc-200 cursor-pointer select-none">Ocultar del menú principal</label>
                 <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 leading-snug">
@@ -142,9 +140,7 @@ export const CreateFolderModal: React.FC<CreateFolderModalProps> = ({ isOpen, on
 
           <div className="flex justify-end gap-2.5 pt-3 border-t border-slate-100 dark:border-[#27272a]">
             <button type="button" onClick={onClose}
-              className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-zinc-400 hover:bg-slate-100 dark:hover:bg-[#27272a] transition-colors cursor-pointer">
-              Cancelar
-            </button>
+              className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-zinc-400 hover:bg-slate-100 dark:hover:bg-[#27272a] transition-colors cursor-pointer">Cancelar</button>
             <button type="submit" className="px-4 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white transition-all shadow-xs cursor-pointer">
               {folderToEdit ? 'Guardar Cambios' : 'Crear Carpeta'}
             </button>

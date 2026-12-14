@@ -38,9 +38,7 @@ export const ImportConflictModal: React.FC = () => {
           </div>
           <button onClick={cancelImportConflict} aria-label="Cancelar importación"
             className={`mobile-icon-button p-1.5 rounded-lg transition-colors cursor-pointer text-slate-400 hover:text-slate-800 hover:bg-slate-100 dark:text-zinc-400 dark:hover:text-white dark:hover:bg-zinc-800`}
-            title="Cancelar importación">
-            <X className="w-4 h-4" />
-          </button>
+            title="Cancelar importación"><X className="w-4 h-4" /></button>
         </div>
 
         {/* Content & Details */}

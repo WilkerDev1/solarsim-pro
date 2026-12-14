@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useSimulationStore } from '../../store/useSimulationStore';
 import { useShallow } from 'zustand/react/shallow';
-import { Bell, CheckCheck, Trash2, Sparkles, RefreshCw, GitCommit, AlertTriangle, FolderKanban, Clock, X } from 'lucide-react';
+import { Bell, CheckCheck, Trash2, Sparkles, RefreshCw, GitCommit, AlertTriangle, FolderKanban, X } from 'lucide-react';
 import { TeamNotification } from '../../types';
 
 /**
@@ -30,9 +30,7 @@ export const NotificationDropdown: React.FC<{ controlled?: { open: boolean; onCl
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        close();
-      }
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) close();
     };
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') close();
@@ -133,9 +131,7 @@ export const NotificationDropdown: React.FC<{ controlled?: { open: boolean; onCl
               )}
               {notifications.length > 0 && (
                 <button onClick={clearNotifications} className={`${sheet ? 'w-11 h-11 flex items-center justify-center' : 'p-1'} rounded text-zinc-400 hover:text-rose-400 transition-colors`}
-                  title="Vaciar notificaciones" aria-label="Vaciar notificaciones">
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
+                  title="Vaciar notificaciones" aria-label="Vaciar notificaciones"><Trash2 className="w-3.5 h-3.5" /></button>
               )}
               {sheet && (
                 <button type="button" onClick={close} aria-label="Cerrar avisos" className="w-11 h-11 flex items-center justify-center rounded-xl text-slate-500 dark:text-zinc-400">

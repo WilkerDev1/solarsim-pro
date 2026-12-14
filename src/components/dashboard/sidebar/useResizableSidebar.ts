@@ -25,9 +25,7 @@ export function useResizableSidebar() {
     (e: MouseEvent) => {
       if (isResizing) {
         const newWidth = e.clientX - SIDEBAR_WIDTH.leftDock;
-        if (newWidth >= SIDEBAR_WIDTH.min && newWidth <= SIDEBAR_WIDTH.max) {
-          setWidth(newWidth);
-        }
+        if (newWidth >= SIDEBAR_WIDTH.min && newWidth <= SIDEBAR_WIDTH.max) setWidth(newWidth);
       }
     },
     [isResizing]

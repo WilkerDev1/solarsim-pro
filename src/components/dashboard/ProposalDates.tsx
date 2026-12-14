@@ -16,8 +16,6 @@ export function ProposalDates({ project, layout = 'inline', labels = 'long', cla
   const stamps = projectDateStamps(project);
   if (!stamps.length) return <span className={className}>Sin fecha</span>;
   const items = stamps.map((s) => <span key={s.kind} className="whitespace-nowrap">{projectDateLabel(s.kind, labels)} <time dateTime={s.iso}>{s.text}</time></span>);
-  if (layout === 'stacked') {
-    return <span className={`flex flex-col ${className ?? ''}`.trim()}>{items}</span>;
-  }
+  if (layout === 'stacked') return <span className={`flex flex-col ${className ?? ''}`.trim()}>{items}</span>;
   return <span className={className}>{items.flatMap((item, index) => (index ? [<span key={`sep-${index}`} aria-hidden="true"> · </span>, item] : [item]))}</span>;
 }

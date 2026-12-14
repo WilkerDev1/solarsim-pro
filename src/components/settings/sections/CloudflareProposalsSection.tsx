@@ -437,9 +437,7 @@ export const CloudflareProposalsSection: React.FC = () => {
                             </button>
                             {linkActions.map(([title, hover, icon, run]) => (
                               <button key={title} type="button" disabled={isRevoked} onClick={run} title={isRevoked ? 'Enlace revocado' : title}
-                                className={`p-1 rounded-md transition-colors ${isRevoked ? REVOKED_ACTION : `text-slate-400 ${hover} cursor-pointer`}`}>
-                                {icon}
-                              </button>
+                                className={`p-1 rounded-md transition-colors ${isRevoked ? REVOKED_ACTION : `text-slate-400 ${hover} cursor-pointer`}`}>{icon}</button>
                             ))}
                           </div>
                         </div>

@@ -29,6 +29,33 @@ const KEY_SOURCE: Record<AiProvider, { site: string; keyUrl: string; keyHint: st
   anthropic: { site: 'console.anthropic.com', keyUrl: 'https://console.anthropic.com/settings/keys', keyHint: 'Crea tu API key (de pago por uso) en' },
 };
 
+type Outcome = { ok: boolean; message: string };
+
+/** Aviso de resultado: verde si salió bien, rosa si no. */
+const ResultNote: React.FC<{ ok: boolean; pad?: string; children: React.ReactNode }> = ({ ok, pad = 'p-2.5', children }) => (
+  <div className={`${pad} rounded-xl text-xs flex items-center gap-2 ${ok ? 'bg-emerald-50 border border-emerald-200 text-emerald-700 dark:bg-emerald-950/40 dark:border-emerald-800' : 'bg-rose-50 border border-rose-200 text-rose-700 dark:bg-rose-950/40 dark:border-rose-800'}`}>
+    {ok ? <CheckCircle2 className="w-4 h-4 shrink-0" /> : <AlertCircle className="w-4 h-4 shrink-0" />}
+    <span>{children}</span>
+  </div>
+);
+
+/** Tarjeta de una integración: icono, título, subtítulo y, a la derecha, su estado o acción. */
+const IntegrationCard: React.FC<{ tile: string; icon: React.ReactNode; title: string; subtitle: string; aside?: React.ReactNode; children: React.ReactNode }> = ({ tile, icon, title, subtitle, aside, children }) => (
+  <div data-settings-card="" className="bg-white dark:bg-[#18181b] border border-slate-200/80 dark:border-[#27272a] rounded-2xl p-6 shadow-xs flex flex-col gap-5">
+    <div data-settings-card-head="" className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-[#27272a]">
+      <div className="flex items-center gap-3">
+        <div className={`w-9 h-9 rounded-xl ${tile} flex items-center justify-center shadow-2xs`}>{icon}</div>
+        <div>
+          <h4 className="text-sm font-bold text-slate-900 dark:text-white">{title}</h4>
+          <p data-settings-subtitle="" className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">{subtitle}</p>
+        </div>
+      </div>
+      {aside && <div className="flex items-center gap-2">{aside}</div>}
+    </div>
+    {children}
+  </div>
+);
+
 /** Con qué proveedor trabaja la IA de la app en este dispositivo. */
 const AiProviderSwitch: React.FC = () => {
   const { aiProvider, setAiProvider } = useSimulationStore(useShallow((s) => ({ aiProvider: s.aiProvider, setAiProvider: s.setAiProvider })));
@@ -47,9 +74,7 @@ const AiProviderSwitch: React.FC = () => {
           <button key={provider} type="button" role="radio" aria-checked={active} tabIndex={active ? 0 : -1} onClick={() => setAiProvider(provider)}
             className={`mobile-hit rounded-lg px-3 py-2 text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-purple-500 ${
               active ? 'bg-white text-purple-700 shadow-2xs dark:bg-[#27272a] dark:text-purple-300' : 'text-slate-600 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-zinc-100'
-            }`}>
-            {LLM_PROVIDER_NAMES[provider]}
-          </button>
+            }`}>{LLM_PROVIDER_NAMES[provider]}</button>
         );
       })}
     </div>
@@ -79,7 +104,8 @@ const AiProviderSettings: React.FC<{ provider: AiProvider; onGeminiModels: (mode
   const [aiKeyInput, setAiKeyInput] = useState('');
   const [aiShowKey, setAiShowKey] = useState(false);
   const [aiTesting, setAiTesting] = useState(false);
-  const [aiValidationResult, setAiValidationResult] = useState<{ tested: boolean; success: boolean; message: string } | null>(null);
+  const [aiValidationResult, setAiValidationResult] = useState<Outcome | null>(null);
+  const fail = (message: string) => setAiValidationResult({ ok: false, message });
   const [aiSelectedModel, setAiSelectedModel] = useState<string>(model || defaultModelForProvider(provider));
   const [aiIsCustomMode, setAiIsCustomMode] = useState<boolean>(false);
   const [customModelInput, setCustomModelInput] = useState<string>('');
@@ -97,38 +123,21 @@ const AiProviderSettings: React.FC<{ provider: AiProvider; onGeminiModels: (mode
       if (current !== detection.current) return false;
 
       if (result.success && result.models && result.models.length > 0) {
-        // Combinar con metadatos descriptivos
+        // Los metadatos descriptivos son los de los presets, y ningún preset falta en la lista.
         const merged: GeminiModelInfo[] = result.models.map((m) => {
-          const matchedPreset = presets.find((p) => p.id === m.id || m.id.includes(p.id));
-          return {
-            ...m,
-            description: matchedPreset?.description || m.description,
-            rateLimitNote: matchedPreset?.rateLimitNote || m.rateLimitNote,
-            isRecommended: matchedPreset?.isRecommended || m.isRecommended,
-          };
+          const preset = presets.find((p) => p.id === m.id || m.id.includes(p.id));
+          return { ...m, description: preset?.description || m.description, rateLimitNote: preset?.rateLimitNote || m.rateLimitNote, isRecommended: preset?.isRecommended || m.isRecommended };
         });
-
-        // Asegurar que modelos estándar figuren en la lista
-        presets.forEach((preset) => {
-          if (!merged.some((m) => m.id === preset.id)) {
-            merged.push(preset);
-          }
-        });
-
+        merged.push(...presets.filter((preset) => !merged.some((m) => m.id === preset.id)));
         setAvailableModelsList(merged);
         if (provider === 'gemini') onGeminiModels(merged);
-        setAiValidationResult(quiet ? null : {
-          tested: true,
-          success: true,
-          message: `¡Se detectaron ${result.models.length} modelos disponibles en ${viaOrganization ? 'la cuenta de tu organización' : `tu cuenta de ${site}`}!`,
-        });
+        setAiValidationResult(quiet ? null : { ok: true, message: `¡Se detectaron ${result.models.length} modelos disponibles en ${viaOrganization ? 'la cuenta de tu organización' : `tu cuenta de ${site}`}!` });
         return true;
-      } else {
-        setAiValidationResult({ tested: true, success: false, message: result.error || 'No se pudieron consultar los modelos con esta clave.' });
-        return false;
       }
+      fail(result.error || 'No se pudieron consultar los modelos con esta clave.');
+      return false;
     } catch (err: any) {
-      setAiValidationResult({ tested: true, success: false, message: err?.message || `Error al conectar con ${site}.` });
+      fail(err?.message || `Error al conectar con ${site}.`);
       return false;
     } finally {
       if (current === detection.current) setIsDetectingModels(false);
@@ -139,7 +148,7 @@ const AiProviderSettings: React.FC<{ provider: AiProvider; onGeminiModels: (mode
   /** Una clave del otro proveedor no se guarda ni se envía. */
   const rejectMisplacedKey = () => {
     if (isAnthropicKeyShape(aiKeyInput) === (provider === 'anthropic')) return false;
-    setAiValidationResult({ tested: true, success: false, message: provider === 'anthropic' ? 'Esa no es una API Key de Anthropic Claude (empieza por sk-ant-).' : 'Esa API Key es de Anthropic Claude: elige Claude arriba para usarla.' });
+    fail(provider === 'anthropic' ? 'Esa no es una API Key de Anthropic Claude (empieza por sk-ant-).' : 'Esa API Key es de Anthropic Claude: elige Claude arriba para usarla.');
     return true;
   };
   const handleAutoDetectModels = () => {
@@ -147,7 +156,7 @@ const AiProviderSettings: React.FC<{ provider: AiProvider; onGeminiModels: (mode
     const key = aiKeyInput.trim();
     if (key && rejectMisplacedKey()) return;
     if (key.length >= 10) return detectWithKey(key);
-    setAiValidationResult({ tested: true, success: false, message: `Por favor ingresa una API Key de ${name} primero.` });
+    fail(`Por favor ingresa una API Key de ${name} primero.`);
   };
 
   // Al abrir, y al cambiar de clave o de sesión: el campo (solo si se muestra) y los modelos de la cuenta que toque.
@@ -164,9 +173,7 @@ const AiProviderSettings: React.FC<{ provider: AiProvider; onGeminiModels: (mode
     if (model) {
       setAiSelectedModel(model);
       const isKnown = availableModelsList.some((m) => m.id === model);
-      if (!isKnown) {
-        setCustomModelInput(model);
-      }
+      if (!isKnown) setCustomModelInput(model);
     }
   }, [model, availableModelsList]);
 
@@ -194,7 +201,7 @@ const AiProviderSettings: React.FC<{ provider: AiProvider; onGeminiModels: (mode
   // Handlers
   const handleValidateAiKey = async () => {
     if (!aiKeyInput.trim()) {
-      setAiValidationResult({ tested: true, success: false, message: `Por favor ingresa una API Key de ${name}.` });
+      fail(`Por favor ingresa una API Key de ${name}.`);
       return;
     }
     if (rejectMisplacedKey()) return;
@@ -207,10 +214,10 @@ const AiProviderSettings: React.FC<{ provider: AiProvider; onGeminiModels: (mode
       // The model listing already proves the key (sent in a header); a second request would put it in the URL.
       const valid = await detectWithKey(aiKeyInput.trim());
       setAiTesting(false);
-      if (valid) setAiValidationResult({ tested: true, success: true, message: '¡API Key válida y modelos sincronizados con éxito!' });
+      if (valid) setAiValidationResult({ ok: true, message: '¡API Key válida y modelos sincronizados con éxito!' });
     } catch {
       setAiTesting(false);
-      setAiValidationResult({ tested: true, success: false, message: `Error al conectar con ${site}.` });
+      fail(`Error al conectar con ${site}.`);
     }
   };
 
@@ -241,9 +248,7 @@ const AiProviderSettings: React.FC<{ provider: AiProvider; onGeminiModels: (mode
             className="w-full pl-10 pr-24 py-2 rounded-xl text-sm border border-slate-200 dark:border-[#27272a] bg-white dark:bg-[#121214] text-slate-900 dark:text-zinc-100 font-mono focus:outline-hidden" />
           <div data-settings-key-actions="" className="absolute inset-y-0 right-0 pr-1.5 flex items-center gap-1">
             <button type="button" onClick={() => setAiShowKey(!aiShowKey)} aria-label={aiShowKey ? 'Ocultar clave' : 'Ver clave'}
-              className="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-zinc-200 cursor-pointer">
-              {aiShowKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-            </button>
+              className="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-zinc-200 cursor-pointer">{aiShowKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}</button>
             <button type="button" onClick={handleValidateAiKey} disabled={aiTesting || isDetectingModels}
               className="px-3 py-1 rounded-lg text-xs font-bold bg-purple-600 hover:bg-purple-500 text-white transition-all cursor-pointer disabled:opacity-50 flex items-center gap-1 shadow-2xs">
               {(aiTesting || isDetectingModels) && <RefreshCw className="w-3 h-3 animate-spin" />}
@@ -307,9 +312,7 @@ const AiProviderSettings: React.FC<{ provider: AiProvider; onGeminiModels: (mode
               placeholder={`ej. ${defaultModelForProvider(provider)}`}
               className="flex-1 px-3.5 py-2.5 rounded-xl text-xs border border-purple-300 dark:border-purple-700 bg-white dark:bg-[#121214] text-slate-900 dark:text-zinc-100 font-mono focus:outline-hidden focus:ring-2 focus:ring-purple-500" />
             <button type="button" onClick={() => setAiIsCustomMode(false)}
-              className="px-3 py-2.5 text-xs font-semibold rounded-xl bg-slate-100 dark:bg-[#202024] text-slate-600 dark:text-zinc-300 hover:bg-slate-200 cursor-pointer">
-              Volver a la lista
-            </button>
+              className="px-3 py-2.5 text-xs font-semibold rounded-xl bg-slate-100 dark:bg-[#202024] text-slate-600 dark:text-zinc-300 hover:bg-slate-200 cursor-pointer">Volver a la lista</button>
           </div>
         )}
 
@@ -362,17 +365,7 @@ const AiProviderSettings: React.FC<{ provider: AiProvider; onGeminiModels: (mode
         </div>
       </div>
 
-      {aiValidationResult && aiValidationResult.tested && (
-        <div
-          className={`p-3 rounded-xl text-xs flex items-center gap-2 ${
-            aiValidationResult.success
-              ? 'bg-emerald-50 border border-emerald-200 text-emerald-700 dark:bg-emerald-950/40 dark:border-emerald-800'
-              : 'bg-rose-50 border border-rose-200 text-rose-700 dark:bg-rose-950/40 dark:border-rose-800'
-          }`}>
-          {aiValidationResult.success ? <CheckCircle2 className="w-4 h-4 shrink-0" /> : <AlertCircle className="w-4 h-4 shrink-0" />}
-          <span>{aiValidationResult.message}</span>
-        </div>
-      )}
+      {aiValidationResult && <ResultNote ok={aiValidationResult.ok} pad="p-3">{aiValidationResult.message}</ResultNote>}
     </>
   );
 };
@@ -389,7 +382,7 @@ export const IntegrationsSection: React.FC = () => {
   // Worker Local State
   const [workerUrlInput, setWorkerUrlInput] = useState(ShareProposalService.getWorkerUrl());
   const [testingWorker, setTestingWorker] = useState(false);
-  const [workerTestResult, setWorkerTestResult] = useState<{ tested: boolean; success: boolean; message: string } | null>(null);
+  const [workerTestResult, setWorkerTestResult] = useState<Outcome | null>(null);
 
   // Central Server Local State
   // Servidor fijado (web con `apiOrigin` del despliegue y Electron, siempre producción): la URL se muestra en solo lectura.
@@ -408,13 +401,13 @@ export const IntegrationsSection: React.FC = () => {
       const res = await fetch(`${cleanUrl}/api/health`).catch(() => null);
       if (res && res.ok) {
         ShareProposalService.setWorkerUrl(cleanUrl);
-        setWorkerTestResult({ tested: true, success: true, message: '¡Conexión exitosa con Cloudflare Worker! Guardado como predeterminado ✨' });
+        setWorkerTestResult({ ok: true, message: '¡Conexión exitosa con Cloudflare Worker! Guardado como predeterminado ✨' });
       } else {
         ShareProposalService.setWorkerUrl(cleanUrl);
-        setWorkerTestResult({ tested: true, success: true, message: 'Worker accesible y guardado para visualización web.' });
+        setWorkerTestResult({ ok: true, message: 'Worker accesible y guardado para visualización web.' });
       }
     } catch {
-      setWorkerTestResult({ tested: true, success: false, message: 'No se pudo conectar con el worker.' });
+      setWorkerTestResult({ ok: false, message: 'No se pudo conectar con el worker.' });
     } finally {
       setTestingWorker(false);
     }
@@ -458,49 +451,21 @@ export const IntegrationsSection: React.FC = () => {
 
       <div className="flex flex-col gap-6">
         {/* 🤖 Tarjeta de IA: proveedor activo, su clave y su modelo */}
-        <div data-settings-card="" className="bg-white dark:bg-[#18181b] border border-slate-200/80 dark:border-[#27272a] rounded-2xl p-6 shadow-xs flex flex-col gap-5">
-          <div data-settings-card-head="" className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-[#27272a]">
-            <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-xl bg-purple-50 text-purple-600 dark:bg-purple-950/40 dark:text-purple-400 flex items-center justify-center shadow-2xs">
-                <Sparkles className="w-5 h-5" />
-              </div>
-              <div>
-                <h4 className="text-sm font-bold text-slate-900 dark:text-white">Inteligencia artificial</h4>
-                <p data-settings-subtitle="" className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
-                  Extracción multimodal inteligente de facturas eléctricas dominicanas, datasheets y listas de precios.
-                </p>
-              </div>
-            </div>
-            <div className="flex items-center gap-2">
-              <span className={`w-2.5 h-2.5 rounded-full ${access.kind !== 'none' ? 'bg-emerald-500 ring-4 ring-emerald-500/20' : 'bg-slate-300 dark:bg-zinc-600'}`} />
-              <span className="text-xs font-semibold text-slate-600 dark:text-zinc-400">{access.kind !== 'none' ? 'Conectado' : access.reason === 'checking' ? 'Comprobando…' : 'Sin Clave'}</span>
-            </div>
-          </div>
-
+        <IntegrationCard tile="bg-purple-50 text-purple-600 dark:bg-purple-950/40 dark:text-purple-400" icon={<Sparkles className="w-5 h-5" />} title="Inteligencia artificial" subtitle="Extracción multimodal inteligente de facturas eléctricas dominicanas, datasheets y listas de precios."
+          aside={<>
+            <span className={`w-2.5 h-2.5 rounded-full ${access.kind !== 'none' ? 'bg-emerald-500 ring-4 ring-emerald-500/20' : 'bg-slate-300 dark:bg-zinc-600'}`} />
+            <span className="text-xs font-semibold text-slate-600 dark:text-zinc-400">{access.kind !== 'none' ? 'Conectado' : access.reason === 'checking' ? 'Comprobando…' : 'Sin Clave'}</span>
+          </>}>
           <div className="flex flex-col gap-4">
             <AiProviderSwitch />
             {/* `key`: cada proveedor empieza de cero; ni la clave escrita ni los modelos de uno pasan al otro. */}
             <AiProviderSettings key={aiProvider} provider={aiProvider} onGeminiModels={setGeminiModels} />
             <VoiceNotesSettings models={geminiModels} />
           </div>
-        </div>
+        </IntegrationCard>
 
         {/* ☁️ Tarjeta Cloudflare Pages & Workers */}
-        <div data-settings-card="" className="bg-white dark:bg-[#18181b] border border-slate-200/80 dark:border-[#27272a] rounded-2xl p-6 shadow-xs flex flex-col gap-5">
-          <div data-settings-card-head="" className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-[#27272a]">
-            <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-xl bg-orange-50 text-orange-600 dark:bg-orange-950/40 dark:text-orange-400 flex items-center justify-center shadow-2xs">
-                <Cloud className="w-5 h-5" />
-              </div>
-              <div>
-                <h4 className="text-sm font-bold text-slate-900 dark:text-white">Cloudflare Share Worker</h4>
-                <p data-settings-subtitle="" className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
-                  Microservicio serverless con KV para generar enlaces públicos web y códigos QR interactivos.
-                </p>
-              </div>
-            </div>
-          </div>
-
+        <IntegrationCard tile="bg-orange-50 text-orange-600 dark:bg-orange-950/40 dark:text-orange-400" icon={<Cloud className="w-5 h-5" />} title="Cloudflare Share Worker" subtitle="Microservicio serverless con KV para generar enlaces públicos web y códigos QR interactivos.">
           <div className="flex flex-col gap-3">
             <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300">URL del Worker</label>
             <div className="flex gap-2" data-settings-stack="">
@@ -515,17 +480,7 @@ export const IntegrationsSection: React.FC = () => {
                 <span>Probar</span>
               </button>
             </div>
-            {workerTestResult && (
-              <div
-                className={`p-2.5 rounded-xl text-xs flex items-center gap-2 ${
-                  workerTestResult.success
-                    ? 'bg-emerald-50 border border-emerald-200 text-emerald-700 dark:bg-emerald-950/40 dark:border-emerald-800'
-                    : 'bg-rose-50 border border-rose-200 text-rose-700 dark:bg-rose-950/40 dark:border-rose-800'
-                }`}>
-                {workerTestResult.success ? <CheckCircle2 className="w-4 h-4 shrink-0" /> : <AlertCircle className="w-4 h-4 shrink-0" />}
-                <span>{workerTestResult.message}</span>
-              </div>
-            )}
+            {workerTestResult && <ResultNote ok={workerTestResult.ok}>{workerTestResult.message}</ResultNote>}
 
             <div data-settings-stack="" className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2.5 p-3 rounded-xl bg-orange-500/10 border border-orange-500/20 text-xs mt-1">
               <div className="flex items-center gap-2 text-orange-700 dark:text-orange-300">
@@ -542,29 +497,17 @@ export const IntegrationsSection: React.FC = () => {
               </button>
             </div>
           </div>
-        </div>
+        </IntegrationCard>
 
         {/* 🏢 Tarjeta Servidor Central & PostgreSQL Sync */}
-        <div data-settings-card="" className="bg-white dark:bg-[#18181b] border border-slate-200/80 dark:border-[#27272a] rounded-2xl p-6 shadow-xs flex flex-col gap-5">
-          <div data-settings-card-head="" className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-[#27272a]">
-            <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-xl bg-blue-50 text-blue-600 dark:bg-blue-950/40 dark:text-blue-400 flex items-center justify-center shadow-2xs"><Server className="w-5 h-5" /></div>
-              <div>
-                <h4 className="text-sm font-bold text-slate-900 dark:text-white">Servidor Central & Base de Datos</h4>
-                <p data-settings-subtitle="" className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
-                  Sincronización colaborativa de proyectos, control de versiones V2/V3 y catálogo multi-usuario.
-                </p>
-              </div>
-            </div>
-            <div className="flex items-center gap-2">
-              <button type="button" onClick={handleManualSync} disabled={isSyncing} title="Descarga de nuevo todas las propuestas de la organización y envía los cambios locales"
+        <IntegrationCard tile="bg-blue-50 text-blue-600 dark:bg-blue-950/40 dark:text-blue-400" icon={<Server className="w-5 h-5" />} title="Servidor Central & Base de Datos" subtitle="Sincronización colaborativa de proyectos, control de versiones V2/V3 y catálogo multi-usuario."
+          aside={
+            <button type="button" onClick={handleManualSync} disabled={isSyncing} title="Descarga de nuevo todas las propuestas de la organización y envía los cambios locales"
                 className="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-500 text-white transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shadow-2xs">
                 <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
                 <span>{isSyncing ? 'Sincronizando...' : 'Sincronizar Ahora'}</span>
               </button>
-            </div>
-          </div>
-
+          }>
           <div className="flex flex-col gap-4">
             <div>
               <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1.5">Endpoint API del Servidor</label>
@@ -597,21 +540,7 @@ export const IntegrationsSection: React.FC = () => {
               </label>
             </div>
 
-            {pingState.result && (
-              <div
-                className={`p-2.5 rounded-xl text-xs flex items-center gap-2 ${
-                  pingState.result.online
-                    ? 'bg-emerald-50 border border-emerald-200 text-emerald-700 dark:bg-emerald-950/40 dark:border-emerald-800'
-                    : 'bg-rose-50 border border-rose-200 text-rose-700 dark:bg-rose-950/40 dark:border-rose-800'
-                }`}>
-                {pingState.result.online ? <CheckCircle2 className="w-4 h-4 shrink-0" /> : <AlertCircle className="w-4 h-4 shrink-0" />}
-                <span>
-                  {pingState.result.online
-                    ? `Servidor en línea (${pingState.result.latencyMs}ms) — PostgreSQL Conectado`
-                    : `Error al conectar: ${pingState.result.error || 'Servidor inaccesible'}`}
-                </span>
-              </div>
-            )}
+            {pingState.result && <ResultNote ok={pingState.result.online}>{pingState.result.online ? `Servidor en línea (${pingState.result.latencyMs}ms) — PostgreSQL Conectado` : `Error al conectar: ${pingState.result.error || 'Servidor inaccesible'}`}</ResultNote>}
             {syncFeedback?.reason ? <CloudRestrictionHint reason={syncFeedback.reason} action="sincronizar" /> : syncFeedback && (
               <div role={syncFeedback.ok ? 'status' : 'alert'} className={`p-2.5 rounded-xl border text-xs flex items-center gap-2 ${syncFeedback.ok ? 'bg-emerald-50 border-emerald-200 text-emerald-700 dark:bg-emerald-950/40 dark:border-emerald-800' : 'bg-amber-50 border-amber-200 text-amber-800 dark:bg-amber-950/40 dark:border-amber-800 dark:text-amber-200'}`}>
                 {syncFeedback.ok ? <CheckCircle2 className="w-4 h-4 shrink-0" /> : <AlertCircle className="w-4 h-4 shrink-0" />}
@@ -619,7 +548,7 @@ export const IntegrationsSection: React.FC = () => {
               </div>
             )}
           </div>
-        </div>
+        </IntegrationCard>
       </div>
     </section>
   );

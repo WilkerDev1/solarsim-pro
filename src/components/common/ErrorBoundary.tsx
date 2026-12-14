@@ -27,9 +27,7 @@ export class ErrorBoundary extends Component<Props, State> {
 
   private handleReload = () => {
     this.setState({ hasError: false, error: null, errorInfo: null });
-    if (this.props.onReset) {
-      this.props.onReset();
-    }
+    if (this.props.onReset) this.props.onReset();
   };
 
   public render() {

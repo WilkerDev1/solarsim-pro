@@ -1,21 +1,14 @@
-import { canWrite } from '../../../shared/permissions';
-import { assumptionFields } from '../../../shared/assumptions';
+import { canWrite } from "../../../shared/permissions";
+import { assumptionFields } from "../../../shared/assumptions";
 import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Building2, Search, Plus, Trash2, Pencil, X, Package, Sparkles } from "lucide-react";
 import { useSimulationStore } from "../../store/useSimulationStore";
-import { useShallow } from 'zustand/react/shallow';
+import { useShallow } from "zustand/react/shallow";
 import type { EquipmentSupplierPrice, SolarEquipmentItem } from "../../types/equipment";
 import type { SimulationStore } from "../../store/types";
 import { contentEqual } from "../../store/sync/projectDifferences";
 import { STOCK_LABELS, offerKey, planSupplierOfferUpdates, type OfferReference, type StockStatus } from "../../utils/supplierOfferUpdates";
-import {
-  buildOffer,
-  draftFromOffer,
-  readOnlyReason,
-  validateOfferDraft,
-  type OfferDraft,
-  type OfferValidation,
-} from "../../features/equipmentPrices/offerForm";
+import { buildOffer, draftFromOffer, readOnlyReason, validateOfferDraft, type OfferDraft, type OfferValidation } from "../../features/equipmentPrices/offerForm";
 import { SupplierOfferRow } from "./suppliers/SupplierOfferRow";
 import { OfferFields } from "./equipment/OfferFields";
 import { GenericPriceSuggestion } from "./equipment/GenericPrice";
@@ -26,12 +19,14 @@ import "./suppliers/suppliers.css";
 type Props = { isDark: boolean };
 type Offer = { equipment: SolarEquipmentItem; price: EquipmentSupplierPrice };
 type DraftError = Extract<OfferValidation, { ok: false }>;
-type LockState = Pick<SimulationStore, 'syncSettings' | 'equipmentConflicts'>;
+type LockState = Pick<SimulationStore, "syncSettings" | "equipmentConflicts">;
 const normalized = (name: string) => name.trim().toLocaleLowerCase("es");
 const STOCK_OPTIONS = Object.entries(STOCK_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>);
 const store = () => useSimulationStore.getState();
 const findOffer = (equipmentId: string, offerId: string) =>
-  store().equipmentCatalog.find((item) => item.id === equipmentId)?.supplierPrices?.find((price) => price.id === offerId);
+  store()
+    .equipmentCatalog.find((item) => item.id === equipmentId)
+    ?.supplierPrices?.find((price) => price.id === offerId);
 
 /**
  * Por qué la cuenta no puede cambiar estas ofertas (texto para un ⓘ), o `null` si puede. Sin equipo responde por la
@@ -67,12 +62,10 @@ export function commitOfferEdit(reference: OfferReference, baseline: EquipmentSu
   if (!item || !latest) throw new Error("La oferta ya no está disponible para editar.");
   const lock = offerLockReason(state, item);
   if (lock) throw new Error(lock);
-  if (!contentEqual(latest, baseline))
-    throw new Error("La oferta cambió mientras la editabas. Cancela y revisa los valores actuales.");
+  if (!contentEqual(latest, baseline)) throw new Error("La oferta cambió mientras la editabas. Cancela y revisa los valores actuales.");
   const supplierPrice = { ...next, id: reference.offerId };
   const recorded = state.batchUpdateSupplierPrices([{ equipmentId: reference.equipmentId, supplierPrice }]);
-  if (!contentEqual(findOffer(reference.equipmentId, reference.offerId), supplierPrice))
-    throw new Error("No se confirmó el guardado de la oferta.");
+  if (!contentEqual(findOffer(reference.equipmentId, reference.offerId), supplierPrice)) throw new Error("No se confirmó el guardado de la oferta.");
   return genericSuggestionFor(store(), recorded);
 }
 
@@ -108,8 +101,9 @@ export function addSupplierOffer(equipmentId: string, draft: OfferDraft): Generi
 }
 
 export function SupplierManagerSection(props: Props) {
-  const { workspaceScope, sessionGeneration, syncSettings } =
-    useSimulationStore(useShallow((s) => ({ workspaceScope: s.workspaceScope, sessionGeneration: s.sessionGeneration, syncSettings: s.syncSettings })));
+  const { workspaceScope, sessionGeneration, syncSettings } = useSimulationStore(
+    useShallow((s) => ({ workspaceScope: s.workspaceScope, sessionGeneration: s.sessionGeneration, syncSettings: s.syncSettings })),
+  );
   return <SupplierWorkspace key={`${workspaceScope}|${sessionGeneration}|${syncSettings.currentUser?.id || "local"}`} {...props} />;
 }
 
@@ -147,13 +141,15 @@ function EquipmentPicker({ items, value, onChange, error }: { items: SolarEquipm
 }
 
 function SupplierWorkspace({ isDark }: Props) {
-  const { equipmentCatalog, equipmentChanges, syncSettings, equipmentConflicts, defaultRate } = useSimulationStore(useShallow((s) => ({
-    equipmentCatalog: s.equipmentCatalog,
-    equipmentChanges: s.equipmentChanges,
-    syncSettings: s.syncSettings,
-    equipmentConflicts: s.equipmentConflicts,
-    defaultRate: assumptionFields(undefined, s.defaultSimulationSettings).specs.dopExchangeRate,
-  })));
+  const { equipmentCatalog, equipmentChanges, syncSettings, equipmentConflicts, defaultRate } = useSimulationStore(
+    useShallow((s) => ({
+      equipmentCatalog: s.equipmentCatalog,
+      equipmentChanges: s.equipmentChanges,
+      syncSettings: s.syncSettings,
+      equipmentConflicts: s.equipmentConflicts,
+      defaultRate: assumptionFields(undefined, s.defaultSimulationSettings).specs.dopExchangeRate,
+    })),
+  );
   const lockState: LockState = { syncSettings, equipmentConflicts };
   const lockOf = (item?: SolarEquipmentItem) => offerLockReason(lockState, item);
   const [supplier, setSupplier] = useState("");
@@ -183,18 +179,13 @@ function SupplierWorkspace({ isDark }: Props) {
       equipment.supplierPrices?.forEach((price) => {
         const key = normalized(price.supplierName);
         if (!key) return;
-        if (!map.has(key))
-          map.set(key, { name: price.supplierName.trim(), offers: [] });
+        if (!map.has(key)) map.set(key, { name: price.supplierName.trim(), offers: [] });
         map.get(key)!.offers.push({ equipment, price });
       }),
     );
-    return [...map.entries()].sort((a, b) =>
-      a[1].name.localeCompare(b[1].name, "es"),
-    );
+    return [...map.entries()].sort((a, b) => a[1].name.localeCompare(b[1].name, "es"));
   }, [equipmentCatalog]);
-  const activeKey = groups.some(([key]) => key === supplier)
-    ? supplier
-    : groups[0]?.[0] || "";
+  const activeKey = groups.some(([key]) => key === supplier) ? supplier : groups[0]?.[0] || "";
   const active = groups.find(([key]) => key === activeKey)?.[1];
   const offers = active?.offers || [];
   const brands = [...new Set(offers.map(({ equipment }) => equipment.brand || "Sin marca"))].sort();
@@ -203,8 +194,7 @@ function SupplierWorkspace({ isDark }: Props) {
       (brand === "all" || (equipment.brand || "Sin marca") === brand) &&
       (type === "all" || equipment.type === type) &&
       (stock === "all" || (price.stockStatus || "consult") === stock) &&
-      (!query.trim() ||
-        normalized(`${equipment.displayName} ${equipment.brand} ${price.sku || ""}`).includes(normalized(query))),
+      (!query.trim() || normalized(`${equipment.displayName} ${equipment.brand} ${price.sku || ""}`).includes(normalized(query))),
   );
   const references = visible.filter(({ equipment }) => !lockOf(equipment)).map(({ equipment, price }) => ({ equipmentId: equipment.id, offerId: price.id }));
   const selectedReferences = references.filter((reference) => selected.has(offerKey(reference)));
@@ -335,9 +325,7 @@ function SupplierWorkspace({ isDark }: Props) {
       current.removeSupplierPrice(ref.equipmentId, ref.offerId);
       if (editing && offerKey(editing.reference) === offerKey(ref)) setEditing(null);
     } else {
-      const affected = current.equipmentCatalog.filter((item) =>
-        item.supplierPrices?.some((price) => normalized(price.supplierName) === normalized(confirmation.name)),
-      );
+      const affected = current.equipmentCatalog.filter((item) => item.supplierPrices?.some((price) => normalized(price.supplierName) === normalized(confirmation.name)));
       if (affected.some((item) => lockOf(item))) {
         fail(new Error("No puedes eliminar ofertas de otra organización."));
         setConfirmation(null);
@@ -351,39 +339,34 @@ function SupplierWorkspace({ isDark }: Props) {
     setSuggestion(null);
     setFeedback({
       error: false,
-      text: confirmation.reference
-        ? "Oferta eliminada. El equipo y las propuestas se conservan."
-        : "Proveedor eliminado. Los equipos y las propuestas se conservan.",
+      text: confirmation.reference ? "Oferta eliminada. El equipo y las propuestas se conservan." : "Proveedor eliminado. Los equipos y las propuestas se conservan.",
     });
   }
-  const availableEquipment = equipmentCatalog.filter(
-    (item) =>
-      !lockOf(item) &&
-      (form === "new" ||
-        !item.supplierPrices?.some((price) => normalized(price.supplierName) === activeKey)),
-  );
+  const availableEquipment = equipmentCatalog.filter((item) => !lockOf(item) && (form === "new" || !item.supplierPrices?.some((price) => normalized(price.supplierName) === activeKey)));
   const supplierNames = groups.map(([, group]) => group.name);
-  const editor = editing && (() => {
-    const item = equipmentCatalog.find((entry) => entry.id === editing.reference.equipmentId);
-    return (
-      <form className="supplier-offer-editor" noValidate aria-label={`Editar oferta de ${item?.displayName ?? ""}`} onSubmit={saveEdit}
-        onKeyDown={(event) => {
-          if (event.key === "Escape") {
-            event.stopPropagation();
-            setEditing(null);
-          }
-        }}>
-        <OfferFields draft={editing.draft} onChange={(next) => setEditing({ ...editing, draft: next, error: null })} supplierNames={supplierNames}
-          subjectField={
-            <p className="offer-field-wide supplier-editor-title">Oferta de <strong>{editing.baseline.supplierName}</strong> para <strong>{item?.displayName}</strong></p>
-          } error={editing.error} disabled={!canEdit} autoFocus />
-        <div className="supplier-form-actions">
-          <button type="button" className="supplier-button" onClick={() => setEditing(null)}>Cancelar</button>
-          <button className="supplier-button supplier-primary" disabled={!canEdit}>Guardar cambios</button>
-        </div>
-      </form>
-    );
-  })();
+  const editor =
+    editing &&
+    (() => {
+      const item = equipmentCatalog.find((entry) => entry.id === editing.reference.equipmentId);
+      return (
+        <form className="supplier-offer-editor" noValidate aria-label={`Editar oferta de ${item?.displayName ?? ""}`} onSubmit={saveEdit}
+          onKeyDown={(event) => {
+            if (event.key === "Escape") {
+              event.stopPropagation();
+              setEditing(null);
+            }
+          }}>
+          <OfferFields draft={editing.draft} onChange={(next) => setEditing({ ...editing, draft: next, error: null })} supplierNames={supplierNames}
+            subjectField={
+              <p className="offer-field-wide supplier-editor-title">Oferta de <strong>{editing.baseline.supplierName}</strong> para <strong>{item?.displayName}</strong></p>
+            } error={editing.error} disabled={!canEdit} autoFocus />
+          <div className="supplier-form-actions">
+            <button type="button" className="supplier-button" onClick={() => setEditing(null)}>Cancelar</button>
+            <button className="supplier-button supplier-primary" disabled={!canEdit}>Guardar cambios</button>
+          </div>
+        </form>
+      );
+    })();
   return (
     <section className="suppliers-workspace" data-theme={isDark ? "dark" : "light"} aria-label="Administración de proveedores">
       <header className="suppliers-heading">
@@ -393,15 +376,15 @@ function SupplierWorkspace({ isDark }: Props) {
         </div>
       </header>
       {(feedback || suggestion) && (
-      <div className="supplier-notices">
-      {feedback && (
-        <div className={`supplier-feedback ${feedback.error ? "supplier-error" : ""}`} role={feedback.error ? "alert" : "status"}>
-          <span>{feedback.text}</span>
-          <button type="button" className="supplier-icon" aria-label="Cerrar aviso" onClick={() => setFeedback(null)}><X size={14} /></button>
+        <div className="supplier-notices">
+          {feedback && (
+            <div className={`supplier-feedback ${feedback.error ? "supplier-error" : ""}`} role={feedback.error ? "alert" : "status"}>
+              <span>{feedback.text}</span>
+              <button type="button" className="supplier-icon" aria-label="Cerrar aviso" onClick={() => setFeedback(null)}><X size={14} /></button>
+            </div>
+          )}
+          {suggestion && <GenericPriceSuggestion suggestion={suggestion} onDismiss={() => setSuggestion(null)} />}
         </div>
-      )}
-      {suggestion && <GenericPriceSuggestion suggestion={suggestion} onDismiss={() => setSuggestion(null)} />}
-      </div>
       )}
       <div className="suppliers-layout">
         <aside className="supplier-directory" aria-label="Proveedores">
@@ -412,9 +395,7 @@ function SupplierWorkspace({ isDark }: Props) {
           </label>
           <nav>
             {groups
-              .filter(([, group]) =>
-                normalized(group.name).includes(normalized(supplierQuery)),
-              )
+              .filter(([, group]) => normalized(group.name).includes(normalized(supplierQuery)))
               .map(([key, group]) => (
                 <button key={key} type="button" className="supplier-directory-item" aria-current={activeKey === key ? "true" : undefined}
                   onClick={() => {
@@ -433,10 +414,7 @@ function SupplierWorkspace({ isDark }: Props) {
               ))}
           </nav>
           {!groups.length && <p className="supplier-directory-empty">Registra un proveedor con su primera oferta.</p>}
-          {!!groups.length &&
-            !groups.some(([, group]) =>
-              normalized(group.name).includes(normalized(supplierQuery)),
-            ) && <p className="supplier-directory-empty">No hay proveedores con ese nombre.</p>}
+          {!!groups.length && !groups.some(([, group]) => normalized(group.name).includes(normalized(supplierQuery))) && <p className="supplier-directory-empty">No hay proveedores con ese nombre.</p>}
           <button type="button" className="supplier-button supplier-create" disabled={!canEdit} onClick={() => openForm("new")}>
             <Plus size={16} />
             Nuevo proveedor
@@ -458,9 +436,7 @@ function SupplierWorkspace({ isDark }: Props) {
                   </button>
                   <button type="button" className="supplier-text-button supplier-danger" disabled={!canEdit}
                     onClick={() => {
-                      const affected = equipmentCatalog.filter((item) =>
-                        item.supplierPrices?.some((price) => normalized(price.supplierName) === activeKey),
-                      );
+                      const affected = equipmentCatalog.filter((item) => item.supplierPrices?.some((price) => normalized(price.supplierName) === activeKey));
                       const count = affected.reduce((total, item) => total + (item.supplierPrices ?? []).filter((price) => normalized(price.supplierName) === activeKey).length, 0);
                       setConfirmation({
                         title: "¿Eliminar proveedor?",
@@ -493,20 +469,15 @@ function SupplierWorkspace({ isDark }: Props) {
             </header>
           )}
           {form && (
-            <form className="supplier-form" noValidate onSubmit={submitForm} onKeyDown={(event) => {
-              if (event.key === "Escape") {
-                event.stopPropagation();
-                setForm(null);
-              }
-            }}>
+            <form className="supplier-form" noValidate onSubmit={submitForm}
+              onKeyDown={(event) => {
+                if (event.key === "Escape") {
+                  event.stopPropagation();
+                  setForm(null);
+                }
+              }}>
               <div className="supplier-form-heading">
-                <h5>
-                  {form === "new"
-                    ? "Nuevo proveedor"
-                    : form === "rename"
-                      ? "Renombrar proveedor"
-                      : `Agregar oferta de ${active?.name}`}
-                </h5>
+                <h5>{form === "new" ? "Nuevo proveedor" : form === "rename" ? "Renombrar proveedor" : `Agregar oferta de ${active?.name}`}</h5>
                 <button type="button" className="supplier-icon" onClick={() => setForm(null)} aria-label="Cerrar formulario"><X size={18} /></button>
               </div>
               {form !== "add" && (
@@ -542,11 +513,7 @@ function SupplierWorkspace({ isDark }: Props) {
               {form !== "rename" && !availableEquipment.length && <p className="supplier-form-note">No hay equipos disponibles: todos tienen ya una oferta de este proveedor o son de solo lectura.</p>}
               <div className="supplier-form-actions">
                 <button type="button" className="supplier-button" onClick={() => setForm(null)}>Cancelar</button>
-                <button className="supplier-button supplier-primary"
-                  disabled={
-                    !canEdit ||
-                    (form !== "rename" && !availableEquipment.length)
-                  }>
+                <button className="supplier-button supplier-primary" disabled={!canEdit || (form !== "rename" && !availableEquipment.length)}>
                   {form === "rename" ? "Guardar nombre" : form === "new" ? "Crear proveedor" : "Agregar oferta"}
                 </button>
               </div>
@@ -580,12 +547,7 @@ function SupplierWorkspace({ isDark }: Props) {
                     <strong>{selectedReferences.length} {selectedReferences.length === 1 ? "seleccionado" : "seleccionados"}</strong>
                     <label>
                       <span className="sr-only">Disponibilidad para la selección</span>
-                      <select value={bulkStock}
-                        onChange={(event) =>
-                          setBulkStock(event.target.value as StockStatus)
-                        }>
-                        {STOCK_OPTIONS}
-                      </select>
+                      <select value={bulkStock} onChange={(event) => setBulkStock(event.target.value as StockStatus)}>{STOCK_OPTIONS}</select>
                     </label>
                     <button
                       type="button"
@@ -621,13 +583,7 @@ function SupplierWorkspace({ isDark }: Props) {
                     <tr>
                       <th>
                         <input ref={selectAll} type="checkbox" aria-label="Seleccionar todas las ofertas visibles" disabled={!canEdit || !references.length} checked={allSelected}
-                          onChange={() =>
-                            setSelected(
-                              allSelected
-                                ? new Set()
-                                : new Set(references.map(offerKey)),
-                            )
-                          } />
+                          onChange={() => setSelected(allSelected ? new Set() : new Set(references.map(offerKey)))} />
                       </th>
                       <th>Equipo</th>
                       <th>Disponibilidad</th>
@@ -700,10 +656,7 @@ function SupplierWorkspace({ isDark }: Props) {
               <div className="supplier-empty">
                 <Building2 size={32} />
                 <h5>Organiza tus ofertas por proveedor</h5>
-                <p>
-                  Agrega la primera oferta para administrar precios y
-                  disponibilidad desde aquí.
-                </p>
+                <p>Agrega la primera oferta para administrar precios y disponibilidad desde aquí.</p>
                 <button type="button" className="supplier-button supplier-primary" disabled={!canEdit} onClick={() => openForm("new")}>
                   <Plus size={16} />
                   Nuevo proveedor

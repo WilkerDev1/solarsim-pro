@@ -16,15 +16,11 @@ const money = (value: number) => {
   const decimals = Number.isInteger(rounded) ? 0 : 2;
   return rounded.toLocaleString("es-DO", { minimumFractionDigits: decimals, maximumFractionDigits: 2 });
 };
-const isDopOffer = (offer: EquipmentSupplierPrice) =>
-  offer.currency === "DOP" && typeof offer.priceDOP === "number" && offer.priceDOP > 0 && offer.priceUSD > 0;
+const isDopOffer = (offer: EquipmentSupplierPrice) => offer.currency === "DOP" && typeof offer.priceDOP === "number" && offer.priceDOP > 0 && offer.priceUSD > 0;
 
 export { formatOfferPrice };
 
-export type QuickPriceResult =
-  | { ok: false; error: string }
-  | { ok: true; changed: false }
-  | { ok: true; changed: true; offer: EquipmentSupplierPrice };
+export type QuickPriceResult = { ok: false; error: string } | { ok: true; changed: false } | { ok: true; changed: true; offer: EquipmentSupplierPrice };
 
 /**
  * Edición rápida del precio: el importe se escribe en la moneda de la oferta (RD$ con su tasa implícita) y se guarda
@@ -106,9 +102,7 @@ export function SupplierOfferRow({
     if (error) setQuickError(error);
     else closeQuick(true);
   };
-  const preview = quick !== null && dop
-    ? offerUsdEquivalent({ ...draftFromOffer(baseline.current, defaultRate), amount: quick.replace(/[\s,]/g, "") })
-    : null;
+  const preview = quick !== null && dop ? offerUsdEquivalent({ ...draftFromOffer(baseline.current, defaultRate), amount: quick.replace(/[\s,]/g, "") }) : null;
   const date = new Date(offer.updatedAt);
   return (
     <>
@@ -151,14 +145,9 @@ export function SupplierOfferRow({
                 {lockNote && <InfoTip label={`Solo lectura: ${name}`} text={lockNote} />}
               </span>
             ) : (
-              <button
-                ref={priceButton}
-                type="button"
-                className="supplier-price-button"
-                aria-label={`Editar precio de ${name}: ${formatted}`}
-                title="Clic para cambiar el precio"
-                onClick={startQuick}
-              >{formatted}</button>
+              <button ref={priceButton} type="button" className="supplier-price-button" aria-label={`Editar precio de ${name}: ${formatted}`} title="Clic para cambiar el precio" onClick={startQuick}>
+                {formatted}
+              </button>
             )
           ) : (
             <div className="supplier-price-edit">

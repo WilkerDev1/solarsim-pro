@@ -7,7 +7,7 @@ import { Cloud, FileText, Laptop } from "lucide-react";
 import { ProjectSimulation } from "../../types";
 import { useSimulationStore } from "../../store/useSimulationStore";
 import { useShallow } from 'zustand/react/shallow';
-import { calculateTotalDCCapacityKWp, calculateTotalPanelCount } from "../../utils/equipmentSpecsUtils";
+import { calculateTotalDCCapacityKWp } from "../../utils/equipmentSpecsUtils";
 import { ProjectActionsMenu } from "./ProjectActionsMenu";
 import { projectType, projectSyncLabel } from "./projectPresentation";
 import { ProposalDates } from "./ProposalDates";
@@ -68,9 +68,7 @@ function ProjectDocumentRow({ project }: { project: ProjectSimulation }) {
             {drop.hover && <span className="proposal-drop-message">{proposalDropMessage(drop.hover)}</span>}
             {drop.feedback && <span role="status" className="proposal-drop-message">{drop.feedback}</span>}
             <button type="button" onClick={() => setActiveProject(project.id, "project-hub")}
-              className="block text-left font-semibold text-slate-900 hover:text-emerald-700 dark:text-zinc-100 dark:hover:text-emerald-300">
-              {project.client.name || "Sin nombre"}
-            </button>
+              className="block text-left font-semibold text-slate-900 hover:text-emerald-700 dark:text-zinc-100 dark:hover:text-emerald-300">{project.client.name || "Sin nombre"}</button>
             <p className="mt-1 text-xs text-slate-500 dark:text-zinc-400">
               {project.client.projectId || "Sin código"} ·{" "}
               {project.client.province || "Sin provincia"}
@@ -119,9 +117,7 @@ function ProjectDocumentStackedRow({ project }: { project: ProjectSimulation }) 
         <div className="min-w-0 flex-1">
           <ProposalGroupControls project={project} />
           <button type="button" onClick={() => setActiveProject(project.id, "project-hub")}
-            className="block min-h-11 w-full text-left text-base font-semibold leading-snug text-slate-900 dark:text-zinc-100">
-            {project.client.name || "Sin nombre"}
-          </button>
+            className="block min-h-11 w-full text-left text-base font-semibold leading-snug text-slate-900 dark:text-zinc-100">{project.client.name || "Sin nombre"}</button>
           <p className="text-xs text-slate-500 dark:text-zinc-400">{project.client.projectId || "Sin código"} · {project.client.province || "Sin provincia"}</p>
           <p className="mt-1 text-sm font-medium tabular-nums text-slate-800 dark:text-zinc-200">
             {calculateTotalDCCapacityKWp(project.specs).toFixed(2)} <span className="text-xs font-normal text-slate-500 dark:text-zinc-400">kWp</span>

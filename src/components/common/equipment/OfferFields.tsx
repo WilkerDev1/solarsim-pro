@@ -42,9 +42,7 @@ export function OfferFields({ draft, onChange, supplierNames, subjectField, erro
         <div role="radiogroup" aria-label="Moneda de la oferta">
           {(['USD', 'DOP'] as const).map((currency) => (
             <button key={currency} type="button" role="radio" aria-checked={draft.currency === currency}
-              data-active={draft.currency === currency ? 'true' : undefined} onClick={() => onChange(switchOfferCurrency(draft, currency))}>
-              {currency === 'USD' ? 'US$' : 'RD$'}
-            </button>
+              data-active={draft.currency === currency ? 'true' : undefined} onClick={() => onChange(switchOfferCurrency(draft, currency))}>{currency === 'USD' ? 'US$' : 'RD$'}</button>
           ))}
         </div>
       </fieldset>

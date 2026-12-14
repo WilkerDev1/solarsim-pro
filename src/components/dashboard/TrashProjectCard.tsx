@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { useSimulationStore } from '../../store/useSimulationStore';
 import { useShallow } from 'zustand/react/shallow';
 import { ProjectSimulation } from '../../types';
@@ -17,7 +17,6 @@ export const TrashProjectCard: React.FC<TrashProjectCardProps> = ({ project }) =
     hardDeleteProject,
   } = useSimulationStore(useShallow((s) => ({ setActiveProject: s.setActiveProject, restoreProject: s.restoreProject, hardDeleteProject: s.hardDeleteProject })));
 
-  const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
 
   // DC System capacity
   const trashTotals = project.specs ? equipmentTotals(readEquipment(project.specs)) : undefined;
@@ -83,16 +82,12 @@ export const TrashProjectCard: React.FC<TrashProjectCardProps> = ({ project }) =
           {/* Botón Restaurar */}
           <button type="button" onClick={handleRestore} aria-label="Restaurar proyecto"
             className="mobile-hit p-2 [[data-shell=mobile]_&]:grid [[data-shell=mobile]_&]:h-9 [[data-shell=mobile]_&]:w-9 [[data-shell=mobile]_&]:place-items-center rounded-xl text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/50 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 transition-all cursor-pointer shadow-2xs group/restore"
-            title="Restaurar Proyecto">
-            <RotateCcw className="w-4 h-4 group-hover/restore:-rotate-45 transition-transform" />
-          </button>
+            title="Restaurar Proyecto"><RotateCcw className="w-4 h-4 group-hover/restore:-rotate-45 transition-transform" /></button>
 
           {/* Botón Eliminar Definitivamente */}
           <button type="button" onClick={handleHardDelete} aria-label="Eliminar definitivamente"
             className="mobile-hit p-2 [[data-shell=mobile]_&]:grid [[data-shell=mobile]_&]:h-9 [[data-shell=mobile]_&]:w-9 [[data-shell=mobile]_&]:place-items-center rounded-xl text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/50 hover:bg-rose-100 dark:hover:bg-rose-900/60 transition-all cursor-pointer shadow-2xs group/del"
-            title="Eliminar Definitivamente">
-            <Trash2 className="w-4 h-4 group-hover/del:scale-110 transition-transform" />
-          </button>
+            title="Eliminar Definitivamente"><Trash2 className="w-4 h-4 group-hover/del:scale-110 transition-transform" /></button>
         </div>
       </div>
 

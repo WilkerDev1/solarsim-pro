@@ -52,9 +52,7 @@ export function EquipmentPreviewThumb({ item, size = 40, interactive = true, cla
   return (
     <>
       <button type="button" title="Ver imágenes y ficha técnica" aria-label={`Ver imágenes y ficha técnica de ${item.displayName}`} onClick={(event) => { event.stopPropagation(); setOpen(true); }}
-        className="shrink-0 rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500">
-        {face}
-      </button>
+        className="shrink-0 rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500">{face}</button>
       {open && <EquipmentPreviewDialog item={item} onClose={() => setOpen(false)} />}
     </>
   );

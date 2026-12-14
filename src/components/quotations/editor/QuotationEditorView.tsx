@@ -238,9 +238,7 @@ const QuotationEditor: React.FC<{ quotation: QuotationRecord; initialPreview?: P
                   const next = tabs[(tabs.findIndex((t) => t.id === tab) + (event.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length].id;
                   setTab(next);
                   document.getElementById(`qe-tab-${next}`)?.focus();
-                }}>
-                <Icon className="h-4 w-4" aria-hidden="true" />{label}
-              </button>
+                }}><Icon className="h-4 w-4" aria-hidden="true" />{label}</button>
             ))}
           </div>
           <div role="tabpanel" id={`qe-panel-${tab}`} aria-labelledby={`qe-tab-${tab}`} className="qe-tabpanel">
