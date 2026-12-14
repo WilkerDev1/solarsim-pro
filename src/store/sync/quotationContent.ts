@@ -46,8 +46,7 @@ export function markRefusedImage(dataUrl: string): void { refusedImages.add(data
 export function markRefusedAttachmentRef(ref: string): void { refusedAttachmentRefs.add(ref); }
 
 /** What travels for an image slot: references as they are, hashed inline images as their reference, the rest empty. */
-const published = (image: string | undefined): string =>
-  inline(image) ? (refusedImages.has(image!) ? '' : knownRefs.get(image!) ?? '') : image ?? '';
+const published = (image: string | undefined): string => inline(image) ? (refusedImages.has(image!) ? '' : knownRefs.get(image!) ?? '') : image ?? '';
 
 export type QuotationImageSlot = 'logo' | 'thumbnail' | 'signature' | 'stamp';
 /** Every image slot of a quotation: logo, attachment thumbnails, and the printed signature and stamp copies. */
@@ -60,9 +59,7 @@ export function quotationImageSlots(content: QuotationContent): { slot: Quotatio
   ];
   return slots.filter((s): s is { slot: QuotationImageSlot; image: string; label: string } => !!s.image);
 }
-export function quotationImages(content: QuotationContent): string[] {
-  return quotationImageSlots(content).map((s) => s.image);
-}
+export function quotationImages(content: QuotationContent): string[] { return quotationImageSlots(content).map((s) => s.image); }
 
 /** What the API accepts: images travel as `asset:sha256:` references (an image never hashed is sent empty). Never mutates. */
 export function publishableContent(record: QuotationContent): QuotationContent {
@@ -71,11 +68,7 @@ export function publishableContent(record: QuotationContent): QuotationContent {
   if (design && (design.signature || design.stampImage)) {
     const { signature, stampImage, ...rest } = design;
     const stamp = published(stampImage);
-    design = {
-      ...rest,
-      ...(signature ? { signature: { ...signature, image: published(signature.image) } } : {}),
-      ...(stamp ? { stampImage: stamp } : {}),
-    };
+    design = { ...rest, ...(signature ? { signature: { ...signature, image: published(signature.image) } } : {}), ...(stamp ? { stampImage: stamp } : {}) };
   }
   return {
     ...content,
@@ -195,8 +188,7 @@ export function serverTruth(record: QuotationRecord): QuotationRecord {
 }
 
 /** Clave de los campos «solo locales» de un contenido, para saber si una edición los cambió. */
-export const localOnlyKey = (content: QuotationContent): string =>
-  JSON.stringify([content.dismissedSourceDocuments ?? null, [...localOnlyOfContent(content).separateIds].sort()]);
+export const localOnlyKey = (content: QuotationContent): string => JSON.stringify([content.dismissedSourceDocuments ?? null, [...localOnlyOfContent(content).separateIds].sort()]);
 
 const withoutFieldsServerLacks = (local: QuotationContent, server: QuotationContent, { dismissed = true, separate = true }: LocalOnlyRelax = {}): QuotationContent => {
   let out = local;
@@ -330,11 +322,7 @@ export function planQuotationPush(base: QuotationContent | undefined, local: Quo
     if (!contentEqual(current, target)) plan.push(target);
   } else if (canTransitionQuotation(current.status, target.status)) {
     plan.push(target);
-  } else if (canTransitionQuotation(current.status, 'issued') && canTransitionQuotation('issued', target.status)) {
-    plan.push({ ...target, status: 'issued' }, target);
-  } else {
-    plan.push(target);
-  }
+  } else if (canTransitionQuotation(current.status, 'issued') && canTransitionQuotation('issued', target.status)) { plan.push({ ...target, status: 'issued' }, target); } else { plan.push(target); }
   return plan;
 }
 

@@ -29,10 +29,7 @@ export const LinkedQuotationsList: React.FC<LinkedQuotationsListProps> = ({ quot
         return (
           <li key={quotation.id}>
             <button type="button" className="lq-row" onClick={() => onOpen(quotation.id)} aria-label={`Abrir la cotización ${number}`}>
-              <span className="lq-text">
-                <span className="lq-number">{number}</span>
-                <span className="lq-detail">{detail}</span>
-              </span>
+              <span className="lq-text"><span className="lq-number">{number}</span><span className="lq-detail">{detail}</span></span>
               <span className="lq-total">{formatMoney(quotationTotalCents(quotation), quotation.currency)}</span>
               <QuotationStatusChip status={effectiveQuotationStatus(quotation, today)} className="lq-chip" />
             </button>

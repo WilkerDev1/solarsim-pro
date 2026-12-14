@@ -42,8 +42,7 @@ export function MobileTopBar({ surface, menuOpen, onOpenMenu, menuButtonRef }: {
         <Menu size={20} aria-hidden />
       </button>
       {project ? (
-        <button type="button" className="mobile-topbar-context" aria-label={`Abrir el resumen de ${project.name}`}
-          onClick={() => performHomeAction(PROPOSAL_SUMMARY_ACTION, useSimulationStore.getState())}>
+        <button type="button" className="mobile-topbar-context" aria-label={`Abrir el resumen de ${project.name}`} onClick={() => performHomeAction(PROPOSAL_SUMMARY_ACTION, useSimulationStore.getState())}>
           <span>
             <span className="mobile-topbar-title">{project.name}</span>
             {onChat && ai.busy ? <span className="mobile-topbar-meta"><i className="mobile-topbar-dot" data-state="working" aria-hidden="true" /><span>Trabajando…</span></span> : (

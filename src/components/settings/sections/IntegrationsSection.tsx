@@ -72,9 +72,7 @@ const AiProviderSwitch: React.FC = () => {
         const active = provider === aiProvider;
         return (
           <button key={provider} type="button" role="radio" aria-checked={active} tabIndex={active ? 0 : -1} onClick={() => setAiProvider(provider)}
-            className={`mobile-hit rounded-lg px-3 py-2 text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-purple-500 ${
-              active ? 'bg-white text-purple-700 shadow-2xs dark:bg-[#27272a] dark:text-purple-300' : 'text-slate-600 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-zinc-100'
-            }`}>{LLM_PROVIDER_NAMES[provider]}</button>
+            className={`mobile-hit rounded-lg px-3 py-2 text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-purple-500 ${active ? 'bg-white text-purple-700 shadow-2xs dark:bg-[#27272a] dark:text-purple-300' : 'text-slate-600 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-zinc-100'}`}>{LLM_PROVIDER_NAMES[provider]}</button>
         );
       })}
     </div>
@@ -178,9 +176,7 @@ const AiProviderSettings: React.FC<{ provider: AiProvider; onGeminiModels: (mode
   }, [model, availableModelsList]);
 
   // Model categories
-  const recommendedModels = useMemo(() => {
-    return availableModelsList.filter((m) => m.isRecommended || m.id.includes('flash'));
-  }, [availableModelsList]);
+  const recommendedModels = useMemo(() => { return availableModelsList.filter((m) => m.isRecommended || m.id.includes('flash')); }, [availableModelsList]);
 
   const otherModels = useMemo(() => {
     const recIds = new Set(recommendedModels.map((m) => m.id));
@@ -188,11 +184,7 @@ const AiProviderSettings: React.FC<{ provider: AiProvider; onGeminiModels: (mode
   }, [availableModelsList, recommendedModels]);
 
   const selectedModelDetails = useMemo(() => {
-    return availableModelsList.find((m) => m.id === aiSelectedModel) || {
-      id: aiSelectedModel,
-      name: aiSelectedModel,
-      description: 'Modelo personalizado o seleccionado.',
-    };
+    return availableModelsList.find((m) => m.id === aiSelectedModel) || { id: aiSelectedModel, name: aiSelectedModel, description: 'Modelo personalizado o seleccionado.' };
   }, [availableModelsList, aiSelectedModel]);
 
   // Atajos = presets documentados, con los metadatos que haya devuelto la cuenta.
@@ -281,12 +273,9 @@ const AiProviderSettings: React.FC<{ provider: AiProvider; onGeminiModels: (mode
         {/* Menú Desplegable con todos los modelos disponibles */}
         {!aiIsCustomMode ? (
           <div className="relative">
-            <select value={aiSelectedModel}
-              onChange={(e) => {
+            <select value={aiSelectedModel} onChange={(e) => {
                 const val = e.target.value;
-                if (val === '__custom__') {
-                  setAiIsCustomMode(true);
-                } else {
+                if (val === '__custom__') { setAiIsCustomMode(true); } else {
                   setAiSelectedModel(val);
                   setModel(val);
                 }
@@ -351,11 +340,7 @@ const AiProviderSettings: React.FC<{ provider: AiProvider; onGeminiModels: (mode
               const isSelected = !aiIsCustomMode && aiSelectedModel === mod.id;
               return (
                 <button key={mod.id} type="button" onClick={() => { setAiIsCustomMode(false); setAiSelectedModel(mod.id); setModel(mod.id); }}
-                  className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
-                    isSelected
-                      ? 'bg-purple-50 border-purple-300 text-purple-900 dark:bg-purple-950/40 dark:border-purple-700 dark:text-purple-200 font-bold shadow-2xs'
-                      : 'border-slate-200 dark:border-[#27272a] text-slate-700 dark:text-zinc-300 hover:bg-slate-50 dark:hover:bg-[#222226]'
-                  }`}>
+                  className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${isSelected ? 'bg-purple-50 border-purple-300 text-purple-900 dark:bg-purple-950/40 dark:border-purple-700 dark:text-purple-200 font-bold shadow-2xs' : 'border-slate-200 dark:border-[#27272a] text-slate-700 dark:text-zinc-300 hover:bg-slate-50 dark:hover:bg-[#222226]'}`}>
                   <div className="text-xs font-semibold truncate">{mod.name || mod.id}</div>
                   <div className="text-[10px] text-slate-400 dark:text-zinc-500 truncate">{mod.id}</div>
                 </button>
@@ -406,11 +391,7 @@ export const IntegrationsSection: React.FC = () => {
         ShareProposalService.setWorkerUrl(cleanUrl);
         setWorkerTestResult({ ok: true, message: 'Worker accesible y guardado para visualización web.' });
       }
-    } catch {
-      setWorkerTestResult({ ok: false, message: 'No se pudo conectar con el worker.' });
-    } finally {
-      setTestingWorker(false);
-    }
+    } catch { setWorkerTestResult({ ok: false, message: 'No se pudo conectar con el worker.' }); } finally { setTestingWorker(false); }
   };
 
   const { waiting: waitingForSave, press: pressPing } = useLeaveButton();
@@ -437,9 +418,7 @@ export const IntegrationsSection: React.FC = () => {
       setSyncFeedback({ ok: true, message: `¡Sincronización exitosa! (${res.message || 'Datos actualizados con el servidor'}).` });
       // Solo el éxito se retira solo; un fallo queda hasta el siguiente intento.
       setTimeout(() => setSyncFeedback((current) => (current?.ok ? null : current)), 4000);
-    } else {
-      setSyncFeedback({ ok: false, message: res.message || 'No se pudo sincronizar.', reason: res.reason });
-    }
+    } else { setSyncFeedback({ ok: false, message: res.message || 'No se pudo sincronizar.', reason: res.reason }); }
   };
 
   return (
@@ -451,11 +430,9 @@ export const IntegrationsSection: React.FC = () => {
 
       <div className="flex flex-col gap-6">
         {/* 🤖 Tarjeta de IA: proveedor activo, su clave y su modelo */}
-        <IntegrationCard tile="bg-purple-50 text-purple-600 dark:bg-purple-950/40 dark:text-purple-400" icon={<Sparkles className="w-5 h-5" />} title="Inteligencia artificial" subtitle="Extracción multimodal inteligente de facturas eléctricas dominicanas, datasheets y listas de precios."
-          aside={<>
-            <span className={`w-2.5 h-2.5 rounded-full ${access.kind !== 'none' ? 'bg-emerald-500 ring-4 ring-emerald-500/20' : 'bg-slate-300 dark:bg-zinc-600'}`} />
-            <span className="text-xs font-semibold text-slate-600 dark:text-zinc-400">{access.kind !== 'none' ? 'Conectado' : access.reason === 'checking' ? 'Comprobando…' : 'Sin Clave'}</span>
-          </>}>
+        <IntegrationCard tile="bg-purple-50 text-purple-600 dark:bg-purple-950/40 dark:text-purple-400" icon={<Sparkles className="w-5 h-5" />} title="Inteligencia artificial"
+          subtitle="Extracción multimodal inteligente de facturas eléctricas dominicanas, datasheets y listas de precios."
+          aside={<><span className={`w-2.5 h-2.5 rounded-full ${access.kind !== 'none' ? 'bg-emerald-500 ring-4 ring-emerald-500/20' : 'bg-slate-300 dark:bg-zinc-600'}`} /><span className="text-xs font-semibold text-slate-600 dark:text-zinc-400">{access.kind !== 'none' ? 'Conectado' : access.reason === 'checking' ? 'Comprobando…' : 'Sin Clave'}</span></>}>
           <div className="flex flex-col gap-4">
             <AiProviderSwitch />
             {/* `key`: cada proveedor empieza de cero; ni la clave escrita ni los modelos de uno pasan al otro. */}
@@ -500,14 +477,9 @@ export const IntegrationsSection: React.FC = () => {
         </IntegrationCard>
 
         {/* 🏢 Tarjeta Servidor Central & PostgreSQL Sync */}
-        <IntegrationCard tile="bg-blue-50 text-blue-600 dark:bg-blue-950/40 dark:text-blue-400" icon={<Server className="w-5 h-5" />} title="Servidor Central & Base de Datos" subtitle="Sincronización colaborativa de proyectos, control de versiones V2/V3 y catálogo multi-usuario."
-          aside={
-            <button type="button" onClick={handleManualSync} disabled={isSyncing} title="Descarga de nuevo todas las propuestas de la organización y envía los cambios locales"
-                className="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-500 text-white transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shadow-2xs">
-                <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
-                <span>{isSyncing ? 'Sincronizando...' : 'Sincronizar Ahora'}</span>
-              </button>
-          }>
+        <IntegrationCard tile="bg-blue-50 text-blue-600 dark:bg-blue-950/40 dark:text-blue-400" icon={<Server className="w-5 h-5" />} title="Servidor Central & Base de Datos"
+          subtitle="Sincronización colaborativa de proyectos, control de versiones V2/V3 y catálogo multi-usuario."
+          aside={<button type="button" onClick={handleManualSync} disabled={isSyncing} title="Descarga de nuevo todas las propuestas de la organización y envía los cambios locales" className="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-500 text-white transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shadow-2xs"><RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} /><span>{isSyncing ? 'Sincronizando...' : 'Sincronizar Ahora'}</span></button>}>
           <div className="flex flex-col gap-4">
             <div>
               <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1.5">Endpoint API del Servidor</label>

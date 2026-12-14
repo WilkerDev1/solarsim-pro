@@ -53,8 +53,7 @@ export function MobileNavDrawer({ open, onClose, onOpenChat, returnFocusTo }: {
   const current = (view: string) => state.mobileSurface === 'view' && !state.isTrashActive && state.activeView === view;
 
   return (
-    <div ref={dialog} className="mobile-drawer" role="dialog" aria-modal="true" aria-label="Navegación" data-pdf-chrome=""
-      onKeyDown={(e) => {
+    <div ref={dialog} className="mobile-drawer" role="dialog" aria-modal="true" aria-label="Navegación" data-pdf-chrome="" onKeyDown={(e) => {
         if (e.key === 'Escape') {
           e.preventDefault();
           e.stopPropagation();

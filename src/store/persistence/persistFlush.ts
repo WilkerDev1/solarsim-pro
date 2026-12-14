@@ -5,11 +5,7 @@
  */
 let flush: (() => boolean) | null = null;
 
-export function registerPersistFlush(next: (() => boolean) | null): void {
-  flush = next;
-}
+export function registerPersistFlush(next: (() => boolean) | null): void { flush = next; }
 
 /** Escribe ya lo pendiente; `false` si algo no se pudo guardar (cuota llena o pestaña sin cerrojo de escritura). */
-export function flushPersistedState(): boolean {
-  return flush ? flush() : true;
-}
+export function flushPersistedState(): boolean { return flush ? flush() : true; }

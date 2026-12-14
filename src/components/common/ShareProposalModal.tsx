@@ -65,9 +65,7 @@ export const ShareProposalModal: React.FC<ShareProposalModalProps> = (props) => 
       if (cached) {
         setShareResult({ success: true, id: cached.id, shareUrl: cached.shareUrl, expiresAt: cached.expiresAt, validityDays: cached.validityDays });
         setValidityDays(cached.validityDays || 7);
-      } else {
-        setShareResult(null);
-      }
+      } else { setShareResult(null); }
       setWorkerUrl(ShareProposalService.getWorkerUrl());
       setCopied(false);
       setShowSettings(false);
@@ -153,18 +151,10 @@ export const ShareProposalModal: React.FC<ShareProposalModalProps> = (props) => 
     `_Nota: Este enlace web interactivo tiene una vigencia temporal de ${validityDays} días._`
   );
 
-  const whatsappUrl = cleanClientPhone
-    ? `https://wa.me/${cleanClientPhone}?text=${whatsappText}`
-    : `https://wa.me/?text=${whatsappText}`;
+  const whatsappUrl = cleanClientPhone ? `https://wa.me/${cleanClientPhone}?text=${whatsappText}` : `https://wa.me/?text=${whatsappText}`;
 
   const formattedExpiration = shareResult?.expiresAt
-    ? new Date(shareResult.expiresAt).toLocaleDateString('es-DO', {
-        day: '2-digit',
-        month: 'short',
-        year: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit',
-      })
+    ? new Date(shareResult.expiresAt).toLocaleDateString('es-DO', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
     : '';
 
   return (
@@ -189,13 +179,8 @@ export const ShareProposalModal: React.FC<ShareProposalModalProps> = (props) => 
 
           <div className="flex items-center gap-1">
             <button onClick={() => setShowSettings(!showSettings)} aria-label="Configurar servidor Cloudflare" aria-expanded={showSettings}
-              className={`mobile-icon-button p-2 rounded-xl border transition-colors cursor-pointer ${
-                showSettings
-                  ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-400'
-                  : isDark
-                  ? 'border-[#2e2e3e] text-zinc-400 hover:text-zinc-200 hover:bg-[#20202c]'
-                  : 'border-slate-200 text-slate-500 hover:text-slate-800 hover:bg-slate-100'
-              }`} title="Configurar servidor Cloudflare"><Settings className="w-4 h-4" /></button>
+              className={`mobile-icon-button p-2 rounded-xl border transition-colors cursor-pointer ${showSettings ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-400' : isDark ? 'border-[#2e2e3e] text-zinc-400 hover:text-zinc-200 hover:bg-[#20202c]' : 'border-slate-200 text-slate-500 hover:text-slate-800 hover:bg-slate-100'}`}
+              title="Configurar servidor Cloudflare"><Settings className="w-4 h-4" /></button>
 
             <button onClick={onClose} aria-label="Cerrar publicación web"
               className={`mobile-icon-button p-2 rounded-xl border transition-colors cursor-pointer border-slate-200 text-slate-500 hover:text-slate-900 hover:bg-slate-100 dark:border-[#2e2e3e] dark:text-zinc-400 dark:hover:text-white dark:hover:bg-[#20202c]`}>
@@ -231,13 +216,7 @@ export const ShareProposalModal: React.FC<ShareProposalModalProps> = (props) => 
             <div className="grid grid-cols-4 gap-2 [[data-mobile-shell]_&]:grid-cols-2">
               {[3, 7, 15, 30].map((days) => (
                 <button key={days} type="button" onClick={() => setValidityDays(days)}
-                  className={`py-2.5 px-3 rounded-xl text-xs font-bold transition-all border cursor-pointer ${
-                    validityDays === days
-                      ? 'bg-emerald-600 border-emerald-500 text-white shadow-md shadow-emerald-950/40 scale-[1.02]'
-                      : isDark
-                      ? 'bg-[#1a1a24] border-[#2a2a36] text-zinc-400 hover:text-zinc-200 hover:bg-[#222230]'
-                      : 'bg-slate-100 border-slate-200 text-slate-600 hover:bg-slate-200 hover:text-slate-900'
-                  }`}>
+                  className={`py-2.5 px-3 rounded-xl text-xs font-bold transition-all border cursor-pointer ${validityDays === days ? 'bg-emerald-600 border-emerald-500 text-white shadow-md shadow-emerald-950/40 scale-[1.02]' : isDark ? 'bg-[#1a1a24] border-[#2a2a36] text-zinc-400 hover:text-zinc-200 hover:bg-[#222230]' : 'bg-slate-100 border-slate-200 text-slate-600 hover:bg-slate-200 hover:text-slate-900'}`}>
                   {days} Días
                   {days === 7 && <span className="block text-[9px] font-normal opacity-80 mt-0.5">Recomendado</span>}
                 </button>
@@ -265,17 +244,7 @@ export const ShareProposalModal: React.FC<ShareProposalModalProps> = (props) => 
               {!sharingAllowed && <p role="note" className="mb-3 text-xs text-amber-800 dark:text-amber-200">{SHARE_DISABLED_IN_RUNTIME_TEXT}</p>}
               <button onClick={handleGenerateLink} disabled={isLoading || !access.ok || !sharingAllowed}
                 className="w-full py-3.5 px-6 rounded-2xl bg-gradient-to-r from-emerald-600 via-emerald-500 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-extrabold text-sm shadow-xl shadow-emerald-950/50 transition-all flex items-center justify-center gap-2 cursor-pointer active:scale-[0.98] disabled:opacity-50">
-                {isLoading ? (
-                  <>
-                    <RefreshCw className="w-4 h-4 animate-spin" />
-                    <span>Publicando en Cloudflare Workers...</span>
-                  </>
-                ) : (
-                  <>
-                    <Share2 className="w-4 h-4" />
-                    <span>Generar Enlace Web y Código QR ({validityDays} Días)</span>
-                  </>
-                )}
+                {isLoading ? (<><RefreshCw className="w-4 h-4 animate-spin" /><span>Publicando en Cloudflare Workers...</span></>) : (<><Share2 className="w-4 h-4" /><span>Generar Enlace Web y Código QR ({validityDays} Días)</span></>)}
               </button>
             </div>
           ) : (
@@ -304,30 +273,10 @@ export const ShareProposalModal: React.FC<ShareProposalModalProps> = (props) => 
                 <label className={`block text-xs font-semibold text-slate-600 dark:text-slate-300`}>Enlace Público Compartible:</label>
                 <div className="flex items-center gap-2">
                   <input type="text" aria-label="Enlace público de la propuesta" readOnly value={shareResult.shareUrl}
-                    className={`flex-1 px-3.5 py-2.5 rounded-xl font-mono text-xs border focus:outline-hidden ${
-                      isDark
-                        ? 'bg-[#101015] border-[#2e2e3e] text-emerald-400'
-                        : 'bg-slate-50 border-slate-300 text-emerald-700 font-bold'
-                    }`} />
+                    className={`flex-1 px-3.5 py-2.5 rounded-xl font-mono text-xs border focus:outline-hidden ${isDark ? 'bg-[#101015] border-[#2e2e3e] text-emerald-400' : 'bg-slate-50 border-slate-300 text-emerald-700 font-bold' }`} />
                   <button onClick={handleCopyLink}
-                    className={`px-4 py-2.5 rounded-xl font-bold text-xs flex items-center gap-1.5 transition-all cursor-pointer ${
-                      copied
-                        ? 'bg-emerald-600 text-white'
-                        : isDark
-                        ? 'bg-[#20202c] border border-[#343444] text-zinc-200 hover:bg-[#282838] hover:text-white'
-                        : 'bg-slate-100 border border-slate-300 text-slate-700 hover:bg-slate-200'
-                    }`}>
-                    {copied ? (
-                      <>
-                        <Check className="w-3.5 h-3.5" />
-                        <span>¡Copiado!</span>
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="w-3.5 h-3.5" />
-                        <span>Copiar</span>
-                      </>
-                    )}
+                    className={`px-4 py-2.5 rounded-xl font-bold text-xs flex items-center gap-1.5 transition-all cursor-pointer ${copied ? 'bg-emerald-600 text-white' : isDark ? 'bg-[#20202c] border border-[#343444] text-zinc-200 hover:bg-[#282838] hover:text-white' : 'bg-slate-100 border border-slate-300 text-slate-700 hover:bg-slate-200'}`}>
+                    {copied ? (<><Check className="w-3.5 h-3.5" /><span>¡Copiado!</span></>) : (<><Copy className="w-3.5 h-3.5" /><span>Copiar</span></>)}
                   </button>
                 </div>
               </div>

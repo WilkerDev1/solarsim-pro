@@ -88,17 +88,15 @@ function PriceChart({ rows, palette, filter, offers, currentGeneric, now, dark }
         <ResponsiveContainer width="100%" height={240}>
           <LineChart data={chart.points} margin={{ top: 10, right: 8, left: 0, bottom: 0 }}>
             <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={dark ? '#363b43' : '#dce2e8'} />
-            <XAxis dataKey="time" type="number" scale="time" domain={['dataMin', 'dataMax']} tickFormatter={shortDate}
-              tick={{ fontSize: 11, fill: dark ? '#abb4c0' : '#536174' }} axisLine={false} tickLine={false} />
+            <XAxis dataKey="time" type="number" scale="time" domain={['dataMin', 'dataMax']} tickFormatter={shortDate} tick={{ fontSize: 11, fill: dark ? '#abb4c0' : '#536174' }} axisLine={false} tickLine={false} />
             <YAxis width={64} tick={{ fontSize: 11, fill: dark ? '#abb4c0' : '#536174' }} axisLine={false} tickLine={false}
               domain={[(min: number) => Math.max(0, Math.floor(min * 0.97)), (max: number) => Math.ceil(max * 1.03)]} />
             <Tooltip labelFormatter={(value) => formatGenericDate(new Date(Number(value)).toISOString())} formatter={(value) => format(Number(value))}
               contentStyle={{ background: dark ? '#1c1f23' : '#fff', borderColor: dark ? '#363b43' : '#dce2e8', color: dark ? '#f1f3f5' : '#182230', fontSize: 12 }} />
             <Legend wrapperStyle={{ fontSize: 12 }} />
             {chart.series.map((entry, index) => (
-              <Line key={entry.key} dataKey={entry.key} name={entry.label} stroke={colors[index]} strokeWidth={entry.type === 'generic' ? 2.5 : 2}
-                strokeDasharray={entry.type === 'other' ? '4 3' : undefined} type={entry.step ? 'stepAfter' : 'linear'} connectNulls
-                dot={entry.step ? false : { r: 3, strokeDasharray: '' }} isAnimationActive={false} />
+              <Line key={entry.key} dataKey={entry.key} name={entry.label} stroke={colors[index]} strokeWidth={entry.type === 'generic' ? 2.5 : 2} strokeDasharray={entry.type === 'other' ? '4 3' : undefined}
+                type={entry.step ? 'stepAfter' : 'linear'} connectNulls dot={entry.step ? false : { r: 3, strokeDasharray: '' }} isAnimationActive={false} />
             ))}
           </LineChart>
         </ResponsiveContainer>
@@ -113,8 +111,7 @@ const CURRENCY_OPTIONS: [HistoryFilterState['currency'], string][] = [['all', 'T
 /** Barra de filtros (controlada): rango, tipo de precio, proveedores y moneda. */
 export function PriceHistoryFilters({ value, supplierOptions, onChange }: { value: HistoryFilterState; supplierOptions: readonly string[]; onChange: (next: HistoryFilterState) => void }) {
   const set = (patch: Partial<HistoryFilterState>) => onChange({ ...value, ...patch });
-  const toggleSupplier = (name: string) =>
-    set({ suppliers: value.suppliers.includes(name) ? value.suppliers.filter((entry) => entry !== name) : [...value.suppliers, name] });
+  const toggleSupplier = (name: string) => set({ suppliers: value.suppliers.includes(name) ? value.suppliers.filter((entry) => entry !== name) : [...value.suppliers, name] });
   return (
     <div className="offers-history-filters" data-history-filters>
       <label className="offers-history-field">
@@ -212,8 +209,7 @@ export function PriceHistoryContent({ rows: allRows, currentId: currentIdProp, s
     status === 'loading' ? 'Cargando historial…'
       : status === 'offline' ? (message ?? 'Sin conexión con el servidor: solo se muestra lo pendiente de sincronizar.')
         : status === 'unsupported' ? 'El historial de precios no está disponible en este servidor.'
-          : status === 'error' ? `No se pudo cargar el historial${message ? `: ${message}` : '.'}`
-            : null;
+          : status === 'error' ? `No se pudo cargar el historial${message ? `: ${message}` : '.'}` : null;
   return (
     <div className="offers-history" data-price-history>
       {note && <p className="offers-history-note" role="status">{note}</p>}
@@ -371,9 +367,7 @@ export function PriceHistoryView({ item, onBack }: { item: SolarEquipmentItem; o
     // filterKey stands for filter (same value, stable identity).
   }, [authToken, serverUrl, item.id, filterKey]);
 
-  useEffect(() => {
-    void load(null);
-  }, [load]);
+  useEffect(() => { void load(null); }, [load]);
 
   // Refetch the first page (older loaded pages stay) once queued rows of this equipment are acknowledged.
   const refresh = useCallback(async (settling: PriceHistoryRecord[]) => {
@@ -426,12 +420,7 @@ export function PriceHistoryView({ item, onBack }: { item: SolarEquipmentItem; o
   const supplierOptions = historySupplierOptions(serverSuppliers, rows, offers);
   return (
     <section aria-labelledby="price-history-title">
-      {onBack && (
-        <button type="button" className="offers-back" onClick={onBack}>
-          <ArrowLeft size={15} />
-          Volver a ofertas
-        </button>
-      )}
+      {onBack && (<button type="button" className="offers-back" onClick={onBack}><ArrowLeft size={15} />Volver a ofertas</button>)}
       <h3 id="price-history-title" className={onBack ? undefined : 'sr-only'}>Historial de precios</h3>
       <PriceHistoryFilters value={filterState} supplierOptions={supplierOptions} onChange={setFilterState} />
       <PriceHistoryContent filter={filter} offers={offers} currentGeneric={currentGeneric} suppliers={serverSuppliers}

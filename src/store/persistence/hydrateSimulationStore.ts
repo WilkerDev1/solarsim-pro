@@ -138,8 +138,7 @@ function hydrateCatalog(state: SimulationStore): void {
   }
   const allowed = (item: SolarEquipmentItem) => !RETIRED_EQUIPMENT_IDS.has(item.id) && !deleted.has(item.id);
   const catalog = state.equipmentCatalog.filter(allowed);
-  for (const item of DEFAULT_EQUIPMENT_CATALOG)
-    if (allowed(item) && !catalog.some((e) => e.id === item.id || e.displayName === item.displayName)) catalog.push(item);
+  for (const item of DEFAULT_EQUIPMENT_CATALOG) if (allowed(item) && !catalog.some((e) => e.id === item.id || e.displayName === item.displayName)) catalog.push(item);
   // Sanitización y normalización proactiva de Marcas (Brand) para todos los items
   state.equipmentCatalog = catalog.map((item) => {
     const brand = (item.brand || '').trim();
@@ -162,9 +161,7 @@ function hydrateTariffs(state: SimulationStore): void {
   // se conserva tal cual; Ajustes → Tarifas avisa si hay un pliego de fábrica más nuevo. Ver docs/AI_TARIFF_CONTEXT.md.
   for (const workspace of [state, ...Object.values(state.organizationWorkspaces || {})])
     if (workspace?.tariffMatrix) workspace.tariffMatrix = upgradeRetiredFactoryTariffMatrix(workspace.tariffMatrix);
-  try {
-    state.tariffMatrix = normalizeStoredTariffMatrix(state.tariffMatrix);
-  } catch {
+  try { state.tariffMatrix = normalizeStoredTariffMatrix(state.tariffMatrix); } catch {
     state.tariffSyncStatus = 'error';
     state.tariffSyncError = 'El pliego guardado requiere revisión: contiene datos incompletos o inválidos. Se conserva para corregirlo.';
   }
@@ -185,9 +182,7 @@ export function hydrateSimulationStore(state: SimulationStore | undefined, optio
   // LAN server (matched by fingerprint so the production address is not listed in the public repo).
   // Normalize to PRODUCTION_API_ORIGIN first so `pinWebApiOrigin` below can detect a cross-environment transition
   // (e.g. legacy production session opening staging) and invalidate the foreign session before pinning.
-  if (state.syncSettings && (isLegacyServerUrl(state.syncSettings.serverUrl) || !state.syncSettings.serverUrl)) {
-    state.syncSettings.serverUrl = PRODUCTION_API_ORIGIN;
-  }
+  if (state.syncSettings && (isLegacyServerUrl(state.syncSettings.serverUrl) || !state.syncSettings.serverUrl)) { state.syncSettings.serverUrl = PRODUCTION_API_ORIGIN; }
 
   hydrateTariffs(state);
   state.defaultDocumentCustomization = { ...DEFAULT_DOCUMENT_CUSTOMIZATION, ...state.defaultDocumentCustomization };

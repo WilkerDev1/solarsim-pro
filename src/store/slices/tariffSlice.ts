@@ -8,10 +8,7 @@ import { SyncService, type TransportOptions } from '../../services/syncService';
 import { classifyTariffMatrix } from '../../data/factoryTariffMatrixVersions';
 
 /** La matriz que guarda la organización en el servidor es una de fábrica anterior sin tocar (no se persiste). */
-export interface OrganizationTariffOutdated {
-  resolutionCode: string;
-  effectiveDate: string;
-}
+export interface OrganizationTariffOutdated { resolutionCode: string; effectiveDate: string; }
 
 export interface TariffSlice {
   tariffMatrix: GlobalTariffMatrix;
@@ -20,14 +17,8 @@ export interface TariffSlice {
   /** Última descarga: la organización guarda una matriz de fábrica anterior; el cliente calcula con la vigente. */
   organizationTariffOutdated: OrganizationTariffOutdated | null;
 
-  updateTariffMatrixHeader: (
-    updates: Partial<Pick<GlobalTariffMatrix, 'resolutionCode' | 'effectiveDate' | 'publishedBy' | 'notes'>>
-  ) => void;
-  updateDistributorTariff: (
-    distributor: UtilityDistributor,
-    tariffCode: string,
-    updates: Partial<UtilityTariffDetails>
-  ) => void;
+  updateTariffMatrixHeader: (updates: Partial<Pick<GlobalTariffMatrix, 'resolutionCode' | 'effectiveDate' | 'publishedBy' | 'notes'>>) => void;
+  updateDistributorTariff: (distributor: UtilityDistributor, tariffCode: string, updates: Partial<UtilityTariffDetails>) => void;
   setTariffMatrix: (matrix: GlobalTariffMatrix) => void;
   resetToDefaultTariffs: () => void;
   syncTariffsWithServer: () => Promise<{ success: boolean; message: string }>;

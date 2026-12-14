@@ -17,9 +17,7 @@ export function useResizableSidebar() {
     setIsResizing(true);
   }, []);
 
-  const stopResizing = useCallback(() => {
-    setIsResizing(false);
-  }, []);
+  const stopResizing = useCallback(() => { setIsResizing(false); }, []);
 
   const resize = useCallback(
     (e: MouseEvent) => {

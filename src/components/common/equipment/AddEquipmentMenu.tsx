@@ -1,6 +1,6 @@
 // «Agregar equipo» del catálogo: un solo botón con un menú de dos caminos (escribir los datos a mano o leerlos de la
 // ficha técnica con IA). Teclado: Enter/Espacio abre, flechas recorren, Escape cierra y devuelve el foco al botón.
-import React, { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ChevronDown, FileText, PencilLine, Plus } from 'lucide-react';
 
 export function AddEquipmentMenu({ disabled, onManual, onDatasheet, initiallyOpen = false }: {
@@ -44,8 +44,7 @@ export function AddEquipmentMenu({ disabled, onManual, onDatasheet, initiallyOpe
         <ChevronDown size={15} aria-hidden="true" />
       </button>
       {open && (
-        <div role="menu" aria-label="Agregar equipo" className="absolute right-0 z-30 mt-2 w-72 rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg dark:border-[#363b43] dark:bg-[#1c1f23]"
-          onKeyDown={(event) => {
+        <div role="menu" aria-label="Agregar equipo" className="absolute right-0 z-30 mt-2 w-72 rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg dark:border-[#363b43] dark:bg-[#1c1f23]" onKeyDown={(event) => {
             const index = items.current.indexOf(document.activeElement as HTMLButtonElement);
             if (event.key === 'Escape') {
               event.preventDefault();

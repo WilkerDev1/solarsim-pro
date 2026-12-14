@@ -8,6 +8,13 @@ export const DEFAULT_LLM_TIMEOUT_MS = 60000;
 /** Tope de páginas del listado de modelos: nunca un bucle sin fin ante un cursor repetido. */
 export const MAX_MODEL_PAGES = 10;
 
+/** Identificador del modelo sin el prefijo `models/`; `bad_request` si no es un identificador. */
+export function modelId(model: string, provider: AiProvider): string {
+  const id = model?.trim().replace(/^models\//, '');
+  if (!id || !/^[a-zA-Z0-9._-]+$/.test(id)) throw new LlmError('bad_request', { provider, message: `El identificador del modelo ${provider === 'anthropic' ? 'Claude' : 'Gemini'} no es válido.` });
+  return id;
+}
+
 /** Plazo del intento en ms: el de quien llama si es válido. */
 export const attemptTimeout = (options: LlmCallOptions | undefined, defaultTimeoutMs: number) =>
   typeof options?.timeoutMs === 'number' && Number.isFinite(options.timeoutMs) && options.timeoutMs > 0 ? options.timeoutMs : defaultTimeoutMs;

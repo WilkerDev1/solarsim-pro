@@ -1,4 +1,3 @@
-import React from 'react';
 import { Undo2 } from 'lucide-react';
 import { canAdminister } from '../../../../shared/permissions';
 import { useShellMode } from '../../../features/shell/useShellMode';

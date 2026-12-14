@@ -56,10 +56,7 @@ export function normalizeAgentPolicy(value: Partial<AgentPolicy> | undefined): A
 
 export const agentPolicyKey = (source: AgentSource): AgentPolicySource => (source === 'mcp' ? 'external' : 'internal');
 
-export interface AgentChange {
-  label: string;
-  value: string;
-}
+export interface AgentChange { label: string; value: string; }
 
 export interface AgentActivityEntry {
   id: string;
@@ -128,14 +125,9 @@ export interface AgentActionResult {
 }
 
 /** Apply/undo live in features/agentTools (they need the planners); the store only delegates to them. */
-export interface AgentRuntime {
-  apply(action: PendingAgentAction): AgentActionResult;
-  undo(entry: AgentActivityEntry): AgentActionResult;
-}
+export interface AgentRuntime { apply(action: PendingAgentAction): AgentActionResult; undo(entry: AgentActivityEntry): AgentActionResult; }
 let runtime: AgentRuntime | undefined;
-export function installAgentRuntime(next: AgentRuntime) {
-  runtime = next;
-}
+export function installAgentRuntime(next: AgentRuntime) { runtime = next; }
 
 export const MAX_AGENT_ACTIVITY = 300;
 const MAX_PENDING = 50;
@@ -209,8 +201,7 @@ export const createAgentSlice: SimulationSlice<AgentSlice> = (set, get) => {
       if (!entry || entry.status !== 'applied' || !entry.undo) return { success: false, error: 'Este cambio no se puede deshacer.' };
       if (!runtime) return { success: false, error: 'Agentes no disponibles.' };
       const result = runtime.undo(entry);
-      if (result.success)
-        set((s) => ({ agentActivity: s.agentActivity.map((a) => (a.id === id ? { ...a, status: 'undone' as const } : a)) }));
+      if (result.success) set((s) => ({ agentActivity: s.agentActivity.map((a) => (a.id === id ? { ...a, status: 'undone' as const } : a)) }));
       return result;
     },
   };

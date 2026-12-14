@@ -14,10 +14,7 @@ export interface RadiationSourceProps {
   updateClient: (client: Partial<ClientInfo>) => void;
 }
 
-const SOURCE_OPTIONS: Array<{ value: SolarSourceMode; label: string }> = [
-  { value: 'province', label: 'Provincia' },
-  { value: 'gps', label: 'GPS' },
-];
+const SOURCE_OPTIONS: Array<{ value: SolarSourceMode; label: string }> = [{ value: 'province', label: 'Provincia' }, { value: 'gps', label: 'GPS' }];
 
 const PROVINCE_OPTIONS = RD_PROVINCES.map(province => ({ value: province.name, label: province.name, hint: String(province.avgHSP) }));
 
@@ -32,32 +29,16 @@ export const RadiationSource: React.FC<RadiationSourceProps> = ({ client, isFetc
       </ParamRow>
       {mode === 'province' ? (
         <ParamRow label="Provincia" htmlFor="pd-cli-province">
-          <SelectField
-            id="pd-cli-province"
-            value={client.province}
-            options={PROVINCE_OPTIONS}
-            badge={hsp !== undefined ? `${hsp} HSP` : undefined}
-            onChange={value => updateClient({ province: value, customMonthlyHSP: undefined })}
-          />
+          <SelectField id="pd-cli-province" value={client.province} options={PROVINCE_OPTIONS} badge={hsp !== undefined ? `${hsp} HSP` : undefined}
+            onChange={value => updateClient({ province: value, customMonthlyHSP: undefined })} />
         </ParamRow>
       ) : (
         <div className="space-y-2">
           <StackedField label="Coordenadas (latitud, longitud)" htmlFor="pd-cli-coords">
-            <Field
-              id="pd-cli-coords"
-              mono
-              value={client.coordinates || SAMPLE_GPS_COORDINATES}
-              placeholder={SAMPLE_GPS_COORDINATES}
-              onChange={value => updateClient({ coordinates: value })}
-            />
+            <Field id="pd-cli-coords" mono value={client.coordinates || SAMPLE_GPS_COORDINATES} placeholder={SAMPLE_GPS_COORDINATES} onChange={value => updateClient({ coordinates: value })} />
           </StackedField>
-          <button
-            type="button"
-            onClick={onFetchSolarApi}
-            disabled={isFetchingSolar}
-            aria-busy={isFetchingSolar}
-            className="flex h-8 w-full cursor-pointer items-center justify-center gap-1.5 rounded-md border-0 bg-pd-accent text-[13px] font-semibold text-pd-on-accent disabled:cursor-default disabled:opacity-60"
-          >
+          <button type="button" onClick={onFetchSolarApi} disabled={isFetchingSolar} aria-busy={isFetchingSolar}
+            className="flex h-8 w-full cursor-pointer items-center justify-center gap-1.5 rounded-md border-0 bg-pd-accent text-[13px] font-semibold text-pd-on-accent disabled:cursor-default disabled:opacity-60">
             {isFetchingSolar && <Loader2 size={14} aria-hidden="true" className="animate-spin" />}
             {isFetchingSolar ? 'Obteniendo de NASA…' : 'Obtener radiación'}
           </button>

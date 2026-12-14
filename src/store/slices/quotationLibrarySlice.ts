@@ -19,10 +19,7 @@ import { refusedBySession } from '../../features/session/accessGate';
 type AnyRecord = QuotationTemplate | QuotationSignature;
 type AnyContent = QuotationTemplateContent | QuotationSignatureContent;
 
-const VALIDATORS: Record<LibraryKind, (raw: unknown) => LibraryValidation<AnyContent>> = {
-  templates: validateQuotationTemplate,
-  signatures: validateQuotationSignature,
-};
+const VALIDATORS: Record<LibraryKind, (raw: unknown) => LibraryValidation<AnyContent>> = { templates: validateQuotationTemplate, signatures: validateQuotationSignature };
 const NOUN: Record<LibraryKind, string> = { templates: 'plantillas', signatures: 'firmas y sellos' };
 const newId = (kind: LibraryKind) => `${kind === 'templates' ? 'qtemplate' : 'qsignature'}-${crypto.randomUUID()}`;
 const fail = (error: string) => ({ ok: false as const, error });
@@ -65,9 +62,7 @@ export const createQuotationLibrarySlice: SimulationSlice<QuotationLibrarySlice>
   };
   /** Marcar una predeterminada desmarca las demás de su ámbito (la API hace lo mismo y sube su versión). */
   const clearOtherDefaults = (kind: LibraryKind, items: AnyRecord[], keep: AnyRecord): AnyRecord[] =>
-    keep.isDefault
-      ? items.map((item) => (item.id !== keep.id && item.isDefault && sameDefaultScope(kind, item, keep) ? { ...item, isDefault: false } : item))
-      : items;
+    keep.isDefault ? items.map((item) => (item.id !== keep.id && item.isDefault && sameDefaultScope(kind, item, keep) ? { ...item, isDefault: false } : item)) : items;
 
   const create = (kind: LibraryKind, raw: Partial<AnyContent>): LibraryMutationResult<AnyRecord> => {
     if (!writable()) return fail(`Tu rol no permite crear ${NOUN[kind]}.`);
@@ -237,9 +232,7 @@ export const createQuotationLibrarySlice: SimulationSlice<QuotationLibrarySlice>
       if (!content) { failed.add(id); continue; }
       const image = inlineImage(kind, content);
       if (image) {
-        try {
-          content = { ...content, image: await DocumentAssetService.ensureUploaded(assets, scope, image) } as AnyContent;
-        } catch (error) {
+        try { content = { ...content, image: await DocumentAssetService.ensureUploaded(assets, scope, image) } as AnyContent; } catch (error) {
           if (!current() || (error instanceof DocumentAssetUploadError && refusedBySession(error))) throw new SessionChangedError();
           if (!(error instanceof DocumentAssetUploadError) || error.status >= 500) throw error;
           failed.add(id);
@@ -312,16 +305,10 @@ export const createQuotationLibrarySlice: SimulationSlice<QuotationLibrarySlice>
       const deletions = s.deletions.some((d) => deleted.has(d.id)) ? s.deletions.filter((d) => !deleted.has(d.id)) : s.deletions;
       for (const id of deleted) if (!changes[id]) failed.delete(id);
       const hidden = new Set(deletions.map((d) => d.id));
-      const kept = s.items
-        .filter((item) => changes[item.id] || (since ? !deleted.has(item.id) : remote.has(item.id)))
+      const kept = s.items.filter((item) => changes[item.id] || (since ? !deleted.has(item.id) : remote.has(item.id)))
         .map((item) => (!changes[item.id] && images.has(item.id) ? images.get(item.id)! : item));
       const added = [...images.values()].filter((item) => !s.items.some((i) => i.id === item.id) && !changes[item.id] && !hidden.has(item.id));
-      return {
-        items: [...kept, ...added],
-        changes,
-        deletions,
-        ...(listed.serverTimestamp ? { cursor: { scope, serverTimestamp: listed.serverTimestamp } } : {}),
-      };
+      return { items: [...kept, ...added], changes, deletions, ...(listed.serverTimestamp ? { cursor: { scope, serverTimestamp: listed.serverTimestamp } } : {}) };
     });
     return unresolved();
   };

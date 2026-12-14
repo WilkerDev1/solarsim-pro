@@ -38,10 +38,8 @@ export function ClientPicker({ clients, selectedId, onSelect, onCreate, label = 
           <button type="button" onClick={() => onSelect(null)} className="client-picker-clear">Quitar</button>
         </p>
       )}
-      <input id={`${id}-input`} role="combobox" aria-expanded={options.length > 0} aria-controls={`${id}-list`}
-        aria-activedescendant={options[highlight] ? `${id}-${options[highlight].key}` : undefined} aria-autocomplete="list" autoComplete="off" value={query}
-        placeholder="Buscar por nombre, RNC o teléfono" onChange={(event) => { setQuery(event.target.value); setHighlight(0); }}
-        onKeyDown={(event) => {
+      <input id={`${id}-input`} role="combobox" aria-expanded={options.length > 0} aria-controls={`${id}-list`} aria-activedescendant={options[highlight] ? `${id}-${options[highlight].key}` : undefined}
+        aria-autocomplete="list" autoComplete="off" value={query} placeholder="Buscar por nombre, RNC o teléfono" onChange={(event) => { setQuery(event.target.value); setHighlight(0); }} onKeyDown={(event) => {
           if (event.key === 'ArrowDown') { event.preventDefault(); setHighlight((h) => Math.min(h + 1, options.length - 1)); }
           if (event.key === 'ArrowUp') { event.preventDefault(); setHighlight((h) => Math.max(h - 1, 0)); }
           if (event.key === 'Enter' && options.length) { event.preventDefault(); choose(highlight); }
@@ -51,10 +49,7 @@ export function ClientPicker({ clients, selectedId, onSelect, onCreate, label = 
           <li key={option.key} id={`${id}-${option.key}`} role="option" aria-selected={index === highlight || option.client?.id === selectedId} data-highlighted={index === highlight || undefined}
             onMouseDown={(event) => { event.preventDefault(); choose(index); }} onMouseEnter={() => setHighlight(index)}>
             {option.client ? (
-              <>
-                <span>{option.client.name}</span>
-                <small>{[CLIENT_KINDS[option.client.kind], option.client.taxId, option.client.province].filter(Boolean).join(' · ')}</small>
-              </>
+              <><span>{option.client.name}</span><small>{[CLIENT_KINDS[option.client.kind], option.client.taxId, option.client.province].filter(Boolean).join(' · ')}</small></>
             ) : <span>Crear cliente «{query.trim()}»</span>}
           </li>
         ))}

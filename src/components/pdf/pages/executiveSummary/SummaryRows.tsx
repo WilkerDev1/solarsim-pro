@@ -6,10 +6,7 @@ import { installationTypeLabel, type ExecutiveSummaryModel } from './executiveSu
 // Las seis filas del cuadro ejecutivo. Todas comparten la misma anatomía (insignia numerada, título editable y una
 // rejilla de datos); lo que cambia entre filas son las clases, que se quedan aquí a la vista.
 
-interface RowsProps {
-  activeTheme: PDFColorTheme;
-  model: ExecutiveSummaryModel;
-}
+interface RowsProps { activeTheme: PDFColorTheme; model: ExecutiveSummaryModel; }
 
 const ROW_CLASS = 'rounded-none p-4 shadow-2xs flex items-center justify-between gap-3.5';
 const BADGE_CLASS = 'flex items-center justify-center font-mono font-black text-sm shrink-0';
@@ -20,11 +17,7 @@ const kwh = (value: number) => value.toLocaleString('en-US');
 const RowHead: React.FC<{ n: string; k: string; badge: string; badgeStyle?: React.CSSProperties; titleClass?: string }> = ({ n, k, badge, badgeStyle, titleClass = 'text-slate-950' }) => (
   <div className="flex items-center gap-3.5 min-w-[220px]">
     <div className={badge} style={badgeStyle}>{n}</div>
-    <div>
-      <h3 className={`text-sm font-black ${titleClass} uppercase tracking-wide leading-tight`}>
-        <EditableText k={k} />
-      </h3>
-    </div>
+    <div><h3 className={`text-sm font-black ${titleClass} uppercase tracking-wide leading-tight`}><EditableText k={k} /></h3></div>
   </div>
 );
 
@@ -32,18 +25,12 @@ const RowHead: React.FC<{ n: string; k: string; badge: string; badgeStyle?: Reac
 const SpecCell: React.FC<{ k: string; tint?: string; tone?: string; nowrap?: boolean; children: React.ReactNode }> = ({ k, tint, tone = 'text-slate-900', nowrap, children }) => {
   const color = tint ? { color: tint } : undefined;
   return (
-    <div
-      className={`${tint ? '' : 'bg-slate-50 '}p-2 border ${tint ? '' : 'border-slate-200 '}flex flex-col justify-between min-h-[56px] h-full`}
-      style={tint ? { backgroundColor: `${tint}10`, borderColor: `${tint}35` } : undefined}
-    >
+    <div className={`${tint ? '' : 'bg-slate-50 '}p-2 border ${tint ? '' : 'border-slate-200 '}flex flex-col justify-between min-h-[56px] h-full`}
+      style={tint ? { backgroundColor: `${tint}10`, borderColor: `${tint}35` } : undefined}>
       <div className="min-h-[24px] flex items-start">
-        <span className={`text-[9.5px] ${tint ? '' : 'text-slate-500 '}font-bold block uppercase tracking-tight leading-tight`} style={color}>
-          <EditableText k={k} />
-        </span>
+        <span className={`text-[9.5px] ${tint ? '' : 'text-slate-500 '}font-bold block uppercase tracking-tight leading-tight`} style={color}><EditableText k={k} /></span>
       </div>
-      <span className={`text-sm font-black ${tint ? '' : `${tone} `}font-mono block my-0.5${nowrap ? ' whitespace-nowrap' : ''}`} style={color}>
-        {children}
-      </span>
+      <span className={`text-sm font-black ${tint ? '' : `${tone} `}font-mono block my-0.5${nowrap ? ' whitespace-nowrap' : ''}`} style={color}>{children}</span>
     </div>
   );
 };
@@ -86,9 +73,7 @@ export const SummaryEquipmentRows: React.FC<RowsProps> = ({ activeTheme, model }
       <article className={`bg-white border border-slate-200 ${ROW_CLASS} border-l-4`} style={{ borderLeftColor: secondary }}>
         {themed('02', 'executiveSummary.row2.title', secondary)}
         <div className={`grid ${hasBattery ? 'grid-cols-3' : 'grid-cols-2'} gap-2.5 flex-1 border-l border-slate-200 pl-4 items-stretch`}>
-          <SpecCell k="executiveSummary.row2.inverters" nowrap>
-            {totalInverterPowerKW > 0 ? `${totalInverterPowerKW} kW AC` : `${systemCapacityKWp.toFixed(1)} kW AC`}
-          </SpecCell>
+          <SpecCell k="executiveSummary.row2.inverters" nowrap>{totalInverterPowerKW > 0 ? `${totalInverterPowerKW} kW AC` : `${systemCapacityKWp.toFixed(1)} kW AC`}</SpecCell>
           <SpecCell k="executiveSummary.row2.injection" nowrap>{installationTypeLabel(model)}</SpecCell>
           {hasBattery && <SpecCell k="executiveSummary.row2.storage" tone="text-emerald-700" nowrap>{totalBatteryKWh} kWh LiFePO4</SpecCell>}
         </div>
@@ -118,9 +103,7 @@ export const SummaryInvestmentRows: React.FC<RowsProps> = ({ activeTheme, model 
             </div>
           ) : (
             <MoneyCell dark label={<EditableText k={blockBilling ? 'executiveSummary.row3.tariffAverage' : 'executiveSummary.row3.tariff'} />}>
-              {blockBilling
-                ? (tariffPrice.averageDOPPerKWh === undefined ? '—' : `RD$ ${tariffPrice.averageDOPPerKWh.toFixed(2)}`)
-                : `RD$ ${tariffDOP.toFixed(2)}`}
+              {blockBilling ? (tariffPrice.averageDOPPerKWh === undefined ? '—' : `RD$ ${tariffPrice.averageDOPPerKWh.toFixed(2)}`) : `RD$ ${tariffDOP.toFixed(2)}`}
             </MoneyCell>
           )}
           <TotalCell dark k="executiveSummary.row3.gross" box="bg-amber-500 p-2.5 border border-amber-400" labelClass="text-amber-950" valueClass="text-slate-950">
@@ -146,22 +129,15 @@ export const SummaryInvestmentRows: React.FC<RowsProps> = ({ activeTheme, model 
         </div>
       </article>
 
-      <article
-        className="text-white rounded-none p-5 shadow-md border-l-4 border-slate-800 flex items-center justify-between gap-4"
-        style={{ backgroundColor: activeTheme.primary, borderLeftColor: activeTheme.secondary || '#38bdf8' }}
-      >
+      <article className="text-white rounded-none p-5 shadow-md border-l-4 border-slate-800 flex items-center justify-between gap-4"
+        style={{ backgroundColor: activeTheme.primary, borderLeftColor: activeTheme.secondary || '#38bdf8' }}>
         <div className="flex items-center gap-3.5 min-w-[240px]">
           <div className="w-11 h-11 rounded-none bg-black/25 text-white flex items-center justify-center font-mono font-black text-base shrink-0 shadow-2xs">05</div>
           <div>
-            <h2 className="text-base font-black text-white uppercase tracking-wide leading-tight">
-              <EditableText k="executiveSummary.row5.title" />
-            </h2>
+            <h2 className="text-base font-black text-white uppercase tracking-wide leading-tight"><EditableText k="executiveSummary.row5.title" /></h2>
             {/* Única nota que se conserva: la inversión neta tras el beneficio Ley 57-07 (crédito ISR en varios años). */}
             {leyCreditUSD > 0 && (
-              <p className="text-[10px] font-mono text-blue-100 mt-1" data-net-after-ley>
-                ${usd(netInvestmentUSD)} Neta tras -$
-                {usd(leyCreditUSD)} Beneficio Ley 57-07
-              </p>
+              <p className="text-[10px] font-mono text-blue-100 mt-1" data-net-after-ley>${usd(netInvestmentUSD)} Neta tras -${usd(leyCreditUSD)} Beneficio Ley 57-07</p>
             )}
           </div>
         </div>
@@ -193,9 +169,7 @@ export const SummaryPaybackRow: React.FC<Pick<RowsProps, 'model'>> = ({ model })
         <div className="space-y-2">
           <div className="flex items-baseline gap-2">
             <span className="text-2xl font-black text-amber-600 tracking-tight font-mono leading-none">{paybackText}</span>
-            {paybackReached && <span className="text-xs font-bold text-slate-500 font-mono">
-              ({totalPaybackMonths} meses)
-            </span>}
+            {paybackReached && <span className="text-xs font-bold text-slate-500 font-mono">({totalPaybackMonths} meses)</span>}
           </div>
           <div className="w-80 pt-0.5">
             <div className="w-full h-3 bg-slate-200 overflow-hidden flex border border-slate-300">

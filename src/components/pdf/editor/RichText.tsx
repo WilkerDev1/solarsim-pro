@@ -17,14 +17,7 @@ function renderLine(line: RichLine, boldClassName: string | undefined, boldStyle
   });
 }
 
-function withBreaks(lines: React.ReactNode[]) {
-  return lines.map((line, index) => (
-    <React.Fragment key={index}>
-      {index > 0 && <br />}
-      {line}
-    </React.Fragment>
-  ));
-}
+function withBreaks(lines: React.ReactNode[]) { return lines.map((line, index) => (<React.Fragment key={index}>{index > 0 && <br />}{line}</React.Fragment>)); }
 
 /**
  * Texto del documento listo para html2canvas: párrafos como bloques, viñetas como spans `•`
@@ -33,23 +26,16 @@ function withBreaks(lines: React.ReactNode[]) {
 export const RichText: React.FC<RichTextProps> = ({ text, format = 'rich', boldClassName = 'font-bold', boldStyle }) => {
   if (format === 'plain') return <>{withBreaks(text.split('\n'))}</>;
   const blocks = parseRichText(text);
-  if (blocks.length === 1 && blocks[0].type === 'paragraph') {
-    return <>{withBreaks(blocks[0].lines.map((line) => renderLine(line, boldClassName, boldStyle)))}</>;
-  }
+  if (blocks.length === 1 && blocks[0].type === 'paragraph') { return <>{withBreaks(blocks[0].lines.map((line) => renderLine(line, boldClassName, boldStyle)))}</>; }
   return (
     <>
       {blocks.map((block, index) => {
         const style = index > 0 && !block.tight ? { display: 'block', marginTop: '0.75em' } : { display: 'block' };
-        if (block.type === 'paragraph') {
-          return <span key={index} style={style}>{withBreaks(block.lines.map((line) => renderLine(line, boldClassName, boldStyle)))}</span>;
-        }
+        if (block.type === 'paragraph') { return <span key={index} style={style}>{withBreaks(block.lines.map((line) => renderLine(line, boldClassName, boldStyle)))}</span>; }
         return (
           <span key={index} style={style}>
             {block.items.map((item, itemIndex) => (
-              <span key={itemIndex} style={{ display: 'flex', gap: '0.4em' }}>
-                <span aria-hidden="true">•</span>
-                <span>{renderLine(item, boldClassName, boldStyle)}</span>
-              </span>
+              <span key={itemIndex} style={{ display: 'flex', gap: '0.4em' }}><span aria-hidden="true">•</span><span>{renderLine(item, boldClassName, boldStyle)}</span></span>
             ))}
           </span>
         );

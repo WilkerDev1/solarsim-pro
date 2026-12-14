@@ -46,10 +46,7 @@ export const PDFPage4CashFlow: React.FC<PDFPageProps> = (page) => {
                 const isPaybackYear = paybackReached && row.year === Math.ceil(summary.paybackYears);
                 const isCumulativeNegative = row.cumulativeCashFlowUSD < 0;
                 return (
-                  <tr
-                    key={row.year}
-                    className={isPaybackYear ? `${activeTheme.accentLightBg} font-bold border-y border-slate-300` : row.year % 2 === 0 ? 'bg-slate-50/60' : 'bg-white'}
-                  >
+                  <tr key={row.year} className={isPaybackYear ? `${activeTheme.accentLightBg} font-bold border-y border-slate-300` : row.year % 2 === 0 ? 'bg-slate-50/60' : 'bg-white'}>
                     <td className="px-2 py-[1px] text-center font-bold">{row.year}</td>
                     <td className="px-2 py-[1px] text-right font-medium">{row.productionKWh.toLocaleString()}</td>
                     <td className="px-2 py-[1px] text-right font-medium">{usd(row.savingsUSD)}</td>

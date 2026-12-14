@@ -77,9 +77,7 @@ export interface GroupModelView {
   count: number;
 }
 
-function itemsOf(specs: SystemSpecs, kind: EquipmentKind): Array<GroupItem[EquipmentKind]> {
-  return readEquipment(specs)[LIST_KEY[kind]];
-}
+function itemsOf(specs: SystemSpecs, kind: EquipmentKind): Array<GroupItem[EquipmentKind]> { return readEquipment(specs)[LIST_KEY[kind]]; }
 
 const LIST_KEY = { panel: 'panels', inverter: 'inverters', battery: 'batteries' } as const;
 
@@ -135,11 +133,7 @@ export function createGroupActions<K extends EquipmentKind>(
 }
 
 /** kW con un decimal si es exacto y dos si no («8.0», «7.68»). */
-export function formatKW(value: number): string {
-  return Math.abs(value * 10 - Math.round(value * 10)) < 1e-9 ? value.toFixed(1) : value.toFixed(2);
-}
+export function formatKW(value: number): string { return Math.abs(value * 10 - Math.round(value * 10)) < 1e-9 ? value.toFixed(1) : value.toFixed(2); }
 
 /** Relación DC/AC; «—» sin potencia AC. */
-export function formatDcAcRatio(dcKWp: number, acKW: number): string {
-  return acKW > 0 ? (dcKWp / acKW).toFixed(2) : '—';
-}
+export function formatDcAcRatio(dcKWp: number, acKW: number): string { return acKW > 0 ? (dcKWp / acKW).toFixed(2) : '—'; }

@@ -6,9 +6,7 @@ import { equipmentTotals, readEquipment } from '../../../shared/equipment';
 import { MapPin, Zap, RotateCcw, Trash2, Eye, Clock, AlertTriangle, User } from 'lucide-react';
 import { confirmAction } from '../common/confirmAction';
 
-interface TrashProjectCardProps {
-  project: ProjectSimulation;
-}
+interface TrashProjectCardProps { project: ProjectSimulation; }
 
 export const TrashProjectCard: React.FC<TrashProjectCardProps> = ({ project }) => {
   const {
@@ -24,26 +22,20 @@ export const TrashProjectCard: React.FC<TrashProjectCardProps> = ({ project }) =
 
   // Calculation of days remaining (30 days total retention)
   const { daysRemaining, deletedDateFormatted } = React.useMemo(() => {
-    const deletedTime = project.deletedAt
-      ? new Date(project.deletedAt).getTime()
-      : (project.updatedAt ? new Date(project.updatedAt).getTime() : Date.now());
+    const deletedTime = project.deletedAt ? new Date(project.deletedAt).getTime() : (project.updatedAt ? new Date(project.updatedAt).getTime() : Date.now());
 
     const daysElapsed = Math.floor((Date.now() - deletedTime) / (1000 * 60 * 60 * 24));
     const left = Math.max(0, 30 - daysElapsed);
 
     let dateStr = 'Fecha N/A';
-    try {
-      dateStr = new Date(deletedTime).toLocaleDateString('es-DO', { day: 'numeric', month: 'short', year: 'numeric' });
-    } catch {
+    try { dateStr = new Date(deletedTime).toLocaleDateString('es-DO', { day: 'numeric', month: 'short', year: 'numeric' }); } catch {
       // ignore
     }
 
     return { daysRemaining: left, deletedDateFormatted: dateStr };
   }, [project.deletedAt, project.updatedAt]);
 
-  const handleOpenReadOnly = () => {
-    setActiveProject(project.id);
-  };
+  const handleOpenReadOnly = () => { setActiveProject(project.id); };
 
   const handleRestore = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -64,17 +56,10 @@ export const TrashProjectCard: React.FC<TrashProjectCardProps> = ({ project }) =
       <div className="flex items-center justify-between">
         {/* Badge de Días Restantes */}
         <div
-          className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold ${
-            daysRemaining <= 5
-              ? 'bg-red-100 text-red-700 dark:bg-red-950/70 dark:text-red-400 border border-red-200 dark:border-red-900'
-              : 'bg-amber-50 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300 border border-amber-200/60 dark:border-amber-900/40'
-          }`} title="Tiempo antes de eliminación permanente">
+          className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold ${daysRemaining <= 5 ? 'bg-red-100 text-red-700 dark:bg-red-950/70 dark:text-red-400 border border-red-200 dark:border-red-900' : 'bg-amber-50 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300 border border-amber-200/60 dark:border-amber-900/40'}`}
+          title="Tiempo antes de eliminación permanente">
           {daysRemaining <= 5 ? <AlertTriangle className="w-3.5 h-3.5 text-red-500 animate-pulse" /> : <Clock className="w-3.5 h-3.5 text-amber-500" />}
-          <span>
-            {daysRemaining === 0
-              ? 'Expira hoy'
-              : `Se elimina en ${daysRemaining} día${daysRemaining === 1 ? '' : 's'}`}
-          </span>
+          <span>{daysRemaining === 0 ? 'Expira hoy' : `Se elimina en ${daysRemaining} día${daysRemaining === 1 ? '' : 's'}`}</span>
         </div>
 
         {/* Acciones de Papelera */}

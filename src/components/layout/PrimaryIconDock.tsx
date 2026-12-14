@@ -10,10 +10,7 @@ import { SessionStatusIndicator } from "../../features/session/components/Sessio
 import { enforceQuotationsFeature, isQuotationsView, useQuotationsFeature } from "../../features/application/quotationsFeature";
 import { isElectron } from "../../platform/runtime";
 
-interface PrimaryIconDockProps {
-  beforeNavigate?: () => void;
-  assistantActive?: boolean;
-}
+interface PrimaryIconDockProps { beforeNavigate?: () => void; assistantActive?: boolean; }
 
 export const PrimaryIconDock: React.FC<PrimaryIconDockProps> = ({ beforeNavigate, assistantActive = false }) => {
   const {
@@ -66,9 +63,7 @@ export const PrimaryIconDock: React.FC<PrimaryIconDockProps> = ({ beforeNavigate
   const quotationsActive = !assistantActive && !isSettingsModalOpen && isQuotationsView(activeView);
 
   // Apagar la función estando en cotizaciones vuelve a Inicio (solo cambia la vista).
-  useEffect(() => {
-    enforceQuotationsFeature();
-  }, [quotationsEnabled, activeView]);
+  useEffect(() => { enforceQuotationsFeature(); }, [quotationsEnabled, activeView]);
 
   const isDark = sidebarTheme === "dark";
   const hasUpdate = updateInfo.state === "downloaded" || updateInfo.state === "downloading";
@@ -102,8 +97,7 @@ export const PrimaryIconDock: React.FC<PrimaryIconDockProps> = ({ beforeNavigate
       {/* Zona Superior: Theme Toggle & Navegación */}
       <div className="flex flex-col items-center gap-5 [@media(max-height:600px)]:gap-2 w-full">
         {/* Toggle de Tema (Sol/Luna) */}
-        <button onClick={toggleSidebarTheme}
-          className="w-10 h-10 rounded-lg bg-[#2e3748] hover:bg-[#384358] text-amber-400 border border-[#3e4b62] flex items-center justify-center transition-all cursor-pointer group"
+        <button onClick={toggleSidebarTheme} className="w-10 h-10 rounded-lg bg-[#2e3748] hover:bg-[#384358] text-amber-400 border border-[#3e4b62] flex items-center justify-center transition-all cursor-pointer group"
           title={`Cambiar a ${isDark ? "Modo Claro" : "Modo Oscuro"}`}>
           {isDark ? <Sun className="w-5 h-5 group-hover:rotate-45 transition-transform" /> : <Moon className="w-5 h-5 group-hover:-rotate-12 transition-transform" />}
         </button>
@@ -114,8 +108,7 @@ export const PrimaryIconDock: React.FC<PrimaryIconDockProps> = ({ beforeNavigate
         {/* Iconos de Acción Principal */}
         <nav className="flex flex-col items-center gap-3 [@media(max-height:600px)]:gap-1 w-full px-2">
           {/* 1. Proyectos / Dashboard */}
-          <button
-            onClick={() => {
+          <button onClick={() => {
               beforeNavigate?.();
               if (isSettingsModalOpen) closeSettingsModal();
               setActiveView("dashboard");
@@ -124,9 +117,8 @@ export const PrimaryIconDock: React.FC<PrimaryIconDockProps> = ({ beforeNavigate
               setActiveTeamMemberFilter(null);
               setIsAIMenuOpen(false);
             }}
-            className={`w-11 h-11 rounded-lg flex items-center justify-center transition-all cursor-pointer relative ${
-              !assistantActive && !isSettingsModalOpen && activeView === "dashboard" && !isTrashActive ? "bg-emerald-900/60 text-emerald-300" : "text-slate-400 hover:text-white hover:bg-[#283243]"
-            }`} aria-current={!assistantActive && !isSettingsModalOpen && activeView === "dashboard" && !isTrashActive ? "page" : undefined} title="Catálogo de Proyectos (Home)">
+            className={`w-11 h-11 rounded-lg flex items-center justify-center transition-all cursor-pointer relative ${!assistantActive && !isSettingsModalOpen && activeView === "dashboard" && !isTrashActive ? "bg-emerald-900/60 text-emerald-300" : "text-slate-400 hover:text-white hover:bg-[#283243]"}`}
+            aria-current={!assistantActive && !isSettingsModalOpen && activeView === "dashboard" && !isTrashActive ? "page" : undefined} title="Catálogo de Proyectos (Home)">
             <FileText className="w-5 h-5" />
             {!assistantActive && !isSettingsModalOpen && activeView === "dashboard" && !isTrashActive && (
               <span className="absolute -left-2 top-1/2 -translate-y-1/2 w-1.5 h-6 bg-emerald-400 rounded-r-full" />
@@ -135,18 +127,16 @@ export const PrimaryIconDock: React.FC<PrimaryIconDockProps> = ({ beforeNavigate
 
           {/* 2. Empresa y marca, y cuentas */}
           <button onClick={() => { beforeNavigate?.(); if (isSettingsModalOpen) closeSettingsModal(); setActiveView("companies-hub"); setIsTrashActive(false); setIsAIMenuOpen(false); }}
-            className={`w-11 h-11 rounded-lg flex items-center justify-center transition-all cursor-pointer relative ${
-              !assistantActive && !isSettingsModalOpen && activeView === "companies-hub" ? "bg-emerald-900/60 text-emerald-300" : "text-slate-400 hover:text-white hover:bg-[#283243]"
-            }`} title="Empresa y cuentas">
+            className={`w-11 h-11 rounded-lg flex items-center justify-center transition-all cursor-pointer relative ${!assistantActive && !isSettingsModalOpen && activeView === "companies-hub" ? "bg-emerald-900/60 text-emerald-300" : "text-slate-400 hover:text-white hover:bg-[#283243]"}`}
+            title="Empresa y cuentas">
             <Building2 className="w-5 h-5" />
             {!assistantActive && !isSettingsModalOpen && activeView === "companies-hub" && <span className="absolute -left-2 top-1/2 -translate-y-1/2 w-1.5 h-6 bg-emerald-400 rounded-r-full" />}
           </button>
 
           {/* Directorio de clientes */}
           <button onClick={() => { beforeNavigate?.(); if (isSettingsModalOpen) closeSettingsModal(); setActiveView("clients-hub"); setIsTrashActive(false); setIsAIMenuOpen(false); }}
-            className={`w-11 h-11 rounded-lg flex items-center justify-center transition-all cursor-pointer relative ${
-              !assistantActive && !isSettingsModalOpen && activeView === "clients-hub" ? "bg-emerald-900/60 text-emerald-300" : "text-slate-400 hover:text-white hover:bg-[#283243]"
-            }`} aria-current={!assistantActive && !isSettingsModalOpen && activeView === "clients-hub" ? "page" : undefined} aria-label="Clientes" title="Clientes: directorio y propuestas enlazadas">
+            className={`w-11 h-11 rounded-lg flex items-center justify-center transition-all cursor-pointer relative ${!assistantActive && !isSettingsModalOpen && activeView === "clients-hub" ? "bg-emerald-900/60 text-emerald-300" : "text-slate-400 hover:text-white hover:bg-[#283243]"}`}
+            aria-current={!assistantActive && !isSettingsModalOpen && activeView === "clients-hub" ? "page" : undefined} aria-label="Clientes" title="Clientes: directorio y propuestas enlazadas">
             <Users className="w-5 h-5" />
             {!assistantActive && !isSettingsModalOpen && activeView === "clients-hub" && <span className="absolute -left-2 top-1/2 -translate-y-1/2 w-1.5 h-6 bg-emerald-400 rounded-r-full" />}
           </button>
@@ -154,9 +144,8 @@ export const PrimaryIconDock: React.FC<PrimaryIconDockProps> = ({ beforeNavigate
           {/* Cotizaciones: catálogo y editor (función registrada `quotations`) */}
           {quotationsEnabled && (
             <button onClick={() => { beforeNavigate?.(); if (isSettingsModalOpen) closeSettingsModal(); setActiveView("quotations-hub"); setIsTrashActive(false); setIsAIMenuOpen(false); }}
-              className={`w-11 h-11 rounded-lg flex items-center justify-center transition-all cursor-pointer relative ${
-                quotationsActive ? "bg-emerald-900/60 text-emerald-300" : "text-slate-400 hover:text-white hover:bg-[#283243]"
-              }`} aria-current={quotationsActive ? "page" : undefined} aria-label="Cotizaciones" title="Cotizaciones: catálogo y editor">
+              className={`w-11 h-11 rounded-lg flex items-center justify-center transition-all cursor-pointer relative ${quotationsActive ? "bg-emerald-900/60 text-emerald-300" : "text-slate-400 hover:text-white hover:bg-[#283243]"}`}
+              aria-current={quotationsActive ? "page" : undefined} aria-label="Cotizaciones" title="Cotizaciones: catálogo y editor">
               <ReceiptText className="w-5 h-5" aria-hidden="true" />
               {quotationsActive && <span className="absolute -left-2 top-1/2 -translate-y-1/2 w-1.5 h-6 bg-emerald-400 rounded-r-full" />}
             </button>
@@ -165,11 +154,8 @@ export const PrimaryIconDock: React.FC<PrimaryIconDockProps> = ({ beforeNavigate
           {/* 3. Botón Unificado de IA con Menú Selector */}
           <div className="relative">
             <button aria-expanded={isAIMenuOpen} aria-current={assistantActive ? "page" : undefined} onClick={() => setIsAIMenuOpen(!isAIMenuOpen)}
-              className={`w-11 h-11 rounded-lg flex items-center justify-center transition-all cursor-pointer group relative ${
-                isAIMenuOpen || assistantActive
-                  ? "bg-purple-500/25 text-purple-300 border border-purple-500/50 shadow-md shadow-purple-950/50 font-bold"
-                  : "text-slate-400 hover:text-purple-300 hover:bg-[#283243]"
-              }`} title="Herramientas de Inteligencia Artificial (Facturas, Datasheets y Precios)">
+              className={`w-11 h-11 rounded-lg flex items-center justify-center transition-all cursor-pointer group relative ${isAIMenuOpen || assistantActive ? "bg-purple-500/25 text-purple-300 border border-purple-500/50 shadow-md shadow-purple-950/50 font-bold" : "text-slate-400 hover:text-purple-300 hover:bg-[#283243]"}`}
+              title="Herramientas de Inteligencia Artificial (Facturas, Datasheets y Precios)">
               <Sparkles className="w-5 h-5 transition-colors" />
               {(isAIMenuOpen || assistantActive) && <span className="absolute -left-2 top-1/2 -translate-y-1/2 w-1.5 h-6 bg-purple-400 rounded-r-full" />}
             </button>
@@ -193,8 +179,7 @@ export const PrimaryIconDock: React.FC<PrimaryIconDockProps> = ({ beforeNavigate
                 </div>
 
                 {/* Opción 1: el asistente único */}
-                <button
-                  onClick={() => {
+                <button onClick={() => {
                     beforeNavigate?.();
                     if (isSettingsModalOpen) closeSettingsModal();
                     setIsAIMenuOpen(false);
@@ -254,16 +239,14 @@ export const PrimaryIconDock: React.FC<PrimaryIconDockProps> = ({ beforeNavigate
 
           {/* 3. Acción Rápida: Crear Nueva Simulación */}
           <button onClick={() => { beforeNavigate?.(); if (isSettingsModalOpen) closeSettingsModal(); setIsAIMenuOpen(false); openNewProjectModal(); }}
-            className="w-11 h-11 rounded-lg flex items-center justify-center text-slate-400 hover:text-emerald-300 hover:bg-[#283243] transition-all cursor-pointer group"
-            title="Crear Nueva Simulación (+)"><Plus className="w-5 h-5 transition-colors" /></button>
+            className="w-11 h-11 rounded-lg flex items-center justify-center text-slate-400 hover:text-emerald-300 hover:bg-[#283243] transition-all cursor-pointer group" title="Crear Nueva Simulación (+)"><Plus className="w-5 h-5 transition-colors" /></button>
         </nav>
       </div>
 
       {/* Zona Inferior: Actualizaciones & Ajustes */}
       <div className="flex flex-col items-center gap-3 [@media(max-height:600px)]:gap-1 w-full px-2">
         {/* Papelera de Reciclaje */}
-        <button
-          onClick={() => {
+        <button onClick={() => {
             beforeNavigate?.();
             if (isSettingsModalOpen) closeSettingsModal();
             setActiveView("dashboard");
@@ -271,11 +254,8 @@ export const PrimaryIconDock: React.FC<PrimaryIconDockProps> = ({ beforeNavigate
             setActiveFolderId(null);
             setActiveTeamMemberFilter(null);
           }}
-          className={`w-11 h-11 rounded-lg flex items-center justify-center transition-all cursor-pointer relative group ${
-            !assistantActive && !isSettingsModalOpen && activeView === "dashboard" && isTrashActive
-              ? "bg-rose-500/20 text-rose-400 border border-rose-500/40 shadow-xs font-bold"
-              : "text-slate-400 hover:text-rose-400 hover:bg-[#283243]"
-          }`} title={`Papelera de Reciclaje (${trashedCount} propuesta${trashedCount === 1 ? "" : "s"})`}>
+          className={`w-11 h-11 rounded-lg flex items-center justify-center transition-all cursor-pointer relative group ${!assistantActive && !isSettingsModalOpen && activeView === "dashboard" && isTrashActive ? "bg-rose-500/20 text-rose-400 border border-rose-500/40 shadow-xs font-bold" : "text-slate-400 hover:text-rose-400 hover:bg-[#283243]"}`}
+          title={`Papelera de Reciclaje (${trashedCount} propuesta${trashedCount === 1 ? "" : "s"})`}>
           <Trash2 className="w-5 h-5 group-hover:scale-105 transition-transform" />
           {trashedCount > 0 && (
             <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center shadow-xs">
@@ -301,18 +281,12 @@ export const PrimaryIconDock: React.FC<PrimaryIconDockProps> = ({ beforeNavigate
         )}
 
         {/* Centro de Ajustes y Configuración */}
-        <button
-          onClick={() => {
+        <button onClick={() => {
             beforeNavigate?.();
-            if (isSettingsModalOpen) {
-              closeSettingsModal();
-            } else {
-              openSettingsModal("account");
-            }
+            if (isSettingsModalOpen) { closeSettingsModal(); } else { openSettingsModal("account"); }
           }}
-          className={`w-11 h-11 rounded-lg flex items-center justify-center transition-all cursor-pointer group relative ${
-            isSettingsModalOpen ? "bg-emerald-900/60 text-emerald-300" : "text-slate-400 hover:text-white hover:bg-[#283243]"
-          }`} aria-current={isSettingsModalOpen ? "page" : undefined} title={isSettingsModalOpen ? "Cerrar Configuración (Esc)" : "Centro de Configuración"}>
+          className={`w-11 h-11 rounded-lg flex items-center justify-center transition-all cursor-pointer group relative ${isSettingsModalOpen ? "bg-emerald-900/60 text-emerald-300" : "text-slate-400 hover:text-white hover:bg-[#283243]"}`}
+          aria-current={isSettingsModalOpen ? "page" : undefined} title={isSettingsModalOpen ? "Cerrar Configuración (Esc)" : "Centro de Configuración"}>
           <Settings className={`w-5 h-5 transition-transform duration-300 ${isSettingsModalOpen ? "text-emerald-300" : ""}`} />
           {isSettingsModalOpen && <span className="absolute -left-2 top-1/2 -translate-y-1/2 w-1.5 h-6 bg-emerald-400 rounded-r-full" />}
         </button>

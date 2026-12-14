@@ -2,11 +2,7 @@ import React from 'react';
 
 export type EnergyKind = 'solar' | 'bess' | 'grid';
 
-export interface EnergySegment {
-  kind: EnergyKind;
-  label: string;
-  percent: number;
-}
+export interface EnergySegment { kind: EnergyKind; label: string; percent: number; }
 
 export interface EnergyLegendProps {
   segments: EnergySegment[];

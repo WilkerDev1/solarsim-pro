@@ -175,9 +175,7 @@ export function EquipmentEditorModal({
   const genericSummary =
     genericPending.ok && genericPending.priceUSD !== null
       ? `${formatGenericUSD(genericPending.priceUSD)} al guardar`
-      : genericPrice
-        ? formatGenericUSD(genericPrice.priceUSD)
-        : "Sin precio genérico";
+      : genericPrice ? formatGenericUSD(genericPrice.priceUSD) : "Sin precio genérico";
 
   const submit = (event: React.FormEvent) => {
     event.preventDefault();
@@ -227,8 +225,7 @@ export function EquipmentEditorModal({
           {field.key === "maxPvPowerKW" && editingItem.maxPvPowerSource === "estimated" && <span className="font-normal text-[color:var(--sp-muted)]"> · estimado</span>}
         </label>
         <input id={inputId} type="number" inputMode="decimal" step={field.step} aria-required={field.required || undefined} disabled={readOnly} placeholder={field.placeholder}
-          value={typeof value === "number" && Number.isFinite(value) ? value : ""}
-          onChange={(event) => {
+          value={typeof value === "number" && Number.isFinite(value) ? value : ""} onChange={(event) => {
             const raw = event.target.value;
             const parsed = field.integer ? parseInt(raw, 10) : parseFloat(raw);
             patch({ [field.key]: raw === "" || !Number.isFinite(parsed) ? undefined : parsed, ...(field.key === "maxPvPowerKW" ? { maxPvPowerSource: undefined } : {}) });
@@ -247,10 +244,7 @@ export function EquipmentEditorModal({
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
               <h2 id={`${id}-title`} className="text-[17px] font-semibold">{title}</h2>
               {reason && (
-                <span className="inline-flex items-center gap-1 text-[12px] text-[color:var(--sp-muted)]">
-                  Solo lectura
-                  <InfoTip text={reason} label="Solo lectura" />
-                </span>
+                <span className="inline-flex items-center gap-1 text-[12px] text-[color:var(--sp-muted)]">Solo lectura<InfoTip text={reason} label="Solo lectura" /></span>
               )}
             </div>
             <p className="mobile-hide text-[13px]">Modelo, datos técnicos, precios y archivos del catálogo.</p>

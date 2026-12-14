@@ -10,10 +10,7 @@ import { proposalCompleteness } from '../../../domain/proposalCompleteness';
 import { buildEnergySummary, buildReturnStrip } from './summary/viewSummaries';
 import { ReturnSummaryStrip } from './summary/ViewSummaryPanels';
 
-interface FinancialReturnTabProps {
-  project: ProjectSimulation;
-  summary: FinancialSummaryResult;
-}
+interface FinancialReturnTabProps { project: ProjectSimulation; summary: FinancialSummaryResult; }
 
 type CashFlowYear = FinancialSummaryResult['cashFlow25Years'][number];
 
@@ -36,9 +33,7 @@ const TableCard: React.FC<{ title: string; extraClass?: string; head: React.Reac
   <div className={`bg-white border border-slate-200 rounded-xl overflow-x-auto shadow-xs shrink-0${extraClass}`}>
     <div className="bg-[#2d5f47] text-white px-4 py-3 font-bold text-xs uppercase tracking-wider">{title}</div>
     <table className="w-full text-left text-xs border-collapse">
-      <thead className="bg-slate-100 font-bold text-slate-700 border-b border-slate-200">
-        <tr>{head}</tr>
-      </thead>
+      <thead className="bg-slate-100 font-bold text-slate-700 border-b border-slate-200"><tr>{head}</tr></thead>
       <tbody className="divide-y divide-slate-200 text-slate-700 font-semibold">{children}</tbody>
     </table>
   </div>
@@ -104,14 +99,9 @@ export const FinancialReturnTab: React.FC<FinancialReturnTabProps> = ({ project,
   return (
     <div className="space-y-6 shrink-0">
       {!comparable && (
-        <div
-          role={savingsBasis === 'generator_missing_cost' ? 'alert' : 'note'}
-          data-savings-state={savingsBasis}
-          className="rounded-xl border border-amber-400 bg-amber-50 px-4 py-3 text-sm text-amber-950 dark:bg-amber-950 dark:text-amber-100"
-        >
-          <span className="block text-[10px] font-bold uppercase tracking-wider mb-1">
-            {savingsBasis === 'generator_missing_cost' ? 'Ahorro incompleto' : 'Sin comparación'}
-          </span>
+        <div role={savingsBasis === 'generator_missing_cost' ? 'alert' : 'note'} data-savings-state={savingsBasis}
+          className="rounded-xl border border-amber-400 bg-amber-50 px-4 py-3 text-sm text-amber-950 dark:bg-amber-950 dark:text-amber-100">
+          <span className="block text-[10px] font-bold uppercase tracking-wider mb-1">{savingsBasis === 'generator_missing_cost' ? 'Ahorro incompleto' : 'Sin comparación'}</span>
           {noSavingsNote(savingsBasis)}
         </div>
       )}
@@ -132,20 +122,13 @@ export const FinancialReturnTab: React.FC<FinancialReturnTabProps> = ({ project,
           <Kpi label="AHORRO ACUMULADO 25 AÑOS" note="Beneficio neto proyectado">
             <span className="text-xl font-bold text-emerald-800">{usd(summary.total25YearSavingsUSD)}</span>
           </Kpi>
-          <Kpi label="RETORNO DE INVERSIÓN (ROI)" note="ROI a 25 años">
-            <span className="text-2xl font-black text-emerald-800">{summary.roi25YrPct}%</span>
-          </Kpi>
+          <Kpi label="RETORNO DE INVERSIÓN (ROI)" note="ROI a 25 años"><span className="text-2xl font-black text-emerald-800">{summary.roi25YrPct}%</span></Kpi>
         </div>
       )}
 
       {/* Tabla 1: inversión inicial e incentivos */}
-      <TableCard
-        title={comparable ? 'Cálculo de Ahorro y Retorno de Inversión' : 'Inversión e Incentivos Fiscales'}
-        head={<>
-          <th className="py-2.5 px-4 w-[60%]">CONCEPTO FINANCIERO</th>
-          <th className="py-2.5 px-4 text-right w-[40%]">VALOR (USD)</th>
-        </>}
-      >
+      <TableCard title={comparable ? 'Cálculo de Ahorro y Retorno de Inversión' : 'Inversión e Incentivos Fiscales'}
+        head={<><th className="py-2.5 px-4 w-[60%]">CONCEPTO FINANCIERO</th><th className="py-2.5 px-4 text-right w-[40%]">VALOR (USD)</th></>}>
         {summary.itbisSavedUSD > 0 && (
           <>
             <InvestmentRow label="Precio de Lista con ITBIS (USD)" labelClass="text-slate-600" valueClass="text-slate-600">{usd(summary.grossInvestmentUSD + summary.itbisSavedUSD)}</InvestmentRow>
@@ -161,17 +144,13 @@ export const FinancialReturnTab: React.FC<FinancialReturnTabProps> = ({ project,
 
       {comparable && (<>
         {/* Tabla 2: resumen de ahorro anual y retorno de inversión */}
-        <TableCard
-          title="Resumen de Ahorro Anual y Retorno de Inversión"
-          extraClass={mobile ? ' sim-m-sticky-table' : ''}
-          head={<>
+        <TableCard title="Resumen de Ahorro Anual y Retorno de Inversión" extraClass={mobile ? ' sim-m-sticky-table' : ''} head={<>
             <th className="py-2.5 px-4">AÑO</th>
             <th className="py-2.5 px-4 text-right">AHORRO ENERGÉTICO (USD)</th>
             <th className="py-2.5 px-4 text-right">INCENTIVO FISCAL (USD)</th>
             <th className="py-2.5 px-4 text-right">AHORRO TOTAL ANUAL (USD)</th>
             <th className="py-2.5 px-4 text-right font-bold">BENEFICIO ACUMULADO (USD)</th>
-          </>}
-        >
+          </>}>
           {milestone(cf25[0], 'Año 1', { label: 'font-bold text-slate-800', total: ' font-semibold', cumulative: 'text-red-600' }, (value) => signed(value, usd))}
           {paybackReached && milestone(cf25[paybackYear - 1], <>Año {paybackYear} (Retorno Payback: {summary.paybackYears} años)</>, { row: ' bg-emerald-50/60 font-bold', label: 'text-emerald-900', cumulative: 'text-emerald-800' })}
           {milestone(cf25[9], 'Año 10', { label: 'font-bold text-slate-800', total: ' font-semibold', cumulative: 'text-emerald-700' })}
@@ -181,9 +160,7 @@ export const FinancialReturnTab: React.FC<FinancialReturnTabProps> = ({ project,
         {/* Gráfica de beneficio acumulado (25 años) */}
         <div className={`bg-white border border-slate-200 rounded-xl ${mobile ? 'p-3' : 'p-5'} shadow-xs space-y-3 shrink-0`}>
           <div className="flex flex-wrap justify-between items-center gap-2 border-b border-slate-100 pb-2">
-            <h3 className="text-sm font-bold text-slate-800 uppercase tracking-wider">
-              Beneficio Acumulado (25 Años)
-            </h3>
+            <h3 className="text-sm font-bold text-slate-800 uppercase tracking-wider">Beneficio Acumulado (25 Años)</h3>
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-semibold">
               <div className="flex items-center gap-1.5">
                 <span className="w-3 h-3 rounded-xs bg-red-500"></span>
@@ -202,15 +179,11 @@ export const FinancialReturnTab: React.FC<FinancialReturnTabProps> = ({ project,
                 <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
                 {mobile ? (
                   <XAxis dataKey="yearLabel" tick={{ fontSize: 10, fill: '#64748b', fontWeight: 'bold' }} interval={4} tickFormatter={(label: string) => label.replace('Año ', '')} />
-                ) : (
-                  <XAxis dataKey="yearLabel" tick={{ fontSize: 10, fill: '#64748b', fontWeight: 'bold' }} />
-                )}
+                ) : (<XAxis dataKey="yearLabel" tick={{ fontSize: 10, fill: '#64748b', fontWeight: 'bold' }} />)}
                 <YAxis tick={{ fontSize: 10, fill: '#64748b', fontWeight: 'bold' }} tickFormatter={(val: number) => `$${(val / 1000).toFixed(0)}k`} />
                 <Tooltip formatter={(val: number) => [`$${val.toLocaleString()} USD`, 'Beneficio Acumulado']} />
                 <Bar dataKey="cumulative" radius={[2, 2, 0, 0]}>
-                  {cumulativeChartData.map((entry, index) => (
-                    <Cell key={`cell-${index}`} fill={entry.cumulative < 0 ? '#ef4444' : '#16a34a'} />
-                  ))}
+                  {cumulativeChartData.map((entry, index) => (<Cell key={`cell-${index}`} fill={entry.cumulative < 0 ? '#ef4444' : '#16a34a'} />))}
                 </Bar>
               </BarChart>
             </ResponsiveContainer>
@@ -218,10 +191,7 @@ export const FinancialReturnTab: React.FC<FinancialReturnTabProps> = ({ project,
         </div>
 
         {/* Tabla 3: flujo de caja y beneficios acumulados (25 años); en móvil, la columna «Año» queda fija al desplazar. */}
-        <TableCard
-          title="Flujo de Caja y Beneficios Acumulados (25 Años)"
-          extraClass={mobile ? ' sim-m-sticky-table sim-m-cashflow' : ''}
-          head={<>
+        <TableCard title="Flujo de Caja y Beneficios Acumulados (25 Años)" extraClass={mobile ? ' sim-m-sticky-table sim-m-cashflow' : ''} head={<>
             <th className="py-2.5 px-4 w-[8%] text-center">Año</th>
             <th className="py-2.5 px-4 text-right w-[16%]">Energía Generada (kWh)</th>
             <th className="py-2.5 px-4 text-right w-[16%]">Ahorro Energía (USD)</th>
@@ -229,8 +199,7 @@ export const FinancialReturnTab: React.FC<FinancialReturnTabProps> = ({ project,
             <th className="py-2.5 px-4 text-right w-[15%]">Ahorro Anual Total (USD)</th>
             <th className="py-2.5 px-4 text-right w-[15%]">Cash Flow (USD)</th>
             <th className="py-2.5 px-4 text-right w-[15%]">CF Beneficio Acumulado (USD)</th>
-          </>}
-        >
+          </>}>
           <tr className="hover:bg-slate-50 font-bold bg-slate-50/50">
             <td className="py-2.5 px-4 text-center">0</td>
             {[1, 2, 3, 4].map((column) => <td key={column} className="py-2.5 px-4 text-right text-slate-400">-</td>)}
@@ -252,15 +221,8 @@ export const FinancialReturnTab: React.FC<FinancialReturnTabProps> = ({ project,
         </TableCard>
 
         {/* Tabla 4: indicadores financieros del proyecto */}
-        <TableCard
-          title="Indicadores Financieros del Proyecto"
-          extraClass={mobile ? ' sim-m-indicators' : ''}
-          head={<>
-            <th className="py-2.5 px-4 w-[40%]">Indicador</th>
-            <th className="py-2.5 px-4 text-right w-[20%]">Valor</th>
-            <th className="py-2.5 px-4 w-[40%]">Detalles</th>
-          </>}
-        >
+        <TableCard title="Indicadores Financieros del Proyecto" extraClass={mobile ? ' sim-m-indicators' : ''}
+          head={<><th className="py-2.5 px-4 w-[40%]">Indicador</th><th className="py-2.5 px-4 text-right w-[20%]">Valor</th><th className="py-2.5 px-4 w-[40%]">Detalles</th></>}>
           <IndicatorRow label="Payback (Periodo de Recuperación)" detail="Años hasta recuperar la inversión inicial">{paybackReached ? summary.paybackYears : PAYBACK_NOT_REACHED_LABEL}</IndicatorRow>
           <IndicatorRow label="TIR (Tasa Interna de Retorno)" detail="Rendimiento anual del proyecto">{irrDefined ? `${summary.irrPct}%` : IRR_NOT_APPLICABLE_LABEL}</IndicatorRow>
           <IndicatorRow label={`VAN a tasa descuento ${assumptions.discountRatePct}%`} detail="Valor actual neto — positivo = proyecto viable">{usd(summary.npvUSD)}</IndicatorRow>

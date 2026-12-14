@@ -53,22 +53,16 @@ export const NotificationDropdown: React.FC<{ controlled?: { open: boolean; onCl
       if (diff < 3600) return `Hace ${Math.floor(diff / 60)} min`;
       if (diff < 86400) return `Hace ${Math.floor(diff / 3600)} h`;
       return new Date(timestamp).toLocaleDateString('es-DO', { day: 'numeric', month: 'short' });
-    } catch {
-      return '';
-    }
+    } catch { return ''; }
   };
 
   const getActionIcon = (action: TeamNotification['action']) => {
     switch (action) {
-      case 'CREATE':
-        return <Sparkles className="w-3.5 h-3.5 text-emerald-400" />;
-      case 'SNAPSHOT':
-        return <GitCommit className="w-3.5 h-3.5 text-blue-400" />;
-      case 'CONFLICT':
-        return <AlertTriangle className="w-3.5 h-3.5 text-amber-400" />;
+      case 'CREATE': return <Sparkles className="w-3.5 h-3.5 text-emerald-400" />;
+      case 'SNAPSHOT': return <GitCommit className="w-3.5 h-3.5 text-blue-400" />;
+      case 'CONFLICT': return <AlertTriangle className="w-3.5 h-3.5 text-amber-400" />;
       case 'UPDATE':
-      default:
-        return <RefreshCw className="w-3.5 h-3.5 text-sky-400" />;
+      default: return <RefreshCw className="w-3.5 h-3.5 text-sky-400" />;
     }
   };
 
@@ -83,19 +77,9 @@ export const NotificationDropdown: React.FC<{ controlled?: { open: boolean; onCl
   return (
     <div className="relative" ref={containerRef}>
       {/* 🔔 Bell Button */}
-      {!sheet && <button
-        onClick={() => setOwnOpen((prev) => !prev)}
-        className={`relative p-2 rounded-xl transition-all duration-150 cursor-pointer ${
-          isOpen
-            ? isDark
-              ? 'bg-[#27272a] text-white'
-              : 'bg-slate-200 text-slate-900'
-            : isDark
-            ? 'text-zinc-400 hover:text-white hover:bg-[#27272a]'
-            : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-        }`}
-        title="Notificaciones de la organización"
-      >
+      {!sheet && <button onClick={() => setOwnOpen((prev) => !prev)}
+        className={`relative p-2 rounded-xl transition-all duration-150 cursor-pointer ${isOpen ? isDark ? 'bg-[#27272a] text-white' : 'bg-slate-200 text-slate-900' : isDark ? 'text-zinc-400 hover:text-white hover:bg-[#27272a]' : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'}`}
+        title="Notificaciones de la organización">
         <Bell className="w-4 h-4" />
         {unreadNotificationsCount > 0 && (
           <span className="absolute top-1.5 right-1.5 flex h-2 w-2">
@@ -122,8 +106,7 @@ export const NotificationDropdown: React.FC<{ controlled?: { open: boolean; onCl
 
             <div className="flex items-center gap-1">
               {unreadNotificationsCount > 0 && (
-                <button onClick={markAllAsRead}
-                  className={`${sheet ? 'min-h-11 px-2' : 'p-1'} rounded text-zinc-400 hover:text-emerald-400 transition-colors text-[11px] font-medium flex items-center gap-1`}
+                <button onClick={markAllAsRead} className={`${sheet ? 'min-h-11 px-2' : 'p-1'} rounded text-zinc-400 hover:text-emerald-400 transition-colors text-[11px] font-medium flex items-center gap-1`}
                   title="Marcar todas como leídas">
                   <CheckCheck className="w-3.5 h-3.5" />
                   <span className="text-[10px]">Leídas</span>
@@ -147,22 +130,12 @@ export const NotificationDropdown: React.FC<{ controlled?: { open: boolean; onCl
               <div className="p-8 text-center flex flex-col items-center justify-center text-zinc-400">
                 <Bell className="w-8 h-8 text-zinc-600 mb-2 opacity-50" />
                 <p className="text-xs font-semibold">Sin notificaciones pendientes</p>
-                {!sheet && <p className="text-[11px] text-zinc-500 mt-1">
-                  Los cambios de tu equipo y avisos de versión aparecerán aquí.
-                </p>}
+                {!sheet && <p className="text-[11px] text-zinc-500 mt-1">Los cambios de tu equipo y avisos de versión aparecerán aquí.</p>}
               </div>
             ) : (
               notifications.map((notif) => (
                 <div key={notif.id} onClick={() => handleNotificationClick(notif)}
-                  className={`p-3.5 transition-colors cursor-pointer flex items-start gap-3 ${
-                    notif.read
-                      ? isDark
-                        ? 'opacity-65 hover:bg-[#202023]'
-                        : 'opacity-70 hover:bg-slate-50'
-                      : isDark
-                      ? 'bg-amber-500/5 hover:bg-amber-500/10'
-                      : 'bg-amber-50/60 hover:bg-amber-50'
-                  }`}>
+                  className={`p-3.5 transition-colors cursor-pointer flex items-start gap-3 ${notif.read ? isDark ? 'opacity-65 hover:bg-[#202023]' : 'opacity-70 hover:bg-slate-50' : isDark ? 'bg-amber-500/5 hover:bg-amber-500/10' : 'bg-amber-50/60 hover:bg-amber-50'}`}>
                   <div className="p-1.5 rounded-lg bg-[#27272a] shrink-0 mt-0.5">{getActionIcon(notif.action)}</div>
 
                   <div className="flex-1 min-w-0">
@@ -176,10 +149,7 @@ export const NotificationDropdown: React.FC<{ controlled?: { open: boolean; onCl
                     {(notif.clientName || notif.projectCode) && (
                       <div className="flex items-center gap-1.5 mt-1.5 text-[10px] font-mono text-zinc-400">
                         <FolderKanban className="w-3 h-3 text-zinc-500" />
-                        <span className="truncate">
-                          {notif.projectCode && `[${notif.projectCode}] `}
-                          {notif.clientName}
-                        </span>
+                        <span className="truncate">{notif.projectCode && `[${notif.projectCode}] `}{notif.clientName}</span>
                       </div>
                     )}
                   </div>

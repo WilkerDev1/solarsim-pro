@@ -1,4 +1,3 @@
-import React from "react";
 import { Trash2 } from "lucide-react";
 import type { SolarEquipmentItem } from "../../../types/equipment";
 import { EquipmentPreviewThumb } from "./EquipmentPreviewThumb";
@@ -113,16 +112,10 @@ export function CatalogEquipmentRow({
           <span className="font-medium">{nominal}</span>
           <p className={`mt-1 text-xs text-slate-600 dark:text-zinc-400`}>
             {item.type === "panel"
-              ? item.efficiencyPct !== undefined
-                ? `${item.efficiencyPct}% eficiencia`
-                : "Eficiencia sin dato"
+              ? item.efficiencyPct !== undefined ? `${item.efficiencyPct}% eficiencia` : "Eficiencia sin dato"
               : item.type === "inverter"
-                ? item.mpptCount !== undefined
-                  ? `${item.mpptCount} MPPT`
-                  : "MPPT sin dato"
-                : item.dodPct !== undefined
-                  ? `${item.dodPct}% DoD`
-                  : "DoD sin dato"}
+                ? item.mpptCount !== undefined ? `${item.mpptCount} MPPT` : "MPPT sin dato"
+                : item.dodPct !== undefined ? `${item.dodPct}% DoD` : "DoD sin dato"}
           </p>
         </td>
         <td className="px-4 py-3">

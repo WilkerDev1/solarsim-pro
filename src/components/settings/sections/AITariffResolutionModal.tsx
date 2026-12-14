@@ -12,10 +12,7 @@ import { X, Sparkles, Upload, FileText, CheckCircle2, AlertCircle, RefreshCw, Cl
 import { openAiClient } from '../../../features/ai/aiClient';
 import { readFileAsDataUrl, useScanRun } from '../../common/scanner/scanRun';
 
-interface AITariffResolutionModalProps {
-  isOpen: boolean;
-  onClose: () => void;
-}
+interface AITariffResolutionModalProps { isOpen: boolean; onClose: () => void; }
 
 const DISTRIBUTORS: UtilityDistributor[] = ['EDEESTE', 'EDESUR', 'EDENORTE', 'CEPM'];
 const STALE_DRAFT = 'El pliego cambió desde la extracción. Vuelve a escanear para conservar los cambios recientes.';
@@ -59,11 +56,7 @@ export const AITariffResolutionModal: React.FC<AITariffResolutionModalProps> = (
     const decision: TariffProvenanceDecision = provenanceKind === 'resolution'
       ? { kind: 'resolution', resolutionCode: provenanceResolution, effectiveDate: provenanceDate }
       : { kind: 'distributor_table', period: provenancePeriod };
-    try {
-      return { extractedMatrix: applyTariffScanReview(review, decision), previewError: null };
-    } catch (error: any) {
-      return { extractedMatrix: null, previewError: String(error?.message || error) };
-    }
+    try { return { extractedMatrix: applyTariffScanReview(review, decision), previewError: null }; } catch (error: any) { return { extractedMatrix: null, previewError: String(error?.message || error) }; }
   }, [review, provenanceKind, provenanceResolution, provenanceDate, provenancePeriod]);
   // Cambiar la procedencia invalida el contraste confirmado.
   const editReview = <T,>(setter: (value: T) => void) => (value: T) => { setter(value); setReviewConfirmed(false); setAppliedSuccess(false); };
@@ -156,8 +149,7 @@ export const AITariffResolutionModal: React.FC<AITariffResolutionModalProps> = (
 
   return (
     <div className="mobile-sheet-backdrop fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/70 backdrop-blur-xs animate-fadeIn">
-      <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="ai-tariff-title" tabIndex={-1}
-        onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); onClose(); } }}
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="ai-tariff-title" tabIndex={-1} onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); onClose(); } }}
         className="mobile-sheet bg-white dark:bg-[#18181b] border border-slate-200 dark:border-[#27272a] rounded-3xl w-full max-w-4xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden focus:outline-none">
         <div className="mobile-sheet-head p-6 pb-4 border-b border-slate-100 dark:border-[#27272a] flex items-center justify-between">
           <div className="flex min-w-0 items-center gap-3">
@@ -193,9 +185,7 @@ export const AITariffResolutionModal: React.FC<AITariffResolutionModalProps> = (
           {!review && (
             <div className="flex flex-col gap-4">
               <div onClick={() => fileInputRef.current?.click()}
-                className={`border-2 border-dashed rounded-3xl p-8 flex flex-col items-center justify-center text-center cursor-pointer transition-all ${
-                  file ? 'border-amber-400 bg-amber-50/20 dark:border-amber-500/40 dark:bg-amber-950/10' : 'border-slate-300 dark:border-[#27272a] hover:border-amber-400 dark:hover:border-amber-500/50 hover:bg-slate-50 dark:hover:bg-[#222226]'
-                }`}>
+                className={`border-2 border-dashed rounded-3xl p-8 flex flex-col items-center justify-center text-center cursor-pointer transition-all ${file ? 'border-amber-400 bg-amber-50/20 dark:border-amber-500/40 dark:bg-amber-950/10' : 'border-slate-300 dark:border-[#27272a] hover:border-amber-400 dark:hover:border-amber-500/50 hover:bg-slate-50 dark:hover:bg-[#222226]'}`}>
                 <input ref={fileInputRef} type="file" accept="application/pdf,image/png,image/jpeg,image/webp" onChange={handleFileChange} className="hidden" />
                 <div className="w-14 h-14 rounded-2xl bg-amber-500/10 dark:bg-amber-500/20 text-amber-600 dark:text-amber-400 flex items-center justify-center mb-3">
                   {file ? <FileText className="w-7 h-7" /> : <Upload className="w-7 h-7" />}

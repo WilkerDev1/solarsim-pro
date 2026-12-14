@@ -59,9 +59,7 @@ export const BackupSection: React.FC = () => {
       exportAllProjectsAsJSON();
       setBackupMsg({ type: 'success', text: `¡Respaldo de ${projects.length} proyectos exportado con éxito!` });
       setTimeout(() => setBackupMsg(null), 3500);
-    } catch {
-      setBackupMsg({ type: 'error', text: 'Error al exportar los proyectos.' });
-    }
+    } catch { setBackupMsg({ type: 'error', text: 'Error al exportar los proyectos.' }); }
   };
 
   const handleImportFile = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -73,14 +71,8 @@ export const BackupSection: React.FC = () => {
         const content = event.target?.result as string;
         const parsed = JSON.parse(content);
         const res = importProjectsFromJSON(parsed);
-        if (res.success) {
-          setBackupMsg({ type: 'success', text: res.message });
-        } else {
-          setBackupMsg({ type: 'error', text: res.message || 'Formato de archivo inválido.' });
-        }
-      } catch {
-        setBackupMsg({ type: 'error', text: 'Error al procesar el archivo JSON.' });
-      }
+        if (res.success) { setBackupMsg({ type: 'success', text: res.message }); } else { setBackupMsg({ type: 'error', text: res.message || 'Formato de archivo inválido.' }); }
+      } catch { setBackupMsg({ type: 'error', text: 'Error al procesar el archivo JSON.' }); }
       setTimeout(() => setBackupMsg(null), 4000);
     };
     reader.readAsText(file);
@@ -134,11 +126,7 @@ export const BackupSection: React.FC = () => {
 
         {backupMsg && (
           <div
-            className={`p-3 rounded-xl text-xs flex items-center gap-2 ${
-              backupMsg.type === 'success'
-                ? 'bg-emerald-50 border border-emerald-200 text-emerald-700 dark:bg-emerald-950/40 dark:border-emerald-800'
-                : 'bg-rose-50 border border-rose-200 text-rose-700 dark:bg-rose-950/40 dark:border-rose-800'
-            }`}>
+            className={`p-3 rounded-xl text-xs flex items-center gap-2 ${backupMsg.type === 'success' ? 'bg-emerald-50 border border-emerald-200 text-emerald-700 dark:bg-emerald-950/40 dark:border-emerald-800' : 'bg-rose-50 border border-rose-200 text-rose-700 dark:bg-rose-950/40 dark:border-rose-800'}`}>
             {backupMsg.type === 'success' ? <CheckCircle2 className="w-4 h-4 shrink-0" /> : <AlertTriangle className="w-4 h-4 shrink-0" />}
             <span>{backupMsg.text}</span>
           </div>

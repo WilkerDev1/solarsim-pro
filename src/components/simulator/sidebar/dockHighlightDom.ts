@@ -8,16 +8,9 @@
 export const ANCHOR_ATTR = 'data-dock-anchor';
 export const CHANGED_ATTR = 'data-assistant-changed';
 
-export interface MarkableElement {
-  getAttribute(name: string): string | null;
-  setAttribute(name: string, value: string): void;
-  removeAttribute(name: string): void;
-}
+export interface MarkableElement { getAttribute(name: string): string | null; setAttribute(name: string, value: string): void; removeAttribute(name: string): void; }
 
-export interface MarkRoot {
-  querySelectorAll(selector: string): ArrayLike<MarkableElement> | Iterable<MarkableElement>;
-  querySelector(selector: string): unknown;
-}
+export interface MarkRoot { querySelectorAll(selector: string): ArrayLike<MarkableElement> | Iterable<MarkableElement>; querySelector(selector: string): unknown; }
 
 /** Los ids de ancla solo llevan minúsculas, dígitos y guiones: seguros dentro de un selector. */
 const SAFE_ANCHOR = /^[a-z0-9-]+$/;

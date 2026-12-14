@@ -43,10 +43,7 @@ function ClientsHub() {
     <div className="clients-hub" data-theme={sidebarTheme} data-mobile-level={mobile ? mobileLevel : undefined}>
       <header>
         {mobile && mobileLevel === 'detail' ? (
-          <button type="button" className="cl-back" onClick={backToList}>
-            <ArrowLeft className="h-5 w-5" aria-hidden="true" />
-            Clientes
-          </button>
+          <button type="button" className="cl-back" onClick={backToList}><ArrowLeft className="h-5 w-5" aria-hidden="true" />Clientes</button>
         ) : <h1>Clientes</h1>}
         <div className="cl-header-actions" style={{ display: 'flex', gap: 12 }} hidden={mobile && mobileLevel === 'detail'}>
           {online && (
@@ -108,10 +105,7 @@ function ClientsHub() {
             <div className="cl-empty">
               <Users className="h-8 w-8" aria-hidden="true" style={{ color: 'var(--cl-muted)' }} />
               <h2>Directorio de clientes</h2>
-              <p>
-                Agrupa las propuestas de un mismo cliente y consulta sus estados. Enlazar una propuesta no cambia el nombre
-                impreso en su documento.
-              </p>
+              <p>Agrupa las propuestas de un mismo cliente y consulta sus estados. Enlazar una propuesta no cambia el nombre impreso en su documento.</p>
               {!readOnly && <button type="button" className="cl-primary" onClick={() => setCreating(true)}><Plus className="h-4 w-4" aria-hidden="true" />Nuevo cliente</button>}
             </div>
           )}

@@ -40,9 +40,7 @@ export function reconcilePulledProjects(local: ProjectSimulation[], remote: Proj
       next.push({ ...server, organizationId, syncServerUrl: serverUrl, baseVersion: server.version, syncStatus: 'synced' });
     } else if (project.syncStatus === 'pending' || project.syncStatus === 'conflict') {
       next.push({ ...project, organizationId, syncServerUrl: serverUrl, baseVersion: project.baseVersion ?? project.version ?? 1 });
-    } else {
-      next.push(reuseIfEqual(project, { ...server, organizationId, syncServerUrl: serverUrl, baseVersion: server.version ?? 1, syncStatus: 'synced' }));
-    }
+    } else { next.push(reuseIfEqual(project, { ...server, organizationId, syncServerUrl: serverUrl, baseVersion: server.version ?? 1, syncStatus: 'synced' })); }
   }
   for (const project of remoteMap.values()) {
     if (!pendingDeletions.has(project.id) && !deleted.has(project.id) && !next.some((item) => item.id === project.id)) next.unshift({ ...project, organizationId, syncServerUrl: serverUrl, baseVersion: project.version ?? 1, syncStatus: 'synced' });

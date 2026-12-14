@@ -14,8 +14,7 @@ import { canEditCommercial } from '../../features/proposals/commercial';
 import { ClientForm } from './ClientForm';
 import { ClientQuotationsSection } from '../quotations/linked/LinkedQuotationSections';
 
-const money = (value: number) =>
-  value.toLocaleString('es-DO', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
+const money = (value: number) => value.toLocaleString('es-DO', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
 
 /** One client: optional data, linked proposals and the summary of their document and commercial states. */
 export function ClientDetailPanel({ client, readOnly }: { client: ClientRecord; readOnly: boolean }) {
@@ -34,20 +33,10 @@ export function ClientDetailPanel({ client, readOnly }: { client: ClientRecord; 
   return (
     <div className="cl-content">
       <div className="cl-identity">
-        <div>
-          <h2>{client.name}</h2>
-          <p>
-            {CLIENT_KINDS[client.kind]}
-            {client.taxId ? ` · ${client.taxId}` : ''}
-            {pending ? ' · Cambios pendientes de sincronizar' : ''}
-          </p>
-        </div>
+        <div><h2>{client.name}</h2><p>{CLIENT_KINDS[client.kind]}{client.taxId ? ` · ${client.taxId}` : ''}{pending ? ' · Cambios pendientes de sincronizar' : ''}</p></div>
         {!readOnly && (
-          <button type="button" className="cl-danger"
-            onClick={async () => {
-              const message = linked.length
-                ? `Se quitará el enlace de ${linked.length} propuesta(s). Sus datos impresos no cambian.`
-                : 'El cliente no tiene propuestas enlazadas.';
+          <button type="button" className="cl-danger" onClick={async () => {
+              const message = linked.length ? `Se quitará el enlace de ${linked.length} propuesta(s). Sus datos impresos no cambian.` : 'El cliente no tiene propuestas enlazadas.';
               if (await confirmAction({ title: 'Eliminar cliente', message: `¿Eliminar «${client.name}»? ${message}`, confirmLabel: 'Eliminar cliente', tone: 'danger' }))
                 deleteClientRecord(client.id);
             }}>
@@ -105,10 +94,7 @@ export function ClientDetailPanel({ client, readOnly }: { client: ClientRecord; 
                   const decision = commercialState(project).status;
                   return (
                     <tr key={project.id}>
-                      <td data-cell="title">
-                        {project.client.name || 'Sin nombre'}
-                        <small>{project.client.projectId || 'Sin código'}</small>
-                      </td>
+                      <td data-cell="title">{project.client.name || 'Sin nombre'}<small>{project.client.projectId || 'Sin código'}</small></td>
                       <td data-cell="chip"><span className="cl-chip">{DOCUMENT_STATUS_LABELS[project.status] ?? project.status}</span></td>
                       <td data-cell="chip"><span className="cl-chip" data-decision={decision}>{PROPOSAL_DECISIONS[decision]}</span></td>
                       <td data-label="Creada" style={{ whiteSpace: 'nowrap' }}><DateCell project={project} kind="created" /></td>

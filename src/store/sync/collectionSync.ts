@@ -81,9 +81,7 @@ export function createSyncRunner<O extends RunnerOptions = RunnerOptions>(set: S
       currentToken: () => { ensure(); return token(); },
     };
     const promise = (async () => {
-      try {
-        return await spec.pass(session);
-      } catch (error) {
+      try { return await spec.pass(session); } catch (error) {
         if (error instanceof SessionChangedError) return SESSION_CHANGED;
         const message = networkErrorMessage(error, spec.texts.failed);
         if (current()) report(message);
@@ -255,8 +253,7 @@ export function createFullListCollection<T extends Item>(set: Set, get: Get, spe
         const view = read(state);
         // Unsynced edits to a tombstone stay as a deletion conflict (also those made while this pass awaited another
         // request); everything else about it is dropped.
-        const changes = reuseRecord(view.changes, Object.fromEntries(Object.entries(view.changes)
-          .filter(([id]) => !deleted.has(id) || view.items.some((item) => item.id === id))
+        const changes = reuseRecord(view.changes, Object.fromEntries(Object.entries(view.changes).filter(([id]) => !deleted.has(id) || view.items.some((item) => item.id === id))
           .map(([id, change]) => [id, !deleted.has(id) || change.serverDeleted ? change : { ...change, [fields.conflict]: undefined, serverDeleted: true }])));
         const pending = view.items.filter(({ id }) => changes[id]);
         failures = new Set([...refused, ...pending.filter(({ id }) => inConflict(changes[id]) && own(changes[id].ownerId)).map(({ id }) => id)]).size;

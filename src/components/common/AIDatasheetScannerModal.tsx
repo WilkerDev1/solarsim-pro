@@ -175,9 +175,7 @@ export const AIDatasheetScannerModal: React.FC = () => {
         setAttachmentPending(true);
         void attach(imported);
       }
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "No se pudo guardar el catálogo.");
-    }
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "No se pudo guardar el catálogo."); }
   };
   const count = data?.variants.filter((v) => v.selected).length || 0;
   /** One numeric spec of a variant; typing over «Máxima FV» replaces the estimate and its mark. */
@@ -235,12 +233,7 @@ export const AIDatasheetScannerModal: React.FC = () => {
               {!mobile && <p className={`text-sm ${muted}`}>Los datos desconocidos quedan vacíos. Revisa las variantes antes de guardar; importar una ficha no cambia propuestas existentes.</p>}
             </>
           )}
-          {busy && (
-            <p role="status" aria-live="polite" className="flex items-center gap-2 text-sm">
-              <Loader2 size={18} className="animate-spin" />
-              {progress}
-            </p>
-          )}
+          {busy && (<p role="status" aria-live="polite" className="flex items-center gap-2 text-sm"><Loader2 size={18} className="animate-spin" />{progress}</p>)}
           {data && (
             <fieldset disabled={busy || !!receipt} className="space-y-5 min-w-0">
               <label className={`flex items-start gap-2 text-sm${mobile ? " scanner-sheet-row" : ""}`}>

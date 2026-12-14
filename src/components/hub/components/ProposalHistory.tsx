@@ -19,10 +19,7 @@ export function ProposalHistory({ project }: { project: ProjectSimulation }) {
   return (
     <section className="summary-section">
       <header className="summary-section-actions">
-        <div>
-          <h2>Historial y versiones locales</h2>
-          <p>Los puntos de guardado permiten revisar y recuperar contenido técnico.</p>
-        </div>
+        <div><h2>Historial y versiones locales</h2><p>Los puntos de guardado permiten revisar y recuperar contenido técnico.</p></div>
         <button disabled={!canEdit} onClick={() => setCreating(true)}>Guardar versión</button>
       </header>
       {feedback && <p role="status">{feedback}</p>}
@@ -37,8 +34,7 @@ export function ProposalHistory({ project }: { project: ProjectSimulation }) {
               </div>
               <div className="summary-actions">
                 <button onClick={() => setComparing(snapshot)}>Comparar con actual</button>
-                <button disabled={!canEdit}
-                  onClick={async () => {
+                <button disabled={!canEdit} onClick={async () => {
                     if (
                       await confirmAction({
                         title: "Restaurar versión",
@@ -67,11 +63,7 @@ export function ProposalHistory({ project }: { project: ProjectSimulation }) {
             <div className="summary-table-scroll">
               <table className="summary-stack-table">
                 <thead>
-                  <tr>
-                    <th>Campo</th>
-                    <th>Versión guardada</th>
-                    <th>Actual</th>
-                  </tr>
+                  <tr><th>Campo</th><th>Versión guardada</th><th>Actual</th></tr>
                 </thead>
                 <tbody>
                   {differences.map((diff, index) => (

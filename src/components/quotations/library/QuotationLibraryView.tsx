@@ -83,9 +83,7 @@ const ChangeIssue: React.FC<{ kind: LibraryKind; id: string; change?: LibraryCha
   const resolve = (resolution: 'accept_server' | 'keep_local') => useSimulationStore.getState().resolveQuotationLibraryConflict(kind, id, resolution);
   const text = change.server === null
     ? 'La eliminaron en el servidor mientras tenía cambios aquí. Conservarla crea una copia nueva.'
-    : change.server
-      ? 'Cambió en el servidor mientras la editabas.'
-      : `El servidor rechazó el cambio: ${change.rejected!.error}`;
+    : change.server ? 'Cambió en el servidor mientras la editabas.' : `El servidor rechazó el cambio: ${change.rejected!.error}`;
   return (
     <div className="ql-issue" role="note">
       <span>{text}</span>
@@ -273,10 +271,7 @@ const SignaturesSection: React.FC<{ writable: boolean }> = ({ writable }) => {
   return (
     <section aria-labelledby="ql-signatures-title" className="ql-section">
       <div className="ql-section-head">
-        <div>
-          <h2 id="ql-signatures-title">Firmas y sellos</h2>
-          <p className="qe-muted">Se importan una vez y se reutilizan en cualquier cotización o plantilla.</p>
-        </div>
+        <div><h2 id="ql-signatures-title">Firmas y sellos</h2><p className="qe-muted">Se importan una vez y se reutilizan en cualquier cotización o plantilla.</p></div>
         {writable && (
           <div className="qe-actions">
             <button type="button" className="qe-btn qe-btn-primary" onClick={() => pick('signature')}><ImageUp className="h-4 w-4" aria-hidden="true" />Importar firma</button>

@@ -18,9 +18,7 @@ import { newEquipmentItemId, savedEquipmentItemId } from "../../utils/equipmentI
 import { canPriceEquipment, effectiveGenericPrice, genericSuggestionFor, priceFeatureActive, type GenericSuggestion } from "../../store/slices/equipmentPriceSlice";
 import { readOnlyReason } from "../../features/equipmentPrices/offerForm";
 
-interface EquipmentManagerSettingsTabProps {
-  isDark: boolean;
-}
+interface EquipmentManagerSettingsTabProps { isDark: boolean; }
 
 export const EquipmentManagerSettingsTab: React.FC<EquipmentManagerSettingsTabProps> = ({ isDark }) => {
   const {
@@ -60,10 +58,7 @@ export const EquipmentManagerSettingsTab: React.FC<EquipmentManagerSettingsTabPr
   const [selectedBrandFilter, setSelectedBrandFilter] = useState<string>("all");
   const [viewMode, setViewMode] = useState<"equipment" | "suppliers">("equipment");
   const [syncingCloud, setSyncingCloud] = useState(false);
-  const [feedbackMessage, setFeedbackMessage] = useState<{
-    type: "success" | "error";
-    text: string;
-  } | null>(null);
+  const [feedbackMessage, setFeedbackMessage] = useState<{ type: "success" | "error"; text: string; } | null>(null);
 
   // Modal State for Edit / Add
   const [assetBusy, setAssetBusy] = useState(false);
@@ -103,8 +98,7 @@ export const EquipmentManagerSettingsTab: React.FC<EquipmentManagerSettingsTabPr
       }
       if (event.key === "Tab") {
         const items = Array.from(editorRef.current?.querySelectorAll<HTMLElement>("button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled)") || []);
-        const first = items[0],
-          last = items.at(-1);
+        const first = items[0], last = items.at(-1);
         if (event.shiftKey && document.activeElement === first) {
           event.preventDefault();
           last?.focus();
@@ -172,9 +166,7 @@ export const EquipmentManagerSettingsTab: React.FC<EquipmentManagerSettingsTabPr
       if (!searchQuery.trim()) return true;
       const q = searchQuery.toLowerCase().trim();
       return (
-        item.displayName.toLowerCase().includes(q) ||
-        (item.brand || "").toLowerCase().includes(q) ||
-        (item.modelSeries || "").toLowerCase().includes(q) ||
+        item.displayName.toLowerCase().includes(q) || (item.brand || "").toLowerCase().includes(q) || (item.modelSeries || "").toLowerCase().includes(q) ||
         (item.category && item.category.toLowerCase().includes(q)) ||
         (item.powerW && `${item.powerW}w`.includes(q)) ||
         (item.powerKW && `${item.powerKW}kw`.includes(q)) ||
@@ -243,8 +235,7 @@ export const EquipmentManagerSettingsTab: React.FC<EquipmentManagerSettingsTabPr
     const activeUser = live.syncSettings.currentUser;
     if (
       activeUser &&
-      (!isWriterRole(activeUser.role) ||
-        (existing?.organizationId && existing.organizationId !== activeUser.organizationId) ||
+      (!isWriterRole(activeUser.role) || (existing?.organizationId && existing.organizationId !== activeUser.organizationId) ||
         (existing?.syncServerUrl && existing.syncServerUrl.trim().replace(/\/+$/, "") !== live.syncSettings.serverUrl.trim().replace(/\/+$/, "")))
     ) {
       setFeedbackMessage({ type: "error", text: "No puedes modificar este modelo en el ámbito actual." });
@@ -334,14 +325,8 @@ export const EquipmentManagerSettingsTab: React.FC<EquipmentManagerSettingsTabPr
     setFeedbackMessage(null);
     try {
       const res = await syncEquipmentWithServer();
-      if (res.success) {
-        setFeedbackMessage({ type: "success", text: res.message });
-      } else {
-        setFeedbackMessage({ type: "error", text: res.message });
-      }
-    } catch (e: any) {
-      setFeedbackMessage({ type: "error", text: e.message || "Error de conexión con el servidor" });
-    } finally {
+      if (res.success) { setFeedbackMessage({ type: "success", text: res.message }); } else { setFeedbackMessage({ type: "error", text: res.message }); }
+    } catch (e: any) { setFeedbackMessage({ type: "error", text: e.message || "Error de conexión con el servidor" }); } finally {
       setSyncingCloud(false);
       setTimeout(() => setFeedbackMessage(null), 5000);
     }
@@ -375,10 +360,7 @@ export const EquipmentManagerSettingsTab: React.FC<EquipmentManagerSettingsTabPr
           </p>
         </div>
         <div className="flex flex-wrap gap-2 [[data-settings-shell=mobile]_&]:grid [[data-settings-shell=mobile]_&]:grid-cols-1">
-          <button className={button} onClick={openAIPriceCatalogModal} disabled={!canEdit}>
-            <DollarSign size={16} />
-            Importar lista de precios
-          </button>
+          <button className={button} onClick={openAIPriceCatalogModal} disabled={!canEdit}><DollarSign size={16} />Importar lista de precios</button>
           <AddEquipmentMenu disabled={!canEdit} onManual={() => handleOpenAdd(selectedTypeFilter === "all" ? "panel" : selectedTypeFilter)} onDatasheet={openAIDatasheetModal} />
         </div>
       </header>
@@ -395,8 +377,7 @@ export const EquipmentManagerSettingsTab: React.FC<EquipmentManagerSettingsTabPr
           ))}
         </div>
         <button className={`${button} [[data-settings-shell=mobile]_&]:w-full`} disabled={syncingCloud || !syncSettings.authToken}
-          title={syncSettings.authToken ? undefined : restrictionText(sessionStatus(syncSettings) === "reauth_required" ? "reauth_required" : "signed_out", "sincronizar el catálogo").message}
-          onClick={handleSyncCloud}>
+          title={syncSettings.authToken ? undefined : restrictionText(sessionStatus(syncSettings) === "reauth_required" ? "reauth_required" : "signed_out", "sincronizar el catálogo").message} onClick={handleSyncCloud}>
           <RefreshCw size={15} className={syncingCloud ? "animate-spin" : ""} />
           {syncingCloud ? "Sincronizando…" : "Sincronizar catálogo"}
         </button>
@@ -420,8 +401,7 @@ export const EquipmentManagerSettingsTab: React.FC<EquipmentManagerSettingsTabPr
             </label>
             <label>
               <span className="sr-only">Tipo de equipo</span>
-              <select value={selectedTypeFilter} onChange={(event) => { setSelectedTypeFilter(event.target.value as EquipmentType | "all"); setSelectedBrandFilter("all"); }}
-                className={`${control} w-full`}>
+              <select value={selectedTypeFilter} onChange={(event) => { setSelectedTypeFilter(event.target.value as EquipmentType | "all"); setSelectedBrandFilter("all"); }} className={`${control} w-full`}>
                 <option value="all">Todos los tipos</option>
                 <option value="panel">Paneles ({panelCount})</option>
                 <option value="inverter">Inversores ({inverterCount})</option>

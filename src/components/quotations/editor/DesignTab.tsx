@@ -1,6 +1,6 @@
 import React, { useId, useState } from 'react';
 import { LayoutTemplate, PenLine, Pipette, Save } from 'lucide-react';
-import { QUOTATION_LIBRARY_LIMITS, defaultQuotationSignature, designFromTemplate, templateFromQuotation, type QuotationDesign } from '../../../../shared/quotations';
+import { QUOTATION_LIBRARY_LIMITS, defaultQuotationSignature, designFromTemplate, type QuotationDesign } from '../../../../shared/quotations';
 import type { QuotationContent } from '../../../types/quotation';
 import type { QuotationSignature, QuotationTemplate } from '../../../types/quotationLibrary';
 import { setDesign } from '../../../domain/quotationEdit';
@@ -95,10 +95,7 @@ export const DesignTab: React.FC<DesignTabProps> = ({ content, readOnly, canSave
           {LAYOUTS.map((layout) => (
             <button key={layout.value} type="button" className="qe-layout" aria-pressed={design.layout === layout.value} disabled={readOnly} onClick={() => change({ layout: layout.value })}>
               <LayoutThumb layout={layout.value} accent={customAccent ?? design.accent} />
-              <span className="qe-layout-text">
-                <span className="qe-layout-name">{layout.label}</span>
-                <span className="qe-layout-hint">{layout.hint}</span>
-              </span>
+              <span className="qe-layout-text"><span className="qe-layout-name">{layout.label}</span><span className="qe-layout-hint">{layout.hint}</span></span>
             </button>
           ))}
         </div>
@@ -127,28 +124,21 @@ export const DesignTab: React.FC<DesignTabProps> = ({ content, readOnly, canSave
       <section className="qe-card" aria-labelledby="qe-appearance-title">
         <div className="qe-card-head"><h2 id="qe-appearance-title">Apariencia</h2></div>
         <div className="qe-setting">
-          <div className="qe-setting-text">
-            <span id="qe-accent-label">Color de acento</span>
-            <small>Encabezado, número y tabla</small>
-          </div>
+          <div className="qe-setting-text"><span id="qe-accent-label">Color de acento</span><small>Encabezado, número y tabla</small></div>
           <div className="qe-swatches" role="group" aria-labelledby="qe-accent-label">
             {ACCENT_SWATCHES.map((swatch) => (
               <button key={swatch.value} type="button" className="qe-swatch" style={{ background: swatch.value }} aria-label={swatch.label} title={swatch.label} aria-pressed={design.accent === swatch.value} disabled={readOnly} onClick={() => change({ accent: swatch.value })} />
             ))}
             <label className="qe-swatch-custom" data-selected={!isSwatch} title="Color personalizado" style={!isSwatch ? { background: customAccent ?? design.accent } : undefined}>
               <span className="sr-only">Color personalizado</span>
-              <input type="color" value={customAccent ?? design.accent} disabled={readOnly}
-                onChange={(event) => { setCustomAccent(event.target.value); onPreviewAccent?.(event.target.value.toLowerCase()); }}
+              <input type="color" value={customAccent ?? design.accent} disabled={readOnly} onChange={(event) => { setCustomAccent(event.target.value); onPreviewAccent?.(event.target.value.toLowerCase()); }}
                 onBlur={() => { if (customAccent && customAccent !== design.accent) change({ accent: customAccent.toLowerCase() }); setCustomAccent(null); onPreviewAccent?.(null); }} />
               {isSwatch && <Pipette className="h-3.5 w-3.5" aria-hidden="true" />}
             </label>
           </div>
         </div>
         <div className="qe-setting">
-          <div className="qe-setting-text">
-            <span id="qe-font-label">Tipografía de títulos</span>
-            <small>Título y total general</small>
-          </div>
+          <div className="qe-setting-text"><span id="qe-font-label">Tipografía de títulos</span><small>Título y total general</small></div>
           <div className="qe-segmented qe-segmented-compact" role="group" aria-labelledby="qe-font-label">
             <button type="button" aria-pressed={design.typography === 'sans'} disabled={readOnly} onClick={() => change({ typography: 'sans' })}>Sans</button>
             <button type="button" aria-pressed={design.typography === 'serif'} disabled={readOnly} style={{ fontFamily: 'Georgia, serif' }} onClick={() => change({ typography: 'serif' })}>Serif</button>
@@ -208,6 +198,3 @@ export const DesignTab: React.FC<DesignTabProps> = ({ content, readOnly, canSave
     </>
   );
 };
-
-/** Contenido de plantilla a partir de la cotización (lo usa «Guardar como plantilla»). */
-export const templateContentOf = (content: QuotationContent, name: string) => templateFromQuotation(content, name);

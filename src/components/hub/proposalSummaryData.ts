@@ -32,7 +32,5 @@ export function savingsPresentation(project: Pick<ProjectSimulation, 'rates'> | 
 /** «N años» de retorno simple, «no se alcanza» o el estado sin comparación. */
 export function paybackLabel(summary: FinancialSummaryResult, savings: SavingsPresentation): string {
   if (!savings.comparable) return savings.noSavingsLabel;
-  return isPaybackReached(summary) && Number.isFinite(summary.paybackYears) && summary.paybackYears > 0
-    ? `${summary.paybackYears.toFixed(1)} años`
-    : PAYBACK_NOT_REACHED_LABEL;
+  return isPaybackReached(summary) && Number.isFinite(summary.paybackYears) && summary.paybackYears > 0 ? `${summary.paybackYears.toFixed(1)} años` : PAYBACK_NOT_REACHED_LABEL;
 }

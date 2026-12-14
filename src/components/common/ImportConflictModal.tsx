@@ -22,8 +22,7 @@ export const ImportConflictModal: React.FC = () => {
   return (
     // z-[60]: por encima de Ajustes (z-50 en el móvil), desde donde también se importa.
     <div className="mobile-sheet-backdrop fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/80 backdrop-blur-xs animate-in fade-in duration-200">
-      <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="import-conflict-title" tabIndex={-1}
-        onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); cancelImportConflict(); } }}
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="import-conflict-title" tabIndex={-1} onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); cancelImportConflict(); } }}
         className={`mobile-sheet w-full max-w-lg rounded-2xl focus:outline-none border shadow-2xl overflow-hidden animate-in zoom-in-95 duration-200 transition-colors bg-white border-slate-200 text-slate-900 dark:bg-[#181822] dark:border-[#2e2e42] dark:text-zinc-100`}>
         {/* Header */}
         <div className={`mobile-sheet-head p-5 border-b flex items-start justify-between gap-3 bg-slate-50 border-slate-200 dark:bg-[#1f1f2c] dark:border-[#2e2e42]`}>
@@ -71,11 +70,7 @@ export const ImportConflictModal: React.FC = () => {
           <div className="space-y-2.5">
             {/* Option 1: Next Sequence */}
             <button onClick={() => resolveImportConflict('next_sequence')}
-              className={`w-full p-3.5 rounded-xl border text-left flex items-start gap-3 transition-all cursor-pointer group ${
-                isDark
-                  ? 'bg-[#1e1e2c] border-[#383850] hover:border-emerald-500 hover:bg-[#252538]'
-                  : 'bg-white border-slate-200 hover:border-emerald-500 hover:bg-emerald-50/40 shadow-xs hover:shadow-md'
-              }`}>
+              className={`w-full p-3.5 rounded-xl border text-left flex items-start gap-3 transition-all cursor-pointer group ${isDark ? 'bg-[#1e1e2c] border-[#383850] hover:border-emerald-500 hover:bg-[#252538]' : 'bg-white border-slate-200 hover:border-emerald-500 hover:bg-emerald-50/40 shadow-xs hover:shadow-md'}`}>
               <div className="w-8 h-8 rounded-lg bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shrink-0 mt-0.5 group-hover:scale-110 transition-transform">
                 <Hash className="w-4 h-4" />
               </div>
@@ -90,11 +85,7 @@ export const ImportConflictModal: React.FC = () => {
 
             {/* Option 2: Save as Version / Copy */}
             <button onClick={() => resolveImportConflict('copy_version')}
-              className={`w-full p-3.5 rounded-xl border text-left flex items-start gap-3 transition-all cursor-pointer group ${
-                isDark
-                  ? 'bg-[#1e1e2c] border-[#383850] hover:border-indigo-500 hover:bg-[#252538]'
-                  : 'bg-white border-slate-200 hover:border-indigo-500 hover:bg-indigo-50/40 shadow-xs hover:shadow-md'
-              }`}>
+              className={`w-full p-3.5 rounded-xl border text-left flex items-start gap-3 transition-all cursor-pointer group ${isDark ? 'bg-[#1e1e2c] border-[#383850] hover:border-indigo-500 hover:bg-[#252538]' : 'bg-white border-slate-200 hover:border-indigo-500 hover:bg-indigo-50/40 shadow-xs hover:shadow-md'}`}>
               <div className="w-8 h-8 rounded-lg bg-indigo-500/10 border border-indigo-500/30 flex items-center justify-center text-indigo-400 shrink-0 mt-0.5 group-hover:scale-110 transition-transform">
                 <Copy className="w-4 h-4" />
               </div>
@@ -106,11 +97,7 @@ export const ImportConflictModal: React.FC = () => {
 
             {/* Option 3: Overwrite Existing */}
             <button onClick={() => resolveImportConflict('overwrite')}
-              className={`w-full p-3.5 rounded-xl border text-left flex items-start gap-3 transition-all cursor-pointer group ${
-                isDark
-                  ? 'bg-[#1e1e2c] border-[#383850] hover:border-amber-500 hover:bg-[#252538]'
-                  : 'bg-white border-slate-200 hover:border-amber-500 hover:bg-amber-50/40 shadow-xs hover:shadow-md'
-              }`}>
+              className={`w-full p-3.5 rounded-xl border text-left flex items-start gap-3 transition-all cursor-pointer group ${isDark ? 'bg-[#1e1e2c] border-[#383850] hover:border-amber-500 hover:bg-[#252538]' : 'bg-white border-slate-200 hover:border-amber-500 hover:bg-amber-50/40 shadow-xs hover:shadow-md'}`}>
               <div className="w-8 h-8 rounded-lg bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-400 shrink-0 mt-0.5 group-hover:scale-110 transition-transform">
                 <Replace className="w-4 h-4" />
               </div>

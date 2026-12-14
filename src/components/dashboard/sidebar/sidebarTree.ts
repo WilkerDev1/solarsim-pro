@@ -9,11 +9,9 @@ export const TREE = {
   row: 'flex items-center justify-between px-3 py-2 rounded-xl cursor-pointer transition-all',
   rowIdle: 'text-slate-700 dark:text-zinc-300 hover:bg-slate-100/80 dark:hover:bg-[#202634]',
   /** Sección general («Propuestas», «Cotizaciones») seleccionada. */
-  rowGeneralSelected:
-    'bg-emerald-50/80 text-emerald-900 border border-emerald-200/60 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800/40 font-bold shadow-2xs',
+  rowGeneralSelected: 'bg-emerald-50/80 text-emerald-900 border border-emerald-200/60 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800/40 font-bold shadow-2xs',
   /** Carpeta seleccionada. */
-  rowFolderSelected:
-    'bg-emerald-50 text-emerald-900 border border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800/60 font-bold shadow-2xs',
+  rowFolderSelected: 'bg-emerald-50 text-emerald-900 border border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800/60 font-bold shadow-2xs',
   /** Sección «Equipo» (se pliega; no se selecciona). */
   rowTeam:
     'flex items-center justify-between px-3 py-2 rounded-xl text-slate-700 dark:text-zinc-300 hover:bg-slate-100/80 dark:hover:bg-[#202634] cursor-pointer transition-colors',
@@ -37,13 +35,11 @@ export const TREE = {
   /** Cabecera «Carpetas» con el «+» de administrador. */
   foldersHeader: 'flex items-center justify-between px-3 pt-2',
   foldersLabel: 'text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-zinc-500',
-  foldersAdd:
-    'p-1 rounded-md text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-400 hover:bg-slate-100 dark:hover:bg-[#202634] transition-colors cursor-pointer',
+  foldersAdd: 'p-1 rounded-md text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-400 hover:bg-slate-100 dark:hover:bg-[#202634] transition-colors cursor-pointer',
   foldersEmpty: 'px-3 py-3 text-center border border-dashed border-slate-200 dark:border-[#272f3e] rounded-xl my-1',
   foldersEmptyText: 'text-[11px] text-slate-400 dark:text-zinc-500',
   foldersEmptyAction: 'mt-1 text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold hover:underline',
-  folderEdit:
-    'p-1 rounded text-slate-400 hover:text-slate-700 dark:hover:text-white transition-colors cursor-pointer hover:bg-slate-200/50 dark:hover:bg-[#242b3b]',
+  folderEdit: 'p-1 rounded text-slate-400 hover:text-slate-700 dark:hover:text-white transition-colors cursor-pointer hover:bg-slate-200/50 dark:hover:bg-[#242b3b]',
   /** Carpeta bajo un arrastre. */
   dropTarget: 'ring-2 ring-emerald-500 bg-emerald-50/50 dark:bg-emerald-950/40',
   /** Sección general bajo un arrastre. */
@@ -56,6 +52,4 @@ export const folderColor = (color: string | undefined) => color || '#10b981';
 
 /** Elemento de una sublista con su estado: el seleccionado en la vista de al lado se marca en verde. */
 export const treeItemClass = (selected: boolean) =>
-  selected
-    ? TREE.item.replace('text-slate-600 dark:text-zinc-400', 'text-emerald-900 dark:text-emerald-300 bg-emerald-50/80 dark:bg-emerald-950/40 font-semibold')
-    : TREE.item;
+  selected ? TREE.item.replace('text-slate-600 dark:text-zinc-400', 'text-emerald-900 dark:text-emerald-300 bg-emerald-50/80 dark:bg-emerald-950/40 font-semibold') : TREE.item;

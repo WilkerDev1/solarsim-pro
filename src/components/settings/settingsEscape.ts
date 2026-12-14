@@ -1,11 +1,7 @@
 /** Modales abiertos cuyo Escape es suyo: el <dialog> nativo abierto (ofertas, confirmación) y los diálogos aria-modal. */
 export const OPEN_MODAL_SELECTOR = 'dialog[open], [aria-modal="true"]';
 
-export interface EscapeLikeEvent {
-  key: string;
-  defaultPrevented: boolean;
-  target: unknown;
-}
+export interface EscapeLikeEvent { key: string; defaultPrevented: boolean; target: unknown; }
 
 /**
  * ¿Un keydown en la ventana debe cerrar Ajustes («Esc = Volver a SolarSim»)? Solo si es Escape, ningún control lo

@@ -23,19 +23,9 @@ export const CommitNumberField: React.FC<CommitNumberFieldProps> = ({ value, onC
   };
 
   return (
-    <Field
-      {...rest}
-      type="number"
-      mono
-      min={min}
-      max={max}
-      value={draft ?? value}
-      onChange={setDraft}
-      onBlur={commit}
-      onKeyDown={(event) => {
+    <Field {...rest} type="number" mono min={min} max={max} value={draft ?? value} onChange={setDraft} onBlur={commit} onKeyDown={(event) => {
         onKeyDown?.(event);
         if (event.key === 'Enter') commit();
-      }}
-    />
+      }} />
   );
 };

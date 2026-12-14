@@ -21,8 +21,7 @@ export const SIDEBAR_SCROLL_CLASS = 'flex flex-col flex-1 overflow-y-auto';
 
 /** Borde derecho que se arrastra con el ratón para cambiar el ancho (`useResizableSidebar`). */
 export const SidebarResizeHandle: React.FC<{ isResizing: boolean; onMouseDown: (e: React.MouseEvent) => void }> = ({ isResizing, onMouseDown }) => (
-  <div onMouseDown={onMouseDown}
-    className={`absolute top-0 right-0 w-2 h-full cursor-col-resize z-40 transition-colors group select-none ${isResizing ? 'bg-emerald-500/40' : 'hover:bg-emerald-500/25'}`}
+  <div onMouseDown={onMouseDown} className={`absolute top-0 right-0 w-2 h-full cursor-col-resize z-40 transition-colors group select-none ${isResizing ? 'bg-emerald-500/40' : 'hover:bg-emerald-500/25'}`}
     title="Arrastra con el ratón para cambiar el ancho de la barra lateral">
     <div className={`w-[2px] h-full mx-auto transition-colors ${isResizing ? 'bg-emerald-500' : 'group-hover:bg-emerald-500/60'}`} />
   </div>
@@ -93,8 +92,7 @@ export function SidebarFolderSyncNotices() {
     const { currentUser: user, serverUrl } = s.syncSettings;
     if (!user || !canWrite(user)) return null;
     const { hold } = uploadHolds(s, { serverUrl, organizationId: user.organizationId, userId: user.id });
-    return heldProposalsText(pendingUploads(s.projects, serverUrl, user.organizationId)
-      .flatMap((project) => hold(project) ?? []).filter((held) => held.foreign));
+    return heldProposalsText(pendingUploads(s.projects, serverUrl, user.organizationId).flatMap((project) => hold(project) ?? []).filter((held) => held.foreign));
   });
   return (
     <>

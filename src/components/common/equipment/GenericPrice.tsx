@@ -94,9 +94,7 @@ export function GenericPriceCard({ item, active: isActive }: { item: SolarEquipm
         {draft === null && (
           <p className="offers-generic-value">
             {generic ? (
-              <>
-                <strong>{formatGenericUSD(generic.priceUSD)}</strong> <span>desde el {formatGenericDate(generic.observedAt)}</span>
-              </>
+              <><strong>{formatGenericUSD(generic.priceUSD)}</strong> <span>desde el {formatGenericDate(generic.observedAt)}</span></>
             ) : <span>Sin precio genérico</span>}
           </p>
         )}

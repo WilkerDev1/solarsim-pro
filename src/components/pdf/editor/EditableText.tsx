@@ -30,49 +30,28 @@ export const EditableText: React.FC<EditableTextProps> = ({ k, as = 'span', clas
   const Tag = as as React.ElementType;
   const content = children ? children(resolved.text) : <RichText text={resolved.text} format={definition.format} boldClassName={boldClassName} boldStyle={boldStyle} />;
 
-  if (!editor.canEdit) {
-    return <Tag className={className} style={style} data-doc-text={k}>{content}</Tag>;
-  }
+  if (!editor.canEdit) { return <Tag className={className} style={style} data-doc-text={k}>{content}</Tag>; }
 
   if (editor.activeKey === k && editor.activeInstance === instance) {
     return (
-      <RichTextEditor
-        ref={editor.editorRef}
-        definition={definition}
-        text={resolved.text}
-        as={['ul', 'li', 'td', 'th'].includes(as) || (definition.multiline && as === 'span') ? 'div' : Tag}
-        className={className}
-        style={style}
-        placeholder={placeholder}
-        onCommit={(value) => {
+      <RichTextEditor ref={editor.editorRef} definition={definition} text={resolved.text} as={['ul', 'li', 'td', 'th'].includes(as) || (definition.multiline && as === 'span') ? 'div' : Tag} className={className}
+        style={style} placeholder={placeholder} onCommit={(value) => {
           if (value !== resolved.text) editor.setText(k, value);
           editor.setActiveKey(null);
-        }}
-        onCancel={() => editor.setActiveKey(null)}
-      />
+        }} onCancel={() => editor.setActiveKey(null)} />
     );
   }
 
   return (
-    <Tag
-      className={`relative group/edit cursor-pointer rounded-md outline-dashed outline-1 outline-transparent hover:outline-blue-500/80 hover:bg-blue-50/50 ${className}`}
-      style={style}
-      data-doc-text={k}
-      role="button"
-      tabIndex={0}
-      title={`Editar: ${definition.label}`}
-      onClick={() => editor.setActiveKey(k, instance)}
-      onKeyDown={(event: React.KeyboardEvent) => {
+    <Tag className={`relative group/edit cursor-pointer rounded-md outline-dashed outline-1 outline-transparent hover:outline-blue-500/80 hover:bg-blue-50/50 ${className}`} style={style} data-doc-text={k} role="button"
+      tabIndex={0} title={`Editar: ${definition.label}`} onClick={() => editor.setActiveKey(k, instance)} onKeyDown={(event: React.KeyboardEvent) => {
         if (event.key === 'Enter' || event.key === ' ') {
           event.preventDefault();
           editor.setActiveKey(k, instance);
         }
-      }}
-    >
-      <span
-        data-pdf-chrome
-        className="absolute -top-3.5 right-1 opacity-0 group-hover/edit:opacity-100 transition-opacity bg-blue-600 text-white text-[9px] font-bold px-2 py-0.5 rounded-md shadow-md flex items-center gap-1.5 pointer-events-none z-30 tracking-tight normal-case whitespace-nowrap"
-      >
+      }}>
+      <span data-pdf-chrome
+        className="absolute -top-3.5 right-1 opacity-0 group-hover/edit:opacity-100 transition-opacity bg-blue-600 text-white text-[9px] font-bold px-2 py-0.5 rounded-md shadow-md flex items-center gap-1.5 pointer-events-none z-30 tracking-tight normal-case whitespace-nowrap">
         <Pencil className="w-2.5 h-2.5" />
         {definition.label}
         {resolved.isCustomized && <span className="w-1.5 h-1.5 rounded-full bg-amber-300" title="Personalizado" />}

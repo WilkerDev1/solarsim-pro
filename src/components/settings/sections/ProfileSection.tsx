@@ -17,8 +17,7 @@ export const ProfileSection: React.FC = () => {
   const mounted = useRef(true);
   const authRequest = useRef(0);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
-  const requestCurrent = (generation: number, request?: number) => mounted.current &&
-    useSimulationStore.getState().sessionGeneration === generation &&
+  const requestCurrent = (generation: number, request?: number) => mounted.current && useSimulationStore.getState().sessionGeneration === generation &&
     (request === undefined || request === authRequest.current);
 
   // Session verification state
@@ -36,9 +35,7 @@ export const ProfileSection: React.FC = () => {
     if (res.valid) {
       setSessionFeedback({ type: 'success', message: '¡Sesión activa y verificada con el servidor! Token renovado correctamente.' });
       setTimeout(() => { if (requestCurrent(generation)) setSessionFeedback(null); }, 4000);
-    } else {
-      setSessionFeedback({ type: 'error', message: res.error || 'La sesión no pudo ser verificada. Por favor vuelve a iniciar sesión.' });
-    }
+    } else { setSessionFeedback({ type: 'error', message: res.error || 'La sesión no pudo ser verificada. Por favor vuelve a iniciar sesión.' }); }
   };
 
   const isAuthenticated = !!syncSettings.authToken;
@@ -61,9 +58,7 @@ export const ProfileSection: React.FC = () => {
       setReauthPassword('');
       setSessionFeedback({ type: 'success', message: '¡Sesión reanudada con éxito! Sincronización activa.' });
       setTimeout(() => { if (requestCurrent(generation, request)) setSessionFeedback(null); }, 3500);
-    } else {
-      setReauthError(res.error || 'Contraseña incorrecta o fallo al reanudar sesión');
-    }
+    } else { setReauthError(res.error || 'Contraseña incorrecta o fallo al reanudar sesión'); }
   };
 
   const displayRole = normalizeRole(currentUser?.role);
@@ -90,15 +85,7 @@ export const ProfileSection: React.FC = () => {
                 </div>
               </div>
               <span
-                className={`text-[10px] px-2.5 py-0.5 rounded-full font-bold uppercase tracking-wider border ${
-                  !isAuthenticated
-                    ? 'bg-amber-50 text-amber-700 border-amber-300 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800'
-                    : isAdminRole(currentUser.role)
-                    ? 'bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-800'
-                    : isReaderRole(currentUser.role)
-                    ? 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800'
-                    : 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800'
-                }`}>{!isAuthenticated ? 'Reautenticación Requerida' : displayRole}</span>
+                className={`text-[10px] px-2.5 py-0.5 rounded-full font-bold uppercase tracking-wider border ${!isAuthenticated ? 'bg-amber-50 text-amber-700 border-amber-300 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800' : isAdminRole(currentUser.role) ? 'bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-800' : isReaderRole(currentUser.role) ? 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800' : 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800'}`}>{!isAuthenticated ? 'Reautenticación Requerida' : displayRole}</span>
             </div>
 
             {/* Campos de Usuario */}
@@ -152,11 +139,7 @@ export const ProfileSection: React.FC = () => {
 
               {sessionFeedback && (
                 <div
-                  className={`p-3 rounded-xl text-xs flex items-center gap-2 ${
-                    sessionFeedback.type === 'success'
-                      ? 'bg-emerald-50 border border-emerald-200 text-emerald-700 dark:bg-emerald-950/40 dark:border-emerald-800'
-                      : 'bg-rose-50 border border-rose-200 text-rose-700 dark:bg-rose-950/40 dark:border-rose-800'
-                  }`}>
+                  className={`p-3 rounded-xl text-xs flex items-center gap-2 ${sessionFeedback.type === 'success' ? 'bg-emerald-50 border border-emerald-200 text-emerald-700 dark:bg-emerald-950/40 dark:border-emerald-800' : 'bg-rose-50 border border-rose-200 text-rose-700 dark:bg-rose-950/40 dark:border-rose-800'}`}>
                   {sessionFeedback.type === 'success' ? <CheckCircle2 className="w-4 h-4 shrink-0" /> : <AlertCircle className="w-4 h-4 shrink-0" />}
                   <span className="font-medium">{sessionFeedback.message}</span>
                 </div>

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { BatteryCharging, Cpu, Sun } from 'lucide-react';
 import type { SolarEquipmentItem } from '../../../types/equipment';
 import { useEquipmentAssetPreview } from '../../../features/equipmentPreview/useEquipmentAssetPreview';

@@ -15,17 +15,9 @@ import { isForeignAnnex, manualAnnexKey, manualAnnexRegistry, type ManualAnnexSy
 import { reattachedAnnexList, retryManualAnnex } from '../../../store/sync/manualAnnexSync';
 import { useShellMode } from '../../../features/shell/useShellMode';
 
-interface PDFAttachmentsSectionProps {
-  isDark: boolean;
-  project?: ProjectSimulation;
-  updateDocumentCustomization?: (customization: Partial<DocumentCustomization>) => void;
-}
+interface PDFAttachmentsSectionProps { isDark: boolean; project?: ProjectSimulation; updateDocumentCustomization?: (customization: Partial<DocumentCustomization>) => void; }
 
-export const PDFAttachmentsSection: React.FC<PDFAttachmentsSectionProps> = ({
-  isDark,
-  project,
-  updateDocumentCustomization,
-}) => {
+export const PDFAttachmentsSection: React.FC<PDFAttachmentsSectionProps> = ({ isDark, project, updateDocumentCustomization }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   // Móvil: «Añadir PDF» es un botón (sin zona de arrastre) y los anexos se ordenan con ↑ / ↓.
   const mobile = useShellMode() === 'mobile';
@@ -45,9 +37,7 @@ export const PDFAttachmentsSection: React.FC<PDFAttachmentsSectionProps> = ({
   const activeProjectId = useSimulationStore((s) => s.activeProjectId);
   const catalog = useSimulationStore(s => s.equipmentCatalog);
   const sync = useSimulationStore(s => s.syncSettings);
-  const storeProject = useSimulationStore((s) =>
-    s.projects.find((p) => p.id === s.activeProjectId) || s.getActiveProject()
-  );
+  const storeProject = useSimulationStore((s) => s.projects.find((p) => p.id === s.activeProjectId) || s.getActiveProject());
   const currentProject = storeProject || project;
 
   const doUpdateDoc = (partial: Partial<DocumentCustomization>) => {
@@ -55,9 +45,7 @@ export const PDFAttachmentsSection: React.FC<PDFAttachmentsSectionProps> = ({
     if (live.activeProjectId !== currentProject?.id || live.projects.find(p => p.id === currentProject.id)?.isDeleted) return;
     live.updateDocumentCustomization(partial);
     if (updateDocumentCustomization) {
-      try {
-        updateDocumentCustomization(partial);
-      } catch (_) {}
+      try { updateDocumentCustomization(partial); } catch (_) {}
     }
   };
 
@@ -86,9 +74,7 @@ export const PDFAttachmentsSection: React.FC<PDFAttachmentsSectionProps> = ({
     return () => { cancelled = true; };
   }, [currentProject?.id, currentProject?.customization?.attachedPdfs]);
 
-  if (!currentProject) {
-    return null;
-  }
+  if (!currentProject) { return null; }
 
   const attachedPdfs: AttachedPDFDocument[] = currentProject.customization?.attachedPdfs || [];
   const enabledAttachments = attachedPdfs.filter((att) => att.enabled);
@@ -140,26 +126,21 @@ export const PDFAttachmentsSection: React.FC<PDFAttachmentsSectionProps> = ({
       setFeedbackMsg('✓ PDF adjuntado de nuevo en el mismo anexo. Se subirá al servidor al sincronizar.');
       setTimeout(() => setFeedbackMsg(null), 5000);
       void retryManualAnnex(useSimulationStore.getState, target, id, { reattached: true });
-    } catch (error) {
-      setUploadError(error instanceof Error ? error.message : 'No se pudo volver a adjuntar el PDF.');
-    }
+    } catch (error) { setUploadError(error instanceof Error ? error.message : 'No se pudo volver a adjuntar el PDF.'); }
   };
 
   const handleProcessFiles = async (files: FileList | File[], sourceKeys: string[] = []) => {
     const session = useSimulationStore.getState().sessionGeneration;
     const ensureTarget = () => {
       const live = useSimulationStore.getState();
-      if (live.sessionGeneration !== session || live.activeProjectId !== currentProject.id ||
-          !live.projects.some(p => p.id === currentProject.id && !p.isDeleted))
+      if (live.sessionGeneration !== session || live.activeProjectId !== currentProject.id || !live.projects.some(p => p.id === currentProject.id && !p.isDeleted))
         throw new Error('La propuesta o sesión cambió. Vuelve a adjuntar en la propuesta elegida.');
     };
     setUploadError(null);
     setFeedbackMsg(null);
     setIsUploading(true);
 
-    const pdfFiles = Array.from(files).filter(
-      (f) => f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf')
-    );
+    const pdfFiles = Array.from(files).filter((f) => f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf'));
 
     if (pdfFiles.length === 0) {
       setUploadError('Por favor selecciona únicamente archivos en formato PDF (.pdf).');
@@ -176,16 +157,9 @@ export const PDFAttachmentsSection: React.FC<PDFAttachmentsSectionProps> = ({
         const bufferCopy = fileBuffer.slice(0);
 
         let pageCount = 1;
-        try {
-          pageCount = await PDFMergeService.getPdfPageCount(bufferCopy);
-        } catch (pageErr) {
-          console.warn('Advertencia leyendo páginas de PDF (usando 1 por defecto):', pageErr);
-        }
+        try { pageCount = await PDFMergeService.getPdfPageCount(bufferCopy); } catch (pageErr) { console.warn('Advertencia leyendo páginas de PDF (usando 1 por defecto):', pageErr); }
 
-        const cleanName = file.name
-          .replace(/\.pdf$/i, '')
-          .replace(/[_-]+/g, ' ')
-          .trim();
+        const cleanName = file.name.replace(/\.pdf$/i, '').replace(/[_-]+/g, ' ').trim();
 
         const docId = `att-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
 
@@ -215,9 +189,7 @@ export const PDFAttachmentsSection: React.FC<PDFAttachmentsSectionProps> = ({
       const currentList = latestProj.customization?.attachedPdfs || [];
       const updatedList = [...currentList, ...newItems];
 
-      doUpdateDoc({
-        attachedPdfs: updatedList,
-      });
+      doUpdateDoc({ attachedPdfs: updatedList });
 
       setFeedbackMsg(`✓ ¡${newItems.length} archivo(s) PDF adjuntado(s) exitosamente! Listo para fusionar al exportar.`);
       setTimeout(() => setFeedbackMsg(null), 5000);
@@ -226,9 +198,7 @@ export const PDFAttachmentsSection: React.FC<PDFAttachmentsSectionProps> = ({
       setUploadError(err.message || 'Ocurrió un error al leer y procesar los archivos PDF.');
     } finally {
       setIsUploading(false);
-      if (fileInputRef.current) {
-        fileInputRef.current.value = '';
-      }
+      if (fileInputRef.current) { fileInputRef.current.value = ''; }
     }
   };
 
@@ -271,34 +241,16 @@ export const PDFAttachmentsSection: React.FC<PDFAttachmentsSectionProps> = ({
         return;
       }
       await handleProcessFiles([new File([blob], datasheetFileName(source.item.displayName), { type: 'application/pdf' })], [source.key]);
-    } catch (error) {
-      setUploadError(error instanceof Error ? error.message : 'No se pudo adjuntar la ficha del catálogo.');
-    } finally {
+    } catch (error) { setUploadError(error instanceof Error ? error.message : 'No se pudo adjuntar la ficha del catálogo.'); } finally {
       clearTimeout(timeout);
       setIsUploading(false);
     }
   };
 
-  const handleToggleEnabled = (id: string, enabled: boolean) => {
-    const list = getLatestAttachments();
-    doUpdateDoc({
-      attachedPdfs: list.map((att) => (att.id === id ? { ...att, enabled } : att)),
-    });
-  };
-
-  const handleToggleAddToToc = (id: string, addToTableOfContents: boolean) => {
-    const list = getLatestAttachments();
-    doUpdateDoc({
-      attachedPdfs: list.map((att) => (att.id === id ? { ...att, addToTableOfContents } : att)),
-    });
-  };
-
-  const handleUpdateTitle = (id: string, title: string) => {
-    const list = getLatestAttachments();
-    doUpdateDoc({
-      attachedPdfs: list.map((att) => (att.id === id ? { ...att, title } : att)),
-    });
-  };
+  const patchAttachment = (id: string, patch: Partial<AttachedPDFDocument>) => doUpdateDoc({ attachedPdfs: getLatestAttachments().map((att) => (att.id === id ? { ...att, ...patch } : att)) });
+  const handleToggleEnabled = (id: string, enabled: boolean) => patchAttachment(id, { enabled });
+  const handleToggleAddToToc = (id: string, addToTableOfContents: boolean) => patchAttachment(id, { addToTableOfContents });
+  const handleUpdateTitle = (id: string, title: string) => patchAttachment(id, { title });
 
   // Removing an automatic datasheet dismisses it, so the sync does not attach it again.
   const handleRemoveAttachment = async (id: string) => {
@@ -327,21 +279,10 @@ export const PDFAttachmentsSection: React.FC<PDFAttachmentsSectionProps> = ({
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
           <Paperclip className="w-4 h-4 text-emerald-500 shrink-0" />
-          <h3 className={`text-[11px] font-bold uppercase tracking-wider text-slate-700 dark:text-zinc-300`}>
-            4. Fusión de PDFs Externos & Datasheets
-          </h3>
+          <h3 className={`text-[11px] font-bold uppercase tracking-wider text-slate-700 dark:text-zinc-300`}>4. Fusión de PDFs Externos & Datasheets</h3>
         </div>
         <span
-          className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded-full border ${
-            attachedPdfs.length > 0
-              ? isDark
-                ? 'bg-emerald-950/80 text-emerald-300 border-emerald-800/60'
-                : 'bg-emerald-100 text-emerald-800 border-emerald-300'
-              : isDark
-              ? 'bg-zinc-800 text-zinc-500 border-zinc-700'
-              : 'bg-slate-100 text-slate-500 border-slate-200'
-          }`}
-        >
+          className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded-full border ${attachedPdfs.length > 0 ? isDark ? 'bg-emerald-950/80 text-emerald-300 border-emerald-800/60' : 'bg-emerald-100 text-emerald-800 border-emerald-300' : isDark ? 'bg-zinc-800 text-zinc-500 border-zinc-700' : 'bg-slate-100 text-slate-500 border-slate-200'}`}>
           {attachedPdfs.length} {attachedPdfs.length === 1 ? 'Archivo' : 'Archivos'}
         </span>
       </div>
@@ -355,8 +296,7 @@ export const PDFAttachmentsSection: React.FC<PDFAttachmentsSectionProps> = ({
       {detected.length > 0 && (
         <div className="space-y-2 rounded-lg border border-emerald-500/40 p-3">
           <p className="text-xs font-semibold">Fichas del catálogo para esta propuesta</p>
-          {detected.map(source => <button key={source.key} type="button" disabled={isUploading || currentProject.isDeleted}
-            onClick={() => void handleAddCatalogDatasheet(source)}
+          {detected.map(source => <button key={source.key} type="button" disabled={isUploading || currentProject.isDeleted} onClick={() => void handleAddCatalogDatasheet(source)}
             className={`block w-full rounded border border-emerald-500/40 px-2 py-2 text-left text-xs disabled:opacity-50${mobile ? ' min-h-[44px]' : ''}`}>
             {attachedPdfs.some(att => att.sourceDatasheetKey === source.key) ? '↻ Recuperar' : '+ Adjuntar'} {datasheetFileName(source.item.displayName)}
           </button>)}
@@ -375,109 +315,54 @@ export const PDFAttachmentsSection: React.FC<PDFAttachmentsSectionProps> = ({
       {/* Feedback de Éxito Instantáneo */}
       {feedbackMsg && (
         <div className="p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-xs flex items-center justify-between gap-2 animate-in fade-in">
-          <div className="flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-            <span>{feedbackMsg}</span>
-          </div>
-          <button onClick={() => setFeedbackMsg(null)} className="text-zinc-400 hover:text-white cursor-pointer">
-            ✕
-          </button>
+          <div className="flex items-center gap-2"><CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" /><span>{feedbackMsg}</span></div>
+          <button onClick={() => setFeedbackMsg(null)} className="text-zinc-400 hover:text-white cursor-pointer">✕</button>
         </div>
       )}
 
       {/* Mensaje de Error */}
       {uploadError && (
         <div className="p-2.5 rounded-xl bg-red-500/10 border border-red-500/30 text-red-400 text-xs flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <AlertCircle className="w-4 h-4 shrink-0" />
-            <span>{uploadError}</span>
-          </div>
-          <button onClick={() => setUploadError(null)} className="text-zinc-400 hover:text-white cursor-pointer">
-            ✕
-          </button>
+          <div className="flex items-center gap-2"><AlertCircle className="w-4 h-4 shrink-0" /><span>{uploadError}</span></div>
+          <button onClick={() => setUploadError(null)} className="text-zinc-400 hover:text-white cursor-pointer">✕</button>
         </div>
       )}
 
-      <input
-        ref={reattachInputRef}
-        type="file"
-        accept=".pdf,application/pdf,application/x-pdf"
-        className="hidden"
-        aria-label="Elegir el PDF para volver a adjuntar"
-        onChange={(e) => {
+      <input ref={reattachInputRef} type="file" accept=".pdf,application/pdf,application/x-pdf" className="hidden" aria-label="Elegir el PDF para volver a adjuntar" onChange={(e) => {
           const file = e.target.files?.[0];
           if (file) void handleReattachFile(file);
-        }}
-      />
+        }} />
 
       {/* Zona de Carga / Dropzone */}
-      <input
-        ref={fileInputRef}
-        type="file"
-        accept=".pdf,application/pdf,application/x-pdf"
-        multiple
-        className="hidden"
-        onClick={(e) => {
-          (e.target as HTMLInputElement).value = '';
-        }}
-        onChange={(e) => {
-          if (e.target.files && e.target.files.length > 0) {
-            handleProcessFiles(e.target.files);
-          }
-        }}
-      />
+      <input ref={fileInputRef} type="file" accept=".pdf,application/pdf,application/x-pdf" multiple className="hidden" onClick={(e) => { (e.target as HTMLInputElement).value = ''; }} onChange={(e) => {
+          if (e.target.files && e.target.files.length > 0) { handleProcessFiles(e.target.files); }
+        }} />
 
       {mobile ? (
-        <button
-          type="button"
-          onClick={() => {
+        <button type="button" onClick={() => {
             if (fileInputRef.current) fileInputRef.current.value = '';
             fileInputRef.current?.click();
-          }}
-          disabled={isUploading}
-          className="pdf-touch-add"
-        >
+          }} disabled={isUploading} className="pdf-touch-add">
           <UploadCloud className="w-4 h-4" aria-hidden />
           {isUploading ? 'Procesando PDF…' : 'Añadir PDF'}
         </button>
       ) : (
-      <div
-        onClick={() => {
-          if (fileInputRef.current) {
-            fileInputRef.current.value = '';
-          }
+      <div onClick={() => {
+          if (fileInputRef.current) { fileInputRef.current.value = ''; }
           fileInputRef.current?.click();
-        }}
-        onDragOver={(e) => {
+        }} onDragOver={(e) => {
           e.preventDefault();
           setIsDragOver(true);
-        }}
-        onDragLeave={() => setIsDragOver(false)}
-        onDrop={(e) => {
+        }} onDragLeave={() => setIsDragOver(false)} onDrop={(e) => {
           e.preventDefault();
           setIsDragOver(false);
-          if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-            handleProcessFiles(e.dataTransfer.files);
-          }
+          if (e.dataTransfer.files && e.dataTransfer.files.length > 0) { handleProcessFiles(e.dataTransfer.files); }
         }}
-        className={`p-4 rounded-xl border-2 border-dashed transition-all cursor-pointer text-center flex flex-col items-center justify-center gap-2 ${
-          isDragOver
-            ? 'border-emerald-500 bg-emerald-500/10'
-            : isDark
-            ? 'border-zinc-700 hover:border-emerald-500/60 bg-[#161622] hover:bg-[#1c1c2b]'
-            : 'border-slate-300 hover:border-emerald-500/60 bg-slate-50 hover:bg-emerald-50/30'
-        }`}
-      >
-        <div className="p-2 rounded-xl bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-          <UploadCloud className="w-5 h-5" />
-        </div>
+        className={`p-4 rounded-xl border-2 border-dashed transition-all cursor-pointer text-center flex flex-col items-center justify-center gap-2 ${isDragOver ? 'border-emerald-500 bg-emerald-500/10' : isDark ? 'border-zinc-700 hover:border-emerald-500/60 bg-[#161622] hover:bg-[#1c1c2b]' : 'border-slate-300 hover:border-emerald-500/60 bg-slate-50 hover:bg-emerald-50/30'}`}>
+        <div className="p-2 rounded-xl bg-emerald-500/10 text-emerald-400 border border-emerald-500/20"><UploadCloud className="w-5 h-5" /></div>
         <div>
-          <span className="text-xs font-bold block text-emerald-400">
-            {isUploading ? 'Procesando e inspeccionando PDF...' : '+ Adjuntar Ficha Técnica o PDF Externo'}
-          </span>
-          <span className={`text-[10px] block mt-0.5 text-slate-500 dark:text-zinc-400`}>
-            Arrastra aquí o haz clic para explorar (.pdf) • Múltiples archivos permitidos
-          </span>
+          <span className="text-xs font-bold block text-emerald-400">{isUploading ? 'Procesando e inspeccionando PDF...' : '+ Adjuntar Ficha Técnica o PDF Externo'}</span>
+          <span className={`text-[10px] block mt-0.5 text-slate-500 dark:text-zinc-400`}>Arrastra aquí o haz clic para explorar (.pdf) • Múltiples archivos permitidos</span>
         </div>
       </div>
       )}
@@ -485,17 +370,12 @@ export const PDFAttachmentsSection: React.FC<PDFAttachmentsSectionProps> = ({
       {/* Resumen de Fusión Activa */}
       {enabledAttachments.length > 0 && (
         <div
-          className={`p-2.5 rounded-xl border flex items-center justify-between gap-2 text-xs bg-emerald-50 border-emerald-200 text-emerald-800 dark:bg-emerald-950/30 dark:border-emerald-800/40 dark:text-emerald-300`}
-        >
+          className={`p-2.5 rounded-xl border flex items-center justify-between gap-2 text-xs bg-emerald-50 border-emerald-200 text-emerald-800 dark:bg-emerald-950/30 dark:border-emerald-800/40 dark:text-emerald-300`}>
           <div className="flex items-center gap-1.5 min-w-0">
             <Sparkles className="w-3.5 h-3.5 shrink-0 text-emerald-400" />
-            <span className="text-[10.5px] font-semibold truncate">
-              Fusión activada: <strong>{enabledAttachments.length} docs</strong> ({totalAttachedPages} págs extras)
-            </span>
+            <span className="text-[10.5px] font-semibold truncate">Fusión activada: <strong>{enabledAttachments.length} docs</strong> ({totalAttachedPages} págs extras)</span>
           </div>
-          <span className="text-[9.5px] font-bold px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400 shrink-0">
-            Auto-Merge al Exportar
-          </span>
+          <span className="text-[9.5px] font-bold px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400 shrink-0">Auto-Merge al Exportar</span>
         </div>
       )}
 
@@ -503,27 +383,10 @@ export const PDFAttachmentsSection: React.FC<PDFAttachmentsSectionProps> = ({
       {attachedPdfs.length > 0 && (
         <div className="space-y-2.5 pt-1">
           {attachedPdfs.map((doc, idx) => (
-            <AnnexCard
-              key={doc.id}
-              doc={doc}
-              idx={idx}
-              total={attachedPdfs.length}
-              isDark={isDark}
-              draggedAttIndex={draggedAttIndex}
-              dragOverAttIndex={dragOverAttIndex}
-              setDraggedAttIndex={setDraggedAttIndex}
-              setDragOverAttIndex={setDragOverAttIndex}
-              handleReorderAttachments={handleReorderAttachments}
-              handleUpdateTitle={handleUpdateTitle}
-              handlePreviewAttachment={handlePreviewAttachment}
-              handleRemoveAttachment={handleRemoveAttachment}
-              handleToggleEnabled={handleToggleEnabled}
-              handleToggleAddToToc={handleToggleAddToToc}
-              syncState={annexSyncState(doc)}
-              syncForeign={isForeignAnnex(annexSyncState(doc) ?? undefined, sync.currentUser?.id)}
-              onReattach={editor ? handleReattachClick : undefined}
-              onRetry={editor ? handleRetryAnnex : undefined}
-            />
+            <AnnexCard key={doc.id} doc={doc} idx={idx} total={attachedPdfs.length} isDark={isDark} draggedAttIndex={draggedAttIndex} dragOverAttIndex={dragOverAttIndex} setDraggedAttIndex={setDraggedAttIndex}
+              setDragOverAttIndex={setDragOverAttIndex} handleReorderAttachments={handleReorderAttachments} handleUpdateTitle={handleUpdateTitle} handlePreviewAttachment={handlePreviewAttachment}
+              handleRemoveAttachment={handleRemoveAttachment} handleToggleEnabled={handleToggleEnabled} handleToggleAddToToc={handleToggleAddToToc} syncState={annexSyncState(doc)}
+              syncForeign={isForeignAnnex(annexSyncState(doc) ?? undefined, sync.currentUser?.id)} onReattach={editor ? handleReattachClick : undefined} onRetry={editor ? handleRetryAnnex : undefined} />
           ))}
         </div>
       )}

@@ -63,9 +63,7 @@ export function QuotationsHub() {
   // vez; después sincronizan solas cada edición y el latido, el foco y la conexión de `App.tsx`. El resultado solo se ve
   // si queda algo por revisar (`quotationSyncFeedback`). En una microtarea: los efectos de App (padre) corren después de
   // este y, al recargar con el catálogo abierto, lanzan la sincronización global, que ya incluye las cotizaciones.
-  useEffect(() => {
-    queueMicrotask(() => { void syncQuotationsOnOpen(useSimulationStore.getState()); });
-  }, []);
+  useEffect(() => { queueMicrotask(() => { void syncQuotationsOnOpen(useSimulationStore.getState()); }); }, []);
   const hiddenFolderIds = useMemo(() => hiddenFolderIdSet(folders), [folders]);
   const activeFolder = folderId ? folders.find((f) => f.id === folderId) ?? null : null;
   const scope = { folderId: activeFolder?.id ?? null, hiddenFolderIds, author };
@@ -82,9 +80,7 @@ export function QuotationsHub() {
   );
   // La selección es local: sin elección (o si deja de verse) el dock muestra la primera de la lista. En móvil el detalle
   // solo se abre al tocar una tarjeta y se cierra solo si la cotización deja de verse (p. ej. al eliminarla).
-  const selected = mobile
-    ? (detailOpen ? visible.find((q) => q.id === selectedId) ?? null : null)
-    : visible.find((q) => q.id === selectedId) ?? visible[0] ?? null;
+  const selected = mobile ? (detailOpen ? visible.find((q) => q.id === selectedId) ?? null : null) : visible.find((q) => q.id === selectedId) ?? visible[0] ?? null;
   const visibleChecked = useMemo(() => new Set(visible.filter((q) => checked.has(q.id)).map((q) => q.id)), [visible, checked]);
   const issueFor = (id: string) => quotationSyncIssue(id, { changes: quotationChanges, deletionQueue: quotationDeletionQueue, userId: user?.id, signedIn: !!user });
   const pendingCount = pendingPublishCount(quotationChanges, quotationDeletionQueue, user?.id);

@@ -1,7 +1,6 @@
 // Ofertas dentro del editor del equipo: lista (Editar / Eliminar) y el formulario único `OfferFields` con las mismas
 // reglas que el modal de precios y la vista Proveedores (src/features/equipmentPrices/offerForm.ts). Las ofertas se
 // guardan con el equipo; el borrador abierto lo guarda el modal (`resolvePendingOffer`) al confirmar el equipo.
-import React from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import type { EquipmentSupplierPrice } from '../../../types/equipment';
 import { buildOffer, draftFromOffer, validateOfferDraft, type OfferDraft, type OfferValidation } from '../../../features/equipmentPrices/offerForm';
@@ -10,14 +9,8 @@ import { OfferFields } from './OfferFields';
 import { formatGenericUSD } from './genericPriceFormat';
 
 /** Oferta abierta en el formulario: `id` al editar una existente. */
-export interface OfferEditing {
-  id?: string;
-  draft: OfferDraft;
-  error?: Extract<OfferValidation, { ok: false }> | null;
-}
-export type OfferCommit =
-  | { ok: true; prices: EquipmentSupplierPrice[] }
-  | { ok: false; error: Extract<OfferValidation, { ok: false }> };
+export interface OfferEditing { id?: string; draft: OfferDraft; error?: Extract<OfferValidation, { ok: false }> | null; }
+export type OfferCommit = | { ok: true; prices: EquipmentSupplierPrice[] } | { ok: false; error: Extract<OfferValidation, { ok: false }> };
 
 const newOfferId = () => crypto.randomUUID();
 const sameDraft = (a: OfferDraft, b: OfferDraft) =>
@@ -104,10 +97,7 @@ export function EquipmentOffersEditor({ prices, onChange, editing, onEditingChan
               <li key={offer.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-2.5">
                 <div className="min-w-0 flex-1">
                   <strong className="block text-[14px] font-semibold [overflow-wrap:anywhere]">{offer.supplierName || 'Proveedor sin nombre'}</strong>
-                  <span className="text-[12px] text-[color:var(--sp-muted)]">
-                    {STOCK_LABELS[offer.stockStatus ?? 'consult']}
-                    {offer.sku ? ` · SKU ${offer.sku}` : ''}
-                  </span>
+                  <span className="text-[12px] text-[color:var(--sp-muted)]">{STOCK_LABELS[offer.stockStatus ?? 'consult']}{offer.sku ? ` · SKU ${offer.sku}` : ''}</span>
                 </div>
                 <span className="text-[14px] tabular-nums">{formatOfferPrice(offer)}</span>
                 {!disabled && (
@@ -125,12 +115,7 @@ export function EquipmentOffersEditor({ prices, onChange, editing, onEditingChan
       )}
       {!prices.length && !editing && <p className="text-[13px]">Aún no hay ofertas.</p>}
       {editing && !editingOriginal && form}
-      {!editing && !disabled && (
-        <button type="button" className="supplier-button" onClick={() => open()}>
-          <Plus size={15} aria-hidden="true" />
-          Agregar oferta
-        </button>
-      )}
+      {!editing && !disabled && (<button type="button" className="supplier-button" onClick={() => open()}><Plus size={15} aria-hidden="true" />Agregar oferta</button>)}
     </div>
   );
 }

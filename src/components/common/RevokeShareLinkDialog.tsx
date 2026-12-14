@@ -19,8 +19,7 @@ export const RevokeShareLinkDialog: React.FC<RevokeShareLinkDialogProps> = ({ op
   if (!open) return null;
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-150">
-      <div role="alertdialog" aria-modal="true" aria-labelledby="share-revoke-title"
-        onKeyDown={(event) => { if (event.key === 'Escape' && !busy) { event.preventDefault(); event.stopPropagation(); onCancel(); } }}
+      <div role="alertdialog" aria-modal="true" aria-labelledby="share-revoke-title" onKeyDown={(event) => { if (event.key === 'Escape' && !busy) { event.preventDefault(); event.stopPropagation(); onCancel(); } }}
         className="mobile-dialog w-full max-w-md rounded-2xl border border-rose-500/40 bg-white dark:bg-[#18181b] p-5 shadow-2xl flex flex-col gap-4">
         <div className="flex items-start gap-3">
           <div className="p-2.5 rounded-xl bg-rose-500/10 text-rose-600 dark:text-rose-400 shrink-0"><Ban className="w-5 h-5" /></div>

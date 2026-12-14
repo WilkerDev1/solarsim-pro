@@ -159,10 +159,7 @@ export interface UnverifiedAssumption {
 }
 
 /** Rótulos del criterio del rango del cargo fijo (selector del dock y supuestos). */
-export const FIXED_CHARGE_TIER_BASIS_LABELS: Record<FixedChargeTierBasis, string> = {
-  withdrawn: 'Retirada',
-  net: 'Neto',
-};
+export const FIXED_CHARGE_TIER_BASIS_LABELS: Record<FixedChargeTierBasis, string> = { withdrawn: 'Retirada', net: 'Neto' };
 
 const fmt2 = (value: number) => value.toFixed(2);
 
@@ -247,6 +244,4 @@ export interface FactoryChargeRow {
 }
 
 /** Cargo por uso de la red de fábrica de cada distribuidora, tal como lo siembra una propuesta nueva. */
-export function factoryChargeRows(): FactoryChargeRow[] {
-  return Object.entries(FACTORY_GRID_USE_CHARGES).map(([distributor, source]) => ({ distributor, ...source }));
-}
+export function factoryChargeRows(): FactoryChargeRow[] { return Object.entries(FACTORY_GRID_USE_CHARGES).map(([distributor, source]) => ({ distributor, ...source })); }

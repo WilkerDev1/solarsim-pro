@@ -18,9 +18,7 @@ export const TrashView: React.FC = () => {
   const [showConfirmEmpty, setShowConfirmEmpty] = useState(false);
 
   // All trashed projects
-  const trashedProjects = useMemo(() => {
-    return projects.filter((p) => p.isDeleted);
-  }, [projects]);
+  const trashedProjects = useMemo(() => { return projects.filter((p) => p.isDeleted); }, [projects]);
 
   // Filtered by local search query
   const filteredProjects = useMemo(() => {
@@ -116,11 +114,7 @@ export const TrashView: React.FC = () => {
           <div className="flex items-center gap-3">
             {/* Botón Vaciar Papelera */}
             <button disabled={trashedProjects.length === 0} onClick={() => setShowConfirmEmpty(true)}
-              className={`px-4 py-2.5 rounded-xl text-xs font-bold flex items-center gap-2 transition-all shadow-xs ${
-                trashedProjects.length > 0
-                  ? 'bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 dark:bg-rose-950/40 dark:hover:bg-rose-900/60 dark:text-rose-300 dark:border-rose-900/60 cursor-pointer active:scale-95'
-                  : 'bg-slate-100 text-slate-400 dark:bg-[#1e2430] dark:text-zinc-600 cursor-not-allowed border border-transparent'
-              }`}>
+              className={`px-4 py-2.5 rounded-xl text-xs font-bold flex items-center gap-2 transition-all shadow-xs ${trashedProjects.length > 0 ? 'bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 dark:bg-rose-950/40 dark:hover:bg-rose-900/60 dark:text-rose-300 dark:border-rose-900/60 cursor-pointer active:scale-95' : 'bg-slate-100 text-slate-400 dark:bg-[#1e2430] dark:text-zinc-600 cursor-not-allowed border border-transparent'}`}>
               <Trash2 className="w-4 h-4" />
               <span>Vaciar Papelera</span>
             </button>
@@ -187,9 +181,7 @@ export const TrashView: React.FC = () => {
 
             <p className="text-xs text-slate-600 dark:text-zinc-300 leading-relaxed bg-slate-50 dark:bg-[#1e2533] p-3.5 rounded-2xl border border-slate-200/60 dark:border-[#283244]">
               Se eliminarán de forma <strong>definitiva y permanente</strong> las{' '}
-              <strong className="text-rose-600 dark:text-rose-400">
-                {trashedProjects.length} propuesta{trashedProjects.length === 1 ? '' : 's'}
-              </strong>{' '}
+              <strong className="text-rose-600 dark:text-rose-400">{trashedProjects.length} propuesta{trashedProjects.length === 1 ? '' : 's'}</strong>{' '}
               almacenadas en la papelera de reciclaje. Los datos no podrán recuperarse.
             </p>
 

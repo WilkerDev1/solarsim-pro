@@ -207,8 +207,7 @@ export const createImportExportSlice: SimulationSlice<ImportExportSlice> = (set,
         if (conflictingProject) {
           const owner = conflictingProject.client.name;
           const reason = sameProjectId(conflictingProject) ? `El ID de Proyecto "${projectId}" ya está registrado por "${owner}".`
-            : sameQuote(conflictingProject) ? `El N° de Cotización "${quoteNumber}" ya está registrado por "${owner}".`
-              : `El proyecto ya existe en tu catálogo ("${owner}").`;
+            : sameQuote(conflictingProject) ? `El N° de Cotización "${quoteNumber}" ya está registrado por "${owner}".` : `El proyecto ya existe en tu catálogo ("${owner}").`;
           set({ pendingImportConflict: { incomingProject, conflictingProject, reason, ...(hasExtras(jsonData) ? { backup: jsonData } : {}) } });
           return { success: true, message: 'Se detectó un conflicto de ID. Selecciona cómo deseas importarlo.', count: 1 };
         }
@@ -322,11 +321,7 @@ export const createImportExportSlice: SimulationSlice<ImportExportSlice> = (set,
       set(patch);
       syncNow();
     }
-    return {
-      success: projects.success || extras.success,
-      message: [projects.success ? projects.message : '', extras.message].filter(Boolean).join(' '),
-      count: projects.count,
-    };
+    return { success: projects.success || extras.success, message: [projects.success ? projects.message : '', extras.message].filter(Boolean).join(' '), count: projects.count };
   },
 
   resolveImportConflict: (strategy) => {

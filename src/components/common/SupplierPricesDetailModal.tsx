@@ -19,15 +19,7 @@ import { OfferFields } from "./equipment/OfferFields";
 import { formatGenericUSD } from "./equipment/genericPriceFormat";
 import { InfoTip } from "../simulator/params/ui/InfoTip";
 import { genericSuggestionFor, priceFeatureActive, type GenericSuggestion } from "../../store/slices/equipmentPriceSlice";
-import {
-  buildOffer,
-  draftFromOffer,
-  priceSummary,
-  readOnlyReason,
-  validateOfferDraft,
-  type OfferDraft,
-  type OfferValidation,
-} from "../../features/equipmentPrices/offerForm";
+import { buildOffer, draftFromOffer, priceSummary, readOnlyReason, validateOfferDraft, type OfferDraft, type OfferValidation } from "../../features/equipmentPrices/offerForm";
 
 const AUTO_PRICE_TIP = "Las propuestas usan la oferta marcada como preferida; si no hay o está agotada, la oferta disponible más económica";
 const autoPriceTip = (withGeneric: boolean) => `${AUTO_PRICE_TIP}${withGeneric ? "; sin ofertas disponibles, el precio genérico." : "."}`;
@@ -119,8 +111,7 @@ function EquipmentPrices({ equipmentId }: { equipmentId: string }) {
   };
 
   return (
-    <dialog ref={dialog} className="equipment-offers suppliers-workspace" data-theme={state.sidebarTheme} aria-labelledby="equipment-offers-title"
-      onCancel={(event) => { event.preventDefault(); void close(); }}>
+    <dialog ref={dialog} className="equipment-offers suppliers-workspace" data-theme={state.sidebarTheme} aria-labelledby="equipment-offers-title" onCancel={(event) => { event.preventDefault(); void close(); }}>
       <header className="offers-header">
         <div>
           <h2 id="equipment-offers-title">Precios del equipo</h2>
@@ -152,12 +143,7 @@ function EquipmentPrices({ equipmentId }: { equipmentId: string }) {
           </form>
         ) : (
           <>
-            {reason && (
-              <p className="offers-readonly">
-                Solo lectura <InfoTip text={reason} label="Por qué es de solo lectura" />
-                <span className="sr-only">{reason}</span>
-              </p>
-            )}
+            {reason && (<p className="offers-readonly">Solo lectura <InfoTip text={reason} label="Por qué es de solo lectura" /><span className="sr-only">{reason}</span></p>)}
             {summary && (
               <section className="offers-auto" data-auto-price data-kind={summary.kind} aria-labelledby="offers-auto-title">
                 <h3 id="offers-auto-title">Precio automático <InfoTip text={autoPriceTip(state.historyAvailable)} label="Cómo se elige el precio automático" /></h3>
@@ -180,23 +166,13 @@ function EquipmentPrices({ equipmentId }: { equipmentId: string }) {
             <section className="offers-section" aria-labelledby="offers-list-title">
               <div className="offers-section-head">
                 <h3 id="offers-list-title">Ofertas de proveedores ({offers.length})</h3>
-                {writable && (
-                  <button className="supplier-button supplier-primary" onClick={() => open()}>
-                    <Plus size={15} />
-                    Agregar oferta
-                  </button>
-                )}
+                {writable && (<button className="supplier-button supplier-primary" onClick={() => open()}><Plus size={15} />Agregar oferta</button>)}
               </div>
               {!offers.length ? (
-                <div className="offers-empty">
-                  <Building2 size={24} />
-                  <p>Este equipo aún no tiene ofertas. Una oferta es el precio de compra de un proveedor.</p>
-                </div>
+                <div className="offers-empty"><Building2 size={24} /><p>Este equipo aún no tiene ofertas. Una oferta es el precio de compra de un proveedor.</p></div>
               ) : (
                 <ul className="offers-list">
-                  {[...offers]
-                    .sort((a, b) => a.priceUSD - b.priceUSD)
-                    .map((offer) => {
+                  {[...offers].sort((a, b) => a.priceUSD - b.priceUSD).map((offer) => {
                       const preferred = item.preferredSupplierId === offer.id;
                       const peso = offer.currency === "DOP" && typeof offer.priceDOP === "number" && offer.priceDOP > 0;
                       return (
@@ -232,8 +208,7 @@ function EquipmentPrices({ equipmentId }: { equipmentId: string }) {
                                   {preferred ? "Preferida" : "Preferir"}
                                 </button>
                                 <button className="supplier-button" aria-label={`Editar oferta de ${offer.supplierName}`} onClick={() => open(offer)}>Editar</button>
-                                <button className="supplier-icon supplier-danger" aria-label={`Eliminar oferta de ${offer.supplierName}`} title="Eliminar oferta"
-                                  onClick={async () => {
+                                <button className="supplier-icon supplier-danger" aria-label={`Eliminar oferta de ${offer.supplierName}`} title="Eliminar oferta" onClick={async () => {
                                     if (await confirmAction({ title: "Eliminar oferta", message: `¿Eliminar la oferta de ${offer.supplierName} para este equipo?`, confirmLabel: "Eliminar", tone: "danger" }))
                                       state.removeSupplierPrice(equipmentId, offer.id);
                                   }}><Trash2 size={16} /></button>

@@ -5,22 +5,7 @@ import { ProposalDecisionFilter, ProposalResultsLine, useSalesPerformance } from
 import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { useSimulationStore } from '../../store/useSimulationStore';
 import { useShallow } from 'zustand/react/shallow';
-import {
-  Search,
-  Plus,
-  Filter,
-  Folder,
-  FolderPlus,
-  X,
-  FileText,
-  Zap,
-  ArrowDownUp,
-  User,
-  RotateCcw,
-  EyeOff,
-  LayoutGrid,
-  List,
-} from 'lucide-react';
+import { Search, Plus, Filter, Folder, FolderPlus, X, FileText, Zap, ArrowDownUp, User, RotateCcw, EyeOff, LayoutGrid, List } from 'lucide-react';
 import { ProposalFamilyCards } from '../../features/proposals/ProposalFamilyCards';
 import { ProjectDocumentList } from './ProjectDocumentList';
 import { FoldersResumeGrid } from './FoldersResumeGrid';
@@ -90,11 +75,7 @@ export const DashboardView: React.FC<{ initialStatusFilter?: string }> = ({ init
   }, [projects, syncSettings.currentUser]);
 
   // Filtros activos dentro del popover «Filtros» (la decisión comercial tiene su propio selector en la barra)
-  const activeFiltersCount =
-    (distributorFilter !== 'All' ? 1 : 0) +
-    (projectTypeFilter !== 'All' ? 1 : 0) +
-    (memberFilter !== 'All' ? 1 : 0) +
-    (sortBy !== 'newest' ? 1 : 0);
+  const activeFiltersCount = (distributorFilter !== 'All' ? 1 : 0) + (projectTypeFilter !== 'All' ? 1 : 0) + (memberFilter !== 'All' ? 1 : 0) + (sortBy !== 'newest' ? 1 : 0);
 
   const resetAllFilters = () => {
     setSortBy('newest');
@@ -123,38 +104,21 @@ export const DashboardView: React.FC<{ initialStatusFilter?: string }> = ({ init
       const province = (client.province || '').toLowerCase();
       const projectId = (client.projectId || '').toLowerCase();
       const quoteNumber = (client.quoteNumber || '').toLowerCase();
-      const matchesSearch =
-        !query ||
-        name.includes(query) ||
-        company.includes(query) ||
-        province.includes(query) ||
-        projectId.includes(query) ||
-        quoteNumber.includes(query);
+      const matchesSearch = !query || name.includes(query) || company.includes(query) || province.includes(query) || projectId.includes(query) || quoteNumber.includes(query);
 
       // 2. Folder Filter
       const matchesFolder = isProjectInFolderView(project, hiddenFolderIds, activeFolderId);
 
       // 3. Team Member Filter (from tree sidebar or filter popover)
       const effectiveMember = memberFilter !== 'All' ? memberFilter : activeTeamMemberFilter;
-      const matchesTeam = effectiveMember
-        ? (project.authorName || '').toLowerCase() === effectiveMember.toLowerCase()
-        : true;
+      const matchesTeam = effectiveMember ? (project.authorName || '').toLowerCase() === effectiveMember.toLowerCase() : true;
 
       // 5. Distributor Filter
-      const matchesDistributor =
-        distributorFilter === 'All' ? true : project.rates.distributor === distributorFilter;
+      const matchesDistributor = distributorFilter === 'All' ? true : project.rates.distributor === distributorFilter;
 
       // 6. Project Type Filter
       let matchesType = true;
-      if (projectTypeFilter === 'hybrid') {
-        matchesType = !!project.specs.hasBattery;
-      } else if (projectTypeFilter === 'zero_export') {
-        matchesType = resolveGridConnection(project.rates) === 'zero_export';
-      } else if (projectTypeFilter === 'off_grid') {
-        matchesType = resolveGridConnection(project.rates) === 'off_grid';
-      } else if (projectTypeFilter === 'injection') {
-        matchesType = !project.specs.hasBattery && resolveGridConnection(project.rates) === 'grid_export';
-      }
+      if (projectTypeFilter === 'hybrid') { matchesType = !!project.specs.hasBattery; } else if (projectTypeFilter === 'zero_export') { matchesType = resolveGridConnection(project.rates) === 'zero_export'; } else if (projectTypeFilter === 'off_grid') { matchesType = resolveGridConnection(project.rates) === 'off_grid'; } else if (projectTypeFilter === 'injection') { matchesType = !project.specs.hasBattery && resolveGridConnection(project.rates) === 'grid_export'; }
 
       return matchesSearch && matchesFolder && matchesTeam && matchesDistributor && matchesType;
     });
@@ -180,18 +144,7 @@ export const DashboardView: React.FC<{ initialStatusFilter?: string }> = ({ init
     });
 
     return { projects: orderProposalFamilies(filtered, projects), commercialPool: list };
-  }, [
-    projects,
-    searchQuery,
-    activeFolderId,
-    activeTeamMemberFilter,
-    memberFilter,
-    statusFilter,
-    distributorFilter,
-    projectTypeFilter,
-    sortBy,
-    hiddenFolderIds,
-  ]);
+  }, [projects, searchQuery, activeFolderId, activeTeamMemberFilter, memberFilter, statusFilter, distributorFilter, projectTypeFilter, sortBy, hiddenFolderIds]);
 
   const { counts: commercialCounts, sellers } = useSalesPerformance(commercialPool);
 
@@ -245,11 +198,7 @@ export const DashboardView: React.FC<{ initialStatusFilter?: string }> = ({ init
             {/* Botón Filters con Popover Desplegable */}
             <div className="relative" ref={filtersRef}>
               <button type="button" aria-expanded={showFiltersModal} aria-controls="project-filters" onClick={() => setShowFiltersModal(!showFiltersModal)}
-                className={`px-4 py-2.5 rounded-lg text-xs font-bold border flex items-center gap-2 transition-all cursor-pointer shadow-2xs ${
-                  activeFiltersCount > 0
-                    ? 'bg-emerald-50 text-emerald-800 border-emerald-300 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-700'
-                    : 'border-slate-200/90 dark:border-[#272f3e] bg-white dark:bg-[#181d27] text-slate-700 dark:text-zinc-300 hover:bg-slate-50 dark:hover:bg-[#202734]'
-                }`}>
+                className={`px-4 py-2.5 rounded-lg text-xs font-bold border flex items-center gap-2 transition-all cursor-pointer shadow-2xs ${activeFiltersCount > 0 ? 'bg-emerald-50 text-emerald-800 border-emerald-300 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-700' : 'border-slate-200/90 dark:border-[#272f3e] bg-white dark:bg-[#181d27] text-slate-700 dark:text-zinc-300 hover:bg-slate-50 dark:hover:bg-[#202734]'}`}>
                 <Filter className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
                 <span>Filtros</span>
                 {activeFiltersCount > 0 && <span className="w-5 h-5 rounded-full bg-emerald-600 text-white text-[10px] font-bold flex items-center justify-center">{activeFiltersCount}</span>}
@@ -286,11 +235,7 @@ export const DashboardView: React.FC<{ initialStatusFilter?: string }> = ({ init
                         { id: 'power_asc', label: 'Menor Potencia' },
                       ].map((item) => (
                         <button key={item.id} onClick={() => setSortBy(item.id as any)}
-                          className={`px-3 py-2 rounded-xl text-xs font-semibold transition-all text-left truncate cursor-pointer ${
-                            sortBy === item.id
-                              ? 'bg-emerald-600 text-white shadow-2xs'
-                              : 'bg-slate-50 dark:bg-[#1f2532] text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-[#252c3c]'
-                          }`}>{item.label}</button>
+                          className={`px-3 py-2 rounded-xl text-xs font-semibold transition-all text-left truncate cursor-pointer ${sortBy === item.id ? 'bg-emerald-600 text-white shadow-2xs' : 'bg-slate-50 dark:bg-[#1f2532] text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-[#252c3c]'}`}>{item.label}</button>
                       ))}
                     </div>
                   </div>
@@ -304,11 +249,7 @@ export const DashboardView: React.FC<{ initialStatusFilter?: string }> = ({ init
                     <div className="grid grid-cols-3 gap-1.5">
                       {['All', 'EDEESTE', 'EDESUR', 'EDENORTE', 'CEPM'].map((dist) => (
                         <button key={dist} onClick={() => setDistributorFilter(dist)}
-                          className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold transition-all text-center truncate cursor-pointer ${
-                            distributorFilter === dist
-                              ? 'bg-emerald-600 text-white shadow-2xs'
-                              : 'bg-slate-50 dark:bg-[#1f2532] text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-[#252c3c]'
-                          }`}>{dist === 'All' ? 'Todas' : dist}</button>
+                          className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold transition-all text-center truncate cursor-pointer ${distributorFilter === dist ? 'bg-emerald-600 text-white shadow-2xs' : 'bg-slate-50 dark:bg-[#1f2532] text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-[#252c3c]'}`}>{dist === 'All' ? 'Todas' : dist}</button>
                       ))}
                     </div>
                   </div>
@@ -325,11 +266,7 @@ export const DashboardView: React.FC<{ initialStatusFilter?: string }> = ({ init
                         { id: 'off_grid', label: 'Aislado (modo isla)' },
                       ].map((type) => (
                         <button key={type.id} onClick={() => setProjectTypeFilter(type.id as any)}
-                          className={`px-3 py-2 rounded-xl text-xs font-semibold transition-all text-left truncate cursor-pointer ${
-                            projectTypeFilter === type.id
-                              ? 'bg-emerald-600 text-white shadow-2xs'
-                              : 'bg-slate-50 dark:bg-[#1f2532] text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-[#252c3c]'
-                          }`}>{type.label}</button>
+                          className={`px-3 py-2 rounded-xl text-xs font-semibold transition-all text-left truncate cursor-pointer ${projectTypeFilter === type.id ? 'bg-emerald-600 text-white shadow-2xs' : 'bg-slate-50 dark:bg-[#1f2532] text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-[#252c3c]'}`}>{type.label}</button>
                       ))}
                     </div>
                   </div>
@@ -390,12 +327,7 @@ export const DashboardView: React.FC<{ initialStatusFilter?: string }> = ({ init
         {!mobile && <p className="-mt-2 text-xs leading-relaxed text-slate-500 dark:text-zinc-400">Para enlazar, mantén una propuesta sobre otra y suéltala al resaltarse. Para sacarla de su grupo, suéltala sin esperar sobre otra propuesta o en un hueco. Clic derecho para organizar el grupo.</p>}
 
         {/* 📌 Banner de Filtro Activo (si se seleccionó una carpeta, distribuidora, autor o estado) */}
-        {(activeFolderName ||
-          activeTeamMemberFilter ||
-          memberFilter !== 'All' ||
-          distributorFilter !== 'All' ||
-          projectTypeFilter !== 'All' ||
-          statusFilter !== 'All') && (
+        {(activeFolderName || activeTeamMemberFilter || memberFilter !== 'All' || distributorFilter !== 'All' || projectTypeFilter !== 'All' || statusFilter !== 'All') && (
           <div className="p-3.5 rounded-2xl bg-emerald-50/80 border border-emerald-200/80 dark:bg-emerald-950/30 dark:border-emerald-800/40 flex flex-wrap items-center justify-between gap-3 text-xs">
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-semibold text-emerald-900 dark:text-emerald-300">Filtros activos:</span>
@@ -421,13 +353,7 @@ export const DashboardView: React.FC<{ initialStatusFilter?: string }> = ({ init
               {projectTypeFilter !== 'All' && (
                 <span className="px-2.5 py-1 rounded-lg bg-white dark:bg-[#181d27] border border-purple-300 dark:border-purple-700 font-bold text-purple-800 dark:text-purple-300">
                   Tipo:{' '}
-                  {projectTypeFilter === 'hybrid'
-                    ? 'Híbrido'
-                    : projectTypeFilter === 'zero_export'
-                    ? 'Inyección Cero'
-                    : projectTypeFilter === 'off_grid'
-                    ? 'Aislado'
-                    : 'Inyección'}
+                  {projectTypeFilter === 'hybrid' ? 'Híbrido' : projectTypeFilter === 'zero_export' ? 'Inyección Cero' : projectTypeFilter === 'off_grid' ? 'Aislado' : 'Inyección'}
                 </span>
               )}
               {statusFilter !== 'All' && (
@@ -456,8 +382,7 @@ export const DashboardView: React.FC<{ initialStatusFilter?: string }> = ({ init
             </div>
             <div className="flex items-center gap-3">
               {(activeFiltersCount > 0 || statusFilter !== 'All' || searchQuery || activeFolderId || activeTeamMemberFilter) && (
-                <button onClick={resetAllFilters}
-                  className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-[#202634] transition-all cursor-pointer">
+                <button onClick={resetAllFilters} className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-[#202634] transition-all cursor-pointer">
                   Limpiar Filtros
                 </button>
               )}
