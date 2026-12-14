@@ -1,5 +1,3 @@
-import html2canvas from 'html2canvas';
-import jsPDF from 'jspdf';
 import { safeFileBase, safeFileName } from '../../../../shared/fileName';
 import type { AttachedPDFDocument } from '../../../types';
 import { PDFMergeService } from '../../../services/pdfMergeService';
@@ -77,6 +75,7 @@ function preparePageClone(pageEl: HTMLElement): HTMLElement {
 
 /** Rasterizes each A4 page (html2canvas → jsPDF). */
 async function rasterizePages(pages: HTMLElement[]): Promise<ArrayBuffer> {
+  const [{ default: html2canvas }, { default: jsPDF }] = await Promise.all([import('html2canvas'), import('jspdf')]);
   const pdf = new jsPDF({ orientation: 'p', unit: 'mm', format: 'a4', compress: true });
   const sandbox = createSandbox();
   try {
