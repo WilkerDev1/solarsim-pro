@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useId, useLayoutEffect, useRef } from 'react';
 import { ReleaseNotes, releaseNotesMarkdown } from '../../features/updates/releaseNotes';
 import { useSimulationStore } from '../../store/useSimulationStore';
 import { useShallow } from 'zustand/react/shallow';
@@ -65,6 +65,16 @@ export const UpdateModal: React.FC = () => {
       return () => unsubscribe();
     }
   }, [setUpdateInfo]);
+
+  // Diálogo nativo: en la capa superior queda por encima de los avisos fijos (versión mínima) y el fondo, inerte.
+  const dialog = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+  useLayoutEffect(() => {
+    const element = dialog.current;
+    if (!isUpdateModalOpen || !element) return;
+    if (!element.open) element.showModal?.();
+    return () => { if (element.open) element.close(); };
+  }, [isUpdateModalOpen]);
 
   if (!isUpdateModalOpen) return null;
 
@@ -144,7 +154,13 @@ export const UpdateModal: React.FC = () => {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-xs animate-in fade-in duration-200">
+    <dialog
+      ref={dialog}
+      aria-modal="true"
+      aria-labelledby={titleId}
+      onCancel={(event) => { event.preventDefault(); closeUpdateModal(); }}
+      className="fixed inset-0 z-50 m-0 flex h-full max-h-none w-full max-w-none items-center justify-center border-0 p-4 bg-black/75 backdrop:bg-transparent backdrop-blur-xs animate-in fade-in duration-200"
+    >
       <div
         className={`border rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden flex flex-col scale-100 animate-in zoom-in-95 duration-200 transition-colors max-h-[90vh] bg-white border-slate-200 text-slate-900 dark:bg-[#18181f] dark:border-[#2e2e3a] dark:text-zinc-100`}
         onClick={(e) => e.stopPropagation()}
@@ -162,7 +178,7 @@ export const UpdateModal: React.FC = () => {
               <RefreshCw className={`w-5 h-5 text-emerald-400 ${isChecking ? 'animate-spin' : ''}`} />
             </div>
             <div>
-              <h3 className="font-bold text-base tracking-tight text-white">Actualizaciones de SolarSim Pro</h3>
+              <h3 id={titleId} className="font-bold text-base tracking-tight text-white">Actualizaciones de SolarSim Pro</h3>
               <p className={`text-xs text-slate-300 dark:text-zinc-400`}>
                 Versión actual: <span className="font-mono text-emerald-400 font-bold">v{appVersion}</span>
                 {platformInfo.isArchLinux && ' • Arch Linux'}
@@ -480,6 +496,6 @@ export const UpdateModal: React.FC = () => {
           </div>
         </div>
       </div>
-    </div>
+    </dialog>
   );
 };

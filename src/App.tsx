@@ -163,7 +163,8 @@ export const App: React.FC = () => {
   return (
     <div aria-hidden={!!activeConflict || undefined} {...(activeConflict ? { inert: '' } : {})}
       data-shell={shell}
-      className={`${mobile ? 'h-[100dvh] w-screen flex flex-col' : 'h-screen w-screen flex flex-row'} overflow-hidden transition-colors duration-200 ${
+      // `relative` + `clip`: lo posicionado dentro (textos `sr-only` de una lista larga) no alarga el documento, y la raíz tampoco se desplaza.
+      className={`relative ${mobile ? 'h-[100dvh] w-screen flex flex-col' : 'h-screen w-screen flex flex-row'} overflow-clip transition-colors duration-200 ${
         isDark ? `dark text-zinc-100 ${mobile ? '' : 'bg-[#10141d]'}` : `text-slate-900 ${mobile ? '' : 'bg-[#f4f6fa]'}`
       }`}
     >
