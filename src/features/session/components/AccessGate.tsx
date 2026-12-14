@@ -152,7 +152,7 @@ const SignInCard: React.FC<{ staging: boolean; isDark: boolean; focusOnMount?: b
           {pending && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
           Entrar
         </button>
-        {online ? (
+        {online ? !configured && (
           <div className={`flex items-center gap-1.5 text-xs ${mutedText}`}>
             <Wifi className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             <span>El primer inicio de sesión necesita internet.</span>

@@ -92,17 +92,20 @@ try {
   assert.match(signIn, /<h1[^>]*tabindex="-1"/);
   assert.match(signIn, /class="[^"]*min-h-\[48px\][^"]*"[^>]*>Entrar</, '«Entrar» de 48 px en el móvil');
   assert.match(signIn, /<input[^>]*type="email"[^>]*class="[^"]*min-h-\[44px\]/);
+  // Con la puerta en un equipo ya configurado, ni con red ni sin ella se habla de un «primer inicio».
   // Sin red: «primera configuración» solo si este equipo nunca se configuró; tras cerrar sesión, lo que falta es internet para entrar.
-  const offlineSignIn = (accessBootstrap: AccessBootstrap | null) => withOnline(false, () => {
+  const signInPage = (accessBootstrap: AccessBootstrap | null, online: boolean) => withOnline(online, () => {
     // El render estático lee el estado inicial del store.
     const first = useSimulationStore.getInitialState(), before = first.accessBootstrap;
     first.accessBootstrap = accessBootstrap;
     try { return renderToStaticMarkup(React.createElement(AccessGate)); } finally { first.accessBootstrap = before; }
   });
   const pendingElsewhere: AccessBootstrap = { ...pending, doneScopes: ['https://otro.example.invalid|org-configurada'] };
-  for (const never of [null, pending]) assert.ok((await offlineSignIn(never)).includes(OFFLINE_FIRST_RUN_TEXT), 'equipo sin configurar');
+  for (const never of [null, pending]) assert.ok((await signInPage(never, false)).includes(OFFLINE_FIRST_RUN_TEXT), 'equipo sin configurar');
   for (const configured of [done, pendingElsewhere]) {
-    const html = await offlineSignIn(configured);
+    const online = await signInPage(configured, true);
+    assert.ok(online.includes('>Entrar<') && !/primer inicio|necesita internet/.test(online), 'con red no hace falta la pista');
+    const html = await signInPage(configured, false);
     assert.ok(html.includes('Sin conexión: para iniciar sesión necesitas internet.'), 'equipo ya configurado');
     assert.ok(!html.includes('primera configuración'));
   }
