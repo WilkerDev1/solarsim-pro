@@ -27,8 +27,10 @@
       "workers/share-viewer/package-lock.json",
       "mcp-remote/package-lock.json",
       "mcp-remote/dist/**",
-      "workers/share-viewer/worker-configuration.d.ts",
-      ".wrangler/**"
+      "server/package-lock.json",
+      ".wrangler/**",
+      "CHANGELOG.md",
+      "e2e/**"
     ]
   },
   "include": [
