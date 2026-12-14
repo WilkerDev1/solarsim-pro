@@ -74,10 +74,8 @@ export function ProjectActionsMenu({ project }: { project: ProjectSimulation }) 
     </button>
     {position && createPortal(
       <div className={sidebarTheme === 'dark' ? 'dark' : ''}>
-        <div ref={menuRef} role="menu" aria-label="Acciones de propuesta" style={position}
-          className="fixed z-[70] w-56 rounded-xl bg-white p-1.5 shadow-lg ring-1 ring-slate-200 dark:bg-zinc-900 dark:ring-zinc-700"
-          onClick={(event) => event.stopPropagation()}
-          onKeyDown={(event) => {
+        <div ref={menuRef} role="menu" aria-label="Acciones de propuesta" style={position} className="fixed z-[70] w-56 rounded-xl bg-white p-1.5 shadow-lg ring-1 ring-slate-200 dark:bg-zinc-900 dark:ring-zinc-700"
+          onClick={(event) => event.stopPropagation()} onKeyDown={(event) => {
             if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); }
             if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
               event.preventDefault();

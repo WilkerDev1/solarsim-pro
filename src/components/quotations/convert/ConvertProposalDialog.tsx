@@ -136,10 +136,7 @@ export const ConvertProposalDialog: React.FC<ConvertProposalDialogProps> = ({ in
     <dialog ref={dialog} className="qconv" data-theme={sidebarTheme} aria-modal="true" aria-labelledby={titleId} aria-describedby={descriptionId}
       onCancel={(event) => { event.preventDefault(); onClose(); }} onKeyDown={onKeyDown}>
       <div className="qconv-head">
-        <div>
-          <h2 id={titleId}>Crear cotización desde una propuesta</h2>
-          <p id={descriptionId}>La propuesta no se modifica. El borrador queda enlazado a ella.</p>
-        </div>
+        <div><h2 id={titleId}>Crear cotización desde una propuesta</h2><p id={descriptionId}>La propuesta no se modifica. El borrador queda enlazado a ella.</p></div>
         <button type="button" className="qconv-close" aria-label="Cerrar" onClick={onClose}><X className="h-[18px] w-[18px]" aria-hidden="true" /></button>
       </div>
 
@@ -175,10 +172,7 @@ export const ConvertProposalDialog: React.FC<ConvertProposalDialogProps> = ({ in
           {CONVERSION_BLOCKS.map((block) => (
             <label key={block.id} className="qconv-block">
               <input type="checkbox" checked={blocks[block.id]} onChange={() => toggle(block.id)} aria-describedby={`${titleId}-${block.id}`} />
-              <span>
-                <span className="qconv-block-label">{block.label}</span>
-                <span className="qconv-block-desc" id={`${titleId}-${block.id}`}>{block.description}</span>
-              </span>
+              <span><span className="qconv-block-label">{block.label}</span><span className="qconv-block-desc" id={`${titleId}-${block.id}`}>{block.description}</span></span>
             </label>
           ))}
           {notes.length > 0 && (

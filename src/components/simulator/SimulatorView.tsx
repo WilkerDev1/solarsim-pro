@@ -126,9 +126,7 @@ export const SimulatorView: React.FC = () => {
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement;
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) {
-        return;
-      }
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) { return; }
 
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
         if (e.shiftKey) {
@@ -162,16 +160,9 @@ export const SimulatorView: React.FC = () => {
 
     try {
       const result = await fetchSolarRadiationByCoordinates(parts[0], parts[1]);
-      dock.updateClient({
-        customMonthlyHSP: result.monthlyHSP,
-        solarSourceMode: 'gps',
-      });
+      dock.updateClient({ customMonthlyHSP: result.monthlyHSP, solarSourceMode: 'gps' });
       setSolarApiStatus(`✅ Datos NASA aplicados exitosamente (Promedio: ${result.avgHSP} HSP/día)`);
-    } catch (err: any) {
-      setSolarApiStatus(`❌ Error al consultar API: ${err.message || 'Error de conexión'}`);
-    } finally {
-      setIsFetchingSolar(false);
-    }
+    } catch (err: any) { setSolarApiStatus(`❌ Error al consultar API: ${err.message || 'Error de conexión'}`); } finally { setIsFetchingSolar(false); }
   };
 
   // Avisos de papelera y de solo lectura (los mismos en escritorio y en móvil).
@@ -181,9 +172,7 @@ export const SimulatorView: React.FC = () => {
       {project.isDeleted && (
         <div className="bg-rose-900/95 border-b border-rose-700 text-white px-6 py-2.5 text-xs font-semibold flex flex-col sm:flex-row sm:items-center justify-between gap-3 shrink-0 shadow-sm z-30">
           <div className="flex items-center gap-2.5">
-            <span className="p-1 rounded-md bg-rose-800 text-rose-200">
-              <Trash2 className="w-4 h-4" />
-            </span>
+            <span className="p-1 rounded-md bg-rose-800 text-rose-200"><Trash2 className="w-4 h-4" /></span>
             <span>
               <strong>Propuesta en Papelera (Modo Solo Lectura)</strong> — Esta propuesta fue eliminada
               {project.deletedAt ? ` el ${new Date(project.deletedAt).toLocaleDateString('es-DO')}` : ''}
@@ -191,36 +180,24 @@ export const SimulatorView: React.FC = () => {
             </span>
           </div>
           <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => restoreProject(project.id)}
-              className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold flex items-center gap-1.5 transition-all shadow-xs cursor-pointer active:scale-95"
-            >
+            <button type="button" onClick={() => restoreProject(project.id)}
+              className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold flex items-center gap-1.5 transition-all shadow-xs cursor-pointer active:scale-95">
               <RotateCcw className="w-3.5 h-3.5" />
               <span>Restaurar</span>
             </button>
-            <button
-              type="button"
-              onClick={async () => {
+            <button type="button" onClick={async () => {
                 if (await confirmAction({ title: 'Eliminar definitivamente', message: `¿Eliminar DEFINITIVAMENTE la propuesta "${project.client?.name}"?\n\nEsta acción NO se puede deshacer.`, confirmLabel: 'Eliminar definitivo', tone: 'danger' })) {
                   hardDeleteProject(project.id);
                   setActiveView('dashboard');
                 }
-              }}
-              className="px-3 py-1.5 rounded-lg bg-rose-800 hover:bg-rose-700 text-white font-bold flex items-center gap-1.5 transition-all shadow-xs cursor-pointer active:scale-95"
-            >
+              }} className="px-3 py-1.5 rounded-lg bg-rose-800 hover:bg-rose-700 text-white font-bold flex items-center gap-1.5 transition-all shadow-xs cursor-pointer active:scale-95">
               <Trash2 className="w-3.5 h-3.5" />
               <span>Eliminar Definitivo</span>
             </button>
-            <button
-              type="button"
-              onClick={() => {
+            <button type="button" onClick={() => {
                 setActiveView('dashboard');
                 setIsTrashActive(true);
-              }}
-              className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white transition-colors cursor-pointer"
-              title="Volver a la Papelera"
-            >
+              }} className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white transition-colors cursor-pointer" title="Volver a la Papelera">
               <ArrowLeft className="w-4 h-4" />
             </button>
           </div>
@@ -259,18 +236,8 @@ export const SimulatorView: React.FC = () => {
   const paneTabs = mobile ? MOBILE_PANES.map(({ key, label }) => {
     const hint = key === 'energia' ? tabHints.energia : undefined;
     return (
-      <button
-        key={key}
-        type="button"
-        role="tab"
-        id={`sim-m-tab-${key}`}
-        aria-selected={mobilePane === key}
-        aria-controls={key === 'parametros' ? 'sim-m-pane-parametros' : 'sim-m-pane-resultados'}
-        aria-label={hint ? `${label}. ${hint}` : undefined}
-        data-assistant-changed={hint ? 'tab' : undefined}
-        onClick={() => selectMobilePane(key)}
-        className="sim-m-segment"
-      >
+      <button key={key} type="button" role="tab" id={`sim-m-tab-${key}`} aria-selected={mobilePane === key} aria-controls={key === 'parametros' ? 'sim-m-pane-parametros' : 'sim-m-pane-resultados'}
+        aria-label={hint ? `${label}. ${hint}` : undefined} data-assistant-changed={hint ? 'tab' : undefined} onClick={() => selectMobilePane(key)} className="sim-m-segment">
         <span>{label}</span>
         {hint && <span aria-hidden="true" data-assistant-dot className="sim-m-segment-dot" />}
       </button>
@@ -281,113 +248,56 @@ export const SimulatorView: React.FC = () => {
     <>
       <IncompleteNotice completeness={completeness} />
       {activeMainTab === 'energia' && (
-        <EnergyAnalysisTab
-          project={project}
-          summary={summary}
-          completeness={completeness}
-          updateMonthlyConsumption={updateMonthlyConsumption}
-          updateAllMonthlyConsumption={updateAllMonthlyConsumption}
-          setMonthlyConsumption={setMonthlyConsumption}
-          updateSpecs={updateSpecs}
-        />
+        <EnergyAnalysisTab project={project} summary={summary} completeness={completeness} updateMonthlyConsumption={updateMonthlyConsumption} updateAllMonthlyConsumption={updateAllMonthlyConsumption}
+          setMonthlyConsumption={setMonthlyConsumption} updateSpecs={updateSpecs} />
       )}
 
       {activeMainTab === 'cotizacion' && !results.summary && <ResultsPending completeness={completeness} title="Cotización pendiente" />}
       {activeMainTab === 'cotizacion' && results.summary && (
-        <QuotationEquipmentsTab
-          project={project}
-          summary={results.summary}
-          costTableCurrency={costTableCurrency}
-          setCostTableCurrency={setCostTableCurrency}
-        />
+        <QuotationEquipmentsTab project={project} summary={results.summary} costTableCurrency={costTableCurrency} setCostTableCurrency={setCostTableCurrency} />
       )}
 
       {activeMainTab === 'retorno' && !results.summary && <ResultsPending completeness={completeness} title="Retorno pendiente" />}
-      {activeMainTab === 'retorno' && results.summary && (
-        <FinancialReturnTab
-          project={project}
-          summary={results.summary}
-        />
-      )}
+      {activeMainTab === 'retorno' && results.summary && (<FinancialReturnTab project={project} summary={results.summary} />)}
     </>
   );
 
   // Mismo árbol para móvil y escritorio: `ParameterSidebar` queda siempre en la misma posición (slot 2) y no pierde
   // borradores locales (`CommitNumberField`) al cruzar 1024 px.
   return (
-    <div
-      key={activeProjectId}
-      data-simulator-root=""
-      data-sim-mobile={mobile ? '' : undefined}
-      className={mobile ? 'sim-m-root' : 'flex-1 flex overflow-hidden min-h-0 bg-slate-100'}
-    >
-      {mobile && (
-        <div className="sim-m-bar">
-          <div role="tablist" aria-label="Vista del simulador" className="sim-m-segments">{paneTabs}</div>
-        </div>
-      )}
+    <div key={activeProjectId} data-simulator-root="" data-sim-mobile={mobile ? '' : undefined} className={mobile ? 'sim-m-root' : 'flex-1 flex overflow-hidden min-h-0 bg-slate-100'}>
+      {mobile && (<div className="sim-m-bar"><div role="tablist" aria-label="Vista del simulador" className="sim-m-segments">{paneTabs}</div></div>)}
       {mobile && statusBanners && <div className="sim-m-banners">{statusBanners}</div>}
 
       {/* Barra Lateral Modular de Parámetros (misma instancia en ambos shells) */}
       <ParameterSidebar {...sidebarProps} mobile={mobile} hidden={mobile && mobilePane !== 'parametros'} />
 
       {/* Main Content Area */}
-      <main
-        id={mobile ? 'sim-m-pane-resultados' : undefined}
-        role={mobile ? 'tabpanel' : undefined}
-        aria-labelledby={mobile ? `sim-m-tab-${activeMainTab}` : undefined}
-        hidden={mobile && mobilePane === 'parametros'}
-        data-sim-pane={mobile ? 'resultados' : undefined}
-        data-sim-results={mobile ? '' : undefined}
-        data-sim-canvas={mobile ? undefined : 'light'}
-        className={mobile ? 'sim-m-pane sim-m-results' : 'flex-1 flex flex-col h-full min-h-0 overflow-hidden bg-slate-100'}
-      >
+      <main id={mobile ? 'sim-m-pane-resultados' : undefined} role={mobile ? 'tabpanel' : undefined} aria-labelledby={mobile ? `sim-m-tab-${activeMainTab}` : undefined} hidden={mobile && mobilePane === 'parametros'}
+        data-sim-pane={mobile ? 'resultados' : undefined} data-sim-results={mobile ? '' : undefined} data-sim-canvas={mobile ? undefined : 'light'}
+        className={mobile ? 'sim-m-pane sim-m-results' : 'flex-1 flex flex-col h-full min-h-0 overflow-hidden bg-slate-100'}>
         {!mobile && statusBanners}
 
         {/* Top Fixed View Selector Tabs (solo escritorio) */}
         {!mobile && (
         <div className="bg-white border-b border-slate-200 px-4 lg:px-6 pt-3 pb-0 shrink-0 z-20 shadow-xs flex justify-between items-center gap-3">
           <div className="flex gap-2.5 lg:gap-8 min-w-0 overflow-x-auto [scrollbar-width:thin]">
-            <button
-              onClick={() => setActiveMainTab('energia')}
-              aria-label={tabHints.energia ? `Análisis de Energía. ${tabHints.energia}` : 'Análisis de Energía'}
-              title={tabHints.energia ?? 'Análisis de Energía'}
+            <button onClick={() => setActiveMainTab('energia')} aria-label={tabHints.energia ? `Análisis de Energía. ${tabHints.energia}` : 'Análisis de Energía'} title={tabHints.energia ?? 'Análisis de Energía'}
               data-assistant-changed={tabHints.energia ? 'tab' : undefined}
-              className={`pb-3 text-xs lg:text-sm font-bold whitespace-nowrap shrink-0 transition-all relative cursor-pointer ${
-                activeMainTab === 'energia'
-                  ? 'text-emerald-800 font-extrabold border-b-2 border-emerald-700'
-                  : 'text-slate-500 hover:text-slate-800'
-              }`}
-            >
+              className={`pb-3 text-xs lg:text-sm font-bold whitespace-nowrap shrink-0 transition-all relative cursor-pointer ${activeMainTab === 'energia' ? 'text-emerald-800 font-extrabold border-b-2 border-emerald-700' : 'text-slate-500 hover:text-slate-800' }`}>
               <span className="xl:hidden" aria-hidden="true">Energía</span>
               <span className="hidden xl:inline" aria-hidden="true">Análisis de Energía</span>
               {tabHints.energia && <span aria-hidden="true" data-assistant-dot className="ml-1.5 inline-block h-1.5 w-1.5 rounded-full bg-emerald-600 align-middle" />}
             </button>
 
-            <button
-              onClick={() => setActiveMainTab('cotizacion')}
-              aria-label="Cotización y Equipos"
-              title="Cotización y Equipos"
-              className={`pb-3 text-xs lg:text-sm font-bold whitespace-nowrap shrink-0 transition-all relative cursor-pointer ${
-                activeMainTab === 'cotizacion'
-                  ? 'text-emerald-800 font-extrabold border-b-2 border-emerald-700'
-                  : 'text-slate-500 hover:text-slate-800'
-              }`}
-            >
+            <button onClick={() => setActiveMainTab('cotizacion')} aria-label="Cotización y Equipos" title="Cotización y Equipos"
+              className={`pb-3 text-xs lg:text-sm font-bold whitespace-nowrap shrink-0 transition-all relative cursor-pointer ${activeMainTab === 'cotizacion' ? 'text-emerald-800 font-extrabold border-b-2 border-emerald-700' : 'text-slate-500 hover:text-slate-800' }`}>
               <span className="xl:hidden" aria-hidden="true">Cotización</span>
               <span className="hidden xl:inline" aria-hidden="true">Cotización y Equipos</span>
             </button>
 
-            <button
-              onClick={() => setActiveMainTab('retorno')}
-              aria-label="Retorno de Inversión y Flujo 25 Años"
-              title="Retorno de Inversión y Flujo 25 Años"
-              className={`pb-3 text-xs lg:text-sm font-bold whitespace-nowrap shrink-0 transition-all relative cursor-pointer ${
-                activeMainTab === 'retorno'
-                  ? 'text-emerald-800 font-extrabold border-b-2 border-emerald-700'
-                  : 'text-slate-500 hover:text-slate-800'
-              }`}
-            >
+            <button onClick={() => setActiveMainTab('retorno')} aria-label="Retorno de Inversión y Flujo 25 Años" title="Retorno de Inversión y Flujo 25 Años"
+              className={`pb-3 text-xs lg:text-sm font-bold whitespace-nowrap shrink-0 transition-all relative cursor-pointer ${activeMainTab === 'retorno' ? 'text-emerald-800 font-extrabold border-b-2 border-emerald-700' : 'text-slate-500 hover:text-slate-800' }`}>
               <span className="xl:hidden" aria-hidden="true">Retorno</span>
               <span className="hidden xl:inline" aria-hidden="true">Retorno de Inversión y Flujo 25 Años</span>
             </button>
@@ -395,26 +305,16 @@ export const SimulatorView: React.FC = () => {
 
           {/* Right: Live Undo / Redo & Hub Jump */}
           <div className="flex items-center gap-1.5 pb-2 shrink-0">
-            <button
-              type="button"
-              onClick={undo}
-              aria-label="Deshacer"
-              disabled={!canUndo}
+            <button type="button" onClick={undo} aria-label="Deshacer" disabled={!canUndo}
               className="p-1.5 rounded-lg border border-slate-200 text-slate-600 hover:text-slate-900 hover:bg-slate-100 disabled:opacity-30 disabled:cursor-not-allowed transition-all cursor-pointer flex items-center gap-1 text-xs font-semibold"
-              title="Deshacer último cambio (Ctrl+Z)"
-            >
+              title="Deshacer último cambio (Ctrl+Z)">
               <Undo2 className="w-3.5 h-3.5" />
               <span className="hidden xl:inline">Deshacer</span>
             </button>
 
-            <button
-              type="button"
-              onClick={redo}
-              aria-label="Rehacer"
-              disabled={!canRedo}
+            <button type="button" onClick={redo} aria-label="Rehacer" disabled={!canRedo}
               className="p-1.5 rounded-lg border border-slate-200 text-slate-600 hover:text-slate-900 hover:bg-slate-100 disabled:opacity-30 disabled:cursor-not-allowed transition-all cursor-pointer flex items-center gap-1 text-xs font-semibold"
-              title="Rehacer cambio (Ctrl+Y)"
-            >
+              title="Rehacer cambio (Ctrl+Y)">
               <Redo2 className="w-3.5 h-3.5" />
               <span className="hidden xl:inline">Rehacer</span>
             </button>
@@ -423,11 +323,7 @@ export const SimulatorView: React.FC = () => {
         )}
 
         {/* Scrollable Container for Tab Contents */}
-        {mobile ? tabBody : (
-          <div className="flex-1 overflow-y-auto p-6 gap-6 flex flex-col min-h-0">
-            {tabBody}
-          </div>
-        )}
+        {mobile ? tabBody : (<div className="flex-1 overflow-y-auto p-6 gap-6 flex flex-col min-h-0">{tabBody}</div>)}
       </main>
       {/* Deshacer / Rehacer en móvil: píldora flotante solo tras un cambio (se oculta mientras se escribe). */}
       {mobile && (canUndo || canRedo) && (

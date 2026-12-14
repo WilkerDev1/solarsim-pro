@@ -37,10 +37,7 @@ const LocalConfirm: React.FC<{ titleId: string; title: string; tone: 'amber' | '
       className={`mobile-dialog w-full max-w-sm rounded-2xl border ${tone === 'amber' ? 'border-amber-500/40' : 'border-rose-500/40'} bg-white dark:bg-[#18181b] p-5 shadow-2xl flex flex-col gap-4`}>
       <div className="flex items-center gap-3">
         <div className={`p-2.5 rounded-xl ${tone === 'amber' ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400' : 'bg-rose-500/10 text-rose-500'}`}>{icon}</div>
-        <div>
-          <h4 id={titleId} className="text-sm font-bold text-slate-900 dark:text-white">{title}</h4>
-          <p className="text-xs text-slate-500 dark:text-zinc-400">{children}</p>
-        </div>
+        <div><h4 id={titleId} className="text-sm font-bold text-slate-900 dark:text-white">{title}</h4><p className="text-xs text-slate-500 dark:text-zinc-400">{children}</p></div>
       </div>
       <div className="mobile-actions flex items-center justify-end gap-2 pt-2">
         <button type="button" autoFocus onClick={onCancel} className="px-3.5 py-2 rounded-xl text-xs font-semibold border border-slate-200 dark:border-zinc-700 text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer">Cancelar</button>
@@ -208,11 +205,7 @@ export const CloudflareProposalsSection: React.FC = () => {
     try {
       const res = await ShareProposalService.testWorkerConnection(workerUrlInput);
       setWorkerTestResult({ tested: true, success: res.success, message: res.message, latencyMs: res.latencyMs });
-    } catch (err: any) {
-      setWorkerTestResult({ tested: true, success: false, message: err?.message || 'Error al conectar con Cloudflare.' });
-    } finally {
-      setTestingWorker(false);
-    }
+    } catch (err: any) { setWorkerTestResult({ tested: true, success: false, message: err?.message || 'Error al conectar con Cloudflare.' }); } finally { setTestingWorker(false); }
   };
   const handleOpenProjectInSimulator = (projectId: string) => {
     if (!projects.some((p) => p.id === projectId)) return showToast('El proyecto original no se encuentra en el catálogo local.');
@@ -291,9 +284,7 @@ export const CloudflareProposalsSection: React.FC = () => {
         </div>
         <div className="flex items-center gap-2 shrink-0" data-settings-stack="">
           <button type="button" aria-expanded={showWorkerConfig} onClick={() => setShowWorkerConfig(!showWorkerConfig)}
-            className={`px-3 py-1.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${
-              showWorkerConfig ? 'bg-orange-500/15 border-orange-500/40 text-orange-600 dark:text-orange-300' : 'border-slate-200 dark:border-zinc-800 text-slate-600 dark:text-zinc-400 hover:bg-slate-100 dark:hover:bg-zinc-800'
-            }`}>
+            className={`px-3 py-1.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${showWorkerConfig ? 'bg-orange-500/15 border-orange-500/40 text-orange-600 dark:text-orange-300' : 'border-slate-200 dark:border-zinc-800 text-slate-600 dark:text-zinc-400 hover:bg-slate-100 dark:hover:bg-zinc-800'}`}>
             <Sliders className="w-3.5 h-3.5" />
             <span>Configurar Worker</span>
             {showWorkerConfig ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
@@ -344,9 +335,7 @@ export const CloudflareProposalsSection: React.FC = () => {
           <div className="p-1 rounded-xl bg-slate-100 dark:bg-[#141416] border border-slate-200/80 dark:border-[#27272a] flex items-center gap-1 [[data-settings-shell=mobile]_&]:w-full [[data-settings-shell=mobile]_&>button]:flex-1 [[data-settings-shell=mobile]_&>button]:justify-center">
             {statusTabs.map((tab) => (
               <button key={tab.id} type="button" onClick={() => setStatusFilter(tab.id)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${tab.icon ? 'flex items-center gap-1.5 ' : ''}${
-                  statusFilter === tab.id ? `bg-white dark:bg-[#222226] ${tab.tone ?? 'text-slate-900 dark:text-white'} shadow-2xs` : 'text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white'
-                }`}>
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${tab.icon ? 'flex items-center gap-1.5 ' : ''}${statusFilter === tab.id ? `bg-white dark:bg-[#222226] ${tab.tone ?? 'text-slate-900 dark:text-white'} shadow-2xs` : 'text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white'}`}>
                 {tab.icon}
                 {tab.icon ? <span>{tab.label} ({tab.count})</span> : `${tab.label} (${tab.count})`}
               </button>
@@ -457,11 +446,8 @@ export const CloudflareProposalsSection: React.FC = () => {
                       <td className="py-3.5 px-4">
                         <div className="flex flex-col gap-1.5 min-w-[150px]">
                           <div className="flex items-center justify-between gap-2">
-                            <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
-                              timeInfo.isExpired ? 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20'
-                                : timeInfo.color === 'rose' ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20'
-                                : 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20'
-                            }`}>
+                            <span
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold ${timeInfo.isExpired ? 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20' : timeInfo.color === 'rose' ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20' : 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20'}`}>
                               {!timeInfo.isExpired && <span className="w-1.5 h-1.5 rounded-full bg-current animate-pulse"></span>}
                               <span>{timeInfo.badgeText}</span>
                             </span>

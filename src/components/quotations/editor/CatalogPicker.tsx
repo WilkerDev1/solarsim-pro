@@ -23,8 +23,7 @@ export const CatalogPicker: React.FC<{
   useEffect(() => input.current?.focus(), []);
   const matches = useMemo(() => {
     const words = normalize(query).split(/\s+/).filter(Boolean);
-    return catalog
-      .filter((item) => {
+    return catalog.filter((item) => {
         const haystack = normalize([item.displayName, item.brand, item.modelSeries, TYPE_LABELS[item.type]].join(' '));
         return words.every((word) => haystack.includes(word));
       })

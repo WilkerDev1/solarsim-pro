@@ -15,9 +15,7 @@ async function copyToClipboard(text: string): Promise<boolean> {
     if (typeof navigator === 'undefined' || !navigator.clipboard?.writeText) return false;
     await navigator.clipboard.writeText(text);
     return true;
-  } catch {
-    return false;
-  }
+  } catch { return false; }
 }
 
 const isImage = (value: string | null | undefined) => !!value && /^data:image\//.test(value);
@@ -141,20 +139,9 @@ export const QuotationEmailPreview: React.FC<{
         </ul>
       </article>
       <div className="qe-actions qe-mail-actions">
-        <button type="button" className="qe-btn" onClick={() => void copy(body, 'Mensaje copiado.')}>
-          <Copy className="h-4 w-4" aria-hidden="true" />
-          Copiar mensaje
-        </button>
-        <button type="button" className="qe-btn" onClick={() => void openMail()}>
-          <Mail className="h-4 w-4" aria-hidden="true" />
-          Abrir en la aplicación de correo
-        </button>
-        {edited && (
-          <button type="button" className="qe-link qe-mail-reset" onClick={reset}>
-            <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-            Restablecer texto
-          </button>
-        )}
+        <button type="button" className="qe-btn" onClick={() => void copy(body, 'Mensaje copiado.')}><Copy className="h-4 w-4" aria-hidden="true" />Copiar mensaje</button>
+        <button type="button" className="qe-btn" onClick={() => void openMail()}><Mail className="h-4 w-4" aria-hidden="true" />Abrir en la aplicación de correo</button>
+        {edited && (<button type="button" className="qe-link qe-mail-reset" onClick={reset}><RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />Restablecer texto</button>)}
       </div>
       {stale && <p className="qe-field-hint qe-preview-hint" role="note">La cotización cambió después de editar el texto (número, estado o cliente): revísalo o usa «Restablecer texto».</p>}
       {feedback && (

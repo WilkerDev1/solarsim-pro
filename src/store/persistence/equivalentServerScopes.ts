@@ -20,9 +20,7 @@ function normalizedApiUrl(value: string): string | null {
     const url = new URL(value.trim());
     if (url.username || url.password || url.search || url.hash) return null;
     return `${url.origin}${url.pathname}`.replace(/\/+$/, '');
-  } catch {
-    return null;
-  }
+  } catch { return null; }
 }
 
 /** `true` si `stored` es el mismo servidor que `pinned` escrito de otra forma equivalente. */
@@ -103,9 +101,7 @@ function* storedScopes(state: SimulationStore): Generator<string | undefined> {
  */
 export function downloadedArchiveScopes(state: Pick<SimulationStore, 'organizationWorkspaces'>, pinned: string | null): string[] {
   const canonical = pinned ? canonicalServerText(pinned) : (text: string) => text;
-  return [...new Set(Object.entries(state.organizationWorkspaces ?? {})
-    .filter(([key, workspace]) => workspace?.projectSyncCursor?.scope === key)
-    .map(([key]) => canonical(key)))];
+  return [...new Set(Object.entries(state.organizationWorkspaces ?? {}).filter(([key, workspace]) => workspace?.projectSyncCursor?.scope === key).map(([key]) => canonical(key)))];
 }
 
 /** El principal de dos archivos: el de la descarga más reciente; si empatan, el que ya tenía la forma canónica. */
@@ -120,8 +116,7 @@ interface Parked { key: string; accountId: string; parcel: AccountParcel }
  * si uno antiguo sin dueño trae cambios, de nadie: esos siguen siendo de quien entre primero y lo de los demás se aparta.
  */
 const ownerOfMerge = (sources: readonly Source[], sessionAccount: string | null): string | null =>
-  sessionAccount ?? (sources.some((source) => !source.owner && splitAccountPending(source.workspace, '').parcel)
-    ? null : sources.find((source) => source.owner)?.owner ?? null);
+  sessionAccount ?? (sources.some((source) => !source.owner && splitAccountPending(source.workspace, '').parcel) ? null : sources.find((source) => source.owner)?.owner ?? null);
 
 /** Fusiona los espacios (el primero es el principal) sin mezclar lo pendiente de cuentas distintas: eso sale en `parked`. */
 function mergeOwnedWorkspaces(sources: readonly Source[], scope: string, sessionAccount: string | null): { workspace: OrganizationWorkspace; parked: Parked[] } {

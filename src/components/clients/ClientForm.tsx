@@ -29,10 +29,7 @@ export function ClientForm({ initial, clients, editingId, readOnly, submitLabel,
     });
     previous.current = initial;
   }, [initial]);
-  const duplicates = useMemo(
-    () => findDuplicateClients(clients, { id: editingId, name: value.name, taxId: value.taxId }),
-    [clients, editingId, value.name, value.taxId],
-  );
+  const duplicates = useMemo(() => findDuplicateClients(clients, { id: editingId, name: value.name, taxId: value.taxId }), [clients, editingId, value.name, value.taxId]);
   const dirty = JSON.stringify(value) !== JSON.stringify(initial);
   const field = <K extends keyof ClientInput>(key: K) => ({
     value: value[key],
@@ -40,30 +37,17 @@ export function ClientForm({ initial, clients, editingId, readOnly, submitLabel,
     onChange: (event: { target: { value: string } }) => setValue((v) => ({ ...v, [key]: event.target.value })),
   });
   return (
-    <form className="cl-section" aria-label={editingId ? 'Datos del cliente' : 'Nuevo cliente'}
-      onSubmit={(event) => { event.preventDefault(); const message = onSubmit(value); setError(message || ''); }}>
+    <form className="cl-section" aria-label={editingId ? 'Datos del cliente' : 'Nuevo cliente'} onSubmit={(event) => { event.preventDefault(); const message = onSubmit(value); setError(message || ''); }}>
       <h3>Datos del cliente</h3>
       <div className="cl-fields">
-        <label className="cl-field-wide">
-          Nombre o razón social
-          <input required maxLength={CLIENT_LIMITS.name} autoFocus={!editingId} {...field('name')} />
-        </label>
-        <label>
-          Tipo
-          <select {...field('kind')}>{Object.entries(CLIENT_KINDS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select>
-        </label>
+        <label className="cl-field-wide">Nombre o razón social<input required maxLength={CLIENT_LIMITS.name} autoFocus={!editingId} {...field('name')} /></label>
+        <label>Tipo<select {...field('kind')}>{Object.entries(CLIENT_KINDS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
         <label>
           {value.kind === 'empresa' ? 'RNC' : 'Cédula o RNC'}
           <input maxLength={CLIENT_LIMITS.taxId + 8} inputMode="numeric" placeholder="Opcional" {...field('taxId')} />
         </label>
-        <label>
-          Teléfono
-          <input type="tel" maxLength={CLIENT_LIMITS.phone} placeholder="Opcional" {...field('phone')} />
-        </label>
-        <label>
-          Correo electrónico
-          <input type="email" maxLength={CLIENT_LIMITS.email} placeholder="Opcional" {...field('email')} />
-        </label>
+        <label>Teléfono<input type="tel" maxLength={CLIENT_LIMITS.phone} placeholder="Opcional" {...field('phone')} /></label>
+        <label>Correo electrónico<input type="email" maxLength={CLIENT_LIMITS.email} placeholder="Opcional" {...field('email')} /></label>
         <label>
           Provincia
           <select {...field('province')}>
@@ -72,14 +56,8 @@ export function ClientForm({ initial, clients, editingId, readOnly, submitLabel,
             {value.province && !RD_PROVINCES.some((p) => p.name === value.province) && <option value={value.province}>{value.province}</option>}
           </select>
         </label>
-        <label>
-          Dirección
-          <input maxLength={CLIENT_LIMITS.address} placeholder="Opcional" {...field('address')} />
-        </label>
-        <label className="cl-field-wide">
-          Notas internas
-          <textarea maxLength={CLIENT_LIMITS.notes} placeholder="No se imprimen en las propuestas" {...field('notes')} />
-        </label>
+        <label>Dirección<input maxLength={CLIENT_LIMITS.address} placeholder="Opcional" {...field('address')} /></label>
+        <label className="cl-field-wide">Notas internas<textarea maxLength={CLIENT_LIMITS.notes} placeholder="No se imprimen en las propuestas" {...field('notes')} /></label>
       </div>
       {duplicates.length > 0 && (
         <p className="cl-notice" role="status" style={{ marginTop: 20 }}>

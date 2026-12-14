@@ -30,12 +30,7 @@ export function ProposalClientBadge({ project }: { project: ProjectSimulation })
       <UserRound className="h-3.5 w-3.5" aria-hidden="true" />
       <span>Cliente: {client.name}</span>
     </button>
-  ) : (
-    <span className="client-link-badge" data-missing>
-      <UserRound className="h-3.5 w-3.5" aria-hidden="true" />
-      Cliente pendiente de sincronizar
-    </span>
-  );
+  ) : (<span className="client-link-badge" data-missing><UserRound className="h-3.5 w-3.5" aria-hidden="true" />Cliente pendiente de sincronizar</span>);
 }
 
 /** Dialog to link, change or remove the directory client of a proposal. */
@@ -59,19 +54,13 @@ export function ClientLinkDialog({ project, onClose }: { project: ProjectSimulat
         <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="client-link-title" className="client-link-dialog client-link-scope" onMouseDown={(event) => event.stopPropagation()}
           onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onClose(); } }}>
           <header>
-            <div>
-              <h2 id="client-link-title">Cliente de la propuesta</h2>
-              <p>«{project.client.name || 'Sin nombre'}». El nombre impreso en el documento no cambia.</p>
-            </div>
+            <div><h2 id="client-link-title">Cliente de la propuesta</h2><p>«{project.client.name || 'Sin nombre'}». El nombre impreso en el documento no cambia.</p></div>
             <button type="button" className="client-link-icon" aria-label="Cerrar" onClick={onClose}><X className="h-4 w-4" aria-hidden="true" /></button>
           </header>
           <ClientPicker clients={clients} selectedId={project.clientId ?? null} onSelect={link}
             onCreate={(name) => { const created = createClientRecord({ name }); if (created.ok) link(created.client); else setError(created.error); }} />
           {error && <p role="alert" className="client-link-error">{error}</p>}
-          <footer>
-            {project.clientId && <button type="button" onClick={() => link(null)}>Quitar enlace</button>}
-            <button type="button" onClick={onClose}>Cerrar</button>
-          </footer>
+          <footer>{project.clientId && <button type="button" onClick={() => link(null)}>Quitar enlace</button>}<button type="button" onClick={onClose}>Cerrar</button></footer>
         </div>
       </div>
     </div>,
@@ -88,10 +77,7 @@ export function ProposalClientSection({ project }: { project: ProjectSimulation 
   const [open, setOpen] = useState(false);
   return (
     <section className="summary-section client-link-section client-link-scope" aria-labelledby="proposal-client-title">
-      <header>
-        <h2 id="proposal-client-title">Cliente</h2>
-        <p>Enlace al directorio de clientes, independiente del nombre impreso.</p>
-      </header>
+      <header><h2 id="proposal-client-title">Cliente</h2><p>Enlace al directorio de clientes, independiente del nombre impreso.</p></header>
       {client ? (
         <dl className="client-link-data">
           <div><dt>Nombre</dt><dd>{client.name}</dd></div>
@@ -103,9 +89,7 @@ export function ProposalClientSection({ project }: { project: ProjectSimulation 
         {client && <button type="button" onClick={() => openClient(client.id)}><ArrowUpRight className="h-4 w-4" aria-hidden="true" />Ver cliente</button>}
         {canLink && <button type="button" onClick={() => setOpen(true)}><Link2 className="h-4 w-4" aria-hidden="true" />{project.clientId ? 'Cambiar' : 'Enlazar cliente'}</button>}
         {canLink && client && (
-          <button
-            type="button"
-            onClick={async () => {
+          <button type="button" onClick={async () => {
               if (!(await confirmAction({ title: 'Usar datos del cliente', message: `¿Reemplazar los datos impresos de la propuesta con los de «${client.name}»? Los campos vacíos del cliente no se copian.`, confirmLabel: 'Usar datos' })))
                 return;
               // Background sync may have changed the proposal while the dialog was open.
@@ -121,8 +105,7 @@ export function ProposalClientSection({ project }: { project: ProjectSimulation 
                 ...(client.address ? { address: client.address } : {}),
                 ...(client.province ? { province: client.province } : {}),
               });
-            }}
-          >
+            }}>
             Usar datos en el documento
           </button>
         )}

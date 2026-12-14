@@ -103,11 +103,8 @@ export const ProposalPdfRenderHost: React.FC = () => {
 
   if (!job) return null;
   return (
-    <div aria-hidden="true" data-pdf-chrome data-pdf-render-host
-      style={{ position: 'fixed', top: 0, left: -20000, width: 850, pointerEvents: 'none', zIndex: -9999 }}>
-      <Suspense fallback={null}>
-        <ProposalPdfRenderDocument key={job.id} project={job.project} summary={job.summary} onReady={(pages) => capture(job, pages)} />
-      </Suspense>
+    <div aria-hidden="true" data-pdf-chrome data-pdf-render-host style={{ position: 'fixed', top: 0, left: -20000, width: 850, pointerEvents: 'none', zIndex: -9999 }}>
+      <Suspense fallback={null}><ProposalPdfRenderDocument key={job.id} project={job.project} summary={job.summary} onReady={(pages) => capture(job, pages)} /></Suspense>
     </div>
   );
 };

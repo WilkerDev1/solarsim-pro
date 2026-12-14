@@ -4,21 +4,7 @@ import { useSimulationStore } from '../../store/useSimulationStore';
 import { useShallow } from 'zustand/react/shallow';
 import { installerFailed, leaveToInstall, useLeaveButton, WAITING_FOR_SAVE } from '../../features/shell/viewLeaveGuard';
 import { openExternalUrl } from '../../utils/openExternalUrl';
-import {
-  X,
-  RefreshCw,
-  Download,
-  CheckCircle2,
-  AlertTriangle,
-  Sparkles,
-  ExternalLink,
-  ArrowRight,
-  Terminal,
-  Copy,
-  Check,
-  Package,
-  Zap,
-} from 'lucide-react';
+import { X, RefreshCw, Download, CheckCircle2, AlertTriangle, Sparkles, ExternalLink, ArrowRight, Terminal, Copy, Check, Package, Zap } from 'lucide-react';
 import { UpdateInfo, PlatformInfo } from '../../types';
 import { getElectronBridge } from '../../platform/runtime';
 
@@ -91,11 +77,7 @@ export const UpdateModal: React.FC = () => {
       try {
         const res = await electronAPI.checkForUpdates();
         if (!res.success) setUpdateInfo({ state: 'error', error: res.error || 'No se pudo conectar con GitHub Releases.' });
-      } catch (err: any) {
-        setUpdateInfo({ state: 'error', error: err?.message || 'Error de conexión con el repositorio.' });
-      } finally {
-        setIsChecking(false);
-      }
+      } catch (err: any) { setUpdateInfo({ state: 'error', error: err?.message || 'Error de conexión con el repositorio.' }); } finally { setIsChecking(false); }
     } else {
       // Running in browser web mode
       setTimeout(() => {
@@ -111,9 +93,7 @@ export const UpdateModal: React.FC = () => {
       try {
         const result = await electronAPI.downloadUpdate();
         if (result && !result.success) setUpdateInfo({ ...updateInfo, state: 'error', error: result.error || 'No se pudo descargar la actualización.' });
-      } catch (error) {
-        setUpdateInfo({ ...updateInfo, state: 'error', error: error instanceof Error ? error.message : 'No se pudo descargar la actualización.' });
-      }
+      } catch (error) { setUpdateInfo({ ...updateInfo, state: 'error', error: error instanceof Error ? error.message : 'No se pudo descargar la actualización.' }); }
     }
   };
 
@@ -133,9 +113,7 @@ export const UpdateModal: React.FC = () => {
     setTimeout(() => setCopiedCommand(false), 2500);
   };
 
-  const handleOpenUrl = (url: string) => {
-    void openExternalUrl(url);
-  };
+  const handleOpenUrl = (url: string) => { void openExternalUrl(url); };
 
   return (
     <dialog ref={dialog} aria-modal="true" aria-labelledby={titleId} onCancel={(event) => { event.preventDefault(); closeUpdateModal(); }}
@@ -144,11 +122,7 @@ export const UpdateModal: React.FC = () => {
         onClick={(e) => e.stopPropagation()}>
         {/* Header */}
         <div
-          className={`px-6 py-4 flex justify-between items-center shrink-0 border-b transition-colors ${
-            isDark
-              ? 'bg-gradient-to-r from-slate-950 via-[#1c1c24] to-[#18181f] border-[#2e2e3a] text-white'
-              : 'bg-gradient-to-r from-slate-900 via-slate-800 to-emerald-950 text-white'
-          }`}>
+          className={`px-6 py-4 flex justify-between items-center shrink-0 border-b transition-colors ${isDark ? 'bg-gradient-to-r from-slate-950 via-[#1c1c24] to-[#18181f] border-[#2e2e3a] text-white' : 'bg-gradient-to-r from-slate-900 via-slate-800 to-emerald-950 text-white'}`}>
           <div className="flex items-center gap-3">
             <div className="w-9 h-9 rounded-xl bg-white/10 flex items-center justify-center border border-white/20">
               <RefreshCw className={`w-5 h-5 text-emerald-400 ${isChecking ? 'animate-spin' : ''}`} />
@@ -230,13 +204,7 @@ export const UpdateModal: React.FC = () => {
                         <Terminal className="w-3.5 h-3.5 text-emerald-400" /> O ejecutar en Terminal (Pacman):
                       </span>
                       <button onClick={handleCopyTerminal}
-                        className={`text-[10px] font-bold px-2 py-0.5 rounded-md flex items-center gap-1 cursor-pointer transition-colors ${
-                          copiedCommand
-                            ? 'bg-emerald-500 text-white'
-                            : isDark
-                            ? 'bg-[#282834] text-zinc-200 hover:bg-[#343444]'
-                            : 'bg-white text-slate-700 border border-slate-300 hover:bg-slate-50'
-                        }`}>
+                        className={`text-[10px] font-bold px-2 py-0.5 rounded-md flex items-center gap-1 cursor-pointer transition-colors ${copiedCommand ? 'bg-emerald-500 text-white' : isDark ? 'bg-[#282834] text-zinc-200 hover:bg-[#343444]' : 'bg-white text-slate-700 border border-slate-300 hover:bg-slate-50'}`}>
                         {copiedCommand ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
                         {copiedCommand ? '¡Copiado!' : 'Copiar'}
                       </button>
@@ -298,10 +266,7 @@ export const UpdateModal: React.FC = () => {
               <div className={`flex justify-between text-[11px] font-mono font-semibold px-1 text-slate-500 dark:text-zinc-400`}>
                 <span>{updateInfo.progressPct || 0}% completado</span>
                 {updateInfo.totalBytes && (
-                  <span>
-                    {Math.round((updateInfo.transferredBytes || 0) / 1024 / 1024)} MB /{' '}
-                    {Math.round(updateInfo.totalBytes / 1024 / 1024)} MB
-                  </span>
+                  <span>{Math.round((updateInfo.transferredBytes || 0) / 1024 / 1024)} MB /{' '}{Math.round(updateInfo.totalBytes / 1024 / 1024)} MB</span>
                 )}
               </div>
             </div>
@@ -323,10 +288,7 @@ export const UpdateModal: React.FC = () => {
           {/* Downloaded view (for Windows / AppImage) */}
           {updateInfo.state === 'downloaded' && (
             <div className="space-y-4 text-center py-4">
-              <div
-                className={`w-12 h-12 rounded-full flex items-center justify-center mx-auto ${
-                  isDark ? 'bg-emerald-950/80 text-emerald-400 border border-emerald-800' : 'bg-emerald-100 text-emerald-700'
-                }`}><CheckCircle2 className="w-7 h-7" /></div>
+              <div className={`w-12 h-12 rounded-full flex items-center justify-center mx-auto ${isDark ? 'bg-emerald-950/80 text-emerald-400 border border-emerald-800' : 'bg-emerald-100 text-emerald-700' }`}><CheckCircle2 className="w-7 h-7" /></div>
               <div className="space-y-1">
                 <h4 className={`font-extrabold text-base text-slate-900 dark:text-white`}>¡Descarga Completa!</h4>
                 <p className={`text-xs text-slate-600 dark:text-zinc-400`}>La nueva versión de SolarSim Pro está lista para ser instalada.</p>

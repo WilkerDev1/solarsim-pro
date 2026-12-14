@@ -48,12 +48,7 @@ const MANAGED_SERVICES = [
   'Trámites completos ante organismos reguladores',
 ];
 
-export const QuotationEquipmentsTab: React.FC<QuotationEquipmentsTabProps> = ({
-  project,
-  summary,
-  costTableCurrency,
-  setCostTableCurrency,
-}) => {
+export const QuotationEquipmentsTab: React.FC<QuotationEquipmentsTabProps> = ({ project, summary, costTableCurrency, setCostTableCurrency }) => {
   const mobile = useShellMode() === 'mobile';
   const validityDays = resolveAssumptions(project).quoteValidityDays;
   const currentDateStr = React.useMemo(
@@ -81,12 +76,8 @@ export const QuotationEquipmentsTab: React.FC<QuotationEquipmentsTabProps> = ({
         {/* Header Electsun Dark Green Banner */}
         <div className={mobile ? 'bg-[#14532d] text-white px-4 py-4 flex flex-col items-start gap-3' : 'bg-[#14532d] text-white px-8 py-5 flex justify-between items-center'}>
           <div>
-            <h2 className="text-[11px] font-semibold text-emerald-300 uppercase tracking-wider">
-              PROPUESTA TÉCNICA Y ECONÓMICA • ID: {project.client.projectId || 'SP-2024-089'}
-            </h2>
-            <h1 className="text-xl font-bold uppercase tracking-tight text-white mt-0.5">
-              {project.client.name} — {summary.systemCapacityKWp.toFixed(2)}kWp
-            </h1>
+            <h2 className="text-[11px] font-semibold text-emerald-300 uppercase tracking-wider">PROPUESTA TÉCNICA Y ECONÓMICA • ID: {project.client.projectId || 'SP-2024-089'}</h2>
+            <h1 className="text-xl font-bold uppercase tracking-tight text-white mt-0.5">{project.client.name} — {summary.systemCapacityKWp.toFixed(2)}kWp</h1>
             <p className="text-[11px] text-emerald-100/90 mt-0.5">
               Ubicación: <span className="font-semibold text-white">{project.client.province || project.client.location}</span> | Fecha: <span className="font-semibold text-white">{currentDateStr}</span>
             </p>
@@ -99,9 +90,7 @@ export const QuotationEquipmentsTab: React.FC<QuotationEquipmentsTabProps> = ({
           </div>
         </div>
 
-        <div className="bg-[#1e6a3b] text-center text-white py-1.5 font-bold text-xs uppercase tracking-wider">
-          COTIZACIÓN DE SISTEMA FOTOVOLTAICO
-        </div>
+        <div className="bg-[#1e6a3b] text-center text-white py-1.5 font-bold text-xs uppercase tracking-wider">COTIZACIÓN DE SISTEMA FOTOVOLTAICO</div>
 
         <div className={`${mobile ? 'p-3 sim-m-quote' : 'p-8'} space-y-6 text-xs text-slate-800`}>
           {project.specs.pricingMode !== "direct_watt" && [...(project.specs.panels || []),...(project.specs.inverters || []),...(project.specs.hasBattery ? project.specs.batteries || [] : [])].some(item=>item.unitPriceUSD === undefined) && <p role="alert" className="border border-amber-300 bg-amber-50 text-amber-900 p-3">Hay equipos sin costo registrado. Completa los precios antes de emitir esta cotización.</p>}
@@ -145,11 +134,7 @@ export const QuotationEquipmentsTab: React.FC<QuotationEquipmentsTabProps> = ({
             <div className="border border-slate-200 rounded-lg overflow-hidden">
               <table className="w-full text-left border-collapse">
                 <thead className="bg-[#14532d] text-white font-bold text-[10px] uppercase">
-                  <tr>
-                    <th className="px-3 py-2">DESCRIPCION</th>
-                    <th className="px-3 py-2 text-center w-20">CANT.</th>
-                    <th className="px-3 py-2 text-center w-20">UNIDAD</th>
-                  </tr>
+                  <tr><th className="px-3 py-2">DESCRIPCION</th><th className="px-3 py-2 text-center w-20">CANT.</th><th className="px-3 py-2 text-center w-20">UNIDAD</th></tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200 text-[11px] text-slate-800 font-semibold">
                   {getProjectPanels(project.specs).map((panel, idx) => (
@@ -191,9 +176,7 @@ export const QuotationEquipmentsTab: React.FC<QuotationEquipmentsTabProps> = ({
                 <div className="flex justify-between text-rose-600 bg-rose-50/80 px-2 py-1 rounded font-bold border border-rose-200">
                   <span className="flex items-center gap-1">
                     DESCUENTO :
-                    {summary.equipmentDiscountUSD ? (
-                      <span className="text-[9.5px] font-normal text-amber-700">(Equipos Ley 57-07)</span>
-                    ) : null}
+                    {summary.equipmentDiscountUSD ? (<span className="text-[9.5px] font-normal text-amber-700">(Equipos Ley 57-07)</span>) : null}
                   </span>
                   <span>-${usd(summary.totalDiscountUSD ?? 0)} USD</span>
                 </div>
@@ -220,11 +203,7 @@ export const QuotationEquipmentsTab: React.FC<QuotationEquipmentsTabProps> = ({
             <div className="border border-slate-200 rounded-lg overflow-hidden">
               <table className="w-full text-left border-collapse">
                 <thead className="bg-[#14532d] text-white font-bold text-[10px] uppercase">
-                  <tr>
-                    <th className="px-3 py-1.5">CONCEPTO</th>
-                    <th className="px-3 py-1.5 text-right">VALOR US $</th>
-                    <th className="px-3 py-1.5 text-right w-20">%</th>
-                  </tr>
+                  <tr><th className="px-3 py-1.5">CONCEPTO</th><th className="px-3 py-1.5 text-right">VALOR US $</th><th className="px-3 py-1.5 text-right w-20">%</th></tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200 text-[11px] text-slate-800 font-semibold">
                   <tr className="bg-white font-bold">
@@ -258,9 +237,7 @@ export const QuotationEquipmentsTab: React.FC<QuotationEquipmentsTabProps> = ({
               <div>• <span className="font-bold">Paneles Solares:</span> 25 años (80.7% potencia mínima garantizada)</div>
               <div>• <span className="font-bold">Inversor:</span> 5 años</div>
               <div>• <span className="font-bold">Estructura de montaje:</span> 10 años</div>
-              {project.specs.hasBattery && (
-                <div>• <span className="font-bold">Batería:</span> 10 años</div>
-              )}
+              {project.specs.hasBattery && (<div>• <span className="font-bold">Batería:</span> 10 años</div>)}
               <div>• <span className="font-bold">Mano de obra:</span> 1 año</div>
             </div>
 

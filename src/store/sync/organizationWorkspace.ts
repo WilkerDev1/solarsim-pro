@@ -64,8 +64,7 @@ export type OrganizationWorkspace = Pick<SimulationStore, Exclude<WorkspaceKey, 
 
 // Cached identity keeps the offline workspace selected even when its token expires.
 // Only explicit logout (no currentUser) returns to the personal local workspace.
-export const workspaceScope = (session: SyncSettings): string =>
-  session.currentUser ? featureScope(session.serverUrl, session.currentUser.organizationId) : 'local';
+export const workspaceScope = (session: SyncSettings): string => session.currentUser ? featureScope(session.serverUrl, session.currentUser.organizationId) : 'local';
 
 export const captureWorkspace = (state: SimulationStore): OrganizationWorkspace =>
   Object.fromEntries((Object.keys(blank()) as WorkspaceKey[]).map((key) => [key, state[key]])) as OrganizationWorkspace;
@@ -111,8 +110,7 @@ export function initializeWorkspaces(state: SimulationStore): void {
     const workspace = target(command.scope || (command.project ? projectScope(command.project) : scope));
     workspace.projectDeletionQueue = upsert(workspace.projectDeletionQueue, command);
   }
-  for (const [id, conflict] of Object.entries(current.projectConflicts))
-    place(conflict.scope || projectScope(conflict.localProject), 'projectConflicts', id, conflict);
+  for (const [id, conflict] of Object.entries(current.projectConflicts)) place(conflict.scope || projectScope(conflict.localProject), 'projectConflicts', id, conflict);
 
   const documents = [
     ...current.projects,
@@ -130,8 +128,7 @@ export function initializeWorkspaces(state: SimulationStore): void {
 
   // The last source that names an item decides its workspace: conflict, catalog, pending change, pending deletion.
   const equipmentScopes = new Map<string, string>();
-  for (const [id, { serverItem }] of Object.entries(current.equipmentConflicts))
-    if (serverItem?.organizationId) equipmentScopes.set(id, ownerScope(serverItem, scope));
+  for (const [id, { serverItem }] of Object.entries(current.equipmentConflicts)) if (serverItem?.organizationId) equipmentScopes.set(id, ownerScope(serverItem, scope));
   for (const item of current.equipmentCatalog)
     equipmentScopes.set(item.id, item.organizationId === FACTORY_ORGANIZATION && isReferenceEquipment(item.id) ? scope : ownerScope(item, scope));
   for (const [id, change] of Object.entries(current.equipmentChanges)) equipmentScopes.set(id, change.scope);

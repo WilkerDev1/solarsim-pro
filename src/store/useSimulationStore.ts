@@ -29,33 +29,20 @@ import { qaFixturesAllowedInBuild } from '../platform/runtime';
 
 // Re-export helper types and generators for backward compatibility
 export type { SimulationStore, SimulationState, NewProjectPayload };
-export {
-  INITIAL_PROJECTS,
-  generateNextProjectSequence,
-  generateDuplicateProjectIdentifiers,
-  findDuplicateProjectInfo,
-} from './initialData';
+export { INITIAL_PROJECTS, generateNextProjectSequence, generateDuplicateProjectIdentifiers, findDuplicateProjectInfo } from './initialData';
 
 const memoryStorage = (() => {
   const memStore: Record<string, string> = {};
   return {
     getItem: (key: string) => memStore[key] ?? null,
-    setItem: (key: string, value: string) => {
-      memStore[key] = value;
-    },
-    removeItem: (key: string) => {
-      delete memStore[key];
-    },
+    setItem: (key: string, value: string) => { memStore[key] = value; },
+    removeItem: (key: string) => { delete memStore[key]; },
   };
 })();
 // Document images are persisted once in a side key and expanded on hydrate (persistence/persistedDocumentAssets.ts).
 const documentAssets = createPersistedDocumentAssets();
 // window.localStorage in the renderer; the test environment provides an in-memory globalThis.localStorage.
-const persistStorage = createDeferredJSONStorage<ReturnType<typeof serializeSimulationStore>>(
-  () => globalThis.localStorage ?? memoryStorage,
-  400,
-  documentAssets
-);
+const persistStorage = createDeferredJSONStorage<ReturnType<typeof serializeSimulationStore>>(() => globalThis.localStorage ?? memoryStorage, 400, documentAssets);
 // Images whose hash arrived after being written inline (including data saved before this format) are collapsed.
 documentAssets.setOnLearned(() => {
   const { name, version, partialize } = useSimulationStore.persist.getOptions();

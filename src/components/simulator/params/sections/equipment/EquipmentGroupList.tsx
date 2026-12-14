@@ -62,14 +62,7 @@ export const EquipmentGroupList: React.FC<EquipmentGroupListProps> = ({ kind, mo
   const views = enabled ? groupViews(specs, kind) : [];
 
   const stepper = (view: GroupModelView, index: number, disabled?: boolean, tall?: boolean) => (
-    <Stepper
-      value={view.count}
-      onChange={count => actions.setCount(index, count)}
-      ariaLabel={`Cantidad de ${config.plural}`}
-      min={1}
-      disabled={disabled}
-      tall={tall}
-    />
+    <Stepper value={view.count} onChange={count => actions.setCount(index, count)} ariaLabel={`Cantidad de ${config.plural}`} min={1} disabled={disabled} tall={tall} />
   );
 
   // Fila 2: `[− cantidad +] × [$ precio] c/u`; fila 3 (gris): «Auto-calcular» a la izquierda, proveedor a la derecha.
@@ -81,19 +74,11 @@ export const EquipmentGroupList: React.FC<EquipmentGroupListProps> = ({ kind, mo
         <div className="flex min-w-0 items-center gap-2">
           {stepper(view, index, auto?.checked)}
           <span aria-hidden="true" className="flex-none text-xs text-pd-muted">×</span>
-          <UnitPriceField
-            id={`pd-cost-${kind}-${index}`}
-            ariaLabel={`Precio por ${config.noun} en dólares${index > 0 ? ` (modelo #${index + 1})` : ''}`}
-            value={price.value}
-            onChange={price.onChange}
-            onCommit={price.onCommit}
-          />
+          <UnitPriceField id={`pd-cost-${kind}-${index}`} ariaLabel={`Precio por ${config.noun} en dólares${index > 0 ? ` (modelo #${index + 1})` : ''}`} value={price.value} onChange={price.onChange}
+            onCommit={price.onCommit} />
         </div>
         {(auto || price.supplierName || price.genericLabel || price.suppliersLabel) && (
-          <div className="flex min-h-5 min-w-0 items-center justify-between gap-2">
-            {auto && <AutoCalculateRow kindNoun={config.plural} auto={auto} compact />}
-            {source}
-          </div>
+          <div className="flex min-h-5 min-w-0 items-center justify-between gap-2">{auto && <AutoCalculateRow kindNoun={config.plural} auto={auto} compact />}{source}</div>
         )}
         {price.footer}
       </>
@@ -102,17 +87,8 @@ export const EquipmentGroupList: React.FC<EquipmentGroupListProps> = ({ kind, mo
 
   const renderCatalog = (view: GroupModelView, index: number) => {
     const makePicker = (trailing?: React.ReactNode) => (
-      <SearchableEquipmentSelect
-        type={kind}
-        items={catalog}
-        selectedValue={view.brandModel}
-        selectedPower={view.magnitude}
-        onSelect={item => actions.select(index, item)}
-        onOpenScanner={onOpenScanner}
-        label={`Modelo de ${config.noun} #${index + 1}`}
-        placeholder={config.searchPlaceholder}
-        trailing={trailing}
-      />
+      <SearchableEquipmentSelect type={kind} items={catalog} selectedValue={view.brandModel} selectedPower={view.magnitude} onSelect={item => actions.select(index, item)} onOpenScanner={onOpenScanner}
+        label={`Modelo de ${config.noun} #${index + 1}`} placeholder={config.searchPlaceholder} trailing={trailing} />
     );
     const price = prices?.[index];
     if (price) return <>{makePicker()}{priceRows(view, index, price)}</>;
@@ -143,15 +119,7 @@ export const EquipmentGroupList: React.FC<EquipmentGroupListProps> = ({ kind, mo
           </div>
           <div className="min-w-0">
             <label htmlFor={`${id}-magnitude`} className={fieldLabel}>{config.magnitudeLabel}</label>
-            <Field
-              id={`${id}-magnitude`}
-              type="number"
-              mono
-              min={config.magnitudeMin}
-              step={config.magnitudeStep}
-              value={view.magnitude ?? ''}
-              onChange={value => actions.setMagnitude(index, parseFloat(value) || 0)}
-            />
+            <Field id={`${id}-magnitude`} type="number" mono min={config.magnitudeMin} step={config.magnitudeStep} value={view.magnitude ?? ''} onChange={value => actions.setMagnitude(index, parseFloat(value) || 0)} />
           </div>
           {priceRows(view, index, price)}
         </>
@@ -166,20 +134,9 @@ export const EquipmentGroupList: React.FC<EquipmentGroupListProps> = ({ kind, mo
         <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2.5">
           <div className="min-w-0">
             <label htmlFor={`${id}-magnitude`} className={fieldLabel}>{config.magnitudeLabel}</label>
-            <Field
-              id={`${id}-magnitude`}
-              type="number"
-              mono
-              min={config.magnitudeMin}
-              step={config.magnitudeStep}
-              value={view.magnitude ?? ''}
-              onChange={value => actions.setMagnitude(index, parseFloat(value) || 0)}
-            />
+            <Field id={`${id}-magnitude`} type="number" mono min={config.magnitudeMin} step={config.magnitudeStep} value={view.magnitude ?? ''} onChange={value => actions.setMagnitude(index, parseFloat(value) || 0)} />
           </div>
-          <div>
-            <span className={fieldLabel}>Cantidad</span>
-            {stepper(view, index, index === 0 && autoCalculate?.checked, true)}
-          </div>
+          <div><span className={fieldLabel}>Cantidad</span>{stepper(view, index, index === 0 && autoCalculate?.checked, true)}</div>
         </div>
         {index === 0 && autoCalculate && <AutoCalculateRow kindNoun={config.plural} auto={autoCalculate} />}
       </>
@@ -188,27 +145,11 @@ export const EquipmentGroupList: React.FC<EquipmentGroupListProps> = ({ kind, mo
 
   return (
     <div className="flex flex-col gap-2">
-      <SubHeader
-        title={config.title}
-        action={
-          headerToggle || enabled ? (
-            <span className="flex items-center gap-1">
-              {headerToggle}
-              {enabled && (
-                <SubHeaderIconButton label={`Agregar modelo de ${config.noun}`} icon={<Plus size={16} strokeWidth={2} aria-hidden="true" />} onClick={actions.add} />
-              )}
-            </span>
-          ) : undefined
-        }
-      />
+      <SubHeader title={config.title}
+        action={headerToggle || enabled ? (<span className="flex items-center gap-1">{headerToggle}{enabled && (<SubHeaderIconButton label={`Agregar modelo de ${config.noun}`} icon={<Plus size={16} strokeWidth={2} aria-hidden="true" />} onClick={actions.add} />)}</span>) : undefined} />
       {views.map((view, index) => (
-        <ItemCard
-          key={view.key}
-          anchor={`dock-equipment-${kind}-${index}`}
-          title={index > 0 ? `Modelo #${index + 1}` : undefined}
-          onRemove={index > 0 ? () => actions.remove(index) : undefined}
-          removeLabel={`Eliminar ${config.noun} #${index + 1}`}
-        >
+        <ItemCard key={view.key} anchor={`dock-equipment-${kind}-${index}`} title={index > 0 ? `Modelo #${index + 1}` : undefined} onRemove={index > 0 ? () => actions.remove(index) : undefined}
+          removeLabel={`Eliminar ${config.noun} #${index + 1}`}>
           {mode === 'catalog' ? renderCatalog(view, index) : renderManual(view, index)}
         </ItemCard>
       ))}

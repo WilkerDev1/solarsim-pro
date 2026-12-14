@@ -15,10 +15,7 @@ const SCOPE_LABEL: Record<AgentScope, string> = { read: 'Solo lectura', write: '
 const Snippet: React.FC<{ title: string; hint: string; code: string; onCopy: (text: string) => void }> = ({ title, hint, code, onCopy }) => (
   <div className="rounded-lg border border-slate-200 p-4 dark:border-zinc-800">
     <div className="flex items-start justify-between gap-3">
-      <div>
-        <h5 className="text-sm font-medium text-slate-900 dark:text-white">{title}</h5>
-        <p className="mt-0.5 text-xs text-slate-500 dark:text-zinc-400">{hint}</p>
-      </div>
+      <div><h5 className="text-sm font-medium text-slate-900 dark:text-white">{title}</h5><p className="mt-0.5 text-xs text-slate-500 dark:text-zinc-400">{hint}</p></div>
       <button type="button" onClick={() => onCopy(code)} className={button}><Copy className="h-3.5 w-3.5" />Copiar</button>
     </div>
     <pre className="mt-3 overflow-x-auto rounded-md bg-slate-100 p-3 text-xs text-slate-800 dark:bg-zinc-950 dark:text-zinc-200"><code>{code}</code></pre>
@@ -180,9 +177,7 @@ export const RemoteMcpPanel: React.FC = () => {
       setGrants(g);
       setActivity(a);
       setError(undefined);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'No se pudo consultar el acceso remoto.');
-    }
+    } catch (e) { setError(e instanceof Error ? e.message : 'No se pudo consultar el acceso remoto.'); }
   }, [transport, user]);
   useEffect(() => { void refresh(); }, [refresh]);
 
@@ -191,20 +186,16 @@ export const RemoteMcpPanel: React.FC = () => {
   };
 
   return (
-    <RemoteMcpPanelView signedIn={signedIn} canWriteRole={Boolean(user) && canWrite(user)} status={status} grants={grants} activity={activity}
-      newToken={newToken} busy={busy} error={error} message={message} onCopy={copy} onDismissToken={() => setNewToken(undefined)}
-      onCreate={async (input) => {
+    <RemoteMcpPanelView signedIn={signedIn} canWriteRole={Boolean(user) && canWrite(user)} status={status} grants={grants} activity={activity} newToken={newToken} busy={busy} error={error} message={message} onCopy={copy}
+      onDismissToken={() => setNewToken(undefined)} onCreate={async (input) => {
         if (!transport) return;
         setBusy(true);
         try {
           const created = await AgentAccessService.create(transport, input);
           setNewToken(created.token);
           await refresh();
-        } catch (e) {
-          setError(e instanceof Error ? e.message : 'No se pudo crear el token.');
-        } finally { setBusy(false); }
-      }}
-      onRevoke={async (grant) => {
+        } catch (e) { setError(e instanceof Error ? e.message : 'No se pudo crear el token.'); } finally { setBusy(false); }
+      }} onRevoke={async (grant) => {
         if (!transport) return;
         const ok = await confirmAction({ title: 'Revocar acceso', message: `«${grant.name}» dejará de funcionar de inmediato.`, confirmLabel: 'Revocar', tone: 'danger' });
         if (!ok) return;

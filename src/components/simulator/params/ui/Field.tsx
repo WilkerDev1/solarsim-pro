@@ -47,12 +47,7 @@ export const Field: React.FC<FieldProps> = ({ value, onChange, prefix, suffix, m
         onKeyDown={event => { if (event.key === 'Enter') setDraft(null); onKeyDown?.(event); }}
         onChange={event => { setDraft(event.target.value); onChange(event.target.value); }}
         disabled={disabled || locked}
-        className={cx(
-          bareInput,
-          'disabled:text-pd-strong disabled:opacity-100 disabled:[-webkit-text-fill-color:var(--pd-strong)]',
-          mono && 'font-mono',
-          className,
-        )}
+        className={cx(bareInput, 'disabled:text-pd-strong disabled:opacity-100 disabled:[-webkit-text-fill-color:var(--pd-strong)]', mono && 'font-mono', className)}
       />
       {suffix && <span className={unit}>{suffix}</span>}
       {right}
@@ -62,22 +57,12 @@ export const Field: React.FC<FieldProps> = ({ value, onChange, prefix, suffix, m
 
 /** Chip ámbar para un valor distinto al oficial; al pulsarlo se aplica el oficial. */
 export const WarnChip: React.FC<React.ButtonHTMLAttributes<HTMLButtonElement>> = ({ className, children, ...button }) => (
-  <button
-    type="button"
-    {...button}
-    className={cx('h-[22px] flex-none cursor-pointer rounded border-0 bg-pd-warn-bg px-1.5 font-mono text-[11px] font-semibold text-pd-warn-text', className)}
-  >
+  <button type="button" {...button} className={cx('h-[22px] flex-none cursor-pointer rounded border-0 bg-pd-warn-bg px-1.5 font-mono text-[11px] font-semibold text-pd-warn-text', className)}>
     {children}
   </button>
 );
 
 /** Acción corta dentro del campo, en acento («Hoy»). */
 export const FieldAction: React.FC<React.ButtonHTMLAttributes<HTMLButtonElement>> = ({ className, children, ...button }) => (
-  <button
-    type="button"
-    {...button}
-    className={cx('flex-none cursor-pointer border-0 bg-transparent p-0 text-xs font-semibold text-pd-accent', className)}
-  >
-    {children}
-  </button>
+  <button type="button" {...button} className={cx('flex-none cursor-pointer border-0 bg-transparent p-0 text-xs font-semibold text-pd-accent', className)}>{children}</button>
 );

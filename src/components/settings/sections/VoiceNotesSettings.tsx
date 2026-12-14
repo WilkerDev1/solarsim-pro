@@ -77,8 +77,7 @@ export const VoiceNotesFields: React.FC<VoiceNotesFieldsProps> = ({ models, voic
         </div>
       </div>
       {geminiAccess && <GeminiForVoiceNote access={geminiAccess} />}
-      <Toggle id="voice-enabled" checked={voice.enabled} onChange={(value) => voice.set({ voiceInputEnabled: value })}
-        label="Permitir notas de voz" hint="Muestra el botón de micrófono en el mensaje del asistente." />
+      <Toggle id="voice-enabled" checked={voice.enabled} onChange={(value) => voice.set({ voiceInputEnabled: value })} label="Permitir notas de voz" hint="Muestra el botón de micrófono en el mensaje del asistente." />
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>
           <label htmlFor="voice-model" className={labelClass}>Modelo de transcripción</label>

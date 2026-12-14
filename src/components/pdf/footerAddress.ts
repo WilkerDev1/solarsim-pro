@@ -97,6 +97,4 @@ const subscribe = (changed: () => void) => {
 const documentFontLoaded = () => (typeof document !== 'undefined' && document.fonts ? document.fonts.check(font(10)) : true);
 
 /** Vuelve a pintar cuando termina de cargar la letra del documento: con otra, las medidas no valen. */
-export function useDocumentFont(): void {
-  useSyncExternalStore(subscribe, documentFontLoaded, () => true);
-}
+export function useDocumentFont(): void { useSyncExternalStore(subscribe, documentFontLoaded, () => true); }

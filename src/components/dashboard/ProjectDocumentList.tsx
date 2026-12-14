@@ -54,14 +54,12 @@ export function ProjectDocumentList({ projects, stacked = false }: {
 
 function ProjectDocumentRow({ project }: { project: ProjectSimulation }) {
   const { projects, setActiveProject } = useSimulationStore(useShallow((s) => ({ projects: s.projects, setActiveProject: s.setActiveProject })));
-  const family = proposalFamily(project, projects),
-    drop = useProposalLinkDrop(project);
+  const family = proposalFamily(project, projects), drop = useProposalLinkDrop(project);
   return (
     <tr key={project.id} data-proposal-drop-target draggable onDragStart={(event) => startProposalDrag(event, project.id, project.client.name || "Sin nombre")} onDragEnd={stopProposalDrag}
       {...drop.events} className={`group hover:bg-slate-50 dark:hover:bg-zinc-800/40 ${drop.hover === "ready" ? "proposal-drop-ready" : ""}`}>
       <td className="w-[42%] px-5 py-3.5">
-        <div className={`flex items-center gap-3 ${family.grouped ? "proposal-family-mark" : ""}`}
-          style={{ marginInlineStart: family.depth * 20, ...({ "--family-color": family.color } as React.CSSProperties), }}>
+        <div className={`flex items-center gap-3 ${family.grouped ? "proposal-family-mark" : ""}`} style={{ marginInlineStart: family.depth * 20, ...({ "--family-color": family.color } as React.CSSProperties), }}>
           <FileText className="h-5 w-5 shrink-0 text-slate-400 dark:text-zinc-500" aria-hidden="true" />
           <div className="min-w-0">
             <ProposalGroupControls project={project} />
@@ -69,10 +67,7 @@ function ProjectDocumentRow({ project }: { project: ProjectSimulation }) {
             {drop.feedback && <span role="status" className="proposal-drop-message">{drop.feedback}</span>}
             <button type="button" onClick={() => setActiveProject(project.id, "project-hub")}
               className="block text-left font-semibold text-slate-900 hover:text-emerald-700 dark:text-zinc-100 dark:hover:text-emerald-300">{project.client.name || "Sin nombre"}</button>
-            <p className="mt-1 text-xs text-slate-500 dark:text-zinc-400">
-              {project.client.projectId || "Sin código"} ·{" "}
-              {project.client.province || "Sin provincia"}
-            </p>
+            <p className="mt-1 text-xs text-slate-500 dark:text-zinc-400">{project.client.projectId || "Sin código"} ·{" "}{project.client.province || "Sin provincia"}</p>
             <LegacyRegimeBadge project={project} className="mt-1" />
             <p className="mt-1 text-xs text-slate-500 dark:text-zinc-400 xl:hidden">
               {supplySummaryText(project.rates, project.rates.distributor)} · {projectType(project)} ·{" "}
@@ -116,8 +111,7 @@ function ProjectDocumentStackedRow({ project }: { project: ProjectSimulation }) 
         style={{ marginInlineStart: Math.min(family.depth, 2) * 12, ...({ "--family-color": family.color } as React.CSSProperties), }}>
         <div className="min-w-0 flex-1">
           <ProposalGroupControls project={project} />
-          <button type="button" onClick={() => setActiveProject(project.id, "project-hub")}
-            className="block min-h-11 w-full text-left text-base font-semibold leading-snug text-slate-900 dark:text-zinc-100">{project.client.name || "Sin nombre"}</button>
+          <button type="button" onClick={() => setActiveProject(project.id, "project-hub")} className="block min-h-11 w-full text-left text-base font-semibold leading-snug text-slate-900 dark:text-zinc-100">{project.client.name || "Sin nombre"}</button>
           <p className="text-xs text-slate-500 dark:text-zinc-400">{project.client.projectId || "Sin código"} · {project.client.province || "Sin provincia"}</p>
           <p className="mt-1 text-sm font-medium tabular-nums text-slate-800 dark:text-zinc-200">
             {calculateTotalDCCapacityKWp(project.specs).toFixed(2)} <span className="text-xs font-normal text-slate-500 dark:text-zinc-400">kWp</span>

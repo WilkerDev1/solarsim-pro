@@ -349,11 +349,7 @@ export function AccountsPage({ registerLeaveGuard }: { registerLeaveGuard: Regis
     <>
       {dialogs}
       <div className="cb-title">
-        <div>
-          <h1>Cuentas del equipo</h1>
-          {statusLine}
-          {messages}
-        </div>
+        <div><h1>Cuentas del equipo</h1>{statusLine}{messages}</div>
         <button type="button" className="cc-primary ac-create" disabled={!access.ok || !loaded} aria-disabled={idleWait || !!permission || undefined} onClick={(event) => open({ kind: 'create' }, event.currentTarget)}><Plus size={16} aria-hidden="true" />Crear cuenta</button>
       </div>
       {myCard(<h2>Mi cuenta</h2>)}

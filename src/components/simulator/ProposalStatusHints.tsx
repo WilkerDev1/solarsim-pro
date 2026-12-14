@@ -24,13 +24,8 @@ export const IncompleteNotice: React.FC<{ completeness: ProposalCompleteness }> 
 /** Sustituye un bloque de resultados (nunca en cero) mientras la propuesta esté incompleta. */
 export const ResultsPending: React.FC<{ completeness: ProposalCompleteness; title?: string }> = ({ completeness, title = 'Resultados pendientes' }) => (
   <section aria-label={title} data-results-pending className="rounded-xl border border-dashed border-pd-outline px-4 py-6 text-sm text-pd-muted">
-    <h3 className="flex items-center gap-1 font-bold text-pd-text">
-      {title}
-      <InfoTip label="Qué falta" text={incompleteReasonsText(completeness)} />
-    </h3>
-    <ul className="mt-2 list-disc space-y-1 pl-5 text-xs">
-      {completeness.reasons.map((reason) => <li key={reason.code}>{reason.message}</li>)}
-    </ul>
+    <h3 className="flex items-center gap-1 font-bold text-pd-text">{title}<InfoTip label="Qué falta" text={incompleteReasonsText(completeness)} /></h3>
+    <ul className="mt-2 list-disc space-y-1 pl-5 text-xs">{completeness.reasons.map((reason) => <li key={reason.code}>{reason.message}</li>)}</ul>
   </section>
 );
 
@@ -38,10 +33,8 @@ export const ResultsPending: React.FC<{ completeness: ProposalCompleteness; titl
 export const EstimatedConsumptionHint: React.FC = () => (
   <span data-consumption-estimated className="inline-flex items-center gap-1 text-[11px] font-semibold normal-case tracking-normal">
     Consumo estimado
-    <InfoTip
-      label="Sobre el consumo estimado"
-      text={`La propuesta nació sin datos de consumo: ${NEW_PROPOSAL_DEFAULTS.monthlyConsumptionKWh.toLocaleString('es-DO')} kWh cada mes, como estimación. Escribe los consumos reales (o carga la factura) para afinar el dimensionado y el ahorro.`}
-    />
+    <InfoTip label="Sobre el consumo estimado"
+      text={`La propuesta nació sin datos de consumo: ${NEW_PROPOSAL_DEFAULTS.monthlyConsumptionKWh.toLocaleString('es-DO')} kWh cada mes, como estimación. Escribe los consumos reales (o carga la factura) para afinar el dimensionado y el ahorro.`} />
   </span>
 );
 

@@ -23,44 +23,19 @@ export const IdentifiersBlock: React.FC<IdentifiersBlockProps> = ({ client, isId
   const noticeId = 'pd-cli-duplicate';
   return (
     <>
-      <SubHeader
-        title="Identificadores"
-        action={
-          <SubHeaderTextButton
-            pressed={isIdUnlocked}
-            icon={isIdUnlocked ? <Unlock size={14} aria-hidden="true" /> : <Lock size={14} aria-hidden="true" />}
-            title={isIdUnlocked ? 'Bloquear identificadores automáticos' : 'Desbloquear para editar manualmente el ID o la cotización'}
-            onClick={() => setIsIdUnlocked(!isIdUnlocked)}
-          >
-            {isIdUnlocked ? 'Editable' : 'Bloqueado'}
-          </SubHeaderTextButton>
-        }
-      />
+      <SubHeader title="Identificadores"
+        action={<SubHeaderTextButton pressed={isIdUnlocked} icon={isIdUnlocked ? <Unlock size={14} aria-hidden="true" /> : <Lock size={14} aria-hidden="true" />} title={isIdUnlocked ? 'Bloquear identificadores automáticos' : 'Desbloquear para editar manualmente el ID o la cotización'} onClick={() => setIsIdUnlocked(!isIdUnlocked)}>{isIdUnlocked ? 'Editable' : 'Bloqueado'}</SubHeaderTextButton>} />
       <div className="grid grid-cols-2 gap-2.5">
         <StackedField label="ID proyecto" htmlFor="pd-cli-id">
           <div className={isIdUnlocked && duplicate.isProjectIdDuplicate ? invalidShell : undefined}>
-            <Field
-              id="pd-cli-id"
-              mono
-              locked={!isIdUnlocked}
-              value={client.projectId}
-              aria-invalid={duplicate.isProjectIdDuplicate || undefined}
-              aria-describedby={message ? noticeId : undefined}
-              onChange={value => updateClient({ projectId: value })}
-            />
+            <Field id="pd-cli-id" mono locked={!isIdUnlocked} value={client.projectId} aria-invalid={duplicate.isProjectIdDuplicate || undefined} aria-describedby={message ? noticeId : undefined}
+              onChange={value => updateClient({ projectId: value })} />
           </div>
         </StackedField>
         <StackedField label="Cotización" htmlFor="pd-cli-quote">
           <div className={isIdUnlocked && duplicate.isQuoteDuplicate ? invalidShell : undefined}>
-            <Field
-              id="pd-cli-quote"
-              mono
-              locked={!isIdUnlocked}
-              value={displayQuoteNumber(client)}
-              aria-invalid={duplicate.isQuoteDuplicate || undefined}
-              aria-describedby={message ? noticeId : undefined}
-              onChange={value => updateClient({ quoteNumber: value })}
-            />
+            <Field id="pd-cli-quote" mono locked={!isIdUnlocked} value={displayQuoteNumber(client)} aria-invalid={duplicate.isQuoteDuplicate || undefined} aria-describedby={message ? noticeId : undefined}
+              onChange={value => updateClient({ quoteNumber: value })} />
           </div>
         </StackedField>
       </div>
@@ -76,21 +51,8 @@ export const IdentifiersBlock: React.FC<IdentifiersBlockProps> = ({ client, isId
         </div>
       )}
       <ParamRow label="Fecha de emisión" htmlFor="pd-cli-date">
-        <Field
-          id="pd-cli-date"
-          type="date"
-          mono
-          value={getProposalDateInputValue(client.quoteDate)}
-          title={formatProposalDate(client.quoteDate, 'numeric')}
-          onChange={value => updateClient({ quoteDate: value })}
-          right={
-            client.quoteDate ? (
-              <FieldAction aria-label="Restablecer a Hoy" title="Restablecer a Hoy" onClick={() => updateClient({ quoteDate: undefined })}>
-                Hoy
-              </FieldAction>
-            ) : undefined
-          }
-        />
+        <Field id="pd-cli-date" type="date" mono value={getProposalDateInputValue(client.quoteDate)} title={formatProposalDate(client.quoteDate, 'numeric')} onChange={value => updateClient({ quoteDate: value })}
+          right={client.quoteDate ? (<FieldAction aria-label="Restablecer a Hoy" title="Restablecer a Hoy" onClick={() => updateClient({ quoteDate: undefined })}>Hoy</FieldAction>) : undefined} />
       </ParamRow>
     </>
   );

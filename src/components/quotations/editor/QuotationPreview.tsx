@@ -14,17 +14,9 @@ import { AnnexPreviewPage, annexPreviewLabel } from './AnnexPreviewPage';
 const DEFAULT_SCALE = 0.62;
 
 /** Imagen de la hoja tal como está guardada (en línea o referencia), para resolverla antes de exportar. */
-export interface SheetImageSource {
-  label: string;
-  value: string;
-  apply: 'logo' | 'signature' | 'stamp';
-}
+export interface SheetImageSource { label: string; value: string; apply: 'logo' | 'signature' | 'stamp'; }
 
-interface ExportSheet {
-  quotation: QuotationSheetData;
-  stamp: string | null;
-  notice: string | null;
-}
+interface ExportSheet { quotation: QuotationSheetData; stamp: string | null; notice: string | null; }
 
 export type PreviewView = 'pdf' | 'email';
 
@@ -34,10 +26,7 @@ export type PreviewView = 'pdf' | 'email';
  */
 export const previewPageLabel = (index: number, sheetPages: number, annexes: number): string =>
   index < sheetPages ? sheetPageLabel(index + 1, sheetPages) : annexPreviewLabel(index - sheetPages + 1, annexes);
-const VIEWS: { id: PreviewView; label: string; icon: typeof FileText }[] = [
-  { id: 'pdf', label: 'PDF', icon: FileText },
-  { id: 'email', label: 'Correo', icon: Mail },
-];
+const VIEWS: { id: PreviewView; label: string; icon: typeof FileText }[] = [{ id: 'pdf', label: 'PDF', icon: FileText }, { id: 'email', label: 'Correo', icon: Mail }];
 
 /**
  * Vista previa en vivo: «PDF» (la hoja real escalada, una página a la vez) o «Correo» (`QuotationEmailPreview`), y la
@@ -127,8 +116,7 @@ export const QuotationPreview: React.FC<{
           <div className="qe-format-switch" role="tablist" aria-label="Formato de la vista previa">
             {VIEWS.map(({ id: viewId, label, icon: Icon }) => (
               <button key={viewId} type="button" role="tab" id={`qe-view-tab-${viewId}`} aria-selected={view === viewId} aria-controls={view === viewId ? `qe-view-panel-${viewId}` : undefined}
-                tabIndex={view === viewId ? 0 : -1} onClick={() => setView(viewId)}
-                onKeyDown={(event) => {
+                tabIndex={view === viewId ? 0 : -1} onClick={() => setView(viewId)} onKeyDown={(event) => {
                   if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
                   event.preventDefault();
                   const next = view === 'pdf' ? 'email' : 'pdf';

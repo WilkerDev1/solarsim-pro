@@ -32,16 +32,11 @@ export const PDFProjectDescriptionPage: React.FC<PDFPageProps> = (page) => {
         {/* Top Section: Technical Proposal Narrative */}
         <div className="space-y-3">
           <div className="flex items-center gap-2.5 border-b pb-2.5" style={{ borderColor: activeTheme.primary }}>
-            <div
-              className="w-7 h-7 rounded-xl flex items-center justify-center text-white shadow-2xs"
-              style={{ backgroundColor: activeTheme.primary }}
-            >
+            <div className="w-7 h-7 rounded-xl flex items-center justify-center text-white shadow-2xs" style={{ backgroundColor: activeTheme.primary }}>
               <FileText className="w-4 h-4" />
             </div>
             <div className="flex-1">
-              <h2 className="text-xs font-black uppercase tracking-tight text-slate-900">
-                <EditableText k="projectDescription.heading" />
-              </h2>
+              <h2 className="text-xs font-black uppercase tracking-tight text-slate-900"><EditableText k="projectDescription.heading" /></h2>
               <EditableText k="projectDescription.subtitle" className="text-[10px] text-slate-500 font-semibold block" boldClassName="text-slate-800 font-bold" />
             </div>
           </div>

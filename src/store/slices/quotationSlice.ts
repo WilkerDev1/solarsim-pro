@@ -391,11 +391,8 @@ export const createQuotationSlice: SimulationSlice<QuotationSlice> = (set, get) 
             // Not retried by itself (e.g. 403 after losing the role): the quotation is shown again with the error.
             const shown = remote.get(command.id) ?? command.quotation;
             set((s) => ({
-              quotations: shown && !s.quotations.some((q) => q.id === command.id)
-                ? [...s.quotations, restoredRecord(shown, command.quotation, support())]
-                : s.quotations,
-              quotationDeletionQueue: s.quotationDeletionQueue.map((c) =>
-                c.id === command.id ? { ...c, rejected: { status: result.status, error: result.error } } : c),
+              quotations: shown && !s.quotations.some((q) => q.id === command.id) ? [...s.quotations, restoredRecord(shown, command.quotation, support())] : s.quotations,
+              quotationDeletionQueue: s.quotationDeletionQueue.map((c) => c.id === command.id ? { ...c, rejected: { status: result.status, error: result.error } } : c),
             }));
           } else unsent.add(command.id);
         }
@@ -551,9 +548,7 @@ export const createQuotationSlice: SimulationSlice<QuotationSlice> = (set, get) 
             } else if (saved.status === 409) {
               if (saved.quotation) conflict(id, saved.quotation);
               else tombstone(id);
-            } else if (saved.status >= 400 && saved.status < 500) {
-              reject(id, change.revision, saved);
-            } else unsent.add(id);
+            } else if (saved.status >= 400 && saved.status < 500) { reject(id, change.revision, saved); } else unsent.add(id);
             break;
           }
         }
@@ -563,9 +558,7 @@ export const createQuotationSlice: SimulationSlice<QuotationSlice> = (set, get) 
           // Unsynced edits to a tombstoned quotation stay as a deletion conflict (also those made while this pass awaited
           // another request); everything else about it is dropped.
           const changes = reuseRecord(s.quotationChanges, Object.fromEntries(
-            Object.entries(s.quotationChanges)
-              .filter(([id]) => !deleted.has(id) || s.quotations.some((q) => q.id === id))
-              .map(([id, c]) => {
+            Object.entries(s.quotationChanges).filter(([id]) => !deleted.has(id) || s.quotations.some((q) => q.id === id)).map(([id, c]) => {
                 if (!deleted.has(id) || c.serverDeleted) return [id, c];
                 const { serverQuotation: _s, rejected: _r, deletionConflict: _d, ...kept } = c;
                 return [id, { ...kept, serverDeleted: true }];
@@ -575,8 +568,7 @@ export const createQuotationSlice: SimulationSlice<QuotationSlice> = (set, get) 
           const known = new Map(s.quotations.map((q) => [q.id, q]));
           const install = (server: QuotationRecord) => reuseIfEqual(known.get(server.id), serverRecord(server, known.get(server.id), { support: support() }));
           // A full pull is the whole list; a partial one (`since`) only brings changes and tombstones.
-          const kept = s.quotations
-            .filter((q) => changes[q.id] || (full ? remote.has(q.id) : !deleted.has(q.id)))
+          const kept = s.quotations.filter((q) => changes[q.id] || (full ? remote.has(q.id) : !deleted.has(q.id)))
             .map((q) => (!changes[q.id] && remote.has(q.id) ? install(remote.get(q.id)!) : q));
           const added = [...remote.values()].filter((q) => !known.has(q.id) && !changes[q.id] && !hidden.has(q.id)).map(install);
           const quotations = reuseArray(s.quotations, [...kept, ...added]);

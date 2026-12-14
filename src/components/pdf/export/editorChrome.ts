@@ -1,15 +1,9 @@
 /** Cromo del editor (barras, insignias, editores): nunca debe aparecer en el PDF ni en la impresión. */
 export const EDITOR_CHROME_SELECTOR = '[data-pdf-chrome]';
 
-interface ChromeNode {
-  hasAttribute(name: string): boolean;
-  removeAttribute(name: string): void;
-  remove(): void;
-}
+interface ChromeNode { hasAttribute(name: string): boolean; removeAttribute(name: string): void; remove(): void; }
 
-interface ChromeRoot {
-  querySelectorAll(selector: string): ArrayLike<ChromeNode> | Iterable<ChromeNode>;
-}
+interface ChromeRoot { querySelectorAll(selector: string): ArrayLike<ChromeNode> | Iterable<ChromeNode>; }
 
 const EDITING_ATTRIBUTES = ['contenteditable', 'role', 'tabindex'];
 
@@ -24,6 +18,4 @@ export function stripEditorChrome(root: ChromeRoot): number {
 }
 
 /** Filtro `ignoreElements` de html2canvas. */
-export function isEditorChrome(element: Element): boolean {
-  return element.hasAttribute(EDITOR_CHROME_SELECTOR.slice(1, -1));
-}
+export function isEditorChrome(element: Element): boolean { return element.hasAttribute(EDITOR_CHROME_SELECTOR.slice(1, -1)); }

@@ -52,11 +52,7 @@ export const Header: React.FC = () => {
   return (
     <>
       <header
-        className={`flex justify-between items-center gap-3 ${mobile ? 'px-2.5 py-1 min-h-11' : 'px-3 lg:px-6 h-16'} w-full shrink-0 z-30 relative transition-colors duration-200 ${
-          isDark
-            ? 'bg-[#18181b] border-b border-[#27272a] text-zinc-100 shadow-md'
-            : 'bg-white border-b border-slate-200 text-slate-900 shadow-xs'
-        }`}>
+        className={`flex justify-between items-center gap-3 ${mobile ? 'px-2.5 py-1 min-h-11' : 'px-3 lg:px-6 h-16'} w-full shrink-0 z-30 relative transition-colors duration-200 ${isDark ? 'bg-[#18181b] border-b border-[#27272a] text-zinc-100 shadow-md' : 'bg-white border-b border-slate-200 text-slate-900 shadow-xs' }`}>
         {/* Left: Branding & Active Project Context */}
         <div className={mobile ? 'hidden' : 'flex items-center gap-6 min-w-0'}>
           <div className="flex items-center gap-2.5 cursor-pointer group" onClick={() => setActiveView('dashboard')} title="Ir al panel de proyectos">
@@ -86,43 +82,20 @@ export const Header: React.FC = () => {
               {/* View Mode Toggle (Simulador vs Propuesta PDF) */}
               <div className={`flex items-center gap-1 ${mobile ? 'p-0.5 flex-1 min-w-0 flex-wrap' : 'p-1'} rounded-xl border transition-colors bg-slate-100 border-slate-200 dark:bg-[#121214] dark:border-[#27272a]`}>
                 <button onClick={() => setActiveView('project-hub')}
-                  className={`flex items-center gap-1.5 px-2.5 lg:px-3.5 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-all cursor-pointer${tabSize} ${
-                    activeView === 'project-hub'
-                      ? isDark
-                        ? 'bg-[#27272a] text-white shadow-xs'
-                        : 'bg-white text-emerald-900 shadow-xs'
-                      : isDark
-                      ? 'text-zinc-400 hover:text-zinc-100'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`} title="Ver resumen de la propuesta" aria-current={activeView === 'project-hub' ? 'page' : undefined}>
+                  className={`flex items-center gap-1.5 px-2.5 lg:px-3.5 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-all cursor-pointer${tabSize} ${activeView === 'project-hub' ? isDark ? 'bg-[#27272a] text-white shadow-xs' : 'bg-white text-emerald-900 shadow-xs' : isDark ? 'text-zinc-400 hover:text-zinc-100' : 'text-slate-600 hover:text-slate-900'}`}
+                  title="Ver resumen de la propuesta" aria-current={activeView === 'project-hub' ? 'page' : undefined}>
                   {!mobile && <FolderKanban className="w-3.5 h-3.5 text-blue-400" />}
                   <span>Resumen</span>
                 </button>
 
                 <button onClick={() => setActiveView('simulator')} aria-current={activeView === 'simulator' ? 'page' : undefined}
-                  className={`flex items-center gap-1.5 px-2.5 lg:px-3.5 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-all cursor-pointer${tabSize} ${
-                    activeView === 'simulator'
-                      ? isDark
-                        ? 'bg-[#27272a] text-white shadow-xs'
-                        : 'bg-white text-emerald-900 shadow-xs'
-                      : isDark
-                      ? 'text-zinc-400 hover:text-zinc-100'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}>
+                  className={`flex items-center gap-1.5 px-2.5 lg:px-3.5 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-all cursor-pointer${tabSize} ${activeView === 'simulator' ? isDark ? 'bg-[#27272a] text-white shadow-xs' : 'bg-white text-emerald-900 shadow-xs' : isDark ? 'text-zinc-400 hover:text-zinc-100' : 'text-slate-600 hover:text-slate-900'}`}>
                   {!mobile && <Sun className="w-3.5 h-3.5 text-amber-500" />}
                   <span>Simulador</span>
                 </button>
 
                 <button onClick={() => setActiveView('pdf-preview')} aria-current={activeView === 'pdf-preview' ? 'page' : undefined}
-                  className={`flex items-center gap-1.5 px-2.5 lg:px-3.5 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-all cursor-pointer${tabSize} ${
-                    activeView === 'pdf-preview'
-                      ? isDark
-                        ? 'bg-[#27272a] text-white shadow-xs'
-                        : 'bg-white text-emerald-900 shadow-xs'
-                      : isDark
-                      ? 'text-zinc-400 hover:text-zinc-100'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}>
+                  className={`flex items-center gap-1.5 px-2.5 lg:px-3.5 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-all cursor-pointer${tabSize} ${activeView === 'pdf-preview' ? isDark ? 'bg-[#27272a] text-white shadow-xs' : 'bg-white text-emerald-900 shadow-xs' : isDark ? 'text-zinc-400 hover:text-zinc-100' : 'text-slate-600 hover:text-slate-900'}`}>
                   {!mobile && <FileText className="w-3.5 h-3.5 text-emerald-500" />}
                   <span>{mobile ? 'Documento' : <><span className="hidden lg:inline">Propuesta </span>PDF</>}</span>
                 </button>
@@ -134,15 +107,8 @@ export const Header: React.FC = () => {
               {/* Botón de 3 Puntos Desplegable (Guardar, Compartir, Exportar) */}
               <div className="relative" ref={actionsMenuRef}>
                 <button type="button" onClick={() => setIsActionsOpen(!isActionsOpen)} aria-label="Opciones de la propuesta" aria-haspopup="menu" aria-expanded={isActionsOpen}
-                  className={`${mobile ? 'w-9 h-9 shrink-0 mobile-hit' : 'p-2'} rounded-xl border transition-all cursor-pointer shadow-xs flex items-center justify-center ${
-                    isActionsOpen
-                      ? isDark
-                        ? 'bg-[#27272a] border-emerald-500/50 text-emerald-400'
-                        : 'bg-emerald-50 border-emerald-300 text-emerald-800'
-                      : isDark
-                      ? 'bg-[#27272a] border-[#3f3f46] text-zinc-300 hover:text-white hover:bg-[#323238]'
-                      : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50 hover:text-slate-900'
-                  }`} title="Opciones del proyecto (Guardar, Compartir, Exportar)">
+                  className={`${mobile ? 'w-9 h-9 shrink-0 mobile-hit' : 'p-2'} rounded-xl border transition-all cursor-pointer shadow-xs flex items-center justify-center ${isActionsOpen ? isDark ? 'bg-[#27272a] border-emerald-500/50 text-emerald-400' : 'bg-emerald-50 border-emerald-300 text-emerald-800' : isDark ? 'bg-[#27272a] border-[#3f3f46] text-zinc-300 hover:text-white hover:bg-[#323238]' : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50 hover:text-slate-900'}`}
+                  title="Opciones del proyecto (Guardar, Compartir, Exportar)">
                   <MoreVertical className="w-4 h-4" />
                   {mobile && unreadNotificationsCount > 0 && <span aria-hidden className="absolute top-2 right-2 h-2 w-2 rounded-full bg-rose-500" />}
                 </button>

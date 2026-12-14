@@ -2,10 +2,7 @@ import React from 'react';
 import { createPortal } from 'react-dom';
 import { Check, ChevronDown } from 'lucide-react';
 import { cx, fieldShell } from './cx';
-import {
-  extendTypeAhead, findTypeAheadMatch, moveActiveIndex, placePopover, resolveSelectKey,
-  type PopoverPlacement, type TypeAheadState,
-} from './selectNavigation';
+import { extendTypeAhead, findTypeAheadMatch, moveActiveIndex, placePopover, resolveSelectKey, type PopoverPlacement, type TypeAheadState } from './selectNavigation';
 
 export interface SelectOption {
   value: string;
@@ -106,9 +103,7 @@ export const SelectField: React.FC<SelectFieldProps> = ({ value, onChange, optio
     if (centerOnOpen.current) {
       panel.scrollTop = element.offsetTop - (panel.clientHeight - element.offsetHeight) / 2;
       centerOnOpen.current = false;
-    } else {
-      element.scrollIntoView({ block: 'nearest' });
-    }
+    } else { element.scrollIntoView({ block: 'nearest' }); }
   }, [active, place !== null]);
 
   const onKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>) => {
@@ -137,34 +132,14 @@ export const SelectField: React.FC<SelectFieldProps> = ({ value, onChange, optio
 
   const panel = open && place && typeof document !== 'undefined'
     ? createPortal(
-      <div
-        ref={panelRef}
-        id={listId}
-        role="listbox"
-        aria-label={ariaLabel}
-        onMouseDown={event => event.preventDefault()}
-        style={{
-          top: place.top, bottom: place.bottom, left: place.left, minWidth: place.minWidth, maxHeight: place.maxHeight,
-          transformOrigin: place.placement === 'top' ? 'bottom left' : 'top left',
-        }}
-        className="pd-select-panel fixed z-[1100] w-max max-w-[min(20rem,calc(100vw-1rem))] overflow-y-auto overscroll-contain rounded-lg border border-pd-border bg-pd-panel p-1 shadow-lg"
-      >
+      <div ref={panelRef} id={listId} role="listbox" aria-label={ariaLabel} onMouseDown={event => event.preventDefault()}
+        style={{ top: place.top, bottom: place.bottom, left: place.left, minWidth: place.minWidth, maxHeight: place.maxHeight, transformOrigin: place.placement === 'top' ? 'bottom left' : 'top left' }}
+        className="pd-select-panel fixed z-[1100] w-max max-w-[min(20rem,calc(100vw-1rem))] overflow-y-auto overscroll-contain rounded-lg border border-pd-border bg-pd-panel p-1 shadow-lg">
         {options.map((option, index) => {
           const isSelected = index === selectedIndex;
           return (
-            <div
-              key={option.value}
-              id={optionId(index)}
-              role="option"
-              aria-selected={isSelected}
-              onMouseMove={() => { if (active !== index) setActive(index); }}
-              onClick={() => choose(index)}
-              className={cx(
-                'flex h-8 cursor-pointer items-center gap-2 rounded-md px-2 text-[13px]',
-                index === active && 'bg-pd-field',
-                isSelected ? 'font-semibold text-pd-accent' : 'font-medium text-pd-text',
-              )}
-            >
+            <div key={option.value} id={optionId(index)} role="option" aria-selected={isSelected} onMouseMove={() => { if (active !== index) setActive(index); }} onClick={() => choose(index)}
+              className={cx('flex h-8 cursor-pointer items-center gap-2 rounded-md px-2 text-[13px]', index === active && 'bg-pd-field', isSelected ? 'font-semibold text-pd-accent' : 'font-medium text-pd-text')}>
               <Check size={14} strokeWidth={2.5} aria-hidden="true" className={cx('flex-none', !isSelected && 'invisible')} />
               <span className="min-w-0 flex-1 truncate">{option.label}</span>
               {option.hint && <span className="flex-none pl-2 font-mono text-[11px] font-medium text-pd-muted">{option.hint}</span>}
@@ -178,26 +153,10 @@ export const SelectField: React.FC<SelectFieldProps> = ({ value, onChange, optio
 
   return (
     <>
-      <button
-        ref={triggerRef}
-        id={id}
-        type="button"
-        role="combobox"
-        aria-haspopup="listbox"
-        aria-expanded={open}
-        aria-controls={open && place ? listId : undefined}
-        aria-activedescendant={open && active >= 0 ? optionId(active) : undefined}
-        aria-label={ariaLabel}
-        disabled={disabled}
-        onClick={() => (open ? closeList() : openList())}
-        onKeyDown={onKeyDown}
+      <button ref={triggerRef} id={id} type="button" role="combobox" aria-haspopup="listbox" aria-expanded={open} aria-controls={open && place ? listId : undefined}
+        aria-activedescendant={open && active >= 0 ? optionId(active) : undefined} aria-label={ariaLabel} disabled={disabled} onClick={() => (open ? closeList() : openList())} onKeyDown={onKeyDown}
         onBlur={event => { if (!panelRef.current?.contains(event.relatedTarget as Node | null)) closeList(); }}
-        className={cx(
-          fieldShell,
-          'w-full cursor-pointer text-left text-[13px] font-medium text-pd-text outline-none focus-visible:border-pd-accent focus-visible:ring-1 focus-visible:ring-pd-accent disabled:cursor-default disabled:opacity-60',
-          open && 'border-pd-accent',
-        )}
-      >
+        className={cx(fieldShell, 'w-full cursor-pointer text-left text-[13px] font-medium text-pd-text outline-none focus-visible:border-pd-accent focus-visible:ring-1 focus-visible:ring-pd-accent disabled:cursor-default disabled:opacity-60', open && 'border-pd-accent')}>
         <span className="min-w-0 flex-1 truncate">{selected?.label ?? ''}</span>
         {badge && <span className="flex-none whitespace-nowrap rounded bg-pd-chip-bg px-1.5 py-0.5 font-mono text-[11px] font-semibold text-pd-chip-text">{badge}</span>}
         <ChevronDown size={16} strokeWidth={2} aria-hidden="true" className={cx('flex-none text-pd-muted transition-transform duration-150 motion-reduce:transition-none', open && 'rotate-180')} />

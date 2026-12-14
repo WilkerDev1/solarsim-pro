@@ -9,9 +9,7 @@ import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContaine
 const usd = (value: number) => `$${value.toLocaleString('en-US', { minimumFractionDigits: 2 })}`;
 
 const Heading: React.FC<{ k: string }> = ({ k }) => (
-  <h2 className="text-sm font-bold text-gray-800 border-b border-gray-100 pb-1 uppercase tracking-wider">
-    <EditableText k={k} />
-  </h2>
+  <h2 className="text-sm font-bold text-gray-800 border-b border-gray-100 pb-1 uppercase tracking-wider"><EditableText k={k} /></h2>
 );
 
 /** Indicador financiero de la primera fila (payback, TIR, VAN, ahorro y ROI). */
@@ -24,10 +22,7 @@ const Indicator: React.FC<{ k: string; valueClass: string; style?: React.CSSProp
 
 /** Fila de la tabla «cómo se calcula»: concepto editable a la izquierda e importe a la derecha. */
 const CalcRow: React.FC<{ k: string; row?: string; label?: string; value: string; children: React.ReactNode }> = ({ k, row, label = 'text-gray-800', value, children }) => (
-  <tr className={row}>
-    <td className={`px-4 py-1.5 ${label}`}><EditableText k={k} /></td>
-    <td className={`px-4 py-1.5 text-right ${value}`}>{children}</td>
-  </tr>
+  <tr className={row}><td className={`px-4 py-1.5 ${label}`}><EditableText k={k} /></td><td className={`px-4 py-1.5 text-right ${value}`}>{children}</td></tr>
 );
 
 export const PDFPage3ROI: React.FC<PDFPageProps> = (page) => {
@@ -123,9 +118,7 @@ export const PDFPage3ROI: React.FC<PDFPageProps> = (page) => {
                 <YAxis tick={{ fontSize: 9, fill: '#64748b', fontWeight: 'bold' }} tickFormatter={(val: number) => `$${(val / 1000).toFixed(0)}k`} />
                 <Tooltip formatter={(val: number) => [`$${val.toLocaleString()} USD`, 'Beneficio Acumulado']} />
                 <Bar isAnimationActive={!isStatic} dataKey="cumulative" radius={[2, 2, 0, 0]}>
-                  {cumulativeChartData.map((entry, index) => (
-                    <Cell key={`cell-${index}`} fill={entry.cumulative < 0 ? '#ef4444' : activeTheme.barColor} />
-                  ))}
+                  {cumulativeChartData.map((entry, index) => (<Cell key={`cell-${index}`} fill={entry.cumulative < 0 ? '#ef4444' : activeTheme.barColor} />))}
                 </Bar>
               </BarChart>
             </ResponsiveContainer>

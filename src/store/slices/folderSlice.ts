@@ -36,8 +36,7 @@ export const createFolderSlice: SimulationSlice<FolderSlice> = (set, get) => {
     // Existing local folders are explicitly in this organization workspace; keep their IDs and publish once. Loaded before
     // publishing legacy local definitions: never overwrite an existing shared folder blindly.
     adopt: (onServer) => {
-      for (const { id, version } of get().folders)
-        if (!version && !onServer(id) && !get().folderChanges[id] && collection.writable()) set(collection.dirty(id));
+      for (const { id, version } of get().folders) if (!version && !onServer(id) && !get().folderChanges[id] && collection.writable()) set(collection.dirty(id));
     },
     rerun: () => get().syncFoldersWithServer(),
   });

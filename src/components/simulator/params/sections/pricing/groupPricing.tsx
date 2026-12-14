@@ -96,11 +96,7 @@ export function buildGroupPrices(kind: PricedKind, options: GroupPricingOptions)
   });
 }
 
-export interface MainEquipment {
-  panel?: SolarEquipmentItem | null;
-  inverter?: SolarEquipmentItem | null;
-  battery?: SolarEquipmentItem | null;
-}
+export interface MainEquipment { panel?: SolarEquipmentItem | null; inverter?: SolarEquipmentItem | null; battery?: SolarEquipmentItem | null; }
 
 /** Equipo del catálogo del grupo principal de cada tipo (el que sincroniza «Mejor proveedor»). */
 export function mainCatalogEquipment(specs: SystemSpecs, equipmentCatalog: SolarEquipmentItem[]): MainEquipment {
@@ -115,32 +111,21 @@ export function mainCatalogEquipment(specs: SystemSpecs, equipmentCatalog: Solar
 
 /** ¿Algún equipo principal tiene ofertas? (las baterías cuentan solo incluidas). */
 export function hasAnySupplierPrices(specs: SystemSpecs, selected: MainEquipment): boolean {
-  return (selected.panel?.supplierPrices?.length || 0) > 0 ||
-    (selected.inverter?.supplierPrices?.length || 0) > 0 ||
+  return (selected.panel?.supplierPrices?.length || 0) > 0 || (selected.inverter?.supplierPrices?.length || 0) > 0 ||
     (!!specs.hasBattery && (selected.battery?.supplierPrices?.length || 0) > 0);
 }
 
-interface BestSupplierRowProps {
-  specs: SystemSpecs;
-  selected: MainEquipment;
-  updateSpecs: (specs: Partial<SystemSpecs>) => void;
-}
+interface BestSupplierRowProps { specs: SystemSpecs; selected: MainEquipment; updateSpecs: (specs: Partial<SystemSpecs>) => void; }
 
 /** «Mejor proveedor»: solo si algún equipo principal tiene ofertas; pulsado mientras el modo automático está activo. */
 export const BestSupplierRow: React.FC<BestSupplierRowProps> = ({ specs, selected, updateSpecs }) => {
   if (!hasAnySupplierPrices(specs, selected)) return null;
   const auto = !!specs.autoSupplierPricing;
   return (
-    <ParamRow
-      label="Precios"
-      hint={<InfoTip label="Más información: Precios" text="Costos de compra en USD por unidad. «Mejor proveedor» sincroniza cada costo con el precio más bajo del catálogo de proveedores; al editar un precio a mano vuelve al modo manual." />}
-    >
-      <SubHeaderTextButton
-        pressed={auto}
-        icon={auto ? <Check size={13} strokeWidth={2} aria-hidden="true" /> : <RefreshCw size={13} strokeWidth={2} aria-hidden="true" />}
-        onClick={() => updateSpecs(bestSupplierPricingPatch(specs, selected))}
-        className={auto ? 'w-full justify-center border-pd-accent text-pd-accent' : 'w-full justify-center'}
-      >
+    <ParamRow label="Precios"
+      hint={<InfoTip label="Más información: Precios" text="Costos de compra en USD por unidad. «Mejor proveedor» sincroniza cada costo con el precio más bajo del catálogo de proveedores; al editar un precio a mano vuelve al modo manual." />}>
+      <SubHeaderTextButton pressed={auto} icon={auto ? <Check size={13} strokeWidth={2} aria-hidden="true" /> : <RefreshCw size={13} strokeWidth={2} aria-hidden="true" />}
+        onClick={() => updateSpecs(bestSupplierPricingPatch(specs, selected))} className={auto ? 'w-full justify-center border-pd-accent text-pd-accent' : 'w-full justify-center'}>
         Mejor proveedor
       </SubHeaderTextButton>
     </ParamRow>

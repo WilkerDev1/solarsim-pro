@@ -9,8 +9,7 @@ export const FIRST_UPDATE_CHECK_DELAY_MS = 8_000;
 export const UPDATE_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
 
 /** Con una actualización ya encontrada o en curso no se vuelve a consultar: el aviso no debe desaparecer por un fallo de red. */
-export const shouldAutoCheckForUpdates = (state: UpdateState): boolean =>
-  state === 'idle' || state === 'not-available' || state === 'error';
+export const shouldAutoCheckForUpdates = (state: UpdateState): boolean => state === 'idle' || state === 'not-available' || state === 'error';
 
 /** Busca actualizaciones en segundo plano (solo en Electron) para que el aviso del panel aparezca sin abrir el modal. */
 export function useAutoUpdateCheck(): void {
@@ -20,9 +19,7 @@ export function useAutoUpdateCheck(): void {
     const check = () => {
       if (!shouldAutoCheckForUpdates(useSimulationStore.getState().updateInfo.state)) return;
       // El resultado llega por el canal update-status que escucha UpdateModal; un fallo solo deja el estado en «error».
-      try {
-        api.checkForUpdates().catch(() => {});
-      } catch {
+      try { api.checkForUpdates().catch(() => {}); } catch {
         // Un preload antiguo o incompleto no debe romper el temporizador.
       }
     };

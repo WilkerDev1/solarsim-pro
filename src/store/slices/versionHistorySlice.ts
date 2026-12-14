@@ -105,9 +105,7 @@ export const createVersionHistorySlice: SimulationSlice<VersionHistorySlice> = (
     const target = snapshotsOf(projectId).find((s) => s.id === snapshotId);
     if (!target) return false;
     // Create an auto-checkpoint of current state before restoring
-    try {
-      get().createSnapshot(projectId, `Auto-checkpoint antes de restaurar a v${target.versionNumber}`, `Creado automáticamente antes de revertir cambios.`, 'auto');
-    } catch {}
+    try { get().createSnapshot(projectId, `Auto-checkpoint antes de restaurar a v${target.versionNumber}`, `Creado automáticamente antes de revertir cambios.`, 'auto'); } catch {}
     const content: ProjectSimulation = JSON.parse(JSON.stringify(target.data));
     set((state) => ({ projects: state.projects.map((p) => (p.id === projectId ? restoreProjectContent(p, content, get().syncSettings) : p)) }));
     get().triggerAutoSync();

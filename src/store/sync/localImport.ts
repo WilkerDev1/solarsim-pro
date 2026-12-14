@@ -308,10 +308,7 @@ export function importLocalWorkspace(orgWorkspace: Partial<OrganizationWorkspace
       : entity === 'client' ? clientTo.get(id) ?? (orgClients.has(id) ? id : undefined)
       : entity === 'equipment' ? equipmentOf(id, create)?.id
       // Una propuesta importada se emite como Electsun, igual que cualquiera de la organización.
-      : entity === 'company' ? company?.id
-      : entity === 'signature' ? libraryTo.signatures.get(id)
-      : entity === 'template' ? libraryTo.templates.get(id)
-      : undefined;
+      : entity === 'company' ? company?.id : entity === 'signature' ? libraryTo.signatures.get(id) : entity === 'template' ? libraryTo.templates.get(id) : undefined;
     return target as string;
   };
   const templates = libraryCopy<QuotationTemplate>('templates', inUse.templates, (item) => mapReferences(item, TEMPLATE_REFERENCES, resolver(item.id, false)));

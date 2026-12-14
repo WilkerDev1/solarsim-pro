@@ -92,30 +92,16 @@ const SummaryTab: React.FC<{ project: ProjectSimulation; summary: FinancialSumma
         <DevicesTable project={project} />
       </Section>
       <Section title="Producción y consumo">
-        <Facts rows={[
-          ['Producción solar', `${kwh(summary.annualProductionKWh)}/año`],
-          ['Consumo eléctrico', `${kwh(summary.annualConsumptionKWh)}/año`],
-          ['Cobertura real', `${summary.energyCoveragePct.toFixed(1)} %`],
-        ]} />
+        <Facts
+          rows={[['Producción solar', `${kwh(summary.annualProductionKWh)}/año`], ['Consumo eléctrico', `${kwh(summary.annualConsumptionKWh)}/año`], ['Cobertura real', `${summary.energyCoveragePct.toFixed(1)} %`]]} />
       </Section>
       <Section title="Precio y retorno">
-        <Facts rows={[
-          ['Precio pagable', `${summaryMoney(summary.contractPriceUSD)} USD`],
-          ['ITBIS exonerado', `${summaryMoney(summary.itbisSavedUSD)} USD`],
-          ['Crédito ISR · Ley 57-07', `${summaryMoney(summary.ley5707CreditUSD)} USD`],
-          ['Inversión neta tras crédito', `${summaryMoney(summary.netInvestmentUSD)} USD`],
-          ...(savings.comparable
-            ? ([['TIR', irrText(summary)], ['VAN', `${summaryMoney(summary.npvUSD)} USD`], ['Ahorro acumulado a 25 años', `${summaryMoney(summary.total25YearSavingsUSD)} USD`]] as [string, string][])
-            : ([['TIR, VAN y ahorro', savings.noSavingsLabel]] as [string, string][])),
-        ]} />
+        <Facts
+          rows={[['Precio pagable', `${summaryMoney(summary.contractPriceUSD)} USD`], ['ITBIS exonerado', `${summaryMoney(summary.itbisSavedUSD)} USD`], ['Crédito ISR · Ley 57-07', `${summaryMoney(summary.ley5707CreditUSD)} USD`], ['Inversión neta tras crédito', `${summaryMoney(summary.netInvestmentUSD)} USD`], ...(savings.comparable ? ([['TIR', irrText(summary)], ['VAN', `${summaryMoney(summary.npvUSD)} USD`], ['Ahorro acumulado a 25 años', `${summaryMoney(summary.total25YearSavingsUSD)} USD`]] as [string, string][]) : ([['TIR, VAN y ahorro', savings.noSavingsLabel]] as [string, string][]))]} />
       </Section>
       <Section title="Cliente y suministro">
-        <Facts rows={[
-          ['Cliente', project.client.name],
-          ['Empresa', project.client.company],
-          ['Provincia', project.client.province],
-          [supplyPresentation(project.rates).kind === 'utility' ? 'Distribuidora / tarifa' : 'Suministro actual', supplySummaryText(project.rates, utility)],
-        ]} />
+        <Facts
+          rows={[['Cliente', project.client.name], ['Empresa', project.client.company], ['Provincia', project.client.province], [supplyPresentation(project.rates).kind === 'utility' ? 'Distribuidora / tarifa' : 'Suministro actual', supplySummaryText(project.rates, utility)]]} />
       </Section>
     </>
   );
@@ -141,30 +127,16 @@ const ParametersTab: React.FC<{ project: ProjectSimulation }> = ({ project }) =>
         </ol>
       </Section>
       <Section title="Tarifa y red">
-        <Facts rows={[
-          [supplyPresentation(project.rates).kind === 'utility' ? 'Distribuidora / tarifa' : 'Suministro actual', supplySummaryText(project.rates, utility)],
-          ['Precio de la energía', `US$ ${project.rates.energyCostPerKWh.toLocaleString('es-DO', { maximumFractionDigits: 4 })} /kWh`],
-          ['Medición neta', NET_METERING_REGIME_LABELS[assumptions.netMeteringRegime]],
-          ['Inyección cero', yesNo(!!project.rates.isZeroExport)],
-          ['Cobertura objetivo', pct(assumptions.targetCoveragePct)],
-          ['Inflación de la energía', pct(assumptions.annualEnergyInflationPct)],
-        ]} />
+        <Facts
+          rows={[[supplyPresentation(project.rates).kind === 'utility' ? 'Distribuidora / tarifa' : 'Suministro actual', supplySummaryText(project.rates, utility)], ['Precio de la energía', `US$ ${project.rates.energyCostPerKWh.toLocaleString('es-DO', { maximumFractionDigits: 4 })} /kWh`], ['Medición neta', NET_METERING_REGIME_LABELS[assumptions.netMeteringRegime]], ['Inyección cero', yesNo(!!project.rates.isZeroExport)], ['Cobertura objetivo', pct(assumptions.targetCoveragePct)], ['Inflación de la energía', pct(assumptions.annualEnergyInflationPct)]]} />
       </Section>
       <Section title="Equipos">
         <DevicesTable project={project} />
         <Facts rows={[['Pérdidas del sistema', pct(assumptions.systemLossesPct)], ['Degradación anual', pct(assumptions.annualDegradationPct)]]} />
       </Section>
       <Section title="Financiero">
-        <Facts rows={[
-          ['Modo de precio', pricingModeLabel(project)],
-          ['Tasa del dólar', `RD$ ${assumptions.dopExchangeRate.toLocaleString('es-DO', { maximumFractionDigits: 2 })}`],
-          ['Exoneración de ITBIS', yesNo(project.financials.applyITBISExemption)],
-          ['Crédito Ley 57-07', yesNo(project.financials.applyLey5707)],
-          ['Tasa de descuento', pct(assumptions.discountRatePct)],
-          ['Vida del proyecto', `${assumptions.projectLifespanYears} años`],
-          ['Ítems extra', String(project.financials.customItems?.length ?? 0)],
-          ['Descuentos', String(project.financials.customDiscounts?.length ?? 0)],
-        ]} />
+        <Facts
+          rows={[['Modo de precio', pricingModeLabel(project)], ['Tasa del dólar', `RD$ ${assumptions.dopExchangeRate.toLocaleString('es-DO', { maximumFractionDigits: 2 })}`], ['Exoneración de ITBIS', yesNo(project.financials.applyITBISExemption)], ['Crédito Ley 57-07', yesNo(project.financials.applyLey5707)], ['Tasa de descuento', pct(assumptions.discountRatePct)], ['Vida del proyecto', `${assumptions.projectLifespanYears} años`], ['Ítems extra', String(project.financials.customItems?.length ?? 0)], ['Descuentos', String(project.financials.customDiscounts?.length ?? 0)]]} />
       </Section>
     </>
   );
@@ -208,8 +180,7 @@ export const ProposalViewer: React.FC<ProposalViewerProps> = React.memo(({ proje
       </header>
       <div className="pv-tabs" role="tablist" aria-label="Modos del visor">
         {PROPOSAL_VIEWER_TABS.map(({ id, label, icon: Icon }, index) => (
-          <button key={id} type="button" role="tab" id={`pv-tab-${id}`} aria-controls="pv-panel" aria-selected={tab === id} tabIndex={tab === id ? 0 : -1} onClick={() => onTabChange(id)}
-            onKeyDown={(event) => {
+          <button key={id} type="button" role="tab" id={`pv-tab-${id}`} aria-controls="pv-panel" aria-selected={tab === id} tabIndex={tab === id ? 0 : -1} onClick={() => onTabChange(id)} onKeyDown={(event) => {
               if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
               event.preventDefault();
               focusTab(PROPOSAL_VIEWER_TABS[(index + (event.key === 'ArrowRight' ? 1 : PROPOSAL_VIEWER_TABS.length - 1)) % PROPOSAL_VIEWER_TABS.length].id);

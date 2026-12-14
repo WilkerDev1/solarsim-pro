@@ -86,10 +86,7 @@ export function QuotationCards({ quotations, today, selectedId, issueFor, onSele
               <span className="qh-card-client">{quotation.client.name || 'Sin cliente'}</span>
               <span className="qh-card-bottom">
                 <span className="qh-card-date">{formatQuotationDate(quotation.issueDate)}</span>
-                <span className="qh-card-total">
-                  <CurrencyFlag currency={quotation.currency} width={18} />
-                  {formatMoney(quotationTotalCents(quotation), quotation.currency)}
-                </span>
+                <span className="qh-card-total"><CurrencyFlag currency={quotation.currency} width={18} />{formatMoney(quotationTotalCents(quotation), quotation.currency)}</span>
               </span>
             </button>
           </li>
@@ -179,9 +176,7 @@ export function QuotationsList(props: QuotationsListProps) {
             </>
           )}
         </div>
-      ) : mobile ? (
-        <QuotationCards quotations={quotations} today={today} selectedId={selectedId} issueFor={issueFor} onSelect={props.onSelect} />
-      ) : (
+      ) : mobile ? (<QuotationCards quotations={quotations} today={today} selectedId={selectedId} issueFor={issueFor} onSelect={props.onSelect} />) : (
         <div className="qh-table-wrap">
           <table className="qh-table">
             <caption className="sr-only">Cotizaciones ordenadas por fecha de emisión, de la más reciente a la más antigua. Enter abre el editor.</caption>

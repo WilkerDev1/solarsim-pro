@@ -15,9 +15,7 @@ export function quotationSaveStatus(change: QuotationChange | undefined, context
   if (!context.online) return { label: 'Guardado en este equipo', tone: 'neutral' };
   if (change?.serverDeleted) return { label: 'Conflicto: otro miembro la eliminó', tone: 'error' };
   if (change?.serverQuotation) return { label: 'Conflicto con la versión del servidor', tone: 'error' };
-  if (change?.rejected && change.rejected.revision === change.revision) {
-    return { label: 'Rechazada por el servidor', tone: 'error', detail: change.rejected.error };
-  }
+  if (change?.rejected && change.rejected.revision === change.revision) { return { label: 'Rechazada por el servidor', tone: 'error', detail: change.rejected.error }; }
   if (change?.assetsPending) return { label: 'Adjunto pendiente de subir', tone: 'pending', detail: change.assetsPending };
   if (change) return { label: 'Pendiente de publicar', tone: 'pending' };
   return context.version > 0 ? { label: 'Publicado', tone: 'neutral' } : { label: 'Pendiente de publicar', tone: 'pending' };

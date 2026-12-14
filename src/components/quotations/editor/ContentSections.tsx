@@ -24,11 +24,7 @@ import { CatalogPicker } from './CatalogPicker';
 /** Aplica una edición pura sobre el contenido guardado más reciente; devuelve el error del store o `null`. */
 export type Edit = (update: (content: QuotationContent) => QuotationContent) => string | null;
 
-interface SectionProps {
-  content: QuotationContent;
-  readOnly: boolean;
-  edit: Edit;
-}
+interface SectionProps { content: QuotationContent; readOnly: boolean; edit: Edit; }
 
 const newLineId = () => `line-${crypto.randomUUID()}`;
 const newDiscountId = () => `discount-${crypto.randomUUID()}`;
@@ -36,13 +32,7 @@ const money = (cents: number) => formatAmount(cents);
 const initials = (name: string) => name.trim().split(/\s+/).filter((w) => /^[\p{L}\p{N}]/u.test(w)).slice(0, 2).map((w) => w[0].toUpperCase()).join('') || '·';
 
 const Card: React.FC<{ title: string; titleId: string; actions?: React.ReactNode; children: React.ReactNode }> = ({ title, titleId, actions, children }) => (
-  <section className="qe-card" aria-labelledby={titleId}>
-    <div className="qe-card-head">
-      <h2 id={titleId}>{title}</h2>
-      {actions}
-    </div>
-    {children}
-  </section>
+  <section className="qe-card" aria-labelledby={titleId}><div className="qe-card-head"><h2 id={titleId}>{title}</h2>{actions}</div>{children}</section>
 );
 
 export const DocumentSection: React.FC<SectionProps & { number: string | null }> = ({ content, readOnly, edit, number }) => {
@@ -69,19 +59,13 @@ export const DocumentSection: React.FC<SectionProps & { number: string | null }>
             <span className="qe-label" id="qe-currency-label">Moneda</span>
             {!readOnly && <InfoTip text="Cambiar de moneda convierte los precios con la tasa del documento; se pide confirmación." label="Qué pasa al cambiar de moneda" />}
           </span>
-          <div
-            className="qe-segmented"
-            role="group"
-            aria-labelledby="qe-currency-label"
-            aria-describedby={currencyError ? 'qe-currency-error' : undefined}
-            onKeyDown={(event) => {
+          <div className="qe-segmented" role="group" aria-labelledby="qe-currency-label" aria-describedby={currencyError ? 'qe-currency-error' : undefined} onKeyDown={(event) => {
               // Las flechas solo mueven el foco; cambiar de moneda exige pulsar el botón.
               if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
               event.preventDefault();
               const index = currencyButtons.current.findIndex((button) => button === document.activeElement);
               currencyButtons.current[(index + 1) % currencies.length]?.focus();
-            }}
-          >
+            }}>
             {currencies.map((currency, index) => (
               <button key={currency} ref={(button) => { currencyButtons.current[index] = button; }} type="button" aria-pressed={content.currency === currency}
                 disabled={readOnly && content.currency !== currency} title={CURRENCY_NAMES[currency]} onClick={() => void pickCurrency(currency)}>
@@ -369,8 +353,7 @@ export const ItemsSection: React.FC<SectionProps & {
   }, [catalogContext, edit]);
   const applied = new Map(totals.discounts.map((d) => [d.id, d.appliedCents]));
   return (
-    <Card title="Ítems" titleId="qe-items-title"
-      actions={!readOnly && (
+    <Card title="Ítems" titleId="qe-items-title" actions={!readOnly && (
         <div className="qe-actions">
           <button type="button" className="qe-btn qe-btn-sm" aria-expanded={picking} onClick={() => setPicking((isOpen) => !isOpen)}><Package className="h-4 w-4" aria-hidden="true" />Del catálogo de equipos</button>
           <button type="button" className="qe-btn qe-btn-sm" onClick={() => add((c) => addItemLine(c, newLineId))}><Plus className="h-4 w-4" aria-hidden="true" />Ítem libre</button>
@@ -414,9 +397,7 @@ export const DiscountsSection: React.FC<SectionProps> = ({ content, readOnly, ed
   if (!content.discounts.length) return null;
   return (
     <Card title="Descuentos globales" titleId="qe-discounts-title"
-      actions={!readOnly && content.discounts.length < QUOTATION_LIMITS.maxDiscounts && (
-        <button type="button" className="qe-btn qe-btn-sm" onClick={() => setError(edit((c) => addDiscount(c, newDiscountId)))}><Plus className="h-4 w-4" aria-hidden="true" />Agregar descuento</button>
-      )}>
+      actions={!readOnly && content.discounts.length < QUOTATION_LIMITS.maxDiscounts && (<button type="button" className="qe-btn qe-btn-sm" onClick={() => setError(edit((c) => addDiscount(c, newDiscountId)))}><Plus className="h-4 w-4" aria-hidden="true" />Agregar descuento</button>)}>
       {error && <p className="qe-field-error" role="alert">{error}</p>}
       {content.discounts.length === 0 ? <p className="qe-muted">Sin descuentos. Un porcentaje se calcula sobre el subtotal; un monto fijo se resta tal cual.</p> : (
         <ul className="qe-discounts">

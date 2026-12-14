@@ -38,31 +38,20 @@ export function renderProposalSection(id: PDFSectionId, ctx: ProposalSectionCont
   const { project, summary, activeTheme, showHeadersFooters, currentDateStr, pageNumbers, totalPages, tocItems, editing } = ctx;
   const page = { project, summary, activeTheme, showHeadersFooters, currentDateStr, pageNum: pageNumbers[id], totalPages };
   switch (id) {
-    case 'cover':
-      return <PDFCoverPage key={id} project={project} summary={summary} activeTheme={activeTheme} currentDateStr={currentDateStr} />;
-    case 'tableOfContents':
-      return <PDFTableOfContents key={id} {...page} tocItems={tocItems} />;
-    case 'executiveSummary':
-      return <PDFExecutiveSummaryPage key={id} {...page} />;
-    case 'aboutUs':
-      return <PDFAboutUsPage key={id} {...page} />;
-    case 'benefits':
-      return <PDFSolarBenefitsPage key={id} {...page} />;
-    case 'techIntro':
-      return <PDFTechnicalIntroPage key={id} {...page} />;
-    case 'projectDescription':
-      return <PDFProjectDescriptionPage key={id} {...page} />;
+    case 'cover': return <PDFCoverPage key={id} project={project} summary={summary} activeTheme={activeTheme} currentDateStr={currentDateStr} />;
+    case 'tableOfContents': return <PDFTableOfContents key={id} {...page} tocItems={tocItems} />;
+    case 'executiveSummary': return <PDFExecutiveSummaryPage key={id} {...page} />;
+    case 'aboutUs': return <PDFAboutUsPage key={id} {...page} />;
+    case 'benefits': return <PDFSolarBenefitsPage key={id} {...page} />;
+    case 'techIntro': return <PDFTechnicalIntroPage key={id} {...page} />;
+    case 'projectDescription': return <PDFProjectDescriptionPage key={id} {...page} />;
     case 'energy':
       return editing
         ? <PDFPage1Energy key={id} {...page} isEditMode={editing.isEditMode} updateDocumentCustomization={editing.updateDocumentCustomization} updateSpecs={editing.updateSpecs} />
         : <PDFPage1Energy key={id} {...page} />;
-    case 'quotation':
-      return <PDFPage2Quotation key={id} {...page} />;
-    case 'roi':
-      return <PDFPage3ROI key={id} {...page} />;
-    case 'cashFlow':
-      return <PDFPage4CashFlow key={id} {...page} />;
-    case 'costMatrix':
-      return <PDFPage5CostMatrix key={id} {...page} />;
+    case 'quotation': return <PDFPage2Quotation key={id} {...page} />;
+    case 'roi': return <PDFPage3ROI key={id} {...page} />;
+    case 'cashFlow': return <PDFPage4CashFlow key={id} {...page} />;
+    case 'costMatrix': return <PDFPage5CostMatrix key={id} {...page} />;
   }
 }

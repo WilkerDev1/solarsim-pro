@@ -30,14 +30,12 @@ export const PriceCatalogSheetFooter: React.FC<PriceCatalogSheetFooterProps> = (
   <div className="scanner-sheet-foot border-t border-slate-200 dark:border-[#272736]">
     <button type="button" onClick={onClose} className="scanner-sheet-secondary rounded-xl border border-slate-300 text-sm font-semibold dark:border-zinc-700">Cancelar</button>
     {hasResult ? (
-      <button type="button" disabled={!canApply} onClick={onApply}
-        className="scanner-sheet-primary rounded-xl bg-emerald-600 text-white text-sm font-extrabold disabled:opacity-50 flex items-center justify-center gap-2">
+      <button type="button" disabled={!canApply} onClick={onApply} className="scanner-sheet-primary rounded-xl bg-emerald-600 text-white text-sm font-extrabold disabled:opacity-50 flex items-center justify-center gap-2">
         <Check className="w-4 h-4" aria-hidden />
         <span>Aplicar {applicableCount} precios</span>
       </button>
     ) : (
-      <button type="button" disabled={!canScan} onClick={onScan}
-        className="scanner-sheet-primary rounded-xl bg-purple-600 text-white text-sm font-extrabold disabled:opacity-50 flex items-center justify-center gap-2">
+      <button type="button" disabled={!canScan} onClick={onScan} className="scanner-sheet-primary rounded-xl bg-purple-600 text-white text-sm font-extrabold disabled:opacity-50 flex items-center justify-center gap-2">
         {isProcessing ? <RefreshCw className="w-4 h-4 animate-spin" aria-hidden /> : <Sparkles className="w-4 h-4" aria-hidden />}
         <span className="truncate">{isProcessing ? progressStatus || 'Analizando…' : 'Analizar lista'}</span>
       </button>

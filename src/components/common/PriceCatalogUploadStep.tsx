@@ -46,9 +46,7 @@ export const PriceCatalogUploadStep: React.FC<PriceCatalogUploadStepProps> = ({
 
     {/* Zona de archivo */}
     <div onClick={() => fileInputRef.current?.click()}
-      className={`${mobile ? "p-5" : "p-8"} rounded-2xl border-2 border-dashed transition-all cursor-pointer text-center flex flex-col items-center justify-center gap-3 ${
-        selectedFile ? "border-purple-500/50 bg-purple-500/5" : isDark ? "border-zinc-700 hover:border-purple-500/50 bg-[#14141c] hover:bg-[#181824]" : "border-slate-300 hover:border-purple-500/50 bg-slate-50 hover:bg-purple-50/20"
-      }`}>
+      className={`${mobile ? "p-5" : "p-8"} rounded-2xl border-2 border-dashed transition-all cursor-pointer text-center flex flex-col items-center justify-center gap-3 ${selectedFile ? "border-purple-500/50 bg-purple-500/5" : isDark ? "border-zinc-700 hover:border-purple-500/50 bg-[#14141c] hover:bg-[#181824]" : "border-slate-300 hover:border-purple-500/50 bg-slate-50 hover:bg-purple-50/20"}`}>
       <input ref={fileInputRef} type="file" accept="application/pdf,image/*" onChange={handleFileChange} className="hidden" />
       {selectedFile ? (
         <>
@@ -62,9 +60,7 @@ export const PriceCatalogUploadStep: React.FC<PriceCatalogUploadStepProps> = ({
         <>
           <div className="p-3.5 rounded-full bg-zinc-800 text-zinc-400 border border-zinc-700"><UploadCloud className="w-8 h-8 text-purple-400" /></div>
           <div>
-            {mobile ? (
-              <p className="font-bold text-sm">Elige un PDF o una imagen</p>
-            ) : (
+            {mobile ? (<p className="font-bold text-sm">Elige un PDF o una imagen</p>) : (
               <>
                 <p className="font-bold text-xs text-zinc-200">Arrastra tu archivo PDF o Imagen de cotización / lista de precios</p>
                 <p className={`${HINT} mt-1`}>Soporta listas de distribuidores en PDF, capturas de pantalla o facturas proforma (hasta 20MB)</p>

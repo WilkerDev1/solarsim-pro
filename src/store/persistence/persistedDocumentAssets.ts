@@ -128,9 +128,7 @@ export function createPersistedDocumentAssets(options: { hash?: DocumentAssetHas
         else if (SHA256_HEX.test(sha)) { hashOf.set(text, sha); contentOf.set(sha, text); learned = true; }
       } catch {
         // Stays inline; retried on a later write.
-      } finally {
-        inflight.delete(text);
-      }
+      } finally { inflight.delete(text); }
     }));
     batch = queue.length && !disabled ? Promise.resolve().then(runBatch) : null;
     if (learned) onLearned?.();
@@ -270,9 +268,7 @@ export function createPersistedDocumentAssets(options: { hash?: DocumentAssetHas
         // Old ∪ new first: until the main value is written, the previous one still points at the old entries.
         const entries = readAssets(name, storage);
         for (const sha of pass.used) entries[sha] ??= contentOf.get(sha)!;
-        try {
-          writeAssets(name, storage, entries);
-        } catch {
+        try { writeAssets(name, storage, entries); } catch {
           // Sin espacio para la clave de imágenes (el blob anterior en línea aún ocupa el suyo): las que faltan van en
           // línea en esta escritura, para que el estado siempre se guarde, y las ya guardadas siguen como referencia.
           // La siguiente reescritura vuelve a intentarlo cuando el blob principal ya libera espacio.
@@ -318,8 +314,6 @@ export function createPersistedDocumentAssets(options: { hash?: DocumentAssetHas
     settled: async () => {
       while (batch) await batch;
     },
-    setOnLearned: (listener) => {
-      onLearned = listener;
-    },
+    setOnLearned: (listener) => { onLearned = listener; },
   };
 }

@@ -22,11 +22,7 @@ const fixedPatch = (mode: CurrencyMode, value: number) => (mode === 'USD' ? { fi
 const demandPatch = (mode: CurrencyMode, value: number) => (mode === 'USD' ? { demandChargePerKWUSD: value, demandChargePerKWDOP: round(value * RATE, 2) } : { demandChargePerKWDOP: value, demandChargePerKWUSD: round(value / RATE, 2) });
 const CEPM_CODES = ['RBT-1', 'RBT-2', 'ESTRBT-2', 'RMT-1'];
 
-interface TariffPreferencesPanelProps {
-  isOpen: boolean;
-  onToggle: () => void;
-  onOpenAIScanner: () => void;
-}
+interface TariffPreferencesPanelProps { isOpen: boolean; onToggle: () => void; onOpenAIScanner: () => void; }
 
 /** "Tarifas y Distribuidora" accordion of the simulation preferences: default distributor/tariff and the tariff matrix editor. */
 export const TariffPreferencesPanel: React.FC<TariffPreferencesPanelProps> = ({ isOpen, onToggle, onOpenAIScanner }) => {
@@ -91,9 +87,7 @@ export const TariffPreferencesPanel: React.FC<TariffPreferencesPanelProps> = ({ 
     try {
       const res = await syncTariffsWithServer();
       alert(res.message);
-    } finally {
-      setIsSyncingTariffs(false);
-    }
+    } finally { setIsSyncingTariffs(false); }
   };
 
   const handleFetchTariffsCloud = async () => {
@@ -101,9 +95,7 @@ export const TariffPreferencesPanel: React.FC<TariffPreferencesPanelProps> = ({ 
     try {
       const res = await fetchTariffsFromServer();
       alert(res.message);
-    } finally {
-      setIsSyncingTariffs(false);
-    }
+    } finally { setIsSyncingTariffs(false); }
   };
 
   // Tarifas de la distribuidora elegida, con sus cargos en dólares (de la matriz o convertidos desde pesos).
@@ -119,8 +111,7 @@ export const TariffPreferencesPanel: React.FC<TariffPreferencesPanelProps> = ({ 
 
   return (
     <div className="border border-slate-200/80 dark:border-[#27272a] rounded-2xl bg-white dark:bg-[#18181b] overflow-hidden shadow-2xs">
-      <button onClick={() => onToggle()} aria-expanded={isOpen}
-        className="w-full p-4 flex items-center justify-between hover:bg-slate-50/80 dark:hover:bg-[#222226] transition-colors cursor-pointer text-left">
+      <button onClick={() => onToggle()} aria-expanded={isOpen} className="w-full p-4 flex items-center justify-between hover:bg-slate-50/80 dark:hover:bg-[#222226] transition-colors cursor-pointer text-left">
         <div className="flex items-center gap-3">
           <div className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 dark:bg-emerald-950/40 dark:text-emerald-400 flex items-center justify-center"><Receipt className="w-4 h-4" /></div>
           <div>
@@ -161,14 +152,12 @@ export const TariffPreferencesPanel: React.FC<TariffPreferencesPanelProps> = ({ 
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">Tarifa Energía Base (DOP/kWh)</label>
-                <input type="number" step={0.01} value={defs.defaultEstimatedEnergyRateDOP}
-                  onChange={(e) => updateDefaultSimulationSettings({ defaultEstimatedEnergyRateDOP: parseFloat(e.target.value) || 10.35 })}
+                <input type="number" step={0.01} value={defs.defaultEstimatedEnergyRateDOP} onChange={(e) => updateDefaultSimulationSettings({ defaultEstimatedEnergyRateDOP: parseFloat(e.target.value) || 10.35 })}
                   className="w-full px-3.5 py-2 rounded-xl text-sm border border-slate-200 dark:border-[#27272a] bg-white dark:bg-[#121214] text-slate-800 dark:text-zinc-200" />
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">Tarifa Excedente Base (DOP/kWh)</label>
-                <input type="number" step={0.01} value={defs.defaultEstimatedExportRateDOP}
-                  onChange={(e) => updateDefaultSimulationSettings({ defaultEstimatedExportRateDOP: parseFloat(e.target.value) || 5.50 })}
+                <input type="number" step={0.01} value={defs.defaultEstimatedExportRateDOP} onChange={(e) => updateDefaultSimulationSettings({ defaultEstimatedExportRateDOP: parseFloat(e.target.value) || 5.50 })}
                   className="w-full px-3.5 py-2 rounded-xl text-sm border border-slate-200 dark:border-[#27272a] bg-white dark:bg-[#121214] text-slate-800 dark:text-zinc-200" />
               </div>
             </div>
@@ -185,8 +174,7 @@ export const TariffPreferencesPanel: React.FC<TariffPreferencesPanelProps> = ({ 
                   </p>
                 </div>
               </div>
-              <button type="button" onClick={handleAdoptFactoryTariffs}
-                className="px-3 py-1.5 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-400 text-white shadow-2xs transition-all cursor-pointer shrink-0">
+              <button type="button" onClick={handleAdoptFactoryTariffs} className="px-3 py-1.5 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-400 text-white shadow-2xs transition-all cursor-pointer shrink-0">
                 Actualizar al pliego de fábrica
               </button>
             </div>
@@ -233,8 +221,7 @@ export const TariffPreferencesPanel: React.FC<TariffPreferencesPanelProps> = ({ 
 
             {/* Acciones de Pliego Tarifario */}
             <div className="flex flex-wrap items-center gap-2 [[data-settings-shell=mobile]_&]:grid [[data-settings-shell=mobile]_&]:grid-cols-2 [[data-settings-shell=mobile]_&>button]:justify-center">
-              <button onClick={() => onOpenAIScanner()}
-                className="px-3 py-1.5 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-400 text-white flex items-center gap-1.5 shadow-2xs transition-all cursor-pointer"
+              <button onClick={() => onOpenAIScanner()} className="px-3 py-1.5 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-400 text-white flex items-center gap-1.5 shadow-2xs transition-all cursor-pointer"
                 title="Escanear resolución SIE o tarifario CEPM en PDF/Imagen con IA">
                 <Sparkles className="w-3.5 h-3.5" />
                 <span>Escanear con IA</span>
@@ -254,8 +241,7 @@ export const TariffPreferencesPanel: React.FC<TariffPreferencesPanelProps> = ({ 
                 <span>Descargar</span>
               </button>
 
-              <button
-                onClick={async () => {
+              <button onClick={async () => {
                   if (await confirmAction({ title: 'Restablecer tarifas', message: '¿Restablecer el pliego tarifario a los valores oficiales base?', confirmLabel: 'Restablecer', tone: 'danger' })) {
                     resetToDefaultTariffs();
                   }
@@ -269,11 +255,7 @@ export const TariffPreferencesPanel: React.FC<TariffPreferencesPanelProps> = ({ 
             <div className="flex items-center gap-2 overflow-x-auto">
               {(['EDEESTE', 'EDESUR', 'EDENORTE', 'CEPM'] as UtilityDistributor[]).map((dist) => (
                 <button key={dist} onClick={() => setPrefDistributorTab(dist)}
-                  className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                    prefDistributorTab === dist
-                      ? 'bg-emerald-600 text-white shadow-2xs'
-                      : 'text-slate-600 dark:text-zinc-400 hover:bg-slate-100 dark:hover:bg-[#27272a]'
-                  }`}>{dist}</button>
+                  className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${prefDistributorTab === dist ? 'bg-emerald-600 text-white shadow-2xs' : 'text-slate-600 dark:text-zinc-400 hover:bg-slate-100 dark:hover:bg-[#27272a]'}`}>{dist}</button>
               ))}
             </div>
 
@@ -281,17 +263,11 @@ export const TariffPreferencesPanel: React.FC<TariffPreferencesPanelProps> = ({ 
               <span className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400">Modo Moneda:</span>
               <div className="inline-flex p-0.5 rounded-xl bg-slate-100 dark:bg-[#1f1f23] border border-slate-200 dark:border-[#2b2b30]">
                 <button type="button" onClick={() => setTariffCurrencyMode('USD')}
-                  className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                    tariffCurrencyMode === 'USD'
-                      ? 'bg-emerald-600 text-white shadow-xs'
-                      : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white'
-                  }`} title="Editar tarifas directamente en Dólares ($ USD)">$ USD (Dólares)</button>
+                  className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${tariffCurrencyMode === 'USD' ? 'bg-emerald-600 text-white shadow-xs' : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white'}`}
+                  title="Editar tarifas directamente en Dólares ($ USD)">$ USD (Dólares)</button>
                 <button type="button" onClick={() => setTariffCurrencyMode('DOP')}
-                  className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                    tariffCurrencyMode === 'DOP'
-                      ? 'bg-emerald-600 text-white shadow-xs'
-                      : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white'
-                  }`} title="Editar tarifas en Pesos Dominicanos (RD$)">RD$ DOP (Pesos)</button>
+                  className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${tariffCurrencyMode === 'DOP' ? 'bg-emerald-600 text-white shadow-xs' : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white'}`}
+                  title="Editar tarifas en Pesos Dominicanos (RD$)">RD$ DOP (Pesos)</button>
               </div>
             </div>
           </div>
@@ -320,8 +296,7 @@ export const TariffPreferencesPanel: React.FC<TariffPreferencesPanelProps> = ({ 
                           <span>{field.label}</span>
                           <span className="relative">
                             <span className="pointer-events-none absolute left-3 top-3 font-mono text-xs text-slate-400" aria-hidden="true">{symbol}</span>
-                            <input type="number" inputMode="decimal" step={field.step} value={field.value}
-                              onChange={(e) => updateDistributorTariff(prefDistributorTab, tariff.code, field.patch(numberOf(e.target.value)))}
+                            <input type="number" inputMode="decimal" step={field.step} value={field.value} onChange={(e) => updateDistributorTariff(prefDistributorTab, tariff.code, field.patch(numberOf(e.target.value)))}
                               className={`w-full min-h-[44px] rounded-xl border border-slate-200 bg-white pr-2 font-mono font-semibold text-slate-900 dark:border-[#27272a] dark:bg-[#18181b] dark:text-zinc-100 ${usd ? 'pl-6' : 'pl-10'}`} />
                           </span>
                           {field.approx && <span className="font-mono text-[11px] text-slate-500 dark:text-zinc-400">{field.approx}</span>}
@@ -369,8 +344,7 @@ export const TariffPreferencesPanel: React.FC<TariffPreferencesPanelProps> = ({ 
                               <div className="flex items-center gap-1.5">
                                 <span className="text-[11px] text-slate-400 font-mono font-bold">{tariffCurrencyMode === 'USD' ? '$' : 'RD$'}</span>
                                 {tariffCurrencyMode === 'USD' ? (
-                                  <input type="number" step={0.001} value={currentUSD}
-                                    onChange={(e) => updateDistributorTariff(prefDistributorTab, tariff.code, energyPatch('USD', numberOf(e.target.value)))}
+                                  <input type="number" step={0.001} value={currentUSD} onChange={(e) => updateDistributorTariff(prefDistributorTab, tariff.code, energyPatch('USD', numberOf(e.target.value)))}
                                     className="w-24 px-2 py-1 rounded-lg text-xs font-mono font-semibold border border-slate-200 dark:border-[#27272a] bg-white dark:bg-[#18181b]" />
                                 ) : (
                                   <input type="number" step={0.01} value={tariff.baseEnergyRateDOP || (tariff.currency === 'USD' ? Math.round(currentUSD * 60.0 * 100) / 100 : 0)}
@@ -378,9 +352,7 @@ export const TariffPreferencesPanel: React.FC<TariffPreferencesPanelProps> = ({ 
                                     className="w-24 px-2 py-1 rounded-lg text-xs font-mono font-semibold border border-slate-200 dark:border-[#27272a] bg-white dark:bg-[#18181b]" />
                                 )}
                                 <span className="text-[10px] text-slate-400 font-mono">
-                                  {tariffCurrencyMode === 'USD'
-                                    ? `(≈ RD$ ${(tariff.baseEnergyRateDOP || currentUSD * 60.0).toFixed(2)})`
-                                    : `(≈ $${currentUSD.toFixed(3)} USD)`}
+                                  {tariffCurrencyMode === 'USD' ? `(≈ RD$ ${(tariff.baseEnergyRateDOP || currentUSD * 60.0).toFixed(2)})` : `(≈ $${currentUSD.toFixed(3)} USD)`}
                                 </span>
                               </div>
                               {tariff.blocks && tariff.blocks.length > 0 && (
@@ -394,18 +366,14 @@ export const TariffPreferencesPanel: React.FC<TariffPreferencesPanelProps> = ({ 
                             <div className="flex items-center gap-1.5">
                               <span className="text-[11px] text-slate-400 font-mono font-bold">{tariffCurrencyMode === 'USD' ? '$' : 'RD$'}</span>
                               {tariffCurrencyMode === 'USD' ? (
-                                <input type="number" step={0.1} value={currentFixedUSD}
-                                  onChange={(e) => updateDistributorTariff(prefDistributorTab, tariff.code, fixedPatch('USD', numberOf(e.target.value)))}
+                                <input type="number" step={0.1} value={currentFixedUSD} onChange={(e) => updateDistributorTariff(prefDistributorTab, tariff.code, fixedPatch('USD', numberOf(e.target.value)))}
                                   className="w-20 px-2 py-1 rounded-lg text-xs font-mono font-semibold border border-slate-200 dark:border-[#27272a] bg-white dark:bg-[#18181b]" />
                               ) : (
-                                <input type="number" step={1} value={tariff.fixedChargeDOP || 0}
-                                  onChange={(e) => updateDistributorTariff(prefDistributorTab, tariff.code, fixedPatch('DOP', numberOf(e.target.value)))}
+                                <input type="number" step={1} value={tariff.fixedChargeDOP || 0} onChange={(e) => updateDistributorTariff(prefDistributorTab, tariff.code, fixedPatch('DOP', numberOf(e.target.value)))}
                                   className="w-20 px-2 py-1 rounded-lg text-xs font-mono font-semibold border border-slate-200 dark:border-[#27272a] bg-white dark:bg-[#18181b]" />
                               )}
                               <span className="text-[10px] text-slate-400 font-mono">
-                                {tariffCurrencyMode === 'USD'
-                                  ? `(≈ RD$ ${(tariff.fixedChargeDOP || currentFixedUSD * 60.0).toFixed(0)})`
-                                  : `(≈ $${currentFixedUSD.toFixed(2)})`}
+                                {tariffCurrencyMode === 'USD' ? `(≈ RD$ ${(tariff.fixedChargeDOP || currentFixedUSD * 60.0).toFixed(0)})` : `(≈ $${currentFixedUSD.toFixed(2)})`}
                               </span>
                             </div>
                           </td>

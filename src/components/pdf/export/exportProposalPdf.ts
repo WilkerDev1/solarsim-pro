@@ -47,8 +47,7 @@ const PDF_WIDTH_MM = 210;
 const PDF_HEIGHT_MM = 297;
 
 /** File name of a proposal's PDF, the same for the document view and the assistant. */
-export const proposalPdfFileName = (clientName: string | undefined): string =>
-  safeFileName(`Propuesta SolarSim - ${safeFileBase(clientName ?? '') || 'Cliente'}`, 'pdf');
+export const proposalPdfFileName = (clientName: string | undefined): string => safeFileName(`Propuesta SolarSim - ${safeFileBase(clientName ?? '') || 'Cliente'}`, 'pdf');
 
 function createSandbox(): HTMLDivElement {
   // Sandbox contenedor aislado fuera del flujo de scroll e invisible al usuario
@@ -129,9 +128,7 @@ export async function renderProposalPdfBytes(options: ExportProposalPdfOptions, 
 export async function exportProposalPdf(options: ExportProposalPdfOptions, deps: ProposalPdfDeps = {}): Promise<void> {
   if (!options.pages.length) return;
   let rendered: RenderedProposalPdfBytes;
-  try {
-    rendered = await renderProposalPdfBytes(options, deps);
-  } catch (error) {
+  try { rendered = await renderProposalPdfBytes(options, deps); } catch (error) {
     if (error instanceof ProposalPdfCancelledError) return;
     throw error;
   }

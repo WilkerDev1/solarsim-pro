@@ -18,21 +18,13 @@ import { LegacyRegimeBadge } from "../../features/proposals/LegacyRegimeBadge";
 export const ProjectCard: React.FC<{ project: ProjectSimulation }> = ({ project }) => {
   const setActiveProject = useSimulationStore((state) => state.setActiveProject);
   const allProjects = useSimulationStore((state) => state.projects);
-  const family = proposalFamily(project, allProjects),
-    drop = useProposalLinkDrop(project);
+  const family = proposalFamily(project, allProjects), drop = useProposalLinkDrop(project);
   const capacity = calculateTotalDCCapacityKWp(project.specs);
   // F2b (ADR 0009): una propuesta sin los mínimos para calcular se marca, discreta, con el motivo en un ⓘ.
   const incomplete = proposalCompleteness(project);
   return (
     <article data-proposal-drop-target draggable onDragStart={(event) => startProposalDrag(event, project.id, project.client.name || "Sin nombre")} onDragEnd={stopProposalDrag} {...drop.events}
-      style={
-        family.grouped
-          ? {
-              borderInlineStart: `3px solid ${family.color}`,
-              marginInlineStart: family.depth ? 16 : 0,
-            }
-          : undefined
-      }
+      style={family.grouped ? { borderInlineStart: `3px solid ${family.color}`, marginInlineStart: family.depth ? 16 : 0 } : undefined}
       className={`flex flex-col rounded-xl border border-slate-200 bg-white p-5 transition-colors hover:border-slate-300 dark:border-zinc-800 dark:bg-zinc-900 dark:hover:border-zinc-600 ${drop.hover === "ready" ? "proposal-drop-ready" : ""}`}>
       <ProposalGroupControls project={project} />
       {drop.hover && <span className="proposal-drop-message">{proposalDropMessage(drop.hover)}</span>}
@@ -58,10 +50,7 @@ export const ProjectCard: React.FC<{ project: ProjectSimulation }> = ({ project 
         <MapPin className="h-3.5 w-3.5 shrink-0" />
         {project.client.province || project.client.location || "Sin ubicación"}
       </p>
-      <div className="mt-4">
-        <p className="mb-1.5 text-xs text-slate-500 dark:text-zinc-400">Estado de la propuesta</p>
-        <ProposalDecisionField project={project} />
-      </div>
+      <div className="mt-4"><p className="mb-1.5 text-xs text-slate-500 dark:text-zinc-400">Estado de la propuesta</p><ProposalDecisionField project={project} /></div>
       <dl className="my-5 grid grid-cols-2 gap-x-4 gap-y-3 border-y border-slate-100 py-4 text-xs dark:border-zinc-800">
         <div>
           <dt className="text-slate-500 dark:text-zinc-400">Potencia DC</dt>
@@ -74,10 +63,7 @@ export const ProjectCard: React.FC<{ project: ProjectSimulation }> = ({ project 
           <dt className="text-slate-500 dark:text-zinc-400">{supplyPresentation(project.rates).kind === 'utility' ? 'Distribuidora' : 'Suministro'}</dt>
           <dd className="mt-1.5 font-medium text-slate-800 dark:text-zinc-200">{supplySummaryText(project.rates, project.rates.distributor)}</dd>
         </div>
-        <div>
-          <dt className="text-slate-500 dark:text-zinc-400">Sistema</dt>
-          <dd className="mt-1.5 font-medium text-slate-800 dark:text-zinc-200">{projectType(project)}</dd>
-        </div>
+        <div><dt className="text-slate-500 dark:text-zinc-400">Sistema</dt><dd className="mt-1.5 font-medium text-slate-800 dark:text-zinc-200">{projectType(project)}</dd></div>
         <div>
           <dt className="text-slate-500 dark:text-zinc-400">Módulos</dt>
           <dd className="mt-1.5 font-medium tabular-nums text-slate-800 dark:text-zinc-200">{calculateTotalPanelCount(project.specs)} módulos</dd>

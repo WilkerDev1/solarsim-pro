@@ -5,17 +5,7 @@ import { PDFPageShell, type PDFPageProps } from '../PDFPageShell';
 import { usePdfRenderStatic } from '../PdfRenderContext';
 import React from 'react';
 import { Leaf } from 'lucide-react';
-import {
-  ComposedChart,
-  Bar,
-  Line,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  ResponsiveContainer,
-  LabelList,
-} from 'recharts';
+import { ComposedChart, Bar, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, LabelList } from 'recharts';
 import { ProjectSimulation, DocumentCustomization } from '../../../types';
 
 type PDFPage1EnergyProps = Omit<PDFPageProps, 'pageNum' | 'totalPages'> & Partial<Pick<PDFPageProps, 'pageNum' | 'totalPages'>> & {
@@ -24,9 +14,7 @@ type PDFPage1EnergyProps = Omit<PDFPageProps, 'pageNum' | 'totalPages'> & Partia
   updateSpecs?: (specs: Partial<ProjectSimulation['specs']>) => void;
 };
 
-export const PDFPage1Energy: React.FC<PDFPage1EnergyProps> = ({
-  updateDocumentCustomization, updateSpecs, pageNum = 1, totalPages = 1, ...rest
-}) => {
+export const PDFPage1Energy: React.FC<PDFPage1EnergyProps> = ({ updateDocumentCustomization, updateSpecs, pageNum = 1, totalPages = 1, ...rest }) => {
   const page = { ...rest, pageNum, totalPages };
   const { project, summary, activeTheme } = page;
   const isStatic = usePdfRenderStatic();
@@ -38,10 +26,7 @@ export const PDFPage1Energy: React.FC<PDFPage1EnergyProps> = ({
   const totalConsumptionKWh = summary.monthlyBreakdown.reduce((sum, m) => sum + m.consumptionKWh, 0);
   const totalProductionKWh = summary.monthlyBreakdown.reduce((sum, m) => sum + m.productionKWh, 0);
   const totalSelfConsumedKWh = summary.monthlyBreakdown.reduce((sum, m) => sum + m.solarSelfConsumedKWh, 0);
-  const totalEffectiveSavedKWh = summary.monthlyBreakdown.reduce(
-    (sum, m) => sum + (m.effectiveSavedKWh || (m.solarSelfConsumedKWh + (m.netExportCreditKWh || 0))),
-    0
-  );
+  const totalEffectiveSavedKWh = summary.monthlyBreakdown.reduce((sum, m) => sum + (m.effectiveSavedKWh || (m.solarSelfConsumedKWh + (m.netExportCreditKWh || 0))), 0);
 
   return (
     <PDFPageShell {...page} sectionId="energy">
@@ -52,28 +37,15 @@ export const PDFPage1Energy: React.FC<PDFPage1EnergyProps> = ({
         <div className="space-y-2 mb-3">
           <div className="flex justify-between items-center border-b border-gray-100 pb-1.5">
             <div className="flex items-center gap-2">
-              <h2 className="text-sm font-bold text-gray-800 uppercase tracking-wider">
-                <EditableText k="energy.chartHeading" />
-              </h2>
+              <h2 className="text-sm font-bold text-gray-800 uppercase tracking-wider"><EditableText k="energy.chartHeading" /></h2>
               {/* Interactive toggle on preview (hidden in print/export) */}
-              {projectionEnabled && <button
-                type="button"
-                onClick={() => {
+              {projectionEnabled && <button type="button" onClick={() => {
                   const nextVal = !showSelfConsumption;
-                  if (updateDocumentCustomization) {
-                    updateDocumentCustomization({ showSelfConsumptionInProposal: nextVal });
-                  }
-                  if (updateSpecs) {
-                    updateSpecs({ showSelfConsumptionBreakdown: nextVal });
-                  }
+                  if (updateDocumentCustomization) { updateDocumentCustomization({ showSelfConsumptionInProposal: nextVal }); }
+                  if (updateSpecs) { updateSpecs({ showSelfConsumptionBreakdown: nextVal }); }
                 }}
-                className={`print:hidden text-[9px] font-bold px-2 py-0.5 rounded border transition-all cursor-pointer flex items-center gap-1 ${
-                  showSelfConsumption
-                    ? 'bg-blue-50 border-blue-200 text-blue-700 hover:bg-blue-100'
-                    : 'bg-slate-100 border-slate-300 text-slate-600 hover:bg-slate-200'
-                }`}
-                title="Alternar entre desglose con autoconsumo e inyección o formato clásico (solo consumo y producción)"
-              >
+                className={`print:hidden text-[9px] font-bold px-2 py-0.5 rounded border transition-all cursor-pointer flex items-center gap-1 ${showSelfConsumption ? 'bg-blue-50 border-blue-200 text-blue-700 hover:bg-blue-100' : 'bg-slate-100 border-slate-300 text-slate-600 hover:bg-slate-200' }`}
+                title="Alternar entre desglose con autoconsumo e inyección o formato clásico (solo consumo y producción)">
                 {showSelfConsumption ? '⚡ Autoconsumo: Visible' : '🏛️ Modo Clásico'}
               </button>}
             </div>
@@ -105,31 +77,14 @@ export const PDFPage1Energy: React.FC<PDFPage1EnergyProps> = ({
                 <Tooltip formatter={(val: number) => [`${Math.round(val).toLocaleString()} kWh`, '']} />
 
                 <Bar isAnimationActive={!isStatic} dataKey="consumptionKWh" name="Consumo (kWh)" fill={activeTheme.primary} radius={[3, 3, 0, 0]}>
-                  <LabelList
-                    dataKey="consumptionKWh"
-                    position="top"
-                    style={{ fontSize: '7.5px', fill: activeTheme.primary, fontWeight: 'bold' }}
-                    formatter={(val: number) => Math.round(val)}
-                  />
+                  <LabelList dataKey="consumptionKWh" position="top" style={{ fontSize: '7.5px', fill: activeTheme.primary, fontWeight: 'bold' }} formatter={(val: number) => Math.round(val)} />
                 </Bar>
                 <Bar isAnimationActive={!isStatic} dataKey="productionKWh" name="Producción Solar (kWh)" fill={activeTheme.barColor} radius={[3, 3, 0, 0]}>
-                  <LabelList
-                    dataKey="productionKWh"
-                    position="top"
-                    style={{ fontSize: '7.5px', fill: activeTheme.secondary, fontWeight: 'bold' }}
-                    formatter={(val: number) => Math.round(val)}
-                  />
+                  <LabelList dataKey="productionKWh" position="top" style={{ fontSize: '7.5px', fill: activeTheme.secondary, fontWeight: 'bold' }} formatter={(val: number) => Math.round(val)} />
                 </Bar>
                 {showSelfConsumption && (
-                  <Line
-                    isAnimationActive={!isStatic}
-                    type="monotone"
-                    dataKey="solarSelfConsumedKWh"
-                    name="Autoconsumo en Sitio (kWh)"
-                    stroke="#2563eb"
-                    strokeWidth={2.5}
-                    dot={{ r: 3, fill: '#2563eb', strokeWidth: 1, stroke: '#ffffff' }}
-                  />
+                  <Line isAnimationActive={!isStatic} type="monotone" dataKey="solarSelfConsumedKWh" name="Autoconsumo en Sitio (kWh)" stroke="#2563eb" strokeWidth={2.5}
+                    dot={{ r: 3, fill: '#2563eb', strokeWidth: 1, stroke: '#ffffff' }} />
                 )}
               </ComposedChart>
             </ResponsiveContainer>
@@ -138,9 +93,7 @@ export const PDFPage1Energy: React.FC<PDFPage1EnergyProps> = ({
 
         {/* Table Section */}
         <div className="space-y-2">
-          <h2 className="text-sm font-bold text-gray-800 border-b border-gray-100 pb-1.5 uppercase tracking-wider">
-            <EditableText k="energy.tableHeading" />
-          </h2>
+          <h2 className="text-sm font-bold text-gray-800 border-b border-gray-100 pb-1.5 uppercase tracking-wider"><EditableText k="energy.tableHeading" /></h2>
           <div className="border border-gray-200 rounded-lg overflow-hidden shadow-xs">
             <table className="w-full text-xs text-left">
               <thead className="text-white uppercase font-bold text-[10px]" style={{ backgroundColor: activeTheme.primary }}>
@@ -148,34 +101,24 @@ export const PDFPage1Energy: React.FC<PDFPage1EnergyProps> = ({
                   <th className="px-3 py-1.5"><EditableText k="energy.table.month" /></th>
                   <th className="px-3 py-1.5 text-right"><EditableText k="energy.table.consumption" /></th>
                   <th className="px-3 py-1.5 text-right"><EditableText k="energy.table.production" /></th>
-                  {showSelfConsumption && (
-                    <th className="px-3 py-1.5 text-right"><EditableText k="energy.table.selfConsumption" /></th>
-                  )}
-                  <th className="px-3 py-1.5 text-right">
-                    <EditableText k={showSelfConsumption ? 'energy.table.savedBilled' : 'energy.table.savedEnergy'} />
-                  </th>
+                  {showSelfConsumption && (<th className="px-3 py-1.5 text-right"><EditableText k="energy.table.selfConsumption" /></th>)}
+                  <th className="px-3 py-1.5 text-right"><EditableText k={showSelfConsumption ? 'energy.table.savedBilled' : 'energy.table.savedEnergy'} /></th>
                   <th className="px-3 py-1.5 text-right">%</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-200 font-semibold text-gray-700 text-[10.5px]">
                 {summary.monthlyBreakdown.map((row, idx) => {
-                  const monthCoverage = row.consumptionKWh > 0
-                    ? (row.productionKWh / row.consumptionKWh) * 100
-                    : 0;
+                  const monthCoverage = row.consumptionKWh > 0 ? (row.productionKWh / row.consumptionKWh) * 100 : 0;
                   return (
                     <tr key={idx} className={idx % 2 === 0 ? 'bg-gray-50/60' : 'bg-white'}>
                       <td className="px-3 py-1 font-bold text-gray-800">{row.month}</td>
                       <td className="px-3 py-1 text-right font-medium">{row.consumptionKWh.toLocaleString()}</td>
                       <td className="px-3 py-1 text-right font-medium">{row.productionKWh.toFixed(1)}</td>
-                      {showSelfConsumption && (
-                        <td className="px-3 py-1 text-right font-medium text-blue-800">{row.solarSelfConsumedKWh.toFixed(1)}</td>
-                      )}
+                      {showSelfConsumption && (<td className="px-3 py-1 text-right font-medium text-blue-800">{row.solarSelfConsumedKWh.toFixed(1)}</td>)}
                       <td className="px-3 py-1 text-right font-bold text-emerald-800">
                         {(row.effectiveSavedKWh ?? (row.solarSelfConsumedKWh + (row.netExportCreditKWh || 0))).toFixed(1)}
                       </td>
-                      <td className="px-3 py-1 text-right font-bold" style={{ color: activeTheme.secondary }}>
-                        {monthCoverage.toFixed(1)}%
-                      </td>
+                      <td className="px-3 py-1 text-right font-bold" style={{ color: activeTheme.secondary }}>{monthCoverage.toFixed(1)}%</td>
                     </tr>
                   );
                 })}
@@ -185,13 +128,9 @@ export const PDFPage1Energy: React.FC<PDFPage1EnergyProps> = ({
                   <td className="px-3 py-1.5 uppercase font-extrabold"><EditableText k="energy.table.total" /></td>
                   <td className="px-3 py-1.5 text-right">{totalConsumptionKWh.toLocaleString()}</td>
                   <td className="px-3 py-1.5 text-right">{totalProductionKWh.toFixed(1)}</td>
-                  {showSelfConsumption && (
-                    <td className="px-3 py-1.5 text-right text-blue-900">{totalSelfConsumedKWh.toFixed(1)}</td>
-                  )}
+                  {showSelfConsumption && (<td className="px-3 py-1.5 text-right text-blue-900">{totalSelfConsumedKWh.toFixed(1)}</td>)}
                   <td className="px-3 py-1.5 text-right font-extrabold text-emerald-900">{totalEffectiveSavedKWh.toFixed(1)}</td>
-                  <td className="px-3 py-1.5 text-right font-extrabold" style={{ color: activeTheme.primary }}>
-                    {summary.energyCoveragePct.toFixed(1)}%
-                  </td>
+                  <td className="px-3 py-1.5 text-right font-extrabold" style={{ color: activeTheme.primary }}>{summary.energyCoveragePct.toFixed(1)}%</td>
                 </tr>
               </tfoot>
             </table>

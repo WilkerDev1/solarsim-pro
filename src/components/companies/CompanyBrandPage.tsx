@@ -110,9 +110,7 @@ export function CompanyBrandPage({ registerLeaveGuard }: { registerLeaveGuard: R
     registerLeaveGuard(dirty ? async () => {
       // Con el PATCH ya enviado no hay nada que descartar: se sale si guarda y solo se pregunta si falla.
       if (pendingSave.current && await waitForSave(pendingSave.current)) return true;
-      return confirmAction({
-        title: 'Descartar cambios', message: 'Hay cambios sin guardar en «Empresa y marca». ¿Descartarlos?', confirmLabel: 'Descartar', tone: 'danger',
-      });
+      return confirmAction({ title: 'Descartar cambios', message: 'Hay cambios sin guardar en «Empresa y marca». ¿Descartarlos?', confirmLabel: 'Descartar', tone: 'danger' });
     } : null);
     return () => registerLeaveGuard(null);
   }, [dirty, registerLeaveGuard]);
@@ -314,10 +312,7 @@ export function CompanyBrandPage({ registerLeaveGuard }: { registerLeaveGuard: R
               </div>
             </section>
             <section aria-labelledby="cb-brand">
-              <div className="cb-heading">
-                <h2 id="cb-brand">Marca</h2>
-                <Tip label="Formatos de imagen" text="PNG, JPEG o WebP de hasta 2 MB. Mejor con fondo transparente." />
-              </div>
+              <div className="cb-heading"><h2 id="cb-brand">Marca</h2><Tip label="Formatos de imagen" text="PNG, JPEG o WebP de hasta 2 MB. Mejor con fondo transparente." /></div>
               <div className="cb-images">
                 {IMAGES.map(({ field, empty }) => {
                   const value = brandFormValue(base, edits, field);

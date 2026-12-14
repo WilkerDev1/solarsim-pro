@@ -21,13 +21,8 @@ interface ItemsListProps {
 /** Ítems extra de la cotización, cada uno como ItemCard, con subtotal e ITBIS cobrado y exonerado. «Oculto en factura» los cobra sin listarlos en el documento. */
 export const ItemsList: React.FC<ItemsListProps> = ({ items, marginMultiplier, totals, onAdd, onUpdate, onRemove }) => (
   <>
-    <SubHeader
-      title="Ítems extra"
-      action={<SubHeaderIconButton label="Agregar ítem" icon={<Plus size={16} strokeWidth={2} aria-hidden="true" />} onClick={onAdd} />}
-    />
-    {items.length === 0 ? (
-      <p className="m-0 text-[13px] text-pd-muted">Sin ítems extra.</p>
-    ) : (
+    <SubHeader title="Ítems extra" action={<SubHeaderIconButton label="Agregar ítem" icon={<Plus size={16} strokeWidth={2} aria-hidden="true" />} onClick={onAdd} />} />
+    {items.length === 0 ? (<p className="m-0 text-[13px] text-pd-muted">Sin ítems extra.</p>) : (
       <>
         {items.map((item, index) => {
           const itbis = itemItbisNote(item);
@@ -35,51 +30,18 @@ export const ItemsList: React.FC<ItemsListProps> = ({ items, marginMultiplier, t
           const hidden = isItemHiddenInQuotation(item);
           const key = item.id || String(index);
           return (
-            <ItemCard
-              key={key}
-              anchor={`dock-financials-item-${index}`}
-              title={item.description}
-              onTitleChange={(description) => onUpdate(item.id, { description })}
-              titleLabel={`Descripción del ítem ${index + 1}`}
-              titlePlaceholder="Descripción del ítem"
-              onRemove={() => onRemove(item.id)}
-              removeLabel={`Eliminar ítem ${index + 1}`}
-            >
+            <ItemCard key={key} anchor={`dock-financials-item-${index}`} title={item.description} onTitleChange={(description) => onUpdate(item.id, { description })} titleLabel={`Descripción del ítem ${index + 1}`}
+              titlePlaceholder="Descripción del ítem" onRemove={() => onRemove(item.id)} removeLabel={`Eliminar ítem ${index + 1}`}>
               <div className="grid grid-cols-[52px_52px_minmax(0,1fr)_auto] items-center gap-1.5">
-                <Field
-                  type="number"
-                  min="1"
-                  mono
-                  aria-label="Cantidad"
-                  value={item.quantity}
-                  onChange={(raw) => onUpdate(item.id, { quantity: parseQuantity(raw) })}
-                />
-                <Field
-                  aria-label="Unidad"
-                  placeholder="UD"
-                  value={item.unit || 'UD'}
-                  onChange={(raw) => onUpdate(item.id, { unit: raw.toUpperCase() })}
-                />
-                <NumberField
-                  step="0.01"
-                  min="0"
-                  prefix="$"
-                  aria-label="Precio unitario"
-                  value={item.unitPriceUSD}
-                  onValue={(v) => onUpdate(item.id, { unitPriceUSD: Math.max(0, v) })}
-                />
+                <Field type="number" min="1" mono aria-label="Cantidad" value={item.quantity} onChange={(raw) => onUpdate(item.id, { quantity: parseQuantity(raw) })} />
+                <Field aria-label="Unidad" placeholder="UD" value={item.unit || 'UD'} onChange={(raw) => onUpdate(item.id, { unit: raw.toUpperCase() })} />
+                <NumberField step="0.01" min="0" prefix="$" aria-label="Precio unitario" value={item.unitPriceUSD} onValue={(v) => onUpdate(item.id, { unitPriceUSD: Math.max(0, v) })} />
                 <span className="min-w-[62px] text-right font-mono text-[13px] font-semibold text-pd-text">${usd(itemTotalUSD(item))}</span>
               </div>
               <div className="flex flex-wrap gap-1.5">
-                <TagToggle pressed={itbis.exonerated} onChange={(exonerated) => onUpdate(item.id, itbisPatch(exonerated))}>
-                  ITBIS exento
-                </TagToggle>
-                <TagToggle pressed={margin.withMargin} onChange={(applyMargin) => onUpdate(item.id, { applyMargin })}>
-                  Con margen
-                </TagToggle>
-                <TagToggle pressed={hidden} onChange={(hideInQuotation) => onUpdate(item.id, { hideInQuotation })}>
-                  Oculto en factura
-                </TagToggle>
+                <TagToggle pressed={itbis.exonerated} onChange={(exonerated) => onUpdate(item.id, itbisPatch(exonerated))}>ITBIS exento</TagToggle>
+                <TagToggle pressed={margin.withMargin} onChange={(applyMargin) => onUpdate(item.id, { applyMargin })}>Con margen</TagToggle>
+                <TagToggle pressed={hidden} onChange={(hideInQuotation) => onUpdate(item.id, { hideInQuotation })}>Oculto en factura</TagToggle>
               </div>
               {hidden && (
                 <p className="m-0 flex items-center gap-1 text-[11px] text-pd-muted">

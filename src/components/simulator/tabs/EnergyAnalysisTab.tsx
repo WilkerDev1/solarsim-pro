@@ -142,27 +142,19 @@ export const EnergyAnalysisTab: React.FC<EnergyAnalysisTabProps> = ({
             <div className="flex flex-wrap items-baseline gap-x-1" data-savings-state={savingsBasis} title={noSavingsNote(savingsBasis)}>
               <span className="text-xl font-bold text-slate-900">{Math.round(totalSelfConsumedKWh).toLocaleString()}</span>
               <span className="text-xs text-slate-500 font-semibold">kWh</span>
-              <span className="text-[10px] font-bold text-amber-700 ml-1">
-                {savingsBasis === 'generator_missing_cost' ? 'Falta costo generador' : 'Sin comparación'}
-              </span>
+              <span className="text-[10px] font-bold text-amber-700 ml-1">{savingsBasis === 'generator_missing_cost' ? 'Falta costo generador' : 'Sin comparación'}</span>
             </div>
           )}
           <div className="text-[10px] text-slate-600 font-medium mt-1 leading-tight flex flex-col gap-0.5">
             {showSelfConsumption ? (
               <>
-                <span>
-                  🏠 Autoconsumo: <strong className="text-slate-800">{totalSelfConsumedKWh.toFixed(1)} kWh</strong>
-                </span>
+                <span>🏠 Autoconsumo: <strong className="text-slate-800">{totalSelfConsumedKWh.toFixed(1)} kWh</strong></span>
                 <span>
                   ⚡ Iny. Neta: <strong className="text-slate-800">{totalNetExportCreditKWh.toFixed(1)} kWh</strong>
                   {totalRetainedKWh > 0 && <span className="text-amber-700 text-[9.5px]"> (Peaje: {totalRetainedKWh.toFixed(1)} kWh)</span>}
                 </span>
               </>
-            ) : (
-              <span>
-                💡 {labels.cardEnergyLabel}: <strong className="text-slate-800">{totalEffectiveSavedKWh.toFixed(1)} kWh</strong>
-              </span>
-            )}
+            ) : (<span>💡 {labels.cardEnergyLabel}: <strong className="text-slate-800">{totalEffectiveSavedKWh.toFixed(1)} kWh</strong></span>)}
             {totalGridUseChargeUSD > 0 && (
               <span className="text-amber-700 text-[9.5px]" title={GRID_USE_CHARGE_ESTIMATE_NOTICE}>
                 Cargo uso de red: ${totalGridUseChargeUSD.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD/año (estimado, no verificado con facturas)
@@ -180,33 +172,18 @@ export const EnergyAnalysisTab: React.FC<EnergyAnalysisTabProps> = ({
       <div className={`bg-white border border-slate-200 rounded-xl ${mobile ? 'p-3' : 'p-5'} shadow-xs space-y-3 shrink-0`}>
         <div className="flex flex-wrap justify-between items-center gap-2 border-b border-slate-100 pb-2">
           <div className="flex items-center gap-2.5">
-            <h3 className="text-sm font-bold text-slate-800 uppercase tracking-wider">
-              Evolución Mensual de Energía
-            </h3>
+            <h3 className="text-sm font-bold text-slate-800 uppercase tracking-wider">Evolución Mensual de Energía</h3>
             {/* Botón de alternancia Modo Autoconsumo vs Clásico */}
-            {projectionEnabled && <button
-              type="button"
-              onClick={() => updateSpecs && updateSpecs({ showSelfConsumptionBreakdown: !showSelfConsumption })}
-              className={`text-[10px] px-2 py-0.5 rounded-md font-bold transition-all cursor-pointer border flex items-center gap-1 shadow-2xs ${
-                showSelfConsumption
-                  ? 'bg-blue-50 hover:bg-blue-100 text-blue-700 border-blue-200'
-                  : 'bg-slate-100 hover:bg-slate-200 text-slate-600 border-slate-300'
-              }`}
-              title="Alternar entre desglose con autoconsumo y vista clásica de barras"
-            >
+            {projectionEnabled && <button type="button" onClick={() => updateSpecs && updateSpecs({ showSelfConsumptionBreakdown: !showSelfConsumption })}
+              className={`text-[10px] px-2 py-0.5 rounded-md font-bold transition-all cursor-pointer border flex items-center gap-1 shadow-2xs ${showSelfConsumption ? 'bg-blue-50 hover:bg-blue-100 text-blue-700 border-blue-200' : 'bg-slate-100 hover:bg-slate-200 text-slate-600 border-slate-300' }`}
+              title="Alternar entre desglose con autoconsumo y vista clásica de barras">
               <span className={`w-1.5 h-1.5 rounded-full ${showSelfConsumption ? 'bg-blue-600' : 'bg-slate-400'}`}></span>
               <span>{showSelfConsumption ? 'Autoconsumo Activo' : 'Modo Clásico'}</span>
             </button>}
           </div>
           <div className={`flex items-center ${mobile ? 'flex-wrap gap-x-4 gap-y-1' : 'gap-4'} text-xs font-semibold`}>
-            <div className="flex items-center gap-1.5">
-              <span className="w-3 h-3 rounded-xs bg-[#14532d]"></span>
-              <span className="text-slate-700">Consumo (kWh)</span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <span className="w-3 h-3 rounded-xs bg-[#22c55e]"></span>
-              <span className="text-slate-700">Producción Solar (kWh)</span>
-            </div>
+            <div className="flex items-center gap-1.5"><span className="w-3 h-3 rounded-xs bg-[#14532d]"></span><span className="text-slate-700">Consumo (kWh)</span></div>
+            <div className="flex items-center gap-1.5"><span className="w-3 h-3 rounded-xs bg-[#22c55e]"></span><span className="text-slate-700">Producción Solar (kWh)</span></div>
             {showSelfConsumption && (
               <div className="flex items-center gap-1.5">
                 <span className="w-3 h-1 bg-[#2563eb] rounded-full inline-block"></span>
@@ -223,24 +200,12 @@ export const EnergyAnalysisTab: React.FC<EnergyAnalysisTabProps> = ({
               <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
               <XAxis dataKey="month" tick={{ fontSize: mobile ? 10 : 11, fill: '#64748b', fontWeight: 'bold' }} interval={mobile ? 1 : undefined} />
               <YAxis tick={{ fontSize: mobile ? 10 : 11, fill: '#64748b', fontWeight: 'bold' }} />
-              <Tooltip
-                formatter={(val: number, name: string) => [
-                  `${Math.round(val).toLocaleString()} kWh`,
-                  name
-                ]}
-              />
+              <Tooltip formatter={(val: number, name: string) => [`${Math.round(val).toLocaleString()} kWh`, name]} />
               <Bar dataKey="consumptionKWh" name="Consumo" fill="#14532d" radius={[2, 2, 0, 0]} />
               <Bar dataKey="productionKWh" name="Producción FV" fill="#22c55e" radius={[2, 2, 0, 0]} />
               {showSelfConsumption && (
-                <Line
-                  type="monotone"
-                  dataKey="solarSelfConsumedKWh"
-                  name="Autoconsumo en Sitio"
-                  stroke="#2563eb"
-                  strokeWidth={3}
-                  dot={{ r: 4, fill: '#2563eb', strokeWidth: 1.5, stroke: '#ffffff' }}
-                  activeDot={{ r: 6, fill: '#1d4ed8' }}
-                />
+                <Line type="monotone" dataKey="solarSelfConsumedKWh" name="Autoconsumo en Sitio" stroke="#2563eb" strokeWidth={3} dot={{ r: 4, fill: '#2563eb', strokeWidth: 1.5, stroke: '#ffffff' }}
+                  activeDot={{ r: 6, fill: '#1d4ed8' }} />
               )}
             </ComposedChart>
           </ResponsiveContainer>
@@ -266,21 +231,13 @@ export const EnergyAnalysisTab: React.FC<EnergyAnalysisTabProps> = ({
         {mobile ? (
           <div className="sim-m-months">
             <div className="grid grid-cols-2 gap-2 p-3 border-b border-slate-200">
-              <button
-                type="button"
-                onClick={handleApplyToAllMonths}
-                className="min-h-[44px] px-2 bg-emerald-50 text-emerald-800 border border-emerald-300 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
-              >
+              <button type="button" onClick={handleApplyToAllMonths}
+                className="min-h-[44px] px-2 bg-emerald-50 text-emerald-800 border border-emerald-300 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer">
                 <ArrowDownToLine className="w-4 h-4 text-emerald-600 shrink-0" />
                 <span>Enero a todos</span>
               </button>
-              <button
-                type="button"
-                onClick={handleReplicateProductionToConsumption}
-                className={`min-h-[44px] px-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer border ${
-                  isReplicated ? 'bg-emerald-100 text-emerald-900 border-emerald-400' : 'bg-amber-50 text-amber-900 border-amber-300'
-                }`}
-              >
+              <button type="button" onClick={handleReplicateProductionToConsumption}
+                className={`min-h-[44px] px-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer border ${isReplicated ? 'bg-emerald-100 text-emerald-900 border-emerald-400' : 'bg-amber-50 text-amber-900 border-amber-300' }`}>
                 {isReplicated ? <Check className="w-4 h-4 text-emerald-700 shrink-0" /> : <Copy className="w-4 h-4 text-amber-700 shrink-0" />}
                 <span>{isReplicated ? '¡Replicado!' : 'Replicar producción'}</span>
               </button>
@@ -290,19 +247,11 @@ export const EnergyAnalysisTab: React.FC<EnergyAnalysisTabProps> = ({
                 <li key={idx} className="px-4 py-3 space-y-2">
                   <div className="flex items-baseline justify-between gap-3">
                     <label htmlFor={`sim-m-month-${idx}`} className="text-sm font-bold text-slate-800">{row.month}</label>
-                    <span className="text-xs font-bold text-emerald-700 tabular-nums">
-                      {shown(coverageText(row))} cobertura real
-                    </span>
+                    <span className="text-xs font-bold text-emerald-700 tabular-nums">{shown(coverageText(row))} cobertura real</span>
                   </div>
                   <div className="relative">
-                    <input
-                      id={`sim-m-month-${idx}`}
-                      type="number"
-                      inputMode="decimal"
-                      value={project.monthlyConsumption[idx]}
-                      onChange={(e) => updateMonthlyConsumption(idx, parseFloat(e.target.value) || 0)}
-                      className="w-full min-h-[44px] bg-slate-50 border border-slate-200 rounded-lg pl-3 pr-14 text-base font-bold text-slate-900 tabular-nums focus:bg-white focus:border-emerald-600"
-                    />
+                    <input id={`sim-m-month-${idx}`} type="number" inputMode="decimal" value={project.monthlyConsumption[idx]} onChange={(e) => updateMonthlyConsumption(idx, parseFloat(e.target.value) || 0)}
+                      className="w-full min-h-[44px] bg-slate-50 border border-slate-200 rounded-lg pl-3 pr-14 text-base font-bold text-slate-900 tabular-nums focus:bg-white focus:border-emerald-600" />
                     <span aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-slate-500">kWh</span>
                   </div>
                   <div className="flex flex-wrap justify-between gap-x-3 gap-y-0.5 text-xs font-semibold text-slate-500 tabular-nums">
@@ -329,9 +278,7 @@ export const EnergyAnalysisTab: React.FC<EnergyAnalysisTabProps> = ({
               <tr>
                 <th className="py-2.5 px-3">MES</th>
                 <th className="py-2.5 px-3 text-center">CONSUMO (KWH)</th>
-                <th className="py-2.5 px-3 text-right">
-                  {showSelfConsumption ? 'PRODUCCIÓN FV' : 'PRODUCCION (KWH)'}
-                </th>
+                <th className="py-2.5 px-3 text-right">{showSelfConsumption ? 'PRODUCCIÓN FV' : 'PRODUCCION (KWH)'}</th>
                 {showSelfConsumption && (
                   <th className="py-2.5 px-3 text-right">
                     <span className="text-blue-700">AUTOCONSUMO</span>
@@ -339,14 +286,8 @@ export const EnergyAnalysisTab: React.FC<EnergyAnalysisTabProps> = ({
                   </th>
                 )}
                 <th className="py-2.5 px-3 text-right">
-                  <span className="text-emerald-800 font-extrabold">
-                    {labels.savedColumn}
-                  </span>
-                  {labels.savedColumnNote && (
-                    <span className="block text-[9.5px] font-normal text-emerald-600">
-                      {labels.savedColumnNote}
-                    </span>
-                  )}
+                  <span className="text-emerald-800 font-extrabold">{labels.savedColumn}</span>
+                  {labels.savedColumnNote && (<span className="block text-[9.5px] font-normal text-emerald-600">{labels.savedColumnNote}</span>)}
                 </th>
                 <th className="py-2.5 px-3 text-right">% COBERTURA REAL</th>
               </tr>
@@ -359,38 +300,24 @@ export const EnergyAnalysisTab: React.FC<EnergyAnalysisTabProps> = ({
                   <td className="py-2 px-3 font-bold text-slate-800">{row.month}</td>
                   <td className="py-2 px-3 text-center">
                     <div className="flex items-center justify-center gap-1.5">
-                      <input
-                        type="number"
-                        value={project.monthlyConsumption[idx]}
-                        onChange={(e) => updateMonthlyConsumption(idx, parseFloat(e.target.value) || 0)}
-                        className="w-24 text-center bg-slate-50 border border-slate-200 rounded px-2 py-1 text-xs font-bold text-slate-900 focus:bg-white focus:border-emerald-600 transition-all shadow-2xs"
-                      />
+                      <input type="number" value={project.monthlyConsumption[idx]} onChange={(e) => updateMonthlyConsumption(idx, parseFloat(e.target.value) || 0)}
+                        className="w-24 text-center bg-slate-50 border border-slate-200 rounded px-2 py-1 text-xs font-bold text-slate-900 focus:bg-white focus:border-emerald-600 transition-all shadow-2xs" />
                       {idx === 0 ? (
-                        <button
-                          type="button"
-                          onClick={handleApplyToAllMonths}
+                        <button type="button" onClick={handleApplyToAllMonths}
                           className="px-2 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 rounded-md text-[10.5px] font-bold flex items-center gap-1 transition-all shadow-2xs hover:shadow-xs active:scale-95 cursor-pointer shrink-0"
-                          title="Aplicar este consumo de Enero a los 12 meses (Consumo promedio uniforme)"
-                        >
+                          title="Aplicar este consumo de Enero a los 12 meses (Consumo promedio uniforme)">
                           <ArrowDownToLine className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                           <span>A todos</span>
                         </button>
-                      ) : (
-                        <div className="w-[74px] hidden sm:block pointer-events-none" />
-                      )}
+                      ) : (<div className="w-[74px] hidden sm:block pointer-events-none" />)}
                     </div>
                   </td>
                   <td className="py-2 px-3 text-right font-semibold">
                     {idx === 0 ? (
                       <div className="flex items-center justify-end gap-1.5">
-                        <button
-                          type="button"
-                          onClick={handleReplicateProductionToConsumption}
-                          className={`px-2 py-1 rounded-md text-[10.5px] font-bold flex items-center gap-1 transition-all shadow-2xs hover:shadow-xs active:scale-95 cursor-pointer shrink-0 border ${
-                            isReplicated ? 'bg-emerald-100 text-emerald-900 border-emerald-400' : 'bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-300'
-                          }`}
-                          title="Replicar la producción estimada mes a mes en la columna de consumo (para cotizaciones basadas en producción con 100% de cobertura)"
-                        >
+                        <button type="button" onClick={handleReplicateProductionToConsumption}
+                          className={`px-2 py-1 rounded-md text-[10.5px] font-bold flex items-center gap-1 transition-all shadow-2xs hover:shadow-xs active:scale-95 cursor-pointer shrink-0 border ${isReplicated ? 'bg-emerald-100 text-emerald-900 border-emerald-400' : 'bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-300' }`}
+                          title="Replicar la producción estimada mes a mes en la columna de consumo (para cotizaciones basadas en producción con 100% de cobertura)">
                           {isReplicated ? <Check className="w-3.5 h-3.5 text-emerald-700 shrink-0" /> : <Copy className="w-3.5 h-3.5 text-amber-700 shrink-0" />}
                           <span>{isReplicated ? '¡Replicado!' : 'Replicar a consumo'}</span>
                         </button>
@@ -398,18 +325,12 @@ export const EnergyAnalysisTab: React.FC<EnergyAnalysisTabProps> = ({
                       </div>
                     ) : production}
                   </td>
-                  {showSelfConsumption && (
-                    <td className="py-2 px-3 text-right font-semibold text-blue-800">{shown(row.solarSelfConsumedKWh.toFixed(1))}</td>
-                  )}
+                  {showSelfConsumption && (<td className="py-2 px-3 text-right font-semibold text-blue-800">{shown(row.solarSelfConsumedKWh.toFixed(1))}</td>)}
                   <td className="py-2 px-3 text-right font-bold text-emerald-800">
                     <span>{shown(savedKWhText(row))}</span>
-                    {labels.showMoney && !pending && (
-                      <span className="block text-[10px] text-emerald-600 font-semibold">${row.savingsUSD.toFixed(1)}</span>
-                    )}
+                    {labels.showMoney && !pending && (<span className="block text-[10px] text-emerald-600 font-semibold">${row.savingsUSD.toFixed(1)}</span>)}
                   </td>
-                  <td className="py-2 px-3 text-right text-emerald-700 font-bold">
-                    {shown(coverageText(row))}
-                  </td>
+                  <td className="py-2 px-3 text-right text-emerald-700 font-bold">{shown(coverageText(row))}</td>
                 </tr>
                 );
               })}
@@ -419,14 +340,10 @@ export const EnergyAnalysisTab: React.FC<EnergyAnalysisTabProps> = ({
                 <td className="py-3 px-3 uppercase font-extrabold">TOTAL</td>
                 <td className="py-3 px-3 text-center font-bold">{totalConsumptionKWh.toLocaleString()} kWh</td>
                 <td className="py-3 px-3 text-right font-bold text-emerald-800">{shown(`${totalProductionKWh.toFixed(1)} kWh`)}</td>
-                {showSelfConsumption && (
-                  <td className="py-3 px-3 text-right font-bold text-blue-800">{shown(`${totalSelfConsumedKWh.toFixed(1)} kWh`)}</td>
-                )}
+                {showSelfConsumption && (<td className="py-3 px-3 text-right font-bold text-blue-800">{shown(`${totalSelfConsumedKWh.toFixed(1)} kWh`)}</td>)}
                 <td className="py-3 px-3 text-right font-extrabold text-emerald-900">
                   <span>{shown(`${totalEffectiveSavedKWh.toFixed(1)} kWh`)}</span>
-                  {labels.showMoney && !pending && (
-                    <span className="block text-[10.5px] text-emerald-700">${summary.year1SavingsUSD.toFixed(1)} USD</span>
-                  )}
+                  {labels.showMoney && !pending && (<span className="block text-[10.5px] text-emerald-700">${summary.year1SavingsUSD.toFixed(1)} USD</span>)}
                 </td>
                 <td className="py-3 px-3 text-right font-extrabold text-emerald-800">{shown(`${avgCoveragePct.toFixed(1)}%`)}</td>
               </tr>

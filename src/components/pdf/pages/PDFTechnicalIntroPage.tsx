@@ -22,11 +22,7 @@ export const PDFTechnicalIntroPage: React.FC<PDFPageProps> = (page) => {
 
           {/* 3D Roof Tile Solar Array Render (Frontal / Wide View) - Larger & Clearer */}
           <div className="w-full h-52 rounded-2xl border border-slate-200 overflow-hidden bg-slate-50/60 shadow-xs flex items-center justify-center p-3">
-            <img
-              src={PDF_ROOF_DETAIL_BASE64}
-              alt="3D Solar array on tile roof frontal perspective"
-              className="max-h-[190px] max-w-[95%] w-auto h-auto mx-auto block object-contain"
-            />
+            <img src={PDF_ROOF_DETAIL_BASE64} alt="3D Solar array on tile roof frontal perspective" className="max-h-[190px] max-w-[95%] w-auto h-auto mx-auto block object-contain" />
           </div>
         </div>
 
@@ -43,11 +39,7 @@ export const PDFTechnicalIntroPage: React.FC<PDFPageProps> = (page) => {
 
           {/* High Quality Flow Diagram - Larger & Prominent */}
           <div className="p-3.5 rounded-2xl border border-slate-200 bg-white shadow-xs flex items-center justify-center h-52">
-            <img
-              src={flowDiagram.src}
-              alt={flowDiagram.alt}
-              className="max-h-[190px] max-w-[95%] w-auto h-auto mx-auto block object-contain"
-            />
+            <img src={flowDiagram.src} alt={flowDiagram.alt} className="max-h-[190px] max-w-[95%] w-auto h-auto mx-auto block object-contain" />
           </div>
         </div>
       </div>

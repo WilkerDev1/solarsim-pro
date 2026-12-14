@@ -708,8 +708,7 @@ const closedSignOutPrompt = { open: false, syncing: false, error: null };
             : deletionErrors ? `${deletionErrors} eliminación(es) pendientes de confirmar; otros proyectos procesados.`
               : conflicts ? `${conflicts} proyecto(s) requieren resolver conflictos.`
                 : !clients.success ? `Proyectos sincronizados; clientes pendientes: ${clients.message}`
-                  : !quotations.success ? `Proyectos sincronizados; cotizaciones pendientes: ${quotations.message}`
-                    : heldText ? '' : 'Sincronización completada.';
+                  : !quotations.success ? `Proyectos sincronizados; cotizaciones pendientes: ${quotations.message}` : heldText ? '' : 'Sincronización completada.';
       const message = [outcome, heldText].filter(Boolean).join(' ');
       set((state) => {
         const lastSyncTimestamp = deletionErrors || pullError ? state.syncSettings.lastSyncTimestamp : nextCursor?.serverTimestamp ?? state.syncSettings.lastSyncTimestamp;

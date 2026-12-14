@@ -34,26 +34,16 @@ export function CompanyBrandPreview({ company }: { company: CompanyProfile }) {
   const coverLogo = documentLogo(document, 'cover');
   const headerLogo = documentLogo(document, 'header');
   const issuer = (color: string) => (
-    <div className="cb-sheet-issuer">
-      <strong className="cb-clamp" style={{ color }}>{name}</strong>
-      {slogan && <span className="cb-clamp">{slogan}</span>}
-    </div>
+    <div className="cb-sheet-issuer"><strong className="cb-clamp" style={{ color }}>{name}</strong>{slogan && <span className="cb-clamp">{slogan}</span>}</div>
   );
   return (
     <aside className="cb-card cb-preview" aria-labelledby="cb-preview-title">
-      <div>
-        <h2 id="cb-preview-title">Vista previa</h2>
-        <p className="cb-note">Dónde se imprime cada dato en las propuestas nuevas.</p>
-      </div>
+      <div><h2 id="cb-preview-title">Vista previa</h2><p className="cb-note">Dónde se imprime cada dato en las propuestas nuevas.</p></div>
       <div className="cb-preview-block">
         <span className="cb-preview-label">Encabezado y pie de página</span>
         <div className="cb-sheet" data-testid="brand-preview-header">
           <div className="cb-sheet-band" style={{ background: THEME.primary }}>
-            <div>
-              <span className="cb-sheet-kicker">Propuesta • P-0142</span>
-              <strong>CLIENTE — 8.20 kWp</strong>
-              <span>Santo Domingo | {today()}</span>
-            </div>
+            <div><span className="cb-sheet-kicker">Propuesta • P-0142</span><strong>CLIENTE — 8.20 kWp</strong><span>Santo Domingo | {today()}</span></div>
             {headerLogo ? <img src={headerLogo} alt="Logo en el encabezado" /> : issuer('#fff')}
           </div>
           <div className="cb-sheet-accent" style={{ background: THEME.secondary }} />

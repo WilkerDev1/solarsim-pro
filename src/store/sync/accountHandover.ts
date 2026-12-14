@@ -33,8 +33,7 @@ export type AccountParcel = Pick<OrganizationWorkspace, (typeof PARCEL_KEYS)[num
 
 export const accountPendingKey = (scope: string, accountId: string): string => `${scope}|${accountId}`;
 
-const pickParcel = (workspace: OrganizationWorkspace): AccountParcel =>
-  Object.fromEntries(PARCEL_KEYS.map((key) => [key, workspace[key]])) as AccountParcel;
+const pickParcel = (workspace: OrganizationWorkspace): AccountParcel => Object.fromEntries(PARCEL_KEYS.map((key) => [key, workspace[key]])) as AccountParcel;
 
 function partition<T>(items: readonly T[], moves: (item: T) => boolean): [moved: T[], kept: T[]] {
   const moved: T[] = [];

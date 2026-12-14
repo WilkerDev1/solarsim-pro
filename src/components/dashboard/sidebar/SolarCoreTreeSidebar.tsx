@@ -49,9 +49,7 @@ export const SolarCoreTreeSidebar: React.FC = () => {
   // Drag over tracking
   const [dragOverFolderId, setDragOverFolderId] = useState<string | null>(null);
 
-  const toggleFolder = (folderId: string) => {
-    setOpenFolderIds((prev) => ({ ...prev, [folderId]: !prev[folderId] }));
-  };
+  const toggleFolder = (folderId: string) => { setOpenFolderIds((prev) => ({ ...prev, [folderId]: !prev[folderId] })); };
 
   // Filter active (non-deleted) projects
   const activeProjects = React.useMemo(() => projects.filter((p) => !p.isDeleted), [projects]);
@@ -66,9 +64,7 @@ export const SolarCoreTreeSidebar: React.FC = () => {
   const moveTargets = React.useMemo(() => new Set(folderMoveTargets(folders, folderChanges).map((f) => f.id)), [folders, folderChanges]);
 
   // General projects: active projects that are NOT in a hidden folder
-  const generalProjects = React.useMemo(() => {
-    return activeProjects.filter((p) => isProjectInFolderView(p, hiddenFolderIds));
-  }, [activeProjects, hiddenFolderIds]);
+  const generalProjects = React.useMemo(() => { return activeProjects.filter((p) => isProjectInFolderView(p, hiddenFolderIds)); }, [activeProjects, hiddenFolderIds]);
 
   // Distinct team members based strictly on real registered account or project authors
   const teamMembers = React.useMemo(() => {
@@ -175,10 +171,7 @@ export const SolarCoreTreeSidebar: React.FC = () => {
                   return (
                     <button key={member} onClick={() => { setIsTrashActive(false); setActiveTeamMemberFilter(isSelected ? null : member); }}
                       className={`${TREE.member} ${isSelected ? TREE.memberSelected : TREE.memberIdle}`}>
-                      <div className="flex items-center gap-2 truncate">
-                        <User className="w-3.5 h-3.5 shrink-0 text-slate-400" />
-                        <span className="truncate">{member}</span>
-                      </div>
+                      <div className="flex items-center gap-2 truncate"><User className="w-3.5 h-3.5 shrink-0 text-slate-400" /><span className="truncate">{member}</span></div>
                       {memberProjectsCount > 0 && <span className="text-[10px] text-slate-400 font-mono ml-1">{memberProjectsCount}</span>}
                     </button>
                   );
@@ -217,11 +210,8 @@ export const SolarCoreTreeSidebar: React.FC = () => {
 
                   return (
                     <div key={folder.id}
-                      {...(moveTargets.has(folder.id) ? {
-                        onDragOver: (e: React.DragEvent) => handleDragOver(e, folder.id),
-                        onDragLeave: handleDragLeave,
-                        onDrop: (e: React.DragEvent) => handleDropOnFolder(e, folder.id),
-                      } : {})} className={`rounded-xl transition-all ${isDragOver ? TREE.dropTarget : ''}`}>
+                      {...(moveTargets.has(folder.id) ? { onDragOver: (e: React.DragEvent) => handleDragOver(e, folder.id), onDragLeave: handleDragLeave, onDrop: (e: React.DragEvent) => handleDropOnFolder(e, folder.id) } : {})}
+                      className={`rounded-xl transition-all ${isDragOver ? TREE.dropTarget : ''}`}>
                       {/* Item de Carpeta */}
                       <div onClick={() => { setIsTrashActive(false); toggleFolder(folder.id); setActiveFolderId(isSelected ? null : folder.id); }}
                         className={`${TREE.row} ${isSelected ? TREE.rowFolderSelected : TREE.rowIdle}`}>
@@ -271,11 +261,8 @@ export const SolarCoreTreeSidebar: React.FC = () => {
                 className={`rounded-xl transition-all ${dragOverFolderId === 'trash' ? 'ring-2 ring-rose-500 bg-rose-50/50 dark:bg-rose-950/40 shadow-sm' : ''}`}>
                 {/* Item de Carpeta Papelera */}
                 <div onClick={() => { setIsTrashActive(true); setActiveFolderId(null); setActiveTeamMemberFilter(null); }}
-                  className={`flex items-center justify-between px-3 py-2 rounded-xl cursor-pointer transition-all ${
-                    isTrashActive
-                      ? 'bg-rose-50 text-rose-900 border border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800/60 font-bold shadow-2xs'
-                      : 'text-slate-700 dark:text-zinc-300 hover:bg-slate-100/80 dark:hover:bg-[#202634] group'
-                  }`} title="Papelera de Reciclaje — Arrastra propuestas aquí para moverlas a la papelera">
+                  className={`flex items-center justify-between px-3 py-2 rounded-xl cursor-pointer transition-all ${isTrashActive ? 'bg-rose-50 text-rose-900 border border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800/60 font-bold shadow-2xs' : 'text-slate-700 dark:text-zinc-300 hover:bg-slate-100/80 dark:hover:bg-[#202634] group'}`}
+                  title="Papelera de Reciclaje — Arrastra propuestas aquí para moverlas a la papelera">
                   <div className="flex items-center gap-2 truncate">
                     <button type="button" onClick={(e) => { e.stopPropagation(); setIsTrashOpen((prev) => !prev); }}
                       className="p-0.5 text-slate-400 hover:text-slate-600 dark:hover:text-white cursor-pointer" title={isTrashOpen ? 'Colapsar papelera' : 'Desplegar proyectos en papelera'}>
@@ -287,15 +274,7 @@ export const SolarCoreTreeSidebar: React.FC = () => {
 
                   <div className="flex items-center gap-1.5 shrink-0">
                     <span
-                      className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold ${
-                        trashedProjects.length > 0
-                          ? isTrashActive
-                            ? 'bg-rose-200 text-rose-900 dark:bg-rose-800 dark:text-rose-100'
-                            : 'bg-rose-100 dark:bg-rose-950/80 text-rose-600 dark:text-rose-400'
-                          : isTrashActive
-                          ? 'bg-rose-200 text-rose-900 dark:bg-rose-800 dark:text-rose-100'
-                          : 'bg-slate-100 dark:bg-[#242b3b] text-slate-600 dark:text-zinc-400'
-                      }`}>{trashedProjects.length}</span>
+                      className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold ${trashedProjects.length > 0 ? isTrashActive ? 'bg-rose-200 text-rose-900 dark:bg-rose-800 dark:text-rose-100' : 'bg-rose-100 dark:bg-rose-950/80 text-rose-600 dark:text-rose-400' : isTrashActive ? 'bg-rose-200 text-rose-900 dark:bg-rose-800 dark:text-rose-100' : 'bg-slate-100 dark:bg-[#242b3b] text-slate-600 dark:text-zinc-400'}`}>{trashedProjects.length}</span>
                   </div>
                 </div>
 

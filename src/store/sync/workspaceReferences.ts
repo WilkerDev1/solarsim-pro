@@ -33,8 +33,7 @@ type Scalar = string | number | boolean | bigint | symbol | null | undefined;
 type IdKey = `${string}Id` | `${string}Ids`;
 type Join<K extends string, P> = P extends string ? `${K}.${P}` : never;
 type Below<V, D extends 0[]> = V extends readonly (infer U)[] ? Join<'[]', Below<NonNullable<U>, D>> : ReferencePaths<V, D>;
-type AtKey<K extends string, V, D extends 0[]> =
-  K extends IdKey ? (V extends string ? K : V extends readonly string[] ? `${K}.[]` : Join<K, Below<V, D>>) : Join<K, Below<V, D>>;
+type AtKey<K extends string, V, D extends 0[]> = K extends IdKey ? (V extends string ? K : V extends readonly string[] ? `${K}.[]` : Join<K, Below<V, D>>) : Join<K, Below<V, D>>;
 /** Rutas de todos los campos `…Id`/`…Ids` de un documento (`[]` = cada elemento, `*` = cada valor de un registro). */
 export type ReferencePaths<T, D extends 0[] = []> =
   D['length'] extends 8 ? never : 0 extends 1 & T ? never : T extends Scalar ? never

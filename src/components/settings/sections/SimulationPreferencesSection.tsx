@@ -151,8 +151,7 @@ export const SimulationPreferencesSection: React.FC = () => {
             </select>
           </Field>
           <Field label="Distribuidora Eléctrica por Defecto">
-            <select value={defs.defaultDistributor} className={INPUT}
-              onChange={(e) => {
+            <select value={defs.defaultDistributor} className={INPUT} onChange={(e) => {
                 const distributor = e.target.value as UtilityDistributor;
                 update({ defaultDistributor: distributor, defaultTariffCode: distributor === 'CEPM' ? 'RBT-1' : 'BTS2' });
               }}>
@@ -205,14 +204,12 @@ export const SimulationPreferencesSection: React.FC = () => {
               Margen Bruto Objetivo (%)
               <InfoTip label="Sobre el margen objetivo" text={`Factor de venta con que nace toda propuesta nueva, desde «Nueva simulación», el asistente o un agente. El valor de fábrica es ${DEFAULT_TARGET_MARGIN_PCT} % (factor ${(1 + DEFAULT_TARGET_MARGIN_PCT / 100).toFixed(2).replace('.', ',')}). Si esta instalación ya tenía ajustes guardados, conserva el valor que tenía, aunque nunca lo cambiaras (${PREVIOUS_DEFAULT_TARGET_MARGIN_PCT} %, el de fábrica anterior): escribe ${DEFAULT_TARGET_MARGIN_PCT} para usar el nuevo. Las propuestas ya creadas no cambian.`} />
             </label>
-            <input type="number" min={0} max={100} value={marginDraft ?? defs.defaultTargetMarginPct} className={INPUT}
-              onChange={(e) => {
+            <input type="number" min={0} max={100} value={marginDraft ?? defs.defaultTargetMarginPct} className={INPUT} onChange={(e) => {
                 // Borrador: se puede vaciar para teclear desde cero; solo un número válido se escribe.
                 setMarginDraft(e.target.value);
                 const typed = targetMarginDraftValue(e.target.value);
                 if (typed !== null) update({ defaultTargetMarginPct: typed });
-              }}
-              onBlur={() => {
+              }} onBlur={() => {
                 if (marginDraft === null) return;
                 update({ defaultTargetMarginPct: targetMarginOnBlur(marginDraft) });
                 setMarginDraft(null);

@@ -92,12 +92,9 @@ function toSdkPart(part: LlmPart): Part {
       return { ...part.opaque, text: part.text, ...(part.thought !== undefined ? { thought: part.thought } : {}), ...(part.signature ? { thoughtSignature: part.signature } : {}) };
     case 'functionCall':
       return { ...part.opaque, functionCall: { ...(part.call.id ? { id: part.call.id } : {}), name: part.call.name, args: part.call.args }, ...(part.signature ? { thoughtSignature: part.signature } : {}) };
-    case 'functionResponse':
-      return { functionResponse: { ...(part.id ? { id: part.id } : {}), name: part.name, response: part.response } };
-    case 'inlineData':
-      return { inlineData: { mimeType: part.mimeType, data: part.data } };
-    case 'opaque':
-      return { ...part.part } as Part;
+    case 'functionResponse': return { functionResponse: { ...(part.id ? { id: part.id } : {}), name: part.name, response: part.response } };
+    case 'inlineData': return { inlineData: { mimeType: part.mimeType, data: part.data } };
+    case 'opaque': return { ...part.part } as Part;
   }
 }
 // El razonamiento firmado por Claude (la conversación cambió de proveedor) no significa nada para Gemini: no se envía.
@@ -112,9 +109,7 @@ function fromSdkPart(part: Part): LlmPart {
     // son de Vertex y el SDK LANZA si se le reenvían, así que guardarlos rompería la petición siguiente.
     return { type: 'functionCall', call: { ...(functionCall.id ? { id: functionCall.id } : {}), name: functionCall.name, args: functionCall.args ?? {} }, ...signature, ...rest(others) };
   }
-  if (typeof text === 'string' && !functionResponse && !inlineData) {
-    return { type: 'text', text, ...(thought !== undefined ? { thought } : {}), ...signature, ...rest(others) };
-  }
+  if (typeof text === 'string' && !functionResponse && !inlineData) { return { type: 'text', text, ...(thought !== undefined ? { thought } : {}), ...signature, ...rest(others) }; }
   // Cualquier otra forma (incluida una que la app no conoce) se guarda entera y se devuelve tal cual.
   return { type: 'opaque', part: { ...(part as Record<string, unknown>) } };
 }
@@ -162,12 +157,7 @@ function translateSdkError(error: unknown): LlmError {
 
 // ----- Petición.
 function buildConfig(request: LlmRequest, signal: AbortSignal, extra: GenerateContentConfig = {}): GenerateContentConfig {
-  const config: GenerateContentConfig = {
-    abortSignal: signal,
-    automaticContinuation: false,
-    automaticFunctionCalling: { disable: true },
-    ...extra,
-  };
+  const config: GenerateContentConfig = { abortSignal: signal, automaticContinuation: false, automaticFunctionCalling: { disable: true }, ...extra };
   if (request.systemInstruction) config.systemInstruction = request.systemInstruction;
   if (request.maxOutputTokens !== undefined) config.maxOutputTokens = request.maxOutputTokens;
   if (request.thinkingLevel || request.includeThoughts !== undefined) {
@@ -225,15 +215,11 @@ export function createGeminiLlmClient(options: GeminiLlmClientOptions): LlmClien
     const model = modelId(request.model);
     const attempt = start(callOptions);
     try {
-      const response = await attempt.guard(ai.models.generateContent({
-        model, contents: request.contents.map(toSdkContent), config: buildConfig(request, attempt.signal, extra),
-      }));
+      const response = await attempt.guard(ai.models.generateContent({ model, contents: request.contents.map(toSdkContent), config: buildConfig(request, attempt.signal, extra) }));
       assertNotBlocked(response);
       const candidate = response.candidates?.[0];
       return buildResponse(model, (candidate?.content?.parts ?? []).map(fromSdkPart), candidate?.finishReason, usageOf(response));
-    } catch (error) {
-      throw attempt.translate(error);
-    } finally { attempt.dispose(); }
+    } catch (error) { throw attempt.translate(error); } finally { attempt.dispose(); }
   }
 
   async function* stream(request: LlmRequest, callOptions?: LlmCallOptions, extra?: GenerateContentConfig): AsyncGenerator<LlmStreamEvent> {
@@ -267,9 +253,7 @@ export function createGeminiLlmClient(options: GeminiLlmClientOptions): LlmClien
         if (attempt.signal.aborted) throw attempt.signal.reason;
       }
       yield { type: 'done', response: buildResponse(model, parts, finish, usage) };
-    } catch (error) {
-      throw attempt.translate(error);
-    } finally {
+    } catch (error) { throw attempt.translate(error); } finally {
       attempt.dispose();
       // Libera el lector del cuerpo si se salió a mitad (cancelación, error o `break` de quien consume).
       iterator?.return?.(undefined)?.catch?.(() => {});
@@ -296,9 +280,7 @@ export function createGeminiLlmClient(options: GeminiLlmClientOptions): LlmClien
         const models: Model[] = [...pager.page];
         for (let page = 1; page < MAX_MODEL_PAGES && pager.hasNextPage(); page++) models.push(...await attempt.guard(pager.nextPage()));
         return models.filter((m) => typeof m.name === 'string' && m.name).map(toLlmModel);
-      } catch (error) {
-        throw attempt.translate(error);
-      } finally { attempt.dispose(); }
+      } catch (error) { throw attempt.translate(error); } finally { attempt.dispose(); }
     },
   };
 }

@@ -52,13 +52,10 @@ export function useProposalPriceCommit(projectId: string) {
       return null;
     }
     return (
-      <GenericQuestion
-        onUse={() => {
+      <GenericQuestion onUse={() => {
           if (acceptProposalGenericQuestion(useSimulationStore.getState(), match)) setSaved(match);
           setQuestion(null);
-        }}
-        onDismiss={() => { useSimulationStore.getState().dismissGenericQuestion(match.equipmentId); setQuestion(null); }}
-      />
+        }} onDismiss={() => { useSimulationStore.getState().dismissGenericQuestion(match.equipmentId); setQuestion(null); }} />
     );
   };
 

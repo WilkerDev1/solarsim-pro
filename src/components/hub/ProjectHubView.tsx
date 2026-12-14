@@ -72,10 +72,7 @@ export const ProjectHubView = () => {
     <div className="project-summary">
       <header className="summary-identity">
         <div>
-          <button className="summary-back" onClick={() => setActiveView("dashboard")}>
-            <ArrowLeft size={15} />
-            Propuestas
-          </button>
+          <button className="summary-back" onClick={() => setActiveView("dashboard")}><ArrowLeft size={15} />Propuestas</button>
           <div className="summary-title">
             <h1>{project.client.name || "Propuesta sin nombre"}</h1>
             <span>{project.client.projectId || "Sin código"}</span>
@@ -92,21 +89,13 @@ export const ProjectHubView = () => {
           </p>
         </div>
         <div className="summary-actions">
-          <button onClick={() => setActiveView("pdf-preview")}>
-            <FileText size={16} />
-            Ver documento
-          </button>
+          <button onClick={() => setActiveView("pdf-preview")}><FileText size={16} />Ver documento</button>
           {quotationsEnabled && !project.isDeleted && canWrite(syncSettings.currentUser) && (
-            <button onClick={() => setConverting(true)} disabled={pending} title={blockedReason ?? undefined}>
-              <FilePlus2 size={16} />
-              Crear cotización
-            </button>
+            <button onClick={() => setConverting(true)} disabled={pending} title={blockedReason ?? undefined}><FilePlus2 size={16} />Crear cotización</button>
           )}
           <button className="summary-primary" disabled={project.isDeleted || pending}
-            title={
-              blockedReason ??
-              (syncSettings.authToken ? undefined : restrictionText(sessionStatus(syncSettings) === "reauth_required" ? "reauth_required" : "signed_out", "compartir la propuesta").message)
-            } onClick={openShareModal}>
+            title={blockedReason ?? (syncSettings.authToken ? undefined : restrictionText(sessionStatus(syncSettings) === "reauth_required" ? "reauth_required" : "signed_out", "compartir la propuesta").message)}
+            onClick={openShareModal}>
             <Share2 size={16} />
             Compartir propuesta
           </button>
@@ -122,46 +111,23 @@ export const ProjectHubView = () => {
       <div className="summary-metrics">
         <div>
           <span>Potencia instalada</span>
-          <strong>
-            {pending ? (PENDING_VALUE) : (
-              <>
-                {summary.systemCapacityKWp.toFixed(2)} <small>kWp</small>
-              </>
-            )}
-          </strong>
+          <strong>{pending ? (PENDING_VALUE) : (<>{summary.systemCapacityKWp.toFixed(2)} <small>kWp</small></>)}</strong>
         </div>
         <div>
           <span>Precio de la propuesta</span>
-          <strong>
-            {pending ? (PENDING_VALUE) : (
-              <>
-                {money(summary.contractPriceUSD)} <small>USD</small>
-              </>
-            )}
-          </strong>
+          <strong>{pending ? (PENDING_VALUE) : (<>{money(summary.contractPriceUSD)} <small>USD</small></>)}</strong>
         </div>
         <div>
           <span>Ahorro estimado · año 1</span>
           <strong data-savings-state={comparable ? undefined : savingsBasis} title={comparable ? undefined : noSavingsNote(savingsBasis)}>
-            {pending ? (PENDING_VALUE) : comparable ? (
-              <>
-                {money(summary.year1SavingsUSD)} <small>USD</small>
-              </>
-            ) : (noSavingsLabel)}
+            {pending ? (PENDING_VALUE) : comparable ? (<>{money(summary.year1SavingsUSD)} <small>USD</small></>) : (noSavingsLabel)}
           </strong>
         </div>
-        <div>
-          <span>Retorno simple estimado</span>
-          <strong>{shownMetric(completeness, paybackLabel(summary, savings))}</strong>
-        </div>
+        <div><span>Retorno simple estimado</span><strong>{shownMetric(completeness, paybackLabel(summary, savings))}</strong></div>
       </div>
       <nav className="summary-tabs" aria-label="Secciones del resumen">
         {(
-          [
-            ["overview", "Vista general"],
-            ["finance", "Finanzas"],
-            ["history", mobile ? "Historial" : "Historial y versiones"],
-          ] as const
+          [["overview", "Vista general"], ["finance", "Finanzas"], ["history", mobile ? "Historial" : "Historial y versiones"]] as const
         ).map(([key, label]) => <button key={key} aria-current={section === key ? "page" : undefined} onClick={() => setSection(key)}>{label}</button>)}
       </nav>
       <div className="summary-columns">
@@ -169,10 +135,7 @@ export const ProjectHubView = () => {
           {section === "overview" && (
             <>
               <section className="summary-section">
-                <header>
-                  <h2>Sistema propuesto</h2>
-                  <p>Configuración técnica incluida en esta propuesta.</p>
-                </header>
+                <header><h2>Sistema propuesto</h2><p>Configuración técnica incluida en esta propuesta.</p></header>
                 <div className="summary-technical-line">
                   <span>Inversores: <strong>{calculateTotalInverterPowerKW(project.specs).toFixed(1)} kW AC</strong></span>
                   <span>Almacenamiento: <strong>{calculateTotalBatteryCapacityKWh(project.specs).toFixed(2)} kWh</strong></span>
@@ -181,19 +144,12 @@ export const ProjectHubView = () => {
                   <table className="summary-stack-table">
                     <caption className="sr-only">Equipos propuestos</caption>
                     <thead>
-                      <tr>
-                        <th>Equipo / modelo</th>
-                        <th>Cantidad</th>
-                        <th>Nominal unitario</th>
-                      </tr>
+                      <tr><th>Equipo / modelo</th><th>Cantidad</th><th>Nominal unitario</th></tr>
                     </thead>
                     <tbody>
                       {devices.map((device) => (
                         <tr key={device.id}>
-                          <td>
-                            <strong>{device.name}</strong>
-                            <span>{device.kind}</span>
-                          </td>
+                          <td><strong>{device.name}</strong><span>{device.kind}</span></td>
                           <td data-label="Cantidad">{device.count}</td>
                           <td data-label="Nominal unitario">{device.nominal}</td>
                         </tr>
@@ -217,12 +173,7 @@ export const ProjectHubView = () => {
                     ],
                     ["Autor de la propuesta", project.authorName || "Sin autor"],
                     ["Cálculo energético", mode === "legacy" ? "Clásico" : "Proyección de autoconsumo"],
-                  ].map(([label, value]) => (
-                    <div key={label}>
-                      <dt>{label}</dt>
-                      <dd>{value || "Sin dato"}</dd>
-                    </div>
-                  ))}
+                  ].map(([label, value]) => (<div key={label}><dt>{label}</dt><dd>{value || "Sin dato"}</dd></div>))}
                 </dl>
               </section>
             </>
@@ -231,22 +182,14 @@ export const ProjectHubView = () => {
           {section === "finance" && !pending && (
             <>
               <section className="summary-section">
-                <header>
-                  <h2>Inversión y beneficios fiscales</h2>
-                  <p>El precio pagable y el beneficio fiscal se presentan por separado.</p>
-                </header>
+                <header><h2>Inversión y beneficios fiscales</h2><p>El precio pagable y el beneficio fiscal se presentan por separado.</p></header>
                 <dl className="summary-financial-rows">
                   {[
                     ["Precio pagable de la propuesta", money(summary.contractPriceUSD)],
                     ["ITBIS exonerado", money(summary.itbisSavedUSD)],
                     ["Crédito ISR estimado · Ley 57-07", money(summary.ley5707CreditUSD)],
                     ["Inversión neta tras crédito fiscal", money(summary.netInvestmentUSD)],
-                  ].map(([label, value]) => (
-                    <div key={label}>
-                      <dt>{label}</dt>
-                      <dd>{value} USD</dd>
-                    </div>
-                  ))}
+                  ].map(([label, value]) => (<div key={label}><dt>{label}</dt><dd>{value} USD</dd></div>))}
                 </dl>
                 <p className="summary-note">
                   Los beneficios fiscales dependen de su aplicabilidad. El crédito ISR proyectado se distribuye en tres ejercicios y no equivale a un descuento cobrado al firmar.
@@ -263,12 +206,7 @@ export const ProjectHubView = () => {
                         ["Ahorro acumulado a 25 años", `${money(summary.total25YearSavingsUSD)} USD`],
                       ]
                     : [["TIR, VAN y ROI", noSavingsLabel]]
-                  ).map(([label, value]) => (
-                    <div key={label}>
-                      <dt>{label}</dt>
-                      <dd>{value}</dd>
-                    </div>
-                  ))}
+                  ).map(([label, value]) => (<div key={label}><dt>{label}</dt><dd>{value}</dd></div>))}
                 </dl>
               </section>
             </>

@@ -12,15 +12,9 @@ import { EquipmentGroupList } from '../params/sections/equipment/EquipmentGroupL
 import { BestSupplierRow, buildGroupPrices, mainCatalogEquipment, type GroupPricingOptions } from '../params/sections/pricing/groupPricing';
 import { useProposalPriceCommit } from '../params/sections/pricing/useProposalPriceCommit';
 
-interface EquipmentParamsSectionProps {
-  project: ProjectSimulation;
-  updateSpecs: (specs: Partial<SystemSpecs>) => void;
-}
+interface EquipmentParamsSectionProps { project: ProjectSimulation; updateSpecs: (specs: Partial<SystemSpecs>) => void; }
 
-const MODES = [
-  { value: 'catalog' as const, label: 'Catálogo' },
-  { value: 'manual' as const, label: 'Manual' },
-];
+const MODES = [{ value: 'catalog' as const, label: 'Catálogo' }, { value: 'manual' as const, label: 'Manual' }];
 
 /**
  * «Equipos y precios»: modo, pérdidas, los grupos de paneles, inversores y baterías y, en cada tarjeta, su precio unitario,
@@ -50,64 +44,23 @@ export const EquipmentParamsSection: React.FC<EquipmentParamsSectionProps> = ({ 
         <ToggleGroup options={MODES} value={mode} onChange={(value) => updateSpecs({ isDetailed: value === 'manual' })} ariaLabel="Modo de equipamiento" />
       </ParamRow>
       <ParamRow label="Pérdidas del sistema" htmlFor="dock-equipment-losses">
-        <Field
-          id="dock-equipment-losses"
-          type="number"
-          mono
-          min={0}
-          max={50}
-          step={0.5}
-          suffix="%"
-          value={losses}
-          onChange={(value) => updateSpecs({ systemLosses: parseFloat(value) || 0 })}
-        />
+        <Field id="dock-equipment-losses" type="number" mono min={0} max={50} step={0.5} suffix="%" value={losses} onChange={(value) => updateSpecs({ systemLosses: parseFloat(value) || 0 })} />
       </ParamRow>
       {showPrices && <BestSupplierRow specs={specs} selected={mainCatalogEquipment(specs, equipmentCatalog)} updateSpecs={updateSpecs} />}
 
-      <EquipmentGroupList
-        kind="panel"
-        {...common}
-        prices={pricesOf('panel')}
-        autoCalculate={{
-          checked: !!specs.autoCalculatePanels,
-          onChange: (checked) => updateSpecs({ autoCalculatePanels: checked }),
-          info: autoInfo,
-        }}
-      >
+      <EquipmentGroupList kind="panel" {...common} prices={pricesOf('panel')}
+        autoCalculate={{ checked: !!specs.autoCalculatePanels, onChange: (checked) => updateSpecs({ autoCalculatePanels: checked }), info: autoInfo }}>
         {isDetailed && (
           <AdvancedDisclosure>
             <ParamRow label="Eficiencia del panel" htmlFor="dock-panel-efficiency">
-              <Field
-                id="dock-panel-efficiency"
-                type="number"
-                mono
-                step={0.1}
-                suffix="%"
-                value={specs.panelEfficiency}
-                onChange={(value) => updateSpecs({ panelEfficiency: parseFloat(value) || 0 })}
-              />
+              <Field id="dock-panel-efficiency" type="number" mono step={0.1} suffix="%" value={specs.panelEfficiency} onChange={(value) => updateSpecs({ panelEfficiency: parseFloat(value) || 0 })} />
             </ParamRow>
             <ParamRow label="Coef. de temperatura" htmlFor="dock-panel-temp-coeff">
-              <Field
-                id="dock-panel-temp-coeff"
-                type="number"
-                mono
-                step={0.01}
-                suffix="%/°C"
-                value={specs.tempCoeff}
-                onChange={(value) => updateSpecs({ tempCoeff: parseFloat(value) || 0 })}
-              />
+              <Field id="dock-panel-temp-coeff" type="number" mono step={0.01} suffix="%/°C" value={specs.tempCoeff} onChange={(value) => updateSpecs({ tempCoeff: parseFloat(value) || 0 })} />
             </ParamRow>
             <ParamRow label="Degradación anual" htmlFor="dock-panel-degradation">
-              <Field
-                id="dock-panel-degradation"
-                type="number"
-                mono
-                step={0.1}
-                suffix="%"
-                value={resolveAssumption('annualDegradationPct', specs.annualDegradation)}
-                onChange={(value) => updateSpecs({ annualDegradation: parseFloat(value) || 0 })}
-              />
+              <Field id="dock-panel-degradation" type="number" mono step={0.1} suffix="%" value={resolveAssumption('annualDegradationPct', specs.annualDegradation)}
+                onChange={(value) => updateSpecs({ annualDegradation: parseFloat(value) || 0 })} />
             </ParamRow>
           </AdvancedDisclosure>
         )}

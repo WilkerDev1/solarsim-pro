@@ -21,11 +21,7 @@ export type QuotationSheetData = QuotationContent & {
   signature?: SheetSignature | null;
 };
 
-export interface SheetSignature {
-  name: string;
-  role: string;
-  image: string | null;
-}
+export interface SheetSignature { name: string; role: string; image: string | null; }
 
 export interface QuotationSheetProps {
   quotation: QuotationSheetData;
@@ -70,10 +66,7 @@ const SheetPageView: React.FC<PageProps> = ({ index, count, page, quotation, tot
   const netById = new Map(totals.lines.map((line) => [line.id, line.netCents]));
   return (
     <div data-quotation-page={index + 1}
-      style={{
-        width: SHEET_LAYOUT.width, height: SHEET_LAYOUT.height, minHeight: SHEET_LAYOUT.height, maxHeight: SHEET_LAYOUT.height,
-        boxSizing: 'border-box', background: '#ffffff', color: SHEET_INK, fontFamily: SANS, display: 'flex', flexDirection: 'column', position: 'relative',
-      }}>
+      style={{ width: SHEET_LAYOUT.width, height: SHEET_LAYOUT.height, minHeight: SHEET_LAYOUT.height, maxHeight: SHEET_LAYOUT.height, boxSizing: 'border-box', background: '#ffffff', color: SHEET_INK, fontFamily: SANS, display: 'flex', flexDirection: 'column', position: 'relative' }}>
       {index === 0 ? <FirstHeader quotation={quotation} theme={theme} number={number} /> : <ContinuationHeader quotation={quotation} number={number} />}
       {page.rows.length > 0 && <LinesTable rows={page.rows} quotation={quotation} theme={theme} netById={netById} first={index === 0} />}
       {page.texts.map((chunk, i) => <TextBlock key={i} chunk={chunk} />)}

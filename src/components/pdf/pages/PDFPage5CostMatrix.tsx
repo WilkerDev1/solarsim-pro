@@ -12,10 +12,7 @@ const dop = (value: number) => value.toLocaleString('es-DO', AMOUNT);
 const DualRow: React.FC<{ className: string; label: React.ReactNode; dopValue: number; usdValue: number; strong?: string }> = ({ className, label, dopValue, usdValue, strong }) => (
   <div className={`flex justify-between ${className}`}>
     <span>{label}</span>
-    <span>
-      RD$ {dop(dopValue)} &nbsp;|&nbsp;{' '}
-      <strong className={strong}>{usd(usdValue)}</strong>
-    </span>
+    <span>RD$ {dop(dopValue)} &nbsp;|&nbsp;{' '}<strong className={strong}>{usd(usdValue)}</strong></span>
   </div>
 );
 
@@ -35,8 +32,7 @@ export const PDFPage5CostMatrix: React.FC<PDFPageProps> = (page) => {
   const matrix = summary.costMatrix;
   return (
     <PDFPageShell {...page} sectionId="costMatrix"
-      className="pdf-page bg-white w-[850px] h-[1202px] min-h-[1202px] max-h-[1202px] shadow-2xl relative overflow-hidden flex flex-col font-sans shrink-0 border border-amber-300 print:shadow-none print:w-full print:min-h-screen"
-    >
+      className="pdf-page bg-white w-[850px] h-[1202px] min-h-[1202px] max-h-[1202px] shadow-2xl relative overflow-hidden flex flex-col font-sans shrink-0 border border-amber-300 print:shadow-none print:w-full print:min-h-screen">
       <div className="px-8 pt-3 pb-3 flex-1 flex flex-col justify-start gap-2.5 relative z-10 min-h-0">
         <div className="space-y-2.5">
           {/* Banner confidencial */}
@@ -45,17 +41,11 @@ export const PDFPage5CostMatrix: React.FC<PDFPageProps> = (page) => {
               <h3 className="font-extrabold text-xs uppercase tracking-wider text-white">
                 CLIENTE: {cleanClientName(project.client.name || 'Cliente')} — Desglose de Costos de Proyecto
               </h3>
-              <p className="text-[10px] text-amber-100 font-medium">
-                <EditableText k="costMatrix.subheading" />
-              </p>
+              <p className="text-[10px] text-amber-100 font-medium"><EditableText k="costMatrix.subheading" /></p>
             </div>
             <div className="text-right text-xs font-bold text-amber-100">
-              <div>
-                <EditableText k="costMatrix.exchangeRate" /> <span className="text-white font-extrabold">{matrix.dopExchangeRate} DOP/USD</span>
-              </div>
-              <div>
-                <EditableText k="costMatrix.salesFactor" /> <span className="text-white font-extrabold">{matrix.saleMarginMultiplier}</span>
-              </div>
+              <div><EditableText k="costMatrix.exchangeRate" /> <span className="text-white font-extrabold">{matrix.dopExchangeRate} DOP/USD</span></div>
+              <div><EditableText k="costMatrix.salesFactor" /> <span className="text-white font-extrabold">{matrix.saleMarginMultiplier}</span></div>
             </div>
           </div>
 

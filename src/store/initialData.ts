@@ -13,10 +13,7 @@ const highest = (numbers: number[], start: number): number => numbers.reduce((ma
 
 export function generateNextProjectSequence(existingProjects: ProjectSimulation[], targetYear?: number): { projectId: string; quoteNumber: string } {
   const next = highest(existingProjects.flatMap(({ client }) => [client?.projectId, client?.quoteNumber].map((code) => trailingNumber(code, /(\d+)$/))), 0) + 1;
-  return {
-    projectId: `SP-${targetYear || new Date().getFullYear()}-${String(next).padStart(3, '0')}`,
-    quoteNumber: `C-${String(next).padStart(4, '0')}`,
-  };
+  return { projectId: `SP-${targetYear || new Date().getFullYear()}-${String(next).padStart(3, '0')}`, quoteNumber: `C-${String(next).padStart(4, '0')}` };
 }
 
 export function generateDuplicateProjectIdentifiers(
@@ -28,12 +25,7 @@ export function generateDuplicateProjectIdentifiers(
   const versionOf = (code: string | undefined, base: string) => (code?.startsWith(base) ? trailingNumber(code, VERSION_SUFFIX) : 0);
   const versions = existingProjects.flatMap(({ client }) => [versionOf(client?.projectId, projectBase), versionOf(client?.quoteNumber, quoteBase)]);
   const versionSuffix = `-V${highest(versions, 1) + 1}`;
-  return {
-    cleanName: cleanClientName(target.client?.name || 'Cliente'),
-    projectId: projectBase + versionSuffix,
-    quoteNumber: quoteBase + versionSuffix,
-    versionSuffix,
-  };
+  return { cleanName: cleanClientName(target.client?.name || 'Cliente'), projectId: projectBase + versionSuffix, quoteNumber: quoteBase + versionSuffix, versionSuffix };
 }
 
 /** Los créditos y el costo escritos a mano son de la propuesta original: una copia o una importación los calcula. */

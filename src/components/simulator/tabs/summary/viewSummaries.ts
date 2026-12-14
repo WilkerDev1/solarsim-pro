@@ -139,9 +139,7 @@ export function buildEnergySummary(project: ProjectSimulation, calculationMode: 
   const savingsPerMonthDOP = totalBeforeDOP - totalAfterDOP;
   // El cargo por uso de la red solo existe con sistema: sin sistema es «—». Sin cargo en ninguno de los dos (régimen sin
   // cargo, inyección cero o cargo 0) la fila no aporta nada y se omite.
-  const lines = breakdown.lines
-    .filter((line) => line.id !== 'gridUse' || line.beforeDOP !== 0 || line.afterDOP !== 0)
-    .map((line) => ({
+  const lines = breakdown.lines.filter((line) => line.id !== 'gridUse' || line.beforeDOP !== 0 || line.afterDOP !== 0).map((line) => ({
       id: line.id,
       label: line.label,
       before: line.id === 'gridUse' && line.beforeDOP === 0 ? NO_VALUE : amountDOP(line.beforeDOP),
@@ -160,9 +158,7 @@ export function buildEnergySummary(project: ProjectSimulation, calculationMode: 
     totalBefore: amountDOP(totalBeforeDOP),
     totalAfter: amountDOP(totalAfterDOP),
     settlement: settlementPerMonthDOP > 0 ? `RD$${amountDOP(settlementPerMonthDOP)}` : null,
-    assumptionsTip: assumptions.length
-      ? [`${UNVERIFIED_ESTIMATE_LABEL}:`, ...assumptions.map((item) => `• ${item.title}: ${item.valueText}. ${item.note}`)].join('\n')
-      : null,
+    assumptionsTip: assumptions.length ? [`${UNVERIFIED_ESTIMATE_LABEL}:`, ...assumptions.map((item) => `• ${item.title}: ${item.valueText}. ${item.note}`)].join('\n') : null,
     tip: energyTip(project, breakdown.lines),
   };
 }
@@ -269,10 +265,7 @@ export function buildPriceSummary(project: ProjectSimulation, summary: Financial
 
 // ── Retorno de inversión: franja ──
 
-export interface ReturnStripView {
-  stats: SummaryStat[];
-  tip: string;
-}
+export interface ReturnStripView { stats: SummaryStat[]; tip: string; }
 
 /**
  * Franja de Retorno: lo que paga el cliente (el «Total de venta» del dock), su venta por Wp y, cuando hay factura por bloques,

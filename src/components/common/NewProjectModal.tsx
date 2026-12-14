@@ -141,11 +141,7 @@ export const NewProjectModal: React.FC = () => {
         onClick={(e) => e.stopPropagation()}>
         {/* Modal Header */}
         <div
-          className={`mobile-sheet-head px-6 py-4 flex justify-between items-center shrink-0 border-b transition-colors ${
-            isDark
-              ? 'bg-gradient-to-r from-emerald-950 via-[#1e1e28] to-[#18181f] border-[#2e2e3a] text-white'
-              : 'bg-gradient-to-r from-emerald-800 to-emerald-700 border-emerald-800 text-white'
-          }`}>
+          className={`mobile-sheet-head px-6 py-4 flex justify-between items-center shrink-0 border-b transition-colors ${isDark ? 'bg-gradient-to-r from-emerald-950 via-[#1e1e28] to-[#18181f] border-[#2e2e3a] text-white' : 'bg-gradient-to-r from-emerald-800 to-emerald-700 border-emerald-800 text-white'}`}>
           <div className="flex min-w-0 items-center gap-3">
             <img src={electsunEmblem} alt="Electsun Logo" className="w-9 h-9 object-contain drop-shadow-sm shrink-0" />
             <div>
@@ -162,11 +158,7 @@ export const NewProjectModal: React.FC = () => {
         <form onSubmit={handleSubmit} className="mobile-sheet-body p-6 space-y-4 text-xs overflow-y-auto min-h-0">
           {/* Atajo al asistente único (F5b): cierra este modal y abre el chat con «Crea una propuesta» (y el nombre, si lo hay) */}
           <div role="button" tabIndex={0} onClick={openAssistantFromModal} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openAssistantFromModal(); } }}
-            className={`p-3.5 rounded-xl border flex items-center justify-between gap-3 cursor-pointer transition-all duration-200 group ${
-              isDark
-                ? 'bg-gradient-to-r from-emerald-950/50 to-teal-950/40 border-emerald-700/60 hover:border-emerald-500 text-emerald-200'
-                : 'bg-gradient-to-r from-emerald-50 to-teal-50 border-emerald-200 hover:border-emerald-400 text-emerald-950 shadow-xs'
-            }`}>
+            className={`p-3.5 rounded-xl border flex items-center justify-between gap-3 cursor-pointer transition-all duration-200 group ${isDark ? 'bg-gradient-to-r from-emerald-950/50 to-teal-950/40 border-emerald-700/60 hover:border-emerald-500 text-emerald-200' : 'bg-gradient-to-r from-emerald-50 to-teal-50 border-emerald-200 hover:border-emerald-400 text-emerald-950 shadow-xs'}`}>
             <div className="flex items-center gap-2.5">
               <div className="w-8 h-8 rounded-lg bg-emerald-500/20 border border-emerald-500/30 flex items-center justify-center text-emerald-400 group-hover:scale-110 transition-transform">
                 <Sparkles className="w-4 h-4 animate-pulse" />
@@ -216,26 +208,14 @@ export const NewProjectModal: React.FC = () => {
             <input ref={nameInputRef} id="project-name-input" type="text" autoComplete="off" placeholder="Ej. Clínica San Rafael, Res. Las Palmas, etc." value={name}
               onChange={(e) => { setName(e.target.value); if (error) setError(''); }} onKeyDown={(e) => { if (e.key !== 'Escape') e.stopPropagation(); }} onKeyUp={(e) => e.stopPropagation()}
               onMouseDown={(e) => e.stopPropagation()}
-              className={`w-full border rounded-xl px-3.5 py-2.5 text-sm font-semibold transition-all select-text cursor-text ${
-                isDark
-                  ? 'bg-[#22222c] border-[#383848] text-white placeholder:text-zinc-500 focus:bg-[#282834] focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500'
-                  : 'bg-slate-50 border-slate-300 text-slate-900 focus:bg-white focus:ring-2 focus:ring-emerald-600 focus:border-emerald-600 placeholder:text-slate-400 font-semibold'
-              }`} />
+              className={`w-full border rounded-xl px-3.5 py-2.5 text-sm font-semibold transition-all select-text cursor-text ${isDark ? 'bg-[#22222c] border-[#383848] text-white placeholder:text-zinc-500 focus:bg-[#282834] focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500' : 'bg-slate-50 border-slate-300 text-slate-900 focus:bg-white focus:ring-2 focus:ring-emerald-600 focus:border-emerald-600 placeholder:text-slate-400 font-semibold'}`} />
             <p className={`text-[11px] mt-1.5 text-slate-400 dark:text-zinc-500`}>Los parámetros técnicos, tarifas y equipos se pueden personalizar dentro del simulador.</p>
           </div>
 
           {/* Toggle for Advanced / Detailed Data */}
           <div>
             <button type="button" onClick={() => setShowAdvanced(!showAdvanced)}
-              className={`w-full py-2 px-3 rounded-xl border flex items-center justify-between text-xs font-bold transition-all cursor-pointer ${
-                showAdvanced
-                  ? isDark
-                    ? 'bg-[#242430] border-emerald-500/60 text-emerald-400'
-                    : 'bg-emerald-50 border-emerald-300 text-emerald-900'
-                  : isDark
-                  ? 'bg-[#1e1e26] border-[#2e2e3a] text-zinc-400 hover:text-zinc-200 hover:border-zinc-500'
-                  : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-              }`}>
+              className={`w-full py-2 px-3 rounded-xl border flex items-center justify-between text-xs font-bold transition-all cursor-pointer ${showAdvanced ? isDark ? 'bg-[#242430] border-emerald-500/60 text-emerald-400' : 'bg-emerald-50 border-emerald-300 text-emerald-900' : isDark ? 'bg-[#1e1e26] border-[#2e2e3a] text-zinc-400 hover:text-zinc-200 hover:border-zinc-500' : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100 hover:text-slate-900'}`}>
               <span className="flex items-center gap-1.5">
                 <SlidersHorizontal className="w-3.5 h-3.5" />
                 {showAdvanced ? 'Ocultar datos detallados' : 'Configurar datos detallados (Opcional)'}

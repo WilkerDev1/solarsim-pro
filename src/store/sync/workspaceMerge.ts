@@ -59,9 +59,7 @@ const marked = (name: string | undefined, max = Infinity): string => `${(name ||
 
 /** JSON con las claves ordenadas y sin `undefined`: igual para el mismo contenido recién creado o leído del disco. */
 const canonicalJson = (value: unknown): string => JSON.stringify(value, (_key, current) =>
-  current && typeof current === 'object' && !Array.isArray(current)
-    ? Object.fromEntries(Object.entries(current).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
-    : current);
+  current && typeof current === 'object' && !Array.isArray(current) ? Object.fromEntries(Object.entries(current).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : current);
 
 /** Contenido de un registro sin identidad de sincronización ni sellos de tiempo. */
 const META = new Set(['version', 'baseVersion', 'syncStatus', 'syncServerUrl', 'organizationId', 'updatedAt', 'lastModifiedAt', 'lastModifiedBy', 'deletedAt', 'deletedBy', 'pendingCanonicalAck', 'confirmedLocalOnly', 'discardLocalOnly', 'number']);
@@ -231,8 +229,7 @@ const copyIds = (merged: MergedCollection<{ id: string }>): string[] => SIDES.fl
 /** Añade el alta de cada copia que aún no la tenga, con el dueño del cambio original. */
 function withCopyChanges<C extends { ownerId?: string }>(changes: Record<string, C>, originals: BySide<Record<string, C>>, merged: MergedCollection<{ id: string }>, added: ReadonlySet<string>): Record<string, C> {
   const next = { ...changes };
-  for (const side of SIDES) for (const [from, to] of merged.moved[side])
-    if (!next[to] && added.has(to)) next[to] = newChange(originals[side][from]?.ownerId) as unknown as C;
+  for (const side of SIDES) for (const [from, to] of merged.moved[side]) if (!next[to] && added.has(to)) next[to] = newChange(originals[side][from]?.ownerId) as unknown as C;
   return next;
 }
 

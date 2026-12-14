@@ -38,17 +38,9 @@ export const Stepper: React.FC<StepperProps> = ({ value, onChange, ariaLabel, mi
       <button type="button" aria-label="Menos" disabled={disabled || value <= min} onClick={() => { setDraft(null); onChange(clamp(value - step)); }} className={stepButton}>
         <Minus size={14} strokeWidth={2} aria-hidden="true" />
       </button>
-      <input
-        type="text"
-        inputMode="numeric"
-        aria-label="Cantidad"
-        value={draft ?? value}
-        disabled={disabled}
-        onChange={event => setDraft(event.target.value)}
-        onBlur={commit}
+      <input type="text" inputMode="numeric" aria-label="Cantidad" value={draft ?? value} disabled={disabled} onChange={event => setDraft(event.target.value)} onBlur={commit}
         onKeyDown={event => { if (event.key === 'Enter') commit(); }}
-        className="w-[34px] border-0 bg-transparent p-0 text-center font-mono text-[13px] font-semibold text-pd-text outline-none disabled:opacity-100 disabled:[-webkit-text-fill-color:var(--pd-text)]"
-      />
+        className="w-[34px] border-0 bg-transparent p-0 text-center font-mono text-[13px] font-semibold text-pd-text outline-none disabled:opacity-100 disabled:[-webkit-text-fill-color:var(--pd-text)]" />
       <button type="button" aria-label="Más" disabled={disabled || value >= max} onClick={() => { setDraft(null); onChange(clamp(value + step)); }} className={stepButton}>
         <Plus size={14} strokeWidth={2} aria-hidden="true" />
       </button>

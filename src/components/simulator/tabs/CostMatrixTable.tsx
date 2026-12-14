@@ -55,28 +55,17 @@ export const CostMatrixTable: React.FC<CostMatrixTableProps> = ({ project, summa
         <div className="flex items-center gap-3">
           <div className="flex items-center bg-amber-800/60 p-0.5 rounded-lg border border-amber-400/40 shadow-inner">
             {CURRENCY_OPTIONS.map(({ code, label, title }) => (
-              <button
-                key={code}
-                type="button"
-                aria-pressed={costTableCurrency === code}
-                onClick={() => setCostTableCurrency(code)}
-                className={`px-2.5 py-1 rounded-md text-[10.5px] font-extrabold transition-all cursor-pointer ${
-                  costTableCurrency === code ? 'bg-white text-amber-900 shadow-xs' : 'text-amber-100 hover:text-white hover:bg-amber-700/50'
-                }`}
-                title={title}
-              >
+              <button key={code} type="button" aria-pressed={costTableCurrency === code} onClick={() => setCostTableCurrency(code)}
+                className={`px-2.5 py-1 rounded-md text-[10.5px] font-extrabold transition-all cursor-pointer ${costTableCurrency === code ? 'bg-white text-amber-900 shadow-xs' : 'text-amber-100 hover:text-white hover:bg-amber-700/50' }`}
+                title={title}>
                 {label}
               </button>
             ))}
           </div>
 
           <div className="flex items-center gap-3 text-xs font-bold text-amber-100 border-l border-amber-500/50 pl-3">
-            <div>
-              Tasa USD: <span className="text-white font-extrabold">{matrix.dopExchangeRate} DOP</span>
-            </div>
-            <div>
-              Factor Venta: <span className="text-white font-extrabold">{resolveSaleMarginMultiplier(matrix.saleMarginMultiplier).toFixed(2)}x</span>
-            </div>
+            <div>Tasa USD: <span className="text-white font-extrabold">{matrix.dopExchangeRate} DOP</span></div>
+            <div>Factor Venta: <span className="text-white font-extrabold">{resolveSaleMarginMultiplier(matrix.saleMarginMultiplier).toFixed(2)}x</span></div>
           </div>
         </div>
       </div>
@@ -130,8 +119,7 @@ const TotalLine: React.FC<{ currency: CostTableCurrency; className: string; labe
     <span>{label}</span>
     <span>
       {currency === 'USD' ? <strong className={strong}>{inUSD}{usdSuffix}</strong>
-        : currency === 'DOP' ? <strong className={strong}>{inDOP}</strong>
-        : <>{inDOP} &nbsp;|&nbsp; <strong className={strong}>{inUSD}</strong></>}
+        : currency === 'DOP' ? <strong className={strong}>{inDOP}</strong> : <>{inDOP} &nbsp;|&nbsp; <strong className={strong}>{inUSD}</strong></>}
     </span>
   </div>
 );
@@ -192,13 +180,8 @@ const MobileCostMatrix: React.FC<{ project: ProjectSimulation; summary: Financia
       </h3>
       <div role="group" aria-label="Moneda de la tabla" className="grid grid-cols-2 bg-amber-800/60 p-1 rounded-xl border border-amber-400/40">
         {(['USD', 'DOP'] as const).map((code) => (
-          <button
-            key={code}
-            type="button"
-            aria-pressed={currency === code}
-            onClick={() => onCurrencyChange(code)}
-            className={`min-h-[44px] rounded-lg text-sm font-extrabold cursor-pointer ${currency === code ? 'bg-white text-amber-900 shadow-xs' : 'text-amber-100'}`}
-          >
+          <button key={code} type="button" aria-pressed={currency === code} onClick={() => onCurrencyChange(code)}
+            className={`min-h-[44px] rounded-lg text-sm font-extrabold cursor-pointer ${currency === code ? 'bg-white text-amber-900 shadow-xs' : 'text-amber-100'}`}>
             {code === 'USD' ? 'USD ($)' : 'DOP (RD$)'}
           </button>
         ))}

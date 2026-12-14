@@ -1,8 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, Check, Download, FileStack, FileSymlink, RefreshCw, Trash2, Upload } from 'lucide-react';
-import {
-  QUOTATION_LIMITS, attachmentDestinationSummary, attachmentDestinations, toggledDestinations, type AttachmentDestination,
-} from '../../../../shared/quotations';
+import { QUOTATION_LIMITS, attachmentDestinationSummary, attachmentDestinations, toggledDestinations, type AttachmentDestination } from '../../../../shared/quotations';
 import type { QuotationAttachment, QuotationContent } from '../../../types/quotation';
 import type { SolarEquipmentItem } from '../../../types/equipment';
 import { addAttachments, moveAttachmentAmong, removeAttachment, setAttachmentDestinations, sourceDocuments, updateAttachment } from '../../../domain/quotationEdit';
@@ -45,11 +43,7 @@ export interface SourceGroupProps {
   remove: (attachmentId: string) => string | null;
 }
 
-const ORIGIN_LABELS: Record<QuotationAttachment['origin'], string> = {
-  manual: 'Subido desde el equipo',
-  catalog: 'Catálogo de equipos',
-  proposal: 'Desde la propuesta',
-};
+const ORIGIN_LABELS: Record<QuotationAttachment['origin'], string> = { manual: 'Subido desde el equipo', catalog: 'Catálogo de equipos', proposal: 'Desde la propuesta' };
 
 const kindLabel = (attachment: QuotationAttachment) => (/\.(png|jpe?g|webp)$/i.test(attachment.fileName) ? 'IMG' : 'PDF');
 
@@ -172,15 +166,7 @@ export const AttachmentsTab: React.FC<AttachmentsTabProps> = ({ quotationId, con
               const on = destinations[destination.id];
               const blocked = destination.id === 'pdf' && !on && !availability.includable;
               return (
-                <button
-                  key={destination.id}
-                  type="button"
-                  className="qe-destination"
-                  aria-pressed={on}
-                  disabled={readOnly || blocked}
-                  title={destination.hint}
-                  onClick={() => toggle(attachment, destination.id)}
-                ><span className="qe-destination-box" aria-hidden="true">{on && <Check className="h-3 w-3" strokeWidth={3} />}</span>{destination.label}</button>
+                <button key={destination.id} type="button" className="qe-destination" aria-pressed={on} disabled={readOnly || blocked} title={destination.hint} onClick={() => toggle(attachment, destination.id)}><span className="qe-destination-box" aria-hidden="true">{on && <Check className="h-3 w-3" strokeWidth={3} />}</span>{destination.label}</button>
               );
             })}
           </div>

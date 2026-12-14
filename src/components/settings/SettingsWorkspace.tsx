@@ -121,11 +121,8 @@ export const SettingsWorkspace: React.FC<SettingsWorkspaceProps> = ({ open, tab,
 
   const onIndex = mobile && level === 'index';
   return (
-    <div ref={rootRef} data-settings-shell={mobile ? 'mobile' : 'desktop'} data-settings-level={mobile ? level : undefined} role={mobile ? 'dialog' : undefined}
-      aria-label={mobile ? 'Ajustes' : undefined}
-      className={mobile
-        ? `settings-workspace settings-mobile fixed inset-0 left-0 z-50 flex flex-col overflow-hidden ${isDark ? 'dark' : ''}`
-        : `settings-workspace fixed inset-y-0 right-0 flex overflow-hidden left-16 z-40 border-l border-slate-200 dark:border-zinc-800 ${isDark ? 'dark bg-zinc-950 text-zinc-100' : 'bg-slate-50 text-slate-900'}`}>
+    <div ref={rootRef} data-settings-shell={mobile ? 'mobile' : 'desktop'} data-settings-level={mobile ? level : undefined} role={mobile ? 'dialog' : undefined} aria-label={mobile ? 'Ajustes' : undefined}
+      className={mobile ? `settings-workspace settings-mobile fixed inset-0 left-0 z-50 flex flex-col overflow-hidden ${isDark ? 'dark' : ''}` : `settings-workspace fixed inset-y-0 right-0 flex overflow-hidden left-16 z-40 border-l border-slate-200 dark:border-zinc-800 ${isDark ? 'dark bg-zinc-950 text-zinc-100' : 'bg-slate-50 text-slate-900'}`}>
       {mobile ? (
         <div className={onIndex ? 'flex min-h-0 flex-1 flex-col' : 'hidden'} hidden={!onIndex}>
           <header className="settings-m-bar">

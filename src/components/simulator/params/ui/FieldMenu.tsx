@@ -110,22 +110,13 @@ export const FieldMenu: React.FC<FieldMenuProps> = ({ ariaLabel, items, attentio
 
   const panel = open && place && typeof document !== 'undefined'
     ? createPortal(
-      <div
-        ref={panelRef}
-        id={menuId}
-        role="menu"
-        aria-label={ariaLabel}
-        onKeyDown={onKeyDown}
-        tabIndex={-1}
-        onBlur={event => {
+      <div ref={panelRef} id={menuId} role="menu" aria-label={ariaLabel} onKeyDown={onKeyDown} tabIndex={-1} onBlur={event => {
           const next = event.relatedTarget as Node | null;
           // Cambiar de ventana no cierra el menú; el relleno del panel es enfocable (tabIndex -1).
           if (!document.hasFocus()) return;
           if (!panelRef.current?.contains(next) && next !== triggerRef.current) closeMenu();
-        }}
-        style={{ top: place.top, bottom: place.bottom, left: place.left, minWidth: place.minWidth, maxHeight: place.maxHeight }}
-        className="pd-select-panel fixed outline-none z-[1100] w-max max-w-[min(20rem,calc(100vw-1rem))] overflow-y-auto overscroll-contain rounded-lg border border-pd-border bg-pd-panel p-1 shadow-lg"
-      >
+        }} style={{ top: place.top, bottom: place.bottom, left: place.left, minWidth: place.minWidth, maxHeight: place.maxHeight }}
+        className="pd-select-panel fixed outline-none z-[1100] w-max max-w-[min(20rem,calc(100vw-1rem))] overflow-y-auto overscroll-contain rounded-lg border border-pd-border bg-pd-panel p-1 shadow-lg">
         {items.map((item, index) => (
           <button
             // Clave estable: la etiqueta cambia al aplicar y remontar el botón haría perder el foco.
@@ -157,17 +148,9 @@ export const FieldMenu: React.FC<FieldMenuProps> = ({ ariaLabel, items, attentio
 
   return (
     <>
-      <button
-        ref={triggerRef}
-        type="button"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-controls={open && place ? menuId : undefined}
-        aria-label={ariaLabel}
-        onClick={() => (open ? closeMenu() : openMenu(0))}
+      <button ref={triggerRef} type="button" aria-haspopup="menu" aria-expanded={open} aria-controls={open && place ? menuId : undefined} aria-label={ariaLabel} onClick={() => (open ? closeMenu() : openMenu(0))}
         onKeyDown={onKeyDown}
-        className="relative -mr-1 flex h-6 w-5 flex-none cursor-pointer items-center justify-center rounded border-0 bg-transparent p-0 text-pd-muted hover:text-pd-text focus-visible:text-pd-text focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-pd-accent"
-      >
+        className="relative -mr-1 flex h-6 w-5 flex-none cursor-pointer items-center justify-center rounded border-0 bg-transparent p-0 text-pd-muted hover:text-pd-text focus-visible:text-pd-text focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-pd-accent">
         <ChevronDown size={16} strokeWidth={2} aria-hidden="true" className={cx('transition-transform duration-150 motion-reduce:transition-none', open && 'rotate-180')} />
         {attention && <span aria-hidden="true" className="absolute right-0 top-0.5 h-1.5 w-1.5 rounded-full bg-pd-warn-text" />}
       </button>

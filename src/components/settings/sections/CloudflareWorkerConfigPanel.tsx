@@ -46,11 +46,7 @@ export const CloudflareWorkerConfigPanel: React.FC<{
 
     {workerTestResult && (
       <div
-        className={`p-3 rounded-xl text-xs flex items-center justify-between gap-2 border ${
-          workerTestResult.success
-            ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
-            : 'bg-rose-50 dark:bg-rose-950/30 border-rose-500/30 text-rose-700 dark:text-rose-300'
-        }`}>
+        className={`p-3 rounded-xl text-xs flex items-center justify-between gap-2 border ${workerTestResult.success ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-500/30 text-emerald-700 dark:text-emerald-300' : 'bg-rose-50 dark:bg-rose-950/30 border-rose-500/30 text-rose-700 dark:text-rose-300'}`}>
         <div className="flex items-center gap-2">
           {workerTestResult.success ? <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" /> : <AlertCircle className="w-4 h-4 text-rose-500 shrink-0" />}
           <span>{workerTestResult.message}</span>

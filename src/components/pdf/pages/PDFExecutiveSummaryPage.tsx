@@ -15,31 +15,21 @@ export const PDFExecutiveSummaryPage: React.FC<PDFPageProps> = (page) => {
       <div className="px-9 py-6 flex-1 flex flex-col justify-between relative z-10 min-h-0">
         {/* Cabecera del Cuadro Ejecutivo */}
         <div className="border-b border-slate-200 pb-3">
-          <h1 className="text-2xl font-black text-slate-900 tracking-tight">
-            <EditableText k="executiveSummary.heading" />
-          </h1>
-          <p className="text-xs text-slate-500 font-medium mt-1">
-            <EditableText k="executiveSummary.subheading" />
-          </p>
+          <h1 className="text-2xl font-black text-slate-900 tracking-tight"><EditableText k="executiveSummary.heading" /></h1>
+          <p className="text-xs text-slate-500 font-medium mt-1"><EditableText k="executiveSummary.subheading" /></p>
         </div>
 
         {/* 6 FILAS DE PIPELINE HORIZONTAL STREAMLINE */}
         <div className="space-y-4 flex-1 flex flex-col justify-center py-3">
           <SummaryEquipmentRows activeTheme={activeTheme} model={model} />
           <SummaryInvestmentRows activeTheme={activeTheme} model={model} />
-          {model.hasComparison
-            ? <SummaryPaybackRow model={model} />
-            : <SummaryEnergyRow model={model} />}
+          {model.hasComparison ? <SummaryPaybackRow model={model} /> : <SummaryEnergyRow model={model} />}
         </div>
 
         {/* Nota Institucional Inferior */}
         <div className="pt-2 border-t border-slate-200 flex items-center justify-between text-[9.5px] text-slate-500 font-mono">
-          <span>
-            <EditableText k="executiveSummary.footnote" />
-          </span>
-          <span className="font-semibold text-slate-600">
-            <EditableText k="executiveSummary.footnoteRight" />
-          </span>
+          <span><EditableText k="executiveSummary.footnote" /></span>
+          <span className="font-semibold text-slate-600"><EditableText k="executiveSummary.footnoteRight" /></span>
         </div>
       </div>
     </PDFPageShell>

@@ -31,8 +31,7 @@ function issueMessage(issue: QuotationSyncIssue): string | null {
       return text(`El servidor rechazó el último cambio: ${withPeriod(issue.error ?? 'sin motivo')}`, '«Usar la del servidor» descarta tus cambios locales; «Conservar la mía» lo reintenta.');
     case 'deletion_rejected':
       return text(`El servidor rechazó eliminarla: ${withPeriod(issue.error ?? 'sin motivo')}`, '«Usar la del servidor» la conserva; «Conservar la mía» reintenta eliminarla.');
-    default:
-      return null;
+    default: return null;
   }
 }
 
@@ -248,12 +247,7 @@ export function QuotationDetailDock({ quotation, today, readOnly, onDuplicated, 
         <div className="qh-dock-footer">
           <div className="qh-dock-actions" role="group" aria-label="Cambiar estado">
             {transitions.map((action, index) => (
-              <button
-                key={action.to}
-                type="button"
-                className={`qh-btn ${action.to === 'void' ? 'qh-btn-danger' : index === 0 ? 'qh-btn-primary' : ''}`}
-                onClick={() => void changeStatus(action.to, action.label)}
-              >{action.label}</button>
+              <button key={action.to} type="button" className={`qh-btn ${action.to === 'void' ? 'qh-btn-danger' : index === 0 ? 'qh-btn-primary' : ''}`} onClick={() => void changeStatus(action.to, action.label)}>{action.label}</button>
             ))}
             <button type="button" className="qh-btn qh-btn-danger" onClick={() => void remove()} style={{ marginLeft: 'auto' }}><Trash2 className="h-4 w-4" aria-hidden="true" />Eliminar</button>
           </div>

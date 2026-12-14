@@ -44,8 +44,7 @@ export function AddEquipmentMenu({ disabled, onManual, onDatasheet, initiallyOpe
         <ChevronDown size={15} aria-hidden="true" />
       </button>
       {open && (
-        <div role="menu" aria-label="Agregar equipo" className="absolute right-0 z-30 mt-2 w-72 rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg dark:border-[#363b43] dark:bg-[#1c1f23]"
-          onKeyDown={(event) => {
+        <div role="menu" aria-label="Agregar equipo" className="absolute right-0 z-30 mt-2 w-72 rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg dark:border-[#363b43] dark:bg-[#1c1f23]" onKeyDown={(event) => {
             const index = items.current.indexOf(document.activeElement as HTMLButtonElement);
             if (event.key === 'Escape') {
               event.preventDefault();

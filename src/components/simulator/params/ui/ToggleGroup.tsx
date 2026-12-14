@@ -12,10 +12,7 @@ export function nextRadioIndex(index: number, key: string, count: number): numbe
   }
 }
 
-export interface ToggleOption<T extends string | number | boolean> {
-  value: T;
-  label: string;
-}
+export interface ToggleOption<T extends string | number | boolean> { value: T; label: string; }
 
 export interface ToggleGroupProps<T extends string | number | boolean> {
   options: ToggleOption<T>[];
@@ -45,21 +42,8 @@ export function ToggleGroup<T extends string | number | boolean>({ options, valu
       {options.map((option, index) => {
         const active = option.value === value;
         return (
-          <button
-            key={String(option.value)}
-            type="button"
-            role="radio"
-            aria-checked={active}
-            tabIndex={index === tabStop ? 0 : -1}
-            data-index={index}
-            disabled={disabled}
-            onClick={() => onChange(option.value)}
-            className={cx(
-              'cursor-pointer rounded-md border-0 text-[13px] disabled:cursor-default disabled:opacity-50',
-              compact ? 'h-7' : 'h-[30px]',
-              active ? 'bg-pd-accent font-semibold text-pd-on-accent' : 'bg-pd-field font-medium text-pd-muted',
-            )}
-          >
+          <button key={String(option.value)} type="button" role="radio" aria-checked={active} tabIndex={index === tabStop ? 0 : -1} data-index={index} disabled={disabled} onClick={() => onChange(option.value)}
+            className={cx('cursor-pointer rounded-md border-0 text-[13px] disabled:cursor-default disabled:opacity-50', compact ? 'h-7' : 'h-[30px]', active ? 'bg-pd-accent font-semibold text-pd-on-accent' : 'bg-pd-field font-medium text-pd-muted')}>
             {option.label}
           </button>
         );

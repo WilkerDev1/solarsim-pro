@@ -83,10 +83,7 @@ const isServerProject = (project: ProjectSimulation, serverUrl: string, organiza
 
 /** Nombre aceptado por la API: 1–255 caracteres, sin controles ni sustitutos UTF-16 sueltos. */
 export function safeAnnexFileName(name: string | undefined): string {
-  const clean = (name ?? '')
-    .replace(/[\u0000-\u001f\u007f]/g, '')
-    .replace(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, '')
-    .trim();
+  const clean = (name ?? '').replace(/[\u0000-\u001f\u007f]/g, '').replace(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, '').trim();
   // La API cuenta unidades UTF-16: el corte nunca deja medio par sustituto.
   const cut = clean.slice(0, 255).replace(/[\ud800-\udbff]$/, '');
   return cut || 'anexo.pdf';
@@ -208,9 +205,7 @@ export async function runManualAnnexSync(deps: ManualAnnexSyncDeps): Promise<Man
       }
       if (!isCurrent()) return report;
       mark('uploading');
-      try {
-        await deps.upload(dataUrl);
-      } catch (error) {
+      try { await deps.upload(dataUrl); } catch (error) {
         if (!isPermanentUploadFailure(error)) { mark('pending', { message: error instanceof Error ? error.message : undefined }); return report; }
         const status = (error as DocumentAssetUploadError).status;
         if (status === 413) mark('too_large', { message: MANUAL_ANNEX_MESSAGES.tooLarge }); else mark('rejected', { message: MANUAL_ANNEX_MESSAGES.rejected });
@@ -241,9 +236,7 @@ export async function runManualAnnexSync(deps: ManualAnnexSyncDeps): Promise<Man
 }
 
 /** Estado mínimo de la app que necesita la cola (evita importar el store: sin ciclos). */
-export interface ManualAnnexSyncHost extends SessionHost {
-  projects: ProjectSimulation[];
-}
+export interface ManualAnnexSyncHost extends SessionHost { projects: ProjectSimulation[]; }
 
 let running: Promise<void> | null = null;
 let rerun = false;

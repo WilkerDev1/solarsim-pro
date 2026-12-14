@@ -37,11 +37,7 @@ const DISMISS_KEY = 'solarsim.updateBanner.dismissedVersion';
 
 function readDismissed(): string | null { try { return window.localStorage.getItem(DISMISS_KEY); } catch { return null; } }
 
-export interface UpdateBannerViewProps {
-  model: UpdateBannerModel;
-  onOpen: () => void;
-  onDismiss: () => void;
-}
+export interface UpdateBannerViewProps { model: UpdateBannerModel; onOpen: () => void; onDismiss: () => void; }
 
 /** Aviso llamativo (degradado, halo y pulso) encima del perfil; el botón entero abre el modal de actualización. */
 export const UpdateBannerView: React.FC<UpdateBannerViewProps> = ({ model, onOpen, onDismiss }) => {

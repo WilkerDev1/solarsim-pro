@@ -7,9 +7,7 @@ import { resolveProposalAttachmentBytes } from '../../../services/proposalAttach
 import { PDFMergeService } from '../../../services/pdfMergeService';
 import { annexAttemptKey, annexesToCount, releaseFailedAttempt } from '../../../utils/annexPageCountAttempts';
 
-export interface ProposalAnnexSyncProps {
-  project: ProjectSimulation;
-}
+export interface ProposalAnnexSyncProps { project: ProjectSimulation; }
 
 /**
  * Keeps the catalog datasheets of the proposal's equipment attached as PDF annexes (utils/proposalAnnexes),

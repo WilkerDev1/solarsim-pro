@@ -22,15 +22,9 @@ import type { SolarEquipmentItem } from '../../types/equipment';
 import type { SimulationSlice, SimulationStore } from '../types';
 
 /** Cada entrada recuerda el espacio (`scope`) y el usuario que la creó: solo ese usuario, en ese espacio, la envía. */
-export interface PendingPriceObservation extends ObservationInput {
-  scope: string;
-  userId: string;
-}
+export interface PendingPriceObservation extends ObservationInput { scope: string; userId: string; }
 export type PendingPriceVoid = Pick<PendingPriceObservation, 'id' | 'scope' | 'userId'>;
-export interface PricePendingQueue {
-  observations: PendingPriceObservation[];
-  voids: PendingPriceVoid[];
-}
+export interface PricePendingQueue { observations: PendingPriceObservation[]; voids: PendingPriceVoid[]; }
 /** Lo que un llamador registra: el id y la fecha los pone la porción. */
 export type PriceObservationDraft = Omit<ObservationInput, 'id' | 'observedAt'> & { observedAt?: string };
 export interface GenericPriceContext {
@@ -73,9 +67,7 @@ const REFERENCE_IDS = new Set<string>(REFERENCE_EQUIPMENT_IDS);
 const sameServer = (a: string, b: string) => serverBase(a) === serverBase(b);
 
 /** Sesión con identidad: la función solo existe con un usuario (modo local = apagada). */
-export function priceFeatureActive(state: Pick<SimulationStore, 'syncSettings'>): boolean {
-  return !!state.syncSettings.currentUser;
-}
+export function priceFeatureActive(state: Pick<SimulationStore, 'syncSettings'>): boolean { return !!state.syncSettings.currentUser; }
 
 /** Contexto con el que se registra: usuario con permiso de escritura (EDITOR o ADMIN). `null` = no se registra. */
 export function priceRecordingContext(state: Pick<SimulationStore, 'syncSettings'>): { scope: string; userId: string } | null {
@@ -224,10 +216,7 @@ export function commitProposalPrice(state: SimulationStore, input: ProposalPrice
   const observationId = state.recordProposalPrice(project.id, input.equipmentId, priceUSD);
   if (!observationId) return none;
   const dismissed = state.genericQuestionDismissed?.[`${context.scope}|${input.equipmentId}`];
-  return {
-    observationId,
-    question: current || dismissed ? null : { projectId: project.id, equipmentId: input.equipmentId, priceUSD, observationId, ...context },
-  };
+  return { observationId, question: current || dismissed ? null : { projectId: project.id, equipmentId: input.equipmentId, priceUSD, observationId, ...context } };
 }
 
 /** «Usar»: fija el genérico con el precio capturado al confirmar, derivado de su registro. `null` si cambió la sesión. */
@@ -320,10 +309,7 @@ export const createEquipmentPriceSlice: SimulationSlice<EquipmentPriceSlice> = (
       const context = priceRecordingContext(state);
       if (!context || !(Number.isFinite(priceUSD) && priceUSD > 0)) return null;
       if (!canPriceEquipment(state, state.equipmentCatalog.find((item) => item.id === equipmentId))) return null;
-      const checked = validateObservation({
-        id: newObservationId(), equipmentId, kind: 'generic', priceUSD, source, observedAt: new Date().toISOString(),
-        ...ctx,
-      });
+      const checked = validateObservation({ id: newObservationId(), equipmentId, kind: 'generic', priceUSD, source, observedAt: new Date().toISOString(), ...ctx });
       if (!checked.ok) return null;
       enqueue([checked.value], context);
       publish();
@@ -417,15 +403,11 @@ export const createEquipmentPriceSlice: SimulationSlice<EquipmentPriceSlice> = (
           // rewrite the whole workspace every 15 s.
           set((state) => ({ genericPrices: reuseIfEqual(state.genericPrices, fetched.prices) }));
           return { status: 'ok' };
-        } catch (error) {
-          return { status: 'error', message: error instanceof Error ? error.message : 'No se pudieron sincronizar los precios.' };
-        }
+        } catch (error) { return { status: 'error', message: error instanceof Error ? error.message : 'No se pudieron sincronizar los precios.' }; }
       };
       const promise = run();
       inFlight = { generation, refresh: options.refresh !== false, promise };
-      try {
-        return await promise;
-      } finally {
+      try { return await promise; } finally {
         if (inFlight?.promise === promise) inFlight = null;
       }
     },

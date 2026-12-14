@@ -23,9 +23,7 @@ export const createUISlice: SimulationSlice<UISlice> = (set, get) => ({
   dismissQuotationReturn: () => set({ quotationReturn: null }),
   quotationLibrarySection: 'templates',
   openQuotationLibrary: (section) => set((s) => ({ activeView: 'quotation-library', quotationLibrarySection: section ?? s.quotationLibrarySection, quotationEditorEntry: null })),
-  closeQuotationLibrary: () => set((s) => ({
-    activeView: s.activeQuotationId && s.quotations.some((q) => q.id === s.activeQuotationId) ? 'quotation-editor' : 'quotations-hub',
-  })),
+  closeQuotationLibrary: () => set((s) => ({ activeView: s.activeQuotationId && s.quotations.some((q) => q.id === s.activeQuotationId) ? 'quotation-editor' : 'quotations-hub' })),
   // De fábrica, encendido (F5b). La marca queda en 0: así un estado guardado antiguo, que hereda este valor al fusionarse,
   // todavía pasa por la migración de una sola vez (appAssistantEnablement.ts).
   appAssistantEnabled: APP_ASSISTANT_ON_BY_DEFAULT,
@@ -82,8 +80,7 @@ export const createUISlice: SimulationSlice<UISlice> = (set, get) => ({
   setSettingsActiveTab: (tab) => set({ settingsActiveTab: tab }),
   setUpdateInfo: (info) => set({ updateInfo: info }),
 
-  toggleSidebarTheme: () =>
-    set((state) => ({ sidebarTheme: state.sidebarTheme === 'dark' ? 'light' : 'dark' })),
+  toggleSidebarTheme: () => set((state) => ({ sidebarTheme: state.sidebarTheme === 'dark' ? 'light' : 'dark' })),
   setSidebarTheme: (theme) => set({ sidebarTheme: theme }),
   setSidebarWidth: (width) => set({ sidebarWidth: Math.max(280, Math.min(650, width)) }),
 });

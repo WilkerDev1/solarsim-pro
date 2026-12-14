@@ -4,11 +4,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { GitCommit, X, Check, Tag } from 'lucide-react';
 import { useShellMode } from '../../../features/shell/useShellMode';
 
-interface CreateSnapshotModalProps {
-  isOpen: boolean;
-  onClose: () => void;
-  projectId: string;
-}
+interface CreateSnapshotModalProps { isOpen: boolean; onClose: () => void; projectId: string; }
 
 export const CreateSnapshotModal: React.FC<CreateSnapshotModalProps> = ({ isOpen, onClose, projectId }) => {
   const { createSnapshot } = useSimulationStore(useShallow((s) => ({ createSnapshot: s.createSnapshot })));
@@ -36,9 +32,7 @@ export const CreateSnapshotModal: React.FC<CreateSnapshotModalProps> = ({ isOpen
         <div className="flex items-center justify-between border-b border-[#30363d] pb-3">
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-xl bg-purple-500/20 text-purple-400 flex items-center justify-center"><GitCommit className="w-4 h-4" /></div>
-            {mobile ? (
-              <h3 className="text-base font-bold text-white">Crear punto de restauración</h3>
-            ) : (
+            {mobile ? (<h3 className="text-base font-bold text-white">Crear punto de restauración</h3>) : (
             <div>
               <h3 className="text-sm font-bold text-white">Crear Punto de Restauración (Hito Git)</h3>
               <p className="text-[11px] text-zinc-400">Guarda una versión inmutable de esta propuesta</p>

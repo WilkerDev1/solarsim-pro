@@ -9,9 +9,7 @@ export type OpenSections = Record<DockSectionKey, boolean>;
 
 export type DockStorage = Pick<Storage, 'getItem' | 'setItem'>;
 
-export const allSections = (open: boolean): OpenSections => ({
-  client: open, rates: open, equipment: open, costs: open, financials: open,
-});
+export const allSections = (open: boolean): OpenSections => ({ client: open, rates: open, equipment: open, costs: open, financials: open });
 
 export const dockStorageKey = (userId?: string | null): string => `solarsim.paramDock.open.${userId || 'anon'}`;
 
@@ -23,11 +21,7 @@ export const allSectionsOpen = (state: OpenSections): boolean => DOCK_SECTION_KE
 export const toggleAll = (state: OpenSections): OpenSections => allSections(!allSectionsOpen(state));
 
 const defaultStorage = (): DockStorage | null => {
-  try {
-    return typeof localStorage === 'undefined' ? null : localStorage;
-  } catch {
-    return null;
-  }
+  try { return typeof localStorage === 'undefined' ? null : localStorage; } catch { return null; }
 };
 
 /** Lee las secciones abiertas; ante cualquier fallo o dato inválido devuelve todo cerrado. */
@@ -41,9 +35,7 @@ export const loadOpenSections = (userId?: string | null, storage: DockStorage | 
     for (const key of DOCK_SECTION_KEYS) {
       if ((parsed as Record<string, unknown>)[key] === true) result[key] = true;
     }
-  } catch {
-    return allSections(false);
-  }
+  } catch { return allSections(false); }
   return result;
 };
 
@@ -53,16 +45,10 @@ export const saveOpenSections = (state: OpenSections, userId?: string | null, st
     if (!storage) return false;
     storage.setItem(dockStorageKey(userId), JSON.stringify(state));
     return true;
-  } catch {
-    return false;
-  }
+  } catch { return false; }
 };
 
-export interface FinancialsBadge {
-  items: number;
-  discounts: number;
-  label: string;
-}
+export interface FinancialsBadge { items: number; discounts: number; label: string; }
 
 /** Contadores de Finanzas: ítems personalizados y descuentos. */
 export const financialsBadge = (financials: { customItems?: unknown[]; customDiscounts?: unknown[] }): FinancialsBadge => {

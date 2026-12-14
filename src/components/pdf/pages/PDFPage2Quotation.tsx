@@ -51,9 +51,7 @@ export const PDFPage2Quotation: React.FC<PDFPageProps> = (page) => {
     </h3>
   );
   const tableHead = (children: React.ReactNode) => (
-    <thead className="text-white font-bold text-[9.5px] uppercase" style={{ backgroundColor: activeTheme.primary }}>
-      <tr>{children}</tr>
-    </thead>
+    <thead className="text-white font-bold text-[9.5px] uppercase" style={{ backgroundColor: activeTheme.primary }}><tr>{children}</tr></thead>
   );
 
   return (
@@ -89,9 +87,7 @@ export const PDFPage2Quotation: React.FC<PDFPageProps> = (page) => {
                 <span className="font-bold text-slate-700"><EditableText k="quotation.label.power" /></span>{' '}
                 <span className="font-bold text-slate-900">{summary.systemCapacityKWp.toFixed(2)} kWp</span>
               </div>
-              <div>
-                <EditableText k="quotation.label.installType" className="font-bold text-slate-700" /> <EditableText k="quotation.installTypeValue" />
-              </div>
+              <div><EditableText k="quotation.label.installType" className="font-bold text-slate-700" /> <EditableText k="quotation.installTypeValue" /></div>
             </div>
             <div className="space-y-0.5 text-right">
               <div>
@@ -158,9 +154,7 @@ export const PDFPage2Quotation: React.FC<PDFPageProps> = (page) => {
               <div className="flex justify-between text-rose-600 bg-rose-50/80 px-2 py-0.5 rounded font-bold border border-rose-200/70">
                 <span className="flex items-center gap-1">
                   DESCUENTO :
-                  {summary.equipmentDiscountUSD ? (
-                    <span className="text-[9px] font-normal text-amber-700">(Equipos Ley 57-07)</span>
-                  ) : null}
+                  {summary.equipmentDiscountUSD ? (<span className="text-[9px] font-normal text-amber-700">(Equipos Ley 57-07)</span>) : null}
                 </span>
                 <span className="font-mono">-{usd(summary.totalDiscountUSD || 0)}</span>
               </div>
@@ -228,11 +222,7 @@ export const PDFPage2Quotation: React.FC<PDFPageProps> = (page) => {
               <CheckCircle2 className="w-3.5 h-3.5" style={primary} /> <EditableText k="quotation.servicesHeading" />
             </h4>
             <EditableText k="quotation.servicesIncluded" as="div" className="space-y-0.5 block">
-              {(text) => text
-                .split(/[,;\n]/)
-                .map((item) => item.replace(/^\s*[-•]\s*/, '').trim())
-                .filter(Boolean)
-                .map((item, idx) => (
+              {(text) => text.split(/[,;\n]/).map((item) => item.replace(/^\s*[-•]\s*/, '').trim()).filter(Boolean).map((item, idx) => (
                   <div key={idx} className="flex items-start gap-1.5 leading-snug">
                     <Check className="w-3 h-3 text-emerald-600 shrink-0 mt-0.5" />
                     <span className="font-medium text-slate-700"><RichText text={item} /></span>

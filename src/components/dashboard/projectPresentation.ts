@@ -33,9 +33,7 @@ const DATE_LABELS: Record<ProjectDateLabels, Record<ProjectDateKind, string>> = 
   short: { created: 'Creada', updated: 'Act.' },
 };
 
-export function projectDateLabel(kind: ProjectDateKind, labels: ProjectDateLabels = 'long'): string {
-  return DATE_LABELS[labels][kind];
-}
+export function projectDateLabel(kind: ProjectDateKind, labels: ProjectDateLabels = 'long'): string { return DATE_LABELS[labels][kind]; }
 
 /** Misma regla que la API (shared/proposalDates.ts): lo que la API no aceptaría tampoco se muestra. */
 function stamp(kind: ProjectDateKind, raw: unknown): ProjectDateStamp | null {

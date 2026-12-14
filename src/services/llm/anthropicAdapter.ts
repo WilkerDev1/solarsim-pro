@@ -336,9 +336,7 @@ export function createAnthropicLlmClient(options: AnthropicLlmClientOptions): Ll
       // Un 200 que no es de la API (la página de un proxy) llega como texto.
       if (!Array.isArray(message?.content)) throw fail('malformed_response');
       return buildResponse(model, message.content.map(partOf), message.stop_reason, usageOf(message.usage));
-    } catch (error) {
-      throw attempt.translate(error);
-    } finally { attempt.dispose(); }
+    } catch (error) { throw attempt.translate(error); } finally { attempt.dispose(); }
   }
 
   async function* stream(request: LlmRequest, callOptions?: LlmCallOptions, output?: StructuredOutput): AsyncGenerator<LlmStreamEvent> {
@@ -400,8 +398,7 @@ export function createAnthropicLlmClient(options: AnthropicLlmClientOptions): Ll
             // El recuento es acumulado; lo que este evento no trae (null) se queda con lo de `message_start`.
             usage = { ...usage, ...Object.fromEntries(Object.entries(event.usage ?? {}).filter(([, value]) => value !== null)) };
             break;
-          case 'message_stop':
-            stopped = true;
+          case 'message_stop': stopped = true;
         }
         if (attempt.signal.aborted) throw attempt.signal.reason;
       }
@@ -414,9 +411,7 @@ export function createAnthropicLlmClient(options: AnthropicLlmClientOptions): Ll
       if (response.usage) yield { type: 'usage', usage: response.usage };
       if (attempt.signal.aborted) throw attempt.signal.reason;
       yield { type: 'done', response };
-    } catch (error) {
-      throw attempt.translate(error);
-    } finally {
+    } catch (error) { throw attempt.translate(error); } finally {
       attempt.dispose();
       // Libera el lector del cuerpo si se salió a mitad (cancelación, error o `break` de quien consume).
       iterator?.return?.(undefined)?.catch?.(() => {});
@@ -455,9 +450,7 @@ export function createAnthropicLlmClient(options: AnthropicLlmClientOptions): Ll
           models.push(...page.getPaginatedItems());
         }
         return models.filter((m) => typeof m.id === 'string' && m.id && m.lifecycle !== 'retired').map(toLlmModel);
-      } catch (error) {
-        throw attempt.translate(error);
-      } finally { attempt.dispose(); }
+      } catch (error) { throw attempt.translate(error); } finally { attempt.dispose(); }
     },
   };
 }

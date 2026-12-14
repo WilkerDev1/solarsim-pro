@@ -23,11 +23,7 @@ export const APP_ASSISTANT_ON_BY_DEFAULT = true;
 /** Versión de la migración del encendido; la marca guardada `appAssistantDefaultsVersion` la iguala al correr. */
 export const APP_ASSISTANT_DEFAULTS_VERSION = 1;
 
-export interface AppAssistantEnablement {
-  appAssistantEnabled: boolean;
-  appAssistantEnabledChosenByUser: boolean;
-  appAssistantDefaultsVersion: number;
-}
+export interface AppAssistantEnablement { appAssistantEnabled: boolean; appAssistantEnabledChosenByUser: boolean; appAssistantDefaultsVersion: number; }
 
 export function migrateAppAssistantEnabled(
   stored: { appAssistantEnabled?: unknown; appAssistantEnabledChosenByUser?: unknown; appAssistantDefaultsVersion?: unknown },

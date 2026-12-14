@@ -21,10 +21,7 @@ const button = 'flex items-center gap-1.5 rounded-lg border border-slate-200 px-
 const Snippet: React.FC<{ title: string; hint: string; code: string; onCopy: (text: string) => void }> = ({ title, hint, code, onCopy }) => (
   <div className="rounded-lg border border-slate-200 p-4 dark:border-zinc-800">
     <div className="flex items-start justify-between gap-3">
-      <div>
-        <h5 className="text-sm font-medium text-slate-900 dark:text-white">{title}</h5>
-        <p className="mt-0.5 text-xs text-slate-500 dark:text-zinc-400">{hint}</p>
-      </div>
+      <div><h5 className="text-sm font-medium text-slate-900 dark:text-white">{title}</h5><p className="mt-0.5 text-xs text-slate-500 dark:text-zinc-400">{hint}</p></div>
       <button type="button" onClick={() => onCopy(code)} className={button}><Copy className="h-3.5 w-3.5" />Copiar</button>
     </div>
     <pre className="mt-3 overflow-x-auto rounded-md bg-slate-100 p-3 text-xs text-slate-800 dark:bg-zinc-950 dark:text-zinc-200"><code>{code}</code></pre>
@@ -113,8 +110,7 @@ export const McpConnectionPanel: React.FC = () => {
 
   return (
     <McpConnectionPanelView status={status} busy={busy} unavailable={!api} message={message} onToggle={(enabled) => api && run(() => api.setEnabled(enabled))}
-      onCopyToken={async () => { if (api && await api.copyToken()) flash('Token copiado al portapapeles.'); }}
-      onRegenerate={async () => {
+      onCopyToken={async () => { if (api && await api.copyToken()) flash('Token copiado al portapapeles.'); }} onRegenerate={async () => {
         if (!api) return;
         const ok = await confirmAction({ title: 'Regenerar token', message: 'Los clientes conectados con el token actual dejarán de funcionar hasta que configures el nuevo.', confirmLabel: 'Regenerar', tone: 'danger' });
         if (ok) await run(() => api.regenerateToken());

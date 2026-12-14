@@ -181,9 +181,7 @@ export const AIPriceCatalogScannerModal: React.FC = () => {
         fresh.setGenericPrice(equipmentId, priceUSD, "ai_scan", { derivedFromId: source?.id, supplierName: supplier.trim() || undefined, supplierOfferId: source?.supplierOfferId });
       }
       closeAIPriceCatalogModal();
-    } catch (cause) {
-      setErrorMessage(cause instanceof Error ? cause.message : "No se pudo importar el lote de precios.");
-    }
+    } catch (cause) { setErrorMessage(cause instanceof Error ? cause.message : "No se pudo importar el lote de precios."); }
   };
 
   const supplierChoice = !scanResult ? "" : assignedSupplierName === scanResult.matchedExistingSupplier ? "__matched__" : assignedSupplierName === scanResult.detectedSupplierName ? "__detected__" : existingSupplierNames.includes(assignedSupplierName) ? assignedSupplierName : "__custom__";
@@ -199,9 +197,7 @@ export const AIPriceCatalogScannerModal: React.FC = () => {
     <div className={mobile ? "scanner-sheet-backdrop fixed inset-0 z-[120] flex bg-black/60" : "fixed inset-0 z-[120] flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200"}>
       <div role="dialog" aria-modal="true" aria-label="Importar precios de proveedores"
         className={`${mobile ? "scanner-sheet" : "max-w-4xl rounded-2xl border shadow-2xl max-h-[92vh]"} w-full flex flex-col overflow-hidden bg-white border-slate-200 text-slate-800 dark:bg-[#181822] dark:border-[#2e2e3e] dark:text-zinc-100`}>
-        {mobile ? (
-          <PriceCatalogSheetHeader onOpenSettings={() => openSettingsModal("ai")} onClose={closeAIPriceCatalogModal} />
-        ) : (
+        {mobile ? (<PriceCatalogSheetHeader onOpenSettings={() => openSettingsModal("ai")} onClose={closeAIPriceCatalogModal} />) : (
           <div className="p-5 border-b flex items-start justify-between gap-3 border-slate-100 bg-slate-50/80 dark:border-[#272736] dark:bg-[#14141c]">
             <div className="flex items-center gap-3">
               <div className="p-2.5 rounded-xl bg-purple-500/10 border border-purple-500/30 text-purple-400"><Sparkles className="w-5 h-5" /></div>
@@ -234,9 +230,8 @@ export const AIPriceCatalogScannerModal: React.FC = () => {
           )}
 
           {!scanResult ? (
-            <PriceCatalogUploadStep isDark={isDark} existingSupplierNames={existingSupplierNames} manualSupplierName={manualSupplierName} setManualSupplierName={setManualSupplierName}
-              fileInputRef={fileInputRef} selectedFile={selectedFile} fileBase64={fileBase64} handleFileChange={handleFileChange} handleStartScan={handleStartScan}
-              isProcessing={isProcessing} progressStatus={progressStatus} mobile={mobile} />
+            <PriceCatalogUploadStep isDark={isDark} existingSupplierNames={existingSupplierNames} manualSupplierName={manualSupplierName} setManualSupplierName={setManualSupplierName} fileInputRef={fileInputRef}
+              selectedFile={selectedFile} fileBase64={fileBase64} handleFileChange={handleFileChange} handleStartScan={handleStartScan} isProcessing={isProcessing} progressStatus={progressStatus} mobile={mobile} />
           ) : (
             /* Paso 2: resultados y confirmación de coincidencias */
             <div className="space-y-4 animate-in fade-in duration-200">
@@ -355,10 +350,7 @@ export const AIPriceCatalogScannerModal: React.FC = () => {
                           <div className="flex flex-col items-end">
                             <div className="flex items-center gap-1.5">
                               {isIgnored ? <span className={`text-[10px] ${PILL_MUTED} text-zinc-400`}>🚫 No agregar (Omitido)</span> : item.matchConfidence >= 0.7 && item.matchedEquipmentId ? (
-                                <span className={`text-[10px] ${PILL_MATCH}`}>
-                                  <Check className="w-3 h-3" />
-                                  {Math.round(item.matchConfidence * 100)}% Coincidencia
-                                </span>
+                                <span className={`text-[10px] ${PILL_MATCH}`}><Check className="w-3 h-3" />{Math.round(item.matchConfidence * 100)}% Coincidencia</span>
                               ) : <span className={`text-[10px] ${PILL_NEW}`}>+ Nuevo en Catálogo</span>}
                             </div>
                             <select value={isIgnored ? "__ignore__" : item.matchedEquipmentId || "__create_new__"} onChange={(e) => handleUpdateItemMatch(item.id, e.target.value)}

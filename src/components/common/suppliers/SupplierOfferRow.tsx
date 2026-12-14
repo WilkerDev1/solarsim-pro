@@ -35,21 +35,7 @@ export function quickPriceResult(offer: EquipmentSupplierPrice, input: string, d
   return { ok: true, changed: true, offer: buildOffer(next, offer, now) };
 }
 
-export function SupplierOfferRow({
-  equipment,
-  offer,
-  selected,
-  locked,
-  lockNote,
-  defaultRate,
-  editing,
-  editor,
-  onSelect,
-  onStock,
-  onQuickSave,
-  onEdit,
-  onRemove,
-}: {
+export function SupplierOfferRow({ equipment, offer, selected, locked, lockNote, defaultRate, editing, editor, onSelect, onStock, onQuickSave, onEdit, onRemove }: {
   equipment: SolarEquipmentItem;
   offer: EquipmentSupplierPrice;
   selected: boolean;
@@ -113,38 +99,24 @@ export function SupplierOfferRow({
             <EquipmentPreviewThumb item={equipment} size={36} className="equipment-preview-thumb" />
             <div>
               <strong>{name}</strong>
-              <span>
-                {equipment.brand || "Sin marca"} · {TYPE_LABELS[equipment.type] ?? "Equipo"}
-                {offer.sku ? ` · ${offer.sku}` : ""}
-              </span>
+              <span>{equipment.brand || "Sin marca"} · {TYPE_LABELS[equipment.type] ?? "Equipo"}{offer.sku ? ` · ${offer.sku}` : ""}</span>
               {offer.notes && !editing && <span className="supplier-note">{offer.notes}</span>}
             </div>
           </div>
         </td>
         <td>
-          <select
-            aria-label={`Disponibilidad de ${name}`}
-            className={`supplier-stock supplier-stock-${offer.stockStatus || "consult"}`}
-            value={offer.stockStatus || "consult"}
-            disabled={locked}
-            onChange={(event) => {
+          <select aria-label={`Disponibilidad de ${name}`} className={`supplier-stock supplier-stock-${offer.stockStatus || "consult"}`} value={offer.stockStatus || "consult"} disabled={locked} onChange={(event) => {
               const unchanged = contentEqual(offer, baseline.current);
               const saved = onStock(event.target.value as StockStatus);
               // An open quick price edit keeps working on top of the stock change it just saved.
               if (saved && unchanged) baseline.current = saved;
-            }}
-          >
+            }}>
             {Object.entries(STOCK_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select>
         </td>
         <td className="supplier-price-cell">
           {quick === null ? (
-            locked ? (
-              <span className="supplier-price-text">
-                {formatted}
-                {lockNote && <InfoTip label={`Solo lectura: ${name}`} text={lockNote} />}
-              </span>
-            ) : (
+            locked ? (<span className="supplier-price-text">{formatted}{lockNote && <InfoTip label={`Solo lectura: ${name}`} text={lockNote} />}</span>) : (
               <button ref={priceButton} type="button" className="supplier-price-button" aria-label={`Editar precio de ${name}: ${formatted}`} title="Clic para cambiar el precio" onClick={startQuick}>
                 {formatted}
               </button>
@@ -153,20 +125,11 @@ export function SupplierOfferRow({
             <div className="supplier-price-edit">
               <label data-invalid={quickError ? "true" : undefined}>
                 <span aria-hidden="true">{symbol}</span>
-                <input
-                  autoFocus
-                  type="text"
-                  inputMode="decimal"
-                  aria-label={`Precio en ${symbol} de ${name}`}
-                  aria-invalid={quickError ? true : undefined}
-                  aria-describedby={`quick-${offer.id}`}
-                  value={quick}
-                  onFocus={(event) => event.currentTarget.select()}
-                  onChange={(event) => {
+                <input autoFocus type="text" inputMode="decimal" aria-label={`Precio en ${symbol} de ${name}`} aria-invalid={quickError ? true : undefined} aria-describedby={`quick-${offer.id}`} value={quick}
+                  onFocus={(event) => event.currentTarget.select()} onChange={(event) => {
                     setQuick(event.target.value);
                     setQuickError(null);
-                  }}
-                  onKeyDown={(event) => {
+                  }} onKeyDown={(event) => {
                     if (event.key === "Enter") {
                       event.preventDefault();
                       commitQuick();
@@ -175,12 +138,10 @@ export function SupplierOfferRow({
                       event.stopPropagation();
                       closeQuick(true);
                     }
-                  }}
-                  onBlur={() => {
+                  }} onBlur={() => {
                     // Leaving without changes closes; a typed change stays open until Enter or Esc.
                     if (Number(quick.replace(/[\s,]/g, "")) === Number(draftFromOffer(baseline.current, defaultRate).amount)) closeQuick(false);
-                  }}
-                />
+                  }} />
               </label>
               <small id={`quick-${offer.id}`} className={quickError ? "supplier-price-error" : "supplier-price-hint"} role={quickError ? "alert" : undefined}>
                 {quickError ?? (preview !== null ? `≈ US$ ${money(preview)} · Enter guarda · Esc cancela` : "Enter guarda · Esc cancela")}
@@ -188,15 +149,7 @@ export function SupplierOfferRow({
             </div>
           )}
         </td>
-        <td className="supplier-date">
-          {Number.isNaN(date.getTime())
-            ? "Sin fecha"
-            : date.toLocaleDateString("es-DO", {
-                day: "2-digit",
-                month: "short",
-                year: "numeric",
-              })}
-        </td>
+        <td className="supplier-date">{Number.isNaN(date.getTime()) ? "Sin fecha" : date.toLocaleDateString("es-DO", { day: "2-digit", month: "short", year: "numeric" })}</td>
         <td>
           <div className="supplier-row-actions">
             <button className="supplier-text-button" type="button" disabled={locked} onClick={onEdit} aria-expanded={editing} aria-label={`Editar oferta de ${name}`} title="Moneda, SKU y notas">

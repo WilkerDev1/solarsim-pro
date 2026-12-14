@@ -408,8 +408,7 @@ export const createProjectSlice: SimulationSlice<ProjectSlice> = (set, get) => {
 
   updateAllMonthlyConsumption: (value) => editActiveProject({ kind: 'consumption', monthlyConsumption: Array(12).fill(value) }),
 
-  setMonthlyConsumption: (monthlyConsumption, lockAutoPanels = false) =>
-    editActiveProject({ kind: 'consumption', monthlyConsumption, lockAutoPanels }),
+  setMonthlyConsumption: (monthlyConsumption, lockAutoPanels = false) => editActiveProject({ kind: 'consumption', monthlyConsumption, lockAutoPanels }),
 
   updateDocumentCustomization: (customizationPartial) => updateActiveProject((p, state) => {
     // Contacto, teléfono y correo del documento son espejo de los datos del cliente: esa parte es una edición `client` (ADR 0004).

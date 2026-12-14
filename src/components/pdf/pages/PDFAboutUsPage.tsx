@@ -35,9 +35,7 @@ export const PDFAboutUsPage: React.FC<PDFPageProps> = (page) => {
         {/* Nuestros servicios */}
         <div className="space-y-2.5">
           <div className="text-center">
-            <h3 className="text-xs font-black uppercase tracking-wider" style={{ color: activeTheme.primary }}>
-              <EditableText k="aboutUs.servicesHeading" />
-            </h3>
+            <h3 className="text-xs font-black uppercase tracking-wider" style={{ color: activeTheme.primary }}><EditableText k="aboutUs.servicesHeading" /></h3>
             <div className="w-16 h-0.5 mx-auto mt-1" style={{ backgroundColor: activeTheme.secondary }} />
           </div>
 
@@ -48,12 +46,8 @@ export const PDFAboutUsPage: React.FC<PDFPageProps> = (page) => {
                   <div className="w-8 h-8 rounded-xl flex items-center justify-center text-white mb-2 shadow-2xs" style={{ backgroundColor: activeTheme.primary }}>
                     <Icon className="w-4 h-4" />
                   </div>
-                  <h4 className="font-black text-xs uppercase tracking-tight text-slate-900 leading-snug mb-1.5">
-                    <EditableText k={title} />
-                  </h4>
-                  <p className="text-[10px] text-slate-600 leading-normal mb-2.5 font-medium">
-                    <EditableText k={text} />
-                  </p>
+                  <h4 className="font-black text-xs uppercase tracking-tight text-slate-900 leading-snug mb-1.5"><EditableText k={title} /></h4>
+                  <p className="text-[10px] text-slate-600 leading-normal mb-2.5 font-medium"><EditableText k={text} /></p>
                 </div>
                 <EditableText k={items} as="ul" className="text-[9px] text-slate-600 space-y-1 border-t border-slate-100 pt-2 font-medium">
                   {(value) => listItems(value).map((item, idx) => <li key={idx}>• <RichText text={item} /></li>)}
@@ -78,9 +72,7 @@ export const PDFAboutUsPage: React.FC<PDFPageProps> = (page) => {
                     <Icon className="w-4.5 h-4.5 text-emerald-600 shrink-0" />
                     <h5 className="font-extrabold text-xs text-slate-900"><EditableText k={title} /></h5>
                   </div>
-                  <p className="text-[10px] text-slate-600 leading-relaxed font-medium">
-                    <EditableText k={text} />
-                  </p>
+                  <p className="text-[10px] text-slate-600 leading-relaxed font-medium"><EditableText k={text} /></p>
                 </div>
               ))}
             </div>
