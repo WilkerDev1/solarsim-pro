@@ -911,8 +911,9 @@ const closedSignOutPrompt = { open: false, syncing: false, error: null };
     if (options.stillWriter?.() === false) return { valid: false, error: LOCK_LOST_TEXT };
     if (result.success && result.user) {
       const freshUser = result.user;
-      // Contestada antes de que la API exigiera cambiar la contraseña: no levanta el bloqueo que se activó mientras tanto.
-      if (passwordChangePending(get().syncSettings) && !passwordChangePending(session)) return { valid: false, error: 'La sesión cambió durante la verificación.' };
+      // `/me` nunca levanta el bloqueo, saliera antes o después de activarse: cambiar la contraseña (aquí o en otro equipo)
+      // invalida este token, así que un «sin cambio pendiente» solo puede ser una respuesta vieja. Lo quitan el cambio o entrar.
+      if (passwordChangePending(get().syncSettings) && !freshUser.mustChangePassword) return { valid: false, error: 'La sesión cambió durante la verificación.' };
       // La cuenta pasó a otro espacio sin cerrar la sesión: es otra generación. Lo que estaba en vuelo queda invalidado y
       // suelta el indicador aquí mismo, porque una sincronización descartada ya no lo toca.
       const moved = scopeOfSession({ ...get().syncSettings, currentUser: freshUser }) !== scopeOfSession(get().syncSettings);
