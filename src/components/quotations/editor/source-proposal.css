@@ -1,143 +1,27 @@
 /* Propuesta de origen en «Cliente y origen» (tokens --qe-* de quotation-editor.css). */
-.qe-source {
-  padding-top: 14px;
-  border-top: 1px solid var(--qe-border);
-}
-.qe-source-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-.qe-source-row > svg {
-  flex-shrink: 0;
-  color: var(--qe-muted);
-}
-.qe-source-row select {
-  flex: 1 1 240px;
-  width: auto;
-}
-.qe-source-name {
-  flex: 0 1 auto;
-  min-width: 0;
-  font-size: 13.5px;
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-.qe-source .sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
-  border: 0;
-}
+.qe-source { padding-top: 14px; border-top: 1px solid var(--qe-border); }
+.qe-source-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.qe-source-row > svg { flex-shrink: 0; color: var(--qe-muted); }
+.qe-source-row select { flex: 1 1 240px; width: auto; }
+.qe-source-name { flex: 0 1 auto; min-width: 0; font-size: 13.5px; font-weight: 600; overflow-wrap: anywhere; }
 
 /* Quitar el enlace con documentos: conservarlos o quitarlos (pregunta discreta en línea). */
-.qe-unlink-prompt {
-  margin-top: 10px;
-  padding: 10px 12px;
-  border: 1px solid var(--qe-border);
-  border-radius: 10px;
-  background: var(--qe-quiet);
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.qe-unlink-prompt p {
-  font-size: 13px;
-  overflow-wrap: anywhere;
-}
-.qe-btn-danger {
-  color: var(--qe-danger);
-}
-.qe-btn-danger:hover:not(:disabled) {
-  background: var(--qe-error-bg);
-}
+.qe-unlink-prompt { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--qe-border); border-radius: 10px; background: var(--qe-quiet); display: flex; flex-direction: column; gap: 8px; }
+.qe-unlink-prompt p { font-size: 13px; overflow-wrap: anywhere; }
+.qe-btn-danger { color: var(--qe-danger); }
+.qe-btn-danger:hover:not(:disabled) { background: var(--qe-error-bg); }
 
 /* Grupo «De la propuesta …» en Adjuntos. */
-.qe-source-docs .qe-card-head h2 {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.qe-source-docs .qe-card-head h2 > svg {
-  flex-shrink: 0;
-  color: var(--qe-muted);
-}
-.qe-source-docs-omitted {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-.qe-attachment-use {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
+.qe-source-docs .qe-card-head h2 { display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
+.qe-source-docs .qe-card-head h2 > svg { flex-shrink: 0; color: var(--qe-muted); }
+.qe-source-docs-omitted { display: inline-flex; align-items: center; gap: 4px; }
+.qe-attachment-use { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 /* Destinos combinables de un adjunto: «Dentro del PDF» y «Archivo aparte en el correo» */
-.qe-attachment-use-label {
-  font-size: 11.5px;
-  font-weight: 600;
-  color: var(--qe-muted);
-  margin-right: 2px;
-}
-.qe-destinations {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  min-width: 0;
-}
-.qe-destination {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  min-height: 30px;
-  padding: 4px 11px 4px 8px;
-  border: 1px solid var(--qe-field-border);
-  border-radius: 999px;
-  background: var(--qe-panel);
-  color: var(--qe-muted);
-  font-size: 12.5px;
-  font-weight: 550;
-  line-height: 1.25;
-  text-align: left;
-  cursor: pointer;
-}
-.qe-destination:hover:not(:disabled) {
-  border-color: var(--qe-action);
-  color: var(--qe-text);
-}
-.qe-destination[aria-pressed="true"] {
-  border-color: var(--qe-action);
-  background: var(--qe-selected);
-  color: var(--qe-text);
-}
-.qe-destination:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-.qe-destination-box {
-  flex: 0 0 15px;
-  width: 15px;
-  height: 15px;
-  box-sizing: border-box;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: 1.5px solid var(--qe-field-border);
-  border-radius: 4px;
-  background: var(--qe-input);
-  color: #fff;
-}
-.qe-destination[aria-pressed="true"] .qe-destination-box {
-  border-color: var(--qe-action);
-  background: var(--qe-action);
-}
+.qe-attachment-use-label { font-size: 11.5px; font-weight: 600; color: var(--qe-muted); margin-right: 2px; }
+.qe-destinations { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.qe-destination { display: inline-flex; align-items: center; gap: 7px; min-height: 30px; padding: 4px 11px 4px 8px; border: 1px solid var(--qe-field-border); border-radius: 999px; background: var(--qe-panel); color: var(--qe-muted); font-size: 12.5px; font-weight: 550; line-height: 1.25; text-align: left; cursor: pointer; }
+.qe-destination:hover:not(:disabled) { border-color: var(--qe-action); color: var(--qe-text); }
+.qe-destination[aria-pressed="true"] { border-color: var(--qe-action); background: var(--qe-selected); color: var(--qe-text); }
+.qe-destination:disabled { opacity: 0.5; cursor: default; }
+.qe-destination-box { flex: 0 0 15px; width: 15px; height: 15px; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; border: 1.5px solid var(--qe-field-border); border-radius: 4px; background: var(--qe-input); color: #fff; }
+.qe-destination[aria-pressed="true"] .qe-destination-box { border-color: var(--qe-action); background: var(--qe-action); }
