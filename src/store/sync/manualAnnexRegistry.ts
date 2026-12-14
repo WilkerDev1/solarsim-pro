@@ -3,6 +3,7 @@
  * localStorage y NO en `solarsim_pdf_attachments`: esa base de IndexedDB sigue en su versión 1, así un instalador
  * anterior la abre sin `VersionError`. Solo claves cortas por anexo; los bytes nunca pasan por aquí.
  */
+import { serverBase } from '../../services/clientVersionGate';
 import type { ProjectAttachmentListResult } from '../../services/projectAttachmentSyncService';
 
 export type ManualAnnexSyncState = 'pending' | 'uploading' | 'synced' | 'conflict' | 'too_large' | 'rejected' | 'missing_local' | 'reader';
@@ -47,7 +48,7 @@ const STATES: readonly ManualAnnexSyncState[] = ['pending', 'uploading', 'synced
 
 /** Clave `serverUrl|orgId|projectId|attachmentId` (URL sin barras finales). */
 export const manualAnnexKey = (serverUrl: string, organizationId: string, projectId: string, attachmentId: string) =>
-  `${serverUrl.trim().replace(/\/+$/, '')}|${organizationId}|${projectId}|${attachmentId}`;
+  `${serverBase(serverUrl)}|${organizationId}|${projectId}|${attachmentId}`;
 
 const isEntry = (value: unknown): value is ManualAnnexSyncEntry => {
   const entry = value as ManualAnnexSyncEntry | null;
@@ -176,7 +177,7 @@ export interface RemoteAnnexCacheIndex {
 
 /** Identidad `servidor|organización|usuario` de una sesión; vacía sin usuario. */
 export const annexSessionKey = (serverUrl: string, organizationId?: string | null, userId?: string | null): string =>
-  organizationId && userId ? `${serverUrl.trim().replace(/\/+$/, '')}|${organizationId}|${userId}` : '';
+  organizationId && userId ? `${serverBase(serverUrl)}|${organizationId}|${userId}` : '';
 
 const isRemoteEntry = (value: unknown): value is RemoteAnnexCacheEntry => {
   const entry = value as RemoteAnnexCacheEntry | null;

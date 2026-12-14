@@ -1,4 +1,4 @@
-import type { AttachedPDFDocument, ProjectSimulation, UserProfile } from '../../types';
+import type { AttachedPDFDocument, ProjectSimulation } from '../../types';
 import type { SimulationStore } from '../types';
 import { assetRefHash } from '../../../shared/documentAssets';
 import { featureScope } from '../../../shared/applicationFeatures';
@@ -16,6 +16,8 @@ import {
 } from '../../services/projectAttachmentSyncService';
 import { isPermanentUploadFailure } from './quotationAssets';
 import { ownsProject } from './projectReconciliation';
+import { sessionFence, type SessionHost } from './sessionFence';
+import { serverBase } from '../../services/clientVersionGate';
 import { MANUAL_ANNEX_RECHECK_MS, isForeignAnnex, manualAnnexKey, manualAnnexRegistry, type ManualAnnexRegistry, type ManualAnnexSyncEntry, type ManualAnnexSyncState } from './manualAnnexRegistry';
 
 /**
@@ -144,7 +146,7 @@ export async function runManualAnnexSync(deps: ManualAnnexSyncDeps): Promise<Man
   const now = deps.now ?? Date.now;
   const max = deps.maxPerPass ?? MANUAL_ANNEXES_PER_PASS;
   const isCurrent = deps.isCurrent ?? (() => true);
-  const server = deps.serverUrl.trim().replace(/\/+$/, '');
+  const server = serverBase(deps.serverUrl);
   const report: ManualAnnexSyncReport = { processed: 0, synced: 0, more: false, unsupported: false };
   if ((unsupportedUntil.get(server) ?? 0) > now()) return { ...report, unsupported: true };
   const groups = manualAnnexCandidates(deps.projects, server, deps.organizationId, deps.canWrite, registry, now(), deps.accountId);
@@ -239,10 +241,7 @@ export async function runManualAnnexSync(deps: ManualAnnexSyncDeps): Promise<Man
 }
 
 /** Estado mínimo de la app que necesita la cola (evita importar el store: sin ciclos). */
-export interface ManualAnnexSyncHost {
-  /** Cambia con cada sesión (entrar, salir, otra organización), también con la misma cuenta; renovar el token no la cambia. */
-  sessionGeneration: number;
-  syncSettings: { serverUrl: string; authToken: string | null; currentUser: UserProfile | null };
+export interface ManualAnnexSyncHost extends SessionHost {
   projects: ProjectSimulation[];
 }
 
@@ -260,13 +259,10 @@ export function requestManualAnnexSync(getState: () => ManualAnnexSyncHost): Pro
   running = (async () => {
     do {
       rerun = false;
-      const { sessionGeneration: generation, syncSettings: { serverUrl, authToken, currentUser } } = getState();
+      const { serverUrl, authToken, currentUser } = getState().syncSettings;
       if (!authToken || !currentUser) return;
       const organizationId = currentUser.organizationId;
-      const isCurrent = () => {
-        const { sessionGeneration, syncSettings: now } = getState();
-        return sessionGeneration === generation && now.serverUrl === serverUrl && !!now.authToken && now.currentUser?.id === currentUser.id && now.currentUser?.organizationId === organizationId;
-      };
+      const isCurrent = sessionFence(getState);
       // Se lee justo antes de cada petición (tras el hash): con otra sesión no sale nada con su token.
       const token = () => {
         if (!isCurrent()) throw new Error('La sesión cambió.');

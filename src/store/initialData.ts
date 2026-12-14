@@ -3,44 +3,19 @@ import { cleanClientName } from '../../shared/proposalPresentation';
 
 export const INITIAL_PROJECTS: ProjectSimulation[] = [];
 
-export function generateNextProjectSequence(
-  existingProjects: ProjectSimulation[],
-  targetYear?: number
-): { projectId: string; quoteNumber: string } {
-  const currentYear = targetYear || new Date().getFullYear();
-  let maxSeq = 0;
+const VERSION_SUFFIX = /-(?:V|C)(\d+)$/i;
+/** Número con el que termina un código, según `pattern`; 0 si no lo tiene. */
+const trailingNumber = (code: string | undefined, pattern: RegExp): number => {
+  const match = code?.match(pattern);
+  return match ? parseInt(match[1], 10) : 0;
+};
+const highest = (numbers: number[], start: number): number => numbers.reduce((max, value) => Math.max(max, value), start);
 
-  for (const p of existingProjects) {
-    if (!p.client) continue;
-
-    if (p.client.projectId) {
-      const match = p.client.projectId.match(/\d+$/);
-      if (match) {
-        const num = parseInt(match[0], 10);
-        if (!isNaN(num) && num > maxSeq) {
-          maxSeq = num;
-        }
-      }
-    }
-
-    if (p.client.quoteNumber) {
-      const match = p.client.quoteNumber.match(/\d+$/);
-      if (match) {
-        const num = parseInt(match[0], 10);
-        if (!isNaN(num) && num > maxSeq) {
-          maxSeq = num;
-        }
-      }
-    }
-  }
-
-  const nextNum = maxSeq + 1;
-  const formattedProj = `SP-${currentYear}-${nextNum.toString().padStart(3, '0')}`;
-  const formattedQuote = `C-${nextNum.toString().padStart(4, '0')}`;
-
+export function generateNextProjectSequence(existingProjects: ProjectSimulation[], targetYear?: number): { projectId: string; quoteNumber: string } {
+  const next = highest(existingProjects.flatMap(({ client }) => [client?.projectId, client?.quoteNumber].map((code) => trailingNumber(code, /(\d+)$/))), 0) + 1;
   return {
-    projectId: formattedProj,
-    quoteNumber: formattedQuote,
+    projectId: `SP-${targetYear || new Date().getFullYear()}-${String(next).padStart(3, '0')}`,
+    quoteNumber: `C-${String(next).padStart(4, '0')}`,
   };
 }
 
@@ -48,50 +23,27 @@ export function generateDuplicateProjectIdentifiers(
   target: ProjectSimulation,
   existingProjects: ProjectSimulation[]
 ): { cleanName: string; projectId: string; quoteNumber: string; versionSuffix: string } {
-  const rawName = target.client?.name || 'Cliente';
-  const cleanName = cleanClientName(rawName);
-
-  const rawProjId = target.client?.projectId || 'SP-2026-001';
-  const baseProjId = rawProjId.replace(/-(?:V|C)\d+$/i, '').trim();
-
-  const rawQuote = target.client?.quoteNumber || 'C-0001';
-  const baseQuote = rawQuote.replace(/-(?:V|C)\d+$/i, '').trim();
-
-  let maxVersion = 1;
-  for (const p of existingProjects) {
-    if (!p.client?.projectId) continue;
-    if (p.client.projectId.startsWith(baseProjId)) {
-      const match = p.client.projectId.match(/-(?:V|C)(\d+)$/i);
-      if (match) {
-        const v = parseInt(match[1], 10);
-        if (!isNaN(v) && v > maxVersion) {
-          maxVersion = v;
-        }
-      }
-    }
-    if (p.client?.quoteNumber && p.client.quoteNumber.startsWith(baseQuote)) {
-      const matchQ = p.client.quoteNumber.match(/-(?:V|C)(\d+)$/i);
-      if (matchQ) {
-        const vq = parseInt(matchQ[1], 10);
-        if (!isNaN(vq) && vq > maxVersion) {
-          maxVersion = vq;
-        }
-      }
-    }
-  }
-
-  const nextVersion = maxVersion + 1;
-  const versionSuffix = `-V${nextVersion}`;
-  const newProjectId = `${baseProjId}${versionSuffix}`;
-  const newQuoteNumber = `${baseQuote}${versionSuffix}`;
-
+  const projectBase = (target.client?.projectId || 'SP-2026-001').replace(VERSION_SUFFIX, '').trim();
+  const quoteBase = (target.client?.quoteNumber || 'C-0001').replace(VERSION_SUFFIX, '').trim();
+  const versionOf = (code: string | undefined, base: string) => (code?.startsWith(base) ? trailingNumber(code, VERSION_SUFFIX) : 0);
+  const versions = existingProjects.flatMap(({ client }) => [versionOf(client?.projectId, projectBase), versionOf(client?.quoteNumber, quoteBase)]);
+  const versionSuffix = `-V${highest(versions, 1) + 1}`;
   return {
-    cleanName,
-    projectId: newProjectId,
-    quoteNumber: newQuoteNumber,
+    cleanName: cleanClientName(target.client?.name || 'Cliente'),
+    projectId: projectBase + versionSuffix,
+    quoteNumber: quoteBase + versionSuffix,
     versionSuffix,
   };
 }
+
+/** Los créditos y el costo escritos a mano son de la propuesta original: una copia o una importación los calcula. */
+export function withoutCustomCredits<F extends ProjectSimulation['financials']>(financials: F): F {
+  const { customITBISSavedUSD: _itbis, customLey5707CreditUSD: _ley, customCostUSD: _cost, ...rest } = financials;
+  return rest as F;
+}
+
+/** Dos códigos iguales, sin contar mayúsculas ni espacios alrededor. Un código vacío no coincide con nada. */
+export const sameCode = (a: string | undefined, b: string | undefined): boolean => !!a?.trim() && a.trim().toLowerCase() === b?.trim().toLowerCase();
 
 export function findDuplicateProjectInfo(
   projectId: string,
@@ -99,25 +51,12 @@ export function findDuplicateProjectInfo(
   currentInternalId: string,
   projects: ProjectSimulation[]
 ): { isProjectIdDuplicate: boolean; isQuoteDuplicate: boolean; duplicateProjectName?: string } {
-  const normalizedProjId = projectId?.trim().toLowerCase();
-  const normalizedQuote = quoteNumber?.trim().toLowerCase();
-
-  let isProjectIdDuplicate = false;
-  let isQuoteDuplicate = false;
-  let duplicateProjectName: string | undefined;
-
-  for (const p of projects) {
-    if (p.id === currentInternalId) continue;
-
-    if (normalizedProjId && p.client?.projectId?.trim().toLowerCase() === normalizedProjId) {
-      isProjectIdDuplicate = true;
-      duplicateProjectName = p.client.name;
-    }
-    if (normalizedQuote && p.client?.quoteNumber?.trim().toLowerCase() === normalizedQuote) {
-      isQuoteDuplicate = true;
-      if (!duplicateProjectName) duplicateProjectName = p.client.name;
-    }
-  }
-
-  return { isProjectIdDuplicate, isQuoteDuplicate, duplicateProjectName };
+  const others = projects.filter((p) => p.id !== currentInternalId);
+  const byProjectId = others.filter((p) => sameCode(projectId, p.client?.projectId));
+  const byQuote = others.filter((p) => sameCode(quoteNumber, p.client?.quoteNumber));
+  return {
+    isProjectIdDuplicate: byProjectId.length > 0,
+    isQuoteDuplicate: byQuote.length > 0,
+    duplicateProjectName: byProjectId[byProjectId.length - 1]?.client.name || byQuote[0]?.client.name,
+  };
 }

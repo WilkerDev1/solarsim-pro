@@ -9,7 +9,10 @@ import { SimulationSlice, ImportExportSlice, SimulationStore } from '../types';
 import { LegacyProjectSpecs, ProjectFolder, ProjectSimulation } from '../../types';
 import { BENCHMARK_LEGACY_SPECS, BENCHMARK_PROJECT } from '../../engine/referenceCase';
 import { normalizeIncomingSpecs } from '../../domain/projectEdit';
-import { generateNextProjectSequence, generateDuplicateProjectIdentifiers } from '../initialData';
+import { generateNextProjectSequence, generateDuplicateProjectIdentifiers, sameCode, withoutCustomCredits } from '../initialData';
+import { notify } from '../notify';
+import { autoSync } from '../sync/collectionSync';
+import { serverBase } from '../../services/clientVersionGate';
 import { downloadJsonFile } from '../../features/session/localWorkspaceBackup';
 import { isWriterRole } from '../../../shared/permissions';
 import { validateQuotationContent, validateQuotationSignature, validateQuotationTemplate, type LibraryValidation } from '../../../shared/quotations';
@@ -87,211 +90,150 @@ interface RestoredFile {
   extras: { success: boolean; message: string } | null;
 }
 
+const isProject = (value: any): boolean => !!(value && typeof value === 'object' && value.client && value.specs && value.rates);
+/** Propuestas del archivo: una suelta, una envuelta en `project`, una lista o un respaldo con `projects`. */
+function projectsInFile(jsonData: any): ProjectSimulation[] {
+  if (isProject(jsonData)) return [jsonData];
+  if (jsonData?.project?.client) return [jsonData.project];
+  const list = Array.isArray(jsonData) ? jsonData : jsonData?.projects;
+  return Array.isArray(list) ? list.filter(isProject) : [];
+}
+
+/** Propuesta del archivo con integridad numérica y los valores por defecto que le falten. */
+function sanitizeProject(raw: ProjectSimulation): ProjectSimulation {
+  // ADR 0003 (d): el dato del archivo si existe; si falta, la constante compartida (los ajustes del usuario no entran).
+  const assumptions = assumptionFields(raw);
+  const now = new Date().toISOString();
+  const specs = raw.specs as LegacyProjectSpecs | undefined;
+  const financials = raw.financials || {};
+  return {
+    ...BENCHMARK_PROJECT,
+    ...raw,
+    id: typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : createProjectId(),
+    createdAt: raw.createdAt || now,
+    updatedAt: now,
+    status: raw.status || 'Draft',
+    client: {
+      ...BENCHMARK_PROJECT.client,
+      ...raw.client,
+      name: typeof raw.client?.name === 'string' ? raw.client.name.trim() : 'Cliente Importado',
+      projectId: raw.client?.projectId || 'SP-2026-001',
+      quoteNumber: raw.client?.quoteNumber || 'C-0001',
+      quoteValidityDays: assumptions.client.quoteValidityDays,
+    },
+    // Un archivo heredado (espejo) o nuevo (grupos) queda solo con grupos; la migración no cambia los resultados.
+    specs: normalizeIncomingSpecs({
+      ...BENCHMARK_LEGACY_SPECS,
+      ...raw.specs,
+      // El 80 % del caso de referencia no es un default: sin DOD válido, el del proyecto es el del motor.
+      // El espejo escalar sale del grupo principal; sin dato propio, DOD del motor y eficiencia sin dato.
+      ...importedBatteryMirror(raw.specs),
+      // Supuestos: el dato del archivo o la constante compartida; el 14 %, el 0.5 %, el $/W y $/kWp del caso de referencia no son un default.
+      ...assumptions.specs,
+      // Sin modo propio el archivo es simple, como un proyecto nuevo (el modo detallado del caso de referencia no es un default).
+      isDetailed: typeof specs?.isDetailed === 'boolean' ? specs.isDetailed : false,
+      pricePerKWpUSD: specs?.pricePerKWpUSD,
+      // Un archivo sin grupos trae el espejo; sin cantidad o potencia válidas, el proyecto parte de 10 × 620 W.
+      panelCount: positive(specs?.panelCount) ?? 10,
+      panelPowerW: positive(specs?.panelPowerW) ?? 620,
+    }),
+    rates: { ...BENCHMARK_PROJECT.rates, ...raw.rates, ...assumptions.rates, energyCostPerKWh: positive(raw.rates?.energyCostPerKWh) ?? 0.20 },
+    financials: withoutCustomCredits({
+      ...financials,
+      applyLey5707: financials.applyLey5707 !== undefined ? financials.applyLey5707 : true,
+      applyITBISExemption: financials.applyITBISExemption !== undefined ? financials.applyITBISExemption : true,
+      ...assumptions.financials,
+      customItems: Array.isArray(financials.customItems) ? financials.customItems : [],
+    } as ProjectSimulation['financials']),
+    monthlyConsumption: Array.isArray(raw.monthlyConsumption) && raw.monthlyConsumption.length === 12
+      ? raw.monthlyConsumption.map((v: any) => (typeof v === 'number' && !isNaN(v) && v >= 0 ? v : 1000))
+      : [...BENCHMARK_PROJECT.monthlyConsumption],
+    customization: { ...BENCHMARK_PROJECT.customization, ...raw.customization },
+  };
+}
+
 const positive = (value: unknown): number | undefined => (typeof value === 'number' && value > 0 ? value : undefined);
 
 export const createImportExportSlice: SimulationSlice<ImportExportSlice> = (set, get) => {
+  const syncNow = autoSync(get, () => get().triggerAutoSync(true));
+
+  /** Una propuesta del archivo como nueva en esta cuenta: sin enlaces ni versión confirmada. */
+  const asNewProject = (project: ProjectSimulation, id: string, client = project.client): ProjectSimulation => {
+    const { currentUser, serverUrl } = get().syncSettings;
+    return {
+      ...project,
+      commercial: commercialCopy(project, currentUser || undefined),
+      proposalLink: undefined,
+      id,
+      client,
+      updatedAt: new Date().toISOString(),
+      organizationId: currentUser?.organizationId,
+      syncServerUrl: currentUser ? serverBase(serverUrl) : undefined,
+      version: 1,
+      baseVersion: 0,
+      syncStatus: currentUser ? 'pending' : 'local_only',
+    };
+  };
+
+  /** Escribe lo importado, abre su primera propuesta con su propia base de deshacer y la envía. */
+  const openImported = (id: string, message: string, patch: Partial<SimulationStore>, replaced = false) => {
+    notify(set, message, 4000, { ...patch, activeProjectId: id, activeView: 'simulator' });
+    // Sobrescribir cambia el contenido: el diario anterior se descarta (también si era la propuesta abierta).
+    if (replaced) get().forgetUndoJournal(id);
+    const imported = get().projects.find((p) => p.id === id);
+    if (imported) get().activateUndoJournal(imported);
+    syncNow();
+  };
+
+  const exportFile = (filename: string, type: string, content: object, message: string) => {
+    downloadJsonFile(filename, { app: 'SolarSim Pro', version: '2.19.1', exportedAt: new Date().toISOString(), type, ...content });
+    notify(set, message, 3500);
+  };
+
   type ImportResult = ReturnType<ImportExportSlice['importProjectsFromJSON']>;
   /** `restored`: lo demás del archivo, que entra en la misma escritura; sin él, las propuestas no entraron. */
   const importProjects = (jsonData: any): ImportResult & { restored?: RestoredFile } => {
     try {
-      let importedList: ProjectSimulation[] = [];
-
-      // Case 1: Direct single project object
-      if (jsonData && typeof jsonData === 'object' && jsonData.client && jsonData.specs && jsonData.rates) {
-        importedList = [jsonData as ProjectSimulation];
-      }
-      // Case 2: Wrapped single project { project: { ... } }
-      else if (jsonData && typeof jsonData === 'object' && jsonData.project && jsonData.project.client) {
-        importedList = [jsonData.project as ProjectSimulation];
-      }
-      // Case 3: Array of projects
-      else if (Array.isArray(jsonData)) {
-        importedList = jsonData.filter((p) => p && typeof p === 'object' && p.client && p.specs && p.rates);
-      }
-      // Case 4: Backup object { projects: [ ... ] }
-      else if (jsonData && typeof jsonData === 'object' && Array.isArray(jsonData.projects)) {
-        importedList = jsonData.projects.filter((p: any) => p && typeof p === 'object' && p.client && p.specs && p.rates);
-      }
-
-      if (importedList.length === 0) {
-        return {
-          success: false,
-          message: 'El archivo JSON no contiene una estructura de proyecto válida de SolarSim Pro.',
-          count: 0,
-        };
-      }
-
-      // Sanitize each project to guarantee complete numeric integrity and valid defaults
-      importedList = importedList.map((raw) => {
-      // ADR 0003 (d): el dato del archivo si existe; si falta, la constante compartida (los ajustes del usuario no entran).
-      const assumptions = assumptionFields(raw);
-      return {
-        ...BENCHMARK_PROJECT,
-        ...raw,
-        id: typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : createProjectId(),
-        createdAt: raw.createdAt || new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-        status: raw.status || 'Draft',
-        client: {
-          ...BENCHMARK_PROJECT.client,
-          ...(raw.client || {}),
-          name: typeof raw.client?.name === 'string' ? raw.client.name.trim() : 'Cliente Importado',
-          projectId: raw.client?.projectId || 'SP-2026-001',
-          quoteNumber: raw.client?.quoteNumber || 'C-0001',
-          quoteValidityDays: assumptions.client.quoteValidityDays,
-        },
-        // Un archivo heredado (espejo) o nuevo (grupos) queda solo con grupos; la migración no cambia los resultados.
-        specs: normalizeIncomingSpecs({
-          ...BENCHMARK_LEGACY_SPECS,
-          ...(raw.specs || {}),
-          // El 80 % del caso de referencia no es un default: sin DOD válido, el del proyecto es el del motor.
-          // El espejo escalar sale del grupo principal; sin dato propio, DOD del motor y eficiencia sin dato.
-          ...importedBatteryMirror(raw.specs),
-          // Supuestos: el dato del archivo o la constante compartida; el 14 %, el 0.5 %, el $/W y $/kWp del caso de referencia no son un default.
-          ...assumptions.specs,
-          // Sin modo propio el archivo es simple, como un proyecto nuevo (el modo detallado del caso de referencia no es un default).
-          isDetailed: typeof raw.specs?.isDetailed === 'boolean' ? raw.specs.isDetailed : false,
-          pricePerKWpUSD: raw.specs?.pricePerKWpUSD,
-          // Un archivo sin grupos trae el espejo; sin cantidad o potencia válidas, el proyecto parte de 10 × 620 W.
-          panelCount: positive((raw.specs as LegacyProjectSpecs | undefined)?.panelCount) ?? 10,
-          panelPowerW: positive((raw.specs as LegacyProjectSpecs | undefined)?.panelPowerW) ?? 620,
-        }),
-        rates: {
-          ...BENCHMARK_PROJECT.rates,
-          ...(raw.rates || {}),
-          ...assumptions.rates,
-          energyCostPerKWh: typeof raw.rates?.energyCostPerKWh === 'number' && raw.rates.energyCostPerKWh > 0 ? raw.rates.energyCostPerKWh : 0.20,
-        },
-        financials: (() => {
-          const rawFin = raw.financials || {};
-          const fin = {
-            ...rawFin,
-            applyLey5707: rawFin.applyLey5707 !== undefined ? rawFin.applyLey5707 : true,
-            applyITBISExemption: rawFin.applyITBISExemption !== undefined ? rawFin.applyITBISExemption : true,
-            ...assumptions.financials,
-            customItems: Array.isArray(rawFin.customItems) ? rawFin.customItems : [],
-          };
-          delete (fin as any).customITBISSavedUSD;
-          delete (fin as any).customLey5707CreditUSD;
-          delete (fin as any).customCostUSD;
-          return fin;
-        })(),
-        monthlyConsumption: Array.isArray(raw.monthlyConsumption) && raw.monthlyConsumption.length === 12
-          ? raw.monthlyConsumption.map((v: any) => typeof v === 'number' && !isNaN(v) && v >= 0 ? v : 1000)
-          : [...BENCHMARK_PROJECT.monthlyConsumption],
-        customization: {
-          ...BENCHMARK_PROJECT.customization,
-          ...(raw.customization || {}),
-        },
-      };
-      });
-
+      const importedList = projectsInFile(jsonData).map(sanitizeProject);
+      if (!importedList.length) return { success: false, message: 'El archivo JSON no contiene una estructura de proyecto válida de SolarSim Pro.', count: 0 };
       const currentProjects = get().projects;
 
       // If a SINGLE project is imported, check for ID / quote conflict to offer Option C modal
       if (importedList.length === 1) {
-        const incoming = importedList[0];
-        const conflicting = currentProjects.find(
-          (p) =>
-            p.id === incoming.id ||
-            (p.client?.projectId && incoming.client?.projectId && p.client.projectId.trim().toLowerCase() === incoming.client.projectId.trim().toLowerCase()) ||
-            (p.client?.quoteNumber && incoming.client?.quoteNumber && p.client.quoteNumber.trim().toLowerCase() === incoming.client.quoteNumber.trim().toLowerCase())
-        );
-
-        if (conflicting) {
-          let reason = '';
-          if (conflicting.client?.projectId?.trim().toLowerCase() === incoming.client?.projectId?.trim().toLowerCase()) {
-            reason = `El ID de Proyecto "${incoming.client.projectId}" ya está registrado por "${conflicting.client.name}".`;
-          } else if (conflicting.client?.quoteNumber?.trim().toLowerCase() === incoming.client?.quoteNumber?.trim().toLowerCase()) {
-            reason = `El N° de Cotización "${incoming.client.quoteNumber}" ya está registrado por "${conflicting.client.name}".`;
-          } else {
-            reason = `El proyecto ya existe en tu catálogo ("${conflicting.client.name}").`;
-          }
-
-          set({
-            pendingImportConflict: {
-              incomingProject: incoming,
-              conflictingProject: conflicting,
-              reason,
-              ...(hasExtras(jsonData) ? { backup: jsonData } : {}),
-            },
-          });
-
-          return {
-            success: true,
-            message: 'Se detectó un conflicto de ID. Selecciona cómo deseas importarlo.',
-            count: 1,
-          };
+        const [incomingProject] = importedList, { projectId, quoteNumber } = incomingProject.client;
+        const sameProjectId = (p: ProjectSimulation) => sameCode(p.client?.projectId, projectId);
+        const sameQuote = (p: ProjectSimulation) => sameCode(p.client?.quoteNumber, quoteNumber);
+        const conflictingProject = currentProjects.find((p) => p.id === incomingProject.id || sameProjectId(p) || sameQuote(p));
+        if (conflictingProject) {
+          const owner = conflictingProject.client.name;
+          const reason = sameProjectId(conflictingProject) ? `El ID de Proyecto "${projectId}" ya está registrado por "${owner}".`
+            : sameQuote(conflictingProject) ? `El N° de Cotización "${quoteNumber}" ya está registrado por "${owner}".`
+              : `El proyecto ya existe en tu catálogo ("${owner}").`;
+          set({ pendingImportConflict: { incomingProject, conflictingProject, reason, ...(hasExtras(jsonData) ? { backup: jsonData } : {}) } });
+          return { success: true, message: 'Se detectó un conflicto de ID. Selecciona cómo deseas importarlo.', count: 1 };
         }
       }
 
       // If no conflict or multiple projects in backup, process directly with unique IDs
       const existingIds = new Set(currentProjects.map((p) => p.id));
-      const incoming: ProjectSimulation[] = [];
       const importedAs = new Map<string, string>();
-
-      for (const proj of importedList) {
-        let finalId = proj.id;
-        if (!finalId || existingIds.has(finalId)) {
-          finalId = createProjectId("proj-imported");
-        }
-        existingIds.add(finalId);
-        importedAs.set(proj.id, finalId);
-
-        const currentUser = get().syncSettings?.currentUser;
-        incoming.push({
-          ...proj,
-          commercial: commercialCopy(proj, currentUser || undefined),
-          proposalLink: undefined,
-          id: finalId,
-          updatedAt: new Date().toISOString(),
-          organizationId: currentUser?.organizationId,
-          syncServerUrl: currentUser ? get().syncSettings.serverUrl.trim().replace(/\/+$/, '') : undefined,
-          version: 1,
-          baseVersion: 0,
-          syncStatus: currentUser ? 'pending' : 'local_only',
-        });
-      }
+      const incoming = importedList.map((project) => {
+        const id = existingIds.has(project.id) ? createProjectId('proj-imported') : project.id;
+        existingIds.add(id);
+        importedAs.set(project.id, id);
+        return asNewProject(project, id);
+      });
 
       // En la misma escritura que las propuestas: una sincronización nunca las sube con un enlace sin destino.
       const links = fileLinks(importedList, importedAs);
-      importedList.forEach((proj, index) => { if (links.has(proj.id) && importedAs.get(proj.id) === incoming[index].id) incoming[index].proposalLink = links.get(proj.id); });
+      importedList.forEach(({ id }, index) => { if (links.has(id) && importedAs.get(id) === incoming[index].id) incoming[index].proposalLink = links.get(id); });
       const restored = restoreFile(jsonData, incoming, importedAs);
-      const processedProjects = restored.projects;
-      const newProjectsList = [...processedProjects, ...currentProjects];
-      const firstImportedId = processedProjects[0].id;
-
-      set({
-        ...restored.patch,
-        projects: newProjectsList,
-        activeProjectId: firstImportedId,
-        activeView: 'simulator',
-        saveFeedbackMessage: `¡${processedProjects.length} ${
-          processedProjects.length === 1 ? 'proyecto importado' : 'proyectos importados'
-        } con éxito!`,
-      });
-      const imported = get().projects.find((p) => p.id === firstImportedId);
-      if (imported) get().activateUndoJournal(imported); // la importada empieza con su propia base de deshacer
-
-      if (get().syncSettings.autoSyncEnabled && get().syncSettings.authToken) {
-        get().triggerAutoSync(true);
-      }
-
-      setTimeout(() => set({ saveFeedbackMessage: null }), 4000);
-
-      return {
-        success: true,
-        message: `Se importaron ${processedProjects.length} proyecto(s) correctamente.`,
-        count: processedProjects.length,
-        restored,
-      };
+      const { projects } = restored, count = projects.length;
+      openImported(projects[0].id, `¡${count} ${count === 1 ? 'proyecto importado' : 'proyectos importados'} con éxito!`, { ...restored.patch, projects: [...projects, ...currentProjects] });
+      return { success: true, message: `Se importaron ${count} proyecto(s) correctamente.`, count, restored };
     } catch (err: any) {
       console.error('Error importing project JSON:', err);
-      return {
-        success: false,
-        message: `Error al procesar el archivo: ${err?.message || 'Formato inválido'}`,
-        count: 0,
-      };
+      return { success: false, message: `Error al procesar el archivo: ${err?.message || 'Formato inválido'}`, count: 0 };
     }
   };
 
@@ -358,43 +300,15 @@ export const createImportExportSlice: SimulationSlice<ImportExportSlice> = (set,
     const targetId = id || get().activeProjectId;
     const project = get().projects.find((p) => p.id === targetId) || get().getActiveProject();
     if (!project) return;
-
-    const exportPayload = {
-      app: 'SolarSim Pro',
-      version: '2.19.1',
-      exportedAt: new Date().toISOString(),
-      type: 'single_project',
-      project,
-    };
-
     const clientName = safeFileBase((project.client.name || '').slice(0, 80)) || 'Proyecto';
-    const projId = project.client.projectId || 'SP-2026';
-    const filename = safeFileName(`SolarSim - ${clientName} - ${projId}`, 'json');
-
-    downloadJsonFile(filename, exportPayload);
-
-    set({ saveFeedbackMessage: `¡Proyecto "${project.client.name}" exportado como JSON!` });
-    setTimeout(() => set({ saveFeedbackMessage: null }), 3500);
+    exportFile(safeFileName(`SolarSim - ${clientName} - ${project.client.projectId || 'SP-2026'}`, 'json'), 'single_project', { project },
+      `¡Proyecto "${project.client.name}" exportado como JSON!`);
   },
 
   exportAllProjectsAsJSON: () => {
     const { projects } = get();
-    const exportPayload = {
-      app: 'SolarSim Pro',
-      version: '2.19.1',
-      exportedAt: new Date().toISOString(),
-      type: 'projects_backup',
-      totalProjects: projects.length,
-      projects,
-    };
-
-    const dateStr = new Date().toISOString().split('T')[0];
-    const filename = `SolarSim_Pro_Backup_Proyectos_${dateStr}.json`;
-
-    downloadJsonFile(filename, exportPayload);
-
-    set({ saveFeedbackMessage: `¡Respaldo de ${projects.length} proyectos exportado!` });
-    setTimeout(() => set({ saveFeedbackMessage: null }), 3500);
+    exportFile(`SolarSim_Pro_Backup_Proyectos_${new Date().toISOString().split('T')[0]}.json`, 'projects_backup', { totalProjects: projects.length, projects },
+      `¡Respaldo de ${projects.length} proyectos exportado!`);
   },
 
   importProjectsFromJSON: (jsonData: any) => {
@@ -406,7 +320,7 @@ export const createImportExportSlice: SimulationSlice<ImportExportSlice> = (set,
     if (!extras) return projects;
     if (!restored) {
       set(patch);
-      if (get().syncSettings.autoSyncEnabled && get().syncSettings.authToken) get().triggerAutoSync(true);
+      syncNow();
     }
     return {
       success: projects.success || extras.success,
@@ -418,39 +332,13 @@ export const createImportExportSlice: SimulationSlice<ImportExportSlice> = (set,
   resolveImportConflict: (strategy) => {
     const conflict = get().pendingImportConflict;
     if (!conflict) return;
-
     const { incomingProject, conflictingProject } = conflict;
-    const currentProjects = get().projects;
-    const currentUser = get().syncSettings?.currentUser;
-    let updatedProjects: ProjectSimulation[] = [];
-    let targetActiveId = '';
-    let toastMsg = '';
+    const currentProjects = get().projects, overwrite = strategy === 'overwrite';
+    let imported: ProjectSimulation;
+    let message: string;
 
-    if (strategy === 'next_sequence') {
-      const nextSeq = generateNextProjectSequence(currentProjects);
-      const newId = createProjectId("proj-imported");
-      const newProj: ProjectSimulation = {
-        ...incomingProject,
-        commercial: commercialCopy(incomingProject, currentUser || undefined),
-        proposalLink: undefined,
-        id: newId,
-        updatedAt: new Date().toISOString(),
-        organizationId: currentUser?.organizationId,
-          syncServerUrl: currentUser ? get().syncSettings.serverUrl.trim().replace(/\/+$/, '') : undefined,
-          version: 1,
-          baseVersion: 0,
-          syncStatus: currentUser ? 'pending' : 'local_only',
-        client: {
-          ...incomingProject.client,
-          projectId: nextSeq.projectId,
-          quoteNumber: nextSeq.quoteNumber,
-        },
-      };
-      updatedProjects = [newProj, ...currentProjects];
-      targetActiveId = newId;
-      toastMsg = `¡Proyecto importado con nuevo ID asignado (${nextSeq.projectId})!`;
-    } else if (strategy === 'overwrite') {
-      const updatedProj: ProjectSimulation = {
+    if (overwrite) {
+      imported = {
         ...incomingProject,
         // Importing technical content must not replace destination-owned history or links.
         commercial: conflictingProject.commercial,
@@ -462,60 +350,27 @@ export const createImportExportSlice: SimulationSlice<ImportExportSlice> = (set,
         version: conflictingProject.version,
         ...projectMutationMetadata(conflictingProject, get().syncSettings),
       };
-      updatedProjects = currentProjects.map((p) => (p.id === conflictingProject.id ? updatedProj : p));
-      targetActiveId = conflictingProject.id;
-      toastMsg = `¡Proyecto "${incomingProject.client.name}" sobrescrito con éxito!`;
-    } else if (strategy === 'copy_version') {
-      const newId = createProjectId("proj-imported");
-      const dupIdentifiers = generateDuplicateProjectIdentifiers(incomingProject, currentProjects);
-      const newProj: ProjectSimulation = {
-        ...incomingProject,
-        commercial: commercialCopy(incomingProject, currentUser || undefined),
-        proposalLink: undefined,
-        id: newId,
-        updatedAt: new Date().toISOString(),
-        organizationId: currentUser?.organizationId,
-          syncServerUrl: currentUser ? get().syncSettings.serverUrl.trim().replace(/\/+$/, '') : undefined,
-          version: 1,
-          baseVersion: 0,
-          syncStatus: currentUser ? 'pending' : 'local_only',
-        client: {
-          ...incomingProject.client,
-          name: dupIdentifiers.cleanName,
-          projectId: dupIdentifiers.projectId,
-          quoteNumber: dupIdentifiers.quoteNumber,
-        },
-      };
-      updatedProjects = [newProj, ...currentProjects];
-      targetActiveId = newId;
-      toastMsg = `¡Proyecto importado como versión (${newProj.client.projectId})!`;
+      message = `¡Proyecto "${incomingProject.client.name}" sobrescrito con éxito!`;
+    } else if (strategy === 'next_sequence') {
+      const sequence = generateNextProjectSequence(currentProjects);
+      imported = asNewProject(incomingProject, createProjectId('proj-imported'), { ...incomingProject.client, ...sequence });
+      message = `¡Proyecto importado con nuevo ID asignado (${sequence.projectId})!`;
+    } else {
+      const { cleanName: name, projectId, quoteNumber } = generateDuplicateProjectIdentifiers(incomingProject, currentProjects);
+      imported = asNewProject(incomingProject, createProjectId('proj-imported'), { ...incomingProject.client, name, projectId, quoteNumber });
+      message = `¡Proyecto importado como versión (${projectId})!`;
     }
 
-    const { projects: [target], patch, extras } = restoreFile(conflict.backup, updatedProjects.filter((p) => p.id === targetActiveId), new Map([[incomingProject.id, targetActiveId]]));
+    const { projects: [target], patch, extras } = restoreFile(conflict.backup, [imported], new Map([[incomingProject.id, imported.id]]));
     // Al sobrescribir, la propuesta conserva su cliente y su carpeta si los del archivo no existen aquí.
-    const kept = strategy === 'overwrite' ? { clientId: target.clientId ?? conflictingProject.clientId, folderId: target.folderId ?? conflictingProject.folderId } : {};
-    set({
+    const entry = overwrite ? { ...target, clientId: target.clientId ?? conflictingProject.clientId, folderId: target.folderId ?? conflictingProject.folderId } : target;
+    openImported(entry.id, extras ? `${message} ${extras.message}` : message, {
       ...patch,
-      projects: updatedProjects.map((p) => (p.id === targetActiveId ? { ...target, ...kept } : p)),
-      activeProjectId: targetActiveId,
-      activeView: 'simulator',
+      projects: overwrite ? currentProjects.map((p) => (p.id === entry.id ? entry : p)) : [entry, ...currentProjects],
       pendingImportConflict: null,
-      saveFeedbackMessage: extras ? `${toastMsg} ${extras.message}` : toastMsg,
-    });
-    // Sobrescribir cambia el contenido: el diario anterior se descarta (también si era la propuesta abierta).
-    if (strategy === 'overwrite') get().forgetUndoJournal(targetActiveId);
-    const imported = get().projects.find((p) => p.id === targetActiveId);
-    if (imported) get().activateUndoJournal(imported);
-
-    if (get().syncSettings.autoSyncEnabled && get().syncSettings.authToken) {
-      get().triggerAutoSync(true);
-    }
-
-    setTimeout(() => set({ saveFeedbackMessage: null }), 4000);
+    }, overwrite);
   },
 
-  cancelImportConflict: () => {
-    set({ pendingImportConflict: null });
-  },
+  cancelImportConflict: () => set({ pendingImportConflict: null }),
   };
 };

@@ -1,6 +1,5 @@
 import type { Hono } from "hono";
 import type { PoolClient } from "pg";
-import { isWriterRole } from "../../../shared/permissions.js";
 import { REFERENCE_EQUIPMENT_IDS } from "../../../shared/referenceEquipment.js";
 import {
   PRICE_OBSERVATION_LIMITS,
@@ -11,14 +10,10 @@ import {
   type GenericPriceInfo,
   type ObservationInput,
 } from "../../../shared/equipmentPrices.js";
-import {
-  parsePriceHistoryFilter,
-  supplierKey,
-  type PriceHistoryFilter,
-} from "../../../shared/priceHistoryFilter.js";
+import { parsePriceHistoryFilter, supplierKey, type PriceHistoryFilter } from "../../../shared/priceHistoryFilter.js";
 import type { AuthUser, Dependencies } from "../dependencies.js";
-import { lockCurrentMembership } from "../membership.js";
-import { readObjectBody } from "../request.js";
+import { isVersion, orgRoutes, refuse } from "../http/orgRoute.js";
+import { iso, many, one, type Row } from "../sql.js";
 
 const REFERENCE_ORGANIZATION = "org-electsun-default";
 const REFERENCE_IDS = new Set<string>(REFERENCE_EQUIPMENT_IDS);
@@ -34,130 +29,78 @@ const PRICE_TYPE_SQL = `CASE WHEN o.kind = 'generic' THEN 'generic'
  * WHERE fragments for a history filter, same meaning as `matchesPriceHistoryFilter`. Parameters are appended to
  * `params` (placeholders continue from its length).
  */
-function historyFilterSql(
-  filter: PriceHistoryFilter,
-  params: unknown[],
-): string {
-  const clauses: string[] = [];
-  const bind = (value: unknown) => {
-    params.push(value);
-    return `$${params.length}`;
-  };
-  if (filter.from)
-    clauses.push(`o.observed_at >= ${bind(filter.from)}::timestamptz`);
-  if (filter.to)
-    clauses.push(`o.observed_at <= ${bind(filter.to)}::timestamptz`);
-  if (filter.types?.length)
-    clauses.push(`(${PRICE_TYPE_SQL}) = ANY(${bind(filter.types)}::text[])`);
-  if (filter.suppliers?.length)
-    clauses.push(
+function historyFilterSql(filter: PriceHistoryFilter, params: unknown[]): string {
+  const bind = (value: unknown) => `$${params.push(value)}`;
+  const clauses = [
+    filter.from && `o.observed_at >= ${bind(filter.from)}::timestamptz`,
+    filter.to && `o.observed_at <= ${bind(filter.to)}::timestamptz`,
+    filter.types?.length && `(${PRICE_TYPE_SQL}) = ANY(${bind(filter.types)}::text[])`,
+    filter.suppliers?.length &&
       `((${PRICE_TYPE_SQL}) <> 'supplier' OR ${SUPPLIER_KEY_SQL} = ANY(${bind(filter.suppliers.map(supplierKey))}::text[]))`,
-    );
-  if (filter.currency)
-    clauses.push(
-      `COALESCE(o.original_currency, 'USD') = ${bind(filter.currency)}`,
-    );
-  return clauses.map((clause) => ` AND ${clause}`).join("");
+    filter.currency && `COALESCE(o.original_currency, 'USD') = ${bind(filter.currency)}`,
+  ];
+  return clauses.map((clause) => (clause ? ` AND ${clause}` : "")).join("");
 }
 
-type Row = Record<string, any>;
-const iso = (value: unknown) =>
-  value instanceof Date
-    ? value.toISOString()
-    : value == null
-      ? null
-      : String(value);
+/** Optional field of a record: omitted when the column is empty. */
+const optional = <K extends string, V>(key: K, value: V | null | undefined) =>
+  (value ? { [key]: value } : {}) as { [P in K]?: V };
+/** The content of a record as the client sent it (shared/equipmentPrices.ts), from its database row. */
+const observationContent = (row: Row) => ({
+  id: row.id,
+  equipmentId: row.equipment_id,
+  kind: row.kind,
+  priceUSD: Number(row.price_usd),
+  source: row.source,
+  ...optional("originalCurrency", row.original_currency),
+  ...(row.original_price == null ? {} : { originalPrice: Number(row.original_price) }),
+  ...optional("supplierName", row.supplier_name),
+  ...optional("supplierOfferId", row.supplier_offer_id),
+  ...optional("projectId", row.project_id),
+  ...optional("derivedFromId", row.derived_from_id),
+});
 
-/** Database row → API record (shared/equipmentPrices.ts). Optional client fields are omitted when absent. */
-function observationJson(row: Row): EquipmentPriceObservation {
-  const out: EquipmentPriceObservation = {
-    id: row.id,
-    seq: Number(row.seq),
-    equipmentId: row.equipment_id,
-    kind: row.kind,
-    priceUSD: Number(row.price_usd),
-    source: row.source,
-    observedAt: iso(row.observed_at) as string,
-    createdById: row.created_by_id ?? null,
-    createdAt: iso(row.created_at) as string,
-    voidedAt: iso(row.voided_at),
-    voidedById: row.voided_by_id ?? null,
-  };
-  if (row.original_currency) out.originalCurrency = row.original_currency;
-  if (row.original_price != null)
-    out.originalPrice = Number(row.original_price);
-  if (row.supplier_name) out.supplierName = row.supplier_name;
-  if (row.supplier_offer_id) out.supplierOfferId = row.supplier_offer_id;
-  if (row.project_id) out.projectId = row.project_id;
-  if (row.derived_from_id) out.derivedFromId = row.derived_from_id;
-  if ("created_by_name" in row) out.createdByName = row.created_by_name ?? null;
-  if ("project_name" in row) {
-    out.projectName = row.project_name ?? null;
-    out.projectCode = row.project_code ?? null;
-  }
-  return out;
-}
+/** Database row → API record. Optional client fields are omitted when absent. */
+const observationJson = (row: Row): EquipmentPriceObservation => ({
+  ...observationContent(row),
+  seq: Number(row.seq),
+  observedAt: iso(row.observed_at)!,
+  createdById: row.created_by_id ?? null,
+  createdAt: iso(row.created_at)!,
+  voidedAt: iso(row.voided_at),
+  voidedById: row.voided_by_id ?? null,
+  ...("created_by_name" in row ? { createdByName: row.created_by_name ?? null } : {}),
+  ...("project_name" in row ? { projectName: row.project_name ?? null, projectCode: row.project_code ?? null } : {}),
+});
 
 /**
  * Same record as one already stored? `observed_at` was clamped to the insertion time when the client sent a future
  * date (then it equals `created_at`), so a replay of that record is still the same content.
  */
 function sameContent(row: Row, input: ObservationInput): boolean {
-  const optional = (value: unknown) => (value == null ? undefined : value);
-  const number = (value: unknown) =>
-    value == null ? undefined : Number(value);
-  const stored = (row.observed_at as Date).getTime();
-  const created = (row.created_at as Date).getTime();
-  const requested = Date.parse(input.observedAt);
-  return (
-    row.equipment_id === input.equipmentId &&
-    row.kind === input.kind &&
-    Number(row.price_usd) === input.priceUSD &&
-    optional(row.original_currency) === input.originalCurrency &&
-    number(row.original_price) === input.originalPrice &&
-    row.source === input.source &&
-    optional(row.supplier_name) === input.supplierName &&
-    optional(row.supplier_offer_id) === input.supplierOfferId &&
-    optional(row.project_id) === input.projectId &&
-    optional(row.derived_from_id) === input.derivedFromId &&
-    (stored === requested || (stored === created && requested >= created))
-  );
+  const { observedAt, ...content } = input;
+  const stored = row.observed_at.getTime();
+  const requested = Date.parse(observedAt);
+  const saved: Row = observationContent(row);
+  const same = Object.keys({ ...saved, ...content }).every((key) => saved[key] === (content as Row)[key]);
+  return same && (stored === requested || (stored === row.created_at.getTime() && requested >= stored));
 }
 
 /** Equipment ids the organization cannot price: another organization's private models (reference ones are shared). */
-async function foreignEquipment(
-  client: PoolClient,
-  user: AuthUser,
-  ids: string[],
-): Promise<Set<string>> {
+async function foreignEquipment(db: PoolClient, user: AuthUser, ids: string[]): Promise<Set<string>> {
   if (!ids.length) return new Set();
-  const rows = (
-    await client.query<{ id: string; organization_id: string | null }>(
-      "SELECT id, organization_id FROM equipment_catalog WHERE id = ANY($1::varchar[])",
-      [ids],
-    )
-  ).rows;
-  return new Set(
-    rows
-      .filter(
-        (row) =>
-          row.organization_id !== user.organizationId &&
-          !(
-            REFERENCE_IDS.has(row.id) &&
-            row.organization_id === REFERENCE_ORGANIZATION
-          ),
-      )
-      .map((row) => row.id),
-  );
+  const rows = await many(db, "SELECT id, organization_id FROM equipment_catalog WHERE id = ANY($1::varchar[])", [ids]);
+  const shared = (row: Row) => REFERENCE_IDS.has(row.id) && row.organization_id === REFERENCE_ORGANIZATION;
+  return new Set(rows.filter((r) => r.organization_id !== user.organizationId && !shared(r)).map((r) => r.id));
 }
 
-async function insertObservation(
-  client: PoolClient,
-  user: AuthUser,
-  input: ObservationInput,
-): Promise<Row | undefined> {
+const FIND_OBSERVATION = "SELECT * FROM equipment_price_observations WHERE organization_id=$1 AND id=$2";
+
+/** Stores one record; the same id again is a `duplicate` with the same content and a `conflict` with another one. */
+async function recordObservation(db: PoolClient, user: AuthUser, input: ObservationInput): Promise<Row> {
   // One clock reading for both columns: a clamped `observed_at` equals `created_at` (see sameContent).
-  const result = await client.query(
+  const inserted = await one(
+    db,
     `WITH t AS (SELECT clock_timestamp() AS now)
      INSERT INTO equipment_price_observations
        (organization_id,id,equipment_id,kind,price_usd,original_currency,original_price,source,supplier_name,
@@ -166,257 +109,136 @@ async function insertObservation(
      ON CONFLICT (organization_id,id) DO NOTHING
      RETURNING *`,
     [
-      user.organizationId,
-      input.id,
-      input.equipmentId,
-      input.kind,
-      input.priceUSD,
-      input.originalCurrency ?? null,
-      input.originalPrice ?? null,
-      input.source,
-      input.supplierName ?? null,
-      input.supplierOfferId ?? null,
-      input.projectId ?? null,
-      input.derivedFromId ?? null,
-      input.observedAt,
-      user.id,
+      ...[user.organizationId, input.id, input.equipmentId, input.kind, input.priceUSD],
+      ...[input.originalCurrency ?? null, input.originalPrice ?? null, input.source, input.supplierName ?? null],
+      ...[input.supplierOfferId ?? null, input.projectId ?? null, input.derivedFromId ?? null],
+      ...[input.observedAt, user.id],
     ],
   );
-  return result.rows[0];
+  if (inserted) return { status: "created", observation: observationJson(inserted) };
+  const existing = (await one(db, FIND_OBSERVATION, [user.organizationId, input.id]))!;
+  return sameContent(existing, input)
+    ? { status: "duplicate", observation: observationJson(existing) }
+    : { status: "conflict" };
 }
 
-export function registerEquipmentPriceRoutes(
-  app: Hono,
-  { pool, authenticate }: Dependencies,
-): void {
-  app.post("/api/equipment-prices/batch", async (c) => {
-    const user = await authenticate(c);
-    if (!user) return c.json({ error: "No autorizado" }, 401);
-    if (!isWriterRole(user.role))
-      return c.json({ error: "Permisos insuficientes" }, 403);
-    const body = await readObjectBody(c);
-    const observations = body.observations ?? [];
-    const voids = body.voids ?? [];
-    if (
-      !Array.isArray(observations) ||
-      !Array.isArray(voids) ||
-      observations.length > PRICE_OBSERVATION_LIMITS.batchObservations ||
-      voids.length > PRICE_OBSERVATION_LIMITS.batchVoids
-    )
-      return c.json(
-        {
-          error: `Lote de precios inválido (máximo ${PRICE_OBSERVATION_LIMITS.batchObservations} registros y ${PRICE_OBSERVATION_LIMITS.batchVoids} anulaciones)`,
-        },
-        400,
-      );
-    const client = await pool.connect();
-    try {
-      await client.query("BEGIN");
-      // Membership lock only: price records never take the project lock.
-      const denied = await lockCurrentMembership(client, user, true);
-      if (denied) {
-        await client.query("ROLLBACK");
-        return c.json({ error: "La sesión o los permisos cambiaron" }, denied);
-      }
-      const validated = observations.map((entry: unknown) =>
-        validateObservation(entry),
-      );
-      const foreign = await foreignEquipment(client, user, [
-        ...new Set(
-          validated.flatMap((v) => (v.ok ? [v.value.equipmentId] : [])),
-        ),
-      ]);
-      const observationResults: Record<string, unknown>[] = [];
+async function voidObservation(db: PoolClient, user: AuthUser, id: string): Promise<string> {
+  const voided = await one(
+    db,
+    `UPDATE equipment_price_observations SET voided_at=clock_timestamp(), voided_by_id=$3
+     WHERE organization_id=$1 AND id=$2 AND voided_at IS NULL RETURNING id`,
+    [user.organizationId, id, user.id],
+  );
+  if (voided) return "voided";
+  // not_found: the record may still be on its way from another client; the caller retries.
+  return (await one(db, FIND_OBSERVATION, [user.organizationId, id])) ? "already_voided" : "not_found";
+}
+
+const { batchObservations, batchVoids, historyPage } = PRICE_OBSERVATION_LIMITS;
+const reportedId = (entry: unknown) => {
+  const id = (entry as { id?: unknown } | null)?.id;
+  return typeof id === "string" ? id.slice(0, 64) : null;
+};
+
+export function registerEquipmentPriceRoutes(app: Hono, deps: Dependencies): void {
+  const { pool } = deps;
+  const api = orgRoutes(app, deps);
+
+  api.post("/api/equipment-prices/batch", { role: "writer" }, async ({ user, body, tx }) => {
+    const data = await body();
+    const observations = data.observations ?? [];
+    const voids = data.voids ?? [];
+    const isBatch = (value: unknown, max: number) => Array.isArray(value) && value.length <= max;
+    if (!isBatch(observations, batchObservations) || !isBatch(voids, batchVoids))
+      refuse(400, `Lote de precios inválido (máximo ${batchObservations} registros y ${batchVoids} anulaciones)`);
+    // Membership lock only: price records never take the project lock.
+    return tx(async (db) => {
+      const validated = (observations as unknown[]).map((entry) => validateObservation(entry));
+      const equipmentIds = validated.flatMap((v) => (v.ok ? [v.value.equipmentId] : []));
+      const foreign = await foreignEquipment(db, user, [...new Set(equipmentIds)]);
+      const observationResults: Row[] = [];
       // Records first, then voids: a batch can create a record and void it.
       for (const [index, check] of validated.entries()) {
-        const rawId = (observations[index] as { id?: unknown } | null)?.id;
-        const id = typeof rawId === "string" ? rawId.slice(0, 64) : null;
-        if (!check.ok) {
-          observationResults.push({
-            id,
-            status: "rejected",
-            reason: "invalid",
-            error: check.error,
-          });
-          continue;
-        }
-        const input = check.value;
-        if (foreign.has(input.equipmentId)) {
-          observationResults.push({
-            id,
-            status: "rejected",
-            reason: "foreign_equipment",
-          });
-          continue;
-        }
-        const inserted = await insertObservation(client, user, input);
-        if (inserted) {
-          observationResults.push({
-            id,
-            status: "created",
-            observation: observationJson(inserted),
-          });
-          continue;
-        }
-        const existing = (
-          await client.query(
-            "SELECT * FROM equipment_price_observations WHERE organization_id=$1 AND id=$2",
-            [user.organizationId, input.id],
-          )
-        ).rows[0];
-        observationResults.push(
-          sameContent(existing, input)
-            ? {
-                id,
-                status: "duplicate",
-                observation: observationJson(existing),
-              }
-            : { id, status: "conflict" },
-        );
+        const result = !check.ok
+          ? { status: "rejected", reason: "invalid", error: check.error }
+          : foreign.has(check.value.equipmentId)
+            ? { status: "rejected", reason: "foreign_equipment" }
+            : await recordObservation(db, user, check.value);
+        observationResults.push({ id: reportedId(observations[index]), ...result });
       }
-      const voidResults: Record<string, unknown>[] = [];
-      for (const entry of voids as unknown[]) {
-        const id = (entry as { id?: unknown } | null)?.id;
-        if (!isObservationId(id)) {
-          voidResults.push({
-            id: typeof id === "string" ? id.slice(0, 64) : null,
-            status: "rejected",
-          });
-          continue;
-        }
-        const voided = await client.query(
-          `UPDATE equipment_price_observations SET voided_at=clock_timestamp(), voided_by_id=$3
-           WHERE organization_id=$1 AND id=$2 AND voided_at IS NULL RETURNING id`,
-          [user.organizationId, id, user.id],
-        );
-        if (voided.rowCount) {
-          voidResults.push({ id, status: "voided" });
-          continue;
-        }
-        const exists = await client.query(
-          "SELECT 1 FROM equipment_price_observations WHERE organization_id=$1 AND id=$2",
-          [user.organizationId, id],
-        );
-        // not_found: the record may still be on its way from another client; the caller retries.
-        voidResults.push({
-          id,
-          status: exists.rowCount ? "already_voided" : "not_found",
-        });
+      const voidResults: Row[] = [];
+      for (const entry of voids) {
+        const id = entry?.id;
+        const status = isObservationId(id) ? await voidObservation(db, user, id) : "rejected";
+        voidResults.push({ id: reportedId(entry), status });
       }
-      await client.query("COMMIT");
-      return c.json({
-        success: true,
-        observations: observationResults,
-        voids: voidResults,
-      });
-    } catch (error) {
-      await client.query("ROLLBACK");
-      throw error;
-    } finally {
-      client.release();
-    }
+      return { success: true, observations: observationResults, voids: voidResults };
+    });
   });
 
   /** History of one equipment, newest first, paginated by `seq`. Plain read: no locks. */
-  app.get("/api/equipment-prices", async (c) => {
-    const user = await authenticate(c);
-    if (!user) return c.json({ error: "No autorizado" }, 401);
-    const equipmentId = c.req.query("equipmentId") ?? "";
-    const limitText = c.req.query("limit");
-    const beforeText = c.req.query("before");
-    const limit =
-      limitText === undefined ? DEFAULT_HISTORY_LIMIT : Number(limitText);
-    const before =
-      beforeText === undefined || beforeText === ""
-        ? null
-        : /^\d{1,18}$/.test(beforeText)
-          ? beforeText
-          : undefined;
+  api.get("/api/equipment-prices", async ({ c, user: { organizationId } }) => {
+    const { equipmentId = "", limit: limitText, before: beforeText } = c.req.query();
+    const limit = limitText === undefined ? DEFAULT_HISTORY_LIMIT : Number(limitText);
+    const before = beforeText || null;
     if (
       !equipmentId ||
       equipmentId.length > PRICE_OBSERVATION_LIMITS.equipmentId ||
       hasNulCharacter(equipmentId) ||
-      !Number.isSafeInteger(limit) ||
-      limit < 1 ||
-      limit > PRICE_OBSERVATION_LIMITS.historyPage ||
-      before === undefined
+      !isVersion(limit) ||
+      limit > historyPage ||
+      (before && !/^\d{1,18}$/.test(before))
     )
-      return c.json(
-        {
-          error: `Consulta de historial inválida (equipmentId, limit ≤ ${PRICE_OBSERVATION_LIMITS.historyPage}, before)`,
-        },
-        400,
-      );
+      refuse(400, `Consulta de historial inválida (equipmentId, limit ≤ ${historyPage}, before)`);
     const filter = parsePriceHistoryFilter(c.req.queries() ?? {});
-    if (!filter.ok)
-      return c.json(
-        { error: `Filtro de historial inválido: ${filter.error}` },
-        400,
-      );
+    if (!filter.ok) return refuse(400, `Filtro de historial inválido: ${filter.error}`);
     // The proposal name comes from the organization's own project while it exists (trash included).
-    const params: unknown[] = [user.organizationId, equipmentId, before, limit];
-    const rows = (
-      await pool.query(
-        `SELECT o.*, u.name AS created_by_name, p.client_name AS project_name, p.project_code
-         FROM equipment_price_observations o
-         LEFT JOIN users u ON u.id = o.created_by_id
-         LEFT JOIN projects p ON p.id = o.project_id AND p.organization_id = o.organization_id
-         WHERE o.organization_id=$1 AND o.equipment_id=$2 AND ($3::bigint IS NULL OR o.seq < $3::bigint)${historyFilterSql(filter.value, params)}
-         ORDER BY o.seq DESC
-         LIMIT $4`,
-        params,
-      )
-    ).rows;
+    const params: unknown[] = [organizationId, equipmentId, before, limit];
+    const rows = await many(
+      pool,
+      `SELECT o.*, u.name AS created_by_name, p.client_name AS project_name, p.project_code
+       FROM equipment_price_observations o
+       LEFT JOIN users u ON u.id = o.created_by_id
+       LEFT JOIN projects p ON p.id = o.project_id AND p.organization_id = o.organization_id
+       WHERE o.organization_id=$1 AND o.equipment_id=$2 AND ($3::bigint IS NULL OR o.seq < $3::bigint)${historyFilterSql(filter.value, params)}
+       ORDER BY o.seq DESC
+       LIMIT $4`,
+      params,
+    );
     const observations = rows.map(observationJson);
+    const nextBefore = observations.length === limit ? (observations.at(-1)?.seq ?? null) : null;
+    if (before !== null) return { success: true, observations, nextBefore };
     // First page only: every supplier of the whole history (live records, unfiltered), one per normalized name with
     // its latest spelling, so the filter can offer suppliers the loaded pages do not show.
-    const suppliers =
-      before === null
-        ? (
-            await pool.query<{ supplier_name: string }>(
-              `SELECT supplier_name FROM (
-                 SELECT DISTINCT ON (${SUPPLIER_KEY_SQL}) ${SUPPLIER_KEY_SQL} AS key, o.supplier_name
-                 FROM equipment_price_observations o
-                 WHERE o.organization_id=$1 AND o.equipment_id=$2 AND o.voided_at IS NULL
-                   AND (${PRICE_TYPE_SQL}) = 'supplier'
-                 ORDER BY ${SUPPLIER_KEY_SQL}, o.seq DESC
-               ) s ORDER BY key`,
-              [user.organizationId, equipmentId],
-            )
-          ).rows.map((row) => row.supplier_name)
-        : undefined;
-    return c.json({
-      success: true,
-      observations,
-      nextBefore:
-        observations.length === limit
-          ? (observations.at(-1)?.seq ?? null)
-          : null,
-      ...(suppliers ? { suppliers } : {}),
-    });
+    const suppliers = await many(
+      pool,
+      `SELECT supplier_name FROM (
+         SELECT DISTINCT ON (${SUPPLIER_KEY_SQL}) ${SUPPLIER_KEY_SQL} AS key, o.supplier_name
+         FROM equipment_price_observations o
+         WHERE o.organization_id=$1 AND o.equipment_id=$2 AND o.voided_at IS NULL
+           AND (${PRICE_TYPE_SQL}) = 'supplier'
+         ORDER BY ${SUPPLIER_KEY_SQL}, o.seq DESC
+       ) s ORDER BY key`,
+      [organizationId, equipmentId],
+    );
+    return { success: true, observations, nextBefore, suppliers: suppliers.map((row) => row.supplier_name) };
   });
 
   /** Current generic price per equipment, without equipment the organization hid. Plain read: no locks. */
-  app.get("/api/equipment-prices/generic", async (c) => {
-    const user = await authenticate(c);
-    if (!user) return c.json({ error: "No autorizado" }, 401);
-    const rows = (
-      await pool.query(
-        `SELECT DISTINCT ON (o.equipment_id) o.equipment_id, o.price_usd, o.observed_at, o.id
-         FROM equipment_price_observations o
-         WHERE o.organization_id=$1 AND o.kind='generic' AND o.voided_at IS NULL
-           AND NOT EXISTS (SELECT 1 FROM equipment_tombstones t WHERE t.organization_id=$1 AND t.id=o.equipment_id)
-         ORDER BY o.equipment_id, o.seq DESC`,
-        [user.organizationId],
-      )
-    ).rows;
-    const prices: Record<string, GenericPriceInfo> = {};
-    for (const row of rows)
-      prices[row.equipment_id] = {
-        priceUSD: Number(row.price_usd),
-        observedAt: iso(row.observed_at) as string,
-        observationId: row.id,
-      };
-    return c.json({ success: true, prices });
+  api.get("/api/equipment-prices/generic", async ({ user }) => {
+    const rows = await many(
+      pool,
+      `SELECT DISTINCT ON (o.equipment_id) o.equipment_id, o.price_usd, o.observed_at, o.id
+       FROM equipment_price_observations o
+       WHERE o.organization_id=$1 AND o.kind='generic' AND o.voided_at IS NULL
+         AND NOT EXISTS (SELECT 1 FROM equipment_tombstones t WHERE t.organization_id=$1 AND t.id=o.equipment_id)
+       ORDER BY o.equipment_id, o.seq DESC`,
+      [user.organizationId],
+    );
+    const price = (row: Row): [string, GenericPriceInfo] => [
+      row.equipment_id,
+      { priceUSD: Number(row.price_usd), observedAt: iso(row.observed_at)!, observationId: row.id },
+    ];
+    return { success: true, prices: Object.fromEntries(rows.map(price)) };
   });
 }

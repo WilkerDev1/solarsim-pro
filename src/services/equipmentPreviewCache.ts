@@ -8,6 +8,8 @@
  * not hammer the server from every table row.
  */
 
+import { databaseOpener, requestResult, transactionDone } from './indexedDb';
+
 export type EquipmentPreviewVariant = 'thumb' | 'source';
 
 export interface PreviewRecord {
@@ -17,13 +19,15 @@ export interface PreviewRecord {
   accessedAt: number;
 }
 
+type PreviewMeta = Omit<PreviewRecord, 'blob'>;
+
 export interface PreviewStorage {
   get(key: string): Promise<PreviewRecord | null>;
   put(record: PreviewRecord): Promise<void>;
   delete(key: string): Promise<void>;
   /** Updates only the access time (no blob rewrite). */
   touch(key: string, accessedAt: number): Promise<void>;
-  list(): Promise<Array<Pick<PreviewRecord, 'key' | 'size' | 'accessedAt'>>>;
+  list(): Promise<PreviewMeta[]>;
 }
 
 export interface EquipmentPreviewCacheOptions {
@@ -84,13 +88,10 @@ export class PreviewUnavailableError extends Error {
 const isTransient = (error: unknown) => ['AbortError', 'PreviewUnavailableError'].includes((error as { name?: string })?.name ?? '');
 
 export function createEquipmentPreviewCache(options: EquipmentPreviewCacheOptions): EquipmentPreviewCache {
-  const storage = options.storage;
-  const memoryEntries = options.memoryEntries ?? 160;
-  const memoryBytes = options.memoryBytes ?? 48 * 1024 * 1024;
-  const maxPersistentBytes = options.maxPersistentBytes ?? 120 * 1024 * 1024;
-  const negativeTtlMs = options.negativeTtlMs ?? 30_000;
-  const touchIntervalMs = options.touchIntervalMs ?? 60 * 60 * 1000;
-  const now = options.now ?? Date.now;
+  const {
+    storage, memoryEntries = 160, memoryBytes = 48 * 1024 * 1024, maxPersistentBytes = 120 * 1024 * 1024,
+    negativeTtlMs = 30_000, touchIntervalMs = 60 * 60 * 1000, now = Date.now,
+  } = options;
 
   // Map iteration order is insertion order: re-inserting on access makes the first key the LRU one.
   const memory = new Map<string, Blob>();
@@ -284,46 +285,29 @@ const META = 'meta';
 /** IndexedDB-backed storage, or `null` where IndexedDB does not exist (tests). Pruning reads only `meta`. */
 export function createIndexedDbPreviewStorage(): PreviewStorage | null {
   if (typeof indexedDB === 'undefined') return null;
-  let dbPromise: Promise<IDBDatabase> | null = null;
-  const db = () => {
-    dbPromise ??= new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open(DB_NAME, 1);
-      request.onupgradeneeded = () => {
-        for (const name of [BLOBS, META]) if (!request.result.objectStoreNames.contains(name)) request.result.createObjectStore(name, { keyPath: 'key' });
-      };
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => { dbPromise = null; reject(request.error); };
-    });
-    return dbPromise;
-  };
-  const read = async <T,>(name: string, operation: (store: IDBObjectStore) => IDBRequest<T>) => {
-    const request = operation((await db()).transaction(name, 'readonly').objectStore(name));
-    return new Promise<T>((resolve, reject) => {
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(request.error);
-    });
-  };
+  const db = databaseOpener(() => indexedDB, DB_NAME, 1, (database) => {
+    for (const name of [BLOBS, META]) if (!database.objectStoreNames.contains(name)) database.createObjectStore(name, { keyPath: 'key' });
+  });
+  const read = async <T,>(name: string, operation: (store: IDBObjectStore) => IDBRequest<T>) =>
+    requestResult(operation((await db()).transaction(name, 'readonly').objectStore(name)));
   const write = async (operation: (blobs: IDBObjectStore, meta: IDBObjectStore) => void) => {
     const tx = (await db()).transaction([BLOBS, META], 'readwrite');
     operation(tx.objectStore(BLOBS), tx.objectStore(META));
-    await new Promise<void>((resolve, reject) => {
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-      tx.onabort = () => reject(tx.error);
-    });
+    await transactionDone(tx);
   };
   return {
     get: async (key) => (await read<PreviewRecord | undefined>(BLOBS, (store) => store.get(key))) ?? null,
     put: (record) => write((blobs, meta) => {
+      const { blob: _blob, ...entry } = record;
       blobs.put(record);
-      meta.put({ key: record.key, size: record.size, accessedAt: record.accessedAt });
+      meta.put(entry);
     }),
     delete: (key) => write((blobs, meta) => { blobs.delete(key); meta.delete(key); }),
     touch: async (key, accessedAt) => {
-      const entry = await read<Pick<PreviewRecord, 'key' | 'size' | 'accessedAt'> | undefined>(META, (store) => store.get(key));
+      const entry = await read<PreviewMeta | undefined>(META, (store) => store.get(key));
       if (entry) await write((_blobs, meta) => { meta.put({ ...entry, accessedAt }); });
     },
-    list: () => read<Array<Pick<PreviewRecord, 'key' | 'size' | 'accessedAt'>>>(META, (store) => store.getAll()),
+    list: () => read<PreviewMeta[]>(META, (store) => store.getAll()),
   };
 }
 

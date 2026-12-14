@@ -1,27 +1,32 @@
 import { isWriterRole } from '../../../shared/permissions';
 import { commercialCopy } from '../../../shared/proposalCommercial';
 import { generateDuplicateProjectIdentifiers } from '../initialData';
-import { featureScope } from '../../../shared/applicationFeatures';
 import { ownsProject } from '../sync/projectReconciliation';
+import { sessionFence } from '../sync/sessionFence';
 import { projectDifferences } from '../sync/projectDifferences';
 import { SyncService } from '../../services/syncService';
 import { calculateProjectFinancialSummary } from '../../engine/financeEngine';
 import { effectiveFeatureSettings } from '../../features/application/featurePolicy';
-import { energyCalculationMode } from '../../../shared/applicationFeatures';
+import { energyCalculationMode, featureScope } from '../../../shared/applicationFeatures';
 import { restoreProjectContent } from '../sync/projectMutation';
 import { equipmentTotals, readEquipment } from '../../../shared/equipment';
 import { SimulationSlice, VersionHistorySlice } from '../types';
 import { DEFAULT_EDIT_COALESCE_KEY, EMPTY_UNDO_HISTORY, activateJournal, dropJournal, recordUndo, redoStep, undoAvailability, undoStep, type UndoHistory, type UndoSnapshot } from '../undo/projectUndoJournal';
-import { ProjectSimulation, ProjectSnapshot, DiffFieldChange, ProjectConflictInfo } from '../../types';
+import { ProjectSimulation, ProjectSnapshot, DiffFieldChange } from '../../types';
 
 /** Solo vuelven las rutas del paso, también las que valían `undefined` (la instantánea JSON no tiene esa clave); el resto queda como está. */
 const asRestoreSource = (project: ProjectSimulation, snapshot: UndoSnapshot, paths: string[]): ProjectSimulation =>
   ({ ...project, ...Object.fromEntries(paths.map((path) => [path, (snapshot as Record<string, unknown>)[path]])) });
 
-/** Indicadores de los botones para la propuesta activa: solo su propio diario cuenta. */
-const flags = (history: UndoHistory, activeProjectId: string) => undoAvailability(history, activeProjectId);
-
 export const createVersionHistorySlice: SimulationSlice<VersionHistorySlice> = (set, get) => {
+  const projectById = (id: string) => get().projects.find((p) => p.id === id);
+  const author = () => {
+    const { syncSettings: { currentUser }, localUserProfile } = get();
+    return { name: currentUser?.name || localUserProfile.name || 'Consultor Local', email: currentUser?.email || localUserProfile.email || '' };
+  };
+  const snapshotsOf = (projectId: string) => get().snapshotsByProject[projectId] || [];
+  const setSnapshots = (projectId: string, snapshots: ProjectSnapshot[]) => set((state) => ({ snapshotsByProject: { ...state.snapshotsByProject, [projectId]: snapshots } }));
+
   /** Deshacer o rehacer en el diario de la propuesta activa; restaura como `restore` (sin reglas de edición), igual que antes. */
   const move = (direction: 'undo' | 'redo') => {
     const { activeProjectId, projects } = get();
@@ -35,7 +40,7 @@ export const createVersionHistorySlice: SimulationSlice<VersionHistorySlice> = (
     if (!result) return commit(history);
     set((state) => ({
       undoHistory: result.history,
-      ...flags(result.history, activeProjectId),
+      ...undoAvailability(result.history, activeProjectId),
       projects: state.projects.map((p) => (p.id === activeProjectId ? restoreProjectContent(p, asRestoreSource(p, result.snapshot, result.entry.paths.map((change) => change.path)), get().syncSettings) : p)),
     }));
     get().triggerAutoSync();
@@ -43,7 +48,7 @@ export const createVersionHistorySlice: SimulationSlice<VersionHistorySlice> = (
 
   /** Guarda un diario nuevo y sus indicadores; sin cambios no escribe (ni notifica a los suscriptores). */
   const commit = (undoHistory: UndoHistory) => {
-    if (undoHistory !== get().undoHistory) set({ undoHistory, ...flags(undoHistory, get().activeProjectId) });
+    if (undoHistory !== get().undoHistory) set({ undoHistory, ...undoAvailability(undoHistory, get().activeProjectId) });
   };
 
   return {
@@ -72,177 +77,67 @@ export const createVersionHistorySlice: SimulationSlice<VersionHistorySlice> = (
   redo: () => move('redo'),
 
   createSnapshot: (projectId, label, notes = '', type = 'manual') => {
-    const project = get().projects.find((p) => p.id === projectId);
+    const project = projectById(projectId);
     if (!project) throw new Error(`Proyecto ${projectId} no encontrado`);
-
-    const existing = get().snapshotsByProject[projectId] || [];
-    const versionNumber = existing.length + 1;
-    const author = get().syncSettings.currentUser?.name || get().localUserProfile.name || 'Consultor Local';
-    const authorEmail = get().syncSettings.currentUser?.email || get().localUserProfile.email || '';
-    const now = new Date().toISOString();
-
+    const existing = snapshotsOf(projectId), versionNumber = existing.length + 1, { name: authorName, email: authorEmail } = author();
     const summary = calculateProjectFinancialSummary(project, energyCalculationMode(effectiveFeatureSettings(get())));
-    const dcKWp = summary.systemCapacityKWp;
-    const netInvestment = summary.netInvestmentUSD;
-
     const snapshot: ProjectSnapshot = {
       id: `snap-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
-      projectId,
-      versionNumber,
-      label: label.trim() || `Versión ${versionNumber}`,
-      notes: notes.trim(),
-      type,
-      authorName: author,
-      authorEmail,
-      createdAt: now,
-      systemCapacityKWp: dcKWp,
-      netInvestmentUSD: netInvestment,
+      projectId, versionNumber, label: label.trim() || `Versión ${versionNumber}`, notes: notes.trim(), type, authorName, authorEmail,
+      createdAt: new Date().toISOString(),
+      systemCapacityKWp: summary.systemCapacityKWp,
+      netInvestmentUSD: summary.netInvestmentUSD,
       panelCount: equipmentTotals(readEquipment(project.specs)).panelCount,
       data: JSON.parse(JSON.stringify(project)),
     };
-
-    set((state) => ({
-      snapshotsByProject: {
-        ...state.snapshotsByProject,
-        [projectId]: [snapshot, ...(state.snapshotsByProject[projectId] || [])],
-      },
-    }));
+    setSnapshots(projectId, [snapshot, ...existing]);
 
     // Add team notification if connected
     get().addNotification({
-      projectId,
-      projectCode: project.client.projectId,
-      clientName: project.client.name,
-      authorName: author,
-      action: 'SNAPSHOT',
+      projectId, projectCode: project.client.projectId, clientName: project.client.name, authorName, action: 'SNAPSHOT',
       title: `Nuevo punto de guardado: v${versionNumber}`,
-      message: `${author} guardó el hito "${snapshot.label}" en ${project.client.name}`,
+      message: `${authorName} guardó el hito "${snapshot.label}" en ${project.client.name}`,
     });
-
     return snapshot;
   },
 
   restoreSnapshot: (projectId, snapshotId) => {
-    const snapshots = get().snapshotsByProject[projectId] || [];
-    const target = snapshots.find((s) => s.id === snapshotId);
+    const target = snapshotsOf(projectId).find((s) => s.id === snapshotId);
     if (!target) return false;
-
     // Create an auto-checkpoint of current state before restoring
     try {
-      get().createSnapshot(
-        projectId,
-        `Auto-checkpoint antes de restaurar a v${target.versionNumber}`,
-        `Creado automáticamente antes de revertir cambios.`,
-        'auto'
-      );
+      get().createSnapshot(projectId, `Auto-checkpoint antes de restaurar a v${target.versionNumber}`, `Creado automáticamente antes de revertir cambios.`, 'auto');
     } catch {}
-
-    const restoredData = JSON.parse(JSON.stringify(target.data));
-    const now = new Date().toISOString();
-    restoredData.updatedAt = now;
-    restoredData.lastModifiedAt = now;
-    restoredData.lastModifiedBy = get().syncSettings.currentUser?.name || get().localUserProfile.name || 'Consultor Local';
-
-    set((state) => ({
-      projects: state.projects.map((p) => (p.id === projectId ? restoreProjectContent(p, restoredData, get().syncSettings) : p)),
-    }));
-
+    const content: ProjectSimulation = JSON.parse(JSON.stringify(target.data));
+    set((state) => ({ projects: state.projects.map((p) => (p.id === projectId ? restoreProjectContent(p, content, get().syncSettings) : p)) }));
     get().triggerAutoSync();
     return true;
   },
 
-  getProjectSnapshots: (projectId) => {
-    return get().snapshotsByProject[projectId] || [];
-  },
+  getProjectSnapshots: snapshotsOf,
 
-  deleteSnapshot: (projectId, snapshotId) => {
-    set((state) => ({
-      snapshotsByProject: {
-        ...state.snapshotsByProject,
-        [projectId]: (state.snapshotsByProject[projectId] || []).filter((s) => s.id !== snapshotId),
-      },
-    }));
-  },
+  deleteSnapshot: (projectId, snapshotId) => setSnapshots(projectId, snapshotsOf(projectId).filter((s) => s.id !== snapshotId)),
 
   compareSnapshots: (oldSnap, newSnap) => {
-    const diffs: DiffFieldChange[] = [];
-    const p1 = oldSnap.data;
-    const p2 = newSnap.data;
-
-    // Client changes
-    if (p1.client.name !== p2.client.name) {
-      diffs.push({
-        field: 'Cliente',
-        section: 'Cliente',
-        oldValue: p1.client.name,
-        newValue: p2.client.name,
-        formattedOld: p1.client.name,
-        formattedNew: p2.client.name,
-      });
-    }
-
-    // Specs changes: los equipos se comparan por sus grupos (módulo shared/equipment), no por campos sueltos.
-    const e1 = readEquipment(p1.specs);
-    const e2 = readEquipment(p2.specs);
-    const t1 = equipmentTotals(e1);
-    const t2 = equipmentTotals(e2);
-    const powers = (powerW: number[]) => powerW.map((w) => `${w}W`).join(' + ') || 'Sin módulos';
-    const panelPowers = (e: typeof e1) => powers(e.panels.map((p) => p.powerW));
-    if (t1.panelCount !== t2.panelCount) {
-      diffs.push({
-        field: 'Cantidad de Paneles',
-        section: 'Equipos',
-        oldValue: t1.panelCount,
-        newValue: t2.panelCount,
-        formattedOld: `${t1.panelCount} módulos`,
-        formattedNew: `${t2.panelCount} módulos`,
-      });
-    }
-    if (panelPowers(e1) !== panelPowers(e2) || t1.capacityKWp !== t2.capacityKWp) {
-      diffs.push({
-        field: 'Potencia de Panel',
-        section: 'Equipos',
-        oldValue: t1.capacityKWp,
-        newValue: t2.capacityKWp,
-        formattedOld: `${panelPowers(e1)} · ${t1.capacityKWp} kWp`,
-        formattedNew: `${panelPowers(e2)} · ${t2.capacityKWp} kWp`,
-      });
-    }
-    if (t1.inverterKW !== t2.inverterKW) {
-      diffs.push({
-        field: 'Inversor AC',
-        section: 'Equipos',
-        oldValue: t1.inverterKW,
-        newValue: t2.inverterKW,
-        formattedOld: `${t1.inverterKW} kW`,
-        formattedNew: `${t2.inverterKW} kW`,
-      });
-    }
-    const battery = (hasBattery: boolean | undefined, totals: typeof t1) => (hasBattery ? `${totals.batteryNominalKWh} kWh` : 'Sin Baterías');
-    if (!!p1.specs.hasBattery !== !!p2.specs.hasBattery || t1.batteryNominalKWh !== t2.batteryNominalKWh) {
-      diffs.push({
-        field: 'Baterías BESS',
-        section: 'Equipos',
-        oldValue: battery(p1.specs.hasBattery, t1),
-        newValue: battery(p2.specs.hasBattery, t2),
-        formattedOld: battery(p1.specs.hasBattery, t1),
-        formattedNew: battery(p2.specs.hasBattery, t2),
-      });
-    }
-
-    // Rates changes
-    if (p1.rates.distributor !== p2.rates.distributor) {
-      diffs.push({
-        field: 'Distribuidora',
-        section: 'Tarifas',
-        oldValue: p1.rates.distributor,
-        newValue: p2.rates.distributor,
-        formattedOld: p1.rates.distributor,
-        formattedNew: p2.rates.distributor,
-      });
-    }
-
-    return diffs;
+    const describe = ({ data }: ProjectSnapshot) => {
+      // Los equipos se comparan por sus grupos (módulo shared/equipment), no por campos sueltos.
+      const equipment = readEquipment(data.specs), totals = equipmentTotals(equipment);
+      const powers = equipment.panels.map((p) => `${p.powerW}W`).join(' + ') || 'Sin módulos';
+      return { data, totals, powers, battery: data.specs.hasBattery ? `${totals.batteryNominalKWh} kWh` : 'Sin Baterías' };
+    };
+    type Described = ReturnType<typeof describe>;
+    const a = describe(oldSnap), b = describe(newSnap);
+    const diff = (changed: boolean, field: string, section: DiffFieldChange['section'], value: (side: Described) => string | number, format: (side: Described) => string = (side) => String(value(side))): DiffFieldChange[] =>
+      (changed ? [{ field, section, oldValue: value(a), newValue: value(b), formattedOld: format(a), formattedNew: format(b) }] : []);
+    const differs = (value: (side: Described) => unknown) => value(a) !== value(b);
+    return [
+      ...diff(differs((s) => s.data.client.name), 'Cliente', 'Cliente', (s) => s.data.client.name),
+      ...diff(differs((s) => s.totals.panelCount), 'Cantidad de Paneles', 'Equipos', (s) => s.totals.panelCount, (s) => `${s.totals.panelCount} módulos`),
+      ...diff(differs((s) => s.powers) || differs((s) => s.totals.capacityKWp), 'Potencia de Panel', 'Equipos', (s) => s.totals.capacityKWp, (s) => `${s.powers} · ${s.totals.capacityKWp} kWp`),
+      ...diff(differs((s) => s.totals.inverterKW), 'Inversor AC', 'Equipos', (s) => s.totals.inverterKW, (s) => `${s.totals.inverterKW} kW`),
+      ...diff(differs((s) => !!s.data.specs.hasBattery) || differs((s) => s.totals.batteryNominalKWh), 'Baterías BESS', 'Equipos', (s) => s.battery),
+      ...diff(differs((s) => s.data.rates.distributor), 'Distribuidora', 'Tarifas', (s) => s.data.rates.distributor),
+    ];
   },
 
   setActiveConflict: (conflict) => {
@@ -255,15 +150,15 @@ export const createVersionHistorySlice: SimulationSlice<VersionHistorySlice> = (
   },
 
   openProjectConflict: async (projectId) => {
-    const captured = get();
-    const { serverUrl, authToken, currentUser } = captured.syncSettings;
-    const local = captured.projects.find(project => project.id === projectId);
+    const sameSession = sessionFence(get);
+    const { serverUrl, authToken, currentUser } = get().syncSettings;
+    const local = projectById(projectId);
     if (!authToken || !currentUser || !local || !ownsProject(local, serverUrl, currentUser.organizationId)) return { success: false, error: 'Inicia sesión en la organización de esta propuesta.' };
     const scope = featureScope(serverUrl, currentUser.organizationId);
     // One targeted read, not the organization's full pull (it can weigh megabytes on a slow link).
     const result = await SyncService.getProject(serverUrl, authToken, projectId);
     const fresh = get();
-    if (fresh.sessionGeneration !== captured.sessionGeneration || fresh.syncSettings.serverUrl !== serverUrl || fresh.syncSettings.currentUser?.id !== currentUser.id || fresh.syncSettings.currentUser?.organizationId !== currentUser.organizationId || !fresh.syncSettings.authToken) return { success: false, error: 'La sesión cambió. Vuelve a abrir el conflicto.' };
+    if (!sameSession()) return { success: false, error: 'La sesión cambió. Vuelve a abrir el conflicto.' };
     const latest = fresh.projects.find(project => project.id === projectId);
     if (!latest || latest.syncStatus !== 'conflict' || !ownsProject(latest, serverUrl, currentUser.organizationId)) return { success: false, error: 'El estado de la propuesta cambió. Actualiza la lista.' };
     const previous = fresh.projectConflicts[scope + '|' + projectId];

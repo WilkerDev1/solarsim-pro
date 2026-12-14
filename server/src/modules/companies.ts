@@ -1,224 +1,113 @@
 import type { Context, Hono } from "hono";
-import type { Dependencies } from "../dependencies.js";
-import { readObjectBody } from "../request.js";
-import {
-  lockOrganizationAdmin,
-  resolveMembership,
-  normalizeRole,
-} from "../membership.js";
-import jwt from "jsonwebtoken";
 import { ACCOUNT_ERROR_CODES } from "../../../shared/accounts.js";
-import { isAdminRole } from "../../../shared/permissions.js";
-const stringFields = [
-  "name",
-  "commercialName",
-  "rncOrId",
-  "phone",
-  "email",
-  "address",
-  "website",
-  "defaultPaymentTerms",
-  "defaultWarrantyNotes",
-  "slogan",
-  "instagram",
-];
+import type { Dependencies } from "../dependencies.js";
+import { isVersion, orgRoutes, refuse } from "../http/orgRoute.js";
+import { normalizeRole, resolveMembership, sameSession } from "../membership.js";
+import { signSession } from "../security.js";
+import { one, type Row } from "../sql.js";
+import { companyProfile } from "./organization.js";
+
+type FieldRule = { valid: (value: string) => boolean; error: (key: string) => string };
+const text = (max: number): FieldRule => ({
+  valid: (value) => value.length <= max,
+  error: (key) => "Campo inválido: " + key,
+});
+const color: FieldRule = { valid: (value) => /^#[0-9a-f]{6}$/i.test(value), error: () => "Color inválido" };
+const image: FieldRule = {
+  valid: (value) =>
+    !value || (value.length <= 2800000 && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(value)),
+  error: () => "Imagen inválida; usa PNG, JPEG o WebP hasta 2 MB",
+};
+/** Fields of the shared company profile; anything else a client sends is dropped. Texts are trimmed. */
+const PROFILE_FIELDS: Record<string, FieldRule> = {
+  ...{ name: text(255), commercialName: text(3000), rncOrId: text(32), phone: text(3000), email: text(3000) },
+  ...{ address: text(3000), website: text(3000), defaultPaymentTerms: text(3000), defaultWarrantyNotes: text(3000) },
+  ...{ slogan: text(3000), instagram: text(3000), primaryColor: color, accentColor: color },
+  ...{ logoBase64: image, signatureSealBase64: image, watermarkLogoBase64: image },
+};
+
+/** Validated profile with only the fields the client sent. */
+function cleanProfile(profile: Row): Record<string, string> {
+  if (typeof profile.name !== "string" || !profile.name.trim() || profile.name.length > 255)
+    refuse(400, "Razón social requerida (hasta 255 caracteres)");
+  const clean: Record<string, string> = {};
+  for (const [key, rule] of Object.entries(PROFILE_FIELDS)) {
+    const value = profile[key];
+    if (value === undefined) continue;
+    if (typeof value !== "string" || !rule.valid(value)) refuse(400, rule.error(key));
+    clean[key] = rule === color || rule === image ? value : value.trim();
+  }
+  return clean;
+}
+
+const retired = (error: string, code: string) => (c: Context) => c.json({ error, code }, 410);
+
 export function registerCompanyRoutes(app: Hono, deps: Dependencies) {
-  const sign = (user: unknown) =>
-    jwt.sign(user as object, deps.jwtSecret, {
-      algorithm: "HS256",
-      expiresIn: "7d",
-    });
+  const { pool } = deps;
+  const api = orgRoutes(app, deps);
+
   // Solo Electsun: the only organization an account can be in is its own, while it is the primary one.
-  app.get("/api/organizations", async (c) => {
-    const actor = await deps.authenticate(c);
-    if (!actor) return c.json({ error: "No autorizado" }, 401);
-    const row = (
-      await deps.pool.query(
-        "SELECT id,name,rnc,profile_version AS version FROM organizations WHERE id=$1",
-        [actor.organizationId],
-      )
-    ).rows[0];
-    return c.json({
-      success: true,
-      organizations: row ? [{ ...row, role: normalizeRole(actor.role) }] : [],
-    });
+  api.get("/api/organizations", async ({ user }) => {
+    const sql = "SELECT id,name,rnc,profile_version AS version FROM organizations WHERE id=$1";
+    const row = await one(pool, sql, [user.organizationId]);
+    return { success: true, organizations: row ? [{ ...row, role: normalizeRole(user.role) }] : [] };
   });
-  app.post("/api/organizations", (c) =>
-    c.json(
-      {
-        error:
-          "SolarSim trabaja con una sola empresa: ya no se crean organizaciones nuevas.",
-        code: ACCOUNT_ERROR_CODES.organizationsRetired,
-      },
-      410,
+  app.post(
+    "/api/organizations",
+    retired(
+      "SolarSim trabaja con una sola empresa: ya no se crean organizaciones nuevas.",
+      ACCOUNT_ERROR_CODES.organizationsRetired,
     ),
   );
+
   // Kept for 2.17.1: only the primary organization is accepted (`resolveMembership`).
-  app.post("/api/auth/switch-organization", async (c) => {
-    const actor = await deps.authenticate(c);
-    if (!actor) return c.json({ error: "No autorizado" }, 401);
-    const body = await readObjectBody(c);
-    if (typeof body.organizationId !== "string")
-      return c.json({ error: "Organización requerida" }, 400);
-    const user = await resolveMembership(
-      deps.pool,
-      actor.id,
-      body.organizationId,
-    );
-    if (!user || (user.authVersion ?? 0) !== (actor.authVersion ?? 0))
-      return c.json(
-        { error: "No tienes acceso activo a esa organización" },
-        403,
-      );
-    return c.json({ success: true, user, token: sign(user) });
+  api.post("/api/auth/switch-organization", async ({ user: actor, body }) => {
+    const { organizationId } = await body();
+    if (typeof organizationId !== "string") refuse(400, "Organización requerida");
+    const user = await resolveMembership(pool, actor.id, organizationId);
+    if (!user || !sameSession(user, actor)) return refuse(403, "No tienes acceso activo a esa organización");
+    return { success: true, user, token: signSession(user, deps.jwtSecret) };
   });
-  app.get("/api/organization/profile", async (c) => {
-    const actor = await deps.authenticate(c);
-    if (!actor) return c.json({ error: "No autorizado" }, 401);
-    const row = (
-      await deps.pool.query(
-        "SELECT name,rnc,company_profile,profile_version FROM organizations WHERE id=$1",
-        [actor.organizationId],
-      )
-    ).rows[0];
-    if (!row) return c.json({ error: "Organización no disponible" }, 404);
-    return c.json({
-      success: true,
-      organizationId: actor.organizationId,
-      version: row.profile_version,
-      profile: {
-        ...row.company_profile,
-        name: row.name,
-        rncOrId: row.rnc || "",
-      },
-    });
+
+  api.get("/api/organization/profile", async ({ user: { organizationId } }) => {
+    const sql = "SELECT name,rnc,company_profile,profile_version FROM organizations WHERE id=$1";
+    const row = await one(pool, sql, [organizationId]);
+    if (!row) return refuse(404, "Organización no disponible");
+    return { success: true, organizationId, ...companyProfile(row) };
   });
-  app.patch("/api/organization/profile", async (c) => {
-    const actor = await deps.authenticate(c);
-    if (!actor) return c.json({ error: "No autorizado" }, 401);
-    if (!isAdminRole(actor.role))
-      return c.json({ error: "Solo ADMIN puede editar la empresa" }, 403);
-    const body = await readObjectBody(c),
-      profile = body.profile;
-    if (
-      !Number.isSafeInteger(body.baseVersion) ||
-      body.baseVersion < 1 ||
-      !profile ||
-      typeof profile !== "object" ||
-      Array.isArray(profile)
-    )
-      return c.json({ error: "Perfil y baseVersion requeridos" }, 400);
-    if (
-      typeof profile.name !== "string" ||
-      !profile.name.trim() ||
-      profile.name.length > 255
-    )
-      return c.json(
-        { error: "Razón social requerida (hasta 255 caracteres)" },
-        400,
-      );
-    const clean: Record<string, string> = {};
-    for (const key of stringFields) {
-      if (profile[key] !== undefined) {
-        if (
-          typeof profile[key] !== "string" ||
-          profile[key].length >
-            (key === "name" ? 255 : key === "rncOrId" ? 32 : 3000)
-        )
-          return c.json({ error: "Campo inválido: " + key }, 400);
-        clean[key] = profile[key].trim();
-      }
-    }
-    for (const key of ["primaryColor", "accentColor"])
-      if (profile[key] !== undefined) {
-        if (
-          typeof profile[key] !== "string" ||
-          !/^#[0-9a-f]{6}$/i.test(profile[key])
-        )
-          return c.json({ error: "Color inválido" }, 400);
-        clean[key] = profile[key];
-      }
-    for (const key of [
-      "logoBase64",
-      "signatureSealBase64",
-      "watermarkLogoBase64",
-    ])
-      if (profile[key] !== undefined) {
-        if (
-          typeof profile[key] !== "string" ||
-          profile[key].length > 2800000 ||
-          (profile[key] &&
-            !/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(
-              profile[key],
-            ))
-        )
-          return c.json(
-            { error: "Imagen inválida; usa PNG, JPEG o WebP hasta 2 MB" },
-            400,
-          );
-        clean[key] = profile[key];
-      }
-    const client = await deps.pool.connect();
-    try {
-      await client.query("BEGIN");
-      const denied = await lockOrganizationAdmin(client, actor);
-      if (denied) {
-        await client.query("ROLLBACK");
-        return c.json({ error: "Permisos cambiaron" }, denied);
-      }
-      const result = await client.query(
+
+  const denied = "Solo ADMIN puede editar la empresa";
+  api.patch("/api/organization/profile", { role: "admin", denied }, async ({ user, body, tx }) => {
+    const { baseVersion, profile } = await body();
+    if (!isVersion(baseVersion) || !profile || typeof profile !== "object" || Array.isArray(profile))
+      refuse(400, "Perfil y baseVersion requeridos");
+    const clean = cleanProfile(profile);
+    const { organizationId } = user;
+    const row = await tx((db) =>
+      one(
+        db,
         `UPDATE organizations SET name=$1,rnc=CASE WHEN $6 THEN $2 ELSE rnc END,company_profile=company_profile||$3::jsonb,profile_version=profile_version+1 WHERE id=$4 AND profile_version=$5 RETURNING name,rnc,company_profile,profile_version`,
         [
           clean.name,
           clean.rncOrId || null,
           JSON.stringify(clean),
-          actor.organizationId,
-          body.baseVersion,
+          organizationId,
+          baseVersion,
           clean.rncOrId !== undefined,
         ],
-      );
-      if (!result.rows.length) {
-        await client.query("ROLLBACK");
-        return c.json(
-          {
-            error:
-              "Otra persona modificó la empresa. Recarga y revisa antes de guardar.",
-          },
-          409,
-        );
-      }
-      await client.query("COMMIT");
-      const row = result.rows[0];
-      return c.json({
-        success: true,
-        organizationId: actor.organizationId,
-        version: row.profile_version,
-        profile: {
-          ...row.company_profile,
-          name: row.name,
-          rncOrId: row.rnc || "",
-        },
-      });
-    } catch (error) {
-      await client.query("ROLLBACK");
-      throw error;
-    } finally {
-      client.release();
-    }
+      ),
+    );
+    if (!row) return refuse(409, "Otra persona modificó la empresa. Recarga y revisa antes de guardar.");
+    return { success: true, organizationId, ...companyProfile(row) };
   });
+
   // Accounts are created by an ADMIN (`POST /api/users`). 410 with an explicit `error`: the 2.17.1 client shows it as
   // is, while a 404/405 would read as an outdated server. Pending rows stay in the table.
-  const invitationsRetired = (c: Context) =>
-    c.json(
-      {
-        error:
-          "Las invitaciones ya no existen: el administrador crea las cuentas del equipo desde «Cuentas del equipo».",
-        code: ACCOUNT_ERROR_CODES.invitationsRetired,
-      },
-      410,
-    );
-  app.get("/api/organization/invitations", invitationsRetired);
-  app.post("/api/organization/invitations", invitationsRetired);
+  const invitationsRetired = retired(
+    "Las invitaciones ya no existen: el administrador crea las cuentas del equipo desde «Cuentas del equipo».",
+    ACCOUNT_ERROR_CODES.invitationsRetired,
+  );
+  app.on(["GET", "POST"], "/api/organization/invitations", invitationsRetired);
   app.delete("/api/organization/invitations/:id", invitationsRetired);
   app.post("/api/auth/accept-invitation", invitationsRetired);
 }

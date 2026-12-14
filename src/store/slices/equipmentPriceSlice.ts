@@ -1,5 +1,6 @@
 // Registros de precio y precio genérico de equipos (ADR 0006 §3). Solo lo acotado vive en el store: el mapa de
 // genéricos del servidor y la cola local; el historial se pide al abrir su vista y nunca se guarda.
+import { sessionFence } from '../sync/sessionFence';
 import { isWriterRole } from '../../../shared/permissions';
 import { featureScope } from '../../../shared/applicationFeatures';
 import { REFERENCE_EQUIPMENT_IDS } from '../../../shared/referenceEquipment';
@@ -13,7 +14,9 @@ import {
   type PriceObservationSource,
 } from '../../../shared/equipmentPrices';
 import { LOCK_LOST_TEXT } from '../../features/session/accessBootstrap';
+import { serverBase } from '../../services/clientVersionGate';
 import { SyncService } from '../../services/syncService';
+import { autoSync } from '../sync/collectionSync';
 import { reuseIfEqual } from '../sync/structuralSharing';
 import type { SolarEquipmentItem } from '../../types/equipment';
 import type { SimulationSlice, SimulationStore } from '../types';
@@ -23,11 +26,7 @@ export interface PendingPriceObservation extends ObservationInput {
   scope: string;
   userId: string;
 }
-export interface PendingPriceVoid {
-  id: string;
-  scope: string;
-  userId: string;
-}
+export type PendingPriceVoid = Pick<PendingPriceObservation, 'id' | 'scope' | 'userId'>;
 export interface PricePendingQueue {
   observations: PendingPriceObservation[];
   voids: PendingPriceVoid[];
@@ -71,7 +70,7 @@ export interface EquipmentPriceSlice {
 export const EMPTY_PRICE_QUEUE: PricePendingQueue = { observations: [], voids: [] };
 const REFERENCE_ORGANIZATION = 'org-electsun-default';
 const REFERENCE_IDS = new Set<string>(REFERENCE_EQUIPMENT_IDS);
-const sameServer = (a: string, b: string) => a.trim().replace(/\/+$/, '') === b.trim().replace(/\/+$/, '');
+const sameServer = (a: string, b: string) => serverBase(a) === serverBase(b);
 
 /** Sesión con identidad: la función solo existe con un usuario (modo local = apagada). */
 export function priceFeatureActive(state: Pick<SimulationStore, 'syncSettings'>): boolean {
@@ -130,26 +129,22 @@ export function effectiveGenericPriceMap(
   state: Pick<SimulationStore, 'syncSettings' | 'genericPrices' | 'pricePending'> & { equipmentCatalog: readonly { id: string }[] },
 ): Record<string, GenericPriceInfo> {
   if (!priceFeatureActive(state)) return {};
-  const map: Record<string, GenericPriceInfo> = {};
-  for (const item of state.equipmentCatalog) {
-    const generic = effectiveGenericPrice(state, item.id);
-    if (generic) map[item.id] = generic;
-  }
-  return map;
+  return Object.fromEntries(state.equipmentCatalog.flatMap(({ id }) => {
+    const generic = effectiveGenericPrice(state, id);
+    return generic ? [[id, generic]] : [];
+  }));
 }
 
-/** Regla 1: qué ofrecer tras guardar ofertas. Toma la más baja de las registradas (un solo equipo) y la compara con el genérico. */
-export interface GenericSuggestion {
+/**
+ * Regla 1: qué ofrecer tras guardar ofertas. Toma la más baja de las registradas (un solo equipo) y la compara con el
+ * genérico. La procedencia se captura al guardar: la cola puede vaciarse (envío automático) antes de que el usuario acepte.
+ */
+export interface GenericSuggestion extends Omit<GenericPriceContext, 'derivedFromId'> {
   equipmentId: string;
   observationId: string;
   priceUSD: number;
   currentUSD?: number;
   decision: 'assign' | 'update';
-  /** Procedencia capturada al guardar: la cola puede vaciarse (envío automático) antes de que el usuario acepte. */
-  supplierName?: string;
-  supplierOfferId?: string;
-  originalCurrency?: ObservationInput['originalCurrency'];
-  originalPrice?: number;
   /** Espacio y usuario de la sugerencia: aceptar en otro espacio no hace nada. */
   scope: string;
   userId: string;
@@ -178,13 +173,8 @@ export function genericSuggestionFor(state: SimulationStore, observationIds: rea
 export function acceptGenericSuggestion(state: SimulationStore, suggestion: GenericSuggestion): string | null {
   const context = priceRecordingContext(state);
   if (!context || context.scope !== suggestion.scope || context.userId !== suggestion.userId) return null;
-  return state.setGenericPrice(suggestion.equipmentId, suggestion.priceUSD, 'supplier_offer', {
-    derivedFromId: suggestion.observationId,
-    supplierName: suggestion.supplierName,
-    supplierOfferId: suggestion.supplierOfferId,
-    originalCurrency: suggestion.originalCurrency,
-    originalPrice: suggestion.originalPrice,
-  });
+  const { equipmentId, priceUSD, observationId: derivedFromId, supplierName, supplierOfferId, originalCurrency, originalPrice } = suggestion;
+  return state.setGenericPrice(equipmentId, priceUSD, 'supplier_offer', { derivedFromId, supplierName, supplierOfferId, originalCurrency, originalPrice });
 }
 
 /** Clave del registro vivo de la Regla 2. */
@@ -286,10 +276,7 @@ export const createEquipmentPriceSlice: SimulationSlice<EquipmentPriceSlice> = (
   const enqueue = (entries: ObservationInput[], context: { scope: string; userId: string }) =>
     set((state) => ({ pricePending: { ...state.pricePending, observations: [...state.pricePending.observations, ...entries.map((entry) => ({ ...entry, ...context }))] } }));
   /** Envío inmediato cuando el usuario tiene la sincronización automática (un fallo se reintenta en la siguiente). */
-  const autoSync = () => {
-    const { autoSyncEnabled, authToken } = get().syncSettings;
-    if (autoSyncEnabled && authToken) void get().syncPriceObservations({ refresh: false });
-  };
+  const publish = autoSync(get, () => get().syncPriceObservations({ refresh: false }));
 
   return {
     genericPrices: {},
@@ -304,7 +291,7 @@ export const createEquipmentPriceSlice: SimulationSlice<EquipmentPriceSlice> = (
       const previous = get().proposalPriceLive[key];
       set((state) => ({ proposalPriceLive: { ...state.proposalPriceLive, [key]: id } }));
       // Un registro vivo por par: anular el anterior también envía (con la sincronización automática); si no había, se envía aquí.
-      if (!(previous && get().voidPriceObservation(previous))) autoSync();
+      if (!(previous && get().voidPriceObservation(previous))) publish();
       return id;
     },
 
@@ -335,12 +322,11 @@ export const createEquipmentPriceSlice: SimulationSlice<EquipmentPriceSlice> = (
       if (!canPriceEquipment(state, state.equipmentCatalog.find((item) => item.id === equipmentId))) return null;
       const checked = validateObservation({
         id: newObservationId(), equipmentId, kind: 'generic', priceUSD, source, observedAt: new Date().toISOString(),
-        derivedFromId: ctx.derivedFromId, supplierName: ctx.supplierName, supplierOfferId: ctx.supplierOfferId,
-        originalCurrency: ctx.originalCurrency, originalPrice: ctx.originalPrice,
+        ...ctx,
       });
       if (!checked.ok) return null;
       enqueue([checked.value], context);
-      autoSync();
+      publish();
       return checked.value.id;
     },
 
@@ -353,7 +339,7 @@ export const createEquipmentPriceSlice: SimulationSlice<EquipmentPriceSlice> = (
           voids: [...state.pricePending.voids.filter((entry) => !(entry.id === id && entry.scope === context.scope && entry.userId === context.userId)), { id, ...context }],
         },
       }));
-      autoSync();
+      publish();
       return true;
     },
 
@@ -373,10 +359,9 @@ export const createEquipmentPriceSlice: SimulationSlice<EquipmentPriceSlice> = (
       const { serverUrl, authToken, currentUser } = get().syncSettings;
       if (!authToken || !currentUser) return { status: 'skipped' };
       const scope = featureScope(serverUrl, currentUser.organizationId);
+      const sameSession = sessionFence(get);
       const ensureSession = () => {
-        const fresh = get().syncSettings;
-        if (generation !== get().sessionGeneration || !fresh.authToken || fresh.currentUser?.id !== currentUser.id || fresh.currentUser.organizationId !== currentUser.organizationId || fresh.serverUrl !== serverUrl)
-          throw new Error('La sesión cambió durante la sincronización de precios.');
+        if (!sameSession()) throw new Error('La sesión cambió durante la sincronización de precios.');
         if (options.stillWriter?.() === false) throw new Error(LOCK_LOST_TEXT);
       };
       const owns = (entry: { scope: string; userId: string }) => entry.scope === scope && entry.userId === currentUser.id;
@@ -400,10 +385,10 @@ export const createEquipmentPriceSlice: SimulationSlice<EquipmentPriceSlice> = (
               ensureSession();
               if (outcome.status === 'unsupported') return { status: 'unsupported' };
               if (outcome.status === 'error') return { status: 'error', message: outcome.error };
-              const sentObservationIds = new Set(sentObservations.map((entry) => entry.id));
-              const sentVoidIds = new Set(sentVoids.map((entry) => entry.id));
-              const doneObservations = new Set(outcome.observations.filter((r) => sentObservationIds.has(r.id) && ACKNOWLEDGED.has(r.status)).map((r) => r.id));
-              const doneVoids = new Set(outcome.voids.filter((r) => sentVoidIds.has(r.id) && ACKNOWLEDGED.has(r.status)).map((r) => r.id));
+              const acknowledged = (sent: { id: string }[], results: { id: string; status: string }[]) =>
+                new Set(results.filter((r) => ACKNOWLEDGED.has(r.status) && sent.some((entry) => entry.id === r.id)).map((r) => r.id));
+              const doneObservations = acknowledged(sentObservations, outcome.observations);
+              const doneVoids = acknowledged(sentVoids, outcome.voids);
               const voidedIds = new Set(outcome.voids.filter((r) => r.status === 'voided' || r.status === 'already_voided').map((r) => r.id));
               const createdGenerics = sentObservations.filter((entry) => entry.kind === 'generic' && outcome.observations.some((r) => r.id === entry.id && r.status === 'created'));
               if (sentObservations.some((entry) => entry.kind === 'generic' && !createdGenerics.includes(entry))) mapStale = true;

@@ -5,19 +5,18 @@ import {
   type ProposalCommercialReport,
 } from "../../../shared/proposalCommercial.js";
 import { canonicalProposalDate } from "../../../shared/proposalDates.js";
-import {
-  equipmentTotals,
-  readEquipment,
-} from "../../../shared/equipment/index.js";
+import { equipmentTotals, readEquipment } from "../../../shared/equipment/index.js";
 import { resolveMembership } from "../membership.js";
+import { advisoryLock, many, one, type Row } from "../sql.js";
 import { storeDocumentAssets } from "./documentAssets.js";
 import type { PoolClient } from "pg";
 import type { AuthUser } from "../dependencies.js";
+
 export interface ProjectRow {
   id: string;
   organization_id: string;
   version: number;
-  data_json: Record<string, any>;
+  data_json: Row;
   created_by_id: string;
   created_by_name: string;
   created_by_email: string;
@@ -29,12 +28,7 @@ export interface ProjectRow {
   deleted_by: string | null;
   system_capacity_kwp: number;
 }
-/**
- * Creation date a client reports for a project the server has not seen yet (it was drafted offline).
- * Same rule the app uses to display it (shared/proposalDates.ts); null means the server clock is used.
- * The INSERT caps it at the server clock, so a future date can never be stored.
- */
-export const clientCreatedAt = canonicalProposalDate;
+
 export function canonicalProject(row: ProjectRow) {
   return {
     ...row.data_json,
@@ -55,159 +49,117 @@ export function canonicalProject(row: ProjectRow) {
     deletedBy: row.deleted_by,
   };
 }
-export async function lockOrganization(
-  client: PoolClient,
-  organizationId: string,
-) {
-  // All project mutations and pull use this transaction lock, giving the returned delta cursor a coherent cut.
-  await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [
-    `solarsim-projects:${organizationId}`,
-  ]);
+
+/** All project mutations and pull use this transaction lock, giving the returned delta cursor a coherent cut. */
+export const lockOrganization = (db: PoolClient, organizationId: string) =>
+  advisoryLock(db, `solarsim-projects:${organizationId}`);
+
+const insert = (db: PoolClient, table: string, columns: Row) => {
+  const names = Object.keys(columns);
+  const sql = `INSERT INTO ${table} (${names}) VALUES (${names.map((_, i) => `$${i + 1}`)})`;
+  return db.query(sql, Object.values(columns));
+};
+
+async function checkpoint(db: PoolClient, row: ProjectRow) {
+  await insert(db, "project_version_history", {
+    id: `snap-${crypto.randomUUID()}`,
+    project_id: row.id,
+    version_number: row.version,
+    label: `Versión v${row.version}`,
+    notes: "Checkpoint previo a modificación",
+    type: "auto",
+    author_id: row.created_by_id,
+    author_name: row.last_modified_by_name,
+    author_email: row.created_by_email,
+    system_capacity_kwp: row.system_capacity_kwp,
+    net_investment_usd: 0,
+    data_json: JSON.stringify(canonicalProject(row)),
+  });
 }
-export async function checkpoint(
-  client: PoolClient,
-  row: ProjectRow,
-  label = `Versión v${row.version}`,
-) {
-  await client.query(
-    `INSERT INTO project_version_history (id, project_id, version_number, label, notes, type, author_id, author_name, author_email, system_capacity_kwp, net_investment_usd, data_json) VALUES ($1,$2,$3,$4,$5,'auto',$6,$7,$8,$9,0,$10)`,
-    [
-      `snap-${crypto.randomUUID()}`,
-      row.id,
-      row.version,
-      label,
-      "Checkpoint previo a modificación",
-      row.created_by_id,
-      row.last_modified_by_name,
-      row.created_by_email,
-      row.system_capacity_kwp,
-      JSON.stringify(canonicalProject(row)),
-    ],
-  );
+
+async function notify(db: PoolClient, user: AuthUser, project: Row, action: string) {
+  await insert(db, "team_notifications", {
+    id: `notif-${crypto.randomUUID()}`,
+    organization_id: user.organizationId,
+    user_id: user.id,
+    project_id: project.id,
+    project_code: project.client?.projectId ?? "",
+    client_name: project.client?.name ?? "Cliente",
+    author_name: user.name,
+    action,
+    message: `${user.name}: ${action.toLowerCase()} de propuesta ${project.client?.name ?? project.id}`,
+  });
 }
-export async function notify(
-  client: PoolClient,
-  user: AuthUser,
-  project: Record<string, any>,
-  action: string,
-) {
-  await client.query(
-    `INSERT INTO team_notifications (id,organization_id,user_id,project_id,project_code,client_name,author_name,action,message) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-    [
-      `notif-${crypto.randomUUID()}`,
-      user.organizationId,
-      user.id,
-      project.id,
-      project.client?.projectId ?? "",
-      project.client?.name ?? "Cliente",
-      user.name,
-      action,
-      `${user.name}: ${action.toLowerCase()} de propuesta ${project.client?.name ?? project.id}`,
-    ],
-  );
-}
+
 /** Only the exact pre-report note can retain its historical salesperson and attribution. */
-export function isLegacyCommercialReport(
-  report: ProposalCommercialReport,
-  existing?: ProjectRow,
-): boolean {
-  const prior = existing?.data_json.commercial as
-    ProposalCommercial | undefined;
+export function isLegacyCommercialReport(report: ProposalCommercialReport, existing?: ProjectRow): boolean {
+  const prior = existing?.data_json.commercial as ProposalCommercial | undefined;
   if (!existing || !prior?.note.trim() || prior.reports?.length) return false;
-  return (
-    JSON.stringify(reportContent(report)) ===
-    JSON.stringify(
-      reportContent({
-        id: `legacy-${existing.id}`,
-        projectId: existing.id,
-        status: prior.status,
-        note: prior.note,
-        ownerId: prior.ownerId,
-        ownerName: prior.ownerName,
-        createdAt: "",
-      }),
-    )
-  );
+  const { status, note, ownerId, ownerName } = prior;
+  const { id } = existing;
+  const legacy = { id: `legacy-${id}`, projectId: id, status, note, ownerId, ownerName, createdAt: "" };
+  return JSON.stringify(reportContent(report)) === JSON.stringify(reportContent(legacy));
 }
-export async function saveProject(
-  client: PoolClient,
+
+/**
+ * Commercial state to store: reports are only appended and every new one is attributed to who saves it; the state
+ * itself is stamped only when its content changed. Attribution never comes from the client.
+ */
+async function nextCommercial(
+  db: PoolClient,
   user: AuthUser,
-  input: Record<string, any>,
+  supplied: ProposalCommercial | undefined,
   existing?: ProjectRow,
-) {
-  const priorCommercial = existing?.data_json.commercial as
-    ProposalCommercial | undefined;
-  const suppliedCommercial = (input.commercial ?? priorCommercial) as
-    ProposalCommercial | undefined;
-  let commercial = priorCommercial;
-  if (suppliedCommercial) {
-    const priorReports = priorCommercial?.reports || [];
-    const reports: ProposalCommercialReport[] = [...priorReports];
-    for (const report of suppliedCommercial.reports || []) {
-      if (reports.some((old) => old.id === report.id)) continue;
-      if (isLegacyCommercialReport(report, existing)) {
-        reports.push({
-          ...report,
-          createdAt:
-            priorCommercial!.updatedAt || existing!.updated_at.toISOString(),
-          createdById: priorCommercial!.updatedById,
-          createdByName: priorCommercial!.updatedByName,
-        });
-        continue;
-      }
-      const owner = report.ownerId
-        ? await resolveMembership(client, report.ownerId, user.organizationId)
-        : null;
-      reports.push({
-        ...report,
-        ownerId: owner?.id,
-        ownerName: owner?.name,
-        createdById: user.id,
-        createdByName: user.name,
-      });
+): Promise<ProposalCommercial | undefined> {
+  const prior = existing?.data_json.commercial as ProposalCommercial | undefined;
+  if (!supplied) return prior;
+  const member = async (id?: string) => (id ? await resolveMembership(db, id, user.organizationId) : null);
+  const reports: ProposalCommercialReport[] = [...(prior?.reports || [])];
+  for (const report of supplied.reports || []) {
+    if (reports.some((old) => old.id === report.id)) continue;
+    if (isLegacyCommercialReport(report, existing)) {
+      const createdAt = prior!.updatedAt || existing!.updated_at.toISOString();
+      reports.push({ ...report, createdAt, createdById: prior!.updatedById, createdByName: prior!.updatedByName });
+      continue;
     }
-    if (reports.length > 500) throw new Error("commercial_report_limit");
-    const candidate = { ...suppliedCommercial, reports };
-    if (
-      !priorCommercial ||
-      JSON.stringify(commercialContent(candidate)) !==
-        JSON.stringify(commercialContent(priorCommercial))
-    ) {
-      const owner = suppliedCommercial.ownerId
-        ? await resolveMembership(
-            client,
-            suppliedCommercial.ownerId,
-            user.organizationId,
-          )
-        : null;
-      commercial = {
-        ...suppliedCommercial,
-        reports,
-        ownerId: suppliedCommercial.ownerId || undefined,
-        ownerName:
-          owner?.name ||
-          (suppliedCommercial.ownerId === priorCommercial?.ownerId
-            ? priorCommercial?.ownerName
-            : !priorCommercial &&
-                suppliedCommercial.ownerId === existing?.created_by_id
-              ? existing?.created_by_name
-              : undefined),
-        updatedAt: new Date().toISOString(),
-        updatedById: user.id,
-        updatedByName: user.name,
-      };
-    }
+    const owner = await member(report.ownerId);
+    reports.push({
+      ...report,
+      ...{ ownerId: owner?.id, ownerName: owner?.name, createdById: user.id, createdByName: user.name },
+    });
   }
+  if (reports.length > 500) throw new Error("commercial_report_limit");
+  const content = (commercial: ProposalCommercial) => JSON.stringify(commercialContent(commercial));
+  if (prior && content({ ...supplied, reports }) === content(prior)) return prior;
+  const { ownerId } = supplied;
+  const keptName =
+    ownerId === prior?.ownerId
+      ? prior?.ownerName
+      : !prior && ownerId === existing?.created_by_id
+        ? existing?.created_by_name
+        : undefined;
+  return {
+    ...supplied,
+    reports,
+    ownerId: ownerId || undefined,
+    ownerName: (await member(ownerId))?.name || keptName,
+    updatedAt: new Date().toISOString(),
+    updatedById: user.id,
+    updatedByName: user.name,
+  };
+}
+
+export async function saveProject(db: PoolClient, user: AuthUser, input: Row, existing?: ProjectRow) {
+  const prior = existing?.data_json;
+  const { forceOverwrite: _overwrite, forceNewVersion: _fork, ...content } = input;
   const version = existing ? existing.version + 1 : 1;
   // Server-controlled attribution cannot be supplied by a client and foreign company documents cannot be uploaded accidentally.
   const data = {
-    ...input,
-    commercial,
-    proposalLink: input.proposalLink ?? existing?.data_json.proposalLink,
+    ...content,
+    commercial: await nextCommercial(db, user, input.commercial ?? prior?.commercial, existing),
+    proposalLink: input.proposalLink ?? prior?.proposalLink,
     // The creation date is fixed at INSERT; an update never stores another one in the document.
-    ...(existing?.created_at
-      ? { createdAt: existing.created_at.toISOString() }
-      : {}),
+    ...(existing?.created_at ? { createdAt: existing.created_at.toISOString() } : {}),
     id: input.id,
     organizationId: user.organizationId,
     version,
@@ -218,82 +170,62 @@ export async function saveProject(
     lastModifiedBy: user.name,
     syncStatus: "synced",
   };
-  delete (data as any).forceOverwrite;
-  delete (data as any).forceNewVersion;
   // Images of the document are stored once per organization; the proposal keeps references (shared/documentAssets.ts).
-  const document = await storeDocumentAssets(client, user.organizationId, data);
+  const document = await storeDocumentAssets(db, user.organizationId, data);
   // Capacity comes from the groups clients save (`specs.panels`); old documents derive them from the legacy mirror.
-  const capacity =
-    input.specs &&
-    typeof input.specs === "object" &&
-    !Array.isArray(input.specs)
-      ? equipmentTotals(readEquipment(input.specs)).capacityKWp
-      : 0;
+  const { specs } = input;
+  const hasSpecs = specs && typeof specs === "object" && !Array.isArray(specs);
   const deleted = input.isDeleted === true;
-  const deletedAt = deleted ? (existing?.deleted_at ?? new Date()) : null;
-  if (existing) await checkpoint(client, existing);
-  const result = existing
-    ? await client.query<ProjectRow>(
-        `UPDATE projects SET last_modified_by_id=$1,last_modified_by_name=$2,client_name=$3,project_code=$4,system_capacity_kwp=$5,version=$6,data_json=$7,is_deleted=$8,deleted_at=$9,deleted_by=$10,updated_at=clock_timestamp() WHERE id=$11 AND organization_id=$12 AND version=$13 RETURNING *`,
-        [
-          user.id,
-          user.name,
-          input.client?.name ?? "Cliente",
-          input.client?.projectId ?? "",
-          capacity,
-          version,
-          JSON.stringify(document),
-          deleted,
-          deletedAt,
-          deleted ? user.name : null,
-          input.id,
-          user.organizationId,
-          existing.version,
-        ],
+  if (existing) await checkpoint(db, existing);
+  const params = [
+    input.id,
+    user.organizationId,
+    user.id,
+    user.name,
+    input.client?.name ?? "Cliente",
+    input.client?.projectId ?? "",
+    hasSpecs ? equipmentTotals(readEquipment(specs)).capacityKWp : 0,
+    version,
+    JSON.stringify(document),
+    deleted,
+    deleted ? (existing?.deleted_at ?? new Date()) : null,
+    deleted ? user.name : null,
+  ];
+  const row = existing
+    ? await one<ProjectRow>(
+        db,
+        `UPDATE projects SET last_modified_by_id=$3,last_modified_by_name=$4,client_name=$5,project_code=$6,system_capacity_kwp=$7,version=$8,data_json=$9,is_deleted=$10,deleted_at=$11,deleted_by=$12,updated_at=clock_timestamp() WHERE id=$1 AND organization_id=$2 AND version=$13 RETURNING *`,
+        [...params, existing.version],
       )
-    : await client.query<ProjectRow>(
-        `INSERT INTO projects (id,organization_id,created_by_id,created_by_name,created_by_email,last_modified_by_id,last_modified_by_name,client_name,project_code,system_capacity_kwp,version,data_json,is_deleted,deleted_at,deleted_by,created_at,updated_at) VALUES ($1,$2,$3,$4,$5,$3,$4,$6,$7,$8,$9,$10,$11,$12,$13,LEAST($14::timestamptz,clock_timestamp()),clock_timestamp()) RETURNING *`,
-        [
-          input.id,
-          user.organizationId,
-          user.id,
-          user.name,
-          user.email,
-          input.client?.name ?? "Cliente",
-          input.client?.projectId ?? "",
-          capacity,
-          version,
-          JSON.stringify(document),
-          deleted,
-          deletedAt,
-          deleted ? user.name : null,
-          // Creation only: updates never touch created_at. LEAST ignores NULL, so no valid value means the server clock.
-          clientCreatedAt(input.createdAt),
-        ],
+    : await one<ProjectRow>(
+        db,
+        // Creation only: updates never touch created_at. A proposal drafted offline reports its own date (same rule the
+        // app uses to display it, shared/proposalDates.ts), capped at the server clock; LEAST ignores NULL, so no valid
+        // value means the server clock.
+        `INSERT INTO projects (id,organization_id,created_by_id,created_by_name,last_modified_by_id,last_modified_by_name,client_name,project_code,system_capacity_kwp,version,data_json,is_deleted,deleted_at,deleted_by,created_by_email,created_at,updated_at) VALUES ($1,$2,$3,$4,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,LEAST($14::timestamptz,clock_timestamp()),clock_timestamp()) RETURNING *`,
+        [...params, user.email, canonicalProposalDate(input.createdAt)],
       );
-  if (!result.rows.length)
-    throw new Error("Concurrent project change rejected");
-  const project = canonicalProject(result.rows[0]);
-  await notify(client, user, project, existing ? "UPDATE" : "CREATE");
+  if (!row) throw new Error("Concurrent project change rejected");
+  const project = canonicalProject(row);
+  await notify(db, user, project, existing ? "UPDATE" : "CREATE");
   return project;
 }
+
+const HARD_DELETE = {
+  expired: "is_deleted = TRUE AND deleted_at < clock_timestamp() - INTERVAL '30 days'",
+  trash: "is_deleted = TRUE",
+  id: "id = $2",
+};
 export async function hardDelete(
-  client: PoolClient,
+  db: PoolClient,
   user: AuthUser,
-  filter: "expired" | "trash" | "id",
+  filter: keyof typeof HARD_DELETE,
   id?: string,
 ): Promise<string[]> {
-  const condition =
-    filter === "expired"
-      ? "is_deleted = TRUE AND deleted_at < clock_timestamp() - INTERVAL '30 days'"
-      : filter === "trash"
-        ? "is_deleted = TRUE"
-        : "id = $2";
-  const params =
-    filter === "id" ? [user.organizationId, id] : [user.organizationId];
-  const deleted = await client.query<{ id: string }>(
-    `WITH removed AS (DELETE FROM projects WHERE organization_id=$1 AND ${condition} RETURNING id,organization_id) INSERT INTO project_tombstones (id,organization_id,deleted_at) SELECT id,organization_id,clock_timestamp() FROM removed ON CONFLICT(id) DO UPDATE SET deleted_at=EXCLUDED.deleted_at RETURNING id`,
-    params,
+  const deleted = await many<{ id: string }>(
+    db,
+    `WITH removed AS (DELETE FROM projects WHERE organization_id=$1 AND ${HARD_DELETE[filter]} RETURNING id,organization_id) INSERT INTO project_tombstones (id,organization_id,deleted_at) SELECT id,organization_id,clock_timestamp() FROM removed ON CONFLICT(id) DO UPDATE SET deleted_at=EXCLUDED.deleted_at RETURNING id`,
+    [user.organizationId, ...(filter === "id" ? [id] : [])],
   );
-  return deleted.rows.map((r) => r.id);
+  return deleted.map((r) => r.id);
 }
