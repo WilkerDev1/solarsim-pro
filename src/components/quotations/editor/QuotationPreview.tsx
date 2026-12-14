@@ -174,11 +174,7 @@ export const QuotationPreview: React.FC<{
           <QuotationEmailPreview quotation={quotation} draft={emailDraft} onDraftChange={setEmailDraft} onGoToClientEmail={onGoToClientEmail} />
         </div>
       )}
-      {exportSheet && (
-        <div ref={exportRoot} aria-hidden="true" className="qe-export-root">
-          <QuotationSheet quotation={exportSheet.quotation} stampImage={exportSheet.stamp} />
-        </div>
-      )}
+      {exportSheet && <div ref={exportRoot} aria-hidden="true" className="qe-export-root"><QuotationSheet quotation={exportSheet.quotation} stampImage={exportSheet.stamp} /></div>}
     </section>
   );
 };

@@ -150,15 +150,8 @@ export const AttachmentsTab: React.FC<AttachmentsTabProps> = ({ quotationId, con
       <li key={attachment.id} className="qe-attachment">
         <div className="qe-attachment-top">
           <span className="qe-attachment-kind" aria-hidden="true">{kindLabel(attachment)}</span>
-          <TextField
-            label={`Título del ${name}`}
-            hideLabel
-            value={attachment.title}
-            readOnly={readOnly}
-            maxLength={QUOTATION_LIMITS.label}
-            className="qe-attachment-title"
-            onCommit={(title) => edit((c) => updateAttachment(c, attachment.id, { title }))}
-          />
+          <TextField label={`Título del ${name}`} hideLabel value={attachment.title} readOnly={readOnly} maxLength={QUOTATION_LIMITS.label} className="qe-attachment-title"
+            onCommit={(title) => edit((c) => updateAttachment(c, attachment.id, { title }))} />
           <button type="button" className="qe-icon-btn" aria-label={`Descargar ${name}`} disabled={downloading === attachment.id} aria-busy={downloading === attachment.id} onClick={() => void download(attachment)}><Download className="h-4 w-4" aria-hidden="true" /></button>
           {!readOnly && (
             <div className="qe-line-actions">
@@ -206,15 +199,9 @@ export const AttachmentsTab: React.FC<AttachmentsTabProps> = ({ quotationId, con
       {!readOnly && (
         <section className="qe-card" aria-labelledby="qe-add-attachments-title">
           <div className="qe-card-head"><h2 id="qe-add-attachments-title">Agregar documentos</h2></div>
-          <div
-            className="qe-dropzone"
-            data-dragging={(dragging && !dropDisabled) || undefined}
-            data-disabled={dropDisabled || undefined}
-            aria-disabled={dropDisabled || undefined}
-            onDragOver={(event) => { event.preventDefault(); if (!dropDisabled) setDragging(true); }}
-            onDragLeave={() => setDragging(false)}
-            onDrop={(event) => { event.preventDefault(); setDragging(false); void upload(event.dataTransfer.files); }}
-          >
+          <div className="qe-dropzone" data-dragging={(dragging && !dropDisabled) || undefined} data-disabled={dropDisabled || undefined} aria-disabled={dropDisabled || undefined}
+            onDragOver={(event) => { event.preventDefault(); if (!dropDisabled) setDragging(true); }} onDragLeave={() => setDragging(false)}
+            onDrop={(event) => { event.preventDefault(); setDragging(false); void upload(event.dataTransfer.files); }}>
             <Upload className="h-5 w-5" aria-hidden="true" />
             <span>{full ? 'Se alcanzó el máximo de adjuntos' : busy ? 'Leyendo archivos…' : 'Arrastra aquí archivos PDF o imágenes'}</span>
             <span className="qe-field-hint">PDF, PNG, JPEG o WebP de hasta 8 MB.</span>
@@ -227,10 +214,7 @@ export const AttachmentsTab: React.FC<AttachmentsTabProps> = ({ quotationId, con
             <button type="button" className="qe-btn qe-btn-sm" disabled={!datasheets.length || full} onClick={() => setError(edit((c) => addAttachments(c, datasheets)))}>
               <FileStack className="h-4 w-4" aria-hidden="true" />Fichas del catálogo{datasheets.length ? ` (${datasheets.length})` : ''}
             </button>
-            <InfoTip
-              label="Qué fichas aparecen"
-              text="Las fichas técnicas en PDF de los equipos del catálogo que están en las líneas de esta cotización y aún no están adjuntas."
-            />
+            <InfoTip label="Qué fichas aparecen" text="Las fichas técnicas en PDF de los equipos del catálogo que están en las líneas de esta cotización y aún no están adjuntas." />
           </div>
         </section>
       )}
@@ -246,10 +230,8 @@ export const AttachmentsTab: React.FC<AttachmentsTabProps> = ({ quotationId, con
               <button type="button" className="qe-btn qe-btn-sm" disabled={!sourceGroup.pending || full} onClick={refresh}>
                 <RefreshCw className="h-4 w-4" aria-hidden="true" />Actualizar desde la propuesta{sourceGroup.pending ? ` (${sourceGroup.pending})` : ''}
               </button>
-              <InfoTip
-                label="Qué trae «Actualizar desde la propuesta»"
-                text="Añade los documentos de la propuesta que aún no están aquí, como «Archivo aparte en el correo». Los que quitaste no vuelven, y la propuesta no se modifica."
-              />
+              <InfoTip label="Qué trae «Actualizar desde la propuesta»"
+                text="Añade los documentos de la propuesta que aún no están aquí, como «Archivo aparte en el correo». Los que quitaste no vuelven, y la propuesta no se modifica." />
             </div>
           )}
           {refreshNotice && <p className="qe-field-hint" role="status">{refreshNotice}</p>}

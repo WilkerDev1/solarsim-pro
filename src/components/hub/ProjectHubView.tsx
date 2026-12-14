@@ -12,10 +12,7 @@ import { noSavingsNote, supplyPresentation, supplySummaryText } from "../../../s
 import { irrText } from "../../../shared/returnIndicators";
 import { ProposalCommercialPanel } from "../../features/proposals/ProposalCommercialPanel";
 import { ProposalClientSection } from "../clients/ProposalClientLink";
-import {
-  calculateTotalBatteryCapacityKWh,
-  calculateTotalInverterPowerKW,
-} from "../../utils/equipmentSpecsUtils";
+import { calculateTotalBatteryCapacityKWh, calculateTotalInverterPowerKW } from "../../utils/equipmentSpecsUtils";
 import { projectSyncLabel } from "../dashboard/projectPresentation";
 import { ProposalDates } from "../dashboard/ProposalDates";
 import { LegacyRegimeBadge } from "../../features/proposals/LegacyRegimeBadge";
@@ -43,13 +40,8 @@ export const ProjectHubView = () => {
   } = useSimulationStore(useShallow((s) => ({ projects: s.projects, activeProjectId: s.activeProjectId, setActiveView: s.setActiveView, openShareModal: s.openShareModal, restoreProject: s.restoreProject, syncSettings: s.syncSettings, workspaceScope: s.workspaceScope, sessionGeneration: s.sessionGeneration })));
   const project = projects.find((p) => p.id === activeProjectId);
   const mode = useEnergyCalculationMode();
-  const summary = useMemo(
-    () => (project ? calculateProjectFinancialSummary(project, mode) : null),
-    [project, mode],
-  );
-  const [section, setSection] = useState<"overview" | "finance" | "history">(
-    "overview",
-  );
+  const summary = useMemo(() => (project ? calculateProjectFinancialSummary(project, mode) : null), [project, mode]);
+  const [section, setSection] = useState<"overview" | "finance" | "history">("overview");
   const quotationsEnabled = useQuotationsFeature();
   // Shell móvil: pestañas cortas y contenido de la pestaña antes del panel lateral (orden en `project-summary.css`).
   const mobile = useShellMode() === "mobile";
@@ -63,9 +55,7 @@ export const ProjectHubView = () => {
       <div className="project-summary summary-empty">
         <h2>Selecciona una propuesta</h2>
         <p>Abre una propuesta desde el listado para ver su resumen.</p>
-        <button onClick={() => setActiveView("dashboard")}>
-          Volver a propuestas
-        </button>
+        <button onClick={() => setActiveView("dashboard")}>Volver a propuestas</button>
       </div>
     );
   const devices = proposalDevices(project);
@@ -80,10 +70,7 @@ export const ProjectHubView = () => {
     <div className="project-summary">
       <header className="summary-identity">
         <div>
-          <button
-            className="summary-back"
-            onClick={() => setActiveView("dashboard")}
-          >
+          <button className="summary-back" onClick={() => setActiveView("dashboard")}>
             <ArrowLeft size={15} />
             Propuestas
           </button>
@@ -116,12 +103,9 @@ export const ProjectHubView = () => {
               Crear cotización
             </button>
           )}
-          <button
-            className="summary-primary"
-            disabled={project.isDeleted || pending}
+          <button className="summary-primary" disabled={project.isDeleted || pending}
             title={blockedReason ?? (syncSettings.authToken ? undefined : restrictionText(sessionStatus(syncSettings) === 'reauth_required' ? 'reauth_required' : 'signed_out', 'compartir la propuesta').message)}
-            onClick={openShareModal}
-          >
+            onClick={openShareModal}>
             <Share2 size={16} />
             Compartir propuesta
           </button>
@@ -132,9 +116,7 @@ export const ProjectHubView = () => {
           Esta propuesta está en la papelera y es de solo lectura.
           {(!syncSettings.currentUser ||
             isWriterRole(syncSettings.currentUser.role)) && (
-            <button onClick={() => restoreProject(project.id)}>
-              Restaurar propuesta
-            </button>
+            <button onClick={() => restoreProject(project.id)}>Restaurar propuesta</button>
           )}
         </div>
       )}
@@ -142,15 +124,11 @@ export const ProjectHubView = () => {
       <div className="summary-metrics">
         <div>
           <span>Potencia instalada</span>
-          <strong>
-            {pending ? PENDING_VALUE : <>{summary.systemCapacityKWp.toFixed(2)} <small>kWp</small></>}
-          </strong>
+          <strong>{pending ? PENDING_VALUE : <>{summary.systemCapacityKWp.toFixed(2)} <small>kWp</small></>}</strong>
         </div>
         <div>
           <span>Precio de la propuesta</span>
-          <strong>
-            {pending ? PENDING_VALUE : <>{money(summary.contractPriceUSD)} <small>USD</small></>}
-          </strong>
+          <strong>{pending ? PENDING_VALUE : <>{money(summary.contractPriceUSD)} <small>USD</small></>}</strong>
         </div>
         <div>
           <span>Ahorro estimado · año 1</span>
@@ -160,9 +138,7 @@ export const ProjectHubView = () => {
         </div>
         <div>
           <span>Retorno simple estimado</span>
-          <strong>
-            {shownMetric(completeness, paybackLabel(summary, savings))}
-          </strong>
+          <strong>{shownMetric(completeness, paybackLabel(summary, savings))}</strong>
         </div>
       </div>
       <nav className="summary-tabs" aria-label="Secciones del resumen">
@@ -172,15 +148,7 @@ export const ProjectHubView = () => {
             ["finance", "Finanzas"],
             ["history", mobile ? "Historial" : "Historial y versiones"],
           ] as const
-        ).map(([key, label]) => (
-          <button
-            key={key}
-            aria-current={section === key ? "page" : undefined}
-            onClick={() => setSection(key)}
-          >
-            {label}
-          </button>
-        ))}
+        ).map(([key, label]) => <button key={key} aria-current={section === key ? "page" : undefined} onClick={() => setSection(key)}>{label}</button>)}
       </nav>
       <div className="summary-columns">
         <div className="summary-main">
@@ -202,9 +170,7 @@ export const ProjectHubView = () => {
                   <span>
                     Almacenamiento:{" "}
                     <strong>
-                      {calculateTotalBatteryCapacityKWh(project.specs).toFixed(
-                        2,
-                      )}{" "}
+                      {calculateTotalBatteryCapacityKWh(project.specs).toFixed(2)}{" "}
                       kWh
                     </strong>
                   </span>
@@ -236,9 +202,7 @@ export const ProjectHubView = () => {
               </section>
               {pending ? <ResultsPending completeness={completeness} title="Energía pendiente" /> : <ProposalEnergyOverview summary={summary} />}
               <section className="summary-section">
-                <header>
-                  <h2>Cliente y suministro</h2>
-                </header>
+                <header><h2>Cliente y suministro</h2></header>
                 <dl className="summary-facts">
                   {[
                     ["Cliente", project.client.name],
@@ -309,9 +273,7 @@ export const ProjectHubView = () => {
                 </p>
               </section>
               <section className="summary-section">
-                <header>
-                  <h2>Rentabilidad proyectada</h2>
-                </header>
+                <header><h2>Rentabilidad proyectada</h2></header>
                 <dl className="summary-facts">
                   {(comparable ? [
                     ["TIR", irrText(summary)],
@@ -321,9 +283,7 @@ export const ProjectHubView = () => {
                       "Ahorro acumulado a 25 años",
                       `${money(summary.total25YearSavingsUSD)} USD`,
                     ],
-                  ] : [
-                    ["TIR, VAN y ROI", noSavingsLabel],
-                  ]).map(([label, value]) => (
+                  ] : [["TIR, VAN y ROI", noSavingsLabel]]).map(([label, value]) => (
                     <div key={label}>
                       <dt>{label}</dt>
                       <dd>{value}</dd>
@@ -333,9 +293,7 @@ export const ProjectHubView = () => {
               </section>
             </>
           )}
-          {section === "history" && (
-            <ProposalHistory key={ownerKey} project={project} />
-          )}
+          {section === "history" && <ProposalHistory key={ownerKey} project={project} />}
         </div>
         <aside className="summary-side">
           <ProposalClientSection key={`client-${ownerKey}`} project={project} />

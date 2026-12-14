@@ -46,16 +46,8 @@ export const NewQuotationMenu: React.FC<NewQuotationMenuProps> = ({ onBlank, onF
 
   return (
     <div className="qh-new" ref={root}>
-      <button
-        ref={trigger}
-        type="button"
-        className="qh-btn qh-btn-primary qh-btn-lg"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-controls={open ? menuId : undefined}
-        onClick={() => setOpen((value) => !value)}
-        onKeyDown={(event) => { if (event.key === 'ArrowDown') { event.preventDefault(); setOpen(true); } }}
-      >
+      <button ref={trigger} type="button" className="qh-btn qh-btn-primary qh-btn-lg" aria-haspopup="menu" aria-expanded={open} aria-controls={open ? menuId : undefined}
+        onClick={() => setOpen((value) => !value)} onKeyDown={(event) => { if (event.key === 'ArrowDown') { event.preventDefault(); setOpen(true); } }}>
         <Plus className="h-4 w-4" aria-hidden="true" />Nueva cotización<ChevronDown className="h-4 w-4" aria-hidden="true" />
       </button>
       {open && mobile && <div className="qh-new-scrim" aria-hidden="true" onClick={() => close()} />}

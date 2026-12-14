@@ -49,10 +49,7 @@ export function CatalogEquipmentRow({
   handleOpenEdit: (item: SolarEquipmentItem) => void;
   openSupplierPriceModal: (item: SolarEquipmentItem) => void;
   setItemToDelete: (item: SolarEquipmentItem) => void;
-  resolveEquipmentConflict: (
-    id: string,
-    resolution: "accept_server" | "keep_local" | "fork",
-  ) => void;
+  resolveEquipmentConflict: (id: string, resolution: "accept_server" | "keep_local" | "fork") => void;
 }) {
   const price = displayedEquipmentPrice(item, genericPrice);
   const nominal =
@@ -106,10 +103,7 @@ export function CatalogEquipmentRow({
           <div className="flex items-start gap-3">
             <EquipmentPreviewThumb item={item} />
             <div className="min-w-0">
-              <button
-                onClick={() => handleOpenEdit(item)}
-                className={`text-left font-semibold hover:underline focus-visible:ring-2 focus-visible:ring-emerald-500 text-slate-900 dark:text-zinc-100`}
-              >
+              <button onClick={() => handleOpenEdit(item)} className={`text-left font-semibold hover:underline focus-visible:ring-2 focus-visible:ring-emerald-500 text-slate-900 dark:text-zinc-100`}>
                 {item.displayName}
               </button>
               <p className={`mt-1 text-xs text-slate-600 dark:text-zinc-400`}>
@@ -142,12 +136,9 @@ export function CatalogEquipmentRow({
         </td>
         <td className="px-4 py-3">
           <span className="inline-flex items-center gap-1">
-            <button
-              data-price-kind={price.kind}
-              aria-label={`Ver precios de ${item.displayName}`}
+            <button data-price-kind={price.kind} aria-label={`Ver precios de ${item.displayName}`}
               className={`text-left font-semibold tabular-nums hover:underline focus-visible:ring-2 focus-visible:ring-emerald-500 ${price.kind === "generic" ? "text-amber-700 dark:text-amber-300" : price.kind === "none" ? "font-medium text-slate-500 dark:text-zinc-400" : ""}`}
-              onClick={() => openSupplierPriceModal(item)}
-            >
+              onClick={() => openSupplierPriceModal(item)}>
               {price.kind === "none" ? "Sin precio" : formatGenericUSD(price.priceUSD)}
             </button>
             {price.kind === "generic" && <InfoTip text={GENERIC_PRICE_TIP} label="Sobre el precio genérico" />}
@@ -156,56 +147,20 @@ export function CatalogEquipmentRow({
         </td>
         <td className="px-4 py-3">
           <div className="flex gap-2">
-            <button className={button} onClick={() => openSupplierPriceModal(item)}>
-              Precios
-            </button>
-            <button className={button} onClick={() => handleOpenEdit(item)}>
-              {canEdit ? "Editar" : "Consultar"}
-            </button>
-            <button
-              className={button}
-              disabled={!canEdit}
-              aria-label={`Eliminar ${item.displayName}`}
-              onClick={() => setItemToDelete(item)}
-            >
-              <Trash2 size={15} />
-            </button>
+            <button className={button} onClick={() => openSupplierPriceModal(item)}>Precios</button>
+            <button className={button} onClick={() => handleOpenEdit(item)}>{canEdit ? "Editar" : "Consultar"}</button>
+            <button className={button} disabled={!canEdit} aria-label={`Eliminar ${item.displayName}`} onClick={() => setItemToDelete(item)}><Trash2 size={15} /></button>
           </div>
         </td>
       </tr>
       {conflict && (
         <tr>
-          <td
-            colSpan={4}
-            className={`px-4 py-3 bg-amber-50 text-amber-950 dark:bg-amber-950 dark:text-amber-100`}
-          >
-            <p className="mb-2 text-sm">
-              Cambios de este equipo pendientes de resolver con el servidor.
-            </p>
+          <td colSpan={4} className={`px-4 py-3 bg-amber-50 text-amber-950 dark:bg-amber-950 dark:text-amber-100`}>
+            <p className="mb-2 text-sm">Cambios de este equipo pendientes de resolver con el servidor.</p>
             <div className="flex flex-wrap gap-2">
-              <button
-                className={button}
-                disabled={!canEdit || !conflict.serverItem}
-                onClick={() =>
-                  resolveEquipmentConflict(item.id, "accept_server")
-                }
-              >
-                Usar servidor
-              </button>
-              <button
-                className={button}
-                disabled={!canEdit || !conflict.serverItem}
-                onClick={() => resolveEquipmentConflict(item.id, "keep_local")}
-              >
-                Conservar local
-              </button>
-              <button
-                className={button}
-                disabled={!canEdit}
-                onClick={() => resolveEquipmentConflict(item.id, "fork")}
-              >
-                Guardar copia
-              </button>
+              <button className={button} disabled={!canEdit || !conflict.serverItem} onClick={() => resolveEquipmentConflict(item.id, "accept_server") }>Usar servidor</button>
+              <button className={button} disabled={!canEdit || !conflict.serverItem} onClick={() => resolveEquipmentConflict(item.id, "keep_local")}>Conservar local</button>
+              <button className={button} disabled={!canEdit} onClick={() => resolveEquipmentConflict(item.id, "fork")}>Guardar copia</button>
             </div>
           </td>
         </tr>

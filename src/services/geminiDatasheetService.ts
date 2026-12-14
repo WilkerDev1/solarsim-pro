@@ -129,12 +129,7 @@ export const DATASHEET_RESPONSE_SCHEMA = {
       type: "array",
       items: {
         type: "object",
-        properties: {
-          modelCode: STRING,
-          displayName: STRING,
-          ...SPEC_PROPERTIES,
-          ...SCAN_EVIDENCE_SCHEMA,
-        },
+        properties: { modelCode: STRING, displayName: STRING, ...SPEC_PROPERTIES, ...SCAN_EVIDENCE_SCHEMA },
         required: ["modelCode", "displayName", ...NULLABLE_REQUIRED],
       },
     },

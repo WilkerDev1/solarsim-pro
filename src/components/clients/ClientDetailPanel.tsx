@@ -43,17 +43,14 @@ export function ClientDetailPanel({ client, readOnly }: { client: ClientRecord; 
           </p>
         </div>
         {!readOnly && (
-          <button
-            type="button"
-            className="cl-danger"
+          <button type="button" className="cl-danger"
             onClick={async () => {
               const message = linked.length
                 ? `Se quitará el enlace de ${linked.length} propuesta(s). Sus datos impresos no cambian.`
                 : 'El cliente no tiene propuestas enlazadas.';
               if (await confirmAction({ title: 'Eliminar cliente', message: `¿Eliminar «${client.name}»? ${message}`, confirmLabel: 'Eliminar cliente', tone: 'danger' }))
                 deleteClientRecord(client.id);
-            }}
-          >
+            }}>
             <Trash2 className="h-4 w-4" aria-hidden="true" />
             Eliminar
           </button>
@@ -89,28 +86,20 @@ export function ClientDetailPanel({ client, readOnly }: { client: ClientRecord; 
           <div><dt>Monto aprobado</dt><dd>{money(summary.approvedAmountUSD)}</dd></div>
         </dl>
         <div className="cl-chip-row" aria-label="Estados del documento y decisiones comerciales">
-          {Object.entries(DOCUMENT_STATUS_LABELS).map(([key, label]) => (
-            <span key={key} className="cl-chip">{label}: {summary.documents[key as keyof typeof summary.documents]}</span>
-          ))}
+          {Object.entries(DOCUMENT_STATUS_LABELS).map(([key, label]) => <span key={key} className="cl-chip">{label}: {summary.documents[key as keyof typeof summary.documents]}</span>)}
           {Object.entries(PROPOSAL_DECISIONS).map(([key, label]) => (
             <span key={key} className="cl-chip" data-decision={summary.decisions[key as keyof typeof summary.decisions] ? key : undefined}>{label}: {summary.decisions[key as keyof typeof summary.decisions]}</span>
           ))}
         </div>
-        <p className="cl-explainer" style={{ marginTop: 12, fontSize: 12 }}>
-          El monto suma el precio de contrato de las propuestas aprobadas; las de prueba y la papelera no cuentan.
-        </p>
+        <p className="cl-explainer" style={{ marginTop: 12, fontSize: 12 }}>El monto suma el precio de contrato de las propuestas aprobadas; las de prueba y la papelera no cuentan.</p>
       </section>
 
       <section className="cl-section" aria-labelledby="client-proposals-title">
         <h3 id="client-proposals-title">Propuestas enlazadas</h3>
-        {linked.length === 0 ? (
-          <p>Sin propuestas enlazadas. Enlázalas desde el menú de acciones de cada propuesta o desde su resumen.</p>
-        ) : (
+        {linked.length === 0 ? <p>Sin propuestas enlazadas. Enlázalas desde el menú de acciones de cada propuesta o desde su resumen.</p> : (
           <div className="cl-table-wrap cl-table-cards">
             <table>
-              <thead>
-                <tr><th>Propuesta</th><th>Documento</th><th>Decisión</th><th>Creada</th><th>Actualizada</th><th><span className="sr-only">Acciones</span></th></tr>
-              </thead>
+              <thead><tr><th>Propuesta</th><th>Documento</th><th>Decisión</th><th>Creada</th><th>Actualizada</th><th><span className="sr-only">Acciones</span></th></tr></thead>
               <tbody>
                 {linked.map((project) => {
                   const decision = commercialState(project).status;
@@ -145,18 +134,8 @@ export function ClientDetailPanel({ client, readOnly }: { client: ClientRecord; 
 
       <ClientQuotationsSection clientId={client.id} />
 
-      <ClientForm
-        key={client.id}
-        initial={clientContent(client)}
-        clients={clients}
-        editingId={client.id}
-        readOnly={readOnly}
-        submitLabel="Guardar cliente"
-        onSubmit={(value) => {
-          const result = updateClientRecord(client.id, value);
-          return result.ok ? null : result.error;
-        }}
-      />
+      <ClientForm key={client.id} initial={clientContent(client)} clients={clients} editingId={client.id} readOnly={readOnly} submitLabel="Guardar cliente"
+        onSubmit={(value) => { const result = updateClientRecord(client.id, value); return result.ok ? null : result.error; }} />
     </div>
   );
 }

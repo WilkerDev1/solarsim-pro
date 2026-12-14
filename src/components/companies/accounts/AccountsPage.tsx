@@ -306,9 +306,7 @@ export function AccountsPage({ registerLeaveGuard }: { registerLeaveGuard: Regis
       <ChangeRoleDialog {...teamForm} account={dialog.account} onSaved={(account) => { mergeOne(account); saved(`${account.name} ahora es ${roleLabel(account.role)}.`); }} onUpdated={mergeOne} />
     ) : dialog.kind === 'profile' ? (
       mine && <EditAccountDialog<AccountProfile> {...form} account={mine} own onSaved={(profile) => { mergeMine(profile); saved('Tus datos se guardaron.'); }} onUpdated={mergeMine} onError={() => undefined} />
-    ) : (
-      <ChangePasswordDialog {...form} email={user.email} onSaved={() => { saved('Tu contraseña cambió. Esta sesión sigue abierta; las de otros equipos se cerraron.'); if (admin) void load(); }} />
-    )
+    ) : <ChangePasswordDialog {...form} email={user.email} onSaved={() => { saved('Tu contraseña cambió. Esta sesión sigue abierta; las de otros equipos se cerraron.'); if (admin) void load(); }} />
   );
 
   // Los diálogos van primeros en las dos páginas: perder el rol con uno abierto no lo remonta.

@@ -6,15 +6,7 @@ import type { ClientRecord } from '../../types/client';
 export const EMPTY_CLIENT: ClientInput = { kind: 'persona', name: '', taxId: '', phone: '', email: '', address: '', province: '', notes: '' };
 
 /** Client fields; only the name is required. Duplicates are a warning, never a block. */
-export function ClientForm({
-  initial,
-  clients,
-  editingId,
-  readOnly,
-  submitLabel,
-  onSubmit,
-  onCancel,
-}: {
+export function ClientForm({ initial, clients, editingId, readOnly, submitLabel, onSubmit, onCancel }: {
   initial: ClientInput;
   clients: readonly ClientRecord[];
   editingId?: string;
@@ -48,15 +40,8 @@ export function ClientForm({
     onChange: (event: { target: { value: string } }) => setValue((v) => ({ ...v, [key]: event.target.value })),
   });
   return (
-    <form
-      className="cl-section"
-      aria-label={editingId ? 'Datos del cliente' : 'Nuevo cliente'}
-      onSubmit={(event) => {
-        event.preventDefault();
-        const message = onSubmit(value);
-        setError(message || '');
-      }}
-    >
+    <form className="cl-section" aria-label={editingId ? 'Datos del cliente' : 'Nuevo cliente'}
+      onSubmit={(event) => { event.preventDefault(); const message = onSubmit(value); setError(message || ''); }}>
       <h3>Datos del cliente</h3>
       <div className="cl-fields">
         <label className="cl-field-wide">
@@ -65,11 +50,7 @@ export function ClientForm({
         </label>
         <label>
           Tipo
-          <select {...field('kind')}>
-            {Object.entries(CLIENT_KINDS).map(([key, label]) => (
-              <option key={key} value={key}>{label}</option>
-            ))}
-          </select>
+          <select {...field('kind')}>{Object.entries(CLIENT_KINDS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select>
         </label>
         <label>
           {value.kind === 'empresa' ? 'RNC' : 'Cédula o RNC'}
@@ -87,9 +68,7 @@ export function ClientForm({
           Provincia
           <select {...field('province')}>
             <option value="">Sin provincia</option>
-            {RD_PROVINCES.map((province) => (
-              <option key={province.code} value={province.name}>{province.name}</option>
-            ))}
+            {RD_PROVINCES.map((province) => <option key={province.code} value={province.name}>{province.name}</option>)}
             {value.province && !RD_PROVINCES.some((p) => p.name === value.province) && <option value={value.province}>{value.province}</option>}
           </select>
         </label>
@@ -110,9 +89,7 @@ export function ClientForm({
         </p>
       )}
       {remoteChanged && dirty && (
-        <p className="cl-notice" role="status" style={{ marginTop: 20 }}>
-          El cliente cambió mientras editabas. Tus cambios se conservan; guárdalos o descártalos para ver la versión actual.
-        </p>
+        <p className="cl-notice" role="status" style={{ marginTop: 20 }}>El cliente cambió mientras editabas. Tus cambios se conservan; guárdalos o descártalos para ver la versión actual.</p>
       )}
       {error && <p className="cl-notice cl-error" role="alert" style={{ marginTop: 20 }}>{error}</p>}
       {!readOnly && (

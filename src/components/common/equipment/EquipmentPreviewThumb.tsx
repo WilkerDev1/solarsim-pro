@@ -41,12 +41,8 @@ export function EquipmentPreviewThumb({ item, size = 40, interactive = true, cla
   const hasAssets = !!selectEquipmentPreviewSource(item);
   const label = preview.source?.kind === 'datasheet' ? `Ficha técnica de ${item.displayName}` : `Imagen de ${item.displayName}`;
   const face = (
-    <span
-      ref={ref}
-      data-preview-status={preview.status}
-      style={{ width: size, height: size }}
-      className={`relative flex shrink-0 items-center justify-center overflow-hidden rounded-lg border border-slate-200 bg-white text-emerald-600 dark:border-zinc-700 dark:bg-zinc-900 dark:text-emerald-400 ${className}`}
-    >
+    <span ref={ref} data-preview-status={preview.status} style={{ width: size, height: size }}
+      className={`relative flex shrink-0 items-center justify-center overflow-hidden rounded-lg border border-slate-200 bg-white text-emerald-600 dark:border-zinc-700 dark:bg-zinc-900 dark:text-emerald-400 ${className}`}>
       {preview.url
         ? <img src={preview.url} alt={label} className={`h-full w-full ${preview.source?.kind === 'datasheet' ? 'object-cover object-top' : 'object-contain p-0.5'}`} />
         : <Icon aria-hidden="true" className={`h-1/2 w-1/2 ${preview.status === 'loading' ? 'animate-pulse opacity-60' : ''}`} />}
@@ -55,13 +51,8 @@ export function EquipmentPreviewThumb({ item, size = 40, interactive = true, cla
   if (!interactive || !hasAssets) return face;
   return (
     <>
-      <button
-        type="button"
-        title="Ver imágenes y ficha técnica"
-        aria-label={`Ver imágenes y ficha técnica de ${item.displayName}`}
-        onClick={(event) => { event.stopPropagation(); setOpen(true); }}
-        className="shrink-0 rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
-      >
+      <button type="button" title="Ver imágenes y ficha técnica" aria-label={`Ver imágenes y ficha técnica de ${item.displayName}`} onClick={(event) => { event.stopPropagation(); setOpen(true); }}
+        className="shrink-0 rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500">
         {face}
       </button>
       {open && <EquipmentPreviewDialog item={item} onClose={() => setOpen(false)} />}

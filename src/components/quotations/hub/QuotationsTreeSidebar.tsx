@@ -99,28 +99,14 @@ export function QuotationsTreeSidebar(props: QuotationsTreeSidebarProps) {
 
   const renderItems = (items: readonly QuotationRecord[], empty: string, maxHeight: string) => (
     <div className={`${TREE.sublist} ${maxHeight} overflow-y-auto custom-scrollbar`}>
-      {items.length === 0 ? (
-        <span className={TREE.emptyNote}>{empty}</span>
-      ) : (
+      {items.length === 0 ? <span className={TREE.emptyNote}>{empty}</span> : (
         items.map((quotation) => {
           const selected = quotation.id === selectedId;
           return (
-            <div
-              key={quotation.id}
-              role="button"
-              tabIndex={0}
-              draggable={!readOnly}
-              onDragStart={readOnly ? undefined : (e) => writeQuotationDrag(e.dataTransfer, quotation.id)}
-              onClick={() => props.onSelect(quotation.id)}
-              onDoubleClick={() => props.onOpen(quotation.id)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') { e.preventDefault(); props.onOpen(quotation.id); }
-                else if (e.key === ' ') { e.preventDefault(); props.onSelect(quotation.id); }
-              }}
-              aria-current={selected ? 'true' : undefined}
-              className={`${treeItemClass(selected)}${readOnly ? ' !cursor-pointer' : ''}`}
-              title={itemLabel(quotation)}
-            >
+            <div key={quotation.id} role="button" tabIndex={0} draggable={!readOnly} onDragStart={readOnly ? undefined : (e) => writeQuotationDrag(e.dataTransfer, quotation.id)}
+              onClick={() => props.onSelect(quotation.id)} onDoubleClick={() => props.onOpen(quotation.id)}
+              onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); props.onOpen(quotation.id); } else if (e.key === ' ') { e.preventDefault(); props.onSelect(quotation.id); } }}
+              aria-current={selected ? 'true' : undefined} className={`${treeItemClass(selected)}${readOnly ? ' !cursor-pointer' : ''}`} title={itemLabel(quotation)}>
               <FileText className="w-3.5 h-3.5 shrink-0 text-slate-400 group-hover:text-emerald-600 dark:group-hover:text-emerald-400" aria-hidden="true" />
               <span className="shrink-0 font-mono text-[11px]">{quotation.number ?? 'Sin número'}</span>
               <span className="truncate">{quotation.client.name || 'Sin cliente'}</span>
@@ -140,20 +126,11 @@ export function QuotationsTreeSidebar(props: QuotationsTreeSidebarProps) {
 
         <div className={TREE.body}>
           {/* Cotizaciones: vista general (sin carpeta ni autor); soltar aquí quita la carpeta */}
-          <div
-            data-tree-section="quotations"
-            {...dropTarget(null)}
-            className={`flex flex-col gap-1 rounded-xl transition-colors ${dragOver === GENERAL ? TREE.dropGeneral : ''}`}
-          >
+          <div data-tree-section="quotations" {...dropTarget(null)} className={`flex flex-col gap-1 rounded-xl transition-colors ${dragOver === GENERAL ? TREE.dropGeneral : ''}`}>
             <div onClick={props.onShowAll} className={`${TREE.row} ${generalSelected ? TREE.rowGeneralSelected : TREE.rowIdle}`}>
               <div className="flex items-center gap-2.5 flex-1 min-w-0">
-                <button
-                  type="button"
-                  onClick={(e) => { e.stopPropagation(); setIsGeneralOpen(!isGeneralOpen); }}
-                  className={TREE.chevron}
-                  aria-expanded={isGeneralOpen}
-                  aria-label={isGeneralOpen ? 'Plegar la lista de cotizaciones' : 'Desplegar la lista de cotizaciones'}
-                >
+                <button type="button" onClick={(e) => { e.stopPropagation(); setIsGeneralOpen(!isGeneralOpen); }} className={TREE.chevron} aria-expanded={isGeneralOpen}
+                  aria-label={isGeneralOpen ? 'Plegar la lista de cotizaciones' : 'Desplegar la lista de cotizaciones'}>
                   {isGeneralOpen ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
                 </button>
                 <button type="button" aria-pressed={generalSelected} title="Todas las cotizaciones, sin filtro de carpeta ni de autor" className="flex flex-1 min-w-0 items-center justify-between gap-2 text-left cursor-pointer">
@@ -172,9 +149,7 @@ export function QuotationsTreeSidebar(props: QuotationsTreeSidebarProps) {
           <div data-tree-section="team" className="flex flex-col gap-1">
             <button type="button" onClick={() => setIsTeamOpen(!isTeamOpen)} aria-expanded={isTeamOpen} className={`${TREE.rowTeam} w-full`}>
               <span className="flex items-center gap-2.5">
-                <span className="p-0.5 text-slate-400">
-                  {isTeamOpen ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
-                </span>
+                <span className="p-0.5 text-slate-400">{isTeamOpen ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}</span>
                 <Users className="w-4 h-4 text-slate-500 dark:text-zinc-400" aria-hidden="true" />
                 <span className={TREE.sectionLabel}>Equipo</span>
               </span>
@@ -185,14 +160,8 @@ export function QuotationsTreeSidebar(props: QuotationsTreeSidebarProps) {
                 {members.map((member) => {
                   const selected = authorKey !== '' && member.name.trim().toLowerCase() === authorKey;
                   return (
-                    <button
-                      key={member.name}
-                      type="button"
-                      aria-pressed={selected}
-                      title={selected ? 'Quitar el filtro de autor' : `Solo las cotizaciones de ${member.name}`}
-                      onClick={() => props.onAuthor(selected ? null : member.name)}
-                      className={`${TREE.member} ${selected ? TREE.memberSelected : TREE.memberIdle}`}
-                    >
+                    <button key={member.name} type="button" aria-pressed={selected} title={selected ? 'Quitar el filtro de autor' : `Solo las cotizaciones de ${member.name}`}
+                      onClick={() => props.onAuthor(selected ? null : member.name)} className={`${TREE.member} ${selected ? TREE.memberSelected : TREE.memberIdle}`}>
                       <span className="flex items-center gap-2 truncate">
                         <User className="w-3.5 h-3.5 shrink-0 text-slate-400" aria-hidden="true" />
                         <span className="truncate">{member.name}</span>
@@ -221,11 +190,7 @@ export function QuotationsTreeSidebar(props: QuotationsTreeSidebarProps) {
               {folders.length === 0 ? (
                 <div className={TREE.foldersEmpty}>
                   <p className={TREE.foldersEmptyText}>Sin carpetas creadas</p>
-                  {isAdmin && (
-                    <button type="button" onClick={() => openFolderModal(null)} className={TREE.foldersEmptyAction}>
-                      + Crear primera carpeta
-                    </button>
-                  )}
+                  {isAdmin && <button type="button" onClick={() => openFolderModal(null)} className={TREE.foldersEmptyAction}>+ Crear primera carpeta</button>}
                 </div>
               ) : (
                 folders.map((folder) => {
@@ -235,29 +200,15 @@ export function QuotationsTreeSidebar(props: QuotationsTreeSidebarProps) {
                   const FolderIcon = isOpen ? FolderOpen : Folder;
                   return (
                     <div key={folder.id} {...dropTarget(folder.id)} className={`rounded-xl transition-all ${dragOver === folder.id ? TREE.dropTarget : ''}`}>
-                      <div
-                        onClick={() => {
-                          props.onFolder(selected ? null : folder.id);
-                          setOpenFolderIds((prev) => ({ ...prev, [folder.id]: true }));
-                        }}
-                        className={`${TREE.row} ${selected ? TREE.rowFolderSelected : TREE.rowIdle}`}
-                      >
+                      <div onClick={() => { props.onFolder(selected ? null : folder.id); setOpenFolderIds((prev) => ({ ...prev, [folder.id]: true })); }}
+                        className={`${TREE.row} ${selected ? TREE.rowFolderSelected : TREE.rowIdle}`}>
                         <div className="flex items-center gap-2 flex-1 min-w-0">
-                          <button
-                            type="button"
-                            onClick={(e) => { e.stopPropagation(); setOpenFolderIds((prev) => ({ ...prev, [folder.id]: !isOpen })); }}
-                            className={TREE.chevron}
-                            aria-expanded={isOpen}
-                            aria-label={isOpen ? `Plegar «${folder.name}»` : `Desplegar «${folder.name}»`}
-                          >
+                          <button type="button" onClick={(e) => { e.stopPropagation(); setOpenFolderIds((prev) => ({ ...prev, [folder.id]: !isOpen })); }} className={TREE.chevron}
+                            aria-expanded={isOpen} aria-label={isOpen ? `Plegar «${folder.name}»` : `Desplegar «${folder.name}»`}>
                             {isOpen ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
                           </button>
-                          <button
-                            type="button"
-                            aria-pressed={selected}
-                            title={selected ? 'Quitar el filtro de carpeta' : undefined}
-                            className="flex flex-1 min-w-0 items-center justify-between gap-1.5 text-left cursor-pointer"
-                          >
+                          <button type="button" aria-pressed={selected} title={selected ? 'Quitar el filtro de carpeta' : undefined}
+                            className="flex flex-1 min-w-0 items-center justify-between gap-1.5 text-left cursor-pointer">
                             <span className="flex items-center gap-2 truncate">
                               <FolderIcon className="w-4 h-4 shrink-0" style={{ color: folderColor(folder.color) }} aria-hidden="true" />
                               <span className="font-semibold truncate text-xs">{folder.name}</span>
@@ -265,22 +216,15 @@ export function QuotationsTreeSidebar(props: QuotationsTreeSidebarProps) {
                             </span>
                             <span className="flex items-center gap-1.5 shrink-0">
                               {folder.hideFromGeneral && (
-                                <span title="Oculta de la vista general de cotizaciones">
-                                  <EyeOff className="w-3.5 h-3.5 text-amber-500/90 dark:text-amber-400/90" aria-hidden="true" />
-                                </span>
+                                <span title="Oculta de la vista general de cotizaciones"><EyeOff className="w-3.5 h-3.5 text-amber-500/90 dark:text-amber-400/90" aria-hidden="true" /></span>
                               )}
                               <span className={`${TREE.folderCount} ${selected ? TREE.folderCountSelected : TREE.folderCountIdle}`}>{inFolder.length}</span>
                             </span>
                           </button>
                         </div>
                         {isForeignFolderConflict(folderChanges[folder.id], currentUser?.id) ? <ForeignFolderConflictTip folderId={folder.id} name={folder.name} /> : isAdmin && (
-                          <button
-                            type="button"
-                            onClick={(e) => { e.stopPropagation(); openFolderModal(folder); }}
-                            className={`${TREE.folderEdit} ml-1.5 shrink-0`}
-                            title="Editar Carpeta"
-                            aria-label={`Editar la carpeta «${folder.name}»`}
-                          >
+                          <button type="button" onClick={(e) => { e.stopPropagation(); openFolderModal(folder); }} className={`${TREE.folderEdit} ml-1.5 shrink-0`} title="Editar Carpeta"
+                            aria-label={`Editar la carpeta «${folder.name}»`}>
                             <Edit2 className="w-3 h-3" />
                           </button>
                         )}
@@ -297,14 +241,7 @@ export function QuotationsTreeSidebar(props: QuotationsTreeSidebarProps) {
 
       <SidebarAccountFooter />
 
-      <CreateFolderModal
-        isOpen={isFolderModalOpen}
-        onClose={() => {
-          setIsFolderModalOpen(false);
-          setFolderToEdit(null);
-        }}
-        folderToEdit={folderToEdit}
-      />
+      <CreateFolderModal isOpen={isFolderModalOpen} onClose={() => { setIsFolderModalOpen(false); setFolderToEdit(null); }} folderToEdit={folderToEdit} />
     </aside>
   );
 }

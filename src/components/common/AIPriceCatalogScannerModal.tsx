@@ -254,9 +254,7 @@ export const AIPriceCatalogScannerModal: React.FC = () => {
                           <Check className="w-3 h-3" />
                           Coincide en BD: {Math.round((scanResult.supplierMatchConfidence || 0.95) * 100)}%
                         </span>
-                      ) : (
-                        <span className={`text-[10.5px] ${PILL_NEW}`}>Nuevo Proveedor</span>
-                      )}
+                      ) : <span className={`text-[10.5px] ${PILL_NEW}`}>Nuevo Proveedor</span>}
                       <span className={`text-[10.5px] ${PILL_MUTED} text-zinc-300`}>{scanResult.items.length} equipos extraídos</span>
                     </div>
                     <div className="flex items-center gap-2 mt-1.5 flex-wrap text-xs">
@@ -292,9 +290,7 @@ export const AIPriceCatalogScannerModal: React.FC = () => {
                           {scanResult.matchedExistingSupplier && <option value="__matched__">✓ Vincular con coincidencia: "{scanResult.matchedExistingSupplier}"</option>}
                           <option value="__detected__">{`Crear como nuevo proveedor: "${scanResult.detectedSupplierName}"`}</option>
                           {existingSupplierNames.length > 0 && (
-                            <optgroup label="Sincronizar con otro proveedor existente...">
-                              {existingSupplierNames.map((name) => <option key={name} value={name}>{name}</option>)}
-                            </optgroup>
+                            <optgroup label="Sincronizar con otro proveedor existente...">{existingSupplierNames.map((name) => <option key={name} value={name}>{name}</option>)}</optgroup>
                           )}
                           <option value="__custom__">✎ Escribir otro nombre personalizado...</option>
                         </select>
@@ -302,9 +298,7 @@ export const AIPriceCatalogScannerModal: React.FC = () => {
                       </div>
                     )}
                   </div>
-                  <div className="text-[11px] text-zinc-400">
-                    Proveedor asignado activo: <strong className="text-emerald-400 font-mono font-bold block sm:inline">{assignedSupplierName}</strong>
-                  </div>
+                  <div className="text-[11px] text-zinc-400">Proveedor asignado activo: <strong className="text-emerald-400 font-mono font-bold block sm:inline">{assignedSupplierName}</strong></div>
                 </div>
               </div>
 
@@ -362,16 +356,12 @@ export const AIPriceCatalogScannerModal: React.FC = () => {
                         <div className="flex items-center gap-3 w-full md:w-auto justify-between md:justify-end">
                           <div className="flex flex-col items-end">
                             <div className="flex items-center gap-1.5">
-                              {isIgnored ? (
-                                <span className={`text-[10px] ${PILL_MUTED} text-zinc-400`}>🚫 No agregar (Omitido)</span>
-                              ) : item.matchConfidence >= 0.7 && item.matchedEquipmentId ? (
+                              {isIgnored ? <span className={`text-[10px] ${PILL_MUTED} text-zinc-400`}>🚫 No agregar (Omitido)</span> : item.matchConfidence >= 0.7 && item.matchedEquipmentId ? (
                                 <span className={`text-[10px] ${PILL_MATCH}`}>
                                   <Check className="w-3 h-3" />
                                   {Math.round(item.matchConfidence * 100)}% Coincidencia
                                 </span>
-                              ) : (
-                                <span className={`text-[10px] ${PILL_NEW}`}>+ Nuevo en Catálogo</span>
-                              )}
+                              ) : <span className={`text-[10px] ${PILL_NEW}`}>+ Nuevo en Catálogo</span>}
                             </div>
                             <select value={isIgnored ? "__ignore__" : item.matchedEquipmentId || "__create_new__"} onChange={(e) => handleUpdateItemMatch(item.id, e.target.value)}
                               className={`mt-1 ${mobile ? "max-w-full min-h-[44px] text-sm" : "max-w-[260px] text-xs"} font-semibold rounded-lg px-2 py-1 border outline-none cursor-pointer ${selectTone}`}>

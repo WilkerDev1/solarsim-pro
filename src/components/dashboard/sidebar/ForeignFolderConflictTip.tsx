@@ -31,13 +31,8 @@ export function ForeignFolderConflictTip({ folderId, name }: { folderId: string;
     <span className={`inline-flex shrink-0 items-center ${touch ? 'gap-6' : 'gap-1'}`} onClick={(event) => event.stopPropagation()}>
       <InfoTip label={`Conflicto de otra cuenta en «${name}»`} text={isAdmin ? FOREIGN_FOLDER_CONFLICT_ADMIN_TEXT : FOREIGN_FOLDER_CONFLICT_TEXT} />
       {isAdmin && (
-        <button
-          type="button"
-          onClick={() => void discard()}
-          aria-label={`Descartar los cambios de otra cuenta en «${name}»`}
-          title="Descartar los cambios de otra cuenta"
-          className={`relative inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded-md text-pd-muted hover:text-pd-text focus-visible:text-pd-text ${touch ? "before:absolute before:-inset-3 before:content-['']" : ''}`}
-        >
+        <button type="button" onClick={() => void discard()} aria-label={`Descartar los cambios de otra cuenta en «${name}»`} title="Descartar los cambios de otra cuenta"
+          className={`relative inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded-md text-pd-muted hover:text-pd-text focus-visible:text-pd-text ${touch ? "before:absolute before:-inset-3 before:content-['']" : ''}`}>
           <Undo2 size={14} strokeWidth={2} aria-hidden="true" />
         </button>
       )}

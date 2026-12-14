@@ -347,9 +347,7 @@ export const AIDatasheetScannerModal: React.FC = () => {
               <span>{busy ? "Guardado local · Adjuntando ficha…" : "Equipos guardados localmente"}</span>
               {attachmentPending && !busy && canEdit && <button type="button" className={secondary} onClick={() => void attach(receipt)}>Reintentar adjunto</button>}
             </div>
-          ) : data ? (
-            <button type="button" onClick={save} disabled={!count || !canEdit || !!saved || busy} className={PRIMARY}>{busy ? "Guardando…" : `Guardar ${count} variantes`}</button>
-          ) : (
+          ) : data ? <button type="button" onClick={save} disabled={!count || !canEdit || !!saved || busy} className={PRIMARY}>{busy ? "Guardando…" : `Guardar ${count} variantes`}</button> : (
             <button type="button" onClick={scan} disabled={!file || busy || !aiReady(ai)} className={PRIMARY}>{busy ? "Analizando…" : "Analizar ficha"}</button>
           )}
         </footer>

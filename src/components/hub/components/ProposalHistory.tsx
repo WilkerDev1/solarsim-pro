@@ -27,21 +27,15 @@ export function ProposalHistory({ project }: { project: ProjectSimulation }) {
             técnico.
           </p>
         </div>
-        <button disabled={!canEdit} onClick={() => setCreating(true)}>
-          Guardar versión
-        </button>
+        <button disabled={!canEdit} onClick={() => setCreating(true)}>Guardar versión</button>
       </header>
       {feedback && <p role="status">{feedback}</p>}
-      {!snapshots.length ? (
-        <p>No hay versiones guardadas en este equipo.</p>
-      ) : (
+      {!snapshots.length ? <p>No hay versiones guardadas en este equipo.</p> : (
         <div className="summary-version-list">
           {snapshots.map((snapshot) => (
             <article key={snapshot.id}>
               <div>
-                <strong>
-                  v{snapshot.versionNumber} · {snapshot.label}
-                </strong>
+                <strong>v{snapshot.versionNumber} · {snapshot.label}</strong>
                 <p>
                   {snapshot.authorName} ·{" "}
                   {new Date(snapshot.createdAt).toLocaleString("es-DO")}
@@ -49,11 +43,8 @@ export function ProposalHistory({ project }: { project: ProjectSimulation }) {
                 {snapshot.notes && <p>{snapshot.notes}</p>}
               </div>
               <div className="summary-actions">
-                <button onClick={() => setComparing(snapshot)}>
-                  Comparar con actual
-                </button>
-                <button
-                  disabled={!canEdit}
+                <button onClick={() => setComparing(snapshot)}>Comparar con actual</button>
+                <button disabled={!canEdit}
                   onClick={async () => {
                     if (
                       await confirmAction({
@@ -69,8 +60,7 @@ export function ProposalHistory({ project }: { project: ProjectSimulation }) {
                           : "No se pudo restaurar la versión.",
                       );
                     }
-                  }}
-                >
+                  }}>
                   Restaurar contenido
                 </button>
               </div>
@@ -82,13 +72,9 @@ export function ProposalHistory({ project }: { project: ProjectSimulation }) {
         <div className="summary-comparison">
           <header className="summary-section-actions">
             <h3>v{comparing.versionNumber} frente a la actual</h3>
-            <button onClick={() => setComparing(null)}>
-              Cerrar comparación
-            </button>
+            <button onClick={() => setComparing(null)}>Cerrar comparación</button>
           </header>
-          {!differences.length ? (
-            <p>Sin diferencias de contenido.</p>
-          ) : (
+          {!differences.length ? <p>Sin diferencias de contenido.</p> : (
             <div className="summary-table-scroll">
               <table className="summary-stack-table">
                 <thead>
@@ -101,9 +87,7 @@ export function ProposalHistory({ project }: { project: ProjectSimulation }) {
                 <tbody>
                   {differences.map((diff, index) => (
                     <tr key={index}>
-                      <td>
-                        {diff.section} · {diff.field}
-                      </td>
+                      <td>{diff.section} · {diff.field}</td>
                       <td data-label="Versión guardada">{diff.formattedOld}</td>
                       <td data-label="Actual">{diff.formattedNew}</td>
                     </tr>
@@ -114,11 +98,7 @@ export function ProposalHistory({ project }: { project: ProjectSimulation }) {
           )}
         </div>
       )}
-      <CreateSnapshotModal
-        projectId={project.id}
-        isOpen={creating && canEdit}
-        onClose={() => setCreating(false)}
-      />
+      <CreateSnapshotModal projectId={project.id} isOpen={creating && canEdit} onClose={() => setCreating(false)} />
     </section>
   );
 }

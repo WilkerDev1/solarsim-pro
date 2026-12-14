@@ -103,9 +103,7 @@ export const TextField: React.FC<TextFieldProps> = ({ value, onCommit, type = 't
   };
   return (
     <Shell {...shell} id={id} error={field.error}>
-      {multiline ? (
-        <textarea {...common} rows={rows} onChange={(e) => field.onChange(e.target.value)} onKeyDown={(e) => field.onKeyDown(e, true)} />
-      ) : (
+      {multiline ? <textarea {...common} rows={rows} onChange={(e) => field.onChange(e.target.value)} onKeyDown={(e) => field.onKeyDown(e, true)} /> : (
         <input {...common} type={type} autoComplete={autoComplete} onChange={(e) => field.onChange(e.target.value)} onKeyDown={(e) => field.onKeyDown(e)} />
       )}
     </Shell>
@@ -146,22 +144,9 @@ export const NumberField: React.FC<NumberFieldProps> = ({ value, onCommit, forma
     <Shell {...shell} id={id} error={field.error}>
       <span className={suffix || prefix ? 'qe-input-affix' : undefined}>
         {prefix && <span aria-hidden="true">{prefix}</span>}
-        <input
-          id={id}
-          type="text"
-          inputMode="decimal"
-          autoComplete="off"
-          className="qe-number"
-          value={field.draft}
-          readOnly={readOnly}
-          placeholder={readOnly ? undefined : placeholder}
-          aria-invalid={field.error ? true : undefined}
-          aria-describedby={describedBy(id, field.error, shell.hint)}
-          onChange={(e) => field.onChange(e.target.value)}
-          onFocus={field.onFocus}
-          onBlur={field.onBlur}
-          onKeyDown={(e) => field.onKeyDown(e)}
-        />
+        <input id={id} type="text" inputMode="decimal" autoComplete="off" className="qe-number" value={field.draft} readOnly={readOnly} placeholder={readOnly ? undefined : placeholder}
+          aria-invalid={field.error ? true : undefined} aria-describedby={describedBy(id, field.error, shell.hint)} onChange={(e) => field.onChange(e.target.value)} onFocus={field.onFocus}
+          onBlur={field.onBlur} onKeyDown={(e) => field.onKeyDown(e)} />
         {suffix && <span aria-hidden="true">{suffix}</span>}
       </span>
     </Shell>

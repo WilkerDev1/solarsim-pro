@@ -32,29 +32,17 @@ export function OfferFields({ draft, onChange, supplierNames, subjectField, erro
       {subjectField ?? (
         <label className="offer-field offer-field-wide">
           <span>Proveedor</span>
-          <input
-            autoFocus={autoFocus}
-            maxLength={160}
-            list={`${id}-suppliers`}
-            value={draft.supplierName}
-            disabled={disabled}
-            placeholder="Elige uno o escribe un nombre nuevo"
-            onChange={(event) => set({ supplierName: event.target.value })}
-            {...invalid('supplierName')}
-          />
-          <datalist id={`${id}-suppliers`}>
-            {supplierNames.map((name) => <option key={name} value={name} />)}
-          </datalist>
+          <input autoFocus={autoFocus} maxLength={160} list={`${id}-suppliers`} value={draft.supplierName} disabled={disabled} placeholder="Elige uno o escribe un nombre nuevo"
+            onChange={(event) => set({ supplierName: event.target.value })} {...invalid('supplierName')} />
+          <datalist id={`${id}-suppliers`}>{supplierNames.map((name) => <option key={name} value={name} />)}</datalist>
         </label>
       )}
       <fieldset className="offer-field offer-currency" disabled={disabled}>
         <legend>Moneda</legend>
         <div role="radiogroup" aria-label="Moneda de la oferta">
           {(['USD', 'DOP'] as const).map((currency) => (
-            <button
-              key={currency} type="button" role="radio" aria-checked={draft.currency === currency}
-              data-active={draft.currency === currency ? 'true' : undefined} onClick={() => onChange(switchOfferCurrency(draft, currency))}
-            >
+            <button key={currency} type="button" role="radio" aria-checked={draft.currency === currency}
+              data-active={draft.currency === currency ? 'true' : undefined} onClick={() => onChange(switchOfferCurrency(draft, currency))}>
               {currency === 'USD' ? 'US$' : 'RD$'}
             </button>
           ))}
@@ -62,12 +50,8 @@ export function OfferFields({ draft, onChange, supplierNames, subjectField, erro
       </fieldset>
       <label className="offer-field">
         <span>Precio por unidad ({draft.currency === 'USD' ? 'US$' : 'RD$'})</span>
-        <input
-          type="number" inputMode="decimal" min="0.01" step="0.01" value={draft.amount} disabled={disabled} placeholder="0.00"
-          autoFocus={autoFocus && !!subjectField}
-          onChange={(event) => set({ amount: event.target.value })}
-          {...invalid('amount')}
-        />
+        <input type="number" inputMode="decimal" min="0.01" step="0.01" value={draft.amount} disabled={disabled} placeholder="0.00" autoFocus={autoFocus && !!subjectField}
+          onChange={(event) => set({ amount: event.target.value })} {...invalid('amount')} />
       </label>
       {draft.currency === 'DOP' && (
         <label className="offer-field">
@@ -98,9 +82,7 @@ export function OfferFields({ draft, onChange, supplierNames, subjectField, erro
       {error && (
         <p id={errorId} role="alert" className="offer-error offer-field-wide">
           {error.error}
-          {error.existingId && onEditExisting && (
-            <button type="button" className="offers-link" onClick={() => onEditExisting(error.existingId as string)}>Editar su oferta</button>
-          )}
+          {error.existingId && onEditExisting && <button type="button" className="offers-link" onClick={() => onEditExisting(error.existingId as string)}>Editar su oferta</button>}
         </p>
       )}
     </div>

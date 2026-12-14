@@ -1,31 +1,13 @@
 import { canWrite } from '../../../shared/permissions';
 import { assumptionFields } from '../../../shared/assumptions';
 import React, { useEffect, useId, useMemo, useRef, useState } from "react";
-import {
-  Building2,
-  Search,
-  Plus,
-  Trash2,
-  Pencil,
-  X,
-  Package,
-  Sparkles,
-} from "lucide-react";
+import { Building2, Search, Plus, Trash2, Pencil, X, Package, Sparkles } from "lucide-react";
 import { useSimulationStore } from "../../store/useSimulationStore";
 import { useShallow } from 'zustand/react/shallow';
-import type {
-  EquipmentSupplierPrice,
-  SolarEquipmentItem,
-} from "../../types/equipment";
+import type { EquipmentSupplierPrice, SolarEquipmentItem } from "../../types/equipment";
 import type { SimulationStore } from "../../store/types";
 import { contentEqual } from "../../store/sync/projectDifferences";
-import {
-  STOCK_LABELS,
-  offerKey,
-  planSupplierOfferUpdates,
-  type OfferReference,
-  type StockStatus,
-} from "../../utils/supplierOfferUpdates";
+import { STOCK_LABELS, offerKey, planSupplierOfferUpdates, type OfferReference, type StockStatus } from "../../utils/supplierOfferUpdates";
 import {
   buildOffer,
   draftFromOffer,
@@ -128,12 +110,7 @@ export function addSupplierOffer(equipmentId: string, draft: OfferDraft): Generi
 export function SupplierManagerSection(props: Props) {
   const { workspaceScope, sessionGeneration, syncSettings } =
     useSimulationStore(useShallow((s) => ({ workspaceScope: s.workspaceScope, sessionGeneration: s.sessionGeneration, syncSettings: s.syncSettings })));
-  return (
-    <SupplierWorkspace
-      key={`${workspaceScope}|${sessionGeneration}|${syncSettings.currentUser?.id || "local"}`}
-      {...props}
-    />
-  );
+  return <SupplierWorkspace key={`${workspaceScope}|${sessionGeneration}|${syncSettings.currentUser?.id || "local"}`} {...props} />;
 }
 
 /** Selector de equipo buscable: el campo «Equipo» del formulario (sustituye al de proveedor en `OfferFields`). */
@@ -150,41 +127,21 @@ function EquipmentPicker({ items, value, onChange, error }: { items: SolarEquipm
       <div className="supplier-picker-controls">
         <label className="supplier-search">
           <Search size={16} aria-hidden="true" />
-          <input
-            type="search"
-            aria-label="Buscar equipo"
-            placeholder="Buscar por nombre o marca…"
-            value={search}
+          <input type="search" aria-label="Buscar equipo" placeholder="Buscar por nombre o marca…" value={search}
             onChange={(event) => {
               setSearch(event.target.value);
               const next = normalized(event.target.value);
               const found = items.filter((item) => !next || normalized(`${item.displayName} ${item.brand} ${item.modelSeries ?? ""}`).includes(next));
               if (found.length === 1) onChange(found[0].id);
-            }}
-          />
+            }} />
         </label>
-        <select
-          aria-labelledby={`${id}-label`}
-          aria-invalid={error ? true : undefined}
-          aria-describedby={error ? `${id}-error` : undefined}
-          value={value}
-          onChange={(event) => onChange(event.target.value)}
-        >
-          <option value="">
-            {!items.length ? "No hay equipos disponibles" : matches.length ? `Elige un equipo (${matches.length})` : "Ningún equipo coincide"}
-          </option>
-          {options.map((item) => (
-            <option key={item.id} value={item.id}>
-              {item.displayName}
-            </option>
-          ))}
+        <select aria-labelledby={`${id}-label`} aria-invalid={error ? true : undefined} aria-describedby={error ? `${id}-error` : undefined} value={value}
+          onChange={(event) => onChange(event.target.value)}>
+          <option value="">{!items.length ? "No hay equipos disponibles" : matches.length ? `Elige un equipo (${matches.length})` : "Ningún equipo coincide"}</option>
+          {options.map((item) => <option key={item.id} value={item.id}>{item.displayName}</option>)}
         </select>
       </div>
-      {error && (
-        <small id={`${id}-error`} role="alert" className="offer-error">
-          {error}
-        </small>
-      )}
+      {error && <small id={`${id}-error`} role="alert" className="offer-error">{error}</small>}
     </div>
   );
 }
@@ -247,9 +204,7 @@ function SupplierWorkspace({ isDark }: Props) {
       (type === "all" || equipment.type === type) &&
       (stock === "all" || (price.stockStatus || "consult") === stock) &&
       (!query.trim() ||
-        normalized(
-          `${equipment.displayName} ${equipment.brand} ${price.sku || ""}`,
-        ).includes(normalized(query))),
+        normalized(`${equipment.displayName} ${equipment.brand} ${price.sku || ""}`).includes(normalized(query))),
   );
   const references = visible.filter(({ equipment }) => !lockOf(equipment)).map(({ equipment, price }) => ({ equipmentId: equipment.id, offerId: price.id }));
   const selectedReferences = references.filter((reference) => selected.has(offerKey(reference)));
@@ -381,9 +336,7 @@ function SupplierWorkspace({ isDark }: Props) {
       if (editing && offerKey(editing.reference) === offerKey(ref)) setEditing(null);
     } else {
       const affected = current.equipmentCatalog.filter((item) =>
-        item.supplierPrices?.some(
-          (price) => normalized(price.supplierName) === normalized(confirmation.name),
-        ),
+        item.supplierPrices?.some((price) => normalized(price.supplierName) === normalized(confirmation.name)),
       );
       if (affected.some((item) => lockOf(item))) {
         fail(new Error("No puedes eliminar ofertas de otra organización."));
@@ -407,56 +360,32 @@ function SupplierWorkspace({ isDark }: Props) {
     (item) =>
       !lockOf(item) &&
       (form === "new" ||
-        !item.supplierPrices?.some(
-          (price) => normalized(price.supplierName) === activeKey,
-        )),
+        !item.supplierPrices?.some((price) => normalized(price.supplierName) === activeKey)),
   );
   const supplierNames = groups.map(([, group]) => group.name);
   const editor = editing && (() => {
     const item = equipmentCatalog.find((entry) => entry.id === editing.reference.equipmentId);
     return (
-      <form
-        className="supplier-offer-editor"
-        noValidate
-        aria-label={`Editar oferta de ${item?.displayName ?? ""}`}
-        onSubmit={saveEdit}
+      <form className="supplier-offer-editor" noValidate aria-label={`Editar oferta de ${item?.displayName ?? ""}`} onSubmit={saveEdit}
         onKeyDown={(event) => {
           if (event.key === "Escape") {
             event.stopPropagation();
             setEditing(null);
           }
-        }}
-      >
-        <OfferFields
-          draft={editing.draft}
-          onChange={(next) => setEditing({ ...editing, draft: next, error: null })}
-          supplierNames={supplierNames}
+        }}>
+        <OfferFields draft={editing.draft} onChange={(next) => setEditing({ ...editing, draft: next, error: null })} supplierNames={supplierNames}
           subjectField={
-            <p className="offer-field-wide supplier-editor-title">
-              Oferta de <strong>{editing.baseline.supplierName}</strong> para <strong>{item?.displayName}</strong>
-            </p>
-          }
-          error={editing.error}
-          disabled={!canEdit}
-          autoFocus
-        />
+            <p className="offer-field-wide supplier-editor-title">Oferta de <strong>{editing.baseline.supplierName}</strong> para <strong>{item?.displayName}</strong></p>
+          } error={editing.error} disabled={!canEdit} autoFocus />
         <div className="supplier-form-actions">
-          <button type="button" className="supplier-button" onClick={() => setEditing(null)}>
-            Cancelar
-          </button>
-          <button className="supplier-button supplier-primary" disabled={!canEdit}>
-            Guardar cambios
-          </button>
+          <button type="button" className="supplier-button" onClick={() => setEditing(null)}>Cancelar</button>
+          <button className="supplier-button supplier-primary" disabled={!canEdit}>Guardar cambios</button>
         </div>
       </form>
     );
   })();
   return (
-    <section
-      className="suppliers-workspace"
-      data-theme={isDark ? "dark" : "light"}
-      aria-label="Administración de proveedores"
-    >
+    <section className="suppliers-workspace" data-theme={isDark ? "dark" : "light"} aria-label="Administración de proveedores">
       <header className="suppliers-heading">
         <div>
           <h4>Proveedores y ofertas</h4>
@@ -466,42 +395,20 @@ function SupplierWorkspace({ isDark }: Props) {
       {(feedback || suggestion) && (
       <div className="supplier-notices">
       {feedback && (
-        <div
-          className={`supplier-feedback ${feedback.error ? "supplier-error" : ""}`}
-          role={feedback.error ? "alert" : "status"}
-        >
+        <div className={`supplier-feedback ${feedback.error ? "supplier-error" : ""}`} role={feedback.error ? "alert" : "status"}>
           <span>{feedback.text}</span>
-          <button
-            type="button"
-            className="supplier-icon"
-            aria-label="Cerrar aviso"
-            onClick={() => setFeedback(null)}
-          >
-            <X size={14} />
-          </button>
+          <button type="button" className="supplier-icon" aria-label="Cerrar aviso" onClick={() => setFeedback(null)}><X size={14} /></button>
         </div>
       )}
-      {suggestion && (
-        <GenericPriceSuggestion
-          suggestion={suggestion}
-          onDismiss={() => setSuggestion(null)}
-        />
-      )}
+      {suggestion && <GenericPriceSuggestion suggestion={suggestion} onDismiss={() => setSuggestion(null)} />}
       </div>
       )}
       <div className="suppliers-layout">
         <aside className="supplier-directory" aria-label="Proveedores">
-          <div className="supplier-directory-heading">
-            <span>Proveedores <span className="supplier-count">{groups.length}</span></span>
-          </div>
+          <div className="supplier-directory-heading"><span>Proveedores <span className="supplier-count">{groups.length}</span></span></div>
           <label className="supplier-search">
             <Search size={16} />
-            <input
-              aria-label="Buscar proveedor"
-              placeholder="Buscar proveedor…"
-              value={supplierQuery}
-              onChange={(event) => setSupplierQuery(event.target.value)}
-            />
+            <input aria-label="Buscar proveedor" placeholder="Buscar proveedor…" value={supplierQuery} onChange={(event) => setSupplierQuery(event.target.value)} />
           </label>
           <nav>
             {groups
@@ -509,19 +416,14 @@ function SupplierWorkspace({ isDark }: Props) {
                 normalized(group.name).includes(normalized(supplierQuery)),
               )
               .map(([key, group]) => (
-                <button
-                  key={key}
-                  type="button"
-                  className="supplier-directory-item"
-                  aria-current={activeKey === key ? "true" : undefined}
+                <button key={key} type="button" className="supplier-directory-item" aria-current={activeKey === key ? "true" : undefined}
                   onClick={() => {
                     setSupplier(key);
                     setForm(null);
                     setEditing(null);
                     resetFilters();
                     setFeedback(null);
-                  }}
-                >
+                  }}>
                   <Building2 size={18} />
                   <span>
                     <strong>{group.name}</strong>
@@ -530,25 +432,12 @@ function SupplierWorkspace({ isDark }: Props) {
                 </button>
               ))}
           </nav>
-          {!groups.length && (
-            <p className="supplier-directory-empty">
-              Registra un proveedor con su primera oferta.
-            </p>
-          )}
+          {!groups.length && <p className="supplier-directory-empty">Registra un proveedor con su primera oferta.</p>}
           {!!groups.length &&
             !groups.some(([, group]) =>
               normalized(group.name).includes(normalized(supplierQuery)),
-            ) && (
-              <p className="supplier-directory-empty">
-                No hay proveedores con ese nombre.
-              </p>
-            )}
-          <button
-            type="button"
-            className="supplier-button supplier-create"
-            disabled={!canEdit}
-            onClick={() => openForm("new")}
-          >
+            ) && <p className="supplier-directory-empty">No hay proveedores con ese nombre.</p>}
+          <button type="button" className="supplier-button supplier-create" disabled={!canEdit} onClick={() => openForm("new")}>
             <Plus size={16} />
             Nuevo proveedor
           </button>
@@ -563,19 +452,11 @@ function SupplierWorkspace({ isDark }: Props) {
                   {pending ? " · Cambios locales pendientes" : ""}
                 </p>
                 <div className="supplier-title-actions">
-                  <button
-                    type="button"
-                    className="supplier-text-button"
-                    disabled={!canEdit}
-                    onClick={() => openForm("rename")}
-                  >
+                  <button type="button" className="supplier-text-button" disabled={!canEdit} onClick={() => openForm("rename")}>
                     <Pencil size={14} aria-hidden="true" />
                     Renombrar
                   </button>
-                  <button
-                    type="button"
-                    className="supplier-text-button supplier-danger"
-                    disabled={!canEdit}
+                  <button type="button" className="supplier-text-button supplier-danger" disabled={!canEdit}
                     onClick={() => {
                       const affected = equipmentCatalog.filter((item) =>
                         item.supplierPrices?.some((price) => normalized(price.supplierName) === activeKey),
@@ -587,8 +468,7 @@ function SupplierWorkspace({ isDark }: Props) {
                         text: supplierRemovalText(count, affected.length),
                         action: "Eliminar proveedor",
                       });
-                    }}
-                  >
+                    }}>
                     <Trash2 size={14} aria-hidden="true" />
                     Eliminar proveedor
                   </button>
@@ -601,21 +481,11 @@ function SupplierWorkspace({ isDark }: Props) {
                     <InfoTip label="Por qué es solo lectura" text={accountLock} />
                   </span>
                 )}
-                <button
-                  type="button"
-                  className="supplier-button"
-                  disabled={!canEdit}
-                  onClick={() => store().openAIPriceCatalogModal()}
-                >
+                <button type="button" className="supplier-button" disabled={!canEdit} onClick={() => store().openAIPriceCatalogModal()}>
                   <Sparkles size={15} aria-hidden="true" />
                   Importar lista de precios
                 </button>
-                <button
-                  type="button"
-                  className="supplier-button supplier-primary"
-                  disabled={!canEdit}
-                  onClick={() => openForm("add")}
-                >
+                <button type="button" className="supplier-button supplier-primary" disabled={!canEdit} onClick={() => openForm("add")}>
                   <Plus size={16} aria-hidden="true" />
                   Agregar oferta
                 </button>
@@ -637,80 +507,46 @@ function SupplierWorkspace({ isDark }: Props) {
                       ? "Renombrar proveedor"
                       : `Agregar oferta de ${active?.name}`}
                 </h5>
-                <button
-                  type="button"
-                  className="supplier-icon"
-                  onClick={() => setForm(null)}
-                  aria-label="Cerrar formulario"
-                >
-                  <X size={18} />
-                </button>
+                <button type="button" className="supplier-icon" onClick={() => setForm(null)} aria-label="Cerrar formulario"><X size={18} /></button>
               </div>
               {form !== "add" && (
                 <label className="offer-field supplier-name-field">
                   <span>Nombre del proveedor</span>
-                  <input
-                    autoFocus
-                    required
-                    maxLength={160}
-                    value={formName}
-                    aria-invalid={form === "new" && draftError?.field === "supplierName" ? true : undefined}
+                  <input autoFocus required maxLength={160} value={formName} aria-invalid={form === "new" && draftError?.field === "supplierName" ? true : undefined}
                     onChange={(event) => {
                       setFormName(event.target.value);
                       if (draftError?.field === "supplierName") setDraftError(null);
-                    }}
-                  />
+                    }} />
                 </label>
               )}
               {form !== "rename" && (
-                <OfferFields
-                  draft={draft}
+                <OfferFields draft={draft}
                   onChange={(next) => {
                     setDraft(next);
                     setDraftError(null);
-                  }}
-                  supplierNames={supplierNames}
+                  }} supplierNames={supplierNames}
                   subjectField={
-                    <EquipmentPicker
-                      items={availableEquipment}
-                      value={formEquipment}
+                    <EquipmentPicker items={availableEquipment} value={formEquipment}
                       onChange={(id) => {
                         setFormEquipment(id);
                         setSubjectError(null);
-                      }}
-                      error={subjectError}
-                    />
-                  }
-                  error={draftError}
+                      }} error={subjectError} />
+                  } error={draftError}
                   onEditExisting={(offerId) => {
                     const reference = { equipmentId: formEquipment, offerId };
                     setSupplier(activeKey);
                     resetFilters();
                     startEdit(reference);
-                  }}
-                  disabled={!canEdit}
-                />
+                  }} disabled={!canEdit} />
               )}
-              {form !== "rename" && !availableEquipment.length && (
-                <p className="supplier-form-note">
-                  No hay equipos disponibles: todos tienen ya una oferta de este proveedor o son de solo lectura.
-                </p>
-              )}
+              {form !== "rename" && !availableEquipment.length && <p className="supplier-form-note">No hay equipos disponibles: todos tienen ya una oferta de este proveedor o son de solo lectura.</p>}
               <div className="supplier-form-actions">
-                <button
-                  type="button"
-                  className="supplier-button"
-                  onClick={() => setForm(null)}
-                >
-                  Cancelar
-                </button>
-                <button
-                  className="supplier-button supplier-primary"
+                <button type="button" className="supplier-button" onClick={() => setForm(null)}>Cancelar</button>
+                <button className="supplier-button supplier-primary"
                   disabled={
                     !canEdit ||
                     (form !== "rename" && !availableEquipment.length)
-                  }
-                >
+                  }>
                   {form === "rename" ? "Guardar nombre" : form === "new" ? "Crear proveedor" : "Agregar oferta"}
                 </button>
               </div>
@@ -721,59 +557,33 @@ function SupplierWorkspace({ isDark }: Props) {
               <div className="supplier-filters">
                 <label className="supplier-search">
                   <Search size={16} />
-                  <input
-                    aria-label="Buscar equipos del proveedor"
-                    placeholder="Buscar equipo, marca o SKU…"
-                    value={query}
-                    onChange={(event) => setQuery(event.target.value)}
-                  />
+                  <input aria-label="Buscar equipos del proveedor" placeholder="Buscar equipo, marca o SKU…" value={query} onChange={(event) => setQuery(event.target.value)} />
                 </label>
-                <select
-                  aria-label="Filtrar por tipo"
-                  value={type}
-                  onChange={(event) => setType(event.target.value)}
-                >
+                <select aria-label="Filtrar por tipo" value={type} onChange={(event) => setType(event.target.value)}>
                   <option value="all">Todos los tipos</option>
                   <option value="panel">Paneles</option>
                   <option value="inverter">Inversores</option>
                   <option value="battery">Baterías</option>
                 </select>
-                <select
-                  aria-label="Filtrar por marca"
-                  value={brand}
-                  onChange={(event) => setBrand(event.target.value)}
-                >
+                <select aria-label="Filtrar por marca" value={brand} onChange={(event) => setBrand(event.target.value)}>
                   <option value="all">Todas las marcas</option>
-                  {brands.map((name) => (
-                    <option key={name}>{name}</option>
-                  ))}
+                  {brands.map((name) => <option key={name}>{name}</option>)}
                 </select>
-                <select
-                  aria-label="Filtrar por disponibilidad"
-                  value={stock}
-                  onChange={(event) => setStock(event.target.value)}
-                >
+                <select aria-label="Filtrar por disponibilidad" value={stock} onChange={(event) => setStock(event.target.value)}>
                   <option value="all">Toda disponibilidad</option>
                   {STOCK_OPTIONS}
                 </select>
               </div>
-              <div
-                className="supplier-bulk"
-                data-active={selectedReferences.length > 0 || undefined}
-              >
+              <div className="supplier-bulk" data-active={selectedReferences.length > 0 || undefined}>
                 {selectedReferences.length ? (
                   <>
                     <strong>{selectedReferences.length} {selectedReferences.length === 1 ? "seleccionado" : "seleccionados"}</strong>
                     <label>
-                      <span className="sr-only">
-                        Disponibilidad para la selección
-                      </span>
-                      <select
-                        value={bulkStock}
+                      <span className="sr-only">Disponibilidad para la selección</span>
+                      <select value={bulkStock}
                         onChange={(event) =>
                           setBulkStock(event.target.value as StockStatus)
-                        }
-                      >
+                        }>
                         {STOCK_OPTIONS}
                       </select>
                     </label>
@@ -795,77 +605,46 @@ function SupplierWorkspace({ isDark }: Props) {
                     >
                       Aplicar a seleccionados
                     </button>
-                    <button
-                      type="button"
-                      className="supplier-button"
-                      onClick={() => setSelected(new Set())}
-                    >
-                      Deseleccionar
-                    </button>
+                    <button type="button" className="supplier-button" onClick={() => setSelected(new Set())}>Deseleccionar</button>
                   </>
                 ) : (
                   <>
                     <span>{visible.length} de {offers.length} {offers.length === 1 ? "oferta" : "ofertas"}</span>
-                    {canEdit && (
-                      <span>
-                        Clic en un precio para cambiarlo. Selecciona varias ofertas para cambiar su disponibilidad.
-                      </span>
-                    )}
+                    {canEdit && <span>Clic en un precio para cambiarlo. Selecciona varias ofertas para cambiar su disponibilidad.</span>}
                   </>
                 )}
               </div>
               <div className="supplier-table-scroll">
                 <table className="supplier-table">
-                  <caption className="sr-only">
-                    Ofertas de {active.name}. Precio por unidad en la moneda de la oferta y su equivalente en US$.
-                  </caption>
+                  <caption className="sr-only">Ofertas de {active.name}. Precio por unidad en la moneda de la oferta y su equivalente en US$.</caption>
                   <thead>
                     <tr>
                       <th>
-                        <input
-                          ref={selectAll}
-                          type="checkbox"
-                          aria-label="Seleccionar todas las ofertas visibles"
-                          disabled={!canEdit || !references.length}
-                          checked={allSelected}
+                        <input ref={selectAll} type="checkbox" aria-label="Seleccionar todas las ofertas visibles" disabled={!canEdit || !references.length} checked={allSelected}
                           onChange={() =>
                             setSelected(
                               allSelected
                                 ? new Set()
                                 : new Set(references.map(offerKey)),
                             )
-                          }
-                        />
+                          } />
                       </th>
                       <th>Equipo</th>
                       <th>Disponibilidad</th>
                       <th>Precio</th>
                       <th>Actualizada</th>
-                      <th>
-                        <span className="sr-only">Acciones</span>
-                      </th>
+                      <th><span className="sr-only">Acciones</span></th>
                     </tr>
                   </thead>
                   <tbody>
                     {visible.map(({ equipment, price }) => {
-                      const reference = {
-                        equipmentId: equipment.id,
-                        offerId: price.id,
-                      };
+                      const reference = { equipmentId: equipment.id, offerId: price.id };
                       const key = offerKey(reference);
                       const lock = lockOf(equipment);
                       const isEditing = !!editing && offerKey(editing.reference) === key;
                       return (
-                        <SupplierOfferRow
-                          key={key}
-                          equipment={equipment}
-                          offer={price}
-                          selected={selected.has(key)}
-                          locked={!!lock}
-                          lockNote={lock && lock !== accountLock ? lock : null}
-                          defaultRate={defaultRate}
-                          editing={isEditing}
-                          editor={isEditing ? editor : undefined}
+                        <SupplierOfferRow key={key} equipment={equipment} offer={price} selected={selected.has(key)} locked={!!lock} lockNote={lock && lock !== accountLock ? lock : null}
+                          defaultRate={defaultRate} editing={isEditing} editor={isEditing ? editor : undefined}
                           onSelect={() =>
                             setSelected((previous) => {
                               const next = new Set(previous);
@@ -892,8 +671,7 @@ function SupplierWorkspace({ isDark }: Props) {
                             } catch (error) {
                               return error instanceof Error ? error.message : "No se pudo guardar el precio.";
                             }
-                          }}
-                          onEdit={() => (isEditing ? setEditing(null) : startEdit(reference))}
+                          }} onEdit={() => (isEditing ? setEditing(null) : startEdit(reference))}
                           onRemove={() =>
                             setConfirmation({
                               title: "¿Eliminar la oferta?",
@@ -902,8 +680,7 @@ function SupplierWorkspace({ isDark }: Props) {
                               action: "Eliminar oferta",
                               reference,
                             })
-                          }
-                        />
+                          } />
                       );
                     })}
                   </tbody>
@@ -913,16 +690,8 @@ function SupplierWorkspace({ isDark }: Props) {
                 <div className="supplier-empty">
                   <Package size={28} />
                   <h5>No hay ofertas con estos filtros</h5>
-                  <p>
-                    Prueba otra búsqueda o restablece los filtros del proveedor.
-                  </p>
-                  <button
-                    type="button"
-                    className="supplier-button"
-                    onClick={resetFilters}
-                  >
-                    Restablecer filtros
-                  </button>
+                  <p>Prueba otra búsqueda o restablece los filtros del proveedor.</p>
+                  <button type="button" className="supplier-button" onClick={resetFilters}>Restablecer filtros</button>
                 </div>
               )}
             </>
@@ -935,12 +704,7 @@ function SupplierWorkspace({ isDark }: Props) {
                   Agrega la primera oferta para administrar precios y
                   disponibilidad desde aquí.
                 </p>
-                <button
-                  type="button"
-                  className="supplier-button supplier-primary"
-                  disabled={!canEdit}
-                  onClick={() => openForm("new")}
-                >
+                <button type="button" className="supplier-button supplier-primary" disabled={!canEdit} onClick={() => openForm("new")}>
                   <Plus size={16} />
                   Nuevo proveedor
                 </button>
@@ -949,36 +713,13 @@ function SupplierWorkspace({ isDark }: Props) {
           )}
         </div>
       </div>
-      <dialog
-        ref={dialog}
-        className="supplier-dialog"
-        onCancel={() => setConfirmation(null)}
-        onClose={() => setConfirmation(null)}
-        aria-labelledby="supplier-removal-title"
-      >
+      <dialog ref={dialog} className="supplier-dialog" onCancel={() => setConfirmation(null)} onClose={() => setConfirmation(null)} aria-labelledby="supplier-removal-title">
         <h4 id="supplier-removal-title">{confirmation?.title}</h4>
-        <p>
-          <strong>{confirmation?.name}</strong>
-        </p>
-        <p>
-          {confirmation?.text} Los equipos y las propuestas existentes se conservan.
-        </p>
+        <p><strong>{confirmation?.name}</strong></p>
+        <p>{confirmation?.text} Los equipos y las propuestas existentes se conservan.</p>
         <div className="supplier-form-actions">
-          <button
-            type="button"
-            className="supplier-button"
-            autoFocus
-            onClick={() => setConfirmation(null)}
-          >
-            Cancelar
-          </button>
-          <button
-            type="button"
-            className="supplier-button supplier-delete"
-            onClick={confirmRemoval}
-          >
-            {confirmation?.action}
-          </button>
+          <button type="button" className="supplier-button" autoFocus onClick={() => setConfirmation(null)}>Cancelar</button>
+          <button type="button" className="supplier-button supplier-delete" onClick={confirmRemoval}>{confirmation?.action}</button>
         </div>
       </dialog>
     </section>

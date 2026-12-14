@@ -215,9 +215,7 @@ const QuotationEditor: React.FC<{ quotation: QuotationRecord; initialPreview?: P
       </header>
       <div className="qe-pane-switch" role="group" aria-label="Mostrar">
         <button type="button" aria-pressed={pane === 'form'} onClick={() => setPane('form')}><FileText className="h-4 w-4" aria-hidden="true" />Contenido</button>
-        {viewedProject ? (
-          <button type="button" aria-pressed={pane === 'proposal'} onClick={() => setPane('proposal')}><FileSymlink className="h-4 w-4" aria-hidden="true" />Propuesta</button>
-        ) : (
+        {viewedProject ? <button type="button" aria-pressed={pane === 'proposal'} onClick={() => setPane('proposal')}><FileSymlink className="h-4 w-4" aria-hidden="true" />Propuesta</button> : (
           <button type="button" aria-pressed={pane === 'preview'} onClick={() => setPane('preview')}><Eye className="h-4 w-4" aria-hidden="true" />Vista previa</button>
         )}
       </div>
@@ -230,9 +228,7 @@ const QuotationEditor: React.FC<{ quotation: QuotationRecord; initialPreview?: P
               <span>{readOnlyReason}</span>
             </p>
           )}
-          {imageIssues?.filter((issue) => issue.kind === 'image').map((issue) => (
-            <p key={issue.message} className="qe-field-hint qe-asset-issue" role="note">{issue.message}</p>
-          ))}
+          {imageIssues?.filter((issue) => issue.kind === 'image').map((issue) => <p key={issue.message} className="qe-field-hint qe-asset-issue" role="note">{issue.message}</p>)}
           <div className="qe-tabs" role="tablist" aria-label="Secciones del editor">
             {tabs.map(({ id: tabId, label, icon: Icon }) => (
               <button key={tabId} type="button" role="tab" id={`qe-tab-${tabId}`} aria-controls={`qe-panel-${tabId}`} aria-selected={tab === tabId} tabIndex={tab === tabId ? 0 : -1} onClick={() => setTab(tabId)}
@@ -252,12 +248,7 @@ const QuotationEditor: React.FC<{ quotation: QuotationRecord; initialPreview?: P
               <>
                 <DocumentSection content={content} readOnly={readOnly} edit={edit} number={quotation.number} />
                 <IssuerSection content={content} readOnly={readOnly} refresh={() => actions.refreshIssuer(newDocumentCompany(useSimulationStore.getState()))} />
-                <ClientSection
-                  content={content}
-                  readOnly={readOnly}
-                  edit={edit}
-                  clients={clients}
-                  chooseClient={actions.chooseClient}
+                <ClientSection content={content} readOnly={readOnly} edit={edit} clients={clients} chooseClient={actions.chooseClient}
                   source={{
                     link,
                     loadOptions: () => { const { projects, folders } = useSimulationStore.getState(); return sourceProposalOptions(projects, folders); },
@@ -265,8 +256,7 @@ const QuotationEditor: React.FC<{ quotation: QuotationRecord; initialPreview?: P
                     onLink: actions.linkProposal,
                     onUnlink: actions.unlinkProposal,
                     documentCount: linkedDocumentCount,
-                  }}
-                />
+                  }} />
                 <ItemsSection content={content} readOnly={readOnly} edit={edit} catalog={catalog} catalogContext={catalogContext} />
                 <DiscountsSection content={content} readOnly={readOnly} edit={edit} />
                 <NotesSection content={content} readOnly={readOnly} edit={edit} />
@@ -289,30 +279,19 @@ const QuotationEditor: React.FC<{ quotation: QuotationRecord; initialPreview?: P
           </div>
         </div>
         {viewedProject && (
-          <div
-            className="qe-resizer"
-            role="separator"
-            aria-orientation="vertical"
-            aria-label="Ancho del formulario y del visor de la propuesta"
-            aria-valuemin={FORM_WIDTH.min}
-            aria-valuemax={FORM_WIDTH.max}
-            aria-valuenow={formWidth}
-            tabIndex={0}
+          <div className="qe-resizer" role="separator" aria-orientation="vertical" aria-label="Ancho del formulario y del visor de la propuesta" aria-valuemin={FORM_WIDTH.min}
+            aria-valuemax={FORM_WIDTH.max} aria-valuenow={formWidth} tabIndex={0}
             onPointerDown={(event) => { drag.current = { x: event.clientX, width: formWidth }; event.currentTarget.setPointerCapture?.(event.pointerId); }}
-            onPointerMove={(event) => { if (drag.current) setFormWidth(clampWidth(drag.current.width + event.clientX - drag.current.x)); }}
-            onPointerUp={() => { drag.current = null; }}
+            onPointerMove={(event) => { if (drag.current) setFormWidth(clampWidth(drag.current.width + event.clientX - drag.current.x)); }} onPointerUp={() => { drag.current = null; }}
             onPointerCancel={() => { drag.current = null; }}
             onKeyDown={(event) => {
               if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
               event.preventDefault();
               setFormWidth((width) => clampWidth(width + (event.key === 'ArrowRight' ? FORM_WIDTH.step : -FORM_WIDTH.step)));
-            }}
-          />
+            }} />
         )}
         {viewedProject && viewer && (
-          <div className="qe-viewer-pane">
-            <ProposalViewer project={viewedProject} tab={viewer} onTabChange={setViewer} onClose={closeViewer} onOpenProposal={openFullProposal} />
-          </div>
+          <div className="qe-viewer-pane"><ProposalViewer project={viewedProject} tab={viewer} onTabChange={setViewer} onClose={closeViewer} onOpenProposal={openFullProposal} /></div>
         )}
         <div className="qe-preview" hidden={!!viewedProject || undefined}>
           <QuotationPreview quotation={sheet} stampImage={stamp} quotationId={id} attachments={content.attachments} imageSources={imageSources} initialView={initialPreview} onGoToClientEmail={readOnly ? undefined : goToClientEmail} />

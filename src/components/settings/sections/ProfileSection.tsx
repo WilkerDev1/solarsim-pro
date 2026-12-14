@@ -34,16 +34,10 @@ export const ProfileSection: React.FC = () => {
     if (!requestCurrent(generation)) { if (mounted.current) setValidatingSession(false); return; }
     setValidatingSession(false);
     if (res.valid) {
-      setSessionFeedback({
-        type: 'success',
-        message: '¡Sesión activa y verificada con el servidor! Token renovado correctamente.',
-      });
+      setSessionFeedback({ type: 'success', message: '¡Sesión activa y verificada con el servidor! Token renovado correctamente.' });
       setTimeout(() => { if (requestCurrent(generation)) setSessionFeedback(null); }, 4000);
     } else {
-      setSessionFeedback({
-        type: 'error',
-        message: res.error || 'La sesión no pudo ser verificada. Por favor vuelve a iniciar sesión.',
-      });
+      setSessionFeedback({ type: 'error', message: res.error || 'La sesión no pudo ser verificada. Por favor vuelve a iniciar sesión.' });
     }
   };
 
@@ -65,10 +59,7 @@ export const ProfileSection: React.FC = () => {
     setReauthLoading(false);
     if (res.success) {
       setReauthPassword('');
-      setSessionFeedback({
-        type: 'success',
-        message: '¡Sesión reanudada con éxito! Sincronización activa.',
-      });
+      setSessionFeedback({ type: 'success', message: '¡Sesión reanudada con éxito! Sincronización activa.' });
       setTimeout(() => { if (requestCurrent(generation, request)) setSessionFeedback(null); }, 3500);
     } else {
       setReauthError(res.error || 'Contraseña incorrecta o fallo al reanudar sesión');
@@ -82,9 +73,7 @@ export const ProfileSection: React.FC = () => {
       <div data-settings-section-head="" className="flex items-center justify-between">
         <div>
           <h3 className="text-xl font-bold tracking-tight text-slate-900 dark:text-white">Perfil de Usuario</h3>
-          <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
-            Información de cuenta, credenciales de acceso y estado de sesión RBAC.
-          </p>
+          <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">Información de cuenta, credenciales de acceso y estado de sesión RBAC.</p>
         </div>
       </div>
 
@@ -109,8 +98,7 @@ export const ProfileSection: React.FC = () => {
                     : isReaderRole(currentUser.role)
                     ? 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800'
                     : 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800'
-                }`}
-              >
+                }`}>
                 {!isAuthenticated ? 'Reautenticación Requerida' : displayRole}
               </span>
             </div>
@@ -131,31 +119,17 @@ export const ProfileSection: React.FC = () => {
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1.5">
-                    Nombre Completo
-                  </label>
-                  <input
-                    type="text"
-                    readOnly
-                    value={currentUser.name}
-                    className="w-full px-3.5 py-2 rounded-xl text-sm border border-slate-200 dark:border-[#27272a] bg-slate-50/70 dark:bg-[#121214] text-slate-800 dark:text-zinc-200 focus:outline-hidden"
-                  />
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1.5">Nombre Completo</label>
+                  <input type="text" readOnly value={currentUser.name}
+                    className="w-full px-3.5 py-2 rounded-xl text-sm border border-slate-200 dark:border-[#27272a] bg-slate-50/70 dark:bg-[#121214] text-slate-800 dark:text-zinc-200 focus:outline-hidden" />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1.5">
-                    Correo Electrónico
-                  </label>
-                  <input
-                    type="email"
-                    readOnly
-                    value={currentUser.email}
-                    className="w-full px-3.5 py-2 rounded-xl text-sm border border-slate-200 dark:border-[#27272a] bg-slate-50/70 dark:bg-[#121214] text-slate-800 dark:text-zinc-200 focus:outline-hidden"
-                  />
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1.5">Correo Electrónico</label>
+                  <input type="email" readOnly value={currentUser.email}
+                    className="w-full px-3.5 py-2 rounded-xl text-sm border border-slate-200 dark:border-[#27272a] bg-slate-50/70 dark:bg-[#121214] text-slate-800 dark:text-zinc-200 focus:outline-hidden" />
                 </div>
                 {(identity.jobTitle || identity.phone) && (
-                  <p data-testid="account-contact" className="m-0 text-xs text-slate-500 dark:text-zinc-400 md:col-span-2">
-                    {[identity.jobTitle, identity.phone].filter(Boolean).join(' · ')}
-                  </p>
+                  <p data-testid="account-contact" className="m-0 text-xs text-slate-500 dark:text-zinc-400 md:col-span-2">{[identity.jobTitle, identity.phone].filter(Boolean).join(' · ')}</p>
                 )}
               </div>
 
@@ -184,13 +158,8 @@ export const ProfileSection: React.FC = () => {
                     sessionFeedback.type === 'success'
                       ? 'bg-emerald-50 border border-emerald-200 text-emerald-700 dark:bg-emerald-950/40 dark:border-emerald-800'
                       : 'bg-rose-50 border border-rose-200 text-rose-700 dark:bg-rose-950/40 dark:border-rose-800'
-                  }`}
-                >
-                  {sessionFeedback.type === 'success' ? (
-                    <CheckCircle2 className="w-4 h-4 shrink-0" />
-                  ) : (
-                    <AlertCircle className="w-4 h-4 shrink-0" />
-                  )}
+                  }`}>
+                  {sessionFeedback.type === 'success' ? <CheckCircle2 className="w-4 h-4 shrink-0" /> : <AlertCircle className="w-4 h-4 shrink-0" />}
                   <span className="font-medium">{sessionFeedback.message}</span>
                 </div>
               )}
@@ -198,28 +167,15 @@ export const ProfileSection: React.FC = () => {
               {!isAuthenticated ? (
                 /* Formulario de Reautenticación In-situ */
                 <form onSubmit={handleReauthSubmit} className="pt-2 border-t border-slate-100 dark:border-[#27272a] flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
-                  <input
-                    type="password"
-                    placeholder="Contraseña de tu cuenta"
-                    value={reauthPassword}
-                    onChange={(e) => setReauthPassword(e.target.value)}
-                    required
-                    className="flex-1 px-3.5 py-2 rounded-xl text-xs border border-slate-300 dark:border-zinc-700 bg-white dark:bg-[#121214] text-slate-900 dark:text-zinc-100 focus:outline-hidden"
-                  />
-                  <button
-                    type="submit"
-                    disabled={reauthLoading}
-                    className="px-4 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white transition-all cursor-pointer disabled:opacity-50 flex items-center justify-center gap-1.5 shrink-0"
-                  >
+                  <input type="password" placeholder="Contraseña de tu cuenta" value={reauthPassword} onChange={(e) => setReauthPassword(e.target.value)} required
+                    className="flex-1 px-3.5 py-2 rounded-xl text-xs border border-slate-300 dark:border-zinc-700 bg-white dark:bg-[#121214] text-slate-900 dark:text-zinc-100 focus:outline-hidden" />
+                  <button type="submit" disabled={reauthLoading}
+                    className="px-4 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white transition-all cursor-pointer disabled:opacity-50 flex items-center justify-center gap-1.5 shrink-0">
                     {reauthLoading ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : null}
                     <span>Reanudar Sesión</span>
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => void signOut()}
-                    aria-busy={waitingForSave}
-                    className="px-3.5 py-2 rounded-xl text-xs font-semibold border border-slate-300 dark:border-zinc-700 text-slate-600 dark:text-zinc-400 hover:bg-slate-100 dark:hover:bg-zinc-800 transition-all cursor-pointer shrink-0"
-                  >
+                  <button type="button" onClick={() => void signOut()} aria-busy={waitingForSave}
+                    className="px-3.5 py-2 rounded-xl text-xs font-semibold border border-slate-300 dark:border-zinc-700 text-slate-600 dark:text-zinc-400 hover:bg-slate-100 dark:hover:bg-zinc-800 transition-all cursor-pointer shrink-0">
                     <span aria-live="polite">{waitingForSave ? WAITING_FOR_SAVE : 'Iniciar con otra cuenta'}</span>
                   </button>
                 </form>
@@ -227,24 +183,16 @@ export const ProfileSection: React.FC = () => {
                 <div className="pt-3 border-t border-slate-100 dark:border-[#27272a] flex flex-wrap items-center justify-between gap-3" data-settings-stack="">
                   <div>
                     <span className="text-xs font-semibold text-slate-800 dark:text-zinc-200">Seguridad & Sesión</span>
-                    <p className="text-[11px] text-slate-500 dark:text-zinc-400">
-                      Token activo con auto-renovación continua y permisos vigentes ({displayRole}).
-                    </p>
+                    <p className="text-[11px] text-slate-500 dark:text-zinc-400">Token activo con auto-renovación continua y permisos vigentes ({displayRole}).</p>
                   </div>
                   <div className="flex items-center gap-2" data-settings-stack="">
-                    <button
-                      onClick={handleVerifySession}
-                      disabled={validatingSession}
-                      className="px-3 py-1.5 rounded-xl text-xs font-semibold border border-slate-200 dark:border-[#27272a] hover:bg-slate-50 dark:hover:bg-[#222226] text-slate-700 dark:text-zinc-300 transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                    >
+                    <button onClick={handleVerifySession} disabled={validatingSession}
+                      className="px-3 py-1.5 rounded-xl text-xs font-semibold border border-slate-200 dark:border-[#27272a] hover:bg-slate-50 dark:hover:bg-[#222226] text-slate-700 dark:text-zinc-300 transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50">
                       <RefreshCw className={`w-3.5 h-3.5 ${validatingSession ? 'animate-spin' : ''}`} />
                       <span>Verificar Conexión</span>
                     </button>
-                    <button
-                      onClick={() => void signOut()}
-                      aria-busy={waitingForSave}
-                      className="px-3 py-1.5 rounded-xl text-xs font-bold border border-rose-200 dark:border-rose-900/40 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors flex items-center gap-1.5 cursor-pointer"
-                    >
+                    <button onClick={() => void signOut()} aria-busy={waitingForSave}
+                      className="px-3 py-1.5 rounded-xl text-xs font-bold border border-rose-200 dark:border-rose-900/40 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors flex items-center gap-1.5 cursor-pointer">
                       {waitingForSave ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <LogOut className="w-3.5 h-3.5" />}
                       <span aria-live="polite">{waitingForSave ? WAITING_FOR_SAVE : 'Cerrar Sesión'}</span>
                     </button>

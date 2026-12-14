@@ -69,15 +69,8 @@ export function QuotationCards({ quotations, today, selectedId, issueFor, onSele
         const mark = issue ? ISSUE_MARKS[issue.kind] : null;
         return (
           <li key={quotation.id}>
-            <button
-              type="button"
-              className="qh-card"
-              data-id={quotation.id}
-              aria-haspopup="dialog"
-              aria-current={quotation.id === selectedId ? 'true' : undefined}
-              aria-label={`Ver el detalle de ${rowName(quotation)}`}
-              onClick={() => onSelect(quotation.id)}
-            >
+            <button type="button" className="qh-card" data-id={quotation.id} aria-haspopup="dialog" aria-current={quotation.id === selectedId ? 'true' : undefined}
+              aria-label={`Ver el detalle de ${rowName(quotation)}`} onClick={() => onSelect(quotation.id)}>
               <span className="qh-card-top">
                 <span className="qh-card-number" data-empty={quotation.number ? undefined : 'true'}>
                   {quotation.number ?? 'Sin número'}
@@ -163,12 +156,8 @@ export function QuotationsList(props: QuotationsListProps) {
               {folders.map((folder) => <option key={folder.id} value={folder.id}>{folder.name}</option>)}
             </select>
           </label>
-          <button type="button" className="qh-btn" onClick={() => props.onBulkMove(target || null)}>
-            <FolderInput className="h-4 w-4" aria-hidden="true" />Mover a carpeta
-          </button>
-          <button type="button" className="qh-btn qh-btn-danger" onClick={props.onBulkDelete}>
-            <Trash2 className="h-4 w-4" aria-hidden="true" />Eliminar
-          </button>
+          <button type="button" className="qh-btn" onClick={() => props.onBulkMove(target || null)}><FolderInput className="h-4 w-4" aria-hidden="true" />Mover a carpeta</button>
+          <button type="button" className="qh-btn qh-btn-danger" onClick={props.onBulkDelete}><Trash2 className="h-4 w-4" aria-hidden="true" />Eliminar</button>
         </div>
       )}
       {bulkMessage && <p className="qh-notice qh-notice-error" role="alert" style={{ margin: '0 18px 12px' }}>{bulkMessage}</p>}
@@ -200,13 +189,8 @@ export function QuotationsList(props: QuotationsListProps) {
               <tr>
                 <th scope="col">
                   {readOnly ? <span className="sr-only">Fila</span> : (
-                    <input
-                      type="checkbox"
-                      aria-label="Seleccionar todas"
-                      checked={allChecked}
-                      ref={(el) => { if (el) el.indeterminate = someChecked && !allChecked; }}
-                      onChange={(e) => props.onToggleAll(e.target.checked)}
-                    />
+                    <input type="checkbox" aria-label="Seleccionar todas" checked={allChecked} ref={(el) => { if (el) el.indeterminate = someChecked && !allChecked; }}
+                      onChange={(e) => props.onToggleAll(e.target.checked)} />
                   )}
                 </th>
                 <th scope="col" className="qh-col-number">Número</th>
@@ -235,25 +219,12 @@ export function QuotationsList(props: QuotationsListProps) {
                     onKeyDown={(event) => onRowKey(event, quotation)}
                   >
                     <td onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
-                      {!readOnly && (
-                        <input
-                          type="checkbox"
-                          aria-label={`Seleccionar ${rowName(quotation)}`}
-                          checked={checked.has(quotation.id)}
-                          onChange={() => props.onToggle(quotation.id)}
-                        />
-                      )}
+                      {!readOnly && <input type="checkbox" aria-label={`Seleccionar ${rowName(quotation)}`} checked={checked.has(quotation.id)} onChange={() => props.onToggle(quotation.id)} />}
                     </td>
                     <td>
                       <div className="qh-number-cell">
-                        <button
-                          type="button"
-                          className="qh-number"
-                          data-empty={quotation.number ? undefined : 'true'}
-                          aria-label={`Abrir ${rowName(quotation)} en el editor`}
-                          onClick={(e) => { e.stopPropagation(); props.onOpen(quotation.id); }}
-                          onDoubleClick={(e) => e.stopPropagation()}
-                        >
+                        <button type="button" className="qh-number" data-empty={quotation.number ? undefined : 'true'} aria-label={`Abrir ${rowName(quotation)} en el editor`}
+                          onClick={(e) => { e.stopPropagation(); props.onOpen(quotation.id); }} onDoubleClick={(e) => e.stopPropagation()}>
                           <FileText className="h-3.5 w-3.5" aria-hidden="true" />
                           {quotation.number ?? 'Sin número'}
                         </button>
@@ -267,9 +238,7 @@ export function QuotationsList(props: QuotationsListProps) {
                     </td>
                     <td>
                       <div className="qh-cell-main">{quotation.client.name || 'Sin cliente'}</div>
-                      <div className="qh-cell-sub">
-                        {[quotation.projectLabel, quotation.sourceProjectId ? 'Desde propuesta' : ''].filter(Boolean).join(' · ') || 'Sin proyecto'}
-                      </div>
+                      <div className="qh-cell-sub">{[quotation.projectLabel, quotation.sourceProjectId ? 'Desde propuesta' : ''].filter(Boolean).join(' · ') || 'Sin proyecto'}</div>
                     </td>
                     <td className="qh-cell-dates">
                       <div>{formatQuotationDate(quotation.issueDate)}</div>

@@ -23,9 +23,7 @@ export const AgentActivityPanel: React.FC = () => {
           <option value="mcp">Agentes externos</option>
         </select>
       </div>
-      {!visible.length ? (
-        <p className="rounded-xl border border-dashed border-slate-300 p-6 text-sm text-slate-500 dark:border-zinc-700 dark:text-zinc-400">Todavía no hay cambios de agentes.</p>
-      ) : (
+      {!visible.length ? <p className="rounded-xl border border-dashed border-slate-300 p-6 text-sm text-slate-500 dark:border-zinc-700 dark:text-zinc-400">Todavía no hay cambios de agentes.</p> : (
         <ul className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white dark:divide-zinc-800 dark:border-zinc-800 dark:bg-zinc-900">
           {visible.map(({ entry, sourceLabel, targetLabel }) => (
             <li key={entry.id} className="flex items-start justify-between gap-4 p-4">
@@ -42,9 +40,7 @@ export const AgentActivityPanel: React.FC = () => {
                   className="flex shrink-0 items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800">
                   <RotateCcw className="h-3.5 w-3.5" />Deshacer
                 </button>
-              ) : (
-                <span className="shrink-0 text-xs text-slate-500 dark:text-zinc-400">{entry.status === 'undone' ? 'Deshecho' : ''}</span>
-              )}
+              ) : <span className="shrink-0 text-xs text-slate-500 dark:text-zinc-400">{entry.status === 'undone' ? 'Deshecho' : ''}</span>}
             </li>
           ))}
         </ul>

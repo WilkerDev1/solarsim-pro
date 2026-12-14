@@ -68,9 +68,7 @@ export const VoiceNotesFields: React.FC<VoiceNotesFieldsProps> = ({ models, voic
   return (
     <div className="pt-4 border-t border-slate-100 dark:border-[#27272a] flex flex-col gap-4" data-voice-settings>
       <div className="flex items-center gap-2.5">
-        <div className="w-8 h-8 rounded-lg bg-purple-50 text-purple-600 dark:bg-purple-950/40 dark:text-purple-400 flex items-center justify-center shrink-0">
-          <Mic className="w-4 h-4" />
-        </div>
+        <div className="w-8 h-8 rounded-lg bg-purple-50 text-purple-600 dark:bg-purple-950/40 dark:text-purple-400 flex items-center justify-center shrink-0"><Mic className="w-4 h-4" /></div>
         <div>
           <h5 className="text-xs font-bold text-slate-900 dark:text-white">Notas de voz del asistente</h5>
           <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5">
@@ -86,9 +84,7 @@ export const VoiceNotesFields: React.FC<VoiceNotesFieldsProps> = ({ models, voic
           <label htmlFor="voice-model" className={labelClass}>Modelo de transcripción</label>
           <div className="relative">
             <select id="voice-model" value={voice.model} disabled={!voice.enabled} onChange={(e) => voice.set({ transcriptionModel: e.target.value })} className={selectClass}>
-              {options.map((id) => (
-                <option key={id} value={id}>{nameOf(id)} ({id}){id === DEFAULT_TRANSCRIPTION_MODEL ? ' — recomendado' : ''}</option>
-              ))}
+              {options.map((id) => <option key={id} value={id}>{nameOf(id)} ({id}){id === DEFAULT_TRANSCRIPTION_MODEL ? ' — recomendado' : ''}</option>)}
             </select>
             <div className="absolute inset-y-0 right-0 pr-3 flex items-center pointer-events-none text-slate-400"><ChevronDown className="w-4 h-4" /></div>
           </div>

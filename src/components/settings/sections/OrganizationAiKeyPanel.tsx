@@ -92,11 +92,9 @@ export const OrganizationAiKeyPanel: React.FC<{ status: OrganizationAiKeyStatus;
         </div>
       ) : (
         <form data-settings-stack="" className="flex flex-wrap items-center gap-2" onSubmit={(e) => { e.preventDefault(); submitDraft(); }}>
-          <input
-            type="password" autoFocus autoComplete="off" spellCheck={false} value={draft} onChange={(e) => setDraft(e.target.value)}
+          <input type="password" autoFocus autoComplete="off" spellCheck={false} value={draft} onChange={(e) => setDraft(e.target.value)}
             aria-label="Nueva clave de la organización" placeholder={AI_KEY_PLACEHOLDERS[provider]}
-            className="min-w-0 flex-1 px-3.5 py-2 rounded-xl text-sm border border-slate-200 dark:border-[#27272a] bg-white dark:bg-[#121214] text-slate-900 dark:text-zinc-100 font-mono focus:outline-hidden focus:ring-2 focus:ring-purple-500"
-          />
+            className="min-w-0 flex-1 px-3.5 py-2 rounded-xl text-sm border border-slate-200 dark:border-[#27272a] bg-white dark:bg-[#121214] text-slate-900 dark:text-zinc-100 font-mono focus:outline-hidden focus:ring-2 focus:ring-purple-500" />
           <button type="submit" className={primary} disabled={busy || !draft.trim()}>Guardar</button>
           <button type="button" className={button} disabled={busy} onClick={() => { setDraft(null); setError(''); }}>Cancelar</button>
         </form>

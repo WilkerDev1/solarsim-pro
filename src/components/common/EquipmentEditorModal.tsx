@@ -226,21 +226,13 @@ export function EquipmentEditorModal({
           {field.required && " *"}
           {field.key === "maxPvPowerKW" && editingItem.maxPvPowerSource === "estimated" && <span className="font-normal text-[color:var(--sp-muted)]"> · estimado</span>}
         </label>
-        <input
-          id={inputId}
-          type="number"
-          inputMode="decimal"
-          step={field.step}
-          aria-required={field.required || undefined}
-          disabled={readOnly}
-          placeholder={field.placeholder}
+        <input id={inputId} type="number" inputMode="decimal" step={field.step} aria-required={field.required || undefined} disabled={readOnly} placeholder={field.placeholder}
           value={typeof value === "number" && Number.isFinite(value) ? value : ""}
           onChange={(event) => {
             const raw = event.target.value;
             const parsed = field.integer ? parseInt(raw, 10) : parseFloat(raw);
             patch({ [field.key]: raw === "" || !Number.isFinite(parsed) ? undefined : parsed, ...(field.key === "maxPvPowerKW" ? { maxPvPowerSource: undefined } : {}) });
-          }}
-        />
+          }} />
       </div>
     );
   };
@@ -248,14 +240,8 @@ export function EquipmentEditorModal({
   const title = isNewItem ? "Agregar equipo" : readOnly ? "Consultar equipo" : "Editar equipo";
   return (
     <div className="mobile-sheet-backdrop fixed inset-0 z-[130] flex items-center justify-center bg-black/60 p-4">
-      <div
-        ref={editorRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={`${id}-title`}
-        data-theme={isDark ? "dark" : "light"}
-        className="mobile-sheet suppliers-workspace flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-[var(--sp-line)] bg-[var(--sp-bg)] shadow-2xl animate-in fade-in zoom-in-95 duration-150"
-      >
+      <div ref={editorRef} role="dialog" aria-modal="true" aria-labelledby={`${id}-title`} data-theme={isDark ? "dark" : "light"}
+        className="mobile-sheet suppliers-workspace flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-[var(--sp-line)] bg-[var(--sp-bg)] shadow-2xl animate-in fade-in zoom-in-95 duration-150">
         <div className="mobile-sheet-head flex shrink-0 items-start justify-between gap-3 border-b border-[var(--sp-line)] px-5 py-4">
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -269,17 +255,11 @@ export function EquipmentEditorModal({
             </div>
             <p className="mobile-hide text-[13px]">Modelo, datos técnicos, precios y archivos del catálogo.</p>
           </div>
-          <button type="button" aria-label="Cerrar editor" title="Cerrar" onClick={close} className="mobile-icon-button supplier-icon">
-            <X size={18} aria-hidden="true" />
-          </button>
+          <button type="button" aria-label="Cerrar editor" title="Cerrar" onClick={close} className="mobile-icon-button supplier-icon"><X size={18} aria-hidden="true" /></button>
         </div>
 
         <form id="equipment-editor-form" noValidate onSubmit={submit} className="mobile-sheet-body flex-1 space-y-6 overflow-y-auto px-5 pb-2 pt-5">
-          {feedbackMessage?.type === "error" && (
-            <p role="alert" className="rounded-lg border border-[var(--sp-danger)] px-3 py-2 text-[13px] !text-[color:var(--sp-danger)]">
-              {feedbackMessage.text}
-            </p>
-          )}
+          {feedbackMessage?.type === "error" && <p role="alert" className="rounded-lg border border-[var(--sp-danger)] px-3 py-2 text-[13px] !text-[color:var(--sp-danger)]">{feedbackMessage.text}</p>}
 
           <section aria-labelledby={`${id}-model`} className="space-y-4">
             <h3 id={`${id}-model`} className="text-[15px] font-semibold">Tipo y modelo</h3>
@@ -287,15 +267,8 @@ export function EquipmentEditorModal({
               <legend className="mb-1.5">Tipo de equipo</legend>
               <div role="radiogroup" aria-label="Tipo de equipo">
                 {TYPES.map(({ value, label, Icon }) => (
-                  <button
-                    key={value}
-                    type="button"
-                    role="radio"
-                    aria-checked={type === value}
-                    data-active={type === value ? "true" : undefined}
-                    onClick={() => patch({ type: value })}
-                    className="inline-flex items-center justify-center gap-1.5"
-                  >
+                  <button key={value} type="button" role="radio" aria-checked={type === value} data-active={type === value ? "true" : undefined} onClick={() => patch({ type: value })}
+                    className="inline-flex items-center justify-center gap-1.5">
                     <Icon size={15} aria-hidden="true" />
                     {label}
                   </button>
@@ -305,20 +278,9 @@ export function EquipmentEditorModal({
             <div className="grid gap-x-4 gap-y-3.5 sm:grid-cols-3">
               <div className="offer-field">
                 <label htmlFor={`${id}-brand`} className="text-[13px] font-semibold">Marca *</label>
-                <input
-                  id={`${id}-brand`}
-                  data-autofocus={readOnly ? undefined : ""}
-                  aria-required="true"
-                  list={`${id}-brands`}
-                  maxLength={120}
-                  disabled={readOnly}
-                  placeholder="Ej. Canadian Solar"
-                  value={editingItem.brand || ""}
-                  onChange={(event) => patch({ brand: event.target.value })}
-                />
-                <datalist id={`${id}-brands`}>
-                  {allUniqueBrands.map((brand) => <option key={brand} value={brand} />)}
-                </datalist>
+                <input id={`${id}-brand`} data-autofocus={readOnly ? undefined : ""} aria-required="true" list={`${id}-brands`} maxLength={120} disabled={readOnly} placeholder="Ej. Canadian Solar"
+                  value={editingItem.brand || ""} onChange={(event) => patch({ brand: event.target.value })} />
+                <datalist id={`${id}-brands`}>{allUniqueBrands.map((brand) => <option key={brand} value={brand} />)}</datalist>
               </div>
               <div className="offer-field">
                 <label htmlFor={`${id}-series`} className="text-[13px] font-semibold">Modelo o serie</label>
@@ -333,15 +295,8 @@ export function EquipmentEditorModal({
                   <label htmlFor={`${id}-name`} className="text-[13px] font-semibold">Nombre en el selector *</label>
                   <InfoTip label="Sobre el nombre en el selector" text="Es el nombre que se elige en las propuestas. Se completa solo con la marca, el modelo y la potencia mientras no lo cambies a mano." />
                 </span>
-                <input
-                  id={`${id}-name`}
-                  aria-required="true"
-                  maxLength={200}
-                  disabled={readOnly}
-                  placeholder="Se completa con la marca, el modelo y la potencia"
-                  value={editingItem.displayName || ""}
-                  onChange={(event) => patch({ displayName: event.target.value })}
-                />
+                <input id={`${id}-name`} aria-required="true" maxLength={200} disabled={readOnly} placeholder="Se completa con la marca, el modelo y la potencia" value={editingItem.displayName || ""}
+                  onChange={(event) => patch({ displayName: event.target.value })} />
                 {showSuggestion && (
                   <span className="flex flex-wrap items-baseline gap-x-2 !text-[12px] !font-normal text-[color:var(--sp-muted)]">
                     <button type="button" className="offers-link text-[12px]" onClick={() => patch({ displayName: suggestion })}>Usar nombre sugerido</button>
@@ -367,43 +322,22 @@ export function EquipmentEditorModal({
 
           <div>
             <Collapsible title="Precios (opcional)" summary={offersSummary(prices)} open={sections.prices} onToggle={toggle("prices")}>
-              <EquipmentOffersEditor
-                prices={prices}
-                onChange={setPrices}
-                editing={offerEditing}
-                onEditingChange={setOfferEditing}
-                supplierNames={supplierNames}
-                defaultRate={defaultRate}
-                disabled={readOnly || assetBusy}
-              />
+              <EquipmentOffersEditor prices={prices} onChange={setPrices} editing={offerEditing} onEditingChange={setOfferEditing} supplierNames={supplierNames} defaultRate={defaultRate}
+                disabled={readOnly || assetBusy} />
             </Collapsible>
             {genericPrice !== undefined && (
               <Collapsible title="Precio genérico (opcional)" summary={genericSummary} open={sections.generic} onToggle={toggle("generic")}>
                 <div data-generic-price className="space-y-3">
-                  <p className="text-[13px]">
-                    {genericPrice ? `Vigente: ${formatGenericUSD(genericPrice.priceUSD)} · ${formatGenericDate(genericPrice.observedAt)}` : "Sin precio genérico."}
-                  </p>
+                  <p className="text-[13px]">{genericPrice ? `Vigente: ${formatGenericUSD(genericPrice.priceUSD)} · ${formatGenericDate(genericPrice.observedAt)}` : "Sin precio genérico."}</p>
                   {genericAllowed && (
                     <div className="offer-field max-w-[260px]">
                       <span className="flex items-center gap-1">
                         <label htmlFor={`${id}-generic`} className="text-[13px] font-semibold">Precio genérico (US$)</label>
-                        <InfoTip
-                          label="Sobre el precio genérico"
-                          text="Precio de referencia sin proveedor. Las propuestas lo usan solo si el equipo no tiene una oferta disponible. Se fija al guardar el equipo; para quitarlo, usa «Precios» en el catálogo."
-                        />
+                        <InfoTip label="Sobre el precio genérico"
+                          text="Precio de referencia sin proveedor. Las propuestas lo usan solo si el equipo no tiene una oferta disponible. Se fija al guardar el equipo; para quitarlo, usa «Precios» en el catálogo." />
                       </span>
-                      <input
-                        id={`${id}-generic`}
-                        type="number"
-                        inputMode="decimal"
-                        min="0.01"
-                        step="0.01"
-                        placeholder="0.00"
-                        value={genericValue}
-                        aria-invalid={genericError ? true : undefined}
-                        aria-describedby={genericError ? `${id}-generic-error` : undefined}
-                        onChange={(event) => { setGenericDraft(event.target.value); setGenericError(""); }}
-                      />
+                      <input id={`${id}-generic`} type="number" inputMode="decimal" min="0.01" step="0.01" placeholder="0.00" value={genericValue} aria-invalid={genericError ? true : undefined}
+                        aria-describedby={genericError ? `${id}-generic-error` : undefined} onChange={(event) => { setGenericDraft(event.target.value); setGenericError(""); }} />
                     </div>
                   )}
                   {genericError && <p id={`${id}-generic-error`} role="alert" className="text-[13px] !text-[color:var(--sp-danger)]">{genericError}</p>}
