@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { ReleaseNotes } from '../../features/updates/releaseNotes';
+import { ReleaseNotes, releaseNotesMarkdown } from '../../features/updates/releaseNotes';
 import { useSimulationStore } from '../../store/useSimulationStore';
 import { useShallow } from 'zustand/react/shallow';
 import { installerFailed, leaveToInstall, useLeaveButton, WAITING_FOR_SAVE } from '../../features/shell/viewLeaveGuard';
@@ -69,6 +69,8 @@ export const UpdateModal: React.FC = () => {
   if (!isUpdateModalOpen) return null;
 
   const targetVer = updateInfo.version || '2.0.0';
+  // Vacías o mal formadas: se muestra el texto neutro.
+  const notes = updateInfo.releaseNotes && releaseNotesMarkdown(updateInfo.releaseNotes) ? updateInfo.releaseNotes : '';
   const pacmanUrl = `https://github.com/WilkerDev1/solarsim-pro/releases/download/v${targetVer}/SolarSim-Pro-${targetVer}.pacman`;
   const debUrl = `https://github.com/WilkerDev1/solarsim-pro/releases/download/v${targetVer}/SolarSim-Pro-${targetVer}.deb`;
   const appImageUrl = `https://github.com/WilkerDev1/solarsim-pro/releases/download/v${targetVer}/SolarSim-Pro-${targetVer}.AppImage`;
@@ -205,19 +207,19 @@ export const UpdateModal: React.FC = () => {
                 <Sparkles className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
                 <div className="space-y-1">
                   <h4 className="font-extrabold text-sm">¡Nueva versión disponible: v{targetVer}!</h4>
-                  {!updateInfo.releaseNotes?.trim() && <p className="opacity-85 text-[11px]">Hay una versión nueva de SolarSim Pro.</p>}
+                  {!notes && <p className="opacity-85 text-[11px]">Hay una versión nueva de SolarSim Pro.</p>}
                 </div>
               </div>
 
               {/* Release Notes */}
-              {updateInfo.releaseNotes?.trim() && (
+              {notes && (
                 <div
                   className={`border rounded-xl p-3 max-h-56 overflow-y-auto space-y-1.5 bg-slate-50 border-slate-200 text-slate-700 dark:bg-[#141418] dark:border-[#2a2a36] dark:text-zinc-300`}
                 >
                   <span className={`font-bold text-[10px] uppercase text-slate-500 dark:text-zinc-400`}>
                     Novedades de la versión:
                   </span>
-                  <ReleaseNotes notes={updateInfo.releaseNotes} version={targetVer} />
+                  <ReleaseNotes notes={notes} version={targetVer} />
                 </div>
               )}
 
