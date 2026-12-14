@@ -23,7 +23,7 @@ assertGolden('assistant-system-prompt.txt', ASSISTANT_SYSTEM_PROMPT, 'ASSISTANT_
 
 const SURFACES: AgentSource[] = ['mcp', 'app-assistant', 'proposal-assistant'];
 const bySurface = Object.fromEntries(SURFACES.map((source) => [source, listAgentTools(source).map((tool) => ({ name: tool.name, kind: tool.kind }))]));
-assertGolden('agent-tools-by-surface.json', goldenJson(bySurface), 'La lista de herramientas por superficie (nombre y kind)');
+assertGolden('agent-tools-by-surface.json', goldenJson(bySurface, 2), 'La lista de herramientas por superficie (nombre y kind)');
 // Cada herramienta declarada aparece al menos en una superficie y la política por defecto no oculta ninguna.
 assert.equal(new Set(SURFACES.flatMap((source) => bySurface[source].map((t) => t.name))).size, AGENT_TOOL_DEFINITIONS.length);
 
