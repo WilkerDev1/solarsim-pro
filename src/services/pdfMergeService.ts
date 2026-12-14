@@ -1,6 +1,5 @@
-import { PDFDocument } from 'pdf-lib';
-
-const load = (buffer: ArrayBuffer) => PDFDocument.load(buffer, { ignoreEncryption: true, throwOnInvalidObject: false });
+const load = async (buffer: ArrayBuffer) =>
+  (await import('pdf-lib')).PDFDocument.load(buffer, { ignoreEncryption: true, throwOnInvalidObject: false });
 
 /** URL temporal de un PDF en memoria; se libera pasados `ttlMs`. */
 function pdfUrl(bytes: Uint8Array | ArrayBuffer, ttlMs: number): string {
