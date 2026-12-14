@@ -19,9 +19,7 @@ const visibleByDefault = (id: DocumentSectionId) => !DOCUMENT_SECTIONS[id].confi
 export function resolveSectionVisibility(layout?: DocumentLayout | null): SectionVisibility {
   const hidden = new Set(layout?.hiddenSections ?? []);
   const shown = new Set(layout?.visibleSections ?? []);
-  return Object.fromEntries(
-    DOCUMENT_SECTION_IDS.map((id) => [id, shown.has(id) ? true : hidden.has(id) ? false : visibleByDefault(id)]),
-  ) as SectionVisibility;
+  return Object.fromEntries(DOCUMENT_SECTION_IDS.map((id) => [id, shown.has(id) ? true : hidden.has(id) ? false : visibleByDefault(id)])) as SectionVisibility;
 }
 
 /** Secciones que solo existen para presentar el ahorro (payback, TIR/VAN, flujo de caja). */

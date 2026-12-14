@@ -36,10 +36,7 @@ const DetailRow: React.FC<{ row: ScanRow; priced: boolean }> = ({ row, priced })
   const blocked = priced && row.priceUSD === null;
   return (
     <li data-scan-row={row.rowId} data-scan-selection={priced ? (blocked ? 'blocked' : 'ready') : undefined} className="ai-scan-row">
-      <div className="ai-card-row-line">
-        <span className="ai-card-row-name">{row.name}</span>
-        {priced && <Price row={row} />}
-      </div>
+      <div className="ai-card-row-line"><span className="ai-card-row-name">{row.name}</span>{priced && <Price row={row} />}</div>
       <p className="ai-card-meta">
         <span data-match={row.match}>{MATCH[row.match]}</span> · {TYPE[row.type]}
         {row.equipmentName && row.match !== 'none' ? <> · <span className="ai-card-break">{row.equipmentName}</span></> : null}
@@ -99,15 +96,9 @@ export const ScanReviewCard: React.FC<{ view: ScanCardView }> = ({ view }) => {
           </dl>
           <button type="button" className="ai-card-close" aria-label="Cerrar revisión" onClick={close}><X size={16} aria-hidden="true" /></button>
         </div>
-        <ul className="ai-card-rows ai-scan-rows">
-          {scan.rows.map((row) => <DetailRow key={row.rowId} row={row} priced={priced} />)}
-        </ul>
+        <ul className="ai-card-rows ai-scan-rows">{scan.rows.map((row) => <DetailRow key={row.rowId} row={row} priced={priced} />)}</ul>
         {hidden > 0 && <p className="ai-card-meta">y {hidden} más que no caben aquí.</p>}
-        {view.warnings.length > 0 && (
-          <ul className="ai-card-notes">
-            {view.warnings.map((warning) => <li key={warning}>{warning}</li>)}
-          </ul>
-        )}
+        {view.warnings.length > 0 && (<ul className="ai-card-notes">{view.warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul>)}
       </div>
     </section>
   );

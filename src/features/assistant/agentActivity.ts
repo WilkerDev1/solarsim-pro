@@ -103,11 +103,7 @@ export interface TurnStep {
  */
 export type TurnPhase = 'thinking' | 'writing' | 'tool' | 'between';
 
-export interface TurnActivity {
-  phase: TurnPhase;
-  steps: TurnStep[];
-  active?: TurnStep;
-}
+export interface TurnActivity { phase: TurnPhase; steps: TurnStep[]; active?: TurnStep; }
 
 type ActivityMessage = Pick<SessionAssistantMessage, 'turn' | 'liveText' | 'log'>;
 
@@ -189,6 +185,4 @@ export function formatClock(ms: number): string {
 }
 
 /** Duración corta de un paso terminado: «0.4 s», «12 s». */
-export function formatStepDuration(ms: number): string {
-  return ms < 10_000 ? `${(Math.max(0, ms) / 1000).toFixed(1)} s` : `${Math.round(ms / 1000)} s`;
-}
+export function formatStepDuration(ms: number): string { return ms < 10_000 ? `${(Math.max(0, ms) / 1000).toFixed(1)} s` : `${Math.round(ms / 1000)} s`; }

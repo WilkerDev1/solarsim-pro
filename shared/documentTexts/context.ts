@@ -70,51 +70,20 @@ export interface DocumentTextContext {
 }
 
 const EMPTY_CONTEXT: DocumentTextContext = {
-  clientName: 'Cliente',
-  clientContactPerson: 'Cliente',
-  clientPhone: '',
-  clientEmail: '',
-  clientProvince: '',
-  companyName: 'electsun',
-  currentDateStr: '',
-  quoteValidityDays: DEFAULT_QUOTE_VALIDITY_DAYS,
-  distributor: 'EDES',
-  tariffCode: 'BTS2',
-  isZeroExport: false,
-  gridExportFeePct: DEFAULT_GRID_EXPORT_FEE_PCT,
-  hasBattery: false,
-  hasBatteryStorage: false,
-  annualConsumptionKWh: 0,
-  annualProductionKWh: 0,
-  systemCapacityKWp: 0,
-  energyCoveragePct: 0,
-  panelCount: 0,
-  panelsSummaryText: '',
-  panelModelText: '',
-  inverterCount: 1,
-  invertersSummaryText: '',
-  inverterModelText: '',
-  batteryCount: 0,
-  batteryCapacityKWh: 0,
-  batteriesSummaryText: '',
-  batteryModelText: '',
+  clientName: 'Cliente', clientContactPerson: 'Cliente', clientPhone: '', clientEmail: '', clientProvince: '', companyName: 'electsun',
+  currentDateStr: '', quoteValidityDays: DEFAULT_QUOTE_VALIDITY_DAYS, distributor: 'EDES', tariffCode: 'BTS2', isZeroExport: false,
+  gridExportFeePct: DEFAULT_GRID_EXPORT_FEE_PCT, hasBattery: false, hasBatteryStorage: false, annualConsumptionKWh: 0, annualProductionKWh: 0,
+  systemCapacityKWp: 0, energyCoveragePct: 0, panelCount: 0, panelsSummaryText: '', panelModelText: '', inverterCount: 1, invertersSummaryText: '',
+  inverterModelText: '', batteryCount: 0, batteryCapacityKWh: 0, batteriesSummaryText: '', batteryModelText: '',
 };
 
 /** Contexto completo a partir de datos parciales (pruebas, herramientas de IA). */
-export function createDocumentTextContext(partial: Partial<DocumentTextContext> = {}): DocumentTextContext {
-  return { ...EMPTY_CONTEXT, ...partial };
-}
+export function createDocumentTextContext(partial: Partial<DocumentTextContext> = {}): DocumentTextContext { return { ...EMPTY_CONTEXT, ...partial }; }
 
 const PLACEHOLDERS: Record<string, (ctx: DocumentTextContext) => string> = {
-  clientname: (ctx) => ctx.clientName,
-  cliente: (ctx) => ctx.clientName,
-  client: (ctx) => ctx.clientName,
-  contactname: (ctx) => ctx.clientContactPerson,
-  clientphone: (ctx) => ctx.clientPhone,
-  clientemail: (ctx) => ctx.clientEmail,
-  companyname: (ctx) => ctx.companyName,
-  empresa: (ctx) => ctx.companyName,
-  validitydays: (ctx) => String(ctx.quoteValidityDays),
+  clientname: (ctx) => ctx.clientName, cliente: (ctx) => ctx.clientName, client: (ctx) => ctx.clientName,
+  contactname: (ctx) => ctx.clientContactPerson, clientphone: (ctx) => ctx.clientPhone, clientemail: (ctx) => ctx.clientEmail,
+  companyname: (ctx) => ctx.companyName, empresa: (ctx) => ctx.companyName, validitydays: (ctx) => String(ctx.quoteValidityDays),
 };
 
 /** Placeholders admitidos en cualquier texto (`{cliente}` es alias de `{clientName}`). */

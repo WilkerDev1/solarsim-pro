@@ -11,27 +11,11 @@ export const DOC_TEXT_PREFIX = 'doc:';
 
 /** Textos del documento que el visor web dibuja. */
 export const VIEWER_TEXT_KEYS: readonly string[] = [
-  'aboutUs.intro',
-  'aboutUs.transition',
-  'aboutUs.whyChooseUs',
-  'benefits.ley5707Intro',
-  'techIntro.whatIs',
-  'techIntro.howItWorks1',
-  'techIntro.howItWorks2',
-  'projectDescription.subtitle',
-  'projectDescription.paragraph1',
-  'projectDescription.paragraph2',
-  'projectDescription.regulatoryHeading',
-  'projectDescription.regulatoryNote',
-  'quotation.warranty.panel',
-  'quotation.warranty.inverter',
-  'quotation.warranty.battery',
-  'quotation.warranty.workmanship',
-  'quotation.servicesIncluded',
-  'quotation.validityNote',
-  'quotation.supply.noGrid',
-  'quotation.supply.generator',
-  'quotation.supply.generatorPending',
+  'aboutUs.intro', 'aboutUs.transition', 'aboutUs.whyChooseUs', 'benefits.ley5707Intro', 'techIntro.whatIs', 'techIntro.howItWorks1',
+  'techIntro.howItWorks2', 'projectDescription.subtitle', 'projectDescription.paragraph1', 'projectDescription.paragraph2',
+  'projectDescription.regulatoryHeading', 'projectDescription.regulatoryNote', 'quotation.warranty.panel', 'quotation.warranty.inverter',
+  'quotation.warranty.battery', 'quotation.warranty.workmanship', 'quotation.servicesIncluded', 'quotation.validityNote', 'quotation.supply.noGrid',
+  'quotation.supply.generator', 'quotation.supply.generatorPending',
 ];
 
 export const docTextKey = (key: string) => `${DOC_TEXT_PREFIX}${key}`;

@@ -25,13 +25,7 @@ const CONTROL = /[\u0000-\u001f\u007f]/;
 const CONTROL_EXCEPT_LINES = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
 const MAILTO_KEYS = new Set(['subject', 'body']);
 
-const decode = (text: string): string | null => {
-  try {
-    return decodeURIComponent(text);
-  } catch {
-    return null;
-  }
-};
+const decode = (text: string): string | null => { try { return decodeURIComponent(text); } catch { return null; } };
 
 function isOpenableMailto(url: string): boolean {
   if (url.includes('#')) return false;
@@ -56,11 +50,7 @@ function isOpenableMailto(url: string): boolean {
 function isOpenableHttp(url: string): boolean {
   if (url.includes('\\') || !/^https?:\/\/[^/\\]/i.test(url)) return false;
   let parsed: URL;
-  try {
-    parsed = new URL(url);
-  } catch {
-    return false;
-  }
+  try { parsed = new URL(url); } catch { return false; }
   return (parsed.protocol === 'http:' || parsed.protocol === 'https:') && parsed.host !== '' && !parsed.username && !parsed.password;
 }
 

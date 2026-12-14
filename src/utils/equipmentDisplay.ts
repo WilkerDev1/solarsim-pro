@@ -33,8 +33,7 @@ const TYPE_PREFIX = /^(?:m[oó]dulos?|paneles|panel|inversor(?:es)?|bater[ií]as
 
 const magnitudeOf = (item: SolarEquipmentItem): { value?: number; unit: string; written: RegExp } =>
   item.type === 'panel' ? { value: item.powerW, unit: 'W', written: /^wp?$/i }
-  : item.type === 'inverter' ? { value: item.powerKW, unit: 'kW', written: /^kwp?$/i }
-  : { value: item.capacityKWh, unit: 'kWh', written: /^kwh$/i };
+  : item.type === 'inverter' ? { value: item.powerKW, unit: 'kW', written: /^kwp?$/i } : { value: item.capacityKWh, unit: 'kWh', written: /^kwh$/i };
 
 function brandInName(brand: string, name: string): boolean {
   const wanted = compact(brand);

@@ -35,9 +35,7 @@ export interface LegacySectionPatches {
   monthlyConsumption?: number[];
 }
 
-export type FacadeCommitPlan =
-  | { delegate: true; edits: ProjectFieldEdit[] }
-  | { delegate: false; reason: 'rules_differ' | 'rejected' | 'no_changes' };
+export type FacadeCommitPlan = { delegate: true; edits: ProjectFieldEdit[] } | { delegate: false; reason: 'rules_differ' | 'rejected' | 'no_changes' };
 
 const GROUP_KEYS = ['panels', 'inverters', 'batteries'] as const;
 

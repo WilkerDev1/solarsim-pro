@@ -33,9 +33,7 @@ export function filterTariffs(matrix: GlobalTariffMatrix, filter: TariffFilter, 
   if (!distributor && !code) return tariffIndex(context);
   const known = context.schedules.map((s) => s.distributor as string);
   if (distributor && !known.includes(distributor)) throw new Error(`Distribuidora no reconocida «${distributor.slice(0, 40)}»: usa una de ${known.join(', ')}.`);
-  const schedules = context.schedules
-    .filter((s) => !distributor || s.distributor === distributor)
-    .map((s) => {
+  const schedules = context.schedules.filter((s) => !distributor || s.distributor === distributor).map((s) => {
       // BTS-1, «bts 1» y BTS1 son la misma fila; en CEPM los códigos de las EDE se resuelven a su alias.
       const wanted = code ? matrix.schedules[s.distributor]?.tariffs[tariffMatrixKey(s.distributor, code)]?.code : undefined;
       return { ...s, tariffs: code ? s.tariffs.filter((t) => t.code === wanted) : s.tariffs };

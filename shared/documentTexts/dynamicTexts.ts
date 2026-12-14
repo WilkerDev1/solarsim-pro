@@ -124,18 +124,14 @@ export function connectionAwareText(variants: { grid: string; zeroExport?: strin
 export const SERVICES_INCLUDED_OFF_GRID = 'Permisos y Tramitación ante CNE, Planos Eléctricos, Instalación Certificada y Puesta en Marcha.';
 export const SERVICES_INCLUDED_ZERO_EXPORT = 'Permisos y Tramitación ante CNE y Distribuidora, Planos Eléctricos, Configuración del Limitador Antivertido (Inyección Cero), Instalación Certificada y Puesta en Marcha.';
 export const servicesIncludedText = connectionAwareText({ grid: FACTORY_TEXTS.servicesIncludedText, zeroExport: SERVICES_INCLUDED_ZERO_EXPORT, offGrid: SERVICES_INCLUDED_OFF_GRID });
-export function servicesIncludedDefault(ctx: DocumentTextContext): string {
-  return servicesIncludedText.defaultText(ctx);
-}
+export function servicesIncludedDefault(ctx: DocumentTextContext): string { return servicesIncludedText.defaultText(ctx); }
 
 /** Nota al pie del cuadro resumen: régimen de conexión. */
 export const EXECUTIVE_FOOTNOTE_RIGHT_GRID = 'Régimen de Medición Neta • Certificación CNE / SIE';
 export const EXECUTIVE_FOOTNOTE_RIGHT_ZERO_EXPORT = 'Autoconsumo con inyección cero • Sin envío de energía a la red';
 export const EXECUTIVE_FOOTNOTE_RIGHT_OFF_GRID = 'Sistema aislado (modo isla) • Sin conexión a la red';
 export const executiveFootnoteRightText = connectionAwareText({ grid: EXECUTIVE_FOOTNOTE_RIGHT_GRID, zeroExport: EXECUTIVE_FOOTNOTE_RIGHT_ZERO_EXPORT, offGrid: EXECUTIVE_FOOTNOTE_RIGHT_OFF_GRID });
-export function executiveFootnoteRightDefault(ctx: DocumentTextContext): string {
-  return executiveFootnoteRightText.defaultText(ctx);
-}
+export function executiveFootnoteRightDefault(ctx: DocumentTextContext): string { return executiveFootnoteRightText.defaultText(ctx); }
 
 /**
  * Párrafo del cargo por uso de la red. El Reglamento SIE-007-2026-REG solo lo cobra a las tarifas de un solo
@@ -208,9 +204,7 @@ export function validityNoteDefault(ctx: DocumentTextContext): string {
 }
 
 /** Teléfonos de ejemplo de versiones antiguas que nunca deben imprimirse. */
-export function isPlaceholderPhone(phone: string): boolean {
-  return phone.includes('555-0199') || phone.includes('5550199') || phone === '+1 (809) 000-0000';
-}
+export function isPlaceholderPhone(phone: string): boolean { return phone.includes('555-0199') || phone.includes('5550199') || phone === '+1 (809) 000-0000'; }
 
 /**
  * Texto que nombra la distribuidora o su tarifa como suministro: solo se usa con red o con un sistema aislado comparado

@@ -72,12 +72,7 @@ export const AccessGate: React.FC<{
 /** El actualizador y el aviso de versión siguen funcionando con la puerta delante: App no está montada. */
 const GateUpdates: React.FC<{ electron: boolean }> = ({ electron }) => {
   useAutoUpdateCheck();
-  return (
-    <>
-      {electron && <UpdateModal />}
-      <ClientOutdatedNotice />
-    </>
-  );
+  return (<>{electron && <UpdateModal />}<ClientOutdatedNotice /></>);
 };
 
 const SignInCard: React.FC<{ staging: boolean; isDark: boolean; focusOnMount?: boolean }> = ({ staging, isDark, focusOnMount = false }) => {
@@ -298,9 +293,7 @@ export const BootstrapStepsView: React.FC<{
           <strong className="text-sm font-semibold">{failureTitle}</strong>
           {failure.reason === 'client_outdated' ? (
             <span className="text-[13px]">{web ? WEB_OUTDATED_TEXT : failure.message}</span>
-          ) : failure.reason !== 'offline' ? (
-            <span className="text-[13px]">{failure.message}</span>
-          ) : null}
+          ) : failure.reason !== 'offline' ? (<span className="text-[13px]">{failure.message}</span>) : null}
           {failure.reason !== 'client_outdated' && failure.reason !== 'lock_lost' && failedLabel && (
             <span className="text-[13px]">Lo descargado se conserva; al reintentar sigue desde {failedLabel}.</span>
           )}
@@ -315,9 +308,7 @@ export const BootstrapStepsView: React.FC<{
               <Download className="h-4 w-4" aria-hidden="true" />{web ? 'Recargar página' : 'Buscar actualización'}
             </button>
           ) : failure.reason === 'lock_lost' ? null : (
-            <button type="button" onClick={onRetry} className={primarySmallClass}>
-              <RotateCw className="h-4 w-4" aria-hidden="true" />Reintentar
-            </button>
+            <button type="button" onClick={onRetry} className={primarySmallClass}><RotateCw className="h-4 w-4" aria-hidden="true" />Reintentar</button>
           )}
         </div>
       ) : (
@@ -332,12 +323,8 @@ export const BootstrapStepsView: React.FC<{
 
 const BootstrapCard: React.FC<{ isDark: boolean; focusOnMount?: boolean }> = ({ isDark, focusOnMount = false }) => {
   const { run, user, runAccessBootstrap, requestSignOut, openUpdateModal, setUpdateInfo } = useSimulationStore(useShallow((s) => ({
-    run: s.accessBootstrapRun,
-    user: s.syncSettings.currentUser,
-    runAccessBootstrap: s.runAccessBootstrap,
-    requestSignOut: s.requestSignOut,
-    openUpdateModal: s.openUpdateModal,
-    setUpdateInfo: s.setUpdateInfo,
+    run: s.accessBootstrapRun, user: s.syncSettings.currentUser, runAccessBootstrap: s.runAccessBootstrap, requestSignOut: s.requestSignOut,
+    openUpdateModal: s.openUpdateModal, setUpdateInfo: s.setUpdateInfo,
   })));
   const online = useOnline();
   const writer = useSyncExternalStore(subscribeWriterLock, getWriterLockStatus, getWriterLockStatus);

@@ -4,9 +4,7 @@
 type Env = Record<string, string | undefined>;
 
 /** La versión portátil (target `portable`) recibe `PORTABLE_EXECUTABLE_FILE` de su lanzador. */
-export function isPortableWindowsBuild(platform: string, env: Env): boolean {
-  return platform === 'win32' && Boolean(env.PORTABLE_EXECUTABLE_FILE);
-}
+export function isPortableWindowsBuild(platform: string, env: Env): boolean { return platform === 'win32' && Boolean(env.PORTABLE_EXECUTABLE_FILE); }
 
 /**
  * Solo una app instalada con NSIS se actualiza con electron-updater. La portátil no: instalaría el NSIS
@@ -27,11 +25,7 @@ export function installDownloadedWindowsUpdate(updater: WindowsUpdater): { succe
   let failure: Error | undefined;
   const onError = (error: Error) => { failure = error; };
   updater.on('error', onError);
-  try {
-    updater.quitAndInstall(true, true);
-  } finally {
-    updater.off('error', onError);
-  }
+  try { updater.quitAndInstall(true, true); } finally { updater.off('error', onError); }
   return failure ? { success: false, error: failure.message } : { success: true };
 }
 

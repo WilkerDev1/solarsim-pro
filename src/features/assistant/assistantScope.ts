@@ -32,5 +32,4 @@ export const assistantPanelKey = (owner: string): string => `assistant|${owner}`
  */
 export const assistantComposerState = ({ draft, loadingFiles }: { draft: string; loadingFiles: number }): { canSend: boolean; disabledReason: string } =>
   loadingFiles > 0 ? { canSend: false, disabledReason: 'Leyendo archivos adjuntos…' }
-    : !draft.trim() ? { canSend: false, disabledReason: 'Escribe un mensaje.' }
-      : { canSend: true, disabledReason: '' };
+    : !draft.trim() ? { canSend: false, disabledReason: 'Escribe un mensaje.' } : { canSend: true, disabledReason: '' };

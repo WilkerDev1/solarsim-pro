@@ -13,13 +13,7 @@ export interface ChatFile {
 }
 
 /** Un archivo de la conversación, sin su contenido. `available: false` si sus bytes ya se soltaron. */
-export interface ChatFileInfo {
-  id: string;
-  name: string;
-  type: ChatFile['mimeType'];
-  size: number;
-  available: boolean;
-}
+export interface ChatFileInfo { id: string; name: string; type: ChatFile['mimeType']; size: number; available: boolean; }
 
 export const CHAT_FILE_LIMITS = { maxFiles: 8, maxBytes: 8 * 1024 * 1024 } as const;
 /** Memoria de adjuntos por conversación, originales más copias reducidas (`releaseOldChatFiles`). */

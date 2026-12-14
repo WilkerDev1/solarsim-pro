@@ -23,12 +23,7 @@ export function createApplicationMenu() {
           },
         ]
       : []),
-    {
-      label: 'Archivo',
-      submenu: [
-        isMac ? { role: 'close' as const } : { role: 'quit' as const, label: 'Salir' },
-      ],
-    },
+    { label: 'Archivo', submenu: [isMac ? { role: 'close' as const } : { role: 'quit' as const, label: 'Salir' }] },
     {
       label: 'Edición',
       submenu: [
@@ -51,9 +46,7 @@ export function createApplicationMenu() {
           accelerator: isMac ? 'Alt+Command+I' : 'Ctrl+Shift+I',
           click: () => {
             const win = getMainWindow();
-            if (win) {
-              win.webContents.toggleDevTools();
-            }
+            if (win) win.webContents.toggleDevTools();
           },
         },
         { type: 'separator' as const },

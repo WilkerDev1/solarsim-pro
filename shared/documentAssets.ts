@@ -33,8 +33,7 @@ export const isAssetRef = (value: unknown): value is string => typeof value === 
 export const assetRef = (sha256: string): string => PREFIX + sha256;
 export const assetRefHash = (ref: string): string => ref.slice(PREFIX.length);
 /** Un valor que se guarda como activo: texto largo que aún no es una referencia. */
-export const isAssetCandidate = (value: unknown): value is string =>
-  typeof value === 'string' && value.length >= MIN_ASSET_LENGTH && !isAssetRef(value);
+export const isAssetCandidate = (value: unknown): value is string => typeof value === 'string' && value.length >= MIN_ASSET_LENGTH && !isAssetRef(value);
 
 const isRecord = (value: unknown): value is Record<string, any> => !!value && typeof value === 'object' && !Array.isArray(value);
 

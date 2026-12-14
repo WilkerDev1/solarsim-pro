@@ -34,16 +34,10 @@ export function isNetMeteringRegime(value: unknown): value is NetMeteringRegime 
 }
 
 /** Régimen efectivo: el guardado si es válido; si falta o es desconocido, el anterior (lo guardado no cambia). */
-export function resolveNetMeteringRegime(value: unknown): NetMeteringRegime {
-  return isNetMeteringRegime(value) ? value : SAVED_PROPOSAL_NET_METERING_REGIME;
-}
+export function resolveNetMeteringRegime(value: unknown): NetMeteringRegime { return isNetMeteringRegime(value) ? value : SAVED_PROPOSAL_NET_METERING_REGIME; }
 
 /** Procedencia de un cargo por uso de la red de fábrica. */
-export interface GridUseChargeSource {
-  dopPerKWh: number;
-  resolutionCode: string;
-  period: string;
-}
+export interface GridUseChargeSource { dopPerKWh: number; resolutionCode: string; period: string; }
 
 /**
  * Cargos por uso de la red de fábrica (RD$/kWh inyectado), verificados en las tablas de las resoluciones:
@@ -119,11 +113,7 @@ export interface ResolvedNetMetering {
 export function resolveNetMetering(rates: NetMeteringRatesInput | null | undefined): ResolvedNetMetering {
   const regime = resolveNetMeteringRegime(rates?.netMeteringRegime);
   const charge = resolveGridUseChargeDOPPerKWh(rates);
-  return {
-    regime,
-    gridUseChargeDOPPerKWh: charge,
-    appliedGridUseChargeDOPPerKWh: regime === 'sie007_2026' && gridUseChargeApplies(rates) ? charge : 0,
-  };
+  return { regime, gridUseChargeDOPPerKWh: charge, appliedGridUseChargeDOPPerKWh: regime === 'sie007_2026' && gridUseChargeApplies(rates) ? charge : 0 };
 }
 
 /** Texto del campo del dock → cargo acotado; `undefined` si aún no es un número (vacío, «.», «-»): no se guarda. */
@@ -134,9 +124,7 @@ export function parseGridUseChargeInput(text: string): number | undefined {
 }
 
 /** ¿El cargo se imprime como RD$0.00? Por debajo de medio centavo cuenta como sin cargo en la nota y en el dock. */
-export function chargeRoundsToZero(dopPerKWh: number): boolean {
-  return !(Math.round(dopPerKWh * 100) > 0);
-}
+export function chargeRoundsToZero(dopPerKWh: number): boolean { return !(Math.round(dopPerKWh * 100) > 0); }
 
 /** Acota un cargo editado al rango válido; `undefined` si no es un número finito (se descarta). */
 export function clampGridUseCharge(value: unknown): number | undefined {
@@ -228,9 +216,7 @@ export function hasOwnLegacyFirstBlock(distributor: unknown): boolean {
 }
 
 /** Precio de fábrica al que se paga cada kWh del crédito sobrante en el régimen anterior (RD$/kWh): 75 % del primer bloque BTS-1. */
-export function legacySettlementDOPPerKWh(distributor: unknown): number {
-  return LEGACY_SETTLEMENT_SHARE * factoryLegacyFirstBlock(distributor).dopPerKWh;
-}
+export function legacySettlementDOPPerKWh(distributor: unknown): number { return LEGACY_SETTLEMENT_SHARE * factoryLegacyFirstBlock(distributor).dopPerKWh; }
 
 const isValidLegacySettlementPrice = (value: unknown): value is number =>
   typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= MAX_GRID_USE_CHARGE_DOP_PER_KWH;
@@ -267,8 +253,7 @@ export function reconcileLegacySettlement<R extends NetMeteringRatesInput>(befor
  * tarifa, tras la retención): así ninguna propuesta guardada cambia sus cifras.
  */
 export function legacyAnnualSettlementApplies(rates: NetMeteringRatesInput | null | undefined): boolean {
-  return rates?.legacyAnnualSettlement === true
-    && resolveNetMeteringRegime(rates.netMeteringRegime) === 'legacy_retention'
+  return rates?.legacyAnnualSettlement === true && resolveNetMeteringRegime(rates.netMeteringRegime) === 'legacy_retention'
     && exportsToGrid(resolveGridConnection(rates));
 }
 

@@ -207,9 +207,7 @@ export function normalizeProjectEquipment(previous: ProjectSimulation, next: Pro
 }
 
 /** Specs de un proyecto que entra de golpe (importación, borrador de IA): solo grupos y baterías habilitadas válidas; sin autodimensionar. */
-export function normalizeIncomingSpecs(specs: LegacyProjectSpecs): SystemSpecs {
-  return normalizeEnabledBatteries(migrateLegacySpecs(specs));
-}
+export function normalizeIncomingSpecs(specs: LegacyProjectSpecs): SystemSpecs { return normalizeEnabledBatteries(migrateLegacySpecs(specs)); }
 
 /** Las sobrescrituras financieras manuales solo sobreviven en el caso de referencia auditado; en las demás ediciones se recalculan. */
 export function withoutStaleFinancialOverrides(project: Pick<ProjectSimulation, 'id'>, financials: FinancialParams): FinancialParams {
@@ -238,9 +236,7 @@ function withRecommendedPanels(project: ProjectSimulation, specs: SystemSpecs): 
     basis: resolveSizingBasis(specs),
   });
   // Solo un grupo de paneles recibe la recomendación; con varios modelos la cantidad no se autocalcula.
-  return readEquipment(specs).panels.length === 1
-    ? editEquipment(specs, 'panel', { type: 'update', index: 0, patch: { count: rec.count } })
-    : specs;
+  return readEquipment(specs).panels.length === 1 ? editEquipment(specs, 'panel', { type: 'update', index: 0, patch: { count: rec.count } }) : specs;
 }
 
 /** Entradas del dimensionamiento: potencia del panel principal, consumo, provincia y HSP propio, cobertura, pérdidas resueltas y base. */

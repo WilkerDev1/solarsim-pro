@@ -14,9 +14,7 @@ function findClient(id: string): ClientRecord {
   if (!client) throw new Error('Cliente no encontrado en este espacio. Usa search_clients.');
   return client;
 }
-const requireWriter = () => {
-  if (!canWriteWorkspace()) throw new Error(workspaceReadOnlyMessage());
-};
+const requireWriter = () => { if (!canWriteWorkspace()) throw new Error(workspaceReadOnlyMessage()); };
 const clientData = (c: ClientRecord, proposalCount = 0) => ({
   id: c.id, kind: c.kind, kindLabel: CLIENT_KINDS[c.kind], name: c.name, taxId: c.taxId, phone: c.phone, email: c.email,
   address: c.address, province: c.province, notes: c.notes, proposalCount,
@@ -125,10 +123,6 @@ const deleteClient: NativeHandler = (args) => {
 };
 
 export const CLIENT_TOOL_HANDLERS: Record<string, NativeHandler> = {
-  search_clients: searchClients,
-  get_client: getClient,
-  create_client: createClient,
-  update_client: updateClient,
-  link_proposal_to_client: linkProposal,
-  delete_client: deleteClient,
+  search_clients: searchClients, get_client: getClient, create_client: createClient, update_client: updateClient,
+  link_proposal_to_client: linkProposal, delete_client: deleteClient,
 };

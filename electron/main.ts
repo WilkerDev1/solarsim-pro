@@ -1,10 +1,5 @@
 import { app, BrowserWindow } from 'electron';
-import {
-  setupLinuxEnvironment,
-  createMainWindow,
-  getMainWindow,
-  registerWindowIpcHandlers,
-} from './window/windowManager';
+import { setupLinuxEnvironment, createMainWindow, getMainWindow, registerWindowIpcHandlers } from './window/windowManager';
 import { createApplicationMenu } from './menu/appMenu';
 import { registerAutoUpdater } from './updater/autoUpdaterHandler';
 import { registerClipboardIpc } from './clipboard/clipboardFiles';
@@ -47,16 +42,8 @@ if (stdioMode) {
     openWindow();
     await mcp.init();
 
-    app.on('activate', () => {
-      if (BrowserWindow.getAllWindows().length === 0) {
-        openWindow();
-      }
-    });
+    app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) openWindow(); });
   });
 
-  app.on('window-all-closed', () => {
-    if (process.platform !== 'darwin') {
-      app.quit();
-    }
-  });
+  app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
 }

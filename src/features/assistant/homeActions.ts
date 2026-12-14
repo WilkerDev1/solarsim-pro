@@ -18,9 +18,7 @@ export type HomeActionId =
 export type HomeIcon = 'proposals' | 'simulator' | 'document' | 'quotations' | 'clients' | 'company' | 'catalog' | 'settings' | 'new' | 'datasheet' | 'prices' | 'pdf' | 'link';
 
 export type HomeTarget =
-  | { kind: 'view'; view: AppView }
-  | { kind: 'settings'; tab: SettingsTab }
-  | { kind: 'modal'; modal: 'new-proposal' | 'datasheet' | 'price-list' | 'share' };
+  | { kind: 'view'; view: AppView } | { kind: 'settings'; tab: SettingsTab } | { kind: 'modal'; modal: 'new-proposal' | 'datasheet' | 'price-list' | 'share' };
 
 export interface HomeAction {
   id: HomeActionId;
@@ -143,19 +141,11 @@ export function homeProposalStatus(project: ProjectSimulation): HomeProposalStat
 }
 
 /** Todo lo que pinta la portada (`AssistantHomeView`). */
-export interface HomeModel {
-  greeting: string;
-  proposal: HomeProposalStatus | null;
-  quick: HomeAction[];
-}
+export interface HomeModel { greeting: string; proposal: HomeProposalStatus | null; quick: HomeAction[]; }
 
 export function homeModel(state: HomeState & { currentUser?: { name?: string; organizationName?: string } | null }, quotations: boolean): HomeModel {
   const context = homeContextFor(state, quotations);
   const active = activeProposal(state);
   const firstName = state.currentUser?.name?.trim().split(/\s+/)[0] ?? '';
-  return {
-    greeting: firstName ? `Hola, ${firstName}` : 'Hola',
-    proposal: active ? homeProposalStatus(active) : null,
-    quick: homeQuickActions(context),
-  };
+  return { greeting: firstName ? `Hola, ${firstName}` : 'Hola', proposal: active ? homeProposalStatus(active) : null, quick: homeQuickActions(context) };
 }

@@ -84,9 +84,7 @@ const sectionOf = (def: ProjectFieldDefinition): AnchorPlace | undefined => {
 /** Ruta → (patrón, índices). `specs.panels[1].count` → `['specs.panels[].count', [1]]`. */
 const split = (path: string): [string, number[]] => [fieldPattern(path), [...path.matchAll(/\[(\d+)\]/g)].map((match) => Number(match[1]))];
 
-function coarse(path: string, place: AnchorPlace, note?: string): FieldAnchor {
-  return { path, place, precision: 'section', ...(note ? { note } : {}) };
-}
+function coarse(path: string, place: AnchorPlace, note?: string): FieldAnchor { return { path, place, precision: 'section', ...(note ? { note } : {}) }; }
 
 /** La fila de una lista de equipos, de ítems o de descuentos a la que pertenece un patrón (`specs.panels[].count`), si es de una. */
 function rowAnchorOf(pattern: string, index: number | undefined): string | undefined {

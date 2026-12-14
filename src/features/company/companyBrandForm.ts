@@ -45,8 +45,7 @@ export function editedCompany(base: CompanyProfile, edits: BrandEdits): CompanyP
 export function editBrandField(base: CompanyProfile, edits: BrandEdits, field: BrandFormField, value: string): BrandEdits {
   const next = { ...edits };
   const clean = field === 'instagram' ? value.replace(/^\s*@+/, '') : field === 'address' ? value.replace(/\s*[\r\n]+\s*/g, ' ') : value;
-  if (clean === profileValue(base, field)) delete next[field];
-  else next[field] = clean;
+  if (clean === profileValue(base, field)) delete next[field]; else next[field] = clean;
   return next;
 }
 
@@ -160,8 +159,6 @@ export function createImageReads() {
       turns[field] = turn;
       return () => turns[field] === turn;
     },
-    cancel(field?: BrandImageField): void {
-      for (const key of field ? [field] : (Object.keys(turns) as BrandImageField[])) delete turns[key];
-    },
+    cancel(field?: BrandImageField): void { for (const key of field ? [field] : (Object.keys(turns) as BrandImageField[])) delete turns[key]; },
   };
 }

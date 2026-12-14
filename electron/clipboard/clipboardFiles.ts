@@ -64,6 +64,4 @@ export async function readClipboardFiles(): Promise<ClipboardFilePayload[]> {
   return out;
 }
 
-export function registerClipboardIpc(): void {
-  ipcMain.handle('clipboard:read-files', () => readClipboardFiles());
-}
+export function registerClipboardIpc(): void { ipcMain.handle('clipboard:read-files', () => readClipboardFiles()); }

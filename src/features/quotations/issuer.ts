@@ -44,8 +44,7 @@ export function issuerFromCompany(company: CompanyProfile | null | undefined): Q
   };
 }
 
-const nameKey = (value: string | undefined) =>
-  (value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9&]+/g, ' ').trim();
+const nameKey = (value: string | undefined) => (value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9&]+/g, ' ').trim();
 
 /**
  * Membrete que emitió la cotización: el de RNC igual (normalizado) si la cotización tiene RNC; si no, el de nombre

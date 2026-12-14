@@ -8,12 +8,7 @@
 export const PAYBACK_NOT_REACHED_LABEL = 'No se recupera';
 export const IRR_NOT_APPLICABLE_LABEL = 'No aplica';
 
-export interface ReturnIndicatorFields {
-  paybackYears?: unknown;
-  paybackReached?: unknown;
-  irrPct?: unknown;
-  irrDefined?: unknown;
-}
+export interface ReturnIndicatorFields { paybackYears?: unknown; paybackReached?: unknown; irrPct?: unknown; irrDefined?: unknown; }
 
 export const isPaybackReached = (summary: ReturnIndicatorFields | null | undefined): boolean => summary?.paybackReached !== false;
 export const isIrrDefined = (summary: ReturnIndicatorFields | null | undefined): boolean => summary?.irrDefined !== false;

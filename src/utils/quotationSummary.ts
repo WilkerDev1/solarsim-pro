@@ -33,11 +33,7 @@ export function quotationViewOption(view: QuotationView, counts: Record<Quotatio
  * Carpeta activa (o ninguna) y carpetas ocultas de la vista general, con la misma regla que Inicio, y el autor elegido
  * en «Equipo» del dock lateral (`createdBy`, sin distinguir mayúsculas ni espacios; vacío o null no filtra).
  */
-export interface QuotationFolderScope {
-  folderId: string | null;
-  hiddenFolderIds: ReadonlySet<string>;
-  author?: string | null;
-}
+export interface QuotationFolderScope { folderId: string | null; hiddenFolderIds: ReadonlySet<string>; author?: string | null; }
 
 const authorKey = (name: string | null | undefined) => (name ?? '').trim().toLowerCase();
 
@@ -102,12 +98,7 @@ export interface QuotationKpi {
   amountDopCents: number;
 }
 
-const KPI_LABELS: Record<QuotationKpi['id'], string> = {
-  draft: 'Borradores',
-  issued: 'Emitidas por responder',
-  accepted: 'Aceptadas',
-  expired: 'Vencidas',
-};
+const KPI_LABELS: Record<QuotationKpi['id'], string> = { draft: 'Borradores', issued: 'Emitidas por responder', accepted: 'Aceptadas', expired: 'Vencidas' };
 
 /** Indicadores: borradores, emitidas por responder (vigentes), aceptadas y vencidas, con importe y número. */
 export function summarizeQuotations(quotations: readonly QuotationRecord[], today: string, scope?: QuotationFolderScope): QuotationKpi[] {
@@ -123,12 +114,7 @@ export function summarizeQuotations(quotations: readonly QuotationRecord[], toda
   return kpis;
 }
 
-export interface QuotationFilter extends QuotationFolderScope {
-  view: QuotationView;
-  query: string;
-  currency: 'all' | QuotationCurrency;
-  today: string;
-}
+export interface QuotationFilter extends QuotationFolderScope { view: QuotationView; query: string; currency: 'all' | QuotationCurrency; today: string; }
 
 /** Minúsculas sin acentos, para buscar sin importar cómo se escribió. */
 const searchKey = (value: string) => value.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
@@ -144,8 +130,7 @@ export function compareQuotationsByIssueDate(a: QuotationRecord, b: QuotationRec
 /** Lista visible: ámbito de carpeta y autor, vista por estado efectivo, moneda y búsqueda por número, cliente o proyecto. */
 export function filterQuotations(quotations: readonly QuotationRecord[], filter: QuotationFilter): QuotationRecord[] {
   const query = searchKey(filter.query);
-  return quotations
-    .filter((quotation) => {
+  return quotations.filter((quotation) => {
       if (!inScope(quotation, filter)) return false;
       if (filter.view !== 'all' && effectiveQuotationStatus(quotation, filter.today) !== filter.view) return false;
       if (filter.currency !== 'all' && quotation.currency !== filter.currency) return false;
@@ -192,13 +177,7 @@ const STATUS_ACTIONS: readonly { to: QuotationStatus; label: string }[] = [
 /** Cambios de estado que se ofrecen desde `status`: exactamente los que permite `canTransitionQuotation`. */
 export const quotationStatusActions = (status: QuotationStatus) => STATUS_ACTIONS.filter((action) => canTransitionQuotation(status, action.to));
 
-export type QuotationSyncIssueKind =
-  | 'pending'
-  | 'version_conflict'
-  | 'stale_deletion'
-  | 'server_deleted'
-  | 'rejected'
-  | 'deletion_rejected';
+export type QuotationSyncIssueKind = 'pending' | 'version_conflict' | 'stale_deletion' | 'server_deleted' | 'rejected' | 'deletion_rejected';
 
 export interface QuotationSyncIssue {
   kind: QuotationSyncIssueKind;

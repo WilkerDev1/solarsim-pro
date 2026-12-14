@@ -97,8 +97,7 @@ export function draftChanges(base: Editable, draft: AccountDraft): Pick<AccountC
   for (const field of FIELDS) {
     const value = normalized(field, draft[field]);
     if (value === normalized(field, base[field])) continue;
-    if (field === 'name' || field === 'email') changes[field] = value;
-    else changes[field] = value || null;
+    if (field === 'name' || field === 'email') changes[field] = value; else changes[field] = value || null;
   }
   return changes;
 }

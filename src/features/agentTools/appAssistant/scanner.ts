@@ -78,8 +78,7 @@ const findDraft = (owner: string, scanId: string) => {
 export async function scanChatFileWithLlm(input: { client: LlmClient; model?: string; file: ChatFile; kind: ScanDocumentKind; supplierName?: string; signal?: AbortSignal }): Promise<ScannedDocument> {
   const { client, model, file, kind, supplierName, signal } = input;
   const base64 = toBase64(file.bytes);
-  if (kind === 'datasheet')
-    return { kind, data: await parseDatasheetWithGemini(base64, file.mimeType, file.name, client, model, undefined, signal) };
+  if (kind === 'datasheet') return { kind, data: await parseDatasheetWithGemini(base64, file.mimeType, file.name, client, model, undefined, signal) };
   const state = store();
   const catalog = visibleAssistantEquipment();
   const active = state.projects.find((p) => p.id === state.activeProjectId);
@@ -342,7 +341,4 @@ const applyScanDraft: NativeHandler = (args, ctx) => {
   };
 };
 
-export const SCAN_HANDLERS: Record<string, NativeHandler> = {
-  scan_document: scanDocument,
-  apply_scan_draft: applyScanDraft,
-};
+export const SCAN_HANDLERS: Record<string, NativeHandler> = { scan_document: scanDocument, apply_scan_draft: applyScanDraft };

@@ -25,10 +25,7 @@ export const GRID_CONNECTION_LABELS: Readonly<Record<GridConnectionMode, string>
   off_grid: 'Aislado (modo isla)',
 };
 
-export interface GridConnectionFields {
-  gridConnection?: unknown;
-  isZeroExport?: unknown;
-}
+export interface GridConnectionFields { gridConnection?: unknown; isZeroExport?: unknown; }
 
 export const isGridConnectionMode = (value: unknown): value is GridConnectionMode =>
   typeof value === 'string' && (GRID_CONNECTION_MODES as readonly string[]).includes(value);

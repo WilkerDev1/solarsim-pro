@@ -167,9 +167,7 @@ export function assertDominicanTariffOrigin(raw: unknown): TariffScanOrigin {
 }
 
 /** Procedencia elegida en la revisión: la resolución (del documento o tecleada) o un cuadro de la distribuidora sin resolución citada. */
-export type TariffProvenanceDecision =
-  | { kind: 'resolution'; resolutionCode: string; effectiveDate: string }
-  | { kind: 'distributor_table'; period: string };
+export type TariffProvenanceDecision = { kind: 'resolution'; resolutionCode: string; effectiveDate: string } | { kind: 'distributor_table'; period: string };
 
 export interface TariffScanRow {
   distributor: UtilityDistributor;
@@ -408,8 +406,7 @@ function healStoredTariffExtras(matrix: GlobalTariffMatrix): GlobalTariffMatrix 
       const last = Array.isArray(tariff.fixedChargeTiersDOP) ? tariff.fixedChargeTiersDOP[tariff.fixedChargeTiersDOP.length - 1] : undefined;
       const aligned = Array.isArray(tariff.fixedChargeTiersDOP) && record(last) ? [...tariff.fixedChargeTiersDOP.slice(0, -1), { ...last, chargeDOP: fixed }] : undefined;
       const tiers = attempt(tariff.fixedChargeTiersDOP) ?? attempt(aligned);
-      if (tiers) tariff.fixedChargeTiersDOP = tiers;
-      else delete tariff.fixedChargeTiersDOP;
+      if (tiers) tariff.fixedChargeTiersDOP = tiers; else delete tariff.fixedChargeTiersDOP;
     }
   }
   return healed;

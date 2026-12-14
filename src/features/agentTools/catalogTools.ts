@@ -32,9 +32,7 @@ const auditCatalogTool: NativeHandler = (args) => {
 const listSupplierOffers: NativeHandler = (args) => {
   const query = normalize(args.query);
   const supplier = normalize(args.supplier);
-  const offers = visibleAssistantEquipment()
-    .filter((e) => !args.equipmentId || e.id === args.equipmentId)
-    .flatMap((e) => (e.supplierPrices || []).map((o) => ({
+  const offers = visibleAssistantEquipment().filter((e) => !args.equipmentId || e.id === args.equipmentId).flatMap((e) => (e.supplierPrices || []).map((o) => ({
       equipmentId: e.id, equipmentName: e.displayName, type: e.type, offerId: o.id, supplierName: o.supplierName,
       priceUSD: o.priceUSD, currency: o.currency, priceDOP: o.priceDOP, stockStatus: o.stockStatus, sku: o.sku, updatedAt: o.updatedAt,
       preferred: e.preferredSupplierId === o.id,

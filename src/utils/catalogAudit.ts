@@ -19,8 +19,7 @@ export interface CatalogAuditReport {
 }
 
 const DAY = 86_400_000;
-const nominal = (item: SolarEquipmentItem) =>
-  item.type === 'panel' ? item.powerW : item.type === 'inverter' ? item.powerKW : item.capacityKWh;
+const nominal = (item: SolarEquipmentItem) => item.type === 'panel' ? item.powerW : item.type === 'inverter' ? item.powerKW : item.capacityKWh;
 /** Price per nominal unit (W, kW or kWh) of the cheapest positive offer. */
 const unitPrice = (item: SolarEquipmentItem) => {
   const prices = (item.supplierPrices || []).map((o) => o.priceUSD).filter((p) => Number.isFinite(p) && p > 0);

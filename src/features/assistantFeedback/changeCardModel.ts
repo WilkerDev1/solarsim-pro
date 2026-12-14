@@ -26,10 +26,7 @@ export const CARD_MAX_ROWS = 8;
 const MAX_TEXT = 60;
 const NO_VALUE = '—';
 
-export interface PlannedRowView {
-  label: string;
-  value: string;
-}
+export interface PlannedRowView { label: string; value: string; }
 
 export type ChangeCardStatus = 'applied' | 'running' | 'pending_confirmation' | 'undone' | 'rejected' | 'expired' | 'error';
 
@@ -62,15 +59,10 @@ const plain = (value: number) => number(value, { maximumFractionDigits: 2 });
 const shorten = (text: string) => (text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT - 1)}…` : text);
 
 const ENUM_LABELS: Readonly<Record<string, string>> = {
-  cost_matrix: 'Matriz de costos', direct_watt: 'Precio directo',
-  residential: 'Residencial', commercial: 'Comercial', industrial: 'Industrial', custom: 'Personalizado',
-  reference: 'Referencia de la distribuidora', invoice: 'Factura', manual: 'Manual',
-  margin: 'Margen', labor: 'Mano de obra',
-  province: 'Provincia', gps: 'GPS',
-  fixed: 'Monto fijo', percentage: 'Porcentaje', general: 'General', equipment: 'Equipos',
-  average: 'Consumo promedio', peak_month: 'Mes pico',
-  withdrawn: 'Energía retirada', net: 'Energía neta',
-  USD: 'USD', DOP: 'DOP',
+  cost_matrix: 'Matriz de costos', direct_watt: 'Precio directo', residential: 'Residencial', commercial: 'Comercial', industrial: 'Industrial',
+  custom: 'Personalizado', reference: 'Referencia de la distribuidora', invoice: 'Factura', manual: 'Manual', margin: 'Margen', labor: 'Mano de obra',
+  province: 'Provincia', gps: 'GPS', fixed: 'Monto fijo', percentage: 'Porcentaje', general: 'General', equipment: 'Equipos',
+  average: 'Consumo promedio', peak_month: 'Mes pico', withdrawn: 'Energía retirada', net: 'Energía neta', USD: 'USD', DOP: 'DOP',
 };
 
 type UnitRule = readonly [RegExp, (value: number) => string];
@@ -132,13 +124,7 @@ export function formatFieldValue(path: string, value: unknown): string {
 /** La etiqueta sin la unidad entre paréntesis: la unidad ya va en el valor. «Costo unitario del panel (USD) (#1)» → «… del panel (#1)». */
 const cleanLabel = (label: string) => label.replace(/\s*\((?:USD|W|kW|kWh|años|HSP|RD\$\/kWh|USD\/kWh|USD\/kWp)\)/g, '').trim();
 
-export interface ChangeRowView {
-  path: string;
-  label: string;
-  before: string;
-  after: string;
-  derived: boolean;
-}
+export interface ChangeRowView { path: string; label: string; before: string; after: string; derived: boolean; }
 
 const rowOf = (change: ProjectFieldChange): ChangeRowView => ({
   path: change.path, label: cleanLabel(change.label), before: formatFieldValue(change.path, change.before), after: formatFieldValue(change.path, change.after), derived: change.derived,
@@ -148,12 +134,7 @@ const rowOf = (change: ProjectFieldChange): ChangeRowView => ({
 /** Las cifras que compara la tarjeta (el ahorro en kWh viaja en `results` para el modelo, no se pinta aquí). */
 type CardMetric = Exclude<keyof ProjectEditMetrics, 'annualSavingsKWh' | 'ley5707Credit'>;
 
-export interface ResultRowView {
-  key: CardMetric;
-  label: string;
-  before: string;
-  after: string;
-}
+export interface ResultRowView { key: CardMetric; label: string; before: string; after: string; }
 
 export type ResultsView =
   | { kind: 'none' }

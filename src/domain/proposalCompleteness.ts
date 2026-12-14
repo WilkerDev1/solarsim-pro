@@ -31,10 +31,7 @@ export interface IncompleteReason {
   path: string;
 }
 
-export interface ProposalCompleteness {
-  incomplete: boolean;
-  reasons: IncompleteReason[];
-}
+export interface ProposalCompleteness { incomplete: boolean; reasons: IncompleteReason[]; }
 
 const positive = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value > 0;
 /** Precio dado: positivo, o un 0 escrito a mano. */

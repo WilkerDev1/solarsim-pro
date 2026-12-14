@@ -6,9 +6,7 @@ import {
 import { useShallow } from 'zustand/react/shallow';
 import { useSimulationStore } from '../../../store/useSimulationStore';
 import { useQuotationsFeature } from '../../application/quotationsFeature';
-import {
-  PROPOSAL_SUMMARY_ACTION, homeModel, performHomeAction, type HomeAction, type HomeIcon, type HomeModel,
-} from '../homeActions';
+import { PROPOSAL_SUMMARY_ACTION, homeModel, performHomeAction, type HomeAction, type HomeIcon, type HomeModel } from '../homeActions';
 
 // Portada del asistente con la conversación vacía. En el panel acoplado o flotante de escritorio y Electron (`panel`): saludo,
 // Orbe Solar (estático), titular, propuesta abierta y fichas de acciones rápidas, con las sugerencias aparte
@@ -120,14 +118,9 @@ export function AssistantHomeView({ model, onRun, onOpenProposal, rootRef, varia
   const { proposal, quick } = model;
   return (
     <div className="assistant-home" data-variant={variant} ref={rootRef}>
-      <header className="assistant-home-greeting">
-        <h3>{model.greeting}</h3>
-      </header>
+      <header className="assistant-home-greeting"><h3>{model.greeting}</h3></header>
 
-      <div className="assistant-home-hero">
-        <SolarOrb />
-        <p className="assistant-home-headline">¿Qué preparamos <span>hoy?</span></p>
-      </div>
+      <div className="assistant-home-hero"><SolarOrb /><p className="assistant-home-headline">¿Qué preparamos <span>hoy?</span></p></div>
 
       {proposal ? (
         <button type="button" className="assistant-home-proposal" onClick={onOpenProposal} aria-label={`Abrir el resumen de ${proposal.name}`}>
@@ -139,9 +132,7 @@ export function AssistantHomeView({ model, onRun, onOpenProposal, rootRef, varia
           </span>
           <ChevronRight size={18} aria-hidden className="assistant-home-chevron" />
         </button>
-      ) : (
-        <p className="assistant-home-proposal" data-empty="">Ninguna propuesta abierta</p>
-      )}
+      ) : (<p className="assistant-home-proposal" data-empty="">Ninguna propuesta abierta</p>)}
 
       <section aria-labelledby="assistant-home-quick">
         <h4 id="assistant-home-quick">Acciones rápidas</h4>

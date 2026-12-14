@@ -188,11 +188,6 @@ const moveProposalToTrash: NativeHandler = (args) => {
 };
 
 export const PROPOSAL_TOOL_HANDLERS: Record<string, NativeHandler> = {
-  create_proposal: createProposal,
-  duplicate_proposal: duplicateProposal,
-  open_proposal: openProposal,
-  set_proposal_status: setProposalStatus,
-  set_commercial_status: setCommercialStatus,
-  add_commercial_report: addCommercialReport,
-  move_proposal_to_trash: moveProposalToTrash,
+  create_proposal: createProposal, duplicate_proposal: duplicateProposal, open_proposal: openProposal, set_proposal_status: setProposalStatus,
+  set_commercial_status: setCommercialStatus, add_commercial_report: addCommercialReport, move_proposal_to_trash: moveProposalToTrash,
 };

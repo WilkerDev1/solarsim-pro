@@ -24,12 +24,7 @@ export function parseSignedPackageManifest(raw: string, version: string, type: P
   return pkg;
 }
 
-interface Dependencies {
-  download: typeof downloadReleaseFile;
-  verifier: typeof createReleaseVerifier;
-  run: typeof runProgram;
-  temporaryRoot: string;
-}
+interface Dependencies { download: typeof downloadReleaseFile; verifier: typeof createReleaseVerifier; run: typeof runProgram; temporaryRoot: string; }
 
 export async function installVerifiedLinuxPackage(
   type: PackageType, version: string, installedVersion: string, progress: (transferred: number, total: number) => void,

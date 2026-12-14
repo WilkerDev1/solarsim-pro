@@ -13,14 +13,9 @@ export type PendingCategory = (typeof PENDING_CATEGORIES)[number];
 export type PendingChanges = Record<PendingCategory, number> & { total: number };
 
 const NOUNS: Record<PendingCategory, [string, string]> = {
-  projects: ['propuesta', 'propuestas'],
-  clients: ['cliente', 'clientes'],
-  quotations: ['cotización', 'cotizaciones'],
-  library: ['plantilla o firma', 'plantillas o firmas'],
-  folders: ['carpeta', 'carpetas'],
-  equipment: ['equipo del catálogo', 'equipos del catálogo'],
-  prices: ['precio', 'precios'],
-  annexes: ['anexo PDF', 'anexos PDF'],
+  projects: ['propuesta', 'propuestas'], clients: ['cliente', 'clientes'], quotations: ['cotización', 'cotizaciones'],
+  library: ['plantilla o firma', 'plantillas o firmas'], folders: ['carpeta', 'carpetas'], equipment: ['equipo del catálogo', 'equipos del catálogo'],
+  prices: ['precio', 'precios'], annexes: ['anexo PDF', 'anexos PDF'],
 };
 
 type PendingState = Pick<SimulationStore, 'syncSettings' | 'projects' | 'projectDeletionQueue' | 'clientChanges' | 'clientDeletionQueue' | 'quotationChanges' | 'quotationDeletionQueue' | 'quotationLibrary' | 'folderChanges' | 'folderDeletionQueue' | 'equipmentChanges' | 'equipmentDeletionQueue' | 'pricePending'>;

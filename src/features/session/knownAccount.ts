@@ -17,10 +17,9 @@ export function parseAccountProfile(value: unknown): AccountProfile | null {
   const role = parseAccountRole(raw.role);
   if (typeof raw.id !== 'string' || !raw.id || typeof raw.name !== 'string' || typeof raw.email !== 'string' || !role || !Number.isSafeInteger(raw.version)) return null;
   return {
-    id: raw.id, name: raw.name, email: raw.email, role, version: raw.version as number,
-    phone: textOrNull(raw.phone), jobTitle: textOrNull(raw.jobTitle),
-    mustChangePassword: raw.mustChangePassword === true,
-    passwordChangedAt: textOrNull(raw.passwordChangedAt), lastLoginAt: textOrNull(raw.lastLoginAt),
+    id: raw.id, name: raw.name, email: raw.email, role, version: raw.version as number, phone: textOrNull(raw.phone),
+    jobTitle: textOrNull(raw.jobTitle), mustChangePassword: raw.mustChangePassword === true, passwordChangedAt: textOrNull(raw.passwordChangedAt),
+    lastLoginAt: textOrNull(raw.lastLoginAt),
   };
 }
 

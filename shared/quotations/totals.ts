@@ -96,12 +96,8 @@ export function computeQuotationTotals(content: Pick<QuotationContent, 'items' |
 
   const allocated = allocateLargestRemainder(discountCents, base.map(line => line.netCents));
   const lines: QuotationLineTotals[] = base.map((line, index) => ({
-    id: line.id,
-    grossCents: line.grossCents,
-    lineDiscountCents: line.lineDiscountCents,
-    netCents: line.netCents,
-    allocatedDiscountCents: allocated[index],
-    taxableBaseCents: line.taxable ? line.netCents - allocated[index] : 0,
+    id: line.id, grossCents: line.grossCents, lineDiscountCents: line.lineDiscountCents, netCents: line.netCents,
+    allocatedDiscountCents: allocated[index], taxableBaseCents: line.taxable ? line.netCents - allocated[index] : 0,
   }));
 
   const taxableBaseCents = lines.reduce((acc, line) => acc + line.taxableBaseCents, 0);
@@ -110,13 +106,7 @@ export function computeQuotationTotals(content: Pick<QuotationContent, 'items' |
   const taxCents = mulDivRound(taxableBaseCents, ITBIS_BASIS, 10000);
 
   return {
-    lines,
-    subtotalCents,
-    discounts: appliedDiscounts,
-    discountCents,
-    taxableBaseCents,
-    exemptBaseCents,
-    taxCents,
+    lines, subtotalCents, discounts: appliedDiscounts, discountCents, taxableBaseCents, exemptBaseCents, taxCents,
     totalCents: subtotalCents - discountCents + taxCents,
   };
 }

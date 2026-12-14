@@ -2,16 +2,8 @@ import type { DocumentTextContext } from './context';
 import { FACTORY_COMPANY, FACTORY_TEXTS, KNOWN_FACTORY_VALUES } from './factoryTexts';
 import { isInheritedIssuerName } from './issuerName';
 import {
-  isPlaceholderPhone,
-  projectSummaryParagraph1Default,
-  projectSummaryParagraph2Default,
-  regulatoryNoteDefault,
-  savingsAwareText,
-  connectionAwareText,
-  servicesIncludedText,
-  syncProjectSummaryParagraph1,
-  syncProjectSummaryParagraph2,
-  validityNoteDefault,
+  isPlaceholderPhone, projectSummaryParagraph1Default, projectSummaryParagraph2Default, regulatoryNoteDefault, savingsAwareText, connectionAwareText,
+  servicesIncludedText, syncProjectSummaryParagraph1, syncProjectSummaryParagraph2, validityNoteDefault,
 } from './dynamicTexts';
 import { DOCUMENT_SECTION_IDS, DOCUMENT_SECTIONS, type DocumentSectionId } from './sections';
 import { PAGE_TEXT_DEFINITIONS } from './pageTexts';
@@ -74,17 +66,8 @@ const companyDefault = (field: keyof typeof FACTORY_COMPANY, profile: keyof NonN
   (ctx: DocumentTextContext) => ctx.company?.[profile] ?? FACTORY_COMPANY[field];
 
 const company = (key: string, field: keyof typeof FACTORY_COMPANY, profile: keyof NonNullable<DocumentTextContext['company']>, label: string, extra: Partial<DocumentTextDefinition> = {}): DocumentTextDefinition => ({
-  key,
-  section: 'company',
-  label,
-  format: 'plain',
-  multiline: false,
-  templatable: true,
-  legacyField: field,
-  emptyIsValue: true,
-  maxLength: SHORT,
-  defaultText: companyDefault(field, profile),
-  ...extra,
+  key, section: 'company', label, format: 'plain', multiline: false, templatable: true, legacyField: field, emptyIsValue: true, maxLength: SHORT,
+  defaultText: companyDefault(field, profile), ...extra,
 });
 
 /** El teléfono de ejemplo de versiones antiguas se sustituye por el de fábrica. */
@@ -125,8 +108,7 @@ const DEFINITIONS: DocumentTextDefinition[] = [
   },
   {
     key: 'client.email', section: 'client', label: 'Correo del cliente', format: 'plain', multiline: false, templatable: false,
-    legacyField: 'clientEmail', mirrorsClientField: 'contactEmail', emptyIsValue: true, maxLength: SHORT,
-    defaultText: (ctx) => ctx.clientEmail,
+    legacyField: 'clientEmail', mirrorsClientField: 'contactEmail', emptyIsValue: true, maxLength: SHORT, defaultText: (ctx) => ctx.clientEmail,
   },
   {
     key: 'client.address', section: 'client', label: 'Dirección del cliente', format: 'plain', multiline: false, templatable: false, clientField: 'address', maxLength: 500,
@@ -205,9 +187,8 @@ const DEFINITIONS: DocumentTextDefinition[] = [
     knownFactoryValues: [...new Set([...(KNOWN_FACTORY_VALUES.servicesIncludedText ?? []), ...servicesIncludedText.knownFactoryValues])],
   },
   {
-    key: 'quotation.validityNote', projectDependent: true, section: 'quotation', label: 'Nota legal y términos', format: 'rich', multiline: false, templatable: true, maxLength: 600, ...legacy('validityNote'),
-    placeholders: ['{validityDays}'],
-    defaultText: (ctx) => validityNoteDefault(ctx),
+    key: 'quotation.validityNote', projectDependent: true, section: 'quotation', label: 'Nota legal y términos', format: 'rich', multiline: false,
+    templatable: true, maxLength: 600, ...legacy('validityNote'), placeholders: ['{validityDays}'], defaultText: (ctx) => validityNoteDefault(ctx),
   },
 ];
 
@@ -250,18 +231,12 @@ const BY_LEGACY_FIELD = new Map(DEFINITIONS.filter((d) => d.legacyField).map((de
 
 export const DOCUMENT_TEXT_KEYS: readonly string[] = DEFINITIONS.map((d) => d.key);
 
-export function getDocumentTextDefinition(key: string): DocumentTextDefinition | undefined {
-  return BY_KEY.get(key);
-}
+export function getDocumentTextDefinition(key: string): DocumentTextDefinition | undefined { return BY_KEY.get(key); }
 
-export function isDocumentTextKey(key: unknown): key is string {
-  return typeof key === 'string' && BY_KEY.has(key);
-}
+export function isDocumentTextKey(key: unknown): key is string { return typeof key === 'string' && BY_KEY.has(key); }
 
 /** Definición que guarda en un campo heredado (para migrar o publicar campos sueltos). */
-export function definitionForLegacyField(field: string): DocumentTextDefinition | undefined {
-  return BY_LEGACY_FIELD.get(field);
-}
+export function definitionForLegacyField(field: string): DocumentTextDefinition | undefined { return BY_LEGACY_FIELD.get(field); }
 
 export function documentTextsForSection(section: DocumentTextSection): DocumentTextDefinition[] {
   return DEFINITIONS.filter((definition) => definition.section === section);

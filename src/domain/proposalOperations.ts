@@ -457,8 +457,7 @@ export function operationsToEdits(project: ProjectSimulation, ops: readonly Prop
         if (choice.error) { fail(`${at}.catalogItemId`, choice.error); return; }
         if (choice.item) {
           select('battery', 0, choice.item);
-          if (op.count !== undefined) setCount('battery', 0, op.count);
-          else autoBatteryCount = true;
+          if (op.count !== undefined) setCount('battery', 0, op.count); else autoBatteryCount = true;
         } else {
           if (!(specs.batteries ?? []).length) { fail(`${at}`, `${choice.reason}: no hay una batería que incluir. Añade una con add_equipment (equipment battery).`); return; }
           unpricedBatteryReason = choice.reason;

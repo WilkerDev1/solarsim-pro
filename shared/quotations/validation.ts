@@ -89,9 +89,7 @@ function text(raw: unknown, max: number, message: string): string {
 }
 
 /** Texto opcional: '' o ausente → undefined. */
-function optionalText(raw: unknown, max: number, message: string): string | undefined {
-  return text(raw, max, message) || undefined;
-}
+function optionalText(raw: unknown, max: number, message: string): string | undefined { return text(raw, max, message) || undefined; }
 
 function object(raw: unknown, message: string): Record<string, unknown> {
   if (raw == null) return {};
@@ -113,9 +111,7 @@ function uniqueId(raw: unknown, seen: Set<string>, what: string): string {
   return id;
 }
 
-function finite(raw: unknown, message: string): number {
-  return typeof raw === 'number' && Number.isFinite(raw) ? raw : reject(message);
-}
+function finite(raw: unknown, message: string): number { return typeof raw === 'number' && Number.isFinite(raw) ? raw : reject(message); }
 
 /** Porcentaje redondeado a 2 decimales (half-up): lo guardado es exactamente lo que usan los totales. */
 const pct2 = (value: number): number => roundHalfUp(value * 100) / 100;

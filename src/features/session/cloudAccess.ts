@@ -17,9 +17,7 @@ export type CloudAccessReason = 'signed_out' | 'reauth_required' | 'password_cha
 /** Lo que resuelve cada motivo: iniciar sesión, actualizar la app, reintentar con conexión o pedir permisos. */
 export type RestrictionAction = 'sign_in' | 'update' | 'retry' | 'ask_admin';
 
-export type CloudAccess =
-  | { ok: true; serverUrl: string; token: string; user: UserProfile }
-  | { ok: false; reason: CloudAccessReason; message: string };
+export type CloudAccess = { ok: true; serverUrl: string; token: string; user: UserProfile } | { ok: false; reason: CloudAccessReason; message: string };
 
 export interface CloudAccessContext {
   /** La API rechazó esta versión (426 `client_outdated`) para este servidor. */

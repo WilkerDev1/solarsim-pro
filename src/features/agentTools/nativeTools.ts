@@ -46,11 +46,7 @@ export interface NativePlan {
   execute(): NativeExecution;
 }
 
-export interface NativeResult {
-  data?: unknown;
-  cards?: AgentCard[];
-  plan?: NativePlan;
-}
+export interface NativeResult { data?: unknown; cards?: AgentCard[]; plan?: NativePlan; }
 
 /** Preparation may be async (e.g. reading a PDF); `execute` stays synchronous so confirmation can apply it immediately. */
 export type NativeHandler = (args: Record<string, any>, ctx: AgentToolContext) => NativeResult | Promise<NativeResult>;

@@ -13,9 +13,7 @@ export function requestProposalGroupMenu(id:string,x:number,y:number) {
   window.dispatchEvent(new CustomEvent('solarsim-proposal-group-menu',{detail:{id,x,y}}));
 }
 /** Abre directamente el diálogo «Organizar grupo…» (camino táctil desde el menú ⋯, sin clic derecho). */
-export function requestProposalGroupDialog(id:string) {
-  window.dispatchEvent(new CustomEvent('solarsim-proposal-group-dialog',{detail:{id}}));
-}
+export function requestProposalGroupDialog(id:string) { window.dispatchEvent(new CustomEvent('solarsim-proposal-group-dialog',{detail:{id}})); }
 type DropHover = "waiting" | "unlink" | "ready";
 /** Texto bajo la propuesta destino mientras otra pasa por encima. */
 export function proposalDropMessage(hover: DropHover) {
@@ -25,8 +23,7 @@ export function proposalDropMessage(hover: DropHover) {
 }
 export function useProposalLinkDrop(project: ProjectSimulation) {
   const { syncSettings, linkProposals } = useSimulationStore(useShallow((s) => ({ syncSettings: s.syncSettings, linkProposals: s.linkProposals })));
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null),
-    ready = useRef(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null), ready = useRef(false);
   const [hover, setHover] = useState<DropHover | null>(null);
   const clear = () => {
     if (timer.current) clearTimeout(timer.current);
@@ -58,12 +55,7 @@ export function useProposalLinkDrop(project: ProjectSimulation) {
       onKeyDown:(event:React.KeyboardEvent)=>{if(event.key==='ContextMenu' || (event.key==='F10' && event.shiftKey)){event.preventDefault();const bounds=event.currentTarget.getBoundingClientRect();requestProposalGroupMenu(project.id,bounds.left+24,bounds.top+24);}},
       onDragOver: (event: React.DragEvent) => {
         const source = currentProposalDrag();
-        if (
-          !source ||
-          source === project.id ||
-          !canEditCommercial(project, syncSettings)
-        )
-          return;
+        if (!source || source === project.id || !canEditCommercial(project, syncSettings)) return;
         event.preventDefault();
         event.stopPropagation();
         event.dataTransfer.dropEffect = "move";
@@ -76,11 +68,7 @@ export function useProposalLinkDrop(project: ProjectSimulation) {
         }
       },
       onDragLeave: (event: React.DragEvent) => {
-        if (
-          event.relatedTarget instanceof Node &&
-          event.currentTarget.contains(event.relatedTarget)
-        )
-          return;
+        if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) return;
         clear();
       },
       onDrop: (event: React.DragEvent) => {
@@ -91,22 +79,12 @@ export function useProposalLinkDrop(project: ProjectSimulation) {
         const outside = ready.current ? null : unlinkOnQuickDrop(source, project.id, useSimulationStore.getState().projects);
         if (ready.current) {
           const result = linkProposals(source, project.id);
-          setFeedback(
-            result.success
-              ? "Propuesta enlazada."
-              : result.error || "No se pudo enlazar.",
-          );
+          setFeedback(result.success ? "Propuesta enlazada." : result.error || "No se pudo enlazar.");
         } else if (outside) {
           const result = linkProposals(outside.id, null);
-          setFeedback(
-            result.success
-              ? `«${outside.client.name || "Sin nombre"}» ya no está enlazada.`
-              : result.error || "No se pudo desenlazar.",
-          );
+          setFeedback(result.success ? `«${outside.client.name || "Sin nombre"}» ya no está enlazada.` : result.error || "No se pudo desenlazar.");
         } else
-          setFeedback(
-            "Mantén la propuesta sobre el destino hasta ver «Soltar para enlazar».",
-          );
+          setFeedback("Mantén la propuesta sobre el destino hasta ver «Soltar para enlazar».");
         clear();
       },
     },
@@ -167,11 +145,7 @@ export function useProposalUnlinkZone() {
     },
   };
 }
-export function ProposalGroupControls({
-  project,
-}: {
-  project: ProjectSimulation;
-}) {
+export function ProposalGroupControls({ project }: { project: ProjectSimulation; }) {
   const state = useSimulationStore(useShallow((s) => ({ projects: s.projects, syncSettings: s.syncSettings, sidebarTheme: s.sidebarTheme, linkProposals: s.linkProposals, setProposalGroupColor: s.setProposalGroupColor }))),
     family = proposalFamily(project, state.projects);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -189,8 +163,7 @@ export function ProposalGroupControls({
     return()=>{document.removeEventListener('pointerdown',dismiss);window.removeEventListener('resize',scroll);document.removeEventListener('scroll',scroll,true);};
   },[position]);
   const [parent, setParent] = useState(project.proposalLink?.parentId || "");
-  const [color, setColor] = useState(family.color),
-    [error, setError] = useState("");
+  const [color, setColor] = useState(family.color), [error, setError] = useState("");
   const [colorEdited,setColorEdited]=useState(false);
   const writable = canEditCommercial(project, state.syncSettings);
   const [open, setOpen] = useState(false);
@@ -206,18 +179,9 @@ export function ProposalGroupControls({
     const listener=(event:Event)=>{if((event as CustomEvent).detail?.id===project.id)openDialogRef.current();};
     window.addEventListener('solarsim-proposal-group-dialog',listener);return()=>window.removeEventListener('solarsim-proposal-group-dialog',listener);
   },[project.id]);
-  const candidates = state.projects.filter(
-    (p) =>
-      p.id !== project.id &&
-      !p.isDeleted &&
-      canEditCommercial(p, state.syncSettings),
-  );
+  const candidates = state.projects.filter((p) => p.id !== project.id && !p.isDeleted && canEditCommercial(p, state.syncSettings));
   return (
-    <span
-      className="proposal-group-controls"
-      onClick={(event) => event.stopPropagation()}
-      onDragStart={(event) => event.preventDefault()}
-    >
+    <span className="proposal-group-controls" onClick={(event) => event.stopPropagation()} onDragStart={(event) => event.preventDefault()}>
       {mobile ? (
         <button type="button" className="proposal-group-trigger" aria-haspopup="menu" onPointerDown={(event)=>event.stopPropagation()} aria-expanded={!!position} aria-label={`Grupo de ${project.client.name}`}
           onClick={(event)=>{const bounds=event.currentTarget.getBoundingClientRect();if(position)setPosition(null);else requestProposalGroupMenu(project.id,bounds.left,bounds.bottom+4);}}>
@@ -231,25 +195,12 @@ export function ProposalGroupControls({
       {position && createPortal(<div className={state.sidebarTheme==='dark'?'dark':''}><div ref={menu} role="menu" aria-label="Organización de propuestas" className="proposal-group-context" style={{left:position.x,top:position.y}} onKeyDown={event=>{if(event.key==='Escape' || event.key==='Tab'){setPosition(null);}}}>
         <button role="menuitem" type="button" onClick={openDialog}><GitBranch size={16}/>{family.grouped?'Organizar grupo…':'Enlazar propuesta…'}</button>
       </div></div>,document.body)}
-      <dialog
-        ref={dialog}
-        className="proposal-group-dialog"
-        aria-labelledby={`group-title-${project.id}`}
-        onCancel={() => setOpen(false)}
-      >
+      <dialog ref={dialog} className="proposal-group-dialog" aria-labelledby={`group-title-${project.id}`} onCancel={() => setOpen(false)}>
         {open && (
           <>
             <header>
-              <h3 id={`group-title-${project.id}`}>
-                Organizar propuestas enlazadas
-              </h3>
-              <button
-                type="button"
-                aria-label="Cerrar organización de propuestas"
-                onClick={close}
-              >
-                <X size={18} />
-              </button>
+              <h3 id={`group-title-${project.id}`}>Organizar propuestas enlazadas</h3>
+              <button type="button" aria-label="Cerrar organización de propuestas" onClick={close}><X size={18} /></button>
             </header>
             <p>
               {project.client.name} · {project.client.projectId}
@@ -276,9 +227,7 @@ export function ProposalGroupControls({
                   value={parent}
                   onChange={(event) => {setParent(event.target.value);const destination=state.projects.find(p=>p.id===event.target.value);setColor(destination?proposalFamily(destination,state.projects).color:family.color);setColorEdited(false);}}
                 >
-                  <option value="">
-                    Sin principal · propuesta independiente
-                  </option>
+                  <option value="">Sin principal · propuesta independiente</option>
                   {candidates.map((candidate) => (
                     <option key={candidate.id} value={candidate.id}>
                       {candidate.client.name} · {candidate.client.projectId}
@@ -286,10 +235,7 @@ export function ProposalGroupControls({
                   ))}
                 </select>
               </label>
-              <p>
-                El enlace organiza versiones de un cliente. Equipos, estados y
-                carpetas se mantienen independientes.
-              </p>
+              <p>El enlace organiza versiones de un cliente. Equipos, estados y carpetas se mantienen independientes.</p>
               <label>
                 Color del grupo
                 <input
@@ -314,19 +260,10 @@ export function ProposalGroupControls({
                 ))}
               </div>
               {error && <p role="alert">{error}</p>}
-              {!writable && (
-                <p>
-                  Solo lectura. Revisa los permisos o conflictos de la
-                  propuesta.
-                </p>
-              )}
+              {!writable && (<p>Solo lectura. Revisa los permisos o conflictos de la propuesta.</p>)}
               <footer>
-                <button type="button" onClick={close}>
-                  Cancelar
-                </button>
-                <button className="group-save" disabled={!writable}>
-                  Guardar organización
-                </button>
+                <button type="button" onClick={close}>Cancelar</button>
+                <button className="group-save" disabled={!writable}>Guardar organización</button>
               </footer>
             </form>
           </>

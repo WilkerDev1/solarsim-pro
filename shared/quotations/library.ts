@@ -144,9 +144,7 @@ export function defaultQuotationTemplate<T extends QuotationTemplateContent & { 
 export function defaultQuotationSignature<T extends QuotationSignatureContent & { updatedAt: string; id: string }>(
   signatures: readonly T[],
   kind: QuotationSignatureKind,
-): T | undefined {
-  return signatures.filter((s) => s.kind === kind && s.isDefault).sort(newestFirst)[0];
-}
+): T | undefined { return signatures.filter((s) => s.kind === kind && s.isDefault).sort(newestFirst)[0]; }
 
 /** Diseño de una cotización con la plantilla elegida (enlazada por `templateId`); los textos no se tocan. */
 export function designFromTemplate(template: Pick<QuotationTemplate, 'id' | 'design'>): QuotationDesign {

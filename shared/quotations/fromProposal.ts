@@ -56,14 +56,8 @@ export function quotationFromProposal(source: ProposalQuotationSource, options: 
   if (typeof source.projectId !== 'string' || !source.projectId.trim()) return { ok: false, error: 'La propuesta de origen no tiene id' };
   const priced: QuotationLine[] = source.pricedLines.flatMap(item => [
     {
-      id: options.newId(),
-      kind: 'item' as const,
-      description: item.description,
-      quantity: item.quantity,
-      unit: item.unit,
-      unitPriceCents: item.unitPriceCents,
-      discountPct: 0,
-      taxable: item.taxable,
+      id: options.newId(), kind: 'item' as const, description: item.description, quantity: item.quantity, unit: item.unit,
+      unitPriceCents: item.unitPriceCents, discountPct: 0, taxable: item.taxable,
       ...(item.catalogItemId ? { catalogItemId: item.catalogItemId } : {}),
     },
     ...(item.note
@@ -71,15 +65,8 @@ export function quotationFromProposal(source: ProposalQuotationSource, options: 
       : []),
   ]);
   const details: QuotationLine[] = source.detailLines.map(item => ({
-    id: options.newId(),
-    kind: 'detail',
-    description: item.description,
-    quantity: item.quantity,
-    unit: item.unit,
-    unitPriceCents: 0,
-    discountPct: 0,
-    taxable: false,
-    ...(item.catalogItemId ? { catalogItemId: item.catalogItemId } : {}),
+    id: options.newId(), kind: 'detail', description: item.description, quantity: item.quantity, unit: item.unit, unitPriceCents: 0, discountPct: 0,
+    taxable: false, ...(item.catalogItemId ? { catalogItemId: item.catalogItemId } : {}),
   }));
   const design = options.design ?? DEFAULT_QUOTATION_DESIGN;
   // Comparación de cadenas ISO 'YYYY-MM-DD', como `effectiveQuotationStatus`.

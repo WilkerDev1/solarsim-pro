@@ -60,18 +60,14 @@ function CreatedProposalCard({ card, status }: { card: CreatedProposalCardView; 
     return (
       <section className="ai-card assistant-created-card" data-created-proposal={status} aria-label={`Propuesta creada: ${card.name}`}>
         <CardHead icon={Undo2} title={status === 'undone' ? 'Creación deshecha' : 'Propuesta en la papelera'} chip={[status === 'undone' ? 'Deshecha' : 'En la papelera', 'neutral']} />
-        <p className="ai-card-meta">
-          {card.name} <InfoTip label="Cómo recuperarla" text="Puedes restaurarla desde la papelera de propuestas." />
-        </p>
+        <p className="ai-card-meta">{card.name} <InfoTip label="Cómo recuperarla" text="Puedes restaurarla desde la papelera de propuestas." /></p>
       </section>
     );
   return (
     <section className="ai-card assistant-created-card" data-created-proposal={card.metrics ? 'complete' : 'incomplete'} aria-label={`Propuesta creada: ${card.name}`}>
       <CardHead icon={FilePlus2} title="Propuesta creada" chip={card.metrics ? ['Creada', 'ok'] : ['Incompleta', 'warn']} />
       <p className="ai-card-meta ai-card-break">{[card.name, ...card.equipment].join(' · ')}</p>
-      {card.metrics ? (
-        <CardRows items={card.metrics} />
-      ) : card.reasons.length > 0 ? (
+      {card.metrics ? (<CardRows items={card.metrics} />) : card.reasons.length > 0 ? (
         <p className="ai-card-meta">Propuesta incompleta: sin resultados todavía <InfoTip label="Qué falta en la propuesta" text={card.reasons.join(' ')} /></p>
       ) : null}
     </section>

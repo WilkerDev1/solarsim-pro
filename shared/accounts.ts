@@ -73,10 +73,7 @@ export const REGISTRATION_DISABLED_BODY = {
 } as const;
 
 /** What a 2.17.1 client reads when it manages accounts against this API (400 `client_update_required`). */
-export const CLIENT_UPDATE_REQUIRED_BODY = {
-  error: 'Actualiza SolarSim para administrar cuentas.',
-  code: ACCOUNT_ERROR_CODES.clientUpdateRequired,
-} as const;
+export const CLIENT_UPDATE_REQUIRED_BODY = { error: 'Actualiza SolarSim para administrar cuentas.', code: ACCOUNT_ERROR_CODES.clientUpdateRequired } as const;
 
 /** 403 of every route but `PASSWORD_CHANGE_ALLOWED_PATHS` while the account has a temporary password. */
 export const PASSWORD_CHANGE_REQUIRED_BODY = {
@@ -136,11 +133,7 @@ export type TeamAccountStatus = 'active' | 'suspended' | 'pending_first_access' 
  * (`users.password_changed_at` is NULL). The reset keeps that column, and fills it with the creation date for an
  * account older than migration 016, which already had its own password.
  */
-export function accountStatus(account: {
-  isActive: boolean;
-  mustChangePassword: boolean;
-  passwordChangedAt: string | null;
-}): TeamAccountStatus {
+export function accountStatus(account: { isActive: boolean; mustChangePassword: boolean; passwordChangedAt: string | null; }): TeamAccountStatus {
   if (!account.isActive) return 'suspended';
   if (!account.mustChangePassword) return 'active';
   return account.passwordChangedAt === null ? 'pending_first_access' : 'password_reset_pending';
@@ -174,11 +167,7 @@ export interface TeamAccount {
 }
 
 /** `POST /api/users` and `POST /api/users/:id/reset-password`: the temporary password, shown once (`no-store`). */
-export interface TemporaryPasswordResponse {
-  success: true;
-  user: TeamAccount;
-  temporaryPassword: string;
-}
+export interface TemporaryPasswordResponse { success: true; user: TeamAccount; temporaryPassword: string; }
 
 /** `GET/PATCH /api/me/profile`: the signed-in account (not the company letterhead). */
 export interface AccountProfile {
@@ -214,12 +203,7 @@ export interface BootstrapResponse {
   serverTime: string;
 }
 
-export type AccountFields = {
-  name?: string;
-  email?: string;
-  phone?: string | null;
-  jobTitle?: string | null;
-};
+export type AccountFields = { name?: string; email?: string; phone?: string | null; jobTitle?: string | null; };
 
 export type AccountFieldsResult = { ok: true; value: AccountFields } | { ok: false; error: string };
 

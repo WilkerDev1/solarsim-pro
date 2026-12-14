@@ -31,9 +31,7 @@ function Star() {
 }
 
 /** Mini orbe del asistente (identidad en la conversación). */
-export function MiniOrb({ className = '' }: { className?: string }) {
-  return <span className={`aia-orb-mini ${className}`} aria-hidden="true" />;
-}
+export function MiniOrb({ className = '' }: { className?: string }) { return <span className={`aia-orb-mini ${className}`} aria-hidden="true" />; }
 
 /** 1. El modelo está respondiendo y aún no ejecuta herramientas: estrella que gira y barrido sutil del texto. */
 export function ThinkingShimmer({ label, elapsedMs }: { label: string; elapsedMs?: number }) {

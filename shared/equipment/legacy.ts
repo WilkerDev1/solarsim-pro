@@ -56,14 +56,9 @@ export function deriveLegacyGroup<K extends EquipmentKind>(specs: LegacySystemSp
   }
   if (kind === 'inverter') {
     return {
-      id: 'primary-inverter',
-      brandModel: specs.inverterBrandModel || 'Inversor Solar Inteligente',
-      powerKW: specs.inverterPowerKW || 8,
-      count: specs.inverterCount !== undefined ? specs.inverterCount : 1,
-      unitPriceUSD: specs.inverterUnitPriceUSD,
-      weightKilos: specs.inverterWeightKilos,
-      efficiencyPct: specs.inverterEfficiencyPct,
-      selectedSupplierInfo: supplierOf(specs, 'inverter'),
+      id: 'primary-inverter', brandModel: specs.inverterBrandModel || 'Inversor Solar Inteligente', powerKW: specs.inverterPowerKW || 8,
+      count: specs.inverterCount !== undefined ? specs.inverterCount : 1, unitPriceUSD: specs.inverterUnitPriceUSD,
+      weightKilos: specs.inverterWeightKilos, efficiencyPct: specs.inverterEfficiencyPct, selectedSupplierInfo: supplierOf(specs, 'inverter'),
     } as EquipmentGroups[K];
   }
   return {
@@ -149,6 +144,4 @@ export function withoutMirror<S extends LegacySystemSpecs>(specs: S): S {
 }
 
 /** ¿Queda algún campo heredado (aunque sea con valor `undefined`) en `specs`? */
-export function hasMirror(specs: LegacySystemSpecs): boolean {
-  return 'selectedSupplierInfo' in specs || LEGACY_MIRROR_FIELDS.some((field) => field in specs);
-}
+export function hasMirror(specs: LegacySystemSpecs): boolean { return 'selectedSupplierInfo' in specs || LEGACY_MIRROR_FIELDS.some((field) => field in specs); }

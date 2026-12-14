@@ -216,20 +216,14 @@ export function renderProposalPage(stored: StoredProposal): string {
       }
       amt = Math.round(amt * 100) / 100;
       fallbackTotal += amt;
-      if (disc.target === 'equipment') {
-        fallbackEquip += amt;
-      }
+      if (disc.target === 'equipment') fallbackEquip += amt;
     }
     totalDiscountUSD = fallbackTotal;
     equipmentDiscountUSD = fallbackEquip;
-    if (listGrossInvestmentUSD === 0 && totalDiscountUSD > 0) {
-      listGrossInvestmentUSD = grossInvestmentUSD + totalDiscountUSD;
-    }
+    if (listGrossInvestmentUSD === 0 && totalDiscountUSD > 0) listGrossInvestmentUSD = grossInvestmentUSD + totalDiscountUSD;
   }
 
-  if (listGrossInvestmentUSD <= 0) {
-    listGrossInvestmentUSD = grossInvestmentUSD;
-  }
+  if (listGrossInvestmentUSD <= 0) listGrossInvestmentUSD = grossInvestmentUSD;
 
   const laborPortionUSD = Number(summary?.laborPortionUSD ?? summary?.costMatrix?.laborVentaUSD ?? 0);
   const equipmentPortionUSD = Number(summary?.equipmentPortionUSD ?? summary?.costMatrix?.equipmentVentaUSD ?? Math.max(0, grossInvestmentUSD - laborPortionUSD));
@@ -246,14 +240,11 @@ export function renderProposalPage(stored: StoredProposal): string {
   ).nonExoneratedITBISUSD);
   const subTotalSinITBIS = Number(
     summary?.commercialPreTaxSubtotalUSD ?? 
-    (applyITBISExemption
-      ? (grossInvestmentUSD - customItemsNonExoneratedITBISUSD)
-      : (grossInvestmentUSD - itbisSavedUSD - customItemsNonExoneratedITBISUSD))
+    (applyITBISExemption ? (grossInvestmentUSD - customItemsNonExoneratedITBISUSD) : (grossInvestmentUSD - itbisSavedUSD - customItemsNonExoneratedITBISUSD))
   );
   const listTotalConITBIS = listGrossInvestmentUSD + (applyITBISExemption ? itbisSavedUSD : 0);
   const pricePerWattUSD = Number(
-    (summary as any)?.salePricePerWattUSD ||
-    (Number(systemCapacityKWp) > 0 ? (grossInvestmentUSD / (Number(systemCapacityKWp) * 1000)) : 0) ||
+    (summary as any)?.salePricePerWattUSD || (Number(systemCapacityKWp) > 0 ? (grossInvestmentUSD / (Number(systemCapacityKWp) * 1000)) : 0) ||
     specs.pricePerWattUSD ||
     financials.pricePerWattUSD ||
     1.13
@@ -282,21 +273,12 @@ export function renderProposalPage(stored: StoredProposal): string {
   const annualBatteryContribution = monthlyData.reduce((sum: number, m: any) => sum + Number(m.batteryContributionKWh || 0), 0);
   const monthProduction = scriptJson(monthlyData.map((m: any) => Math.round(m.productionKWh || 0)));
 
-  const totalEffectiveSavedKWh = monthlyData.reduce(
-    (sum: number, m: any) => sum + (m.effectiveSavedKWh ?? m.productionKWh),
-    0
-  );
+  const totalEffectiveSavedKWh = monthlyData.reduce((sum: number, m: any) => sum + (m.effectiveSavedKWh ?? m.productionKWh), 0);
 
   // Cashflow 25 Years
   const cf25 = summary?.cashFlow25Years || [];
   const initialOutflowUSD = Number(summary?.contractPriceUSD ?? summary?.initialOutflowUSD ?? grossInvestmentUSD);
-  const cumulativeChartData = [
-    { year: 0, cumulative: -initialOutflowUSD },
-    ...cf25.map((c: any) => ({
-      year: c.year,
-      cumulative: c.cumulativeCashFlowUSD,
-    })),
-  ];
+  const cumulativeChartData = [{ year: 0, cumulative: -initialOutflowUSD }, ...cf25.map((c: any) => ({ year: c.year, cumulative: c.cumulativeCashFlowUSD }))];
   const cumulativeYears = scriptJson(cumulativeChartData.map((c) => `Año ${c.year}`));
   const cumulativeValues = scriptJson(cumulativeChartData.map((c) => Math.round(c.cumulative)));
 
@@ -370,24 +352,16 @@ export function renderProposalPage(stored: StoredProposal): string {
   const rawEngineeringScope = (custom.projectEngineeringScopeText?.trim() && interpolate(custom.projectEngineeringScopeText.trim(), textContext)) || specs.installationServicesDesc?.trim() || 'junto con todos los componentes de ingeniería complementarios (estructuras de montaje en aluminio anodizado de alta resistencia, cableado fotovoltaico resistente a rayos UV, protecciones en CC/CA, interruptores de desconexión y supresores de sobretensión) para garantizar un funcionamiento seguro, eficiente y duradero del sistema.';
   const engineeringScopeText = rawEngineeringScope.replace(/\.+$/, '');
 
-  const equipmentSummary = [
-    multiInvertersDesc,
-    hasBattery && totalBESSKWh > 0 ? multiBatteriesDesc : null,
-  ].filter(Boolean).join(' y ');
+  const equipmentSummary = [multiInvertersDesc, hasBattery && totalBESSKWh > 0 ? multiBatteriesDesc : null].filter(Boolean).join(' y ');
 
   const defaultP1 = `El consumo promedio anual de **${clientName}** es de **${annualConsumptionKWh.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} kWh** (aprox. ${monthlyAvgConsumption.toLocaleString()} kWh/mes), por lo que se le propone la instalación de **${multiPanelsDesc}**, alcanzando una potencia DC instalada de **${systemCapacityKWp} kWp**. La producción energética estimada para este sistema es de **${annualProductionKWh.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} kWh anuales**, representando el **${coveragePct.toFixed(1)}%** de cobertura del consumo total.`;
 
   const defaultP2 = `Adicionalmente, se contempla la instalación de **${equipmentSummary}** ${engineeringScopeText}.`;
 
   const resolvedP1 = published('projectDescription.paragraph1') ?? (() => {
-    if (!custom.customProjectSummaryParagraph1 || !custom.customProjectSummaryParagraph1.trim()) {
-      return defaultP1;
-    }
+    if (!custom.customProjectSummaryParagraph1 || !custom.customProjectSummaryParagraph1.trim()) return defaultP1;
     let text = interpolate(custom.customProjectSummaryParagraph1.trim(), textContext);
-    text = text
-      .replace(/{clientName}/gi, clientName)
-      .replace(/{panelCount}/gi, String(panelCount))
-      .replace(/{panelModel}/gi, multiPanelsDesc)
+    text = text.replace(/{clientName}/gi, clientName).replace(/{panelCount}/gi, String(panelCount)).replace(/{panelModel}/gi, multiPanelsDesc)
       .replace(/{systemCapacityKWp}/gi, `${systemCapacityKWp} kWp`)
       .replace(/{annualProductionKWh}/gi, `${annualProductionKWh.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} kWh`)
       .replace(/{annualConsumptionKWh}/gi, `${annualConsumptionKWh.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} kWh`)
@@ -409,13 +383,9 @@ export function renderProposalPage(stored: StoredProposal): string {
   })();
 
   const resolvedP2 = published('projectDescription.paragraph2') ?? (() => {
-    if (!custom.customProjectSummaryParagraph2 || !custom.customProjectSummaryParagraph2.trim()) {
-      return defaultP2;
-    }
+    if (!custom.customProjectSummaryParagraph2 || !custom.customProjectSummaryParagraph2.trim()) return defaultP2;
     let text = interpolate(custom.customProjectSummaryParagraph2.trim(), textContext);
-    text = text
-      .replace(/{inverterCount}/gi, String(inverterCount))
-      .replace(/{inverterModel}/gi, multiInvertersDesc)
+    text = text.replace(/{inverterCount}/gi, String(inverterCount)).replace(/{inverterModel}/gi, multiInvertersDesc)
       .replace(/{batteryCount}/gi, String(batteryCount))
       .replace(/{batteryModel}/gi, multiBatteriesDesc);
 
@@ -424,9 +394,7 @@ export function renderProposalPage(stored: StoredProposal): string {
       text = text.replace(/(instalación\s+de\s+\*\*?)[^*]+(\*\*?)/i, `$1${equipmentSummary}$2`);
     } else {
       text = text.replace(/(instalación\s+de\s+\*\*?)[^*]+(\*\*?)/i, `$1${multiInvertersDesc}$2`);
-      if (hasBattery && totalBESSKWh > 0 && /Bater[íi]a/i.test(text)) {
-        text = text.replace(/(y\s+\*\*?)[^*]+(\*\*?)/i, `$1${multiBatteriesDesc}$2`);
-      }
+      if (hasBattery && totalBESSKWh > 0 && /Bater[íi]a/i.test(text)) text = text.replace(/(y\s+\*\*?)[^*]+(\*\*?)/i, `$1${multiBatteriesDesc}$2`);
     }
 
     text = text.replace(/Inversor(?:es)?\s+Inversor(?:es)?/gi, inverterCount > 1 ? 'Inversores' : 'Inversor');

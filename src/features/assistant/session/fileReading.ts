@@ -52,13 +52,7 @@ export function normalizeFileReading(raw: { text?: unknown; answer?: unknown }):
   return { text, ...(answer ? { answer } : {}), truncated: text !== fullText || answer !== fullAnswer };
 }
 
-export interface FileReadingInput {
-  client: LlmClient;
-  model: string;
-  file: ChatFile;
-  question?: string;
-  signal?: AbortSignal;
-}
+export interface FileReadingInput { client: LlmClient; model: string; file: ChatFile; question?: string; signal?: AbortSignal; }
 
 /** Lee el archivo con una subllamada estructurada; lanza si se cancela o si el modelo no responde con el esquema. */
 export async function readChatFileWithLlm({ client, model, file, question, signal }: FileReadingInput): Promise<ChatFileReading> {

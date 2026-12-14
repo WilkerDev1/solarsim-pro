@@ -29,14 +29,9 @@ import {
 import { groupAddPatch, groupRemovePatch, groupSelectPatch } from './rules/equipmentRules';
 
 /** Una edición por ruta (la misma forma que `ProjectFieldEdit` de la transacción). */
-export interface IntentFieldEdit {
-  path: string;
-  value: unknown;
-}
+export interface IntentFieldEdit { path: string; value: unknown; }
 
-export interface IntentContext extends ProjectEditContext {
-  calculationMode?: EnergyCalculationMode;
-}
+export interface IntentContext extends ProjectEditContext { calculationMode?: EnergyCalculationMode; }
 
 export interface IntentExpansion {
   /** Rutas del lote que se sustituyen por su traducción (elegir del catálogo por `catalogItemId`). */
@@ -232,17 +227,11 @@ export function projectIntentEdits(project: ProjectSimulation, intent: ProjectIn
   switch (intent.kind) {
     case 'marginPct':
       return [{ path: 'specs.saleMarginMultiplier', value: intent.quick ? multiplierFromQuickMargin(intent.pct) : multiplierFromMarginInput(intent.pct) }];
-    case 'suggestDirectPrice':
-      return patchEdits('specs', wattPricePatch(suggestedDirectWattPrice({ ...project, specs }, ctx.calculationMode)));
-    case 'applyOfficialTariff':
-      return [{ path: 'rates.energyRateSource', value: 'reference' }];
-    case 'bestSupplier':
-      return [{ path: 'specs.autoSupplierPricing', value: true }];
-    case 'selectCatalogItem':
-      return [{ path: `specs.${LIST_KEY[intent.equipment]}[${intent.index}].catalogItemId`, value: intent.itemId }];
-    case 'addGroup':
-      return patchEdits('specs', groupAddPatch(intent.equipment, specs, ctx.equipmentCatalog, intent.now, ctx.genericPriceFor));
-    case 'removeGroup':
-      return patchEdits('specs', groupRemovePatch(intent.equipment, specs, intent.index));
+    case 'suggestDirectPrice': return patchEdits('specs', wattPricePatch(suggestedDirectWattPrice({ ...project, specs }, ctx.calculationMode)));
+    case 'applyOfficialTariff': return [{ path: 'rates.energyRateSource', value: 'reference' }];
+    case 'bestSupplier': return [{ path: 'specs.autoSupplierPricing', value: true }];
+    case 'selectCatalogItem': return [{ path: `specs.${LIST_KEY[intent.equipment]}[${intent.index}].catalogItemId`, value: intent.itemId }];
+    case 'addGroup': return patchEdits('specs', groupAddPatch(intent.equipment, specs, ctx.equipmentCatalog, intent.now, ctx.genericPriceFor));
+    case 'removeGroup': return patchEdits('specs', groupRemovePatch(intent.equipment, specs, intent.index));
   }
 }

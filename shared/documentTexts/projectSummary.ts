@@ -17,23 +17,16 @@ export function resolveDynamicProjectSummaryParagraph1(
   clientName: string,
   panelModel: string
 ): string {
-  if (!customText || !customText.trim()) {
-    return defaultText;
-  }
+  if (!customText || !customText.trim()) return defaultText;
 
   let text = customText.trim();
   const isPreformattedPanels = /^\d+\s+M[oó]dulo/i.test(panelModel) || panelModel.includes(' y ');
   const rawModel = panelModel.replace(/^m[oó]dulos?\s+/i, '').trim();
   const modLabel = totals.panelCount > 1 ? 'Módulos' : 'Módulo';
-  const formattedPanelDesc = isPreformattedPanels
-    ? panelModel
-    : `${modLabel} ${rawModel}`;
+  const formattedPanelDesc = isPreformattedPanels ? panelModel : `${modLabel} ${rawModel}`;
 
   // 1. Support explicit placeholders:
-  text = text
-    .replace(/{clientName}/gi, clientName)
-    .replace(/{panelCount}/gi, String(totals.panelCount))
-    .replace(/{panelModel}/gi, formattedPanelDesc)
+  text = text.replace(/{clientName}/gi, clientName).replace(/{panelCount}/gi, String(totals.panelCount)).replace(/{panelModel}/gi, formattedPanelDesc)
     .replace(/{systemCapacityKWp}/gi, `${summary.systemCapacityKWp.toFixed(2)} kWp`)
     .replace(/{annualProductionKWh}/gi, `${summary.annualProductionKWh.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} kWh`)
     .replace(/{annualConsumptionKWh}/gi, `${summary.annualConsumptionKWh.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} kWh`)
@@ -47,25 +40,16 @@ export function resolveDynamicProjectSummaryParagraph1(
     () => `**${isPreformattedPanels ? formattedPanelDesc : `${totals.panelCount} ${formattedPanelDesc}`}**`
   );
 
-  text = text.replace(
-    /potencia\s+DC\s+instalada\s+de\s+\*\*[^*]+\*\*/i,
-    `potencia DC instalada de **${summary.systemCapacityKWp.toFixed(2)} kWp**`
-  );
+  text = text.replace(/potencia\s+DC\s+instalada\s+de\s+\*\*[^*]+\*\*/i, `potencia DC instalada de **${summary.systemCapacityKWp.toFixed(2)} kWp**`);
 
   text = text.replace(
     /producción\s+energética\s+estimada\s+para\s+este\s+sistema\s+es\s+de\s+\*\*[^*]+\*\*/i,
     `producción energética estimada para este sistema es de **${summary.annualProductionKWh.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} kWh anuales**`
   );
 
-  text = text.replace(
-    /representando\s+el\s+\*\*[^*]+\*\*\s+del\s+consumo/i,
-    `representando el **${summary.energyCoveragePct.toFixed(1)}%** del consumo`
-  );
+  text = text.replace(/representando\s+el\s+\*\*[^*]+\*\*\s+del\s+consumo/i, `representando el **${summary.energyCoveragePct.toFixed(1)}%** del consumo`);
 
-  text = text.replace(
-    /representando\s+el\s+\*\*[^*]+\*\*\s+de\s+cobertura/i,
-    `representando el **${summary.energyCoveragePct.toFixed(1)}%** de cobertura`
-  );
+  text = text.replace(/representando\s+el\s+\*\*[^*]+\*\*\s+de\s+cobertura/i, `representando el **${summary.energyCoveragePct.toFixed(1)}%** de cobertura`);
 
   text = text.replace(
     /(consumo\s+promedio\s+anual\s+de\s+\*\*[^*]+\*\*\s+es\s+de\s+)\*\*[^*]+\*\*/i,
@@ -91,9 +75,7 @@ export function resolveDynamicProjectSummaryParagraph2(
   batteryModel: string,
   scopeText: string
 ): string {
-  if (!customText || !customText.trim()) {
-    return defaultText;
-  }
+  if (!customText || !customText.trim()) return defaultText;
 
   let text = customText.trim();
   const invCount = totals.inverterCount || 1;
@@ -102,22 +84,15 @@ export function resolveDynamicProjectSummaryParagraph2(
   const isPreformattedInverters = /^\d+\s+Inversor/i.test(inverterModel) || inverterModel.includes(' y ');
   const rawInverter = inverterModel.replace(/^inversor(?:es)?\s+/i, '').trim();
   const invLabel = invCount > 1 ? 'Inversores' : 'Inversor';
-  const formattedInverterDesc = isPreformattedInverters
-    ? inverterModel
-    : `${invLabel} ${rawInverter}`;
+  const formattedInverterDesc = isPreformattedInverters ? inverterModel : `${invLabel} ${rawInverter}`;
 
   const isPreformattedBatteries = /^\d+\s+Bater[íi]a/i.test(batteryModel) || batteryModel.includes(' y ');
   const rawBattery = batteryModel.replace(/^bater[íi]as?\s+/i, '').trim();
   const batLabel = batCount > 1 ? 'Baterías' : 'Batería';
-  const formattedBatteryDesc = isPreformattedBatteries
-    ? batteryModel
-    : `${batLabel} ${rawBattery}`;
+  const formattedBatteryDesc = isPreformattedBatteries ? batteryModel : `${batLabel} ${rawBattery}`;
 
   // 1. Support placeholders:
-  text = text
-    .replace(/{inverterCount}/gi, String(invCount))
-    .replace(/{inverterModel}/gi, formattedInverterDesc)
-    .replace(/{batteryCount}/gi, String(batCount))
+  text = text.replace(/{inverterCount}/gi, String(invCount)).replace(/{inverterModel}/gi, formattedInverterDesc).replace(/{batteryCount}/gi, String(batCount))
     .replace(/{batteryModel}/gi, formattedBatteryDesc)
     .replace(/{scopeText}/gi, scopeText);
 

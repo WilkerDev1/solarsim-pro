@@ -43,11 +43,7 @@ export function tariffChargeKind(distributor: string | undefined, code: unknown)
 }
 
 /** Tramo de energía con límites impresos inclusivos (0–200, 201–300…); `toKWh: null` es el último tramo abierto. */
-export interface EnergyBlock {
-  fromKWh: number;
-  toKWh: number | null;
-  rateDOP: number;
-}
+export interface EnergyBlock { fromKWh: number; toKWh: number | null; rateDOP: number; }
 
 /**
  * Tarifas en las que, según la Resolución SIE-121-2026-TF (art. 4.d), con un consumo del mes de 701 kWh

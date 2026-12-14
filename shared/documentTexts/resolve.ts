@@ -2,9 +2,7 @@ import { interpolate, type DocumentTextContext } from './context';
 import { DOCUMENT_TEXT_DEFINITIONS, getDocumentTextDefinition, type DocumentTextDefinition, type DocumentTextSection } from './registry';
 
 /** Lo mínimo de `DocumentCustomization` que leen los textos (sin importar tipos de `src/`). */
-export interface DocumentTextCustomization {
-  texts?: Record<string, string>;
-}
+export interface DocumentTextCustomization { texts?: Record<string, string>; }
 
 /** Lectura de un campo arbitrario (los tipos de `src/` no declaran índice de strings). */
 export const fieldOf = (record: object | undefined, field: string): unknown => (record as Record<string, unknown> | undefined)?.[field];
@@ -21,10 +19,7 @@ export interface DocumentTextClient {
 }
 
 /** Dónde están guardados los textos: la personalización y los datos del cliente del proyecto. */
-export interface DocumentTextSource {
-  customization?: DocumentTextCustomization;
-  client?: DocumentTextClient;
-}
+export interface DocumentTextSource { customization?: DocumentTextCustomization; client?: DocumentTextClient; }
 
 export interface ResolvedDocumentText {
   key: string;
@@ -92,15 +87,9 @@ export interface DocumentTextListItem extends ResolvedDocumentText {
 
 /** Todos los textos resueltos (o los de una sección): base de las herramientas de IA. */
 export function listDocumentTexts(source: DocumentTextSource, ctx: DocumentTextContext, filter: { section?: DocumentTextSection } = {}): DocumentTextListItem[] {
-  return DOCUMENT_TEXT_DEFINITIONS
-    .filter((definition) => !definition.retired && (!filter.section || definition.section === filter.section))
+  return DOCUMENT_TEXT_DEFINITIONS.filter((definition) => !definition.retired && (!filter.section || definition.section === filter.section))
     .map((definition) => ({
-      ...resolveDocumentText(definition.key, source, ctx),
-      label: definition.label,
-      section: definition.section,
-      format: definition.format,
-      multiline: definition.multiline,
-      templatable: definition.templatable,
-      resettable: definition.resettable !== false,
+      ...resolveDocumentText(definition.key, source, ctx), label: definition.label, section: definition.section, format: definition.format,
+      multiline: definition.multiline, templatable: definition.templatable, resettable: definition.resettable !== false,
     }));
 }

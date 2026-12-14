@@ -14,9 +14,7 @@ export { DEFAULT_UNIT_PRICE_USD };
 type GroupItem = { panel: PanelItemSpec; inverter: InverterItemSpec; battery: BatteryItemSpec };
 
 export type EquipmentGroupEdit<K extends EquipmentKind> =
-  | { type: 'add'; item: GroupItem[K] }
-  | { type: 'update'; index: number; patch: Partial<GroupItem[K]> }
-  | { type: 'remove'; index: number };
+  | { type: 'add'; item: GroupItem[K] } | { type: 'update'; index: number; patch: Partial<GroupItem[K]> } | { type: 'remove'; index: number };
 
 /**
  * El parche de `updateSpecs` para una edición de grupo: solo la lista nueva del tipo (`editEquipment` hace la
@@ -31,9 +29,7 @@ export function editEquipmentGroup<K extends EquipmentKind>(specs: SystemSpecs, 
  * Mezcla un parche de specs y devuelve specs solo con grupos (`applyLegacyEquipmentPatch`): un parche con campos
  * sueltos del espejo se traduce al grupo y nunca se escribe. Un parche sin campos de equipo se mezcla tal cual.
  */
-export function normalizeEquipmentEdit(current: SystemSpecs, patch: Partial<SystemSpecs>): SystemSpecs {
-  return applyLegacyEquipmentPatch(current, patch);
-}
+export function normalizeEquipmentEdit(current: SystemSpecs, patch: Partial<SystemSpecs>): SystemSpecs { return applyLegacyEquipmentPatch(current, patch); }
 
 /**
  * Specs de una propuesta NUEVA sacada del caso de referencia: los grupos de paneles no heredan la degradación de la

@@ -90,10 +90,7 @@ export type PreparedAttachment = { ok: true; attachment: QuotationAttachment; by
  * tamaño, cuenta sus páginas y calcula su referencia. Un PDF protegido con contraseña o dañado se rechaza aquí: no se
  * podría fusionar al exportar.
  */
-export async function prepareAttachmentFile(
-  file: { name: string; bytes: ArrayBuffer },
-  { id, now }: { id: string; now: string },
-): Promise<PreparedAttachment> {
+export async function prepareAttachmentFile(file: { name: string; bytes: ArrayBuffer }, { id, now }: { id: string; now: string }): Promise<PreparedAttachment> {
   const { bytes } = file;
   if (!bytes.byteLength) return { ok: false, error: 'El archivo está vacío.' };
   if (bytes.byteLength > QUOTATION_LIBRARY_LIMITS.attachmentBytes)
@@ -240,8 +237,7 @@ export async function mergeQuotationAttachments(
       // girada ocupe la caja centrada.
       const placed = rotation === 90 ? { x: left, y: bottom + boxH, rotate: degrees(-90) }
         : rotation === 270 ? { x: left + boxW, y: bottom, rotate: degrees(90) }
-          : rotation === 180 ? { x: left + boxW, y: bottom + boxH, rotate: degrees(180) }
-            : { x: left, y: bottom };
+          : rotation === 180 ? { x: left + boxW, y: bottom + boxH, rotate: degrees(180) } : { x: left, y: bottom };
       page.drawImage(image, { width, height, ...placed });
       merged++;
     } catch {

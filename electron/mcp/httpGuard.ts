@@ -20,8 +20,7 @@ function sameSecret(received: string, expected: string): boolean {
 export function authorizeRequest(headers: IncomingHttpHeaders, options: { port: number; token: string }): GuardResult {
   // DNS rebinding: a hostile page can resolve its own name to 127.0.0.1, but the browser still sends its own Host.
   const host = headers.host;
-  if (host !== `127.0.0.1:${options.port}` && host !== `localhost:${options.port}`)
-    return { ok: false, status: 403, message: 'Host no permitido.' };
+  if (host !== `127.0.0.1:${options.port}` && host !== `localhost:${options.port}`) return { ok: false, status: 403, message: 'Host no permitido.' };
   // Native MCP clients never send Origin; any value means a browser context.
   if (headers.origin !== undefined) return { ok: false, status: 403, message: 'Origin no permitido.' };
   const match = /^Bearer ([^\s]+)$/i.exec(headers.authorization ?? '');
@@ -30,9 +29,7 @@ export function authorizeRequest(headers: IncomingHttpHeaders, options: { port: 
 }
 
 export class BodyTooLargeError extends Error {
-  constructor(public readonly limit: number) {
-    super(`El cuerpo supera ${limit} bytes.`);
-  }
+  constructor(public readonly limit: number) { super(`El cuerpo supera ${limit} bytes.`); }
 }
 
 /** Reads a request body, failing as soon as the limit is crossed (also by declared Content-Length). */

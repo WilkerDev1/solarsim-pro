@@ -4,16 +4,9 @@
  * Soporta fechas personalizadas del proyecto (client.quoteDate o customization.quoteDate)
  * o fechas ISO (YYYY-MM-DD), asegurando que no se produzcan desfases por zona horaria.
  */
-export function formatProposalDate(
-  customDate?: string | null,
-  mode: 'numeric' | 'long' = 'numeric'
-): string {
+export function formatProposalDate(customDate?: string | null, mode: 'numeric' | 'long' = 'numeric'): string {
   if (!customDate || !customDate.trim()) {
-    return new Date().toLocaleDateString('es-DO', mode === 'numeric' ? {
-      day: '2-digit',
-      month: '2-digit',
-      year: 'numeric',
-    } : {
+    return new Date().toLocaleDateString('es-DO', mode === 'numeric' ? { day: '2-digit', month: '2-digit', year: 'numeric' } : {
       day: '2-digit',
       month: 'long',
       year: 'numeric',
@@ -27,13 +20,7 @@ export function formatProposalDate(
     if (mode === 'numeric') return trimmed;
     const [d, m, y] = trimmed.split('/');
     const dateObj = new Date(parseInt(y, 10), parseInt(m, 10) - 1, parseInt(d, 10));
-    if (!isNaN(dateObj.getTime())) {
-      return dateObj.toLocaleDateString('es-DO', {
-        day: '2-digit',
-        month: 'long',
-        year: 'numeric',
-      });
-    }
+    if (!isNaN(dateObj.getTime())) return dateObj.toLocaleDateString('es-DO', { day: '2-digit', month: 'long', year: 'numeric' });
     return trimmed;
   }
 
@@ -42,11 +29,7 @@ export function formatProposalDate(
     const [y, m, d] = trimmed.split('-');
     const dateObj = new Date(parseInt(y, 10), parseInt(m, 10) - 1, parseInt(d, 10));
     if (!isNaN(dateObj.getTime())) {
-      return dateObj.toLocaleDateString('es-DO', mode === 'numeric' ? {
-        day: '2-digit',
-        month: '2-digit',
-        year: 'numeric',
-      } : {
+      return dateObj.toLocaleDateString('es-DO', mode === 'numeric' ? { day: '2-digit', month: '2-digit', year: 'numeric' } : {
         day: '2-digit',
         month: 'long',
         year: 'numeric',
@@ -57,11 +40,7 @@ export function formatProposalDate(
   // Si es fecha parseable por Date estándar
   const parsed = new Date(trimmed);
   if (!isNaN(parsed.getTime())) {
-    return parsed.toLocaleDateString('es-DO', mode === 'numeric' ? {
-      day: '2-digit',
-      month: '2-digit',
-      year: 'numeric',
-    } : {
+    return parsed.toLocaleDateString('es-DO', mode === 'numeric' ? { day: '2-digit', month: '2-digit', year: 'numeric' } : {
       day: '2-digit',
       month: 'long',
       year: 'numeric',
@@ -85,9 +64,7 @@ export function getProposalDateInputValue(customDate?: string | null): string {
   }
 
   const trimmed = customDate.trim();
-  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
-    return trimmed;
-  }
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed;
 
   if (/^\d{2}\/\d{2}\/\d{4}$/.test(trimmed)) {
     const [d, m, y] = trimmed.split('/');

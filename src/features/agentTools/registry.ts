@@ -53,8 +53,7 @@ const store = () => useSimulationStore.getState();
 const pendingCard = (actionId: string, title: string, changes: AgentChange[]): AgentCard => ({
   type: 'pending-action', id: actionId, title, actionId, changes: changes.slice(0, 20).map((c) => ({ label: c.label, after: c.value })),
 });
-const pick = (source: object, keys: readonly string[]) =>
-  Object.fromEntries(keys.map((k) => [k, structuredClone((source as Record<string, unknown>)[k])]));
+const pick = (source: object, keys: readonly string[]) => Object.fromEntries(keys.map((k) => [k, structuredClone((source as Record<string, unknown>)[k])]));
 
 export function listAgentTools(source: AgentSource): AgentToolDefinition[] {
   const policy = store().agentPolicy[agentPolicyKey(source)];
@@ -82,11 +81,7 @@ function decodeArgs(args: Record<string, unknown>): Record<string, unknown> {
   return {
     ...args,
     edits: args.edits.map((edit: { valueJson: string }) => {
-      try {
-        return { ...edit, value: JSON.parse(edit.valueJson) };
-      } catch {
-        throw new Error('valueJson no es JSON válido.');
-      }
+      try { return { ...edit, value: JSON.parse(edit.valueJson) }; } catch { throw new Error('valueJson no es JSON válido.'); }
     }),
   };
 }
@@ -153,8 +148,7 @@ function undoEntry(entry: AgentActivityEntry) {
   if (entry.undo?.op === 'trash' || entry.undo?.op === 'restore') {
     const project = s.projects.find((p) => p.id === entry.targetId);
     if (!project) return { success: false, error: 'La propuesta ya no existe.' };
-    if (entry.undo.op === 'trash') s.moveToTrash(project.id);
-    else s.restoreProject(project.id);
+    if (entry.undo.op === 'trash') s.moveToTrash(project.id); else s.restoreProject(project.id);
     return { success: true };
   }
   if (entry.undo?.op === 'catalog') return undoCatalogBatch(entry);
@@ -311,8 +305,7 @@ async function executeNative(handler: NativeHandler, definition: AgentToolDefini
   // never with the ones captured before the await.
   // Una sola decisión (permissionProfile.ts): política por fuente, perfil «edición en vivo», bypass y sus excepciones.
   const decision = decideAgentToolPermission(store().agentPolicy, { source: ctx.source, kind, scope, undoable: !BYPASS_EXEMPT_TOOLS.has(definition.name) && !alwaysConfirms(definition.name, ctx.source), chatAttachment: definition.name === 'attach_file_to_proposal' });
-  if (decision === 'deny')
-    return { status: 'error', code: 'denied', message: 'Los permisos de agentes de este dispositivo no permiten esta acción.' };
+  if (decision === 'deny') return { status: 'error', code: 'denied', message: 'Los permisos de agentes de este dispositivo no permiten esta acción.' };
   if (!canWriteNow()) return { status: 'error', code: 'tool_failed', message: readOnlyMessage(store().syncSettings) };
   const meta = { source: ctx.source, clientLabel: ctx.clientLabel, tool: definition.name, kind } as const;
   if (decision === 'apply') {

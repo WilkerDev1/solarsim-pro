@@ -35,13 +35,9 @@ export function templatizeText(text: string, ctx: DocumentTextContext): string {
  */
 export function templateTexts<T extends DocumentTextCustomization>(customization: T): T {
   const result = { ...customization } as Record<string, unknown> & DocumentTextCustomization;
-  for (const definition of DOCUMENT_TEXT_DEFINITIONS) {
-    if (!definition.templatable && definition.legacyField) delete result[definition.legacyField];
-  }
+  for (const definition of DOCUMENT_TEXT_DEFINITIONS) { if (!definition.templatable && definition.legacyField) delete result[definition.legacyField]; }
   if (customization.texts) {
-    result.texts = Object.fromEntries(
-      Object.entries(customization.texts).filter(([key]) => getDocumentTextDefinition(key)?.templatable),
-    );
+    result.texts = Object.fromEntries(Object.entries(customization.texts).filter(([key]) => getDocumentTextDefinition(key)?.templatable));
   }
   return result as T;
 }
@@ -83,8 +79,7 @@ export function companyTemplateTextPatch(
       patch[definition.legacyField] = custom ?? (definition.emptyIsValue ? undefined : '');
     } else {
       touchedTexts = true;
-      if (custom === undefined) delete texts[key];
-      else texts[key] = custom;
+      if (custom === undefined) delete texts[key]; else texts[key] = custom;
     }
     saved.push(key);
   }

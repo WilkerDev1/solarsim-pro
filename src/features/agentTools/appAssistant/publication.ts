@@ -34,9 +34,7 @@ export type PublicationExecutor = (project: ProjectSimulation, summary: Financia
 const defaultExecutor: PublicationExecutor = (project, summary, validityDays) => ShareProposalService.shareProposal(project, summary, validityDays);
 let executor: PublicationExecutor = defaultExecutor;
 /** Sustituye la llamada al visor (pruebas: transporte sintético); sin argumento, la real. */
-export function setPublicationExecutor(next?: PublicationExecutor): void {
-  executor = next ?? defaultExecutor;
-}
+export function setPublicationExecutor(next?: PublicationExecutor): void { executor = next ?? defaultExecutor; }
 
 const entries = new Map<string, { state: PublicationState; done: Promise<void> }>();
 const listeners = new Set<() => void>();
@@ -52,9 +50,7 @@ export function subscribePublications(listener: () => void): () => void {
 /** Cambia con cada actualización (para `useSyncExternalStore`). */
 export const publicationsVersion = (): number => version;
 
-export function publicationFor(owner: string, proposalId: string): PublicationState | undefined {
-  return entries.get(keyOf(owner, proposalId))?.state;
-}
+export function publicationFor(owner: string, proposalId: string): PublicationState | undefined { return entries.get(keyOf(owner, proposalId))?.state; }
 
 /** Espera (acotado) a que termine una publicación en curso; devuelve su estado, o nada si no hay ninguna. */
 export async function awaitPublication(owner: string, proposalId: string, timeoutMs: number): Promise<PublicationState | undefined> {

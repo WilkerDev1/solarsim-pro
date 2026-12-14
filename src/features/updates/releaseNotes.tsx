@@ -13,9 +13,7 @@ const decode = (text: string): string | null => {
     valid = false;
     return '';
   };
-  const decoded = text
-    .replace(/&#(\d+);/g, (_, code) => character(Number(code)))
-    .replace(/&#x([0-9a-f]+);/gi, (_, code) => character(parseInt(code, 16)))
+  const decoded = text.replace(/&#(\d+);/g, (_, code) => character(Number(code))).replace(/&#x([0-9a-f]+);/gi, (_, code) => character(parseInt(code, 16)))
     .replace(/&([a-z]+);/gi, (match, name) => ENTITIES[name.toLowerCase()] ?? match);
   return valid ? decoded : null;
 };
@@ -24,10 +22,7 @@ const decode = (text: string): string | null => {
 export function releaseNotesMarkdown(raw: string): string {
   const source = raw.replace(/\r\n?/g, '\n');
   if (!/<\/?(p|ul|ol|li|h[1-6]|strong|b|em|br|a|code|div)\b[^>]*>/i.test(source)) return source.trim();
-  const text = source
-    .replace(/<(script|style)\b[^]*?<\/\1>/gi, '')
-    .replace(/\n+/g, ' ')
-    .replace(/<h[1-6][^>]*>/gi, '\n\n## ').replace(/<\/h[1-6]>/gi, '\n\n')
+  const text = source.replace(/<(script|style)\b[^]*?<\/\1>/gi, '').replace(/\n+/g, ' ').replace(/<h[1-6][^>]*>/gi, '\n\n## ').replace(/<\/h[1-6]>/gi, '\n\n')
     .replace(/<li[^>]*>/gi, '\n- ').replace(/<\/li>/gi, '')
     .replace(/<\/?(ul|ol)[^>]*>/gi, '\n')
     .replace(/<br\s*\/?>/gi, '\n').replace(/<\/(p|div)>/gi, '\n\n')
@@ -45,8 +40,7 @@ function Inlines({ inlines }: { inlines: ChatInline[] }) {
         n.t === 'b' ? <strong key={i} className="font-semibold text-slate-900 dark:text-zinc-100">{n.v}</strong>
           : n.t === 'i' ? <em key={i}>{n.v}</em>
           : n.t === 'code' ? <code key={i} className="rounded bg-slate-200/70 px-1 font-mono text-[10px] dark:bg-zinc-800">{n.v}</code>
-          : n.t === 'br' ? <br key={i} />
-          : <React.Fragment key={i}>{n.v}</React.Fragment>)}
+          : n.t === 'br' ? <br key={i} /> : <React.Fragment key={i}>{n.v}</React.Fragment>)}
     </>
   );
 }

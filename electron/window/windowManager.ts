@@ -25,9 +25,7 @@ export function setupLinuxEnvironment() {
   }
 }
 
-export function getMainWindow(): BrowserWindow | null {
-  return mainWindow;
-}
+export function getMainWindow(): BrowserWindow | null { return mainWindow; }
 
 export function createMainWindow(): BrowserWindow {
   mainWindow = new BrowserWindow({
@@ -40,11 +38,7 @@ export function createMainWindow(): BrowserWindow {
     icon: app.isPackaged
       ? path.join(process.resourcesPath, 'electsun-emblem-transparent.png')
       : path.join(__dirname, '../src/assets/electsun-emblem-transparent.png'),
-    webPreferences: {
-      preload: path.join(__dirname, 'preload.cjs'),
-      contextIsolation: true,
-      nodeIntegration: false,
-    },
+    webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false },
   });
 
   const window = mainWindow;
@@ -54,19 +48,13 @@ export function createMainWindow(): BrowserWindow {
 
   if (isDev) {
     const devUrl = process.env.VITE_DEV_SERVER_URL || 'http://localhost:3000';
-    const loadDev = () => {
-      mainWindow?.loadURL(devUrl).catch(() => {
-        setTimeout(loadDev, 500);
-      });
-    };
+    const loadDev = () => { mainWindow?.loadURL(devUrl).catch(() => { setTimeout(loadDev, 500); }); };
     loadDev();
   } else {
     mainWindow.loadFile(path.join(__dirname, '../dist/index.html'));
   }
 
-  mainWindow.on('closed', () => {
-    mainWindow = null;
-  });
+  mainWindow.on('closed', () => { mainWindow = null; });
 
   return mainWindow;
 }
@@ -76,11 +64,7 @@ export function registerWindowIpcHandlers() {
   ipcMain.handle('print-to-pdf', async () => {
     if (!mainWindow) return null;
     try {
-      const pdfData = await mainWindow.webContents.printToPDF({
-        printBackground: true,
-        pageSize: 'A4',
-        margins: { top: 0, bottom: 0, left: 0, right: 0 },
-      });
+      const pdfData = await mainWindow.webContents.printToPDF({ printBackground: true, pageSize: 'A4', margins: { top: 0, bottom: 0, left: 0, right: 0 } });
 
       const { filePath } = await dialog.showSaveDialog(mainWindow, {
         title: 'Guardar Propuesta PDF',

@@ -13,14 +13,8 @@ const text = (
   defaultText: string,
   options: { multiline?: boolean; format?: DocumentTextFormat } = {},
 ): DocumentTextDefinition => ({
-  key,
-  section,
-  label,
-  format: options.format ?? 'rich',
-  multiline: options.multiline ?? false,
-  templatable: true,
-  maxLength: options.multiline ? 1500 : 300,
-  defaultText,
+  key, section, label, format: options.format ?? 'rich', multiline: options.multiline ?? false, templatable: true,
+  maxLength: options.multiline ? 1500 : 300, defaultText,
 });
 
 /** Texto cuyo valor de fábrica cambió: los valores de fábrica anteriores guardados siguen al nuevo. */

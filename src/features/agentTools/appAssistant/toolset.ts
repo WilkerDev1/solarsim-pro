@@ -43,11 +43,7 @@ const attachProposalFile: NativeHandler = async (args, ctx) => {
   const raw = await ATTACHMENT_TOOL_HANDLERS.attach_file_to_proposal(args, ctx);
   const proposalId = typeof args.proposalId === 'string' ? args.proposalId : undefined;
   const payload = (warning: string, data: unknown): ToolPayload => ({
-    ...(proposalId ? { proposalId } : {}),
-    changes: [],
-    results: { before: null, after: null },
-    warnings: [warning],
-    data,
+    ...(proposalId ? { proposalId } : {}), changes: [], results: { before: null, after: null }, warnings: [warning], data,
   });
   const plan = raw.plan;
   return {
@@ -66,11 +62,7 @@ const attachProposalFile: NativeHandler = async (args, ctx) => {
 
 /** Las herramientas propias: edición y navegación (`handlers.ts`), entregables (`deliverables.ts`), escáner (`scanner.ts`), lectura de archivos del chat, tarifas filtradas y anexos protegidos. */
 const OWN_HANDLERS: Record<string, NativeHandler> = {
-  ...APP_ASSISTANT_HANDLERS,
-  ...DELIVERABLES_HANDLERS,
-  ...SCAN_HANDLERS,
-  read_chat_file: readChatFile,
-  get_tariffs: getTariffs,
+  ...APP_ASSISTANT_HANDLERS, ...DELIVERABLES_HANDLERS, ...SCAN_HANDLERS, read_chat_file: readChatFile, get_tariffs: getTariffs,
   attach_file_to_proposal: attachProposalFile,
 };
 

@@ -3,12 +3,7 @@
  * renderer. Son copias estructurales de `PanelItemSpec`/`InverterItemSpec`/`BatteryItemSpec` y del subconjunto de
  * `SystemSpecs` que este módulo lee o escribe; `src/tests/testEquipmentTypeParity.ts` falla al compilar si divergen.
  */
-interface SupplierInfo {
-  supplierName: string;
-  priceUSD: number;
-  updatedAt?: string;
-  supplierPriceId?: string;
-}
+interface SupplierInfo { supplierName: string; priceUSD: number; updatedAt?: string; supplierPriceId?: string; }
 
 interface ItemSpecBase {
   priceSource?: 'manual' | 'supplier' | 'generic';
@@ -25,22 +20,11 @@ interface ItemSpecBase {
   selectedSupplierInfo?: SupplierInfo;
 }
 
-export interface PanelItemSpec extends ItemSpecBase {
-  powerW: number;
-  tempCoeff?: number;
-  annualDegradation?: number;
-}
+export interface PanelItemSpec extends ItemSpecBase { powerW: number; tempCoeff?: number; annualDegradation?: number; }
 
-export interface InverterItemSpec extends ItemSpecBase {
-  powerKW: number;
-}
+export interface InverterItemSpec extends ItemSpecBase { powerKW: number; }
 
-export interface BatteryItemSpec extends ItemSpecBase {
-  capacityKWh: number;
-  dodPct?: number;
-  lifespanYears?: number;
-  replacementCostUSD?: number;
-}
+export interface BatteryItemSpec extends ItemSpecBase { capacityKWh: number; dodPct?: number; lifespanYears?: number; replacementCostUSD?: number; }
 
 /** Campos de `SystemSpecs` que lee o escribe este módulo: los grupos y los parámetros de sistema que sirven de reserva a un grupo. */
 export interface EquipmentSpecs {
@@ -90,18 +74,10 @@ export type LegacySystemSpecs = EquipmentSpecs & LegacyEquipmentFields;
 export type EquipmentKind = 'panel' | 'inverter' | 'battery';
 
 /** Grupo (modelo + cantidad + precio) de cada tipo de equipo. */
-export interface EquipmentGroups {
-  panel: PanelItemSpec;
-  inverter: InverterItemSpec;
-  battery: BatteryItemSpec;
-}
+export interface EquipmentGroups { panel: PanelItemSpec; inverter: InverterItemSpec; battery: BatteryItemSpec; }
 
 /** Equipos normalizados de una propuesta. `batteries` es `[]` cuando el sistema no lleva batería. */
-export interface Equipment {
-  panels: PanelItemSpec[];
-  inverters: InverterItemSpec[];
-  batteries: BatteryItemSpec[];
-}
+export interface Equipment { panels: PanelItemSpec[]; inverters: InverterItemSpec[]; batteries: BatteryItemSpec[]; }
 
 export type EquipmentListKey = keyof Equipment;
 
@@ -110,6 +86,4 @@ export const EQUIPMENT_KINDS: readonly EquipmentKind[] = ['panel', 'inverter', '
 
 /** Edición de un grupo. El último grupo de un tipo nunca se elimina. */
 export type EquipmentEdit<K extends EquipmentKind> =
-  | { type: 'add'; item: EquipmentGroups[K] }
-  | { type: 'update'; index: number; patch: Partial<EquipmentGroups[K]> }
-  | { type: 'remove'; index: number };
+  | { type: 'add'; item: EquipmentGroups[K] } | { type: 'update'; index: number; patch: Partial<EquipmentGroups[K]> } | { type: 'remove'; index: number };

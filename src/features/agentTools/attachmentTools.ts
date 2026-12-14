@@ -124,18 +124,12 @@ const attachFile: NativeHandler = async (args, ctx) => {
   const plan = customizationPlan(
     project.id,
     `Anexar «${title}» al PDF entregable`,
-    [
-      { label: 'Archivo', value: `${attachment.fileName} (${pages})` },
-      { label: 'Destino', value: destination },
-    ],
+    [{ label: 'Archivo', value: `${attachment.fileName} (${pages})` }, { label: 'Destino', value: destination }],
     (customization) => ({ attachedPdfs: [...(customization.attachedPdfs ?? []), attachment] }),
     // Memory cache is filled synchronously; IndexedDB persistence follows in the background.
     (p) => void PDFAttachmentStorage.saveAttachment(id, p.id, attachment.fileName, bytes),
   );
-  return {
-    data: { status: 'ready' },
-    plan: ctx.turnId ? { ...plan, execute: () => ({ ...plan.execute(), activity: { turnId: ctx.turnId } }) } : plan,
-  };
+  return { data: { status: 'ready' }, plan: ctx.turnId ? { ...plan, execute: () => ({ ...plan.execute(), activity: { turnId: ctx.turnId } }) } : plan };
 };
 
 const removeAttachment: NativeHandler = (args) => {
@@ -151,9 +145,6 @@ const removeAttachment: NativeHandler = (args) => {
 };
 
 export const ATTACHMENT_TOOL_HANDLERS: Record<string, NativeHandler> = {
-  list_proposal_attachments: listAttachments,
-  sync_catalog_datasheets: syncCatalogDatasheets,
-  set_attachment_enabled: setAttachmentEnabled,
-  attach_file_to_proposal: attachFile,
-  remove_proposal_attachment: removeAttachment,
+  list_proposal_attachments: listAttachments, sync_catalog_datasheets: syncCatalogDatasheets, set_attachment_enabled: setAttachmentEnabled,
+  attach_file_to_proposal: attachFile, remove_proposal_attachment: removeAttachment,
 };

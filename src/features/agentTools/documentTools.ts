@@ -166,10 +166,6 @@ const saveToTemplate: NativeHandler = (args) => {
 };
 
 export const DOCUMENT_TOOL_HANDLERS: Record<string, NativeHandler> = {
-  list_document_texts: listTexts,
-  set_document_text: setText,
-  set_document_texts: setTexts,
-  reset_document_text: resetText,
-  set_document_layout: setLayout,
-  save_document_text_to_company_template: saveToTemplate,
+  list_document_texts: listTexts, set_document_text: setText, set_document_texts: setTexts, reset_document_text: resetText,
+  set_document_layout: setLayout, save_document_text_to_company_template: saveToTemplate,
 };

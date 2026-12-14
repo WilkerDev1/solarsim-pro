@@ -204,9 +204,7 @@ const editProposal: NativeHandler = (args, ctx) => {
           } satisfies ToolPayload,
           cards: [proposalCard(after)],
           changes: agentChanges(committed.changes),
-          ...(committed.written ? { undo: {
-            before, fields: [...PROJECT_SECTIONS], afterFingerprint: fingerprint(pickFields(after, PROJECT_SECTIONS)),
-          } } : {}),
+          ...(committed.written ? { undo: { before, fields: [...PROJECT_SECTIONS], afterFingerprint: fingerprint(pickFields(after, PROJECT_SECTIONS)) } } : {}),
           activity: activityOf(ctx, committed.undoRecorded ? editKey : undefined),
         };
       },
@@ -339,8 +337,7 @@ function creationInput(args: Record<string, any>, owner: string): { ok: true; in
   const rawProvince = pick('province');
   if (rawProvince) {
     const resolved = resolveProvince(String(rawProvince));
-    if ('name' in resolved) province = resolved.name;
-    else errors.push({ path: 'province', message: resolved.error });
+    if ('name' in resolved) province = resolved.name; else errors.push({ path: 'province', message: resolved.error });
   }
   const distributor = pick('distributor');
   if (distributor && !DISTRIBUTORS.includes(String(distributor).toUpperCase())) errors.push({ path: 'distributor', message: `Distribuidora desconocida: ${DISTRIBUTORS.join(', ')}.` });
@@ -618,13 +615,7 @@ const undoChange: NativeHandler = (args) => {
 };
 
 export const APP_ASSISTANT_HANDLERS: Record<string, NativeHandler> = {
-  get_proposal_state: getProposalState,
-  create_proposal: createProposal,
-  extract_invoice: extractInvoice,
-  size_system: sizeSystem,
-  edit_proposal: editProposal,
-  suggest_equipment_alternative: suggestEquipmentAlternative,
-  undo_change: undoChange,
-  open_proposal: openProposal,
+  get_proposal_state: getProposalState, create_proposal: createProposal, extract_invoice: extractInvoice, size_system: sizeSystem,
+  edit_proposal: editProposal, suggest_equipment_alternative: suggestEquipmentAlternative, undo_change: undoChange, open_proposal: openProposal,
   navigate_app_view: navigateAppView,
 };

@@ -36,10 +36,7 @@ export function turnVisibleText(message: Pick<SessionAssistantMessage, 'turn' | 
   return text || !message.progressText ? { text, progress: false } : { text: message.progressText, progress: true };
 }
 
-export interface TurnChangeCard {
-  callId: string;
-  input: ChangeCardInput;
-}
+export interface TurnChangeCard { callId: string; input: ChangeCardInput; }
 
 /**
  * Lo que dice el store en este momento: la actividad (un cambio deshecho por el modelo con `undo_change` o desde Ajustes) y

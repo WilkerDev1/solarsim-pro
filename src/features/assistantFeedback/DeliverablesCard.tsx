@@ -41,8 +41,7 @@ export const DeliverablesCard: React.FC<DeliverablesCardProps> = ({ view, pdfAva
       : pdfHasMissingAnnexes ? ['PDF parcial', ['Parcial', 'warn']]
         : pdfReady ? ['Propuesta lista', ['Listo', 'ok']]
           : published ? ['Enlace listo', ['Listo', 'ok']]
-            : link && !link.published && link.publishing ? ['Enlace de la propuesta', ['Publicando', 'live']]
-              : ['Enlace de la propuesta', undefined];
+            : link && !link.published && link.publishing ? ['Enlace de la propuesta', ['Publicando', 'live']] : ['Enlace de la propuesta', undefined];
   // Botones: como mucho dos. Con PDF, el primario es el PDF y el secundario copiar el enlace (si existe y hay permiso) o
   // compartir el archivo; sin PDF, abrir y copiar el enlace.
   const pdfButton = pdfReady && onDownloadPdf;
@@ -86,13 +85,9 @@ export const DeliverablesCard: React.FC<DeliverablesCardProps> = ({ view, pdfAva
               </p>
               {published.staleSinceUpdate && <p className="ai-card-meta ai-warn">La propuesta cambió después de publicarlo: el visor muestra la versión anterior.</p>}
             </>
-          ) : !link.published && link.publishing ? (
-            <p className="ai-card-meta">{notice}</p>
-          ) : notice ? (
+          ) : !link.published && link.publishing ? (<p className="ai-card-meta">{notice}</p>) : notice ? (
             <p className="ai-card-meta ai-error ai-card-break">{notice}</p>
-          ) : (
-            <p className="ai-card-meta">Sin enlace publicado</p>
-          )}
+          ) : (<p className="ai-card-meta">Sin enlace publicado</p>)}
         </div>
       )}
 

@@ -47,16 +47,8 @@ export function localWorkspaceBackup(state: Pick<SimulationStore, 'workspaceScop
 /** Mismo sobre que «Exportar todo» (`exportAllProjectsAsJSON`), con los clientes, las cotizaciones (y su biblioteca en uso) y las carpetas locales al lado. */
 export function localBackupPayload(backup: LocalWorkspaceBackup, exportedAt = new Date().toISOString()) {
   return {
-    app: 'SolarSim Pro',
-    version: CLIENT_VERSION,
-    exportedAt,
-    type: 'projects_backup' as const,
-    totalProjects: backup.projects.length,
-    projects: backup.projects,
-    clients: backup.clients,
-    quotations: backup.quotations,
-    folders: backup.folders,
-    signatures: backup.signatures,
+    app: 'SolarSim Pro', version: CLIENT_VERSION, exportedAt, type: 'projects_backup' as const, totalProjects: backup.projects.length,
+    projects: backup.projects, clients: backup.clients, quotations: backup.quotations, folders: backup.folders, signatures: backup.signatures,
     templates: backup.templates,
   };
 }

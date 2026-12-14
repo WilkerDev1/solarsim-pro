@@ -178,13 +178,9 @@ export const sheetFit = {
 };
 
 /** Línea bajo el nombre de quien cotiza: «Cargo · Cotizado por» o solo «Cotizado por». */
-export function signatureRoleText(role: string): string {
-  return [role.trim(), QUOTATION_SHEET_TEXTS.quotedBy].filter(Boolean).join(' · ');
-}
+export function signatureRoleText(role: string): string { return [role.trim(), QUOTATION_SHEET_TEXTS.quotedBy].filter(Boolean).join(' · '); }
 
-function discountLabelEm(value: string): number {
-  return Math.max(4, (SHEET_LAYOUT.totalsWidth - 16 - textWidthEm(value) * 13) / 13);
-}
+function discountLabelEm(value: string): number { return Math.max(4, (SHEET_LAYOUT.totalsWidth - 16 - textWidthEm(value) * 13) / 13); }
 
 /** Parte un párrafo demasiado largo para una página en trozos de como mucho `maxLines` renglones (por palabras). */
 export function splitParagraph(paragraph: string, maxLines: number, widthEm: number): string[] {
@@ -256,9 +252,7 @@ export function estimatePartiesHeight(input: Pick<PaginationInput, 'issuer' | 'c
 }
 
 /** Cabecera de las páginas siguientes: el nombre del emisor va en un renglón junto al título. */
-export function estimateContinuationHeader(): number {
-  return L.continuationFixed + L.continuationLine;
-}
+export function estimateContinuationHeader(): number { return L.continuationFixed + L.continuationLine; }
 
 const sideBlocks = (input: PaginationInput) => [input.paymentTerms, input.projectLabel].filter((v) => v.trim());
 
@@ -305,8 +299,7 @@ export function paginateQuotation(input: PaginationInput): SheetPage[] {
   const continuationHeader = estimateContinuationHeader();
   const pages: SheetPage[] = [];
   const fresh = (first: boolean): SheetPage => ({
-    rows: [], texts: [], termsBeside, closing: false,
-    capacity: L.usableHeight - (first ? firstHeader : continuationHeader),
+    rows: [], texts: [], termsBeside, closing: false, capacity: L.usableHeight - (first ? firstHeader : continuationHeader),
     estimatedHeight: L.tableHead,
   });
   let page = fresh(true);

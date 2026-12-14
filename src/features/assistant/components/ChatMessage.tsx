@@ -9,9 +9,7 @@ function Inlines({ inlines }: { inlines: ChatInline[] }) {
       {inlines.map((n, i) =>
         n.t === 'b' ? <strong key={i}>{n.v}</strong>
           : n.t === 'i' ? <em key={i}>{n.v}</em>
-          : n.t === 'code' ? <code key={i}>{n.v}</code>
-          : n.t === 'br' ? <br key={i} />
-          : <React.Fragment key={i}>{n.v}</React.Fragment>
+          : n.t === 'code' ? <code key={i}>{n.v}</code> : n.t === 'br' ? <br key={i} /> : <React.Fragment key={i}>{n.v}</React.Fragment>
       )}
     </>
   );
@@ -22,9 +20,7 @@ export function ChatFileChips({ names }: { names: readonly string[] }) {
   if (!names.length) return null;
   return (
     <ul className="assistant-sent-files" aria-label="Archivos enviados">
-      {names.map((name, i) => (
-        <li key={`${name}-${i}`} title={name}><FileText size={13} aria-hidden /><span>{name}</span></li>
-      ))}
+      {names.map((name, i) => (<li key={`${name}-${i}`} title={name}><FileText size={13} aria-hidden /><span>{name}</span></li>))}
     </ul>
   );
 }

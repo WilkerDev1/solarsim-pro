@@ -16,14 +16,10 @@ import { resolvePricePerWattUSD, resolveSaleMarginMultiplier } from '../../../sh
 export type PricedKind = 'panel' | 'inverter' | 'battery';
 
 /** $/Wp → $/kWp (2 decimales). */
-export function pricePerKWpFromWatt(pricePerWattUSD: number): number {
-  return Math.round(pricePerWattUSD * 1000 * 100) / 100;
-}
+export function pricePerKWpFromWatt(pricePerWattUSD: number): number { return Math.round(pricePerWattUSD * 1000 * 100) / 100; }
 
 /** $/kWp → $/Wp (3 decimales). */
-export function pricePerWattFromKWp(pricePerKWpUSD: number): number {
-  return Math.round((pricePerKWpUSD / 1000) * 1000) / 1000;
-}
+export function pricePerWattFromKWp(pricePerKWpUSD: number): number { return Math.round((pricePerKWpUSD / 1000) * 1000) / 1000; }
 
 /** $/Wp sugerido, a centavos, del primer candidato no nulo. */
 export function roundedWattPrice(...candidates: Array<number | undefined>): number {
@@ -55,9 +51,7 @@ export function marginPctFromMultiplier(multiplier: number | undefined): number 
 }
 
 /** Margen en % entero, para resaltar los botones rápidos. */
-export function wholeMarginPctFromMultiplier(multiplier: number | undefined): number {
-  return Math.round((resolveSaleMarginMultiplier(multiplier) - 1) * 100);
-}
+export function wholeMarginPctFromMultiplier(multiplier: number | undefined): number { return Math.round((resolveSaleMarginMultiplier(multiplier) - 1) * 100); }
 
 /** Factor para un margen tecleado: NaN cuenta como 0, los negativos se llevan a 0, a 3 decimales. */
 export function multiplierFromMarginInput(pct: number): number {
@@ -66,9 +60,7 @@ export function multiplierFromMarginInput(pct: number): number {
 }
 
 /** Factor para un botón de margen rápido (sin redondeo). */
-export function multiplierFromQuickMargin(pct: number): number {
-  return 1 + pct / 100;
-}
+export function multiplierFromQuickMargin(pct: number): number { return 1 + pct / 100; }
 
 /** Proveedor más barato de un equipo; ante empate gana el primero de la lista. */
 export function bestSupplierPrice(item: SolarEquipmentItem | null | undefined): EquipmentSupplierPrice | null {

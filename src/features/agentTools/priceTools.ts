@@ -18,16 +18,10 @@ const getPriceHistory: NativeHandler = async (args) => {
   const fresh = store();
   return {
     data: agentPriceHistory({
-      equipmentId: item.id,
-      equipmentName: item.displayName,
-      records: mergePriceHistory(result.observations, fresh, item.id),
-      generic: effectiveGenericPrice(fresh, item.id),
-      hasMore: result.nextBefore !== null,
-      suppliers: result.suppliers,
+      equipmentId: item.id, equipmentName: item.displayName, records: mergePriceHistory(result.observations, fresh, item.id),
+      generic: effectiveGenericPrice(fresh, item.id), hasMore: result.nextBefore !== null, suppliers: result.suppliers,
     }),
   };
 };
 
-export const PRICE_TOOL_HANDLERS: Record<string, NativeHandler> = {
-  get_price_history: getPriceHistory,
-};
+export const PRICE_TOOL_HANDLERS: Record<string, NativeHandler> = { get_price_history: getPriceHistory };

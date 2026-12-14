@@ -10,45 +10,28 @@
   position: fixed;
   /* Bajo la barra superior y su área segura. Misma capa que ella (46) y después en el documento: la cabecera del panel sube
      a su fila. */
-  inset: calc(var(--mobile-topbar-h) + env(safe-area-inset-top)) 0 0 0;
-  z-index: 46;
-  display: flex;
-  background: var(--chat-bg);
+  inset: calc(var(--mobile-topbar-h) + env(safe-area-inset-top)) 0 0 0; z-index: 46; display: flex; background: var(--chat-bg);
 }
 [data-shell='mobile'] .assistant-fullscreen {
-  width: 100%;
-  max-width: none;
-  height: 100%;
-  min-height: 0;
-  border: 0;
-  border-radius: 0;
-  box-shadow: none;
-  background: var(--chat-bg);
-  color: var(--chat-text);
+  width: 100%; max-width: none; height: 100%; min-height: 0; border: 0; border-radius: 0; box-shadow: none; background: var(--chat-bg); color: var(--chat-text);
   /* Sin recorte: la cabecera sale por arriba, a la fila de la barra superior. Nada más desborda (el registro desplaza lo suyo). */
-  overflow: visible;
-  padding-bottom: max(env(safe-area-inset-bottom), var(--kb-inset, 0px));
-  padding-left: env(safe-area-inset-left);
+  overflow: visible; padding-bottom: max(env(safe-area-inset-bottom), var(--kb-inset, 0px)); padding-left: env(safe-area-inset-left);
   padding-right: env(safe-area-inset-right);
 }
 /* Una sola cabecera: la del panel se queda en «Nueva conversación» y «Más opciones», dentro de la fila de la barra superior
    (`.mobile-topbar[data-surface='chat']` les reserva el sitio). El título sigue para lectores de pantalla. */
 [data-shell='mobile'] .assistant-fullscreen .assistant-widget-header {
-  position: absolute;
-  top: calc(-1 * var(--mobile-topbar-h));
-  right: max(8px, env(safe-area-inset-right));
-  z-index: 5;
-  gap: 8px;
-  height: var(--mobile-topbar-h);
-  min-height: 0;
-  padding: 0;
-  border-bottom: 0;
+  position: absolute; top: calc(-1 * var(--mobile-topbar-h)); right: max(8px, env(safe-area-inset-right)); z-index: 5; gap: 8px; height: var(--mobile-topbar-h);
+  min-height: 0; padding: 0; border-bottom: 0;
 }
 [data-shell='mobile'] .assistant-fullscreen .assistant-widget-header h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 [data-shell='mobile'] .assistant-fullscreen .assistant-widget-header .assistant-menu { order: 2; }
 [data-shell='mobile'] .assistant-fullscreen .assistant-icon { position: relative; width: 36px; height: 36px; color: var(--chat-text); }
 [data-shell='mobile'] .assistant-fullscreen .assistant-icon::after { content: ''; position: absolute; inset: -4px; }
-[data-shell='mobile'] .assistant-fullscreen .assistant-menu-list { top: calc(100% - 4px); right: 0; width: min(290px, calc(100vw - 16px)); min-width: 0; max-width: none; max-height: calc(100dvh - var(--mobile-topbar-h) - 24px); overflow-y: auto; }
+[data-shell='mobile'] .assistant-fullscreen .assistant-menu-list {
+  top: calc(100% - 4px); right: 0; width: min(290px, calc(100vw - 16px)); min-width: 0; max-width: none;
+  max-height: calc(100dvh - var(--mobile-topbar-h) - 24px); overflow-y: auto;
+}
 [data-shell='mobile'] .assistant-fullscreen .assistant-menu-list button { align-items: center; min-height: 40px; font-size: 14px; }
 [data-shell='mobile'] .assistant-fullscreen .assistant-menu-list button svg { margin-top: 0; }
 [data-shell='mobile'] .assistant-fullscreen .assistant-menu-list small { white-space: normal; }
@@ -78,22 +61,15 @@
 /* Compositor: una píldora de una fila (+ · texto · micrófono · enviar), 48 px en vacío, que crece hacia arriba. La fila de
    botones se disuelve en la caja (`display: contents`) y `order` coloca cada pieza; los adjuntos van encima, a todo el ancho. */
 [data-shell='mobile'] .assistant-fullscreen .chat-composer { padding: 4px 12px 8px; }
-[data-shell='mobile'] .assistant-fullscreen .chat-composer-box { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0 4px; min-height: 48px; padding: 5px; border-radius: 24px; box-shadow: none; }
+[data-shell='mobile'] .assistant-fullscreen .chat-composer-box {
+  display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0 4px; min-height: 48px; padding: 5px; border-radius: 24px; box-shadow: none;
+}
 [data-shell='mobile'] .assistant-fullscreen .chat-composer-box:focus-within { box-shadow: none; }
 [data-shell='mobile'] .assistant-fullscreen .chat-composer-row { display: contents; }
 [data-shell='mobile'] .assistant-fullscreen .chat-composer textarea {
-  order: 2;
-  flex: 1 1 0;
-  width: auto;
-  min-width: 0;
-  min-height: 36px;
-  max-height: 32dvh;
-  padding: 7px 4px;
-  font-size: 16px;
-  line-height: 22px;
+  order: 2; flex: 1 1 0; width: auto; min-width: 0; min-height: 36px; max-height: 32dvh; padding: 7px 4px; font-size: 16px; line-height: 22px;
   /* `fitTextarea` oculta el desborde hasta 220 px; aquí el tope puede ser menor (teclado abierto). */
-  overflow-y: auto !important;
-  scrollbar-width: none;
+  overflow-y: auto !important; scrollbar-width: none;
 }
 /* Los motivos siguen para lectores de pantalla; el atajo de teclado no aplica en un teléfono. */
 [data-shell='mobile'] .assistant-fullscreen .chat-composer-hint { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -117,19 +93,8 @@
 [data-shell='mobile'] .assistant-home-headline { max-width: 17em; font-size: 21px; font-weight: 650; letter-spacing: -0.025em; line-height: 1.2; }
 .assistant-home-pills { list-style: none; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; max-width: 420px; margin: 4px 0 0; padding: 0; }
 .assistant-widget .assistant-home-pill {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  min-height: 36px;
-  padding: 0 13px;
-  border: 1px solid var(--chat-border);
-  border-radius: 999px;
-  background: var(--chat-panel);
-  color: var(--chat-text);
-  font-size: 13.5px;
-  font-weight: 500;
-  white-space: nowrap;
+  position: relative; display: inline-flex; align-items: center; gap: 7px; min-height: 36px; padding: 0 13px; border: 1px solid var(--chat-border);
+  border-radius: 999px; background: var(--chat-panel); color: var(--chat-text); font-size: 13.5px; font-weight: 500; white-space: nowrap;
 }
 .assistant-home-pill::after { content: ''; position: absolute; inset: -5px -4px; }
 .assistant-home-pill > svg { color: var(--chat-muted); }
@@ -137,7 +102,9 @@
 .assistant-widget .assistant-home-pill[aria-disabled='true'] { border-style: dashed; background: transparent; color: var(--chat-muted); cursor: default; }
 .assistant-home-ideas { list-style: none; width: 100%; max-width: 420px; margin: 0; padding: 0; }
 .assistant-home-ideas li + li { border-top: 1px solid var(--chat-hairline); }
-.assistant-widget .assistant-home-ideas button { width: 100%; min-height: 44px; padding: 6px 8px; border-radius: 8px; background: transparent; color: var(--chat-text); font-size: 14px; line-height: 1.3; }
+.assistant-widget .assistant-home-ideas button {
+  width: 100%; min-height: 44px; padding: 6px 8px; border-radius: 8px; background: transparent; color: var(--chat-text); font-size: 14px; line-height: 1.3;
+}
 .assistant-widget .assistant-home-ideas button:active { background: var(--chat-raised); }
 @container chatlog (max-height: 350px) {
   [data-shell='mobile'] .assistant-orb { display: none; }

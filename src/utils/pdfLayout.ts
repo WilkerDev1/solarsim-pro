@@ -83,9 +83,7 @@ export function proposalDocumentSections(
   incomplete: boolean,
 ): { sections: PDFSectionId[]; pending: boolean } {
   const visible = order.filter((id) => visibility[id]);
-  return incomplete
-    ? { sections: visible.filter((id) => SECTIONS_WITHOUT_FIGURES.includes(id)), pending: true }
-    : { sections: visible, pending: false };
+  return incomplete ? { sections: visible.filter((id) => SECTIONS_WITHOUT_FIGURES.includes(id)), pending: true } : { sections: visible, pending: false };
 }
 
 /**

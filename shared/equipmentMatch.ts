@@ -100,8 +100,7 @@ const words = (text: string) => text.split(/[^a-z0-9]+/).filter(Boolean);
  * cifra separada de su unidad («550W» → «550», «8K» → «8») y sin palabras genéricas. Los números cortos se conservan.
  */
 function modelTokens(text: string, keepGeneric = false): string[] {
-  const all = forParsing(text).replace(/(\d)[.,](\d)/g, '$1_$2').split(/[^a-z0-9_]+/).filter(Boolean)
-    .map(t => NUMBER_WITH_UNIT.exec(t)?.[1] ?? t);
+  const all = forParsing(text).replace(/(\d)[.,](\d)/g, '$1_$2').split(/[^a-z0-9_]+/).filter(Boolean).map(t => NUMBER_WITH_UNIT.exec(t)?.[1] ?? t);
   return keepGeneric ? all : all.filter(t => !STOPWORDS.has(t));
 }
 
@@ -275,8 +274,7 @@ export function matchEquipment(request: EquipmentRequest, catalog: readonly Sola
 export function searchEquipmentByRequest(text: string, catalog: readonly SolarEquipmentItem[], limit = 12): EquipmentFit[] {
   const named = equipmentTypeInText(text);
   const types: EquipmentType[] = named ? [named] : ['panel', 'inverter', 'battery'];
-  return types.flatMap(type => catalog.filter(item => item.type === type).map(item => fitEquipment({ type, text }, item)))
-    .filter(fit => fit.fits)
+  return types.flatMap(type => catalog.filter(item => item.type === type).map(item => fitEquipment({ type, text }, item))).filter(fit => fit.fits)
     .sort((a, b) => RANK[a.kind] - RANK[b.kind] || (a.magnitudeDelta ?? 0) - (b.magnitudeDelta ?? 0))
     .slice(0, limit);
 }

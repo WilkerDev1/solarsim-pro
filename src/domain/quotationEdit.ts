@@ -21,8 +21,7 @@ const CLIENT_FIELDS: readonly (keyof QuotationPrintedClient)[] = ['name', 'atten
 type LineEdit = Partial<Omit<QuotationLine, 'id'>>;
 
 /** Una línea descriptiva nunca tiene precio, descuento ni ITBIS (lo mismo normaliza la validación). */
-const normalizeLine = (line: QuotationLine): QuotationLine =>
-  line.kind === 'detail' ? { ...line, unitPriceCents: 0, discountPct: 0, taxable: false } : line;
+const normalizeLine = (line: QuotationLine): QuotationLine => line.kind === 'detail' ? { ...line, unitPriceCents: 0, discountPct: 0, taxable: false } : line;
 
 const withItems = (content: QuotationContent, items: QuotationLine[]): QuotationContent => ({ ...content, items });
 const withDiscounts = (content: QuotationContent, discounts: QuotationDiscount[]): QuotationContent => ({ ...content, discounts });

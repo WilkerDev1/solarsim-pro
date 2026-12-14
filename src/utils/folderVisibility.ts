@@ -1,9 +1,7 @@
 import type { ProjectFolder, ProjectSimulation } from '../types';
 
 /** IDs de carpetas marcadas para ocultarse de la vista general. */
-export function hiddenFolderIdSet(folders: ProjectFolder[]): Set<string> {
-  return new Set(folders.filter((f) => f.hideFromGeneral).map((f) => f.id));
-}
+export function hiddenFolderIdSet(folders: ProjectFolder[]): Set<string> { return new Set(folders.filter((f) => f.hideFromGeneral).map((f) => f.id)); }
 
 /**
  * Vista general (sin carpeta activa): proyectos sin carpeta o en carpetas visibles.

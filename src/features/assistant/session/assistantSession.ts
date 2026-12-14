@@ -131,16 +131,10 @@ export interface SessionAssistantMessage {
 export type SessionMessage = SessionUserMessage | SessionAssistantMessage;
 
 /** Estado de la sesión al terminar una grabación (ver `voiceCapture`). */
-export interface VoiceCapture {
-  generation: number;
-  stops: number;
-}
+export interface VoiceCapture { generation: number; stops: number; }
 
 /** Mensaje escrito mientras el asistente trabaja: se entrega al terminar el paso en curso. */
-export interface QueuedMessage {
-  text: string;
-  files: readonly ChatFile[];
-}
+export interface QueuedMessage { text: string; files: readonly ChatFile[]; }
 
 export interface AssistantSessionState {
   owner: string;
@@ -971,9 +965,7 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
         async scanDocument({ file, kind, supplierName, signal }) {
           return scanChatFileWithLlm({ ...await documentReader(), file, kind, supplierName, signal });
         },
-        async readChatFile({ file, question, signal }) {
-          return readChatFileWithLlm({ ...await documentReader(), file, question, signal });
-        },
+        async readChatFile({ file, question, signal }) { return readChatFileWithLlm({ ...await documentReader(), file, question, signal }); },
         async extractInvoice({ fileId, signal }) {
           const file = resolveChatFile(fileId);
           if (!file) throw new Error(missingChatFileMessage(fileId));
