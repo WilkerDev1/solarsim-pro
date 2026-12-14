@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { ReleaseNotes } from '../../features/updates/releaseNotes';
+import React, { useState, useEffect, useId, useLayoutEffect, useRef } from 'react';
+import { ReleaseNotes, releaseNotesMarkdown } from '../../features/updates/releaseNotes';
 import { useSimulationStore } from '../../store/useSimulationStore';
 import { useShallow } from 'zustand/react/shallow';
 import { installerFailed, leaveToInstall, useLeaveButton, WAITING_FOR_SAVE } from '../../features/shell/viewLeaveGuard';
@@ -66,9 +66,23 @@ export const UpdateModal: React.FC = () => {
     }
   }, [setUpdateInfo]);
 
+  // Diálogo nativo: en la capa superior queda por encima de los avisos fijos (versión mínima) y el fondo, inerte.
+  const dialog = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+  useLayoutEffect(() => {
+    const element = dialog.current;
+    if (!isUpdateModalOpen || !element) return;
+    const opener = document.activeElement as HTMLElement | null;
+    if (!element.open) element.showModal?.();
+    // React ya quitó el diálogo de la página al limpiar, y así el navegador no devuelve el foco por su cuenta.
+    return () => { if (element.open) element.close(); opener?.focus?.(); };
+  }, [isUpdateModalOpen]);
+
   if (!isUpdateModalOpen) return null;
 
   const targetVer = updateInfo.version || '2.0.0';
+  // Vacías o mal formadas: se muestra el texto neutro.
+  const notes = updateInfo.releaseNotes && releaseNotesMarkdown(updateInfo.releaseNotes) ? updateInfo.releaseNotes : '';
   const pacmanUrl = `https://github.com/WilkerDev1/solarsim-pro/releases/download/v${targetVer}/SolarSim-Pro-${targetVer}.pacman`;
   const debUrl = `https://github.com/WilkerDev1/solarsim-pro/releases/download/v${targetVer}/SolarSim-Pro-${targetVer}.deb`;
   const appImageUrl = `https://github.com/WilkerDev1/solarsim-pro/releases/download/v${targetVer}/SolarSim-Pro-${targetVer}.AppImage`;
@@ -142,7 +156,13 @@ export const UpdateModal: React.FC = () => {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-xs animate-in fade-in duration-200">
+    <dialog
+      ref={dialog}
+      aria-modal="true"
+      aria-labelledby={titleId}
+      onCancel={(event) => { event.preventDefault(); closeUpdateModal(); }}
+      className="fixed inset-0 z-50 m-0 flex h-full max-h-none w-full max-w-none items-center justify-center border-0 p-4 bg-black/75 backdrop:bg-transparent backdrop-blur-xs animate-in fade-in duration-200"
+    >
       <div
         className={`border rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden flex flex-col scale-100 animate-in zoom-in-95 duration-200 transition-colors max-h-[90vh] bg-white border-slate-200 text-slate-900 dark:bg-[#18181f] dark:border-[#2e2e3a] dark:text-zinc-100`}
         onClick={(e) => e.stopPropagation()}
@@ -160,7 +180,7 @@ export const UpdateModal: React.FC = () => {
               <RefreshCw className={`w-5 h-5 text-emerald-400 ${isChecking ? 'animate-spin' : ''}`} />
             </div>
             <div>
-              <h3 className="font-bold text-base tracking-tight text-white">Actualizaciones de SolarSim Pro</h3>
+              <h3 id={titleId} className="font-bold text-base tracking-tight text-white">Actualizaciones de SolarSim Pro</h3>
               <p className={`text-xs text-slate-300 dark:text-zinc-400`}>
                 Versión actual: <span className="font-mono text-emerald-400 font-bold">v{appVersion}</span>
                 {platformInfo.isArchLinux && ' • Arch Linux'}
@@ -205,21 +225,19 @@ export const UpdateModal: React.FC = () => {
                 <Sparkles className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
                 <div className="space-y-1">
                   <h4 className="font-extrabold text-sm">¡Nueva versión disponible: v{targetVer}!</h4>
-                  <p className="opacity-85 text-[11px]">
-                    Gran actualización con soporte de BESS, partición de carga diurna/nocturna, auditoría de Ley 57-07, descuentos comerciales y mejoras de rendimiento.
-                  </p>
+                  {!notes && <p className="opacity-85 text-[11px]">Hay una versión nueva de SolarSim Pro.</p>}
                 </div>
               </div>
 
               {/* Release Notes */}
-              {updateInfo.releaseNotes && (
+              {notes && (
                 <div
                   className={`border rounded-xl p-3 max-h-56 overflow-y-auto space-y-1.5 bg-slate-50 border-slate-200 text-slate-700 dark:bg-[#141418] dark:border-[#2a2a36] dark:text-zinc-300`}
                 >
                   <span className={`font-bold text-[10px] uppercase text-slate-500 dark:text-zinc-400`}>
                     Novedades de la versión:
                   </span>
-                  <ReleaseNotes notes={updateInfo.releaseNotes} version={targetVer} />
+                  <ReleaseNotes notes={notes} version={targetVer} />
                 </div>
               )}
 
@@ -480,6 +498,6 @@ export const UpdateModal: React.FC = () => {
           </div>
         </div>
       </div>
-    </div>
+    </dialog>
   );
 };

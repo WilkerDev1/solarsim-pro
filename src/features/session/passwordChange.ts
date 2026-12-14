@@ -46,7 +46,7 @@ export function passwordChangeError(result: { code?: string; error?: string; ret
 }
 
 export const PASSWORD_OFFLINE_TEXT = 'Sin conexión: para cambiar la contraseña necesitas internet.';
-/** La credencial murió antes de cambiar la temporal (`TemporarySignInCard`). */
-export const TEMPORARY_SIGN_IN_OFFLINE_TEXT = 'Sin conexión: para iniciar sesión necesitas internet.';
+/** Entrar sin red en un equipo ya configurado: la puerta tras cerrar sesión y `TemporarySignInCard` (la credencial murió antes de cambiar la temporal). */
+export const SIGN_IN_OFFLINE_TEXT = 'Sin conexión: para iniciar sesión necesitas internet.';
 export const TEMPORARY_SIGN_IN_WHY_TEXT = 'Usa la contraseña temporal más reciente que te dio un administrador o, si ya la cambiaste en otro equipo, la tuya. Hasta entonces no se pueden abrir los datos de este equipo, tampoco sin conexión; no se borra nada.';
 export const PASSWORD_WHY_TEXT = 'La contraseña temporal la creó un administrador y solo sirve para entrar. Hasta que elijas la tuya, SolarSim no descarga ni sube nada; lo que tengas en este equipo se conserva.';

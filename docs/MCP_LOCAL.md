@@ -24,6 +24,7 @@ Cliente MCP ──HTTP POST /mcp (Bearer)──▶ electron/mcp (main) ──IPC
 - Cada resultado incluye texto legible y `structuredContent` (la envoltura `{status, data, cards…}`); `isError` solo marca errores. Una acción `guarded` devuelve `pending_confirmation` al instante: la persona decide en la bandeja global de la app y el agente consulta `get_agent_action_status`.
 - Sin estado: cada petición crea su propio `Server` y transporte. `initialize` entrega un `Mcp-Session-Id` que solo sirve para etiquetar al cliente (`clientInfo.name`) en la actividad y en la lista de clientes; no autoriza nada.
 - Con la ventana cerrada, recargándose o sin sesión lista, `tools/call` responde `isError` y `tools/list` queda vacío.
+- Con la sesión caducada (cuenta recordada sin token), toda llamada, también de lectura, responde `isError` con el código `reauth_required` y el texto «Tu sesión expiró por seguridad…»: sin sesión no se ve nada de la organización y una lista vacía parecería «no hay propuestas». Al volver a entrar sigue sin reconectar.
 - La aplicación usa `requestSingleInstanceLock`: una segunda instancia enfoca la primera, de modo que el puerto y el perfil nunca se comparten.
 
 ## Tarjetas (MCP Apps)

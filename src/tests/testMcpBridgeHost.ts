@@ -3,6 +3,7 @@ import { useSimulationStore } from '../store/useSimulationStore';
 import { BENCHMARK_PROJECT } from '../engine/referenceCase';
 import { DEFAULT_AGENT_POLICY } from '../store/slices/agentSlice';
 import { connectMcpBridge } from '../features/agentTools/mcpBridge';
+import { featureScope } from '../../shared/applicationFeatures';
 import type { ElectronMcpApi, McpInvokeMessage, McpRendererSnapshot } from '../../shared/agentTools/bridge';
 import type { AgentToolOutcome } from '../../shared/agentTools/types';
 
@@ -92,6 +93,36 @@ assert.equal(ready.length, before + 2);
 
 // Everything that crosses IPC must be structured-cloneable plain data.
 for (const { outcome } of responses) assert.doesNotThrow(() => structuredClone(outcome));
+
+// Sesión caducada (cuenta recordada sin token): un error claro, nunca una lista vacía que parezca «no hay propuestas».
+{
+  const before = { syncSettings: store.getState().syncSettings, workspaceScope: store.getState().workspaceScope, projects: store.getState().projects };
+  const account = { id: 'u-mcp', name: 'Ana', email: 'ana@example.invalid', organizationId: 'org-mcp', organizationName: 'Org', role: 'EDITOR' as const };
+  const serverUrl = 'https://mcp-caducada.example.invalid';
+  const ask = async (requestId: string, name = 'search_projects', args: Record<string, unknown> = {}) => {
+    invoke({ requestId, call: { name, args } });
+    await settle();
+    const answer = responses.pop()!;
+    assert.equal(answer.requestId, requestId);
+    return answer.outcome;
+  };
+  store.setState({
+    syncSettings: { ...before.syncSettings, serverUrl, currentUser: account, authToken: 't', autoSyncEnabled: false },
+    workspaceScope: featureScope(serverUrl, account.organizationId),
+    projects: [{ ...structuredClone(project), organizationId: account.organizationId, syncServerUrl: serverUrl, syncStatus: 'synced' }],
+  });
+  const found = await ask('s1');
+  assert(found.status === 'ok' && JSON.stringify(found.data).includes(project.id), 'con sesión la propuesta se ve');
+  store.setState((s) => ({ syncSettings: { ...s.syncSettings, authToken: null } }));
+  for (const [name, args] of [['search_projects', {}], ['get_project', { id: project.id }], ['search_equipment', {}], [coverage.name, coverage.args]] as const) {
+    const expired = await ask('s2', name, args);
+    assert(expired.status === 'error' && expired.code === 'reauth_required', `${name}: ${JSON.stringify(expired)}`);
+    assert.match(expired.message, /sesión expiró.*iniciar sesión/i);
+  }
+  store.setState((s) => ({ syncSettings: { ...s.syncSettings, authToken: 't2' } }));
+  assert.equal((await ask('s3')).status, 'ok', 'al volver a entrar sigue sin reconectar');
+  store.setState(before);
+}
 
 dispose();
 assert.equal(unsubscribed, 1);

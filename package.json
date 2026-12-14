@@ -1,7 +1,7 @@
 {
   "name": "solarsim-pro",
   "private": true,
-  "version": "2.19.0",
+  "version": "2.19.1",
   "description": "Simulador Fotovoltaico Técnico-Económico Profesional",
   "author": "WilkerDev1",
   "type": "module",
@@ -78,6 +78,7 @@
     ],
     "artifactName": "SolarSim-Pro-${version}.${ext}",
     "win": {
+      "icon": "electron/installer/icon.ico",
       "target": [
         {
           "target": "nsis",
@@ -94,6 +95,8 @@
       ]
     },
     "nsis": {
+      "installerIcon": "electron/installer/icon.ico",
+      "uninstallerIcon": "electron/installer/icon.ico",
       "artifactName": "SolarSim-Pro-Setup-${version}.${ext}",
       "oneClick": false,
       "perMachine": false,
@@ -110,6 +113,7 @@
       "artifactName": "SolarSim-Pro-${version}.${ext}"
     },
     "linux": {
+      "icon": "electron/installer/icon.png",
       "target": [
         "AppImage",
         "deb",
@@ -129,7 +133,7 @@
     },
     "extraResources": [
       {
-        "from": "src/assets/electsun-emblem-transparent.png",
+        "from": "electron/installer/icon.png",
         "to": "electsun-emblem-transparent.png"
       }
     ],

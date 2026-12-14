@@ -29,7 +29,7 @@ Para verlo a mano en `npm run dev`: `solarsimSessionQA.expire()` en la consola (
 
 Sin cuenta, o con cuenta sin la primera descarga terminada, la app muestra la puerta de acceso ([detalle](WEB_RUNTIME.md#puerta-de-acceso-accessgate)) en escritorio y web:
 
-- Sin conexión en el primer uso: «Sin conexión: la primera configuración necesita internet». Al volver la conexión sigue sola.
+- Sin conexión en el primer uso: «Sin conexión: la primera configuración necesita internet». Al volver la conexión sigue sola. En un equipo ya configurado (tras cerrar sesión): «Sin conexión: para iniciar sesión necesitas internet.»
 - Fallo de un paso: «No se pudo descargar: <paso>», la causa en español y «Lo descargado se conserva; al reintentar sigue desde <paso>».
 - Solo descarga, también con la sincronización automática apagada: carpetas, clientes, propuestas, cotizaciones, plantillas, firmas y sellos, catálogo y tarifas. Lo pendiente de este equipo no se sube ni bloquea la entrada.
 - Carpeta con cambios sin enviar que se borró en el servidor (aquí o en cualquier sincronización): aviso en el dock, «La carpeta «X» se eliminó en el servidor y aquí tiene cambios sin enviar. Sus propuestas se conservan, sin carpeta.», con «Descartar mi copia» y «Conservar como carpeta nueva». Los clientes, cotizaciones, plantillas, firmas, propuestas y equipos en el mismo caso quedan en su propio conflicto de borrado, con su contenido. Esa carpeta no se ofrece como destino al mover.
