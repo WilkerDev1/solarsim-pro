@@ -59,3 +59,13 @@ export const PDFPageShell: React.FC<PDFPageShellProps> = ({
   </div>
   </EnsureDocumentEditor>
 );
+
+/** Título de sección en píldora con el color del tema (páginas de texto: nosotros, beneficios, introducción técnica). */
+export const PDFSectionPill: React.FC<{ k: string; color: string }> = ({ k, color }) => (
+  <div
+    className="inline-block px-3.5 py-1.5 rounded-md font-black text-xs uppercase tracking-wider shadow-xs"
+    style={{ backgroundColor: color, color: '#ffffff', lineHeight: '1.3' }}
+  >
+    <EditableText k={k} />
+  </div>
+);

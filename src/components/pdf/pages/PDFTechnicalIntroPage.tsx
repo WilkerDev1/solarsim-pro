@@ -1,4 +1,4 @@
-import { PDFPageShell, type PDFPageProps } from '../PDFPageShell';
+import { PDFPageShell, PDFSectionPill, type PDFPageProps } from '../PDFPageShell';
 import React from 'react';
 import { PDF_ROOF_DETAIL_BASE64 } from '../../../assets/pdfGraphicAssets';
 import { resolveGridConnection } from '../../../../shared/gridConnection';
@@ -17,16 +17,7 @@ export const PDFTechnicalIntroPage: React.FC<PDFPageProps> = (page) => {
       <div className="px-10 pt-3 pb-3 flex-1 flex flex-col justify-between text-xs text-slate-800 relative z-10 min-h-0">
         {/* Section 3: ¿Qué es un Sistema Fotovoltaico? */}
         <div className="space-y-2.5">
-          <div
-            className="inline-block px-3.5 py-1.5 rounded-md font-black text-xs uppercase tracking-wider shadow-xs"
-            style={{
-              backgroundColor: activeTheme.primary,
-              color: '#ffffff',
-              lineHeight: '1.3',
-            }}
-          >
-            <EditableText k="techIntro.heading" />
-          </div>
+          <PDFSectionPill k="techIntro.heading" color={activeTheme.primary} />
           <EditableText k="techIntro.whatIs" className="text-slate-700 text-[11.5px] leading-relaxed text-justify font-medium block whitespace-pre-line" boldClassName="text-slate-950 font-bold" />
 
           {/* 3D Roof Tile Solar Array Render (Frontal / Wide View) - Larger & Clearer */}
@@ -41,32 +32,14 @@ export const PDFTechnicalIntroPage: React.FC<PDFPageProps> = (page) => {
 
         {/* Section 3.1: ¿Cómo Funciona? */}
         <div className="space-y-2">
-          <div
-            className="inline-block px-3.5 py-1.5 rounded-md font-black text-xs uppercase tracking-wider shadow-xs"
-            style={{
-              backgroundColor: activeTheme.primary,
-              color: '#ffffff',
-              lineHeight: '1.3',
-            }}
-          >
-            <EditableText k="techIntro.howItWorksHeading" />
-          </div>
+          <PDFSectionPill k="techIntro.howItWorksHeading" color={activeTheme.primary} />
           <EditableText k="techIntro.howItWorks1" className="text-slate-700 text-[11.5px] leading-relaxed text-justify font-medium block whitespace-pre-line" boldClassName="text-slate-950 font-bold" />
           <EditableText k="techIntro.howItWorks2" className="text-slate-700 text-[11.5px] leading-relaxed text-justify font-medium block whitespace-pre-line" boldClassName="text-slate-950 font-bold" />
         </div>
 
         {/* Section 4: Descripción Técnica (Flow Diagram) */}
         <div className="space-y-2.5">
-          <div
-            className="inline-block px-3.5 py-1.5 rounded-md font-black text-xs uppercase tracking-wider shadow-xs"
-            style={{
-              backgroundColor: activeTheme.primary,
-              color: '#ffffff',
-              lineHeight: '1.3',
-            }}
-          >
-            <EditableText k="techIntro.technicalHeading" />
-          </div>
+          <PDFSectionPill k="techIntro.technicalHeading" color={activeTheme.primary} />
 
           {/* High Quality Flow Diagram - Larger & Prominent */}
           <div className="p-3.5 rounded-2xl border border-slate-200 bg-white shadow-xs flex items-center justify-center h-52">
