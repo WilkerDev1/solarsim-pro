@@ -21,7 +21,7 @@ import type { UpdateInfo } from '../../../types';
 import { BlockedCard } from './BlockedCard';
 import { PasswordChangeCard } from './PasswordChangeCard';
 import { TemporarySignInCard } from './TemporarySignInCard';
-import { Brand, PasswordToggle, cardClass, inputClass, labelClass, mutedText, primaryClass, primarySmallClass, secondaryClass, titleClass, useFocusOnChange, useOnline } from './gateUi';
+import { Brand, GateCard, OfflineAlert, PasswordToggle, SubmitButton, cardClass, inputClass, labelClass, mutedText, primarySmallClass, secondaryClass, titleClass, useFocusOnChange, useOnline, type GateCardProps } from './gateUi';
 
 const ROLE_LABEL: Record<string, string> = { ADMIN: 'Administrador', EDITOR: 'Editor', LECTOR: 'Lector' };
 
@@ -38,7 +38,6 @@ export const AccessGate: React.FC<{
 }> = ({ overlay = false }) => {
   const { syncSettings, accessBlock, isDark } = useSimulationStore(useShallow((s) => ({ syncSettings: s.syncSettings, accessBlock: s.accessBlock, isDark: s.sidebarTheme === 'dark' })));
   const stage = accessGateStage(syncSettings, accessBlock);
-  const staging = getRuntimeConfig().environment === 'staging';
   // «Iniciar sesión» desde el aviso de cuenta suspendida.
   const [signingIn, setSigningIn] = useState(false);
   useEffect(() => { setSigningIn(false); }, [stage]);
@@ -48,6 +47,7 @@ export const AccessGate: React.FC<{
   // Al pasar de una pantalla a otra (entrar, cerrar sesión) el foco va al título de la nueva; al abrir la app, no.
   const firstScreen = useRef(screen);
   const moved = overlay || screen !== firstScreen.current;
+  const card = { staging: getRuntimeConfig().environment === 'staging', isDark, focusOnMount: moved };
 
   return (
     <div className={isDark ? 'dark' : undefined}>
@@ -56,10 +56,10 @@ export const AccessGate: React.FC<{
         style={{ paddingTop: 'env(safe-area-inset-top)', paddingBottom: 'env(safe-area-inset-bottom)', paddingLeft: 'env(safe-area-inset-left)', paddingRight: 'env(safe-area-inset-right)' }}
       >
         <div className="flex w-full flex-1 flex-col sm:items-center sm:justify-center sm:px-5 sm:py-12">
-          {screen === 'sign_in' ? <SignInCard staging={staging} isDark={isDark} focusOnMount={moved} />
-            : screen === 'blocked' ? <BlockedCard block={accessBlock!} staging={staging} isDark={isDark} focusOnMount={moved} onSignIn={() => setSigningIn(true)} />
-              : screen === 'password_change' ? <PasswordChangeCard staging={staging} isDark={isDark} focusOnMount={moved} />
-                : screen === 'temporary_sign_in' ? <TemporarySignInCard staging={staging} isDark={isDark} focusOnMount={moved} />
+          {screen === 'sign_in' ? <SignInCard {...card} />
+            : screen === 'blocked' ? <BlockedCard {...card} block={accessBlock!} onSignIn={() => setSigningIn(true)} />
+              : screen === 'password_change' ? <PasswordChangeCard {...card} />
+                : screen === 'temporary_sign_in' ? <TemporarySignInCard {...card} />
                   : <BootstrapCard isDark={isDark} focusOnMount={moved} />}
         </div>
         <GateFooter electron={electron && !overlay} />
@@ -75,7 +75,7 @@ const GateUpdates: React.FC<{ electron: boolean }> = ({ electron }) => {
   return (<>{electron && <UpdateModal />}<ClientOutdatedNotice /></>);
 };
 
-const SignInCard: React.FC<{ staging: boolean; isDark: boolean; focusOnMount?: boolean }> = ({ staging, isDark, focusOnMount = false }) => {
+const SignInCard: React.FC<GateCardProps> = (card) => {
   const { loginUser, rememberedUser, blockedEmail, serverUrl, configured } = useSimulationStore(useShallow((s) => ({
     loginUser: s.loginUser,
     blockedEmail: s.accessBlock?.email,
@@ -105,21 +105,12 @@ const SignInCard: React.FC<{ staging: boolean; isDark: boolean; focusOnMount?: b
     }
   };
 
-  const titleRef = useRef<HTMLHeadingElement>(null);
-  useFocusOnChange(titleRef, 'sign_in', focusOnMount);
-  const titleId = `${id}-title`;
   const errorId = `${id}-error`;
   const describedBy = error ? errorId : undefined;
 
   return (
-    <main aria-labelledby={titleId} data-testid="access-gate" className={`${cardClass} flex flex-col gap-6`}>
-      <Brand isDark={isDark} staging={staging} />
-      <div className="flex flex-col gap-1.5">
-        <h1 id={titleId} ref={titleRef} tabIndex={-1} className={titleClass}>Inicia sesión con tu cuenta de Electsun</h1>
-        <p className={`m-0 text-sm leading-relaxed ${mutedText}`}>
-          {rememberedUser ? 'Tu sesión expiró. Vuelve a iniciar sesión para terminar la configuración.' : 'Tus propuestas, el catálogo y la marca de la empresa se descargan a este equipo.'}
-        </p>
-      </div>
+    <GateCard {...card} screen="sign_in" title="Inicia sesión con tu cuenta de Electsun"
+      lead={rememberedUser ? 'Tu sesión expiró. Vuelve a iniciar sesión para terminar la configuración.' : 'Tus propuestas, el catálogo y la marca de la empresa se descargan a este equipo.'}>
       <form onSubmit={submit} className="m-0 flex flex-col gap-4">
         <div className="flex flex-col gap-2">
           <label className={labelClass} htmlFor={`${id}-email`}>Correo</label>
@@ -128,25 +119,13 @@ const SignInCard: React.FC<{ staging: boolean; isDark: boolean; focusOnMount?: b
         <div className="flex flex-col gap-2">
           <label className={labelClass} htmlFor={`${id}-password`}>Contraseña</label>
           <div className="relative">
-            <input
-              id={`${id}-password`}
-              type={showPassword ? 'text' : 'password'}
-              required
-              autoComplete="current-password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              aria-invalid={!!error || undefined}
-              aria-describedby={describedBy}
-              className={`${inputClass} pr-12`}
-            />
+            <input id={`${id}-password`} type={showPassword ? 'text' : 'password'} required autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)}
+              aria-invalid={!!error || undefined} aria-describedby={describedBy} className={`${inputClass} pr-12`} />
             <PasswordToggle shown={showPassword} onToggle={() => setShowPassword((v) => !v)} />
           </div>
         </div>
         {error && <p id={errorId} role="alert" className="m-0 text-sm text-[#b42335] dark:text-[#ff9aaa]">{error}</p>}
-        <button type="submit" disabled={pending || !email.trim() || !password} className={primaryClass}>
-          {pending && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
-          Entrar
-        </button>
+        <SubmitButton pending={pending} disabled={!email.trim() || !password}>Entrar</SubmitButton>
         {online ? !configured && (
           <div className={`flex items-center gap-1.5 text-xs ${mutedText}`}>
             <Wifi className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -157,15 +136,12 @@ const SignInCard: React.FC<{ staging: boolean; isDark: boolean; focusOnMount?: b
             />
           </div>
         ) : (
-          <p role="alert" className="m-0 flex items-center gap-1.5 text-xs font-medium text-[#b42335] dark:text-[#ff9aaa]">
-            <Wifi className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            {configured ? SIGN_IN_OFFLINE_TEXT : OFFLINE_FIRST_RUN_TEXT}
-          </p>
+          <OfflineAlert>{configured ? SIGN_IN_OFFLINE_TEXT : OFFLINE_FIRST_RUN_TEXT}</OfflineAlert>
         )}
       </form>
       <p className={`m-0 border-t border-[#e6eaef] pt-4 text-xs leading-relaxed dark:border-[#2c3138] ${mutedText}`}>{NO_ACCOUNT_TEXT}</p>
       <LocalBackupLink />
-    </main>
+    </GateCard>
   );
 };
 
@@ -322,9 +298,9 @@ export const BootstrapStepsView: React.FC<{
 };
 
 const BootstrapCard: React.FC<{ isDark: boolean; focusOnMount?: boolean }> = ({ isDark, focusOnMount = false }) => {
-  const { run, user, runAccessBootstrap, requestSignOut, openUpdateModal, setUpdateInfo } = useSimulationStore(useShallow((s) => ({
+  const { run, user, runAccessBootstrap, requestSignOut, openUpdateModal } = useSimulationStore(useShallow((s) => ({
     run: s.accessBootstrapRun, user: s.syncSettings.currentUser, runAccessBootstrap: s.runAccessBootstrap, requestSignOut: s.requestSignOut,
-    openUpdateModal: s.openUpdateModal, setUpdateInfo: s.setUpdateInfo,
+    openUpdateModal: s.openUpdateModal,
   })));
   const online = useOnline();
   const writer = useSyncExternalStore(subscribeWriterLock, getWriterLockStatus, getWriterLockStatus);
@@ -342,12 +318,7 @@ const BootstrapCard: React.FC<{ isDark: boolean; focusOnMount?: boolean }> = ({ 
   const onUpdate = () => {
     if (web) { window.location.reload(); return; }
     openUpdateModal();
-    const updater = desktopUpdater();
-    if (!updater) return;
-    setUpdateInfo({ state: 'checking' });
-    updater.checkForUpdates().then((result) => {
-      if (!result.success) setUpdateInfo({ state: 'error', error: result.error || 'No se pudo buscar la actualización.' });
-    }).catch((error: unknown) => setUpdateInfo({ state: 'error', error: error instanceof Error ? error.message : 'No se pudo buscar la actualización.' }));
+    lookForUpdate();
   };
   const shown: AccessBootstrapRun = run ?? { scope: '', running: true, failure: null, steps: Object.fromEntries(CRITICAL_BOOTSTRAP_STEPS.map((step) => [step, { status: 'waiting' }])) as AccessBootstrapRun['steps'] };
   return (
@@ -367,6 +338,15 @@ const BootstrapCard: React.FC<{ isDark: boolean; focusOnMount?: boolean }> = ({ 
   );
 };
 
+/** Busca la actualización en Electron (en la web no hay actualizador). */
+function lookForUpdate(): void {
+  const updater = desktopUpdater();
+  if (!updater) return;
+  const fail = (error?: string) => useSimulationStore.getState().setUpdateInfo({ state: 'error', error: error || 'No se pudo buscar la actualización.' });
+  useSimulationStore.getState().setUpdateInfo({ state: 'checking' });
+  updater.checkForUpdates().then((result) => { if (!result.success) fail(result.error); }).catch((error: unknown) => fail(error instanceof Error ? error.message : undefined));
+}
+
 /** Versión instalada y, en Electron, el estado del actualizador (la puerta no deja sin actualizar a nadie). */
 export function updateLinkText(info: UpdateInfo): string {
   if (info.state === 'available') return info.version ? `Versión ${info.version} disponible` : 'Actualización disponible';
@@ -377,13 +357,10 @@ export function updateLinkText(info: UpdateInfo): string {
 }
 
 const GateFooter: React.FC<{ electron: boolean }> = ({ electron }) => {
-  const { updateInfo, openUpdateModal, setUpdateInfo } = useSimulationStore(useShallow((s) => ({ updateInfo: s.updateInfo, openUpdateModal: s.openUpdateModal, setUpdateInfo: s.setUpdateInfo })));
+  const { updateInfo, openUpdateModal } = useSimulationStore(useShallow((s) => ({ updateInfo: s.updateInfo, openUpdateModal: s.openUpdateModal })));
   const check = () => {
     openUpdateModal();
-    const updater = desktopUpdater();
-    if (!updater || !['idle', 'not-available', 'error'].includes(updateInfo.state)) return;
-    setUpdateInfo({ state: 'checking' });
-    updater.checkForUpdates().catch(() => setUpdateInfo({ state: 'error', error: 'No se pudo buscar la actualización.' }));
+    if (['idle', 'not-available', 'error'].includes(updateInfo.state)) lookForUpdate();
   };
   return (
     <footer className={`flex flex-wrap items-center justify-center gap-3 px-6 py-4 text-xs sm:justify-between ${mutedText}`}>

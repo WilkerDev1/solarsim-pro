@@ -14,6 +14,31 @@ export function requestProposalGroupMenu(id:string,x:number,y:number) {
 }
 /** Abre directamente el diálogo «Organizar grupo…» (camino táctil desde el menú ⋯, sin clic derecho). */
 export function requestProposalGroupDialog(id:string) { window.dispatchEvent(new CustomEvent('solarsim-proposal-group-dialog',{detail:{id}})); }
+/** Aviso breve tras enlazar o desenlazar: se borra solo. */
+function useFlash(): [string, (text: string) => void] {
+  const [text, setText] = useState("");
+  useEffect(() => {
+    if (!text) return;
+    const timer = setTimeout(() => setText(""), 4000);
+    return () => clearTimeout(timer);
+  }, [text]);
+  return [text, setText];
+}
+/** Todo lo que termina un arrastre sin soltar aquí: fin del arrastre, ventana sin foco o cancelación de la aplicación. */
+function useDragEnd(end: () => void) {
+  const latest = useRef(end);
+  latest.current = end;
+  useEffect(() => {
+    const listener = () => latest.current();
+    document.addEventListener("dragend", listener, true);
+    window.addEventListener("blur", listener);
+    const unsubscribe = onProposalDragStop(listener);
+    return () => { document.removeEventListener("dragend", listener, true); window.removeEventListener("blur", listener); unsubscribe(); };
+  }, []);
+}
+const leftTarget = (event: React.DragEvent) => !(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget));
+const unlinkMessage = (project: ProjectSimulation, result: { success: boolean; error?: string }) =>
+  result.success ? `«${project.client.name || "Sin nombre"}» ya no está enlazada.` : result.error || "No se pudo desenlazar.";
 type DropHover = "waiting" | "unlink" | "ready";
 /** Texto bajo la propuesta destino mientras otra pasa por encima. */
 export function proposalDropMessage(hover: DropHover) {
@@ -31,19 +56,13 @@ export function useProposalLinkDrop(project: ProjectSimulation) {
     ready.current = false;
     setHover(null);
   };
-  useEffect(()=>{
-    const cancel=()=>clear();
-    const key=(event:KeyboardEvent)=>{if(event.key==='Escape')cancel();};
-    document.addEventListener('dragend',cancel,true);window.addEventListener('blur',cancel);document.addEventListener('keydown',key);
-    const unsubscribe=onProposalDragStop(cancel);
-    return()=>{if(timer.current)clearTimeout(timer.current);document.removeEventListener('dragend',cancel,true);window.removeEventListener('blur',cancel);document.removeEventListener('keydown',key);unsubscribe();};
-  },[]);
-  const [feedback, setFeedback] = useState("");
+  useDragEnd(clear);
   useEffect(() => {
-    if (!feedback) return;
-    const done = setTimeout(() => setFeedback(""), 4000);
-    return () => clearTimeout(done);
-  }, [feedback]);
+    const key = (event: KeyboardEvent) => { if (event.key === 'Escape') clear(); };
+    document.addEventListener('keydown', key);
+    return () => { if (timer.current) clearTimeout(timer.current); document.removeEventListener('keydown', key); };
+  }, []);
+  const [feedback, setFeedback] = useFlash();
   return {
     hover,
     feedback,
@@ -68,8 +87,7 @@ export function useProposalLinkDrop(project: ProjectSimulation) {
         }
       },
       onDragLeave: (event: React.DragEvent) => {
-        if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) return;
-        clear();
+        if (leftTarget(event)) clear();
       },
       onDrop: (event: React.DragEvent) => {
         const source = currentProposalDrag();
@@ -81,8 +99,7 @@ export function useProposalLinkDrop(project: ProjectSimulation) {
           const result = linkProposals(source, project.id);
           setFeedback(result.success ? "Propuesta enlazada." : result.error || "No se pudo enlazar.");
         } else if (outside) {
-          const result = linkProposals(outside.id, null);
-          setFeedback(result.success ? `«${outside.client.name || "Sin nombre"}» ya no está enlazada.` : result.error || "No se pudo desenlazar.");
+          setFeedback(unlinkMessage(outside, linkProposals(outside.id, null)));
         } else
           setFeedback("Mantén la propuesta sobre el destino hasta ver «Soltar para enlazar».");
         clear();
@@ -97,19 +114,8 @@ export function useProposalLinkDrop(project: ProjectSimulation) {
 export function useProposalUnlinkZone() {
   const { projects, linkProposals } = useSimulationStore(useShallow((s) => ({ projects: s.projects, linkProposals: s.linkProposals })));
   const [active, setActive] = useState<string | null>(null);
-  const [feedback, setFeedback] = useState("");
-  useEffect(() => {
-    const clear = () => setActive(null);
-    document.addEventListener("dragend", clear, true);
-    window.addEventListener("blur", clear);
-    const unsubscribe = onProposalDragStop(clear);
-    return () => { document.removeEventListener("dragend", clear, true); window.removeEventListener("blur", clear); unsubscribe(); };
-  }, []);
-  useEffect(() => {
-    if (!feedback) return;
-    const timer = setTimeout(() => setFeedback(""), 4000);
-    return () => clearTimeout(timer);
-  }, [feedback]);
+  const [feedback, setFeedback] = useFlash();
+  useDragEnd(() => setActive(null));
   const candidate = (event: React.DragEvent) => {
     const target = event.target instanceof Element ? event.target : null;
     if (target?.closest(`[${PROPOSAL_DROP_TARGET}]`)) return null;
@@ -131,16 +137,14 @@ export function useProposalUnlinkZone() {
         event.dataTransfer.dropEffect = "move";
       },
       onDragLeave: (event: React.DragEvent) => {
-        if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) return;
-        setActive(null);
+        if (leftTarget(event)) setActive(null);
       },
       onDrop: (event: React.DragEvent) => {
         const project = candidate(event);
         setActive(null);
         if (!project || event.defaultPrevented) return;
         event.preventDefault();
-        const result = linkProposals(project.id, null);
-        setFeedback(result.success ? `«${project.client.name || "Sin nombre"}» ya no está enlazada.` : result.error || "No se pudo desenlazar.");
+        setFeedback(unlinkMessage(project, linkProposals(project.id, null)));
       },
     },
   };
@@ -173,23 +177,37 @@ export function ProposalGroupControls({ project }: { project: ProjectSimulation;
     setOpen(false);
   };
   const openDialog = () => {setPosition(null);setParent(project.proposalLink?.parentId||'');setColor(family.color);setColorEdited(false);setError('');setOpen(true);dialog.current?.showModal();};
+  const save = (event: React.FormEvent) => {
+    event.preventDefault();
+    if (parent !== (project.proposalLink?.parentId || '')) {
+      const result = state.linkProposals(project.id, parent || null);
+      if (!result.success) return setError(result.error || 'No se pudo enlazar.');
+    }
+    if (colorEdited) {
+      const updated = state.setProposalGroupColor(project.id, color);
+      if (!updated.success) return setError(updated.error || 'El enlace se guardó; no se pudo cambiar el color.');
+    }
+    close();
+  };
+  const pickColor = (value: string) => { setColor(value); setColorEdited(true); };
   const openDialogRef = useRef(openDialog);
   openDialogRef.current = openDialog;
   useEffect(()=>{
     const listener=(event:Event)=>{if((event as CustomEvent).detail?.id===project.id)openDialogRef.current();};
     window.addEventListener('solarsim-proposal-group-dialog',listener);return()=>window.removeEventListener('solarsim-proposal-group-dialog',listener);
   },[project.id]);
+  const groupLabel = !family.grouped ? 'Sin grupo' : family.missingParent ? 'Principal no disponible' : family.depth ? 'Vinculada' : 'Principal';
   const candidates = state.projects.filter((p) => p.id !== project.id && !p.isDeleted && canEditCommercial(p, state.syncSettings));
   return (
     <span className="proposal-group-controls" onClick={(event) => event.stopPropagation()} onDragStart={(event) => event.preventDefault()}>
       {mobile ? (
         <button type="button" className="proposal-group-trigger" aria-haspopup="menu" onPointerDown={(event)=>event.stopPropagation()} aria-expanded={!!position} aria-label={`Grupo de ${project.client.name}`}
           onClick={(event)=>{const bounds=event.currentTarget.getBoundingClientRect();if(position)setPosition(null);else requestProposalGroupMenu(project.id,bounds.left,bounds.bottom+4);}}>
-          <GitBranch size={13}/>{family.grouped?(family.missingParent?'Principal no disponible':family.depth?'Vinculada':'Principal'):'Sin grupo'}
+          <GitBranch size={13}/>{groupLabel}
         </button>
       ) : (
       <span tabIndex={0} className="proposal-group-trigger" title="Clic derecho o Shift+F10 para organizar enlaces" aria-label={`Grupo de ${project.client.name}`}>
-        <GitBranch size={13}/>{family.grouped?(family.missingParent?'Principal no disponible':family.depth?'Vinculada':'Principal'):'Sin grupo'}
+        <GitBranch size={13}/>{groupLabel}
       </span>
       )}
       {position && createPortal(<div className={state.sidebarTheme==='dark'?'dark':''}><div ref={menu} role="menu" aria-label="Organización de propuestas" className="proposal-group-context" style={{left:position.x,top:position.y}} onKeyDown={event=>{if(event.key==='Escape' || event.key==='Tab'){setPosition(null);}}}>
@@ -202,23 +220,8 @@ export function ProposalGroupControls({ project }: { project: ProjectSimulation;
               <h3 id={`group-title-${project.id}`}>Organizar propuestas enlazadas</h3>
               <button type="button" aria-label="Cerrar organización de propuestas" onClick={close}><X size={18} /></button>
             </header>
-            <p>
-              {project.client.name} · {project.client.projectId}
-            </p>
-            <form
-              onSubmit={(event) => {
-                event.preventDefault();
-                if(parent !== (project.proposalLink?.parentId || '')) {
-                  const result=state.linkProposals(project.id,parent||null);
-                  if(!result.success){setError(result.error||'No se pudo enlazar.');return;}
-                }
-                if(colorEdited){
-                  const updated=state.setProposalGroupColor(project.id,color);
-                  if(!updated.success){setError(updated.error||'El enlace se guardó; no se pudo cambiar el color.');return;}
-                }
-                close();
-              }}
-            >
+            <p>{project.client.name} · {project.client.projectId}</p>
+            <form onSubmit={save}>
               <label>
                 Propuesta principal
                 <select
@@ -228,35 +231,17 @@ export function ProposalGroupControls({ project }: { project: ProjectSimulation;
                   onChange={(event) => {setParent(event.target.value);const destination=state.projects.find(p=>p.id===event.target.value);setColor(destination?proposalFamily(destination,state.projects).color:family.color);setColorEdited(false);}}
                 >
                   <option value="">Sin principal · propuesta independiente</option>
-                  {candidates.map((candidate) => (
-                    <option key={candidate.id} value={candidate.id}>
-                      {candidate.client.name} · {candidate.client.projectId}
-                    </option>
-                  ))}
+                  {candidates.map((candidate) => <option key={candidate.id} value={candidate.id}>{candidate.client.name} · {candidate.client.projectId}</option>)}
                 </select>
               </label>
               <p>El enlace organiza versiones de un cliente. Equipos, estados y carpetas se mantienen independientes.</p>
               <label>
                 Color del grupo
-                <input
-                  type="color"
-                  aria-label="Color del grupo"
-                  value={color}
-                  disabled={!writable}
-                  onChange={(event) => {setColor(event.target.value);setColorEdited(true);}}
-                />
+                <input type="color" aria-label="Color del grupo" value={color} disabled={!writable} onChange={(event) => pickColor(event.target.value)} />
               </label>
               <div className="proposal-color-options">
                 {PROPOSAL_GROUP_COLORS.map((value) => (
-                  <button
-                    type="button"
-                    key={value}
-                    disabled={!writable}
-                    aria-label={`Elegir color ${value}`}
-                    aria-pressed={color === value}
-                    style={{ background: value }}
-                    onClick={() => {setColor(value);setColorEdited(true);}}
-                  />
+                  <button type="button" key={value} disabled={!writable} aria-label={`Elegir color ${value}`} aria-pressed={color === value} style={{ background: value }} onClick={() => pickColor(value)} />
                 ))}
               </div>
               {error && <p role="alert">{error}</p>}

@@ -35,11 +35,6 @@
 .commercial-actions .commercial-save { background: #087b58; color: #fff; border-color: #087b58; }
 .commercial-actions button:hover:not(:disabled) { filter: brightness(0.95); }
 .commercial-actions button:disabled { opacity: 0.5; cursor: not-allowed; }
-.proposal-commercial-panel footer { border-top: 1px solid var(--pc-line); padding-top: 16px; margin-top: 20px; color: var(--pc-muted); font-size: 12px; line-height: 1.6; }
-.proposal-commercial-panel .commercial-error { color: #ad2435; }
-.dark .proposal-commercial-panel .commercial-error { color: #ffc0c9; }
-.proposal-commercial-panel .commercial-success { color: #067451; }
-.dark .proposal-commercial-panel .commercial-success { color: #6be0b5; }
 .commercial-current { padding: 20px 0; border-bottom: 1px solid var(--pc-line); }
 .commercial-current > span { display: block; font-size: 13px; font-weight: 600; margin-bottom: 8px; }
 .commercial-current .proposal-decision select { max-width: none; min-width: 0; }

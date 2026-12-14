@@ -12,15 +12,8 @@ import './proposal-commercial.css';
 import { confirmAction } from '../../components/common/confirmAction';
 
 export function ProposalCommercialPanel({ project }: { project: ProjectSimulation }) {
-  const state = useSimulationStore(
-      useShallow((s) => ({
-        syncSettings: s.syncSettings,
-        sessionGeneration: s.sessionGeneration,
-        projects: s.projects,
-        addProposalCommercialReport: s.addProposalCommercialReport,
-      })),
-    ),
-    current = commercialState(project);
+  const state = useSimulationStore(useShallow((s) => ({ syncSettings: s.syncSettings, sessionGeneration: s.sessionGeneration, projects: s.projects, addProposalCommercialReport: s.addProposalCommercialReport })));
+  const current = commercialState(project);
   const [editing, setEditing] = useState(false), [note, setNote] = useState('');
   const [status, setStatus] = useState<ProposalDecision>(current.status);
   const [ownerId, setOwnerId] = useState(current.ownerId || '');
@@ -60,6 +53,21 @@ export function ProposalCommercialPanel({ project }: { project: ProjectSimulatio
     setPromote(true);
     setFeedback('');
   };
+  const discard = async () => {
+    if (!note.trim() || (await confirmAction({ title: 'Descartar reporte', message: '¿Descartar este reporte sin guardar?', confirmLabel: 'Descartar', tone: 'danger' }))) setEditing(false);
+  };
+  const save = (event: React.FormEvent) => {
+    event.preventDefault();
+    if (saving) return;
+    setSaving(true);
+    const result = state.addProposalCommercialReport(project.id, { status, note, ownerId: ownerId || undefined, ownerName: candidates.get(ownerId) }, promote);
+    setSaving(false);
+    if (result.success) {
+      setEditing(false);
+      setNote('');
+    }
+    setFeedback(result.success ? 'Reporte guardado en este equipo. Se enviará al sincronizar.' : result.error || 'No se pudo guardar el reporte.');
+  };
   const reportBody = (report: ProposalCommercialReport) => (
     <div className="commercial-report-body">
       <p className="commercial-report-note">{report.note}</p>
@@ -85,44 +93,10 @@ export function ProposalCommercialPanel({ project }: { project: ProjectSimulatio
         )}
       </div>
       {editing && (
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (saving) return;
-            setSaving(true);
-            const result = state.addProposalCommercialReport(
-              project.id,
-              { status, note, ownerId: ownerId || undefined, ownerName: candidates.get(ownerId) },
-              promote,
-            );
-            setSaving(false);
-            if (result.success) {
-              setEditing(false);
-              setNote('');
-              setFeedback('Reporte guardado en este equipo. Se enviará al sincronizar.');
-            } else setFeedback(result.error || 'No se pudo guardar el reporte.');
-          }}
-        >
+        <form onSubmit={save}>
           <div className="commercial-form-title">
             <h4>Nuevo reporte</h4>
-            <button
-              type="button"
-              aria-label="Cancelar nuevo reporte"
-              onClick={async () => {
-                if (
-                  !note.trim() ||
-                  (await confirmAction({
-                    title: 'Descartar reporte',
-                    message: '¿Descartar este reporte sin guardar?',
-                    confirmLabel: 'Descartar',
-                    tone: 'danger',
-                  }))
-                )
-                  setEditing(false);
-              }}
-            >
-              <X size={16} />
-            </button>
+            <button type="button" aria-label="Cancelar nuevo reporte" onClick={discard}><X size={16} /></button>
           </div>
           <label>
             Estado del reporte
@@ -139,15 +113,8 @@ export function ProposalCommercialPanel({ project }: { project: ProjectSimulatio
           </label>
           <label>
             Nota del reporte
-            <textarea
-              required
-              rows={4}
-              maxLength={4000}
-              disabled={!editable}
-              value={note}
-              onChange={(event) => setNote(event.target.value)}
-              placeholder="Qué ocurrió, decisión del cliente y próximo paso"
-            />
+            <textarea required rows={4} maxLength={4000} disabled={!editable} value={note} onChange={(event) => setNote(event.target.value)}
+              placeholder="Qué ocurrió, decisión del cliente y próximo paso" />
           </label>
           <label className="commercial-promote">
             <input type="checkbox" checked={promote} disabled={!editable} onChange={(event) => setPromote(event.target.checked)} />
@@ -155,23 +122,7 @@ export function ProposalCommercialPanel({ project }: { project: ProjectSimulatio
           </label>
           <p className="commercial-help">La fecha y el identificador se asignan automáticamente. Un reporte guardado conserva su contenido.</p>
           <div className="commercial-actions">
-            <button
-              type="button"
-              onClick={async () => {
-                if (
-                  !note.trim() ||
-                  (await confirmAction({
-                    title: 'Descartar reporte',
-                    message: '¿Descartar este reporte sin guardar?',
-                    confirmLabel: 'Descartar',
-                    tone: 'danger',
-                  }))
-                )
-                  setEditing(false);
-              }}
-            >
-              Cancelar
-            </button>
+            <button type="button" onClick={discard}>Cancelar</button>
             <button className="commercial-save" disabled={!editable || saving || !note.trim()}>Guardar reporte</button>
           </div>
         </form>
@@ -180,25 +131,20 @@ export function ProposalCommercialPanel({ project }: { project: ProjectSimulatio
       {!reports.length && !editing && (
         <p className="commercial-no-reports">Aún no hay reportes. Registra una conversación o una decisión para conservar el seguimiento.</p>
       )}
-      {reports.map((report, index) =>
-        index === 0 ? (
+      {reports.map((report, index) => {
+        const when = <time dateTime={report.createdAt}>{new Date(report.createdAt).toLocaleString('es-DO')}</time>;
+        return index === 0 ? (
           <article className="commercial-report commercial-latest" key={report.id}>
-            <header>
-              <h4>{PROPOSAL_DECISIONS[report.status]}</h4>
-              <time dateTime={report.createdAt}>{new Date(report.createdAt).toLocaleString('es-DO')}</time>
-            </header>
+            <header><h4>{PROPOSAL_DECISIONS[report.status]}</h4>{when}</header>
             {reportBody(report)}
           </article>
         ) : (
           <details className="commercial-report" key={report.id}>
-            <summary>
-              <strong>{PROPOSAL_DECISIONS[report.status]}</strong>
-              <time dateTime={report.createdAt}>{new Date(report.createdAt).toLocaleString('es-DO')}</time>
-            </summary>
+            <summary><strong>{PROPOSAL_DECISIONS[report.status]}</strong>{when}</summary>
             {reportBody(report)}
           </details>
-        ),
-      )}
+        );
+      })}
       {!editable && <p className="commercial-help">Solo lectura. Revisa permisos, papelera o conflictos antes de editar.</p>}
     </section>
   );

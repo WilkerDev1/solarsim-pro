@@ -1,7 +1,7 @@
 .proposal-group-controls { display: inline-flex; }
 .proposal-group-trigger {
   display: inline-flex; align-items: center; gap: 5px; padding: 4px 6px; font-size: 12px; color: #536174; background: transparent; border: 0;
-  border-radius: 5px; cursor: pointer;
+  border-radius: 5px; cursor: context-menu;
 }
 .proposal-group-trigger:hover { background: #e8f7f0; color: #067451; }
 .dark .proposal-group-trigger { color: #abb4c0; }
@@ -60,4 +60,3 @@
 .proposal-group-context button:hover, .proposal-group-context button:focus-visible { background: #e8f7f0; color: #067451; outline: none; }
 .dark .proposal-group-context { background: #1c1f23; color: #f1f3f5; border-color: #363b43; }
 .dark .proposal-group-context button:hover, .dark .proposal-group-context button:focus-visible { background: #123d30; color: #6be0b5; }
-.proposal-group-trigger { cursor: context-menu; }
