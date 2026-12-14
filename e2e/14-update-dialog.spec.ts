@@ -73,6 +73,7 @@ for (const theme of ['light', 'dark'] as const) {
 
     // La lista es más larga que la ventana, pero la app no se puede correr fuera de su área (ni el documento ni su raíz).
     await expectRootFixed(page);
+    await shot(page, `aviso-version-minima-1440x834-${theme === 'dark' ? 'oscuro' : 'claro'}.png`);
 
     await notice.getByRole('button', { name: 'Buscar actualización' }).click();
     const dialog = page.getByRole('dialog', { name: 'Actualizaciones de SolarSim Pro' });
