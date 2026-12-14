@@ -139,6 +139,3 @@ export function anchorForPath(path: string): FieldAnchor | undefined {
   if (index !== undefined && index > 0 && /^specs\.batteries\[\]\.(dodPct|efficiencyPct)$/.test(def.path) && row) return { path, place, target: row, precision: 'row', note: def.note };
   return { path, place, target: def.anchor.replace('{i}', String(index ?? 0)), precision: 'control' };
 }
-
-/** `true` si el valor es el id de una sección del dock. */
-export const isSectionAnchorId = (id: string): boolean => SECTION_IDS.has(id);

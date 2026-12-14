@@ -35,8 +35,6 @@ export function formatInvertersSummary(specs: SystemSpecs): string {
   return inverters
     .map((inv) => {
       const brand = inv.brandModel || `${inv.powerKW} kW`;
-      const prefix = brand.toLowerCase().startsWith('inversor') ? '' : 'Inversor ';
-      const unit = inv.count === 1 ? 'Inversor' : 'Inversores';
       const cleanBrand = brand.replace(/^inversor(?:es)?\s+/i, '').trim();
       return `${inv.count} ${inv.count === 1 ? 'Inversor' : 'Inversores'} ${cleanBrand}`;
     })

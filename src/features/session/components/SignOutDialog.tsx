@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useRef } from 'react';
+import React, { useId } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { Loader2 } from 'lucide-react';
 import { useSimulationStore } from '../../../store/useSimulationStore';
@@ -6,7 +6,7 @@ import { SyncService } from '../../../services/syncService';
 import { isServerBlocked } from '../../../services/clientVersionGate';
 import { cloudAccess } from '../cloudAccess';
 import { pendingChanges, pendingChangesText, pendingCountText, type PendingChanges } from '../pendingChanges';
-import { mutedText, primarySmallClass, secondaryClass, useOnline } from './gateUi';
+import { GateDialog, mutedText, primarySmallClass, secondaryClass, useOnline } from './gateUi';
 
 /** Contenido del aviso (presentación pura; lo usan el diálogo y las pruebas). */
 export const SignOutDialogView: React.FC<{
@@ -58,24 +58,10 @@ const OpenSignOutDialog: React.FC = () => {
   })));
   const online = useOnline();
   const titleId = useId();
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const element = ref.current;
-    if (element && !element.open) element.showModal?.();
-    return () => { if (element?.open) element.close(); };
-  }, []);
   // `write`: una cuenta que pasó a LECTOR no puede subir lo que dejó pendiente.
   const access = cloudAccess(state.sync, { online, write: true, outdated: isServerBlocked(SyncService.cleanUrl(state.sync.serverUrl)) });
   return (
-    <dialog
-      ref={ref}
-      aria-modal="true"
-      aria-labelledby={titleId}
-      data-testid="sign-out-dialog"
-      onCancel={(event) => { event.preventDefault(); state.cancelSignOut(); }}
-      onKeyDown={(event) => event.stopPropagation()}
-      className={`${state.isDark ? 'dark ' : ''}m-auto w-[calc(100%-2rem)] max-w-md rounded-xl border border-[#dce2e8] bg-white p-6 text-[#182230] shadow-2xl backdrop:bg-black/50 dark:border-[#363b43] dark:bg-[#1c1f23] dark:text-[#f1f3f5]`}
-    >
+    <GateDialog testId="sign-out-dialog" titleId={titleId} isDark={state.isDark} onDismiss={state.cancelSignOut}>
       <SignOutDialogView
         titleId={titleId}
         pending={pendingChanges({ ...state, syncSettings: state.sync })}
@@ -87,6 +73,6 @@ const OpenSignOutDialog: React.FC = () => {
         onKeep={state.keepAndSignOut}
         onCancel={state.cancelSignOut}
       />
-    </dialog>
+    </GateDialog>
   );
 };

@@ -15,7 +15,6 @@ import { assistantOwner } from '../../assistant/tools';
 import { store } from '../nativeTools';
 
 export type PublicationValidityDays = 7 | 15 | 30;
-export const PUBLICATION_VALIDITY_DAYS: readonly PublicationValidityDays[] = [7, 15, 30];
 export const DEFAULT_PUBLICATION_VALIDITY_DAYS: PublicationValidityDays = 15;
 
 export interface PublicationState {

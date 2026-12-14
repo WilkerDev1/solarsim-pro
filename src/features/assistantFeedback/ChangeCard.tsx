@@ -29,12 +29,6 @@ export interface ChangeCardProps {
   framed?: boolean;
 }
 
-const TONE: Record<ChangeCardView['tone'], string> = {
-  applied: 'text-emerald-300',
-  pending: 'text-[#f3d98b]',
-  neutral: 'text-[#bac7d8]',
-  error: 'text-[#ffb5bd]',
-};
 /** Acento de la tarjeta por tono: una franja a la izquierda y el círculo del icono (sin cajas grandes de color). */
 const ACCENT: Record<ChangeCardView['tone'], { edge: string; icon: string }> = {
   applied: { edge: 'border-l-[#5fd6ad]', icon: 'bg-[#5fd6ad]/15 text-[#8ff0cb]' },

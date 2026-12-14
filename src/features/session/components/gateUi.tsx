@@ -31,6 +31,29 @@ export function useFocusOnChange(ref: React.RefObject<HTMLElement | null>, key: 
   }, [key, ref]);
 }
 
+/** Diálogo modal nativo de la sesión: se abre al montarse y se cierra al desmontarse; Escape pasa por `onDismiss`. */
+export const GateDialog: React.FC<{ testId: string; titleId: string; isDark: boolean; onDismiss: () => void; children: React.ReactNode }> = ({ testId, titleId, isDark, onDismiss, children }) => {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const element = ref.current;
+    if (element && !element.open) element.showModal?.();
+    return () => { if (element?.open) element.close(); };
+  }, []);
+  return (
+    <dialog
+      ref={ref}
+      aria-modal="true"
+      aria-labelledby={titleId}
+      data-testid={testId}
+      onCancel={(event) => { event.preventDefault(); onDismiss(); }}
+      onKeyDown={(event) => event.stopPropagation()}
+      className={`${isDark ? 'dark ' : ''}m-auto w-[calc(100%-2rem)] max-w-md rounded-xl border border-[#dce2e8] bg-white p-6 text-[#182230] shadow-2xl backdrop:bg-black/50 dark:border-[#363b43] dark:bg-[#1c1f23] dark:text-[#f1f3f5]`}
+    >
+      {children}
+    </dialog>
+  );
+};
+
 export function useOnline(): boolean {
   const [online, setOnline] = useState(() => typeof navigator === 'undefined' || navigator.onLine !== false);
   useEffect(() => {

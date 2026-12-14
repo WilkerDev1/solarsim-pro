@@ -202,15 +202,3 @@ export function useChatAnnouncement(busy: boolean, outcome: () => string) {
   }, [busy]);
   return message;
 }
-
-/** Segundos transcurridos mientras `active`; vuelve a cero al terminar. */
-export function useElapsedSeconds(active: boolean) {
-  const [seconds, setSeconds] = useState(0);
-  useEffect(() => {
-    if (!active) { setSeconds(0); return; }
-    const started = Date.now();
-    const timer = setInterval(() => setSeconds(Math.floor((Date.now() - started) / 1000)), 1000);
-    return () => clearInterval(timer);
-  }, [active]);
-  return seconds;
-}

@@ -334,7 +334,6 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
   };
   const patchMessage = (id: string, update: (m: SessionAssistantMessage) => SessionAssistantMessage) =>
     set({ messages: state.messages.map((m) => (m.id === id && m.role === 'assistant' ? update(m) : m)) });
-  const findAssistant = (id: string) => state.messages.find((m): m is SessionAssistantMessage => m.id === id && m.role === 'assistant');
 
   const clearAll = () => {
     controller?.abort('reset');

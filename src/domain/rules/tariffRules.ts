@@ -139,15 +139,3 @@ export function loadProfileChange(preset: LoadProfileChoice): Partial<SystemSpec
 export function daytimeSliderChange(value: number): Partial<SystemSpecs> {
   return { daytimeLoadRatio: value, daytimeSelfConsumptionRatio: value, loadProfilePreset: 'custom' };
 }
-
-/** Contexto de los planes de tarifa a partir de la propuesta (lo que arma `RatesFields`). */
-export function tariffChangeContext(project: ProjectSimulation, matrix: TariffMatrix | undefined | null, dopExchangeRate: number): ChangeContext {
-  return {
-    matrix,
-    avgMonthlyConsumption: averageMonthlyConsumption(project),
-    dopExchangeRate,
-    rates: project.rates,
-    loadProfilePreset: project.specs?.loadProfilePreset,
-    canWriteSpecs: true,
-  };
-}

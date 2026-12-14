@@ -3,7 +3,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { Download, Loader2, RotateCw, Wifi } from 'lucide-react';
 import { useSimulationStore } from '../../../store/useSimulationStore';
 import { getRuntimeConfig, desktopUpdater, isElectron } from '../../../platform/runtime';
-import { getWriterLockStatus, subscribeWriterLock, type WriterLockStatus } from '../../../platform/webStorageGuard';
+import { getWriterLockStatus, subscribeWriterLock } from '../../../platform/webStorageGuard';
 import { accessGateStage, canRunBootstrapInTab, NO_ACCOUNT_TEXT } from '../accessGate';
 import { BOOTSTRAP_STEP_LABELS, CRITICAL_BOOTSTRAP_STEPS, OFFLINE_FIRST_RUN_TEXT, configuredScopes, type CriticalBootstrapStep } from '../accessBootstrap';
 import { SIGN_IN_OFFLINE_TEXT } from '../passwordChange';

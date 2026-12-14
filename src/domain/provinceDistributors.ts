@@ -7,7 +7,6 @@
  * provincia; la principal de la provincia. Nunca toca lo guardado: si la provincia de una propuesta cambia a una donde su
  * distribuidora no da servicio, `distributorMismatch` lo dice y quien llama avisa y ofrece el cambio.
  */
-import { RD_PROVINCES } from '../data/rdProvinces';
 import type { UtilityDistributor } from '../types/tariffs';
 
 const NORTE: readonly UtilityDistributor[] = ['EDENORTE'];
