@@ -3,7 +3,7 @@ import { calculateProjectFinancialSummary } from '../../engine/financeEngine';
 import { clientProposals, filterClients, linkedProposalCounts, summarizeClient } from '../../utils/clientSummary';
 import type { ClientRecord } from '../../types/client';
 import { visibleAssistantProjects } from '../assistant/tools';
-import { canWriteWorkspace, workspaceReadOnlyMessage, fingerprint, pickFields, proposalCard, requireEditableProject, store, type NativeHandler } from './nativeTools';
+import { editProject, proposalCard, ready, readyProject, requireEditableProject, requireWriter, store, type NativeHandler } from './nativeTools';
 
 const INPUT_FIELDS = ['kind', 'name', 'taxId', 'phone', 'email', 'address', 'province', 'notes'] as const;
 const pickInput = (args: Record<string, unknown>) =>
@@ -14,7 +14,6 @@ function findClient(id: string): ClientRecord {
   if (!client) throw new Error('Cliente no encontrado en este espacio. Usa search_clients.');
   return client;
 }
-const requireWriter = () => { if (!canWriteWorkspace()) throw new Error(workspaceReadOnlyMessage()); };
 const clientData = (c: ClientRecord, proposalCount = 0) => ({
   id: c.id, kind: c.kind, kindLabel: CLIENT_KINDS[c.kind], name: c.name, taxId: c.taxId, phone: c.phone, email: c.email,
   address: c.address, province: c.province, notes: c.notes, proposalCount,
@@ -46,20 +45,17 @@ const getClient: NativeHandler = (args) => {
 const createClient: NativeHandler = (args) => {
   requireWriter();
   const input = { kind: 'empresa', ...pickInput(args), name: String(args.name) };
-  return {
-    data: { status: 'ready' },
-    plan: {
-      title: `Nuevo cliente: ${input.name}`, targetType: 'client',
-      changes: Object.entries(input).filter(([, v]) => v).map(([k, v]) => ({ label: k, value: String(v).slice(0, 120) })),
-      execute() {
-        requireWriter();
-        const result = store().createClientRecord(input as Parameters<ReturnType<typeof store>['createClientRecord']>[0]);
-        if (!result.ok) throw new Error(result.error);
-        // The directory syncs with CAS; removing a client is a separate, confirmed action (delete_client).
-        return { targetId: result.client.id, data: { clientId: result.client.id }, cards: [{ type: 'client', id: result.client.id, title: result.client.name }] };
-      },
+  return ready({
+    title: `Nuevo cliente: ${input.name}`, targetType: 'client',
+    changes: Object.entries(input).filter(([, v]) => v).map(([k, v]) => ({ label: k, value: String(v).slice(0, 120) })),
+    execute() {
+      requireWriter();
+      const result = store().createClientRecord(input as Parameters<ReturnType<typeof store>['createClientRecord']>[0]);
+      if (!result.ok) throw new Error(result.error);
+      // The directory syncs with CAS; removing a client is a separate, confirmed action (delete_client).
+      return { targetId: result.client.id, data: { clientId: result.client.id }, cards: [{ type: 'client', id: result.client.id, title: result.client.name }] };
     },
-  };
+  });
 };
 
 const updateClient: NativeHandler = (args) => {
@@ -67,19 +63,16 @@ const updateClient: NativeHandler = (args) => {
   const client = findClient(args.id);
   const updates = pickInput(args);
   if (!Object.keys(updates).length) throw new Error('Indica al menos un campo a cambiar.');
-  return {
-    data: { status: 'ready' },
-    plan: {
-      title: `Cliente ${client.name}`, targetType: 'client',
-      changes: Object.entries(updates).map(([k, v]) => ({ label: k, value: `${String((client as unknown as Record<string, unknown>)[k] ?? '')} → ${v}`.slice(0, 160) })),
-      execute() {
-        requireWriter();
-        const result = store().updateClientRecord(client.id, updates);
-        if (!result.ok) throw new Error(result.error);
-        return { targetId: client.id };
-      },
+  return ready({
+    title: `Cliente ${client.name}`, targetType: 'client',
+    changes: Object.entries(updates).map(([k, v]) => ({ label: k, value: `${String((client as unknown as Record<string, unknown>)[k] ?? '')} → ${v}`.slice(0, 160) })),
+    execute() {
+      requireWriter();
+      const result = store().updateClientRecord(client.id, updates);
+      if (!result.ok) throw new Error(result.error);
+      return { targetId: client.id };
     },
-  };
+  });
 };
 
 /** Links (or unlinks with clientId null) a proposal; the printed client data in the document never changes. */
@@ -87,39 +80,25 @@ const linkProposal: NativeHandler = (args) => {
   const project = requireEditableProject(args.proposalId);
   const clientId: string | null = args.clientId ?? null;
   const client = clientId ? findClient(clientId) : undefined;
-  return {
-    data: { status: 'ready' },
-    plan: {
-      title: client ? `Enlazar ${project.client.projectId || project.id} con ${client.name}` : `Desenlazar cliente de ${project.client.projectId || project.id}`,
-      targetType: 'project', changes: [{ label: 'Cliente del directorio', value: client?.name ?? '(ninguno)' }],
-      execute() {
-        const current = requireEditableProject(args.proposalId);
-        const before = pickFields(current, ['clientId']);
-        const result = store().linkProposalToClient(current.id, clientId);
-        if (!result.ok) throw new Error(result.error);
-        const after = store().projects.find((p) => p.id === current.id)!;
-        return { targetId: current.id, undo: { before, fields: ['clientId'], afterFingerprint: fingerprint(pickFields(after, ['clientId'])) } };
-      },
-    },
-  };
+  const code = project.client.projectId || project.id;
+  return readyProject(client ? `Enlazar ${code} con ${client.name}` : `Desenlazar cliente de ${code}`,
+    [{ label: 'Cliente del directorio', value: client?.name ?? '(ninguno)' }],
+    () => editProject(args.proposalId, ['clientId'], (current) => store().linkProposalToClient(current.id, clientId)));
 };
 
 const deleteClient: NativeHandler = (args) => {
   requireWriter();
   const client = findClient(args.id);
   const linked = clientProposals(visibleAssistantProjects(), client.id).length;
-  return {
-    data: { status: 'ready' },
-    plan: {
-      title: `Eliminar cliente ${client.name}`, targetType: 'client',
-      changes: [{ label: 'Propuestas enlazadas', value: `${linked} (se desenlazan; sus datos impresos no cambian)` }],
-      execute() {
-        requireWriter();
-        if (!store().deleteClientRecord(client.id)) throw new Error('No se pudo eliminar el cliente.');
-        return { targetId: client.id };
-      },
+  return ready({
+    title: `Eliminar cliente ${client.name}`, targetType: 'client',
+    changes: [{ label: 'Propuestas enlazadas', value: `${linked} (se desenlazan; sus datos impresos no cambian)` }],
+    execute() {
+      requireWriter();
+      if (!store().deleteClientRecord(client.id)) throw new Error('No se pudo eliminar el cliente.');
+      return { targetId: client.id };
     },
-  };
+  });
 };
 
 export const CLIENT_TOOL_HANDLERS: Record<string, NativeHandler> = {

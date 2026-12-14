@@ -64,8 +64,6 @@ export const ACCOUNT_ERROR_CODES = {
   passwordUnchanged: 'password_unchanged',
 } as const;
 
-export type AccountErrorCode = (typeof ACCOUNT_ERROR_CODES)[keyof typeof ACCOUNT_ERROR_CODES];
-
 /** Body of `POST /api/auth/register`, identical in the API and in the web edge. */
 export const REGISTRATION_DISABLED_BODY = {
   error: 'El registro público está cerrado: pide tu cuenta al administrador.',
@@ -165,9 +163,6 @@ export interface TeamAccount {
   phone: string | null;
   jobTitle: string | null;
 }
-
-/** `POST /api/users` and `POST /api/users/:id/reset-password`: the temporary password, shown once (`no-store`). */
-export interface TemporaryPasswordResponse { success: true; user: TeamAccount; temporaryPassword: string; }
 
 /** `GET/PATCH /api/me/profile`: the signed-in account (not the company letterhead). */
 export interface AccountProfile {

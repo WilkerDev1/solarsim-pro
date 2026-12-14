@@ -1,9 +1,12 @@
+import { PRICE_HISTORY_TOOL_LIMITS, agentPriceHistory } from '../../../shared/agentTools/priceHistory';
+import { SyncService } from '../../services/syncService';
+import { mergePriceHistory } from '../equipmentPrices/priceHistory';
 import { auditCatalog, type CatalogAuditCode } from '../../utils/catalogAudit';
 import { CATALOG_AUDIT_CODE_LABELS } from '../../../shared/catalogAuditCodes';
 import { genericPriceDecision } from '../../../shared/equipmentPrices';
 import { effectiveGenericPrice, priceFeatureActive } from '../../store/slices/equipmentPriceSlice';
 import { visibleAssistantEquipment, visibleAssistantProjects } from '../assistant/tools';
-import { canWriteWorkspace, workspaceReadOnlyMessage, findVisibleEquipment, fingerprint, store, type NativeHandler } from './nativeTools';
+import { findVisibleEquipment, fingerprint, ready, requireWriter, store, type NativeHandler } from './nativeTools';
 
 const STOCK_LABEL = { in_stock: 'En stock', on_order: 'Bajo pedido', out_of_stock: 'Agotado', consult: 'Consultar' } as const;
 const normalize = (s: unknown) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
@@ -56,7 +59,7 @@ function genericPriceNote(equipmentId: string, priceUSD: number): string | undef
 
 const updateSupplierPrice: NativeHandler = (args) => {
   const check = () => {
-    if (!canWriteWorkspace()) throw new Error(workspaceReadOnlyMessage());
+    requireWriter();
     const item = findVisibleEquipment(args.equipmentId);
     if (store().equipmentConflicts[item.id]) throw new Error('Resuelve primero el conflicto del equipo.');
     const offer = item.supplierPrices?.find((o) => o.id === args.offerId);
@@ -69,31 +72,46 @@ const updateSupplierPrice: NativeHandler = (args) => {
     ...(args.priceUSD !== undefined ? [{ label: 'Precio USD', value: `${offer.priceUSD} → ${args.priceUSD}` }] : []),
     ...(args.stockStatus ? [{ label: 'Disponibilidad', value: `${STOCK_LABEL[offer.stockStatus || 'consult']} → ${STOCK_LABEL[args.stockStatus as keyof typeof STOCK_LABEL]}` }] : []),
   ];
-  return {
-    data: { status: 'ready' },
-    plan: {
-      title: `${item.displayName} · ${offer.supplierName}`, targetType: 'equipment', changes,
-      execute() {
-        const fresh = check();
-        const before = { supplierPrices: structuredClone(fresh.item.supplierPrices) };
-        // An explicit USD price replaces the original DOP quote, as in the supplier editor.
-        const priceChange = args.priceUSD !== undefined ? { priceUSD: args.priceUSD, currency: 'USD' as const, priceDOP: undefined } : {};
-        // ADR 0006: the price change is recorded with source `agent` (never a prompt: the tool may run unattended).
-        const priceObservationIds = store().addOrUpdateSupplierPrice(fresh.item.id, { ...fresh.offer, ...priceChange, ...(args.stockStatus ? { stockStatus: args.stockStatus } : {}) }, { priceSource: 'agent' });
-        const after = store().equipmentCatalog.find((e) => e.id === fresh.item.id)!;
-        const genericPrice = args.priceUSD !== undefined ? genericPriceNote(fresh.item.id, Number(args.priceUSD)) : undefined;
-        return {
-          targetId: fresh.item.id,
-          data: genericPrice ? { genericPrice } : undefined,
-          undo: { before, afterFingerprint: fingerprint({ supplierPrices: after.supplierPrices }), ...(priceObservationIds.length ? { priceObservationIds } : {}) },
-        };
-      },
+  return ready({
+    title: `${item.displayName} · ${offer.supplierName}`, targetType: 'equipment', changes,
+    execute() {
+      const fresh = check();
+      const before = { supplierPrices: structuredClone(fresh.item.supplierPrices) };
+      // An explicit USD price replaces the original DOP quote, as in the supplier editor.
+      const priceChange = args.priceUSD !== undefined ? { priceUSD: args.priceUSD, currency: 'USD' as const, priceDOP: undefined } : {};
+      // ADR 0006: the price change is recorded with source `agent` (never a prompt: the tool may run unattended).
+      const priceObservationIds = store().addOrUpdateSupplierPrice(fresh.item.id, { ...fresh.offer, ...priceChange, ...(args.stockStatus ? { stockStatus: args.stockStatus } : {}) }, { priceSource: 'agent' });
+      const after = store().equipmentCatalog.find((e) => e.id === fresh.item.id)!;
+      const genericPrice = args.priceUSD !== undefined ? genericPriceNote(fresh.item.id, Number(args.priceUSD)) : undefined;
+      return {
+        targetId: fresh.item.id,
+        data: genericPrice ? { genericPrice } : undefined,
+        undo: { before, afterFingerprint: fingerprint({ supplierPrices: after.supplierPrices }), ...(priceObservationIds.length ? { priceObservationIds } : {}) },
+      };
     },
+  });
+};
+
+/** Solo lectura (ADR 0006 §6): el historial se pide al servidor con la sesión actual más lo pendiente del usuario; nunca se guarda. */
+const getPriceHistory: NativeHandler = async (args) => {
+  const s = store();
+  const { serverUrl, authToken } = s.syncSettings;
+  if (!priceFeatureActive(s) || !authToken) throw new Error('El historial de precios requiere una sesión iniciada con el servidor.');
+  const item = findVisibleEquipment(String(args.equipmentId));
+  const limit = Number.isInteger(args.limit) ? Number(args.limit) : PRICE_HISTORY_TOOL_LIMITS.defaultLimit;
+  const result = await SyncService.fetchPriceHistory(serverUrl, authToken, item.id, { limit });
+  if (result.status === 'unsupported') throw new Error('El historial de precios no está disponible en este servidor.');
+  if (result.status === 'error') throw new Error(`No se pudo leer el historial de precios: ${result.error}`);
+  const fresh = store();
+  return {
+    data: agentPriceHistory({
+      equipmentId: item.id, equipmentName: item.displayName, records: mergePriceHistory(result.observations, fresh, item.id),
+      generic: effectiveGenericPrice(fresh, item.id), hasMore: result.nextBefore !== null, suppliers: result.suppliers,
+    }),
   };
 };
 
 export const CATALOG_TOOL_HANDLERS: Record<string, NativeHandler> = {
-  audit_catalog: auditCatalogTool,
-  list_supplier_offers: listSupplierOffers,
-  update_supplier_price: updateSupplierPrice,
+  audit_catalog: auditCatalogTool, list_supplier_offers: listSupplierOffers, update_supplier_price: updateSupplierPrice,
+  get_price_history: getPriceHistory,
 };

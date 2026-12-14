@@ -86,9 +86,6 @@ const PLACEHOLDERS: Record<string, (ctx: DocumentTextContext) => string> = {
   companyname: (ctx) => ctx.companyName, empresa: (ctx) => ctx.companyName, validitydays: (ctx) => String(ctx.quoteValidityDays),
 };
 
-/** Placeholders admitidos en cualquier texto (`{cliente}` es alias de `{clientName}`). */
-export const DOCUMENT_TEXT_PLACEHOLDERS = ['{clientName}', '{cliente}', '{contactName}', '{clientPhone}', '{clientEmail}', '{companyName}', '{validityDays}'] as const;
-
 /** Sustituye los placeholders conocidos; los desconocidos quedan literales. */
 export function interpolate(text: string, ctx: DocumentTextContext): string {
   return text.replace(/\{([a-zA-Z]+)\}/g, (match, name: string) => {

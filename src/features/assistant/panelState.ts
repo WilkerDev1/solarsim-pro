@@ -12,7 +12,7 @@
  *   viva, se deshizo o está en la papelera.
  * - `assistantPanelBlock`: qué hace el panel con un modal o la papelera encima.
  */
-import type { ChangeCardInput } from '../assistantFeedback';
+import type { ChangeCardInput } from '../assistantFeedback/changeCardModel';
 import type { AssistantSessionState, SessionAssistantMessage } from './session/assistantSession';
 import type { AgentActivityEntry, PendingAgentAction } from '../../store/slices/agentSlice';
 import type { AssistantToolResponse } from '../agentTools/appAssistant/toolset';

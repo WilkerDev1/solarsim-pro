@@ -31,16 +31,6 @@ export function editEquipmentGroup<K extends EquipmentKind>(specs: SystemSpecs, 
  */
 export function normalizeEquipmentEdit(current: SystemSpecs, patch: Partial<SystemSpecs>): SystemSpecs { return applyLegacyEquipmentPatch(current, patch); }
 
-/**
- * Specs de una propuesta NUEVA sacada del caso de referencia: los grupos de paneles no heredan la degradación de la
- * referencia (0.5 %). En modo simple `resolveAnnualDegradationPct` prioriza el valor del grupo sobre el del sistema,
- * así que ese 0.5 anularía en silencio lo que el usuario configuró. Sin valor propio, el grupo usa `specs.annualDegradation`.
- */
-export function withoutInheritedPanelDegradation(specs: SystemSpecs): SystemSpecs {
-  if (!specs.panels?.some((group) => group.annualDegradation !== undefined)) return specs;
-  return { ...specs, panels: specs.panels.map(({ annualDegradation: _inherited, ...group }) => group) };
-}
-
 /** Catalog field that sizes each kind of group. */
 const MAGNITUDE = { panel: 'powerW', inverter: 'powerKW', battery: 'capacityKWh' } as const;
 

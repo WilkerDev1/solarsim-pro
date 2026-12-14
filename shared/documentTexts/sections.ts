@@ -92,8 +92,3 @@ export function isDocumentSectionId(id: unknown): id is DocumentSectionId {
 
 /** Nombre de una sección en el dock (y en mensajes al usuario). */
 export function sectionLabel(id: DocumentSectionId | string): string { return isDocumentSectionId(id) ? DOCUMENT_SECTIONS[id].label : id; }
-
-/** Secciones visibles por defecto: todas salvo las confidenciales. */
-export function defaultSectionVisibility(): Record<DocumentSectionId, boolean> {
-  return Object.fromEntries(DOCUMENT_SECTION_IDS.map((id) => [id, !DOCUMENT_SECTIONS[id].confidential])) as Record<DocumentSectionId, boolean>;
-}

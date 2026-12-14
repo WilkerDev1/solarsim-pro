@@ -15,11 +15,6 @@ export const isIrrDefined = (summary: ReturnIndicatorFields | null | undefined):
 
 const finite = (value: unknown): number => (typeof value === 'number' && Number.isFinite(value) ? value : Number(value) || 0);
 
-/** «3.0 años» o «No se recupera». `digits` como el resto de la vista (1 por defecto). */
-export function paybackText(summary: ReturnIndicatorFields | null | undefined, digits = 1, unit = ' años'): string {
-  return isPaybackReached(summary) ? `${finite(summary?.paybackYears).toFixed(digits)}${unit}` : PAYBACK_NOT_REACHED_LABEL;
-}
-
 /** «30.9%» o «No aplica». */
 export function irrText(summary: ReturnIndicatorFields | null | undefined, digits = 1): string {
   return isIrrDefined(summary) ? `${finite(summary?.irrPct).toFixed(digits)}%` : IRR_NOT_APPLICABLE_LABEL;

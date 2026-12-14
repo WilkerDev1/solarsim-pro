@@ -227,17 +227,7 @@ DEFINITIONS.push(...SECTION_TEXT_DEFINITIONS, ...PAGE_TEXT_DEFINITIONS);
 export const DOCUMENT_TEXT_DEFINITIONS: readonly DocumentTextDefinition[] = DEFINITIONS;
 
 const BY_KEY = new Map(DEFINITIONS.map((definition) => [definition.key, definition]));
-const BY_LEGACY_FIELD = new Map(DEFINITIONS.filter((d) => d.legacyField).map((definition) => [definition.legacyField!, definition]));
 
 export const DOCUMENT_TEXT_KEYS: readonly string[] = DEFINITIONS.map((d) => d.key);
 
 export function getDocumentTextDefinition(key: string): DocumentTextDefinition | undefined { return BY_KEY.get(key); }
-
-export function isDocumentTextKey(key: unknown): key is string { return typeof key === 'string' && BY_KEY.has(key); }
-
-/** Definición que guarda en un campo heredado (para migrar o publicar campos sueltos). */
-export function definitionForLegacyField(field: string): DocumentTextDefinition | undefined { return BY_LEGACY_FIELD.get(field); }
-
-export function documentTextsForSection(section: DocumentTextSection): DocumentTextDefinition[] {
-  return DEFINITIONS.filter((definition) => definition.section === section);
-}

@@ -11,13 +11,10 @@ import { useSimulationStore } from '../../../store/useSimulationStore';
 import { effectiveFeatureSettings } from '../../application/featurePolicy';
 import { energyCalculationMode, isBuiltInFeatureAvailable, netMeteringRegimeSelectorVisible, quotationsFeatureEnabled } from '../../../../shared/applicationFeatures';
 import { VIEW_LABELS, resolveNavigation, type NavigationState } from './navigation';
-import { effectiveGenericPrice, priceFeatureActive } from '../../../store/slices/equipmentPriceSlice';
 import { applyProjectEdits, diffProjectFields, type ProjectEditError, type ProjectFieldChange, type ProjectFieldEdit } from '../../../domain/projectEditTransaction';
 import { findProjectField, suggestFieldPaths } from '../../../domain/projectFields';
 import { pesoHintForRangeError } from '../../../domain/proposalCurrency';
-import {
-  operationsToEdits, proposeSystemSizing, tariffCodeError, type OperationContext, type OperationTranslation, type ProposalOperation,
-} from '../../../domain/proposalOperations';
+import { operationsToEdits, proposeSystemSizing, tariffCodeError, type OperationContext, type OperationTranslation, type ProposalOperation } from '../../../domain/proposalOperations';
 import { AUTOMATED_PRICING } from '../../../../shared/automatedProposalPolicy';
 import { operationsTouchPricing } from './pricingOps';
 import { editableFieldPaths, engineResults, proposalWarnings, type EngineResults } from '../../../domain/proposalSnapshot';
@@ -32,10 +29,7 @@ import type { UtilityDistributor } from '../../../types/tariffs';
 import type { AgentActivityEntry, AgentChange } from '../../../store/slices/agentSlice';
 import type { ProjectSimulation } from '../../../types';
 import { visibleAssistantEquipment } from '../../assistant/tools';
-import {
-  canWriteWorkspace, workspaceReadOnlyMessage, findVisibleEquipment, findVisibleProject, fingerprint, matchesFingerprint, pickFields, proposalCard, PROJECT_SECTIONS, requireEditableProject, store,
-  type AgentToolContext, type NativeHandler,
-} from '../nativeTools';
+import { addProject, findVisibleEquipment, findVisibleProject, fingerprint, matchesFingerprint, pickFields, pricingContext, proposalCard, PROJECT_SECTIONS, readyProject, requireEditableProject, requireWriter, store, type AgentToolContext, type NativeHandler } from '../nativeTools';
 import { assistantToolPorts, findInvoiceExtraction, rememberInvoiceExtraction, UNTRUSTED_DOCUMENT_NOTICE, type InvoiceExtraction, type ProposalView } from './ports';
 
 /** Lo que devuelve cada herramienta propia (el cuerpo de `functionResponse.response`, sin el estado ni el resumen vivo). */
@@ -55,6 +49,7 @@ export interface ToolPayload {
 const DISTRIBUTORS = ['EDEESTE', 'EDESUR', 'EDENORTE', 'CEPM'];
 const calculationMode = () => energyCalculationMode(effectiveFeatureSettings(store()));
 const unique = (list: string[]) => [...new Set(list)];
+const normalizeText = (value: string) => value.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
 const results = (before: ProjectSimulation | null, after: ProjectSimulation | null) => {
   const mode = calculationMode();
   return { before: before ? engineResults(before, mode) : null, after: after ? engineResults(after, mode) : null };
@@ -81,13 +76,7 @@ const activityOf = (ctx: AgentToolContext, editKey?: string): Pick<AgentActivity
 
 /** Contexto de las reglas: catálogo, tarifas, precio genérico (solo con sesión y la función activa) y lo que oculta la organización. */
 export function operationContext(): OperationContext {
-  const state = store();
-  return {
-    equipmentCatalog: state.equipmentCatalog, tariffMatrix: state.tariffMatrix,
-    genericPriceFor: (equipmentId) => (priceFeatureActive(state) ? effectiveGenericPrice(state, equipmentId) : null),
-    calculationMode: calculationMode(), now: Date.now(),
-    hidden: { netMeteringRegime: !netMeteringRegimeSelectorVisible(effectiveFeatureSettings(state)) },
-  };
+  return { ...pricingContext(), now: Date.now(), hidden: { netMeteringRegime: !netMeteringRegimeSelectorVisible(effectiveFeatureSettings(store())) } };
 }
 
 // ── get_proposal_state ──────────────────────────────────────────────────────────────────────
@@ -215,7 +204,7 @@ const editProposal: NativeHandler = (args, ctx) => {
 // ── suggest_equipment_alternative ───────────────────────────────────────────────────────────
 
 const EQUIPMENT_NOUN = { panel: 'panel', inverter: 'inversor', battery: 'batería' } as const;
-const sameName = (a: string, b: string) => a.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim().toLowerCase() === b.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
+const sameName = (a: string, b: string) => normalizeText(a).replace(/\s+/g, ' ') === normalizeText(b).replace(/\s+/g, ' ');
 
 /** Lo que dice la tarjeta y el resultado: qué se pidió, que no está en el catálogo, y qué se propone en su lugar. */
 export interface CatalogAlternative {
@@ -297,7 +286,6 @@ const sizeSystem: NativeHandler = (args) => {
 
 // ── create_proposal ─────────────────────────────────────────────────────────────────────────
 
-const normalizeText = (value: string) => value.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
 /** Nombres con que se reconoce una provincia: el completo y sus partes («Santo Domingo / Distrito Nacional», «Monseñor Nouel (Bonao)»). */
 const provinceAliases = (name: string) => unique([name, ...name.split(/[/()]/)].map(normalizeText).filter(Boolean));
 /**
@@ -375,8 +363,7 @@ function buildProposal(input: CreationInput, id: string): ProjectSimulation {
   return createNewProposal({
     source: 'assistant', defaults: state.defaultSimulationSettings,
     identity: { id, now: new Date().toISOString(), sequence: generateNextProjectSequence(state.projects), user, serverUrl: user ? state.syncSettings.serverUrl.trim().replace(/\/+$/, '') : undefined },
-    tariffMatrix: state.tariffMatrix, catalog: state.equipmentCatalog,
-    genericPriceFor: (equipmentId) => (priceFeatureActive(state) ? effectiveGenericPrice(state, equipmentId) : null),
+    tariffMatrix: state.tariffMatrix, catalog: state.equipmentCatalog, genericPriceFor: pricingContext().genericPriceFor,
     companyProfileId: issuer.id,
     customization: companyDocumentCustomization(issuer, state.defaultDocumentCustomization, state.documentTemplatesByCompany),
     client: input.client, monthlyConsumption: input.monthlyConsumption, targetCoveragePct: input.targetCoveragePct,
@@ -384,7 +371,7 @@ function buildProposal(input: CreationInput, id: string): ProjectSimulation {
 }
 
 const createProposal: NativeHandler = (args, ctx) => {
-  if (!canWriteWorkspace()) throw new Error(workspaceReadOnlyMessage());
+  requireWriter();
   const resolved = creationInput(args, ctx.owner);
   if (!resolved.ok) return { data: resolved.payload };
   const preview = buildProposal(resolved.input, 'preview');
@@ -401,12 +388,9 @@ const createProposal: NativeHandler = (args, ctx) => {
       title: `Crear propuesta para ${name}`, targetType: 'project',
       changes: [{ label: 'Cliente', value: name }, { label: 'Modalidad', value: 'Simple (Catálogo IA) · matriz de costos' }],
       execute() {
-        if (!canWriteWorkspace()) throw new Error(workspaceReadOnlyMessage());
+        requireWriter();
         const project = buildProposal(resolved.input, createProjectId());
-        // El asistente nunca navega aquí: la propuesta entra sin cambiar la activa (abrirla es de open_proposal).
-        useSimulationStore.setState((s) => ({ projects: [project, ...s.projects] }));
-        const s = store();
-        if (s.syncSettings.autoSyncEnabled && s.syncSettings.authToken) s.triggerAutoSync(true);
+        addProject(project);
         return {
           targetId: project.id,
           data: {
@@ -481,8 +465,8 @@ export function navigationState(): NavigationState {
 
 const navigateAppView: NativeHandler = async (args) => {
   const resolved = resolveNavigation({ view: args.view, proposalId: args.proposalId, quotationId: args.quotationId, settingsTab: args.settingsTab }, navigationState());
-  const proposalId = resolved.ok ? resolved.proposalId : undefined;
   if (!resolved.ok) return { data: { error: { code: resolved.code, message: resolved.message } } satisfies ToolPayload };
+  const { proposalId } = resolved;
   const port = assistantToolPorts().navigate;
   if (!port) return { data: notAvailable('Navegar desde este asistente no está disponible en esta superficie.', proposalId ? { proposalId } : {}) };
   const { ok: _ok, chatHidden, ...effect } = resolved;
@@ -510,13 +494,15 @@ function undoTargets(proposalId: string, args: Record<string, unknown>): AgentAc
   return applied.slice(0, 1);
 }
 
+const movesTrash = (entry: AgentActivityEntry) => entry.undo?.op === 'trash' || entry.undo?.op === 'restore';
+
 /**
  * Deshacer es protegido si alguno de los cambios lo era (p. ej. precios) o si manda a la papelera o restaura una propuesta
  * (lo mismo que `move_proposal_to_trash`, protegida): revertir pide la misma confirmación que el cambio original.
  */
 export function undoNeedsConfirmation(args: Record<string, unknown>): boolean {
   if (typeof args.proposalId !== 'string') return false;
-  return undoTargets(args.proposalId, args).some((entry) => entry.kind === 'guarded' || entry.undo?.op === 'trash' || entry.undo?.op === 'restore');
+  return undoTargets(args.proposalId, args).some((entry) => entry.kind === 'guarded' || movesTrash(entry));
 }
 
 /** Herramientas cuyos cambios se quedan DENTRO de una propuesta (F3b): su deshacer también. Lista blanca, no negra. */
@@ -531,7 +517,7 @@ const PROPOSAL_SCOPED_TOOLS = new Set(['edit_proposal', 'suggest_equipment_alter
 export function undoStaysInProposal(args: Record<string, unknown>): boolean {
   if (typeof args.proposalId !== 'string') return false;
   const targets = undoTargets(args.proposalId, args);
-  return targets.length > 0 && targets.every((entry) => PROPOSAL_SCOPED_TOOLS.has(entry.tool) && entry.undo?.op !== 'trash' && entry.undo?.op !== 'restore');
+  return targets.length > 0 && targets.every((entry) => PROPOSAL_SCOPED_TOOLS.has(entry.tool) && !movesTrash(entry));
 }
 
 /**
@@ -573,7 +559,7 @@ function undoIsStale(entry: AgentActivityEntry): boolean {
   if (entry.targetType !== 'project') return false;
   const current = store().projects.find((p) => p.id === entry.targetId);
   if (!current) return true;
-  if (entry.undo?.op === 'trash' || entry.undo?.op === 'restore') return false;
+  if (movesTrash(entry)) return false;
   const fields = entry.undo!.fields || Object.keys(entry.undo!.before);
   return !matchesFingerprint(entry.undo!.afterFingerprint, pickFields(current, fields));
 }
@@ -585,33 +571,28 @@ const undoChange: NativeHandler = (args) => {
     const path = args.activityId ? 'activityId' : args.turnId ? 'turnId' : 'proposalId';
     return { data: failure('not_found', [{ path, message: 'No hay cambios del asistente que deshacer con ese criterio en esta propuesta (ya deshechos, o hechos por otra vía).' }], { proposalId: project.id }) };
   }
-  return {
-    data: { proposalId: project.id, changes: [], results: results(project, project), warnings: [] } satisfies ToolPayload,
-    plan: {
-      title: targets.length > 1 ? `Deshacer ${targets.length} cambios del asistente` : `Deshacer: ${targets[0].title}`, targetType: 'project',
-      changes: targets.slice(0, 20).map((a) => ({ label: a.title, value: 'deshacer' })),
-      execute() {
-        const before = structuredClone(requireEditableProject(project.id));
-        const undone: string[] = [];
-        const warnings: string[] = [];
-        for (const entry of undoTargets(project.id, args)) {
-          const result = undoOne(entry);
-          if (!result.success) {
-            if (!undone.length) throw new Error(result.error || 'No se pudo deshacer.');
-            warnings.push(`Se deshicieron ${undone.length} de ${targets.length} cambios; el resto no: ${result.error}`);
-            break;
-          }
-          undone.push(entry.id);
+  const { plan } = readyProject(targets.length > 1 ? `Deshacer ${targets.length} cambios del asistente` : `Deshacer: ${targets[0].title}`,
+    targets.slice(0, 20).map((a) => ({ label: a.title, value: 'deshacer' })), () => {
+      const before = structuredClone(requireEditableProject(project.id));
+      const undone: string[] = [];
+      const warnings: string[] = [];
+      for (const entry of undoTargets(project.id, args)) {
+        const result = undoOne(entry);
+        if (!result.success) {
+          if (!undone.length) throw new Error(result.error || 'No se pudo deshacer.');
+          warnings.push(`Se deshicieron ${undone.length} de ${targets.length} cambios; el resto no: ${result.error}`);
+          break;
         }
-        const after = store().projects.find((p) => p.id === project.id)!;
-        return {
-          targetId: project.id,
-          data: { proposalId: project.id, changes: diffProjectFields(before, after), results: results(before, after), warnings, data: { undone } } satisfies ToolPayload,
-          cards: [proposalCard(after)],
-        };
-      },
-    },
-  };
+        undone.push(entry.id);
+      }
+      const after = store().projects.find((p) => p.id === project.id)!;
+      return {
+        targetId: project.id,
+        data: { proposalId: project.id, changes: diffProjectFields(before, after), results: results(before, after), warnings, data: { undone } } satisfies ToolPayload,
+        cards: [proposalCard(after)],
+      };
+    });
+  return { data: { proposalId: project.id, changes: [], results: results(project, project), warnings: [] } satisfies ToolPayload, plan };
 };
 
 export const APP_ASSISTANT_HANDLERS: Record<string, NativeHandler> = {

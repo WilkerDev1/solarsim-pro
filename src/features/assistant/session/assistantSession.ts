@@ -28,34 +28,28 @@
 import { useSimulationStore } from '../../../store/useSimulationStore';
 import type { AiProvider } from '../../../../shared/organizationAi';
 import { activeAiModel } from '../../../store/slices/aiSlice';
-import { fallbackModelForProvider, isAnthropicModelId } from '../../../services/llm/models';
+import { fallbackModelForProvider } from '../../../services/llm/models';
 import { assistantTurnContext } from '../../../../shared/agentTools/rules';
 import { ALREADY_RESOLVED, confirmationContext, confirmsTool, isChatConfirmation, isDestructiveTool, mergeButtonOutcomes, NO_CONFIRMATION, noButtonOutcomes, noteButtonConfirm, noteButtonFailure, type ButtonOutcomes, type ChatConfirmation } from './chatConfirmation';
-import type { LlmClient, LlmContent, LlmPart, LlmRequest, LlmToolDeclaration } from '../../../services/llm/types';
+import type { LlmClient, LlmContent, LlmPart, LlmToolDeclaration } from '../../../services/llm/types';
 import { listAssistantToolset, executeAssistantToolset, type AssistantToolResponse } from '../../agentTools/appAssistant/toolset';
-import { appAssistantToolDefinitions } from '../../agentTools/appAssistant/definitions';
 import { buildSystemInstruction } from '../../agentTools/appAssistant/instructions';
 import { setAssistantToolPorts } from '../../agentTools/appAssistant/ports';
-import { catalogAlternativeNotice, undoAssistantActivity, type CatalogAlternative } from '../../agentTools/appAssistant/handlers';
-import {
-  initialTurnState, reduceTurnEvent, toolResponseEvents, turnSummary, type AssistantTurnEvent, type TurnState,
-} from '../../agentTools/appAssistant/turnEvents';
+import { undoAssistantActivity } from '../../agentTools/appAssistant/handlers';
+import { initialTurnState, reduceTurnEvent, toolResponseEvents, type AssistantTurnEvent, type TurnState } from '../../agentTools/appAssistant/turnEvents';
 import type { AssumptionReferences } from '../../agentTools/appAssistant/assumptions';
 import { assistantOwner } from '../tools';
 import { assistantProjectId } from '../assistantScope';
 import { CHAT_FILE_LIMITS, detectChatFileType, forgetChatFiles, listChatFiles, markChatFilesSent, missingChatFileMessage, modelContent, registerChatFile, releaseOldChatFiles, resolveChatFile, toBase64, type ChatFile } from '../chatFiles';
-import { reduceImageForModel, type ImageReducer } from '../imageForModel';
+import { reduceImageForModel } from '../imageForModel';
 import { closedTurnAttachments, earlierChatFiles, fileMarker, turnStarts } from './fileMarkers';
 import { readChatFileWithLlm } from './fileReading';
 import { responseForModel } from '../../agentTools/appAssistant/modelView';
-import { closedTurnProblems, runAgentLoop, type LoopError, type LoopLimits, type LoopOutcome } from './agentLoop';
-import { changeCardInputFromResponse, type ChangeCardInput } from '../../assistantFeedback/changeCardModel';
-import { toolCardFromResponse, type AssistantToolCard } from '../../assistantFeedback/toolCards';
+import { closedTurnProblems, runAgentLoop, type LoopError } from './agentLoop';
 import { scanChatFileWithLlm } from '../../agentTools/appAssistant/scanner';
-import { dockHighlightStore } from '../../../store/dockHighlightStore';
 import { extractInvoiceWithLlm } from './invoiceExtraction';
-import { applyNavigationEffect, navigateToProposal, openProposalView } from './navigation';
-import { createdProposalCard, createdProposalView, refreshCreatedProposalCard, turnUndoTargets, type CreatedProposalCardView } from '../panelState';
+import { applyNavigationEffect, navigateToProposal } from './navigation';
+import { createdProposalView, turnUndoTargets } from '../panelState';
 import { engineResults, proposalStateSummary } from '../../../domain/proposalSnapshot';
 import { energyCalculationMode } from '../../../../shared/applicationFeatures';
 import { effectiveFeatureSettings } from '../../application/featurePolicy';
@@ -63,168 +57,14 @@ import { appendThought, finishToolEntry, logValue, type TurnLogEntry } from '../
 import { DEFAULT_TRANSCRIPTION_MODEL, VOICE_NOTE_LIMITS, transcribeAudio } from '../../../services/llm/transcription';
 import { isLlmError } from '../../../services/llm/errors';
 import { createAiClient, currentAiAccess, ensureAiAccess } from '../../ai/aiClient';
+import type { AssistantSession, AssistantSessionDeps, AssistantSessionState, QueuedMessage, SessionAssistantMessage, SessionUserMessage } from './sessionTypes';
+import { incompleteTracker, openResultingProposal, toolError, withToolCards } from './toolOutcome';
+import { joinText, localTurnSummaryText, STOP_NOTICES, thinkingFor } from './turnText';
 import { accessHold } from '../../session/accessGate';
-import { STOP_NOTICES } from './stopNotices';
-import { AiUnavailableError, shouldCheckOrganizationAiKey, type AiAccess, type AiUnavailableReason } from '../../ai/aiAccess';
+import { AiUnavailableError, shouldCheckOrganizationAiKey, type AiUnavailableReason } from '../../ai/aiAccess';
 
-export interface SessionUserMessage {
-  id: string;
-  role: 'user';
-  text: string;
-  files: string[];
-  /** Cuándo se envió (ISO). */
-  at?: string;
-  /** El texto salió de una nota de voz transcrita. */
-  voice?: boolean;
-  /** Cambios pendientes que este mensaje («sí») confirmó. */
-  confirmed?: string[];
-}
-export interface SessionAssistantMessage {
-  id: string;
-  role: 'assistant';
-  /** Estado del turno (eventos de F3c reducidos): texto aceptado, llamadas, confirmaciones, supuestos y resumen. */
-  turn: TurnState;
-  /** Texto que está llegando en la ronda en curso (aún no aceptado). */
-  liveText: string;
-  /**
-   * Última nota del modelo en una ronda que terminó en herramientas («Voy a mirar…»): se ve mientras trabaja y no entra en la
-   * respuesta final, salvo que el turno acabe sin texto final.
-   */
-  progressText?: string;
-  /** Último resumen de pensamiento del modelo (se muestra mientras trabaja). */
-  thinking?: string;
-  outcome?: LoopOutcome;
-  /** Explicación breve del cierre cuando no es una respuesta normal (Stop, límite, sin texto final). */
-  notice?: string;
-  error?: LoopError;
-  /** Aviso discreto de modelo de respaldo. */
-  modelNotice?: string;
-  /** Se ofrece «Continuar» (límite de pasos o de tiempo). */
-  canContinue?: boolean;
-  /** Se ofrece «Reintentar»: solo si el turno no aplicó nada (reintentar no repite cambios). */
-  retryText?: string;
-  /** Confirmaciones resueltas desde el panel: `applied`, `rejected` o el error. */
-  resolutions?: Record<string, string>;
-  /** Cambios deshechos desde el panel (activityId → true). */
-  undone?: Record<string, boolean>;
-  /** Deshacer que falló desde el panel (activityId → motivo): la tarjeta lo muestra. */
-  undoErrors?: Record<string, string>;
-  /** De esos, los que fallan para siempre (la propuesta cambió después o ya no existe): no se vuelven a ofrecer. */
-  undoBlocked?: Record<string, boolean>;
-  /** Último fallo de «Deshacer todo el turno», junto al botón (se borra al deshacer algo del turno). */
-  undoTurnError?: string;
-  /** Tarjetas «Propuesta creada» de las `create_proposal` aplicadas del turno. */
-  createdProposals?: { callId: string; card: CreatedProposalCardView }[];
-  /** Tarjetas propias de herramientas (entregables: PDF y enlace; documento escaneado), en orden de llamada. */
-  toolCards?: { callId: string; card: AssistantToolCard }[];
-  /** Tarjetas de cambio (ChangeCard de F5a) de las respuestas de herramientas del turno, en orden de llamada. */
-  changeCards?: { callId: string; input: ChangeCardInput }[];
-  /** Propuesta abierta al pedirlo: un «sí» con otra abierta no confirma lo de esta. */
-  openProposalId?: string;
-  /** Propuestas que la propia sesión abrió en este turno (la creada, la copia): no cuentan como «el usuario abrió otra». */
-  sessionOpened?: string[];
-  /** Cuándo empezó el turno (ms). */
-  startedAt?: number;
-  /** Registro del turno para la exportación (`chatExport.ts`): rondas, razonamiento, herramientas con argumentos y resultado. */
-  log?: TurnLogEntry[];
-}
-export type SessionMessage = SessionUserMessage | SessionAssistantMessage;
-
-/** Estado de la sesión al terminar una grabación (ver `voiceCapture`). */
-export interface VoiceCapture { generation: number; stops: number; }
-
-/** Mensaje escrito mientras el asistente trabaja: se entrega al terminar el paso en curso. */
-export interface QueuedMessage { text: string; files: readonly ChatFile[]; }
-
-export interface AssistantSessionState {
-  owner: string;
-  messages: readonly SessionMessage[];
-  busy: boolean;
-  /** Texto del compositor (sobrevive a remontar el panel). */
-  draft: string;
-  files: readonly ChatFile[];
-  loadingFiles: number;
-  /** Error del compositor (adjuntos). */
-  composerError: string;
-  panelOpen: boolean;
-  expanded: boolean;
-  /** Mensaje en cola mientras trabaja (`null` si no hay). */
-  queued: QueuedMessage | null;
-  /** Algo terminó con el panel cerrado (respuesta o cambios sin ver): la insignia del botón. */
-  unseen: boolean;
-  /** Ancho elegido de la columna acoplada (sin él, el de fábrica). */
-  panelWidth?: number;
-  /** Una entrada («Autocompletar con factura») pidió abrir el selector de archivos al abrir el panel. */
-  filePickerRequested: boolean;
-  /** Se está transcribiendo una nota de voz. */
-  transcribing: boolean;
-  /** El borrador viene (al menos en parte) de una nota de voz transcrita: el mensaje enviado lo recuerda. */
-  voiceDraft: boolean;
-}
-
-export interface AssistantSessionDeps {
-  /** Cliente del modelo a partir del acceso resuelto (por defecto `createAiClient`: proxy de la organización o clave local). */
-  createClient?(access: AiAccess): LlmClient | Promise<LlmClient>;
-  /** Espacio de trabajo y sesión (por defecto `assistantOwner`). */
-  owner?(): string;
-  newTurnId?(): string;
-  limits?: Partial<LoopLimits>;
-  sleep?(ms: number): Promise<void>;
-  /** Copia reducida de una imagen para el modelo (por defecto `reduceImageForModel`; sin lienzo no hay copia). */
-  reduceImage?: ImageReducer;
-}
-
-export interface AssistantSession {
-  getState(): AssistantSessionState;
-  subscribe(listener: () => void): () => void;
-  /**
-   * Envía `text` (o el borrador) como un turno nuevo y resuelve cuando se cierra (también los encolados detrás). Con un
-   * turno en curso no espera: lo deja en cola y se entrega al terminar el paso en curso.
-   */
-  send(text?: string): Promise<void>;
-  /** «Continuar» tras un límite: un turno propio que no reenvía el mensaje anterior. */
-  continueTurn(): Promise<void>;
-  /** Stop: cierra el turno en curso sin dejar llamadas a medias y sin reenviar nada; lo encolado vuelve al compositor. */
-  cancel(): void;
-  /** Saca el mensaje de la cola y lo devuelve al compositor (sin detener el turno). */
-  unqueue(): void;
-  /** Nueva conversación. */
-  reset(): void;
-  /** Descarta la sesión si cambió el espacio de trabajo o la sesión de la cuenta. */
-  syncOwner(): void;
-  /** Si el asistente se apagó en Ajustes, detiene el turno en curso (sin escrituras ni navegación posteriores). */
-  syncEnabled(): void;
-  setDraft(text: string): void;
-  setPanelOpen(open: boolean): void;
-  setExpanded(expanded: boolean): void;
-  setPanelWidth(width: number | undefined): void;
-  /** Pide abrir el selector de archivos cuando el panel esté listo (lo consume el panel). */
-  requestFilePicker(): void;
-  consumeFilePickerRequest(): void;
-  addFiles(list: ReadonlyArray<Pick<File, 'name' | 'arrayBuffer'>>): Promise<void>;
-  /**
-   * Nota de voz: la transcribe con el modelo de Ajustes → IA y deja el texto en el compositor (o lo envía, con «enviar al
-   * transcribir»). Un fallo queda como aviso del compositor. Resuelve con el texto, o `null` si no hubo transcripción.
-   */
-  sendVoiceNote(audio: { mimeType: string; bytes: Uint8Array; seconds: number }, options?: { capture?: VoiceCapture }): Promise<string | null>;
-  /**
-   * Lo que el panel anota al terminar una grabación y devuelve con su audio: la conversación (una «Nueva conversación» o un
-   * cambio de espacio descartan la nota) y los Detener (uno posterior impide el envío automático y deja el texto para revisar).
-   */
-  voiceCapture(): VoiceCapture;
-  removeFile(id: string): void;
-  confirmPending(actionId: string): { success: boolean; error?: string };
-  rejectPending(actionId: string): void;
-  undoActivity(activityId: string): { success: boolean; error?: string };
-  /** «Deshacer todo el turno»: revierte los cambios aún aplicados del turno (`turnUndoTargets`), del más reciente al primero. */
-  undoTurn(turnId: string): { success: boolean; error?: string; undone: number };
-  /** Historial del modelo (turnos cerrados). */
-  history(): readonly LlmContent[];
-  /** Conecta los puertos de F3a (navegación y lectura de facturas) a esta sesión. */
-  connectPorts(): void;
-  /** Cambia dependencias (fixtures de QA con un modelo falso). */
-  configure(deps: Partial<AssistantSessionDeps>): void;
-}
+export type * from './sessionTypes';
+export { assistantToolLabel, isWriteTool, localTurnSummaryText, thinkingFor } from './turnText';
 
 /** Turnos cerrados que se conservan para el modelo (los más antiguos salen enteros: nunca se parte un par llamada/respuesta). */
 export const MAX_HISTORY_TURNS = 12;
@@ -237,37 +77,11 @@ export const voiceUnavailableMessage = (access: { reason: AiUnavailableReason; m
   (access.reason === 'missing' && activeProvider !== 'gemini' ? VOICE_NEEDS_GEMINI_MESSAGE : access.message);
 export const CONTINUE_PROMPT = 'Continúa con lo que faltaba del turno anterior.';
 
-/**
- * Razonamiento por familia de modelo: resúmenes de pensamiento solo en Gemini 3 y 4 (los que aceptan `thinkingConfig` con
- * nivel, como `geminiGenerationConfig`); el nivel es el de fábrica de cada modelo (Hydrogen razona alto, Flash medio). Claude
- * razona a nivel medio: el suyo de fábrica puede ser alto, que en un turno con varias herramientas agota el plazo.
- */
-export const thinkingFor = (model: string): Pick<LlmRequest, 'includeThoughts' | 'thinkingLevel'> => {
-  if (isAnthropicModelId(model)) return { includeThoughts: true, thinkingLevel: 'medium' };
-  return /^gemini-[34][.-]/.test(model) ? { includeThoughts: true } : {};
-};
-
 const store = () => useSimulationStore.getState();
 let turnCounter = 0;
 const defaultTurnId = () => `turn-${Date.now().toString(36)}-${(turnCounter++).toString(36)}`;
 let messageCounter = 0;
 const messageId = () => `m-${Date.now().toString(36)}-${(messageCounter++).toString(36)}`;
-
-/** Lo que llena una propuesta recién creada (cliente, tarifa, consumo y equipos): lo que destaca el dock al abrirla. */
-const CREATED_PROPOSAL_HIGHLIGHTS = [
-  { path: 'client.name', label: 'Cliente' }, { path: 'rates.distributor', label: 'Distribuidora' }, { path: 'monthlyConsumption[0]', label: 'Consumo' },
-  { path: 'specs.panels[0].count', label: 'Paneles' }, { path: 'specs.inverters[0].count', label: 'Inversores' },
-] as const;
-
-const toolKind = (name: string) => appAssistantToolDefinitions().find((d) => d.name === name)?.kind;
-
-/** ¿La herramienta escribe? (todo lo declarado que no es de lectura). */
-export const isWriteTool = (name: string): boolean => toolKind(name) !== 'read';
-
-/** Nombre legible de una herramienta del conjunto (su título declarado). */
-export function assistantToolLabel(name: string): string {
-  return appAssistantToolDefinitions().find((d) => d.name === name)?.title ?? name.replace(/_/g, ' ');
-}
 
 /** Propuesta que el usuario tiene delante (ninguna en las vistas generales). */
 const openProposalId = (): string | undefined => assistantProjectId(store().activeView, store().activeProjectId);
@@ -281,28 +95,6 @@ export function liveAppContext(): Record<string, unknown> {
 
 const declarationsOf = (tools: ReturnType<typeof listAssistantToolset>): LlmToolDeclaration[] =>
   tools.map((tool) => ({ name: tool.name, description: tool.description, parameters: tool.inputSchema }));
-
-function joinText(a: string, b: string) {
-  if (!a) return b;
-  if (!b) return a;
-  return `${a}\n\n${b}`;
-}
-
-/** Resumen local del turno, en español (cierre sin texto final del modelo, límite o Stop). */
-export function localTurnSummaryText(turn: TurnState, outcome: LoopOutcome, toolCount: number, error?: LoopError): string {
-  const summary = turn.summary ?? turnSummary(turn);
-  const applied = turn.toolOrder.map((id) => turn.tools[id]).filter((call) => call.status === 'applied');
-  const done = applied.length ? `Hecho: ${[...new Set(applied.map((call) => assistantToolLabel(call.name).toLowerCase()))].join(', ')}.` : 'No se aplicó ningún cambio.';
-  const pending = summary.pendingConfirmations.length ? ` ${summary.pendingConfirmations.length === 1 ? 'Un cambio espera' : `${summary.pendingConfirmations.length} cambios esperan`} tu confirmación.` : '';
-  switch (outcome) {
-    case 'cancelled': return `Detenido. ${done}${pending}`;
-    case 'yielded': return `Pausé aquí para leer tu mensaje. ${done}${pending}`;
-    case 'step_limit': return `Llegué al límite de ${toolCount} pasos de este turno. ${done}${pending} Puedo continuar si me lo pides.`;
-    case 'time_limit': return `Se agotó el tiempo de este turno. ${done}${pending} Puedo continuar si me lo pides.`;
-    case 'failed': return `No pude terminar${error ? `: ${error.message.replace(/[.\s]+$/, '')}` : ''}. ${done}${pending}`;
-    default: return `${done}${pending}`;
-  }
-}
 
 export function createAssistantSession(initial: AssistantSessionDeps = {}): AssistantSession {
   let deps: AssistantSessionDeps = { ...initial };
@@ -328,6 +120,11 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
   };
   const patchMessage = (id: string, update: (m: SessionAssistantMessage) => SessionAssistantMessage) =>
     set({ messages: state.messages.map((m) => (m.id === id && m.role === 'assistant' ? update(m) : m)) });
+
+  const repliesNewestFirst = () => state.messages.filter((m): m is SessionAssistantMessage => m.role === 'assistant').reverse();
+  /** La respuesta cuya tarjeta espera esa confirmación. */
+  const replyAwaiting = (actionId: string) => repliesNewestFirst().find((m) => m.turn.pendingConfirmations.some((p) => p.actionId === actionId));
+  const pendingAction = (actionId: string | undefined) => store().pendingAgentActions.find((a) => a.id === actionId);
 
   const clearAll = () => {
     controller?.abort('reset');
@@ -426,7 +223,7 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
       id: messageId(), role: 'user', text, files: files.map((f) => f.name), at: new Date().toISOString(),
       ...(voice ? { voice: true } : {}), ...(confirmedTitles.length ? { confirmed: confirmedTitles } : {}),
     };
-    const previousReply = state.messages.filter((m): m is SessionAssistantMessage => m.role === 'assistant').at(-1)?.turn.text ?? '';
+    const previousReply = repliesNewestFirst()[0]?.turn.text ?? '';
     const assistantId = turnId;
     let assistant: SessionAssistantMessage = { id: assistantId, role: 'assistant', turn: initialTurnState(turnId), liveText: '', startedAt: Date.now(), openProposalId: openProposalId(), log: [] };
     const stale = () => myGeneration !== generation;
@@ -456,8 +253,7 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
     turnFiles = files;
     set({ messages: [...state.messages, userMessage, assistant], busy: true, ...(fromQueue ? {} : { draft: '', files: [], composerError: '', voiceDraft: false }) });
     // Lo que el turno aplicó o dejó incompleto, para el resumen (`missing`) y para decidir si se ofrece reintentar.
-    const incomplete = new Map<string, string[]>();
-    const knownBefore = new Map<string, Set<string>>();
+    const incomplete = incompleteTracker();
     let toolCount = 0;
     let turnRef: { client: LlmClient; model: string } | undefined;
     try {
@@ -537,15 +333,15 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
             const { cards: _c, ...logged } = done;
             logEntries((log) => finishToolEntry(log, call.callId, { at: Date.now(), status: done.status, ...(done.error ? { error: { code: done.error.code, message: done.error.message } } : {}), response: logged }));
           };
+          const refused = (response: AssistantToolResponse) => {
+            reduce(toolResponseEvents(call.callId, response, { args: call.args }));
+            logDone(response);
+          };
           // Apagado en Ajustes a mitad de turno: nada se ejecuta y el turno se cierra (no depende solo de la suscripción).
           if (!assistantEnabled()) {
             abort.abort('disabled');
-            const off: AssistantToolResponse = {
-              status: 'error', tool: call.name, changes: [], results: { before: null, after: null }, warnings: [], proposal: null,
-              error: { code: 'assistant_disabled', message: 'El asistente se desactivó en Ajustes: no se ejecutó.' },
-            };
-            reduce(toolResponseEvents(call.callId, off, { args: call.args }));
-            logDone(off);
+            const off = toolError(call.name, 'assistant_disabled', 'El asistente se desactivó en Ajustes: no se ejecutó.');
+            refused(off);
             return off as unknown as Record<string, unknown>;
           }
           let response: AssistantToolResponse;
@@ -553,84 +349,22 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
             response = await executeAssistantToolset({ name: call.name, args: call.args }, { source: 'app-assistant', owner, signal, turnId, callId: call.callId, userText: text, previousReply });
           } catch (error) {
             // El bucle devuelve el error al modelo; aquí queda en el estado del turno y en el registro.
-            const message = error instanceof Error ? error.message : 'La herramienta falló.';
-            const thrown: AssistantToolResponse = { status: 'error', tool: call.name, changes: [], results: { before: null, after: null }, warnings: [], proposal: null, error: { code: 'tool_failed', message } };
-            reduce(toolResponseEvents(call.callId, thrown, { args: call.args }));
-            logDone(thrown);
+            refused(toolError(call.name, 'tool_failed', error instanceof Error ? error.message : 'La herramienta falló.'));
             throw error;
           }
-          // create_proposal aplicada: la sesión abre el simulador en la propuesta nueva y el resultado lo dice.
-          const data = response.data as { openSimulator?: boolean; next?: string } | undefined;
-          if (call.name === 'create_proposal' && response.status === 'applied' && response.proposalId && data?.openSimulator && !signal.aborted && !stale() && assistantEnabled()) {
-            openProposalView({ proposalId: response.proposalId, view: 'simulator' });
-            const createdId = response.proposalId;
-            update((m) => ({ ...m, sessionOpened: [...(m.sessionOpened ?? []), createdId] }));
-            // La creación no pasa por un lote por ruta: el dock destaca aquí las secciones que llenó (F5a; las rutas sin ancla
-            // no destacan nada).
-            dockHighlightStore.publish(response.proposalId, response.changes.length ? response.changes.map((c) => ({ path: c.path, label: c.label })) : CREATED_PROPOSAL_HIGHLIGHTS);
-            const { next: _next, ...rest } = data;
-            response = {
-              ...response,
-              data: { ...rest, opened: 'simulator', note: 'La app ya la abrió en el simulador: el usuario la está viendo.' },
-              ...(response.proposal ? { proposal: { ...response.proposal, open: true } } : {}),
-            };
-          }
-          // duplicate_proposal aplicada: la copia queda abierta y es la propuesta activa. Solo cambia lo que recibe el modelo
-          // (que pase a hablar de la copia); las tarjetas y el estado del turno siguen con la respuesta de la herramienta.
-          let opened: Partial<AssistantToolResponse> | undefined;
-          const copyId = call.name === 'duplicate_proposal' && response.status === 'applied' ? (response.data as { proposalId?: string } | undefined)?.proposalId : undefined;
-          const copy = copyId ? store().projects.find((p) => p.id === copyId) : undefined;
-          if (copy && !signal.aborted && !stale() && assistantEnabled()) {
-            openProposalView({ proposalId: copy.id, view: 'simulator' });
-            // La copia la abrió la sesión: un «sí» posterior a lo pendiente sobre la original sigue valiendo.
-            update((m) => ({ ...m, sessionOpened: [...(m.sessionOpened ?? []), copy.id] }));
-            opened = {
-              proposalId: copy.id,
-              data: { ...(response.data as object), sourceProposalId: response.proposalId, opened: 'simulator', note: 'La app ya abrió la copia en el simulador: es la propuesta activa y el usuario la está viendo. No hace falta abrirla.' },
-              proposal: proposalStateSummary(copy, { open: true, mode: energyCalculationMode(effectiveFeatureSettings(store())) }),
-            };
-          }
-          const { before, after } = response.results ?? { before: null, after: null };
-          // Una vista previa (size_system, previewOnly) no deja nada pendiente: su «después» no es el estado de la propuesta.
-          const hypothetical = (response.data as { applied?: boolean } | undefined)?.applied === false;
-          if (response.proposalId && after && !hypothetical) {
-            // Lo que ya faltaba antes del turno no es de este turno: se marca solo lo que el turno deja pendiente.
-            if (!knownBefore.has(response.proposalId)) knownBefore.set(response.proposalId, new Set(before && !before.complete ? before.reasons.map((r) => r.message) : []));
-            const already = knownBefore.get(response.proposalId)!;
-            incomplete.set(response.proposalId, after.complete ? [] : after.reasons.map((r) => r.message).filter((m) => !already.has(m)));
-          }
+          const outcome = signal.aborted || stale() || !assistantEnabled() ? { response } : openResultingProposal(call, response);
+          response = outcome.response;
+          const { forModel, openedId } = outcome as ReturnType<typeof openResultingProposal>;
+          // La abrió la sesión: un «sí» posterior a lo pendiente sobre otra propuesta sigue valiendo.
+          if (openedId) update((m) => ({ ...m, sessionOpened: [...(m.sessionOpened ?? []), openedId] }));
+          incomplete.note(response);
           const project = response.proposalId ? store().projects.find((p) => p.id === response.proposalId) : undefined;
           const knownAssumptions = assistant.turn.assumptions.length;
           reduce(toolResponseEvents(call.callId, response, { ...(project ? { project } : {}), args: call.args }));
-          logDone({ ...response, ...opened });
-          // La tarjeta de cambio (F5a) con los datos reales de la respuesta: diff, resultados antes/después, avisos y los
-          // supuestos que esta llamada declaró. Una consulta no tiene tarjeta; un error solo si la herramienta escribe.
-          const title = typeof call.args.title === 'string' && call.args.title.trim() ? call.args.title.trim() : assistantToolLabel(call.name);
-          // Alternativa de catálogo: la tarjeta dice a la vista qué se pidió y que no está (lo demás, como cualquier cambio).
-          const alternative = (response.data as { catalogAlternative?: CatalogAlternative } | undefined)?.catalogAlternative;
-          // Lo que siempre se confirma sin diff de propuesta (publicar el enlace, guardar un escaneo) dice qué se va a hacer.
-          const confirmNotice = (response.data as { confirmNotice?: string } | undefined)?.confirmNotice;
-          const notice = alternative ? catalogAlternativeNotice(alternative) : response.status === 'pending_confirmation' ? confirmNotice : undefined;
-          const card = response.duplicate ? null : changeCardInputFromResponse(response, {
-            title: alternative ? 'Alternativa del catálogo' : title, ...(notice ? { notice } : {}),
-            assumptions: assistant.turn.assumptions.slice(knownAssumptions),
-          });
-          if (card && (card.status !== 'error' || isWriteTool(call.name)))
-            update((m) => ({ ...m, changeCards: [...(m.changeCards ?? []), { callId: call.callId, input: card }] }));
-          // Entregables (PDF fusionado y enlace real) y documento escaneado: su tarjeta propia. Los bytes del PDF no van aquí.
-          const toolCard = response.duplicate ? null : toolCardFromResponse(response);
-          if (toolCard) update((m) => ({ ...m, toolCards: [...(m.toolCards ?? []), { callId: call.callId, card: toolCard }] }));
-          // La creación no tiene diff por ruta: su tarjeta es «Propuesta creada» (equipos y cifras del motor si está completa).
-          const created = response.duplicate ? null : createdProposalCard(response);
-          if (created) update((m) => ({ ...m, createdProposals: [...(m.createdProposals ?? []), { callId: call.callId, card: created }] }));
-          // Un cambio posterior del mismo turno sobre una propuesta creada (quitar baterías, inyección cero…) pone su tarjeta al
-          // día: nunca muestra la configuración inicial contraria a la que quedó guardada.
-          else if (response.status === 'applied' && response.proposalId)
-            update((m) => (m.createdProposals?.some((c) => c.card.proposalId === response.proposalId)
-              ? { ...m, createdProposals: m.createdProposals.map((c) => ({ ...c, card: refreshCreatedProposalCard(c.card, response) })) }
-              : m));
+          logDone({ ...response, ...forModel });
+          update((m) => withToolCards(m, call, response, knownAssumptions));
           // Las tarjetas son de la interfaz (ya salieron de `response`): el modelo recibe la forma común sin ellas ni las rutas de contabilidad.
-          return responseForModel({ ...response, ...opened });
+          return responseForModel({ ...response, ...forModel });
         },
       });
       if (stale()) return;
@@ -646,9 +380,8 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
       } else byButton = mergeButtonOutcomes(button, byButton);
       // Sin texto final (a veces Gemini, o un turno cortado), la última nota es la respuesta.
       if (!assistant.turn.text.trim() && assistant.progressText) reduce({ type: 'text_delta', text: assistant.progressText });
-      const missing = [...new Set([...incomplete.values()].flat())];
       if (result.outcome === 'failed') reduce({ type: 'recoverable_error', code: result.error?.code ?? 'failed', message: result.error?.message ?? 'No se pudo completar.', recoverable: false });
-      else reduce({ type: 'turn_finished', summary: { missing } });
+      else reduce({ type: 'turn_finished', summary: { missing: incomplete.missing() } });
       const appliedSomething = Object.values(assistant.turn.tools).some((call) => call.status === 'applied' || call.status === 'pending_confirmation');
       const notice = result.outcome === 'finished'
         ? (assistant.turn.text.trim() ? undefined : localTurnSummaryText(assistant.turn, 'finished', toolCount))
@@ -716,9 +449,9 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
    * y si desde entonces se abrió otra propuesta, tampoco lo que era de la anterior. Lo que falla o caducó se devuelve con su motivo.
    */
   function confirmLatestPending(text: string): ChatConfirmation {
-    const last = [...state.messages].reverse().find((m): m is SessionAssistantMessage => m.role === 'assistant');
+    const last = repliesNewestFirst()[0];
     const waiting = (last?.turn.pendingConfirmations ?? []).flatMap((pending) => {
-      const action = last?.resolutions?.[pending.actionId] ? undefined : store().pendingAgentActions.find((a) => a.id === pending.actionId);
+      const action = last?.resolutions?.[pending.actionId] ? undefined : pendingAction(pending.actionId);
       return action?.status === 'pending' ? [action] : [];
     });
     const open = openProposalId();
@@ -734,14 +467,14 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
       // Una caducada también pasa por aquí: no se aplica, y su tarjeta y el modelo reciben el motivo.
       const outcome = confirmAction(action.id);
       if (!outcome.success) { result.failed.push({ title: action.title, error: outcome.error || 'No se pudo aplicar.' }); continue; }
-      (store().pendingAgentActions.find((a) => a.id === action.id)?.running ? result.running : result.applied).push(action.title);
+      (pendingAction(action.id)?.running ? result.running : result.applied).push(action.title);
     }
     return result;
   }
 
   /** Aplica una confirmación pendiente y lo deja en su mensaje (la tarjeta). La usan el botón y el «sí» escrito. */
   function confirmAction(actionId: string, onSettledError?: (error: string) => void): { success: boolean; error?: string } {
-    const message = state.messages.find((m): m is SessionAssistantMessage => m.role === 'assistant' && m.turn.pendingConfirmations.some((p) => p.actionId === actionId));
+    const message = replyAwaiting(actionId);
     if (message?.resolutions?.[actionId]) return { success: false, error: ALREADY_RESOLVED };
     const result = store().confirmAgentAction(actionId);
     if (result.held) return result;
@@ -905,27 +638,27 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
     },
     confirmPending(actionId) {
       // El botón de la tarjeta: además de aplicar, queda anotado para decírselo al modelo en el turno siguiente.
-      const title = store().pendingAgentActions.find((a) => a.id === actionId)?.title;
-      const mine = state.messages.some((m) => m.role === 'assistant' && m.turn.pendingConfirmations.some((p) => p.actionId === actionId));
+      const title = pendingAction(actionId)?.title;
+      const mine = !!replyAwaiting(actionId);
       // Falló después, en la red: va al acumulador vigente (el turno siguiente pudo llevarse ya el anterior).
       const at = generation; // tras «Nueva conversación» o un cambio de cuenta, el fallo ya no es de esta conversación
       const result = confirmAction(actionId, (error) => { if (title && mine && at === generation) noteButtonFailure(byButton, title, error); });
-      if (title && mine) noteButtonConfirm(byButton, title, result, !!store().pendingAgentActions.find((a) => a.id === actionId)?.running);
+      if (title && mine) noteButtonConfirm(byButton, title, result, !!pendingAction(actionId)?.running);
       return result;
     },
     rejectPending(actionId) {
       const title = store().pendingAgentActions.find((a) => a.id === actionId && a.status === 'pending')?.title;
       store().rejectAgentAction(actionId);
-      const message = state.messages.find((m): m is SessionAssistantMessage => m.role === 'assistant' && m.turn.pendingConfirmations.some((p) => p.actionId === actionId));
+      const message = replyAwaiting(actionId);
       if (message && title && !message.resolutions?.[actionId]) byButton.rejected.push(title);
       if (message) patchMessage(message.id, (m) => ({ ...m, resolutions: { ...m.resolutions, [actionId]: 'rejected' } }));
     },
     undoActivity(activityId) {
       const result = undoAssistantActivity(activityId);
-      const message = state.messages.find((m): m is SessionAssistantMessage => m.role === 'assistant' && (
+      const message = repliesNewestFirst().find((m) =>
         Object.values(m.turn.tools).some((call) => call.activityId === activityId) || !!m.changeCards?.some((c) => c.input.activityId === activityId
           // Un cambio confirmado desde la tarjeta: su actividad la dice la cola de confirmaciones.
-          || (!!c.input.actionId && store().pendingAgentActions.find((a) => a.id === c.input.actionId)?.activityId === activityId))));
+          || (!!c.input.actionId && pendingAction(c.input.actionId)?.activityId === activityId)));
       // También el fallo: la tarjeta lo muestra (sin él, el botón fallaría en silencio); el permanente deja de ofrecerse.
       if (message) patchMessage(message.id, (m) => {
         if (result.success) {
@@ -942,7 +675,7 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
     },
     undoTurn(turnId) {
       let undone = 0;
-      const message = () => state.messages.find((m): m is SessionAssistantMessage => m.role === 'assistant' && m.id === turnId);
+      const message = () => repliesNewestFirst().find((m) => m.id === turnId);
       const fail = (error: string | undefined) => {
         const text = error || 'No se pudo deshacer.';
         // El fallo queda junto al botón; si fue permanente, el cambio sale de la lista y, con menos de dos, el botón se retira.

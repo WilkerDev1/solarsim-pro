@@ -20,9 +20,7 @@ import { applyProjectEdit, type ProjectEditContext } from '../../domain/projectE
 import { applyProjectEdits, diffProjectFields, editsFromPatch, type ProjectEditSource, type ProjectEditsContext, type ProjectFieldEdit } from '../../domain/projectEditTransaction';
 import type { AssistantEdit } from '../assistant/types';
 import { useSimulationStore } from '../../store/useSimulationStore';
-import { effectiveGenericPrice, priceFeatureActive } from '../../store/slices/equipmentPriceSlice';
-import { energyCalculationMode } from '../../../shared/applicationFeatures';
-import { effectiveFeatureSettings } from '../application/featurePolicy';
+import { pricingContext } from './nativeTools';
 import { DEFAULT_EDIT_COALESCE_KEY } from '../../store/undo/projectUndoJournal';
 import { dockHighlightStore } from '../../store/dockHighlightStore';
 
@@ -74,10 +72,8 @@ export function legacySectionPatches(edits: readonly AssistantEdit[], catalog: r
 /** El camino antiguo, puro: un `applyProjectEdit` por sección en el orden de siempre (sin sellos: eso es del store). */
 export function legacyPatchesResult(project: ProjectSimulation, patches: LegacySectionPatches, ctx: ProjectEditContext): ProjectSimulation {
   let next = project;
-  if (patches.client) next = { ...next, ...applyProjectEdit(next, { kind: 'client', patch: patches.client }, ctx) };
-  if (patches.specs) next = { ...next, ...applyProjectEdit(next, { kind: 'specs', patch: patches.specs }, ctx) };
-  if (patches.rates) next = { ...next, ...applyProjectEdit(next, { kind: 'rates', patch: patches.rates }, ctx) };
-  if (patches.financials) next = { ...next, ...applyProjectEdit(next, { kind: 'financials', patch: patches.financials }, ctx) };
+  for (const kind of ['client', 'specs', 'rates', 'financials'] as const)
+    if (patches[kind]) next = { ...next, ...applyProjectEdit(next, { kind, patch: patches[kind] }, ctx) };
   if (patches.monthlyConsumption) next = { ...next, ...applyProjectEdit(next, { kind: 'consumption', monthlyConsumption: patches.monthlyConsumption }, ctx) };
   return next;
 }
@@ -85,8 +81,7 @@ export function legacyPatchesResult(project: ProjectSimulation, patches: LegacyS
 /** Los mismos parches como un lote por ruta del registro de campos. */
 export function facadeEdits(patches: LegacySectionPatches): ProjectFieldEdit[] {
   return [
-    ...editsFromPatch('client', patches.client), ...editsFromPatch('specs', patches.specs),
-    ...editsFromPatch('rates', patches.rates), ...editsFromPatch('financials', patches.financials),
+    ...(['client', 'specs', 'rates', 'financials'] as const).flatMap((section) => editsFromPatch(section, patches[section])),
     ...(patches.monthlyConsumption ? [{ path: 'monthlyConsumption', value: patches.monthlyConsumption }] : []),
   ];
 }
@@ -104,16 +99,6 @@ export function planFacadeCommit(project: ProjectSimulation, patches: LegacySect
   return { delegate: true, edits };
 }
 
-/** El contexto con que `commitProjectEdits` aplica la transacción (el mismo cálculo que hace la porción del store). */
-function commitContext(): ProjectEditsContext {
-  const state = useSimulationStore.getState();
-  return {
-    equipmentCatalog: state.equipmentCatalog, tariffMatrix: state.tariffMatrix,
-    genericPriceFor: (equipmentId) => (priceFeatureActive(state) ? effectiveGenericPrice(state, equipmentId) : null),
-    calculationMode: energyCalculationMode(effectiveFeatureSettings(state)),
-  };
-}
-
 /**
  * Escribe los parches de un plan confirmado de `propose_project_update` en la propuesta ACTIVA: por la transacción si es
  * equivalente (ver el encabezado), si no como siempre, un parche por sección con las porciones del store.
@@ -126,7 +111,7 @@ export function writeProposeProjectUpdate(patches: LegacySectionPatches, source:
   const s = useSimulationStore.getState();
   const project = s.getActiveProject();
   s.recordUndoState(project);
-  const plan = planFacadeCommit(project, patches, commitContext());
+  const plan = planFacadeCommit(project, patches, pricingContext());
   if (plan.delegate) {
     // La misma fuente y clave de agrupado que dejaba el camino antiguo en el diario de deshacer.
     const committed = useSimulationStore.getState().commitProjectEdits(project.id, plan.edits, { source, coalesceKey: DEFAULT_EDIT_COALESCE_KEY, validation: 'strict' });

@@ -94,7 +94,6 @@ const forParsing = (text: string) => canonical(text).replace(GLUED_UNIT, '$1 ');
 const compact = (text: string) => canonical(text).replace(/[^a-z0-9]/g, '');
 const WARRANTY = /\(?\s*\d+\s*(?:anos?\s*(?:de\s*)?garantia)\)?/g;
 const QUANTITY = /\b\d+\s*x\s+|\s+x\s*\d+\b/g;
-const words = (text: string) => text.split(/[^a-z0-9]+/).filter(Boolean);
 /**
  * Misma normalización a ambos lados (pedido y equipo): minúsculas sin acentos, decimales como una palabra («5.0» → «5_0»),
  * cifra separada de su unidad («550W» → «550», «8K» → «8») y sin palabras genéricas. Los números cortos se conservan.
