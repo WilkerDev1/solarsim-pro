@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
+import { inflateSync } from 'node:zlib';
 import { duplicateWindowsInstallError, installDownloadedWindowsUpdate, isPortableWindowsBuild, usesNsisAutoUpdate } from '../windowsInstaller';
 
 // Instalador de Windows: una sola instalación, un solo acceso directo y actualización silenciosa.
@@ -35,6 +36,29 @@ assert.deepEqual(iconSizes.sort((a, b) => a - b), [16, 24, 32, 48, 64, 128, 256]
 // Linux: el mismo isotipo, cuadrado y de 512 px, del que salen los iconos de los paquetes.
 const png = fs.readFileSync(path.join(root, build.linux.icon));
 assert.deepEqual([png.toString('latin1', 1, 4), png.readUInt32BE(16), png.readUInt32BE(20)], ['PNG', 512, 512]);
+// Bordes limpios: solo el contorno suavizado es semitransparente. El PNG de origen trae restos de compresión casi blancos
+// alrededor del dibujo, que se notan sobre un lanzador gris u oscuro.
+assert.deepEqual([...png.subarray(24, 29)], [8, 6, 0, 0, 0], 'RGBA de 8 bits sin entrelazar');
+const chunks: Buffer[] = [];
+for (let at = 8; at < png.length; at += png.readUInt32BE(at) + 12) if (png.toString('latin1', at + 4, at + 8) === 'IDAT') chunks.push(png.subarray(at + 8, at + 8 + png.readUInt32BE(at)));
+const scan = inflateSync(Buffer.concat(chunks));
+const [side, stride] = [512, 512 * 4];
+const pixels = Buffer.alloc(side * stride);
+for (let y = 0; y < side; y++) for (let x = 0; x < stride; x++) {
+  const filter = scan[y * (stride + 1)];
+  const [left, up, corner] = [x >= 4 ? pixels[y * stride + x - 4] : 0, y ? pixels[(y - 1) * stride + x] : 0, x >= 4 && y ? pixels[(y - 1) * stride + x - 4] : 0];
+  const [toLeft, toUp, toCorner] = [left, up, corner].map((value) => Math.abs(left + up - corner - value));
+  const paeth = toLeft <= toUp && toLeft <= toCorner ? left : toUp <= toCorner ? up : corner;
+  pixels[y * stride + x] = scan[y * (stride + 1) + 1 + x] + [0, left, up, (left + up) >> 1, paeth][filter];
+}
+let [translucent, whitish] = [0, 0];
+for (let at = 0; at < pixels.length; at += 4) {
+  if (pixels[at + 3] > 0 && pixels[at + 3] < 255) translucent++;
+  if (pixels[at + 3] > 0 && Math.min(pixels[at], pixels[at + 1], pixels[at + 2]) > 200) whitish++;
+}
+assert.ok(translucent / (side * side) < 0.06, `semitransparente: ${(100 * translucent / (side * side)).toFixed(1)} %`);
+assert.equal(whitish, 0, 'sin halo blanco');
+assert.equal(build.extraResources.find((item: { to: string }) => item.to === 'electsun-emblem-transparent.png').from, build.linux.icon, 'la ventana usa el mismo icono');
 for (const icon of [build.win.icon, build.linux.icon]) assert.ok(!icon.startsWith('build/'), '`build/` está en .gitignore: no llegaría a CI');
 
 // 2. El script NSIS propio existe, está enlazado y fija el ámbito de la instalación.

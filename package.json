@@ -133,7 +133,7 @@
     },
     "extraResources": [
       {
-        "from": "src/assets/electsun-emblem-transparent.png",
+        "from": "electron/installer/icon.png",
         "to": "electsun-emblem-transparent.png"
       }
     ],
