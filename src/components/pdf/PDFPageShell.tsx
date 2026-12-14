@@ -11,7 +11,8 @@ import type { DocumentSectionId } from '../../../shared/documentTexts/sections';
 export const PDF_PAGE_CLASS =
   'pdf-page w-[850px] h-[1202px] min-h-[1202px] max-h-[1202px] bg-white shadow-xl flex flex-col shrink-0 relative overflow-hidden font-sans print:shadow-none print:w-full print:min-h-screen';
 
-interface PDFPageShellProps {
+/** Lo que recibe toda página interior del documento; cada página lo reenvía entero a su `PDFPageShell`. */
+export interface PDFPageProps {
   project: ProjectSimulation;
   summary: FinancialSummaryResult;
   activeTheme: PDFColorTheme;
@@ -19,6 +20,9 @@ interface PDFPageShellProps {
   currentDateStr: string;
   pageNum: number;
   totalPages: number;
+}
+
+interface PDFPageShellProps extends PDFPageProps {
   /** Sección de la página: su título de cabecera es el texto editable `page.<id>.title`. */
   sectionId: DocumentSectionId;
   /** Overrides the A4 container classes (keep the 850×1202 budget). */
@@ -28,16 +32,7 @@ interface PDFPageShellProps {
 
 /** A4 interior page: watermark, optional 76px header, body, optional 42px footer. */
 export const PDFPageShell: React.FC<PDFPageShellProps> = ({
-  project,
-  summary,
-  activeTheme,
-  showHeadersFooters,
-  currentDateStr,
-  pageNum,
-  totalPages,
-  sectionId,
-  className = PDF_PAGE_CLASS,
-  children,
+  project, summary, activeTheme, showHeadersFooters, currentDateStr, pageNum, totalPages, sectionId, className = PDF_PAGE_CLASS, children,
 }) => (
   <EnsureDocumentEditor project={project} summary={summary} currentDateStr={currentDateStr}>
   <div className={className}>

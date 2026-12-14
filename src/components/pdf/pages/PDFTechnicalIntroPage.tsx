@@ -1,49 +1,17 @@
-import { PDFPageShell } from '../PDFPageShell';
+import { PDFPageShell, type PDFPageProps } from '../PDFPageShell';
 import React from 'react';
-import { ProjectSimulation, FinancialSummaryResult, DocumentCustomization } from '../../../types';
-import { PDFColorTheme } from '../../../constants/pdfThemes';
-import { PDFHeaderBanner } from '../PDFHeaderBanner';
-import { PDFFooter } from '../PDFFooter';
-import { PDFWatermark } from '../PDFWatermark';
 import { PDF_ROOF_DETAIL_BASE64 } from '../../../assets/pdfGraphicAssets';
 import { resolveGridConnection } from '../../../../shared/gridConnection';
 import { connectionFlowDiagram } from './connectionFlowDiagram';
 import { batteryBank, readEquipment } from '../../../../shared/equipment';
-import { DEFAULT_DOCUMENT_CUSTOMIZATION } from '../../../constants/defaultDocumentCustomization';
 import { EditableText } from '../editor/EditableText';
 
-interface PDFTechnicalIntroPageProps {
-  project: ProjectSimulation;
-  summary: FinancialSummaryResult;
-  activeTheme: PDFColorTheme;
-  showHeadersFooters: boolean;
-  currentDateStr: string;
-  pageNum: number;
-  totalPages: number;
-}
-
-export const PDFTechnicalIntroPage: React.FC<PDFTechnicalIntroPageProps> = ({
-  project,
-  summary,
-  activeTheme,
-  showHeadersFooters,
-  currentDateStr,
-  pageNum,
-  totalPages,
-}) => {
+export const PDFTechnicalIntroPage: React.FC<PDFPageProps> = (page) => {
+  const { project, activeTheme } = page;
   // Inyección cero: diagrama de autoconsumo, sin medición bidireccional ni exportación.
   const flowDiagram = connectionFlowDiagram(resolveGridConnection(project.rates), { hasBattery: batteryBank(readEquipment(project.specs)).hasStorage });
   return (
-    <PDFPageShell
-      project={project}
-      summary={summary}
-      activeTheme={activeTheme}
-      showHeadersFooters={showHeadersFooters}
-      currentDateStr={currentDateStr}
-      pageNum={pageNum}
-      totalPages={totalPages}
-      sectionId="techIntro"
-    >
+    <PDFPageShell {...page} sectionId="techIntro">
 
       {/* Body */}
       <div className="px-10 pt-3 pb-3 flex-1 flex flex-col justify-between text-xs text-slate-800 relative z-10 min-h-0">

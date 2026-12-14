@@ -2,7 +2,6 @@ import React from 'react';
 import {
   Download,
   Printer,
-  FileText,
   SlidersHorizontal,
   RefreshCw,
   Globe,

@@ -1,48 +1,15 @@
-import { PDFPageShell } from '../PDFPageShell';
+import { PDFPageShell, type PDFPageProps } from '../PDFPageShell';
 import { EditableText } from '../editor/EditableText';
 import React from 'react';
-import { ProjectSimulation, FinancialSummaryResult } from '../../../types';
-import { PDFColorTheme } from '../../../constants/pdfThemes';
-import { PDFHeaderBanner } from '../PDFHeaderBanner';
-import { PDFFooter } from '../PDFFooter';
-import { PDFWatermark } from '../PDFWatermark';
 import { ListOrdered } from 'lucide-react';
 
 import type { TOCItem } from '../../../utils/pdfLayout';
 export type { TOCItem };
 
-interface PDFTableOfContentsProps {
-  project: ProjectSimulation;
-  summary: FinancialSummaryResult;
-  activeTheme: PDFColorTheme;
-  showHeadersFooters: boolean;
-  currentDateStr: string;
-  pageNum: number;
-  totalPages: number;
-  tocItems: TOCItem[];
-}
-
-export const PDFTableOfContents: React.FC<PDFTableOfContentsProps> = ({
-  project,
-  summary,
-  activeTheme,
-  showHeadersFooters,
-  currentDateStr,
-  pageNum,
-  totalPages,
-  tocItems,
-}) => {
+export const PDFTableOfContents: React.FC<PDFPageProps & { tocItems: TOCItem[] }> = ({ tocItems, ...page }) => {
+  const { activeTheme, totalPages } = page;
   return (
-    <PDFPageShell
-      project={project}
-      summary={summary}
-      activeTheme={activeTheme}
-      showHeadersFooters={showHeadersFooters}
-      currentDateStr={currentDateStr}
-      pageNum={pageNum}
-      totalPages={totalPages}
-      sectionId="tableOfContents"
-    >
+    <PDFPageShell {...page} sectionId="tableOfContents">
 
       {/* Body */}
       <div className="px-12 pt-6 pb-3 flex-1 flex flex-col justify-between relative z-10 min-h-0">

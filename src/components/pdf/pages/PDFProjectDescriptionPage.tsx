@@ -1,48 +1,17 @@
-import { PDFPageShell } from '../PDFPageShell';
+import { PDFPageShell, type PDFPageProps } from '../PDFPageShell';
 import React from 'react';
-import { ProjectSimulation, FinancialSummaryResult, DocumentCustomization } from '../../../types';
-import { PDFColorTheme } from '../../../constants/pdfThemes';
-import { PDFHeaderBanner } from '../PDFHeaderBanner';
-import { PDFFooter } from '../PDFFooter';
-import { PDFWatermark } from '../PDFWatermark';
 import { FileText, ShieldAlert, Sparkles, Zap, BatteryCharging, Sun } from 'lucide-react';
 
 import { EditableText } from '../editor/EditableText';
 import { OptionalTextRow } from '../editor/OptionalTextRow';
 import { calculateTotalBatteryCapacityKWh } from '../../../utils/equipmentSpecsUtils';
 
-interface PDFProjectDescriptionPageProps {
-  project: ProjectSimulation;
-  summary: FinancialSummaryResult;
-  activeTheme: PDFColorTheme;
-  showHeadersFooters: boolean;
-  currentDateStr: string;
-  pageNum: number;
-  totalPages: number;
-}
-
-export const PDFProjectDescriptionPage: React.FC<PDFProjectDescriptionPageProps> = ({
-  project,
-  summary,
-  activeTheme,
-  showHeadersFooters,
-  currentDateStr,
-  pageNum,
-  totalPages,
-}) => {
+export const PDFProjectDescriptionPage: React.FC<PDFPageProps> = (page) => {
+  const { project, summary, activeTheme } = page;
   const totalBESSKWh = calculateTotalBatteryCapacityKWh(project.specs);
 
   return (
-    <PDFPageShell
-      project={project}
-      summary={summary}
-      activeTheme={activeTheme}
-      showHeadersFooters={showHeadersFooters}
-      currentDateStr={currentDateStr}
-      pageNum={pageNum}
-      totalPages={totalPages}
-      sectionId="projectDescription"
-    >
+    <PDFPageShell {...page} sectionId="projectDescription">
 
       {/* Body */}
       <div className="px-10 pt-3.5 pb-3 flex-1 flex flex-col justify-between text-xs text-slate-800 relative z-10 min-h-0">

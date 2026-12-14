@@ -1,45 +1,13 @@
-import { PDFPageShell } from '../PDFPageShell';
+import { PDFPageShell, type PDFPageProps } from '../PDFPageShell';
 import React from 'react';
-import { ProjectSimulation, FinancialSummaryResult, DocumentCustomization } from '../../../types';
-import { PDFColorTheme } from '../../../constants/pdfThemes';
-import { PDFHeaderBanner } from '../PDFHeaderBanner';
-import { PDFFooter } from '../PDFFooter';
-import { PDFWatermark } from '../PDFWatermark';
 import { PDF_BENEFITS_HOUSE_BASE64 } from '../../../assets/pdfGraphicAssets';
-import { Sun, DollarSign, Leaf, Globe2, ShieldCheck, CheckCircle2, TrendingUp, Zap } from 'lucide-react';
-import { DEFAULT_DOCUMENT_CUSTOMIZATION } from '../../../constants/defaultDocumentCustomization';
+import { DollarSign, Leaf, ShieldCheck, CheckCircle2, TrendingUp, Zap } from 'lucide-react';
 import { EditableText } from '../editor/EditableText';
 
-interface PDFSolarBenefitsPageProps {
-  project: ProjectSimulation;
-  summary: FinancialSummaryResult;
-  activeTheme: PDFColorTheme;
-  showHeadersFooters: boolean;
-  currentDateStr: string;
-  pageNum: number;
-  totalPages: number;
-}
-
-export const PDFSolarBenefitsPage: React.FC<PDFSolarBenefitsPageProps> = ({
-  project,
-  summary,
-  activeTheme,
-  showHeadersFooters,
-  currentDateStr,
-  pageNum,
-  totalPages,
-}) => {
+export const PDFSolarBenefitsPage: React.FC<PDFPageProps> = (page) => {
+  const { activeTheme } = page;
   return (
-    <PDFPageShell
-      project={project}
-      summary={summary}
-      activeTheme={activeTheme}
-      showHeadersFooters={showHeadersFooters}
-      currentDateStr={currentDateStr}
-      pageNum={pageNum}
-      totalPages={totalPages}
-      sectionId="benefits"
-    >
+    <PDFPageShell {...page} sectionId="benefits">
       {/* Body */}
       <div className="px-10 pt-3 pb-3 flex-1 flex flex-col justify-between text-xs text-slate-800 relative z-10 min-h-0">
         {/* Section 2: Beneficios de la Energía Solar */}

@@ -1,7 +1,6 @@
 import { useSelfConsumptionProjection } from '../../../features/application/useApplicationFeatures';
 import React, { useState, useMemo } from 'react';
 import {
-  Check,
   Zap,
   FileText,
   TrendingUp,
@@ -12,11 +11,6 @@ import {
   Building2,
   Sun,
   Cpu,
-  ListPlus,
-  PlusCircle,
-  Trash2,
-  Sparkles,
-  Layers,
   GripVertical,
   RotateCcw,
   LayoutDashboard,
