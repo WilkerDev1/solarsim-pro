@@ -5,12 +5,22 @@ import React from 'react';
 import { parseChatMarkdown, type ChatInline } from '../assistant/chatMarkdown';
 
 const ENTITIES: Readonly<Record<string, string>> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', laquo: '«', raquo: '»' };
-const decode = (text: string) => text
-  .replace(/&#(\d+);/g, (_, code) => String.fromCodePoint(Number(code)))
-  .replace(/&#x([0-9a-f]+);/gi, (_, code) => String.fromCodePoint(parseInt(code, 16)))
-  .replace(/&([a-z]+);/gi, (match, name) => ENTITIES[name.toLowerCase()] ?? match);
+/** `null` si alguna referencia numérica no es un carácter Unicode (`String.fromCodePoint` lanzaría al pintar). */
+const decode = (text: string): string | null => {
+  let valid = true;
+  const character = (code: number) => {
+    if (code > 0 && code <= 0x10ffff && !(code >= 0xd800 && code <= 0xdfff)) return String.fromCodePoint(code);
+    valid = false;
+    return '';
+  };
+  const decoded = text
+    .replace(/&#(\d+);/g, (_, code) => character(Number(code)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, code) => character(parseInt(code, 16)))
+    .replace(/&([a-z]+);/gi, (match, name) => ENTITIES[name.toLowerCase()] ?? match);
+  return valid ? decoded : null;
+};
 
-/** Notas en HTML → Markdown sencillo (títulos, listas, negritas, cursivas, código); cualquier otra etiqueta se descarta. */
+/** Notas en HTML → Markdown sencillo (títulos, listas, negritas, cursivas, código); cualquier otra etiqueta se descarta. Vacío si son inválidas. */
 export function releaseNotesMarkdown(raw: string): string {
   const source = raw.replace(/\r\n?/g, '\n');
   if (!/<\/?(p|ul|ol|li|h[1-6]|strong|b|em|br|a|code|div)\b[^>]*>/i.test(source)) return source.trim();
@@ -23,7 +33,9 @@ export function releaseNotesMarkdown(raw: string): string {
     .replace(/<br\s*\/?>/gi, '\n').replace(/<\/(p|div)>/gi, '\n\n')
     .replace(/<\/?(strong|b)\b[^>]*>/gi, '**').replace(/<\/?(em|i)\b[^>]*>/gi, '_').replace(/<\/?code[^>]*>/gi, '`')
     .replace(/<[^>]+>/g, '');
-  return decode(text).split('\n').map((line) => line.replace(/[ \t]+/g, ' ').trim()).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  const decoded = decode(text);
+  if (decoded === null) return '';
+  return decoded.split('\n').map((line) => line.replace(/[ \t]+/g, ' ').trim()).join('\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 
 function Inlines({ inlines }: { inlines: ChatInline[] }) {

@@ -162,3 +162,42 @@ for (const theme of ['light', 'dark'] as const) {
     expectSyntheticNetworkOnly(backend);
   });
 }
+
+for (const autoSyncEnabled of [true, false]) {
+  test(`abierta sin que la API conteste, se ofrece al volver la red sin cerrar la app (sincronización automática ${autoSyncEnabled ? 'encendida' : 'apagada'})`, async ({ page }) => {
+    const backend = await installMockBackend(page);
+    await seedLocalWork(page, 'light', 2);
+    await enter(page, ACCOUNTS.EDITOR);
+    await expect(dialog(page)).toBeVisible();
+    // Como llega de una versión sin sesión obligatoria: sesión iniciada y cuenta que la API nunca confirmó.
+    await page.addInitScript(([key, autoSync]) => {
+      if (window.sessionStorage.getItem('e2e-upgraded')) return;
+      window.sessionStorage.setItem('e2e-upgraded', '1');
+      const data = JSON.parse(window.localStorage.getItem(key)!);
+      data.state.knownAccount = null;
+      data.state.syncSettings.autoSyncEnabled = autoSync;
+      window.localStorage.setItem(key, JSON.stringify(data));
+    }, [STORAGE_KEY, autoSyncEnabled] as const);
+    backend.apiDown = true;
+    const before = backend.api.length;
+    // La comprobación del arranque sale y falla.
+    const refused = page.waitForEvent('requestfailed', (request) => new URL(request.url()).pathname === '/api/auth/me');
+    await page.reload();
+    await waitForSplash(page);
+    await refused;
+    await page.waitForTimeout(500);
+    await expect(dialog(page)).toHaveCount(0);
+    expect(backend.api.length).toBe(before);
+
+    backend.apiDown = false;
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await expect(dialog(page).getByRole('heading', { name: 'Importar 2 propuestas locales a Electsun' })).toBeVisible();
+    for (let i = 0; i < 3; i++) { await page.evaluate(() => window.dispatchEvent(new Event('online'))); await page.waitForTimeout(400); }
+    expect(backend.api.slice(before).filter((r) => r.path === '/api/me/profile')).toHaveLength(1);
+    await dialog(page).getByRole('button', { name: 'No importar' }).click();
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await page.waitForTimeout(500);
+    await expect(dialog(page)).toHaveCount(0);
+    expectSyntheticNetworkOnly(backend);
+  });
+}

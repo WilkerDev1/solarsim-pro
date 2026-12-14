@@ -5,7 +5,8 @@
  */
 import assert from 'node:assert/strict';
 import { useSimulationStore as store } from '../store/useSimulationStore';
-import { accessGateStage } from '../features/session/accessGate';
+import { accessGateStage, accessHold } from '../features/session/accessGate';
+import { hydrateSimulationStore } from '../store/persistence/hydrateSimulationStore';
 import { SyncService } from '../services/syncService';
 import { installSyntheticAccountsApi, json, sleep, until } from './support/syntheticAccountsApi';
 
@@ -219,6 +220,107 @@ await scenario('403 password_change_required de la credencial anterior, después
   request.deliver();
   await promise;
   await intact(before);
+});
+
+/** Cierre y apertura con el cambio pendiente: la hidratación real programa su validación silenciosa (necesita `window`). */
+function reboot() {
+  const saved = JSON.parse(JSON.stringify(s()));
+  const state = { ...initial, ...saved } as ReturnType<typeof s>;
+  const before = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const timer = globalThis.setTimeout;
+  const scheduled: Array<() => void> = [];
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: {} });
+  globalThis.setTimeout = ((run: () => void) => { scheduled.push(run); return 0; }) as unknown as typeof setTimeout;
+  try { hydrateSimulationStore(state); } finally {
+    globalThis.setTimeout = timer;
+    if (before) Object.defineProperty(globalThis, 'window', before); else delete (globalThis as { window?: unknown }).window;
+  }
+  store.setState(state, true);
+  assert.equal(scheduled.length, 1, 'una sola validación programada');
+  return async () => { scheduled[0](); };
+}
+/** Vigila que el bloqueo no se levante ni un instante: datos, MCP, asistente y sincronización dependen de él. */
+function watchHold() {
+  let lifted = false;
+  const stop = store.subscribe((state) => { lifted ||= !accessHold(state); });
+  return () => { stop(); return lifted || !accessHold(s()); };
+}
+/** Lo que hace App al recuperar el foco o la red. */
+const refocus = async () => { for (let i = 0; i < 3; i++) await Promise.all([s().confirmKnownAccount(), s().syncProjectsWithServer(true), s().loadOrganizationAiKey()]); };
+
+await scenario('arranque con el cambio pendiente: una validación, sin ráfaga al recuperar foco o red, ni otra petición', async () => {
+  await start();
+  store.setState({ knownAccount: null });
+  const boot = reboot();
+  assert.ok(accessHold(s()));
+  const lifted = watchHold();
+  api.seen.length = 0;
+  await refocus();
+  assert.deepEqual(api.seen, [], 'el foco antes de la validación no pregunta');
+  const { request } = await hold('/api/auth/me', boot);
+  await refocus();
+  await request.arrive();
+  request.deliver();
+  await sleep(20);
+  await refocus();
+  await sleep(20);
+  assert.deepEqual(api.seen, ['GET /api/auth/me'], 'solo la del arranque');
+  assert.equal(lifted(), false);
+});
+
+await scenario('arranque con la contraseña ya cambiada en otro equipo: la validación lo descubre y pide entrar, sin abrir nada', async () => {
+  await start();
+  const boot = reboot();
+  // Cambiarla en otro equipo invalida este token.
+  Object.assign(caro, { password: 'propia-otro-equipo', mustChangePassword: false });
+  caro.authVersion++;
+  const lifted = watchHold();
+  api.seen.length = 0;
+  await boot();
+  await until(() => !s().syncSettings.authToken, 'credencial rechazada');
+  await refocus();
+  assert.deepEqual(api.seen, ['GET /api/auth/me', 'POST /api/auth/refresh'], 'el 401 intenta renovar una vez y no se repite');
+  assert.equal(accessGateStage(s().syncSettings, s().accessBlock), 'temporary_sign_in');
+  assert.equal(s().reauthPrompt.open, false);
+  assert.equal(lifted(), false);
+  assert.equal((await s().loginUser(caro.email, 'propia-otro-equipo')).success, true, 'y entra con la suya');
+  assert.equal(accessHold(s()), null);
+});
+
+await scenario('/me dice «sin cambio pendiente» y el ADMIN la restablece antes de que llegue: no levanta el bloqueo', async () => {
+  for (const origin of ['validateSession', 'arranque'] as const) {
+    await start();
+    const run = origin === 'arranque' ? reboot() : () => s().validateSession();
+    const lifted = watchHold();
+    const { request, promise } = await hold('/api/auth/me', run);
+    caro.mustChangePassword = false;
+    await request.arrive();
+    api.team.resetPassword('u-caro', 'temporal-2');
+    api.seen.length = 0;
+    request.deliver();
+    await promise;
+    await sleep(20);
+    assert.equal(lifted(), false, `${origin}: el bloqueo no se levanta`);
+    assert.equal(s().syncSettings.currentUser?.mustChangePassword, true);
+    assert.deepEqual(api.seen, [], `${origin}: no sale ninguna petición de datos`);
+  }
+});
+
+await scenario('/me de la sesión anterior llega a otra de la misma cuenta, restablecida entretanto: no la desbloquea', async () => {
+  await start();
+  const { request, promise } = await hold('/api/auth/me', () => s().validateSession());
+  caro.mustChangePassword = false;
+  await request.arrive();
+  s().logoutUser();
+  api.team.resetPassword('u-caro', 'temporal-3');
+  assert.equal((await s().loginUser(caro.email, 'temporal-3')).success, true);
+  const token = s().syncSettings.authToken;
+  const lifted = watchHold();
+  request.deliver();
+  await promise;
+  await sleep(20);
+  assert.equal(lifted(), false);
+  assert.equal(s().syncSettings.authToken, token);
 });
 
 store.setState(initial, true);

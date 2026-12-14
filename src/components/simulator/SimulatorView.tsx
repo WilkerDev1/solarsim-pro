@@ -339,6 +339,7 @@ export const SimulatorView: React.FC = () => {
         hidden={mobile && mobilePane === 'parametros'}
         data-sim-pane={mobile ? 'resultados' : undefined}
         data-sim-results={mobile ? '' : undefined}
+        data-sim-canvas={mobile ? undefined : 'light'}
         className={mobile ? 'sim-m-pane sim-m-results' : 'flex-1 flex flex-col h-full min-h-0 overflow-hidden bg-slate-100'}
       >
         {!mobile && statusBanners}

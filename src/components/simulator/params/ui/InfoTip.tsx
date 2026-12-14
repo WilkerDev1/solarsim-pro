@@ -145,11 +145,12 @@ export const InfoTip: React.FC<InfoTipProps> = ({ text, label = 'Más informaci�
         aria-label={label}
         aria-describedby={id}
         aria-expanded={touch ? open : undefined}
+        // Con `!`: las vistas con estilos propios para `button` (Resumen) le ponían relleno y borde, y el icono quedaba en nada.
         onClick={touch ? () => setPinned((value) => !value) : undefined}
         className={touch
           // Área táctil de 44 px (pseudo-elemento) sin cambiar la altura de la fila.
-          ? "relative inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent p-0 text-pd-muted before:absolute before:-inset-3 before:content-['']"
-          : 'inline-flex h-5 w-5 cursor-help items-center justify-center rounded-md border-0 bg-transparent p-0 text-pd-muted hover:text-pd-text focus-visible:text-pd-text'}
+          ? "relative inline-flex !h-5 !min-h-0 !w-5 cursor-pointer items-center justify-center rounded-md !border-0 !bg-transparent !p-0 text-pd-muted before:absolute before:-inset-3 before:content-['']"
+          : 'inline-flex !h-5 !min-h-0 !w-5 cursor-help items-center justify-center rounded-md !border-0 !bg-transparent !p-0 text-pd-muted hover:text-pd-text focus-visible:text-pd-text'}
       >
         <Info size={14} strokeWidth={2} aria-hidden="true" />
       </button>

@@ -4,6 +4,7 @@ import type { AgentToolOutcome } from '../../../shared/agentTools/types';
 import { isDeviceFeatureAvailable } from '../../../shared/applicationFeatures';
 import { useSimulationStore } from '../../store/useSimulationStore';
 import { accessHold } from '../session/accessGate';
+import { restrictionText, sessionStatus } from '../session/cloudAccess';
 import { assistantOwner } from '../assistant/tools';
 import { executeAgentTool, listAgentTools } from './registry';
 
@@ -38,6 +39,13 @@ export function connectMcpBridge(api: ElectronMcpApi, options: McpBridgeOptions 
     let outcome: AgentToolOutcome;
     if (!available()) {
       api.respond(requestId, { status: 'error', code: 'unavailable', message: 'El servidor MCP local no está disponible en esta versión.' });
+      return;
+    }
+    // Sesión caducada: lo de la organización no se ve y una búsqueda parecería vacía. Se dice qué pasa, también al leer.
+    // Con el acceso retenido (contraseña temporal, cuenta suspendida) manda su propio aviso, que da el registro.
+    const state = useSimulationStore.getState();
+    if (!accessHold(state) && sessionStatus(state.syncSettings) === 'reauth_required') {
+      api.respond(requestId, { status: 'error', code: 'reauth_required', message: restrictionText('reauth_required').message });
       return;
     }
     try {

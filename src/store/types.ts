@@ -250,6 +250,12 @@ export interface SyncAuthSlice {
   applyAccountProfile: (profile: unknown) => void;
   /** `GET /api/me/profile` en segundo plano; sin red o con una API anterior queda la última conocida. */
   refreshKnownAccount: () => Promise<void>;
+  /**
+   * La app abrió sin que la API respondiera y la cuenta sigue sin confirmar: repite la comprobación del arranque al volver la
+   * red. Con otra comprobación en curso espera a que termine y la repite una vez si sigue haciendo falta. Sin efecto con la
+   * cuenta ya conocida, con un cambio de contraseña pendiente o si la API ya contestó que no tiene la ficha.
+   */
+  confirmKnownAccount: () => Promise<void>;
   /** Cuenta que usó este espacio por última vez: si entra otra, sus pendientes se apartan (store/sync/accountHandover.ts). */
   lastAccountId: string | null;
   /** Pendientes apartados, por `servidor|organización|cuenta`, hasta que su dueño vuelva a entrar en este equipo. */

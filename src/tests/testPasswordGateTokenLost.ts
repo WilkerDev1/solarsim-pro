@@ -270,7 +270,8 @@ await scenario('sesión que solo caducó (sin cambio pendiente): datos abiertos 
   assert.equal(accessHold(s()), null);
   assert.equal(s().reauthPrompt.open, true);
   assert.ok(markup(React.createElement(ReauthDialog)).includes('Continuar sin conexión'));
-  assert.equal(await mcp.call('local'), 'ok');
+  // Por MCP no se ve nada de la organización sin sesión: un error claro, no una lista vacía.
+  assert.equal(await mcp.call('local'), 'reauth_required');
   flushSimulationStorePersistence();
   const cold = restart();
   assert.equal(gateOf(cold), false);

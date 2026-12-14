@@ -132,6 +132,25 @@ const closedSignOutPrompt = { open: false, syncing: false, error: null };
   let credentialsGeneration = 0;
   /** Altas en conflicto sin nada que resolver que esta ejecución de la app ya volvió a enviar (`espacio|id|originales`). */
   const resent = new Set<string>();
+  /** Comprobaciones de la cuenta (`/api/auth/me` y su ficha) esperando respuesta. */
+  let accountChecks = 0;
+  /** Sesión para la que se pidió confirmar la cuenta con otra comprobación en curso: se repite una vez al terminar esa. */
+  let confirmAfterChecks: string | null = null;
+  /** `check` incluye aplicar la respuesta: al quedar libre, lo que se supo ya está en el store y la ficha ya se pidió. */
+  const checkingAccount = async <T,>(check: () => Promise<T>): Promise<T> => {
+    accountChecks++;
+    try { return await check(); } finally {
+      accountChecks--;
+      if (!accountChecks && confirmAfterChecks !== null) {
+        const again = confirmAfterChecks === credentialsKey();
+        confirmAfterChecks = null;
+        if (again) void get().confirmKnownAccount();
+      }
+    }
+  };
+  /** Sesión a la que la API ya contestó que no tiene ficha (2.17.1 o anterior): no se le vuelve a preguntar sola. */
+  let accountWithoutProfile: string | null = null;
+  const credentialsKey = () => `${sessionEpoch}|${credentialsGeneration}`;
   const captureSession = () => {
     const captured = get().syncSettings;
     const epoch = sessionEpoch;
@@ -356,11 +375,19 @@ const closedSignOutPrompt = { open: false, syncing: false, error: null };
       };
     });
   },
-  refreshKnownAccount: async () => {
+  refreshKnownAccount: () => checkingAccount(async () => {
     const session = captureSession();
     if (!session.authToken || !session.currentUser || passwordChangePending(session)) return;
-    const profile = await AccountService.profile(session.serverUrl, session.authToken);
-    if (profile && session.sameCredentials()) get().applyAccountProfile(profile);
+    const { profile, final } = await AccountService.profile(session.serverUrl, session.authToken);
+    if (!session.sameCredentials() || passwordChangePending(get().syncSettings)) return;
+    if (profile) get().applyAccountProfile(profile);
+    else if (final) accountWithoutProfile = credentialsKey();
+  }),
+  confirmKnownAccount: async () => {
+    if (passwordChangePending(get().syncSettings) || currentKnownAccount(get()) || accountWithoutProfile === credentialsKey()) return;
+    if (accountChecks) { confirmAfterChecks = credentialsKey(); return; }
+    // La misma comprobación que al abrir: primero de qué organización es la cuenta y después su ficha.
+    await get().validateSession();
   },
 
   signOutPrompt: closedSignOutPrompt,
@@ -527,6 +554,8 @@ const closedSignOutPrompt = { open: false, syncing: false, error: null };
         return read.success ? { project: read.project } : read.notFound ? { project: undefined } : null;
       };
       if (!pullError) set((state) => installPulledProjects(state, pulled, deletedIds, scope, serverUrl, currentUser.organizationId));
+      // La API responde: si al abrir no lo hacía, la cuenta sigue sin confirmar (y sin ella no se ofrece importar lo local).
+      if (!pullError) void get().confirmKnownAccount();
       get().settleLocalImport();
       // The cursor advances with the cache it describes; later steps read missing documents directly. An empty
       // incremental pull leaves the cache unchanged, so the previous cursor stays valid and keeps its identity.
@@ -870,7 +899,7 @@ const closedSignOutPrompt = { open: false, syncing: false, error: null };
     return promise;
   },
 
-  validateSession: async (options = {}) => {
+  validateSession: (options = {}) => checkingAccount(async () => {
     const session = captureSession();
     const { serverUrl, authToken } = session;
     if (!authToken) {
@@ -882,6 +911,9 @@ const closedSignOutPrompt = { open: false, syncing: false, error: null };
     if (options.stillWriter?.() === false) return { valid: false, error: LOCK_LOST_TEXT };
     if (result.success && result.user) {
       const freshUser = result.user;
+      // `/me` nunca levanta el bloqueo, saliera antes o después de activarse: cambiar la contraseña (aquí o en otro equipo)
+      // invalida este token, así que un «sin cambio pendiente» solo puede ser una respuesta vieja. Lo quitan el cambio o entrar.
+      if (passwordChangePending(get().syncSettings) && !freshUser.mustChangePassword) return { valid: false, error: 'La sesión cambió durante la verificación.' };
       // La cuenta pasó a otro espacio sin cerrar la sesión: es otra generación. Lo que estaba en vuelo queda invalidado y
       // suelta el indicador aquí mismo, porque una sincronización descartada ya no lo toca.
       const moved = scopeOfSession({ ...get().syncSettings, currentUser: freshUser }) !== scopeOfSession(get().syncSettings);
@@ -901,6 +933,6 @@ const closedSignOutPrompt = { open: false, syncing: false, error: null };
 
     rejectSession(result.code);
     return { valid: false, error: result.error || 'La sesión ha expirado en el servidor' };
-  },
+  }),
 };
 };

@@ -112,6 +112,11 @@ try {
   assert.match(notice, /role="alert"/);
   assert.match(notice, /Buscar actualización/);
   assert.match(notice, /se guarda en este equipo/);
+  // Flota sobre el contenido: fondo opaco en los dos temas (el texto de las tarjetas no se lee a través).
+  for (const web of [false, true]) {
+    const card = renderToStaticMarkup(React.createElement(ClientOutdatedNoticeView, { minVersion: '9.9.9', onUpdate: () => {}, web })).match(/role="alert" class="([^"]*)"/)![1].split(' ');
+    for (const prefix of ['bg-', 'dark:bg-']) assert.ok(card.some((name) => name.startsWith(prefix) && !name.includes('/')), `${prefix} opaco`);
+  }
   assert.doesNotMatch(renderToStaticMarkup(React.createElement(ClientOutdatedNoticeView, { minVersion: null, onUpdate: () => {} })), /undefined|null/);
   console.log('PASS: encabezado de cliente, 426 detiene la sincronización y aviso de actualización.');
 } finally {

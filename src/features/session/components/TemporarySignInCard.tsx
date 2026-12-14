@@ -3,7 +3,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { Loader2, Wifi } from 'lucide-react';
 import { useSimulationStore } from '../../../store/useSimulationStore';
 import { InfoTip } from '../../../components/simulator/params/ui/InfoTip';
-import { TEMPORARY_SIGN_IN_OFFLINE_TEXT, TEMPORARY_SIGN_IN_WHY_TEXT } from '../passwordChange';
+import { SIGN_IN_OFFLINE_TEXT, TEMPORARY_SIGN_IN_WHY_TEXT } from '../passwordChange';
 import { Brand, PasswordToggle, cardClass, inputClass, labelClass, mutedText, primaryClass, titleClass, useFocusOnChange, useOnline } from './gateUi';
 
 /**
@@ -64,7 +64,7 @@ export const TemporarySignInCard: React.FC<{ isDark: boolean; staging: boolean; 
         </button>
         {!online && (
           <p role="alert" className="m-0 flex items-center gap-1.5 text-xs font-medium text-[#b42335] dark:text-[#ff9aaa]">
-            <Wifi className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />{TEMPORARY_SIGN_IN_OFFLINE_TEXT}
+            <Wifi className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />{SIGN_IN_OFFLINE_TEXT}
           </p>
         )}
       </form>

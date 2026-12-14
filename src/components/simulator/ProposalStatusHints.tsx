@@ -7,13 +7,14 @@ import { NEW_PROPOSAL_DEFAULTS } from '../../domain/newProposal';
 /**
  * Indicaciones discretas del estado de la propuesta (F2b, ADR 0009): «incompleta» y «consumo estimado». Texto pequeño y
  * neutro con el motivo en un ⓘ (InfoTip), nunca una caja de color: lo que falta se corrige en el dock o en la pestaña Energía.
+ * Colores por token (`--pd-*`), no por tema: en escritorio el lienzo del simulador es claro también en oscuro (index.css).
  */
 
 /** Línea bajo las pestañas del simulador mientras la propuesta esté incompleta. */
 export const IncompleteNotice: React.FC<{ completeness: ProposalCompleteness }> = ({ completeness }) => {
   if (!completeness.incomplete) return null;
   return (
-    <p role="status" data-proposal-incomplete className="flex items-center gap-1 text-xs font-semibold text-slate-600 dark:text-zinc-300">
+    <p role="status" data-proposal-incomplete className="flex items-center gap-1 text-xs font-semibold text-pd-muted">
       Propuesta incompleta: los resultados no se calculan hasta completar los datos.
       <InfoTip label="Qué falta" text={incompleteReasonsText(completeness)} />
     </p>
@@ -22,8 +23,8 @@ export const IncompleteNotice: React.FC<{ completeness: ProposalCompleteness }> 
 
 /** Sustituye un bloque de resultados (nunca en cero) mientras la propuesta esté incompleta. */
 export const ResultsPending: React.FC<{ completeness: ProposalCompleteness; title?: string }> = ({ completeness, title = 'Resultados pendientes' }) => (
-  <section aria-label={title} data-results-pending className="rounded-xl border border-dashed border-slate-300 px-4 py-6 text-sm text-slate-600 dark:border-zinc-700 dark:text-zinc-300">
-    <h3 className="flex items-center gap-1 font-bold text-slate-700 dark:text-zinc-200">
+  <section aria-label={title} data-results-pending className="rounded-xl border border-dashed border-pd-outline px-4 py-6 text-sm text-pd-muted">
+    <h3 className="flex items-center gap-1 font-bold text-pd-text">
       {title}
       <InfoTip label="Qué falta" text={incompleteReasonsText(completeness)} />
     </h3>
