@@ -72,8 +72,10 @@ export const UpdateModal: React.FC = () => {
   useLayoutEffect(() => {
     const element = dialog.current;
     if (!isUpdateModalOpen || !element) return;
+    const opener = document.activeElement as HTMLElement | null;
     if (!element.open) element.showModal?.();
-    return () => { if (element.open) element.close(); };
+    // React ya quitó el diálogo de la página al limpiar, y así el navegador no devuelve el foco por su cuenta.
+    return () => { if (element.open) element.close(); opener?.focus?.(); };
   }, [isUpdateModalOpen]);
 
   if (!isUpdateModalOpen) return null;
