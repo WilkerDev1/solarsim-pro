@@ -6,7 +6,7 @@ import { connectionFlowDiagram } from './connectionFlowDiagram';
 import { batteryBank, readEquipment } from '../../../../shared/equipment';
 import { EditableText } from '../editor/EditableText';
 
-export const PDFTechnicalIntroPage: React.FC<PDFPageProps> = (page) => {
+const PDFTechnicalIntroPageView: React.FC<PDFPageProps> = (page) => {
   const { project, activeTheme } = page;
   // Inyección cero: diagrama de autoconsumo, sin medición bidireccional ni exportación.
   const flowDiagram = connectionFlowDiagram(resolveGridConnection(project.rates), { hasBattery: batteryBank(readEquipment(project.specs)).hasStorage });
@@ -46,3 +46,5 @@ export const PDFTechnicalIntroPage: React.FC<PDFPageProps> = (page) => {
     </PDFPageShell>
   );
 };
+
+export const PDFTechnicalIntroPage = React.memo(PDFTechnicalIntroPageView); // memo: no se vuelve a pintar si sus props no cambian

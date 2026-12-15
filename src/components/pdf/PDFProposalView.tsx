@@ -1,4 +1,5 @@
 import React, { useRef, useState, useMemo, useLayoutEffect, useEffect } from 'react';
+import { trapTabFocus } from '../common/uiPrimitives';
 import './mobilePdf.css';
 import { proposalActionBlock, proposalResults } from '../../domain/proposalCompleteness';
 import { ResultsPending } from '../simulator/ProposalStatusHints';
@@ -71,13 +72,7 @@ function MobileControlsSheet({ onClose, returnFocusTo, children }: { onClose: ()
     closeButton.current?.focus();
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') { e.stopPropagation(); onClose(); return; }
-      if (e.key !== 'Tab' || !panel.current) return;
-      const focusable = Array.from(panel.current.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'));
-      if (!focusable.length) return;
-      const first = focusable[0];
-      const last = focusable[focusable.length - 1];
-      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
-      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+      trapTabFocus(e, panel.current, 'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])');
     };
     document.addEventListener('keydown', onKey);
     return () => {
@@ -114,6 +109,7 @@ export const PDFProposalView: React.FC = () => {
     restoreProject,
     setDocumentTexts,
     saveDocumentTextsToCompanyTemplate,
+    energyMode,
   } = useSimulationStore(useShallow((s) => ({ getActiveProject: s.getActiveProject, getFinancialSummary: s.getFinancialSummary, updateSpecs: s.updateSpecs, updateDocumentCustomization: s.updateDocumentCustomization, saveCurrentProjectAsDefaultDocumentTemplate: s.saveCurrentProjectAsDefaultDocumentTemplate, resetDefaultDocumentCustomization: s.resetDefaultDocumentCustomization, sidebarTheme: s.sidebarTheme, openShareModal: s.openShareModal, restoreProject: s.restoreProject, setDocumentTexts: s.setDocumentTexts, saveDocumentTextsToCompanyTemplate: s.saveDocumentTextsToCompanyTemplate, projects: s.projects, activeProjectId: s.activeProjectId, energyMode: energyCalculationMode(effectiveFeatureSettings(s)) })));
   const currentUser = useSimulationStore((s) => s.syncSettings.currentUser);
   const companies = useSimulationStore((s) => s.companies);
@@ -126,7 +122,9 @@ export const PDFProposalView: React.FC = () => {
   const closeControls = React.useCallback(() => setControlsOpen(false), []);
   const activeProjectFromStore = useSimulationStore((s) => s.projects.find((p) => p.id === s.activeProjectId));
   const project = activeProjectFromStore || getActiveProject();
-  const summary = getFinancialSummary();
+  // `getFinancialSummary` lee solo la propuesta activa y el modo de cálculo: sin cambios en ellos no se recalcula.
+  const summaryProject = getActiveProject();
+  const summary = useMemo(() => getFinancialSummary(), [summaryProject, energyMode, getFinancialSummary]);
   const pdfRef = useRef<HTMLDivElement>(null);
 
   // Secciones visibles, tema y cabecera/pie viven en la propuesta (customization.layout).

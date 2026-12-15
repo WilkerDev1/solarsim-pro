@@ -1,4 +1,5 @@
 import React, { useRef, useState } from 'react';
+import { ResultNote } from '../../common/uiPrimitives';
 import { useSimulationStore } from '../../../store/useSimulationStore';
 import { useShallow } from 'zustand/react/shallow';
 import { currentLocalImportOffer, localArchiveStatus } from '../../../store/slices/localImportSlice';
@@ -7,7 +8,7 @@ import { downloadLocalBackup, localWorkspaceBackup } from '../../../features/ses
 import { importResultText, LOCAL_ARCHIVE_TEXT, localArchiveText, localItemsText } from '../../../features/session/localImportText';
 import { isWriterRole } from '../../../../shared/permissions';
 import { InfoTip } from '../../simulator/params/ui/InfoTip';
-import { Download, Upload, AlertTriangle, CheckCircle2, FileCode } from 'lucide-react';
+import { Download, Upload, AlertTriangle, FileCode } from 'lucide-react';
 
 /**
  * Lo guardado en este equipo sin cuenta: importarlo a Electsun si quedó algo por copiar (se rechazó la oferta) y exportarlo
@@ -125,11 +126,7 @@ export const BackupSection: React.FC = () => {
         </div>
 
         {backupMsg && (
-          <div
-            className={`p-3 rounded-xl text-xs flex items-center gap-2 ${backupMsg.type === 'success' ? 'bg-emerald-50 border border-emerald-200 text-emerald-700 dark:bg-emerald-950/40 dark:border-emerald-800' : 'bg-rose-50 border border-rose-200 text-rose-700 dark:bg-rose-950/40 dark:border-rose-800'}`}>
-            {backupMsg.type === 'success' ? <CheckCircle2 className="w-4 h-4 shrink-0" /> : <AlertTriangle className="w-4 h-4 shrink-0" />}
-            <span>{backupMsg.text}</span>
-          </div>
+          <ResultNote ok={backupMsg.type === 'success'} pad="p-3" FailIcon={AlertTriangle}>{backupMsg.text}</ResultNote>
         )}
 
         <LocalWorkspaceRow />

@@ -58,7 +58,7 @@ const IndicatorRow: React.FC<{ label: React.ReactNode; detail: React.ReactNode; 
   </tr>
 );
 
-export const FinancialReturnTab: React.FC<FinancialReturnTabProps> = ({ project, summary }) => {
+const FinancialReturnTabView: React.FC<FinancialReturnTabProps> = ({ project, summary }) => {
   const assumptions = resolveAssumptions(project);
   const mobile = useShellMode() === 'mobile';
   // Franja al pie: inversión, venta /Wp y la factura de Energía (`buildBillBreakdown` recorre el motor: solo al cambiar).
@@ -238,3 +238,5 @@ export const FinancialReturnTab: React.FC<FinancialReturnTabProps> = ({ project,
     </div>
   );
 };
+
+export const FinancialReturnTab = React.memo(FinancialReturnTabView); // memo: no se vuelve a pintar si sus props no cambian

@@ -1,4 +1,5 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { trapTabFocus } from '../../common/uiPrimitives';
 import { proposalActionBlock } from '../../../domain/proposalCompleteness';
 import { InfoTip } from '../../simulator/params/ui';
 import { Info, Search, X } from 'lucide-react';
@@ -115,14 +116,7 @@ export const ConvertProposalDialog: React.FC<ConvertProposalDialogProps> = ({ in
     onClose();
   };
   // Foco atrapado: Tab y Mayús+Tab circulan por los controles del diálogo.
-  const onKeyDown = (event: React.KeyboardEvent<HTMLDialogElement>) => {
-    if (event.key !== 'Tab' || !dialog.current) return;
-    const items = Array.from(dialog.current.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((el) => !el.closest('[hidden]'));
-    if (!items.length) return;
-    const first = items[0], last = items[items.length - 1];
-    if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
-    else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
-  };
+  const onKeyDown = (event: React.KeyboardEvent<HTMLDialogElement>) => trapTabFocus(event, dialog.current, FOCUSABLE, { skipHidden: true });
   const difference = preview ? totalDifferenceText(preview, preview.source.currency) : null;
   const notes = [
     ...(preview?.notices ?? []),

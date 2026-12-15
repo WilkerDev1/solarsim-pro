@@ -48,7 +48,7 @@ const MANAGED_SERVICES = [
   'Trámites completos ante organismos reguladores',
 ];
 
-export const QuotationEquipmentsTab: React.FC<QuotationEquipmentsTabProps> = ({ project, summary, costTableCurrency, setCostTableCurrency }) => {
+const QuotationEquipmentsTabView: React.FC<QuotationEquipmentsTabProps> = ({ project, summary, costTableCurrency, setCostTableCurrency }) => {
   const mobile = useShellMode() === 'mobile';
   const validityDays = resolveAssumptions(project).quoteValidityDays;
   const currentDateStr = React.useMemo(
@@ -270,3 +270,5 @@ export const QuotationEquipmentsTab: React.FC<QuotationEquipmentsTabProps> = ({ 
     </div>
   );
 };
+
+export const QuotationEquipmentsTab = React.memo(QuotationEquipmentsTabView); // memo: no se vuelve a pintar si sus props no cambian

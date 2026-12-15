@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Copy, KeyRound, RefreshCw } from 'lucide-react';
+import { KeyRound, RefreshCw } from 'lucide-react';
 import type { McpServerStatus } from '../../../../../shared/agentTools/bridge';
 import { buildMcpSnippets } from '../../../../features/agentTools/mcpSnippets';
 import { confirmAction } from '../../../common/confirmAction';

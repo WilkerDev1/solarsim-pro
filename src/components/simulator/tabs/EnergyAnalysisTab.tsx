@@ -60,7 +60,7 @@ const Figure: React.FC<{ tone: string; unit: string; children: React.ReactNode }
 const coverageText = (row: MonthRow) => `${row.consumptionKWh > 0 ? ((row.productionKWh / row.consumptionKWh) * 100).toFixed(1) : '0.0'}%`;
 const savedKWhText = (row: MonthRow) => (row.effectiveSavedKWh ?? (row.solarSelfConsumedKWh + (row.netExportCreditKWh || 0))).toFixed(1);
 
-export const EnergyAnalysisTab: React.FC<EnergyAnalysisTabProps> = ({
+const EnergyAnalysisTabView: React.FC<EnergyAnalysisTabProps> = ({
   project,
   summary,
   updateMonthlyConsumption,
@@ -356,3 +356,5 @@ export const EnergyAnalysisTab: React.FC<EnergyAnalysisTabProps> = ({
     </>
   );
 };
+
+export const EnergyAnalysisTab = React.memo(EnergyAnalysisTabView); // memo: no se vuelve a pintar si sus props no cambian

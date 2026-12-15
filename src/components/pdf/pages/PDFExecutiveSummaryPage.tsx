@@ -4,7 +4,7 @@ import React from 'react';
 import { executiveSummaryModel } from './executiveSummary/executiveSummaryModel';
 import { SummaryEnergyRow, SummaryEquipmentRows, SummaryInvestmentRows, SummaryPaybackRow } from './executiveSummary/SummaryRows';
 
-export const PDFExecutiveSummaryPage: React.FC<PDFPageProps> = (page) => {
+const PDFExecutiveSummaryPageView: React.FC<PDFPageProps> = (page) => {
   const { project, summary, activeTheme } = page;
   const model = executiveSummaryModel(project, summary);
 
@@ -35,3 +35,5 @@ export const PDFExecutiveSummaryPage: React.FC<PDFPageProps> = (page) => {
     </PDFPageShell>
   );
 };
+
+export const PDFExecutiveSummaryPage = React.memo(PDFExecutiveSummaryPageView); // memo: no se vuelve a pintar si sus props no cambian

@@ -19,7 +19,7 @@ const Metric: React.FC<{ k: string; icon: React.ReactNode; badge?: string; badge
   </div>
 );
 
-export const PDFProjectDescriptionPage: React.FC<PDFPageProps> = (page) => {
+const PDFProjectDescriptionPageView: React.FC<PDFPageProps> = (page) => {
   const { project, summary, activeTheme } = page;
   const totalBESSKWh = calculateTotalBatteryCapacityKWh(project.specs);
   const hasStorage = Boolean(project.specs.hasBattery) && totalBESSKWh > 0;
@@ -85,3 +85,5 @@ export const PDFProjectDescriptionPage: React.FC<PDFPageProps> = (page) => {
     </PDFPageShell>
   );
 };
+
+export const PDFProjectDescriptionPage = React.memo(PDFProjectDescriptionPageView); // memo: no se vuelve a pintar si sus props no cambian

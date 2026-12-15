@@ -7,7 +7,7 @@ import { ShieldCheck } from 'lucide-react';
 const usd = (value: number) => `$${value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const COLUMNS = ['cashFlow.table.energy', 'cashFlow.table.energySavings', 'cashFlow.table.incentive', 'cashFlow.table.annualSavings', 'cashFlow.table.cashFlow'];
 
-export const PDFPage4CashFlow: React.FC<PDFPageProps> = (page) => {
+const PDFPage4CashFlowView: React.FC<PDFPageProps> = (page) => {
   const { summary, activeTheme } = page;
   const cf25 = summary.cashFlow25Years;
   const initialOutflow = summary.contractPriceUSD ?? summary.initialOutflowUSD ?? summary.grossInvestmentUSD;
@@ -82,3 +82,5 @@ export const PDFPage4CashFlow: React.FC<PDFPageProps> = (page) => {
     </PDFPageShell>
   );
 };
+
+export const PDFPage4CashFlow = React.memo(PDFPage4CashFlowView); // memo: no se vuelve a pintar si sus props no cambian

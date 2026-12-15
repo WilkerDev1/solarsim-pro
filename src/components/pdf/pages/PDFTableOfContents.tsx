@@ -6,7 +6,7 @@ import { ListOrdered } from 'lucide-react';
 import type { TOCItem } from '../../../utils/pdfLayout';
 export type { TOCItem };
 
-export const PDFTableOfContents: React.FC<PDFPageProps & { tocItems: TOCItem[] }> = ({ tocItems, ...page }) => {
+const PDFTableOfContentsView: React.FC<PDFPageProps & { tocItems: TOCItem[] }> = ({ tocItems, ...page }) => {
   const { activeTheme, totalPages } = page;
   return (
     <PDFPageShell {...page} sectionId="tableOfContents">
@@ -72,3 +72,5 @@ export const PDFTableOfContents: React.FC<PDFPageProps & { tocItems: TOCItem[] }
     </PDFPageShell>
   );
 };
+
+export const PDFTableOfContents = React.memo(PDFTableOfContentsView); // memo: no se vuelve a pintar si sus props no cambian

@@ -19,7 +19,7 @@ const PILLARS = [
 ];
 const PROSE = { boldClassName: 'text-slate-950 font-bold' };
 
-export const PDFAboutUsPage: React.FC<PDFPageProps> = (page) => {
+const PDFAboutUsPageView: React.FC<PDFPageProps> = (page) => {
   const { activeTheme } = page;
   return (
     <PDFPageShell {...page} sectionId="aboutUs">
@@ -82,3 +82,5 @@ export const PDFAboutUsPage: React.FC<PDFPageProps> = (page) => {
     </PDFPageShell>
   );
 };
+
+export const PDFAboutUsPage = React.memo(PDFAboutUsPageView); // memo: no se vuelve a pintar si sus props no cambian

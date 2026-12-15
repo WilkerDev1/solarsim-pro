@@ -53,10 +53,12 @@ export const SimulatorView: React.FC = () => {
     canRedo,
     undo,
     redo,
+    energyMode,
   } = useSimulationStore(useShallow((s) => ({ projects: s.projects, activeProjectId: s.activeProjectId, getActiveProject: s.getActiveProject, getFinancialSummary: s.getFinancialSummary, commitProjectEdits: s.commitProjectEdits, updateSpecs: s.updateSpecs, updateMonthlyConsumption: s.updateMonthlyConsumption, updateAllMonthlyConsumption: s.updateAllMonthlyConsumption, setMonthlyConsumption: s.setMonthlyConsumption, syncSettings: s.syncSettings, sidebarWidth: s.sidebarWidth, setSidebarWidth: s.setSidebarWidth, restoreProject: s.restoreProject, hardDeleteProject: s.hardDeleteProject, setActiveView: s.setActiveView, setIsTrashActive: s.setIsTrashActive, canUndo: s.canUndo, canRedo: s.canRedo, undo: s.undo, redo: s.redo, energyMode: energyCalculationMode(effectiveFeatureSettings(s)) })));
 
   const project = getActiveProject();
-  const summary = getFinancialSummary();
+  // El resumen depende solo de la propuesta y del modo de cálculo: no se recalcula al arrastrar el panel ni con cambios ajenos.
+  const summary = useMemo(() => getFinancialSummary(), [project, energyMode, getFinancialSummary]);
   // F2b (ADR 0009): sin los mínimos para calcular, los resultados se muestran vacíos con su motivo, nunca en cero.
   // `results.summary === null` ⇒ «Resultados pendientes» (la decisión pura del dominio, probada en testProposalCompleteness).
   const results = useMemo(() => proposalResults(project, 'legacy', summary), [project, summary]);

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { ResultNote, SettingsCard } from '../../common/uiPrimitives';
 import { CloudRestrictionHint } from '../../../features/session/components/CloudRestrictionHint';
 import type { CloudAccessReason } from '../../../features/session/cloudAccess';
 import { useSimulationStore } from '../../../store/useSimulationStore';
@@ -31,17 +32,9 @@ const KEY_SOURCE: Record<AiProvider, { site: string; keyUrl: string; keyHint: st
 
 type Outcome = { ok: boolean; message: string };
 
-/** Aviso de resultado: verde si salió bien, rosa si no. */
-const ResultNote: React.FC<{ ok: boolean; pad?: string; children: React.ReactNode }> = ({ ok, pad = 'p-2.5', children }) => (
-  <div className={`${pad} rounded-xl text-xs flex items-center gap-2 ${ok ? 'bg-emerald-50 border border-emerald-200 text-emerald-700 dark:bg-emerald-950/40 dark:border-emerald-800' : 'bg-rose-50 border border-rose-200 text-rose-700 dark:bg-rose-950/40 dark:border-rose-800'}`}>
-    {ok ? <CheckCircle2 className="w-4 h-4 shrink-0" /> : <AlertCircle className="w-4 h-4 shrink-0" />}
-    <span>{children}</span>
-  </div>
-);
-
 /** Tarjeta de una integración: icono, título, subtítulo y, a la derecha, su estado o acción. */
 const IntegrationCard: React.FC<{ tile: string; icon: React.ReactNode; title: string; subtitle: string; aside?: React.ReactNode; children: React.ReactNode }> = ({ tile, icon, title, subtitle, aside, children }) => (
-  <div data-settings-card="" className="bg-white dark:bg-[#18181b] border border-slate-200/80 dark:border-[#27272a] rounded-2xl p-6 shadow-xs flex flex-col gap-5">
+  <SettingsCard className="p-6 flex flex-col gap-5">
     <div data-settings-card-head="" className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-[#27272a]">
       <div className="flex items-center gap-3">
         <div className={`w-9 h-9 rounded-xl ${tile} flex items-center justify-center shadow-2xs`}>{icon}</div>
@@ -53,7 +46,7 @@ const IntegrationCard: React.FC<{ tile: string; icon: React.ReactNode; title: st
       {aside && <div className="flex items-center gap-2">{aside}</div>}
     </div>
     {children}
-  </div>
+  </SettingsCard>
 );
 
 /** Con qué proveedor trabaja la IA de la app en este dispositivo. */

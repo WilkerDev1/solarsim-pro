@@ -1,4 +1,5 @@
 import { isWriterRole } from "../../../shared/permissions";
+import { trapTabFocus } from "./uiPrimitives";
 import { restrictionText, sessionStatus } from "../../features/session/cloudAccess";
 import { CloudRestrictionHint } from "../../features/session/components/CloudRestrictionHint";
 import React, { useState, useMemo, useEffect, useRef } from "react";
@@ -96,17 +97,7 @@ export const EquipmentManagerSettingsTab: React.FC<EquipmentManagerSettingsTabPr
         setEditingItem(null);
         setItemToDelete(null);
       }
-      if (event.key === "Tab") {
-        const items = Array.from(editorRef.current?.querySelectorAll<HTMLElement>("button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled)") || []);
-        const first = items[0], last = items.at(-1);
-        if (event.shiftKey && document.activeElement === first) {
-          event.preventDefault();
-          last?.focus();
-        } else if (!event.shiftKey && document.activeElement === last) {
-          event.preventDefault();
-          first?.focus();
-        }
-      }
+      trapTabFocus(event, editorRef.current);
     };
     document.addEventListener("keydown", keyboard, true);
     return () => {

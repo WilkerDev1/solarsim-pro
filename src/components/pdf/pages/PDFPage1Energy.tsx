@@ -14,7 +14,7 @@ type PDFPage1EnergyProps = Omit<PDFPageProps, 'pageNum' | 'totalPages'> & Partia
   updateSpecs?: (specs: Partial<ProjectSimulation['specs']>) => void;
 };
 
-export const PDFPage1Energy: React.FC<PDFPage1EnergyProps> = ({ updateDocumentCustomization, updateSpecs, pageNum = 1, totalPages = 1, ...rest }) => {
+const PDFPage1EnergyView: React.FC<PDFPage1EnergyProps> = ({ updateDocumentCustomization, updateSpecs, pageNum = 1, totalPages = 1, ...rest }) => {
   const page = { ...rest, pageNum, totalPages };
   const { project, summary, activeTheme } = page;
   const isStatic = usePdfRenderStatic();
@@ -155,3 +155,5 @@ export const PDFPage1Energy: React.FC<PDFPage1EnergyProps> = ({ updateDocumentCu
     </PDFPageShell>
   );
 };
+
+export const PDFPage1Energy = React.memo(PDFPage1EnergyView); // memo: no se vuelve a pintar si sus props no cambian
