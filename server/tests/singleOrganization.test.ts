@@ -4,11 +4,7 @@ import { createHash } from "node:crypto";
 import pg from "pg";
 import jwt from "jsonwebtoken";
 import { createApp } from "../src/app.js";
-import { migrateDatabase } from "../src/database/migrations.js";
-import {
-  parseAllowUnconfiguredPrimary,
-  parsePrimaryOrganizationId,
-} from "../src/config.js";
+import { parseAllowUnconfiguredPrimary, parsePrimaryOrganizationId } from "../src/config.js";
 import {
   adoptAccountIntoPrimary,
   assertPrimaryOrganization,
@@ -17,63 +13,29 @@ import {
   REFERENCE_CATALOG_ORGANIZATION_ID,
   runPrimaryOrganizationCli,
 } from "../src/operations/primaryOrganization.js";
-import {
-  parseBootstrapArgs,
-  runBootstrapCli,
-} from "../src/operations/bootstrap.js";
+import { parseBootstrapArgs, runBootstrapCli } from "../src/operations/bootstrap.js";
 import { generateTemporaryPassword } from "../src/passwords.js";
-import {
-  ACCOUNT_ERROR_CODES,
-  REGISTRATION_DISABLED_BODY,
-} from "../../shared/accounts.js";
+import { ACCOUNT_ERROR_CODES, REGISTRATION_DISABLED_BODY } from "../../shared/accounts.js";
 import { asClient } from "./helpers/clientHeader.js";
-import {
-  startEphemeralPostgres,
-  type EphemeralPostgres,
-} from "./helpers/ephemeralPostgres.js";
-import {
-  createAccount,
-  login,
-  seedOrganization,
-  type SeededAccount,
-} from "./helpers/accounts.js";
+import { startEphemeralPostgres } from "./helpers/ephemeralPostgres.js";
+import { call as callApi, startApi, TEST_SECRET, type App, type TestApi } from "./helpers/api.js";
+import { createAccount, login, seedOrganization, type SeededAccount } from "./helpers/accounts.js";
 
 /**
  * Solo Electsun: only the organization marked primary signs in. These tests use the app without
  * `primaryFollowsRequest`: the database decides which organization is the primary one.
  */
-const secret =
-  "test-only-private-secret-never-used-outside-local-tests-0123456789";
-let database: EphemeralPostgres;
+const secret = TEST_SECRET;
+let api: TestApi;
 let pool: pg.Pool;
-let app: ReturnType<typeof createApp>;
+let app: App;
 const electsun = "org-electsun-real-test";
 const retired = "org-retired-qa-test";
 let admin: SeededAccount, editor: SeededAccount, stranger: SeededAccount;
 /** A 2.17.1 session token of each account, signed before any organization is marked primary. */
 let adminLegacyToken: string, strangerLegacyToken: string;
 
-async function call(
-  method: string,
-  path: string,
-  token?: string,
-  body?: unknown,
-) {
-  const response = await app.request(path, {
-    method,
-    headers: {
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
-    },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  const text = await response.text();
-  return {
-    status: response.status,
-    body: (text ? JSON.parse(text) : null) as any,
-    headers: response.headers,
-  };
-}
+const call = (method: string, path: string, token?: string, body?: unknown) => callApi(app, method, path, token, body);
 /** What `POST /api/auth/login` of API 2.17.1 signed (`resolveMembership` row). */
 const legacyToken = (account: SeededAccount, organizationName: string) =>
   jwt.sign(
@@ -96,10 +58,7 @@ const capture = () => {
 
 before(
   async () => {
-    database = await startEphemeralPostgres("solarsim-single-org");
-    pool = database.pool;
-    await migrateDatabase(pool);
-    app = asClient(createApp({ pool, jwtSecret: secret, logging: false }));
+    ({ pool, app } = api = await startApi("solarsim-single-org", { migrations: 1, primaryFollows: false }));
     await seedOrganization(pool, { id: electsun, name: "Electsun S.R.L." });
     await seedOrganization(pool, { id: retired, name: "QA retirada" });
     admin = await createAccount(pool, {
@@ -129,9 +88,7 @@ before(
   },
   { timeout: 120000 },
 );
-after(async () => {
-  await database?.stop();
-});
+after(() => api?.database.stop());
 
 test("sin organización principal las rutas de autenticación responden 503 server_not_configured", async () => {
   const signIn = await login(app, admin.email);
@@ -151,37 +108,22 @@ test("sin organización principal las rutas de autenticación responden 503 serv
     "never guesses an organization",
   );
   // Startup: an unmarked server does not start unless explicitly allowed (staging, dev and tests keep the 503).
-  await assert.rejects(
-    assertPrimaryOrganization(pool, {}),
-    /ALLOW_UNCONFIGURED_PRIMARY/,
-  );
+  await assert.rejects(assertPrimaryOrganization(pool, {}), /ALLOW_UNCONFIGURED_PRIMARY/);
   await assertPrimaryOrganization(pool, { allowUnconfigured: true });
   await assert.rejects(
-    assertPrimaryOrganization(pool, {
-      expected: electsun,
-      allowUnconfigured: true,
-    }),
+    assertPrimaryOrganization(pool, { expected: electsun, allowUnconfigured: true }),
     /none is marked/,
     "the assertion still applies when allowed",
   );
   // Adopting needs a marked primary.
   const unmarked = capture();
-  assert.equal(
-    await runPrimaryOrganizationCli(
-      pool,
-      ["--adopt-email", stranger.email],
-      unmarked.out,
-    ),
-    1,
-  );
+  assert.equal(await runPrimaryOrganizationCli(pool, ["--adopt-email", stranger.email], unmarked.out), 1);
   assert.match(unmarked.lines[0], /no hay organización principal/i);
 });
 
 test("el registro público responde 403 registration_disabled y no crea nada", async () => {
   const before = (
-    await pool.query(
-      "SELECT (SELECT count(*) FROM organizations)::int AS o,(SELECT count(*) FROM users)::int AS u",
-    )
+    await pool.query("SELECT (SELECT count(*) FROM organizations)::int AS o,(SELECT count(*) FROM users)::int AS u")
   ).rows[0];
   const response = await call("POST", "/api/auth/register", undefined, {
     name: "Nueva",
@@ -192,14 +134,9 @@ test("el registro público responde 403 registration_disabled y no crea nada", a
   assert.equal(response.status, 403);
   assert.deepEqual(response.body, REGISTRATION_DISABLED_BODY);
   // Also with a malformed body: the route is closed before it reads anything.
-  assert.equal(
-    (await call("POST", "/api/auth/register", undefined, 42)).status,
-    403,
-  );
+  assert.equal((await call("POST", "/api/auth/register", undefined, 42)).status, 403);
   const afterwards = (
-    await pool.query(
-      "SELECT (SELECT count(*) FROM organizations)::int AS o,(SELECT count(*) FROM users)::int AS u",
-    )
+    await pool.query("SELECT (SELECT count(*) FROM organizations)::int AS o,(SELECT count(*) FROM users)::int AS u")
   ).rows[0];
   assert.deepEqual(afterwards, before);
 });
@@ -207,10 +144,7 @@ test("el registro público responde 403 registration_disabled y no crea nada", a
 test("CLI: argumentos, dry-run con inventario y la organización del catálogo nunca es principal", async () => {
   assert.throws(() => parsePrimaryCliArgs([]), /Uso/);
   assert.throws(() => parsePrimaryCliArgs(["--org"]), /Uso/);
-  assert.throws(
-    () => parsePrimaryCliArgs(["--org", "x", "--force"]),
-    /--force/,
-  );
+  assert.throws(() => parsePrimaryCliArgs(["--org", "x", "--force"]), /--force/);
   assert.deepEqual(parsePrimaryCliArgs(["--org=a", "--dry-run", "--adopt"]), {
     organizationId: "a",
     dryRun: true,
@@ -218,26 +152,14 @@ test("CLI: argumentos, dry-run con inventario y la organización del catálogo n
   });
 
   const reference = capture();
-  assert.equal(
-    await runPrimaryOrganizationCli(
-      pool,
-      ["--org", REFERENCE_CATALOG_ORGANIZATION_ID],
-      reference.out,
-    ),
-    1,
-  );
+  assert.equal(await runPrimaryOrganizationCli(pool, ["--org", REFERENCE_CATALOG_ORGANIZATION_ID], reference.out), 1);
   assert.match(reference.lines[0], /catálogo de referencia/);
   await assert.rejects(
-    markPrimaryOrganization(pool, {
-      organizationId: REFERENCE_CATALOG_ORGANIZATION_ID,
-    }),
+    markPrimaryOrganization(pool, { organizationId: REFERENCE_CATALOG_ORGANIZATION_ID }),
     /catálogo de referencia/,
   );
   const unknown = capture();
-  assert.equal(
-    await runPrimaryOrganizationCli(pool, ["--org", "org-nope"], unknown.out),
-    1,
-  );
+  assert.equal(await runPrimaryOrganizationCli(pool, ["--org", "org-nope"], unknown.out), 1);
   assert.match(unknown.lines[0], /No existe/);
 
   await pool.query(
@@ -245,14 +167,7 @@ test("CLI: argumentos, dry-run con inventario y la organización del catálogo n
     [electsun, admin.id],
   );
   const dry = capture();
-  assert.equal(
-    await runPrimaryOrganizationCli(
-      pool,
-      ["--org", electsun, "--dry-run"],
-      dry.out,
-    ),
-    0,
-  );
+  assert.equal(await runPrimaryOrganizationCli(pool, ["--org", electsun, "--dry-run"], dry.out), 0);
   const inventory = JSON.parse(dry.lines.join("\n"));
   assert.equal(inventory.dryRun, true);
   assert.equal(inventory.current, null);
@@ -262,15 +177,8 @@ test("CLI: argumentos, dry-run con inventario y la organización del catálogo n
     { users: row.users, activeUsers: row.activeUsers, projects: row.projects },
     { users: 2, activeUsers: 2, projects: 0 },
   );
-  assert.equal(
-    inventory.organizations.find((o: any) => o.id === retired).projects,
-    1,
-  );
-  assert.ok(
-    inventory.usersByOrganization.some(
-      (u: any) => u.email === stranger.email && u.organizationId === retired,
-    ),
-  );
+  assert.equal(inventory.organizations.find((o: any) => o.id === retired).projects, 1);
+  assert.ok(inventory.usersByOrganization.some((u: any) => u.email === stranger.email && u.organizationId === retired));
   assert.deepEqual(
     inventory.pendingInvitations.map((i: any) => i.id),
     ["inv-pending"],
@@ -278,11 +186,7 @@ test("CLI: argumentos, dry-run con inventario y la organización del catálogo n
   assert.deepEqual(inventory.membershipsIntoTarget, []);
   assert.ok(Array.isArray(inventory.agentGrants));
   assert.equal(
-    (
-      await pool.query(
-        "SELECT count(*)::int AS n FROM organizations WHERE is_primary",
-      )
-    ).rows[0].n,
+    (await pool.query("SELECT count(*)::int AS n FROM organizations WHERE is_primary")).rows[0].n,
     0,
     "a dry run writes nothing",
   );
@@ -290,28 +194,16 @@ test("CLI: argumentos, dry-run con inventario y la organización del catálogo n
 
 test("CLI: marcar la principal limpia la anterior en la misma transacción", async () => {
   const first = capture();
-  assert.equal(
-    await runPrimaryOrganizationCli(pool, ["--org", retired], first.out),
-    0,
-  );
+  assert.equal(await runPrimaryOrganizationCli(pool, ["--org", retired], first.out), 0);
   assert.equal(JSON.parse(first.lines.join("\n")).primary.id, retired);
   const second = capture();
-  assert.equal(
-    await runPrimaryOrganizationCli(pool, ["--org", electsun], second.out),
-    0,
-  );
+  assert.equal(await runPrimaryOrganizationCli(pool, ["--org", electsun], second.out), 0);
   const result = JSON.parse(second.lines.join("\n"));
   assert.equal(result.previous.id, retired);
   assert.equal(result.primary.id, electsun);
-  assert.deepEqual(
-    (await pool.query("SELECT id FROM organizations WHERE is_primary")).rows,
-    [{ id: electsun }],
-  );
+  assert.deepEqual((await pool.query("SELECT id FROM organizations WHERE is_primary")).rows, [{ id: electsun }]);
   // Repeating is a no-op.
-  assert.equal(
-    await runPrimaryOrganizationCli(pool, ["--org", electsun], () => {}),
-    0,
-  );
+  assert.equal(await runPrimaryOrganizationCli(pool, ["--org", electsun], () => {}), 0);
 });
 
 test("PRIMARY_ORGANIZATION_ID solo afirma: el arranque falla si no coincide con la fila marcada", async () => {
@@ -324,20 +216,14 @@ test("PRIMARY_ORGANIZATION_ID solo afirma: el arranque falla si no coincide con 
   assert.throws(() => parseAllowUnconfiguredPrimary("yes"));
   await assertPrimaryOrganization(pool, {});
   await assertPrimaryOrganization(pool, { expected: electsun });
-  await assert.rejects(
-    assertPrimaryOrganization(pool, { expected: retired }),
-    /does not match/,
-  );
+  await assert.rejects(assertPrimaryOrganization(pool, { expected: retired }), /does not match/);
 });
 
 test("los tokens de Electsun emitidos antes de marcar la principal siguen valiendo", async () => {
   const me = await call("GET", "/api/auth/me", adminLegacyToken);
   assert.equal(me.status, 200);
   assert.equal(me.body.user.organizationId, electsun);
-  assert.equal(
-    (await call("GET", "/api/organization/profile", adminLegacyToken)).status,
-    200,
-  );
+  assert.equal((await call("GET", "/api/organization/profile", adminLegacyToken)).status, 200);
   const signIn = await login(app, editor.email);
   assert.equal(signIn.status, 200);
   assert.equal(signIn.body.user.organizationId, electsun);
@@ -358,36 +244,21 @@ test("una organización retirada no entra ni ve datos; sus datos quedan intactos
     ["POST", "/api/sync/pull"],
     ["GET", "/api/organization/profile"],
   ]) {
-    const response = await call(
-      method,
-      path,
-      strangerLegacyToken,
-      method === "POST" ? {} : undefined,
-    );
+    const response = await call(method, path, strangerLegacyToken, method === "POST" ? {} : undefined);
     assert.equal(response.status, 401, path);
   }
-  const switched = await call(
-    "POST",
-    "/api/auth/switch-organization",
-    adminLegacyToken,
-    { organizationId: retired },
-  );
+  const switched = await call("POST", "/api/auth/switch-organization", adminLegacyToken, { organizationId: retired });
   assert.equal(switched.status, 403);
   // Electsun never sees the retired data either.
   const pulled = await call("POST", "/api/sync/pull", adminLegacyToken, {});
   assert.equal(pulled.status, 200);
   assert.ok(!pulled.body.projects.some((p: any) => p.id === "retired-project"));
   assert.equal(
-    (
-      await pool.query(
-        "SELECT organization_id FROM projects WHERE id='retired-project'",
-      )
-    ).rows[0].organization_id,
+    (await pool.query("SELECT organization_id FROM projects WHERE id='retired-project'")).rows[0].organization_id,
     retired,
   );
   assert.equal(
-    (await pool.query("SELECT is_active FROM users WHERE id=$1", [stranger.id]))
-      .rows[0].is_active,
+    (await pool.query("SELECT is_active FROM users WHERE id=$1", [stranger.id])).rows[0].is_active,
     true,
     "nothing destructive: the account is untouched",
   );
@@ -411,26 +282,16 @@ test("una membresía secundaria ya no da acceso a la principal", async () => {
     { expiresIn: "7d", algorithm: "HS256" },
   );
   assert.equal((await call("GET", "/api/auth/me", contextual)).status, 401);
-  assert.equal(
-    (await call("POST", "/api/sync/push", contextual, { projects: [] })).status,
-    401,
-  );
+  assert.equal((await call("POST", "/api/sync/push", contextual, { projects: [] })).status, 401);
   const signIn = await login(app, stranger.email);
   assert.equal(signIn.status, 403);
   assert.equal(signIn.body.code, ACCOUNT_ERROR_CODES.organizationRetired);
   const users = (await call("GET", "/api/users", adminLegacyToken)).body.users;
-  assert.ok(
-    !users.some((u: any) => u.id === stranger.id),
-    "the team lists only accounts of the organization",
-  );
+  assert.ok(!users.some((u: any) => u.id === stranger.id), "the team lists only accounts of the organization");
   // The membership row is kept (nothing destructive).
   assert.equal(
-    (
-      await pool.query(
-        "SELECT count(*)::int AS n FROM organization_memberships WHERE user_id=$1",
-        [stranger.id],
-      )
-    ).rows[0].n,
+    (await pool.query("SELECT count(*)::int AS n FROM organization_memberships WHERE user_id=$1", [stranger.id]))
+      .rows[0].n,
     1,
   );
 });
@@ -438,18 +299,11 @@ test("una membresía secundaria ya no da acceso a la principal", async () => {
 test("CLI --adopt: la cuenta que solo entra por membresía secundaria se adopta o la operación se rechaza", async () => {
   // `stranger` has an active membership into Electsun (previous test). Marking Electsun again would strand it.
   const refused = capture();
-  assert.equal(
-    await runPrimaryOrganizationCli(pool, ["--org", electsun], refused.out),
-    1,
-  );
+  assert.equal(await runPrimaryOrganizationCli(pool, ["--org", electsun], refused.out), 1);
   assert.match(refused.lines[0], /--adopt/);
   assert.match(refused.lines[0], /qa@retired\.test/);
   const dry = capture();
-  await runPrimaryOrganizationCli(
-    pool,
-    ["--org", electsun, "--dry-run"],
-    dry.out,
-  );
+  await runPrimaryOrganizationCli(pool, ["--org", electsun, "--dry-run"], dry.out);
   const inventory = JSON.parse(dry.lines.join("\n"));
   assert.equal(inventory.blockedWithoutAdopt, true);
   assert.deepEqual(
@@ -457,32 +311,17 @@ test("CLI --adopt: la cuenta que solo entra por membresía secundaria se adopta 
     [stranger.email],
   );
   assert.equal(
-    (
-      await pool.query("SELECT organization_id FROM users WHERE id=$1", [
-        stranger.id,
-      ])
-    ).rows[0].organization_id,
+    (await pool.query("SELECT organization_id FROM users WHERE id=$1", [stranger.id])).rows[0].organization_id,
     retired,
     "refused: nothing written",
   );
   const adopted = capture();
-  assert.equal(
-    await runPrimaryOrganizationCli(
-      pool,
-      ["--org", electsun, "--adopt"],
-      adopted.out,
-    ),
-    0,
-  );
+  assert.equal(await runPrimaryOrganizationCli(pool, ["--org", electsun, "--adopt"], adopted.out), 0);
   assert.deepEqual(
     JSON.parse(adopted.lines.join("\n")).adopted.map((a: any) => a.email),
     [stranger.email],
   );
-  const row = (
-    await pool.query("SELECT organization_id,role FROM users WHERE id=$1", [
-      stranger.id,
-    ])
-  ).rows[0];
+  const row = (await pool.query("SELECT organization_id,role FROM users WHERE id=$1", [stranger.id])).rows[0];
   assert.deepEqual(row, { organization_id: electsun, role: "EDITOR" });
   const signIn = await login(app, stranger.email);
   assert.equal(signIn.status, 200);
@@ -490,26 +329,13 @@ test("CLI --adopt: la cuenta que solo entra por membresía secundaria se adopta 
   assert.equal(signIn.body.user.role, "EDITOR");
   // Its old projects stay with the retired organization.
   assert.equal(
-    (
-      await pool.query(
-        "SELECT organization_id FROM projects WHERE id='retired-project'",
-      )
-    ).rows[0].organization_id,
+    (await pool.query("SELECT organization_id FROM projects WHERE id='retired-project'")).rows[0].organization_id,
     retired,
   );
   // An inactive membership is not adoptable and does not block.
-  await pool.query("UPDATE users SET organization_id=$1 WHERE id=$2", [
-    retired,
-    stranger.id,
-  ]);
-  await pool.query(
-    "UPDATE organization_memberships SET is_active=FALSE WHERE user_id=$1",
-    [stranger.id],
-  );
-  assert.equal(
-    await runPrimaryOrganizationCli(pool, ["--org", electsun], () => {}),
-    0,
-  );
+  await pool.query("UPDATE users SET organization_id=$1 WHERE id=$2", [retired, stranger.id]);
+  await pool.query("UPDATE organization_memberships SET is_active=FALSE WHERE user_id=$1", [stranger.id]);
+  assert.equal(await runPrimaryOrganizationCli(pool, ["--org", electsun], () => {}), 0);
 });
 
 test("organizaciones: el listado da solo la principal, crear responde 410 y cambiar solo acepta la principal", async () => {
@@ -519,18 +345,11 @@ test("organizaciones: el listado da solo la principal, crear responde 410 y camb
     list.body.organizations.map((o: any) => [o.id, o.role]),
     [[electsun, "ADMIN"]],
   );
-  const created = await call("POST", "/api/organizations", adminLegacyToken, {
-    name: "Otra empresa",
-  });
+  const created = await call("POST", "/api/organizations", adminLegacyToken, { name: "Otra empresa" });
   assert.equal(created.status, 410);
   assert.equal(created.body.code, ACCOUNT_ERROR_CODES.organizationsRetired);
   assert.equal(typeof created.body.error, "string");
-  const same = await call(
-    "POST",
-    "/api/auth/switch-organization",
-    adminLegacyToken,
-    { organizationId: electsun },
-  );
+  const same = await call("POST", "/api/auth/switch-organization", adminLegacyToken, { organizationId: electsun });
   assert.equal(same.status, 200);
   assert.equal(same.body.user.organizationId, electsun);
 });
@@ -538,11 +357,7 @@ test("organizaciones: el listado da solo la principal, crear responde 410 y camb
 test("invitaciones: crear, aceptar, listar y revocar responden 410 invitations_retired y no borran nada", async () => {
   for (const [method, path, body] of [
     ["GET", "/api/organization/invitations"],
-    [
-      "POST",
-      "/api/organization/invitations",
-      { email: "x@electsun.test", role: "EDITOR" },
-    ],
+    ["POST", "/api/organization/invitations", { email: "x@electsun.test", role: "EDITOR" }],
     ["DELETE", "/api/organization/invitations/inv-pending"],
     ["POST", "/api/auth/accept-invitation", { code: "a".repeat(64) }],
   ] as [string, string, unknown?][]) {
@@ -552,11 +367,7 @@ test("invitaciones: crear, aceptar, listar y revocar responden 410 invitations_r
     assert.equal(typeof response.body.error, "string");
   }
   assert.equal(
-    (
-      await pool.query(
-        "SELECT revoked_at FROM organization_invitations WHERE id='inv-pending'",
-      )
-    ).rows[0].revoked_at,
+    (await pool.query("SELECT revoked_at FROM organization_invitations WHERE id='inv-pending'")).rows[0].revoked_at,
     null,
   );
 });
@@ -570,11 +381,7 @@ test("bootstrap: crea la principal y un ADMIN con contraseña temporal que debe 
 
   const refused = capture();
   assert.equal(
-    await runBootstrapCli(
-      pool,
-      ["--org-name", "Otra", "--admin-name", "A", "--admin-email", "a@x.test"],
-      refused.out,
-    ),
+    await runBootstrapCli(pool, ["--org-name", "Otra", "--admin-name", "A", "--admin-email", "a@x.test"], refused.out),
     1,
     "a configured installation is never bootstrapped again",
   );
@@ -608,19 +415,9 @@ test("bootstrap: crea la principal y un ADMIN con contraseña temporal que debe 
         ["admin@staging.test"],
       )
     ).rows[0];
-    assert.deepEqual(row, {
-      role: "ADMIN",
-      must_change_password: true,
-      is_primary: true,
-    });
-    const freshApp = asClient(
-      createApp({ pool: fresh.pool, jwtSecret: secret, logging: false }),
-    );
-    const signIn = await login(
-      freshApp,
-      "admin@staging.test",
-      result.temporaryPassword,
-    );
+    assert.deepEqual(row, { role: "ADMIN", must_change_password: true, is_primary: true });
+    const freshApp = asClient(createApp({ pool: fresh.pool, jwtSecret: secret, logging: false }));
+    const signIn = await login(freshApp, "admin@staging.test", result.temporaryPassword);
     assert.equal(signIn.status, 200);
     assert.equal(signIn.body.user.organizationId, "org-staging");
     // Staging and smokes: a chosen password from the environment, not temporary and never printed.
@@ -629,15 +426,7 @@ test("bootstrap: crea la principal y un ADMIN con contraseña temporal que debe 
     assert.equal(
       await runBootstrapCli(
         fresh.pool,
-        [
-          "--org-name",
-          "Otra",
-          "--admin-name",
-          "A",
-          "--admin-email",
-          "b@staging.test",
-          "--admin-password-stdin",
-        ],
+        ["--org-name", "Otra", "--admin-name", "A", "--admin-email", "b@staging.test", "--admin-password-stdin"],
         chosen.out,
         async () => "chosen-password-0123\n",
       ),
@@ -646,33 +435,18 @@ test("bootstrap: crea la principal y un ADMIN con contraseña temporal que debe 
     assert.ok(!chosen.lines.join("").includes("chosen-password-0123"));
     assert.equal(JSON.parse(chosen.lines.join("\n")).temporaryPassword, null);
     assert.equal(
-      (
-        await fresh.pool.query(
-          "SELECT must_change_password FROM users WHERE email='b@staging.test'",
-        )
-      ).rows[0].must_change_password,
+      (await fresh.pool.query("SELECT must_change_password FROM users WHERE email='b@staging.test'")).rows[0]
+        .must_change_password,
       false,
     );
     await assert.rejects(
       parseBootstrapArgs(
-        [
-          "--org-name",
-          "x",
-          "--admin-name",
-          "y",
-          "--admin-email",
-          "z@x.test",
-          "--admin-password-stdin",
-        ],
+        ["--org-name", "x", "--admin-name", "y", "--admin-email", "z@x.test", "--admin-password-stdin"],
         async () => "",
       ),
       /entrada estándar/,
     );
-    const chosenSignIn = await login(
-      freshApp,
-      "b@staging.test",
-      "chosen-password-0123",
-    );
+    const chosenSignIn = await login(freshApp, "b@staging.test", "chosen-password-0123");
     assert.equal(chosenSignIn.status, 200);
   } finally {
     await fresh.stop();
@@ -705,14 +479,7 @@ test("POST /api/users con el correo de una cuenta retirada responde 409 con un c
 
 test("CLI --adopt-email: traslada una cuenta de una organización retirada a la principal, idempotente", async () => {
   assert.deepEqual(
-    parsePrimaryCliArgs([
-      "--adopt-email",
-      "X@Y.test",
-      "--role",
-      "editor",
-      "--require-password-change",
-      "--dry-run",
-    ]),
+    parsePrimaryCliArgs(["--adopt-email", "X@Y.test", "--role", "editor", "--require-password-change", "--dry-run"]),
     {
       organizationId: undefined,
       adoptEmail: "x@y.test",
@@ -723,23 +490,10 @@ test("CLI --adopt-email: traslada una cuenta de una organización retirada a la 
       adopt: false,
     },
   );
-  assert.equal(
-    parsePrimaryCliArgs(["--adopt-email", "x@y.test", "--reactivate"])
-      .reactivate,
-    true,
-  );
-  assert.throws(
-    () => parsePrimaryCliArgs(["--org", "x", "--reactivate"]),
-    /--reactivate/,
-  );
-  assert.throws(
-    () => parsePrimaryCliArgs(["--adopt-email", "x@y.test", "--role", "OWNER"]),
-    /--role/,
-  );
-  assert.throws(
-    () => parsePrimaryCliArgs(["--adopt-email", "x@y.test", "--adopt"]),
-    /--adopt-email/,
-  );
+  assert.equal(parsePrimaryCliArgs(["--adopt-email", "x@y.test", "--reactivate"]).reactivate, true);
+  assert.throws(() => parsePrimaryCliArgs(["--org", "x", "--reactivate"]), /--reactivate/);
+  assert.throws(() => parsePrimaryCliArgs(["--adopt-email", "x@y.test", "--role", "OWNER"]), /--role/);
+  assert.throws(() => parsePrimaryCliArgs(["--adopt-email", "x@y.test", "--adopt"]), /--adopt-email/);
   assert.throws(() => parsePrimaryCliArgs(["--role", "ADMIN"]), /Uso/);
 
   const pending = await createAccount(pool, {
@@ -752,42 +506,23 @@ test("CLI --adopt-email: traslada una cuenta de una organización retirada a la 
     "INSERT INTO agent_grants(id,organization_id,user_id,kind,name,scope,resource) VALUES('grant-retired',$1,$2,'token','QA','read','https://mcp.test/mcp')",
     [retired, pending.id],
   );
-  const before = (
-    await pool.query("SELECT auth_version,version FROM users WHERE id=$1", [
-      pending.id,
-    ])
-  ).rows[0];
+  const before = (await pool.query("SELECT auth_version,version FROM users WHERE id=$1", [pending.id])).rows[0];
   const pendingToken = (await login(app, pending.email)).body;
   assert.equal(pendingToken.code, ACCOUNT_ERROR_CODES.organizationRetired);
 
   assert.equal(
-    await runPrimaryOrganizationCli(
-      pool,
-      ["--adopt-email", "nadie@retired.test"],
-      () => {},
-    ),
+    await runPrimaryOrganizationCli(pool, ["--adopt-email", "nadie@retired.test"], () => {}),
     1,
     "unknown email",
   );
   assert.equal(
-    await runPrimaryOrganizationCli(
-      pool,
-      ["--adopt-email", pending.email, "--org", retired],
-      () => {},
-    ),
+    await runPrimaryOrganizationCli(pool, ["--adopt-email", pending.email, "--org", retired], () => {}),
     1,
     "--org must be the marked primary",
   );
 
   const dry = capture();
-  assert.equal(
-    await runPrimaryOrganizationCli(
-      pool,
-      ["--adopt-email", pending.email, "--dry-run"],
-      dry.out,
-    ),
-    0,
-  );
+  assert.equal(await runPrimaryOrganizationCli(pool, ["--adopt-email", pending.email, "--dry-run"], dry.out), 0);
   const plan = JSON.parse(dry.lines.join("\n"));
   assert.equal(plan.dryRun, true);
   assert.deepEqual(
@@ -801,11 +536,7 @@ test("CLI --adopt-email: traslada una cuenta de una organización retirada a la 
     "least privilege unless --role says otherwise",
   );
   assert.equal(
-    (
-      await pool.query("SELECT organization_id FROM users WHERE id=$1", [
-        pending.id,
-      ])
-    ).rows[0].organization_id,
+    (await pool.query("SELECT organization_id FROM users WHERE id=$1", [pending.id])).rows[0].organization_id,
     retired,
     "dry run writes nothing",
   );
@@ -814,13 +545,7 @@ test("CLI --adopt-email: traslada una cuenta de una organización retirada a la 
   assert.equal(
     await runPrimaryOrganizationCli(
       pool,
-      [
-        "--adopt-email",
-        pending.email.toUpperCase(),
-        "--role",
-        "EDITOR",
-        "--require-password-change",
-      ],
+      ["--adopt-email", pending.email.toUpperCase(), "--role", "EDITOR", "--require-password-change"],
       moved.out,
     ),
     0,
@@ -852,19 +577,11 @@ test("CLI --adopt-email: traslada una cuenta de una organización retirada a la 
   );
   // The retired organization's data are untouched.
   assert.equal(
-    (
-      await pool.query(
-        "SELECT organization_id FROM agent_grants WHERE id='grant-retired'",
-      )
-    ).rows[0].organization_id,
+    (await pool.query("SELECT organization_id FROM agent_grants WHERE id='grant-retired'")).rows[0].organization_id,
     retired,
   );
   assert.equal(
-    (
-      await pool.query(
-        "SELECT organization_id FROM projects WHERE id='retired-project'",
-      )
-    ).rows[0].organization_id,
+    (await pool.query("SELECT organization_id FROM projects WHERE id='retired-project'")).rows[0].organization_id,
     retired,
   );
   const signIn = await login(app, pending.email);
@@ -882,20 +599,12 @@ test("CLI --adopt-email: traslada una cuenta de una organización retirada a la 
   // Idempotent: a second run changes nothing (no new auth_version).
   const again = capture();
   assert.equal(
-    await runPrimaryOrganizationCli(
-      pool,
-      ["--adopt-email", pending.email, "--role", "EDITOR"],
-      again.out,
-    ),
+    await runPrimaryOrganizationCli(pool, ["--adopt-email", pending.email, "--role", "EDITOR"], again.out),
     0,
   );
   assert.equal(JSON.parse(again.lines.join("\n")).changed, false);
   assert.equal(
-    (
-      await pool.query("SELECT auth_version FROM users WHERE id=$1", [
-        pending.id,
-      ])
-    ).rows[0].auth_version,
+    (await pool.query("SELECT auth_version FROM users WHERE id=$1", [pending.id])).rows[0].auth_version,
     before.auth_version + 1,
   );
   // Without --require-password-change the flag is never set.
@@ -908,11 +617,7 @@ test("CLI --adopt-email: traslada una cuenta de una organización retirada a la 
   const result = await adoptAccountIntoPrimary(pool, { email: plain.email });
   assert.equal(result.changed, true);
   assert.equal(
-    (
-      await pool.query("SELECT must_change_password FROM users WHERE id=$1", [
-        plain.id,
-      ])
-    ).rows[0].must_change_password,
+    (await pool.query("SELECT must_change_password FROM users WHERE id=$1", [plain.id])).rows[0].must_change_password,
     false,
   );
 });
@@ -920,11 +625,7 @@ test("CLI --adopt-email: traslada una cuenta de una organización retirada a la 
 /** Runs `--adopt-email` through the CLI body and parses what it prints. */
 async function adoptCli(...argv: string[]) {
   const output = capture();
-  const code = await runPrimaryOrganizationCli(
-    pool,
-    ["--adopt-email", ...argv],
-    output.out,
-  );
+  const code = await runPrimaryOrganizationCli(pool, ["--adopt-email", ...argv], output.out);
   return { code, result: JSON.parse(output.lines.join("\n")) as any };
 }
 const accountRow = async (id: string) =>
@@ -963,21 +664,16 @@ test("--adopt-email: una cuenta suspendida en la principal no recupera el acceso
   assert.deepEqual(await accountRow(account.id), before, "nothing written");
   assert.equal(
     (
-      await pool.query(
-        "SELECT is_active FROM organization_memberships WHERE organization_id=$1 AND user_id=$2",
-        [electsun, account.id],
-      )
+      await pool.query("SELECT is_active FROM organization_memberships WHERE organization_id=$1 AND user_id=$2", [
+        electsun,
+        account.id,
+      ])
     ).rows[0].is_active,
     false,
   );
   assert.equal((await login(app, account.email)).status, 403);
 
-  const allowed = await adoptCli(
-    account.email,
-    "--role",
-    "EDITOR",
-    "--reactivate",
-  );
+  const allowed = await adoptCli(account.email, "--role", "EDITOR", "--reactivate");
   assert.equal(allowed.code, 0);
   assert.equal(allowed.result.changed, true);
   assert.equal(allowed.result.error, undefined);
@@ -1044,9 +740,7 @@ test("--adopt-email sobre una cuenta que ya es de la principal: no ignora en sil
     assert.match(different.result.error, option);
   }
   // Suspended by its ADMIN: the CLI says so and never gives the access back, not even with --reactivate.
-  await pool.query("UPDATE users SET is_active=FALSE WHERE id=$1", [
-    account.id,
-  ]);
+  await pool.query("UPDATE users SET is_active=FALSE WHERE id=$1", [account.id]);
   const suspended = await adoptCli(account.email);
   assert.equal(suspended.code, 0);
   assert.equal(suspended.result.account.isActive, false);
@@ -1054,21 +748,13 @@ test("--adopt-email sobre una cuenta que ya es de la principal: no ignora en sil
   const reactivate = await adoptCli(account.email, "--reactivate");
   assert.equal(reactivate.code, 1);
   assert.match(reactivate.result.error, /--reactivate/);
-  assert.deepEqual(await accountRow(account.id), {
-    ...before,
-    is_active: false,
-  });
+  assert.deepEqual(await accountRow(account.id), { ...before, is_active: false });
 });
 
 test("--adopt-email revoca los accesos de agente anteriores en la misma transacción", async () => {
   const mcpUrl = "https://mcp.example.test/mcp";
   const agentApp = asClient(
-    createApp({
-      pool,
-      jwtSecret: secret,
-      logging: false,
-      agentAccess: { enabled: true, mcpUrl },
-    }),
+    createApp({ pool, jwtSecret: secret, logging: false, agentAccess: { enabled: true, mcpUrl } }),
   );
   const account = await createAccount(pool, {
     organizationId: retired,
@@ -1094,10 +780,7 @@ test("--adopt-email revoca los accesos de agente anteriores en la misma transacc
   assert.equal(dry.code, 0);
   const live = async () =>
     (
-      await pool.query(
-        "SELECT id FROM agent_grants WHERE user_id=$1 AND revoked_at IS NULL ORDER BY id",
-        [account.id],
-      )
+      await pool.query("SELECT id FROM agent_grants WHERE user_id=$1 AND revoked_at IS NULL ORDER BY id", [account.id])
     ).rows.map((row) => row.id);
   assert.equal((await live()).length, 2, "a dry run revokes nothing");
   assert.equal((await adoptCli(account.email, "--role", "EDITOR")).code, 0);
@@ -1115,46 +798,25 @@ test("--adopt-email revoca los accesos de agente anteriores en la misma transacc
   );
   assert.deepEqual(await live(), []);
   assert.equal(
-    (
-      await pool.query(
-        "SELECT count(*)::int AS n FROM agent_tokens WHERE grant_id LIKE 'grant-adopt-%'",
-      )
-    ).rows[0].n,
+    (await pool.query("SELECT count(*)::int AS n FROM agent_tokens WHERE grant_id LIKE 'grant-adopt-%'")).rows[0].n,
     0,
   );
 });
 
 test("POST /api/users con un correo duplicado no pide una segunda conexión del pool", async () => {
   // One connection: asking for another while holding it would wait until the pool times out (500).
-  const small = new pg.Pool({
-    ...pool.options,
-    password: "isolated-test-only",
-    max: 1,
-    connectionTimeoutMillis: 1500,
-  });
+  const small = new pg.Pool({ ...pool.options, password: "isolated-test-only", max: 1, connectionTimeoutMillis: 1500 });
   try {
-    const smallApp = asClient(
-      createApp({ pool: small, jwtSecret: secret, logging: false }),
-    );
+    const smallApp = asClient(createApp({ pool: small, jwtSecret: secret, logging: false }));
     const signIn = await login(smallApp, admin.email);
     assert.equal(signIn.status, 200);
     const response = await smallApp.request("/api/users", {
       method: "POST",
-      headers: {
-        Authorization: `Bearer ${signIn.body.token}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        name: "Duplicada",
-        email: editor.email,
-        role: "EDITOR",
-      }),
+      headers: { Authorization: `Bearer ${signIn.body.token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ name: "Duplicada", email: editor.email, role: "EDITOR" }),
     });
     assert.equal(response.status, 409);
-    assert.equal(
-      ((await response.json()) as any).code,
-      ACCOUNT_ERROR_CODES.emailTaken,
-    );
+    assert.equal(((await response.json()) as any).code, ACCOUNT_ERROR_CODES.emailTaken);
   } finally {
     await small.end();
   }

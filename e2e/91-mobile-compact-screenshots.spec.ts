@@ -10,7 +10,7 @@ import { mobileViewsSeed } from './helpers/mobileSeed';
 import { ACCOUNTS, PROPOSAL_NAME, syntheticPriceList } from './helpers/fixtures';
 import { installMockBackend, lastUserText, trailingToolResponses, type GeminiScript } from './helpers/mockBackend';
 import { SCREENSHOT_DIR, composer, isMobileProject, openApp, seedStorage, sendChat, waitForSplash } from './helpers/app';
-import { openAssistantPanel, openProposal } from './helpers/navigation';
+import { openAssistantPanel, openProposal, viaDrawer as drawerTap } from './helpers/navigation';
 
 test.skip(!process.env.E2E_COMPACT_SHOTS, 'Capturas de revisión: E2E_COMPACT_SHOTS=1');
 
@@ -45,10 +45,7 @@ for (const theme of ['dark', 'light'] as const) {
         const log = document.querySelector('.assistant-fullscreen [role="log"]')!;
         return { topbar: h('.mobile-topbar'), panelHeader: h('.assistant-fullscreen .assistant-widget-header'), composerBox: h('.chat-composer-box'), composer: h('.chat-composer'), prompts: h('.assistant-prompt-strip'), logHeight: log.clientHeight, logContent: log.scrollHeight, home: h('.assistant-home') };
       });
-      const viaDrawer = async (label: RegExp) => {
-        await page.getByRole('button', { name: 'Abrir menú de navegación' }).click();
-        await page.getByRole('dialog', { name: 'Navegación' }).getByRole('button', { name: label }).first().click();
-      };
+      const viaDrawer = (label: RegExp) => drawerTap(page, label);
       // Retiene al modelo para ver el turno en curso de verdad.
       let gate: Promise<void> | null = null;
       let release = () => undefined as void;

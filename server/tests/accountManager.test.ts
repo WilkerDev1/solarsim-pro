@@ -1,25 +1,13 @@
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import pg from "pg";
+import { call as callApi, startApi, TEST_SECRET, type App, type RequestTarget, type TestApi } from "./helpers/api.js";
 import jwt from "jsonwebtoken";
 import { createApp } from "../src/app.js";
-import { migrateDatabase } from "../src/database/migrations.js";
 import { parseRefreshWindowDays, readConfig } from "../src/config.js";
-import {
-  ACCOUNT_ERROR_CODES,
-  CLIENT_UPDATE_REQUIRED_BODY,
-  validateAccountFields,
-} from "../../shared/accounts.js";
-import {
-  createGrant,
-  issueOAuthTokens,
-  purgeExpired,
-} from "../src/modules/agentAccess/tokens.js";
+import { ACCOUNT_ERROR_CODES, CLIENT_UPDATE_REQUIRED_BODY, validateAccountFields } from "../../shared/accounts.js";
+import { createGrant, issueOAuthTokens, purgeExpired } from "../src/modules/agentAccess/tokens.js";
 import { asClient } from "./helpers/clientHeader.js";
-import {
-  startEphemeralPostgres,
-  type EphemeralPostgres,
-} from "./helpers/ephemeralPostgres.js";
 import {
   createAccount,
   login,
@@ -33,40 +21,19 @@ import {
  * Account manager of the single company (Solo Electsun): ADMIN-created accounts with a temporary password shown once,
  * CAS on `users.version`, the forced password change, `/api/me/profile`, `/api/bootstrap` and the reconnection codes.
  */
-const secret =
-  "test-only-private-secret-never-used-outside-local-tests-0123456789";
+const secret = TEST_SECRET;
 const mcpUrl = "https://mcp.example.test/mcp";
 const electsun = "org-electsun-accounts-test";
 const retired = "org-retired-accounts-test";
-let database: EphemeralPostgres;
+let api: TestApi;
 let pool: pg.Pool;
-let app: ReturnType<typeof createApp>;
+let app: App;
 let admin: { id: string; token: string };
 let retiredAccount: SeededAccount;
 const C = ACCOUNT_ERROR_CODES;
 
-async function call(
-  method: string,
-  path: string,
-  token?: string,
-  body?: unknown,
-  target: { request: ReturnType<typeof createApp>["request"] } = app,
-) {
-  const response = await target.request(path, {
-    method,
-    headers: {
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
-    },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  const text = await response.text();
-  return {
-    status: response.status,
-    body: (text ? JSON.parse(text) : null) as any,
-    headers: response.headers,
-  };
-}
+const call = (method: string, path: string, token?: string, body?: unknown, target: RequestTarget = app) =>
+  callApi(target, method, path, token, body);
 const row = async (id: string) =>
   (
     await pool.query(
@@ -77,11 +44,7 @@ const row = async (id: string) =>
   ).rows[0];
 let counter = 0;
 const fresh = (role: string) =>
-  provisionAccount(app, admin.token, {
-    name: `Cuenta ${++counter}`,
-    email: `cuenta-${counter}@electsun.test`,
-    role,
-  });
+  provisionAccount(app, admin.token, { name: `Cuenta ${++counter}`, email: `cuenta-${counter}@electsun.test`, role });
 const versionOf = async (id: string) => (await row(id)).version as number;
 async function grantFor(token: string) {
   const created = await call("POST", "/api/agent-access/grants", token, {
@@ -93,30 +56,17 @@ async function grantFor(token: string) {
   return created.body as { token: string; grant: { id: string } };
 }
 const grantRevoked = async (grantId: string) =>
-  (
-    await pool.query("SELECT revoked_at FROM agent_grants WHERE id=$1", [
-      grantId,
-    ])
-  ).rows[0].revoked_at !== null;
+  (await pool.query("SELECT revoked_at FROM agent_grants WHERE id=$1", [grantId])).rows[0].revoked_at !== null;
 
 before(
   async () => {
-    database = await startEphemeralPostgres("solarsim-accounts");
-    pool = database.pool;
-    await migrateDatabase(pool);
-    app = asClient(
-      createApp({
-        pool,
-        jwtSecret: secret,
-        logging: false,
-        agentAccess: { enabled: true, mcpUrl },
-      }),
-    );
-    await seedOrganization(pool, {
-      id: electsun,
-      name: "Electsun S.R.L.",
-      primary: true,
+    api = await startApi("solarsim-accounts", {
+      migrations: 1,
+      primaryFollows: false,
+      app: { agentAccess: { enabled: true, mcpUrl } },
     });
+    ({ pool, app } = api);
+    await seedOrganization(pool, { id: electsun, name: "Electsun S.R.L.", primary: true });
     await seedOrganization(pool, { id: retired, name: "QA retirada" });
     await createAccount(pool, {
       organizationId: electsun,
@@ -136,27 +86,12 @@ before(
   },
   { timeout: 90_000 },
 );
-after(async () => {
-  await database?.stop();
-});
+after(() => api?.database.stop());
 
 test("validateAccountFields normalizes and rejects out-of-rule fields", () => {
   assert.deepEqual(
-    validateAccountFields({
-      name: "  Ana  ",
-      email: " Ana@Electsun.TEST ",
-      phone: " 809 555 0101 ",
-      jobTitle: "",
-    }),
-    {
-      ok: true,
-      value: {
-        name: "Ana",
-        email: "ana@electsun.test",
-        phone: "809 555 0101",
-        jobTitle: null,
-      },
-    },
+    validateAccountFields({ name: "  Ana  ", email: " Ana@Electsun.TEST ", phone: " 809 555 0101 ", jobTitle: "" }),
+    { ok: true, value: { name: "Ana", email: "ana@electsun.test", phone: "809 555 0101", jobTitle: null } },
   );
   assert.equal(validateAccountFields({ name: " " }).ok, false);
   assert.equal(validateAccountFields({ email: "sin-arroba" }).ok, false);
@@ -172,20 +107,12 @@ test("POST /api/users generates the temporary password once, never logs it and l
   console.error = (...args: unknown[]) => logged.push(args.join(" "));
   let created;
   try {
-    const loggingApp = asClient(
-      createApp({ pool, jwtSecret: secret, logging: true }),
-    );
+    const loggingApp = asClient(createApp({ pool, jwtSecret: secret, logging: true }));
     created = await call(
       "POST",
       "/api/users",
       admin.token,
-      {
-        name: "Ana Pérez",
-        email: "Ana@Electsun.test",
-        role: "EDITOR",
-        phone: "809-555-0101",
-        jobTitle: "Ventas",
-      },
+      { name: "Ana Pérez", email: "Ana@Electsun.test", role: "EDITOR", phone: "809-555-0101", jobTitle: "Ventas" },
       loggingApp,
     );
   } finally {
@@ -207,9 +134,7 @@ test("POST /api/users generates the temporary password once, never logs it and l
 
   const listed = await call("GET", "/api/users", admin.token);
   assert.equal(listed.status, 200);
-  const ana = listed.body.users.find(
-    (u: any) => u.email === "ana@electsun.test",
-  );
+  const ana = listed.body.users.find((u: any) => u.email === "ana@electsun.test");
   for (const key of [
     "version",
     "mustChangePassword",
@@ -226,15 +151,8 @@ test("POST /api/users generates the temporary password once, never logs it and l
   assert.equal(ana.mustChangePassword, true);
   assert.equal(ana.lastLoginAt, null);
   assert.equal(ana.is_active, true, "2.17.1 still reads is_active");
-  assert.ok(
-    !JSON.stringify(listed.body).includes(temporary),
-    "never listed again",
-  );
-  assert.equal(
-    (await login(app, "ana@electsun.test", temporary)).status,
-    200,
-    "the temporary password signs in",
-  );
+  assert.ok(!JSON.stringify(listed.body).includes(temporary), "never listed again");
+  assert.equal((await login(app, "ana@electsun.test", temporary)).status, 200, "the temporary password signs in");
 });
 
 test("POST /api/users rejects 2.17.1 bodies, taken and retired emails and non-ADMIN callers", async () => {
@@ -270,22 +188,13 @@ test("POST /api/users rejects 2.17.1 bodies, taken and retired emails and non-AD
   assert.equal(invalid.body.code, C.invalidAccountFields);
   const editor = await fresh("EDITOR");
   assert.equal(
-    (
-      await call("POST", "/api/users", editor.token, {
-        name: "X",
-        email: "x@electsun.test",
-        role: "ADMIN",
-      })
-    ).status,
+    (await call("POST", "/api/users", editor.token, { name: "X", email: "x@electsun.test", role: "ADMIN" })).status,
     403,
   );
   // Retired data stays intact.
   assert.equal(
-    (
-      await pool.query("SELECT organization_id FROM users WHERE email=$1", [
-        retiredAccount.email,
-      ])
-    ).rows[0].organization_id,
+    (await pool.query("SELECT organization_id FROM users WHERE email=$1", [retiredAccount.email])).rows[0]
+      .organization_id,
     retired,
   );
 });
@@ -295,21 +204,14 @@ test("a temporary password blocks everything but /me, /refresh and /password, al
   const { token: agentToken } = await grantFor(editor.token);
   assert.equal((await call("GET", "/api/projects", agentToken)).status, 200);
   // The flag alone (no auth_version change) already blocks the session and its agent tokens.
-  await pool.query("UPDATE users SET must_change_password=TRUE WHERE id=$1", [
-    editor.id,
-  ]);
+  await pool.query("UPDATE users SET must_change_password=TRUE WHERE id=$1", [editor.id]);
   for (const [method, path] of [
     ["GET", "/api/projects"],
     ["GET", "/api/me/profile"],
     ["GET", "/api/bootstrap"],
     ["POST", "/api/sync/pull"],
   ]) {
-    const blocked = await call(
-      method,
-      path,
-      editor.token,
-      method === "GET" ? undefined : {},
-    );
+    const blocked = await call(method, path, editor.token, method === "GET" ? undefined : {});
     assert.equal(blocked.status, 403, path);
     assert.equal(blocked.body.code, C.passwordChangeRequired, path);
     assert.ok(blocked.body.error);
@@ -336,26 +238,14 @@ test("POST /api/auth/password: rules, new token, flag cleared and old tokens rev
   const session = await login(app, "beto@electsun.test", temporary);
   const token = session.body.token;
   assert.equal(session.body.user.mustChangePassword, true);
-  assert.equal(
-    session.body.code,
-    C.passwordChangeRequired,
-    "sign-in answers like /me and /refresh",
-  );
-  const missing = await call("POST", "/api/auth/password", token, {
-    newPassword: "a-brand-new-password",
-  });
+  assert.equal(session.body.code, C.passwordChangeRequired, "sign-in answers like /me and /refresh");
+  const missing = await call("POST", "/api/auth/password", token, { newPassword: "a-brand-new-password" });
   assert.equal(missing.status, 400);
   assert.equal(missing.body.code, C.currentPasswordRequired);
-  const short = await call("POST", "/api/auth/password", token, {
-    currentPassword: temporary,
-    newPassword: "1234567",
-  });
+  const short = await call("POST", "/api/auth/password", token, { currentPassword: temporary, newPassword: "1234567" });
   assert.equal(short.status, 400);
   assert.equal(short.body.code, C.passwordTooShort);
-  const same = await call("POST", "/api/auth/password", token, {
-    currentPassword: temporary,
-    newPassword: temporary,
-  });
+  const same = await call("POST", "/api/auth/password", token, { currentPassword: temporary, newPassword: temporary });
   assert.equal(same.status, 400);
   assert.equal(same.body.code, C.passwordUnchanged);
   const wrong = await call("POST", "/api/auth/password", token, {
@@ -380,10 +270,7 @@ test("POST /api/auth/password: rules, new token, flag cleared and old tokens rev
   const stale = await call("GET", "/api/auth/me", token);
   assert.equal(stale.status, 401);
   assert.equal(stale.body.code, C.credentialsChanged);
-  assert.equal(
-    (await call("GET", "/api/projects", changed.body.token)).status,
-    200,
-  );
+  assert.equal((await call("GET", "/api/projects", changed.body.token)).status, 200);
   const own = await login(app, "beto@electsun.test", "a-brand-new-password");
   assert.equal(own.status, 200);
   assert.equal(own.body.user.mustChangePassword, false);
@@ -408,19 +295,15 @@ test("POST /api/auth/password shares the sign-in limiter", async () => {
 
 test("PATCH /api/users/:id: CAS, 2.17.1 bodies, fields, suspension and the last ADMIN", async () => {
   const target = await fresh("EDITOR");
-  const noBase = await call("PATCH", `/api/users/${target.id}`, admin.token, {
-    name: "Sin versión",
-  });
+  const noBase = await call("PATCH", `/api/users/${target.id}`, admin.token, { name: "Sin versión" });
   assert.equal(noBase.status, 400);
   assert.deepEqual(noBase.body, CLIENT_UPDATE_REQUIRED_BODY);
   assert.match(noBase.body.error, /Actualiza SolarSim/);
   const version = await versionOf(target.id);
-  const withPassword = await call(
-    "PATCH",
-    `/api/users/${target.id}`,
-    admin.token,
-    { baseVersion: version, password: "chosen-by-admin" },
-  );
+  const withPassword = await call("PATCH", `/api/users/${target.id}`, admin.token, {
+    baseVersion: version,
+    password: "chosen-by-admin",
+  });
   assert.equal(withPassword.status, 400);
   assert.equal(withPassword.body.code, C.clientUpdateRequired);
 
@@ -445,33 +328,24 @@ test("PATCH /api/users/:id: CAS, 2.17.1 bodies, fields, suspension and the last 
     "a role or email change keeps the session",
   );
 
-  const conflict = await call("PATCH", `/api/users/${target.id}`, admin.token, {
-    baseVersion: version,
-    name: "Tarde",
-  });
+  const conflict = await call("PATCH", `/api/users/${target.id}`, admin.token, { baseVersion: version, name: "Tarde" });
   assert.equal(conflict.status, 409);
   assert.equal(conflict.body.code, C.versionConflict);
   assert.equal(conflict.body.current.version, version + 1);
   assert.equal(conflict.body.current.name, "Nombre nuevo");
 
-  const takenEmail = await call(
-    "PATCH",
-    `/api/users/${target.id}`,
-    admin.token,
-    { baseVersion: version + 1, email: retiredAccount.email },
-  );
+  const takenEmail = await call("PATCH", `/api/users/${target.id}`, admin.token, {
+    baseVersion: version + 1,
+    email: retiredAccount.email,
+  });
   assert.equal(takenEmail.status, 409);
   assert.equal(takenEmail.body.code, C.emailInRetiredOrganization);
 
-  const { grant } = await grantFor(
-    (await call("GET", "/api/auth/me", target.token)).body.token,
-  );
-  const suspended = await call(
-    "PATCH",
-    `/api/users/${target.id}`,
-    admin.token,
-    { baseVersion: version + 1, isActive: false },
-  );
+  const { grant } = await grantFor((await call("GET", "/api/auth/me", target.token)).body.token);
+  const suspended = await call("PATCH", `/api/users/${target.id}`, admin.token, {
+    baseVersion: version + 1,
+    isActive: false,
+  });
   assert.equal(suspended.status, 200);
   assert.equal(suspended.body.user.isActive, false);
   assert.equal((await row(target.id)).auth_version, 2);
@@ -479,20 +353,13 @@ test("PATCH /api/users/:id: CAS, 2.17.1 bodies, fields, suspension and the last 
   const disabled = await call("GET", "/api/auth/me", target.token);
   assert.equal(disabled.status, 403);
   assert.equal(disabled.body.code, C.accountDisabled);
-  const disabledRefresh = await call(
-    "POST",
-    "/api/auth/refresh",
-    target.token,
-    {},
-  );
+  const disabledRefresh = await call("POST", "/api/auth/refresh", target.token, {});
   assert.equal(disabledRefresh.status, 403);
   assert.equal(disabledRefresh.body.code, C.accountDisabled);
-  const reactivated = await call(
-    "PATCH",
-    `/api/users/${target.id}`,
-    admin.token,
-    { baseVersion: version + 2, isActive: true },
-  );
+  const reactivated = await call("PATCH", `/api/users/${target.id}`, admin.token, {
+    baseVersion: version + 2,
+    isActive: true,
+  });
   assert.equal(reactivated.status, 200);
   const old = await call("GET", "/api/auth/me", target.token);
   assert.equal(old.status, 401, "suspension revoked the old token for good");
@@ -511,12 +378,7 @@ test("PATCH /api/users/:id: CAS, 2.17.1 bodies, fields, suspension and the last 
   assert.equal(lastAdmin.status, 409);
   assert.equal(lastAdmin.body.code, C.lastAdmin);
   assert.equal(
-    (
-      await call("PATCH", `/api/users/${retiredAccount.id}`, admin.token, {
-        baseVersion: 1,
-        name: "Ajena",
-      })
-    ).status,
+    (await call("PATCH", `/api/users/${retiredAccount.id}`, admin.token, { baseVersion: 1, name: "Ajena" })).status,
     404,
     "accounts of a retired organization are not editable",
   );
@@ -530,49 +392,27 @@ test("an ADMIN may demote themself only while another active ADMIN remains", asy
   });
   assert.equal(demoted.status, 200, JSON.stringify(demoted.body));
   assert.equal(demoted.body.user.role, "EDITOR");
-  assert.equal(
-    (await call("GET", "/api/users", second.token)).status,
-    403,
-    "permissions come from the database",
-  );
+  assert.equal((await call("GET", "/api/users", second.token)).status, 403, "permissions come from the database");
 });
 
 test("POST /api/users/:id/reset-password: CAS, temporary password once, sessions and agents revoked", async () => {
   const target = await fresh("EDITOR");
   const { grant } = await grantFor(target.token);
-  const self = await call(
-    "POST",
-    `/api/users/${admin.id}/reset-password`,
-    admin.token,
-    { baseVersion: await versionOf(admin.id) },
-  );
+  const self = await call("POST", `/api/users/${admin.id}/reset-password`, admin.token, {
+    baseVersion: await versionOf(admin.id),
+  });
   assert.equal(self.status, 400);
   assert.equal(self.body.code, C.selfResetForbidden);
-  const noBase = await call(
-    "POST",
-    `/api/users/${target.id}/reset-password`,
-    admin.token,
-    {},
-  );
+  const noBase = await call("POST", `/api/users/${target.id}/reset-password`, admin.token, {});
   assert.equal(noBase.status, 400);
   assert.equal(noBase.body.code, C.clientUpdateRequired);
   const version = await versionOf(target.id);
-  const stale = await call(
-    "POST",
-    `/api/users/${target.id}/reset-password`,
-    admin.token,
-    { baseVersion: version - 1 },
-  );
+  const stale = await call("POST", `/api/users/${target.id}/reset-password`, admin.token, { baseVersion: version - 1 });
   assert.equal(stale.status, 409);
   assert.equal(stale.body.code, C.versionConflict);
   assert.equal(stale.body.current.version, version);
   const before = await row(target.id);
-  const reset = await call(
-    "POST",
-    `/api/users/${target.id}/reset-password`,
-    admin.token,
-    { baseVersion: version },
-  );
+  const reset = await call("POST", `/api/users/${target.id}/reset-password`, admin.token, { baseVersion: version });
   assert.equal(reset.status, 200, JSON.stringify(reset.body));
   assert.equal(reset.headers.get("Cache-Control"), "no-store");
   assert.equal(reset.body.user.mustChangePassword, true);
@@ -585,27 +425,18 @@ test("POST /api/users/:id/reset-password: CAS, temporary password once, sessions
   assert.equal(old.status, 401);
   assert.equal(old.body.code, C.credentialsChanged);
   assert.equal((await login(app, target.email)).status, 401);
-  const withTemporary = await login(
-    app,
-    target.email,
-    reset.body.temporaryPassword,
-  );
+  const withTemporary = await login(app, target.email, reset.body.temporaryPassword);
   assert.equal(withTemporary.status, 200);
   assert.equal(withTemporary.body.user.mustChangePassword, true);
 });
 
 test("the server computes the team status: first access, reset, active and suspended", async () => {
   const listed = async (id: string) =>
-    (await call("GET", "/api/users", admin.token)).body.users.find(
-      (u: any) => u.id === id,
-    );
+    (await call("GET", "/api/users", admin.token)).body.users.find((u: any) => u.id === id);
   const reset = async (id: string) => {
-    const response = await call(
-      "POST",
-      `/api/users/${id}/reset-password`,
-      admin.token,
-      { baseVersion: await versionOf(id) },
-    );
+    const response = await call("POST", `/api/users/${id}/reset-password`, admin.token, {
+      baseVersion: await versionOf(id),
+    });
     assert.equal(response.status, 200, JSON.stringify(response.body));
     return response.body;
   };
@@ -623,11 +454,7 @@ test("the server computes the team status: first access, reset, active and suspe
   assert.equal(again.user.status, "pending_first_access");
   assert.equal(again.user.passwordChangedAt, null);
 
-  const session = await login(
-    app,
-    "estado@electsun.test",
-    again.temporaryPassword,
-  );
+  const session = await login(app, "estado@electsun.test", again.temporaryPassword);
   const changed = await call("POST", "/api/auth/password", session.body.token, {
     currentPassword: again.temporaryPassword,
     newPassword: "a-brand-new-password",
@@ -670,12 +497,10 @@ test("the server computes the team status: first access, reset, active and suspe
   );
   assert.equal(removed.status, 200);
   assert.equal((await listed(legacy.id)).status, "suspended");
-  const reactivated = await call(
-    "PATCH",
-    `/api/users/${legacy.id}`,
-    admin.token,
-    { baseVersion: await versionOf(legacy.id), isActive: true },
-  );
+  const reactivated = await call("PATCH", `/api/users/${legacy.id}`, admin.token, {
+    baseVersion: await versionOf(legacy.id),
+    isActive: true,
+  });
   assert.equal(reactivated.status, 200);
   assert.equal(reactivated.body.user.status, "password_reset_pending");
 });
@@ -686,37 +511,17 @@ test("DELETE /api/users/:id deactivates with CAS and never the caller", async ()
   assert.equal(noBase.status, 400);
   assert.equal(noBase.body.code, C.clientUpdateRequired);
   const version = await versionOf(target.id);
-  assert.equal(
-    (
-      await call(
-        "DELETE",
-        `/api/users/${target.id}?baseVersion=${version + 5}`,
-        admin.token,
-      )
-    ).status,
-    409,
-  );
-  const self = await call(
-    "DELETE",
-    `/api/users/${admin.id}?baseVersion=${await versionOf(admin.id)}`,
-    admin.token,
-  );
+  assert.equal((await call("DELETE", `/api/users/${target.id}?baseVersion=${version + 5}`, admin.token)).status, 409);
+  const self = await call("DELETE", `/api/users/${admin.id}?baseVersion=${await versionOf(admin.id)}`, admin.token);
   assert.equal(self.status, 400);
   assert.equal(self.body.code, C.selfSuspendForbidden);
-  const removed = await call(
-    "DELETE",
-    `/api/users/${target.id}?baseVersion=${version}`,
-    admin.token,
-  );
+  const removed = await call("DELETE", `/api/users/${target.id}?baseVersion=${version}`, admin.token);
   assert.equal(removed.status, 200);
   assert.equal(removed.body.deletedId, target.id);
   const stored = await row(target.id);
   assert.equal(stored.is_active, false);
   assert.equal(stored.version, version + 1);
-  assert.equal(
-    (await call("GET", "/api/auth/me", target.token)).body.code,
-    C.accountDisabled,
-  );
+  assert.equal((await call("GET", "/api/auth/me", target.token)).body.code, C.accountDisabled);
 });
 
 test("GET/PATCH /api/me/profile edits only the caller's own fields with CAS", async () => {
@@ -727,9 +532,7 @@ test("GET/PATCH /api/me/profile edits only the caller's own fields with CAS", as
   assert.equal(profile.body.profile.mustChangePassword, false);
   assert.ok(profile.body.profile.passwordChangedAt);
   const version = profile.body.profile.version;
-  const noBase = await call("PATCH", "/api/me/profile", reader.token, {
-    name: "Sin base",
-  });
+  const noBase = await call("PATCH", "/api/me/profile", reader.token, { name: "Sin base" });
   assert.equal(noBase.status, 400);
   const patched = await call("PATCH", "/api/me/profile", reader.token, {
     baseVersion: version,
@@ -742,32 +545,20 @@ test("GET/PATCH /api/me/profile edits only the caller's own fields with CAS", as
   assert.equal(patched.status, 200, JSON.stringify(patched.body));
   assert.equal(patched.body.profile.version, version + 1);
   assert.equal(patched.body.profile.name, "Lectora");
-  assert.equal(
-    patched.body.profile.role,
-    "LECTOR",
-    "role is not editable here",
-  );
+  assert.equal(patched.body.profile.role, "LECTOR", "role is not editable here");
   assert.equal(patched.body.profile.email, reader.email);
-  const conflict = await call("PATCH", "/api/me/profile", reader.token, {
-    baseVersion: version,
-    jobTitle: "Tarde",
-  });
+  const conflict = await call("PATCH", "/api/me/profile", reader.token, { baseVersion: version, jobTitle: "Tarde" });
   assert.equal(conflict.status, 409);
   assert.equal(conflict.body.code, C.versionConflict);
   assert.equal(conflict.body.current.jobTitle, "Diseño");
-  const invalid = await call("PATCH", "/api/me/profile", reader.token, {
-    baseVersion: version + 1,
-    name: " ",
-  });
+  const invalid = await call("PATCH", "/api/me/profile", reader.token, { baseVersion: version + 1, name: " " });
   assert.equal(invalid.status, 400);
   assert.equal(invalid.body.code, C.invalidAccountFields);
 });
 
 test("last_seen_at is written at most every 5 minutes and never touches version or updated_at", async () => {
   const account = await fresh("EDITOR");
-  await pool.query("UPDATE users SET last_seen_at=NULL WHERE id=$1", [
-    account.id,
-  ]);
+  await pool.query("UPDATE users SET last_seen_at=NULL WHERE id=$1", [account.id]);
   const before = await row(account.id);
   assert.equal((await call("GET", "/api/auth/me", account.token)).status, 200);
   const first = await row(account.id);
@@ -781,10 +572,7 @@ test("last_seen_at is written at most every 5 minutes and never touches version 
     () => call("POST", "/api/auth/refresh", account.token, {}),
     () => call("POST", "/api/sync/pull", account.token, {}),
   ]) {
-    await pool.query(
-      "UPDATE users SET last_seen_at=clock_timestamp()-interval '6 minutes' WHERE id=$1",
-      [account.id],
-    );
+    await pool.query("UPDATE users SET last_seen_at=clock_timestamp()-interval '6 minutes' WHERE id=$1", [account.id]);
     const stale = (await row(account.id)).last_seen_at;
     assert.equal((await touch()).status, 200);
     const now = await row(account.id);
@@ -796,9 +584,7 @@ test("last_seen_at is written at most every 5 minutes and never touches version 
 
 test("the pull reports activity on its own connection: a pool with a single connection still records last_seen_at", async () => {
   const account = await fresh("EDITOR");
-  await pool.query("UPDATE users SET last_seen_at=NULL WHERE id=$1", [
-    account.id,
-  ]);
+  await pool.query("UPDATE users SET last_seen_at=NULL WHERE id=$1", [account.id]);
   // One connection only: asking the pool for a second one while the pull still holds its own would wait until it times out.
   const single = new pg.Pool({
     ...pool.options,
@@ -810,16 +596,8 @@ test("the pull reports activity on its own connection: a pool with a single conn
   const original = console.error;
   console.error = () => {};
   try {
-    const narrow = asClient(
-      createApp({ pool: single, jwtSecret: secret, logging: false }),
-    );
-    const pulled = await call(
-      "POST",
-      "/api/sync/pull",
-      account.token,
-      {},
-      narrow,
-    );
+    const narrow = asClient(createApp({ pool: single, jwtSecret: secret, logging: false }));
+    const pulled = await call("POST", "/api/sync/pull", account.token, {}, narrow);
     assert.equal(pulled.status, 200, JSON.stringify(pulled.body));
     assert.ok((await row(account.id)).last_seen_at);
   } finally {
@@ -834,10 +612,7 @@ test("GET /api/bootstrap returns everything a new installation needs, never to a
   assert.equal(boot.status, 200, JSON.stringify(boot.body));
   assert.equal(boot.body.user.id, editor.id);
   assert.equal(boot.body.user.mustChangePassword, false);
-  assert.deepEqual(boot.body.organization, {
-    id: electsun,
-    name: "Electsun S.R.L.",
-  });
+  assert.deepEqual(boot.body.organization, { id: electsun, name: "Electsun S.R.L." });
   const company = await call("GET", "/api/organization/profile", editor.token);
   assert.deepEqual(
     boot.body.companyProfile,
@@ -870,75 +645,33 @@ test("REFRESH_WINDOW_DAYS bounds /api/auth/refresh and an invalid value stops st
   for (const bad of ["0", "-1", "1.5", "abc", "366"])
     assert.throws(() => parseRefreshWindowDays(bad), /REFRESH_WINDOW_DAYS/);
   assert.throws(
-    () =>
-      readConfig({
-        JWT_SECRET: secret,
-        DB_PASSWORD: "isolated-test-only",
-        REFRESH_WINDOW_DAYS: "nope",
-      }),
+    () => readConfig({ JWT_SECRET: secret, DB_PASSWORD: "isolated-test-only", REFRESH_WINDOW_DAYS: "nope" }),
     /REFRESH_WINDOW_DAYS/,
   );
-  assert.equal(
-    readConfig({ JWT_SECRET: secret, DB_PASSWORD: "isolated-test-only" })
-      .refreshWindowDays,
-    30,
-  );
+  assert.equal(readConfig({ JWT_SECRET: secret, DB_PASSWORD: "isolated-test-only" }).refreshWindowDays, 30);
   const account = await fresh("EDITOR");
   const context = (await call("GET", "/api/auth/me", account.token)).body.user;
   const now = Math.floor(Date.now() / 1000);
-  const expired = jwt.sign(
-    { ...context, iat: now - 10 * 86400, exp: now - 3 * 86400 },
-    secret,
-    { algorithm: "HS256" },
-  );
-  const shortWindow = asClient(
-    createApp({
-      pool,
-      jwtSecret: secret,
-      logging: false,
-      refreshWindowDays: 7,
-    }),
-  );
+  const expired = jwt.sign({ ...context, iat: now - 10 * 86400, exp: now - 3 * 86400 }, secret, { algorithm: "HS256" });
+  const shortWindow = asClient(createApp({ pool, jwtSecret: secret, logging: false, refreshWindowDays: 7 }));
   for (const [method, path] of [
     ["POST", "/api/auth/refresh"],
     ["GET", "/api/auth/me"],
   ]) {
-    const late = await call(
-      method,
-      path,
-      expired,
-      method === "POST" ? {} : undefined,
-      shortWindow,
-    );
+    const late = await call(method, path, expired, method === "POST" ? {} : undefined, shortWindow);
     assert.equal(late.status, 401, path);
     assert.equal(late.body.code, C.sessionExpired, path);
   }
   const renewable = await call("GET", "/api/auth/me", expired);
   assert.equal(renewable.status, 401);
-  assert.equal(
-    renewable.body.code,
-    undefined,
-    "within the window the client can still refresh",
-  );
-  const forged = jwt.sign(
-    { ...context, iat: now - 10 * 86400, exp: now - 3 * 86400 },
-    `${secret}-other`,
-    { algorithm: "HS256" },
-  );
-  const unsigned = await call(
-    "POST",
-    "/api/auth/refresh",
-    forged,
-    {},
-    shortWindow,
-  );
+  assert.equal(renewable.body.code, undefined, "within the window the client can still refresh");
+  const forged = jwt.sign({ ...context, iat: now - 10 * 86400, exp: now - 3 * 86400 }, `${secret}-other`, {
+    algorithm: "HS256",
+  });
+  const unsigned = await call("POST", "/api/auth/refresh", forged, {}, shortWindow);
   assert.equal(unsigned.status, 401);
   assert.equal(unsigned.body.code, undefined, "only a valid signature expires");
-  assert.equal(
-    (await call("POST", "/api/auth/refresh", expired, {})).status,
-    200,
-    "the default window is 30 days",
-  );
+  assert.equal((await call("POST", "/api/auth/refresh", expired, {})).status, 200, "the default window is 30 days");
 });
 
 test("REFRESH_WINDOW_DAYS shorter than the token life: an old but unexpired session is not renewed", async () => {
@@ -946,32 +679,15 @@ test("REFRESH_WINDOW_DAYS shorter than the token life: an old but unexpired sess
   const context = (await call("GET", "/api/auth/me", account.token)).body.user;
   const now = Math.floor(Date.now() / 1000);
   const signedAt = (daysAgo: number) =>
-    jwt.sign(
-      {
-        ...context,
-        iat: now - daysAgo * 86400,
-        exp: now + (7 - daysAgo) * 86400,
-      },
-      secret,
-      { algorithm: "HS256" },
-    );
-  const oneDay = asClient(
-    createApp({
-      pool,
-      jwtSecret: secret,
-      logging: false,
-      refreshWindowDays: 1,
-    }),
-  );
+    jwt.sign({ ...context, iat: now - daysAgo * 86400, exp: now + (7 - daysAgo) * 86400 }, secret, {
+      algorithm: "HS256",
+    });
+  const oneDay = asClient(createApp({ pool, jwtSecret: secret, logging: false, refreshWindowDays: 1 }));
   const renewals: [string, string, unknown?][] = [
     ["GET", "/api/auth/me"],
     ["POST", "/api/auth/refresh", {}],
     // Also issues a new token (2.17.1): it must not be a way around the window.
-    [
-      "POST",
-      "/api/auth/switch-organization",
-      { organizationId: context.organizationId },
-    ],
+    ["POST", "/api/auth/switch-organization", { organizationId: context.organizationId }],
   ];
   for (const [method, path, body] of renewals) {
     // Issued in the future (server clock set back after issuing): beyond a small skew it renews nothing.
@@ -980,11 +696,7 @@ test("REFRESH_WINDOW_DAYS shorter than the token life: an old but unexpired sess
       assert.equal(future.status, 401, `${path}: iat in the future`);
       assert.equal(future.body.token, undefined, path);
     }
-    const skewed = jwt.sign(
-      { ...context, iat: now + 30, exp: now + 3600 },
-      secret,
-      { algorithm: "HS256" },
-    );
+    const skewed = jwt.sign({ ...context, iat: now + 30, exp: now + 3600 }, secret, { algorithm: "HS256" });
     assert.equal(
       (await call(method, path, skewed, body, oneDay)).status,
       200,
@@ -994,8 +706,7 @@ test("REFRESH_WINDOW_DAYS shorter than the token life: an old but unexpired sess
     assert.equal(late.status, 401, path);
     assert.equal(late.body.token, undefined, path);
     assert.equal(late.headers.get("X-Renewed-Token"), null, path);
-    if (!path.endsWith("switch-organization"))
-      assert.equal(late.body.code, C.sessionExpired, path);
+    if (!path.endsWith("switch-organization")) assert.equal(late.body.code, C.sessionExpired, path);
     // Within the window, and with the default one (30 days, longer than any token), nothing changes.
     for (const [token, target] of [
       [signedAt(0.5), oneDay],
@@ -1007,15 +718,7 @@ test("REFRESH_WINDOW_DAYS shorter than the token life: an old but unexpired sess
     }
   }
   assert.equal(
-    (
-      await call(
-        "GET",
-        "/api/organization/profile",
-        signedAt(2),
-        undefined,
-        oneDay,
-      )
-    ).status,
+    (await call("GET", "/api/organization/profile", signedAt(2), undefined, oneDay)).status,
     200,
     "the window only limits renewing: access lasts what the token says",
   );
@@ -1043,18 +746,13 @@ test("revoking an account while its agent renews its token never deadlocks and a
       pool,
       jwtSecret: secret,
       logging: false,
-      agentAccess: {
-        enabled: true,
-        mcpUrl,
-        oauth: { issuer: "https://api.example.test" },
-      },
+      agentAccess: { enabled: true, mcpUrl, oauth: { issuer: "https://api.example.test" } },
     }),
   );
   const clientId = "client-deadlock-test";
-  await pool.query(
-    "INSERT INTO oauth_clients(client_id,client_name,redirect_uris) VALUES($1,'Agente','[]'::jsonb)",
-    [clientId],
-  );
+  await pool.query("INSERT INTO oauth_clients(client_id,client_name,redirect_uris) VALUES($1,'Agente','[]'::jsonb)", [
+    clientId,
+  ]);
   const actions: {
     name: string;
     suspends: boolean;
@@ -1064,37 +762,19 @@ test("revoking an account while its agent renews its token never deadlocks and a
       name: "suspend",
       suspends: true,
       run: (account, baseVersion) =>
-        call(
-          "PATCH",
-          `/api/users/${account.id}`,
-          admin.token,
-          { baseVersion, isActive: false },
-          oauthApp,
-        ),
+        call("PATCH", `/api/users/${account.id}`, admin.token, { baseVersion, isActive: false }, oauthApp),
     },
     {
       name: "remove",
       suspends: true,
       run: (account, baseVersion) =>
-        call(
-          "DELETE",
-          `/api/users/${account.id}?baseVersion=${baseVersion}`,
-          admin.token,
-          undefined,
-          oauthApp,
-        ),
+        call("DELETE", `/api/users/${account.id}?baseVersion=${baseVersion}`, admin.token, undefined, oauthApp),
     },
     {
       name: "reset",
       suspends: false,
       run: (account, baseVersion) =>
-        call(
-          "POST",
-          `/api/users/${account.id}/reset-password`,
-          admin.token,
-          { baseVersion },
-          oauthApp,
-        ),
+        call("POST", `/api/users/${account.id}/reset-password`, admin.token, { baseVersion }, oauthApp),
     },
     {
       name: "own password",
@@ -1104,10 +784,7 @@ test("revoking an account while its agent renews its token never deadlocks and a
           "POST",
           "/api/auth/password",
           account.token,
-          {
-            currentPassword: TEST_PASSWORD,
-            newPassword: `${TEST_PASSWORD}-nueva`,
-          },
+          { currentPassword: TEST_PASSWORD, newPassword: `${TEST_PASSWORD}-nueva` },
           oauthApp,
         ),
     },
@@ -1136,10 +813,7 @@ test("revoking an account while its agent renews its token never deadlocks and a
             client_id: clientId,
           }).toString(),
         });
-        return {
-          status: response.status,
-          body: (await response.json()) as any,
-        };
+        return { status: response.status, body: (await response.json()) as any };
       };
       const revoke = () => action.run(account, before.version);
       // Both requests queue behind this lock in a known order: the interleaving that deadlocked is not left to luck.
@@ -1149,10 +823,7 @@ test("revoking an account while its agent renews its token never deadlocks and a
       const pending: Promise<unknown>[] = [];
       try {
         await blocker.query("BEGIN");
-        await blocker.query(
-          "SELECT 1 FROM agent_grants WHERE id=$1 FOR UPDATE",
-          [grantId],
-        );
+        await blocker.query("SELECT 1 FROM agent_grants WHERE id=$1 FOR UPDATE", [grantId]);
         const first = revocationFirst ? revoke() : renew();
         pending.push(first);
         await waitForBlocked(1);
@@ -1161,10 +832,7 @@ test("revoking an account while its agent renews its token never deadlocks and a
         await waitForBlocked(2);
         await blocker.query("COMMIT");
         const [a, b] = await Promise.all([first, second]);
-        [revoked, renewed] = (revocationFirst ? [a, b] : [b, a]) as [
-          typeof revoked,
-          typeof renewed,
-        ];
+        [revoked, renewed] = (revocationFirst ? [a, b] : [b, a]) as [typeof revoked, typeof renewed];
       } catch (error) {
         // Never hand the pool a connection with the lock still held: release it and let both requests settle.
         await blocker.query("ROLLBACK").catch(() => {});
@@ -1175,19 +843,13 @@ test("revoking an account while its agent renews its token never deadlocks and a
       }
       assert.equal(revoked.status, 200, label);
       assert.equal(renewed.status, revocationFirst ? 400 : 200, label);
-      if (revocationFirst)
-        assert.equal(renewed.body.error, "invalid_grant", label);
+      if (revocationFirst) assert.equal(renewed.body.error, "invalid_grant", label);
       const after = await row(account.id);
       assert.equal(after.is_active, !action.suspends, label);
       assert.equal(after.auth_version, before.auth_version + 1, label);
       assert.equal(await grantRevoked(grantId), true, label);
       assert.equal(
-        (
-          await pool.query(
-            "SELECT count(*)::int AS n FROM agent_tokens WHERE grant_id=$1",
-            [grantId],
-          )
-        ).rows[0].n,
+        (await pool.query("SELECT count(*)::int AS n FROM agent_tokens WHERE grant_id=$1", [grantId])).rows[0].n,
         0,
         `${label}: no token survives, not even the one just renewed`,
       );
@@ -1206,17 +868,14 @@ test("purging expired tokens never waits for rows another transaction holds", as
   const purger = await pool.connect();
   try {
     await holder.query("BEGIN");
-    await holder.query(
-      "SELECT 1 FROM agent_tokens WHERE token_hash=repeat('a',64) FOR UPDATE",
-    );
+    await holder.query("SELECT 1 FROM agent_tokens WHERE token_hash=repeat('a',64) FOR UPDATE");
     await purger.query("SET lock_timeout='1s'");
     await purgeExpired(purger);
     assert.deepEqual(
       (
-        await pool.query(
-          "SELECT left(token_hash,1) AS h FROM agent_tokens WHERE grant_id=$1 AND kind='access'",
-          [grant.id],
-        )
+        await pool.query("SELECT left(token_hash,1) AS h FROM agent_tokens WHERE grant_id=$1 AND kind='access'", [
+          grant.id,
+        ])
       ).rows,
       [{ h: "a" }],
       "the held one waits for the next purge",
@@ -1229,11 +888,7 @@ test("purging expired tokens never waits for rows another transaction holds", as
   }
   await purgeExpired(pool);
   assert.equal(
-    (
-      await pool.query(
-        "SELECT count(*)::int AS n FROM agent_tokens WHERE token_hash=repeat('a',64)",
-      )
-    ).rows[0].n,
+    (await pool.query("SELECT count(*)::int AS n FROM agent_tokens WHERE token_hash=repeat('a',64)")).rows[0].n,
     0,
   );
 });
@@ -1243,10 +898,7 @@ test("concurrent edits of one account: exactly one wins the CAS", async () => {
   const version = await versionOf(target.id);
   const results = await Promise.all(
     ["Primero", "Segundo"].map((name) =>
-      call("PATCH", `/api/users/${target.id}`, admin.token, {
-        baseVersion: version,
-        name,
-      }),
+      call("PATCH", `/api/users/${target.id}`, admin.token, { baseVersion: version, name }),
     ),
   );
   assert.deepEqual(results.map((r) => r.status).sort(), [200, 409]);
