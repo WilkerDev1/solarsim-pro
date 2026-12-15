@@ -1632,7 +1632,7 @@ await section('AssistantRevokeTrash', async () => {
       const logged = () => s().agentActivity.some((a) => a.tool === REVOKE);
       assert.equal(session.confirmPending(pending()[0].id).success, true);
       assert.equal(card().status, 'running');
-      await new Promise((r) => setTimeout(r, 5));
+      for (let i = 0; !release && i < 400; i++) await new Promise((r) => setTimeout(r, 5));
       release(fails ? Response.json({ success: false, error: 'Servicio no disponible' }, { status: 503 }) : ok());
       await awaitRevocation(assistantOwner(), id, 5000);
       await new Promise((r) => setTimeout(r, 5));
@@ -1659,7 +1659,7 @@ await section('AssistantRevokeTrash', async () => {
       const card = () => turnChangeCards(session.getState().messages.find((m) => m.role === 'assistant') as never, { agentActivity: s().agentActivity, pendingAgentActions: s().pendingAgentActions, now: Date.now() })[0].input;
       fill('a');
       assert.equal(card().status, 'running');
-      await new Promise((r) => setTimeout(r, 5));
+      for (let i = 0; !release && i < 400; i++) await new Promise((r) => setTimeout(r, 5));
       release(Response.json({ success: false, error: 'Servicio no disponible' }, { status: 503 }));
       await awaitRevocation(assistantOwner(), id, 5000);
       await new Promise((r) => setTimeout(r, 5));
@@ -1678,7 +1678,7 @@ await section('AssistantRevokeTrash', async () => {
       const context = () => JSON.parse((llm.calls.at(-1)!.request as { contents: { parts: { text?: string }[] }[] }).contents.at(-1)!.parts.at(-1)!.text!).appContext;
       await session.send('revoca el enlace');
       assert.equal(session.confirmPending(pending()[0].id).success, true);
-      await new Promise((r) => setTimeout(r, 5));
+      for (let i = 0; !release && i < 400; i++) await new Promise((r) => setTimeout(r, 5));
       if (restarted) session.reset();
       else {
         await session.send('¿ya está?');
