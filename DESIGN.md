@@ -114,7 +114,7 @@ Esta extracción documenta la superficie empresarial implementada, no impone sus
 
 La navegación del asistente reutiliza el dock principal completo, con su estado IA violeta heredado; no contiene una cabecera horizontal exterior. La fuente de ese patrón compartido es `src/components/layout/PrimaryIconDock.tsx`.
 
-**Resumen de propuesta y seguimiento comercial.** El resumen conserva el mundo Operate existente. La fuente adicional es `src/components/hub/project-summary.css`, `ProjectHubView.tsx`, `components/ProposalEnergyOverview.tsx`, `components/ProposalHistory.tsx`, `src/features/proposals/`, las vistas de tarjetas/lista de Dashboard y `common/Header.tsx`. Los roles locales `--ps-*` y `--pc-*` reutilizan los valores de fondo, panel, borde, texto, texto secundario y verde ya registrados; no crean otra identidad. El contrato concreto de esta superficie permanece en `.impeccable/surfaces/proposal-summary.md`.
+**Resumen de propuesta y seguimiento comercial.** El resumen conserva el mundo Operate existente. La fuente adicional es `src/components/hub/project-summary.css`, `ProjectHubView.tsx`, `components/ProposalEnergyOverview.tsx`, `components/ProposalHistory.tsx`, `src/features/proposals/`, las vistas de tarjetas/lista de Dashboard y `common/Header.tsx`. Los roles locales `--ps-*` y `--pc-*` reutilizan los valores de fondo, panel, borde, texto, texto secundario y verde ya registrados; no crean otra identidad.
 
 ## Colors
 
@@ -173,7 +173,7 @@ En el breakpoint implementado (1100px), el padding principal pasa a (28px 24px).
 
 **IA e inventario.** El asistente ocupa toda la ventana (100vw × 100dvh), sin margen exterior ni ancho máximo. El dock principal compartido ocupa (64px) y toda la altura a la izquierda, sin cabecera horizontal exterior. En el cuerpo restante, conversación/compositor comienza con ancho (360px), ajustable con divisor por puntero o teclado. El ajuste limita el ancho entre (280px) y el menor de (720px) o ventana menos dock (64px) y revisión reservada (400px). Flechas cambian el ancho en (24px); Home recupera el ancho automático, el mayor valor entre (330px) y (30%). La revisión ocupa el espacio restante. Ambas zonas tienen scroll propio; el pie de revisión queda fuera del scroll y la confirmación antecede crear/actualizar. A (1100px), el ancho automático del chat pasa a (300px); un ancho ajustado tiene precedencia y se reducen paddings; la vista principal de referencia es (1280×720) y el mínimo de producto sigue siendo (1024×700). Bajo (760px), el código apila ambas zonas como defensa, sin afirmar soporte de producto móvil.
 
-Los formularios de revisión usan dos columnas con separación de (16px); campos largos abarcan ambas. Los doce consumos editables usan cuatro columnas; el gráfico conserva doce grupos mensuales con dos barras por grupo. Los ítems y descuentos se editan en tres columnas, reducidas a dos a (1100px). Los grupos de equipos alinean modelo, unidades y quitar; las notas de precio tienen su propia línea. El inventario usa una tabla compacta con nombre/modelo, nominal, ofertas y acciones, precedida por búsqueda y filtros. El flujo concreto queda en `.impeccable/surfaces/ai-proposal-inventory.md`, no como composición obligatoria de toda pantalla futura.
+Los formularios de revisión usan dos columnas con separación de (16px); campos largos abarcan ambas. Los doce consumos editables usan cuatro columnas; el gráfico conserva doce grupos mensuales con dos barras por grupo. Los ítems y descuentos se editan en tres columnas, reducidas a dos a (1100px). Los grupos de equipos alinean modelo, unidades y quitar; las notas de precio tienen su propia línea. El inventario usa una tabla compacta con nombre/modelo, nominal, ofertas y acciones, precedida por búsqueda y filtros.
 
 ### Editor de catálogo e importación de fichas
 
@@ -289,7 +289,7 @@ Inicio filtra la decisión comercial con un selector compacto en la barra superi
 
 El historial se denomina local y separa las versiones con divisores, autor/fecha y acciones próximas: guardar, comparar y restaurar contenido. La comparación usa tabla con valores guardados y actuales; restaurar pide confirmación y explica que conserva el seguimiento comercial. Cambiar proyecto, espacio o sesión reinicia el ámbito de edición/comparación mediante claves de propietario; la documentación visual no sustituye las comprobaciones de permiso del store/API.
 
-La evidencia de acabado aportada para esta extensión está en `.impeccable/review/hub-{light,dark}-{1400,1024}.png`, `hub-finance.png`, `dashboard-cards.png`, `dashboard-list.png` y `dashboard-list-1024.png`. El revisor cerró en `ship` tras resolver anchura del selector/lista y selector duplicado de Finanzas. Este registro se contrastó con las fuentes construidas; no verifica un despliegue de servidor ni sincronización entre dispositivos y no amplía la evidencia a otros estados o al PDF.
+Este registro se contrastó con las fuentes construidas; no verifica un despliegue de servidor ni sincronización entre dispositivos y no amplía la evidencia a otros estados o al PDF.
 
 ### Ofertas de un equipo: lista, editor e historial excluyentes
 
@@ -317,7 +317,7 @@ El arrastre espera (850ms) sobre destino antes de activar contorno, fondo contex
 
 `ProposalCommercialPanel.tsx` y `proposal-commercial.css` muestran primero el estado actual y después Reportes con contador y Nuevo reporte. El último reporte permanece abierto; los anteriores se consultan mediante detalles desplegables, con estado y fecha en el resumen. Nota preserva saltos de línea; responsable, autor e ID quedan en el cuerpo. Divisores finos y espaciado separan registros sin tarjetas anidadas. El formulario asigna ID y fecha al guardar; cancelar pide descartar si hay nota escrita. Una nota anterior se presenta como registro compatible cuando aún no existe colección de reportes. La colección persistida admite hasta (500); alcanzar ese límite deshabilita añadir, sin presentar los registros como actividad de servidor verificada.
 
-Esta actualización documental se basa en las fuentes construidas citadas. No atribuye revisión visual a las capturas nuevas de `.impeccable/review/four-updates/`, que no se abrieron en este registro, ni confirma despliegue o sincronización entre dispositivos. No añade seguimiento comercial a Finanzas del simulador.
+Esta actualización documental se basa en las fuentes construidas citadas y no confirma despliegue o sincronización entre dispositivos. No añade seguimiento comercial a Finanzas del simulador.
 
 ## Dock de parámetros (variante C)
 

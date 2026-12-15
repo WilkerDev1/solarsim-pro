@@ -8,7 +8,7 @@
 .dark .proposal-group-trigger:hover { background: #123d30; color: #6be0b5; }
 .proposal-group-trigger:focus-visible { outline: 2px solid #087b58; outline-offset: 2px; }
 .proposal-family-mark {
-  border-inline-start: 3px solid var(--family-color); /* impeccable-disable-line side-tab: User explicitly requested a shared colored family line. */
+  border-inline-start: 3px solid var(--family-color); /* User explicitly requested a shared colored family line. */
   padding-inline-start: 12px;
 }
 .proposal-drop-ready { outline: 2px solid #087b58; outline-offset: -2px; background: #e8f7f0 !important; }
