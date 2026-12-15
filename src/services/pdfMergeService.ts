@@ -20,23 +20,35 @@ export class PDFMergeService {
     }
   }
 
-  /** Copia las páginas vectoriales de los anexos tras la propuesta, sin perder resolución, texto ni enlaces. */
-  static async mergeProposalWithAttachments(proposalBuffer: ArrayBuffer, attachments: { name: string; buffer: ArrayBuffer }[]): Promise<Uint8Array> {
+  /** Copia las páginas vectoriales de los anexos tras la propuesta e informa cuáles se incorporaron y cuáles fallaron. */
+  static async mergeProposalWithAttachmentsDetailed(
+    proposalBuffer: ArrayBuffer,
+    attachments: { name: string; buffer: ArrayBuffer }[],
+  ): Promise<{ bytes: Uint8Array; mergedNames: string[]; failedNames: string[] }> {
+    const mergedNames: string[] = [];
+    const failedNames: string[] = [];
     try {
       const merged = await load(proposalBuffer);
       for (const { name, buffer } of attachments) {
         try {
           const annex = await load(buffer);
           (await merged.copyPages(annex, annex.getPageIndices())).forEach((page) => merged.addPage(page));
+          mergedNames.push(name);
         } catch (err) {
+          failedNames.push(name);
           console.error(`Error fusionando el documento adjunto ${name}:`, err);
         }
       }
-      return await merged.save();
+      return { bytes: await merged.save(), mergedNames, failedNames };
     } catch (err) {
       console.error('Error general en mergeProposalWithAttachments, exportando original sin anexos:', err);
-      return new Uint8Array(proposalBuffer);
+      return { bytes: new Uint8Array(proposalBuffer), mergedNames: [], failedNames: attachments.map((a) => a.name) };
     }
+  }
+
+  /** Copia las páginas vectoriales de los anexos tras la propuesta, sin perder resolución, texto ni enlaces. */
+  static async mergeProposalWithAttachments(proposalBuffer: ArrayBuffer, attachments: { name: string; buffer: ArrayBuffer }[]): Promise<Uint8Array> {
+    return (await this.mergeProposalWithAttachmentsDetailed(proposalBuffer, attachments)).bytes;
   }
 
   /** Descarga los bytes como archivo PDF en el navegador. */

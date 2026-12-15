@@ -8,6 +8,7 @@ type Store = { getState: () => object; setState: (state: object, replace: true) 
 const failures: string[] = [];
 const resets: Hook[] = [];
 const only = process.env.TEST_SECTION?.toLowerCase();
+let ran = 0;
 
 const storageEntries = () => Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i)!).map((k) => [k, localStorage.getItem(k)!] as const);
 const restoreStorage = (entries: (readonly [string, string])[]) => { localStorage.clear(); for (const [k, v] of entries) localStorage.setItem(k, v); };
@@ -58,6 +59,7 @@ export const beforeEachSection = (hook: Hook) => { resets.push(hook); };
 
 export async function section(name: string, body: () => Promise<void>) {
   if (only && !name.toLowerCase().includes(only)) return;
+  ran++;
   restoreGlobals(pristineGlobals);
   restoreStorage(pristineStorage);
   const started = performance.now();
@@ -74,8 +76,12 @@ export async function section(name: string, body: () => Promise<void>) {
 }
 
 export function finish(): never {
+  if (only && ran === 0) {
+    console.error(`No section matched TEST_SECTION=${process.env.TEST_SECTION}`);
+    process.exit(1);
+  }
   if (failures.length) {
-    console.error(`\n${failures.length} section(s) failed: ${failures.join(', ')}`);
+    console.error(`\n${failures.length}/${ran} section(s) failed: ${failures.join(', ')}`);
     process.exit(1);
   }
   process.exit(0);

@@ -18,6 +18,7 @@ import { FixedWindowLimiter } from "../../../../shared/fixedWindowLimiter.js";
 import { isAdminRole, isWriterRole } from "../../../../shared/permissions.js";
 import type { AgentAccessConfig } from "../../config.js";
 import type { AuthUser, Dependencies } from "../../dependencies.js";
+import { lockOrganizationAdmin } from "../../membership.js";
 import { orgRoutes, refuse } from "../../http/orgRoute.js";
 import { advisoryLock, many, one, type Row } from "../../sql.js";
 import { PASSWORD_CHANGE_REQUIRED_BODY } from "../../../../shared/accounts.js";
@@ -166,14 +167,26 @@ export function registerAgentAccessRoutes(app: Hono, deps: Dependencies, config:
     });
     return c.json({ success: true, ...created }, 201);
   });
-  api.delete("/api/agent-access/grants/:id", session, async ({ user, id }) => {
+  api.delete("/api/agent-access/grants/:id", session, async ({ user, id, tx }) => {
     requireEnabled();
     // Revocation is terminal and idempotent, so it needs no baseVersion: no concurrent edit can be lost.
-    const sql = "SELECT id,user_id FROM agent_grants WHERE id=$1 AND organization_id=$2 AND revoked_at IS NULL";
-    const row = await one(pool, sql, [id, user.organizationId]);
-    if (!row || (row.user_id !== user.id && !isAdminRole(user.role))) return refuse(404, "Acceso no encontrado");
-    await revokeGrant(pool, row.id);
-    return { success: true };
+    // Revalidate current membership inside the transaction; revoking another member's grant also revalidates ADMIN.
+    return tx(
+      async (db) => {
+        const sql =
+          "SELECT id,user_id FROM agent_grants WHERE id=$1 AND organization_id=$2 AND revoked_at IS NULL FOR UPDATE";
+        const row = await one(db, sql, [id, user.organizationId]);
+        if (!row) return refuse(404, "Acceso no encontrado");
+        if (row.user_id !== user.id) {
+          if (!isAdminRole(user.role)) return refuse(404, "Acceso no encontrado");
+          const denied = await lockOrganizationAdmin(db, user);
+          if (denied) return refuse(denied, "Permisos cambiaron");
+        }
+        await revokeGrant(db, row.id);
+        return { success: true };
+      },
+      { role: "member" },
+    );
   });
   api.get("/api/agent-access/activity", session, async ({ c, user }) => {
     requireEnabled();

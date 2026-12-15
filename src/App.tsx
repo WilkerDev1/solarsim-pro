@@ -12,6 +12,7 @@ import { ConfirmDialog } from './components/common/ConfirmDialog';
 import { SplashScreen } from './components/common/SplashScreen';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
 import { AgentRuntimeHost } from './features/agentTools/AgentRuntimeHost';
+import { ProposalPdfRenderHost } from './components/pdf/export/ProposalPdfRenderHost';
 import { isElectron } from './platform/runtime';
 import { preloadInBackground } from './platform/preloadRecovery';
 import { draftOwnerKey } from './utils/draftOwnerKey';
@@ -55,7 +56,6 @@ const AIDatasheetScannerModal = lazyNamed(() => import('./components/common/AIDa
 const ImportConflictModal = lazyNamed(() => import('./components/common/ImportConflictModal'), 'ImportConflictModal');
 const ShareProposalModal = lazyNamed(() => import('./components/common/ShareProposalModal'), 'ShareProposalModal');
 const SettingsModal = lazyNamed(() => import('./components/settings/SettingsModal'), 'SettingsModal');
-const ProposalPdfRenderHost = lazyNamed(() => import('./components/pdf/export/ProposalPdfRenderHost'), 'ProposalPdfRenderHost');
 const AIPriceCatalogScannerModal = lazyNamed(() => import('./components/common/AIPriceCatalogScannerModal'), 'AIPriceCatalogScannerModal');
 const SupplierPricesDetailModal = lazyNamed(() => import('./components/common/SupplierPricesDetailModal'), 'SupplierPricesDetailModal');
 const AppAssistant = lazy(() => Promise.all([import('./features/assistant/components/AppAssistant'), import('./features/assistant/assistantStyles')]).then(([m]) => ({ default: m.AppAssistant })));
@@ -68,15 +68,21 @@ const openChat = () => void import('./features/assistant/assistantEntry').then((
 export const App: React.FC = () => {
   const {
     sessionGeneration, workspaceScope, activeView, setActiveView, sidebarTheme, syncSettings, syncProjectsWithServer,
-    isTrashActive, isSettingsModalOpen, activeConflict, loadOrganizationFeaturePolicy, loadOrganizationAiKey, confirmKnownAccount,
-    mobileSurface, appAssistantEnabled,
+    isTrashActive, isSettingsModalOpen, activeConflict, isNewProjectModalOpen, isAIDatasheetModalOpen,
+    pendingImportConflict, isShareModalOpen, isAIPriceCatalogModalOpen, supplierPriceModalEquipment,
+    loadOrganizationFeaturePolicy, loadOrganizationAiKey, confirmKnownAccount, mobileSurface, appAssistantEnabled,
   } = useSimulationStore(useShallow((s) => ({
     sessionGeneration: s.sessionGeneration, workspaceScope: s.workspaceScope, activeView: s.activeView, setActiveView: s.setActiveView,
     sidebarTheme: s.sidebarTheme, syncSettings: s.syncSettings, syncProjectsWithServer: s.syncProjectsWithServer,
     isTrashActive: s.isTrashActive, isSettingsModalOpen: s.isSettingsModalOpen, activeConflict: s.activeConflict,
+    isNewProjectModalOpen: s.isNewProjectModalOpen, isAIDatasheetModalOpen: s.isAIDatasheetModalOpen,
+    pendingImportConflict: s.pendingImportConflict, isShareModalOpen: s.isShareModalOpen,
+    isAIPriceCatalogModalOpen: s.isAIPriceCatalogModalOpen, supplierPriceModalEquipment: s.supplierPriceModalEquipment,
     loadOrganizationFeaturePolicy: s.loadOrganizationFeaturePolicy, loadOrganizationAiKey: s.loadOrganizationAiKey,
     confirmKnownAccount: s.confirmKnownAccount, mobileSurface: s.mobileSurface, appAssistantEnabled: s.appAssistantEnabled,
   })));
+  const [settingsMounted, setSettingsMounted] = useState(false);
+  useEffect(() => { if (isSettingsModalOpen) setSettingsMounted(true); }, [isSettingsModalOpen]);
   const settingsOwner = draftOwnerKey(workspaceScope, syncSettings, true);
   const isDark = sidebarTheme === 'dark';
   const view = useGuardedView(activeView, restoreShownView);
@@ -200,19 +206,17 @@ export const App: React.FC = () => {
         <AppAssistant />
       </Suspense>
       <AgentRuntimeHost key={`agent-runtime-${sessionGeneration}`} />
-      <Suspense fallback={null}>
-        <ProposalPdfRenderHost />
-        <ConflictResolutionModal key={`conflict-resolution-${sessionGeneration}`} />
-        <NewProjectModal key={`new-project-${sessionGeneration}`} />
-        {isElectron() && <UpdateModal />}
-        <AIDatasheetScannerModal key={`ai-datasheet-${sessionGeneration}`} />
-        <ImportConflictModal key={`import-conflict-${sessionGeneration}`} />
-        <ShareProposalModal key={`share-proposal-${sessionGeneration}`} />
-        <SettingsModal key={`settings-modal-${settingsOwner}`} />
-        <AIPriceCatalogScannerModal key={`ai-catalog-${sessionGeneration}`} />
-        <SupplierPricesDetailModal key={`supplier-prices-${sessionGeneration}`} />
-        <ReauthDialog />
-      </Suspense>
+      <ProposalPdfRenderHost />
+      {activeConflict && <Suspense fallback={null}><ConflictResolutionModal key={`conflict-resolution-${sessionGeneration}`} /></Suspense>}
+      {isNewProjectModalOpen && <Suspense fallback={null}><NewProjectModal key={`new-project-${sessionGeneration}`} /></Suspense>}
+      {isElectron() && <Suspense fallback={null}><UpdateModal /></Suspense>}
+      {isAIDatasheetModalOpen && <Suspense fallback={null}><AIDatasheetScannerModal key={`ai-datasheet-${sessionGeneration}`} /></Suspense>}
+      {pendingImportConflict && <Suspense fallback={null}><ImportConflictModal key={`import-conflict-${sessionGeneration}`} /></Suspense>}
+      {isShareModalOpen && <Suspense fallback={null}><ShareProposalModal key={`share-proposal-${sessionGeneration}`} /></Suspense>}
+      {(settingsMounted || isSettingsModalOpen) && <Suspense fallback={null}><SettingsModal key={`settings-modal-${settingsOwner}`} /></Suspense>}
+      {isAIPriceCatalogModalOpen && <Suspense fallback={null}><AIPriceCatalogScannerModal key={`ai-catalog-${sessionGeneration}`} /></Suspense>}
+      {supplierPriceModalEquipment && <Suspense fallback={null}><SupplierPricesDetailModal key={`supplier-prices-${sessionGeneration}`} /></Suspense>}
+      <Suspense fallback={null}><ReauthDialog /></Suspense>
       <ClientOutdatedNotice />
       <ConfirmDialog />
     </div>

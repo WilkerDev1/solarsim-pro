@@ -30,4 +30,19 @@ const merged = await PDFMergeService.mergeProposalWithAttachments(proposalBytes,
 const parsedMerged = await PDFDocument.load(merged);
 assert.equal(parsedMerged.getPageCount(), 12);
 assert.deepEqual(parsedMerged.getPage(11).getSize(), (await PDFDocument.load(attachment.output('arraybuffer'))).getPage(0).getSize());
-console.log('PASS: jsPDF raster A4 dossier, image resources and pdf-lib attachment merge.');
+
+// Corrupt annex must be reported in missingAnnexes and not counted as merged (Codex review P1).
+const { renderProposalPdfBytes } = await import('../components/pdf/export/exportProposalPdf');
+const corruptBytes = new TextEncoder().encode('not-a-valid-pdf').buffer as ArrayBuffer;
+const renderedCorrupt = await renderProposalPdfBytes(
+  {
+    pages: [{} as HTMLElement],
+    fileName: 'test.pdf',
+    attachments: [{ id: 'bad', fileName: 'corrupt.pdf', enabled: true, pageCount: 1, addedAt: new Date().toISOString() } as never],
+    resolveAttachmentBytes: async () => corruptBytes,
+  },
+  { rasterize: async () => proposalBytes },
+);
+assert.equal(renderedCorrupt.annexCount, 0);
+assert.deepEqual(renderedCorrupt.missingAnnexes, ['corrupt.pdf']);
+console.log('PASS: jsPDF raster A4 dossier, image resources, pdf-lib attachment merge and corrupt annex reporting.');
