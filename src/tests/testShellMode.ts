@@ -39,7 +39,7 @@ assert.equal(pdfCanvasScale(1023), 1);
 assert.equal(pdfCanvasScale(200), 0.3);
 assert.equal(pdfCanvasScale(Number.NaN), 1);
 
-// El hook mide el ancho con `shellMode` y la plataforma con `isElectron()` (nunca `window.electronAPI`, testPlatformRuntime).
+// El hook mide el ancho con `shellMode` y la plataforma con `isElectron()` (nunca `window.electronAPI`, testPlatformSuite, sección PlatformRuntime).
 const read = (file: string) => readFileSync(new URL(file, import.meta.url), 'utf8');
 const hook = read('../features/shell/useShellMode.ts');
 assert.match(hook, /shellMode\(\{ viewportWidth: width\(\), isElectron: isElectron\(\) \}\)/);
