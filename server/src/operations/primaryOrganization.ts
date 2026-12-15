@@ -2,8 +2,7 @@ import type { Pool, PoolClient } from "pg";
 import { normalizeRole } from "../membership.js";
 import { revokeUserGrants } from "../modules/agentAccess/tokens.js";
 import { KEEP_OWN_PASSWORD_DATE } from "../passwords.js";
-
-type Db = Pool | PoolClient;
+import { Rollback, many, one, transaction, type Db } from "../sql.js";
 
 /** Seeded by migration 001 and owner of the reference catalog: never the company that signs in. */
 export const REFERENCE_CATALOG_ORGANIZATION_ID = "org-electsun-default";
@@ -17,14 +16,8 @@ export interface PrimaryOrganization {
 }
 
 /** The organization marked primary (`organizations.is_primary`, migration 016), or null when none is marked. */
-export async function currentPrimaryOrganization(
-  db: Db,
-): Promise<PrimaryOrganization | null> {
-  const row = (
-    await db.query("SELECT id,name FROM organizations WHERE is_primary")
-  ).rows[0];
-  return row ? { id: row.id, name: row.name } : null;
-}
+export const currentPrimaryOrganization = async (db: Db): Promise<PrimaryOrganization | null> =>
+  (await one<PrimaryOrganization>(db, "SELECT id,name FROM organizations WHERE is_primary")) ?? null;
 
 /**
  * Startup check (`src/index.ts`). Without a marked primary organization every sign-in answers 503 while
@@ -50,32 +43,47 @@ export async function assertPrimaryOrganization(
     );
 }
 
+export const refusal = (message: string): never => {
+  throw new OperationError(message);
+};
+const assertNotReferenceCatalog = (organizationId: string) =>
+  organizationId === REFERENCE_CATALOG_ORGANIZATION_ID &&
+  refusal(
+    `${REFERENCE_CATALOG_ORGANIZATION_ID} es dueña del catálogo de referencia y no puede ser la organización principal.`,
+  );
+
 async function assertMigration016(db: Db): Promise<void> {
-  const applied = (
-    await db.query(
-      "SELECT 1 FROM information_schema.tables WHERE table_name='schema_migrations'",
-    )
-  ).rows.length
-    ? (await db.query("SELECT 1 FROM schema_migrations WHERE version=16")).rows
-        .length
-    : 0;
-  if (!applied)
-    throw new OperationError(
-      "La base no tiene la migración 016 (account_lifecycle): despliega primero una API que la aplique.",
-    );
+  const ledger = await one(db, "SELECT 1 FROM information_schema.tables WHERE table_name='schema_migrations'");
+  if (!ledger || !(await one(db, "SELECT 1 FROM schema_migrations WHERE version=16")))
+    refusal("La base no tiene la migración 016 (account_lifecycle): despliega primero una API que la aplique.");
 }
 
+/**
+ * One operation on a migrated database. The table lock serializes it with sign-ins and admin writes that lock
+ * organization rows, and with a concurrent run.
+ */
+const exclusively = <T>(pool: Pool, run: (db: PoolClient) => Promise<T>) =>
+  transaction(pool, async (db) => {
+    await assertMigration016(db);
+    await db.query("LOCK TABLE organizations IN SHARE ROW EXCLUSIVE MODE");
+    return run(db);
+  });
+
+interface InventoryOrganization extends PrimaryOrganization {
+  isPrimary: boolean;
+  users: number;
+  activeUsers: number;
+  projects: number;
+}
+interface Adoptable {
+  userId: string;
+  email: string;
+  role: string;
+}
 export interface PrimaryInventory {
   current: PrimaryOrganization | null;
   target: PrimaryOrganization | null;
-  organizations: {
-    id: string;
-    name: string;
-    isPrimary: boolean;
-    users: number;
-    activeUsers: number;
-    projects: number;
-  }[];
+  organizations: InventoryOrganization[];
   usersByOrganization: {
     organizationId: string;
     id: string;
@@ -85,126 +93,75 @@ export interface PrimaryInventory {
     isActive: boolean;
   }[];
   /** Secondary memberships into the target (users whose own organization is another one). */
-  membershipsIntoTarget: {
-    userId: string;
-    email: string;
-    userOrganizationId: string;
-    role: string;
-    isActive: boolean;
-  }[];
+  membershipsIntoTarget: (Adoptable & { userOrganizationId: string; isActive: boolean })[];
   /** Active accounts whose only access to the target is an active secondary membership (`--adopt`). */
-  adoptable: { userId: string; email: string; role: string }[];
-  pendingInvitations: {
-    id: string;
-    organizationId: string;
-    email: string;
-    role: string;
-    expiresAt: string;
-  }[];
-  agentGrants: {
-    id: string;
-    organizationId: string;
-    userId: string;
-    kind: string;
-    scope: string;
-  }[];
+  adoptable: Adoptable[];
+  pendingInvitations: { id: string; organizationId: string; email: string; role: string; expiresAt: string }[];
+  agentGrants: { id: string; organizationId: string; userId: string; kind: string; scope: string }[];
 }
 
 /** Read-only inventory printed by `--dry-run` (and before every change). */
-export async function primaryInventory(
-  db: Db,
-  targetId: string,
-): Promise<PrimaryInventory> {
-  const organizations = (
-    await db.query(
-      `SELECT o.id,o.name,o.is_primary,
-        (SELECT count(*)::int FROM users u WHERE u.organization_id=o.id) AS users,
-        (SELECT count(*)::int FROM users u WHERE u.organization_id=o.id AND u.is_active) AS active_users,
-        (SELECT count(*)::int FROM projects p WHERE p.organization_id=o.id) AS projects
-       FROM organizations o ORDER BY o.is_primary DESC,o.created_at,o.id`,
-    )
-  ).rows;
-  const target = organizations.find((o) => o.id === targetId);
-  const users = (
-    await db.query(
-      "SELECT organization_id,id,name,email,role,is_active FROM users ORDER BY organization_id,created_at,id",
-    )
-  ).rows;
-  const memberships = (
-    await db.query(
-      `SELECT m.user_id,u.email,u.organization_id,m.role,m.is_active,u.is_active AS user_active
-       FROM organization_memberships m JOIN users u ON u.id=m.user_id
-       WHERE m.organization_id=$1 AND u.organization_id<>$1 ORDER BY u.email`,
-      [targetId],
-    )
-  ).rows;
-  const invitations = (
-    await db.query(
-      `SELECT id,organization_id,email,role,expires_at FROM organization_invitations
-       WHERE accepted_at IS NULL AND revoked_at IS NULL AND expires_at>clock_timestamp() ORDER BY organization_id,created_at`,
-    )
-  ).rows;
-  const grants = (
-    await db.query(
-      `SELECT id,organization_id,user_id,kind,scope FROM agent_grants
-       WHERE revoked_at IS NULL AND (expires_at IS NULL OR expires_at>clock_timestamp()) ORDER BY organization_id,created_at`,
-    )
-  ).rows;
-  const current = organizations.find((o) => o.is_primary);
+export async function primaryInventory(db: Db, targetId: string): Promise<PrimaryInventory> {
+  const organizations = await many<InventoryOrganization>(
+    db,
+    `SELECT o.id,o.name,o.is_primary AS "isPrimary",
+       (SELECT count(*)::int FROM users u WHERE u.organization_id=o.id) AS users,
+       (SELECT count(*)::int FROM users u WHERE u.organization_id=o.id AND u.is_active) AS "activeUsers",
+       (SELECT count(*)::int FROM projects p WHERE p.organization_id=o.id) AS projects
+     FROM organizations o ORDER BY o.is_primary DESC,o.created_at,o.id`,
+  );
+  const users = await many(
+    db,
+    `SELECT organization_id AS "organizationId",id,name,email,role,is_active IS TRUE AS "isActive"
+     FROM users ORDER BY organization_id,created_at,id`,
+  );
+  const memberships = await many(
+    db,
+    `SELECT m.user_id,u.email,u.organization_id,m.role,m.is_active IS TRUE AS is_active,u.is_active AS user_active
+     FROM organization_memberships m JOIN users u ON u.id=m.user_id
+     WHERE m.organization_id=$1 AND u.organization_id<>$1 ORDER BY u.email`,
+    [targetId],
+  );
+  const invitations = await many(
+    db,
+    `SELECT id,organization_id AS "organizationId",email,role,expires_at AS "expiresAt" FROM organization_invitations
+     WHERE accepted_at IS NULL AND revoked_at IS NULL AND expires_at>clock_timestamp() ORDER BY organization_id,created_at`,
+  );
+  const agentGrants = await many<PrimaryInventory["agentGrants"][number]>(
+    db,
+    `SELECT id,organization_id AS "organizationId",user_id AS "userId",kind,scope FROM agent_grants
+     WHERE revoked_at IS NULL AND (expires_at IS NULL OR expires_at>clock_timestamp()) ORDER BY organization_id,created_at`,
+  );
+  const organization = (found: InventoryOrganization | undefined) =>
+    found ? { id: found.id, name: found.name } : null;
+  const withRole = <T extends { role: string }>(row: T) => ({ ...row, role: normalizeRole(row.role) });
   return {
-    current: current ? { id: current.id, name: current.name } : null,
-    target: target ? { id: target.id, name: target.name } : null,
-    organizations: organizations.map((o) => ({
-      id: o.id,
-      name: o.name,
-      isPrimary: o.is_primary,
-      users: o.users,
-      activeUsers: o.active_users,
-      projects: o.projects,
-    })),
-    usersByOrganization: users.map((u) => ({
-      organizationId: u.organization_id,
-      id: u.id,
-      name: u.name,
-      email: u.email,
-      role: normalizeRole(u.role),
-      isActive: u.is_active === true,
-    })),
+    current: organization(organizations.find((o) => o.isPrimary)),
+    target: organization(organizations.find((o) => o.id === targetId)),
+    organizations,
+    usersByOrganization: users.map((u) => withRole(u as PrimaryInventory["usersByOrganization"][number])),
     membershipsIntoTarget: memberships.map((m) => ({
       userId: m.user_id,
       email: m.email,
       userOrganizationId: m.organization_id,
       role: normalizeRole(m.role),
-      isActive: m.is_active === true,
+      isActive: m.is_active,
     })),
     adoptable: memberships
-      .filter((m) => m.is_active === true && m.user_active === true)
-      .map((m) => ({
-        userId: m.user_id,
-        email: m.email,
-        role: normalizeRole(m.role),
-      })),
+      .filter((m) => m.is_active && m.user_active === true)
+      .map((m) => ({ userId: m.user_id, email: m.email, role: normalizeRole(m.role) })),
     pendingInvitations: invitations.map((i) => ({
-      id: i.id,
-      organizationId: i.organization_id,
-      email: i.email,
-      role: normalizeRole(i.role),
-      expiresAt: new Date(i.expires_at).toISOString(),
+      ...withRole(i as PrimaryInventory["pendingInvitations"][number]),
+      expiresAt: i.expiresAt.toISOString(),
     })),
-    agentGrants: grants.map((g) => ({
-      id: g.id,
-      organizationId: g.organization_id,
-      userId: g.user_id,
-      kind: g.kind,
-      scope: g.scope,
-    })),
+    agentGrants,
   };
 }
 
 export interface MarkPrimaryResult {
   previous: PrimaryOrganization | null;
   primary: PrimaryOrganization;
-  adopted: { userId: string; email: string; role: string }[];
+  adopted: Adoptable[];
 }
 
 /**
@@ -218,50 +175,22 @@ export async function markPrimaryOrganization(
   pool: Pool,
   options: { organizationId: string; adopt?: boolean },
 ): Promise<MarkPrimaryResult> {
-  const { organizationId } = options;
-  if (organizationId === REFERENCE_CATALOG_ORGANIZATION_ID)
-    throw new OperationError(
-      `${REFERENCE_CATALOG_ORGANIZATION_ID} es dueña del catálogo de referencia y no puede ser la organización principal.`,
-    );
-  const client = await pool.connect();
-  try {
-    await client.query("BEGIN");
-    await assertMigration016(client);
-    // Serializes with sign-ins and admin writes that lock organization rows, and with a concurrent run.
-    await client.query("LOCK TABLE organizations IN SHARE ROW EXCLUSIVE MODE");
-    const inventory = await primaryInventory(client, organizationId);
-    if (!inventory.target)
-      throw new OperationError(`No existe la organización ${organizationId}.`);
-    if (inventory.adoptable.length && !options.adopt)
-      throw new OperationError(
-        `Hay cuentas que solo entran en ${organizationId} por una membresía secundaria y perderían el acceso: ${inventory.adoptable
-          .map((a) => a.email)
-          .join(
-            ", ",
-          )}. Repite con --adopt para hacerlas cuentas de esta organización, o desactiva esas membresías antes.`,
+  const { organizationId, adopt } = options;
+  assertNotReferenceCatalog(organizationId);
+  return exclusively(pool, async (db) => {
+    const { current, target, adoptable } = await primaryInventory(db, organizationId);
+    if (!target) return refusal(`No existe la organización ${organizationId}.`);
+    if (adoptable.length && !adopt)
+      refusal(
+        `Hay cuentas que solo entran en ${organizationId} por una membresía secundaria y perderían el acceso: ${adoptable.map((a) => a.email).join(", ")}. Repite con --adopt para hacerlas cuentas de esta organización, o desactiva esas membresías antes.`,
       );
-    const adopted = options.adopt ? inventory.adoptable : [];
-    for (const account of adopted)
-      await client.query(
-        "UPDATE users SET organization_id=$1,role=$2,updated_at=clock_timestamp() WHERE id=$3",
-        [organizationId, account.role, account.userId],
-      );
-    await client.query(
-      "UPDATE organizations SET is_primary=FALSE WHERE is_primary AND id<>$1",
-      [organizationId],
-    );
-    await client.query(
-      "UPDATE organizations SET is_primary=TRUE WHERE id=$1 AND NOT is_primary",
-      [organizationId],
-    );
-    await client.query("COMMIT");
-    return { previous: inventory.current, primary: inventory.target, adopted };
-  } catch (error) {
-    await client.query("ROLLBACK");
-    throw error;
-  } finally {
-    client.release();
-  }
+    const adopted = adopt ? adoptable : [];
+    const move = "UPDATE users SET organization_id=$1,role=$2,updated_at=clock_timestamp() WHERE id=$3";
+    for (const account of adopted) await db.query(move, [organizationId, account.role, account.userId]);
+    await db.query("UPDATE organizations SET is_primary=FALSE WHERE is_primary AND id<>$1", [organizationId]);
+    await db.query("UPDATE organizations SET is_primary=TRUE WHERE id=$1 AND NOT is_primary", [organizationId]);
+    return { previous: current, primary: target, adopted };
+  });
 }
 
 /**
@@ -314,71 +243,41 @@ export async function adoptAccountIntoPrimary(
     organizationId?: string;
   },
 ): Promise<AdoptAccountResult> {
+  const { role = "LECTOR", requirePasswordChange = false, reactivate = false, dryRun = false } = options;
   const email = options.email.trim().toLowerCase();
-  const client = await pool.connect();
-  try {
-    await client.query("BEGIN");
-    await assertMigration016(client);
-    await client.query("LOCK TABLE organizations IN SHARE ROW EXCLUSIVE MODE");
-    const primary = await currentPrimaryOrganization(client);
-    if (!primary)
-      throw new OperationError(
-        "No hay organización principal marcada: márcala antes de trasladar cuentas.",
-      );
+  return exclusively(pool, async (db) => {
+    const primary = await currentPrimaryOrganization(db);
+    if (!primary) return refusal("No hay organización principal marcada: márcala antes de trasladar cuentas.");
     if (options.organizationId && options.organizationId !== primary.id)
-      throw new OperationError(
-        `--org ${options.organizationId} no es la organización principal (${primary.id}).`,
-      );
-    const user = (
-      await client.query(
-        "SELECT id,email,organization_id,role,is_active,must_change_password FROM users WHERE lower(email)=$1 FOR UPDATE",
-        [email],
-      )
-    ).rows[0];
-    if (!user)
-      throw new OperationError(`No existe una cuenta con el correo ${email}.`);
+      refusal(`--org ${options.organizationId} no es la organización principal (${primary.id}).`);
+    const user = await one(
+      db,
+      "SELECT id,email,organization_id,role,is_active,must_change_password FROM users WHERE lower(email)=$1 FOR UPDATE",
+      [email],
+    );
+    if (!user) return refusal(`No existe una cuenta con el correo ${email}.`);
     const previousRole = normalizeRole(user.role);
-    const role = options.role ?? "LECTOR";
-    const requirePasswordChange = options.requirePasswordChange === true;
     const belongsToPrimary = user.organization_id === primary.id;
-    const suspendedIn: AccountSuspension[] = [];
-    if (user.is_active !== true) suspendedIn.push("own");
-    if (
-      !belongsToPrimary &&
-      (
-        await client.query(
-          "SELECT 1 FROM organization_memberships WHERE organization_id=$1 AND user_id=$2 AND NOT is_active FOR UPDATE",
-          [primary.id, user.id],
-        )
-      ).rows.length
-    )
-      suspendedIn.push("primary");
+    const suspendedMembership =
+      "SELECT 1 FROM organization_memberships WHERE organization_id=$1 AND user_id=$2 AND NOT is_active FOR UPDATE";
+    const suspendedIn: AccountSuspension[] = user.is_active === true ? [] : ["own"];
+    if (!belongsToPrimary && (await one(db, suspendedMembership, [primary.id, user.id]))) suspendedIn.push("primary");
     let error: string | undefined;
     if (belongsToPrimary) {
       const ignored = [
-        ...(options.role && options.role !== previousRole
-          ? [`--role ${options.role} (su rol es ${previousRole})`]
-          : []),
-        ...(requirePasswordChange && user.must_change_password !== true
-          ? ["--require-password-change"]
-          : []),
-        ...(options.reactivate && suspendedIn.length ? ["--reactivate"] : []),
-      ];
+        options.role && options.role !== previousRole && `--role ${options.role} (su rol es ${previousRole})`,
+        requirePasswordChange && user.must_change_password !== true && "--require-password-change",
+        reactivate && suspendedIn.length > 0 && "--reactivate",
+      ].filter(Boolean);
       if (ignored.length)
         error = `La cuenta ya es de la organización principal y esta orden no la modifica; no se aplicó: ${ignored.join(", ")}. Un ADMIN lo cambia desde la aplicación.`;
-    } else if (suspendedIn.length && !options.reactivate)
-      error = `La cuenta está suspendida en ${suspendedIn
-        .map((where) =>
-          where === "own"
-            ? "su propia organización"
-            : "la organización principal",
-        )
-        .join(
-          " y en ",
-        )}. Confírmalo con el responsable y repite con --reactivate para devolverle el acceso.`;
+    } else if (suspendedIn.length && !reactivate) {
+      const places = suspendedIn.map((at) => (at === "own" ? "su propia organización" : "la organización principal"));
+      error = `La cuenta está suspendida en ${places.join(" y en ")}. Confírmalo con el responsable y repite con --reactivate para devolverle el acceso.`;
+    }
     const changed = !belongsToPrimary && error === undefined;
     const result: AdoptAccountResult = {
-      dryRun: options.dryRun === true,
+      dryRun,
       changed,
       ...(error ? { error } : {}),
       account: {
@@ -394,39 +293,31 @@ export async function adoptAccountIntoPrimary(
         requirePasswordChange: changed && requirePasswordChange,
       },
     };
-    if (!changed || options.dryRun) {
-      await client.query("ROLLBACK");
-      return result;
-    }
-    await client.query(
+    if (!changed || dryRun) throw new Rollback(result);
+    await db.query(
       `INSERT INTO organization_memberships(organization_id,user_id,role,is_active) VALUES($1,$2,$3,FALSE)
        ON CONFLICT (organization_id,user_id) DO UPDATE SET is_active=FALSE`,
       [user.organization_id, user.id, previousRole],
     );
     // A secondary membership into the primary (never granted anything since Solo Electsun) mirrors the new role, so
     // an API that still reads memberships does not see an inactive row in the account's own organization.
-    await client.query(
+    await db.query(
       "UPDATE organization_memberships SET role=$3,is_active=TRUE WHERE organization_id=$1 AND user_id=$2",
       [primary.id, user.id, role],
     );
-    await client.query(
+    await db.query(
       `UPDATE users SET ${requirePasswordChange ? `${KEEP_OWN_PASSWORD_DATE},` : ""}organization_id=$2,role=$3,is_active=TRUE,auth_version=auth_version+1,version=version+1,
          must_change_password=(must_change_password OR $4),updated_at=clock_timestamp()
        WHERE id=$1`,
       [user.id, primary.id, role, requirePasswordChange],
     );
-    await revokeUserGrants(client, user.id);
-    await client.query("COMMIT");
+    await revokeUserGrants(db, user.id);
     return result;
-  } catch (error) {
-    await client.query("ROLLBACK");
-    throw error;
-  } finally {
-    client.release();
-  }
+  });
 }
 
-type AccountRoleName = "ADMIN" | "EDITOR" | "LECTOR";
+const ROLE_NAMES = ["ADMIN", "EDITOR", "LECTOR"] as const;
+type AccountRoleName = (typeof ROLE_NAMES)[number];
 
 export interface PrimaryCliArgs {
   /** Required to mark; optional with `--adopt-email` (then it must be the marked primary). */
@@ -447,62 +338,34 @@ const PRIMARY_CLI_USAGE =
  * [--require-password-change] [--reactivate] [--dry-run] [--org <id>]` moves one account into it. Anything else is an error.
  */
 export function parsePrimaryCliArgs(argv: string[]): PrimaryCliArgs {
-  let organizationId: string | undefined, adoptEmail: string | undefined;
-  let role: string | undefined;
-  let dryRun = false,
-    adopt = false,
-    requirePasswordChange = false,
-    reactivate = false;
-  const value = (i: number) => {
-    const next = argv[i];
-    if (!next || next.startsWith("--"))
-      throw new OperationError(PRIMARY_CLI_USAGE);
-    return next;
-  };
+  const flags = new Map(
+    ["--dry-run", "--adopt", "--require-password-change", "--reactivate"].map((name) => [name, false]),
+  );
+  const values = new Map<string, string | undefined>(
+    ["--org", "--adopt-email", "--role"].map((name) => [name, undefined]),
+  );
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
-    if (arg === "--dry-run") dryRun = true;
-    else if (arg === "--adopt") adopt = true;
-    else if (arg === "--require-password-change") requirePasswordChange = true;
-    else if (arg === "--reactivate") reactivate = true;
-    else if (arg === "--org") organizationId = value(++i);
-    else if (arg.startsWith("--org=")) organizationId = arg.slice(6);
-    else if (arg === "--adopt-email") adoptEmail = value(++i);
-    else if (arg.startsWith("--adopt-email=")) adoptEmail = arg.slice(14);
-    else if (arg === "--role") role = value(++i);
-    else if (arg.startsWith("--role=")) role = arg.slice(7);
-    else throw new OperationError(`Argumento desconocido: ${arg}`);
+    const [name, ...inline] = arg.split("=");
+    if (flags.has(arg)) flags.set(arg, true);
+    else if (!values.has(name)) refusal(`Argumento desconocido: ${arg}`);
+    else if (inline.length) values.set(name, inline.join("="));
+    else if (!argv[++i] || argv[i].startsWith("--")) refusal(PRIMARY_CLI_USAGE);
+    else values.set(name, argv[i]);
   }
+  const organizationId = values.get("--org");
+  const adoptEmail = values.get("--adopt-email")?.trim().toLowerCase();
+  const role = values.get("--role")?.trim().toUpperCase() as AccountRoleName | undefined;
+  const [dryRun, adopt, requirePasswordChange, reactivate] = flags.values();
   if (adoptEmail !== undefined) {
-    if (adopt)
-      throw new OperationError(
-        "--adopt-email traslada una sola cuenta y no se combina con --adopt.",
-      );
-    const normalized = role?.trim().toUpperCase();
-    if (
-      role !== undefined &&
-      normalized !== "ADMIN" &&
-      normalized !== "EDITOR" &&
-      normalized !== "LECTOR"
-    )
-      throw new OperationError("--role debe ser ADMIN, EDITOR o LECTOR.");
-    if (!adoptEmail.trim()) throw new OperationError(PRIMARY_CLI_USAGE);
-    return {
-      organizationId,
-      adoptEmail: adoptEmail.trim().toLowerCase(),
-      role: normalized as AccountRoleName | undefined,
-      requirePasswordChange,
-      reactivate,
-      dryRun,
-      adopt: false,
-    };
+    if (adopt) refusal("--adopt-email traslada una sola cuenta y no se combina con --adopt.");
+    if (role !== undefined && !ROLE_NAMES.includes(role)) refusal("--role debe ser ADMIN, EDITOR o LECTOR.");
+    if (!adoptEmail) refusal(PRIMARY_CLI_USAGE);
+    return { organizationId, adoptEmail, role, requirePasswordChange, reactivate, dryRun, adopt: false };
   }
   if (role !== undefined || requirePasswordChange || reactivate)
-    throw new OperationError(
-      `--role, --require-password-change y --reactivate solo van con --adopt-email. ${PRIMARY_CLI_USAGE}`,
-    );
-  if (!organizationId) throw new OperationError(PRIMARY_CLI_USAGE);
-  return { organizationId, dryRun, adopt };
+    refusal(`--role, --require-password-change y --reactivate solo van con --adopt-email. ${PRIMARY_CLI_USAGE}`);
+  return { organizationId: organizationId || refusal(PRIMARY_CLI_USAGE), dryRun, adopt };
 }
 
 /**
@@ -513,57 +376,32 @@ export async function runPrimaryOrganizationCli(
   argv: string[],
   out: (line: string) => void,
 ): Promise<number> {
+  const print = (value: object) => out(JSON.stringify(value, null, 2));
   try {
-    const args = parsePrimaryCliArgs(argv);
-    if (args.adoptEmail !== undefined) {
-      const result = await adoptAccountIntoPrimary(pool, {
-        email: args.adoptEmail,
-        role: args.role,
-        requirePasswordChange: args.requirePasswordChange,
-        reactivate: args.reactivate,
-        dryRun: args.dryRun,
-        organizationId: args.organizationId,
-      });
-      out(JSON.stringify(result, null, 2));
+    const { adoptEmail, adopt, ...args } = parsePrimaryCliArgs(argv);
+    if (adoptEmail !== undefined) {
+      const result = await adoptAccountIntoPrimary(pool, { email: adoptEmail, ...args });
+      print(result);
       return result.error ? 1 : 0;
     }
     const organizationId = args.organizationId!;
-    if (organizationId === REFERENCE_CATALOG_ORGANIZATION_ID)
-      throw new OperationError(
-        `${REFERENCE_CATALOG_ORGANIZATION_ID} es dueña del catálogo de referencia y no puede ser la organización principal.`,
-      );
+    assertNotReferenceCatalog(organizationId);
     await assertMigration016(pool);
     if (args.dryRun) {
       const inventory = await primaryInventory(pool, organizationId);
-      if (!inventory.target)
-        throw new OperationError(
-          `No existe la organización ${organizationId}.`,
-        );
-      out(
-        JSON.stringify(
-          {
-            dryRun: true,
-            wouldAdopt: args.adopt ? inventory.adoptable : [],
-            blockedWithoutAdopt: !args.adopt && inventory.adoptable.length > 0,
-            ...inventory,
-          },
-          null,
-          2,
-        ),
-      );
-      return 0;
-    }
-    const result = await markPrimaryOrganization(pool, {
-      organizationId,
-      adopt: args.adopt,
-    });
-    out(JSON.stringify({ dryRun: false, ...result }, null, 2));
+      if (!inventory.target) refusal(`No existe la organización ${organizationId}.`);
+      const { adoptable } = inventory;
+      print({
+        dryRun: true,
+        wouldAdopt: adopt ? adoptable : [],
+        blockedWithoutAdopt: !adopt && adoptable.length > 0,
+        ...inventory,
+      });
+    } else print({ dryRun: false, ...(await markPrimaryOrganization(pool, { organizationId, adopt })) });
     return 0;
   } catch (error) {
-    if (error instanceof OperationError) {
-      out(JSON.stringify({ error: error.message }));
-      return 1;
-    }
-    throw error;
+    if (!(error instanceof OperationError)) throw error;
+    out(JSON.stringify({ error: error.message }));
+    return 1;
   }
 }

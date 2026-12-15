@@ -7,8 +7,9 @@ import type { ProjectSimulation } from '../../types';
 import type { QuotationDeletionCommand, QuotationRecord } from '../../types/quotation';
 import { compareQuotationsByIssueDate } from '../../utils/quotationSummary';
 import { DOCUMENT_STATUS_LABELS } from '../../utils/clientSummary';
+import { foldText } from '../../../shared/text';
 
-const searchKey = (value: string | undefined) => (value ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
+const searchKey = (value: string | undefined) => foldText(value).trim();
 
 /** Ids con un borrado en cola: ya no se listan (el store las quita, esto lo asegura también para copias antiguas). */
 const pendingDeletion = (queue: readonly Pick<QuotationDeletionCommand, 'id' | 'rejected'>[] | undefined) =>
@@ -34,10 +35,7 @@ export function quotationsForClient(
 
 /** Estado del enlace de una cotización con su propuesta de origen. */
 export type SourceProposalLink =
-  | { state: 'none' }
-  | { state: 'available'; project: ProjectSimulation }
-  | { state: 'trashed'; project: ProjectSimulation }
-  | { state: 'missing' };
+  | { state: 'none' } | { state: 'available'; project: ProjectSimulation } | { state: 'trashed'; project: ProjectSimulation } | { state: 'missing' };
 
 /** `missing`: borrada del todo, de otra organización o sin acceso (no está en este espacio de trabajo). */
 export function sourceProposalLink(projects: readonly ProjectSimulation[], sourceProjectId: string | undefined): SourceProposalLink {
@@ -73,8 +71,7 @@ export function proposalMeta(project: ProjectSimulation, folders: readonly Proje
 export function convertibleProposals(projects: readonly ProjectSimulation[], folders: readonly ProjectFolder[], query = ''): ProjectSimulation[] {
   const key = searchKey(query);
   const folderName = new Map(folders.map((f) => [f.id, f.name]));
-  return projects
-    .filter((p) => !p.isDeleted)
+  return projects.filter((p) => !p.isDeleted)
     .filter((p) => !key || [p.client.name, p.client.company, p.client.projectId, p.client.quoteNumber, p.folderId ? folderName.get(p.folderId) : '']
       .some((field) => searchKey(field).includes(key)))
     .sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0));

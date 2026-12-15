@@ -21,8 +21,7 @@ const CLIENT_FIELDS: readonly (keyof QuotationPrintedClient)[] = ['name', 'atten
 type LineEdit = Partial<Omit<QuotationLine, 'id'>>;
 
 /** Una línea descriptiva nunca tiene precio, descuento ni ITBIS (lo mismo normaliza la validación). */
-const normalizeLine = (line: QuotationLine): QuotationLine =>
-  line.kind === 'detail' ? { ...line, unitPriceCents: 0, discountPct: 0, taxable: false } : line;
+const normalizeLine = (line: QuotationLine): QuotationLine => line.kind === 'detail' ? { ...line, unitPriceCents: 0, discountPct: 0, taxable: false } : line;
 
 const withItems = (content: QuotationContent, items: QuotationLine[]): QuotationContent => ({ ...content, items });
 const withDiscounts = (content: QuotationContent, discounts: QuotationDiscount[]): QuotationContent => ({ ...content, discounts });
@@ -218,14 +217,7 @@ export function removeAttachment(content: QuotationContent, id: string): Quotati
   return content.attachments.some((a) => a.id === id) ? { ...content, attachments: content.attachments.filter((a) => a.id !== id) } : content;
 }
 
-export function moveAttachment(content: QuotationContent, id: string, offset: -1 | 1): QuotationContent {
-  const index = content.attachments.findIndex((a) => a.id === id);
-  const target = index + offset;
-  if (index < 0 || target < 0 || target >= content.attachments.length) return content;
-  const attachments = [...content.attachments];
-  [attachments[index], attachments[target]] = [attachments[target], attachments[index]];
-  return { ...content, attachments };
-}
+export const moveAttachment = (content: QuotationContent, id: string, offset: -1 | 1): QuotationContent => moveAttachmentAmong(content, id, offset, content.attachments.map((a) => a.id));
 
 /**
  * Enlaza la cotización con una propuesta de origen (`sourceProjectId`) o, con `null`, quita el enlace. Solo el enlace:

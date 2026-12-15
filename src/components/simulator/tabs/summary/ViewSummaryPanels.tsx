@@ -19,13 +19,8 @@ const LIGHT_TIP_TOKENS = { '--pd-muted': '#52525b', '--pd-text': '#18181b' } as 
 const Panel: React.FC<{ id: string; label: string; className?: string; children: React.ReactNode }> = ({ id, label, className = '', children }) => {
   const mobile = useShellMode() === 'mobile';
   const section = (
-    <section
-      aria-label={label}
-      data-view-summary={id}
-      data-pdf-chrome=""
-      style={mobile ? undefined : LIGHT_TIP_TOKENS}
-      className={`no-print print:hidden shrink-0 rounded-xl border border-slate-200 bg-white text-[13px] text-slate-900 ${mobile ? 'px-4 py-4' : 'px-6 py-5'} ${className}`}
-    >
+    <section aria-label={label} data-view-summary={id} data-pdf-chrome="" style={mobile ? undefined : LIGHT_TIP_TOKENS}
+      className={`no-print print:hidden shrink-0 rounded-xl border border-slate-200 bg-white text-[13px] text-slate-900 ${mobile ? 'px-4 py-4' : 'px-6 py-5'} ${className}`}>
       {children}
     </section>
   );
@@ -34,10 +29,7 @@ const Panel: React.FC<{ id: string; label: string; className?: string; children:
 
 const Title: React.FC<{ title: string; tip: string; caption?: string }> = ({ title, tip, caption }) => (
   <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5">
-    <div className="flex items-center gap-1">
-      <h2 className="m-0 text-sm font-semibold text-slate-900">{title}</h2>
-      <InfoTip label={`Cómo se calcula: ${title}`} text={tip} />
-    </div>
+    <div className="flex items-center gap-1"><h2 className="m-0 text-sm font-semibold text-slate-900">{title}</h2><InfoTip label={`Cómo se calcula: ${title}`} text={tip} /></div>
     {caption && <span className="text-xs text-slate-600">{caption}</span>}
   </div>
 );
@@ -48,15 +40,9 @@ const StatRow: React.FC<{ stats: SummaryStat[] }> = ({ stats }) => {
   return (
     <dl className={`m-0 grid ${mobile ? 'grid-cols-2 gap-x-4 gap-y-3' : 'grid-cols-[repeat(auto-fit,minmax(128px,1fr))] gap-y-3'}`}>
       {stats.map((item) => (
-        <div
-          key={item.id}
-          data-summary-stat={item.id}
-          className={`flex min-w-0 flex-col gap-0.5 ${mobile ? '' : 'border-l border-slate-200 px-5 first:border-l-0 first:pl-0'}`}
-        >
+        <div key={item.id} data-summary-stat={item.id} className={`flex min-w-0 flex-col gap-0.5 ${mobile ? '' : 'border-l border-slate-200 px-5 first:border-l-0 first:pl-0'}`}>
           <dt className="text-xs text-slate-600">{item.label}</dt>
-          <dd
-            className={`m-0 font-mono font-semibold [overflow-wrap:anywhere] ${item.tone === 'accent' ? 'text-[22px] leading-7 text-emerald-700' : 'text-lg leading-7 text-slate-900'}`}
-          >
+          <dd className={`m-0 font-mono font-semibold [overflow-wrap:anywhere] ${item.tone === 'accent' ? 'text-[22px] leading-7 text-emerald-700' : 'text-lg leading-7 text-slate-900'}`}>
             {item.value}
           </dd>
           {item.note && <dd className="m-0 text-xs text-slate-500">{item.note}</dd>}
@@ -81,10 +67,8 @@ export const EnergyBillSummary: React.FC<{ view: EnergySummaryView }> = ({ view 
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {view.reductionChip && (
-            <span
-              data-bill-chip={view.savingsKind}
-              className={`rounded px-1.5 py-0.5 font-mono text-xs font-semibold ${view.reduces ? 'bg-emerald-700 text-white' : view.savingsKind === 'pays_more' ? 'border border-rose-200 bg-rose-50 text-rose-600' : 'bg-slate-100 text-slate-700'}`}
-            >{view.reductionChip}</span>
+            <span data-bill-chip={view.savingsKind}
+              className={`rounded px-1.5 py-0.5 font-mono text-xs font-semibold ${view.reduces ? 'bg-emerald-700 text-white' : view.savingsKind === 'pays_more' ? 'border border-rose-200 bg-rose-50 text-rose-600' : 'bg-slate-100 text-slate-700'}`}>{view.reductionChip}</span>
           )}
           {view.savingsKind === 'saves' && <span>Ahorra <span className="font-mono font-semibold">{view.savings}</span> al mes</span>}
           {view.savingsKind === 'pays_more' && <span>Paga <span className="font-mono font-semibold">{view.savings}</span> más al mes</span>}
@@ -124,10 +108,7 @@ export const EnergyBillSummary: React.FC<{ view: EnergySummaryView }> = ({ view 
               <span data-bill-settlement>Más <span className="font-mono font-semibold text-slate-900">{view.settlement}</span>/mes por liquidación anual del crédito (estimado)</span>
             ) : <span />}
             {view.assumptionsTip && (
-              <span data-tariff-unverified className="flex items-center gap-1">
-                Supuestos sin verificar
-                <InfoTip label="Supuestos sin verificar" text={view.assumptionsTip} />
-              </span>
+              <span data-tariff-unverified className="flex items-center gap-1">Supuestos sin verificar<InfoTip label="Supuestos sin verificar" text={view.assumptionsTip} /></span>
             )}
           </div>
         )}
@@ -142,20 +123,13 @@ export const PriceSystemSummary: React.FC<{ system: SystemSummaryView; price: Pr
   <Panel id="cotizacion" label="Resumen del sistema y del precio" className="flex flex-col gap-4">
     <Title title="Sistema" tip={system.tip} caption={system.caption} />
     <StatRow stats={system.stats} />
-    <div className="border-t border-slate-200 pt-4">
-      <Title title="Precio" tip={price.tip} caption={price.caption} />
-    </div>
-    <div data-pricing-mode={price.mode}>
-      <StatRow stats={price.stats} />
-    </div>
+    <div className="border-t border-slate-200 pt-4"><Title title="Precio" tip={price.tip} caption={price.caption} /></div>
+    <div data-pricing-mode={price.mode}><StatRow stats={price.stats} /></div>
   </Panel>
 );
 
 // ── Retorno de inversión ──
 
 export const ReturnSummaryStrip: React.FC<{ view: ReturnStripView }> = ({ view }) => (
-  <Panel id="retorno" label="Resumen de la inversión" className="flex flex-col gap-3">
-    <Title title="Resumen de la inversión" tip={view.tip} />
-    <StatRow stats={view.stats} />
-  </Panel>
+  <Panel id="retorno" label="Resumen de la inversión" className="flex flex-col gap-3"><Title title="Resumen de la inversión" tip={view.tip} /><StatRow stats={view.stats} /></Panel>
 );

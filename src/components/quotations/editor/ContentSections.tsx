@@ -2,7 +2,7 @@ import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { AlignLeft, ArrowDown, ArrowUp, Building2, Check, ChevronDown, Copy, CornerDownRight, Eye, FileSymlink, MoreHorizontal, Package, Plus, RefreshCw, Trash2, Unlink } from 'lucide-react';
 import { confirmAction } from '../../common/confirmAction';
 import {
-  QUOTATION_LIMITS, QUOTATION_SHEET_TEXTS, computeQuotationTotals, currencySymbol, formatAmount, formatExchangeRate, formatMoney, formatQuantity, toCents,
+  QUOTATION_LIMITS, QUOTATION_SHEET_TEXTS, computeQuotationTotals, currencySymbol, formatAmount, formatExchangeRate, formatQuantity, toCents,
   type QuotationCurrency,
 } from '../../../../shared/quotations';
 import type { QuotationContent, QuotationLine } from '../../../types/quotation';
@@ -24,11 +24,7 @@ import { CatalogPicker } from './CatalogPicker';
 /** Aplica una edición pura sobre el contenido guardado más reciente; devuelve el error del store o `null`. */
 export type Edit = (update: (content: QuotationContent) => QuotationContent) => string | null;
 
-interface SectionProps {
-  content: QuotationContent;
-  readOnly: boolean;
-  edit: Edit;
-}
+interface SectionProps { content: QuotationContent; readOnly: boolean; edit: Edit; }
 
 const newLineId = () => `line-${crypto.randomUUID()}`;
 const newDiscountId = () => `discount-${crypto.randomUUID()}`;
@@ -36,13 +32,7 @@ const money = (cents: number) => formatAmount(cents);
 const initials = (name: string) => name.trim().split(/\s+/).filter((w) => /^[\p{L}\p{N}]/u.test(w)).slice(0, 2).map((w) => w[0].toUpperCase()).join('') || '·';
 
 const Card: React.FC<{ title: string; titleId: string; actions?: React.ReactNode; children: React.ReactNode }> = ({ title, titleId, actions, children }) => (
-  <section className="qe-card" aria-labelledby={titleId}>
-    <div className="qe-card-head">
-      <h2 id={titleId}>{title}</h2>
-      {actions}
-    </div>
-    {children}
-  </section>
+  <section className="qe-card" aria-labelledby={titleId}><div className="qe-card-head"><h2 id={titleId}>{title}</h2>{actions}</div>{children}</section>
 );
 
 export const DocumentSection: React.FC<SectionProps & { number: string | null }> = ({ content, readOnly, edit, number }) => {
@@ -69,29 +59,16 @@ export const DocumentSection: React.FC<SectionProps & { number: string | null }>
             <span className="qe-label" id="qe-currency-label">Moneda</span>
             {!readOnly && <InfoTip text="Cambiar de moneda convierte los precios con la tasa del documento; se pide confirmación." label="Qué pasa al cambiar de moneda" />}
           </span>
-          <div
-            className="qe-segmented"
-            role="group"
-            aria-labelledby="qe-currency-label"
-            aria-describedby={currencyError ? 'qe-currency-error' : undefined}
-            onKeyDown={(event) => {
+          <div className="qe-segmented" role="group" aria-labelledby="qe-currency-label" aria-describedby={currencyError ? 'qe-currency-error' : undefined} onKeyDown={(event) => {
               // Las flechas solo mueven el foco; cambiar de moneda exige pulsar el botón.
               if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
               event.preventDefault();
               const index = currencyButtons.current.findIndex((button) => button === document.activeElement);
               currencyButtons.current[(index + 1) % currencies.length]?.focus();
-            }}
-          >
+            }}>
             {currencies.map((currency, index) => (
-              <button
-                key={currency}
-                ref={(button) => { currencyButtons.current[index] = button; }}
-                type="button"
-                aria-pressed={content.currency === currency}
-                disabled={readOnly && content.currency !== currency}
-                title={CURRENCY_NAMES[currency]}
-                onClick={() => void pickCurrency(currency)}
-              >
+              <button key={currency} ref={(button) => { currencyButtons.current[index] = button; }} type="button" aria-pressed={content.currency === currency}
+                disabled={readOnly && content.currency !== currency} title={CURRENCY_NAMES[currency]} onClick={() => void pickCurrency(currency)}>
                 <CurrencyFlag currency={currency} width={20} />
                 <span className="sr-only">{CURRENCY_NAMES[currency]}</span>
                 <span aria-hidden="true"><strong>{currencySymbol(currency)}</strong> {currency === 'DOP' ? 'Peso' : 'Dólar'}</span>
@@ -100,15 +77,8 @@ export const DocumentSection: React.FC<SectionProps & { number: string | null }>
           </div>
           {currencyError && <p id="qe-currency-error" className="qe-field-error" role="alert">{currencyError}</p>}
         </div>
-        <NumberField
-          label="Tasa del dólar"
-          value={content.exchangeRate}
-          readOnly={readOnly}
-          format={formatExchangeRate}
-          prefix="RD$"
-          info="Pesos por cada dólar. Se usa al convertir importes y se imprime en el documento."
-          onCommit={(rate) => edit((c) => setExchangeRate(c, rate))}
-        />
+        <NumberField label="Tasa del dólar" value={content.exchangeRate} readOnly={readOnly} format={formatExchangeRate} prefix="RD$"
+          info="Pesos por cada dólar. Se usa al convertir importes y se imprime en el documento." onCommit={(rate) => edit((c) => setExchangeRate(c, rate))} />
         <TextField label="Proyecto" value={content.projectLabel} readOnly={readOnly} maxLength={QUOTATION_LIMITS.label} placeholder="Por ejemplo, sistema de 12 kWp" onCommit={(projectLabel) => edit((c) => setDocumentFields(c, { projectLabel }))} />
       </div>
       {!number && <p className="qe-muted qe-quiet-note">El número se asigna al publicar la cotización.</p>}
@@ -129,11 +99,8 @@ export const IssuerSection: React.FC<{ content: QuotationContent; readOnly: bool
     if (accepted) setError(refresh());
   };
   return (
-    <Card
-      title="Emisor"
-      titleId="qe-issuer-title"
-      actions={!readOnly && <button type="button" className="qe-btn qe-btn-sm" onClick={() => void update()}><RefreshCw className="h-4 w-4" aria-hidden="true" />Actualizar desde el membrete</button>}
-    >
+    <Card title="Emisor" titleId="qe-issuer-title"
+      actions={!readOnly && <button type="button" className="qe-btn qe-btn-sm" onClick={() => void update()}><RefreshCw className="h-4 w-4" aria-hidden="true" />Actualizar desde el membrete</button>}>
       <div className="qe-issuer">
         <Building2 className="h-4 w-4" aria-hidden="true" />
         {issuer.name.trim() ? (
@@ -233,9 +200,7 @@ const SourceProposalField: React.FC<SectionProps & SourceProposalProps> = ({ rea
               <span className="qe-source-name">{proposalName(link.project)}</span>
               <button type="button" className="qe-link-btn" onClick={() => onOpenProposal(link.project.id)}>Ver propuesta<Eye className="h-4 w-4" aria-hidden="true" /></button>
             </>
-          ) : (
-            <span className="qe-muted">{link.state === 'trashed' ? `${proposalName(link.project)}: ${SOURCE_PROPOSAL_NOTICES.trashed}` : SOURCE_PROPOSAL_NOTICES.missing}</span>
-          )}
+          ) : <span className="qe-muted">{link.state === 'trashed' ? `${proposalName(link.project)}: ${SOURCE_PROPOSAL_NOTICES.trashed}` : SOURCE_PROPOSAL_NOTICES.missing}</span>}
           {!readOnly && (
             <button type="button" className="qe-icon-btn" aria-expanded={documentCount > 0 ? confirmingUnlink : undefined}
               onClick={() => (documentCount > 0 ? setConfirmingUnlink((open) => !open) : unlink(true))} aria-label="Quitar el enlace con la propuesta de origen" title="Quitar enlace"><Unlink className="h-4 w-4" aria-hidden="true" /></button>
@@ -263,14 +228,9 @@ export const ClientSection: React.FC<SectionProps & {
   const choose = (client: ClientRecord | null) => setError(chooseClient(client));
   const named = !!content.client.name.trim();
   const printed = (key: keyof QuotationContent['client'], label: string, extra: Partial<React.ComponentProps<typeof TextField>> = {}) => (
-    <TextField
-      label={label}
-      value={content.client[key]}
-      readOnly={readOnly}
+    <TextField label={label} value={content.client[key]} readOnly={readOnly}
       maxLength={key === 'address' ? QUOTATION_LIMITS.address : key === 'taxId' ? QUOTATION_LIMITS.taxId : key === 'phone' ? QUOTATION_LIMITS.phone : QUOTATION_LIMITS.label}
-      onCommit={(value) => edit((c) => setPrintedClient(c, { [key]: value }))}
-      {...extra}
-    />
+      onCommit={(value) => edit((c) => setPrintedClient(c, { [key]: value }))} {...extra} />
   );
   return (
     <Card title="Cliente y origen" titleId="qe-client-title">
@@ -333,23 +293,11 @@ const LineRow: React.FC<{
       <div className="qe-line-main">
         <div className="qe-line-desc-cell">
           {detail && <CornerDownRight className="h-3.5 w-3.5" aria-hidden="true" />}
-          <TextField
-            className="qe-line-desc"
-            label={`Descripción de la línea ${position}`}
-            hideLabel
-            multiline
-            rows={1}
-            value={line.description}
-            readOnly={readOnly}
-            maxLength={QUOTATION_LIMITS.lineDescription}
-            placeholder={detail ? 'Texto descriptivo' : 'Descripción del ítem'}
-            onCommit={(description) => change({ description })}
-          />
+          <TextField className="qe-line-desc" label={`Descripción de la línea ${position}`} hideLabel multiline rows={1} value={line.description} readOnly={readOnly}
+            maxLength={QUOTATION_LIMITS.lineDescription} placeholder={detail ? 'Texto descriptivo' : 'Descripción del ítem'} onCommit={(description) => change({ description })} />
         </div>
         <NumberField className="qe-line-qty" label={mobile ? 'Cantidad' : `Cantidad de la línea ${position}`} hideLabel={!mobile} value={line.quantity} readOnly={readOnly} format={formatQuantity} emptyWhenZero={detail} placeholder={detail ? '—' : undefined} onCommit={(quantity) => change({ quantity })} />
-        {detail ? (
-          <span className="qe-line-nosum">No suma al total</span>
-        ) : (
+        {detail ? <span className="qe-line-nosum">No suma al total</span> : (
           <>
             <NumberField className="qe-line-price" label={mobile ? 'Precio unitario' : `Precio unitario de la línea ${position}`} hideLabel={!mobile} value={line.unitPriceCents} readOnly={readOnly} format={money} toValue={toCents} onCommit={(unitPriceCents) => change({ unitPriceCents })} />
             {!mobile && <div className="qe-line-tax">{taxBox}</div>}
@@ -405,28 +353,20 @@ export const ItemsSection: React.FC<SectionProps & {
   }, [catalogContext, edit]);
   const applied = new Map(totals.discounts.map((d) => [d.id, d.appliedCents]));
   return (
-    <Card
-      title="Ítems"
-      titleId="qe-items-title"
-      actions={!readOnly && (
+    <Card title="Ítems" titleId="qe-items-title" actions={!readOnly && (
         <div className="qe-actions">
           <button type="button" className="qe-btn qe-btn-sm" aria-expanded={picking} onClick={() => setPicking((isOpen) => !isOpen)}><Package className="h-4 w-4" aria-hidden="true" />Del catálogo de equipos</button>
           <button type="button" className="qe-btn qe-btn-sm" onClick={() => add((c) => addItemLine(c, newLineId))}><Plus className="h-4 w-4" aria-hidden="true" />Ítem libre</button>
         </div>
-      )}
-    >
+      )}>
       {picking && !readOnly && <CatalogPicker catalog={catalog} contextFor={catalogContext} onPick={pick} onClose={() => setPicking(false)} />}
-      {content.items.length === 0 ? (
-        <p className="qe-muted qe-empty">{readOnly ? 'Sin líneas.' : 'Todavía no hay líneas. Empieza con un ítem libre o un equipo del catálogo.'}</p>
-      ) : (
+      {content.items.length === 0 ? <p className="qe-muted qe-empty">{readOnly ? 'Sin líneas.' : 'Todavía no hay líneas. Empieza con un ítem libre o un equipo del catálogo.'}</p> : (
         <>
           <div className={`qe-lines-head${readOnly ? ' qe-lines-locked' : ''}`} aria-hidden="true">
             <span>Descripción</span><span>Cant.</span><span>Precio</span><span>ITBIS</span><span>Total {currencySymbol(content.currency)}</span>
           </div>
           <ol className={`qe-lines${readOnly ? ' qe-lines-locked' : ''}`} aria-label="Líneas de la cotización">
-            {content.items.map((line, index) => (
-              <LineRow key={line.id} line={line} index={index} count={content.items.length} netCents={netById.get(line.id) ?? 0} readOnly={readOnly} edit={edit} />
-            ))}
+            {content.items.map((line, index) => <LineRow key={line.id} line={line} index={index} count={content.items.length} netCents={netById.get(line.id) ?? 0} readOnly={readOnly} edit={edit} />)}
           </ol>
         </>
       )}
@@ -443,9 +383,7 @@ export const ItemsSection: React.FC<SectionProps & {
         ) : <span />}
         <dl className="qe-totals" aria-label="Resumen">
           <div><dt>{QUOTATION_SHEET_TEXTS.subtotal}</dt><dd>{money(totals.subtotalCents)}</dd></div>
-          {content.discounts.map((discount) => (
-            <div key={discount.id}><dt>{discount.label.trim() || QUOTATION_SHEET_TEXTS.discount}</dt><dd>{money(-(applied.get(discount.id) ?? 0))}</dd></div>
-          ))}
+          {content.discounts.map((discount) => <div key={discount.id}><dt>{discount.label.trim() || QUOTATION_SHEET_TEXTS.discount}</dt><dd>{money(-(applied.get(discount.id) ?? 0))}</dd></div>)}
           <div><dt>{QUOTATION_SHEET_TEXTS.itbis}</dt><dd>{money(totals.taxCents)}</dd></div>
           <div className="qe-totals-grand"><dt>Total {currencySymbol(content.currency)}</dt><dd>{money(totals.totalCents)}</dd></div>
         </dl>
@@ -458,17 +396,10 @@ export const DiscountsSection: React.FC<SectionProps> = ({ content, readOnly, ed
   const [error, setError] = useState<string | null>(null);
   if (!content.discounts.length) return null;
   return (
-    <Card
-      title="Descuentos globales"
-      titleId="qe-discounts-title"
-      actions={!readOnly && content.discounts.length < QUOTATION_LIMITS.maxDiscounts && (
-        <button type="button" className="qe-btn qe-btn-sm" onClick={() => setError(edit((c) => addDiscount(c, newDiscountId)))}><Plus className="h-4 w-4" aria-hidden="true" />Agregar descuento</button>
-      )}
-    >
+    <Card title="Descuentos globales" titleId="qe-discounts-title"
+      actions={!readOnly && content.discounts.length < QUOTATION_LIMITS.maxDiscounts && (<button type="button" className="qe-btn qe-btn-sm" onClick={() => setError(edit((c) => addDiscount(c, newDiscountId)))}><Plus className="h-4 w-4" aria-hidden="true" />Agregar descuento</button>)}>
       {error && <p className="qe-field-error" role="alert">{error}</p>}
-      {content.discounts.length === 0 ? (
-        <p className="qe-muted">Sin descuentos. Un porcentaje se calcula sobre el subtotal; un monto fijo se resta tal cual.</p>
-      ) : (
+      {content.discounts.length === 0 ? <p className="qe-muted">Sin descuentos. Un porcentaje se calcula sobre el subtotal; un monto fijo se resta tal cual.</p> : (
         <ul className="qe-discounts">
           {content.discounts.map((discount, index) => (
             <li key={discount.id} className="qe-discount">
@@ -502,18 +433,3 @@ export const NotesSection: React.FC<SectionProps> = ({ content, readOnly, edit }
     <TextField label="Notas" multiline rows={4} value={content.notes} readOnly={readOnly} maxLength={QUOTATION_LIMITS.notes} onCommit={(notes) => edit((c) => setDocumentFields(c, { notes }))} />
   </Card>
 );
-
-export const SummarySection: React.FC<{ content: QuotationContent }> = ({ content }) => {
-  const totals = useMemo(() => computeQuotationTotals(content), [content]);
-  return (
-    <section className="qe-card qe-summary" aria-labelledby="qe-summary-title">
-      <h2 id="qe-summary-title">Resumen</h2>
-      <dl>
-        <div><dt>{QUOTATION_SHEET_TEXTS.subtotal}</dt><dd>{formatMoney(totals.subtotalCents, content.currency)}</dd></div>
-        {totals.discountCents > 0 && <div><dt>{QUOTATION_SHEET_TEXTS.discount}</dt><dd>{formatMoney(-totals.discountCents, content.currency)}</dd></div>}
-        <div><dt>{QUOTATION_SHEET_TEXTS.itbis}</dt><dd>{formatMoney(totals.taxCents, content.currency)}</dd></div>
-        <div className="qe-summary-total"><dt>Total</dt><dd>{formatMoney(totals.totalCents, content.currency)}</dd></div>
-      </dl>
-    </section>
-  );
-};

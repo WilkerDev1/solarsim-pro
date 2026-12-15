@@ -4,6 +4,7 @@ import { DOCUMENT_IMAGE_TYPES, normalizeDocumentDataUrl } from '../../../shared/
 import type { CompanyProfile } from '../../types/companyProfile';
 import type { QuotationIssuer } from '../../types/quotation';
 import { namedIssuer, resolveIssuerCompany } from '../brand/electsunBrand';
+import { foldText } from '../../../shared/text';
 
 /** RNC de ejemplo de los perfiles antiguos: nunca se copia a un documento (mismo criterio que las propuestas). */
 const EXAMPLE_RNC = '1-31-12345-6';
@@ -44,8 +45,7 @@ export function issuerFromCompany(company: CompanyProfile | null | undefined): Q
   };
 }
 
-const nameKey = (value: string | undefined) =>
-  (value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9&]+/g, ' ').trim();
+const nameKey = (value: string | undefined) => foldText(value).replace(/[^a-z0-9&]+/g, ' ').trim();
 
 /**
  * Membrete que emitió la cotización: el de RNC igual (normalizado) si la cotización tiene RNC; si no, el de nombre

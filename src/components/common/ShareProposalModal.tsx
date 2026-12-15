@@ -1,20 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useCloudAccess } from '../../features/session/useCloudAccess';
 import { CloudRestrictionHint } from '../../features/session/components/CloudRestrictionHint';
-import {
-  X,
-  Share2,
-  Globe,
-  Copy,
-  Check,
-  ExternalLink,
-  MessageCircle,
-  Clock,
-  Settings,
-  AlertCircle,
-  RefreshCw,
-  Ban,
-} from 'lucide-react';
+import { X, Share2, Globe, Copy, Check, ExternalLink, MessageCircle, Clock, Settings, AlertCircle, RefreshCw, Ban } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { ProjectSimulation, FinancialSummaryResult } from '../../types';
 import { ShareProposalService, ShareResult, DEFAULT_WORKER_URL } from '../../services/shareProposalService';
@@ -76,17 +63,9 @@ export const ShareProposalModal: React.FC<ShareProposalModalProps> = (props) => 
       // Check if there is an active cached share link for this project
       const cached = ShareProposalService.getLastSharedInfo(project.id);
       if (cached) {
-        setShareResult({
-          success: true,
-          id: cached.id,
-          shareUrl: cached.shareUrl,
-          expiresAt: cached.expiresAt,
-          validityDays: cached.validityDays,
-        });
+        setShareResult({ success: true, id: cached.id, shareUrl: cached.shareUrl, expiresAt: cached.expiresAt, validityDays: cached.validityDays });
         setValidityDays(cached.validityDays || 7);
-      } else {
-        setShareResult(null);
-      }
+      } else { setShareResult(null); }
       setWorkerUrl(ShareProposalService.getWorkerUrl());
       setCopied(false);
       setShowSettings(false);
@@ -110,20 +89,12 @@ export const ShareProposalModal: React.FC<ShareProposalModalProps> = (props) => 
     setCopied(false);
     setRevokedNotice(null);
     try {
-      const result = await ShareProposalService.shareProposal(
-        project,
-        summary,
-        validityDays,
-        workerUrl
-      );
+      const result = await ShareProposalService.shareProposal(project, summary, validityDays, workerUrl);
       if (current()) { setResultScope(capturedScope); setShareResult(result); }
     } catch (err: any) {
       if (!current()) return;
       setResultScope(capturedScope);
-      setShareResult({
-        success: false,
-        error: err?.message || 'Error inesperado al conectar con el servicio.',
-      });
+      setShareResult({ success: false, error: err?.message || 'Error inesperado al conectar con el servicio.' });
     } finally {
       if (current()) setIsLoading(false);
     }
@@ -180,33 +151,19 @@ export const ShareProposalModal: React.FC<ShareProposalModalProps> = (props) => 
     `_Nota: Este enlace web interactivo tiene una vigencia temporal de ${validityDays} días._`
   );
 
-  const whatsappUrl = cleanClientPhone
-    ? `https://wa.me/${cleanClientPhone}?text=${whatsappText}`
-    : `https://wa.me/?text=${whatsappText}`;
+  const whatsappUrl = cleanClientPhone ? `https://wa.me/${cleanClientPhone}?text=${whatsappText}` : `https://wa.me/?text=${whatsappText}`;
 
   const formattedExpiration = shareResult?.expiresAt
-    ? new Date(shareResult.expiresAt).toLocaleDateString('es-DO', {
-        day: '2-digit',
-        month: 'short',
-        year: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit',
-      })
+    ? new Date(shareResult.expiresAt).toLocaleDateString('es-DO', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
     : '';
 
   return (
     <div className="mobile-sheet-backdrop fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-xs animate-in fade-in duration-200">
-      <div
-        ref={dialogRef}
-        role="dialog" aria-modal="true" aria-label="Compartir propuesta web"
-        tabIndex={-1}
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="Compartir propuesta web" tabIndex={-1}
         onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onClose(); } }}
-        className={`mobile-sheet w-full max-w-lg rounded-3xl focus:outline-none border shadow-2xl overflow-hidden transition-all flex flex-col bg-white border-slate-200 text-slate-900 dark:bg-[#14141a] dark:border-[#2a2a36] dark:text-zinc-100`}
-      >
+        className={`mobile-sheet w-full max-w-lg rounded-3xl focus:outline-none border shadow-2xl overflow-hidden transition-all flex flex-col bg-white border-slate-200 text-slate-900 dark:bg-[#14141a] dark:border-[#2a2a36] dark:text-zinc-100`}>
         {/* Header */}
-        <div
-          className={`mobile-sheet-head px-6 py-4 border-b flex items-center justify-between border-slate-100 bg-slate-50 dark:border-[#242432] dark:bg-[#101015]`}
-        >
+        <div className={`mobile-sheet-head px-6 py-4 border-b flex items-center justify-between border-slate-100 bg-slate-50 dark:border-[#242432] dark:bg-[#101015]`}>
           <div className="flex min-w-0 flex-1 items-center gap-3">
             <div className="mobile-hide w-10 h-10 rounded-2xl bg-gradient-to-tr from-emerald-600 to-teal-500 flex items-center justify-center text-white shadow-md shadow-emerald-950/40">
               <Globe className="w-5 h-5" />
@@ -214,38 +171,19 @@ export const ShareProposalModal: React.FC<ShareProposalModalProps> = (props) => 
             <div className="min-w-0">
               <h2 className={`font-extrabold text-base tracking-tight flex items-center gap-2 text-slate-900 dark:text-white`}>
                 Compartir Propuesta Web
-                <span className="mobile-hide text-[10px] font-mono font-bold text-emerald-400 bg-emerald-950/80 px-2 py-0.5 rounded-full border border-emerald-800/60">
-                  Cloudflare
-                </span>
+                <span className="mobile-hide text-[10px] font-mono font-bold text-emerald-400 bg-emerald-950/80 px-2 py-0.5 rounded-full border border-emerald-800/60">Cloudflare</span>
               </h2>
-              <p className={`truncate text-xs text-slate-600 dark:text-slate-300`}>
-                {clientName} • {systemKWp} kWp
-              </p>
+              <p className={`truncate text-xs text-slate-600 dark:text-slate-300`}>{clientName} • {systemKWp} kWp</p>
             </div>
           </div>
 
           <div className="flex items-center gap-1">
-            <button
-              onClick={() => setShowSettings(!showSettings)}
-              aria-label="Configurar servidor Cloudflare"
-              aria-expanded={showSettings}
-              className={`mobile-icon-button p-2 rounded-xl border transition-colors cursor-pointer ${
-                showSettings
-                  ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-400'
-                  : isDark
-                  ? 'border-[#2e2e3e] text-zinc-400 hover:text-zinc-200 hover:bg-[#20202c]'
-                  : 'border-slate-200 text-slate-500 hover:text-slate-800 hover:bg-slate-100'
-              }`}
-              title="Configurar servidor Cloudflare"
-            >
-              <Settings className="w-4 h-4" />
-            </button>
+            <button onClick={() => setShowSettings(!showSettings)} aria-label="Configurar servidor Cloudflare" aria-expanded={showSettings}
+              className={`mobile-icon-button p-2 rounded-xl border transition-colors cursor-pointer ${showSettings ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-400' : isDark ? 'border-[#2e2e3e] text-zinc-400 hover:text-zinc-200 hover:bg-[#20202c]' : 'border-slate-200 text-slate-500 hover:text-slate-800 hover:bg-slate-100'}`}
+              title="Configurar servidor Cloudflare"><Settings className="w-4 h-4" /></button>
 
-            <button
-              onClick={onClose}
-              aria-label="Cerrar publicación web"
-              className={`mobile-icon-button p-2 rounded-xl border transition-colors cursor-pointer border-slate-200 text-slate-500 hover:text-slate-900 hover:bg-slate-100 dark:border-[#2e2e3e] dark:text-zinc-400 dark:hover:text-white dark:hover:bg-[#20202c]`}
-            >
+            <button onClick={onClose} aria-label="Cerrar publicación web"
+              className={`mobile-icon-button p-2 rounded-xl border transition-colors cursor-pointer border-slate-200 text-slate-500 hover:text-slate-900 hover:bg-slate-100 dark:border-[#2e2e3e] dark:text-zinc-400 dark:hover:text-white dark:hover:bg-[#20202c]`}>
               <X className="w-4 h-4" />
             </button>
           </div>
@@ -253,32 +191,15 @@ export const ShareProposalModal: React.FC<ShareProposalModalProps> = (props) => 
 
         {/* Settings Collapsible (Worker URL) */}
         {showSettings && (
-          <div
-            className={`p-4 border-b text-xs space-y-2.5 animate-in slide-in-from-top-2 duration-150 bg-slate-100 border-slate-200 dark:bg-[#181822] dark:border-[#2a2a36]`}
-          >
+          <div className={`p-4 border-b text-xs space-y-2.5 animate-in slide-in-from-top-2 duration-150 bg-slate-100 border-slate-200 dark:bg-[#181822] dark:border-[#2a2a36]`}>
             <div className="flex items-center justify-between">
               <span className={`font-bold text-slate-700 dark:text-slate-300`}>URL del Worker Cloudflare:</span>
-              <button
-                onClick={() => setWorkerUrl(DEFAULT_WORKER_URL)}
-                className="mobile-touch text-[11px] text-emerald-500 hover:underline cursor-pointer"
-              >
-                Restablecer por defecto
-              </button>
+              <button onClick={() => setWorkerUrl(DEFAULT_WORKER_URL)} className="mobile-touch text-[11px] text-emerald-500 hover:underline cursor-pointer">Restablecer por defecto</button>
             </div>
             <div className="flex gap-2">
-              <input
-                type="text"
-                value={workerUrl}
-                onChange={(e) => setWorkerUrl(e.target.value)}
-                placeholder="https://propuesta.electsun.net"
-                className={`flex-1 px-3 py-2 rounded-xl font-mono text-xs border focus:outline-hidden focus:ring-1 focus:ring-emerald-500 bg-white border-slate-300 text-slate-800 dark:bg-[#101015] dark:border-[#2e2e3e] dark:text-zinc-200`}
-              />
-              <button
-                onClick={handleSaveWorkerUrl}
-                className="px-4 py-2 bg-emerald-700 hover:bg-emerald-600 text-white font-bold rounded-xl text-xs transition-colors cursor-pointer"
-              >
-                Guardar
-              </button>
+              <input type="text" value={workerUrl} onChange={(e) => setWorkerUrl(e.target.value)} placeholder="https://propuesta.electsun.net"
+                className={`flex-1 px-3 py-2 rounded-xl font-mono text-xs border focus:outline-hidden focus:ring-1 focus:ring-emerald-500 bg-white border-slate-300 text-slate-800 dark:bg-[#101015] dark:border-[#2e2e3e] dark:text-zinc-200`} />
+              <button onClick={handleSaveWorkerUrl} className="px-4 py-2 bg-emerald-700 hover:bg-emerald-600 text-white font-bold rounded-xl text-xs transition-colors cursor-pointer">Guardar</button>
             </div>
           </div>
         )}
@@ -294,18 +215,8 @@ export const ShareProposalModal: React.FC<ShareProposalModalProps> = (props) => 
             {/* Vigencia: 4 columnas en escritorio, 2 × 2 en el móvil. */}
             <div className="grid grid-cols-4 gap-2 [[data-mobile-shell]_&]:grid-cols-2">
               {[3, 7, 15, 30].map((days) => (
-                <button
-                  key={days}
-                  type="button"
-                  onClick={() => setValidityDays(days)}
-                  className={`py-2.5 px-3 rounded-xl text-xs font-bold transition-all border cursor-pointer ${
-                    validityDays === days
-                      ? 'bg-emerald-600 border-emerald-500 text-white shadow-md shadow-emerald-950/40 scale-[1.02]'
-                      : isDark
-                      ? 'bg-[#1a1a24] border-[#2a2a36] text-zinc-400 hover:text-zinc-200 hover:bg-[#222230]'
-                      : 'bg-slate-100 border-slate-200 text-slate-600 hover:bg-slate-200 hover:text-slate-900'
-                  }`}
-                >
+                <button key={days} type="button" onClick={() => setValidityDays(days)}
+                  className={`py-2.5 px-3 rounded-xl text-xs font-bold transition-all border cursor-pointer ${validityDays === days ? 'bg-emerald-600 border-emerald-500 text-white shadow-md shadow-emerald-950/40 scale-[1.02]' : isDark ? 'bg-[#1a1a24] border-[#2a2a36] text-zinc-400 hover:text-zinc-200 hover:bg-[#222230]' : 'bg-slate-100 border-slate-200 text-slate-600 hover:bg-slate-200 hover:text-slate-900'}`}>
                   {days} Días
                   {days === 7 && <span className="block text-[9px] font-normal opacity-80 mt-0.5">Recomendado</span>}
                 </button>
@@ -331,22 +242,9 @@ export const ShareProposalModal: React.FC<ShareProposalModalProps> = (props) => 
 
               {!access.ok && <CloudRestrictionHint reason={access.reason} action="compartir la propuesta" className="mb-3" />}
               {!sharingAllowed && <p role="note" className="mb-3 text-xs text-amber-800 dark:text-amber-200">{SHARE_DISABLED_IN_RUNTIME_TEXT}</p>}
-              <button
-                onClick={handleGenerateLink}
-                disabled={isLoading || !access.ok || !sharingAllowed}
-                className="w-full py-3.5 px-6 rounded-2xl bg-gradient-to-r from-emerald-600 via-emerald-500 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-extrabold text-sm shadow-xl shadow-emerald-950/50 transition-all flex items-center justify-center gap-2 cursor-pointer active:scale-[0.98] disabled:opacity-50"
-              >
-                {isLoading ? (
-                  <>
-                    <RefreshCw className="w-4 h-4 animate-spin" />
-                    <span>Publicando en Cloudflare Workers...</span>
-                  </>
-                ) : (
-                  <>
-                    <Share2 className="w-4 h-4" />
-                    <span>Generar Enlace Web y Código QR ({validityDays} Días)</span>
-                  </>
-                )}
+              <button onClick={handleGenerateLink} disabled={isLoading || !access.ok || !sharingAllowed}
+                className="w-full py-3.5 px-6 rounded-2xl bg-gradient-to-r from-emerald-600 via-emerald-500 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-extrabold text-sm shadow-xl shadow-emerald-950/50 transition-all flex items-center justify-center gap-2 cursor-pointer active:scale-[0.98] disabled:opacity-50">
+                {isLoading ? (<><RefreshCw className="w-4 h-4 animate-spin" /><span>Publicando en Cloudflare Workers...</span></>) : (<><Share2 className="w-4 h-4" /><span>Generar Enlace Web y Código QR ({validityDays} Días)</span></>)}
               </button>
             </div>
           ) : (
@@ -354,12 +252,7 @@ export const ShareProposalModal: React.FC<ShareProposalModalProps> = (props) => 
               {/* QR Code Card */}
               <div className={`flex flex-col sm:flex-row items-center gap-5 p-4 rounded-2xl border bg-slate-50 border-slate-200 dark:bg-slate-950/60 dark:border-slate-800`}>
                 <div className="p-3 bg-white rounded-2xl shadow-lg shrink-0 flex items-center justify-center">
-                  <QRCodeSVG
-                    value={shareResult.shareUrl || ''}
-                    size={130}
-                    level="M"
-                    includeMargin={false}
-                  />
+                  <QRCodeSVG value={shareResult.shareUrl || ''} size={130} level="M" includeMargin={false} />
                 </div>
 
                 <div className="flex-1 text-center sm:text-left space-y-1.5">
@@ -371,72 +264,33 @@ export const ShareProposalModal: React.FC<ShareProposalModalProps> = (props) => 
                   <p className={`text-xs leading-relaxed text-slate-600 dark:text-slate-300`}>
                     El cliente puede escanear este código QR con la cámara de su teléfono móvil para ver la propuesta interactiva.
                   </p>
-                  {formattedExpiration && (
-                    <p className={`text-[11px] font-mono pt-1 text-slate-600 dark:text-slate-400`}>
-                      Expira: {formattedExpiration}
-                    </p>
-                  )}
+                  {formattedExpiration && <p className={`text-[11px] font-mono pt-1 text-slate-600 dark:text-slate-400`}>Expira: {formattedExpiration}</p>}
                 </div>
               </div>
 
               {/* URL Input with Copy Button */}
               <div className="space-y-1.5">
-                <label className={`block text-xs font-semibold text-slate-600 dark:text-slate-300`}>
-                  Enlace Público Compartible:
-                </label>
+                <label className={`block text-xs font-semibold text-slate-600 dark:text-slate-300`}>Enlace Público Compartible:</label>
                 <div className="flex items-center gap-2">
-                  <input
-                    type="text"
-                    aria-label="Enlace público de la propuesta"
-                    readOnly
-                    value={shareResult.shareUrl}
-                    className={`flex-1 px-3.5 py-2.5 rounded-xl font-mono text-xs border focus:outline-hidden ${
-                      isDark
-                        ? 'bg-[#101015] border-[#2e2e3e] text-emerald-400'
-                        : 'bg-slate-50 border-slate-300 text-emerald-700 font-bold'
-                    }`}
-                  />
-                  <button
-                    onClick={handleCopyLink}
-                    className={`px-4 py-2.5 rounded-xl font-bold text-xs flex items-center gap-1.5 transition-all cursor-pointer ${
-                      copied
-                        ? 'bg-emerald-600 text-white'
-                        : isDark
-                        ? 'bg-[#20202c] border border-[#343444] text-zinc-200 hover:bg-[#282838] hover:text-white'
-                        : 'bg-slate-100 border border-slate-300 text-slate-700 hover:bg-slate-200'
-                    }`}
-                  >
-                    {copied ? (
-                      <>
-                        <Check className="w-3.5 h-3.5" />
-                        <span>¡Copiado!</span>
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="w-3.5 h-3.5" />
-                        <span>Copiar</span>
-                      </>
-                    )}
+                  <input type="text" aria-label="Enlace público de la propuesta" readOnly value={shareResult.shareUrl}
+                    className={`flex-1 px-3.5 py-2.5 rounded-xl font-mono text-xs border focus:outline-hidden ${isDark ? 'bg-[#101015] border-[#2e2e3e] text-emerald-400' : 'bg-slate-50 border-slate-300 text-emerald-700 font-bold' }`} />
+                  <button onClick={handleCopyLink}
+                    className={`px-4 py-2.5 rounded-xl font-bold text-xs flex items-center gap-1.5 transition-all cursor-pointer ${copied ? 'bg-emerald-600 text-white' : isDark ? 'bg-[#20202c] border border-[#343444] text-zinc-200 hover:bg-[#282838] hover:text-white' : 'bg-slate-100 border border-slate-300 text-slate-700 hover:bg-slate-200'}`}>
+                    {copied ? (<><Check className="w-3.5 h-3.5" /><span>¡Copiado!</span></>) : (<><Copy className="w-3.5 h-3.5" /><span>Copiar</span></>)}
                   </button>
                 </div>
               </div>
 
               {/* WhatsApp & Browser Action Buttons */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                <a
-                  href={whatsappUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="py-3 px-4 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white font-bold text-xs shadow-md shadow-emerald-950/40 transition-all flex items-center justify-center gap-2 cursor-pointer active:scale-98"
-                >
+                <a href={whatsappUrl} target="_blank" rel="noopener noreferrer"
+                  className="py-3 px-4 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white font-bold text-xs shadow-md shadow-emerald-950/40 transition-all flex items-center justify-center gap-2 cursor-pointer active:scale-98">
                   <MessageCircle className="w-4 h-4 fill-current" />
                   <span>Enviar por WhatsApp</span>
                 </a>
 
-                <button
-                  onClick={handleOpenBrowser}
-                  className={`py-3 px-4 rounded-xl font-bold text-xs transition-all flex items-center justify-center gap-2 border cursor-pointer bg-slate-100 border-slate-300 text-slate-700 hover:bg-slate-200 hover:text-slate-900 dark:bg-[#1c1c26] dark:border-[#303042] dark:text-zinc-200 dark:hover:bg-[#242432] dark:hover:text-white`}
-                >
+                <button onClick={handleOpenBrowser}
+                  className={`py-3 px-4 rounded-xl font-bold text-xs transition-all flex items-center justify-center gap-2 border cursor-pointer bg-slate-100 border-slate-300 text-slate-700 hover:bg-slate-200 hover:text-slate-900 dark:bg-[#1c1c26] dark:border-[#303042] dark:text-zinc-200 dark:hover:bg-[#242432] dark:hover:text-white`}>
                   <ExternalLink className="w-4 h-4 text-emerald-400" />
                   <span>Abrir en Navegador</span>
                 </button>
@@ -444,36 +298,22 @@ export const ShareProposalModal: React.FC<ShareProposalModalProps> = (props) => 
 
               {/* Regenerate, Revoke & History Links */}
               <div className="flex flex-col items-center gap-1.5 pt-2">
-                <button
-                  type="button"
-                  onClick={handleGenerateLink}
-                  disabled={isLoading || isRevoking}
-                  className="mobile-touch text-xs text-slate-500 hover:text-emerald-400 transition-colors inline-flex items-center gap-1.5 cursor-pointer"
-                >
+                <button type="button" onClick={handleGenerateLink} disabled={isLoading || isRevoking}
+                  className="mobile-touch text-xs text-slate-500 hover:text-emerald-400 transition-colors inline-flex items-center gap-1.5 cursor-pointer">
                   <RefreshCw className={`w-3 h-3 ${isLoading ? 'animate-spin' : ''}`} />
                   <span>Regenerar con nueva vigencia ({validityDays} días)</span>
                 </button>
 
                 {access.ok && shareResult?.id && (
-                  <button
-                    type="button"
-                    onClick={() => { setRevokeError(null); setShowRevokeConfirm(true); }}
-                    disabled={isLoading || isRevoking}
-                    className="mobile-touch text-xs font-semibold text-rose-600 dark:text-rose-400 hover:text-rose-500 transition-colors inline-flex items-center gap-1.5 cursor-pointer pt-0.5"
-                  >
+                  <button type="button" onClick={() => { setRevokeError(null); setShowRevokeConfirm(true); }} disabled={isLoading || isRevoking}
+                    className="mobile-touch text-xs font-semibold text-rose-600 dark:text-rose-400 hover:text-rose-500 transition-colors inline-flex items-center gap-1.5 cursor-pointer pt-0.5">
                     <Ban className="w-3.5 h-3.5" />
                     <span>Revocar enlace en el servidor</span>
                   </button>
                 )}
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    onClose();
-                    store.openSettingsModal('cloudflare');
-                  }}
-                  className="mobile-touch text-[11px] text-slate-400 hover:text-orange-400 dark:hover:text-orange-300 transition-colors inline-flex items-center gap-1.5 cursor-pointer pt-1"
-                >
+                <button type="button" onClick={() => { onClose(); store.openSettingsModal('cloudflare'); }}
+                  className="mobile-touch text-[11px] text-slate-400 hover:text-orange-400 dark:hover:text-orange-300 transition-colors inline-flex items-center gap-1.5 cursor-pointer pt-1">
                   <Globe className="w-3 h-3" />
                   <span>Ver historial completo de propuestas en Ajustes</span>
                 </button>
@@ -483,15 +323,8 @@ export const ShareProposalModal: React.FC<ShareProposalModalProps> = (props) => 
         </div>
       </div>
 
-      <RevokeShareLinkDialog
-        open={showRevokeConfirm && Boolean(shareResult?.id)}
-        linkId={shareResult?.id || ''}
-        label={`${clientName} · ${quoteNumber}`}
-        busy={isRevoking}
-        error={revokeError}
-        onCancel={() => { if (!isRevoking) { setShowRevokeConfirm(false); setRevokeError(null); } }}
-        onConfirm={handleConfirmRevoke}
-      />
+      <RevokeShareLinkDialog open={showRevokeConfirm && Boolean(shareResult?.id)} linkId={shareResult?.id || ''} label={`${clientName} · ${quoteNumber}`} busy={isRevoking} error={revokeError}
+        onCancel={() => { if (!isRevoking) { setShowRevokeConfirm(false); setRevokeError(null); } }} onConfirm={handleConfirmRevoke} />
     </div>
   );
 };

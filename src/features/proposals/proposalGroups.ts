@@ -1,38 +1,23 @@
 import type { ProjectSimulation } from "../../types";
 import { proposalGroupColor } from "../../../shared/proposalLinks";
 /** Resolve through filtered/missing ancestors without hiding or duplicating matches. */
-export function proposalFamily(
-  project: ProjectSimulation,
-  all: ProjectSimulation[],
-) {
-  let root = project,
-    depth = 0;
+export function proposalFamily(project: ProjectSimulation, all: ProjectSimulation[]) {
+  let root = project, depth = 0;
   const seen = new Set([project.id]);
   while (root.proposalLink?.parentId) {
-    const parent = all.find(
-      (p) => p.id === root.proposalLink?.parentId && !p.isDeleted,
-    );
+    const parent = all.find((p) => p.id === root.proposalLink?.parentId && !p.isDeleted);
     if (!parent || seen.has(parent.id)) break;
     seen.add(parent.id);
     root = parent;
     depth++;
   }
-  const grouped =
-    depth > 0 ||
-    !!project.proposalLink?.parentId ||
-    all.some((p) => !p.isDeleted && p.proposalLink?.parentId === project.id);
+  const grouped = depth > 0 || !!project.proposalLink?.parentId || all.some((p) => !p.isDeleted && p.proposalLink?.parentId === project.id);
   return {
-    root,
-    depth: Math.min(depth, 6),
-    grouped,
-    color: root.proposalLink?.color || proposalGroupColor(root.id),
+    root, depth: Math.min(depth, 6), grouped, color: root.proposalLink?.color || proposalGroupColor(root.id),
     missingParent: !!project.proposalLink?.parentId && depth === 0,
   };
 }
-export function orderProposalFamilies(
-  visible: ProjectSimulation[],
-  all: ProjectSimulation[],
-) {
+export function orderProposalFamilies(visible: ProjectSimulation[], all: ProjectSimulation[]) {
   const visibleIds = new Set(visible.map((p) => p.id));
   const emitted = new Set<string>();
   const result: ProjectSimulation[] = [];
@@ -122,9 +107,7 @@ export function stopProposalDrag() {
   draggingId = null;
   if (typeof window !== "undefined") window.dispatchEvent(new Event(DRAG_STOP_EVENT));
 }
-export function currentProposalDrag() {
-  return draggingId;
-}
+export function currentProposalDrag() { return draggingId; }
 /** Avisa a los destinos que limpien su resaltado cuando el arrastre termina, llegue o no el dragend. */
 export function onProposalDragStop(listener: () => void) {
   if (typeof window === "undefined") return () => {};

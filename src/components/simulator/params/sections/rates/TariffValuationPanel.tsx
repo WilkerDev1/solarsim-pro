@@ -8,18 +8,9 @@ import {
   type FixedChargeTierBasis,
 } from '../../../../../../shared/tariffBilling';
 import { CommitNumberField, FieldMenu, InfoTip, ParamRow, ToggleGroup } from '../../ui';
-import {
-  UNVERIFIED_ESTIMATE_LABEL,
-  fixedChargeTierBasisOptions,
-  settlementPriceOptions,
-  describeValuationMethod,
-  unverifiedAssumptions,
-} from './tariffPresentation';
+import { UNVERIFIED_ESTIMATE_LABEL, fixedChargeTierBasisOptions, settlementPriceOptions, describeValuationMethod, unverifiedAssumptions } from './tariffPresentation';
 
-export interface TariffValuationPanelProps {
-  project: ProjectSimulation;
-  updateRates: (rates: Partial<UtilityRates>) => void;
-}
+export interface TariffValuationPanelProps { project: ProjectSimulation; updateRates: (rates: Partial<UtilityRates>) => void; }
 
 /**
  * Cómo se valora la energía evitada (bloques o precio escalar), la liquidación anual y el rango del cargo fijo editables y los
@@ -32,10 +23,7 @@ export const TariffValuationPanel: React.FC<TariffValuationPanelProps> = ({ proj
   const assumptions = unverifiedAssumptions(rates);
   const settlement = assumptions.find((item) => item.id === 'annual_settlement_price');
   const tierBasis = assumptions.find((item) => item.id === 'fixed_charge_tier_basis');
-  const assumptionsTip = [
-    `${UNVERIFIED_ESTIMATE_LABEL}:`,
-    ...assumptions.map((item) => `• ${item.title}: ${item.valueText}. ${item.note}`),
-  ].join('\n');
+  const assumptionsTip = [`${UNVERIFIED_ESTIMATE_LABEL}:`, ...assumptions.map((item) => `• ${item.title}: ${item.valueText}. ${item.note}`)].join('\n');
   const settlementValue = resolveAnnualCreditSettlementDOPPerKWh(rates);
   const settlementOptions = settlementPriceOptions(settlementValue);
   const basis = resolveFixedChargeTierBasis(rates);
@@ -51,43 +39,17 @@ export const TariffValuationPanel: React.FC<TariffValuationPanelProps> = ({ proj
 
       {settlement && (
         <ParamRow label="Liquidación anual" htmlFor="pd-rates-settlement">
-          <CommitNumberField
-            id="pd-rates-settlement"
-            step="0.01"
-            prefix="RD$"
-            suffix="/kWh"
-            min={0}
-            max={MAX_SETTLEMENT_DOP_PER_KWH}
-            value={settlementValue}
+          <CommitNumberField id="pd-rates-settlement" step="0.01" prefix="RD$" suffix="/kWh" min={0} max={MAX_SETTLEMENT_DOP_PER_KWH} value={settlementValue}
             onCommit={(price) => updateRates({ annualCreditSettlementDOPPerKWh: price })}
-            right={(
-              <>
-                <FieldMenu
-                  ariaLabel={`Opciones de la liquidación anual: ${settlementOptions.find((option) => option.checked)?.label ?? 'precio tecleado'}`}
-                  items={settlementOptions.map((option) => ({
-                    label: option.label,
-                    hint: option.hint,
-                    checked: option.checked,
-                    onSelect: () => updateRates(option.patch),
-                  }))}
-                />
-                <InfoTip text={`${settlement.note}\n${estimateTip}`} />
-              </>
-            )}
-          />
+            right={(<><FieldMenu ariaLabel={`Opciones de la liquidación anual: ${settlementOptions.find((option) => option.checked)?.label ?? 'precio tecleado'}`} items={settlementOptions.map((option) => ({ label: option.label, hint: option.hint, checked: option.checked, onSelect: () => updateRates(option.patch) }))} /><InfoTip text={`${settlement.note}\n${estimateTip}`} /></>)} />
         </ParamRow>
       )}
 
       {tierBasis && (
         <ParamRow label="Rango cargo fijo" labelId="pd-rates-fixed-tier" hint={<InfoTip label="Más información: Rango cargo fijo" text={tierBasis.note} />}>
           <div data-fixed-charge-tier-basis={basis}>
-            <ToggleGroup<FixedChargeTierBasis>
-              ariaLabel="Qué consumo elige el rango del cargo fijo"
-              compact
-              value={basis}
-              options={tierBasisOptions}
-              onChange={(value) => updateRates(tierBasisOptions.find((option) => option.value === value)?.patch ?? {})}
-            />
+            <ToggleGroup<FixedChargeTierBasis> ariaLabel="Qué consumo elige el rango del cargo fijo" compact value={basis} options={tierBasisOptions}
+              onChange={(value) => updateRates(tierBasisOptions.find((option) => option.value === value)?.patch ?? {})} />
           </div>
         </ParamRow>
       )}

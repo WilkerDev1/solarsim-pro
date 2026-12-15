@@ -44,9 +44,7 @@ export const createOrganizationAiKeySlice: SimulationSlice<OrganizationAiKeySlic
         if (!currentOrganizationAiKeys(get())?.statuses) set({ organizationAiKeys: { scope, state: 'loading' } });
         let next: OrganizationAiKeysState;
         let answered = true;
-        try {
-          next = { scope, state: 'ready', statuses: await OrganizationAiKeyService.statusAll(current) };
-        } catch (error) {
+        try { next = { scope, state: 'ready', statuses: await OrganizationAiKeyService.statusAll(current) }; } catch (error) {
           const known = currentOrganizationAiKeys(get())?.statuses;
           answered = error instanceof AiKeyRequestError && error.unsupported;
           next = answered ? { scope, state: 'unsupported' } : { scope, state: known ? 'ready' : 'error', ...(known ? { statuses: known } : {}) };

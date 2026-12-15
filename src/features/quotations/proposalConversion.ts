@@ -31,9 +31,7 @@ export function proposalConversionContext(
   };
 }
 
-export type CreateFromProposalResult =
-  | { ok: true; id: string; notices: string[]; omittedDocuments: OmittedDocument[] }
-  | { ok: false; error: string };
+export type CreateFromProposalResult = { ok: true; id: string; notices: string[]; omittedDocuments: OmittedDocument[] } | { ok: false; error: string };
 
 /**
  * «Crear borrador» del diálogo: arma el contenido con los bloques elegidos, lo crea con `createAndOpenQuotation`

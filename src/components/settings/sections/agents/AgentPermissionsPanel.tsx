@@ -46,11 +46,8 @@ export const AgentPermissionsFields: React.FC<{ policy: AgentPolicy; setAgentPol
                 <label key={row.kind} className="block">
                   <span className="text-sm font-medium text-slate-800 dark:text-zinc-200">{row.label}</span>
                   <span className="mt-0.5 block text-xs text-slate-500 dark:text-zinc-400">{row.hint}</span>
-                  <select
-                    value={policy[source.key][row.kind]}
-                    onChange={(e) => setAgentPolicy({ [source.key]: { ...policy[source.key], [row.kind]: e.target.value } } as Partial<AgentPolicy>)}
-                    className="mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-200"
-                  >
+                  <select value={policy[source.key][row.kind]} onChange={(e) => setAgentPolicy({ [source.key]: { ...policy[source.key], [row.kind]: e.target.value } } as Partial<AgentPolicy>)}
+                    className="mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-200">
                     {row.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
                   </select>
                   {row.kind === 'guarded' && policy[source.key].guarded === 'allow' && (
@@ -65,16 +62,12 @@ export const AgentPermissionsFields: React.FC<{ policy: AgentPolicy; setAgentPol
                 <label className="block">
                   <span className="flex items-center gap-1 text-sm font-medium text-slate-800 dark:text-zinc-200">
                     Cambios dentro de una propuesta (asistente general)
-                    <InfoTip
-                      label="Qué cambia el perfil"
-                      text={'Edición en vivo: precios, margen, extras y descuentos de la propuesta se aplican al momento, con el antes y después y deshacer; también el costo de un equipo que tú dictas o que viene en tu hoja.\nConfirmar solo precios escritos a mano: igual, pero un costo de equipo que no sale del catálogo espera tu confirmación.\nPedir confirmación para todos los precios: esos cambios esperan a que los confirmes en la tarjeta o respondas «sí».\nEn todos los casos, lo compartido (catálogo, ofertas, estados, papelera y borrados) se confirma, salvo que en «Cambios sensibles» elijas «Aplicar sin preguntar (bypass)», el modo sin confirmación; lo que no se puede deshacer se confirma siempre. Este perfil no cambia lo que piden los agentes externos.'}
-                    />
+                    <InfoTip label="Qué cambia el perfil"
+                      text={'Edición en vivo: precios, margen, extras y descuentos de la propuesta se aplican al momento, con el antes y después y deshacer; también el costo de un equipo que tú dictas o que viene en tu hoja.\nConfirmar solo precios escritos a mano: igual, pero un costo de equipo que no sale del catálogo espera tu confirmación.\nPedir confirmación para todos los precios: esos cambios esperan a que los confirmes en la tarjeta o respondas «sí».\nEn todos los casos, lo compartido (catálogo, ofertas, estados, papelera y borrados) se confirma, salvo que en «Cambios sensibles» elijas «Aplicar sin preguntar (bypass)», el modo sin confirmación; lo que no se puede deshacer se confirma siempre. Este perfil no cambia lo que piden los agentes externos.'} />
                   </span>
-                  <select
-                    value={policy.appAssistantProfile}
+                  <select value={policy.appAssistantProfile}
                     onChange={(e) => setAgentPolicy({ appAssistantProfile: e.target.value === 'confirm' || e.target.value === 'confirm-manual-prices' ? e.target.value : 'live-edit' })}
-                    className="mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-200"
-                  >
+                    className="mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-200">
                     <option value="live-edit">Edición en vivo, con deshacer</option>
                     <option value="confirm-manual-prices">Confirmar solo precios escritos a mano</option>
                     <option value="confirm">Pedir confirmación para todos los precios</option>
@@ -86,17 +79,11 @@ export const AgentPermissionsFields: React.FC<{ policy: AgentPolicy; setAgentPol
                 <div data-settings-toggle-row="" className="flex items-start justify-between gap-4">
                   <span className="flex items-center gap-1 text-sm font-medium text-slate-800 dark:text-zinc-200">
                     <label htmlFor="agent-attach-without-confirm" className="cursor-pointer">Anexar archivos sin pedir confirmación</label>
-                    <InfoTip
-                      label="Qué cambia al anexar sin confirmación"
-                      text={'Cuando pidas al asistente anexar un archivo del chat a la propuesta, lo hará de inmediato. Puedes deshacerlo desde la tarjeta del cambio.\nEl asistente solo anexa si se lo pides expresamente: usar los datos de una factura no la anexa. El anexo sale completo al final del PDF entregable.\nSi en «Borradores» eliges «Pedir confirmación» o «Bloquear», o bloqueas los «Cambios sensibles», esa preferencia manda. Publicar o revocar un enlace y mandar a la papelera se confirman siempre.'}
-                    />
+                    <InfoTip label="Qué cambia al anexar sin confirmación"
+                      text={'Cuando pidas al asistente anexar un archivo del chat a la propuesta, lo hará de inmediato. Puedes deshacerlo desde la tarjeta del cambio.\nEl asistente solo anexa si se lo pides expresamente: usar los datos de una factura no la anexa. El anexo sale completo al final del PDF entregable.\nSi en «Borradores» eliges «Pedir confirmación» o «Bloquear», o bloqueas los «Cambios sensibles», esa preferencia manda. Publicar o revocar un enlace y mandar a la papelera se confirman siempre.'} />
                   </span>
-                  <input
-                    id="agent-attach-without-confirm" type="checkbox" role="switch"
-                    checked={policy.appAssistantAttachWithoutConfirm}
-                    onChange={(e) => setAgentPolicy({ appAssistantAttachWithoutConfirm: e.target.checked })}
-                    className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer accent-purple-600"
-                  />
+                  <input id="agent-attach-without-confirm" type="checkbox" role="switch" checked={policy.appAssistantAttachWithoutConfirm}
+                    onChange={(e) => setAgentPolicy({ appAssistantAttachWithoutConfirm: e.target.checked })} className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer accent-purple-600" />
                 </div>
               )}
             </div>

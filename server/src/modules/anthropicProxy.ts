@@ -3,6 +3,9 @@ import type { AiKeyVault } from "../aiKeyVault.js";
 import type { Dependencies } from "../dependencies.js";
 import {
   createAiForwarder,
+  latin1,
+  parseUpstreamError,
+  registerModelRoutes,
   type AiProxyDialect,
   type AiProxyOptions,
   type ProxyError,
@@ -15,8 +18,6 @@ import {
   anthropicErrorBody,
 } from "../../../shared/organizationAi.js";
 
-export type AnthropicProxyOptions = AiProxyOptions;
-
 /** The one `@anthropic-ai/sdk` sends; only used when the caller sends none or a malformed one. */
 const DEFAULT_VERSION = "2026-10-21";
 const MAX_BETA_LENGTH = 256;
@@ -24,12 +25,7 @@ const MAX_BETA_LENGTH = 256;
 const MAX_HELD = 1024;
 const MASK = "[clave]";
 
-const failure = (
-  status: number,
-  type: string,
-  message: string,
-  ...reasons: string[]
-): ProxyError => ({
+const failure = (status: number, type: string, message: string, ...reasons: string[]): ProxyError => ({
   status,
   body: anthropicErrorBody(type, message, ...reasons),
 });
@@ -42,19 +38,9 @@ const scrub = (text: string, apiKey: string) =>
  * Anthropic's error → what the member receives: status, type, message and `error_code` (as a reason), never the raw body.
  * A problem with the key or its account becomes 424, whatever the original status: 401 is reserved for the session.
  */
-function translateError(
-  code: number,
-  text: string,
-  apiKey: string,
-): ProxyError {
-  let error: any;
-  try {
-    error = JSON.parse(text)?.error;
-  } catch {
-    /* Not Anthropic's JSON: nothing of it is forwarded. */
-  }
-  const word = (value: unknown) =>
-    typeof value === "string" && /^[a-z_]{1,64}$/.test(value) ? value : "";
+function translateError(code: number, text: string, apiKey: string): ProxyError {
+  const error = parseUpstreamError(text);
+  const word = (value: unknown) => (typeof value === "string" && /^[a-z_]{1,64}$/.test(value) ? value : "");
   const message = typeof error?.message === "string" ? error.message : "";
   const type = word(error?.type);
   const errorCode = word(error?.details?.error_code);
@@ -66,8 +52,7 @@ function translateError(
     errorCode === "organization_on_hold" ||
     // A 403 may also be about the model or the region: that one keeps its status and its message.
     (code === 403 && /api[ _-]?key|credential|billing/i.test(message)) ||
-    ((code === 400 || code === 403) &&
-      /credit balance|organization has been disabled/i.test(message))
+    ((code === 400 || code === 403) && /credit balance|organization has been disabled/i.test(message))
   )
     return failure(
       424,
@@ -90,29 +75,26 @@ function translateError(
 function keyFilter(apiKey: string): StreamFilter {
   let held = "";
   let dropping = false;
-  const bytes = (text: string) => new Uint8Array(Buffer.from(text, "latin1"));
   return {
     push(chunk) {
-      let text = held + Buffer.from(chunk).toString("latin1");
+      let text = held + latin1.decode(chunk);
       held = "";
       if (dropping) {
         text = text.replace(/^[A-Za-z0-9._-]+/, "");
-        if (!text) return bytes("");
+        if (!text) return latin1.encode("");
         dropping = false;
       }
-      const start = text.search(
-        /(?:sk-ant-[A-Za-z0-9._-]*|sk-ant|sk-an|sk-a|sk-|sk|s)$/,
-      );
-      if (start < 0) return bytes(scrub(text, apiKey));
+      const start = text.search(/(?:sk-ant-[A-Za-z0-9._-]*|sk-ant|sk-an|sk-a|sk-|sk|s)$/);
+      if (start < 0) return latin1.encode(scrub(text, apiKey));
       const ready = scrub(text.slice(0, start), apiKey);
       if (text.length - start <= MAX_HELD) {
         held = text.slice(start);
-        return bytes(ready);
+        return latin1.encode(ready);
       }
       dropping = true;
-      return bytes(ready + MASK);
+      return latin1.encode(ready + MASK);
     },
-    end: () => bytes(scrub(held, apiKey)),
+    end: () => latin1.encode(scrub(held, apiKey)),
   };
 }
 
@@ -122,11 +104,8 @@ function callerHeaders(c: Context): Record<string, string> {
   const beta = c.req.header("anthropic-beta") ?? "";
   const tokens = beta.split(",").map((token) => token.trim());
   return {
-    "anthropic-version": /^\d{4}-\d{2}-\d{2}$/.test(version)
-      ? version
-      : DEFAULT_VERSION,
-    ...(beta.length <= MAX_BETA_LENGTH &&
-    tokens.every((token) => /^[a-z0-9-]{2,64}$/.test(token))
+    "anthropic-version": /^\d{4}-\d{2}-\d{2}$/.test(version) ? version : DEFAULT_VERSION,
+    ...(beta.length <= MAX_BETA_LENGTH && tokens.every((token) => /^[a-z0-9-]{2,64}$/.test(token))
       ? { "anthropic-beta": tokens.join(",") }
       : {}),
   };
@@ -151,21 +130,9 @@ const dialect: AiProxyDialect = {
     "La organización no tiene una clave de IA de Anthropic configurada.",
     AI_PROXY_REASONS.keyMissing,
   ),
-  timeout: failure(
-    504,
-    "timeout_error",
-    "Anthropic tardó demasiado en responder.",
-  ),
-  unreachable: failure(
-    502,
-    "api_error",
-    "El servidor no pudo conectar con Anthropic.",
-  ),
-  interrupted: failure(
-    502,
-    "api_error",
-    "La respuesta de Anthropic se interrumpió.",
-  ),
+  timeout: failure(504, "timeout_error", "Anthropic tardó demasiado en responder."),
+  unreachable: failure(502, "api_error", "El servidor no pudo conectar con Anthropic."),
+  interrupted: failure(502, "api_error", "La respuesta de Anthropic se interrumpió."),
   translateError,
   errorEvent: (body) => `event: error\ndata: ${JSON.stringify(body)}\n\n`,
   scrub,
@@ -176,8 +143,7 @@ const dialect: AiProxyDialect = {
 function wantsStream(body: ArrayBuffer): boolean | ProxyError {
   try {
     const parsed = JSON.parse(new TextDecoder().decode(body));
-    if (parsed && typeof parsed === "object" && !Array.isArray(parsed))
-      return parsed.stream === true;
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed.stream === true;
   } catch {
     /* The message of the SyntaxError quotes the body. */
   }
@@ -193,35 +159,16 @@ export function registerAnthropicProxyRoutes(
   app: Hono,
   deps: Dependencies,
   vault: AiKeyVault,
-  options: AnthropicProxyOptions = {},
+  options: AiProxyOptions = {},
 ): void {
   const forward = createAiForwarder(deps, vault, dialect, options);
-  const models = `${ANTHROPIC_PROXY_BASE}/v1/models`;
   app.post(`${ANTHROPIC_PROXY_BASE}/v1/messages`, (c) =>
     forward(c, { method: "POST", path: "/v1/messages", stream: wantsStream }),
   );
-  app.get(models, (c) => {
-    const query = new URLSearchParams();
-    for (const [name, format] of [
-      ["limit", /^\d{1,4}$/],
-      ["after_id", /^[\w.:-]{1,256}$/],
-      ["before_id", /^[\w.:-]{1,256}$/],
-    ] as const) {
-      const value = c.req.query(name);
-      if (!value) continue;
-      if (!format.test(value))
-        return c.json({ error: "Paginación inválida" }, 400);
-      query.set(name, value);
-    }
-    return forward(c, {
-      method: "GET",
-      path: `/v1/models${query.size ? `?${query}` : ""}`,
-    });
-  });
-  app.get(`${models}/:model`, (c) => {
-    const model = c.req.param("model");
-    return ANTHROPIC_MODEL_ID.test(model)
-      ? forward(c, { method: "GET", path: `/v1/models/${model}` })
-      : c.json({ error: "Operación de IA no admitida" }, 404);
+  registerModelRoutes(app, forward, {
+    route: `${ANTHROPIC_PROXY_BASE}/v1/models`,
+    path: "/v1/models",
+    modelId: ANTHROPIC_MODEL_ID,
+    paging: { limit: /^\d{1,4}$/, after_id: /^[\w.:-]{1,256}$/, before_id: /^[\w.:-]{1,256}$/ },
   });
 }

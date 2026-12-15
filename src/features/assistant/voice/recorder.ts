@@ -2,11 +2,7 @@
 // voz (`wav.ts`); si el navegador no puede decodificarlo, entrega la grabación tal cual con su tipo. Solo DOM: sin store.
 import { voiceWav } from './wav';
 
-export interface VoiceNoteAudio {
-  mimeType: string;
-  bytes: Uint8Array;
-  seconds: number;
-}
+export interface VoiceNoteAudio { mimeType: string; bytes: Uint8Array; seconds: number; }
 export interface VoiceRecording {
   /** Termina y devuelve el audio. */
   stop(): Promise<VoiceNoteAudio>;

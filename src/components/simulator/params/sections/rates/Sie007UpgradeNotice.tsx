@@ -3,10 +3,7 @@ import type { UtilityRates } from '../../../../../types';
 import { InfoTip } from '../../ui';
 import { SIE007_UPGRADE_NOTICE, type Sie007UpgradePlan } from '../../../../../domain/netMeteringUpgrade';
 
-export interface Sie007UpgradeNoticeProps {
-  plan: Sie007UpgradePlan;
-  updateRates: (rates: Partial<UtilityRates>) => void;
-}
+export interface Sie007UpgradeNoticeProps { plan: Sie007UpgradePlan; updateRates: (rates: Partial<UtilityRates>) => void; }
 
 /**
  * Aviso compacto (botón + ⓘ) en el dock para una propuesta del régimen anterior: «Actualizar a SIE-007-2026» aplica el parche
@@ -29,12 +26,8 @@ export const Sie007UpgradeNotice: React.FC<Sie007UpgradeNoticeProps> = ({ plan, 
   ].join('\n');
   return (
     <div data-sie007-upgrade className="flex items-center gap-1.5">
-      <button
-        type="button"
-        aria-describedby={`${descId}-hint`}
-        onClick={() => updateRates(plan.patch)}
-        className="flex h-7 cursor-pointer items-center justify-center rounded-md border border-pd-accent bg-transparent px-2.5 text-[12px] font-semibold text-pd-accent"
-      >
+      <button type="button" aria-describedby={`${descId}-hint`} onClick={() => updateRates(plan.patch)}
+        className="flex h-7 cursor-pointer items-center justify-center rounded-md border border-pd-accent bg-transparent px-2.5 text-[12px] font-semibold text-pd-accent">
         Actualizar a SIE-007-2026
       </button>
       <span id={`${descId}-hint`} className="sr-only">Cambia la propuesta al régimen SIE-007-2026 (cargo por kWh inyectado); se puede deshacer.</span>

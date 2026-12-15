@@ -65,26 +65,15 @@ export const DocumentEditorToolbar: React.FC<DocumentEditorToolbarProps> = ({ is
   }
 
   return (
-    <div
-      data-pdf-chrome
-      role="toolbar"
-      aria-label="Editor del documento"
-      className={mobile
-        ? 'pdf-editor-toolbar-mobile sticky top-0 z-40 flex items-center gap-1 px-1.5 py-1 rounded-2xl bg-white/95 dark:bg-[#17171c]/95 backdrop-blur border border-slate-200 dark:border-white/10 shadow-md'
-        : 'w-[850px] sticky top-0 z-40 flex items-center gap-1 px-2 py-1.5 rounded-2xl bg-white/95 dark:bg-[#17171c]/95 backdrop-blur border border-slate-200 dark:border-white/10 shadow-md'}
-    >
-      <button
-        type="button"
-        onMouseDown={keep}
-        onClick={() => {
+    <div data-pdf-chrome role="toolbar" aria-label="Editor del documento"
+      className={mobile ? 'pdf-editor-toolbar-mobile sticky top-0 z-40 flex items-center gap-1 px-1.5 py-1 rounded-2xl bg-white/95 dark:bg-[#17171c]/95 backdrop-blur border border-slate-200 dark:border-white/10 shadow-md' : 'w-[850px] sticky top-0 z-40 flex items-center gap-1 px-2 py-1.5 rounded-2xl bg-white/95 dark:bg-[#17171c]/95 backdrop-blur border border-slate-200 dark:border-white/10 shadow-md'}>
+      <button type="button" onMouseDown={keep} onClick={() => {
           // Al terminar de editar se guarda lo escrito; descartar es solo para cancelar, restablecer y el historial.
           if (isEditMode) editor.editorRef.current?.commit();
           setIsEditMode(!isEditMode);
         }}
         className={`${mobile ? 'h-11 px-3 shrink-0 text-xs' : 'h-7 px-2.5 text-[11px]'} rounded-lg flex items-center gap-1.5 font-black cursor-pointer transition-colors ${isEditMode ? 'bg-blue-600 text-white hover:bg-blue-500' : 'bg-slate-100 dark:bg-white/10 text-slate-700 dark:text-slate-200 hover:bg-slate-200'}`}
-        aria-pressed={isEditMode}
-        title="Editar los textos directamente en la hoja"
-      >
+        aria-pressed={isEditMode} title="Editar los textos directamente en la hoja">
         <PencilLine className="w-3.5 h-3.5" />
         {isEditMode ? 'Editando' : 'Editar textos'}
       </button>
@@ -127,9 +116,7 @@ export const DocumentEditorToolbar: React.FC<DocumentEditorToolbarProps> = ({ is
               <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300 font-bold whitespace-nowrap">Personalizado</span>
             )}
           </>
-        ) : (
-          <span className="whitespace-nowrap">{isEditMode ? 'Haz clic en un texto de la hoja para editarlo' : 'Vista previa'}</span>
-        )}
+        ) : (<span className="whitespace-nowrap">{isEditMode ? 'Haz clic en un texto de la hoja para editarlo' : 'Vista previa'}</span>)}
       </div>
       )}
     </div>

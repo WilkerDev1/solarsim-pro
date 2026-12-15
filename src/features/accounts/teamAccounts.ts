@@ -4,6 +4,7 @@
  */
 import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, validateAccountFields, type AccountRole, type TeamAccount, type TeamAccountStatus } from '../../../shared/accounts';
 import type { AccountChanges } from '../../services/teamAccountsService';
+import { SHORT_MONTHS, foldText } from '../../../shared/text';
 
 const STATUS_LABELS: Record<TeamAccountStatus, string> = {
   active: 'Activa', pending_first_access: 'Pendiente de primer acceso', password_reset_pending: 'Restablecimiento pendiente', suspended: 'Suspendida',
@@ -25,13 +26,11 @@ export function teamSummary(accounts: TeamAccount[]): string {
 
 export interface AccountFilters { query: string; role: AccountRole | ''; status: TeamAccountStatus | '' }
 export const NO_FILTERS: AccountFilters = { query: '', role: '', status: '' };
-const fold = (text: string) => text.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 export function filterAccounts(accounts: TeamAccount[], { query, role, status }: AccountFilters): TeamAccount[] {
-  const wanted = fold(query.trim());
-  return accounts.filter((account) => (!role || account.role === role) && (!status || account.status === status) && (!wanted || fold(`${account.name} ${account.email}`).includes(wanted)));
+  const wanted = foldText(query.trim());
+  return accounts.filter((account) => (!role || account.role === role) && (!status || account.status === status) && (!wanted || foldText(`${account.name} ${account.email}`).includes(wanted)));
 }
 
-const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 /** «Hoy, 9:14», «Ayer, 17:42», con la hora hasta una semana atrás y después solo la fecha. */
 function shortDate(iso: string, now: Date): string {
   const date = new Date(iso);
@@ -40,7 +39,7 @@ function shortDate(iso: string, now: Date): string {
   const time = `${date.getHours()}:${String(date.getMinutes()).padStart(2, '0')}`;
   if (days === 0) return `Hoy, ${time}`;
   if (days === 1) return `Ayer, ${time}`;
-  const day = `${date.getDate()} ${MONTHS[date.getMonth()]} ${date.getFullYear()}`;
+  const day = `${date.getDate()} ${SHORT_MONTHS[date.getMonth()]} ${date.getFullYear()}`;
   return days > 1 && days < 7 ? `${day}, ${time}` : day;
 }
 
@@ -97,8 +96,7 @@ export function draftChanges(base: Editable, draft: AccountDraft): Pick<AccountC
   for (const field of FIELDS) {
     const value = normalized(field, draft[field]);
     if (value === normalized(field, base[field])) continue;
-    if (field === 'name' || field === 'email') changes[field] = value;
-    else changes[field] = value || null;
+    if (field === 'name' || field === 'email') changes[field] = value; else changes[field] = value || null;
   }
   return changes;
 }

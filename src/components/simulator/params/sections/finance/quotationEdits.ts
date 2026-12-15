@@ -9,17 +9,13 @@ export function newCustomItem(): CustomQuotationItem {
 }
 
 /** Descuento nuevo: fijo, $0, destino general. */
-export function newCustomDiscount(): CustomQuotationDiscount {
-  return { id: uid('disc'), description: '', type: 'fixed', value: 0, target: 'general' };
-}
+export function newCustomDiscount(): CustomQuotationDiscount { return { id: uid('disc'), description: '', type: 'fixed', value: 0, target: 'general' }; }
 
 export function patchById<T extends { id: string }>(list: T[], id: string, partial: Partial<T>): T[] {
   return list.map((entry) => (entry.id === id ? { ...entry, ...partial } : entry));
 }
 
-export function removeById<T extends { id: string }>(list: T[], id: string): T[] {
-  return list.filter((entry) => entry.id !== id);
-}
+export function removeById<T extends { id: string }>(list: T[], id: string): T[] { return list.filter((entry) => entry.id !== id); }
 
 /** Cambio de «ITBIS exento» en un ítem: escribe ambos campos para mantener el alias antiguo. */
 export const itbisPatch = (exonerated: boolean): Partial<CustomQuotationItem> => ({ exonerateITBIS: exonerated, applyITBIS: exonerated });

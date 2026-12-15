@@ -17,33 +17,17 @@ interface PDFHeaderBannerProps {
   customization?: DocumentCustomization;
 }
 
-export const PDFHeaderBanner: React.FC<PDFHeaderBannerProps> = ({
-  activeTheme,
-  projectId,
-  clientName,
-  systemCapacityKWp,
-  location,
-  currentDateStr,
-  pageTitle,
-  customization,
-}) => {
+export const PDFHeaderBanner: React.FC<PDFHeaderBannerProps> = ({ activeTheme, projectId, clientName, systemCapacityKWp, location, currentDateStr, pageTitle, customization }) => {
   const headerLogo = documentLogo(customization || {}, 'header');
 
   const clientDisplayName = cleanClientName(clientName || 'Cliente');
 
   return (
     <>
-      <div
-        style={{ backgroundColor: activeTheme.primary }}
-        className="text-white px-10 py-5 flex justify-between items-center transition-colors"
-      >
+      <div style={{ backgroundColor: activeTheme.primary }} className="text-white px-10 py-5 flex justify-between items-center transition-colors">
         <div>
-          <h2 className="text-[11px] font-semibold text-white/80 uppercase tracking-wider">
-            <EditableText k="header.kicker" /> • ID: {projectId || 'SP-2024-089'}
-          </h2>
-          <h1 className="text-xl font-bold uppercase tracking-tight text-white mt-0.5">
-            {clientDisplayName} — {systemCapacityKWp.toFixed(2)}kWp
-          </h1>
+          <h2 className="text-[11px] font-semibold text-white/80 uppercase tracking-wider"><EditableText k="header.kicker" /> • ID: {projectId || 'SP-2024-089'}</h2>
+          <h1 className="text-xl font-bold uppercase tracking-tight text-white mt-0.5">{clientDisplayName} — {systemCapacityKWp.toFixed(2)}kWp</h1>
           <p className="text-[11px] text-white/80 mt-0.5">
             <EditableText k="header.locationLabel" /> <span className="font-semibold text-white">{location}</span> | <EditableText k="header.dateLabel" />{' '}
             <span className="font-semibold text-white">{currentDateStr}</span>
@@ -51,12 +35,7 @@ export const PDFHeaderBanner: React.FC<PDFHeaderBannerProps> = ({
         </div>
 
         <div className="text-right flex items-center justify-end pl-6">
-          {headerLogo ? (
-            <CompanyLogoImage
-              src={headerLogo}
-              className="h-[62px] max-h-[64px] w-auto object-contain drop-shadow-xs"
-            />
-          ) : (
+          {headerLogo ? (<CompanyLogoImage src={headerLogo} className="h-[62px] max-h-[64px] w-auto object-contain drop-shadow-xs" />) : (
             <div className="text-right">
               <div className="text-2xl font-black tracking-tight text-white flex items-center gap-1.5 justify-end">
                 <span className="w-3.5 h-3.5 bg-white/90 rounded-full inline-block"></span> <EditableText k="company.name" />
@@ -67,10 +46,7 @@ export const PDFHeaderBanner: React.FC<PDFHeaderBannerProps> = ({
         </div>
       </div>
 
-      <div
-        style={{ backgroundColor: activeTheme.secondary }}
-        className="text-center text-white py-1.5 font-bold text-xs uppercase tracking-wider transition-colors"
-      >
+      <div style={{ backgroundColor: activeTheme.secondary }} className="text-center text-white py-1.5 font-bold text-xs uppercase tracking-wider transition-colors">
         {pageTitle}
       </div>
     </>

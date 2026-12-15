@@ -6,7 +6,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { ACCOUNTS, type SyntheticAccount } from './helpers/fixtures';
 import { installMockBackend, trailingToolResponses, type MockBackend } from './helpers/mockBackend';
 import { expectHitArea, expectNoHorizontalOverflow, expectSyntheticNetworkOnly, expectTouchTarget, isMobileProject, openApp, seedStorage, sendChat, shot } from './helpers/app';
-import { isMobileShell, openAssistantPanel } from './helpers/navigation';
+import { closeSettings, fullShot, isMobileShell, openAssistantPanel, openCompany as goToCompany, openSettingsSection, viaDrawer } from './helpers/navigation';
 
 const TERMS = '50 % de anticipo al aceptar la cotización, 40 % a la entrega de los equipos en obra y 10 % al completar la instalación y la puesta en marcha.';
 const electsun = () => ({ version: 6, profile: { name: 'Electsun S.R.L.', rncOrId: '', defaultPaymentTerms: TERMS } });
@@ -15,10 +15,7 @@ async function openCompany(page: Page, account: SyntheticAccount, theme: 'light'
   const backend = await installMockBackend(page, { organizationProfile: electsun() });
   await seedStorage(page, { theme });
   await openApp(page, account);
-  if (await isMobileShell(page)) {
-    await page.getByRole('button', { name: 'Abrir menú de navegación' }).click();
-    await page.getByRole('dialog', { name: 'Navegación' }).getByRole('button', { name: /^Empresa/ }).click();
-  } else await page.getByTitle('Empresa y cuentas').click();
+  await goToCompany(page);
   await expect(page.getByRole('heading', { name: 'Empresa y marca', level: 1 })).toBeVisible();
   await expect(page.getByText('Sincronizado · versión 6')).toBeVisible();
   return backend;
@@ -26,20 +23,10 @@ async function openCompany(page: Page, account: SyntheticAccount, theme: 'light'
 /** El campo, no su botón «Restablecer …». */
 const field = (page: Page, name: string) => page.getByRole('textbox', { name, exact: true });
 const patches = (backend: MockBackend) => backend.api.filter((call) => call.method === 'PATCH' && call.path === '/api/organization/profile').map((call) => call.body);
-/** Captura de la página entera: la ventana crece hasta el alto del contenido y vuelve a su tamaño. */
-async function fullShot(page: Page, name: string): Promise<void> {
-  const size = page.viewportSize()!;
-  const extra = await page.locator('.company-center main').evaluate((main) => main.scrollHeight - main.clientHeight);
-  await page.setViewportSize({ width: size.width, height: size.height + extra });
-  await shot(page, name);
-  await page.setViewportSize(size);
-}
 /** Va a otra vista como lo haría el usuario: la barra lateral o, en el móvil, el menú. */
 async function navigateTo(page: Page, name: 'Clientes' | 'Papelera'): Promise<void> {
-  if (await isMobileShell(page)) {
-    await page.getByRole('button', { name: 'Abrir menú de navegación' }).click();
-    await page.getByRole('dialog', { name: 'Navegación' }).getByRole('button', { name: new RegExp(`^${name}`) }).click();
-  } else await (name === 'Clientes' ? page.getByRole('button', { name: 'Clientes', exact: true }) : page.getByTitle(/^Papelera de Reciclaje/)).click();
+  if (await isMobileShell(page)) await viaDrawer(page, new RegExp(`^${name}`));
+  else await (name === 'Clientes' ? page.getByRole('button', { name: 'Clientes', exact: true }) : page.getByTitle(/^Papelera de Reciclaje/)).click();
 }
 const leaveDialog = (page: Page) => page.getByRole('alertdialog', { name: 'Descartar cambios' });
 const brandImage = (page: Page, name: string) => page.locator(`[data-brand-image="${name}"]`);
@@ -317,22 +304,11 @@ test('la sesión que expira al guardar se explica como sesión, no como error', 
 });
 
 // ── Salidas que cierran la sesión o la app ─────────────────────────────────────────────────────────────────────────────
-async function openProfileSettings(page: Page, section: 'cuenta' | 'integraciones' = 'cuenta'): Promise<Locator> {
-  if (await isMobileShell(page)) {
-    await page.getByRole('button', { name: 'Abrir menú de navegación' }).click();
-    await page.getByRole('dialog', { name: 'Navegación' }).getByRole('button', { name: new RegExp(ACCOUNTS.ADMIN.name) }).click();
-    await page.locator(`[data-settings-shell="mobile"] button[data-section="${section}"]`).click();
-  } else {
+const openProfileSettings = (page: Page, section: 'cuenta' | 'integraciones' = 'cuenta'): Promise<Locator> =>
+  openSettingsSection(page, ACCOUNTS.ADMIN, section, async () => {
     await page.getByTitle('Centro de Configuración').click();
     await page.locator('[data-settings-shell="desktop"]').getByRole('button', { name: section === 'cuenta' ? 'Cuenta y perfiles' : 'IA e integraciones' }).click();
-  }
-  return page.locator('[data-settings-shell]');
-}
-async function closeSettings(page: Page): Promise<void> {
-  await page.keyboard.press('Escape');
-  if (await page.locator('[data-settings-shell]').isVisible()) await page.keyboard.press('Escape');
-  await expect(page.locator('[data-settings-shell]')).toBeHidden();
-}
+  });
 
 for (const expired of [false, true]) test(`${expired ? '«Iniciar con otra cuenta»' : '«Cerrar Sesión»'} pregunta antes de perder lo escrito`, async ({ page }) => {
   await openCompany(page, ACCOUNTS.ADMIN);

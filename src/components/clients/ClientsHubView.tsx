@@ -43,21 +43,11 @@ function ClientsHub() {
     <div className="clients-hub" data-theme={sidebarTheme} data-mobile-level={mobile ? mobileLevel : undefined}>
       <header>
         {mobile && mobileLevel === 'detail' ? (
-          <button type="button" className="cl-back" onClick={backToList}>
-            <ArrowLeft className="h-5 w-5" aria-hidden="true" />
-            Clientes
-          </button>
-        ) : (
-          <h1>Clientes</h1>
-        )}
+          <button type="button" className="cl-back" onClick={backToList}><ArrowLeft className="h-5 w-5" aria-hidden="true" />Clientes</button>
+        ) : <h1>Clientes</h1>}
         <div className="cl-header-actions" style={{ display: 'flex', gap: 12 }} hidden={mobile && mobileLevel === 'detail'}>
           {online && (
-            <button
-              type="button"
-              disabled={syncing}
-              aria-busy={syncing}
-              onClick={async () => { setSyncing(true); await syncClientsWithServer(); setSyncing(false); }}
-            >
+            <button type="button" disabled={syncing} aria-busy={syncing} onClick={async () => { setSyncing(true); await syncClientsWithServer(); setSyncing(false); }}>
               <RefreshCw className={`h-4 w-4 ${syncing ? 'animate-spin motion-reduce:animate-none' : ''}`} aria-hidden="true" />
               Sincronizar
             </button>
@@ -87,19 +77,11 @@ function ClientsHub() {
               ))}
             </div>
           </div>
-          {visible.length === 0 ? (
-            <p className="cl-list-empty">
-              {clients.length ? 'Ningún cliente coincide con la búsqueda.' : 'Todavía no hay clientes en este espacio de trabajo.'}
-            </p>
-          ) : (
+          {visible.length === 0 ? <p className="cl-list-empty">{clients.length ? 'Ningún cliente coincide con la búsqueda.' : 'Todavía no hay clientes en este espacio de trabajo.'}</p> : (
             <ul className="cl-list">
               {visible.map((client) => (
                 <li key={client.id}>
-                  <button
-                    type="button"
-                    aria-current={client.id === activeClientId && !creating ? 'page' : undefined}
-                    onClick={() => { setActiveClientId(client.id); setCreating(false); }}
-                  >
+                  <button type="button" aria-current={client.id === activeClientId && !creating ? 'page' : undefined} onClick={() => { setActiveClientId(client.id); setCreating(false); }}>
                     <span className="cl-list-name">
                       <span style={{ overflowWrap: 'anywhere' }}>{client.name}</span>
                       <small>{[CLIENT_KINDS[client.kind], client.taxId, client.province].filter(Boolean).join(' · ')}</small>
@@ -112,39 +94,18 @@ function ClientsHub() {
           )}
         </aside>
         <main>
-          {clientSyncFeedback && (
-            <div className="cl-content" style={{ marginBottom: 24 }}>
-              <p className="cl-notice cl-error" role="alert">{clientSyncFeedback}</p>
-            </div>
-          )}
+          {clientSyncFeedback && <div className="cl-content" style={{ marginBottom: 24 }}><p className="cl-notice cl-error" role="alert">{clientSyncFeedback}</p></div>}
           {creating ? (
             <div className="cl-content">
               <div className="cl-identity"><div><h2>Nuevo cliente</h2><p className="cl-explainer">Solo el nombre es obligatorio. Los datos impresos de cada propuesta se mantienen independientes.</p></div></div>
-              <ClientForm
-                initial={EMPTY_CLIENT}
-                clients={clients}
-                readOnly={readOnly}
-                submitLabel="Crear cliente"
-                onCancel={() => setCreating(false)}
-                onSubmit={(value) => {
-                  const result = createClientRecord(value);
-                  if (!result.ok) return result.error;
-                  setCreating(false);
-                  setActiveClientId(result.client.id);
-                  return null;
-                }}
-              />
+              <ClientForm initial={EMPTY_CLIENT} clients={clients} readOnly={readOnly} submitLabel="Crear cliente" onCancel={() => setCreating(false)}
+                onSubmit={(value) => { const result = createClientRecord(value); if (!result.ok) return result.error; setCreating(false); setActiveClientId(result.client.id); return null; }} />
             </div>
-          ) : active ? (
-            <ClientDetailPanel key={active.id} client={active} readOnly={readOnly} />
-          ) : (
+          ) : active ? <ClientDetailPanel key={active.id} client={active} readOnly={readOnly} /> : (
             <div className="cl-empty">
               <Users className="h-8 w-8" aria-hidden="true" style={{ color: 'var(--cl-muted)' }} />
               <h2>Directorio de clientes</h2>
-              <p>
-                Agrupa las propuestas de un mismo cliente y consulta sus estados. Enlazar una propuesta no cambia el nombre
-                impreso en su documento.
-              </p>
+              <p>Agrupa las propuestas de un mismo cliente y consulta sus estados. Enlazar una propuesta no cambia el nombre impreso en su documento.</p>
               {!readOnly && <button type="button" className="cl-primary" onClick={() => setCreating(true)}><Plus className="h-4 w-4" aria-hidden="true" />Nuevo cliente</button>}
             </div>
           )}

@@ -1,23 +1,21 @@
-import { fetchWithIdleTimeout, fetchWithSessionRetry, type TransportOptions } from './syncService';
+import { apiFetch, type TransportOptions } from './syncService';
 import { isCompatibleFeatureSettings, managedFeatureKeys, normalizeFeatureSettings, type ApplicationFeatureSettings, type OrganizationFeaturePolicy } from '../../shared/applicationFeatures';
 
 export async function requestFeaturePolicy(serverUrl: string, authToken: string, organizationId: string, change?: { settings: Partial<ApplicationFeatureSettings>; baseVersion: number }, options: TransportOptions = {}): Promise<OrganizationFeaturePolicy> {
-  const call = (signal: AbortSignal) => fetchWithSessionRetry(`${serverUrl.trim().replace(/\/+$/, '')}/api/organization/features`, {
-    method: change ? 'PATCH' : 'GET',
-    headers: { Authorization: `Bearer ${authToken}`, ...(change ? { 'Content-Type': 'application/json' } : {}) },
-    body: change ? JSON.stringify(change) : undefined,
-    signal,
-  });
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 8000);
   try {
     // Primera configuración: por inactividad, como el resto de pasos críticos; si no, 8 s.
-    const response = options.transport === 'idle' && !change ? await fetchWithIdleTimeout(call, 'La consulta de funciones', options) : await call(controller.signal);
+    const response = await apiFetch(serverUrl, authToken, '/api/organization/features', {
+      method: change ? 'PATCH' : 'GET', body: change, label: 'La consulta de funciones', options: change ? {} : options, signal: controller.signal,
+    });
     if (!response.ok) {
-      if (response.status === 404) throw new Error('Este servidor todavía no admite la configuración de funciones. Actualiza el backend para gestionarla.');
-      if (response.status === 409) throw new Error('Otro administrador modificó esta configuración. Actualiza antes de guardar.');
-      if (response.status === 403) throw new Error('Solo un administrador puede cambiar las funciones de la organización.');
-      throw new Error(`No se pudo consultar la configuración (HTTP ${response.status}).`);
+      const known: Record<number, string> = {
+        404: 'Este servidor todavía no admite la configuración de funciones. Actualiza el backend para gestionarla.',
+        409: 'Otro administrador modificó esta configuración. Actualiza antes de guardar.',
+        403: 'Solo un administrador puede cambiar las funciones de la organización.',
+      };
+      throw new Error(known[response.status] ?? `No se pudo consultar la configuración (HTTP ${response.status}).`);
     }
     const policy = await response.json() as OrganizationFeaturePolicy;
     if (policy.organizationId !== organizationId || !Number.isSafeInteger(policy.version) || policy.version < 1 || !isCompatibleFeatureSettings(policy.settings)) throw new Error('El servidor devolvió una configuración de funciones inválida.');

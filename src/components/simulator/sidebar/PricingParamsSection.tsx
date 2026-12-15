@@ -14,17 +14,10 @@ import { ChipGroup, CommitNumberField, ParamRow, ToggleGroup } from '../params/u
 import { DirectPrice } from '../params/sections/pricing/DirectPrice';
 import { NumberField } from '../params/sections/pricing/NumberField';
 
-interface PricingParamsSectionProps {
-  project: ProjectSimulation;
-  summary: FinancialSummaryResult;
-  updateSpecs: (specs: Partial<SystemSpecs>) => void;
-}
+interface PricingParamsSectionProps { project: ProjectSimulation; summary: FinancialSummaryResult; updateSpecs: (specs: Partial<SystemSpecs>) => void; }
 
 const MARGIN_OPTIONS = [10, 15, 20, 25, 30, 35].map((pct) => ({ value: pct, label: String(pct) }));
-const MODE_OPTIONS = [
-  { value: 'cost_matrix' as const, label: 'Desglosado' },
-  { value: 'direct_watt' as const, label: 'Directo $/W' },
-];
+const MODE_OPTIONS = [{ value: 'cost_matrix' as const, label: 'Desglosado' }, { value: 'direct_watt' as const, label: 'Directo $/W' }];
 
 /**
  * «Margen y mano de obra»: fijación de precio, tasa, mano de obra por kWp y margen. Los precios por equipo viven en la tarjeta
@@ -60,44 +53,17 @@ export const PricingParamsSection: React.FC<PricingParamsSectionProps> = ({ proj
       ) : (
         <>
           <ParamRow label="Tasa DOP/USD" htmlFor="pd-dop-rate">
-            <CommitNumberField
-              id="pd-dop-rate"
-              prefix="RD$"
-              step="0.5"
-              min={0.01}
-              belowMin="revert"
-              value={assumptions.dopExchangeRate}
-              onCommit={(rate) => updateSpecs({ dopExchangeRate: rate })}
-            />
+            <CommitNumberField id="pd-dop-rate" prefix="RD$" step="0.5" min={0.01} belowMin="revert" value={assumptions.dopExchangeRate} onCommit={(rate) => updateSpecs({ dopExchangeRate: rate })} />
           </ParamRow>
           <ParamRow label="Mano de obra y mat." htmlFor="pd-cost-installation">
-            <NumberField
-              id="pd-cost-installation"
-              step="any"
-              prefix="$"
-              suffix="/kWp"
-              value={assumptions.installationUsdPerKwp}
-              onValue={(value) => updateSpecs({ installationUnitPriceUSD: value })}
-            />
+            <NumberField id="pd-cost-installation" step="any" prefix="$" suffix="/kWp" value={assumptions.installationUsdPerKwp} onValue={(value) => updateSpecs({ installationUnitPriceUSD: value })} />
           </ParamRow>
           <ParamRow label="Margen de ganancia" htmlFor="pd-margin">
-            <NumberField
-              id="pd-margin"
-              step="0.5"
-              min="0"
-              max="500"
-              placeholder="25"
-              suffix={`% · ${multiplier.toFixed(2)}×`}
-              value={marginPctFromMultiplier(specs.saleMarginMultiplier)}
-              onValue={(pct) => updateSpecs({ saleMarginMultiplier: multiplierFromMarginInput(pct) })}
-            />
+            <NumberField id="pd-margin" step="0.5" min="0" max="500" placeholder="25" suffix={`% · ${multiplier.toFixed(2)}×`} value={marginPctFromMultiplier(specs.saleMarginMultiplier)}
+              onValue={(pct) => updateSpecs({ saleMarginMultiplier: multiplierFromMarginInput(pct) })} />
           </ParamRow>
-          <ChipGroup
-            ariaLabel="Márgenes sugeridos"
-            options={MARGIN_OPTIONS}
-            value={wholeMarginPctFromMultiplier(specs.saleMarginMultiplier)}
-            onChange={(pct) => updateSpecs({ saleMarginMultiplier: multiplierFromQuickMargin(pct) })}
-          />
+          <ChipGroup ariaLabel="Márgenes sugeridos" options={MARGIN_OPTIONS} value={wholeMarginPctFromMultiplier(specs.saleMarginMultiplier)}
+            onChange={(pct) => updateSpecs({ saleMarginMultiplier: multiplierFromQuickMargin(pct) })} />
         </>
       )}
     </div>

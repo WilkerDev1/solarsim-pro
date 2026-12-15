@@ -72,51 +72,20 @@ export const NetMeteringFields: React.FC<NetMeteringFieldsProps> = ({ rates, ass
   return (
     <>
       {showRegimeSelector && (
-        <ParamRow
-          label="Régimen"
-          htmlFor="pd-rates-regime"
-          hint={regimeLocked ? <InfoTip label="Más información: Régimen" text="Inyección cero: no se inyecta energía a la red, así que el régimen de medición neta no aplica (ni retención ni cargo por uso de red)." /> : undefined}
-        >
-          <SelectField
-            id="pd-rates-regime"
-            disabled={regimeLocked}
-            value={regime}
-            options={REGIME_OPTIONS}
-            onChange={(value) => updateRates({ netMeteringRegime: value as NetMeteringRegime })}
-          />
+        <ParamRow label="Régimen" htmlFor="pd-rates-regime"
+          hint={regimeLocked ? <InfoTip label="Más información: Régimen" text="Inyección cero: no se inyecta energía a la red, así que el régimen de medición neta no aplica (ni retención ni cargo por uso de red)." /> : undefined}>
+          <SelectField id="pd-rates-regime" disabled={regimeLocked} value={regime} options={REGIME_OPTIONS} onChange={(value) => updateRates({ netMeteringRegime: value as NetMeteringRegime })} />
         </ParamRow>
       )}
       {upgrade && <Sie007UpgradeNotice plan={upgrade} updateRates={updateRates} />}
       {regime === 'sie007_2026' ? (
         <>
           {applies ? (
-            <ParamRow
-              label="Cargo uso de red"
-              htmlFor="pd-rates-grid-charge"
-              hint={<InfoTip label="Más información: Cargo uso de red" text={`${GRID_USE_CHARGE_ESTIMATE_NOTICE} ${factory.resolutionCode}, ${factory.period}.\n${chargeTip}`} />}
-            >
-              <CommitNumberField
-                id="pd-rates-grid-charge"
-                step="0.01"
-                prefix="RD$"
-                suffix="/kWh"
-                min={0}
-                max={MAX_GRID_USE_CHARGE_DOP_PER_KWH}
-                value={charge}
+            <ParamRow label="Cargo uso de red" htmlFor="pd-rates-grid-charge"
+              hint={<InfoTip label="Más información: Cargo uso de red" text={`${GRID_USE_CHARGE_ESTIMATE_NOTICE} ${factory.resolutionCode}, ${factory.period}.\n${chargeTip}`} />}>
+              <CommitNumberField id="pd-rates-grid-charge" step="0.01" prefix="RD$" suffix="/kWh" min={0} max={MAX_GRID_USE_CHARGE_DOP_PER_KWH} value={charge}
                 onCommit={(value) => updateRates({ gridUseChargeDOPPerKWh: value })}
-                right={(
-                  <FieldMenu
-                    ariaLabel={isFactory ? 'Opciones del cargo: valor de fábrica aplicado' : `Opciones del cargo: difiere del de fábrica (RD$${factory.dopPerKWh.toFixed(2)}/kWh)`}
-                    attention={!isFactory}
-                    items={[{
-                      label: isFactory ? 'Valor de fábrica aplicado' : 'Aplicar valor de fábrica',
-                      hint: `RD$${factory.dopPerKWh.toFixed(2)}`,
-                      checked: isFactory,
-                      onSelect: () => updateRates({ gridUseChargeDOPPerKWh: factory.dopPerKWh }),
-                    }]}
-                  />
-                )}
-              />
+                right={(<FieldMenu ariaLabel={isFactory ? 'Opciones del cargo: valor de fábrica aplicado' : `Opciones del cargo: difiere del de fábrica (RD$${factory.dopPerKWh.toFixed(2)}/kWh)`} attention={!isFactory} items={[{ label: isFactory ? 'Valor de fábrica aplicado' : 'Aplicar valor de fábrica', hint: `RD$${factory.dopPerKWh.toFixed(2)}`, checked: isFactory, onSelect: () => updateRates({ gridUseChargeDOPPerKWh: factory.dopPerKWh }) }]} />)} />
             </ParamRow>
           ) : (
             // Inyección cero o tarifa con potencia: no hay cargo, así que no se muestra un campo (ni un 0 editable).
@@ -128,31 +97,14 @@ export const NetMeteringFields: React.FC<NetMeteringFieldsProps> = ({ rates, ass
         </>
       ) : (
         <ParamRow label="Cargo exportación" htmlFor="pd-rates-export">
-          <Field
-            id="pd-rates-export"
-            type="number"
-            step="1"
-            mono
-            suffix="%"
-            disabled={zeroExport}
-            value={exportFeeValue(rates, assumptions.gridExportFeePct)}
-            onChange={(value) => updateRates({ gridExportFeePct: parseNumber(value) })}
-            right={<InfoTip text={exportTip} />}
-          />
+          <Field id="pd-rates-export" type="number" step="1" mono suffix="%" disabled={zeroExport} value={exportFeeValue(rates, assumptions.gridExportFeePct)}
+            onChange={(value) => updateRates({ gridExportFeePct: parseNumber(value) })} right={<InfoTip text={exportTip} />} />
         </ParamRow>
       )}
       {showsLegacySettlement && (
-        <ParamRow
-          label="Liquidar excedente anual"
-          htmlFor="pd-rates-legacy-settlement"
-          hint={<InfoTip label="Más información: Liquidar excedente anual" text={legacySettlementTip} />}
-        >
-          <SquareSwitch
-            id="pd-rates-legacy-settlement"
-            ariaLabel="Liquidar el crédito anual sobrante al 75 % del primer bloque BTS-1"
-            checked={rates.legacyAnnualSettlement === true}
-            onChange={(checked) => updateRates({ legacyAnnualSettlement: checked })}
-          />
+        <ParamRow label="Liquidar excedente anual" htmlFor="pd-rates-legacy-settlement" hint={<InfoTip label="Más información: Liquidar excedente anual" text={legacySettlementTip} />}>
+          <SquareSwitch id="pd-rates-legacy-settlement" ariaLabel="Liquidar el crédito anual sobrante al 75 % del primer bloque BTS-1" checked={rates.legacyAnnualSettlement === true}
+            onChange={(checked) => updateRates({ legacyAnnualSettlement: checked })} />
         </ParamRow>
       )}
     </>

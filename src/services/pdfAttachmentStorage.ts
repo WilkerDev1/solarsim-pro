@@ -1,12 +1,10 @@
 /**
- * 📦 PDFAttachmentStorage
- * 
- * Almacenamiento seguro de binarios de archivos PDF externos en IndexedDB.
- * Evita la saturación del límite de 5-10MB de localStorage y mantiene
- * una caché en memoria para operaciones instantáneas de exportación.
+ * Binarios de los PDF adjuntos en IndexedDB: evita el límite de 5-10 MB de localStorage y mantiene una caché en memoria
+ * para exportar al instante.
  */
 
 import { remoteAnnexCacheIndex } from '../store/sync/manualAnnexRegistry';
+import { databaseOpener, requestResult } from './indexedDb';
 
 const DB_NAME = 'solarsim_pdf_attachments';
 const DB_VERSION = 1;
@@ -26,108 +24,42 @@ const memoryCache = new Map<string, ArrayBuffer>();
 const browserIndexedDB = (): IDBFactory | undefined => (typeof window === 'undefined' ? undefined : window.indexedDB ?? undefined);
 
 export class PDFAttachmentStorageService {
-  private dbPromise: Promise<IDBDatabase> | null = null;
+  private readonly db: () => Promise<IDBDatabase>;
 
   /** `factory` se inyecta en pruebas (IndexedDB sintético); en la app es el del navegador. */
-  constructor(private readonly factory: () => IDBFactory | undefined = browserIndexedDB) {}
-
-  private getDB(): Promise<IDBDatabase> {
-    if (this.dbPromise) return this.dbPromise;
-
-    this.dbPromise = new Promise((resolve, reject) => {
-      const idb = this.factory();
-      if (!idb) {
-        reject(new Error('IndexedDB no está disponible en este entorno.'));
-        return;
-      }
-
-      const request = idb.open(DB_NAME, DB_VERSION);
-
-      request.onupgradeneeded = (event) => {
-        const db = (event.target as IDBOpenDBRequest).result;
-        if (!db.objectStoreNames.contains(STORE_NAME)) {
-          const store = db.createObjectStore(STORE_NAME, { keyPath: 'id' });
-          store.createIndex('projectId', 'projectId', { unique: false });
-        }
-      };
-
-      request.onsuccess = () => {
-        resolve(request.result);
-      };
-
-      request.onerror = () => {
-        reject(request.error);
-      };
+  constructor(private readonly factory: () => IDBFactory | undefined = browserIndexedDB) {
+    this.db = databaseOpener(factory, DB_NAME, DB_VERSION, (db) => {
+      if (!db.objectStoreNames.contains(STORE_NAME)) db.createObjectStore(STORE_NAME, { keyPath: 'id' }).createIndex('projectId', 'projectId', { unique: false });
     });
-
-    return this.dbPromise;
   }
 
-  /**
-   * Guarda un archivo PDF en IndexedDB y en la caché de memoria
-   */
-  async saveAttachment(
-    id: string,
-    projectId: string,
-    fileName: string,
-    buffer: ArrayBuffer
-  ): Promise<void> {
-    // Guardar siempre en memoria primero
+  private async store(mode: IDBTransactionMode): Promise<IDBObjectStore> {
+    return (await this.db()).transaction(STORE_NAME, mode).objectStore(STORE_NAME);
+  }
+
+  /** Guarda un PDF en IndexedDB y en la caché de memoria. Nunca lanza: sin IndexedDB vale la memoria. */
+  async saveAttachment(id: string, projectId: string, fileName: string, buffer: ArrayBuffer): Promise<void> {
     memoryCache.set(id, buffer);
     // Bytes escritos aquí son del usuario (adjuntar, volver a adjuntar…): dejan de ser una copia descargada de la cuenta y
     // ya no se purgan al cerrar sesión. El resolutor de anexos vuelve a registrar lo que él descarga después de guardarlo.
     remoteAnnexCacheIndex.forget(id);
-
     try {
-      const db = await this.getDB();
-      await new Promise<void>((resolve, reject) => {
-        const tx = db.transaction(STORE_NAME, 'readwrite');
-        const store = tx.objectStore(STORE_NAME);
-
-        const record: StoredPDFAttachment = {
-          id,
-          projectId,
-          fileName,
-          data: buffer,
-          updatedAt: new Date().toISOString(),
-        };
-
-        const req = store.put(record);
-        req.onsuccess = () => resolve();
-        req.onerror = () => reject(req.error);
-      });
+      const record: StoredPDFAttachment = { id, projectId, fileName, data: buffer, updatedAt: new Date().toISOString() };
+      await requestResult((await this.store('readwrite')).put(record));
     } catch (err) {
       console.warn('Advertencia: No se pudo persistir en IndexedDB, usando caché en memoria:', err);
     }
   }
 
-  /**
-   * Recupera los bytes de un archivo PDF por su ID (desde memoria o IndexedDB)
-   */
+  /** Bytes de un PDF por su id (memoria o IndexedDB), o `null`. */
   async getAttachment(id: string): Promise<ArrayBuffer | null> {
-    if (memoryCache.has(id)) {
-      return memoryCache.get(id)!;
-    }
-
+    const cached = memoryCache.get(id);
+    if (cached) return cached;
     try {
-      const db = await this.getDB();
-      return await new Promise<ArrayBuffer | null>((resolve, reject) => {
-        const tx = db.transaction(STORE_NAME, 'readonly');
-        const store = tx.objectStore(STORE_NAME);
-        const req = store.get(id);
-
-        req.onsuccess = () => {
-          const result = req.result as StoredPDFAttachment | undefined;
-          if (result && result.data) {
-            memoryCache.set(id, result.data);
-            resolve(result.data);
-          } else {
-            resolve(null);
-          }
-        };
-
-        req.onerror = () => reject(req.error);
-      });
+      const stored: StoredPDFAttachment | undefined = await requestResult((await this.store('readonly')).get(id));
+      if (!stored?.data) return null;
+      memoryCache.set(id, stored.data);
+      return stored.data;
     } catch (err) {
       console.warn(`Error al recuperar adjunto ${id} de IndexedDB:`, err);
       return null;
@@ -138,12 +70,7 @@ export class PDFAttachmentStorageService {
   async hasAttachment(id: string): Promise<boolean> {
     if (memoryCache.has(id)) return true;
     try {
-      const db = await this.getDB();
-      return await new Promise<boolean>((resolve) => {
-        const req = db.transaction(STORE_NAME, 'readonly').objectStore(STORE_NAME).getKey(id);
-        req.onsuccess = () => resolve(req.result !== undefined);
-        req.onerror = () => resolve(false);
-      });
+      return (await requestResult((await this.store('readonly')).getKey(id))) !== undefined;
     } catch {
       return false;
     }
@@ -157,7 +84,7 @@ export class PDFAttachmentStorageService {
   async deleteAttachmentStrict(id: string): Promise<void> {
     memoryCache.delete(id);
     if (!this.factory()) return;
-    const db = await this.getDB();
+    const db = await this.db();
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(STORE_NAME, 'readwrite');
       const req = tx.objectStore(STORE_NAME).delete(id);
@@ -183,30 +110,20 @@ export class PDFAttachmentStorageService {
     }
   }
 
-  /**
-   * Elimina todos los archivos adjuntos vinculados a un proyecto
-   */
+  /** Elimina todos los PDF adjuntos de un proyecto. */
   async clearProjectAttachments(projectId: string): Promise<void> {
     try {
-      const db = await this.getDB();
+      const store = await this.store('readwrite');
       await new Promise<void>((resolve, reject) => {
-        const tx = db.transaction(STORE_NAME, 'readwrite');
-        const store = tx.objectStore(STORE_NAME);
-        const index = store.index('projectId');
-        const req = index.openCursor(IDBKeyRange.only(projectId));
-
-        req.onsuccess = (event) => {
-          const cursor = (event.target as IDBRequest<IDBCursorWithValue>).result;
-          if (cursor) {
-            memoryCache.delete(cursor.value.id);
-            cursor.delete();
-            cursor.continue();
-          } else {
-            resolve();
-          }
+        const request = store.index('projectId').openCursor(IDBKeyRange.only(projectId));
+        request.onerror = () => reject(request.error);
+        request.onsuccess = () => {
+          const cursor = request.result;
+          if (!cursor) return resolve();
+          memoryCache.delete(cursor.value.id);
+          cursor.delete();
+          cursor.continue();
         };
-
-        req.onerror = () => reject(req.error);
       });
     } catch (err) {
       console.warn(`Error al limpiar adjuntos del proyecto ${projectId}:`, err);

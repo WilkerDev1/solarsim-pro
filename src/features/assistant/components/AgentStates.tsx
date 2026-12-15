@@ -5,19 +5,19 @@
  * secuencia real de herramientas del turno. Nunca muestran el razonamiento interno del modelo ni inventan pasos. Con
  * `prefers-reduced-motion: reduce` todo queda estático (la hoja de estilos lo garantiza).
  */
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AlertTriangle, Check, Clock, FileText, Search, X } from 'lucide-react';
 import { formatClock, formatStepDuration, phaseLabel, stepText, type TurnActivity, type TurnStep } from '../agentActivity';
 
-/** Hora actual que late cada segundo mientras `active` (cronómetros reales). */
-export function useNow(active: boolean): number {
+/** Hora actual que late cada `everyMs` (un segundo: cronómetros reales) solo mientras `active`. */
+export function useNow(active: boolean, everyMs = 1000): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (!active) return;
     setNow(Date.now());
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    const timer = window.setInterval(() => setNow(Date.now()), everyMs);
     return () => window.clearInterval(timer);
-  }, [active]);
+  }, [active, everyMs]);
   return now;
 }
 
@@ -31,9 +31,7 @@ function Star() {
 }
 
 /** Mini orbe del asistente (identidad en la conversación). */
-export function MiniOrb({ className = '' }: { className?: string }) {
-  return <span className={`aia-orb-mini ${className}`} aria-hidden="true" />;
-}
+export function MiniOrb({ className = '' }: { className?: string }) { return <span className={`aia-orb-mini ${className}`} aria-hidden="true" />; }
 
 /** 1. El modelo está respondiendo y aún no ejecuta herramientas: estrella que gira y barrido sutil del texto. */
 export function ThinkingShimmer({ label, elapsedMs }: { label: string; elapsedMs?: number }) {

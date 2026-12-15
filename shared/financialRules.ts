@@ -21,19 +21,12 @@ export function isItemItbisExonerated(item: QuotationItemFlags): boolean {
 }
 
 /** Paneles e inversores nunca llevan ITBIS; el resto del equipo (baterías) va gravado. */
-export function equipmentTypeCarriesItbis(type: string): boolean {
-  return type !== 'panel' && type !== 'inverter';
-}
+export function equipmentTypeCarriesItbis(type: string): boolean { return type !== 'panel' && type !== 'inverter'; }
 
 /** Extra items carry the project margin unless it was explicitly switched off. */
-export function appliesItemMargin(item: QuotationItemFlags): boolean {
-  return item.applyMargin !== false;
-}
+export function appliesItemMargin(item: QuotationItemFlags): boolean { return item.applyMargin !== false; }
 
-interface QuotationItemAmounts extends QuotationItemFlags {
-  quantity?: number;
-  unitPriceUSD?: number;
-}
+interface QuotationItemAmounts extends QuotationItemFlags { quantity?: number; unitPriceUSD?: number; }
 
 /**
  * Sale value and ITBIS of extra quotation items, rounded to cents. ITBIS is computed on the sale
@@ -46,8 +39,7 @@ export function customItemsTaxBreakdown(items: readonly QuotationItemAmounts[], 
   for (const item of items) {
     const sale = (item.quantity || 0) * (item.unitPriceUSD || 0) * (appliesItemMargin(item) ? marginMultiplier : 1.0);
     saleTotalUSD += sale;
-    if (isItemItbisExonerated(item)) exoneratedITBISUSD += sale * ITBIS_RATE;
-    else nonExoneratedITBISUSD += sale * ITBIS_RATE;
+    if (isItemItbisExonerated(item)) exoneratedITBISUSD += sale * ITBIS_RATE; else nonExoneratedITBISUSD += sale * ITBIS_RATE;
   }
   const cents = (value: number) => Math.round(value * 100) / 100;
   return { saleTotalUSD: cents(saleTotalUSD), exoneratedITBISUSD: cents(exoneratedITBISUSD), nonExoneratedITBISUSD: cents(nonExoneratedITBISUSD) };

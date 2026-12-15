@@ -16,10 +16,7 @@ interface FinancialsParamsSectionProps {
   updateFinancials: (financials: Partial<FinancialParams>) => void;
 }
 
-const YES_NO = [
-  { value: true, label: 'Sí' },
-  { value: false, label: 'No' },
-];
+const YES_NO = [{ value: true, label: 'Sí' }, { value: false, label: 'No' }];
 
 export const FinancialsParamsSection: React.FC<FinancialsParamsSectionProps> = ({ project, updateFinancials }) => {
   const customItems = project.financials.customItems || [];
@@ -36,48 +33,22 @@ export const FinancialsParamsSection: React.FC<FinancialsParamsSectionProps> = (
   return (
     <div className="flex flex-col gap-2.5">
       <ParamRow label="Ley 57-07 · ISR 40%" labelId="pd-ley5707">
-        <ToggleGroup
-          ariaLabel="Aplicar Ley 57-07 (crédito ISR 40%)"
-          options={YES_NO}
-          value={!!project.financials.applyLey5707}
-          onChange={(applyLey5707) => updateFinancials({ applyLey5707 })}
-        />
+        <ToggleGroup ariaLabel="Aplicar Ley 57-07 (crédito ISR 40%)" options={YES_NO} value={!!project.financials.applyLey5707} onChange={(applyLey5707) => updateFinancials({ applyLey5707 })} />
       </ParamRow>
       <ParamRow label="ITBIS exento" labelId="pd-itbis">
-        <ToggleGroup
-          ariaLabel="Exoneración de ITBIS 100% (18%)"
-          options={YES_NO}
-          value={!!project.financials.applyITBISExemption}
-          onChange={(applyITBISExemption) => updateFinancials({ applyITBISExemption })}
-        />
+        <ToggleGroup ariaLabel="Exoneración de ITBIS 100% (18%)" options={YES_NO} value={!!project.financials.applyITBISExemption} onChange={(applyITBISExemption) => updateFinancials({ applyITBISExemption })} />
       </ParamRow>
       <ParamRow label="Tasa de descuento" htmlFor="pd-discount-rate">
-        <NumberField
-          id="pd-discount-rate"
-          step="0.1"
-          suffix="%"
-          value={resolveAssumptions(project).discountRatePct}
-          onValue={(discountRatePct) => updateFinancials({ discountRatePct })}
-        />
+        <NumberField id="pd-discount-rate" step="0.1" suffix="%" value={resolveAssumptions(project).discountRatePct} onValue={(discountRatePct) => updateFinancials({ discountRatePct })} />
       </ParamRow>
 
-      <ItemsList
-        items={customItems}
-        marginMultiplier={resolveAssumptions(project).saleMarginMultiplier}
-        totals={totals}
-        onAdd={() => updateFinancials({ customItems: [...customItems, newCustomItem()] })}
+      <ItemsList items={customItems} marginMultiplier={resolveAssumptions(project).saleMarginMultiplier} totals={totals} onAdd={() => updateFinancials({ customItems: [...customItems, newCustomItem()] })}
         onUpdate={(id: string, partial: Partial<CustomQuotationItem>) => updateFinancials({ customItems: patchById(customItems, id, partial) })}
-        onRemove={(id) => updateFinancials({ customItems: removeById(customItems, id) })}
-      />
+        onRemove={(id) => updateFinancials({ customItems: removeById(customItems, id) })} />
 
-      <DiscountsList
-        discounts={customDiscounts}
-        listPriceUSD={listPriceUSD}
-        totals={totals}
-        onAdd={() => updateFinancials({ customDiscounts: [...customDiscounts, newCustomDiscount()] })}
+      <DiscountsList discounts={customDiscounts} listPriceUSD={listPriceUSD} totals={totals} onAdd={() => updateFinancials({ customDiscounts: [...customDiscounts, newCustomDiscount()] })}
         onUpdate={(id: string, partial: Partial<CustomQuotationDiscount>) => updateFinancials({ customDiscounts: patchById(customDiscounts, id, partial) })}
-        onRemove={(id) => updateFinancials({ customDiscounts: removeById(customDiscounts, id) })}
-      />
+        onRemove={(id) => updateFinancials({ customDiscounts: removeById(customDiscounts, id) })} />
     </div>
   );
 };

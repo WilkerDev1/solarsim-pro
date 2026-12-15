@@ -1,9 +1,7 @@
 /** Lógica pura del listbox de SelectField: teclado, búsqueda por letras y posición del panel. Sin DOM ni React. */
 
 /** Minúsculas y sin acentos, para comparar «María» con «maria». */
-export function normalizeSearchText(text: string): string {
-  return text.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
-}
+export function normalizeSearchText(text: string): string { return text.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim(); }
 
 export type SelectKeyAction = 'open' | 'close' | 'close-tab' | 'select' | 'move' | 'typeahead' | null;
 
@@ -50,10 +48,7 @@ export function moveActiveIndex(active: number, key: string, count: number): num
   }
 }
 
-export interface TypeAheadState {
-  buffer: string;
-  at: number;
-}
+export interface TypeAheadState { buffer: string; at: number; }
 
 export const TYPE_AHEAD_WINDOW_MS = 700;
 

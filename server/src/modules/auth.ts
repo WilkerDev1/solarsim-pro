@@ -1,22 +1,18 @@
-import { readObjectBody } from "../request.js";
 import type { Context, Hono } from "hono";
-import type { Dependencies } from "../dependencies.js";
-import bcrypt from "bcryptjs";
-import jwt from "jsonwebtoken";
-import { resolveMembership } from "../membership.js";
-import { explainRejectedSession, touchLastSeen } from "../security.js";
-import { hashPassword } from "../passwords.js";
-import { revokeUserGrants } from "./agentAccess/tokens.js";
-import { isWriterRole } from "../../../shared/permissions.js";
-import { featureSettingsForClient } from "../../../shared/applicationFeatures.js";
-import { CLIENT_HEADER } from "../../../shared/clientVersion.js";
-import {
-  resolveClientIp,
-  socketAddress,
-  type ClientIpConfig,
-} from "../../../shared/clientIp.js";
-import { FixedWindowLimiter } from "../../../shared/fixedWindowLimiter.js";
 import { bodyLimit } from "hono/body-limit";
+import bcrypt from "bcryptjs";
+import type { AuthUser, Dependencies } from "../dependencies.js";
+import { orgRoutes, refuse } from "../http/orgRoute.js";
+import { resolveMembership, sameSession } from "../membership.js";
+import { currentPrimaryOrganization } from "../operations/primaryOrganization.js";
+import { hashPassword } from "../passwords.js";
+import { readObjectBody } from "../request.js";
+import { explainRejectedSession, signSession, touchLastSeen } from "../security.js";
+import { many, one, transaction, type Row } from "../sql.js";
+import { revokeUserGrants } from "./agentAccess/tokens.js";
+import { featurePolicy } from "./organization.js";
+import { resolveClientIp, socketAddress, type ClientIpConfig } from "../../../shared/clientIp.js";
+import { FixedWindowLimiter } from "../../../shared/fixedWindowLimiter.js";
 import {
   ACCOUNT_ERROR_CODES,
   PASSWORD_MAX_LENGTH,
@@ -24,19 +20,6 @@ import {
   REGISTRATION_DISABLED_BODY,
   type SessionResponse,
 } from "../../../shared/accounts.js";
-import type { AuthUser } from "../dependencies.js";
-import { currentPrimaryOrganization } from "../operations/primaryOrganization.js";
-
-/** No primary organization marked: the server never guesses one (503 on the auth routes). */
-export const notConfigured = (c: Context) =>
-  c.json(
-    {
-      error:
-        "El servidor de SolarSim no está configurado todavía. Avisa al administrador.",
-      code: ACCOUNT_ERROR_CODES.serverNotConfigured,
-    },
-    503,
-  );
 
 /**
  * Failed sign-ins allowed per client IP and per email in each window (`POST /api/auth/login`). The IP comes from
@@ -52,14 +35,25 @@ const sessionBody = (token: string, user: AuthUser): SessionResponse => ({
   success: true,
   token,
   user,
-  ...(user.mustChangePassword
-    ? { code: ACCOUNT_ERROR_CODES.passwordChangeRequired }
-    : {}),
+  ...(user.mustChangePassword ? { code: ACCOUNT_ERROR_CODES.passwordChangeRequired } : {}),
 });
 
-/** A sign-in is an email and a password: anything bigger is refused before it is read. */
-const LOGIN_MAX_BODY_BYTES = 16 * 1024;
+const CREDENTIALS_CHANGED = "Tu contraseña o tu acceso cambiaron: vuelve a iniciar sesión.";
+const ACCOUNT_DISABLED = "Esta cuenta ha sido desactivada por el administrador";
+/** What `/me` and `/refresh` say for each reason of `explainRejectedSession`. */
+const REJECTED_SESSION: Record<string, string> = {
+  [ACCOUNT_ERROR_CODES.accountDisabled]: ACCOUNT_DISABLED,
+  [ACCOUNT_ERROR_CODES.credentialsChanged]: CREDENTIALS_CHANGED,
+  [ACCOUNT_ERROR_CODES.sessionExpired]: "Tu sesión caducó: vuelve a iniciar sesión.",
+};
+
 const MAX_EMAIL_LENGTH = 254;
+/** A sign-in is an email and a password: anything bigger is refused before it is read. */
+const credentialsBody = bodyLimit({
+  maxSize: 16 * 1024,
+  onError: (c) => c.json({ error: "Solicitud demasiado grande" }, 413),
+});
+const text = (value: unknown) => (typeof value === "string" ? value : "");
 let dummyHash: Promise<string> | undefined;
 
 export function registerAuthRoutes(
@@ -67,378 +61,175 @@ export function registerAuthRoutes(
   deps: Dependencies,
   clientIpConfig: ClientIpConfig = { trustedProxies: [] },
 ): void {
-  const { pool, authenticate, jwtSecret: JWT_SECRET, refreshWindowDays } = deps;
+  const { pool, authenticate, jwtSecret, refreshWindowDays } = deps;
+  const api = orgRoutes(app, deps);
   // Solo Electsun: accounts are created by an ADMIN. Closed before the body is read; same body as the web edge.
-  app.post("/api/auth/register", (c) =>
-    c.json(REGISTRATION_DISABLED_BODY, 403),
-  );
+  app.post("/api/auth/register", (c) => c.json(REGISTRATION_DISABLED_BODY, 403));
 
-  const clientIp = (c: Context) =>
-    resolveClientIp(
-      socketAddress(c.env),
-      (name) => c.req.header(name),
-      clientIpConfig,
-    );
-  const failuresByIp = new FixedWindowLimiter(
-    LOGIN_RATE_LIMITS.perIp.failures,
-    LOGIN_RATE_LIMITS.perIp.windowMs,
-  );
-  const failuresByEmail = new FixedWindowLimiter(
-    LOGIN_RATE_LIMITS.perEmail.failures,
-    LOGIN_RATE_LIMITS.perEmail.windowMs,
-  );
+  const { perIp, perEmail } = LOGIN_RATE_LIMITS;
+  const failuresByIp = new FixedWindowLimiter(perIp.failures, perIp.windowMs);
+  const failuresByEmail = new FixedWindowLimiter(perEmail.failures, perEmail.windowMs);
   // Compared when the email is unknown: same bcrypt cost as a real account, so timing reveals nothing. Computed once
   // per process while the routes register, so the first unknown email does not pay for it.
   dummyHash ??= bcrypt.hash(crypto.randomUUID(), 12);
-  const invalidCredentials = (c: Context) =>
-    c.json(
-      { error: "Credenciales inválidas", code: "invalid_credentials" },
-      401,
-    );
-  const tooMany = (c: Context, limiter: FixedWindowLimiter, key: string) => {
-    c.header("Retry-After", String(limiter.retryAfter(key)));
-    return c.json(
-      {
-        error:
-          "Demasiados intentos de inicio de sesión. Espera unos minutos e inténtalo de nuevo.",
-        code: "rate_limited",
-      },
-      429,
-    );
+
+  /** No primary organization marked: the server never guesses one (503 on the auth routes). */
+  const requirePrimaryOrganization = async () => {
+    if (!(await currentPrimaryOrganization(pool)))
+      refuse(503, "El servidor de SolarSim no está configurado todavía. Avisa al administrador.", {
+        code: ACCOUNT_ERROR_CODES.serverNotConfigured,
+      });
   };
 
-  app.post(
-    "/api/auth/login",
-    bodyLimit({
-      maxSize: LOGIN_MAX_BODY_BYTES,
-      onError: (c) => c.json({ error: "Solicitud demasiado grande" }, 413),
-    }),
-    async (c) => {
-      const body = await readObjectBody(c);
-      const email =
-        typeof body?.email === "string" ? body.email.trim().toLowerCase() : "";
-      const password = typeof body?.password === "string" ? body.password : "";
-      if (!email || !password) {
-        return c.json({ error: "Correo y contraseña requeridos" }, 400);
-      }
-      // Limiter keys stay small: longer is not an address (RFC 5321).
-      if (email.length > MAX_EMAIL_LENGTH)
-        return c.json({ error: "Correo inválido" }, 400);
+  /**
+   * Runs one password check within the limits of its email and IP. Only a wrong credential (`fail`) keeps its
+   * reservation; success and server errors give it back.
+   */
+  const limited = async <T>(c: Context, email: string, check: (fail: () => void) => Promise<T>): Promise<T> => {
+    // Rejected requests count nothing: a locked email never spends the IP allowance. Checking and reserving
+    // happen without an await in between, so a concurrent burst cannot reserve past the limits.
+    const ip = resolveClientIp(socketAddress(c.env), (name) => c.req.header(name), clientIpConfig);
+    const reservations = [
+      { limiter: failuresByEmail, key: email },
+      { limiter: failuresByIp, key: ip },
+    ];
+    const exceeded = reservations.find(({ limiter, key }) => limiter.exceeded(key));
+    if (exceeded) {
+      c.header("Retry-After", String(exceeded.limiter.retryAfter(exceeded.key)));
+      refuse(429, "Demasiados intentos de inicio de sesión. Espera unos minutos e inténtalo de nuevo.", {
+        code: "rate_limited",
+      });
+    }
+    for (const { limiter, key } of reservations) limiter.take(key);
+    let failed = false;
+    try {
+      return await check(() => void (failed = true));
+    } finally {
+      if (!failed) for (const { limiter, key } of reservations) limiter.refund(key);
+    }
+  };
 
-      if (!(await currentPrimaryOrganization(pool))) return notConfigured(c);
-      // Rejected requests count nothing: a locked email never spends the IP allowance. Checking and reserving
-      // happen without an await in between, so a concurrent burst cannot reserve past the limits.
-      const ip = clientIp(c);
-      if (failuresByEmail.exceeded(email))
-        return tooMany(c, failuresByEmail, email);
-      if (failuresByIp.exceeded(ip)) return tooMany(c, failuresByIp, ip);
-      failuresByIp.take(ip);
-      failuresByEmail.take(email);
-      // Only a failed sign-in keeps its reservation; success and server errors give it back.
-      let failed = false;
-      try {
-        const user = (
-          await pool.query(
-            "SELECT id, organization_id, password_hash, auth_version, is_active FROM users WHERE email = $1",
-            [email],
-          )
-        ).rows[0];
-        // The password is checked first: a wrong one says the same for unknown, active and disabled accounts.
-        const isValid = await bcrypt.compare(
-          password,
-          user?.password_hash ?? (await dummyHash!),
-        );
-        if (!user || !isValid) {
-          failed = true;
-          return invalidCredentials(c);
-        }
-        if (!user.is_active) {
-          failed = true;
-          return c.json(
-            {
-              error: "Esta cuenta ha sido desactivada por el administrador",
-              code: "account_disabled",
-            },
-            403,
-          );
-        }
-
-        // Only the account's own organization, and only while it is the primary one: never another membership.
-        const context = await resolveMembership(
-          pool,
-          user.id,
-          user.organization_id,
-        );
-        if (
-          !context ||
-          (context.authVersion ?? 0) !== (user.auth_version ?? 0)
-        ) {
-          failed = true;
-          if (!(await currentPrimaryOrganization(pool)))
-            return notConfigured(c);
-          return c.json(
-            {
-              error:
-                "Tu organización ya no tiene acceso a SolarSim. Pide una cuenta al administrador de Electsun.",
-              code: ACCOUNT_ERROR_CODES.organizationRetired,
-            },
-            403,
-          );
-        }
-        // Only last_login_at: never users.version nor updated_at, which clients read.
-        await pool.query(
-          "UPDATE users SET last_login_at=clock_timestamp() WHERE id=$1",
-          [user.id],
-        );
-        failuresByEmail.reset(email);
-        const token = jwt.sign(context, JWT_SECRET, {
-          expiresIn: "7d",
-          algorithm: "HS256",
-        });
-        return c.json(sessionBody(token, context));
-      } finally {
-        if (!failed) {
-          failuresByIp.refund(ip);
-          failuresByEmail.refund(email);
-        }
+  app.post("/api/auth/login", credentialsBody, async (c) => {
+    const body = await readObjectBody(c);
+    const email = text(body.email).trim().toLowerCase();
+    const password = text(body.password);
+    if (!email || !password) refuse(400, "Correo y contraseña requeridos");
+    // Limiter keys stay small: longer is not an address (RFC 5321).
+    if (email.length > MAX_EMAIL_LENGTH) refuse(400, "Correo inválido");
+    await requirePrimaryOrganization();
+    return limited(c, email, async (fail) => {
+      const sql = "SELECT id, organization_id, password_hash, auth_version, is_active FROM users WHERE email = $1";
+      const user = await one(pool, sql, [email]);
+      // The password is checked first: a wrong one says the same for unknown, active and disabled accounts.
+      const isValid = await bcrypt.compare(password, user?.password_hash ?? (await dummyHash!));
+      if (!user || !isValid) {
+        fail();
+        return refuse(401, "Credenciales inválidas", { code: "invalid_credentials" });
       }
-    },
-  );
+      if (!user.is_active) {
+        fail();
+        refuse(403, ACCOUNT_DISABLED, { code: "account_disabled" });
+      }
+      // Only the account's own organization, and only while it is the primary one: never another membership.
+      const context = await resolveMembership(pool, user.id, user.organization_id);
+      if (!context || !sameSession(context, { authVersion: user.auth_version ?? 0 })) {
+        fail();
+        await requirePrimaryOrganization();
+        return refuse(
+          403,
+          "Tu organización ya no tiene acceso a SolarSim. Pide una cuenta al administrador de Electsun.",
+          { code: ACCOUNT_ERROR_CODES.organizationRetired },
+        );
+      }
+      // Only last_login_at: never users.version nor updated_at, which clients read.
+      await pool.query("UPDATE users SET last_login_at=clock_timestamp() WHERE id=$1", [user.id]);
+      failuresByEmail.reset(email);
+      return c.json(sessionBody(signSession(context, jwtSecret), context));
+    });
+  });
 
   /**
    * `/me` and `/refresh` explain a rejected session (`explainRejectedSession`) so a client knows how to reconnect, and
    * answer an account with a temporary password with the flag and `code: password_change_required`.
    */
-  const rejectedSession = async (c: Context, fallback: string) => {
-    if (!(await currentPrimaryOrganization(pool))) return notConfigured(c);
-    const { status, code } = await explainRejectedSession(
-      pool,
-      c,
-      JWT_SECRET,
-      refreshWindowDays,
-    );
-    const error =
-      code === ACCOUNT_ERROR_CODES.accountDisabled
-        ? "Esta cuenta ha sido desactivada por el administrador"
-        : code === ACCOUNT_ERROR_CODES.credentialsChanged
-          ? "Tu contraseña o tu acceso cambiaron: vuelve a iniciar sesión."
-          : code === ACCOUNT_ERROR_CODES.sessionExpired
-            ? "Tu sesión caducó: vuelve a iniciar sesión."
-            : fallback;
-    return c.json(code ? { error, code } : { error }, status);
-  };
-  const renewedSession = async (c: Context, user: AuthUser) => {
+  const renewSession = (rejected: string) => async (c: Context) => {
+    const user = await authenticate(c);
+    if (!user) {
+      await requirePrimaryOrganization();
+      const { status, code } = await explainRejectedSession(pool, c, jwtSecret, refreshWindowDays);
+      return refuse(status, (code && REJECTED_SESSION[code]) || rejected, code ? { code } : {});
+    }
     await touchLastSeen(pool, user.id);
-    const token = jwt.sign(user, JWT_SECRET, {
-      expiresIn: "7d",
-      algorithm: "HS256",
-    });
+    const token = signSession(user, jwtSecret);
     c.header("X-Renewed-Token", token);
     return c.json(sessionBody(token, user));
   };
-
-  app.get("/api/auth/me", async (c) => {
-    const authUser = await authenticate(c);
-    if (!authUser)
-      return rejectedSession(c, "No autorizado / Token inválido o expirado");
-    return renewedSession(c, authUser);
-  });
-
-  app.post("/api/auth/refresh", async (c) => {
-    const user = await authenticate(c);
-    if (!user)
-      return rejectedSession(
-        c,
-        "Token inválido, revocado o fuera del período de renovación",
-      );
-    return renewedSession(c, user);
-  });
+  app.get("/api/auth/me", renewSession("No autorizado / Token inválido o expirado"));
+  app.post("/api/auth/refresh", renewSession("Token inválido, revocado o fuera del período de renovación"));
 
   /**
    * The account's own password change (also with a temporary password). Same limiter as the sign-in: a wrong current
    * password counts as a failed sign-in of that email and IP. Raises `auth_version` (every other token and agent grant
    * of the account stops), clears `must_change_password` and returns the new session token.
    */
-  app.post(
-    "/api/auth/password",
-    bodyLimit({
-      maxSize: LOGIN_MAX_BODY_BYTES,
-      onError: (c) => c.json({ error: "Solicitud demasiado grande" }, 413),
-    }),
-    async (c) => {
-      const user = await authenticate(c);
-      if (!user || user.agent) return c.json({ error: "No autorizado" }, 401);
-      const body = await readObjectBody(c);
-      const currentPassword =
-        typeof body?.currentPassword === "string" ? body.currentPassword : "";
-      const newPassword =
-        typeof body?.newPassword === "string" ? body.newPassword : "";
-      if (!currentPassword)
-        return c.json(
-          {
-            error: "Escribe tu contraseña actual.",
-            code: ACCOUNT_ERROR_CODES.currentPasswordRequired,
-          },
-          400,
-        );
-      if (
-        newPassword.length < PASSWORD_MIN_LENGTH ||
-        newPassword.length > PASSWORD_MAX_LENGTH
-      )
-        return c.json(
-          {
-            error: `La contraseña nueva debe tener entre ${PASSWORD_MIN_LENGTH} y ${PASSWORD_MAX_LENGTH} caracteres.`,
-            code: ACCOUNT_ERROR_CODES.passwordTooShort,
-          },
-          400,
-        );
-      const ip = clientIp(c);
-      const email = user.email.toLowerCase();
-      if (failuresByEmail.exceeded(email))
-        return tooMany(c, failuresByEmail, email);
-      if (failuresByIp.exceeded(ip)) return tooMany(c, failuresByIp, ip);
-      failuresByIp.take(ip);
-      failuresByEmail.take(email);
-      let failed = false;
-      const client = await pool.connect();
-      try {
-        await client.query("BEGIN");
-        const row = (
-          await client.query(
-            "SELECT password_hash FROM users WHERE id=$1 FOR UPDATE",
-            [user.id],
-          )
-        ).rows[0];
+  api.post("/api/auth/password", { sessionOnly: true, use: credentialsBody }, async ({ c, user, body }) => {
+    const data = await body();
+    const currentPassword = text(data.currentPassword);
+    const newPassword = text(data.newPassword);
+    if (!currentPassword)
+      refuse(400, "Escribe tu contraseña actual.", { code: ACCOUNT_ERROR_CODES.currentPasswordRequired });
+    if (newPassword.length < PASSWORD_MIN_LENGTH || newPassword.length > PASSWORD_MAX_LENGTH)
+      refuse(400, `La contraseña nueva debe tener entre ${PASSWORD_MIN_LENGTH} y ${PASSWORD_MAX_LENGTH} caracteres.`, {
+        code: ACCOUNT_ERROR_CODES.passwordTooShort,
+      });
+    const renewed = await limited(c, user.email.toLowerCase(), (fail) =>
+      transaction(pool, async (db) => {
+        const row = await one(db, "SELECT password_hash FROM users WHERE id=$1 FOR UPDATE", [user.id]);
         // Revalidated under the row lock: a reset or suspension that landed meanwhile wins.
-        const current = await resolveMembership(
-          client,
-          user.id,
-          user.organizationId,
-        );
-        if (
-          !row ||
-          !current ||
-          (current.authVersion ?? 0) !== (user.authVersion ?? 0)
-        ) {
-          await client.query("ROLLBACK");
-          return c.json(
-            {
-              error:
-                "Tu contraseña o tu acceso cambiaron: vuelve a iniciar sesión.",
-              code: ACCOUNT_ERROR_CODES.credentialsChanged,
-            },
-            401,
-          );
-        }
+        const current = await resolveMembership(db, user.id, user.organizationId);
+        if (!row || !current || !sameSession(current, user))
+          return refuse(401, CREDENTIALS_CHANGED, { code: ACCOUNT_ERROR_CODES.credentialsChanged });
         if (!(await bcrypt.compare(currentPassword, row.password_hash))) {
-          failed = true;
-          await client.query("ROLLBACK");
-          return c.json(
-            {
-              error: "La contraseña actual no es correcta.",
-              code: ACCOUNT_ERROR_CODES.wrongCurrentPassword,
-            },
-            400,
-          );
+          fail();
+          refuse(400, "La contraseña actual no es correcta.", { code: ACCOUNT_ERROR_CODES.wrongCurrentPassword });
         }
-        if (await bcrypt.compare(newPassword, row.password_hash)) {
-          await client.query("ROLLBACK");
-          return c.json(
-            {
-              error: "La contraseña nueva debe ser distinta de la actual.",
-              code: ACCOUNT_ERROR_CODES.passwordUnchanged,
-            },
-            400,
-          );
-        }
-        await client.query(
+        if (await bcrypt.compare(newPassword, row.password_hash))
+          refuse(400, "La contraseña nueva debe ser distinta de la actual.", {
+            code: ACCOUNT_ERROR_CODES.passwordUnchanged,
+          });
+        await db.query(
           `UPDATE users SET password_hash=$1,must_change_password=FALSE,password_changed_at=clock_timestamp(),
            auth_version=auth_version+1,version=version+1,updated_at=clock_timestamp() WHERE id=$2`,
           [await hashPassword(newPassword), user.id],
         );
-        await revokeUserGrants(client, user.id);
-        const renewed = await resolveMembership(
-          client,
-          user.id,
-          user.organizationId,
-        );
-        await client.query("COMMIT");
-        const token = jwt.sign(renewed!, JWT_SECRET, {
-          expiresIn: "7d",
-          algorithm: "HS256",
-        });
-        c.header("Cache-Control", "no-store");
-        c.header("X-Renewed-Token", token);
-        return c.json(sessionBody(token, renewed!));
-      } catch (error) {
-        await client.query("ROLLBACK");
-        throw error;
-      } finally {
-        client.release();
-        if (!failed) {
-          failuresByIp.refund(ip);
-          failuresByEmail.refund(email);
-        }
-      }
-    },
+        await revokeUserGrants(db, user.id);
+        return (await resolveMembership(db, user.id, user.organizationId))!;
+      }),
+    );
+    const token = signSession(renewed, jwtSecret);
+    c.header("Cache-Control", "no-store");
+    c.header("X-Renewed-Token", token);
+    return sessionBody(token, renewed);
+  });
+
+  /** What the proposal viewer (Worker) needs to know about who publishes or reads the share history. */
+  const authorization = (c: Context, user: AuthUser, policy: Row, extra: object = {}) => ({
+    ...{ success: true, userId: user.id, userName: user.name, organizationId: user.organizationId, ...extra },
+    featurePolicy: featurePolicy(c, policy),
+  });
+  const policySql = "SELECT feature_policy_version,feature_settings FROM organizations WHERE id=$1";
+  api.post("/api/auth/share-history-authorization", async ({ c, user }) => {
+    const policy = await one(pool, policySql, [user.organizationId]);
+    if (!policy) return refuse(403, "Organización no disponible");
+    const authors = await many(
+      pool,
+      `SELECT u.id,u.name FROM users u WHERE u.organization_id=$1 OR EXISTS(SELECT 1 FROM organization_memberships m WHERE m.organization_id=$1 AND m.user_id=u.id)`,
+      [user.organizationId],
+    );
+    return authorization(c, user, policy, { authors });
+  });
+  const denied = "El rol Lector no puede publicar propuestas";
+  api.post("/api/auth/share-authorization", { role: "writer", denied }, async ({ c, user }) =>
+    authorization(c, user, (await one(pool, policySql, [user.organizationId]))!),
   );
-  app.post("/api/auth/share-history-authorization", async (c) => {
-    const user = await authenticate(c);
-    if (!user) return c.json({ error: "No autorizado" }, 401);
-    const policy = (
-      await pool.query(
-        "SELECT feature_policy_version,feature_settings FROM organizations WHERE id=$1",
-        [user.organizationId],
-      )
-    ).rows[0];
-    if (!policy) return c.json({ error: "Organización no disponible" }, 403);
-    const authors = (
-      await pool.query(
-        `SELECT u.id,u.name FROM users u WHERE u.organization_id=$1 OR EXISTS(SELECT 1 FROM organization_memberships m WHERE m.organization_id=$1 AND m.user_id=u.id)`,
-        [user.organizationId],
-      )
-    ).rows;
-    return c.json({
-      success: true,
-      userId: user.id,
-      userName: user.name,
-      organizationId: user.organizationId,
-      authors,
-      featurePolicy: {
-        version: policy.feature_policy_version,
-        settings: featureSettingsForClient(
-          policy.feature_settings,
-          c.req.header(CLIENT_HEADER),
-        ),
-      },
-    });
-  });
-  app.post("/api/auth/share-authorization", async (c) => {
-    const user = await authenticate(c);
-    if (!user) return c.json({ error: "No autorizado" }, 401);
-    if (!isWriterRole(user.role))
-      return c.json(
-        { error: "El rol Lector no puede publicar propuestas" },
-        403,
-      );
-    const policy = (
-      await pool.query(
-        "SELECT feature_policy_version, feature_settings FROM organizations WHERE id=$1",
-        [user.organizationId],
-      )
-    ).rows[0];
-    return c.json({
-      success: true,
-      userId: user.id,
-      userName: user.name,
-      organizationId: user.organizationId,
-      featurePolicy: {
-        version: policy.feature_policy_version,
-        settings: featureSettingsForClient(
-          policy.feature_settings,
-          c.req.header(CLIENT_HEADER),
-        ),
-      },
-    });
-  });
 }

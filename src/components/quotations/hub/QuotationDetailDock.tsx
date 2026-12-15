@@ -31,8 +31,7 @@ function issueMessage(issue: QuotationSyncIssue): string | null {
       return text(`El servidor rechazó el último cambio: ${withPeriod(issue.error ?? 'sin motivo')}`, '«Usar la del servidor» descarta tus cambios locales; «Conservar la mía» lo reintenta.');
     case 'deletion_rejected':
       return text(`El servidor rechazó eliminarla: ${withPeriod(issue.error ?? 'sin motivo')}`, '«Usar la del servidor» la conserva; «Conservar la mía» reintenta eliminarla.');
-    default:
-      return null;
+    default: return null;
   }
 }
 
@@ -123,27 +122,15 @@ export function QuotationDetailDock({ quotation, today, readOnly, onDuplicated, 
   ].filter(Boolean);
 
   return (
-    <aside
-      className={`qh-panel qh-dock${sheet ? ' qh-dock-sheet' : ''}`}
-      aria-label="Detalle de la cotización seleccionada"
-      {...(sheet ? { role: 'dialog', 'aria-modal': true } : {})}
-    >
+    <aside className={`qh-panel qh-dock${sheet ? ' qh-dock-sheet' : ''}`} aria-label="Detalle de la cotización seleccionada" {...(sheet ? { role: 'dialog', 'aria-modal': true } : {})}>
       <div className="qh-dock-head">
-        {sheet ? (
-          <button ref={back} type="button" className="qh-sheet-back" onClick={onClose}>
-            <ArrowLeft className="h-5 w-5" aria-hidden="true" />Cotizaciones
-          </button>
-        ) : <h2>Detalle</h2>}
+        {sheet ? <button ref={back} type="button" className="qh-sheet-back" onClick={onClose}><ArrowLeft className="h-5 w-5" aria-hidden="true" />Cotizaciones</button> : <h2>Detalle</h2>}
         <div className="qh-dock-actions">
           <button type="button" className="qh-btn" onClick={() => openQuotation(quotation.id)}>
             {readOnly ? <Eye className="h-4 w-4" aria-hidden="true" /> : <PencilLine className="h-4 w-4" aria-hidden="true" />}
             {readOnly ? 'Ver' : 'Editar'}
           </button>
-          {!readOnly && (
-            <button type="button" className="qh-btn" onClick={duplicate}>
-              <Copy className="h-4 w-4" aria-hidden="true" />Duplicar
-            </button>
-          )}
+          {!readOnly && <button type="button" className="qh-btn" onClick={duplicate}><Copy className="h-4 w-4" aria-hidden="true" />Duplicar</button>}
         </div>
       </div>
 
@@ -157,9 +144,7 @@ export function QuotationDetailDock({ quotation, today, readOnly, onDuplicated, 
                 <button type="button" className="qh-btn" onClick={() => resolveQuotationConflict(quotation.id, 'accept_server')}>Usar la del servidor</button>
                 {!readOnly && <button type="button" className="qh-btn" onClick={() => resolveQuotationConflict(quotation.id, 'keep_local')}>Conservar la mía</button>}
               </div>
-            ) : (
-              <p className="qh-muted" style={{ marginTop: 8, color: 'inherit' }}>Este cambio es de otra cuenta de este equipo; solo esa cuenta puede resolverlo.</p>
-            )}
+            ) : <p className="qh-muted" style={{ marginTop: 8, color: 'inherit' }}>Este cambio es de otra cuenta de este equipo; solo esa cuenta puede resolverlo.</p>}
           </div>
         )}
         {issue?.kind === 'pending' && <p className="qh-muted">Cambios pendientes de publicar en el servidor.</p>}
@@ -192,14 +177,10 @@ export function QuotationDetailDock({ quotation, today, readOnly, onDuplicated, 
 
           <section aria-label="Ítems">
             <h4 className="qh-section-title">Ítems</h4>
-            {quotation.items.length === 0 ? (
-              <p className="qh-muted">Sin ítems todavía.</p>
-            ) : (
+            {quotation.items.length === 0 ? <p className="qh-muted">Sin ítems todavía.</p> : (
               <div className="qh-items">
                 <table>
-                  <thead>
-                    <tr><th scope="col">Descripción</th><th scope="col">Precio</th><th scope="col">Cant.</th><th scope="col">Total</th></tr>
-                  </thead>
+                  <thead><tr><th scope="col">Descripción</th><th scope="col">Precio</th><th scope="col">Cant.</th><th scope="col">Total</th></tr></thead>
                   <tbody>
                     {quotation.items.map((item, index) => {
                       const line = totals.lines[index];
@@ -247,9 +228,7 @@ export function QuotationDetailDock({ quotation, today, readOnly, onDuplicated, 
 
           <div className="qh-text-block">
             <h4>Adjuntos</h4>
-            {quotation.attachments.length === 0 ? (
-              <p className="qh-muted">Sin adjuntos.</p>
-            ) : (
+            {quotation.attachments.length === 0 ? <p className="qh-muted">Sin adjuntos.</p> : (
               <ul className="qh-attachments">
                 {quotation.attachments.map((attachment) => (
                   <li key={attachment.id}>
@@ -268,16 +247,9 @@ export function QuotationDetailDock({ quotation, today, readOnly, onDuplicated, 
         <div className="qh-dock-footer">
           <div className="qh-dock-actions" role="group" aria-label="Cambiar estado">
             {transitions.map((action, index) => (
-              <button
-                key={action.to}
-                type="button"
-                className={`qh-btn ${action.to === 'void' ? 'qh-btn-danger' : index === 0 ? 'qh-btn-primary' : ''}`}
-                onClick={() => void changeStatus(action.to, action.label)}
-              >{action.label}</button>
+              <button key={action.to} type="button" className={`qh-btn ${action.to === 'void' ? 'qh-btn-danger' : index === 0 ? 'qh-btn-primary' : ''}`} onClick={() => void changeStatus(action.to, action.label)}>{action.label}</button>
             ))}
-            <button type="button" className="qh-btn qh-btn-danger" onClick={() => void remove()} style={{ marginLeft: 'auto' }}>
-              <Trash2 className="h-4 w-4" aria-hidden="true" />Eliminar
-            </button>
+            <button type="button" className="qh-btn qh-btn-danger" onClick={() => void remove()} style={{ marginLeft: 'auto' }}><Trash2 className="h-4 w-4" aria-hidden="true" />Eliminar</button>
           </div>
           {error?.near === 'footer' && <p className="qh-notice qh-notice-error" role="alert">{error.text}</p>}
         </div>

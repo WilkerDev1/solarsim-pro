@@ -46,10 +46,7 @@ export interface CatalogLineResult {
   notice: string | null;
 }
 
-export const CATALOG_PRICE_NOTICES = {
-  generic: 'precio genérico, sin proveedor',
-  none: 'sin precio en el catálogo: la línea entra con precio 0',
-} as const;
+export const CATALOG_PRICE_NOTICES = { generic: 'precio genérico, sin proveedor', none: 'sin precio en el catálogo: la línea entra con precio 0' } as const;
 
 /** Nombre visible del equipo en el catálogo; sin él, marca y serie. */
 export function catalogItemDescription(item: Pick<SolarEquipmentItem, 'displayName' | 'brand' | 'modelSeries'>): string {
@@ -70,15 +67,8 @@ export function catalogSalePrice(item: SolarEquipmentItem, context: CatalogLineC
 export function catalogQuotationLine(item: SolarEquipmentItem, context: CatalogLineContext, newId: IdFactory): CatalogLineResult {
   const price = catalogSalePrice(item, context);
   const line: QuotationLine = {
-    id: newId(),
-    kind: 'item',
-    description: catalogItemDescription(item),
-    quantity: 1,
-    unit: DEFAULT_LINE_UNIT,
-    unitPriceCents: price.cents,
-    discountPct: 0,
-    taxable: equipmentTypeCarriesItbis(item.type),
-    catalogItemId: item.id,
+    id: newId(), kind: 'item', description: catalogItemDescription(item), quantity: 1, unit: DEFAULT_LINE_UNIT, unitPriceCents: price.cents,
+    discountPct: 0, taxable: equipmentTypeCarriesItbis(item.type), catalogItemId: item.id,
   };
   return {
     line,

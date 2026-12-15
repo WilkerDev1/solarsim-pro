@@ -4,30 +4,27 @@ import { applyAnnexPlan, dismissAnnex, planDatasheetAnnexes, unresolvedEquipment
 import { PDFAttachmentStorage } from '../../services/pdfAttachmentStorage';
 import { PDFMergeService } from '../../services/pdfMergeService';
 import { detectChatFileType, missingChatFileMessage, resolveChatFile, CHAT_FILE_LIMITS } from '../assistant/chatFiles';
-import { findVisibleProject, fingerprint, pickFields, requireEditableProject, store, type NativeHandler, type NativePlan } from './nativeTools';
+import { editProject, findVisibleProject, ready, requireEditableProject, store, type NativeHandler, type NativePlan } from './nativeTools';
 
-const FIELDS = ['customization'] as const;
+type Customization = NonNullable<ProjectSimulation['customization']>;
 
 /** Rewrites `customization` of any proposal by id, recording the previous value for undo. */
-function customizationPlan(
-  proposalId: string,
-  title: string,
-  changes: NativePlan['changes'],
-  edit: (customization: NonNullable<ProjectSimulation['customization']>, project: ProjectSimulation) => Partial<NonNullable<ProjectSimulation['customization']>>,
-  afterExecute?: (project: ProjectSimulation) => void,
-): NativePlan {
-  return {
-    title, changes, targetType: 'project',
-    execute() {
-      const current = requireEditableProject(proposalId);
-      const before = pickFields(current, FIELDS);
-      store().updateProjectById(current.id, (p) => ({ customization: { ...p.customization, ...edit(p.customization || {}, p) } }));
-      const after = store().projects.find((p) => p.id === current.id)!;
-      afterExecute?.(after);
-      return { targetId: current.id, undo: { before, fields: [...FIELDS], afterFingerprint: fingerprint(pickFields(after, FIELDS)) } };
-    },
-  };
-}
+const customizationPlan = (
+  proposalId: string, title: string, changes: NativePlan['changes'],
+  edit: (customization: Customization, project: ProjectSimulation) => Partial<Customization>, afterExecute?: (projectId: string) => void,
+): NativePlan => ({
+  title, changes, targetType: 'project',
+  execute: () => editProject(proposalId, ['customization'], ({ id }) => {
+    store().updateProjectById(id, (p) => ({ customization: { ...p.customization, ...edit(p.customization || {}, p) } }));
+    afterExecute?.(id);
+  }),
+});
+
+const findAttachment = (project: ProjectSimulation, id: unknown) => {
+  const target = project.customization?.attachedPdfs?.find((a) => a.id === id);
+  if (!target) throw new Error('Anexo no encontrado. Usa list_proposal_attachments.');
+  return target;
+};
 
 const summary = (a: AttachedPDFDocument) => ({
   id: a.id, title: a.title, fileName: a.fileName, enabled: a.enabled, inTableOfContents: a.addToTableOfContents,
@@ -45,30 +42,23 @@ const syncCatalogDatasheets: NativeHandler = (args) => {
   const catalog = workspaceCatalog(s.equipmentCatalog, s.syncSettings.serverUrl, s.syncSettings.currentUser?.organizationId);
   const preview = applyAnnexPlan(project.customization || {}, planDatasheetAnnexes(project, catalog), new Date().toISOString(), unresolvedEquipmentIds(project, catalog));
   if (!preview.changed) return { data: { status: 'unchanged', attachments: (project.customization?.attachedPdfs ?? []).map(summary) } };
-  return {
-    data: { status: 'ready' },
-    plan: customizationPlan(project.id, `Fichas del catálogo: ${project.client.name}`,
-      [{ label: 'Anexos del catálogo', value: `${preview.attachedPdfs.filter((a) => a.origin === 'catalog').length} fichas` }],
-      (customization, p) => ({ attachedPdfs: applyAnnexPlan(customization, planDatasheetAnnexes(p, catalog), new Date().toISOString(), unresolvedEquipmentIds(p, catalog)).attachedPdfs })),
-  };
+  return ready(customizationPlan(project.id, `Fichas del catálogo: ${project.client.name}`,
+    [{ label: 'Anexos del catálogo', value: `${preview.attachedPdfs.filter((a) => a.origin === 'catalog').length} fichas` }],
+    (customization, p) => ({ attachedPdfs: applyAnnexPlan(customization, planDatasheetAnnexes(p, catalog), new Date().toISOString(), unresolvedEquipmentIds(p, catalog)).attachedPdfs })));
 };
 
 const setAttachmentEnabled: NativeHandler = (args) => {
   const project = requireEditableProject(args.proposalId);
-  const target = project.customization?.attachedPdfs?.find((a) => a.id === args.attachmentId);
-  if (!target) throw new Error('Anexo no encontrado. Usa list_proposal_attachments.');
+  const target = findAttachment(project, args.attachmentId);
   const patch: Partial<AttachedPDFDocument> = {
     ...(typeof args.enabled === 'boolean' ? { enabled: args.enabled } : {}),
     ...(typeof args.inTableOfContents === 'boolean' ? { addToTableOfContents: args.inTableOfContents } : {}),
     ...(typeof args.title === 'string' && args.title.trim() ? { title: args.title.trim().slice(0, 200) } : {}),
   };
   if (!Object.keys(patch).length) throw new Error('Indica enabled, inTableOfContents o title.');
-  return {
-    data: { status: 'ready' },
-    plan: customizationPlan(project.id, `Anexo «${target.title}»`,
+  return ready(customizationPlan(project.id, `Anexo «${target.title}»`,
       Object.entries(patch).map(([k, v]) => ({ label: k === 'addToTableOfContents' ? 'En el índice' : k === 'enabled' ? 'Fusionar al exportar' : 'Título', value: String(v) })),
-      (customization) => ({ attachedPdfs: (customization.attachedPdfs ?? []).map((a) => (a.id === target.id ? { ...a, ...patch } : a)) })),
-  };
+      (customization) => ({ attachedPdfs: (customization.attachedPdfs ?? []).map((a) => (a.id === target.id ? { ...a, ...patch } : a)) })));
 };
 
 const A4 = [595.28, 841.89] as const;
@@ -95,10 +85,8 @@ const attachFile: NativeHandler = async (args, ctx) => {
   if (args.fileId) {
     const file = resolveChatFile(String(args.fileId));
     if (!file) throw new Error(missingChatFileMessage(String(args.fileId)));
-    if (file.mimeType === 'application/pdf') {
-      name = file.name;
-      bytes = file.bytes;
-    } else {
+    if (file.mimeType === 'application/pdf') ({ name, bytes } = file);
+    else {
       // Una imagen del chat (factura fotografiada, ficha en PNG) se anexa como una página PDF con la imagen ajustada.
       bytes = await imageToPdf(file.bytes, file.mimeType);
       name = `${file.name.replace(/\.(png|jpe?g|webp)$/i, '')}.pdf`;
@@ -121,39 +109,24 @@ const attachFile: NativeHandler = async (args, ctx) => {
   };
   const pages = `${pageCount} ${pageCount === 1 ? 'pág.' : 'págs.'}`;
   const destination = `${project.client.name}${project.client.projectId ? ` (${project.client.projectId})` : ''} · PDF entregable`;
-  const plan = customizationPlan(
-    project.id,
-    `Anexar «${title}» al PDF entregable`,
-    [
-      { label: 'Archivo', value: `${attachment.fileName} (${pages})` },
-      { label: 'Destino', value: destination },
-    ],
+  const plan = customizationPlan(project.id, `Anexar «${title}» al PDF entregable`,
+    [{ label: 'Archivo', value: `${attachment.fileName} (${pages})` }, { label: 'Destino', value: destination }],
     (customization) => ({ attachedPdfs: [...(customization.attachedPdfs ?? []), attachment] }),
     // Memory cache is filled synchronously; IndexedDB persistence follows in the background.
-    (p) => void PDFAttachmentStorage.saveAttachment(id, p.id, attachment.fileName, bytes),
+    (projectId) => void PDFAttachmentStorage.saveAttachment(id, projectId, attachment.fileName, bytes),
   );
-  return {
-    data: { status: 'ready' },
-    plan: ctx.turnId ? { ...plan, execute: () => ({ ...plan.execute(), activity: { turnId: ctx.turnId } }) } : plan,
-  };
+  return ready(ctx.turnId ? { ...plan, execute: () => ({ ...plan.execute(), activity: { turnId: ctx.turnId } }) } : plan);
 };
 
 const removeAttachment: NativeHandler = (args) => {
   const project = requireEditableProject(args.proposalId);
-  const target = project.customization?.attachedPdfs?.find((a) => a.id === args.attachmentId);
-  if (!target) throw new Error('Anexo no encontrado. Usa list_proposal_attachments.');
-  return {
-    data: { status: 'ready' },
-    plan: customizationPlan(project.id, `Quitar anexo «${target.title}»`,
+  const target = findAttachment(project, args.attachmentId);
+  return ready(customizationPlan(project.id, `Quitar anexo «${target.title}»`,
       [{ label: 'Anexo', value: target.origin === 'catalog' ? `${target.title} (no se volverá a añadir automáticamente)` : target.title }],
-      (customization) => dismissAnnex(customization, target.id)),
-  };
+      (customization) => dismissAnnex(customization, target.id)));
 };
 
 export const ATTACHMENT_TOOL_HANDLERS: Record<string, NativeHandler> = {
-  list_proposal_attachments: listAttachments,
-  sync_catalog_datasheets: syncCatalogDatasheets,
-  set_attachment_enabled: setAttachmentEnabled,
-  attach_file_to_proposal: attachFile,
-  remove_proposal_attachment: removeAttachment,
+  list_proposal_attachments: listAttachments, sync_catalog_datasheets: syncCatalogDatasheets, set_attachment_enabled: setAttachmentEnabled,
+  attach_file_to_proposal: attachFile, remove_proposal_attachment: removeAttachment,
 };

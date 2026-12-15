@@ -12,7 +12,7 @@
  *   viva, se deshizo o está en la papelera.
  * - `assistantPanelBlock`: qué hace el panel con un modal o la papelera encima.
  */
-import type { ChangeCardInput } from '../assistantFeedback';
+import type { ChangeCardInput } from '../assistantFeedback/changeCardModel';
 import type { AssistantSessionState, SessionAssistantMessage } from './session/assistantSession';
 import type { AgentActivityEntry, PendingAgentAction } from '../../store/slices/agentSlice';
 import type { AssistantToolResponse } from '../agentTools/appAssistant/toolset';
@@ -36,10 +36,7 @@ export function turnVisibleText(message: Pick<SessionAssistantMessage, 'turn' | 
   return text || !message.progressText ? { text, progress: false } : { text: message.progressText, progress: true };
 }
 
-export interface TurnChangeCard {
-  callId: string;
-  input: ChangeCardInput;
-}
+export interface TurnChangeCard { callId: string; input: ChangeCardInput; }
 
 /**
  * Lo que dice el store en este momento: la actividad (un cambio deshecho por el modelo con `undo_change` o desde Ajustes) y

@@ -1,8 +1,7 @@
 // Minimal JSON Schema subset validator and Gemini adapter for agent tool inputs. Pure, no dependencies.
 import type { AgentToolDefinition, JsonSchema } from './types.js';
 
-const typeOf = (value: unknown): string =>
-  value === null ? 'null' : Array.isArray(value) ? 'array' : Number.isInteger(value) ? 'integer' : typeof value;
+const typeOf = (value: unknown): string => value === null ? 'null' : Array.isArray(value) ? 'array' : Number.isInteger(value) ? 'integer' : typeof value;
 
 /** Returns human-readable (Spanish) validation errors; an empty list means the value is valid. */
 export function validateJsonSchema(schema: JsonSchema, value: unknown, path = 'entrada'): string[] {

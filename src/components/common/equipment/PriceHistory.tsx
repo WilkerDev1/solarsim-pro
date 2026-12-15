@@ -83,33 +83,20 @@ function PriceChart({ rows, palette, filter, offers, currentGeneric, now, dark }
   const colors = chart.series.map((entry, index) => seriesColor(entry, index, dark));
   return (
     <div className="offers-history-chart-block">
-      <p className="offers-history-label offers-history-chart-title">
-        Precio en el tiempo · {chart.currency === 'DOP' ? 'RD$' : 'US$'} <InfoTip text={CHART_TIP} label="Cómo leer la gráfica" />
-      </p>
+      <p className="offers-history-label offers-history-chart-title">Precio en el tiempo · {chart.currency === 'DOP' ? 'RD$' : 'US$'} <InfoTip text={CHART_TIP} label="Cómo leer la gráfica" /></p>
       <div className="offers-history-chart" role="img" aria-label={summary}>
         <ResponsiveContainer width="100%" height={240}>
           <LineChart data={chart.points} margin={{ top: 10, right: 8, left: 0, bottom: 0 }}>
             <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={dark ? '#363b43' : '#dce2e8'} />
-            <XAxis
-              dataKey="time" type="number" scale="time" domain={['dataMin', 'dataMax']} tickFormatter={shortDate}
-              tick={{ fontSize: 11, fill: dark ? '#abb4c0' : '#536174' }} axisLine={false} tickLine={false}
-            />
-            <YAxis
-              width={64} tick={{ fontSize: 11, fill: dark ? '#abb4c0' : '#536174' }} axisLine={false} tickLine={false}
-              domain={[(min: number) => Math.max(0, Math.floor(min * 0.97)), (max: number) => Math.ceil(max * 1.03)]}
-            />
-            <Tooltip
-              labelFormatter={(value) => formatGenericDate(new Date(Number(value)).toISOString())}
-              formatter={(value) => format(Number(value))}
-              contentStyle={{ background: dark ? '#1c1f23' : '#fff', borderColor: dark ? '#363b43' : '#dce2e8', color: dark ? '#f1f3f5' : '#182230', fontSize: 12 }}
-            />
+            <XAxis dataKey="time" type="number" scale="time" domain={['dataMin', 'dataMax']} tickFormatter={shortDate} tick={{ fontSize: 11, fill: dark ? '#abb4c0' : '#536174' }} axisLine={false} tickLine={false} />
+            <YAxis width={64} tick={{ fontSize: 11, fill: dark ? '#abb4c0' : '#536174' }} axisLine={false} tickLine={false}
+              domain={[(min: number) => Math.max(0, Math.floor(min * 0.97)), (max: number) => Math.ceil(max * 1.03)]} />
+            <Tooltip labelFormatter={(value) => formatGenericDate(new Date(Number(value)).toISOString())} formatter={(value) => format(Number(value))}
+              contentStyle={{ background: dark ? '#1c1f23' : '#fff', borderColor: dark ? '#363b43' : '#dce2e8', color: dark ? '#f1f3f5' : '#182230', fontSize: 12 }} />
             <Legend wrapperStyle={{ fontSize: 12 }} />
             {chart.series.map((entry, index) => (
-              <Line
-                key={entry.key} dataKey={entry.key} name={entry.label} stroke={colors[index]} strokeWidth={entry.type === 'generic' ? 2.5 : 2}
-                strokeDasharray={entry.type === 'other' ? '4 3' : undefined} type={entry.step ? 'stepAfter' : 'linear'} connectNulls
-                dot={entry.step ? false : { r: 3, strokeDasharray: '' }} isAnimationActive={false}
-              />
+              <Line key={entry.key} dataKey={entry.key} name={entry.label} stroke={colors[index]} strokeWidth={entry.type === 'generic' ? 2.5 : 2} strokeDasharray={entry.type === 'other' ? '4 3' : undefined}
+                type={entry.step ? 'stepAfter' : 'linear'} connectNulls dot={entry.step ? false : { r: 3, strokeDasharray: '' }} isAnimationActive={false} />
             ))}
           </LineChart>
         </ResponsiveContainer>
@@ -124,8 +111,7 @@ const CURRENCY_OPTIONS: [HistoryFilterState['currency'], string][] = [['all', 'T
 /** Barra de filtros (controlada): rango, tipo de precio, proveedores y moneda. */
 export function PriceHistoryFilters({ value, supplierOptions, onChange }: { value: HistoryFilterState; supplierOptions: readonly string[]; onChange: (next: HistoryFilterState) => void }) {
   const set = (patch: Partial<HistoryFilterState>) => onChange({ ...value, ...patch });
-  const toggleSupplier = (name: string) =>
-    set({ suppliers: value.suppliers.includes(name) ? value.suppliers.filter((entry) => entry !== name) : [...value.suppliers, name] });
+  const toggleSupplier = (name: string) => set({ suppliers: value.suppliers.includes(name) ? value.suppliers.filter((entry) => entry !== name) : [...value.suppliers, name] });
   return (
     <div className="offers-history-filters" data-history-filters>
       <label className="offers-history-field">
@@ -150,9 +136,7 @@ export function PriceHistoryFilters({ value, supplierOptions, onChange }: { valu
         <legend>Tipo de precio</legend>
         <div role="radiogroup" aria-label="Tipo de precio">
           {TYPE_OPTIONS.map(([type, label]) => (
-            <button key={type} type="button" role="radio" aria-checked={value.type === type} data-active={value.type === type ? 'true' : undefined} onClick={() => set({ type })}>
-              {label}
-            </button>
+            <button key={type} type="button" role="radio" aria-checked={value.type === type} data-active={value.type === type ? 'true' : undefined} onClick={() => set({ type })}>{label}</button>
           ))}
         </div>
       </fieldset>
@@ -171,9 +155,7 @@ export function PriceHistoryFilters({ value, supplierOptions, onChange }: { valu
               {name}
             </label>
           ))}
-          {value.suppliers.length > 0 && (
-            <button type="button" className="offers-link" onClick={() => set({ suppliers: [] })}>Todos</button>
-          )}
+          {value.suppliers.length > 0 && <button type="button" className="offers-link" onClick={() => set({ suppliers: [] })}>Todos</button>}
         </fieldset>
       )}
     </div>
@@ -227,8 +209,7 @@ export function PriceHistoryContent({ rows: allRows, currentId: currentIdProp, s
     status === 'loading' ? 'Cargando historial…'
       : status === 'offline' ? (message ?? 'Sin conexión con el servidor: solo se muestra lo pendiente de sincronizar.')
         : status === 'unsupported' ? 'El historial de precios no está disponible en este servidor.'
-          : status === 'error' ? `No se pudo cargar el historial${message ? `: ${message}` : '.'}`
-            : null;
+          : status === 'error' ? `No se pudo cargar el historial${message ? `: ${message}` : '.'}` : null;
   return (
     <div className="offers-history" data-price-history>
       {note && <p className="offers-history-note" role="status">{note}</p>}
@@ -249,17 +230,13 @@ export function PriceHistoryContent({ rows: allRows, currentId: currentIdProp, s
           <p className="offers-history-change">
             <span className="offers-history-label">Variación del promedio mensual{partial}</span>
             {([['3 meses', stats.change.m3], ['6 meses', stats.change.m6], ['12 meses', stats.change.m12]] as const).map(([label, value]) => (
-              <span key={label} className="offers-history-change-item">
-                <span>{label}</span> <strong className="offers-history-num">{formatChange(value)}</strong>
-              </span>
+              <span key={label} className="offers-history-change-item"><span>{label}</span> <strong className="offers-history-num">{formatChange(value)}</strong></span>
             ))}
           </p>
           <div className="offers-history-scroll">
             <table data-history-months>
               <caption>Por mes del año (todos los años): precios vistos con importe mayor que cero, en US${partial}</caption>
-              <thead>
-                <tr><th scope="col">Mes</th><th scope="col">Promedio</th><th scope="col">Mínimo</th><th scope="col">Máximo</th><th scope="col">Registros</th></tr>
-              </thead>
+              <thead><tr><th scope="col">Mes</th><th scope="col">Promedio</th><th scope="col">Mínimo</th><th scope="col">Máximo</th><th scope="col">Registros</th></tr></thead>
               <tbody>
                 {stats.byCalendarMonth.map((month) => (
                   <tr key={month.month}>
@@ -271,9 +248,7 @@ export function PriceHistoryContent({ rows: allRows, currentId: currentIdProp, s
                         <td>{formatGenericUSD(month.max as number)}</td>
                         <td>{month.count}</td>
                       </>
-                    ) : (
-                      <><td></td><td></td><td></td><td></td></>
-                    )}
+                    ) : <><td></td><td></td><td></td><td></td></>}
                   </tr>
                 ))}
               </tbody>
@@ -295,9 +270,7 @@ export function PriceHistoryContent({ rows: allRows, currentId: currentIdProp, s
                     <td>{formatGenericDate(row.observedAt)}</td>
                     <td className="offers-history-num">
                       {formatGenericUSD(row.priceUSD)}
-                      {row.originalCurrency && row.originalPrice !== undefined && (
-                        <small>{row.originalCurrency} {formatAmount(row.originalPrice)}</small>
-                      )}
+                      {row.originalCurrency && row.originalPrice !== undefined && <small>{row.originalCurrency} {formatAmount(row.originalPrice)}</small>}
                     </td>
                     <td>{PRICE_KIND_LABELS[row.kind]}<small>{PRICE_SOURCE_LABELS[row.source]}</small></td>
                     <td>{provenance(row)}</td>
@@ -321,12 +294,8 @@ export function PriceHistoryContent({ rows: allRows, currentId: currentIdProp, s
       )}
       {hasMore && (
         <div className="offers-history-more-row">
-          <button type="button" className="supplier-button offers-history-more" disabled={loadingMore} onClick={onLoadMore}>
-            {loadingMore ? 'Cargando…' : 'Cargar más'}
-          </button>
-          {loadMoreError && !loadingMore && (
-            <span className="offers-history-note" role="status">No se pudieron cargar más registros: {loadMoreError}</span>
-          )}
+          <button type="button" className="supplier-button offers-history-more" disabled={loadingMore} onClick={onLoadMore}>{loadingMore ? 'Cargando…' : 'Cargar más'}</button>
+          {loadMoreError && !loadingMore && <span className="offers-history-note" role="status">No se pudieron cargar más registros: {loadMoreError}</span>}
         </div>
       )}
     </div>
@@ -398,9 +367,7 @@ export function PriceHistoryView({ item, onBack }: { item: SolarEquipmentItem; o
     // filterKey stands for filter (same value, stable identity).
   }, [authToken, serverUrl, item.id, filterKey]);
 
-  useEffect(() => {
-    void load(null);
-  }, [load]);
+  useEffect(() => { void load(null); }, [load]);
 
   // Refetch the first page (older loaded pages stay) once queued rows of this equipment are acknowledged.
   const refresh = useCallback(async (settling: PriceHistoryRecord[]) => {
@@ -453,19 +420,12 @@ export function PriceHistoryView({ item, onBack }: { item: SolarEquipmentItem; o
   const supplierOptions = historySupplierOptions(serverSuppliers, rows, offers);
   return (
     <section aria-labelledby="price-history-title">
-      {onBack && (
-        <button type="button" className="offers-back" onClick={onBack}>
-          <ArrowLeft size={15} />
-          Volver a ofertas
-        </button>
-      )}
+      {onBack && (<button type="button" className="offers-back" onClick={onBack}><ArrowLeft size={15} />Volver a ofertas</button>)}
       <h3 id="price-history-title" className={onBack ? undefined : 'sr-only'}>Historial de precios</h3>
       <PriceHistoryFilters value={filterState} supplierOptions={supplierOptions} onChange={setFilterState} />
-      <PriceHistoryContent
-        filter={filter} offers={offers} currentGeneric={currentGeneric} suppliers={serverSuppliers}
+      <PriceHistoryContent filter={filter} offers={offers} currentGeneric={currentGeneric} suppliers={serverSuppliers}
         rows={rows} currentId={currentId} status={status} message={message} hasMore={status === 'ready' && nextBefore !== null} loadingMore={loadingMore} loadMoreError={loadMoreError}
-        canVoid={canVoid} onVoid={(row) => void voidRow(row)} onLoadMore={() => void load(nextBefore)} dark={dark}
-      />
+        canVoid={canVoid} onVoid={(row) => void voidRow(row)} onLoadMore={() => void load(nextBefore)} dark={dark} />
     </section>
   );
 }

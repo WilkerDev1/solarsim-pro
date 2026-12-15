@@ -29,17 +29,12 @@ export function averageMonthlyConsumption(project: Pick<ProjectSimulation, 'mont
   return months && months.length > 0 ? months.reduce((a, b) => a + b, 0) / months.length : DEFAULT_MONTHLY_CONSUMPTION_KWH;
 }
 
-export const currentDistributor = (rates: Pick<UtilityRates, 'distributor'>): UtilityDistributor =>
-  (rates.distributor as UtilityDistributor) || 'EDESUR';
+export const currentDistributor = (rates: Pick<UtilityRates, 'distributor'>): UtilityDistributor => (rates.distributor as UtilityDistributor) || 'EDESUR';
 
 export const currentTariffCode = (rates: Pick<UtilityRates, 'distributor' | 'tariffCode'>): string =>
   rates.tariffCode || (currentDistributor(rates) === 'CEPM' ? 'RBT-1' : 'BTS2');
 
-export interface ReferenceInput {
-  matrix: TariffMatrix | undefined | null;
-  avgMonthlyConsumption: number;
-  dopExchangeRate?: number;
-}
+export interface ReferenceInput { matrix: TariffMatrix | undefined | null; avgMonthlyConsumption: number; dopExchangeRate?: number; }
 
 /** Precio oficial de referencia en USD para una distribuidora y tarifa. */
 export function referenceRate(input: ReferenceInput, distributor: UtilityDistributor | string, tariffCode: string): number {
@@ -77,8 +72,7 @@ export function isReferenceApplied(rates: Partial<UtilityRates>, reference: numb
   return isMatchingReference(rates.energyCostPerKWh, reference);
 }
 
-export const isMatchingReference = (energyCostPerKWh: number | undefined, reference: number): boolean =>
-  Math.abs((energyCostPerKWh || 0) - reference) < 0.001;
+export const isMatchingReference = (energyCostPerKWh: number | undefined, reference: number): boolean => Math.abs((energyCostPerKWh || 0) - reference) < 0.001;
 
 export interface TariffChangePlan {
   rates: Partial<UtilityRates>;
@@ -130,24 +124,10 @@ export const LOAD_PROFILE_DAYTIME_PCT = { residential: 35, commercial: 75, indus
 /** Cambios de specs al elegir un perfil; «Manual» solo marca el preset y conserva el slider. */
 export function loadProfileChange(preset: LoadProfileChoice): Partial<SystemSpecs> {
   const ratio = preset !== 'custom' && preset in LOAD_PROFILE_DAYTIME_PCT ? LOAD_PROFILE_DAYTIME_PCT[preset] : null;
-  return ratio === null
-    ? { loadProfilePreset: 'custom' }
-    : { daytimeLoadRatio: ratio, daytimeSelfConsumptionRatio: ratio, loadProfilePreset: preset };
+  return ratio === null ? { loadProfilePreset: 'custom' } : { daytimeLoadRatio: ratio, daytimeSelfConsumptionRatio: ratio, loadProfilePreset: preset };
 }
 
 /** El slider siempre deja el perfil en manual. */
 export function daytimeSliderChange(value: number): Partial<SystemSpecs> {
   return { daytimeLoadRatio: value, daytimeSelfConsumptionRatio: value, loadProfilePreset: 'custom' };
-}
-
-/** Contexto de los planes de tarifa a partir de la propuesta (lo que arma `RatesFields`). */
-export function tariffChangeContext(project: ProjectSimulation, matrix: TariffMatrix | undefined | null, dopExchangeRate: number): ChangeContext {
-  return {
-    matrix,
-    avgMonthlyConsumption: averageMonthlyConsumption(project),
-    dopExchangeRate,
-    rates: project.rates,
-    loadProfilePreset: project.specs?.loadProfilePreset,
-    canWriteSpecs: true,
-  };
 }

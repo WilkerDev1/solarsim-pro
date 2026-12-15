@@ -38,9 +38,7 @@ export interface LoopLimits {
   /** Plazo total de cada petición (ms), acotado por lo que quede del turno. */
   requestTimeoutMs: number;
 }
-export const DEFAULT_LOOP_LIMITS: LoopLimits = {
-  maxToolCalls: 24, maxCallsPerResponse: 8, maxRounds: 30, turnTimeoutMs: 180_000, requestTimeoutMs: 120_000,
-};
+export const DEFAULT_LOOP_LIMITS: LoopLimits = { maxToolCalls: 24, maxCallsPerResponse: 8, maxRounds: 30, turnTimeoutMs: 180_000, requestTimeoutMs: 120_000 };
 
 export interface LoopToolCall {
   name: string;
@@ -94,11 +92,7 @@ export interface AgentLoopOptions {
   now?(): number;
 }
 
-export interface LoopError {
-  code: string;
-  message: string;
-  kind?: LlmErrorKind;
-}
+export interface LoopError { code: string; message: string; kind?: LlmErrorKind; }
 
 export interface AgentLoopResult {
   outcome: LoopOutcome;
@@ -283,11 +277,7 @@ export async function runAgentLoop(options: AgentLoopOptions): Promise<AgentLoop
 
 function withContext(body: Record<string, unknown>, options: AgentLoopOptions): Record<string, unknown> {
   if (!options.liveContext) return body;
-  try {
-    return { ...body, appContext: options.liveContext() };
-  } catch {
-    return body;
-  }
+  try { return { ...body, appContext: options.liveContext() }; } catch { return body; }
 }
 
 function defaultClosing(outcome: LoopOutcome, error?: LoopError): string {

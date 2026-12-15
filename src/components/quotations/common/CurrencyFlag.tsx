@@ -15,12 +15,7 @@ export const CurrencyFlag: React.FC<{ currency: QuotationCurrency; width?: numbe
         <rect y="9" width="9.5" height="6" fill="#ce1126" />
         <rect x="12.5" y="9" width="9.5" height="6" fill="#002d62" />
       </>
-    ) : (
-      <>
-        <path d="M0 1.5h22M0 4.5h22M0 7.5h22M0 10.5h22M0 13.5h22" stroke="#b22234" strokeWidth="1.5" />
-        <rect width="10" height="8" fill="#3c3b6e" />
-      </>
-    )}
+    ) : (<><path d="M0 1.5h22M0 4.5h22M0 7.5h22M0 10.5h22M0 13.5h22" stroke="#b22234" strokeWidth="1.5" /><rect width="10" height="8" fill="#3c3b6e" /></>)}
     <rect width="22" height="15" rx="2" fill="none" stroke="#dce2e8" />
   </svg>
 );

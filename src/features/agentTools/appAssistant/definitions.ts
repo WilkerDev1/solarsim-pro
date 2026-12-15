@@ -250,7 +250,6 @@ export const APP_ASSISTANT_TOOLSET = [
   'list_document_texts', 'set_document_texts', 'set_document_layout', 'list_proposal_attachments', 'attach_file_to_proposal',
   'search_clients', 'link_proposal_to_client', 'set_proposal_status', 'set_commercial_status',
 ] as const;
-export type AppAssistantToolName = (typeof APP_ASSISTANT_TOOLSET)[number];
 
 /** Las declaraciones del conjunto, en su orden: la propia del cliente si existe, si no la compartida (sin copiarla ni cambiarla). */
 export function appAssistantToolDefinitions(): AgentToolDefinition[] {

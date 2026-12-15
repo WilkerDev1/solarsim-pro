@@ -32,11 +32,8 @@ export const calculateTotalBatteryCount = (specs: SystemSpecs): number => totals
 export function formatInvertersSummary(specs: SystemSpecs): string {
   const inverters = getProjectInverters(specs);
   if (inverters.length === 0) return 'Inversor Solar';
-  return inverters
-    .map((inv) => {
+  return inverters.map((inv) => {
       const brand = inv.brandModel || `${inv.powerKW} kW`;
-      const prefix = brand.toLowerCase().startsWith('inversor') ? '' : 'Inversor ';
-      const unit = inv.count === 1 ? 'Inversor' : 'Inversores';
       const cleanBrand = brand.replace(/^inversor(?:es)?\s+/i, '').trim();
       return `${inv.count} ${inv.count === 1 ? 'Inversor' : 'Inversores'} ${cleanBrand}`;
     })
@@ -50,8 +47,7 @@ export function formatInvertersSummary(specs: SystemSpecs): string {
 export function formatPanelsSummary(specs: SystemSpecs): string {
   const panels = getProjectPanels(specs);
   if (panels.length === 0) return 'Módulos Solares Fotovoltaicos';
-  return panels
-    .map((p) => {
+  return panels.map((p) => {
       const cleanBrand = (p.brandModel || `${p.powerW}W`).replace(/^m[oó]dulos?\s+/i, '').trim();
       return `${p.count} ${p.count === 1 ? 'Módulo' : 'Módulos'} ${cleanBrand}`;
     })
@@ -66,8 +62,7 @@ export function formatBatteriesSummary(specs: SystemSpecs): string {
   if (!specs.hasBattery) return '';
   const batteries = getProjectBatteries(specs);
   if (batteries.length === 0) return '';
-  return batteries
-    .map((b) => {
+  return batteries.map((b) => {
       const cleanBrand = (b.brandModel || `${b.capacityKWh} kWh`).replace(/^bater[ií]as?\s+/i, '').trim();
       return `${b.count} ${b.count === 1 ? 'Batería' : 'Baterías'} ${cleanBrand}`;
     })

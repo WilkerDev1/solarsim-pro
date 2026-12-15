@@ -11,6 +11,7 @@
  * dos versiones crea «(copia local)». Sí comparte sus tablas de referencias: ningún documento importado nombra algo que no
  * exista en el espacio de destino.
  */
+import { serverBase } from '../../services/clientVersionGate';
 import type { ProjectFolder, ProjectSimulation, ProjectSnapshot, SolarEquipmentItem, UserProfile } from '../../types';
 import type { ClientRecord } from '../../types/client';
 import type { QuotationRecord } from '../../types/quotation';
@@ -139,7 +140,7 @@ export function importLocalWorkspace(orgWorkspace: Partial<OrganizationWorkspace
   const org = complete(orgWorkspace);
   const local = complete(localWorkspace);
   const { scope, user } = context;
-  const serverUrl = context.serverUrl.trim().replace(/\/+$/, '');
+  const serverUrl = serverBase(context.serverUrl);
   const found = importable(org, local, context.importedIds ?? []);
   const copies: Record<string, string> = {};
   const mark = (id: string) => { const revision = globalThis.crypto.randomUUID(); copies[id] = revision; return { revision, ownerId: user.id, baseVersion: 0 }; };
@@ -307,10 +308,7 @@ export function importLocalWorkspace(orgWorkspace: Partial<OrganizationWorkspace
       : entity === 'client' ? clientTo.get(id) ?? (orgClients.has(id) ? id : undefined)
       : entity === 'equipment' ? equipmentOf(id, create)?.id
       // Una propuesta importada se emite como Electsun, igual que cualquiera de la organización.
-      : entity === 'company' ? company?.id
-      : entity === 'signature' ? libraryTo.signatures.get(id)
-      : entity === 'template' ? libraryTo.templates.get(id)
-      : undefined;
+      : entity === 'company' ? company?.id : entity === 'signature' ? libraryTo.signatures.get(id) : entity === 'template' ? libraryTo.templates.get(id) : undefined;
     return target as string;
   };
   const templates = libraryCopy<QuotationTemplate>('templates', inUse.templates, (item) => mapReferences(item, TEMPLATE_REFERENCES, resolver(item.id, false)));

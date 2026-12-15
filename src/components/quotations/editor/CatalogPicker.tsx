@@ -23,8 +23,7 @@ export const CatalogPicker: React.FC<{
   useEffect(() => input.current?.focus(), []);
   const matches = useMemo(() => {
     const words = normalize(query).split(/\s+/).filter(Boolean);
-    return catalog
-      .filter((item) => {
+    return catalog.filter((item) => {
         const haystack = normalize([item.displayName, item.brand, item.modelSeries, TYPE_LABELS[item.type]].join(' '));
         return words.every((word) => haystack.includes(word));
       })
@@ -45,11 +44,7 @@ export const CatalogPicker: React.FC<{
           <input ref={input} id={`${id}-search`} type="search" value={query} placeholder="Buscar por nombre, marca o tipo" autoComplete="off" onChange={(e) => setQuery(e.target.value)} />
         </span>
       </div>
-      {catalog.length === 0 ? (
-        <p className="qe-muted">El catálogo de equipos está vacío.</p>
-      ) : matches.length === 0 ? (
-        <p className="qe-muted">Ningún equipo coincide con la búsqueda.</p>
-      ) : (
+      {catalog.length === 0 ? <p className="qe-muted">El catálogo de equipos está vacío.</p> : matches.length === 0 ? <p className="qe-muted">Ningún equipo coincide con la búsqueda.</p> : (
         <ul className="qe-catalog-list" aria-label="Equipos encontrados">
           {matches.map(({ item, price, currency }) => (
             <li key={item.id}>

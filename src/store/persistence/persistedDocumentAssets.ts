@@ -38,6 +38,7 @@ const subtleSha256: DocumentAssetHasher = async (text) => {
 };
 
 type Rec = Record<string, any>;
+type CollapseCache = WeakMap<object, { out: unknown; hashes: string[] }>;
 const isRecord = (value: unknown): value is Rec => !!value && typeof value === 'object' && !Array.isArray(value);
 /** `only`: colapsa solo estas imágenes (las ya guardadas) y deja el resto en línea; esa versión parcial no se reutiliza. */
 interface Pass { used: Set<string>; pending: boolean; only?: ReadonlySet<string> }
@@ -57,26 +58,29 @@ const mapRecord = (value: unknown, map: (item: any) => any) => {
   }
   return next ?? value;
 };
-const withField = (value: unknown, field: string, map: (item: any) => any) => {
-  if (!isRecord(value) || value[field] === undefined) return value;
-  const out = map(value[field]);
-  return out === value[field] ? value : { ...value, [field]: out };
+/** Copia con cada campo pasado por su función; sin cambios, el mismo objeto. */
+const withFields = (value: unknown, maps: Record<string, (item: any) => any>): any => {
+  if (!isRecord(value)) return value;
+  let next: Rec | null = null;
+  for (const [field, map] of Object.entries(maps)) {
+    if (value[field] === undefined) continue;
+    const out = map(value[field]);
+    if (out !== value[field]) (next ??= { ...value })[field] = out;
+  }
+  return next ?? value;
 };
+const withField = (value: unknown, field: string, map: (item: any) => any) => withFields(value, { [field]: map });
+const withText = (map: (text: string) => string) => (item: unknown) => (typeof item === 'string' && item ? map(item) : item);
 /** Copy of a quotation with each non-empty image passed through `map`; unchanged → same object. */
 const mapQuotationImages = (value: unknown, map: (text: string) => string): unknown => {
   if (!isRecord(value)) return value;
-  const text = (item: unknown) => (typeof item === 'string' && item ? map(item) : item);
-  const issuer = withField(value.issuer, 'logo', text);
-  const attachments = mapArray(value.attachments, (attachment) => withField(attachment, 'thumbnailDataUrl', text));
-  // Copias fijas de la firma y el sello que se imprimen (design.signature.image, design.stampImage).
-  const design = withField(withField(value.design, 'signature', (signature) => withField(signature, 'image', text)), 'stampImage', text);
-  if (issuer === value.issuer && attachments === value.attachments && design === value.design) return value;
-  return {
-    ...value,
-    ...(issuer !== value.issuer ? { issuer } : {}),
-    ...(attachments !== value.attachments ? { attachments } : {}),
-    ...(design !== value.design ? { design } : {}),
-  };
+  const text = withText(map);
+  return withFields(value, {
+    issuer: (issuer) => withField(issuer, 'logo', text),
+    attachments: (attachments) => mapArray(attachments, (attachment) => withField(attachment, 'thumbnailDataUrl', text)),
+    // Copias fijas de la firma y el sello que se imprimen (design.signature.image, design.stampImage).
+    design: (design) => withFields(design, { signature: (signature) => withField(signature, 'image', text), stampImage: text }),
+  });
 };
 /**
  * Biblioteca de cotizaciones (`quotationLibrary`): la imagen de cada firma o sello, también en sus borrados en cola y
@@ -85,14 +89,13 @@ const mapQuotationImages = (value: unknown, map: (text: string) => string): unkn
  */
 const mapLibraryImages = (value: unknown, map: (text: string) => string): unknown => {
   if (!isRecord(value) || !isRecord(value.signatures)) return value;
-  const text = (item: unknown) => (typeof item === 'string' && item ? map(item) : item);
+  const text = withText(map);
   const signature = (item: unknown) => withField(item, 'image', text);
-  const signatures = value.signatures as Rec;
-  const items = mapArray(signatures.items, signature);
-  const deletions = mapArray(signatures.deletions, (command) => withField(command, 'record', signature));
-  const changes = mapRecord(signatures.changes, (change) => withField(change, 'server', (server) => (server ? signature(server) : server)));
-  if (items === signatures.items && deletions === signatures.deletions && changes === signatures.changes) return value;
-  return { ...value, signatures: { ...signatures, items, deletions, changes } };
+  return withField(value, 'signatures', (signatures) => withFields(signatures, {
+    items: (items) => mapArray(items, signature),
+    deletions: (deletions) => mapArray(deletions, (command) => withField(command, 'record', signature)),
+    changes: (changes) => mapRecord(changes, (change) => withField(change, 'server', signature)),
+  }));
 };
 
 export function createPersistedDocumentAssets(options: { hash?: DocumentAssetHasher; onLearned?: () => void } = {}): PersistCodec & {
@@ -111,7 +114,8 @@ export function createPersistedDocumentAssets(options: { hash?: DocumentAssetHas
   /** Hashes present in each name's side key, and those the value being written references. */
   const stored = new Map<string, Set<string>>();
   const writing = new Map<string, Set<string>>();
-  const caches = { project: new WeakMap<object, { out: unknown; hashes: string[] }>(), customization: new WeakMap<object, { out: unknown; hashes: string[] }>(), company: new WeakMap<object, { out: unknown; hashes: string[] }>(), quotation: new WeakMap<object, { out: unknown; hashes: string[] }>(), undo: new WeakMap<object, { out: unknown; hashes: string[] }>() };
+  const newCache = (): CollapseCache => new WeakMap();
+  const caches = { project: newCache(), customization: newCache(), company: newCache(), quotation: newCache(), undo: newCache() };
 
   const runBatch = async () => {
     const texts = queue;
@@ -124,9 +128,7 @@ export function createPersistedDocumentAssets(options: { hash?: DocumentAssetHas
         else if (SHA256_HEX.test(sha)) { hashOf.set(text, sha); contentOf.set(sha, text); learned = true; }
       } catch {
         // Stays inline; retried on a later write.
-      } finally {
-        inflight.delete(text);
-      }
+      } finally { inflight.delete(text); }
     }));
     batch = queue.length && !disabled ? Promise.resolve().then(runBatch) : null;
     if (learned) onLearned?.();
@@ -148,7 +150,7 @@ export function createPersistedDocumentAssets(options: { hash?: DocumentAssetHas
     return text;
   };
   /** Collapsed copy of an unchanged object is reused; one with an image still being hashed is recomputed later. */
-  const cached = (cache: WeakMap<object, { out: unknown; hashes: string[] }>, value: unknown, pass: Pass, collapse: (inner: Pass) => unknown) => {
+  const cached = (cache: CollapseCache, value: unknown, pass: Pass, collapse: (inner: Pass) => unknown) => {
     if (!isRecord(value)) return value;
     if (pass.only) return collapse(pass);
     const hit = cache.get(value);
@@ -165,35 +167,25 @@ export function createPersistedDocumentAssets(options: { hash?: DocumentAssetHas
   const undo = (value: unknown, pass: Pass) =>
     cached(caches.undo, value, pass, (inner) => withField(value, 'before', (before) => mapDocumentAssetFields(before, (text) => image(text, inner))));
   /** Inline images of a quotation get the quotation prefix; server references (`asset:sha256:`) stay as they are. */
-  const quotation = (value: unknown, pass: Pass) => cached(caches.quotation, value, pass, (inner) => mapQuotationImages(value, (text) => {
+  const quotationImage = (pass: Pass) => (text: string) => {
     if (isAssetRef(text)) return text;
-    const out = image(text, inner);
+    const out = image(text, pass);
     return isAssetRef(out) ? QUOTATION_IMAGE_PREFIX + assetRefHash(out) : out;
-  }));
-  const library = (value: unknown, pass: Pass) => cached(caches.quotation, value, pass, (inner) => mapLibraryImages(value, (text) => {
-    if (isAssetRef(text)) return text;
-    const out = image(text, inner);
-    return isAssetRef(out) ? QUOTATION_IMAGE_PREFIX + assetRefHash(out) : out;
-  }));
+  };
+  const quotation = (value: unknown, pass: Pass) => cached(caches.quotation, value, pass, (inner) => mapQuotationImages(value, quotationImage(inner)));
+  const library = (value: unknown, pass: Pass) => cached(caches.quotation, value, pass, (inner) => mapLibraryImages(value, quotationImage(inner)));
   const customization = (value: unknown, pass: Pass) =>
     cached(caches.customization, value, pass, (inner) => mapDocumentAssetFields({ customization: value }, (text) => image(text, inner)).customization);
   const company = (value: unknown, pass: Pass) => cached(caches.company, value, pass, (inner) => {
-    const source = value as Rec;
-    let next: Rec | null = null;
-    for (const field of COMPANY_IMAGE_FIELDS) {
-      const text = source[field];
-      if (typeof text !== 'string' || !text) continue;
-      const out = image(text, inner);
-      if (out !== text) (next ??= { ...source })[field] = out;
-    }
-    return next ?? source;
+    const collapse = withText((text) => image(text, inner));
+    return withFields(value, Object.fromEntries(COMPANY_IMAGE_FIELDS.map((field) => [field, collapse])));
   });
-  const workspace = (state: Rec, pass: Pass): Rec => {
-    const fields: Record<string, (value: unknown) => unknown> = {
+  const workspace = (state: Rec, pass: Pass): Rec =>
+    withFields(state, {
       projects: (value) => mapArray(value, (item) => project(item, pass)),
       snapshotsByProject: (value) => mapRecord(value, (list) => mapArray(list, (snapshot) => withField(snapshot, 'data', (data) => project(data, pass)))),
       projectDeletionQueue: (value) => mapArray(value, (command) => withField(command, 'project', (data) => project(data, pass))),
-      projectConflicts: (value) => mapRecord(value, (conflict) => withField(withField(conflict, 'localProject', (data) => project(data, pass)), 'serverProject', (data) => project(data, pass))),
+      projectConflicts: (value) => mapRecord(value, (conflict) => withFields(conflict, { localProject: (data) => project(data, pass), serverProject: (data) => project(data, pass) })),
       defaultDocumentCustomization: (value) => customization(value, pass),
       documentTemplatesByCompany: (value) => mapRecord(value, (item) => customization(item, pass)),
       companies: (value) => mapArray(value, (item) => company(item, pass)),
@@ -201,21 +193,10 @@ export function createPersistedDocumentAssets(options: { hash?: DocumentAssetHas
       quotations: (value) => mapArray(value, (item) => quotation(item, pass)),
       quotationDeletionQueue: (value) => mapArray(value, (command) => withField(command, 'quotation', (data) => quotation(data, pass))),
       quotationLibrary: (value) => library(value, pass),
-    };
-    let next: Rec | null = null;
-    for (const [key, collapse] of Object.entries(fields)) {
-      if (state[key] === undefined) continue;
-      const out = collapse(state[key]);
-      if (out !== state[key]) (next ??= { ...state })[key] = out;
-    }
-    return next ?? state;
-  };
+    });
   const collapseState = (state: Rec, pass: Pass): Rec => {
-    const top = workspace(state, pass);
-    const archives = mapRecord(state.organizationWorkspaces, (archive) => isRecord(archive) ? workspace(archive, pass) : archive);
-    const parcels = mapRecord(state.accountPending, (parcel) => isRecord(parcel) ? workspace(parcel, pass) : parcel);
-    if (archives === state.organizationWorkspaces && parcels === state.accountPending) return top;
-    return { ...top, ...(archives === undefined ? {} : { organizationWorkspaces: archives }), ...(parcels === undefined ? {} : { accountPending: parcels }) };
+    const each = (value: unknown) => mapRecord(value, (nested) => workspace(nested, pass));
+    return withFields(workspace(state, pass), { organizationWorkspaces: each, accountPending: each });
   };
 
   /** Expands one workspace: proposals and company images through every `asset:sha256:`, quotations only by their prefix. */
@@ -226,15 +207,16 @@ export function createPersistedDocumentAssets(options: { hash?: DocumentAssetHas
     const expanded = replaceAssetRefs(rest, (sha) => contentOf.get(sha));
     if (!Object.keys(held).length) return expanded === rest ? workspace : expanded;
     // A missing side-key entry (never written by this codec) reads as no image, never as an invalid value.
-    const restore = (value: unknown) => mapQuotationImages(value, (text) =>
-      text.startsWith(QUOTATION_IMAGE_PREFIX) ? contentOf.get(text.slice(QUOTATION_IMAGE_PREFIX.length)) ?? '' : text);
-    if (held.quotations !== undefined) held.quotations = mapArray(held.quotations, restore);
-    if (held.quotationDeletionQueue !== undefined)
-      held.quotationDeletionQueue = mapArray(held.quotationDeletionQueue, (command) => withField(command, 'quotation', restore));
-    if (held.quotationLibrary !== undefined)
-      held.quotationLibrary = mapLibraryImages(held.quotationLibrary, (text) =>
-        text.startsWith(QUOTATION_IMAGE_PREFIX) ? contentOf.get(text.slice(QUOTATION_IMAGE_PREFIX.length)) ?? '' : text);
-    return { ...expanded, ...held };
+    const restoreImage = (text: string) => (text.startsWith(QUOTATION_IMAGE_PREFIX) ? contentOf.get(text.slice(QUOTATION_IMAGE_PREFIX.length)) ?? '' : text);
+    const restore = (value: unknown) => mapQuotationImages(value, restoreImage);
+    return {
+      ...expanded,
+      ...withFields(held, {
+        quotations: (value) => mapArray(value, restore),
+        quotationDeletionQueue: (value) => mapArray(value, (command) => withField(command, 'quotation', restore)),
+        quotationLibrary: (value) => mapLibraryImages(value, restoreImage),
+      }),
+    };
   };
   const expandState = (state: Rec): Rec => {
     const { organizationWorkspaces, accountPending, ...top } = state;
@@ -286,9 +268,7 @@ export function createPersistedDocumentAssets(options: { hash?: DocumentAssetHas
         // Old ∪ new first: until the main value is written, the previous one still points at the old entries.
         const entries = readAssets(name, storage);
         for (const sha of pass.used) entries[sha] ??= contentOf.get(sha)!;
-        try {
-          writeAssets(name, storage, entries);
-        } catch {
+        try { writeAssets(name, storage, entries); } catch {
           // Sin espacio para la clave de imágenes (el blob anterior en línea aún ocupa el suyo): las que faltan van en
           // línea en esta escritura, para que el estado siempre se guarde, y las ya guardadas siguen como referencia.
           // La siguiente reescritura vuelve a intentarlo cuando el blob principal ya libera espacio.
@@ -334,8 +314,6 @@ export function createPersistedDocumentAssets(options: { hash?: DocumentAssetHas
     settled: async () => {
       while (batch) await batch;
     },
-    setOnLearned: (listener) => {
-      onLearned = listener;
-    },
+    setOnLearned: (listener) => { onLearned = listener; },
   };
 }

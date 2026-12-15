@@ -21,23 +21,16 @@ export interface SeededOrganization {
 /** An organization row. `primary` needs migration 016 (`organizations.is_primary`). */
 export async function seedOrganization(
   pool: Pool,
-  options: {
-    id?: string;
-    name?: string;
-    rnc?: string | null;
-    primary?: boolean;
-  } = {},
+  options: { id?: string; name?: string; rnc?: string | null; primary?: boolean } = {},
 ): Promise<SeededOrganization> {
   const id = options.id ?? `org-${crypto.randomUUID()}`;
   const name = options.name ?? "Organización de prueba";
-  await pool.query(
-    "INSERT INTO organizations (id, name, rnc, plan) VALUES ($1,$2,$3,'enterprise')",
-    [id, name, options.rnc ?? null],
-  );
-  if (options.primary)
-    await pool.query("UPDATE organizations SET is_primary=TRUE WHERE id=$1", [
-      id,
-    ]);
+  await pool.query("INSERT INTO organizations (id, name, rnc, plan) VALUES ($1,$2,$3,'enterprise')", [
+    id,
+    name,
+    options.rnc ?? null,
+  ]);
+  if (options.primary) await pool.query("UPDATE organizations SET is_primary=TRUE WHERE id=$1", [id]);
   return { id, name };
 }
 
@@ -78,14 +71,7 @@ export async function createAccount(
       options.isActive ?? true,
     ],
   );
-  return {
-    id,
-    organizationId: options.organizationId,
-    email,
-    name: options.name,
-    role: options.role,
-    password,
-  };
+  return { id, organizationId: options.organizationId, email, name: options.name, role: options.role, password };
 }
 
 /** Anything that answers like `app.request` (a Hono app, or `asClient(app)`). */
@@ -106,9 +92,7 @@ export async function login(
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      ...(typeof target === "string"
-        ? { "X-SolarSim-Client": TEST_CLIENT }
-        : {}),
+      ...(typeof target === "string" ? { "X-SolarSim-Client": TEST_CLIENT } : {}),
     },
     body: JSON.stringify({ email, password }),
   };
@@ -127,15 +111,9 @@ export async function seedAdmin(
   pool: Pool,
   app: RequestTarget | string,
   name: string,
-  options: {
-    organizationName?: string;
-    email?: string;
-    password?: string;
-  } = {},
+  options: { organizationName?: string; email?: string; password?: string } = {},
 ): Promise<any> {
-  const organization = await seedOrganization(pool, {
-    name: options.organizationName ?? `${name} — Organización`,
-  });
+  const organization = await seedOrganization(pool, { name: options.organizationName ?? `${name} — Organización` });
   const account = await createAccount(pool, {
     organizationId: organization.id,
     email: options.email ?? `${name}@example.test`,
@@ -161,9 +139,7 @@ async function send(
     headers: {
       "Content-Type": "application/json",
       Authorization: `Bearer ${token}`,
-      ...(typeof target === "string"
-        ? { "X-SolarSim-Client": TEST_CLIENT }
-        : {}),
+      ...(typeof target === "string" ? { "X-SolarSim-Client": TEST_CLIENT } : {}),
     },
     body: JSON.stringify(body),
   };
@@ -187,19 +163,16 @@ export async function provisionAccount(
 ): Promise<any> {
   const created = await send(target, "POST", "/api/users", adminToken, account);
   assert.equal(created.status, 200, JSON.stringify(created.body));
-  const first = await login(
-    target,
-    account.email,
-    created.body.temporaryPassword,
-  );
+  const first = await login(target, account.email, created.body.temporaryPassword);
   assert.equal(first.status, 200, JSON.stringify(first.body));
-  const changed = await send(
-    target,
-    "POST",
-    "/api/auth/password",
-    first.body.token,
-    { currentPassword: created.body.temporaryPassword, newPassword: password },
-  );
+  const changed = await send(target, "POST", "/api/auth/password", first.body.token, {
+    currentPassword: created.body.temporaryPassword,
+    newPassword: password,
+  });
   assert.equal(changed.status, 200, JSON.stringify(changed.body));
   return { ...changed.body.user, token: changed.body.token };
 }
+
+/** `provisionAccount` for `<name>@example.test` in `role`, created by `owner` and signed in with `TEST_PASSWORD`. */
+export const provisionRole = (target: RequestTarget | string, owner: { token: string }, role: string, name: string) =>
+  provisionAccount(target, owner.token, { name, email: `${name}@example.test`, role });

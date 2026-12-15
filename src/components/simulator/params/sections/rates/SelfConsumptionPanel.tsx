@@ -20,10 +20,7 @@ const PROFILE_OPTIONS = [
   { value: 'custom', label: 'Manual' },
 ];
 
-const SHOW_OPTIONS = [
-  { value: true, label: 'Mostrar' },
-  { value: false, label: 'Ocultar' },
-];
+const SHOW_OPTIONS = [{ value: true, label: 'Mostrar' }, { value: false, label: 'Ocultar' }];
 
 const kwh = (value: number) => `${value.toFixed(1)} kWh/d`;
 
@@ -49,43 +46,21 @@ export const SelfConsumptionPanel: React.FC<SelfConsumptionPanelProps> = ({ proj
     <>
       <SubHeader title="Autoconsumo" action={<InfoTip text={generationTip} />} />
       <ParamRow label="Perfil de carga" htmlFor="pd-rates-profile">
-        <SelectField
-          id="pd-rates-profile"
-          value={activeLoadPreset(currentPreset, currentDaytimeRatio)}
-          options={PROFILE_OPTIONS}
-          onChange={value => write(loadProfileChange(value as 'residential' | 'commercial' | 'industrial' | 'custom'))}
-        />
+        <SelectField id="pd-rates-profile" value={activeLoadPreset(currentPreset, currentDaytimeRatio)} options={PROFILE_OPTIONS}
+          onChange={value => write(loadProfileChange(value as 'residential' | 'commercial' | 'industrial' | 'custom'))} />
       </ParamRow>
       <ParamRow label="Consumo diurno" htmlFor="pd-rates-daytime">
         <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
-          <input
-            id="pd-rates-daytime"
-            type="range"
-            min={DAYTIME_MIN}
-            max={DAYTIME_MAX}
-            step={1}
-            value={currentDaytimeRatio}
-            onChange={event => write(daytimeSliderChange(parseFloat(event.target.value) || 35))}
-            className="h-1.5 w-full min-w-0 cursor-pointer accent-pd-accent"
-          />
+          <input id="pd-rates-daytime" type="range" min={DAYTIME_MIN} max={DAYTIME_MAX} step={1} value={currentDaytimeRatio} onChange={event => write(daytimeSliderChange(parseFloat(event.target.value) || 35))}
+            className="h-1.5 w-full min-w-0 cursor-pointer accent-pd-accent" />
           <output htmlFor="pd-rates-daytime" className="font-mono text-[13px] font-medium text-pd-text">{currentDaytimeRatio}%</output>
         </div>
       </ParamRow>
       <ParamRow label="Autoconsumo en gráficos" labelId="pd-rates-show-label">
-        <ToggleGroup
-          ariaLabel="Autoconsumo en gráficos"
-          options={SHOW_OPTIONS}
-          value={showBreakdown}
-          onChange={value => write({ showSelfConsumptionBreakdown: value })}
-        />
+        <ToggleGroup ariaLabel="Autoconsumo en gráficos" options={SHOW_OPTIONS} value={showBreakdown} onChange={value => write({ showSelfConsumptionBreakdown: value })} />
       </ParamRow>
       <EnergyLegend segments={segments} total={kwh(avgDailyCons)} />
-      <StatStrip
-        items={[
-          { label: 'Autoconsumo total', value: `${totalSelfPct.toFixed(1)}% · ${kwh(totalSelfDaily)}` },
-          { label: 'Generación diaria', value: `~${kwh(avgDailyProd)}` },
-        ]}
-      />
+      <StatStrip items={[{ label: 'Autoconsumo total', value: `${totalSelfPct.toFixed(1)}% · ${kwh(totalSelfDaily)}` }, { label: 'Generación diaria', value: `~${kwh(avgDailyProd)}` }]} />
     </>
   );
 };

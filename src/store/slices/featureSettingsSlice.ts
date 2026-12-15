@@ -3,6 +3,7 @@ import { ApplicationFeatureSettings, DEFAULT_FEATURE_SETTINGS, featureScope, nor
 import { organizationManagedFeatures } from '../../features/application/featurePolicy';
 import { requestFeaturePolicy } from '../../services/featurePolicyService';
 import type { TransportOptions } from '../../services/syncService';
+import { sessionFence } from '../sync/sessionFence';
 import { SimulationSlice } from '../types';
 
 export interface FeatureSettingsSlice {
@@ -21,13 +22,10 @@ export const createFeatureSettingsSlice: SimulationSlice<FeatureSettingsSlice> =
   const request = async (settings?: ApplicationFeatureSettings, options: TransportOptions = {}) => {
     const { serverUrl, authToken, currentUser } = get().syncSettings;
     if (!currentUser || !authToken) return;
-    const generation = get().sessionGeneration;
+    const sameSession = sessionFence(get);
     const scope = featureScope(serverUrl, currentUser.organizationId);
     const sequence = ++requestSequence;
-    const stillCurrent = () => {
-      const session = get().syncSettings;
-      return generation === get().sessionGeneration && sequence === requestSequence && session.currentUser?.id === currentUser.id && session.currentUser.organizationId === currentUser.organizationId && session.serverUrl === serverUrl && !!session.authToken && options.stillWriter?.() !== false;
-    };
+    const stillCurrent = () => sequence === requestSequence && sameSession() && options.stillWriter?.() !== false;
     const mine: FeatureSettingsSlice['featurePolicyRequest'] = { scope, status: settings ? 'saving' : 'loading' };
     set({ featurePolicyRequest: mine });
     /** Petición cancelada (cerrojo o sesión): suelta su indicador solo si sigue siendo el suyo. */

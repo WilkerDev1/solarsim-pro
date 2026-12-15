@@ -1,44 +1,18 @@
 import React, { useEffect, useState } from 'react';
 import { AlertTriangle, Check, Copy, FileText, Pencil, RotateCcw, Settings, Sparkles } from 'lucide-react';
-import { parseChatMarkdown, type ChatInline } from '../chatMarkdown';
+import { parseChatMarkdown } from '../chatMarkdown';
 import { isMissingKeyError, type ErrorGuide } from '../chatUi';
+import { MarkdownBlocks, type MarkdownStyle } from './MarkdownBlocks';
 
-function Inlines({ inlines }: { inlines: ChatInline[] }) {
-  return (
-    <>
-      {inlines.map((n, i) =>
-        n.t === 'b' ? <strong key={i}>{n.v}</strong>
-          : n.t === 'i' ? <em key={i}>{n.v}</em>
-          : n.t === 'code' ? <code key={i}>{n.v}</code>
-          : n.t === 'br' ? <br key={i} />
-          : <React.Fragment key={i}>{n.v}</React.Fragment>
-      )}
-    </>
-  );
-}
+const STYLE: MarkdownStyle = { heading: (content, key) => <p key={key} className="assistant-message-heading"><strong>{content}</strong></p> };
 
 /** Fichas compactas de adjuntos enviados con un turno (sólo nombres; los archivos no se muestran aquí). */
 export function ChatFileChips({ names }: { names: readonly string[] }) {
   if (!names.length) return null;
   return (
     <ul className="assistant-sent-files" aria-label="Archivos enviados">
-      {names.map((name, i) => (
-        <li key={`${name}-${i}`} title={name}><FileText size={13} aria-hidden /><span>{name}</span></li>
-      ))}
+      {names.map((name, i) => (<li key={`${name}-${i}`} title={name}><FileText size={13} aria-hidden /><span>{name}</span></li>))}
     </ul>
-  );
-}
-
-function Markdown({ text }: { text: string }) {
-  return (
-    <>
-      {parseChatMarkdown(text).map((block, i) => {
-        if (block.type === 'p') return <p key={i}><Inlines inlines={block.inlines} /></p>;
-        if (block.type === 'h') return <p key={i} className="assistant-message-heading"><strong><Inlines inlines={block.inlines} /></strong></p>;
-        const items = block.items.map((item, j) => <li key={j}><Inlines inlines={item} /></li>);
-        return block.type === 'ul' ? <ul key={i}>{items}</ul> : <ol key={i}>{items}</ol>;
-      })}
-    </>
   );
 }
 
@@ -113,7 +87,7 @@ export function ChatMessage({ role, text, children, files, variant, progress, on
             <p><strong>{guide ? guide.title : missingKey ? 'Falta la clave de Gemini.' : 'No pude completar la respuesta.'}</strong> {guide ? guide.text : missingKey ? 'Configúrala en Ajustes de IA y vuelve a intentarlo.' : 'Tu mensaje y el borrador se conservan.'}</p>
             {!guide && <details className="chat-error-details"><summary>Detalles técnicos</summary><p>{text}</p></details>}
           </>
-        ) : <Markdown text={text} />}
+        ) : <MarkdownBlocks blocks={parseChatMarkdown(text)} style={STYLE} />}
       </div>
       {children}
       {error ? (

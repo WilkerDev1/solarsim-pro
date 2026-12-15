@@ -1,12 +1,10 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { Check, Circle, Loader2, Wifi } from 'lucide-react';
+import { Check, Circle } from 'lucide-react';
 import { useSimulationStore } from '../../../store/useSimulationStore';
-import { InfoTip } from '../../../components/simulator/params/ui/InfoTip';
 import { PASSWORD_OFFLINE_TEXT, PASSWORD_WHY_TEXT, passwordChangeError, passwordRules, validateNewPassword, type PasswordField } from '../passwordChange';
-import { Brand, PasswordToggle, cardClass, inputClass, labelClass, mutedText, primaryClass, titleClass, useFocusOnChange, useOnline } from './gateUi';
+import { AccountEmail, GateCard, HiddenAccount, NotYouFooter, OfflineAlert, PasswordToggle, SubmitButton, errorText, inputClass, labelClass, mutedText, useOnline, type GateCardProps } from './gateUi';
 
-const errorText = 'm-0 text-[13px] text-[#b42335] dark:text-[#ff9aaa]';
 const okText = 'text-[#067451] dark:text-[#6be0b5]';
 
 const Rule: React.FC<{ met: boolean; children: React.ReactNode }> = ({ met, children }) => (
@@ -22,7 +20,7 @@ const Rule: React.FC<{ met: boolean; children: React.ReactNode }> = ({ met, chil
  * «Crea tu nueva contraseña»: la cuenta entró con una temporal y la API no deja hacer nada más hasta cambiarla. La temporal
  * recién tecleada no se vuelve a pedir; tras recargar, o si un administrador la restableció con la app abierta, sí.
  */
-export const PasswordChangeCard: React.FC<{ isDark: boolean; staging: boolean; focusOnMount?: boolean }> = ({ isDark, staging, focusOnMount = false }) => {
+export const PasswordChangeCard: React.FC<GateCardProps> = (card) => {
   const { user, known, changePassword, matches, requestSignOut } = useSimulationStore(useShallow((s) => ({
     user: s.syncSettings.currentUser, known: s.temporaryPasswordKnown, changePassword: s.changePassword, matches: s.matchesTemporaryPassword, requestSignOut: s.requestSignOut,
   })));
@@ -34,9 +32,7 @@ export const PasswordChangeCard: React.FC<{ isDark: boolean; staging: boolean; f
   const [shown, setShown] = useState(false);
   const [pending, setPending] = useState(false);
   const [problem, setProblem] = useState<{ field: PasswordField | 'form'; message: string } | null>(null);
-  const titleRef = useRef<HTMLHeadingElement>(null);
   const fields = { current: useRef<HTMLInputElement>(null), next: useRef<HTMLInputElement>(null), repeat: useRef<HTMLInputElement>(null) };
-  useFocusOnChange(titleRef, 'password_change', focusOnMount);
   // Tras pintar: el campo de la temporal puede aparecer con el propio error.
   useEffect(() => {
     if (problem && problem.field !== 'form') fields[problem.field].current?.focus();
@@ -65,25 +61,15 @@ export const PasswordChangeCard: React.FC<{ isDark: boolean; staging: boolean; f
     setProblem(passwordChangeError(result));
   };
 
-  const firstName = user?.name?.trim().split(/\s+/)[0];
   const errorFor = (field: PasswordField) => (problem?.field === field ? <p id={`${id}-${field}-error`} role="alert" className={errorText}>{problem.message}</p> : null);
   const describedBy = (field: PasswordField, extra?: string) => [problem?.field === field ? `${id}-${field}-error` : '', extra ?? ''].filter(Boolean).join(' ') || undefined;
   const type = shown ? 'text' : 'password';
 
   return (
-    <main aria-labelledby={`${id}-title`} data-testid="access-gate" data-stage="password_change" className={`${cardClass} flex flex-col gap-6`}>
-      <Brand isDark={isDark} staging={staging} compact logoOnly />
-      <div className="flex flex-col gap-1.5">
-        <div className="flex items-center gap-1.5">
-          <h1 id={`${id}-title`} ref={titleRef} tabIndex={-1} className={titleClass}>Crea tu nueva contraseña</h1>
-          <InfoTip label="Por qué debo cambiarla" text={PASSWORD_WHY_TEXT} />
-        </div>
-        <p className={`m-0 text-sm leading-relaxed ${mutedText}`}>{known ? 'Entraste con una contraseña temporal. Elige una propia para continuar.' : 'Tu contraseña es temporal. Escríbela y elige una propia para continuar.'}</p>
-        <p className="m-0 mt-1 break-all text-[13px]">{user?.email}</p>
-      </div>
+    <GateCard {...card} screen="password_change" stage="password_change" compact logoOnly title="Crea tu nueva contraseña" tip={{ label: 'Por qué debo cambiarla', text: PASSWORD_WHY_TEXT }}
+      lead={known ? 'Entraste con una contraseña temporal. Elige una propia para continuar.' : 'Tu contraseña es temporal. Escríbela y elige una propia para continuar.'} detail={<AccountEmail>{user?.email}</AccountEmail>}>
       <form onSubmit={submit} noValidate className="m-0 flex flex-col gap-4">
-        {/* El gestor de contraseñas necesita saber de qué cuenta es la nueva. */}
-        <input type="text" name="username" autoComplete="username" value={user?.email ?? ''} readOnly tabIndex={-1} aria-hidden="true" className="sr-only" />
+        <HiddenAccount email={user?.email ?? ''} />
         {!known && (
           <div className="flex flex-col gap-2">
             <label className={labelClass} htmlFor={`${id}-current`}>Contraseña temporal</label>
@@ -114,20 +100,10 @@ export const PasswordChangeCard: React.FC<{ isDark: boolean; staging: boolean; f
           )}
         </div>
         {problem?.field === 'form' && <p role="alert" className={errorText}>{problem.message}</p>}
-        <button type="submit" disabled={pending || !online} className={primaryClass}>
-          {pending && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
-          Guardar y continuar
-        </button>
-        {!online && (
-          <p role="alert" className="m-0 flex items-center gap-1.5 text-xs font-medium text-[#b42335] dark:text-[#ff9aaa]">
-            <Wifi className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />{PASSWORD_OFFLINE_TEXT}
-          </p>
-        )}
+        <SubmitButton pending={pending} disabled={!online}>Guardar y continuar</SubmitButton>
+        {!online && <OfflineAlert>{PASSWORD_OFFLINE_TEXT}</OfflineAlert>}
       </form>
-      <div className="flex items-center justify-between gap-3 border-t border-[#e6eaef] pt-4 dark:border-[#2c3138]">
-        <span className={`text-xs ${mutedText}`}>{firstName ? `¿No eres ${firstName}?` : '¿No es tu cuenta?'}</span>
-        <button type="button" onClick={requestSignOut} className="inline-flex min-h-[44px] items-center rounded text-[13px] font-medium text-[#067451] underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#087b58] sm:min-h-0 dark:text-[#6be0b5]">Cerrar sesión</button>
-      </div>
-    </main>
+      <NotYouFooter name={user?.name} onSignOut={requestSignOut} />
+    </GateCard>
   );
 };

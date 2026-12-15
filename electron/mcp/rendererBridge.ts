@@ -6,9 +6,7 @@ import type { AgentToolCall, AgentToolDefinition, AgentToolOutcome } from '../..
 export type BridgeErrorCode = 'renderer_not_ready' | 'renderer_unavailable' | 'timeout';
 
 export class BridgeError extends Error {
-  constructor(public readonly code: BridgeErrorCode, message: string) {
-    super(message);
-  }
+  constructor(public readonly code: BridgeErrorCode, message: string) { super(message); }
 }
 
 export interface RendererBridgeOptions {
@@ -18,11 +16,7 @@ export interface RendererBridgeOptions {
   draftTimeoutMs?: number;
 }
 
-interface Pending {
-  resolve: (outcome: AgentToolOutcome) => void;
-  reject: (error: BridgeError) => void;
-  timer: NodeJS.Timeout;
-}
+interface Pending { resolve: (outcome: AgentToolOutcome) => void; reject: (error: BridgeError) => void; timer: NodeJS.Timeout; }
 
 const READ_TIMEOUT_MS = 15_000;
 const DRAFT_TIMEOUT_MS = 30_000;
@@ -35,17 +29,11 @@ export class RendererBridge {
 
   constructor(private readonly options: RendererBridgeOptions) {}
 
-  get ready(): boolean {
-    return this.snapshot !== null;
-  }
+  get ready(): boolean { return this.snapshot !== null; }
 
-  get tools(): AgentToolDefinition[] {
-    return this.snapshot?.tools ?? [];
-  }
+  get tools(): AgentToolDefinition[] { return this.snapshot?.tools ?? []; }
 
-  setReady(snapshot: McpRendererSnapshot): void {
-    this.snapshot = snapshot;
-  }
+  setReady(snapshot: McpRendererSnapshot): void { this.snapshot = snapshot; }
 
   /** The renderer reloaded, crashed or closed: it must announce itself again, and in-flight calls cannot complete. */
   rendererGone(): void {
@@ -67,11 +55,7 @@ export class RendererBridge {
       }, this.timeoutFor(call.name));
       this.pending.set(requestId, { resolve, reject, timer });
       let delivered = false;
-      try {
-        delivered = this.options.send({ requestId, call, clientLabel });
-      } catch {
-        delivered = false;
-      }
+      try { delivered = this.options.send({ requestId, call, clientLabel }); } catch { delivered = false; }
       if (!delivered) {
         clearTimeout(timer);
         this.pending.delete(requestId);

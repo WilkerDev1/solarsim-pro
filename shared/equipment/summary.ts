@@ -38,8 +38,7 @@ export function equipmentTotals(equipment: Equipment): EquipmentTotals {
     batteryCount: sum(batteries, (b) => b.count || 0),
     batteryNominalKWh: round(sum(batteries, (b) => (b.capacityKWh || 0) * (b.count || 0)), 2),
     equipmentCostUSD:
-      sum(panels, (p) => (p.count || 0) * (p.unitPriceUSD ?? 0)) +
-      sum(inverters, (i) => (i.count ?? 1) * (i.unitPriceUSD ?? 0)) +
+      sum(panels, (p) => (p.count || 0) * (p.unitPriceUSD ?? 0)) + sum(inverters, (i) => (i.count ?? 1) * (i.unitPriceUSD ?? 0)) +
       sum(batteries, (b) => (b.count ?? 1) * (b.unitPriceUSD ?? 0)),
     modelCount: { panel: panels.length, inverter: inverters.length, battery: batteries.length },
   };

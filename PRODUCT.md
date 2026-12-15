@@ -19,7 +19,7 @@ SolarSim se usa casi siempre en oficina: luz interior, reuniones, un escritorio 
 - **Escritorio web (1024 px o más) y Electron**: exactamente la interfaz de escritorio (dock, explorador, cabecera, vistas y asistente acoplado o flotante). Electron la conserva a cualquier ancho, también en pantalla dividida.
 - **Móvil web (menos de 1024 px)**: entra directamente al asistente como pantalla principal, con accesos rápidos a vistas, modos y acciones; el botón «Chat» vuelve a la conversación desde cualquier vista sin perder la propuesta abierta. Cambiar el tamaño de la ventana no reinicia la conversación ni cambia de vista o de propuesta.
 
-Lenguaje visual autorizado por el propietario (2026-12): estética ejecutiva y de estudio técnico. Capas tonales refinadas en claro y oscuro, sombras suaves, jerarquía tipográfica nítida con cifras tabulares (kWp, kWh, USD, RD$), verde esmeralda Electsun para la acción principal y ámbar solar puntual para generación y energía; selección, cursor, barras de desplazamiento y foco siguen el tema. Brief de la superficie: `.impeccable/surfaces/web-mobile-copilot.md`.
+Lenguaje visual autorizado por el propietario (2026-12): estética ejecutiva y de estudio técnico. Capas tonales refinadas en claro y oscuro, sombras suaves, jerarquía tipográfica nítida con cifras tabulares (kWp, kWh, USD, RD$), verde esmeralda Electsun para la acción principal y ámbar solar puntual para generación y energía; selección, cursor, barras de desplazamiento y foco siguen el tema.
 
 ## Criterio de calidad de estas superficies
 

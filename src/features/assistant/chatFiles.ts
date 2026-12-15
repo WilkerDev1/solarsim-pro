@@ -13,13 +13,7 @@ export interface ChatFile {
 }
 
 /** Un archivo de la conversación, sin su contenido. `available: false` si sus bytes ya se soltaron. */
-export interface ChatFileInfo {
-  id: string;
-  name: string;
-  type: ChatFile['mimeType'];
-  size: number;
-  available: boolean;
-}
+export interface ChatFileInfo { id: string; name: string; type: ChatFile['mimeType']; size: number; available: boolean; }
 
 export const CHAT_FILE_LIMITS = { maxFiles: 8, maxBytes: 8 * 1024 * 1024 } as const;
 /** Memoria de adjuntos por conversación, originales más copias reducidas (`releaseOldChatFiles`). */
@@ -132,3 +126,7 @@ export function toBase64(bytes: ArrayBuffer): string {
   for (let i = 0; i < view.length; i += 0x8000) binary += String.fromCharCode(...view.subarray(i, i + 0x8000));
   return btoa(binary);
 }
+
+/** Turno de una subllamada que manda el archivo original (imagen o PDF) con su encargo. */
+export const fileRequest = (instruction: string, file: ChatFile) =>
+  [{ role: 'user' as const, parts: [{ type: 'text' as const, text: instruction }, { type: 'inlineData' as const, mimeType: file.mimeType, data: toBase64(file.bytes) }] }];

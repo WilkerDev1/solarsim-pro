@@ -13,6 +13,8 @@
  * afirmación que es ella misma la pregunta («¿sí?», «¿dale?») tampoco confirma, ni la que se pone en duda después («sí, ¿o no?»,
  * «dale, ¿seguro?»): tras un «sí» solo vale preguntar por un dato («sí, ¿cuándo vence?»).
  */
+import { foldText } from '../../../../shared/text';
+
 const AFFIRMATIVE = /^(s[ií]|sip|ok|okay|okey|vale|dale|hazlo|hazla|confirmo|confirma|conf[ií]rmalo|conf[ií]rmala|apl[ií]calo|apl[ií]cala|acepto|aceptar|adelante|procede|claro|correcto|de acuerdo|perfecto)(?=$|[\s,.;:!?])/i;
 const CONDITIONAL_SI = /^si\s+(no|puedes|pudieras|quieres|hay|es|está|esta|se|tu|tú|el|la|los|las|me|te|lo|un|una|algo|acaso|fuera|tienes)(?=\s|$)/i;
 const NEGATION = /\b(no|nunca|todav[ií]a no|espera|cancela|rechaz)/i;
@@ -45,7 +47,6 @@ const ASKED_AFFIRMATION = /^[¡\s]*¿|^[^,.;:!?\n]*\?/;
 const QUESTIONS = /¿[^?\n]*|[^.;!?\n]*\?/g;
 const ASKS_FOR_DATA = /\b(cuant[oa]s?|cuando|donde|por ?que|como (queda|quedo|quedaria)|cual(es)? (es|son|seria))\b/;
 
-const plain = (text: string) => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
 export function isChatConfirmation(text: string): boolean {
   if (ASKED_AFFIRMATION.test(text.trim())) return false;
@@ -54,12 +55,12 @@ export function isChatConfirmation(text: string): boolean {
   if (!clause || !AFFIRMATIVE.test(clause)) return false;
   if (CONDITIONAL_SI.test(clause) || NEGATION.test(clause)) return false;
   if (clause.split(/\s+/).length > MAX_CLAUSE_WORDS) return false;
-  const whole = plain(message);
+  const whole = foldText(message);
   if (BRAKE_OR_CORRECTION.test(whole) || NEGATIVE_IMPERATIVE.test(whole) || LIMIT.test(whole) || TERM.test(whole) || LATER.test(whole) || UNDECIDED.test(whole)) return false;
   if (FILLER.test(whole) && QUESTION.test(whole)) return false;
   if ((whole.match(QUESTIONS) ?? []).some((question) => !ASKS_FOR_DATA.test(question))) return false;
-  if (NEW_VALUE.test(plain(clause))) return false;
-  const rest = plain(message.slice(clause.length)).replace(/^[\s,.;:!?¡¿]+/, '');
+  if (NEW_VALUE.test(foldText(clause))) return false;
+  const rest = foldText(message.slice(clause.length)).replace(/^[\s,.;:!?¡¿]+/, '');
   if (rest.split(/[,.;:!?¡¿\n]+/).some((part) => NEGATIVE_CLAUSE.test(part.trim()))) return false;
   return !NEW_VALUE.test(rest) || ANOTHER_REQUEST.test(rest);
 }
@@ -95,8 +96,8 @@ export const isDestructiveTool = (tool: string): boolean => tool === 'revoke_pro
 /** ¿Este mensaje confirma una acción pendiente de esta herramienta? */
 export function confirmsTool(text: string, tool: string): boolean {
   if (!isChatConfirmation(text)) return false;
-  if (!Object.hasOwn(ACTION_WORDS, tool)) return !ASKS_TO_DISCARD.test(plain(text));
-  const said = tool === 'publish_proposal_link' ? plain(text).replace(ASKS_EXPIRY, '') : plain(text);
+  if (!Object.hasOwn(ACTION_WORDS, tool)) return !ASKS_TO_DISCARD.test(foldText(text));
+  const said = tool === 'publish_proposal_link' ? foldText(text).replace(ASKS_EXPIRY, '') : foldText(text);
   if (/[?¿]/.test(said) || ASKS_FOR_PROPOSAL.test(said)) return false;
   if (CONDITIONAL_CONFIRM.test(text) || CLIENT_CONFIRMS.test(said) || !(BARE_YES.test(said) || EXPRESS_YES.test(said))) return false;
   const allowed = new Set(`${PLAIN_YES} ${ACTION_WORDS[tool]}`.split(' '));

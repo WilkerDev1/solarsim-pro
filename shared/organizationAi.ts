@@ -39,10 +39,7 @@ export interface OrganizationAiKeyStatus {
   /** Hay una clave guardada que ya no se puede descifrar (cambió el secreto): hay que volver a escribirla. Solo ADMIN. */
   needsReentry?: boolean;
 }
-export interface OrganizationAiKeysStatus {
-  organizationId: string;
-  providers: Record<AiProvider, OrganizationAiKeyStatus>;
-}
+export interface OrganizationAiKeysStatus { organizationId: string; providers: Record<AiProvider, OrganizationAiKeyStatus>; }
 
 export function isOrganizationAiKeyStatus(value: unknown): value is OrganizationAiKeyStatus {
   const v = value as Partial<OrganizationAiKeyStatus> | null;
@@ -89,9 +86,7 @@ export const AI_PROXY_REASONS = {
 } as const;
 export type AiProxyReason = (typeof AI_PROXY_REASONS)[keyof typeof AI_PROXY_REASONS];
 
-export interface GeminiErrorBody {
-  error: { code: number; status: string; message: string; details?: { reason: string }[] };
-}
+export interface GeminiErrorBody { error: { code: number; status: string; message: string; details?: { reason: string }[] }; }
 export const geminiErrorBody = (code: number, status: string, message: string, reasons: string[] = []): GeminiErrorBody => ({
   error: { code, status, message, ...(reasons.length ? { details: reasons.map((reason) => ({ reason })) } : {}) },
 });
@@ -100,10 +95,7 @@ export const geminiErrorBody = (code: number, status: string, message: string, r
  * Forma de error de Anthropic. Los motivos van dentro de `error`: el SDK conserva el cuerpo entero en `APIError.error`
  * (`apiError.error.error.details[].reason`), también en un evento `error` del flujo, donde no hay estado HTTP.
  */
-export interface AnthropicErrorBody {
-  type: 'error';
-  error: { type: string; message: string; details?: { reason: string }[] };
-}
+export interface AnthropicErrorBody { type: 'error'; error: { type: string; message: string; details?: { reason: string }[] }; }
 export const anthropicErrorBody = (type: string, message: string, ...reasons: (string | undefined)[]): AnthropicErrorBody => {
   const details = reasons.flatMap((reason) => (reason ? [{ reason }] : []));
   return { type: 'error', error: { type, message, ...(details.length ? { details } : {}) } };

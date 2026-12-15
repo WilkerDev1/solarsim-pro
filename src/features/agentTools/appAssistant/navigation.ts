@@ -25,12 +25,7 @@ export const VIEW_LABELS: Readonly<Record<AssistantAppView, string>> = {
   'clients-hub': 'Clientes', 'companies-hub': 'Empresa y marca', trash: 'Papelera', settings: 'Ajustes',
 };
 
-export interface NavigationRequest {
-  view: string;
-  proposalId?: string;
-  quotationId?: string;
-  settingsTab?: string;
-}
+export interface NavigationRequest { view: string; proposalId?: string; quotationId?: string; settingsTab?: string; }
 
 export interface NavigationState {
   /** Propuesta activa de la app (aunque la vista actual no la muestre). */
@@ -61,8 +56,7 @@ export function resolveNavigation(request: NavigationRequest, state: NavigationS
     return reject('hidden_by_organization', 'El directorio de clientes no está disponible en esta configuración.');
   if (PROPOSAL_VIEWS.includes(view)) {
     const proposalId = request.proposalId || state.activeProjectId || undefined;
-    if (!proposalId)
-      return reject('needs_proposal', `«${VIEW_LABELS[view]}» necesita una propuesta: indica proposalId (search_projects) o abre una antes.`);
+    if (!proposalId) return reject('needs_proposal', `«${VIEW_LABELS[view]}» necesita una propuesta: indica proposalId (search_projects) o abre una antes.`);
     if (!state.isProposalVisible(proposalId))
       return reject('needs_proposal', 'Esa propuesta no está disponible en este espacio: busca otra con search_projects.');
     return { ok: true, view, proposalId, chatHidden };

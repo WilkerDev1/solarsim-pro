@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Download, FileText, X } from 'lucide-react';
 import { useSimulationStore } from '../../../store/useSimulationStore';
@@ -109,9 +109,7 @@ export function EquipmentPreviewDialog({ item, onClose }: { item: EquipmentPrevi
           <div className="space-y-6 overflow-y-auto p-4">
             {images.length > 0 && <section className="space-y-3">
               <h5 className="text-sm font-semibold">Imágenes ({images.length})</h5>
-              <div className="grid gap-3 sm:grid-cols-2">
-                {images.map((id, index) => <GalleryImage key={id} assetId={id} name={item.imageNames?.[index] || `Imagen ${index + 1}`} />)}
-              </div>
+              <div className="grid gap-3 sm:grid-cols-2">{images.map((id, index) => <GalleryImage key={id} assetId={id} name={item.imageNames?.[index] || `Imagen ${index + 1}`} />)}</div>
             </section>}
             {item.datasheetAssetId && <DatasheetPages assetId={item.datasheetAssetId} name={datasheetDisplayName(item)} />}
             {!images.length && !item.datasheetAssetId && <p className="text-sm text-slate-500 dark:text-zinc-400">Este equipo no tiene imágenes ni ficha técnica.</p>}

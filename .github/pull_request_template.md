@@ -30,7 +30,6 @@
 - [ ] `npm run build` y `npm run build:electron`
 - [ ] API: `npm --prefix server test`, `format:check`, `build`, imagen Docker y `containerSmoke`
 - [ ] Visor: `npm --prefix workers/share-viewer test` y `run build`
-- [ ] `npm run context:pack` si cambió la estructura del repositorio
 - [ ] Documentación canónica actualizada (sin documentos fechados ni bitácoras)
 
 ## Evidencia

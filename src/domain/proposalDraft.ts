@@ -24,10 +24,11 @@ import { resolveAssumption, resolveAssumptions } from '../../shared/assumptions'
 import { buildAITariffContext } from '../utils/aiTariffContext';
 import { RD_PROVINCES, getProvinceHSP } from '../data/rdProvinces';
 import { effectiveGenericPrice, effectiveGenericPriceMap, priceFeatureActive } from '../store/slices/equipmentPriceSlice';
+import { foldText } from '../../shared/text';
 
 const normalizeProvinceName = (raw?: string): string => {
   if (!raw) return 'Santo Domingo / Distrito Nacional';
-  const normalize=(value:string)=>value.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+  const normalize=(value:string)=>foldText(value);
   const query=normalize(raw);
   return RD_PROVINCES.find(p=>normalize(p.name)===query || normalize(p.name).includes(query))?.name
     || (query.includes('punta cana') || query.includes('higuey') ? 'La Altagracia (Punta Cana / Higüey)' : getProvinceHSP(raw).name);

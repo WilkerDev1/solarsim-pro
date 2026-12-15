@@ -38,29 +38,14 @@ export function MobileTopBar({ surface, menuOpen, onOpenMenu, menuButtonRef }: {
   const agentStatus = agentState === 'working' ? 'Trabajando…' : agentState === 'online' ? 'En línea' : 'IA sin configurar';
   return (
     <header className="mobile-topbar" data-pdf-chrome="" data-surface={surface}>
-      <button
-        ref={menuButtonRef}
-        type="button"
-        className="mobile-topbar-button"
-        aria-label="Abrir menú de navegación"
-        aria-haspopup="dialog"
-        aria-expanded={menuOpen}
-        onClick={onOpenMenu}
-      >
+      <button ref={menuButtonRef} type="button" className="mobile-topbar-button" aria-label="Abrir menú de navegación" aria-haspopup="dialog" aria-expanded={menuOpen} onClick={onOpenMenu}>
         <Menu size={20} aria-hidden />
       </button>
       {project ? (
-        <button
-          type="button"
-          className="mobile-topbar-context"
-          aria-label={`Abrir el resumen de ${project.name}`}
-          onClick={() => performHomeAction(PROPOSAL_SUMMARY_ACTION, useSimulationStore.getState())}
-        >
+        <button type="button" className="mobile-topbar-context" aria-label={`Abrir el resumen de ${project.name}`} onClick={() => performHomeAction(PROPOSAL_SUMMARY_ACTION, useSimulationStore.getState())}>
           <span>
             <span className="mobile-topbar-title">{project.name}</span>
-            {onChat && ai.busy ? (
-              <span className="mobile-topbar-meta"><i className="mobile-topbar-dot" data-state="working" aria-hidden="true" /><span>Trabajando…</span></span>
-            ) : (
+            {onChat && ai.busy ? <span className="mobile-topbar-meta"><i className="mobile-topbar-dot" data-state="working" aria-hidden="true" /><span>Trabajando…</span></span> : (
               <span className="mobile-topbar-meta">
                 <span>{[project.code, project.capacity].filter(Boolean).join(' · ')}</span>
                 {project.incomplete && <span className="mobile-topbar-warn" title={project.completeness}>Incompleta</span>}
@@ -79,12 +64,7 @@ export function MobileTopBar({ surface, menuOpen, onOpenMenu, menuButtonRef }: {
         </p>
       )}
       {!onChat && (
-        <button
-          type="button"
-          className="mobile-topbar-chat"
-          aria-label={`Chat con el asistente${badge.label ? ` (${badge.label})` : ''}`}
-          onClick={() => openAssistant('dock-menu')}
-        >
+        <button type="button" className="mobile-topbar-chat" aria-label={`Chat con el asistente${badge.label ? ` (${badge.label})` : ''}`} onClick={() => openAssistant('dock-menu')}>
           <MessageCircle size={16} aria-hidden />
           Chat
           {badge.kind && <span className="mobile-topbar-badge" data-kind={badge.kind} aria-hidden="true" />}

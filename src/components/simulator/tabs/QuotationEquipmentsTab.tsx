@@ -3,10 +3,11 @@ import { supplyPresentation, supplySummaryText } from '../../../../shared/offGri
 import { ProjectSimulation, FinancialSummaryResult } from '../../../types';
 import { ShieldCheck, CheckCircle2, Check } from 'lucide-react';
 import { getProjectPanels, getProjectInverters, getProjectBatteries } from '../../../utils/equipmentSpecsUtils';
-import { MANUAL_BRAND_PLACEHOLDER, QUOTATION_PANEL_BRAND_FALLBACK, SAMPLE_PHONE_MARKER, SAMPLE_QUOTE_NUMBER, resolveSaleMarginMultiplier } from '../../../../shared/projectDefaults';
+import { MANUAL_BRAND_PLACEHOLDER, QUOTATION_PANEL_BRAND_FALLBACK, SAMPLE_PHONE_MARKER, SAMPLE_QUOTE_NUMBER } from '../../../../shared/projectDefaults';
 import { resolveAssumptions } from '../../../../shared/assumptions';
 import { visibleQuotationItems } from '../../../../shared/quotationItems';
 import { formatProposalDate } from '../../../utils/formatDateUtils';
+import { cleanInstallationDesc } from '../../../utils/installationDescription';
 import { CostMatrixTable } from './CostMatrixTable';
 import { useShellMode } from '../../../features/shell/useShellMode';
 import { proposalCompleteness } from '../../../domain/proposalCompleteness';
@@ -20,23 +21,36 @@ interface QuotationEquipmentsTabProps {
   setCostTableCurrency: (curr: 'ALL' | 'USD' | 'DOP') => void;
 }
 
-const cleanInstallationDesc = (desc?: string): string => {
-  const defaultDesc = 'Instalación y Accesorios (Estructura de montaje, cableado, fusibles, registros, protecciones, conexión AC-DC, desconectivo, etc.).';
-  if (!desc || typeof desc !== 'string' || !desc.trim()) return defaultDesc;
-  if (desc.includes('Notas del Sistema:')) {
-    const base = desc.split('Notas del Sistema:')[0].trim().replace(/\.\s*$/, '');
-    return base ? `${base}.` : defaultDesc;
-  }
-  return desc;
-};
+const usd = (value: number) => value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-export const QuotationEquipmentsTab: React.FC<QuotationEquipmentsTabProps> = ({
-  project,
-  summary,
-  costTableCurrency,
-  setCostTableCurrency,
-}) => {
+const Metric: React.FC<{ label: string; tone: string; children: React.ReactNode }> = ({ label, tone, children }) => (
+  <div className="bg-white border border-slate-200 rounded-xl p-3.5 shadow-sm">
+    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block mb-1">{label}</span>
+    <span className={`text-lg font-bold ${tone}`}>{children}</span>
+  </div>
+);
+
+const SectionTitle: React.FC<{ gap?: string; children: React.ReactNode }> = ({ gap = 'mb-2', children }) => (
+  <h3 className={`bg-slate-100 px-3 py-1 text-[11px] font-bold text-emerald-900 uppercase border-l-4 border-emerald-800 ${gap}`}>{children}</h3>
+);
+
+const EquipmentRow: React.FC<{ striped: boolean; quantity: React.ReactNode; unit?: string; children: React.ReactNode }> = ({ striped, quantity, unit = 'UD', children }) => (
+  <tr className={striped ? 'bg-slate-50/60' : 'bg-white'}>
+    <td className="px-3 py-2">{children}</td>
+    <td className="px-3 py-2 text-center font-bold">{quantity}</td>
+    <td className="px-3 py-2 text-center text-slate-500 font-normal">{unit}</td>
+  </tr>
+);
+
+const MANAGED_SERVICES = [
+  'Instalación del contador bidireccional en las EDES',
+  'Aprobación de crédito fiscal (CNE) y el Ministerio de Hacienda',
+  'Trámites completos ante organismos reguladores',
+];
+
+const QuotationEquipmentsTabView: React.FC<QuotationEquipmentsTabProps> = ({ project, summary, costTableCurrency, setCostTableCurrency }) => {
   const mobile = useShellMode() === 'mobile';
+  const validityDays = resolveAssumptions(project).quoteValidityDays;
   const currentDateStr = React.useMemo(
     () => formatProposalDate(project?.client?.quoteDate || project?.customization?.quoteDate),
     [project?.client?.quoteDate, project?.customization?.quoteDate]
@@ -51,22 +65,10 @@ export const QuotationEquipmentsTab: React.FC<QuotationEquipmentsTabProps> = ({
     <div className="space-y-6 shrink-0">
       {/* Top Metrics Cards */}
       <div className="grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] [&>*]:min-w-0 [&>*]:[overflow-wrap:anywhere] gap-3 shrink-0">
-        <div className="bg-white border border-slate-200 rounded-xl p-3.5 shadow-sm">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block mb-1">N° COTIZACIÓN</span>
-          <span className="text-lg font-bold text-slate-900">{project.client.quoteNumber || SAMPLE_QUOTE_NUMBER}</span>
-        </div>
-        <div className="bg-white border border-slate-200 rounded-xl p-3.5 shadow-sm">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block mb-1">POTENCIA FOTOVOLTAICA</span>
-          <span className="text-lg font-bold text-emerald-800">{((summary?.systemCapacityKWp) || 0).toFixed(2)} kWp</span>
-        </div>
-        <div className="bg-white border border-slate-200 rounded-xl p-3.5 shadow-sm">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block mb-1">INVERSIÓN NETA (LEY 57-07)</span>
-          <span className="text-lg font-bold text-emerald-700">${((summary?.netInvestmentUSD) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD</span>
-        </div>
-        <div className="bg-white border border-slate-200 rounded-xl p-3.5 shadow-sm">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block mb-1">VALIDEZ OFERTA</span>
-          <span className="text-lg font-bold text-amber-700">{resolveAssumptions(project).quoteValidityDays} Días</span>
-        </div>
+        <Metric label="N° COTIZACIÓN" tone="text-slate-900">{project.client.quoteNumber || SAMPLE_QUOTE_NUMBER}</Metric>
+        <Metric label="POTENCIA FOTOVOLTAICA" tone="text-emerald-800">{((summary?.systemCapacityKWp) || 0).toFixed(2)} kWp</Metric>
+        <Metric label="INVERSIÓN NETA (LEY 57-07)" tone="text-emerald-700">${usd((summary?.netInvestmentUSD) || 0)} USD</Metric>
+        <Metric label="VALIDEZ OFERTA" tone="text-amber-700">{validityDays} Días</Metric>
       </div>
 
       {/* Complete Interactive Invoice Proposal View */}
@@ -74,12 +76,8 @@ export const QuotationEquipmentsTab: React.FC<QuotationEquipmentsTabProps> = ({
         {/* Header Electsun Dark Green Banner */}
         <div className={mobile ? 'bg-[#14532d] text-white px-4 py-4 flex flex-col items-start gap-3' : 'bg-[#14532d] text-white px-8 py-5 flex justify-between items-center'}>
           <div>
-            <h2 className="text-[11px] font-semibold text-emerald-300 uppercase tracking-wider">
-              PROPUESTA TÉCNICA Y ECONÓMICA • ID: {project.client.projectId || 'SP-2024-089'}
-            </h2>
-            <h1 className="text-xl font-bold uppercase tracking-tight text-white mt-0.5">
-              {project.client.name} — {summary.systemCapacityKWp.toFixed(2)}kWp
-            </h1>
+            <h2 className="text-[11px] font-semibold text-emerald-300 uppercase tracking-wider">PROPUESTA TÉCNICA Y ECONÓMICA • ID: {project.client.projectId || 'SP-2024-089'}</h2>
+            <h1 className="text-xl font-bold uppercase tracking-tight text-white mt-0.5">{project.client.name} — {summary.systemCapacityKWp.toFixed(2)}kWp</h1>
             <p className="text-[11px] text-emerald-100/90 mt-0.5">
               Ubicación: <span className="font-semibold text-white">{project.client.province || project.client.location}</span> | Fecha: <span className="font-semibold text-white">{currentDateStr}</span>
             </p>
@@ -92,18 +90,14 @@ export const QuotationEquipmentsTab: React.FC<QuotationEquipmentsTabProps> = ({
           </div>
         </div>
 
-        <div className="bg-[#1e6a3b] text-center text-white py-1.5 font-bold text-xs uppercase tracking-wider">
-          COTIZACIÓN DE SISTEMA FOTOVOLTAICO
-        </div>
+        <div className="bg-[#1e6a3b] text-center text-white py-1.5 font-bold text-xs uppercase tracking-wider">COTIZACIÓN DE SISTEMA FOTOVOLTAICO</div>
 
         <div className={`${mobile ? 'p-3 sim-m-quote' : 'p-8'} space-y-6 text-xs text-slate-800`}>
           {project.specs.pricingMode !== "direct_watt" && [...(project.specs.panels || []),...(project.specs.inverters || []),...(project.specs.hasBattery ? project.specs.batteries || [] : [])].some(item=>item.unitPriceUSD === undefined) && <p role="alert" className="border border-amber-300 bg-amber-50 text-amber-900 p-3">Hay equipos sin costo registrado. Completa los precios antes de emitir esta cotización.</p>}
           {project.aiSource?.notes && <section aria-label="Notas técnicas del borrador"><h3 className="font-semibold mb-2">Notas técnicas revisadas</h3><p className="whitespace-pre-wrap">{project.aiSource.notes}</p></section>}
           {/* DATOS DEL CLIENTE */}
           <div>
-            <h3 className="bg-slate-100 px-3 py-1 text-[11px] font-bold text-emerald-900 uppercase border-l-4 border-emerald-800 mb-2">
-              DATOS DEL CLIENTE :
-            </h3>
+            <SectionTitle>DATOS DEL CLIENTE :</SectionTitle>
             <div className={`grid ${mobile ? 'grid-cols-1 gap-2 px-1' : 'grid-cols-2 gap-4 px-2'} text-[11px]`}>
               <div className="space-y-1">
                 <div><span className="font-bold text-slate-600">Cliente:</span> <span className="font-bold text-slate-900">{project.client.name}</span></div>
@@ -114,16 +108,14 @@ export const QuotationEquipmentsTab: React.FC<QuotationEquipmentsTabProps> = ({
               <div className={`space-y-1${mobile ? '' : ' text-right'}`}>
                 <div><span className="font-bold text-slate-600">N° Cotización:</span> <span className="font-bold text-slate-900">{project.client.quoteNumber || SAMPLE_QUOTE_NUMBER}</span></div>
                 <div><span className="font-bold text-slate-600">Fecha:</span> <span className="font-semibold text-slate-800">{currentDateStr}</span></div>
-                <div><span className="font-bold text-slate-600">Válido por:</span> <span className="font-bold text-emerald-700">{resolveAssumptions(project).quoteValidityDays} Días</span></div>
+                <div><span className="font-bold text-slate-600">Válido por:</span> <span className="font-bold text-emerald-700">{validityDays} Días</span></div>
               </div>
             </div>
           </div>
 
           {/* ESPECIFICACIONES DEL SISTEMA */}
           <div>
-            <h3 className="bg-slate-100 px-3 py-1 text-[11px] font-bold text-emerald-900 uppercase border-l-4 border-emerald-800 mb-2">
-              ESPECIFICACIONES DEL SISTEMA
-            </h3>
+            <SectionTitle>ESPECIFICACIONES DEL SISTEMA</SectionTitle>
             <div className={`grid ${mobile ? 'grid-cols-1 gap-2' : 'grid-cols-2 gap-4'} bg-slate-50 p-3 rounded-lg border border-slate-200 text-[11px]`}>
               <div>
                 <div><span className="font-bold text-slate-700">Potencia (kW-dc):</span> <span className="font-bold text-slate-900">{summary.systemCapacityKWp.toFixed(2)}</span></div>
@@ -138,58 +130,27 @@ export const QuotationEquipmentsTab: React.FC<QuotationEquipmentsTabProps> = ({
 
           {/* EQUIPOS Y MATERIALES */}
           <div>
-            <h3 className="bg-slate-100 px-3 py-1 text-[11px] font-bold text-emerald-900 uppercase border-l-4 border-emerald-800 mb-2">
-              EQUIPOS Y MATERIALES
-            </h3>
+            <SectionTitle>EQUIPOS Y MATERIALES</SectionTitle>
             <div className="border border-slate-200 rounded-lg overflow-hidden">
               <table className="w-full text-left border-collapse">
                 <thead className="bg-[#14532d] text-white font-bold text-[10px] uppercase">
-                  <tr>
-                    <th className="px-3 py-2">DESCRIPCION</th>
-                    <th className="px-3 py-2 text-center w-20">CANT.</th>
-                    <th className="px-3 py-2 text-center w-20">UNIDAD</th>
-                  </tr>
+                  <tr><th className="px-3 py-2">DESCRIPCION</th><th className="px-3 py-2 text-center w-20">CANT.</th><th className="px-3 py-2 text-center w-20">UNIDAD</th></tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200 text-[11px] text-slate-800 font-semibold">
                   {getProjectPanels(project.specs).map((panel, idx) => (
-                    <tr key={panel.id || `panel-${idx}`} className={idx % 2 === 0 ? 'bg-white' : 'bg-slate-50/60'}>
-                      <td className="px-3 py-2">{panel.brandModel || QUOTATION_PANEL_BRAND_FALLBACK}</td>
-                      <td className="px-3 py-2 text-center font-bold">{panel.count}</td>
-                      <td className="px-3 py-2 text-center text-slate-500 font-normal">UD</td>
-                    </tr>
+                    <EquipmentRow key={panel.id || `panel-${idx}`} striped={idx % 2 !== 0} quantity={panel.count}>{panel.brandModel || QUOTATION_PANEL_BRAND_FALLBACK}</EquipmentRow>
                   ))}
                   {getProjectInverters(project.specs).map((inv, idx) => (
-                    <tr key={inv.id || `inv-${idx}`} className={idx % 2 === 0 ? 'bg-slate-50/60' : 'bg-white'}>
-                      <td className="px-3 py-2">{inv.brandModel || MANUAL_BRAND_PLACEHOLDER.inverter}</td>
-                      <td className="px-3 py-2 text-center font-bold">{inv.count || 1}</td>
-                      <td className="px-3 py-2 text-center text-slate-500 font-normal">UD</td>
-                    </tr>
+                    <EquipmentRow key={inv.id || `inv-${idx}`} striped={idx % 2 === 0} quantity={inv.count || 1}>{inv.brandModel || MANUAL_BRAND_PLACEHOLDER.inverter}</EquipmentRow>
                   ))}
                   {project.specs.hasBattery && getProjectBatteries(project.specs).map((bat, idx) => (
-                    <tr key={bat.id || `bat-${idx}`} className={idx % 2 === 0 ? 'bg-white' : 'bg-slate-50/60'}>
-                      <td className="px-3 py-2">{bat.brandModel || MANUAL_BRAND_PLACEHOLDER.battery}</td>
-                      <td className="px-3 py-2 text-center font-bold">{bat.count || 1}</td>
-                      <td className="px-3 py-2 text-center text-slate-500 font-normal">UD</td>
-                    </tr>
+                    <EquipmentRow key={bat.id || `bat-${idx}`} striped={idx % 2 !== 0} quantity={bat.count || 1}>{bat.brandModel || MANUAL_BRAND_PLACEHOLDER.battery}</EquipmentRow>
                   ))}
-                  <tr className="bg-slate-50/60">
-                    <td className="px-3 py-2">{cleanInstallationDesc(project.specs.installationServicesDesc)}</td>
-                    <td className="px-3 py-2 text-center font-bold">1</td>
-                    <td className="px-3 py-2 text-center text-slate-500 font-normal">UD</td>
-                  </tr>
+                  <EquipmentRow striped quantity={1}>{cleanInstallationDesc(project.specs.installationServicesDesc)}</EquipmentRow>
                   {visibleQuotationItems(project.financials.customItems).map((cItem, cIdx) => (
-                    <tr
-                      key={cItem.id || cIdx}
-                      className={cIdx % 2 === 0 ? 'bg-white' : 'bg-slate-50/60'}
-                    >
-                      <td className="px-3 py-2">
-                        <span className="font-semibold text-slate-900">
-                          {cItem.description || `Ítem Adicional #${cIdx + 1}`}
-                        </span>
-                      </td>
-                      <td className="px-3 py-2 text-center font-bold">{cItem.quantity || 1}</td>
-                      <td className="px-3 py-2 text-center text-slate-500 font-normal">{cItem.unit || 'UD'}</td>
-                    </tr>
+                    <EquipmentRow key={cItem.id || cIdx} striped={cIdx % 2 !== 0} quantity={cItem.quantity || 1} unit={cItem.unit || 'UD'}>
+                      <span className="font-semibold text-slate-900">{cItem.description || `Ítem Adicional #${cIdx + 1}`}</span>
+                    </EquipmentRow>
                   ))}
                 </tbody>
               </table>
@@ -201,30 +162,28 @@ export const QuotationEquipmentsTab: React.FC<QuotationEquipmentsTabProps> = ({
             <div className={`w-full max-w-[380px] bg-slate-50 border border-slate-200 rounded-lg p-3 space-y-1.5 text-[11px]${mobile ? ' sim-m-breakdown' : ''}`}>
               <div className="flex justify-between text-slate-700">
                 <span className="font-semibold">SUB-TOTAL (USD) SIN ITBIS :</span>
-                <span className="font-bold">${summary.commercialPreTaxSubtotalUSD.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                <span className="font-bold">${usd(summary.commercialPreTaxSubtotalUSD)}</span>
               </div>
               <div className="flex justify-between text-slate-900 bg-slate-200/80 px-2 py-1 rounded font-bold">
                 <span>TOTAL GENERAL (USD) :</span>
-                <span>${(summary.listGrossInvestmentUSD + (project.financials.applyITBISExemption ? summary.itbisSavedUSD : 0)).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                <span>${usd(summary.listGrossInvestmentUSD + (project.financials.applyITBISExemption ? summary.itbisSavedUSD : 0))}</span>
               </div>
               <div className="flex justify-between text-emerald-800 font-semibold">
                 <span>ITBIS A DESCONTAR POR LEY 57-07 US$ :</span>
-                <span className="font-bold">${summary.itbisSavedUSD.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                <span className="font-bold">${usd(summary.itbisSavedUSD)}</span>
               </div>
               {(summary.totalDiscountUSD || 0) > 0 && (
                 <div className="flex justify-between text-rose-600 bg-rose-50/80 px-2 py-1 rounded font-bold border border-rose-200">
                   <span className="flex items-center gap-1">
                     DESCUENTO :
-                    {summary.equipmentDiscountUSD ? (
-                      <span className="text-[9.5px] font-normal text-amber-700">(Equipos Ley 57-07)</span>
-                    ) : null}
+                    {summary.equipmentDiscountUSD ? (<span className="text-[9.5px] font-normal text-amber-700">(Equipos Ley 57-07)</span>) : null}
                   </span>
-                  <span>-${summary.totalDiscountUSD?.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD</span>
+                  <span>-${usd(summary.totalDiscountUSD ?? 0)} USD</span>
                 </div>
               )}
               <div className="flex justify-between bg-[#14532d] text-white px-2 py-1 rounded font-bold">
                 <span>TOTAL GENERAL (USD) SI CALIFICA LEY 57-07 :</span>
-                <span>${summary.grossInvestmentUSD.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                <span>${usd(summary.grossInvestmentUSD)}</span>
               </div>
               <div className="flex justify-between text-slate-800 pt-1 border-t border-slate-300">
                 <span className="font-bold">PRECIO POR WATT (USD/W):</span>
@@ -237,45 +196,31 @@ export const QuotationEquipmentsTab: React.FC<QuotationEquipmentsTabProps> = ({
 
           {/* INCENTIVOS DE LEY 57-07 */}
           <div>
-            <h3 className="bg-slate-100 px-3 py-1 text-[11px] font-bold text-emerald-900 uppercase border-l-4 border-emerald-800 mb-1">
-              INCENTIVOS DE LEY 57-07
-            </h3>
+            <SectionTitle gap="mb-1">INCENTIVOS DE LEY 57-07</SectionTitle>
             <p className="text-[10px] font-bold bg-amber-50 border border-amber-200 text-amber-900 px-3 py-1 rounded mb-2">
               (Descuento de 40% para equipos energía renovables: Paneles solares, inversores y baterías)
             </p>
             <div className="border border-slate-200 rounded-lg overflow-hidden">
               <table className="w-full text-left border-collapse">
                 <thead className="bg-[#14532d] text-white font-bold text-[10px] uppercase">
-                  <tr>
-                    <th className="px-3 py-1.5">CONCEPTO</th>
-                    <th className="px-3 py-1.5 text-right">VALOR US $</th>
-                    <th className="px-3 py-1.5 text-right w-20">%</th>
-                  </tr>
+                  <tr><th className="px-3 py-1.5">CONCEPTO</th><th className="px-3 py-1.5 text-right">VALOR US $</th><th className="px-3 py-1.5 text-right w-20">%</th></tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200 text-[11px] text-slate-800 font-semibold">
                   <tr className="bg-white font-bold">
                     <td className="px-3 py-1.5">TOTAL EQUIPOS ENERGIAS RENOVABLES (PANELES-INVERSORES-BATERIAS)</td>
-                    <td className="px-3 py-1.5 text-right">${(summary.equipmentPortionUSD || summary.grossInvestmentUSD).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                    <td className="px-3 py-1.5 text-right">${usd(summary.equipmentPortionUSD || summary.grossInvestmentUSD)}</td>
                     <td className="px-3 py-1.5 text-right">100%</td>
                   </tr>
-                  <tr className="bg-slate-50/60">
-                    <td className="px-3 py-1.5">MONTO A DESCONTAR POR LA LEY 57-07 - DGII 1ER AÑO</td>
-                    <td className="px-3 py-1.5 text-right text-emerald-700">${(summary.ley5707CreditUSD / 3).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-                    <td className="px-3 py-1.5 text-right text-emerald-700">13.33%</td>
-                  </tr>
-                  <tr className="bg-white">
-                    <td className="px-3 py-1.5">MONTO A DESCONTAR POR LA LEY 57-07 - DGII 2DO AÑO</td>
-                    <td className="px-3 py-1.5 text-right text-emerald-700">${(summary.ley5707CreditUSD / 3).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-                    <td className="px-3 py-1.5 text-right text-emerald-700">13.33%</td>
-                  </tr>
-                  <tr className="bg-slate-50/60">
-                    <td className="px-3 py-1.5">MONTO A DESCONTAR POR LA LEY 57-07 - DGII 3ER AÑO</td>
-                    <td className="px-3 py-1.5 text-right text-emerald-700">${(summary.ley5707CreditUSD / 3).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-                    <td className="px-3 py-1.5 text-right text-emerald-700">13.33%</td>
-                  </tr>
+                  {['1ER', '2DO', '3ER'].map((year, idx) => (
+                    <tr key={year} className={idx % 2 === 0 ? 'bg-slate-50/60' : 'bg-white'}>
+                      <td className="px-3 py-1.5">MONTO A DESCONTAR POR LA LEY 57-07 - DGII {year} AÑO</td>
+                      <td className="px-3 py-1.5 text-right text-emerald-700">${usd(summary.ley5707CreditUSD / 3)}</td>
+                      <td className="px-3 py-1.5 text-right text-emerald-700">13.33%</td>
+                    </tr>
+                  ))}
                   <tr className="bg-emerald-50 text-emerald-900 font-bold">
                     <td className="px-3 py-1.5">TOTAL A DESCONTAR POR LA LEY 57-07 (40% DEL TOTAL)</td>
-                    <td className="px-3 py-1.5 text-right text-emerald-800">${summary.ley5707CreditUSD.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                    <td className="px-3 py-1.5 text-right text-emerald-800">${usd(summary.ley5707CreditUSD)}</td>
                     <td className="px-3 py-1.5 text-right text-emerald-800">40.00%</td>
                   </tr>
                 </tbody>
@@ -292,9 +237,7 @@ export const QuotationEquipmentsTab: React.FC<QuotationEquipmentsTabProps> = ({
               <div>• <span className="font-bold">Paneles Solares:</span> 25 años (80.7% potencia mínima garantizada)</div>
               <div>• <span className="font-bold">Inversor:</span> 5 años</div>
               <div>• <span className="font-bold">Estructura de montaje:</span> 10 años</div>
-              {project.specs.hasBattery && (
-                <div>• <span className="font-bold">Batería:</span> 10 años</div>
-              )}
+              {project.specs.hasBattery && (<div>• <span className="font-bold">Batería:</span> 10 años</div>)}
               <div>• <span className="font-bold">Mano de obra:</span> 1 año</div>
             </div>
 
@@ -302,15 +245,15 @@ export const QuotationEquipmentsTab: React.FC<QuotationEquipmentsTabProps> = ({
               <h4 className="font-bold text-emerald-900 border-b border-emerald-200 pb-1 mb-1 uppercase tracking-wider flex items-center gap-1.5">
                 <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700" /> NOS ENCARGAMOS DE GESTIONAR
               </h4>
-              <div className="flex items-start gap-1"><Check className="w-3.5 h-3.5 text-emerald-700 shrink-0 mt-0.5" /> <span>Instalación del contador bidireccional en las EDES</span></div>
-              <div className="flex items-start gap-1"><Check className="w-3.5 h-3.5 text-emerald-700 shrink-0 mt-0.5" /> <span>Aprobación de crédito fiscal (CNE) y el Ministerio de Hacienda</span></div>
-              <div className="flex items-start gap-1"><Check className="w-3.5 h-3.5 text-emerald-700 shrink-0 mt-0.5" /> <span>Trámites completos ante organismos reguladores</span></div>
+              {MANAGED_SERVICES.map((service) => (
+                <div key={service} className="flex items-start gap-1"><Check className="w-3.5 h-3.5 text-emerald-700 shrink-0 mt-0.5" /> <span>{service}</span></div>
+              ))}
             </div>
           </div>
 
           {/* LEGAL SUBTEXT BETWEEN ASTERISKS */}
           <div className="text-center text-[10px] text-slate-500 font-semibold italic pt-1">
-            * Equipos según disponibilidad de inventario | * Propuesta válida por {resolveAssumptions(project).quoteValidityDays} días | * Precios en USD *
+            * Equipos según disponibilidad de inventario | * Propuesta válida por {validityDays} días | * Precios en USD *
           </div>
         </div>
 
@@ -327,3 +270,5 @@ export const QuotationEquipmentsTab: React.FC<QuotationEquipmentsTabProps> = ({
     </div>
   );
 };
+
+export const QuotationEquipmentsTab = React.memo(QuotationEquipmentsTabView); // memo: no se vuelve a pintar si sus props no cambian

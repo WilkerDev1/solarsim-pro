@@ -8,9 +8,7 @@ export function composerKeyAction(e: { key: string; shiftKey: boolean; ctrlKey: 
 }
 
 /** Errores que piden configurar la clave (salida: Ajustes de IA) frente a fallos recuperables con reintento. */
-export function isMissingKeyError(message: string): boolean {
-  return /(clave|api key)[^.]*gemini|gemini[^.]*(clave|api key)/i.test(message);
-}
+export function isMissingKeyError(message: string): boolean { return /(clave|api key)[^.]*gemini|gemini[^.]*(clave|api key)/i.test(message); }
 
 export interface ErrorGuide { title: string; text: string; action?: 'settings' | 'sign_in' }
 
@@ -38,9 +36,7 @@ export function fitTextarea(el: { scrollHeight: number; style: { height: string;
 
 /** Campo que crece con el contenido hasta un máximo y luego desplaza. */
 export function useAutoGrow(ref: RefObject<HTMLTextAreaElement>, value: string, max = 220) {
-  useIsomorphicLayoutEffect(() => {
-    if (ref.current) fitTextarea(ref.current, max);
-  }, [ref, value, max]);
+  useIsomorphicLayoutEffect(() => { if (ref.current) fitTextarea(ref.current, max); }, [ref, value, max]);
   // El panel del chat es redimensionable: al cambiar el ancho cambia el número de líneas.
   useEffect(() => {
     const el = ref.current;
@@ -59,19 +55,13 @@ export function useAutoGrow(ref: RefObject<HTMLTextAreaElement>, value: string, 
 }
 
 /** Arrastrar sobre el compositor: siempre se consume el evento; sólo se acepta cuando se puede adjuntar. */
-export function composerDropEffect(state: { attachDisabled?: boolean }): 'copy' | 'none' {
-  return state.attachDisabled ? 'none' : 'copy';
-}
+export function composerDropEffect(state: { attachDisabled?: boolean }): 'copy' | 'none' { return state.attachDisabled ? 'none' : 'copy'; }
 
 /** `dragleave` también salta al pasar a un hijo: sólo cuenta cuando el puntero sale del contenedor. */
-export function leavesContainer<T>(container: { contains(node: T): boolean }, related: T | null): boolean {
-  return !related || !container.contains(related);
-}
+export function leavesContainer<T>(container: { contains(node: T): boolean }, related: T | null): boolean { return !related || !container.contains(related); }
 
 /** El foco vuelve al campo sólo cuando termina una respuesta (no en cada montaje). */
-export function shouldRefocusComposer(previousBusy: boolean, busy: boolean): boolean {
-  return previousBusy && !busy;
-}
+export function shouldRefocusComposer(previousBusy: boolean, busy: boolean): boolean { return previousBusy && !busy; }
 
 /**
  * Detener y Enviar ocupan el mismo sitio: al detener, React cambia el botón a `type="submit"` antes de que el
@@ -87,9 +77,7 @@ export function createStopLatch(schedule: (fn: () => void) => void = (fn) => { s
 }
 
 /** Dónde dejar la vista al llegar una respuesta: por su inicio si no cabe, o al final. */
-export function replyScrollTarget(turnHeight: number, viewportHeight: number): 'start' | 'end' {
-  return turnHeight > viewportHeight - 24 ? 'start' : 'end';
-}
+export function replyScrollTarget(turnHeight: number, viewportHeight: number): 'start' | 'end' { return turnHeight > viewportHeight - 24 ? 'start' : 'end'; }
 
 /** Posición de `child` dentro del contenido desplazable de `scroller`, sin depender de cuál sea su `offsetParent`. */
 export function offsetWithin(scroller: { getBoundingClientRect(): { top: number }; scrollTop: number }, child: { getBoundingClientRect(): { top: number } }): number {
@@ -118,10 +106,7 @@ export function createStickController() {
     userIntent() { guardUntil = -1; },
     onScroll(m: ScrollMetrics, now: number): boolean | null {
       const atBottom = m.scrollHeight - m.scrollTop - m.clientHeight < BOTTOM_THRESHOLD;
-      if (guardUntil >= 0 && now <= guardUntil) {
-        if (atBottom) guardUntil = -1;
-        else return null;
-      }
+      if (guardUntil >= 0 && now <= guardUntil) { if (atBottom) guardUntil = -1; else return null; }
       guardUntil = -1;
       stuck = atBottom;
       return !atBottom;
@@ -201,16 +186,4 @@ export function useChatAnnouncement(busy: boolean, outcome: () => string) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [busy]);
   return message;
-}
-
-/** Segundos transcurridos mientras `active`; vuelve a cero al terminar. */
-export function useElapsedSeconds(active: boolean) {
-  const [seconds, setSeconds] = useState(0);
-  useEffect(() => {
-    if (!active) { setSeconds(0); return; }
-    const started = Date.now();
-    const timer = setInterval(() => setSeconds(Math.floor((Date.now() - started) / 1000)), 1000);
-    return () => clearInterval(timer);
-  }, [active]);
-  return seconds;
 }

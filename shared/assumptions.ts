@@ -140,12 +140,7 @@ export interface AssumptionsProjectInput {
     legacyAnnualSettlement?: unknown;
     legacyAnnualSettlementDOPPerKWh?: unknown;
   } | null;
-  financials?: {
-    discountRatePct?: Maybe;
-    projectLifespanYears?: Maybe;
-    pricePerWattUSD?: Maybe;
-    co2FactorKgPerKWh?: Maybe;
-  } | null;
+  financials?: { discountRatePct?: Maybe; projectLifespanYears?: Maybe; pricePerWattUSD?: Maybe; co2FactorKgPerKWh?: Maybe; } | null;
 }
 
 export interface ResolvedAssumptions {

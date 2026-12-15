@@ -39,9 +39,7 @@ export async function purgeRemoteAnnexCache(deps: RemoteAnnexPurgeDeps): Promise
       await deps.deleteBytes(id);
       deps.index.forget(id);
       result.purged.push(id);
-    } catch {
-      result.failed.push(id);
-    }
+    } catch { result.failed.push(id); }
   }
   if (deps.clearPreviews && deps.previousScope && deps.previousScope !== 'local') await deps.clearPreviews(deps.previousScope).catch(() => undefined);
   return result;

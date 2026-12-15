@@ -20,16 +20,14 @@ import type { AssumptionSource, DeclaredAssumption } from '../agentTools/appAssi
 import { GRID_CONNECTION_LABELS, isGridConnectionMode } from '../../../shared/gridConnection';
 import { SUPPLY_ALTERNATIVE_LABELS, isSupplyAlternative } from '../../../shared/offGridSupply';
 import { NET_METERING_REGIME_LABELS, isNetMeteringRegime } from '../../../shared/netMetering';
+import { counted, isRecord } from '../../../shared/text';
 
 /** Filas que muestra la tarjeta antes de «y N más». */
 export const CARD_MAX_ROWS = 8;
 const MAX_TEXT = 60;
 const NO_VALUE = '—';
 
-export interface PlannedRowView {
-  label: string;
-  value: string;
-}
+export interface PlannedRowView { label: string; value: string; }
 
 export type ChangeCardStatus = 'applied' | 'running' | 'pending_confirmation' | 'undone' | 'rejected' | 'expired' | 'error';
 
@@ -62,15 +60,10 @@ const plain = (value: number) => number(value, { maximumFractionDigits: 2 });
 const shorten = (text: string) => (text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT - 1)}…` : text);
 
 const ENUM_LABELS: Readonly<Record<string, string>> = {
-  cost_matrix: 'Matriz de costos', direct_watt: 'Precio directo',
-  residential: 'Residencial', commercial: 'Comercial', industrial: 'Industrial', custom: 'Personalizado',
-  reference: 'Referencia de la distribuidora', invoice: 'Factura', manual: 'Manual',
-  margin: 'Margen', labor: 'Mano de obra',
-  province: 'Provincia', gps: 'GPS',
-  fixed: 'Monto fijo', percentage: 'Porcentaje', general: 'General', equipment: 'Equipos',
-  average: 'Consumo promedio', peak_month: 'Mes pico',
-  withdrawn: 'Energía retirada', net: 'Energía neta',
-  USD: 'USD', DOP: 'DOP',
+  cost_matrix: 'Matriz de costos', direct_watt: 'Precio directo', residential: 'Residencial', commercial: 'Comercial', industrial: 'Industrial',
+  custom: 'Personalizado', reference: 'Referencia de la distribuidora', invoice: 'Factura', manual: 'Manual', margin: 'Margen', labor: 'Mano de obra',
+  province: 'Provincia', gps: 'GPS', fixed: 'Monto fijo', percentage: 'Porcentaje', general: 'General', equipment: 'Equipos',
+  average: 'Consumo promedio', peak_month: 'Mes pico', withdrawn: 'Energía retirada', net: 'Energía neta', USD: 'USD', DOP: 'DOP',
 };
 
 type UnitRule = readonly [RegExp, (value: number) => string];
@@ -93,8 +86,6 @@ const UNIT_RULES: readonly UnitRule[] = [
 ];
 
 const pattern = (path: string) => path.replace(/\[\d+\]/g, '[]');
-const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 /** Un grupo de equipos: `10× Canadian 590 W`. */
 const isGroup = (value: unknown): value is { brandModel?: unknown; count?: unknown } => isRecord(value) && ('brandModel' in value || 'count' in value);
 const groupText = (group: { brandModel?: unknown; count?: unknown }) =>
@@ -119,11 +110,11 @@ export function formatFieldValue(path: string, value: unknown): string {
   }
   if (Array.isArray(value)) {
     if (key === 'monthlyConsumption' && value.every((item) => typeof item === 'number')) return `${plain((value as number[]).reduce((a, b) => a + b, 0))} kWh/año`;
-    if (/^financials\.customItems$/.test(key)) return plural(value.length, 'ítem', 'ítems');
-    if (/^financials\.customDiscounts$/.test(key)) return plural(value.length, 'descuento', 'descuentos');
+    if (/^financials\.customItems$/.test(key)) return counted(value.length, 'ítem', 'ítems');
+    if (/^financials\.customDiscounts$/.test(key)) return counted(value.length, 'descuento', 'descuentos');
     if (!value.length) return 'ninguno';
     if (value.every(isGroup)) return shorten(value.map(groupText).join(', '));
-    return plural(value.length, 'elemento', 'elementos');
+    return counted(value.length, 'elemento', 'elementos');
   }
   if (isGroup(value)) return shorten(groupText(value));
   return '(ver detalle)';
@@ -132,13 +123,7 @@ export function formatFieldValue(path: string, value: unknown): string {
 /** La etiqueta sin la unidad entre paréntesis: la unidad ya va en el valor. «Costo unitario del panel (USD) (#1)» → «… del panel (#1)». */
 const cleanLabel = (label: string) => label.replace(/\s*\((?:USD|W|kW|kWh|años|HSP|RD\$\/kWh|USD\/kWh|USD\/kWp)\)/g, '').trim();
 
-export interface ChangeRowView {
-  path: string;
-  label: string;
-  before: string;
-  after: string;
-  derived: boolean;
-}
+export interface ChangeRowView { path: string; label: string; before: string; after: string; derived: boolean; }
 
 const rowOf = (change: ProjectFieldChange): ChangeRowView => ({
   path: change.path, label: cleanLabel(change.label), before: formatFieldValue(change.path, change.before), after: formatFieldValue(change.path, change.after), derived: change.derived,
@@ -148,12 +133,7 @@ const rowOf = (change: ProjectFieldChange): ChangeRowView => ({
 /** Las cifras que compara la tarjeta (el ahorro en kWh viaja en `results` para el modelo, no se pinta aquí). */
 type CardMetric = Exclude<keyof ProjectEditMetrics, 'annualSavingsKWh' | 'ley5707Credit'>;
 
-export interface ResultRowView {
-  key: CardMetric;
-  label: string;
-  before: string;
-  after: string;
-}
+export interface ResultRowView { key: CardMetric; label: string; before: string; after: string; }
 
 export type ResultsView =
   | { kind: 'none' }
@@ -247,8 +227,8 @@ function informativeTitle(plannedTitle: string | undefined, ...said: (string | u
 function summaryText(status: ChangeCardStatus, total: number, derived: number, planned: number): string {
   // Una acción sin diff de propuesta que espera confirmación (publicar el enlace, guardar un escaneo) no es «sin cambios».
   if (!total) return status === 'error' ? 'No se cambió nada.' : status === 'pending_confirmation' ? 'No se ha aplicado todavía.' : status === 'running' ? 'En curso: todavía no está hecho.' : status === 'applied' && planned ? 'Aplicado.' : 'Sin cambios.';
-  const base = plural(total, 'cambio', 'cambios');
-  const extra = derived ? ` (${plural(derived, 'ajustado solo', 'ajustados solos')})` : '';
+  const base = counted(total, 'cambio', 'cambios');
+  const extra = derived ? ` (${counted(derived, 'ajustado solo', 'ajustados solos')})` : '';
   return status === 'pending_confirmation' ? `${base}${extra}: no se ha aplicado todavía.` : `${base}${extra}`;
 }
 

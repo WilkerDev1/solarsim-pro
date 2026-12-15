@@ -1,6 +1,6 @@
 import { isReaderRole } from '../../../shared/permissions';
 import { restrictionText } from '../../features/session/cloudAccess';
-import React, { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AlertTriangle, Copy, FilePlus2, FileText, FolderInput, GitBranch, MoreHorizontal, Loader2, Share2, Trash2, UserRound } from 'lucide-react';
 import { ProjectSimulation } from '../../types';
@@ -74,10 +74,8 @@ export function ProjectActionsMenu({ project }: { project: ProjectSimulation }) 
     </button>
     {position && createPortal(
       <div className={sidebarTheme === 'dark' ? 'dark' : ''}>
-        <div ref={menuRef} role="menu" aria-label="Acciones de propuesta" style={position}
-          className="fixed z-[70] w-56 rounded-xl bg-white p-1.5 shadow-lg ring-1 ring-slate-200 dark:bg-zinc-900 dark:ring-zinc-700"
-          onClick={(event) => event.stopPropagation()}
-          onKeyDown={(event) => {
+        <div ref={menuRef} role="menu" aria-label="Acciones de propuesta" style={position} className="fixed z-[70] w-56 rounded-xl bg-white p-1.5 shadow-lg ring-1 ring-slate-200 dark:bg-zinc-900 dark:ring-zinc-700"
+          onClick={(event) => event.stopPropagation()} onKeyDown={(event) => {
             if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); }
             if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
               event.preventDefault();

@@ -124,9 +124,7 @@ export function netMeteringRegimeSelectorVisible(settings: ApplicationFeatureSet
 export function quotationsFeatureEnabled(settings: ApplicationFeatureSettings): boolean {
   return isApplicationFeatureAvailable('quotations') && settings.quotations;
 }
-export function featureScope(serverUrl: string, organizationId: string): string {
-  return `${serverUrl.trim().replace(/\/+$/, '')}|${organizationId}`;
-}
+export function featureScope(serverUrl: string, organizationId: string): string { return `${serverUrl.trim().replace(/\/+$/, '')}|${organizationId}`; }
 export function energyCalculationMode(settings: ApplicationFeatureSettings): EnergyCalculationMode {
   return settings.selfConsumptionProjection && isApplicationFeatureAvailable('selfConsumptionProjection') ? 'self_consumption' : 'legacy';
 }

@@ -26,26 +26,16 @@ export const FEATURE_POLICY_V2_CLIENT_VERSION = '2.8.0';
  */
 export const FEATURE_POLICY_V3_CLIENT_VERSION = '2.10.0';
 
-export interface ClientIdentity {
-  name: string;
-  version: string;
-}
+export interface ClientIdentity { name: string; version: string; }
 
-export interface ClientOutdatedBody {
-  error: typeof CLIENT_OUTDATED;
-  minVersion: string;
-  message: string;
-}
+export interface ClientOutdatedBody { error: typeof CLIENT_OUTDATED; minVersion: string; message: string; }
 
 const MAX_HEADER_LENGTH = 128;
 const NAME = /^[A-Za-z][A-Za-z0-9_-]{0,31}$/;
 // SemVer 2.0.0: sin ceros a la izquierda en los números ni en los identificadores numéricos del prelanzamiento.
 const SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
 
-interface ParsedSemver {
-  numbers: [string, string, string];
-  prerelease: string[];
-}
+interface ParsedSemver { numbers: [string, string, string]; prerelease: string[]; }
 
 function parseSemver(value: string): ParsedSemver | null {
   if (value.length > MAX_HEADER_LENGTH) return null;

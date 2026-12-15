@@ -17,9 +17,7 @@ export function validateReleaseVersion(version: string): void { parseVersion(ver
 export function compareReleaseVersions(candidate: string, installed: string): -1 | 0 | 1 {
   const next = parseVersion(candidate);
   const current = parseVersion(installed);
-  for (let index = 0; index < 3; index++) {
-    if (next.core[index] !== current.core[index]) return next.core[index] > current.core[index] ? 1 : -1;
-  }
+  for (let index = 0; index < 3; index++) { if (next.core[index] !== current.core[index]) return next.core[index] > current.core[index] ? 1 : -1; }
   if (!next.prerelease.length || !current.prerelease.length) {
     return !next.prerelease.length && !current.prerelease.length ? 0 : !next.prerelease.length ? 1 : -1;
   }

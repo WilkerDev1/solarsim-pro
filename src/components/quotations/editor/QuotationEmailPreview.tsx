@@ -15,9 +15,7 @@ async function copyToClipboard(text: string): Promise<boolean> {
     if (typeof navigator === 'undefined' || !navigator.clipboard?.writeText) return false;
     await navigator.clipboard.writeText(text);
     return true;
-  } catch {
-    return false;
-  }
+  } catch { return false; }
 }
 
 const isImage = (value: string | null | undefined) => !!value && /^data:image\//.test(value);
@@ -93,9 +91,7 @@ export const QuotationEmailPreview: React.FC<{
                   <span className="qe-mail-note">no es válido: el correo se abrirá sin destinatario.</span>
                   {onGoToClientEmail && <button type="button" className="qe-link" onClick={onGoToClientEmail}>Corregir</button>}
                 </>
-              ) : onGoToClientEmail ? (
-                <button type="button" className="qe-mail-chip qe-mail-chip-missing qe-mail-chip-button" onClick={onGoToClientEmail}>Agregar correo del cliente</button>
-              ) : (
+              ) : onGoToClientEmail ? <button type="button" className="qe-mail-chip qe-mail-chip-missing qe-mail-chip-button" onClick={onGoToClientEmail}>Agregar correo del cliente</button> : (
                 <span className="qe-mail-chip qe-mail-chip-missing">Sin correo del cliente</span>
               )}
             </span>
@@ -118,13 +114,7 @@ export const QuotationEmailPreview: React.FC<{
               <span className="qe-mail-card-ref">{summary.reference}</span>
               <span className="qe-mail-card-total">{summary.total}</span>
             </div>
-            {summary.rows.length > 0 && (
-              <dl className="qe-mail-card-rows">
-                {summary.rows.map((row) => (
-                  <div key={row.label}><dt>{row.label}</dt><dd>{row.value}</dd></div>
-                ))}
-              </dl>
-            )}
+            {summary.rows.length > 0 && <dl className="qe-mail-card-rows">{summary.rows.map((row) => <div key={row.label}><dt>{row.label}</dt><dd>{row.value}</dd></div>)}</dl>}
           </div>
           <div className="qe-mail-closing">
             <textarea className="qe-mail-text" aria-label="Despedida" value={text.closing} rows={Math.max(1, text.closing.split('\n').length)} onChange={(e) => set('closing')(e.target.value)} />
@@ -149,26 +139,11 @@ export const QuotationEmailPreview: React.FC<{
         </ul>
       </article>
       <div className="qe-actions qe-mail-actions">
-        <button type="button" className="qe-btn" onClick={() => void copy(body, 'Mensaje copiado.')}>
-          <Copy className="h-4 w-4" aria-hidden="true" />
-          Copiar mensaje
-        </button>
-        <button type="button" className="qe-btn" onClick={() => void openMail()}>
-          <Mail className="h-4 w-4" aria-hidden="true" />
-          Abrir en la aplicación de correo
-        </button>
-        {edited && (
-          <button type="button" className="qe-link qe-mail-reset" onClick={reset}>
-            <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-            Restablecer texto
-          </button>
-        )}
+        <button type="button" className="qe-btn" onClick={() => void copy(body, 'Mensaje copiado.')}><Copy className="h-4 w-4" aria-hidden="true" />Copiar mensaje</button>
+        <button type="button" className="qe-btn" onClick={() => void openMail()}><Mail className="h-4 w-4" aria-hidden="true" />Abrir en la aplicación de correo</button>
+        {edited && (<button type="button" className="qe-link qe-mail-reset" onClick={reset}><RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />Restablecer texto</button>)}
       </div>
-      {stale && (
-        <p className="qe-field-hint qe-preview-hint" role="note">
-          La cotización cambió después de editar el texto (número, estado o cliente): revísalo o usa «Restablecer texto».
-        </p>
-      )}
+      {stale && <p className="qe-field-hint qe-preview-hint" role="note">La cotización cambió después de editar el texto (número, estado o cliente): revísalo o usa «Restablecer texto».</p>}
       {feedback && (
         <p className={feedback.tone === 'error' ? 'qe-field-error qe-preview-hint' : 'qe-field-hint qe-preview-hint'} role={feedback.tone === 'error' ? 'alert' : 'status'}>{feedback.message}</p>
       )}

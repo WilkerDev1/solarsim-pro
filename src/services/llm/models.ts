@@ -21,14 +21,7 @@ export const DEFAULT_POPULAR_MODELS: GeminiModelInfo[] = [
 
 /** Modelos de texto de la cuenta que la app puede usar (sin imagen, voz ni tiempo real), con los presets marcados. */
 export function geminiModelInfos(models: readonly LlmModel[]): GeminiModelInfo[] {
-  return models
-    .filter((m) => m.supportedActions.includes('generateContent') && /^models\/gemini-/.test(m.name) && !/image|tts|audio|live/.test(m.name))
-    .map((m) => ({
-      id: m.id,
-      name: m.displayName || m.id,
-      description: m.description,
-      isRecommended: DEFAULT_POPULAR_MODELS.some((p) => p.id === m.id && p.isRecommended),
-    }));
+  return models.filter((m) => m.supportedActions.includes('generateContent') && /^models\/gemini-/.test(m.name) && !/image|tts|audio|live/.test(m.name)).map((m) => ({ id: m.id, name: m.displayName || m.id, description: m.description, isRecommended: DEFAULT_POPULAR_MODELS.some((p) => p.id === m.id && p.isRecommended) }));
 }
 
 // ----- Claude (https://platform.claude.com/docs/en/about-claude/models/overview).
@@ -44,9 +37,7 @@ export const DEFAULT_ANTHROPIC_MODELS: GeminiModelInfo[] = [
 
 /** Modelos Claude de la cuenta, con nombre, descripción y marca de los presets. */
 export function anthropicModelInfos(models: readonly LlmModel[]): GeminiModelInfo[] {
-  return models
-    .filter((m) => m.supportedActions.includes('generateContent') && isAnthropicModelId(m.id))
-    .map((m) => {
+  return models.filter((m) => m.supportedActions.includes('generateContent') && isAnthropicModelId(m.id)).map((m) => {
       const preset = DEFAULT_ANTHROPIC_MODELS.find((p) => p.id === m.id);
       return { id: m.id, name: m.displayName || preset?.name || m.id, description: m.description ?? preset?.description, isRecommended: !!preset?.isRecommended };
     });

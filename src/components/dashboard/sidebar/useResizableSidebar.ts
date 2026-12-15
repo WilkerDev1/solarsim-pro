@@ -17,17 +17,13 @@ export function useResizableSidebar() {
     setIsResizing(true);
   }, []);
 
-  const stopResizing = useCallback(() => {
-    setIsResizing(false);
-  }, []);
+  const stopResizing = useCallback(() => { setIsResizing(false); }, []);
 
   const resize = useCallback(
     (e: MouseEvent) => {
       if (isResizing) {
         const newWidth = e.clientX - SIDEBAR_WIDTH.leftDock;
-        if (newWidth >= SIDEBAR_WIDTH.min && newWidth <= SIDEBAR_WIDTH.max) {
-          setWidth(newWidth);
-        }
+        if (newWidth >= SIDEBAR_WIDTH.min && newWidth <= SIDEBAR_WIDTH.max) setWidth(newWidth);
       }
     },
     [isResizing]

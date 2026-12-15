@@ -19,6 +19,7 @@ import { NEW_PROPOSAL_DEFAULTS } from '../../../domain/newProposal';
 import { SIZING_ASSUMPTIONS, type SizingAssumptionUsed } from '../../../domain/sizing';
 import { findProjectField, parseFieldPath, readPath } from '../../../domain/projectFields';
 import { ASSUMPTION_RULES, isValidAssumption, type AssumptionKey } from '../../../../shared/assumptions';
+import { isRecord } from '../../../../shared/text';
 
 export const ASSUMPTION_SOURCES = ['settings', 'factory', 'sizing', 'proposal'] as const;
 export type AssumptionSource = (typeof ASSUMPTION_SOURCES)[number];
@@ -50,7 +51,6 @@ export interface AssumptionReferences {
 export type AssumptionValidation = { ok: true; assumption: DeclaredAssumption } | { ok: false; reason: string };
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /** Hojas de SIZING_ASSUMPTIONS por ruta (`battery.peakDailyFraction`), en orden de declaración. */
 function sizingLeaves(value: Record<string, unknown> = SIZING_ASSUMPTIONS as unknown as Record<string, unknown>, prefix = ''): [string, unknown][] {
@@ -111,20 +111,13 @@ export function validateDeclaredAssumption(input: unknown, refs: AssumptionRefer
 }
 
 /** Sección del registro donde vive un supuesto que cita el dimensionado y que pertenece a la propuesta. */
-const PROPOSAL_SIZING_KEYS: Readonly<Record<string, string>> = {
-  sizingBasis: 'specs.sizingBasis',
-  targetCoveragePct: 'rates.targetCoveragePct',
-};
+const PROPOSAL_SIZING_KEYS: Readonly<Record<string, string>> = { sizingBasis: 'specs.sizingBasis', targetCoveragePct: 'rates.targetCoveragePct' };
 
 /** Supuesto de `shared/assumptions` que resuelve el dato de la propuesta cuando falta (0 o fuera de rango cuenta como ausente). */
-const PROPOSAL_SIZING_RULES: Readonly<Record<string, AssumptionKey>> = {
-  targetCoveragePct: 'targetCoveragePct',
-};
+const PROPOSAL_SIZING_RULES: Readonly<Record<string, AssumptionKey>> = { targetCoveragePct: 'targetCoveragePct' };
 
 /** Argumento de la llamada que, si viene, fija el supuesto citado: entonces es lo que pidió el usuario, no un supuesto. */
-const SIZING_KEY_ARGUMENTS: Readonly<Record<string, string>> = {
-  targetCoveragePct: 'coveragePct',
-};
+const SIZING_KEY_ARGUMENTS: Readonly<Record<string, string>> = { targetCoveragePct: 'coveragePct' };
 
 export interface SizingCitationContext {
   /** La propuesta del turno: un dato «de la propuesta» solo se declara si es el que ella guarda. */

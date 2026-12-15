@@ -89,116 +89,26 @@ En el CT (con el usuario de servicio indicado en el archivo privado):
 
 `npm run verify:compatibility` es solo un sondeo de salud y rechazo anónimo. Su salida 1 con `WARN` por contratos autenticados no ejercidos es deliberada: no autoriza un despliegue ni demuestra una caída. Los contratos de escritura se ensayan en staging (ver [QA.md](QA.md)).
 
-### Versión 2.7.1 (historial): migración 006 y versión mínima de cliente
+### Historial de migraciones: orden y rollback (2.7.1 – 2.10.0)
 
-La 2.7.1 elimina el espejo heredado de los equipos (ADR 0001, oleada 4). `package.json` (raíz, `server/` y `workers/share-viewer/`) debe decir `2.7.1` antes de construir: el cliente y el Worker se identifican con esa versión y la API de la 2.7.1 rechaza todo lo anterior, así que un build de `beta` que aún diga `2.7.0` no puede hablar con ella (`npm run release:bump -- 2.7.1`, ver [Mantenimiento y releases](MAINTENANCE_AND_UPDATES.md)). Precondición: la release debe incluir las oleadas 2 y 3 del plan (lectores del renderer y escritor `equipmentGroups.ts` que usan `shared/equipment` y no escriben el espejo); la 006 solo borra el espejo una vez, y si un cliente aún lo lee o lo reescribe, las vistas muestran valores vacíos o el espejo reaparece. Orden obligatorio:
+Todas siguen el [despliegue](#despliegue-de-la-api): checkpoint y ensayo de restauración (obligatorios aun sin migración), Worker, API y release firmada. `package.json` de la raíz, `server/` y `workers/share-viewer/` lleva la versión antes de construir (`npm run release:bump`; un build que diga otra versión no habla con una API que la exige). Ninguna migración se revierte con DDL: deshacerla es restaurar el checkpoint en una base nueva y reconciliar ([rollback](#rollback-de-la-api)).
 
-1. **Checkpoint** (paso 1) y **ensayo** (paso 2) con la imagen candidata. Antes de seguir, anotar los conteos de proyectos y, si se quiere una comprobación extra, una muestra de `system_capacity_kwp` y `version`: la migración no los modifica.
-2. **Worker 2.7.1** (paso 6) antes de la API: es inofensivo con la API anterior, publica snapshots sin espejo y, con la versión mínima activa, evita la ventana en la que el Worker viejo (sin `X-SolarSim-Client`) recibe 426 de la API.
-3. **Avisar al equipo antes de subir la API**, con la fecha y hora: desde ese momento SolarSim 2.6.x y 2.7.0 dejan de sincronizar (el trabajo local no se pierde) y deben actualizar a 2.7.1. Tener la release de escritorio firmada lista para publicar de inmediato.
-4. **API con la migración 006.** Al arrancar aplica `migrateLegacySpecs` a `data_json.specs` de todos los proyectos (también papelera y otras organizaciones) en una sola transacción; no cambia `version`, `updated_at` ni el historial. `MIN_CLIENT_VERSION` queda en `2.7.1` por defecto. El ensayo debe terminar en `"migrations":[1,2,3,4,5,6]` con los mismos conteos que producción. Comprobar en la base:
+| Versión · migración | Ensayo | Orden y versión mínima | Rollback |
+|---|---|---|---|
+| 2.7.1 · 006 `equipment_groups` (ADR 0001, oleada 4) | `[1..6]`, mismos conteos; en la base, fila `6 \| equipment_groups`, mismos proyectos y `con_espejo = 0` (consulta abajo) | Precondición: oleadas 2 y 3 (lectores y escritor `equipmentGroups.ts` sin espejo; si no, vistas vacías o espejo que reaparece). Worker **antes** de la API (el viejo, sin `X-SolarSim-Client`, recibe 426 y publicar da 503). Avisar al equipo con fecha y hora: 2.6.x y 2.7.0 dejan de sincronizar (426; el trabajo local no se pierde); release firmada lista. La 006 aplica `migrateLegacySpecs` a todos los proyectos (papelera y otras organizaciones) en una transacción, sin cambiar `version`, `updated_at` ni historial. `MIN_CLIENT_VERSION=2.7.1`. | Imagen anterior compatible (solo calcularía `system_capacity_kwp` en 0 para propuestas solo con grupos). Abortar ante health o migración fallidos, permisos incorrectos, pérdida de contenido o conteos, clientes antiguos escribiendo, firmas ausentes o fallo de instalación. |
+| 2.7.2 (ADR 0002–0004) y 2.7.3 (dock #107, dependencias) | `[1..6]` | Sin migración ni contrato; el Worker 2.7.2 toma vigencia, retención y tasa de `shared/assumptions.ts`. 2.7.3: build con `--pull` (`node:24-alpine`) y recrear `cloudflared-tunnel` tras anotar su imagen (`docker inspect cloudflared-tunnel --format '{{.Config.Image}} {{.Image}}'`). | Imagen anterior compatible; el túnel vuelve a la imagen anotada recreando solo ese contenedor. |
+| 2.7.4 · 007 `project_created_at` | `[1..7]` | Baja `created_at` al `data_json.createdAt` anterior (`shared/proposalDates.ts`), nunca hacia adelante y sin tocar `version`; mueve `updated_at` solo en esas filas (se vuelven a descargar, sin CAS). El Worker nuevo oculta los ítems «Oculto en factura». | 2.7.3 compatible. |
+| 2.8.0 · política de dos claves, sin migración | `[1..8]` (008 del MCP) | API y Worker en cualquier orden; después la release. Lectura por `X-SolarSim-Client` (`featureSettingsForClient`; `FEATURE_POLICY_V2_CLIENT_VERSION` = versión de la release): una clave antes de 2.8.0 o sin encabezado válido (el 2.7.4 valida «exactamente una»; con dos fallaría su publicación web; login y refresco no la leen). PATCH solo ADMIN (`lockOrganizationAdmin`) con CAS y forma completa (400 al cliente de una clave). Subir el mínimo es opcional. | 2.7.4 compatible; si un 2.7.4 guarda con la API anterior, `netMeteringRegimeSelector: false` se pierde (vuelve al defecto visible). |
+| 2.8.2 · 009 `document_assets` | `[1..9]`, misma huella por propuesta; anotar `pg_size_pretty(pg_total_relation_size('projects'))` antes y después | API (009 en una transacción) y Worker en cualquier orden; release después (con la API anterior nunca recibe ni envía referencias). Mínimo sin cambio. | **No** desplegar una API anterior sobre la base migrada (serviría referencias: logos rotos): restaurar el checkpoint y reconciliar. |
+| 2.9.0 · 010 `equipment_price_observations` (ADR 0006) | `[1..10]` | API con el mínimo aún en 2.8.0 y Worker; MCP remoto 2.9.0 (sin la 010 responde `unsupported` y genérico `null`); release; después `MIN_CLIENT_VERSION=2.9.0` (los clientes anteriores ignoran la liquidación SIE-007 y mostrarían otras cifras). | Una API anterior funciona sobre la base, pero los 2.9.0 reciben 404 en `/api/equipment-prices/*` y conservan su cola. Sin la tabla: restaurar el checkpoint (se pierden los registros posteriores). |
+| 2.10.0 · 011–012 cotizaciones, plantillas y firmas ([lista](QUOTATIONS.md#qué-exige-el-release-2100)) | `[1..12]` | API (con `POST /api/document-assets` y `…/file`) antes que la release; Worker y MCP solo cambian de versión (opcional). Mínimo sin cambio. | Política de tres claves (abajo); además la API anterior no desenlaza cotizaciones al borrar clientes o carpetas. |
 
-   ```bash
-   docker exec solarsim-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT version, name FROM schema_migrations ORDER BY version" -c "SELECT count(*) AS proyectos, count(*) FILTER (WHERE (data_json->\$q\$specs\$q\$) ? \$q\$panelCount\$q\$) AS con_espejo FROM projects"'
-   ```
+```bash
+# Comprobación de la 006
+docker exec solarsim-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT version, name FROM schema_migrations ORDER BY version" -c "SELECT count(*) AS proyectos, count(*) FILTER (WHERE (data_json->\$q\$specs\$q\$) ? \$q\$panelCount\$q\$) AS con_espejo FROM projects"'
+```
 
-   Esperado: la fila `6 | equipment_groups`, el mismo número de proyectos que antes y `con_espejo = 0`.
-5. **Publicar la release de escritorio 2.7.1** firmada (ver [Mantenimiento y releases](MAINTENANCE_AND_UPDATES.md)) y confirmar que quienes sincronizan actualizaron; mientras no lo hagan, su sincronización devuelve 426 y el trabajo local queda pendiente.
-
-Rollback: la imagen API anterior es compatible con los datos migrados (nunca leyó `specs`, salvo para calcular `system_capacity_kwp`, que calcularía en 0 para propuestas solo con grupos hasta volver a la 2.7.1). La 006 no se revierte con DDL; si hay que deshacerla, restaurar el checkpoint en una base nueva (sección siguiente).
-
-Criterios para abortar: health o base fallidos, migración fallida, permisos incorrectos, pérdida no explicada de contenido o conteos, clientes antiguos todavía escribiendo, firmas ausentes o fallo de instalación.
-
-### Versión 2.7.2: mantenimiento sin migración
-
-La 2.7.2 (banco de baterías, supuestos y edición de proyecto: ADR 0002 a 0004) no cambia datos ni contrato de la API: el servidor solo cambia su número de versión. No hay migración (el ensayo debe terminar en `"migrations":[1,2,3,4,5,6]` con los mismos conteos) y `MIN_CLIENT_VERSION` sigue en `2.7.1`, así que los clientes 2.7.1 y 2.7.2 sincronizan con la API 2.7.2. `package.json` (raíz, `server/` y `workers/share-viewer/`) debe decir `2.7.2` antes de construir. Orden:
-
-1. **Checkpoint** (paso 1) y **ensayo de restauración** (paso 2) con la imagen candidata: siguen siendo obligatorios aunque no haya migración.
-2. **Worker 2.7.2** (paso 6): toma vigencia, retención y tasa de cambio de `shared/assumptions.ts`. Es compatible con la API 2.7.1 y con la 2.7.2.
-3. **API 2.7.2** (paso 4): recrear solo `api`; no se aplica ninguna migración nueva. Verificar (paso 5) que `/api/health` informa `2.7.2`.
-4. **Publicar la release de escritorio 2.7.2** firmada. La 2.7.2 no bloquea a ningún cliente 2.7.1 o posterior (`MIN_CLIENT_VERSION` sigue en 2.7.1), así que no hace falta coordinar el cambio. Las instalaciones 2.7.0 o anteriores que aún queden siguen recibiendo 426 como desde la 2.7.1: si alguien las usa, avisarle para que actualice y sincronice su trabajo pendiente.
-
-Rollback: la imagen API anterior es compatible (mismos datos y migraciones). La sección anterior (2.7.1) se conserva como historial de la migración 006 y de la versión mínima.
-
-### Versión 2.7.3: corrección del dock y actualización de dependencias
-
-Igual que la 2.7.2: sin migración ni cambio de contrato, `MIN_CLIENT_VERSION` sigue en `2.7.1` y los clientes 2.7.1 o posteriores sincronizan con la API 2.7.3. Cambia el dock (precio kWh, #107) y se actualizan dependencias dentro de sus rangos compatibles (Electron 44.9, hono, wrangler; sin cambios mayores). Al construir la API, usar `--pull` para tomar la última imagen `node:24-alpine` (Node 24 LTS). Mismo orden que la 2.7.2: checkpoint y ensayo, Worker, API y release firmada. Además se actualiza la imagen de `cloudflared-tunnel` (recrear solo ese contenedor y comprobar que `/api/health` vuelve a responder por el dominio público). Antes de recrearlo, anotar la imagen en uso (`docker inspect cloudflared-tunnel --format '{{.Config.Image}} {{.Image}}'`): el rollback es volver a esa imagen y recrear solo `cloudflared-tunnel`. La 2.7.3 incluye también el README nuevo (#105) y la salida de las direcciones de producción de los archivos versionados (#106).
-
-### Versión 2.7.4: ítems ocultos en la factura y fecha de creación
-
-Incluye la **migración 007** (`project_created_at`). En las propuestas sincronizadas antes de esta versión, baja `created_at` al `data_json.createdAt` del cliente si ese valor es anterior; la regla de validez está en `shared/proposalDates.ts`. Nunca mueve una fecha hacia adelante y no cambia `version`. En las filas que corrige mueve `updated_at`, así que solo esas vuelven a descargarse en los clientes; no hay conflictos CAS. `MIN_CLIENT_VERSION` sigue en `2.7.1`.
-
-El orden es el mismo que en la 2.7.3:
-
-1. Checkpoint y ensayo de restauración. El ensayo debe terminar en `[1..7]`.
-2. Worker. El visor oculta los ítems marcados con «Oculto en factura». Sin el Worker nuevo, los enlaces compartidos siguen listándolos.
-3. API.
-4. Release firmada.
-
-Rollback: la imagen 2.7.3 es compatible con la migración 007. La migración solo cambia `created_at`/`updated_at` y no añade tablas ni columnas.
-
-### Versión 2.8.0: régimen SIE-007-2026 y política de funciones con dos claves
-
-Cambia el **contrato** de la política de funciones: pasa de una clave (`selfConsumptionProjection`) a dos (`selfConsumptionProjection`, `netMeteringRegimeSelector`). Sin migración: la columna `feature_settings` no cambia y la lectura completa la clave que falta con su valor por defecto (`netMeteringRegimeSelector: true`).
-
-- **Lectura según la versión del cliente.** `GET /api/organization/features`, la respuesta del PATCH y `featurePolicy` de las autorizaciones de publicación del Worker devuelven la forma de una clave a los clientes anteriores a `FEATURE_POLICY_V2_CLIENT_VERSION` (`shared/clientVersion.ts`, `2.8.0`) y la de dos a esa versión o posteriores (`featureSettingsForClient`). Sin `X-SolarSim-Client` válido se devuelve la de una clave (la que entiende cualquier cliente que no se identifica; en la práctica la puerta de versión mínima ya responde 426 antes). El cliente 2.7.4 valida «exactamente una clave»: si recibiera dos, fallaría la consulta de la política y, con ella, **la publicación web** (que exige la política confirmada); el inicio de sesión y el refresco no leen la política.
-- **Guardado.** PATCH solo ADMIN (rol actual en base de datos, `lockOrganizationAdmin`; un rol falso en el JWT da 403) con CAS `baseVersion` (409). Exige la forma completa: un cliente anterior que envía una sola clave recibe 400 y no puede borrar la clave nueva.
-- **Versión mínima.** No hace falta subirla para desplegar: un cliente 2.7.4 sigue funcionando con la API nueva (lee una clave y no puede guardar funciones, 400). Subir `MIN_CLIENT_VERSION` a `2.8.0` es opcional y cuando se decida (actualización obligatoria): al hacerlo, la lectura por versión deja de tener efecto. `FEATURE_POLICY_V2_CLIENT_VERSION` debe coincidir con la versión de la release que incluya este cambio; si la release cambia de número, ajustarlo antes de construir.
-
-Orden (ya no es frágil):
-
-1. Checkpoint y ensayo de restauración. La 008 del MCP remoto ya está en producción: el ensayo termina en `[1..8]`.
-2. **API** y **Worker** de la nueva versión, en cualquier orden. Los clientes 2.7.4 siguen leyendo una clave.
-3. **Release de escritorio** firmada 2.8.0. Con la API anterior también funciona (acepta una clave y completa el resto); solo no puede guardar funciones hasta que la API sea la nueva.
-4. Opcional: subir `MIN_CLIENT_VERSION` a `2.8.0` (y `DEFAULT_MIN_CLIENT_VERSION` en una release posterior) cuando se quiera obligar a actualizar.
-
-Rollback: la imagen 2.7.4 es compatible con los datos (normaliza `feature_settings` a una clave e ignora la otra). Si una política se guardó con `netMeteringRegimeSelector: false` y un cliente 2.7.4 la vuelve a guardar con la API anterior, la clave se pierde y vuelve al valor por defecto (visible).
-
-### Cotizaciones: política de funciones con tres claves (`FEATURE_POLICY_V3_CLIENT_VERSION`)
-
-La política gana la clave `quotations` (función «Cotizaciones», activada por defecto). Sin migración: la fila que no la tiene vale el defecto al leerse.
-
-- **Reparto por versión.** La API lee y guarda según `X-SolarSim-Client` (`featureKeysForClient`): antes de `FEATURE_POLICY_V2_CLIENT_VERSION` (2.8.0), una clave; desde 2.8.0 y antes de `FEATURE_POLICY_V3_CLIENT_VERSION` (`shared/clientVersion.ts`, `2.10.0`; una prerrelease `2.10.0-beta.N` es anterior), dos; desde esa versión, tres. El PATCH acepta exactamente las claves de esa versión y las **fusiona** con la fila guardada: un cliente 2.9.x (o una compilación de `beta` que aún se identifica como 2.9.4) guarda sus dos claves sin tocar `quotations`, y uno que envíe tres recibe 400. Los anteriores a 2.8.0 no guardan.
-- **Cliente.** Guarda solo las claves que el servidor le devolvió (`managedFeatures` de la política); las demás se muestran deshabilitadas en Ajustes con «Disponible para la organización a partir de la versión X del cliente», así nunca inventa ni pisa un valor.
-- **Orden: API antes que el cliente.**
-  1. Checkpoint y ensayo de restauración.
-  2. **API** (y Worker) de la versión nueva. Los clientes 2.9.x siguen leyendo y guardando sus dos claves.
-  3. **Release de escritorio** con versión ≥ `FEATURE_POLICY_V3_CLIENT_VERSION` (lo exigen `release:bump` y `release:manifests`, ver [Mantenimiento](MAINTENANCE_AND_UPDATES.md#publicar-una-versión-de-escritorio)). Contra una API anterior el cliente nuevo funciona con dos claves, pero la organización no puede gestionar las cotizaciones (quedan visibles por defecto) hasta que la API sea la nueva.
-- **Marcha atrás.** Volver a una API 2.9.x es compatible con los datos (lee dos claves), pero su PATCH **reemplaza** la fila con esas dos: la primera vez que alguien guarde la política, `quotations` se pierde y vuelve al defecto (visible). Además, la API 2.9.x tampoco devuelve esa clave al leer: desde el momento de la marcha atrás, y aunque nadie guarde, los clientes 2.10 de las organizaciones que la apagaron vuelven a mostrar Cotizaciones. Antes de volver atrás, anotar el valor de `quotations` de cada organización que la haya apagado y reaplicarlo tras recuperar la API nueva.
-- **Versión mínima.** No cambia. Cuando `MIN_CLIENT_VERSION` alcance `FEATURE_POLICY_V3_CLIENT_VERSION`, el reparto por versión deja de tener efecto.
-
-### Versión 2.8.2: imágenes del documento una sola vez (migración 009)
-
-Migración aditiva 009 (`document_assets`) con relleno: mueve logos y miniaturas de anexos de cada propuesta a la tabla y deja referencias, sin cambiar `version` ni `updated_at` ([API](DATABASE_AND_API_SPECIFICATION.md#imágenes-del-documento-migración-009)). Los clientes que no piden `?assetRefs=1` (2.8.1 y anteriores, agentes) siguen recibiendo las imágenes en línea: `MIN_CLIENT_VERSION` no cambia.
-
-1. Checkpoint y ensayo de restauración. El ensayo debe terminar en `[1..9]` y conservar la huella de cada propuesta (se compara con las referencias resueltas). Anotar el tamaño de `projects` antes y después (`SELECT pg_size_pretty(pg_total_relation_size('projects'))`).
-2. **API** (aplica la 009 al arrancar, en una transacción) y **Worker**, en cualquier orden: el Worker no cambia de contrato.
-3. **Release de escritorio** 2.8.2. Con la API anterior también funciona: esa API nunca devuelve referencias y el cliente entonces nunca las envía.
-
-Rollback: una imagen anterior a la 009 serviría las referencias tal cual (los logos no se verían) y guardaría lo que reciba. Volver atrás exige restaurar el checkpoint en una base nueva y reconciliar las escrituras posteriores (sección siguiente); no desplegar una API anterior sobre la base migrada.
-
-### Versión 2.9.0: registros de precio (migración 010) y versión mínima 2.9.0
-
-Migración aditiva 010 (`equipment_price_observations`, [ADR 0006](adr/0006-precio-generico-e-historial.md)). Crea una tabla vacía y no toca otras: no rellena registros a partir de las ofertas existentes. La 2.9.0 también trae campos nuevos de tarifas (opciones de liquidación SIE-007) que los clientes anteriores ignoran, por lo que mostrarían otras cifras de una propuesta sincronizada. Por eso `MIN_CLIENT_VERSION` sube a `2.9.0`.
-
-1. Checkpoint y ensayo de restauración. El ensayo debe terminar en `[1..10]` con los mismos conteos que producción.
-2. **API** (aplica la 010 al arrancar) con `MIN_CLIENT_VERSION` todavía en `2.8.0`, y **Worker** 2.9.0. El orden entre ellos da igual: el Worker no cambia de contrato.
-3. **MCP remoto** 2.9.0 (`get_price_history` y el precio genérico en la consulta de equipos), con el procedimiento de su CT. Contra una API sin la 010, el MCP responde `unsupported` y el genérico sale `null`.
-4. **Release de escritorio** 2.9.0, firmada y publicada.
-5. Subir `MIN_CLIENT_VERSION=2.9.0` en el `.env` de la API y recrear solo `api` ([versión mínima](MAINTENANCE_AND_UPDATES.md#versión-mínima-de-cliente)).
-
-Rollback: una API anterior a la 010 no usa la tabla nueva y funcionaría sobre la base migrada, pero los clientes 2.9.0 recibirían 404 en `/api/equipment-prices/*`; en ese caso conservan su cola local sin mostrar errores. La 010 no se revierte con DDL. Para volver a un estado sin la tabla, restaurar el checkpoint en una base nueva (sección siguiente). Los registros confirmados después del checkpoint se perderían.
-
-### Versión 2.10.0: cotizaciones (migraciones 011 y 012)
-
-Lista completa en [Cotizaciones](QUOTATIONS.md#qué-exige-el-release-2100).
-
-1. Checkpoint y ensayo de restauración. El ensayo debe terminar en `[1..12]` con los mismos conteos que producción.
-2. **API** 2.10.0 (aplica la 011 y la 012 al arrancar; solo crean tablas nuevas). Trae además `POST /api/document-assets` y `GET /api/document-assets/:sha256/file`. Los clientes 2.9.x siguen leyendo y guardando sus dos claves de la política.
-3. **Worker** y **MCP remoto** 2.10.0: solo cambia el número de versión; redesplegarlos es opcional.
-4. **Release de escritorio** 2.10.0, firmada y publicada, después de la API.
-5. `MIN_CLIENT_VERSION` no cambia.
-6. Rollback: ver [Cotizaciones: política de funciones con tres claves](#cotizaciones-política-de-funciones-con-tres-claves-feature_policy_v3_client_version). Además, la API anterior no desenlaza cotizaciones al borrar clientes o carpetas.
+**Política de tres claves (`FEATURE_POLICY_V3_CLIENT_VERSION`, 2.10.0).** Añade `quotations` (activada por defecto; sin migración: la fila sin ella vale el defecto). La API lee y guarda por `X-SolarSim-Client` (`featureKeysForClient`): una clave antes de 2.8.0, dos hasta `FEATURE_POLICY_V3_CLIENT_VERSION` (`shared/clientVersion.ts`; una `2.10.0-beta.N` es anterior) y tres desde ella. El PATCH acepta exactamente esas claves y las **fusiona** con la fila (un 2.9.x, o un `beta` que aún diga 2.9.4, guarda dos sin tocar `quotations`; uno que envíe tres recibe 400; los anteriores a 2.8.0 no guardan). El cliente guarda solo `managedFeatures` y muestra las demás deshabilitadas («Disponible para la organización a partir de la versión X del cliente»). Orden: API (y Worker) y después la release ≥ V3 (lo exigen `release:bump` y `release:manifests`, [Mantenimiento](MAINTENANCE_AND_UPDATES.md#publicar-una-versión-de-escritorio)); contra una API anterior el cliente nuevo usa dos claves y Cotizaciones queda visible. Marcha atrás a 2.9.x: compatible con los datos, pero no devuelve `quotations` (los 2.10 vuelven a mostrar Cotizaciones aunque nadie guarde) y su PATCH **reemplaza** la fila con dos claves: anotar antes el valor de cada organización que la apagó y reaplicarlo al volver. Cuando `MIN_CLIENT_VERSION` alcance V3, el reparto por versión deja de tener efecto.
 
 ### Clave de IA de la organización (migración 014)
 

@@ -4,7 +4,7 @@
  */
 import { networkErrorMessage } from '../features/session/cloudAccess';
 import type { AccountProfile, AccountRole, TeamAccount } from '../../shared/accounts';
-import { fetchWithSessionRetry, SyncService } from './syncService';
+import { apiFetch } from './syncService';
 
 export interface AccountFailure {
   ok: false;
@@ -24,11 +24,7 @@ const OLD_SERVER = 'Este servidor todavía no admite el gestor de cuentas. Hay q
 
 async function request<T>(serverUrl: string, token: string, method: string, path: string, body: unknown, read: (data: any) => T | null): Promise<AccountResult<T>> {
   try {
-    const response = await fetchWithSessionRetry(`${SyncService.cleanUrl(serverUrl)}/api/${path}`, {
-      method,
-      headers: { Authorization: `Bearer ${token}`, ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    });
+    const response = await apiFetch(serverUrl, token, `/api/${path}`, { method, body });
     const data = await response.json().catch(() => null);
     if (!response.ok || !data?.success)
       return {

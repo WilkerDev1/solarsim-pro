@@ -13,7 +13,6 @@ import {
   DocumentLayoutSettings,
   SyncSettings,
   UserProfile,
-  UserRole,
   ProjectFolder,
   CompanyProfile,
   LocalUserProfile,
@@ -527,9 +526,7 @@ export interface NotificationSlice {
 import { TariffSlice } from './slices/tariffSlice';
 import { ClientSlice } from './slices/clientSlice';
 import type { QuotationContent, QuotationStatus } from '../../shared/quotations';
-import type {
-  QuotationChange, QuotationDeletionCommand, QuotationMutationResult, QuotationRecord, QuotationSyncCursor,
-} from '../types/quotation';
+import type { QuotationChange, QuotationDeletionCommand, QuotationMutationResult, QuotationRecord, QuotationSyncCursor } from '../types/quotation';
 
 import type { QuotationAssetIssue } from './sync/quotationAssets';
 import type {

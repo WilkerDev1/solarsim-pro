@@ -25,24 +25,13 @@ export const ItemCard: React.FC<ItemCardProps> = ({ title, onTitleChange, titleL
       {hasHeader && (
         <div className="flex items-center gap-2">
           {onTitleChange ? (
-            <input
-              value={title ?? ''}
-              onChange={event => onTitleChange(event.target.value)}
-              aria-label={titleLabel}
-              placeholder={titlePlaceholder}
-              className="min-w-0 flex-1 border-0 bg-transparent p-0 text-[13px] font-medium text-pd-text outline-none placeholder:font-normal placeholder:text-pd-subtle"
-            />
-          ) : (
-            <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-pd-text">{title}</span>
-          )}
+            <input value={title ?? ''} onChange={event => onTitleChange(event.target.value)} aria-label={titleLabel} placeholder={titlePlaceholder}
+              className="min-w-0 flex-1 border-0 bg-transparent p-0 text-[13px] font-medium text-pd-text outline-none placeholder:font-normal placeholder:text-pd-subtle" />
+          ) : (<span className="min-w-0 flex-1 truncate text-[13px] font-medium text-pd-text">{title}</span>)}
           {trailing}
           {onRemove && (
-            <button
-              type="button"
-              aria-label={removeLabel}
-              onClick={onRemove}
-              className={cx('inline-flex h-7 w-7 flex-none cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-pd-strong hover:text-pd-negative focus-visible:text-pd-negative')}
-            >
+            <button type="button" aria-label={removeLabel} onClick={onRemove}
+              className={cx('inline-flex h-7 w-7 flex-none cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-pd-strong hover:text-pd-negative focus-visible:text-pd-negative')}>
               <Trash2 size={14} strokeWidth={2} aria-hidden="true" />
             </button>
           )}

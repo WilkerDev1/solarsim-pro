@@ -6,11 +6,7 @@ import type { LlmClient } from './types';
 /** Modelo de transcripción de fábrica: el Flash estable (multimodal con audio, rápido y de bajo coste). */
 export const DEFAULT_TRANSCRIPTION_MODEL = 'gemini-3.8-flash';
 
-export const TRANSCRIPTION_LANGUAGES = [
-  { id: 'es', label: 'Español' },
-  { id: 'auto', label: 'Detectar idioma' },
-  { id: 'en', label: 'Inglés' },
-] as const;
+export const TRANSCRIPTION_LANGUAGES = [{ id: 'es', label: 'Español' }, { id: 'auto', label: 'Detectar idioma' }, { id: 'en', label: 'Inglés' }] as const;
 export type TranscriptionLanguage = (typeof TRANSCRIPTION_LANGUAGES)[number]['id'];
 export const isTranscriptionLanguage = (value: unknown): value is TranscriptionLanguage => TRANSCRIPTION_LANGUAGES.some((l) => l.id === value);
 

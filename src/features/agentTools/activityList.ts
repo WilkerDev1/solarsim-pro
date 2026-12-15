@@ -30,8 +30,7 @@ export interface AgentActivityRow {
 }
 
 export function listAgentActivity(activity: readonly AgentActivityEntry[], filter: AgentActivityFilter): AgentActivityRow[] {
-  return activity
-    .filter((entry) => filter === 'all' || (filter === 'mcp' ? entry.source === 'mcp' : entry.source !== 'mcp'))
+  return activity.filter((entry) => filter === 'all' || (filter === 'mcp' ? entry.source === 'mcp' : entry.source !== 'mcp'))
     .slice(0, AGENT_ACTIVITY_VISIBLE_ROWS)
     .map((entry) => ({
       entry,

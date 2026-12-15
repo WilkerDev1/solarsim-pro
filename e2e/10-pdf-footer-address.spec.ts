@@ -7,7 +7,7 @@ import { ELECTSUN_BUILT_IN_BRAND } from '../src/features/brand/electsunBrand';
 import { ACCOUNTS, syntheticProposals } from './helpers/fixtures';
 import { installMockBackend } from './helpers/mockBackend';
 import { isMobileProject, openApp, seedStorage, shot } from './helpers/app';
-import { isMobileShell, openProposal } from './helpers/navigation';
+import { isMobileShell, openCompany, openProposal, viaDrawer } from './helpers/navigation';
 
 const SENTENCE = 'Avenida Winston Churchill esquina Gustavo Mejía Ricart, Torre Empresarial, Piso 12, Suite 1204-B, Ensanche Piantini, Santo Domingo, Distrito Nacional, República Dominicana, código postal 10148';
 const ADDRESSES = {
@@ -58,10 +58,8 @@ test('pie del PDF con dirección corta, la de Electsun, 190 y 500 caracteres', a
   const printedOnCover: Record<string, string> = {};
   for (const [name, address] of entries) {
     await openProposal(page, `Pie ${name}`);
-    if (await isMobileShell(page)) {
-      await page.getByRole('button', { name: 'Abrir menú de navegación' }).click();
-      await page.getByRole('dialog', { name: 'Navegación' }).getByRole('button', { name: /^Vista previa PDF/ }).click();
-    } else await page.getByRole('button', { name: 'Propuesta PDF', exact: true }).click();
+    if (await isMobileShell(page)) await viaDrawer(page, /^Vista previa PDF/);
+    else await page.getByRole('button', { name: 'Propuesta PDF', exact: true }).click();
     const footer = pageFooter(page);
     await expect(footer).toBeAttached({ timeout: 30_000 });
     const measured = await measure(footer, 'footer.pageCounter');
@@ -101,10 +99,7 @@ test('pie del PDF con dirección corta, la de Electsun, 190 y 500 caracteres', a
   }
 
   // La vista previa corta donde corta el PDF.
-  if (await isMobileShell(page)) {
-    await page.getByRole('button', { name: 'Abrir menú de navegación' }).click();
-    await page.getByRole('dialog', { name: 'Navegación' }).getByRole('button', { name: /^Empresa/ }).click();
-  } else await page.getByTitle('Empresa y cuentas').click();
+  await openCompany(page);
   for (const [name, address] of entries) {
     await page.getByRole('textbox', { name: 'Dirección', exact: true }).fill(address);
     const foot = page.getByTestId('brand-preview-header').locator('.cb-sheet-foot > span').first();

@@ -36,10 +36,7 @@ export const ReturnToQuotationPill: React.FC = () => {
   if (!enabled || !label) return null;
   return (
     <div className="qr-pill" role="region" aria-label="Cotización abierta">
-      <button type="button" className="qr-pill-main" onClick={returnToQuotation}>
-        <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-        {label}
-      </button>
+      <button type="button" className="qr-pill-main" onClick={returnToQuotation}><ArrowLeft className="h-4 w-4" aria-hidden="true" />{label}</button>
       <button type="button" className="qr-pill-close" aria-label="Descartar el regreso a la cotización" title="Descartar" onClick={dismissQuotationReturn}>
         <X className="h-3.5 w-3.5" aria-hidden="true" />
       </button>

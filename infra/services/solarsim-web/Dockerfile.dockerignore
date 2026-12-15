@@ -4,7 +4,6 @@
 .github
 .claude
 .agents
-.impeccable
 .wrangler
 **/node_modules
 dist
@@ -32,7 +31,6 @@ docs/qa
 *.key
 *.p12
 **/next-secrets.env
-repomix-output.*
 server/dist
 mcp-remote/dist
 workers/**/dist

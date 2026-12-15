@@ -6,8 +6,7 @@ export function asClient(app: Hono, client = TEST_CLIENT): Hono {
   const wrapped = Object.create(app) as Hono;
   wrapped.request = ((input: any, init?: RequestInit, ...rest: any[]) => {
     const headers = new Headers(init?.headers);
-    if (!headers.has("X-SolarSim-Client"))
-      headers.set("X-SolarSim-Client", client);
+    if (!headers.has("X-SolarSim-Client")) headers.set("X-SolarSim-Client", client);
     return app.request(input, { ...init, headers }, ...rest);
   }) as Hono["request"];
   return wrapped;

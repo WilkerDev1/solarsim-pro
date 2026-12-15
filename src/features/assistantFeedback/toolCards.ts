@@ -18,11 +18,7 @@ export interface DeliverablesCardView {
   pdf?: (ProposalPdfMeta & { ready: true; complete?: boolean }) | { ready: false; reason: string };
   link?: ProposalLinkState;
 }
-export interface ScanCardView {
-  kind: 'scan';
-  scan: ScanSummary;
-  warnings: string[];
-}
+export interface ScanCardView { kind: 'scan'; scan: ScanSummary; warnings: string[]; }
 export type AssistantToolCard = DeliverablesCardView | ScanCardView;
 
 interface DeliverablesData { proposalComplete?: boolean; complete?: boolean; reasons?: string[]; pdf?: DeliverablesCardView['pdf']; link?: ProposalLinkState }
@@ -40,8 +36,7 @@ export function toolCardFromResponse(response: AssistantToolResponse): Assistant
   const proposalComplete = data.proposalComplete !== undefined ? data.proposalComplete : data.complete !== false;
   return {
     kind: 'deliverables', proposalId: response.proposalId, name: response.proposal?.name ?? 'Propuesta', complete: proposalComplete,
-    reasons: proposalComplete ? [] : [...(data.reasons ?? [])],
-    ...(proposalComplete && data.pdf ? { pdf: data.pdf } : {}),
+    reasons: proposalComplete ? [] : [...(data.reasons ?? [])], ...(proposalComplete && data.pdf ? { pdf: data.pdf } : {}),
     ...(proposalComplete && data.link ? { link: data.link } : {}),
   };
 }
@@ -64,8 +59,7 @@ export function liveLinkState(link: ProposalLinkState | undefined, publication: 
 export function linkNotice(link: ProposalLinkState): string | null {
   if (link.published) return null;
   if (link.publishing) return 'Publicando el enlace…';
-  const text = link.reason
-    .split(/(?<=\.)\s+/)
+  const text = link.reason.split(/(?<=\.)\s+/)
     .filter((sentence) => sentence && !/^Esta propuesta no tiene un enlace publicado vigente\.?$/.test(sentence) && !/[a-z]+_[a-z_]+/.test(sentence))
     .join(' ')
     .trim();

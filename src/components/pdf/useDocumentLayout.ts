@@ -22,10 +22,7 @@ export function useDocumentLayout(project: ProjectSimulation): DocumentLayoutSta
   const savingsBasis = resolveSavingsBasis(project.rates);
   const visibility = useMemo(() => savingsSectionsVisibility(resolveSectionVisibility(layout), savingsBasis), [layout, savingsBasis]);
   const theme = useMemo(() => PDF_COLOR_THEMES.find((item) => item.id === layout?.themeId) ?? PDF_COLOR_THEMES[0], [layout?.themeId]);
-  const setSectionVisible = useCallback(
-    (id: PDFSectionId, visible: boolean) => setDocumentLayout(sectionVisibilityPatch(layout, id, visible)),
-    [layout, setDocumentLayout],
-  );
+  const setSectionVisible = useCallback((id: PDFSectionId, visible: boolean) => setDocumentLayout(sectionVisibilityPatch(layout, id, visible)), [layout, setDocumentLayout]);
   const setTheme = useCallback((next: PDFColorTheme) => setDocumentLayout({ themeId: next.id }), [setDocumentLayout]);
   const setShowHeadersFooters = useCallback((show: boolean) => setDocumentLayout({ showHeadersFooters: show }), [setDocumentLayout]);
   return { visibility, theme, showHeadersFooters: showHeadersFooters(layout), setSectionVisible, setTheme, setShowHeadersFooters };

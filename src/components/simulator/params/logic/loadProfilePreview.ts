@@ -55,9 +55,7 @@ export function computeLoadProfilePreview(
   const dcCapacityKWp = calculateTotalDCCapacityKWp(project.specs);
   const provinceData = getProvinceHSP(project.client?.province || 'Santo Domingo');
   const customHspList = project.client?.customMonthlyHSP;
-  const provinceHsp = customHspList && customHspList.length > 0
-    ? customHspList.reduce((a: number, b: number) => a + b, 0) / customHspList.length
-    : provinceData.avgHSP;
+  const provinceHsp = customHspList && customHspList.length > 0 ? customHspList.reduce((a: number, b: number) => a + b, 0) / customHspList.length : provinceData.avgHSP;
   const systemLossesPct = resolveSystemLossesPct(project.specs);
   const avgDailyProd = dcCapacityKWp * provinceHsp * (1 - systemLossesPct / 100);
 
@@ -65,9 +63,7 @@ export function computeLoadProfilePreview(
   const solarDirectDaily = Math.min(avgDailyProd, estimatedDayLoad);
   const solarSurplusDaily = Math.max(0, avgDailyProd - solarDirectDaily);
 
-  const dailyBessCycle = hasBattery
-    ? Math.min(solarSurplusDaily, Math.min(dailyUsableBatteryKWh, estimatedNightLoad))
-    : 0;
+  const dailyBessCycle = hasBattery ? Math.min(solarSurplusDaily, Math.min(dailyUsableBatteryKWh, estimatedNightLoad)) : 0;
   const bessChargeDaily = dailyBessCycle;
   const bessDischargeDaily = dailyBessCycle;
 

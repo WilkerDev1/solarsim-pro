@@ -2,6 +2,7 @@ import { isWriterRole } from '../../shared/permissions';
 import { useSimulationStore } from '../store/useSimulationStore';
 import type { ExtractedDatasheetData } from '../types/equipment';
 import { planDatasheetImport } from '../utils/datasheetImport';
+import { serverBase } from './clientVersionGate';
 import { uploadEquipmentAsset } from './equipmentAssetService';
 import { datasheetFileName } from '../utils/proposalDatasheets';
 
@@ -23,14 +24,14 @@ export interface DatasheetImportReceipt {
 export function saveDatasheetLocally(data: ExtractedDatasheetData): DatasheetImportReceipt {
   const live = useSimulationStore.getState();
   const user = live.syncSettings.currentUser;
-  const server = live.syncSettings.serverUrl.trim().replace(/\/+$/, '');
+  const server = serverBase(live.syncSettings.serverUrl);
   if (user && !isWriterRole(user.role))
     throw new Error('Tu cuenta solo puede consultar el catálogo.');
   const plan = planDatasheetImport(data, live.equipmentCatalog);
   for (const entry of plan.updates) {
     const item = live.equipmentCatalog.find(item => item.id === entry.id)!;
     if (user && ((item.organizationId && item.organizationId !== user.organizationId) ||
-      (item.syncServerUrl && item.syncServerUrl.trim().replace(/\/+$/, '') !== server)))
+      (item.syncServerUrl && serverBase(item.syncServerUrl) !== server)))
       throw new Error('Una coincidencia pertenece a otro ámbito. Guarda un modelo independiente con un nombre diferente.');
   }
   for (const entry of plan.updates) live.updateEquipmentItem(entry.id, entry.patch);
@@ -56,14 +57,14 @@ export async function attachImportedDatasheet(receipt: DatasheetImportReceipt, f
     const user = state.syncSettings.currentUser;
     if (state.sessionGeneration !== receipt.session || user?.id !== receipt.userId ||
       user?.organizationId !== receipt.organizationId ||
-      state.syncSettings.serverUrl.trim().replace(/\/+$/, '') !== receipt.server)
+      serverBase(state.syncSettings.serverUrl) !== receipt.server)
       throw new Error('La sesión cambió. Los equipos guardados permanecen en su espacio original.');
     if (!user || !state.syncSettings.authToken) throw new Error('Inicia sesión para adjuntar la ficha al servidor.');
     if (!isWriterRole(user.role)) throw new Error('Tu cuenta solo puede consultar el catálogo.');
     for (const id of receipt.ids) {
       const item = state.equipmentCatalog.find(item => item.id === id);
       if (!item || item.organizationId !== receipt.organizationId ||
-        item.syncServerUrl?.trim().replace(/\/+$/, '') !== receipt.server ||
+        serverBase(item.syncServerUrl ?? '') !== receipt.server ||
         item.datasheetAssetId !== receipt.attachments[id])
         throw new Error('Un equipo o su adjunto cambió. Adjunta la ficha desde la edición del equipo.');
     }

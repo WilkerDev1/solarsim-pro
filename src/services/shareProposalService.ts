@@ -5,6 +5,7 @@ import { equipmentTotals, readEquipment } from '../../shared/equipment';
 import { isWriterRole } from '../../shared/permissions';
 import { webHeaderLogo } from '../utils/documentLogo';
 import { fetchWithSessionRetry } from './syncService';
+import { serverBase } from './clientVersionGate';
 import { isSharePublishingAllowedInRuntime, runtimeShareViewerOrigin, SHARE_DISABLED_IN_RUNTIME_TEXT } from '../platform/runtime';
 import { ProjectSimulation, FinancialSummaryResult } from '../types';
 import { ELECTSUN_LOGO_COLOR_BASE64 } from '../assets/electsunLogo';
@@ -35,6 +36,7 @@ export function publishedSummary(summary: FinancialSummaryResult, rates: Project
  */
 export function publishedIssuerFields(project: ProjectSimulation, textCtx: DocumentTextContext) {
   const text = (key: string) => resolveDocumentText(key, project, textCtx).text;
+  const logo = webHeaderLogo(project.customization || {}) || '';
   return {
     companyName: text('company.name'),
     companySlogan: text('company.slogan'),
@@ -44,11 +46,18 @@ export function publishedIssuerFields(project: ProjectSimulation, textCtx: Docum
     companyRnc: text('company.rnc'),
     companyWebsite: text('company.website'),
     companyInstagram: text('company.instagram'),
-    webHeaderLogoBase64: webHeaderLogo(project.customization || {}) || "",
-    headerLogoBase64: webHeaderLogo(project.customization || {}) || "",
+    webHeaderLogoBase64: logo,
+    headerLogoBase64: logo,
     coverLogoBase64: project.customization?.coverLogoBase64 ?? ELECTSUN_LOGO_COLOR_BASE64,
   };
 }
+
+/** Textos de la propuesta que el enlace publica tal como están guardados; el resto de la personalización no viaja. */
+const PUBLISHED_CUSTOMIZATION = [
+  'contactName', 'clientPhone', 'clientEmail', 'regulatoryNote', 'validityNote', 'panelWarrantyText', 'inverterWarrantyText', 'batteryWarrantyText',
+  'workmanshipWarrantyText', 'servicesIncludedText', 'projectSummarySubtitle', 'projectEngineeringScopeText', 'customProjectSummaryParagraph1',
+  'customProjectSummaryParagraph2', 'aboutUsIntroText', 'aboutUsTransitionText', 'whyChooseUsText', 'showSelfConsumptionInProposal',
+] as const satisfies readonly (keyof NonNullable<ProjectSimulation['customization']>)[];
 
 export interface ShareResult {
   success: boolean;
@@ -128,18 +137,35 @@ function canonicalServer(url: string): string {
   try {
     const parsed = new URL(url.trim());
     return `${parsed.origin}${parsed.pathname.replace(/\/+$/, '')}`;
-  } catch { return url.trim().replace(/\/+$/, ''); }
+  } catch { return serverBase(url); }
 }
 
+/** Destino de una solicitud con sesión: HTTPS, sin credenciales, consulta ni fragmento. */
+function isSecureDestination(url: string): boolean {
+  try {
+    const { protocol, username, password, search, hash } = new URL(url);
+    return protocol === 'https:' && !username && !password && !search && !hash;
+  } catch { return false; }
+}
+
+const LINK_ID = /^[a-zA-Z0-9_-]{7,64}$/;
+const isLinkId = (id: unknown): id is string => typeof id === 'string' && LINK_ID.test(id);
+const LEGACY_LAST_SHARE_PREFIX = 'solarsim_last_share_';
+const parseStored = (key: string) => JSON.parse(localStorage.getItem(key) || 'null');
+const storedKeys = (prefix: string): string[] => Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index)).filter((key): key is string => !!key?.startsWith(prefix));
+const isActive = (record: { expiresAt: string }) => new Date(record.expiresAt) > new Date();
+/** Datos de relleno de un registro antiguo: se sustituyen por los de la propuesta o del Worker. */
+const lacksName = ({ clientName }: SharedProposalRecord) => !clientName || ['Propuesta Solar', 'Cliente Solar', 'Cliente'].includes(clientName);
+const lacksCode = ({ projectCode, projectId }: SharedProposalRecord) => !projectCode || projectCode === projectId || projectCode.startsWith('proj-');
+const lacksQuote = ({ quoteNumber }: SharedProposalRecord) => !quoteNumber || quoteNumber === 'C-0001';
 
 export class ShareProposalService {
   private static historyContext(): HistoryContext | null {
-    const state = useSimulationStore.getState();
-    const user = state.syncSettings.currentUser;
+    const { syncSettings, sessionGeneration } = useSimulationStore.getState();
+    const user = syncSettings.currentUser;
     if (!user?.organizationId) return null;
-    const serverUrl = canonicalServer(state.syncSettings.serverUrl);
-    return { serverUrl, organizationId: user.organizationId, userId: user.id,
-      generation: state.sessionGeneration,
+    const serverUrl = canonicalServer(syncSettings.serverUrl);
+    return { serverUrl, organizationId: user.organizationId, userId: user.id, generation: sessionGeneration,
       key: `${SCOPED_HISTORY_PREFIX}${encodeURIComponent(serverUrl)}|${encodeURIComponent(user.organizationId)}` };
   }
 
@@ -153,17 +179,14 @@ export class ShareProposalService {
   }
 
   public static hasQuarantinedLegacyHistory(): boolean {
+    const unscoped = (record: any) => !record.organizationId || !record.serverUrl;
     try {
-    if (this.readRecords(STORAGE_SHARED_HISTORY_KEY).some((record) => !record.organizationId || !record.serverUrl)) return true;
-    for (let index = 0; index < localStorage.length; index++) {
-      const key = localStorage.key(index);
-      if (!key?.startsWith('solarsim_last_share_')) continue;
-      try {
-        const record = JSON.parse(localStorage.getItem(key) || 'null');
-        if (record?.id && (!record.organizationId || !record.serverUrl)) return true;
-      } catch { /* Keep malformed data for manual recovery. */ }
-    }
-    return false;
+      return this.readRecords(STORAGE_SHARED_HISTORY_KEY).some(unscoped) || storedKeys(LEGACY_LAST_SHARE_PREFIX).some((key) => {
+        try {
+          const record = parseStored(key);
+          return !!record?.id && unscoped(record);
+        } catch { return false; /* Keep malformed data for manual recovery. */ }
+      });
     } catch { return false; }
   }
 
@@ -195,23 +218,26 @@ export class ShareProposalService {
     return `${context.key}:last:${encodeURIComponent(projectId)}`;
   }
 
-  private static clearLastShareIfMatches(context: HistoryContext, id: string, projectId?: string): void {
+  private static clearLastShareIfMatches(context: HistoryContext, id: string): void {
     try {
-      const checkKey = (key: string) => {
-        try {
-          const parsed = JSON.parse(localStorage.getItem(key) || 'null');
-          if (parsed?.id === id) localStorage.removeItem(key);
-        } catch { /* ignore */ }
-      };
-      if (projectId) checkKey(this.lastShareKey(context, projectId));
-      const prefix = `${context.key}:last:`;
-      const matchingKeys: string[] = [];
-      for (let i = 0; i < localStorage.length; i++) {
-        const key = localStorage.key(i);
-        if (key?.startsWith(prefix)) matchingKeys.push(key);
+      for (const key of storedKeys(`${context.key}:last:`)) {
+        try { if (parseStored(key)?.id === id) localStorage.removeItem(key); } catch { /* ignore */ }
       }
-      for (const key of matchingKeys) checkKey(key);
     } catch { /* ignore */ }
+  }
+
+  /** Registro guardado de este enlace, aunque esté oculto. */
+  private static storedRecord(context: HistoryContext, id: string): SharedProposalRecord | undefined {
+    return this.readRecords(context.key).find((record) => record.id === id && this.recordBelongsTo(record, context));
+  }
+
+  /** Sustituye (o añade al principio) un registro y avisa; falso si este dispositivo no pudo guardarlo. */
+  private static putRecord(context: HistoryContext, records: SharedProposalRecord[], record: SharedProposalRecord): boolean {
+    const index = records.findIndex((entry) => entry.id === record.id);
+    if (index >= 0) records[index] = record; else records.unshift(record);
+    if (!this.writeRecords(context, records)) return false;
+    this.notifyHistoryUpdated();
+    return true;
   }
 
   public static isRecordRevoked(record: Pick<SharedProposalRecord, 'revokedAt'> | null | undefined): boolean {
@@ -219,13 +245,9 @@ export class ShareProposalService {
   }
 
   public static isShareUrlRevoked(shareUrl: string | undefined): boolean {
-    if (!shareUrl) return false;
-    const match = shareUrl.match(/\/p\/([a-zA-Z0-9_-]{7,64})(?:[?#].*)?$/);
-    if (!match) return false;
-    const context = this.historyContext();
-    if (!context) return false;
-    const id = match[1];
-    return this.readRecords(context.key).some((record) => this.recordBelongsTo(record, context) && record.id === id && this.isRecordRevoked(record));
+    const id = shareUrl?.match(/\/p\/([a-zA-Z0-9_-]{7,64})(?:[?#].*)?$/)?.[1];
+    const context = id ? this.historyContext() : null;
+    return !!context && this.readRecords(context.key).some((record) => this.recordBelongsTo(record, context) && record.id === id && this.isRecordRevoked(record));
   }
 
   /** Legacy entries stay untouched unless they carry explicit, verifiable scope metadata. */
@@ -240,18 +262,14 @@ export class ShareProposalService {
     const records = this.readRecords(context.key).filter((record) => this.recordBelongsTo(record, context) && !this.hiddenIds(context).has(record.id));
     try { if (localStorage.getItem(context.key) !== null) return records; } catch { return records; }
     const legacy = this.readRecords(STORAGE_SHARED_HISTORY_KEY);
-    for (let index = 0; index < localStorage.length; index++) {
-      const key = localStorage.key(index);
-      if (!key?.startsWith('solarsim_last_share_')) continue;
+    for (const key of storedKeys(LEGACY_LAST_SHARE_PREFIX)) {
+      const projectId = key.slice(LEGACY_LAST_SHARE_PREFIX.length);
       try {
-        const item = JSON.parse(localStorage.getItem(key) || 'null');
-        if (item?.id && typeof item.shareUrl === 'string') legacy.push({ ...item,
-          projectId: key.slice('solarsim_last_share_'.length),
-          projectCode: item.projectCode || key.slice('solarsim_last_share_'.length),
-          quoteNumber: item.quoteNumber || 'C-0001', clientName: item.clientName || 'Propuesta Solar',
+        const item = parseStored(key);
+        if (item?.id && typeof item.shareUrl === 'string') legacy.push({ ...item, projectId,
+          projectCode: item.projectCode || projectId, quoteNumber: item.quoteNumber || 'C-0001', clientName: item.clientName || 'Propuesta Solar',
           createdAt: item.savedAt || item.createdAt || new Date().toISOString(),
-          validityDays: item.validityDays || 7, systemKWp: item.systemKWp || 0,
-          workerUrl: item.workerUrl || this.getWorkerUrl() });
+          validityDays: item.validityDays || 7, systemKWp: item.systemKWp || 0, workerUrl: item.workerUrl || this.getWorkerUrl() });
       } catch { /* Preserve malformed legacy data as well. */ }
     }
     for (const record of legacy) {
@@ -265,21 +283,12 @@ export class ShareProposalService {
 
   public static getWorkerUrl(): string {
     // Web con `shareViewerOrigin` en /runtime-config.json: manda el visor del despliegue.
-    const runtimeViewer = runtimeShareViewerOrigin();
-    if (runtimeViewer) return runtimeViewer;
-    const customUrl = localStorage.getItem(STORAGE_WORKER_URL_KEY);
-    if (customUrl && customUrl.trim()) {
-      return customUrl.trim().replace(/\/+$/, '');
-    }
-    return DEFAULT_WORKER_URL;
+    return runtimeShareViewerOrigin() || serverBase(localStorage.getItem(STORAGE_WORKER_URL_KEY) ?? '') || DEFAULT_WORKER_URL;
   }
 
   public static setWorkerUrl(url: string): void {
-    if (!url || !url.trim()) {
-      localStorage.removeItem(STORAGE_WORKER_URL_KEY);
-    } else {
-      localStorage.setItem(STORAGE_WORKER_URL_KEY, url.trim().replace(/\/+$/, ''));
-    }
+    if (url?.trim()) localStorage.setItem(STORAGE_WORKER_URL_KEY, serverBase(url));
+    else localStorage.removeItem(STORAGE_WORKER_URL_KEY);
   }
 
   public static async shareProposal(
@@ -288,32 +297,25 @@ export class ShareProposalService {
     validityDays: number = 7,
     workerUrlOverride?: string
   ): Promise<ShareResult> {
+    const refused = (error: string): ShareResult => ({ success: false, error });
     // Staging web (`shareViewerOrigin: ''`): no se publica en ningún visor, con el motivo a la vista.
-    if (!isSharePublishingAllowedInRuntime()) return { success: false, error: SHARE_DISABLED_IN_RUNTIME_TEXT };
+    if (!isSharePublishingAllowedInRuntime()) return refused(SHARE_DISABLED_IN_RUNTIME_TEXT);
     const baseUrl = workerUrlOverride || this.getWorkerUrl();
-    const endpoint = `${baseUrl}/api/share`;
-
     try {
       const initialState = useSimulationStore.getState();
       const initialSession = initialState.syncSettings;
       const publicationContext = this.historyContext();
-      if (!publicationContext || !initialSession.currentUser || !initialSession.authToken) return { success: false, error: 'Inicia sesión en tu organización para publicar una propuesta.' };
-      if (!isWriterRole(initialSession.currentUser.role)) return { success: false, error: 'Esta cuenta no tiene permiso para publicar propuestas.' };
-      const destination = new URL(baseUrl);
-      if (destination.protocol !== 'https:' || destination.username || destination.password || destination.search || destination.hash) return { success: false, error: 'La publicación autenticada requiere una URL HTTPS.' };
+      if (!publicationContext || !initialSession.currentUser || !initialSession.authToken) return refused('Inicia sesión en tu organización para publicar una propuesta.');
+      if (!isWriterRole(initialSession.currentUser.role)) return refused('Esta cuenta no tiene permiso para publicar propuestas.');
+      if (!isSecureDestination(baseUrl)) return refused('La publicación autenticada requiere una URL HTTPS.');
       await useSimulationStore.getState().loadOrganizationFeaturePolicy();
       const state = useSimulationStore.getState();
       const session = state.syncSettings;
-      if (!this.contextIsCurrent(publicationContext) || session.currentUser?.id !== initialSession.currentUser.id || session.currentUser.organizationId !== initialSession.currentUser.organizationId || session.serverUrl !== initialSession.serverUrl || !session.authToken) return { success: false, error: 'La sesión cambió. Vuelve a intentar la publicación.' };
+      if (!this.contextIsCurrent(publicationContext) || session.currentUser?.id !== initialSession.currentUser.id || session.currentUser.organizationId !== initialSession.currentUser.organizationId || session.serverUrl !== initialSession.serverUrl || !session.authToken) return refused('La sesión cambió. Vuelve a intentar la publicación.');
       const policy = state.organizationFeaturePolicies[featureScope(session.serverUrl, session.currentUser.organizationId)];
       if (!policy || state.featurePolicyRequest?.status === 'error') {
         const detail = state.featurePolicyRequest?.error;
-        return {
-          success: false,
-          error: detail
-            ? `No se pudo confirmar la configuración de simulación del servidor: ${detail}`
-            : 'No se pudo confirmar la configuración de simulación del servidor.',
-        };
+        return refused(`No se pudo confirmar la configuración de simulación del servidor${detail ? `: ${detail}` : '.'}`);
       }
       const mode = energyCalculationMode(effectiveFeatureSettings(state));
       // One immutable publication captures both the confirmed policy and its financial result.
@@ -337,196 +339,98 @@ export class ShareProposalService {
         monthlyConsumption: project.monthlyConsumption,
         customization: {
           ...publishedIssuerFields(project, textCtx),
-          contactName: project.customization?.contactName,
-          clientPhone: project.customization?.clientPhone,
-          clientEmail: project.customization?.clientEmail,
-          regulatoryNote: project.customization?.regulatoryNote,
-          validityNote: project.customization?.validityNote,
-          panelWarrantyText: project.customization?.panelWarrantyText,
-          inverterWarrantyText: project.customization?.inverterWarrantyText,
-          batteryWarrantyText: project.customization?.batteryWarrantyText,
-          workmanshipWarrantyText: project.customization?.workmanshipWarrantyText,
-          servicesIncludedText: project.customization?.servicesIncludedText,
-          // Page 6 & Custom engineering descriptions
-          projectSummarySubtitle: project.customization?.projectSummarySubtitle,
-          projectEngineeringScopeText: project.customization?.projectEngineeringScopeText,
-          customProjectSummaryParagraph1: project.customization?.customProjectSummaryParagraph1,
-          customProjectSummaryParagraph2: project.customization?.customProjectSummaryParagraph2,
-          aboutUsIntroText: project.customization?.aboutUsIntroText,
-          aboutUsTransitionText: project.customization?.aboutUsTransitionText,
-          whyChooseUsText: project.customization?.whyChooseUsText,
-          showSelfConsumptionInProposal: project.customization?.showSelfConsumptionInProposal,
+          ...Object.fromEntries(PUBLISHED_CUSTOMIZATION.map((field) => [field, project.customization?.[field]])),
           // Textos editados en la hoja: el Worker solo acepta strings, así que se publican resueltos como doc:<clave>.
           ...publishedDocumentTexts(project, textCtx),
         },
       };
 
       // Este envío no pasa por `fetchWithSessionRetry`: la misma retención con la contraseña temporal pendiente.
-      if (credentialOnHold(session.authToken)) return { success: false, error: restrictionText('password_change_required', 'publicar la propuesta').message };
-      const response = await fetch(endpoint, {
+      if (credentialOnHold(session.authToken)) return refused(restrictionText('password_change_required', 'publicar la propuesta').message);
+      const response = await fetch(`${baseUrl}/api/share`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${session.authToken}`,
-        },
-        body: JSON.stringify({
-          project: projectPayload,
-          calculationSnapshot,
-          summary: publishedSummary(summary, project.rates),
-          validityDays,
-        }),
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.authToken}` },
+        body: JSON.stringify({ project: projectPayload, calculationSnapshot, summary: publishedSummary(summary, project.rates), validityDays }),
       });
-
-      if (!this.contextIsCurrent(publicationContext)) return { success: false, error: 'La sesión cambió durante la publicación. Vuelve a consultar el historial de la organización original.' };
-      if (!response.ok) {
-        let errorMsg = `Error en el servidor (${response.status})`;
-        try {
-          const errJson = await response.json();
-          if (errJson?.error) errorMsg = errJson.error;
-        } catch {
-          // ignore json parse error
-        }
-        return { success: false, error: errorMsg };
-      }
+      const sessionChanged = 'La sesión cambió durante la publicación. Vuelve a consultar el historial de la organización original.';
+      if (!this.contextIsCurrent(publicationContext)) return refused(sessionChanged);
+      if (!response.ok) return refused((await response.json().catch(() => null))?.error || `Error en el servidor (${response.status})`);
 
       const result = await response.json();
-      if (!this.contextIsCurrent(publicationContext)) return { success: false, error: 'La sesión cambió durante la publicación. Vuelve a consultar el historial de la organización original.' };
-      if (result && result.success && result.shareUrl && typeof result.id === 'string' && /^[a-zA-Z0-9_-]{7,64}$/.test(result.id)) {
-        const resolvedExpiresAt =
-          result.expiresAt || new Date(Date.now() + validityDays * 86400 * 1000).toISOString();
-        const resolvedId = result.id;
+      if (!this.contextIsCurrent(publicationContext)) return refused(sessionChanged);
+      if (!result?.success || !result.shareUrl || !isLinkId(result.id)) return refused(result?.error || 'No se recibió una URL válida del servidor.');
+      const { client } = project;
+      const published = {
+        serverUrl: publicationContext.serverUrl,
+        organizationId: publicationContext.organizationId,
+        id: result.id,
         // Use the selected HTTPS publication origin. Proxy transport URLs or an
         // unrelated URL in a response must never become a QR/link destination.
-        const shareUrl = `${baseUrl}/p/${resolvedId}`;
-
-        // Cache locally for the current project
-        try {
-          localStorage.setItem(
-            this.lastShareKey(publicationContext, project.id),
-            JSON.stringify({
-              serverUrl: publicationContext.serverUrl,
-              organizationId: publicationContext.organizationId,
-              id: resolvedId,
-              shareUrl,
-              expiresAt: resolvedExpiresAt,
-              validityDays: result.validityDays || validityDays,
-              savedAt: new Date().toISOString(),
-              clientName: project.client?.name || 'Cliente',
-              projectCode: project.client?.projectId || project.id,
-              quoteNumber: project.client?.quoteNumber || 'C-0001',
-              systemKWp: Number(summary?.systemCapacityKWp || 0),
-            })
-          );
-        } catch {
-          // ignore cache error
-        }
-
-        // Guardar en el historial centralizado de enlaces
-        const newRecord: SharedProposalRecord = {
-          serverUrl: publicationContext.serverUrl,
-          organizationId: publicationContext.organizationId,
-          id: resolvedId,
-          createdById: session.currentUser.id,
-          createdByName: session.currentUser.name,
-          projectId: project.id,
-          projectCode: project.client?.projectId || project.id,
-          quoteNumber: project.client?.quoteNumber || 'C-0001',
-          clientName: project.client?.name || 'Cliente Solar',
-          companyName: project.client?.company || '',
-          location: project.client?.location || project.client?.province || 'República Dominicana',
-          systemKWp: Number(summary?.systemCapacityKWp || 0),
-          shareUrl,
-          createdAt: new Date().toISOString(),
-          expiresAt: resolvedExpiresAt,
-          validityDays: result.validityDays || validityDays,
-          workerUrl: baseUrl,
-        };
-        this.saveSharedRecord(newRecord);
-
-        return { ...result, shareUrl };
-      }
-
-      return {
-        success: false,
-        error: result?.error || 'No se recibió una URL válida del servidor.',
+        shareUrl: `${baseUrl}/p/${result.id}`,
+        expiresAt: result.expiresAt || new Date(Date.now() + validityDays * 86400 * 1000).toISOString(),
+        validityDays: result.validityDays || validityDays,
+        projectCode: client?.projectId || project.id,
+        quoteNumber: client?.quoteNumber || 'C-0001',
+        systemKWp: Number(summary?.systemCapacityKWp || 0),
       };
+      // Cache locally for the current project
+      try {
+        localStorage.setItem(this.lastShareKey(publicationContext, project.id), JSON.stringify({ ...published, savedAt: new Date().toISOString(), clientName: client?.name || 'Cliente' }));
+      } catch { /* ignore cache error */ }
+      // Guardar en el historial centralizado de enlaces
+      this.saveSharedRecord({
+        ...published,
+        createdById: session.currentUser.id,
+        createdByName: session.currentUser.name,
+        projectId: project.id,
+        clientName: client?.name || 'Cliente Solar',
+        companyName: client?.company || '',
+        location: client?.location || client?.province || 'República Dominicana',
+        createdAt: new Date().toISOString(),
+        workerUrl: baseUrl,
+      });
+      return { ...result, shareUrl: published.shareUrl };
     } catch (err: any) {
       console.error('Error in shareProposalService:', err);
-      return {
-        success: false,
-        error: networkErrorMessage(err, 'Error de conexión con el servicio Cloudflare. Verifica tu conexión a internet o la URL del Worker.'),
-      };
+      return refused(networkErrorMessage(err, 'Error de conexión con el servicio Cloudflare. Verifica tu conexión a internet o la URL del Worker.'));
     }
   }
 
   /** Revoca un enlace activo en el servidor (autenticado y verificado por organización/permiso) y limpia cachés locales. */
   public static async revokeSharedLink(id: string, workerUrlOverride?: string): Promise<RevokeShareResult> {
-    if (typeof id !== 'string' || !/^[a-zA-Z0-9_-]{7,64}$/.test(id)) {
-      return { success: false, error: 'El identificador del enlace no es válido.' };
-    }
+    const refused = (error: string): RevokeShareResult => ({ success: false, error });
+    if (!isLinkId(id)) return refused('El identificador del enlace no es válido.');
     const context = this.historyContext();
-    const session = useSimulationStore.getState().syncSettings;
-    if (!context || !session.currentUser || !session.authToken) {
-      return { success: false, error: 'Inicia sesión en tu organización para revocar un enlace.' };
-    }
-    if (!isWriterRole(session.currentUser.role)) {
-      return { success: false, error: 'Esta cuenta no tiene permiso para revocar enlaces compartidos.' };
-    }
-
-    const existingRecords = this.readRecords(context.key);
-    const existing = existingRecords.find((entry) => entry.id === id && this.recordBelongsTo(entry, context));
-    const baseUrl = (workerUrlOverride || existing?.workerUrl || this.getWorkerUrl()).trim().replace(/\/+$/, '');
-    try {
-      const destination = new URL(baseUrl);
-      if (destination.protocol !== 'https:' || destination.username || destination.password || destination.search || destination.hash) {
-        return { success: false, error: 'La revocación autenticada requiere una URL HTTPS.' };
-      }
-    } catch {
-      return { success: false, error: 'La revocación autenticada requiere una URL HTTPS.' };
-    }
+    const { currentUser, authToken } = useSimulationStore.getState().syncSettings;
+    if (!context || !currentUser || !authToken) return refused('Inicia sesión en tu organización para revocar un enlace.');
+    if (!isWriterRole(currentUser.role)) return refused('Esta cuenta no tiene permiso para revocar enlaces compartidos.');
+    const baseUrl = serverBase(workerUrlOverride || this.storedRecord(context, id)?.workerUrl || this.getWorkerUrl());
+    if (!isSecureDestination(baseUrl)) return refused('La revocación autenticada requiere una URL HTTPS.');
 
     try {
       const response = await fetchWithSessionRetry(`${baseUrl}/api/share/${encodeURIComponent(id)}`, {
-        method: 'DELETE',
-        headers: { Authorization: `Bearer ${session.authToken}` },
-        signal: AbortSignal.timeout(12000),
+        method: 'DELETE', headers: { Authorization: `Bearer ${authToken}` }, signal: AbortSignal.timeout(12000),
       }, context.serverUrl);
       const data = await response.json().catch(() => null);
-      if (!this.contextIsCurrent(context)) {
-        return { success: false, error: 'La sesión cambió durante la revocación. Vuelve a intentarlo.', ...(response.ok && data?.success ? { revoked: true } : {}) };
-      }
-      if (!response.ok || !data?.success) {
-        return { success: false, error: data?.error || `Error en el servidor (${response.status})` };
-      }
-      const revokedAt = typeof data.revokedAt === 'string' && Number.isFinite(Date.parse(data.revokedAt))
-        ? data.revokedAt
-        : new Date().toISOString();
-      const revokedById = typeof data.revokedById === 'string' ? data.revokedById : session.currentUser.id;
-      const revokedByName = typeof data.revokedByName === 'string' ? data.revokedByName : session.currentUser.name;
+      if (!this.contextIsCurrent(context)) return { ...refused('La sesión cambió durante la revocación. Vuelve a intentarlo.'), ...(response.ok && data?.success ? { revoked: true } : {}) };
+      if (!response.ok || !data?.success) return refused(data?.error || `Error en el servidor (${response.status})`);
+      const revokedAt: string = this.isRecordRevoked(data) ? data.revokedAt : new Date().toISOString();
+      const revokedById = typeof data.revokedById === 'string' ? data.revokedById : currentUser.id;
+      const revokedByName = typeof data.revokedByName === 'string' ? data.revokedByName : currentUser.name;
 
-      // Actualiza el registro en caché local (conservando el historial de auditoría como revocado) y limpia cualquier enlace activo en caché.
+      // Conserva el registro como revocado (auditoría) y limpia cualquier enlace activo en caché.
       const latest = this.readRecords(context.key);
       const index = latest.findIndex((entry) => entry.id === id && this.recordBelongsTo(entry, context));
       if (index >= 0) {
         latest[index] = { ...latest[index], revokedAt, revokedById, ...(revokedByName ? { revokedByName } : {}) };
         this.writeRecords(context, latest);
       }
-      this.clearLastShareIfMatches(context, id, existing?.projectId);
+      this.clearLastShareIfMatches(context, id);
       this.notifyLinkRevoked(id);
       this.notifyHistoryUpdated();
-
-      return {
-        success: true,
-        id,
-        revoked: true,
-        alreadyRevoked: Boolean(data.alreadyRevoked),
-        revokedAt,
-      };
-    } catch (err: any) {
-      return {
-        success: false,
-        error: networkErrorMessage(err, 'No se pudo revocar el enlace en el servidor. Verifica tu conexión.'),
-      };
+      return { success: true, id, revoked: true, alreadyRevoked: Boolean(data.alreadyRevoked), revokedAt };
+    } catch (err) {
+      return refused(networkErrorMessage(err, 'No se pudo revocar el enlace en el servidor. Verifica tu conexión.'));
     }
   }
 
@@ -536,14 +440,13 @@ export class ShareProposalService {
     const context = this.historyContext();
     if (!context) return null;
     try {
-      const parsed = JSON.parse(localStorage.getItem(this.lastShareKey(context, projectId)) || 'null');
-      if (parsed && this.recordBelongsTo(parsed, context) && new Date(parsed.expiresAt) > new Date()) {
-        const storedRecord = this.readRecords(context.key).find((entry) => entry.id === parsed.id && this.recordBelongsTo(entry, context));
-        if (!this.isRecordRevoked(parsed) && !this.isRecordRevoked(storedRecord)) return parsed;
+      const parsed = parseStored(this.lastShareKey(context, projectId));
+      if (parsed && this.recordBelongsTo(parsed, context) && isActive(parsed)) {
+        if (!this.isRecordRevoked(parsed) && !this.isRecordRevoked(this.storedRecord(context, parsed.id))) return parsed;
         localStorage.removeItem(this.lastShareKey(context, projectId));
       }
       // Explicitly scoped migrated history can replace an old single-project cache.
-      const record = this.getSharedHistory().find((entry) => entry.projectId === projectId && !this.isRecordRevoked(entry) && new Date(entry.expiresAt) > new Date());
+      const record = this.getSharedHistory().find((entry) => entry.projectId === projectId && !this.isRecordRevoked(entry) && isActive(entry));
       return record ? { ...record, savedAt: record.createdAt } : null;
     } catch { return null; }
   }
@@ -551,12 +454,11 @@ export class ShareProposalService {
   /** Lists only the remembered authenticated organization's own links. Unscoped legacy is quarantined. */
   public static getSharedHistory(): SharedProposalRecord[] {
     try {
-    const context = this.historyContext();
-    if (!context) return [];
-    const records = this.readScopedRecords(context);
-    const reconciled = this.reconcileWithLocalProjects(records);
-    if (reconciled.hasChanges) this.writeRecords(context, reconciled.updatedRecords);
-    return reconciled.updatedRecords.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+      const context = this.historyContext();
+      if (!context) return [];
+      const { hasChanges, updatedRecords } = this.reconcileWithLocalProjects(this.readScopedRecords(context));
+      if (hasChanges) this.writeRecords(context, updatedRecords);
+      return updatedRecords.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
     } catch { return []; }
   }
 
@@ -573,18 +475,16 @@ export class ShareProposalService {
       const project = projects.find((item) => item.id === record.projectId);
       if (!project) return record;
       const result = { ...record };
-      if ((!result.clientName || ['Propuesta Solar', 'Cliente Solar', 'Cliente'].includes(result.clientName)) && project.client?.name) result.clientName = project.client.name;
-      if ((!result.projectCode || result.projectCode === result.projectId || result.projectCode.startsWith('proj-')) && project.client?.projectId) result.projectCode = project.client.projectId;
-      if ((!result.quoteNumber || result.quoteNumber === 'C-0001') && project.client?.quoteNumber) result.quoteNumber = project.client.quoteNumber;
+      if (lacksName(result) && project.client?.name) result.clientName = project.client.name;
+      if (lacksCode(result) && project.client?.projectId) result.projectCode = project.client.projectId;
+      if (lacksQuote(result) && project.client?.quoteNumber) result.quoteNumber = project.client.quoteNumber;
       if (!result.systemKWp) result.systemKWp = Number(equipmentTotals(readEquipment(project.specs)).capacityKWp.toFixed(2));
       if (!result.location) result.location = project.client.province || project.client.location;
       if (!result.companyName) result.companyName = project.client.company;
       if (JSON.stringify(result) !== JSON.stringify(record)) hasChanges = true;
       return result;
     });
-    if (hasChanges && !records) {
-      if (this.writeRecords(context, updatedRecords)) this.notifyHistoryUpdated();
-    }
+    if (hasChanges && !records && this.writeRecords(context, updatedRecords)) this.notifyHistoryUpdated();
     return { updatedRecords, hasChanges };
   }
 
@@ -596,8 +496,7 @@ export class ShareProposalService {
     const base = this.getWorkerUrl();
     let updatedCount = 0;
     try {
-      const url = new URL(base);
-      if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) throw new Error('Se requiere una URL HTTPS válida.');
+      if (!isSecureDestination(base)) throw new Error('Se requiere una URL HTTPS válida.');
       for (const route of recoverLegacy ? ['history-recover','history'] : ['history']) {
         let cursor: string | null = null;
         const cursors = new Set<string>();
@@ -611,21 +510,17 @@ export class ShareProposalService {
           if (!this.contextIsCurrent(context)) return { updatedCount:0,errors:0 };
           if (!response.ok || !data?.success || !Array.isArray(data.proposals)) throw new Error(data?.error || 'Actualiza el Worker y la API para consultar el historial compartido.');
           for (const record of data.proposals) {
-            if (!record || record.organizationId !== context.organizationId || typeof record.id !== 'string' || !/^[a-zA-Z0-9_-]{7,64}$/.test(record.id) || !Number.isFinite(Date.parse(record.expiresAt)) || !Number.isFinite(Date.parse(record.createdAt))) continue;
+            if (!record || record.organizationId !== context.organizationId || !isLinkId(record.id) || !Number.isFinite(Date.parse(record.expiresAt)) || !Number.isFinite(Date.parse(record.createdAt))) continue;
             if (this.hiddenIds(context).has(record.id)) continue;
             const scoped = { ...record,serverUrl:context.serverUrl,organizationId:context.organizationId,workerUrl:base,shareUrl:`${base}/p/${record.id}` } as SharedProposalRecord;
             const old = this.readScopedRecords(context).find(r => r.id === record.id);
             const confirmed = old ? { ...old, ...scoped } : scoped;
             if (this.isRecordRevoked(confirmed)) {
-              this.clearLastShareIfMatches(context, record.id, confirmed.projectId);
+              this.clearLastShareIfMatches(context, record.id);
               this.notifyLinkRevoked(record.id);
             }
             if (JSON.stringify(old) !== JSON.stringify(confirmed)) {
-              const records = this.readScopedRecords(context);
-              const index = records.findIndex(r => r.id === record.id);
-              if (index >= 0) records[index] = confirmed; else records.unshift(confirmed);
-              if (!this.writeRecords(context, records)) throw new Error('No se pudo guardar el historial en este dispositivo.');
-              this.notifyHistoryUpdated();
+              if (!this.putRecord(context, this.readScopedRecords(context), confirmed)) throw new Error('No se pudo guardar el historial en este dispositivo.');
               updatedCount++;
             }
           }
@@ -642,14 +537,11 @@ export class ShareProposalService {
   public static async hydrateFromCloudflare(customWorkerUrl?: string): Promise<{ updatedCount: number; errors: number }> {
     const context = this.historyContext();
     if (!context) return { updatedCount: 0, errors: 0 };
-    const history = this.getSharedHistory();
-    const candidates = history.filter((record) => !record.clientName || ['Propuesta Solar', 'Cliente Solar', 'Cliente'].includes(record.clientName) || !record.projectCode || record.projectCode === record.projectId || record.projectCode.startsWith('proj-') || !record.quoteNumber || record.quoteNumber === 'C-0001' || !record.systemKWp);
     const groups = new Map<string, SharedProposalRecord[]>();
-    for (const record of candidates) {
+    for (const record of this.getSharedHistory()) {
+      if (!lacksName(record) && !lacksCode(record) && !lacksQuote(record) && record.systemKWp) continue;
       const base = (customWorkerUrl || record.workerUrl || this.getWorkerUrl()).replace(/\/+$/, '');
-      const group = groups.get(base) || [];
-      group.push(record);
-      groups.set(base, group);
+      groups.set(base, [...(groups.get(base) ?? []), record]);
     }
     let updatedCount = 0;
     let errors = 0;
@@ -657,25 +549,17 @@ export class ShareProposalService {
       if (!this.contextIsCurrent(context)) return false;
       // Read latest storage so late hydration never restores a deleted link or discards a newer publication.
       const latest = this.readScopedRecords(context);
-      const index = latest.findIndex((record) => record.id === expectedId);
-      if (index < 0) return false;
-      const previous = latest[index];
+      const previous = latest.find((record) => record.id === expectedId);
+      if (!previous) return false;
       const next = { ...previous };
       for (const field of ['clientName', 'projectCode', 'quoteNumber', 'location', 'companyName'] as const) {
         if (typeof metadata[field] === 'string' && metadata[field]) next[field] = metadata[field];
       }
       if (typeof metadata.systemKWp === 'number' && Number.isFinite(metadata.systemKWp) && metadata.systemKWp > 0) next.systemKWp = metadata.systemKWp;
-      if (JSON.stringify(next) === JSON.stringify(previous)) return false;
-      latest[index] = next;
-      if (!this.writeRecords(context, latest)) return false;
-      this.notifyHistoryUpdated();
-      return true;
+      return JSON.stringify(next) !== JSON.stringify(previous) && this.putRecord(context, latest, next);
     };
-    const batches = [...groups.entries()].flatMap(([base, records]) => {
-      const result: [string, SharedProposalRecord[]][] = [];
-      for (let offset = 0; offset < records.length; offset += 50) result.push([base, records.slice(offset, offset + 50)]);
-      return result;
-    });
+    const batches = [...groups].flatMap(([base, records]) =>
+      Array.from({ length: Math.ceil(records.length / 50) }, (_, page) => [base, records.slice(page * 50, (page + 1) * 50)] as const));
     for (const [base, records] of batches) {
       if (!this.contextIsCurrent(context)) return { updatedCount: 0, errors: 0 };
       let hydrated = false;
@@ -722,10 +606,7 @@ export class ShareProposalService {
     const scoped = { ...record, serverUrl: record.serverUrl ? canonicalServer(record.serverUrl) : context.serverUrl, organizationId: record.organizationId || context.organizationId };
     if (!this.recordBelongsTo(scoped, context)) return;
     const records = this.readScopedRecords(context);
-    const index = records.findIndex((entry) => entry.id === record.id);
-    if (index >= 0) records[index] = { ...records[index], ...scoped };
-    else records.unshift(scoped);
-    if (this.writeRecords(context, records)) this.notifyHistoryUpdated();
+    this.putRecord(context, records, { ...records.find((entry) => entry.id === record.id), ...scoped });
   }
 
   public static deleteSharedRecord(id: string): void {
@@ -743,12 +624,13 @@ export class ShareProposalService {
     const context = this.historyContext();
     if (!context) return 0;
     const history = this.getSharedHistory();
-    const kept = history.filter((record) => this.isRecordRevoked(record) || new Date(record.expiresAt) > new Date());
+    const kept = history.filter((record) => this.isRecordRevoked(record) || isActive(record));
     if (!this.writeRecords(context, kept)) return 0;
-    this.hideRecords(context, history.filter(record => !kept.includes(record)).map(record => record.id));
-    for (const record of history.filter((record) => !kept.includes(record))) this.clearLastShareIfMatches(context, record.id, record.projectId);
+    const expired = history.filter((record) => !kept.includes(record)).map((record) => record.id);
+    this.hideRecords(context, expired);
+    expired.forEach((id) => this.clearLastShareIfMatches(context, id));
     this.notifyHistoryUpdated();
-    return history.length - kept.length;
+    return expired.length;
   }
 
   public static clearAllSharedRecords(): void {
@@ -764,119 +646,38 @@ export class ShareProposalService {
    * Calcula el tiempo restante de actividad de un enlace y su porcentaje de vida útil.
    */
   public static getRemainingTime(createdAt: string, expiresAt: string, revokedAt?: string): RemainingTimeInfo {
-    if (revokedAt && Number.isFinite(Date.parse(revokedAt))) {
-      return {
-        isExpired: true,
-        isRevoked: true,
-        days: 0,
-        hours: 0,
-        minutes: 0,
-        formattedText: 'Revocado',
-        percentRemaining: 0,
-        color: 'rose',
-        badgeText: 'Revocado',
-      };
-    }
-    const now = new Date().getTime();
+    const ended = (text: string): RemainingTimeInfo => ({ isExpired: true, days: 0, hours: 0, minutes: 0, formattedText: text, percentRemaining: 0, color: 'rose', badgeText: text });
+    if (this.isRecordRevoked({ revokedAt })) return { ...ended('Revocado'), isRevoked: true };
     const exp = new Date(expiresAt).getTime();
-    const created = new Date(createdAt).getTime();
-    const diffMs = exp - now;
+    const diffMs = exp - Date.now();
+    if (diffMs <= 0) return ended('Expirado');
 
-    if (diffMs <= 0) {
-      return {
-        isExpired: true,
-        days: 0,
-        hours: 0,
-        minutes: 0,
-        formattedText: 'Expirado',
-        percentRemaining: 0,
-        color: 'rose',
-        badgeText: 'Expirado',
-      };
-    }
-
-    const totalDuration = Math.max(exp - created, 86400000);
-    const percentRemaining = Math.max(0, Math.min(100, Math.round((diffMs / totalDuration) * 100)));
-
-    const days = Math.floor(diffMs / (1000 * 60 * 60 * 24));
-    const hours = Math.floor((diffMs % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60));
-    const minutes = Math.floor((diffMs % (1000 * 60 * 60)) / (1000 * 60));
-
-    let formattedText = '';
-    if (days > 0) {
-      formattedText = `${days}d ${hours}h restantes`;
-    } else if (hours > 0) {
-      formattedText = `${hours}h ${minutes}m restantes`;
-    } else {
-      formattedText = `${Math.max(1, minutes)}m restantes`;
-    }
-
-    let color: 'emerald' | 'amber' | 'rose' = 'emerald';
-    let badgeText = 'Activo';
-
-    if (days < 1) {
-      color = 'rose';
-      badgeText = 'Por Expirar';
-    } else if (days <= 2) {
-      color = 'amber';
-      badgeText = 'Poco Tiempo';
-    }
-
+    const totalMinutes = Math.floor(diffMs / 60_000);
+    const days = Math.floor(totalMinutes / 1440);
+    const hours = Math.floor((totalMinutes % 1440) / 60);
+    const minutes = totalMinutes % 60;
+    const totalDuration = Math.max(exp - new Date(createdAt).getTime(), 86_400_000);
+    const [color, badgeText] = days < 1 ? (['rose', 'Por Expirar'] as const) : days <= 2 ? (['amber', 'Poco Tiempo'] as const) : (['emerald', 'Activo'] as const);
     return {
-      isExpired: false,
-      days,
-      hours,
-      minutes,
-      formattedText,
-      percentRemaining,
-      color,
-      badgeText,
+      isExpired: false, days, hours, minutes, color, badgeText,
+      formattedText: days > 0 ? `${days}d ${hours}h restantes` : hours > 0 ? `${hours}h ${minutes}m restantes` : `${Math.max(1, minutes)}m restantes`,
+      percentRemaining: Math.max(0, Math.min(100, Math.round((diffMs / totalDuration) * 100))),
     };
   }
 
-  /**
-   * Prueba de conexión activa con el microservicio Cloudflare Worker (/api/health).
-   */
-  public static async testWorkerConnection(workerUrl?: string): Promise<{
-    success: boolean;
-    message: string;
-    latencyMs?: number;
-  }> {
-    const url = (workerUrl || this.getWorkerUrl()).replace(/\/+$/, '');
-    const startTime = Date.now();
+  /** Prueba de conexión activa con el microservicio Cloudflare Worker (/api/health). */
+  public static async testWorkerConnection(workerUrl?: string): Promise<{ success: boolean; message: string; latencyMs?: number }> {
+    const start = Date.now();
     try {
       const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 6000);
-      const res = await fetch(`${url}/api/health`, {
-        method: 'GET',
-        signal: controller.signal,
-      });
-      clearTimeout(timeoutId);
-      const latencyMs = Date.now() - startTime;
-
-      if (res.ok) {
-        return {
-          success: true,
-          message: `Servicio Cloudflare Worker operativo (${latencyMs}ms)`,
-          latencyMs,
-        };
-      } else {
-        return {
-          success: false,
-          message: `El Worker respondió con código HTTP ${res.status}`,
-          latencyMs,
-        };
-      }
+      const timeout = setTimeout(() => controller.abort(), 6000);
+      const res = await fetch(`${(workerUrl || this.getWorkerUrl()).replace(/\/+$/, '')}/api/health`, { method: 'GET', signal: controller.signal });
+      clearTimeout(timeout);
+      const latencyMs = Date.now() - start;
+      return { success: res.ok, message: res.ok ? `Servicio Cloudflare Worker operativo (${latencyMs}ms)` : `El Worker respondió con código HTTP ${res.status}`, latencyMs };
     } catch (err: any) {
-      const latencyMs = Date.now() - startTime;
-      return {
-        success: false,
-        message:
-          err.name === 'AbortError'
-            ? 'Tiempo de espera agotado (>6s) al conectar con el Worker.'
-            : (networkErrorMessage(err, 'No se pudo conectar con el servicio Cloudflare.')),
-        latencyMs,
-      };
+      const message = err.name === 'AbortError' ? 'Tiempo de espera agotado (>6s) al conectar con el Worker.' : networkErrorMessage(err, 'No se pudo conectar con el servicio Cloudflare.');
+      return { success: false, message, latencyMs: Date.now() - start };
     }
   }
 }

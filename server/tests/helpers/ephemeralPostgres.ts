@@ -13,9 +13,7 @@ export interface EphemeralPostgres {
 }
 
 /** Starts a throwaway postgres:16-alpine container bound to 127.0.0.1 and waits until it accepts queries. */
-export async function startEphemeralPostgres(
-  name: string,
-): Promise<EphemeralPostgres> {
+export async function startEphemeralPostgres(name: string): Promise<EphemeralPostgres> {
   const container = `${name}-${crypto.randomUUID()}`;
   await exec("docker", [
     "run",
@@ -39,9 +37,7 @@ export async function startEphemeralPostgres(
   };
   let pool: pg.Pool | undefined;
   try {
-    const mapped = (
-      await exec("docker", ["port", container, "5432/tcp"])
-    ).stdout.trim();
+    const mapped = (await exec("docker", ["port", container, "5432/tcp"])).stdout.trim();
     pool = new pg.Pool({
       host: "127.0.0.1",
       port: Number(mapped.split(":").at(-1)),
@@ -58,8 +54,7 @@ export async function startEphemeralPostgres(
         await pool.query("SELECT 1");
         break;
       } catch {
-        if (Date.now() >= deadline)
-          throw new Error("Isolated PostgreSQL did not start");
+        if (Date.now() >= deadline) throw new Error("Isolated PostgreSQL did not start");
         await delay(100);
       }
     }

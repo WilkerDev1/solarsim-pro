@@ -27,9 +27,7 @@ export type FieldDraftEvent =
   | { type: 'escape' }
   | { type: 'result'; error: string | null };
 
-export function initialFieldDraft(display: string, readOnly: boolean): FieldDraftState {
-  return { display, readOnly, draft: display, focused: false, dirty: false, error: null };
-}
+export function initialFieldDraft(display: string, readOnly: boolean): FieldDraftState { return { display, readOnly, draft: display, focused: false, dirty: false, error: null }; }
 
 const reset = (state: FieldDraftState): FieldDraftState => ({ ...state, draft: state.display, dirty: false, error: null });
 
@@ -41,16 +39,11 @@ export function fieldDraftReducer(state: FieldDraftState, event: FieldDraftEvent
       if (event.readOnly !== state.readOnly || !state.dirty) return reset(next);
       return next;
     }
-    case 'focus':
-      return state.focused ? state : { ...state, focused: true };
-    case 'input':
-      return state.readOnly ? state : { ...state, draft: event.text, dirty: true, error: null };
-    case 'blur':
-      return state.focused ? { ...state, focused: false } : state;
-    case 'escape':
-      return reset(state);
-    case 'result':
-      return event.error ? { ...state, error: event.error } : reset(state);
+    case 'focus': return state.focused ? state : { ...state, focused: true };
+    case 'input': return state.readOnly ? state : { ...state, draft: event.text, dirty: true, error: null };
+    case 'blur': return state.focused ? { ...state, focused: false } : state;
+    case 'escape': return reset(state);
+    case 'result': return event.error ? { ...state, error: event.error } : reset(state);
   }
 }
 

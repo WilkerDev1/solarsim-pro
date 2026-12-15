@@ -9,6 +9,7 @@
 import type { ProjectSimulation } from '../types';
 import { resolveAssumptions } from '../../shared/assumptions';
 import { PROJECT_FIELDS, fieldCurrency, fieldUnit, findProjectField, readPath, parseFieldPath } from './projectFields';
+import { isRecord } from '../../shared/text';
 
 export const OPERATION_CURRENCIES = ['DOP', 'USD'] as const;
 /** Moneda en que viene el monto de una operación (`set`, `upsert_item`); sin ella, la del campo. */
@@ -67,19 +68,14 @@ export function dopToUsd(amountDOP: number, rate: number, unit?: string, unitPri
 
 export type FieldCurrencyResult =
   /** `notes`: la cuenta de cada conversión; `converted`: las rutas de los montos que se convirtieron. */
-  | { ok: true; value: unknown; notes: string[]; converted: string[] }
-  | { ok: false; message: string };
+  | { ok: true; value: unknown; notes: string[]; converted: string[] } | { ok: false; message: string };
 
 /** De dónde sale lo que el valor no trae: lo guardado y, si el lote lo fija, el tipo de un descuento por su fila. */
-export interface CurrencyScope {
-  project?: ProjectSimulation;
-  discountType?: (index: number) => unknown;
-}
+export interface CurrencyScope { project?: ProjectSimulation; discountType?: (index: number) => unknown; }
 
 const DISCOUNT_VALUE = /^financials\.customDiscounts\[(\d+)\]\.value$/;
 const DISCOUNT_VALUE_FIELD = 'financials.customDiscounts[].value';
 const isUnitPricePath = (path: string) => /\.unitPriceUSD$/.test(path);
-const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
 const amount = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
 const sameText = (a: unknown, b: unknown) => typeof a === 'string' && typeof b === 'string' && a.trim().toLowerCase() === b.trim().toLowerCase();
 const percentageMessage = (name: string) =>

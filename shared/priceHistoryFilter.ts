@@ -58,12 +58,7 @@ export function matchesPriceHistoryFilter(
 export const PRICE_RANGE_PRESETS = ['30d', '90d', '6m', '1y', 'all', 'custom'] as const;
 export type PriceRangePreset = (typeof PRICE_RANGE_PRESETS)[number];
 export const PRICE_RANGE_LABELS: Record<PriceRangePreset, string> = {
-  '30d': '30 días',
-  '90d': '90 días',
-  '6m': '6 meses',
-  '1y': '1 año',
-  all: 'Todo',
-  custom: 'Personalizado',
+  '30d': '30 días', '90d': '90 días', '6m': '6 meses', '1y': '1 año', all: 'Todo', custom: 'Personalizado',
 };
 
 /** Hora de la República Dominicana (UTC−4, sin horario de verano): define los días de un rango personalizado. */

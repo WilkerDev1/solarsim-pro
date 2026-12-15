@@ -20,16 +20,7 @@ export interface CatalogBatchBefore {
 /** Comodín para vigilar todo el contenido editable de un equipo creado antes de eliminarlo al deshacer. */
 export const WATCH_ALL_EDITABLE_FIELDS = '*';
 const EQUIPMENT_SYNC_METADATA_FIELDS = new Set([
-  'organizationId',
-  'syncServerUrl',
-  'version',
-  'baseVersion',
-  'createdAt',
-  'updatedAt',
-  'lastSyncedAt',
-  'deletedAt',
-  'deletedBy',
-  'isDeleted',
+  'organizationId', 'syncServerUrl', 'version', 'baseVersion', 'createdAt', 'updatedAt', 'lastSyncedAt', 'deletedAt', 'deletedBy', 'isDeleted',
 ]);
 
 const itemOf = (id: string) => store().equipmentCatalog.find((e) => e.id === id);

@@ -38,10 +38,7 @@ export function CompanyCenterView() {
       <header>
         {!mobile && (
           <>
-            <button type="button" aria-label="Volver a propuestas" onClick={() => setActiveView('dashboard')}>
-              <ArrowLeft size={16} aria-hidden="true" />
-              Propuestas
-            </button>
+            <button type="button" aria-label="Volver a propuestas" onClick={() => setActiveView('dashboard')}><ArrowLeft size={16} aria-hidden="true" />Propuestas</button>
             <span className="cb-header-divider" aria-hidden="true" />
           </>
         )}
@@ -56,10 +53,7 @@ export function CompanyCenterView() {
         {!mobile && user && (
           <div className="cb-user">
             <span className="cb-avatar" aria-hidden="true">{initials(user.name)}</span>
-            <div>
-              <span className="cb-user-name">{user.name}</span>
-              <span className="cb-user-role">{roleLabel(user.role)}</span>
-            </div>
+            <div><span className="cb-user-name">{user.name}</span><span className="cb-user-role">{roleLabel(user.role)}</span></div>
           </div>
         )}
       </header>

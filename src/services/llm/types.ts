@@ -36,10 +36,7 @@ export const ANTHROPIC_PART_TAG = { llmProvider: 'anthropic' } as const;
 export const isAnthropicPart = (part: LlmPart): boolean =>
   part.type === 'opaque' ? typeof part.part.type === 'string' : part.type === 'text' && part.opaque?.llmProvider === ANTHROPIC_PART_TAG.llmProvider;
 
-export interface LlmContent {
-  role: 'user' | 'model';
-  parts: LlmPart[];
-}
+export interface LlmContent { role: 'user' | 'model'; parts: LlmPart[]; }
 
 export interface LlmToolDeclaration {
   name: string;
@@ -116,10 +113,7 @@ export type LlmStreamEvent =
   | { type: 'usage'; usage: LlmUsage }
   | { type: 'done'; response: LlmResponse };
 
-export interface LlmStructuredResponse<T> {
-  data: T;
-  response: LlmResponse;
-}
+export interface LlmStructuredResponse<T> { data: T; response: LlmResponse; }
 
 export interface LlmModel {
   /** Identificador sin prefijo, p. ej. `gemini-4-hydrogen`. */

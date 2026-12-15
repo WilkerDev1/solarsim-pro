@@ -1,4 +1,4 @@
-import { fetchWithSessionRetry } from './syncService';
+import { injectableTransport, jsonTransport, type ApiTransport } from './apiClient';
 import { SHA256_HEX, UNKNOWN_DOCUMENT_ASSET } from '../../shared/documentAssets';
 
 /**
@@ -6,23 +6,18 @@ import { SHA256_HEX, UNKNOWN_DOCUMENT_ASSET } from '../../shared/documentAssets'
  * `PUT /api/projects/:id/attachments/:attachmentId`. Los bytes viajan aparte por `/api/document-assets`; aquí solo se
  * lee o se fija, una vez y para siempre, qué sha256 tiene cada anexo. Transporte inyectable: las pruebas no tocan la red.
  */
-export interface ProjectAttachmentLink {
-  projectId: string;
-  attachmentId: string;
-  sha256: string;
-  ref: string;
-  fileName: string;
-  sizeBytes: number;
-  pageCount: number | null;
-  inherited: boolean;
-  sourceProjectId: string;
-}
-
 export interface ProjectAttachmentLinkInput {
   sha256: string;
   fileName: string;
   sizeBytes: number;
   pageCount: number | null;
+}
+export interface ProjectAttachmentLink extends ProjectAttachmentLinkInput {
+  projectId: string;
+  attachmentId: string;
+  ref: string;
+  inherited: boolean;
+  sourceProjectId: string;
 }
 
 /**
@@ -54,15 +49,7 @@ export type ProjectAttachmentPutResult =
   | { status: 'unsupported' }
   | { status: 'retry'; message: string };
 
-export type ProjectAttachmentTransport = (path: string, init?: RequestInit) => Promise<Response>;
-export type ProjectAttachmentTransportFactory = (serverUrl: string, token: () => string) => ProjectAttachmentTransport;
-
-const defaultFactory: ProjectAttachmentTransportFactory = (serverUrl, token) => (path, init = {}) =>
-  fetchWithSessionRetry(`${serverUrl.trim().replace(/\/+$/, '')}/api/projects${path}`, {
-    ...init,
-    headers: { Authorization: `Bearer ${token()}`, 'Content-Type': 'application/json' },
-  });
-let factory: ProjectAttachmentTransportFactory = defaultFactory;
+export type ProjectAttachmentTransport = ApiTransport;
 
 const isLink = (value: unknown): value is ProjectAttachmentLink => {
   const link = value as ProjectAttachmentLink | null;
@@ -77,20 +64,15 @@ async function classify404(response: Response): Promise<'not_found' | 'unsupport
 
 const RETRYABLE = (status: number) => status >= 500 || [401, 403, 408, 429].includes(status);
 
+/** Respuesta del transporte, o el reintento de un fallo de red. */
+const send = (transport: ProjectAttachmentTransport, path: string, init?: RequestInit): Promise<Response | { status: 'retry'; message: string }> =>
+  transport(path, init).catch((error) => ({ status: 'retry' as const, message: error instanceof Error ? error.message : 'Sin conexión.' }));
+
 export const ProjectAttachmentSyncService = {
-  setTransportFactory(next: ProjectAttachmentTransportFactory | null) {
-    factory = next ?? defaultFactory;
-  },
-  transport(serverUrl: string, token: () => string): ProjectAttachmentTransport {
-    return factory(serverUrl, token);
-  },
+  ...injectableTransport(jsonTransport('/api/projects')),
   async list(transport: ProjectAttachmentTransport, projectId: string): Promise<ProjectAttachmentListResult> {
-    let response: Response;
-    try {
-      response = await transport(`/${encodeURIComponent(projectId)}/attachments`);
-    } catch (error) {
-      return { status: 'retry', message: error instanceof Error ? error.message : 'Sin conexión.' };
-    }
+    const response = await send(transport, `/${encodeURIComponent(projectId)}/attachments`);
+    if (response.status === 'retry') return response;
     if (response.status === 404) return { status: await classify404(response) };
     if (!response.ok) return { status: 'retry', message: `HTTP ${response.status}` };
     const data = await response.json().catch(() => null);
@@ -98,15 +80,10 @@ export const ProjectAttachmentSyncService = {
     return { status: 'ok', links: data.attachments.filter(isLink) };
   },
   async put(transport: ProjectAttachmentTransport, projectId: string, attachmentId: string, input: ProjectAttachmentLinkInput): Promise<ProjectAttachmentPutResult> {
-    let response: Response;
-    try {
-      response = await transport(`/${encodeURIComponent(projectId)}/attachments/${encodeURIComponent(attachmentId)}`, {
-        method: 'PUT',
-        body: JSON.stringify({ ...input, baseVersion: 0 }),
-      });
-    } catch (error) {
-      return { status: 'retry', message: error instanceof Error ? error.message : 'Sin conexión.' };
-    }
+    const response = await send(transport, `/${encodeURIComponent(projectId)}/attachments/${encodeURIComponent(attachmentId)}`, {
+      method: 'PUT', body: JSON.stringify({ ...input, baseVersion: 0 }),
+    });
+    if (response.status === 'retry') return response;
     const data = await response.clone().json().catch(() => null);
     const message = typeof data?.error === 'string' ? data.error : `HTTP ${response.status}`;
     if (response.ok) return isLink(data?.attachment) ? { status: 'linked', link: data.attachment } : { status: 'retry', message: 'Respuesta de anexo inválida.' };

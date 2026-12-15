@@ -2,12 +2,8 @@ import { isNetMeteringRegime, isValidGridUseCharge } from '../../../shared/netMe
 import { PROPOSAL_DECISIONS, commercialState, type ProposalDecision } from '../../../shared/proposalCommercial';
 import { buildProjectFromDraft } from '../../domain/proposalDraft';
 import { NEW_PROPOSAL_DEFAULTS } from '../../domain/newProposal';
-import type { ExtractedInvoiceData, ProjectSimulation } from '../../types';
-import { useSimulationStore } from '../../store/useSimulationStore';
-import {
-  canWriteWorkspace, workspaceReadOnlyMessage, findVisibleEquipment, findVisibleProject, fingerprint, proposalCard, requireEditableProject, store,
-  type NativeHandler,
-} from './nativeTools';
+import type { ExtractedInvoiceData } from '../../types';
+import { addProject, editProject, findVisibleEquipment, findVisibleProject, proposalCard, ready, readyProject, requireEditableProject, requireWriter, store, type NativeHandler } from './nativeTools';
 
 const STATUS_LABEL = { Draft: 'Borrador', Final: 'Final', Archived: 'Archivada' } as const;
 type GroupArg = { catalogItemId: string; count: number };
@@ -38,7 +34,7 @@ function createDraft(args: Record<string, any>): ExtractedInvoiceData {
 }
 
 const createProposal: NativeHandler = (rawArgs) => {
-  if (!canWriteWorkspace()) throw new Error(workspaceReadOnlyMessage());
+  requireWriter();
   if (Array.isArray(rawArgs.monthlyConsumptionKWh) && rawArgs.monthlyConsumptionKWh.length !== 12)
     throw new Error('monthlyConsumptionKWh necesita exactamente doce valores.');
   // F2b (ADR 0009): sin consumo ya no es un error. La propuesta nace con el consumo estimado de la fábrica única, marcado
@@ -48,62 +44,45 @@ const createProposal: NativeHandler = (rawArgs) => {
   const draft = createDraft(args);
   const preview = buildProjectFromDraft(store(), draft, true);
   if ('error' in preview) throw new Error(preview.error);
-  return {
-    data: { status: 'ready', clientName: args.clientName },
-    plan: {
-      title: `Crear propuesta para ${args.clientName}`,
-      targetType: 'project',
-      changes: [{ label: 'Cliente', value: args.clientName }, { label: 'Modalidad', value: 'Simple (Catálogo IA) · matriz de costos' }],
-      execute() {
-        if (!canWriteWorkspace()) throw new Error(workspaceReadOnlyMessage());
-        const built = buildProjectFromDraft(store(), createDraft(args), true);
-        if ('error' in built) throw new Error(built.error);
-        const project = estimatedConsumption
-          ? { ...built.project, consumptionEstimate: { kind: 'factory_default' as const, monthlyKWh: NEW_PROPOSAL_DEFAULTS.monthlyConsumptionKWh } }
-          : built.project;
-        insertProject(project);
-        // Equipment without a supplier offer quotes at 0: say so in the result instead of leaving it to the simulation.
-        const groups = [...(project.specs.panels ?? []), ...(project.specs.inverters ?? []), ...(project.specs.batteries ?? [])].filter((g) => g.count > 0);
-        const unpriced = groups.filter((g) => !(typeof g.unitPriceUSD === 'number' && g.unitPriceUSD > 0)).map((g) => g.brandModel);
-        // Precio genérico (ADR 0006): respaldo etiquetado, nunca una oferta; el resultado lo dice para que el asistente lo repita.
-        const generic = groups.filter((g) => g.priceSource === 'generic' && typeof g.unitPriceUSD === 'number' && g.unitPriceUSD > 0);
-        const warnings = [
-          ...(estimatedConsumption ? [`Consumo estimado: ${NEW_PROPOSAL_DEFAULTS.monthlyConsumptionKWh.toLocaleString('es-DO')} kWh/mes los doce meses (no se indicó consumo). Pide la factura o los consumos reales para afinar el dimensionado y el ahorro.`] : []),
-          ...(unpriced.length ? [`Sin oferta de proveedor ni precio genérico: ${unpriced.join(', ')}. El precio de contrato no es válido hasta cargar precios en el catálogo (update_supplier_price o el editor de ofertas).`] : []),
-          ...(generic.length ? [`Precio genérico, sin proveedor: ${generic.map((g) => `${g.brandModel} (US$ ${g.unitPriceUSD!.toFixed(2)})`).join(', ')}. Confirma el costo con una oferta de proveedor antes de enviar la propuesta.`] : []),
-        ];
-        return { targetId: project.id, data: { proposalId: project.id, code: project.client.projectId, warnings }, cards: [proposalCard(project)],
-          undo: { op: 'trash', before: {}, afterFingerprint: '' } };
-      },
+  return ready({
+    title: `Crear propuesta para ${args.clientName}`, targetType: 'project',
+    changes: [{ label: 'Cliente', value: args.clientName }, { label: 'Modalidad', value: 'Simple (Catálogo IA) · matriz de costos' }],
+    execute() {
+      requireWriter();
+      const built = buildProjectFromDraft(store(), createDraft(args), true);
+      if ('error' in built) throw new Error(built.error);
+      const project = estimatedConsumption
+        ? { ...built.project, consumptionEstimate: { kind: 'factory_default' as const, monthlyKWh: NEW_PROPOSAL_DEFAULTS.monthlyConsumptionKWh } }
+        : built.project;
+      addProject(project);
+      // Equipment without a supplier offer quotes at 0: say so in the result instead of leaving it to the simulation.
+      const groups = [...(project.specs.panels ?? []), ...(project.specs.inverters ?? []), ...(project.specs.batteries ?? [])].filter((g) => g.count > 0);
+      const unpriced = groups.filter((g) => !(typeof g.unitPriceUSD === 'number' && g.unitPriceUSD > 0)).map((g) => g.brandModel);
+      // Precio genérico (ADR 0006): respaldo etiquetado, nunca una oferta; el resultado lo dice para que el asistente lo repita.
+      const generic = groups.filter((g) => g.priceSource === 'generic' && typeof g.unitPriceUSD === 'number' && g.unitPriceUSD > 0);
+      const warnings = [
+        ...(estimatedConsumption ? [`Consumo estimado: ${NEW_PROPOSAL_DEFAULTS.monthlyConsumptionKWh.toLocaleString('es-DO')} kWh/mes los doce meses (no se indicó consumo). Pide la factura o los consumos reales para afinar el dimensionado y el ahorro.`] : []),
+        ...(unpriced.length ? [`Sin oferta de proveedor ni precio genérico: ${unpriced.join(', ')}. El precio de contrato no es válido hasta cargar precios en el catálogo (update_supplier_price o el editor de ofertas).`] : []),
+        ...(generic.length ? [`Precio genérico, sin proveedor: ${generic.map((g) => `${g.brandModel} (US$ ${g.unitPriceUSD!.toFixed(2)})`).join(', ')}. Confirma el costo con una oferta de proveedor antes de enviar la propuesta.`] : []),
+      ];
+      return { targetId: project.id, data: { proposalId: project.id, code: project.client.projectId, warnings }, cards: [proposalCard(project)],
+        undo: { op: 'trash', before: {}, afterFingerprint: '' } };
     },
-  };
+  }, { clientName: args.clientName });
 };
-
-/** Agents never navigate: the new proposal is added without changing the active one. */
-function insertProject(project: ProjectSimulation) {
-  useSimulationStore.setState((s) => ({ projects: [project, ...s.projects] }));
-  const s = store();
-  if (s.syncSettings.autoSyncEnabled && s.syncSettings.authToken) s.triggerAutoSync(true);
-}
 
 const duplicateProposal: NativeHandler = (args) => {
   const source = findVisibleProject(args.id);
-  if (!canWriteWorkspace()) throw new Error(workspaceReadOnlyMessage());
-  return {
-    data: { status: 'ready' },
-    plan: {
-      title: `Duplicar ${source.client.name}`, targetType: 'project', changes: [{ label: 'Original', value: source.client.projectId || source.id }],
-      execute() {
-        // Permissions may have changed while the plan waited for confirmation.
-        if (!canWriteWorkspace()) throw new Error(workspaceReadOnlyMessage());
-        findVisibleProject(args.id);
-        const id = store().duplicateProject(args.id, { activate: false });
-        const copy = id && store().projects.find((p) => p.id === id);
-        if (!copy) throw new Error('No se pudo duplicar la propuesta.');
-        return { targetId: copy.id, data: { proposalId: copy.id, code: copy.client.projectId }, cards: [proposalCard(copy)], undo: { op: 'trash', before: {}, afterFingerprint: '' } };
-      },
-    },
-  };
+  requireWriter();
+  return readyProject(`Duplicar ${source.client.name}`, [{ label: 'Original', value: source.client.projectId || source.id }], () => {
+    // Permissions may have changed while the plan waited for confirmation.
+    requireWriter();
+    findVisibleProject(args.id);
+    const id = store().duplicateProject(args.id, { activate: false });
+    const copy = id && store().projects.find((p) => p.id === id);
+    if (!copy) throw new Error('No se pudo duplicar la propuesta.');
+    return { targetId: copy.id, data: { proposalId: copy.id, code: copy.client.projectId }, cards: [proposalCard(copy)], undo: { op: 'trash', before: {}, afterFingerprint: '' } };
+  });
 };
 
 const openProposal: NativeHandler = (args) => {
@@ -117,82 +96,42 @@ const openProposal: NativeHandler = (args) => {
 const setProposalStatus: NativeHandler = (args) => {
   const project = requireEditableProject(args.id);
   const status = args.status as keyof typeof STATUS_LABEL;
-  return {
-    data: { status: 'ready' },
-    plan: {
-      title: `${project.client.name}: estado ${STATUS_LABEL[status]}`, targetType: 'project',
-      changes: [{ label: 'Estado', value: `${STATUS_LABEL[project.status]} → ${STATUS_LABEL[status]}` }],
-      execute() {
-        const current = requireEditableProject(args.id);
-        const before = { status: current.status };
-        store().setProjectStatus(current.id, status);
-        return { targetId: current.id, data: { status }, undo: { before, fields: ['status'], afterFingerprint: fingerprint({ status }) } };
-      },
-    },
-  };
+  return readyProject(`${project.client.name}: estado ${STATUS_LABEL[status]}`, [{ label: 'Estado', value: `${STATUS_LABEL[project.status]} → ${STATUS_LABEL[status]}` }],
+    () => ({ ...editProject(args.id, ['status'], (current) => store().setProjectStatus(current.id, status)), data: { status } }));
 };
 
 const setCommercialStatus: NativeHandler = (args) => {
   const project = requireEditableProject(args.id);
   const status = args.status as ProposalDecision;
-  return {
-    data: { status: 'ready' },
-    plan: {
-      title: `${project.client.name}: decisión ${PROPOSAL_DECISIONS[status]}`, targetType: 'project',
-      changes: [{ label: 'Decisión comercial', value: `${PROPOSAL_DECISIONS[commercialState(project).status]} → ${PROPOSAL_DECISIONS[status]}` }],
-      execute() {
-        const current = requireEditableProject(args.id);
-        const before = { commercial: structuredClone(current.commercial) };
-        const result = store().setProposalCommercialState(current.id, { status });
-        if (!result.success) throw new Error(result.error);
-        const after = store().projects.find((p) => p.id === current.id)!;
-        // `fields` keeps the key even when commercial was undefined (lost in JSON persistence otherwise).
-        return { targetId: current.id, data: { status }, undo: { before, fields: ['commercial'], afterFingerprint: fingerprint({ commercial: after.commercial }) } };
-      },
-    },
-  };
+  return readyProject(`${project.client.name}: decisión ${PROPOSAL_DECISIONS[status]}`,
+    [{ label: 'Decisión comercial', value: `${PROPOSAL_DECISIONS[commercialState(project).status]} → ${PROPOSAL_DECISIONS[status]}` }],
+    () => ({ ...editProject(args.id, ['commercial'], (current) => store().setProposalCommercialState(current.id, { status })), data: { status } }));
 };
 
 const addCommercialReport: NativeHandler = (args) => {
   const project = requireEditableProject(args.id);
-  return {
-    data: { status: 'ready' },
-    plan: {
-      title: `${project.client.name}: reporte comercial`, targetType: 'project',
-      changes: [{ label: 'Nota', value: String(args.note).slice(0, 200) }, ...(args.status ? [{ label: 'Decisión', value: PROPOSAL_DECISIONS[args.status as ProposalDecision] }] : [])],
-      execute() {
-        const current = requireEditableProject(args.id);
-        const state = commercialState(current);
-        const result = store().addProposalCommercialReport(current.id, { status: args.status || state.status, note: args.note, ownerId: state.ownerId, ownerName: state.ownerName }, !!args.status);
-        if (!result.success) throw new Error(result.error);
-        // Reports are append-only on the server, so they are not undoable.
-        return { targetId: current.id };
-      },
-    },
-  };
+  return readyProject(`${project.client.name}: reporte comercial`,
+    [{ label: 'Nota', value: String(args.note).slice(0, 200) }, ...(args.status ? [{ label: 'Decisión', value: PROPOSAL_DECISIONS[args.status as ProposalDecision] }] : [])],
+    () => {
+      const current = requireEditableProject(args.id);
+      const state = commercialState(current);
+      const result = store().addProposalCommercialReport(current.id, { status: args.status || state.status, note: args.note, ownerId: state.ownerId, ownerName: state.ownerName }, !!args.status);
+      if (!result.success) throw new Error(result.error);
+      // Reports are append-only on the server, so they are not undoable.
+      return { targetId: current.id };
+    });
 };
 
 const moveProposalToTrash: NativeHandler = (args) => {
   const project = requireEditableProject(args.id);
-  return {
-    data: { status: 'ready' },
-    plan: {
-      title: `Enviar a papelera: ${project.client.name}`, targetType: 'project', changes: [{ label: 'Propuesta', value: project.client.projectId || project.id }],
-      execute() {
-        const current = requireEditableProject(args.id);
-        store().moveToTrash(current.id);
-        return { targetId: current.id, undo: { op: 'restore', before: {}, afterFingerprint: '' } };
-      },
-    },
-  };
+  return readyProject(`Enviar a papelera: ${project.client.name}`, [{ label: 'Propuesta', value: project.client.projectId || project.id }], () => {
+    const current = requireEditableProject(args.id);
+    store().moveToTrash(current.id);
+    return { targetId: current.id, undo: { op: 'restore', before: {}, afterFingerprint: '' } };
+  });
 };
 
 export const PROPOSAL_TOOL_HANDLERS: Record<string, NativeHandler> = {
-  create_proposal: createProposal,
-  duplicate_proposal: duplicateProposal,
-  open_proposal: openProposal,
-  set_proposal_status: setProposalStatus,
-  set_commercial_status: setCommercialStatus,
-  add_commercial_report: addCommercialReport,
-  move_proposal_to_trash: moveProposalToTrash,
+  create_proposal: createProposal, duplicate_proposal: duplicateProposal, open_proposal: openProposal, set_proposal_status: setProposalStatus,
+  set_commercial_status: setCommercialStatus, add_commercial_report: addCommercialReport, move_proposal_to_trash: moveProposalToTrash,
 };

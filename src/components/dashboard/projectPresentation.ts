@@ -33,9 +33,7 @@ const DATE_LABELS: Record<ProjectDateLabels, Record<ProjectDateKind, string>> = 
   short: { created: 'Creada', updated: 'Act.' },
 };
 
-export function projectDateLabel(kind: ProjectDateKind, labels: ProjectDateLabels = 'long'): string {
-  return DATE_LABELS[labels][kind];
-}
+export function projectDateLabel(kind: ProjectDateKind, labels: ProjectDateLabels = 'long'): string { return DATE_LABELS[labels][kind]; }
 
 /** Misma regla que la API (shared/proposalDates.ts): lo que la API no aceptaría tampoco se muestra. */
 function stamp(kind: ProjectDateKind, raw: unknown): ProjectDateStamp | null {
@@ -51,11 +49,6 @@ function stamp(kind: ProjectDateKind, raw: unknown): ProjectDateStamp | null {
 /** Creación y última actualización de una propuesta, en ese orden; omite la que falte o no sea una fecha válida. */
 export function projectDateStamps(project: Pick<ProjectSimulation, 'createdAt' | 'updatedAt'>): ProjectDateStamp[] {
   return [stamp('created', project.createdAt), stamp('updated', project.updatedAt)].filter((s): s is ProjectDateStamp => s !== null);
-}
-
-/** Una sola fecha de la propuesta (para columnas separadas); "—" si falta o no es válida. */
-export function projectDateText(project: Pick<ProjectSimulation, 'createdAt' | 'updatedAt'>, kind: ProjectDateKind): string {
-  return projectDateStamps(project).find((s) => s.kind === kind)?.text ?? '—';
 }
 
 /** "Creada 12/10/2026 · Actualizada 2/11/2026" (`short`: "Act."); "Sin fecha" si ninguna es válida. */

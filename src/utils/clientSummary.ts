@@ -3,13 +3,8 @@ export { filterClients };
 import type { ProposalDecision } from '../../shared/proposalCommercial';
 import { salesPerformance } from '../features/proposals/commercial';
 import type { ProjectSimulation } from '../types';
-import type { ClientRecord } from '../types/client';
 
-export const DOCUMENT_STATUS_LABELS: Record<ProjectSimulation['status'], string> = {
-  Draft: 'Borrador',
-  Final: 'Final',
-  Archived: 'Archivada',
-};
+export const DOCUMENT_STATUS_LABELS: Record<ProjectSimulation['status'], string> = { Draft: 'Borrador', Final: 'Final', Archived: 'Archivada' };
 
 export interface ClientSummary {
   total: number;
@@ -24,16 +19,10 @@ const activity = (project: ProjectSimulation) => project.updatedAt || project.la
 
 /** Proposals linked to a client, newest first; trash is excluded. */
 export function clientProposals(projects: readonly ProjectSimulation[], clientId: string): ProjectSimulation[] {
-  return projects
-    .filter((p) => !p.isDeleted && p.clientId === clientId)
-    .sort((a, b) => activity(b).localeCompare(activity(a)));
+  return projects.filter((p) => !p.isDeleted && p.clientId === clientId).sort((a, b) => activity(b).localeCompare(activity(a)));
 }
 
-export function summarizeClient(
-  projects: readonly ProjectSimulation[],
-  clientId: string,
-  amount: (project: ProjectSimulation) => number,
-): ClientSummary {
+export function summarizeClient(projects: readonly ProjectSimulation[], clientId: string, amount: (project: ProjectSimulation) => number): ClientSummary {
   const linked = clientProposals(projects, clientId);
   const documents = { Draft: 0, Final: 0, Archived: 0 };
   for (const project of linked) documents[project.status in documents ? project.status : 'Draft']++;
@@ -50,8 +39,6 @@ export function summarizeClient(
 /** Number of active proposals per linked client id. */
 export function linkedProposalCounts(projects: readonly ProjectSimulation[]): Map<string, number> {
   const counts = new Map<string, number>();
-  for (const project of projects)
-    if (!project.isDeleted && project.clientId) counts.set(project.clientId, (counts.get(project.clientId) ?? 0) + 1);
+  for (const project of projects) if (!project.isDeleted && project.clientId) counts.set(project.clientId, (counts.get(project.clientId) ?? 0) + 1);
   return counts;
 }
-

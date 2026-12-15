@@ -15,7 +15,8 @@ export interface ClientOutdatedState {
 let state: ClientOutdatedState | null = null;
 const listeners = new Set<() => void>();
 
-const normalize = (url: string) => url.trim().replace(/\/+$/, '');
+/** URL base de un servidor, sin espacios ni barras finales. */
+export const serverBase = (url: string): string => url.trim().replace(/\/+$/, '');
 
 export const getClientOutdated = (): ClientOutdatedState | null => state;
 
@@ -25,7 +26,7 @@ export function subscribeClientOutdated(listener: () => void): () => void {
 }
 
 export function reportClientOutdated(serverUrl: string, minVersion: unknown): ClientOutdatedState {
-  const next: ClientOutdatedState = { serverUrl: normalize(serverUrl), minVersion: typeof minVersion === 'string' && isSemver(minVersion) ? minVersion : null };
+  const next: ClientOutdatedState = { serverUrl: serverBase(serverUrl), minVersion: typeof minVersion === 'string' && isSemver(minVersion) ? minVersion : null };
   if (state?.serverUrl === next.serverUrl && state.minVersion === next.minVersion) return state;
   state = next;
   listeners.forEach(listener => listener());
@@ -38,7 +39,7 @@ export function resetClientOutdated(): void {
   listeners.forEach(listener => listener());
 }
 
-export const isServerBlocked = (serverUrl: string): boolean => state !== null && state.serverUrl === normalize(serverUrl);
+export const isServerBlocked = (serverUrl: string): boolean => state !== null && state.serverUrl === serverBase(serverUrl);
 
 /** Texto que ven el aviso y los mensajes de error de la sincronización. */
 export const clientOutdatedText = (minVersion: string | null): string =>

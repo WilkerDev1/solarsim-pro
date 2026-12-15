@@ -16,7 +16,5 @@ export const QUOTATION_STATUS_TONES: Record<QuotationDisplayStatus, string> = {
 
 /** Estado de una cotización; recibe el estado efectivo (`effectiveQuotationStatus`) para mostrar «Vencida». */
 export const QuotationStatusChip: React.FC<{ status: QuotationDisplayStatus; className?: string }> = ({ status, className = '' }) => (
-  <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ${QUOTATION_STATUS_TONES[status]} ${className}`}>
-    {QUOTATION_STATUS_LABELS[status]}
-  </span>
+  <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ${QUOTATION_STATUS_TONES[status]} ${className}`}>{QUOTATION_STATUS_LABELS[status]}</span>
 );

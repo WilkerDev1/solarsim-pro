@@ -6,9 +6,7 @@ import {
 import { useShallow } from 'zustand/react/shallow';
 import { useSimulationStore } from '../../../store/useSimulationStore';
 import { useQuotationsFeature } from '../../application/quotationsFeature';
-import {
-  PROPOSAL_SUMMARY_ACTION, homeModel, performHomeAction, type HomeAction, type HomeIcon, type HomeModel,
-} from '../homeActions';
+import { PROPOSAL_SUMMARY_ACTION, homeModel, performHomeAction, type HomeAction, type HomeIcon, type HomeModel } from '../homeActions';
 
 // Portada del asistente con la conversación vacía. En el panel acoplado o flotante de escritorio y Electron (`panel`): saludo,
 // Orbe Solar (estático), titular, propuesta abierta y fichas de acciones rápidas, con las sugerencias aparte
@@ -60,7 +58,16 @@ export function SolarOrb() {
 
 export interface HomePrompts { suggestions: readonly string[]; hasProposal: boolean; onPick: (text: string) => void; onAttach: () => void }
 
-const quickLabel = (action: HomeAction) => (action.disabledReason ? `${action.label}. ${action.disabledReason}` : action.label);
+/** Una acción rápida: píldora en la pantalla, tarjeta en el panel; una deshabilitada sigue enfocable y dice por qué. */
+function QuickAction({ action, onRun, className, children }: { action: HomeAction; onRun: (action: HomeAction) => void; className: string; children: React.ReactNode }) {
+  return (
+    <li>
+      <button type="button" className={className} aria-label={action.disabledReason ? `${action.label}. ${action.disabledReason}` : action.label} aria-disabled={action.disabledReason ? true : undefined} onClick={() => onRun(action)}>
+        {children}
+      </button>
+    </li>
+  );
+}
 
 /** Pantalla principal del shell móvil: una frase y píldoras. */
 function HomeScreen({ model, onRun, prompts, rootRef }: { model: HomeModel; onRun: (action: HomeAction) => void; prompts?: HomePrompts; rootRef?: React.Ref<HTMLDivElement> }) {
@@ -73,13 +80,7 @@ function HomeScreen({ model, onRun, prompts, rootRef }: { model: HomeModel; onRu
       <ul className="assistant-home-pills" aria-label="Acciones rápidas">
         {model.quick.map((action) => {
           const Icon = HOME_ICONS[action.icon];
-          return (
-            <li key={action.id}>
-              <button type="button" className="assistant-home-pill" aria-label={quickLabel(action)} aria-disabled={action.disabledReason ? true : undefined} onClick={() => onRun(action)}>
-                <Icon size={15} aria-hidden />{action.short ?? action.title ?? action.label}
-              </button>
-            </li>
-          );
+          return <QuickAction key={action.id} action={action} onRun={onRun} className="assistant-home-pill"><Icon size={15} aria-hidden />{action.short ?? action.title ?? action.label}</QuickAction>;
         })}
         {prompts && (
           <>
@@ -120,14 +121,9 @@ export function AssistantHomeView({ model, onRun, onOpenProposal, rootRef, varia
   const { proposal, quick } = model;
   return (
     <div className="assistant-home" data-variant={variant} ref={rootRef}>
-      <header className="assistant-home-greeting">
-        <h3>{model.greeting}</h3>
-      </header>
+      <header className="assistant-home-greeting"><h3>{model.greeting}</h3></header>
 
-      <div className="assistant-home-hero">
-        <SolarOrb />
-        <p className="assistant-home-headline">¿Qué preparamos <span>hoy?</span></p>
-      </div>
+      <div className="assistant-home-hero"><SolarOrb /><p className="assistant-home-headline">¿Qué preparamos <span>hoy?</span></p></div>
 
       {proposal ? (
         <button type="button" className="assistant-home-proposal" onClick={onOpenProposal} aria-label={`Abrir el resumen de ${proposal.name}`}>
@@ -139,9 +135,7 @@ export function AssistantHomeView({ model, onRun, onOpenProposal, rootRef, varia
           </span>
           <ChevronRight size={18} aria-hidden className="assistant-home-chevron" />
         </button>
-      ) : (
-        <p className="assistant-home-proposal" data-empty="">Ninguna propuesta abierta</p>
-      )}
+      ) : (<p className="assistant-home-proposal" data-empty="">Ninguna propuesta abierta</p>)}
 
       <section aria-labelledby="assistant-home-quick">
         <h4 id="assistant-home-quick">Acciones rápidas</h4>
@@ -149,18 +143,10 @@ export function AssistantHomeView({ model, onRun, onOpenProposal, rootRef, varia
           {quick.map((action) => {
             const Icon = HOME_ICONS[action.icon];
             return (
-              <li key={action.id}>
-                <button
-                  type="button"
-                  className="assistant-home-card"
-                  aria-label={quickLabel(action)}
-                  aria-disabled={action.disabledReason ? true : undefined}
-                  onClick={() => onRun(action)}
-                >
-                  <span className="assistant-home-card-icon"><Icon size={18} aria-hidden /></span>
-                  <span className="assistant-home-card-title">{action.title ?? action.label}</span>
-                </button>
-              </li>
+              <QuickAction key={action.id} action={action} onRun={onRun} className="assistant-home-card">
+                <span className="assistant-home-card-icon"><Icon size={18} aria-hidden /></span>
+                <span className="assistant-home-card-title">{action.title ?? action.label}</span>
+              </QuickAction>
             );
           })}
         </ul>

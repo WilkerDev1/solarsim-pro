@@ -3,6 +3,7 @@ import { isValidGridUseCharge, MAX_GRID_USE_CHARGE_DOP_PER_KWH } from '../../sha
 import { normalizeTariffCode, tariffMatrixKey } from '../../shared/tariffRules';
 import { FixedChargeTier, GlobalTariffMatrix, UtilityDistributor, UtilityTariffDetails } from '../types/tariffs';
 import { getTariffSource, gridUseChargeReference, knownTariffPeriod, TARIFF_DISTRIBUTORS, tariffSourceFieldLabel } from './aiTariffContext';
+import { foldText } from '../../shared/text';
 
 const numericFields = ['baseEnergyRateDOP', 'baseEnergyRateUSD', 'fixedChargeDOP', 'fixedChargeUSD', 'demandChargePerKWDOP', 'demandChargePerKWUSD', 'peakEnergyRateDOP', 'offPeakEnergyRateDOP', 'netMeteringRetentionPct'] as const;
 const record = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
@@ -117,7 +118,7 @@ export function mergeExtractedTariffs(raw: unknown, current: GlobalTariffMatrix)
 // Revisión del escáner de resoluciones: origen, procedencia, comparación con la matriz y tarifas no soportadas.
 // ---------------------------------------------------------------------------------------------------------------------------
 
-const fold = (value: string) => value.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+const fold = (value: string) => foldText(value).replace(/\s+/g, ' ').trim();
 const optionalText = (value: unknown, max = 500) => (typeof value === 'string' && value.trim() && value.length <= max ? value.trim() : null);
 /** Lo observado nunca se pierde por largo: una cadena no vacía cuenta como observada (y se valida entera). */
 const observedText = (value: unknown) => (typeof value === 'string' && value.trim() ? value.trim() : null);
@@ -167,9 +168,7 @@ export function assertDominicanTariffOrigin(raw: unknown): TariffScanOrigin {
 }
 
 /** Procedencia elegida en la revisión: la resolución (del documento o tecleada) o un cuadro de la distribuidora sin resolución citada. */
-export type TariffProvenanceDecision =
-  | { kind: 'resolution'; resolutionCode: string; effectiveDate: string }
-  | { kind: 'distributor_table'; period: string };
+export type TariffProvenanceDecision = { kind: 'resolution'; resolutionCode: string; effectiveDate: string } | { kind: 'distributor_table'; period: string };
 
 export interface TariffScanRow {
   distributor: UtilityDistributor;
@@ -408,8 +407,7 @@ function healStoredTariffExtras(matrix: GlobalTariffMatrix): GlobalTariffMatrix 
       const last = Array.isArray(tariff.fixedChargeTiersDOP) ? tariff.fixedChargeTiersDOP[tariff.fixedChargeTiersDOP.length - 1] : undefined;
       const aligned = Array.isArray(tariff.fixedChargeTiersDOP) && record(last) ? [...tariff.fixedChargeTiersDOP.slice(0, -1), { ...last, chargeDOP: fixed }] : undefined;
       const tiers = attempt(tariff.fixedChargeTiersDOP) ?? attempt(aligned);
-      if (tiers) tariff.fixedChargeTiersDOP = tiers;
-      else delete tariff.fixedChargeTiersDOP;
+      if (tiers) tariff.fixedChargeTiersDOP = tiers; else delete tariff.fixedChargeTiersDOP;
     }
   }
   return healed;

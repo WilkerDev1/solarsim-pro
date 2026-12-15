@@ -29,12 +29,6 @@ export interface ChangeCardProps {
   framed?: boolean;
 }
 
-const TONE: Record<ChangeCardView['tone'], string> = {
-  applied: 'text-emerald-300',
-  pending: 'text-[#f3d98b]',
-  neutral: 'text-[#bac7d8]',
-  error: 'text-[#ffb5bd]',
-};
 /** Acento de la tarjeta por tono: una franja a la izquierda y el círculo del icono (sin cajas grandes de color). */
 const ACCENT: Record<ChangeCardView['tone'], { edge: string; icon: string }> = {
   applied: { edge: 'border-l-[#5fd6ad]', icon: 'bg-[#5fd6ad]/15 text-[#8ff0cb]' },
@@ -138,19 +132,13 @@ export const ChangeCard: React.FC<ChangeCardProps> = ({ input, onUndo, onConfirm
         <details className="mt-1.5" data-change-card-detail>
           <summary className="ai-muted cursor-pointer text-[11px] text-[#bac7d8] hover:text-white">Ver detalle</summary>
           {restPlanned.length > 0 && <Planned rows={restPlanned} className="mt-1.5" />}
-          {restRows.length > 0 && (
-            <Rows className="mt-1.5">
-              {restRows.map((row) => <Row key={row.path} row={row} />)}
-            </Rows>
-          )}
+          {restRows.length > 0 && (<Rows className="mt-1.5">{restRows.map((row) => <Row key={row.path} row={row} />)}</Rows>)}
           {view.hiddenRows > 0 && <p className="ai-muted m-0 mt-1 text-[11px] text-[#bac7d8]">y {view.hiddenRows} más</p>}
 
           {view.derived && (
             <details className="mt-2">
               <summary className="ai-muted cursor-pointer text-[11px] text-[#bac7d8] hover:text-white">{view.derived.label}</summary>
-              <Rows className="mt-1.5">
-                {view.derived.rows.map((row) => <Row key={row.path} row={row} />)}
-              </Rows>
+              <Rows className="mt-1.5">{view.derived.rows.map((row) => <Row key={row.path} row={row} />)}</Rows>
             </details>
           )}
 
@@ -180,9 +168,7 @@ export const ChangeCard: React.FC<ChangeCardProps> = ({ input, onUndo, onConfirm
 
           {(view.warnings.length > 0 || view.assumptions.length > 0) && (
             <ul className="ai-muted m-0 mt-2 grid list-none gap-1 p-0 text-[11px] text-[#bac7d8]">
-              {view.warnings.map((warning) => (
-                <li key={warning}><span aria-hidden="true">ⓘ </span>{warning}</li>
-              ))}
+              {view.warnings.map((warning) => (<li key={warning}><span aria-hidden="true">ⓘ </span>{warning}</li>))}
               {view.assumptions.map((assumption) => (
                 <li key={`${assumption.label}-${assumption.value}`}>
                   <span aria-hidden="true">ⓘ </span>Supuesto · {assumption.label}: <span className="tabular-nums">{assumption.value}</span> ({assumption.origin})

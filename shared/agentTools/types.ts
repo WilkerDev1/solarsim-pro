@@ -8,8 +8,7 @@ import type { AgentCard, AgentCardType } from '../agentCards.js';
  */
 export type AgentToolKind = 'read' | 'draft' | 'guarded';
 export type AgentSource = 'app-assistant' | 'proposal-assistant' | 'mcp';
-export type AgentToolCategory =
-  | 'proposals' | 'catalog' | 'pricing' | 'documents' | 'attachments' | 'clients' | 'navigation' | 'commercial' | 'reference';
+export type AgentToolCategory = 'proposals' | 'catalog' | 'pricing' | 'documents' | 'attachments' | 'clients' | 'navigation' | 'commercial' | 'reference';
 
 /** JSON Schema subset understood by the Gemini and MCP adapters. */
 export interface JsonSchema {
@@ -41,10 +40,7 @@ export interface AgentToolDefinition {
   surfaces: AgentSource[];
 }
 
-export interface AgentToolCall {
-  name: string;
-  args: Record<string, unknown>;
-}
+export interface AgentToolCall { name: string; args: Record<string, unknown>; }
 
 export type AgentToolOutcome =
   | { status: 'ok'; data: unknown; cards?: AgentCard[] }

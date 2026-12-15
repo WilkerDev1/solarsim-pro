@@ -17,10 +17,7 @@ export function settingsEscapeAction({ mobile, level }: { mobile: boolean; level
 /** Clave de la posición de desplazamiento de cada nivel: el índice y cada sección guardan la suya. */
 export const settingsScrollKey = (level: SettingsMobileLevel, section: SettingsSectionId): string => (level === 'index' ? 'index' : section);
 
-export interface SettingsIndexStatusInput {
-  sessionStatus: 'active' | 'reauth_required' | 'signed_out';
-  hasAiKey: boolean;
-}
+export interface SettingsIndexStatusInput { sessionStatus: 'active' | 'reauth_required' | 'signed_out'; hasAiKey: boolean; }
 
 /** Estado breve de una fila del índice, solo cuando aporta (sesión expirada, sin clave de IA). */
 export function settingsIndexStatus(input: SettingsIndexStatusInput): Partial<Record<SettingsSectionId, { text: string; tone: 'warn' | 'muted' }>> {

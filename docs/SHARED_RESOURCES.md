@@ -38,7 +38,7 @@ El perfil compartido y el membrete principal se sincronizan por organización co
 
 ## Verificación y operación
 
-Las pruebas usan transportes sintéticos y PostgreSQL efímero. No deben escribir en producción. Gates obligatorios: frontend lint/test/build, build Electron, test/build API y test/build Worker. Los cambios estructurales requieren regenerar Repomix. Para despliegue, usar el contexto raíz del repositorio, respaldo y procedimientos de [infraestructura](INFRASTRUCTURE_ARCHITECTURE.md).
+Las pruebas usan transportes sintéticos y PostgreSQL efímero. No deben escribir en producción. Gates obligatorios: frontend lint/test/build, build Electron, test/build API y test/build Worker. Para despliegue, usar el contexto raíz del repositorio, respaldo y procedimientos de [infraestructura](INFRASTRUCTURE_ARCHITECTURE.md).
 
 ## Copia offline y reconciliación de carpetas (2026-10-14)
 

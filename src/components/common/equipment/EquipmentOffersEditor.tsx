@@ -1,7 +1,6 @@
 // Ofertas dentro del editor del equipo: lista (Editar / Eliminar) y el formulario único `OfferFields` con las mismas
 // reglas que el modal de precios y la vista Proveedores (src/features/equipmentPrices/offerForm.ts). Las ofertas se
 // guardan con el equipo; el borrador abierto lo guarda el modal (`resolvePendingOffer`) al confirmar el equipo.
-import React from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import type { EquipmentSupplierPrice } from '../../../types/equipment';
 import { buildOffer, draftFromOffer, validateOfferDraft, type OfferDraft, type OfferValidation } from '../../../features/equipmentPrices/offerForm';
@@ -10,14 +9,8 @@ import { OfferFields } from './OfferFields';
 import { formatGenericUSD } from './genericPriceFormat';
 
 /** Oferta abierta en el formulario: `id` al editar una existente. */
-export interface OfferEditing {
-  id?: string;
-  draft: OfferDraft;
-  error?: Extract<OfferValidation, { ok: false }> | null;
-}
-export type OfferCommit =
-  | { ok: true; prices: EquipmentSupplierPrice[] }
-  | { ok: false; error: Extract<OfferValidation, { ok: false }> };
+export interface OfferEditing { id?: string; draft: OfferDraft; error?: Extract<OfferValidation, { ok: false }> | null; }
+export type OfferCommit = | { ok: true; prices: EquipmentSupplierPrice[] } | { ok: false; error: Extract<OfferValidation, { ok: false }> };
 
 const newOfferId = () => crypto.randomUUID();
 const sameDraft = (a: OfferDraft, b: OfferDraft) =>
@@ -86,15 +79,8 @@ export function EquipmentOffersEditor({ prices, onChange, editing, onEditingChan
       }}
     >
       <p className="text-[13px] font-semibold !text-[color:var(--sp-text)]">{editingOriginal ? `Editar oferta de ${editingOriginal.supplierName}` : 'Nueva oferta'}</p>
-      <OfferFields
-        draft={editing.draft}
-        onChange={(draft) => onEditingChange({ ...editing, draft, error: null })}
-        supplierNames={supplierNames}
-        error={editing.error}
-        onEditExisting={(id) => open(id)}
-        disabled={disabled}
-        autoFocus
-      />
+      <OfferFields draft={editing.draft} onChange={(draft) => onEditingChange({ ...editing, draft, error: null })} supplierNames={supplierNames} error={editing.error} onEditExisting={(id) => open(id)}
+        disabled={disabled} autoFocus />
       <div className="flex flex-wrap justify-end gap-2">
         <button type="button" className="supplier-button" onClick={() => onEditingChange(null)}>Cancelar</button>
         <button type="button" className="supplier-button" disabled={disabled} onClick={save}>{editingOriginal ? 'Aplicar cambios' : 'Agregar a la lista'}</button>
@@ -107,16 +93,11 @@ export function EquipmentOffersEditor({ prices, onChange, editing, onEditingChan
       {prices.length > 0 && (
         <ul className="divide-y divide-[var(--sp-line)] border-y border-[var(--sp-line)]">
           {prices.map((offer) =>
-            editingOriginal?.id === offer.id ? (
-              <li key={offer.id} className="py-3">{form}</li>
-            ) : (
+            editingOriginal?.id === offer.id ? <li key={offer.id} className="py-3">{form}</li> : (
               <li key={offer.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-2.5">
                 <div className="min-w-0 flex-1">
                   <strong className="block text-[14px] font-semibold [overflow-wrap:anywhere]">{offer.supplierName || 'Proveedor sin nombre'}</strong>
-                  <span className="text-[12px] text-[color:var(--sp-muted)]">
-                    {STOCK_LABELS[offer.stockStatus ?? 'consult']}
-                    {offer.sku ? ` · SKU ${offer.sku}` : ''}
-                  </span>
+                  <span className="text-[12px] text-[color:var(--sp-muted)]">{STOCK_LABELS[offer.stockStatus ?? 'consult']}{offer.sku ? ` · SKU ${offer.sku}` : ''}</span>
                 </div>
                 <span className="text-[14px] tabular-nums">{formatOfferPrice(offer)}</span>
                 {!disabled && (
@@ -134,12 +115,7 @@ export function EquipmentOffersEditor({ prices, onChange, editing, onEditingChan
       )}
       {!prices.length && !editing && <p className="text-[13px]">Aún no hay ofertas.</p>}
       {editing && !editingOriginal && form}
-      {!editing && !disabled && (
-        <button type="button" className="supplier-button" onClick={() => open()}>
-          <Plus size={15} aria-hidden="true" />
-          Agregar oferta
-        </button>
-      )}
+      {!editing && !disabled && (<button type="button" className="supplier-button" onClick={() => open()}><Plus size={15} aria-hidden="true" />Agregar oferta</button>)}
     </div>
   );
 }

@@ -35,15 +35,9 @@ export function updateBannerModel(info: UpdateInfo, dismissedVersion: string | n
 
 const DISMISS_KEY = 'solarsim.updateBanner.dismissedVersion';
 
-function readDismissed(): string | null {
-  try { return window.localStorage.getItem(DISMISS_KEY); } catch { return null; }
-}
+function readDismissed(): string | null { try { return window.localStorage.getItem(DISMISS_KEY); } catch { return null; } }
 
-export interface UpdateBannerViewProps {
-  model: UpdateBannerModel;
-  onOpen: () => void;
-  onDismiss: () => void;
-}
+export interface UpdateBannerViewProps { model: UpdateBannerModel; onOpen: () => void; onDismiss: () => void; }
 
 /** Aviso llamativo (degradado, halo y pulso) encima del perfil; el botón entero abre el modal de actualización. */
 export const UpdateBannerView: React.FC<UpdateBannerViewProps> = ({ model, onOpen, onDismiss }) => {
@@ -53,12 +47,8 @@ export const UpdateBannerView: React.FC<UpdateBannerViewProps> = ({ model, onOpe
       {model.kind !== 'downloading' && (
         <span aria-hidden="true" className="pointer-events-none absolute -inset-0.5 rounded-[14px] bg-gradient-to-r from-emerald-400 via-sky-400 to-emerald-400 opacity-50 blur-[6px]" />
       )}
-      <button
-        type="button"
-        onClick={onOpen}
-        aria-label={`${model.title}: ${model.detail}. ${model.action}`}
-        className="group relative flex w-full cursor-pointer items-center gap-3 overflow-hidden rounded-xl border-0 bg-gradient-to-br from-emerald-500 via-emerald-600 to-sky-600 p-2.5 pr-8 text-left text-white shadow-lg shadow-emerald-600/30 transition-transform hover:-translate-y-px focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
-      >
+      <button type="button" onClick={onOpen} aria-label={`${model.title}: ${model.detail}. ${model.action}`}
+        className="group relative flex w-full cursor-pointer items-center gap-3 overflow-hidden rounded-xl border-0 bg-gradient-to-br from-emerald-500 via-emerald-600 to-sky-600 p-2.5 pr-8 text-left text-white shadow-lg shadow-emerald-600/30 transition-transform hover:-translate-y-px focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80">
         <span className="relative flex h-8 w-8 flex-none items-center justify-center rounded-full bg-white/20 ring-1 ring-white/40">
           {model.kind === 'available' && <span aria-hidden="true" className="absolute inset-0 rounded-full bg-white/30 motion-safe:animate-ping" />}
           <Icon className={`relative h-4 w-4 ${model.kind === 'downloading' ? 'motion-safe:animate-bounce' : ''}`} aria-hidden="true" />
@@ -77,13 +67,8 @@ export const UpdateBannerView: React.FC<UpdateBannerViewProps> = ({ model, onOpe
         </span>
       </button>
       {model.dismissible && (
-        <button
-          type="button"
-          onClick={event => { event.stopPropagation(); onDismiss(); }}
-          aria-label="Ocultar el aviso hasta la próxima versión"
-          title="Ocultar hasta la próxima versión"
-          className="absolute right-0.5 top-0.5 flex h-6 w-6 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent p-0 text-white/70 hover:bg-white/15 hover:text-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white"
-        >
+        <button type="button" onClick={event => { event.stopPropagation(); onDismiss(); }} aria-label="Ocultar el aviso hasta la próxima versión" title="Ocultar hasta la próxima versión"
+          className="absolute right-0.5 top-0.5 flex h-6 w-6 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent p-0 text-white/70 hover:bg-white/15 hover:text-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white">
           <X className="h-3 w-3" aria-hidden="true" />
         </button>
       )}

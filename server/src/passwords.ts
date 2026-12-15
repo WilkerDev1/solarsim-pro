@@ -4,8 +4,7 @@ import bcrypt from "bcryptjs";
 /** bcrypt cost of every stored password (sign-in compares against the same cost for unknown emails). */
 export const BCRYPT_COST = 12;
 
-export const hashPassword = (password: string) =>
-  bcrypt.hash(password, BCRYPT_COST);
+export const hashPassword = (password: string) => bcrypt.hash(password, BCRYPT_COST);
 
 /** No look-alikes (0/O, 1/l/I): it is read from a screen and typed by hand. */
 const ALPHABET = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";

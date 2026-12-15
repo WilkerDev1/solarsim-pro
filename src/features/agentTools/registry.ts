@@ -1,22 +1,18 @@
 // Runtime for the shared agent tools: one entry point for both in-app assistants and the local MCP bridge.
 import { AGENT_TOOL_DEFINITIONS, findAgentTool } from '../../../shared/agentTools/definitions';
-import { readOnlyMessage } from '../session/cloudAccess';
 import { accessHold } from '../session/accessGate';
 import { validateJsonSchema } from '../../../shared/agentTools/jsonSchema';
 import type { AgentSource, AgentToolCall, AgentToolDefinition, AgentToolOutcome } from '../../../shared/agentTools/types';
 import type { AgentCard } from '../../../shared/agentCards';
-import { useSimulationStore } from '../../store/useSimulationStore';
-import { isWriterRole } from '../../../shared/permissions';
 import { agentPolicyKey, installAgentRuntime, type AgentActivityEntry, type AgentChange, type PendingAgentAction } from '../../store/slices/agentSlice';
 import { editableAssistantFields } from '../assistant/validation';
 import { applyAssistantAction, assistantOwner, executeAssistantTool } from '../assistant/tools';
-import { fingerprint, matchesFingerprint, type AgentToolContext, type NativeHandler, type NativePlan } from './nativeTools';
+import { canWriteWorkspace, fingerprint, matchesFingerprint, pickFields, PROJECT_SECTIONS, store, workspaceReadOnlyMessage, type AgentToolContext, type NativeHandler, type NativePlan, type NativeResult } from './nativeTools';
 import { PROPOSAL_TOOL_HANDLERS } from './proposalTools';
 import { CATALOG_TOOL_HANDLERS } from './catalogTools';
 import { DOCUMENT_TOOL_HANDLERS } from './documentTools';
 import { ATTACHMENT_TOOL_HANDLERS } from './attachmentTools';
 import { CLIENT_TOOL_HANDLERS } from './clientTools';
-import { PRICE_TOOL_HANDLERS } from './priceTools';
 import { touchesPricing } from '../assistant/pricingFields';
 import { assistantFieldLabel, assistantValueLabel } from '../assistant/labels';
 import type { AssistantAction, AssistantCard, AssistantToolResult } from '../assistant/types';
@@ -24,7 +20,7 @@ import { decideAgentToolPermission, type AgentToolScope } from './permissionProf
 import { undoCatalogBatch } from './catalogBatchUndo';
 
 export type { AgentToolContext } from './nativeTools';
-const NATIVE_HANDLERS: Record<string, NativeHandler> = { ...PROPOSAL_TOOL_HANDLERS, ...CATALOG_TOOL_HANDLERS, ...DOCUMENT_TOOL_HANDLERS, ...ATTACHMENT_TOOL_HANDLERS, ...CLIENT_TOOL_HANDLERS, ...PRICE_TOOL_HANDLERS };
+const NATIVE_HANDLERS: Record<string, NativeHandler> = { ...PROPOSAL_TOOL_HANDLERS, ...CATALOG_TOOL_HANDLERS, ...DOCUMENT_TOOL_HANDLERS, ...ATTACHMENT_TOOL_HANDLERS, ...CLIENT_TOOL_HANDLERS };
 
 const MAX_RESULT_BYTES = 64000;
 /**
@@ -47,14 +43,13 @@ export const ALWAYS_CONFIRM_TOOLS: ReadonlySet<string> = new Set(['suggest_equip
  */
 export const APP_ASSISTANT_ALWAYS_CONFIRM_TOOLS: ReadonlySet<string> = new Set(['move_proposal_to_trash']);
 const alwaysConfirms = (tool: string, source: AgentSource) => ALWAYS_CONFIRM_TOOLS.has(tool) || (source === 'app-assistant' && APP_ASSISTANT_ALWAYS_CONFIRM_TOOLS.has(tool));
-const PROJECT_SECTIONS = ['client', 'specs', 'rates', 'financials', 'monthlyConsumption', 'consumptionEstimate', 'customization'] as const;
-const store = () => useSimulationStore.getState();
 /** Queued plans carry no card of their own: expose the pending changes so MCP Apps hosts (and the app) can render them. */
 const pendingCard = (actionId: string, title: string, changes: AgentChange[]): AgentCard => ({
   type: 'pending-action', id: actionId, title, actionId, changes: changes.slice(0, 20).map((c) => ({ label: c.label, after: c.value })),
 });
-const pick = (source: object, keys: readonly string[]) =>
-  Object.fromEntries(keys.map((k) => [k, structuredClone((source as Record<string, unknown>)[k])]));
+const fail = (code: string, message: string): Extract<AgentToolOutcome, { status: 'error' }> => ({ status: 'error', code, message });
+const DENIED_BY_DEVICE = 'Los permisos de agentes de este dispositivo no permiten esta acción.';
+const errorText = (error: unknown, fallback: string) => (error instanceof Error ? error.message : fallback);
 
 export function listAgentTools(source: AgentSource): AgentToolDefinition[] {
   const policy = store().agentPolicy[agentPolicyKey(source)];
@@ -82,11 +77,7 @@ function decodeArgs(args: Record<string, unknown>): Record<string, unknown> {
   return {
     ...args,
     edits: args.edits.map((edit: { valueJson: string }) => {
-      try {
-        return { ...edit, value: JSON.parse(edit.valueJson) };
-      } catch {
-        throw new Error('valueJson no es JSON válido.');
-      }
+      try { return { ...edit, value: JSON.parse(edit.valueJson) }; } catch { throw new Error('valueJson no es JSON válido.'); }
     }),
   };
 }
@@ -97,32 +88,22 @@ const describeChanges = (action: AssistantAction): AgentChange[] =>
   action.edits.map((e) => ({ label: assistantFieldLabel(e.field), value: assistantValueLabel(e.value) }));
 
 /** Applies a revalidated plan and records it with the sections needed to undo it. */
-function applyPlan(action: AssistantAction, meta: { source: AgentSource; clientLabel?: string; tool: string; kind: 'draft' | 'guarded' }) {
+function applyPlan(action: AssistantAction, meta: PlanMeta) {
   // Only the general assistant depends on its own on/off switch; other agent surfaces keep working without it.
   const requireAssistantEnabled = meta.source === 'app-assistant';
-  const s = store();
   const fields = action.kind === 'equipment' ? [...new Set(action.edits.map((e) => e.field))] : [...PROJECT_SECTIONS];
-  const target = action.kind === 'equipment' ? s.equipmentCatalog.find((e) => e.id === action.targetId) : s.projects.find((p) => p.id === action.targetId);
+  const find = () => (action.kind === 'equipment' ? store().equipmentCatalog : store().projects).find((t: { id: string }) => t.id === action.targetId);
+  const target = find();
   if (!target) throw new Error('Destino no disponible.');
-  const before = pick(target, fields);
+  const before = pickFields(target, fields);
   // F5a: lo que aplica el asistente de la app queda con su origen (deshacer) y se destaca en el dock; un agente externo, como siempre.
   applyAssistantAction(action, { requireAssistantEnabled, editSource: requireAssistantEnabled ? 'assistant' : undefined });
-  const after = action.kind === 'equipment'
-    ? store().equipmentCatalog.find((e) => e.id === action.targetId)
-    : store().projects.find((p) => p.id === action.targetId);
+  const after = find();
   return store().recordAgentActivity({
-    source: meta.source, clientLabel: meta.clientLabel, tool: meta.tool, kind: meta.kind,
-    targetType: action.kind, targetId: action.targetId, title: action.title, changes: describeChanges(action),
+    ...meta, targetType: action.kind, targetId: action.targetId, title: action.title, changes: describeChanges(action),
     // `fields` survives JSON persistence even when a field was absent (undefined) before the change.
-    undo: after ? { before, fields, afterFingerprint: fingerprint(pick(after, fields)) } : undefined,
+    undo: after ? { before, fields, afterFingerprint: fingerprint(pickFields(after, fields)) } : undefined,
   });
-}
-
-/** Undo is a new write: revalidate today's permissions and target state, never the ones from when the agent acted. */
-function canWriteNow(): boolean {
-  const s = store();
-  const user = s.syncSettings.currentUser;
-  return user ? !!s.syncSettings.authToken && isWriterRole(user.role) : s.workspaceScope === 'local';
 }
 
 /** La puerta tiene parada la app (contraseña temporal, cuenta suspendida): ninguna herramienta lee ni escribe. */
@@ -145,16 +126,17 @@ function runNativePlan(plan: NativePlan, meta: PlanMeta) {
   return { activityId, execution };
 }
 
+/** Undo is a new write: revalidate today's permissions and target state, never the ones from when the agent acted. */
 function undoEntry(entry: AgentActivityEntry) {
   const s = store();
+  const refuse = (error: string) => ({ success: false, error });
   const held = heldOutcome();
-  if (held) return { success: false, error: held.message };
-  if (!canWriteNow()) return { success: false, error: readOnlyMessage(store().syncSettings) };
+  if (held) return refuse(held.message);
+  if (!canWriteWorkspace()) return refuse(workspaceReadOnlyMessage());
   if (entry.undo?.op === 'trash' || entry.undo?.op === 'restore') {
     const project = s.projects.find((p) => p.id === entry.targetId);
-    if (!project) return { success: false, error: 'La propuesta ya no existe.' };
-    if (entry.undo.op === 'trash') s.moveToTrash(project.id);
-    else s.restoreProject(project.id);
+    if (!project) return refuse('La propuesta ya no existe.');
+    if (entry.undo.op === 'trash') s.moveToTrash(project.id); else s.restoreProject(project.id);
     return { success: true };
   }
   if (entry.undo?.op === 'catalog') return undoCatalogBatch(entry);
@@ -162,30 +144,30 @@ function undoEntry(entry: AgentActivityEntry) {
   const restored = Object.fromEntries(fields.map((f) => [f, structuredClone(entry.undo!.before[f])]));
   if (entry.targetType === 'equipment') {
     const current = s.equipmentCatalog.find((e) => e.id === entry.targetId);
-    if (!current) return { success: false, error: 'El equipo ya no existe.' };
-    if (s.equipmentConflicts[entry.targetId]) return { success: false, error: 'Resuelve primero el conflicto del equipo.' };
-    if (!matchesFingerprint(entry.undo!.afterFingerprint, pick(current, fields)))
-      return { success: false, error: 'El equipo cambió después; revísalo en el catálogo.' };
+    if (!current) return refuse('El equipo ya no existe.');
+    if (s.equipmentConflicts[entry.targetId]) return refuse('Resuelve primero el conflicto del equipo.');
+    if (!matchesFingerprint(entry.undo!.afterFingerprint, pickFields(current, fields)))
+      return refuse('El equipo cambió después; revísalo en el catálogo.');
     // Restoring offers is not a new price seen: nothing is recorded, and the agent's own records are voided.
     s.updateEquipmentItem(entry.targetId, restored, { recordPrices: false });
     const after = store().equipmentCatalog.find((e) => e.id === entry.targetId);
-    if (!after || fingerprint(pick(after, fields)) !== fingerprint(restored)) return { success: false, error: 'El catálogo rechazó el cambio.' };
+    if (!after || fingerprint(pickFields(after, fields)) !== fingerprint(restored)) return refuse('El catálogo rechazó el cambio.');
     for (const id of entry.undo!.priceObservationIds ?? []) store().voidPriceObservation(id);
     return { success: true };
   }
   const current = s.projects.find((p) => p.id === entry.targetId);
-  if (!current) return { success: false, error: 'La propuesta ya no existe.' };
+  if (!current) return refuse('La propuesta ya no existe.');
   // A client link may only be restored while that client still exists (the API rejects links to deleted clients).
   const previousClientId = fields.includes('clientId') ? restored.clientId : undefined;
   if (typeof previousClientId === 'string' && !s.clients.some((c) => c.id === previousClientId))
-    return { success: false, error: 'El cliente enlazado antes ya no existe en el directorio.' };
-  if (current.isDeleted || current.syncStatus === 'conflict') return { success: false, error: 'La propuesta no admite cambios (papelera o conflicto).' };
-  if (!matchesFingerprint(entry.undo!.afterFingerprint, pick(current, fields)))
-    return { success: false, error: 'La propuesta cambió después; usa el historial de versiones para revertir.' };
-  if (!s.updateProjectById(entry.targetId, () => restored, { restore: true })) return { success: false, error: 'La propuesta no admite cambios.' };
+    return refuse('El cliente enlazado antes ya no existe en el directorio.');
+  if (current.isDeleted || current.syncStatus === 'conflict') return refuse('La propuesta no admite cambios (papelera o conflicto).');
+  if (!matchesFingerprint(entry.undo!.afterFingerprint, pickFields(current, fields)))
+    return refuse('La propuesta cambió después; usa el historial de versiones para revertir.');
+  if (!s.updateProjectById(entry.targetId, () => restored, { restore: true })) return refuse('La propuesta no admite cambios.');
   const after = store().projects.find((p) => p.id === entry.targetId);
-  if (!after || fingerprint(pick(after, fields)) !== fingerprint(restored))
-    return { success: false, error: 'No se pudo restaurar el estado anterior; usa el historial de versiones.' };
+  if (!after || fingerprint(pickFields(after, fields)) !== fingerprint(restored))
+    return refuse('No se pudo restaurar el estado anterior; usa el historial de versiones.');
   return { success: true };
 }
 
@@ -196,22 +178,19 @@ installAgentRuntime({
       const held = heldOutcome();
       if (held) return { success: false, held: true, error: held.message };
       // Confirming is a new write: today's policy and account role win over those from when the action was queued.
-      if (store().agentPolicy[agentPolicyKey(pending.source)][pending.kind === 'guarded' ? 'guarded' : 'draft'] === 'deny')
-        return { success: false, error: 'Los permisos de agentes de este dispositivo ya no permiten esta acción.' };
-      // Con «Anexar archivos sin pedir confirmación», el anexo se decide como un borrador: «Borradores: Bloquear» también lo frena al confirmar.
       const policy = store().agentPolicy;
-      if (pending.tool === 'attach_file_to_proposal' && pending.source === 'app-assistant' && policy.appAssistantAttachWithoutConfirm && policy.internal.draft === 'deny')
+      const kind = pending.kind === 'guarded' ? 'guarded' : 'draft';
+      // Con «Anexar archivos sin pedir confirmación», el anexo se decide como un borrador: «Borradores: Bloquear» también lo frena al confirmar.
+      const blockedAttachment = pending.tool === 'attach_file_to_proposal' && pending.source === 'app-assistant' && policy.appAssistantAttachWithoutConfirm && policy.internal.draft === 'deny';
+      if (policy[agentPolicyKey(pending.source)][kind] === 'deny' || blockedAttachment)
         return { success: false, error: 'Los permisos de agentes de este dispositivo ya no permiten esta acción.' };
-      if (!canWriteNow()) return { success: false, error: readOnlyMessage(store().syncSettings) };
-      if (isNativePlan(pending.plan)) {
-        const meta = { source: pending.source, clientLabel: pending.clientLabel, tool: pending.tool, kind: pending.kind === 'guarded' ? 'guarded' : 'draft' } as const;
-        const { activityId, execution } = runNativePlan(pending.plan, meta);
-        return { success: true, activityId, ...(execution.settled ? { settled: execution.settled } : {}) };
-      }
-      const activityId = applyPlan(pending.plan as AssistantAction, { source: pending.source, clientLabel: pending.clientLabel, tool: pending.tool, kind: pending.kind === 'guarded' ? 'guarded' : 'draft' });
-      return { success: true, activityId };
+      if (!canWriteWorkspace()) return { success: false, error: workspaceReadOnlyMessage() };
+      const meta: PlanMeta = { source: pending.source, clientLabel: pending.clientLabel, tool: pending.tool, kind };
+      if (!isNativePlan(pending.plan)) return { success: true, activityId: applyPlan(pending.plan as AssistantAction, meta) };
+      const { activityId, execution } = runNativePlan(pending.plan, meta);
+      return { success: true, activityId, ...(execution.settled ? { settled: execution.settled } : {}) };
     } catch (error) {
-      return { success: false, error: error instanceof Error ? error.message : 'No se pudo aplicar.' };
+      return { success: false, error: errorText(error, 'No se pudo aplicar.') };
     }
   },
   undo: undoEntry,
@@ -223,7 +202,7 @@ async function actionStatus(args: Record<string, unknown>, ctx: AgentToolContext
     const held = heldOutcome();
     if (held) return held;
     const action = store().pendingAgentActions.find((a) => a.id === args.actionId);
-    if (!action) return { status: 'error', code: 'not_found', message: 'Acción desconocida o ya descartada.' };
+    if (!action) return fail('not_found', 'Acción desconocida o ya descartada.');
     const expired = action.status === 'pending' && Date.parse(action.expiresAt) < Date.now();
     if (action.status !== 'pending' || expired || Date.now() >= deadline || ctx.signal?.aborted)
       return { status: 'ok', data: { actionId: action.id, status: expired ? 'expired' : action.status, error: action.error, activityId: action.activityId } };
@@ -237,32 +216,32 @@ export async function executeAgentTool(call: AgentToolCall, ctx: AgentToolContex
   const definition = findAgentTool(call.name);
   // `proposal-assistant` (el modal retirado en F6) solo queda como origen de actividad guardada: ya nada ejecuta con esa fuente.
   if (!definition || ctx.source === 'proposal-assistant' || !definition.surfaces.includes(ctx.source))
-    return { status: 'error', code: 'unknown_tool', message: 'Herramienta no permitida.' };
+    return fail('unknown_tool', 'Herramienta no permitida.');
   const policy = store().agentPolicy[agentPolicyKey(ctx.source)];
   if (policy[definition.kind] === 'deny')
-    return { status: 'error', code: 'denied', message: 'Los permisos de agentes de este dispositivo no permiten esta acción.' };
+    return fail('denied', DENIED_BY_DEVICE);
   const args = call.args && typeof call.args === 'object' && !Array.isArray(call.args) ? call.args : {};
   const errors = validateJsonSchema(definition.inputSchema, args);
-  if (errors.length) return { status: 'error', code: 'invalid_arguments', message: errors.slice(0, 5).join(' ') };
-  if (ctx.signal?.aborted) return { status: 'error', code: 'cancelled', message: 'Solicitud cancelada.' };
+  if (errors.length) return fail('invalid_arguments', errors.slice(0, 5).join(' '));
+  if (ctx.signal?.aborted) return fail('cancelled', 'Solicitud cancelada.');
   if (definition.name === 'get_agent_action_status') return actionStatus(args, ctx);
   const native = NATIVE_HANDLERS[definition.name];
-  if (native) return executeNative(native, definition, args, ctx);
+  if (native) return runNativeTool(native, definition, args, ctx);
   let result: AssistantToolResult;
   try {
     result = executeAssistantTool({ name: call.name, args: decodeArgs(args) }, ctx.owner, { requireAssistantEnabled: ctx.source === 'app-assistant' });
   } catch (error) {
-    return { status: 'error', code: 'tool_failed', message: error instanceof Error ? error.message : 'Herramienta no disponible.' };
+    return fail('tool_failed', errorText(error, 'Herramienta no disponible.'));
   }
   if (JSON.stringify(result.data ?? null).length > MAX_RESULT_BYTES)
-    return { status: 'error', code: 'result_too_large', message: 'Resultado demasiado grande. Consulta un equipo o una propuesta específica.' };
+    return fail('result_too_large', 'Resultado demasiado grande. Consulta un equipo o una propuesta específica.');
   const cards = result.cards?.map(toAgentCard);
   const action = result.action;
   if (!action) return { status: 'ok', data: result.data, cards };
   // Prices are sensitive whatever tool carries them: a plan that touches any pricing field is guarded as a whole.
   const kind = definition.kind === 'guarded' || touchesPricing(action) ? 'guarded' : 'draft';
   if (kind === 'guarded' && policy.guarded === 'deny')
-    return { status: 'error', code: 'denied', message: 'Los permisos de agentes de este dispositivo no permiten cambiar precios.' };
+    return fail('denied', 'Los permisos de agentes de este dispositivo no permiten cambiar precios.');
   const meta = { source: ctx.source, clientLabel: ctx.clientLabel, tool: definition.name, kind } as const;
   // Bypass (guarded = allow) only skips the human click: validations, permissions and the undoable activity entry stay.
   if ((kind === 'draft' && policy.draft === 'allow') || (kind === 'guarded' && policy.guarded === 'allow')) {
@@ -270,7 +249,7 @@ export async function executeAgentTool(call: AgentToolCall, ctx: AgentToolContex
       const activityId = applyPlan(action, meta);
       return { status: 'applied', data: { status: 'applied', edits: action.edits }, activityId, cards };
     } catch (error) {
-      return { status: 'error', code: 'apply_failed', message: error instanceof Error ? error.message : 'No se pudo aplicar.' };
+      return fail('apply_failed', errorText(error, 'No se pudo aplicar.'));
     }
   }
   const changes = describeChanges(action);
@@ -285,42 +264,37 @@ export async function executeAgentTool(call: AgentToolCall, ctx: AgentToolContex
  * solo cambia una propuesta y tiene deshacer: con el perfil «edición en vivo» el asistente de la app lo aplica al momento
  * (`permissionProfile.ts`); sin él, `shared`, la decisión de siempre.
  */
-export const runNativeTool = (handler: NativeHandler, definition: AgentToolDefinition, args: Record<string, unknown>, ctx: AgentToolContext, options: { scope?: AgentToolScope } = {}) =>
-  executeNative(handler, definition, args, ctx, options.scope ?? 'shared');
-
-async function executeNative(handler: NativeHandler, definition: AgentToolDefinition, args: Record<string, unknown>, ctx: AgentToolContext, scope: AgentToolScope = 'shared'): Promise<AgentToolOutcome> {
-  const heldBefore = heldOutcome();
-  if (heldBefore) return heldBefore;
-  if (ctx.owner !== assistantOwner()) return { status: 'error', code: 'stale_owner', message: 'El espacio o la sesión cambió.' };
-  let result;
+export async function runNativeTool(handler: NativeHandler, definition: AgentToolDefinition, args: Record<string, unknown>, ctx: AgentToolContext, { scope = 'shared' }: { scope?: AgentToolScope } = {}): Promise<AgentToolOutcome> {
+  const unavailable = () => heldOutcome()
+    ?? (ctx.signal?.aborted ? fail('cancelled', 'Solicitud cancelada.') : ctx.owner !== assistantOwner() ? fail('stale_owner', 'El espacio o la sesión cambió.') : null);
+  const blocked = unavailable();
+  if (blocked) return blocked;
+  let result: NativeResult;
   try {
     result = await handler(args, ctx);
   } catch (error) {
-    return { status: 'error', code: 'tool_failed', message: error instanceof Error ? error.message : 'Herramienta no disponible.' };
+    return fail('tool_failed', errorText(error, 'Herramienta no disponible.'));
   }
   // Preparation may have awaited (e.g. counting PDF pages): the request could be cancelled or the session changed meanwhile.
-  const heldAfter = heldOutcome();
-  if (heldAfter) return heldAfter;
-  if (ctx.signal?.aborted) return { status: 'error', code: 'cancelled', message: 'Solicitud cancelada.' };
-  if (ctx.owner !== assistantOwner()) return { status: 'error', code: 'stale_owner', message: 'El espacio o la sesión cambió.' };
+  const interrupted = unavailable();
+  if (interrupted) return interrupted;
   if (JSON.stringify(result.data ?? null).length > MAX_RESULT_BYTES)
-    return { status: 'error', code: 'result_too_large', message: 'Resultado demasiado grande. Usa filtros más concretos.' };
+    return fail('result_too_large', 'Resultado demasiado grande. Usa filtros más concretos.');
   if (!result.plan) return { status: 'ok', data: result.data, cards: result.cards };
   const kind = definition.kind === 'guarded' ? 'guarded' : 'draft';
   // The policy or the account role may have changed while the handler awaited: decide with today's permissions,
   // never with the ones captured before the await.
   // Una sola decisión (permissionProfile.ts): política por fuente, perfil «edición en vivo», bypass y sus excepciones.
   const decision = decideAgentToolPermission(store().agentPolicy, { source: ctx.source, kind, scope, undoable: !BYPASS_EXEMPT_TOOLS.has(definition.name) && !alwaysConfirms(definition.name, ctx.source), chatAttachment: definition.name === 'attach_file_to_proposal' });
-  if (decision === 'deny')
-    return { status: 'error', code: 'denied', message: 'Los permisos de agentes de este dispositivo no permiten esta acción.' };
-  if (!canWriteNow()) return { status: 'error', code: 'tool_failed', message: readOnlyMessage(store().syncSettings) };
+  if (decision === 'deny') return fail('denied', DENIED_BY_DEVICE);
+  if (!canWriteWorkspace()) return fail('tool_failed', workspaceReadOnlyMessage());
   const meta = { source: ctx.source, clientLabel: ctx.clientLabel, tool: definition.name, kind } as const;
   if (decision === 'apply') {
     try {
       const { activityId, execution } = runNativePlan(result.plan, meta);
       return { status: 'applied', data: { status: 'applied', ...(execution.data as object) }, activityId, cards: execution.cards ?? result.cards };
     } catch (error) {
-      return { status: 'error', code: 'apply_failed', message: error instanceof Error ? error.message : 'No se pudo aplicar.' };
+      return fail('apply_failed', errorText(error, 'No se pudo aplicar.'));
     }
   }
   const actionId = globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`;

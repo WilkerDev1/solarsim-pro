@@ -84,9 +84,7 @@ const sectionOf = (def: ProjectFieldDefinition): AnchorPlace | undefined => {
 /** Ruta → (patrón, índices). `specs.panels[1].count` → `['specs.panels[].count', [1]]`. */
 const split = (path: string): [string, number[]] => [fieldPattern(path), [...path.matchAll(/\[(\d+)\]/g)].map((match) => Number(match[1]))];
 
-function coarse(path: string, place: AnchorPlace, note?: string): FieldAnchor {
-  return { path, place, precision: 'section', ...(note ? { note } : {}) };
-}
+function coarse(path: string, place: AnchorPlace, note?: string): FieldAnchor { return { path, place, precision: 'section', ...(note ? { note } : {}) }; }
 
 /** La fila de una lista de equipos, de ítems o de descuentos a la que pertenece un patrón (`specs.panels[].count`), si es de una. */
 function rowAnchorOf(pattern: string, index: number | undefined): string | undefined {
@@ -139,6 +137,3 @@ export function anchorForPath(path: string): FieldAnchor | undefined {
   if (index !== undefined && index > 0 && /^specs\.batteries\[\]\.(dodPct|efficiencyPct)$/.test(def.path) && row) return { path, place, target: row, precision: 'row', note: def.note };
   return { path, place, target: def.anchor.replace('{i}', String(index ?? 0)), precision: 'control' };
 }
-
-/** `true` si el valor es el id de una sección del dock. */
-export const isSectionAnchorId = (id: string): boolean => SECTION_IDS.has(id);

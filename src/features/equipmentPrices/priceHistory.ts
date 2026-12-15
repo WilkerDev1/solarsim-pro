@@ -11,16 +11,9 @@ import type { SimulationStore } from '../../store/types';
 export type { PriceHistoryRecord } from '../../../shared/agentTools/priceHistory';
 
 export const PRICE_SOURCE_LABELS: Record<PriceObservationSource, string> = {
-  supplier_offer: 'Oferta de proveedor',
-  ai_scan: 'Importación con IA',
-  proposal: 'Propuesta',
-  manual: 'Manual',
-  agent: 'Agente',
+  supplier_offer: 'Oferta de proveedor', ai_scan: 'Importación con IA', proposal: 'Propuesta', manual: 'Manual', agent: 'Agente',
 };
-export const PRICE_KIND_LABELS: Record<PriceObservationKind, string> = {
-  observation: 'Precio visto',
-  generic: 'Precio genérico',
-};
+export const PRICE_KIND_LABELS: Record<PriceObservationKind, string> = { observation: 'Precio visto', generic: 'Precio genérico' };
 
 /**
  * Registros del servidor (más recientes primero) con lo pendiente del usuario actual en este espacio: los registros
@@ -39,8 +32,7 @@ export function mergePriceHistory(
   const queue = state.pricePending ?? EMPTY_PRICE_QUEUE;
   const voids = new Set(queue.voids.filter(owns).map((entry) => entry.id));
   const known = new Set(server.map((row) => row.id));
-  const pending: PriceHistoryRecord[] = queue.observations
-    .filter((entry) => owns(entry) && entry.equipmentId === equipmentId && !known.has(entry.id))
+  const pending: PriceHistoryRecord[] = queue.observations.filter((entry) => owns(entry) && entry.equipmentId === equipmentId && !known.has(entry.id))
     .map(({ scope: _scope, userId: _user, ...entry }) => ({ ...entry, createdByName: user.name, pendingSync: true }))
     .reverse();
   return [...pending, ...server].map((row) => (voids.has(row.id) && !row.voidedAt ? { ...row, voidPending: true } : row));

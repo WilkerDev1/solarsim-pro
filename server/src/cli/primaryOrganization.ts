@@ -12,16 +12,9 @@ import { runPrimaryOrganizationCli } from "../operations/primaryOrganization.js"
 
 const pool = createDatabase(readDatabaseConfig());
 try {
-  process.exitCode = await runPrimaryOrganizationCli(
-    pool,
-    process.argv.slice(2),
-    (line) => console.log(line),
-  );
+  process.exitCode = await runPrimaryOrganizationCli(pool, process.argv.slice(2), (line) => console.log(line));
 } catch (error) {
-  console.error(
-    "primaryOrganization failed:",
-    error instanceof Error ? error.message : "Unknown error",
-  );
+  console.error("primaryOrganization failed:", error instanceof Error ? error.message : "Unknown error");
   process.exitCode = 2;
 } finally {
   await pool.end();

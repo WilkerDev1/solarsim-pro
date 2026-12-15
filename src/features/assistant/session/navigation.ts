@@ -8,9 +8,7 @@ const store = () => useSimulationStore.getState();
  * Shell móvil: una navegación pedida al asistente enseña la vista (`mobileSurface` → `view`); «Chat» vuelve a la
  * conversación, que nunca se pierde. En escritorio la superficie no se usa. Ajustes es un modal: no cambia de superficie.
  */
-function showNavigatedView(): void {
-  if (store().mobileSurface !== 'view') store().setMobileSurface('view');
-}
+function showNavigatedView(): void { if (store().mobileSurface !== 'view') store().setMobileSurface('view'); }
 
 /** Abre la propuesta en la vista pedida sin tocar la superficie móvil (la creación la abre en segundo plano). */
 export function openProposalView({ proposalId, view }: { proposalId: string; view: ProposalView }): void {
