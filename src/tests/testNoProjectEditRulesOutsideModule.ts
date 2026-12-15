@@ -20,7 +20,7 @@ import path from 'node:path';
  *  5. La transacción (F2a2): `applyProjectEditPlan` (las reglas aplicadas a un lote) solo la llaman el módulo y la
  *     transacción (`projectEditTransaction.ts`), y `commitProjectEdits`, el escritor del store que usa `set()` directamente
  *     (revisión de F2, B7), solo escribe lo que devuelve `applyProjectEdits`.
- * No ve las reglas reescritas con otros nombres; el comportamiento lo cubren `testProjectEdit` y `testProjectEditTransaction`.
+ * No ve las reglas reescritas con otros nombres; el comportamiento lo cubren `testProjectEditSuite` (secciones ProjectEdit y ProjectEditTransaction).
  */
 const root = process.cwd();
 const SKIP_DIRS = new Set(['node_modules', 'dist', 'release', '.wrangler', 'tests']);
