@@ -30,8 +30,23 @@ export function describeGoldenDiff(expected: string, actual: string): string {
   return `${lines.join('\n')}${extra}\n  tamaño: golden ${Buffer.byteLength(expected)} bytes, actual ${Buffer.byteLength(actual)} bytes`;
 }
 
-/** Texto canónico de un JSON dorado: sangrado de dos espacios y salto de línea final. */
-export const goldenJson = (value: unknown): string => `${JSON.stringify(value, null, 2)}\n`;
+/**
+ * Texto canónico de un JSON dorado: un caso por línea y salto de línea final. Los contenedores se abren hasta `depth` niveles
+ * (1 = una línea por entrada del primer nivel) y lo de dentro va compacto: los mismos datos que el JSON sangrado, sin miles de
+ * líneas de un solo campo. Un cambio sigue saliendo en el diff de git en la línea de su caso.
+ */
+export function goldenJson(value: unknown, depth = 1): string {
+  const write = (node: unknown, level: number, indent: string): string => {
+    if (level >= depth || node === null || typeof node !== 'object') return JSON.stringify(node);
+    const entries = Array.isArray(node)
+      ? node.map((item) => write(item, level + 1, `${indent}  `))
+      : Object.entries(node).map(([key, item]) => `${JSON.stringify(key)}: ${write(item, level + 1, `${indent}  `)}`);
+    const [open, close] = Array.isArray(node) ? '[]' : '{}';
+    return entries.length ? `${open}\n${entries.map((entry) => `${indent}  ${entry}`).join(',\n')}\n${indent}${close}` : `${open}${close}`;
+  };
+  // Pasar por JSON primero deja exactamente lo que `JSON.stringify` escribiría (sin `undefined`, con `toJSON` aplicado).
+  return `${write(JSON.parse(JSON.stringify(value)), 0, '')}\n`;
+}
 
 export function assertGolden(name: string, actual: string, what: string): void {
   const url = goldenUrl(name);

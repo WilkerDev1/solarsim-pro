@@ -27,6 +27,7 @@ import { PDFHeaderBanner } from '../components/pdf/PDFHeaderBanner';
 import { PDFCoverPage } from '../components/pdf/pages/PDFCoverPage';
 import { PDFPage2Quotation } from '../components/pdf/pages/PDFPage2Quotation';
 import { ELECTSUN_EMBLEM_WATERMARK_BASE64, ELECTSUN_LOGO_COLOR_BASE64, ELECTSUN_LOGO_WHITE_BASE64 } from '../assets/electsunLogo';
+import { PDF_COVER_HERO_BASE64 } from '../assets/pdfGraphicAssets';
 
 const STAMP = '2026-01-01T00:00:00.000Z';
 const ORG_LOGO = 'data:image/png;base64,T1JHLWxvZ28=';
@@ -38,6 +39,9 @@ const LOGOS: Record<string, string> = {
 };
 const logo = (value: string | undefined) => (value === undefined ? '(ninguno)' : value === '' ? '(vacío)' : LOGOS[value] ?? `otro:${hash(value)}`);
 const hash = (value: string) => createHash('sha256').update(value).digest('hex').slice(0, 16);
+// La foto de la portada es un recurso del paquete: en Node su URL es la ruta absoluta del repositorio. Se fija antes de resumir
+// para que la copia dorada no dependa de dónde esté el repositorio (antes era un data URI incrustado y sí era estable).
+const stableCover = (html: string) => html.replaceAll(PDF_COVER_HERO_BASE64, 'pdf-cover-hero.jpg');
 
 // Membretes tal como los guarda hoy el equipo.
 const factoryDefault: CompanyProfile = { ...DEFAULT_LOCAL_COMPANY, createdAt: STAMP, updatedAt: STAMP };
@@ -124,7 +128,7 @@ function render(project: ProjectSimulation, company: CompanyProfile | undefined)
   const within = (child: React.ReactElement) => renderToStaticMarkup(React.createElement(DocumentEditorProvider, { project, summary, currentDateStr: DATE, company, children: child }));
   return {
     header: hash(within(React.createElement(PDFHeaderBanner, { activeTheme: theme, projectId: project.client.projectId, clientName: project.client.name, systemCapacityKWp: summary.systemCapacityKWp, location: 'QA', currentDateStr: DATE, pageTitle: 'QA', customization: project.customization }))),
-    cover: hash(within(React.createElement(PDFCoverPage, { project, summary, activeTheme: theme, currentDateStr: DATE }))),
+    cover: hash(stableCover(within(React.createElement(PDFCoverPage, { project, summary, activeTheme: theme, currentDateStr: DATE })))),
     quotationPage: hash(within(React.createElement(PDFPage2Quotation, { project, summary, activeTheme: theme, showHeadersFooters: true, currentDateStr: DATE, pageNum: 3, totalPages: 9 }))),
   };
 }
@@ -161,6 +165,6 @@ results['plantilla del membrete local configurado'] = {
   newProposal: Object.fromEntries(Object.entries(fromTemplate).filter(([key]) => /^company|Logo/.test(key)).map(([key, value]) => [key, /Logo/.test(key) ? logo(value as string) : value])),
 };
 
-assertGolden('brand-saved-proposals.json', goldenJson(results), 'Lo que imprimen las propuestas guardadas en los datos del emisor');
+assertGolden('brand-saved-proposals.json', goldenJson(results, 2), 'Lo que imprimen las propuestas guardadas en los datos del emisor');
 console.log('Propuestas guardadas: los datos del emisor y sus logos se imprimen igual que en la copia dorada.');
 process.exit(0);
