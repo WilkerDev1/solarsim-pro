@@ -20,7 +20,7 @@ const OBJECTIVES = [
 ];
 const OBJECTIVE_TEXT = 'text-[10.5px] text-slate-600 leading-relaxed font-medium';
 
-export const PDFSolarBenefitsPage: React.FC<PDFPageProps> = (page) => {
+const PDFSolarBenefitsPageView: React.FC<PDFPageProps> = (page) => {
   const { activeTheme } = page;
   return (
     <PDFPageShell {...page} sectionId="benefits">
@@ -74,3 +74,5 @@ export const PDFSolarBenefitsPage: React.FC<PDFPageProps> = (page) => {
     </PDFPageShell>
   );
 };
+
+export const PDFSolarBenefitsPage = React.memo(PDFSolarBenefitsPageView); // memo: no se vuelve a pintar si sus props no cambian

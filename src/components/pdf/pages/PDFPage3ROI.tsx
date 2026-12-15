@@ -25,7 +25,7 @@ const CalcRow: React.FC<{ k: string; row?: string; label?: string; value: string
   <tr className={row}><td className={`px-4 py-1.5 ${label}`}><EditableText k={k} /></td><td className={`px-4 py-1.5 text-right ${value}`}>{children}</td></tr>
 );
 
-export const PDFPage3ROI: React.FC<PDFPageProps> = (page) => {
+const PDFPage3ROIView: React.FC<PDFPageProps> = (page) => {
   const { project, summary, activeTheme } = page;
   const isStatic = usePdfRenderStatic();
   const cf25 = summary.cashFlow25Years;
@@ -128,3 +128,5 @@ export const PDFPage3ROI: React.FC<PDFPageProps> = (page) => {
     </PDFPageShell>
   );
 };
+
+export const PDFPage3ROI = React.memo(PDFPage3ROIView); // memo: no se vuelve a pintar si sus props no cambian

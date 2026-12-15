@@ -37,7 +37,7 @@ const Warranty: React.FC<{ label: string; k: string }> = ({ label, k }) => (
   </div>
 );
 
-export const PDFPage2Quotation: React.FC<PDFPageProps> = (page) => {
+const PDFPage2QuotationView: React.FC<PDFPageProps> = (page) => {
   const { project, summary, activeTheme } = page;
   const supply = supplyPresentation(project.rates);
   // Los ítems ocultos se cobran en los importes pero no se listan como fila.
@@ -246,3 +246,5 @@ export const PDFPage2Quotation: React.FC<PDFPageProps> = (page) => {
     </PDFPageShell>
   );
 };
+
+export const PDFPage2Quotation = React.memo(PDFPage2QuotationView); // memo: no se vuelve a pintar si sus props no cambian

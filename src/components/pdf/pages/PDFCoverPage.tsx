@@ -45,7 +45,7 @@ const CoverContact: React.FC<{ k: string; icon: LucideIcon; color: string; class
   );
 };
 
-export const PDFCoverPage: React.FC<PDFCoverPageProps> = ({ project, summary, activeTheme, currentDateStr }) => {
+const PDFCoverPageView: React.FC<PDFCoverPageProps> = ({ project, summary, activeTheme, currentDateStr }) => {
   const cust = project.customization || {};
   const coverLogoSrc = documentLogo(cust, 'cover');
   const hasLogoImage = Boolean(coverLogoSrc);
@@ -197,3 +197,5 @@ export const PDFCoverPage: React.FC<PDFCoverPageProps> = ({ project, summary, ac
     </EnsureDocumentEditor>
   );
 };
+
+export const PDFCoverPage = React.memo(PDFCoverPageView); // memo: no se vuelve a pintar si sus props no cambian

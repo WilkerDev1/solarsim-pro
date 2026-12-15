@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { SettingsCard } from '../../common/uiPrimitives';
 import { useSimulationStore } from '../../../store/useSimulationStore';
 import type { DefaultSimulationSettings } from '../../../store/types';
 import { useShallow } from 'zustand/react/shallow';
@@ -35,7 +36,7 @@ const Field: React.FC<{ label: React.ReactNode; card?: boolean; hint?: string; c
 );
 
 const SummaryCard: React.FC<{ tile: string; icon: React.ReactNode; title: string; subtitle: string; children: React.ReactNode }> = ({ tile, icon, title, subtitle, children }) => (
-  <div data-settings-card="" className="bg-white dark:bg-[#18181b] border border-slate-200/80 dark:border-[#27272a] rounded-2xl p-6 shadow-xs flex flex-col gap-5">
+  <SettingsCard className="p-6 flex flex-col gap-5">
     <div className="flex items-center gap-2.5 pb-3 border-b border-slate-100 dark:border-[#27272a]">
       <div className={tile}>{icon}</div>
       <div>
@@ -44,7 +45,7 @@ const SummaryCard: React.FC<{ tile: string; icon: React.ReactNode; title: string
       </div>
     </div>
     <div className="flex flex-col gap-4">{children}</div>
-  </div>
+  </SettingsCard>
 );
 
 /** Categoría plegable. `title` llega como JSX para que el título quede escrito en la sección (lo lee `testParameterDockCleanup`). */

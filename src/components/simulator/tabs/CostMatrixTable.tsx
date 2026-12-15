@@ -30,7 +30,7 @@ const CURRENCY_OPTIONS: { code: CostTableCurrency; label: string; title: string 
  * RD$ o ambos, margen y ganancia). Solo lee `summary.costMatrix`: la usan la pestaña de cotización del simulador y el
  * visor de solo lectura de la propuesta dentro del editor de cotizaciones. Cambiar la moneda es estado de quien la muestra.
  */
-export const CostMatrixTable: React.FC<CostMatrixTableProps> = ({ project, summary, currency: requestedCurrency, onCurrencyChange: setCostTableCurrency }) => {
+const CostMatrixTableView: React.FC<CostMatrixTableProps> = ({ project, summary, currency: requestedCurrency, onCurrencyChange: setCostTableCurrency }) => {
   // Móvil: una sola moneda a la vez (la activa; «Dual» se lee en USD) en tres columnas limpias.
   const mobile = useShellMode() === 'mobile';
   const costTableCurrency: CostTableCurrency = mobile && requestedCurrency === 'ALL' ? 'USD' : requestedCurrency;
@@ -216,3 +216,5 @@ const MobileCostMatrix: React.FC<{ project: ProjectSimulation; summary: Financia
     </div>
   </div>
 );
+
+export const CostMatrixTable = React.memo(CostMatrixTableView); // memo: no se vuelve a pintar si sus props no cambian

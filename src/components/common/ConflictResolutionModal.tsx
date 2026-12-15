@@ -1,4 +1,5 @@
 import { isWriterRole } from '../../../shared/permissions';
+import { trapTabFocus } from './uiPrimitives';
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AlertTriangle, X } from 'lucide-react';
@@ -34,12 +35,7 @@ export const ConflictResolutionModal: React.FC = () => {
       <div ref={dialog} role="dialog" aria-modal="true" aria-labelledby="conflict-title" aria-describedby="conflict-description" className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-slate-200 bg-white text-slate-900 shadow-xl dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
         onKeyDown={event => {
           if (event.key === 'Escape') { event.stopPropagation(); close(); }
-          if (event.key === 'Tab') {
-            const controls = Array.from(dialog.current!.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), summary'));
-            const first = controls[0], last = controls.at(-1);
-            if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
-            else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
-          }
+          trapTabFocus(event, dialog.current, 'button:not(:disabled), input:not(:disabled), summary');
         }}>
         <header className="flex items-start justify-between gap-4 border-b border-slate-200 px-6 py-5 dark:border-zinc-700">
           <div>

@@ -1,10 +1,11 @@
 import { isAdminRole, isReaderRole, normalizeRole } from '../../../../shared/permissions';
+import { ResultNote } from '../../common/uiPrimitives';
 import React, { useEffect, useRef, useState } from 'react';
 import { useSimulationStore } from '../../../store/useSimulationStore';
 import { useShallow } from 'zustand/react/shallow';
 import { consultantIdentity } from '../../../features/session/knownAccount';
 import { confirmLeave, useLeaveButton, WAITING_FOR_SAVE } from '../../../features/shell/viewLeaveGuard';
-import { User, LogOut, RefreshCw, CheckCircle2, AlertCircle, Shield, Building2 } from 'lucide-react';
+import { User, LogOut, RefreshCw, AlertCircle, Shield, Building2 } from 'lucide-react';
 
 export const ProfileSection: React.FC = () => {
   const { syncSettings, loginUser, requestSignOut, validateSession, knownAccount, localUserProfile } = useSimulationStore(useShallow((s) => ({ syncSettings: s.syncSettings, loginUser: s.loginUser, requestSignOut: s.requestSignOut, validateSession: s.validateSession, knownAccount: s.knownAccount, localUserProfile: s.localUserProfile })));
@@ -131,18 +132,11 @@ export const ProfileSection: React.FC = () => {
               </div>
 
               {reauthError && (
-                <div className="p-3 rounded-xl text-xs flex items-center gap-2 bg-rose-50 border border-rose-200 text-rose-700 dark:bg-rose-950/40 dark:border-rose-800">
-                  <AlertCircle className="w-4 h-4 shrink-0" />
-                  <span>{reauthError}</span>
-                </div>
+                <ResultNote ok={false} pad="p-3">{reauthError}</ResultNote>
               )}
 
               {sessionFeedback && (
-                <div
-                  className={`p-3 rounded-xl text-xs flex items-center gap-2 ${sessionFeedback.type === 'success' ? 'bg-emerald-50 border border-emerald-200 text-emerald-700 dark:bg-emerald-950/40 dark:border-emerald-800' : 'bg-rose-50 border border-rose-200 text-rose-700 dark:bg-rose-950/40 dark:border-rose-800'}`}>
-                  {sessionFeedback.type === 'success' ? <CheckCircle2 className="w-4 h-4 shrink-0" /> : <AlertCircle className="w-4 h-4 shrink-0" />}
-                  <span className="font-medium">{sessionFeedback.message}</span>
-                </div>
+                <ResultNote ok={sessionFeedback.type === 'success'} pad="p-3" textClassName="font-medium">{sessionFeedback.message}</ResultNote>
               )}
 
               {!isAuthenticated ? (

@@ -1,4 +1,5 @@
 import { openAiClient, useAiAccess } from "../../features/ai/aiClient";
+import { trapTabFocus } from "./uiPrimitives";
 import { aiReady } from "../../features/ai/aiAccess";
 import { canWrite } from '../../../shared/permissions';
 import React, { useEffect, useRef, useState } from "react";
@@ -77,15 +78,7 @@ export const AIDatasheetScannerModal: React.FC = () => {
         event.stopPropagation();
         closeAIDatasheetModal();
       }
-      if (event.key !== "Tab") return;
-      const elements = Array.from(dialog.current?.querySelectorAll<HTMLElement>(FOCUSABLE) || []);
-      const first = elements[0], last = elements.at(-1);
-      if (!first) return;
-      const at = (edge: HTMLElement | undefined) => document.activeElement === edge || document.activeElement === dialog.current;
-      if (event.shiftKey ? at(first) : at(last)) {
-        event.preventDefault();
-        (event.shiftKey ? last : first)?.focus();
-      }
+      trapTabFocus(event, dialog.current, FOCUSABLE, { containerIsEdge: true });
     };
     document.addEventListener("keydown", keyboard, true);
     return () => {

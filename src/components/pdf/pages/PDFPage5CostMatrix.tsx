@@ -27,7 +27,7 @@ const PerCapacityRow: React.FC<{ className: string; k: string; value: { perKWp: 
   </div>
 );
 
-export const PDFPage5CostMatrix: React.FC<PDFPageProps> = (page) => {
+const PDFPage5CostMatrixView: React.FC<PDFPageProps> = (page) => {
   const { project, summary } = page;
   const matrix = summary.costMatrix;
   return (
@@ -109,3 +109,5 @@ export const PDFPage5CostMatrix: React.FC<PDFPageProps> = (page) => {
     </PDFPageShell>
   );
 };
+
+export const PDFPage5CostMatrix = React.memo(PDFPage5CostMatrixView); // memo: no se vuelve a pintar si sus props no cambian
