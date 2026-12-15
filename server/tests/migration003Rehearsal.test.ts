@@ -1,16 +1,10 @@
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import pg from "pg";
-import {
-  startEphemeralPostgres,
-  type EphemeralPostgres,
-} from "./helpers/ephemeralPostgres.js";
+import { startEphemeralPostgres, type EphemeralPostgres } from "./helpers/ephemeralPostgres.js";
 import { migrateDatabase } from "../src/database/migrations.js";
 import { resolveMembership } from "../src/membership.js";
-import {
-  equipmentTotals,
-  readEquipment,
-} from "../../shared/equipment/index.js";
+import { equipmentTotals, readEquipment } from "../../shared/equipment/index.js";
 
 let database: EphemeralPostgres;
 let pool: pg.Pool;
@@ -231,8 +225,7 @@ after(async () => {
 
 test("Comprehensive Migration 003 rehearsal: preserves all 8 business tables, complex JSON, idempotency and memberships", async () => {
   // 1. Capture comprehensive pre-migration state across all 8 tables
-  const countTable = async (table: string) =>
-    Number((await pool.query(`SELECT count(*) FROM ${table}`)).rows[0].count);
+  const countTable = async (table: string) => Number((await pool.query(`SELECT count(*) FROM ${table}`)).rows[0].count);
 
   const orgCountBefore = await countTable("organizations");
   const userCountBefore = await countTable("users");
@@ -285,20 +278,14 @@ test("Comprehensive Migration 003 rehearsal: preserves all 8 business tables, co
 
   // Migration 006 rewrites only `specs` (legacy mirror -> groups); the rest of each document is fingerprinted above.
   const specsBefore = new Map<string, any>(
-    (
-      await pool.query("SELECT id, data_json->'specs' AS specs FROM projects")
-    ).rows.map((row) => [row.id, row.specs]),
+    (await pool.query("SELECT id, data_json->'specs' AS specs FROM projects")).rows.map((row) => [row.id, row.specs]),
   );
 
   // 2. Execute migration sequence (001 baseline -> 002 feature policy -> 003 company management)
   await migrateDatabase(pool);
 
   // 3. Verify schema_migrations has recorded all migrations in correct sequence
-  const appliedMigrations = (
-    await pool.query(
-      "SELECT version, name FROM schema_migrations ORDER BY version",
-    )
-  ).rows;
+  const appliedMigrations = (await pool.query("SELECT version, name FROM schema_migrations ORDER BY version")).rows;
 
   assert.deepEqual(appliedMigrations, [
     { version: 1, name: "baseline" },
@@ -320,46 +307,18 @@ test("Comprehensive Migration 003 rehearsal: preserves all 8 business tables, co
   ]);
 
   // 4. Verify ZERO data loss: row counts of all 8 tables are strictly preserved
-  assert.equal(
-    await countTable("organizations"),
-    orgCountBefore,
-    "organizations count preserved",
-  );
-  assert.equal(
-    await countTable("users"),
-    userCountBefore,
-    "users count preserved",
-  );
-  assert.equal(
-    await countTable("projects"),
-    projectCountBefore,
-    "projects count preserved",
-  );
-  assert.equal(
-    await countTable("equipment_catalog"),
-    equipmentCountBefore,
-    "equipment_catalog count preserved",
-  );
+  assert.equal(await countTable("organizations"), orgCountBefore, "organizations count preserved");
+  assert.equal(await countTable("users"), userCountBefore, "users count preserved");
+  assert.equal(await countTable("projects"), projectCountBefore, "projects count preserved");
+  assert.equal(await countTable("equipment_catalog"), equipmentCountBefore, "equipment_catalog count preserved");
   assert.equal(
     await countTable("project_version_history"),
     historyCountBefore,
     "project_version_history count preserved",
   );
-  assert.equal(
-    await countTable("team_notifications"),
-    notifCountBefore,
-    "team_notifications count preserved",
-  );
-  assert.equal(
-    await countTable("sync_audit_logs"),
-    auditCountBefore,
-    "sync_audit_logs count preserved",
-  );
-  assert.equal(
-    await countTable("utility_tariffs"),
-    tariffCountBefore,
-    "utility_tariffs count preserved",
-  );
+  assert.equal(await countTable("team_notifications"), notifCountBefore, "team_notifications count preserved");
+  assert.equal(await countTable("sync_audit_logs"), auditCountBefore, "sync_audit_logs count preserved");
+  assert.equal(await countTable("utility_tariffs"), tariffCountBefore, "utility_tariffs count preserved");
 
   // 5. Verify bit-exact preservation of JSON documents and critical relations
   const projectFingerprintAfter = (
@@ -367,23 +326,14 @@ test("Comprehensive Migration 003 rehearsal: preserves all 8 business tables, co
       "SELECT md5(string_agg(id || ':' || version::text || ':' || client_name || ':' || (data_json - 'specs')::text, '|' ORDER BY id)) AS fp FROM projects",
     )
   ).rows[0].fp;
-  assert.equal(
-    projectFingerprintAfter,
-    projectFingerprintBefore,
-    "Project JSON (outside specs) and metadata intact",
-  );
-  for (const row of (
-    await pool.query("SELECT id, data_json->'specs' AS specs FROM projects")
-  ).rows) {
+  assert.equal(projectFingerprintAfter, projectFingerprintBefore, "Project JSON (outside specs) and metadata intact");
+  for (const row of (await pool.query("SELECT id, data_json->'specs' AS specs FROM projects")).rows) {
     assert.deepEqual(
       equipmentTotals(readEquipment(row.specs)),
       equipmentTotals(readEquipment(specsBefore.get(row.id))),
       `${row.id}: equipment totals survive migration 006`,
     );
-    assert.ok(
-      !("panelCount" in row.specs) && Array.isArray(row.specs.panels),
-      `${row.id}: groups only`,
-    );
+    assert.ok(!("panelCount" in row.specs) && Array.isArray(row.specs.panels), `${row.id}: groups only`);
   }
 
   const equipmentFingerprintAfter = (
@@ -391,44 +341,28 @@ test("Comprehensive Migration 003 rehearsal: preserves all 8 business tables, co
       "SELECT md5(string_agg(id || ':' || brand || ':' || display_name || ':' || supplier_prices::text, '|' ORDER BY id)) AS fp FROM equipment_catalog",
     )
   ).rows[0].fp;
-  assert.equal(
-    equipmentFingerprintAfter,
-    equipmentFingerprintBefore,
-    "Equipment specs and supplier prices intact",
-  );
+  assert.equal(equipmentFingerprintAfter, equipmentFingerprintBefore, "Equipment specs and supplier prices intact");
 
   const historyFingerprintAfter = (
     await pool.query(
       "SELECT md5(string_agg(id || ':' || project_id || ':' || version_number::text || ':' || data_json::text, '|' ORDER BY id)) AS fp FROM project_version_history",
     )
   ).rows[0].fp;
-  assert.equal(
-    historyFingerprintAfter,
-    historyFingerprintBefore,
-    "Version history JSON intact",
-  );
+  assert.equal(historyFingerprintAfter, historyFingerprintBefore, "Version history JSON intact");
 
   const tariffFingerprintAfter = (
     await pool.query(
       "SELECT md5(string_agg(id || ':' || resolution_code || ':' || tariffs_json::text, '|' ORDER BY id)) AS fp FROM utility_tariffs",
     )
   ).rows[0].fp;
-  assert.equal(
-    tariffFingerprintAfter,
-    tariffFingerprintBefore,
-    "Utility tariffs JSON intact",
-  );
+  assert.equal(tariffFingerprintAfter, tariffFingerprintBefore, "Utility tariffs JSON intact");
 
   const userFingerprintAfter = (
     await pool.query(
       "SELECT md5(string_agg(id || ':' || email || ':' || role || ':' || is_active::text, '|' ORDER BY id)) AS fp FROM users",
     )
   ).rows[0].fp;
-  assert.equal(
-    userFingerprintAfter,
-    userFingerprintBefore,
-    "User identities and roles intact",
-  );
+  assert.equal(userFingerprintAfter, userFingerprintBefore, "User identities and roles intact");
 
   // 6. Verify newly created columns have defensive, secure defaults
   const orgDefaults = (
@@ -439,60 +373,35 @@ test("Comprehensive Migration 003 rehearsal: preserves all 8 business tables, co
 
   for (const org of orgDefaults) {
     assert.equal(org.feature_policy_version, 1);
-    assert.deepEqual(org.feature_settings, {
-      selfConsumptionProjection: false,
-    });
+    assert.deepEqual(org.feature_settings, { selfConsumptionProjection: false });
     assert.equal(org.profile_version, 1);
     assert.deepEqual(org.company_profile, {});
   }
 
-  const userDefaults = (await pool.query("SELECT id, auth_version FROM users"))
-    .rows;
+  const userDefaults = (await pool.query("SELECT id, auth_version FROM users")).rows;
   for (const u of userDefaults) {
     assert.equal(u.auth_version, 0, "Default user auth_version is 0");
   }
 
   // 7. Verify primary memberships resolve seamlessly without data migration required. Since Solo Electsun only the
   // primary organization resolves: the rehearsal's legacy accounts live in the seeded one, marked here for the check.
-  await pool.query(
-    "UPDATE organizations SET is_primary=TRUE WHERE id='org-electsun-default'",
-  );
-  const adminContext = await resolveMembership(
-    pool,
-    "usr-admin-1",
-    "org-electsun-default",
-  );
+  await pool.query("UPDATE organizations SET is_primary=TRUE WHERE id='org-electsun-default'");
+  const adminContext = await resolveMembership(pool, "usr-admin-1", "org-electsun-default");
   assert.ok(adminContext);
   assert.equal(adminContext.role, "ADMIN");
   assert.equal(adminContext.organizationName, "Electsun Dominicana");
 
-  const editorContext = await resolveMembership(
-    pool,
-    "usr-editor-1",
-    "org-electsun-default",
-  );
+  const editorContext = await resolveMembership(pool, "usr-editor-1", "org-electsun-default");
   assert.ok(editorContext);
   assert.equal(editorContext.role, "EDITOR");
 
-  const readerContext = await resolveMembership(
-    pool,
-    "usr-reader-1",
-    "org-electsun-default",
-  );
+  const readerContext = await resolveMembership(pool, "usr-reader-1", "org-electsun-default");
   assert.ok(readerContext);
   assert.equal(readerContext.role, "LECTOR");
 
   // Unauthorized access to another organization must be rejected
-  const crossOrgDenied = await resolveMembership(
-    pool,
-    "usr-editor-1",
-    "org-partner-solar",
-  );
-  assert.equal(
-    crossOrgDenied,
-    null,
-    "Cross-organization access rejected without membership",
-  );
+  const crossOrgDenied = await resolveMembership(pool, "usr-editor-1", "org-partner-solar");
+  assert.equal(crossOrgDenied, null, "Cross-organization access rejected without membership");
 
   // 8. Secondary memberships stay in the 003 table but no longer grant access (Solo Electsun), active or not.
   await pool.query(
@@ -504,10 +413,10 @@ test("Comprehensive Migration 003 rehearsal: preserves all 8 business tables, co
     null,
     "An active secondary membership grants nothing",
   );
-  await pool.query(
-    "UPDATE organization_memberships SET is_active=FALSE WHERE organization_id=$1 AND user_id=$2",
-    ["org-partner-solar", "usr-editor-1"],
-  );
+  await pool.query("UPDATE organization_memberships SET is_active=FALSE WHERE organization_id=$1 AND user_id=$2", [
+    "org-partner-solar",
+    "usr-editor-1",
+  ]);
   assert.equal(
     await resolveMembership(pool, "usr-editor-1", "org-partner-solar"),
     null,
@@ -515,27 +424,15 @@ test("Comprehensive Migration 003 rehearsal: preserves all 8 business tables, co
   );
 
   // Primary membership must remain intact even if secondary is revoked
-  const primaryRemains = await resolveMembership(
-    pool,
-    "usr-editor-1",
-    "org-electsun-default",
-  );
+  const primaryRemains = await resolveMembership(pool, "usr-editor-1", "org-electsun-default");
   assert.ok(primaryRemains);
   assert.equal(primaryRemains.role, "EDITOR");
 
   // 9. Verify IDEMPOTENCY: Re-running migrateDatabase must produce zero side-effects
   await migrateDatabase(pool);
 
-  const replayedMigrations = (
-    await pool.query(
-      "SELECT version, name FROM schema_migrations ORDER BY version",
-    )
-  ).rows;
-  assert.deepEqual(
-    replayedMigrations,
-    appliedMigrations,
-    "Replaying migration preserves exact version history",
-  );
+  const replayedMigrations = (await pool.query("SELECT version, name FROM schema_migrations ORDER BY version")).rows;
+  assert.deepEqual(replayedMigrations, appliedMigrations, "Replaying migration preserves exact version history");
 
   // Counts and fingerprints must remain identical after replay
   assert.equal(await countTable("projects"), projectCountBefore);

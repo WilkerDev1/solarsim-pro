@@ -7,7 +7,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { ACCOUNTS, PROPOSAL_NAME, STORAGE_KEY, type SyntheticAccount } from './helpers/fixtures';
 import { installMockBackend, type MockBackend } from './helpers/mockBackend';
 import { composer, expectNoHorizontalOverflow, expectSyntheticNetworkOnly, expectTouchTarget, gate, isMobileProject, login, openApp, seedStorage, shot, waitForSplash } from './helpers/app';
-import { goToProposals, isMobileShell, openAssistantPanel, openCompany } from './helpers/navigation';
+import { goToProposals, isMobileShell, openAssistantPanel, openCompany, openSettingsSection } from './helpers/navigation';
 
 const TEMPORARY = 'Kx7m-Tq4w-Zh9p-Rd3n';
 const OWN = 'mi-clave-propia-2026';
@@ -25,13 +25,7 @@ async function signIn(page: Page, email: string, password: string) {
 const refocus = (page: Page) => page.evaluate(() => window.dispatchEvent(new Event('focus')));
 
 async function openAccountSettings(page: Page, account: SyntheticAccount) {
-  if (await isMobileShell(page)) {
-    await page.getByRole('button', { name: 'Abrir menú de navegación' }).click();
-    await page.getByRole('dialog', { name: 'Navegación' }).getByRole('button', { name: new RegExp(account.name) }).click();
-    await page.locator('[data-settings-shell="mobile"]').locator('button[data-section="cuenta"]').click();
-  } else {
-    await page.getByTitle('Cuenta de organización conectada').click();
-  }
+  await openSettingsSection(page, account, 'cuenta', () => page.getByTitle('Cuenta de organización conectada').click());
   await expect(page.locator('#sec-cuenta')).toBeVisible();
 }
 
