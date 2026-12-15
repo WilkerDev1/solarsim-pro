@@ -18,11 +18,14 @@ export default defineConfig(({ mode }) => {
       rollupOptions: {
         output: {
           manualChunks(id) {
-            if (!id.includes('node_modules')) return;
-            if (/[\\/](react|react-dom|scheduler|zustand)[\\/]/.test(id)) return 'vendor-react';
-            if (/[\\/](recharts|d3-|victory-vendor)[\\/]/.test(id)) return 'vendor-charts';
-            if (/[\\/](jspdf|html2canvas|pdf-lib|pdfjs-dist|fflate|canvg)[\\/]/.test(id)) return 'vendor-pdf';
-            if (/[\\/](lucide-react|qrcode\.react)[\\/]/.test(id)) return 'vendor-icons';
+            if (id.includes('node_modules')) {
+              if (/[\\/](react|react-dom|scheduler|zustand)[\\/]/.test(id)) return 'vendor-react';
+              if (/[\\/](recharts|d3-|victory-vendor)[\\/]/.test(id)) return 'vendor-charts';
+              if (/[\\/](jspdf|html2canvas|pdf-lib|pdfjs-dist|fflate|canvg)[\\/]/.test(id)) return 'vendor-pdf';
+              if (/[\\/](lucide-react|qrcode\.react)[\\/]/.test(id)) return 'vendor-icons';
+              return;
+            }
+            if (/electsunLogo/.test(id)) return 'brand-assets';
           },
         },
       },

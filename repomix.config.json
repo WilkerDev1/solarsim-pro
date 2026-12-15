@@ -30,7 +30,14 @@
       "server/package-lock.json",
       ".wrangler/**",
       "CHANGELOG.md",
-      "e2e/**"
+      "e2e/**",
+      "src/tests/**",
+      "server/tests/**",
+      "workers/share-viewer/tests/**",
+      "mcp-remote/tests/**",
+      "electron/**/tests/**",
+      "scripts/qa/tests/**",
+      "**/*.css"
     ]
   },
   "include": [
