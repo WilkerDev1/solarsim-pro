@@ -1,5 +1,5 @@
 import { networkErrorMessage } from '../../features/session/cloudAccess';
-import { passwordChangePending } from '../../features/session/accessGate';
+import { passwordChangePending, refusedBySession } from '../../features/session/accessGate';
 import type { CollectionSyncOptions } from '../../services/syncService';
 import type { ApiTransport } from '../../services/apiClient';
 import { canWrite } from '../../../shared/permissions';
@@ -24,6 +24,11 @@ export const SESSION_CHANGED: SyncResult = { success: false, message: 'La sesió
 export class SessionChangedError extends Error {
   constructor() { super(SESSION_CHANGED.message); }
 }
+/** Tras cada escritura: la sesión sigue siendo la de la pasada, y un rechazo a la sesión no se anota como rechazo del cambio. */
+export const sessionConfirmer = (ensure: () => void) => (result: { ok: boolean; status?: number; code?: string }) => {
+  ensure();
+  if (!result.ok && refusedBySession({ status: result.status ?? 0, code: result.code })) throw new SessionChangedError();
+};
 
 /** Contexto de una pasada: la sesión con la que empezó. */
 export interface SyncPass<O extends CollectionSyncOptions = CollectionSyncOptions> {

@@ -6,7 +6,7 @@ import {
 import type { QuotationSlice, SimulationSlice, SimulationStore } from '../types';
 import type { QuotationChange, QuotationMutationResult, QuotationRecord } from '../../types/quotation';
 import { QuotationSyncService, type QuotationWriteResult } from '../../services/quotationSyncService';
-import { SessionChangedError, autoSync, createSyncRunner, settleChange } from '../sync/collectionSync';
+import { autoSync, sessionConfirmer, createSyncRunner, settleChange } from '../sync/collectionSync';
 import { reuseArray, reuseIfEqual, reuseRecord, without } from '../sync/structuralSharing';
 import {
   canonicalQuotationContent, confirmedLocalOnlyOf, declareQuotationApiSupport, keepLocalImages, keepLocalOnlyFields, localOnlyKey, nextLocalQuotationNumber, noteQuotationReceipt,
@@ -20,7 +20,6 @@ import { PDFAttachmentStorage } from '../../services/pdfAttachmentStorage';
 import { publishQuotationAssets, uploadedQuotationAttachments } from '../sync/quotationAssets';
 import { trackAttachmentCopy } from '../sync/attachmentCopies';
 import { UNKNOWN_DOCUMENT_ASSET, assetRefHash, isAssetRef } from '../../../shared/documentAssets';
-import { refusedBySession } from '../../features/session/accessGate';
 
 const fail = (error: string) => ({ ok: false as const, error });
 /** 409 codes for a link the API no longer accepts, and the field that holds it. */
@@ -317,11 +316,7 @@ export const createQuotationSlice: SimulationSlice<QuotationSlice> = (set, get) 
         // Se relee en cada uso: un recibo de esta misma pasada puede revelar que la API guarda los campos «solo locales».
         const support = () => quotationApiSupport(serverUrl);
         const assets = DocumentAssetService.transport(serverUrl, currentToken);
-        /** Tras cada escritura: un rechazo a la sesión tampoco se anota como rechazo del cambio. */
-        const confirmSession = (result: { ok: boolean; status?: number; code?: string }) => {
-          ensure();
-          if (!result.ok && refusedBySession({ status: result.status ?? 0, code: result.code })) throw new SessionChangedError();
-        };
+        const confirmSession = sessionConfirmer(ensure);
         const cursor = get().quotationSyncCursor;
         const since = cursor?.scope === scope && Number.isFinite(Date.parse(cursor.serverTimestamp)) ? cursor.serverTimestamp : null;
         const listed = await QuotationSyncService.list(transport, since);

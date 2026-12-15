@@ -10,7 +10,7 @@ import {
 } from '../../types/quotationLibrary';
 import { QuotationLibrarySyncService } from '../../services/quotationLibrarySyncService';
 import { DocumentAssetService, DocumentAssetUploadError, assetRefFor } from '../../services/documentAssetService';
-import { SessionChangedError, autoSync, createSyncRunner, settleChange, type SyncPass } from '../sync/collectionSync';
+import { SessionChangedError, autoSync, sessionConfirmer, createSyncRunner, settleChange, type SyncPass } from '../sync/collectionSync';
 import { without } from '../sync/structuralSharing';
 import { contentEqual } from '../sync/projectDifferences';
 import { DOCUMENT_IMAGE_TYPES, normalizeDocumentDataUrl } from '../../../shared/fileSignatures';
@@ -158,11 +158,7 @@ export const createQuotationLibrarySlice: SimulationSlice<QuotationLibrarySlice>
     const { pullOnly } = options;
     const transport = QuotationLibrarySyncService.transport(serverUrl, token, options);
     const assets = DocumentAssetService.transport(serverUrl, currentToken);
-    /** Tras cada escritura: un rechazo a la sesión tampoco se anota como rechazo del cambio. */
-    const confirmSession = (result: { ok: boolean; status?: number; code?: string }) => {
-      ensure();
-      if (!result.ok && refusedBySession({ status: result.status ?? 0, code: result.code })) throw new SessionChangedError();
-    };
+    const confirmSession = sessionConfirmer(ensure);
     /** Registros con algo por resolver en esta pasada: un conflicto visto al subir y al descargar cuenta una sola vez. */
     const failed = new Set<string>();
     const setChange = (id: string, value: Partial<LibraryChange<AnyRecord>>) =>

@@ -2,9 +2,23 @@
 // lectura del objeto JSON y el montaje de la respuesta. Sin SDK: cada adaptador trae la traducción de sus errores.
 import type { AiProvider } from '../../../shared/organizationAi';
 import { LlmError } from './errors';
-import type { LlmCallOptions, LlmFinishReason, LlmFunctionCall, LlmPart, LlmResponse, LlmUsage } from './types';
+import type { LlmCallOptions, LlmFetch, LlmFinishReason, LlmFunctionCall, LlmPart, LlmResponse, LlmStreamEvent, LlmUsage } from './types';
 
 export const DEFAULT_LLM_TIMEOUT_MS = 60000;
+
+/** Opciones comunes de los adaptadores. */
+export interface LlmAdapterOptions {
+  apiKey: string;
+  /** fetch inyectable (pruebas, proxy de la organización); por defecto el global. */
+  fetch?: LlmFetch;
+  defaultTimeoutMs?: number;
+  /** Otro servidor con las mismas rutas (el proxy de la organización, `organizationProxy.ts`); por defecto el del proveedor. */
+  baseUrl?: string;
+  /** `generate` y `structured` también piden por streaming y devuelven la respuesta completa. */
+  streamOnly?: boolean;
+  /** Último paso de todo error, para concretar su texto según el camino. */
+  mapError?: (error: LlmError) => LlmError;
+}
 /** Tope de páginas del listado de modelos: nunca un bucle sin fin ante un cursor repetido. */
 export const MAX_MODEL_PAGES = 10;
 
@@ -51,6 +65,17 @@ export function startAttempt(options: LlmCallOptions | undefined, context: Attem
     translate,
     dispose: () => { clearTimeout(timer); caller?.removeEventListener('abort', onAbort); },
   };
+}
+
+/** Corre `run` dentro del intento: todo error sale traducido y el plazo se libera siempre. */
+export async function withAttempt<T>(attempt: Attempt, run: () => Promise<T>): Promise<T> {
+  try { return await run(); } catch (error) { throw attempt.translate(error); } finally { attempt.dispose(); }
+}
+
+/** La respuesta completa de un stream (el evento `done`); sin él, `malformed_response`. */
+export async function streamedResponse(events: AsyncIterable<LlmStreamEvent>, provider: AiProvider): Promise<LlmResponse> {
+  for await (const event of events) if (event.type === 'done') return event.response;
+  throw new LlmError('malformed_response', { provider });
 }
 
 export function parseJsonObject(text: string, finishReason: LlmFinishReason, provider: AiProvider): Record<string, unknown> {

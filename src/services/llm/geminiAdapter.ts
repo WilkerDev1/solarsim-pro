@@ -21,7 +21,7 @@ import {
   type Model,
   type Part,
 } from '@google/genai/web';
-import { assembleResponse, DEFAULT_LLM_TIMEOUT_MS, MAX_MODEL_PAGES, modelId as cleanModelId, parseJsonObject, startAttempt } from './adapterSupport';
+import { assembleResponse, DEFAULT_LLM_TIMEOUT_MS, MAX_MODEL_PAGES, modelId as cleanModelId, parseJsonObject, startAttempt, streamedResponse, withAttempt, type LlmAdapterOptions } from './adapterSupport';
 import { LlmError, llmErrorFromHttp } from './errors';
 import { isAnthropicPart } from './types';
 import type {
@@ -31,18 +31,7 @@ import type {
 
 export const GEMINI_API_VERSION = 'v1beta';
 
-export interface GeminiLlmClientOptions {
-  apiKey: string;
-  /** fetch inyectable (pruebas); por defecto el global. */
-  fetch?: LlmFetch;
-  defaultTimeoutMs?: number;
-  /** Otro servidor con las mismas rutas (el proxy de la organización, `organizationProxy.ts`); por defecto Google. */
-  baseUrl?: string;
-  /** `generate` y `structured` también piden por streaming y devuelven la respuesta completa. */
-  streamOnly?: boolean;
-  /** Último paso de todo error, para concretar su texto según el camino. */
-  mapError?: (error: LlmError) => LlmError;
-}
+export type GeminiLlmClientOptions = LlmAdapterOptions;
 
 // ----- finishReason: del SDK a un conjunto propio cerrado.
 const FINISH_REASONS: Record<string, LlmFinishReason> = {
@@ -204,18 +193,15 @@ export function createGeminiLlmClient(options: GeminiLlmClientOptions): LlmClien
   const defaultTimeoutMs = options.defaultTimeoutMs ?? DEFAULT_LLM_TIMEOUT_MS;
 
   async function generate(request: LlmRequest, callOptions?: LlmCallOptions, extra?: GenerateContentConfig): Promise<LlmResponse> {
-    if (options.streamOnly) {
-      for await (const event of stream(request, callOptions, extra)) if (event.type === 'done') return event.response;
-      throw new LlmError('malformed_response');
-    }
+    if (options.streamOnly) return streamedResponse(stream(request, callOptions, extra), 'gemini');
     const model = modelId(request.model);
     const attempt = start(callOptions);
-    try {
+    return withAttempt(attempt, async () => {
       const response = await attempt.guard(ai.models.generateContent({ model, contents: request.contents.map(toSdkContent), config: buildConfig(request, attempt.signal, extra) }));
       assertNotBlocked(response);
       const candidate = response.candidates?.[0];
       return buildResponse(model, (candidate?.content?.parts ?? []).map(fromSdkPart), candidate?.finishReason, usageOf(response));
-    } catch (error) { throw attempt.translate(error); } finally { attempt.dispose(); }
+    });
   }
 
   async function* stream(request: LlmRequest, callOptions?: LlmCallOptions, extra?: GenerateContentConfig): AsyncGenerator<LlmStreamEvent> {
@@ -271,12 +257,12 @@ export function createGeminiLlmClient(options: GeminiLlmClientOptions): LlmClien
     },
     async listModels(callOptions?: LlmCallOptions): Promise<LlmModel[]> {
       const attempt = start(callOptions);
-      try {
+      return withAttempt(attempt, async () => {
         const pager = await attempt.guard(ai.models.list({ config: { pageSize: 1000, abortSignal: attempt.signal } }));
         const models: Model[] = [...pager.page];
         for (let page = 1; page < MAX_MODEL_PAGES && pager.hasNextPage(); page++) models.push(...await attempt.guard(pager.nextPage()));
         return models.filter((m) => typeof m.name === 'string' && m.name).map(toLlmModel);
-      } catch (error) { throw attempt.translate(error); } finally { attempt.dispose(); }
+      });
     },
   };
 }

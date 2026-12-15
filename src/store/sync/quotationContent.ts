@@ -33,7 +33,6 @@ export function registerImageRef(dataUrl: string, ref: string): void {
   if (knownRefs.size >= MAX_KNOWN_REFS) knownRefs.delete(knownRefs.keys().next().value!);
   knownRefs.set(dataUrl, ref);
 }
-export const knownImageRef = (dataUrl: string): string | undefined => knownRefs.get(dataUrl);
 
 /**
  * Inline images and attachment references the server refused for good (413/415/other non-retryable 4xx): an image
@@ -59,7 +58,6 @@ export function quotationImageSlots(content: QuotationContent): { slot: Quotatio
   ];
   return slots.filter((s): s is { slot: QuotationImageSlot; image: string; label: string } => !!s.image);
 }
-export function quotationImages(content: QuotationContent): string[] { return quotationImageSlots(content).map((s) => s.image); }
 
 /** What the API accepts: images travel as `asset:sha256:` references (an image never hashed is sent empty). Never mutates. */
 export function publishableContent(record: QuotationContent): QuotationContent {

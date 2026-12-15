@@ -10,7 +10,7 @@
 // Lo que cambia de un modelo a otro (docs: thinking, structured-outputs, preserved-thinking/prefix-checks) está en `profileOf`.
 import Anthropic from '@anthropic-ai/sdk';
 import { jsonSchemaOutputFormat } from '@anthropic-ai/sdk/helpers/json-schema';
-import { assembleResponse, attemptTimeout, DEFAULT_LLM_TIMEOUT_MS, MAX_MODEL_PAGES, modelId as cleanModelId, parseJsonObject, startAttempt } from './adapterSupport';
+import { assembleResponse, attemptTimeout, DEFAULT_LLM_TIMEOUT_MS, MAX_MODEL_PAGES, modelId as cleanModelId, parseJsonObject, startAttempt, streamedResponse, withAttempt, type LlmAdapterOptions } from './adapterSupport';
 import { LlmError, llmErrorFromAnthropicHttp, type LlmErrorDetails, type LlmErrorKind } from './errors';
 import { ANTHROPIC_PART_TAG, isAnthropicPart } from './types';
 import type {
@@ -24,17 +24,7 @@ export const DEFAULT_ANTHROPIC_MAX_TOKENS = 64_000;
 /** Herramienta con la que Claude devuelve una salida cuyo esquema no admite `output_config.format`. */
 export const STRUCTURED_TOOL_NAME = 'entregar_resultado';
 
-export interface AnthropicLlmClientOptions {
-  apiKey: string;
-  /** fetch inyectable (pruebas, proxy de la organización); por defecto el global. */
-  fetch?: LlmFetch;
-  defaultTimeoutMs?: number;
-  /** Otro servidor con las mismas rutas (el proxy de la organización); por defecto Anthropic. */
-  baseUrl?: string;
-  /** `generate` y `structured` también piden por streaming y devuelven la respuesta completa. */
-  streamOnly?: boolean;
-  /** Último paso de todo error, para concretar su texto según el camino. */
-  mapError?: (error: LlmError) => LlmError;
+export interface AnthropicLlmClientOptions extends LlmAdapterOptions {
   defaultHeaders?: Record<string, string>;
 }
 
@@ -320,18 +310,15 @@ export function createAnthropicLlmClient(options: AnthropicLlmClientOptions): Ll
   const sdkOptions = (signal: AbortSignal, callOptions: LlmCallOptions | undefined) => ({ signal, timeout: Math.ceil(attemptTimeout(callOptions, defaultTimeoutMs)) + 10_000 });
 
   async function generate(request: LlmRequest, callOptions?: LlmCallOptions, output?: StructuredOutput): Promise<LlmResponse> {
-    if (options.streamOnly) {
-      for await (const event of stream(request, callOptions, output)) if (event.type === 'done') return event.response;
-      throw fail('malformed_response');
-    }
+    if (options.streamOnly) return streamedResponse(stream(request, callOptions, output), 'anthropic');
     const model = modelId(request.model);
     const attempt = start(callOptions);
-    try {
+    return withAttempt(attempt, async () => {
       const message = await attempt.guard(client.messages.create({ ...buildParams(model, request, output), stream: false }, sdkOptions(attempt.signal, callOptions)));
       // Un 200 que no es de la API (la página de un proxy) llega como texto.
       if (!Array.isArray(message?.content)) throw fail('malformed_response');
       return buildResponse(model, message.content.map(partOf), message.stop_reason, usageOf(message.usage));
-    } catch (error) { throw attempt.translate(error); } finally { attempt.dispose(); }
+    });
   }
 
   async function* stream(request: LlmRequest, callOptions?: LlmCallOptions, output?: StructuredOutput): AsyncGenerator<LlmStreamEvent> {
@@ -437,7 +424,7 @@ export function createAnthropicLlmClient(options: AnthropicLlmClientOptions): Ll
     },
     async listModels(callOptions?: LlmCallOptions): Promise<LlmModel[]> {
       const attempt = start(callOptions);
-      try {
+      return withAttempt(attempt, async () => {
         let page = await attempt.guard(client.models.list({ limit: 100 }, sdkOptions(attempt.signal, callOptions)));
         const models = [...page.getPaginatedItems()];
         for (let n = 1; n < MAX_MODEL_PAGES && page.hasNextPage(); n++) {
@@ -445,7 +432,7 @@ export function createAnthropicLlmClient(options: AnthropicLlmClientOptions): Ll
           models.push(...page.getPaginatedItems());
         }
         return models.filter((m) => typeof m.id === 'string' && m.id && m.lifecycle !== 'retired').map(toLlmModel);
-      } catch (error) { throw attempt.translate(error); } finally { attempt.dispose(); }
+      });
     },
   };
 }
