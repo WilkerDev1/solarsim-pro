@@ -9,24 +9,14 @@
  * TypeScript puro: lo usan la app (render y editor), el Worker del visor y las pruebas en node.
  */
 
-export interface RichInline {
-  text: string;
-  bold?: boolean;
-  italic?: boolean;
-}
+export interface RichInline { text: string; bold?: boolean; italic?: boolean; }
 
 /** Una línea es una secuencia de fragmentos con estilo. */
 export type RichLine = RichInline[];
 
-export type RichBlock =
-  | { type: 'paragraph'; lines: RichLine[]; tight?: boolean }
-  | { type: 'list'; items: RichLine[]; tight?: boolean };
+export type RichBlock = { type: 'paragraph'; lines: RichLine[]; tight?: boolean } | { type: 'list'; items: RichLine[]; tight?: boolean };
 
-export interface SanitizeOptions {
-  format?: 'plain' | 'rich';
-  multiline?: boolean;
-  maxLength?: number;
-}
+export interface SanitizeOptions { format?: 'plain' | 'rich'; multiline?: boolean; maxLength?: number; }
 
 const BULLET_LINE = /^\s*(?:-|•)\s+(.*)$/;
 const BOLD = /\*\*((?:\*[^*\n]+\*|[^*\n])+?)\*\*/g;
@@ -68,17 +58,14 @@ export function parseInlineRichText(line: string): RichLine {
   return mergeInlines(out);
 }
 
-function sameStyle(a: RichInline, b: RichInline) {
-  return !!a.bold === !!b.bold && !!a.italic === !!b.italic;
-}
+function sameStyle(a: RichInline, b: RichInline) { return !!a.bold === !!b.bold && !!a.italic === !!b.italic; }
 
 function mergeInlines(segments: RichInline[]): RichLine {
   const out: RichInline[] = [];
   for (const segment of segments) {
     if (!segment.text) continue;
     const previous = out[out.length - 1];
-    if (previous && sameStyle(previous, segment)) previous.text += segment.text;
-    else out.push({ ...segment });
+    if (previous && sameStyle(previous, segment)) previous.text += segment.text; else out.push({ ...segment });
   }
   return out;
 }
@@ -96,8 +83,7 @@ export function parseRichText(source: string | null | undefined): RichBlock[] {
       const previous = blocks[blocks.length - 1];
       const extend = tight && previous && previous.type === (bullet ? 'list' : 'paragraph');
       if (extend) {
-        if (previous.type === 'list') previous.items.push(line);
-        else previous.lines.push(line);
+        if (previous.type === 'list') previous.items.push(line); else previous.lines.push(line);
       } else {
         blocks.push(bullet ? { type: 'list', items: [line], ...(tight ? { tight } : {}) } : { type: 'paragraph', lines: [line], ...(tight ? { tight } : {}) });
       }
@@ -131,20 +117,15 @@ function serializeInline(line: RichLine): string {
 }
 
 export function serializeRichText(blocks: RichBlock[]): string {
-  return blocks
-    .map((block, index) => {
+  return blocks.map((block, index) => {
       const separator = index === 0 ? '' : block.tight ? '\n' : '\n\n';
-      const body = block.type === 'list'
-        ? block.items.map((item) => `- ${serializeInline(item)}`).join('\n')
-        : block.lines.map(serializeInline).join('\n');
+      const body = block.type === 'list' ? block.items.map((item) => `- ${serializeInline(item)}`).join('\n') : block.lines.map(serializeInline).join('\n');
       return separator + body;
     })
     .join('');
 }
 
-function normalizeNewlines(source: string) {
-  return source.replace(/\r\n?/g, '\n');
-}
+function normalizeNewlines(source: string) { return source.replace(/\r\n?/g, '\n'); }
 
 /** Normaliza texto de usuario o del portapapeles al subconjunto admitido. */
 export function sanitizeRichText(source: string | null | undefined, options: SanitizeOptions = {}): string {
@@ -154,12 +135,7 @@ export function sanitizeRichText(source: string | null | undefined, options: San
     .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '')
     .replace(/[\t ]/g, ' ');
   if (!multiline) text = text.replace(/\n+/g, ' ');
-  text = text
-    .split('\n')
-    .map((line) => line.replace(/ {2,}/g, ' ').replace(/^ +| +$/g, ''))
-    .join('\n')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
+  text = text.split('\n').map((line) => line.replace(/ {2,}/g, ' ').replace(/^ +| +$/g, '')).join('\n').replace(/\n{3,}/g, '\n\n').trim();
   const canonical = (value: string) => (format === 'plain' ? richTextToPlain(value, { bullet: '- ' }) : serializeRichText(parseRichText(value)));
   let result = canonical(text).trim();
   if (maxLength !== undefined && result.length > maxLength) result = canonical(result.slice(0, maxLength)).trim();
@@ -169,8 +145,7 @@ export function sanitizeRichText(source: string | null | undefined, options: San
 /** Proyección sin formato (búsqueda, etiquetas, herramientas de IA). */
 export function richTextToPlain(source: string | null | undefined, options: { bullet?: string } = {}): string {
   const bullet = options.bullet ?? '• ';
-  return parseRichText(source)
-    .map((block, index) => {
+  return parseRichText(source).map((block, index) => {
       const separator = index === 0 ? '' : block.tight ? '\n' : '\n\n';
       const text = (line: RichLine) => line.map((segment) => segment.text).join('');
       const body = block.type === 'list' ? block.items.map((item) => bullet + text(item)).join('\n') : block.lines.map(text).join('\n');
@@ -205,13 +180,10 @@ export function renderRichTextHtml(source: string | null | undefined, options: R
   }).join('');
   const blocks = parseRichText(source);
   if (inlineOnly && blocks.length === 1 && blocks[0].type === 'paragraph') return blocks[0].lines.map(inline).join('<br>');
-  return blocks
-    .map((block, index) => {
+  return blocks.map((block, index) => {
       const gap = index > 0 && !block.tight ? ` style="display:block;margin-top:${paragraphGap}"` : ' style="display:block"';
       if (block.type === 'paragraph') return `<span${gap}>${block.lines.map(inline).join('<br>')}</span>`;
-      const items = block.items
-        .map((item) => `<span style="display:flex;gap:0.4em"><span>•</span><span>${inline(item)}</span></span>`)
-        .join('');
+      const items = block.items.map((item) => `<span style="display:flex;gap:0.4em"><span>•</span><span>${inline(item)}</span></span>`).join('');
       return `<span${gap}>${items}</span>`;
     })
     .join('');
@@ -247,10 +219,7 @@ export function serializeEditableDom(root: NodeLike, options: SanitizeOptions = 
     lines.push(current);
     current = { segments: [], bullet: false };
   };
-  const boundary = () => {
-    if (hasContent()) pushLine();
-    else current = { segments: [], bullet: false };
-  };
+  const boundary = () => { if (hasContent()) pushLine(); else current = { segments: [], bullet: false }; };
   const blank = () => {
     boundary();
     if (lines.length) lines.push({ segments: [], bullet: false });
@@ -271,9 +240,7 @@ export function serializeEditableDom(root: NodeLike, options: SanitizeOptions = 
     }
     const nextBold = bold || name === 'B' || name === 'STRONG' || isBoldStyle(node.style?.fontWeight);
     const nextItalic = italic || name === 'I' || name === 'EM' || node.style?.fontStyle === 'italic';
-    const children = () => {
-      for (let i = 0; i < node.childNodes.length; i++) walk(node.childNodes[i], nextBold, nextItalic);
-    };
+    const children = () => { for (let i = 0; i < node.childNodes.length; i++) walk(node.childNodes[i], nextBold, nextItalic); };
     if (name === 'P') {
       blank();
       children();
@@ -308,8 +275,7 @@ export function richTextToEditorHtml(source: string | null | undefined): string 
   }).join('');
   const blocks = parseRichText(source);
   if (!blocks.length) return '<div><br></div>';
-  return blocks
-    .map((block, index) => {
+  return blocks.map((block, index) => {
       const gap = index > 0 && !block.tight ? '<div><br></div>' : '';
       if (block.type === 'list') return `${gap}<ul>${block.items.map((item) => `<li>${inline(item) || '<br>'}</li>`).join('')}</ul>`;
       return gap + block.lines.map((line) => `<div>${inline(line) || '<br>'}</div>`).join('');

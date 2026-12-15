@@ -8,10 +8,7 @@
  */
 
 export type ClientIpHeader = 'cf-connecting-ip' | 'x-forwarded-for';
-export interface ClientIpConfig {
-  trustedProxies: readonly string[];
-  header?: ClientIpHeader;
-}
+export interface ClientIpConfig { trustedProxies: readonly string[]; header?: ClientIpHeader; }
 
 const IPV4 = /^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/;
 
@@ -24,9 +21,7 @@ export function normalizeIp(value: unknown): string | null {
   return ipv6ToBigInt(ip) === null ? null : ip;
 }
 
-function ipv4ToBigInt(ip: string): bigint {
-  return ip.split('.').reduce((acc, part) => (acc << 8n) + BigInt(Number(part)), 0n);
-}
+function ipv4ToBigInt(ip: string): bigint { return ip.split('.').reduce((acc, part) => (acc << 8n) + BigInt(Number(part)), 0n); }
 
 function ipv6ToBigInt(ip: string): bigint | null {
   if (!/^[0-9a-f:.]+$/.test(ip) || !ip.includes(':') || ip.split('::').length > 2) return null;

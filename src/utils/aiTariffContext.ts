@@ -13,11 +13,7 @@ export interface TariffSource {
 }
 
 export function getTariffSource(matrix: GlobalTariffMatrix, tariff: UtilityTariffDetails): TariffSource {
-  return tariff.source || {
-    resolutionCode: matrix.resolutionCode,
-    effectiveDate: matrix.effectiveDate,
-    publishedBy: matrix.publishedBy,
-  };
+  return tariff.source || { resolutionCode: matrix.resolutionCode, effectiveDate: matrix.effectiveDate, publishedBy: matrix.publishedBy };
 }
 
 /** Periodo de vigencia de los pliegos conocidos: pasado el último día, el contexto IA pide confirmar tarifas. */

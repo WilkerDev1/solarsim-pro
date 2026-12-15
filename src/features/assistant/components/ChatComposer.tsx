@@ -187,9 +187,5 @@ export function ChatComposer(props: ComposerProps) {
 
 export function ScrollToLatest({ visible, onClick }: { visible: boolean; onClick: () => void }) {
   if (!visible) return null;
-  return (
-    <button type="button" className="chat-scroll-latest" onClick={onClick}>
-      <ArrowDown size={14} aria-hidden />Ir al final
-    </button>
-  );
+  return (<button type="button" className="chat-scroll-latest" onClick={onClick}><ArrowDown size={14} aria-hidden />Ir al final</button>);
 }

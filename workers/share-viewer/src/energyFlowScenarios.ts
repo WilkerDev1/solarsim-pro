@@ -117,11 +117,8 @@ function describeFlows(prefix: string, f: Flows, trimmedForZeroExport: boolean, 
 function buildLines(f: Flows, hybrid: boolean, gridConnected: boolean): ModeScenario['lines'] {
   const houseServed = f.solarHouse + f.batteryHouse + f.gridHouse;
   const values = {
-    sun: f.solarHouse + f.solarBattery + f.exported,
-    inverter: f.solarHouse + f.exported + f.batteryHouse,
-    battery: f.solarBattery + f.batteryHouse,
-    house: houseServed,
-    grid: f.exported + f.gridHouse,
+    sun: f.solarHouse + f.solarBattery + f.exported, inverter: f.solarHouse + f.exported + f.batteryHouse, battery: f.solarBattery + f.batteryHouse,
+    house: houseServed, grid: f.exported + f.gridHouse,
   };
   const max = Math.max(...Object.values(values), 0.0001);
   const line = (value: number, color: FlowColor, reverse = false): FlowLine => {
@@ -159,10 +156,8 @@ export function energyFlowScenarios(input: EnergyFlowScenarioInput): ModeScenari
   }): ModeScenario => {
     const house = f.solarHouse + f.batteryHouse + f.gridHouse;
     const batteryState: BatteryState | undefined = !hybrid ? undefined : o.batteryFull && f.batteryHouse <= 0 ? 'full'
-      : o.batteryEmpty && f.batteryHouse <= 0 && f.solarBattery <= 0 ? 'empty'
-      : f.batteryHouse > 0 ? 'discharging' : f.solarBattery > 0 ? 'charging' : 'idle';
-    const gridState: GridState = o.noGrid ? 'none' : !o.gridConnected ? 'disconnected'
-      : f.exported > 0 ? 'export' : f.gridHouse > 0 ? 'import' : 'idle';
+      : o.batteryEmpty && f.batteryHouse <= 0 && f.solarBattery <= 0 ? 'empty' : f.batteryHouse > 0 ? 'discharging' : f.solarBattery > 0 ? 'charging' : 'idle';
+    const gridState: GridState = o.noGrid ? 'none' : !o.gridConnected ? 'disconnected' : f.exported > 0 ? 'export' : f.gridHouse > 0 ? 'import' : 'idle';
     return {
       mode, label: o.label, title: o.title, description: o.description, note: o.note, pill: o.pill,
       night: o.night, inverterState: o.inverterState, gridState, batteryState,

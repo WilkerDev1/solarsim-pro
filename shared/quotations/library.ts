@@ -7,6 +7,7 @@ import { isAssetRef } from '../documentAssets.js';
 import { DOCUMENT_IMAGE_TYPES, checkDocumentDataUrl } from '../fileSignatures.js';
 import { QUOTATION_LIMITS, isIsoDate, validateQuotationDesign } from './validation.js';
 import type { QuotationContent, QuotationDesign } from './types.js';
+import { isRecord } from '../text.js';
 
 export type QuotationSignatureKind = 'signature' | 'stamp';
 /** Diseño que guarda una plantilla: el de la cotización sin el enlace a la plantilla. */
@@ -63,7 +64,6 @@ export const QUOTATION_LIBRARY_LIMITS = {
 
 export type LibraryValidation<T> = { ok: true; value: T } | { ok: false; error: string };
 
-const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
 const INVALID_TEXT = /\u0000|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/;
 
 function text(raw: unknown, max: number, what: string): string | { error: string } {
@@ -144,9 +144,7 @@ export function defaultQuotationTemplate<T extends QuotationTemplateContent & { 
 export function defaultQuotationSignature<T extends QuotationSignatureContent & { updatedAt: string; id: string }>(
   signatures: readonly T[],
   kind: QuotationSignatureKind,
-): T | undefined {
-  return signatures.filter((s) => s.kind === kind && s.isDefault).sort(newestFirst)[0];
-}
+): T | undefined { return signatures.filter((s) => s.kind === kind && s.isDefault).sort(newestFirst)[0]; }
 
 /** Diseño de una cotización con la plantilla elegida (enlazada por `templateId`); los textos no se tocan. */
 export function designFromTemplate(template: Pick<QuotationTemplate, 'id' | 'design'>): QuotationDesign {

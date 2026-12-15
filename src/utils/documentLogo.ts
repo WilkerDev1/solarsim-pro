@@ -5,11 +5,9 @@ import { ELECTSUN_LOGO_COLOR_BASE64, ELECTSUN_LOGO_WHITE_BASE64 } from '../asset
 export function documentLogo(customization: DocumentCustomization, position: 'cover' | 'header'): string | undefined {
   if (position === 'cover') {
     return customization.coverLogoBase64 || customization.headerLogoBase64 ||
-      (customization.coverLogoBase64 === undefined && customization.headerLogoBase64 === undefined
-        ? ELECTSUN_LOGO_COLOR_BASE64 : undefined);
+      (customization.coverLogoBase64 === undefined && customization.headerLogoBase64 === undefined ? ELECTSUN_LOGO_COLOR_BASE64 : undefined);
   }
-  return customization.headerLogoBase64 ||
-    (customization.headerLogoBase64 === undefined ? ELECTSUN_LOGO_WHITE_BASE64 : undefined);
+  return customization.headerLogoBase64 || (customization.headerLogoBase64 === undefined ? ELECTSUN_LOGO_WHITE_BASE64 : undefined);
 }
 
 /** Web never falls back to the PDF header: it may be white on a white page. */

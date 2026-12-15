@@ -25,12 +25,7 @@ export interface QuotationLine {
 }
 
 /** Descuento global: `fixed` en centavos, `percentage` de 0 a 100 sobre el subtotal. */
-export interface QuotationDiscount {
-  id: string;
-  label: string;
-  type: 'fixed' | 'percentage';
-  value: number;
-}
+export interface QuotationDiscount { id: string; label: string; type: 'fixed' | 'percentage'; value: number; }
 
 /** Datos del cliente tal como se imprimen; independientes del registro de clientes. */
 export interface QuotationPrintedClient {
@@ -150,13 +145,7 @@ export interface Quotation extends QuotationContent {
   updatedAt: string;
 }
 
-export const DEFAULT_QUOTATION_DESIGN: QuotationDesign = {
-  layout: 'clasica',
-  accent: '#087b58',
-  typography: 'sans',
-  showSignature: true,
-  showStamp: true,
-};
+export const DEFAULT_QUOTATION_DESIGN: QuotationDesign = { layout: 'clasica', accent: '#087b58', typography: 'sans', showSignature: true, showStamp: true };
 
 /**
  * Borrador vacío. La fecha entra como argumento (shared no lee relojes) y la tasa de cambio sale de

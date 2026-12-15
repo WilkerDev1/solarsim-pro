@@ -19,18 +19,9 @@ export const DEFERRED_BOOTSTRAP_STEPS = ['priceObservations', 'aiKey'] as const;
 export type DeferredBootstrapStep = (typeof DEFERRED_BOOTSTRAP_STEPS)[number];
 
 export const BOOTSTRAP_STEP_LABELS: Record<CriticalBootstrapStep | DeferredBootstrapStep, string> = {
-  account: 'Cuenta',
-  policy: 'Funciones de la organización',
-  company: 'Empresa y marca',
-  folders: 'Carpetas',
-  clients: 'Clientes',
-  projects: 'Propuestas',
-  quotations: 'Cotizaciones',
-  quotationLibrary: 'Plantillas, firmas y sellos',
-  catalog: 'Catálogo de equipos',
-  tariffs: 'Tarifas',
-  priceObservations: 'Historial de precios',
-  aiKey: 'Clave de IA de la organización',
+  account: 'Cuenta', policy: 'Funciones de la organización', company: 'Empresa y marca', folders: 'Carpetas', clients: 'Clientes',
+  projects: 'Propuestas', quotations: 'Cotizaciones', quotationLibrary: 'Plantillas, firmas y sellos', catalog: 'Catálogo de equipos',
+  tariffs: 'Tarifas', priceObservations: 'Historial de precios', aiKey: 'Clave de IA de la organización',
 };
 
 /**
@@ -187,11 +178,7 @@ export async function runDeferredBootstrap(deps: DeferredDeps): Promise<Record<D
     while (tries < attempts) {
       if (!deps.isCurrent()) return 'stale';
       tries++;
-      try {
-        last = await deps.steps[step]();
-      } catch (error) {
-        last = { ok: false, error: messageOf(error) };
-      }
+      try { last = await deps.steps[step](); } catch (error) { last = { ok: false, error: messageOf(error) }; }
       if (!deps.isCurrent()) return 'stale';
       if (last.ok) break;
       if (tries < attempts) await deps.wait(backoff[Math.min(tries - 1, backoff.length - 1)] ?? 0);
@@ -220,9 +207,7 @@ export function migrateAccessBootstrap(stored: unknown, hasUser: boolean, scope:
   if (stored && typeof stored === 'object') {
     const value = stored as Partial<AccessBootstrap>;
     if ((value.status === 'pending' || value.status === 'done') && typeof value.scope === 'string') {
-      const completedSteps = Array.isArray(value.completedSteps)
-        ? CRITICAL_BOOTSTRAP_STEPS.filter((step) => value.completedSteps!.includes(step))
-        : [];
+      const completedSteps = Array.isArray(value.completedSteps) ? CRITICAL_BOOTSTRAP_STEPS.filter((step) => value.completedSteps!.includes(step)) : [];
       const doneScopes = Array.isArray(value.doneScopes) ? [...new Set(value.doneScopes.filter((item): item is string => typeof item === 'string' && item !== 'local'))] : [];
       const marker: AccessBootstrap = { scope: value.scope, status: value.status, completedAt: typeof value.completedAt === 'string' ? value.completedAt : null, completedSteps, ...(doneScopes.length ? { doneScopes } : {}) };
       return hasUser && value.scope !== scope ? bootstrapForSignIn(marker, scope) : marker;

@@ -36,9 +36,7 @@ export const announceActivities = (ids: readonly string[], activity: readonly { 
 
 /** Texto para el anuncio (aria-live) de los cambios de textos recién aplicados; vacío si ninguno lleva propuesta. */
 export function announceAppliedChanges(entries: readonly { title: string; subject?: ChangeSubject; changes: readonly AgentChange[] }[]): string {
-  return entries
-    .filter((e) => e.subject)
-    .map((e) => {
+  return entries.filter((e) => e.subject).map((e) => {
       const s = e.subject!;
       const head = s.outsideOpen ? `Cambio aplicado en otra propuesta: ${s.label}.` : `Cambio aplicado en ${s.label}.`;
       const shown = e.changes.slice(0, 4).map((c) => `${c.label}: ${c.value}`).join('. ');

@@ -41,9 +41,7 @@ export function draftFromOffer(offer: EquipmentSupplierPrice | undefined, defaul
   };
 }
 
-export type OfferValidation =
-  | { ok: true }
-  | { ok: false; field: 'supplierName' | 'amount' | 'rate'; error: string; existingId?: string };
+export type OfferValidation = { ok: true } | { ok: false; field: 'supplierName' | 'amount' | 'rate'; error: string; existingId?: string };
 
 /** Proveedor obligatorio y sin otra oferta en el equipo, importe > 0 y, en RD$, tasa > 0. */
 export function validateOfferDraft(draft: OfferDraft, offers: readonly EquipmentSupplierPrice[], editingId?: string): OfferValidation {
@@ -93,15 +91,12 @@ export function buildOffer(draft: OfferDraft, original: EquipmentSupplierPrice |
   out.supplierName = draft.supplierName.trim();
   out.priceUSD = priceUSD;
   out.currency = draft.currency;
-  if (draft.currency === 'DOP') out.priceDOP = amount;
-  else delete out.priceDOP;
+  if (draft.currency === 'DOP') out.priceDOP = amount; else delete out.priceDOP;
   out.stockStatus = draft.stockStatus;
   const sku = draft.sku.trim();
   const notes = draft.notes.trim();
-  if (sku) out.sku = sku;
-  else delete out.sku;
-  if (notes) out.notes = notes;
-  else delete out.notes;
+  if (sku) out.sku = sku; else delete out.sku;
+  if (notes) out.notes = notes; else delete out.notes;
   out.updatedAt = now;
   out.source = samePrice ? (original?.source ?? 'manual') : 'manual';
   return out as unknown as EquipmentSupplierPrice & { id: string };

@@ -3,11 +3,7 @@ import { fetchEquipmentAsset } from '../../services/equipmentAssetService';
 import { sniffAssetMimeType, type EquipmentPreviewSource } from './previewSource';
 
 /** Who is asking: the workspace scope keys the cache, the credentials only reach the server request. */
-export interface PreviewSession {
-  scope: string;
-  serverUrl: string;
-  authToken: string | null;
-}
+export interface PreviewSession { scope: string; serverUrl: string; authToken: string | null; }
 
 export const ASSET_FETCH_TIMEOUT_MS = 15_000;
 

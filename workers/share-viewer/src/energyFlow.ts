@@ -13,12 +13,7 @@ type IconKey = keyof typeof ICONS;
 interface Palette { fill: string; ring: string; icon: string }
 // Colores como variables CSS (valores claro/oscuro en theme.ts): un nodo nuevo que use PALETTE hereda el tema.
 const tone = (name: string): Palette => ({ fill: `var(--ef-${name}-fill)`, ring: `var(--ef-${name}-ring)`, icon: `var(--ef-${name}-icon)` });
-const PALETTE: Record<'sun' | 'battery' | 'grid' | 'muted', Palette> = {
-  sun: tone('sun'),
-  battery: tone('battery'),
-  grid: tone('grid'),
-  muted: tone('muted'),
-};
+const PALETTE: Record<'sun' | 'battery' | 'grid' | 'muted', Palette> = { sun: tone('sun'), battery: tone('battery'), grid: tone('grid'), muted: tone('muted') };
 const FLOW_HEX: Record<FlowColor, string> = { o: 'var(--ef-flow-o)', g: 'var(--ef-flow-g)', b: 'var(--ef-flow-b)' };
 
 interface NodeInfo { key: 'sun' | 'battery' | 'grid' | 'house'; icon: IconKey; pal: Palette; value: string; label: string; muted: boolean }

@@ -2,12 +2,7 @@
 export const REMOTE_TOKEN_PLACEHOLDER = '<TOKEN>';
 export const REMOTE_TOKEN_ENV = 'SOLARSIM_REMOTE_MCP_TOKEN';
 
-export interface RemoteMcpSnippets {
-  claudeCode: string;
-  codex: string;
-  codexEnv: string;
-  geminiCli: string;
-}
+export interface RemoteMcpSnippets { claudeCode: string; codex: string; codexEnv: string; geminiCli: string; }
 
 export function buildRemoteMcpSnippets(url: string): RemoteMcpSnippets {
   return {

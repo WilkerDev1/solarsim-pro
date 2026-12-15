@@ -26,9 +26,5 @@ export function CardHead({ icon: Icon, title, chip }: { icon: LucideIcon; title:
 /** Filas «etiqueta → valor» separadas por una línea fina (nunca baldosas de métricas). */
 export function CardRows({ items }: { items: readonly { label: string; value: string }[] }) {
   if (!items.length) return null;
-  return (
-    <dl className="ai-card-rows">
-      {items.map((item) => <div key={item.label}><dt>{item.label}</dt><dd>{item.value}</dd></div>)}
-    </dl>
-  );
+  return (<dl className="ai-card-rows">{items.map((item) => <div key={item.label}><dt>{item.label}</dt><dd>{item.value}</dd></div>)}</dl>);
 }

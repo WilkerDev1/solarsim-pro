@@ -7,8 +7,6 @@
 import type { QuotationContent } from './types.js';
 
 export const LOCAL_ONLY_FIELDS = ['alsoSeparate', 'dismissedSourceDocuments'] as const;
-export type LocalOnlyField = (typeof LOCAL_ONLY_FIELDS)[number];
-
 /**
  * `stored` sin los campos solo locales que faltan en `incoming` (los adjuntos se emparejan por id). Si un PUT de una
  * cotización bloqueada coincide con esto salvo el estado, solo difiere de lo guardado en que un cliente que no conoce

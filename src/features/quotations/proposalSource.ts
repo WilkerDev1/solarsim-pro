@@ -121,9 +121,7 @@ export function clip(value: string | undefined | null, max: number): string {
 }
 const round2 = (value: number) => Math.round(value * 100) / 100;
 /** Base gravada en centavos cuyo ITBIS (redondeado como en `computeQuotationTotals`) es exactamente `taxCents`. */
-function taxableBaseForTax(taxCents: number): number {
-  return taxCents > 0 ? Math.round(taxCents / ITBIS_RATE) : 0;
-}
+function taxableBaseForTax(taxCents: number): number { return taxCents > 0 ? Math.round(taxCents / ITBIS_RATE) : 0; }
 
 /** Texto del documento de la propuesta, ya resuelto y en texto plano. */
 function documentText(project: ProjectSimulation, ctx: ReturnType<typeof buildDocumentTextContext>, key: string): string {
@@ -594,9 +592,7 @@ export function proposalSourceDocuments(project: ProjectSimulation): { attachmen
   return { attachments, omitted };
 }
 
-export type ProposalConversion =
-  | { ok: true; value: QuotationContent; build: ProposalSourceBuild }
-  | { ok: false; error: string; build: ProposalSourceBuild };
+export type ProposalConversion = { ok: true; value: QuotationContent; build: ProposalSourceBuild } | { ok: false; error: string; build: ProposalSourceBuild };
 
 /**
  * Contenido del borrador (`quotationFromProposal`, ya validado). Un logo del membrete que la cotización no admite

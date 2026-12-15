@@ -1,10 +1,5 @@
-export type AssistantSection =
-  'client' | 'specs' | 'rates' | 'financials' | 'consumption' | 'equipment';
-export interface AssistantEdit {
-  section: AssistantSection;
-  field: string;
-  value: unknown;
-}
+export type AssistantSection = 'client' | 'specs' | 'rates' | 'financials' | 'consumption' | 'equipment';
+export interface AssistantEdit { section: AssistantSection; field: string; value: unknown; }
 export interface AssistantAction {
   id: string;
   kind: 'project' | 'equipment';
@@ -16,18 +11,6 @@ export interface AssistantAction {
   fingerprint: string;
   owner: string;
 }
-export interface AssistantCard {
-  kind: 'project' | 'equipment';
-  id: string;
-  title: string;
-  detail: string;
-}
-export interface AssistantToolCall {
-  name: string;
-  args: Record<string, unknown>;
-}
-export interface AssistantToolResult {
-  data: unknown;
-  cards?: AssistantCard[];
-  action?: AssistantAction;
-}
+export interface AssistantCard { kind: 'project' | 'equipment'; id: string; title: string; detail: string; }
+export interface AssistantToolCall { name: string; args: Record<string, unknown>; }
+export interface AssistantToolResult { data: unknown; cards?: AssistantCard[]; action?: AssistantAction; }

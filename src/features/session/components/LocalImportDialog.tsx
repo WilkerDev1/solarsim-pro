@@ -38,10 +38,7 @@ export const LocalImportView: React.FC<{
     <>
       {heading(`Tienes ${offerSubject(offer)} en este equipo`)}
       <p className={`m-0 mt-1.5 text-sm leading-relaxed ${mutedText}`}>Es trabajo guardado sin cuenta. La tuya es de solo lectura y no puede importarlo a Electsun: sigue archivado aquí hasta que entre en este equipo una cuenta que pueda editar.</p>
-      <div className="mt-5 flex flex-col gap-2">
-        <button type="button" onClick={onClose} className={primarySmallClass}>Entendido</button>
-        {exportLink}
-      </div>
+      <div className="mt-5 flex flex-col gap-2"><button type="button" onClick={onClose} className={primarySmallClass}>Entendido</button>{exportLink}</div>
     </>
   );
   if (stage === 'done') return (

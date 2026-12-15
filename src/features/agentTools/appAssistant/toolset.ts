@@ -43,11 +43,7 @@ const attachProposalFile: NativeHandler = async (args, ctx) => {
   const raw = await ATTACHMENT_TOOL_HANDLERS.attach_file_to_proposal(args, ctx);
   const proposalId = typeof args.proposalId === 'string' ? args.proposalId : undefined;
   const payload = (warning: string, data: unknown): ToolPayload => ({
-    ...(proposalId ? { proposalId } : {}),
-    changes: [],
-    results: { before: null, after: null },
-    warnings: [warning],
-    data,
+    ...(proposalId ? { proposalId } : {}), changes: [], results: { before: null, after: null }, warnings: [warning], data,
   });
   const plan = raw.plan;
   return {
@@ -66,16 +62,12 @@ const attachProposalFile: NativeHandler = async (args, ctx) => {
 
 /** Las herramientas propias: edición y navegación (`handlers.ts`), entregables (`deliverables.ts`), escáner (`scanner.ts`), lectura de archivos del chat, tarifas filtradas y anexos protegidos. */
 const OWN_HANDLERS: Record<string, NativeHandler> = {
-  ...APP_ASSISTANT_HANDLERS,
-  ...DELIVERABLES_HANDLERS,
-  ...SCAN_HANDLERS,
-  read_chat_file: readChatFile,
-  get_tariffs: getTariffs,
+  ...APP_ASSISTANT_HANDLERS, ...DELIVERABLES_HANDLERS, ...SCAN_HANDLERS, read_chat_file: readChatFile, get_tariffs: getTariffs,
   attach_file_to_proposal: attachProposalFile,
 };
 
 export { APP_ASSISTANT_TOOLSET, appAssistantToolDefinitions } from './definitions';
-export { operationsRenamePricedEquipment, operationsSetManualPrice, operationsTouchPricing, operationsWriteEquipmentCost } from './pricingOps';
+export { operationsRenamePricedEquipment, operationsTouchPricing, operationsWriteEquipmentCost } from './pricingOps';
 
 export interface AssistantToolResponse extends Required<Pick<ToolPayload, 'changes' | 'results' | 'warnings'>> {
   status: 'ok' | 'applied' | 'pending_confirmation' | 'error';
@@ -102,8 +94,10 @@ export function listAssistantToolset(): AgentToolDefinition[] {
 
 /** Herramientas compartidas cuyo `id` es el de una propuesta. */
 const PROPOSAL_BY_ID = new Set(['set_proposal_status', 'set_commercial_status', 'duplicate_proposal', 'move_proposal_to_trash', 'get_project', 'get_simulation']);
+const proposalIdOf = (name: string, args: Record<string, unknown>) =>
+  typeof args.proposalId === 'string' ? args.proposalId : PROPOSAL_BY_ID.has(name) && typeof args.id === 'string' ? args.id : undefined;
 function proposalOf(name: string, args: Record<string, unknown>) {
-  const id = typeof args.proposalId === 'string' ? args.proposalId : PROPOSAL_BY_ID.has(name) && typeof args.id === 'string' ? args.id : undefined;
+  const id = proposalIdOf(name, args);
   return id ? visibleAssistantProjects().find((p) => p.id === id) : undefined;
 }
 
@@ -129,8 +123,7 @@ const failed = (tool: string, code: string, message: string, extra: Partial<Assi
 
 async function runOwn(handler: NativeHandler, definition: AgentToolDefinition, args: Record<string, unknown>, ctx: AgentToolContext): Promise<AssistantToolResponse> {
   const name = definition.name;
-  const policy = store().agentPolicy[agentPolicyKey(ctx.source)];
-  if (policy[definition.kind] === 'deny') return failed(name, 'denied', 'Los permisos de agentes de este dispositivo no permiten esta acción.');
+  if (store().agentPolicy[agentPolicyKey(ctx.source)][definition.kind] === 'deny') return failed(name, 'denied', 'Los permisos de agentes de este dispositivo no permiten esta acción.');
   const errors = validateJsonSchema(definition.inputSchema, args);
   if (errors.length) return failed(name, 'invalid_arguments', errors.slice(0, 5).join(' '));
   if (ctx.signal?.aborted) return failed(name, 'cancelled', 'Solicitud cancelada.');
@@ -151,7 +144,7 @@ async function runOwn(handler: NativeHandler, definition: AgentToolDefinition, a
     return result;
   };
   const outcome: AgentToolOutcome = await runNativeTool(capture, effective, args, ctx, { scope });
-  const proposalId = typeof args.proposalId === 'string' ? args.proposalId : PROPOSAL_BY_ID.has(name) && typeof args.id === 'string' ? args.id : undefined;
+  const proposalId = proposalIdOf(name, args);
   switch (outcome.status) {
     case 'error': return response(name, 'error', preview?.error ? preview : undefined, { error: { code: outcome.code, message: outcome.message }, ...(proposalId ? { proposalId } : {}) });
     case 'ok': return response(name, preview?.error ? 'error' : 'ok', outcome.data as ToolPayload, { cards: outcome.cards });

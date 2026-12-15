@@ -13,8 +13,7 @@ const MAX_TOOLS = 200;
 const isSnapshot = (value: unknown): value is McpRendererSnapshot => {
   const tools = (value as McpRendererSnapshot | undefined)?.tools;
   return (
-    Array.isArray(tools) &&
-    tools.length <= MAX_TOOLS &&
+    Array.isArray(tools) && tools.length <= MAX_TOOLS &&
     tools.every((t) => t && typeof t.name === 'string' && typeof t.description === 'string' && KINDS.has(t.kind) && t.inputSchema && typeof t.inputSchema === 'object')
   );
 };
@@ -23,11 +22,7 @@ const isOutcome = (value: unknown): value is AgentToolOutcome =>
 
 /** Documents written next to the bundle by `scripts/buildMcpApps.mjs`; missing in a partial build, in which case no view is advertised. */
 const readCardHtml = (type: string): string | undefined => {
-  try {
-    return readFileSync(path.join(__dirname, 'mcp-apps', `${type}.html`), 'utf8');
-  } catch {
-    return undefined;
-  }
+  try { return readFileSync(path.join(__dirname, 'mcp-apps', `${type}.html`), 'utf8'); } catch { return undefined; }
 };
 
 export function createMcpController(getWindow: () => BrowserWindow | null): McpController {
@@ -66,21 +61,15 @@ export function registerMcpIpc(controller: McpController, getWindow: () => Brows
     if (!trusted(event) || typeof requestId !== 'string' || !isOutcome(outcome)) return;
     controller.bridge.respond(requestId, outcome);
   });
-  ipcMain.on('mcp:renderer-ready', (event, snapshot: unknown) => {
-    if (trusted(event) && isSnapshot(snapshot)) controller.bridge.setReady(snapshot);
-  });
+  ipcMain.on('mcp:renderer-ready', (event, snapshot: unknown) => { if (trusted(event) && isSnapshot(snapshot)) controller.bridge.setReady(snapshot); });
   // App se desmontó (p. ej. cerrar sesión vuelve a la puerta de acceso): las llamadas fallan ya con `renderer_not_ready`.
-  ipcMain.on('mcp:renderer-not-ready', (event) => {
-    if (trusted(event)) controller.bridge.rendererGone();
-  });
+  ipcMain.on('mcp:renderer-not-ready', (event) => { if (trusted(event)) controller.bridge.rendererGone(); });
 }
 
 /** A reload, crash or close drops the renderer's tool snapshot; it announces itself again when it is back. */
 export function watchMcpWindow(controller: McpController, window: BrowserWindow): void {
   const gone = () => controller.bridge.rendererGone();
-  window.webContents.on('did-start-navigation', (_event, _url, isInPlace, isMainFrame) => {
-    if (isMainFrame && !isInPlace) gone();
-  });
+  window.webContents.on('did-start-navigation', (_event, _url, isInPlace, isMainFrame) => { if (isMainFrame && !isInPlace) gone(); });
   window.webContents.on('render-process-gone', gone);
   window.on('closed', gone);
 }

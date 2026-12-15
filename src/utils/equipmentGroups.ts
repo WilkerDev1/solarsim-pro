@@ -2,6 +2,7 @@ import type { BatteryItemSpec, InverterItemSpec, PanelItemSpec, SystemSpecs } fr
 import type { SolarEquipmentItem } from '../types/equipment';
 import type { EquipmentKind } from '../../shared/equipment';
 import { DEFAULT_UNIT_PRICE_USD, LIST_KEY, applyLegacyEquipmentPatch, editEquipment, migrateLegacySpecs } from '../../shared/equipment';
+import { foldText } from '../../shared/text';
 
 /**
  * Compuertas del cliente sobre `shared/equipment` (ADR 0001). Los grupos (`panels`, `inverters`, `batteries`) son
@@ -14,9 +15,7 @@ export { DEFAULT_UNIT_PRICE_USD };
 type GroupItem = { panel: PanelItemSpec; inverter: InverterItemSpec; battery: BatteryItemSpec };
 
 export type EquipmentGroupEdit<K extends EquipmentKind> =
-  | { type: 'add'; item: GroupItem[K] }
-  | { type: 'update'; index: number; patch: Partial<GroupItem[K]> }
-  | { type: 'remove'; index: number };
+  | { type: 'add'; item: GroupItem[K] } | { type: 'update'; index: number; patch: Partial<GroupItem[K]> } | { type: 'remove'; index: number };
 
 /**
  * El parche de `updateSpecs` para una edición de grupo: solo la lista nueva del tipo (`editEquipment` hace la
@@ -31,19 +30,7 @@ export function editEquipmentGroup<K extends EquipmentKind>(specs: SystemSpecs, 
  * Mezcla un parche de specs y devuelve specs solo con grupos (`applyLegacyEquipmentPatch`): un parche con campos
  * sueltos del espejo se traduce al grupo y nunca se escribe. Un parche sin campos de equipo se mezcla tal cual.
  */
-export function normalizeEquipmentEdit(current: SystemSpecs, patch: Partial<SystemSpecs>): SystemSpecs {
-  return applyLegacyEquipmentPatch(current, patch);
-}
-
-/**
- * Specs de una propuesta NUEVA sacada del caso de referencia: los grupos de paneles no heredan la degradación de la
- * referencia (0.5 %). En modo simple `resolveAnnualDegradationPct` prioriza el valor del grupo sobre el del sistema,
- * así que ese 0.5 anularía en silencio lo que el usuario configuró. Sin valor propio, el grupo usa `specs.annualDegradation`.
- */
-export function withoutInheritedPanelDegradation(specs: SystemSpecs): SystemSpecs {
-  if (!specs.panels?.some((group) => group.annualDegradation !== undefined)) return specs;
-  return { ...specs, panels: specs.panels.map(({ annualDegradation: _inherited, ...group }) => group) };
-}
+export function normalizeEquipmentEdit(current: SystemSpecs, patch: Partial<SystemSpecs>): SystemSpecs { return applyLegacyEquipmentPatch(current, patch); }
 
 /** Catalog field that sizes each kind of group. */
 const MAGNITUDE = { panel: 'powerW', inverter: 'powerKW', battery: 'capacityKWh' } as const;
@@ -73,7 +60,7 @@ export type CatalogLinkedGroup = { id?: string; catalogItemId?: string; manualMo
 export type CatalogLinkPatch = { catalogItemId?: string; manualModel?: true };
 
 /** Nombre sin diferencias de mayúsculas, acentos ni espacios: «  panel  K 550 » es el mismo modelo que «Panel K 550». */
-export const normalizeModelName = (name: string) => name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().split(/\s+/).filter(Boolean).join(' ');
+export const normalizeModelName = (name: string) => foldText(name).split(/\s+/).filter(Boolean).join(' ');
 
 /**
  * Identidad de catálogo que debe olvidar un grupo cuando su marca/modelo se reescribe a mano. Solo cambios de

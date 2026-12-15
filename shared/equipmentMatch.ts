@@ -1,5 +1,6 @@
 import type { EquipmentType, SolarEquipmentItem } from '../src/types/equipment';
 import { KNOWN_SOLAR_BRANDS, areBrandsMatching, inferBrandFromText, isGenericBrand, normalizeBrandName } from './equipmentBrands';
+import { foldText } from './text.js';
 
 /**
  * Emparejador único entre lo que se pide en texto libre o en campos sueltos («batería WeCo 16 kWh», «inversor híbrido
@@ -73,8 +74,7 @@ const formatNumber = (n: number) => String(Number(n.toFixed(3)));
 /** Alias de marca escritos con guion o espacio («We-Co», «Sol Ark») a su forma compacta, igual en pedido y equipo. */
 const SPLIT_BRAND_ALIASES = Object.keys(KNOWN_SOLAR_BRANDS).filter(k => k.includes('-'))
   .map(k => [new RegExp(`\\b${k.split('-').join('[\\s-]?')}\\b`, 'g'), k.replace(/-/g, '')] as const);
-const canonical = (text: string) => SPLIT_BRAND_ALIASES.reduce((value, [pattern, compactAlias]) => value.replace(pattern, compactAlias),
-  text.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, ''))
+const canonical = (text: string) => SPLIT_BRAND_ALIASES.reduce((value, [pattern, compactAlias]) => value.replace(pattern, compactAlias), foldText(text))
   .replace(/\blux[\s-]*power(?:[\s-]*tek)?\b/g, 'luxpowertek').replace(/\bcanadian(?![\s-]*solar)/g, 'canadian solar')
   // Unidad escrita en palabras, solo como palabra completa («kilowatts» → kw; «Growatt» queda intacta).
   .replace(/\bkilo(?:watts?|vatios?)\b/g, 'kw').replace(/\b(?:watts?|vatios?)\b/g, 'w');
@@ -94,14 +94,12 @@ const forParsing = (text: string) => canonical(text).replace(GLUED_UNIT, '$1 ');
 const compact = (text: string) => canonical(text).replace(/[^a-z0-9]/g, '');
 const WARRANTY = /\(?\s*\d+\s*(?:anos?\s*(?:de\s*)?garantia)\)?/g;
 const QUANTITY = /\b\d+\s*x\s+|\s+x\s*\d+\b/g;
-const words = (text: string) => text.split(/[^a-z0-9]+/).filter(Boolean);
 /**
  * Misma normalización a ambos lados (pedido y equipo): minúsculas sin acentos, decimales como una palabra («5.0» → «5_0»),
  * cifra separada de su unidad («550W» → «550», «8K» → «8») y sin palabras genéricas. Los números cortos se conservan.
  */
 function modelTokens(text: string, keepGeneric = false): string[] {
-  const all = forParsing(text).replace(/(\d)[.,](\d)/g, '$1_$2').split(/[^a-z0-9_]+/).filter(Boolean)
-    .map(t => NUMBER_WITH_UNIT.exec(t)?.[1] ?? t);
+  const all = forParsing(text).replace(/(\d)[.,](\d)/g, '$1_$2').split(/[^a-z0-9_]+/).filter(Boolean).map(t => NUMBER_WITH_UNIT.exec(t)?.[1] ?? t);
   return keepGeneric ? all : all.filter(t => !STOPWORDS.has(t));
 }
 
@@ -275,8 +273,7 @@ export function matchEquipment(request: EquipmentRequest, catalog: readonly Sola
 export function searchEquipmentByRequest(text: string, catalog: readonly SolarEquipmentItem[], limit = 12): EquipmentFit[] {
   const named = equipmentTypeInText(text);
   const types: EquipmentType[] = named ? [named] : ['panel', 'inverter', 'battery'];
-  return types.flatMap(type => catalog.filter(item => item.type === type).map(item => fitEquipment({ type, text }, item)))
-    .filter(fit => fit.fits)
+  return types.flatMap(type => catalog.filter(item => item.type === type).map(item => fitEquipment({ type, text }, item))).filter(fit => fit.fits)
     .sort((a, b) => RANK[a.kind] - RANK[b.kind] || (a.magnitudeDelta ?? 0) - (b.magnitudeDelta ?? 0))
     .slice(0, limit);
 }

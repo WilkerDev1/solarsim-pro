@@ -1,15 +1,7 @@
-import {
-  ExtractedEquipmentVariant,
-  SolarEquipmentItem,
-  EquipmentType,
-} from "../types/equipment";
-import { fitEquipment } from "../../shared/equipmentMatch";
+import { ExtractedEquipmentVariant, SolarEquipmentItem, EquipmentType } from '../types/equipment';
+import { fitEquipment } from '../../shared/equipmentMatch';
 
-export interface CatalogMatchResult {
-  matchedItem: SolarEquipmentItem;
-  score: number;
-  reason: string;
-}
+export interface CatalogMatchResult { matchedItem: SolarEquipmentItem; score: number; reason: string; }
 
 /**
  * Compara una variante extraída de ficha técnica o cotización contra el catálogo de equipos con el emparejador
@@ -24,13 +16,11 @@ export function findCatalogMatchForVariant(
   brand: string,
   catalog: SolarEquipmentItem[],
 ): CatalogMatchResult | null {
-  const normDisplay = (variant.displayName || "").toLowerCase().trim();
-  const identical = normDisplay
-    ? catalog.find((item) => item.type === type && (item.displayName || "").toLowerCase().trim() === normDisplay)
-    : undefined;
-  if (identical) return { matchedItem: identical, score: 1.0, reason: "Nombre de modelo idéntico ya existente en el catálogo" };
+  const normDisplay = (variant.displayName || '').toLowerCase().trim();
+  const identical = normDisplay ? catalog.find((item) => item.type === type && (item.displayName || '').toLowerCase().trim() === normDisplay) : undefined;
+  if (identical) return { matchedItem: identical, score: 1.0, reason: 'Nombre de modelo idéntico ya existente en el catálogo' };
 
-  const magnitude = Number(type === "panel" ? variant.powerW : type === "inverter" ? variant.powerKW : variant.capacityKWh) || undefined;
+  const magnitude = Number(type === 'panel' ? variant.powerW : type === 'inverter' ? variant.powerKW : variant.capacityKWh) || undefined;
   if (!magnitude) return null;
   let best: CatalogMatchResult | null = null;
   let bestDelta = Infinity;
@@ -38,7 +28,7 @@ export function findCatalogMatchForVariant(
     const fit = fitEquipment({ type, brand, model: variant.modelCode, magnitude, capacityAh: Number(variant.capacityAh) || undefined }, item);
     // Sin marca conocida en ambos lados, el modelo tiene que aportar la identidad.
     if (!fit.fits || (!fit.brandMatch && !fit.modelMatch)) continue;
-    const score = fit.modelMatch === "exact" ? 0.95 : fit.modelMatch === "compatible" || fit.ahMatch ? 0.9 : 0.85;
+    const score = fit.modelMatch === 'exact' ? 0.95 : fit.modelMatch === 'compatible' || fit.ahMatch ? 0.9 : 0.85;
     // Misma puntuación: gana la potencia/capacidad más cercana (620 W antes que 622 W).
     const delta = fit.magnitudeDelta ?? Infinity;
     if (!best || score > best.score || (score === best.score && delta < bestDelta)) {
@@ -55,7 +45,7 @@ export function findCatalogMatchForVariant(
  * contradice (QA de F2b: «620 W» cotizado y chip «615 W»).
  */
 export function chipMagnitude(groupMagnitude: number | undefined, matchedMagnitude: number | undefined): number | undefined {
-  return typeof groupMagnitude === "number" && Number.isFinite(groupMagnitude) && groupMagnitude > 0 ? groupMagnitude : matchedMagnitude;
+  return typeof groupMagnitude === 'number' && Number.isFinite(groupMagnitude) && groupMagnitude > 0 ? groupMagnitude : matchedMagnitude;
 }
 
 /** Catalog item behind a project's equipment: exact name, assigned offer, normalized name, HinaESS alias, spec tolerance, then the first of its type. */
@@ -64,7 +54,7 @@ export function resolveProjectEquipment(
   type: 'panel' | 'inverter' | 'battery',
   modelName?: string,
   powerOrCap?: number,
-  supplierPriceId?: string
+  supplierPriceId?: string,
 ): SolarEquipmentItem | undefined {
   if (!equipmentCatalog || equipmentCatalog.length === 0) return undefined;
 
@@ -76,9 +66,7 @@ export function resolveProjectEquipment(
 
   // 2. Coincidencia por supplierPriceId asignado al proyecto
   if (supplierPriceId) {
-    const byPrice = equipmentCatalog.find(
-      (e) => e.type === type && e.supplierPrices?.some((sp) => sp.id === supplierPriceId)
-    );
+    const byPrice = equipmentCatalog.find((e) => e.type === type && e.supplierPrices?.some((sp) => sp.id === supplierPriceId));
     if (byPrice) return byPrice;
   }
 
@@ -95,7 +83,7 @@ export function resolveProjectEquipment(
     // Especial para Baterías: "HinaESS" o "PowerGem"
     if (type === 'battery' && (normModel.includes('hina') || normModel.includes('powergem'))) {
       const hinaMatch = equipmentCatalog.find(
-        (e) => e.type === 'battery' && (e.brand.toLowerCase().includes('hina') || e.displayName.toLowerCase().includes('hina'))
+        (e) => e.type === 'battery' && (e.brand.toLowerCase().includes('hina') || e.displayName.toLowerCase().includes('hina')),
       );
       if (hinaMatch) return hinaMatch;
     }
@@ -104,19 +92,13 @@ export function resolveProjectEquipment(
   // 4. Coincidencia por especificación técnica (W / kW / kWh)
   if (powerOrCap && powerOrCap > 0) {
     if (type === 'battery') {
-      const byCap = equipmentCatalog.find(
-        (e) => e.type === 'battery' && e.capacityKWh && Math.abs(e.capacityKWh - powerOrCap) <= 0.5
-      );
+      const byCap = equipmentCatalog.find((e) => e.type === 'battery' && e.capacityKWh && Math.abs(e.capacityKWh - powerOrCap) <= 0.5);
       if (byCap) return byCap;
     } else if (type === 'panel') {
-      const byPower = equipmentCatalog.find(
-        (e) => e.type === 'panel' && e.powerW && Math.abs(e.powerW - powerOrCap) <= 5
-      );
+      const byPower = equipmentCatalog.find((e) => e.type === 'panel' && e.powerW && Math.abs(e.powerW - powerOrCap) <= 5);
       if (byPower) return byPower;
     } else if (type === 'inverter') {
-      const byPower = equipmentCatalog.find(
-        (e) => e.type === 'inverter' && e.powerKW && Math.abs(e.powerKW - powerOrCap) <= 0.5
-      );
+      const byPower = equipmentCatalog.find((e) => e.type === 'inverter' && e.powerKW && Math.abs(e.powerKW - powerOrCap) <= 0.5);
       if (byPower) return byPower;
     }
   }
@@ -126,13 +108,10 @@ export function resolveProjectEquipment(
 }
 
 /** Whether the selected supplier quotes this item, by offer id or by supplier name (case/space-insensitive). */
-export function supplierQuotesItem(
-  item: SolarEquipmentItem | undefined,
-  supplier: { supplierPriceId?: string; supplierName?: string } | undefined
-): boolean {
+export function supplierQuotesItem(item: SolarEquipmentItem | undefined, supplier: { supplierPriceId?: string; supplierName?: string } | undefined): boolean {
   return !!item?.supplierPrices?.some(
     (sp) =>
       (supplier?.supplierPriceId && sp.id === supplier.supplierPriceId) ||
-      (supplier?.supplierName && sp.supplierName.toLowerCase().trim() === supplier.supplierName.toLowerCase().trim())
+      (supplier?.supplierName && sp.supplierName.toLowerCase().trim() === supplier.supplierName.toLowerCase().trim()),
   );
 }

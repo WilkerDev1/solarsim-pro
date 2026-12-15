@@ -30,7 +30,7 @@ import { VOICE_NOTE_LIMITS } from '../../../services/llm/transcription';
 import { useShellMode } from '../../shell/useShellMode';
 import type { MobileSurface } from '../../shell/shellMode';
 import { AssistantHome, AssistantHomePrompts } from './AssistantHome';
-import { AgentLiveStatus, TurnTrace } from './AgentStates';
+import { AgentLiveStatus, TurnTrace, useNow } from './AgentStates';
 import { turnActivity, turnStepsOf } from '../agentActivity';
 import { assistantToolLabel, isWriteTool } from '../session/assistantSession';
 import { chatFileName } from '../chatFiles';
@@ -89,21 +89,6 @@ function useViewportWidth(): number {
     return () => window.removeEventListener('resize', onResize);
   }, []);
   return width;
-}
-
-/**
- * Hora actual para la caducidad de las confirmaciones pendientes: solo late (cada 30 s) mientras hay alguna pendiente, para
- * que una tarjeta se vea caducada sin tener que pulsarla.
- */
-function useNowWhile(active: boolean): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!active) return;
-    setNow(Date.now());
-    const timer = window.setInterval(() => setNow(Date.now()), 30_000);
-    return () => window.clearInterval(timer);
-  }, [active]);
-  return now;
 }
 
 /** Borde izquierdo de la columna acoplada: arrastrar o flechas (24 px; Inicio vuelve al ancho de fábrica). */
@@ -166,7 +151,8 @@ export function AssistantPanel({ projectId, belowToolbar, layout, surface = 'cha
   const last = ai.messages[ai.messages.length - 1];
   const liveLength = last?.role === 'assistant' ? last.liveText.length + last.turn.text.length + last.turn.toolOrder.length : 0;
   const scroll = useStickToBottom(log, [ai.messages.length, liveLength, ai.busy, open]);
-  const now = useNowWhile(state.pendingAgentActions.some((a) => a.status === 'pending'));
+  // Solo late (cada 30 s) con algún cambio pendiente, para que su tarjeta se vea caducada sin tener que pulsarla.
+  const now = useNow(state.pendingAgentActions.some((a) => a.status === 'pending'), 30_000);
   const live = { agentActivity: state.agentActivity, pendingAgentActions: state.pendingAgentActions, projects: state.projects, now };
   const project = state.projects.find((p) => p.id === projectId);
   const announcement = useChatAnnouncement(ai.busy, () => {
@@ -179,9 +165,7 @@ export function AssistantPanel({ projectId, belowToolbar, layout, surface = 'cha
     if (open && !fullscreen) input.current?.focus();
   }, [open, fullscreen]);
   // La sesión sabe si la conversación está a la vista (insignia de cambios sin ver): en móvil lo decide la superficie.
-  useEffect(() => {
-    if (fullscreen) session.setPanelOpen(!covered);
-  }, [fullscreen, covered, session]);
+  useEffect(() => { if (fullscreen) session.setPanelOpen(!covered); }, [fullscreen, covered, session]);
   const docked = open && layout.mode === 'docked';
   // Un modal o la papelera ocultan el panel; el turno sigue (las herramientas revalidan permisos y conflictos al aplicar).
   // Acoplado, con un modal encima se reserva la columna vacía: el contenido no salta de ancho al abrir y cerrar el modal.
@@ -199,9 +183,7 @@ export function AssistantPanel({ projectId, belowToolbar, layout, surface = 'cha
   // Sin el panel a la vista (cerrado, o tapado por un modal, la papelera o la puerta) no hay controles para parar una grabación: se
   // descarta, también la que aún espera el permiso del micrófono. Nunca se envía audio grabado sin que el usuario lo vea.
   const cancelVoice = voice.cancel;
-  useEffect(() => {
-    if (!open || blocked) cancelVoice();
-  }, [open, blocked, cancelVoice]);
+  useEffect(() => { if (!open || blocked) cancelVoice(); }, [open, blocked, cancelVoice]);
   if (block === 'hide') return null;
   if (block === 'reserve') return <div className="assistant-widget assistant-docked" style={{ width: layout.width }} aria-hidden="true" data-pdf-chrome="" />;
   const badge = assistantBadge(ai);
@@ -257,10 +239,7 @@ export function AssistantPanel({ projectId, belowToolbar, layout, surface = 'cha
           }}
         >
           <div className="assistant-widget-header">
-            <h2>
-              Asistente
-              {project && <small>{`${project.client.projectId} · ${project.client.name}`}</small>}
-            </h2>
+            <h2>Asistente{project && <small>{`${project.client.projectId} · ${project.client.name}`}</small>}</h2>
             <AssistantMenu
               disabled={!ai.messages.length}
               onExport={() => downloadText(chatExportFileName(new Date()), currentChatExport(session, project))}
@@ -268,9 +247,7 @@ export function AssistantPanel({ projectId, belowToolbar, layout, surface = 'cha
               compact={fullscreen ? { onOpenSettings: openSettings, privacy: privacyNote(aiProvider) } : undefined}
             />
             {!fullscreen && (
-              <button className="assistant-icon" title="Configurar IA" aria-label="Configurar IA" onClick={openSettings}>
-                <Settings size={16} />
-              </button>
+              <button className="assistant-icon" title="Configurar IA" aria-label="Configurar IA" onClick={openSettings}><Settings size={16} /></button>
             )}
             <button className="assistant-icon" title="Nueva conversación" aria-label="Nueva conversación" disabled={ai.busy} onClick={() => { voice.cancel(); session.reset(); }}>
               {fullscreen ? <SquarePen size={18} /> : <RotateCcw size={16} />}
@@ -365,9 +342,7 @@ export function AssistantPanel({ projectId, belowToolbar, layout, surface = 'cha
                   <div className="chat-notice">
                     {access.reason === 'missing' ? `Configura ${aiProvider === 'anthropic' ? 'Claude' : 'Gemini'} para conversar.` : access.message}
                     {access.reason === 'missing' && (
-                      <button type="button" onClick={openSettings}>
-                        <Settings size={14} aria-hidden />Abrir ajustes de IA
-                      </button>
+                      <button type="button" onClick={openSettings}><Settings size={14} aria-hidden />Abrir ajustes de IA</button>
                     )}
                     {access.reason === 'reauth_required' && <button type="button" onClick={requestSignIn}>Iniciar sesión</button>}
                   </div>
@@ -375,9 +350,7 @@ export function AssistantPanel({ projectId, belowToolbar, layout, surface = 'cha
               </>
             }
             footer={fullscreen ? undefined : (
-              <details className="proposal-note-details">
-                <summary>Contexto y privacidad</summary>{privacyNote(aiProvider)}
-              </details>
+              <details className="proposal-note-details"><summary>Contexto y privacidad</summary>{privacyNote(aiProvider)}</details>
             )}
           />
         </section>
@@ -394,9 +367,7 @@ export function AppAssistant({ llmClientFactory }: { llmClientFactory?: (access:
   const session = assistantSession();
   const panelWidth = useSyncExternalStore(session.subscribe, () => session.getState().panelWidth);
   // Solo fixtures de QA pasan un modelo falso; la app usa el adaptador del proveedor activo.
-  useEffect(() => {
-    if (llmClientFactory) session.configure({ createClient: llmClientFactory });
-  }, [llmClientFactory, session]);
+  useEffect(() => { if (llmClientFactory) session.configure({ createClient: llmClientFactory }); }, [llmClientFactory, session]);
   const projectId = assistantProjectId(state.activeView, state.activeProjectId);
   if (!state.appAssistantEnabled || !assistantVisibleIn(state.activeView, { quotations })) return null;
   const layout = assistantPanelLayout({ view: state.activeView, viewportWidth, panelWidth, parameterSidebarWidth: state.sidebarWidth, shell });

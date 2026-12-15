@@ -23,10 +23,7 @@ export function quotationPages(root: ParentNode): HTMLElement[] {
   return Array.from(root.querySelectorAll<HTMLElement>('[data-quotation-page]')).filter((page) => !page.hasAttribute('data-quotation-annex-preview'));
 }
 
-export interface QuotationExportAttachments {
-  list: readonly QuotationAttachment[];
-  resolve: (attachment: QuotationAttachment) => Promise<ArrayBuffer | null>;
-}
+export interface QuotationExportAttachments { list: readonly QuotationAttachment[]; resolve: (attachment: QuotationAttachment) => Promise<ArrayBuffer | null>; }
 
 /** Convierte una imagen WebP a PNG con un canvas (pdf-lib solo incrusta PNG y JPEG); `null` si no se puede. */
 async function webpToPng(bytes: ArrayBuffer): Promise<ArrayBuffer | null> {

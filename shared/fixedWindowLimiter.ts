@@ -35,9 +35,7 @@ export class FixedWindowLimiter {
   }
 
   /** ¿Ya superó el límite? Sin contar un intento (para limitar solo los fallos). */
-  exceeded(key: string): boolean {
-    return (this.current(key)?.count ?? 0) >= this.limit;
-  }
+  exceeded(key: string): boolean { return (this.current(key)?.count ?? 0) >= this.limit; }
 
   /** Segundos hasta que la clave vuelva a tener cupo (para `Retry-After`). */
   retryAfter(key: string): number {
@@ -54,11 +52,7 @@ export class FixedWindowLimiter {
     if (entry && entry.count > 0) entry.count -= 1;
   }
 
-  reset(key: string): void {
-    this.hits.delete(key);
-  }
+  reset(key: string): void { this.hits.delete(key); }
 
-  get size(): number {
-    return this.hits.size;
-  }
+  get size(): number { return this.hits.size; }
 }

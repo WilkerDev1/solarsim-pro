@@ -12,16 +12,9 @@ import { passwordChangePending } from '../accessGate';
  */
 export const ReauthDialog: React.FC = () => {
   const { open, code, status, held, user, serverUrl, ensureReauthPrompt, dismissReauthPrompt, loginUser, requestSignOut } = useSimulationStore(useShallow((s) => ({
-    open: s.reauthPrompt.open,
-    code: s.reauthPrompt.code,
-    status: sessionStatus(s.syncSettings),
-    held: passwordChangePending(s.syncSettings),
-    user: s.syncSettings.currentUser,
-    serverUrl: s.syncSettings.serverUrl,
-    ensureReauthPrompt: s.ensureReauthPrompt,
-    dismissReauthPrompt: s.dismissReauthPrompt,
-    loginUser: s.loginUser,
-    requestSignOut: s.requestSignOut,
+    open: s.reauthPrompt.open, code: s.reauthPrompt.code, status: sessionStatus(s.syncSettings), held: passwordChangePending(s.syncSettings),
+    user: s.syncSettings.currentUser, serverUrl: s.syncSettings.serverUrl, ensureReauthPrompt: s.ensureReauthPrompt,
+    dismissReauthPrompt: s.dismissReauthPrompt, loginUser: s.loginUser, requestSignOut: s.requestSignOut,
   })));
   const dialog = useRef<HTMLDialogElement>(null);
   const password = useRef<HTMLInputElement>(null);

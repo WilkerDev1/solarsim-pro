@@ -44,10 +44,7 @@ export const MAX_GENERATOR_COST_PER_KWH = 1000;
  */
 export type SavingsBasis = 'utility_tariff' | 'generator' | 'generator_missing_cost' | 'no_comparison';
 
-export interface SupplyAlternativeFields extends GridConnectionFields {
-  supplyAlternative?: unknown;
-  generatorCostPerKWh?: unknown;
-}
+export interface SupplyAlternativeFields extends GridConnectionFields { supplyAlternative?: unknown; generatorCostPerKWh?: unknown; }
 
 export const isSupplyAlternative = (value: unknown): value is SupplyAlternative =>
   typeof value === 'string' && (SUPPLY_ALTERNATIVES as readonly string[]).includes(value);
@@ -69,8 +66,7 @@ export function generatorCostIssue(value: unknown): GeneratorCostIssue | null {
 }
 
 /** Costo válido pero inusualmente alto: advertencia no bloqueante. */
-export const isUnusuallyHighGeneratorCost = (value: unknown): boolean =>
-  isValidGeneratorCost(value) && value > GENERATOR_COST_WARNING_PER_KWH;
+export const isUnusuallyHighGeneratorCost = (value: unknown): boolean => isValidGeneratorCost(value) && value > GENERATOR_COST_WARNING_PER_KWH;
 
 /** Mensaje de validación del costo (asistente, agentes y Worker), coherente con `isValidGeneratorCost`. */
 export const GENERATOR_COST_RULE_MESSAGE =
@@ -191,6 +187,4 @@ export const NO_COMPARISON_NOTE =
   'Sin comparación: el cliente no tiene red ni planta, así que no hay gasto actual contra el que calcular ahorro, payback ni TIR/VAN. La propuesta presenta inversión, energía entregada, energía no servida y autonomía.';
 
 /** Nota corta del estado sin cifras de ahorro, según la base. */
-export function noSavingsNote(basis: SavingsBasis): string {
-  return basis === 'generator_missing_cost' ? GENERATOR_MISSING_COST_NOTE : NO_COMPARISON_NOTE;
-}
+export function noSavingsNote(basis: SavingsBasis): string { return basis === 'generator_missing_cost' ? GENERATOR_MISSING_COST_NOTE : NO_COMPARISON_NOTE; }

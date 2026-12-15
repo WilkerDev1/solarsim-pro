@@ -31,16 +31,10 @@ export function supplierSummary(records: readonly PriceHistoryRecord[]) {
       if (time > group.latestTime) Object.assign(group, { supplierName: row.supplierName as string, latestUSD: row.priceUSD, latestObservedAt: row.observedAt, latestTime: time });
     }
   }
-  return [...groups.entries()]
-    .sort(([a], [b]) => a.localeCompare(b, 'es'))
-    .map(([, group]) => ({
-      supplierName: group.supplierName,
-      count: group.prices.length,
-      minUSD: Math.min(...group.prices),
-      maxUSD: Math.max(...group.prices),
-      latestUSD: group.latestUSD,
-      latestObservedAt: group.latestObservedAt,
-    }));
+  return [...groups.entries()].sort(([a], [b]) => a.localeCompare(b, 'es')).map(([, group]) => ({
+    supplierName: group.supplierName, count: group.prices.length, minUSD: Math.min(...group.prices), maxUSD: Math.max(...group.prices),
+    latestUSD: group.latestUSD, latestObservedAt: group.latestObservedAt,
+  }));
 }
 
 /**

@@ -2,10 +2,7 @@
 
 export type ChatInline = { t: 'text' | 'b' | 'i' | 'code' | 'br'; v: string };
 export type ChatBlock =
-  | { type: 'p'; inlines: ChatInline[] }
-  | { type: 'h'; inlines: ChatInline[] }
-  | { type: 'ul'; items: ChatInline[][] }
-  | { type: 'ol'; items: ChatInline[][] };
+  | { type: 'p'; inlines: ChatInline[] } | { type: 'h'; inlines: ChatInline[] } | { type: 'ul'; items: ChatInline[][] } | { type: 'ol'; items: ChatInline[][] };
 
 const INLINE = /(\*\*[^*\n]+\*\*|`[^`\n]+`|\*[^*\n]+\*|_[^_\n]+_)/g;
 

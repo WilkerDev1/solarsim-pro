@@ -12,7 +12,7 @@ import type { LlmClient } from '../../../services/llm/types';
 import { requestStructured } from '../../../services/llm/structuredPolicy';
 import type { InvoiceExtraction } from '../../agentTools/appAssistant/ports';
 import { sanitizeScannedText } from '../../../utils/scanEvidence';
-import { toBase64, type ChatFile } from '../chatFiles';
+import { fileRequest, type ChatFile } from '../chatFiles';
 
 export const INVOICE_EXTRACTION_TIMEOUT_MS = 90_000;
 const DISTRIBUTORS = ['EDEESTE', 'EDESUR', 'EDENORTE', 'CEPM'] as const;
@@ -139,13 +139,7 @@ export async function extractInvoiceWithLlm({ client, model, file, signal, today
       model,
       systemInstruction: INVOICE_EXTRACTION_INSTRUCTION,
       schema: INVOICE_EXTRACTION_SCHEMA,
-      contents: [{
-        role: 'user',
-        parts: [
-          { type: 'text', text: `Factura «${file.name}». Hoy es ${today}. Extrae titular, suministro, distribuidora, tarifa, los consumos por mes y las notas.` },
-          { type: 'inlineData', mimeType: file.mimeType, data: toBase64(file.bytes) },
-        ],
-      }],
+      contents: fileRequest(`Factura «${file.name}». Hoy es ${today}. Extrae titular, suministro, distribuidora, tarifa, los consumos por mes y las notas.`, file),
     },
   });
   if (signal?.aborted) throw new Error('Solicitud cancelada.');

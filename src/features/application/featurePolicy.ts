@@ -10,9 +10,7 @@ export function effectiveFeatureSettings(state: FeaturePolicyState): Application
   const { currentUser, serverUrl } = state.syncSettings;
   if (!currentUser) return normalizeFeatureSettings(state.localFeatureSettings);
   const policy = state.organizationFeaturePolicies[featureScope(serverUrl, currentUser.organizationId)];
-  return policy?.organizationId === currentUser.organizationId
-    ? normalizeFeatureSettings(policy.settings)
-    : { ...DEFAULT_FEATURE_SETTINGS };
+  return policy?.organizationId === currentUser.organizationId ? normalizeFeatureSettings(policy.settings) : { ...DEFAULT_FEATURE_SETTINGS };
 }
 
 /**

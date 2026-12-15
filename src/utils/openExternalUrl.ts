@@ -24,13 +24,7 @@ const browserEnv = (): ExternalUrlEnv => (typeof window === 'undefined' ? {} : {
  */
 export async function openExternalUrl(url: string, env: ExternalUrlEnv = browserEnv()): Promise<boolean> {
   if (!isOpenableExternalUrl(url)) return false;
-  if (env.electron?.openExternalUrl) {
-    try {
-      return (await env.electron.openExternalUrl(url)) === true;
-    } catch {
-      return false;
-    }
-  }
+  if (env.electron?.openExternalUrl) { try { return (await env.electron.openExternalUrl(url)) === true; } catch { return false; } }
   const open = url.startsWith('mailto:') ? env.assign : env.openWindow;
   if (!open) return false;
   open(url);

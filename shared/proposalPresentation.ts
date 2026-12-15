@@ -3,9 +3,7 @@ import { normalizeTariffCode } from './tariffRules';
 /** Display rules shared by the PDF, simulator and the share-viewer worker. */
 
 /** Removes duplicate/version suffixes such as "(Copia)" or "(V2)" from a client name. */
-export function cleanClientName(name: string): string {
-  return name.replace(/\s*\((?:Copia|Copia Importada|Copia local|COPIA|V\d+|C\d+)\)\s*/gi, '').trim();
-}
+export function cleanClientName(name: string): string { return name.replace(/\s*\((?:Copia|Copia Importada|Copia local|COPIA|V\d+|C\d+)\)\s*/gi, '').trim(); }
 
 /** Human label for a tariff code; CEPM uses its own RBT/RMT schedule. */
 export function getTariffDisplayName(distributor: string, tariffCode: string): string {

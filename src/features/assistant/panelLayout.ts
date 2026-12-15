@@ -32,9 +32,7 @@ const SIDEBAR_PREFERRED_FLOOR_PX = 380;
 const SIDEBAR_NARROW_SHARE = 0.4;
 
 /** Barra de controles de la vista previa del PDF: `w-[min(340px,40vw)] min-w-[260px]` (PDFSidebarControls). */
-export function pdfControlsPx(viewportWidth: number): number {
-  return Math.round(Math.max(260, Math.min(340, 0.4 * viewportWidth)));
-}
+export function pdfControlsPx(viewportWidth: number): number { return Math.round(Math.max(260, Math.min(340, 0.4 * viewportWidth))); }
 
 /** Ancho real del dock de parámetros: `min(max(preferido, 380), max(280, 40 % de la ventana))`, como su CSS. */
 export function parameterSidebarPx(preferredPx: number, viewportWidth: number): number {
@@ -68,8 +66,7 @@ export function assistantPanelLayout({ view, viewportWidth, panelWidth, paramete
   // El ancho lo pone el CSS (toda la pantalla); los límites son los de siempre para quien los lea.
   if (shell === 'mobile') return { mode: 'fullscreen', width: ASSISTANT_PANEL_DEFAULT_PX, minWidth: ASSISTANT_PANEL_MIN_PX, maxWidth: ASSISTANT_PANEL_MAX_PX };
   const wanted = Number.isFinite(panelWidth) ? (panelWidth as number) : ASSISTANT_PANEL_DEFAULT_PX;
-  const reserved = PRIMARY_DOCK_PX
-    + (view === 'simulator' ? parameterSidebarPx(parameterSidebarWidth ?? SIDEBAR_PREFERRED_FLOOR_PX, viewportWidth) : 0)
+  const reserved = PRIMARY_DOCK_PX + (view === 'simulator' ? parameterSidebarPx(parameterSidebarWidth ?? SIDEBAR_PREFERRED_FLOOR_PX, viewportWidth) : 0)
     + (view === 'pdf-preview' ? pdfControlsPx(viewportWidth) : 0);
   const minContent = view === 'pdf-preview' ? PDF_PAGE_CONTENT_PX : DOCK_MIN_CONTENT_PX;
   const room = Math.floor(Math.min(ASSISTANT_PANEL_MAX_PX, viewportWidth - reserved - minContent));

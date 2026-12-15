@@ -4,10 +4,7 @@
  * como fila en «EQUIPOS Y MATERIALES». Ausente o `false` = visible, así las propuestas existentes no cambian.
  * Es una regla de presentación: nunca se usa en el motor financiero.
  */
-export interface QuotationItemVisibility {
-  id?: string;
-  hideInQuotation?: boolean;
-}
+export interface QuotationItemVisibility { id?: string; hideInQuotation?: boolean; }
 
 export const isItemHiddenInQuotation = (item: QuotationItemVisibility): boolean => item.hideInQuotation === true;
 

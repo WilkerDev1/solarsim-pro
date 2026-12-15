@@ -21,6 +21,4 @@ export function targetMarginDraftValue(draft: string): number | null {
 }
 
 /** Al salir del campo: el valor tecleado o, vacío o no numérico, el de fábrica. */
-export function targetMarginOnBlur(draft: string): number {
-  return targetMarginDraftValue(draft) ?? DEFAULT_TARGET_MARGIN_PCT;
-}
+export function targetMarginOnBlur(draft: string): number { return targetMarginDraftValue(draft) ?? DEFAULT_TARGET_MARGIN_PCT; }

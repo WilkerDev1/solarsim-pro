@@ -100,9 +100,7 @@ export function robustParseJson(raw: string): any {
   catch { throw new Error(PROPOSAL_INVALID_JSON); }
 }
 /** Precio automático de un equipo: el resolvedor único (oferta preferida o la más barata utilizable → precio genérico → nada). */
-function priceFor(item: SolarEquipmentItem, genericPrices?: Record<string, GenericPriceInfo>) {
-  return resolveAutoPrice(item, genericPrices?.[item.id]);
-}
+function priceFor(item: SolarEquipmentItem, genericPrices?: Record<string, GenericPriceInfo>) { return resolveAutoPrice(item, genericPrices?.[item.id]); }
 /** Fuentes que la app recalcula en cada normalización: nunca se congelan como manuales. */
 const isAutomaticSource = (source: unknown) => source === 'supplier' || source === 'generic';
 /** Claves de contexto que cambian en cada ronda del chat; el resto describe el proyecto y es estable entre rondas. */
@@ -153,10 +151,7 @@ export function buildProposalRequest(payload: AIProposalPayload) {
   if (files.length > 4) throw new Error('Adjunta como máximo cuatro archivos por análisis.');
   const context: Record<string, any> = payload.context || {};
   const project = Object.fromEntries(Object.entries(context).filter(([key]) => !VARIABLE_CONTEXT_KEYS.has(key) && !LOCAL_CONTEXT_KEYS.has(key)));
-  const parts: any[] = [
-    {text: JSON.stringify({ catalog, tariffReference: context.tariffReference })},
-    {text: JSON.stringify({ project })},
-  ];
+  const parts: any[] = [{text: JSON.stringify({ catalog, tariffReference: context.tariffReference })}, {text: JSON.stringify({ project })}];
   let bytes = 0;
   for (const file of files) {
     if (!['application/pdf','image/png','image/jpeg','image/webp'].includes(file.mimeType)) throw new Error(`Formato no admitido: ${file.fileName}.`);

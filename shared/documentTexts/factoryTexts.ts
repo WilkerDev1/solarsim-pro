@@ -46,8 +46,6 @@ export const FACTORY_TEXTS = {
   projectEngineeringScopeText: 'junto con todos los componentes de ingeniería complementarios (estructuras de montaje en aluminio anodizado de alta resistencia, cableado fotovoltaico resistente a rayos UV, protecciones en CC/CA, interruptores de desconexión y supresores de sobretensión) para garantizar un funcionamiento seguro, eficiente y duradero del sistema.',
 } as const;
 
-export type FactoryTextField = keyof typeof FACTORY_TEXTS;
-
 /**
  * Valores que la app escribió de fábrica en campos heredados. Un campo con uno de estos valores
  * se trata como «sin personalizar»: así se muestran los textos dinámicos (nota regulatoria, validez)

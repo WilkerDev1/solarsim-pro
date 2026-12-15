@@ -33,19 +33,12 @@ export class McpController {
     this.server = new LocalMcpServer({ bridge: this.bridge, getToken: () => this.config.token, version: options.version, cardHtml: options.cardHtml });
   }
 
-  async init(): Promise<void> {
-    if (this.config.enabled) await this.startServer();
-  }
+  async init(): Promise<void> { if (this.config.enabled) await this.startServer(); }
 
   status(): McpServerStatus {
     return {
-      enabled: this.config.enabled,
-      running: this.server.running,
-      port: this.config.port,
-      url: `http://127.0.0.1:${this.config.port}${MCP_PATH}`,
-      error: this.error,
-      clients: this.server.clients(),
-      executablePath: this.options.executablePath,
+      enabled: this.config.enabled, running: this.server.running, port: this.config.port, url: `http://127.0.0.1:${this.config.port}${MCP_PATH}`,
+      error: this.error, clients: this.server.clients(), executablePath: this.options.executablePath,
     };
   }
 
@@ -53,8 +46,7 @@ export class McpController {
     return this.serial(async () => {
       this.config = { ...this.config, enabled };
       saveMcpConfig(this.options.configFile, this.config);
-      if (enabled) await this.startServer();
-      else await this.stopServer();
+      if (enabled) await this.startServer(); else await this.stopServer();
       return this.status();
     });
   }

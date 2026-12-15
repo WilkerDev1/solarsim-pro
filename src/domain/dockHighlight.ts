@@ -11,9 +11,7 @@
  *   de Energía) llevan un indicador discreto «Cambió aquí» con el detalle.
  */
 import { fieldLabel } from './projectFields';
-import {
-  anchorForPath, type AnchorPlace, type AnchorPrecision, type DockSectionKey, type SimulatorTabKey,
-} from './fieldAnchors';
+import { anchorForPath, type AnchorPlace, type AnchorPrecision, type DockSectionKey, type SimulatorTabKey } from './fieldAnchors';
 
 /** Cuánto dura el destacado (el usuario lo ve sin que estorbe). */
 export const HIGHLIGHT_TTL_MS = 6000;
@@ -40,10 +38,7 @@ export interface HighlightMark {
   until: number;
 }
 
-export interface DockHighlightState {
-  projectId: string | null;
-  marks: HighlightMark[];
-}
+export interface DockHighlightState { projectId: string | null; marks: HighlightMark[]; }
 
 export const EMPTY_HIGHLIGHTS: DockHighlightState = Object.freeze({ projectId: null, marks: [] }) as DockHighlightState;
 

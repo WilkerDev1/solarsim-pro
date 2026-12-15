@@ -3,11 +3,7 @@ import http from 'node:http';
 import { StringDecoder } from 'node:string_decoder';
 import { MCP_PATH } from './mcpServer';
 
-export interface ProxyConfig {
-  enabled: boolean;
-  port: number;
-  token: string;
-}
+export interface ProxyConfig { enabled: boolean; port: number; token: string; }
 
 export interface StdioProxyOptions {
   stdin: NodeJS.ReadableStream;
@@ -44,11 +40,7 @@ export class LineSplitter {
 
 const rpcError = (id: unknown, code: number, message: string) => ({ jsonrpc: '2.0', id: id ?? null, error: { code, message } });
 
-interface HttpReply {
-  status: number;
-  body: string;
-  sessionId?: string;
-}
+interface HttpReply { status: number; body: string; sessionId?: string; }
 
 function post(config: ProxyConfig, payload: string, sessionId?: string): Promise<HttpReply> {
   return new Promise((resolve, reject) => {
@@ -59,11 +51,8 @@ function post(config: ProxyConfig, payload: string, sessionId?: string): Promise
         method: 'POST',
         path: MCP_PATH,
         headers: {
-          'content-type': 'application/json',
-          accept: 'application/json, text/event-stream',
-          authorization: `Bearer ${config.token}`,
-          'content-length': Buffer.byteLength(payload),
-          ...(sessionId ? { 'mcp-session-id': sessionId } : {}),
+          'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: `Bearer ${config.token}`,
+          'content-length': Buffer.byteLength(payload), ...(sessionId ? { 'mcp-session-id': sessionId } : {}),
         },
       },
       (res) => {
@@ -108,9 +97,7 @@ export async function runStdioProxy(options: StdioProxyOptions): Promise<void> {
       write(rpcError(null, -32700, 'JSON no válido.'));
       return;
     }
-    const fail = (message: string) => {
-      if (expectsReply) write(rpcError(id, -32000, message));
-    };
+    const fail = (message: string) => { if (expectsReply) write(rpcError(id, -32000, message)); };
     const config = readConfig();
     if (!config) return fail(NOT_RUNNING);
     if (!config.enabled) return fail('El servidor MCP de SolarSim está desactivado: actívalo en Ajustes → Agentes e IA.');
@@ -142,11 +129,7 @@ export async function runStdioProxy(options: StdioProxyOptions): Promise<void> {
   };
   await new Promise<void>((resolve) => {
     stdin.on('data', (chunk) => {
-      try {
-        splitter.push(chunk as Buffer | string).forEach(dispatch);
-      } catch {
-        write(rpcError(null, -32700, 'Línea demasiado larga.'));
-      }
+      try { splitter.push(chunk as Buffer | string).forEach(dispatch); } catch { write(rpcError(null, -32700, 'Línea demasiado larga.')); }
     });
     stdin.on('end', resolve);
     stdin.on('error', resolve);

@@ -24,10 +24,7 @@ import { ASSUMPTION_SOURCES, ASSUMPTION_SOURCE_LABELS } from './assumptions';
 
 export type InstructionSurface = 'app-assistant' | 'mcp';
 export type InstructionLayerId = 'shared-invariants' | 'tool-guide' | 'app-conduct';
-export interface InstructionLayer {
-  id: InstructionLayerId;
-  text: string;
-}
+export interface InstructionLayer { id: InstructionLayerId; text: string; }
 export interface InstructionContext {
   /** Declaraciones activas de la superficie, fijadas al empezar el turno (F4: `listAssistantToolset()`). */
   tools?: readonly AgentToolDefinition[];
@@ -39,10 +36,7 @@ export const INSTRUCTION_LAYER_SEPARATOR = '\n\n';
  * Herramientas que nombra la capa 1 (`AGENT_RULES_ES`, congelada) y que el asistente de la app tiene con otro nombre. La capa 2
  * dice la equivalencia cuando la de la regla no está declarada y la equivalente sí.
  */
-export const RULES_TOOL_ALIASES: Readonly<Record<string, string>> = {
-  propose_project_update: 'edit_proposal',
-  set_document_text: 'set_document_texts',
-};
+export const RULES_TOOL_ALIASES: Readonly<Record<string, string>> = { propose_project_update: 'edit_proposal', set_document_text: 'set_document_texts' };
 
 /** Capa 1: los invariantes compartidos, sin tocar. */
 export const sharedInvariantsLayer = (): string => AGENT_RULES_ES;

@@ -199,8 +199,7 @@ export function buildPriceChart(input: {
   const paletteKeys = [...new Set([...(input.palette ?? []).map((name) => `s:${supplierKey(name)}`), ...[...series.keys()].filter((key) => key.startsWith('s:'))])].sort((a, b) =>
     a.localeCompare(b, 'es'),
   );
-  const ordered = [...series.values()]
-    .sort((a, b) => rank(a) - rank(b) || a.key.localeCompare(b.key, 'es'))
+  const ordered = [...series.values()].sort((a, b) => rank(a) - rank(b) || a.key.localeCompare(b.key, 'es'))
     .map(({ latest: _latest, ...entry }) => (entry.type === 'supplier' ? { ...entry, colorIndex: paletteKeys.indexOf(entry.key) } : entry));
   return { currency, series: ordered, points, currentOffers };
 }
