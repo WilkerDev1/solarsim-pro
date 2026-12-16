@@ -20,6 +20,7 @@ let api: App;
 let mcp: ReturnType<typeof createMcpApp>;
 let editor: any;
 let reader: any;
+let catalog: any;
 
 const apiFetch = ((input: any, init?: RequestInit) => api.request(String(input), init)) as typeof fetch;
 const mcpFetch = ((input: any, init?: RequestInit) => mcp.request(String(input), init)) as typeof fetch;
@@ -66,6 +67,7 @@ before(
     const desktopApi = asClient(api, desktop["X-SolarSim-Client"]);
     editor = await provisionRole(desktopApi, admin, "EDITOR", "e2e-editor");
     reader = await provisionRole(desktopApi, admin, "LECTOR", "e2e-reader");
+    catalog = await provisionRole(desktopApi, admin, "CATALOGO", "e2e-catalog");
     const pushed = await apiCall("POST", "/api/sync/push", editor.token, {
       projects: [
         {
@@ -196,6 +198,45 @@ test("SDK oficial: un lector solo consulta aunque pida escribir", async () => {
   await client.close();
   await apiCall("DELETE", `/api/agent-access/grants/${created.body.grant.id}`, reader.token);
   await assert.rejects(connect(created.body.token), "a revoked token cannot even initialize");
+});
+
+test("SDK oficial: una cuenta CATALOGO solo ve catálogo y tarifas", async () => {
+  const created = await apiCall("POST", "/api/agent-access/grants", catalog.token, {
+    name: "e2e-c",
+    scope: "write",
+    expiresInDays: 30,
+  });
+  assert.equal(created.status, 201);
+  const client = await connect(created.body.token);
+  const { tools } = await client.listTools();
+  assert.deepEqual(tools.map((t) => t.name).sort(), [
+    "get_equipment",
+    "get_price_history",
+    "get_tariffs",
+    "list_supplier_offers",
+    "search_equipment",
+  ]);
+  for (const [name, args] of [
+    ["search_projects", { query: "brisa" }],
+    ["get_project", { id: "e2e-p1" }],
+    ["search_clients", { query: "" }],
+    ["create_client", { name: "No" }],
+  ] as const) {
+    const denied = await client.callTool({ name, arguments: args });
+    assert.equal(denied.isError, true, name);
+    assert.equal(structured(denied).code, "module_forbidden", name);
+  }
+  const equipment = structured(await client.callTool({ name: "search_equipment", arguments: { query: "" } }));
+  assert.equal(equipment.status, "ok");
+  const tariffs = structured(await client.callTool({ name: "get_tariffs", arguments: {} }));
+  assert.equal(tariffs.status, "ok");
+  // Nada de lo denegado llegó a la API: el registro de actividad solo tiene herramientas de catálogo y tarifas.
+  const activity = await apiCall("GET", "/api/agent-access/activity", catalog.token);
+  const used = new Set(activity.body.activity.map((a: any) => a.tool));
+  assert.ok(used.has("search_equipment") && used.has("get_tariffs"));
+  for (const tool of ["search_projects", "get_project", "search_clients", "create_client"])
+    assert.ok(!used.has(tool), tool);
+  await client.close();
 });
 
 test("OAuth de extremo a extremo: descubrimiento, registro, consentimiento y uso del token", async () => {

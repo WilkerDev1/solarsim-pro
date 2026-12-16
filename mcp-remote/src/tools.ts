@@ -12,7 +12,18 @@ import {
   type ClientKind,
 } from "../../shared/clients.js";
 import { readEquipment } from "../../shared/equipment/index.js";
-import { isWriterRole } from "../../shared/permissions.js";
+import {
+  LEVEL_LABELS,
+  MODULE_LABELS,
+  PERMISSION_ERROR_CODES,
+  authorizeProposal,
+  can,
+  type PermissionSubject,
+} from "../../shared/permissions.js";
+import {
+  agentToolAllowed,
+  agentToolPermission,
+} from "../../shared/agentTools/toolPermissions.js";
 import type { GenericPriceInfo } from "../../shared/equipmentPrices.js";
 import {
   PRICE_HISTORY_TOOL_LIMITS,
@@ -23,14 +34,38 @@ import { ApiError, type ApiClient } from "./apiClient.js";
 /** Same 64 KB cap as the in-app registry: agents must narrow the query instead of receiving huge payloads. */
 export const MAX_RESULT_BYTES = 64 * 1024;
 
+/**
+ * What `whoami` says about a token. `permissions` (API 2.21.0+) are the token's module levels, already cut down by a
+ * `read` scope; an older API leaves them out and the role decides (`ROLE_MODULE_DEFAULTS`).
+ */
+export interface RemoteIdentity {
+  scope: AgentScope;
+  role: string;
+  permissions?: unknown;
+}
+
+/** Shared permission subject of a token (ADR 0016): the API's levels when sent, else the role's, then the scope cut. */
+export function permissionSubject(identity: RemoteIdentity): PermissionSubject {
+  const sent = identity.permissions;
+  return {
+    role: identity.role,
+    permissions:
+      sent && typeof sent === "object" && !Array.isArray(sent)
+        ? (sent as Record<string, unknown>)
+        : undefined,
+    agentScope: identity.scope,
+  };
+}
+
 type Handler = (
   args: Record<string, any>,
   api: ApiClient,
+  subject: PermissionSubject,
 ) => Promise<AgentToolOutcome>;
 
 interface RemoteTool {
   definition: AgentToolDefinition;
-  /** API scope the tool needs; `write` tools are only listed for write grants of writer accounts. */
+  /** API scope the tool needs; `write` tools are only listed for write grants. Module levels: `agentToolAllowed`. */
   scope: AgentScope;
   run: Handler;
 }
@@ -395,13 +430,19 @@ const TOOLS: RemoteTool[] = [
   {
     definition: shared("get_client"),
     scope: "read",
-    run: async (args, api) => {
+    run: async (args, api, subject) => {
       const client = (await clientList(api)).find((c) => c.id === args.id);
       if (!client)
         return fail(
           "not_found",
           "Cliente no encontrado en esta organización. Usa search_clients.",
         );
+      // Without Propuestas ≥ Ver the API refuses the list: answer with the client alone.
+      if (!can(subject, "proposals", "view"))
+        return ok({
+          client: clientData(client),
+          note: `Tu cuenta no tiene acceso a ${MODULE_LABELS.proposals}: no se muestran las propuestas de este cliente.`,
+        });
       const { projects } = await api.request(
         "GET",
         `/api/projects?limit=50&clientId=${pathId(client.id)}`,
@@ -502,14 +543,43 @@ const TOOLS: RemoteTool[] = [
   },
 ];
 
-/** Tools visible to a grant: read tools always; write tools only when scope and role both allow writing. */
-export function remoteTools(identity: {
-  scope: AgentScope;
-  role: string;
-}): RemoteTool[] {
-  // Shared permission rule; an unknown, empty or legacy role (VIEWER) never writes.
-  const canWrite = identity.scope === "write" && isWriterRole(identity.role);
-  return TOOLS.filter((tool) => tool.scope === "read" || canWrite);
+/**
+ * Tools visible to a grant (ADR 0016): the token's module levels must reach the tool's (`agentToolAllowed`), and write
+ * tools also need a write grant. An unknown or empty role sees nothing; legacy VIEWER reads like LECTOR.
+ */
+export function remoteTools(identity: RemoteIdentity): RemoteTool[] {
+  const subject = permissionSubject(identity);
+  return TOOLS.filter(
+    (tool) =>
+      (tool.scope === "read" || identity.scope === "write") &&
+      agentToolAllowed(subject, tool.definition.name),
+  );
+}
+
+const ASK_ADMIN =
+  "Pide a un administrador que revise tus permisos en SolarSim.";
+
+/** Why a remote tool is not listed for this subject: read-only access, or a module level the account lacks. */
+function refusal(subject: PermissionSubject, name: string): AgentToolOutcome {
+  const entry = agentToolPermission(name);
+  const readOnly = fail(
+    "forbidden",
+    "El acceso concedido o el rol de la cuenta solo permite consultar.",
+  );
+  if (entry?.module && !can(subject, entry.module, entry.level)) {
+    if (entry.level === "edit" && can(subject, entry.module, "view"))
+      return readOnly;
+    return fail(
+      PERMISSION_ERROR_CODES.moduleForbidden,
+      `Tu cuenta no tiene acceso de «${LEVEL_LABELS[entry.level]}» en ${MODULE_LABELS[entry.module]}. ${ASK_ADMIN}`,
+    );
+  }
+  if (entry?.proposalIntent) {
+    const decision = authorizeProposal(subject, entry.proposalIntent);
+    if (!decision.ok)
+      return fail(decision.code, `${decision.message} ${ASK_ADMIN}`);
+  }
+  return readOnly;
 }
 
 /** Names never exposed remotely (docs/MCP_REMOTE.md#herramientas): guarded tools need a person in the app. */
@@ -518,7 +588,7 @@ export const REMOTE_TOOL_NAMES = TOOLS.map((t) => t.definition.name);
 export async function callRemoteTool(
   name: string,
   args: unknown,
-  identity: { scope: AgentScope; role: string },
+  identity: RemoteIdentity,
   api: ApiClient,
 ): Promise<AgentToolOutcome> {
   const tool = remoteTools(identity).find((t) => t.definition.name === name);
@@ -530,10 +600,7 @@ export async function callRemoteTool(
         "Esta acción requiere confirmación de una persona en SolarSim y no está disponible por el MCP remoto. Pide al usuario que la haga en la app.",
       );
     if (TOOLS.some((t) => t.definition.name === name))
-      return fail(
-        "forbidden",
-        "El acceso concedido o el rol de la cuenta solo permite consultar.",
-      );
+      return refusal(permissionSubject(identity), name);
     return fail(
       "unknown_tool",
       known
@@ -552,7 +619,11 @@ export async function callRemoteTool(
   const errors = validateJsonSchema(tool.definition.inputSchema, input);
   if (errors.length) return fail("invalid_input", errors.slice(0, 5).join(" "));
   try {
-    const outcome = await tool.run(input, api.withTool(name));
+    const outcome = await tool.run(
+      input,
+      api.withTool(name),
+      permissionSubject(identity),
+    );
     if (JSON.stringify(outcome).length > MAX_RESULT_BYTES)
       return fail(
         "result_too_large",
