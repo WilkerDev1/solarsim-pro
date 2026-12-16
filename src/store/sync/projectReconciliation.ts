@@ -79,7 +79,9 @@ export function acknowledgeProjectPush(fresh: ProjectSimulation[], sent: Project
     }
     // Identity of immutable documents detects changes even within one millisecond.
     if (project !== captured) return { ...project, id: result.id, organizationId, syncServerUrl: serverUrl, version: result.version, baseVersion: result.version, syncStatus: 'pending' };
-    return { ...project, ...result.project, id: result.id, organizationId, syncServerUrl: serverUrl, folderId: result.project?.folderId, pendingCanonicalAck: undefined, version: result.version, baseVersion: result.version, syncStatus: 'synced' };
+    const confirmed = { ...project, ...result.project, id: result.id, organizationId, syncServerUrl: serverUrl, folderId: result.project?.folderId, pendingCanonicalAck: undefined, version: result.version, baseVersion: result.version, syncStatus: 'synced' as const };
+    // El documento confirmado trae el bloqueo vigente; si no lo trae, ya no lo hay (ADR 0016).
+    return result.project ? withServerLock(confirmed, result.project) : confirmed;
   });
   return { projects, idChanges, conflicts };
 }

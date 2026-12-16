@@ -10,7 +10,7 @@ import type { ProposalLock } from '../../shared/projectLock';
 import { BENCHMARK_PROJECT } from '../engine/referenceCase';
 import { useSimulationStore as store } from '../store/useSimulationStore';
 import { SyncService } from '../services/syncService';
-import { reconcilePulledProjects } from '../store/sync/projectReconciliation';
+import { acknowledgeProjectPush, reconcilePulledProjects } from '../store/sync/projectReconciliation';
 import { conflictChoiceIds } from '../store/sync/conflictChoices';
 import { canEditDocument } from '../components/pdf/editor/documentEditorState';
 import { canEditCommercial } from '../features/proposals/commercial';
@@ -130,6 +130,12 @@ await section('ProposalLockReconciliation', async () => {
   assert.equal(by('conf').lock, undefined, 'una copia en conflicto pierde el bloqueo que el servidor quitó');
   assert.equal('lock' in by('conf'), false);
   assert.equal(by('sync').lock, undefined, 'una sincronizada toma el del servidor');
+  // El acuse de un push: el documento confirmado manda también en el bloqueo (aquí, ya no lo hay).
+  const sent = project('ack', { syncStatus: 'pending', lock: LOCK });
+  const confirmed = project('ack', { version: 4, baseVersion: 4 });
+  const ack = acknowledgeProjectPush([sent], [sent], [{ id: 'ack', status: 'updated', version: 4, project: confirmed } as never], SERVER, ORG);
+  assert.equal('lock' in ack.projects[0], false);
+  assert.equal(ack.projects[0].syncStatus, 'synced');
 });
 
 await section('ProposalLockConflict', async () => {
