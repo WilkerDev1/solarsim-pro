@@ -18,6 +18,8 @@ import {
   type ProjectRow,
 } from "./projectRepository.js";
 import { projectJson } from "./documentAssets.js";
+import { findHistoryEntry, listProjectHistory } from "./projectHistory.js";
+import { PROJECT_HISTORY_LIMITS } from "../../../shared/projectHistory.js";
 import { clientLinkIsValid, folderLinkIsValid } from "./links.js";
 
 const validId = (id: unknown, max = 64): id is string => typeof id === "string" && id.length > 0 && id.length <= max;
@@ -322,34 +324,44 @@ export function registerProjectsRoutes(app: Hono, deps: Dependencies): void {
     return json(request, saved(project).body);
   });
 
-  api.get("/api/projects/:id/history", async (request) => {
-    const history = await many(
-      pool,
-      "SELECT h.* FROM project_version_history h JOIN projects p ON p.id=h.project_id WHERE h.project_id=$1 AND p.organization_id=$2 ORDER BY h.version_number DESC",
-      [request.id, request.user.organizationId],
-    );
-    return json(request, { success: true, history });
+  /** Change history of a proposal, newest first and page by page (migration 018). Every member reads it. */
+  api.get("/api/projects/:id/history", async ({ c, user, id }) => {
+    const cursor = c.req.query("cursor") || null;
+    if (cursor !== null && !/^\d{1,18}$/.test(cursor)) refuse(400, "Cursor inválido");
+    const { page, maxPage } = PROJECT_HISTORY_LIMITS;
+    const limit = Math.min(Math.max(Number.parseInt(c.req.query("limit") ?? "", 10) || page, 1), maxPage);
+    if (!(await one(pool, "SELECT 1 FROM projects WHERE id=$1 AND organization_id=$2", [id, user.organizationId])))
+      return notFound();
+    return { success: true, ...(await listProjectHistory(pool, user.organizationId, id, cursor, limit)) };
   });
 
-  api.post("/api/projects/:id/history/:versionId/restore", { role: "writer" }, async (request) => {
+  /**
+   * Brings the proposal back to the content of a history entry, as a new version (CAS on `baseVersion`) recorded as
+   * «restored». Organization metadata is not part of the restore: the commercial follow-up, the proposal group, the
+   * directory client link and the folder stay as they are now. A proposal in the trash is read-only.
+   */
+  api.post("/api/projects/:id/history/:entryId/restore", { role: "writer" }, async (request) => {
     const { c, user } = request;
     const { baseVersion } = await readObjectBody(c).catch((): Row => ({}));
     return changeProject(request, { baseVersion, stale: "Actualiza antes de restaurar" }, async (db, row) => {
-      const sql = "SELECT data_json FROM project_version_history WHERE id=$1 AND project_id=$2";
-      const snapshot = (await one(db, sql, [c.req.param("versionId"), row.id]))?.data_json;
-      if (!snapshot) return refuse(404, "Versión no encontrada");
+      const entry = await findHistoryEntry(db, user.organizationId, row.id, c.req.param("entryId") ?? "");
+      if (!entry) return refuse(404, "Punto del historial no encontrado");
+      if (!entry.snapshot) return refuse(410, "Este punto ya no se puede restaurar (fuera de la retención)");
+      if (row.is_deleted) return stale(row, "La propuesta está en la papelera");
+      const { snapshot } = entry;
       const restored = {
         ...snapshot,
-        // The history is immutable and may predate 2.7.1 (it can carry the legacy mirror): what is restored is groups only.
+        // A snapshot written before 2.7.1 could carry the legacy mirror: what is restored is groups only.
         ...(snapshot.specs && typeof snapshot.specs === "object" ? { specs: migrateLegacySpecs(snapshot.specs) } : {}),
         commercial: row.data_json.commercial,
         proposalLink: row.data_json.proposalLink,
-        // The client link is directory metadata, like the commercial state: history never revives a removed or deleted link.
         clientId: row.data_json.clientId,
+        folderId: row.data_json.folderId,
         id: row.id,
-        isDeleted: row.is_deleted,
+        isDeleted: false,
       };
-      return saved(await saveProject(db, user, restored, row));
+      const restoredFrom = { entryId: entry.id, version: entry.version, at: entry.updated_at.toISOString() };
+      return saved(await saveProject(db, user, restored, row, { kind: "restored", restoredFrom }));
     });
   });
 }

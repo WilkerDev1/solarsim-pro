@@ -201,7 +201,6 @@ export function createPersistedDocumentAssets(options: { hash?: DocumentAssetHas
   const workspace = (state: Rec, pass: Pass): Rec =>
     withFields(state, {
       projects: (value) => mapArray(value, (item) => project(item, pass)),
-      snapshotsByProject: (value) => mapRecord(value, (list) => mapArray(list, (snapshot) => withField(snapshot, 'data', (data) => project(data, pass)))),
       projectDeletionQueue: (value) => mapArray(value, (command) => withField(command, 'project', (data) => project(data, pass))),
       projectConflicts: (value) => mapRecord(value, (conflict) => withFields(conflict, { localProject: (data) => project(data, pass), serverProject: (data) => project(data, pass) })),
       defaultDocumentCustomization: (value) => customization(value, pass),

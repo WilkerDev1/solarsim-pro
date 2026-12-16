@@ -305,6 +305,7 @@ test("Comprehensive Migration 003 rehearsal: preserves all 8 business tables, co
     { version: 15, name: "organization_ai_keys_provider" },
     { version: 16, name: "account_lifecycle" },
     { version: 17, name: "client_role_and_logo" },
+    { version: 18, name: "project_history" },
   ]);
 
   // 4. Verify ZERO data loss: row counts of all 8 tables are strictly preserved

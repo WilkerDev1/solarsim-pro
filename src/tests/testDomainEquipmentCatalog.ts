@@ -34,6 +34,7 @@ import { serializeSimulationStore } from '../store/persistence/serializeSimulati
 import { hydrateSimulationStore } from '../store/persistence/hydrateSimulationStore';
 import type { SimulationStore } from '../store/types';
 import { projectDifferences } from '../store/sync/projectDifferences';
+import { restoreProjectContent } from '../store/sync/projectMutation';
 import { calculateFinancialSummary } from '../engine/financeEngine';
 import { LEGACY_MIRROR_FIELDS, migrateLegacySpecs, readEquipment, type BatteryItemSpec as SharedBattery, type EquipmentSpecs, type InverterItemSpec as SharedInverter, type LegacyEquipmentFields, type LegacySystemSpecs, type PanelItemSpec as SharedPanel } from '../../shared/equipment';
 import { createGroupActions } from '../components/simulator/params/sections/equipment/equipmentGroupModel';
@@ -2596,17 +2597,13 @@ await section('EquipmentStoreNoMirror', async () => {
     const run = (specs: LegacyProjectSpecs) => calculateFinancialSummary(imported.client.province, specs, imported.rates, imported.financials, imported.monthlyConsumption);
     assert.equal(run(imported.specs).systemCapacityKWp, 23.56, 'importar no cambia los kWp del caso de referencia');
   }
-  // 8. Restaurar una versión (y deshacer) migra los datos heredados de la versión.
+  // 8. Restaurar el contenido de una versión (restoreProjectContent, que también usa deshacer) migra los datos heredados de la versión.
   {
     load(legacyProject('restore'));
     const base = active();
-    store.getState().createSnapshot('restore', 'Heredada', '', 'manual');
-    const snapshot = store.getState().snapshotsByProject['restore'][0];
-    assert.ok(mirror(snapshot.data.specs).length > 0, 'la versión guardada antes de migrar trae espejo');
-    assert.equal(snapshot.panelCount, 38, 'el resumen de la versión cuenta los paneles de los grupos');
+    assert.ok(mirror(base.specs).length > 0, 'la versión guardada antes de migrar trae espejo');
     updateSpecs({ panels: [{ id: 'solo', brandModel: 'Otro', powerW: 500, count: 3, unitPriceUSD: 10 }] });
-    assert.equal(store.getState().restoreSnapshot('restore', snapshot.id), true);
-    const restored = specsOf();
+    const restored = restoreProjectContent(active(), base, store.getState().syncSettings).specs;
     assert.deepEqual(mirror(restored), [], 'restaurar una versión deja solo grupos');
     assert.equal(readEquipment(restored).panels[0].count, 38);
     assert.deepEqual(restored, migrateLegacySpecs(base.specs), 'lo restaurado equivale a la propuesta migrada');
@@ -2639,21 +2636,6 @@ await section('EquipmentStoreNoMirror', async () => {
     assert.match(diffs[0].field, /módulos/i, 'la etiqueta describe el grupo, no un campo suelto');
     assert.equal(diffs[0].oldValue, 38);
     assert.equal(diffs[0].newValue, 40);
-  }
-  // 11. Historial de versiones: la comparación muestra cambios de grupos.
-  {
-    const legacy = legacyProject('history');
-    const migrated = { ...legacy, specs: migrateLegacySpecs(legacy.specs) };
-    const snap = (data: ProjectSimulation, n: number) => ({ id: `s${n}`, projectId: 'history', versionNumber: n, label: `v${n}`, type: 'manual' as const, authorName: 'x', createdAt: '', systemCapacityKWp: 0, netInvestmentUSD: 0, panelCount: 0, data });
-    const second = { ...migrated, specs: { ...migrated.specs, panels: [...migrated.specs.panels!, { id: 'p2', brandModel: 'Panel extra', powerW: 700, count: 5, unitPriceUSD: 120 }] } };
-    assert.deepEqual(store.getState().compareSnapshots(snap(legacy, 1), snap(migrated, 2)), [], 'migrar no es un cambio');
-    const diffs = store.getState().compareSnapshots(snap(migrated, 2), snap(second, 3));
-    const fields = diffs.map((d) => d.field);
-    assert.ok(fields.includes('Cantidad de Paneles'), 'cantidad total de paneles');
-    assert.ok(fields.includes('Potencia de Panel'), 'potencia DC');
-    const count = diffs.find((d) => d.field === 'Cantidad de Paneles')!;
-    assert.equal(count.oldValue, 38);
-    assert.equal(count.newValue, 43);
   }
 });
 

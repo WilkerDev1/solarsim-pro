@@ -52,8 +52,8 @@ JWT_SECRET y DB_PASSWORD son obligatorios, privados y sin fallback conocido. PAT
 | DELETE /api/projects/:id | `?baseVersion=N`, eliminación suave CAS. |
 | POST /api/projects/:id/restore | `?baseVersion=N`, restauración de papelera CAS. |
 | DELETE /api/projects/:id?permanent=true | baseVersion obligatorio; solo un proyecto en papelera. Tombstone durable. |
-| GET /api/projects/:id/history | Historial del tenant. |
-| POST /api/projects/:id/history/:versionId/restore | baseVersion obligatorio; restaura contenido con nueva versión, no identidad/versiones antiguas. |
+| GET /api/projects/:id/history | Cualquier rol de la organización (404 si la propuesta es de otra; nunca tokens de agente). `?cursor=<seq>&limit=` (1–50, 20 por defecto; cursor no numérico → 400): `{success, entries, nextCursor}`, de la más reciente a la más antigua, sin instantáneas. [Historial de cambios](#historial-de-cambios-migración-018). |
+| POST /api/projects/:id/history/:entryId/restore | Escritores (LECTOR 403); `{baseVersion}` CAS (409 con `serverVersion`/`serverProject`; también si está en la papelera). 404 si el punto no es de esa propuesta, 410 si salió de la retención. Guarda el contenido de ese punto como versión nueva (entrada `restored`); seguimiento comercial, grupo, cliente vinculado y carpeta quedan como están. |
 | GET /api/equipment | Catálogo accesible y deletedIds de ese ámbito. VIEWER puede descargar. |
 | POST /api/equipment/batch | Solo escritores; baseVersion por equipo, no transferencia de propietario. |
 | DELETE /api/equipment/:id | Equipo propio exige baseVersion; catálogo compartido se oculta para la organización, sin borrar su origen. |
@@ -82,7 +82,7 @@ Push devuelve una confirmación por entrada. Proyectos: `{id,originalId?,status:
 
 ## Integridad
 
-Actualizaciones, historial, versiones y metadatos se guardan transaccionalmente bajo bloqueo por organización. Tombstones impiden que una copia desconectada resucite un borrado físico. Las colas locales son durables, delimitadas por servidor/organización y contienen comandos concretos, nunca un DELETE /trash masivo reintentado posteriormente. Deshacer/restaurar conserva la base confirmada y crea trabajo pendiente nuevo.
+Actualizaciones, historial, versiones y metadatos se guardan transaccionalmente bajo bloqueo por organización. Guardar un proyecto sin cambio de contenido (mismo documento salvo sellos, versiones, autoría y estado de sincronización, comparado con `historyContentEqual` de `shared/projectHistory.ts`) es idempotente: `saveProject` devuelve la fila tal cual, sin subir `version` ni `updated_at`, sin entrada de historial ni notificación. El CAS se comprueba antes, así que una `baseVersion` atrasada sigue siendo conflicto. Tombstones impiden que una copia desconectada resucite un borrado físico. Las colas locales son durables, delimitadas por servidor/organización y contienen comandos concretos, nunca un DELETE /trash masivo reintentado posteriormente. Deshacer/restaurar conserva la base confirmada y crea trabajo pendiente nuevo.
 
 Catálogo conserva ofertas como parte del documento versionado; una revisión stale produce conflicto y mantiene copia local. No se promete fusionar silenciosamente precios concurrentes del mismo equipo. Resolver exige aceptar servidor, rebasar explícitamente sobre su versión o crear copia. Datos compartidos de otra organización se consultan sin permiso de escritura.
 
@@ -92,7 +92,7 @@ Los logos de la propuesta (`customization.coverLogoBase64`, `headerLogoBase64`, 
 
 - **Lectura según capacidad.** Pull, push (`project`, `serverProject`), `GET /api/projects/:id`, papelera, restauración, enlace de cliente e historial devuelven referencias solo a quien pide `?assetRefs=1` (parámetro, no cabecera: una cabecera nueva cambiaría la comprobación CORS y una API anterior bloquearía al escritorio); a cualquier otro (escritorios anteriores, agentes MCP) el contenido en línea. No hace falta subir `MIN_CLIENT_VERSION`.
 - **Escritorio 2.8.2.** Pide `?assetRefs=1` en pull, push y lectura puntual; convierte cada referencia en su contenido antes de guardar (descarga cada imagen una vez por sesión y verifica su sha256), así que el store, el PDF, la publicación web y el visor solo ven imágenes. En el push envía como referencia solo las imágenes que ese servidor ya confirmó; las nuevas viajan una vez en línea. Ante `unknown_document_asset` reintenta una vez con las imágenes.
-- **Migración 009.** Crea la tabla y mueve las imágenes de todos los proyectos (también papelera) sin cambiar `version` ni `updated_at`, como la 006. El historial (`project_version_history`) no se reescribe; se sirve en línea igual que el resto.
+- **Migración 009.** Crea la tabla y mueve las imágenes de todos los proyectos (también papelera) sin cambiar `version` ni `updated_at`, como la 006. El historial antiguo (`project_version_history`, sin uso desde la 018) no se reescribió.
 
 ## Registros de precio (migración 010)
 
@@ -118,6 +118,19 @@ Los logos de la propuesta (`customization.coverLogoBase64`, `headerLogoBase64`, 
 
 Las migraciones aditivas 1/2 registran progreso y añaden tablas/columnas/índices sin vaciar proyectos, usuarios ni equipos. `npm --prefix server test` crea un contenedor PostgreSQL16 efímero, con puerto aleatorio de loopback y credenciales sintéticas, ejecuta API inyectada y destruye solo su contenedor en finally. No usa la BD empresarial.
 
+
+## Historial de cambios (migración 018)
+
+`server/src/database/018_project_history.ts` crea `project_history`: una entrada por cambio confirmado de cada propuesta, con autor (`author_id`, `author_name`), origen (`source`: `app` o `agent`, un token `ssm_…`), fecha, versión resultante, tipo (`kind`: `baseline`, `created`, `edited`, `restored`, `trashed`, `untrashed`, `commercial`), los cambios campo a campo (`changes`, JSONB) y la instantánea del contenido (`snapshot`) para restaurar. Sustituye a `project_version_history`, que ya no se escribe ni se lee y se conserva sin tocar. Es aditiva: no reescribe proyectos ni sube versiones.
+
+- **Quién escribe.** `saveProject` (`server/src/modules/projectRepository.ts`), el único camino de escritura de proyectos (push, papelera, restauración, vínculo con cliente, copia, restaurar del historial), llama a `recordProjectHistory` (`server/src/modules/projectHistory.ts`) en la misma transacción. Un guardado sin cambio de contenido no llega (es idempotente, ver [Integridad](#integridad)).
+- **Diff.** Lo calcula la API con la lógica pura de `shared/projectHistory.ts` (`projectHistoryChanges`): ignora sellos, versiones, autoría, estado de sincronización y campos internos (ids de grupos, referencia al catálogo, procedencia de IA…); empareja listas por `id` (equipo o reporte añadido/quitado como una línea), trata la tarifa y el proveedor elegido como un valor, resume imágenes y valores largos (300 caracteres) y guarda como mucho 200 cambios por entrada (`changeCount` dice cuántos hubo). La sección (Cliente, Equipos, Precios y costos, Consumo, Tarifa, Finanzas, Documento y textos, Comercial, Propuesta) también la decide ahí. Las etiquetas en español las pone el cliente (`src/features/projectHistory/describeHistory.ts`).
+- **Agrupación.** Las ediciones seguidas de la misma persona y el mismo origen en menos de 5 minutos se funden en la entrada anterior (diff contra la instantánea de la entrada previa); si se deshacen hasta quedar como estaban, la entrada se borra.
+- **Sin relleno.** Las propuestas existentes no tienen entradas al desplegar. La primera escritura posterior inserta antes una entrada `baseline` con el estado guardado hasta entonces (autor y fecha de la última modificación) y ese punto queda restaurable.
+- **Retención.** Las 100 entradas más recientes de cada propuesta conservan su instantánea (restaurables, `restorable: true`); por encima se borra la instantánea y la entrada sigue en la lista; más allá de 1000 se borran. Purgar la propuesta borra su historial (`ON DELETE CASCADE`).
+- **Fuera de la sincronización.** El historial no viaja en el documento ni en `/api/sync/pull`; la pestaña «Historial» del resumen lo descarga por páginas al abrirse. No está en `AGENT_ROUTES`.
+- **Pruebas**: `server/tests/projectHistory.test.ts` (creación, PUT idéntico sin versión ni entrada, agrupación, permisos y organizaciones, restauración con CAS y comercial intacto, papelera, paginación, relleno perezoso, retención, origen `agent`), `src/tests/testProjectHistory.ts` (diff puro) y `src/tests/testProjectHistoryClient.ts` (etiquetas y restauración con transporte sintético).
+- **Número.** La 017 está reservada para otro cambio en paralelo; las migraciones son posicionales, así que esta queda como 018 cuando la 017 se fusione delante. En esta rama, sin la 017, se registra como versión 17.
 
 ## Recursos compartidos de esta rama
 
@@ -299,7 +312,7 @@ Procedimiento para subir el mínimo: [Mantenimiento y releases](MAINTENANCE_AND_
 `server/src/database/006_equipment_groups.ts` ejecuta `migrateLegacySpecs` ([ADR 0001](adr/0001-equipment-model-sin-espejo.md)) sobre `data_json.specs` de **todos** los proyectos (también los de la papelera y los de otras organizaciones): los que solo tenían el espejo reciben sus grupos y a todos se les borran `panelBrandModel`, `panelPowerW`, `panelCount`… y `selectedSupplierInfo` de nivel superior. Es invariante (no cambia costo, precio, kWp, energía, finanzas ni textos; un banco de baterías de capacidad total 0 conserva en su primer grupo la capacidad, el DOD y la eficiencia del espejo que el motor anterior usaba como respaldo), idempotente y transaccional (la transacción única de `migrateDatabase` con el bloqueo de migraciones; filas bloqueadas con `FOR UPDATE` por lotes de 200).
 
 - **No sube `version` ni `updated_at`** y no recalcula `system_capacity_kwp`. El documento es equivalente y todo lector pasa por `readEquipment`; subir la versión crearía falsos conflictos de CAS para quien tenga la propuesta abierta y, como el pull incremental se basa en `updated_at`, obligaría a todos los clientes a descargar de nuevo cada propuesta. La capacidad guardada la usa solo el historial; se corrige en el siguiente guardado de cada propuesta.
-- **`project_version_history` no se toca**: es el registro inmutable de versiones, sus instantáneas se leen con `readEquipment` y restaurar una pasa por `saveProject`, que recalcula la capacidad con los grupos.
+- **`project_version_history` no se toca** (desde la 018 ya no se usa; el historial vive en `project_history`): las instantáneas se leen con `readEquipment` y restaurar una pasa por `saveProject`, que recalcula la capacidad con los grupos.
 - **Capacidad al guardar**: `saveProject` usa `equipmentTotals(readEquipment(specs)).capacityKWp`. Antes leía `specs.panelGroups`, que ningún cliente guarda, y para propuestas multigrupo solo contaba el espejo (el primer grupo).
 - **Pruebas**: `server/tests/equipmentModel.test.ts` (solo heredado, mixto, multigrupo, sin batería, batería apagada con datos, ya limpio, `specs` nulo, 450 filas que cruzan lotes; totales iguales antes y después, sin espejo, versión/fechas intactas, historial y catálogo intactos, reaplicar no cambia nada) y los ensayos de restauración (`backupRehearsal.ts` y `migration003Rehearsal.test.ts`, migraciones 1 a 6).
 - **Después de 006** una API sigue aceptando documentos con espejo (restaurar una instantánea antigua o empujar una caché atrasada): son equivalentes y se leen igual. Los clientes 2.6.0 y 2.7.0 ya no pueden sincronizar por la versión mínima.

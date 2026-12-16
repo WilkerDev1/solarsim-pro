@@ -1,21 +1,5 @@
 import { ProjectSimulation } from './index';
 
-export interface ProjectSnapshot {
-  id: string;
-  projectId: string;
-  versionNumber: number;
-  label: string;
-  notes?: string;
-  type: 'auto' | 'manual'; // auto-checkpoint vs commit/hito manual
-  authorName: string;
-  authorEmail?: string;
-  createdAt: string;
-  systemCapacityKWp: number;
-  netInvestmentUSD: number;
-  panelCount: number;
-  data: ProjectSimulation;
-}
-
 export interface DiffFieldChange {
   field: string;
   section: string;

@@ -120,15 +120,14 @@ export function manualAnnexCandidates(projects: readonly ProjectSimulation[], se
 
 /**
  * Lo que espera subir en este espacio y no tiene dueño pasa a ser de `ownerId` (relevo entre cuentas, `accountHandover.ts`).
- * También lo que la cola no mira pero puede volver con otra cuenta: papelera, historial, conflictos y borrados en cola.
+ * También lo que la cola no mira pero puede volver con otra cuenta: papelera, conflictos y borrados en cola.
  */
 export function claimManualAnnexes(
-  { projects, snapshotsByProject, projectConflicts, projectDeletionQueue }: Partial<Pick<SimulationStore, 'projects' | 'snapshotsByProject' | 'projectConflicts' | 'projectDeletionQueue'>>,
+  { projects, projectConflicts, projectDeletionQueue }: Partial<Pick<SimulationStore, 'projects' | 'projectConflicts' | 'projectDeletionQueue'>>,
   ownerId: string, serverUrl: string, registry: Pick<ManualAnnexRegistry, 'claim'> = manualAnnexRegistry,
 ): void {
   const documents: [id: string, document: ProjectSimulation | null | undefined][] = [
     ...(projects ?? []).map((project) => [project.id, project] as [string, ProjectSimulation]),
-    ...Object.entries(snapshotsByProject ?? {}).flatMap(([id, points]) => (points ?? []).map((point) => [id, point.data] as [string, ProjectSimulation])),
     ...Object.values(projectConflicts ?? {}).flatMap(({ projectId, localProject, serverProject }) => [localProject, serverProject].map((project) => [projectId, project] as [string, ProjectSimulation | null])),
     ...(projectDeletionQueue ?? []).map(({ id, project }) => [id, project] as [string, ProjectSimulation | undefined]),
   ];

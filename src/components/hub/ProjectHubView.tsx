@@ -130,7 +130,7 @@ export const ProjectHubView = () => {
       </div>
       <nav className="summary-tabs" aria-label="Secciones del resumen">
         {(
-          [["overview", "Vista general"], ["finance", "Finanzas"], ["history", mobile ? "Historial" : "Historial y versiones"]] as const
+          [["overview", "Vista general"], ["finance", "Finanzas"], ["history", "Historial"]] as const
         ).map(([key, label]) => <button key={key} aria-current={section === key ? "page" : undefined} onClick={() => setSection(key)}>{label}</button>)}
       </nav>
       <div className="summary-columns">

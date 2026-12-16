@@ -57,13 +57,13 @@ Reglas comunes, aplicadas por la API en cada petición:
 | `get_tariffs` | read | Matriz propia de la organización o `null` (pliego oficial integrado en la app) |
 | `search_clients`, `get_client` | read | `get_client` resume hasta 50 propuestas enlazadas |
 | `create_client`, `update_client` | draft | CAS: `update_client` envía la versión que leyó; si alguien editó entretanto, `conflict` y no se sobrescribe |
-| `link_proposal_to_client` | draft | CAS sobre la propuesta; la papelera es de solo lectura; no cambia los datos impresos; queda un punto del historial de versiones |
+| `link_proposal_to_client` | draft | CAS sobre la propuesta; la papelera es de solo lectura; no cambia los datos impresos; queda una entrada en el historial de cambios (origen agente) |
 
 **Acciones `guarded`** (precios, estados, decisión comercial, papelera, borrar clientes, catálogo, plantillas): no se listan y `tools/call` responde `confirmation_required`. La confirmación de un proveedor (el aviso de ChatGPT antes de una acción de escritura, por ejemplo) no es una confirmación humana dentro de SolarSim, y el modo *bypass* es por dispositivo. La evolución prevista es una cola de acciones pendientes en la API que se confirmen en la bandeja de la app (ver [Pendiente](#pendiente)).
 
 No disponibles en remoto porque dependen del renderer: `get_simulation`, `create_proposal`, `duplicate_proposal`, `propose_project_update`, `open_proposal`, textos y diseño del documento, anexos, `audit_catalog`, `get_agent_action_status`.
 
-Los resultados mantienen la envoltura del registro (`structuredContent` = `{status, data}` o `{status:'error', code, message}`, texto legible siempre presente, 64 KB como máximo). Una escritura responde `applied` con `activityId = remote:<id>`: no hay **Deshacer** automático; las propuestas conservan su historial de versiones y la actividad remota queda registrada.
+Los resultados mantienen la envoltura del registro (`structuredContent` = `{status, data}` o `{status:'error', code, message}`, texto legible siempre presente, 64 KB como máximo). Una escritura responde `applied` con `activityId = remote:<id>`: no hay **Deshacer** automático; las propuestas conservan su historial de cambios (las escrituras con token `ssm_…` quedan como origen agente) y la actividad remota queda registrada.
 
 `tools/list` depende del acceso: con alcance `read` o cuenta LECTOR solo aparecen las de lectura. Anotaciones: `readOnlyHint` para lecturas, `destructiveHint: false` (ninguna remota borra).
 

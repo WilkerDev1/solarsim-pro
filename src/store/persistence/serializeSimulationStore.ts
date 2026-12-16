@@ -61,7 +61,6 @@ export function serializeSimulationStore(state: SimulationStore) {
     companies: state.companies,
     activeCompanyId: state.activeCompanyId,
     localUserProfile: state.localUserProfile,
-    snapshotsByProject: state.snapshotsByProject,
     projectDeletionQueue: state.projectDeletionQueue,
     projectSyncCursor: state.projectSyncCursor,
     projectConflicts: state.projectConflicts,

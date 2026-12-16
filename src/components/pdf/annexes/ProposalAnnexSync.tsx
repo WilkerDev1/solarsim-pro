@@ -13,6 +13,9 @@ export interface ProposalAnnexSyncProps { project: ProjectSimulation; }
  * Keeps the catalog datasheets of the proposal's equipment attached as PDF annexes (utils/proposalAnnexes),
  * when the PDF view opens and whenever the equipment, the catalog or the dismissed list change. Readers,
  * proposals in the trash and proposals in sync conflict are left untouched. Renders nothing.
+ *
+ * Looking is not editing: what it derives (the datasheets and their page count) is stored with `setDerivedAnnexes`, on
+ * this device only, without a stamp, a pending state, an upload or an undo step. It travels with the next real edit.
  */
 export const ProposalAnnexSync: React.FC<ProposalAnnexSyncProps> = ({ project }) => {
   const live = useSimulationStore((state) => state.projects.find((p) => p.id === project.id)) ?? project;
@@ -45,7 +48,7 @@ export const ProposalAnnexSync: React.FC<ProposalAnnexSyncProps> = ({ project })
     const plan = planDatasheetAnnexes(live, visible);
     // Equipment still missing from the catalog (it may be mid-sync) keeps its annex until the proposal stops using it.
     const result = applyAnnexPlan(live.customization ?? {}, plan, new Date().toISOString(), unresolvedEquipmentIds(live, visible));
-    if (result.changed) useSimulationStore.getState().updateDocumentCustomization({ attachedPdfs: result.attachedPdfs });
+    if (result.changed) useSimulationStore.getState().setDerivedAnnexes(live.id, result.attachedPdfs);
   }, [allowed, live.id, live.specs, attachedPdfs, dismissed, catalog, serverUrl, user?.organizationId, sessionGeneration]);
 
   // Page count and size of new automatic annexes, once their bytes reach this device.
@@ -70,9 +73,10 @@ export const ProposalAnnexSync: React.FC<ProposalAnnexSyncProps> = ({ project })
         if (!isTarget()) return;
         const latest = useSimulationStore.getState().projects.find((p) => p.id === live.id)?.customization?.attachedPdfs ?? [];
         if (!latest.some((att) => att.id === annex.id && att.pageCountPending)) continue;
-        useSimulationStore.getState().updateDocumentCustomization({
-          attachedPdfs: latest.map((att) => (att.id === annex.id ? { ...att, pageCount: Math.max(1, pageCount), fileSize: bytes.byteLength, pageCountPending: false } : att)),
-        });
+        useSimulationStore.getState().setDerivedAnnexes(
+          live.id,
+          latest.map((att) => (att.id === annex.id ? { ...att, pageCount: Math.max(1, pageCount), fileSize: bytes.byteLength, pageCountPending: false } : att)),
+        );
       }
     })();
     // A cancelled run hands its unfinished annexes to the next run, which starts right after this cleanup.

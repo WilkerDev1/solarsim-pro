@@ -296,11 +296,10 @@ await section('ProposalCommercial', async () => {
   assert.equal(isProposalCommercial({ status: 'constructor', note: '' }), false);
   assert.equal(isProposalCommercial({ status: 'approved', note: 'x'.repeat(4001) }), false);
   store.getState().setSyncSettings(session);
-  store.setState({ projects: [base], snapshotsByProject: {}, projectDeletionQueue: [] });
+  store.setState({ projects: [base], projectDeletionQueue: [] });
   assert.equal(set('rejected', 'Presupuesto aplazado'), true);
   const rejected = store.getState().projects[0];
   assert.deepEqual([rejected.commercial?.note, rejected.baseVersion, rejected.syncStatus, rejected.commercial?.updatedById], ['Presupuesto aplazado', 4, 'pending', user.id]);
-  assert.equal(store.getState().snapshotsByProject[base.id].length, 1);
   assert.equal(set('approved'), true);
   assert.equal(store.getState().projects[0].commercial?.note, 'Presupuesto aplazado', 'Quick change preserves note');
   const current = store.getState().projects[0];
@@ -590,10 +589,10 @@ await section('ProposalDates', async () => {
     assert.equal(read().createdAt, OLD, 'moveToTrash: createdAt intacto');
     get().restoreProject(id);
     assert.equal(read().createdAt, OLD, 'restoreProject: createdAt intacto');
-    const snapshot = get().createSnapshot(id, 'antes');
+    const before = read();
     get().updateClient({ company: 'Otra edición' });
-    assert.equal(get().restoreSnapshot(id, snapshot.id), true);
-    assert.equal(read().createdAt, OLD, 'restoreSnapshot: createdAt intacto');
+    useSimulationStore.setState({ projects: get().projects.map((p) => (p.id === id ? restoreProjectContent(p, before, get().syncSettings) : p)) });
+    assert.equal(read().createdAt, OLD, 'restoreProjectContent: createdAt intacto');
     assert.ok(Date.parse(read().updatedAt) >= Date.parse(last));
   }
 });
@@ -825,7 +824,7 @@ await section('ProposalOrganization', async () => {
   });
   const api = () => store.getState();
   const byId = (id: string) => api().projects.find((p) => p.id === id)!;
-  store.setState({ projects: [make('root'), make('child'), make('other')], syncSettings: session, snapshotsByProject: {} });
+  store.setState({ projects: [make('root'), make('child'), make('other')], syncSettings: session });
   assert.equal(api().linkProposals('child', 'root').success, true);
   assert.equal(api().linkProposals('root', 'child').success, false, 'Cycles rejected');
   assert.equal(api().setProposalGroupColor('child', '#2563b8').success, true);

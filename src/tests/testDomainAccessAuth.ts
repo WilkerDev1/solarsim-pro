@@ -39,7 +39,7 @@ import { FixedWindowLimiter } from '../../shared/fixedWindowLimiter';
 import { ipInRange, normalizeIp, parseClientIpHeader, parseTrustedProxies, resolveClientIp, socketAddress } from '../../shared/clientIp';
 import { matchAgentRoute, parseOAuthScope, safeAgentLabel } from '../../shared/agentAccess';
 import type { SolarEquipmentItem } from '../types/equipment';
-import type { ProjectSnapshot, ProjectConflictInfo } from '../types/versionHistory';
+import type { ProjectConflictInfo } from '../types/versionHistory';
 import { cloudAccess, networkErrorMessage, readOnlyMessage, reauthKey, restrictionText, sessionStatus, shouldAutoOpenReauth } from '../features/session/cloudAccess';
 import { resetClientOutdated, reportClientOutdated, getClientOutdated, isServerBlocked, subscribeClientOutdated } from '../services/clientVersionGate';
 import { CLIENT_HEADER, CLIENT_OUTDATED, DEFAULT_MIN_CLIENT_VERSION, clientOutdatedBody, compareSemver, formatClientHeader, isClientGateOpen, isClientOutdated, isStableSemver, parseClientHeader } from '../../shared/clientVersion';
@@ -913,10 +913,6 @@ await section('AuthInvalidationLoop', async () => {
       client: { ...BENCHMARK_PROJECT.client, name: 'Borrador Abierto Org A', projectId: 'PA-02' },
     };
     const folderA: ProjectFolder = { id: 'folder-licitaciones', name: 'Licitaciones 2026', color: '#3b82f6', createdAt: '2026-03-01T00:00:00.000Z' };
-    const snapshotA: ProjectSnapshot = {
-      id: 'snap-1', projectId: 'proj-a-confirmed', versionNumber: 1, label: 'Versión Inicial', type: 'manual', authorName: 'Ing. Wilker', createdAt: '2026-03-01T12:00:00.000Z',
-      systemCapacityKWp: 12.0, netInvestmentUSD: 10000, panelCount: 20, data: projectAConfirmed,
-    };
     const conflictA: ProjectConflictInfo = {
       scope: scopeA, projectId: 'proj-a-confirmed', localVersion: 1, serverVersion: 2, localProject: projectAConfirmed,
       serverProject: { ...projectAConfirmed, client: { ...projectAConfirmed.client, name: 'Servidor Org A' } }, reason: 'modified_concurrently', lastModifiedByName: 'Admin Remoto',
@@ -946,7 +942,6 @@ await section('AuthInvalidationLoop', async () => {
         projects: [projectAConfirmed, projectAPending],
         activeProjectId: projectAPending.id,
         folders: [folderA],
-        snapshotsByProject: { 'proj-a-confirmed': [snapshotA] },
         projectConflicts: { [`${scopeA}|proj-a-confirmed`]: conflictA },
         projectDeletionQueue: [projectDeletionCmd as any],
         equipmentCatalog: [customEquipmentA],
@@ -957,7 +952,7 @@ await section('AuthInvalidationLoop', async () => {
         organizationWorkspaces: {
           [scopeB]: {
             projects: [projectB], activeProjectId: projectB.id, folders: [], folderChanges: {}, folderDeletionQueue: [], clients: [], clientChanges: {}, clientDeletionQueue: [],
-            equipmentCatalog: [], deletedEquipmentIds: [], equipmentChanges: {}, equipmentDeletionQueue: [], equipmentConflicts: {}, snapshotsByProject: {},
+            equipmentCatalog: [], deletedEquipmentIds: [], equipmentChanges: {}, equipmentDeletionQueue: [], equipmentConflicts: {},
             projectDeletionQueue: [], projectConflicts: {}, tariffMatrix: {} as any, defaultSimulationSettings: {} as any, defaultDocumentCustomization: {} as any,
             documentTemplatesByCompany: {}, companies: [], activeCompanyId: '', localUserProfile: {} as any,
           },
@@ -968,7 +963,7 @@ await section('AuthInvalidationLoop', async () => {
       const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
       const s = () => useSimulationStore.getState();
       const genBefore = s().sessionGeneration;
-      const durable = ['projects', 'folders', 'snapshotsByProject', 'projectConflicts', 'equipmentCatalog', 'organizationWorkspaces'] as const;
+      const durable = ['projects', 'folders', 'projectConflicts', 'equipmentCatalog', 'organizationWorkspaces'] as const;
       const before = Object.fromEntries(durable.map((key) => [key, JSON.stringify(s()[key])]));
       // Simular que el servidor responde 401 definitivo (secreto rotado en API)
       globalThis.fetch = async (input: RequestInfo | URL): Promise<Response> => {
@@ -990,7 +985,7 @@ await section('AuthInvalidationLoop', async () => {
       assert.equal(stateAfter.syncSettings.currentUser?.organizationId, orgAId);
       // 3. Workspace scope NO cambia destructivamente a local
       assert.equal(stateAfter.workspaceScope, scopeA, 'workspaceScope debe preservarse en el tenant actual');
-      // 4. Preservación del 100% de los datos durables (proyectos, carpetas, snapshots, conflictos, catálogo con ofertas, workspaces de otras orgs)
+      // 4. Preservación del 100% de los datos durables (proyectos, carpetas, conflictos, catálogo con ofertas, workspaces de otras orgs)
       for (const key of durable) assert.equal(JSON.stringify(stateAfter[key]), before[key], `${key} debe quedar 100% idéntico`);
       assert.equal(stateAfter.activeProjectId, projectAPending.id, 'El borrador actualmente activo debe seguir seleccionado');
       // 5. Verificación de serialización y rehidratación (simulando guardado y reinicio)
@@ -2147,7 +2142,6 @@ await section('ApplicationFeatures', async () => {
     assert.equal(durable.localFeatureSettings.selfConsumptionProjection, true);
     assert.deepEqual(durable.companies, initial.companies);
     assert.deepEqual(durable.localUserProfile, initial.localUserProfile);
-    assert.deepEqual(durable.snapshotsByProject, initial.snapshotsByProject);
     assert.ok(!('featurePolicyRequest' in durable));
     const hydrated = { ...initial, projects: [], equipmentCatalog: [], deletedEquipmentIds: DEFAULT_EQUIPMENT_CATALOG.map((equipment) => equipment.id), syncSettings: { ...initial.syncSettings, authToken: null } };
     hydrateSimulationStore(hydrated);
