@@ -1,7 +1,13 @@
-import type { ClientInput } from '../../shared/clients';
+import type { ClientInput, ClientRole } from '../../shared/clients';
 
-/** Directory client. Independent of the client data printed in each proposal (`ProjectSimulation.client`). */
-export interface ClientRecord extends ClientInput {
+/**
+ * Directory client or supplier. Independent of the data printed in each proposal (`ProjectSimulation.client`) or
+ * quotation. `role` and `logo` are optional here: records saved before 2.19.2 (and an API without migration 017) lack
+ * them; absent = client without logo (`clientContent`).
+ */
+export interface ClientRecord extends Omit<ClientInput, 'role' | 'logo'> {
+  role?: ClientRole;
+  logo?: string;
   id: string;
   organizationId?: string;
   createdById?: string;

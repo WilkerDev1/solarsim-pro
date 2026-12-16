@@ -176,6 +176,10 @@ Compatibilidad: la API 2.19.1 en producción **descarta el campo en silencio** (
 1. **Redespliega la API antes que el cliente** (sin migración: vive en el JSON de la cotización). No se declara en `localOnlyFieldsStored`, que solo usan los campos con copia local.
 2. Conviene subir `MIN_CLIENT_VERSION` a la versión del release si se quiere evitar que un cliente anterior borre la marca al editar un borrador (y así imprima un precio que se quería ocultar); si no se sube, es un límite aceptado: solo afecta a borradores editados desde un equipo sin actualizar.
 
+### Compatibilidad del destinatario (`client.role`, `client.logo`)
+
+Opcionales en `QuotationPrintedClient` desde 2.19.2 ([editor](QUOTATION_EDITOR.md), [directorio](CLIENTS.md#roles-y-logo)). Siguen la regla de `design.stampId`, no la maquinaria de campos solo locales: `validateQuotationContent` solo los guarda con valor (lo guardado sin ellos queda idéntico e imprime «Para»); el logo es una imagen más (`quotationImageSlots`, `publishableContent`, `keepLocalImages`, la persistencia local y `imageSlots` de la API: solo `asset:sha256:` de la organización). Una API 2.19.1 los descarta (desplegar la API antes que el cliente); un cliente 2.19.x que edite un borrador los borra (no los conoce); cambiar el estado de una emitida desde ese cliente los conserva (`withoutLocalOnlyMissingIn`).
+
 ### Espacios de trabajo y enganches
 
 - `quotations`, `quotationChanges`, `quotationDeletionQueue`, `quotationSyncCursor` y `quotationNumberCounters` forman parte del espacio de trabajo (`organizationWorkspace`): se guardan, se archivan y se restauran al cambiar de servidor u organización como los clientes (los archivos antiguos sin ellos empiezan vacíos). Las creadas sin cuenta **nunca se asignan automáticamente** a una organización al iniciar sesión.

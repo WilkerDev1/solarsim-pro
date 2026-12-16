@@ -15,6 +15,7 @@ import { projectAttachmentFiles } from "./013_project_attachment_files.js";
 import { organizationAiKeys } from "./014_organization_ai_keys.js";
 import { organizationProviderAiKeys } from "./015_organization_ai_keys_provider.js";
 import { accountLifecycle } from "./016_account_lifecycle.js";
+import { clientRoleAndLogo } from "./017_client_role_and_logo.js";
 import { advisoryLock, many, transaction } from "../sql.js";
 
 /** In order: the version is the position. The recorded names never change. */
@@ -35,6 +36,7 @@ const MIGRATIONS: [name: string, run: (client: PoolClient) => Promise<void>][] =
   ["organization_ai_keys", organizationAiKeys],
   ["organization_ai_keys_provider", organizationProviderAiKeys],
   ["account_lifecycle", accountLifecycle],
+  ["client_role_and_logo", clientRoleAndLogo],
 ];
 
 /** Additive, recorded migrations, guarded by a cross-process transaction lock. */

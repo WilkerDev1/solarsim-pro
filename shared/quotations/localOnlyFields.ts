@@ -1,10 +1,11 @@
 /**
  * Campos de una cotización que una API o un cliente anteriores no conocen y descartan en silencio («solo locales» para
  * ellos): `dismissedSourceDocuments` (la 2.10.0), `alsoSeparate` de cada adjunto (la 2.10.1), `design.stampId` (la 2.18.0)
- * y `hidePrice` de cada línea (la 2.19.1) (docs/QUOTATIONS.md#campos-solo-locales). La API declara los dos primeros en
- * `GET /api/quotations` (`localOnlyFieldsStored`) y usa todos (aquí abajo) para no bloquear el cambio de estado de un
- * cliente anterior. `design.stampId` y `hidePrice` no se declaran: el cliente no conserva copia local de ellos, así que
- * exigen desplegar la API antes que el cliente (docs/QUOTATIONS.md#precio-oculto-por-línea).
+ * y, para la 2.19.1, `hidePrice` de cada línea y `client.role`/`client.logo` del destinatario
+ * (docs/QUOTATIONS.md#campos-solo-locales). La API declara los dos primeros en `GET /api/quotations`
+ * (`localOnlyFieldsStored`) y usa todos (aquí abajo) para no bloquear el cambio de estado de un cliente anterior.
+ * `design.stampId`, `hidePrice` y el destinatario no se declaran: exigen desplegar la API antes que el cliente
+ * (docs/QUOTATIONS.md#precio-oculto-por-línea).
  */
 import type { QuotationContent } from './types.js';
 
@@ -35,6 +36,14 @@ export function withoutLocalOnlyMissingIn(stored: QuotationContent, incoming: Qu
         return rest;
       }),
     };
+  }
+  // Destinatario (2.19.2): un cliente anterior rearma `client` solo con las claves que conoce.
+  const recipient = stored.client;
+  const lacksRole = recipient?.role !== undefined && incoming.client?.role === undefined;
+  const lacksLogo = recipient?.logo !== undefined && incoming.client?.logo === undefined;
+  if (lacksRole || lacksLogo) {
+    const { role, logo, ...rest } = recipient;
+    out = { ...out, client: { ...rest, ...(lacksRole || role === undefined ? {} : { role }), ...(lacksLogo || logo === undefined ? {} : { logo }) } };
   }
   const incomingAttachments = new Map((incoming.attachments ?? []).map((a) => [a.id, a]));
   const lacks = (id: string) => { const theirs = incomingAttachments.get(id); return !!theirs && theirs.alsoSeparate === undefined; };

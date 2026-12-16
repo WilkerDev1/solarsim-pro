@@ -10,8 +10,10 @@ import type { ClientRecord } from '../../../types/client';
 import type { SolarEquipmentItem } from '../../../types/equipment';
 import {
   addDetailLine, addDiscount, addItemLine, appendLine, changeCurrency, currencyChangeSummary, duplicateLine, moveLine, removeDiscount,
-  removeLine, setDocumentFields, setExchangeRate, setPrintedClient, setSourceProject, updateDiscount, updateLine,
+  removeLine, setDocumentFields, setExchangeRate, setPrintedClient, setRecipientLogo, setRecipientRole, setSourceProject, updateDiscount, updateLine,
 } from '../../../domain/quotationEdit';
+import { LogoField } from '../../clients/LogoField';
+import { useAssetImage } from '../../../features/quotations/assetImages';
 import { SOURCE_PROPOSAL_NOTICES, proposalName, type SourceProposalLink } from '../../../features/quotations/linkedQuotations';
 import { catalogQuotationLine, type CatalogLineContext } from '../../../features/quotations/catalogLine';
 import { ClientPicker } from '../../clients/ClientPicker';
@@ -227,16 +229,30 @@ export const ClientSection: React.FC<SectionProps & {
   const linked = content.clientId ? clients.find((c) => c.id === content.clientId) : undefined;
   const choose = (client: ClientRecord | null) => setError(chooseClient(client));
   const named = !!content.client.name.trim();
-  const printed = (key: keyof QuotationContent['client'], label: string, extra: Partial<React.ComponentProps<typeof TextField>> = {}) => (
+  const supplier = content.client.role === 'proveedor';
+  const chipLogo = useAssetImage(content.client.logo || null);
+  const printed = (key: 'name' | 'attention' | 'taxId' | 'phone' | 'email' | 'address', label: string, extra: Partial<React.ComponentProps<typeof TextField>> = {}) => (
     <TextField label={label} value={content.client[key]} readOnly={readOnly}
       maxLength={key === 'address' ? QUOTATION_LIMITS.address : key === 'taxId' ? QUOTATION_LIMITS.taxId : key === 'phone' ? QUOTATION_LIMITS.phone : QUOTATION_LIMITS.label}
       onCommit={(value) => edit((c) => setPrintedClient(c, { [key]: value }))} {...extra} />
   );
   return (
-    <Card title="Cliente y origen" titleId="qe-client-title">
+    <Card title="Destinatario y origen" titleId="qe-client-title">
+      <div className="qe-field">
+        <span className="qe-label-row">
+          <span className="qe-label" id="qe-recipient-label">Dirigida a</span>
+          {!readOnly && <InfoTip text="Cambia solo la etiqueta del bloque del destinatario en la hoja («Cliente» o «Proveedor»). Elegir un registro del directorio la pone según su rol." label="Qué cambia «Dirigida a»" />}
+        </span>
+        <div className="qe-segmented" role="group" aria-labelledby="qe-recipient-label">
+          {([['cliente', 'Cliente'], ['proveedor', 'Proveedor']] as const).map(([role, label]) => (
+            <button key={role} type="button" aria-pressed={(content.client.role ?? 'cliente') === role} disabled={readOnly}
+              onClick={() => setError(edit((c) => setRecipientRole(c, role)))}>{label}</button>
+          ))}
+        </div>
+      </div>
       {named && (
         <div className="qe-client-chip">
-          <span className="qe-client-avatar" aria-hidden="true">{initials(content.client.name)}</span>
+          <span className={`qe-client-avatar${chipLogo ? ' qe-client-avatar-logo' : ''}`} aria-hidden="true">{chipLogo ? <img src={chipLogo} alt="" /> : initials(content.client.name)}</span>
           <span className="qe-client-text">
             <strong>{content.client.name}</strong>
             <small>{[content.client.phone, content.client.attention && `Atención: ${content.client.attention}`, content.client.taxId && `RNC ${content.client.taxId}`].filter(Boolean).join(' · ') || 'Sin teléfono ni contacto'}</small>
@@ -246,12 +262,12 @@ export const ClientSection: React.FC<SectionProps & {
       )}
       {!readOnly && (
         <div className="qe-client-link">
-          <ClientPicker className="qe-client-picker qe-field" clients={clients} selectedId={null} onSelect={choose} label={named ? 'Cambiar cliente' : 'Cliente del directorio'} collapseWhenEmpty />
-          <InfoTip text="Elegir un cliente copia sus datos al documento. Después se editan aquí; cambiar o quitar el enlace no los reescribe." label="Cómo funciona el enlace con el directorio" />
+          <ClientPicker className="qe-client-picker qe-field" clients={clients} selectedId={null} onSelect={choose} label={named ? (supplier ? 'Cambiar proveedor' : 'Cambiar cliente') : 'Cliente o proveedor del directorio'} collapseWhenEmpty />
+          <InfoTip text="Elegir un cliente o proveedor copia sus datos y su logo al documento. Después se editan aquí; cambiar la ficha, o quitar el enlace, no los reescribe." label="Cómo funciona el enlace con el directorio" />
           {content.clientId && <button type="button" className="qe-link-btn" onClick={() => choose(null)}><Unlink className="h-4 w-4" aria-hidden="true" />Quitar enlace</button>}
         </div>
       )}
-      {readOnly && !named && <p className="qe-muted">Sin cliente.</p>}
+      {readOnly && !named && <p className="qe-muted">Sin destinatario.</p>}
       {error && <p className="qe-field-error" role="alert">{error}</p>}
       <details id="qe-client-printed" className="qe-details" open={!named || undefined}>
         <summary><ChevronDown className="h-4 w-4" aria-hidden="true" />Datos impresos en el documento</summary>
@@ -263,6 +279,9 @@ export const ClientSection: React.FC<SectionProps & {
           {printed('email', 'Correo', { type: 'email' })}
           {printed('address', 'Dirección', { multiline: true, rows: 1 })}
         </div>
+        <LogoField className="qe-recipient-logo" value={content.client.logo ?? ''} owner={content.client.name} readOnly={readOnly} label="Logo impreso"
+          info="Se imprime en el bloque del destinatario. Quitarlo o cambiarlo aquí solo afecta a esta cotización; la ficha del directorio no cambia."
+          onChange={(logo) => edit((c) => setRecipientLogo(c, logo))} />
       </details>
       {source && <SourceProposalField content={content} readOnly={readOnly} edit={edit} {...source} />}
     </Card>

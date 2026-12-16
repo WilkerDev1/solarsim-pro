@@ -43,6 +43,8 @@ export const SHEET_LAYOUT = {
   partiesLine: 19,
   partiesBlockGap: 3,
   partiesEm: 27,
+  /** Logo del destinatario sobre su nombre: imagen de hasta 48 px y su separación. */
+  partiesLogo: 48 + 8,
   // Cabecera de las páginas siguientes: margen, relleno, borde y renglones del nombre del emisor.
   continuationFixed: 40 + 12 + 1,
   continuationLine: 19,
@@ -251,7 +253,8 @@ export function estimatePartiesHeight(input: Pick<PaginationInput, 'issuer' | 'c
   const T = QUOTATION_SHEET_TEXTS;
   return L.partiesFixed + Math.max(
     partyHeight(issuer.name, [issuer.address, `${T.taxId} ${issuer.taxId} · ${T.phone} ${issuer.phone}`, `${issuer.email} · ${issuer.website}`]),
-    partyHeight(client.name, [client.attention && `${T.attention}: ${client.attention}`, `${T.clientTaxId} ${client.taxId} · ${T.phone} ${client.phone}`, client.email, client.address]),
+    (client.logo && isImage(client.logo) ? L.partiesLogo : 0)
+      + partyHeight(client.name, [client.attention && `${T.attention}: ${client.attention}`, `${T.clientTaxId} ${client.taxId} · ${T.phone} ${client.phone}`, client.email, client.address]),
   );
 }
 

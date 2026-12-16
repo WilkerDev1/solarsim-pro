@@ -14,7 +14,7 @@ import { AnnexPreviewPage, annexPreviewLabel } from './AnnexPreviewPage';
 const DEFAULT_SCALE = 0.62;
 
 /** Imagen de la hoja tal como está guardada (en línea o referencia), para resolverla antes de exportar. */
-export interface SheetImageSource { label: string; value: string; apply: 'logo' | 'signature' | 'stamp'; }
+export interface SheetImageSource { label: string; value: string; apply: 'logo' | 'clientLogo' | 'signature' | 'stamp'; }
 
 interface ExportSheet { quotation: QuotationSheetData; stamp: string | null; notice: string | null; }
 
@@ -100,6 +100,7 @@ export const QuotationPreview: React.FC<{
       quotation: {
         ...quotation,
         issuer: { ...quotation.issuer, logo: image('logo') ?? quotation.issuer.logo },
+        client: { ...quotation.client, logo: image('clientLogo') ?? quotation.client.logo },
         signature: quotation.signature ? { ...quotation.signature, image: image('signature') ?? quotation.signature.image } : quotation.signature,
       },
       stamp: image('stamp') ?? stampImage ?? null,

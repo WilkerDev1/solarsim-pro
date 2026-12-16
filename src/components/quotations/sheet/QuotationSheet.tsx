@@ -1,6 +1,6 @@
 import React, { useMemo } from 'react';
 import {
-  QUOTATION_SHEET_TEXTS as T, computeQuotationTotals, currencySymbol, formatAmount, formatQuantity, formatSheetDate, sheetCurrencyLabel,
+  QUOTATION_SHEET_TEXTS as T, computeQuotationTotals, currencySymbol, formatAmount, formatQuantity, formatSheetDate, recipientLabel, sheetCurrencyLabel,
   sheetPageLabel, type QuotationTotals,
 } from '../../../../shared/quotations';
 import type { QuotationContent } from '../../../types/quotation';
@@ -130,7 +130,13 @@ const Parties: React.FC<{ quotation: QuotationSheetData }> = ({ quotation }) => 
         {detail(joined(issuer.email, issuer.website), 'contact')}
       </div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-        <div style={{ ...LABEL, marginBottom: 4 }}>{T.to}</div>
+        <div style={{ ...LABEL, marginBottom: 4 }}>{recipientLabel(client.role)}</div>
+        {/* Logo del destinatario (cliente o proveedor), copiado del directorio; solo imágenes ya resueltas. */}
+        {isImage(client.logo) && (
+          <div style={{ marginBottom: 8 }}>
+            <img alt={`Logo de ${client.name || 'el destinatario'}`} src={client.logo} className="block h-auto max-h-[48px] w-auto max-w-[180px]" />
+          </div>
+        )}
         <div style={{ fontSize: 15, fontWeight: 700, lineHeight: 1.4, ...WRAP }}>{client.name || '—'}</div>
         {detail(client.attention && `${T.attention}: ${client.attention}`, 'attention')}
         {detail(joined(client.taxId && `${T.clientTaxId} ${client.taxId}`, client.phone && `${T.phone} ${client.phone}`), 'ids')}

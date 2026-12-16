@@ -22,10 +22,18 @@
 .cl-kind-filter { display: flex; gap: 6px; }
 .clients-hub .cl-kind-filter button { flex: 1; min-height: 34px; padding: 6px 8px; font-size: 13px; }
 .clients-hub .cl-kind-filter button[aria-pressed="true"] { background: var(--cl-selected); color: var(--cl-green); border-color: transparent; }
+.cl-role-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px; padding: 3px; border: 1px solid var(--cl-border); border-radius: 9px; background: var(--cl-bg); }
+.clients-hub .cl-role-tabs button { min-height: 32px; padding: 4px 8px; border: 0; border-radius: 6px; background: transparent; color: var(--cl-muted); font-size: 13px; }
+.clients-hub .cl-role-tabs button[aria-pressed="true"] { background: var(--cl-panel); color: var(--cl-text); box-shadow: 0 0 0 1px var(--cl-border); }
+.cl-list-logo { flex: 0 0 36px; height: 36px; border-radius: 8px; border: 1px solid var(--cl-border); background: #fff; color: #536174; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; padding: 3px; box-sizing: border-box; }
+.cl-list-logo img { display: block; width: auto; height: auto; max-width: 100%; max-height: 100%; }
+.cl-identity-logo { width: 120px; height: 64px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; padding: 6px; border: 1px solid var(--cl-border); border-radius: 10px; background: #fff; box-sizing: border-box; }
+.cl-identity-logo img { display: block; width: auto; height: auto; max-width: 100%; max-height: 100%; }
+.cl-identity-main { display: flex; align-items: center; gap: 16px; min-width: 0; }
 .cl-list { list-style: none; margin: 0; padding: 8px; overflow: auto; flex: 1; }
-.clients-hub .cl-list button { width: 100%; border: 0; min-height: 52px; justify-content: space-between; text-align: left; }
+.clients-hub .cl-list button { width: 100%; border: 0; min-height: 52px; justify-content: space-between; text-align: left; gap: 10px; }
 .clients-hub .cl-list button[aria-current="page"] { background: var(--cl-selected); color: var(--cl-green); }
-.cl-list-name { display: flex; flex-direction: column; min-width: 0; }
+.cl-list-name { display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; }
 .cl-list-name small { color: var(--cl-muted); font-weight: 400; font-size: 12px; margin-top: 2px; }
 .cl-count { font-size: 12px; font-variant-numeric: tabular-nums; color: var(--cl-muted); flex-shrink: 0; }
 .cl-list-empty { padding: 20px 12px; color: var(--cl-muted); line-height: 1.6; }

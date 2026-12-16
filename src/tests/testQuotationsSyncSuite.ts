@@ -37,6 +37,8 @@ onReset(() => {
 const api = () => store.getState();
 const find = (id: string) => api().quotations.find((q) => q.id === id)!;
 const printed = { name: 'Cliente impreso', attention: '', taxId: '', phone: '', email: '', address: '' };
+/** Lo que guarda `createQuotationRecord` (una cotización nueva va dirigida a un cliente). */
+const printedNew = { ...printed, role: 'cliente' as const };
 
 await section('store local: numeración, bloqueos, enlaces, persistencia y espacios', () => {
   const today = localIsoDate(), year = Number(today.slice(0, 4));
@@ -451,7 +453,7 @@ await section('sincronización contra la API sintética', async () => {
     store.setState((s) => ({ quotations: s.quotations.map((q) => (q.id === linked ? { ...q, [field]: dead } : q)) }));
     invalid.add(dead);
     await ok(false);
-    eq([find(linked)[field], find(linked).client], [undefined, printed], 'el cliente impreso no cambia');
+    eq([find(linked)[field], find(linked).client], [undefined, printedNew], 'el cliente impreso no cambia');
     const pending = change(linked);
     assert.ok(pending && !pending.serverQuotation && !pending.serverDeleted && !pending.rejected, 'no es un conflicto que resolver');
     await ok(true, 'el siguiente intento publica sin el enlace');
@@ -552,7 +554,7 @@ await section('sincronización contra la API sintética', async () => {
   try { await api().syncFoldersWithServer(); } finally { globalThis.fetch = baseFetch; }
   assert.equal(find(issuedLinked), beforeTombstones, 'las lápidas nunca dejan una copia que diverja de su revisión');
   await ok();
-  eq([pick(find(issuedLinked), 'clientId', 'folderId', 'client', 'version')], [{ clientId: undefined, folderId: undefined, client: printed, version: rows.get(issuedLinked)!.record.version }]);
+  eq([pick(find(issuedLinked), 'clientId', 'folderId', 'client', 'version')], [{ clientId: undefined, folderId: undefined, client: printedNew, version: rows.get(issuedLinked)!.record.version }]);
   assert.ok(api().setQuotationStatus(issuedLinked, 'accepted').ok);
   await ok(true, 'un cambio de estado posterior se publica sin quotation_locked');
   assert.equal(rows.get(issuedLinked)!.record.status, 'accepted');

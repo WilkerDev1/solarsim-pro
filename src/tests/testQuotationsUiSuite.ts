@@ -1005,7 +1005,7 @@ await section('QuotationEditorActions', async () => {
   assert.equal(actions.chooseClient(client), null);
   saved = store.getState().quotations.find((q) => q.id === id)!;
   assert.equal(saved.clientId, 'c-1');
-  assert.deepEqual(saved.client, { name: 'Hotel Brisa', attention: '', taxId: '131123456', phone: '809-555-1234', email: 'h@brisa.do', address: 'Calle 1' });
+  assert.deepEqual(saved.client, { name: 'Hotel Brisa', attention: '', taxId: '131123456', phone: '809-555-1234', email: 'h@brisa.do', address: 'Calle 1', role: 'cliente' });
   assert.equal(actions.edit((c) => ({ ...c, client: { ...c.client, phone: '829' } })), null);
   assert.equal(actions.chooseClient(null), null);
   saved = store.getState().quotations.find((q) => q.id === id)!;

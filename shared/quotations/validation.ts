@@ -175,9 +175,11 @@ function discount(raw: unknown, seen: Set<string>): QuotationDiscount {
   return { id, label, type: raw.type, value: raw.type === 'fixed' ? roundHalfUp(value) : pct2(value) };
 }
 
+const RECIPIENT_ROLES = ['cliente', 'proveedor'] as const;
+
 function client(raw: unknown): QuotationPrintedClient {
   const data = object(raw, 'Datos del cliente inválidos');
-  return {
+  const printed: QuotationPrintedClient = {
     name: text(data.name, QUOTATION_LIMITS.label, 'El nombre del cliente es inválido o demasiado largo'),
     attention: text(data.attention, QUOTATION_LIMITS.label, 'La atención del cliente es inválida o demasiado larga'),
     taxId: text(data.taxId, QUOTATION_LIMITS.taxId, 'El RNC o cédula del cliente es inválido'),
@@ -185,6 +187,14 @@ function client(raw: unknown): QuotationPrintedClient {
     email: text(data.email, QUOTATION_LIMITS.label, 'El correo del cliente es inválido'),
     address: text(data.address, QUOTATION_LIMITS.address, 'La dirección del cliente es inválida o demasiado larga'),
   };
+  // Opcionales: solo se guardan con valor, así lo guardado sin ellos sigue idéntico (y se imprime como antes).
+  if (data.role != null) {
+    if (!oneOf(RECIPIENT_ROLES, data.role)) return reject('El destinatario debe ser un cliente o un proveedor');
+    printed.role = data.role;
+  }
+  const logo = image(data.logo, QUOTATION_LIMITS.logoDataUrl, 'El logo del destinatario es inválido o demasiado grande (use una imagen PNG, JPEG o WebP)');
+  if (logo) printed.logo = logo;
+  return printed;
 }
 
 function issuer(raw: unknown): QuotationIssuer {

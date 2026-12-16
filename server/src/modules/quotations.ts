@@ -40,6 +40,7 @@ export async function unlinkQuotations(
 /** Images travel as `asset:sha256:` references only; the API never stores inline data URLs for quotations. */
 const imageSlots = (value: QuotationContent) => [
   value.issuer.logo,
+  value.client.logo,
   ...value.attachments.map((a) => a.thumbnailDataUrl),
   value.design.signature?.image,
   value.design.stampImage,
@@ -69,7 +70,8 @@ function checkSavedQuotation(existing: Row, value: QuotationContent): QuotationC
     refuse(400, "Cambio de estado no permitido", { code: "invalid_transition" });
   const stored = storedContent(existing);
   if (!isQuotationContentLocked(saved) || sameBesidesStatus(stored, value)) return value;
-  // An older client (2.10.0/2.10.1) drops the fields it does not know (`dismissedSourceDocuments`, `alsoSeparate`): if
+  // An older client (2.10.0/2.10.1, …, 2.19.1) drops the fields it does not know (`dismissedSourceDocuments`, `alsoSeparate`,
+  // `design.stampId`, the recipient's `client.role`/`client.logo`): if
   // that is the only difference, it is a pure status change and the stored content keeps them
   // (docs/DATABASE_AND_API_SPECIFICATION.md).
   if (!sameBesidesStatus(withoutLocalOnlyMissingIn(stored, value), value))
