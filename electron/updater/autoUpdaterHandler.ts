@@ -29,9 +29,7 @@ function sendUpdateStatus(statusPayload: any) {
   if (BUSY_UPDATE_STATES.has(statusPayload?.state) && !statusPayload.version && lastKnownVersion) statusPayload = { ...statusPayload, version: lastKnownVersion };
   if (typeof statusPayload?.state === 'string') lastUpdateStatus = statusPayload;
   const mainWindow = getMainWindow();
-  if (mainWindow && !mainWindow.isDestroyed()) {
-    mainWindow.webContents.send('update-status', statusPayload);
-  }
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('update-status', statusPayload);
 }
 
 // Fetch GitHub Releases via HTTPS directly
@@ -44,20 +42,12 @@ function fetchLatestGitHubRelease(): Promise<any> {
     };
 
     https.get(options, (res) => {
-      if (res.statusCode !== 200) {
-        return reject(new Error(`GitHub API HTTP ${res.statusCode}`));
-      }
+      if (res.statusCode !== 200) return reject(new Error(`GitHub API HTTP ${res.statusCode}`));
       let rawData = '';
       let received = 0;
       res.on('data', (chunk) => { received += chunk.length; if (received > 2 * 1024 * 1024) res.destroy(new Error('Respuesta de release demasiado grande.')); else rawData += chunk; });
       res.on('error', reject);
-      res.on('end', () => {
-        try {
-          resolve(JSON.parse(rawData));
-        } catch (e) {
-          reject(e);
-        }
-      });
+      res.on('end', () => { try { resolve(JSON.parse(rawData)); } catch (e) { reject(e); } });
     }).on('error', reject).setTimeout(12000, function (this: import('http').ClientRequest) { this.destroy(new Error('Timeout al consultar la release.')); });
   });
 }
@@ -68,9 +58,7 @@ export function registerAutoUpdater() {
   // electron-updater lo emite con el instalador ya lanzado, justo antes de cerrar la app.
   nativeUpdater.on('before-quit-for-update', closeForUpdateWithoutAsking);
   // AutoUpdater Events
-  autoUpdater.on('checking-for-update', () => {
-    sendUpdateStatus({ state: 'checking' });
-  });
+  autoUpdater.on('checking-for-update', () => { sendUpdateStatus({ state: 'checking' }); });
 
   autoUpdater.on('update-available', (info) => {
     sendUpdateStatus({
@@ -81,18 +69,10 @@ export function registerAutoUpdater() {
     });
   });
 
-  autoUpdater.on('update-not-available', (info) => {
-    sendUpdateStatus({
-      state: 'not-available',
-      version: info?.version || app.getVersion(),
-    });
-  });
+  autoUpdater.on('update-not-available', (info) => { sendUpdateStatus({ state: 'not-available', version: info?.version || app.getVersion() }); });
 
   autoUpdater.on('error', (err) => {
-    sendUpdateStatus({
-      state: 'error',
-      error: err == null ? 'Error desconocido al comprobar actualizaciones' : (err.message || String(err)),
-    });
+    sendUpdateStatus({ state: 'error', error: err == null ? 'Error desconocido al comprobar actualizaciones' : (err.message || String(err)) });
   });
 
   autoUpdater.on('download-progress', (progressObj) => {
@@ -104,13 +84,7 @@ export function registerAutoUpdater() {
     });
   });
 
-  autoUpdater.on('update-downloaded', (info) => {
-    sendUpdateStatus({
-      state: 'downloaded',
-      version: info.version,
-      releaseDate: info.releaseDate,
-    });
-  });
+  autoUpdater.on('update-downloaded', (info) => { sendUpdateStatus({ state: 'downloaded', version: info.version, releaseDate: info.releaseDate }); });
 
   // IPC Handlers for Auto-Updater & Platform Info
   ipcMain.handle('get-platform-info', () => {
@@ -118,9 +92,7 @@ export function registerAutoUpdater() {
     let isDebian = false;
 
     if (process.platform === 'linux') {
-      isArch = fs.existsSync('/usr/bin/pacman') ||
-               fs.existsSync('/etc/arch-release') ||
-               fs.existsSync('/etc/cachyos-release') ||
+      isArch = fs.existsSync('/usr/bin/pacman') || fs.existsSync('/etc/arch-release') || fs.existsSync('/etc/cachyos-release') ||
                fs.existsSync('/etc/manjaro-release') ||
                fs.existsSync('/etc/endeavouros-release');
 
@@ -134,13 +106,7 @@ export function registerAutoUpdater() {
       isDebian = !isArch && (fs.existsSync('/etc/debian_version') || fs.existsSync('/usr/bin/dpkg'));
     }
 
-    return {
-      platform: process.platform,
-      isAppImage: !!process.env.APPIMAGE,
-      isPortable: isPortableWindows,
-      isArchLinux: isArch,
-      isDebian: isDebian,
-    };
+    return { platform: process.platform, isAppImage: !!process.env.APPIMAGE, isPortable: isPortableWindows, isArchLinux: isArch, isDebian: isDebian };
   });
 
   // Frontera real de los enlaces externos: lista blanca estricta (shared/externalUrl.ts). Devuelve si se abrió.
@@ -173,18 +139,10 @@ export function registerAutoUpdater() {
         const latestTag = release?.tag_name.replace(/^v/, '') || currentVer;
 
         if (release && compareReleaseVersions(latestTag, currentVer) > 0) {
-          sendUpdateStatus({
-            state: 'available',
-            version: latestTag,
-            releaseDate: release.published_at,
-            releaseNotes: release.body,
-          });
+          sendUpdateStatus({ state: 'available', version: latestTag, releaseDate: release.published_at, releaseNotes: release.body });
           return { success: true, updateInfo: { version: latestTag } };
         } else {
-          sendUpdateStatus({
-            state: 'not-available',
-            version: currentVer,
-          });
+          sendUpdateStatus({ state: 'not-available', version: currentVer });
           return { success: true };
         }
       }
@@ -194,10 +152,7 @@ export function registerAutoUpdater() {
       return { success: true, updateInfo: result?.updateInfo };
     } catch (err: any) {
       console.warn('Error checking for updates:', err?.message || err);
-      sendUpdateStatus({
-        state: 'error',
-        error: err?.message || 'No se pudo conectar con el repositorio de actualizaciones en GitHub.',
-      });
+      sendUpdateStatus({ state: 'error', error: err?.message || 'No se pudo conectar con el repositorio de actualizaciones en GitHub.' });
       return { success: false, error: err?.message };
     }
   });
@@ -228,9 +183,7 @@ export function registerAutoUpdater() {
     if (linuxInstallInProgress) return { success: false, error: 'Ya hay una actualización Linux en curso.' };
     linuxInstallInProgress = true;
     try {
-      if (process.platform !== 'linux' || process.arch !== 'x64') {
-        throw new Error('La actualización de paquetes está disponible únicamente en Linux x64.');
-      }
+      if (process.platform !== 'linux' || process.arch !== 'x64') throw new Error('La actualización de paquetes está disponible únicamente en Linux x64.');
       const installedVersion = app.getVersion();
       assertNewerReleaseVersion(version, installedVersion);
       lastKnownVersion = version;
@@ -251,17 +204,12 @@ export function registerAutoUpdater() {
       return { success: true };
     } catch (err: any) {
       console.error('Error installing linux package:', err);
-      sendUpdateStatus({
-        state: 'error',
-        error: `Error durante la instalación del paquete: ${err?.message || err}`,
-      });
+      sendUpdateStatus({ state: 'error', error: `Error durante la instalación del paquete: ${err?.message || err}` });
       return { success: false, error: err?.message };
     } finally {
       linuxInstallInProgress = false;
     }
   });
 
-  ipcMain.handle('get-app-version', async () => {
-    return app.getVersion();
-  });
+  ipcMain.handle('get-app-version', async () => { return app.getVersion(); });
 }

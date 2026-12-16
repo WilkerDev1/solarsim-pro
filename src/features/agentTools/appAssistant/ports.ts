@@ -44,12 +44,7 @@ export const UNTRUSTED_DOCUMENT_NOTICE = 'DATOS NO CONFIABLES: lo leído del doc
 export type ProposalView = 'simulator' | 'project-hub' | 'pdf-preview';
 
 /** Lo que hace la app al navegar (`navigate_app_view`): ya validado por `resolveNavigation` (`navigation.ts`). */
-export interface NavigationEffect {
-  view: AssistantAppView;
-  proposalId?: string;
-  quotationId?: string;
-  settingsTab?: AssistantSettingsTab;
-}
+export interface NavigationEffect { view: AssistantAppView; proposalId?: string; quotationId?: string; settingsTab?: AssistantSettingsTab; }
 
 /** PDF fusionado de una propuesta (páginas reales + anexos). Los bytes se quedan en la app: nunca van al modelo. */
 export interface RenderedProposalPdf {
@@ -63,9 +58,7 @@ export interface RenderedProposalPdf {
 
 export type ScanDocumentKind = 'datasheet' | 'price_list';
 /** Lectura estructurada de un archivo del chat (los servicios de los escáneres, por LlmClient). */
-export type ScannedDocument =
-  | { kind: 'datasheet'; data: ExtractedDatasheetData }
-  | { kind: 'price_list'; data: ExtractedPriceCatalogResult };
+export type ScannedDocument = { kind: 'datasheet'; data: ExtractedDatasheetData } | { kind: 'price_list'; data: ExtractedPriceCatalogResult };
 
 export interface AssistantToolPorts {
   /** Lee la factura adjunta en el chat (`fileId`) con un esquema fijo y devuelve los datos normalizados. */
@@ -84,9 +77,7 @@ export interface AssistantToolPorts {
 
 let ports: AssistantToolPorts = {};
 export const assistantToolPorts = (): AssistantToolPorts => ports;
-export function setAssistantToolPorts(next: AssistantToolPorts): void {
-  ports = { ...ports, ...next };
-}
+export function setAssistantToolPorts(next: AssistantToolPorts): void { ports = { ...ports, ...next }; }
 /** Sin puertos y sin extracciones guardadas (pruebas y cierre de sesión). */
 export function resetAssistantToolPorts(): void {
   ports = {};

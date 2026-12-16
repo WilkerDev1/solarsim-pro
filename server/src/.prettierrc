@@ -1,0 +1,4 @@
+{
+  "printWidth": 120,
+  "overrides": [{ "files": "database/0*.ts", "options": { "printWidth": 80 } }]
+}

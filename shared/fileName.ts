@@ -18,8 +18,7 @@ function clipBytes(text: string, max: number): string {
 
 /** Base saneada (sin extensión): espacios, acentos y ñ intactos (NFC). Puede quedar vacía. */
 export function safeFileBase(name: string): string {
-  const clean = name
-    .normalize('NFC')
+  const clean = name.normalize('NFC')
     // Marcas invisibles y de dirección: no se ven y pueden disfrazar la extensión.
     .replace(/[​-‏‪-‮⁠-⁩﻿]/g, '')
     .replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ')

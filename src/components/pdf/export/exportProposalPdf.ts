@@ -1,6 +1,3 @@
-import html2canvas from 'html2canvas';
-import jsPDF from 'jspdf';
-import { safeFileBase, safeFileName } from '../../../../shared/fileName';
 import type { AttachedPDFDocument } from '../../../types';
 import { PDFMergeService } from '../../../services/pdfMergeService';
 import { collectAttachmentBuffers, type AttachmentBytesResolver } from './proposalAttachmentCollection';
@@ -48,10 +45,6 @@ export class ProposalPdfCancelledError extends Error {
 const PDF_WIDTH_MM = 210;
 const PDF_HEIGHT_MM = 297;
 
-/** File name of a proposal's PDF, the same for the document view and the assistant. */
-export const proposalPdfFileName = (clientName: string | undefined): string =>
-  safeFileName(`Propuesta SolarSim - ${safeFileBase(clientName ?? '') || 'Cliente'}`, 'pdf');
-
 function createSandbox(): HTMLDivElement {
   // Sandbox contenedor aislado fuera del flujo de scroll e invisible al usuario
   const sandbox = document.createElement('div');
@@ -77,6 +70,7 @@ function preparePageClone(pageEl: HTMLElement): HTMLElement {
 
 /** Rasterizes each A4 page (html2canvas → jsPDF). */
 async function rasterizePages(pages: HTMLElement[]): Promise<ArrayBuffer> {
+  const [{ default: html2canvas }, { default: jsPDF }] = await Promise.all([import('html2canvas'), import('jspdf')]);
   const pdf = new jsPDF({ orientation: 'p', unit: 'mm', format: 'a4', compress: true });
   const sandbox = createSandbox();
   try {
@@ -113,8 +107,8 @@ export async function renderProposalPdfBytes(options: ExportProposalPdfOptions, 
   if (!options.pages.length) throw new Error('El documento no tiene páginas que exportar.');
   const countPages = deps.countPages ?? ((pdf: Uint8Array) => PDFMergeService.getPdfPageCount(pdf.slice().buffer));
   const raster = await (deps.rasterize ?? rasterizePages)(options.pages);
-  const done = async (bytes: Uint8Array, annexCount: number, missing: AttachedPDFDocument[]): Promise<RenderedProposalPdfBytes> => ({
-    bytes, fileName: options.fileName, annexCount, missingAnnexes: missing.map((annex) => annex.fileName),
+  const done = async (bytes: Uint8Array, annexCount: number, missingNames: string[]): Promise<RenderedProposalPdfBytes> => ({
+    bytes, fileName: options.fileName, annexCount, missingAnnexes: missingNames,
     pageCount: annexCount || options.finalize ? await countPages(bytes) : options.pages.length,
   });
   if (options.finalize) return done(await options.finalize(raster), 0, []);
@@ -122,17 +116,17 @@ export async function renderProposalPdfBytes(options: ExportProposalPdfOptions, 
   if (!enabled.length) return done(new Uint8Array(raster), 0, []);
   const { ready, missing } = await collectAttachmentBuffers(enabled, options.resolveAttachmentBytes);
   if (missing.length && options.onMissingAttachments && (await options.onMissingAttachments(missing)) === 'cancel') throw new ProposalPdfCancelledError();
-  if (!ready.length) return done(new Uint8Array(raster), 0, missing);
-  return done(await PDFMergeService.mergeProposalWithAttachments(raster, ready), ready.length, missing);
+  const missingNames = missing.map((annex) => annex.fileName);
+  if (!ready.length) return done(new Uint8Array(raster), 0, missingNames);
+  const merged = await PDFMergeService.mergeProposalWithAttachmentsDetailed(raster, ready);
+  return done(merged.bytes, merged.mergedNames.length, [...missingNames, ...merged.failedNames]);
 }
 
 /** Rasterizes each A4 page (html2canvas → jsPDF), appends enabled annexes with pdf-lib and downloads the file. */
 export async function exportProposalPdf(options: ExportProposalPdfOptions, deps: ProposalPdfDeps = {}): Promise<void> {
   if (!options.pages.length) return;
   let rendered: RenderedProposalPdfBytes;
-  try {
-    rendered = await renderProposalPdfBytes(options, deps);
-  } catch (error) {
+  try { rendered = await renderProposalPdfBytes(options, deps); } catch (error) {
     if (error instanceof ProposalPdfCancelledError) return;
     throw error;
   }

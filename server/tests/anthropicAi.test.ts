@@ -4,11 +4,11 @@ import { createServer, type IncomingMessage } from "node:http";
 import { once } from "node:events";
 import type { AddressInfo } from "node:net";
 import { serve } from "@hono/node-server";
-import pg from "pg";
+import type pg from "pg";
+import { call, send, startApi, TEST_SECRET, type App, type TestApi } from "./helpers/api.js";
 import { createApp } from "../src/app.js";
 import { primaryFollowsRequest } from "./helpers/primaryOrganization.js";
 import { createAiKeyVault } from "../src/aiKeyVault.js";
-import { migrateDatabase } from "../src/database/migrations.js";
 import { matchAgentRoute } from "../../shared/agentAccess.js";
 import {
   AI_PROVIDERS,
@@ -24,14 +24,9 @@ import {
   organizationAiKeyPath,
 } from "../../shared/organizationAi.js";
 import { asClient } from "./helpers/clientHeader.js";
-import {
-  startEphemeralPostgres,
-  type EphemeralPostgres,
-} from "./helpers/ephemeralPostgres.js";
-import { provisionAccount, seedAdmin } from "./helpers/accounts.js";
+import { provisionRole, seedAdmin } from "./helpers/accounts.js";
 
-const secret =
-  "test-only-private-secret-never-used-outside-local-tests-0123456789";
+const secret = TEST_SECRET;
 const GEMINI_KEY = "synthetic-organization-key-AAAA1111";
 const KEY = "sk-ant-synthetic.organization_key-CCCC3333";
 const KEY_2 = "sk-ant-synthetic-organization-key-DDDD4444";
@@ -40,16 +35,12 @@ const ALL = "/api/organization/ai-keys";
 const STATUS = `${ALL}/anthropic`;
 const BASE = "/api/ai/anthropic";
 const MESSAGES = `${BASE}/v1/messages`;
-const PROMPT = {
-  model: "claude-opus-5-5",
-  max_tokens: 1024,
-  messages: [{ role: "user", content: "hola" }],
-};
+const PROMPT = { model: "claude-opus-5-5", max_tokens: 1024, messages: [{ role: "user", content: "hola" }] };
 const STREAM = { ...PROMPT, stream: true };
 
-let database: EphemeralPostgres;
+let api: TestApi;
 let pool: pg.Pool;
-let app: ReturnType<typeof createApp>;
+let app: App;
 let admin: any, editor: any, reader: any, other: any;
 
 type Upstream = (url: string, init: RequestInit) => Promise<Response>;
@@ -63,10 +54,7 @@ const noGemini = (() => {
   throw new Error("unexpected call to Gemini");
 }) as typeof fetch;
 
-const makeApp = (
-  anthropicProxy: Record<string, unknown> = {},
-  extra: Record<string, unknown> = {},
-) =>
+const makeApp = (anthropicProxy: Record<string, unknown> = {}, extra: Record<string, unknown> = {}) =>
   asClient(
     primaryFollowsRequest(
       createApp({
@@ -81,88 +69,38 @@ const makeApp = (
     ),
   );
 
-async function raw(
-  method: string,
-  path: string,
-  user?: any,
-  body?: unknown,
-  target = app,
-  headers: Record<string, string> = {},
-) {
-  return target.request(path, {
-    method,
-    headers: {
-      ...(user ? { Authorization: `Bearer ${user.token}` } : {}),
-      ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
-      ...headers,
-    },
-    body:
-      body === undefined
-        ? undefined
-        : typeof body === "string"
-          ? body
-          : JSON.stringify(body),
-  });
-}
-async function request(
+const raw = (
   method: string,
   path: string,
   user?: any,
   body?: unknown,
   target = app,
   headers?: Record<string, string>,
-) {
-  const response = await raw(method, path, user, body, target, headers);
-  const text = await response.text();
-  let parsed: any;
-  try {
-    parsed = JSON.parse(text);
-  } catch {
-    parsed = text;
-  }
-  return {
-    status: response.status,
-    body: parsed,
-    text,
-    headers: response.headers,
-  };
-}
+) => send(target, method, path, user, body, headers);
+const request = (
+  method: string,
+  path: string,
+  user?: any,
+  body?: unknown,
+  target = app,
+  headers?: Record<string, string>,
+) => call(target, method, path, user, body, headers);
 /** A new organization with its ADMIN, seeded in the database (public registration is not a fixture). */
-const register = (name: string, organizationName?: string) =>
-  seedAdmin(pool, app, name, { organizationName });
-async function provision(role: string, name: string) {
-  return provisionAccount(
-    app,
-    admin.token,
-    { name, email: `${name}@example.test`, role },
-    "isolated-password",
-  );
-}
+const register = (name: string, organizationName?: string) => seedAdmin(pool, app, name, { organizationName });
+const provision = (role: string, name: string) => provisionRole(app, admin, role, name);
 async function setKey(apiKey = KEY, user = admin, path = STATUS) {
   const { body } = await request("GET", path, user);
-  const saved = await request("PUT", path, user, {
-    apiKey,
-    baseVersion: body.version,
-  });
+  const saved = await request("PUT", path, user, { apiKey, baseVersion: body.version });
   assert.equal(saved.status, 200);
   return saved.body.version as number;
 }
 async function clearKey(user = admin, path = STATUS) {
   const { body } = await request("GET", path, user);
-  const gone = await request(
-    "DELETE",
-    `${path}?baseVersion=${body.version}`,
-    user,
-  );
+  const gone = await request("DELETE", `${path}?baseVersion=${body.version}`, user);
   assert.equal(gone.status, 200);
 }
 const okJson = (text = "hola") =>
-  Response.json({
-    type: "message",
-    role: "assistant",
-    content: [{ type: "text", text }],
-    stop_reason: "end_turn",
-  });
+  Response.json({ type: "message", role: "assistant", content: [{ type: "text", text }], stop_reason: "end_turn" });
 const event = (type: string, data: Record<string, unknown> = {}) =>
   `event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`;
 /** Chunks exactly as given, each in its own read. */
@@ -180,27 +118,18 @@ const chunked = (...chunks: (string | Error)[]) => {
     { headers: { "Content-Type": "text/event-stream", "X-Upstream": "1" } },
   );
 };
-const anthropicError =
-  (status: number, type: string, message: string, details?: object) =>
-  async () =>
-    Response.json(
-      {
-        type: "error",
-        error: { type, message, ...(details ? { details } : {}) },
-        request_id: "cuerpo-interno",
-      },
-      { status },
-    );
+const anthropicError = (status: number, type: string, message: string, details?: object) => async () =>
+  Response.json(
+    { type: "error", error: { type, message, ...(details ? { details } : {}) }, request_id: "cuerpo-interno" },
+    { status },
+  );
 const later = (ms: number, answer: () => Promise<Response> | Response) => () =>
   new Promise<Response>((resolve) => setTimeout(() => resolve(answer()), ms));
 const reasonOf = (body: any) => body?.error?.details?.[0]?.reason;
 
 before(
   async () => {
-    database = await startEphemeralPostgres("solarsim-anthropic-ai");
-    pool = database.pool;
-    await migrateDatabase(pool);
-    await migrateDatabase(pool);
+    ({ pool } = api = await startApi("solarsim-anthropic-ai"));
     app = makeApp();
     admin = await register("claude-admin");
     other = await register("claude-other", "Otra empresa");
@@ -209,9 +138,7 @@ before(
   },
   { timeout: 120000 },
 );
-after(async () => {
-  await database?.stop();
-});
+after(() => api?.database.stop());
 beforeEach(() => {
   calls.length = 0;
   upstream = async () => okJson();
@@ -221,8 +148,7 @@ beforeEach(() => {
 test("shared contract: providers, paths, key formats, status guard and error body", () => {
   assert.deepEqual([...AI_PROVIDERS], ["gemini", "anthropic"]);
   assert.equal(DEFAULT_AI_PROVIDER, "gemini");
-  for (const bad of ["openai", "Gemini", "constructor", "", null, undefined])
-    assert.equal(isAiProvider(bad), false);
+  for (const bad of ["openai", "Gemini", "constructor", "", null, undefined]) assert.equal(isAiProvider(bad), false);
   assert.equal(organizationAiKeyPath("anthropic"), STATUS);
 
   assert.equal(normalizeAnthropicAiKey(`  ${KEY}\n`), KEY);
@@ -240,10 +166,7 @@ test("shared contract: providers, paths, key formats, status guard and error bod
     assert.equal(normalizeAnthropicAiKey(bad), null);
   assert.equal(normalizeProviderAiKey("anthropic", GEMINI_KEY), null);
   assert.equal(normalizeProviderAiKey("gemini", ` ${KEY} `), null);
-  assert.equal(
-    normalizeProviderAiKey("gemini", GEMINI_KEY),
-    normalizeAiKey(GEMINI_KEY),
-  );
+  assert.equal(normalizeProviderAiKey("gemini", GEMINI_KEY), normalizeAiKey(GEMINI_KEY));
 
   const status = { organizationId: "o", configured: true, version: 1 };
   assert.ok(isOrganizationAiKeyStatus(status));
@@ -256,18 +179,13 @@ test("shared contract: providers, paths, key formats, status guard and error bod
   });
   assert.deepEqual(anthropicErrorBody("t", "m", AI_PROXY_REASONS.busy), {
     type: "error",
-    error: {
-      type: "t",
-      message: "m",
-      details: [{ reason: AI_PROXY_REASONS.busy }],
-    },
+    error: { type: "t", message: "m", details: [{ reason: AI_PROXY_REASONS.busy }] },
   });
 });
 
 test("migration 015 is additive: recorded, no plaintext, and 2.16.0 keeps its table and its statements", async () => {
   assert.equal(
-    (await pool.query("SELECT name FROM schema_migrations WHERE version=15"))
-      .rows[0]?.name,
+    (await pool.query("SELECT name FROM schema_migrations WHERE version=15")).rows[0]?.name,
     "organization_ai_keys_provider",
   );
   const primaryKey = async (table: string) =>
@@ -278,17 +196,10 @@ test("migration 015 is additive: recorded, no plaintext, and 2.16.0 keeps its ta
         [table],
       )
     ).rows.map((row) => row.attname);
-  assert.deepEqual(await primaryKey("organization_ai_keys"), [
-    "organization_id",
-  ]);
-  assert.deepEqual(await primaryKey("organization_provider_ai_keys"), [
-    "organization_id",
-    "provider",
-  ]);
+  assert.deepEqual(await primaryKey("organization_ai_keys"), ["organization_id"]);
+  assert.deepEqual(await primaryKey("organization_provider_ai_keys"), ["organization_id", "provider"]);
   await setKey();
-  const stored = JSON.stringify(
-    (await pool.query("SELECT * FROM organization_provider_ai_keys")).rows,
-  );
+  const stored = JSON.stringify((await pool.query("SELECT * FROM organization_provider_ai_keys")).rows);
   assert.ok(!stored.includes(KEY) && !stored.includes(KEY.slice(0, 12)));
 
   // What 2.16.0 wrote (statement and authenticated data of that release) is read by this API, and the other way round.
@@ -305,12 +216,8 @@ test("migration 015 is additive: recorded, no plaintext, and 2.16.0 keeps its ta
     assert.equal(revealed.body.version, 7);
   }
   await setKey(`${GEMINI_KEY}-2`, other, `${ALL}/gemini`);
-  const row = (
-    await pool.query(
-      "SELECT ciphertext, version FROM organization_ai_keys WHERE organization_id=$1",
-      [id],
-    )
-  ).rows[0];
+  const row = (await pool.query("SELECT ciphertext, version FROM organization_ai_keys WHERE organization_id=$1", [id]))
+    .rows[0];
   assert.equal(row.version, 8);
   assert.equal(vault.decrypt(id, row.ciphertext), `${GEMINI_KEY}-2`);
   await clearKey(other, LEGACY);
@@ -320,17 +227,10 @@ test("the 2.16.0 route is Gemini only, never names a provider and ignores the An
   await clearKey(admin, LEGACY);
   await setKey();
   const empty = await request("GET", LEGACY, admin);
-  assert.deepEqual(Object.keys(empty.body).sort(), [
-    "configured",
-    "organizationId",
-    "version",
-  ]);
+  assert.deepEqual(Object.keys(empty.body).sort(), ["configured", "organizationId", "version"]);
   assert.equal(empty.body.configured, false);
   const anthropic = (await request("GET", STATUS, admin)).body;
-  const saved = await request("PUT", LEGACY, admin, {
-    apiKey: GEMINI_KEY,
-    baseVersion: empty.body.version,
-  });
+  const saved = await request("PUT", LEGACY, admin, { apiKey: GEMINI_KEY, baseVersion: empty.body.version });
   assert.deepEqual(saved.body, {
     organizationId: admin.organizationId,
     configured: true,
@@ -338,15 +238,8 @@ test("the 2.16.0 route is Gemini only, never names a provider and ignores the An
     last4: "1111",
   });
   const revealed = await request("GET", `${LEGACY}/reveal`, admin);
-  assert.deepEqual(Object.keys(revealed.body).sort(), [
-    "apiKey",
-    "organizationId",
-    "version",
-  ]);
-  const conflict = await request("PUT", LEGACY, admin, {
-    apiKey: GEMINI_KEY,
-    baseVersion: 0,
-  });
+  assert.deepEqual(Object.keys(revealed.body).sort(), ["apiKey", "organizationId", "version"]);
+  const conflict = await request("PUT", LEGACY, admin, { apiKey: GEMINI_KEY, baseVersion: 0 });
   assert.equal(conflict.status, 409);
   assert.equal(conflict.body.current.provider, undefined);
   // Each provider has its own version: writing one never moves the other.
@@ -360,10 +253,7 @@ test("status of all providers: every role, last 4 only for ADMIN, no other organ
   assert.equal(all.status, 200);
   assert.equal(all.headers.get("cache-control"), "no-store");
   assert.equal(all.body.organizationId, admin.organizationId);
-  assert.deepEqual(Object.keys(all.body.providers).sort(), [
-    "anthropic",
-    "gemini",
-  ]);
+  assert.deepEqual(Object.keys(all.body.providers).sort(), ["anthropic", "gemini"]);
   assert.equal(all.body.providers.gemini.last4, "1111");
   assert.equal(all.body.providers.anthropic.last4, "3333");
   for (const provider of AI_PROVIDERS) {
@@ -390,8 +280,7 @@ test("status of all providers: every role, last 4 only for ADMIN, no other organ
     configured: false,
     version: 0,
   });
-  for (const path of [ALL, STATUS, `${STATUS}/reveal`])
-    assert.equal((await request("GET", path)).status, 401);
+  for (const path of [ALL, STATUS, `${STATUS}/reveal`]) assert.equal((await request("GET", path)).status, 401);
 });
 
 test("only ADMIN sets, removes and reveals; an unknown provider is a 404", async () => {
@@ -423,14 +312,7 @@ test("only ADMIN sets, removes and reveals; an unknown provider is a 404", async
       ["DELETE", `${ALL}/${provider}?baseVersion=0`],
     ])
       assert.equal(
-        (
-          await request(
-            method,
-            path,
-            admin,
-            method === "PUT" ? { apiKey: KEY, baseVersion: 0 } : undefined,
-          )
-        ).status,
+        (await request(method, path, admin, method === "PUT" ? { apiKey: KEY, baseVersion: 0 } : undefined)).status,
         404,
         `${method} ${path}`,
       );
@@ -439,10 +321,7 @@ test("only ADMIN sets, removes and reveals; an unknown provider is a 404", async
 test("CAS per provider: stale versions are a 409, a removal keeps the version and one of two writers wins", async () => {
   const version = await setKey();
   for (const baseVersion of [version - 1, version + 1]) {
-    const conflict = await request("PUT", STATUS, admin, {
-      apiKey: KEY_2,
-      baseVersion,
-    });
+    const conflict = await request("PUT", STATUS, admin, { apiKey: KEY_2, baseVersion });
     assert.equal(conflict.status, 409);
     assert.equal(conflict.body.current.version, version);
     assert.equal(conflict.body.current.provider, "anthropic");
@@ -455,16 +334,8 @@ test("CAS per provider: stale versions are a 409, a removal keeps the version an
   ])
     assert.equal((await request("PUT", STATUS, admin, body)).status, 400);
   assert.equal((await request("DELETE", STATUS, admin)).status, 400);
-  assert.equal(
-    (await request("DELETE", `${STATUS}?baseVersion=${version - 1}`, admin))
-      .status,
-    409,
-  );
-  const gone = await request(
-    "DELETE",
-    `${STATUS}?baseVersion=${version}`,
-    admin,
-  );
+  assert.equal((await request("DELETE", `${STATUS}?baseVersion=${version - 1}`, admin)).status, 409);
+  const gone = await request("DELETE", `${STATUS}?baseVersion=${version}`, admin);
   assert.deepEqual(gone.body, {
     organizationId: admin.organizationId,
     provider: "anthropic",
@@ -472,21 +343,14 @@ test("CAS per provider: stale versions are a 409, a removal keeps the version an
     version: version + 1,
   });
   const row = (
-    await pool.query(
-      "SELECT ciphertext, version FROM organization_provider_ai_keys WHERE organization_id=$1",
-      [admin.organizationId],
-    )
+    await pool.query("SELECT ciphertext, version FROM organization_provider_ai_keys WHERE organization_id=$1", [
+      admin.organizationId,
+    ])
   ).rows[0];
   assert.deepEqual(row, { ciphertext: null, version: version + 1 });
-  assert.equal(
-    (await request("PUT", STATUS, admin, { apiKey: KEY, baseVersion: version }))
-      .status,
-    409,
-  );
+  assert.equal((await request("PUT", STATUS, admin, { apiKey: KEY, baseVersion: version })).status, 409);
   const race = await Promise.all(
-    [KEY, KEY_2].map((apiKey) =>
-      request("PUT", STATUS, admin, { apiKey, baseVersion: version + 1 }),
-    ),
+    [KEY, KEY_2].map((apiKey) => request("PUT", STATUS, admin, { apiKey, baseVersion: version + 1 })),
   );
   assert.deepEqual(race.map((r) => r.status).sort(), [200, 409]);
 });
@@ -497,13 +361,8 @@ test("role is read again under the lock: a demotion between authentication and w
   const blocker = await pool.connect();
   try {
     await blocker.query("BEGIN");
-    await blocker.query("SELECT id FROM organizations WHERE id=$1 FOR UPDATE", [
-      admin.organizationId,
-    ]);
-    const pending = request("PUT", STATUS, racer, {
-      apiKey: KEY_2,
-      baseVersion: version,
-    });
+    await blocker.query("SELECT id FROM organizations WHERE id=$1 FOR UPDATE", [admin.organizationId]);
+    const pending = request("PUT", STATUS, racer, { apiKey: KEY_2, baseVersion: version });
     for (let i = 0; i < 200; i++) {
       const waiting = await pool.query(
         "SELECT 1 FROM pg_stat_activity WHERE wait_event_type='Lock' AND query LIKE '%organizations%FOR UPDATE%'",
@@ -511,9 +370,7 @@ test("role is read again under the lock: a demotion between authentication and w
       if (waiting.rowCount) break;
       await new Promise((r) => setTimeout(r, 20));
     }
-    await blocker.query("UPDATE users SET role='EDITOR' WHERE id=$1", [
-      racer.id,
-    ]);
+    await blocker.query("UPDATE users SET role='EDITOR' WHERE id=$1", [racer.id]);
     await blocker.query("COMMIT");
     assert.equal((await pending).status, 403);
   } finally {
@@ -546,17 +403,11 @@ test("a ciphertext copied between providers or organizations does not open", asy
     [id],
   );
   await unusable(STATUS);
-  assert.equal(
-    (await request("GET", STATUS, editor)).body.needsReentry,
-    undefined,
-  );
+  assert.equal((await request("GET", STATUS, editor)).body.needsReentry, undefined);
   const proxied = await request("POST", MESSAGES, editor, PROMPT);
   assert.equal(proxied.status, 409);
   assert.equal(reasonOf(proxied.body), AI_PROXY_REASONS.keyMissing);
-  await pool.query(
-    "UPDATE organization_ai_keys SET ciphertext=$2 WHERE organization_id=$1",
-    [id, anthropicCiphertext],
-  );
+  await pool.query("UPDATE organization_ai_keys SET ciphertext=$2 WHERE organization_id=$1", [id, anthropicCiphertext]);
   await unusable(LEGACY);
   await pool.query(
     `UPDATE organization_provider_ai_keys SET ciphertext=(SELECT ciphertext FROM organization_provider_ai_keys WHERE organization_id=$2)
@@ -572,10 +423,7 @@ test("a ciphertext copied between providers or organizations does not open", asy
 
 test("agent tokens reach neither the keys nor the proxy", async () => {
   await setKey();
-  const agentApp = makeApp(
-    {},
-    { agentAccess: { enabled: true, mcpUrl: "https://mcp.example.test/mcp" } },
-  );
+  const agentApp = makeApp({}, { agentAccess: { enabled: true, mcpUrl: "https://mcp.example.test/mcp" } });
   const grant = await request(
     "POST",
     "/api/agent-access/grants",
@@ -597,13 +445,7 @@ test("agent tokens reach neither the keys nor the proxy", async () => {
       ["POST", MESSAGES],
     ]) {
       assert.equal(matchAgentRoute(method, path), undefined);
-      const denied = await request(
-        method,
-        path,
-        { token },
-        method === "POST" ? PROMPT : undefined,
-        target,
-      );
+      const denied = await request(method, path, { token }, method === "POST" ? PROMPT : undefined, target);
       assert.equal(denied.status, target === agentApp ? 403 : 401);
     }
   assert.equal(calls.length, 0);
@@ -615,21 +457,14 @@ test("proxy: every active role calls Anthropic with the organization key and not
     calls.length = 0;
     // Byte by byte: not parsed and written again.
     const body = `  ${JSON.stringify({ ...PROMPT, extra: "ñ" })}\n`;
-    const result = await request(
-      "POST",
-      `${MESSAGES}?beta=true&key=x`,
-      user,
-      body,
-      app,
-      {
-        "x-api-key": "attacker",
-        Cookie: "a=b",
-        Host: "evil.test",
-        "anthropic-workspace-id": "wrkspc_attacker",
-        "anthropic-dangerous-direct-browser-access": "true",
-        "X-Stainless-Lang": "js",
-      },
-    );
+    const result = await request("POST", `${MESSAGES}?beta=true&key=x`, user, body, app, {
+      "x-api-key": "attacker",
+      Cookie: "a=b",
+      Host: "evil.test",
+      "anthropic-workspace-id": "wrkspc_attacker",
+      "anthropic-dangerous-direct-browser-access": "true",
+      "X-Stainless-Lang": "js",
+    });
     assert.equal(result.status, 200);
     assert.ok(result.text.includes("hola") && !result.text.includes(KEY));
     assert.match(result.headers.get("cache-control")!, /no-store/);
@@ -649,10 +484,7 @@ test("proxy: every active role calls Anthropic with the organization key and not
   assert.equal(foreign.status, 409);
   assert.equal(foreign.body.type, "error");
   assert.equal(reasonOf(foreign.body), AI_PROXY_REASONS.keyMissing);
-  assert.equal(
-    (await request("POST", MESSAGES, undefined, PROMPT)).status,
-    401,
-  );
+  assert.equal((await request("POST", MESSAGES, undefined, PROMPT)).status, 401);
   assert.equal(calls.length, 0);
 });
 
@@ -660,14 +492,7 @@ test("proxy headers: only a well-formed anthropic-version and anthropic-beta are
   await setKey();
   const sent = async (headers: Record<string, string>) => {
     calls.length = 0;
-    const result = await request(
-      "POST",
-      MESSAGES,
-      editor,
-      PROMPT,
-      app,
-      headers,
-    );
+    const result = await request("POST", MESSAGES, editor, PROMPT, app, headers);
     assert.equal(result.status, 200);
     const out = new Headers(calls[0].init.headers);
     return [out.get("anthropic-version"), out.get("anthropic-beta")];
@@ -681,10 +506,7 @@ test("proxy headers: only a well-formed anthropic-version and anthropic-beta are
     ["2023-06-01", "compact-2026-09-04,task-budgets-2026-03-13"],
   );
   for (const version of ["latest", "2023-06-01x", "2023-06-01, 2026-10-21"])
-    assert.deepEqual(await sent({ "anthropic-version": version }), [
-      "2026-10-21",
-      null,
-    ]);
+    assert.deepEqual(await sent({ "anthropic-version": version }), ["2026-10-21", null]);
   for (const beta of [
     "",
     "ok-2026-01-01,",
@@ -701,11 +523,7 @@ test("proxy: models list and get, only paging parameters", async () => {
   await setKey();
   upstream = async () => Response.json({ data: [], has_more: false });
   const models = `${BASE}/v1/models`;
-  await request(
-    "GET",
-    `${models}?limit=1000&after_id=claude-opus-5-5&key=x&lifecycle=retired`,
-    reader,
-  );
+  await request("GET", `${models}?limit=1000&after_id=claude-opus-5-5&key=x&lifecycle=retired`, reader);
   await request("GET", `${models}?before_id=claude-haiku-5-5`, reader);
   await request("GET", `${models}/claude-opus-5-5?key=x`, reader);
   assert.deepEqual(
@@ -716,21 +534,9 @@ test("proxy: models list and get, only paging parameters", async () => {
       "https://api.anthropic.com/v1/models/claude-opus-5-5",
     ],
   );
-  assert.deepEqual([...new Headers(calls[0].init.headers).keys()].sort(), [
-    "anthropic-version",
-    "authorization",
-  ]);
-  for (const query of [
-    "limit=99999",
-    "limit=-1",
-    "after_id=a%2Fb",
-    "before_id=a%0d%0ab",
-  ])
-    assert.equal(
-      (await request("GET", `${models}?${query}`, reader)).status,
-      400,
-      query,
-    );
+  assert.deepEqual([...new Headers(calls[0].init.headers).keys()].sort(), ["anthropic-version", "authorization"]);
+  for (const query of ["limit=99999", "limit=-1", "after_id=a%2Fb", "before_id=a%0d%0ab"])
+    assert.equal((await request("GET", `${models}?${query}`, reader)).status, 400, query);
   assert.equal(calls.length, 3);
 });
 
@@ -764,22 +570,10 @@ test("proxy allowlist: other methods, resources and traversal never reach Anthro
     ["GET", `${BASE}/v1/models/${"a".repeat(200)}`],
     ["GET", `${BASE}/v1/models/claude-opus-5-5/x`],
   ]) {
-    const result = await request(
-      method,
-      path,
-      editor,
-      method === "GET" ? undefined : PROMPT,
-    );
+    const result = await request(method, path, editor, method === "GET" ? undefined : PROMPT);
     assert.equal(result.status, 404, `${method} ${path}`);
   }
-  assert.equal(
-    (
-      await request("POST", MESSAGES, editor, PROMPT, app, {
-        "Content-Type": "text/plain",
-      })
-    ).status,
-    415,
-  );
+  assert.equal((await request("POST", MESSAGES, editor, PROMPT, app, { "Content-Type": "text/plain" })).status, 415);
   for (const body of ['{"texto-privado', "[]", "null", '"x"']) {
     const invalid = await request("POST", MESSAGES, editor, body);
     assert.equal(invalid.status, 400);
@@ -793,19 +587,11 @@ test("body limit: a 20 MiB document in base64 fits, more than 32 MiB does not", 
   await setKey();
   const data = "A".repeat(Math.ceil((20 * 1024 * 1024) / 3) * 4);
   const send = (payload: string) =>
-    raw("POST", MESSAGES, editor, payload, app, {
-      "Content-Length": String(payload.length),
-    });
+    raw("POST", MESSAGES, editor, payload, app, { "Content-Length": String(payload.length) });
   const body = JSON.stringify({ ...PROMPT, data });
   assert.equal((await send(body)).status, 200);
-  assert.equal(
-    (calls[0].init.body as ArrayBuffer).byteLength,
-    Buffer.byteLength(body),
-  );
-  assert.equal(
-    (await send(" ".repeat(AI_PROXY_MAX_BODY_BYTES + 1))).status,
-    413,
-  );
+  assert.equal((calls[0].init.body as ArrayBuffer).byteLength, Buffer.byteLength(body));
+  assert.equal((await send(" ".repeat(AI_PROXY_MAX_BODY_BYTES + 1))).status, 413);
 });
 
 test("errors: a rejected key is a 424, never a 401, and neither key nor upstream body leaks", async () => {
@@ -816,14 +602,8 @@ test("errors: a rejected key is a 424, never a 401, and neither key nor upstream
     anthropicError(402, "billing_error", "payment"),
     anthropicError(403, "permission_error", "Your API key cannot use this."),
     anthropicError(403, "billing_error", "x"),
-    anthropicError(403, "permission_error", "x", {
-      error_code: "organization_on_hold",
-    }),
-    anthropicError(
-      400,
-      "invalid_request_error",
-      "Your credit balance is too low to access the Anthropic API.",
-    ),
+    anthropicError(403, "permission_error", "x", { error_code: "organization_on_hold" }),
+    anthropicError(400, "invalid_request_error", "Your credit balance is too low to access the Anthropic API."),
   ];
   for (const body of [PROMPT, STREAM]) {
     for (const answer of rejected) {
@@ -849,18 +629,13 @@ test("errors: a rejected key is a 424, never a 401, and neither key nor upstream
       [500, "api_error"],
       [529, "overloaded_error"],
     ] as const) {
-      upstream = anthropicError(
-        status,
-        type,
-        `detalle ${KEY} y sk-ant-otra-clave-0123456789 fin`,
-        { error_code: "some_code", secret: "cuerpo-interno" },
-      );
+      upstream = anthropicError(status, type, `detalle ${KEY} y sk-ant-otra-clave-0123456789 fin`, {
+        error_code: "some_code",
+        secret: "cuerpo-interno",
+      });
       const result = await request("POST", MESSAGES, editor, body);
       assert.equal(result.status, status);
-      assert.deepEqual(
-        result.body,
-        anthropicErrorBody(type, "detalle [clave] y [clave] fin", "some_code"),
-      );
+      assert.deepEqual(result.body, anthropicErrorBody(type, "detalle [clave] y [clave] fin", "some_code"));
     }
     upstream = async () => new Response(`<html>${KEY}</html>`, { status: 502 });
     const html = await request("POST", MESSAGES, editor, body);
@@ -883,24 +658,13 @@ test("errors: a rejected key is a 424, never a 401, and neither key nor upstream
 
 test("nothing sensitive is logged, with the request logger on", async () => {
   const lines: string[] = [];
-  const original = {
-    log: console.log,
-    error: console.error,
-    warn: console.warn,
-  };
+  const original = { log: console.log, error: console.error, warn: console.warn };
   for (const name of ["log", "error", "warn"] as const)
-    console[name] = (...args: unknown[]) =>
-      void lines.push(args.map(String).join(" "));
+    console[name] = (...args: unknown[]) => void lines.push(args.map(String).join(" "));
   try {
     const logged = makeApp({}, { logging: true });
     const { body } = await request("GET", STATUS, admin, undefined, logged);
-    await request(
-      "PUT",
-      STATUS,
-      admin,
-      { apiKey: KEY, baseVersion: body.version },
-      logged,
-    );
+    await request("PUT", STATUS, admin, { apiKey: KEY, baseVersion: body.version }, logged);
     await request("GET", `${STATUS}/reveal`, admin, undefined, logged);
     const prompt = { ...PROMPT, system: "texto-privado" };
     await request("POST", MESSAGES, editor, prompt, logged);
@@ -921,10 +685,8 @@ test("limits: per user rate and concurrency with Retry-After, released when a ca
   await setKey();
   const limited = makeApp({ ratePerMinute: 4, concurrentPerUser: 1 });
   let release!: () => void;
-  upstream = () =>
-    new Promise((resolve) => (release = () => resolve(okJson())));
-  const call = (user = editor) =>
-    request("POST", MESSAGES, user, PROMPT, limited);
+  upstream = () => new Promise((resolve) => (release = () => resolve(okJson())));
+  const call = (user = editor) => request("POST", MESSAGES, user, PROMPT, limited);
   const first = call();
   while (!calls.length) await new Promise((r) => setTimeout(r, 5));
   const second = await call();
@@ -937,10 +699,7 @@ test("limits: per user rate and concurrency with Retry-After, released when a ca
   upstream = async () => okJson();
   assert.equal((await call()).status, 200);
   // A rejected body also frees its slot.
-  assert.equal(
-    (await request("POST", MESSAGES, editor, "[]", limited)).status,
-    400,
-  );
+  assert.equal((await request("POST", MESSAGES, editor, "[]", limited)).status, 400);
   const over = await call();
   assert.equal(over.status, 429);
   assert.ok(Number(over.headers.get("retry-after")) > 0);
@@ -950,44 +709,22 @@ test("limits: per user rate and concurrency with Retry-After, released when a ca
 test("CORS and client version: the web preflight allows the two headers and an unidentified client gets 426", async () => {
   const preflight = await app.request(MESSAGES, {
     method: "OPTIONS",
-    headers: {
-      Origin: "https://web.example.test",
-      "Access-Control-Request-Method": "POST",
-    },
+    headers: { Origin: "https://web.example.test", "Access-Control-Request-Method": "POST" },
   });
   assert.equal(preflight.status, 204);
-  assert.deepEqual(
-    preflight.headers
-      .get("access-control-allow-headers")!
-      .toLowerCase()
-      .split(",")
-      .sort(),
-    [
-      "anthropic-beta",
-      "anthropic-version",
-      "authorization",
-      "content-type",
-      "x-solarsim-client",
-    ],
-  );
+  assert.deepEqual(preflight.headers.get("access-control-allow-headers")!.toLowerCase().split(",").sort(), [
+    "anthropic-beta",
+    "anthropic-version",
+    "authorization",
+    "content-type",
+    "x-solarsim-client",
+  ]);
   const bare = primaryFollowsRequest(
-    createApp({
-      pool,
-      jwtSecret: secret,
-      logging: false,
-      anthropicProxy: { fetch: transport },
-    }),
+    createApp({ pool, jwtSecret: secret, logging: false, anthropicProxy: { fetch: transport } }),
     pool,
   );
   for (const path of [ALL, STATUS, `${BASE}/v1/models`])
-    assert.equal(
-      (
-        await bare.request(path, {
-          headers: { Authorization: `Bearer ${editor.token}` },
-        })
-      ).status,
-      426,
-    );
+    assert.equal((await bare.request(path, { headers: { Authorization: `Bearer ${editor.token}` } })).status, 426);
   assert.equal(calls.length, 0);
 });
 
@@ -1006,18 +743,12 @@ test("stream: decided by the body, and events arrive as they are produced", asyn
     );
   const response = await raw("POST", MESSAGES, editor, STREAM);
   assert.match(response.headers.get("content-type")!, /^text\/event-stream/);
-  assert.match(
-    response.headers.get("cache-control")!,
-    /no-store.*no-transform/,
-  );
+  assert.match(response.headers.get("cache-control")!, /no-store.*no-transform/);
   assert.equal(response.headers.get("x-accel-buffering"), "no");
   assert.equal(response.headers.get("x-upstream"), null);
   const body = response.body!.getReader();
   const decoder = new TextDecoder();
-  for (const text of [
-    event("message_start", { t: "ñ" }),
-    event("content_block_delta", { n: 1 }),
-  ]) {
+  for (const text of [event("message_start", { t: "ñ" }), event("content_block_delta", { n: 1 })]) {
     push(text);
     assert.equal(decoder.decode((await body.read()).value), text);
   }
@@ -1025,10 +756,7 @@ test("stream: decided by the body, and events arrive as they are produced", asyn
   assert.equal((await body.read()).done, true);
   for (const stream of [false, "true", 1, undefined]) {
     upstream = async () => okJson();
-    const unary = await request("POST", MESSAGES, editor, {
-      ...PROMPT,
-      stream,
-    });
+    const unary = await request("POST", MESSAGES, editor, { ...PROMPT, stream });
     assert.match(unary.headers.get("content-type")!, /^application\/json/);
   }
 });
@@ -1044,21 +772,11 @@ test("stream: the key, and anything like one, is scrubbed at every chunk boundar
     return (await request("POST", MESSAGES, editor, STREAM, patient)).text;
   };
   for (let cut = 1; cut < source.length; cut++)
-    assert.equal(
-      await through(source.slice(0, cut), source.slice(cut)),
-      clean,
-      `cut at ${cut}`,
-    );
+    assert.equal(await through(source.slice(0, cut), source.slice(cut)), clean, `cut at ${cut}`);
   assert.equal(await through(...source), clean);
   // A key at the very end, and a run longer than any key: masked without holding it all in memory.
-  assert.equal(
-    await through("x ", KEY.slice(0, 20), KEY.slice(20)),
-    "x [clave]",
-  );
-  assert.equal(
-    await through("x sk-ant-", "a".repeat(2000), "b".repeat(2000), "b! fin"),
-    "x [clave]! fin",
-  );
+  assert.equal(await through("x ", KEY.slice(0, 20), KEY.slice(20)), "x [clave]");
+  assert.equal(await through("x sk-ant-", "a".repeat(2000), "b".repeat(2000), "b! fin"), "x [clave]! fin");
   assert.equal(await through("compras", " y más"), "compras y más");
 });
 
@@ -1069,37 +787,23 @@ test("slow first byte: heartbeats, and a late error travels as an Anthropic erro
   upstream = later(150, () => chunked(event("message_stop")));
   const ok = await call();
   assert.equal(ok.status, 200);
-  assert.match(
-    ok.text,
-    /^(: ping\n\n)+event: message_stop\ndata: \{"type":"message_stop"\}\n\n$/,
-  );
+  assert.match(ok.text, /^(: ping\n\n)+event: message_stop\ndata: \{"type":"message_stop"\}\n\n$/);
   const lateEvent = async (answer: Upstream) => {
     upstream = answer;
     const late = await call();
     assert.equal(late.status, 200);
     assert.ok(!late.text.includes(KEY));
-    const match = late.text.match(
-      /^(?:: ping\n\n)+event: error\ndata: (.+)\n\n$/,
-    );
+    const match = late.text.match(/^(?:: ping\n\n)+event: error\ndata: (.+)\n\n$/);
     assert.ok(match, late.text);
     return JSON.parse(match[1]);
   };
-  const rejected = await lateEvent(
-    later(150, anthropicError(401, "authentication_error", KEY)),
-  );
+  const rejected = await lateEvent(later(150, anthropicError(401, "authentication_error", KEY)));
   assert.equal(rejected.type, "error");
   assert.equal(rejected.error.type, "organization_key_error");
   assert.equal(reasonOf(rejected), AI_PROXY_REASONS.keyRejected);
-  const overloaded = await lateEvent(
-    later(150, anthropicError(529, "overloaded_error", "Overloaded")),
-  );
-  assert.deepEqual(
-    overloaded,
-    anthropicErrorBody("overloaded_error", "Overloaded"),
-  );
-  const network = await lateEvent(
-    later(150, () => Promise.reject(new TypeError(`boom ${KEY}`))),
-  );
+  const overloaded = await lateEvent(later(150, anthropicError(529, "overloaded_error", "Overloaded")));
+  assert.deepEqual(overloaded, anthropicErrorBody("overloaded_error", "Overloaded"));
+  const network = await lateEvent(later(150, () => Promise.reject(new TypeError(`boom ${KEY}`))));
   assert.equal(network.error.type, "api_error");
 });
 
@@ -1114,17 +818,14 @@ test("a stream that breaks: an error event between events, a broken connection i
   await assert.rejects(request("POST", MESSAGES, editor, STREAM));
   // Both released their slot.
   const single = makeApp({ concurrentPerUser: 1 });
-  for (let i = 0; i < 3; i++)
-    await assert.rejects(request("POST", MESSAGES, editor, STREAM, single));
+  for (let i = 0; i < 3; i++) await assert.rejects(request("POST", MESSAGES, editor, STREAM, single));
 });
 
 test("deadlines: a call without streaming answers 504 and cancels Anthropic; a stream has its own", async () => {
   await setKey();
   const impatient = makeApp({ unaryTimeoutMs: 40, streamTimeoutMs: 400 });
   upstream = (_url, init) =>
-    new Promise((_resolve, reject) =>
-      init.signal!.addEventListener("abort", () => reject(init.signal!.reason)),
-    );
+    new Promise((_resolve, reject) => init.signal!.addEventListener("abort", () => reject(init.signal!.reason)));
   const timeout = await request("POST", MESSAGES, editor, PROMPT, impatient);
   assert.equal(timeout.status, 504);
   assert.equal(timeout.body.error.type, "timeout_error");
@@ -1142,8 +843,7 @@ test("heartbeats never split an event that is half sent", async () => {
     new Response(
       new ReadableStream({
         async start(controller) {
-          const send = (text: string) =>
-            controller.enqueue(new TextEncoder().encode(text));
+          const send = (text: string) => controller.enqueue(new TextEncoder().encode(text));
           const wait = () => new Promise((r) => setTimeout(r, 80));
           send('event: a\ndata: {"a":');
           await wait();
@@ -1155,10 +855,7 @@ test("heartbeats never split an event that is half sent", async () => {
       }),
     );
   const result = await request("POST", MESSAGES, editor, STREAM, patient);
-  assert.match(
-    result.text,
-    /^event: a\ndata: \{"a":1\}\n\n(: ping\n\n)+event: b\ndata: \{"b":2\}\n\n$/,
-  );
+  assert.match(result.text, /^event: a\ndata: \{"a":1\}\n\n(: ping\n\n)+event: b\ndata: \{"b":2\}\n\n$/);
 });
 
 test("abort over real HTTP: closing the client cancels Anthropic before and during the stream", async () => {
@@ -1182,13 +879,7 @@ test("abort over real HTTP: closing the client cancels Anthropic before and duri
       anthropicProxy: {
         concurrentPerUser: 1,
         fetch: ((url: string, init: RequestInit) =>
-          fetch(
-            url.replace(
-              "https://api.anthropic.com",
-              `http://127.0.0.1:${port}`,
-            ),
-            init,
-          )) as typeof fetch,
+          fetch(url.replace("https://api.anthropic.com", `http://127.0.0.1:${port}`), init)) as typeof fetch,
       },
     }),
     pool,
@@ -1210,9 +901,7 @@ test("abort over real HTTP: closing the client cancels Anthropic before and duri
   const within = <T>(promise: Promise<T>) =>
     Promise.race([
       promise,
-      new Promise<never>((_r, reject) =>
-        setTimeout(() => reject(new Error("upstream was not cancelled")), 5000),
-      ),
+      new Promise<never>((_r, reject) => setTimeout(() => reject(new Error("upstream was not cancelled")), 5000)),
     ]);
   try {
     const waiting = new AbortController();
@@ -1230,10 +919,7 @@ test("abort over real HTTP: closing the client cancels Anthropic before and duri
     } while (response.status === 429);
     assert.equal(response.status, 200);
     const body = response.body!.getReader();
-    assert.match(
-      new TextDecoder().decode((await body.read()).value),
-      /message_start/,
-    );
+    assert.match(new TextDecoder().decode((await body.read()).value), /message_start/);
     midway.abort();
     await within(seen.at(-1)!.closed);
   } finally {

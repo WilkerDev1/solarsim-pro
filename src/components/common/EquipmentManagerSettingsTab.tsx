@@ -1,34 +1,13 @@
-import { isWriterRole } from '../../../shared/permissions';
-import { restrictionText, sessionStatus } from '../../features/session/cloudAccess';
-import { CloudRestrictionHint } from '../../features/session/components/CloudRestrictionHint';
+import { isWriterRole } from "../../../shared/permissions";
+import { trapTabFocus } from "./uiPrimitives";
+import { restrictionText, sessionStatus } from "../../features/session/cloudAccess";
+import { CloudRestrictionHint } from "../../features/session/components/CloudRestrictionHint";
 import React, { useState, useMemo, useEffect, useRef } from "react";
 import { useSimulationStore } from "../../store/useSimulationStore";
-import { useShallow } from 'zustand/react/shallow';
+import { useShallow } from "zustand/react/shallow";
 import { SolarEquipmentItem, EquipmentType } from "../../types/equipment";
 import { SupplierManagerSection } from "./SupplierManagerSection";
-import {
-  Sun,
-  Cpu,
-  BatteryCharging,
-  Search,
-  Plus,
-  Sparkles,
-  Edit2,
-  Trash2,
-  Check,
-  X,
-  RefreshCw,
-  Layers,
-  Sliders,
-  ShieldCheck,
-  Cloud,
-  Zap,
-  Info,
-  Building2,
-  DollarSign,
-  Tag,
-  FileText,
-} from "lucide-react";
+import { Search, Trash2, RefreshCw, DollarSign } from "lucide-react";
 import { CatalogEquipmentRow } from "./equipment/CatalogEquipmentRow";
 import { useShellMode } from "../../features/shell/useShellMode";
 import { AddEquipmentMenu } from "./equipment/AddEquipmentMenu";
@@ -40,13 +19,9 @@ import { newEquipmentItemId, savedEquipmentItemId } from "../../utils/equipmentI
 import { canPriceEquipment, effectiveGenericPrice, genericSuggestionFor, priceFeatureActive, type GenericSuggestion } from "../../store/slices/equipmentPriceSlice";
 import { readOnlyReason } from "../../features/equipmentPrices/offerForm";
 
-interface EquipmentManagerSettingsTabProps {
-  isDark: boolean;
-}
+interface EquipmentManagerSettingsTabProps { isDark: boolean; }
 
-export const EquipmentManagerSettingsTab: React.FC<
-  EquipmentManagerSettingsTabProps
-> = ({ isDark }) => {
+export const EquipmentManagerSettingsTab: React.FC<EquipmentManagerSettingsTabProps> = ({ isDark }) => {
   const {
     equipmentCatalog,
     addEquipmentItem,
@@ -60,46 +35,55 @@ export const EquipmentManagerSettingsTab: React.FC<
     syncSettings,
     equipmentConflicts,
     resolveEquipmentConflict,
-  } = useSimulationStore(useShallow((s) => ({ equipmentCatalog: s.equipmentCatalog, addEquipmentItem: s.addEquipmentItem, updateEquipmentItem: s.updateEquipmentItem, removeEquipmentItem: s.removeEquipmentItem, resetEquipmentCatalogToDefaults: s.resetEquipmentCatalogToDefaults, openAIDatasheetModal: s.openAIDatasheetModal, openAIPriceCatalogModal: s.openAIPriceCatalogModal, openSupplierPriceModal: s.openSupplierPriceModal, syncEquipmentWithServer: s.syncEquipmentWithServer, syncSettings: s.syncSettings, equipmentConflicts: s.equipmentConflicts, resolveEquipmentConflict: s.resolveEquipmentConflict })));
+  } = useSimulationStore(
+    useShallow((s) => ({
+      equipmentCatalog: s.equipmentCatalog,
+      addEquipmentItem: s.addEquipmentItem,
+      updateEquipmentItem: s.updateEquipmentItem,
+      removeEquipmentItem: s.removeEquipmentItem,
+      resetEquipmentCatalogToDefaults: s.resetEquipmentCatalogToDefaults,
+      openAIDatasheetModal: s.openAIDatasheetModal,
+      openAIPriceCatalogModal: s.openAIPriceCatalogModal,
+      openSupplierPriceModal: s.openSupplierPriceModal,
+      syncEquipmentWithServer: s.syncEquipmentWithServer,
+      syncSettings: s.syncSettings,
+      equipmentConflicts: s.equipmentConflicts,
+      resolveEquipmentConflict: s.resolveEquipmentConflict,
+    })),
+  );
 
-  const canEdit =
-    !syncSettings.currentUser ||
-    isWriterRole(syncSettings.currentUser.role);
+  const canEdit = !syncSettings.currentUser || isWriterRole(syncSettings.currentUser.role);
   const mobile = useShellMode() === "mobile";
   const [searchQuery, setSearchQuery] = useState("");
-  const [selectedTypeFilter, setSelectedTypeFilter] = useState<
-    "all" | EquipmentType
-  >("all");
+  const [selectedTypeFilter, setSelectedTypeFilter] = useState<"all" | EquipmentType>("all");
   const [selectedBrandFilter, setSelectedBrandFilter] = useState<string>("all");
-  const [viewMode, setViewMode] = useState<"equipment" | "suppliers">(
-    "equipment",
-  );
+  const [viewMode, setViewMode] = useState<"equipment" | "suppliers">("equipment");
   const [syncingCloud, setSyncingCloud] = useState(false);
-  const [feedbackMessage, setFeedbackMessage] = useState<{
-    type: "success" | "error";
-    text: string;
-  } | null>(null);
+  const [feedbackMessage, setFeedbackMessage] = useState<{ type: "success" | "error"; text: string; } | null>(null);
 
   // Modal State for Edit / Add
   const [assetBusy, setAssetBusy] = useState(false);
-  const sessionGeneration = useSimulationStore(s => s.sessionGeneration);
+  const sessionGeneration = useSimulationStore((s) => s.sessionGeneration);
   // Precio genérico (ADR 0006): sin sesión la función está apagada y nada se muestra.
   const priceState = useSimulationStore(useShallow((s) => ({ syncSettings: s.syncSettings, genericPrices: s.genericPrices, pricePending: s.pricePending })));
   const pricesActive = priceFeatureActive(priceState);
   const genericFor = (id: string | undefined) => (pricesActive && id ? effectiveGenericPrice(priceState, id) : null);
   const [genericSuggestion, setGenericSuggestion] = useState<GenericSuggestion | null>(null);
-  useEffect(() => { setIsEditorOpen(false); setEditingItem(null); setItemToDelete(null); setAssetBusy(false); setGenericSuggestion(null); }, [sessionGeneration]);
+  useEffect(() => {
+    setIsEditorOpen(false);
+    setEditingItem(null);
+    setItemToDelete(null);
+    setAssetBusy(false);
+    setGenericSuggestion(null);
+  }, [sessionGeneration]);
   const [isEditorOpen, setIsEditorOpen] = useState(false);
-  const [editingItem, setEditingItem] =
-    useState<Partial<SolarEquipmentItem> | null>(null);
+  const [editingItem, setEditingItem] = useState<Partial<SolarEquipmentItem> | null>(null);
   const [isNewItem, setIsNewItem] = useState(false);
   const canPriceGeneric = pricesActive && !!editingItem && canPriceEquipment(priceState, editingItem as SolarEquipmentItem);
 
   // Delete confirmation
   const editorRef = useRef<HTMLDivElement>(null);
-  const [itemToDelete, setItemToDelete] = useState<SolarEquipmentItem | null>(
-    null,
-  );
+  const [itemToDelete, setItemToDelete] = useState<SolarEquipmentItem | null>(null);
 
   useEffect(() => {
     if (!isEditorOpen && !itemToDelete) return;
@@ -113,22 +97,7 @@ export const EquipmentManagerSettingsTab: React.FC<
         setEditingItem(null);
         setItemToDelete(null);
       }
-      if (event.key === "Tab") {
-        const items = Array.from(
-          editorRef.current?.querySelectorAll<HTMLElement>(
-            "button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled)",
-          ) || [],
-        );
-        const first = items[0],
-          last = items.at(-1);
-        if (event.shiftKey && document.activeElement === first) {
-          event.preventDefault();
-          last?.focus();
-        } else if (!event.shiftKey && document.activeElement === last) {
-          event.preventDefault();
-          first?.focus();
-        }
-      }
+      trapTabFocus(event, editorRef.current);
     };
     document.addEventListener("keydown", keyboard, true);
     return () => {
@@ -138,18 +107,9 @@ export const EquipmentManagerSettingsTab: React.FC<
   }, [isEditorOpen, itemToDelete]);
 
   // Stats
-  const panelCount = useMemo(
-    () => equipmentCatalog.filter((e) => e.type === "panel").length,
-    [equipmentCatalog],
-  );
-  const inverterCount = useMemo(
-    () => equipmentCatalog.filter((e) => e.type === "inverter").length,
-    [equipmentCatalog],
-  );
-  const batteryCount = useMemo(
-    () => equipmentCatalog.filter((e) => e.type === "battery").length,
-    [equipmentCatalog],
-  );
+  const panelCount = useMemo(() => equipmentCatalog.filter((e) => e.type === "panel").length, [equipmentCatalog]);
+  const inverterCount = useMemo(() => equipmentCatalog.filter((e) => e.type === "inverter").length, [equipmentCatalog]);
+  const batteryCount = useMemo(() => equipmentCatalog.filter((e) => e.type === "battery").length, [equipmentCatalog]);
 
   const supplierCount = useMemo(() => {
     const setNames = new Set<string>();
@@ -166,59 +126,38 @@ export const EquipmentManagerSettingsTab: React.FC<
     const setBrands = new Set<string>();
     equipmentCatalog.forEach((item) => {
       const b = item.brand?.trim();
-      if (
-        b &&
-        b.toLowerCase() !== "fabricante" &&
-        b.toLowerCase() !== "desconocido"
-      ) {
-        setBrands.add(b);
-      }
+      if (b && b.toLowerCase() !== "fabricante" && b.toLowerCase() !== "desconocido") setBrands.add(b);
     });
-    return Array.from(setBrands).sort((a, b) =>
-      a.localeCompare(b, "es", { sensitivity: "base" }),
-    );
+    return Array.from(setBrands).sort((a, b) => a.localeCompare(b, "es", { sensitivity: "base" }));
   }, [equipmentCatalog]);
 
   // Marcas disponibles según el filtro de tipo de equipo activo con sus respectivos conteos
   const brandList = useMemo(() => {
     const brandCounts = new Map<string, number>();
     equipmentCatalog.forEach((item) => {
-      if (selectedTypeFilter !== "all" && item.type !== selectedTypeFilter)
-        return;
+      if (selectedTypeFilter !== "all" && item.type !== selectedTypeFilter) return;
       const b = item.brand?.trim() || "Sin Marca";
       brandCounts.set(b, (brandCounts.get(b) || 0) + 1);
     });
 
-    const list = Array.from(brandCounts.entries()).map(([brand, count]) => ({
-      brand,
-      count,
-    }));
+    const list = Array.from(brandCounts.entries()).map(([brand, count]) => ({ brand, count }));
 
-    return list.sort((a, b) =>
-      a.brand.localeCompare(b.brand, "es", { sensitivity: "base" }),
-    );
+    return list.sort((a, b) => a.brand.localeCompare(b.brand, "es", { sensitivity: "base" }));
   }, [equipmentCatalog, selectedTypeFilter]);
 
   // Filtered list con discriminación simultánea por Tipo, Marca y Búsqueda
   const filteredItems = useMemo(() => {
     return equipmentCatalog.filter((item) => {
-      const matchesType =
-        selectedTypeFilter === "all" || item.type === selectedTypeFilter;
+      const matchesType = selectedTypeFilter === "all" || item.type === selectedTypeFilter;
       if (!matchesType) return false;
 
-      const matchesBrand =
-        selectedBrandFilter === "all" ||
-        (selectedBrandFilter === "Sin Marca"
-          ? !item.brand || item.brand.trim() === ""
-          : item.brand === selectedBrandFilter);
+      const matchesBrand = selectedBrandFilter === "all" || (selectedBrandFilter === "Sin Marca" ? !item.brand || item.brand.trim() === "" : item.brand === selectedBrandFilter);
       if (!matchesBrand) return false;
 
       if (!searchQuery.trim()) return true;
       const q = searchQuery.toLowerCase().trim();
       return (
-        item.displayName.toLowerCase().includes(q) ||
-        (item.brand || "").toLowerCase().includes(q) ||
-        (item.modelSeries || "").toLowerCase().includes(q) ||
+        item.displayName.toLowerCase().includes(q) || (item.brand || "").toLowerCase().includes(q) || (item.modelSeries || "").toLowerCase().includes(q) ||
         (item.category && item.category.toLowerCase().includes(q)) ||
         (item.powerW && `${item.powerW}w`.includes(q)) ||
         (item.powerKW && `${item.powerKW}kw`.includes(q)) ||
@@ -235,12 +174,7 @@ export const EquipmentManagerSettingsTab: React.FC<
       brand: "",
       modelSeries: "",
       displayName: "",
-      category:
-        type === "panel"
-          ? "Bifacial N-Type TOPCon"
-          : type === "inverter"
-            ? "Híbrido Split Phase"
-            : "Batería Litio LiFePO4",
+      category: type === "panel" ? "Bifacial N-Type TOPCon" : type === "inverter" ? "Híbrido Split Phase" : "Batería Litio LiFePO4",
       powerW: type === "panel" ? 600 : undefined,
       powerKW: type === "inverter" ? 8.0 : undefined,
       capacityKWh: type === "battery" ? 16.08 : undefined,
@@ -249,8 +183,7 @@ export const EquipmentManagerSettingsTab: React.FC<
       dodPct: type === "battery" ? 90 : undefined,
       // Sin dato: el motor aplica el 90 % por defecto (shared/projectDefaults), el catálogo no lo fuerza.
       batteryEfficiencyPct: undefined,
-      efficiencyPct:
-        type === "panel" ? 22.2 : type === "inverter" ? 97.5 : undefined,
+      efficiencyPct: type === "panel" ? 22.2 : type === "inverter" ? 97.5 : undefined,
       tempCoeff: type === "panel" ? -0.29 : undefined,
       annualDegradation: type === "panel" ? 0.4 : undefined,
       mpptCount: type === "inverter" ? 2 : undefined,
@@ -270,75 +203,39 @@ export const EquipmentManagerSettingsTab: React.FC<
   const handleSaveEditor = (e: React.FormEvent, overrides: EditorSaveOverrides = {}) => {
     e.preventDefault();
     if (assetBusy) return;
-    if (
-      !editingItem ||
-      !editingItem.displayName?.trim() ||
-      !editingItem.brand?.trim()
-    ) {
-      setFeedbackMessage({
-        type: "error",
-        text: "Por favor completa el nombre y la marca del equipo.",
-      });
+    if (!editingItem || !editingItem.displayName?.trim() || !editingItem.brand?.trim()) {
+      setFeedbackMessage({ type: "error", text: "Por favor completa el nombre y la marca del equipo." });
       return;
     }
 
-    const primary =
-      editingItem.type === "panel"
-        ? editingItem.powerW
-        : editingItem.type === "inverter"
-          ? editingItem.powerKW
-          : editingItem.capacityKWh;
+    const primary = editingItem.type === "panel" ? editingItem.powerW : editingItem.type === "inverter" ? editingItem.powerKW : editingItem.capacityKWh;
     if (!Number.isFinite(Number(primary)) || Number(primary) <= 0) {
-      setFeedbackMessage({
-        type: "error",
-        text: "La potencia o capacidad nominal debe ser positiva.",
-      });
+      setFeedbackMessage({ type: "error", text: "La potencia o capacidad nominal debe ser positiva." });
       return;
     }
     if (!canEdit) {
-      setFeedbackMessage({
-        type: "error",
-        text: "Tu cuenta solo puede consultar el catálogo.",
-      });
+      setFeedbackMessage({ type: "error", text: "Tu cuenta solo puede consultar el catálogo." });
       return;
     }
-    if (
-      equipmentCatalog.some(
-        (item) =>
-          item.id !== editingItem.id &&
-          item.displayName.trim().toLowerCase() ===
-            editingItem.displayName!.trim().toLowerCase(),
-      )
-    ) {
-      setFeedbackMessage({
-        type: "error",
-        text: "Ese nombre ya pertenece a otro equipo. Usa un nombre de variante diferente.",
-      });
+    if (equipmentCatalog.some((item) => item.id !== editingItem.id && item.displayName.trim().toLowerCase() === editingItem.displayName!.trim().toLowerCase())) {
+      setFeedbackMessage({ type: "error", text: "Ese nombre ya pertenece a otro equipo. Usa un nombre de variante diferente." });
       return;
     }
     const live = useSimulationStore.getState();
-    const existing = live.equipmentCatalog.find(
-      (item) => item.id === editingItem.id,
-    );
+    const existing = live.equipmentCatalog.find((item) => item.id === editingItem.id);
     const activeUser = live.syncSettings.currentUser;
     if (
       activeUser &&
-      (!isWriterRole(activeUser.role) ||
-        (existing?.organizationId &&
-          existing.organizationId !== activeUser.organizationId) ||
-        (existing?.syncServerUrl &&
-          existing.syncServerUrl.trim().replace(/\/+$/, "") !==
-            live.syncSettings.serverUrl.trim().replace(/\/+$/, "")))
+      (!isWriterRole(activeUser.role) || (existing?.organizationId && existing.organizationId !== activeUser.organizationId) ||
+        (existing?.syncServerUrl && existing.syncServerUrl.trim().replace(/\/+$/, "") !== live.syncSettings.serverUrl.trim().replace(/\/+$/, "")))
     ) {
-      setFeedbackMessage({
-        type: "error",
-        text: "No puedes modificar este modelo en el ámbito actual.",
-      });
+      setFeedbackMessage({ type: "error", text: "No puedes modificar este modelo en el ámbito actual." });
       return;
     }
     const supplierPrices = overrides.supplierPrices ?? editingItem.supplierPrices;
-    if ((supplierPrices || []).some(price => !price.supplierName.trim() || !Number.isFinite(price.priceUSD) || price.priceUSD < 0)) {
-      setFeedbackMessage({ type: "error", text: "Completa el proveedor y un precio válido para cada oferta." }); return;
+    if ((supplierPrices || []).some((price) => !price.supplierName.trim() || !Number.isFinite(price.priceUSD) || price.priceUSD < 0)) {
+      setFeedbackMessage({ type: "error", text: "Completa el proveedor y un precio válido para cada oferta." });
+      return;
     }
     const itemToSave: SolarEquipmentItem = {
       ...editingItem,
@@ -350,73 +247,25 @@ export const EquipmentManagerSettingsTab: React.FC<
       modelSeries: editingItem.modelSeries?.trim() || "",
       displayName: editingItem.displayName.trim(),
       category: editingItem.category?.trim() || "",
-      powerW:
-        editingItem.powerW !== undefined
-          ? Number(editingItem.powerW)
-          : undefined,
-      powerKW:
-        editingItem.powerKW !== undefined
-          ? Number(editingItem.powerKW)
-          : undefined,
-      capacityKWh:
-        editingItem.capacityKWh !== undefined
-          ? Number(editingItem.capacityKWh)
-          : undefined,
-      capacityAh:
-        editingItem.capacityAh !== undefined
-          ? Number(editingItem.capacityAh)
-          : undefined,
-      voltageV:
-        editingItem.voltageV !== undefined
-          ? Number(editingItem.voltageV)
-          : undefined,
-      chargeVoltageV:
-        editingItem.chargeVoltageV !== undefined
-          ? Number(editingItem.chargeVoltageV)
-          : undefined,
-      dodPct:
-        editingItem.dodPct !== undefined
-          ? Number(editingItem.dodPct)
-          : undefined,
-      batteryEfficiencyPct:
-        editingItem.batteryEfficiencyPct !== undefined
-          ? Number(editingItem.batteryEfficiencyPct)
-          : undefined,
-      efficiencyPct:
-        editingItem.efficiencyPct !== undefined
-          ? Number(editingItem.efficiencyPct)
-          : undefined,
-      tempCoeff:
-        editingItem.tempCoeff !== undefined
-          ? Number(editingItem.tempCoeff)
-          : undefined,
-      annualDegradation:
-        editingItem.annualDegradation !== undefined
-          ? Number(editingItem.annualDegradation)
-          : undefined,
-      mpptCount:
-        editingItem.mpptCount !== undefined
-          ? Number(editingItem.mpptCount)
-          : undefined,
+      powerW: editingItem.powerW !== undefined ? Number(editingItem.powerW) : undefined,
+      powerKW: editingItem.powerKW !== undefined ? Number(editingItem.powerKW) : undefined,
+      capacityKWh: editingItem.capacityKWh !== undefined ? Number(editingItem.capacityKWh) : undefined,
+      capacityAh: editingItem.capacityAh !== undefined ? Number(editingItem.capacityAh) : undefined,
+      voltageV: editingItem.voltageV !== undefined ? Number(editingItem.voltageV) : undefined,
+      chargeVoltageV: editingItem.chargeVoltageV !== undefined ? Number(editingItem.chargeVoltageV) : undefined,
+      dodPct: editingItem.dodPct !== undefined ? Number(editingItem.dodPct) : undefined,
+      batteryEfficiencyPct: editingItem.batteryEfficiencyPct !== undefined ? Number(editingItem.batteryEfficiencyPct) : undefined,
+      efficiencyPct: editingItem.efficiencyPct !== undefined ? Number(editingItem.efficiencyPct) : undefined,
+      tempCoeff: editingItem.tempCoeff !== undefined ? Number(editingItem.tempCoeff) : undefined,
+      annualDegradation: editingItem.annualDegradation !== undefined ? Number(editingItem.annualDegradation) : undefined,
+      mpptCount: editingItem.mpptCount !== undefined ? Number(editingItem.mpptCount) : undefined,
       voltageMPPT: editingItem.voltageMPPT || undefined,
-      cycles:
-        editingItem.cycles !== undefined
-          ? Number(editingItem.cycles)
-          : undefined,
+      cycles: editingItem.cycles !== undefined ? Number(editingItem.cycles) : undefined,
       chemistry: editingItem.chemistry || undefined,
-      maxChargeCurrentA:
-        editingItem.maxChargeCurrentA !== undefined
-          ? Number(editingItem.maxChargeCurrentA)
-          : undefined,
-      maxDischargeCurrentA:
-        editingItem.maxDischargeCurrentA !== undefined
-          ? Number(editingItem.maxDischargeCurrentA)
-          : undefined,
+      maxChargeCurrentA: editingItem.maxChargeCurrentA !== undefined ? Number(editingItem.maxChargeCurrentA) : undefined,
+      maxDischargeCurrentA: editingItem.maxDischargeCurrentA !== undefined ? Number(editingItem.maxDischargeCurrentA) : undefined,
       dimensions: editingItem.dimensions || undefined,
-      weightKg:
-        editingItem.weightKg !== undefined
-          ? Number(editingItem.weightKg)
-          : undefined,
+      weightKg: editingItem.weightKg !== undefined ? Number(editingItem.weightKg) : undefined,
       isCustom: true,
       updatedAt: new Date().toISOString(),
       createdAt: editingItem.createdAt || new Date().toISOString(),
@@ -425,39 +274,23 @@ export const EquipmentManagerSettingsTab: React.FC<
     let recorded: string[];
     if (isNewItem) {
       recorded = addEquipmentItem(itemToSave);
-      setFeedbackMessage({
-        type: "success",
-        text: `¡Equipo "${itemToSave.displayName}" agregado con éxito!`,
-      });
+      setFeedbackMessage({ type: "success", text: `¡Equipo "${itemToSave.displayName}" agregado con éxito!` });
     } else {
       recorded = updateEquipmentItem(itemToSave.id, itemToSave);
-      setFeedbackMessage({
-        type: "success",
-        text: `¡Equipo "${itemToSave.displayName}" actualizado!`,
-      });
+      setFeedbackMessage({ type: "success", text: `¡Equipo "${itemToSave.displayName}" actualizado!` });
     }
 
-    const stored = useSimulationStore
-      .getState()
-      .equipmentCatalog.find((item) => item.id === itemToSave.id);
-    if (
-      !stored ||
-      stored.displayName !== itemToSave.displayName ||
-      stored.brand !== itemToSave.brand
-    ) {
+    const stored = useSimulationStore.getState().equipmentCatalog.find((item) => item.id === itemToSave.id);
+    if (!stored || stored.displayName !== itemToSave.displayName || stored.brand !== itemToSave.brand) {
       setGenericSuggestion(null);
-      setFeedbackMessage({
-        type: "error",
-        text:
-          useSimulationStore.getState().equipmentSyncFeedback ||
-          "No se pudo guardar el equipo.",
-      });
+      setFeedbackMessage({ type: "error", text: useSimulationStore.getState().equipmentSyncFeedback || "No se pudo guardar el equipo." });
       return;
     }
     // Generic price typed in the editor (ADR 0006, manual): set only after the save was verified, and only if it changed.
-    const genericSet = overrides.genericPriceUSD != null && canPriceEquipment(useSimulationStore.getState(), stored)
-      ? useSimulationStore.getState().setGenericPrice(itemToSave.id, overrides.genericPriceUSD, 'manual')
-      : null;
+    const genericSet =
+      overrides.genericPriceUSD != null && canPriceEquipment(useSimulationStore.getState(), stored)
+        ? useSimulationStore.getState().setGenericPrice(itemToSave.id, overrides.genericPriceUSD, 'manual')
+        : null;
     // Rule 1 (ADR 0006): offered once per save, for the lowest changed offer, after the save was verified. A generic
     // price the user just typed wins: no suggestion to replace it.
     setGenericSuggestion(genericSet ? null : genericSuggestionFor(useSimulationStore.getState(), recorded));
@@ -469,21 +302,11 @@ export const EquipmentManagerSettingsTab: React.FC<
   const handleConfirmDelete = () => {
     if (!itemToDelete) return;
     removeEquipmentItem(itemToDelete.id);
-    if (
-      useSimulationStore
-        .getState()
-        .equipmentCatalog.some((item) => item.id === itemToDelete.id)
-    ) {
-      setFeedbackMessage({
-        type: "error",
-        text: "No puedes eliminar este modelo en el ámbito actual.",
-      });
+    if (useSimulationStore.getState().equipmentCatalog.some((item) => item.id === itemToDelete.id)) {
+      setFeedbackMessage({ type: "error", text: "No puedes eliminar este modelo en el ámbito actual." });
       return;
     }
-    setFeedbackMessage({
-      type: "success",
-      text: `Equipo "${itemToDelete.displayName}" eliminado del catálogo.`,
-    });
+    setFeedbackMessage({ type: "success", text: `Equipo "${itemToDelete.displayName}" eliminado del catálogo.` });
     setItemToDelete(null);
     setTimeout(() => setFeedbackMessage(null), 4000);
   };
@@ -493,17 +316,8 @@ export const EquipmentManagerSettingsTab: React.FC<
     setFeedbackMessage(null);
     try {
       const res = await syncEquipmentWithServer();
-      if (res.success) {
-        setFeedbackMessage({ type: "success", text: res.message });
-      } else {
-        setFeedbackMessage({ type: "error", text: res.message });
-      }
-    } catch (e: any) {
-      setFeedbackMessage({
-        type: "error",
-        text: e.message || "Error de conexión con el servidor",
-      });
-    } finally {
+      if (res.success) { setFeedbackMessage({ type: "success", text: res.message }); } else { setFeedbackMessage({ type: "error", text: res.message }); }
+    } catch (e: any) { setFeedbackMessage({ type: "error", text: e.message || "Error de conexión con el servidor" }); } finally {
       setSyncingCloud(false);
       setTimeout(() => setFeedbackMessage(null), 5000);
     }
@@ -519,10 +333,7 @@ export const EquipmentManagerSettingsTab: React.FC<
       })
     ) {
       resetEquipmentCatalogToDefaults();
-      setFeedbackMessage({
-        type: "success",
-        text: "Catálogo restablecido a modelos verificados oficiales.",
-      });
+      setFeedbackMessage({ type: "success", text: "Catálogo restablecido a modelos verificados oficiales." });
       setTimeout(() => setFeedbackMessage(null), 4000);
     }
   };
@@ -533,113 +344,55 @@ export const EquipmentManagerSettingsTab: React.FC<
     <div className="space-y-5">
       <header className="flex flex-wrap items-start justify-between gap-4" data-settings-stack="">
         <div data-settings-section-head="">
-          <h3
-            className={`text-lg font-semibold text-slate-900 dark:text-zinc-100`}
-          >
-            Catálogo de equipos
-          </h3>
-          <p
-            className={`mt-1 text-sm text-slate-600 dark:text-zinc-400`}
-          >
-            {equipmentCatalog.length} {equipmentCatalog.length === 1 ? "modelo" : "modelos"} · {supplierCount} {supplierCount === 1 ? "proveedor" : "proveedores"}.
-            Especificaciones y ofertas usadas en tus propuestas.
+          <h3 className={`text-lg font-semibold text-slate-900 dark:text-zinc-100`}>Catálogo de equipos</h3>
+          <p className={`mt-1 text-sm text-slate-600 dark:text-zinc-400`}>
+            {equipmentCatalog.length} {equipmentCatalog.length === 1 ? "modelo" : "modelos"} · {supplierCount} {supplierCount === 1 ? "proveedor" : "proveedores"}. Especificaciones y ofertas usadas en
+            tus propuestas.
           </p>
         </div>
         <div className="flex flex-wrap gap-2 [[data-settings-shell=mobile]_&]:grid [[data-settings-shell=mobile]_&]:grid-cols-1">
-          <button className={button} onClick={openAIPriceCatalogModal} disabled={!canEdit}>
-            <DollarSign size={16} />
-            Importar lista de precios
-          </button>
-          <AddEquipmentMenu
-            disabled={!canEdit}
-            onManual={() => handleOpenAdd(selectedTypeFilter === "all" ? "panel" : selectedTypeFilter)}
-            onDatasheet={openAIDatasheetModal}
-          />
+          <button className={button} onClick={openAIPriceCatalogModal} disabled={!canEdit}><DollarSign size={16} />Importar lista de precios</button>
+          <AddEquipmentMenu disabled={!canEdit} onManual={() => handleOpenAdd(selectedTypeFilter === "all" ? "panel" : selectedTypeFilter)} onDatasheet={openAIDatasheetModal} />
         </div>
       </header>
-      <div
-        className={`flex flex-wrap items-center justify-between gap-3 border-b pb-3 border-slate-200 dark:border-[#363b43]`}
-      >
+      <div className={`flex flex-wrap items-center justify-between gap-3 border-b pb-3 border-slate-200 dark:border-[#363b43]`}>
         <div className="flex gap-1 [[data-settings-shell=mobile]_&]:w-full [[data-settings-shell=mobile]_&>button]:flex-1" role="tablist" aria-label="Vista del catálogo">
           {(["equipment", "suppliers"] as const).map((mode) => (
-            <button
-              key={mode}
-              type="button"
-              role="tab"
-              aria-selected={viewMode === mode}
-              onClick={() => setViewMode(mode)}
-              className={`${button} ${viewMode === mode ? "!border-emerald-600 !bg-emerald-50 !text-emerald-800 dark:!border-emerald-400 dark:!bg-emerald-950 dark:!text-emerald-200" : ""}`}
-            >
-              {mode === "equipment" ? "Equipos" : "Proveedores"} <span className="rounded-full bg-slate-100 px-1.5 text-xs tabular-nums text-slate-600 dark:bg-zinc-800 dark:text-zinc-300">{mode === "equipment" ? equipmentCatalog.length : supplierCount}</span>
+            <button key={mode} type="button" role="tab" aria-selected={viewMode === mode} onClick={() => setViewMode(mode)}
+              className={`${button} ${viewMode === mode ? "!border-emerald-600 !bg-emerald-50 !text-emerald-800 dark:!border-emerald-400 dark:!bg-emerald-950 dark:!text-emerald-200" : ""}`}>
+              {mode === "equipment" ? "Equipos" : "Proveedores"}{" "}
+              <span className="rounded-full bg-slate-100 px-1.5 text-xs tabular-nums text-slate-600 dark:bg-zinc-800 dark:text-zinc-300">
+                {mode === "equipment" ? equipmentCatalog.length : supplierCount}
+              </span>
             </button>
           ))}
         </div>
-        <button
-          className={`${button} [[data-settings-shell=mobile]_&]:w-full`}
-          disabled={syncingCloud || !syncSettings.authToken}
-          title={syncSettings.authToken ? undefined : restrictionText(sessionStatus(syncSettings) === "reauth_required" ? "reauth_required" : "signed_out", "sincronizar el catálogo").message}
-          onClick={handleSyncCloud}
-        >
+        <button className={`${button} [[data-settings-shell=mobile]_&]:w-full`} disabled={syncingCloud || !syncSettings.authToken}
+          title={syncSettings.authToken ? undefined : restrictionText(sessionStatus(syncSettings) === "reauth_required" ? "reauth_required" : "signed_out", "sincronizar el catálogo").message} onClick={handleSyncCloud}>
           <RefreshCw size={15} className={syncingCloud ? "animate-spin" : ""} />
           {syncingCloud ? "Sincronizando…" : "Sincronizar catálogo"}
         </button>
       </div>
-      {sessionStatus(syncSettings) === "reauth_required" && (
-        <CloudRestrictionHint reason="reauth_required" action="sincronizar el catálogo y sus precios" />
-      )}
+      {sessionStatus(syncSettings) === "reauth_required" && <CloudRestrictionHint reason="reauth_required" action="sincronizar el catálogo y sus precios" />}
       {feedbackMessage && (
-        <p
-          role={feedbackMessage.type === "error" ? "alert" : "status"}
-          className={`rounded-lg px-4 py-3 text-sm ${feedbackMessage.type === "error" ? (isDark ? "bg-rose-950 text-rose-100" : "bg-rose-50 text-rose-800") : isDark ? "bg-emerald-950 text-emerald-100" : "bg-emerald-50 text-emerald-900"}`}
-        >
+        <p role={feedbackMessage.type === "error" ? "alert" : "status"}
+          className={`rounded-lg px-4 py-3 text-sm ${feedbackMessage.type === "error" ? (isDark ? "bg-rose-950 text-rose-100" : "bg-rose-50 text-rose-800") : isDark ? "bg-emerald-950 text-emerald-100" : "bg-emerald-50 text-emerald-900"}`}>
           {feedbackMessage.text}
         </p>
       )}
-      {genericSuggestion && (
-        <GenericPriceSuggestion
-          suggestion={genericSuggestion}
-          onDismiss={() => setGenericSuggestion(null)}
-        />
-      )}
-      {!canEdit && (
-        <p className={`text-sm text-slate-600 dark:text-zinc-400`}>
-          Tu cuenta puede consultar modelos y ofertas. Un administrador o editor
-          puede modificarlos.
-        </p>
-      )}
-      {viewMode === "suppliers" ? (
-        <SupplierManagerSection
-          isDark={isDark}
-        />
-      ) : (
+      {genericSuggestion && <GenericPriceSuggestion suggestion={genericSuggestion} onDismiss={() => setGenericSuggestion(null)} />}
+      {!canEdit && <p className={`text-sm text-slate-600 dark:text-zinc-400`}>Tu cuenta puede consultar modelos y ofertas. Un administrador o editor puede modificarlos.</p>}
+      {viewMode === "suppliers" ? <SupplierManagerSection isDark={isDark} /> : (
         <>
           <div className="grid gap-3 sm:grid-cols-[minmax(180px,1fr)_auto_auto]">
             <label className="relative">
               <span className="sr-only">Buscar equipos</span>
-              <Search
-                size={16}
-                className="pointer-events-none absolute left-3 top-3 text-slate-500"
-              />
-              <input
-                type="search"
-                value={searchQuery}
-                onChange={(event) => setSearchQuery(event.target.value)}
-                placeholder="Buscar modelo, marca o potencia"
-                className={`${control} w-full pl-9`}
-              />
+              <Search size={16} className="pointer-events-none absolute left-3 top-3 text-slate-500" />
+              <input type="search" value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} placeholder="Buscar modelo, marca o potencia" className={`${control} w-full pl-9`} />
             </label>
             <label>
               <span className="sr-only">Tipo de equipo</span>
-              <select
-                value={selectedTypeFilter}
-                onChange={(event) => {
-                  setSelectedTypeFilter(
-                    event.target.value as EquipmentType | "all",
-                  );
-                  setSelectedBrandFilter("all");
-                }}
-                className={`${control} w-full`}
-              >
+              <select value={selectedTypeFilter} onChange={(event) => { setSelectedTypeFilter(event.target.value as EquipmentType | "all"); setSelectedBrandFilter("all"); }} className={`${control} w-full`}>
                 <option value="all">Todos los tipos</option>
                 <option value="panel">Paneles ({panelCount})</option>
                 <option value="inverter">Inversores ({inverterCount})</option>
@@ -648,17 +401,9 @@ export const EquipmentManagerSettingsTab: React.FC<
             </label>
             <label>
               <span className="sr-only">Fabricante</span>
-              <select
-                className={`${control} w-full`}
-                value={selectedBrandFilter}
-                onChange={(event) => setSelectedBrandFilter(event.target.value)}
-              >
+              <select className={`${control} w-full`} value={selectedBrandFilter} onChange={(event) => setSelectedBrandFilter(event.target.value)}>
                 <option value="all">Todas las marcas</option>
-                {brandList.map(({ brand, count }) => (
-                  <option key={brand} value={brand}>
-                    {brand} ({count})
-                  </option>
-                ))}
+                {brandList.map(({ brand, count }) => <option key={brand} value={brand}>{brand} ({count})</option>)}
               </select>
             </label>
           </div>
@@ -668,125 +413,50 @@ export const EquipmentManagerSettingsTab: React.FC<
               {filteredItems.length ? (
                 <ul aria-label="Modelos del catálogo" className={isDark ? "divide-y divide-[#363b43]" : "divide-y divide-slate-200"}>
                   {filteredItems.map((item) => (
-                    <CatalogEquipmentRow
-                      key={item.id}
-                      layout="card"
-                      item={item}
-                      conflict={equipmentConflicts[item.id]}
-                      genericPrice={genericFor(item.id)}
-                      canEdit={canEdit}
-                      button={button}
-                      handleOpenEdit={handleOpenEdit}
-                      openSupplierPriceModal={openSupplierPriceModal}
-                      setItemToDelete={setItemToDelete}
-                      resolveEquipmentConflict={resolveEquipmentConflict}
-                    />
+                    <CatalogEquipmentRow key={item.id} layout="card" item={item} conflict={equipmentConflicts[item.id]} genericPrice={genericFor(item.id)} canEdit={canEdit} button={button}
+                      handleOpenEdit={handleOpenEdit} openSupplierPriceModal={openSupplierPriceModal} setItemToDelete={setItemToDelete} resolveEquipmentConflict={resolveEquipmentConflict} />
                   ))}
                 </ul>
               ) : (
                 <div className="px-4 py-8 text-center">
                   <p className="font-medium">No se encontraron equipos</p>
-                  <button
-                    className={`${button} mt-4 min-h-[44px] w-full`}
-                    onClick={() => {
-                      setSearchQuery("");
-                      setSelectedBrandFilter("all");
-                      setSelectedTypeFilter("all");
-                    }}
-                  >
-                    Limpiar filtros
-                  </button>
+                  <button className={`${button} mt-4 min-h-[44px] w-full`} onClick={() => { setSearchQuery(""); setSelectedBrandFilter("all"); setSelectedTypeFilter("all"); }}>Limpiar filtros</button>
                 </div>
               )}
             </div>
           ) : (
-          <div
-            className={`overflow-x-auto rounded-xl border border-slate-200 bg-white dark:border-[#363b43] dark:bg-[#1c1f23]`}
-          >
-            <table className="w-full min-w-[690px] border-collapse text-left text-sm">
-              <caption className="sr-only">
-                Modelos del catálogo, parámetros nominales y ofertas de
-                proveedores
-              </caption>
-              <thead
-                className="bg-slate-50 text-slate-600 dark:bg-[#141619] dark:text-zinc-400"
-              >
-                <tr>
-                  <th scope="col" className="px-4 py-3 font-medium">
-                    Equipo / modelo
-                  </th>
-                  <th scope="col" className="px-4 py-3 font-medium">
-                    Nominal
-                  </th>
-                  <th scope="col" className="px-4 py-3 font-medium">
-                    Precio (US$)
-                  </th>
-                  <th scope="col" className="px-4 py-3 font-medium">
-                    Acciones
-                  </th>
-                </tr>
-              </thead>
-              <tbody
-                className={
-                  isDark
-                    ? "divide-y divide-[#363b43]"
-                    : "divide-y divide-slate-200"
-                }
-              >
-                {filteredItems.map((item) => (
-                  <CatalogEquipmentRow
-                    key={item.id}
-                    item={item}
-                    conflict={equipmentConflicts[item.id]}
-                    genericPrice={genericFor(item.id)}
-                    canEdit={canEdit}
-                    button={button}
-                    handleOpenEdit={handleOpenEdit}
-                    openSupplierPriceModal={openSupplierPriceModal}
-                    setItemToDelete={setItemToDelete}
-                    resolveEquipmentConflict={resolveEquipmentConflict}
-                  />
-                ))}
-                {!filteredItems.length && (
+            <div className={`overflow-x-auto rounded-xl border border-slate-200 bg-white dark:border-[#363b43] dark:bg-[#1c1f23]`}>
+              <table className="w-full min-w-[690px] border-collapse text-left text-sm">
+                <caption className="sr-only">Modelos del catálogo, parámetros nominales y ofertas de proveedores</caption>
+                <thead className="bg-slate-50 text-slate-600 dark:bg-[#141619] dark:text-zinc-400">
                   <tr>
-                    <td colSpan={4} className="px-6 py-10 text-center">
-                      <p className="font-medium">No se encontraron equipos</p>
-                      <p
-                        className={`mt-1 text-slate-600 dark:text-zinc-400`}
-                      >
-                        Cambia la búsqueda o los filtros; también puedes
-                        importar una ficha técnica.
-                      </p>
-                      <button
-                        className={`${button} mt-4`}
-                        onClick={() => {
-                          setSearchQuery("");
-                          setSelectedBrandFilter("all");
-                          setSelectedTypeFilter("all");
-                        }}
-                      >
-                        Limpiar filtros
-                      </button>
-                    </td>
+                    <th scope="col" className="px-4 py-3 font-medium">Equipo / modelo</th>
+                    <th scope="col" className="px-4 py-3 font-medium">Nominal</th>
+                    <th scope="col" className="px-4 py-3 font-medium">Precio (US$)</th>
+                    <th scope="col" className="px-4 py-3 font-medium">Acciones</th>
                   </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className={isDark ? "divide-y divide-[#363b43]" : "divide-y divide-slate-200"}>
+                  {filteredItems.map((item) => (
+                    <CatalogEquipmentRow key={item.id} item={item} conflict={equipmentConflicts[item.id]} genericPrice={genericFor(item.id)} canEdit={canEdit} button={button}
+                      handleOpenEdit={handleOpenEdit} openSupplierPriceModal={openSupplierPriceModal} setItemToDelete={setItemToDelete} resolveEquipmentConflict={resolveEquipmentConflict} />
+                  ))}
+                  {!filteredItems.length && (
+                    <tr>
+                      <td colSpan={4} className="px-6 py-10 text-center">
+                        <p className="font-medium">No se encontraron equipos</p>
+                        <p className={`mt-1 text-slate-600 dark:text-zinc-400`}>Cambia la búsqueda o los filtros; también puedes importar una ficha técnica.</p>
+                        <button className={`${button} mt-4`} onClick={() => { setSearchQuery(""); setSelectedBrandFilter("all"); setSelectedTypeFilter("all"); }}>Limpiar filtros</button>
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
           )}
-          <div
-            className={`flex flex-wrap items-center justify-between gap-3 text-sm text-slate-600 dark:text-zinc-400`}
-          >
-            <p>
-              {filteredItems.length} de {equipmentCatalog.length} modelos. Los
-              cambios de catálogo no reescriben propuestas existentes.
-            </p>
-            <button
-              type="button"
-              className="underline underline-offset-4 focus-visible:ring-2 focus-visible:ring-emerald-500 disabled:opacity-50"
-              disabled={!canEdit}
-              onClick={handleResetDefaults}
-            >
+          <div className={`flex flex-wrap items-center justify-between gap-3 text-sm text-slate-600 dark:text-zinc-400`}>
+            <p>{filteredItems.length} de {equipmentCatalog.length} modelos. Los cambios de catálogo no reescriben propuestas existentes.</p>
+            <button type="button" className="underline underline-offset-4 focus-visible:ring-2 focus-visible:ring-emerald-500 disabled:opacity-50" disabled={!canEdit} onClick={handleResetDefaults}>
               Restablecer catálogo
             </button>
           </div>
@@ -797,25 +467,10 @@ export const EquipmentManagerSettingsTab: React.FC<
       {/* ✏️ MODAL EDITOR DE EQUIPO (ADD / EDIT) */}
       {/* ========================================== */}
       {isEditorOpen && editingItem && (
-        <EquipmentEditorModal
-          key={editingItem.id}
-          isDark={isDark}
-          canEdit={canEdit}
-          isNewItem={isNewItem}
-          editingItem={editingItem}
-          setEditingItem={setEditingItem}
-          setIsEditorOpen={setIsEditorOpen}
-          handleSaveEditor={handleSaveEditor}
-          genericPrice={!pricesActive || (isNewItem && !canPriceGeneric) ? undefined : isNewItem ? null : genericFor(editingItem.id)}
-          canPriceGeneric={canPriceGeneric}
-          readOnlyReason={readOnlyReason({ syncSettings, equipmentConflicts }, editingItem as SolarEquipmentItem)}
-          feedbackMessage={feedbackMessage}
-          allUniqueBrands={allUniqueBrands}
-          equipmentCatalog={equipmentCatalog}
-          assetBusy={assetBusy}
-          setAssetBusy={setAssetBusy}
-          editorRef={editorRef}
-        />
+        <EquipmentEditorModal key={editingItem.id} isDark={isDark} canEdit={canEdit} isNewItem={isNewItem} editingItem={editingItem} setEditingItem={setEditingItem} setIsEditorOpen={setIsEditorOpen}
+          handleSaveEditor={handleSaveEditor} genericPrice={!pricesActive || (isNewItem && !canPriceGeneric) ? undefined : isNewItem ? null : genericFor(editingItem.id)}
+          canPriceGeneric={canPriceGeneric} readOnlyReason={readOnlyReason({ syncSettings, equipmentConflicts }, editingItem as SolarEquipmentItem)} feedbackMessage={feedbackMessage}
+          allUniqueBrands={allUniqueBrands} equipmentCatalog={equipmentCatalog} assetBusy={assetBusy} setAssetBusy={setAssetBusy} editorRef={editorRef} />
       )}
 
       {/* ========================================== */}
@@ -823,59 +478,28 @@ export const EquipmentManagerSettingsTab: React.FC<
       {/* ========================================== */}
       {itemToDelete && (
         <div className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-black/70 backdrop-blur-xs">
-          <div
-            ref={editorRef}
-            role="dialog"
-            aria-modal="true"
-            aria-label="Eliminar equipo"
-            className={`w-full max-w-md p-5 rounded-2xl border shadow-2xl animate-in fade-in zoom-in-95 duration-150 bg-white border-slate-200 text-slate-900 dark:bg-[#181820] dark:border-[#2e2e38] dark:text-zinc-100`}
-          >
+          <div ref={editorRef} role="dialog" aria-modal="true" aria-label="Eliminar equipo"
+            className={`w-full max-w-md p-5 rounded-2xl border shadow-2xl animate-in fade-in zoom-in-95 duration-150 bg-white border-slate-200 text-slate-900 dark:bg-[#181820] dark:border-[#2e2e38] dark:text-zinc-100`}>
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-rose-500/10 border border-rose-500/20 flex items-center justify-center text-rose-400 shrink-0">
-                <Trash2 className="w-5 h-5" />
-              </div>
+              <div className="w-10 h-10 rounded-xl bg-rose-500/10 border border-rose-500/20 flex items-center justify-center text-rose-400 shrink-0"><Trash2 className="w-5 h-5" /></div>
               <div>
-                <h4 className="text-sm font-bold">
-                  ¿Eliminar este equipo del catálogo?
-                </h4>
-                <p
-                  className={`text-xs mt-0.5 text-slate-500 dark:text-zinc-400`}
-                >
-                  Esta acción retirará el modelo de la lista de selección del
-                  simulador.
-                </p>
+                <h4 className="text-sm font-bold">¿Eliminar este equipo del catálogo?</h4>
+                <p className={`text-xs mt-0.5 text-slate-500 dark:text-zinc-400`}>Esta acción retirará el modelo de la lista de selección del simulador.</p>
               </div>
             </div>
 
-            <div
-              className={`mt-4 p-3 rounded-xl border text-xs bg-slate-50 border-slate-200 dark:bg-[#121216] dark:border-[#282832]`}
-            >
-              <strong className="text-slate-800 dark:text-zinc-200">
-                {itemToDelete.displayName}
-              </strong>
-              <div
-                className={`text-[11px] mt-0.5 text-slate-500 dark:text-zinc-400`}
-              >
-                {itemToDelete.brand} • {itemToDelete.type.toUpperCase()}
-              </div>
+            <div className={`mt-4 p-3 rounded-xl border text-xs bg-slate-50 border-slate-200 dark:bg-[#121216] dark:border-[#282832]`}>
+              <strong className="text-slate-800 dark:text-zinc-200">{itemToDelete.displayName}</strong>
+              <div className={`text-[11px] mt-0.5 text-slate-500 dark:text-zinc-400`}>{itemToDelete.brand} • {itemToDelete.type.toUpperCase()}</div>
             </div>
 
             <div className="mt-5 flex items-center justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setItemToDelete(null)}
-                className={`px-4 py-2 rounded-xl text-xs font-semibold border cursor-pointer border-slate-300 text-slate-700 hover:bg-slate-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800`}
-              >
+              <button type="button" onClick={() => setItemToDelete(null)}
+                className={`px-4 py-2 rounded-xl text-xs font-semibold border cursor-pointer border-slate-300 text-slate-700 hover:bg-slate-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800`}>
                 Cancelar
               </button>
-              <button
-                type="button"
-                onClick={handleConfirmDelete}
-                disabled={!canEdit}
-                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold shadow-md shadow-rose-600/20 transition-all cursor-pointer"
-              >
-                Eliminar Equipo
-              </button>
+              <button type="button" onClick={handleConfirmDelete} disabled={!canEdit}
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold shadow-md shadow-rose-600/20 transition-all cursor-pointer">Eliminar Equipo</button>
             </div>
           </div>
         </div>

@@ -5,17 +5,12 @@ import { CompanyProfile, DEFAULT_LOCAL_COMPANY, DEFAULT_LOCAL_USER } from '../..
 import { LOCK_LOST_TEXT } from '../../features/session/accessBootstrap';
 import { CompanyService } from '../../services/companyService';
 import { normalizeCompanyProfiles } from '../persistence/companyProfiles';
+import { sessionFence } from '../sync/sessionFence';
 import { resolveIssuerCompany } from '../../features/brand/electsunBrand';
 
 export const createCompanyProfileSlice: SimulationSlice<CompanyProfileSlice> = (set, get) => {
   let requestId = 0;
-  const capture = () => {
-    const { syncSettings, sessionGeneration } = get();
-    return { ...syncSettings, isCurrent: () => {
-      const current = get();
-      return current.sessionGeneration === sessionGeneration && current.syncSettings.serverUrl === syncSettings.serverUrl && current.syncSettings.currentUser?.id === syncSettings.currentUser?.id && current.syncSettings.currentUser?.organizationId === syncSettings.currentUser?.organizationId && !!current.syncSettings.authToken;
-    } };
-  };
+  const capture = () => ({ ...get().syncSettings, isCurrent: sessionFence(get) });
   const apply = (profile: Partial<CompanyProfile>, organizationId: string, version: number) => set(state => {
     const id = 'org-company:' + organizationId;
     const existing = state.companies.find(company => company.id === id);

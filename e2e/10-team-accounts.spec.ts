@@ -7,7 +7,7 @@ import type { SeedAccount } from '../src/tests/support/syntheticTeamServer';
 import { ACCOUNTS } from './helpers/fixtures';
 import { installMockBackend, type MockBackend } from './helpers/mockBackend';
 import { expectHitArea, gate, expectNoHorizontalOverflow, expectSyntheticNetworkOnly, expectTouchTarget, isMobileProject, openApp, seedStorage, shot } from './helpers/app';
-import { openCompany } from './helpers/navigation';
+import { fullShot, openCompany } from './helpers/navigation';
 
 const ago = (days: number, hour: number, minute: number) => { const date = new Date(); date.setDate(date.getDate() - days); date.setHours(hour, minute, 0, 0); return date.toISOString(); };
 const mail = (name: string) => `${name}@e2e-solarsim.invalid`;
@@ -67,13 +67,6 @@ async function expectNotKept(page: Page, secret: string): Promise<void> {
     return found || document.documentElement.outerHTML.includes(value) || [...document.querySelectorAll('input')].some((input) => input.value.includes(value));
   }, secret);
   expect(kept, 'la contraseña temporal no se conserva').toBe(false);
-}
-async function fullShot(page: Page, name: string): Promise<void> {
-  const size = page.viewportSize()!;
-  const extra = await page.locator('.company-center main').evaluate((main) => main.scrollHeight - main.clientHeight);
-  await page.setViewportSize({ width: size.width, height: size.height + extra });
-  await shot(page, name);
-  await page.setViewportSize(size);
 }
 
 test('la lista: estados, búsqueda, filtros y menú de una fila', async ({ page }, testInfo) => {

@@ -1,11 +1,6 @@
 import type { ProjectSimulation, UtilityRates } from '../types';
 import {
-  factoryGridUseCharge,
-  gridUseChargeApplies,
-  isValidGridUseCharge,
-  resolveNetMeteringRegime,
-  type GridUseChargeSource,
-  type NetMeteringRatesInput,
+  factoryGridUseCharge, gridUseChargeApplies, isValidGridUseCharge, resolveNetMeteringRegime, type GridUseChargeSource, type NetMeteringRatesInput,
 } from '../../shared/netMetering';
 import { resolveEnergyValuationMethod } from '../../shared/tariffBilling';
 import { commercialState } from '../../shared/proposalCommercial';

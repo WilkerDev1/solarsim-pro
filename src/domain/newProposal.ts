@@ -54,12 +54,7 @@ export const NEW_PROPOSAL_DEFAULTS = {
 /** Quién crea: decide la política de precio (el menú respeta Ajustes; el asistente y los agentes, la matriz de costos). */
 export type NewProposalSource = 'menu' | 'assistant' | 'agent';
 
-export interface NewProposalUser {
-  id?: string;
-  name?: string;
-  email?: string;
-  organizationId?: string;
-}
+export interface NewProposalUser { id?: string; name?: string; email?: string; organizationId?: string; }
 
 export interface NewProposalIdentityInput {
   id: string;
@@ -97,20 +92,9 @@ export function newProposalIdentity(identity: NewProposalIdentityInput): Pick<Pr
   | 'version' | 'baseVersion' | 'organizationId' | 'syncServerUrl' | 'syncStatus'> {
   const user = identity.user;
   return {
-    id: identity.id,
-    createdAt: identity.now,
-    updatedAt: identity.now,
-    status: 'Draft',
-    authorId: user?.id,
-    authorName: user?.name || 'Ing. Solar',
-    authorEmail: user?.email,
-    lastModifiedBy: user?.name || 'Ing. Solar',
-    lastModifiedAt: identity.now,
-    version: 1,
-    baseVersion: 0,
-    organizationId: user?.organizationId,
-    syncServerUrl: user ? identity.serverUrl : undefined,
-    syncStatus: user ? 'pending' : 'local_only',
+    id: identity.id, createdAt: identity.now, updatedAt: identity.now, status: 'Draft', authorId: user?.id, authorName: user?.name || 'Ing. Solar',
+    authorEmail: user?.email, lastModifiedBy: user?.name || 'Ing. Solar', lastModifiedAt: identity.now, version: 1, baseVersion: 0,
+    organizationId: user?.organizationId, syncServerUrl: user ? identity.serverUrl : undefined, syncStatus: user ? 'pending' : 'local_only',
   };
 }
 
@@ -253,11 +237,8 @@ export function createNewProposal(input: NewProposalInput): ProjectSimulation {
   return {
     ...newProposalIdentity(input.identity),
     client: {
-      name, company, location: province, province, address: input.client?.address || '',
-      distributor, tariffCode,
-      contactEmail: '', contactPhone: '', contactPerson: company,
-      projectId: input.identity.sequence.projectId,
-      quoteNumber: input.identity.sequence.quoteNumber,
+      name, company, location: province, province, address: input.client?.address || '', distributor, tariffCode, contactEmail: '', contactPhone: '',
+      contactPerson: company, projectId: input.identity.sequence.projectId, quoteNumber: input.identity.sequence.quoteNumber,
       quoteValidityDays: assumptions.client.quoteValidityDays,
     },
     specs,

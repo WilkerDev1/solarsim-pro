@@ -12,7 +12,7 @@
 import type { LlmClient } from '../../../services/llm/types';
 import { requestStructured } from '../../../services/llm/structuredPolicy';
 import type { ChatFileReading } from '../../agentTools/appAssistant/ports';
-import { toBase64, type ChatFile } from '../chatFiles';
+import { fileRequest, type ChatFile } from '../chatFiles';
 
 export const FILE_READING_TIMEOUT_MS = 90_000;
 /** Lo que vuelve al modelo principal, respuesta y transcripción sumadas. */
@@ -52,13 +52,7 @@ export function normalizeFileReading(raw: { text?: unknown; answer?: unknown }):
   return { text, ...(answer ? { answer } : {}), truncated: text !== fullText || answer !== fullAnswer };
 }
 
-export interface FileReadingInput {
-  client: LlmClient;
-  model: string;
-  file: ChatFile;
-  question?: string;
-  signal?: AbortSignal;
-}
+export interface FileReadingInput { client: LlmClient; model: string; file: ChatFile; question?: string; signal?: AbortSignal; }
 
 /** Lee el archivo con una subllamada estructurada; lanza si se cancela o si el modelo no responde con el esquema. */
 export async function readChatFileWithLlm({ client, model, file, question, signal }: FileReadingInput): Promise<ChatFileReading> {
@@ -71,13 +65,7 @@ export async function readChatFileWithLlm({ client, model, file, question, signa
       model,
       systemInstruction: FILE_READING_INSTRUCTION,
       schema: FILE_READING_SCHEMA,
-      contents: [{
-        role: 'user',
-        parts: [
-          { type: 'text', text: `Documento «${file.name}».${question ? ` Pregunta: ${question}` : ' Transcríbelo.'}` },
-          { type: 'inlineData', mimeType: file.mimeType, data: toBase64(file.bytes) },
-        ],
-      }],
+      contents: fileRequest(`Documento «${file.name}».${question ? ` Pregunta: ${question}` : ' Transcríbelo.'}`, file),
     },
   });
   if (signal?.aborted) throw new Error('Solicitud cancelada.');

@@ -61,6 +61,16 @@ Todo lo que existe solo para editar lleva `data-pdf-chrome`. El PDF nunca lo mue
 2. `exportProposalPdf` quita `[data-pdf-chrome]` y los atributos de edición del clon, y pasa `ignoreElements` a html2canvas.
 3. `@media print` oculta `[data-pdf-chrome]`.
 
+### Nombre del archivo
+
+Lo arma solo `proposalPdfFileNameFor(project)` (`src/domain/proposalPdfFileName.ts`), tanto para «Descargar PDF» como para el PDF que entrega el asistente (`ProposalPdfRenderHost`): `<título> - <cliente>.pdf`, con el nombre del cliente saneado (`safeFileBase`: espacios, acentos y ñ intactos, en NFC) o «Cliente» si queda vacío. El título sale del tipo comercial de la propuesta (`proposalSystemKind`, `shared/proposalSystemKind.ts`: la conexión con `resolveGridConnection` y las baterías con capacidad leídas con `readEquipment`/`equipmentTotals`, como el «Tipo de Instalación» del resumen ejecutivo):
+
+| Tipo | Cuándo | Ejemplo |
+|---|---|---|
+| `injection` | Conectado a la red (con exportación o inyección cero) sin baterías | `Propuesta de Inyección ELECTSUN - Juan Pérez.pdf` |
+| `hybrid` | Conectado a la red (con exportación o inyección cero) con baterías en uso | `Propuesta Híbrida ELECTSUN - Juan Pérez.pdf` |
+| `off_grid` | Aislado (sin red), con o sin baterías | `Propuesta Aislada ELECTSUN - Juan Pérez.pdf` |
+
 Las reglas generales de maquetación están en [.agents/rules/html2canvas_pdf_export_rules.md](../.agents/rules/html2canvas_pdf_export_rules.md).
 
 ## Diseño persistente

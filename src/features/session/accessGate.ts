@@ -37,9 +37,7 @@ export function shouldShowAccessGate(sync: Pick<SyncSettings, 'currentUser' | 's
  * medias (`credentials_changed`), reiniciar o quedarse sin red no abre los datos. Solo lo quita cambiarla, o un inicio de
  * sesión en el que la API ya no lo pida.
  */
-export function passwordChangePending(sync: Partial<Pick<SyncSettings, 'currentUser'>>): boolean {
-  return sync.currentUser?.mustChangePassword === true;
-}
+export function passwordChangePending(sync: Partial<Pick<SyncSettings, 'currentUser'>>): boolean { return sync.currentUser?.mustChangePassword === true; }
 
 /**
  * El servidor respondió por la SESIÓN (contraseña temporal pendiente, o una credencial que ya no vale) y no por lo que se

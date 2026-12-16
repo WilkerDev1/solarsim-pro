@@ -60,7 +60,7 @@ Qué mirar al revisar un PR de SolarSim Pro. La siguen el revisor automático de
 - Electron: el renderer no importa Node; IPC solo por `electron/preload.ts` y validado en el proceso principal.
 - Workflows: acciones de terceros fijadas por SHA, `permissions` mínimos por trabajo, nada de `pull_request_target` con checkout del PR, secretos nunca expuestos a código del PR, tiempos límite.
 - Nada despliega ni toca `app-server` o el Worker de producción sin petición explícita.
-- Textos de UI y documentación en español; si cambia la estructura, `npm run context:pack`.
+- Textos de UI y documentación en español.
 
 ## Qué no señalar
 

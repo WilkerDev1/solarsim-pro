@@ -26,15 +26,7 @@ export const RatesParamsSection: React.FC<RatesParamsSectionProps> = ({ project,
     return results.complete ? results.metrics.energyCoveragePct : undefined;
   }, [project, calculationMode]);
   return (
-    <RatesFields
-      project={project}
-      tariffMatrix={tariffMatrix}
-      projectionEnabled={projectionEnabled}
-      updateRates={updateRates}
-      updateSpecs={updateSpecs}
-      updateRatesAndSpecs={updateRatesAndSpecs}
-      showRegimeSelector={showRegimeSelector}
-      realCoveragePct={realCoveragePct}
-    />
+    <RatesFields project={project} tariffMatrix={tariffMatrix} projectionEnabled={projectionEnabled} updateRates={updateRates} updateSpecs={updateSpecs} updateRatesAndSpecs={updateRatesAndSpecs}
+      showRegimeSelector={showRegimeSelector} realCoveragePct={realCoveragePct} />
   );
 };

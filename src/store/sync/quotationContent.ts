@@ -33,7 +33,6 @@ export function registerImageRef(dataUrl: string, ref: string): void {
   if (knownRefs.size >= MAX_KNOWN_REFS) knownRefs.delete(knownRefs.keys().next().value!);
   knownRefs.set(dataUrl, ref);
 }
-export const knownImageRef = (dataUrl: string): string | undefined => knownRefs.get(dataUrl);
 
 /**
  * Inline images and attachment references the server refused for good (413/415/other non-retryable 4xx): an image
@@ -46,22 +45,19 @@ export function markRefusedImage(dataUrl: string): void { refusedImages.add(data
 export function markRefusedAttachmentRef(ref: string): void { refusedAttachmentRefs.add(ref); }
 
 /** What travels for an image slot: references as they are, hashed inline images as their reference, the rest empty. */
-const published = (image: string | undefined): string =>
-  inline(image) ? (refusedImages.has(image!) ? '' : knownRefs.get(image!) ?? '') : image ?? '';
+const published = (image: string | undefined): string => inline(image) ? (refusedImages.has(image!) ? '' : knownRefs.get(image!) ?? '') : image ?? '';
 
-export type QuotationImageSlot = 'logo' | 'thumbnail' | 'signature' | 'stamp';
-/** Every image slot of a quotation: logo, attachment thumbnails, and the printed signature and stamp copies. */
+export type QuotationImageSlot = 'logo' | 'clientLogo' | 'thumbnail' | 'signature' | 'stamp';
+/** Every image slot of a quotation: issuer and recipient logos, attachment thumbnails, and the printed signature and stamp copies. */
 export function quotationImageSlots(content: QuotationContent): { slot: QuotationImageSlot; image: string; label: string }[] {
   const slots: { slot: QuotationImageSlot; image: string | undefined; label: string }[] = [
     { slot: 'logo', image: content.issuer?.logo, label: 'el logo del emisor' },
+    { slot: 'clientLogo', image: content.client?.logo, label: 'el logo del destinatario' },
     ...(content.attachments ?? []).map((a) => ({ slot: 'thumbnail' as const, image: a.thumbnailDataUrl, label: `la miniatura de «${a.title || a.fileName}»` })),
     { slot: 'signature', image: content.design?.signature?.image, label: 'la imagen de la firma' },
     { slot: 'stamp', image: content.design?.stampImage, label: 'el sello' },
   ];
   return slots.filter((s): s is { slot: QuotationImageSlot; image: string; label: string } => !!s.image);
-}
-export function quotationImages(content: QuotationContent): string[] {
-  return quotationImageSlots(content).map((s) => s.image);
 }
 
 /** What the API accepts: images travel as `asset:sha256:` references (an image never hashed is sent empty). Never mutates. */
@@ -71,15 +67,19 @@ export function publishableContent(record: QuotationContent): QuotationContent {
   if (design && (design.signature || design.stampImage)) {
     const { signature, stampImage, ...rest } = design;
     const stamp = published(stampImage);
-    design = {
-      ...rest,
-      ...(signature ? { signature: { ...signature, image: published(signature.image) } } : {}),
-      ...(stamp ? { stampImage: stamp } : {}),
-    };
+    design = { ...rest, ...(signature ? { signature: { ...signature, image: published(signature.image) } } : {}), ...(stamp ? { stampImage: stamp } : {}) };
+  }
+  // El logo del destinatario es opcional: sin él (o si no se pudo publicar) la clave no viaja.
+  let client = content.client;
+  if (client && 'logo' in client) {
+    const { logo, ...rest } = client;
+    const ref = published(logo);
+    client = ref ? { ...rest, logo: ref } : rest;
   }
   return {
     ...content,
     design,
+    ...(client ? { client } : {}),
     issuer: { ...content.issuer, logo: published(content.issuer?.logo) },
     attachments: (content.attachments ?? []).map((attachment) => {
       let out = attachment;
@@ -195,8 +195,7 @@ export function serverTruth(record: QuotationRecord): QuotationRecord {
 }
 
 /** Clave de los campos «solo locales» de un contenido, para saber si una edición los cambió. */
-export const localOnlyKey = (content: QuotationContent): string =>
-  JSON.stringify([content.dismissedSourceDocuments ?? null, [...localOnlyOfContent(content).separateIds].sort()]);
+export const localOnlyKey = (content: QuotationContent): string => JSON.stringify([content.dismissedSourceDocuments ?? null, [...localOnlyOfContent(content).separateIds].sort()]);
 
 const withoutFieldsServerLacks = (local: QuotationContent, server: QuotationContent, { dismissed = true, separate = true }: LocalOnlyRelax = {}): QuotationContent => {
   let out = local;
@@ -253,20 +252,26 @@ export function keepLocalImages(server: QuotationRecord, local: QuotationRecord 
   // The printed copies only keep the local image when the server holds exactly its reference.
   const sameRef = (remote: string | undefined, mine: string | undefined) => inline(mine) && !!remote && remote === knownRefs.get(mine!);
   const logo = same(server.issuer?.logo, local.issuer?.logo) ? local.issuer.logo : undefined;
+  // El del destinatario solo con la referencia exacta: un servidor sin él es que se quitó (o una API anterior).
+  const clientLogo = sameRef(server.client?.logo, local.client?.logo) ? local.client.logo : undefined;
   const thumbnails = new Map((local.attachments ?? []).filter((a) => inline(a.thumbnailDataUrl)).map((a) => [a.id, a.thumbnailDataUrl!]));
   const attachments = (server.attachments ?? []).map((a) => (thumbnails.has(a.id) && same(a.thumbnailDataUrl, thumbnails.get(a.id)) ? { ...a, thumbnailDataUrl: thumbnails.get(a.id) } : a));
   const changedAttachments = attachments.some((a, index) => a !== server.attachments[index]);
   const signature = server.design?.signature && sameRef(server.design.signature.image, local.design?.signature?.image) ? local.design.signature!.image : undefined;
   const stamp = sameRef(server.design?.stampImage, local.design?.stampImage) ? local.design.stampImage : undefined;
-  if (!logo && !changedAttachments && !signature && !stamp) return server;
+  if (!logo && !clientLogo && !changedAttachments && !signature && !stamp) return server;
   const design = signature || stamp
     ? { ...server.design, ...(signature ? { signature: { ...server.design.signature!, image: signature } } : {}), ...(stamp ? { stampImage: stamp } : {}) }
     : server.design;
-  return { ...server, design, ...(logo ? { issuer: { ...server.issuer, logo } } : {}), ...(changedAttachments ? { attachments } : {}) };
+  return {
+    ...server, design, ...(logo ? { issuer: { ...server.issuer, logo } } : {}), ...(clientLogo ? { client: { ...server.client, logo: clientLogo } } : {}),
+    ...(changedAttachments ? { attachments } : {}),
+  };
 }
 
-/** `target` with the image slots of `base` (logo, thumbnails of the same attachments, printed signature and stamp). */
+/** `target` with the image slots of `base` (logos, thumbnails of the same attachments, printed signature and stamp). */
 const withImagesOf = (target: QuotationContent, base: QuotationContent): QuotationContent => {
+  const { logo: _recipientLogo, ...recipient } = target.client;
   const thumbnails = new Map(base.attachments.map((a) => [a.id, a.thumbnailDataUrl]));
   const { stampImage: _mine, ...designRest } = target.design;
   const design = {
@@ -278,6 +283,7 @@ const withImagesOf = (target: QuotationContent, base: QuotationContent): Quotati
     ...target,
     design,
     issuer: { ...target.issuer, logo: base.issuer.logo },
+    client: base.client.logo ? { ...recipient, logo: base.client.logo } : recipient,
     attachments: target.attachments.map((a) => {
       const { thumbnailDataUrl: _mine, ...rest } = a;
       const theirs = thumbnails.has(a.id) ? thumbnails.get(a.id) : a.thumbnailDataUrl;
@@ -330,11 +336,7 @@ export function planQuotationPush(base: QuotationContent | undefined, local: Quo
     if (!contentEqual(current, target)) plan.push(target);
   } else if (canTransitionQuotation(current.status, target.status)) {
     plan.push(target);
-  } else if (canTransitionQuotation(current.status, 'issued') && canTransitionQuotation('issued', target.status)) {
-    plan.push({ ...target, status: 'issued' }, target);
-  } else {
-    plan.push(target);
-  }
+  } else if (canTransitionQuotation(current.status, 'issued') && canTransitionQuotation('issued', target.status)) { plan.push({ ...target, status: 'issued' }, target); } else { plan.push(target); }
   return plan;
 }
 

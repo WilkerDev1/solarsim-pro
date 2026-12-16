@@ -23,10 +23,7 @@ try {
     },
   );
 } catch (error) {
-  console.error(
-    "bootstrap failed:",
-    error instanceof Error ? error.message : "Unknown error",
-  );
+  console.error("bootstrap failed:", error instanceof Error ? error.message : "Unknown error");
   process.exitCode = 2;
 } finally {
   await pool.end();

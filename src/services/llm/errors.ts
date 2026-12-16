@@ -82,8 +82,7 @@ export class LlmError extends Error {
   }
 }
 
-export const isLlmError = (error: unknown, kind?: LlmErrorKind): error is LlmError =>
-  error instanceof LlmError && (kind === undefined || error.kind === kind);
+export const isLlmError = (error: unknown, kind?: LlmErrorKind): error is LlmError => error instanceof LlmError && (kind === undefined || error.kind === kind);
 
 /** Error HTTP de la API → error del puerto. `body` es el JSON de error de Google si se pudo leer. */
 export function llmErrorFromHttp(status: number, body: unknown, cause?: unknown): LlmError {

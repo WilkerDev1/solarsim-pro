@@ -1,71 +1,32 @@
-import { app, Menu, MenuItemConstructorOptions } from 'electron';
+import { app, Menu, type MenuItemConstructorOptions } from 'electron';
 import { getMainWindow } from '../window/windowManager';
+
+type Role = NonNullable<MenuItemConstructorOptions['role']>;
+const SEPARATOR: MenuItemConstructorOptions = { type: 'separator' };
+/** Acción propia del sistema; sin rótulo lleva el nombre que le da Electron. */
+const item = (role: Role, label?: string): MenuItemConstructorOptions => (label ? { role, label } : { role });
 
 export function createApplicationMenu() {
   const isMac = process.platform === 'darwin';
-
   const template: MenuItemConstructorOptions[] = [
-    ...(isMac
-      ? [
-          {
-            label: app.name,
-            submenu: [
-              { role: 'about' as const },
-              { type: 'separator' as const },
-              { role: 'services' as const },
-              { type: 'separator' as const },
-              { role: 'hide' as const },
-              { role: 'hideOthers' as const },
-              { role: 'unhide' as const },
-              { type: 'separator' as const },
-              { role: 'quit' as const },
-            ],
-          },
-        ]
-      : []),
-    {
-      label: 'Archivo',
-      submenu: [
-        isMac ? { role: 'close' as const } : { role: 'quit' as const, label: 'Salir' },
-      ],
-    },
+    ...(isMac ? [{ label: app.name, submenu: [item('about'), SEPARATOR, item('services'), SEPARATOR, item('hide'), item('hideOthers'), item('unhide'), SEPARATOR, item('quit')] }] : []),
+    { label: 'Archivo', submenu: [isMac ? item('close') : item('quit', 'Salir')] },
     {
       label: 'Edición',
       submenu: [
-        { role: 'undo' as const, label: 'Deshacer' },
-        { role: 'redo' as const, label: 'Rehacer' },
-        { type: 'separator' as const },
-        { role: 'cut' as const, label: 'Cortar' },
-        { role: 'copy' as const, label: 'Copiar' },
-        { role: 'paste' as const, label: 'Pegar' },
-        { role: 'selectAll' as const, label: 'Seleccionar todo' },
+        item('undo', 'Deshacer'), item('redo', 'Rehacer'), SEPARATOR,
+        item('cut', 'Cortar'), item('copy', 'Copiar'), item('paste', 'Pegar'), item('selectAll', 'Seleccionar todo'),
       ],
     },
     {
       label: 'Ver',
       submenu: [
-        { role: 'reload' as const, label: 'Recargar' },
-        { role: 'forceReload' as const, label: 'Forzar recarga' },
-        {
-          label: 'Alternar Herramientas de Desarrollador',
-          accelerator: isMac ? 'Alt+Command+I' : 'Ctrl+Shift+I',
-          click: () => {
-            const win = getMainWindow();
-            if (win) {
-              win.webContents.toggleDevTools();
-            }
-          },
-        },
-        { type: 'separator' as const },
-        { role: 'resetZoom' as const, label: 'Restablecer zoom' },
-        { role: 'zoomIn' as const, label: 'Acercar' },
-        { role: 'zoomOut' as const, label: 'Alejar' },
-        { type: 'separator' as const },
-        { role: 'togglefullscreen' as const, label: 'Pantalla completa' },
+        item('reload', 'Recargar'), item('forceReload', 'Forzar recarga'),
+        { label: 'Alternar Herramientas de Desarrollador', accelerator: isMac ? 'Alt+Command+I' : 'Ctrl+Shift+I', click: () => getMainWindow()?.webContents.toggleDevTools() },
+        SEPARATOR, item('resetZoom', 'Restablecer zoom'), item('zoomIn', 'Acercar'), item('zoomOut', 'Alejar'),
+        SEPARATOR, item('togglefullscreen', 'Pantalla completa'),
       ],
     },
   ];
-
-  const menu = Menu.buildFromTemplate(template);
-  Menu.setApplicationMenu(menu);
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }

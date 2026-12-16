@@ -21,9 +21,7 @@ export interface OrganizationAiKeysState {
   statuses?: Record<AiProvider, OrganizationAiKeyStatus>;
 }
 /** Lo mismo, visto desde un proveedor. */
-export interface OrganizationAiKeyState extends Pick<OrganizationAiKeysState, 'scope' | 'state'> {
-  status?: OrganizationAiKeyStatus;
-}
+export interface OrganizationAiKeyState extends Pick<OrganizationAiKeysState, 'scope' | 'state'> { status?: OrganizationAiKeyStatus; }
 
 export interface AiAccessInput {
   syncSettings: Pick<SyncSettings, 'serverUrl' | 'authToken' | 'currentUser'>;

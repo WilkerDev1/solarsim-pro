@@ -1,4 +1,4 @@
-import { fetchWithSessionRetry } from './syncService';
+import { apiFetch } from './syncService';
 
 export interface EquipmentAsset { id: string; name: string; mimeType: string; sizeBytes: number; sha256: string; kind: 'datasheet' | 'image' }
 export function validateEquipmentAsset(file: File, kind: EquipmentAsset['kind']) {
@@ -10,14 +10,14 @@ export async function uploadEquipmentAsset(server: string, token: string, file: 
   validateEquipmentAsset(file, kind);
   if (!token) throw new Error('Inicia sesión para guardar adjuntos en el servidor.');
   const body = new FormData(); body.append('file', file); body.append('kind', kind);
-  const response = await fetchWithSessionRetry(`${server.trim().replace(/\/+$/, '')}/api/equipment-assets`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body, signal });
+  const response = await apiFetch(server, token, '/api/equipment-assets', { method: 'POST', body, signal });
   const data = await response.json().catch(() => null);
   if (!response.ok || !data?.asset?.id) throw new Error(data?.error || `No se pudo guardar el adjunto (HTTP ${response.status}).`);
   return data.asset;
 }
 export async function fetchEquipmentAsset(server: string, token: string, id: string, signal?: AbortSignal): Promise<Blob> {
   if (!token) throw new Error('Inicia sesión para descargar adjuntos del servidor.');
-  const response = await fetchWithSessionRetry(`${server.trim().replace(/\/+$/, '')}/api/equipment-assets/${encodeURIComponent(id)}`, { headers: { Authorization: `Bearer ${token}` }, signal });
+  const response = await apiFetch(server, token, `/api/equipment-assets/${encodeURIComponent(id)}`, { signal });
   if (!response.ok) throw new Error(`No se pudo abrir el adjunto (HTTP ${response.status}).`);
   return response.blob();
 }

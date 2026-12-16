@@ -9,9 +9,7 @@ const mcp: ElectronMcpApi = {
   onInvoke: (callback) => {
     const subscription = (_event: unknown, message: McpInvokeMessage) => callback(message);
     ipcRenderer.on('mcp:invoke', subscription);
-    return () => {
-      ipcRenderer.removeListener('mcp:invoke', subscription);
-    };
+    return () => { ipcRenderer.removeListener('mcp:invoke', subscription); };
   },
   respond: (requestId, outcome) => ipcRenderer.send('mcp:respond', requestId, outcome),
   ready: (snapshot) => ipcRenderer.send('mcp:renderer-ready', snapshot),
@@ -29,13 +27,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
   readClipboardFiles: (): Promise<{ name: string; bytes: Uint8Array }[]> => ipcRenderer.invoke('clipboard:read-files'),
   getPlatformInfo: () => ipcRenderer.invoke('get-platform-info'),
   openExternalUrl: (url: string): Promise<boolean> => ipcRenderer.invoke('open-external-url', url),
-  installLinuxPackage: (packageType: 'pacman' | 'deb', version: string) =>
-    ipcRenderer.invoke('install-linux-package', packageType, version),
+  installLinuxPackage: (packageType: 'pacman' | 'deb', version: string) => ipcRenderer.invoke('install-linux-package', packageType, version),
   onUpdateStatus: (callback: (info: any) => void) => {
     const subscription = (_event: any, value: any) => callback(value);
     ipcRenderer.on('update-status', subscription);
-    return () => {
-      ipcRenderer.removeListener('update-status', subscription);
-    };
+    return () => { ipcRenderer.removeListener('update-status', subscription); };
   },
 });

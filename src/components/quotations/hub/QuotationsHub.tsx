@@ -63,9 +63,7 @@ export function QuotationsHub() {
   // vez; después sincronizan solas cada edición y el latido, el foco y la conexión de `App.tsx`. El resultado solo se ve
   // si queda algo por revisar (`quotationSyncFeedback`). En una microtarea: los efectos de App (padre) corren después de
   // este y, al recargar con el catálogo abierto, lanzan la sincronización global, que ya incluye las cotizaciones.
-  useEffect(() => {
-    queueMicrotask(() => { void syncQuotationsOnOpen(useSimulationStore.getState()); });
-  }, []);
+  useEffect(() => { queueMicrotask(() => { void syncQuotationsOnOpen(useSimulationStore.getState()); }); }, []);
   const hiddenFolderIds = useMemo(() => hiddenFolderIdSet(folders), [folders]);
   const activeFolder = folderId ? folders.find((f) => f.id === folderId) ?? null : null;
   const scope = { folderId: activeFolder?.id ?? null, hiddenFolderIds, author };
@@ -82,9 +80,7 @@ export function QuotationsHub() {
   );
   // La selección es local: sin elección (o si deja de verse) el dock muestra la primera de la lista. En móvil el detalle
   // solo se abre al tocar una tarjeta y se cierra solo si la cotización deja de verse (p. ej. al eliminarla).
-  const selected = mobile
-    ? (detailOpen ? visible.find((q) => q.id === selectedId) ?? null : null)
-    : visible.find((q) => q.id === selectedId) ?? visible[0] ?? null;
+  const selected = mobile ? (detailOpen ? visible.find((q) => q.id === selectedId) ?? null : null) : visible.find((q) => q.id === selectedId) ?? visible[0] ?? null;
   const visibleChecked = useMemo(() => new Set(visible.filter((q) => checked.has(q.id)).map((q) => q.id)), [visible, checked]);
   const issueFor = (id: string) => quotationSyncIssue(id, { changes: quotationChanges, deletionQueue: quotationDeletionQueue, userId: user?.id, signedIn: !!user });
   const pendingCount = pendingPublishCount(quotationChanges, quotationDeletionQueue, user?.id);
@@ -168,21 +164,9 @@ export function QuotationsHub() {
   return (
     <div className="quotations-hub" data-theme={sidebarTheme}>
       {!mobile && (
-        <QuotationsTreeSidebar
-          quotations={quotations}
-          folders={folders}
-          hiddenFolderIds={hiddenFolderIds}
-          folderId={activeFolder?.id ?? null}
-          author={author}
-          selectedId={selected?.id ?? null}
-          readOnly={readOnly}
-          onShowAll={() => { setFolderId(null); setAuthor(null); setBulkMessage(null); }}
-          onFolder={(next) => { setFolderId(next); setBulkMessage(null); }}
-          onAuthor={(next) => { setAuthor(next); setBulkMessage(null); }}
-          onSelect={selectFromSidebar}
-          onOpen={openQuotation}
-          onMove={moveTo}
-        />
+        <QuotationsTreeSidebar quotations={quotations} folders={folders} hiddenFolderIds={hiddenFolderIds} folderId={activeFolder?.id ?? null} author={author} selectedId={selected?.id ?? null}
+          readOnly={readOnly} onShowAll={() => { setFolderId(null); setAuthor(null); setBulkMessage(null); }} onFolder={(next) => { setFolderId(next); setBulkMessage(null); }}
+          onAuthor={(next) => { setAuthor(next); setBulkMessage(null); }} onSelect={selectFromSidebar} onOpen={openQuotation} onMove={moveTo} />
       )}
       <div className="qh-main" {...(mobile && selected ? { inert: '', 'aria-hidden': true } : {})}>
         <header className="qh-header">
@@ -218,50 +202,20 @@ export function QuotationsHub() {
         )}
 
         {mobile && (
-          <QuotationsFilterBar
-            folders={folders}
-            folderCounts={folderCounts}
-            folderId={activeFolder?.id ?? null}
-            onFolder={(next) => { setFolderId(next); setBulkMessage(null); }}
-            author={author}
-            onClearAuthor={() => { setAuthor(null); setBulkMessage(null); }}
-          />
+          <QuotationsFilterBar folders={folders} folderCounts={folderCounts} folderId={activeFolder?.id ?? null} onFolder={(next) => { setFolderId(next); setBulkMessage(null); }} author={author}
+            onClearAuthor={() => { setAuthor(null); setBulkMessage(null); }} />
         )}
         <QuotationsKpis kpis={kpis} />
         {!mobile && <p className="qh-kpi-note">Importes en RD$: cada cotización se convierte con su propia tasa de cambio. Las vencidas son emitidas con la vigencia ya pasada.</p>}
 
         <div className="qh-workspace">
           <div className="qh-workspace-grid">
-            <QuotationsList
-              quotations={visible}
-              totalCount={quotations.length}
-              today={today}
-              readOnly={readOnly}
-              selectedId={selected?.id ?? null}
-              checked={visibleChecked}
-              folders={folderMoveTargets(folders, folderChanges)}
-              query={query}
-              currency={currency}
-              view={view}
-              counts={counts}
-              bulkMessage={bulkMessage}
-              issueFor={issueFor}
-              onQuery={setQuery}
-              onCurrency={setCurrency}
-              onView={(next) => { setView(next); setBulkMessage(null); }}
-              onSelect={openDetail}
-              onOpen={openQuotation}
-              onToggle={toggle}
-              onToggleAll={(all) => setChecked(all ? new Set(visible.map((q) => q.id)) : new Set())}
-              onBulkMove={bulkMove}
-              onBulkDelete={() => void bulkDelete()}
-              onCreate={readOnly ? undefined : create}
-              onClearFilters={() => { setQuery(''); setCurrency('all'); setView('all'); setFolderId(null); setAuthor(null); }}
-              mobile={mobile}
-            />
-            {mobile ? null : selected ? (
-              <QuotationDetailDock key={selected.id} quotation={selected} today={today} readOnly={readOnly} onDuplicated={showDuplicate} />
-            ) : (
+            <QuotationsList quotations={visible} totalCount={quotations.length} today={today} readOnly={readOnly} selectedId={selected?.id ?? null} checked={visibleChecked}
+              folders={folderMoveTargets(folders, folderChanges)} query={query} currency={currency} view={view} counts={counts} bulkMessage={bulkMessage} issueFor={issueFor} onQuery={setQuery}
+              onCurrency={setCurrency} onView={(next) => { setView(next); setBulkMessage(null); }} onSelect={openDetail} onOpen={openQuotation} onToggle={toggle}
+              onToggleAll={(all) => setChecked(all ? new Set(visible.map((q) => q.id)) : new Set())} onBulkMove={bulkMove} onBulkDelete={() => void bulkDelete()}
+              onCreate={readOnly ? undefined : create} onClearFilters={() => { setQuery(''); setCurrency('all'); setView('all'); setFolderId(null); setAuthor(null); }} mobile={mobile} />
+            {mobile ? null : selected ? <QuotationDetailDock key={selected.id} quotation={selected} today={today} readOnly={readOnly} onDuplicated={showDuplicate} /> : (
               <aside className="qh-panel qh-dock" aria-label="Detalle de la cotización seleccionada">
                 <p className="qh-dock-empty">{quotations.length ? 'Selecciona una cotización para ver su detalle.' : 'Aquí verás el detalle de la cotización seleccionada.'}</p>
               </aside>
@@ -269,9 +223,7 @@ export function QuotationsHub() {
           </div>
         </div>
       </div>
-      {mobile && selected && (
-        <QuotationDetailDock key={selected.id} quotation={selected} today={today} readOnly={readOnly} onDuplicated={showDuplicate} onClose={closeDetail} />
-      )}
+      {mobile && selected && <QuotationDetailDock key={selected.id} quotation={selected} today={today} readOnly={readOnly} onDuplicated={showDuplicate} onClose={closeDetail} />}
     </div>
   );
 }

@@ -1,0 +1,10 @@
+{
+  "printWidth": 120,
+  "objectWrap": "collapse",
+  "overrides": [
+    {
+      "files": ["containerSmoke.ts", "contractGolden.test.ts"],
+      "options": { "printWidth": 80, "objectWrap": "preserve" }
+    }
+  ]
+}

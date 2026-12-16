@@ -11,7 +11,7 @@ import { renameJournal } from '../undo/projectUndoJournal';
 import { decisionFor } from './localImport';
 import { canonicalQuotationContent, serverTruth } from './quotationContent';
 import { derivedUuid } from './workspaceMerge';
-import { OBSERVATION_REFERENCES, PROJECT_REFERENCES, QUOTATION_REFERENCES, SNAPSHOT_REFERENCES, mapReferences, type ResolveId } from './workspaceReferences';
+import { OBSERVATION_REFERENCES, PROJECT_REFERENCES, QUOTATION_REFERENCES, mapReferences, type ResolveId } from './workspaceReferences';
 
 export interface ForeignIds { projects?: readonly string[]; equipment?: readonly string[] }
 
@@ -83,8 +83,6 @@ export function renameForeignCopies(state: SimulationStore, scope: string, forei
   return {
     projects: state.projects.filter((project) => !dropped.has(project.id)).map(followed),
     activeProjectId: to.project.get(state.activeProjectId) ?? state.activeProjectId,
-    snapshotsByProject: Object.fromEntries(Object.entries(renamed(state.snapshotsByProject, to.project, dropped))
-      .map(([id, points]) => [id, points.map((point) => ({ ...mapReferences(point, SNAPSHOT_REFERENCES, resolve), ...(point.data ? { data: document(point.data) } : {}) }))])),
     projectConflicts: Object.fromEntries(Object.entries(state.projectConflicts).filter(([, conflict]) => conflict.scope !== scope || !to.project.has(conflict.projectId))),
     activeConflict: opened && opened.scope === scope && to.project.has(opened.projectId) ? null : opened,
     undoHistory, quotations, quotationChanges,

@@ -10,15 +10,10 @@ import { createDatabase, initDatabase } from "../db.js";
 const pool = createDatabase(readDatabaseConfig());
 try {
   await initDatabase(pool);
-  const { rows } = await pool.query<{ version: number }>(
-    "SELECT version FROM schema_migrations ORDER BY version",
-  );
+  const { rows } = await pool.query<{ version: number }>("SELECT version FROM schema_migrations ORDER BY version");
   console.log(JSON.stringify({ migrations: rows.map((row) => row.version) }));
 } catch (error) {
-  console.error(
-    "migrate failed:",
-    error instanceof Error ? error.message : "Unknown error",
-  );
+  console.error("migrate failed:", error instanceof Error ? error.message : "Unknown error");
   process.exitCode = 1;
 } finally {
   await pool.end();

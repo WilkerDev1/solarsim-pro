@@ -3,10 +3,7 @@ import { registerClientRoutes } from "./modules/clients.js";
 import { registerQuotationRoutes } from "./modules/quotations.js";
 import { registerQuotationLibraryRoutes } from "./modules/quotationLibrary.js";
 import { registerEquipmentAssetRoutes } from "./modules/equipmentAssets.js";
-import {
-  UnknownDocumentAssetError,
-  registerDocumentAssetRoutes,
-} from "./modules/documentAssets.js";
+import { UnknownDocumentAssetError, registerDocumentAssetRoutes } from "./modules/documentAssets.js";
 import { UNKNOWN_DOCUMENT_ASSET } from "../../shared/documentAssets.js";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
@@ -21,17 +18,12 @@ import {
   parseMinClientVersion,
   type AgentAccessConfig,
 } from "./config.js";
-import {
-  registerAgentAccessRoutes,
-  registerAgentGate,
-} from "./modules/agentAccess/routes.js";
+import { registerAgentAccessRoutes, registerAgentGate } from "./modules/agentAccess/routes.js";
 import { registerOAuthRoutes } from "./modules/agentAccess/oauth.js";
 import type { ClientIpConfig } from "../../shared/clientIp.js";
+import { Refusal } from "./http/orgRoute.js";
 import { registerClientVersionGate } from "./clientVersionGate.js";
-import {
-  createAuthenticator,
-  PasswordChangeRequiredError,
-} from "./security.js";
+import { createAuthenticator, PasswordChangeRequiredError } from "./security.js";
 import { PASSWORD_CHANGE_REQUIRED_BODY } from "../../shared/accounts.js";
 import { registerAccountRoutes } from "./modules/account.js";
 import { registerAuthRoutes } from "./modules/auth.js";
@@ -46,21 +38,12 @@ import { registerOrganizationRoutes } from "./modules/organization.js";
 import { registerCompanyRoutes } from "./modules/companies.js";
 import { createAiKeyVault } from "./aiKeyVault.js";
 import { registerOrganizationAiKeyRoutes } from "./modules/organizationAiKey.js";
-import {
-  registerGeminiProxyRoutes,
-  type GeminiProxyOptions,
-} from "./modules/geminiProxy.js";
-import {
-  registerAnthropicProxyRoutes,
-  type AnthropicProxyOptions,
-} from "./modules/anthropicProxy.js";
-import {
-  AI_PROXY_MAX_BODY_BYTES,
-  ANTHROPIC_PROXY_BASE,
-  GEMINI_PROXY_BASE,
-} from "../../shared/organizationAi.js";
+import type { AiProxyOptions } from "./modules/aiProxy.js";
+import { registerGeminiProxyRoutes } from "./modules/geminiProxy.js";
+import { registerAnthropicProxyRoutes } from "./modules/anthropicProxy.js";
+import { AI_PROXY_MAX_BODY_BYTES, ANTHROPIC_PROXY_BASE, GEMINI_PROXY_BASE } from "../../shared/organizationAi.js";
 /** Version of this API (`/api/health`, `/api/bootstrap`); `scripts/release.ts` rewrites the first `version:` here. */
-export const API_INFO = { version: "2.19.1" } as const;
+export const API_INFO = { version: "2.20.0" } as const;
 /** Import-safe composition root: tests inject an isolated pool; only index.ts starts HTTP. */
 export function createApp(options: {
   pool: Pool;
@@ -75,9 +58,9 @@ export function createApp(options: {
   /** Encrypts the organization AI keys; derived from jwtSecret when absent (ADR 0014). */
   aiKeyEncryptionSecret?: string;
   /** Gemini proxy: upstream transport and limits, injectable in tests. */
-  geminiProxy?: GeminiProxyOptions;
+  geminiProxy?: AiProxyOptions;
   /** Anthropic proxy: same options. */
-  anthropicProxy?: AnthropicProxyOptions;
+  anthropicProxy?: AiProxyOptions;
   /** REFRESH_WINDOW_DAYS (validated by `readConfig`); 30 days by default. */
   refreshWindowDays?: number;
 }) {
@@ -86,16 +69,11 @@ export function createApp(options: {
   const agentAccess = options.agentAccess ?? { enabled: false };
   const clientIp = options.clientIp ?? { trustedProxies: [] };
   const app = new Hono();
-  const refreshWindowDays =
-    options.refreshWindowDays ?? DEFAULT_REFRESH_WINDOW_DAYS;
+  const refreshWindowDays = options.refreshWindowDays ?? DEFAULT_REFRESH_WINDOW_DAYS;
   const deps = {
     ...options,
     refreshWindowDays,
-    authenticate: createAuthenticator(
-      options.pool,
-      options.jwtSecret,
-      refreshWindowDays,
-    ),
+    authenticate: createAuthenticator(options.pool, options.jwtSecret, refreshWindowDays),
   };
   if (options.logging !== false) app.use("*", logger());
   app.use(
@@ -119,26 +97,21 @@ export function createApp(options: {
   const limitBody = (mebibytes: number) =>
     bodyLimit({
       maxSize: mebibytes * 1024 * 1024,
-      onError: (c) =>
-        c.json({ error: `La solicitud excede ${mebibytes} MiB` }, 413),
+      onError: (c) => c.json({ error: `La solicitud excede ${mebibytes} MiB` }, 413),
     });
   const standardBody = limitBody(20);
   // Scanner documents travel inline in base64 (a third larger than the file).
   const proxyBody = limitBody(AI_PROXY_MAX_BODY_BYTES / (1024 * 1024));
   const proxyBases = [`${GEMINI_PROXY_BASE}/`, `${ANTHROPIC_PROXY_BASE}/`];
   app.use("*", (c, next) =>
-    (proxyBases.some((base) => c.req.path.startsWith(base))
-      ? proxyBody
-      : standardBody)(c, next),
+    (proxyBases.some((base) => c.req.path.startsWith(base)) ? proxyBody : standardBody)(c, next),
   );
   registerAgentGate(app, options.pool, agentAccess, clientIp);
   app.onError((error, c) => {
-    if (error instanceof PasswordChangeRequiredError)
-      return c.json(PASSWORD_CHANGE_REQUIRED_BODY, 403);
-    if (error instanceof HTTPException)
-      return c.json({ error: error.message }, error.status);
-    if (error instanceof SyntaxError)
-      return c.json({ error: "JSON inválido" }, 400);
+    if (error instanceof Refusal) return c.json(error.body, error.status);
+    if (error instanceof PasswordChangeRequiredError) return c.json(PASSWORD_CHANGE_REQUIRED_BODY, 403);
+    if (error instanceof HTTPException) return c.json({ error: error.message }, error.status);
+    if (error instanceof SyntaxError) return c.json({ error: "JSON inválido" }, 400);
     // The transaction was rolled back: nothing of the batch was written. The client retries with the images.
     if (error instanceof UnknownDocumentAssetError)
       return c.json(
@@ -149,10 +122,7 @@ export function createApp(options: {
         },
         400,
       );
-    console.error(
-      "API request failed:",
-      error instanceof Error ? error.name : "UnknownError",
-    );
+    console.error("API request failed:", error instanceof Error ? error.name : "UnknownError");
     return c.json({ error: "Error interno del servidor" }, 500);
   });
   app.get("/api/health", async (c) => {

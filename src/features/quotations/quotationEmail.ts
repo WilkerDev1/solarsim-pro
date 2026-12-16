@@ -131,8 +131,7 @@ function fitEncoded(text: string, budget: number): string {
   let high = list.length;
   while (low < high) {
     const mid = Math.ceil((low + high) / 2);
-    if (encodeURIComponent(list.slice(0, mid).join('')).length <= budget) low = mid;
-    else high = mid - 1;
+    if (encodeURIComponent(list.slice(0, mid).join('')).length <= budget) low = mid; else high = mid - 1;
   }
   return list.slice(0, low).join('');
 }
@@ -190,11 +189,7 @@ export function includedAnnexesLabel(attachments: readonly QuotationAttachment[]
  */
 export function quotationEmailAttachments(number: string | null, attachments: readonly QuotationAttachment[]): QuotationEmailFile[] {
   const pdf: QuotationEmailFile = {
-    id: 'quotation-pdf',
-    name: quotationPdfFileName(number),
-    kind: 'PDF',
-    separate: false,
-    annexes: includedAnnexesLabel(attachments),
+    id: 'quotation-pdf', name: quotationPdfFileName(number), kind: 'PDF', separate: false, annexes: includedAnnexesLabel(attachments),
     note: includedAnnexesLabel(attachments) || 'La cotización',
   };
   return [pdf, ...attachments.filter(goesSeparate).map((a) => {
@@ -211,10 +206,7 @@ export function quotationEmailAttachments(number: string | null, attachments: re
  * de qué cotización se partió al editar (`quotationEmailContext`): si después cambian el número, el estado o el
  * cliente, el texto editado puede haber quedado viejo y la vista lo avisa.
  */
-export interface QuotationEmailDraft {
-  overrides: Partial<QuotationEmailText>;
-  context: string | null;
-}
+export interface QuotationEmailDraft { overrides: Partial<QuotationEmailText>; context: string | null; }
 
 export const EMPTY_EMAIL_DRAFT: QuotationEmailDraft = { overrides: {}, context: null };
 
@@ -225,10 +217,7 @@ export function quotationEmailContext(source: QuotationEmailSource): string {
 
 /** Cambia un texto (el asunto, acotado con `limitSubject`); la primera edición fija el contexto. */
 export function editEmailDraft(draft: QuotationEmailDraft, key: keyof QuotationEmailText, value: string, context: string): QuotationEmailDraft {
-  return {
-    overrides: { ...draft.overrides, [key]: key === 'subject' ? limitSubject(value) : value },
-    context: draft.context ?? context,
-  };
+  return { overrides: { ...draft.overrides, [key]: key === 'subject' ? limitSubject(value) : value }, context: draft.context ?? context };
 }
 
 /** «Restablecer texto»: vuelve a lo generado. */

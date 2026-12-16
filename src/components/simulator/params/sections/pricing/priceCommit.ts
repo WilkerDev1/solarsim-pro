@@ -7,15 +7,9 @@ import type { PricedKind } from './supplierPricing';
  * al que tenía al entrar. Salir porque la ventana perdió el foco no confirma ni olvida la base: al volver, el campo
  * recupera el foco y el cambio pendiente se confirma en la siguiente salida.
  */
-export interface PriceCommit {
-  previousUSD: number | undefined;
-  priceUSD: number;
-}
+export interface PriceCommit { previousUSD: number | undefined; priceUSD: number; }
 
-export interface PriceCommitTracker {
-  focus: (value: number | undefined) => void;
-  commit: (value: number, reason: 'enter' | 'blur', windowFocused: boolean) => PriceCommit | null;
-}
+export interface PriceCommitTracker { focus: (value: number | undefined) => void; commit: (value: number, reason: 'enter' | 'blur', windowFocused: boolean) => PriceCommit | null; }
 
 export function createPriceCommitTracker(): PriceCommitTracker {
   let focused = false;

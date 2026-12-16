@@ -21,18 +21,9 @@ export const SIDEBAR_SCROLL_CLASS = 'flex flex-col flex-1 overflow-y-auto';
 
 /** Borde derecho que se arrastra con el ratón para cambiar el ancho (`useResizableSidebar`). */
 export const SidebarResizeHandle: React.FC<{ isResizing: boolean; onMouseDown: (e: React.MouseEvent) => void }> = ({ isResizing, onMouseDown }) => (
-  <div
-    onMouseDown={onMouseDown}
-    className={`absolute top-0 right-0 w-2 h-full cursor-col-resize z-40 transition-colors group select-none ${
-      isResizing ? 'bg-emerald-500/40' : 'hover:bg-emerald-500/25'
-    }`}
-    title="Arrastra con el ratón para cambiar el ancho de la barra lateral"
-  >
-    <div
-      className={`w-[2px] h-full mx-auto transition-colors ${
-        isResizing ? 'bg-emerald-500' : 'group-hover:bg-emerald-500/60'
-      }`}
-    />
+  <div onMouseDown={onMouseDown} className={`absolute top-0 right-0 w-2 h-full cursor-col-resize z-40 transition-colors group select-none ${isResizing ? 'bg-emerald-500/40' : 'hover:bg-emerald-500/25'}`}
+    title="Arrastra con el ratón para cambiar el ancho de la barra lateral">
+    <div className={`w-[2px] h-full mx-auto transition-colors ${isResizing ? 'bg-emerald-500' : 'group-hover:bg-emerald-500/60'}`} />
   </div>
 );
 
@@ -40,18 +31,10 @@ export const SidebarResizeHandle: React.FC<{ isResizing: boolean; onMouseDown: (
 export const SidebarBrandHeader: React.FC<{ hidden?: boolean }> = ({ hidden = false }) => (
   <div className={`p-4 pb-3.5 border-b border-slate-100 dark:border-[#222734] items-center justify-between ${hidden ? 'hidden' : 'flex'}`}>
     <div className="flex items-center gap-2.5">
-      <img
-        src={electsunEmblem}
-        alt="Electsun Emblem"
-        className="w-7 h-7 object-contain select-none shrink-0 drop-shadow-2xs"
-      />
+      <img src={electsunEmblem} alt="Electsun Emblem" className="w-7 h-7 object-contain select-none shrink-0 drop-shadow-2xs" />
       <div className="flex items-center gap-1.5">
-        <h2 className="text-base font-extrabold tracking-tight text-slate-900 dark:text-white">
-          SolarSim
-        </h2>
-        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-400">
-          PRO
-        </span>
+        <h2 className="text-base font-extrabold tracking-tight text-slate-900 dark:text-white">SolarSim</h2>
+        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-400">PRO</span>
       </div>
     </div>
   </div>
@@ -67,35 +50,25 @@ export const SidebarAccountFooter: React.FC<{ hidden?: boolean }> = ({ hidden = 
       <UpdateAvailableBanner />
       {currentUser && (
         <>
-          <button
-            onClick={() => setActiveView('companies-hub')}
-            className="w-full py-2 px-3 rounded-xl text-xs font-semibold text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-[#202634] transition-colors flex items-center gap-2 cursor-pointer"
-          >
+          <button onClick={() => setActiveView('companies-hub')}
+            className="w-full py-2 px-3 rounded-xl text-xs font-semibold text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-[#202634] transition-colors flex items-center gap-2 cursor-pointer">
             <Building2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
             <span>Empresa y cuentas</span>
           </button>
 
           {/* Píldora de Perfil del Usuario Activo */}
-          <div
-            onClick={() => openSettingsModal('account')}
+          <div onClick={() => openSettingsModal('account')}
             className="p-2.5 rounded-xl bg-slate-50 dark:bg-[#1f2532] border border-slate-200/70 dark:border-[#2a3344] flex items-center gap-3 cursor-pointer hover:bg-slate-100/80 dark:hover:bg-[#252c3c] transition-all shadow-2xs group"
-            title="Cuenta de organización conectada"
-          >
+            title="Cuenta de organización conectada">
             <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-emerald-400 to-sky-500 text-white font-bold text-xs flex items-center justify-center shadow-xs">
               {currentUser.name ? currentUser.name.charAt(0).toUpperCase() : 'U'}
             </div>
             <div className="flex-1 min-w-0">
               <div className="flex items-center gap-1.5">
-                <span className="font-bold text-xs text-slate-900 dark:text-white truncate font-mono">
-                  {currentUser.name}
-                </span>
-                <span className="text-[9px] px-1 py-0.2 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 rounded font-mono font-semibold">
-                  {currentUser.role}
-                </span>
+                <span className="font-bold text-xs text-slate-900 dark:text-white truncate font-mono">{currentUser.name}</span>
+                <span className="text-[9px] px-1 py-0.2 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 rounded font-mono font-semibold">{currentUser.role}</span>
               </div>
-              <span className="block text-[10px] text-slate-500 dark:text-zinc-400 truncate">
-                {currentUser.email}
-              </span>
+              <span className="block text-[10px] text-slate-500 dark:text-zinc-400 truncate">{currentUser.email}</span>
             </div>
           </div>
         </>
@@ -119,8 +92,7 @@ export function SidebarFolderSyncNotices() {
     const { currentUser: user, serverUrl } = s.syncSettings;
     if (!user || !canWrite(user)) return null;
     const { hold } = uploadHolds(s, { serverUrl, organizationId: user.organizationId, userId: user.id });
-    return heldProposalsText(pendingUploads(s.projects, serverUrl, user.organizationId)
-      .flatMap((project) => hold(project) ?? []).filter((held) => held.foreign));
+    return heldProposalsText(pendingUploads(s.projects, serverUrl, user.organizationId).flatMap((project) => hold(project) ?? []).filter((held) => held.foreign));
   });
   return (
     <>

@@ -109,9 +109,7 @@ export function snapshotOf(project: ProjectSimulation): UndoSnapshot {
   return snapshot as UndoSnapshot;
 }
 
-function sameSnapshot(head: UndoSnapshot, project: ProjectSimulation) {
-  return UNDO_SECTIONS.every((section) => same(head[section], project[section]));
-}
+function sameSnapshot(head: UndoSnapshot, project: ProjectSimulation) { return UNDO_SECTIONS.every((section) => same(head[section], project[section])); }
 
 function withJournal(history: UndoHistory, journal: ProjectUndoJournal): UndoHistory {
   const order = [...history.order.filter((id) => id !== journal.projectId), journal.projectId];
@@ -120,8 +118,7 @@ function withJournal(history: UndoHistory, journal: ProjectUndoJournal): UndoHis
   return { activeId: journal.projectId, journals, order };
 }
 
-const freshJournal = (project: ProjectSimulation): ProjectUndoJournal =>
-  ({ projectId: project.id, head: snapshotOf(project), undo: [], redo: [], coalesceOpen: false });
+const freshJournal = (project: ProjectSimulation): ProjectUndoJournal => ({ projectId: project.id, head: snapshotOf(project), undo: [], redo: [], coalesceOpen: false });
 
 /**
  * Activa el diario de `project` (el estado que se ve al abrirla). Reactivar la activa no cambia nada; volver a una propuesta
@@ -157,8 +154,7 @@ export function recordUndo(history: UndoHistory, project: ProjectSimulation, opt
   let undo: UndoEntry[];
   if (coalesce) {
     const paths = last.paths.map((change) => (changed.includes(change.path as UndoSection) ? { ...change, after: head[change.path as UndoSection] } : change));
-    for (const section of changed)
-      if (!paths.some((change) => change.path === section)) paths.push({ path: section, before: journal.head[section], after: head[section] });
+    for (const section of changed) if (!paths.some((change) => change.path === section)) paths.push({ path: section, before: journal.head[section], after: head[section] });
     const effective = paths.filter((change) => !same(change.before, change.after));
     const fields = mergeFields(last.fields, options.fields);
     const merged: UndoEntry = { ...last, paths: effective, at: options.now };
@@ -205,10 +201,7 @@ export function renameJournal(history: UndoHistory, oldId: string, newId: string
   const journals = { ...history.journals };
   delete journals[oldId];
   journals[newId] = { ...journal, projectId: newId, undo: retag(journal.undo), redo: retag(journal.redo) };
-  return {
-    activeId: history.activeId === oldId ? newId : history.activeId, journals,
-    order: history.order.filter((id) => id !== newId).map((id) => (id === oldId ? newId : id)),
-  };
+  return { activeId: history.activeId === oldId ? newId : history.activeId, journals, order: history.order.filter((id) => id !== newId).map((id) => (id === oldId ? newId : id)) };
 }
 
 /** Olvida el diario de una propuesta (papelera, borrado). */

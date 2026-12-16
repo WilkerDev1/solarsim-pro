@@ -2,7 +2,7 @@
  * Cuenta propia en la API (`shared/accounts.ts`): `GET /api/bootstrap` (primera configuración: cuenta, empresa y funciones
  * en una respuesta) y `GET /api/me/profile`. Una API 2.17.1 no las tiene (404): quien llama sigue con lo de siempre.
  */
-import { fetchWithIdleTimeout, fetchWithSessionRetry, SyncService, type TransportOptions } from './syncService';
+import { apiFetch, type TransportOptions } from './syncService';
 import { parseAccountProfile } from '../features/session/knownAccount';
 import type { AccountProfile } from '../../shared/accounts';
 import type { CompanyProfile } from '../types';
@@ -16,9 +16,8 @@ export interface AccountBootstrap {
 }
 
 async function getJson(serverUrl: string, token: string, path: string, options: TransportOptions, onStatus?: (status: number) => void): Promise<Record<string, any> | null> {
-  const call = (signal?: AbortSignal) => fetchWithSessionRetry(`${SyncService.cleanUrl(serverUrl)}${path}`, { headers: { Authorization: `Bearer ${token}` }, ...(signal ? { signal } : {}) });
   try {
-    const response = options.transport === 'idle' ? await fetchWithIdleTimeout(call, 'La descarga de la cuenta', options) : await call();
+    const response = await apiFetch(serverUrl, token, path, { label: 'La descarga de la cuenta', options });
     if (!response.ok) { onStatus?.(response.status); return null; }
     const data = await response.json();
     // Con el cuerpo ya leído: un corte a mitad de la respuesta no es una respuesta.

@@ -9,7 +9,7 @@ import { InfoTip } from '../../../components/simulator/params/ui/InfoTip';
 import { canRunBootstrapInTab } from '../accessGate';
 import { downloadLocalBackup } from '../localWorkspaceBackup';
 import { COPIED_WITH_TEXT, importResultText, localItemsText, offerSubject, QUOTATIONS_TEXT, type LocalImportSummary } from '../localImportText';
-import { mutedText, primarySmallClass, secondaryClass, useOnline } from './gateUi';
+import { GateDialog, mutedText, primarySmallClass, secondaryClass, useOnline } from './gateUi';
 
 type Stage = 'offer' | 'reader' | 'importing' | 'done';
 
@@ -38,10 +38,7 @@ export const LocalImportView: React.FC<{
     <>
       {heading(`Tienes ${offerSubject(offer)} en este equipo`)}
       <p className={`m-0 mt-1.5 text-sm leading-relaxed ${mutedText}`}>Es trabajo guardado sin cuenta. La tuya es de solo lectura y no puede importarlo a Electsun: sigue archivado aquí hasta que entre en este equipo una cuenta que pueda editar.</p>
-      <div className="mt-5 flex flex-col gap-2">
-        <button type="button" onClick={onClose} className={primarySmallClass}>Entendido</button>
-        {exportLink}
-      </div>
+      <div className="mt-5 flex flex-col gap-2"><button type="button" onClick={onClose} className={primarySmallClass}>Entendido</button>{exportLink}</div>
     </>
   );
   if (stage === 'done') return (
@@ -105,12 +102,6 @@ const OpenLocalImportDialog: React.FC<{ onClose: () => void }> = ({ onClose }) =
   const [stage, setStage] = useState<Stage>(store.role && isWriterRole(store.role) ? 'offer' : 'reader');
   const [error, setError] = useState<string | null>(null);
   const titleId = useId();
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const element = ref.current;
-    if (element && !element.open) element.showModal?.();
-    return () => { if (element?.open) element.close(); };
-  }, []);
   const runImport = async () => {
     setStage('importing');
     setError(null);
@@ -126,20 +117,12 @@ const OpenLocalImportDialog: React.FC<{ onClose: () => void }> = ({ onClose }) =
     onClose();
   };
   return (
-    <dialog
-      ref={ref}
-      aria-modal="true"
-      aria-labelledby={titleId}
-      data-testid="local-import-dialog"
-      onCancel={(event) => { event.preventDefault(); leave(); }}
-      onKeyDown={(event) => event.stopPropagation()}
-      className={`${store.isDark ? 'dark ' : ''}m-auto w-[calc(100%-2rem)] max-w-md rounded-xl border border-[#dce2e8] bg-white p-6 text-[#182230] shadow-2xl backdrop:bg-black/50 dark:border-[#363b43] dark:bg-[#1c1f23] dark:text-[#f1f3f5]`}
-    >
+    <GateDialog testId="local-import-dialog" titleId={titleId} isDark={store.isDark} onDismiss={leave}>
       <LocalImportView
         titleId={titleId} stage={stage} offer={offer} error={error} when={!online ? 'online' : store.autoSync ? 'now' : 'manual'}
         onImport={() => void runImport()} onDecline={leave} onClose={leave}
         onExport={() => downloadLocalBackup(useSimulationStore.getState())}
       />
-    </dialog>
+    </GateDialog>
   );
 };

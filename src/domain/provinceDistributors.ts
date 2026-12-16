@@ -7,7 +7,6 @@
  * provincia; la principal de la provincia. Nunca toca lo guardado: si la provincia de una propuesta cambia a una donde su
  * distribuidora no da servicio, `distributorMismatch` lo dice y quien llama avisa y ofrece el cambio.
  */
-import { RD_PROVINCES } from '../data/rdProvinces';
 import type { UtilityDistributor } from '../types/tariffs';
 
 const NORTE: readonly UtilityDistributor[] = ['EDENORTE'];
@@ -16,17 +15,13 @@ const ESTE: readonly UtilityDistributor[] = ['EDEESTE'];
 
 /** Por nombre de `RD_PROVINCES`; la primera es la principal. */
 export const PROVINCE_DISTRIBUTORS: Readonly<Record<string, readonly UtilityDistributor[]>> = {
-  'Santo Domingo / Distrito Nacional': ['EDEESTE', 'EDESUR'],
-  'La Altagracia (Punta Cana / Higüey)': ['EDEESTE', 'CEPM'],
-  'Santiago': NORTE, 'La Vega': NORTE, 'Duarte (San Francisco de Macorís)': NORTE, 'Puerto Plata': NORTE,
-  'Espaillat (Moca)': NORTE, 'María Trinidad Sánchez (Nagua)': NORTE, 'Monseñor Nouel (Bonao)': NORTE, 'Sánchez Ramírez (Cotuí)': NORTE,
-  'Valverde (Mao)': NORTE, 'Santiago Rodríguez': NORTE, 'Monte Cristi': NORTE, 'Samaná': NORTE,
-  'Hermanas Mirabal (Salcedo)': NORTE, 'Dajabón': NORTE,
-  'San Cristóbal': SUR, 'San José de Ocoa': SUR, 'Azua': SUR, 'San Juan (San Juan de la Maguana)': SUR,
-  'Elías Piña (Comendador)': SUR, 'Baoruco (Neyba)': SUR, 'Independencia (Jimaní)': SUR, 'Barahona': SUR,
-  'Pedernales': SUR, 'Peravia (Baní)': SUR,
-  'Monte Plata': ESTE, 'Hato Mayor': ESTE, 'San Pedro de Macorís': ESTE, 'El Seibo': ESTE,
-  'La Romana': ESTE,
+  'Santo Domingo / Distrito Nacional': ['EDEESTE', 'EDESUR'], 'La Altagracia (Punta Cana / Higüey)': ['EDEESTE', 'CEPM'], 'Santiago': NORTE,
+  'La Vega': NORTE, 'Duarte (San Francisco de Macorís)': NORTE, 'Puerto Plata': NORTE, 'Espaillat (Moca)': NORTE,
+  'María Trinidad Sánchez (Nagua)': NORTE, 'Monseñor Nouel (Bonao)': NORTE, 'Sánchez Ramírez (Cotuí)': NORTE, 'Valverde (Mao)': NORTE,
+  'Santiago Rodríguez': NORTE, 'Monte Cristi': NORTE, 'Samaná': NORTE, 'Hermanas Mirabal (Salcedo)': NORTE, 'Dajabón': NORTE, 'San Cristóbal': SUR,
+  'San José de Ocoa': SUR, 'Azua': SUR, 'San Juan (San Juan de la Maguana)': SUR, 'Elías Piña (Comendador)': SUR, 'Baoruco (Neyba)': SUR,
+  'Independencia (Jimaní)': SUR, 'Barahona': SUR, 'Pedernales': SUR, 'Peravia (Baní)': SUR, 'Monte Plata': ESTE, 'Hato Mayor': ESTE,
+  'San Pedro de Macorís': ESTE, 'El Seibo': ESTE, 'La Romana': ESTE,
 };
 
 /** Dónde está cada una cuando comparten provincia, para decir qué se asumió. */

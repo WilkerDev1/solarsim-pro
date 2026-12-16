@@ -18,9 +18,7 @@ export const generateMcpToken = (): string => randomBytes(32).toString('base64ur
 const validPort = (value: unknown): value is number => Number.isInteger(value) && (value as number) >= 1024 && (value as number) <= 65535;
 const validToken = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9_-]{43,}$/.test(value);
 
-export function mcpConfigPath(userDataDir: string): string {
-  return path.join(userDataDir, MCP_CONFIG_FILE);
-}
+export function mcpConfigPath(userDataDir: string): string { return path.join(userDataDir, MCP_CONFIG_FILE); }
 
 /** Atomic write with owner-only permissions: the file holds the bearer token. */
 export function saveMcpConfig(file: string, config: McpConfig): void {

@@ -39,17 +39,13 @@ export function GenericPriceSuggestion({ suggestion, onDismiss }: { suggestion: 
     <p role="status" data-generic-suggestion className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-600 dark:text-zinc-400">
       {done ?? (
         <>
-          <span>
-            Oferta guardada · {suggestion.decision === 'assign' ? 'Sin precio genérico' : `Genérico ${formatGenericUSD(suggestion.currentUSD ?? 0)}`}
-          </span>
+          <span>Oferta guardada · {suggestion.decision === 'assign' ? 'Sin precio genérico' : `Genérico ${formatGenericUSD(suggestion.currentUSD ?? 0)}`}</span>
           <button type="button" onClick={accept} className="rounded-md border border-slate-300 px-2 py-0.5 font-semibold text-emerald-700 hover:bg-emerald-50 dark:border-zinc-600 dark:text-emerald-300 dark:hover:bg-emerald-950">
             {suggestion.decision === 'assign' ? `Usar ${formatGenericUSD(suggestion.priceUSD)} como genérico` : `Cambiar a ${formatGenericUSD(suggestion.priceUSD)}`}
           </button>
         </>
       )}
-      <button type="button" aria-label="Descartar sugerencia de precio genérico" onClick={onDismiss} className="rounded p-0.5 hover:bg-slate-100 dark:hover:bg-zinc-800">
-        <X size={13} />
-      </button>
+      <button type="button" aria-label="Descartar sugerencia de precio genérico" onClick={onDismiss} className="rounded p-0.5 hover:bg-slate-100 dark:hover:bg-zinc-800"><X size={13} /></button>
     </p>
   );
 }
@@ -98,24 +94,13 @@ export function GenericPriceCard({ item, active: isActive }: { item: SolarEquipm
         {draft === null && (
           <p className="offers-generic-value">
             {generic ? (
-              <>
-                <strong>{formatGenericUSD(generic.priceUSD)}</strong> <span>desde el {formatGenericDate(generic.observedAt)}</span>
-              </>
-            ) : (
-              <span>Sin precio genérico</span>
-            )}
+              <><strong>{formatGenericUSD(generic.priceUSD)}</strong> <span>desde el {formatGenericDate(generic.observedAt)}</span></>
+            ) : <span>Sin precio genérico</span>}
           </p>
         )}
       </div>
       {draft !== null ? (
-        <form
-          className="offers-generic-form"
-          noValidate
-          onSubmit={(event) => {
-            event.preventDefault();
-            save();
-          }}
-        >
+        <form className="offers-generic-form" noValidate onSubmit={(event) => { event.preventDefault(); save(); }}>
           <label>
             <span>Precio genérico (US$)</span>
             <input type="number" inputMode="decimal" min="0.01" step="0.01" autoFocus value={draft} aria-invalid={error ? true : undefined} onChange={(event) => setDraft(event.target.value)} />
@@ -127,14 +112,8 @@ export function GenericPriceCard({ item, active: isActive }: { item: SolarEquipm
       ) : (
         writable && (
           <div className="offers-generic-actions">
-            <button type="button" className="supplier-button" onClick={() => setDraft(generic ? String(generic.priceUSD) : '')}>
-              {generic ? 'Cambiar' : 'Asignar precio genérico'}
-            </button>
-            {generic && (
-              <button type="button" className="supplier-button supplier-quiet" onClick={() => void remove()}>
-                Quitar
-              </button>
-            )}
+            <button type="button" className="supplier-button" onClick={() => setDraft(generic ? String(generic.priceUSD) : '')}>{generic ? 'Cambiar' : 'Asignar precio genérico'}</button>
+            {generic && <button type="button" className="supplier-button supplier-quiet" onClick={() => void remove()}>Quitar</button>}
           </div>
         )
       )}

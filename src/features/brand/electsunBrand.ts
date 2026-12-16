@@ -44,11 +44,7 @@ export const ELECTSUN_BRAND_COMPANY_ID = 'electsun-brand';
 
 /** La marca de fábrica como membrete (solo en memoria; nunca se guarda en `companies[]`). */
 export const ELECTSUN_BRAND_COMPANY: CompanyProfile = Object.freeze({
-  ...DEFAULT_LOCAL_COMPANY,
-  ...ELECTSUN_BUILT_IN_BRAND,
-  id: ELECTSUN_BRAND_COMPANY_ID,
-  isDefault: false,
-  createdAt: '1970-01-01T00:00:00.000Z',
+  ...DEFAULT_LOCAL_COMPANY, ...ELECTSUN_BUILT_IN_BRAND, id: ELECTSUN_BRAND_COMPANY_ID, isDefault: false, createdAt: '1970-01-01T00:00:00.000Z',
   updatedAt: '1970-01-01T00:00:00.000Z',
 });
 
@@ -193,18 +189,10 @@ export function issuerCompanyForProposal(
 
 /** Perfil de Electsun para aplicar explícitamente a una organización verificada (nunca detectándola por el nombre). */
 export const ELECTSUN_COMPANY_PROFILE: Partial<CompanyProfile> = {
-  name: ELECTSUN_BUILT_IN_BRAND.name,
-  commercialName: ELECTSUN_BUILT_IN_BRAND.commercialName,
-  rncOrId: '',
-  phone: ELECTSUN_BUILT_IN_BRAND.phone,
-  email: ELECTSUN_BUILT_IN_BRAND.email,
-  address: ELECTSUN_BUILT_IN_BRAND.address,
-  website: ELECTSUN_BUILT_IN_BRAND.website,
-  slogan: ELECTSUN_BUILT_IN_BRAND.slogan,
-  instagram: ELECTSUN_BUILT_IN_BRAND.instagram,
-  logoBase64: ELECTSUN_BUILT_IN_BRAND.logoBase64,
-  watermarkLogoBase64: ELECTSUN_BUILT_IN_BRAND.watermarkLogoBase64,
-  primaryColor: ELECTSUN_BUILT_IN_BRAND.primaryColor,
+  name: ELECTSUN_BUILT_IN_BRAND.name, commercialName: ELECTSUN_BUILT_IN_BRAND.commercialName, rncOrId: '', phone: ELECTSUN_BUILT_IN_BRAND.phone,
+  email: ELECTSUN_BUILT_IN_BRAND.email, address: ELECTSUN_BUILT_IN_BRAND.address, website: ELECTSUN_BUILT_IN_BRAND.website,
+  slogan: ELECTSUN_BUILT_IN_BRAND.slogan, instagram: ELECTSUN_BUILT_IN_BRAND.instagram, logoBase64: ELECTSUN_BUILT_IN_BRAND.logoBase64,
+  watermarkLogoBase64: ELECTSUN_BUILT_IN_BRAND.watermarkLogoBase64, primaryColor: ELECTSUN_BUILT_IN_BRAND.primaryColor,
   accentColor: ELECTSUN_BUILT_IN_BRAND.accentColor,
 };
 

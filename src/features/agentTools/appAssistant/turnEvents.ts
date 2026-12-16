@@ -22,7 +22,6 @@ import type { AssistantToolResponse } from './toolset';
 export const TURN_EVENT_TYPES = [
   'text_delta', 'tool_call_started', 'tool_call_finished', 'confirmation_pending', 'assumption_declared', 'recoverable_error', 'turn_finished',
 ] as const;
-export type TurnEventType = (typeof TURN_EVENT_TYPES)[number];
 
 /** Estado con que termina una llamada (el de `AssistantToolResponse`). */
 export type ToolCallStatus = AssistantToolResponse['status'];
@@ -64,19 +63,9 @@ export interface TurnToolCall {
   error?: { code: string; message: string };
 }
 
-export interface TurnPendingConfirmation {
-  callId: string;
-  actionId: string;
-  title: string;
-  changes: AgentChange[];
-}
+export interface TurnPendingConfirmation { callId: string; actionId: string; title: string; changes: AgentChange[]; }
 
-export interface TurnError {
-  code: string;
-  message: string;
-  callId?: string;
-  recoverable: boolean;
-}
+export interface TurnError { code: string; message: string; callId?: string; recoverable: boolean; }
 
 /** Resumen del turno: qué cambió, qué se supuso, qué espera confirmación, qué falta y qué sigue. */
 export interface TurnSummary {
@@ -196,8 +185,7 @@ function sameIntent(failed: TurnToolCall, later: readonly TurnToolCall[]): boole
  */
 export function recoveredToolCalls(state: Pick<TurnState, 'tools' | 'toolOrder'>): string[] {
   const calls = state.toolOrder.map((id) => state.tools[id]);
-  return calls
-    .filter((call, index) => {
+  return calls.filter((call, index) => {
       if (call.status !== 'error') return false;
       const a = callTarget(call);
       const later = calls.slice(index + 1).filter((other) => {
@@ -238,8 +226,7 @@ function closeTurn(state: TurnState, status: 'finished' | 'failed', input: TurnS
 export function reduceTurnEvent(state: TurnState, event: AssistantTurnEvent, refs: AssumptionReferences = {}): TurnState {
   if (state.status !== 'running') return state;
   switch (event?.type) {
-    case 'text_delta':
-      return event.text ? { ...state, text: state.text + event.text } : state;
+    case 'text_delta': return event.text ? { ...state, text: state.text + event.text } : state;
     case 'tool_call_started': {
       // Un reinicio del mismo callId (reintento) no borra una llamada que ya terminó: conserva su estado y su diff.
       const known = state.tools[event.callId];
@@ -281,8 +268,7 @@ export function reduceTurnEvent(state: TurnState, event: AssistantTurnEvent, ref
       // Un error no recuperable cierra el turno como turn_finished: lo en curso queda interrumpido y hay resumen de lo hecho.
       return recoverable ? next : closeTurn(next, 'failed', {});
     }
-    case 'turn_finished':
-      return closeTurn(state, 'finished', event.summary);
+    case 'turn_finished': return closeTurn(state, 'finished', event.summary);
     default:
       return state;
   }

@@ -7,9 +7,7 @@
  * diario de deshacer (`fields`, `turnId`), no el panel del asistente. Lo escuchan el dock y la pestaña de Energía
  * (`useDockHighlight`). En memoria: no se persiste ni se sincroniza.
  */
-import {
-  EMPTY_HIGHLIGHTS, addHighlights, pruneExpired, type DockHighlightState, type HighlightedChange,
-} from '../domain/dockHighlight';
+import { EMPTY_HIGHLIGHTS, addHighlights, pruneExpired, type DockHighlightState, type HighlightedChange } from '../domain/dockHighlight';
 
 export interface DockHighlightStore {
   getState: () => DockHighlightState;

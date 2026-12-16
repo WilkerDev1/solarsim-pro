@@ -1,13 +1,15 @@
 import { networkErrorMessage } from '../features/session/cloudAccess';
-import { ProjectSimulation, UserProfile, UserRole } from '../types';
+import type { ProjectSimulation, UserProfile } from '../types';
+import type { ProjectHistoryEntry } from '../../shared/projectHistory';
 import type { SolarEquipmentItem } from '../types/equipment';
+import type { GlobalTariffMatrix } from '../types/tariffs';
 import { migrateLegacySpecs } from '../../shared/equipment';
 import { CLIENT_OUTDATED, isClientGateOpen } from '../../shared/clientVersion';
 import { withClientIdentity } from './clientIdentity';
 import { getWebDefaultApiOrigin } from '../platform/runtime';
 import { ACCOUNT_ERROR_CODES, PASSWORD_CHANGE_REQUIRED_BODY } from '../../shared/accounts';
 import { credentialOnHold, notifyPasswordChangeRequired, notifySessionInvalidated, notifyTokenRenewed } from './sessionEvents';
-import { clientOutdatedText, getClientOutdated, isServerBlocked, reportClientOutdated } from './clientVersionGate';
+import { clientOutdatedText, getClientOutdated, isServerBlocked, reportClientOutdated, serverBase } from './clientVersionGate';
 import { isObservationId, type EquipmentPriceObservation, type GenericPriceInfo, type ObservationInput } from '../../shared/equipmentPrices';
 import { priceHistoryFilterParams, type PriceHistoryFilter } from '../../shared/priceHistoryFilter';
 import { UNKNOWN_DOCUMENT_ASSET, withAssetRefs, assetRef, collectAssetRefs, isAssetCandidate, mapDocumentAssetFields, replaceAssetRefs } from '../../shared/documentAssets';
@@ -23,12 +25,10 @@ export function clearDocumentAssetCache(): void {
   documentAssetContents.clear();
   serverDocumentAssets.clear();
 }
-async function sha256Hex(text: string): Promise<string | null> {
-  const subtle = globalThis.crypto?.subtle;
-  if (!subtle) return null;
-  const digest = new Uint8Array(await subtle.digest('SHA-256', new TextEncoder().encode(text)));
-  return Array.from(digest, (byte) => byte.toString(16).padStart(2, '0')).join('');
+async function digestHex(text: string): Promise<string> {
+  return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))), (byte) => byte.toString(16).padStart(2, '0')).join('');
 }
+const sha256Hex = async (text: string): Promise<string | null> => (globalThis.crypto?.subtle ? digestHex(text) : null);
 
 export type EquipmentPushOutcome =
   | { id: string; status: 'created' | 'updated'; version: number; item: SolarEquipmentItem }
@@ -112,10 +112,7 @@ async function responseCode(response: Response): Promise<string | undefined> {
   return typeof body?.code === 'string' ? body.code : undefined;
 }
 
-async function computeTokenKey(serverUrl: string, token: string): Promise<string> {
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token));
-  return `${SyncService.cleanUrl(serverUrl)}:${Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('')}`;
-}
+const computeTokenKey = async (serverUrl: string, token: string): Promise<string> => `${SyncService.cleanUrl(serverUrl)}:${await digestHex(token)}`;
 
 const MAX_INVALID_TOKENS = 50;
 const invalidTokens = new Set<string>();
@@ -237,7 +234,7 @@ export async function fetchWithIdleTimeout(start: (signal: AbortSignal) => Promi
 }
 
 /** Solicitud con sesión: por inactividad (`transport: 'idle'`) o con el plazo fijo de siempre. `label` nombra la descarga en el error. */
-export function fetchWithTransport(url: string, init: RequestInit, label: string, options: TransportOptions = {}): Promise<Response> {
+export function fetchWithTransport(url: string, init: RequestInit, label: string, options: TransportOptions & IdleReadOptions = {}): Promise<Response> {
   return options.transport === 'idle'
     ? fetchWithIdleTimeout((signal) => fetchWithSessionRetry(url, { ...init, signal }), label, options)
     : fetchWithSessionRetry(url, init);
@@ -248,7 +245,7 @@ export async function fetchWithSessionRetry(url: string, init: RequestInit = {},
   const authorization = new Headers(init.headers).get('Authorization');
   // Worker requests authenticate against the API, so their renewal origin must be explicit.
   const apiStart = url.indexOf('/api/');
-  const base = sessionServerUrl?.trim().replace(/\/+$/, '') || url.slice(0, apiStart);
+  const base = serverBase(sessionServerUrl ?? '') || url.slice(0, apiStart);
   // Solo las solicitudes a la propia API llevan la identidad del cliente y se detienen con la versión mínima.
   const toApi = apiStart >= 0 && url.slice(0, apiStart).replace(/\/+$/, '') === base;
   const route = toApi ? url.slice(apiStart).split(/[?#]/)[0] : '';
@@ -268,10 +265,7 @@ export async function fetchWithSessionRetry(url: string, init: RequestInit = {},
 
   // Si el token ya fue marcado como definitivamente inválido, no enviamos solicitudes ni refrescos inútiles
   if (key && invalidTokens.has(key)) {
-    return new Response(JSON.stringify({ success: false, error: 'Sesión no válida o expirada' }), {
-      status: 401,
-      headers: { 'Content-Type': 'application/json' },
-    });
+    return Response.json({ success: false, error: 'Sesión no válida o expirada' }, { status: 401 });
   }
   // Contraseña temporal pendiente: ni la API ni el visor reciben nada con este token hasta que se cambie.
   if (token && base && !route.startsWith('/api/auth/') && credentialOnHold(token)) return Response.json(PASSWORD_CHANGE_REQUIRED_BODY, { status: 403 });
@@ -343,18 +337,77 @@ function outcomeWithGroupsOnly(outcome: SyncPushOutcome): SyncPushOutcome {
   return outcome.project ? { ...outcome, project: withGroupsOnly(outcome.project) } : outcome;
 }
 
+const ITEM_STATUSES = ['created', 'updated', 'conflict'];
+const PROJECT_STATUSES = [...ITEM_STATUSES, 'forked'];
+/** Acuse de uno de los documentos enviados (`expected`, del que se retira), con estado conocido y versión si no es conflicto. */
+function acknowledges(result: any, expected: Set<string>, statuses: string[]): boolean {
+  return expected.delete(result?.originalId || result?.id) && statuses.includes(result?.status) && (result.status === 'conflict' || (Number.isSafeInteger(result.version) && result.version >= 1));
+}
+
 function validatePushResults(results: unknown, ids: string[], content: 'project'): SyncPushOutcome[];
 function validatePushResults(results: unknown, ids: string[], content: 'item'): EquipmentPushOutcome[];
 function validatePushResults(results: unknown, ids: string[], content: 'project' | 'item'): any[] {
   const expected = new Set(ids);
+  const statuses = content === 'project' ? PROJECT_STATUSES : ITEM_STATUSES;
   if (!Array.isArray(results) || results.length !== ids.length) throw new Error('El servidor no confirmó todos los documentos.');
   for (const result of results) {
-    const source = result?.originalId || result?.id;
-    if (!expected.delete(source) || !['created', 'updated', ...(content === 'project' ? ['forked'] : []), 'conflict'].includes(result?.status)) throw new Error('Confirmación de sincronización inválida. Actualiza el servidor.');
-    if (result.status !== 'conflict' && (!Number.isSafeInteger(result.version) || result.version < 1 || (result[content]?.id !== result.id && !(content === 'project' && result.awaitingConfirmation === true)))) throw new Error('El servidor no devolvió el documento confirmado y su versión.');
+    if (!expected.has(result?.originalId || result?.id) || !statuses.includes(result?.status)) throw new Error('Confirmación de sincronización inválida. Actualiza el servidor.');
+    const confirmed = result[content]?.id === result.id || (content === 'project' && result.awaitingConfirmation === true);
+    if (!acknowledges(result, expected, statuses) || (result.status !== 'conflict' && !confirmed)) throw new Error('El servidor no devolvió el documento confirmado y su versión.');
   }
   return results;
 }
+
+/** Solicitud con sesión a una ruta de la API. Con `label` (cómo se llama la descarga en un error) admite el plazo por inactividad. */
+export interface ApiRequest extends Omit<RequestInit, 'body' | 'headers'> {
+  /** `FormData` tal cual; cualquier otro valor viaja como JSON. */
+  body?: unknown;
+  label?: string;
+  options?: TransportOptions & IdleReadOptions;
+}
+export function apiFetch(serverUrl: string, token: string | null, path: string, { method = 'GET', body, label, options, ...init }: ApiRequest = {}): Promise<Response> {
+  const json = body !== undefined && !(body instanceof FormData);
+  const url = `${SyncService.cleanUrl(serverUrl)}${path}`;
+  const request: RequestInit = {
+    ...init, method,
+    headers: { ...(json ? { 'Content-Type': 'application/json' } : {}), ...(token === null ? {} : { Authorization: `Bearer ${token}` }) },
+    ...(body === undefined ? {} : { body: json ? JSON.stringify(body) : (body as FormData) }),
+  };
+  return label ? fetchWithTransport(url, request, label, options) : fetchWithSessionRetry(url, request);
+}
+
+interface Failure { success: false; error: string }
+/** Resultado de `run`, o su fallo (de red, o el texto con el que el servidor lo rechazó). */
+async function attempt<T>(fallback: string, run: () => Promise<T>): Promise<T | Failure> {
+  try {
+    return await run();
+  } catch (error) {
+    return { success: false, error: networkErrorMessage(error, fallback) };
+  }
+}
+
+/** Cuerpo de una respuesta correcta `{ success: true }`; si no, lanza el error del servidor o `label (HTTP n)`. */
+async function readSuccess(response: Response, label: string): Promise<any> {
+  const data = await response.json().catch(() => null);
+  if (!response.ok || !data?.success) throw new Error(data?.error || `${label} (HTTP ${response.status})`);
+  return data;
+}
+
+/** Cuerpo de las rutas de tarifas, que también responden texto o HTML cuando falla el proxy. */
+async function readTariffs(response: Response, fallback: string): Promise<any> {
+  const text = await response.text();
+  let data: any;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    throw new Error(response.ok ? 'Respuesta inválida del servidor (formato no JSON)' : `El servidor retornó error HTTP ${response.status} (${response.statusText || 'No disponible'})`);
+  }
+  if (!response.ok || data.success === false) throw new Error(data?.error || fallback);
+  return data;
+}
+
+type Unavailable = { status: 'unsupported' } | { status: 'error'; error: string };
+const codeOf = (data: any) => (typeof data?.code === 'string' ? { code: data.code as string } : {});
 
 export class SyncService {
   /**
@@ -362,141 +415,72 @@ export class SyncService {
    * web (`/runtime-config.json`, p. ej. staging) o producción; nunca producción por encima de un origen fijado.
    */
   static cleanUrl(url: string): string {
-    return (url || getWebDefaultApiOrigin()).trim().replace(/\/+$/, '');
+    return serverBase(url || getWebDefaultApiOrigin());
   }
 
-  /**
-   * Detecta y propaga tokens renovados automáticamente por el servidor
-   */
-  private static checkRenewedToken(res: Response, serverUrl: string, token: string) {
-    try {
-      const renewed = res.headers.get('x-renewed-token');
-      if (renewed) {
-        notifyTokenRenewed(renewed, { serverUrl: this.cleanUrl(serverUrl), token });
-      }
-    } catch {}
-  }
-
-  /**
-   * Prueba la conectividad HTTP con el servidor y mide la latencia
-   */
+  /** Prueba la conectividad HTTP con el servidor y mide la latencia. */
   static async testConnection(serverUrl: string): Promise<PingResult> {
-    const base = this.cleanUrl(serverUrl);
     const start = performance.now();
+    const latency = () => Math.round(performance.now() - start);
     try {
       const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 4000);
-
-      const res = await fetchWithSessionRetry(`${base}/api/health`, {
-        method: 'GET',
-        signal: controller.signal,
-      });
-      clearTimeout(timeoutId);
-
-      const latencyMs = Math.round(performance.now() - start);
-
-      if (!res.ok) {
-        return {
-          online: false,
-          latencyMs,
-          error: `Respuesta HTTP ${res.status}: ${res.statusText}`,
-        };
-      }
-
-      const data = await res.json();
-      return {
-        online: data.status === 'ok',
-        latencyMs,
-        service: data.service,
-        version: data.version,
-        database: data.database,
-      };
-    } catch (err: any) {
-      const latencyMs = Math.round(performance.now() - start);
-      return {
-        online: false,
-        latencyMs,
-        error: networkErrorMessage(err, 'No se pudo conectar al servidor'),
-      };
+      const timeout = setTimeout(() => controller.abort(), 4000);
+      const res = await apiFetch(serverUrl, null, '/api/health', { signal: controller.signal });
+      clearTimeout(timeout);
+      const latencyMs = latency();
+      if (!res.ok) return { online: false, latencyMs, error: `Respuesta HTTP ${res.status}: ${res.statusText}` };
+      const { status, service, version, database } = await res.json();
+      return { online: status === 'ok', latencyMs, service, version, database };
+    } catch (err) {
+      return { online: false, latencyMs: latency(), error: networkErrorMessage(err, 'No se pudo conectar al servidor') };
     }
   }
 
-  /**
-   * Iniciar sesión
-   */
   static async login(serverUrl: string, email: string, password: string): Promise<AuthResponse> {
-    const base = this.cleanUrl(serverUrl);
-    try {
-      const res = await fetchWithSessionRetry(`${base}/api/auth/login`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password }),
-      });
-
+    return attempt<AuthResponse>('Fallo de conexión al autenticar', async () => {
+      const res = await apiFetch(serverUrl, null, '/api/auth/login', { method: 'POST', body: { email, password } });
       const data = await res.json();
-      if (!res.ok || !data.success) {
-        return { success: false, error: data.error || 'Error al iniciar sesión', ...(typeof data.code === 'string' ? { code: data.code } : {}) };
-      }
-
-      return {
-        success: true,
-        token: data.token,
-        user: data.user,
-      };
-    } catch (err: any) {
-      return { success: false, error: networkErrorMessage(err, 'Fallo de conexión al autenticar') };
-    }
+      if (!res.ok || !data.success) return { success: false, error: data.error || 'Error al iniciar sesión', ...codeOf(data) };
+      return { success: true, token: data.token, user: data.user };
+    });
   }
 
-  /**
-   * Obtener perfil actual y verificar validez de token (con auto-renovación)
-   */
   /** Cambio propio de contraseña, también con la temporal. El token y la cuenta devueltos sustituyen a los de la sesión. */
   static async changePassword(serverUrl: string, token: string, currentPassword: string, newPassword: string): Promise<AuthResponse> {
+    const failed = 'No se pudo cambiar la contraseña. Inténtalo de nuevo.';
     try {
-      const res = await fetchWithSessionRetry(`${this.cleanUrl(serverUrl)}/api/auth/password`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ currentPassword, newPassword }),
-      });
+      const res = await apiFetch(serverUrl, token, '/api/auth/password', { method: 'POST', body: { currentPassword, newPassword } });
       const data = await res.json().catch(() => null);
-      if (!res.ok || !data?.success || typeof data.token !== 'string' || typeof data.user?.id !== 'string') {
-        const retryAfter = Number(res.headers.get('Retry-After'));
-        return {
-          success: false, error: data?.error || 'No se pudo cambiar la contraseña. Inténtalo de nuevo.',
-          ...(typeof data?.code === 'string' ? { code: data.code } : {}),
-          ...(Number.isFinite(retryAfter) && retryAfter > 0 ? { retryAfterSeconds: retryAfter } : {}),
-          ...(res.ok || res.status >= 500 ? { unconfirmed: true } : {}),
-        };
-      }
-      return { success: true, token: data.token, user: data.user };
+      if (res.ok && data?.success && typeof data.token === 'string' && typeof data.user?.id === 'string') return { success: true, token: data.token, user: data.user };
+      const retryAfter = Number(res.headers.get('Retry-After'));
+      return {
+        success: false, error: data?.error || failed, ...codeOf(data),
+        ...(Number.isFinite(retryAfter) && retryAfter > 0 ? { retryAfterSeconds: retryAfter } : {}),
+        ...(res.ok || res.status >= 500 ? { unconfirmed: true } : {}),
+      };
     } catch (err) {
-      return { success: false, error: networkErrorMessage(err, 'No se pudo cambiar la contraseña. Inténtalo de nuevo.'), unconfirmed: true };
+      return { success: false, error: networkErrorMessage(err, failed), unconfirmed: true };
     }
   }
 
+  /** Cuenta actual y validez del token (con auto-renovación). */
   static async getSessionIdentity(serverUrl: string, token: string, options: TransportOptions = {}): Promise<AuthResponse> {
-    const base = this.cleanUrl(serverUrl);
+    const retry = 'No se pudo verificar la sesión. Reintenta cuando haya conexión.';
     try {
-      const call = (signal?: AbortSignal) => fetchWithSessionRetry(`${base}/api/auth/me`, {
-        headers: { Authorization: `Bearer ${token}` },
-        ...(signal ? { signal } : {}),
-      });
-      const res = options.transport === 'idle' ? await fetchWithIdleTimeout(call, 'La verificación de la cuenta', options) : await call();
-      this.checkRenewedToken(res, serverUrl, token);
+      const res = await this.send(serverUrl, token, '/api/auth/me', { label: 'La verificación de la cuenta', options });
       if (!res.ok) {
         const rejected = (res.status === 401 || res.status === 403) && res.headers.get('x-solarsim-session-status') !== 'unavailable';
         const code = rejected ? await responseCode(res) : undefined;
-        return { success: false, failure: rejected ? 'rejected' : 'unavailable', ...(code ? { code } : {}), error: rejected ? 'La sesión expiró o fue revocada. Inicia sesión nuevamente.' : res.status === 426 ? (await res.json().catch(() => null))?.error || 'No se pudo verificar la sesión.' : 'No se pudo verificar la sesión. Reintenta cuando haya conexión.' };
+        const outdated = res.status === 426 ? (await res.json().catch(() => null))?.error || 'No se pudo verificar la sesión.' : null;
+        return { success: false, failure: rejected ? 'rejected' : 'unavailable', ...(code ? { code } : {}), error: rejected ? 'La sesión expiró o fue revocada. Inicia sesión nuevamente.' : outdated ?? retry };
       }
       const data = await res.json();
       const user = data?.user;
-      if (!data?.success || !user || typeof user.id !== 'string' || typeof user.organizationId !== 'string' || !['ADMIN', 'EDITOR', 'LECTOR', 'VIEWER'].includes(user.role)) {
+      if (!data?.success || !user || typeof user.id !== 'string' || typeof user.organizationId !== 'string' || !['ADMIN', 'EDITOR', 'LECTOR', 'VIEWER'].includes(user.role))
         return { success: false, failure: 'unavailable', error: 'El servidor devolvió un perfil de sesión inválido.' };
-      }
       return { success: true, user };
     } catch (err) {
-      return { success: false, failure: 'unavailable', error: networkErrorMessage(err, 'No se pudo verificar la sesión. Reintenta cuando haya conexión.') };
+      return { success: false, failure: 'unavailable', error: networkErrorMessage(err, retry) };
     }
   }
 
@@ -505,81 +489,50 @@ export class SyncService {
     return result.success ? result.user ?? null : null;
   }
 
-  /**
-   * Renovar sesión y obtener token fresco
-   */
   static async refreshToken(serverUrl: string, token: string): Promise<AuthResponse> {
     const base = this.cleanUrl(serverUrl);
     try {
-      const res = await fetchWithSessionRetry(`${base}/api/auth/refresh`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      });
+      const res = await this.send(serverUrl, token, '/api/auth/refresh', { method: 'POST' });
       if (res.status === 401 || res.status === 403) {
         await markTokenInvalid(base, token);
         notifySessionInvalidated({ serverUrl: base, token });
         return { success: false, failure: 'rejected', error: 'La sesión expiró o fue revocada.' };
       }
       const data = await res.json().catch(() => null);
-      if (!res.ok || !data?.success || typeof data.token !== 'string' || !data.token) {
+      if (!res.ok || !data?.success || typeof data.token !== 'string' || !data.token)
         return { success: false, failure: 'unavailable', error: data?.error || 'No se pudo renovar la sesión. Reintenta cuando haya conexión.' };
-      }
-      this.checkRenewedToken(res, serverUrl, token);
       return { success: true, token: data.token, user: data.user };
     } catch {
       return { success: false, failure: 'unavailable', error: 'Fallo de red al renovar sesión' };
     }
   }
 
-  /** Authenticated request with session retry; propagates a renewed token sent by the server. */
-  private static async send(serverUrl: string, token: string, method: string, path: string, body?: unknown, signal?: AbortSignal, extraHeaders: Record<string, string> = {}): Promise<Response> {
-    const headers: Record<string, string> = { ...extraHeaders, ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) };
-    headers.Authorization = `Bearer ${token}`;
-    const res = await fetchWithSessionRetry(`${this.cleanUrl(serverUrl)}${path}`, {
-      method,
-      headers,
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      ...(signal ? { signal } : {}),
-    });
-    this.checkRenewedToken(res, serverUrl, token);
+  /** Solicitud con sesión que además propaga el token que el servidor renueve por su cuenta. */
+  private static async send(serverUrl: string, token: string, path: string, request: ApiRequest = {}): Promise<Response> {
+    const res = await apiFetch(serverUrl, token, path, request);
+    const renewed = res.headers.get('x-renewed-token');
+    if (renewed) notifyTokenRenewed(renewed, { serverUrl: this.cleanUrl(serverUrl), token });
     return res;
   }
 
-  /** `{ data }` for an ok `{ success: true }` reply; otherwise the server error or `label (HTTP n)`. */
-  private static async readSuccess(res: Response, label: string): Promise<{ data: any; error?: undefined } | { data?: undefined; error: string }> {
-    const data = await res.json().catch(() => null);
-    return res.ok && data?.success ? { data } : { error: data?.error || `${label} (HTTP ${res.status})` };
-  }
-
-  /** For endpoints whose only contract is the HTTP status. */
+  /** Para rutas cuyo único contrato es el código HTTP. */
   private static async sendOk(serverUrl: string, token: string, method: string, path: string): Promise<boolean> {
-    try {
-      return (await this.send(serverUrl, token, method, path)).ok;
-    } catch {
-      return false;
-    }
+    return this.send(serverUrl, token, path, { method }).then((res) => res.ok, () => false);
   }
 
-  /**
-   * Obtener listado de usuarios de la organización (Solo ADMIN)
-   */
+  /** Usuarios de la organización (solo ADMIN). */
   static async getCompanyUsers(serverUrl: string, token: string): Promise<{ success: boolean; users: UserProfile[]; error?: string }> {
-    try {
-      const { data, error } = await this.readSuccess(await this.send(serverUrl, token, 'GET', '/api/users'), 'Error al obtener usuarios');
-      if (error) return { success: false, users: [], error };
+    const result = await attempt('Error de conexión al obtener usuarios', async () => {
+      const data = await readSuccess(await this.send(serverUrl, token, '/api/users'), 'Error al obtener usuarios');
       const users: UserProfile[] = (data.users || []).map((u: any) => ({
-        id: u.id,
-        name: u.name,
-        email: u.email,
-        role: u.role,
+        id: u.id, name: u.name, email: u.email, role: u.role,
         organizationId: u.organization_id || u.organizationId,
-        isActive: u.isActive !== undefined ? u.isActive : u.is_active !== undefined ? u.is_active : true,
+        isActive: u.isActive ?? u.is_active ?? true,
         createdAt: u.created_at || u.createdAt,
       }));
       return { success: true, users };
-    } catch (err: any) {
-      return { success: false, users: [], error: networkErrorMessage(err, 'Error de conexión al obtener usuarios') };
-    }
+    });
+    return { users: [], ...result };
   }
 
   private static knownDocumentAssets(serverUrl: string): Set<string> {
@@ -604,11 +557,9 @@ export class SyncService {
       if (documentAssetContents.has(hash)) continue;
       let content: unknown;
       try {
-        const res = await this.sendWithIdleTimeout(serverUrl, token, 'GET', `/api/document-assets/${hash}`, undefined, 'La descarga de una imagen', {}, { signal });
-        const { data, error } = await this.readSuccess(res, 'Error al descargar una imagen');
-        if (error) throw new Error(error);
-        content = data.content;
-      } catch (err: any) {
+        const res = await this.send(serverUrl, token, `/api/document-assets/${hash}`, { label: 'La descarga de una imagen', options: { transport: 'idle', signal } });
+        content = (await readSuccess(res, 'Error al descargar una imagen')).content;
+      } catch (err) {
         known.delete(hash);
         if (signal?.aborted) throw new Error(REQUEST_CANCELLED_TEXT);
         throw new Error(`No se pudo descargar un logo o imagen de la propuesta: ${networkErrorMessage(err, 'error de conexión')}`);
@@ -649,44 +600,31 @@ export class SyncService {
    */
   static pullTimeouts = { idleMs: 30_000, maxMs: 10 * 60_000 };
 
-  /** Lee la respuesta completa con vigilancia de inactividad; devuelve una `Response` ya descargada. */
-  private static sendWithIdleTimeout(serverUrl: string, token: string, method: string, path: string, body: unknown, label: string, extraHeaders: Record<string, string> = {}, read: IdleReadOptions = {}): Promise<Response> {
-    return fetchWithIdleTimeout((signal) => this.send(serverUrl, token, method, path, body, signal, extraHeaders), label, read);
-  }
-
   /**
    * Pull: Descargar proyectos cambiados en el servidor desde `lastSyncTimestamp` (el `serverTimestamp` de la
    * descarga anterior de la misma sesión). Sin cursor la descarga es completa. `deletedIds` siempre llega completo.
    */
   static async pullProjects(serverUrl: string, token: string, lastSyncTimestamp?: string | null, options: IdleReadOptions & { onProgress?: (done: number, total: number) => void } = {}): Promise<SyncPullResult> {
-    try {
+    const { signal, onBytes, onProgress } = options;
+    return attempt<SyncPullResult>('Error de conexión al sincronizar', async () => {
       const body = { lastSyncTimestamp: lastSyncTimestamp || '1970-01-01T00:00:00.000Z' };
       // Primera configuración: avance por bytes mientras llega el cuerpo (la parte lenta) y cancelable.
-      const res = await this.sendWithIdleTimeout(serverUrl, token, 'POST', withAssetRefs('/api/sync/pull'), body, 'La descarga de proyectos', {}, { signal: options.signal, onBytes: options.onBytes });
-      const { data, error } = await this.readSuccess(res, 'Error al descargar proyectos');
-      if (error) return { success: false, error };
+      const res = await this.send(serverUrl, token, withAssetRefs('/api/sync/pull'), { method: 'POST', body, label: 'La descarga de proyectos', options: { transport: 'idle', signal, onBytes } });
+      const data = await readSuccess(res, 'Error al descargar proyectos');
       if (!Array.isArray(data.projects)) throw new Error('Respuesta de proyectos inválida.');
       let projects: ProjectSimulation[];
-      if (options.onProgress) {
+      if (onProgress) {
         // Avance por propuesta (primera configuración): las imágenes de cada una se resuelven antes de contarla.
         projects = [];
-        options.onProgress(0, data.projects.length);
+        onProgress(0, data.projects.length);
         for (const project of data.projects as ProjectSimulation[]) {
-          if (options.signal?.aborted) throw new Error(REQUEST_CANCELLED_TEXT);
-          projects.push(await this.expandDocumentAssets(serverUrl, token, project, options.signal));
-          options.onProgress(projects.length, data.projects.length);
+          if (signal?.aborted) throw new Error(REQUEST_CANCELLED_TEXT);
+          projects.push(await this.expandDocumentAssets(serverUrl, token, project, signal));
+          onProgress(projects.length, data.projects.length);
         }
-      } else projects = await this.expandDocumentAssets(serverUrl, token, data.projects, options.signal);
-      return {
-        success: true,
-        projects: projects.map(withGroupsOnly),
-        deletedIds: data.deletedIds || [],
-        serverTimestamp: data.serverTimestamp,
-        count: data.count || 0,
-      };
-    } catch (err: any) {
-      return { success: false, error: networkErrorMessage(err, 'Error de conexión al sincronizar') };
-    }
+      } else projects = await this.expandDocumentAssets(serverUrl, token, data.projects, signal);
+      return { success: true, projects: projects.map(withGroupsOnly), deletedIds: data.deletedIds || [], serverTimestamp: data.serverTimestamp, count: data.count || 0 };
+    });
   }
 
   /**
@@ -694,259 +632,170 @@ export class SyncService {
    * en la organización (purgada o nunca enviada); cualquier otro fallo es desconocido y no prueba nada.
    */
   static async getProject(serverUrl: string, token: string, projectId: string): Promise<{ success: boolean; project?: ProjectSimulation; notFound?: boolean; error?: string }> {
-    try {
-      const res = await this.send(serverUrl, token, 'GET', withAssetRefs(`/api/projects/${encodeURIComponent(projectId)}`));
+    return attempt<{ success: boolean; project?: ProjectSimulation; notFound?: boolean; error?: string }>('Error de conexión al consultar el proyecto', async () => {
+      const res = await this.send(serverUrl, token, withAssetRefs(`/api/projects/${encodeURIComponent(projectId)}`));
       if (res.status === 404) {
         const body = await res.clone().json().catch(() => null);
         if (body && typeof body.error === 'string' && body.success !== true) return { success: false, notFound: true, error: body.error };
       }
-      const { data, error } = await this.readSuccess(res, 'Error al consultar el proyecto');
-      if (error) return { success: false, error };
+      const data = await readSuccess(res, 'Error al consultar el proyecto');
       if (!data.project || data.project.id !== projectId) throw new Error('Respuesta de proyecto inválida.');
       return { success: true, project: withGroupsOnly(await this.expandDocumentAssets(serverUrl, token, data.project as ProjectSimulation)) };
-    } catch (err: any) {
-      return { success: false, error: networkErrorMessage(err, 'Error de conexión al consultar el proyecto') };
-    }
+    });
+  }
+
+  /** Una página del historial de cambios de una propuesta (migración 018), de la más reciente a la más antigua. */
+  static async getProjectHistory(serverUrl: string, token: string, projectId: string, cursor?: string | null): Promise<{ success: true; entries: ProjectHistoryEntry[]; nextCursor: string | null } | { success: false; error: string; notFound?: boolean }> {
+    return attempt('Error de conexión al consultar el historial', async () => {
+      const query = cursor ? `?cursor=${encodeURIComponent(cursor)}` : '';
+      const res = await this.send(serverUrl, token, `/api/projects/${encodeURIComponent(projectId)}/history${query}`);
+      if (res.status === 404) return { success: false as const, notFound: true, error: 'La propuesta aún no está en la nube.' };
+      const data = await readSuccess(res, 'Error al consultar el historial');
+      if (!Array.isArray(data.entries)) throw new Error('Respuesta de historial inválida.');
+      return { success: true as const, entries: data.entries as ProjectHistoryEntry[], nextCursor: typeof data.nextCursor === 'string' ? data.nextCursor : null };
+    });
   }
 
   /**
-   * Push: Subir proyectos locales modificados hacia el servidor
+   * Devuelve la propuesta al punto `entryId` de su historial, como versión nueva sobre `baseVersion` (CAS). `conflict`: la
+   * propuesta cambió en la nube; `gone`: el punto salió de la retención. La propuesta llega con sus imágenes.
    */
+  static async restoreProjectHistory(serverUrl: string, token: string, projectId: string, entryId: string, baseVersion: number): Promise<{ success: true; project: ProjectSimulation } | { success: false; error: string; conflict?: boolean; gone?: boolean }> {
+    return attempt('Error de conexión al restaurar', async () => {
+      const path = `/api/projects/${encodeURIComponent(projectId)}/history/${encodeURIComponent(entryId)}/restore`;
+      const res = await this.send(serverUrl, token, withAssetRefs(path), { method: 'POST', body: { baseVersion } });
+      if (res.status === 409 || res.status === 410) {
+        const body = await res.json().catch(() => null);
+        return { success: false as const, error: body?.error || 'No se pudo restaurar.', ...(res.status === 409 ? { conflict: true } : { gone: true }) };
+      }
+      const data = await readSuccess(res, 'Error al restaurar');
+      if (!data.project || data.project.id !== projectId) throw new Error('Respuesta de restauración inválida.');
+      return { success: true as const, project: withGroupsOnly(await this.expandDocumentAssets(serverUrl, token, data.project as ProjectSimulation)) };
+    });
+  }
+
+  /** Push: Subir proyectos locales modificados hacia el servidor */
   static async pushProjects(serverUrl: string, token: string, projects: ProjectSimulation[]): Promise<SyncPushResult> {
-    try {
+    return attempt<SyncPushResult>('Error de conexión al enviar proyectos', async () => {
       const documents = projects.map(withGroupsOnly);
-      let res = await this.send(serverUrl, token, 'POST', withAssetRefs('/api/sync/push'), { projects: await this.compactDocumentAssets(serverUrl, documents) });
-      if (res.status === 400 && (await res.clone().json().catch(() => null))?.code === UNKNOWN_DOCUMENT_ASSET) {
+      const push = (body: ProjectSimulation[]) => this.send(serverUrl, token, withAssetRefs('/api/sync/push'), { method: 'POST', body: { projects: body } });
+      let res = await push(await this.compactDocumentAssets(serverUrl, documents));
+      if (res.status === 400 && (await responseCode(res)) === UNKNOWN_DOCUMENT_ASSET) {
         // The server lacks an image it was referenced by (another organization, restored database): send the images once.
         serverDocumentAssets.get(this.cleanUrl(serverUrl))?.clear();
-        res = await this.send(serverUrl, token, 'POST', withAssetRefs('/api/sync/push'), { projects: documents });
+        res = await push(documents);
       }
-      const read = await this.readSuccess(res, 'Error al subir proyectos');
-      if (read.error) return { success: false, error: read.error };
-      const data = await this.expandDocumentAssets(serverUrl, token, read.data);
+      const data = await this.expandDocumentAssets(serverUrl, token, await readSuccess(res, 'Error al subir proyectos'));
 
+      const ids = projects.map((project) => project.id);
+      const unconfirmed = (result: SyncPushOutcome) => result.status !== 'conflict' && !result.project;
       if (Array.isArray(data.results) && data.results.some((result: any) => result.awaitingConfirmation !== undefined)) throw new Error('Confirmación de sincronización inválida.');
       // Legacy servers acknowledge versions without returning the canonical document.
       // Read back once; never guess a confirmed document from the submitted payload.
-      if (Array.isArray(data.results) && data.results.some((result: SyncPushOutcome) => result.status !== 'conflict' && !result.project)) {
-        const expected = new Set(projects.map(project => project.id));
-        if (data.results.length !== projects.length || data.results.some((result: SyncPushOutcome) => typeof result.id !== 'string' || !result.id || !expected.delete(result.originalId || result.id) || !['created', 'updated', 'forked', 'conflict'].includes(result.status) || (result.status !== 'conflict' && (!Number.isSafeInteger(result.version) || result.version < 1)))) throw new Error('Confirmación de sincronización inválida.');
+      if (Array.isArray(data.results) && data.results.some(unconfirmed)) {
+        const expected = new Set(ids);
+        if (data.results.length !== projects.length || data.results.some((result: SyncPushOutcome) => typeof result.id !== 'string' || !result.id || !acknowledges(result, expected, PROJECT_STATUSES))) throw new Error('Confirmación de sincronización inválida.');
         const readback = await this.pullProjects(serverUrl, token);
-        const receipts = data.results.map((result: SyncPushOutcome) => result.status !== 'conflict' && !result.project ? { ...result, awaitingConfirmation: true } : result);
-        if (!readback.success || !readback.projects) return { success: true, results: receipts, message: 'El servidor guardó cambios; su confirmación sigue pendiente.' };
+        const pending = (result: SyncPushOutcome) => ({ ...result, awaitingConfirmation: true });
+        if (!readback.success || !readback.projects) return { success: true, results: data.results.map((result: SyncPushOutcome) => unconfirmed(result) ? pending(result) : result), message: 'El servidor guardó cambios; su confirmación sigue pendiente.' };
         data.results = data.results.map((result: SyncPushOutcome) => {
           if (result.status === 'conflict' || result.project) return result;
-          const confirmed = readback.projects!.find(project => project.id === result.id);
-          if (!confirmed || !Number.isSafeInteger(confirmed.version) || confirmed.version! < result.version || !confirmed.client || !confirmed.specs || !confirmed.rates || !confirmed.financials) return { ...result, awaitingConfirmation: true };
+          const confirmed = readback.projects!.find((project) => project.id === result.id);
+          if (!confirmed || !Number.isSafeInteger(confirmed.version) || confirmed.version! < result.version || !confirmed.client || !confirmed.specs || !confirmed.rates || !confirmed.financials) return pending(result);
           if (confirmed.version !== result.version) return { id: result.id, originalId: result.originalId, status: 'conflict', serverVersion: confirmed.version, localVersion: result.version, serverProject: confirmed };
           return { ...result, project: confirmed };
         });
       }
-      return {
-        success: true,
-        message: data.message,
-        serverTimestamp: data.serverTimestamp,
-        results: validatePushResults(data.results, projects.map((item) => item.id), 'project').map(outcomeWithGroupsOnly),
-      };
-    } catch (err: any) {
-      return { success: false, error: networkErrorMessage(err, 'Error de conexión al enviar proyectos') };
-    }
+      return { success: true, message: data.message, serverTimestamp: data.serverTimestamp, results: validatePushResults(data.results, ids, 'project').map(outcomeWithGroupsOnly) };
+    });
   }
 
-  /**
-   * Eliminar un proyecto en el servidor (Soft-Delete a papelera o eliminación definitiva física)
-   */
-  static async deleteProject(serverUrl: string, token: string, projectId: string, permanent: boolean = false, baseVersion?: number): Promise<boolean> {
-    const versionQuery = baseVersion !== undefined ? `&baseVersion=${baseVersion}` : '';
-    return this.sendOk(serverUrl, token, 'DELETE', `/api/projects/${encodeURIComponent(projectId)}?permanent=${permanent}${versionQuery}`);
+  /** Eliminar un proyecto en el servidor: a la papelera o, con `permanent`, definitivamente. */
+  static async deleteProject(serverUrl: string, token: string, projectId: string, permanent = false, baseVersion?: number): Promise<boolean> {
+    return this.sendOk(serverUrl, token, 'DELETE', `/api/projects/${encodeURIComponent(projectId)}?permanent=${permanent}${baseVersion !== undefined ? `&baseVersion=${baseVersion}` : ''}`);
   }
 
-  /**
-   * Restaurar un proyecto desde la papelera de reciclaje en el servidor
-   */
   static async restoreProject(serverUrl: string, token: string, projectId: string, baseVersion?: number): Promise<boolean> {
     return this.sendOk(serverUrl, token, 'POST', `/api/projects/${encodeURIComponent(projectId)}/restore?baseVersion=${baseVersion ?? ''}`);
   }
 
-  /**
-   * Vaciar toda la papelera de reciclaje en el servidor
-   */
-  static async emptyTrash(serverUrl: string, token: string): Promise<boolean> {
-    return this.sendOk(serverUrl, token, 'DELETE', '/api/trash');
-  }
-
-  /**
-   * Pull: Descargar catálogo global de equipos desde el servidor
-   */
+  /** Pull: Descargar catálogo global de equipos desde el servidor */
   static async pullEquipment(serverUrl: string, token: string, options: TransportOptions = {}): Promise<{ success: boolean; items?: SolarEquipmentItem[]; deletedIds?: string[]; error?: string }> {
-    try {
-      const res = options.transport === 'idle'
-        ? await this.sendWithIdleTimeout(serverUrl, token, 'GET', '/api/equipment', undefined, 'La descarga del catálogo', {}, options)
-        : await this.send(serverUrl, token, 'GET', '/api/equipment');
-      const { data, error } = await this.readSuccess(res, 'Error al descargar catálogo de equipos');
-      return error ? { success: false, error } : { success: true, items: data.items || [], deletedIds: data.deletedIds || [] };
-    } catch (err: any) {
-      return { success: false, error: networkErrorMessage(err, 'Error de conexión al obtener equipos') };
-    }
+    return attempt('Error de conexión al obtener equipos', async () => {
+      const data = await readSuccess(await this.send(serverUrl, token, '/api/equipment', { label: 'La descarga del catálogo', options }), 'Error al descargar catálogo de equipos');
+      return { success: true, items: data.items || [], deletedIds: data.deletedIds || [] };
+    });
   }
 
-  /**
-   * Push: Subir lote de equipos locales hacia el servidor
-   */
+  /** Push: Subir lote de equipos locales hacia el servidor */
   static async pushEquipmentBatch(serverUrl: string, token: string, items: SolarEquipmentItem[]): Promise<{ success: boolean; count?: number; results?: EquipmentPushOutcome[]; error?: string }> {
-    try {
-      const { data, error } = await this.readSuccess(await this.send(serverUrl, token, 'POST', '/api/equipment/batch', { items }), 'Error al subir equipos');
-      if (error) return { success: false, error };
+    return attempt('Error de conexión al enviar equipos', async () => {
+      const data = await readSuccess(await this.send(serverUrl, token, '/api/equipment/batch', { method: 'POST', body: { items } }), 'Error al subir equipos');
       return { success: true, count: data.count, results: validatePushResults(data.results, items.map((item) => item.id), 'item') };
-    } catch (err: any) {
-      return { success: false, error: networkErrorMessage(err, 'Error de conexión al enviar equipos') };
-    }
+    });
   }
 
-  /**
-   * Delete: Eliminar un equipo del catálogo en el servidor
-   */
   static async deleteEquipment(serverUrl: string, token: string, equipmentId: string, baseVersion?: number): Promise<boolean> {
     return this.sendOk(serverUrl, token, 'DELETE', `/api/equipment/${encodeURIComponent(equipmentId)}${baseVersion !== undefined ? `?baseVersion=${baseVersion}` : ''}`);
   }
 
   /**
    * Registros de precio (ADR 0006). Un 404 significa «API sin esta función»: `unsupported`, sin mensaje de error, y el
-   * llamador conserva su cola.
+   * llamador conserva su cola. `doing` completa los textos de fallo.
    */
-  static async pushPriceObservations(serverUrl: string, token: string, batch: PriceObservationBatch): Promise<PriceBatchOutcome> {
+  private static async prices<T extends object>(serverUrl: string, token: string, path: string, doing: string, read: (data: any) => T, request?: ApiRequest): Promise<({ status: 'ok' } & T) | Unavailable> {
     try {
-      const res = await this.send(serverUrl, token, 'POST', '/api/equipment-prices/batch', batch);
+      const res = await this.send(serverUrl, token, `/api/equipment-prices${path}`, request);
       if (res.status === 404) return { status: 'unsupported' };
-      const { data, error } = await this.readSuccess(res, 'Error al enviar registros de precio');
-      if (error) return { status: 'error', error };
-      return { status: 'ok', observations: priceItemResults(data.observations), voids: priceItemResults(data.voids) };
-    } catch (err: any) {
-      return { status: 'error', error: networkErrorMessage(err, 'Error de conexión al enviar registros de precio') };
+      return { status: 'ok', ...read(await readSuccess(res, `Error al ${doing}`)) };
+    } catch (err) {
+      return { status: 'error', error: networkErrorMessage(err, `Error de conexión al ${doing}`) };
     }
   }
 
+  static async pushPriceObservations(serverUrl: string, token: string, batch: PriceObservationBatch): Promise<PriceBatchOutcome> {
+    return this.prices(serverUrl, token, '/batch', 'enviar registros de precio', (data) => ({ observations: priceItemResults(data.observations), voids: priceItemResults(data.voids) }), { method: 'POST', body: batch });
+  }
+
   /** Precio genérico vigente por equipo (`GET /api/equipment-prices/generic`). */
-  static async fetchGenericPrices(serverUrl: string, token: string): Promise<{ status: 'ok'; prices: Record<string, GenericPriceInfo> } | { status: 'unsupported' } | { status: 'error'; error: string }> {
-    try {
-      const res = await this.send(serverUrl, token, 'GET', '/api/equipment-prices/generic');
-      if (res.status === 404) return { status: 'unsupported' };
-      const { data, error } = await this.readSuccess(res, 'Error al descargar precios genéricos');
-      if (error) return { status: 'error', error };
+  static async fetchGenericPrices(serverUrl: string, token: string): Promise<{ status: 'ok'; prices: Record<string, GenericPriceInfo> } | Unavailable> {
+    return this.prices(serverUrl, token, '/generic', 'descargar precios genéricos', (data) => {
       const prices: Record<string, GenericPriceInfo> = {};
       for (const [id, raw] of Object.entries((data.prices && typeof data.prices === 'object' ? data.prices : {}) as Record<string, any>)) {
         if (raw && Number.isFinite(raw.priceUSD) && raw.priceUSD > 0 && typeof raw.observedAt === 'string' && isObservationId(raw.observationId))
           prices[id] = { priceUSD: raw.priceUSD, observedAt: raw.observedAt, observationId: raw.observationId };
       }
-      return { status: 'ok', prices };
-    } catch (err: any) {
-      return { status: 'error', error: networkErrorMessage(err, 'Error de conexión al descargar precios genéricos') };
-    }
+      return { prices };
+    });
   }
 
   /** Historial de un equipo, más recientes primero, paginado por `seq` (`before`). */
-  static async fetchPriceHistory(serverUrl: string, token: string, equipmentId: string, options: { limit?: number; before?: number | null; filter?: PriceHistoryFilter } = {}): Promise<{ status: 'ok'; observations: EquipmentPriceObservation[]; nextBefore: number | null; suppliers?: string[] } | { status: 'unsupported' } | { status: 'error'; error: string }> {
-    try {
-      const query = new URLSearchParams({ equipmentId });
-      if (options.limit !== undefined) query.set('limit', String(options.limit));
-      if (options.before !== undefined && options.before !== null) query.set('before', String(options.before));
-      // Sin filtro la consulta es la de siempre; una API anterior a los filtros los ignora (la vista vuelve a filtrar).
-      for (const [key, value] of priceHistoryFilterParams(options.filter ?? {})) query.append(key, value);
-      const res = await this.send(serverUrl, token, 'GET', `/api/equipment-prices?${query.toString()}`);
-      if (res.status === 404) return { status: 'unsupported' };
-      const { data, error } = await this.readSuccess(res, 'Error al descargar el historial de precios');
-      if (error) return { status: 'error', error };
-      const suppliers = Array.isArray(data.suppliers) ? data.suppliers.filter((name: unknown): name is string => typeof name === 'string') : undefined;
-      return { status: 'ok', observations: Array.isArray(data.observations) ? data.observations : [], nextBefore: Number.isSafeInteger(data.nextBefore) ? data.nextBefore : null, ...(suppliers ? { suppliers } : {}) };
-    } catch (err: any) {
-      return { status: 'error', error: networkErrorMessage(err, 'Error de conexión al descargar el historial de precios') };
-    }
+  static async fetchPriceHistory(serverUrl: string, token: string, equipmentId: string, options: { limit?: number; before?: number | null; filter?: PriceHistoryFilter } = {}): Promise<{ status: 'ok'; observations: EquipmentPriceObservation[]; nextBefore: number | null; suppliers?: string[] } | Unavailable> {
+    const query = new URLSearchParams({ equipmentId });
+    if (options.limit !== undefined) query.set('limit', String(options.limit));
+    if (options.before !== undefined && options.before !== null) query.set('before', String(options.before));
+    // Sin filtro la consulta es la de siempre; una API anterior a los filtros los ignora (la vista vuelve a filtrar).
+    for (const [key, value] of priceHistoryFilterParams(options.filter ?? {})) query.append(key, value);
+    return this.prices(serverUrl, token, `?${query.toString()}`, 'descargar el historial de precios', (data) => ({
+      observations: (Array.isArray(data.observations) ? data.observations : []) as EquipmentPriceObservation[],
+      nextBefore: (Number.isSafeInteger(data.nextBefore) ? data.nextBefore : null) as number | null,
+      ...(Array.isArray(data.suppliers) ? { suppliers: data.suppliers.filter((name: unknown): name is string => typeof name === 'string') as string[] } : {}),
+    }));
   }
 
-  /**
-   * Helper defensivo para procesar respuestas JSON evitando SyntaxError por respuestas HTML/texto plano
-   */
-  private static async safeJsonParse<T = any>(res: Response, fallbackError: string): Promise<{ ok: boolean; data: T; error?: string }> {
-    const text = await res.text();
-    let data: any = {};
-    try {
-      data = JSON.parse(text);
-    } catch {
-      return {
-        ok: false,
-        data: {} as T,
-        error: !res.ok
-          ? `El servidor retornó error HTTP ${res.status} (${res.statusText || 'No disponible'})`
-          : 'Respuesta inválida del servidor (formato no JSON)',
-      };
-    }
-
-    if (!res.ok || data.success === false) {
-      return {
-        ok: false,
-        data,
-        error: data?.error || fallbackError,
-      };
-    }
-
-    return { ok: true, data };
+  /** Pull: Descargar matriz tarifaria eléctrica (SIE / CEPM) desde el servidor */
+  static async fetchTariffMatrix(serverUrl: string, token: string, options: TransportOptions = {}): Promise<{ success: boolean; matrix?: GlobalTariffMatrix | null; error?: string }> {
+    return attempt('Error de conexión al obtener tarifas', async () => {
+      const data = await readTariffs(await apiFetch(serverUrl, token, '/api/tariffs', { label: 'La descarga de tarifas', options }), 'Error al descargar tarifas del servidor');
+      return { success: true, matrix: data.matrix || null };
+    });
   }
 
-  /**
-   * Pull: Descargar matriz tarifaria eléctrica (SIE / CEPM) desde el servidor
-   */
-  static async fetchTariffMatrix(serverUrl: string, token: string, options: TransportOptions = {}): Promise<{ success: boolean; matrix?: import('../types/tariffs').GlobalTariffMatrix | null; error?: string }> {
-    const base = this.cleanUrl(serverUrl);
-    try {
-      const call = (signal?: AbortSignal) => fetchWithSessionRetry(`${base}/api/tariffs`, {
-        method: 'GET',
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
-        ...(signal ? { signal } : {}),
-      });
-      const res = options.transport === 'idle' ? await fetchWithIdleTimeout(call, 'La descarga de tarifas', options) : await call();
-
-      const parsed = await this.safeJsonParse(res, 'Error al descargar tarifas del servidor');
-      if (!parsed.ok) {
-        return { success: false, error: parsed.error };
-      }
-
-      return {
-        success: true,
-        matrix: parsed.data.matrix || null,
-      };
-    } catch (err: any) {
-      return { success: false, error: networkErrorMessage(err, 'Error de conexión al obtener tarifas') };
-    }
-  }
-
-  /**
-   * Push: Sincronizar matriz tarifaria eléctrica con el servidor
-   */
-  static async syncTariffMatrix(serverUrl: string, token: string, matrix: import('../types/tariffs').GlobalTariffMatrix): Promise<{ success: boolean; message?: string; error?: string }> {
-    const base = this.cleanUrl(serverUrl);
-    try {
-      const res = await fetchWithSessionRetry(`${base}/api/tariffs/sync`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ matrix }),
-      });
-
-      const parsed = await this.safeJsonParse(res, 'Error al guardar tarifas en el servidor');
-      if (!parsed.ok) {
-        return { success: false, error: parsed.error };
-      }
-
-      return {
-        success: true,
-        message: parsed.data.message || 'Tarifas sincronizadas correctamente',
-      };
-    } catch (err: any) {
-      return { success: false, error: networkErrorMessage(err, 'Error de conexión al subir tarifas') };
-    }
+  /** Push: Sincronizar matriz tarifaria eléctrica con el servidor */
+  static async syncTariffMatrix(serverUrl: string, token: string, matrix: GlobalTariffMatrix): Promise<{ success: boolean; message?: string; error?: string }> {
+    return attempt('Error de conexión al subir tarifas', async () => {
+      const data = await readTariffs(await apiFetch(serverUrl, token, '/api/tariffs/sync', { method: 'POST', body: { matrix } }), 'Error al guardar tarifas en el servidor');
+      return { success: true, message: data.message || 'Tarifas sincronizadas correctamente' };
+    });
   }
 }

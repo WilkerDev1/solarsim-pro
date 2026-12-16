@@ -128,23 +128,12 @@ export const PDFDesignControls: React.FC<PDFDesignControlsProps> = ({
           {PDF_COLOR_THEMES.map((theme) => {
             const isActive = layout.theme.id === theme.id;
             return (
-              <button
-                key={theme.id}
-                type="button"
-                onClick={() => layout.setTheme(theme)}
-                title={theme.name}
-                className={`h-11 rounded-xl flex flex-col overflow-hidden border-2 transition-all cursor-pointer relative ${
-                  isActive ? 'border-emerald-500 ring-2 ring-emerald-500/40 scale-105 shadow-md' : isDark ? 'border-[#2e2e3a] opacity-70 hover:opacity-100' : 'border-slate-200 opacity-80 hover:opacity-100'
-                }`}
-              >
+              <button key={theme.id} type="button" onClick={() => layout.setTheme(theme)} title={theme.name}
+                className={`h-11 rounded-xl flex flex-col overflow-hidden border-2 transition-all cursor-pointer relative ${isActive ? 'border-emerald-500 ring-2 ring-emerald-500/40 scale-105 shadow-md' : isDark ? 'border-[#2e2e3a] opacity-70 hover:opacity-100' : 'border-slate-200 opacity-80 hover:opacity-100'}`}>
                 <span className="flex-1 w-full" style={{ backgroundColor: theme.primary }} />
                 <span className="flex-1 w-full" style={{ backgroundColor: theme.secondary }} />
                 <span className="flex-1 w-full" style={{ backgroundColor: theme.tertiary || theme.barColor }} />
-                {isActive && (
-                  <div className="absolute inset-0 flex items-center justify-center bg-black/20">
-                    <Check className="w-3.5 h-3.5 text-white drop-shadow" />
-                  </div>
-                )}
+                {isActive && (<div className="absolute inset-0 flex items-center justify-center bg-black/20"><Check className="w-3.5 h-3.5 text-white drop-shadow" /></div>)}
               </button>
             );
           })}
@@ -164,16 +153,8 @@ export const PDFDesignControls: React.FC<PDFDesignControlsProps> = ({
 
       <div className="space-y-3">
         <h3 className={SECTION_TITLE}>Marca de agua</h3>
-        <LogoField
-          label="Imagen de marca de agua"
-          hint="Emblema o logo centrado (PNG transparente)."
-          field="watermarkLogoBase64"
-          preview={cust.watermarkLogoBase64 || ELECTSUN_EMBLEM_WATERMARK_BASE64}
-          overridden={!!cust.watermarkLogoBase64}
-          darkPreview={false}
-          project={project}
-          update={updateDocumentCustomization}
-        />
+        <LogoField label="Imagen de marca de agua" hint="Emblema o logo centrado (PNG transparente)." field="watermarkLogoBase64" preview={cust.watermarkLogoBase64 || ELECTSUN_EMBLEM_WATERMARK_BASE64}
+          overridden={!!cust.watermarkLogoBase64} darkPreview={false} project={project} update={updateDocumentCustomization} />
         <div>
           <div className="flex items-center justify-between">
             <label className="text-[10px] font-bold uppercase text-slate-700 dark:text-zinc-300">Opacidad</label>
@@ -197,9 +178,7 @@ export const PDFDesignControls: React.FC<PDFDesignControlsProps> = ({
 
       <div className="p-3 rounded-2xl border bg-gradient-to-br from-indigo-50/70 to-slate-50 border-indigo-200/80 dark:from-[#181822] dark:to-[#181822] dark:border-[#2e2e42] space-y-2.5">
         <div className="flex items-start gap-2.5">
-          <div className="w-7 h-7 rounded-xl bg-indigo-600 flex items-center justify-center shrink-0">
-            <BookmarkCheck className="w-4 h-4 text-amber-300" />
-          </div>
+          <div className="w-7 h-7 rounded-xl bg-indigo-600 flex items-center justify-center shrink-0"><BookmarkCheck className="w-4 h-4 text-amber-300" /></div>
           <div>
             <h4 className="text-xs font-black uppercase tracking-tight text-slate-900 dark:text-zinc-100">Plantilla de la empresa</h4>
             <p className="text-[10.5px] leading-relaxed mt-0.5 text-slate-600 dark:text-zinc-400">
@@ -208,29 +187,23 @@ export const PDFDesignControls: React.FC<PDFDesignControlsProps> = ({
           </div>
         </div>
         <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => {
+          <button type="button" onClick={() => {
               const before = useSimulationStore.getState().documentTemplatesByCompany;
               (saveCurrentProjectAsDefaultDocumentTemplate ?? useSimulationStore.getState().saveCurrentProjectAsDefaultDocumentTemplate)();
               setTemplateSaved(before !== useSimulationStore.getState().documentTemplatesByCompany);
               setTimeout(() => setTemplateSaved(false), 2500);
             }}
-            className={`flex-1 py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 shadow-md cursor-pointer active:scale-95 text-white ${templateSaved ? 'bg-emerald-600' : 'bg-indigo-600 hover:bg-indigo-500'}`}
-          >
+            className={`flex-1 py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 shadow-md cursor-pointer active:scale-95 text-white ${templateSaved ? 'bg-emerald-600' : 'bg-indigo-600 hover:bg-indigo-500'}`}>
             {templateSaved ? <Check className="w-3.5 h-3.5" /> : <Save className="w-3.5 h-3.5 text-amber-300" />}
             <span>{templateSaved ? '¡Plantilla guardada!' : 'Guardar toda la propuesta'}</span>
           </button>
-          <button
-            type="button"
-            onClick={async () => {
+          <button type="button" onClick={async () => {
               if (await confirmAction({ title: 'Restablecer plantilla', message: '¿Deseas restablecer la plantilla predeterminada de propuestas a los valores de fábrica originales?', confirmLabel: 'Restablecer', tone: 'danger' })) {
                 (resetDefaultDocumentCustomization ?? useSimulationStore.getState().resetDefaultDocumentCustomization)();
               }
             }}
             className="py-2 px-2.5 rounded-xl text-xs font-semibold flex items-center gap-1 border cursor-pointer bg-white border-slate-300 text-slate-700 hover:bg-slate-100 dark:bg-[#222230] dark:border-[#36364a] dark:text-zinc-300"
-            title="Restablecer plantilla a los valores de fábrica"
-          >
+            title="Restablecer plantilla a los valores de fábrica">
             <RotateCcw className="w-3.5 h-3.5 text-zinc-400" />
             <span className="text-[11px]">Fábrica</span>
           </button>

@@ -25,10 +25,7 @@ export interface LocalMcpServerOptions {
   cardHtml?: (type: McpAppCardType) => string | undefined;
 }
 
-export interface McpClientInfo {
-  name: string;
-  lastSeenAt: string;
-}
+export interface McpClientInfo { name: string; lastSeenAt: string; }
 
 const safeLabel = (value: unknown): string | undefined => {
   if (typeof value !== 'string') return undefined;
@@ -45,13 +42,9 @@ export class LocalMcpServer {
 
   constructor(private readonly options: LocalMcpServerOptions) {}
 
-  get running(): boolean {
-    return this.http?.listening === true;
-  }
+  get running(): boolean { return this.http?.listening === true; }
 
-  get port(): number {
-    return this.boundPort;
-  }
+  get port(): number { return this.boundPort; }
 
   clients(): McpClientInfo[] {
     const byName = new Map<string, number>();
@@ -60,9 +53,7 @@ export class LocalMcpServer {
   }
 
   /** Forgets known clients (token rotation: they must authenticate again). */
-  resetSessions(): void {
-    this.sessions.clear();
-  }
+  resetSessions(): void { this.sessions.clear(); }
 
   start(port: number): Promise<number> {
     if (this.http) return Promise.resolve(this.boundPort);
@@ -84,9 +75,7 @@ export class LocalMcpServer {
       });
     });
     this.starting = pending;
-    const settled = () => {
-      if (this.starting === pending) this.starting = null;
-    };
+    const settled = () => { if (this.starting === pending) this.starting = null; };
     pending.then(settled, settled);
     return pending;
   }
@@ -170,8 +159,7 @@ export class LocalMcpServer {
   private identify(req: http.IncomingMessage, res: http.ServerResponse, body: unknown): string {
     const messages = Array.isArray(body) ? body : [body];
     const init = messages.find((m) => m && typeof m === 'object' && (m as { method?: unknown }).method === 'initialize') as
-      | { params?: { clientInfo?: { name?: unknown } } }
-      | undefined;
+      | { params?: { clientInfo?: { name?: unknown } } } | undefined;
     if (init) {
       const name = safeLabel(init.params?.clientInfo?.name) ?? 'mcp';
       const id = randomUUID();

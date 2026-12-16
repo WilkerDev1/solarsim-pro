@@ -1,20 +1,16 @@
 import { isProposalLink } from "../../../shared/proposalLinks.js";
-import {
-  commercialCopy,
-  isProposalCommercial,
-  reportContent,
-} from "../../../shared/proposalCommercial.js";
+import { commercialCopy, isProposalCommercial, reportContent } from "../../../shared/proposalCommercial.js";
 import { migrateLegacySpecs } from "../../../shared/equipment/index.js";
-import { isWriterRole } from "../../../shared/permissions.js";
 import { resolveMembership } from "../membership.js";
-import { lockCurrentMembership } from "../membership.js";
 import { readObjectBody } from "../request.js";
 import { touchLastSeen } from "../security.js";
 import type { Hono } from "hono";
-import type { Dependencies } from "../dependencies.js";
+import type { PoolClient } from "pg";
+import type { AuthUser, Dependencies } from "../dependencies.js";
+import { isVersion, orgRoutes, refuse, type OrgRequest } from "../http/orgRoute.js";
+import { advisoryLock, many, one, syncCursor, type Row } from "../sql.js";
 import {
   canonicalProject,
-  checkpoint,
   hardDelete,
   isLegacyCommercialReport,
   lockOrganization,
@@ -22,748 +18,350 @@ import {
   type ProjectRow,
 } from "./projectRepository.js";
 import { projectJson } from "./documentAssets.js";
-const validId = (id: unknown): id is string =>
-  typeof id === "string" && id.length > 0 && id.length <= 128;
+import { findHistoryEntry, listProjectHistory } from "./projectHistory.js";
+import { PROJECT_HISTORY_LIMITS } from "../../../shared/projectHistory.js";
+import { clientLinkIsValid, folderLinkIsValid } from "./links.js";
+
+const validId = (id: unknown, max = 64): id is string => typeof id === "string" && id.length > 0 && id.length <= max;
+/** `SELECT` of one proposal of the organization. */
+const PROJECT = "SELECT * FROM projects WHERE id=$1 AND organization_id=$2";
+
+type Conflict = { reason: string; row?: ProjectRow };
+
+/** Commercial state: well formed, with a salesperson of the organization and a history that is only appended. */
+async function commercialConflict(db: PoolClient, user: AuthUser, input: Row, existing?: ProjectRow) {
+  const { commercial } = input;
+  if (commercial === undefined) return null;
+  if (!isProposalCommercial(commercial)) return "invalid_commercial";
+  const saved = existing?.data_json.commercial;
+  const isMember = async (id: string) => !!(await resolveMembership(db, id, user.organizationId));
+  // A legacy proposal already attributes ownership to its stored author.
+  // Preserve that identity on first migration, even after deactivation.
+  const previousOwnerId = saved ? saved.ownerId : existing?.created_by_id;
+  if (commercial.ownerId && commercial.ownerId !== previousOwnerId && !(await isMember(commercial.ownerId)))
+    return "invalid_commercial_owner";
+  if (!commercial.reports) return null;
+  const prior: any[] = saved?.reports || [];
+  const content = (report: any) => JSON.stringify(reportContent(report));
+  const rewritten = commercial.reports.some(
+    (report: any) =>
+      report.projectId !== input.id || prior.some((old) => old.id === report.id && content(old) !== content(report)),
+  );
+  if (rewritten || new Set([...prior, ...commercial.reports].map((report: any) => report.id)).size > 500)
+    return "invalid_commercial_report";
+  for (const report of commercial.reports)
+    if (
+      report.ownerId &&
+      !prior.some((old) => old.id === report.id) &&
+      !isLegacyCommercialReport(report, existing) &&
+      !(await isMember(report.ownerId))
+    )
+      return "invalid_commercial_owner";
+  return null;
+}
+
+/** The parent chain must exist, be alive and never loop; an unchanged parent may have gone to the trash. */
+async function parentIsValid(db: PoolClient, user: AuthUser, input: Row, existing?: ProjectRow): Promise<boolean> {
+  if (!isProposalLink(input.proposalLink)) return false;
+  let cursor = input.proposalLink.parentId;
+  const unchanged = cursor === existing?.data_json.proposalLink?.parentId;
+  const visited = new Set([input.id]);
+  while (cursor) {
+    if (visited.has(cursor) || visited.size > 50) return false;
+    visited.add(cursor);
+    const parent: ProjectRow | undefined = await one<ProjectRow>(db, PROJECT, [cursor, user.organizationId]);
+    if (!parent || parent.is_deleted) return unchanged;
+    cursor = parent.data_json.proposalLink?.parentId;
+  }
+  return true;
+}
+
+/** Why a pushed proposal cannot be stored, whatever its version; `row` when the client should see the saved one. */
+async function findConflict(
+  db: PoolClient,
+  user: AuthUser,
+  input: Row,
+  existing?: ProjectRow,
+): Promise<Conflict | null> {
+  if (await one(db, "SELECT id FROM project_tombstones WHERE id=$1", [input.id])) return { reason: "deleted" };
+  const foreign = (organizationId?: string) => !!organizationId && organizationId !== user.organizationId;
+  if (foreign(input.organizationId) || (existing && foreign(existing.organization_id)))
+    return { reason: "organization_mismatch" };
+  const commercial = await commercialConflict(db, user, input, existing);
+  if (commercial) return { reason: commercial, row: existing };
+  if (input.proposalLink !== undefined && !(await parentIsValid(db, user, input, existing)))
+    return { reason: "invalid_proposal_link", row: existing };
+  if (input.folderId != null) {
+    if (!validId(input.folderId)) return { reason: "invalid_folder" };
+    const unchanged = existing?.data_json?.folderId === input.folderId && !input.forceNewVersion;
+    if (!(await folderLinkIsValid(db, user, input.folderId, unchanged)))
+      return { reason: "invalid_folder", row: existing };
+  }
+  if (input.clientId != null && !(validId(input.clientId) && (await clientLinkIsValid(db, user, input.clientId))))
+    return { reason: "invalid_client", row: existing };
+  if (!existing || input.forceNewVersion) return null;
+  if (!isVersion(input.baseVersion)) return { reason: "base_version_required", row: existing };
+  // forceOverwrite never bypasses CAS; the conflict resolver must acknowledge the current server version first.
+  return input.baseVersion !== existing.version ? { reason: "version_conflict", row: existing } : null;
+}
+
+async function pushProject(db: PoolClient, user: AuthUser, input: Row): Promise<Row> {
+  const existing = await one<ProjectRow>(db, "SELECT * FROM projects WHERE id=$1 FOR UPDATE", [input.id]);
+  const conflict = await findConflict(db, user, input, existing);
+  if (conflict)
+    return {
+      ...{ id: input.id, originalId: input.id, status: "conflict", reason: conflict.reason },
+      localVersion: input.baseVersion ?? null,
+      ...(conflict.row && {
+        ...serverState(conflict.row),
+        lastModifiedByName: conflict.row.last_modified_by_name,
+        lastModifiedAt: conflict.row.updated_at.toISOString(),
+      }),
+    };
+  if (existing && input.forceNewVersion) {
+    const id = `${input.id.slice(0, 80)}-fork-${crypto.randomUUID()}`;
+    const project = await saveProject(db, user, {
+      ...input,
+      id,
+      // A fork is a new proposal, so it takes the server clock rather than the original's creation date.
+      createdAt: undefined,
+      forceNewVersion: false,
+      commercial: commercialCopy(input, user),
+      proposalLink: { parentId: input.id },
+    });
+    return { id, originalId: input.id, status: "forked", version: 1, project };
+  }
+  const project = await saveProject(db, user, input, existing);
+  const status = existing ? "updated" : "created";
+  return { id: input.id, originalId: input.id, status, version: project.version, project };
+}
+
+/** Stable order across tenants (locks), then parents before their children. */
+function publishingOrder(projects: Row[]): Row[] {
+  const rank = (input: Row, seen = new Set<string>()): number => {
+    if (seen.has(input.id)) return 0;
+    seen.add(input.id);
+    const parent = projects.find((p) => p.id === input.proposalLink?.parentId);
+    return parent ? 1 + rank(parent, seen) : 0;
+  };
+  return [...projects].sort((a, b) => rank(a) - rank(b) || a.id.localeCompare(b.id));
+}
+
+const serverState = (row: ProjectRow) => ({ serverVersion: row.version, serverProject: canonicalProject(row) });
+type Answer = { body: object; status?: 409 };
+const saved = (project: Row): Answer => ({ body: { success: true, version: project.version, project } });
+/** Returned before anything is written, so the commit that follows changes nothing. */
+const stale = (row: ProjectRow, error: string): Answer => ({ status: 409, body: { error, ...serverState(row) } });
+
 export function registerProjectsRoutes(app: Hono, deps: Dependencies): void {
-  const { pool, authenticate } = deps;
-  app.post("/api/sync/pull", async (c) => {
-    const user = await authenticate(c);
-    if (!user) return c.json({ error: "No autorizado" }, 401);
-    const body = await readObjectBody(c).catch((): Record<string, any> => ({}));
+  const { pool } = deps;
+  const api = orgRoutes(app, deps);
+  const json = ({ c, user }: OrgRequest, body: object, status?: number) =>
+    projectJson(c, pool, user.organizationId, body, status);
+  /** Every project transaction takes the organization's project lock before the membership. */
+  const projectTx = <T>({ user, tx }: OrgRequest, run: (db: PoolClient) => Promise<T>) =>
+    tx(run, { lock: (db) => lockOrganization(db, user.organizationId) });
+  const notFound = () => refuse(404, "Proyecto no encontrado");
+
+  /** A write over the proposal `:id` that the client edited at `baseVersion`; a 409 carries the server's one. */
+  const changeProject = async (
+    request: OrgRequest,
+    options: { baseVersion: unknown; stale: string; missing?: (db: PoolClient) => Promise<Answer | null> },
+    change: (db: PoolClient, row: ProjectRow) => Promise<Answer>,
+  ): Promise<Response> => {
+    const answer = await projectTx(request, async (db) => {
+      const row = await one<ProjectRow>(db, `${PROJECT} FOR UPDATE`, [request.id, request.user.organizationId]);
+      if (!row) return (await options.missing?.(db)) ?? notFound();
+      return options.baseVersion === row.version ? change(db, row) : stale(row, options.stale);
+    });
+    return json(request, answer.body, answer.status);
+  };
+
+  api.post("/api/sync/pull", async (request) => {
+    const { c, user } = request;
+    const body = await readObjectBody(c).catch((): Row => ({}));
     const since = body.lastSyncTimestamp ?? "1970-01-01T00:00:00.000Z";
-    if (typeof since !== "string" || !Number.isFinite(Date.parse(since)))
-      return c.json({ error: "Cursor inválido" }, 400);
-    const client = await pool.connect();
-    try {
-      await client.query("BEGIN");
-      await lockOrganization(client, user.organizationId);
-      const denied = await lockCurrentMembership(client, user, false);
-      if (denied) {
-        await client.query("ROLLBACK");
-        return c.json({ error: "La sesión o los permisos cambiaron" }, denied);
-      }
-      await hardDelete(client, user, "expired");
-      const cursor = (
-        await client.query(
-          "SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') as cursor",
-        )
-      ).rows[0].cursor;
-      const rows = await client.query<ProjectRow>(
+    if (typeof since !== "string" || !Number.isFinite(Date.parse(since))) refuse(400, "Cursor inválido");
+    const pulled = await projectTx(request, async (db) => {
+      await hardDelete(db, user, "expired");
+      const cursor = await syncCursor(db);
+      const rows = await many<ProjectRow>(
+        db,
         "SELECT * FROM projects WHERE organization_id=$1 AND updated_at >= $2::timestamptz AND updated_at <= $3::timestamptz ORDER BY updated_at, id",
         [user.organizationId, since, cursor],
       );
       // Tombstones are permanent and returned in full: a machine offline for years still cannot resurrect a purged document.
-      const tombstones = await client.query(
-        "SELECT id FROM project_tombstones WHERE organization_id=$1",
-        [user.organizationId],
-      );
-      await client.query("COMMIT");
-      // Activity of the account (agents excluded): throttled, never `version` nor `updated_at`. On this same connection:
-      // asking the pool for another one while holding this would exhaust it under concurrent pulls.
-      if (!user.agent) await touchLastSeen(client, user.id);
-      return projectJson(c, pool, user.organizationId, {
+      const tombstones = await many(db, "SELECT id FROM project_tombstones WHERE organization_id=$1", [
+        user.organizationId,
+      ]);
+      return {
         success: true,
         serverTimestamp: cursor,
-        projects: rows.rows.map(canonicalProject),
-        deletedIds: tombstones.rows.map((r) => r.id),
-        count: rows.rows.length,
-      });
-    } catch (error) {
-      await client.query("ROLLBACK");
-      throw error;
-    } finally {
-      client.release();
-    }
+        projects: rows.map(canonicalProject),
+        deletedIds: tombstones.map((r) => r.id),
+        count: rows.length,
+      };
+    });
+    // Activity of the account (agents excluded): throttled, never `version` nor `updated_at`. The pull's connection is
+    // already back in the pool: asking for another one while holding it would exhaust the pool under concurrent pulls.
+    if (!user.agent) await touchLastSeen(pool, user.id);
+    return json(request, pulled);
   });
-  app.post("/api/sync/push", async (c) => {
-    const user = await authenticate(c);
-    if (!user) return c.json({ error: "No autorizado" }, 401);
-    if (user.role === "LECTOR")
-      return c.json({ error: "Permisos insuficientes" }, 403);
-    const { projects } = await readObjectBody(c);
+
+  api.post("/api/sync/push", { role: "writer" }, async (request) => {
+    const { projects } = await request.body();
     if (
       !Array.isArray(projects) ||
       projects.length > 200 ||
-      projects.some((p) => !p || !validId(p.id) || !p.client || !p.specs)
+      projects.some((p) => !p || !validId(p.id, 128) || !p.client || !p.specs)
     )
-      return c.json({ error: "Lote de proyectos inválido (máximo 200)" }, 400);
-    const client = await pool.connect();
-    const results: Record<string, any>[] = [];
-    try {
-      await client.query("BEGIN");
-      await lockOrganization(client, user.organizationId);
-      const denied = await lockCurrentMembership(client, user, true);
-      if (denied) {
-        await client.query("ROLLBACK");
-        return c.json({ error: "La sesión o los permisos cambiaron" }, denied);
-      }
-      // Lock IDs in a stable order across tenants, then publish parents before their children.
-      const ordered = [...projects].sort((a, b) => a.id.localeCompare(b.id));
-      for (const input of ordered)
-        await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [
-          `solarsim-project-id:${input.id}`,
-        ]);
-      const rank = (input: any, seen = new Set<string>()): number => {
-        if (seen.has(input.id)) return 0;
-        seen.add(input.id);
-        const parent = ordered.find(
-          (p) => p.id === input.proposalLink?.parentId,
+      refuse(400, "Lote de proyectos inválido (máximo 200)");
+    const results = await projectTx(request, async (db) => {
+      for (const { id } of [...projects].sort((a, b) => a.id.localeCompare(b.id)))
+        await advisoryLock(db, `solarsim-project-id:${id}`);
+      const done: Row[] = [];
+      for (const input of publishingOrder(projects)) done.push(await pushProject(db, request.user, input));
+      return done;
+    });
+    const syncedCount = results.filter((r) => r.status !== "conflict").length;
+    return json(request, { success: true, results, syncedCount });
+  });
+
+  api.delete("/api/projects/:id", { role: "writer" }, (request) => {
+    const { c, user, id } = request;
+    const missing = async (db: PoolClient) => {
+      const sql = "SELECT id FROM project_tombstones WHERE id=$1 AND organization_id=$2";
+      return (await one(db, sql, [id, user.organizationId])) ? { body: { success: true, deletedIds: [id] } } : null;
+    };
+    const baseVersion = Number(c.req.query("baseVersion"));
+    return changeProject(request, { baseVersion, stale: "Actualiza antes de eliminar", missing }, async (db, row) => {
+      if (c.req.query("permanent") !== "true")
+        return saved(
+          row.is_deleted
+            ? canonicalProject(row)
+            : await saveProject(db, user, { ...row.data_json, id, isDeleted: true }, row),
         );
-        return parent ? 1 + rank(parent, seen) : 0;
-      };
-      ordered.sort((a, b) => rank(a) - rank(b) || a.id.localeCompare(b.id));
-      for (const input of ordered) {
-        const existing = (
-          await client.query<ProjectRow>(
-            "SELECT * FROM projects WHERE id=$1 FOR UPDATE",
-            [input.id],
-          )
-        ).rows[0];
-        const deleted =
-          (
-            await client.query(
-              "SELECT id FROM project_tombstones WHERE id=$1",
-              [input.id],
-            )
-          ).rows.length > 0;
-        const conflict = (reason: string, row?: ProjectRow) =>
-          results.push({
-            id: input.id,
-            originalId: input.id,
-            status: "conflict",
-            reason,
-            localVersion: input.baseVersion ?? null,
-            ...(row
-              ? {
-                  serverVersion: row.version,
-                  serverProject: canonicalProject(row),
-                  lastModifiedByName: row.last_modified_by_name,
-                  lastModifiedAt: row.updated_at.toISOString(),
-                }
-              : {}),
-          });
-        if (deleted) {
-          conflict("deleted");
-          continue;
-        }
-        if (
-          (input.organizationId &&
-            input.organizationId !== user.organizationId) ||
-          (existing && existing.organization_id !== user.organizationId)
-        ) {
-          conflict("organization_mismatch");
-          continue;
-        }
-        if (input.commercial !== undefined) {
-          if (!isProposalCommercial(input.commercial)) {
-            conflict("invalid_commercial", existing);
-            continue;
-          }
-          // A legacy proposal already attributes ownership to its stored author.
-          // Preserve that identity on first migration, even after deactivation.
-          const previousOwnerId = existing?.data_json.commercial
-            ? existing.data_json.commercial.ownerId
-            : existing?.created_by_id;
-          if (
-            input.commercial.ownerId &&
-            input.commercial.ownerId !== previousOwnerId &&
-            !(await resolveMembership(
-              client,
-              input.commercial.ownerId,
-              user.organizationId,
-            ))
-          ) {
-            conflict("invalid_commercial_owner", existing);
-            continue;
-          }
-        }
-        if (input.commercial?.reports) {
-          const prior = existing?.data_json.commercial?.reports || [];
-          const invalid = input.commercial.reports.some(
-            (report: any) =>
-              report.projectId !== input.id ||
-              prior.some(
-                (old: any) =>
-                  old.id === report.id &&
-                  JSON.stringify(reportContent(old)) !==
-                    JSON.stringify(reportContent(report)),
-              ),
-          );
-          if (
-            invalid ||
-            new Set(
-              [...prior, ...input.commercial.reports].map(
-                (report: any) => report.id,
-              ),
-            ).size > 500
-          ) {
-            conflict("invalid_commercial_report", existing);
-            continue;
-          }
-          let invalidOwner = false;
-          for (const report of input.commercial.reports)
-            if (
-              report.ownerId &&
-              !prior.some((old: any) => old.id === report.id) &&
-              !isLegacyCommercialReport(report, existing) &&
-              !(await resolveMembership(
-                client,
-                report.ownerId,
-                user.organizationId,
-              ))
-            )
-              invalidOwner = true;
-          if (invalidOwner) {
-            conflict("invalid_commercial_owner", existing);
-            continue;
-          }
-        }
-        if (input.proposalLink !== undefined) {
-          if (!isProposalLink(input.proposalLink)) {
-            conflict("invalid_proposal_link", existing);
-            continue;
-          }
-          let cursor = input.proposalLink.parentId;
-          const visited = new Set([input.id]);
-          let invalid = false;
-          while (cursor) {
-            if (visited.has(cursor) || visited.size > 50) {
-              invalid = true;
-              break;
-            }
-            visited.add(cursor);
-            const parent = (
-              await client.query<ProjectRow>(
-                "SELECT * FROM projects WHERE id=$1 AND organization_id=$2",
-                [cursor, user.organizationId],
-              )
-            ).rows[0];
-            if (!parent || parent.is_deleted) {
-              if (
-                input.proposalLink.parentId ===
-                existing?.data_json.proposalLink?.parentId
-              )
-                break;
-              invalid = true;
-              break;
-            }
-            cursor = parent.data_json.proposalLink?.parentId;
-          }
-          if (invalid) {
-            conflict("invalid_proposal_link", existing);
-            continue;
-          }
-        }
-        // Unknown legacy local folders remain compatible until they are published.
-        // Known server folders must belong to this tenant and remain accessible.
-        if (input.folderId != null) {
-          if (
-            typeof input.folderId !== "string" ||
-            !input.folderId ||
-            input.folderId.length > 64
-          ) {
-            conflict("invalid_folder");
-            continue;
-          }
-          const folders = (
-            await client.query(
-              "SELECT organization_id,visibility,created_by_id,deleted_at FROM project_folders WHERE id=$1",
-              [input.folderId],
-            )
-          ).rows;
-          const ownFolder = folders.find(
-            (folder) => folder.organization_id === user.organizationId,
-          );
-          const unchanged =
-            existing?.data_json?.folderId === input.folderId &&
-            !input.forceNewVersion;
-          if (
-            (folders.length > 0 && !ownFolder) ||
-            ownFolder?.deleted_at ||
-            (ownFolder?.visibility === "private" &&
-              ownFolder.created_by_id !== user.id &&
-              !unchanged)
-          ) {
-            conflict("invalid_folder", existing);
-            continue;
-          }
-        }
-        // Clients created offline stay linkable until they are published.
-        // Known clients must belong to this tenant and must not be deleted.
-        if (input.clientId != null) {
-          if (
-            typeof input.clientId !== "string" ||
-            !input.clientId ||
-            input.clientId.length > 64
-          ) {
-            conflict("invalid_client", existing);
-            continue;
-          }
-          const linked = (
-            await client.query(
-              "SELECT organization_id,deleted_at FROM clients WHERE id=$1",
-              [input.clientId],
-            )
-          ).rows;
-          const ownClient = linked.find(
-            (row) => row.organization_id === user.organizationId,
-          );
-          if ((linked.length > 0 && !ownClient) || ownClient?.deleted_at) {
-            conflict("invalid_client", existing);
-            continue;
-          }
-        }
-        if (existing && input.forceNewVersion) {
-          const id = `${input.id.slice(0, 80)}-fork-${crypto.randomUUID()}`;
-          const project = await saveProject(client, user, {
-            ...input,
-            id,
-            // A fork is a new proposal, so it takes the server clock rather than the original's creation date.
-            createdAt: undefined,
-            forceNewVersion: false,
-            commercial: commercialCopy(input, user),
-            proposalLink: { parentId: input.id },
-          });
-          results.push({
-            id,
-            originalId: input.id,
-            status: "forked",
-            version: 1,
-            project,
-          });
-          continue;
-        }
-        if (
-          existing &&
-          (!Number.isSafeInteger(input.baseVersion) || input.baseVersion < 1)
-        ) {
-          conflict("base_version_required", existing);
-          continue;
-        }
-        // forceOverwrite never bypasses CAS; the conflict resolver must acknowledge the current server version first.
-        if (existing && input.baseVersion !== existing.version) {
-          conflict("version_conflict", existing);
-          continue;
-        }
-        const project = await saveProject(client, user, input, existing);
-        results.push({
-          id: input.id,
-          originalId: input.id,
-          status: existing ? "updated" : "created",
-          version: project.version,
-          project,
-        });
-      }
-      await client.query("COMMIT");
-      return projectJson(c, pool, user.organizationId, {
-        success: true,
-        results,
-        syncedCount: results.filter((r) => r.status !== "conflict").length,
-      });
-    } catch (error) {
-      await client.query("ROLLBACK");
-      throw error;
-    } finally {
-      client.release();
-    }
+      if (!row.is_deleted) return stale(row, "Solo se elimina permanentemente desde papelera");
+      return { body: { success: true, deletedIds: await hardDelete(db, user, "id", id) } };
+    });
   });
-  app.delete("/api/projects/:id", async (c) => {
-    const user = await authenticate(c);
-    if (!user) return c.json({ error: "No autorizado" }, 401);
-    if (user.role === "LECTOR")
-      return c.json({ error: "Permisos insuficientes" }, 403);
-    const client = await pool.connect();
-    try {
-      await client.query("BEGIN");
-      await lockOrganization(client, user.organizationId);
-      const denied = await lockCurrentMembership(client, user, true);
-      if (denied) {
-        await client.query("ROLLBACK");
-        return c.json({ error: "La sesión o los permisos cambiaron" }, denied);
-      }
-      const row = (
-        await client.query<ProjectRow>(
-          "SELECT * FROM projects WHERE id=$1 AND organization_id=$2 FOR UPDATE",
-          [c.req.param("id"), user.organizationId],
-        )
-      ).rows[0];
-      if (!row) {
-        const tombstoned =
-          (
-            await client.query(
-              "SELECT id FROM project_tombstones WHERE id=$1 AND organization_id=$2",
-              [c.req.param("id"), user.organizationId],
-            )
-          ).rows.length > 0;
-        await client.query("ROLLBACK");
-        return tombstoned
-          ? c.json({ success: true, deletedIds: [c.req.param("id")] })
-          : c.json({ error: "Proyecto no encontrado" }, 404);
-      }
-      const baseVersion = Number(c.req.query("baseVersion"));
-      if (!Number.isSafeInteger(baseVersion) || baseVersion !== row.version) {
-        await client.query("ROLLBACK");
-        return projectJson(
-          c,
-          pool,
-          user.organizationId,
-          {
-            error: "Actualiza antes de eliminar",
-            serverVersion: row.version,
-            serverProject: canonicalProject(row),
-          },
-          409,
-        );
-      }
-      if (c.req.query("permanent") === "true") {
-        if (!row.is_deleted) {
-          await client.query("ROLLBACK");
-          return projectJson(
-            c,
-            pool,
-            user.organizationId,
-            {
-              error: "Solo se elimina permanentemente desde papelera",
-              serverVersion: row.version,
-              serverProject: canonicalProject(row),
-            },
-            409,
-          );
-        }
-        const ids = await hardDelete(client, user, "id", row.id);
-        await client.query("COMMIT");
-        return c.json({ success: true, deletedIds: ids });
-      }
-      const project = row.is_deleted
-        ? canonicalProject(row)
-        : await saveProject(
-            client,
-            user,
-            { ...row.data_json, id: row.id, isDeleted: true },
-            row,
-          );
-      await client.query("COMMIT");
-      return projectJson(c, pool, user.organizationId, {
-        success: true,
-        version: project.version,
-        project,
-      });
-    } catch (error) {
-      await client.query("ROLLBACK");
-      throw error;
-    } finally {
-      client.release();
-    }
-  });
-  app.post("/api/projects/:id/restore", async (c) => {
-    const user = await authenticate(c);
-    if (!user) return c.json({ error: "No autorizado" }, 401);
-    if (user.role === "LECTOR")
-      return c.json({ error: "Permisos insuficientes" }, 403);
-    const client = await pool.connect();
-    try {
-      await client.query("BEGIN");
-      await lockOrganization(client, user.organizationId);
-      const denied = await lockCurrentMembership(client, user, true);
-      if (denied) {
-        await client.query("ROLLBACK");
-        return c.json({ error: "La sesión o los permisos cambiaron" }, denied);
-      }
-      const row = (
-        await client.query<ProjectRow>(
-          "SELECT * FROM projects WHERE id=$1 AND organization_id=$2 FOR UPDATE",
-          [c.req.param("id"), user.organizationId],
-        )
-      ).rows[0];
-      if (!row) {
-        await client.query("ROLLBACK");
-        return c.json({ error: "Proyecto no encontrado" }, 404);
-      }
-      const baseVersion = Number(c.req.query("baseVersion"));
-      if (!Number.isSafeInteger(baseVersion) || baseVersion !== row.version) {
-        await client.query("ROLLBACK");
-        return projectJson(
-          c,
-          pool,
-          user.organizationId,
-          {
-            error: "Actualiza antes de restaurar",
-            serverVersion: row.version,
-            serverProject: canonicalProject(row),
-          },
-          409,
-        );
-      }
-      const project = row.is_deleted
-        ? await saveProject(
-            client,
-            user,
-            { ...row.data_json, id: row.id, isDeleted: false },
-            row,
-          )
-        : canonicalProject(row);
-      await client.query("COMMIT");
-      return projectJson(c, pool, user.organizationId, {
-        success: true,
-        version: project.version,
-        project,
-      });
-    } catch (error) {
-      await client.query("ROLLBACK");
-      throw error;
-    } finally {
-      client.release();
-    }
-  });
-  app.delete("/api/trash", async (c) => {
-    const user = await authenticate(c);
-    if (!user) return c.json({ error: "No autorizado" }, 401);
-    if (user.role === "LECTOR")
-      return c.json({ error: "Permisos insuficientes" }, 403);
-    const client = await pool.connect();
-    try {
-      await client.query("BEGIN");
-      await lockOrganization(client, user.organizationId);
-      const denied = await lockCurrentMembership(client, user, true);
-      if (denied) {
-        await client.query("ROLLBACK");
-        return c.json({ error: "La sesión o los permisos cambiaron" }, denied);
-      }
-      const deletedIds = await hardDelete(client, user, "trash");
-      await client.query("COMMIT");
-      return c.json({
-        success: true,
-        deletedCount: deletedIds.length,
-        deletedIds,
-      });
-    } catch (error) {
-      await client.query("ROLLBACK");
-      throw error;
-    } finally {
-      client.release();
-    }
-  });
-  /** Compact search without the full pull (agents and future lightweight clients). Trash is excluded. */
-  app.get("/api/projects", async (c) => {
-    const user = await authenticate(c);
-    if (!user) return c.json({ error: "No autorizado" }, 401);
-    const query = (c.req.query("query") ?? "").trim().slice(0, 200);
-    const limit = Math.min(
-      Math.max(Number.parseInt(c.req.query("limit") ?? "12", 10) || 12, 1),
-      50,
+
+  api.post("/api/projects/:id/restore", { role: "writer" }, (request) => {
+    const baseVersion = Number(request.c.req.query("baseVersion"));
+    return changeProject(request, { baseVersion, stale: "Actualiza antes de restaurar" }, async (db, row) =>
+      saved(
+        row.is_deleted
+          ? await saveProject(db, request.user, { ...row.data_json, id: row.id, isDeleted: false }, row)
+          : canonicalProject(row),
+      ),
     );
+  });
+
+  api.delete("/api/trash", { role: "writer" }, async (request) => {
+    const deletedIds = await projectTx(request, (db) => hardDelete(db, request.user, "trash"));
+    return { success: true, deletedCount: deletedIds.length, deletedIds };
+  });
+
+  /** Compact search without the full pull (agents and future lightweight clients). Trash is excluded. */
+  api.get("/api/projects", async ({ c, user }) => {
+    const query = (c.req.query("query") ?? "").trim().slice(0, 200);
+    const limit = Math.min(Math.max(Number.parseInt(c.req.query("limit") ?? "12", 10) || 12, 1), 50);
     const pattern = `%${query.replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
     const clientId = (c.req.query("clientId") ?? "").slice(0, 64);
-    const rows = await pool.query<ProjectRow>(
+    const rows = await many<ProjectRow>(
+      pool,
       `SELECT * FROM projects WHERE organization_id=$1 AND is_deleted=FALSE
        AND ($2='' OR client_name ILIKE $3 OR project_code ILIKE $3 OR COALESCE(data_json->'client'->>'province','') ILIKE $3)
        AND ($5='' OR data_json->>'clientId'=$5)
        ORDER BY updated_at DESC, id LIMIT $4`,
       [user.organizationId, query, pattern, limit, clientId],
     );
-    return c.json({
-      success: true,
-      projects: rows.rows.map((r) => ({
-        id: r.id,
-        name: r.data_json.client?.name ?? "Cliente",
-        code: r.data_json.client?.projectId ?? "",
-        province: r.data_json.client?.province ?? "",
-        status: r.data_json.status ?? null,
-        decision: r.data_json.commercial?.status ?? null,
-        clientId: r.data_json.clientId ?? null,
-        version: r.version,
-        updatedAt: r.updated_at.toISOString(),
-      })),
-      limit,
-    });
+    const projects = rows.map(({ id, data_json: data, version, updated_at }) => ({
+      id,
+      name: data.client?.name ?? "Cliente",
+      code: data.client?.projectId ?? "",
+      province: data.client?.province ?? "",
+      status: data.status ?? null,
+      decision: data.commercial?.status ?? null,
+      clientId: data.clientId ?? null,
+      version,
+      updatedAt: updated_at.toISOString(),
+    }));
+    return { success: true, projects, limit };
   });
-  app.get("/api/projects/:id", async (c) => {
-    const user = await authenticate(c);
-    if (!user) return c.json({ error: "No autorizado" }, 401);
-    const row = (
-      await pool.query<ProjectRow>(
-        "SELECT * FROM projects WHERE id=$1 AND organization_id=$2",
-        [c.req.param("id"), user.organizationId],
-      )
-    ).rows[0];
+
+  api.get("/api/projects/:id", async (request) => {
+    const { user, id } = request;
+    const row = await one<ProjectRow>(pool, PROJECT, [id, user.organizationId]);
     // Agents see what the search lists: the trash is out of their reach. Desktop sessions still get it.
-    if (!row || (user.agent && row.is_deleted))
-      return c.json({ error: "Proyecto no encontrado" }, 404);
-    return projectJson(c, pool, user.organizationId, {
-      success: true,
-      project: canonicalProject(row),
-    });
+    if (!row || (user.agent && row.is_deleted)) return notFound();
+    return json(request, { success: true, project: canonicalProject(row) });
   });
+
   /**
    * Links (clientId string) or unlinks (null) a directory client with CAS on `baseVersion`. Only the link
    * changes: the printed client data stays. Proposals in the trash are read-only. Unlike push, the client
    * must already exist on the server (offline-created clients are a desktop concern).
    */
-  app.put("/api/projects/:id/client-link", async (c) => {
-    const user = await authenticate(c);
-    if (!user) return c.json({ error: "No autorizado" }, 401);
-    if (!isWriterRole(user.role))
-      return c.json({ error: "Permisos insuficientes" }, 403);
-    const body = await readObjectBody(c);
-    const clientId = body.clientId;
-    if (
-      (clientId !== null &&
-        (typeof clientId !== "string" || !clientId || clientId.length > 64)) ||
-      !Number.isSafeInteger(body.baseVersion) ||
-      body.baseVersion < 1
-    )
-      return c.json({ error: "clientId o baseVersion inválidos" }, 400);
-    const client = await pool.connect();
-    try {
-      await client.query("BEGIN");
-      await lockOrganization(client, user.organizationId);
-      const denied = await lockCurrentMembership(client, user, true);
-      if (denied) {
-        await client.query("ROLLBACK");
-        return c.json({ error: "La sesión o los permisos cambiaron" }, denied);
-      }
-      const row = (
-        await client.query<ProjectRow>(
-          "SELECT * FROM projects WHERE id=$1 AND organization_id=$2 FOR UPDATE",
-          [c.req.param("id"), user.organizationId],
-        )
-      ).rows[0];
-      if (!row) {
-        await client.query("ROLLBACK");
-        return c.json({ error: "Proyecto no encontrado" }, 404);
-      }
-      if (row.is_deleted || body.baseVersion !== row.version) {
-        await client.query("ROLLBACK");
-        return c.json(
-          {
-            error: row.is_deleted
-              ? "La propuesta está en la papelera"
-              : "La propuesta cambió. Consulta la versión actual.",
-            serverVersion: row.version,
-          },
-          409,
-        );
-      }
-      if (clientId !== null) {
-        const linked = (
-          await client.query(
-            "SELECT 1 FROM clients WHERE organization_id=$1 AND id=$2 AND deleted_at IS NULL",
-            [user.organizationId, clientId],
-          )
-        ).rows[0];
-        if (!linked) {
-          await client.query("ROLLBACK");
-          return c.json({ error: "Cliente no encontrado" }, 404);
-        }
-      }
-      const data: Record<string, any> = { ...row.data_json, id: row.id };
-      if (clientId === null) delete data.clientId;
-      else data.clientId = clientId;
-      const project = await saveProject(client, user, data, row);
-      await client.query("COMMIT");
-      return projectJson(c, pool, user.organizationId, {
-        success: true,
-        project,
-        version: project.version,
-      });
-    } catch (error) {
-      await client.query("ROLLBACK");
-      throw error;
-    } finally {
-      client.release();
-    }
-  });
-  app.get("/api/projects/:id/history", async (c) => {
-    const user = await authenticate(c);
-    if (!user) return c.json({ error: "No autorizado" }, 401);
-    const result = await pool.query(
-      "SELECT h.* FROM project_version_history h JOIN projects p ON p.id=h.project_id WHERE h.project_id=$1 AND p.organization_id=$2 ORDER BY h.version_number DESC",
-      [c.req.param("id"), user.organizationId],
-    );
-    return projectJson(c, pool, user.organizationId, {
-      success: true,
-      history: result.rows,
+  api.put("/api/projects/:id/client-link", { role: "writer" }, async (request) => {
+    const { user, id } = request;
+    const { clientId, baseVersion } = await request.body();
+    if ((clientId !== null && !validId(clientId)) || !isVersion(baseVersion))
+      refuse(400, "clientId o baseVersion inválidos");
+    const project = await projectTx(request, async (db) => {
+      const row = await one<ProjectRow>(db, `${PROJECT} FOR UPDATE`, [id, user.organizationId]);
+      if (!row) return notFound();
+      const serverVersion = row.version;
+      if (row.is_deleted) refuse(409, "La propuesta está en la papelera", { serverVersion });
+      if (baseVersion !== row.version)
+        refuse(409, "La propuesta cambió. Consulta la versión actual.", { serverVersion });
+      const directory = "SELECT 1 FROM clients WHERE organization_id=$1 AND id=$2 AND deleted_at IS NULL";
+      if (clientId !== null && !(await one(db, directory, [user.organizationId, clientId])))
+        refuse(404, "Cliente no encontrado");
+      const { clientId: _previous, ...data } = row.data_json;
+      return saveProject(db, user, { ...data, id, ...(clientId === null ? {} : { clientId }) }, row);
     });
+    return json(request, saved(project).body);
   });
-  app.post("/api/projects/:id/history/:versionId/restore", async (c) => {
-    const user = await authenticate(c);
-    if (!user) return c.json({ error: "No autorizado" }, 401);
-    if (user.role === "LECTOR")
-      return c.json({ error: "Permisos insuficientes" }, 403);
-    const body = await readObjectBody(c).catch((): Record<string, any> => ({}));
-    const client = await pool.connect();
-    try {
-      await client.query("BEGIN");
-      await lockOrganization(client, user.organizationId);
-      const denied = await lockCurrentMembership(client, user, true);
-      if (denied) {
-        await client.query("ROLLBACK");
-        return c.json({ error: "La sesión o los permisos cambiaron" }, denied);
-      }
-      const row = (
-        await client.query<ProjectRow>(
-          "SELECT * FROM projects WHERE id=$1 AND organization_id=$2 FOR UPDATE",
-          [c.req.param("id"), user.organizationId],
-        )
-      ).rows[0];
-      if (!row) {
-        await client.query("ROLLBACK");
-        return c.json({ error: "Proyecto no encontrado" }, 404);
-      }
-      if (body.baseVersion !== row.version) {
-        await client.query("ROLLBACK");
-        return projectJson(
-          c,
-          pool,
-          user.organizationId,
-          {
-            error: "Actualiza antes de restaurar",
-            serverVersion: row.version,
-            serverProject: canonicalProject(row),
-          },
-          409,
-        );
-      }
-      const snapshot = (
-        await client.query(
-          "SELECT data_json FROM project_version_history WHERE id=$1 AND project_id=$2",
-          [c.req.param("versionId"), row.id],
-        )
-      ).rows[0];
-      if (!snapshot) {
-        await client.query("ROLLBACK");
-        return c.json({ error: "Versión no encontrada" }, 404);
-      }
-      const project = await saveProject(
-        client,
-        user,
-        {
-          ...snapshot.data_json,
-          // The history is immutable and may predate 2.7.1 (it can carry the legacy mirror): what is restored is groups only.
-          ...(snapshot.data_json?.specs &&
-          typeof snapshot.data_json.specs === "object"
-            ? { specs: migrateLegacySpecs(snapshot.data_json.specs) }
-            : {}),
-          commercial: row.data_json.commercial,
-          proposalLink: row.data_json.proposalLink,
-          // The client link is directory metadata, like the commercial state: history never revives a removed or deleted link.
-          clientId: row.data_json.clientId,
-          id: row.id,
-          isDeleted: row.is_deleted,
-        },
-        row,
-      );
-      await client.query("COMMIT");
-      return projectJson(c, pool, user.organizationId, {
-        success: true,
-        project,
-        version: project.version,
-      });
-    } catch (error) {
-      await client.query("ROLLBACK");
-      throw error;
-    } finally {
-      client.release();
-    }
+
+  /** Change history of a proposal, newest first and page by page (migration 018). Every member reads it. */
+  api.get("/api/projects/:id/history", async ({ c, user, id }) => {
+    const cursor = c.req.query("cursor") || null;
+    if (cursor !== null && !/^\d{1,18}$/.test(cursor)) refuse(400, "Cursor inválido");
+    const { page, maxPage } = PROJECT_HISTORY_LIMITS;
+    const limit = Math.min(Math.max(Number.parseInt(c.req.query("limit") ?? "", 10) || page, 1), maxPage);
+    if (!(await one(pool, "SELECT 1 FROM projects WHERE id=$1 AND organization_id=$2", [id, user.organizationId])))
+      return notFound();
+    return { success: true, ...(await listProjectHistory(pool, user.organizationId, id, cursor, limit)) };
+  });
+
+  /**
+   * Brings the proposal back to the content of a history entry, as a new version (CAS on `baseVersion`) recorded as
+   * «restored». Organization metadata is not part of the restore: the commercial follow-up, the proposal group, the
+   * directory client link and the folder stay as they are now. A proposal in the trash is read-only.
+   */
+  api.post("/api/projects/:id/history/:entryId/restore", { role: "writer" }, async (request) => {
+    const { c, user } = request;
+    const { baseVersion } = await readObjectBody(c).catch((): Row => ({}));
+    return changeProject(request, { baseVersion, stale: "Actualiza antes de restaurar" }, async (db, row) => {
+      const entry = await findHistoryEntry(db, user.organizationId, row.id, c.req.param("entryId") ?? "");
+      if (!entry) return refuse(404, "Punto del historial no encontrado");
+      if (!entry.snapshot) return refuse(410, "Este punto ya no se puede restaurar (fuera de la retención)");
+      if (row.is_deleted) return stale(row, "La propuesta está en la papelera");
+      const { snapshot } = entry;
+      const restored = {
+        ...snapshot,
+        // A snapshot written before 2.7.1 could carry the legacy mirror: what is restored is groups only.
+        ...(snapshot.specs && typeof snapshot.specs === "object" ? { specs: migrateLegacySpecs(snapshot.specs) } : {}),
+        commercial: row.data_json.commercial,
+        proposalLink: row.data_json.proposalLink,
+        clientId: row.data_json.clientId,
+        folderId: row.data_json.folderId,
+        id: row.id,
+        isDeleted: false,
+      };
+      const restoredFrom = { entryId: entry.id, version: entry.version, at: entry.updated_at.toISOString() };
+      return saved(await saveProject(db, user, restored, row, { kind: "restored", restoredFrom }));
+    });
   });
 }

@@ -5,12 +5,7 @@ import { selectEquipmentPreviewSource, type EquipmentPreviewSource, type Preview
 
 export type AssetPreviewStatus = 'none' | 'loading' | 'ready' | 'unavailable';
 
-export interface AssetPreviewState {
-  status: AssetPreviewStatus;
-  url: string | null;
-  mimeType: string | null;
-  source: EquipmentPreviewSource | null;
-}
+export interface AssetPreviewState { status: AssetPreviewStatus; url: string | null; mimeType: string | null; source: EquipmentPreviewSource | null; }
 
 /** The current workspace as a preview session; changes when the account, organization or server changes. */
 export function usePreviewSession(): PreviewSession {

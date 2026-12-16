@@ -29,24 +29,9 @@ export function computeQuotationAdjustments(
   listPriceUSD: number
 ): QuotationAdjustments {
   const totalDiscountUSD = discounts.reduce((sum, disc) => sum + discountAmountUSD(disc, listPriceUSD), 0);
-  const equipmentDiscountUSD = discounts
-    .filter((disc) => disc.target === 'equipment')
-    .reduce((sum, disc) => sum + discountAmountUSD(disc, listPriceUSD), 0);
+  const equipmentDiscountUSD = discounts.filter((disc) => disc.target === 'equipment').reduce((sum, disc) => sum + discountAmountUSD(disc, listPriceUSD), 0);
   const itemsSubtotalUSD = items.reduce((sum, it) => sum + (it.quantity || 0) * (it.unitPriceUSD || 0), 0);
-  const exoneratedITBISUSD = items.reduce(
-    (sum, it) => (isItemItbisExonerated(it) ? sum + (it.quantity || 0) * (it.unitPriceUSD || 0) * ITBIS_RATE : sum),
-    0
-  );
-  const chargedITBISUSD = items.reduce(
-    (sum, it) => (!isItemItbisExonerated(it) ? sum + (it.quantity || 0) * (it.unitPriceUSD || 0) * ITBIS_RATE : sum),
-    0
-  );
-  return {
-    totalDiscountUSD,
-    equipmentDiscountUSD,
-    itemsSubtotalUSD,
-    exoneratedITBISUSD,
-    chargedITBISUSD,
-    finalPriceUSD: Math.max(0, listPriceUSD - totalDiscountUSD),
-  };
+  const exoneratedITBISUSD = items.reduce((sum, it) => (isItemItbisExonerated(it) ? sum + (it.quantity || 0) * (it.unitPriceUSD || 0) * ITBIS_RATE : sum), 0);
+  const chargedITBISUSD = items.reduce((sum, it) => (!isItemItbisExonerated(it) ? sum + (it.quantity || 0) * (it.unitPriceUSD || 0) * ITBIS_RATE : sum), 0);
+  return { totalDiscountUSD, equipmentDiscountUSD, itemsSubtotalUSD, exoneratedITBISUSD, chargedITBISUSD, finalPriceUSD: Math.max(0, listPriceUSD - totalDiscountUSD) };
 }

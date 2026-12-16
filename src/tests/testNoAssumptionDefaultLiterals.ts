@@ -15,7 +15,7 @@ import path from 'node:path';
  *   2. el nombre de un campo de supuesto (cambio, pérdidas, inflación, descuento, vida, cobertura, retención, vigencia,
  *      degradación, margen, mano de obra, $/W, CO₂, reemplazo de batería) en la misma línea.
  * No ve literales escritos con otros nombres (p. ej. `const rate = x > 0 ? x : 60`); los consumidores conocidos están
- * cubiertos por `testResolvedAssumptions` y `testAssumptionsFactory`. Lo que no es un supuesto del proyecto se lista en
+ * cubiertos por `testSizingEquipmentSuite` (sección ResolvedAssumptions) y `testAssumptionsFactory`. Lo que no es un supuesto del proyecto se lista en
  * `ALLOW` con su motivo.
  */
 const root = process.cwd();

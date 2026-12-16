@@ -1,6 +1,6 @@
 import React, { useMemo } from 'react';
 import {
-  QUOTATION_SHEET_TEXTS as T, computeQuotationTotals, currencySymbol, formatAmount, formatQuantity, formatSheetDate, sheetCurrencyLabel,
+  QUOTATION_SHEET_TEXTS as T, computeQuotationTotals, currencySymbol, formatAmount, formatQuantity, formatSheetDate, recipientLabel, sheetCurrencyLabel,
   sheetPageLabel, type QuotationTotals,
 } from '../../../../shared/quotations';
 import type { QuotationContent } from '../../../types/quotation';
@@ -21,11 +21,7 @@ export type QuotationSheetData = QuotationContent & {
   signature?: SheetSignature | null;
 };
 
-export interface SheetSignature {
-  name: string;
-  role: string;
-  image: string | null;
-}
+export interface SheetSignature { name: string; role: string; image: string | null; }
 
 export interface QuotationSheetProps {
   quotation: QuotationSheetData;
@@ -69,13 +65,8 @@ const SheetPageView: React.FC<PageProps> = ({ index, count, page, quotation, tot
   const number = quotation.number || T.draftNumber;
   const netById = new Map(totals.lines.map((line) => [line.id, line.netCents]));
   return (
-    <div
-      data-quotation-page={index + 1}
-      style={{
-        width: SHEET_LAYOUT.width, height: SHEET_LAYOUT.height, minHeight: SHEET_LAYOUT.height, maxHeight: SHEET_LAYOUT.height,
-        boxSizing: 'border-box', background: '#ffffff', color: SHEET_INK, fontFamily: SANS, display: 'flex', flexDirection: 'column', position: 'relative',
-      }}
-    >
+    <div data-quotation-page={index + 1}
+      style={{ width: SHEET_LAYOUT.width, height: SHEET_LAYOUT.height, minHeight: SHEET_LAYOUT.height, maxHeight: SHEET_LAYOUT.height, boxSizing: 'border-box', background: '#ffffff', color: SHEET_INK, fontFamily: SANS, display: 'flex', flexDirection: 'column', position: 'relative' }}>
       {index === 0 ? <FirstHeader quotation={quotation} theme={theme} number={number} /> : <ContinuationHeader quotation={quotation} number={number} />}
       {page.rows.length > 0 && <LinesTable rows={page.rows} quotation={quotation} theme={theme} netById={netById} first={index === 0} />}
       {page.texts.map((chunk, i) => <TextBlock key={i} chunk={chunk} />)}
@@ -139,7 +130,13 @@ const Parties: React.FC<{ quotation: QuotationSheetData }> = ({ quotation }) => 
         {detail(joined(issuer.email, issuer.website), 'contact')}
       </div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-        <div style={{ ...LABEL, marginBottom: 4 }}>{T.to}</div>
+        <div style={{ ...LABEL, marginBottom: 4 }}>{recipientLabel(client.role)}</div>
+        {/* Logo del destinatario (cliente o proveedor), copiado del directorio; solo imágenes ya resueltas. */}
+        {isImage(client.logo) && (
+          <div style={{ marginBottom: 8 }}>
+            <img alt={`Logo de ${client.name || 'el destinatario'}`} src={client.logo} className="block h-auto max-h-[48px] w-auto max-w-[180px]" />
+          </div>
+        )}
         <div style={{ fontSize: 15, fontWeight: 700, lineHeight: 1.4, ...WRAP }}>{client.name || '—'}</div>
         {detail(client.attention && `${T.attention}: ${client.attention}`, 'attention')}
         {detail(joined(client.taxId && `${T.clientTaxId} ${client.taxId}`, client.phone && `${T.phone} ${client.phone}`), 'ids')}
@@ -167,7 +164,7 @@ const LinesTable: React.FC<{ rows: SheetRow[]; quotation: QuotationSheetData; th
       <div style={{ textAlign: 'right' }}>{T.columnTotal} {currencySymbol(quotation.currency)}</div>
     </div>
     {rows.map(({ line, number }, i) => (
-      <div key={line.id} style={{ display: 'grid', gridTemplateColumns: COLUMNS, gap: 12, padding: '12px 14px', borderBottom: `1px solid ${SHEET_ROW_RULE}`, background: i % 2 === 1 ? theme.stripe : 'transparent', fontSize: 13, lineHeight: 1.45, alignItems: 'baseline' }}>
+      <div key={line.id} data-price-hidden={line.kind === 'item' && line.hidePrice ? 'true' : undefined} style={{ display: 'grid', gridTemplateColumns: COLUMNS, gap: 12, padding: '12px 14px', borderBottom: `1px solid ${SHEET_ROW_RULE}`, background: i % 2 === 1 ? theme.stripe : 'transparent', fontSize: 13, lineHeight: 1.45, alignItems: 'baseline' }}>
         <div style={{ color: SHEET_MUTED, fontVariantNumeric: 'tabular-nums' }}>{number === null ? '' : String(number).padStart(2, '0')}</div>
         {line.kind === 'detail' ? (
           <div style={{ gridColumn: '2 / 6', color: SHEET_BODY, fontStyle: 'italic', ...WRAP }}>
@@ -178,11 +175,14 @@ const LinesTable: React.FC<{ rows: SheetRow[]; quotation: QuotationSheetData; th
           <>
             <div style={{ fontWeight: 500, ...WRAP }}>
               {line.description}
-              {line.discountPct > 0 && <div style={{ fontSize: 11.5, fontWeight: 400, color: SHEET_MUTED, lineHeight: 1.4 }}>{T.lineDiscount} {formatQuantity(line.discountPct)}%</div>}
+              {line.discountPct > 0 && !line.hidePrice && <div style={{ fontSize: 11.5, fontWeight: 400, color: SHEET_MUTED, lineHeight: 1.4 }}>{T.lineDiscount} {formatQuantity(line.discountPct)}%</div>}
             </div>
-            <div style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums', ...WRAP }}>{formatAmount(line.unitPriceCents)}</div>
+            {/* Precio oculto: sin precio unitario, descuento ni importe; la línea suma igual en los totales. */}
+            <div style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums', ...WRAP }}>{line.hidePrice ? '' : formatAmount(line.unitPriceCents)}</div>
             <div style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums', ...WRAP }}>{formatQuantity(line.quantity)}{line.unit ? ` ${line.unit}` : ''}</div>
-            <div style={{ textAlign: 'right', fontWeight: 600, fontVariantNumeric: 'tabular-nums', ...WRAP }}>{formatAmount(netById.get(line.id) ?? 0)}</div>
+            {line.hidePrice
+              ? <div style={{ textAlign: 'right', color: SHEET_MUTED, fontStyle: 'italic', ...WRAP }}>{T.priceIncluded}</div>
+              : <div style={{ textAlign: 'right', fontWeight: 600, fontVariantNumeric: 'tabular-nums', ...WRAP }}>{formatAmount(netById.get(line.id) ?? 0)}</div>}
           </>
         )}
       </div>
@@ -223,11 +223,10 @@ const Summary: React.FC<{ quotation: QuotationSheetData; totals: QuotationTotals
       ) : <div style={{ flex: '1 1 0' }} />}
       <div style={{ width: 300, flexShrink: 0, display: 'flex', flexDirection: 'column', gap: 10, fontSize: 13 }}>
         <TotalRow label={T.subtotal} value={formatAmount(totals.subtotalCents)} />
-        {quotation.discounts.map((discount) => (
-          <TotalRow key={discount.id} label={discount.label.trim() || T.discount} value={formatAmount(-(applied.get(discount.id) ?? 0))} />
-        ))}
+        {quotation.discounts.map((discount) => <TotalRow key={discount.id} label={discount.label.trim() || T.discount} value={formatAmount(-(applied.get(discount.id) ?? 0))} />)}
         <TotalRow label={T.itbis} value={formatAmount(totals.taxCents)} />
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 16, paddingTop: 12, borderTop: `2px solid ${theme.totalBorder}` }}>
+        {/* Total general: banda destacada al final del desglose (alturas en `paginate.ts`: totalsTotalFixed, totalsTotalPadX). */}
+        <div data-quotation-grand-total="" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 16, padding: '12px 14px', background: theme.totalBackground, borderTop: `2px solid ${theme.totalBorder}` }}>
           <span style={{ fontWeight: 700, lineHeight: 1.3 }}>{T.total} {currencySymbol(quotation.currency)}</span>
           <span style={{ fontFamily: theme.titleFont, fontSize: 22, fontWeight: 700, letterSpacing: '-0.02em', lineHeight: 1.2, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>{formatAmount(totals.totalCents)}</span>
         </div>
@@ -262,9 +261,7 @@ export const canGenerateStamp = (issuer: QuotationSheetData['issuer']) => !!issu
 const Signatures: React.FC<{ seller: string; signature: SheetSignature | null; stamp: string | null; generated: QuotationSheetData['issuer'] | null }> = ({ seller, signature, stamp, generated }) => {
   const signer = (name: string, role: string, image: string | null, alt: string) => (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-      <div style={{ height: 64, display: 'flex', alignItems: 'flex-end' }}>
-        {image && <img alt={alt} src={image} className="block h-auto max-h-[64px] w-auto max-w-[220px]" />}
-      </div>
+      <div style={{ height: 64, display: 'flex', alignItems: 'flex-end' }}>{image && <img alt={alt} src={image} className="block h-auto max-h-[64px] w-auto max-w-[220px]" />}</div>
       <div style={{ borderTop: `1px solid ${SHEET_INK}`, paddingTop: 8, display: 'flex', flexDirection: 'column', gap: 2 }}>
         <div style={{ fontSize: 13, fontWeight: 600, lineHeight: 1.4, minHeight: 18, ...WRAP }}>{sheetFit.signature(name) || ' '}</div>
         <div style={{ fontSize: 11, color: SHEET_MUTED, lineHeight: 1.4, ...WRAP }}>{role}</div>

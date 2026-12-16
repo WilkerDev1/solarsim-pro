@@ -1,13 +1,8 @@
 import { matchEquipment } from "../../shared/equipmentMatch";
 import { DEFAULT_DOP_RATE } from "../../shared/assumptions";
-import {
-  ExtractedPriceCatalogResult,
-  ExtractedPriceCatalogItem,
-  SolarEquipmentItem,
-  EquipmentType,
-} from "../types/equipment";
-
-import { MAX_INLINE_FILE_BASE64, requestStructured } from "./llm/structuredPolicy";
+import type { ExtractedPriceCatalogResult, ExtractedPriceCatalogItem, SolarEquipmentItem, EquipmentType } from "../types/equipment";
+import { MAX_INLINE_FILE_BASE64 } from "./llm/structuredPolicy";
+import { inlineBase64, runStructuredScan } from "./geminiDatasheetService";
 import type { LlmClient } from "./llm/types";
 import { SCAN_EVIDENCE_SCHEMA, scanEvidence } from "../utils/scanEvidence";
 import { consolidateUnpricedDuplicates } from "../utils/priceCatalogImport";
@@ -139,106 +134,39 @@ export interface ScanPriceCatalogOptions {
   keepUnpricedRows?: boolean;
 }
 
-export function findBestSupplierMatch(
-  detectedName: string,
-  existingSuppliers: string[],
-): { matchedName: string; confidence: number } | null {
-  if (!detectedName || !existingSuppliers || existingSuppliers.length === 0)
-    return null;
+const EQUIPMENT_TYPES = ["panel", "inverter", "battery"];
+const supplierCore = (name: string) =>
+  name.toLowerCase().replace(/\b(dominicana|s\.r\.l\.|srl|r\.d\.|rd|corp|corp\.|sa|s\.a\.|inc|llc|solar|distribuidora|group|grupo)\b/gi, " ").replace(/[^a-z0-9]/g, "").trim();
+
+export function findBestSupplierMatch(detectedName: string, existingSuppliers: string[]): { matchedName: string; confidence: number } | null {
+  if (!detectedName || !existingSuppliers || existingSuppliers.length === 0) return null;
   const cleanDetected = detectedName.toLowerCase().trim();
-
-  // 1. Coincidencia exacta
-  for (const existing of existingSuppliers) {
-    if (cleanDetected === existing.toLowerCase().trim()) {
-      return { matchedName: existing, confidence: 1.0 };
-    }
-  }
-
-  // 2. Coincidencia eliminando ruido corporativo (ej: "Unitrade" vs "Unitrade Dominicana")
-  const stripNoise = (s: string) =>
-    s
-      .toLowerCase()
-      .replace(
-        /\b(dominicana|s\.r\.l\.|srl|r\.d\.|rd|corp|corp\.|sa|s\.a\.|inc|llc|solar|distribuidora|group|grupo)\b/gi,
-        " ",
-      )
-      .replace(/[^a-z0-9]/g, "")
-      .trim();
-
-  const coreDetected = stripNoise(cleanDetected);
+  // 1. Coincidencia exacta.
+  const exact = existingSuppliers.find((existing) => cleanDetected === existing.toLowerCase().trim());
+  if (exact !== undefined) return { matchedName: exact, confidence: 1.0 };
+  // 2. Sin ruido corporativo ("Unitrade" vs "Unitrade Dominicana"): el núcleo idéntico gana; si no, el primero de mayor confianza.
+  const coreDetected = supplierCore(cleanDetected);
   if (!coreDetected) return null;
-
   let bestMatch: { matchedName: string; confidence: number } | null = null;
-
   for (const existing of existingSuppliers) {
     const cleanExisting = existing.toLowerCase().trim();
-    const coreExisting = stripNoise(cleanExisting);
-
-    if (coreExisting && coreDetected === coreExisting) {
-      return { matchedName: existing, confidence: 0.95 };
-    }
-
-    if (
-      (coreExisting && coreDetected.includes(coreExisting)) ||
-      (coreExisting && coreExisting.includes(coreDetected))
-    ) {
-      const conf = 0.88;
-      if (!bestMatch || conf > bestMatch.confidence) {
-        bestMatch = { matchedName: existing, confidence: conf };
-      }
-    } else if (
-      cleanDetected.includes(cleanExisting) ||
-      cleanExisting.includes(cleanDetected)
-    ) {
-      const conf = 0.82;
-      if (!bestMatch || conf > bestMatch.confidence) {
-        bestMatch = { matchedName: existing, confidence: conf };
-      }
-    }
+    const coreExisting = supplierCore(cleanExisting);
+    if (coreExisting && coreDetected === coreExisting) return { matchedName: existing, confidence: 0.95 };
+    const confidence = coreExisting && (coreDetected.includes(coreExisting) || coreExisting.includes(coreDetected)) ? 0.88
+      : cleanDetected.includes(cleanExisting) || cleanExisting.includes(cleanDetected) ? 0.82 : 0;
+    if (confidence && (!bestMatch || confidence > bestMatch.confidence)) bestMatch = { matchedName: existing, confidence };
   }
-
   return bestMatch;
 }
 
 export class GeminiPriceCatalogService {
-  static async scanAndMatchPriceCatalog(
-    options: ScanPriceCatalogOptions,
-  ): Promise<ExtractedPriceCatalogResult> {
-    const {
-      fileBase64,
-      mimeType,
-      fileName,
-      customModel,
-      manualSupplierName,
-      existingSuppliers = [],
-      currentCatalog,
-      dopExchangeRate = DEFAULT_DOP_RATE,
-      onProgress,
-    } = options;
+  static async scanAndMatchPriceCatalog(options: ScanPriceCatalogOptions): Promise<ExtractedPriceCatalogResult> {
+    const { fileBase64, mimeType, fileName, customModel, manualSupplierName, existingSuppliers = [], currentCatalog, dopExchangeRate = DEFAULT_DOP_RATE, onProgress, keepUnpricedRows } = options;
+    const cleanBase64 = inlineBase64(fileBase64);
+    if (!cleanBase64 || cleanBase64.length > MAX_INLINE_FILE_BASE64) throw new Error("La lista de precios está vacía o supera 20 MB.");
+    if (!Number.isFinite(dopExchangeRate) || dopExchangeRate <= 0) throw new Error("La tasa USD/DOP debe ser positiva.");
 
-    // Normalizar base64
-    let cleanBase64 = fileBase64;
-    if (fileBase64.includes("base64,")) {
-      cleanBase64 = fileBase64.split("base64,")[1];
-    }
-
-    if (!cleanBase64 || cleanBase64.length > MAX_INLINE_FILE_BASE64)
-      throw new Error("La lista de precios está vacía o supera 20 MB.");
-    if (!Number.isFinite(dopExchangeRate) || dopExchangeRate <= 0)
-      throw new Error("La tasa USD/DOP debe ser positiva.");
-
-    // Preparar catálogo de referencia condensado para el prompt
-    const referenceCatalogCondensed = currentCatalog.map((e) => ({
-      id: e.id,
-      type: e.type,
-      brand: e.brand,
-      displayName: e.displayName,
-      modelSeries: e.modelSeries,
-      powerW: e.powerW,
-      powerKW: e.powerKW,
-      capacityKWh: e.capacityKWh,
-    }));
-
+    // El catálogo de referencia viaja condensado en el prompt.
     const promptText = `Por favor analiza esta lista de precios / catálogo comercial de equipos fotovoltaicos ("${fileName}").
 ${manualSupplierName ? `PROVEEDOR DECLARADO POR EL USUARIO: "${manualSupplierName}". Si el documento no especifica otro suplidor claramente, asigna este proveedor.` : ""}
 ${
@@ -249,190 +177,97 @@ Si el documento corresponde a uno de estos distribuidores o a una variante/sucur
     : ""
 }
 CATÁLOGO DE REFERENCIA EXISTENTE EN EL SISTEMA (Para comparar y vincular coincidencias de equipos):
-${JSON.stringify(referenceCatalogCondensed)}
+${JSON.stringify(currentCatalog.map((e) => ({ id: e.id, type: e.type, brand: e.brand, displayName: e.displayName, modelSeries: e.modelSeries, powerW: e.powerW, powerKW: e.powerKW, capacityKWh: e.capacityKWh })))}
 
 Extrae todos los modelos de paneles, inversores y baterías con sus precios unitarios de compra, e identifica el proveedor cotejándolo con los ya registrados en la base de datos.`;
 
     onProgress?.("Analizando precios y referencias del catálogo…");
-    // Structured output: prose around the JSON or a truncated payload is rejected (one bounded retry), never repaired.
-    const result = await requestStructured({
-      client: options.client,
-      signal: options.signal,
-      invalidMessage:
-        "El modelo devolvió una lista incompleta o JSON inválido. No se aplicó ningún precio.",
-      request: {
-        model: customModel,
-        systemInstruction: options.keepUnpricedRows ? `${PRICE_CATALOG_SYSTEM_INSTRUCTION}\n${UNPRICED_ROWS_RULE}` : PRICE_CATALOG_SYSTEM_INSTRUCTION,
-        contents: [
-          {
-            role: "user",
-            parts: [
-              { type: "text", text: promptText },
-              { type: "inlineData", mimeType, data: cleanBase64 },
-            ],
-          },
-        ],
-        schema: options.keepUnpricedRows ? PRICE_CATALOG_SCAN_RESPONSE_SCHEMA : PRICE_CATALOG_RESPONSE_SCHEMA,
-      },
+    // Structured output through `requestStructured`: prose around the JSON or a truncated payload is rejected, never repaired.
+    const parsed: any = await runStructuredScan({
+      client: options.client, signal: options.signal, onProgress, model: customModel, file: { mimeType, data: cleanBase64 }, text: promptText,
+      systemInstruction: keepUnpricedRows ? `${PRICE_CATALOG_SYSTEM_INSTRUCTION}\n${UNPRICED_ROWS_RULE}` : PRICE_CATALOG_SYSTEM_INSTRUCTION,
+      schema: keepUnpricedRows ? PRICE_CATALOG_SCAN_RESPONSE_SCHEMA : PRICE_CATALOG_RESPONSE_SCHEMA,
+      invalidMessage: "El modelo devolvió una lista incompleta o JSON inválido. No se aplicó ningún precio.",
     });
-    if (result.modelWarning) onProgress?.(result.modelWarning);
-    const parsed: any = result.data;
 
-    const supplierName =
-      manualSupplierName?.trim() ||
-      parsed.detectedSupplierName ||
-      "Proveedor Fotovoltaico";
-
+    const supplierName = manualSupplierName?.trim() || parsed.detectedSupplierName || "Proveedor Fotovoltaico";
     const rawItems: any[] = Array.isArray(parsed.items) ? parsed.items : [];
-    if (!rawItems.length || rawItems.length > 500)
-      throw new Error(
-        "La lista no contiene entre 1 y 500 equipos con precios.",
-      );
+    if (!rawItems.length || rawItems.length > 500) throw new Error("La lista no contiene entre 1 y 500 equipos con precios.");
+    const currencyCode = (raw: any) => String(raw?.originalCurrencyCode || parsed.currencyCode || "desconocida").toUpperCase().slice(0, 8);
 
     // A price in EUR/CNY/… cannot be converted with the USD/DOP rate: reject the list instead of corrupting priceUSD.
-    const foreign = rawItems.filter(
-      (raw) => (raw?.originalCurrency || parsed.currencyDetected) === "OTHER",
-    );
-    if (foreign.length && !options.keepUnpricedRows) {
-      const codes = [
-        ...new Set(
-          foreign.map((raw) =>
-            String(raw?.originalCurrencyCode || parsed.currencyCode || "desconocida").toUpperCase().slice(0, 8),
-          ),
-        ),
-      ].join(", ");
+    const foreign = rawItems.filter((raw) => (raw?.originalCurrency || parsed.currencyDetected) === "OTHER");
+    if (foreign.length && !keepUnpricedRows)
       throw new Error(
-        `La lista contiene ${foreign.length} precio(s) en otra moneda (${codes}): ${foreign
+        `La lista contiene ${foreign.length} precio(s) en otra moneda (${[...new Set(foreign.map(currencyCode))].join(", ")}): ${foreign
           .slice(0, 5)
           .map((raw) => String(raw?.extractedModelName || "sin nombre").slice(0, 60))
           .join("; ")}. Solo se importan precios en USD o DOP; conviértelos y vuelve a escanear. No se aplicó ningún precio.`,
       );
-    }
 
     // The action is always derived locally from the verified match; a model-provided "action" is ignored.
     const items: ExtractedPriceCatalogItem[] = rawItems.map((raw, idx) => {
-      const eqType: EquipmentType = ["panel", "inverter", "battery"].includes(
-        raw.equipmentType,
-      )
-        ? raw.equipmentType
-        : "panel";
-
-      if (
-        !raw ||
-        typeof raw.extractedModelName !== "string" ||
-        !raw.extractedModelName.trim()
-      )
-        throw new Error("Una fila carece de nombre de modelo.");
-      if (!["panel", "inverter", "battery"].includes(raw.equipmentType))
-        throw new Error("Una fila tiene un tipo de equipo desconocido.");
-      const target = currentCatalog.find(
-        (c) => c.id === raw.matchedEquipmentId && c.type === eqType,
-      );
-      const exactMatches = currentCatalog.filter(
-        (c) =>
-          c.type === eqType &&
-          c.displayName.trim().toLowerCase() ===
-            raw.extractedModelName.trim().toLowerCase(),
-      );
+      const eqType: EquipmentType = EQUIPMENT_TYPES.includes(raw.equipmentType) ? raw.equipmentType : "panel";
+      if (!raw || typeof raw.extractedModelName !== "string" || !raw.extractedModelName.trim()) throw new Error("Una fila carece de nombre de modelo.");
+      if (!EQUIPMENT_TYPES.includes(raw.equipmentType)) throw new Error("Una fila tiene un tipo de equipo desconocido.");
+      const target = currentCatalog.find((c) => c.id === raw.matchedEquipmentId && c.type === eqType);
+      const exactMatches = currentCatalog.filter((c) => c.type === eqType && c.displayName.trim().toLowerCase() === raw.extractedModelName.trim().toLowerCase());
       const exact = exactMatches.length === 1 ? exactMatches[0] : undefined;
       // Sin nombre idéntico ni id válido de la IA, el emparejador compartido sugiere un equipo único (nunca preseleccionado).
-      const suggested =
-        exact || target
-          ? undefined
-          : matchEquipment(
-              { type: eqType, text: raw.extractedModelName, brand: typeof raw.brand === "string" ? raw.brand : undefined },
-              currentCatalog,
-            );
+      const suggested = exact || target ? undefined : matchEquipment({ type: eqType, text: raw.extractedModelName, brand: typeof raw.brand === "string" ? raw.brand : undefined }, currentCatalog);
       // Solo una coincidencia exacta o por especificación se sugiere; la parcial (solo marca o parte del nombre) no.
       const local = suggested && (suggested.kind === "exact" || suggested.kind === "spec") ? suggested.item : undefined;
       const matched = exact || target || local;
-      const matchedId = matched?.id;
-      const matchedName = matched?.displayName;
-      const confidence = exact
-        ? 1
-        : target
-          ? Math.min(1, Math.max(0, Number(raw.matchConfidence) || 0))
-          : local
-            ? suggested!.kind === "exact" ? 0.9 : 0.75
-            : 0;
+      const confidence = exact ? 1 : target ? Math.min(1, Math.max(0, Number(raw.matchConfidence) || 0)) : local ? (suggested!.kind === "exact" ? 0.9 : 0.75) : 0;
 
       const currency = raw.originalCurrency || parsed.currencyDetected;
       const knownCurrency = ["USD", "DOP"].includes(currency);
-      if (!knownCurrency && !options.keepUnpricedRows)
-        throw new Error(`Moneda desconocida para ${raw.extractedModelName}.`);
-      const originalPrice = Number(
-        raw.originalPrice ?? (currency === "USD" ? raw.priceUSD : undefined),
-      );
+      if (!knownCurrency && !keepUnpricedRows) throw new Error(`Moneda desconocida para ${raw.extractedModelName}.`);
+      const originalPrice = Number(raw.originalPrice ?? (currency === "USD" ? raw.priceUSD : undefined));
       const validOriginal = Number.isFinite(originalPrice) && originalPrice > 0;
-      if (!validOriginal && !options.keepUnpricedRows)
-        throw new Error(
-          `Precio original inválido para ${raw.extractedModelName}.`,
-        );
-      const priceUSD =
-        Math.round(
-          (currency === "DOP"
-            ? originalPrice / dopExchangeRate
-            : originalPrice) * 100,
-        ) / 100;
+      if (!validOriginal && !keepUnpricedRows) throw new Error(`Precio original inválido para ${raw.extractedModelName}.`);
+      const priceUSD = Math.round((currency === "DOP" ? originalPrice / dopExchangeRate : originalPrice) * 100) / 100;
       const priced = knownCurrency && validOriginal && Number.isFinite(priceUSD) && priceUSD > 0;
-      if (!priced && !options.keepUnpricedRows)
-        throw new Error(`Precio inválido para ${raw.extractedModelName}.`);
+      if (!priced && !keepUnpricedRows) throw new Error(`Precio inválido para ${raw.extractedModelName}.`);
+      const row = {
+        id: `extracted-${idx}-${Date.now()}`,
+        brand: raw.brand || "Fabricante",
+        equipmentType: eqType,
+        sku: raw.sku || undefined,
+        matchedEquipmentId: matched?.id,
+        matchedDisplayName: matched?.displayName,
+        matchConfidence: confidence,
+      };
       // Sin precio legible en USD o DOP: la fila se conserva SIN precio (nunca uno inventado ni convertido de otra moneda).
       if (!priced)
         return {
-          id: `extracted-${idx}-${Date.now()}`,
+          ...row,
           extractedModelName: raw.extractedModelName,
-          brand: raw.brand || "Fabricante",
-          equipmentType: eqType,
           priceUSD: 0,
-          sku: raw.sku || undefined,
-          notes: knownCurrency ? (typeof raw.notes === "string" && raw.notes.trim() ? raw.notes : undefined) : `Moneda no convertible: ${String(raw?.originalCurrencyCode || parsed.currencyCode || "desconocida").toUpperCase().slice(0, 8)}`,
-          matchedEquipmentId: matchedId,
-          matchedDisplayName: matchedName,
-          matchConfidence: confidence,
+          notes: knownCurrency ? (typeof raw.notes === "string" && raw.notes.trim() ? raw.notes : undefined) : `Moneda no convertible: ${currencyCode(raw)}`,
           action: "ignore" as const,
           selected: false,
           priceMissing: true,
           ...scanEvidence(raw),
         };
       return {
-        id: `extracted-${idx}-${Date.now()}`,
+        ...row,
         extractedModelName: raw.extractedModelName || `Equipo #${idx + 1}`,
-        brand: raw.brand || "Fabricante",
-        equipmentType: eqType,
         priceUSD,
         originalCurrency: currency,
         originalPrice,
-        sku: raw.sku || undefined,
         notes: raw.notes || undefined,
-        matchedEquipmentId: matchedId,
-        matchedDisplayName: matchedName,
-        matchConfidence: confidence,
-        action: matchedId ? "update_price" : "create_new",
+        action: matched?.id ? "update_price" : "create_new",
         selected: !!exact, // La inferencia de la IA requiere revisión antes de aplicar.
         ...scanEvidence(raw),
       };
     });
 
-    let matchedSupplier = existingSuppliers.includes(
-      parsed.matchedExistingSupplier,
-    )
-      ? parsed.matchedExistingSupplier
-      : null;
-    let supplierConfidence =
-      typeof parsed.supplierMatchConfidence === "number"
-        ? parsed.supplierMatchConfidence
-        : 0;
-
-    // Si la IA no vinculó o si hay un mejor match local con proveedores existentes
-    if (
-      (!matchedSupplier || supplierConfidence < 0.7) &&
-      existingSuppliers.length > 0
-    ) {
-      const localMatch = findBestSupplierMatch(
-        parsed.detectedSupplierName || supplierName,
-        existingSuppliers,
-      );
+    let matchedSupplier = existingSuppliers.includes(parsed.matchedExistingSupplier) ? parsed.matchedExistingSupplier : null;
+    let supplierConfidence = typeof parsed.supplierMatchConfidence === "number" ? parsed.supplierMatchConfidence : 0;
+    // Si la IA no vinculó el proveedor (o lo hizo con poca confianza), se busca la mejor coincidencia local.
+    if ((!matchedSupplier || supplierConfidence < 0.7) && existingSuppliers.length > 0) {
+      const localMatch = findBestSupplierMatch(parsed.detectedSupplierName || supplierName, existingSuppliers);
       if (localMatch && localMatch.confidence >= 0.7) {
         matchedSupplier = localMatch.matchedName;
         supplierConfidence = localMatch.confidence;
@@ -443,12 +278,11 @@ Extrae todos los modelos de paneles, inversores y baterías con sus precios unit
       detectedSupplierName: supplierName,
       matchedExistingSupplier: matchedSupplier,
       supplierMatchConfidence: supplierConfidence,
-      documentDate:
-        parsed.documentDate || new Date().toISOString().split("T")[0],
+      documentDate: parsed.documentDate || new Date().toISOString().split("T")[0],
       documentTitle: parsed.documentTitle || fileName,
       currencyDetected: parsed.currencyDetected === "DOP" ? "DOP" : "USD",
       // El escáner del chat consolida las repeticiones sin precio (una fila por equipo, con todas sus páginas).
-      items: options.keepUnpricedRows ? consolidateUnpricedDuplicates(items) : items,
+      items: keepUnpricedRows ? consolidateUnpricedDuplicates(items) : items,
     };
   }
 }

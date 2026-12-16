@@ -15,19 +15,12 @@ import { installMockBackend, type GeminiScript } from './helpers/mockBackend';
 import {
   expectHitArea, expectNoHorizontalOverflow, expectSyntheticNetworkOnly, expectTouchTarget, isMobileProject, openApp, seedStorage, sendChat, shot,
 } from './helpers/app';
-import { openAssistantPanel, openProposal } from './helpers/navigation';
+import { openAssistantPanel, openProposal, viaDrawer as openDrawerAndTap } from './helpers/navigation';
 
 const SHOTS = process.env.E2E_MOBILE_VIEWS_SHOTS === '1';
 const capture = async (page: Page, name: string) => { if (SHOTS) await shot(page, name); };
 
 const chatEchoScript: GeminiScript = () => [{ text: 'Conversación móvil activa y conservada.' }];
-
-async function openDrawerAndTap(page: Page, label: RegExp | string): Promise<void> {
-  await page.getByRole('button', { name: 'Abrir menú de navegación' }).click();
-  const drawer = page.getByRole('dialog', { name: 'Navegación' });
-  await expect(drawer).toBeVisible();
-  await drawer.getByRole('button', { name: label }).first().click();
-}
 
 async function openMobileSettings(page: Page, account: SyntheticAccount): Promise<Locator> {
   await openDrawerAndTap(page, new RegExp(account.name));

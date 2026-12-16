@@ -23,9 +23,7 @@ import { isConsumptionEstimated } from './newProposal';
 import { marginPctFromMultiplier } from './rules/pricingRules';
 
 /** Resultados del motor de una propuesta completa, o los motivos de una incompleta (sin ninguna cifra). */
-export type EngineResults =
-  | { complete: true; metrics: ProjectEditMetrics }
-  | { complete: false; reasons: IncompleteReason[] };
+export type EngineResults = { complete: true; metrics: ProjectEditMetrics } | { complete: false; reasons: IncompleteReason[] };
 
 export function engineResults(project: ProjectSimulation, mode: EnergyCalculationMode = 'legacy'): EngineResults {
   const completeness = proposalCompleteness(project);
@@ -202,13 +200,8 @@ export interface EditableFieldPath {
 /** Rutas que admite `edit_proposal` con `set`, generadas del registro (lo de solo lectura queda fuera). */
 export function editableFieldPaths(): EditableFieldPath[] {
   return PROJECT_FIELDS.filter((def) => !def.readOnly).map((def) => ({
-    path: def.path.replace(/\[\]/g, '[n]'),
-    label: def.label,
-    type: def.type,
-    ...(def.min !== undefined ? { min: def.min } : {}),
-    ...(def.max !== undefined ? { max: def.max } : {}),
-    ...(def.unit ? { unit: def.unit } : {}),
-    ...(def.values ? { values: def.values } : {}),
+    path: def.path.replace(/\[\]/g, '[n]'), label: def.label, type: def.type, ...(def.min !== undefined ? { min: def.min } : {}),
+    ...(def.max !== undefined ? { max: def.max } : {}), ...(def.unit ? { unit: def.unit } : {}), ...(def.values ? { values: def.values } : {}),
     ...(def.optional ? { optional: true } : {}),
   }));
 }

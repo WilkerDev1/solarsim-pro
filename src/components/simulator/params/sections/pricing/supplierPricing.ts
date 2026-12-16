@@ -14,6 +14,4 @@ export function isGenericPriced(group: { unitPriceUSD?: number; selectedSupplier
  * Precio mostrado de un modelo: el propio, o `undefined` («sin precio») si no tiene. El motor cuenta 0 para un grupo sin
  * precio (p. ej. de un borrador de IA); mostrarle un precio de referencia inventaría un costo que no está en los totales.
  */
-export function displayedUnitPrice(own: number | undefined): number | undefined {
-  return own;
-}
+export function displayedUnitPrice(own: number | undefined): number | undefined { return own; }

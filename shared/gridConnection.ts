@@ -25,10 +25,7 @@ export const GRID_CONNECTION_LABELS: Readonly<Record<GridConnectionMode, string>
   off_grid: 'Aislado (modo isla)',
 };
 
-export interface GridConnectionFields {
-  gridConnection?: unknown;
-  isZeroExport?: unknown;
-}
+export interface GridConnectionFields { gridConnection?: unknown; isZeroExport?: unknown; }
 
 export const isGridConnectionMode = (value: unknown): value is GridConnectionMode =>
   typeof value === 'string' && (GRID_CONNECTION_MODES as readonly string[]).includes(value);
@@ -75,6 +72,3 @@ export function normalizeGridConnectionPatch<T extends GridConnectionFields>(cur
 
 /** El sistema puede exportar excedentes a la red (solo medición neta). */
 export const exportsToGrid = (mode: GridConnectionMode): boolean => mode === 'grid_export';
-
-/** El sistema tiene acometida: la red cubre el déficit (no aplica a un sistema aislado). */
-export const hasGridSupply = (mode: GridConnectionMode): boolean => mode !== 'off_grid';

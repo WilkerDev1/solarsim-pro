@@ -1,10 +1,7 @@
 import React from 'react';
 import { cx } from './cx';
 
-export interface ChipOption<T extends string | number> {
-  value: T;
-  label: string;
-}
+export interface ChipOption<T extends string | number> { value: T; label: string; }
 
 export interface ChipGroupProps<T extends string | number> {
   options: ChipOption<T>[];
@@ -20,13 +17,8 @@ export function ChipGroup<T extends string | number>({ options, value, onChange,
       {options.map(option => {
         const active = option.value === value;
         return (
-          <button
-            key={String(option.value)}
-            type="button"
-            aria-pressed={active}
-            onClick={() => onChange(option.value)}
-            className={cx('h-[30px] cursor-pointer rounded-md border-0 text-xs font-semibold', active ? 'bg-pd-accent text-pd-on-accent' : 'bg-pd-field text-pd-strong')}
-          >
+          <button key={String(option.value)} type="button" aria-pressed={active} onClick={() => onChange(option.value)}
+            className={cx('h-[30px] cursor-pointer rounded-md border-0 text-xs font-semibold', active ? 'bg-pd-accent text-pd-on-accent' : 'bg-pd-field text-pd-strong')}>
             {option.label}
           </button>
         );

@@ -115,23 +115,10 @@ export const RichTextEditor = React.forwardRef<RichTextEditorHandle, RichTextEdi
     };
 
     return (
-      <Tag
-        ref={ref}
-        contentEditable
-        suppressContentEditableWarning
-        role="textbox"
-        aria-multiline={definition.multiline}
-        aria-label={definition.label}
-        data-placeholder={placeholder}
-        data-doc-text-editor={definition.key}
+      <Tag ref={ref} contentEditable suppressContentEditableWarning role="textbox" aria-multiline={definition.multiline} aria-label={definition.label} data-placeholder={placeholder} data-doc-text-editor={definition.key}
         spellCheck
         className={`${className} ${definition.multiline ? '' : 'inline-block min-w-[3rem]'} cursor-text rounded-md outline outline-2 outline-blue-500 outline-offset-2 bg-blue-50/40 empty:before:content-[attr(data-placeholder)] empty:before:text-slate-400`}
-        style={style}
-        onKeyDown={onKeyDown}
-        onPaste={onPaste}
-        onDrop={(event: React.DragEvent) => event.preventDefault()}
-        onBlur={commit}
-      />
+        style={style} onKeyDown={onKeyDown} onPaste={onPaste} onDrop={(event: React.DragEvent) => event.preventDefault()} onBlur={commit} />
     );
   },
 );

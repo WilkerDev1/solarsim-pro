@@ -61,10 +61,7 @@ const SELECTION: Record<EquipmentKind, { system: (item: SolarEquipmentItem) => P
     // Los valores propios del modelo (degradación, eficiencia…) se reemplazan, nunca se heredan del anterior.
     group: (item) => ({ ...catalogPanelGroupPatch(item), powerW: item.powerW || DEFAULT_CATALOG_PANEL.powerW }),
   },
-  inverter: {
-    system: () => ({}),
-    group: (item) => ({ powerKW: item.powerKW || DEFAULT_CATALOG_INVERTER_KW }),
-  },
+  inverter: { system: () => ({}), group: (item) => ({ powerKW: item.powerKW || DEFAULT_CATALOG_INVERTER_KW }) },
   battery: {
     system: () => ({}),
     group: (item) => ({
@@ -93,15 +90,10 @@ export function buildCatalogSelectionUpdate(specs: SystemSpecs, kind: EquipmentK
     : autoPriceFields(item, generic).fields;
 
   // El grupo principal toma la identidad del catálogo (catalogItemId para las fichas), sus campos, precio y proveedor.
-  return {
-    ...system(item),
-    ...selectCatalogEquipment(specs, kind, 0, item, { ...group(item), ...price }),
-  };
+  return { ...system(item), ...selectCatalogEquipment(specs, kind, 0, item, { ...group(item), ...price }) };
 }
 
-function itemsOf(specs: SystemSpecs, kind: EquipmentKind): Array<GroupItem[EquipmentKind]> {
-  return readEquipment(specs)[LIST_KEY[kind]];
-}
+function itemsOf(specs: SystemSpecs, kind: EquipmentKind): Array<GroupItem[EquipmentKind]> { return readEquipment(specs)[LIST_KEY[kind]]; }
 
 /** Campos de precio de `autoPriceFields` sin `unitPriceUSD` (que «+» resuelve con su estimación) y sin claves vacías. */
 function withoutPrice(fields: Record<string, unknown>): Record<string, unknown> {
@@ -168,9 +160,7 @@ function secondaryCatalogExtras(kind: EquipmentKind, item: SolarEquipmentItem, g
 }
 
 /** Cantidad en unidades enteras, mínimo 1: el Stepper acepta fracciones y los equipos no se cuentan en fracciones. */
-export function wholeCount(count: number): number {
-  return Number.isFinite(count) ? Math.max(1, Math.trunc(count)) : 1;
-}
+export function wholeCount(count: number): number { return Number.isFinite(count) ? Math.max(1, Math.trunc(count)) : 1; }
 
 // ── Parches de la lista (los mismos que arma «createGroupActions» del dock) ─────────────────────
 

@@ -1,9 +1,6 @@
 import type { SolarEquipmentItem } from '../../types/equipment';
 
-export interface EquipmentPreviewSource {
-  assetId: string;
-  kind: 'image' | 'datasheet';
-}
+export interface EquipmentPreviewSource { assetId: string; kind: 'image' | 'datasheet'; }
 
 export type PreviewableEquipment = Pick<SolarEquipmentItem, 'imageAssetIds' | 'datasheetAssetId'>;
 

@@ -31,19 +31,9 @@ export const UnitPriceField: React.FC<UnitPriceFieldProps> = ({ id, ariaLabel, v
   };
   return (
     <div data-dock-anchor={id} className="min-w-0 flex-1">
-      <NumberField
-        id={id}
-        aria-label={ariaLabel}
-        step="any"
-        prefix="$"
-        suffix="c/u"
-        value={value}
-        placeholder={value === undefined ? 'Sin precio' : undefined}
-        onValue={onChange}
-        onFocus={onCommit ? () => tracker.current.focus(latest.current) : undefined}
-        onBlur={onCommit ? () => commit('blur') : undefined}
-        onKeyDown={onCommit ? (event) => { if (event.key === 'Enter') commit('enter'); } : undefined}
-      />
+      <NumberField id={id} aria-label={ariaLabel} step="any" prefix="$" suffix="c/u" value={value} placeholder={value === undefined ? 'Sin precio' : undefined} onValue={onChange}
+        onFocus={onCommit ? () => tracker.current.focus(latest.current) : undefined} onBlur={onCommit ? () => commit('blur') : undefined}
+        onKeyDown={onCommit ? (event) => { if (event.key === 'Enter') commit('enter'); } : undefined} />
     </div>
   );
 };
@@ -52,29 +42,16 @@ type PriceSourceProps = Pick<GroupPriceView, 'supplierName' | 'supplierTitle' | 
 
 /** Procedencia del precio (proveedor asignado o «Genérico ⓘ») y el enlace a los proveedores, en gris a la derecha. */
 export const PriceSource: React.FC<PriceSourceProps> = ({ supplierName, supplierTitle, genericLabel, suppliersLabel, onOpenSuppliers }) => {
-  const source = supplierName ? (
-    <span className="min-w-0 truncate" title={supplierTitle}>{supplierName}</span>
-  ) : genericLabel ? (
-    <span className="flex flex-none items-center gap-0.5">
-      <span>Genérico</span>
-      <InfoTip text={genericLabel.tip} label="Sobre el precio genérico" />
-    </span>
+  const source = supplierName ? (<span className="min-w-0 truncate" title={supplierTitle}>{supplierName}</span>) : genericLabel ? (
+    <span className="flex flex-none items-center gap-0.5"><span>Genérico</span><InfoTip text={genericLabel.tip} label="Sobre el precio genérico" /></span>
   ) : null;
   const link = suppliersLabel && onOpenSuppliers ? (
-    <button
-      type="button"
-      onClick={onOpenSuppliers}
-      className="flex-none cursor-pointer border-0 bg-transparent p-0 text-[11px] font-semibold text-pd-strong underline underline-offset-2"
-    >
+    <button type="button" onClick={onOpenSuppliers} className="flex-none cursor-pointer border-0 bg-transparent p-0 text-[11px] font-semibold text-pd-strong underline underline-offset-2">
       {suppliersLabel}
     </button>
   ) : null;
   if (!source && !link) return null;
   return (
-    <span className="ml-auto flex min-w-0 items-center justify-end gap-1 text-[11px] text-pd-muted">
-      {source}
-      {source && link && <span aria-hidden="true">·</span>}
-      {link}
-    </span>
+    <span className="ml-auto flex min-w-0 items-center justify-end gap-1 text-[11px] text-pd-muted">{source}{source && link && <span aria-hidden="true">·</span>}{link}</span>
   );
 };

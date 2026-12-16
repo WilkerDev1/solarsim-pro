@@ -27,26 +27,12 @@ function FilePicker({ label, accept, disabled, current, onFile, hint }: { label:
   const labelId = React.useId();
   return (
     <div className="grid gap-1.5">
-      <span id={labelId} className="flex items-center gap-1 text-[13px] font-semibold">
-        {label}
-        {hint && <InfoTip text={hint} label={`Sobre ${label.toLowerCase()}`} />}
-      </span>
+      <span id={labelId} className="flex items-center gap-1 text-[13px] font-semibold">{label}{hint && <InfoTip text={hint} label={`Sobre ${label.toLowerCase()}`} />}</span>
       <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5">
-        <button type="button" className="supplier-button !min-h-[34px] !py-1" aria-describedby={labelId} disabled={disabled} onClick={() => input.current?.click()}>
-          Elegir archivo…
-        </button>
+        <button type="button" className="supplier-button !min-h-[34px] !py-1" aria-describedby={labelId} disabled={disabled} onClick={() => input.current?.click()}>Elegir archivo…</button>
         <span className="min-w-0 text-[13px] text-[color:var(--sp-muted)] [overflow-wrap:anywhere]">{current}</span>
       </div>
-      <input
-        ref={input}
-        type="file"
-        accept={accept}
-        className="sr-only"
-        tabIndex={-1}
-        aria-hidden="true"
-        disabled={disabled}
-        onChange={(event) => { onFile(event.target.files?.[0]); event.target.value = ''; }}
-      />
+      <input ref={input} type="file" accept={accept} className="sr-only" tabIndex={-1} aria-hidden="true" disabled={disabled} onChange={(event) => { onFile(event.target.files?.[0]); event.target.value = ''; }} />
     </div>
   );
 }
@@ -94,27 +80,12 @@ export function EquipmentAssetsEditor({ item, onChange, disabled, onBusy }: { it
   return (
     <div className="space-y-4" data-equipment-assets>
       <p className="text-[13px]">Una ficha por modelo y hasta seis imágenes. Los archivos idénticos de tu organización se reutilizan.</p>
-      <FilePicker
-        label={item.datasheetAssetId ? 'Ficha técnica (reemplazar)' : 'Ficha técnica'}
-        accept="application/pdf,image/jpeg,image/png,image/webp"
-        disabled={disabled || busy || !signedIn}
-        hint={signInHint ?? 'PDF o imagen. Reemplazar la ficha solo cambia este modelo.'}
-        onFile={(file) => upload(file, 'datasheet')}
-        current={item.datasheetAssetId ? (
-          <span className="inline-flex flex-wrap items-center gap-2">
-            <button type="button" disabled={busy} className={link} onClick={() => download(item.datasheetAssetId!, datasheetName)}>{datasheetName}</button>
-            {!disabled && <button type="button" disabled={busy} className={unlink} onClick={() => onChange({ datasheetAssetId: undefined, datasheetName: undefined })}>Desvincular</button>}
-          </span>
-        ) : 'Ningún archivo'}
-      />
-      <FilePicker
-        label={`Imágenes del equipo (${images.length}/${MAX_IMAGES})`}
-        accept="image/jpeg,image/png,image/webp"
-        disabled={disabled || busy || !signedIn || images.length >= MAX_IMAGES}
-        hint={signInHint ?? 'JPG, PNG o WebP. Se agregan de una en una.'}
-        onFile={(file) => upload(file, 'image')}
-        current={images.length ? `${images.length} ${images.length === 1 ? 'imagen' : 'imágenes'}` : 'Ningún archivo'}
-      />
+      <FilePicker label={item.datasheetAssetId ? 'Ficha técnica (reemplazar)' : 'Ficha técnica'} accept="application/pdf,image/jpeg,image/png,image/webp" disabled={disabled || busy || !signedIn}
+        hint={signInHint ?? 'PDF o imagen. Reemplazar la ficha solo cambia este modelo.'} onFile={(file) => upload(file, 'datasheet')}
+        current={item.datasheetAssetId ? (<span className="inline-flex flex-wrap items-center gap-2"><button type="button" disabled={busy} className={link} onClick={() => download(item.datasheetAssetId!, datasheetName)}>{datasheetName}</button>{!disabled && <button type="button" disabled={busy} className={unlink} onClick={() => onChange({ datasheetAssetId: undefined, datasheetName: undefined })}>Desvincular</button>}</span>) : 'Ningún archivo'} />
+      <FilePicker label={`Imágenes del equipo (${images.length}/${MAX_IMAGES})`} accept="image/jpeg,image/png,image/webp" disabled={disabled || busy || !signedIn || images.length >= MAX_IMAGES}
+        hint={signInHint ?? 'JPG, PNG o WebP. Se agregan de una en una.'} onFile={(file) => upload(file, 'image')}
+        current={images.length ? `${images.length} ${images.length === 1 ? 'imagen' : 'imágenes'}` : 'Ningún archivo'} />
       {images.length > 0 && (
         <ul className="space-y-2">
           {images.map((id, index) => {

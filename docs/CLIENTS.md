@@ -1,15 +1,26 @@
-# Directorio de clientes
+# Directorio de clientes y proveedores
 
-Registro de clientes por organización (o por equipo, en modo local) al que se enlazan las propuestas. **El cliente enlazado es independiente de los datos impresos en la propuesta** (`ProjectSimulation.client`): enlazar, cambiar o borrar un cliente nunca reescribe el nombre, el teléfono ni la dirección del documento.
+Registro de clientes y proveedores por organización (o por equipo, en modo local) al que se enlazan las propuestas y las cotizaciones. **El cliente enlazado es independiente de los datos impresos en la propuesta** (`ProjectSimulation.client`): enlazar, cambiar o borrar un cliente nunca reescribe el nombre, el teléfono ni la dirección del documento.
 
 ## Modelo
 
 | Pieza | Ubicación | Contrato |
 | --- | --- | --- |
-| Validación y normalización | `shared/clients.ts` | `validateClientInput` acepta solo `kind` `persona`/`empresa`. El nombre es obligatorio (máx. 255); el resto de campos son opcionales y se guardan como `''`. `normalizeTaxId` quita espacios, puntos, guiones y barras y pasa a mayúsculas (`1-31-12345-6` → `131123456`). |
+| Validación y normalización | `shared/clients.ts` | `validateClientInput` acepta solo `kind` `persona`/`empresa` y `role` `cliente`/`proveedor`/`ambos` (por defecto `cliente`). El nombre es obligatorio (máx. 255); el resto de campos son opcionales y se guardan como `''`. `logo`: `''`, referencia `asset:sha256:` o data URL PNG/JPEG/WebP cuyo contenido real coincide con su tipo (`isValidClientLogo`, firma de bytes, nunca SVG), de hasta `CLIENT_LIMITS.logoDataUrl` (el tope del logo de una cotización). `normalizeTaxId` quita espacios, puntos, guiones y barras y pasa a mayúsculas (`1-31-12345-6` → `131123456`). |
 | Duplicados | `shared/clients.ts` | `findDuplicateClients` avisa si coincide el RNC/cédula o el nombre normalizado (`clientNameKey`: sin mayúsculas, acentos, puntuación ni sufijo legal SRL/SAS/EIRL/SA). Es un aviso y nunca bloquea. |
 | Enlace | `ProjectSimulation.clientId?` | Opcional. Una propuesta puede no tener cliente. |
-| Tabla | `clients` (migración 005) | PK `(organization_id, id)`, `version`, `created_by_*`, marcas de tiempo y `deleted_at` (borrado lógico). |
+| Tabla | `clients` (migración 005; `role` y `logo` desde la 017) | PK `(organization_id, id)`, `version`, `created_by_*`, marcas de tiempo y `deleted_at` (borrado lógico). |
+
+## Roles y logo
+
+Los proveedores no son otra entidad: son registros del mismo directorio con `role: 'proveedor'` (o `ambos`, que aparece en las dos listas; `hasClientRole`, `filterClients(…, role)`). Así una cotización se dirige a un cliente o a un proveedor con el mismo enlace `clientId` y las mismas reglas (CAS, borrado lógico que desenlaza, importación local). Los proveedores **no** se enlazan con el `supplierName` de las ofertas de precio del catálogo (`shared/equipmentPrices.ts`): es texto libre de otra pantalla; enlazarlos sería una mejora aparte.
+
+- **Logo.** Opcional en la ficha (subir, reemplazar, quitar; `LogoField`, `readClientLogo` en `src/features/clients/clientLogo.ts`: PNG/JPEG/WebP por su firma; un logo que no cabe se reduce en el navegador a 800 px de lado y, si aún no cabe, se rechaza). La copia local guarda la imagen; al publicar se sube a `POST /api/document-assets` (una vez por espacio de trabajo) y viaja solo la referencia; al recibir la del servidor, la copia local conserva su imagen si la referencia es la suya, y la de otro equipo se resuelve al dibujar (`useAssetImage`). En la persistencia local el logo se guarda una vez en la clave de activos con el prefijo de las cotizaciones (una referencia del servidor sigue siendo referencia).
+- **Rol.** `ClientRecord.role` y `logo` son opcionales en el cliente: lo guardado antes de 2.19.2 es un cliente sin logo (`clientContent`).
+- **Cotización.** Elegir un registro copia sus datos impresos, su rol y su logo a la cotización (`setPrintedClientFromDirectory`): cambiar la ficha después no reescribe la cotización. Un registro `ambos` conserva a quién iba dirigida. Ver [el editor](QUOTATION_EDITOR.md).
+- **Propuestas.** Los selectores de propuestas (enlazar y «Nueva simulación») listan solo clientes (`ClientPicker role="cliente"`).
+
+**Compatibilidad.** Una API sin la migración 017 descarta `role` y `logo`: el cliente conserva los suyos al instalar la copia del servidor (si esta no trae `role`), así que solo viven en este equipo hasta desplegar la API. Un cliente 2.19.x envía solo los campos que conoce: la API nueva conserva `role` y `logo` guardados. Los agentes (herramientas `create_client`/`update_client` del asistente y del MCP remoto) no cambian: crean clientes sin logo y al editar conservan rol y logo.
 
 ## API
 
@@ -56,8 +67,9 @@ Los clientes forman parte del espacio de trabajo (`organizationWorkspace`). Los 
 
 ## Interfaz
 
-- **Dock → Clientes** (`clients-hub`, `src/components/clients/ClientsHubView.tsx`):
-  - búsqueda por nombre, RNC, teléfono o correo y filtro por tipo;
+- **Dock → Clientes** (`clients-hub`, `src/components/clients/ClientsHubView.tsx`, título «Clientes y proveedores»):
+  - pestañas Todos / Clientes / Proveedores (con la de proveedores, «Nuevo proveedor» crea uno de tipo empresa), búsqueda por nombre, RNC, teléfono o correo y filtro por tipo; cada fila muestra el logo o las iniciales;
+  - la ficha muestra el logo y el rol, y el formulario permite elegir el rol y subir, reemplazar o quitar el logo;
   - `ClientDetailPanel` con datos opcionales, propuestas enlazadas (estado documental Borrador/Final/Archivada y decisión comercial) y resumen: conteos y monto aprobado según `salesPerformance`, sin pruebas ni papelera (`src/utils/clientSummary.ts`).
 - **Propuestas**:
   - insignia «Cliente: …» en la tarjeta;
@@ -69,5 +81,6 @@ Los clientes forman parte del espacio de trabajo (`organizationWorkspace`). Los 
 ## Pruebas
 
 - `server/tests/clients.test.ts`: PostgreSQL efímero.
-- `src/tests/testClientsStore.ts`, `testOfflineClientSync.ts` y `testClientSummary.ts`.
+- `src/tests/testDomainClientsBrand.ts` (secciones `ClientsStore`, `ClientTombstoneReconciliation`, `ClientSummary` y `ClientContactDataSync`).
+- `server/tests/clientRolesLogos.test.ts` (migración 017, logo solo como referencia, CAS, LECTOR, clientes anteriores) y `src/tests/testClientRolesLogos.ts` (validación, store, subida del logo, copia a la cotización, hoja y persistencia).
 - Fixture visual: `scripts/qa/fixtures/clientsHub.html`, con las variantes `?theme=dark`, `?role=lector`, `?empty=1&feedback=1`, `?view=cards`, `?view=proposal` y `?client=<id>`.

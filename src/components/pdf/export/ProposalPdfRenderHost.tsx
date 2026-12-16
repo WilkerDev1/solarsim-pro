@@ -7,7 +7,7 @@ import { calculateProjectFinancialSummary } from '../../../engine/financeEngine'
 import { proposalActionBlock } from '../../../domain/proposalCompleteness';
 import { proposalAttachmentBytesResolver } from '../../../services/proposalAttachmentResolver';
 import { assistantToolPorts, setAssistantToolPorts, type RenderedProposalPdf } from '../../../features/agentTools/appAssistant/ports';
-import { proposalPdfFileName, renderProposalPdfBytes } from './exportProposalPdf';
+import { proposalPdfFileNameFor } from '../../../domain/proposalPdfFileName';
 
 const ProposalPdfRenderDocument = React.lazy(() => import('./ProposalPdfRenderDocument'));
 const RENDER_TIMEOUT_MS = 120_000;
@@ -88,11 +88,13 @@ export const ProposalPdfRenderHost: React.FC = () => {
   }, [job, finish]);
 
   const capture = useCallback((current: RenderJob, pages: HTMLElement[]) => {
-    renderProposalPdfBytes({
-      pages, fileName: proposalPdfFileName(current.project.client.name),
-      attachments: current.project.customization?.attachedPdfs || [],
-      resolveAttachmentBytes: proposalAttachmentBytesResolver(current.project.id),
-    }).then(
+    import('./exportProposalPdf').then(({ renderProposalPdfBytes }) =>
+      renderProposalPdfBytes({
+        pages, fileName: proposalPdfFileNameFor(current.project),
+        attachments: current.project.customization?.attachedPdfs || [],
+        resolveAttachmentBytes: proposalAttachmentBytesResolver(current.project.id),
+      })
+    ).then(
       (pdf) => finish(current, () => current.resolve(pdf)),
       (error) => finish(current, () => current.reject(error instanceof Error ? error : new Error('No se pudo generar el PDF.'))),
     );
@@ -100,11 +102,8 @@ export const ProposalPdfRenderHost: React.FC = () => {
 
   if (!job) return null;
   return (
-    <div aria-hidden="true" data-pdf-chrome data-pdf-render-host
-      style={{ position: 'fixed', top: 0, left: -20000, width: 850, pointerEvents: 'none', zIndex: -9999 }}>
-      <Suspense fallback={null}>
-        <ProposalPdfRenderDocument key={job.id} project={job.project} summary={job.summary} onReady={(pages) => capture(job, pages)} />
-      </Suspense>
+    <div aria-hidden="true" data-pdf-chrome data-pdf-render-host style={{ position: 'fixed', top: 0, left: -20000, width: 850, pointerEvents: 'none', zIndex: -9999 }}>
+      <Suspense fallback={null}><ProposalPdfRenderDocument key={job.id} project={job.project} summary={job.summary} onReady={(pages) => capture(job, pages)} /></Suspense>
     </div>
   );
 };

@@ -41,7 +41,7 @@ import { MAX_AGENT_ACTIVITY } from '../slices/agentSlice';
 import type { PendingPriceObservation } from '../slices/equipmentPriceSlice';
 import { emptyWorkspace, type OrganizationWorkspace } from './organizationWorkspace';
 import {
-  ACTIVITY_REFERENCES, CONFLICT_REFERENCES, OBSERVATION_REFERENCES, PROJECT_REFERENCES, QUOTATION_REFERENCES, SNAPSHOT_REFERENCES, TEMPLATE_REFERENCES,
+  ACTIVITY_REFERENCES, CONFLICT_REFERENCES, OBSERVATION_REFERENCES, PROJECT_REFERENCES, QUOTATION_REFERENCES, TEMPLATE_REFERENCES,
   mapReferences, type ResolveId, type WorkspaceEntity,
 } from './workspaceReferences';
 
@@ -59,9 +59,7 @@ const marked = (name: string | undefined, max = Infinity): string => `${(name ||
 
 /** JSON con las claves ordenadas y sin `undefined`: igual para el mismo contenido recién creado o leído del disco. */
 const canonicalJson = (value: unknown): string => JSON.stringify(value, (_key, current) =>
-  current && typeof current === 'object' && !Array.isArray(current)
-    ? Object.fromEntries(Object.entries(current).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
-    : current);
+  current && typeof current === 'object' && !Array.isArray(current) ? Object.fromEntries(Object.entries(current).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : current);
 
 /** Contenido de un registro sin identidad de sincronización ni sellos de tiempo. */
 const META = new Set(['version', 'baseVersion', 'syncStatus', 'syncServerUrl', 'organizationId', 'updatedAt', 'lastModifiedAt', 'lastModifiedBy', 'deletedAt', 'deletedBy', 'pendingCanonicalAck', 'confirmedLocalOnly', 'discardLocalOnly', 'number']);
@@ -231,8 +229,7 @@ const copyIds = (merged: MergedCollection<{ id: string }>): string[] => SIDES.fl
 /** Añade el alta de cada copia que aún no la tenga, con el dueño del cambio original. */
 function withCopyChanges<C extends { ownerId?: string }>(changes: Record<string, C>, originals: BySide<Record<string, C>>, merged: MergedCollection<{ id: string }>, added: ReadonlySet<string>): Record<string, C> {
   const next = { ...changes };
-  for (const side of SIDES) for (const [from, to] of merged.moved[side])
-    if (!next[to] && added.has(to)) next[to] = newChange(originals[side][from]?.ownerId) as unknown as C;
+  for (const side of SIDES) for (const [from, to] of merged.moved[side]) if (!next[to] && added.has(to)) next[to] = newChange(originals[side][from]?.ownerId) as unknown as C;
   return next;
 }
 
@@ -491,19 +488,6 @@ export function mergeWorkspacesWithIds(first: OrganizationWorkspace, second: Org
   const projectDeletions = bothSides((side) => from[side].projectDeletionQueue.map((c) => (c.project ? { ...c, project: withoutGone(resolveProject(side, c.project, c.id, c.id)) } : c)));
   const quotationDeletions = bothSides((side) => from[side].quotationDeletionQueue.map((c) => (c.quotation ? { ...c, quotation: resolveQuotation(side)(c.quotation) } : c)));
 
-  // Historial: los puntos de los dos espacios; el de una propuesta copiada viaja con su copia.
-  const snapshotsByProject: Full['snapshotsByProject'] = {};
-  for (const side of SIDES) {
-    for (const [id, snapshots] of Object.entries(from[side].snapshotsByProject)) {
-      const owner = resolver(side)('project', id);
-      const own = snapshots.map((snapshot) => {
-        const next = mapReferences(snapshot, SNAPSHOT_REFERENCES, resolver(side));
-        return next.data ? { ...next, data: { ...resolveProject(side, next.data, id, owner), id: next.data.id === id ? owner : next.data.id } } : next;
-      });
-      snapshotsByProject[owner] = unionById(snapshotsByProject[owner] ?? [], own).sort((x, y) => (y.createdAt ?? '').localeCompare(x.createdAt ?? ''));
-    }
-  }
-
   // Un conflicto solo viaja con quien conserva el id: la copia es un documento nuevo. `serverProject` es del servidor.
   const projectConflicts: Full['projectConflicts'] = {};
   for (const side of SIDES) {
@@ -598,7 +582,6 @@ export function mergeWorkspacesWithIds(first: OrganizationWorkspace, second: Org
     equipmentChanges,
     equipmentDeletionQueue: mergeDeletions(a.equipmentDeletionQueue, b.equipmentDeletionQueue, equipment.revived, (c) => `${c.scope}|${c.id}`),
     equipmentConflicts: byId(a.equipmentConflicts, b.equipmentConflicts, equipment),
-    snapshotsByProject,
     projectDeletionQueue: mergeDeletions(projectDeletions.primary, projectDeletions.secondary, projects.revived, (c) => `${c.scope}|${c.id}`),
     projectConflicts,
     tariffMatrix: mergeTariffs(a.tariffMatrix, b.tariffMatrix),

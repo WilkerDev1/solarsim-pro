@@ -72,8 +72,3 @@ export function operationsRenamePricedEquipment(ops: unknown, project?: PricedGr
     return !!identity && !repriced.has(`${identity[1]}[${Number(identity[2])}]`) && groupHasPrice(project, identity[1], Number(identity[2]));
   });
 }
-
-/** Cualquiera de los dos (lo que se confirmaba antes de 2.11.1 en todos los perfiles). */
-export function operationsSetManualPrice(ops: unknown, project?: PricedGroups): boolean {
-  return operationsWriteEquipmentCost(ops) || operationsRenamePricedEquipment(ops, project);
-}

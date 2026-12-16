@@ -1,10 +1,7 @@
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import pg from "pg";
-import {
-  startEphemeralPostgres,
-  type EphemeralPostgres,
-} from "./helpers/ephemeralPostgres.js";
+import { startEphemeralPostgres, type EphemeralPostgres } from "./helpers/ephemeralPostgres.js";
 import { createApp } from "../src/app.js";
 import { primaryFollowsRequest } from "./helpers/primaryOrganization.js";
 import { migrateDatabase } from "../src/database/migrations.js";
@@ -13,21 +10,10 @@ import { BENCHMARK_PROJECT } from "../../src/engine/referenceCase.js";
 import { calculateProjectFinancialSummary } from "../../src/engine/financeEngine.js";
 import { ShareProposalService } from "../../src/services/shareProposalService.js";
 import { useSimulationStore } from "../../src/store/useSimulationStore.js";
-import {
-  SyncService,
-  fetchWithSessionRetry,
-} from "../../src/services/syncService.js";
-import {
-  CLIENT_IDENTITY_VALUE,
-  CLIENT_VERSION,
-} from "../../src/services/clientIdentity.js";
+import { SyncService, fetchWithSessionRetry } from "../../src/services/syncService.js";
+import { CLIENT_IDENTITY_VALUE, CLIENT_VERSION } from "../../src/services/clientIdentity.js";
 import { asClient } from "./helpers/clientHeader.js";
-import {
-  createAccount,
-  login,
-  provisionAccount,
-  seedOrganization,
-} from "./helpers/accounts.js";
+import { createAccount, login, provisionAccount, seedOrganization } from "./helpers/accounts.js";
 import { featureKeysForClient } from "../../shared/applicationFeatures.js";
 import type { ProjectSimulation } from "../../src/types/index.js";
 
@@ -56,12 +42,7 @@ before(async () => {
   // 3. Create API application instance
   // The suite runs the real client code: the API accepts the version the client itself reports (package.json).
   apiApp = primaryFollowsRequest(
-    createApp({
-      pool,
-      jwtSecret,
-      logging: false,
-      minClientVersion: CLIENT_VERSION,
-    }),
+    createApp({ pool, jwtSecret, logging: false, minClientVersion: CLIENT_VERSION }),
     pool,
   );
   apiClient = asClient(apiApp, CLIENT_IDENTITY_VALUE);
@@ -75,9 +56,7 @@ before(async () => {
   workerApp = createShareViewer(apiFetch as typeof fetch);
 
   // 5. Seed the organization and its Admin user (Ana), then sign in
-  const organization = await seedOrganization(pool, {
-    name: "QA SolarSim Dominicana",
-  });
+  const organization = await seedOrganization(pool, { name: "QA SolarSim Dominicana" });
   await createAccount(pool, {
     organizationId: organization.id,
     email: "ana@staging.example.invalid",
@@ -85,11 +64,7 @@ before(async () => {
     role: "ADMIN",
     password: "password1234",
   });
-  const anaLogin = await login(
-    apiClient,
-    "ana@staging.example.invalid",
-    "password1234",
-  );
+  const anaLogin = await login(apiClient, "ana@staging.example.invalid", "password1234");
   assert.equal(anaLogin.status, 200);
   anaToken = anaLogin.body.token;
   anaUser = anaLogin.body.user;
@@ -98,11 +73,7 @@ before(async () => {
   const vera = await provisionAccount(
     apiClient,
     anaToken,
-    {
-      name: "Vera Reader",
-      email: "vera@staging.example.invalid",
-      role: "LECTOR",
-    },
+    { name: "Vera Reader", email: "vera@staging.example.invalid", role: "LECTOR" },
     "password1234",
   );
   const { token: veraSessionToken, ...veraSessionUser } = vera;
@@ -119,8 +90,7 @@ test("Staging E2E: completo ciclo de confirmación de política, publicación we
   Object.defineProperty(globalThis, "localStorage", {
     value: {
       getItem: (key: string) => localStore.get(key) ?? null,
-      setItem: (key: string, value: string) =>
-        localStore.set(key, String(value)),
+      setItem: (key: string, value: string) => localStore.set(key, String(value)),
       removeItem: (key: string) => localStore.delete(key),
       clear: () => localStore.clear(),
       get length() {
@@ -143,10 +113,7 @@ test("Staging E2E: completo ciclo de confirmación de política, publicación we
 
   // Mock global fetch to route to synthetic apps
   const originalFetch = globalThis.fetch;
-  globalThis.fetch = async (
-    input: RequestInfo | URL,
-    init?: RequestInit,
-  ): Promise<Response> => {
+  globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const url = new URL(String(input));
     if (url.origin === "https://solarsim.electsun.net") {
       return apiApp.request(url.pathname + url.search, init);
@@ -156,11 +123,7 @@ test("Staging E2E: completo ciclo de confirmación de política, publicación we
       url.hostname === "localhost" ||
       url.hostname === "127.0.0.1"
     ) {
-      return workerApp.request(
-        "https://propuesta.electsun.net" + url.pathname + url.search,
-        init,
-        env as never,
-      );
+      return workerApp.request("https://propuesta.electsun.net" + url.pathname + url.search, init, env as never);
     }
     return originalFetch(input, init);
   };
@@ -188,10 +151,7 @@ test("Staging E2E: completo ciclo de confirmación de política, publicación we
     );
 
     assert.equal(readerResult.success, false);
-    assert.match(
-      readerResult.error || "",
-      /no tiene permiso para publicar propuestas/i,
-    );
+    assert.match(readerResult.error || "", /no tiene permiso para publicar propuestas/i);
 
     // B. Switch to Ana (ADMIN) and publish with legacy snapshot
     useSimulationStore.setState({
@@ -213,11 +173,7 @@ test("Staging E2E: completo ciclo de confirmación de política, publicación we
       "https://propuesta.electsun.net",
     );
 
-    assert.equal(
-      legacyResult.success,
-      true,
-      `Publication should succeed: ${legacyResult.error}`,
-    );
+    assert.equal(legacyResult.success, true, `Publication should succeed: ${legacyResult.error}`);
     assert.ok(legacyResult.shareUrl);
     assert.ok(legacyResult.id);
 
@@ -229,17 +185,12 @@ test("Staging E2E: completo ciclo de confirmación de política, publicación we
     assert.match(html, /Propuesta/i);
 
     // Check JSON metadata endpoint
-    const metaResponse = await fetch(
-      `https://propuesta.electsun.net/api/share/${legacyResult.id}`,
-    );
+    const metaResponse = await fetch(`https://propuesta.electsun.net/api/share/${legacyResult.id}`);
     assert.equal(metaResponse.status, 200);
     const metaJson = (await metaResponse.json()) as any;
     assert.equal(metaJson.success, true);
     assert.equal(metaJson.calculationSnapshot.mode, "legacy");
-    assert.equal(
-      metaJson.calculationSnapshot.organizationId,
-      anaUser.organizationId,
-    );
+    assert.equal(metaJson.calculationSnapshot.organizationId, anaUser.organizationId);
 
     // D. Update organization feature policy to physical projection (with CAS baseVersion)
     const policyGet = await apiClient.request("/api/organization/features", {
@@ -250,16 +201,11 @@ test("Staging E2E: completo ciclo de confirmación de política, publicación we
 
     const policyPatch = await apiClient.request("/api/organization/features", {
       method: "PATCH",
-      headers: {
-        Authorization: `Bearer ${anaToken}`,
-        "Content-Type": "application/json",
-      },
+      headers: { Authorization: `Bearer ${anaToken}`, "Content-Type": "application/json" },
       body: JSON.stringify({
         baseVersion: currentPolicy.version,
         // La forma que gestiona la versión con la que se identifica este cliente (2 o 3 claves).
-        settings: Object.fromEntries(
-          featureKeysForClient(CLIENT_IDENTITY_VALUE).map((key) => [key, true]),
-        ),
+        settings: Object.fromEntries(featureKeysForClient(CLIENT_IDENTITY_VALUE).map((key) => [key, true])),
       }),
     });
     assert.equal(policyPatch.status, 200);
@@ -279,18 +225,14 @@ test("Staging E2E: completo ciclo de confirmación de política, publicación we
     assert.ok(physicalResult.shareUrl);
 
     // Read the second proposal metadata
-    const physicalMeta = await fetch(
-      `https://propuesta.electsun.net/api/share/${physicalResult.id}`,
-    );
+    const physicalMeta = await fetch(`https://propuesta.electsun.net/api/share/${physicalResult.id}`);
     assert.equal(physicalMeta.status, 200);
     const physicalJson = (await physicalMeta.json()) as any;
     assert.equal(physicalJson.calculationSnapshot.mode, "self_consumption");
     assert.equal(physicalJson.calculationSnapshot.policyVersion, 2);
 
     // F. Verify the legacy proposal remains intact in KV (immutable publication)
-    const legacyMetaRecheck = await fetch(
-      `https://propuesta.electsun.net/api/share/${legacyResult.id}`,
-    );
+    const legacyMetaRecheck = await fetch(`https://propuesta.electsun.net/api/share/${legacyResult.id}`);
     const legacyJsonRecheck = (await legacyMetaRecheck.json()) as any;
     assert.equal(legacyJsonRecheck.calculationSnapshot.mode, "legacy");
     assert.equal(legacyJsonRecheck.calculationSnapshot.policyVersion, 1);
@@ -304,8 +246,7 @@ test("Staging E2E: Demostración rigurosa del recorrido autenticado de 10 pasos"
   Object.defineProperty(globalThis, "localStorage", {
     value: {
       getItem: (key: string) => localStore.get(key) ?? null,
-      setItem: (key: string, value: string) =>
-        localStore.set(key, String(value)),
+      setItem: (key: string, value: string) => localStore.set(key, String(value)),
       removeItem: (key: string) => localStore.delete(key),
       clear: () => localStore.clear(),
       get length() {
@@ -327,10 +268,7 @@ test("Staging E2E: Demostración rigurosa del recorrido autenticado de 10 pasos"
   };
 
   const originalFetch = globalThis.fetch;
-  globalThis.fetch = async (
-    input: RequestInfo | URL,
-    init?: RequestInit,
-  ): Promise<Response> => {
+  globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const url = new URL(String(input));
     if (url.origin === "https://solarsim.electsun.net") {
       return apiApp.request(url.pathname + url.search, init);
@@ -340,11 +278,7 @@ test("Staging E2E: Demostración rigurosa del recorrido autenticado de 10 pasos"
       url.hostname === "localhost" ||
       url.hostname === "127.0.0.1"
     ) {
-      return workerApp.request(
-        "https://propuesta.electsun.net" + url.pathname + url.search,
-        init,
-        env as never,
-      );
+      return workerApp.request("https://propuesta.electsun.net" + url.pathname + url.search, init, env as never);
     }
     return originalFetch(input, init);
   };
@@ -368,11 +302,7 @@ test("Staging E2E: Demostración rigurosa del recorrido autenticado de 10 pasos"
     const staleReq = await fetchWithSessionRetry(`${serverUrl}/api/auth/me`, {
       headers: { Authorization: `Bearer ${staleToken}` },
     });
-    assert.equal(
-      staleReq.status,
-      401,
-      "Paso 1: Token anterior debe ser rechazado con 401",
-    );
+    assert.equal(staleReq.status, 401, "Paso 1: Token anterior debe ser rechazado con 401");
 
     // PASO 2: Aviso de reautenticación, sin bucles de sincronización
     const stateAfterInvalidation = useSimulationStore.getState();
@@ -381,32 +311,17 @@ test("Staging E2E: Demostración rigurosa del recorrido autenticado de 10 pasos"
       null,
       "Paso 2: authToken debe ser null tras invalidación",
     );
-    assert.equal(
-      stateAfterInvalidation.isSyncing,
-      false,
-      "Paso 2: isSyncing debe detenerse",
-    );
+    assert.equal(stateAfterInvalidation.isSyncing, false, "Paso 2: isSyncing debe detenerse");
     assert.match(
       stateAfterInvalidation.syncFeedbackMessage || "",
       /sesión expiró por seguridad/i,
       "Paso 2: Debe mostrar mensaje claro de reautenticación",
     );
-    assert.equal(
-      stateAfterInvalidation.reauthPrompt.open,
-      true,
-      "Paso 2: Debe abrir el diálogo de reautenticación",
-    );
-    assert.ok(
-      stateAfterInvalidation.sessionGeneration > 1,
-      "Paso 2: sessionGeneration debe haberse incrementado",
-    );
+    assert.equal(stateAfterInvalidation.reauthPrompt.open, true, "Paso 2: Debe abrir el diálogo de reautenticación");
+    assert.ok(stateAfterInvalidation.sessionGeneration > 1, "Paso 2: sessionGeneration debe haberse incrementado");
 
     // PASO 3: Inicio de sesión nuevo con credenciales válidas
-    const loginResult = await SyncService.login(
-      serverUrl,
-      "ana@staging.example.invalid",
-      "password1234",
-    );
+    const loginResult = await SyncService.login(serverUrl, "ana@staging.example.invalid", "password1234");
     assert.equal(loginResult.success, true, "Paso 3: Login debe ser exitoso");
     assert.ok(loginResult.token, "Paso 3: Debe retornar nuevo token");
     const freshToken = loginResult.token!;
@@ -430,15 +345,8 @@ test("Staging E2E: Demostración rigurosa del recorrido autenticado de 10 pasos"
     // PASO 5: Ajustes → Organización y equipo carga miembros; las invitaciones ya no existen (una sola empresa) y la
     // 2.17.1 muestra el motivo que da la API (410), no un aviso de servidor anticuado.
     const teamResult = await SyncService.getCompanyUsers(serverUrl, freshToken);
-    assert.equal(
-      teamResult.success,
-      true,
-      "Paso 5: Carga de miembros debe tener éxito",
-    );
-    assert.ok(
-      teamResult.users.length >= 2,
-      "Paso 5: Debe cargar al menos Ana y Vera",
-    );
+    assert.equal(teamResult.success, true, "Paso 5: Carga de miembros debe tener éxito");
+    assert.ok(teamResult.users.length >= 2, "Paso 5: Debe cargar al menos Ana y Vera");
     // El cliente actual ya no las llama: las siguen pidiendo los escritorios 2.17.1 y 2.18.0.
     const legacyGet = async (path: string) => {
       const response = await fetchWithSessionRetry(`${serverUrl}/api/${path}`, {
@@ -448,11 +356,7 @@ test("Staging E2E: Demostración rigurosa del recorrido autenticado de 10 pasos"
     };
     const invitationsResult = await legacyGet("organization/invitations");
     assert.equal(invitationsResult.status, 410);
-    assert.match(
-      invitationsResult.body.error,
-      /invitaciones ya no existen/,
-      "Paso 5: la API da el motivo",
-    );
+    assert.match(invitationsResult.body.error, /invitaciones ya no existen/, "Paso 5: la API da el motivo");
 
     // PASO 6: La lista de organizaciones de los escritorios anteriores sigue dando solo la principal
     const orgsResult = await legacyGet("organizations");
@@ -468,57 +372,31 @@ test("Staging E2E: Demostración rigurosa del recorrido autenticado de 10 pasos"
       id: "proj-staging-e2e-1",
       organizationId: anaUser.organizationId,
       syncServerUrl: serverUrl,
-      client: {
-        ...BENCHMARK_PROJECT.client,
-        name: "Empresa Solar Santo Domingo",
-        projectId: "ESD-001",
-      },
+      client: { ...BENCHMARK_PROJECT.client, name: "Empresa Solar Santo Domingo", projectId: "ESD-001" },
       version: 1,
     };
-    const pushResult = await SyncService.pushProjects(serverUrl, freshToken, [
-      syncProject,
-    ]);
-    assert.equal(
-      pushResult.success,
-      true,
-      "Paso 7: Push de proyecto debe confirmarse en PostgreSQL",
-    );
+    const pushResult = await SyncService.pushProjects(serverUrl, freshToken, [syncProject]);
+    assert.equal(pushResult.success, true, "Paso 7: Push de proyecto debe confirmarse en PostgreSQL");
     assert.ok(pushResult.results && pushResult.results.length === 1);
     assert.equal(pushResult.results[0].status, "created");
     assert.equal(pushResult.results[0].version, 1);
 
-    const pullResult = await SyncService.pullProjects(
-      serverUrl,
-      freshToken,
-      null,
-    );
-    assert.equal(
-      pullResult.success,
-      true,
-      "Paso 7: Pull debe traer los proyectos sincronizados",
-    );
+    const pullResult = await SyncService.pullProjects(serverUrl, freshToken, null);
+    assert.equal(pullResult.success, true, "Paso 7: Pull debe traer los proyectos sincronizados");
     assert.ok(
-      Array.isArray(pullResult.projects) &&
-        pullResult.projects.some((p) => p.id === "proj-staging-e2e-1"),
+      Array.isArray(pullResult.projects) && pullResult.projects.some((p) => p.id === "proj-staging-e2e-1"),
       "Paso 7: Proyecto debe estar presente en pull",
     );
 
     // PASO 8: Publicación genera un enlace y QR
-    const summary = calculateProjectFinancialSummary(
-      syncProject,
-      "self_consumption",
-    );
+    const summary = calculateProjectFinancialSummary(syncProject, "self_consumption");
     const shareResult = await ShareProposalService.shareProposal(
       syncProject,
       summary,
       7,
       "https://propuesta.electsun.net",
     );
-    assert.equal(
-      shareResult.success,
-      true,
-      "Paso 8: Publicación debe generar propuesta",
-    );
+    assert.equal(shareResult.success, true, "Paso 8: Publicación debe generar propuesta");
     assert.ok(shareResult.shareUrl, "Paso 8: Debe generar enlace");
     assert.ok(shareResult.id, "Paso 8: Debe generar id");
     assert.match(
@@ -529,55 +407,25 @@ test("Staging E2E: Demostración rigurosa del recorrido autenticado de 10 pasos"
 
     // PASO 9: El enlace abre y contiene el snapshot esperado
     const proposalPageResp = await fetch(shareResult.shareUrl!);
-    assert.equal(
-      proposalPageResp.status,
-      200,
-      "Paso 9: El enlace debe abrir con 200 OK",
-    );
+    assert.equal(proposalPageResp.status, 200, "Paso 9: El enlace debe abrir con 200 OK");
     const proposalHtml = await proposalPageResp.text();
-    assert.match(
-      proposalHtml,
-      /Empresa Solar Santo Domingo/,
-      "Paso 9: Debe contener nombre del cliente",
-    );
-    assert.match(
-      proposalHtml,
-      /Propuesta Solar/i,
-      "Paso 9: Debe contener encabezado de propuesta",
-    );
+    assert.match(proposalHtml, /Empresa Solar Santo Domingo/, "Paso 9: Debe contener nombre del cliente");
+    assert.match(proposalHtml, /Propuesta Solar/i, "Paso 9: Debe contener encabezado de propuesta");
 
-    const proposalMetaResp = await fetch(
-      `https://propuesta.electsun.net/api/share/${shareResult.id}`,
-    );
-    assert.equal(
-      proposalMetaResp.status,
-      200,
-      "Paso 9: Endpoint de snapshot debe retornar 200",
-    );
+    const proposalMetaResp = await fetch(`https://propuesta.electsun.net/api/share/${shareResult.id}`);
+    assert.equal(proposalMetaResp.status, 200, "Paso 9: Endpoint de snapshot debe retornar 200");
     const proposalMeta = (await proposalMetaResp.json()) as any;
     assert.equal(proposalMeta.success, true);
     assert.equal(proposalMeta.calculationSnapshot.mode, "self_consumption");
-    assert.equal(
-      proposalMeta.calculationSnapshot.organizationId,
-      anaUser.organizationId,
-    );
+    assert.equal(proposalMeta.calculationSnapshot.organizationId, anaUser.organizationId);
 
     // PASO 10: Una propuesta existente sigue siendo legible sin modificarla
-    const recheckResp = await fetch(
-      `https://propuesta.electsun.net/api/share/${shareResult.id}`,
-    );
-    assert.equal(
-      recheckResp.status,
-      200,
-      "Paso 10: Propuesta debe seguir siendo legible",
-    );
+    const recheckResp = await fetch(`https://propuesta.electsun.net/api/share/${shareResult.id}`);
+    assert.equal(recheckResp.status, 200, "Paso 10: Propuesta debe seguir siendo legible");
     const recheckMeta = (await recheckResp.json()) as any;
     assert.equal(recheckMeta.calculationSnapshot.mode, "self_consumption");
     assert.equal(recheckMeta.id, shareResult.id);
-    assert.equal(
-      recheckMeta.calculationSnapshot.systemCapacityKWp,
-      proposalMeta.calculationSnapshot.systemCapacityKWp,
-    );
+    assert.equal(recheckMeta.calculationSnapshot.systemCapacityKWp, proposalMeta.calculationSnapshot.systemCapacityKWp);
   } finally {
     globalThis.fetch = originalFetch;
   }

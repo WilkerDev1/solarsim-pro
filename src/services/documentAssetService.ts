@@ -1,4 +1,4 @@
-import { fetchWithSessionRetry } from './syncService';
+import { injectableTransport, jsonTransport, type ApiTransport } from './apiClient';
 import { assetRef, assetRefHash, isAssetRef } from '../../shared/documentAssets';
 import { sniffDocumentFileType } from '../../shared/fileSignatures';
 import { bytesToDataUrl } from '../utils/dataUrl';
@@ -8,17 +8,7 @@ import { bytesToDataUrl } from '../utils/dataUrl';
  * adjuntos de cotizaciones. La referencia `asset:sha256:<hex>` es el sha256 del texto exacto del data URL, la misma
  * regla del servidor, así el cliente la calcula sin preguntar. Transporte inyectable: las pruebas no tocan la red.
  */
-export type DocumentAssetTransport = (path: string, init?: RequestInit) => Promise<Response>;
-export type DocumentAssetTransportFactory = (serverUrl: string, token: () => string) => DocumentAssetTransport;
-
-const defaultFactory: DocumentAssetTransportFactory = (serverUrl, token) => (path, init = {}) =>
-  fetchWithSessionRetry(`${serverUrl.replace(/\/+$/, '')}/api/document-assets${path}`, {
-    ...init,
-    headers: { Authorization: `Bearer ${token()}`, 'Content-Type': 'application/json' },
-    // Un PDF de 8 MB tarda más que una lista: el límite general de 12 s es corto para subirlo.
-    signal: init.signal ?? AbortSignal.timeout(60_000),
-  });
-let factory: DocumentAssetTransportFactory = defaultFactory;
+export type DocumentAssetTransport = ApiTransport;
 
 /** Contenido ya conocido en este equipo (hash → data URL) y hashes subidos por espacio de trabajo. */
 const contents = new Map<string, string>();
@@ -55,13 +45,8 @@ export class DocumentAssetUploadError extends Error {
 }
 
 export const DocumentAssetService = {
-  setTransportFactory(next: DocumentAssetTransportFactory | null) {
-    factory = next ?? defaultFactory;
-    uploaded.clear();
-  },
-  transport(serverUrl: string, token: () => string): DocumentAssetTransport {
-    return factory(serverUrl, token);
-  },
+  // Un PDF de 8 MB tarda más que una lista: el límite general de 12 s es corto para subirlo.
+  ...injectableTransport(jsonTransport('/api/document-assets', undefined, () => ({ signal: AbortSignal.timeout(60_000) })), () => uploaded.clear()),
   /** El servidor dice no tener estos hashes: la próxima publicación los vuelve a subir. */
   forgetUploaded(scope: string, hashes: readonly string[]) {
     const done = uploaded.get(scope);

@@ -1,0 +1,20 @@
+/* Mundo Operate (DESIGN.md): una sola paleta clara y oscura para cotizaciones, clientes, «Empresa», proveedores y el
+   resumen de la propuesta. Cada superficie la recibe como --op-* y la expone con su prefijo (--qh-*, --qe-*, --cl-*…),
+   así que un rol se cambia aquí y solo los tonos propios de una pantalla quedan en su hoja. */
+:is(.quotations-hub, .quotation-editor, .clients-hub, .company-center, .suppliers-workspace, .project-summary, .qconv, .lq, .qr-pill),
+:is(.client-link-scope, .client-link-badge, .client-picker-list) {
+  --op-bg: #f6f8fa; --op-panel: #fff; --op-input: #fff; --op-border: #dce2e8; --op-divider: #e8ecf0;
+  --op-text: #182230; --op-soft: #3b4758; --op-muted: #536174;
+  --op-selected: #e8f7f0; --op-hover: #f3faf7; --op-green: #067451; --op-action: #087b58; --op-action-hover: #066344;
+  --op-danger: #c93545; --op-error-bg: #fff0f0; --op-error-text: #ad2435; --op-warn-bg: #fff6e0; --op-warn-text: #7a4b00;
+}
+:is(.quotations-hub, .quotation-editor, .clients-hub, .company-center, .suppliers-workspace, .qconv, .lq)[data-theme="dark"],
+.dark :is(.project-summary, .qr-pill, .client-link-scope, .client-link-badge, .client-picker-list),
+.clients-hub[data-theme="dark"] .client-picker-list {
+  --op-bg: #141619; --op-panel: #1c1f23; --op-input: #141619; --op-border: #363b43; --op-divider: #2b3036;
+  --op-text: #f1f3f5; --op-soft: #d3d9e0; --op-muted: #abb4c0;
+  --op-selected: #123d30; --op-hover: #123d30; --op-green: #6be0b5;
+  --op-danger: #ff9aaa; --op-error-bg: #401e25; --op-error-text: #ffc0c9; --op-warn-bg: #3a2d12; --op-warn-text: #ffd88a;
+}
+/* Texto solo para lectores de pantalla dentro de las superficies que no cargan la utilidad de Tailwind. */
+:is(.quotations-hub, .qconv, .qe-source) .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }

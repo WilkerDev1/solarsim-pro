@@ -130,6 +130,8 @@ test('«dame el PDF fusionado y el enlace de esta propuesta»: PDF real con anex
 
   // El PDF descargado: páginas reales del documento + las 2 del anexo (carta, 612×792), mismas que dice la tarjeta.
   const [download] = await Promise.all([page.waitForEvent('download'), card.getByRole('button', { name: 'Descargar PDF' }).click()]);
+  // Nombre según el tipo de sistema (la propuesta sintética lleva baterías): `proposalPdfFileNameFor`.
+  expect(download.suggestedFilename()).toBe(`Propuesta Híbrida ELECTSUN - ${PROPOSAL_NAME}.pdf`);
   const pdf = await PDFDocument.load(await readFile((await download.path())!));
   const pages = pdf.getPages();
   const cardText = await card.textContent();

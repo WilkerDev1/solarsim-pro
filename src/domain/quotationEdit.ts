@@ -7,7 +7,9 @@
 import { QUOTATION_LIMITS, convertCents, formatExchangeRate, withAttachmentDestinations } from '../../shared/quotations';
 import type {
   AttachmentDestinations, QuotationAttachment, QuotationContent, QuotationCurrency, QuotationDesign, QuotationDiscount, QuotationIssuer, QuotationLine, QuotationPrintedClient,
+  QuotationRecipientRole,
 } from '../../shared/quotations';
+import type { ClientRole } from '../../shared/clients';
 
 export type IdFactory = () => string;
 
@@ -16,13 +18,19 @@ export const DEFAULT_LINE_UNIT = 'UD';
 /** Datos del documento que se editan como campos sueltos (el estado nunca: lo cambia `setQuotationStatus`). */
 export type QuotationDocumentFields = Pick<QuotationContent, 'issueDate' | 'validUntil' | 'seller' | 'projectLabel' | 'notes' | 'paymentTerms'>;
 const DOCUMENT_FIELDS: readonly (keyof QuotationDocumentFields)[] = ['issueDate', 'validUntil', 'seller', 'projectLabel', 'notes', 'paymentTerms'];
-const CLIENT_FIELDS: readonly (keyof QuotationPrintedClient)[] = ['name', 'attention', 'taxId', 'phone', 'email', 'address'];
+const CLIENT_FIELDS = ['name', 'attention', 'taxId', 'phone', 'email', 'address'] as const satisfies readonly (keyof QuotationPrintedClient)[];
 
 type LineEdit = Partial<Omit<QuotationLine, 'id'>>;
 
-/** Una línea descriptiva nunca tiene precio, descuento ni ITBIS (lo mismo normaliza la validación). */
-const normalizeLine = (line: QuotationLine): QuotationLine =>
-  line.kind === 'detail' ? { ...line, unitPriceCents: 0, discountPct: 0, taxable: false } : line;
+/**
+ * Una línea descriptiva nunca tiene precio, descuento, ITBIS ni precio oculto, y `hidePrice` solo existe como `true`
+ * (lo mismo normaliza la validación).
+ */
+const normalizeLine = (line: QuotationLine): QuotationLine => {
+  const { hidePrice, ...rest } = line;
+  if (line.kind === 'detail') return { ...rest, unitPriceCents: 0, discountPct: 0, taxable: false };
+  return hidePrice === true ? line : rest;
+};
 
 const withItems = (content: QuotationContent, items: QuotationLine[]): QuotationContent => ({ ...content, items });
 const withDiscounts = (content: QuotationContent, discounts: QuotationDiscount[]): QuotationContent => ({ ...content, discounts });
@@ -123,9 +131,41 @@ export function setPrintedClient(content: QuotationContent, patch: Partial<Quota
   return changed ? { ...content, client } : content;
 }
 
-/** Copia explícita de un cliente del directorio a los datos impresos (docs/CLIENTS.md); la atención queda vacía. */
-export function printedClientFromDirectory(client: { name: string; taxId?: string; phone?: string; email?: string; address?: string }): QuotationPrintedClient {
-  return { name: client.name ?? '', attention: '', taxId: client.taxId ?? '', phone: client.phone ?? '', email: client.email ?? '', address: client.address ?? '' };
+/**
+ * A quién va dirigida (cliente o proveedor): solo cambia la etiqueta del bloque del destinatario en la hoja. Nunca toca
+ * los datos impresos ni el enlace.
+ */
+export function setRecipientRole(content: QuotationContent, role: QuotationRecipientRole): QuotationContent {
+  return content.client.role === role ? content : { ...content, client: { ...content.client, role } };
+}
+
+/** Logo impreso del destinatario: '' lo quita de esta cotización (la ficha del directorio no cambia). */
+export function setRecipientLogo(content: QuotationContent, logo: string): QuotationContent {
+  if ((content.client.logo ?? '') === logo) return content;
+  const { logo: _previous, ...client } = content.client;
+  return { ...content, client: logo ? { ...client, logo } : client };
+}
+
+/**
+ * Copia explícita de un registro del directorio (cliente o proveedor) a los datos impresos (docs/CLIENTS.md); la atención
+ * queda vacía. El logo se copia tal cual (en línea o referencia del servidor): cambiar la ficha después no reescribe la
+ * cotización. Un registro con los dos roles conserva a quién iba dirigida (`currentRole`; si no había, a un cliente).
+ */
+export function printedClientFromDirectory(
+  client: { name: string; taxId?: string; phone?: string; email?: string; address?: string; role?: ClientRole; logo?: string },
+  currentRole?: QuotationRecipientRole,
+): QuotationPrintedClient {
+  const role: QuotationRecipientRole = client.role === 'proveedor' ? 'proveedor' : client.role === 'ambos' ? currentRole ?? 'cliente' : 'cliente';
+  return {
+    name: client.name ?? '', attention: '', taxId: client.taxId ?? '', phone: client.phone ?? '', email: client.email ?? '', address: client.address ?? '',
+    role, ...(client.logo ? { logo: client.logo } : {}),
+  };
+}
+
+/** Elegir un registro del directorio: sus datos impresos, su rol y su logo (o ninguno) reemplazan a los anteriores. */
+export function setPrintedClientFromDirectory(content: QuotationContent, client: Parameters<typeof printedClientFromDirectory>[0]): QuotationContent {
+  const printed = printedClientFromDirectory(client, content.client.role);
+  return setRecipientLogo(setRecipientRole(setPrintedClient(content, printed), printed.role!), printed.logo ?? '');
 }
 
 /**
@@ -218,14 +258,7 @@ export function removeAttachment(content: QuotationContent, id: string): Quotati
   return content.attachments.some((a) => a.id === id) ? { ...content, attachments: content.attachments.filter((a) => a.id !== id) } : content;
 }
 
-export function moveAttachment(content: QuotationContent, id: string, offset: -1 | 1): QuotationContent {
-  const index = content.attachments.findIndex((a) => a.id === id);
-  const target = index + offset;
-  if (index < 0 || target < 0 || target >= content.attachments.length) return content;
-  const attachments = [...content.attachments];
-  [attachments[index], attachments[target]] = [attachments[target], attachments[index]];
-  return { ...content, attachments };
-}
+export const moveAttachment = (content: QuotationContent, id: string, offset: -1 | 1): QuotationContent => moveAttachmentAmong(content, id, offset, content.attachments.map((a) => a.id));
 
 /**
  * Enlaza la cotización con una propuesta de origen (`sourceProjectId`) o, con `null`, quita el enlace. Solo el enlace:

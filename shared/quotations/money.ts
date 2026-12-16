@@ -31,13 +31,9 @@ export function mulDivRound(numerator: number, factor: number, denominator: numb
 }
 
 /** Importe en unidades de moneda → centavos enteros. */
-export function toCents(amount: number): number {
-  return roundHalfUp(amount * 100);
-}
+export function toCents(amount: number): number { return roundHalfUp(amount * 100); }
 
-export function fromCents(cents: number): number {
-  return cents / 100;
-}
+export function fromCents(cents: number): number { return cents / 100; }
 
 const CURRENCY_PREFIX: Record<QuotationCurrency, string> = { DOP: 'RD$', USD: 'US$' };
 

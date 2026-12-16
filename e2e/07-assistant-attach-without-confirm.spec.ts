@@ -8,26 +8,17 @@ import { expect, test, type Page } from '@playwright/test';
 import { ACCOUNTS, PROPOSAL_ID, PROPOSAL_NAME, STORAGE_KEY, syntheticPriceList } from './helpers/fixtures';
 import { installMockBackend, lastUserText, trailingToolResponses, type GeminiScript } from './helpers/mockBackend';
 import { expectSyntheticNetworkOnly, openApp, seedStorage, sendChat, shot } from './helpers/app';
-import { isMobileShell, openAssistantPanel, openProposal } from './helpers/navigation';
+import { closeSettings, isMobileShell, openAssistantPanel, openProposal, openSettingsSection } from './helpers/navigation';
 
 const FILE_NAME = 'factura-sintetica.pdf';
 const SWITCH = '#agent-attach-without-confirm';
 
 async function openAgentSettings(page: Page): Promise<void> {
-  if (await isMobileShell(page)) {
-    await page.getByRole('button', { name: 'Abrir menú de navegación' }).click();
-    await page.getByRole('dialog', { name: 'Navegación' }).getByRole('button', { name: new RegExp(ACCOUNTS.EDITOR.name) }).click();
-    await page.locator('[data-settings-shell="mobile"]').locator('button[data-section="agentes"]').click();
-  } else {
+  await openSettingsSection(page, ACCOUNTS.EDITOR, 'agentes', async () => {
     await page.getByTitle('Configuración del Sistema').or(page.getByRole('button', { name: /Ajustes|Configuración/ })).first().click();
     await page.locator('[data-settings-shell="desktop"]').getByRole('button', { name: 'Agentes e IA' }).click();
-  }
+  });
   await expect(page.locator(SWITCH)).toBeVisible();
-}
-
-async function closeSettings(page: Page): Promise<void> {
-  for (let i = 0; i < 3 && (await page.locator('[data-settings-shell]').count()); i++) await page.keyboard.press('Escape');
-  await expect(page.locator('[data-settings-shell]')).toHaveCount(0);
 }
 
 const storedPolicy = (page: Page) =>

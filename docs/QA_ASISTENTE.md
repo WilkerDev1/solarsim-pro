@@ -80,7 +80,7 @@ Además:
 - **Dos cambios en un turno** («margen 30 y cobertura 90»): aparece «Deshacer todo el turno» y revierte los dos.
 - **Precios a mano.** Pedirle «pon el panel a 80 dólares» (un costo de equipo escrito a mano, no una oferta del catálogo) deja la tarjeta «Espera tu confirmación»; confirmarla lo aplica y destaca el precio en la tarjeta del panel (dock, «Equipos y precios»).
 - **Con «Pedir confirmación».** Ajustes → Agentes → «Cambios dentro de una propuesta (asistente general)» → «Pedir confirmación para precios»: «Margen 30 %» deja la tarjeta con Confirmar y Rechazar, que se pueden pulsar aunque el asistente siga trabajando. Una pendiente de más de 10 minutos pasa sola a «caducada».
-- **«Deshaz eso»** (modelo real): revierte lo último que hizo el asistente en la propuesta y la tarjeta original pasa a «Cambio deshecho». Si antes se editó a mano el mismo apartado, no pisa el cambio: dice por qué no se pudo y que hay que usar el historial de versiones.
+- **«Deshaz eso»** (modelo real): revierte lo último que hizo el asistente en la propuesta y la tarjeta original pasa a «Cambio deshecho». Si antes se editó a mano el mismo apartado, no pisa el cambio: dice por qué no se pudo y que hay que usar el historial de cambios.
 - **Deshacer y Ctrl+Z.** Deshacer desde la tarjeta y pulsar Ctrl+Z: el cambio del asistente no vuelve; Rehacer sí lo vuelve a aplicar.
 - **Editar a mano después.** Cambiar a mano el mismo control y pulsar Deshacer en la tarjeta: la tarjeta dice por qué no se pudo (sin botón).
 - **Lo que no debe pasar.** Mirar una propuesta nunca la modifica; editar a mano en el dock nunca destaca nada; el asistente no cambia el precio directo $/W ni el modo manual (son del dock).

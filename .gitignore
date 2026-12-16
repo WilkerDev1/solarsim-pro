@@ -15,9 +15,6 @@ release/*
 !release/*.yml
 release/builder-debug.yml
 .wrangler
-repomix-output.xml
-repomix-output.txt
-
 
 **/next-secrets.env
 
@@ -25,9 +22,6 @@ scripts/qa/fixtures/runtime-config.json
 
 # Capturas locales de QA (solo datos sintéticos)
 docs/qa/
-
-# Capturas locales de revisión de impeccable
-.impeccable/review/
 
 # Datos privados de infraestructura (direcciones, usuarios, accesos): nunca se versionan
 docs/private/

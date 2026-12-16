@@ -48,10 +48,7 @@ export const DocumentEditorProvider: React.FC<ProviderProps> = ({ project, summa
   const [active, setActive] = useState<{ key: string; instance: string | null } | null>(null);
   const setActiveKey = useCallback((key: string | null, instance?: string) => setActive(key ? { key, instance: instance ?? null } : null), []);
   const editorRef = useRef<RichTextEditorHandle | null>(null);
-  const ctx = useMemo(
-    () => buildDocumentTextContext(project, summary, { currentDateStr, company }),
-    [project, summary, currentDateStr, company],
-  );
+  const ctx = useMemo(() => buildDocumentTextContext(project, summary, { currentDateStr, company }), [project, summary, currentDateStr, company]);
   const resolve = useCallback((key: string) => resolveDocumentText(key, project, ctx), [project, ctx]);
   const canEdit = mode === 'edit' && writable;
   const value = useMemo<DocumentEditorValue>(

@@ -67,16 +67,9 @@ export function buildDocumentTextContext(
     clientProvince: client.province || client.location || '',
     company: company
       ? {
-          name: issuerDisplayName(company),
-          legalName: company.name,
-          slogan: company.slogan,
-          footer: company.address,
-          phone: company.phone,
-          email: company.email,
-          rnc: company.rncOrId,
-          website: company.website,
-          instagram: company.instagram,
-        }
+        name: issuerDisplayName(company), legalName: company.name, slogan: company.slogan, footer: company.address, phone: company.phone,
+        email: company.email, rnc: company.rncOrId, website: company.website, instagram: company.instagram,
+      }
       : undefined,
     currentDateStr: options.currentDateStr,
     quoteValidityDays: assumptions.quoteValidityDays,

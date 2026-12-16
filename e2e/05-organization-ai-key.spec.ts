@@ -9,20 +9,16 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { ACCOUNTS, SYNTHETIC_GEMINI_KEY, type SyntheticAccount } from './helpers/fixtures';
 import { installMockBackend } from './helpers/mockBackend';
 import { expectHitArea, expectNoHorizontalOverflow, expectSyntheticNetworkOnly, isMobileProject, openApp, seedStorage, sendChat, shot } from './helpers/app';
-import { isMobileShell, openAssistantPanel } from './helpers/navigation';
+import { openAssistantPanel, openSettingsSection } from './helpers/navigation';
 
 const ORG_KEY = 'clave-sintetica-de-la-organizacion-7K2Q';
 const CLAUDE_ORG_KEY = 'sk-ant-sintetica-de-la-organizacion-9X4B';
 
 async function openAiSettings(page: Page, account: SyntheticAccount): Promise<Locator> {
-  if (await isMobileShell(page)) {
-    await page.getByRole('button', { name: 'Abrir menú de navegación' }).click();
-    await page.getByRole('dialog', { name: 'Navegación' }).getByRole('button', { name: new RegExp(account.name) }).click();
-    await page.locator('[data-settings-shell="mobile"]').locator('button[data-section="integraciones"]').click();
-  } else {
+  await openSettingsSection(page, account, 'integraciones', async () => {
     await page.getByTitle('Configuración del Sistema').or(page.getByRole('button', { name: /Ajustes|Configuración/ })).first().click();
     await page.locator('[data-settings-shell="desktop"]').getByRole('button', { name: 'IA e integraciones' }).click();
-  }
+  });
   const section = page.locator('#sec-integraciones');
   await expect(section).toBeVisible();
   return section;

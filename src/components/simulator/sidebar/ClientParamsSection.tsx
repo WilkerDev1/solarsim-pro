@@ -38,9 +38,7 @@ export const ClientParamsSection: React.FC<ClientParamsSectionProps> = ({
 
   return (
     <div className="space-y-2.5">
-      <StackedField label="Nombre del cliente" htmlFor="pd-cli-name">
-        <Field id="pd-cli-name" value={client.name} onChange={value => updateClient({ name: value })} />
-      </StackedField>
+      <StackedField label="Nombre del cliente" htmlFor="pd-cli-name"><Field id="pd-cli-name" value={client.name} onChange={value => updateClient({ name: value })} /></StackedField>
       <StackedField label="Ubicación" htmlFor="pd-cli-location">
         <Field id="pd-cli-location" value={client.location} onChange={value => updateClient({ location: value })} />
       </StackedField>
@@ -55,21 +53,8 @@ export const ClientParamsSection: React.FC<ClientParamsSectionProps> = ({
           <Field id="pd-cli-contact" value={displayContactPerson(project)} placeholder="Persona o dpto." onChange={value => updateClient({ contactPerson: value })} />
         </StackedField>
       </div>
-      <RadiationSource
-        client={client}
-        isFetchingSolar={isFetchingSolar}
-        solarApiStatus={solarApiStatus}
-        onFetchSolarApi={onFetchSolarApi}
-        updateClient={updateClient}
-      />
-      <IdentifiersBlock
-        client={client}
-        isIdUnlocked={isIdUnlocked}
-        setIsIdUnlocked={setIsIdUnlocked}
-        duplicate={duplicate}
-        onAssignNext={assignNext}
-        updateClient={updateClient}
-      />
+      <RadiationSource client={client} isFetchingSolar={isFetchingSolar} solarApiStatus={solarApiStatus} onFetchSolarApi={onFetchSolarApi} updateClient={updateClient} />
+      <IdentifiersBlock client={client} isIdUnlocked={isIdUnlocked} setIsIdUnlocked={setIsIdUnlocked} duplicate={duplicate} onAssignNext={assignNext} updateClient={updateClient} />
     </div>
   );
 };

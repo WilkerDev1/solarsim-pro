@@ -1,12 +1,23 @@
 import { isWriterRole } from '../../../shared/permissions';
 import { featureScope } from '../../../shared/applicationFeatures';
-import { SimulationSlice, EquipmentSlice } from '../types';
+import type { EquipmentSlice, SimulationSlice, SimulationStore } from '../types';
 import { DEFAULT_EQUIPMENT_CATALOG } from '../../data/defaultEquipmentCatalog';
-import { SolarEquipmentItem } from '../../types/equipment';
+import type { EquipmentSupplierPrice, SolarEquipmentItem } from '../../types/equipment';
+import { serverBase } from '../../services/clientVersionGate';
 import { SyncService } from '../../services/syncService';
 import { LOCK_LOST_TEXT } from '../../features/session/accessBootstrap';
-import { reuseArray, reuseIfEqual, reuseRecord } from '../sync/structuralSharing';
+import { autoSync } from '../sync/collectionSync';
+import { sessionFence } from '../sync/sessionFence';
+import { reuseArray, reuseIfEqual, reuseRecord, without } from '../sync/structuralSharing';
 import { offerObservations } from '../../../shared/equipmentPrices';
+
+const supplierKey = (name: string) => name.toLowerCase().trim();
+/** Ofertas con `price` en lugar de cualquier otra con su id o su mismo proveedor. */
+const withOffer = (prices: EquipmentSupplierPrice[] | undefined, price: Omit<EquipmentSupplierPrice, 'id' | 'updatedAt'> & { id?: string }, updatedAt: string): EquipmentSupplierPrice[] => {
+  const id = price.id || `sp-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
+  const others = (Array.isArray(prices) ? prices : []).filter((other) => other.id !== id && supplierKey(other.supplierName) !== supplierKey(price.supplierName));
+  return [...others, { ...price, id, updatedAt }];
+};
 
 export const createEquipmentSlice: SimulationSlice<EquipmentSlice> = (baseSet, get) => {
   let inFlight: { generation: number; promise: Promise<{ success: boolean; message: string }> } | null = null;
@@ -16,27 +27,25 @@ export const createEquipmentSlice: SimulationSlice<EquipmentSlice> = (baseSet, g
     const user = state.syncSettings.currentUser;
     if (user && !isWriterRole(user.role)) return { equipmentSyncFeedback: 'Tu cuenta solo puede consultar el catálogo.' };
     const scope = user ? featureScope(state.syncSettings.serverUrl, user.organizationId) : 'local';
+    const elsewhere = ({ syncServerUrl }: SolarEquipmentItem) => !!syncServerUrl && serverBase(syncServerUrl) !== serverBase(state.syncSettings.serverUrl);
     const prior = new Map(state.equipmentCatalog.map((item) => [item.id, item]));
     const changes = { ...state.equipmentChanges };
     const deleted = [...state.equipmentDeletionQueue];
     let next = patch.equipmentCatalog.map((item) => {
       const old = prior.get(item.id);
       if (old && JSON.stringify(old) === JSON.stringify(item)) return item;
-      if (user && old && ((old.organizationId && old.organizationId !== user.organizationId) || (old.syncServerUrl && old.syncServerUrl.trim().replace(/\/+$/, '') !== state.syncSettings.serverUrl.trim().replace(/\/+$/, '')))) return old;
+      if (user && old && ((old.organizationId && old.organizationId !== user.organizationId) || elsewhere(old))) return old;
       const baseVersion = changes[item.id]?.baseVersion ?? old?.baseVersion ?? old?.version ?? 0;
       changes[item.id] = { scope, baseVersion, revision: crypto.randomUUID() };
       return { ...item, organizationId: user?.organizationId, syncServerUrl: user ? state.syncSettings.serverUrl : undefined, baseVersion };
     });
     // A tenant cannot remove another tenant's cached document or route its deletion to the active server.
     const protectedItems = state.equipmentCatalog.filter((item) => !!user && (
-      (!!item.organizationId && item.organizationId !== user.organizationId && item.organizationId !== 'org-electsun-default') ||
-      (!!item.syncServerUrl && item.syncServerUrl.trim().replace(/\/+$/, '') !== state.syncSettings.serverUrl.trim().replace(/\/+$/, ''))));
-    for (const item of protectedItems) if (!next.some((entry) => entry.id === item.id)) next = [...next, item];
+      (!!item.organizationId && item.organizationId !== user.organizationId && item.organizationId !== 'org-electsun-default') || elsewhere(item)));
+    next = [...next, ...protectedItems.filter((item) => !next.some((entry) => entry.id === item.id))];
     const remaining = new Set(next.map((item) => item.id));
     for (const item of state.equipmentCatalog) if (!remaining.has(item.id)) {
-      if (user) {
-        deleted.push({ scope, id: item.id, baseVersion: item.baseVersion ?? item.version ?? 0, item: structuredClone(item) });
-      }
+      if (user) deleted.push({ scope, id: item.id, baseVersion: item.baseVersion ?? item.version ?? 0, item: structuredClone(item) });
       delete changes[item.id];
     }
     return { ...patch, deletedEquipmentIds: patch.deletedEquipmentIds?.filter((id) => !protectedItems.some((item) => item.id === id)) ?? state.deletedEquipmentIds, equipmentCatalog: next, equipmentChanges: changes, equipmentDeletionQueue: deleted };
@@ -58,12 +67,24 @@ export const createEquipmentSlice: SimulationSlice<EquipmentSlice> = (baseSet, g
     });
     return drafts.length ? get().recordPriceObservations(drafts) : [];
   };
-  /** Sincronización automática del catálogo y, después, de los registros de precio que haya en cola. */
-  const autoSyncCatalog = (recorded: string[]) => {
-    if (!get().syncSettings.autoSyncEnabled || !get().syncSettings.authToken) return;
-    void get().syncEquipmentWithServer().then(() => (recorded.length ? get().syncPriceObservations({ refresh: false }) : undefined));
+  const publish = autoSync(get, () => get().syncEquipmentWithServer());
+  /**
+   * Edición explícita del catálogo: la guarda, avisa unos segundos, registra las ofertas que quedaron (`record`, con su
+   * origen) y sincroniza el catálogo y, después, los registros de precio que haya en cola.
+   */
+  const commit = (edit: (state: SimulationStore, now: string) => Partial<SimulationStore>, { feedbackMs, record }: { feedbackMs?: number; record?: 'manual' | 'agent' } = {}): string[] => {
+    const before = get().equipmentCatalog;
+    set((state) => edit(state, new Date().toISOString()));
+    const recorded = record ? recordLandedOffers(before, record === 'agent' ? record : undefined) : [];
+    if (feedbackMs) setTimeout(() => set({ saveFeedbackMessage: null }), feedbackMs);
+    if (!recorded.length) publish();
+    else autoSync(get, () => get().syncEquipmentWithServer().then(() => get().syncPriceObservations({ refresh: false })))();
+    return recorded;
   };
+  const editItem = (catalog: SolarEquipmentItem[], id: string, edit: (item: SolarEquipmentItem) => Partial<SolarEquipmentItem>, updatedAt: string) =>
+    catalog.map((item) => (item.id === id ? { ...item, ...edit(item), updatedAt } : item));
   return {
+  equipmentCatalog: DEFAULT_EQUIPMENT_CATALOG, deletedEquipmentIds: [],
   equipmentChanges: {}, equipmentDeletionQueue: [], equipmentSyncFeedback: null, equipmentConflicts: {},
   resolveEquipmentConflict: (id, resolution) => {
     const state = get();
@@ -73,115 +94,53 @@ export const createEquipmentSlice: SimulationSlice<EquipmentSlice> = (baseSet, g
     const user = state.syncSettings.currentUser;
     if (!user || !isWriterRole(user.role)) return;
     const scope = featureScope(state.syncSettings.serverUrl, user.organizationId);
-    const conflicts = { ...state.equipmentConflicts };
-    delete conflicts[id];
-    const changes = { ...state.equipmentChanges };
-    let catalog = state.equipmentCatalog;
+    const settled = without(state.equipmentChanges, id);
+    let changes = settled, catalog = state.equipmentCatalog;
     if (resolution === 'accept_server' && conflict.serverItem) {
       catalog = catalog.map((item) => item.id === id ? { ...conflict.serverItem!, baseVersion: conflict.serverVersion, syncServerUrl: state.syncSettings.serverUrl } : item);
-      delete changes[id];
     } else if (resolution === 'keep_local' && conflict.serverItem?.organizationId === user.organizationId && conflict.serverVersion) {
-      changes[id] = { scope, baseVersion: conflict.serverVersion, revision: crypto.randomUUID() };
+      changes = { ...settled, [id]: { scope, baseVersion: conflict.serverVersion, revision: crypto.randomUUID() } };
       catalog = catalog.map((item) => item.id === id ? { ...item, baseVersion: conflict.serverVersion, version: conflict.serverVersion } : item);
     } else if (resolution === 'fork') {
       const forkId = `eq-${crypto.randomUUID()}`;
       const fork = { ...local, id: forkId, organizationId: user.organizationId, baseVersion: 0, version: 1, displayName: `${local.displayName} (copia local)` };
-      changes[forkId] = { scope, baseVersion: 0, revision: crypto.randomUUID() };
-      delete changes[id];
+      changes = { ...settled, [forkId]: { scope, baseVersion: 0, revision: crypto.randomUUID() } };
       catalog = [...catalog.filter((item) => item.id !== id), ...(conflict.serverItem ? [conflict.serverItem] : []), fork];
     } else return;
-    baseSet({ equipmentCatalog: catalog, equipmentChanges: changes, equipmentConflicts: conflicts });
+    baseSet({ equipmentCatalog: catalog, equipmentChanges: changes, equipmentConflicts: without(state.equipmentConflicts, id) });
     if (state.syncSettings.autoSyncEnabled) void get().syncEquipmentWithServer();
   },
-  equipmentCatalog: DEFAULT_EQUIPMENT_CATALOG,
-  deletedEquipmentIds: [],
+  addEquipmentItem: (item) => commit((state, updatedAt) => {
+    const same = (other: SolarEquipmentItem) => other.id === item.id || other.displayName === item.displayName;
+    return {
+      equipmentCatalog: state.equipmentCatalog.some(same) ? state.equipmentCatalog.map((other) => (same(other) ? { ...item, updatedAt } : other)) : [item, ...state.equipmentCatalog],
+      deletedEquipmentIds: (state.deletedEquipmentIds || []).filter((id) => id !== item.id),
+      saveFeedbackMessage: `¡Equipo "${item.displayName}" guardado en el catálogo! ✨`,
+    };
+  }, { feedbackMs: 3000, record: 'manual' }),
 
-  addEquipmentItem: (item) => {
-    const before = get().equipmentCatalog;
-    set((state) => {
-      const exists = state.equipmentCatalog.some((e) => e.id === item.id || e.displayName === item.displayName);
-      const updated = exists
-        ? state.equipmentCatalog.map((e) =>
-            e.id === item.id || e.displayName === item.displayName ? { ...item, updatedAt: new Date().toISOString() } : e
-          )
-        : [item, ...state.equipmentCatalog];
-      const updatedDeleted = (state.deletedEquipmentIds || []).filter((delId) => delId !== item.id);
-      return {
-        equipmentCatalog: updated,
-        deletedEquipmentIds: updatedDeleted,
-        saveFeedbackMessage: `¡Equipo "${item.displayName}" guardado en el catálogo! ✨`,
-      };
-    });
+  addEquipmentBatch: (items) => commit((state) => ({
+    equipmentCatalog: [...new Map([...state.equipmentCatalog, ...items].map((item) => [item.displayName.toLowerCase(), item])).values()],
+    deletedEquipmentIds: (state.deletedEquipmentIds || []).filter((id) => !items.some((item) => item.id === id)),
+    saveFeedbackMessage: `¡${items.length} variantes agregadas exitosamente al catálogo! ⚡`,
+  }), { feedbackMs: 3500, record: 'manual' }),
 
-    const recorded = recordLandedOffers(before);
-    setTimeout(() => set({ saveFeedbackMessage: null }), 3000);
-    autoSyncCatalog(recorded);
-    return recorded;
-  },
-
-  addEquipmentBatch: (items) => {
-    const before = get().equipmentCatalog;
-    set((state) => {
-      const catalogMap = new Map<string, SolarEquipmentItem>();
-      state.equipmentCatalog.forEach((e) => catalogMap.set(e.displayName.toLowerCase(), e));
-      items.forEach((item) => catalogMap.set(item.displayName.toLowerCase(), item));
-      const itemIds = new Set(items.map((i) => i.id));
-      const updatedDeleted = (state.deletedEquipmentIds || []).filter((delId) => !itemIds.has(delId));
-      return {
-        equipmentCatalog: Array.from(catalogMap.values()),
-        deletedEquipmentIds: updatedDeleted,
-        saveFeedbackMessage: `¡${items.length} variantes agregadas exitosamente al catálogo! ⚡`,
-      };
-    });
-
-    const recorded = recordLandedOffers(before);
-    setTimeout(() => set({ saveFeedbackMessage: null }), 3500);
-    autoSyncCatalog(recorded);
-    return recorded;
-  },
-
-  updateEquipmentItem: (id, updates, options = {}) => {
-    const before = get().equipmentCatalog;
-    set((state) => ({
-      equipmentCatalog: state.equipmentCatalog.map((e) =>
-        e.id === id ? { ...e, ...updates, updatedAt: new Date().toISOString() } : e
-      ),
-      saveFeedbackMessage: '¡Equipo actualizado con éxito! ✨',
-    }));
-
+  updateEquipmentItem: (id, updates, options = {}) => commit((state, now) => ({
+    equipmentCatalog: editItem(state.equipmentCatalog, id, () => updates, now),
+    saveFeedbackMessage: '¡Equipo actualizado con éxito! ✨',
     // An agent undo restores the previous offers: that is not a new price seen (ADR 0006 §4).
-    const recorded = options.recordPrices === false ? [] : recordLandedOffers(before);
-    setTimeout(() => set({ saveFeedbackMessage: null }), 3000);
-    autoSyncCatalog(recorded);
-    return recorded;
-  },
+  }), { feedbackMs: 3000, record: options.recordPrices === false ? undefined : 'manual' }),
 
   removeEquipmentItem: (id) => {
-    const currentDeleted = get().deletedEquipmentIds || [];
-    const updatedDeleted = currentDeleted.includes(id) ? currentDeleted : [...currentDeleted, id];
-    set((state) => ({
-      equipmentCatalog: state.equipmentCatalog.filter((e) => e.id !== id),
-      deletedEquipmentIds: updatedDeleted,
+    commit((state) => ({
+      equipmentCatalog: state.equipmentCatalog.filter((item) => item.id !== id),
+      deletedEquipmentIds: [...new Set([...(state.deletedEquipmentIds || []), id])],
       saveFeedbackMessage: 'Equipo eliminado del catálogo',
-    }));
-
-    setTimeout(() => set({ saveFeedbackMessage: null }), 3000);
-
-    if (get().syncSettings.autoSyncEnabled && get().syncSettings.authToken) void get().syncEquipmentWithServer();
+    }), { feedbackMs: 3000 });
   },
 
   resetEquipmentCatalogToDefaults: () => {
-    set({
-      equipmentCatalog: DEFAULT_EQUIPMENT_CATALOG,
-      deletedEquipmentIds: [],
-      saveFeedbackMessage: 'Catálogo restablecido a modelos verificados oficiales',
-    });
-
-    setTimeout(() => set({ saveFeedbackMessage: null }), 3000);
-
-    if (get().syncSettings.autoSyncEnabled && get().syncSettings.authToken) {
-      get().syncEquipmentWithServer();
-    }
+    commit(() => ({ equipmentCatalog: DEFAULT_EQUIPMENT_CATALOG, deletedEquipmentIds: [], saveFeedbackMessage: 'Catálogo restablecido a modelos verificados oficiales' }), { feedbackMs: 3000 });
   },
 
   syncEquipmentWithServer: async (options = {}) => {
@@ -192,9 +151,9 @@ export const createEquipmentSlice: SimulationSlice<EquipmentSlice> = (baseSet, g
     if (!authToken || !currentUser) return { success: false, message: 'Inicia sesión para sincronizar el catálogo.' };
     const scope = featureScope(serverUrl, currentUser.organizationId);
     const canWrite = isWriterRole(currentUser.role) && !options.pullOnly;
+    const sameSession = sessionFence(get);
     const ensureSession = () => {
-      const fresh = get().syncSettings;
-      if (generation !== get().sessionGeneration || !fresh.authToken || fresh.currentUser?.id !== currentUser.id || fresh.currentUser.organizationId !== currentUser.organizationId || fresh.serverUrl !== serverUrl) throw new Error('La sesión cambió durante la sincronización del catálogo.');
+      if (!sameSession()) throw new Error('La sesión cambió durante la sincronización del catálogo.');
       // Primera configuración: una pestaña que perdió el cerrojo no escribe ni envía lo pendiente.
       if (options.stillWriter && !options.stillWriter()) throw new Error(LOCK_LOST_TEXT);
     };
@@ -202,13 +161,14 @@ export const createEquipmentSlice: SimulationSlice<EquipmentSlice> = (baseSet, g
       let deletionErrors = 0;
       let conflictCount = 0;
       const releaseDeletion = (id: string) => baseSet((state) => ({ equipmentDeletionQueue: state.equipmentDeletionQueue.filter((item) => item.scope !== scope || item.id !== id) }));
+      const change = (baseVersion: number) => ({ scope, baseVersion, revision: crypto.randomUUID() });
       const recoverDeletion = (deletion: EquipmentSlice['equipmentDeletionQueue'][number], serverItem?: SolarEquipmentItem) => {
         conflictCount++;
         baseSet((state) => ({
           equipmentDeletionQueue: state.equipmentDeletionQueue.filter((item) => item.scope !== scope || item.id !== deletion.id),
           deletedEquipmentIds: (state.deletedEquipmentIds || []).filter((id) => id !== deletion.id),
           equipmentCatalog: deletion.item ? [...state.equipmentCatalog.filter((item) => item.id !== deletion.id), deletion.item] : state.equipmentCatalog,
-          equipmentChanges: deletion.item ? { ...state.equipmentChanges, [deletion.id]: { scope, baseVersion: deletion.baseVersion, revision: crypto.randomUUID() } } : state.equipmentChanges,
+          equipmentChanges: deletion.item ? { ...state.equipmentChanges, [deletion.id]: change(deletion.baseVersion) } : state.equipmentChanges,
           equipmentConflicts: { ...state.equipmentConflicts, [deletion.id]: { reason: 'deletion_version_conflict', serverItem, serverVersion: serverItem?.version } },
         }));
       };
@@ -322,240 +282,78 @@ export const createEquipmentSlice: SimulationSlice<EquipmentSlice> = (baseSet, g
     } finally { if (inFlight?.promise === promise) inFlight = null; }
   },
 
-  addOrUpdateSupplierPrice: (equipmentId, supplierPrice, options = {}) => {
-    const before = get().equipmentCatalog;
-    set((state) => {
-      const target = state.equipmentCatalog.find((e) => e.id === equipmentId);
-      if (!target) return state;
-
-      const currentPrices = Array.isArray(target.supplierPrices) ? [...target.supplierPrices] : [];
-      const priceId = supplierPrice.id || `sp-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
-      const nowIso = new Date().toISOString();
-      const cleanName = supplierPrice.supplierName.toLowerCase().trim();
-
-      // Consolidar: eliminar cualquier otra entrada con el mismo ID o el mismo nombre normalizado
-      const otherPrices = currentPrices.filter(
-        (sp) => sp.id !== priceId && sp.supplierName.toLowerCase().trim() !== cleanName
-      );
-
-      const updatedPriceEntry = {
-        ...supplierPrice,
-        id: priceId,
-        updatedAt: nowIso,
-      };
-
-      otherPrices.push(updatedPriceEntry);
-
-      const updatedCatalog = state.equipmentCatalog.map((e) =>
-        e.id === equipmentId
-          ? {
-              ...e,
-              supplierPrices: otherPrices,
-              updatedAt: nowIso,
-            }
-          : e
-      );
-
-      return {
-        equipmentCatalog: updatedCatalog,
-        saveFeedbackMessage: `¡Precio de ${supplierPrice.supplierName} ($${supplierPrice.priceUSD} USD) guardado! 💰`,
-      };
-    });
-
-    const recorded = recordLandedOffers(before, options.priceSource);
-    setTimeout(() => set({ saveFeedbackMessage: null }), 3000);
-    autoSyncCatalog(recorded);
-    return recorded;
-  },
+  addOrUpdateSupplierPrice: (equipmentId, supplierPrice, options = {}) => commit((state, now) => {
+    if (!state.equipmentCatalog.some((item) => item.id === equipmentId)) return state;
+    return {
+      equipmentCatalog: editItem(state.equipmentCatalog, equipmentId, (item) => ({ supplierPrices: withOffer(item.supplierPrices, supplierPrice, now) }), now),
+      saveFeedbackMessage: `¡Precio de ${supplierPrice.supplierName} ($${supplierPrice.priceUSD} USD) guardado! 💰`,
+    };
+  }, { feedbackMs: 3000, record: options.priceSource ?? 'manual' }),
 
   removeSupplierPrice: (equipmentId, supplierPriceId) => {
-    set((state) => {
-      const target = state.equipmentCatalog.find((e) => e.id === equipmentId);
-      if (!target || !target.supplierPrices) return state;
-
-      const filtered = target.supplierPrices.filter((sp) => sp.id !== supplierPriceId);
-      const updatedCatalog = state.equipmentCatalog.map((e) =>
-        e.id === equipmentId
-          ? {
-              ...e,
-              supplierPrices: filtered,
-              preferredSupplierId: e.preferredSupplierId === supplierPriceId ? undefined : e.preferredSupplierId,
-              updatedAt: new Date().toISOString(),
-            }
-          : e
-      );
-
+    commit((state, now) => {
+      if (!state.equipmentCatalog.find((item) => item.id === equipmentId)?.supplierPrices) return state;
       return {
-        equipmentCatalog: updatedCatalog,
+        equipmentCatalog: editItem(state.equipmentCatalog, equipmentId, ({ supplierPrices, preferredSupplierId }) => ({
+          supplierPrices: supplierPrices!.filter((price) => price.id !== supplierPriceId),
+          preferredSupplierId: preferredSupplierId === supplierPriceId ? undefined : preferredSupplierId,
+        }), now),
         saveFeedbackMessage: 'Oferta de proveedor eliminada',
       };
-    });
-
-    setTimeout(() => set({ saveFeedbackMessage: null }), 3000);
-
-    if (get().syncSettings.autoSyncEnabled && get().syncSettings.authToken) {
-      get().syncEquipmentWithServer();
-    }
+    }, { feedbackMs: 3000 });
   },
 
-  batchUpdateSupplierPrices: (updates) => {
-    const before = get().equipmentCatalog;
-    set((state) => {
-      const catalogMap = new Map(state.equipmentCatalog.map((item) => [item.id, { ...item }]));
-      const nowIso = new Date().toISOString();
-
-      updates.forEach(({ equipmentId, supplierPrice }) => {
-        const item = catalogMap.get(equipmentId);
-        if (item) {
-          const prices = Array.isArray(item.supplierPrices) ? [...item.supplierPrices] : [];
-          const priceId = supplierPrice.id || `sp-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
-          const cleanName = supplierPrice.supplierName.toLowerCase().trim();
-
-          // Consolidar: eliminar cualquier duplicado previo del mismo proveedor o ID
-          const otherPrices = prices.filter(
-            (sp) => sp.id !== priceId && sp.supplierName.toLowerCase().trim() !== cleanName
-          );
-
-          const fullEntry = {
-            ...supplierPrice,
-            id: priceId,
-            updatedAt: supplierPrice.updatedAt || nowIso,
-          };
-
-          otherPrices.push(fullEntry);
-
-          catalogMap.set(equipmentId, {
-            ...item,
-            supplierPrices: otherPrices,
-            updatedAt: nowIso,
-          });
-        }
-      });
-
-      return {
-        equipmentCatalog: Array.from(catalogMap.values()),
-        saveFeedbackMessage: `¡${updates.length} precios de proveedores actualizados en el catálogo! 🏷️`,
-      };
-    });
-
-    const recorded = recordLandedOffers(before);
-    setTimeout(() => set({ saveFeedbackMessage: null }), 4000);
-    autoSyncCatalog(recorded);
-    return recorded;
-  },
+  batchUpdateSupplierPrices: (updates) => commit((state, now) => ({
+    equipmentCatalog: updates.reduce((catalog, { equipmentId, supplierPrice }) =>
+      editItem(catalog, equipmentId, (item) => ({ supplierPrices: withOffer(item.supplierPrices, supplierPrice, supplierPrice.updatedAt || now) }), now), state.equipmentCatalog),
+    saveFeedbackMessage: `¡${updates.length} precios de proveedores actualizados en el catálogo! 🏷️`,
+  }), { feedbackMs: 4000, record: 'manual' }),
 
   setPreferredSupplier: (equipmentId, supplierPriceId) => {
-    set((state) => ({
-      equipmentCatalog: state.equipmentCatalog.map((e) =>
-        e.id === equipmentId ? { ...e, preferredSupplierId: supplierPriceId, updatedAt: new Date().toISOString() } : e
-      ),
-    }));
-
-    if (get().syncSettings.autoSyncEnabled && get().syncSettings.authToken) {
-      get().syncEquipmentWithServer();
-    }
+    commit((state, now) => ({ equipmentCatalog: editItem(state.equipmentCatalog, equipmentId, () => ({ preferredSupplierId: supplierPriceId }), now) }));
   },
 
   renameSupplier: (oldName, newName) => {
-    const trimmedOld = oldName.trim();
-    const trimmedNew = newName.trim();
-    if (!trimmedOld || !trimmedNew || trimmedOld.toLowerCase() === trimmedNew.toLowerCase()) return;
-
-    set((state) => {
-      const nowIso = new Date().toISOString();
-      let updatedCount = 0;
-
-      const updatedCatalog = state.equipmentCatalog.map((item) => {
-        if (!item.supplierPrices || item.supplierPrices.length === 0) return item;
-
-        let hasChanges = false;
-        const newPricesMap = new Map<string, import('../../types/equipment').EquipmentSupplierPrice>();
-
-        item.supplierPrices.forEach((sp) => {
-          if (sp.supplierName.toLowerCase().trim() === trimmedOld.toLowerCase()) {
-            hasChanges = true;
-            updatedCount++;
-            const updatedSp = {
-              ...sp,
-              supplierName: trimmedNew,
-              updatedAt: nowIso,
-            };
-            const existing = newPricesMap.get(trimmedNew.toLowerCase());
-            if (!existing || updatedSp.priceUSD < existing.priceUSD) {
-              newPricesMap.set(trimmedNew.toLowerCase(), updatedSp);
-            }
-          } else {
-            const key = sp.supplierName.toLowerCase().trim();
-            if (!newPricesMap.has(key)) {
-              newPricesMap.set(key, sp);
-            }
+    const from = oldName.trim(), to = newName.trim();
+    if (!from || !to || supplierKey(from) === supplierKey(to)) return;
+    commit((state, updatedAt) => {
+      let renamed = 0;
+      const equipmentCatalog = state.equipmentCatalog.map((item) => {
+        if (!item.supplierPrices?.some((price) => supplierKey(price.supplierName) === supplierKey(from))) return item;
+        // El nombre nuevo puede existir ya en el equipo: queda una oferta por proveedor, la renombrada más barata.
+        const prices = new Map<string, EquipmentSupplierPrice>();
+        for (const price of item.supplierPrices) {
+          const key = supplierKey(price.supplierName);
+          if (key !== supplierKey(from)) {
+            if (!prices.has(key)) prices.set(key, price);
+            continue;
           }
-        });
-
-        if (!hasChanges) return item;
-
-        return {
-          ...item,
-          supplierPrices: Array.from(newPricesMap.values()),
-          updatedAt: nowIso,
-        };
+          renamed++;
+          const existing = prices.get(supplierKey(to));
+          if (!existing || price.priceUSD < existing.priceUSD) prices.set(supplierKey(to), { ...price, supplierName: to, updatedAt });
+        }
+        return { ...item, supplierPrices: [...prices.values()], updatedAt };
       });
-
-      return {
-        equipmentCatalog: updatedCatalog,
-        saveFeedbackMessage: `Proveedor "${trimmedOld}" renombrado a "${trimmedNew}" en ${updatedCount} ofertas.`,
-      };
-    });
-
-    setTimeout(() => set({ saveFeedbackMessage: null }), 3500);
-
-    if (get().syncSettings.autoSyncEnabled && get().syncSettings.authToken) {
-      get().syncEquipmentWithServer();
-    }
+      return { equipmentCatalog, saveFeedbackMessage: `Proveedor "${from}" renombrado a "${to}" en ${renamed} ofertas.` };
+    }, { feedbackMs: 3500 });
   },
 
   deleteSupplier: (supplierName) => {
-    const cleanName = supplierName.toLowerCase().trim();
-    if (!cleanName) return;
-
-    set((state) => {
-      const nowIso = new Date().toISOString();
-      let deletedCount = 0;
-
-      const updatedCatalog = state.equipmentCatalog.map((item) => {
-        if (!item.supplierPrices || item.supplierPrices.length === 0) return item;
-
-        const filtered = item.supplierPrices.filter((sp) => {
-          const matches = sp.supplierName.toLowerCase().trim() === cleanName;
-          if (matches) deletedCount++;
-          return !matches;
-        });
-
-        if (filtered.length === item.supplierPrices.length) return item;
-
+    if (!supplierKey(supplierName)) return;
+    const theirs = (price: EquipmentSupplierPrice) => supplierKey(price.supplierName) === supplierKey(supplierName);
+    commit((state, updatedAt) => {
+      let deleted = 0;
+      const equipmentCatalog = state.equipmentCatalog.map((item) => {
+        const removed = item.supplierPrices?.filter(theirs) ?? [];
+        if (!removed.length) return item;
+        deleted += removed.length;
         return {
-          ...item,
-          supplierPrices: filtered,
-          preferredSupplierId:
-            item.preferredSupplierId &&
-            item.supplierPrices.find((sp) => sp.id === item.preferredSupplierId)?.supplierName.toLowerCase().trim() === cleanName
-              ? undefined
-              : item.preferredSupplierId,
-          updatedAt: nowIso,
+          ...item, updatedAt, supplierPrices: item.supplierPrices!.filter((price) => !theirs(price)),
+          preferredSupplierId: removed.some((price) => price.id === item.preferredSupplierId) ? undefined : item.preferredSupplierId,
         };
       });
-
-      return {
-        equipmentCatalog: updatedCatalog,
-        saveFeedbackMessage: `Proveedor "${supplierName}" y sus ${deletedCount} ofertas eliminadas del catálogo.`,
-      };
-    });
-
-    setTimeout(() => set({ saveFeedbackMessage: null }), 3500);
-
-    if (get().syncSettings.autoSyncEnabled && get().syncSettings.authToken) {
-      get().syncEquipmentWithServer();
-    }
+      return { equipmentCatalog, saveFeedbackMessage: `Proveedor "${supplierName}" y sus ${deleted} ofertas eliminadas del catálogo.` };
+    }, { feedbackMs: 3500 });
   },
 };
 };

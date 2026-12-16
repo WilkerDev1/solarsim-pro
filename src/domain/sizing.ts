@@ -59,11 +59,7 @@ export const SIZING_ASSUMPTIONS = {
 } as const;
 
 /** Supuesto usado por un resultado, para citarlo. */
-export interface SizingAssumptionUsed {
-  key: string;
-  label: string;
-  value: string | number;
-}
+export interface SizingAssumptionUsed { key: string; label: string; value: string | number; }
 
 /** Días de cada mes (año no bisiesto), los mismos que usa el motor. */
 const DAYS_IN_MONTH = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31] as const;
@@ -173,11 +169,7 @@ export function recommendInverterCount(input: { dcKWp: number; unitPowerKW: numb
 }
 
 /** Una unidad de batería: capacidad nominal y, si los tiene, su DOD y eficiencia (si no, los de fábrica del banco). */
-export interface BatteryUnit {
-  capacityKWh: number;
-  dodPct?: number;
-  efficiencyPct?: number;
-}
+export interface BatteryUnit { capacityKWh: number; dodPct?: number; efficiencyPct?: number; }
 
 export interface BatterySizing {
   count: number;

@@ -13,7 +13,7 @@
  * `clientRef`, `equipmentKey`) o guardada como clave de un registro NO lo dispara y quedaría sin trasladar: nómbrala con el
  * sufijo o trasládala a mano en `workspaceMerge.ts`.
  */
-import type { CompanyProfile, LocalUserProfile, ProjectConflictInfo, ProjectFolder, ProjectSimulation, ProjectSnapshot, SolarEquipmentItem } from '../../types';
+import type { CompanyProfile, LocalUserProfile, ProjectConflictInfo, ProjectFolder, ProjectSimulation, SolarEquipmentItem } from '../../types';
 import type { ClientRecord } from '../../types/client';
 import type { QuotationRecord } from '../../types/quotation';
 import type { QuotationSignature, QuotationTemplate } from '../../types/quotationLibrary';
@@ -33,8 +33,7 @@ type Scalar = string | number | boolean | bigint | symbol | null | undefined;
 type IdKey = `${string}Id` | `${string}Ids`;
 type Join<K extends string, P> = P extends string ? `${K}.${P}` : never;
 type Below<V, D extends 0[]> = V extends readonly (infer U)[] ? Join<'[]', Below<NonNullable<U>, D>> : ReferencePaths<V, D>;
-type AtKey<K extends string, V, D extends 0[]> =
-  K extends IdKey ? (V extends string ? K : V extends readonly string[] ? `${K}.[]` : Join<K, Below<V, D>>) : Join<K, Below<V, D>>;
+type AtKey<K extends string, V, D extends 0[]> = K extends IdKey ? (V extends string ? K : V extends readonly string[] ? `${K}.[]` : Join<K, Below<V, D>>) : Join<K, Below<V, D>>;
 /** Rutas de todos los campos `…Id`/`…Ids` de un documento (`[]` = cada elemento, `*` = cada valor de un registro). */
 export type ReferencePaths<T, D extends 0[] = []> =
   D['length'] extends 8 ? never : 0 extends 1 & T ? never : T extends Scalar ? never
@@ -104,8 +103,6 @@ export const OBSERVATION_REFERENCES: ReferenceTable<PendingPriceObservation> = {
 };
 export const VOID_REFERENCES: ReferenceTable<PendingPriceVoid> = { userId: USER };
 
-/** Punto de historial sin su documento (`data`), que es una propuesta y usa su tabla. */
-export const SNAPSHOT_REFERENCES: ReferenceTable<Omit<ProjectSnapshot, 'data'>> = { projectId: 'project' };
 /** Conflicto sin sus documentos: `localProject` usa la tabla de propuestas; `serverProject` es del servidor y no se toca. */
 export const CONFLICT_REFERENCES: ReferenceTable<Omit<ProjectConflictInfo, 'localProject' | 'serverProject'>> = { projectId: 'project' };
 export const ACTIVITY_REFERENCES: ReferenceTable<AgentActivityEntry> = {

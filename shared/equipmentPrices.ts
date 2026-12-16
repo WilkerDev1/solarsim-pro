@@ -62,11 +62,7 @@ export interface EquipmentPriceObservation {
 }
 
 /** Copia del precio genérico vigente (la entrada de `GET /api/equipment-prices/generic`). */
-export interface GenericPriceInfo {
-  priceUSD: number;
-  observedAt: string;
-  observationId: string;
-}
+export interface GenericPriceInfo { priceUSD: number; observedAt: string; observationId: string; }
 
 /** Campos que un cliente envía; el resto (`seq`, autor, anulación, nombres) los pone el servidor. */
 export type ObservationInput = Pick<
@@ -125,11 +121,7 @@ export function validateObservation(input: unknown): ObservationValidation {
     if (!isObservationId(derived)) return { ok: false, error: 'derivedFromId inválido' };
   }
   const value: ObservationInput = {
-    id: source.id,
-    equipmentId,
-    kind: kind as PriceObservationKind,
-    priceUSD,
-    source: origin as PriceObservationSource,
+    id: source.id, equipmentId, kind: kind as PriceObservationKind, priceUSD, source: origin as PriceObservationSource,
     observedAt: new Date(observed).toISOString(),
   };
   if (currency) value.originalCurrency = currency as PriceCurrency;
@@ -176,11 +168,7 @@ export interface PriceOffer {
   source?: 'manual' | 'ai_scan';
 }
 /** Equipo del catálogo con sus ofertas (`SolarEquipmentItem`). */
-export interface PricedItem {
-  id: string;
-  supplierPrices?: readonly PriceOffer[];
-  preferredSupplierId?: string;
-}
+export interface PricedItem { id: string; supplierPrices?: readonly PriceOffer[]; preferredSupplierId?: string; }
 
 export interface OfferObservationCandidate {
   equipmentId: string;
@@ -250,12 +238,7 @@ export function resolveAutoPrice<O extends PriceOffer>(
 /** Zona horaria de la República Dominicana (UTC−4, sin horario de verano): define el mes de cada registro. */
 const DR_OFFSET_MS = -4 * 60 * 60 * 1000;
 
-export interface MonthPriceStats {
-  avg: number | null;
-  min: number | null;
-  max: number | null;
-  count: number;
-}
+export interface MonthPriceStats { avg: number | null; min: number | null; max: number | null; count: number; }
 export interface PriceHistoryStats {
   /** Mes del año (1..12): estacionalidad sobre todos los años. Meses sin registros quedan en `null`. */
   byCalendarMonth: (MonthPriceStats & { month: number })[];

@@ -26,9 +26,9 @@ import { calculateProjectFinancialSummary } from '../engine/financeEngine';
 import { applyProjectEditPlan, type ProjectEditContext, type ProjectEditPlan } from './projectEdit';
 import { expandEditIntents } from './editIntents';
 import {
-  fieldLabel, findProjectField, formatFieldPath, parseFieldPath, readPath, PROJECT_FIELDS,
-  type PathToken, type ProjectFieldDefinition,
+  fieldLabel, findProjectField, formatFieldPath, parseFieldPath, readPath, PROJECT_FIELDS, type PathToken, type ProjectFieldDefinition,
 } from './projectFields';
+import { isRecord } from '../../shared/text';
 
 /** Quién origina el lote: lo guarda el diario de deshacer y, en F3, decide la política de permisos. */
 export type ProjectEditSource = 'user' | 'dock' | 'assistant' | 'external_agent' | 'system';
@@ -49,10 +49,7 @@ export interface ProjectFieldChange {
   derived: boolean;
 }
 
-export interface ProjectEditError {
-  path: string;
-  message: string;
-}
+export interface ProjectEditError { path: string; message: string; }
 
 /** Resultados del motor que ya muestra la app. */
 export interface ProjectEditMetrics {
@@ -98,7 +95,6 @@ export type ProjectEditsResult =
   | { ok: false; errors: ProjectEditError[]; warnings: string[] };
 
 const sameJson = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 const clone = <T>(value: T): T => (value === undefined ? value : structuredClone(value));
 const shown = (value: unknown): string => {
   const text = typeof value === 'string' ? `«${value}»` : JSON.stringify(value) ?? String(value);
@@ -152,8 +148,7 @@ function valueError(def: ProjectFieldDefinition, value: unknown, strict: boolean
       const above = def.max !== undefined && value > def.max;
       return below || above ? `${label} fuera de rango: debe ser ${rangeText(def)}; recibió ${value}.` : null;
     }
-    case 'boolean':
-      return typeof value === 'boolean' ? null : `${label} debe ser sí o no (true/false); recibió ${shown(value)}.`;
+    case 'boolean': return typeof value === 'boolean' ? null : `${label} debe ser sí o no (true/false); recibió ${shown(value)}.`;
     case 'string': {
       if (typeof value !== 'string') return `${label} debe ser un texto; recibió ${shown(value)}.`;
       if (!strict) return null;
@@ -183,8 +178,7 @@ function valueError(def: ProjectFieldDefinition, value: unknown, strict: boolean
       if (def.maxItems !== undefined && value.length > def.maxItems) return `${label} admite como mucho ${def.maxItems} elementos; recibió ${value.length}.`;
       return null;
     }
-    case 'object':
-      return isRecord(value) ? null : `${label} debe ser un objeto; recibió ${shown(value)}.`;
+    case 'object': return isRecord(value) ? null : `${label} debe ser un objeto; recibió ${shown(value)}.`;
   }
 }
 
@@ -246,10 +240,7 @@ function preview(project: ProjectSimulation, edits: readonly ParsedEdit[]): Proj
   return next as ProjectSimulation;
 }
 
-interface ParsedEdit extends ProjectFieldEdit {
-  tokens: PathToken[];
-  def: ProjectFieldDefinition;
-}
+interface ParsedEdit extends ProjectFieldEdit { tokens: PathToken[]; def: ProjectFieldDefinition; }
 
 /** Plan por sección, en orden de ruta: relativo a la base, así el orden de llegada no cuenta. */
 function planOf(project: ProjectSimulation, edits: readonly ParsedEdit[]): ProjectEditPlan {
@@ -436,8 +427,7 @@ export function applyProjectEdits(project: ProjectSimulation, edits: readonly Pr
         : inBatch
           ? `«${fieldLabel(edit.path)}» solo aplica cuando «${def.label}» es ${shown(requirement.value)}; el lote lo deja en ${shown(current)}.`
           : `«${fieldLabel(edit.path)}» solo aplica cuando «${def.label}» es ${shown(requirement.value)} (ahora es ${shown(current)}); inclúyelo en el mismo lote.`;
-      if (resolve === 'activate' || strict) errors.push({ path: edit.path, message });
-      else warnings.push(message);
+      if (resolve === 'activate' || strict) errors.push({ path: edit.path, message }); else warnings.push(message);
     }
   };
   checkRequirements('activate', preview(project, all()));

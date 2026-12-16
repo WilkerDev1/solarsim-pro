@@ -17,10 +17,7 @@ import { CRITICAL_BOOTSTRAP_STEPS } from './accessBootstrap';
 const QA_SERVER = 'https://qa-sesion.solarsim.invalid';
 const QA_USER = { id: 'qa-user', name: 'Usuario QA', email: 'qa@solarsim.invalid', role: 'ADMIN', organizationId: 'qa-org', organizationName: 'Organización QA' } as UserProfile;
 
-export interface SessionQaApi {
-  expire: () => void;
-  signOut: () => void;
-}
+export interface SessionQaApi { expire: () => void; signOut: () => void; }
 
 let fetchInstalled = false;
 function installSyntheticTransport() {

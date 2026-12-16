@@ -30,13 +30,10 @@
 import { averageBlockEnergyRateDOP, tariffMatrixKey, type EnergyBlock } from './tariffRules.js';
 import { exportsToGrid, resolveGridConnection } from './gridConnection.js';
 import { resolveNetMeteringRegime } from './netMetering.js';
+import { isRecord } from './text.js';
 
 /** Rango del cargo fijo con límites impresos inclusivos (0–100, 101–…); `toKWh: null` es el último rango abierto. */
-export interface FixedChargeTier {
-  fromKWh: number;
-  toKWh: number | null;
-  chargeDOP: number;
-}
+export interface FixedChargeTier { fromKWh: number; toKWh: number | null; chargeDOP: number; }
 
 /**
  * Fila de la tarifa con la que se factura una propuesta, guardada en ella (`rates.billingTariff`) al fijar el precio de
@@ -57,7 +54,6 @@ export interface BillingTariff {
 }
 
 const finiteNonNegative = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0;
-const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
 
 /**
  * Tramos contiguos desde 0 con el último abierto, con la misma convención que `averageBlockEnergyRateDOP`: cada uno empieza
@@ -206,16 +202,8 @@ export function calculateMonthlyBill(input: MonthlyBillInput): MonthlyBill {
   const fixed = fixedChargeDOP(input.tariff, tierKWh);
   const gridUse = injectedKWh * kWhOf(input.gridUseChargeDOPPerKWh);
   return {
-    withdrawnKWh,
-    injectedKWh,
-    creditInKWh,
-    netKWh,
-    creditAppliedKWh,
-    creditCarriedKWh,
-    energyChargeDOP: energy,
-    fixedChargeDOP: fixed,
-    gridUseChargeDOP: gridUse,
-    totalDOP: energy + fixed + gridUse,
+    withdrawnKWh, injectedKWh, creditInKWh, netKWh, creditAppliedKWh, creditCarriedKWh, energyChargeDOP: energy, fixedChargeDOP: fixed,
+    gridUseChargeDOP: gridUse, totalDOP: energy + fixed + gridUse,
   };
 }
 
@@ -245,12 +233,8 @@ export function calculateBillingYear(tariff: BillingTariff, months: ReadonlyArra
   let credit = 0;
   const bills = months.map((month) => {
     const bill = calculateMonthlyBill({
-      tariff,
-      withdrawnKWh: month.withdrawnKWh,
-      injectedKWh: month.injectedKWh,
-      creditInKWh: credit,
-      gridUseChargeDOPPerKWh: options.gridUseChargeDOPPerKWh,
-      fixedChargeTierBasis: options.fixedChargeTierBasis,
+      tariff, withdrawnKWh: month.withdrawnKWh, injectedKWh: month.injectedKWh, creditInKWh: credit,
+      gridUseChargeDOPPerKWh: options.gridUseChargeDOPPerKWh, fixedChargeTierBasis: options.fixedChargeTierBasis,
     });
     credit = bill.creditCarriedKWh;
     return bill;
@@ -291,9 +275,7 @@ export const ESTIMATED_ANNUAL_CREDIT_SETTLEMENT = {
   source: 'Estimación por los rangos de contratos de compra de energía solar FV a 10 años (RD$4–6/kWh). Pendiente de publicación de la CNE (Res. SIE-007-2026-REG, art. 19, E.2.ii).',
 } as const;
 
-export function isValidSettlementPrice(value: unknown): value is number {
-  return finiteNonNegative(value) && value <= MAX_SETTLEMENT_DOP_PER_KWH;
-}
+export function isValidSettlementPrice(value: unknown): value is number { return finiteNonNegative(value) && value <= MAX_SETTLEMENT_DOP_PER_KWH; }
 
 export function resolveAnnualCreditSettlementDOPPerKWh(rates: { annualCreditSettlementDOPPerKWh?: unknown } | null | undefined): number {
   return isValidSettlementPrice(rates?.annualCreditSettlementDOPPerKWh) ? rates.annualCreditSettlementDOPPerKWh : FACTORY_ANNUAL_CREDIT_SETTLEMENT.dopPerKWh;

@@ -45,9 +45,7 @@ export function VoiceModeSheet({ voice }: { voice: ComposerVoice }) {
           <button type="button" className="voice-sheet-stop" aria-label="Terminar y transcribir" title="Terminar y transcribir" onClick={voice.onStop}>
             <Square size={22} fill="currentColor" />
           </button>
-        ) : (
-          <span className="voice-sheet-stop" data-busy="" aria-hidden="true"><span className="voice-sheet-ring" /></span>
-        )}
+        ) : (<span className="voice-sheet-stop" data-busy="" aria-hidden="true"><span className="voice-sheet-ring" /></span>)}
       </div>
     </div>
   );

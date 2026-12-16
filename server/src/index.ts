@@ -33,10 +33,7 @@ try {
   process.once("SIGTERM", shutdown);
   process.once("SIGINT", shutdown);
 } catch (error) {
-  console.error(
-    "Sync API startup failed:",
-    error instanceof Error ? error.message : "Unknown error",
-  );
+  console.error("Sync API startup failed:", error instanceof Error ? error.message : "Unknown error");
   await pool.end();
   process.exitCode = 1;
 }

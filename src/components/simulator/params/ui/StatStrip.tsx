@@ -8,9 +8,7 @@ export interface StatItem {
   tone?: 'default' | 'accent';
 }
 
-export interface StatStripProps {
-  items: StatItem[];
-}
+export interface StatStripProps { items: StatItem[]; }
 
 export const StatStrip: React.FC<StatStripProps> = ({ items }) => (
   <dl className={cx('m-0 grid gap-1', items.length >= 3 ? 'grid-cols-3' : 'grid-cols-2')}>

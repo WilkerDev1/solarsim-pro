@@ -7,7 +7,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { ACCOUNTS, STORAGE_KEY, syntheticProposals, type SyntheticAccount } from './helpers/fixtures';
 import { installMockBackend, type MockBackend } from './helpers/mockBackend';
 import { expectNoHorizontalOverflow, expectSyntheticNetworkOnly, expectTouchTarget, isMobileProject, login, seedStorage, shot, waitForSplash } from './helpers/app';
-import { isMobileShell } from './helpers/navigation';
+import { openSettingsSection } from './helpers/navigation';
 
 const dialog = (page: Page) => page.getByTestId('local-import-dialog');
 const row = (page: Page) => page.getByTestId('local-workspace');
@@ -29,7 +29,7 @@ async function seedLocalWork(page: Page, theme: 'light' | 'dark', count = 12) {
     window.sessionStorage.setItem('e2e-local', '1');
     data.state = { ...data.state, ...(local as object) };
     window.localStorage.setItem(key, JSON.stringify(data));
-  }, [STORAGE_KEY, { projects, clients, activeProjectId: 'local-0', folders: [], snapshotsByProject: {} }] as const);
+  }, [STORAGE_KEY, { projects, clients, activeProjectId: 'local-0', folders: [] }] as const);
 }
 async function enter(page: Page, account: SyntheticAccount) {
   await page.goto('/');
@@ -37,14 +37,10 @@ async function enter(page: Page, account: SyntheticAccount) {
   await waitForSplash(page);
 }
 async function openSettings(page: Page, account: SyntheticAccount, section: 'cuenta' | 'respaldo') {
-  if (await isMobileShell(page)) {
-    await page.getByRole('button', { name: 'Abrir menú de navegación' }).click();
-    await page.getByRole('dialog', { name: 'Navegación' }).getByRole('button', { name: new RegExp(account.name) }).click();
-    await page.locator('[data-settings-shell="mobile"]').locator(`button[data-section="${section}"]`).click();
-  } else {
+  await openSettingsSection(page, account, section, async () => {
     await page.getByTitle('Cuenta de organización conectada').click();
     if (section === 'respaldo') await page.getByRole('button', { name: /Respaldo/ }).first().click();
-  }
+  });
 }
 async function openBackupSettings(page: Page, account: SyntheticAccount = ACCOUNTS.EDITOR) {
   await openSettings(page, account, 'respaldo');

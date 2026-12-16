@@ -34,11 +34,7 @@ const digest = (canonical: string): string => `h1:${canonical.length.toString(16
  */
 export function digestFingerprint(stored: string): string {
   if (!stored || DIGEST.test(stored)) return stored;
-  try {
-    return digest(fingerprint(JSON.parse(stored)));
-  } catch {
-    return stored;
-  }
+  try { return digest(fingerprint(JSON.parse(stored))); } catch { return stored; }
 }
 
 /** ¿`current` sigue siendo lo que guardó la huella `stored` (resumen o JSON heredado)? Una huella ilegible nunca coincide. */

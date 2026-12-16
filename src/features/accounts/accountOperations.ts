@@ -81,22 +81,20 @@ export async function resetAccountPassword(ctx: AccountContext, account: TeamAcc
 
 const contains = (account: TeamAccount, changes: AccountChanges) => (Object.keys(changes) as (keyof AccountChanges)[]).every((key) => account[key] === changes[key]);
 
-export async function updateAccount(ctx: AccountContext, account: TeamAccount, changes: AccountChanges): Promise<Outcome<TeamAccount>> {
-  const result = await TeamAccountsService.update(ctx.serverUrl, ctx.token, account.id, account.version, changes);
+/** El resultado, o la cuenta de ahora si el cambio ya está aplicado aunque la respuesta diga que no. */
+async function settled(ctx: AccountContext, account: TeamAccount, result: Awaited<ReturnType<typeof TeamAccountsService.update>>, applied: (latest: TeamAccount) => boolean): Promise<Outcome<TeamAccount>> {
   if (result.ok) return { status: 'done', account: result.account };
   const error = await settle(ctx, result);
   const latest = error.status === 'conflict' ? error.account : error.accounts?.find((item) => item.id === account.id);
-  return latest && latest.version > account.version && contains(latest, changes) ? { status: 'done', account: latest } : error;
+  return latest && applied(latest) ? { status: 'done', account: latest } : error;
 }
 
+export const updateAccount = async (ctx: AccountContext, account: TeamAccount, changes: AccountChanges) =>
+  settled(ctx, account, await TeamAccountsService.update(ctx.serverUrl, ctx.token, account.id, account.version, changes), (latest) => latest.version > account.version && contains(latest, changes));
+
 /** Quitar el acceso es suspender: la cuenta sigue en la lista y puede reactivarse. */
-export async function removeAccess(ctx: AccountContext, account: TeamAccount): Promise<Outcome<TeamAccount>> {
-  const result = await TeamAccountsService.removeAccess(ctx.serverUrl, ctx.token, account.id, account.version);
-  if (result.ok) return { status: 'done', account: result.account };
-  const error = await settle(ctx, result);
-  const latest = error.status === 'conflict' ? error.account : error.accounts?.find((item) => item.id === account.id);
-  return latest && !latest.isActive ? { status: 'done', account: latest } : error;
-}
+export const removeAccess = async (ctx: AccountContext, account: TeamAccount) =>
+  settled(ctx, account, await TeamAccountsService.removeAccess(ctx.serverUrl, ctx.token, account.id, account.version), (latest) => !latest.isActive);
 
 /** Teléfono y cargo propios; el nombre, el correo y el rol los cambia un administrador. */
 export async function updateOwnProfile(ctx: AccountContext, profile: AccountProfile, changes: Pick<AccountChanges, 'phone' | 'jobTitle'>): Promise<Outcome<AccountProfile>> {

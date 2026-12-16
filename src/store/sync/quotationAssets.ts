@@ -19,11 +19,7 @@ export interface QuotationAssetDeps {
 }
 
 /** Imagen o adjunto que el servidor no admite (rechazo definitivo): se publica sin él y se avisa qué hacer. */
-export interface QuotationAssetIssue {
-  kind: 'image' | 'attachment';
-  attachmentId?: string;
-  message: string;
-}
+export interface QuotationAssetIssue { kind: 'image' | 'attachment'; attachmentId?: string; message: string; }
 
 /** Adjuntos ya subidos por espacio de trabajo, por id + tamaño + fecha de carga: no se rehashean en cada publicación. */
 export interface UploadedAttachments {
@@ -43,9 +39,7 @@ export function createUploadedAttachments(storage: Pick<Storage, 'getItem' | 'se
     const raw = storage?.getItem(STORAGE_KEY);
     const parsed = raw ? JSON.parse(raw) : [];
     if (Array.isArray(parsed)) keys = parsed.filter((k): k is string => typeof k === 'string').slice(-MAX_KEYS);
-  } catch {
-    keys = [];
-  }
+  } catch { keys = []; }
   const set = new Set(keys);
   const save = () => { try { storage?.setItem(STORAGE_KEY, JSON.stringify([...set].slice(-MAX_KEYS))); } catch { /* cuota o modo privado */ } };
   return {
@@ -103,9 +97,7 @@ export async function publishQuotationAssets(content: QuotationContent, deps: Qu
     const ref = await assetRefFor(normalized);
     registerImageRef(image, ref);
     if (confirmed.has(assetRefHash(ref))) continue;
-    try {
-      await deps.upload(normalized);
-    } catch (error) {
+    try { await deps.upload(normalized); } catch (error) {
       if (!isPermanentUploadFailure(error)) { pending.push(label); continue; }
       markRefusedImage(image);
       issues.push({ kind: 'image', message: `No se publicó ${label}: el servidor no la admite (${(error as Error).message}); ${IMAGE_ADVICE}` });

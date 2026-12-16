@@ -77,11 +77,7 @@ export async function leaveToInstall(install: () => Promise<{ success: boolean }
   installing = true;
   onStarted?.();
   let closing = false;
-  try {
-    closing = (await install())?.success !== false;
-  } finally {
-    if (!closing) installing = false;
-  }
+  try { closing = (await install())?.success !== false; } finally { if (!closing) installing = false; }
 }
 
 /**
@@ -89,9 +85,7 @@ export async function leaveToInstall(install: () => Promise<{ success: boolean }
  * `success: true` (por ejemplo, falta el archivo descargado). Sin soltar `installing`, «Reiniciar e Instalar Ahora» dejaría
  * de responder hasta reiniciar. La guarda del borrador no se toca: sigue puesta.
  */
-export function installerFailed(): void {
-  installing = false;
-}
+export function installerFailed(): void { installing = false; }
 
 // ── Esperar a un guardado en vuelo ─────────────────────────────────────────────────────────────────────────────────────
 export const WAITING_FOR_SAVE = 'Esperando a que termine el guardado…';

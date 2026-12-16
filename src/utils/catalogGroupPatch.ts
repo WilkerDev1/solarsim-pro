@@ -7,11 +7,7 @@ import type { SolarEquipmentItem } from '../types/equipment';
  */
 export function catalogPanelGroupPatch(item: SolarEquipmentItem): Pick<PanelItemSpec, 'brandModel' | 'powerW' | 'efficiencyPct' | 'tempCoeff' | 'annualDegradation' | 'weightKilos'> {
   return {
-    brandModel: item.displayName,
-    powerW: item.powerW || 550,
-    efficiencyPct: item.efficiencyPct,
-    tempCoeff: item.tempCoeff,
-    annualDegradation: item.annualDegradation,
-    weightKilos: item.weightKg,
+    brandModel: item.displayName, powerW: item.powerW || 550, efficiencyPct: item.efficiencyPct, tempCoeff: item.tempCoeff,
+    annualDegradation: item.annualDegradation, weightKilos: item.weightKg,
   };
 }

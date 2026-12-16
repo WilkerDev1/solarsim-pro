@@ -33,9 +33,7 @@ export async function readBoundedJson(request: Pick<Request, 'headers' | 'body'>
   try { return JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes)); }
   catch { throw new RequestValidationError('El contenido JSON no es válido.'); }
 }
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return !!value && typeof value === 'object' && !Array.isArray(value);
-}
+export function isRecord(value: unknown): value is Record<string, unknown> { return !!value && typeof value === 'object' && !Array.isArray(value); }
 function requireRecord(value: unknown, path: string): Record<string, unknown> {
   if (!isRecord(value)) throw new RequestValidationError(`${path} debe ser un objeto.`);
   return value;

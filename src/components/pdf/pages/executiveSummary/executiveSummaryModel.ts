@@ -2,6 +2,7 @@ import type { FinancialSummaryResult, ProjectSimulation } from '../../../../type
 import { PAYBACK_NOT_REACHED_LABEL, isPaybackReached } from '../../../../../shared/returnIndicators';
 import { resolveAssumptions } from '../../../../../shared/assumptions';
 import { resolveGridConnection } from '../../../../../shared/gridConnection';
+import { hasBatteryStorage } from '../../../../../shared/proposalSystemKind';
 import { tariffPricePresentation } from '../../../../../shared/tariffBilling';
 import { hasSavingsComparison, resolveGeneratorCostPerKWh, resolveSavingsBasis, supplyPresentation } from '../../../../../shared/offGridSupply';
 import {
@@ -22,9 +23,7 @@ export /**
 function formatShortEquipmentLabel(model: string, count?: number, maxChars = 20): string {
   if (!model) return '';
   // 1. Remove prefixes like "Módulos", "Inversor(es)", "Batería(s)"
-  let clean = model
-    .replace(/^(?:m[oó]dulos?|inversor(?:es)?|bater[ií]as?)\s+/i, '')
-    .trim();
+  let clean = model.replace(/^(?:m[oó]dulos?|inversor(?:es)?|bater[ií]as?)\s+/i, '').trim();
 
   // 2. Remove duplicate trailing specs in parentheses like "(630W)", "(8.0Kw)", "(16.08kWh)", "(16 KwH-48 Vdc)"
   clean = clean.replace(/\s*\([^)]*(?:w|kw|kwh|vdc|v)[^)]*\)\s*$/i, '').trim();
@@ -33,15 +32,14 @@ function formatShortEquipmentLabel(model: string, count?: number, maxChars = 20)
   const prefix = count && count > 0 ? `${count} ` : '';
   const full = `${prefix}${clean}`;
 
-  if (full.length <= maxChars) {
-    return full;
-  }
+  if (full.length <= maxChars) { return full; }
   return `${full.slice(0, maxChars - 1).trim()}…`;
 }
 
 /**
  * Tipo de instalación según la conexión a la red y el almacenamiento: aislado, inyección cero, híbrido (red con
- * baterías) o interconectado (medición neta).
+ * baterías) o interconectado (medición neta). Mismos datos que el tipo comercial del nombre del PDF
+ * (`shared/proposalSystemKind.ts`), que en cambio llama «Híbrida» también a una inyección cero con baterías.
  */
 export function installationTypeLabel(model: { isOffGrid: boolean; isZeroExport: boolean; hasBattery: boolean }): string {
   if (model.isOffGrid) return 'Aislado';
@@ -68,17 +66,15 @@ export function executiveSummaryModel(project: ProjectSimulation, summary: Finan
   const gridConnection = resolveGridConnection(project.rates);
   const isZeroExport = gridConnection !== 'grid_export';
   const isOffGrid = gridConnection === 'off_grid';
-  const hasBattery = project.specs.hasBattery && calculateTotalBatteryCapacityKWh(project.specs) > 0;
+  const hasBattery = hasBatteryStorage(project.specs);
   const batteries = getProjectBatteries(project.specs);
   const totalBatteryKWh = calculateTotalBatteryCapacityKWh(project.specs);
   const batteriesSummary = formatBatteriesSummary(project.specs);
 
   // --- 3. Datos Comerciales & Divisas ---
   const grossInvestmentUSD = summary.grossInvestmentUSD || 0;
-  const totalBeforeLeyUSD =
-    grossInvestmentUSD + (project.financials.applyITBISExemption ? summary.itbisSavedUSD || 0 : 0);
-  const costPerWattUSD =
-    systemCapacityKWp > 0 ? grossInvestmentUSD / (systemCapacityKWp * 1000) : project.specs.pricePerWattUSD || 0;
+  const totalBeforeLeyUSD = grossInvestmentUSD + (project.financials.applyITBISExemption ? summary.itbisSavedUSD || 0 : 0);
+  const costPerWattUSD = systemCapacityKWp > 0 ? grossInvestmentUSD / (systemCapacityKWp * 1000) : project.specs.pricePerWattUSD || 0;
   const exchangeRate = assumptions.dopExchangeRate;
   const tariffUSD = project.rates.energyCostPerKWh || 0.18;
   const tariffDOP = tariffUSD * exchangeRate;
@@ -90,8 +86,7 @@ export function executiveSummaryModel(project: ProjectSimulation, summary: Finan
   const isLeyEligible = project.financials.applyLey5707 !== false;
   const leyCreditUSD = isLeyEligible ? summary.ley5707CreditUSD || 0 : 0;
   // Base de equipos computables (Ley 57-07) calculada por el motor
-  const equipmentPct =
-    grossInvestmentUSD > 0 ? Math.min(100, Math.max(10, Math.round((summary.equipmentPortionUSD / grossInvestmentUSD) * 100))) : 40;
+  const equipmentPct = grossInvestmentUSD > 0 ? Math.min(100, Math.max(10, Math.round((summary.equipmentPortionUSD / grossInvestmentUSD) * 100))) : 40;
 
   // --- 5. Inversión Neta Final ---
   const netInvestmentUSD = summary.netInvestmentUSD || grossInvestmentUSD - leyCreditUSD;
@@ -104,8 +99,7 @@ export function executiveSummaryModel(project: ProjectSimulation, summary: Finan
   // Sin retorno en la vida útil: «No se recupera», nunca «25 Años» (`shared/returnIndicators.ts`).
   const paybackReached = isPaybackReached(summary);
   const paybackText = !paybackReached ? PAYBACK_NOT_REACHED_LABEL : `${paybackYearsInt} ${paybackYearsInt === 1 ? 'Año' : 'Años'}${
-    paybackMonthsInt > 0 ? ` y ${paybackMonthsInt} ${paybackMonthsInt === 1 ? 'Mes' : 'Meses'}` : ''
-  }`;
+    paybackMonthsInt > 0 ? ` y ${paybackMonthsInt} ${paybackMonthsInt === 1 ? 'Mes' : 'Meses'}` : '' }`;
 
   // Amortización sobre 25 años de vida útil
   const paybackPct = !paybackReached ? 100 : Math.min(100, Math.max(2, Math.round((paybackYearsRaw / 25) * 100)));

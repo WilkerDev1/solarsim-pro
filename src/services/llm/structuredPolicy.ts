@@ -90,8 +90,7 @@ const truncated = (name: string) => `${name} agotó el límite de respuesta. Red
 const noData = (name: string) => `${name} no devolvió datos para analizar. Revisa el archivo o las instrucciones.`;
 
 /** El valor que se lanza al cancelar: la razón de quien canceló, o un error genérico si no dio ninguna. */
-const cancellation = (signal: AbortSignal | undefined, error?: LlmError): unknown =>
-  error?.reason ?? signal?.reason ?? new Error(error?.message || 'Solicitud cancelada.');
+const cancellation = (signal: AbortSignal | undefined, error?: LlmError): unknown => error?.reason ?? signal?.reason ?? new Error(error?.message || 'Solicitud cancelada.');
 
 function inlineBase64Length(contents: LlmContent[]): number {
   let total = 0;

@@ -6,20 +6,9 @@
  * `undefined` significa «usa la original»: ya es pequeña, cabe en el lado máximo y la copia no pesa menos, el formato no se puede
  * decodificar o no hay lienzo (Node). Una imagen que supera el lado máximo va siempre en su copia, pese lo que pese. Nunca lanza.
  */
-export interface ImageContent {
-  bytes: ArrayBuffer;
-  mimeType: string;
-}
-export interface ImageCopy {
-  bytes: ArrayBuffer;
-  mimeType: 'image/jpeg';
-}
-export interface DecodedImage {
-  width: number;
-  height: number;
-  toJpeg(width: number, height: number, quality: number): Promise<ArrayBuffer>;
-  close(): void;
-}
+export interface ImageContent { bytes: ArrayBuffer; mimeType: string; }
+export interface ImageCopy { bytes: ArrayBuffer; mimeType: 'image/jpeg'; }
+export interface DecodedImage { width: number; height: number; toJpeg(width: number, height: number, quality: number): Promise<ArrayBuffer>; close(): void; }
 export type ImageDecoder = (image: ImageContent) => Promise<DecodedImage>;
 export type ImageReducer = (image: ImageContent) => Promise<ImageCopy | undefined>;
 

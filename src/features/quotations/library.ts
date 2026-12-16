@@ -37,9 +37,7 @@ export function printedStamp(content: Pick<QuotationContent, 'status' | 'design'
 }
 
 /** Plantilla que reciben las cotizaciones nuevas. */
-export function newQuotationTemplate(templates: readonly QuotationTemplate[]): QuotationTemplate | undefined {
-  return defaultQuotationTemplate(templates);
-}
+export function newQuotationTemplate(templates: readonly QuotationTemplate[]): QuotationTemplate | undefined { return defaultQuotationTemplate(templates); }
 
 export const ACCENT_SWATCHES: readonly { value: string; label: string }[] = [
   { value: '#087b58', label: 'Verde Electsun' },

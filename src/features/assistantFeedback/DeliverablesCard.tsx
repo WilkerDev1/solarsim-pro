@@ -10,6 +10,7 @@ import React from 'react';
 import { Copy, Download, ExternalLink, FileText, Link2, Share2 } from 'lucide-react';
 import { formatBytes, formatExpiry, linkNotice, type DeliverablesCardView } from './toolCards';
 import { CardHead, type CardTone } from './cardChrome';
+import { counted } from '../../../shared/text';
 
 export interface DeliverablesCardProps {
   view: DeliverablesCardView;
@@ -26,7 +27,6 @@ export interface DeliverablesCardProps {
 
 const primary = 'ai-btn-primary min-h-[44px]';
 const secondary = 'ai-btn-secondary min-h-[44px]';
-const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 export const DeliverablesCard: React.FC<DeliverablesCardProps> = ({ view, pdfAvailable = true, onDownloadPdf, onSharePdf, onCopyLink, onOpenLink, copied = false }) => {
   const { pdf, link } = view;
@@ -41,8 +41,7 @@ export const DeliverablesCard: React.FC<DeliverablesCardProps> = ({ view, pdfAva
       : pdfHasMissingAnnexes ? ['PDF parcial', ['Parcial', 'warn']]
         : pdfReady ? ['Propuesta lista', ['Listo', 'ok']]
           : published ? ['Enlace listo', ['Listo', 'ok']]
-            : link && !link.published && link.publishing ? ['Enlace de la propuesta', ['Publicando', 'live']]
-              : ['Enlace de la propuesta', undefined];
+            : link && !link.published && link.publishing ? ['Enlace de la propuesta', ['Publicando', 'live']] : ['Enlace de la propuesta', undefined];
   // Botones: como mucho dos. Con PDF, el primario es el PDF y el secundario copiar el enlace (si existe y hay permiso) o
   // compartir el archivo; sin PDF, abrir y copiar el enlace.
   const pdfButton = pdfReady && onDownloadPdf;
@@ -62,11 +61,11 @@ export const DeliverablesCard: React.FC<DeliverablesCardProps> = ({ view, pdfAva
           {pdf.ready ? (
             <>
               <p className="ai-card-meta" data-deliverables-meta="">
-                {pdf.pageCount} pág. · {formatBytes(pdf.sizeBytes)} · {pdf.annexCount ? plural(pdf.annexCount, 'anexo', 'anexos') : 'sin anexos'}
+                {pdf.pageCount} pág. · {formatBytes(pdf.sizeBytes)} · {pdf.annexCount ? counted(pdf.annexCount, 'anexo', 'anexos') : 'sin anexos'}
               </p>
               {pdf.missingAnnexes.length > 0 && (
                 <p role="alert" data-deliverables-missing="" className="ai-card-meta ai-warn ai-card-break">
-                  {plural(pdf.missingAnnexes.length, 'anexo no incluido', 'anexos no incluidos')} (sin archivo en este equipo): {pdf.missingAnnexes.join(', ')}
+                  {counted(pdf.missingAnnexes.length, 'anexo no incluido', 'anexos no incluidos')} (sin archivo en este equipo): {pdf.missingAnnexes.join(', ')}
                 </p>
               )}
               {!pdfAvailable && <p className="ai-card-meta">El archivo ya no está en memoria: pide al asistente que lo genere de nuevo.</p>}
@@ -86,13 +85,9 @@ export const DeliverablesCard: React.FC<DeliverablesCardProps> = ({ view, pdfAva
               </p>
               {published.staleSinceUpdate && <p className="ai-card-meta ai-warn">La propuesta cambió después de publicarlo: el visor muestra la versión anterior.</p>}
             </>
-          ) : !link.published && link.publishing ? (
-            <p className="ai-card-meta">{notice}</p>
-          ) : notice ? (
+          ) : !link.published && link.publishing ? (<p className="ai-card-meta">{notice}</p>) : notice ? (
             <p className="ai-card-meta ai-error ai-card-break">{notice}</p>
-          ) : (
-            <p className="ai-card-meta">Sin enlace publicado</p>
-          )}
+          ) : (<p className="ai-card-meta">Sin enlace publicado</p>)}
         </div>
       )}
 

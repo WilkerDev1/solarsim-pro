@@ -18,7 +18,6 @@ npm --prefix server test  # node:test; integration tests start a throwaway Docke
 npm --prefix workers/share-viewer test
 npm --prefix mcp-remote test   # remote MCP service (docs/MCP_REMOTE.md)
 npm run test:e2e:web      # Playwright E2E of the web build (desktop 1440 + mobile 390), synthetic network only
-npm run context:pack      # repomix snapshot; rerun when structure changes
 ```
 
 Client suites are plain `tsx` scripts that exit non-zero on failure. `scripts/testEnvironment.ts` makes `fetch` throw: inject a synthetic transport. No test may write to production servers.

@@ -7,33 +7,19 @@ import { hashSecret } from "../../src/modules/agentAccess/tokens.js";
  * Marks `organizationId` as the primary organization (`organizations.is_primary`), clearing the previous one in the
  * same transaction (the partial unique index is not deferrable). Serialized so concurrent callers never collide.
  */
-export async function makePrimary(
-  pool: Pool,
-  organizationId: string,
-): Promise<void> {
+export async function makePrimary(pool: Pool, organizationId: string): Promise<void> {
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
-    await client.query(
-      "SELECT pg_advisory_xact_lock(hashtext('solarsim-tests-primary'))",
-    );
+    await client.query("SELECT pg_advisory_xact_lock(hashtext('solarsim-tests-primary'))");
     // A forged or unknown organization leaves the current primary in place.
-    const exists = await client.query(
-      "SELECT 1 FROM organizations WHERE id=$1",
-      [organizationId],
-    );
+    const exists = await client.query("SELECT 1 FROM organizations WHERE id=$1", [organizationId]);
     if (!exists.rows.length) {
       await client.query("ROLLBACK");
       return;
     }
-    await client.query(
-      "UPDATE organizations SET is_primary=FALSE WHERE is_primary AND id<>$1",
-      [organizationId],
-    );
-    await client.query(
-      "UPDATE organizations SET is_primary=TRUE WHERE id=$1 AND NOT is_primary",
-      [organizationId],
-    );
+    await client.query("UPDATE organizations SET is_primary=FALSE WHERE is_primary AND id<>$1", [organizationId]);
+    await client.query("UPDATE organizations SET is_primary=TRUE WHERE id=$1 AND NOT is_primary", [organizationId]);
     await client.query("COMMIT");
   } catch (error) {
     await client.query("ROLLBACK");
@@ -76,19 +62,14 @@ async function lookUpOrganization(
   }
   if (authorization.startsWith("Bearer ")) {
     const claims = jwt.decode(authorization.slice(7));
-    return claims && typeof claims === "object"
-      ? (claims.organizationId as string | undefined)
-      : undefined;
+    return claims && typeof claims === "object" ? (claims.organizationId as string | undefined) : undefined;
   }
   if (path.startsWith("/api/auth/login") && typeof init?.body === "string") {
     try {
       const email = JSON.parse(init.body)?.email;
       if (typeof email !== "string") return undefined;
-      const row = (
-        await pool.query("SELECT organization_id FROM users WHERE email=$1", [
-          email.trim().toLowerCase(),
-        ])
-      ).rows[0];
+      const row = (await pool.query("SELECT organization_id FROM users WHERE email=$1", [email.trim().toLowerCase()]))
+        .rows[0];
       return row?.organization_id;
     } catch {
       return undefined;
@@ -110,8 +91,7 @@ export function primaryFollowsRequest(app: Hono, pool: Pool): Hono {
     const path =
       typeof input === "string"
         ? new URL(input, "http://localhost").pathname
-        : new URL(input instanceof Request ? input.url : String(input))
-            .pathname;
+        : new URL(input instanceof Request ? input.url : String(input)).pathname;
     const organizationId = await requestOrganization(pool, path, init);
     if (organizationId) await makePrimary(pool, organizationId);
     return app.request(input, init, ...rest);

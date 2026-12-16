@@ -1,4 +1,5 @@
 import React, { useRef, useState, useMemo, useLayoutEffect, useEffect } from 'react';
+import { trapTabFocus } from '../common/uiPrimitives';
 import './mobilePdf.css';
 import { proposalActionBlock, proposalResults } from '../../domain/proposalCompleteness';
 import { ResultsPending } from '../simulator/ProposalStatusHints';
@@ -9,7 +10,8 @@ import { energyCalculationMode } from '../../../shared/applicationFeatures';
 import { effectiveFeatureSettings } from '../../features/application/featurePolicy';
 import { resolveProposalAttachmentBytes } from '../../services/proposalAttachmentResolver';
 import { documentCompany } from '../../utils/documentTextContext';
-import { exportProposalPdf, proposalPdfFileName } from './export/exportProposalPdf';
+import { exportProposalPdf } from './export/exportProposalPdf';
+import { proposalPdfFileNameFor } from '../../domain/proposalPdfFileName';
 import { ProposalAnnexSync } from './annexes/ProposalAnnexSync';
 import { confirmMissingAnnexes } from './annexes/confirmMissingAnnexes';
 import { PDFSectionId } from '../../constants/pdfSections';
@@ -71,13 +73,7 @@ function MobileControlsSheet({ onClose, returnFocusTo, children }: { onClose: ()
     closeButton.current?.focus();
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') { e.stopPropagation(); onClose(); return; }
-      if (e.key !== 'Tab' || !panel.current) return;
-      const focusable = Array.from(panel.current.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'));
-      if (!focusable.length) return;
-      const first = focusable[0];
-      const last = focusable[focusable.length - 1];
-      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
-      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+      trapTabFocus(e, panel.current, 'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])');
     };
     document.addEventListener('keydown', onKey);
     return () => {
@@ -93,9 +89,7 @@ function MobileControlsSheet({ onClose, returnFocusTo, children }: { onClose: ()
       <div ref={panel} role="dialog" aria-modal="true" aria-labelledby="pdf-mobile-controls-title" id="pdf-mobile-controls" className="pdf-sheet-modal-panel">
         <div className="pdf-sheet-modal-head">
           <h2 id="pdf-mobile-controls-title">Secciones, diseño y exportación</h2>
-          <button ref={closeButton} type="button" className="pdf-sheet-modal-close" aria-label="Cerrar" onClick={onClose}>
-            <X size={20} aria-hidden />
-          </button>
+          <button ref={closeButton} type="button" className="pdf-sheet-modal-close" aria-label="Cerrar" onClick={onClose}><X size={20} aria-hidden /></button>
         </div>
         {children}
       </div>
@@ -116,6 +110,7 @@ export const PDFProposalView: React.FC = () => {
     restoreProject,
     setDocumentTexts,
     saveDocumentTextsToCompanyTemplate,
+    energyMode,
   } = useSimulationStore(useShallow((s) => ({ getActiveProject: s.getActiveProject, getFinancialSummary: s.getFinancialSummary, updateSpecs: s.updateSpecs, updateDocumentCustomization: s.updateDocumentCustomization, saveCurrentProjectAsDefaultDocumentTemplate: s.saveCurrentProjectAsDefaultDocumentTemplate, resetDefaultDocumentCustomization: s.resetDefaultDocumentCustomization, sidebarTheme: s.sidebarTheme, openShareModal: s.openShareModal, restoreProject: s.restoreProject, setDocumentTexts: s.setDocumentTexts, saveDocumentTextsToCompanyTemplate: s.saveDocumentTextsToCompanyTemplate, projects: s.projects, activeProjectId: s.activeProjectId, energyMode: energyCalculationMode(effectiveFeatureSettings(s)) })));
   const currentUser = useSimulationStore((s) => s.syncSettings.currentUser);
   const companies = useSimulationStore((s) => s.companies);
@@ -126,12 +121,11 @@ export const PDFProposalView: React.FC = () => {
   const [controlsOpen, setControlsOpen] = useState(false);
   const controlsToggle = useRef<HTMLButtonElement>(null);
   const closeControls = React.useCallback(() => setControlsOpen(false), []);
-  const activeProjectId = useSimulationStore((s) => s.activeProjectId);
-  const activeProjectFromStore = useSimulationStore((s) =>
-    s.projects.find((p) => p.id === s.activeProjectId)
-  );
+  const activeProjectFromStore = useSimulationStore((s) => s.projects.find((p) => p.id === s.activeProjectId));
   const project = activeProjectFromStore || getActiveProject();
-  const summary = getFinancialSummary();
+  // `getFinancialSummary` lee solo la propuesta activa y el modo de cálculo: sin cambios en ellos no se recalcula.
+  const summaryProject = getActiveProject();
+  const summary = useMemo(() => getFinancialSummary(), [summaryProject, energyMode, getFinancialSummary]);
   const pdfRef = useRef<HTMLDivElement>(null);
 
   // Secciones visibles, tema y cabecera/pie viven en la propuesta (customization.layout).
@@ -171,7 +165,7 @@ export const PDFProposalView: React.FC = () => {
       const currentProj = useSimulationStore.getState().projects.find((p) => p.id === project.id) || project;
       await exportProposalPdf({
         pages,
-        fileName: proposalPdfFileName(project.client.name),
+        fileName: proposalPdfFileNameFor(project),
         attachments: currentProj.customization?.attachedPdfs || [],
         resolveAttachmentBytes: (attachment) => resolveProposalAttachmentBytes(attachment, currentProj.id),
         onMissingAttachments: confirmMissingAnnexes,
@@ -179,19 +173,14 @@ export const PDFProposalView: React.FC = () => {
     } catch (err) {
       console.error('Error generating multi-page PDF:', err);
       window.print();
-    } finally {
-      setIsExporting(false);
-    }
+    } finally { setIsExporting(false); }
   };
 
   const currentDateStr = useMemo(() => {
     return formatProposalDate(project?.client?.quoteDate || project?.customization?.quoteDate);
   }, [project?.client?.quoteDate, project?.customization?.quoteDate]);
 
-  const effectiveSectionOrder = useMemo(
-    () => normalizeSectionOrder(project?.customization?.sectionOrder),
-    [project?.customization?.sectionOrder]
-  );
+  const effectiveSectionOrder = useMemo(() => normalizeSectionOrder(project?.customization?.sectionOrder), [project?.customization?.sectionOrder]);
 
   // Páginas que se dibujan y su numeración: incompleta, solo las páginas sin cifras, numeradas sin huecos (ADR 0009).
   const docPages = proposalDocumentLayout(
@@ -226,30 +215,15 @@ export const PDFProposalView: React.FC = () => {
   });
 
   const controls = (
-      <PDFSidebarControls
-        variant={mobile ? 'sheet' : 'dock'}
-        isDark={isDark}
-        project={project}
-        layout={layout}
-        activePagesCount={footerTotalPages}
-        sidebarTab={sidebarTab}
-        setSidebarTab={setSidebarTab}
-        isExporting={isExporting}
-        handleExportPDF={handleExportPDF}
-        blockedReason={blockedReason}
-        handlePrint={handlePrint}
-        onOpenShareModal={mobile ? () => { setControlsOpen(false); openShareModal(); } : openShareModal}
+      <PDFSidebarControls variant={mobile ? 'sheet' : 'dock'} isDark={isDark} project={project} layout={layout} activePagesCount={footerTotalPages} sidebarTab={sidebarTab} setSidebarTab={setSidebarTab}
+        isExporting={isExporting} handleExportPDF={handleExportPDF} blockedReason={blockedReason} handlePrint={handlePrint} onOpenShareModal={mobile ? () => { setControlsOpen(false); openShareModal(); } : openShareModal}
         onRefresh={() => {
           useSimulationStore.setState({ activeProjectId: project.id });
           // Los botones de deshacer pasan al diario de ESTA propuesta (sin él mostrarían los de la anterior).
           const { activateUndoJournal, getActiveProject } = useSimulationStore.getState();
           activateUndoJournal(getActiveProject());
-        }}
-        updateSpecs={updateSpecs}
-        updateDocumentCustomization={updateDocumentCustomization}
-        saveCurrentProjectAsDefaultDocumentTemplate={saveCurrentProjectAsDefaultDocumentTemplate}
-        resetDefaultDocumentCustomization={resetDefaultDocumentCustomization}
-      />
+        }} updateSpecs={updateSpecs} updateDocumentCustomization={updateDocumentCustomization} saveCurrentProjectAsDefaultDocumentTemplate={saveCurrentProjectAsDefaultDocumentTemplate}
+        resetDefaultDocumentCustomization={resetDefaultDocumentCustomization} />
   );
   const notices = (
     <>
@@ -257,24 +231,17 @@ export const PDFProposalView: React.FC = () => {
         {project.isDeleted && (
           <div className={`${mobile ? 'w-full' : 'w-[850px]'} bg-rose-900/95 text-white px-5 py-3 rounded-2xl shadow-xl flex items-center justify-between gap-4 border border-rose-500/50 animate-in fade-in slide-in-from-top-2 sticky top-0 z-40${mobile ? ' pdf-mobile-notice' : ''}`}>
             <div className="flex items-center gap-3">
-              <div className="w-8 h-8 rounded-xl bg-rose-800 text-rose-200 flex items-center justify-center shrink-0">
-                <Trash2 className="w-4 h-4" />
-              </div>
+              <div className="w-8 h-8 rounded-xl bg-rose-800 text-rose-200 flex items-center justify-center shrink-0"><Trash2 className="w-4 h-4" /></div>
               <div>
-                <h4 className="text-xs font-black tracking-wide">
-                  PROPUESTA EN PAPELERA (MODO SOLO LECTURA)
-                </h4>
+                <h4 className="text-xs font-black tracking-wide">PROPUESTA EN PAPELERA (MODO SOLO LECTURA)</h4>
                 <p className="text-[11px] text-rose-200">
                   Esta propuesta fue eliminada{project.deletedAt ? ` el ${new Date(project.deletedAt).toLocaleDateString('es-DO')}` : ''}. Puedes visualizarla y exportarla a PDF, pero no modificarla.
                 </p>
               </div>
             </div>
             <div className="flex items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => restoreProject(project.id)}
-                className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer shadow-xs active:scale-95"
-              >
+              <button type="button" onClick={() => restoreProject(project.id)}
+                className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer shadow-xs active:scale-95">
                 <RotateCcw className="w-3.5 h-3.5" />
                 <span>Restaurar</span>
               </button>
@@ -284,11 +251,8 @@ export const PDFProposalView: React.FC = () => {
 
         {/* Sistema aislado sin comparación de ahorro: aviso fuera de la hoja (no entra en el PDF). */}
         {!hasSavingsComparison(resolveSavingsBasis(project.rates)) && (
-          <p
-            role={resolveSavingsBasis(project.rates) === 'generator_missing_cost' ? 'alert' : 'note'}
-            data-savings-state={resolveSavingsBasis(project.rates)}
-            className={`${mobile ? 'w-full' : 'w-[850px]'} rounded-2xl border border-amber-400 bg-amber-50 px-5 py-3 text-xs text-amber-950 dark:bg-amber-950 dark:text-amber-100`}
-          >
+          <p role={resolveSavingsBasis(project.rates) === 'generator_missing_cost' ? 'alert' : 'note'} data-savings-state={resolveSavingsBasis(project.rates)}
+            className={`${mobile ? 'w-full' : 'w-[850px]'} rounded-2xl border border-amber-400 bg-amber-50 px-5 py-3 text-xs text-amber-950 dark:bg-amber-950 dark:text-amber-100`}>
             {noSavingsNote(resolveSavingsBasis(project.rates))} Las páginas de retorno y flujo de caja no se incluyen.
           </p>
         )}
@@ -299,21 +263,9 @@ export const PDFProposalView: React.FC = () => {
       <ResultsPending completeness={results} title="Documento pendiente: las páginas con cifras se muestran al completar la propuesta" />
     </div>
   );
-  const pages = (
-    <div ref={pdfRef} className="flex flex-col gap-8 print:gap-0">
-      {docPages.sections.map((sectionId) => renderSection(sectionId))}
-    </div>
-  );
+  const pages = (<div ref={pdfRef} className="flex flex-col gap-8 print:gap-0">{docPages.sections.map((sectionId) => renderSection(sectionId))}</div>);
   const provider = (children: React.ReactNode) => (
-    <DocumentEditorProvider
-      project={project}
-      summary={summary}
-      currentDateStr={currentDateStr}
-      company={documentCompany(companies, project)}
-      mode={editorMode}
-      writable={writable}
-      actions={editorActions}
-    >
+    <DocumentEditorProvider project={project} summary={summary} currentDateStr={currentDateStr} company={documentCompany(companies, project)} mode={editorMode} writable={writable} actions={editorActions}>
       {children}
     </DocumentEditorProvider>
   );
@@ -327,10 +279,7 @@ export const PDFProposalView: React.FC = () => {
           {provider(
             <>
               <DocumentEditorToolbar isEditMode={editing} setIsEditMode={setIsEditMode} readOnlyReason={readOnlyReason} />
-              <ScaledDocumentCanvas>
-                {pending}
-                {pages}
-              </ScaledDocumentCanvas>
+              <ScaledDocumentCanvas>{pending}{pages}</ScaledDocumentCanvas>
             </>,
           )}
         </main>
@@ -348,27 +297,17 @@ export const PDFProposalView: React.FC = () => {
   }
 
   return (
-    <div
-      className={`flex-1 flex h-full overflow-hidden transition-colors duration-200 bg-slate-200 dark:bg-[#0d0d10]`}
-    >
+    <div className={`flex-1 flex h-full overflow-hidden transition-colors duration-200 bg-slate-200 dark:bg-[#0d0d10]`}>
       {/* Side Controls Toolbar */}
       {controls}
 
       {/* PDF Page Canvas */}
-      <main
-        className={`flex-1 min-w-0 overflow-auto p-4 lg:p-8 flex flex-col [align-items:safe_center] gap-8 transition-colors bg-slate-300/80 dark:bg-[#0a0a0d]`}
-      >
+      <main className={`flex-1 min-w-0 overflow-auto p-4 lg:p-8 flex flex-col [align-items:safe_center] gap-8 transition-colors bg-slate-300/80 dark:bg-[#0a0a0d]`}>
         {notices}
 
         <ProposalAnnexSync project={project} />
 
-        {provider(
-          <>
-            <DocumentEditorToolbar isEditMode={editing} setIsEditMode={setIsEditMode} readOnlyReason={readOnlyReason} />
-            {pending}
-            {pages}
-          </>,
-        )}
+        {provider(<><DocumentEditorToolbar isEditMode={editing} setIsEditMode={setIsEditMode} readOnlyReason={readOnlyReason} />{pending}{pages}</>)}
       </main>
     </div>
   );

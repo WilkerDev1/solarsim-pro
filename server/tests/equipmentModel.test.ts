@@ -1,26 +1,14 @@
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
-import pg from "pg";
-import { createApp } from "../src/app.js";
-import { primaryFollowsRequest } from "./helpers/primaryOrganization.js";
+import type pg from "pg";
+import { startApi, type App, type TestApi } from "./helpers/api.js";
 import { migrateDatabase } from "../src/database/migrations.js";
-import {
-  LEGACY_MIRROR_FIELDS,
-  equipmentTotals,
-  readEquipment,
-} from "../../shared/equipment/index.js";
-import { asClient } from "./helpers/clientHeader.js";
+import { LEGACY_MIRROR_FIELDS, equipmentTotals, readEquipment } from "../../shared/equipment/index.js";
 import { seedAdmin } from "./helpers/accounts.js";
-import {
-  startEphemeralPostgres,
-  type EphemeralPostgres,
-} from "./helpers/ephemeralPostgres.js";
 
-const secret =
-  "test-only-private-secret-never-used-outside-local-tests-0123456789";
-let database: EphemeralPostgres;
+let api: TestApi;
 let pool: pg.Pool;
-let app: ReturnType<typeof createApp>;
+let app: App;
 
 const group = (id: string, extra: Record<string, unknown>) => ({
   id,
@@ -28,11 +16,7 @@ const group = (id: string, extra: Record<string, unknown>) => ({
   unitPriceUSD: 100,
   ...extra,
 });
-const base = {
-  annualDegradation: 0.5,
-  systemLifeYears: 25,
-  pricingMode: "components",
-};
+const base = { annualDegradation: 0.5, systemLifeYears: 25, pricingMode: "components" };
 // What a 2.7.0 client persisted: groups plus the mirror of the first one, or only the mirror (2.6.0 and older).
 const fixtures: Record<string, Record<string, unknown> | null> = {
   "legacy-only": {
@@ -62,25 +46,14 @@ const fixtures: Record<string, Record<string, unknown> | null> = {
     batteryCapacityKWh: 5,
     batteryCount: 3,
     batteryDOD: 90,
-    selectedSupplierInfo: {
-      panel: { supplierName: "Mayorista", priceUSD: 90 },
-    },
+    selectedSupplierInfo: { panel: { supplierName: "Mayorista", priceUSD: 90 } },
   },
   "multi-group": {
     ...base,
     hasBattery: true,
-    panels: [
-      group("p1", { powerW: 600, count: 10 }),
-      group("p2", { powerW: 550, count: 4 }),
-    ],
-    inverters: [
-      group("i1", { powerKW: 5, count: 1 }),
-      group("i2", { powerKW: 8, count: 2 }),
-    ],
-    batteries: [
-      group("b1", { capacityKWh: 5, count: 2 }),
-      group("b2", { capacityKWh: 10, count: 1 }),
-    ],
+    panels: [group("p1", { powerW: 600, count: 10 }), group("p2", { powerW: 550, count: 4 })],
+    inverters: [group("i1", { powerKW: 5, count: 1 }), group("i2", { powerKW: 8, count: 2 })],
+    batteries: [group("b1", { capacityKWh: 5, count: 2 }), group("b2", { capacityKWh: 10, count: 1 })],
     panelPowerW: 600,
     panelCount: 10,
     inverterPowerKW: 5,
@@ -123,9 +96,7 @@ const fixtures: Record<string, Record<string, unknown> | null> = {
     hasBattery: true,
     panels: [group("p1", { powerW: 600, count: 10 })],
     inverters: [group("i1", { powerKW: 5, count: 1 })],
-    batteries: [
-      group("b1", { capacityKWh: 0, count: 2, dodPct: 60, efficiencyPct: 70 }),
-    ],
+    batteries: [group("b1", { capacityKWh: 0, count: 2, dodPct: 60, efficiencyPct: 70 })],
     batteryCapacityKWh: 20,
     batteryCount: 2,
     batteryDOD: 70,
@@ -146,17 +117,9 @@ const stored = (specs: Record<string, unknown> | null, id: string) => ({
   financials: { discount: 0 },
   ...(specs === null ? { specs: null } : { specs }),
 });
-const mirrorKeys = [
-  ...LEGACY_MIRROR_FIELDS,
-  "selectedSupplierInfo",
-] as string[];
+const mirrorKeys = [...LEGACY_MIRROR_FIELDS, "selectedSupplierInfo"] as string[];
 const specsOf = async (id: string) =>
-  (
-    await pool.query(
-      "SELECT data_json->'specs' AS specs FROM projects WHERE id=$1",
-      [id],
-    )
-  ).rows[0].specs;
+  (await pool.query("SELECT data_json->'specs' AS specs FROM projects WHERE id=$1", [id])).rows[0].specs;
 const rowOf = async (id: string) =>
   (
     await pool.query(
@@ -165,11 +128,8 @@ const rowOf = async (id: string) =>
     )
   ).rows[0];
 const fingerprint = async (table: string) =>
-  (
-    await pool.query(
-      `SELECT md5(coalesce(string_agg(t::text, '|' ORDER BY t::text), '')) AS fp FROM ${table} t`,
-    )
-  ).rows[0].fp;
+  (await pool.query(`SELECT md5(coalesce(string_agg(t::text, '|' ORDER BY t::text), '')) AS fp FROM ${table} t`))
+    .rows[0].fp;
 const reapply006 = async () => {
   await pool.query("DELETE FROM schema_migrations WHERE version=6");
   await migrateDatabase(pool);
@@ -177,26 +137,14 @@ const reapply006 = async () => {
 
 before(
   async () => {
-    database = await startEphemeralPostgres("solarsim-equipment-model");
-    pool = database.pool;
-    await migrateDatabase(pool);
-    app = asClient(
-      primaryFollowsRequest(
-        createApp({ pool, jwtSecret: secret, logging: false }),
-        pool,
-      ),
-    );
+    ({ pool, app } = api = await startApi("solarsim-equipment-model", { migrations: 1 }));
   },
   { timeout: 120000 },
 );
-after(async () => {
-  await database?.stop();
-});
+after(() => api?.database.stop());
 
 test("migration 006 turns every stored project into groups-only, without changing a result, version or timestamp", async () => {
-  await pool.query(
-    "INSERT INTO organizations (id,name) VALUES ('org-a','A'),('org-b','B')",
-  );
+  await pool.query("INSERT INTO organizations (id,name) VALUES ('org-a','A'),('org-b','B')");
   await pool.query(
     "INSERT INTO users (id,organization_id,name,email,password_hash,role) VALUES ('usr-a','org-a','Ana','ana@e.test','h','ADMIN')",
   );
@@ -205,13 +153,7 @@ test("migration 006 turns every stored project into groups-only, without changin
     await pool.query(
       `INSERT INTO projects (id,organization_id,created_by_id,created_by_name,last_modified_by_name,client_name,system_capacity_kwp,version,data_json,is_deleted)
        VALUES ($1,$2,'usr-a','Ana','Ana','C',7.5,$3,$4,$5)`,
-      [
-        id,
-        index % 2 ? "org-b" : "org-a",
-        index + 2,
-        JSON.stringify(stored(fixtures[id], id)),
-        id === "mixed",
-      ],
+      [id, index % 2 ? "org-b" : "org-a", index + 2, JSON.stringify(stored(fixtures[id], id)), id === "mixed"],
     );
   // More than one 200-row batch, all legacy-only, so the keyset loop crosses its boundary.
   await pool.query(
@@ -228,25 +170,16 @@ test("migration 006 turns every stored project into groups-only, without changin
   const before = new Map<string, any>();
   for (const id of all) {
     const specs = await specsOf(id);
-    before.set(id, {
-      specs,
-      row: await rowOf(id),
-      totals: specs ? equipmentTotals(readEquipment(specs)) : null,
-    });
+    before.set(id, { specs, row: await rowOf(id), totals: specs ? equipmentTotals(readEquipment(specs)) : null });
   }
   const historyBefore = await fingerprint("project_version_history");
   const catalogBefore = await fingerprint("equipment_catalog");
 
   await reapply006();
 
-  assert.deepEqual(
-    (
-      await pool.query(
-        "SELECT version,name FROM schema_migrations WHERE version=6",
-      )
-    ).rows,
-    [{ version: 6, name: "equipment_groups" }],
-  );
+  assert.deepEqual((await pool.query("SELECT version,name FROM schema_migrations WHERE version=6")).rows, [
+    { version: 6, name: "equipment_groups" },
+  ]);
   for (const id of all) {
     const after = await specsOf(id);
     const prior = before.get(id);
@@ -259,28 +192,13 @@ test("migration 006 turns every stored project into groups-only, without changin
       assert.equal(after, null, `${id}: nothing to migrate`);
       continue;
     }
-    for (const key of mirrorKeys)
-      assert.ok(!(key in after), `${id}: ${key} removed`);
-    assert.ok(
-      after.panels.length >= 1 && after.inverters.length >= 1,
-      `${id}: groups present`,
-    );
-    assert.deepEqual(
-      equipmentTotals(readEquipment(after)),
-      prior.totals,
-      `${id}: equipmentTotals unchanged`,
-    );
-    for (const key of [
-      "annualDegradation",
-      "systemLifeYears",
-      "pricingMode",
-      "hasBattery",
-    ].filter((k) => k in prior.specs))
-      assert.deepEqual(
-        after[key],
-        prior.specs[key],
-        `${id}: system parameter ${key} kept`,
-      );
+    for (const key of mirrorKeys) assert.ok(!(key in after), `${id}: ${key} removed`);
+    assert.ok(after.panels.length >= 1 && after.inverters.length >= 1, `${id}: groups present`);
+    assert.deepEqual(equipmentTotals(readEquipment(after)), prior.totals, `${id}: equipmentTotals unchanged`);
+    for (const key of ["annualDegradation", "systemLifeYears", "pricingMode", "hasBattery"].filter(
+      (k) => k in prior.specs,
+    ))
+      assert.deepEqual(after[key], prior.specs[key], `${id}: system parameter ${key} kept`);
   }
   // Pre-existing groups are never rewritten; the multi-group project keeps every group in order.
   const multi = await specsOf("multi-group");
@@ -302,34 +220,17 @@ test("migration 006 turns every stored project into groups-only, without changin
   // Respaldo del espejo (ADR 0001): el valor que el motor anterior usaba pasa al primer grupo y nada más cambia.
   const zero = (await specsOf("battery-zero-capacity")).batteries;
   assert.deepEqual(
-    zero.map((g: any) => [
-      g.capacityKWh,
-      g.count,
-      g.dodPct,
-      g.efficiencyPct,
-      g.unitPriceUSD,
-    ]),
+    zero.map((g: any) => [g.capacityKWh, g.count, g.dodPct, g.efficiencyPct, g.unitPriceUSD]),
     [[16, 1, 80, undefined, 100]],
     "capacity 0 + mirror 16 kWh at 80 % DOD: the group takes the mirror capacity and DOD (usable 16 x 0.8 x 0.9 = 11.5 kWh as in 2.7.0)",
   );
-  const zeroMirror = (await specsOf("battery-zero-capacity-mirror-values"))
-    .batteries;
+  const zeroMirror = (await specsOf("battery-zero-capacity-mirror-values")).batteries;
   assert.deepEqual(
-    zeroMirror.map((g: any) => [
-      g.capacityKWh,
-      g.count,
-      g.dodPct,
-      g.efficiencyPct,
-      g.unitPriceUSD,
-    ]),
+    zeroMirror.map((g: any) => [g.capacityKWh, g.count, g.dodPct, g.efficiencyPct, g.unitPriceUSD]),
     [[10, 2, 70, 85, 100]],
     "2 units: capacity x count stays the mirror 20 kWh, and the mirror DOD and efficiency win over the group ones the old engine ignored (20 x 0.7 x 0.85 = 11.9 kWh)",
   );
-  assert.equal(
-    equipmentTotals(readEquipment(await specsOf("battery-zero-capacity")))
-      .batteryNominalKWh,
-    16,
-  );
+  assert.equal(equipmentTotals(readEquipment(await specsOf("battery-zero-capacity"))).batteryNominalKWh, 16);
   // The trashed project is migrated too, and the immutable history and catalog are not touched.
   assert.equal((await rowOf("mixed")).is_deleted, true);
   assert.equal(await fingerprint("project_version_history"), historyBefore);
@@ -344,20 +245,11 @@ test("migration 006 turns every stored project into groups-only, without changin
 });
 
 test("project capacity comes from the groups the client saves, not from the legacy mirror", async () => {
-  const admin = await seedAdmin(pool, app, "Capacidad", {
-    email: "capacidad@example.test",
-  });
-  const push = async (
-    id: string,
-    specs: Record<string, unknown>,
-    baseVersion?: number,
-  ) => {
+  const admin = await seedAdmin(pool, app, "Capacidad", { email: "capacidad@example.test" });
+  const push = async (id: string, specs: Record<string, unknown>, baseVersion?: number) => {
     const response = await app.request("/api/sync/push", {
       method: "POST",
-      headers: {
-        Authorization: `Bearer ${admin.token}`,
-        "Content-Type": "application/json",
-      },
+      headers: { Authorization: `Bearer ${admin.token}`, "Content-Type": "application/json" },
       body: JSON.stringify({
         projects: [
           {
@@ -375,20 +267,12 @@ test("project capacity comes from the groups the client saves, not from the lega
   };
   const capacity = async (id: string) =>
     Number(
-      (
-        await pool.query(
-          "SELECT system_capacity_kwp FROM projects WHERE id=$1",
-          [id],
-        )
-      ).rows[0].system_capacity_kwp,
+      (await pool.query("SELECT system_capacity_kwp FROM projects WHERE id=$1", [id])).rows[0].system_capacity_kwp,
     );
   // Groups only (what 2.7.1 clients save): 10 x 600 W + 4 x 550 W = 8.2 kWp.
   const groups = {
     hasBattery: false,
-    panels: [
-      group("p1", { powerW: 600, count: 10 }),
-      group("p2", { powerW: 550, count: 4 }),
-    ],
+    panels: [group("p1", { powerW: 600, count: 10 }), group("p2", { powerW: 550, count: 4 })],
     inverters: [group("i1", { powerKW: 5, count: 1 })],
   };
   const created = await push("cap-groups", groups);
@@ -397,30 +281,16 @@ test("project capacity comes from the groups the client saves, not from the lega
   await push("cap-stale", { ...groups, panelPowerW: 100, panelCount: 1 });
   assert.equal(await capacity("cap-stale"), 8.2);
   // Legacy data from an old client still derives its capacity.
-  await push("cap-legacy", {
-    panelPowerW: 620,
-    panelCount: 10,
-    inverterPowerKW: 5,
-    inverterCount: 1,
-  });
+  await push("cap-legacy", { panelPowerW: 620, panelCount: 10, inverterPowerKW: 5, inverterCount: 1 });
   assert.equal(await capacity("cap-legacy"), 6.2);
   // Editing the groups updates it.
-  await push(
-    "cap-groups",
-    { ...groups, panels: [group("p1", { powerW: 600, count: 20 })] },
-    created.version,
-  );
+  await push("cap-groups", { ...groups, panels: [group("p1", { powerW: 600, count: 20 })] }, created.version);
   assert.equal(await capacity("cap-groups"), 12);
 });
 
 test("restoring a pre-2.7.1 history snapshot saves groups only and leaves the immutable history untouched", async () => {
-  const admin = await seedAdmin(pool, app, "Historial", {
-    email: "historial@example.test",
-  });
-  const headers = {
-    Authorization: `Bearer ${admin.token}`,
-    "Content-Type": "application/json",
-  };
+  const admin = await seedAdmin(pool, app, "Historial", { email: "historial@example.test" });
+  const headers = { Authorization: `Bearer ${admin.token}`, "Content-Type": "application/json" };
   const pushed = await app.request("/api/sync/push", {
     method: "POST",
     headers,
@@ -442,41 +312,30 @@ test("restoring a pre-2.7.1 history snapshot saves groups only and leaves the im
   });
   assert.equal(pushed.status, 200);
   const version = ((await pushed.json()) as any).results[0].version;
-  // What 2.7.0 stored in the history: groups plus the mirror of the first one.
+  // A history point carrying what 2.7.0 stored: groups plus the mirror of the first one.
   await pool.query(
-    "INSERT INTO project_version_history (id,project_id,version_number,label,author_name,data_json) VALUES ('h-legacy','hist-restore',99,'v99','Ana',$1)",
+    `INSERT INTO project_history (id,organization_id,project_id,version,kind,author_name,snapshot)
+     SELECT 'h-legacy',organization_id,'hist-restore',99,'edited','Ana',$1 FROM projects WHERE id='hist-restore'`,
     [JSON.stringify(stored(fixtures["mixed"], "hist-restore"))],
   );
   const snapshotOf = async () =>
-    (
-      await pool.query(
-        "SELECT data_json FROM project_version_history WHERE id='h-legacy'",
-      )
-    ).rows[0].data_json;
+    (await pool.query("SELECT snapshot FROM project_history WHERE id='h-legacy'")).rows[0].snapshot;
   const snapshotBefore = await snapshotOf();
 
-  const restored = await app.request(
-    "/api/projects/hist-restore/history/h-legacy/restore",
-    { method: "POST", headers, body: JSON.stringify({ baseVersion: version }) },
-  );
+  const restored = await app.request("/api/projects/hist-restore/history/h-legacy/restore", {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ baseVersion: version }),
+  });
   assert.equal(restored.status, 200);
   const specs = await specsOf("hist-restore");
-  for (const key of mirrorKeys)
-    assert.ok(!(key in specs), `${key} is not reintroduced by the restore`);
+  for (const key of mirrorKeys) assert.ok(!(key in specs), `${key} is not reintroduced by the restore`);
   assert.deepEqual(
     equipmentTotals(readEquipment(specs)),
     equipmentTotals(readEquipment(fixtures["mixed"]!)),
     "the restored equipment is the snapshot's",
   );
   const response = (await restored.json()) as any;
-  for (const key of mirrorKeys)
-    assert.ok(
-      !(key in response.project.specs),
-      `${key} is not returned either`,
-    );
-  assert.deepEqual(
-    await snapshotOf(),
-    snapshotBefore,
-    "the snapshot itself is not rewritten",
-  );
+  for (const key of mirrorKeys) assert.ok(!(key in response.project.specs), `${key} is not returned either`);
+  assert.deepEqual(await snapshotOf(), snapshotBefore, "the snapshot itself is not rewritten");
 });

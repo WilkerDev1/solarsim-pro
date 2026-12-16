@@ -5,6 +5,7 @@ import { DEFAULT_QUOTATION_DESIGN } from './types.js';
 import type {
   QuotationAttachment, QuotationContent, QuotationDesign, QuotationDiscount, QuotationIssuer, QuotationLine, QuotationPrintedClient,
 } from './types.js';
+import { isRecord } from '../text.js';
 
 export const QUOTATION_LIMITS = {
   id: 64,
@@ -62,7 +63,6 @@ const ACCENT = /^#[0-9a-fA-F]{6}$/;
 const IMAGE_DATA_URL = /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
 const ASSET_ID = /^[A-Za-z0-9:_-]+$/;
 
-const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
 const oneOf = <T extends string>(options: readonly T[], value: unknown): value is T => typeof value === 'string' && (options as readonly string[]).includes(value);
 
 /** 'YYYY-MM-DD' de calendario real (sin `Date` dependiente de zona horaria para comparar). */
@@ -89,9 +89,7 @@ function text(raw: unknown, max: number, message: string): string {
 }
 
 /** Texto opcional: '' o ausente → undefined. */
-function optionalText(raw: unknown, max: number, message: string): string | undefined {
-  return text(raw, max, message) || undefined;
-}
+function optionalText(raw: unknown, max: number, message: string): string | undefined { return text(raw, max, message) || undefined; }
 
 function object(raw: unknown, message: string): Record<string, unknown> {
   if (raw == null) return {};
@@ -113,9 +111,7 @@ function uniqueId(raw: unknown, seen: Set<string>, what: string): string {
   return id;
 }
 
-function finite(raw: unknown, message: string): number {
-  return typeof raw === 'number' && Number.isFinite(raw) ? raw : reject(message);
-}
+function finite(raw: unknown, message: string): number { return typeof raw === 'number' && Number.isFinite(raw) ? raw : reject(message); }
 
 /** Porcentaje redondeado a 2 decimales (half-up): lo guardado es exactamente lo que usan los totales. */
 const pct2 = (value: number): number => roundHalfUp(value * 100) / 100;
@@ -157,9 +153,12 @@ function line(raw: unknown, seen: Set<string>): QuotationLine {
     if (discountPct < 0 || discountPct > 100) return reject('El descuento de la línea debe estar entre 0 y 100');
     const taxable = raw.taxable ?? true;
     if (typeof taxable !== 'boolean') return reject('La marca de ITBIS de la línea es inválida');
+    if (raw.hidePrice != null && typeof raw.hidePrice !== 'boolean') return reject('La marca de precio oculto de la línea es inválida');
     result.unitPriceCents = roundHalfUp(price);
     result.discountPct = pct2(discountPct);
     result.taxable = taxable;
+    // Solo `true` se guarda: ausente y `false` son lo mismo (precio visible).
+    if (raw.hidePrice === true) result.hidePrice = true;
   }
   if (catalogItemId) result.catalogItemId = catalogItemId;
   return result;
@@ -176,9 +175,11 @@ function discount(raw: unknown, seen: Set<string>): QuotationDiscount {
   return { id, label, type: raw.type, value: raw.type === 'fixed' ? roundHalfUp(value) : pct2(value) };
 }
 
+const RECIPIENT_ROLES = ['cliente', 'proveedor'] as const;
+
 function client(raw: unknown): QuotationPrintedClient {
   const data = object(raw, 'Datos del cliente inválidos');
-  return {
+  const printed: QuotationPrintedClient = {
     name: text(data.name, QUOTATION_LIMITS.label, 'El nombre del cliente es inválido o demasiado largo'),
     attention: text(data.attention, QUOTATION_LIMITS.label, 'La atención del cliente es inválida o demasiado larga'),
     taxId: text(data.taxId, QUOTATION_LIMITS.taxId, 'El RNC o cédula del cliente es inválido'),
@@ -186,6 +187,14 @@ function client(raw: unknown): QuotationPrintedClient {
     email: text(data.email, QUOTATION_LIMITS.label, 'El correo del cliente es inválido'),
     address: text(data.address, QUOTATION_LIMITS.address, 'La dirección del cliente es inválida o demasiado larga'),
   };
+  // Opcionales: solo se guardan con valor, así lo guardado sin ellos sigue idéntico (y se imprime como antes).
+  if (data.role != null) {
+    if (!oneOf(RECIPIENT_ROLES, data.role)) return reject('El destinatario debe ser un cliente o un proveedor');
+    printed.role = data.role;
+  }
+  const logo = image(data.logo, QUOTATION_LIMITS.logoDataUrl, 'El logo del destinatario es inválido o demasiado grande (use una imagen PNG, JPEG o WebP)');
+  if (logo) printed.logo = logo;
+  return printed;
 }
 
 function issuer(raw: unknown): QuotationIssuer {
@@ -332,23 +341,18 @@ function parse(data: Record<string, unknown>): QuotationContent {
   return value;
 }
 
-/** Diseño de cotización o de plantilla normalizado (mismas reglas que `design` del contenido); nunca lanza. */
-export function validateQuotationDesign(data: unknown): { ok: true; value: QuotationDesign } | { ok: false; error: string } {
+/** Los rechazos (`Invalid`) salen como `{ ok: false }`; cualquier otro error es un fallo nuestro y se lanza. */
+function attempt<T>(read: () => T): { ok: true; value: T } | { ok: false; error: string } {
   try {
-    return { ok: true, value: design(data) };
+    return { ok: true, value: read() };
   } catch (error) {
     if (error instanceof Invalid) return { ok: false, error: error.message };
     throw error;
   }
 }
 
+/** Diseño de cotización o de plantilla normalizado (mismas reglas que `design` del contenido); nunca lanza. */
+export const validateQuotationDesign = (data: unknown) => attempt<QuotationDesign>(() => design(data));
+
 /** Valida y normaliza contenido no confiable; descarta claves desconocidas y nunca lanza. */
-export function validateQuotationContent(data: unknown): QuotationValidation {
-  if (!isRecord(data)) return { ok: false, error: 'Cotización inválida' };
-  try {
-    return { ok: true, value: parse(data) };
-  } catch (error) {
-    if (error instanceof Invalid) return { ok: false, error: error.message };
-    throw error;
-  }
-}
+export const validateQuotationContent = (data: unknown): QuotationValidation => (isRecord(data) ? attempt(() => parse(data)) : { ok: false, error: 'Cotización inválida' });

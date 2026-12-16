@@ -1,3 +1,4 @@
+import { withoutCustomCredits } from '../initialData';
 import { normalizeLocalImport } from '../sync/localImport';
 import { normalizeCompanyProfiles } from './companyProfiles';
 import { dropActiveWorkspaceArchive, initializeWorkspaces, workspaceScope as scopeOfSession } from '../sync/organizationWorkspace';
@@ -6,6 +7,9 @@ import { purgeSessionAnnexCaches } from '../sync/remoteAnnexPurge';
 import { equipmentPreviewCache } from '../../services/equipmentPreviewCache';
 import { PRODUCTION_API_ORIGIN, pinnedApiOrigin } from '../../platform/runtime';
 import type { SimulationStore } from '../types';
+import type { SolarEquipmentItem } from '../../types/equipment';
+import { serverBase } from '../../services/clientVersionGate';
+import { reuseArray } from '../sync/structuralSharing';
 import { changeSession } from '../sync/accountHandover';
 import { canonicalServerText, downloadedArchiveScopes, sameApiOrigin, unifyEquivalentScopes } from './equivalentServerScopes';
 import type { LegacyProjectSpecs, ProjectSimulation } from '../../types';
@@ -44,91 +48,55 @@ function isLegacyServerUrl(url: string | undefined): boolean {
   return !!url && url.startsWith('http://10.') && serverUrlFingerprint(url) === RETIRED_LAN_SERVER_FINGERPRINT;
 }
 
-/** Limpia una propuesta guardada por versiones anteriores (idempotente); la misma referencia si no hay nada que cambiar. */
-function normalizeStoredProject(p: ProjectSimulation): ProjectSimulation {
-  let updated = p;
-  if (p.client?.name && /\((?:Copia|Copia Importada|COPIA)\)/i.test(p.client.name)) {
-    const clean = p.client.name.replace(/\s*\((?:Copia|Copia Importada|COPIA)\)\s*/gi, '').trim();
-    const baseProjId = (p.client.projectId || 'SP-2026-001').replace(/-(?:V|C)\d+$/i, '');
-    const newProjId = p.client.projectId && (p.client.projectId.includes('-V') || p.client.projectId.includes('-C'))
-      ? p.client.projectId
-      : `${baseProjId}-V2`;
-    updated = {
-      ...updated,
-      client: {
-        ...updated.client,
-        name: clean,
-        projectId: newProjId,
-      },
-    };
-  }
-  if (updated.specs?.installationServicesDesc && updated.specs.installationServicesDesc.includes('Notas del Sistema:')) {
-    const cleanDesc = updated.specs.installationServicesDesc.split('Notas del Sistema:')[0].trim().replace(/\.\s*$/, '') + '.';
-    updated = {
-      ...updated,
-      specs: {
-        ...updated.specs,
-        installationServicesDesc: cleanDesc,
-      },
-    };
-  }
-  // Datos locales heredados (espejo de un solo modelo): se leen aquí, antes de migrarlos a grupos.
-  const legacySpecs: LegacyProjectSpecs | undefined = updated.specs;
-  if (
-    legacySpecs?.batteryBrandModel &&
-    (legacySpecs.batteryBrandModel.toLowerCase().includes('hinaess') ||
-      legacySpecs.batteryBrandModel.toLowerCase().includes('powergem') ||
-      legacySpecs.batteryBrandModel.toLowerCase().includes('banco de baterías de litio')) &&
-    legacySpecs.batteryBrandModel !== 'Batería Hinaess 16 KwH-48 vdc.'
-  ) {
-    const renamed: LegacyProjectSpecs = {
-      ...legacySpecs,
-      batteryBrandModel: 'Batería Hinaess 16 KwH-48 vdc.',
-      batteryCapacityKWh: legacySpecs.batteryCapacityKWh || 16.08,
-    };
-    updated = { ...updated, specs: renamed };
-  }
-  // Datos locales heredados: los equipos pasan a grupos una sola vez (idempotente; no cambia ningún resultado).
-  if (updated.specs) {
-    const migrated = migrateLegacySpecs(updated.specs);
-    if (migrated !== updated.specs) {
-      updated = { ...updated, specs: migrated };
-    }
-  }
-  // Sanitize legacy ghost overrides from all stored projects to guarantee 100% dynamic calculation
-  if (updated.financials && updated.id !== 'benchmark-centro-medico') {
-    if (
-      updated.financials.customITBISSavedUSD !== undefined ||
-      updated.financials.customLey5707CreditUSD !== undefined ||
-      updated.financials.customCostUSD !== undefined
-    ) {
-      const nextFin = { ...updated.financials };
-      delete nextFin.customITBISSavedUSD;
-      delete nextFin.customLey5707CreditUSD;
-      delete nextFin.customCostUSD;
-      updated = {
-        ...updated,
-        financials: nextFin,
-      };
-    }
-  }
-  return updated;
+const COPY_MARK = /\s*\((?:Copia|Copia Importada)\)\s*/gi;
+const HINAESS_BATTERY = 'Batería Hinaess 16 KwH-48 vdc.';
+const HINAESS_ALIASES = ['hinaess', 'powergem', 'banco de baterías de litio'];
+const BENCHMARK_ID = 'benchmark-centro-medico';
+
+/** Especificaciones heredadas (espejo de un solo modelo): se leen aquí y pasan a grupos una sola vez, sin cambiar ningún resultado. */
+function normalizeStoredSpecs(stored: ProjectSimulation['specs']): ProjectSimulation['specs'] {
+  let specs: LegacyProjectSpecs = stored;
+  if (specs.installationServicesDesc?.includes('Notas del Sistema:'))
+    specs = { ...specs, installationServicesDesc: specs.installationServicesDesc.split('Notas del Sistema:')[0].trim().replace(/\.\s*$/, '') + '.' };
+  const battery = specs.batteryBrandModel?.toLowerCase();
+  if (battery && specs.batteryBrandModel !== HINAESS_BATTERY && HINAESS_ALIASES.some((alias) => battery.includes(alias)))
+    specs = { ...specs, batteryBrandModel: HINAESS_BATTERY, batteryCapacityKWh: specs.batteryCapacityKWh || 16.08 };
+  return migrateLegacySpecs(specs);
 }
 
-/** Propuestas e historial de un espacio archivado o de una parcela; no se reescribe lo que ya estaba al día. */
-function normalizeStoredDocuments(workspace: Partial<Pick<SimulationStore, 'projects' | 'snapshotsByProject'>>): void {
+/** Limpia una propuesta guardada por versiones anteriores (idempotente); la misma referencia si no hay nada que cambiar. */
+function normalizeStoredProject(p: ProjectSimulation): ProjectSimulation {
+  const changes: Partial<ProjectSimulation> = {};
+  const { name, projectId } = p.client ?? {};
+  const cleanName = name?.replace(COPY_MARK, '');
+  if (name && cleanName !== name) {
+    const versioned = projectId && (projectId.includes('-V') || projectId.includes('-C'));
+    changes.client = { ...p.client, name: cleanName!.trim(), projectId: versioned ? projectId : `${(projectId || 'SP-2026-001').replace(/-(?:V|C)\d+$/i, '')}-V2` };
+  }
+  const specs = p.specs && normalizeStoredSpecs(p.specs);
+  if (specs !== p.specs) changes.specs = specs;
+  // Sanitize legacy ghost overrides from all stored projects to guarantee 100% dynamic calculation
+  const { customITBISSavedUSD, customLey5707CreditUSD, customCostUSD } = p.financials ?? {};
+  if (p.id !== BENCHMARK_ID && [customITBISSavedUSD, customLey5707CreditUSD, customCostUSD].some((value) => value !== undefined))
+    changes.financials = withoutCustomCredits(p.financials);
+  return Object.keys(changes).length ? { ...p, ...changes } : p;
+}
+
+/** Propuestas de un espacio archivado o de una parcela; no se reescribe lo que ya estaba al día. */
+function normalizeStoredDocuments(workspace: Partial<Pick<SimulationStore, 'projects'>>): void {
+  dropLocalVersionHistory(workspace);
   if (Array.isArray(workspace.projects)) {
     const projects = workspace.projects.map(normalizeStoredProject);
     if (projects.some((project, index) => project !== workspace.projects![index])) workspace.projects = projects;
   }
-  for (const [id, points] of Object.entries(workspace.snapshotsByProject ?? {})) {
-    if (!Array.isArray(points)) continue;
-    const next = points.map((point) => {
-      const specs = point?.data?.specs && migrateLegacySpecs(point.data.specs);
-      return specs && specs !== point.data.specs ? { ...point, data: { ...point.data, specs } } : point;
-    });
-    if (next.some((point, index) => point !== points[index])) workspace.snapshotsByProject = { ...workspace.snapshotsByProject, [id]: next };
-  }
+}
+
+/**
+ * Hasta la 2.19 cada propuesta guardaba en este equipo sus «versiones locales» (copias enteras, `snapshotsByProject`). El
+ * historial vive ahora en el servidor (migración 018): lo guardado se descarta al abrir y deja de ocupar el almacenamiento.
+ */
+function dropLocalVersionHistory(holder: object | null | undefined): void {
+  if (holder && typeof holder === 'object' && 'snapshotsByProject' in holder) delete (holder as Record<string, unknown>).snapshotsByProject;
 }
 
 export interface HydrateOptions {
@@ -136,168 +104,132 @@ export interface HydrateOptions {
   appAssistantOnByDefault?: boolean;
 }
 
+const MOCK_PROJECT_IDS = new Set([BENCHMARK_ID, 'proj-logistics-hub', 'proj-residential-42']);
+const MOCK_FOLDER_IDS = new Set(['folder-commercial', 'folder-electsun', 'folder-solarta']);
+const TRASH_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
+const RETIRED_EQUIPMENT_IDS = new Set([
+  'eq-bat-hinaess-powergem-max', // Duplicado de eq-bat-hinaess-16k
+  'eq-mod-ja-550', 'eq-mod-ja-545', 'eq-mod-ja-570', 'eq-mod-jinko-575', 'eq-mod-trina-580', 'eq-mod-longi-585',
+  'eq-inv-solis-5k', 'eq-inv-solis-6k', 'eq-inv-solis-10k-3p', 'eq-inv-deye-8k-us', 'eq-inv-deye-12k-3p',
+  'eq-inv-growatt-6k', 'eq-inv-growatt-10k', 'eq-inv-sungrow-50k', 'eq-inv-huawei-10k',
+  'eq-bat-hinaess-14k', 'eq-bat-hinaess-5k', 'eq-bat-dyness-10k', 'eq-bat-felicity-10k', 'eq-bat-felicity-5k',
+  'eq-bat-pylontech-5k', 'eq-bat-pylontech-3.5k', 'eq-bat-deye-5k', 'eq-bat-deye-6k', 'eq-bat-byd-4k', 'eq-bat-huawei-5k',
+]);
+
+/** Papelera de más de 30 días; sin una fecha legible se conserva. */
+function isExpiredTrash(p: ProjectSimulation): boolean {
+  const since = p.isDeleted ? new Date(p.deletedAt || p.updatedAt || '').getTime() : 0;
+  return since > 0 && Date.now() - since > TRASH_DAYS_MS;
+}
+
+function hydrateProjects(state: SimulationStore): void {
+  // Remove legacy hardcoded mock projects and purge expired trash projects (>30 days)
+  state.projects = state.projects.filter((p) => !MOCK_PROJECT_IDS.has(p.id) && !isExpiredTrash(p));
+  // Clean legacy projects that had '(Copia)' embedded in client.name
+  state.projects = reuseArray(state.projects, state.projects.map(normalizeStoredProject));
+  const active = state.projects.filter((p) => !p.isDeleted);
+  if (active.length && !active.some((p) => p.id === state.activeProjectId)) state.activeProjectId = active[0].id;
+}
+
+function hydrateCatalog(state: SimulationStore): void {
+  const deleted = new Set(state.deletedEquipmentIds || []);
+  if (!Array.isArray(state.equipmentCatalog) || !state.equipmentCatalog.length) {
+    state.equipmentCatalog = DEFAULT_EQUIPMENT_CATALOG.filter((item) => !deleted.has(item.id));
+    return;
+  }
+  const allowed = (item: SolarEquipmentItem) => !RETIRED_EQUIPMENT_IDS.has(item.id) && !deleted.has(item.id);
+  const catalog = state.equipmentCatalog.filter(allowed);
+  for (const item of DEFAULT_EQUIPMENT_CATALOG) if (allowed(item) && !catalog.some((e) => e.id === item.id || e.displayName === item.displayName)) catalog.push(item);
+  // Sanitización y normalización proactiva de Marcas (Brand) para todos los items
+  state.equipmentCatalog = catalog.map((item) => {
+    const brand = (item.brand || '').trim();
+    if (['', 'fabricante', 'desconocido'].includes(brand.toLowerCase())) return { ...item, brand: inferBrandFromText(item.displayName, item.modelSeries) };
+    const normalized = normalizeBrandName(brand);
+    return normalized !== brand ? { ...item, brand: normalized } : item;
+  });
+}
+
+/** Ensure tariffMatrix is present and auto-migrate legacy CEPM schedules. */
+function hydrateTariffs(state: SimulationStore): void {
+  const factory = DEFAULT_RD_TARIFF_MATRIX, { schedules } = state.tariffMatrix ?? {};
+  if (!schedules) state.tariffMatrix = factory;
+  else if (!schedules.CEPM?.tariffs?.['RBT-1']) {
+    const CEPM = { ...factory.schedules.CEPM, ...schedules.CEPM, tariffs: { ...factory.schedules.CEPM.tariffs, ...schedules.CEPM?.tariffs } };
+    state.tariffMatrix = { ...state.tariffMatrix, schedules: { ...schedules, CEPM } };
+  }
+  // Datos de fábrica, no del usuario: una matriz que es exactamente una de fábrica anterior (nadie la editó, escaneó
+  // ni descargó distinta) pasa a la vigente, aquí y en los espacios archivados de otras organizaciones. Cualquier otra
+  // se conserva tal cual; Ajustes → Tarifas avisa si hay un pliego de fábrica más nuevo. Ver docs/AI_TARIFF_CONTEXT.md.
+  for (const workspace of [state, ...Object.values(state.organizationWorkspaces || {})])
+    if (workspace?.tariffMatrix) workspace.tariffMatrix = upgradeRetiredFactoryTariffMatrix(workspace.tariffMatrix);
+  try { state.tariffMatrix = normalizeStoredTariffMatrix(state.tariffMatrix); } catch {
+    state.tariffSyncStatus = 'error';
+    state.tariffSyncError = 'El pliego guardado requiere revisión: contiene datos incompletos o inválidos. Se conserva para corregirlo.';
+  }
+}
+
 export function hydrateSimulationStore(state: SimulationStore | undefined, options: HydrateOptions = {}): void {
+  if (!state) return;
+  dropLocalVersionHistory(state);
   // `activeView` se guarda pero `activeQuotationId` no: reabrir en el editor dejaría una vista sin cotización.
-  if (state?.activeView === 'quotation-editor') state.activeView = 'quotations-hub';
-  if (state && state.projects && Array.isArray(state.projects)) {
-    // Remove legacy hardcoded mock projects and purge expired trash projects (>30 days)
-    const mockProjectIds = new Set(['benchmark-centro-medico', 'proj-logistics-hub', 'proj-residential-42']);
-    const CUTOFF_30_DAYS = 30 * 24 * 60 * 60 * 1000;
-    const isExpiredTrash = (p: any) => {
-      if (!p.isDeleted) return false;
-      if (!p.deletedAt && !p.updatedAt) return false;
-      const raw = p.deletedAt || p.updatedAt;
-      const t = new Date(raw).getTime();
-      if (isNaN(t) || t <= 0) return false;
-      return Date.now() - t > CUTOFF_30_DAYS;
-    };
-    state.projects = state.projects.filter((p) => !mockProjectIds.has(p.id) && !isExpiredTrash(p));
+  if (state.activeView === 'quotation-editor') state.activeView = 'quotations-hub';
+  if (Array.isArray(state.projects)) hydrateProjects(state);
+  // Encendido de una sola vez (F3b, encendido en F5b con APP_ASSISTANT_ON_BY_DEFAULT): lo no elegido se enciende una vez.
+  Object.assign(state, migrateAppAssistantEnabled(state, { onByDefault: options.appAssistantOnByDefault }));
+  hydrateCatalog(state);
+  // Clean legacy mock test folders
+  if (Array.isArray(state.folders)) state.folders = state.folders.filter((f) => !MOCK_FOLDER_IDS.has(f.id));
 
-    // Clean legacy projects that had '(Copia)' embedded in client.name
-    const cleaned = state.projects.map(normalizeStoredProject);
-    if (cleaned.some((project, index) => project !== state.projects[index])) state.projects = cleaned;
-    const activeProjects = state.projects.filter((p) => !p.isDeleted);
-    if (activeProjects.length > 0 && (!state.activeProjectId || !activeProjects.some((p) => p.id === state.activeProjectId))) {
-      state.activeProjectId = activeProjects[0].id;
-    }
+  // Auto-migrate legacy serverUrl to official Cloudflare domain: the old domain, an empty URL, or the exact pre-tunnel
+  // LAN server (matched by fingerprint so the production address is not listed in the public repo).
+  // Normalize to PRODUCTION_API_ORIGIN first so `pinWebApiOrigin` below can detect a cross-environment transition
+  // (e.g. legacy production session opening staging) and invalidate the foreign session before pinning.
+  if (state.syncSettings && (isLegacyServerUrl(state.syncSettings.serverUrl) || !state.syncSettings.serverUrl)) { state.syncSettings.serverUrl = PRODUCTION_API_ORIGIN; }
+
+  hydrateTariffs(state);
+  state.defaultDocumentCustomization = { ...DEFAULT_DOCUMENT_CUSTOMIZATION, ...state.defaultDocumentCustomization };
+  state.documentTemplatesByCompany ||= {};
+  state.agentPolicy = normalizeAgentPolicy(state.agentPolicy);
+  // Hasta la 2.17.0 cada cambio guardaba la propuesta entera como huella: compactarlo al abrir libera ese espacio.
+  state.agentActivity = Array.isArray(state.agentActivity) ? compactAgentActivity(state.agentActivity) : [];
+  state.pendingAgentActions = [];
+  Object.assign(state, migrateStoredGeminiModel(state.geminiModel, state.geminiModelChosenByUser));
+  Object.assign(state, normalizeAiProviderSettings(state));
+  Object.assign(state, normalizeVoiceSettings(state));
+  if (state.defaultSimulationSettings) state.defaultSimulationSettings = migrateDefaultSimulationSettings(state.defaultSimulationSettings);
+  Object.assign(state, normalizePriceState(state));
+  for (const workspace of Object.values(state.organizationWorkspaces || {})) {
+    if (Array.isArray(workspace?.agentActivity)) workspace.agentActivity = compactAgentActivity(workspace.agentActivity);
+    if (workspace?.defaultSimulationSettings) workspace.defaultSimulationSettings = migrateDefaultSimulationSettings(workspace.defaultSimulationSettings);
+    if (workspace && ('genericPrices' in workspace || 'pricePending' in workspace || 'proposalPriceLive' in workspace)) Object.assign(workspace, normalizePriceState(workspace));
   }
-  if (state) {
-    // Encendido de una sola vez (F3b, encendido en F5b con APP_ASSISTANT_ON_BY_DEFAULT): lo no elegido se enciende una vez.
-    Object.assign(state, migrateAppAssistantEnabled(state, { onByDefault: options.appAssistantOnByDefault }));
-    if (!state.equipmentCatalog || !Array.isArray(state.equipmentCatalog) || state.equipmentCatalog.length === 0) {
-      state.equipmentCatalog = DEFAULT_EQUIPMENT_CATALOG.filter((equipment) => !(state.deletedEquipmentIds || []).includes(equipment.id));
-    } else {
-      const legacyDefaultIdsToRemove = new Set([
-        'eq-bat-hinaess-powergem-max', // Duplicado de eq-bat-hinaess-16k
-        'eq-mod-ja-550', 'eq-mod-ja-545', 'eq-mod-ja-570', 'eq-mod-jinko-575', 'eq-mod-trina-580', 'eq-mod-longi-585',
-        'eq-inv-solis-5k', 'eq-inv-solis-6k', 'eq-inv-solis-10k-3p', 'eq-inv-deye-8k-us', 'eq-inv-deye-12k-3p',
-        'eq-inv-growatt-6k', 'eq-inv-growatt-10k', 'eq-inv-sungrow-50k', 'eq-inv-huawei-10k',
-        'eq-bat-hinaess-14k', 'eq-bat-hinaess-5k', 'eq-bat-dyness-10k', 'eq-bat-felicity-10k', 'eq-bat-felicity-5k',
-        'eq-bat-pylontech-5k', 'eq-bat-pylontech-3.5k', 'eq-bat-deye-5k', 'eq-bat-deye-6k', 'eq-bat-byd-4k', 'eq-bat-huawei-5k',
-      ]);
-      const deletedIds = new Set(state.deletedEquipmentIds || []);
-      state.equipmentCatalog = state.equipmentCatalog.filter(
-        (e) => !legacyDefaultIdsToRemove.has(e.id) && !deletedIds.has(e.id)
-      );
-      DEFAULT_EQUIPMENT_CATALOG.forEach((def) => {
-        if (
-          !legacyDefaultIdsToRemove.has(def.id) &&
-          !deletedIds.has(def.id) &&
-          !state.equipmentCatalog.some((e) => e.id === def.id || e.displayName === def.displayName)
-        ) {
-          state.equipmentCatalog.push(def);
-        }
-      });
-
-      // Sanitización y normalización proactiva de Marcas (Brand) para todos los items
-      state.equipmentCatalog = state.equipmentCatalog.map((item) => {
-        const currentBrand = (item.brand || '').trim();
-        if (!currentBrand || currentBrand.toLowerCase() === 'fabricante' || currentBrand.toLowerCase() === 'desconocido') {
-          const inferred = inferBrandFromText(item.displayName, item.modelSeries);
-          return { ...item, brand: inferred };
-        }
-        const normalized = normalizeBrandName(currentBrand);
-        return normalized !== currentBrand ? { ...item, brand: normalized } : item;
-      });
-    }
-    // Clean legacy mock test folders
-    if (state.folders && Array.isArray(state.folders)) {
-      const mockFolderIds = new Set(['folder-commercial', 'folder-electsun', 'folder-solarta']);
-      state.folders = state.folders.filter((f) => !mockFolderIds.has(f.id));
-    }
-
-    // Auto-migrate legacy serverUrl to official Cloudflare domain: the old domain, an empty URL, or the exact pre-tunnel
-    // LAN server (matched by fingerprint so the production address is not listed in the public repo).
-    // Normalize to PRODUCTION_API_ORIGIN first so `pinWebApiOrigin` below can detect a cross-environment transition
-    // (e.g. legacy production session opening staging) and invalidate the foreign session before pinning.
-    if (state.syncSettings && (isLegacyServerUrl(state.syncSettings.serverUrl) || !state.syncSettings.serverUrl)) {
-      state.syncSettings.serverUrl = PRODUCTION_API_ORIGIN;
-    }
-
-    // Ensure tariffMatrix is present and auto-migrate legacy CEPM schedules
-    if (!state.tariffMatrix || !state.tariffMatrix.schedules) {
-      state.tariffMatrix = DEFAULT_RD_TARIFF_MATRIX;
-    } else {
-      const cepmSchedule = state.tariffMatrix.schedules.CEPM;
-      if (!cepmSchedule || !cepmSchedule.tariffs || !cepmSchedule.tariffs['RBT-1']) {
-        state.tariffMatrix = {
-          ...state.tariffMatrix,
-          schedules: {
-            ...state.tariffMatrix.schedules,
-            CEPM: { ...DEFAULT_RD_TARIFF_MATRIX.schedules.CEPM, ...cepmSchedule, tariffs: { ...DEFAULT_RD_TARIFF_MATRIX.schedules.CEPM.tariffs, ...cepmSchedule?.tariffs } },
-          },
-        };
-      }
-    }
-
-    // Datos de fábrica, no del usuario: una matriz que es exactamente una de fábrica anterior (nadie la editó, escaneó
-    // ni descargó distinta) pasa a la vigente, aquí y en los espacios archivados de otras organizaciones. Cualquier otra
-    // se conserva tal cual; Ajustes → Tarifas avisa si hay un pliego de fábrica más nuevo. Ver docs/AI_TARIFF_CONTEXT.md.
-    state.tariffMatrix = upgradeRetiredFactoryTariffMatrix(state.tariffMatrix);
-    for (const workspace of Object.values(state.organizationWorkspaces || {})) {
-      if (workspace?.tariffMatrix) workspace.tariffMatrix = upgradeRetiredFactoryTariffMatrix(workspace.tariffMatrix);
-    }
-
-    try {
-      state.tariffMatrix = normalizeStoredTariffMatrix(state.tariffMatrix);
-    } catch {
-      state.tariffSyncStatus = 'error';
-      state.tariffSyncError = 'El pliego guardado requiere revisión: contiene datos incompletos o inválidos. Se conserva para corregirlo.';
-    }
-
-    if (!state.defaultDocumentCustomization) {
-      state.defaultDocumentCustomization = DEFAULT_DOCUMENT_CUSTOMIZATION;
-    } else {
-      state.defaultDocumentCustomization = {
-        ...DEFAULT_DOCUMENT_CUSTOMIZATION,
-        ...state.defaultDocumentCustomization,
-      };
-    }
-
-    state.documentTemplatesByCompany ||= {};
-    state.agentPolicy = normalizeAgentPolicy(state.agentPolicy);
-    // Hasta la 2.17.0 cada cambio guardaba la propuesta entera como huella: compactarlo al abrir libera ese espacio.
-    state.agentActivity = Array.isArray(state.agentActivity) ? compactAgentActivity(state.agentActivity) : [];
-    state.pendingAgentActions = [];
-    Object.assign(state, migrateStoredGeminiModel(state.geminiModel, state.geminiModelChosenByUser));
-    Object.assign(state, normalizeAiProviderSettings(state));
-    Object.assign(state, normalizeVoiceSettings(state));
-    if (state.defaultSimulationSettings) state.defaultSimulationSettings = migrateDefaultSimulationSettings(state.defaultSimulationSettings);
-    Object.assign(state, normalizePriceState(state));
-    for (const workspace of Object.values(state.organizationWorkspaces || {})) {
-      if (Array.isArray(workspace?.agentActivity)) workspace.agentActivity = compactAgentActivity(workspace.agentActivity);
-      if (workspace?.defaultSimulationSettings) workspace.defaultSimulationSettings = migrateDefaultSimulationSettings(workspace.defaultSimulationSettings);
-      if (workspace && ('genericPrices' in workspace || 'pricePending' in workspace || 'proposalPriceLive' in workspace)) Object.assign(workspace, normalizePriceState(workspace));
-    }
-    state.companies = normalizeCompanyProfiles(state.companies, true);
-    if (!state.companies.some(c => c.id === state.activeCompanyId)) state.activeCompanyId = state.companies.find(c => c.isDefault)!.id;
-    state.localUserProfile = { ...state.localUserProfile, activeCompanyId: state.activeCompanyId };
-    state.accountPending ||= {};
-    state.localImport = normalizeLocalImport(state.localImport);
-    for (const parcel of Object.values(state.accountPending)) {
-      if (!parcel || !('pricePending' in parcel)) continue;
-      const { pricePending, proposalPriceLive } = normalizePriceState(parcel);
-      Object.assign(parcel, { pricePending, proposalPriceLive });
-    }
-    initializeWorkspaces(state);
-    // También lo archivado y lo apartado: pasa al espacio activo, o se importa, sin volver a hidratarse.
-    for (const workspace of [...Object.values(state.organizationWorkspaces ?? {}), ...Object.values(state.accountPending)]) if (workspace) normalizeStoredDocuments(workspace);
-    dropActiveWorkspaceArchive(state);
-    const downloadedScopes = downloadedArchiveScopes(state, pinnedApiOrigin());
-    pinWebApiOrigin(state);
-    sweepForeignAnnexCache(state);
-    // Puerta de acceso: datos sin marcador (2.17.1 o anteriores) con usuario recordado cuentan como arranque completo
-    // (también los espacios archivados de otras organizaciones que completaron su descarga).
-    state.accessBootstrap = migrateAccessBootstrap(state.accessBootstrap, !!state.syncSettings?.currentUser, scopeOfSession(state.syncSettings), downloadedScopes);
-
-    // Validación y auto-renovación silenciosa de sesión en segundo plano al iniciar la app.
-    if (typeof window !== 'undefined' && validatesSessionAfterHydrate(state)) {
-      setTimeout(() => {
-        state.validateSession().then((result) => { if (result.valid) return state.loadOrganizationFeaturePolicy(); }).catch(() => {});
-      }, 1200);
-    }
+  state.companies = normalizeCompanyProfiles(state.companies, true);
+  if (!state.companies.some(c => c.id === state.activeCompanyId)) state.activeCompanyId = state.companies.find(c => c.isDefault)!.id;
+  state.localUserProfile = { ...state.localUserProfile, activeCompanyId: state.activeCompanyId };
+  state.accountPending ||= {};
+  state.localImport = normalizeLocalImport(state.localImport);
+  for (const parcel of Object.values(state.accountPending)) {
+    if (!parcel || !('pricePending' in parcel)) continue;
+    const { pricePending, proposalPriceLive } = normalizePriceState(parcel);
+    Object.assign(parcel, { pricePending, proposalPriceLive });
   }
+  initializeWorkspaces(state);
+  // También lo archivado y lo apartado: pasa al espacio activo, o se importa, sin volver a hidratarse.
+  for (const workspace of [...Object.values(state.organizationWorkspaces ?? {}), ...Object.values(state.accountPending)]) if (workspace) normalizeStoredDocuments(workspace);
+  dropActiveWorkspaceArchive(state);
+  const downloadedScopes = downloadedArchiveScopes(state, pinnedApiOrigin());
+  pinWebApiOrigin(state);
+  sweepForeignAnnexCache(state);
+  // Puerta de acceso: datos sin marcador (2.17.1 o anteriores) con usuario recordado cuentan como arranque completo
+  // (también los espacios archivados de otras organizaciones que completaron su descarga).
+  state.accessBootstrap = migrateAccessBootstrap(state.accessBootstrap, !!state.syncSettings?.currentUser, scopeOfSession(state.syncSettings), downloadedScopes);
 
+  // Validación y auto-renovación silenciosa de sesión en segundo plano al iniciar la app.
+  if (typeof window !== 'undefined' && validatesSessionAfterHydrate(state)) {
+    setTimeout(() => {
+      state.validateSession().then((result) => { if (result.valid) return state.loadOrganizationFeaturePolicy(); }).catch(() => {});
+    }, 1200);
+  }
 }
 
 /**
@@ -332,14 +264,10 @@ export function pinWebApiOrigin(state: SimulationStore, deps: { pinned?: string 
   // suyos aunque el índice los nombre con otra forma del servidor. La organización y el usuario no se tocan.
   remoteAnnexCacheIndex.rekey(canonical);
   void equipmentPreviewCache.rekeyScopes(canonical);
-  const stored = (state.syncSettings.serverUrl || '').trim().replace(/\/+$/, '');
-  if (stored === pinned) {
-    state.syncSettings.serverUrl = pinned;
-    return;
-  }
+  const stored = serverBase(state.syncSettings.serverUrl || '');
   // El mismo servidor escrito de otra forma (mayúsculas en el host, `:443` explícito): no es otro servidor. Se conserva la
   // sesión; sus espacios ya pasaron a la forma canónica.
-  if (sameApiOrigin(stored, pinned)) {
+  if (stored === pinned || sameApiOrigin(stored, pinned)) {
     state.syncSettings.serverUrl = pinned;
     return;
   }

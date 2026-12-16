@@ -59,19 +59,13 @@ export async function revokeProposal(env: Env, id: string, identity: Publication
 
   if (stored) {
     const ownerOrg = stored.publishedBy?.organizationId;
-    if (!ownerOrg || ownerOrg !== identity.organizationId) {
-      return { status: 'forbidden' };
-    }
+    if (!ownerOrg || ownerOrg !== identity.organizationId) return { status: 'forbidden' };
     const revokedAt = existingHistory?.revokedAt || new Date().toISOString();
     const revokedById = existingHistory?.revokedById || identity.userId;
     const revokedByName = existingHistory?.revokedByName || identity.userName;
     const baseMeta = existingHistory ?? proposalMetadata(stored, '');
     const updatedHistory: StoredHistoryEntry = {
-      ...baseMeta,
-      organizationId: identity.organizationId,
-      revokedAt,
-      revokedById,
-      ...(revokedByName ? { revokedByName } : {}),
+      ...baseMeta, organizationId: identity.organizationId, revokedAt, revokedById, ...(revokedByName ? { revokedByName } : {}),
     };
     // Delete the servable proposal first so public access is removed immediately.
     await env.PROPOSALS_KV.delete(`proposal:${id}`);
@@ -92,18 +86,12 @@ export async function revokeProposal(env: Env, id: string, identity: Publication
     // Expired or previously purged from KV without a revokedAt stamp: stamp it now so revocation stays idempotent.
     const revokedAt = new Date().toISOString();
     const updatedHistory: StoredHistoryEntry = {
-      ...existingHistory,
-      organizationId: identity.organizationId,
-      revokedAt,
-      revokedById: identity.userId,
+      ...existingHistory, organizationId: identity.organizationId, revokedAt, revokedById: identity.userId,
       ...(identity.userName ? { revokedByName: identity.userName } : {}),
     };
     await env.PROPOSALS_KV.put(`history:${identity.organizationId}:${id}`, JSON.stringify(updatedHistory));
     return {
-      status: 'already_revoked',
-      alreadyRevoked: true,
-      revokedAt,
-      revokedById: identity.userId,
+      status: 'already_revoked', alreadyRevoked: true, revokedAt, revokedById: identity.userId,
       ...(identity.userName ? { revokedByName: identity.userName } : {}),
     };
   }

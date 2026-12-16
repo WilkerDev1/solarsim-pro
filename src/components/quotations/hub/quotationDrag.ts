@@ -11,9 +11,7 @@ export function writeQuotationDrag(dataTransfer: DataTransfer, id: string): void
 }
 
 /** Durante `dragover` el navegador solo deja ver los tipos: ¿es una cotización? */
-export function hasQuotationDrag(dataTransfer: Pick<DataTransfer, 'types'>): boolean {
-  return Array.from(dataTransfer.types ?? []).includes(QUOTATION_DRAG_MIME);
-}
+export function hasQuotationDrag(dataTransfer: Pick<DataTransfer, 'types'>): boolean { return Array.from(dataTransfer.types ?? []).includes(QUOTATION_DRAG_MIME); }
 
 /** Id de la cotización soltada, o null si lo soltado no es una cotización (p. ej. una propuesta de Inicio). */
 export function readQuotationDrag(dataTransfer: Pick<DataTransfer, 'types' | 'getData'>): string | null {
