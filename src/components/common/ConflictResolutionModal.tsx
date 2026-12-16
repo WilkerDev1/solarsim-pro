@@ -4,12 +4,13 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AlertTriangle, X } from 'lucide-react';
 import { useSimulationStore } from '../../store/useSimulationStore';
+import { confirmAction } from './confirmAction';
 
 import { useShallow } from 'zustand/react/shallow';
 type Choice = 'fork' | 'accept_server' | 'keep_local';
 const choices: { id: Choice; title: string; description: string }[] = [
   { id: 'fork', title: 'Guardar una copia', description: 'Conserva la propuesta de la nube y crea otra con tus cambios. No pierdes ninguna versión.' },
-  { id: 'accept_server', title: 'Usar la versión de la nube', description: 'Sustituye el contenido de este equipo. Tus cambios quedan guardados en el historial local.' },
+  { id: 'accept_server', title: 'Usar la versión de la nube', description: 'Sustituye el contenido de este equipo por el de la nube. Los cambios de este equipo se descartan: nunca llegaron a la nube y no están en el historial de cambios. Para conservarlos, elige «Guardar una copia».' },
   { id: 'keep_local', title: 'Enviar mis cambios', description: 'Sustituye el contenido de la nube si su versión no ha cambiado. Si cambia, podrás revisarlo de nuevo.' },
 ];
 export const ConflictResolutionModal: React.FC = () => {
@@ -30,6 +31,23 @@ export const ConflictResolutionModal: React.FC = () => {
   const visibleChoices = activeConflict.reason === 'deleted' ? (readOnly ? [] : [{ id: 'fork' as Choice, title: 'Guardar como nueva', description: 'Crea una propuesta nueva con los cambios de este equipo.' }]) : choices;
   const close = () => setActiveConflict(null);
   const allowed = (id: Choice) => (!readOnly || id === 'accept_server') && (activeConflict.reason !== 'deleted' || id === 'fork');
+  const hasLocalChanges = activeConflict.diffs.length > 0;
+  /** Descartar lo que nunca llegó a la nube se confirma aparte; la copia (`fork`) es la forma de conservarlo. */
+  const submit = async () => {
+    if (choice === 'accept_server' && hasLocalChanges && activeConflict.reason !== 'deleted') {
+      const discard = await confirmAction({
+        title: 'Descartar los cambios de este equipo',
+        message: readOnly
+          ? 'Los cambios de este equipo se descartan: nunca llegaron a la nube, no están en el historial de cambios y tu rol no permite guardarlos como copia.'
+          : 'Los cambios de este equipo se descartan para siempre: nunca llegaron a la nube y no están en el historial de cambios. Si quieres conservarlos, cancela y elige «Guardar una copia».',
+        confirmLabel: 'Descartar y usar la nube',
+        tone: 'danger',
+      });
+      if (!discard) return;
+      return resolveConflict('accept_server', { keepLocalCopy: false });
+    }
+    resolveConflict(choice);
+  };
   return createPortal(<div className={sidebarTheme === 'dark' ? 'dark' : ''}>
     <div className="fixed inset-0 z-[90] flex items-center justify-center bg-slate-950/55 p-4">
       <div ref={dialog} role="dialog" aria-modal="true" aria-labelledby="conflict-title" aria-describedby="conflict-description" className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-slate-200 bg-white text-slate-900 shadow-xl dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
@@ -65,7 +83,7 @@ export const ConflictResolutionModal: React.FC = () => {
         </div>
         <footer className="flex shrink-0 justify-end gap-3 border-t border-slate-200 px-6 py-4 dark:border-zinc-700">
           <button onClick={close} className="rounded-lg px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 dark:text-zinc-300 dark:hover:bg-zinc-800">Resolver después</button>
-          {visibleChoices.length > 0 && <button disabled={!allowed(choice)} onClick={() => resolveConflict(choice)} className="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-emerald-600 dark:hover:bg-emerald-700">{visibleChoices.find(option => option.id === choice)?.title}</button>}
+          {visibleChoices.length > 0 && <button disabled={!allowed(choice)} onClick={() => void submit()} className="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-emerald-600 dark:hover:bg-emerald-700">{visibleChoices.find(option => option.id === choice)?.title}</button>}
         </footer>
       </div>
     </div>
