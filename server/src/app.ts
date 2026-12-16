@@ -29,6 +29,8 @@ import { registerAccountRoutes } from "./modules/account.js";
 import { registerAuthRoutes } from "./modules/auth.js";
 import { registerUsersRoutes } from "./modules/users.js";
 import { registerProjectsRoutes } from "./modules/projects.js";
+import { ProposalLockedError } from "./modules/projectRepository.js";
+import { PROPOSAL_LOCKED_MESSAGE } from "../../shared/permissions.js";
 import { registerProjectAttachmentRoutes } from "./modules/projectAttachments.js";
 import { registerEquipmentRoutes } from "./modules/equipment.js";
 import { registerEquipmentPriceRoutes } from "./modules/equipmentPrices.js";
@@ -112,6 +114,9 @@ export function createApp(options: {
     if (error instanceof PasswordChangeRequiredError) return c.json(PASSWORD_CHANGE_REQUIRED_BODY, 403);
     if (error instanceof HTTPException) return c.json({ error: error.message }, error.status);
     if (error instanceof SyntaxError) return c.json({ error: "JSON inválido" }, 400);
+    // A locked proposal (migration 019) the route did not answer itself: the transaction was rolled back.
+    if (error instanceof ProposalLockedError)
+      return c.json({ error: PROPOSAL_LOCKED_MESSAGE, code: "proposal_locked", serverVersion: error.row.version }, 409);
     // The transaction was rolled back: nothing of the batch was written. The client retries with the images.
     if (error instanceof UnknownDocumentAssetError)
       return c.json(

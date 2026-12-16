@@ -97,20 +97,7 @@ export async function recordProjectHistory(
     `SELECT ${COLUMNS}, clock_timestamp() - updated_at < make_interval(mins => $2) AS recent FROM project_history WHERE project_id=$1 ORDER BY seq DESC LIMIT 1`,
     [projectId, PROJECT_HISTORY_LIMITS.coalesceMinutes],
   );
-  // A proposal saved before the history existed: its state before this first change becomes the starting point.
-  if (!latest)
-    await insertEntry(db, {
-      id: entryId(),
-      ...base,
-      author_id: before.last_modified_by_id ?? null,
-      author_name: before.last_modified_by_name || "—",
-      source: "app",
-      version: before.version,
-      kind: "baseline",
-      created_at: before.updated_at,
-      updated_at: before.updated_at,
-      snapshot: previous,
-    });
+  if (!latest) await insertBaseline(db, base, before);
   const { changes, total } = projectHistoryChanges(previous, document);
   const kind: ProjectHistoryKind = options.kind ?? projectHistoryKind(previous, document, changes);
   const groups =
@@ -148,6 +135,50 @@ export async function recordProjectHistory(
     change_count: total,
     restored_from: options.restoredFrom ?? null,
     snapshot: document,
+  });
+  await prune(db, projectId);
+}
+
+/** A proposal saved before the history existed: its state before the first change becomes the starting point. */
+async function insertBaseline(db: PoolClient, base: Row, before: SavedState) {
+  await insertEntry(db, {
+    id: entryId(),
+    ...base,
+    author_id: before.last_modified_by_id ?? null,
+    author_name: before.last_modified_by_name || "—",
+    source: "app",
+    version: before.version,
+    kind: "baseline",
+    created_at: before.updated_at,
+    updated_at: before.updated_at,
+    snapshot: documentOf(before),
+  });
+}
+
+/**
+ * Records that an ADMIN locked or unlocked a proposal (migration 019): its own entry, without changes nor snapshot (the
+ * content did not change, so there is nothing to restore). A proposal without history gets its `baseline` first.
+ */
+export async function recordLockChange(
+  db: PoolClient,
+  user: AuthUser,
+  organizationId: string,
+  projectId: string,
+  before: SavedState,
+  after: SavedState,
+  kind: "locked" | "unlocked",
+): Promise<void> {
+  const base = { organization_id: organizationId, project_id: projectId };
+  if (!(await one(db, "SELECT 1 FROM project_history WHERE project_id=$1 LIMIT 1", [projectId])))
+    await insertBaseline(db, base, before);
+  await insertEntry(db, {
+    id: entryId(),
+    ...base,
+    author_id: user.id,
+    author_name: user.name,
+    source: user.agent ? "agent" : "app",
+    version: after.version,
+    kind,
   });
   await prune(db, projectId);
 }

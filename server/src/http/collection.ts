@@ -2,6 +2,7 @@ import type { Hono } from "hono";
 import type { PoolClient } from "pg";
 import type { AuthUser, Dependencies } from "../dependencies.js";
 import { many, one, syncCursor, transaction, type Row } from "../sql.js";
+import type { RouteAccess } from "./access.js";
 import { orgRoutes, refuse } from "./orgRoute.js";
 
 const ISO_INSTANT = /^(\d{4})-(\d{2})-(\d{2})T([01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.(\d{1,6}))?(Z|[+-]\d{2}:\d{2})$/;
@@ -31,6 +32,8 @@ export interface CollectionWrite<V> {
 /** A table of records shared by the organization, with `version`, `deleted_at` and `(organization_id, id)` as key. */
 export interface CollectionSpec<V> {
   path: string;
+  /** What reading (GET) and writing (PUT, DELETE) require. */
+  access: { read: RouteAccess; write: RouteAccess };
   table: string;
   /** Key of the record in write responses and of the list in reads. */
   item: string;
@@ -80,7 +83,7 @@ export function registerCollection<V>(app: Hono, deps: Dependencies, spec: Colle
     deletedIds: rows.filter((r) => r.deleted_at).map((r) => r.id),
   });
 
-  api.get(spec.path, async ({ c, user }) => {
+  api.get(spec.path, { access: spec.access.read }, async ({ c, user }) => {
     const { all } = spec;
     if (all) {
       const { where = "", orderBy = "id", params = () => [] } = all;
@@ -101,7 +104,7 @@ export function registerCollection<V>(app: Hono, deps: Dependencies, spec: Colle
     });
   });
 
-  api.put(`${spec.path}/:id`, { role: "writer" }, async ({ user, id, body, tx }) => {
+  api.put(`${spec.path}/:id`, { access: spec.access.write }, async ({ user, id, body, tx }) => {
     const data = await body();
     const parsed = spec.parse(data, id);
     const { baseVersion } = data;
@@ -139,7 +142,7 @@ export function registerCollection<V>(app: Hono, deps: Dependencies, spec: Colle
     return tx(write, { lock: async (db) => spec.lock?.(db, user.organizationId) });
   });
 
-  api.delete(`${spec.path}/:id`, { role: "writer" }, async ({ c, user, id, tx }) => {
+  api.delete(`${spec.path}/:id`, { access: spec.access.write }, async ({ c, user, id, tx }) => {
     spec.checkDeleteId?.(id);
     const remove = async (db: PoolClient) => {
       const row = await find(db, user, id);

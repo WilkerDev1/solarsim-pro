@@ -2,6 +2,7 @@ import type { Hono } from "hono";
 import type { PoolClient } from "pg";
 import { REFERENCE_EQUIPMENT_IDS } from "../../../shared/referenceEquipment.js";
 import type { AuthUser, Dependencies } from "../dependencies.js";
+import { edit, view } from "../http/access.js";
 import { isVersion, orgRoutes, refuse } from "../http/orgRoute.js";
 import { advisoryLock, many, one, type Row } from "../sql.js";
 import { EQUIPMENT_DETAIL_KEYS, equipmentItem, NUMERIC_COLUMNS } from "./equipmentRepository.js";
@@ -72,7 +73,7 @@ export function registerEquipmentRoutes(app: Hono, deps: Dependencies): void {
   const { pool } = deps;
   const api = orgRoutes(app, deps);
 
-  api.get("/api/equipment", async ({ c, user: { organizationId } }) => {
+  api.get("/api/equipment", { access: view("catalog") }, async ({ c, user: { organizationId } }) => {
     const params: unknown[] = [organizationId, [...REFERENCE_EQUIPMENT_IDS]];
     let sql = `SELECT * FROM equipment_catalog e WHERE (e.organization_id=$1 OR (e.organization_id='org-electsun-default' AND e.id=ANY($2::varchar[]))) AND NOT EXISTS(SELECT 1 FROM equipment_tombstones t WHERE t.id=e.id AND t.organization_id=$1)`;
     const { type, brand } = c.req.query();
@@ -87,7 +88,7 @@ export function registerEquipmentRoutes(app: Hono, deps: Dependencies): void {
     };
   });
 
-  api.post("/api/equipment/batch", { role: "writer" }, async ({ user, body, tx }) => {
+  api.post("/api/equipment/batch", { access: edit("catalog") }, async ({ user, body, tx }) => {
     const { items } = await body();
     const isItem = (item: any) => isShortId(item?.id) && ["panel", "inverter", "battery"].includes(item.type);
     if (!Array.isArray(items) || items.length > 500 || !items.every(isItem))
@@ -102,7 +103,7 @@ export function registerEquipmentRoutes(app: Hono, deps: Dependencies): void {
     return { success: true, count: results.filter((r) => r.status !== "conflict").length, results };
   });
 
-  api.delete("/api/equipment/:id", { role: "writer" }, async ({ c, user: { organizationId }, id, tx }) => {
+  api.delete("/api/equipment/:id", { access: edit("catalog") }, async ({ c, user: { organizationId }, id, tx }) => {
     await tx(async (db) => {
       await lockEquipment(db, id);
       const row = await findEquipment(db, id);

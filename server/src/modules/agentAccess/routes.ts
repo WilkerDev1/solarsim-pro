@@ -15,7 +15,8 @@ import {
 } from "../../../../shared/agentAccess.js";
 import { resolveClientIp, socketAddress, type ClientIpConfig } from "../../../../shared/clientIp.js";
 import { FixedWindowLimiter } from "../../../../shared/fixedWindowLimiter.js";
-import { isAdminRole, isWriterRole } from "../../../../shared/permissions.js";
+import { isAdminRole } from "../../../../shared/permissions.js";
+import { EDIT_ANY_MODULE, mayGrantWrite } from "../../http/access.js";
 import type { AgentAccessConfig } from "../../config.js";
 import type { AuthUser, Dependencies } from "../../dependencies.js";
 import { lockOrganizationAdmin } from "../../membership.js";
@@ -110,7 +111,7 @@ const LIVE_GRANT = "revoked_at IS NULL AND (expires_at IS NULL OR expires_at>clo
 export function registerAgentAccessRoutes(app: Hono, deps: Dependencies, config: AgentAccessConfig) {
   const { pool } = deps;
   const api = orgRoutes(app, deps);
-  const session = { sessionOnly: true };
+  const session = { access: "member", sessionOnly: true } as const;
   const requireEnabled = () => config.enabled || refuse(404, DISABLED);
 
   api.get("/api/agent-access/status", session, async () => {
@@ -122,9 +123,10 @@ export function registerAgentAccessRoutes(app: Hono, deps: Dependencies, config:
     return { success: true, ...status };
   });
   /** Only for agent tokens: lets the MCP service validate a bearer and pick the tools it may list. */
-  api.get("/api/agent-access/whoami", async ({ user: { agent, role, name: userName, organizationName } }) => {
+  api.get("/api/agent-access/whoami", { access: "member" }, async ({ user }) => {
+    const { agent, role, name: userName, organizationName, permissions } = user;
     if (!agent) return refuse(401, "No autorizado");
-    const identity: AgentIdentity = { scope: agent.scope, role, userName, organizationName };
+    const identity: AgentIdentity = { scope: agent.scope, role, userName, organizationName, permissions };
     return { success: true, ...identity };
   });
   api.get("/api/agent-access/grants", session, async ({ user }) => {
@@ -144,7 +146,7 @@ export function registerAgentAccessRoutes(app: Hono, deps: Dependencies, config:
       !(AGENT_GRANT_LIMITS.expiresInDays as readonly number[]).includes(days)
     )
       return refuse(400, "Nombre, alcance (read/write) y vigencia (30, 90 o 365 días) requeridos");
-    if (scope === "write" && !isWriterRole(user.role)) refuse(403, READ_ONLY_ROLE);
+    if (scope === "write" && !mayGrantWrite(user)) refuse(403, READ_ONLY_ROLE);
     const create = async (db: PoolClient) => {
       // Serializes creations per user so the active-token cap cannot be raced.
       await advisoryLock(db, `solarsim-agent-grants:${user.id}`);
@@ -162,7 +164,7 @@ export function registerAgentAccessRoutes(app: Hono, deps: Dependencies, config:
     };
     // The secret is returned once and never again: only its hash is stored.
     const created = await tx(create, {
-      role: scope === "write" ? "writer" : "member",
+      access: scope === "write" ? EDIT_ANY_MODULE : "member",
       denied: (status) => (status === 403 ? READ_ONLY_ROLE : undefined),
     });
     return c.json({ success: true, ...created }, 201);
@@ -185,7 +187,7 @@ export function registerAgentAccessRoutes(app: Hono, deps: Dependencies, config:
         await revokeGrant(db, row.id);
         return { success: true };
       },
-      { role: "member" },
+      { access: "member" },
     );
   });
   api.get("/api/agent-access/activity", session, async ({ c, user }) => {

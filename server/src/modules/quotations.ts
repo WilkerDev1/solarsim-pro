@@ -8,6 +8,7 @@ import { canTransitionQuotation, isQuotationContentLocked } from "../../../share
 import type { QuotationContent } from "../../../shared/quotations/types.js";
 import { QUOTATION_LIMITS, validateQuotationContent } from "../../../shared/quotations/validation.js";
 import type { Dependencies } from "../dependencies.js";
+import { edit, view } from "../http/access.js";
 import { registerCollection } from "../http/collection.js";
 import { isVersion, refuse } from "../http/orgRoute.js";
 import { isRecordId } from "../request.js";
@@ -83,6 +84,7 @@ function checkSavedQuotation(existing: Row, value: QuotationContent): QuotationC
 export function registerQuotationRoutes(app: Hono, deps: Dependencies): void {
   registerCollection<{ content: QuotationContent; malformedClient: boolean }>(app, deps, {
     path: "/api/quotations",
+    access: { read: view("quotations"), write: edit("quotations") },
     table: "quotations",
     item: "quotation",
     list: "quotations",

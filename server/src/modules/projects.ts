@@ -7,17 +7,22 @@ import { touchLastSeen } from "../security.js";
 import type { Hono } from "hono";
 import type { PoolClient } from "pg";
 import type { AuthUser, Dependencies } from "../dependencies.js";
+import { authorizeProposal, isAdministrator, PROPOSAL_LOCKED_MESSAGE } from "../../../shared/permissions.js";
+import { edit, view } from "../http/access.js";
 import { isVersion, orgRoutes, refuse, type OrgRequest } from "../http/orgRoute.js";
 import { advisoryLock, many, one, syncCursor, type Row } from "../sql.js";
 import {
+  breaksLock,
   canonicalProject,
   hardDelete,
   isLegacyCommercialReport,
   lockOrganization,
+  ProposalLockedError,
   saveProject,
+  setProjectLock,
   type ProjectRow,
 } from "./projectRepository.js";
-import { projectJson } from "./documentAssets.js";
+import { compactDocumentAssets, projectJson } from "./documentAssets.js";
 import { findHistoryEntry, listProjectHistory } from "./projectHistory.js";
 import { PROJECT_HISTORY_LIMITS } from "../../../shared/projectHistory.js";
 import { clientLinkIsValid, folderLinkIsValid } from "./links.js";
@@ -25,6 +30,9 @@ import { clientLinkIsValid, folderLinkIsValid } from "./links.js";
 const validId = (id: unknown, max = 64): id is string => typeof id === "string" && id.length > 0 && id.length <= max;
 /** `SELECT` of one proposal of the organization. */
 const PROJECT = "SELECT * FROM projects WHERE id=$1 AND organization_id=$2";
+/** Reading proposals (pull, search, one proposal, its history) and writing them (push, trash, restore). */
+const READ = { access: view("proposals") };
+const WRITE = { access: edit("proposals") };
 
 type Conflict = { reason: string; row?: ProjectRow };
 
@@ -100,6 +108,10 @@ async function findConflict(
   if (input.clientId != null && !(validId(input.clientId) && (await clientLinkIsValid(db, user, input.clientId))))
     return { reason: "invalid_client", row: existing };
   if (!existing || input.forceNewVersion) return null;
+  // Locked content (migration 019) before CAS: a newer base would not let the change through either.
+  const { forceOverwrite: _overwrite, forceNewVersion: _fork, lock: _lock, ...content } = input;
+  if (breaksLock(user, existing, { ...compactDocumentAssets(content), isDeleted: input.isDeleted === true }))
+    return { reason: "proposal_locked", row: existing };
   if (!isVersion(input.baseVersion)) return { reason: "base_version_required", row: existing };
   // forceOverwrite never bypasses CAS; the conflict resolver must acknowledge the current server version first.
   return input.baseVersion !== existing.version ? { reason: "version_conflict", row: existing } : null;
@@ -152,6 +164,16 @@ type Answer = { body: object; status?: 409 };
 const saved = (project: Row): Answer => ({ body: { success: true, version: project.version, project } });
 /** Returned before anything is written, so the commit that follows changes nothing. */
 const stale = (row: ProjectRow, error: string): Answer => ({ status: 409, body: { error, ...serverState(row) } });
+/** 409 `proposal_locked`: a non-ADMIN tried to change, trash, restore or delete a locked proposal. */
+const locked = (row: ProjectRow): Answer => ({
+  status: 409,
+  body: { error: PROPOSAL_LOCKED_MESSAGE, code: "proposal_locked", ...serverState(row) },
+});
+/** A `ProposalLockedError` of `saveProject` as its answer (the transaction already rolled back). */
+const lockedAnswer = (error: unknown): Answer => {
+  if (error instanceof ProposalLockedError) return locked(error.row);
+  throw error;
+};
 
 export function registerProjectsRoutes(app: Hono, deps: Dependencies): void {
   const { pool } = deps;
@@ -173,11 +195,11 @@ export function registerProjectsRoutes(app: Hono, deps: Dependencies): void {
       const row = await one<ProjectRow>(db, `${PROJECT} FOR UPDATE`, [request.id, request.user.organizationId]);
       if (!row) return (await options.missing?.(db)) ?? notFound();
       return options.baseVersion === row.version ? change(db, row) : stale(row, options.stale);
-    });
+    }).catch(lockedAnswer);
     return json(request, answer.body, answer.status);
   };
 
-  api.post("/api/sync/pull", async (request) => {
+  api.post("/api/sync/pull", READ, async (request) => {
     const { c, user } = request;
     const body = await readObjectBody(c).catch((): Row => ({}));
     const since = body.lastSyncTimestamp ?? "1970-01-01T00:00:00.000Z";
@@ -208,7 +230,7 @@ export function registerProjectsRoutes(app: Hono, deps: Dependencies): void {
     return json(request, pulled);
   });
 
-  api.post("/api/sync/push", { role: "writer" }, async (request) => {
+  api.post("/api/sync/push", WRITE, async (request) => {
     const { projects } = await request.body();
     if (
       !Array.isArray(projects) ||
@@ -227,7 +249,7 @@ export function registerProjectsRoutes(app: Hono, deps: Dependencies): void {
     return json(request, { success: true, results, syncedCount });
   });
 
-  api.delete("/api/projects/:id", { role: "writer" }, (request) => {
+  api.delete("/api/projects/:id", WRITE, (request) => {
     const { c, user, id } = request;
     const missing = async (db: PoolClient) => {
       const sql = "SELECT id FROM project_tombstones WHERE id=$1 AND organization_id=$2";
@@ -242,11 +264,12 @@ export function registerProjectsRoutes(app: Hono, deps: Dependencies): void {
             : await saveProject(db, user, { ...row.data_json, id, isDeleted: true }, row),
         );
       if (!row.is_deleted) return stale(row, "Solo se elimina permanentemente desde papelera");
+      if (row.locked_at && !isAdministrator(user)) return locked(row);
       return { body: { success: true, deletedIds: await hardDelete(db, user, "id", id) } };
     });
   });
 
-  api.post("/api/projects/:id/restore", { role: "writer" }, (request) => {
+  api.post("/api/projects/:id/restore", WRITE, (request) => {
     const baseVersion = Number(request.c.req.query("baseVersion"));
     return changeProject(request, { baseVersion, stale: "Actualiza antes de restaurar" }, async (db, row) =>
       saved(
@@ -257,13 +280,59 @@ export function registerProjectsRoutes(app: Hono, deps: Dependencies): void {
     );
   });
 
-  api.delete("/api/trash", { role: "writer" }, async (request) => {
-    const deletedIds = await projectTx(request, (db) => hardDelete(db, request.user, "trash"));
-    return { success: true, deletedCount: deletedIds.length, deletedIds };
+  /** Empties the trash; a non-ADMIN keeps the locked proposals there (`lockedIds`). */
+  api.delete("/api/trash", WRITE, async (request) => {
+    const { user } = request;
+    const { deletedIds, lockedIds } = await projectTx(request, async (db) => {
+      const deletedIds = await hardDelete(db, user, "trash");
+      const kept = isAdministrator(user)
+        ? []
+        : await many(
+            db,
+            "SELECT id FROM projects WHERE organization_id=$1 AND is_deleted AND locked_at IS NOT NULL ORDER BY id",
+            [user.organizationId],
+          );
+      return { deletedIds, lockedIds: kept.map((row) => row.id) };
+    });
+    return { success: true, deletedCount: deletedIds.length, deletedIds, lockedIds };
+  });
+
+  /**
+   * Locks or unlocks a proposal (migration 019, ADR 0016): only an ADMIN (403 `admin_only`), CAS on `baseVersion` (409
+   * with `serverProject`), never in the trash (409 `proposal_trashed`). A new version that clients pull, with a
+   * `locked`/`unlocked` history entry; asking for the state it already has writes nothing. Not in `AGENT_ROUTES`.
+   */
+  api.put("/api/projects/:id/lock", WRITE, async (request) => {
+    const { user } = request;
+    const decision = authorizeProposal(user, "lock");
+    if (!decision.ok) refuse(403, decision.message, { code: decision.code });
+    const { locked: wanted, baseVersion } = await request.body();
+    if (typeof wanted !== "boolean" || !isVersion(baseVersion))
+      refuse(400, "locked (booleano) y baseVersion requeridos");
+    const answer = await request.tx(
+      async (db): Promise<Answer> => {
+        const row = await one<ProjectRow>(db, `${PROJECT} FOR UPDATE`, [request.id, user.organizationId]);
+        if (!row) return notFound();
+        if (baseVersion !== row.version) return stale(row, "La propuesta cambió. Consulta la versión actual.");
+        if (row.is_deleted)
+          return {
+            status: 409,
+            body: {
+              error: "La propuesta está en la papelera: recupérala para bloquearla o desbloquearla.",
+              code: "proposal_trashed",
+              ...serverState(row),
+            },
+          };
+        if (wanted === !!row.locked_at) return saved(canonicalProject(row));
+        return saved(await setProjectLock(db, user, row, wanted));
+      },
+      { lock: (db) => lockOrganization(db, user.organizationId), access: "admin" },
+    );
+    return json(request, answer.body, answer.status);
   });
 
   /** Compact search without the full pull (agents and future lightweight clients). Trash is excluded. */
-  api.get("/api/projects", async ({ c, user }) => {
+  api.get("/api/projects", READ, async ({ c, user }) => {
     const query = (c.req.query("query") ?? "").trim().slice(0, 200);
     const limit = Math.min(Math.max(Number.parseInt(c.req.query("limit") ?? "12", 10) || 12, 1), 50);
     const pattern = `%${query.replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
@@ -290,7 +359,7 @@ export function registerProjectsRoutes(app: Hono, deps: Dependencies): void {
     return { success: true, projects, limit };
   });
 
-  api.get("/api/projects/:id", async (request) => {
+  api.get("/api/projects/:id", READ, async (request) => {
     const { user, id } = request;
     const row = await one<ProjectRow>(pool, PROJECT, [id, user.organizationId]);
     // Agents see what the search lists: the trash is out of their reach. Desktop sessions still get it.
@@ -301,9 +370,11 @@ export function registerProjectsRoutes(app: Hono, deps: Dependencies): void {
   /**
    * Links (clientId string) or unlinks (null) a directory client with CAS on `baseVersion`. Only the link
    * changes: the printed client data stays. Proposals in the trash are read-only. Unlike push, the client
-   * must already exist on the server (offline-created clients are a desktop concern).
+   * must already exist on the server (offline-created clients are a desktop concern). Needs Propuestas = Editar and
+   * Clientes ≥ Ver.
    */
-  api.put("/api/projects/:id/client-link", { role: "writer" }, async (request) => {
+  const linkClient = { access: { allOf: [edit("proposals"), view("clients")] } };
+  api.put("/api/projects/:id/client-link", linkClient, async (request) => {
     const { user, id } = request;
     const { clientId, baseVersion } = await request.body();
     if ((clientId !== null && !validId(clientId)) || !isVersion(baseVersion))
@@ -324,8 +395,8 @@ export function registerProjectsRoutes(app: Hono, deps: Dependencies): void {
     return json(request, saved(project).body);
   });
 
-  /** Change history of a proposal, newest first and page by page (migration 018). Every member reads it. */
-  api.get("/api/projects/:id/history", async ({ c, user, id }) => {
+  /** Change history of a proposal, newest first and page by page (migration 018). Propuestas ≥ Ver. */
+  api.get("/api/projects/:id/history", READ, async ({ c, user, id }) => {
     const cursor = c.req.query("cursor") || null;
     if (cursor !== null && !/^\d{1,18}$/.test(cursor)) refuse(400, "Cursor inválido");
     const { page, maxPage } = PROJECT_HISTORY_LIMITS;
@@ -340,7 +411,7 @@ export function registerProjectsRoutes(app: Hono, deps: Dependencies): void {
    * «restored». Organization metadata is not part of the restore: the commercial follow-up, the proposal group, the
    * directory client link and the folder stay as they are now. A proposal in the trash is read-only.
    */
-  api.post("/api/projects/:id/history/:entryId/restore", { role: "writer" }, async (request) => {
+  api.post("/api/projects/:id/history/:entryId/restore", WRITE, async (request) => {
     const { c, user } = request;
     const { baseVersion } = await readObjectBody(c).catch((): Row => ({}));
     return changeProject(request, { baseVersion, stale: "Actualiza antes de restaurar" }, async (db, row) => {
