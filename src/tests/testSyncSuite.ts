@@ -279,7 +279,6 @@ await section('OfflineFolderSync', async () => {
     store.getState().setActiveConflict({ projectId: base.id, localProject: moved, serverProject: base, localVersion: 2, serverVersion: 3, lastModifiedByName: 'QA', lastModifiedAt: '', diffs: projectDifferences(base, moved) });
     store.getState().resolveConflict('accept_server');
     assert.equal(store.getState().projects[0].folderId, folder.id);
-    assert.equal(store.getState().snapshotsByProject[base.id][0].data.folderId, undefined);
     // Two writers moving/editing the same proposal cannot bypass CAS after resolution.
     store.setState({ projects: [{ ...base, folderId: undefined, syncStatus: 'pending' }] });
     remote = { ...base, client: { ...base.client, name: 'Otro miembro' }, version: 4, baseVersion: 4 };
@@ -368,7 +367,7 @@ await section('ProjectConflicts', async () => {
     const afterReadback = reconcilePulledProjects([serializedReceipt], [{ ...remote, id: forkReceipt.id }], [], new Set(), url, user.organizationId)[0];
     assert.equal(afterReadback.pendingCanonicalAck, undefined); assert.equal(afterReadback.syncStatus, 'pending'); assert.equal(afterReadback.baseVersion, 1);
     const conflicted = { ...edited, syncStatus: 'conflict' as const };
-    useSimulationStore.setState({ syncSettings: session, projects: [conflicted], projectConflicts: {}, snapshotsByProject: {}, activeConflict: null });
+    useSimulationStore.setState({ syncSettings: session, projects: [conflicted], projectConflicts: {}, activeConflict: null });
     initial.setActiveConflict({ projectId: local.id, localVersion: 0, serverVersion: 1, localProject: conflicted, serverProject: remote, lastModifiedByName: '', lastModifiedAt: '', diffs: projectDifferences(remote, conflicted) });
     initial.setActiveConflict(null);
     const scope = featureScope(url, user.organizationId);
@@ -380,7 +379,6 @@ await section('ProjectConflicts', async () => {
     initial.resolveConflict('fork');
     const copies = useSimulationStore.getState().projects;
     assert.equal(copies.length, 2); assert.equal(copies[0].syncStatus, 'synced'); assert.equal(copies[1].baseVersion, 0); assert.equal(copies[1].client.name, 'Cambios locales (copia)');
-    assert.equal(useSimulationStore.getState().snapshotsByProject[local.id][0].data.client.name, 'Cambios locales');
     assert.equal(Object.keys(useSimulationStore.getState().projectConflicts).length, 0);
     assert.notEqual(copies[1].client.projectId, copies[0].client.projectId);
     assert.notEqual(copies[1].client.quoteNumber, copies[0].client.quoteNumber);
@@ -473,7 +471,7 @@ await section('ProjectDeletionOutbox', async () => {
   function reset(projects: ProjectSimulation[]) {
     store.getState().setSyncSettings({ serverUrl, authToken: 'synthetic-token', currentUser: user, autoSyncEnabled: false });
     store.setState({ projects, activeProjectId: projects[0]?.id || '', projectDeletionQueue: [], activeConflict: null,
-      snapshotsByProject: {}, isSyncing: false, syncFoldersWithServer: async () => ({ success: true, message: 'Synthetic folders' }), syncEquipmentWithServer: async () => ({ success: true, message: 'Synthetic catalog' }) });
+      isSyncing: false, syncFoldersWithServer: async () => ({ success: true, message: 'Synthetic folders' }), syncEquipmentWithServer: async () => ({ success: true, message: 'Synthetic catalog' }) });
   }
   async function run() {
     const oldFetch = globalThis.fetch;

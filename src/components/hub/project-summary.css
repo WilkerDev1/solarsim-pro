@@ -51,12 +51,35 @@
 .summary-financial-rows dt { font-size: 13px; }
 .summary-financial-rows dd { margin: 0; text-align: right; white-space: nowrap; }
 .project-summary .summary-note { font-size: 12px; margin-top: 16px; }
-.summary-version-list article { padding: 16px 0; border-top: 1px solid var(--ps-line); }
-.summary-version-list strong { font-size: 14px; font-weight: 550; }
-.summary-version-list p { margin-top: 6px; }
-.summary-version-list .summary-actions { margin-top: 12px; }
-.summary-comparison { margin-top: 24px; border-top: 1px solid var(--ps-line); padding-top: 20px; }
-.summary-comparison > header { margin-bottom: 12px; }
+/* Historial de cambios: línea de tiempo con el antes → después de cada campo. */
+.proposal-history > header { align-items: flex-start; }
+.proposal-history-feedback, .proposal-history-error { margin-bottom: 16px; }
+.proposal-history-error { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.history-timeline { list-style: none; margin: 0; padding: 0; }
+.history-entry { position: relative; display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 12px; padding-bottom: 20px; }
+.history-entry::before { content: ''; position: absolute; left: 9px; top: 16px; bottom: 0; width: 1px; background: var(--ps-line); }
+.history-entry:last-child::before { display: none; }
+.history-dot { width: 11px; height: 11px; margin: 5px 0 0 4px; border-radius: 50%; border: 2px solid var(--ps-muted); background: var(--ps-panel); position: relative; z-index: 1; }
+.history-entry--created .history-dot, .history-entry--restored .history-dot { border-color: var(--ps-green); background: var(--ps-green); }
+.history-entry--trashed .history-dot { border-color: #b45309; }
+.history-entry-body { min-width: 0; }
+.history-entry-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+.history-entry-head strong { font-size: 14px; font-weight: 550; }
+.history-entry-head p { margin-top: 2px; font-size: 12px; }
+.project-summary .history-entry-head button { min-height: 32px; padding: 6px 10px; font-size: 12px; }
+.history-current { font-size: 12px; color: var(--ps-muted); padding: 6px 0; }
+.history-changes { margin-top: 10px; border: 1px solid var(--ps-line); border-radius: 8px; padding: 10px 12px; background: var(--ps-bg); }
+.history-group + .history-group { margin-top: 10px; }
+.project-summary .history-group h3 { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--ps-muted); margin-bottom: 4px; }
+.history-group ul { list-style: none; margin: 0; padding: 0; }
+.history-group li { display: grid; grid-template-columns: minmax(140px, 0.8fr) minmax(0, 1.2fr); gap: 4px 12px; padding: 4px 0; font-size: 13px; line-height: 1.5; }
+.history-field { color: var(--ps-text); overflow-wrap: anywhere; }
+.history-values { color: var(--ps-muted); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.history-values em { font-style: normal; }
+.history-values del { text-decoration: line-through; text-decoration-color: var(--ps-line); }
+.history-values ins { text-decoration: none; color: var(--ps-text); font-weight: 550; }
+.project-summary .history-more { min-height: 30px; padding: 4px 0; border: 0; background: transparent; color: var(--ps-green); margin-top: 6px; }
+.project-summary .history-load-more { width: 100%; }
 .summary-warning { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; background: var(--ps-selected); color: var(--ps-green); padding: 14px 16px; margin-bottom: 24px; border-radius: 8px; font-size: 13px; }
 .summary-empty { display: flex; gap: 16px; align-items: center; justify-content: center; flex-direction: column; }
 @media (min-width: 1700px) {
@@ -129,9 +152,8 @@
 [data-shell='mobile'] .summary-stack-table td { display: block; padding: 0; border: 0; overflow-wrap: anywhere; }
 [data-shell='mobile'] .summary-stack-table td:first-child { grid-column: 1 / -1; }
 [data-shell='mobile'] .summary-stack-table td[data-label]::before { content: attr(data-label); display: block; font-size: 12px; color: var(--ps-muted); }
-/* Versiones: acciones en dos columnas de 44 px. */
-[data-shell='mobile'] .summary-version-list .summary-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 [data-shell='mobile'] .summary-section-actions > button { width: 100%; }
-/* Crear punto de restauración (hoja inferior). */
-[data-shell='mobile'] .snapshot-sheet :is(input, textarea) { font-size: 16px; min-height: var(--ms-field-h); }
-[data-shell='mobile'] .snapshot-sheet form > div:last-child button { flex: 1; min-height: var(--ms-control-h); }
+/* Historial: un campo por fila (nombre arriba, antes → después debajo) y «Restaurar» a todo el ancho. */
+[data-shell='mobile'] .history-group li { grid-template-columns: minmax(0, 1fr); gap: 0; }
+[data-shell='mobile'] .history-entry-head > button { width: 100%; }
+[data-shell='mobile'] .history-changes { padding: 8px 10px; }

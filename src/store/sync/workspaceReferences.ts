@@ -13,7 +13,7 @@
  * `clientRef`, `equipmentKey`) o guardada como clave de un registro NO lo dispara y quedaría sin trasladar: nómbrala con el
  * sufijo o trasládala a mano en `workspaceMerge.ts`.
  */
-import type { CompanyProfile, LocalUserProfile, ProjectConflictInfo, ProjectFolder, ProjectSimulation, ProjectSnapshot, SolarEquipmentItem } from '../../types';
+import type { CompanyProfile, LocalUserProfile, ProjectConflictInfo, ProjectFolder, ProjectSimulation, SolarEquipmentItem } from '../../types';
 import type { ClientRecord } from '../../types/client';
 import type { QuotationRecord } from '../../types/quotation';
 import type { QuotationSignature, QuotationTemplate } from '../../types/quotationLibrary';
@@ -103,8 +103,6 @@ export const OBSERVATION_REFERENCES: ReferenceTable<PendingPriceObservation> = {
 };
 export const VOID_REFERENCES: ReferenceTable<PendingPriceVoid> = { userId: USER };
 
-/** Punto de historial sin su documento (`data`), que es una propuesta y usa su tabla. */
-export const SNAPSHOT_REFERENCES: ReferenceTable<Omit<ProjectSnapshot, 'data'>> = { projectId: 'project' };
 /** Conflicto sin sus documentos: `localProject` usa la tabla de propuestas; `serverProject` es del servidor y no se toca. */
 export const CONFLICT_REFERENCES: ReferenceTable<Omit<ProjectConflictInfo, 'localProject' | 'serverProject'>> = { projectId: 'project' };
 export const ACTIVITY_REFERENCES: ReferenceTable<AgentActivityEntry> = {

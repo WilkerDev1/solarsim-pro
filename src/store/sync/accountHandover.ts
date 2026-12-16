@@ -22,7 +22,7 @@ import { PROJECT_REFERENCES, mapReferences, type ResolveId } from './workspaceRe
 
 /** Colecciones con cambios propios; el resto del espacio (tarifas, empresa, ajustes) es de la organización. */
 const PARCEL_KEYS = [
-  'projects', 'snapshotsByProject', 'projectDeletionQueue', 'projectConflicts',
+  'projects', 'projectDeletionQueue', 'projectConflicts',
   'folders', 'folderChanges', 'folderDeletionQueue',
   'clients', 'clientChanges', 'clientDeletionQueue',
   'quotations', 'quotationChanges', 'quotationDeletionQueue', 'quotationLibrary',
@@ -75,7 +75,6 @@ export function splitAccountPending(source: OrganizationWorkspace, ownerId: stri
 
   const [projects, keptProjects] = partition(ws.projects, (project) => (project.syncStatus ? project.syncStatus !== 'synced' : !(project.baseVersion ?? project.version)));
   const movedIds = new Set(projects.map((project) => project.id));
-  const [snapshotsByProject, keptSnapshots] = partitionRecord(ws.snapshotsByProject, (id) => movedIds.has(id));
   const [projectConflicts, keptConflicts] = partitionRecord(ws.projectConflicts, (_key, conflict) => movedIds.has(conflict.projectId));
   const folders = split(ws.folders, ws.folderChanges, ws.folderDeletionQueue);
   const clients = split(ws.clients, ws.clientChanges, ws.clientDeletionQueue);
@@ -87,7 +86,7 @@ export function splitAccountPending(source: OrganizationWorkspace, ownerId: stri
   const [deletedEquipmentIds, keptDeletedEquipment] = partition(ws.deletedEquipmentIds ?? [], (id) => equipmentIds.has(id));
   const prices = splitPrices(ws, ownerId);
   const parcel: AccountParcel = {
-    projects, snapshotsByProject, projectConflicts, projectDeletionQueue: ws.projectDeletionQueue,
+    projects, projectConflicts, projectDeletionQueue: ws.projectDeletionQueue,
     folders: folders.moved.items, folderChanges: folders.moved.changes, folderDeletionQueue: folders.moved.deletions,
     clients: clients.moved.items, clientChanges: clients.moved.changes, clientDeletionQueue: clients.moved.deletions,
     quotations: quotations.moved.items, quotationChanges: quotations.moved.changes, quotationDeletionQueue: quotations.moved.deletions,
@@ -104,7 +103,7 @@ export function splitAccountPending(source: OrganizationWorkspace, ownerId: stri
     parcel,
     workspace: {
       ...ws,
-      projects: keptProjects, snapshotsByProject: keptSnapshots, projectConflicts: keptConflicts, projectDeletionQueue: [],
+      projects: keptProjects, projectConflicts: keptConflicts, projectDeletionQueue: [],
       activeProjectId: keptProjects.some((project) => project.id === ws.activeProjectId) ? ws.activeProjectId : keptProjects.find((project) => !project.isDeleted)?.id ?? '',
       folders: folders.kept.items, folderChanges: folders.kept.changes, folderDeletionQueue: folders.kept.deletions,
       clients: clients.kept.items, clientChanges: clients.kept.changes, clientDeletionQueue: clients.kept.deletions,
@@ -158,7 +157,6 @@ export function followSharedIds(parcel: AccountParcel, finalId: ResolveId): Acco
   return {
     ...parcel,
     projects: parcel.projects.map(follow),
-    snapshotsByProject: Object.fromEntries(Object.entries(parcel.snapshotsByProject).map(([id, list]) => [id, list.map((snapshot) => (snapshot.data ? { ...snapshot, data: follow(snapshot.data) } : snapshot))])),
     projectDeletionQueue: parcel.projectDeletionQueue.map((command) => (command.project ? { ...command, project: follow(command.project) } : command)),
     projectConflicts: Object.fromEntries(Object.entries(parcel.projectConflicts).map(([key, conflict]) => [key, conflict.localProject ? { ...conflict, localProject: follow(conflict.localProject) } : conflict])),
   };

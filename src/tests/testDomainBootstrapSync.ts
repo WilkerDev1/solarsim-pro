@@ -10,7 +10,7 @@ import { BENCHMARK_PROJECT } from '../engine/referenceCase';
 import { hiddenFolderIdSet, isProjectInFolderView } from '../utils/folderVisibility';
 import { LOCK_LOST_TEXT, type CriticalBootstrapStep, CRITICAL_BOOTSTRAP_STEPS, DEFERRED_BOOTSTRAP_STEPS, OFFLINE_FIRST_RUN_TEXT, STORAGE_FULL_TEXT, bootstrapForSignIn, migrateAccessBootstrap, runAccessBootstrap, runDeferredBootstrap, type BootstrapDeps, type BootstrapEvent } from '../features/session/accessBootstrap';
 import { acquireWebWriterLock, type LockManagerLike, getWriterLockStatus } from '../platform/webStorageGuard';
-import { ProjectSimulation, type SystemSpecs as EquipmentSpecs, CompanyProfile, ProjectSnapshot } from '../types';
+import { ProjectSimulation, type SystemSpecs as EquipmentSpecs, CompanyProfile } from '../types';
 import { registerPersistFlush } from '../store/persistence/persistFlush';
 import { REQUEST_CANCELLED_TEXT, SyncService, fetchWithIdleTimeout, type SyncPushOutcome, clearDocumentAssetCache, EquipmentPushOutcome } from '../services/syncService';
 import { AccountService } from '../services/accountService';
@@ -1525,7 +1525,7 @@ await section('IncrementalProjectSync', async () => {
   function reset(projects: ProjectSimulation[], who = user) {
     store.getState().setSyncSettings({ serverUrl, authToken: 'synthetic-token', currentUser: who, autoSyncEnabled: false });
     store.setState({
-      projects, activeProjectId: projects[0]?.id || '', projectDeletionQueue: [], projectConflicts: {}, activeConflict: null, snapshotsByProject: {}, isSyncing: false,
+      projects, activeProjectId: projects[0]?.id || '', projectDeletionQueue: [], projectConflicts: {}, activeConflict: null, isSyncing: false,
       syncFoldersWithServer: async () => ({ success: true, message: 'Synthetic folders' }), syncClientsWithServer: async () => ({ success: true, message: 'Synthetic clients' }),
       syncEquipmentWithServer: async () => ({ success: true, message: 'Synthetic catalog' }),
       syncOrganizationCompanyProfile: async () => ({ success: true, message: 'Synthetic profile' }),
@@ -1754,33 +1754,6 @@ await section('ConcurrencyAndOfflineProfiles', async () => {
     currentActive = afterRedo.projects.find((p) => p.id === testProject.id);
     assert(panelCountOf(currentActive?.specs) === 50, 'Redo restauró los paneles a 50');
     assert(afterRedo.canRedo === false, 'canRedo es falso tras agotar los pasos que rehacer');
-    // 4. CONTROL DE VERSIONES GIT & HITOS (Snapshots)
-    // Crear Snapshot v1
-    store.createSnapshot(testProject.id, 'Hito Inicial Base', 'Primera propuesta técnica', 'manual');
-    let snaps = store.getProjectSnapshots(testProject.id);
-    assert(snaps.length === 1, 'Snapshot v1 creado exitosamente');
-    assert(snaps[0].versionNumber === 1, 'Versión del snapshot es 1');
-    assert(snaps[0].label === 'Hito Inicial Base', 'Etiqueta de versión correcta');
-    // Modificar proyecto a 64 paneles
-    const modified2: ProjectSimulation = { ...testProject, specs: withPanelCount(testProject.specs, 64) };
-    useSimulationStore.setState((s) => ({ projects: s.projects.map((p) => (p.id === testProject.id ? modified2 : p)) }));
-    // Crear Snapshot v2
-    store.createSnapshot(testProject.id, 'Ampliación 64 Paneles', 'Revisión solicitada por cliente', 'manual');
-    snaps = store.getProjectSnapshots(testProject.id);
-    assert(snaps.length === 2, 'Snapshot v2 creado');
-    assert(snaps[0].versionNumber === 2, 'Versión del snapshot más reciente es 2');
-    assert(snaps[1].versionNumber === 1, 'Versión del snapshot anterior es 1');
-    // Comparar diferencias (Diff) entre Snapshot 1 (antiguo) y Snapshot 2 (nuevo)
-    const diffs = store.compareSnapshots(snaps[1], snaps[0]);
-    assert(diffs.length > 0, 'compareSnapshots detectó diferencias de versión');
-    const panelDiff = diffs.find((d) => d.field === 'Cantidad de Paneles');
-    assert(panelDiff !== undefined, 'Diff detectó cambio en Cantidad de Paneles');
-    assert(panelDiff?.oldValue === 50 && panelDiff?.newValue === 64, 'Diff compara fielmente 50 vs 64 módulos');
-    // Revertir a Snapshot v1 (índice 1)
-    const restoreSuccess = store.restoreSnapshot(testProject.id, snaps[1].id);
-    assert(restoreSuccess, 'restoreSnapshot ejecutado con éxito');
-    const restoredProj = useSimulationStore.getState().projects.find((p) => p.id === testProject.id);
-    assert(panelCountOf(restoredProj?.specs) === 50, 'Proyecto restaurado a 50 paneles de la versión v1');
     // 5. CONFLICTO DE CONCURRENCIA & RESOLUCIÓN
     const localVersionProj: ProjectSimulation = { ...testProject, version: 2, baseVersion: 1, specs: withPanelCount(testProject.specs, 45) };
     const remoteServerProj: ProjectSimulation = {

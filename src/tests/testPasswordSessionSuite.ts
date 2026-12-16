@@ -700,7 +700,6 @@ await section('SignOutPending', async () => {
   /** Ana edita la compartida y crea una propuesta y un cliente, sin sincronizar. */
   const editAsAna = () => store.setState((s) => ({
     projects: [...s.projects.map((p) => (p.id === 'compartida' ? { ...p, client: { ...p.client, name: 'nota de Ana' }, syncStatus: 'pending' as const } : p)), project('nueva-ana', { syncStatus: 'pending', baseVersion: 0, version: undefined })],
-    snapshotsByProject: { 'nueva-ana': [{ id: 's1', projectId: 'nueva-ana', versionNumber: 1, label: 'v1', type: 'manual', authorName: 'Ana', createdAt: '2026-12-01T00:00:00.000Z', systemCapacityKWp: 1, netInvestmentUSD: 1, panelCount: 1, data: project('nueva-ana') }] },
   }));
   const visible = () => store.getState().projects.map((p) => p.id).sort();
   try {
@@ -790,7 +789,6 @@ await section('SignOutPending', async () => {
     assert.deepEqual(visible(), ['compartida'], 'sin la propuesta nueva de Ana');
     assert.equal(store.getState().projects[0].client.name, 'compartida', 'la compartida, como está en el servidor');
     assert.equal(store.getState().projects[0].syncStatus, 'synced');
-    assert.equal(store.getState().snapshotsByProject['nueva-ana'], undefined);
     assert.equal(pendingChanges(store.getState()).total, 0);
     assert.equal(api.pushes.length, 0, 'Beto no firma cambios de Ana');
     assert.equal(Object.keys(store.getState().accountPending).length, 1, 'apartados en este equipo');
@@ -804,7 +802,6 @@ await section('SignOutPending', async () => {
     assert.ok(!visible().includes('nueva-beto'));
     assert.deepEqual([...new Set(api.pushes.map((p) => p.userId))], ['u-ana']);
     assert.equal(api.projects.get('compartida')!.client.name, 'nota de Ana');
-    assert.equal(store.getState().snapshotsByProject['nueva-ana']?.length, 1, 'con su historial');
     store.getState().logoutUser();
     await login('u-beto');
     await until(() => api.projects.has('nueva-beto'), 'y Beto lo suyo');

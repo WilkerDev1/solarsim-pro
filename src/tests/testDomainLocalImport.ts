@@ -680,18 +680,16 @@ await section('LocalImportRecovery', async () => {
     // ── 7. Propuesta anterior a los grupos de equipos (2.7.0): se migra, y su equipo propio se enlaza y se copia.
     const legacy = { ...local('g-1'), specs: { ...structuredClone(BENCHMARK_LEGACY_SPECS), panelBrandModel: 'Panel propio 611', panelPowerW: 611 } } as unknown as ProjectSimulation;
     delete (legacy.specs as { panels?: unknown }).panels;
-    const history = { 'g-1': [{ id: 's-1', projectId: 'g-1', versionNumber: 1, label: 'v1', type: 'manual', authorName: 'Local', createdAt: STAMP, systemCapacityKWp: 1, netInvestmentUSD: 1, panelCount: 1, data: structuredClone(legacy) }] } as never;
-    const migrated = importLocalWorkspace(emptyWorkspace(), { projects: [legacy], snapshotsByProject: history, equipmentCatalog: [own('eq-propio', 'Panel propio 611')] }, { scope, serverUrl, user: { id: 'u', name: 'U', email: 'u@example.invalid', organizationId: org } }).workspace;
+    const migrated = importLocalWorkspace(emptyWorkspace(), { projects: [legacy], equipmentCatalog: [own('eq-propio', 'Panel propio 611')] }, { scope, serverUrl, user: { id: 'u', name: 'U', email: 'u@example.invalid', organizationId: org } }).workspace;
     assert.equal(migrated.projects[0].specs.panels?.[0]?.brandModel, 'Panel propio 611');
     assert.equal(migrated.projects[0].specs.panels![0].catalogItemId, 'eq-propio');
     assert.ok(migrated.equipmentCatalog.some((e) => e.id === 'eq-propio'), 'su equipo viaja');
     assert.equal('panelBrandModel' in migrated.projects[0].specs, false, 'sin campos del espejo');
-    assert.equal(migrated.snapshotsByProject['g-1'][0].data.specs.panels?.[0]?.catalogItemId, 'eq-propio');
     // Y el archivo se normaliza al abrir, también el de otra organización y lo apartado de otra cuenta.
     app.install({ projects: [] });
-    const raw = { ...state(), workspaceScope: scope, syncSettings: { ...state().syncSettings, currentUser: { ...remembered, organizationId: org } }, organizationWorkspaces: { local: { ...emptyWorkspace(), projects: [legacy], snapshotsByProject: history }, 'x|y': { ...emptyWorkspace(), projects: [legacy] } }, accountPending: { [`${scope}|u-beto`]: { projects: [legacy], snapshotsByProject: {} } } } as never as ReturnType<typeof state>;
+    const raw = { ...state(), workspaceScope: scope, syncSettings: { ...state().syncSettings, currentUser: { ...remembered, organizationId: org } }, organizationWorkspaces: { local: { ...emptyWorkspace(), projects: [legacy] }, 'x|y': { ...emptyWorkspace(), projects: [legacy] } }, accountPending: { [`${scope}|u-beto`]: { projects: [legacy] } } } as never as ReturnType<typeof state>;
     hydrateSimulationStore(raw);
-    for (const p of [raw.organizationWorkspaces.local.projects[0], raw.organizationWorkspaces.local.snapshotsByProject['g-1'][0].data, raw.organizationWorkspaces['x|y'].projects[0], raw.accountPending[`${scope}|u-beto`]!.projects[0]])
+    for (const p of [raw.organizationWorkspaces.local.projects[0], raw.organizationWorkspaces['x|y'].projects[0], raw.accountPending[`${scope}|u-beto`]!.projects[0]])
       assert.deepEqual([p.specs.panels?.length, 'panelBrandModel' in p.specs], [1, false]);
     const settledArchive = raw.organizationWorkspaces.local.projects;
     hydrateSimulationStore(raw);
@@ -702,7 +700,6 @@ await section('LocalImportRecovery', async () => {
         followed('h-1'), local('h-2', { proposalLink: { parentId: 'h-1' } }),
         local('h-3', { specs: { ...BENCHMARK_PROJECT.specs, panels: [{ ...structuredClone(BENCHMARK_PROJECT.specs.panels![0]), id: 'g', catalogItemId: 'eq-ajeno', brandModel: 'Panel ajeno 611' }] } as never }),
       ],
-      snapshotsByProject: { 'h-1': [{ ...(history as any)['g-1'][0], projectId: 'h-1', data: local('h-1') }] } as never,
       quotations: [quotation('q-1', { sourceProjectId: 'h-1' })] as never,
       equipmentCatalog: [...DEFAULT_EQUIPMENT_CATALOG, own('eq-ajeno', 'Panel ajeno 611')],
     });
@@ -720,7 +717,6 @@ await section('LocalImportRecovery', async () => {
     assert.equal(projectOf('h-1'), undefined);
     assert.equal(projectOf('h-2')!.proposalLink?.parentId, renamed);
     assert.equal(app.data.rows.projects.get(renamed)!.commercial.reports[0].projectId, renamed);
-    assert.deepEqual([state().snapshotsByProject['h-1'], state().snapshotsByProject[renamed][0].projectId, state().snapshotsByProject[renamed][0].data.id], [undefined, renamed, renamed]);
     assert.deepEqual([state().quotations[0].sourceProjectId, app.data.rows.quotations.get('q-1')!.sourceProjectId], [renamed, renamed]);
     const equipmentId = [...app.data.rows.equipment.keys()][0];
     assert.match(equipmentId, /^eq-/);
@@ -759,12 +755,11 @@ await section('LocalImport', async () => {
   const item = (id: string, name: string, extra: Partial<SolarEquipmentItem> = {}): SolarEquipmentItem => ({ ...structuredClone(panel), id, displayName: name, organizationId: undefined, powerW: 611, isCustom: true, supplierPrices: [{ id: `sp-${id}`, supplierName: 'Suplidor local', priceUSD: 99, updatedAt: stamp }] as never, ...extra });
   const panelGroup = (extra: object) => ({ ...structuredClone(BENCHMARK_PROJECT.specs.panels![0]), catalogItemId: undefined, ...extra });
   const local = localProject;
-  const snapshot = (project: ProjectSimulation) => ({ id: `s-${project.id}`, projectId: project.id, versionNumber: 1, label: 'v1', type: 'manual' as const, authorName: 'Local', createdAt: stamp, systemCapacityKWp: 1, netInvestmentUSD: 1, panelCount: 1, data: project });
   const quotation = (id: string, extra: object = {}) => ({
     ...emptyQuotationContent('2026-11-01', { client: { name: 'Hotel', attention: '', taxId: '', phone: '', email: '', address: '' }, issuer: { name: 'Mi empresa', taxId: '', address: '', phone: '', email: '', website: '', logo: '' }, items: [{ id: 'l1', kind: 'item', description: 'Panel', detail: '', quantity: 1, unit: 'ud', unitPriceCents: 1000 }] as never }),
     id, number: 'COT-2026-0001', version: 0, baseVersion: 0, createdById: '', createdBy: 'Local', createdAt: stamp, updatedAt: stamp, ...extra,
   });
-  /** Un equipo que trabajó sin sesión: carpetas, clientes, equipos propios, historial, cotizaciones y una en la papelera. */
+  /** Un equipo que trabajó sin sesión: carpetas, clientes, equipos propios, cotizaciones y una en la papelera. */
   function localWorkspace(): Partial<OrganizationWorkspace> {
     const main = local('l-1', {
       folderId: 'f-usada', clientId: 'c-1',
@@ -774,7 +769,6 @@ await section('LocalImport', async () => {
     return {
       projects: [main, local('l-2', { proposalLink: { parentId: 'l-1' }, folderId: 'f-fantasma' }), local('l-papelera', { isDeleted: true }), local('l-3', { proposalLink: { parentId: 'l-papelera' }, clientId: 'c-igual' })],
       activeProjectId: 'l-1',
-      snapshotsByProject: { 'l-1': [snapshot({ ...main, folderId: 'f-sin-uso' })] },
       folders: [{ id: 'f-usada', name: 'Residencial', createdAt: stamp }, { id: 'f-sin-uso', name: 'Vacía', createdAt: stamp }],
       clients: [{ id: 'c-1', kind: 'persona', name: 'Uno', taxId: '', phone: '', email: '', address: '', province: '', notes: '', createdAt: stamp }, { id: 'c-igual', kind: 'empresa', name: 'Hotel Local', taxId: '1-01-00001-1', phone: '', email: '', address: '', province: '', notes: '', createdAt: stamp }] as never,
       quotations: [
@@ -827,7 +821,6 @@ await section('LocalImport', async () => {
     assert.ok(catalog.some((e) => e.id === 'eq-propio') && !catalog.some((e) => ['eq-sin-uso', 'eq-comun-local'].includes(e.id)), 'solo se copia el equipo en uso que falta');
     assert.equal(documentCompany(store.getState().companies, imported)?.organizationId, org, '«Mi empresa» pasa a emitir como Electsun');
     assert.equal(imported.companyProfileId, store.getState().companies.find((c) => c.organizationId === org)!.id, 'y lo dice su propio enlace, no un repuesto');
-    assert.equal(store.getState().snapshotsByProject['l-1'][0].data.folderId, undefined, 'el historial viaja y no nombra carpetas que no se copiaron');
     const copied = store.getState().quotations.find((q) => q.id === 'q-1')!;
     assert.deepEqual([copied.status, copied.number, copied.sourceProjectId, copied.folderId, copied.items[0].catalogItemId], ['draft', null, 'l-1', 'f-usada', 'eq-propio']);
     assert.equal(copied.design.signatureId, 'firma-local', 'no sale con la firma predeterminada de otra persona');

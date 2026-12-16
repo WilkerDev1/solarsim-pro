@@ -198,7 +198,7 @@ Reglas de la copia (`importLocalWorkspace`, `src/store/sync/localImport.ts`, pur
 
 | Lleva | No lleva |
 | --- | --- |
-| Propuestas, con su contenido completo y los equipos y precios escritos en ellas | Las de la papelera y el historial de versiones |
+| Propuestas, con su contenido completo y los equipos y precios escritos en ellas | Las de la papelera y el historial de cambios (vive en la nube) |
 | Enlace de cada variante con su original, si las dos van | Catálogo de equipos, ofertas y registros de precio |
 | Clientes y cotizaciones, con las firmas, el sello y las plantillas que usan | El resto de la biblioteca de firmas y plantillas |
 | Carpetas que usan esas propuestas y cotizaciones | Archivos PDF adjuntos: hay que volver a adjuntarlos en otro equipo |

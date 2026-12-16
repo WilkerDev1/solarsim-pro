@@ -1174,15 +1174,14 @@ await section('ManualAnnexHandover', async () => {
     });
     for (const at of [now + MANUAL_ANNEX_RECHECK_MS + 5000, now + MANUAL_ANNEX_RECHECK_MS + 6000]) await lector(at);
     assert.deepEqual([asked, entry('p4', 'att-4b')?.ownerId], [1, 'u-ana']);
-    // ── 4b. Estados que una sincronización no mira pero de los que un anexo vuelve: papelera, conflicto, carpeta privada, un punto
-    //      del historial o sin servidor anotado. Beto lo trae de vuelta y sigue siendo de Ana.
+    // ── 4b. Estados que una sincronización no mira pero de los que un anexo vuelve: papelera, conflicto, carpeta privada o sin
+    //      servidor anotado. Beto lo trae de vuelta y sigue siendo de Ana.
     const restores: [string, (id: string) => ProjectSimulation, (id: string) => object, (id: string) => void][] = [
       ['papelera', (id) => proposal('p7', [id], { isDeleted: true, deletedAt: '2026-12-01T00:00:00.000Z' }), () => ({}), () => store.getState().restoreProject('p7')],
       ['conflicto', (id) => proposal('p7', [id], { syncStatus: 'conflict' }), () => ({}), (id) => store.setState({ projects: [proposal('p7', [id])] })],
       ['conflicto sin la propuesta', () => proposal('p7b', []), (id) => ({ projectConflicts: { p7: { projectId: 'p7', scope, localProject: proposal('p7', [id]), serverProject: null } } }), (id) => store.setState({ projects: [proposal('p7', [id])] })],
       ['borrado en cola', () => proposal('p7b', []), (id) => ({ projectDeletionQueue: [{ id: 'p7', scope, baseVersion: 2, project: proposal('p7', [id]) }] }), (id) => store.setState({ projects: [proposal('p7', [id])] })],
       ['carpeta privada', (id) => proposal('p7', [id], { folderId: 'f-ana' }), () => ({ folders: [{ id: 'f-ana', name: 'De Ana', visibility: 'private', createdById: 'u-ana', createdAt: '2026-12-01T00:00:00.000Z' }] }), () => undefined],
-      ['historial', () => proposal('p7', []), (id) => ({ snapshotsByProject: { p7: [{ id: 's', projectId: 'p7', data: proposal('p7', [id]) }] } }), (id) => store.setState({ projects: [proposal('p7', [id])] })],
       ['sin servidor anotado', (id) => proposal('p7', [id], { syncServerUrl: undefined }), () => ({}), () => undefined],
     ];
     for (const [index, [why, project, extra, restore]] of restores.entries()) {

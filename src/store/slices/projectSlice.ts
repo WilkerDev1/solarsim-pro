@@ -12,7 +12,10 @@ import { SimulationSlice, ProjectSlice, SimulationStore, type CommitProjectEdits
 import { applyProjectEdits, editBatchFingerprint } from '../../domain/projectEditTransaction';
 import { createNewProposal, newProposalIdentity, settleConsumptionEstimate } from '../../domain/newProposal';
 import { effectiveGenericPrice, priceFeatureActive } from './equipmentPriceSlice';
-import { CompanyProfile, DocumentCustomization, ProjectSimulation } from '../../types';
+import { AttachedPDFDocument, CompanyProfile, DocumentCustomization, ProjectSimulation } from '../../types';
+import { historyContentEqual } from '../../../shared/projectHistory';
+import { canWrite } from '../../../shared/permissions';
+import { contentEqual } from '../sync/projectDifferences';
 import { BENCHMARK_PROJECT } from '../../engine/referenceCase';
 import { INITIAL_PROJECTS, generateNextProjectSequence, generateDuplicateProjectIdentifiers, withoutCustomCredits } from '../initialData';
 import { calculateFinancialSummary } from '../../engine/financeEngine';
@@ -81,13 +84,17 @@ export const createProjectSlice: SimulationSlice<ProjectSlice> = (set, get) => {
   /** Applies an edit to the active project, stamps mutation metadata, then auto-syncs and records undo. */
   const updateActiveProject = (edit: (project: ProjectSimulation, state: SimulationStore) => Partial<ProjectSimulation>) => {
     if (isActiveProjectTrashed()) return;
+    let wrote = false;
     set((state) => {
       const before = state.projects.find((p) => p.id === state.activeProjectId);
       if (!before) return {};
       const after = settleConsumptionEstimate(before, { ...before, ...edit(before, state), ...stamp(before) });
+      // Mismo contenido (solo cambiarían sellos): no es una edición; ni sello, ni subida, ni paso de deshacer.
+      if (historyContentEqual(before, after)) return {};
+      wrote = true;
       return { projects: state.projects.map((p) => (p === before ? after : p)), ...undoAfterEdit(state, before, after) };
     });
-    get().triggerAutoSync(false);
+    if (wrote) get().triggerAutoSync(false);
   };
 
   /** Salida de propuestas de la lista activa: sus diarios de deshacer se olvidan y se abre la siguiente si hacía falta. */
@@ -136,6 +143,8 @@ export const createProjectSlice: SimulationSlice<ProjectSlice> = (set, get) => {
     return project && canEditCommercial(project, get().syncSettings) ? project : undefined;
   };
   const writeProject = (id: string, change: (project: ProjectSimulation) => Partial<ProjectSimulation>, at?: string) => {
+    const before = projectById(id);
+    if (before && historyContentEqual(before, { ...before, ...change(before) })) return { success: true };
     set({ projects: edited(id, change, at) });
     get().triggerAutoSync();
     return { success: true };
@@ -194,16 +203,33 @@ export const createProjectSlice: SimulationSlice<ProjectSlice> = (set, get) => {
   updateProjectById: (id, edit, options) => {
     const target = projectById(id);
     if (!target || target.isDeleted || target.deletedAt) return false;
+    let wrote = false;
     set((state) => {
       const before = state.projects.find((p) => p.id === id);
       if (!before) return {};
       const next = { ...before, ...stamp(before), ...edit(before) };
       // A restored snapshot is already a consistent project: merging it with the groups being undone would keep new data.
       const after = options?.restore ? next : settleConsumptionEstimate(before, normalizeProjectEquipment(before, next));
+      // Same content: not an edit (no stamp, no upload, no undo step).
+      if (historyContentEqual(before, after)) return {};
+      wrote = true;
       // Solo la propuesta activa registra deshacer (como antes); una editada por id estando cerrada vuelve a sembrarse al abrirla.
       return { projects: state.projects.map((p) => (p === before ? after : p)), ...(id === state.activeProjectId ? undoAfterEdit(state, before, after) : {}) };
     });
-    get().triggerAutoSync(false);
+    if (wrote) get().triggerAutoSync(false);
+    return true;
+  },
+
+  setDerivedAnnexes: (id, attachedPdfs) => {
+    const project = projectById(id);
+    if (!project || project.isDeleted || project.deletedAt || project.syncStatus === 'conflict' || !canWrite(get().syncSettings.currentUser)) return false;
+    const current = project.customization?.attachedPdfs ?? [];
+    // Solo lo derivado: las fichas del catálogo. Un anexo manual (añadido, quitado o cambiado) es una edición del usuario.
+    const manual = (list: readonly AttachedPDFDocument[]) => list.filter((annex) => annex.origin !== 'catalog');
+    if (!contentEqual(manual(current), manual(attachedPdfs))) return false;
+    if (contentEqual(current, attachedPdfs)) return true;
+    // Sin sello, sin estado pendiente, sin subida ni deshacer: mirar no actualiza la propuesta (viaja con la siguiente edición).
+    set((state) => ({ projects: state.projects.map((p) => (p.id === id ? { ...p, customization: { ...(p.customization ?? {}), attachedPdfs } } : p)) }));
     return true;
   },
 
@@ -371,7 +397,6 @@ export const createProjectSlice: SimulationSlice<ProjectSlice> = (set, get) => {
       note, reports, updatedAt: now, updatedById: author.id, updatedByName: author.name,
     };
     if (!isProposalCommercial(next)) return failed('Escribe una nota de hasta 4000 caracteres. Límite: 500 reportes por propuesta.');
-    get().createSnapshot(id, 'Antes de agregar reporte comercial', undefined, 'auto');
     return writeProject(id, () => ({ commercial: next }), now);
   },
   setProposalCommercialState: (id, patch) => {
@@ -381,17 +406,18 @@ export const createProjectSlice: SimulationSlice<ProjectSlice> = (set, get) => {
     const next = { ...previous, ...patch, updatedAt: now, updatedById: author.id, updatedByName: author.name };
     if (!isProposalCommercial(next)) return failed('Estado inválido o nota demasiado larga (máximo 4000 caracteres).');
     if ((['status', 'note', 'ownerId', 'ownerName'] as const).every((key) => previous[key] === next[key])) return { success: true };
-    get().createSnapshot(id, 'Antes de actualizar seguimiento comercial', undefined, 'auto');
     return writeProject(id, () => ({ commercial: next }), now);
   },
 
   setProjectStatus: (id, status) => {
+    if (projectById(id)?.status === status) return;
     notify(set, `Estado actualizado a "${status}"`, 2000, { projects: edited(id, () => ({ status })) });
     syncNow();
   },
 
+  // Todo se guarda al editar: «Guardar» solo confirma y sube lo pendiente, nunca sella una propuesta sin cambios.
   saveActiveProject: () => {
-    notify(set, '¡Proyecto guardado con éxito! ✨', 2500, { projects: edited(get().activeProjectId, () => ({})) });
+    notify(set, '¡Proyecto guardado con éxito! ✨', 2500, {});
     syncNow();
   },
 

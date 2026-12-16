@@ -1093,12 +1093,12 @@ await section('ProposeProjectUpdateFacade', async () => {
   assert.equal(sections(active()), sections(tariffExpected));
   assert.equal(active().rates.energyCostPerKWh, project.rates.energyCostPerKWh, 'conserva el precio de energía, como siempre');
   probe.stop();
-  // ── 3. Sin cambios: el camino antiguo estampa igualmente (no delega para no cambiar eso) ─────────────────────────────────
+  // ── 3. Sin cambios: el camino antiguo ya no escribe ni estampa (el contenido es igual: `historyContentEqual`) ─────────────────────────────────
   open();
   probe = probeStore(store, project.id);
   assert.equal((await executeAgentTool(call('Igual', [{ section: 'rates', field: 'targetCoveragePct', valueJson: String(project.rates.targetCoveragePct) }]), external())).status, 'applied');
-  assert.deepEqual(probe.writes.filter((w) => w.includes('projects')).length, 1);
-  assert.equal(probe.updatedAtStamps.length, 1, 'el camino antiguo estampa aunque no cambie nada');
+  assert.deepEqual(probe.writes.filter((w) => w.includes('projects')).length, 0, 'sin cambios de contenido no se escribe la propuesta');
+  assert.equal(probe.updatedAtStamps.length, 0, 'ni se sella updatedAt');
   probe.stop();
   // ── 4. La decisión, pura ──────────────────────────────────────────────────────────────────────────────────────────────────
   open();

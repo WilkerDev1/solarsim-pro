@@ -171,7 +171,7 @@ await section('MobileProposals', async () => {
   assert.match(list, /min-w-\[760px\]/, 'escritorio conserva la tabla');
   // ── 5. Resumen de la propuesta ──────────────────────────────────────────────────────────────────────────────────────
   const hub = read('../components/hub/ProjectHubView.tsx');
-  assert.match(hub, /\["history", mobile \? "Historial" : "Historial y versiones"\]/, 'pestaña corta en móvil');
+  assert.match(hub, /\["history", "Historial"\]/, 'pestaña corta («Historial») también en móvil');
   assert.match(hub, /<table className="summary-stack-table">/);
   const summaryCss = read('../components/hub/project-summary.css');
   assert.match(summaryCss, /\[data-shell='mobile'\] \.summary-side \{ grid-row: auto; \}/, 'el contenido de la pestaña va antes del panel lateral');
@@ -179,10 +179,6 @@ await section('MobileProposals', async () => {
   assert.match(summaryCss, /\[data-shell='mobile'\] \.summary-tabs \{ display: grid; grid-template-columns: repeat\(3, minmax\(0, 1fr\)\);/);
   assert.match(summaryCss, /\[data-shell='mobile'\] \.summary-stack-table thead \{ display: none; \}/);
   assert.match(summaryCss, /@media \(max-width: 1000px\) \{\s*\.summary-columns \{\s*grid-template-columns: 1fr;\s*\}\s*\.summary-side \{\s*grid-row: 1;/, 'escritorio estrecho / Electron conserva su orden');
-  const snapshot = read('../components/hub/components/CreateSnapshotModal.tsx');
-  assert.match(snapshot, /\{mobile \? \(\s*<h3[^>]*>Crear punto de restauración<\/h3>/, 'móvil: sin «(Hito Git)» ni subtítulo');
-  assert.match(snapshot, /Crear Punto de Restauración \(Hito Git\)/, 'escritorio sin cambios');
-  assert.match(snapshot, /mobile \? 'w-11 h-11/, 'cierre de 44 px');
 });
 
 // Cotizaciones en el shell móvil (web < 1024 px): píldoras de carpetas en lugar del dock lateral, tarjetas táctiles en

@@ -34,7 +34,6 @@ const blank = () => ({
   equipmentChanges: {},
   equipmentDeletionQueue: [],
   equipmentConflicts: {},
-  snapshotsByProject: {},
   projectDeletionQueue: [],
   projectConflicts: {},
   tariffMatrix: DEFAULT_RD_TARIFF_MATRIX,
@@ -86,26 +85,23 @@ export function initializeWorkspaces(state: SimulationStore): void {
     (doc.organizationId ? featureScope(doc.syncServerUrl || state.syncSettings.serverUrl, doc.organizationId) : fallback);
   const projectScope = (project: OrganizationWorkspace['projects'][number]) => ownerScope(project, 'local');
   const targets = new Map<string, OrganizationWorkspace>([[scope, {
-    ...current, projects: [], snapshotsByProject: {}, projectDeletionQueue: [], projectConflicts: {}, folders: [],
+    ...current, projects: [], projectDeletionQueue: [], projectConflicts: {}, folders: [],
     equipmentCatalog: [], equipmentChanges: {}, equipmentDeletionQueue: [], equipmentConflicts: {}, deletedEquipmentIds: [],
   }]]);
   const target = (key: string) => {
     if (!targets.has(key)) targets.set(key, archives[key] ? structuredClone(archives[key]) : emptyWorkspace());
     return targets.get(key)!;
   };
-  type RecordKey = 'snapshotsByProject' | 'projectConflicts' | 'equipmentChanges' | 'equipmentConflicts';
+  type RecordKey = 'projectConflicts' | 'equipmentChanges' | 'equipmentConflicts';
   const place = <K extends RecordKey>(key: string, field: K, id: string, value: OrganizationWorkspace[K][string]) => {
     const workspace = target(key);
     workspace[field] = { ...workspace[field], [id]: value };
   };
 
-  const projectScopes = new Map(current.projects.map((project) => [project.id, projectScope(project)]));
   for (const project of current.projects) {
     const workspace = target(projectScope(project));
     workspace.projects = upsert(workspace.projects, project);
   }
-  for (const [id, snapshots] of Object.entries(current.snapshotsByProject))
-    place(projectScopes.get(id) || (snapshots[0]?.data ? projectScope(snapshots[0].data) : scope), 'snapshotsByProject', id, snapshots);
   for (const command of current.projectDeletionQueue) {
     const workspace = target(command.scope || (command.project ? projectScope(command.project) : scope));
     workspace.projectDeletionQueue = upsert(workspace.projectDeletionQueue, command);
@@ -114,7 +110,6 @@ export function initializeWorkspaces(state: SimulationStore): void {
 
   const documents = [
     ...current.projects,
-    ...Object.values(current.snapshotsByProject).flat().map((snapshot) => snapshot.data),
     ...current.projectDeletionQueue.flatMap((command) => (command.project ? [command.project] : [])),
   ];
   for (const folder of current.folders) {

@@ -304,6 +304,8 @@ test("Comprehensive Migration 003 rehearsal: preserves all 8 business tables, co
     { version: 14, name: "organization_ai_keys" },
     { version: 15, name: "organization_ai_keys_provider" },
     { version: 16, name: "account_lifecycle" },
+    // Named 018 (017 is reserved by a parallel change that goes before it): the runner numbers by position.
+    { version: 17, name: "project_history" },
   ]);
 
   // 4. Verify ZERO data loss: row counts of all 8 tables are strictly preserved

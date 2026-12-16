@@ -16,7 +16,6 @@ import {
   ProjectFolder,
   CompanyProfile,
   LocalUserProfile,
-  ProjectSnapshot,
   DiffFieldChange,
   ProjectConflictInfo,
   TeamNotification,
@@ -134,6 +133,12 @@ export interface ProjectSlice {
   /** Edits any proposal by id (agents); refuses trashed proposals. Returns false when nothing changed. */
   /** `restore: true` writes the sections verbatim (undo of a snapshot): no equipment normalization against the current groups. */
   updateProjectById: (id: string, edit: (project: ProjectSimulation) => Partial<ProjectSimulation>, options?: { restore?: boolean }) => boolean;
+  /**
+   * Fichas del catálogo derivadas al ver el PDF (`ProposalAnnexSync`) y su número de páginas: se guardan en este equipo sin
+   * contar como edición (sin sello, sin estado pendiente, sin subida ni deshacer) y viajan con la siguiente edición real.
+   * `false` si la propuesta no admite cambios o la lista toca un anexo manual (eso es una edición del usuario).
+   */
+  setDerivedAnnexes: (id: string, attachedPdfs: import('../types').AttachedPDFDocument[]) => boolean;
   /**
    * Transacción de edición (F2a2; ADR 0004): aplica un lote de ediciones por ruta con `applyProjectEdits` (todo o nada) y
    * lo escribe con UNA escritura del store, un sello `updatedAt`, un `triggerAutoSync(false)` y un paso del diario de
@@ -491,7 +496,6 @@ export interface VersionHistorySlice {
   /** Si la propuesta activa tiene pasos que deshacer o rehacer en su propio diario. */
   canUndo: boolean;
   canRedo: boolean;
-  snapshotsByProject: Record<string, ProjectSnapshot[]>;
   activeConflict: ProjectConflictInfo | null;
   projectConflicts: Record<string, ProjectConflictInfo>;
   openProjectConflict: (projectId: string) => Promise<{ success: boolean; error?: string }>;
@@ -504,11 +508,12 @@ export interface VersionHistorySlice {
   forgetUndoJournal: (projectId: string) => void;
   undo: () => void;
   redo: () => void;
-  createSnapshot: (projectId: string, label: string, notes?: string, type?: 'auto' | 'manual') => ProjectSnapshot;
-  restoreSnapshot: (projectId: string, snapshotId: string) => boolean;
-  getProjectSnapshots: (projectId: string) => ProjectSnapshot[];
-  deleteSnapshot: (projectId: string, snapshotId: string) => void;
-  compareSnapshots: (oldSnap: ProjectSnapshot, newSnap: ProjectSnapshot) => DiffFieldChange[];
+  /**
+   * Devuelve la propuesta a un punto de su historial en la nube (`POST /api/projects/:id/history/:entryId/restore`, CAS
+   * con su `baseVersion`). Solo escritura, fuera de la papelera y sin cambios locales por subir; la restauración queda en el
+   * historial como un cambio más.
+   */
+  restoreProjectFromHistory: (projectId: string, entryId: string) => Promise<{ success: boolean; error?: string }>;
   setActiveConflict: (conflict: ProjectConflictInfo | null) => void;
   resolveConflict: (resolution: 'keep_local' | 'accept_server' | 'fork') => void;
 }

@@ -12,7 +12,7 @@
  * exista en el espacio de destino.
  */
 import { serverBase } from '../../services/clientVersionGate';
-import type { ProjectFolder, ProjectSimulation, ProjectSnapshot, SolarEquipmentItem, UserProfile } from '../../types';
+import type { ProjectFolder, ProjectSimulation, SolarEquipmentItem, UserProfile } from '../../types';
 import type { ClientRecord } from '../../types/client';
 import type { QuotationRecord } from '../../types/quotation';
 import type { EquipmentKind } from '../../../shared/equipment';
@@ -125,7 +125,7 @@ export interface LocalImportContext {
 }
 export interface LocalImportResult extends LocalImportOffer {
   /** Colecciones del espacio de la organización con las copias añadidas. */
-  workspace: Pick<Full, 'projects' | 'snapshotsByProject' | 'folders' | 'folderChanges' | 'clients' | 'clientChanges' | 'quotations' | 'quotationChanges' | 'quotationLibrary' | 'equipmentCatalog' | 'equipmentChanges'>;
+  workspace: Pick<Full, 'projects' | 'folders' | 'folderChanges' | 'clients' | 'clientChanges' | 'quotations' | 'quotationChanges' | 'quotationLibrary' | 'equipmentCatalog' | 'equipmentChanges'>;
   copies: Record<string, string>;
   importedIds: string[];
 }
@@ -313,7 +313,6 @@ export function importLocalWorkspace(orgWorkspace: Partial<OrganizationWorkspace
   };
   const templates = libraryCopy<QuotationTemplate>('templates', inUse.templates, (item) => mapReferences(item, TEMPLATE_REFERENCES, resolver(item.id, false)));
 
-  /** `projectId`: la propuesta a la que pertenece (en el historial, la suya). */
   const importProject = (project: ProjectSimulation, create: boolean, projectId = project.id): ProjectSimulation => {
     const next = mapReferences(project, DOCUMENT_REFERENCES, resolver(project.id, create));
     const commercial = importedCommercial({ ...project, id: projectId }, user);
@@ -358,19 +357,12 @@ export function importLocalWorkspace(orgWorkspace: Partial<OrganizationWorkspace
     };
   });
 
-  // Historial: no trae carpetas ni equipos que ya nadie usa; lo que no esté en el destino se suelta.
-  const snapshotsByProject = { ...org.snapshotsByProject };
-  for (const { id } of projects) {
-    const points = local.snapshotsByProject[id];
-    if (points?.length) snapshotsByProject[id] = points.map((point): ProjectSnapshot => (point.data ? { ...point, data: importProject(point.data, false, id) } : point));
-  }
-
   return {
     projects: projects.length, quotations: quotations.length, clients: found.clients.length, alreadyThere: found.alreadyThere,
     copies,
     importedIds: [...new Set([...(context.importedIds ?? []), ...Object.keys(copies), ...found.clients.map((client) => client.id)])],
     workspace: {
-      projects: [...org.projects, ...projects], snapshotsByProject,
+      projects: [...org.projects, ...projects],
       folders: [...org.folders, ...folders], folderChanges,
       clients: [...org.clients, ...clients], clientChanges,
       quotations: [...org.quotations, ...quotations], quotationChanges,

@@ -142,7 +142,7 @@ await section('OrganizationWorkspaces', async () => {
   assert.ok(!state().projects.some((p) => p.organizationId));
   api.setSyncSettings(settings('company-b'));
   assert.equal(state().activeProjectId, bId);
-  // Migración de datos sin espacios: lo ajeno (proyecto, carpeta, historia, colas, cambios, conflictos) va a su archivo.
+  // Migración de datos sin espacios: lo ajeno (proyecto, carpeta, colas, cambios, conflictos) va a su archivo.
   const foreignScope = 'https://foreign.invalid|foreign', ownerScope = 'https://foreign.invalid|org-electsun-default';
   const foreignProject = { ...BENCHMARK_PROJECT, id: 'legacy-foreign', organizationId: 'foreign', syncServerUrl: 'https://foreign.invalid', folderId: 'foreign-folder' };
   const reference = { ...DEFAULT_EQUIPMENT_CATALOG[0], organizationId: 'org-electsun-default', syncServerUrl: 'https://foreign.invalid', supplierPrices: [{ id: 'private-price', supplierId: 'private', priceUSD: 42 }] } as any;
@@ -151,7 +151,6 @@ await section('OrganizationWorkspaces', async () => {
     syncSettings: { ...state().syncSettings, authToken: null, currentUser: null },
     projects: [{ ...BENCHMARK_PROJECT, id: 'legacy-local', organizationId: undefined }, foreignProject],
     folders: [{ id: 'foreign-folder', name: 'Carpeta privada', createdAt: '2026-01-01' }],
-    snapshotsByProject: { 'legacy-foreign': [{ id: 'foreign-history', projectId: 'legacy-foreign', versionNumber: 1, label: 'Historia', type: 'manual', authorName: 'QA', createdAt: '2026-01-01', systemCapacityKWp: 1, netInvestmentUSD: 1, panelCount: 1, data: foreignProject }] },
     projectDeletionQueue: [{ scope: foreignScope, id: 'legacy-foreign', baseVersion: 1, project: foreignProject }],
     equipmentDeletionQueue: [{ scope: foreignScope, id: 'queue-only', baseVersion: 1 }],
     equipmentChanges: { 'change-only': { scope: foreignScope, baseVersion: 0, revision: 'qa-change' }, [reference.id]: { scope: ownerScope, baseVersion: 1, revision: 'pending-owner' } },
@@ -164,8 +163,7 @@ await section('OrganizationWorkspaces', async () => {
   const foreignArchive = migrated.organizationWorkspaces[foreignScope];
   assert.ok(foreignArchive.equipmentConflicts['conflict-only']);
   assert.ok(!migrated.equipmentConflicts['conflict-only']);
-  assert.deepEqual([Object.keys(migrated.snapshotsByProject).length, migrated.projectDeletionQueue.length, migrated.folders.length, migrated.equipmentDeletionQueue.length], [0, 0, 0, 0]);
-  assert.equal(foreignArchive.snapshotsByProject['legacy-foreign'].length, 1);
+  assert.deepEqual([migrated.projectDeletionQueue.length, migrated.folders.length, migrated.equipmentDeletionQueue.length], [0, 0, 0]);
   assert.equal(foreignArchive.projectDeletionQueue.length, 1);
   assert.equal(foreignArchive.folders[0].id, 'foreign-folder');
   assert.equal(foreignArchive.equipmentDeletionQueue[0].id, 'queue-only');
