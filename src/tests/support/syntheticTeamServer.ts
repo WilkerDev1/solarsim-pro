@@ -25,7 +25,7 @@ export type SeedAccount = Partial<StoredAccount> & Pick<StoredAccount, 'id' | 'n
  * Rol CATALOGO en una cuenta sintética. `TeamAccount['role']` lo incluye cuando la fase P2 amplía `ACCOUNT_ROLES`;
  * hasta entonces este tipo lo deja escribir sin tocar el contrato.
  */
-export const CATALOGO_ROLE = 'CATALOGO' as TeamAccount['role'];
+export const CATALOGO_ROLE: TeamAccount['role'] = 'CATALOGO';
 export interface SyntheticTeamOptions {
   organizationName?: string;
   now?: () => string;

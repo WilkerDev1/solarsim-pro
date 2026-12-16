@@ -2,7 +2,7 @@
  * Reglas puras de «Cuentas del equipo» y «Mi cuenta» (docs/COMPANY_CENTER.md#cuentas): lo que enseña cada fila, los
  * filtros, los formularios y cómo se conservan lo escrito ante un conflicto. El estado lo calcula el servidor.
  */
-import { ACCOUNT_ROLES, PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, validateAccountFields, type TeamAccount, type TeamAccountStatus } from '../../../shared/accounts';
+import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, validateAccountFields, type TeamAccount, type TeamAccountStatus } from '../../../shared/accounts';
 import {
   ACCESS_LEVELS, ACCOUNT_ROLE_NAMES, LEVEL_LABELS, MODULE_LABELS, PERMISSION_MODULES, ROLE_MODULE_DEFAULTS, effectivePermissions, isAdministrator, parsePermissionRole, validateModuleOverrides,
   type AccessLevel, type AccountRole, type ModuleOverrides, type PermissionModule,
@@ -151,8 +151,10 @@ type WithPermissions = { role: string; permissionOverrides?: ModuleOverrides };
 
 /** La API aplica permisos por módulo (migración 019): sus cuentas traen `permissionOverrides`. */
 export const supportsModulePermissions = (accounts: readonly Pick<TeamAccount, 'permissionOverrides'>[]): boolean => accounts.some((account) => account.permissionOverrides !== undefined);
+/** Roles de una API anterior a la migración 019, que rechazaría CATALOGO. */
+const LEGACY_ROLES: readonly AccountRole[] = ['ADMIN', 'EDITOR', 'LECTOR'];
 /** Roles que se pueden elegir: CATALOGO solo con una API que lo aplica. */
-export const rolesFor = (modulePermissions: boolean): readonly AccountRole[] => (modulePermissions ? ACCOUNT_ROLE_NAMES : ACCOUNT_ROLES);
+export const rolesFor = (modulePermissions: boolean): readonly AccountRole[] => (modulePermissions ? ACCOUNT_ROLE_NAMES : LEGACY_ROLES);
 
 const roleOf = (role: string): AccountRole => parsePermissionRole(role) ?? 'LECTOR';
 const levelsOf = (account: WithPermissions): Levels => ({ ...effectivePermissions({ role: roleOf(account.role), overrides: account.permissionOverrides }) });
