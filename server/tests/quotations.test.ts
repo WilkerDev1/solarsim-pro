@@ -550,6 +550,61 @@ test("an older client changes the status of a locked quotation that holds fields
   assert.equal(accepted.body.code, "invalid_transition");
 });
 
+test("hidePrice: stored on priced lines only and kept when a 2.19.1 client changes the status", async () => {
+  const lines = (hidden: boolean) => [
+    ...content().items,
+    {
+      id: "line-2",
+      kind: "item" as const,
+      description: "Estructura y anclajes",
+      quantity: 1,
+      unit: "UD",
+      unitPriceCents: 4_321_700,
+      discountPct: 0,
+      taxable: true,
+      ...(hidden ? { hidePrice: true as const } : {}),
+    },
+    {
+      id: "line-3",
+      kind: "detail" as const,
+      description: "Incluye canalización",
+      quantity: 0,
+      unit: "",
+      unitPriceCents: 0,
+      discountPct: 0,
+      taxable: false,
+      ...(hidden ? { hidePrice: true as const } : {}),
+    },
+  ];
+  const draft = await create(editor, "q-hide-draft", content({ items: lines(true) }));
+  assert.deepEqual(
+    draft.items.map((line: any) => line.hidePrice),
+    [undefined, true, undefined],
+    "only priced lines keep it; detail lines drop it",
+  );
+  const listed = (await list(editor)).body.quotations.find((q: any) => q.id === "q-hide-draft");
+  assert.equal(listed.items[1].hidePrice, true);
+  const bad = await put(editor, "q-hide-bad", 0, { ...content(), items: [{ ...content().items[0], hidePrice: "sí" }] });
+  assert.equal(bad.status, 400);
+  // A 2.19.1 client drops the field it does not know: changing the status is a pure status change that keeps it.
+  for (const [id, next] of [
+    ["q-hide-accept", "accepted"],
+    ["q-hide-void", "void"],
+    ["q-hide-reopen", "draft"],
+  ] as const) {
+    const issued = await create(editor, id, content({ status: "issued", items: lines(true) }));
+    const changed = await put(editor, id, issued.version, content({ status: next, items: lines(false) }));
+    assert.equal(changed.status, 200, `${id}: ${JSON.stringify(changed.body)}`);
+    assert.equal(changed.body.quotation.status, next);
+    assert.equal(changed.body.quotation.items[1].hidePrice, true, `${id}: kept`);
+  }
+  // Hiding a price on a locked quotation is an edit.
+  const plain = await create(editor, "q-hide-locked", content({ status: "issued", items: lines(false) }));
+  const hidden = await put(editor, "q-hide-locked", plain.version, content({ status: "issued", items: lines(true) }));
+  assert.equal(hidden.status, 400);
+  assert.equal(hidden.body.code, "quotation_locked");
+});
+
 test("GET declares the local-only fields this API stores", async () => {
   const listed = await list(reader);
   assert.equal(listed.status, 200);

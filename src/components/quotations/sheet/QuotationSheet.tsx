@@ -158,7 +158,7 @@ const LinesTable: React.FC<{ rows: SheetRow[]; quotation: QuotationSheetData; th
       <div style={{ textAlign: 'right' }}>{T.columnTotal} {currencySymbol(quotation.currency)}</div>
     </div>
     {rows.map(({ line, number }, i) => (
-      <div key={line.id} style={{ display: 'grid', gridTemplateColumns: COLUMNS, gap: 12, padding: '12px 14px', borderBottom: `1px solid ${SHEET_ROW_RULE}`, background: i % 2 === 1 ? theme.stripe : 'transparent', fontSize: 13, lineHeight: 1.45, alignItems: 'baseline' }}>
+      <div key={line.id} data-price-hidden={line.kind === 'item' && line.hidePrice ? 'true' : undefined} style={{ display: 'grid', gridTemplateColumns: COLUMNS, gap: 12, padding: '12px 14px', borderBottom: `1px solid ${SHEET_ROW_RULE}`, background: i % 2 === 1 ? theme.stripe : 'transparent', fontSize: 13, lineHeight: 1.45, alignItems: 'baseline' }}>
         <div style={{ color: SHEET_MUTED, fontVariantNumeric: 'tabular-nums' }}>{number === null ? '' : String(number).padStart(2, '0')}</div>
         {line.kind === 'detail' ? (
           <div style={{ gridColumn: '2 / 6', color: SHEET_BODY, fontStyle: 'italic', ...WRAP }}>
@@ -169,11 +169,14 @@ const LinesTable: React.FC<{ rows: SheetRow[]; quotation: QuotationSheetData; th
           <>
             <div style={{ fontWeight: 500, ...WRAP }}>
               {line.description}
-              {line.discountPct > 0 && <div style={{ fontSize: 11.5, fontWeight: 400, color: SHEET_MUTED, lineHeight: 1.4 }}>{T.lineDiscount} {formatQuantity(line.discountPct)}%</div>}
+              {line.discountPct > 0 && !line.hidePrice && <div style={{ fontSize: 11.5, fontWeight: 400, color: SHEET_MUTED, lineHeight: 1.4 }}>{T.lineDiscount} {formatQuantity(line.discountPct)}%</div>}
             </div>
-            <div style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums', ...WRAP }}>{formatAmount(line.unitPriceCents)}</div>
+            {/* Precio oculto: sin precio unitario, descuento ni importe; la línea suma igual en los totales. */}
+            <div style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums', ...WRAP }}>{line.hidePrice ? '' : formatAmount(line.unitPriceCents)}</div>
             <div style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums', ...WRAP }}>{formatQuantity(line.quantity)}{line.unit ? ` ${line.unit}` : ''}</div>
-            <div style={{ textAlign: 'right', fontWeight: 600, fontVariantNumeric: 'tabular-nums', ...WRAP }}>{formatAmount(netById.get(line.id) ?? 0)}</div>
+            {line.hidePrice
+              ? <div style={{ textAlign: 'right', color: SHEET_MUTED, fontStyle: 'italic', ...WRAP }}>{T.priceIncluded}</div>
+              : <div style={{ textAlign: 'right', fontWeight: 600, fontVariantNumeric: 'tabular-nums', ...WRAP }}>{formatAmount(netById.get(line.id) ?? 0)}</div>}
           </>
         )}
       </div>
@@ -216,7 +219,8 @@ const Summary: React.FC<{ quotation: QuotationSheetData; totals: QuotationTotals
         <TotalRow label={T.subtotal} value={formatAmount(totals.subtotalCents)} />
         {quotation.discounts.map((discount) => <TotalRow key={discount.id} label={discount.label.trim() || T.discount} value={formatAmount(-(applied.get(discount.id) ?? 0))} />)}
         <TotalRow label={T.itbis} value={formatAmount(totals.taxCents)} />
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 16, paddingTop: 12, borderTop: `2px solid ${theme.totalBorder}` }}>
+        {/* Total general: banda destacada al final del desglose (alturas en `paginate.ts`: totalsTotalFixed, totalsTotalPadX). */}
+        <div data-quotation-grand-total="" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 16, padding: '12px 14px', background: theme.totalBackground, borderTop: `2px solid ${theme.totalBorder}` }}>
           <span style={{ fontWeight: 700, lineHeight: 1.3 }}>{T.total} {currencySymbol(quotation.currency)}</span>
           <span style={{ fontFamily: theme.titleFont, fontSize: 22, fontWeight: 700, letterSpacing: '-0.02em', lineHeight: 1.2, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>{formatAmount(totals.totalCents)}</span>
         </div>

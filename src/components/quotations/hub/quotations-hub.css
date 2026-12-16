@@ -124,6 +124,7 @@
 .qh-items td:first-child { font-weight: 550; line-height: 1.35; }
 .qh-items tr[data-kind="detail"] td:first-child { font-weight: 400; color: var(--qh-soft); }
 .qh-items td:last-child { font-weight: 600; }
+.qh-line-hidden { display: inline-flex; vertical-align: -1px; margin-left: 6px; color: var(--qh-muted); }
 .qh-line-discount { display: block; font-size: 11px; font-weight: 400; color: var(--qh-muted); }
 .qh-totals { margin: 0; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; font-size: 12px; font-variant-numeric: tabular-nums; }
 .qh-totals > div { display: flex; justify-content: flex-end; gap: 24px; }
