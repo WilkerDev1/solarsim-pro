@@ -1,4 +1,3 @@
-import { safeFileBase, safeFileName } from '../../../../shared/fileName';
 import type { AttachedPDFDocument } from '../../../types';
 import { PDFMergeService } from '../../../services/pdfMergeService';
 import { collectAttachmentBuffers, type AttachmentBytesResolver } from './proposalAttachmentCollection';
@@ -45,9 +44,6 @@ export class ProposalPdfCancelledError extends Error {
 
 const PDF_WIDTH_MM = 210;
 const PDF_HEIGHT_MM = 297;
-
-/** File name of a proposal's PDF, the same for the document view and the assistant. */
-export const proposalPdfFileName = (clientName: string | undefined): string => safeFileName(`Propuesta SolarSim - ${safeFileBase(clientName ?? '') || 'Cliente'}`, 'pdf');
 
 function createSandbox(): HTMLDivElement {
   // Sandbox contenedor aislado fuera del flujo de scroll e invisible al usuario

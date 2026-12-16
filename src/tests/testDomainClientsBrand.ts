@@ -50,7 +50,8 @@ import { editEquipmentGroup } from '../utils/equipmentGroups';
 import { migrateLegacySpecs } from '../../shared/equipment';
 import { DEFAULT_SIMULATION_SETTINGS } from '../store/defaultSimulationSettings';
 import { MANUAL_PRICE_SOURCE_SINCE, countIncompleteProposals, formatIncompleteCount, parseCountArgs, readExportedProjects } from '../../scripts/qa/incompleteProposalCount';
-import { proposalPdfFileName } from '../components/pdf/export/exportProposalPdf';
+import { proposalPdfFileName, proposalPdfFileNameFor } from '../domain/proposalPdfFileName';
+import { hasBatteryStorage, proposalSystemKind } from '../../shared/proposalSystemKind';
 import { section, finish, resetEachSection, restoreEachSection } from './support/testKitA';
 
 resetEachSection(useSimulationStore);
@@ -1138,12 +1139,43 @@ await section('CountIncompleteProposals', async () => {
 
 await section('DownloadFileNames', async () => {
   // Los nombres de descarga conservan espacios, acentos y ñ (antes: «Ing__Rodrigo_Bornia_D_az»).
-  assert.equal(proposalPdfFileName('Ing. Rodrigo Bornia Díaz'), 'Propuesta SolarSim - Ing. Rodrigo Bornia Díaz.pdf');
-  assert.equal(proposalPdfFileName('Peña Núñez & Agüero'), 'Propuesta SolarSim - Peña Núñez & Agüero.pdf');
-  assert.equal(proposalPdfFileName('Juan Pérez & Cía.'), 'Propuesta SolarSim - Juan Pérez & Cía.pdf');
-  for (const empty of [undefined, '', '   ', '???', '...']) assert.equal(proposalPdfFileName(empty), 'Propuesta SolarSim - Cliente.pdf');
-  // NFD (macOS) sale compuesto.
-  assert.equal(proposalPdfFileName('Peña'.normalize('NFD')), 'Propuesta SolarSim - Peña.pdf'.normalize('NFC'));
+  assert.equal(proposalPdfFileName('injection', 'Ing. Rodrigo Bornia Díaz'), 'Propuesta de Inyección ELECTSUN - Ing. Rodrigo Bornia Díaz.pdf');
+  assert.equal(proposalPdfFileName('hybrid', 'Peña Núñez & Agüero'), 'Propuesta Híbrida ELECTSUN - Peña Núñez & Agüero.pdf');
+  assert.equal(proposalPdfFileName('off_grid', 'Juan Pérez & Cía.'), 'Propuesta Aislada ELECTSUN - Juan Pérez & Cía.pdf');
+  for (const empty of [undefined, '', '   ', '???', '...']) assert.equal(proposalPdfFileName('injection', empty), 'Propuesta de Inyección ELECTSUN - Cliente.pdf');
+  // NFD (macOS) sale compuesto, también el prefijo («Inyección», «Híbrida»).
+  assert.equal(proposalPdfFileName('hybrid', 'Peña'.normalize('NFD')), 'Propuesta Híbrida ELECTSUN - Peña.pdf'.normalize('NFC'));
+  assert.equal(proposalPdfFileName('injection', 'Peña'), proposalPdfFileName('injection', 'Peña').normalize('NFC'));
+  // El tipo sale de la conexión a la red (`resolveGridConnection`) y de las baterías con capacidad (`readEquipment`).
+  const battery = { id: 'bat-1', brandModel: 'Batería LFP 16 kWh', count: 3, capacityKWh: 16, unitPriceUSD: 1990 };
+  const kindProject = (rates: Partial<ProjectSimulation['rates']>, specs: Partial<ProjectSimulation['specs']>, name = 'Juan Pérez'): ProjectSimulation =>
+    ({ ...BENCHMARK_PROJECT, client: { ...BENCHMARK_PROJECT.client, name }, rates: { ...BENCHMARK_PROJECT.rates, gridConnection: undefined, isZeroExport: false, ...rates }, specs: { ...migrateLegacySpecs(BENCHMARK_PROJECT.specs), ...specs } }) as ProjectSimulation;
+  const grid = kindProject({}, { hasBattery: false, batteries: [] });
+  const hybrid = kindProject({}, { hasBattery: true, batteries: [battery] });
+  assert.equal(proposalSystemKind(grid), 'injection');
+  assert.equal(proposalSystemKind(hybrid), 'hybrid');
+  // Inyección cero también es un sistema conectado a la red: sin baterías es «de Inyección», con baterías «Híbrida».
+  assert.equal(proposalSystemKind(kindProject({ gridConnection: 'zero_export', isZeroExport: true }, { hasBattery: false, batteries: [] })), 'injection');
+  assert.equal(proposalSystemKind(kindProject({ gridConnection: 'zero_export', isZeroExport: true }, { hasBattery: true, batteries: [battery] })), 'hybrid');
+  // Lo guardado por 2.7.x (solo `isZeroExport`) es inyección cero, no aislado.
+  assert.equal(proposalSystemKind(kindProject({ isZeroExport: true }, { hasBattery: false, batteries: [] })), 'injection');
+  // Aislado manda aunque lleve baterías.
+  assert.equal(proposalSystemKind(kindProject({ gridConnection: 'off_grid', isZeroExport: true }, { hasBattery: true, batteries: [battery] })), 'off_grid');
+  assert.equal(proposalSystemKind(kindProject({ gridConnection: 'off_grid', isZeroExport: true }, { hasBattery: false, batteries: [] })), 'off_grid');
+  // Baterías apagadas o sin capacidad no cuentan (misma lectura que el resumen ejecutivo).
+  assert.equal(hasBatteryStorage(kindProject({}, { hasBattery: false, batteries: [battery] }).specs), false);
+  assert.equal(proposalSystemKind(kindProject({}, { hasBattery: false, batteries: [battery] })), 'injection');
+  assert.equal(proposalSystemKind(kindProject({}, { hasBattery: true, batteries: [{ ...battery, capacityKWh: 0 }] })), 'injection');
+  assert.equal(proposalSystemKind(kindProject({}, { hasBattery: true, batteries: [{ ...battery, count: 0 }] })), 'injection');
+  // El proyecto entero: un único nombre para la vista del documento y el asistente.
+  assert.equal(proposalPdfFileNameFor(grid), 'Propuesta de Inyección ELECTSUN - Juan Pérez.pdf');
+  assert.equal(proposalPdfFileNameFor(hybrid), 'Propuesta Híbrida ELECTSUN - Juan Pérez.pdf');
+  assert.equal(proposalPdfFileNameFor(kindProject({ gridConnection: 'off_grid', isZeroExport: true }, {}, '')), 'Propuesta Aislada ELECTSUN - Cliente.pdf');
+  // Nadie más arma el nombre del PDF de la propuesta (antes había una copia en el host del asistente).
+  for (const file of ['../components/pdf/PDFProposalView.tsx', '../components/pdf/export/ProposalPdfRenderHost.tsx', '../components/pdf/export/exportProposalPdf.ts']) {
+    const source = readFileSync(new URL(file, import.meta.url), 'utf8');
+    assert.ok(!/Propuesta SolarSim|`Propuesta /.test(source), `${file}: el nombre sale de proposalPdfFileName`);
+  }
   const { safeFileName } = await import('../../shared/fileName');
   assert.equal(safeFileName('a/b\\c:d|e*f?g"h<i>j', 'pdf'), 'a-b-c-d-efghij.pdf');
   assert.equal(safeFileName('uno\u0000\n\tdos\u007f  tres ‮', 'pdf'), 'uno dos tres.pdf');

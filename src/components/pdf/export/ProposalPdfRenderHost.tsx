@@ -7,8 +7,7 @@ import { calculateProjectFinancialSummary } from '../../../engine/financeEngine'
 import { proposalActionBlock } from '../../../domain/proposalCompleteness';
 import { proposalAttachmentBytesResolver } from '../../../services/proposalAttachmentResolver';
 import { assistantToolPorts, setAssistantToolPorts, type RenderedProposalPdf } from '../../../features/agentTools/appAssistant/ports';
-import { safeFileBase, safeFileName } from '../../../../shared/fileName';
-const proposalPdfFileName = (clientName: string | undefined) => safeFileName(`Propuesta SolarSim - ${safeFileBase(clientName ?? '') || 'Cliente'}`, 'pdf');
+import { proposalPdfFileNameFor } from '../../../domain/proposalPdfFileName';
 
 const ProposalPdfRenderDocument = React.lazy(() => import('./ProposalPdfRenderDocument'));
 const RENDER_TIMEOUT_MS = 120_000;
@@ -91,7 +90,7 @@ export const ProposalPdfRenderHost: React.FC = () => {
   const capture = useCallback((current: RenderJob, pages: HTMLElement[]) => {
     import('./exportProposalPdf').then(({ renderProposalPdfBytes }) =>
       renderProposalPdfBytes({
-        pages, fileName: proposalPdfFileName(current.project.client.name),
+        pages, fileName: proposalPdfFileNameFor(current.project),
         attachments: current.project.customization?.attachedPdfs || [],
         resolveAttachmentBytes: proposalAttachmentBytesResolver(current.project.id),
       })

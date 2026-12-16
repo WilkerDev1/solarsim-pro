@@ -9,7 +9,8 @@ import { normalizeDocumentLayout, resolveSectionVisibility, sectionVisibilityPat
 import { flushPendingDesignEdits, registerPendingDesignEdit } from '../components/pdf/controls/pendingDesignEdits';
 import { DocumentEditorProvider } from '../components/pdf/editor/DocumentEditorContext';
 import { isEditorChrome, stripEditorChrome } from '../components/pdf/export/editorChrome';
-import { ProposalPdfCancelledError, exportProposalPdf, proposalPdfFileName, renderProposalPdfBytes } from '../components/pdf/export/exportProposalPdf';
+import { ProposalPdfCancelledError, exportProposalPdf, renderProposalPdfBytes } from '../components/pdf/export/exportProposalPdf';
+import { proposalPdfFileName } from '../domain/proposalPdfFileName';
 import { collectAttachmentBuffers } from '../components/pdf/export/proposalAttachmentCollection';
 import { PDFCoverPage } from '../components/pdf/pages/PDFCoverPage';
 import { PDFHeaderBanner } from '../components/pdf/PDFHeaderBanner';
@@ -377,8 +378,8 @@ await section('ProposalPdfExport', async () => {
     renderProposalPdfBytes({ pages: twoPages, fileName: 'x.pdf', attachments, resolveAttachmentBytes: resolveAnnex, onMissingAttachments: async () => 'cancel' }, { rasterize }),
     ProposalPdfCancelledError,
   );
-  assert.equal(proposalPdfFileName('Juan Pérez & Cía.'), 'Propuesta SolarSim - Juan Pérez & Cía.pdf');
-  assert.equal(proposalPdfFileName(''), 'Propuesta SolarSim - Cliente.pdf');
+  assert.equal(proposalPdfFileName('injection', 'Juan Pérez & Cía.'), 'Propuesta de Inyección ELECTSUN - Juan Pérez & Cía.pdf');
+  assert.equal(proposalPdfFileName('hybrid', ''), 'Propuesta Híbrida ELECTSUN - Cliente.pdf');
   // El envoltorio descarga exactamente esos bytes, una vez, con el mismo nombre.
   const downloads: { pages: number; fileName: string }[] = [];
   const download = (bytes: Uint8Array, fileName: string) => { downloads.push({ pages: -1, fileName }); pending.push(pagesOf(bytes).then((n) => { downloads[downloads.length - 1].pages = n; })); };
