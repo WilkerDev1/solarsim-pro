@@ -1,5 +1,5 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react';
-import { AlignLeft, ArrowDown, ArrowUp, Building2, Check, ChevronDown, Copy, CornerDownRight, Eye, FileSymlink, MoreHorizontal, Package, Plus, RefreshCw, Trash2, Unlink } from 'lucide-react';
+import { AlignLeft, ArrowDown, ArrowUp, Building2, Check, ChevronDown, Copy, CornerDownRight, Eye, EyeOff, FileSymlink, MoreHorizontal, Package, Plus, RefreshCw, Trash2, Unlink } from 'lucide-react';
 import { confirmAction } from '../../common/confirmAction';
 import {
   QUOTATION_LIMITS, QUOTATION_SHEET_TEXTS, computeQuotationTotals, currencySymbol, formatAmount, formatExchangeRate, formatQuantity, toCents,
@@ -288,13 +288,23 @@ const LineRow: React.FC<{
   // pasa a «⋯» junto a unidad, descuento y acciones. El escritorio conserva la fila con cabecera de tabla.
   const mobile = useShellMode() === 'mobile';
   const taxBox = <input type="checkbox" aria-label={`ITBIS de la línea ${position}`} checked={line.taxable} disabled={readOnly} onChange={(e) => setActionError(change({ taxable: e.target.checked }))} />;
+  // Precio oculto en el documento: la línea suma igual; el editor lo marca en la fila y el PDF imprime «Incluido».
+  const priceHidden = !detail && line.hidePrice === true;
   return (
-    <li className={`qe-line${detail ? ' qe-line-detail' : ''}`} aria-label={`${detail ? 'Línea descriptiva' : 'Ítem'} ${position}`}>
+    <li className={`qe-line${detail ? ' qe-line-detail' : ''}${priceHidden ? ' qe-line-price-hidden' : ''}`} data-price-hidden={priceHidden ? 'true' : undefined} aria-label={`${detail ? 'Línea descriptiva' : 'Ítem'} ${position}`}>
       <div className="qe-line-main">
         <div className="qe-line-desc-cell">
           {detail && <CornerDownRight className="h-3.5 w-3.5" aria-hidden="true" />}
-          <TextField className="qe-line-desc" label={`Descripción de la línea ${position}`} hideLabel multiline rows={1} value={line.description} readOnly={readOnly}
-            maxLength={QUOTATION_LIMITS.lineDescription} placeholder={detail ? 'Texto descriptivo' : 'Descripción del ítem'} onCommit={(description) => change({ description })} />
+          <div className="qe-line-desc-stack">
+            <TextField className="qe-line-desc" label={`Descripción de la línea ${position}`} hideLabel multiline rows={1} value={line.description} readOnly={readOnly}
+              maxLength={QUOTATION_LIMITS.lineDescription} placeholder={detail ? 'Texto descriptivo' : 'Descripción del ítem'} onCommit={(description) => change({ description })} />
+            {priceHidden && (
+              <span className="qe-line-hidden-note">
+                <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />Precio oculto en el documento
+                <InfoTip text="El PDF no imprime su precio ni su importe (dice «Incluido»), pero la línea sigue sumando en el subtotal, el ITBIS y el total general." label="Qué hace ocultar el precio" />
+              </span>
+            )}
+          </div>
         </div>
         <NumberField className="qe-line-qty" label={mobile ? 'Cantidad' : `Cantidad de la línea ${position}`} hideLabel={!mobile} value={line.quantity} readOnly={readOnly} format={formatQuantity} emptyWhenZero={detail} placeholder={detail ? '—' : undefined} onCommit={(quantity) => change({ quantity })} />
         {detail ? <span className="qe-line-nosum">No suma al total</span> : (
@@ -316,6 +326,13 @@ const LineRow: React.FC<{
           {mobile && !detail && <label className="qe-line-tax-toggle">{taxBox}<span aria-hidden="true">ITBIS</span></label>}
           {!detail && <NumberField className="qe-inline-field" label="Descuento" suffix="%" value={line.discountPct} readOnly={readOnly} format={formatQuantity} onCommit={(discountPct) => change({ discountPct })} />}
           <div className="qe-line-actions">
+            {/* Conmutador de precio oculto en el documento: icono como las demás acciones; la fila dice el estado con texto. */}
+            {!detail && (
+              <button type="button" className="qe-icon-btn qe-line-hide-toggle" aria-pressed={priceHidden} aria-label={`Ocultar el precio de la línea ${position} en el documento`}
+                title={priceHidden ? 'Mostrar el precio en el documento' : 'Ocultar el precio en el documento (la línea sigue sumando)'} onClick={() => setActionError(change({ hidePrice: priceHidden ? undefined : true }))}>
+                {priceHidden ? <EyeOff className="h-4 w-4" aria-hidden="true" /> : <Eye className="h-4 w-4" aria-hidden="true" />}
+              </button>
+            )}
             <button type="button" className="qe-icon-btn" aria-label={`Subir línea ${position}`} title="Subir" disabled={index === 0} onClick={() => act((c) => moveLine(c, line.id, -1))}><ArrowUp className="h-4 w-4" aria-hidden="true" /></button>
             <button type="button" className="qe-icon-btn" aria-label={`Bajar línea ${position}`} title="Bajar" disabled={index === count - 1} onClick={() => act((c) => moveLine(c, line.id, 1))}><ArrowDown className="h-4 w-4" aria-hidden="true" /></button>
             <button type="button" className="qe-icon-btn" aria-label={`Duplicar línea ${position}`} title="Duplicar" onClick={() => act((c) => duplicateLine(c, line.id, newLineId))}><Copy className="h-4 w-4" aria-hidden="true" /></button>
@@ -385,7 +402,7 @@ export const ItemsSection: React.FC<SectionProps & {
           <div><dt>{QUOTATION_SHEET_TEXTS.subtotal}</dt><dd>{money(totals.subtotalCents)}</dd></div>
           {content.discounts.map((discount) => <div key={discount.id}><dt>{discount.label.trim() || QUOTATION_SHEET_TEXTS.discount}</dt><dd>{money(-(applied.get(discount.id) ?? 0))}</dd></div>)}
           <div><dt>{QUOTATION_SHEET_TEXTS.itbis}</dt><dd>{money(totals.taxCents)}</dd></div>
-          <div className="qe-totals-grand"><dt>Total {currencySymbol(content.currency)}</dt><dd>{money(totals.totalCents)}</dd></div>
+          <div className="qe-totals-grand"><dt>{QUOTATION_SHEET_TEXTS.total} {currencySymbol(content.currency)}</dt><dd>{money(totals.totalCents)}</dd></div>
         </dl>
       </div>
     </Card>

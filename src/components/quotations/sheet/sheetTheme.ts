@@ -35,6 +35,7 @@ export function sheetTheme(design: QuotationDesign) {
     headerCellBorder: minimal ? SHEET_INK : 'transparent',
     stripe: banda ? SHEET_STRIPE : 'transparent',
     totalBorder: banda ? accent : SHEET_INK,
+    totalBackground: SHEET_TINT,
   };
 }
 

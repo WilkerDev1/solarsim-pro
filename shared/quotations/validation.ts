@@ -153,9 +153,12 @@ function line(raw: unknown, seen: Set<string>): QuotationLine {
     if (discountPct < 0 || discountPct > 100) return reject('El descuento de la línea debe estar entre 0 y 100');
     const taxable = raw.taxable ?? true;
     if (typeof taxable !== 'boolean') return reject('La marca de ITBIS de la línea es inválida');
+    if (raw.hidePrice != null && typeof raw.hidePrice !== 'boolean') return reject('La marca de precio oculto de la línea es inválida');
     result.unitPriceCents = roundHalfUp(price);
     result.discountPct = pct2(discountPct);
     result.taxable = taxable;
+    // Solo `true` se guarda: ausente y `false` son lo mismo (precio visible).
+    if (raw.hidePrice === true) result.hidePrice = true;
   }
   if (catalogItemId) result.catalogItemId = catalogItemId;
   return result;

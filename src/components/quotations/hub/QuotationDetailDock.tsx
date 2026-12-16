@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Copy, Eye, FileText, PencilLine, Trash2 } from 'lucide-react';
+import { ArrowLeft, Copy, Eye, EyeOff, FileText, PencilLine, Trash2 } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { ITBIS_RATE } from '../../../../shared/financialRules';
-import { attachmentDestinationLabel, computeQuotationTotals, effectiveQuotationStatus, formatAmount, formatMoney } from '../../../../shared/quotations';
+import { QUOTATION_SHEET_TEXTS, attachmentDestinationLabel, computeQuotationTotals, effectiveQuotationStatus, formatAmount, formatMoney } from '../../../../shared/quotations';
 import { useSimulationStore } from '../../../store/useSimulationStore';
 import type { QuotationRecord, QuotationStatus } from '../../../types/quotation';
 import { formatQuotationDate, quotationStatusActions, quotationSyncIssue, quotationTotalDopCents, type QuotationSyncIssue } from '../../../utils/quotationSummary';
@@ -185,9 +185,14 @@ export function QuotationDetailDock({ quotation, today, readOnly, onDuplicated, 
                     {quotation.items.map((item, index) => {
                       const line = totals.lines[index];
                       const priced = item.kind === 'item';
+                      // El dock es interno: muestra el importe de una línea con el precio oculto en el documento, marcada.
+                      const hidden = priced && item.hidePrice === true;
                       return (
-                        <tr key={item.id} data-kind={item.kind}>
-                          <td>{item.description || 'Sin descripción'}</td>
+                        <tr key={item.id} data-kind={item.kind} data-price-hidden={hidden ? 'true' : undefined}>
+                          <td>
+                            {item.description || 'Sin descripción'}
+                            {hidden && <span className="qh-line-hidden" title="Precio oculto en el documento"><EyeOff className="h-3 w-3" aria-hidden="true" /><span className="sr-only">Precio oculto en el documento</span></span>}
+                          </td>
                           <td>{priced ? formatAmount(item.unitPriceCents) : ''}</td>
                           <td>{priced || item.quantity > 0 ? quantityText(item.quantity, item.unit) : ''}</td>
                           <td>
@@ -211,7 +216,7 @@ export function QuotationDetailDock({ quotation, today, readOnly, onDuplicated, 
                     ) : null;
                   })}
                   <div><dt>ITBIS {itbisPct}%</dt><dd>{formatAmount(totals.taxCents)}</dd></div>
-                  <div className="qh-total-row"><dt>Total</dt><dd>{formatMoney(totals.totalCents, quotation.currency)}</dd></div>
+                  <div className="qh-total-row"><dt>{QUOTATION_SHEET_TEXTS.total}</dt><dd>{formatMoney(totals.totalCents, quotation.currency)}</dd></div>
                   {quotation.currency === 'USD' && (
                     <div className="qh-equivalent">
                       <dt>Equivale a</dt>

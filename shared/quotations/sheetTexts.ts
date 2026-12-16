@@ -24,6 +24,8 @@ export const QUOTATION_SHEET_TEXTS = {
   lineDiscount: 'Desc.', subtotal: 'Subtotal', discount: 'Descuento', itbis: `ITBIS ${itbisPercentLabel()}`, total: 'Total general',
   paymentTerms: 'Condiciones de pago', project: 'Proyecto', notes: 'Notas', continued: '(continuación)', quotedBy: 'Cotizado por',
   receivedBy: 'Recibido por',
+  /** Importe de una línea con el precio oculto (`hidePrice`): suma al total, pero no se imprime. */
+  priceIncluded: 'Incluido',
 } as const;
 
 const CURRENCY_SYMBOL: Record<QuotationCurrency, string> = { DOP: 'RD$', USD: 'US$' };

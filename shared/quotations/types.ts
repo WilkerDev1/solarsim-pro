@@ -22,6 +22,12 @@ export interface QuotationLine {
   taxable: boolean;
   /** Equipo del catálogo de origen. */
   catalogItemId?: string;
+  /**
+   * Solo en 'item': el documento (hoja/PDF) no imprime su precio unitario ni su importe (dice «Incluido»), pero la línea
+   * sigue sumando en subtotal, descuentos, ITBIS y total: ocultar no es quitar. Ausente = visible. Una API anterior a la
+   * 2.19.2 lo descarta en silencio (docs/QUOTATIONS.md#precio-oculto-por-línea).
+   */
+  hidePrice?: true;
 }
 
 /** Descuento global: `fixed` en centavos, `percentage` de 0 a 100 sobre el subtotal. */
