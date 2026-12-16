@@ -2678,4 +2678,74 @@ await section('EquipmentTypeParity', async () => {
   assert.equal(migrated.isDetailed, false, 'el genérico conserva el tipo de entrada');
 });
 
+await section('ProposalDeviceMedia', async () => {
+  // Resumen de la propuesta: cada equipo muestra su miniatura del catálogo y, con ficha, un acceso a ella.
+  registerHooks({ load: (url, context, next) => url.endsWith('.css') ? { format: 'module', source: '', shortCircuit: true } : next(url, context) });
+  const { proposalDeviceMedia, proposalDevices } = await import('../components/hub/proposalSummaryData');
+  const item = (id: string, type: SolarEquipmentItem['type'], displayName: string, extra: Partial<SolarEquipmentItem> = {}): SolarEquipmentItem => ({
+    id, type, displayName, brand: 'QA', modelSeries: 'Serie QA', createdAt: '2026-10-21', updatedAt: '2026-10-21', ...extra,
+  });
+  const catalog: SolarEquipmentItem[] = [
+    item('cat-panel', 'panel', 'JA Solar 610 W', { powerW: 610, imageAssetIds: ['img-panel', 'img-panel-2'], imageNames: ['frente.png', 'perfil.png'], datasheetAssetId: 'ds-panel', datasheetName: 'ja.pdf' }),
+    item('cat-inv', 'inverter', 'Deye 12K', { powerKW: 12, datasheetAssetId: 'ds-inv' }),
+    item('cat-bat', 'battery', 'Dyness 5 kWh', { capacityKWh: 5, imageAssetIds: ['', 'img-bat'] }),
+    item('cat-plain', 'battery', 'Pylontech 3.5', { capacityKWh: 3.5, datasheetUrl: 'https://example.com/ficha.pdf' }),
+  ];
+  // Imagen y ficha: miniatura de la foto y acceso a la ficha.
+  const panel = proposalDeviceMedia({ id: 'g1', catalogItemId: 'cat-panel', brandModel: 'JA Solar 610 W' }, 'panel', catalog);
+  assert.equal(panel.thumbnail, 'image');
+  assert.equal(panel.datasheet, true);
+  assert.equal(panel.item.displayName, 'JA Solar 610 W');
+  assert.deepEqual(panel.item.imageAssetIds, ['img-panel', 'img-panel-2']);
+  // Solo ficha: la miniatura es su primera página (como en el catálogo) y hay acceso a la ficha.
+  const inverter = proposalDeviceMedia({ id: 'g2', catalogItemId: 'cat-inv', brandModel: 'Deye 12K' }, 'inverter', catalog);
+  assert.deepEqual([inverter.thumbnail, inverter.datasheet], ['datasheet', true]);
+  // Solo imágenes (la primera vacía se salta): miniatura sin ficha.
+  const battery = proposalDeviceMedia({ id: 'g3', catalogItemId: 'cat-bat', brandModel: 'Dyness 5 kWh' }, 'battery', catalog);
+  assert.deepEqual([battery.thumbnail, battery.datasheet], ['image', false]);
+  // Sin archivos del servidor (un enlace externo no se descarga para una miniatura): icono del tipo y sin ficha.
+  assert.deepEqual((({ thumbnail, datasheet }) => [thumbnail, datasheet])(proposalDeviceMedia({ id: 'g4', catalogItemId: 'cat-plain' }, 'battery', catalog)), ['icon', false]);
+  // Por nombre exacto único (resolveGroupCatalogItem) también se resuelve; un modelo reescrito a mano no.
+  assert.equal(proposalDeviceMedia({ id: 'x', brandModel: 'Deye 12K' }, 'inverter', catalog).thumbnail, 'datasheet');
+  const manual = proposalDeviceMedia({ id: 'x', catalogItemId: 'cat-inv', manualModel: true, brandModel: 'Deye 12K modificado' }, 'inverter', catalog);
+  assert.deepEqual([manual.thumbnail, manual.datasheet, manual.item.displayName, manual.item.type], ['icon', false, 'Deye 12K modificado', 'inverter']);
+  // Catálogo sin cargar (vacío) o tipo distinto: icono neutro del tipo, nunca un error.
+  const unloaded = proposalDeviceMedia({ id: 'g1', catalogItemId: 'cat-panel', brandModel: 'JA Solar 610 W' }, 'panel', []);
+  assert.deepEqual([unloaded.thumbnail, unloaded.datasheet, unloaded.item.imageAssetIds, unloaded.item.datasheetAssetId], ['icon', false, undefined, undefined]);
+  assert.equal(proposalDeviceMedia({ id: 'g1', catalogItemId: 'cat-panel' }, 'battery', catalog).thumbnail, 'icon');
+
+  // proposalDevices lleva la media de cada grupo en uso; sin catálogo (visor de cotización) todo es icono.
+  const specs = migrateLegacySpecs(BENCHMARK_PROJECT.specs);
+  const project = { ...BENCHMARK_PROJECT, specs: { ...specs,
+    panels: [{ ...specs.panels![0], catalogItemId: 'cat-panel', brandModel: 'JA Solar 610 W' }],
+    inverters: [{ ...specs.inverters![0], catalogItemId: 'cat-inv', brandModel: 'Deye 12K' }],
+    hasBattery: true, batteries: [{ id: 'b1', brandModel: 'Batería sin catálogo', count: 2, capacityKWh: 16 }] } } as ProjectSimulation;
+  const devices = proposalDevices(project, catalog);
+  assert.deepEqual(devices.map((d) => [d.kind, d.media.thumbnail, d.media.datasheet]), [['Panel', 'image', true], ['Inversor', 'datasheet', true], ['Batería', 'icon', false]]);
+  assert.ok(proposalDevices(project).every((d) => d.media.thumbnail === 'icon' && !d.media.datasheet));
+
+  // Celda «Equipo / modelo»: miniatura a la izquierda del nombre, acceso «Ficha» solo con ficha, sin romper sin catálogo.
+  const { ProposalDeviceCell } = await import('../components/hub/components/ProposalDeviceCell');
+  const cell = (index: number) => renderToStaticMarkup(React.createElement('table', null, React.createElement('tbody', null, React.createElement('tr', null,
+    React.createElement(ProposalDeviceCell, { device: devices[index] })))));
+  const panelCell = cell(0);
+  assert.match(panelCell, /class="summary-device"/);
+  assert.match(panelCell, /data-preview-status=[\s\S]*JA Solar 610 W/, 'miniatura antes del nombre');
+  assert.match(panelCell, /aria-label="Ver imágenes y ficha técnica de JA Solar 610 W"/);
+  assert.match(panelCell, /aria-label="Abrir la ficha técnica de JA Solar 610 W"[^>]*>[\s\S]*Ficha/);
+  assert.match(panelCell, /data-device-media="image"/);
+  const batteryCell = cell(2);
+  assert.match(batteryCell, /data-device-media="icon"/);
+  assert.match(batteryCell, /data-preview-status="none"/);
+  assert.doesNotMatch(batteryCell, /Ver imágenes y ficha técnica|Abrir la ficha técnica/, 'sin multimedia: icono neutro, sin botones');
+  assert.match(batteryCell, /Batería sin catálogo/);
+  // La regla `.project-summary td span` (texto secundario en bloque) no puede deformar la miniatura.
+  const summaryCss = readFileSync(new URL('../components/hub/project-summary.css', import.meta.url), 'utf8');
+  assert.match(summaryCss, /\.project-summary td \.summary-device-thumb \{[^}]*display: flex;[^}]*margin-top: 0;/);
+  // El resumen pasa el catálogo del store y usa la celda.
+  const hub = readFileSync(new URL('../components/hub/ProjectHubView.tsx', import.meta.url), 'utf8');
+  assert.match(hub, /proposalDevices\(project, equipmentCatalog\)/);
+  assert.match(hub, /<ProposalDeviceCell device=\{device\} \/>/);
+});
+
 finish();
