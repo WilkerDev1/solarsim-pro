@@ -22,7 +22,11 @@ import { energyCalculationMode } from '../../../../shared/applicationFeatures';
 import { effectiveFeatureSettings } from '../../application/featurePolicy';
 import { operationsRenamePricedEquipment, operationsTouchPricing, operationsWriteEquipmentCost } from './pricingOps';
 import { visibleAssistantProjects } from '../../assistant/tools';
-import { executeAgentTool, runNativeTool } from '../registry';
+import { executeAgentTool, runNativeTool, toolAccess } from '../registry';
+import { can } from '../../../../shared/permissions';
+import { agentSubject } from '../toolAccess';
+import { assistantToolAllowed } from './toolPermissions';
+import { ASSISTANT_APP_VIEWS, ASSISTANT_SETTINGS_TABS, navigationTargets } from './navigation';
 import { ATTACHMENT_TOOL_HANDLERS } from '../attachmentTools';
 import { store, type AgentToolContext, type NativeHandler } from '../nativeTools';
 import { APP_ASSISTANT_HANDLERS, undoNeedsConfirmation, undoStaysInProposal, type ToolPayload } from './handlers';
@@ -86,10 +90,32 @@ export interface AssistantToolResponse extends Required<Pick<ToolPayload, 'chang
   duplicate?: boolean;
 }
 
-/** Declaraciones activas para el asistente de la app: el conjunto fijo, sin las que la política de este dispositivo niega. */
+/**
+ * Declaraciones activas para el asistente de la app: el conjunto fijo, sin las que la política de este dispositivo niega
+ * ni las que la cuenta no puede usar (ADR 0016: módulo y nivel, `toolPermissions.ts`). Las compartidas no se reescriben;
+ * solo `navigate_app_view`, que es del cliente, deja de ofrecer las vistas de módulos sin acceso.
+ */
 export function listAssistantToolset(): AgentToolDefinition[] {
   const policy = store().agentPolicy[agentPolicyKey('app-assistant')];
-  return appAssistantToolDefinitions().filter((definition) => policy[definition.kind] !== 'deny');
+  const subject = agentSubject();
+  return appAssistantToolDefinitions()
+    .filter((definition) => policy[definition.kind] !== 'deny' && assistantToolAllowed(subject, definition.name))
+    .map((definition) => (definition.name === 'navigate_app_view' ? reachableNavigation(definition) : definition));
+}
+
+/** `navigate_app_view` con solo las vistas y pestañas de Ajustes que la cuenta puede abrir; la misma declaración si puede todas. */
+function reachableNavigation(definition: AgentToolDefinition): AgentToolDefinition {
+  const subject = agentSubject();
+  const { views, settingsTabs } = navigationTargets((module) => can(subject, module));
+  if (views.length === ASSISTANT_APP_VIEWS.length && settingsTabs.length === ASSISTANT_SETTINGS_TABS.length) return definition;
+  const properties = definition.inputSchema.properties ?? {};
+  return {
+    ...definition,
+    inputSchema: {
+      ...definition.inputSchema,
+      properties: { ...properties, view: { ...properties.view, enum: views }, settingsTab: { ...properties.settingsTab, enum: settingsTabs } },
+    },
+  };
 }
 
 /** Herramientas compartidas cuyo `id` es el de una propuesta. */
@@ -225,6 +251,13 @@ export async function executeAssistantToolset(call: AgentToolCall, ctx: AgentToo
   const held = accessHold(store());
   if (held) return failed(call.name, held.code, held.message);
   const args = call.args && typeof call.args === 'object' && !Array.isArray(call.args) ? call.args : {};
+  // Permisos de la cuenta (ADR 0016), antes que la respuesta guardada: lo que no se ofrece tampoco se ejecuta, y sobre la
+  // propuesta indicada deciden papelera y bloqueo, con el código y el mensaje de `authorizeProposal`.
+  const access = toolAccess(definition.name, args);
+  if (!access.ok) {
+    const proposalId = proposalIdOf(definition.name, args);
+    return failed(call.name, access.code, access.message, proposalId ? { proposalId } : {});
+  }
   const key = definition.kind !== 'read' && ctx.turnId && ctx.callId ? `${ctx.owner}\u0000${ctx.turnId}\u0000${ctx.callId}` : undefined;
   const fingerprint = `${call.name}\u0000${JSON.stringify(args)}`;
   const previous = key ? completed.get(key) : undefined;

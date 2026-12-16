@@ -1077,8 +1077,8 @@ await section('AssistantScan', async () => {
     const readerScan = (read.data as { scan: ScanSummary }).scan.scanId;
     const denied = await run('apply_scan_draft', { scanId: readerScan, rows: [{ rowId: 'r1', action: 'update' }] });
     assert.equal(denied.status, 'error');
-    assert.match(denied.error!.message, /solo puede consultar/);
-    assert.match(denied.error!.message, /No se puede escribir en el catálogo/);
+    assert.equal(denied.error!.code, 'module_forbidden');
+    assert.match(denied.error!.message, /no tiene acceso de «Editar» en Catálogo y proveedores/);
     assert.equal(pendingCount(), 0);
     assert.deepEqual(offers('bat-weco'), []);
   }
@@ -1999,7 +1999,8 @@ await section('AssistantDeliverables', async () => {
   {
     const reader = await run('publish_proposal_link', { proposalId: 'd-complete' });
     assert.equal(reader.status, 'error');
-    assert.match(reader.error!.message, /Lector/);
+    assert.equal(reader.error!.code, 'module_forbidden');
+    assert.match(reader.error!.message, /no tiene acceso de «Editar» en Propuestas/);
     assert.equal(s().pendingAgentActions.length, 0);
     // La consulta le dice lo mismo, sin URL.
     const state = await run('get_proposal_deliverables', { proposalId: 'd-complete', include: ['link'] });
@@ -2542,7 +2543,7 @@ await section('AssistantLiveEditProfile', async () => {
   inOrganization('LECTOR');
   const reader = await executeAssistantToolset({ name: 'edit_proposal', args: { proposalId: base.id, ops: priceOps } }, ctx('app-assistant'));
   assert.equal(reader.status, 'error', 'un lector solo consulta');
-  assert.match(reader.error?.message ?? '', /solo puede consultar/, `el motivo es el rol, no la visibilidad: ${JSON.stringify(reader.error)}`);
+  assert.match(reader.error?.message ?? '', /no tiene acceso de «Editar» en Propuestas/, `el motivo es el permiso, no la visibilidad: ${JSON.stringify(reader.error)}`);
   assert.equal(s().pendingAgentActions.length, 0);
   inOrganization('ADMIN');
   const admin = await executeAssistantToolset({ name: 'edit_proposal', args: { proposalId: base.id, ops: priceOps } }, ctx('app-assistant'));

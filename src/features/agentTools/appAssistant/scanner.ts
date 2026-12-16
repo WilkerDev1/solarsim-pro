@@ -23,12 +23,21 @@ import { priceRecordingContext } from '../../../store/slices/equipmentPriceSlice
 import { resolveAssumptions } from '../../../../shared/assumptions';
 import { missingChatFileMessage, resolveChatFile, toBase64, type ChatFile } from '../../assistant/chatFiles';
 import { visibleAssistantEquipment } from '../../assistant/tools';
-import { canWriteWorkspace, findVisibleEquipment, fingerprint, pickFields, store, workspaceReadOnlyMessage, type NativeHandler } from '../nativeTools';
+import { findVisibleEquipment, fingerprint, pickFields, store, type NativeHandler } from '../nativeTools';
+import { writeRefusal, AgentPermissionError } from '../toolAccess';
 import { captureCatalogBatch, catalogBatchFingerprint, WATCH_ALL_EDITABLE_FIELDS } from '../catalogBatchUndo';
 import { STALE_PREVIEW_MESSAGE } from './handlers';
 import { assistantToolPorts, UNTRUSTED_DOCUMENT_NOTICE, type ScanDocumentKind, type ScannedDocument } from './ports';
 
 export const SCAN_UNTRUSTED_NOTICE = UNTRUSTED_DOCUMENT_NOTICE;
+
+/** Editar en Catálogo con la sesión vigente; el motivo dice que no se puede escribir en el catálogo. */
+function requireCatalogWriter(): void {
+  const refusal = writeRefusal('catalog');
+  if (!refusal) return;
+  if (refusal.code) throw new AgentPermissionError(refusal.code, refusal.message);
+  throw new Error(`${refusal.message} No se puede escribir en el catálogo.`);
+}
 export const SCAN_MAX_ROWS = 40;
 const NO_FIGURES = { before: null, after: null };
 
@@ -276,7 +285,7 @@ const targetsFingerprint = (watch: Readonly<Record<string, string[]>>) => finger
 }));
 
 const applyScanDraft: NativeHandler = (args, ctx) => {
-  if (!canWriteWorkspace()) throw new Error(`${workspaceReadOnlyMessage()} No se puede escribir en el catálogo.`);
+  requireCatalogWriter();
   const draft = findDraft(ctx.owner, args.scanId);
   if (!draft) throw new Error('Ese escaneo no existe o caducó: vuelve a leer el documento con scan_document.');
   const preview = prepare(draft, args);
@@ -290,7 +299,7 @@ const applyScanDraft: NativeHandler = (args, ctx) => {
     plan: {
       title: preview.title, targetType: 'equipment', changes: preview.changes.slice(0, 20),
       execute() {
-        if (!canWriteWorkspace()) throw new Error(`${workspaceReadOnlyMessage()} No se puede escribir en el catálogo.`);
+        requireCatalogWriter();
         // El catálogo vivo manda: si un equipo del lote cambió (o desapareció) desde la vista previa, no se aplica.
         if (targetsFingerprint(preview.watch) !== previewFingerprint) throw new Error(STALE_PREVIEW_MESSAGE);
         const current = prepare(draft, args);

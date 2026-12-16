@@ -20,6 +20,7 @@ import type { LlmClient } from '../../../services/llm/types';
 import { AssistantMenu } from './AssistantMenu';
 import { buildChatExport, chatExportFileName } from '../chatExport';
 import { listAssistantToolset } from '../../agentTools/appAssistant/toolset';
+import { agentModulePermissions } from '../../agentTools/toolAccess';
 import { buildSystemInstruction } from '../../agentTools/appAssistant/instructions';
 import type { AiProvider } from '../../../../shared/organizationAi';
 import { activeAiModel } from '../../../store/slices/aiSlice';
@@ -61,7 +62,7 @@ function currentChatExport(session: AssistantSession, project?: { client: { proj
     ...(s.voiceInputEnabled !== false ? { transcriptionModel: s.transcriptionModel } : {}),
     permissionProfile: s.agentPolicy.appAssistantProfile, view: s.activeView,
     ...(project ? { proposal: `${project.client.projectId ?? ''} ${project.client.name}`.trim() } : {}),
-    systemInstruction: buildSystemInstruction('app-assistant', { tools }),
+    systemInstruction: buildSystemInstruction('app-assistant', { tools, permissions: agentModulePermissions() }),
     tools: tools.map((tool) => ({ name: tool.name, kind: tool.kind, title: tool.title })),
   });
 }

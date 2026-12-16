@@ -28,6 +28,8 @@ Lo nuevo del asistente de la app se declara en el cliente (`src/features/agentTo
 2. **Guía de herramientas**, generada de las declaraciones de la superficie (grupos por tipo, en el orden del conjunto) y del registro de campos; dice el equivalente de las herramientas que nombra la capa 1 y que la app tiene con otro nombre (`propose_project_update` → `edit_proposal`, `set_document_text` → `set_document_texts`).
 3. **Conducta del asistente de la app**: proactivo, no se rinde, crea con valores por defecto y lo dice, supuestos solo de la lista cerrada (Ajustes, fábrica, `SIZING_ASSUMPTIONS`, datos de la propuesta; `appAssistant/assumptions.ts`), nunca inventa precios, español y breve. Las cifras que cita salen de las constantes del código.
 
+Solo si la cuenta no edita todos los módulos se añade al final una cuarta capa con los módulos sin acceso o de solo consulta ([permisos por módulo](AGENT_TOOLS.md#permisos-por-módulo-de-la-cuenta)); sin restricciones el texto es el de siempre.
+
 La superficie `mcp` recibe solo la capa 1 mientras dure el congelamiento. Nada vivo (propuesta abierta, fecha) entra en las instrucciones: el prefijo es estable y cacheable; el contexto vivo va al final del turno y en los resultados de las herramientas. La instantánea es `src/tests/golden/app-assistant-system-instruction.txt` (esta sí se regenera, con `UPDATE_GOLDEN=1 npm test -- AssistantInstructions`, cuando la guía o la conducta cambian a propósito; cambiarla rompe una vez la caché del prefijo). El prompt del flotante antiguo (`ASSISTANT_SYSTEM_PROMPT`) ya no lo usa nadie en la app desde F4 y su camino se borró en F6; sigue en `shared/` con su copia dorada solo porque este contrato está congelado, y se retira al descongelarlo.
 
 ## Fachada de `propose_project_update`
