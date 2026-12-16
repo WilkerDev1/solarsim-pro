@@ -1,7 +1,7 @@
 import { openAiClient, useAiAccess } from "../../features/ai/aiClient";
 import { trapTabFocus } from "./uiPrimitives";
 import { aiReady } from "../../features/ai/aiAccess";
-import { canWrite } from '../../../shared/permissions';
+import { can } from '../../../shared/permissions';
 import React, { useEffect, useRef, useState } from "react";
 import { AlertCircle, Check, FileText, Loader2, Settings, Upload, X } from "lucide-react";
 import { useSimulationStore } from "../../store/useSimulationStore";
@@ -53,7 +53,7 @@ export const AIDatasheetScannerModal: React.FC = () => {
   const [receipt, setReceipt] = useState<DatasheetImportReceipt | null>(null);
   const [attachmentPending, setAttachmentPending] = useState(false);
   const [linkDatasheet, setLinkDatasheet] = useState(true);
-  const canEdit = canWrite(state.syncSettings.currentUser);
+  const canEdit = can(state.syncSettings.currentUser, 'catalog', 'edit');
   const muted = dark ? "text-zinc-400" : "text-slate-600";
   const line = dark ? "border-[#363b43]" : "border-slate-200";
   const amberNote = dark ? "bg-[#30291c] text-amber-100" : "bg-amber-50 text-amber-950";

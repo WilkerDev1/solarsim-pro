@@ -35,6 +35,8 @@ export function serializeSimulationStore(state: SimulationStore) {
     knownAccount: state.knownAccount,
     lastAccountId: state.lastAccountId,
     accountPending: state.accountPending,
+    // Trabajo sin enviar de módulos que la cuenta perdió (ADR 0016): nunca se envía y vuelve con el acceso.
+    restrictedArchive: state.restrictedArchive,
     // Decisión de la instalación sobre lo guardado sin cuenta, en la misma escritura que las copias importadas.
     localImport: state.localImport,
     equipmentCatalog: state.equipmentCatalog,

@@ -1,4 +1,4 @@
-import { isReaderRole } from '../../../shared/permissions';
+import { can } from '../../../shared/permissions';
 import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import { draggedSidebarWidth } from './sidebar/sidebarWidth';
 import { useSimulationStore } from '../../store/useSimulationStore';
@@ -168,7 +168,7 @@ export const SimulatorView: React.FC = () => {
   };
 
   // Avisos de papelera y de solo lectura (los mismos en escritorio y en móvil).
-  const statusBanners = project.isDeleted || (isReaderRole(syncSettings.currentUser?.role)) ? (
+  const statusBanners = project.isDeleted || (!can(syncSettings.currentUser, 'proposals', 'edit')) ? (
     <>
       {/* Banner de Advertencia: Proyecto en Papelera (Modo Solo Lectura) */}
       {project.isDeleted && (
@@ -207,7 +207,7 @@ export const SimulatorView: React.FC = () => {
       )}
 
       {/* Lector / Viewer Role Notice Banner */}
-      {isReaderRole(syncSettings.currentUser?.role) && !project.isDeleted && (
+      {!can(syncSettings.currentUser, 'proposals', 'edit') && !project.isDeleted && (
         <div className="bg-blue-900 text-blue-100 px-6 py-2 text-xs font-semibold flex items-center justify-between border-b border-blue-800 shrink-0">
           <div className="flex items-center gap-2">
             <Shield className="w-4 h-4 text-blue-300" />

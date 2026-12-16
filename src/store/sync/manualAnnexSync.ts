@@ -2,7 +2,7 @@ import type { AttachedPDFDocument, ProjectSimulation } from '../../types';
 import type { SimulationStore } from '../types';
 import { assetRefHash } from '../../../shared/documentAssets';
 import { featureScope } from '../../../shared/applicationFeatures';
-import { isWriterRole } from '../../../shared/permissions';
+import { can } from '../../../shared/permissions';
 import { QUOTATION_LIBRARY_LIMITS } from '../../../shared/quotations/library';
 import { bytesToDataUrl } from '../../utils/dataUrl';
 import { DocumentAssetService, DocumentAssetUploadError, assetRefFor } from '../../services/documentAssetService';
@@ -264,7 +264,7 @@ export function requestManualAnnexSync(getState: () => ManualAnnexSyncHost): Pro
       const links = ProjectAttachmentSyncService.transport(serverUrl, token);
       const assets = DocumentAssetService.transport(serverUrl, token);
       const report = await runManualAnnexSync({
-        serverUrl, organizationId, accountId: currentUser.id, canWrite: isWriterRole(currentUser.role), projects: getState().projects, isCurrent,
+        serverUrl, organizationId, accountId: currentUser.id, canWrite: can(currentUser, 'proposals', 'edit'), projects: getState().projects, isCurrent,
         attachmentBytes: (id) => PDFAttachmentStorage.getAttachment(id),
         listLinks: (projectId) => ProjectAttachmentSyncService.list(links, projectId),
         putLink: (projectId, attachmentId, input) => ProjectAttachmentSyncService.put(links, projectId, attachmentId, input),

@@ -1,4 +1,4 @@
-import { isWriterRole } from '../../../shared/permissions';
+import { can } from '../../../shared/permissions';
 import { commercialCopy } from '../../../shared/proposalCommercial';
 import { generateDuplicateProjectIdentifiers } from '../initialData';
 import { ownsProject } from '../sync/projectReconciliation';
@@ -73,7 +73,7 @@ export const createVersionHistorySlice: SimulationSlice<VersionHistorySlice> = (
     const { serverUrl, authToken, currentUser } = get().syncSettings;
     const local = projectById(projectId);
     if (!authToken || !currentUser || !local || !ownsProject(local, serverUrl, currentUser.organizationId)) return { success: false, error: 'Inicia sesión en la organización de esta propuesta.' };
-    if (!isWriterRole(currentUser.role)) return { success: false, error: 'Tu rol solo permite consultar el historial.' };
+    if (!can(currentUser, 'proposals', 'edit')) return { success: false, error: 'Tu rol solo permite consultar el historial.' };
     if (local.isDeleted) return { success: false, error: 'La propuesta está en la papelera: restáurala antes de volver a un punto anterior.' };
     // Lo que aún no subió este equipo no está en el historial: restaurar encima lo perdería sin avisar.
     if (local.syncStatus !== 'synced') return { success: false, error: 'Hay cambios de este equipo sin subir. Espera a que se sincronicen y vuelve a intentarlo.' };
@@ -141,13 +141,13 @@ export const createVersionHistorySlice: SimulationSlice<VersionHistorySlice> = (
     const localProject = projects.find(project => project.id === projectId);
     const scope = featureScope(syncSettings.serverUrl, syncSettings.currentUser.organizationId);
     if (!localProject || !ownsProject(localProject, syncSettings.serverUrl, syncSettings.currentUser.organizationId) || activeConflict.scope !== scope) return;
-    if (!isWriterRole(syncSettings.currentUser.role) && resolution !== 'accept_server') return;
+    if (!can(syncSettings.currentUser, 'proposals', 'edit') && resolution !== 'accept_server') return;
     if (activeConflict.reason === 'deleted' && resolution !== 'fork') return;
     // The server keeps every confirmed version in the proposal's history (migration 018), but local changes that never
     // reached it are not there: choosing the cloud version keeps them as a linked copy unless the user declines it. A
     // reader cannot upload a copy (the modal tells them their changes are discarded).
     const keepCopy = resolution === 'fork' || (resolution === 'accept_server' && activeConflict.reason !== 'deleted' && options.keepLocalCopy !== false
-      && isWriterRole(syncSettings.currentUser.role) && !localProject.isDeleted && !historyContentEqual(localProject, serverProject));
+      && can(syncSettings.currentUser, 'proposals', 'edit') && !localProject.isDeleted && !historyContentEqual(localProject, serverProject));
     const canonical: ProjectSimulation = { ...serverProject, organizationId: localProject.organizationId, syncServerUrl: localProject.syncServerUrl, baseVersion: activeConflict.serverVersion, version: activeConflict.serverVersion, syncStatus: 'synced' };
     let next = canonical;
     let copy: ProjectSimulation | undefined;

@@ -9,13 +9,15 @@ import type { MobileSurface } from '../shell/shellMode';
 import type { ProjectSimulation } from '../../types';
 import { proposalActionBlock, proposalCompleteness } from '../../domain/proposalCompleteness';
 import { equipmentTotals, readEquipment } from '../../../shared/equipment';
+import { can, type PermissionSubject } from '../../../shared/permissions';
+import { viewAllowed } from '../session/viewAccess';
 
 export type HomeActionId =
-  | 'summary' | 'proposals' | 'simulator' | 'pdf-preview' | 'quotations' | 'clients' | 'company' | 'catalog' | 'settings'
+  | 'summary' | 'proposals' | 'simulator' | 'pdf-preview' | 'quotations' | 'clients' | 'company' | 'catalog' | 'tariffs' | 'settings'
   | 'new-proposal' | 'scan-datasheet' | 'scan-price-list' | 'proposal-pdf' | 'proposal-link';
 
 /** Nombre del icono (lucide); el componente lo resuelve. */
-export type HomeIcon = 'proposals' | 'simulator' | 'document' | 'quotations' | 'clients' | 'company' | 'catalog' | 'settings' | 'new' | 'datasheet' | 'prices' | 'pdf' | 'link';
+export type HomeIcon = 'proposals' | 'simulator' | 'document' | 'quotations' | 'clients' | 'company' | 'catalog' | 'tariffs' | 'settings' | 'new' | 'datasheet' | 'prices' | 'pdf' | 'link';
 
 export type HomeTarget =
   | { kind: 'view'; view: AppView } | { kind: 'settings'; tab: SettingsTab } | { kind: 'modal'; modal: 'new-proposal' | 'datasheet' | 'price-list' | 'share' };
@@ -40,6 +42,11 @@ export interface HomeContext {
   hasActiveProposal: boolean;
   /** Motivo de `proposalActionBlock` si la propuesta abierta está incompleta. */
   proposalBlockedReason?: string | null;
+  /**
+   * La cuenta con sus permisos por módulo (ADR 0016): lo que no puede ver no se ofrece. Sin ella (o `null`, modo local),
+   * todo.
+   */
+  account?: PermissionSubject | null;
 }
 
 /** Resumen de la propuesta abierta (la franja de estado de la portada y el contexto de la barra superior). */
@@ -47,17 +54,23 @@ export const PROPOSAL_SUMMARY_ACTION: HomeAction = { id: 'summary', label: 'Resu
 
 export const NO_PROPOSAL_REASON = 'Abre una propuesta para usarlo.';
 
-/** Destinos de navegación, en orden. Cotizaciones solo si la organización (o la preferencia local) las tiene activas. */
+/**
+ * Destinos de navegación, en orden. Cotizaciones solo si la organización (o la preferencia local) las tiene activas; cada
+ * vista, solo si la cuenta ve su módulo (`viewAllowed`). Sin Propuestas, Inicio es el aterrizaje con Catálogo y Tarifas.
+ */
 export function homeViewActions(context: HomeContext): HomeAction[] {
   const needsProposal = context.hasActiveProposal ? {} : { disabledReason: NO_PROPOSAL_REASON };
+  const sees = (view: AppView) => viewAllowed(view, context.account);
+  const proposals = can(context.account, 'proposals', 'view');
   const actions: (HomeAction | false)[] = [
-    { id: 'proposals', label: 'Propuestas', icon: 'proposals', target: { kind: 'view', view: 'dashboard' } },
-    { id: 'simulator', label: 'Simulador', icon: 'simulator', target: { kind: 'view', view: 'simulator' }, ...needsProposal },
-    { id: 'pdf-preview', label: 'Vista previa PDF', icon: 'document', target: { kind: 'view', view: 'pdf-preview' }, ...needsProposal },
-    context.quotations && { id: 'quotations', label: 'Cotizaciones', icon: 'quotations', target: { kind: 'view', view: 'quotations-hub' } },
-    { id: 'clients', label: 'Clientes', icon: 'clients', target: { kind: 'view', view: 'clients-hub' } },
+    { id: 'proposals', label: proposals ? 'Propuestas' : 'Inicio', icon: 'proposals', target: { kind: 'view', view: 'dashboard' } },
+    sees('simulator') && { id: 'simulator', label: 'Simulador', icon: 'simulator', target: { kind: 'view', view: 'simulator' }, ...needsProposal },
+    sees('pdf-preview') && { id: 'pdf-preview', label: 'Vista previa PDF', icon: 'document', target: { kind: 'view', view: 'pdf-preview' }, ...needsProposal },
+    context.quotations && sees('quotations-hub') && { id: 'quotations', label: 'Cotizaciones', icon: 'quotations', target: { kind: 'view', view: 'quotations-hub' } },
+    sees('clients-hub') && { id: 'clients', label: 'Clientes', icon: 'clients', target: { kind: 'view', view: 'clients-hub' } },
     { id: 'company', label: 'Empresa', icon: 'company', target: { kind: 'view', view: 'companies-hub' } },
-    { id: 'catalog', label: 'Catálogo', icon: 'catalog', target: { kind: 'settings', tab: 'equipment' } },
+    can(context.account, 'catalog', 'view') && { id: 'catalog', label: 'Catálogo', icon: 'catalog', target: { kind: 'settings', tab: 'equipment' } },
+    !proposals && can(context.account, 'tariffs', 'view') && { id: 'tariffs', label: 'Tarifas', icon: 'tariffs', target: { kind: 'settings', tab: 'tariffs' } },
     { id: 'settings', label: 'Ajustes', icon: 'settings', target: { kind: 'settings', tab: 'account' } },
   ];
   return actions.filter((action): action is HomeAction => !!action);
@@ -68,13 +81,15 @@ export function homeQuickActions(context: HomeContext): HomeAction[] {
   const proposalOutput = !context.hasActiveProposal
     ? { disabledReason: NO_PROPOSAL_REASON }
     : context.proposalBlockedReason ? { disabledReason: context.proposalBlockedReason } : {};
-  return [
-    { id: 'new-proposal', label: 'Nueva propuesta', icon: 'new', target: { kind: 'modal', modal: 'new-proposal' } },
+  const proposals = can(context.account, 'proposals', 'view');
+  const actions: (HomeAction | false)[] = [
+    can(context.account, 'proposals', 'edit') && { id: 'new-proposal', label: 'Nueva propuesta', icon: 'new', target: { kind: 'modal', modal: 'new-proposal' } },
     { id: 'scan-datasheet', label: 'Escanear ficha técnica', title: 'Escanear ficha', icon: 'datasheet', target: { kind: 'modal', modal: 'datasheet' } },
     { id: 'scan-price-list', label: 'Escanear lista de precios', title: 'Escanear precios', icon: 'prices', target: { kind: 'modal', modal: 'price-list' } },
-    { id: 'proposal-pdf', label: 'PDF de la propuesta', short: 'PDF', icon: 'pdf', target: { kind: 'view', view: 'pdf-preview' }, ...proposalOutput },
-    { id: 'proposal-link', label: 'Enlace de la propuesta', short: 'Enlace', icon: 'link', target: { kind: 'modal', modal: 'share' }, ...proposalOutput },
+    proposals && { id: 'proposal-pdf', label: 'PDF de la propuesta', short: 'PDF', icon: 'pdf', target: { kind: 'view', view: 'pdf-preview' }, ...proposalOutput },
+    proposals && { id: 'proposal-link', label: 'Enlace de la propuesta', short: 'Enlace', icon: 'link', target: { kind: 'modal', modal: 'share' }, ...proposalOutput },
   ];
+  return actions.filter((action): action is HomeAction => !!action);
 }
 
 /** Lo que `performHomeAction` necesita del store (`useSimulationStore.getState()` lo cumple). */
@@ -105,7 +120,7 @@ export function performHomeAction(action: HomeAction, store: HomeActionStore): b
   return true;
 }
 
-type HomeState = { projects: readonly ProjectSimulation[]; activeProjectId?: string | null };
+type HomeState = { projects: readonly ProjectSimulation[]; activeProjectId?: string | null; currentUser?: PermissionSubject | null };
 
 /** La propuesta abierta: existe y no está en la papelera. */
 export const activeProposal = (state: HomeState): ProjectSimulation | undefined =>
@@ -114,7 +129,7 @@ export const activeProposal = (state: HomeState): ProjectSimulation | undefined 
 /** Contexto de los accesos a partir del estado del store. */
 export function homeContextFor(state: HomeState, quotations: boolean): HomeContext {
   const active = activeProposal(state);
-  return { quotations, hasActiveProposal: !!active, proposalBlockedReason: active ? proposalActionBlock(active).reason : null };
+  return { quotations, hasActiveProposal: !!active, proposalBlockedReason: active ? proposalActionBlock(active).reason : null, ...(state.currentUser ? { account: state.currentUser } : {}) };
 }
 
 /** Estado de la propuesta abierta para la portada y la barra superior. La potencia solo si hay paneles (nunca un 0 kWp). */
@@ -143,7 +158,7 @@ export function homeProposalStatus(project: ProjectSimulation): HomeProposalStat
 /** Todo lo que pinta la portada (`AssistantHomeView`). */
 export interface HomeModel { greeting: string; proposal: HomeProposalStatus | null; quick: HomeAction[]; }
 
-export function homeModel(state: HomeState & { currentUser?: { name?: string; organizationName?: string } | null }, quotations: boolean): HomeModel {
+export function homeModel(state: HomeState & { currentUser?: (PermissionSubject & { name?: string; organizationName?: string }) | null }, quotations: boolean): HomeModel {
   const context = homeContextFor(state, quotations);
   const active = activeProposal(state);
   const firstName = state.currentUser?.name?.trim().split(/\s+/)[0] ?? '';

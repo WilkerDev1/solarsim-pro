@@ -1,4 +1,7 @@
-import { isWriterRole } from '../../../shared/permissions';
+import { can, type PermissionSubject } from '../../../shared/permissions';
+
+/** Puede subir su versión o una copia: cuenta con Propuestas=Editar (ADR 0016). */
+const proposalWriter = (user: PermissionSubject | null | undefined) => !!user && can(user, 'proposals', 'edit');
 import { trapTabFocus } from './uiPrimitives';
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -19,7 +22,7 @@ export const ConflictResolutionModal: React.FC = () => {
   const dialog = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!activeConflict) return;
-    setChoice(activeConflict.reason !== 'deleted' && !isWriterRole(syncSettings.currentUser?.role) ? 'accept_server' : 'fork');
+    setChoice(activeConflict.reason !== 'deleted' && !proposalWriter(syncSettings.currentUser) ? 'accept_server' : 'fork');
     const previous = document.activeElement as HTMLElement | null;
     dialog.current?.querySelector<HTMLButtonElement>('button')?.focus();
     const overflow = document.body.style.overflow;
@@ -27,7 +30,7 @@ export const ConflictResolutionModal: React.FC = () => {
     return () => { document.body.style.overflow = overflow; previous?.isConnected && previous.focus(); };
   }, [activeConflict?.projectId]);
   if (!activeConflict) return null;
-  const readOnly = !isWriterRole(syncSettings.currentUser?.role);
+  const readOnly = !proposalWriter(syncSettings.currentUser);
   const visibleChoices = activeConflict.reason === 'deleted' ? (readOnly ? [] : [{ id: 'fork' as Choice, title: 'Guardar como nueva', description: 'Crea una propuesta nueva con los cambios de este equipo.' }]) : choices;
   const close = () => setActiveConflict(null);
   const allowed = (id: Choice) => (!readOnly || id === 'accept_server') && (activeConflict.reason !== 'deleted' || id === 'fork');

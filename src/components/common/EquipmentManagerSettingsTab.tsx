@@ -1,4 +1,4 @@
-import { isWriterRole } from "../../../shared/permissions";
+import { can } from "../../../shared/permissions";
 import { trapTabFocus } from "./uiPrimitives";
 import { restrictionText, sessionStatus } from "../../features/session/cloudAccess";
 import { CloudRestrictionHint } from "../../features/session/components/CloudRestrictionHint";
@@ -52,7 +52,7 @@ export const EquipmentManagerSettingsTab: React.FC<EquipmentManagerSettingsTabPr
     })),
   );
 
-  const canEdit = !syncSettings.currentUser || isWriterRole(syncSettings.currentUser.role);
+  const canEdit = can(syncSettings.currentUser, 'catalog', 'edit');
   const mobile = useShellMode() === "mobile";
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedTypeFilter, setSelectedTypeFilter] = useState<"all" | EquipmentType>("all");
@@ -226,7 +226,7 @@ export const EquipmentManagerSettingsTab: React.FC<EquipmentManagerSettingsTabPr
     const activeUser = live.syncSettings.currentUser;
     if (
       activeUser &&
-      (!isWriterRole(activeUser.role) || (existing?.organizationId && existing.organizationId !== activeUser.organizationId) ||
+      (!can(activeUser, 'catalog', 'edit') || (existing?.organizationId && existing.organizationId !== activeUser.organizationId) ||
         (existing?.syncServerUrl && existing.syncServerUrl.trim().replace(/\/+$/, "") !== live.syncSettings.serverUrl.trim().replace(/\/+$/, "")))
     ) {
       setFeedbackMessage({ type: "error", text: "No puedes modificar este modelo en el ámbito actual." });

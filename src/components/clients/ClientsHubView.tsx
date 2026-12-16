@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { CloudRestrictionHint } from '../../features/session/components/CloudRestrictionHint';
 import { ArrowLeft, Plus, RefreshCw, Search, Users } from 'lucide-react';
 import { useShellMode } from '../../features/shell/useShellMode';
-import { canWrite } from '../../../shared/permissions';
+import { can } from '../../../shared/permissions';
 import { CLIENT_KINDS, CLIENT_ROLES, type ClientKind, type ClientRoleFilter } from '../../../shared/clients';
 import { useAssetImage } from '../../features/quotations/assetImages';
 import type { ClientRecord } from '../../types/client';
@@ -41,7 +41,7 @@ function ClientsHub() {
   const [role, setRole] = useState<ClientRoleFilter>('all');
   const [creating, setCreating] = useState(false);
   const [syncing, setSyncing] = useState(false);
-  const readOnly = !canWrite(syncSettings.currentUser);
+  const readOnly = !can(syncSettings.currentUser, 'clients', 'edit');
   const visible = useMemo(() => filterClients(clients, query, kind, role), [clients, query, kind, role]);
   const newLabel = role === 'proveedor' ? 'Nuevo proveedor' : 'Nuevo cliente';
   const counts = useMemo(() => linkedProposalCounts(projects), [projects]);

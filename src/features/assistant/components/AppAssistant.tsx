@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { MessageCircle, X, Maximize2, Minimize2, RotateCcw, Settings, SquarePen, Pencil } from 'lucide-react';
 import { aiReady, type AiAccess } from '../../ai/aiAccess';
 import { useAiAccess } from '../../ai/aiClient';
-import { isAdminRole } from '../../../../shared/permissions';
+import { isAdministrator } from '../../../../shared/permissions';
 import { useSimulationStore } from '../../../store/useSimulationStore';
 import { accessHold } from '../../session/accessGate';
 import { useShallow } from 'zustand/react/shallow';
@@ -137,7 +137,7 @@ export function AssistantPanel({ projectId, belowToolbar, layout, surface = 'cha
   // Las notas de voz se transcriben siempre con Gemini, aunque se converse con Claude.
   const voiceAccess = useAiAccess('gemini');
   const aiProvider = access.provider;
-  const admin = useSimulationStore((s) => isAdminRole(s.syncSettings.currentUser?.role));
+  const admin = useSimulationStore((s) => !!s.syncSettings.currentUser && isAdministrator(s.syncSettings.currentUser));
   const requestSignIn = useSimulationStore((s) => s.requestSignIn);
   // Lo que pasa mientras la nota se decodifica también cuenta (un Detener, una conversación nueva): el estado de la sesión se
   // anota al terminar cada grabación (a mano o por el tope de duración) y viaja con su audio.

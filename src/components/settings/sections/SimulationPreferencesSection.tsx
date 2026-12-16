@@ -70,7 +70,8 @@ export const SimulationPreferencesSection: React.FC = () => {
   // «Margen Bruto Objetivo»: borrador de texto mientras se edita (puede quedar vacío); al salir, vacío ⇒ el de fábrica.
   const [marginDraft, setMarginDraft] = useState<string | null>(null);
   const [isAITariffModalOpen, setIsAITariffModalOpen] = useState(false);
-  const [open, setOpen] = useState(() => allCategories(false));
+  // «Tarifas» (aterrizaje de una cuenta de catálogo, ADR 0016) abre esta sección con el pliego desplegado.
+  const [open, setOpen] = useState(() => ({ ...allCategories(false), cat2: useSimulationStore.getState().settingsActiveTab === 'tariffs' }));
   const toggle = (cat: Category) => setOpen((prev) => ({ ...prev, [cat]: !prev[cat] }));
   const allExpanded = CATEGORIES.every((cat) => open[cat]);
   const panelOptions = equipmentCatalog.filter((e) => e.type === 'panel');

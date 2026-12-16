@@ -4,7 +4,7 @@ import { Loader2 } from 'lucide-react';
 import { useSimulationStore } from '../../../store/useSimulationStore';
 import { currentLocalImportOffer, shouldOfferLocalImport } from '../../../store/slices/localImportSlice';
 import { getWriterLockStatus, subscribeWriterLock } from '../../../platform/webStorageGuard';
-import { isWriterRole } from '../../../../shared/permissions';
+import { can } from '../../../../shared/permissions';
 import { InfoTip } from '../../../components/simulator/params/ui/InfoTip';
 import { canRunBootstrapInTab } from '../accessGate';
 import { downloadLocalBackup } from '../localWorkspaceBackup';
@@ -94,12 +94,12 @@ export const LocalImportDialog: React.FC = () => {
 
 const OpenLocalImportDialog: React.FC<{ onClose: () => void }> = ({ onClose }) => {
   const store = useSimulationStore(useShallow((s) => ({
-    role: s.syncSettings.currentUser?.role, autoSync: s.syncSettings.autoSyncEnabled, isDark: s.sidebarTheme === 'dark',
+    importer: !!s.syncSettings.currentUser && can(s.syncSettings.currentUser, 'proposals', 'edit'), autoSync: s.syncSettings.autoSyncEnabled, isDark: s.sidebarTheme === 'dark',
     importLocalProposals: s.importLocalProposals, declineLocalImport: s.declineLocalImport, acknowledgeReaderLocalImport: s.acknowledgeReaderLocalImport,
   })));
   const online = useOnline();
   const [offer, setOffer] = useState<LocalImportSummary>(() => currentLocalImportOffer(useSimulationStore.getState()));
-  const [stage, setStage] = useState<Stage>(store.role && isWriterRole(store.role) ? 'offer' : 'reader');
+  const [stage, setStage] = useState<Stage>(store.importer ? 'offer' : 'reader');
   const [error, setError] = useState<string | null>(null);
   const titleId = useId();
   const runImport = async () => {

@@ -1,11 +1,12 @@
-import { isWriterRole } from '../../../shared/permissions';
+import { authorizeProposal } from '../../../shared/permissions';
 import type { ProjectSimulation, SyncSettings } from '../../types';
 import { ownsProject } from '../../store/sync/projectReconciliation';
 import { commercialState, type ProposalDecision } from '../../../shared/proposalCommercial';
 export function canEditCommercial(project: ProjectSimulation, session: SyncSettings) {
   return (
     !project.isDeleted && project.syncStatus !== 'conflict' &&
-    (!session.currentUser || (isWriterRole(session.currentUser.role) && ownsProject(project, session.serverUrl, session.currentUser.organizationId)))
+    authorizeProposal(session.currentUser, 'commercial', { isDeleted: !!project.isDeleted }).ok &&
+    (!session.currentUser || ownsProject(project, session.serverUrl, session.currentUser.organizationId))
   );
 }
 export function salesPerformance(projects: ProjectSimulation[], amount: (project: ProjectSimulation) => number) {

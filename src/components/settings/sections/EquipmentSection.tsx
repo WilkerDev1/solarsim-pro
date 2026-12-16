@@ -1,4 +1,4 @@
-import { canWrite } from '../../../../shared/permissions';
+import { can } from '../../../../shared/permissions';
 import React from 'react';
 import { useSimulationStore } from '../../../store/useSimulationStore';
 import { useShallow } from 'zustand/react/shallow';
@@ -8,7 +8,7 @@ export const EquipmentSection: React.FC = () => {
   const isDark = useSimulationStore((s) => s.sidebarTheme === 'dark');
   const { equipmentConflicts, equipmentCatalog, resolveEquipmentConflict, syncSettings } = useSimulationStore(useShallow((s) => ({ equipmentConflicts: s.equipmentConflicts, equipmentCatalog: s.equipmentCatalog, resolveEquipmentConflict: s.resolveEquipmentConflict, syncSettings: s.syncSettings })));
 
-  const canEditCatalog = canWrite(syncSettings.currentUser);
+  const canEditCatalog = can(syncSettings.currentUser, 'catalog', 'edit');
 
   return (
     <section id="sec-catalogo" className="flex flex-col gap-6 scroll-mt-6">

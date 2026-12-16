@@ -1,4 +1,4 @@
-import { isReaderRole } from '../../../shared/permissions';
+import { can } from '../../../shared/permissions';
 import { restrictionText } from '../../features/session/cloudAccess';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -33,7 +33,7 @@ export function ProjectActionsMenu({ project }: { project: ProjectSimulation }) 
   const [position, setPosition] = useState<{ top: number; right: number } | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
-  const readOnly = isReaderRole(syncSettings.currentUser?.role);
+  const readOnly = !can(syncSettings.currentUser, 'proposals', 'edit');
   const close = () => { setPosition(null); triggerRef.current?.focus(); };
   // «Crear cotización» y la última cotización enlazada (solo se calcula con el menú abierto).
   const quotationActions = position

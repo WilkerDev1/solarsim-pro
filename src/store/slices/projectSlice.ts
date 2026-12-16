@@ -14,7 +14,7 @@ import { createNewProposal, newProposalIdentity, settleConsumptionEstimate } fro
 import { effectiveGenericPrice, priceFeatureActive } from './equipmentPriceSlice';
 import { AttachedPDFDocument, CompanyProfile, DocumentCustomization, ProjectSimulation } from '../../types';
 import { historyContentEqual } from '../../../shared/projectHistory';
-import { canWrite } from '../../../shared/permissions';
+import { authorizeProposal, can, type ProposalAction } from '../../../shared/permissions';
 import { contentEqual } from '../sync/projectDifferences';
 import { BENCHMARK_PROJECT } from '../../engine/referenceCase';
 import { INITIAL_PROJECTS, generateNextProjectSequence, generateDuplicateProjectIdentifiers, withoutCustomCredits } from '../initialData';
@@ -57,6 +57,13 @@ export const createProjectSlice: SimulationSlice<ProjectSlice> = (set, get) => {
     const { serverUrl, currentUser } = state.syncSettings;
     return withEquipmentDatasheets(before, after, workspaceCatalog(state.equipmentCatalog, serverUrl, currentUser?.organizationId), new Date().toISOString());
   };
+
+  /**
+   * Guarda por módulo de las acciones sobre una propuesta (ADR 0016): la cuenta necesita el nivel de Propuestas que pide la
+   * acción y la papelera sigue siendo de solo lectura. El bloqueo lo añade la fase P7 (`lock`).
+   */
+  const allowed = (project: ProjectSimulation | undefined, action: ProposalAction): project is ProjectSimulation =>
+    !!project && authorizeProposal(get().syncSettings.currentUser, action, { isDeleted: !!project.isDeleted }).ok;
 
   /** Proposals in the trash are read-only until restored, whatever UI or tool calls the store. */
   const isActiveProjectTrashed = () => !!openProject()?.isDeleted;
@@ -212,7 +219,7 @@ export const createProjectSlice: SimulationSlice<ProjectSlice> = (set, get) => {
 
   updateProjectById: (id, edit, options) => {
     const target = projectById(id);
-    if (!target || target.isDeleted || target.deletedAt) return false;
+    if (!allowed(target, 'edit') || target.deletedAt) return false;
     let wrote = false;
     set((state) => {
       const before = state.projects.find((p) => p.id === id);
@@ -232,7 +239,7 @@ export const createProjectSlice: SimulationSlice<ProjectSlice> = (set, get) => {
 
   setDerivedAnnexes: (id, attachedPdfs) => {
     const project = projectById(id);
-    if (!project || project.isDeleted || project.deletedAt || project.syncStatus === 'conflict' || !canWrite(get().syncSettings.currentUser)) return false;
+    if (!allowed(project, 'edit') || project.deletedAt || project.syncStatus === 'conflict') return false;
     const current = project.customization?.attachedPdfs ?? [];
     // Solo lo derivado: las fichas del catálogo. Un anexo manual (añadido, quitado o cambiado) es una edición del usuario.
     const manual = (list: readonly AttachedPDFDocument[]) => list.filter((annex) => annex.origin !== 'catalog');
@@ -287,6 +294,7 @@ export const createProjectSlice: SimulationSlice<ProjectSlice> = (set, get) => {
 
   createNewProject: (payload) => {
     const state = get();
+    if (!can(state.syncSettings.currentUser, 'proposals', 'edit')) return set({ saveFeedbackMessage: 'Tu cuenta no puede crear propuestas.' });
     const details = typeof payload === 'object' && payload ? payload : undefined;
     const issuer = state.getActiveCompany(); // con la marca de fábrica (nunca «Mi empresa»)
     // F2b (ADR 0009): la fábrica única del dominio, la misma que usan el asistente y los agentes. Aquí solo se leen el
@@ -313,7 +321,7 @@ export const createProjectSlice: SimulationSlice<ProjectSlice> = (set, get) => {
 
   duplicateProject: (id, options) => {
     const original = projectById(id);
-    if (!original) return undefined;
+    if (!allowed(original, 'duplicate')) return undefined;
     const { cleanName, versionSuffix, ...sequence } = generateDuplicateProjectIdentifiers(original, get().projects);
     const user = get().syncSettings.currentUser;
     const cloned: ProjectSimulation = {
@@ -334,7 +342,7 @@ export const createProjectSlice: SimulationSlice<ProjectSlice> = (set, get) => {
   },
 
   moveToTrash: (id) => {
-    if (!projectById(id)) return;
+    if (!allowed(projectById(id), 'trash')) return;
     const now = new Date().toISOString();
     const deletedBy = get().syncSettings.currentUser?.name || 'Ing. Solar';
     settleRemoval([id], edited(id, () => ({ isDeleted: true, deletedAt: now, deletedBy }), now), 'Proyecto movido a la papelera. 🗑️', 2500);
@@ -344,7 +352,7 @@ export const createProjectSlice: SimulationSlice<ProjectSlice> = (set, get) => {
 
   restoreProject: (id) => {
     const target = projectById(id);
-    if (!target) return;
+    if (!allowed(target, 'untrash')) return;
     notify(set, `Proyecto "${target.client?.name || 'Solar'}" restaurado exitosamente. ✨`, 3000, {
       projects: edited(id, () => ({ isDeleted: false, deletedAt: null, deletedBy: null })), activeProjectId: id,
     });
@@ -354,13 +362,13 @@ export const createProjectSlice: SimulationSlice<ProjectSlice> = (set, get) => {
 
   hardDeleteProject: (id) => {
     const target = projectById(id);
-    if (!target) return;
+    if (!allowed(target, 'deletePermanently')) return;
     get().queueProjectDeletion(target);
     settleRemoval([id], get().projects.filter((p) => p.id !== id), 'Proyecto eliminado definitivamente.', 2500);
   },
 
   emptyTrash: () => {
-    const trashed = get().projects.filter((p) => p.isDeleted);
+    const trashed = get().projects.filter((p) => p.isDeleted && allowed(p, 'deletePermanently'));
     if (!trashed.length) return;
     trashed.forEach((project) => get().queueProjectDeletion(project));
     settleRemoval(trashed.map((p) => p.id), get().projects.filter((p) => !p.isDeleted), `Se vació la papelera (${trashed.length} propuesta(s) eliminada(s)).`, 3000);
@@ -422,7 +430,9 @@ export const createProjectSlice: SimulationSlice<ProjectSlice> = (set, get) => {
   },
 
   setProjectStatus: (id, status) => {
-    if (projectById(id)?.status === status) return;
+    // El estado técnico es contenido de la propuesta: pide Editar y una en la papelera no cambia.
+    const project = projectById(id);
+    if (!allowed(project, 'edit') || project.status === status) return;
     notify(set, `Estado actualizado a "${status}"`, 2000, { projects: edited(id, () => ({ status })) });
     syncNow();
   },

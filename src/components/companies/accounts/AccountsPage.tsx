@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Clock, CloudOff, Ellipsis, KeyRound, CirclePause, Plus, Search } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { ACCOUNT_ROLES, type AccountProfile, type AccountRole, type TeamAccount, type TeamAccountStatus } from '../../../../shared/accounts';
-import { isAdminRole } from '../../../../shared/permissions';
+import { isAdministrator } from '../../../../shared/permissions';
 import { accountContext, operationError, removeAccess, resetAccountPassword, updateAccount, type OperationError, type Outcome, type TemporaryOutcome } from '../../../features/accounts/accountOperations';
 import {
   ACCOUNT_STATUSES, NO_FILTERS, ROLE_DESCRIPTIONS, accountActions, accountStatusLabel, createListOrder, filterAccounts, lastAccessText, mergeAccounts, teamSummary, type AccountAction, type AccountFilters,
@@ -53,7 +53,7 @@ export function AccountsPage({ registerLeaveGuard }: { registerLeaveGuard: Regis
     applyAccountProfile: s.applyAccountProfile, knownAccount: s.knownAccount, localUserProfile: s.localUserProfile, validateSession: s.validateSession,
   })));
   const user = store.syncSettings.currentUser;
-  const admin = isAdminRole(user?.role);
+  const admin = !!user && isAdministrator(user);
   const access = useCloudAccess();
   const mobile = useShellMode() === 'mobile';
   const owner = draftOwnerKey(store.workspaceScope, store.syncSettings);

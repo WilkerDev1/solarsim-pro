@@ -802,7 +802,7 @@ await section('AssistantHome', async () => {
   assert.ok(!/mobileSurface/.test(readFileSync(new URL('../store/persistence/serializeSimulationStore.ts', import.meta.url), 'utf8')));
   assert.equal(persisted.activeView, 'dashboard', 'la vista activa sí');
   // ── 6. Portada: saludo, orbe estático, propuesta, tira de acciones rápidas y accesos; sin emojis ──────────────────
-  const user = { name: 'Wilker Capellán', organizationName: 'Electsun' };
+  const user = { name: 'Wilker Capellán', organizationName: 'Electsun', role: 'EDITOR' as const };
   const model = homeModel({ projects: [structuredClone(base)], activeProjectId: base.id, currentUser: user }, true);
   assert.equal(model.greeting, 'Hola, Wilker');
   assert.ok(!('subtitle' in model), 'sin subtítulo de organización sobre el saludo');

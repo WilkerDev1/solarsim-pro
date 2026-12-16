@@ -13,7 +13,7 @@ import { GeminiModelInfo } from '../../../types/aiInvoice';
 import { Sparkles, Key, Eye, EyeOff, CheckCircle2, AlertCircle, RefreshCw, Globe, Server, Cloud, Bot, ChevronDown } from 'lucide-react';
 
 import { AI_PROVIDERS, isAnthropicKeyShape, type AiProvider } from '../../../../shared/organizationAi';
-import { isAdminRole } from '../../../../shared/permissions';
+import { isAdministrator } from '../../../../shared/permissions';
 import { currentOrganizationAiKey } from '../../../features/ai/aiAccess';
 import { createAiClient, openAiClient, useAiAccess } from '../../../features/ai/aiClient';
 import type { LlmClient } from '../../../services/llm/types';
@@ -85,7 +85,7 @@ const AiProviderSettings: React.FC<{ provider: AiProvider; onGeminiModels: (mode
   })));
   const access = useAiAccess(provider);
   const organizationKey = useSimulationStore(useShallow((s) => currentOrganizationAiKey(s, provider)));
-  const isAdmin = isAdminRole(syncSettings.currentUser?.role);
+  const isAdmin = !!syncSettings.currentUser && isAdministrator(syncSettings.currentUser);
   const viaOrganization = access.kind === 'organization';
   // Hasta saber si la organización tiene clave no se enseña la de este dispositivo.
   const checkingOrganization = !!syncSettings.authToken && !!syncSettings.currentUser && (!organizationKey || organizationKey.state === 'loading');

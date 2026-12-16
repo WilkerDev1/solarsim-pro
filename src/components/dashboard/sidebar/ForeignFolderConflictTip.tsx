@@ -1,5 +1,5 @@
 import { Undo2 } from 'lucide-react';
-import { canAdminister } from '../../../../shared/permissions';
+import { isAdministrator } from '../../../../shared/permissions';
 import { useShellMode } from '../../../features/shell/useShellMode';
 import { useSimulationStore } from '../../../store/useSimulationStore';
 import { FOREIGN_FOLDER_CONFLICT_ADMIN_TEXT, FOREIGN_FOLDER_CONFLICT_TEXT } from '../../../utils/folderConflicts';
@@ -11,7 +11,7 @@ import { InfoTip } from '../../simulator/params/ui/InfoTip';
  * para un ADMIN, descartar lo pendiente de esa cuenta: es la salida si su dueña ya no vuelve.
  */
 export function ForeignFolderConflictTip({ folderId, name }: { folderId: string; name: string }) {
-  const isAdmin = useSimulationStore((s) => !!s.syncSettings.currentUser && canAdminister(s.syncSettings.currentUser));
+  const isAdmin = useSimulationStore((s) => !!s.syncSettings.currentUser && isAdministrator(s.syncSettings.currentUser));
   const deleted = useSimulationStore((s) => !!s.folderChanges[folderId]?.serverDeleted);
   const resolveFolderConflict = useSimulationStore((s) => s.resolveFolderConflict);
   const touch = useShellMode() === 'mobile';

@@ -1,5 +1,5 @@
 import { openAiClient } from "../../features/ai/aiClient";
-import { isWriterRole } from '../../../shared/permissions';
+import { can } from '../../../shared/permissions';
 import { PriceCatalogUploadStep } from "./PriceCatalogUploadStep";
 import { PriceCatalogSheetFooter, PriceCatalogSheetHeader } from "./PriceCatalogSheetChrome";
 import { useShellMode } from "../../features/shell/useShellMode";
@@ -40,7 +40,7 @@ export const AIPriceCatalogScannerModal: React.FC = () => {
   const isDark = sidebarTheme === "dark";
   // Móvil: hoja a pantalla completa (100dvh), sin subtítulo ni modelo de IA, un solo scroll y pie fijo con la acción principal.
   const mobile = useShellMode() === "mobile";
-  const canEdit = !syncSettings.currentUser || isWriterRole(syncSettings.currentUser.role);
+  const canEdit = can(syncSettings.currentUser, 'catalog', 'edit');
   // Columna «Actualizar genérico» (ADR 0006 §4): solo con sesión y permiso de escritura.
   const priceState = useSimulationStore(useShallow((s) => ({ syncSettings: s.syncSettings, genericPrices: s.genericPrices, pricePending: s.pricePending })));
   const canSetGeneric = !!priceRecordingContext(priceState);

@@ -2,7 +2,7 @@ import { networkErrorMessage } from '../../features/session/cloudAccess';
 import { passwordChangePending, refusedBySession } from '../../features/session/accessGate';
 import type { CollectionSyncOptions } from '../../services/syncService';
 import type { ApiTransport } from '../../services/apiClient';
-import { canWrite } from '../../../shared/permissions';
+import { SKIPPED_SYNC, syncStepVisible, syncStepWritable, type ModuleSyncStep } from './moduleSync';
 import type { UserProfile } from '../../types';
 import type { SimulationStore } from '../types';
 import { workspaceScope } from './organizationWorkspace';
@@ -49,6 +49,11 @@ type FeedbackKey = 'clientSyncFeedback' | 'folderSyncFeedback' | 'quotationSyncF
 type RunnerOptions = CollectionSyncOptions & { joinRunning?: boolean };
 export interface SyncRunnerSpec<O extends RunnerOptions> {
   feedback: FeedbackKey;
+  /**
+   * Paso de la sincronización por módulo (`moduleSync.ts`, ADR 0016): sin «Ver» la pasada no sale (responde que se omitió);
+   * con solo «Ver» descarga y lo pendiente espera sin enviarse.
+   */
+  step: ModuleSyncStep;
   texts: { signIn: string; failed: string };
   /** Con la contraseña temporal pendiente no sale nada: lo que falte espera al cambio, sin marcarse como rechazado. */
   holdWithTemporaryPassword?: boolean;
@@ -72,6 +77,8 @@ export function createSyncRunner<O extends RunnerOptions = RunnerOptions>(set: S
       return running.promise;
     }
     if (!user || !syncSettings.authToken) return Promise.resolve({ success: false, message: spec.texts.signIn });
+    if (!syncStepVisible(user, spec.step)) return Promise.resolve({ ...SKIPPED_SYNC });
+    if (!options.pullOnly && !syncStepWritable(user, spec.step)) options = { ...options, pullOnly: true };
     const scope = workspaceScope(syncSettings);
     const current = () => {
       const { sessionGeneration, syncSettings: live } = get();
@@ -132,6 +139,8 @@ type Change = Omit<Command, 'id'> & { revision: string; serverDeleted?: boolean 
 interface View<T> { items: T[]; changes: Record<string, Change>; queue: Command[]; feedback: string | null; active: string | null }
 
 export interface FullListSpec<T extends Item> {
+  /** Módulo de la colección (`moduleSync.ts`): decide si se descarga, si se envía y si se puede editar (`writable`). */
+  step: ModuleSyncStep;
   fields: {
     items: 'clients' | 'folders'; changes: 'clientChanges' | 'folderChanges'; queue: 'clientDeletionQueue' | 'folderDeletionQueue';
     feedback: 'clientSyncFeedback' | 'folderSyncFeedback'; active: 'activeClientId' | 'activeFolderId';
@@ -179,7 +188,7 @@ export function createFullListCollection<T extends Item>(set: Set, get: Get, spe
   };
 
   const sync = createSyncRunner(set, get, {
-    feedback: fields.feedback, texts: spec.texts, rerun: spec.rerun,
+    feedback: fields.feedback, step: spec.step, texts: spec.texts, rerun: spec.rerun,
     pass: async (session) => {
       const { user, serverUrl, options, ensure, own, token } = session;
       const transport = spec.api.transport(serverUrl, token, options);
@@ -283,7 +292,7 @@ export function createFullListCollection<T extends Item>(set: Set, get: Get, spe
     sync,
     publish,
     unlinked,
-    writable: () => canWrite(account()),
+    writable: () => syncStepWritable(account(), spec.step),
     /** Cambios con una revisión nueva de `id`; conserva la base de uno ya pendiente. */
     dirty: (id: string, item?: T): Partial<SimulationStore> => {
       const { changes } = read(get());

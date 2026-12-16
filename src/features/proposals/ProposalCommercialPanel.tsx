@@ -1,4 +1,4 @@
-import { isAdminRole } from '../../../shared/permissions';
+import { isAdministrator } from '../../../shared/permissions';
 import { useEffect, useState } from 'react';
 import { Plus, X } from 'lucide-react';
 import { PROPOSAL_DECISIONS, commercialState, type ProposalDecision, type ProposalCommercialReport } from '../../../shared/proposalCommercial';
@@ -26,7 +26,7 @@ export function ProposalCommercialPanel({ project }: { project: ProjectSimulatio
     let alive = true;
     const generation = state.sessionGeneration;
     setMembers([]);
-    if (state.syncSettings.authToken && isAdminRole(state.syncSettings.currentUser?.role))
+    if (state.syncSettings.authToken && !!state.syncSettings.currentUser && isAdministrator(state.syncSettings.currentUser))
       void SyncService.getCompanyUsers(state.syncSettings.serverUrl, state.syncSettings.authToken).then((result) => {
         if (alive && generation === useSimulationStore.getState().sessionGeneration && result.success)
           setMembers(result.users.filter((user) => user.isActive !== false));
