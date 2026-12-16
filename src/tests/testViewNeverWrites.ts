@@ -87,6 +87,38 @@ await section('las fichas derivadas al ver el PDF no cuentan como edición', () 
   assert.equal(autosyncs, 1);
 });
 
+await section('cambiar de equipo con la vista PDF cerrada: la ficha correcta viaja con esa edición', () => {
+  // Hasta ahora la subida llevaba la ficha del equipo anterior y la corrección de la vista PDF quedaba solo en local.
+  const other = { ...(item as object), id: 'eq-ficha-2', modelSeries: 'G', displayName: 'Módulo nuevo con ficha', powerW: 650, datasheetAssetId: 'asset-ficha-2' } as never;
+  const withOldSheet = synced();
+  const visibleBefore = workspaceCatalog([item], SERVER, ORG);
+  withOldSheet.customization = { attachedPdfs: applyAnnexPlan({}, planDatasheetAnnexes(withOldSheet, visibleBefore), NOW, new Set()).attachedPdfs };
+  setup(withOldSheet);
+  store.setState({ equipmentCatalog: [...store.getState().equipmentCatalog, other] });
+  store.getState().setActiveProject('p-synced', 'simulator');
+  assert.deepEqual(current().customization!.attachedPdfs!.map((a) => a.sourceDatasheetKey), ['asset-ficha-1']);
+  const committed = store.getState().commitProjectEdits('p-synced', [{ path: 'specs.panels[0].catalogItemId', value: 'eq-ficha-2' }], { source: 'user' } as never);
+  assert.equal(committed.ok, true, JSON.stringify(committed));
+  assert.equal(current().syncStatus, 'pending');
+  assert.deepEqual(current().customization!.attachedPdfs!.map((a) => a.sourceDatasheetKey), ['asset-ficha-2'], 'lo que se sube lleva la ficha del equipo nuevo');
+  assert.equal(autosyncs, 1);
+  // Abrir después la vista PDF ya no tiene nada que corregir: no escribe.
+  const after = current();
+  const visible = workspaceCatalog(store.getState().equipmentCatalog, SERVER, ORG);
+  assert.equal(applyAnnexPlan(after.customization ?? {}, planDatasheetAnnexes(after, visible), NOW, unresolvedEquipmentIds(after, visible)).changed, false);
+  // Deshacer devuelve el equipo y su ficha a la vez.
+  store.getState().undo();
+  assert.deepEqual(current().customization!.attachedPdfs!.map((a) => a.sourceDatasheetKey), ['asset-ficha-1']);
+  // Lo mismo por el camino del dock que no usa rutas (`updateSpecs`).
+  store.getState().updateSpecs({ panels: current().specs.panels!.map((g) => ({ ...g, catalogItemId: 'eq-ficha-2' })) });
+  assert.deepEqual(current().customization!.attachedPdfs!.map((a) => a.sourceDatasheetKey), ['asset-ficha-2']);
+  // Una edición que no toca equipos (margen, cliente…) no reescribe anexos.
+  const margin = current().specs.saleMarginMultiplier ?? 1.3;
+  const annexes = current().customization!.attachedPdfs;
+  store.getState().commitProjectEdits('p-synced', [{ path: 'specs.saleMarginMultiplier', value: margin + 0.1 }], { source: 'user' } as never);
+  assert.equal(current().customization!.attachedPdfs, annexes, 'mismo arreglo: no se tocó');
+});
+
 await section('una propuesta en la papelera o en conflicto no recibe fichas derivadas', () => {
   setup({ ...synced(), isDeleted: true });
   assert.equal(store.getState().setDerivedAnnexes('p-synced', [{ id: 'att-catalog-x', fileName: 'x.pdf', fileSize: 0, pageCount: 1, title: 'x', uploadedAt: NOW, enabled: true, addToTableOfContents: true, origin: 'catalog' }]), false);

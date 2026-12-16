@@ -89,6 +89,25 @@ export function applyAnnexPlan(
   return { attachedPdfs: [...kept, ...additions], changed: true };
 }
 
+/**
+ * Las fichas automáticas de una edición real que cambia los equipos (modelo, cantidad, grupos): se recalculan sobre el
+ * proyecto editado y viajan con esa misma escritura (sello, subida y deshacer), así lo sincronizado nunca lleva la ficha
+ * del equipo anterior. Una edición que no toca los equipos devuelve `after` sin cambios. Puro.
+ */
+export function withEquipmentDatasheets(
+  before: ProjectSimulation,
+  after: ProjectSimulation,
+  catalog: SolarEquipmentItem[],
+  nowIso: string,
+): ProjectSimulation {
+  if (after.isDeleted || before.specs === after.specs) return after;
+  const equipment = (project: ProjectSimulation) =>
+    JSON.stringify([getProjectPanels(project.specs), getProjectInverters(project.specs), getProjectBatteries(project.specs)]);
+  if (equipment(before) === equipment(after)) return after;
+  const result = applyAnnexPlan(after.customization ?? {}, planDatasheetAnnexes(after, catalog), nowIso, unresolvedEquipmentIds(after, catalog));
+  return result.changed ? { ...after, customization: { ...(after.customization ?? {}), attachedPdfs: result.attachedPdfs } } : after;
+}
+
 /** Removing an automatic annex dismisses its datasheet; removing a manual one only removes it. */
 export function dismissAnnex(state: AnnexState, attachmentId: string): { attachedPdfs: AttachedPDFDocument[]; dismissedDatasheetKeys?: string[] } {
   const current = state.attachedPdfs ?? [];
