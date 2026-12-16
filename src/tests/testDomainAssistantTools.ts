@@ -41,6 +41,10 @@ import { createAssistantSession, type SessionAssistantMessage } from '../feature
 import { AssistantTurnDetails } from '../features/assistant/components/AssistantTurnDetails';
 import { createNewProposal, isConsumptionEstimated } from '../domain/newProposal';
 import { section, finish, resetEachSection } from './support/testKitA';
+import { agentToolPermission } from '../../shared/agentTools/toolPermissions';
+import { APP_ASSISTANT_TOOL_PERMISSIONS, assistantToolPermission } from '../features/agentTools/appAssistant/toolPermissions';
+import { ASSISTANT_APP_VIEWS, resolveNavigation } from '../features/agentTools/appAssistant/navigation';
+import { ROLE_MODULE_DEFAULTS, type ModulePermissions } from '../../shared/permissions';
 
 resetEachSection(useSimulationStore);
 
@@ -1753,7 +1757,8 @@ await section('AssistantSalesFixes', async () => {
     for (const call of [['edit_proposal', { proposalId, ops: OPS[1] }], ['undo_change', { proposalId }]] as const) {
       const denied = await run(call[0], call[1]);
       assert.equal(denied.status, 'error');
-      assert.match(denied.error!.message, /solo puede consultar/);
+      assert.equal(denied.error!.code, 'module_forbidden');
+      assert.match(denied.error!.message, /no tiene acceso de «Editar» en Propuestas/);
       assert.doesNotMatch(denied.error!.message, /papelera|conflicto/);
     }
     const asked = await run('edit_proposal', { proposalId, ops: OPS[1], previewOnly: true });
@@ -2203,6 +2208,103 @@ await section('CoverageAndRelativeEdits', async () => {
   // Margen relativo es un lote de precios, como set_margin_pct; el consumo no.
   assert.equal(operationsTouchPricing([{ op: 'adjust', what: 'margin', delta: 5 }]), true);
   assert.equal(operationsTouchPricing([{ op: 'adjust', what: 'consumption', delta: 5 }]), false);
+});
+
+await section('AssistantModulePermissions', async () => {
+  // P6 (ADR 0016): el conjunto se ofrece por módulo y nivel de la cuenta; al ejecutar se vuelve a comprobar, y sobre la
+  // propuesta concreta decide `authorizeProposal` (papelera y bloqueo) con su código y su mensaje.
+  let seq = 0;
+  const run = (name: string, args: Record<string, unknown>) => executeAssistantToolset({ name, args }, { source: 'app-assistant', owner: assistantOwner(), turnId: 'turn-perm', callId: `perm-${++seq}` });
+  const names = () => listAssistantToolset().map((d) => d.name);
+  const kindOf = (name: string) => appAssistantToolDefinitions().find((d) => d.name === name)!.kind;
+  const as = (role: string, permissions?: Partial<ModulePermissions>) => {
+    enterSyntheticOrganization('EDITOR');
+    store.setState((st) => ({ syncSettings: { ...st.syncSettings, currentUser: { ...st.syncSettings.currentUser!, role, ...(permissions ? { permissions: { ...ROLE_MODULE_DEFAULTS.EDITOR, ...permissions } } : {}) } as never } }));
+  };
+  // ── 0. Cobertura: cada herramienta del conjunto tiene requisito, del mapa compartido o del de cliente (sin solaparse) ─
+  for (const name of APP_ASSISTANT_TOOLSET) assert.ok(assistantToolPermission(name), `${name} sin requisito de permisos`);
+  for (const [name, entry] of Object.entries(APP_ASSISTANT_TOOL_PERMISSIONS)) {
+    assert.equal(agentToolPermission(name), undefined, `${name} ya está en el mapa compartido`);
+    assert.ok((APP_ASSISTANT_TOOLSET as readonly string[]).includes(name), `${name} no está en el conjunto`);
+    // Lectura pide Ver; lo demás, Editar. Excepción: edit_proposal también es la vista previa de una cuenta que solo consulta.
+    if (name !== 'edit_proposal') assert.equal(entry.level, kindOf(name) === 'read' ? 'view' : 'edit', `${name}: nivel según su tipo`);
+  }
+  // ── 1. Sin cuenta (modo local) y EDITOR/ADMIN: el conjunto entero, como antes ──────────────────────────────────────────
+  resetEvalStore();
+  assert.deepEqual(names(), [...APP_ASSISTANT_TOOLSET]);
+  for (const role of ['EDITOR', 'ADMIN']) { as(role); assert.deepEqual(names(), [...APP_ASSISTANT_TOOLSET], role); }
+  // ── 2. CATALOGO: solo catálogo y tarifas (y lo que no es de ningún módulo) ──────────────────────────────────────────────
+  resetEvalStore();
+  const proposalId = await seedFreshProposal();
+  as('CATALOGO');
+  const catalogOnly = names();
+  for (const name of catalogOnly) assert.ok(['catalog', 'tariffs', null].includes(assistantToolPermission(name)!.module), `CATALOGO no ve ${name}`);
+  for (const name of ['search_equipment', 'list_supplier_offers', 'get_tariffs', 'scan_document', 'apply_scan_draft']) assert.ok(catalogOnly.includes(name), `CATALOGO ve ${name}`);
+  for (const name of ['search_projects', 'get_proposal_state', 'create_proposal', 'edit_proposal', 'search_clients', 'link_proposal_to_client', 'publish_proposal_link'])
+    assert.ok(!catalogOnly.includes(name), `CATALOGO no ve ${name}`);
+  const forbidden = await run('get_proposal_state', { proposalId });
+  assert.equal(forbidden.status, 'error');
+  assert.equal(forbidden.error?.code, 'module_forbidden');
+  assert.match(forbidden.error!.message, /Propuestas/);
+  assert.equal((await run('search_projects', {})).error?.code, 'module_forbidden');
+  assert.equal((await run('get_tariffs', {})).status, 'ok', 'tarifas sí');
+  // Navegar: solo vistas de sus módulos; la declaración ya no ofrece las demás.
+  const navigation = listAssistantToolset().find((d) => d.name === 'navigate_app_view')!;
+  const views = (navigation.inputSchema.properties!.view as { enum: string[] }).enum;
+  assert.ok(!views.includes('dashboard') && !views.includes('quotations-hub') && !views.includes('clients-hub') && !views.includes('trash'), views.join(','));
+  assert.ok(views.includes('settings'));
+  const refused = await run('navigate_app_view', { view: 'dashboard' });
+  assert.equal(refused.error?.code, 'module_forbidden');
+  // ── 3. LECTOR: sin escritura (edit_proposal queda solo para la vista previa) ───────────────────────────────────────────
+  as('LECTOR');
+  for (const name of names()) assert.ok(kindOf(name) === 'read' || name === 'edit_proposal', `LECTOR no ve ${name}`);
+  assert.ok(names().includes('search_projects') && names().includes('get_proposal_state'));
+  assert.equal((await run('edit_proposal', { proposalId, ops: [{ op: 'set_margin_pct', pct: 30 }], previewOnly: true })).status, 'ok', 'vista previa');
+  const write = await run('edit_proposal', { proposalId, ops: [{ op: 'set_margin_pct', pct: 30 }] });
+  assert.equal(write.error?.code, 'module_forbidden');
+  assert.match(write.error!.message, /no tiene acceso de «Editar» en Propuestas/);
+  // ── 4. Excepciones por cuenta: Cotizaciones y Clientes en Sin acceso ocultan lo suyo ───────────────────────────────────
+  as('EDITOR', { quotations: 'none' });
+  const noQuotations = listAssistantToolset().find((d) => d.name === 'navigate_app_view')!;
+  const quoteViews = (noQuotations.inputSchema.properties!.view as { enum: string[] }).enum;
+  assert.ok(!quoteViews.some((v) => v.startsWith('quotation')), quoteViews.join(','));
+  assert.equal((await run('navigate_app_view', { view: 'quotations-hub' })).error?.code, 'module_forbidden');
+  assert.match(buildSystemInstruction('app-assistant', { tools: listAssistantToolset(), permissions: { ...ROLE_MODULE_DEFAULTS.EDITOR, quotations: 'none' } }), /Sin acceso: Cotizaciones/);
+  as('EDITOR', { clients: 'none' });
+  assert.ok(!names().includes('search_clients') && !names().includes('link_proposal_to_client'));
+  assert.ok(names().includes('edit_proposal'));
+  // Lo vivo no toca la capa 1 ni cambia nada sin restricciones.
+  assert.equal(buildSystemInstruction('app-assistant', { permissions: ROLE_MODULE_DEFAULTS.EDITOR }), buildSystemInstruction('app-assistant'));
+  assert.ok(buildSystemInstruction('app-assistant', { permissions: ROLE_MODULE_DEFAULTS.LECTOR }).startsWith(buildSystemInstruction('mcp')));
+  // Navegación pura: sin `canView` todo como antes; con él, por módulo.
+  const state = { isProposalVisible: () => true, isQuotationVisible: () => true, features: { quotations: true, clientsDirectory: true } };
+  assert.ok(ASSISTANT_APP_VIEWS.every((view) => resolveNavigation({ view, proposalId: 'p', quotationId: 'q' }, state).ok));
+  assert.equal(resolveNavigation({ view: 'clients-hub' }, { ...state, canView: (m) => m !== 'clients' }).ok, false);
+  assert.equal(resolveNavigation({ view: 'settings', settingsTab: 'equipment' }, { ...state, canView: (m) => m !== 'catalog' }).ok, false);
+  // ── 5. Re-chequeo al ejecutar y al confirmar ───────────────────────────────────────────────────────────────────────────
+  as('EDITOR');
+  assert.ok(names().includes('set_proposal_status'));
+  const queued = await run('set_proposal_status', { id: proposalId, status: 'Final' });
+  assert.equal(queued.status, 'pending_confirmation');
+  as('EDITOR', { proposals: 'view' });
+  assert.ok(!names().includes('set_proposal_status'), 'ya no se ofrece');
+  assert.equal(s().confirmAgentAction(queued.actionId!).success, false, 'al confirmar manda el permiso de ahora');
+  assert.notEqual(projectOf(proposalId).status, 'Final');
+  assert.equal((await run('set_document_texts', { proposalId, texts: [{ key: 'cover.title', text: 'X' }] })).error?.code, 'module_forbidden');
+  // ── 6. Papelera y bloqueo: el código y el mensaje de authorizeProposal ─────────────────────────────────────────────────
+  as('EDITOR');
+  store.setState((st) => ({ projects: st.projects.map((p) => (p.id === proposalId ? { ...p, isDeleted: true } : p)) }));
+  const trashed = await run('edit_proposal', { proposalId, ops: [{ op: 'set_margin_pct', pct: 30 }] });
+  assert.equal(trashed.error?.code, 'proposal_trashed');
+  assert.match(trashed.error!.message, /papelera/);
+  assert.equal((await run('move_proposal_to_trash', { id: proposalId })).error?.code, 'proposal_trashed');
+  store.setState((st) => ({ projects: st.projects.map((p) => (p.id === proposalId ? { ...p, isDeleted: false, lock: { lockedAt: stamp, lockedById: 'u-admin', lockedByName: 'Admin' } } : p)) }));
+  const locked = await run('edit_proposal', { proposalId, ops: [{ op: 'set_margin_pct', pct: 30 }] });
+  assert.equal(locked.error?.code, 'proposal_locked');
+  assert.match(locked.error!.message, /bloqueada por un administrador/);
+  assert.equal((await run('set_commercial_status', { id: proposalId, status: 'approved' })).status, 'pending_confirmation', 'el seguimiento comercial sigue permitido');
+  as('ADMIN');
+  assert.notEqual((await run('edit_proposal', { proposalId, ops: [{ op: 'set_margin_pct', pct: 30 }] })).error?.code, 'proposal_locked', 'ADMIN edita una bloqueada');
 });
 
 finish();

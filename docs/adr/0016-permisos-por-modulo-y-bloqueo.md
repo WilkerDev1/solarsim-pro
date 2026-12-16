@@ -1,6 +1,6 @@
 # ADR 0016: permisos por módulo y bloqueo de propuestas
 
-Estado: aceptado; núcleo compartido (fase P1) hecho. La API, el cliente y el MCP remoto lo aplican en las fases P2–P8; hasta entonces nada cambia de conducta.
+Estado: aceptado; núcleo compartido (fase P1) y herramientas del asistente y del MCP local (fase P6) hechos. La API, el resto del cliente y el MCP remoto lo aplican en las demás fases (P2–P8).
 
 ## Contexto
 
@@ -31,7 +31,7 @@ Los permisos eran todo o nada por rol (ADMIN, EDITOR, LECTOR; `isWriterRole`, `i
 
 **El bloqueo** (`shared/projectLock.ts`): `ProposalLock { lockedAt, lockedById, lockedByName }`. Lo fija solo un ADMIN y vive en columnas de `projects` (migración 019, fase P2), no en el documento: no se copia al duplicar ni al bifurcar, y restaurar el historial no lo toca. `changesLockedContent(before, after)` compara el contenido del historial (`historyContent`) sin los campos exentos (`LOCK_EXEMPT_FIELDS`: `commercial`, `clientId`, `folderId`, `proposalLink`) y conservando `isDeleted`; sellos, versión, autoría, estado de sincronización y el propio `lock` no cuentan. `lock` es un campo técnico del historial; bloquear y desbloquear dejan entradas propias `locked` y `unlocked` («Propuesta bloqueada», «Propuesta desbloqueada»; un cliente anterior las muestra como «Cambios»).
 
-**Herramientas de agentes**: `shared/agentTools/toolPermissions.ts` da a cada herramienta compartida su `{ module, level, proposalIntent? }`, aparte de `definitions.ts` para no tocar el contrato congelado. `agentToolAllowed(subject, name)` dice si se ofrece; quien la ejecuta comprueba además `authorizeProposal` con el `proposalIntent` sobre la propuesta concreta.
+**Herramientas de agentes**: `shared/agentTools/toolPermissions.ts` da a cada herramienta compartida su `{ module, level, proposalIntent? }`, aparte de `definitions.ts` para no tocar el contrato congelado. `agentToolAllowed(subject, name)` dice si se ofrece; quien la ejecuta comprueba además `authorizeProposal` con el `proposalIntent` sobre la propuesta concreta. En el cliente (P6) lo aplica `src/features/agentTools/toolAccess.ts`: filtra lo que se anuncia, vuelve a comprobar al ejecutar, confirmar y deshacer, y decide sobre la propuesta en un solo punto (`proposalDecision`, que lee `lock` si viene); las herramientas propias del asistente de la app tienen su mapa en `appAssistant/toolPermissions.ts`. El panel del MCP remoto solo ofrece el alcance `write` con Editar en algún módulo y muestra qué módulos alcanzará el token ([AGENT_TOOLS.md](../AGENT_TOOLS.md#permisos-por-módulo-de-la-cuenta)).
 
 **Predicados heredados**: `isWriterRole`, `isAdminRole`, `isReaderRole`, `canWrite` y `canAdminister` siguen igual para ADMIN, EDITOR, LECTOR y VIEWER y quedan `@deprecated` hasta que la fase P7 deje sus llamadas en cero. Con CATALOGO no escriben: no es escritor ni administrador, e `isReaderRole('CATALOGO')` es verdadero, así que un chequeo que solo frena a lectores también lo frena. `ACCOUNT_ROLES` (`shared/accounts.ts`) sigue con tres roles y ninguna ruta acepta CATALOGO hasta P2; la API trata hoy un rol desconocido como LECTOR.
 

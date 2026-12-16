@@ -43,13 +43,13 @@ const getClient: NativeHandler = (args) => {
 };
 
 const createClient: NativeHandler = (args) => {
-  requireWriter();
+  requireWriter('clients');
   const input = { kind: 'empresa', ...pickInput(args), name: String(args.name) };
   return ready({
     title: `Nuevo cliente: ${input.name}`, targetType: 'client',
     changes: Object.entries(input).filter(([, v]) => v).map(([k, v]) => ({ label: k, value: String(v).slice(0, 120) })),
     execute() {
-      requireWriter();
+      requireWriter('clients');
       const result = store().createClientRecord(input as Parameters<ReturnType<typeof store>['createClientRecord']>[0]);
       if (!result.ok) throw new Error(result.error);
       // The directory syncs with CAS; removing a client is a separate, confirmed action (delete_client).
@@ -59,7 +59,7 @@ const createClient: NativeHandler = (args) => {
 };
 
 const updateClient: NativeHandler = (args) => {
-  requireWriter();
+  requireWriter('clients');
   const client = findClient(args.id);
   const updates = pickInput(args);
   if (!Object.keys(updates).length) throw new Error('Indica al menos un campo a cambiar.');
@@ -67,7 +67,7 @@ const updateClient: NativeHandler = (args) => {
     title: `Cliente ${client.name}`, targetType: 'client',
     changes: Object.entries(updates).map(([k, v]) => ({ label: k, value: `${String((client as unknown as Record<string, unknown>)[k] ?? '')} → ${v}`.slice(0, 160) })),
     execute() {
-      requireWriter();
+      requireWriter('clients');
       const result = store().updateClientRecord(client.id, updates);
       if (!result.ok) throw new Error(result.error);
       return { targetId: client.id };
@@ -77,24 +77,24 @@ const updateClient: NativeHandler = (args) => {
 
 /** Links (or unlinks with clientId null) a proposal; the printed client data in the document never changes. */
 const linkProposal: NativeHandler = (args) => {
-  const project = requireEditableProject(args.proposalId);
+  const project = requireEditableProject(args.proposalId, 'linkClient');
   const clientId: string | null = args.clientId ?? null;
   const client = clientId ? findClient(clientId) : undefined;
   const code = project.client.projectId || project.id;
   return readyProject(client ? `Enlazar ${code} con ${client.name}` : `Desenlazar cliente de ${code}`,
     [{ label: 'Cliente del directorio', value: client?.name ?? '(ninguno)' }],
-    () => editProject(args.proposalId, ['clientId'], (current) => store().linkProposalToClient(current.id, clientId)));
+    () => editProject(args.proposalId, ['clientId'], (current) => store().linkProposalToClient(current.id, clientId), 'linkClient'));
 };
 
 const deleteClient: NativeHandler = (args) => {
-  requireWriter();
+  requireWriter('clients');
   const client = findClient(args.id);
   const linked = clientProposals(visibleAssistantProjects(), client.id).length;
   return ready({
     title: `Eliminar cliente ${client.name}`, targetType: 'client',
     changes: [{ label: 'Propuestas enlazadas', value: `${linked} (se desenlazan; sus datos impresos no cambian)` }],
     execute() {
-      requireWriter();
+      requireWriter('clients');
       if (!store().deleteClientRecord(client.id)) throw new Error('No se pudo eliminar el cliente.');
       return { targetId: client.id };
     },

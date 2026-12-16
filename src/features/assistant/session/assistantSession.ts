@@ -33,6 +33,7 @@ import { assistantTurnContext } from '../../../../shared/agentTools/rules';
 import { ALREADY_RESOLVED, confirmationContext, confirmsTool, isChatConfirmation, isDestructiveTool, mergeButtonOutcomes, NO_CONFIRMATION, noButtonOutcomes, noteButtonConfirm, noteButtonFailure, type ButtonOutcomes, type ChatConfirmation } from './chatConfirmation';
 import type { LlmClient, LlmContent, LlmPart, LlmToolDeclaration } from '../../../services/llm/types';
 import { listAssistantToolset, executeAssistantToolset, type AssistantToolResponse } from '../../agentTools/appAssistant/toolset';
+import { agentModulePermissions } from '../../agentTools/toolAccess';
 import { buildSystemInstruction } from '../../agentTools/appAssistant/instructions';
 import { setAssistantToolPorts } from '../../agentTools/appAssistant/ports';
 import { undoAssistantActivity } from '../../agentTools/appAssistant/handlers';
@@ -266,7 +267,7 @@ export function createAssistantSession(initial: AssistantSessionDeps = {}): Assi
       const fallbackModel = fallbackModelForProvider(s.aiProvider, model);
       // Fijos para todo el turno.
       const tools = listAssistantToolset();
-      const systemInstruction = buildSystemInstruction('app-assistant', { tools });
+      const systemInstruction = buildSystemInstruction('app-assistant', { tools, permissions: agentModulePermissions() });
       let inlineBudget = INLINE_ATTACHMENT_BUDGET;
       // Desde aquí los adjuntos del mensaje son archivos de la conversación: las herramientas ya pueden resolverlos.
       markChatFilesSent(files.map((f) => f.id));

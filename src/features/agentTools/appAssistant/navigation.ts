@@ -4,7 +4,12 @@
  * contra el estado (propuesta activa o visible, cotización visible, lo que oculta la organización) y devuelve el efecto que
  * la app aplica (`ports.navigate`) o el motivo del rechazo. Navegar nunca cierra la conversación (vive en la sesión, fuera
  * de React) ni cambia la propuesta activa, salvo que se pida abrir otra propuesta.
+ *
+ * Permisos por módulo (ADR 0016): una vista de un módulo sin acceso (`canView`) no se ofrece en la declaración
+ * (`navigationTargets` recorta su lista) y se rechaza con `module_forbidden`. Sin `canView`, todo como antes.
  */
+import { MODULE_LABELS, type PermissionModule } from '../../../../shared/permissions';
+
 export const ASSISTANT_APP_VIEWS = [
   'dashboard', 'project-hub', 'simulator', 'pdf-preview', 'quotations-hub', 'quotation-editor', 'quotation-library',
   'clients-hub', 'companies-hub', 'trash', 'settings',
@@ -18,6 +23,23 @@ const PROPOSAL_VIEWS: readonly AssistantAppView[] = ['project-hub', 'simulator',
 const QUOTATION_VIEWS: readonly AssistantAppView[] = ['quotations-hub', 'quotation-editor', 'quotation-library'];
 /** Vistas en las que el panel del asistente no se ve (un modal o la papelera encima): el turno sigue, el chat reaparece al salir. */
 const CHAT_HIDDEN_VIEWS: readonly AssistantAppView[] = ['settings', 'trash'];
+
+/** Módulo que pide cada vista (al menos Ver); las que no están aquí no piden ninguno (Empresa y marca, Ajustes). */
+const VIEW_MODULE: Partial<Record<AssistantAppView, PermissionModule>> = {
+  dashboard: 'proposals', 'project-hub': 'proposals', simulator: 'proposals', 'pdf-preview': 'proposals', trash: 'proposals',
+  'quotations-hub': 'quotations', 'quotation-editor': 'quotations', 'quotation-library': 'quotations', 'clients-hub': 'clients',
+};
+/** Pestañas de Ajustes de un módulo: la del catálogo de equipos. */
+const SETTINGS_TAB_MODULE: Partial<Record<AssistantSettingsTab, PermissionModule>> = { equipment: 'catalog' };
+
+/** Vistas y pestañas de Ajustes que la cuenta puede abrir (las listas completas si puede verlo todo). */
+export function navigationTargets(canView: (module: PermissionModule) => boolean): { views: AssistantAppView[]; settingsTabs: AssistantSettingsTab[] } {
+  const reachable = (module: PermissionModule | undefined) => !module || canView(module);
+  return {
+    views: ASSISTANT_APP_VIEWS.filter((view) => reachable(VIEW_MODULE[view])),
+    settingsTabs: ASSISTANT_SETTINGS_TABS.filter((tab) => reachable(SETTINGS_TAB_MODULE[tab])),
+  };
+}
 
 export const VIEW_LABELS: Readonly<Record<AssistantAppView, string>> = {
   dashboard: 'Propuestas', 'project-hub': 'Resumen de la propuesta', simulator: 'Simulador', 'pdf-preview': 'Documento de la propuesta',
@@ -35,9 +57,11 @@ export interface NavigationState {
   isQuotationVisible(id: string): boolean;
   /** Política efectiva (la organización manda sobre lo local). */
   features: { quotations: boolean; clientsDirectory: boolean };
+  /** ¿Puede la cuenta ver el módulo? Sin él, todos (espacio local o pruebas puras). */
+  canView?: (module: PermissionModule) => boolean;
 }
 
-export type NavigationRejection = 'unknown_view' | 'needs_proposal' | 'needs_quotation' | 'hidden_by_organization' | 'invalid_settings_tab';
+export type NavigationRejection = 'unknown_view' | 'needs_proposal' | 'needs_quotation' | 'hidden_by_organization' | 'invalid_settings_tab' | 'module_forbidden';
 
 export type NavigationResolution =
   | { ok: true; view: AssistantAppView; proposalId?: string; quotationId?: string; settingsTab?: AssistantSettingsTab; chatHidden: boolean }
@@ -50,6 +74,11 @@ export function resolveNavigation(request: NavigationRequest, state: NavigationS
   if (!(ASSISTANT_APP_VIEWS as readonly string[]).includes(request.view))
     return reject('unknown_view', `Vista desconocida. Vistas disponibles: ${ASSISTANT_APP_VIEWS.join(', ')}. No se abren URL ni rutas.`);
   const chatHidden = CHAT_HIDDEN_VIEWS.includes(view);
+  const blocked = (module: PermissionModule | undefined) => !!module && !!state.canView && !state.canView(module);
+  const forbidden = (module: PermissionModule) =>
+    reject('module_forbidden', `Tu cuenta no tiene acceso a ${MODULE_LABELS[module]}: no le ofrezcas esa vista; si la pide, dile que lo pida a un administrador.`);
+  const viewModule = VIEW_MODULE[view];
+  if (viewModule && blocked(viewModule)) return forbidden(viewModule);
   if (QUOTATION_VIEWS.includes(view) && !state.features.quotations)
     return reject('hidden_by_organization', 'El módulo de cotizaciones está desactivado en la configuración de la organización: no se puede abrir.');
   if (view === 'clients-hub' && !state.features.clientsDirectory)
@@ -70,6 +99,8 @@ export function resolveNavigation(request: NavigationRequest, state: NavigationS
     if (request.settingsTab === undefined) return { ok: true, view, chatHidden };
     if (!(ASSISTANT_SETTINGS_TABS as readonly string[]).includes(request.settingsTab))
       return reject('invalid_settings_tab', `Pestaña de Ajustes desconocida. Pestañas: ${ASSISTANT_SETTINGS_TABS.join(', ')}.`);
+    const tabModule = SETTINGS_TAB_MODULE[request.settingsTab as AssistantSettingsTab];
+    if (tabModule && blocked(tabModule)) return forbidden(tabModule);
     return { ok: true, view, settingsTab: request.settingsTab as AssistantSettingsTab, chatHidden };
   }
   return { ok: true, view, chatHidden };

@@ -1,5 +1,5 @@
-import { isWriterRole } from '../../../shared/permissions';
-import { readOnlyMessage } from '../session/cloudAccess';
+import type { PermissionModule } from '../../../shared/permissions';
+import { assertProposalAction, assertWritable, writeRefusal } from '../agentTools/toolAccess';
 import { useSimulationStore } from '../../store/useSimulationStore';
 import { draftOwnerKey } from '../../utils/draftOwnerKey';
 import { calculateProjectFinancialSummary, engineBlockBilling, engineGridUseCharge } from '../../engine/financeEngine';
@@ -49,6 +49,8 @@ function inScope(item: { organizationId?: string; syncServerUrl?: string }) {
   );
 }
 export function visibleAssistantProjects() { return useSimulationStore.getState().projects.filter((p) => !p.isDeleted && !p.deletedAt && inScope(p)); }
+/** Una propuesta de este espacio, también en la papelera: para decir por qué no se puede usar (`proposal_trashed`), no para usarla. */
+export function findScopedAssistantProject(id: string) { return useSimulationStore.getState().projects.find((p) => p.id === id && inScope(p)); }
 export function visibleAssistantEquipment() {
   const s = useSimulationStore.getState();
   return s.equipmentCatalog.filter((e) => !(s.deletedEquipmentIds || []).includes(e.id) && inScope(e));
@@ -58,11 +60,12 @@ const timestamp = (value: unknown) => {
   return Number.isFinite(t) ? t : 0;
 };
 const recency = (p: { updatedAt?: string; createdAt?: string }) => timestamp(p.updatedAt) || timestamp(p.createdAt);
-/** Quién puede escribir: con sesión, una cuenta con rol de escritura; sin ella, el espacio local. */
-export function canWriteWorkspace(): boolean {
-  const s = useSimulationStore.getState();
-  const user = s.syncSettings.currentUser;
-  return user ? !!s.syncSettings.authToken && isWriterRole(user.role) : s.workspaceScope === 'local';
+/**
+ * Quién puede escribir: sin sesión, el espacio local; con ella, una sesión vigente y Editar en `module` (ADR 0016) o, sin
+ * módulo, en alguno. El motivo de un «no» lo da `writeRefusal` (`agentTools/toolAccess.ts`).
+ */
+export function canWriteWorkspace(module?: PermissionModule): boolean {
+  return !writeRefusal(module);
 }
 export function executeAssistantTool(call: AssistantToolCall, owner: string, options: { requireAssistantEnabled?: boolean } = {}): AssistantToolResult {
   if (owner !== assistantOwner()) throw new Error('El espacio o la sesión cambió.');
@@ -207,11 +210,13 @@ export function executeAssistantTool(call: AssistantToolCall, owner: string, opt
   }
   if (name === 'get_tariffs') return { data: buildAITariffContext(s.tariffMatrix) };
   if (name === 'propose_project_update' || name === 'propose_equipment_update') {
-    if (!canWriteWorkspace()) throw new Error(readOnlyMessage(useSimulationStore.getState().syncSettings));
     const kind = name === 'propose_project_update' ? 'project' : 'equipment';
+    assertWritable(kind === 'project' ? 'proposals' : 'catalog');
     const targetId = String(args.id || '');
     const target = kind === 'project' ? visibleAssistantProjects().find((p) => p.id === targetId) : visibleAssistantEquipment().find((e) => e.id === targetId);
     if (!target) throw new Error('Destino no disponible.');
+    // Al preparar y al aplicar (applyAssistantAction vuelve a pasar por aquí): bloqueo y papelera de esa propuesta.
+    if (kind === 'project') assertProposalAction(target as Parameters<typeof assertProposalAction>[0], 'edit');
     if (kind === 'project' && (!['simulator', 'project-hub'].includes(s.activeView) || targetId !== s.activeProjectId))
       throw new Error('Abre esa propuesta antes de modificarla; puedes consultarla desde aquí.');
     if (kind === 'equipment' && s.equipmentConflicts[targetId]) throw new Error('Resuelve primero el conflicto del equipo.');
