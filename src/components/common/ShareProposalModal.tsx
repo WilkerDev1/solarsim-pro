@@ -31,7 +31,7 @@ export const ShareProposalModal: React.FC<ShareProposalModalProps> = (props) => 
   const summary = props.summary || store.getFinancialSummary();
 
   // Publicar escribe en la organización: sin sesión activa, versión válida, conexión o rol de edición, se explica antes.
-  const access = useCloudAccess({ write: true });
+  const access = useCloudAccess({ write: 'proposals' });
   const [validityDays, setValidityDays] = useState<number>(7);
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [storedShareResult, setShareResult] = useState<ShareResult | null>(null);

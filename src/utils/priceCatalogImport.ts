@@ -1,4 +1,4 @@
-import { isWriterRole } from '../../shared/permissions';
+import { can } from '../../shared/permissions';
 import { genericPriceDecision } from '../../shared/equipmentPrices';
 import type { EquipmentSupplierPrice, ExtractedPriceCatalogItem, SolarEquipmentItem } from '../types/equipment';
 import { foldText } from '../../shared/text';
@@ -16,7 +16,7 @@ export function planPriceCatalogImport(
   if (!selected.length) throw new Error('Selecciona al menos una fila con precio.');
   if (!supplierName.trim()) throw new Error('Completa el nombre del proveedor.');
   const { user } = scope;
-  if (user && !isWriterRole(user.role)) throw new Error('Tu cuenta solo puede consultar el catálogo.');
+  if (user && !can(user, 'catalog', 'edit')) throw new Error('Tu cuenta solo puede consultar el catálogo.');
   const updates: { equipmentId: string; supplierPrice: EquipmentSupplierPrice; }[] = [];
   const creates: SolarEquipmentItem[] = [];
   /** Fila revisada → equipo que recibe su precio (existente o recién creado). */

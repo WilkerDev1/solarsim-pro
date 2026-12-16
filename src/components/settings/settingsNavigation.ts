@@ -13,7 +13,7 @@ export const settingsSections = [
 export type SettingsSectionId = typeof settingsSections[number]['id'];
 export function resolveSettingsSection(tab: string): SettingsSectionId {
   const aliases: Record<string, SettingsSectionId> = {
-    home: 'cuenta', ai: 'integraciones', sync: 'integraciones', share: 'cloudflare', equipment: 'catalogo', account: 'cuenta', organizacion: 'cuenta', features: 'funciones', agents: 'agentes',
+    home: 'cuenta', tariffs: 'preferencias', ai: 'integraciones', sync: 'integraciones', share: 'cloudflare', equipment: 'catalogo', account: 'cuenta', organizacion: 'cuenta', features: 'funciones', agents: 'agentes',
   };
   return aliases[tab] ?? settingsSections.find((section) => section.id === tab)?.id ?? 'cuenta';
 }

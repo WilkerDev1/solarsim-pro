@@ -1,4 +1,4 @@
-import { canWrite, isWriterRole } from "../../../shared/permissions";
+import { authorizeProposal } from "../../../shared/permissions";
 import { restrictionText, sessionStatus } from "../../features/session/cloudAccess";
 import { proposalActionBlock, proposalResults, shownMetric } from "../../domain/proposalCompleteness";
 import { IncompleteNotice, PENDING_VALUE, ResultsPending } from "../simulator/ProposalStatusHints";
@@ -93,7 +93,7 @@ export const ProjectHubView = () => {
         </div>
         <div className="summary-actions">
           <button onClick={() => setActiveView("pdf-preview")}><FileText size={16} />Ver documento</button>
-          {quotationsEnabled && !project.isDeleted && canWrite(syncSettings.currentUser) && (
+          {quotationsEnabled && !project.isDeleted && authorizeProposal(syncSettings.currentUser, 'createQuotation', { isDeleted: !!project.isDeleted }).ok && (
             <button onClick={() => setConverting(true)} disabled={pending} title={blockedReason ?? undefined}><FilePlus2 size={16} />Crear cotización</button>
           )}
           <button className="summary-primary" disabled={project.isDeleted || pending}
@@ -107,7 +107,7 @@ export const ProjectHubView = () => {
       {project.isDeleted && (
         <div className="summary-warning" role="status">
           Esta propuesta está en la papelera y es de solo lectura.
-          {(!syncSettings.currentUser || isWriterRole(syncSettings.currentUser.role)) && <button onClick={() => restoreProject(project.id)}>Restaurar propuesta</button>}
+          {authorizeProposal(syncSettings.currentUser, 'untrash', { isDeleted: true }).ok && <button onClick={() => restoreProject(project.id)}>Restaurar propuesta</button>}
         </div>
       )}
       {pending && <IncompleteNotice completeness={completeness} />}

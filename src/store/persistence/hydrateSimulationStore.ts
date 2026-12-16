@@ -1,3 +1,4 @@
+import { applyPermissionScope } from '../sync/permissionScope';
 import { withoutCustomCredits } from '../initialData';
 import { normalizeLocalImport } from '../sync/localImport';
 import { normalizeCompanyProfiles } from './companyProfiles';
@@ -223,6 +224,13 @@ export function hydrateSimulationStore(state: SimulationStore | undefined, optio
   // Puerta de acceso: datos sin marcador (2.17.1 o anteriores) con usuario recordado cuentan como arranque completo
   // (también los espacios archivados de otras organizaciones que completaron su descarga).
   state.accessBootstrap = migrateAccessBootstrap(state.accessBootstrap, !!state.syncSettings?.currentUser, scopeOfSession(state.syncSettings), downloadedScopes);
+  // Permisos por módulo (ADR 0016): lo guardado de un módulo que la cuenta ya no ve no se vuelve a mostrar, aunque la app
+  // se cerrara antes de ajustarlo. La validación de la sesión lo repite con los permisos al día.
+  state.restrictedArchive ||= {};
+  if (state.syncSettings?.currentUser) {
+    const scope = scopeOfSession(state.syncSettings);
+    Object.assign(state, applyPermissionScope(state, { scope, accountId: state.syncSettings.currentUser.id, subject: state.syncSettings.currentUser, now: new Date().toISOString() }).patch);
+  }
 
   // Validación y auto-renovación silenciosa de sesión en segundo plano al iniciar la app.
   if (typeof window !== 'undefined' && validatesSessionAfterHydrate(state)) {

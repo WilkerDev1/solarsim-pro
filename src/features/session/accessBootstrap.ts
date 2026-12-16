@@ -44,6 +44,8 @@ export function isBootstrapDoneFor(bootstrap: Pick<AccessBootstrap, 'status' | '
   return bootstrap?.status === 'done' && bootstrap.scope === scope;
 }
 
+/** Detalle de un paso omitido por permisos. */
+export const SKIPPED_STEP_DETAIL = 'Sin acceso';
 export const OFFLINE_FIRST_RUN_TEXT = 'Sin conexión: la primera configuración necesita internet.';
 export const STORAGE_FULL_TEXT = 'No se pudo guardar en este equipo: el espacio reservado está lleno. Libera espacio y reintenta.';
 /** Otra pestaña tomó el cerrojo de escritura: esta deja de descargar y de guardar (no es falta de espacio). */
@@ -90,6 +92,11 @@ export interface BootstrapDeps {
    * de guardar; al perderlo el arranque se detiene con `lock_lost`. Sin la función, siempre se puede escribir.
    */
   canWrite?(): boolean;
+  /**
+   * Paso de un módulo que la cuenta no puede ver (ADR 0016, `bootstrapStepSkipped`): no se pide y se da por hecho, para
+   * que la puerta abra. Si el acceso vuelve, lo descarga la sincronización normal (los cursores se reinician).
+   */
+  skipped?(step: CriticalBootstrapStep): boolean;
   /** Anota el paso como completado en el marcador (en memoria; viaja al disco con lo descargado). */
   markStep(step: CriticalBootstrapStep): void;
   /** Escribe ya lo pendiente en disco; `false` si no se pudo (cuota llena, pestaña sin cerrojo). */
@@ -117,6 +124,11 @@ export async function runAccessBootstrap(deps: BootstrapDeps): Promise<Bootstrap
     }
     if (!deps.isCurrent()) return { status: 'stale' };
     if (!canWrite()) return fail(step, 'lock_lost', LOCK_LOST_TEXT);
+    if (deps.skipped?.(step)) {
+      deps.markStep(step);
+      emit({ type: 'step', step, status: 'done', detail: SKIPPED_STEP_DETAIL });
+      continue;
+    }
     const outdated = deps.outdatedMessage();
     if (outdated) return fail(step, 'client_outdated', outdated);
     if (!deps.isOnline()) return fail(step, 'offline', OFFLINE_FIRST_RUN_TEXT);

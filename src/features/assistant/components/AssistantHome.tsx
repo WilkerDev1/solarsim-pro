@@ -1,6 +1,6 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import {
-  LayoutGrid, Sun, FileText, ReceiptText, Users, Building2, Boxes, Settings, FilePlus2, ScanLine, Tags, FileDown, Link2, ChevronRight, Paperclip, Lightbulb,
+  LayoutGrid, Sun, FileText, ReceiptText, Users, Building2, Boxes, Zap, Settings, FilePlus2, ScanLine, Tags, FileDown, Link2, ChevronRight, Paperclip, Lightbulb,
   type LucideIcon,
 } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
@@ -16,7 +16,7 @@ import { PROPOSAL_SUMMARY_ACTION, homeModel, performHomeAction, type HomeAction,
 // Todo sale de `homeActions.ts`; aquí solo se pinta. Estilos en `agentPanels.css` y `mobileAgent.css`.
 
 export const HOME_ICONS: Readonly<Record<HomeIcon, LucideIcon>> = {
-  proposals: LayoutGrid, simulator: Sun, document: FileText, quotations: ReceiptText, clients: Users, company: Building2, catalog: Boxes,
+  proposals: LayoutGrid, simulator: Sun, document: FileText, quotations: ReceiptText, clients: Users, company: Building2, catalog: Boxes, tariffs: Zap,
   settings: Settings, new: FilePlus2, datasheet: ScanLine, prices: Tags, pdf: FileDown, link: Link2,
 };
 

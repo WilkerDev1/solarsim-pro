@@ -1,5 +1,5 @@
 import { DOCUMENT_IMAGE_TYPES, sniffDocumentFileType } from '../../../shared/fileSignatures';
-import { isAdminRole } from '../../../shared/permissions';
+import { isAdministrator } from '../../../shared/permissions';
 import type { CompanyProfile, UserRole } from '../../types';
 import { bytesToDataUrl } from '../../utils/dataUrl';
 import { ELECTSUN_BUILT_IN_BRAND, sharedProfilePatch } from '../brand/electsunBrand';
@@ -93,7 +93,7 @@ export type BrandPageMode =
   | { mode: 'read' };
 
 export function brandPageMode({ role, access, version }: { role: UserRole | undefined; access: CloudAccess; version: number | undefined }): BrandPageMode {
-  if (!isAdminRole(role)) return { mode: 'read' };
+  if (!isAdministrator({ role })) return { mode: 'read' };
   if (!access.ok) return { mode: 'locked', reason: access.reason };
   return version ? { mode: 'edit' } : { mode: 'locked', reason: 'not_synced' };
 }

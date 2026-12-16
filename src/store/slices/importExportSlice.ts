@@ -14,7 +14,7 @@ import { notify } from '../notify';
 import { autoSync } from '../sync/collectionSync';
 import { serverBase } from '../../services/clientVersionGate';
 import { downloadJsonFile } from '../../features/session/localWorkspaceBackup';
-import { isWriterRole } from '../../../shared/permissions';
+import { can } from '../../../shared/permissions';
 import { validateQuotationContent, validateQuotationSignature, validateQuotationTemplate, type LibraryValidation } from '../../../shared/quotations';
 import { validateClientInput } from '../../../shared/clients';
 import type { ClientRecord } from '../../types/client';
@@ -245,7 +245,7 @@ export const createImportExportSlice: SimulationSlice<ImportExportSlice> = (set,
    */
   const restoreFile = (jsonData: any, incoming: ProjectSimulation[], importedAs: ReadonlyMap<string, string>): RestoredFile => {
     const state = get(), user = state.syncSettings.currentUser;
-    const writer = user && isWriterRole(user.role) ? user : null;
+    const writer = user && can(user, 'proposals', 'edit') ? user : null;
     const now = new Date().toISOString();
     const raw = { quotations: listed(jsonData, 'quotations'), clients: listed(jsonData, 'clients') };
     const own = (item: any) => (item && typeof item.id === 'string' && item.id.trim() ? { id: item.id as string, createdAt: typeof item.createdAt === 'string' ? item.createdAt : now, updatedAt: now } : null);

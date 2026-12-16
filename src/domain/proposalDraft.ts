@@ -6,7 +6,7 @@
  * reglas que una edición (ADR 0004). El asistente de la app crea con `createNewProposal` y sus propios manejadores.
  */
 import { createProjectId } from '../utils/projectId';
-import { isReaderRole } from '../../shared/permissions';
+import { can } from '../../shared/permissions';
 import { prepareProposalDraftProject, createAIProposalBase, sizeDraftPanelsWithBasis } from '../utils/proposalDraftProject';
 import { annualSpecificYieldKWhPerKWp, resolveSizingBasis } from './sizing';
 import { newProposalIdentity } from './newProposal';
@@ -46,7 +46,7 @@ export function aiProposalFactoryOptions(state:Pick<SimulationStore,'tariffMatri
 /** Pure: validates the draft against today's inventory and builds the proposal without touching the store. */
 export function buildProjectFromDraft(state:SimulationStore,input:ExtractedInvoiceData,createNewProject=false):{project:ProjectSimulation;previous?:ProjectSimulation}|{error:string} {
     const current=state.projects.find(p=>p.id===state.activeProjectId);
-    if(isReaderRole(state.syncSettings.currentUser?.role)) return {error:'Tu rol permite consultar propuestas, no crearlas ni modificarlas.'};
+    if(!can(state.syncSettings.currentUser, 'proposals', 'edit')) return {error:'Tu rol permite consultar propuestas, no crearlas ni modificarlas.'};
     if(!createNewProject && (!current || current.isDeleted || current.deletedAt || (current.organizationId && current.organizationId!==state.syncSettings.currentUser?.organizationId))) return {error:'No se puede actualizar esta propuesta.'};
     const isGrounded=Array.isArray(input.panels) || Array.isArray(input.inverters) || Array.isArray(input.batteries);
     const province=normalizeProvinceName(input.province || input.municipality || (!createNewProject?current?.client.province:state.defaultSimulationSettings.defaultProvince));

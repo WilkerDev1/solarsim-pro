@@ -1,7 +1,7 @@
 // Lógica pura de las ofertas en la interfaz del catálogo: un solo formulario (modal de precios, vista Proveedores y
 // editor del equipo), el resumen del precio que usan las propuestas, el motivo concreto de cada solo lectura y el
 // nombre sugerido de un equipo nuevo. Sin React ni store.
-import { isWriterRole } from '../../../shared/permissions';
+import { can } from '../../../shared/permissions';
 import { REFERENCE_EQUIPMENT_IDS } from '../../../shared/referenceEquipment';
 import { normalizeSupplierName, resolveAutoPrice, usableOffers, type GenericPriceInfo } from '../../../shared/equipmentPrices';
 import type { EquipmentSupplierPrice, EquipmentType, SolarEquipmentItem } from '../../types/equipment';
@@ -145,7 +145,7 @@ const sameServer = (a: string, b: string) => a.trim().replace(/\/+$/, '') === b.
 export function readOnlyReason(state: Pick<SimulationStore, 'syncSettings' | 'equipmentConflicts'>, item: Pick<SolarEquipmentItem, 'id' | 'organizationId' | 'syncServerUrl'>): string | null {
   const user = state.syncSettings.currentUser;
   if (!user) return null;
-  if (!isWriterRole(user.role)) return 'Tu rol es Lector: puedes consultar precios, no cambiarlos.';
+  if (!can(user, 'catalog', 'edit')) return 'Tu rol es Lector: puedes consultar precios, no cambiarlos.';
   if (state.equipmentConflicts?.[item.id]) return 'Hay un conflicto de sincronización pendiente en este equipo: resuélvelo en el catálogo para editar sus ofertas.';
   if (REFERENCE_IDS.has(item.id) && (!item.organizationId || item.organizationId === 'org-electsun-default') && user.organizationId !== 'org-electsun-default')
     return 'Equipo de referencia compartido: puedes fijar su precio genérico, no sus ofertas.';

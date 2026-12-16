@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { CloudRestrictionHint } from '../../../features/session/components/CloudRestrictionHint';
 import { LayoutTemplate } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
-import { canWrite } from '../../../../shared/permissions';
+import { can } from '../../../../shared/permissions';
 import type { QuotationCurrency } from '../../../../shared/quotations';
 import { syncQuotationsOnOpen } from '../../../features/quotations/hubSync';
 import { createAndOpenQuotation } from '../../../features/quotations/newQuotation';
@@ -56,7 +56,7 @@ export function QuotationsHub() {
 
   const today = localIsoDate();
   const user = syncSettings.currentUser;
-  const readOnly = !canWrite(user);
+  const readOnly = !can(user, 'quotations', 'edit');
   const online = !!user && !!syncSettings.authToken;
 
   // Sin botón «Sincronizar»: abrir el catálogo (o volver a montarlo al cambiar de cuenta) trae lo último del servidor una

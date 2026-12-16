@@ -505,6 +505,11 @@ export interface UserProfile {
   authVersion?: number;
   /** Contraseña temporal pendiente de cambiar (`SessionUser`): la puerta pide una propia antes de seguir. */
   mustChangePassword?: boolean;
+  /**
+   * Niveles por módulo que manda la API con la sesión (ADR 0016). Sin ellos (API anterior), los del rol: `can(user, …)`.
+   * Al cambiar, la caché del espacio se ajusta (`applyModulePermissions`).
+   */
+  permissions?: import('../../shared/permissions').ModulePermissions;
 }
 
 export interface SyncSettings {

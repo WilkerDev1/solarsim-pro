@@ -34,6 +34,12 @@ export const ACCOUNTS: Record<'ADMIN' | 'EDITOR' | 'LECTOR', SyntheticAccount> =
   LECTOR: { role: 'LECTOR', id: 'u-e2e-lector', name: 'Lector Sintético', email: 'lector@e2e-solarsim.invalid', password: 'clave-sintetica-lector' },
 };
 
+/**
+ * Cuenta CATALOGO (ADR 0016): solo Catálogo y Tarifas. La gestión de cuentas aún no crea este rol; la semilla del
+ * servidor sintético sí (`installMockBackend(page, { team: [CATALOG_SEED] })`).
+ */
+export const CATALOG_ACCOUNT = { role: 'CATALOGO', id: 'u-e2e-catalogo', name: 'Catálogo Sintético', email: 'catalogo@e2e-solarsim.invalid', password: 'clave-sintetica-catalogo' } as const;
+
 export const FEATURE_SETTINGS = { ...DEFAULT_FEATURE_SETTINGS, quotations: true };
 
 // ── PDF sintéticos reales ─────────────────────────────────────────────────────────────────────────────────────────────

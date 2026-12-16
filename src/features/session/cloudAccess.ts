@@ -1,4 +1,4 @@
-import { isWriterRole } from '../../../shared/permissions';
+import { PERMISSION_MODULES, can, type PermissionModule } from '../../../shared/permissions';
 import type { SyncSettings, UserProfile } from '../../types';
 import { ACCOUNT_ERROR_CODES } from '../../../shared/accounts';
 
@@ -24,8 +24,11 @@ export interface CloudAccessContext {
   outdated?: boolean;
   /** `navigator.onLine`; `undefined` = desconocido (se intenta). */
   online?: boolean;
-  /** La acción escribe en la organización (LECTOR no puede). */
-  write?: boolean;
+  /**
+   * La acción escribe en la organización: en un módulo concreto (p. ej. `proposals` para publicar un enlace) o, con `true`,
+   * en cualquiera (enviar lo pendiente). Sin «Editar» ahí, `read_only` (ADR 0016).
+   */
+  write?: boolean | PermissionModule;
 }
 
 export function sessionStatus(sync: Pick<SyncSettings, 'authToken' | 'currentUser'>): SessionStatus {
@@ -51,7 +54,8 @@ export function cloudAccess(sync: SyncSettings, context: CloudAccessContext = {}
   if (sync.currentUser!.mustChangePassword) return deny('password_change_required');
   if (context.outdated) return deny('client_outdated');
   if (context.online === false) return deny('offline');
-  if (context.write && !isWriterRole(sync.currentUser!.role)) return deny('read_only');
+  const writes = context.write === true ? PERMISSION_MODULES : context.write ? [context.write] : [];
+  if (writes.length && !writes.some((module) => can(sync.currentUser, module, 'edit'))) return deny('read_only');
   return { ok: true, serverUrl: sync.serverUrl, token: sync.authToken!, user: sync.currentUser! };
 }
 

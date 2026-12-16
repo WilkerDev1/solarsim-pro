@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { ArrowLeft, Eye, FileSymlink, FileText, Lock, Paperclip, Palette, RotateCcw, Send } from 'lucide-react';
-import { canWrite } from '../../../../shared/permissions';
+import { can } from '../../../../shared/permissions';
 import { canTransitionQuotation, effectiveQuotationStatus, isQuotationContentLocked, type QuotationStatus } from '../../../../shared/quotations';
 import { useSimulationStore } from '../../../store/useSimulationStore';
 import { useShellMode } from '../../../features/shell/useShellMode';
@@ -100,7 +100,7 @@ const QuotationEditor: React.FC<{ quotation: QuotationRecord; initialPreview?: P
   const [formWidth, setFormWidth] = useState<number>(FORM_WIDTH.initial);
   const drag = useRef<{ x: number; width: number } | null>(null);
   const id = quotation.id;
-  const writable = canWrite(currentUser);
+  const writable = can(currentUser, 'quotations', 'edit');
   const locked = isQuotationContentLocked(quotation.status);
   const readOnly = !writable || locked;
   const content = useMemo(() => quotationContent(quotation), [quotation]);

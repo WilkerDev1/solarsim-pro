@@ -9,6 +9,8 @@ import { aiMenuStackClass } from "./aiMenuStack";
 import { SessionStatusIndicator } from "../../features/session/components/SessionStatusIndicator";
 import { enforceQuotationsFeature, isQuotationsView, useQuotationsFeature } from "../../features/application/quotationsFeature";
 import { isElectron } from "../../platform/runtime";
+import { can } from "../../../shared/permissions";
+import { viewAllowed } from "../../features/session/viewAccess";
 
 interface PrimaryIconDockProps { beforeNavigate?: () => void; assistantActive?: boolean; }
 
@@ -33,6 +35,7 @@ export const PrimaryIconDock: React.FC<PrimaryIconDockProps> = ({ beforeNavigate
     projects,
     aiProvider,
     activeModel,
+    currentUser,
   } = useSimulationStore(
     useShallow((s) => ({
       activeView: s.activeView,
@@ -54,12 +57,15 @@ export const PrimaryIconDock: React.FC<PrimaryIconDockProps> = ({ beforeNavigate
       projects: s.projects,
       aiProvider: s.aiProvider,
       activeModel: activeAiModel(s),
+      currentUser: s.syncSettings.currentUser,
     })),
   );
 
   const [isAIMenuOpen, setIsAIMenuOpen] = useState(false);
   const aiMenuRef = useRef<HTMLDivElement>(null);
-  const quotationsEnabled = useQuotationsFeature();
+  // Permisos por módulo (ADR 0016): lo que la cuenta no ve no aparece en el dock.
+  const quotationsEnabled = useQuotationsFeature() && viewAllowed("quotations-hub", currentUser);
+  const seesProposals = can(currentUser, "proposals", "view");
   const quotationsActive = !assistantActive && !isSettingsModalOpen && isQuotationsView(activeView);
 
   // Apagar la función estando en cotizaciones vuelve a Inicio (solo cambia la vista).
@@ -118,7 +124,7 @@ export const PrimaryIconDock: React.FC<PrimaryIconDockProps> = ({ beforeNavigate
               setIsAIMenuOpen(false);
             }}
             className={`w-11 h-11 rounded-lg flex items-center justify-center transition-all cursor-pointer relative ${!assistantActive && !isSettingsModalOpen && activeView === "dashboard" && !isTrashActive ? "bg-emerald-900/60 text-emerald-300" : "text-slate-400 hover:text-white hover:bg-[#283243]"}`}
-            aria-current={!assistantActive && !isSettingsModalOpen && activeView === "dashboard" && !isTrashActive ? "page" : undefined} title="Catálogo de Proyectos (Home)">
+            aria-current={!assistantActive && !isSettingsModalOpen && activeView === "dashboard" && !isTrashActive ? "page" : undefined} title={seesProposals ? "Catálogo de Proyectos (Home)" : "Inicio"}>
             <FileText className="w-5 h-5" />
             {!assistantActive && !isSettingsModalOpen && activeView === "dashboard" && !isTrashActive && (
               <span className="absolute -left-2 top-1/2 -translate-y-1/2 w-1.5 h-6 bg-emerald-400 rounded-r-full" />
@@ -134,12 +140,12 @@ export const PrimaryIconDock: React.FC<PrimaryIconDockProps> = ({ beforeNavigate
           </button>
 
           {/* Directorio de clientes */}
-          <button onClick={() => { beforeNavigate?.(); if (isSettingsModalOpen) closeSettingsModal(); setActiveView("clients-hub"); setIsTrashActive(false); setIsAIMenuOpen(false); }}
+          {viewAllowed("clients-hub", currentUser) && <button onClick={() => { beforeNavigate?.(); if (isSettingsModalOpen) closeSettingsModal(); setActiveView("clients-hub"); setIsTrashActive(false); setIsAIMenuOpen(false); }}
             className={`w-11 h-11 rounded-lg flex items-center justify-center transition-all cursor-pointer relative ${!assistantActive && !isSettingsModalOpen && activeView === "clients-hub" ? "bg-emerald-900/60 text-emerald-300" : "text-slate-400 hover:text-white hover:bg-[#283243]"}`}
             aria-current={!assistantActive && !isSettingsModalOpen && activeView === "clients-hub" ? "page" : undefined} aria-label="Clientes" title="Clientes: directorio y propuestas enlazadas">
             <Users className="w-5 h-5" />
             {!assistantActive && !isSettingsModalOpen && activeView === "clients-hub" && <span className="absolute -left-2 top-1/2 -translate-y-1/2 w-1.5 h-6 bg-emerald-400 rounded-r-full" />}
-          </button>
+          </button>}
 
           {/* Cotizaciones: catálogo y editor (función registrada `quotations`) */}
           {quotationsEnabled && (
@@ -238,15 +244,15 @@ export const PrimaryIconDock: React.FC<PrimaryIconDockProps> = ({ beforeNavigate
           </div>
 
           {/* 3. Acción Rápida: Crear Nueva Simulación */}
-          <button onClick={() => { beforeNavigate?.(); if (isSettingsModalOpen) closeSettingsModal(); setIsAIMenuOpen(false); openNewProjectModal(); }}
-            className="w-11 h-11 rounded-lg flex items-center justify-center text-slate-400 hover:text-emerald-300 hover:bg-[#283243] transition-all cursor-pointer group" title="Crear Nueva Simulación (+)"><Plus className="w-5 h-5 transition-colors" /></button>
+          {can(currentUser, "proposals", "edit") && <button onClick={() => { beforeNavigate?.(); if (isSettingsModalOpen) closeSettingsModal(); setIsAIMenuOpen(false); openNewProjectModal(); }}
+            className="w-11 h-11 rounded-lg flex items-center justify-center text-slate-400 hover:text-emerald-300 hover:bg-[#283243] transition-all cursor-pointer group" title="Crear Nueva Simulación (+)"><Plus className="w-5 h-5 transition-colors" /></button>}
         </nav>
       </div>
 
       {/* Zona Inferior: Actualizaciones & Ajustes */}
       <div className="flex flex-col items-center gap-3 [@media(max-height:600px)]:gap-1 w-full px-2">
         {/* Papelera de Reciclaje */}
-        <button onClick={() => {
+        {seesProposals && <button onClick={() => {
             beforeNavigate?.();
             if (isSettingsModalOpen) closeSettingsModal();
             setActiveView("dashboard");
@@ -265,7 +271,7 @@ export const PrimaryIconDock: React.FC<PrimaryIconDockProps> = ({ beforeNavigate
           {!assistantActive && !isSettingsModalOpen && activeView === "dashboard" && isTrashActive && (
             <span className="absolute -left-2 top-1/2 -translate-y-1/2 w-1.5 h-6 bg-rose-400 rounded-r-full" />
           )}
-        </button>
+        </button>}
 
         {/* Sesión expirada: indicador persistente que reabre el diálogo de reautenticación */}
         <SessionStatusIndicator />

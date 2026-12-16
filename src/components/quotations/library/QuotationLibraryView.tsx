@@ -1,7 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { ArrowLeft, Copy, ImageUp, PenLine, Plus, RefreshCw, Star, Stamp, Trash2 } from 'lucide-react';
-import { canWrite } from '../../../../shared/permissions';
+import { can } from '../../../../shared/permissions';
 import { DOCUMENT_IMAGE_TYPES, checkDocumentDataUrl, sniffDocumentFileType } from '../../../../shared/fileSignatures';
 import { QUOTATION_LIBRARY_LIMITS, QUOTATION_LIMITS, type QuotationDesign } from '../../../../shared/quotations';
 import { useSimulationStore } from '../../../store/useSimulationStore';
@@ -33,7 +33,7 @@ export const QuotationLibraryView: React.FC = () => {
     open: s.openQuotationLibrary,
     sync: s.syncQuotationLibraryWithServer,
   })));
-  const writable = canWrite(currentUser);
+  const writable = can(currentUser, 'quotations', 'edit');
   const [syncing, setSyncing] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const runSync = async () => {

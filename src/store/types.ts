@@ -83,7 +83,7 @@ export interface DefaultSimulationSettings {
  */
 export type AppView = 'dashboard' | 'simulator' | 'pdf-preview' | 'project-hub' | 'companies-hub' | 'clients-hub' | 'quotations-hub' | 'quotation-editor' | 'quotation-library';
 /** Pestañas del modal de Ajustes. `agents` agrupa permisos, actividad y conexión MCP. `home` es el índice de Ajustes en el móvil (en escritorio, Cuenta). */
-export type SettingsTab = 'home' | 'sync' | 'account' | 'share' | 'ai' | 'equipment' | 'cloudflare' | 'features' | 'agents';
+export type SettingsTab = 'home' | 'sync' | 'account' | 'share' | 'ai' | 'equipment' | 'tariffs' | 'cloudflare' | 'features' | 'agents';
 
 export interface CommitProjectEditsOptions extends ApplyProjectEditsOptions {
   source: ProjectEditSource;
@@ -610,6 +610,7 @@ import { FeatureSettingsSlice } from './slices/featureSettingsSlice';
 import type { OrganizationAiKeySlice } from './slices/organizationAiKeySlice';
 import { AgentSlice } from './slices/agentSlice';
 import { EquipmentPriceSlice } from './slices/equipmentPriceSlice';
+import type { ModulePermissionsSlice } from './slices/modulePermissionsSlice';
 
 export type SimulationStore = ProjectSlice &
   EquipmentSlice &
@@ -629,7 +630,8 @@ export type SimulationStore = ProjectSlice &
   OrganizationAiKeySlice &
   AgentSlice &
   LocalImportSlice &
-  EquipmentPriceSlice;
+  EquipmentPriceSlice &
+  ModulePermissionsSlice;
 
 export type SimulationState = SimulationStore;
 export type SimulationSlice<T> = StateCreator<SimulationStore, [], [], T>;

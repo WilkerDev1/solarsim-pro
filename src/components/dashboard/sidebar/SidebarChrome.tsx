@@ -2,7 +2,7 @@ import React from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { Building2, RefreshCw } from 'lucide-react';
 import { useSimulationStore } from '../../../store/useSimulationStore';
-import { canWrite } from '../../../../shared/permissions';
+import { can } from '../../../../shared/permissions';
 import { pendingUploads } from '../../../store/sync/projectReconciliation';
 import { uploadHolds } from '../../../store/sync/proposalHold';
 import { heldProposalsText, isForeignFolderConflict } from '../../../utils/folderConflicts';
@@ -90,7 +90,7 @@ export function SidebarFolderSyncNotices() {
   // Solo lo que retiene otra cuenta: lo propio sale en la pasada siguiente.
   const heldText = useSimulationStore((s) => {
     const { currentUser: user, serverUrl } = s.syncSettings;
-    if (!user || !canWrite(user)) return null;
+    if (!user || !can(user, 'proposals', 'edit')) return null;
     const { hold } = uploadHolds(s, { serverUrl, organizationId: user.organizationId, userId: user.id });
     return heldProposalsText(pendingUploads(s.projects, serverUrl, user.organizationId).flatMap((project) => hold(project) ?? []).filter((held) => held.foreign));
   });

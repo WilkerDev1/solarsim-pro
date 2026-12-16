@@ -62,6 +62,7 @@ export const createClientSlice: SimulationSlice<ClientSlice> = (set, get) => {
   // Quotations are not touched by a server deletion: the API unlinks them in the same transaction and the quotations pull
   // delivers that revision, so the local copy never diverges from its server version.
   const collection = createFullListCollection<ClientRecord>(set, get, {
+    step: 'clients',
     fields: { items: 'clients', changes: 'clientChanges', queue: 'clientDeletionQueue', feedback: 'clientSyncFeedback', active: 'activeClientId', conflict: 'serverClient', link: 'clientId' },
     idPrefix: 'client',
     content: clientContent,

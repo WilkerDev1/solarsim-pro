@@ -1,4 +1,4 @@
-import { canWrite } from "../../../shared/permissions";
+import { can } from "../../../shared/permissions";
 import { assumptionFields } from "../../../shared/assumptions";
 import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Building2, Search, Plus, Trash2, Pencil, X, Package, Sparkles } from "lucide-react";
@@ -33,7 +33,7 @@ export function offerLockReason(state: LockState, item?: SolarEquipmentItem): st
   const reason = readOnlyReason(state, item ?? { id: "" });
   if (reason) return reason;
   // Without an account (local mode) everything is writable; `readOnlyReason` already covers every signed-in case.
-  return canWrite(state.syncSettings.currentUser) ? null : "Tu cuenta no puede modificar ofertas.";
+  return can(state.syncSettings.currentUser, 'catalog', 'edit') ? null : "Tu cuenta no puede modificar ofertas.";
 }
 
 /** El formulario de oferta no pasó la validación compartida (`validateOfferDraft`). */
