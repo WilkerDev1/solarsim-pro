@@ -14,8 +14,10 @@ export interface ProposalAnnexSyncProps { project: ProjectSimulation; }
  * when the PDF view opens and whenever the equipment, the catalog or the dismissed list change. Readers,
  * proposals in the trash and proposals in sync conflict are left untouched. Renders nothing.
  *
- * Looking is not editing: what it derives (the datasheets and their page count) is stored with `setDerivedAnnexes`, on
- * this device only, without a stamp, a pending state, an upload or an undo step. It travels with the next real edit.
+ * Looking is not editing: an equipment edit already carries its datasheets (`withEquipmentDatasheets` in the store), so
+ * what is left here (page counts, a datasheet the catalog gained later, equipment changed by an older client or a remote
+ * agent) is stored with `setDerivedAnnexes`, on this device only, without a stamp, a pending state, an upload or an undo
+ * step. It travels with the next real edit.
  */
 export const ProposalAnnexSync: React.FC<ProposalAnnexSyncProps> = ({ project }) => {
   const live = useSimulationStore((state) => state.projects.find((p) => p.id === project.id)) ?? project;

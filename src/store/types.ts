@@ -515,7 +515,11 @@ export interface VersionHistorySlice {
    */
   restoreProjectFromHistory: (projectId: string, entryId: string) => Promise<{ success: boolean; error?: string }>;
   setActiveConflict: (conflict: ProjectConflictInfo | null) => void;
-  resolveConflict: (resolution: 'keep_local' | 'accept_server' | 'fork') => void;
+  /**
+   * `accept_server` con cambios de contenido en este equipo los guarda antes como una copia (propuesta nueva enlazada) salvo
+   * `keepLocalCopy: false`; un lector no crea copias. Lo que nunca llegó a la nube no está en el historial de cambios.
+   */
+  resolveConflict: (resolution: 'keep_local' | 'accept_server' | 'fork', options?: { keepLocalCopy?: boolean }) => void;
 }
 
 export interface NotificationSlice {

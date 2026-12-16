@@ -11,6 +11,7 @@ import { restoreProjectContent } from '../sync/projectMutation';
 import { SimulationSlice, VersionHistorySlice } from '../types';
 import { DEFAULT_EDIT_COALESCE_KEY, EMPTY_UNDO_HISTORY, activateJournal, dropJournal, recordUndo, redoStep, undoAvailability, undoStep, type UndoHistory, type UndoSnapshot } from '../undo/projectUndoJournal';
 import { ProjectSimulation } from '../../types';
+import { historyContentEqual } from '../../../shared/projectHistory';
 
 /** Solo vuelven las rutas del paso, también las que valían `undefined` (la instantánea JSON no tiene esa clave); el resto queda como está. */
 const asRestoreSource = (project: ProjectSimulation, snapshot: UndoSnapshot, paths: string[]): ProjectSimulation =>
@@ -132,7 +133,7 @@ export const createVersionHistorySlice: SimulationSlice<VersionHistorySlice> = (
     return { success: true };
   },
 
-  resolveConflict: (resolution) => {
+  resolveConflict: (resolution, options = {}) => {
     const { activeConflict: opened, projectConflicts, projects, syncSettings } = get();
     const activeConflict = opened ? projectConflicts[(opened.scope || '') + '|' + opened.projectId] : null;
     if (!activeConflict || !syncSettings.currentUser || !syncSettings.authToken) return;
@@ -142,15 +143,18 @@ export const createVersionHistorySlice: SimulationSlice<VersionHistorySlice> = (
     if (!localProject || !ownsProject(localProject, syncSettings.serverUrl, syncSettings.currentUser.organizationId) || activeConflict.scope !== scope) return;
     if (!isWriterRole(syncSettings.currentUser.role) && resolution !== 'accept_server') return;
     if (activeConflict.reason === 'deleted' && resolution !== 'fork') return;
-    // The server keeps every confirmed version in the proposal's history (migration 018); local changes that are discarded
-    // here were never confirmed, so «Conservar ambas» (fork) is the way to keep them.
+    // The server keeps every confirmed version in the proposal's history (migration 018), but local changes that never
+    // reached it are not there: choosing the cloud version keeps them as a linked copy unless the user declines it. A
+    // reader cannot upload a copy (the modal tells them their changes are discarded).
+    const keepCopy = resolution === 'fork' || (resolution === 'accept_server' && activeConflict.reason !== 'deleted' && options.keepLocalCopy !== false
+      && isWriterRole(syncSettings.currentUser.role) && !localProject.isDeleted && !historyContentEqual(localProject, serverProject));
     const canonical: ProjectSimulation = { ...serverProject, organizationId: localProject.organizationId, syncServerUrl: localProject.syncServerUrl, baseVersion: activeConflict.serverVersion, version: activeConflict.serverVersion, syncStatus: 'synced' };
     let next = canonical;
     let copy: ProjectSimulation | undefined;
     if (resolution === 'keep_local') next = { ...localProject, version: activeConflict.serverVersion, baseVersion: activeConflict.serverVersion, syncStatus: 'pending' };
     const identifiers = generateDuplicateProjectIdentifiers(localProject, projects);
     const now = new Date().toISOString();
-    if (resolution === 'fork') copy = { ...localProject, commercial: commercialCopy(localProject, syncSettings.currentUser), proposalLink: activeConflict.reason === 'deleted' ? undefined : { parentId: localProject.id }, id: crypto.randomUUID(), client: { ...localProject.client, name: localProject.client.name + ' (copia)', projectId: identifiers.projectId, quoteNumber: identifiers.quoteNumber }, createdAt: now, updatedAt: now, authorId: syncSettings.currentUser.id, authorName: syncSettings.currentUser.name, authorEmail: syncSettings.currentUser.email, lastModifiedBy: syncSettings.currentUser.name, lastModifiedAt: now, version: 1, baseVersion: 0, pendingCanonicalAck: undefined, syncStatus: 'pending', isDeleted: false, deletedAt: undefined, deletedBy: undefined };
+    if (keepCopy) copy = { ...localProject, commercial: commercialCopy(localProject, syncSettings.currentUser), proposalLink: activeConflict.reason === 'deleted' ? undefined : { parentId: localProject.id }, id: crypto.randomUUID(), client: { ...localProject.client, name: localProject.client.name + ' (copia)', projectId: identifiers.projectId, quoteNumber: identifiers.quoteNumber }, createdAt: now, updatedAt: now, authorId: syncSettings.currentUser.id, authorName: syncSettings.currentUser.name, authorEmail: syncSettings.currentUser.email, lastModifiedBy: syncSettings.currentUser.name, lastModifiedAt: now, version: 1, baseVersion: 0, pendingCanonicalAck: undefined, syncStatus: 'pending', isDeleted: false, deletedAt: undefined, deletedBy: undefined };
     set(state => {
       const projectConflicts = { ...state.projectConflicts };
       delete projectConflicts[scope + '|' + projectId];
