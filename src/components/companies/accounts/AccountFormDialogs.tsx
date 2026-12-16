@@ -1,15 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
 import { Eye, EyeOff } from 'lucide-react';
-import { ACCOUNT_FIELD_LIMITS, ACCOUNT_ROLES, type AccountProfile, type AccountRole, type TeamAccount } from '../../../../shared/accounts';
+import { ACCOUNT_FIELD_LIMITS, type AccountProfile, type TeamAccount } from '../../../../shared/accounts';
+import { isAdministrator, type AccountRole } from '../../../../shared/permissions';
 import { createAccount, updateAccount, updateOwnProfile, accountContext, type OperationError, type TemporaryOutcome } from '../../../features/accounts/accountOperations';
 import { changeOwnPassword } from '../../../features/accounts/ownPassword';
 import {
-  ACCOUNT_FIELD_LABELS, ROLE_DESCRIPTIONS, accountDraft, draftChanges, passwordProblem, rebaseDraft, validateAccountDraft,
+  ACCOUNT_FIELD_LABELS, ROLE_DESCRIPTIONS, accountDraft, customPermissionsText, draftChanges, passwordProblem, permissionChanges, permissionMatrix, permissionsDraft, permissionsOverrides,
+  permissionsProblem, rebaseDraft, rebasePermissions, rolesFor, supportsModulePermissions, validateAccountDraft, withRole,
   type AccountDraft, type AccountField as Field, type PasswordField, type PasswordForm,
 } from '../../../features/accounts/teamAccounts';
 import type { TrackWork, Work } from '../../../features/accounts/useWorkGuard';
 import { roleLabel } from '../accountLabels';
 import { AccountDialog, AccountField, focusField } from './AccountDialog';
+import { AccountPermissionsMatrix } from './AccountPermissionsMatrix';
 
 export interface FormDialogProps {
   onClose: () => void;
@@ -61,22 +64,30 @@ const overlapText = (who: string, overlapping: Field[]) =>
 const EMPTY: AccountDraft = { name: '', email: '', phone: '', jobTitle: '' };
 const NEW_ROLE: AccountRole = 'EDITOR';
 
-/** Crear cuenta: la API genera la contraseña temporal, que se enseña a continuación. */
-export function CreateAccountDialog({ onResult, onError, ...props }: FormDialogProps & { onResult: (outcome: Extract<TemporaryOutcome, { status: 'temporary' }>) => void; onError: (error: OperationError) => void }) {
+/**
+ * Crear cuenta: la API genera la contraseña temporal, que se enseña a continuación. Con una API que aplica permisos por
+ * módulo (`modulePermissions`) se puede elegir el rol Catálogo y ajustar la matriz antes de crearla.
+ */
+export function CreateAccountDialog({ onResult, onError, modulePermissions, ...props }: FormDialogProps & {
+  onResult: (outcome: Extract<TemporaryOutcome, { status: 'temporary' }>) => void; onError: (error: OperationError) => void; modulePermissions: boolean;
+}) {
   const [draft, setDraft] = useState(EMPTY);
-  const [role, setRole] = useState<AccountRole>(NEW_ROLE);
+  const [access, setAccess] = useState(() => permissionsDraft({ role: NEW_ROLE }));
+  const { role } = access;
+  const custom = modulePermissions && !!permissionMatrix(access)?.some((row) => row.custom);
   const [errors, setErrors] = useState<Partial<Record<Field, string>>>({});
-  const form = useForm({ dirty: Object.values(draft).some((value) => !!value.trim()) || role !== NEW_ROLE, onDirty: props.onDirty, track: props.track });
+  const form = useForm({ dirty: Object.values(draft).some((value) => !!value.trim()) || role !== NEW_ROLE || custom, onDirty: props.onDirty, track: props.track });
   const fail = (found: Partial<Record<Field, string>>) => { setErrors(found); const first = (['name', 'email', 'jobTitle', 'phone'] as const).find((field) => found[field]); if (first) focusField(`ac-new-${first}`); };
   const submit = async () => {
     const context = accountContext();
     if (form.busy || props.blocked || !context) return;
     const found = validateAccountDraft(draft);
-    form.setError('');
+    const problem = modulePermissions ? permissionsProblem(access) : null;
+    form.setError(problem ?? '');
     fail(found);
-    if (Object.keys(found).length) return;
+    if (Object.keys(found).length || problem) return;
     await form.send(async () => {
-      const outcome = await createAccount(context, { ...draft, role });
+      const outcome = await createAccount(context, { ...draft, role, ...(modulePermissions ? { permissionOverrides: permissionsOverrides(access) } : {}) });
       if (!form.mounted.current || outcome.status === 'conflict') return null;
       form.setBusy(false);
       if (outcome.status === 'temporary') { onResult(outcome); return null; }
@@ -98,8 +109,14 @@ export function CreateAccountDialog({ onResult, onError, ...props }: FormDialogP
       {input('name')}
       {input('email')}
       <AccountField id="ac-new-role" label="Rol" hint={ROLE_DESCRIPTIONS[role]}>
-        {(control) => <select {...control} value={role} disabled={form.busy} onChange={(event) => setRole(event.target.value as AccountRole)}>{ACCOUNT_ROLES.map((item) => <option key={item} value={item}>{roleLabel(item)}</option>)}</select>}
+        {(control) => <select {...control} value={role} disabled={form.busy} onChange={(event) => setAccess(withRole(access, event.target.value as AccountRole))}>{rolesFor(modulePermissions).map((item) => <option key={item} value={item}>{roleLabel(item)}</option>)}</select>}
       </AccountField>
+      {modulePermissions && (
+        <details className="ac-perms-more" open={custom || undefined}>
+          <summary>Permisos por módulo<span>{isAdministrator(access) ? 'Todo' : custom ? 'Personalizados' : `Los del rol ${roleLabel(role)}`}</span></summary>
+          <AccountPermissionsMatrix draft={access} onChange={setAccess} disabled={form.busy} idPrefix="ac-new-perm" />
+        </details>
+      )}
       <div className="ac-pair">{input('jobTitle', true)}{input('phone', true)}</div>
       <p className="cb-message">Al crearla verás una contraseña temporal para entregársela.</p>
       <FormNote error={form.error} blocked={props.blocked} onRetry={props.onRetry} />
@@ -166,40 +183,53 @@ export function EditAccountDialog<T extends TeamAccount | AccountProfile>({ acco
   );
 }
 
+/** «Rol y permisos»: el rol y, con una API que los aplica, la matriz por módulo, con CAS. */
 export function ChangeRoleDialog({ account, onSaved, onUpdated, onError, ...props }: FormDialogProps & {
   account: TeamAccount; onSaved: (account: TeamAccount) => void; onUpdated: (account: TeamAccount) => void; onError: (error: OperationError) => void;
 }) {
-  const [base, setBase] = useState(account);
-  const [role, setRole] = useState(account.role);
-  const form = useForm({ dirty: role !== base.role, onDirty: props.onDirty, track: props.track });
+  const [{ base, draft }, setForm] = useState(() => ({ base: account, draft: permissionsDraft(account) }));
+  const setDraft = (next: typeof draft) => setForm((current) => ({ ...current, draft: next }));
+  const modulePermissions = supportsModulePermissions([base]);
+  const changes = permissionChanges(base, draft);
+  const dirty = Object.keys(changes).length > 0;
+  const form = useForm({ dirty, onDirty: props.onDirty, track: props.track });
   const submit = async () => {
     const context = accountContext();
-    if (form.busy || props.blocked || !context || role === base.role) return;
-    form.setError('');
+    if (form.busy || props.blocked || !context || !dirty) return;
+    const problem = permissionsProblem(draft);
+    form.setError(problem ?? '');
+    if (problem) return;
     await form.send(async () => {
-      const outcome = await updateAccount(context, base, { role });
+      const outcome = await updateAccount(context, base, changes);
       if (!form.mounted.current) return null;
       form.setBusy(false);
       if (outcome.status === 'done') { onSaved(outcome.account); return null; }
-      const message = outcome.status === 'conflict' ? `Otra persona cambió esta cuenta: ahora es ${roleLabel(outcome.account.role)}. Revisa el rol y vuelve a guardar.` : outcome.message;
-      if (outcome.status === 'conflict') { setBase(outcome.account); onUpdated(outcome.account); }
-      else onError(outcome);
+      let message = outcome.status === 'error' ? outcome.message : '';
+      if (outcome.status === 'conflict') {
+        const latest = outcome.account;
+        setForm({ base: latest, draft: rebasePermissions(base, latest, draft).draft });
+        onUpdated(latest);
+        message = `Otra persona cambió esta cuenta: ahora es ${roleLabel(latest.role)}${customPermissionsText(latest) ? ', con permisos personalizados' : ''}. Lo que elegiste sigue aquí, sin guardar. Revísalo y vuelve a guardar.`;
+      } else if (outcome.status === 'error') onError(outcome);
       form.setError(message);
       return message;
     });
   };
   return (
-    <AccountDialog title={`Cambiar el rol de ${account.name}`} onClose={props.onClose} busy={form.busy} onSubmit={() => void submit()} returnFocus={props.returnFocus}
-      footer={<Footer onClose={props.onClose} busy={form.busy} disabled={!!props.blocked || role === base.role} label="Cambiar rol" busyLabel="Guardando…" />}>
+    <AccountDialog title={`Rol y permisos de ${account.name}`} onClose={props.onClose} busy={form.busy} onSubmit={() => void submit()} returnFocus={props.returnFocus}
+      footer={<Footer onClose={props.onClose} busy={form.busy} disabled={!!props.blocked || !dirty} label="Guardar" busyLabel="Guardando…" />}>
       <fieldset className="ac-roles" disabled={form.busy}>
-        <legend className="sr-only">Rol</legend>
-        {ACCOUNT_ROLES.map((item) => (
+        <legend className="ac-perms-title">Rol</legend>
+        {rolesFor(modulePermissions).map((item) => (
           <label key={item} className="ac-role">
-            <input type="radio" name="ac-role" value={item} checked={role === item} data-autofocus={item === account.role ? '' : undefined} onChange={() => setRole(item)} />
+            <input type="radio" name="ac-role" value={item} checked={draft.role === item} data-autofocus={item === account.role ? '' : undefined} onChange={() => setDraft(item === base.role ? permissionsDraft(base) : withRole(draft, item))} />
             <span><strong>{roleLabel(item)}{item === base.role && <small> · actual</small>}</strong><small>{ROLE_DESCRIPTIONS[item]}</small></span>
           </label>
         ))}
       </fieldset>
+      {modulePermissions
+        ? <AccountPermissionsMatrix draft={draft} onChange={setDraft} disabled={form.busy} idPrefix="ac-perm" />
+        : <p className="cb-message">Este servidor todavía no admite permisos por módulo: la cuenta usa los de su rol.</p>}
       <FormNote error={form.error} blocked={props.blocked} onRetry={props.onRetry} />
     </AccountDialog>
   );

@@ -35,6 +35,8 @@ Los permisos eran todo o nada por rol (ADMIN, EDITOR, LECTOR; `isWriterRole`, `i
 
 **Predicados heredados**: `isWriterRole`, `isAdminRole`, `isReaderRole`, `canWrite` y `canAdminister` siguen igual para ADMIN, EDITOR, LECTOR y VIEWER y quedan `@deprecated` hasta que la fase P7 deje sus llamadas en cero. Con CATALOGO no escriben: no es escritor ni administrador, e `isReaderRole('CATALOGO')` es verdadero, así que un chequeo que solo frena a lectores también lo frena. `ACCOUNT_ROLES` (`shared/accounts.ts`) sigue con tres roles y ninguna ruta acepta CATALOGO hasta P2; la API trata hoy un rol desconocido como LECTOR.
 
+**Gestor de cuentas** (fase P5): el diálogo «Rol y permisos» y «Crear cuenta» presentan la matriz con `permissionMatrix` (opciones inválidas deshabilitadas con el texto de `validateModuleOverrides`) y envían `permissionOverrides` dispersas a `POST /api/users` y `PATCH /api/users/:id` con CAS; detalle en [COMPANY_CENTER.md](../COMPANY_CENTER.md). El servidor sintético de las pruebas (`src/tests/support/syntheticTeamServer.ts`) ya sigue el contrato de P2: `TeamAccount.permissions` y `permissionOverrides`, CATALOGO aceptado, excepciones inválidas 400 `invalid_account_fields`, conservadas sin la clave y reiniciadas al cambiar de rol.
+
 ## Consecuencias
 
 - Una sola tabla de verdad para la API (rutas por módulo, bloqueo en `saveProject`), el cliente (navegación, guardas del store, menús) y los agentes; `testPermissions` la fija con la tabla rol × excepciones × módulo × nivel, cada acción con y sin bloqueo y en papelera, los campos exentos y el mapa de herramientas.
