@@ -123,6 +123,7 @@ const QuotationEditor: React.FC<{ quotation: QuotationRecord; initialPreview?: P
   const signerImage = useAssetImage(signer?.image);
   const stamp = useAssetImage(stampSource);
   const logo = useAssetImage(content.issuer.logo);
+  const clientLogo = useAssetImage(content.client.logo);
   // Color personalizado mientras se elige: solo la vista previa, sin escribir hasta confirmarlo.
   const [previewAccent, setPreviewAccent] = useState<string | null>(null);
   const sheet = useMemo(() => ({
@@ -130,13 +131,15 @@ const QuotationEditor: React.FC<{ quotation: QuotationRecord; initialPreview?: P
     number: quotation.number,
     design: previewAccent ? { ...content.design, accent: previewAccent } : content.design,
     issuer: { ...content.issuer, logo: logo ?? '' },
+    client: { ...content.client, logo: clientLogo ?? '' },
     signature: signer ? { name: signer.name, role: signer.role, image: signerImage } : null,
-  }), [content, quotation.number, logo, signer, signerImage, previewAccent]);
+  }), [content, quotation.number, logo, clientLogo, signer, signerImage, previewAccent]);
   const imageSources = useMemo(() => [
     { label: 'el logo del emisor', value: content.issuer.logo, apply: 'logo' as const },
+    { label: 'el logo del destinatario', value: content.client.logo ?? '', apply: 'clientLogo' as const },
     { label: 'la firma', value: signer?.image ?? '', apply: 'signature' as const },
     { label: 'el sello', value: stampSource ?? '', apply: 'stamp' as const },
-  ], [content.issuer.logo, signer, stampSource]);
+  ], [content.issuer.logo, content.client.logo, signer, stampSource]);
   const saveTemplate = (name: string) => {
     const result = useSimulationStore.getState().createQuotationTemplate(templateFromQuotation(content, name));
     return result.ok ? null : result.error;

@@ -24,7 +24,7 @@ export const ProposalQuotationsSection: React.FC<{ projectId: string; className?
 };
 
 /** Cotizaciones enlazadas a un cliente del directorio, en su panel de detalle. Con la función apagada no se muestra. */
-export const ClientQuotationsSection: React.FC<{ clientId: string }> = ({ clientId }) => {
+export const ClientQuotationsSection: React.FC<{ clientId: string; supplier?: boolean }> = ({ clientId, supplier = false }) => {
   const enabled = useQuotationsFeature();
   const { quotations, deletionQueue, openQuotation, sidebarTheme } = useSimulationStore(useShallow((s) => ({
     quotations: s.quotations, deletionQueue: s.quotationDeletionQueue, openQuotation: s.openQuotation, sidebarTheme: s.sidebarTheme,
@@ -34,7 +34,7 @@ export const ClientQuotationsSection: React.FC<{ clientId: string }> = ({ client
   return (
     <section className="cl-section" aria-labelledby="client-quotations-title">
       <h3 id="client-quotations-title">Cotizaciones</h3>
-      <LinkedQuotationsList quotations={linked} today={localIsoDate()} onOpen={openQuotation} label="Cotizaciones del cliente" emptyText="Sin cotizaciones enlazadas a este cliente." theme={sidebarTheme} />
+      <LinkedQuotationsList quotations={linked} today={localIsoDate()} onOpen={openQuotation} label={supplier ? 'Cotizaciones del proveedor' : 'Cotizaciones del cliente'} emptyText={`Sin cotizaciones enlazadas a este ${supplier ? 'proveedor' : 'cliente'}.`} theme={sidebarTheme} />
     </section>
   );
 };

@@ -16,7 +16,7 @@ if (api.hostname !== '127.0.0.1' || api.protocol !== 'http:' || !/^https:\/\/[a-
 const marker = await fetch(config.api + '/qa-instance').then(r => r.json());
 if (!config.instanceId || marker.qaInstance !== config.instanceId) throw new Error('QA instance marker mismatch.');
 useSimulationStore.setState({
-  workspaceScope: 'local', organizationWorkspaces: {}, projects: [], activeProjectId: '', folders: [], snapshotsByProject: {},
+  workspaceScope: 'local', organizationWorkspaces: {}, projects: [], activeProjectId: '', folders: [],
   projectConflicts: {}, projectDeletionQueue: [], companies: [DEFAULT_LOCAL_COMPANY], activeCompanyId: DEFAULT_LOCAL_COMPANY.id,
   equipmentChanges: {}, equipmentConflicts: {}, equipmentDeletionQueue: [], sidebarTheme: 'light', activeView: 'dashboard',
   syncSettings: { serverUrl: config.api, authToken: null, currentUser: null, autoSyncEnabled: false, lastSyncTimestamp: null },

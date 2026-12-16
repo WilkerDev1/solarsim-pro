@@ -18,6 +18,7 @@ import type { SolarEquipmentItem } from '../types/equipment';
 import { computeLoadProfilePreview } from '../components/simulator/params/logic/loadProfilePreview';
 import { useSimulationStore as store } from '../store/useSimulationStore';
 import { section, finish } from './support/testKitA';
+import { restoreProjectContent } from '../store/sync/projectMutation';
 
 const mirrorKeys = (specs: object) => LEGACY_MIRROR_FIELDS.filter((key) => key in specs);
 const base = BENCHMARK_LEGACY_SPECS;
@@ -1143,11 +1144,10 @@ await section('LegacyMirrorBoundaries', async () => {
     // 2. Restaurar una versión con espejo y editar un parámetro de sistema (el escenario del hallazgo).
     {
       const project = withMirror('restore-then-edit');
-      store.setState({ projects: [project], activeProjectId: project.id, syncSettings: offline() });
-      store.getState().createSnapshot(project.id, 'Anterior a 2.7.1');
-      const snapshot = store.getState().snapshotsByProject[project.id][0];
-      assert.ok(mirror(snapshot.data.specs).length > 0, 'la versión guardada trae espejo');
-      assert.equal(store.getState().restoreSnapshot(project.id, snapshot.id), true);
+      const saved = withMirror('restore-then-edit');
+      assert.ok(mirror(saved.specs).length > 0, 'la versión guardada trae espejo');
+      const restored = restoreProjectContent({ ...project, specs: { ...project.specs, annualDegradation: 0.9 } }, saved, offline());
+      store.setState({ projects: [restored], activeProjectId: project.id, syncSettings: offline() });
       store.getState().updateSpecs({ annualDegradation: 0.4 });
       assert.deepEqual(mirror(active().specs), [], 'restaurar y editar un parámetro no deja espejo');
     }

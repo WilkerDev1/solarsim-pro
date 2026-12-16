@@ -4,7 +4,7 @@ import type { CompanyProfile } from '../../types/companyProfile';
 import type { QuotationContent } from '../../types/quotation';
 import { quotationContent } from '../../store/sync/quotationContent';
 import {
-  contentPatch, linkSourceProposal, mergeSourceDocuments, printedClientFromDirectory, removeSourceDocument, setIssuer, setPrintedClient, unlinkSourceProposal,
+  contentPatch, linkSourceProposal, mergeSourceDocuments, removeSourceDocument, setIssuer, setPrintedClientFromDirectory, unlinkSourceProposal,
 } from '../../domain/quotationEdit';
 import { proposalDocumentAttachments } from './proposalDocuments';
 import { LOGO_REJECTED, issuerFromCompany } from './issuer';
@@ -34,10 +34,13 @@ export function quotationEditorActions(getState: () => EditorStore, id: string) 
     const result = getState().linkQuotationToClient(id, clientId);
     return result.ok ? null : result.error;
   };
-  /** Elegir un cliente enlaza y copia sus datos a los impresos; quitarlo solo desenlaza (docs/CLIENTS.md). */
+  /**
+   * Elegir un cliente o proveedor enlaza y copia sus datos, su rol y su logo a los impresos; quitarlo solo desenlaza
+   * (docs/CLIENTS.md).
+   */
   const chooseClient = (client: ClientRecord | null): string | null => {
     if (!client) return link(null);
-    return link(client.id) ?? edit((content) => setPrintedClient(content, printedClientFromDirectory(client)));
+    return link(client.id) ?? edit((content) => setPrintedClientFromDirectory(content, client));
   };
   /** «Actualizar desde el membrete»: reemplaza el emisor impreso; un logo que la cotización no admite se omite. */
   const refreshIssuer = (company: CompanyProfile | undefined): string | null => {

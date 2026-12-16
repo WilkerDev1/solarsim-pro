@@ -16,7 +16,7 @@ import { isObservationId } from '../../shared/equipmentPrices';
 import { PDFAttachmentStorage } from '../services/pdfAttachmentStorage';
 import { annexSessionKey, createManualAnnexRegistry, manualAnnexKey, remoteAnnexCacheIndex } from '../store/sync/manualAnnexRegistry';
 import { settleSessionAnnexPurge } from '../store/sync/remoteAnnexPurge';
-import { ACTIVITY_REFERENCES, CLIENT_REFERENCES, COMPANY_REFERENCES, CONFLICT_REFERENCES, EQUIPMENT_REFERENCES, FOLDER_REFERENCES, OBSERVATION_REFERENCES, PROJECT_REFERENCES, QUOTATION_REFERENCES, SIGNATURE_REFERENCES, SNAPSHOT_REFERENCES, TEMPLATE_REFERENCES, VOID_REFERENCES, WORKSPACE_ENTITIES, mapReferences, type WorkspaceEntity } from '../store/sync/workspaceReferences';
+import { ACTIVITY_REFERENCES, CLIENT_REFERENCES, COMPANY_REFERENCES, CONFLICT_REFERENCES, EQUIPMENT_REFERENCES, FOLDER_REFERENCES, OBSERVATION_REFERENCES, PROJECT_REFERENCES, QUOTATION_REFERENCES, SIGNATURE_REFERENCES, TEMPLATE_REFERENCES, VOID_REFERENCES, WORKSPACE_ENTITIES, mapReferences, type WorkspaceEntity } from '../store/sync/workspaceReferences';
 import { digestFingerprint, fingerprint, matchesFingerprint } from '../store/agentActivity/undoFingerprint';
 import { canonicalServerText } from '../store/persistence/equivalentServerScopes';
 import type { AgentActivityEntry } from '../store/slices/agentSlice';
@@ -56,8 +56,7 @@ await section('EquivalentAccountPending', async () => {
   }
   const json = <T>(value: T): T => JSON.parse(JSON.stringify(value));
   const archive = (partial: Data) => ({ ...json(emptyWorkspace()), ...partial });
-  const snapshot = (id: string, data: ProjectSimulation) => ({ id, projectId: data.id, versionNumber: 1, label: id, type: 'manual', authorName: 'QA', createdAt: stamp, systemCapacityKWp: 1, netInvestmentUSD: 1, panelCount: 1, data });
-  const PARCEL = ['projects', 'snapshotsByProject', 'projectDeletionQueue', 'projectConflicts', 'folders', 'folderChanges', 'folderDeletionQueue', 'clients', 'clientChanges', 'clientDeletionQueue', 'quotations', 'quotationChanges', 'quotationDeletionQueue', 'quotationLibrary', 'equipmentCatalog', 'equipmentChanges', 'equipmentDeletionQueue', 'equipmentConflicts', 'deletedEquipmentIds'] as const;
+  const PARCEL = ['projects', 'projectDeletionQueue', 'projectConflicts', 'folders', 'folderChanges', 'folderDeletionQueue', 'clients', 'clientChanges', 'clientDeletionQueue', 'quotations', 'quotationChanges', 'quotationDeletionQueue', 'quotationLibrary', 'equipmentCatalog', 'equipmentChanges', 'equipmentDeletionQueue', 'equipmentConflicts', 'deletedEquipmentIds'] as const;
   const parcel = (partial: Data) => { const all = archive({ equipmentCatalog: [], ...partial }) as Data; return Object.fromEntries(PARCEL.map((key) => [key, all[key]])); };
   const names = (projects: readonly ProjectSimulation[] | undefined) => (projects ?? []).map((p) => p.client.name).sort();
   const initial = store.getState();
@@ -108,13 +107,13 @@ await section('EquivalentAccountPending', async () => {
     assert.equal(saved.projects[0].syncServerUrl, PINNED);
     assert.deepEqual(saved.projectDeletionQueue.map((c) => c.scope), [SCOPE]);
   });
-  // ── 3c. Dos (y tres) parcelas de la misma cuenta: se fusionan, con sus referencias, colas e historial.
+  // ── 3c. Dos (y tres) parcelas de la misma cuenta: se fusionan, con sus referencias y colas.
   await scenario('3c · dos parcelas de la misma cuenta no se pisan', async () => {
     const change = { revision: 'r1', ownerId: 'ana', baseVersion: 1 };
     const inCanonical = parcel({ projects: [project('kept', PINNED, 'Conservada'), project('mismo', PINNED, 'Mismo, aquí')], clients: [{ id: 'c', name: 'Cliente aquí', version: 1, createdAt: stamp }], clientChanges: { c: change } });
     const lost = project('lost', VARIANT, 'Perdida', { clientId: 'c' });
     const inVariant = parcel({
-      projects: [lost, project('mismo', VARIANT, 'Mismo, allí')], snapshotsByProject: { lost: [snapshot('s-lost', lost)], mismo: [snapshot('s-mismo', project('mismo', VARIANT, 'Antes'))] },
+      projects: [lost, project('mismo', VARIANT, 'Mismo, allí')],
       clients: [{ id: 'c', name: 'Cliente allí', version: 1, createdAt: stamp }], clientChanges: { c: change },
       projectDeletionQueue: [{ scope: VSCOPE, id: 'borrada', baseVersion: 2 }],
     });
@@ -126,9 +125,6 @@ await section('EquivalentAccountPending', async () => {
       const copy = saved.clients!.find((c) => c.name === 'Cliente allí (copia local)');
       assert.ok(copy && saved.clientChanges![copy.id]?.ownerId === 'ana', `${when}: el cliente distinto queda como copia de Ana`);
       assert.equal(saved.projects.find((p) => p.id === 'lost')!.clientId, copy.id, `${when}: la propuesta sigue a su cliente`);
-      assert.equal(saved.snapshotsByProject.lost[0].data.clientId, copy.id, when);
-      const twin = saved.projects.find((p) => p.client.name.startsWith('Mismo, allí'))!;
-      assert.deepEqual(saved.snapshotsByProject[twin.id].map((s) => s.id), ['s-mismo'], `${when}: su historial viaja con la copia`);
       assert.deepEqual(saved.projectDeletionQueue.map((c) => `${c.scope}#${c.id}`), [`${SCOPE}#borrada`], when);
       assert.ok(saved.projects.every((p) => p.syncServerUrl === PINNED && p.syncStatus === 'pending'), when);
     };
@@ -408,7 +404,6 @@ await section('EquivalentWorkspaceMerge', async () => {
         assert.deepEqual(ids(state.clients), ['cliente-activo', 'cliente-archivo'], at);
         assert.deepEqual(Object.keys(state.clientChanges), ['cliente-archivo'], `${at}: la cola de clientes del archivo`);
         assert.deepEqual(state.projectDeletionQueue.map((c) => `${c.scope}#${c.id}`), [`${SCOPE}#borrada`], at);
-        assert.ok(state.snapshotsByProject['archivo-pend']?.length === 1, `${at}: historial del archivo`);
         assert.equal(state.projectSyncCursor, null, `${at}: próxima descarga completa`);
         assert.equal(state.quotationSyncCursor, null, at);
         assert.deepEqual(Object.keys(state.organizationWorkspaces), [], `${at}: nada queda en una clave inalcanzable`);
@@ -426,7 +421,6 @@ await section('EquivalentWorkspaceMerge', async () => {
             projects: [project('archivo-pend', archived, 'pending'), project('comun', archived, 'synced')], activeProjectId: 'archivo-pend',
             clients: [{ id: 'cliente-archivo', name: 'Archivo', createdAt: stamp }], clientChanges: { 'cliente-archivo': { revision: 'r1', ownerId: user.id, baseVersion: 0 } },
             projectDeletionQueue: [{ scope: archivedScope, id: 'borrada', baseVersion: 2 }],
-            snapshotsByProject: { 'archivo-pend': [{ id: 'snap-1', projectId: 'archivo-pend', versionNumber: 1, label: 'Hito', type: 'manual', authorName: 'QA', createdAt: stamp, systemCapacityKWp: 1, netInvestmentUSD: 1, panelCount: 1, data: project('archivo-pend', archived, 'pending') }] },
             projectSyncCursor: { scope: archivedScope, serverTimestamp: stamp },
           }),
         },
@@ -493,7 +487,7 @@ await section('EquivalentWorkspaceMerge', async () => {
     {
       const build = (a: Status, b: Status) => first({
         syncSettings: session(VARIANT), workspaceScope: VSCOPE, activeProjectId: 'p', projects: [project('p', VARIANT, a, 'Versión activa')],
-        organizationWorkspaces: { [SCOPE]: archive({ projects: [project('p', PINNED, b, 'Versión archivada')], proposalPriceLive: {}, snapshotsByProject: { p: [{ id: 's-b', projectId: 'p', versionNumber: 1, label: 'B', type: 'manual', authorName: 'QA', createdAt: stamp, systemCapacityKWp: 1, netInvestmentUSD: 1, panelCount: 1, data: project('p', PINNED, b) }] } }) },
+        organizationWorkspaces: { [SCOPE]: archive({ projects: [project('p', PINNED, b, 'Versión archivada')], proposalPriceLive: {} }) },
       });
       let state = await build('synced', 'pending');
       assert.deepEqual(state.projects.map((p) => [p.client.name, p.syncStatus]), [['Versión archivada', 'pending']], 'gana la que tiene cambios sin sincronizar');
@@ -509,7 +503,6 @@ await section('EquivalentWorkspaceMerge', async () => {
         assert.notEqual(copy.client.projectId, original.client.projectId, `${when}: código propio`);
         assert.equal(copy.syncStatus, 'pending', when);
         assert.equal(copy.baseVersion, 0, `${when}: documento nuevo para la API`);
-        assert.deepEqual(current.snapshotsByProject[copy.id].map((s) => [s.projectId, s.data.id]), [[copy.id, copy.id]], `${when}: su historial viaja con ella`);
         return copy.id;
       };
       const copyId = check(state, 'primer arranque');
@@ -947,7 +940,6 @@ await section('EquivalentWorkspaceReferences', async () => {
       projects: [main, childOf(tag)], activeProjectId: ID.project,
       projectDeletionQueue: [{ id: `borrada-${tag}`, scope: SCOPE, baseVersion: 1, project: linkedProject(`borrada-${tag}`, tag) }] as unknown as Full['projectDeletionQueue'],
       projectConflicts: { [`${SCOPE}|${ID.project}`]: { projectId: ID.project, scope: SCOPE, localProject: main, serverProject: project(ID.project, 'servidor'), serverVersion: 9, detectedAt: stamp } as unknown as Full['projectConflicts'][string] },
-      snapshotsByProject: { [ID.project]: [{ id: `punto-${tag}`, projectId: ID.project, name: tag, createdAt: stamp, data: main } as unknown as Full['snapshotsByProject'][string][number]] },
       quotations: [linkedQuotation('id-quotation', tag)], quotationChanges: { 'id-quotation': change() },
       quotationDeletionQueue: [{ id: `cot-borrada-${tag}`, baseVersion: 1, operationId: tag, quotation: linkedQuotation(`cot-borrada-${tag}`, tag) }] as unknown as Full['quotationDeletionQueue'],
       // El derivado va antes que su origen: el orden de la cola no importa. `supplierName` dice de qué espacio es cada uno.
@@ -971,12 +963,9 @@ await section('EquivalentWorkspaceReferences', async () => {
     const row = (table: string, references: Readonly<Record<string, string>>, tag: Tag, document: object): Row => ({ table, references, tag, document });
     const proposal = (table: string, p: ProjectSimulation) => row(table, PROJECT_REFERENCES, tagOf(p.client.name), p);
     const conflicts = Object.values(w.projectConflicts);
-    const snapshots = Object.values(w.snapshotsByProject).flat();
     const withoutDocuments = <T extends object>(value: T, ...fields: string[]) => Object.fromEntries(Object.entries(value).filter(([key]) => !fields.includes(key)));
     return [
       ...w.projects.map((p) => proposal('propuesta', p)), ...w.projectDeletionQueue.map((c) => proposal('propuesta (cola de borrado)', c.project!)),
-      ...snapshots.map((s) => row('punto de historial', SNAPSHOT_REFERENCES, s.id.slice(-1) as Tag, withoutDocuments(s, 'data'))),
-      ...snapshots.map((s) => proposal('propuesta (historial)', s.data)),
       ...conflicts.map((c) => row('conflicto', CONFLICT_REFERENCES, tagOf(c.localProject!.client.name), withoutDocuments(c, 'localProject', 'serverProject'))),
       ...conflicts.map((c) => proposal('propuesta (conflicto)', c.localProject!)), ...w.quotations.map((q) => row('cotización', QUOTATION_REFERENCES, tagOf(q.projectLabel), q)),
       ...w.quotationDeletionQueue.map((c) => row('cotización (cola de borrado)', QUOTATION_REFERENCES, tagOf(c.quotation!.projectLabel), c.quotation!)),
@@ -1011,7 +1000,7 @@ await section('EquivalentWorkspaceReferences', async () => {
     }
     assert.deepEqual([...missing], [], 'una referencia nueva de workspaceReferences.ts se siembra en inventorySide');
     const exercised = new Set<unknown>(seeded.map((row) => row.references));
-    for (const [name, table] of Object.entries({ PROJECT_REFERENCES, QUOTATION_REFERENCES, TEMPLATE_REFERENCES, SIGNATURE_REFERENCES, FOLDER_REFERENCES, CLIENT_REFERENCES, COMPANY_REFERENCES, EQUIPMENT_REFERENCES, OBSERVATION_REFERENCES, VOID_REFERENCES, SNAPSHOT_REFERENCES, CONFLICT_REFERENCES, ACTIVITY_REFERENCES }))
+    for (const [name, table] of Object.entries({ PROJECT_REFERENCES, QUOTATION_REFERENCES, TEMPLATE_REFERENCES, SIGNATURE_REFERENCES, FOLDER_REFERENCES, CLIENT_REFERENCES, COMPANY_REFERENCES, EQUIPMENT_REFERENCES, OBSERVATION_REFERENCES, VOID_REFERENCES, CONFLICT_REFERENCES, ACTIVITY_REFERENCES }))
       assert.ok(exercised.has(table) || !Object.entries(table).some(isReference), `${name} tiene referencias y ningún documento la recorre`);
   });
   for (const swap of [false, true]) {
@@ -1049,7 +1038,6 @@ await section('EquivalentWorkspaceReferences', async () => {
       for (const tag of ['A', 'B'] as Tag[]) {
         assert.equal(merged.proposalPriceLive[`${ids[tag].project}|${ids[tag].equipment}`], ids[tag].price);
         same(merged.documentTemplatesByCompany[ids[tag].company].attachedPdfs?.map((pdf) => [pdf.id, pdf.catalogItemId]), [[`att-${tag}`, ids[tag].equipment]], 'plantilla de documento de su empresa');
-        same(merged.snapshotsByProject[ids[tag].project].map((s) => [s.id, s.projectId, s.data.id]), [[`punto-${tag}`, ids[tag].project, ids[tag].project]], 'historial');
         const entry = (name: string) => find(merged.agentActivity, (e) => e.id === `act-${name}-${tag}`);
         assert.deepEqual(['nueva', 'lote', 'cliente'].map((name) => entry(name).targetId), [ids[tag].project, ids[tag].equipment, ids[tag].client]);
         same([entry('lote').undo?.before.updated, entry('lote').undo?.before.created].map((r) => Object.keys(r as object)), [[ids[tag].equipment], [ids[tag].equipment]], 'lote de catálogo');

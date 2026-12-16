@@ -405,7 +405,7 @@ await section('UndoFingerprintSync', async () => {
       defaultSimulationSettings: DEFAULT_SIMULATION_SETTINGS, localFeatureSettings: { ...DEFAULT_FEATURE_SETTINGS },
       agentPolicy: DEFAULT_AGENT_POLICY, agentActivity: [], pendingAgentActions: [], undoHistory: EMPTY_UNDO_HISTORY, canUndo: false, canRedo: false,
       genericPrices: {}, pricePending: { observations: [], voids: [] },
-      projectDeletionQueue: [], projectConflicts: {}, activeConflict: null, snapshotsByProject: {}, isSyncing: false, projectSyncCursor: null,
+      projectDeletionQueue: [], projectConflicts: {}, activeConflict: null, isSyncing: false, projectSyncCursor: null,
       folderChanges: {}, folderDeletionQueue: [],
       syncSettings: { ...s().syncSettings, serverUrl: SERVER, currentUser: user, authToken: 'synthetic-token', autoSyncEnabled: false },
     });

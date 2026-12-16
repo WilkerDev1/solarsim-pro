@@ -37,6 +37,8 @@ onReset(() => {
 const api = () => store.getState();
 const find = (id: string) => api().quotations.find((q) => q.id === id)!;
 const printed = { name: 'Cliente impreso', attention: '', taxId: '', phone: '', email: '', address: '' };
+/** Lo que guarda `createQuotationRecord` (una cotización nueva va dirigida a un cliente). */
+const printedNew = { ...printed, role: 'cliente' as const };
 
 await section('store local: numeración, bloqueos, enlaces, persistencia y espacios', () => {
   const today = localIsoDate(), year = Number(today.slice(0, 4));
@@ -451,7 +453,7 @@ await section('sincronización contra la API sintética', async () => {
     store.setState((s) => ({ quotations: s.quotations.map((q) => (q.id === linked ? { ...q, [field]: dead } : q)) }));
     invalid.add(dead);
     await ok(false);
-    eq([find(linked)[field], find(linked).client], [undefined, printed], 'el cliente impreso no cambia');
+    eq([find(linked)[field], find(linked).client], [undefined, printedNew], 'el cliente impreso no cambia');
     const pending = change(linked);
     assert.ok(pending && !pending.serverQuotation && !pending.serverDeleted && !pending.rejected, 'no es un conflicto que resolver');
     await ok(true, 'el siguiente intento publica sin el enlace');
@@ -552,7 +554,7 @@ await section('sincronización contra la API sintética', async () => {
   try { await api().syncFoldersWithServer(); } finally { globalThis.fetch = baseFetch; }
   assert.equal(find(issuedLinked), beforeTombstones, 'las lápidas nunca dejan una copia que diverja de su revisión');
   await ok();
-  eq([pick(find(issuedLinked), 'clientId', 'folderId', 'client', 'version')], [{ clientId: undefined, folderId: undefined, client: printed, version: rows.get(issuedLinked)!.record.version }]);
+  eq([pick(find(issuedLinked), 'clientId', 'folderId', 'client', 'version')], [{ clientId: undefined, folderId: undefined, client: printedNew, version: rows.get(issuedLinked)!.record.version }]);
   assert.ok(api().setQuotationStatus(issuedLinked, 'accepted').ok);
   await ok(true, 'un cambio de estado posterior se publica sin quotation_locked');
   assert.equal(rows.get(issuedLinked)!.record.status, 'accepted');
@@ -1219,6 +1221,54 @@ await section('biblioteca: plantillas, firmas y sellos con CAS e imágenes como 
     assert.equal((await sync()).success, true, `${kind}: la cola atascada se suelta`);
     eq([lib()[kind].items, lib()[kind].deletions], [[], []]);
   }
+});
+
+
+await section('hidePrice (precio oculto por línea) con la API 2.19.1 y la nueva', async () => {
+  const user = { id: 'owner', name: 'QA', email: 'qa@example.invalid', role: 'EDITOR' as const, organizationId: 'org' };
+  const lines = (): QuotationLine[] => [
+    { id: 'l1', kind: 'item', description: 'Panel 620 W', quantity: 10, unit: 'UD', unitPriceCents: 1_234_500, discountPct: 0, taxable: false },
+    { id: 'l2', kind: 'item', description: 'Estructura', quantity: 1, unit: 'UD', unitPriceCents: 4_321_700, discountPct: 0, taxable: true },
+  ];
+  // La 2.19.1 valida con el `shared/` anterior, que rearma cada línea sin el campo: lo descarta sin error.
+  const olderApi = (raw: unknown) => { const result = validateQuotationContent(raw); if (result.ok) result.value.items = result.value.items.map(({ hidePrice: _unknown, ...rest }) => rest); return result; };
+  for (const apiVersion of ['old', 'new'] as const) {
+    const { rows, puts, responses } = installLockingApi(apiVersion === 'old' ? olderApi : validateQuotationContent, { declares: apiVersion === 'new' });
+    api().setSyncSettings({ serverUrl: `https://hide-${apiVersion}.invalid`, currentUser: user, authToken: 'synthetic', autoSyncEnabled: false, lastSyncTimestamp: null });
+    store.setState({ quotations: [], quotationChanges: {}, quotationDeletionQueue: [], quotationSyncCursor: null, quotationSyncFeedback: null });
+    const created = api().createQuotationRecord({ client: printed, items: lines() });
+    assert.ok(created.ok);
+    const id = created.ok ? created.quotation.id : '';
+    assert.equal((await api().syncQuotationsWithServer()).success, true);
+    assert.ok(api().updateQuotationRecord(id, { items: find(id).items.map((l) => (l.id === 'l2' ? { ...l, hidePrice: true as const } : l)) }).ok);
+    assert.equal((await api().syncQuotationsWithServer()).success, true, `${apiVersion}: publica`);
+    const kept = apiVersion === 'new' ? true : undefined;
+    eq([api().quotationChanges[id], (rows.get(id)!.items as QuotationLine[])[1].hidePrice, find(id).items[1].hidePrice], [undefined, kept, kept],
+      apiVersion === 'new' ? 'new: se guarda y vuelve' : 'old: la API lo descarta y el equipo instala lo del servidor, sin conflicto');
+    let before = puts.length;
+    await api().syncQuotationsWithServer();
+    assert.equal(puts.length, before, `${apiVersion}: sin bucle de PUT`);
+    // Emitir y aceptar: ningún 400 `quotation_locked`.
+    assert.ok(api().setQuotationStatus(id, 'issued').ok);
+    await api().syncQuotationsWithServer();
+    assert.ok(api().setQuotationStatus(id, 'accepted').ok);
+    before = responses.length;
+    assert.equal((await api().syncQuotationsWithServer()).success, true);
+    eq([responses.slice(before), rows.get(id)!.status, api().quotationChanges[id], find(id).items[1].hidePrice], [['ok'], 'accepted', undefined, kept], `${apiVersion}: emitida y aceptada sin 400`);
+  }
+  // Solo API nueva: un cliente 2.19.1 (sin el campo) cambia el estado de una emitida con precios ocultos y se conservan.
+  const { rows, responses } = installLockingApi(validateQuotationContent, { declares: true });
+  api().setSyncSettings({ serverUrl: 'https://hide-mixed.invalid', currentUser: user, authToken: 'synthetic', autoSyncEnabled: false, lastSyncTimestamp: null });
+  store.setState({ quotations: [], quotationChanges: {}, quotationDeletionQueue: [], quotationSyncCursor: null, quotationSyncFeedback: null });
+  const created = api().createQuotationRecord({ client: printed, items: lines().map((l) => (l.id === 'l2' ? { ...l, hidePrice: true as const } : l)) });
+  const id = created.ok ? created.quotation.id : '';
+  assert.ok(api().setQuotationStatus(id, 'issued').ok);
+  assert.equal((await api().syncQuotationsWithServer()).success, true);
+  const row = rows.get(id)!;
+  const older = { ...row, status: 'void', items: (row.items as QuotationLine[]).map(({ hidePrice: _unknown, ...rest }) => rest) };
+  const before = responses.length;
+  const response = await QuotationSyncService.put(QuotationSyncService.transport('https://hide-mixed.invalid', () => 'synthetic'), id, older as never, row.version as number);
+  eq([responses.slice(before), rows.get(id)!.status, (rows.get(id)!.items as QuotationLine[])[1].hidePrice, response.ok], [['ok'], 'void', true, true], 'cambio de estado puro: conserva el campo');
 });
 
 done();

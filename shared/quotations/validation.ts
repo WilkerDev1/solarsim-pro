@@ -153,9 +153,12 @@ function line(raw: unknown, seen: Set<string>): QuotationLine {
     if (discountPct < 0 || discountPct > 100) return reject('El descuento de la línea debe estar entre 0 y 100');
     const taxable = raw.taxable ?? true;
     if (typeof taxable !== 'boolean') return reject('La marca de ITBIS de la línea es inválida');
+    if (raw.hidePrice != null && typeof raw.hidePrice !== 'boolean') return reject('La marca de precio oculto de la línea es inválida');
     result.unitPriceCents = roundHalfUp(price);
     result.discountPct = pct2(discountPct);
     result.taxable = taxable;
+    // Solo `true` se guarda: ausente y `false` son lo mismo (precio visible).
+    if (raw.hidePrice === true) result.hidePrice = true;
   }
   if (catalogItemId) result.catalogItemId = catalogItemId;
   return result;
@@ -172,9 +175,11 @@ function discount(raw: unknown, seen: Set<string>): QuotationDiscount {
   return { id, label, type: raw.type, value: raw.type === 'fixed' ? roundHalfUp(value) : pct2(value) };
 }
 
+const RECIPIENT_ROLES = ['cliente', 'proveedor'] as const;
+
 function client(raw: unknown): QuotationPrintedClient {
   const data = object(raw, 'Datos del cliente inválidos');
-  return {
+  const printed: QuotationPrintedClient = {
     name: text(data.name, QUOTATION_LIMITS.label, 'El nombre del cliente es inválido o demasiado largo'),
     attention: text(data.attention, QUOTATION_LIMITS.label, 'La atención del cliente es inválida o demasiado larga'),
     taxId: text(data.taxId, QUOTATION_LIMITS.taxId, 'El RNC o cédula del cliente es inválido'),
@@ -182,6 +187,14 @@ function client(raw: unknown): QuotationPrintedClient {
     email: text(data.email, QUOTATION_LIMITS.label, 'El correo del cliente es inválido'),
     address: text(data.address, QUOTATION_LIMITS.address, 'La dirección del cliente es inválida o demasiado larga'),
   };
+  // Opcionales: solo se guardan con valor, así lo guardado sin ellos sigue idéntico (y se imprime como antes).
+  if (data.role != null) {
+    if (!oneOf(RECIPIENT_ROLES, data.role)) return reject('El destinatario debe ser un cliente o un proveedor');
+    printed.role = data.role;
+  }
+  const logo = image(data.logo, QUOTATION_LIMITS.logoDataUrl, 'El logo del destinatario es inválido o demasiado grande (use una imagen PNG, JPEG o WebP)');
+  if (logo) printed.logo = logo;
+  return printed;
 }
 
 function issuer(raw: unknown): QuotationIssuer {

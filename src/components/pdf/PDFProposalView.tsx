@@ -10,7 +10,8 @@ import { energyCalculationMode } from '../../../shared/applicationFeatures';
 import { effectiveFeatureSettings } from '../../features/application/featurePolicy';
 import { resolveProposalAttachmentBytes } from '../../services/proposalAttachmentResolver';
 import { documentCompany } from '../../utils/documentTextContext';
-import { exportProposalPdf, proposalPdfFileName } from './export/exportProposalPdf';
+import { exportProposalPdf } from './export/exportProposalPdf';
+import { proposalPdfFileNameFor } from '../../domain/proposalPdfFileName';
 import { ProposalAnnexSync } from './annexes/ProposalAnnexSync';
 import { confirmMissingAnnexes } from './annexes/confirmMissingAnnexes';
 import { PDFSectionId } from '../../constants/pdfSections';
@@ -164,7 +165,7 @@ export const PDFProposalView: React.FC = () => {
       const currentProj = useSimulationStore.getState().projects.find((p) => p.id === project.id) || project;
       await exportProposalPdf({
         pages,
-        fileName: proposalPdfFileName(project.client.name),
+        fileName: proposalPdfFileNameFor(project),
         attachments: currentProj.customization?.attachedPdfs || [],
         resolveAttachmentBytes: (attachment) => resolveProposalAttachmentBytes(attachment, currentProj.id),
         onMissingAttachments: confirmMissingAnnexes,

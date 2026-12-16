@@ -231,11 +231,10 @@ function settleProjects(state: SimulationStore, scope: string, copies: LocalImpo
   if (!clashed.length) return {};
   const gone = new Set(clashed.filter((project) => state.projectConflicts[key(project.id)]?.reason === 'deleted').map((project) => project.id));
   const projectConflicts = { ...state.projectConflicts };
-  const snapshotsByProject = { ...state.snapshotsByProject };
   const replaced = new Map<string, ProjectRecord>();
   for (const project of clashed) {
     const conflict = projectConflicts[key(project.id)];
-    if (gone.has(project.id)) { delete snapshotsByProject[project.id]; delete projectConflicts[key(project.id)]; continue; }
+    if (gone.has(project.id)) { delete projectConflicts[key(project.id)]; continue; }
     // Si el servidor ya la tiene, manda la suya sea cual sea el motivo: la API compara los seguimientos y los enlaces antes que
     // la versión, así que una copia cuya respuesta se perdió puede volver como `invalid_commercial_report`.
     if (conflict?.serverProject && conflict.serverVersion >= 1) {
@@ -263,7 +262,7 @@ function settleProjects(state: SimulationStore, scope: string, copies: LocalImpo
   });
   const opened = state.activeConflict;
   return {
-    projects, projectConflicts, snapshotsByProject,
+    projects, projectConflicts,
     activeConflict: opened && opened.scope === scope && !projectConflicts[key(opened.projectId)] ? null : opened,
     activeProjectId: projects.some((project) => project.id === state.activeProjectId) ? state.activeProjectId : projects.find((project) => !project.isDeleted)?.id ?? '',
   };

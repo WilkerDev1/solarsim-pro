@@ -1,5 +1,6 @@
 import { networkErrorMessage } from '../features/session/cloudAccess';
 import type { ProjectSimulation, UserProfile } from '../types';
+import type { ProjectHistoryEntry } from '../../shared/projectHistory';
 import type { SolarEquipmentItem } from '../types/equipment';
 import type { GlobalTariffMatrix } from '../types/tariffs';
 import { migrateLegacySpecs } from '../../shared/equipment';
@@ -640,6 +641,36 @@ export class SyncService {
       const data = await readSuccess(res, 'Error al consultar el proyecto');
       if (!data.project || data.project.id !== projectId) throw new Error('Respuesta de proyecto inválida.');
       return { success: true, project: withGroupsOnly(await this.expandDocumentAssets(serverUrl, token, data.project as ProjectSimulation)) };
+    });
+  }
+
+  /** Una página del historial de cambios de una propuesta (migración 018), de la más reciente a la más antigua. */
+  static async getProjectHistory(serverUrl: string, token: string, projectId: string, cursor?: string | null): Promise<{ success: true; entries: ProjectHistoryEntry[]; nextCursor: string | null } | { success: false; error: string; notFound?: boolean }> {
+    return attempt('Error de conexión al consultar el historial', async () => {
+      const query = cursor ? `?cursor=${encodeURIComponent(cursor)}` : '';
+      const res = await this.send(serverUrl, token, `/api/projects/${encodeURIComponent(projectId)}/history${query}`);
+      if (res.status === 404) return { success: false as const, notFound: true, error: 'La propuesta aún no está en la nube.' };
+      const data = await readSuccess(res, 'Error al consultar el historial');
+      if (!Array.isArray(data.entries)) throw new Error('Respuesta de historial inválida.');
+      return { success: true as const, entries: data.entries as ProjectHistoryEntry[], nextCursor: typeof data.nextCursor === 'string' ? data.nextCursor : null };
+    });
+  }
+
+  /**
+   * Devuelve la propuesta al punto `entryId` de su historial, como versión nueva sobre `baseVersion` (CAS). `conflict`: la
+   * propuesta cambió en la nube; `gone`: el punto salió de la retención. La propuesta llega con sus imágenes.
+   */
+  static async restoreProjectHistory(serverUrl: string, token: string, projectId: string, entryId: string, baseVersion: number): Promise<{ success: true; project: ProjectSimulation } | { success: false; error: string; conflict?: boolean; gone?: boolean }> {
+    return attempt('Error de conexión al restaurar', async () => {
+      const path = `/api/projects/${encodeURIComponent(projectId)}/history/${encodeURIComponent(entryId)}/restore`;
+      const res = await this.send(serverUrl, token, withAssetRefs(path), { method: 'POST', body: { baseVersion } });
+      if (res.status === 409 || res.status === 410) {
+        const body = await res.json().catch(() => null);
+        return { success: false as const, error: body?.error || 'No se pudo restaurar.', ...(res.status === 409 ? { conflict: true } : { gone: true }) };
+      }
+      const data = await readSuccess(res, 'Error al restaurar');
+      if (!data.project || data.project.id !== projectId) throw new Error('Respuesta de restauración inválida.');
+      return { success: true as const, project: withGroupsOnly(await this.expandDocumentAssets(serverUrl, token, data.project as ProjectSimulation)) };
     });
   }
 

@@ -17,6 +17,7 @@ import { projectSyncLabel } from "../dashboard/projectPresentation";
 import { ProposalDates } from "../dashboard/ProposalDates";
 import { LegacyRegimeBadge } from "../../features/proposals/LegacyRegimeBadge";
 import { ProposalHistory } from "./components/ProposalHistory";
+import { ProposalDeviceCell } from "./components/ProposalDeviceCell";
 import { ProposalEnergyOverview } from "./components/ProposalEnergyOverview";
 import { useQuotationsFeature } from "../../features/application/quotationsFeature";
 import { ConvertProposalDialog } from "../quotations/convert/ConvertProposalDialog";
@@ -28,9 +29,10 @@ import "../quotations/convert/convert-dialog.css";
 import "../quotations/linked/linked-quotations.css";
 const money = summaryMoney;
 export const ProjectHubView = () => {
-  const { projects, activeProjectId, setActiveView, openShareModal, restoreProject, syncSettings, workspaceScope, sessionGeneration } = useSimulationStore(
+  const { projects, activeProjectId, setActiveView, openShareModal, restoreProject, syncSettings, workspaceScope, sessionGeneration, equipmentCatalog } = useSimulationStore(
     useShallow((s) => ({
       projects: s.projects,
+      equipmentCatalog: s.equipmentCatalog,
       activeProjectId: s.activeProjectId,
       setActiveView: s.setActiveView,
       openShareModal: s.openShareModal,
@@ -60,7 +62,8 @@ export const ProjectHubView = () => {
         <button onClick={() => setActiveView("dashboard")}>Volver a propuestas</button>
       </div>
     );
-  const devices = proposalDevices(project);
+  // Miniatura y ficha de cada equipo desde su modelo del catálogo (catálogo sin cargar: icono del tipo).
+  const devices = proposalDevices(project, equipmentCatalog);
   // F2b (ADR 0009): incompleta ⇒ cifras vacías con su motivo (nunca en cero) y sin compartir ni convertir a cotización.
   // `results.summary === null` ⇒ cifras «—» y bloques «pendiente» (decisión pura del dominio).
   const results = proposalResults(project, mode, summary);
@@ -127,7 +130,7 @@ export const ProjectHubView = () => {
       </div>
       <nav className="summary-tabs" aria-label="Secciones del resumen">
         {(
-          [["overview", "Vista general"], ["finance", "Finanzas"], ["history", mobile ? "Historial" : "Historial y versiones"]] as const
+          [["overview", "Vista general"], ["finance", "Finanzas"], ["history", "Historial"]] as const
         ).map(([key, label]) => <button key={key} aria-current={section === key ? "page" : undefined} onClick={() => setSection(key)}>{label}</button>)}
       </nav>
       <div className="summary-columns">
@@ -149,7 +152,7 @@ export const ProjectHubView = () => {
                     <tbody>
                       {devices.map((device) => (
                         <tr key={device.id}>
-                          <td><strong>{device.name}</strong><span>{device.kind}</span></td>
+                          <ProposalDeviceCell device={device} />
                           <td data-label="Cantidad">{device.count}</td>
                           <td data-label="Nominal unitario">{device.nominal}</td>
                         </tr>

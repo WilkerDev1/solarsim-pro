@@ -9,6 +9,8 @@ import { equipmentTotals, readEquipment } from "../../../shared/equipment/index.
 import { resolveMembership } from "../membership.js";
 import { advisoryLock, many, one, type Row } from "../sql.js";
 import { storeDocumentAssets } from "./documentAssets.js";
+import { documentOf, recordProjectHistory, type HistoryOptions } from "./projectHistory.js";
+import { historyContentEqual } from "../../../shared/projectHistory.js";
 import type { PoolClient } from "pg";
 import type { AuthUser } from "../dependencies.js";
 
@@ -20,6 +22,7 @@ export interface ProjectRow {
   created_by_id: string;
   created_by_name: string;
   created_by_email: string;
+  last_modified_by_id: string | null;
   last_modified_by_name: string;
   updated_at: Date;
   created_at: Date;
@@ -59,23 +62,6 @@ const insert = (db: PoolClient, table: string, columns: Row) => {
   const sql = `INSERT INTO ${table} (${names}) VALUES (${names.map((_, i) => `$${i + 1}`)})`;
   return db.query(sql, Object.values(columns));
 };
-
-async function checkpoint(db: PoolClient, row: ProjectRow) {
-  await insert(db, "project_version_history", {
-    id: `snap-${crypto.randomUUID()}`,
-    project_id: row.id,
-    version_number: row.version,
-    label: `Versión v${row.version}`,
-    notes: "Checkpoint previo a modificación",
-    type: "auto",
-    author_id: row.created_by_id,
-    author_name: row.last_modified_by_name,
-    author_email: row.created_by_email,
-    system_capacity_kwp: row.system_capacity_kwp,
-    net_investment_usd: 0,
-    data_json: JSON.stringify(canonicalProject(row)),
-  });
-}
 
 async function notify(db: PoolClient, user: AuthUser, project: Row, action: string) {
   await insert(db, "team_notifications", {
@@ -149,7 +135,18 @@ async function nextCommercial(
   };
 }
 
-export async function saveProject(db: PoolClient, user: AuthUser, input: Row, existing?: ProjectRow) {
+/**
+ * Stores a proposal and records the change in its history (migration 018). A write that leaves the content as it is
+ * (`historyContentEqual`: only stamps, versions or key order differ) stores nothing: same version, same `updated_at`, no
+ * history entry nor team notification; the saved proposal is returned as it was.
+ */
+export async function saveProject(
+  db: PoolClient,
+  user: AuthUser,
+  input: Row,
+  existing?: ProjectRow,
+  history: HistoryOptions = {},
+) {
   const prior = existing?.data_json;
   const { forceOverwrite: _overwrite, forceNewVersion: _fork, ...content } = input;
   const version = existing ? existing.version + 1 : 1;
@@ -176,7 +173,8 @@ export async function saveProject(db: PoolClient, user: AuthUser, input: Row, ex
   const { specs } = input;
   const hasSpecs = specs && typeof specs === "object" && !Array.isArray(specs);
   const deleted = input.isDeleted === true;
-  if (existing) await checkpoint(db, existing);
+  if (existing && historyContentEqual(documentOf(existing), { ...document, isDeleted: deleted }))
+    return canonicalProject(existing);
   const params = [
     input.id,
     user.organizationId,
@@ -206,6 +204,7 @@ export async function saveProject(db: PoolClient, user: AuthUser, input: Row, ex
         [...params, user.email, canonicalProposalDate(input.createdAt)],
       );
   if (!row) throw new Error("Concurrent project change rejected");
+  await recordProjectHistory(db, user, user.organizationId, row.id, existing, row, history);
   const project = canonicalProject(row);
   await notify(db, user, project, existing ? "UPDATE" : "CREATE");
   return project;

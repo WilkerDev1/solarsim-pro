@@ -645,18 +645,13 @@ const closedSignOutPrompt = { open: false, syncing: false, error: null };
             projectConflicts[scope + '|' + info.projectId] = info;
             if (!activeConflict) activeConflict = info;
           }
-          const snapshotsByProject = { ...state.snapshotsByProject };
           let undoHistory = state.undoHistory;
           for (const [oldId, newId] of Object.entries(reconciled.idChanges)) {
             if (oldId !== newId) delete projectConflicts[scope + '|' + oldId];
             // El fork del servidor cambia el id: el diario de deshacer viaja con la propuesta.
             undoHistory = renameJournal(undoHistory, oldId, newId);
-            if (oldId !== newId && snapshotsByProject[oldId]) {
-              snapshotsByProject[newId] = snapshotsByProject[oldId].map((snapshot) => ({ ...snapshot, projectId: newId, data: { ...snapshot.data, id: newId } }));
-              delete snapshotsByProject[oldId];
-            }
           }
-          return { projects: reconciled.projects, projectDeletionQueue: acknowledgeQueuedProjectDeletions(state.projectDeletionQueue, push.results!, scope, sentBatch), activeProjectId: reconciled.idChanges[state.activeProjectId] || state.activeProjectId, activeConflict, projectConflicts, snapshotsByProject, undoHistory };
+          return { projects: reconciled.projects, projectDeletionQueue: acknowledgeQueuedProjectDeletions(state.projectDeletionQueue, push.results!, scope, sentBatch), activeProjectId: reconciled.idChanges[state.activeProjectId] || state.activeProjectId, activeConflict, projectConflicts, undoHistory };
         });
         if (push.results.length !== sentBatch.length) throw new Error('El servidor no confirmó todos los documentos enviados.');
         if (push.results.some((result) => result.status !== 'conflict')) uploaded = true;

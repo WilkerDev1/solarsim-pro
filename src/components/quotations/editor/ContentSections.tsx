@@ -1,5 +1,5 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react';
-import { AlignLeft, ArrowDown, ArrowUp, Building2, Check, ChevronDown, Copy, CornerDownRight, Eye, FileSymlink, MoreHorizontal, Package, Plus, RefreshCw, Trash2, Unlink } from 'lucide-react';
+import { AlignLeft, ArrowDown, ArrowUp, Building2, Check, ChevronDown, Copy, CornerDownRight, Eye, EyeOff, FileSymlink, MoreHorizontal, Package, Plus, RefreshCw, Trash2, Unlink } from 'lucide-react';
 import { confirmAction } from '../../common/confirmAction';
 import {
   QUOTATION_LIMITS, QUOTATION_SHEET_TEXTS, computeQuotationTotals, currencySymbol, formatAmount, formatExchangeRate, formatQuantity, toCents,
@@ -10,8 +10,10 @@ import type { ClientRecord } from '../../../types/client';
 import type { SolarEquipmentItem } from '../../../types/equipment';
 import {
   addDetailLine, addDiscount, addItemLine, appendLine, changeCurrency, currencyChangeSummary, duplicateLine, moveLine, removeDiscount,
-  removeLine, setDocumentFields, setExchangeRate, setPrintedClient, setSourceProject, updateDiscount, updateLine,
+  removeLine, setDocumentFields, setExchangeRate, setPrintedClient, setRecipientLogo, setRecipientRole, setSourceProject, updateDiscount, updateLine,
 } from '../../../domain/quotationEdit';
+import { LogoField } from '../../clients/LogoField';
+import { useAssetImage } from '../../../features/quotations/assetImages';
 import { SOURCE_PROPOSAL_NOTICES, proposalName, type SourceProposalLink } from '../../../features/quotations/linkedQuotations';
 import { catalogQuotationLine, type CatalogLineContext } from '../../../features/quotations/catalogLine';
 import { ClientPicker } from '../../clients/ClientPicker';
@@ -227,16 +229,30 @@ export const ClientSection: React.FC<SectionProps & {
   const linked = content.clientId ? clients.find((c) => c.id === content.clientId) : undefined;
   const choose = (client: ClientRecord | null) => setError(chooseClient(client));
   const named = !!content.client.name.trim();
-  const printed = (key: keyof QuotationContent['client'], label: string, extra: Partial<React.ComponentProps<typeof TextField>> = {}) => (
+  const supplier = content.client.role === 'proveedor';
+  const chipLogo = useAssetImage(content.client.logo || null);
+  const printed = (key: 'name' | 'attention' | 'taxId' | 'phone' | 'email' | 'address', label: string, extra: Partial<React.ComponentProps<typeof TextField>> = {}) => (
     <TextField label={label} value={content.client[key]} readOnly={readOnly}
       maxLength={key === 'address' ? QUOTATION_LIMITS.address : key === 'taxId' ? QUOTATION_LIMITS.taxId : key === 'phone' ? QUOTATION_LIMITS.phone : QUOTATION_LIMITS.label}
       onCommit={(value) => edit((c) => setPrintedClient(c, { [key]: value }))} {...extra} />
   );
   return (
-    <Card title="Cliente y origen" titleId="qe-client-title">
+    <Card title="Destinatario y origen" titleId="qe-client-title">
+      <div className="qe-field">
+        <span className="qe-label-row">
+          <span className="qe-label" id="qe-recipient-label">Dirigida a</span>
+          {!readOnly && <InfoTip text="Cambia solo la etiqueta del bloque del destinatario en la hoja («Cliente» o «Proveedor»). Elegir un registro del directorio la pone según su rol." label="Qué cambia «Dirigida a»" />}
+        </span>
+        <div className="qe-segmented" role="group" aria-labelledby="qe-recipient-label">
+          {([['cliente', 'Cliente'], ['proveedor', 'Proveedor']] as const).map(([role, label]) => (
+            <button key={role} type="button" aria-pressed={(content.client.role ?? 'cliente') === role} disabled={readOnly}
+              onClick={() => setError(edit((c) => setRecipientRole(c, role)))}>{label}</button>
+          ))}
+        </div>
+      </div>
       {named && (
         <div className="qe-client-chip">
-          <span className="qe-client-avatar" aria-hidden="true">{initials(content.client.name)}</span>
+          <span className={`qe-client-avatar${chipLogo ? ' qe-client-avatar-logo' : ''}`} aria-hidden="true">{chipLogo ? <img src={chipLogo} alt="" /> : initials(content.client.name)}</span>
           <span className="qe-client-text">
             <strong>{content.client.name}</strong>
             <small>{[content.client.phone, content.client.attention && `Atención: ${content.client.attention}`, content.client.taxId && `RNC ${content.client.taxId}`].filter(Boolean).join(' · ') || 'Sin teléfono ni contacto'}</small>
@@ -246,12 +262,12 @@ export const ClientSection: React.FC<SectionProps & {
       )}
       {!readOnly && (
         <div className="qe-client-link">
-          <ClientPicker className="qe-client-picker qe-field" clients={clients} selectedId={null} onSelect={choose} label={named ? 'Cambiar cliente' : 'Cliente del directorio'} collapseWhenEmpty />
-          <InfoTip text="Elegir un cliente copia sus datos al documento. Después se editan aquí; cambiar o quitar el enlace no los reescribe." label="Cómo funciona el enlace con el directorio" />
+          <ClientPicker className="qe-client-picker qe-field" clients={clients} selectedId={null} onSelect={choose} label={named ? (supplier ? 'Cambiar proveedor' : 'Cambiar cliente') : 'Cliente o proveedor del directorio'} collapseWhenEmpty />
+          <InfoTip text="Elegir un cliente o proveedor copia sus datos y su logo al documento. Después se editan aquí; cambiar la ficha, o quitar el enlace, no los reescribe." label="Cómo funciona el enlace con el directorio" />
           {content.clientId && <button type="button" className="qe-link-btn" onClick={() => choose(null)}><Unlink className="h-4 w-4" aria-hidden="true" />Quitar enlace</button>}
         </div>
       )}
-      {readOnly && !named && <p className="qe-muted">Sin cliente.</p>}
+      {readOnly && !named && <p className="qe-muted">Sin destinatario.</p>}
       {error && <p className="qe-field-error" role="alert">{error}</p>}
       <details id="qe-client-printed" className="qe-details" open={!named || undefined}>
         <summary><ChevronDown className="h-4 w-4" aria-hidden="true" />Datos impresos en el documento</summary>
@@ -263,6 +279,9 @@ export const ClientSection: React.FC<SectionProps & {
           {printed('email', 'Correo', { type: 'email' })}
           {printed('address', 'Dirección', { multiline: true, rows: 1 })}
         </div>
+        <LogoField className="qe-recipient-logo" value={content.client.logo ?? ''} owner={content.client.name} readOnly={readOnly} label="Logo impreso"
+          info="Se imprime en el bloque del destinatario. Quitarlo o cambiarlo aquí solo afecta a esta cotización; la ficha del directorio no cambia."
+          onChange={(logo) => edit((c) => setRecipientLogo(c, logo))} />
       </details>
       {source && <SourceProposalField content={content} readOnly={readOnly} edit={edit} {...source} />}
     </Card>
@@ -288,13 +307,23 @@ const LineRow: React.FC<{
   // pasa a «⋯» junto a unidad, descuento y acciones. El escritorio conserva la fila con cabecera de tabla.
   const mobile = useShellMode() === 'mobile';
   const taxBox = <input type="checkbox" aria-label={`ITBIS de la línea ${position}`} checked={line.taxable} disabled={readOnly} onChange={(e) => setActionError(change({ taxable: e.target.checked }))} />;
+  // Precio oculto en el documento: la línea suma igual; el editor lo marca en la fila y el PDF imprime «Incluido».
+  const priceHidden = !detail && line.hidePrice === true;
   return (
-    <li className={`qe-line${detail ? ' qe-line-detail' : ''}`} aria-label={`${detail ? 'Línea descriptiva' : 'Ítem'} ${position}`}>
+    <li className={`qe-line${detail ? ' qe-line-detail' : ''}${priceHidden ? ' qe-line-price-hidden' : ''}`} data-price-hidden={priceHidden ? 'true' : undefined} aria-label={`${detail ? 'Línea descriptiva' : 'Ítem'} ${position}`}>
       <div className="qe-line-main">
         <div className="qe-line-desc-cell">
           {detail && <CornerDownRight className="h-3.5 w-3.5" aria-hidden="true" />}
-          <TextField className="qe-line-desc" label={`Descripción de la línea ${position}`} hideLabel multiline rows={1} value={line.description} readOnly={readOnly}
-            maxLength={QUOTATION_LIMITS.lineDescription} placeholder={detail ? 'Texto descriptivo' : 'Descripción del ítem'} onCommit={(description) => change({ description })} />
+          <div className="qe-line-desc-stack">
+            <TextField className="qe-line-desc" label={`Descripción de la línea ${position}`} hideLabel multiline rows={1} value={line.description} readOnly={readOnly}
+              maxLength={QUOTATION_LIMITS.lineDescription} placeholder={detail ? 'Texto descriptivo' : 'Descripción del ítem'} onCommit={(description) => change({ description })} />
+            {priceHidden && (
+              <span className="qe-line-hidden-note">
+                <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />Precio oculto en el documento
+                <InfoTip text="El PDF no imprime su precio ni su importe (dice «Incluido»), pero la línea sigue sumando en el subtotal, el ITBIS y el total general." label="Qué hace ocultar el precio" />
+              </span>
+            )}
+          </div>
         </div>
         <NumberField className="qe-line-qty" label={mobile ? 'Cantidad' : `Cantidad de la línea ${position}`} hideLabel={!mobile} value={line.quantity} readOnly={readOnly} format={formatQuantity} emptyWhenZero={detail} placeholder={detail ? '—' : undefined} onCommit={(quantity) => change({ quantity })} />
         {detail ? <span className="qe-line-nosum">No suma al total</span> : (
@@ -316,6 +345,13 @@ const LineRow: React.FC<{
           {mobile && !detail && <label className="qe-line-tax-toggle">{taxBox}<span aria-hidden="true">ITBIS</span></label>}
           {!detail && <NumberField className="qe-inline-field" label="Descuento" suffix="%" value={line.discountPct} readOnly={readOnly} format={formatQuantity} onCommit={(discountPct) => change({ discountPct })} />}
           <div className="qe-line-actions">
+            {/* Conmutador de precio oculto en el documento: icono como las demás acciones; la fila dice el estado con texto. */}
+            {!detail && (
+              <button type="button" className="qe-icon-btn qe-line-hide-toggle" aria-pressed={priceHidden} aria-label={`Ocultar el precio de la línea ${position} en el documento`}
+                title={priceHidden ? 'Mostrar el precio en el documento' : 'Ocultar el precio en el documento (la línea sigue sumando)'} onClick={() => setActionError(change({ hidePrice: priceHidden ? undefined : true }))}>
+                {priceHidden ? <EyeOff className="h-4 w-4" aria-hidden="true" /> : <Eye className="h-4 w-4" aria-hidden="true" />}
+              </button>
+            )}
             <button type="button" className="qe-icon-btn" aria-label={`Subir línea ${position}`} title="Subir" disabled={index === 0} onClick={() => act((c) => moveLine(c, line.id, -1))}><ArrowUp className="h-4 w-4" aria-hidden="true" /></button>
             <button type="button" className="qe-icon-btn" aria-label={`Bajar línea ${position}`} title="Bajar" disabled={index === count - 1} onClick={() => act((c) => moveLine(c, line.id, 1))}><ArrowDown className="h-4 w-4" aria-hidden="true" /></button>
             <button type="button" className="qe-icon-btn" aria-label={`Duplicar línea ${position}`} title="Duplicar" onClick={() => act((c) => duplicateLine(c, line.id, newLineId))}><Copy className="h-4 w-4" aria-hidden="true" /></button>
@@ -385,7 +421,7 @@ export const ItemsSection: React.FC<SectionProps & {
           <div><dt>{QUOTATION_SHEET_TEXTS.subtotal}</dt><dd>{money(totals.subtotalCents)}</dd></div>
           {content.discounts.map((discount) => <div key={discount.id}><dt>{discount.label.trim() || QUOTATION_SHEET_TEXTS.discount}</dt><dd>{money(-(applied.get(discount.id) ?? 0))}</dd></div>)}
           <div><dt>{QUOTATION_SHEET_TEXTS.itbis}</dt><dd>{money(totals.taxCents)}</dd></div>
-          <div className="qe-totals-grand"><dt>Total {currencySymbol(content.currency)}</dt><dd>{money(totals.totalCents)}</dd></div>
+          <div className="qe-totals-grand"><dt>{QUOTATION_SHEET_TEXTS.total} {currencySymbol(content.currency)}</dt><dd>{money(totals.totalCents)}</dd></div>
         </dl>
       </div>
     </Card>

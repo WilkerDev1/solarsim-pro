@@ -271,7 +271,7 @@ La estructura y valores anteriores se contrastaron con código y fixtures locale
 
 ### Navegación de propuesta y secciones del resumen
 
-La cabecera compartida ofrece Resumen, Simulador y Propuesta PDF sobre la misma propuesta activa, con `aria-current=page`, texto y SVG. El resumen contiene su navegación local Vista general, Finanzas e Historial y versiones; fondo seleccionado y verde contextual identifican la sección activa. Finanzas presenta sus paneles y el seguimiento comercial explícito, sin repetir el selector segmentado del simulador. Ver documento y compartir quedan como acciones próximas a la identidad; las herramientas de edición/exportación PDF conservan su vista propia.
+La cabecera compartida ofrece Resumen, Simulador y Propuesta PDF sobre la misma propuesta activa, con `aria-current=page`, texto y SVG. El resumen contiene su navegación local Vista general, Finanzas e Historial (línea de tiempo de cambios guardados en la nube, con «Restaurar a este punto»); fondo seleccionado y verde contextual identifican la sección activa. Finanzas presenta sus paneles y el seguimiento comercial explícito, sin repetir el selector segmentado del simulador. Ver documento y compartir quedan como acciones próximas a la identidad; las herramientas de edición/exportación PDF conservan su vista propia.
 
 ### Resumen técnico, energía y finanzas
 

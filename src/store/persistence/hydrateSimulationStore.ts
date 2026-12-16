@@ -82,20 +82,21 @@ function normalizeStoredProject(p: ProjectSimulation): ProjectSimulation {
   return Object.keys(changes).length ? { ...p, ...changes } : p;
 }
 
-/** Propuestas e historial de un espacio archivado o de una parcela; no se reescribe lo que ya estaba al día. */
-function normalizeStoredDocuments(workspace: Partial<Pick<SimulationStore, 'projects' | 'snapshotsByProject'>>): void {
+/** Propuestas de un espacio archivado o de una parcela; no se reescribe lo que ya estaba al día. */
+function normalizeStoredDocuments(workspace: Partial<Pick<SimulationStore, 'projects'>>): void {
+  dropLocalVersionHistory(workspace);
   if (Array.isArray(workspace.projects)) {
     const projects = workspace.projects.map(normalizeStoredProject);
     if (projects.some((project, index) => project !== workspace.projects![index])) workspace.projects = projects;
   }
-  for (const [id, points] of Object.entries(workspace.snapshotsByProject ?? {})) {
-    if (!Array.isArray(points)) continue;
-    const next = points.map((point) => {
-      const specs = point?.data?.specs && migrateLegacySpecs(point.data.specs);
-      return specs && specs !== point.data.specs ? { ...point, data: { ...point.data, specs } } : point;
-    });
-    if (next.some((point, index) => point !== points[index])) workspace.snapshotsByProject = { ...workspace.snapshotsByProject, [id]: next };
-  }
+}
+
+/**
+ * Hasta la 2.19 cada propuesta guardaba en este equipo sus «versiones locales» (copias enteras, `snapshotsByProject`). El
+ * historial vive ahora en el servidor (migración 018): lo guardado se descarta al abrir y deja de ocupar el almacenamiento.
+ */
+function dropLocalVersionHistory(holder: object | null | undefined): void {
+  if (holder && typeof holder === 'object' && 'snapshotsByProject' in holder) delete (holder as Record<string, unknown>).snapshotsByProject;
 }
 
 export interface HydrateOptions {
@@ -169,6 +170,7 @@ function hydrateTariffs(state: SimulationStore): void {
 
 export function hydrateSimulationStore(state: SimulationStore | undefined, options: HydrateOptions = {}): void {
   if (!state) return;
+  dropLocalVersionHistory(state);
   // `activeView` se guarda pero `activeQuotationId` no: reabrir en el editor dejaría una vista sin cotización.
   if (state.activeView === 'quotation-editor') state.activeView = 'quotations-hub';
   if (Array.isArray(state.projects)) hydrateProjects(state);

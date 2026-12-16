@@ -43,6 +43,8 @@ export const SHEET_LAYOUT = {
   partiesLine: 19,
   partiesBlockGap: 3,
   partiesEm: 27,
+  /** Logo del destinatario sobre su nombre: imagen de hasta 48 px y su separación. */
+  partiesLogo: 48 + 8,
   // Cabecera de las páginas siguientes: margen, relleno, borde y renglones del nombre del emisor.
   continuationFixed: 40 + 12 + 1,
   continuationLine: 19,
@@ -71,7 +73,9 @@ export const SHEET_LAYOUT = {
   totalsWidth: 300,
   totalsGap: 10,
   totalsLine: 19,
-  totalsTotalFixed: 14,
+  // Total general en banda: 12 + 12 px de relleno y 2 de borde; 14 px de relleno a cada lado.
+  totalsTotalFixed: 26,
+  totalsTotalPadX: 28,
   totalsTotalLine: 17,
   totalsAmount: 27,
   closingMargin: 24,
@@ -212,13 +216,15 @@ export function estimateLineHeight(line: QuotationLine): number {
     const text = `${line.description || ' '}${line.quantity > 0 ? ` · ${quantityText(line)}` : ''}`;
     return L.rowPadding + wrappedLines(text, L.detailEm) * L.rowLine;
   }
-  const description = wrappedLines(line.description || ' ', L.descriptionEm) * L.rowLine + (line.discountPct > 0 ? L.lineDiscountExtra : 0);
+  // Con el precio oculto no se imprimen «Desc. N%», el precio ni el importe (solo «Incluido»).
+  const hidden = line.hidePrice === true;
+  const description = wrappedLines(line.description || ' ', L.descriptionEm) * L.rowLine + (line.discountPct > 0 && !hidden ? L.lineDiscountExtra : 0);
   // El total de la línea es como mucho el bruto (cantidad × precio): sirve de cota para su ancho.
-  const gross = formatAmount(Math.round(line.quantity * line.unitPriceCents));
+  const gross = hidden ? QUOTATION_SHEET_TEXTS.priceIncluded : formatAmount(Math.round(line.quantity * line.unitPriceCents));
   const cells = [
     description,
     wrappedLines(quantityText(line), L.quantityEm) * L.rowLine,
-    wrappedLines(formatAmount(line.unitPriceCents), L.unitPriceEm) * L.rowLine,
+    hidden ? 0 : wrappedLines(formatAmount(line.unitPriceCents), L.unitPriceEm) * L.rowLine,
     wrappedLines(gross, L.lineTotalEm) * L.rowLine,
   ];
   return L.rowPadding + Math.max(...cells);
@@ -247,7 +253,8 @@ export function estimatePartiesHeight(input: Pick<PaginationInput, 'issuer' | 'c
   const T = QUOTATION_SHEET_TEXTS;
   return L.partiesFixed + Math.max(
     partyHeight(issuer.name, [issuer.address, `${T.taxId} ${issuer.taxId} · ${T.phone} ${issuer.phone}`, `${issuer.email} · ${issuer.website}`]),
-    partyHeight(client.name, [client.attention && `${T.attention}: ${client.attention}`, `${T.clientTaxId} ${client.taxId} · ${T.phone} ${client.phone}`, client.email, client.address]),
+    (client.logo && isImage(client.logo) ? L.partiesLogo : 0)
+      + partyHeight(client.name, [client.attention && `${T.attention}: ${client.attention}`, `${T.clientTaxId} ${client.taxId} · ${T.phone} ${client.phone}`, client.email, client.address]),
   );
 }
 
@@ -275,7 +282,7 @@ export function estimateTotalsHeight(input: PaginationInput): number {
   // Las etiquetas de descuento se acortan a un renglón (sheetFit.discount); las fijas caben siempre.
   const height = rows.reduce((sum, [label, value]) => sum + wrappedLines(sheetFit.discount(label, value), discountLabelEm(value)) * L.totalsLine + L.totalsGap, 0);
   const amountPx = textWidthEm(formatAmount(totals.totalCents)) * 22 * 1.05;
-  const totalLabel = wrappedLines(`${T.total} RD$`, Math.max(4, (L.totalsWidth - 16 - amountPx) / (13 * 1.05)));
+  const totalLabel = wrappedLines(`${T.total} RD$`, Math.max(4, (L.totalsWidth - L.totalsTotalPadX - 16 - amountPx) / (13 * 1.05)));
   return height + L.totalsTotalFixed + Math.max(L.totalsAmount, totalLabel * L.totalsTotalLine);
 }
 

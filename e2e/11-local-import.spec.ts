@@ -29,7 +29,7 @@ async function seedLocalWork(page: Page, theme: 'light' | 'dark', count = 12) {
     window.sessionStorage.setItem('e2e-local', '1');
     data.state = { ...data.state, ...(local as object) };
     window.localStorage.setItem(key, JSON.stringify(data));
-  }, [STORAGE_KEY, { projects, clients, activeProjectId: 'local-0', folders: [], snapshotsByProject: {} }] as const);
+  }, [STORAGE_KEY, { projects, clients, activeProjectId: 'local-0', folders: [] }] as const);
 }
 async function enter(page: Page, account: SyntheticAccount) {
   await page.goto('/');

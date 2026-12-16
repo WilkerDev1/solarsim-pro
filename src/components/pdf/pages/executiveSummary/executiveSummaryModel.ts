@@ -2,6 +2,7 @@ import type { FinancialSummaryResult, ProjectSimulation } from '../../../../type
 import { PAYBACK_NOT_REACHED_LABEL, isPaybackReached } from '../../../../../shared/returnIndicators';
 import { resolveAssumptions } from '../../../../../shared/assumptions';
 import { resolveGridConnection } from '../../../../../shared/gridConnection';
+import { hasBatteryStorage } from '../../../../../shared/proposalSystemKind';
 import { tariffPricePresentation } from '../../../../../shared/tariffBilling';
 import { hasSavingsComparison, resolveGeneratorCostPerKWh, resolveSavingsBasis, supplyPresentation } from '../../../../../shared/offGridSupply';
 import {
@@ -37,7 +38,8 @@ function formatShortEquipmentLabel(model: string, count?: number, maxChars = 20)
 
 /**
  * Tipo de instalación según la conexión a la red y el almacenamiento: aislado, inyección cero, híbrido (red con
- * baterías) o interconectado (medición neta).
+ * baterías) o interconectado (medición neta). Mismos datos que el tipo comercial del nombre del PDF
+ * (`shared/proposalSystemKind.ts`), que en cambio llama «Híbrida» también a una inyección cero con baterías.
  */
 export function installationTypeLabel(model: { isOffGrid: boolean; isZeroExport: boolean; hasBattery: boolean }): string {
   if (model.isOffGrid) return 'Aislado';
@@ -64,7 +66,7 @@ export function executiveSummaryModel(project: ProjectSimulation, summary: Finan
   const gridConnection = resolveGridConnection(project.rates);
   const isZeroExport = gridConnection !== 'grid_export';
   const isOffGrid = gridConnection === 'off_grid';
-  const hasBattery = project.specs.hasBattery && calculateTotalBatteryCapacityKWh(project.specs) > 0;
+  const hasBattery = hasBatteryStorage(project.specs);
   const batteries = getProjectBatteries(project.specs);
   const totalBatteryKWh = calculateTotalBatteryCapacityKWh(project.specs);
   const batteriesSummary = formatBatteriesSummary(project.specs);

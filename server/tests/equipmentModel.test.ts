@@ -312,13 +312,14 @@ test("restoring a pre-2.7.1 history snapshot saves groups only and leaves the im
   });
   assert.equal(pushed.status, 200);
   const version = ((await pushed.json()) as any).results[0].version;
-  // What 2.7.0 stored in the history: groups plus the mirror of the first one.
+  // A history point carrying what 2.7.0 stored: groups plus the mirror of the first one.
   await pool.query(
-    "INSERT INTO project_version_history (id,project_id,version_number,label,author_name,data_json) VALUES ('h-legacy','hist-restore',99,'v99','Ana',$1)",
+    `INSERT INTO project_history (id,organization_id,project_id,version,kind,author_name,snapshot)
+     SELECT 'h-legacy',organization_id,'hist-restore',99,'edited','Ana',$1 FROM projects WHERE id='hist-restore'`,
     [JSON.stringify(stored(fixtures["mixed"], "hist-restore"))],
   );
   const snapshotOf = async () =>
-    (await pool.query("SELECT data_json FROM project_version_history WHERE id='h-legacy'")).rows[0].data_json;
+    (await pool.query("SELECT snapshot FROM project_history WHERE id='h-legacy'")).rows[0].snapshot;
   const snapshotBefore = await snapshotOf();
 
   const restored = await app.request("/api/projects/hist-restore/history/h-legacy/restore", {

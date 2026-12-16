@@ -35,7 +35,6 @@ const workspace = (state: Record<string, any>) => ({
   companies: [{ id: 'empresa', name: 'Empresa QA', logoBase64: images[0], watermarkLogoBase64: images[3], signatureSealBase64: 'corto' }],
   defaultDocumentCustomization: { companyName: 'Empresa QA', coverLogoBase64: images[0], headerLogoBase64: images[1] },
   documentTemplatesByCompany: { empresa: { headerLogoBase64: images[1], attachedPdfs: [{ id: 't', thumbnailDataUrl: images[2] }] } },
-  snapshotsByProject: { p0: [{ id: 's1', projectId: 'p0', data: projects[0] }, { id: 's2', projectId: 'p0', data: projects[1] }] },
   projectDeletionQueue: [{ scope: 'local', id: 'p9', baseVersion: 1, stage: 'trash', project: projects[9] }],
   projectConflicts: { 'local|p8': { scope: 'local', projectId: 'p8', localProject: projects[8], serverProject: projects[7] } },
 });
@@ -89,7 +88,6 @@ async function run() {
   assert.equal(parsed.companies[0].signatureSealBase64, 'corto', 'Valores cortos quedan igual');
   assert.ok(isAssetRef(parsed.defaultDocumentCustomization.coverLogoBase64), 'Personalización predeterminada');
   assert.ok(isAssetRef(parsed.documentTemplatesByCompany.empresa.attachedPdfs[0].thumbnailDataUrl), 'Plantillas por empresa');
-  assert.ok(isAssetRef(parsed.snapshotsByProject.p0[1].data.customization.headerLogoBase64), 'Historial de versiones');
   assert.ok(isAssetRef(parsed.projectDeletionQueue[0].project.customization.watermarkLogoBase64), 'Cola de borrado');
   assert.ok(isAssetRef(parsed.projectConflicts['local|p8'].serverProject.customization.coverLogoBase64), 'Conflictos');
   assert.ok(isAssetRef(parsed.organizationWorkspaces['https://otra.invalid|org'].projects[3].customization.attachedPdfs[0].thumbnailDataUrl), 'Archivos de otras organizaciones');

@@ -1005,7 +1005,7 @@ await section('QuotationEditorActions', async () => {
   assert.equal(actions.chooseClient(client), null);
   saved = store.getState().quotations.find((q) => q.id === id)!;
   assert.equal(saved.clientId, 'c-1');
-  assert.deepEqual(saved.client, { name: 'Hotel Brisa', attention: '', taxId: '131123456', phone: '809-555-1234', email: 'h@brisa.do', address: 'Calle 1' });
+  assert.deepEqual(saved.client, { name: 'Hotel Brisa', attention: '', taxId: '131123456', phone: '809-555-1234', email: 'h@brisa.do', address: 'Calle 1', role: 'cliente' });
   assert.equal(actions.edit((c) => ({ ...c, client: { ...c.client, phone: '829' } })), null);
   assert.equal(actions.chooseClient(null), null);
   saved = store.getState().quotations.find((q) => q.id === id)!;
@@ -2529,6 +2529,12 @@ await section('QuotationsHub', async () => {
     assert.match(html, /M&amp;A Electsun SRL/);
     assert.match(html, /5,486\.40/, 'ITBIS');
     assert.match(html, /30,480\.00/, 'subtotal');
+    assert.match(html, /<dt>Total general<\/dt><dd>RD\$ 35,966\.40<\/dd>/, 'el dock nombra el total como la hoja');
+    // Precio oculto en el documento: el dock (interno) muestra el importe con la marca, y el total no cambia.
+    const hiddenDock = renderDock({ quotation: { ...reference, items: reference.items.map((l) => (l.id === 'l3' ? { ...l, hidePrice: true as const } : l)) }, today: TODAY, readOnly: false });
+    assert.equal(hiddenDock.split('data-price-hidden="true"').length - 1, 1, 'una línea marcada');
+    assert.match(hiddenDock, /title="Precio oculto en el documento"/);
+    assert.match(hiddenDock, /RD\$ 35,966\.40/, 'sigue sumando');
     assert.match(html, /Incluye canalización existente/);
     assert.match(html, /Pago del 70%/);
     assert.match(html, /Ficha técnica — breaker 63 A/);
@@ -2778,6 +2784,25 @@ await section('QuotationsTreeSidebar', async () => {
     assert.doesNotMatch(read('../components/quotations/hub/QuotationsTreeSidebar.tsx'), /text\/plain/);
     assert.doesNotMatch(read('../components/quotations/hub/QuotationsList.tsx'), /text\/plain/);
   }
+});
+
+
+await section('editor: precio oculto por línea y «Total general»', async () => {
+  const { ItemsSection } = await import('../components/quotations/editor/ContentSections');
+  const item = (id: string, extra: Partial<QuotationContent['items'][number]> = {}) => ({ id, kind: 'item' as const, description: `Ítem ${id}`, quantity: 1, unit: 'UD', unitPriceCents: 100_000, discountPct: 0, taxable: true, ...extra });
+  const content = emptyQuotationContent('2026-12-16', { items: [item('a'), item('b', { hidePrice: true })] });
+  const render = (readOnly: boolean) => renderToStaticMarkup(React.createElement(ItemsSection, { content, readOnly, edit: () => null, catalog: [], catalogContext: () => ({}) as never }));
+  const html = render(false);
+  // Control por línea (botón conmutador en «⋯») y marca visible en la fila de la que lo tiene.
+  assert.match(html, /aria-pressed="false"[^>]*aria-label="Ocultar el precio de la línea 1 en el documento"|aria-label="Ocultar el precio de la línea 1 en el documento"[^>]*aria-pressed="false"/);
+  assert.match(html, /aria-pressed="true"[^>]*aria-label="Ocultar el precio de la línea 2 en el documento"|aria-label="Ocultar el precio de la línea 2 en el documento"[^>]*aria-pressed="true"/);
+  assert.equal(html.split('data-price-hidden="true"').length - 1, 1, 'solo la línea 2 se marca');
+  assert.match(html, /Precio oculto en el documento/);
+  assert.match(html, /<dt>Total general RD\$<\/dt><dd>2,360\.00<\/dd>/, 'suma también la oculta (2 × 1,000 + ITBIS)');
+  // Bloqueada: sin control, pero la marca sigue visible.
+  const locked = render(true);
+  assert.doesNotMatch(locked, /Ocultar el precio de la línea/);
+  assert.equal(locked.split('data-price-hidden="true"').length - 1, 1);
 });
 
 done();

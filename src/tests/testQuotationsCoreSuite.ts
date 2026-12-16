@@ -11,7 +11,7 @@ import {
   DEFAULT_QUOTATION_DESIGN, QUOTATION_LIBRARY_LIMITS, QUOTATION_LIMITS, QUOTATION_NUMBER_PREFIX, QUOTATION_STATUS_LABELS, addDaysIso, applyTemplateToNewContent,
   canTransitionQuotation, computeQuotationTotals, convertCents, defaultQuotationSignature, defaultQuotationTemplate, effectiveQuotationStatus, emptyQuotationContent,
   formatAmount, formatExchangeRate, formatMoney, formatQuotationNumber, fromCents, isQuotationContentLocked, parseQuotationNumber, quotationFromProposal,
-  quotationNumberYear, templateFromQuotation, toCents, validateQuotationContent, validateQuotationSignature, validateQuotationTemplate,
+  quotationNumberYear, templateFromQuotation, toCents, validateQuotationContent, validateQuotationSignature, validateQuotationTemplate, withoutLocalOnlyMissingIn,
   type ProposalQuotationSource, type QuotationContent, type QuotationDesign, type QuotationDiscount, type QuotationLine, type QuotationStatus, type QuotationTemplate,
 } from '../../shared/quotations/index';
 import { mulDivRound } from '../../shared/quotations/money';
@@ -690,7 +690,7 @@ await section('edición pura', () => {
   assert.equal((setDocumentFields(base, { status: 'issued' } as never) as QuotationContent).status, 'draft', 'el estado no se fija por aquí');
   const printed = valid(setPrintedClient(base, { name: 'Sr. Miguel Bona', attention: 'Sr. Miguel Bona', phone: '829-696-9863' }), 'cliente impreso');
   eq([printed.client.name, printed.client.email, printed.clientId], ['Sr. Miguel Bona', '', undefined]);
-  eq(printedClientFromDirectory({ name: 'Hotel Brisa', taxId: '131123456', phone: '809', email: 'a@b.do', address: 'Calle 1' }), { name: 'Hotel Brisa', attention: '', taxId: '131123456', phone: '809', email: 'a@b.do', address: 'Calle 1' });
+  eq(printedClientFromDirectory({ name: 'Hotel Brisa', taxId: '131123456', phone: '809', email: 'a@b.do', address: 'Calle 1' }), { name: 'Hotel Brisa', attention: '', taxId: '131123456', phone: '809', email: 'a@b.do', address: 'Calle 1', role: 'cliente' });
   // Cambio de moneda: precios y descuentos fijos se convierten; porcentajes intactos; USD→DOP→USD exacto con tasa ≥ 1.
   const priced: QuotationContent = frozen({ ...base, items: [
     { id: 'a', kind: 'item', description: 'A', quantity: 250, unit: 'pies', unitPriceCents: 3920, discountPct: 0, taxable: true }, { id: 'b', kind: 'detail', description: 'B', quantity: 0, unit: '', unitPriceCents: 0, discountPct: 0, taxable: false },
@@ -816,10 +816,10 @@ await section('paginación A4', () => {
   const metros = lines(40, (i) => metrosLine(i + 1));
   eq(check(paginateQuotation(doc(metros)), metros, '40 METROS').map((p) => p.rows.length), [11, 15, 14, 0]);
   // Descuentos globales: un renglón por etiqueta (acortada con «…»), 29 px por fila.
-  assert.equal(estimateTotalsHeight(doc([sheetLine(1)])), 2 * 29 + 14 + 27);
+  assert.equal(estimateTotalsHeight(doc([sheetLine(1)])), 2 * 29 + 26 + 27);
   const longLabel = 'Descuento por pronto pago y volumen '.repeat(8).slice(0, 255);
   const twenty = doc([sheetLine(1)], { discounts: Array.from({ length: 20 }, (_, i) => ({ id: `d${i}`, label: longLabel, type: 'fixed' as const, value: 1 })) });
-  assert.equal(estimateTotalsHeight(twenty), 22 * 29 + 14 + 27);
+  assert.equal(estimateTotalsHeight(twenty), 22 * 29 + 26 + 27);
   assert.equal(check(paginateQuotation(twenty), twenty.items, '20 descuentos').length, 2);
   const shortened = sheetFit.discount(longLabel, '-0.01');
   assert.ok(shortened.endsWith('…') && shortened.length < longLabel.length);
@@ -1058,6 +1058,55 @@ await section('hoja A4 impresa', () => {
   assert.ok(generated.includes('data-quotation-stamp="generated"') && generated.split('1-32-04088-2').length >= 3 && generated.split('809-378-6590').length >= 3, 'el sello repite RNC y teléfono');
   eq([render(stamped, 'COT-2026-0147', SEAL), render({ ...stamped, design: { ...stamped.design, showStamp: false } }), render({ ...stamped, issuer: { ...stamped.issuer, taxId: '', logo: '' } }),
     render({ ...stamped, issuer: { ...stamped.issuer, taxId: '', logo: PNG } })].map((html) => html.includes('data-quotation-stamp')), [false, false, false, true]);
+});
+
+
+await section('precio oculto por línea y «Total general»', () => {
+  // Validación: `hidePrice` solo existe como `true` en las líneas con precio; nunca en las descriptivas.
+  const raw = (items: unknown[]) => validateQuotationContent({ ...emptyQuotationContent('2026-12-16'), items });
+  const valid = raw([line({ id: 'a', unitPriceCents: 1000, hidePrice: true }), line({ id: 'b', hidePrice: false } as never), { ...line({ id: 'c', kind: 'detail' }), hidePrice: true }, line({ id: 'd' })]);
+  assert.ok(valid.ok);
+  if (valid.ok) eq(valid.value.items.map((l) => ['hidePrice' in l, l.hidePrice]), [[true, true], [false, undefined], [false, undefined], [false, undefined]], 'true se guarda; false, ausente y detalle no llevan la clave');
+  for (const bad of ['sí', 1, 'true', 0, {}]) assert.equal(raw([{ ...line({ id: 'x' }), hidePrice: bad }]).ok, false, `hidePrice ${JSON.stringify(bad)} se rechaza`);
+  assert.equal(raw([{ ...line({ id: 'x' }), hidePrice: null }]).ok, true, 'null es ausente');
+  // Ocultar no es quitar: los totales no cambian.
+  const items = [line({ id: 'p1', unitPriceCents: 150_000, quantity: 4 }), line({ id: 'p2', unitPriceCents: 80_000, discountPct: 10 }), line({ id: 'p3', unitPriceCents: 25_000, taxable: false })];
+  const discounts = [fixed('g', 5_000)];
+  eq(T(totals(items.map((l) => ({ ...l, hidePrice: true })), discounts)), T(totals(items, discounts)), 'los totales ignoran hidePrice');
+  // Edición pura: apagar quita la clave y una descriptiva nunca la lleva.
+  const doc = emptyQuotationContent('2026-12-16', { items: [line({ id: 'e1', unitPriceCents: 100 })] });
+  const hidden = updateLine(doc, 'e1', { hidePrice: true });
+  eq([hidden.items[0].hidePrice, 'hidePrice' in updateLine(hidden, 'e1', { hidePrice: undefined }).items[0], 'hidePrice' in updateLine(hidden, 'e1', { hidePrice: false as never }).items[0],
+    'hidePrice' in updateLine(hidden, 'e1', { kind: 'detail' }).items[0], duplicateLine(hidden, 'e1', () => 'e2').items[1].hidePrice], [true, false, false, false, true]);
+  // Un cliente anterior (2.19.1) no conoce el campo: su cambio de estado sobre una bloqueada no lo pide como edición.
+  const stored = { ...hidden, status: 'issued' as const };
+  const older = { ...stored, items: stored.items.map(({ hidePrice: _unknown, ...rest }) => rest) };
+  eq(withoutLocalOnlyMissingIn(stored, older).items, older.items, 'un cliente sin el campo solo cambia el estado');
+  assert.equal(withoutLocalOnlyMissingIn(stored, stored), stored, 'sin campos que falten, lo mismo');
+  eq(withoutLocalOnlyMissingIn(older, stored), older, 'añadirlo no es un campo que falte');
+  // Paginación: una línea con precio oculto no imprime «Desc. N%».
+  eq([estimateLineHeight(line({ description: 'Cable', discountPct: 5, hidePrice: true })), estimateLineHeight(line({ description: 'Cable', discountPct: 5 }))], [45, 45 + 17]);
+  // Hoja: la línea oculta no imprime precio ni importe (dice «Incluido»), pero suma; al final, «Total general» destacado.
+  const sheetItems: QuotationLine[] = [
+    line({ id: 's1', description: 'Panel solar 620 W bifacial', quantity: 10, unitPriceCents: 1_234_500 }),
+    line({ id: 's2', description: 'Inversor híbrido 10 kW', quantity: 1, unitPriceCents: 9_876_500, taxable: false }),
+    line({ id: 's3', description: 'Estructura de aluminio y anclajes', quantity: 1, unitPriceCents: 4_321_700, discountPct: 10, hidePrice: true }),
+    line({ id: 's4', description: 'Mano de obra e instalación', quantity: 1, unitPriceCents: 3_500_000 }),
+  ];
+  const sheet = emptyQuotationContent('2026-12-16', { items: sheetItems, discounts: [{ id: 'g', label: 'Pronto pago', type: 'fixed', value: 500_000 }] });
+  const html = renderToStaticMarkup(React.createElement(QuotationSheet, { quotation: { ...sheet, number: 'COT-2026-0200' } }));
+  const t = totals(sheetItems, sheet.discounts);
+  const hiddenNet = t.lines[2].netCents;
+  for (const secret of [formatAmount(4_321_700), formatAmount(hiddenNet)]) assert.ok(!html.includes(secret), `no imprime ${secret}`);
+  assert.ok(!html.includes(`${QUOTATION_SHEET_TEXTS.lineDiscount} 10%`), 'ni su descuento de línea');
+  assert.equal(html.split('data-price-hidden="true"').length - 1, 1, 'una sola fila oculta');
+  assert.ok(html.includes(QUOTATION_SHEET_TEXTS.priceIncluded) && html.includes('Estructura de aluminio y anclajes'), 'la línea sigue con su descripción y «Incluido»');
+  for (const shown of [formatAmount(1_234_500), formatAmount(t.subtotalCents), formatAmount(t.taxCents), formatAmount(t.totalCents), '-5,000.00']) assert.ok(html.includes(shown), `imprime ${shown}`);
+  assert.equal(QUOTATION_SHEET_TEXTS.total, 'Total general');
+  const grand = html.indexOf('data-quotation-grand-total');
+  assert.ok(grand > html.indexOf(QUOTATION_SHEET_TEXTS.itbis) && html.indexOf(`${QUOTATION_SHEET_TEXTS.total} RD$`, grand) > grand && html.indexOf(formatAmount(t.totalCents), grand) > grand, '«Total general» va al final del desglose, con el total');
+  // Totales: 29 px por fila y el total general en su banda (26 px de relleno y borde + 27 del importe).
+  assert.equal(estimateTotalsHeight(emptyQuotationContent('2026-12-16', { items: [line()] })), 2 * 29 + 26 + 27);
 });
 
 done();

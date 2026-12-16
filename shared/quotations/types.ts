@@ -22,12 +22,21 @@ export interface QuotationLine {
   taxable: boolean;
   /** Equipo del catálogo de origen. */
   catalogItemId?: string;
+  /**
+   * Solo en 'item': el documento (hoja/PDF) no imprime su precio unitario ni su importe (dice «Incluido»), pero la línea
+   * sigue sumando en subtotal, descuentos, ITBIS y total: ocultar no es quitar. Ausente = visible. Una API anterior a la
+   * 2.19.2 lo descarta en silencio (docs/QUOTATIONS.md#precio-oculto-por-línea).
+   */
+  hidePrice?: true;
 }
 
 /** Descuento global: `fixed` en centavos, `percentage` de 0 a 100 sobre el subtotal. */
 export interface QuotationDiscount { id: string; label: string; type: 'fixed' | 'percentage'; value: number; }
 
-/** Datos del cliente tal como se imprimen; independientes del registro de clientes. */
+/** A quién va dirigida la cotización: cambia solo la etiqueta del bloque del destinatario en la hoja. */
+export type QuotationRecipientRole = 'cliente' | 'proveedor';
+
+/** Datos del destinatario (cliente o proveedor) tal como se imprimen; independientes del registro del directorio. */
 export interface QuotationPrintedClient {
   name: string;
   attention: string;
@@ -35,6 +44,16 @@ export interface QuotationPrintedClient {
   phone: string;
   email: string;
   address: string;
+  /**
+   * Opcional: ausente (lo guardado antes de existir) imprime la etiqueta de siempre («Para»). Una API o un cliente
+   * anteriores lo descartan; cambiar el estado desde ellos lo conserva (`withoutLocalOnlyMissingIn`).
+   */
+  role?: QuotationRecipientRole;
+  /**
+   * Logo del destinatario, copiado del directorio al elegirlo (cambiar la ficha no reescribe la cotización): data URL
+   * de imagen (png, jpeg o webp) o referencia `asset:sha256:`. Opcional; ausente o '' = sin logo.
+   */
+  logo?: string;
 }
 
 export interface QuotationIssuer {

@@ -43,6 +43,7 @@ test("shared validation normalizes optional fields and the tax id", () => {
     ok: true,
     value: {
       kind: "persona",
+      role: "cliente",
       name: "Ana Pérez",
       taxId: "",
       phone: "",
@@ -50,6 +51,7 @@ test("shared validation normalizes optional fields and the tax id", () => {
       address: "",
       province: "",
       notes: "",
+      logo: "",
     },
   });
   for (const invalid of [
@@ -215,18 +217,25 @@ test("history restore keeps the current client link and never revives a deleted 
   await push(editor, project("client-history-project", "client-history"));
   await push(editor, project("client-history-project", "client-history", 1));
   assert.equal((await request("DELETE", "/api/clients/client-history?baseVersion=1", editor)).status, 200);
-  const history = (await request("GET", "/api/projects/client-history-project/history", admin)).body.history;
-  const linkedSnapshot = history.find((h: any) => h.version_number === 1);
+  const history = (await request("GET", "/api/projects/client-history-project/history", admin)).body.entries;
+  const linkedSnapshot = history.find((h: any) => h.kind === "created");
   assert.ok(linkedSnapshot);
+  const current = (await request("GET", "/api/projects/client-history-project", admin)).body.project;
+  assert.equal(current.clientId, undefined, "deleting the client unlinked the proposal");
   const restored = await request(
     "POST",
     `/api/projects/client-history-project/history/${linkedSnapshot.id}/restore`,
     editor,
-    { baseVersion: 3 },
+    { baseVersion: current.version },
   );
   assert.equal(restored.status, 200);
   assert.equal(restored.body.project.clientId, undefined);
-  assert.equal((await push(editor, project("client-history-project", undefined, 4))).body.results[0].status, "updated");
+  const after = restored.body.project.version;
+  assert.equal(
+    (await push(editor, { ...project("client-history-project", undefined, after), client: { name: "Otro nombre" } }))
+      .body.results[0].status,
+    "updated",
+  );
 });
 
 test("concurrent first PUTs with the same id: exactly one wins", async () => {

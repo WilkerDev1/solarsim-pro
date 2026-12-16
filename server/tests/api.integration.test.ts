@@ -331,8 +331,13 @@ test("project updates require baseVersion; simultaneous edits cannot both commit
   const row = (await pool.query("SELECT version FROM projects WHERE id=$1", ["occ-project"])).rows[0];
   assert.equal(row.version, 2);
   const history = await request("GET", "/api/projects/occ-project/history", admin);
-  assert.equal(history.body.history.length, 1);
-  assert.equal(history.body.history[0].version_number, 1);
+  assert.deepEqual(
+    history.body.entries.map((entry: any) => [entry.kind, entry.version]),
+    [
+      ["edited", 2],
+      ["created", 1],
+    ],
+  );
   const stale = await request("POST", "/api/sync/push", editor, {
     projects: [{ ...project("occ-project"), baseVersion: 1, forceOverwrite: true }],
   });
@@ -400,18 +405,23 @@ test("soft delete and trash restore cannot bypass CAS by omitting the version", 
   assert.equal(restored.body.project.isDeleted, false);
 });
 test("snapshot restoration uses current CAS and creates a new immutable version", async () => {
-  const history = (await request("GET", "/api/projects/occ-project/history", admin)).body.history;
+  const history = (await request("GET", "/api/projects/occ-project/history", admin)).body.entries;
+  const created = history.find((entry: any) => entry.kind === "created");
   assert.equal(
-    (await request("POST", `/api/projects/occ-project/history/${history[0].id}/restore`, editor, { baseVersion: 1 }))
+    (await request("POST", `/api/projects/occ-project/history/${created.id}/restore`, editor, { baseVersion: 1 }))
       .status,
     409,
   );
-  const restored = await request("POST", `/api/projects/occ-project/history/${history[0].id}/restore`, editor, {
+  const restored = await request("POST", `/api/projects/occ-project/history/${created.id}/restore`, editor, {
     baseVersion: 2,
   });
   assert.equal(restored.body.version, 3);
   assert.equal(restored.body.project.client.name, "Prueba");
-  assert.equal((await request("GET", "/api/projects/occ-project/history", admin)).body.history.length, 2);
+  const after = (await request("GET", "/api/projects/occ-project/history", admin)).body.entries;
+  assert.deepEqual(
+    after.map((entry: any) => entry.kind),
+    ["restored", "edited", "created"],
+  );
 });
 test("pull cursor preserves concurrent writes and zero consumption; purge emits tombstones", async () => {
   const start = (await request("POST", "/api/sync/pull", editor, {})).body.serverTimestamp;
@@ -1059,9 +1069,12 @@ test("commercial follow-up survives sync, uses CAS and verified attribution, and
   assert.equal(saved.commercial.note, "Cliente confirmó alcance");
   const pulls = await request("POST", "/api/sync/pull", seller, {});
   assert.equal(pulls.body.projects.find((p: any) => p.id === saved.id).commercial.status, "approved");
-  const legacy = { ...saved, baseVersion: 1 };
+  // The legacy client also renames the proposal: an omission alone is no
+  // content change, so the idempotent save would keep version 1.
+  const legacy = { ...saved, baseVersion: 1, name: `${saved.name} (legacy)` };
   delete legacy.commercial;
   const legacySave = await request("POST", "/api/sync/push", owner, { projects: [legacy] });
+  assert.equal(legacySave.body.results[0].project.version, 2);
   assert.deepEqual(legacySave.body.results[0].project.commercial, saved.commercial);
   const stale = await request("POST", "/api/sync/push", seller, {
     projects: [{ ...saved, baseVersion: 1, commercial: { ...saved.commercial, status: "rejected" } }],
@@ -1265,8 +1278,9 @@ test("technical restores preserve current relationships and reports; conflict co
     })
   ).body.results[0].project;
   assert.equal(saved.commercial.reports[0].ownerName, undefined);
-  const history = (await request("GET", `/api/projects/${old.id}/history`, owner)).body.history;
-  const restored = await request("POST", `/api/projects/${old.id}/history/${history[0].id}/restore`, owner, {
+  const history = (await request("GET", `/api/projects/${old.id}/history`, owner)).body.entries;
+  const created = history.find((entry: any) => entry.kind === "created");
+  const restored = await request("POST", `/api/projects/${old.id}/history/${created.id}/restore`, owner, {
     baseVersion: 2,
   });
   assert.equal(restored.status, 200);
