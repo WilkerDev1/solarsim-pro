@@ -130,15 +130,16 @@ await section('MobileProposals', async () => {
   assert.match(notices, /w-\[calc\(100vw-16px\)\]/, 'avisos a ancho seguro: nunca se salen por la izquierda a 320/360 px');
   assert.match(notices, /\{!sheet && <button/, 'sin campana propia cuando la abre el menú ⋯');
   assert.match(notices, /aria-label="Cerrar avisos"[^>]*w-11 h-11/, 'cierre táctil de 44 px');
-  // ── 2. Inicio: filtros, vista, ayuda de arrastre ────────────────────────────────────────────────────────────────────
+  // ── 2. Inicio: filtros, lista, ayuda de arrastre ────────────────────────────────────────────────────────────────────
   const dashboard = read('../components/dashboard/DashboardView.tsx');
   assert.match(dashboard, /useShellMode\(\) === 'mobile'/);
   assert.match(dashboard, /mobile \? 'dashboard-mobile p-4' : 'p-6 lg:p-8'/, 'margen de 16 px en móvil');
   assert.match(dashboard, /mobile \? 'dashboard-filters-sheet' : 'absolute right-0 mt-3 w-80 md:w-96 rounded-3xl'/, 'filtros en hoja a todo el ancho');
-  assert.match(dashboard, /mobile \? 'min-h-11' : 'min-h-8'/, 'Tarjetas/Lista de 44 px');
+  assert.doesNotMatch(dashboard, /aria-label="Vista de propuestas"|dashboardViewMode/, 'sin alternancia Tarjetas/Lista: siempre la lista');
   assert.match(dashboard, /\{!mobile && <p[^>]*>Para enlazar,[\s\S]*?Clic derecho para organizar el grupo\.<\/p>\}/, 'sin ayuda de arrastre ni clic derecho en móvil');
   assert.match(dashboard, /<ProjectDocumentList projects=\{filteredAndSortedProjects\} stacked=\{mobile\} \/>/);
   const css = read('../components/dashboard/mobileDashboard.css');
+  assert.doesNotMatch(css, /dashboard-mobile article/, 'sin reglas de las tarjetas retiradas');
   assert.match(css, /\[data-shell='mobile'\] \.dashboard-filters-sheet \{[^}]*position: fixed;[^}]*width: 100%;[^}]*max-height: 100dvh;/);
   assert.doesNotMatch(css, /@media[^{]*width/, 'sin media queries por ancho (Electron en pantalla dividida)');
   assert.match(css, /\[data-shell='mobile'\] \.mobile-tree-body\.mobile-tree-sheet \{[^}]*position: fixed;[^}]*height: 100dvh;/, 'carpetas en hoja a pantalla completa');

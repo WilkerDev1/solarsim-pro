@@ -12,7 +12,9 @@ import { ProjectActionsMenu } from "./ProjectActionsMenu";
 import { projectType, projectSyncLabel } from "./projectPresentation";
 import { ProposalDates } from "./ProposalDates";
 import { LegacyRegimeBadge } from "../../features/proposals/LegacyRegimeBadge";
-import { contractPriceForTotals } from "../../domain/proposalCompleteness";
+import { contractPriceForTotals, incompleteReasonsText, proposalCompleteness } from "../../domain/proposalCompleteness";
+import { ProposalClientBadge } from "../clients/ProposalClientLink";
+import { InfoTip } from "../simulator/params/ui/InfoTip";
 import { useEnergyCalculationMode } from "../../features/application/useApplicationFeatures";
 import { summaryMoney } from "../hub/proposalSummaryData";
 
@@ -52,6 +54,26 @@ export function ProjectDocumentList({ projects, stacked = false }: {
   );
 }
 
+/**
+ * Lo que antes solo enseñaban las tarjetas: el cliente enlazado del directorio (distinto del nombre impreso) y, si la
+ * propuesta no tiene los mínimos para calcular (ADR 0009), «Incompleta» con el motivo en un ⓘ discreto.
+ */
+function ProposalListMarks({ project }: { project: ProjectSimulation }) {
+  const completeness = useMemo(() => proposalCompleteness(project), [project]);
+  if (!project.clientId && !completeness.incomplete) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-x-3">
+      <ProposalClientBadge project={project} />
+      {completeness.incomplete && (
+        <p data-proposal-incomplete className="mt-2 flex items-center gap-1 text-xs font-semibold text-slate-600 dark:text-zinc-300">
+          Incompleta
+          <InfoTip label="Qué falta" text={incompleteReasonsText(completeness)} />
+        </p>
+      )}
+    </div>
+  );
+}
+
 function ProjectDocumentRow({ project }: { project: ProjectSimulation }) {
   const { projects, setActiveProject } = useSimulationStore(useShallow((s) => ({ projects: s.projects, setActiveProject: s.setActiveProject })));
   const family = proposalFamily(project, projects), drop = useProposalLinkDrop(project);
@@ -68,6 +90,7 @@ function ProjectDocumentRow({ project }: { project: ProjectSimulation }) {
             <button type="button" onClick={() => setActiveProject(project.id, "project-hub")}
               className="block text-left font-semibold text-slate-900 hover:text-emerald-700 dark:text-zinc-100 dark:hover:text-emerald-300">{project.client.name || "Sin nombre"}</button>
             <p className="mt-1 text-xs text-slate-500 dark:text-zinc-400">{project.client.projectId || "Sin código"} ·{" "}{project.client.province || "Sin provincia"}</p>
+            <ProposalListMarks project={project} />
             <LegacyRegimeBadge project={project} className="mt-1" />
             <p className="mt-1 text-xs text-slate-500 dark:text-zinc-400 xl:hidden">
               {supplySummaryText(project.rates, project.rates.distributor)} · {projectType(project)} ·{" "}
@@ -118,6 +141,7 @@ function ProjectDocumentStackedRow({ project }: { project: ProjectSimulation }) 
             <span className="mx-1.5 text-slate-300 dark:text-zinc-600" aria-hidden>·</span>
             {price > 0 ? <>{summaryMoney(price)} <span className="text-xs font-normal text-slate-500 dark:text-zinc-400">USD</span></> : "—"}
           </p>
+          <ProposalListMarks project={project} />
           <LegacyRegimeBadge project={project} className="mt-1" />
         </div>
         <ProjectActionsMenu project={project} />

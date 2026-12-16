@@ -429,8 +429,6 @@ export interface UISlice {
 
   sidebarTheme: 'dark' | 'light';
   sidebarWidth: number;
-  dashboardViewMode: 'cards' | 'list';
-  setDashboardViewMode: (mode: 'cards' | 'list') => void;
 
   openNewProjectModal: () => void;
   closeNewProjectModal: () => void;

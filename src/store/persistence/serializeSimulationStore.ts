@@ -10,7 +10,6 @@ export function serializeSimulationStore(state: SimulationStore) {
     activeView: state.activeView,
     sidebarTheme: state.sidebarTheme,
     sidebarWidth: state.sidebarWidth,
-    dashboardViewMode: state.dashboardViewMode,
     appAssistantEnabled: state.appAssistantEnabled,
     appAssistantEnabledChosenByUser: state.appAssistantEnabledChosenByUser,
     appAssistantDefaultsVersion: state.appAssistantDefaultsVersion,
