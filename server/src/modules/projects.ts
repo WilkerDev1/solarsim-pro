@@ -7,18 +7,22 @@ import { touchLastSeen } from "../security.js";
 import type { Hono } from "hono";
 import type { PoolClient } from "pg";
 import type { AuthUser, Dependencies } from "../dependencies.js";
+import { authorizeProposal, isAdministrator, PROPOSAL_LOCKED_MESSAGE } from "../../../shared/permissions.js";
 import { edit, view } from "../http/access.js";
 import { isVersion, orgRoutes, refuse, type OrgRequest } from "../http/orgRoute.js";
 import { advisoryLock, many, one, syncCursor, type Row } from "../sql.js";
 import {
+  breaksLock,
   canonicalProject,
   hardDelete,
   isLegacyCommercialReport,
   lockOrganization,
+  ProposalLockedError,
   saveProject,
+  setProjectLock,
   type ProjectRow,
 } from "./projectRepository.js";
-import { projectJson } from "./documentAssets.js";
+import { compactDocumentAssets, projectJson } from "./documentAssets.js";
 import { findHistoryEntry, listProjectHistory } from "./projectHistory.js";
 import { PROJECT_HISTORY_LIMITS } from "../../../shared/projectHistory.js";
 import { clientLinkIsValid, folderLinkIsValid } from "./links.js";
@@ -104,6 +108,10 @@ async function findConflict(
   if (input.clientId != null && !(validId(input.clientId) && (await clientLinkIsValid(db, user, input.clientId))))
     return { reason: "invalid_client", row: existing };
   if (!existing || input.forceNewVersion) return null;
+  // Locked content (migration 019) before CAS: a newer base would not let the change through either.
+  const { forceOverwrite: _overwrite, forceNewVersion: _fork, lock: _lock, ...content } = input;
+  if (breaksLock(user, existing, { ...compactDocumentAssets(content), isDeleted: input.isDeleted === true }))
+    return { reason: "proposal_locked", row: existing };
   if (!isVersion(input.baseVersion)) return { reason: "base_version_required", row: existing };
   // forceOverwrite never bypasses CAS; the conflict resolver must acknowledge the current server version first.
   return input.baseVersion !== existing.version ? { reason: "version_conflict", row: existing } : null;
@@ -156,6 +164,16 @@ type Answer = { body: object; status?: 409 };
 const saved = (project: Row): Answer => ({ body: { success: true, version: project.version, project } });
 /** Returned before anything is written, so the commit that follows changes nothing. */
 const stale = (row: ProjectRow, error: string): Answer => ({ status: 409, body: { error, ...serverState(row) } });
+/** 409 `proposal_locked`: a non-ADMIN tried to change, trash, restore or delete a locked proposal. */
+const locked = (row: ProjectRow): Answer => ({
+  status: 409,
+  body: { error: PROPOSAL_LOCKED_MESSAGE, code: "proposal_locked", ...serverState(row) },
+});
+/** A `ProposalLockedError` of `saveProject` as its answer (the transaction already rolled back). */
+const lockedAnswer = (error: unknown): Answer => {
+  if (error instanceof ProposalLockedError) return locked(error.row);
+  throw error;
+};
 
 export function registerProjectsRoutes(app: Hono, deps: Dependencies): void {
   const { pool } = deps;
@@ -177,7 +195,7 @@ export function registerProjectsRoutes(app: Hono, deps: Dependencies): void {
       const row = await one<ProjectRow>(db, `${PROJECT} FOR UPDATE`, [request.id, request.user.organizationId]);
       if (!row) return (await options.missing?.(db)) ?? notFound();
       return options.baseVersion === row.version ? change(db, row) : stale(row, options.stale);
-    });
+    }).catch(lockedAnswer);
     return json(request, answer.body, answer.status);
   };
 
@@ -246,6 +264,7 @@ export function registerProjectsRoutes(app: Hono, deps: Dependencies): void {
             : await saveProject(db, user, { ...row.data_json, id, isDeleted: true }, row),
         );
       if (!row.is_deleted) return stale(row, "Solo se elimina permanentemente desde papelera");
+      if (row.locked_at && !isAdministrator(user)) return locked(row);
       return { body: { success: true, deletedIds: await hardDelete(db, user, "id", id) } };
     });
   });
@@ -261,9 +280,55 @@ export function registerProjectsRoutes(app: Hono, deps: Dependencies): void {
     );
   });
 
+  /** Empties the trash; a non-ADMIN keeps the locked proposals there (`lockedIds`). */
   api.delete("/api/trash", WRITE, async (request) => {
-    const deletedIds = await projectTx(request, (db) => hardDelete(db, request.user, "trash"));
-    return { success: true, deletedCount: deletedIds.length, deletedIds };
+    const { user } = request;
+    const { deletedIds, lockedIds } = await projectTx(request, async (db) => {
+      const deletedIds = await hardDelete(db, user, "trash");
+      const kept = isAdministrator(user)
+        ? []
+        : await many(
+            db,
+            "SELECT id FROM projects WHERE organization_id=$1 AND is_deleted AND locked_at IS NOT NULL ORDER BY id",
+            [user.organizationId],
+          );
+      return { deletedIds, lockedIds: kept.map((row) => row.id) };
+    });
+    return { success: true, deletedCount: deletedIds.length, deletedIds, lockedIds };
+  });
+
+  /**
+   * Locks or unlocks a proposal (migration 019, ADR 0016): only an ADMIN (403 `admin_only`), CAS on `baseVersion` (409
+   * with `serverProject`), never in the trash (409 `proposal_trashed`). A new version that clients pull, with a
+   * `locked`/`unlocked` history entry; asking for the state it already has writes nothing. Not in `AGENT_ROUTES`.
+   */
+  api.put("/api/projects/:id/lock", WRITE, async (request) => {
+    const { user } = request;
+    const decision = authorizeProposal(user, "lock");
+    if (!decision.ok) refuse(403, decision.message, { code: decision.code });
+    const { locked: wanted, baseVersion } = await request.body();
+    if (typeof wanted !== "boolean" || !isVersion(baseVersion))
+      refuse(400, "locked (booleano) y baseVersion requeridos");
+    const answer = await request.tx(
+      async (db): Promise<Answer> => {
+        const row = await one<ProjectRow>(db, `${PROJECT} FOR UPDATE`, [request.id, user.organizationId]);
+        if (!row) return notFound();
+        if (baseVersion !== row.version) return stale(row, "La propuesta cambió. Consulta la versión actual.");
+        if (row.is_deleted)
+          return {
+            status: 409,
+            body: {
+              error: "La propuesta está en la papelera: recupérala para bloquearla o desbloquearla.",
+              code: "proposal_trashed",
+              ...serverState(row),
+            },
+          };
+        if (wanted === !!row.locked_at) return saved(canonicalProject(row));
+        return saved(await setProjectLock(db, user, row, wanted));
+      },
+      { lock: (db) => lockOrganization(db, user.organizationId), access: "admin" },
+    );
+    return json(request, answer.body, answer.status);
   });
 
   /** Compact search without the full pull (agents and future lightweight clients). Trash is excluded. */

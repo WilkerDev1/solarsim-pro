@@ -1,6 +1,6 @@
 # ADR 0016: permisos por módulo y bloqueo de propuestas
 
-Estado: aceptado; núcleo compartido (P1) y aplicación por módulo en la API (P2, migración 019) hechos. El bloqueo en la API, el cliente y el MCP remoto llegan en las fases P3–P8.
+Estado: aceptado; núcleo compartido (P1), aplicación por módulo (P2, migración 019) y bloqueo (P3) en la API hechos. El cliente y el MCP remoto llegan en las fases P4–P8.
 
 ## Contexto
 

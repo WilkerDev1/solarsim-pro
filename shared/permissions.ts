@@ -228,7 +228,8 @@ const TRASH_ACTIONS: ReadonlySet<ProposalAction> = new Set(['view', 'untrash', '
 
 export type PermissionDecision = { ok: true } | { ok: false; code: PermissionErrorCode; message: string };
 
-const LOCKED_MESSAGE = 'La propuesta está bloqueada por un administrador: puedes registrar seguimiento comercial, exportar el PDF o crear una cotización.';
+/** What a refused change of a locked proposal says (client and API 409 `proposal_locked`). */
+export const PROPOSAL_LOCKED_MESSAGE = 'La propuesta está bloqueada por un administrador: puedes registrar seguimiento comercial, exportar el PDF o crear una cotización.';
 
 /**
  * May the subject do `action` on a proposal with this `lock` and trash state? Checks, in order: module levels
@@ -254,7 +255,7 @@ export function authorizeProposal(
   if (state.isDeleted === true && !TRASH_ACTIONS.has(action))
     return { ok: false, code: PERMISSION_ERROR_CODES.proposalTrashed, message: 'La propuesta está en la papelera: recupérala para trabajar con ella.' };
   if (state.lock && !admin && LOCKED_ACTIONS.has(action))
-    return { ok: false, code: PERMISSION_ERROR_CODES.proposalLocked, message: LOCKED_MESSAGE };
+    return { ok: false, code: PERMISSION_ERROR_CODES.proposalLocked, message: PROPOSAL_LOCKED_MESSAGE };
   return { ok: true };
 }
 

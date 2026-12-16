@@ -91,6 +91,8 @@ const EXPECTED: Record<string, string> = {
   "POST /api/projects/:id/history/:entryId/restore": "proposals:edit",
   "PUT /api/projects/:id/attachments/:attachmentId": "proposals:edit",
   "POST /api/auth/share-authorization": "proposals:edit",
+  // Plus ADMIN, checked by the route (403 admin_only): proposalLock.test.ts.
+  "PUT /api/projects/:id/lock": "proposals:edit",
   "PUT /api/projects/:id/client-link": "allOf(proposals:edit,clients:view)",
   "GET /api/clients": "clients:view",
   "PUT /api/clients/:id": "clients:edit",

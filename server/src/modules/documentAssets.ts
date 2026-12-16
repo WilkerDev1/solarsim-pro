@@ -49,6 +49,19 @@ const insertAsset = (db: Db, organizationId: string, hash: string, content: stri
   );
 
 /**
+ * `document` with every inline image replaced by its reference, as it would be stored (no database): the images go in
+ * `inline`, by sha256, when a map is given.
+ */
+export function compactDocumentAssets<T>(document: T, inline?: Map<string, string>): T {
+  return mapDocumentAssetFields(document, (value) => {
+    if (!isAssetCandidate(value) || value.length > MAX_ASSET_LENGTH) return value;
+    const hash = assetSha256(value);
+    inline?.set(hash, value);
+    return assetRef(hash);
+  });
+}
+
+/**
  * Moves every inline image of `document` into `document_assets` (once per organization) and returns the document
  * with references. Existing references must belong to the organization.
  */
@@ -59,12 +72,7 @@ export async function storeDocumentAssets<T>(
   { requireKnown = true }: { requireKnown?: boolean } = {},
 ): Promise<T> {
   const inline = new Map<string, string>();
-  const compact = mapDocumentAssetFields(document, (value) => {
-    if (!isAssetCandidate(value) || value.length > MAX_ASSET_LENGTH) return value;
-    const hash = assetSha256(value);
-    inline.set(hash, value);
-    return assetRef(hash);
-  });
+  const compact = compactDocumentAssets(document, inline);
   for (const [hash, content] of inline) await insertAsset(db, organizationId, hash, content);
   const missing = requireKnown ? await missingAssets(db, organizationId, compact) : [];
   if (missing.length) throw new UnknownDocumentAssetError(missing);

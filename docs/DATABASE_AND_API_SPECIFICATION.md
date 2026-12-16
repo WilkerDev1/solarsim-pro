@@ -259,7 +259,7 @@ La migración aditiva 016 (`server/src/database/016_account_lifecycle.ts`) prepa
 
 ## Permisos por módulo (migración 019)
 
-Modelo y reglas en [ADR 0016](adr/0016-permisos-por-modulo-y-bloqueo.md) y `shared/permissions.ts`. La migración aditiva 019 (`server/src/database/019_permissions_and_proposal_lock.ts`) añade `users.module_permissions` (`JSONB NOT NULL DEFAULT '{}'`, CHECK de objeto): las excepciones que fija un ADMIN sobre los valores del rol, dispersas (`{}` = el rol tal cual). También prepara el bloqueo de propuestas (`projects.locked_at`, `locked_by_id`, `locked_by_name`, los tres juntos por CHECK `projects_lock_pair`) y amplía `project_history_kind_check` con `locked` y `unlocked`. No toca propuestas ni cuentas (ni `version` ni `updated_at`); una API anterior la ignora.
+Modelo y reglas en [ADR 0016](adr/0016-permisos-por-modulo-y-bloqueo.md) y `shared/permissions.ts`. La migración aditiva 019 (`server/src/database/019_permissions_and_proposal_lock.ts`) añade `users.module_permissions` (`JSONB NOT NULL DEFAULT '{}'`, CHECK de objeto): las excepciones que fija un ADMIN sobre los valores del rol, dispersas (`{}` = el rol tal cual). También añade el [bloqueo de propuestas](#bloqueo-de-propuestas-migración-019) (`projects.locked_at`, `locked_by_id`, `locked_by_name`, los tres juntos por CHECK `projects_lock_pair`) y amplía `project_history_kind_check` con `locked` y `unlocked`. No toca propuestas ni cuentas (ni `version` ni `updated_at`); una API anterior la ignora.
 
 - **Roles.** ADMIN, EDITOR, LECTOR y CATALOGO (`ACCOUNT_ROLES`); `normalizeRole` convierte VIEWER y cualquier rol desconocido en LECTOR.
 - **Lectura en cada petición.** `resolveMembership` lee rol y excepciones en la misma consulta y devuelve `permissions` = `effectivePermissions({role, overrides})`. Cambiar el rol o las excepciones surte efecto en la siguiente petición, sin volver a iniciar sesión; por eso **no sube `auth_version`** (no cierra sesiones ni revoca agentes) y solo sube `users.version`.
@@ -269,6 +269,7 @@ Modelo y reglas en [ADR 0016](adr/0016-permisos-por-modulo-y-bloqueo.md) y `shar
 |---|---|
 | `POST /api/sync/pull`, `GET /api/projects[/:id]`, `GET …/history`, `GET …/attachments`, `GET /api/notifications`, `PATCH /api/notifications/mark-read`, `POST /api/auth/share-history-authorization` | Propuestas ≥ Ver |
 | `POST /api/sync/push`, `DELETE /api/projects/:id`, `POST …/restore`, `DELETE /api/trash`, `POST …/history/:entryId/restore`, `PUT …/attachments/:attachmentId`, `POST /api/auth/share-authorization` | Propuestas = Editar |
+| `PUT /api/projects/:id/lock` | Propuestas = Editar y ADMIN ([bloqueo](#bloqueo-de-propuestas-migración-019)) |
 | `PUT /api/projects/:id/client-link` | Propuestas = Editar y Clientes ≥ Ver |
 | `/api/clients` | Clientes: GET Ver, PUT/DELETE Editar |
 | `/api/quotations`, `/api/quotation-templates`, `/api/quotation-signatures` | Cotizaciones: GET Ver, PUT/DELETE Editar |
@@ -285,6 +286,25 @@ Modelo y reglas en [ADR 0016](adr/0016-permisos-por-modulo-y-bloqueo.md) y `shar
 - **API de cuentas.** `POST /api/users` y `PATCH /api/users/:id` aceptan `permissionOverrides` (objeto módulo → `none`/`view`/`edit`), validado con `validateModuleOverrides` contra el rol resultante: 400 `invalid_account_fields` con el motivo en `error` (módulo o nivel desconocido, cualquier excepción a un ADMIN, Propuestas o Cotizaciones ≥ Ver sin Catálogo y Tarifas ≥ Ver). Se guardan sin las entradas iguales al rol. Sin la clave se conservan, salvo que cambie el rol: entonces vuelven a `{}`. CAS sobre `users.version` como toda edición de cuentas.
 - **Tokens de agente.** `authenticateAgentToken` adjunta `effectivePermissions({role, overrides, agentScope})`, releído en cada petición: un acceso `read` pasa todo Editar a Ver; su rol pasa a LECTOR salvo CATALOGO, que sigue CATALOGO (como LECTOR, sus valores por rol verían propuestas). Emitir un acceso `write` (token personal u OAuth) exige Editar en algún módulo.
 - Pruebas: `server/tests/modulePermissions.test.ts`, `server/tests/migration019Rehearsal.test.ts` y `server/tests/accountManager.test.ts`.
+
+## Bloqueo de propuestas (migración 019)
+
+Solo un ADMIN bloquea una propuesta para que nadie más cambie lo cotizado ([ADR 0016](adr/0016-permisos-por-modulo-y-bloqueo.md), `shared/projectLock.ts`). El bloqueo vive en las columnas `projects.locked_at`, `locked_by_id` y `locked_by_name`, nunca en el documento: la API lo sirve como `lock: {lockedAt, lockedById, lockedByName}` en toda propuesta bloqueada (pull, `GET /api/projects/:id`, respuestas de escritura, `serverProject` de los conflictos) y lo omite si no lo está; `saveProject` descarta el `lock` que envíe un cliente (ni bloquea ni desbloquea). Un duplicado o una bifurcación (`forceNewVersion`) nacen sin bloqueo y restaurar el historial no lo toca.
+
+- **`PUT /api/projects/:id/lock {locked, baseVersion}`**: Propuestas = Editar y ADMIN (403 `{error, code:"admin_only"}` para los demás; LECTOR, 403 `module_forbidden`). `locked` booleano y `baseVersion` entero (400). CAS: 409 `{error, serverVersion, serverProject}`. En la papelera, 409 `{error, code:"proposal_trashed", serverVersion, serverProject}`. Si ya está en el estado pedido responde 200 sin escribir; si no, sube `version` y `updated_at` (los clientes lo descargan en el pull), deja una entrada de historial `locked` o `unlocked` (sin cambios ni instantánea; antes, `baseline` si no tenía historial) y responde `{success, version, project}`. Fuera de `AGENT_ROUTES`: un token de agente recibe 403 `agent_route_forbidden`.
+- **Dónde se aplica.** En `saveProject` (`server/src/modules/projectRepository.ts`), tras convertir las imágenes en referencias: si la propuesta está bloqueada, quien guarda no es ADMIN y `changesLockedContent(guardada, nueva)` (contenido del historial sin `commercial`, `clientId`, `folderId` ni `proposalLink`, con `isDeleted`), lanza `ProposalLockedError` y no se escribe nada. Una imagen en línea frente a su referencia `asset:sha256:` no cuenta como cambio.
+- **409 `proposal_locked`**: `{error, code:"proposal_locked", serverVersion, serverProject}` con el texto de `PROPOSAL_LOCKED_MESSAGE` (`shared/permissions.ts`).
+
+| Operación de un no ADMIN sobre una bloqueada | Respuesta |
+|---|---|
+| Push que cambia equipos, precios, consumo, tarifa, finanzas, textos y diseño, anexos o el `status` técnico | Resultado `{status:"conflict", reason:"proposal_locked", serverVersion, serverProject, …}`, antes del CAS (con cualquier `baseVersion`) |
+| Push que solo cambia `commercial`, `clientId`, `folderId` o `proposalLink` | Permitido |
+| `PUT /api/projects/:id/client-link` (también con token de agente) | Permitido |
+| `DELETE /api/projects/:id` (papelera o `permanent=true`), `POST …/restore`, `POST …/history/:entryId/restore` | 409 `proposal_locked` |
+| `DELETE /api/trash` | Borra lo demás y conserva las bloqueadas: `{success, deletedCount, deletedIds, lockedIds}` (`lockedIds` vacío para un ADMIN). La purga de 30 días sigue igual |
+| Bifurcar (`forceNewVersion`) | Permitido: propuesta nueva sin bloqueo |
+
+Un ADMIN edita, manda a la papelera, recupera, restaura el historial y borra una bloqueada; el bloqueo se conserva. Pruebas: `server/tests/proposalLock.test.ts`.
 
 ## Organización única
 
