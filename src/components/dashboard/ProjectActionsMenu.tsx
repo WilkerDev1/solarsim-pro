@@ -1,8 +1,8 @@
-import { can } from '../../../shared/permissions';
+import { authorizeProposal, can } from '../../../shared/permissions';
 import { restrictionText } from '../../features/session/cloudAccess';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { AlertTriangle, Copy, FilePlus2, FileText, FolderInput, GitBranch, MoreHorizontal, Loader2, Share2, Trash2, UserRound } from 'lucide-react';
+import { AlertTriangle, Copy, FilePlus2, FileText, FolderInput, GitBranch, Lock, LockOpen, MoreHorizontal, Loader2, Share2, Trash2, UserRound } from 'lucide-react';
 import { ProjectSimulation } from '../../types';
 import { useSimulationStore } from '../../store/useSimulationStore';
 import { useShallow } from 'zustand/react/shallow';
@@ -16,6 +16,7 @@ import '../quotations/convert/convert-dialog.css';
 import { useShellMode } from '../../features/shell/useShellMode';
 import { requestProposalGroupDialog } from '../../features/proposals/ProposalGroupControls';
 import { MoveToFolderSheet } from './MoveToFolderSheet';
+import { useProposalLockToggle } from '../../features/proposals/useProposalLockToggle';
 
 const READ_ONLY_TITLE = restrictionText('read_only').message;
 
@@ -34,6 +35,10 @@ export function ProjectActionsMenu({ project }: { project: ProjectSimulation }) 
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const readOnly = !can(syncSettings.currentUser, 'proposals', 'edit');
+  // Bloqueo (ADR 0016): solo un ADMIN lo pone o lo quita; bloqueada, la papelera también es solo suya.
+  const lock = useProposalLockToggle(project);
+  const trash = authorizeProposal(syncSettings.currentUser, 'trash', { isDeleted: !!project.isDeleted, lock: project.lock });
+  const trashTitle = readOnly ? READ_ONLY_TITLE : trash.ok ? undefined : trash.message;
   const close = () => { setPosition(null); triggerRef.current?.focus(); };
   // «Crear cotización» y la última cotización enlazada (solo se calcula con el menú abierto).
   const quotationActions = position
@@ -66,7 +71,7 @@ export function ProjectActionsMenu({ project }: { project: ProjectSimulation }) 
         event.stopPropagation();
         const rect = event.currentTarget.getBoundingClientRect();
         // Alto aproximado del menú (40 px por acción) para que no se salga por abajo.
-        const height = (mobile ? 360 : 200) + (project.syncStatus === 'conflict' ? 48 : 0) + (quotationsEnabled ? 88 : 0);
+        const height = (mobile ? 360 : 200) + (project.syncStatus === 'conflict' ? 48 : 0) + (quotationsEnabled ? 88 : 0) + (lock.available ? 44 : 0);
         setPosition(position ? null : { top: Math.max(8, Math.min(rect.bottom + 4, window.innerHeight - height)), right: Math.max(8, window.innerWidth - rect.right) });
       }}
       className={`flex ${mobile ? 'h-11 w-11' : 'h-9 w-9'} shrink-0 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-white`}>
@@ -104,7 +109,10 @@ export function ProjectActionsMenu({ project }: { project: ProjectSimulation }) 
           {mobile && <button role="menuitem" type="button" disabled={!canEditCommercial(project, syncSettings)} className={actionClass} onClick={() => { setPosition(null); requestProposalGroupDialog(project.id); }}><GitBranch className="h-4 w-4" />Organizar grupo…</button>}
           {mobile && <button role="menuitem" type="button" disabled={readOnly} className={actionClass} onClick={() => { setPosition(null); setMovingToFolder(true); }}><FolderInput className="h-4 w-4" />Mover a carpeta…</button>}
           <button role="menuitem" type="button" disabled={readOnly} title={readOnly ? READ_ONLY_TITLE : undefined} className={actionClass} onClick={() => { close(); duplicateProject(project.id); }}><Copy className="h-4 w-4" />Duplicar</button>
-          <button role="menuitem" type="button" disabled={readOnly} title={readOnly ? READ_ONLY_TITLE : undefined} className={`${actionClass} !text-rose-700 dark:!text-rose-400`} onClick={async () => {
+          {lock.available && <button role="menuitem" type="button" data-proposal-lock-toggle disabled={lock.busy} className={actionClass} onClick={() => { close(); void lock.toggle(); }}>
+            {lock.locked ? <LockOpen className="h-4 w-4" /> : <Lock className="h-4 w-4" />}{lock.label}
+          </button>}
+          <button role="menuitem" type="button" disabled={readOnly || !trash.ok} title={trashTitle} className={`${actionClass} !text-rose-700 dark:!text-rose-400`} onClick={async () => {
             close();
             if (await confirmAction({ title: 'Mover a papelera', message: `¿Mover a la papelera la propuesta «${project.client.name}»?`, confirmLabel: 'Mover a papelera', tone: 'danger' })) deleteProject(project.id);
           }}><Trash2 className="h-4 w-4" />Mover a papelera</button>

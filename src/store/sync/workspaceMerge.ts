@@ -40,6 +40,7 @@ import { normalizeCompanyProfiles } from '../persistence/companyProfiles';
 import { MAX_AGENT_ACTIVITY } from '../slices/agentSlice';
 import type { PendingPriceObservation } from '../slices/equipmentPriceSlice';
 import { emptyWorkspace, type OrganizationWorkspace } from './organizationWorkspace';
+import { withoutLock } from '../../features/proposals/proposalLock';
 import {
   ACTIVITY_REFERENCES, CONFLICT_REFERENCES, OBSERVATION_REFERENCES, PROJECT_REFERENCES, QUOTATION_REFERENCES, TEMPLATE_REFERENCES,
   mapReferences, type ResolveId, type WorkspaceEntity,
@@ -62,7 +63,7 @@ const canonicalJson = (value: unknown): string => JSON.stringify(value, (_key, c
   current && typeof current === 'object' && !Array.isArray(current) ? Object.fromEntries(Object.entries(current).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : current);
 
 /** Contenido de un registro sin identidad de sincronización ni sellos de tiempo. */
-const META = new Set(['version', 'baseVersion', 'syncStatus', 'syncServerUrl', 'organizationId', 'updatedAt', 'lastModifiedAt', 'lastModifiedBy', 'deletedAt', 'deletedBy', 'pendingCanonicalAck', 'confirmedLocalOnly', 'discardLocalOnly', 'number']);
+const META = new Set(['version', 'baseVersion', 'syncStatus', 'syncServerUrl', 'organizationId', 'updatedAt', 'lastModifiedAt', 'lastModifiedBy', 'deletedAt', 'deletedBy', 'pendingCanonicalAck', 'confirmedLocalOnly', 'discardLocalOnly', 'number', 'lock']);
 const contents = new WeakMap<object, string>();
 /** Se recuerda por objeto: la fusión no muta nada y las pasadas de propuestas comparan los mismos documentos. */
 const contentOf = (item: object): string => {
@@ -407,7 +408,8 @@ export function mergeWorkspacesWithIds(first: OrganizationWorkspace, second: Org
   const mergeProjects = () => mergeCollection('proj', projectInput('primary'), projectInput('secondary'), (p, id, merged) => {
     const identifiers = generateDuplicateProjectIdentifiers(p, merged);
     return {
-      ...withoutTrashedParent(p, (parent) => !!merged.find((item) => item.id === parent)?.isDeleted),
+      // La copia es otra propuesta: sin el bloqueo de la original (ADR 0016).
+      ...withoutLock(withoutTrashedParent(p, (parent) => !!merged.find((item) => item.id === parent)?.isDeleted)),
       id, client: { ...p.client, name: marked(p.client?.name), projectId: identifiers.projectId, quoteNumber: identifiers.quoteNumber },
       // La API exige que los reportes nombren su propuesta y rechaza en un alta a un responsable dado de baja: la nota y los
       // reportes se conservan; el responsable se vuelve a elegir.

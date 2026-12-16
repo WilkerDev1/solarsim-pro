@@ -14,7 +14,8 @@ import { createNewProposal, newProposalIdentity, settleConsumptionEstimate } fro
 import { effectiveGenericPrice, priceFeatureActive } from './equipmentPriceSlice';
 import { AttachedPDFDocument, CompanyProfile, DocumentCustomization, ProjectSimulation } from '../../types';
 import { historyContentEqual } from '../../../shared/projectHistory';
-import { authorizeProposal, can, type ProposalAction } from '../../../shared/permissions';
+import { authorizeProposal, can, type PermissionDecision, type ProposalAction } from '../../../shared/permissions';
+import { withoutLock } from '../../features/proposals/proposalLock';
 import { contentEqual } from '../sync/projectDifferences';
 import { BENCHMARK_PROJECT } from '../../engine/referenceCase';
 import { INITIAL_PROJECTS, generateNextProjectSequence, generateDuplicateProjectIdentifiers, withoutCustomCredits } from '../initialData';
@@ -59,11 +60,20 @@ export const createProjectSlice: SimulationSlice<ProjectSlice> = (set, get) => {
   };
 
   /**
-   * Guarda por módulo de las acciones sobre una propuesta (ADR 0016): la cuenta necesita el nivel de Propuestas que pide la
-   * acción y la papelera sigue siendo de solo lectura. El bloqueo lo añade la fase P7 (`lock`).
+   * Guarda de las acciones sobre una propuesta (ADR 0016): el nivel de Propuestas que pide la acción, la papelera (solo
+   * lectura) y el bloqueo de un ADMIN (`lock`: contenido, estado técnico y papelera solo para un ADMIN).
    */
+  const decide = (project: ProjectSimulation, action: ProposalAction): PermissionDecision =>
+    authorizeProposal(get().syncSettings.currentUser, action, { isDeleted: !!project.isDeleted, lock: project.lock });
   const allowed = (project: ProjectSimulation | undefined, action: ProposalAction): project is ProjectSimulation =>
-    !!project && authorizeProposal(get().syncSettings.currentUser, action, { isDeleted: !!project.isDeleted }).ok;
+    !!project && decide(project, action).ok;
+  /** Igual, y si lo frena el bloqueo lo dice (una acción del usuario que no hace nada sin explicar parece rota). */
+  const allowedOrTell = (project: ProjectSimulation | undefined, action: ProposalAction): project is ProjectSimulation => {
+    if (!project) return false;
+    const decision = decide(project, action);
+    if (!decision.ok && decision.code === 'proposal_locked') set({ saveFeedbackMessage: decision.message });
+    return decision.ok;
+  };
 
   /** Proposals in the trash are read-only until restored, whatever UI or tool calls the store. */
   const isActiveProjectTrashed = () => !!openProject()?.isDeleted;
@@ -100,7 +110,8 @@ export const createProjectSlice: SimulationSlice<ProjectSlice> = (set, get) => {
 
   /** Applies an edit to the active project, stamps mutation metadata, then auto-syncs and records undo. */
   const updateActiveProject = (edit: (project: ProjectSimulation, state: SimulationStore) => Partial<ProjectSimulation>) => {
-    if (isActiveProjectTrashed()) return;
+    // Papelera, permisos y bloqueo: lo que cambia la propuesta abierta es contenido (`edit`).
+    if (isActiveProjectTrashed() || !allowed(openProject(), 'edit')) return;
     let wrote = false;
     set((state) => {
       const before = state.projects.find((p) => p.id === state.activeProjectId);
@@ -266,6 +277,9 @@ export const createProjectSlice: SimulationSlice<ProjectSlice> = (set, get) => {
     if (!before) return reject('La propuesta no existe o ya no está disponible.');
     // La papelera es de solo lectura, como en updateActiveProject.
     if (before.isDeleted || before.deletedAt) return reject('La propuesta está en la papelera: restáurala para editarla.');
+    // Módulo y bloqueo (ADR 0016), con el mensaje de `authorizeProposal`.
+    const decision = decide(before, 'edit');
+    if (!decision.ok) return reject(decision.message);
     // ADR 0004: las reglas viven en el dominio (applyProjectEdits → applyProjectEditPlan); aquí solo se persiste, sincroniza y deshace.
     const result = applyProjectEdits(before, edits, {
       equipmentCatalog: state.equipmentCatalog, tariffMatrix: state.tariffMatrix,
@@ -325,7 +339,8 @@ export const createProjectSlice: SimulationSlice<ProjectSlice> = (set, get) => {
     const { cleanName, versionSuffix, ...sequence } = generateDuplicateProjectIdentifiers(original, get().projects);
     const user = get().syncSettings.currentUser;
     const cloned: ProjectSimulation = {
-      ...original,
+      // La copia nace sin bloqueo (ADR 0016): es otra propuesta.
+      ...withoutLock(original),
       commercial: commercialCopy(original, user || undefined),
       proposalLink: { parentId: original.id },
       // Identidad y sincronización de la copia: las mismas que una propuesta nueva (fábrica única, ADR 0009); sin sesión, la
@@ -342,7 +357,7 @@ export const createProjectSlice: SimulationSlice<ProjectSlice> = (set, get) => {
   },
 
   moveToTrash: (id) => {
-    if (!allowed(projectById(id), 'trash')) return;
+    if (!allowedOrTell(projectById(id), 'trash')) return;
     const now = new Date().toISOString();
     const deletedBy = get().syncSettings.currentUser?.name || 'Ing. Solar';
     settleRemoval([id], edited(id, () => ({ isDeleted: true, deletedAt: now, deletedBy }), now), 'Proyecto movido a la papelera. 🗑️', 2500);
@@ -352,7 +367,7 @@ export const createProjectSlice: SimulationSlice<ProjectSlice> = (set, get) => {
 
   restoreProject: (id) => {
     const target = projectById(id);
-    if (!allowed(target, 'untrash')) return;
+    if (!allowedOrTell(target, 'untrash')) return;
     notify(set, `Proyecto "${target.client?.name || 'Solar'}" restaurado exitosamente. ✨`, 3000, {
       projects: edited(id, () => ({ isDeleted: false, deletedAt: null, deletedBy: null })), activeProjectId: id,
     });
@@ -362,7 +377,7 @@ export const createProjectSlice: SimulationSlice<ProjectSlice> = (set, get) => {
 
   hardDeleteProject: (id) => {
     const target = projectById(id);
-    if (!allowed(target, 'deletePermanently')) return;
+    if (!allowedOrTell(target, 'deletePermanently')) return;
     get().queueProjectDeletion(target);
     settleRemoval([id], get().projects.filter((p) => p.id !== id), 'Proyecto eliminado definitivamente.', 2500);
   },
@@ -371,7 +386,11 @@ export const createProjectSlice: SimulationSlice<ProjectSlice> = (set, get) => {
     const trashed = get().projects.filter((p) => p.isDeleted && allowed(p, 'deletePermanently'));
     if (!trashed.length) return;
     trashed.forEach((project) => get().queueProjectDeletion(project));
-    settleRemoval(trashed.map((p) => p.id), get().projects.filter((p) => !p.isDeleted), `Se vació la papelera (${trashed.length} propuesta(s) eliminada(s)).`, 3000);
+    // Las bloqueadas que esta cuenta no puede borrar se quedan en la papelera (ADR 0016).
+    const ids = new Set(trashed.map((p) => p.id));
+    const kept = get().projects.filter((p) => p.isDeleted && !ids.has(p.id)).length;
+    settleRemoval([...ids], get().projects.filter((p) => !ids.has(p.id)),
+      `Se vació la papelera (${trashed.length} propuesta(s) eliminada(s)).${kept ? ` ${kept} bloqueada(s) por un administrador sigue(n) en la papelera.` : ''}`, 3000);
   },
 
   linkProposals: (id, parentId) => {
@@ -430,9 +449,9 @@ export const createProjectSlice: SimulationSlice<ProjectSlice> = (set, get) => {
   },
 
   setProjectStatus: (id, status) => {
-    // El estado técnico es contenido de la propuesta: pide Editar y una en la papelera no cambia.
+    // El estado técnico es contenido de la propuesta: pide Editar, una en la papelera no cambia y el bloqueo lo congela.
     const project = projectById(id);
-    if (!allowed(project, 'edit') || project.status === status) return;
+    if (!allowedOrTell(project, 'edit') || project.status === status) return;
     notify(set, `Estado actualizado a "${status}"`, 2000, { projects: edited(id, () => ({ status })) });
     syncNow();
   },
@@ -495,7 +514,7 @@ export const createProjectSlice: SimulationSlice<ProjectSlice> = (set, get) => {
   },
 
   applySupplierPriceToProject: (equipmentType, supplierPrice, equipmentItem) => {
-    if (isActiveProjectTrashed()) return;
+    if (isActiveProjectTrashed() || !allowedOrTell(openProject(), 'edit')) return;
     // Decisión (b) del ADR 0004: el precio es una edición más (normaliza, autodimensiona, sincroniza y se puede deshacer).
     editActiveProject({ kind: 'supplierPrice', equipmentType, supplierPrice, equipmentItem });
     notify(set, `¡Precio aplicado: ${supplierPrice.supplierName} ($${supplierPrice.priceUSD} USD)! 🏷️`);

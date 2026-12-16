@@ -88,7 +88,7 @@ export const PDFAttachmentsSection: React.FC<PDFAttachmentsSectionProps> = ({ is
   // Solo propuestas de la organización activa ya guardadas en el servidor: un borrador local no muestra estados.
   const cloudOrg = sync.authToken && sync.currentUser && Number.isSafeInteger(currentProject.version) && ownsProject(currentProject, sync.serverUrl, sync.currentUser.organizationId)
     ? sync.currentUser.organizationId : null;
-  const editor = authorizeProposal(sync.currentUser, 'edit', { isDeleted: !!currentProject.isDeleted }).ok;
+  const editor = authorizeProposal(sync.currentUser, 'edit', { isDeleted: !!currentProject.isDeleted, lock: currentProject.lock }).ok;
   const annexSyncState = (doc: AttachedPDFDocument): ManualAnnexSyncEntry | null => {
     if (!cloudOrg || doc.origin === 'catalog' || annexAssetId(doc)) return null;
     return manualAnnexRegistry.get(manualAnnexKey(sync.serverUrl, cloudOrg, currentProject.id, doc.id)) ?? { status: 'pending', updatedAt: '' };

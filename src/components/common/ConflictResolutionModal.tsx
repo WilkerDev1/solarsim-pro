@@ -10,7 +10,8 @@ import { useSimulationStore } from '../../store/useSimulationStore';
 import { confirmAction } from './confirmAction';
 
 import { useShallow } from 'zustand/react/shallow';
-type Choice = 'fork' | 'accept_server' | 'keep_local';
+import { conflictChoiceIds, type ConflictChoice as Choice } from '../../store/sync/conflictChoices';
+import { proposalLockNotice } from '../../features/proposals/proposalLock';
 const choices: { id: Choice; title: string; description: string }[] = [
   { id: 'fork', title: 'Guardar una copia', description: 'Conserva la propuesta de la nube y crea otra con tus cambios. No pierdes ninguna versión.' },
   { id: 'accept_server', title: 'Usar la versión de la nube', description: 'Sustituye el contenido de este equipo por el de la nube. Los cambios de este equipo se descartan: nunca llegaron a la nube y no están en el historial de cambios. Para conservarlos, elige «Guardar una copia».' },
@@ -22,7 +23,7 @@ export const ConflictResolutionModal: React.FC = () => {
   const dialog = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!activeConflict) return;
-    setChoice(activeConflict.reason !== 'deleted' && !proposalWriter(syncSettings.currentUser) ? 'accept_server' : 'fork');
+    setChoice(conflictChoiceIds(activeConflict.reason, !proposalWriter(syncSettings.currentUser))[0] ?? 'fork');
     const previous = document.activeElement as HTMLElement | null;
     dialog.current?.querySelector<HTMLButtonElement>('button')?.focus();
     const overflow = document.body.style.overflow;
@@ -31,9 +32,15 @@ export const ConflictResolutionModal: React.FC = () => {
   }, [activeConflict?.projectId]);
   if (!activeConflict) return null;
   const readOnly = !proposalWriter(syncSettings.currentUser);
-  const visibleChoices = activeConflict.reason === 'deleted' ? (readOnly ? [] : [{ id: 'fork' as Choice, title: 'Guardar como nueva', description: 'Crea una propuesta nueva con los cambios de este equipo.' }]) : choices;
+  // Bloqueada por un ADMIN (ADR 0016): nunca se ofrece sobrescribirla; usar la de la nube o guardar una copia sin bloqueo.
+  const locked = activeConflict.reason === 'proposal_locked';
+  const lockTitle = locked ? proposalLockNotice(activeConflict.serverProject, syncSettings.currentUser)?.title : undefined;
+  const allowedIds = conflictChoiceIds(activeConflict.reason, readOnly);
+  const visibleChoices = activeConflict.reason === 'deleted' ? (readOnly ? [] : [{ id: 'fork' as Choice, title: 'Guardar como nueva', description: 'Crea una propuesta nueva con los cambios de este equipo.' }])
+    : locked ? choices.filter((option) => option.id !== 'keep_local').map((option) => option.id === 'fork' ? { ...option, description: 'Conserva la propuesta bloqueada de la nube y crea otra, sin bloqueo, con tus cambios. No pierdes ninguna versión.' } : option)
+      : choices;
   const close = () => setActiveConflict(null);
-  const allowed = (id: Choice) => (!readOnly || id === 'accept_server') && (activeConflict.reason !== 'deleted' || id === 'fork');
+  const allowed = (id: Choice) => allowedIds.includes(id);
   const hasLocalChanges = activeConflict.diffs.length > 0;
   /** Descartar lo que nunca llegó a la nube se confirma aparte; la copia (`fork`) es la forma de conservarlo. */
   const submit = async () => {
@@ -67,7 +74,9 @@ export const ConflictResolutionModal: React.FC = () => {
           <button aria-label="Resolver después y cerrar" onClick={close} className="rounded-md p-2 text-slate-500 hover:bg-slate-100 dark:text-zinc-400 dark:hover:bg-zinc-800"><X className="h-5 w-5" /></button>
         </header>
         <div className="min-h-0 overflow-y-auto px-6 py-5">
-          <p id="conflict-description" className="text-sm leading-relaxed text-slate-600 dark:text-zinc-300">{activeConflict.reason === 'deleted' ? 'La propuesta fue eliminada de la nube. Los cambios de este equipo se conservan.' : 'Hay una versión en este equipo y otra en la nube. Elige cómo continuar.'} Puedes cerrar esta ventana y volver desde «Resolver conflicto» en el menú de la propuesta.</p>
+          <p id="conflict-description" className="text-sm leading-relaxed text-slate-600 dark:text-zinc-300">{activeConflict.reason === 'deleted' ? 'La propuesta fue eliminada de la nube. Los cambios de este equipo se conservan.'
+            : locked ? `Un administrador bloqueó esta propuesta${lockTitle ? ` (${lockTitle.charAt(0).toLowerCase()}${lockTitle.slice(1)})` : ''}: tus cambios de contenido no se pueden enviar. Elige cómo continuar.`
+              : 'Hay una versión en este equipo y otra en la nube. Elige cómo continuar.'} Puedes cerrar esta ventana y volver desde «Resolver conflicto» en el menú de la propuesta.</p>
           {activeConflict.lastModifiedByName && <p className="mt-2 text-xs text-slate-500 dark:text-zinc-400">Último cambio en la nube: {activeConflict.lastModifiedByName}</p>}
           {activeConflict.reason !== 'deleted' && <details className="mt-5 rounded-lg border border-slate-200 dark:border-zinc-700" >
             <summary className="cursor-pointer px-4 py-3 text-sm font-medium">{activeConflict.diffs.length ? `${activeConflict.diffs.length} diferencias de contenido` : 'El contenido coincide'}<span className="ml-2 text-xs font-normal text-slate-500 dark:text-zinc-400">Base {activeConflict.localVersion} · Nube {activeConflict.serverVersion}</span></summary>

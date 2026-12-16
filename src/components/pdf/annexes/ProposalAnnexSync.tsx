@@ -26,7 +26,7 @@ export const ProposalAnnexSync: React.FC<ProposalAnnexSyncProps> = ({ project })
   const user = useSimulationStore((state) => state.syncSettings.currentUser);
   const sessionGeneration = useSimulationStore((state) => state.sessionGeneration);
   const authToken = useSimulationStore((state) => state.syncSettings.authToken); // primitive: signing in again retries failed fetches
-  const allowed = authorizeProposal(user, 'edit', { isDeleted: !!live.isDeleted }).ok && live.syncStatus !== 'conflict';
+  const allowed = authorizeProposal(user, 'edit', { isDeleted: !!live.isDeleted, lock: live.lock }).ok && live.syncStatus !== 'conflict';
   const attachedPdfs = live.customization?.attachedPdfs;
   const dismissed = live.customization?.dismissedDatasheetKeys;
   const counted = useRef(new Set<string>());

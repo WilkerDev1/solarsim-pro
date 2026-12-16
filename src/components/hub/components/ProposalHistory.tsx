@@ -1,3 +1,4 @@
+import { authorizeProposal } from "../../../../shared/permissions";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ProjectSimulation } from "../../../types";
 import type { ProjectHistoryEntry } from "../../../../shared/projectHistory";
@@ -32,7 +33,9 @@ export function ProposalHistory({ project }: { project: ProjectSimulation }) {
   const [restoring, setRestoring] = useState<string | null>(null);
   const request = useRef(0);
   const inCloud = !!syncSettings.currentUser && ownsProject(project, syncSettings.serverUrl, syncSettings.currentUser.organizationId) && (project.baseVersion ?? 0) > 0;
-  const canRestore = canEditCommercial(project, syncSettings) && !!syncSettings.currentUser && project.syncStatus === "synced";
+  // Volver a un punto anterior cambia el contenido: con el bloqueo de un ADMIN, solo un ADMIN (ADR 0016).
+  const restoreDecision = authorizeProposal(syncSettings.currentUser, "restoreHistory", { isDeleted: !!project.isDeleted, lock: project.lock });
+  const canRestore = canEditCommercial(project, syncSettings) && restoreDecision.ok && !!syncSettings.currentUser && project.syncStatus === "synced";
 
   const fetchPage = useCallback(async (from: string | null) => {
     if (!access.ok) return;
@@ -130,7 +133,7 @@ export function ProposalHistory({ project }: { project: ProjectSimulation }) {
                     <span className="history-current">Versión actual</span>
                   ) : entry.restorable ? (
                     <button type="button" disabled={!canRestore || restoring !== null} onClick={() => void restore(entry)}
-                      title={canRestore ? undefined : "Solo quien puede editar, con la propuesta sincronizada y fuera de la papelera."}>
+                      title={canRestore ? undefined : !restoreDecision.ok && restoreDecision.code === "proposal_locked" ? restoreDecision.message : "Solo quien puede editar, con la propuesta sincronizada y fuera de la papelera."}>
                       {restoring === entry.id ? "Restaurando…" : "Restaurar a este punto"}
                     </button>
                   ) : (

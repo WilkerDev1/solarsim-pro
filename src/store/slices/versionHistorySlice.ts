@@ -1,4 +1,6 @@
-import { can } from '../../../shared/permissions';
+import { authorizeProposal, can } from '../../../shared/permissions';
+import { withoutLock } from '../../features/proposals/proposalLock';
+import { conflictChoiceIds } from '../sync/conflictChoices';
 import { commercialCopy } from '../../../shared/proposalCommercial';
 import { generateDuplicateProjectIdentifiers } from '../initialData';
 import { ownsProject } from '../sync/projectReconciliation';
@@ -24,8 +26,8 @@ export const createVersionHistorySlice: SimulationSlice<VersionHistorySlice> = (
   const move = (direction: 'undo' | 'redo') => {
     const { activeProjectId, projects } = get();
     const current = projects.find((p) => p.id === activeProjectId);
-    // La papelera es de solo lectura también para el historial.
-    if (!current || current.isDeleted) return;
+    // La papelera es de solo lectura también para el historial, y deshacer en una bloqueada sería cambiar su contenido.
+    if (!current || current.isDeleted || !authorizeProposal(get().syncSettings.currentUser, 'edit', { lock: current.lock }).ok) return;
     let history = get().undoHistory;
     // La activa cambió sin pasar por activateUndoJournal (p. ej. un setState directo): se activa SU diario, nunca el de otra.
     if (history.activeId !== activeProjectId) history = activateJournal(history, current);
@@ -75,6 +77,9 @@ export const createVersionHistorySlice: SimulationSlice<VersionHistorySlice> = (
     if (!authToken || !currentUser || !local || !ownsProject(local, serverUrl, currentUser.organizationId)) return { success: false, error: 'Inicia sesión en la organización de esta propuesta.' };
     if (!can(currentUser, 'proposals', 'edit')) return { success: false, error: 'Tu rol solo permite consultar el historial.' };
     if (local.isDeleted) return { success: false, error: 'La propuesta está en la papelera: restáurala antes de volver a un punto anterior.' };
+    // Bloqueada: solo un ADMIN la devuelve a un punto anterior (la API respondería 409 `proposal_locked`).
+    const decision = authorizeProposal(currentUser, 'restoreHistory', { lock: local.lock });
+    if (!decision.ok) return { success: false, error: decision.message };
     // Lo que aún no subió este equipo no está en el historial: restaurar encima lo perdería sin avisar.
     if (local.syncStatus !== 'synced') return { success: false, error: 'Hay cambios de este equipo sin subir. Espera a que se sincronicen y vuelve a intentarlo.' };
     const baseVersion = local.baseVersion ?? local.version ?? 1;
@@ -98,6 +103,49 @@ export const createVersionHistorySlice: SimulationSlice<VersionHistorySlice> = (
     const restored = projectById(projectId);
     if (restored && get().activeProjectId === projectId) get().activateUndoJournal(restored);
     return { success: true };
+  },
+
+  setProposalLock: async (projectId, locked) => {
+    const sameSession = sessionFence(get);
+    const { serverUrl, authToken, currentUser } = get().syncSettings;
+    const local = projectById(projectId);
+    if (!authToken || !currentUser || !local || !ownsProject(local, serverUrl, currentUser.organizationId)) return { success: false, error: 'Inicia sesión en la organización de esta propuesta.' };
+    const decision = authorizeProposal(currentUser, 'lock', { isDeleted: !!local.isDeleted });
+    if (!decision.ok) return { success: false, error: decision.message };
+    if ((local.baseVersion ?? 0) < 1) return { success: false, error: 'La propuesta aún no está en la nube: sincronízala antes de bloquearla.' };
+    // Lo que este equipo no ha subido iría sobre una versión que el bloqueo deja atrás: primero se sincroniza.
+    if (local.syncStatus !== 'synced') {
+      await get().syncProjectsWithServer(true);
+      if (!sameSession()) return { success: false, error: 'La sesión cambió. Vuelve a intentarlo.' };
+      if (projectById(projectId)?.syncStatus !== 'synced') return { success: false, error: 'Hay cambios de este equipo sin subir. Espera a que se sincronicen y vuelve a intentarlo.' };
+    }
+    /** La copia de la nube pasa a ser la local, si la local no cambió mientras tanto (si cambió, la sincronización la compara). */
+    const install = (server: ProjectSimulation, from: number) => {
+      const latest = projectById(projectId);
+      if (!latest || latest.syncStatus !== 'synced' || (latest.baseVersion ?? latest.version) !== from) { void get().syncProjectsWithServer(true); return; }
+      set((state) => ({ projects: state.projects.map((p) => (p.id === projectId ? { ...server, organizationId: currentUser.organizationId, syncServerUrl: serverBase(serverUrl), baseVersion: server.version, syncStatus: 'synced' } : p)) }));
+    };
+    for (let attempt = 0; ; attempt++) {
+      const current = projectById(projectId);
+      if (!current) return { success: false, error: 'La propuesta ya no está disponible.' };
+      const baseVersion = current.baseVersion ?? current.version ?? 1;
+      const result = await SyncService.setProjectLock(serverUrl, authToken, projectId, locked, baseVersion);
+      if (!sameSession()) return { success: false, error: 'La sesión cambió. Vuelve a intentarlo.' };
+      if (result.success) { install(result.project, baseVersion); return { success: true }; }
+      if (result.conflict && attempt === 0) {
+        // Otra persona cambió la propuesta: se recarga su versión actual y se reintenta una vez.
+        const fresh = await SyncService.getProject(serverUrl, authToken, projectId);
+        if (!sameSession()) return { success: false, error: 'La sesión cambió. Vuelve a intentarlo.' };
+        if (fresh.success && fresh.project) {
+          install(fresh.project, baseVersion);
+          if (projectById(projectId)?.baseVersion === fresh.project.version) continue;
+        }
+        return { success: false, error: 'La propuesta cambió en la nube. Se descargó la versión actual: vuelve a intentarlo.' };
+      }
+      // En la papelera, o la nube aún cambia: se descarga lo actual para que la vista lo muestre.
+      if (result.conflict || result.code === 'proposal_trashed') void get().syncProjectsWithServer(true);
+      return { success: false, error: result.conflict ? 'La propuesta sigue cambiando en la nube. Vuelve a intentarlo en un momento.' : result.error };
+    }
   },
 
   setActiveConflict: (conflict) => {
@@ -141,8 +189,8 @@ export const createVersionHistorySlice: SimulationSlice<VersionHistorySlice> = (
     const localProject = projects.find(project => project.id === projectId);
     const scope = featureScope(syncSettings.serverUrl, syncSettings.currentUser.organizationId);
     if (!localProject || !ownsProject(localProject, syncSettings.serverUrl, syncSettings.currentUser.organizationId) || activeConflict.scope !== scope) return;
-    if (!can(syncSettings.currentUser, 'proposals', 'edit') && resolution !== 'accept_server') return;
-    if (activeConflict.reason === 'deleted' && resolution !== 'fork') return;
+    // Solo las opciones que el diálogo ofrece: una bloqueada nunca se sobrescribe; sin Editar, solo la de la nube.
+    if (!conflictChoiceIds(activeConflict.reason, !can(syncSettings.currentUser, 'proposals', 'edit')).includes(resolution)) return;
     // The server keeps every confirmed version in the proposal's history (migration 018), but local changes that never
     // reached it are not there: choosing the cloud version keeps them as a linked copy unless the user declines it. A
     // reader cannot upload a copy (the modal tells them their changes are discarded).
@@ -154,7 +202,8 @@ export const createVersionHistorySlice: SimulationSlice<VersionHistorySlice> = (
     if (resolution === 'keep_local') next = { ...localProject, version: activeConflict.serverVersion, baseVersion: activeConflict.serverVersion, syncStatus: 'pending' };
     const identifiers = generateDuplicateProjectIdentifiers(localProject, projects);
     const now = new Date().toISOString();
-    if (keepCopy) copy = { ...localProject, commercial: commercialCopy(localProject, syncSettings.currentUser), proposalLink: activeConflict.reason === 'deleted' ? undefined : { parentId: localProject.id }, id: crypto.randomUUID(), client: { ...localProject.client, name: localProject.client.name + ' (copia)', projectId: identifiers.projectId, quoteNumber: identifiers.quoteNumber }, createdAt: now, updatedAt: now, authorId: syncSettings.currentUser.id, authorName: syncSettings.currentUser.name, authorEmail: syncSettings.currentUser.email, lastModifiedBy: syncSettings.currentUser.name, lastModifiedAt: now, version: 1, baseVersion: 0, pendingCanonicalAck: undefined, syncStatus: 'pending', isDeleted: false, deletedAt: undefined, deletedBy: undefined };
+    // La copia es otra propuesta: sin el bloqueo de la original (ADR 0016).
+    if (keepCopy) copy = { ...withoutLock(localProject), commercial: commercialCopy(localProject, syncSettings.currentUser), proposalLink: activeConflict.reason === 'deleted' ? undefined : { parentId: localProject.id }, id: crypto.randomUUID(), client: { ...localProject.client, name: localProject.client.name + ' (copia)', projectId: identifiers.projectId, quoteNumber: identifiers.quoteNumber }, createdAt: now, updatedAt: now, authorId: syncSettings.currentUser.id, authorName: syncSettings.currentUser.name, authorEmail: syncSettings.currentUser.email, lastModifiedBy: syncSettings.currentUser.name, lastModifiedAt: now, version: 1, baseVersion: 0, pendingCanonicalAck: undefined, syncStatus: 'pending', isDeleted: false, deletedAt: undefined, deletedBy: undefined };
     set(state => {
       const projectConflicts = { ...state.projectConflicts };
       delete projectConflicts[scope + '|' + projectId];

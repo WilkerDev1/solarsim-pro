@@ -679,6 +679,29 @@ export class SyncService {
     });
   }
 
+  /**
+   * Bloquea o desbloquea una propuesta (ADR 0016, solo ADMIN): `PUT /api/projects/:id/lock` con CAS sobre `baseVersion`.
+   * `conflict`: la versión cambió en la nube (409 con `serverVersion`); `code`: `admin_only` (403), `proposal_trashed` (409).
+   * La propuesta confirmada llega con sus imágenes y, si quedó bloqueada, con su `lock`.
+   */
+  static async setProjectLock(serverUrl: string, token: string, projectId: string, locked: boolean, baseVersion: number): Promise<
+    { success: true; project: ProjectSimulation } | { success: false; error: string; code?: string; conflict?: boolean; notFound?: boolean }
+  > {
+    return attempt('Error de conexión al cambiar el bloqueo', async () => {
+      const res = await this.send(serverUrl, token, withAssetRefs(`/api/projects/${encodeURIComponent(projectId)}/lock`), { method: 'PUT', body: { locked, baseVersion } });
+      if (!res.ok && [403, 404, 409].includes(res.status)) {
+        const body = await res.json().catch(() => null);
+        const code = typeof body?.code === 'string' ? body.code : undefined;
+        const error = typeof body?.error === 'string' && body.error ? body.error : 'No se pudo cambiar el bloqueo.';
+        return { success: false as const, error, code, conflict: res.status === 409 && !code, notFound: res.status === 404 };
+      }
+      const data = await readSuccess(res, 'Error al cambiar el bloqueo');
+      const project = data.project && { ...data.project, version: data.project.version ?? data.version };
+      if (!project || project.id !== projectId || !Number.isSafeInteger(project.version)) throw new Error('Respuesta de bloqueo inválida.');
+      return { success: true as const, project: withGroupsOnly(await this.expandDocumentAssets(serverUrl, token, project as ProjectSimulation)) };
+    });
+  }
+
   /** Push: Subir proyectos locales modificados hacia el servidor */
   static async pushProjects(serverUrl: string, token: string, projects: ProjectSimulation[]): Promise<SyncPushResult> {
     return attempt<SyncPushResult>('Error de conexión al enviar proyectos', async () => {

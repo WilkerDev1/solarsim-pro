@@ -21,7 +21,8 @@ import {
 } from './fixtures';
 import type { ProjectSimulation } from '../../src/types';
 import { createSyntheticTeam, type SeedAccount, type SyntheticTeam } from '../../src/tests/support/syntheticTeamServer';
-import { PERMISSION_ERROR_CODES, can, effectivePermissions, isAdministrator, type ModuleOverrides, type ModulePermissions, type PermissionModule } from '../../shared/permissions';
+import { PERMISSION_ERROR_CODES, authorizeProposal, can, effectivePermissions, isAdministrator, type ModuleOverrides, type ModulePermissions, type PermissionModule } from '../../shared/permissions';
+import { changesLockedContent, type ProposalLock } from '../../shared/projectLock';
 import { AI_PROVIDERS, ANTHROPIC_PROXY_BASE, GEMINI_PROXY_BASE, ORGANIZATION_AI_KEYS_PATH, anthropicErrorBody, organizationAiKeyPath, type AiProvider } from '../../shared/organizationAi';
 
 const PRODUCTION_HOSTS = ['solarsim.electsun.net', 'propuesta.electsun.net'];
@@ -121,6 +122,11 @@ export interface MockBackend {
   setModuleOverrides(accountId: string, overrides: ModuleOverrides): void;
   /** Niveles efectivos que el servidor sintético aplica a una cuenta. */
   permissionsOf(accountId: string): ModulePermissions;
+  /**
+   * Bloquea (o, con `null`, desbloquea) una propuesta como si lo hiciera otro ADMIN (ADR 0016): sube la versión y la fecha,
+   * así la próxima descarga lo trae. `silent`: sin tocarlas (el cliente no se entera hasta que envíe algo).
+   */
+  setProjectLock(projectId: string, lock: ProposalLock | null, options?: { silent?: boolean }): void;
   /** Mensaje de diagnóstico si hubo red inesperada. */
   networkReport(): string;
 }
@@ -205,6 +211,13 @@ export async function installMockBackend(page: Page, options: MockBackendOptions
     organizationProfile: options.organizationProfile ?? { version: 1, profile: { name: ORG_NAME, rncOrId: '', phone: '000-000-0000', email: 'contacto@e2e-solarsim.invalid' } },
     setGeminiScript(script) { geminiScript = script; },
     setModuleOverrides(accountId, overrides) { moduleOverrides.set(accountId, { ...overrides }); },
+    setProjectLock(projectId, lock, options = {}) {
+      const current = state.projects.get(projectId);
+      if (!current) throw new Error(`Propuesta sintética inexistente: ${projectId}`);
+      const { lock: _old, ...rest } = current;
+      const version = options.silent ? current.version! : current.version! + 1;
+      state.projects.set(projectId, { ...rest, ...(lock ? { lock } : {}), version, baseVersion: version, ...(options.silent ? {} : { updatedAt: nowIso() }) } as ProjectSimulation);
+    },
     permissionsOf(accountId) {
       let role: string | undefined;
       try { role = team.view(accountId).role; } catch { role = undefined; }
@@ -347,14 +360,34 @@ export async function installMockBackend(page: Page, options: MockBackendOptions
     if (path === '/api/sync/push' && method === 'POST') {
       if (!writer) return denied();
       if (state.pushDown) return json(route, 503, { success: false, error: 'El servidor no respondió.' });
-      const results = (body?.projects ?? []).map((incoming: ProjectSimulation) => {
+      const results = (body?.projects ?? []).map((received: ProjectSimulation) => {
+        // Como la API (migración 019): el `lock` que envía un cliente se descarta; manda el del servidor.
+        const { lock: _ignored, ...incoming } = received;
         const current = state.projects.get(incoming.id);
+        const { lock, ...stored } = current ?? ({} as ProjectSimulation);
+        // Bloqueada: un no ADMIN solo cambia lo exento (comercial, cliente, carpeta, grupo); si no, conflicto antes del CAS.
+        if (current && lock && !isAdministrator(account) && changesLockedContent(stored, { ...incoming, isDeleted: incoming.isDeleted === true }))
+          return { id: incoming.id, status: 'conflict', reason: 'proposal_locked', serverVersion: current.version, serverProject: current };
         const version = (current?.version ?? 0) + 1;
-        const saved = { ...incoming, organizationId: ORG_ID, version, baseVersion: version, updatedAt: nowIso(), syncStatus: 'synced' } as ProjectSimulation;
+        const saved = { ...incoming, ...(lock ? { lock } : {}), organizationId: ORG_ID, version, baseVersion: version, updatedAt: nowIso(), syncStatus: 'synced' } as ProjectSimulation;
         state.projects.set(saved.id, saved);
         return { id: saved.id, status: current ? 'updated' : 'created', version, project: saved };
       });
       return json(route, 200, { success: true, serverTimestamp: nowIso(), results });
+    }
+    // Bloquear / desbloquear (ADR 0016): solo ADMIN, CAS sobre `baseVersion`, nunca en la papelera.
+    const lockMatch = path.match(/^\/api\/projects\/([^/]+)\/lock$/);
+    if (lockMatch && method === 'PUT') {
+      const decision = authorizeProposal(subject, 'lock');
+      if (!decision.ok) return json(route, 403, { error: decision.message, code: decision.code });
+      const id = decodeURIComponent(lockMatch[1]);
+      const current = state.projects.get(id);
+      if (!current) return json(route, 404, { error: 'Proyecto no encontrado' });
+      if (body?.baseVersion !== current.version) return json(route, 409, { error: 'La propuesta cambió. Consulta la versión actual.', serverVersion: current.version, serverProject: current });
+      if (current.isDeleted) return json(route, 409, { error: 'La propuesta está en la papelera: recupérala para bloquearla o desbloquearla.', code: PERMISSION_ERROR_CODES.proposalTrashed, serverVersion: current.version, serverProject: current });
+      if (!!body?.locked !== !!current.lock) state.setProjectLock(id, body?.locked ? { lockedAt: nowIso(), lockedById: account.id, lockedByName: account.name } : null);
+      const saved = state.projects.get(id)!;
+      return json(route, 200, { success: true, version: saved.version, project: saved });
     }
     const projectMatch = path.match(/^\/api\/projects\/([^/]+)$/);
     if (projectMatch && method === 'GET') {

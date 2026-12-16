@@ -28,6 +28,6 @@ export function proposalMenuQuotation(
   const linked = quotationsFromProposal(context.quotations, project.id, context.deletionQueue)
     .map((q) => ({ id: q.id, label: q.number || 'Borrador sin número' }));
   // F2b (ADR 0009): una propuesta incompleta no se convierte; la acción se ve deshabilitada con el motivo.
-  const create = authorizeProposal(context.user, 'createQuotation', { isDeleted: !!project.isDeleted }).ok ? { disabledReason: proposalActionBlock(project).reason } : null;
+  const create = authorizeProposal(context.user, 'createQuotation', { isDeleted: !!project.isDeleted, lock: project.lock }).ok ? { disabledReason: proposalActionBlock(project).reason } : null;
   return { create, linked };
 }

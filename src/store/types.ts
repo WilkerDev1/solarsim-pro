@@ -512,6 +512,11 @@ export interface VersionHistorySlice {
    * historial como un cambio más.
    */
   restoreProjectFromHistory: (projectId: string, entryId: string) => Promise<{ success: boolean; error?: string }>;
+  /**
+   * Bloquea o desbloquea una propuesta en la nube (ADR 0016, solo ADMIN): `PUT /api/projects/:id/lock` con CAS sobre su
+   * `baseVersion`. Con cambios sin subir sincroniza antes; si la nube cambió, recarga la propuesta y reintenta una vez.
+   */
+  setProposalLock: (projectId: string, locked: boolean) => Promise<{ success: boolean; error?: string }>;
   setActiveConflict: (conflict: ProjectConflictInfo | null) => void;
   /**
    * `accept_server` con cambios de contenido en este equipo los guarda antes como una copia (propuesta nueva enlazada) salvo

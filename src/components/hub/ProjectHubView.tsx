@@ -3,7 +3,7 @@ import { restrictionText, sessionStatus } from "../../features/session/cloudAcce
 import { proposalActionBlock, proposalResults, shownMetric } from "../../domain/proposalCompleteness";
 import { IncompleteNotice, PENDING_VALUE, ResultsPending } from "../simulator/ProposalStatusHints";
 import { useMemo, useState } from "react";
-import { ArrowLeft, MapPin, Share2, FileText, FilePlus2 } from "lucide-react";
+import { ArrowLeft, MapPin, Share2, FileText, FilePlus2, Lock, LockOpen } from "lucide-react";
 import { useSimulationStore } from "../../store/useSimulationStore";
 import { useShallow } from "zustand/react/shallow";
 import { useEnergyCalculationMode } from "../../features/application/useApplicationFeatures";
@@ -16,6 +16,9 @@ import { calculateTotalBatteryCapacityKWh, calculateTotalInverterPowerKW } from 
 import { projectSyncLabel } from "../dashboard/projectPresentation";
 import { ProposalDates } from "../dashboard/ProposalDates";
 import { LegacyRegimeBadge } from "../../features/proposals/LegacyRegimeBadge";
+import { ProposalLockBadge } from "../../features/proposals/ProposalLockBadge";
+import { useProposalLockToggle } from "../../features/proposals/useProposalLockToggle";
+import type { ProjectSimulation } from "../../types";
 import { ProposalHistory } from "./components/ProposalHistory";
 import { ProposalDeviceCell } from "./components/ProposalDeviceCell";
 import { ProposalEnergyOverview } from "./components/ProposalEnergyOverview";
@@ -28,6 +31,19 @@ import "./project-summary.css";
 import "../quotations/convert/convert-dialog.css";
 import "../quotations/linked/linked-quotations.css";
 const money = summaryMoney;
+
+/** Bloquear / Desbloquear (solo ADMIN, ADR 0016). */
+function LockToggleButton({ project }: { project: ProjectSimulation }) {
+  const lock = useProposalLockToggle(project);
+  if (!lock.available) return null;
+  const Icon = lock.locked ? LockOpen : Lock;
+  return (
+    <button type="button" data-proposal-lock-toggle onClick={() => void lock.toggle()} disabled={lock.busy} aria-busy={lock.busy}
+      title={lock.locked ? "Quitar el bloqueo: el equipo vuelve a poder editarla" : "Solo un administrador podrá cambiar equipos, precios, consumo, documento o estado técnico"}>
+      <Icon size={16} />{lock.label}
+    </button>
+  );
+}
 export const ProjectHubView = () => {
   const { projects, activeProjectId, setActiveView, openShareModal, restoreProject, syncSettings, workspaceScope, sessionGeneration, equipmentCatalog } = useSimulationStore(
     useShallow((s) => ({
@@ -81,6 +97,7 @@ export const ProjectHubView = () => {
             <span>{project.client.projectId || "Sin código"}</span>
             {/* Envuelta: `.summary-title > span` pisaría el color y el tamaño de la insignia. */}
             <div><LegacyRegimeBadge project={project} /></div>
+            <div><ProposalLockBadge project={project} /></div>
           </div>
           <p>
             <MapPin size={14} />
@@ -93,7 +110,8 @@ export const ProjectHubView = () => {
         </div>
         <div className="summary-actions">
           <button onClick={() => setActiveView("pdf-preview")}><FileText size={16} />Ver documento</button>
-          {quotationsEnabled && !project.isDeleted && authorizeProposal(syncSettings.currentUser, 'createQuotation', { isDeleted: !!project.isDeleted }).ok && (
+          <LockToggleButton project={project} />
+          {quotationsEnabled && !project.isDeleted && authorizeProposal(syncSettings.currentUser, 'createQuotation', { isDeleted: !!project.isDeleted, lock: project.lock }).ok && (
             <button onClick={() => setConverting(true)} disabled={pending} title={blockedReason ?? undefined}><FilePlus2 size={16} />Crear cotización</button>
           )}
           <button className="summary-primary" disabled={project.isDeleted || pending}
@@ -107,7 +125,7 @@ export const ProjectHubView = () => {
       {project.isDeleted && (
         <div className="summary-warning" role="status">
           Esta propuesta está en la papelera y es de solo lectura.
-          {authorizeProposal(syncSettings.currentUser, 'untrash', { isDeleted: true }).ok && <button onClick={() => restoreProject(project.id)}>Restaurar propuesta</button>}
+          {authorizeProposal(syncSettings.currentUser, 'untrash', { isDeleted: true, lock: project.lock }).ok && <button onClick={() => restoreProject(project.id)}>Restaurar propuesta</button>}
         </div>
       )}
       {pending && <IncompleteNotice completeness={completeness} />}

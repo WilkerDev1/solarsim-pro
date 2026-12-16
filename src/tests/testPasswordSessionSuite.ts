@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { featureScope } from '../../shared/applicationFeatures';
-import { canWrite } from '../../shared/permissions';
+import { can } from '../../shared/permissions';
 import { BENCHMARK_PROJECT } from '../engine/referenceCase';
 import { accessGateStage, passwordChangePending, shouldShowAccessGate, accessHold } from '../features/session/accessGate';
 import { cloudAccess, reauthText, sessionStatus } from '../features/session/cloudAccess';
@@ -556,7 +556,7 @@ await section('SessionExpiredVsSuspended', async () => {
       assert.equal(sessionStatus(store.getState().syncSettings), 'active', 'sin red no se decide nada sobre la cuenta');
       await store.getState().refreshKnownAccount();
       assert.equal(store.getState().knownAccount?.phone, '809-555-0102', 'sin red queda la última conocida');
-      assert.equal(canWrite(store.getState().syncSettings.currentUser), true);
+      assert.equal(can(store.getState().syncSettings.currentUser, 'proposals', 'edit'), true);
     });
     api.online = true;
     // Al volver la red se refresca (rol y datos); la cuenta de otra persona nunca se usa como propia.

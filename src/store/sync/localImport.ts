@@ -27,6 +27,7 @@ import { migrateLegacySpecs } from '../../../shared/equipment';
 import { importedCommercial } from './localImportCommercial';
 import { libraryImportId, libraryInUse, sameImage, withOwnStamps } from './localImportLibrary';
 import { emptyWorkspace, type OrganizationWorkspace } from './organizationWorkspace';
+import { withoutLock } from '../../features/proposals/proposalLock';
 import { LOCAL_COPY_MARK, derivedUuid } from './workspaceMerge';
 import { PROJECT_REFERENCES, QUOTATION_REFERENCES, TEMPLATE_REFERENCES, mapReferences, type WorkspaceEntity } from './workspaceReferences';
 
@@ -317,7 +318,8 @@ export function importLocalWorkspace(orgWorkspace: Partial<OrganizationWorkspace
     const next = mapReferences(project, DOCUMENT_REFERENCES, resolver(project.id, create));
     const commercial = importedCommercial({ ...project, id: projectId }, user);
     return {
-      ...next,
+      // Una copia en Electsun: nunca con un bloqueo (ADR 0016).
+      ...withoutLock(next),
       // Anterior a 2.7.1: sin grupos no habría equipos que enlazar ni copiar.
       specs: linkGroups(next.specs && migrateLegacySpecs(next.specs), create),
       ...(next.proposalLink ? { proposalLink: { ...next.proposalLink, parentId: next.proposalLink.parentId ?? null } } : {}),

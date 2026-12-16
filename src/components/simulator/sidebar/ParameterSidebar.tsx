@@ -33,6 +33,9 @@ interface ParameterSidebarProps {
   /** Shell móvil: panel a todo el ancho con su único scroll, sin asa de redimensionado; oculto (montado) fuera de «Parámetros». */
   mobile?: boolean;
   hidden?: boolean;
+  /** Propuesta bloqueada (ADR 0016): distintivo junto al título y, si esta cuenta no la puede editar, controles deshabilitados. */
+  lockNote?: React.ReactNode;
+  readOnly?: boolean;
 }
 
 export const ParameterSidebar: React.FC<ParameterSidebarProps> = ({
@@ -52,6 +55,8 @@ export const ParameterSidebar: React.FC<ParameterSidebarProps> = ({
   updateRatesAndSpecs,
   mobile = false,
   hidden = false,
+  lockNote,
+  readOnly = false,
 }) => {
   const [isIdUnlocked, setIsIdUnlocked] = useState(false);
 
@@ -97,7 +102,7 @@ export const ParameterSidebar: React.FC<ParameterSidebarProps> = ({
       <aside ref={asideRef} id={mobile ? 'sim-m-pane-parametros' : undefined} role={mobile ? 'tabpanel' : undefined} aria-labelledby={mobile ? 'sim-m-tab-parametros' : undefined} hidden={mobile ? hidden : undefined}
         data-sim-pane={mobile ? 'parametros' : undefined} style={mobile ? undefined : { width: parameterSidebarCssWidth(sidebarWidth) }}
         className={mobile ? 'sim-m-pane min-h-0 flex-1 overflow-y-auto overscroll-contain bg-pd-panel' : 'flex flex-col shrink-0 h-full overflow-y-auto z-10 bg-pd-panel border-r border-pd-border shadow-sm transition-[background-color,border-color,color] duration-200'}>
-        <ParameterDockPanel open={openSections} onToggle={toggleSection} onToggleAll={toggleAllSections} financialsBadge={badge} changeHints={changeHints} renderBody={renderBody} />
+        <ParameterDockPanel open={openSections} onToggle={toggleSection} onToggleAll={toggleAllSections} financialsBadge={badge} changeHints={changeHints} renderBody={renderBody} headerNote={lockNote} readOnly={readOnly} />
       </aside>
 
       {/* Vertical Drag Handle for Sidebar Resizing */}

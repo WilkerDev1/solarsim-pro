@@ -319,7 +319,7 @@ export class ShareProposalService {
       const initialSession = initialState.syncSettings;
       const publicationContext = this.historyContext();
       if (!publicationContext || !initialSession.currentUser || !initialSession.authToken) return refused('Inicia sesión en tu organización para publicar una propuesta.');
-      if (!authorizeProposal(initialSession.currentUser, 'share').ok) return refused('Esta cuenta no tiene permiso para publicar propuestas.');
+      if (!authorizeProposal(initialSession.currentUser, 'share', { isDeleted: !!project.isDeleted, lock: project.lock }).ok) return refused('Esta cuenta no tiene permiso para publicar propuestas.');
       if (!isSecureDestination(baseUrl)) return refused('La publicación autenticada requiere una URL HTTPS.');
       await useSimulationStore.getState().loadOrganizationFeaturePolicy();
       const state = useSimulationStore.getState();

@@ -3,6 +3,7 @@ import { resolveBatteryDodPct, resolveBatteryEfficiencyPct } from '../../../shar
 import { assumptionFields } from '../../../shared/assumptions';
 import { createProjectId } from '../../utils/projectId';
 import { commercialCopy } from '../../../shared/proposalCommercial';
+import { withoutLock } from '../../features/proposals/proposalLock';
 import { isProposalLink } from '../../../shared/proposalLinks';
 import { projectMutationMetadata } from '../sync/projectMutation';
 import { SimulationSlice, ImportExportSlice, SimulationStore } from '../types';
@@ -161,7 +162,8 @@ export const createImportExportSlice: SimulationSlice<ImportExportSlice> = (set,
   const asNewProject = (project: ProjectSimulation, id: string, client = project.client): ProjectSimulation => {
     const { currentUser, serverUrl } = get().syncSettings;
     return {
-      ...project,
+      // Nueva en esta cuenta: sin el bloqueo que traiga el archivo (ADR 0016).
+      ...withoutLock(project),
       commercial: commercialCopy(project, currentUser || undefined),
       proposalLink: undefined,
       id,

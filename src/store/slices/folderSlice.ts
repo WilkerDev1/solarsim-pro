@@ -101,7 +101,7 @@ export const createFolderSlice: SimulationSlice<FolderSlice> = (set, get) => {
     },
     moveProjectToFolder: (projectId, targetFolderId) => {
       const state = get(), project = state.projects.find((p) => p.id === projectId), user = account();
-      if (!project || !authorizeProposal(user, 'organize', { isDeleted: project.isDeleted }).ok || (user && !ownsProject(project, state.syncSettings.serverUrl, user.organizationId))) return;
+      if (!project || !authorizeProposal(user, 'organize', { isDeleted: project.isDeleted, lock: project.lock }).ok || (user && !ownsProject(project, state.syncSettings.serverUrl, user.organizationId))) return;
       if (targetFolderId && !folderMoveTargets(state.folders, state.folderChanges).some((f) => f.id === targetFolderId)) return;
       set({
         projects: state.projects.map((p) => (p.id === projectId ? { ...p, folderId: targetFolderId || undefined, syncStatus: 'pending', updatedAt: new Date().toISOString() } : p)),

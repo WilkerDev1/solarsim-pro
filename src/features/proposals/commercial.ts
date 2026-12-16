@@ -5,7 +5,7 @@ import { commercialState, type ProposalDecision } from '../../../shared/proposal
 export function canEditCommercial(project: ProjectSimulation, session: SyncSettings) {
   return (
     !project.isDeleted && project.syncStatus !== 'conflict' &&
-    authorizeProposal(session.currentUser, 'commercial', { isDeleted: !!project.isDeleted }).ok &&
+    authorizeProposal(session.currentUser, 'commercial', { isDeleted: !!project.isDeleted, lock: project.lock }).ok &&
     (!session.currentUser || ownsProject(project, session.serverUrl, session.currentUser.organizationId))
   );
 }

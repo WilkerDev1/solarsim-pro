@@ -74,7 +74,7 @@ const online = () => (typeof navigator === 'undefined' ? undefined : navigator.o
 /** ¿Puede esta cuenta publicar ahora? El motivo sale de `cloudAccess`/`restrictionText` (sesión, versión, conexión, rol). */
 export function publishAccess(action = PUBLISH_ACTION): { ok: true } | { ok: false; reason: string } {
   const sync = store().syncSettings;
-  const access = cloudAccess(sync, { write: true, online: online(), outdated: isServerBlocked(sync.serverUrl.trim().replace(/\/+$/, '')) });
+  const access = cloudAccess(sync, { write: 'proposals', online: online(), outdated: isServerBlocked(sync.serverUrl.trim().replace(/\/+$/, '')) });
   return access.ok ? { ok: true } : { ok: false, reason: restrictionText(access.reason, action).message };
 }
 

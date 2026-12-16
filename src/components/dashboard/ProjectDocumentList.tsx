@@ -12,6 +12,8 @@ import { ProjectActionsMenu } from "./ProjectActionsMenu";
 import { projectType, projectSyncLabel } from "./projectPresentation";
 import { ProposalDates } from "./ProposalDates";
 import { LegacyRegimeBadge } from "../../features/proposals/LegacyRegimeBadge";
+import { ProposalLockBadge } from "../../features/proposals/ProposalLockBadge";
+import { proposalLockOf } from "../../features/proposals/proposalLock";
 import { contractPriceForTotals, incompleteReasonsText, proposalCompleteness } from "../../domain/proposalCompleteness";
 import { ProposalClientBadge } from "../clients/ProposalClientLink";
 import { InfoTip } from "../simulator/params/ui/InfoTip";
@@ -55,14 +57,16 @@ export function ProjectDocumentList({ projects, stacked = false }: {
 }
 
 /**
- * Lo que antes solo enseñaban las tarjetas: el cliente enlazado del directorio (distinto del nombre impreso) y, si la
- * propuesta no tiene los mínimos para calcular (ADR 0009), «Incompleta» con el motivo en un ⓘ discreto.
+ * Lo que antes solo enseñaban las tarjetas: el cliente enlazado del directorio (distinto del nombre impreso), si la
+ * propuesta no tiene los mínimos para calcular (ADR 0009), «Incompleta» con el motivo en un ⓘ discreto, y el candado de
+ * una bloqueada por un ADMIN (ADR 0016) con quién y cuándo en su ⓘ.
  */
 function ProposalListMarks({ project }: { project: ProjectSimulation }) {
   const completeness = useMemo(() => proposalCompleteness(project), [project]);
-  if (!project.clientId && !completeness.incomplete) return null;
+  if (!project.clientId && !completeness.incomplete && !proposalLockOf(project)) return null;
   return (
     <div className="flex flex-wrap items-center gap-x-3">
+      <ProposalLockBadge project={project} className="mt-2" />
       <ProposalClientBadge project={project} />
       {completeness.incomplete && (
         <p data-proposal-incomplete className="mt-2 flex items-center gap-1 text-xs font-semibold text-slate-600 dark:text-zinc-300">

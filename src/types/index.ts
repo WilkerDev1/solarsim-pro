@@ -561,6 +561,11 @@ export interface ProjectSimulation {
   pendingCanonicalAck?: { version: number }; // Durable sparse ACK; never re-send before authoritative readback
   baseVersion?: number; // Base version when editing started for optimistic concurrency
   companyProfileId?: string; // Associated Company Profile ID
+  /**
+   * Bloqueo de un ADMIN (ADR 0016). Lo sirve la API desde sus columnas solo si está bloqueada y descarta el que envíe un
+   * cliente; una copia (duplicar, bifurcar, importar) nunca lo hereda (`withoutLock`).
+   */
+  lock?: import('../../shared/projectLock').ProposalLock;
 }
 
 export * from './folder';
