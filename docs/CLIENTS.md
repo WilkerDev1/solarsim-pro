@@ -72,7 +72,7 @@ Los clientes forman parte del espacio de trabajo (`organizationWorkspace`). Los 
   - la ficha muestra el logo y el rol, y el formulario permite elegir el rol y subir, reemplazar o quitar el logo;
   - `ClientDetailPanel` con datos opcionales, propuestas enlazadas (estado documental Borrador/Final/Archivada y decisión comercial) y resumen: conteos y monto aprobado según `salesPerformance`, sin pruebas ni papelera (`src/utils/clientSummary.ts`).
 - **Propuestas**:
-  - insignia «Cliente: …» en la tarjeta;
+  - insignia «Cliente: …» en la lista de Inicio (tabla y filas apiladas del móvil);
   - «Enlazar/Cambiar cliente» en el menú de acciones;
   - sección Cliente en el resumen de la propuesta, con «Usar datos en el documento», que copia explícitamente los datos del cliente a los datos impresos tras confirmar.
 - **Nueva simulación**: selector opcional que solo pre-llena los datos impresos (editables después) y, si se marca la casilla, enlaza la propuesta.

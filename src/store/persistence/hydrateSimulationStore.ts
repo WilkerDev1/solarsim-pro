@@ -172,6 +172,8 @@ function hydrateTariffs(state: SimulationStore): void {
 export function hydrateSimulationStore(state: SimulationStore | undefined, options: HydrateOptions = {}): void {
   if (!state) return;
   dropLocalVersionHistory(state);
+  // Hasta la 2.20 Inicio alternaba tarjetas/lista y guardaba la elección: la mezcla del persist la reintroduciría.
+  delete (state as SimulationStore & { dashboardViewMode?: unknown }).dashboardViewMode;
   // `activeView` se guarda pero `activeQuotationId` no: reabrir en el editor dejaría una vista sin cotización.
   if (state.activeView === 'quotation-editor') state.activeView = 'quotations-hub';
   if (Array.isArray(state.projects)) hydrateProjects(state);
