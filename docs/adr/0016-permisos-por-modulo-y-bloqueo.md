@@ -1,0 +1,42 @@
+# ADR 0016: permisos por módulo y bloqueo de propuestas
+
+Estado: aceptado; núcleo compartido (fase P1) hecho. La API, el cliente y el MCP remoto lo aplican en las fases P2–P8; hasta entonces nada cambia de conducta.
+
+## Contexto
+
+Los permisos eran todo o nada por rol (ADMIN, EDITOR, LECTOR; `isWriterRole`, `isReaderRole`, `canWrite`…). Se pide una cuenta que solo trabaje el catálogo y las tarifas, que un ADMIN ajuste por cuenta qué módulos ve o edita cada persona, y que un ADMIN pueda bloquear una propuesta para que nadie más cambie lo cotizado. Muchos chequeos solo bloqueaban a LECTOR: un rol nuevo habría pasado por ellos como escritor.
+
+## Decisión
+
+**Un núcleo puro en `shared/`**, que usan igual la API, el cliente, el Worker y el MCP remoto.
+
+- `shared/permissions.ts`: rol `CATALOGO` (además de ADMIN, EDITOR y LECTOR); módulos `proposals`, `quotations`, `clients`, `catalog`, `tariffs` («Propuestas», «Cotizaciones», «Clientes y proveedores», «Catálogo y proveedores», «Tarifas»); niveles `none`, `view`, `edit` («Sin acceso», «Ver», «Editar»).
+- Valores por rol (`ROLE_MODULE_DEFAULTS`): ADMIN y EDITOR, todo Editar; LECTOR, todo Ver; CATALOGO, Catálogo y Tarifas Editar y lo demás Sin acceso.
+- Excepciones por cuenta (`ModuleOverrides`), dispersas sobre los valores del rol. `validateModuleOverrides(role, value)` las devuelve sin las entradas iguales al rol y rechaza, con mensaje en español: un rol desconocido, un módulo o nivel desconocido, cualquier excepción a un ADMIN y una combinación que rompa la dependencia.
+- **Dependencia**: Propuestas o Cotizaciones ≥ Ver exige Catálogo y Tarifas ≥ Ver. `validateModuleOverrides` la rechaza; `effectivePermissions` además recorta hacia abajo (Propuestas y Cotizaciones a Sin acceso) como red de seguridad, nunca concede.
+- `effectivePermissions({ role, overrides?, agentScope? })`: ADMIN, todo Editar sin mirar excepciones; rol desconocido, todo Sin acceso; un token de agente `read` pasa todo Editar a Ver (también para ADMIN).
+- `can(subject, module, level = 'view')`: `null` es el modo local y puede todo. Un sujeto con `permissions` (las que manda la API) se toma tal cual, saneado; sin ellas, los valores del rol con sus excepciones.
+- `authorizeProposal(subject, action, { lock?, isDeleted? })` decide cada acción sobre una propuesta y devuelve `{ ok: true }` o `{ ok: false, code, message }` con `code` de `PERMISSION_ERROR_CODES` (`module_forbidden`, `admin_only`, `proposal_trashed`, `proposal_locked`, en ese orden de comprobación).
+
+| Acción | Requiere | Bloqueada (no ADMIN) | En papelera |
+|---|---|---|---|
+| `view`, `export` | Propuestas ≥ Ver | Permitida | Solo `view` |
+| `edit` (equipos, precios, consumo, tarifa, finanzas, textos, anexos, `status`) | Propuestas = Editar | `proposal_locked` | `proposal_trashed` |
+| `commercial`, `organize`, `duplicate`, `share` | Propuestas = Editar | Permitida | `proposal_trashed` |
+| `linkClient` | Propuestas = Editar y Clientes ≥ Ver | Permitida | `proposal_trashed` |
+| `createQuotation` | Cotizaciones = Editar y Propuestas ≥ Ver | Permitida | `proposal_trashed` |
+| `trash`, `restoreHistory` | Propuestas = Editar | `proposal_locked` | `proposal_trashed` |
+| `untrash`, `deletePermanently` | Propuestas = Editar | `proposal_locked` | Permitida |
+| `lock` (bloquear y desbloquear) | ADMIN y Propuestas = Editar | (igual) | `proposal_trashed` |
+
+**El bloqueo** (`shared/projectLock.ts`): `ProposalLock { lockedAt, lockedById, lockedByName }`. Lo fija solo un ADMIN y vive en columnas de `projects` (migración 019, fase P2), no en el documento: no se copia al duplicar ni al bifurcar, y restaurar el historial no lo toca. `changesLockedContent(before, after)` compara el contenido del historial (`historyContent`) sin los campos exentos (`LOCK_EXEMPT_FIELDS`: `commercial`, `clientId`, `folderId`, `proposalLink`) y conservando `isDeleted`; sellos, versión, autoría, estado de sincronización y el propio `lock` no cuentan. `lock` es un campo técnico del historial; bloquear y desbloquear dejan entradas propias `locked` y `unlocked` («Propuesta bloqueada», «Propuesta desbloqueada»; un cliente anterior las muestra como «Cambios»).
+
+**Herramientas de agentes**: `shared/agentTools/toolPermissions.ts` da a cada herramienta compartida su `{ module, level, proposalIntent? }`, aparte de `definitions.ts` para no tocar el contrato congelado. `agentToolAllowed(subject, name)` dice si se ofrece; quien la ejecuta comprueba además `authorizeProposal` con el `proposalIntent` sobre la propuesta concreta.
+
+**Predicados heredados**: `isWriterRole`, `isAdminRole`, `isReaderRole`, `canWrite` y `canAdminister` siguen igual para ADMIN, EDITOR, LECTOR y VIEWER y quedan `@deprecated` hasta que la fase P7 deje sus llamadas en cero. Con CATALOGO no escriben: no es escritor ni administrador, e `isReaderRole('CATALOGO')` es verdadero, así que un chequeo que solo frena a lectores también lo frena. `ACCOUNT_ROLES` (`shared/accounts.ts`) sigue con tres roles y ninguna ruta acepta CATALOGO hasta P2; la API trata hoy un rol desconocido como LECTOR.
+
+## Consecuencias
+
+- Una sola tabla de verdad para la API (rutas por módulo, bloqueo en `saveProject`), el cliente (navegación, guardas del store, menús) y los agentes; `testPermissions` la fija con la tabla rol × excepciones × módulo × nivel, cada acción con y sin bloqueo y en papelera, los campos exentos y el mapa de herramientas.
+- Despliegue: API con la migración 019 primero, luego cliente y MCP remoto, luego `MIN_CLIENT_VERSION`; solo entonces se crean cuentas CATALOGO, excepciones o bloqueos. Un cliente viejo con una cuenta CATALOGO la vería como LECTOR.
+- Supuestos pendientes de confirmar: el `status` técnico queda congelado por el bloqueo; publicar enlace y duplicar piden Propuestas = Editar; mover a carpeta o agrupar sigue permitido bloqueada.

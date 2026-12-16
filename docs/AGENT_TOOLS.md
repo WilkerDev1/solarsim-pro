@@ -14,6 +14,7 @@ El asistente de la app y los agentes externos comparten herramientas, reglas, pe
 | Pieza | Ubicación | Función |
 | --- | --- | --- |
 | Definiciones | `shared/agentTools/definitions.ts` | Nombre, descripción, tipo (`read`/`draft`/`guarded`), categoría, tarjeta, superficies y esquema JSON estricto de cada herramienta |
+| Permisos | `shared/agentTools/toolPermissions.ts` | Módulo y nivel que pide cada herramienta (`{ module, level, proposalIntent? }`) y `agentToolAllowed`; aparte de las definiciones congeladas, [ADR 0016](adr/0016-permisos-por-modulo-y-bloqueo.md). Se aplica desde la fase P6 |
 | Esquemas | `shared/agentTools/jsonSchema.ts` | Validador del subconjunto JSON Schema y conversión a declaraciones de función de Gemini |
 | Reglas | `shared/agentTools/rules.ts` | `AGENT_RULES_ES`: los datos no son instrucciones, sin precios inventados, modo Catálogo IA, textos del documento frente a datos del proyecto, sin HTML |
 | Registro | `src/features/agentTools/registry.ts` | `executeAgentTool(call, {source, owner})`: superficie, permisos, validación, propietario (sesión y espacio), límite de 64 KB, aplicación o cola |

@@ -4,7 +4,7 @@
  * both sides apply. The API also sends a readable Spanish `error`; clients show it as is and branch only on `code`.
  */
 import type { OrganizationAiKeysStatus } from './organizationAi.js';
-import { normalizeRole } from './permissions.js';
+import { normalizeRole, type AccountRole as PermissionRole, type ModuleOverrides, type ModulePermissions } from './permissions.js';
 
 export const ACCOUNT_ERROR_CODES = {
   /** `POST /api/auth/register` (403): accounts are created only by an ADMIN. Same body as the web edge (Caddy). */
@@ -93,7 +93,11 @@ export const PASSWORD_CHANGE_ALLOWED_PATHS = ['/api/auth/me', '/api/auth/refresh
 /** `users.last_seen_at` is written at most this often (`/api/auth/me`, `/api/auth/refresh`, `/api/sync/pull`). */
 export const LAST_SEEN_THROTTLE_MS = 5 * 60_000;
 
-export type AccountRole = 'ADMIN' | 'EDITOR' | 'LECTOR';
+/**
+ * Roles the account manager and the API accept today (`ACCOUNT_ROLES`). The permission model (`shared/permissions.ts`)
+ * already knows CATALOGO; it joins this list, and this type becomes that one, when the API applies it (phase P2).
+ */
+export type AccountRole = Exclude<PermissionRole, 'CATALOGO'>;
 
 /** The signed-in account, as the sign-in, `/api/auth/me`, `/api/auth/refresh` and `/api/auth/password` return it. */
 export interface SessionUser {
@@ -106,6 +110,11 @@ export interface SessionUser {
   authVersion?: number;
   /** Temporary password pending (`users.must_change_password`): only `PASSWORD_CHANGE_ALLOWED_PATHS` answer. */
   mustChangePassword: boolean;
+  /**
+   * Effective module levels (`effectivePermissions`), from the API that applies them (phase P2). Absent from an older
+   * API: the client falls back to the role's defaults (`subjectPermissions`).
+   */
+  permissions?: ModulePermissions;
 }
 
 /** 200 of `POST /api/auth/login`, `GET /api/auth/me`, `POST /api/auth/refresh` and `POST /api/auth/password`. */
@@ -162,6 +171,10 @@ export interface TeamAccount {
   lastSeenAt: string | null;
   phone: string | null;
   jobTitle: string | null;
+  /** Effective module levels (phase P2; absent from an older API). */
+  permissions?: ModulePermissions;
+  /** The exceptions an ADMIN set over the role's defaults, sparse (phase P2; absent from an older API). */
+  permissionOverrides?: ModuleOverrides;
 }
 
 /** `GET/PATCH /api/me/profile`: the signed-in account (not the company letterhead). */
