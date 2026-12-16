@@ -1,6 +1,7 @@
 import type { Hono } from "hono";
 import { SHA256_HEX, UNKNOWN_DOCUMENT_ASSET, assetRef } from "../../../shared/documentAssets.js";
 import type { Dependencies } from "../dependencies.js";
+import { edit, view } from "../http/access.js";
 import { isVersion, orgRoutes, refuse } from "../http/orgRoute.js";
 import { isSafeText } from "../request.js";
 import { many, one } from "../sql.js";
@@ -60,10 +61,10 @@ export function registerProjectAttachmentRoutes(app: Hono, deps: Dependencies): 
   const api = orgRoutes(app, deps);
 
   /**
-   * Links of a proposal, any role of its organization (404 for another one). Annexes of the proposal without a link
+   * Links of a proposal, Propuestas ≥ Ver in its organization (404 for another one). Annexes of the proposal without a link
    * of their own resolve the oldest link of the same `attachment_id` in another proposal of the same organization.
    */
-  api.get("/api/projects/:id/attachments", async ({ c, user, id: projectId }) => {
+  api.get("/api/projects/:id/attachments", { access: view("proposals") }, async ({ c, user, id: projectId }) => {
     if (user.agent) refuse(403, "Permisos insuficientes");
     const { organizationId } = user;
     const sql = `SELECT ${ATTACHED_PDFS} AS attached FROM projects WHERE id=$1 AND organization_id=$2`;
@@ -95,7 +96,7 @@ export function registerProjectAttachmentRoutes(app: Hono, deps: Dependencies): 
    * Links one annex to a PDF already stored for the organization. CAS against absence (`baseVersion: 0`): the first
    * link wins and is immutable; the same sha256 again is idempotent, another one is 409 `attachment_conflict`.
    */
-  api.put("/api/projects/:id/attachments/:attachmentId", { role: "writer" }, async (request) => {
+  api.put("/api/projects/:id/attachments/:attachmentId", { access: edit("proposals") }, async (request) => {
     const { c, user, id: projectId, body, tx } = request;
     if (user.agent) refuse(403, "Permisos insuficientes");
     const attachmentId = c.req.param("attachmentId") ?? "";

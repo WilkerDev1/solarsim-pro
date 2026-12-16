@@ -9,6 +9,7 @@ import {
   type LibraryValidation,
 } from "../../../shared/quotations/library.js";
 import type { Dependencies } from "../dependencies.js";
+import { edit, view } from "../http/access.js";
 import { registerCollection, type CollectionSpec } from "../http/collection.js";
 import { isVersion, refuse } from "../http/orgRoute.js";
 import { isRecordId } from "../request.js";
@@ -33,6 +34,7 @@ const librarySpec = (options: {
   const imagesOf = (value: Row) => [options.image(value)].filter((image): image is string => !!image);
   return {
     path: `/api/quotation-${options.item}s`,
+    access: { read: view("quotations"), write: edit("quotations") },
     table,
     item: options.item,
     list: `${options.item}s`,

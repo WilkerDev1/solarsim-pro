@@ -492,7 +492,7 @@ export interface ExtraTOCItem {
   pageCount?: number; // Number of pages this extra section occupies (default: 1)
 }
 
-export type UserRole = 'ADMIN' | 'EDITOR' | 'LECTOR' | 'VIEWER';
+export type UserRole = 'ADMIN' | 'EDITOR' | 'LECTOR' | 'CATALOGO' | 'VIEWER';
 
 export interface UserProfile {
   id: string;

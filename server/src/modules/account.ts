@@ -41,7 +41,7 @@ export function registerAccountRoutes(
 ): void {
   const { pool } = deps;
   const api = orgRoutes(app, deps);
-  const session = { sessionOnly: true, noStore: true };
+  const session = { access: "member", sessionOnly: true, noStore: true } as const;
 
   api.get("/api/me/profile", session, async ({ user }) => ({
     success: true,
@@ -74,10 +74,10 @@ export function registerAccountRoutes(
   /** What a new installation downloads right after its mandatory first sign-in, in one request. */
   api.get("/api/bootstrap", session, async ({ c, user }): Promise<BootstrapResponse> => {
     const organization = (await one(pool, "SELECT * FROM organizations WHERE id=$1", [user.organizationId]))!;
-    const { id, name, email, role, organizationId, organizationName, mustChangePassword } = user;
+    const { id, name, email, role, organizationId, organizationName, mustChangePassword, permissions } = user;
     return {
       success: true,
-      user: { id, name, email, role, organizationId, organizationName, mustChangePassword },
+      user: { id, name, email, role, organizationId, organizationName, mustChangePassword, permissions },
       organization: { id: organization.id, name: organization.name },
       account: await readProfile(pool, user.id),
       // `version` and `profile` as `GET /api/organization/profile` returns them.

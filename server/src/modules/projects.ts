@@ -7,6 +7,7 @@ import { touchLastSeen } from "../security.js";
 import type { Hono } from "hono";
 import type { PoolClient } from "pg";
 import type { AuthUser, Dependencies } from "../dependencies.js";
+import { edit, view } from "../http/access.js";
 import { isVersion, orgRoutes, refuse, type OrgRequest } from "../http/orgRoute.js";
 import { advisoryLock, many, one, syncCursor, type Row } from "../sql.js";
 import {
@@ -25,6 +26,9 @@ import { clientLinkIsValid, folderLinkIsValid } from "./links.js";
 const validId = (id: unknown, max = 64): id is string => typeof id === "string" && id.length > 0 && id.length <= max;
 /** `SELECT` of one proposal of the organization. */
 const PROJECT = "SELECT * FROM projects WHERE id=$1 AND organization_id=$2";
+/** Reading proposals (pull, search, one proposal, its history) and writing them (push, trash, restore). */
+const READ = { access: view("proposals") };
+const WRITE = { access: edit("proposals") };
 
 type Conflict = { reason: string; row?: ProjectRow };
 
@@ -177,7 +181,7 @@ export function registerProjectsRoutes(app: Hono, deps: Dependencies): void {
     return json(request, answer.body, answer.status);
   };
 
-  api.post("/api/sync/pull", async (request) => {
+  api.post("/api/sync/pull", READ, async (request) => {
     const { c, user } = request;
     const body = await readObjectBody(c).catch((): Row => ({}));
     const since = body.lastSyncTimestamp ?? "1970-01-01T00:00:00.000Z";
@@ -208,7 +212,7 @@ export function registerProjectsRoutes(app: Hono, deps: Dependencies): void {
     return json(request, pulled);
   });
 
-  api.post("/api/sync/push", { role: "writer" }, async (request) => {
+  api.post("/api/sync/push", WRITE, async (request) => {
     const { projects } = await request.body();
     if (
       !Array.isArray(projects) ||
@@ -227,7 +231,7 @@ export function registerProjectsRoutes(app: Hono, deps: Dependencies): void {
     return json(request, { success: true, results, syncedCount });
   });
 
-  api.delete("/api/projects/:id", { role: "writer" }, (request) => {
+  api.delete("/api/projects/:id", WRITE, (request) => {
     const { c, user, id } = request;
     const missing = async (db: PoolClient) => {
       const sql = "SELECT id FROM project_tombstones WHERE id=$1 AND organization_id=$2";
@@ -246,7 +250,7 @@ export function registerProjectsRoutes(app: Hono, deps: Dependencies): void {
     });
   });
 
-  api.post("/api/projects/:id/restore", { role: "writer" }, (request) => {
+  api.post("/api/projects/:id/restore", WRITE, (request) => {
     const baseVersion = Number(request.c.req.query("baseVersion"));
     return changeProject(request, { baseVersion, stale: "Actualiza antes de restaurar" }, async (db, row) =>
       saved(
@@ -257,13 +261,13 @@ export function registerProjectsRoutes(app: Hono, deps: Dependencies): void {
     );
   });
 
-  api.delete("/api/trash", { role: "writer" }, async (request) => {
+  api.delete("/api/trash", WRITE, async (request) => {
     const deletedIds = await projectTx(request, (db) => hardDelete(db, request.user, "trash"));
     return { success: true, deletedCount: deletedIds.length, deletedIds };
   });
 
   /** Compact search without the full pull (agents and future lightweight clients). Trash is excluded. */
-  api.get("/api/projects", async ({ c, user }) => {
+  api.get("/api/projects", READ, async ({ c, user }) => {
     const query = (c.req.query("query") ?? "").trim().slice(0, 200);
     const limit = Math.min(Math.max(Number.parseInt(c.req.query("limit") ?? "12", 10) || 12, 1), 50);
     const pattern = `%${query.replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
@@ -290,7 +294,7 @@ export function registerProjectsRoutes(app: Hono, deps: Dependencies): void {
     return { success: true, projects, limit };
   });
 
-  api.get("/api/projects/:id", async (request) => {
+  api.get("/api/projects/:id", READ, async (request) => {
     const { user, id } = request;
     const row = await one<ProjectRow>(pool, PROJECT, [id, user.organizationId]);
     // Agents see what the search lists: the trash is out of their reach. Desktop sessions still get it.
@@ -301,9 +305,11 @@ export function registerProjectsRoutes(app: Hono, deps: Dependencies): void {
   /**
    * Links (clientId string) or unlinks (null) a directory client with CAS on `baseVersion`. Only the link
    * changes: the printed client data stays. Proposals in the trash are read-only. Unlike push, the client
-   * must already exist on the server (offline-created clients are a desktop concern).
+   * must already exist on the server (offline-created clients are a desktop concern). Needs Propuestas = Editar and
+   * Clientes ≥ Ver.
    */
-  api.put("/api/projects/:id/client-link", { role: "writer" }, async (request) => {
+  const linkClient = { access: { allOf: [edit("proposals"), view("clients")] } };
+  api.put("/api/projects/:id/client-link", linkClient, async (request) => {
     const { user, id } = request;
     const { clientId, baseVersion } = await request.body();
     if ((clientId !== null && !validId(clientId)) || !isVersion(baseVersion))
@@ -324,8 +330,8 @@ export function registerProjectsRoutes(app: Hono, deps: Dependencies): void {
     return json(request, saved(project).body);
   });
 
-  /** Change history of a proposal, newest first and page by page (migration 018). Every member reads it. */
-  api.get("/api/projects/:id/history", async ({ c, user, id }) => {
+  /** Change history of a proposal, newest first and page by page (migration 018). Propuestas ≥ Ver. */
+  api.get("/api/projects/:id/history", READ, async ({ c, user, id }) => {
     const cursor = c.req.query("cursor") || null;
     if (cursor !== null && !/^\d{1,18}$/.test(cursor)) refuse(400, "Cursor inválido");
     const { page, maxPage } = PROJECT_HISTORY_LIMITS;
@@ -340,7 +346,7 @@ export function registerProjectsRoutes(app: Hono, deps: Dependencies): void {
    * «restored». Organization metadata is not part of the restore: the commercial follow-up, the proposal group, the
    * directory client link and the folder stay as they are now. A proposal in the trash is read-only.
    */
-  api.post("/api/projects/:id/history/:entryId/restore", { role: "writer" }, async (request) => {
+  api.post("/api/projects/:id/history/:entryId/restore", WRITE, async (request) => {
     const { c, user } = request;
     const { baseVersion } = await readObjectBody(c).catch((): Row => ({}));
     return changeProject(request, { baseVersion, stale: "Actualiza antes de restaurar" }, async (db, row) => {

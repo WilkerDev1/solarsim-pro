@@ -107,7 +107,7 @@ export async function organizationAiKeysStatus(
 /** AI keys of the organization (ADR 0014): status for members; set, remove and reveal only for ADMIN. */
 export function registerOrganizationAiKeyRoutes(app: Hono, deps: Dependencies, vault: AiKeyVault): void {
   const api = orgRoutes(app, deps);
-  const session = { sessionOnly: true, noStore: true };
+  const session = { access: "member", sessionOnly: true, noStore: true } as const;
   const requireAdmin = (user: AuthUser) =>
     isAdminRole(user.role) || refuse(403, "Solo un administrador gestiona la clave de IA");
 
@@ -127,7 +127,7 @@ export function registerOrganizationAiKeyRoutes(app: Hono, deps: Dependencies, v
           await storeOrganizationAiKey(db, vault, user, route.provider, apiKey, version);
           return statusFor(user, { apiKey, version, needsReentry: false }, route);
         },
-        { role: "admin" },
+        { access: "admin" },
       );
     const read = (user: AuthUser, route: KeyRoute) =>
       readOrganizationAiKey(deps.pool, vault, user.organizationId, route.provider);

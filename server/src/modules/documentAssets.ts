@@ -20,6 +20,7 @@ import {
 } from "../../../shared/fileSignatures.js";
 import { QUOTATION_LIBRARY_LIMITS } from "../../../shared/quotations/library.js";
 import type { Dependencies } from "../dependencies.js";
+import { EDIT_ANY_MODULE } from "../http/access.js";
 import { orgRoutes, refuse, type OrgRequest } from "../http/orgRoute.js";
 import { many, one, type Db } from "../sql.js";
 
@@ -109,7 +110,7 @@ export function registerDocumentAssetRoutes(app: Hono, deps: Dependencies): void
     return { hash, content: row ? row.content : refuse(404, notFound) };
   };
 
-  api.get("/api/document-assets/:sha256", async (request) => {
+  api.get("/api/document-assets/:sha256", { access: "member" }, async (request) => {
     const { hash, content } = await findAsset(request, "Imagen no encontrada");
     request.c.header("Cache-Control", "private, max-age=31536000, immutable");
     return { success: true, sha256: hash, content };
@@ -123,7 +124,7 @@ export function registerDocumentAssetRoutes(app: Hono, deps: Dependencies): void
    */
   // 8 MiB of bytes are ~10.7 MiB of base64 plus the JSON wrapper: anything larger is refused before parsing.
   const use = bodyLimit({ maxSize: Math.round(11.5 * 1024 * 1024), onError: (c) => c.json(TOO_LARGE, 413) });
-  api.post("/api/document-assets", { role: "writer", use }, async ({ user, body, tx }) => {
+  api.post("/api/document-assets", { access: EDIT_ANY_MODULE, use }, async ({ user, body, tx }) => {
     const data = await body();
     const content = typeof data.content === "string" ? data.content : "";
     const checked = checkDocumentDataUrl(content, { maxBytes: MAX_BYTES });
@@ -147,7 +148,7 @@ export function registerDocumentAssetRoutes(app: Hono, deps: Dependencies): void
    * proposal images may hold any data URL): only the allowed types are served, always as an attachment with `nosniff`
    * and a sandboxing CSP, so nothing is ever rendered as a page of the API's origin.
    */
-  api.get("/api/document-assets/:sha256/file", async (request) => {
+  api.get("/api/document-assets/:sha256/file", { access: "member" }, async (request) => {
     const { hash, content } = await findAsset(request, "Archivo no encontrado");
     const { c } = request;
     const parsed = parseDataUrl(content);

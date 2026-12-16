@@ -1,11 +1,14 @@
 import type { Hono } from "hono";
 import type { Dependencies } from "../dependencies.js";
+import { view } from "../http/access.js";
 import { orgRoutes } from "../http/orgRoute.js";
 import { many } from "../sql.js";
 
 export function registerNotificationsRoutes(app: Hono, deps: Dependencies): void {
   const api = orgRoutes(app, deps);
-  api.get("/api/notifications", async ({ user }) => ({
+  // The team's proposal activity (client names included): Propuestas ≥ Ver, also to mark it read.
+  const proposals = { access: view("proposals") };
+  api.get("/api/notifications", proposals, async ({ user }) => ({
     success: true,
     notifications: await many(
       deps.pool,
@@ -14,7 +17,7 @@ export function registerNotificationsRoutes(app: Hono, deps: Dependencies): void
       [user.organizationId],
     ),
   }));
-  api.patch("/api/notifications/mark-read", async ({ user }) => {
+  api.patch("/api/notifications/mark-read", proposals, async ({ user }) => {
     await deps.pool.query("UPDATE team_notifications SET read = TRUE WHERE organization_id = $1", [
       user.organizationId,
     ]);

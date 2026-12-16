@@ -27,16 +27,19 @@ assert.equal(canWrite({ role: 'LECTOR' }), false);
 assert.equal(canWrite({ role: 'EDITOR' }), true);
 assert.equal(canAdminister(undefined), true);
 assert.equal(canAdminister({ role: 'EDITOR' }), false);
-// CATALOGO (not accepted by any route yet) is never a general writer under the legacy predicates: it reads as LECTOR.
+// CATALOGO is never a general writer under the legacy predicates: it reads as LECTOR.
 assert.equal(isWriterRole('CATALOGO'), false);
 assert.equal(isAdminRole('CATALOGO'), false);
 assert.equal(isReaderRole('CATALOGO'), true);
 assert.equal(canWrite({ role: 'CATALOGO' }), false);
 assert.equal(canAdminister({ role: 'CATALOGO' }), false);
 assert.equal(normalizeRole('CATALOGO'), 'CATALOGO');
-// P1 changes no route: the account manager still offers the three roles.
-assert.deepEqual([...ACCOUNT_ROLES], ['ADMIN', 'EDITOR', 'LECTOR']);
-assert.equal(parseAccountRole('CATALOGO'), null);
+// Since migration 019 (P2) the account manager and the API accept CATALOGO.
+assert.deepEqual([...ACCOUNT_ROLES], ['ADMIN', 'EDITOR', 'LECTOR', 'CATALOGO']);
+assert.equal(parseAccountRole('CATALOGO'), 'CATALOGO');
+assert.equal(parseAccountRole(' catalogo '), 'CATALOGO');
+assert.equal(parseAccountRole('VIEWER'), 'LECTOR');
+assert.equal(parseAccountRole('OWNER'), null);
 
 // 1b. Module permissions: defaults per role, overrides, agent scope, dependencies (shared/permissions.ts).
 const L = (proposals: AccessLevel, quotations: AccessLevel, clients: AccessLevel, catalog: AccessLevel, tariffs: AccessLevel): ModulePermissions =>
@@ -297,21 +300,10 @@ assert.equal(store.getState().projects.find((p) => p.id === id)?.specs.panels?.[
 // 3. Role checks live in shared/permissions.ts, not scattered through the app, the API or the remote MCP.
 const roots = ['src', 'shared', path.join('server', 'src'), path.join('mcp-remote', 'src')];
 /**
- * Inline checks the API had before this guard covered it (count per file). The list may only shrink: new server or
- * MCP code (agent access, OAuth, remote tools) must use the shared predicates.
+ * Inline checks the API had before this guard covered it (count per file). The list may only shrink and is empty since
+ * the API applies module permissions (migration 019): server and MCP code use the shared predicates.
  */
-const LEGACY_SERVER_CHECKS: Record<string, number> = {
-  'server/src/membership.ts': 2,
-  'server/src/modules/auth.ts': 1,
-  'server/src/modules/companies.ts': 5,
-  'server/src/modules/equipmentAssets.ts': 1,
-  'server/src/modules/equipment.ts': 2,
-  'server/src/modules/folders.ts': 2,
-  'server/src/modules/organization.ts': 1,
-  'server/src/modules/projects.ts': 5,
-  'server/src/modules/tariffs.ts': 1,
-  'server/src/modules/users.ts': 4,
-};
+const LEGACY_SERVER_CHECKS: Record<string, number> = {};
 const found = new Map<string, string[]>();
 const walk = (dir: string) => {
   for (const name of readdirSync(dir)) {

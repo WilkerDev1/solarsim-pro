@@ -1,6 +1,6 @@
 # ADR 0016: permisos por módulo y bloqueo de propuestas
 
-Estado: aceptado; núcleo compartido (fase P1) hecho. La API, el cliente y el MCP remoto lo aplican en las fases P2–P8; hasta entonces nada cambia de conducta.
+Estado: aceptado; núcleo compartido (P1) y aplicación por módulo en la API (P2, migración 019) hechos. El bloqueo en la API, el cliente y el MCP remoto llegan en las fases P3–P8.
 
 ## Contexto
 
@@ -33,10 +33,12 @@ Los permisos eran todo o nada por rol (ADMIN, EDITOR, LECTOR; `isWriterRole`, `i
 
 **Herramientas de agentes**: `shared/agentTools/toolPermissions.ts` da a cada herramienta compartida su `{ module, level, proposalIntent? }`, aparte de `definitions.ts` para no tocar el contrato congelado. `agentToolAllowed(subject, name)` dice si se ofrece; quien la ejecuta comprueba además `authorizeProposal` con el `proposalIntent` sobre la propuesta concreta.
 
-**Predicados heredados**: `isWriterRole`, `isAdminRole`, `isReaderRole`, `canWrite` y `canAdminister` siguen igual para ADMIN, EDITOR, LECTOR y VIEWER y quedan `@deprecated` hasta que la fase P7 deje sus llamadas en cero. Con CATALOGO no escriben: no es escritor ni administrador, e `isReaderRole('CATALOGO')` es verdadero, así que un chequeo que solo frena a lectores también lo frena. `ACCOUNT_ROLES` (`shared/accounts.ts`) sigue con tres roles y ninguna ruta acepta CATALOGO hasta P2; la API trata hoy un rol desconocido como LECTOR.
+**Predicados heredados**: `isWriterRole`, `isAdminRole`, `isReaderRole`, `canWrite` y `canAdminister` siguen igual para ADMIN, EDITOR, LECTOR y VIEWER y quedan `@deprecated` hasta que la fase P7 deje sus llamadas en cero. Con CATALOGO no escriben: no es escritor ni administrador, e `isReaderRole('CATALOGO')` es verdadero, así que un chequeo que solo frena a lectores también lo frena. Desde P2 `ACCOUNT_ROLES` (`shared/accounts.ts`) incluye CATALOGO y `AccountRole` es el de `shared/permissions.ts`; la API trata un rol desconocido como LECTOR.
+
+**En la API (P2, migración 019)**: las excepciones viven en `users.module_permissions` y se leen con el rol en cada petición (`resolveMembership` → `permissions`); cada ruta declara `access` (`server/src/http/access.ts`) y la transacción lo vuelve a comprobar; un nivel insuficiente es 403 `module_forbidden`. Cambiar rol o excepciones sube `users.version` pero no `auth_version`: como todo se relee en cada petición, no hace falta cerrar sesiones ni revocar agentes. Un token de agente `read` conserva el rol CATALOGO (como LECTOR sus valores por rol verían propuestas); emitir uno `write` exige Editar en algún módulo. Tabla de rutas: [permisos por módulo](../DATABASE_AND_API_SPECIFICATION.md#permisos-por-módulo-migración-019).
 
 ## Consecuencias
 
 - Una sola tabla de verdad para la API (rutas por módulo, bloqueo en `saveProject`), el cliente (navegación, guardas del store, menús) y los agentes; `testPermissions` la fija con la tabla rol × excepciones × módulo × nivel, cada acción con y sin bloqueo y en papelera, los campos exentos y el mapa de herramientas.
 - Despliegue: API con la migración 019 primero, luego cliente y MCP remoto, luego `MIN_CLIENT_VERSION`; solo entonces se crean cuentas CATALOGO, excepciones o bloqueos. Un cliente viejo con una cuenta CATALOGO la vería como LECTOR.
-- Supuestos pendientes de confirmar: el `status` técnico queda congelado por el bloqueo; publicar enlace y duplicar piden Propuestas = Editar; mover a carpeta o agrupar sigue permitido bloqueada.
+- Confirmado por el usuario (2026-12-16): el `status` técnico queda congelado por el bloqueo; publicar enlace y duplicar piden Propuestas = Editar; mover a carpeta o agrupar sigue permitido bloqueada; Propuestas o Cotizaciones ≥ Ver fuerza Catálogo y Tarifas ≥ Ver.

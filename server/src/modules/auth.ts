@@ -2,6 +2,7 @@ import type { Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import bcrypt from "bcryptjs";
 import type { AuthUser, Dependencies } from "../dependencies.js";
+import { edit, view } from "../http/access.js";
 import { orgRoutes, refuse } from "../http/orgRoute.js";
 import { resolveMembership, sameSession } from "../membership.js";
 import { currentPrimaryOrganization } from "../operations/primaryOrganization.js";
@@ -172,45 +173,53 @@ export function registerAuthRoutes(
    * password counts as a failed sign-in of that email and IP. Raises `auth_version` (every other token and agent grant
    * of the account stops), clears `must_change_password` and returns the new session token.
    */
-  api.post("/api/auth/password", { sessionOnly: true, use: credentialsBody }, async ({ c, user, body }) => {
-    const data = await body();
-    const currentPassword = text(data.currentPassword);
-    const newPassword = text(data.newPassword);
-    if (!currentPassword)
-      refuse(400, "Escribe tu contraseña actual.", { code: ACCOUNT_ERROR_CODES.currentPasswordRequired });
-    if (newPassword.length < PASSWORD_MIN_LENGTH || newPassword.length > PASSWORD_MAX_LENGTH)
-      refuse(400, `La contraseña nueva debe tener entre ${PASSWORD_MIN_LENGTH} y ${PASSWORD_MAX_LENGTH} caracteres.`, {
-        code: ACCOUNT_ERROR_CODES.passwordTooShort,
-      });
-    const renewed = await limited(c, user.email.toLowerCase(), (fail) =>
-      transaction(pool, async (db) => {
-        const row = await one(db, "SELECT password_hash FROM users WHERE id=$1 FOR UPDATE", [user.id]);
-        // Revalidated under the row lock: a reset or suspension that landed meanwhile wins.
-        const current = await resolveMembership(db, user.id, user.organizationId);
-        if (!row || !current || !sameSession(current, user))
-          return refuse(401, CREDENTIALS_CHANGED, { code: ACCOUNT_ERROR_CODES.credentialsChanged });
-        if (!(await bcrypt.compare(currentPassword, row.password_hash))) {
-          fail();
-          refuse(400, "La contraseña actual no es correcta.", { code: ACCOUNT_ERROR_CODES.wrongCurrentPassword });
-        }
-        if (await bcrypt.compare(newPassword, row.password_hash))
-          refuse(400, "La contraseña nueva debe ser distinta de la actual.", {
-            code: ACCOUNT_ERROR_CODES.passwordUnchanged,
-          });
-        await db.query(
-          `UPDATE users SET password_hash=$1,must_change_password=FALSE,password_changed_at=clock_timestamp(),
-           auth_version=auth_version+1,version=version+1,updated_at=clock_timestamp() WHERE id=$2`,
-          [await hashPassword(newPassword), user.id],
+  api.post(
+    "/api/auth/password",
+    { access: "member", sessionOnly: true, use: credentialsBody },
+    async ({ c, user, body }) => {
+      const data = await body();
+      const currentPassword = text(data.currentPassword);
+      const newPassword = text(data.newPassword);
+      if (!currentPassword)
+        refuse(400, "Escribe tu contraseña actual.", { code: ACCOUNT_ERROR_CODES.currentPasswordRequired });
+      if (newPassword.length < PASSWORD_MIN_LENGTH || newPassword.length > PASSWORD_MAX_LENGTH)
+        refuse(
+          400,
+          `La contraseña nueva debe tener entre ${PASSWORD_MIN_LENGTH} y ${PASSWORD_MAX_LENGTH} caracteres.`,
+          {
+            code: ACCOUNT_ERROR_CODES.passwordTooShort,
+          },
         );
-        await revokeUserGrants(db, user.id);
-        return (await resolveMembership(db, user.id, user.organizationId))!;
-      }),
-    );
-    const token = signSession(renewed, jwtSecret);
-    c.header("Cache-Control", "no-store");
-    c.header("X-Renewed-Token", token);
-    return sessionBody(token, renewed);
-  });
+      const renewed = await limited(c, user.email.toLowerCase(), (fail) =>
+        transaction(pool, async (db) => {
+          const row = await one(db, "SELECT password_hash FROM users WHERE id=$1 FOR UPDATE", [user.id]);
+          // Revalidated under the row lock: a reset or suspension that landed meanwhile wins.
+          const current = await resolveMembership(db, user.id, user.organizationId);
+          if (!row || !current || !sameSession(current, user))
+            return refuse(401, CREDENTIALS_CHANGED, { code: ACCOUNT_ERROR_CODES.credentialsChanged });
+          if (!(await bcrypt.compare(currentPassword, row.password_hash))) {
+            fail();
+            refuse(400, "La contraseña actual no es correcta.", { code: ACCOUNT_ERROR_CODES.wrongCurrentPassword });
+          }
+          if (await bcrypt.compare(newPassword, row.password_hash))
+            refuse(400, "La contraseña nueva debe ser distinta de la actual.", {
+              code: ACCOUNT_ERROR_CODES.passwordUnchanged,
+            });
+          await db.query(
+            `UPDATE users SET password_hash=$1,must_change_password=FALSE,password_changed_at=clock_timestamp(),
+           auth_version=auth_version+1,version=version+1,updated_at=clock_timestamp() WHERE id=$2`,
+            [await hashPassword(newPassword), user.id],
+          );
+          await revokeUserGrants(db, user.id);
+          return (await resolveMembership(db, user.id, user.organizationId))!;
+        }),
+      );
+      const token = signSession(renewed, jwtSecret);
+      c.header("Cache-Control", "no-store");
+      c.header("X-Renewed-Token", token);
+      return sessionBody(token, renewed);
+    },
+  );
 
   /** What the proposal viewer (Worker) needs to know about who publishes or reads the share history. */
   const authorization = (c: Context, user: AuthUser, policy: Row, extra: object = {}) => ({
@@ -218,7 +227,7 @@ export function registerAuthRoutes(
     featurePolicy: featurePolicy(c, policy),
   });
   const policySql = "SELECT feature_policy_version,feature_settings FROM organizations WHERE id=$1";
-  api.post("/api/auth/share-history-authorization", async ({ c, user }) => {
+  api.post("/api/auth/share-history-authorization", { access: view("proposals") }, async ({ c, user }) => {
     const policy = await one(pool, policySql, [user.organizationId]);
     if (!policy) return refuse(403, "Organización no disponible");
     const authors = await many(
@@ -228,8 +237,7 @@ export function registerAuthRoutes(
     );
     return authorization(c, user, policy, { authors });
   });
-  const denied = "El rol Lector no puede publicar propuestas";
-  api.post("/api/auth/share-authorization", { role: "writer", denied }, async ({ c, user }) =>
+  api.post("/api/auth/share-authorization", { access: edit("proposals") }, async ({ c, user }) =>
     authorization(c, user, (await one(pool, policySql, [user.organizationId]))!),
   );
 }

@@ -14,6 +14,7 @@ export const accountStatusLabel = (status: TeamAccountStatus): string => STATUS_
 
 export const ROLE_DESCRIPTIONS: Record<AccountRole, string> = {
   ADMIN: 'Crea y edita propuestas, y administra la empresa y las cuentas.', EDITOR: 'Crea y edita propuestas, clientes y cotizaciones.', LECTOR: 'Consulta sin modificar nada.',
+  CATALOGO: 'Edita el catálogo, los precios de proveedor y las tarifas; no ve propuestas, clientes ni cotizaciones.',
 };
 
 export function teamSummary(accounts: TeamAccount[]): string {
