@@ -6,7 +6,7 @@ import type { AccountAction } from '../../../features/accounts/teamAccounts';
 const ITEMS: Record<AccountAction, { label: string; icon: LucideIcon; note?: string }> = {
   edit: { label: 'Editar datos', icon: Pencil },
   reset: { label: 'Restablecer contraseña', icon: KeyRound },
-  role: { label: 'Cambiar rol', icon: Shield },
+  role: { label: 'Rol y permisos', icon: Shield },
   suspend: { label: 'Suspender', icon: CirclePause, note: 'Puede reactivarse después' },
   reactivate: { label: 'Reactivar', icon: CirclePlay, note: 'Entrará con su contraseña de siempre' },
   remove: { label: 'Quitar acceso', icon: UserRoundX, note: 'Sus propuestas se quedan en Electsun' },

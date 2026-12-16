@@ -1,22 +1,36 @@
 /**
  * Servidor de cuentas SINTÉTICO, el único de las pruebas: contrato de `shared/accounts.ts` y reglas de
  * `server/src/security.ts` y `server/src/modules/{auth,users,account}.ts` (sesiones con `auth_version`, contraseña temporal
- * con `PASSWORD_CHANGE_ALLOWED_PATHS`, CAS por `version`, último ADMIN, límite de intentos). Puro: lo usan las suites
+ * con `PASSWORD_CHANGE_ALLOWED_PATHS`, CAS por `version`, último ADMIN, límite de intentos, permisos por módulo con
+ * `permissionOverrides` dispersas y el rol CATALOGO de la fase P2). Puro: lo usan las suites
  * (`npm test`) y el backend de la E2E web, cada uno con su transporte. Si cambia el servidor real, cambia aquí.
  */
 import {
   ACCOUNT_ERROR_CODES as CODES, CLIENT_UPDATE_REQUIRED_BODY, LAST_SEEN_THROTTLE_MS, PASSWORD_CHANGE_ALLOWED_PATHS, PASSWORD_CHANGE_REQUIRED_BODY, PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH,
   REGISTRATION_DISABLED_BODY, accountStatus, parseAccountRole, validateAccountFields, type AccountProfile, type SessionUser, type TeamAccount,
 } from '../../../shared/accounts';
+import { effectivePermissions, parsePermissionRole, validateModuleOverrides, type ModuleOverrides } from '../../../shared/permissions';
 
 export interface SyntheticReply { status: number; body: Record<string, unknown>; headers?: Record<string, string> }
 export interface SyntheticRequest { method: string; path: string; query?: URLSearchParams; body?: any; token?: string }
 /** `authVersion`: sube al restablecer, suspender o cambiar la contraseña; los tokens emitidos antes dejan de valer. */
-export type StoredAccount = Omit<TeamAccount, 'status' | 'organizationId' | 'canEditIdentity'> & { password: string; authVersion: number };
-export type SeedAccount = Partial<StoredAccount> & Pick<TeamAccount, 'id' | 'name' | 'email' | 'role'>;
+export type StoredAccount = Omit<TeamAccount, 'status' | 'organizationId' | 'canEditIdentity' | 'permissions' | 'permissionOverrides'> & {
+  /** Excepciones dispersas sobre los valores del rol (`users.module_permissions`). */
+  permissionOverrides: ModuleOverrides;
+  password: string;
+  authVersion: number;
+};
+export type SeedAccount = Partial<StoredAccount> & Pick<StoredAccount, 'id' | 'name' | 'email' | 'role'>;
+/**
+ * Rol CATALOGO en una cuenta sintética. `TeamAccount['role']` lo incluye cuando la fase P2 amplía `ACCOUNT_ROLES`;
+ * hasta entonces este tipo lo deja escribir sin tocar el contrato.
+ */
+export const CATALOGO_ROLE = 'CATALOGO' as TeamAccount['role'];
 export interface SyntheticTeamOptions {
   organizationName?: string;
   now?: () => string;
+  /** `false`: API anterior a la migración 019, sin permisos por módulo ni rol CATALOGO. */
+  modulePermissions?: boolean;
   /** Lo que `/api/bootstrap` añade a la cuenta; sin él, la ruta no existe (API 2.17.1). */
   bootstrap?: () => { companyProfile: { version: number; profile: Record<string, unknown> }; featurePolicy: { version: number; settings: object } };
 }
@@ -26,15 +40,19 @@ const fail = (status: number, error: string, code?: string, headers?: Record<str
 const isVersion = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 1;
 const noStore = { 'Cache-Control': 'no-store' };
 
-export function createSyntheticTeam(organizationId: string, seeds: SeedAccount[], { organizationName = 'Electsun S.R.L.', now = () => new Date().toISOString(), bootstrap }: SyntheticTeamOptions = {}) {
+export function createSyntheticTeam(organizationId: string, seeds: SeedAccount[], { organizationName = 'Electsun S.R.L.', now = () => new Date().toISOString(), bootstrap, modulePermissions = true }: SyntheticTeamOptions = {}) {
   const accounts = new Map<string, StoredAccount>(seeds.map((seed) => [seed.id, {
     isActive: true, createdAt: '2026-09-01T12:00:00.000Z', version: 1, authVersion: 0, mustChangePassword: false, passwordChangedAt: null, lastLoginAt: null, lastSeenAt: null,
-    phone: null, jobTitle: null, password: 'clave-sintetica', ...seed,
+    phone: null, jobTitle: null, password: 'clave-sintetica', permissionOverrides: {}, ...seed,
   }]));
+  const parseRole = (value: unknown) => (modulePermissions ? parsePermissionRole(value) as TeamAccount['role'] | null : parseAccountRole(value));
   /** Token → cuenta y `auth_version` con que se firmó; `expired`: fuera de la ventana de renovación. */
   const tokens = new Map<string, { id: string; authVersion: number; expired?: boolean }>();
   let seq = 0;
-  const view = ({ password: _, authVersion: __, ...account }: StoredAccount): TeamAccount => ({ ...account, status: accountStatus(account), organizationId, canEditIdentity: true });
+  const view = ({ password: _, authVersion: __, permissionOverrides, ...account }: StoredAccount): TeamAccount => ({
+    ...account, status: accountStatus(account), organizationId, canEditIdentity: true,
+    ...(modulePermissions ? { permissions: effectivePermissions({ role: account.role, overrides: permissionOverrides }), permissionOverrides: { ...permissionOverrides } } : {}),
+  });
   const profile = (a: StoredAccount): AccountProfile => ({
     id: a.id, name: a.name, email: a.email, role: a.role, version: a.version, phone: a.phone, jobTitle: a.jobTitle, mustChangePassword: a.mustChangePassword,
     passwordChangedAt: a.passwordChangedAt, lastLoginAt: a.lastLoginAt,
@@ -121,8 +139,10 @@ export function createSyntheticTeam(organizationId: string, seeds: SeedAccount[]
     if (body?.name === undefined || body?.email === undefined) return fail(400, 'Nombre y correo requeridos.', CODES.invalidAccountFields);
     const fields = validateAccountFields({ name: body.name, email: body.email, phone: body.phone, jobTitle: body.jobTitle });
     if (!fields.ok) return fail(400, fields.error, CODES.invalidAccountFields);
-    const role = parseAccountRole(body.role ?? 'EDITOR');
+    const role = parseRole(body.role ?? 'EDITOR');
     if (!role) return fail(400, 'Rol inválido.', CODES.invalidAccountFields);
+    const overrides = modulePermissions && body.permissionOverrides !== undefined ? validateModuleOverrides(role, body.permissionOverrides) : { ok: true as const, value: {} };
+    if (!overrides.ok) return fail(400, overrides.error, CODES.invalidAccountFields);
     const taken = emailConflict(fields.value.email!);
     if (taken) return taken;
     const password = temporary();
@@ -130,7 +150,7 @@ export function createSyntheticTeam(organizationId: string, seeds: SeedAccount[]
     const id = `usr-sintetica-${++seq}`;
     accounts.set(id, {
       id, name: fields.value.name!, email: fields.value.email!, role, phone: fields.value.phone ?? null, jobTitle: fields.value.jobTitle ?? null, password,
-      isActive: true, createdAt: now(), version: 1, authVersion: 0, mustChangePassword: true, passwordChangedAt: null, lastLoginAt: null, lastSeenAt: null,
+      isActive: true, createdAt: now(), version: 1, authVersion: 0, mustChangePassword: true, passwordChangedAt: null, lastLoginAt: null, lastSeenAt: null, permissionOverrides: overrides.value,
     });
     return reply(200, { success: true, user: team.view(id), temporaryPassword: password }, noStore);
   };
@@ -153,7 +173,7 @@ export function createSyntheticTeam(organizationId: string, seeds: SeedAccount[]
     if (!isVersion(baseVersion) || (edits && body.password !== undefined)) return reply(400, { ...CLIENT_UPDATE_REQUIRED_BODY });
     const fields = edits ? validateAccountFields({ name: body.name, email: body.email, phone: body.phone, jobTitle: body.jobTitle }) : { ok: true as const, value: {} as { email?: string } };
     if (!fields.ok) return fail(400, fields.error, CODES.invalidAccountFields);
-    const requestedRole = edits && body.role !== undefined ? parseAccountRole(body.role) : undefined;
+    const requestedRole = edits && body.role !== undefined ? parseRole(body.role) : undefined;
     if (requestedRole === null) return fail(400, 'Rol inválido.', CODES.invalidAccountFields);
     if (edits && body.isActive !== undefined && typeof body.isActive !== 'boolean') return fail(400, 'Estado inválido.', CODES.invalidAccountFields);
     if (own && resetsPassword) return fail(400, 'Para cambiar tu propia contraseña usa «Mi cuenta».', CODES.selfResetForbidden);
@@ -169,11 +189,16 @@ export function createSyntheticTeam(organizationId: string, seeds: SeedAccount[]
       return reply(200, { success: true, user: team.view(id), temporaryPassword: password }, noStore);
     }
     const role = requestedRole ?? account.role;
+    // Sin la clave se conservan, salvo cambio de rol (→ `{}`); con ella se validan contra el rol que queda.
+    const roleChanged = role !== account.role;
+    const overrides = !modulePermissions ? { ok: true as const, value: account.permissionOverrides }
+      : edits && body.permissionOverrides !== undefined ? validateModuleOverrides(role, body.permissionOverrides) : { ok: true as const, value: roleChanged ? {} : account.permissionOverrides };
+    if (!overrides.ok) return fail(400, overrides.error, CODES.invalidAccountFields);
     const isActive = removes ? false : body.isActive ?? account.isActive;
     if (account.role === 'ADMIN' && account.isActive && !(isActive && role === 'ADMIN') && !otherAdmins(id)) return fail(409, 'La organización debe conservar un administrador activo', CODES.lastAdmin);
     const taken = fields.value.email && fields.value.email !== account.email ? emailConflict(fields.value.email, id) : null;
     if (taken) return taken;
-    Object.assign(account, fields.value, { role });
+    Object.assign(account, fields.value, { role, permissionOverrides: overrides.value });
     setActive(account, isActive);
     return reply(200, { success: true, ...(removes ? { deletedId: id } : {}), user: team.view(id) });
   };
