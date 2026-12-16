@@ -184,7 +184,9 @@ export const createQuotationSlice: SimulationSlice<QuotationSlice> = (set, get) 
       // The exchange rate new proposals start with (ADR 0003 factory) and the seller already known to the store.
       const exchangeRate = assumptionFields(undefined, state.defaultSimulationSettings).specs.dopExchangeRate;
       const seller = user ? user.name : state.localUserProfile?.name ?? '';
-      const validation = validateQuotationContent(emptyQuotationContent(localIsoDate(), { exchangeRate, seller, ...overrides, status: 'draft' }));
+      const content = emptyQuotationContent(localIsoDate(), { exchangeRate, seller, ...overrides, status: 'draft' });
+      // Una cotización nueva va dirigida a un cliente salvo que se diga otra cosa; lo guardado sin rol sigue imprimiendo «Para».
+      const validation = validateQuotationContent({ ...content, client: { role: 'cliente', ...content.client } });
       if (!validation.ok) return fail(validation.error);
       const error = linkError(validation.value);
       if (error) return fail(error);

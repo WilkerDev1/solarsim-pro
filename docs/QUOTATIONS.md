@@ -167,6 +167,10 @@ Ambigüedad aceptada, solo con una API que no declara los campos (la anterior): 
 
 **Orden de despliegue: la API antes que el cliente.** El release que incluya un campo nuevo de estos debe redesplegar la API (sin migración: vive en el JSON de la cotización) **antes** de publicar el cliente: la API es la que evita el 400 de los clientes anteriores al cambiar estados. Si el cliente nuevo llega antes, ese cliente no da errores (ningún 400 ni cambios atascados, por lo anterior), pero el campo no se guarda en el servidor: solo vive en el equipo que lo marcó y los demás no lo ven. Al redesplegar, el cliente detecta la API nueva y manda lo guardado: un «aparte» marcado contra la API anterior, que nunca llegó al servidor, se pierde (vuelve a «solo dentro del PDF»). Solo importa si se despliega en otro orden o se vuelve atrás la API.
 
+### Compatibilidad del destinatario (`client.role`, `client.logo`)
+
+Opcionales en `QuotationPrintedClient` desde 2.19.2 ([editor](QUOTATION_EDITOR.md), [directorio](CLIENTS.md#roles-y-logo)). Siguen la regla de `design.stampId`, no la maquinaria de campos solo locales: `validateQuotationContent` solo los guarda con valor (lo guardado sin ellos queda idéntico e imprime «Para»); el logo es una imagen más (`quotationImageSlots`, `publishableContent`, `keepLocalImages`, la persistencia local y `imageSlots` de la API: solo `asset:sha256:` de la organización). Una API 2.19.1 los descarta (desplegar la API antes que el cliente); un cliente 2.19.x que edite un borrador los borra (no los conoce); cambiar el estado de una emitida desde ese cliente los conserva (`withoutLocalOnlyMissingIn`).
+
 ### Espacios de trabajo y enganches
 
 - `quotations`, `quotationChanges`, `quotationDeletionQueue`, `quotationSyncCursor` y `quotationNumberCounters` forman parte del espacio de trabajo (`organizationWorkspace`): se guardan, se archivan y se restauran al cambiar de servidor u organización como los clientes (los archivos antiguos sin ellos empiezan vacíos). Las creadas sin cuenta **nunca se asignan automáticamente** a una organización al iniciar sesión.

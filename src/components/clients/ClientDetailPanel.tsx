@@ -125,7 +125,7 @@ export function ClientDetailPanel({ client, readOnly }: { client: ClientRecord; 
         )}
       </section>
 
-      <ClientQuotationsSection clientId={client.id} />
+      <ClientQuotationsSection clientId={client.id} supplier={role === 'proveedor'} />
 
       <ClientForm key={client.id} initial={clientContent(client)} clients={clients} editingId={client.id} readOnly={readOnly} submitLabel={role === 'proveedor' ? 'Guardar proveedor' : 'Guardar cliente'}
         onSubmit={(value) => { const result = updateClientRecord(client.id, value); return result.ok ? null : result.error; }} />
