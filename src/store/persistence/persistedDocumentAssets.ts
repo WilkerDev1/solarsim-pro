@@ -28,7 +28,11 @@ export const persistedAssetsKey = (name: string) => `${name}-assets`;
  * y solo se expande su prefijo propio.
  */
 const QUOTATION_IMAGE_PREFIX = 'quotation-asset:sha256:';
-const QUOTATION_KEYS = ['quotations', 'quotationChanges', 'quotationDeletionQueue', 'quotationLibrary'] as const;
+/**
+ * Claves con el trato de las cotizaciones: también el directorio de clientes y proveedores (`clients[].logo` y la copia
+ * del servidor de un conflicto, `clientChanges[id].serverClient.logo`), cuyo logo del servidor es una referencia.
+ */
+const QUOTATION_KEYS = ['quotations', 'quotationChanges', 'quotationDeletionQueue', 'quotationLibrary', 'clients', 'clientChanges'] as const;
 
 const subtleSha256: DocumentAssetHasher = async (text) => {
   const subtle = globalThis.crypto?.subtle;
@@ -77,6 +81,8 @@ const mapQuotationImages = (value: unknown, map: (text: string) => string): unkn
   const text = withText(map);
   return withFields(value, {
     issuer: (issuer) => withField(issuer, 'logo', text),
+    // Logo del destinatario copiado del directorio (client.logo).
+    client: (client) => withField(client, 'logo', text),
     attachments: (attachments) => mapArray(attachments, (attachment) => withField(attachment, 'thumbnailDataUrl', text)),
     // Copias fijas de la firma y el sello que se imprimen (design.signature.image, design.stampImage).
     design: (design) => withFields(design, { signature: (signature) => withField(signature, 'image', text), stampImage: text }),
@@ -96,6 +102,17 @@ const mapLibraryImages = (value: unknown, map: (text: string) => string): unknow
     deletions: (deletions) => mapArray(deletions, (command) => withField(command, 'record', signature)),
     changes: (changes) => mapRecord(changes, (change) => withField(change, 'server', signature)),
   }));
+};
+
+/** Directorio de clientes y proveedores al hidratar: el logo de cada registro y el de la copia del servidor de cada conflicto. */
+const clientsRestored = (held: Rec, map: (text: string) => string): Rec => {
+  const logo = (client: unknown) => withField(client, 'logo', withText(map));
+  const present: Rec = {};
+  for (const key of ['clients', 'clientChanges']) if (key in held) present[key] = held[key];
+  return withFields(present, {
+    clients: (clients) => mapArray(clients, logo),
+    clientChanges: (changes) => mapRecord(changes, (change) => withField(change, 'serverClient', logo)),
+  });
 };
 
 export function createPersistedDocumentAssets(options: { hash?: DocumentAssetHasher; onLearned?: () => void } = {}): PersistCodec & {
@@ -174,6 +191,7 @@ export function createPersistedDocumentAssets(options: { hash?: DocumentAssetHas
   };
   const quotation = (value: unknown, pass: Pass) => cached(caches.quotation, value, pass, (inner) => mapQuotationImages(value, quotationImage(inner)));
   const library = (value: unknown, pass: Pass) => cached(caches.quotation, value, pass, (inner) => mapLibraryImages(value, quotationImage(inner)));
+  const clientLogo = (value: unknown, pass: Pass) => cached(caches.quotation, value, pass, (inner) => withField(value, 'logo', withText(quotationImage(inner))));
   const customization = (value: unknown, pass: Pass) =>
     cached(caches.customization, value, pass, (inner) => mapDocumentAssetFields({ customization: value }, (text) => image(text, inner)).customization);
   const company = (value: unknown, pass: Pass) => cached(caches.company, value, pass, (inner) => {
@@ -193,6 +211,8 @@ export function createPersistedDocumentAssets(options: { hash?: DocumentAssetHas
       quotations: (value) => mapArray(value, (item) => quotation(item, pass)),
       quotationDeletionQueue: (value) => mapArray(value, (command) => withField(command, 'quotation', (data) => quotation(data, pass))),
       quotationLibrary: (value) => library(value, pass),
+      clients: (value) => mapArray(value, (item) => clientLogo(item, pass)),
+      clientChanges: (value) => mapRecord(value, (change) => withField(change, 'serverClient', (item) => clientLogo(item, pass))),
     });
   const collapseState = (state: Rec, pass: Pass): Rec => {
     const each = (value: unknown) => mapRecord(value, (nested) => workspace(nested, pass));
@@ -216,6 +236,7 @@ export function createPersistedDocumentAssets(options: { hash?: DocumentAssetHas
         quotationDeletionQueue: (value) => mapArray(value, (command) => withField(command, 'quotation', restore)),
         quotationLibrary: (value) => mapLibraryImages(value, restoreImage),
       }),
+      ...clientsRestored(held, restoreImage),
     };
   };
   const expandState = (state: Rec): Rec => {

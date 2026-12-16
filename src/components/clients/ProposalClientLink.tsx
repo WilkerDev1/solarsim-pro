@@ -57,7 +57,7 @@ export function ClientLinkDialog({ project, onClose }: { project: ProjectSimulat
             <div><h2 id="client-link-title">Cliente de la propuesta</h2><p>«{project.client.name || 'Sin nombre'}». El nombre impreso en el documento no cambia.</p></div>
             <button type="button" className="client-link-icon" aria-label="Cerrar" onClick={onClose}><X className="h-4 w-4" aria-hidden="true" /></button>
           </header>
-          <ClientPicker clients={clients} selectedId={project.clientId ?? null} onSelect={link}
+          <ClientPicker clients={clients} role="cliente" selectedId={project.clientId ?? null} onSelect={link}
             onCreate={(name) => { const created = createClientRecord({ name }); if (created.ok) link(created.client); else setError(created.error); }} />
           {error && <p role="alert" className="client-link-error">{error}</p>}
           <footer>{project.clientId && <button type="button" onClick={() => link(null)}>Quitar enlace</button>}<button type="button" onClick={onClose}>Cerrar</button></footer>

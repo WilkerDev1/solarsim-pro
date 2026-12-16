@@ -145,8 +145,9 @@ export interface FullListSpec<T extends Item> {
   texts: SyncRunnerSpec<RunnerOptions>['texts'] & { done: string; pending: (count: number) => string };
   api: {
     transport: (serverUrl: string, token: () => string, options: CollectionSyncOptions) => ApiTransport;
-    list: (transport: ApiTransport) => Promise<{ items: T[]; deletedIds: string[] }>;
-    put: (transport: ApiTransport, item: T, baseVersion: number) => Promise<{ ok: boolean; status: number; record: T | null }>;
+    list: (transport: ApiTransport, session: SyncPass) => Promise<{ items: T[]; deletedIds: string[] }>;
+    /** `session`: la pasada en curso (p. ej. para subir antes una imagen y volver a comprobar la sesión). */
+    put: (transport: ApiTransport, item: T, baseVersion: number, session: SyncPass) => Promise<{ ok: boolean; status: number; record: T | null }>;
     remove: (transport: ApiTransport, id: string, baseVersion: number) => Promise<{ ok: boolean; status: number; record: T | null }>;
   };
   /** Compara con la descarga también las altas sin enviar de otra cuenta de este equipo (nunca las envía). */
@@ -179,9 +180,10 @@ export function createFullListCollection<T extends Item>(set: Set, get: Get, spe
 
   const sync = createSyncRunner(set, get, {
     feedback: fields.feedback, texts: spec.texts, rerun: spec.rerun,
-    pass: async ({ user, serverUrl, options, ensure, own, token }) => {
+    pass: async (session) => {
+      const { user, serverUrl, options, ensure, own, token } = session;
       const transport = spec.api.transport(serverUrl, token, options);
-      const listed = await spec.api.list(transport);
+      const listed = await spec.api.list(transport, session);
       ensure();
       const remote = new Map(listed.items.map((item) => [item.id, item]));
       const deleted = new Set(listed.deletedIds);
@@ -243,7 +245,7 @@ export function createFullListCollection<T extends Item>(set: Set, get: Get, spe
         // A lost creation ACK or legacy definition must not discard divergent local work.
         if (server && change.baseVersion === 0) { mark(id, server); continue; }
         if (options.pullOnly || foreign) continue;
-        const saved = await spec.api.put(transport, local, change.baseVersion);
+        const saved = await spec.api.put(transport, local, change.baseVersion, session);
         ensure();
         if (saved.ok && saved.record) {
           remote.set(id, saved.record);

@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { ArrowUpRight, Trash2, Unlink } from 'lucide-react';
-import { CLIENT_KINDS, clientContent } from '../../../shared/clients';
+import { CLIENT_KINDS, CLIENT_ROLES, clientContent } from '../../../shared/clients';
+import { useAssetImage } from '../../features/quotations/assetImages';
 import { PROPOSAL_DECISIONS, commercialState } from '../../../shared/proposalCommercial';
 import { contractPriceForTotals } from '../../domain/proposalCompleteness';
 import { useEnergyCalculationMode } from '../../features/application/useApplicationFeatures';
@@ -30,14 +31,20 @@ export function ClientDetailPanel({ client, readOnly }: { client: ClientRecord; 
   const conflict = clientChanges[client.id]?.serverClient;
   const deletedByOther = !!clientChanges[client.id]?.serverDeleted;
   const pending = !!clientChanges[client.id] && !conflict && !deletedByOther;
+  const logo = useAssetImage(client.logo || null);
+  const role = client.role ?? 'cliente';
   return (
     <div className="cl-content">
       <div className="cl-identity">
-        <div><h2>{client.name}</h2><p>{CLIENT_KINDS[client.kind]}{client.taxId ? ` · ${client.taxId}` : ''}{pending ? ' · Cambios pendientes de sincronizar' : ''}</p></div>
+        <div className="cl-identity-main">
+          {logo && <span className="cl-identity-logo"><img src={logo} alt={`Logo de ${client.name}`} /></span>}
+          <div><h2>{client.name}</h2><p>{CLIENT_ROLES[role]} · {CLIENT_KINDS[client.kind]}{client.taxId ? ` · ${client.taxId}` : ''}{pending ? ' · Cambios pendientes de sincronizar' : ''}</p></div>
+        </div>
         {!readOnly && (
           <button type="button" className="cl-danger" onClick={async () => {
               const message = linked.length ? `Se quitará el enlace de ${linked.length} propuesta(s). Sus datos impresos no cambian.` : 'El cliente no tiene propuestas enlazadas.';
-              if (await confirmAction({ title: 'Eliminar cliente', message: `¿Eliminar «${client.name}»? ${message}`, confirmLabel: 'Eliminar cliente', tone: 'danger' }))
+              const noun = role === 'proveedor' ? 'proveedor' : 'cliente';
+              if (await confirmAction({ title: `Eliminar ${noun}`, message: `¿Eliminar «${client.name}»? ${message}`, confirmLabel: `Eliminar ${noun}`, tone: 'danger' }))
                 deleteClientRecord(client.id);
             }}>
             <Trash2 className="h-4 w-4" aria-hidden="true" />
@@ -120,7 +127,7 @@ export function ClientDetailPanel({ client, readOnly }: { client: ClientRecord; 
 
       <ClientQuotationsSection clientId={client.id} />
 
-      <ClientForm key={client.id} initial={clientContent(client)} clients={clients} editingId={client.id} readOnly={readOnly} submitLabel="Guardar cliente"
+      <ClientForm key={client.id} initial={clientContent(client)} clients={clients} editingId={client.id} readOnly={readOnly} submitLabel={role === 'proveedor' ? 'Guardar proveedor' : 'Guardar cliente'}
         onSubmit={(value) => { const result = updateClientRecord(client.id, value); return result.ok ? null : result.error; }} />
     </div>
   );

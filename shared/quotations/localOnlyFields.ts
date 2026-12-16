@@ -1,7 +1,7 @@
 /**
  * Campos de una cotización que una API o un cliente anteriores no conocen y descartan en silencio («solo locales» para
- * ellos): `dismissedSourceDocuments` (la 2.10.0), `alsoSeparate` de cada adjunto (la 2.10.1) y `design.stampId` (la 2.18.0)
- * (docs/QUOTATIONS.md#campos-solo-locales). La API los declara en `GET /api/quotations` (`localOnlyFieldsStored`) y
+ * ellos): `dismissedSourceDocuments` (la 2.10.0), `alsoSeparate` de cada adjunto (la 2.10.1), `design.stampId` (la 2.18.0)
+ * y `client.role`/`client.logo` del destinatario (la 2.19.1) (docs/QUOTATIONS.md#campos-solo-locales). La API los declara en `GET /api/quotations` (`localOnlyFieldsStored`) y
  * los usa (aquí abajo, también `design.stampId`) para no bloquear el cambio de estado de un cliente anterior.
  */
 import type { QuotationContent } from './types.js';
@@ -21,6 +21,14 @@ export function withoutLocalOnlyMissingIn(stored: QuotationContent, incoming: Qu
   if (stored.design?.stampId !== undefined && incoming.design?.stampId === undefined) {
     const { stampId: _missing, ...design } = stored.design;
     out = { ...out, design };
+  }
+  // Destinatario (2.19.2): un cliente anterior rearma `client` solo con las claves que conoce.
+  const recipient = stored.client;
+  const lacksRole = recipient?.role !== undefined && incoming.client?.role === undefined;
+  const lacksLogo = recipient?.logo !== undefined && incoming.client?.logo === undefined;
+  if (lacksRole || lacksLogo) {
+    const { role, logo, ...rest } = recipient;
+    out = { ...out, client: { ...rest, ...(lacksRole || role === undefined ? {} : { role }), ...(lacksLogo || logo === undefined ? {} : { logo }) } };
   }
   const incomingAttachments = new Map((incoming.attachments ?? []).map((a) => [a.id, a]));
   const lacks = (id: string) => { const theirs = incomingAttachments.get(id); return !!theirs && theirs.alsoSeparate === undefined; };

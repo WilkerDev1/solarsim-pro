@@ -6,7 +6,7 @@
  */
 import { ITBIS_RATE } from '../financialRules.js';
 import { roundHalfUp } from './money.js';
-import type { QuotationCurrency } from './types.js';
+import type { QuotationCurrency, QuotationRecipientRole } from './types.js';
 import { shortIsoDate } from '../text.js';
 
 /** Porcentaje de ITBIS derivado de `ITBIS_RATE` (p. ej. 'NN%'), con hasta dos decimales si los tuviera. */
@@ -19,12 +19,19 @@ export function itbisPercentLabel(rate: number = ITBIS_RATE): string {
 
 export const QUOTATION_SHEET_TEXTS = {
   title: 'Cotización', draftNumber: 'Borrador', issueDate: 'Fecha de emisión', validUntil: 'Válida hasta', noValidity: 'Sin fecha',
-  currency: 'Moneda', seller: 'Vendedor', from: 'De', to: 'Para', attention: 'Atención', taxId: 'RNC', clientTaxId: 'RNC / Cédula', phone: 'Tel.',
+  currency: 'Moneda', seller: 'Vendedor', from: 'De', to: 'Para', toClient: 'Cliente', toSupplier: 'Proveedor', attention: 'Atención', taxId: 'RNC', clientTaxId: 'RNC / Cédula', phone: 'Tel.',
   columnNumber: '#', columnDescription: 'Descripción', columnUnitPrice: 'Precio unit.', columnQuantity: 'Cant.', columnTotal: 'Total',
   lineDiscount: 'Desc.', subtotal: 'Subtotal', discount: 'Descuento', itbis: `ITBIS ${itbisPercentLabel()}`, total: 'Total general',
   paymentTerms: 'Condiciones de pago', project: 'Proyecto', notes: 'Notas', continued: '(continuación)', quotedBy: 'Cotizado por',
   receivedBy: 'Recibido por',
 } as const;
+
+/**
+ * Etiqueta del bloque del destinatario: «Cliente» o «Proveedor» según a quién va dirigida; lo guardado sin rol (antes de
+ * 2.19.2) conserva «Para», así una cotización emitida se sigue imprimiendo igual.
+ */
+export const recipientLabel = (role: QuotationRecipientRole | undefined): string =>
+  role === 'proveedor' ? QUOTATION_SHEET_TEXTS.toSupplier : role === 'cliente' ? QUOTATION_SHEET_TEXTS.toClient : QUOTATION_SHEET_TEXTS.to;
 
 const CURRENCY_SYMBOL: Record<QuotationCurrency, string> = { DOP: 'RD$', USD: 'US$' };
 export const currencySymbol = (currency: QuotationCurrency): string => CURRENCY_SYMBOL[currency];

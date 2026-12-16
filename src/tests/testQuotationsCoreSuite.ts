@@ -690,7 +690,7 @@ await section('edición pura', () => {
   assert.equal((setDocumentFields(base, { status: 'issued' } as never) as QuotationContent).status, 'draft', 'el estado no se fija por aquí');
   const printed = valid(setPrintedClient(base, { name: 'Sr. Miguel Bona', attention: 'Sr. Miguel Bona', phone: '829-696-9863' }), 'cliente impreso');
   eq([printed.client.name, printed.client.email, printed.clientId], ['Sr. Miguel Bona', '', undefined]);
-  eq(printedClientFromDirectory({ name: 'Hotel Brisa', taxId: '131123456', phone: '809', email: 'a@b.do', address: 'Calle 1' }), { name: 'Hotel Brisa', attention: '', taxId: '131123456', phone: '809', email: 'a@b.do', address: 'Calle 1' });
+  eq(printedClientFromDirectory({ name: 'Hotel Brisa', taxId: '131123456', phone: '809', email: 'a@b.do', address: 'Calle 1' }), { name: 'Hotel Brisa', attention: '', taxId: '131123456', phone: '809', email: 'a@b.do', address: 'Calle 1', role: 'cliente' });
   // Cambio de moneda: precios y descuentos fijos se convierten; porcentajes intactos; USD→DOP→USD exacto con tasa ≥ 1.
   const priced: QuotationContent = frozen({ ...base, items: [
     { id: 'a', kind: 'item', description: 'A', quantity: 250, unit: 'pies', unitPriceCents: 3920, discountPct: 0, taxable: true }, { id: 'b', kind: 'detail', description: 'B', quantity: 0, unit: '', unitPriceCents: 0, discountPct: 0, taxable: false },

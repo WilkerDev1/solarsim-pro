@@ -189,7 +189,7 @@ export const NewProjectModal: React.FC = () => {
 
           {clients.length > 0 && (
             <div className="client-link-scope client-link-dialog" style={{ width: '100%', boxShadow: 'none', padding: 14, gap: 10 }}>
-              <ClientPicker collapseWhenEmpty label="Cliente del directorio (opcional)" clients={clients} selectedId={directoryClient?.id ?? null} onSelect={selectDirectoryClient} />
+              <ClientPicker collapseWhenEmpty role="cliente" label="Cliente del directorio (opcional)" clients={clients} selectedId={directoryClient?.id ?? null} onSelect={selectDirectoryClient} />
               {directoryClient && (
                 <label style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 8, fontWeight: 400 }}>
                   <input type="checkbox" checked={linkClient} onChange={(e) => setLinkClient(e.target.checked)} style={{ width: 'auto', minHeight: 0, margin: 0 }} />

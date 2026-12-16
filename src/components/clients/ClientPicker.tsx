@@ -1,10 +1,13 @@
 import { useId, useMemo, useState } from 'react';
-import { CLIENT_KINDS } from '../../../shared/clients';
+import { CLIENT_KINDS, CLIENT_ROLES, type ClientRoleFilter } from '../../../shared/clients';
 import type { ClientRecord } from '../../types/client';
 import { filterClients } from '../../utils/clientSummary';
 
-/** Searchable client selector (combobox + listbox). Optionally offers to create a client from the typed name. */
-export function ClientPicker({ clients, selectedId, onSelect, onCreate, label = 'Cliente', className = '', collapseWhenEmpty = false }: {
+/**
+ * Searchable client selector (combobox + listbox). Optionally offers to create a client from the typed name. `role`
+ * narrows the directory (proposals link clients; a quotation may go to a client or a supplier).
+ */
+export function ClientPicker({ clients, selectedId, onSelect, onCreate, label = 'Cliente', className = '', collapseWhenEmpty = false, role = 'all' }: {
   clients: readonly ClientRecord[];
   selectedId: string | null;
   onSelect: (client: ClientRecord | null) => void;
@@ -13,11 +16,12 @@ export function ClientPicker({ clients, selectedId, onSelect, onCreate, label = 
   className?: string;
   /** Lists results only while searching, for compact forms. */
   collapseWhenEmpty?: boolean;
+  role?: ClientRoleFilter;
 }) {
   const id = useId();
   const [query, setQuery] = useState('');
   const [highlight, setHighlight] = useState(0);
-  const matches = useMemo(() => filterClients(clients, query, 'all').slice(0, 8), [clients, query]);
+  const matches = useMemo(() => filterClients(clients, query, 'all', role).slice(0, 8), [clients, query, role]);
   const canCreate = !!onCreate && !!query.trim() && !matches.some((c) => c.name.trim().toLowerCase() === query.trim().toLowerCase());
   const listed = !collapseWhenEmpty || !!query.trim();
   const options = !listed ? [] : [...matches.map((client) => ({ key: client.id, client })), ...(canCreate ? [{ key: '__create', client: null }] : [])];
@@ -44,16 +48,16 @@ export function ClientPicker({ clients, selectedId, onSelect, onCreate, label = 
           if (event.key === 'ArrowUp') { event.preventDefault(); setHighlight((h) => Math.max(h - 1, 0)); }
           if (event.key === 'Enter' && options.length) { event.preventDefault(); choose(highlight); }
         }} />
-      <ul id={`${id}-list`} role="listbox" aria-label="Clientes encontrados" className="client-picker-list" hidden={!listed}>
+      <ul id={`${id}-list`} role="listbox" aria-label={role === 'cliente' ? 'Clientes encontrados' : 'Registros encontrados'} className="client-picker-list" hidden={!listed}>
         {options.map((option, index) => (
           <li key={option.key} id={`${id}-${option.key}`} role="option" aria-selected={index === highlight || option.client?.id === selectedId} data-highlighted={index === highlight || undefined}
             onMouseDown={(event) => { event.preventDefault(); choose(index); }} onMouseEnter={() => setHighlight(index)}>
             {option.client ? (
-              <><span>{option.client.name}</span><small>{[CLIENT_KINDS[option.client.kind], option.client.taxId, option.client.province].filter(Boolean).join(' · ')}</small></>
+              <><span>{option.client.name}</span><small>{[role === 'all' && option.client.role && option.client.role !== 'cliente' ? CLIENT_ROLES[option.client.role] : '', CLIENT_KINDS[option.client.kind], option.client.taxId, option.client.province].filter(Boolean).join(' · ')}</small></>
             ) : <span>Crear cliente «{query.trim()}»</span>}
           </li>
         ))}
-        {!options.length && <li role="presentation" className="client-picker-empty">{clients.length ? 'Sin coincidencias.' : 'Todavía no hay clientes.'}</li>}
+        {!options.length && <li role="presentation" className="client-picker-empty">{clients.length ? 'Sin coincidencias.' : role === 'cliente' ? 'Todavía no hay clientes.' : 'Todavía no hay registros en el directorio.'}</li>}
       </ul>
     </div>
   );

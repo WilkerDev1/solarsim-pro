@@ -104,7 +104,8 @@ test("migration 016 is recorded after 015", async () => {
   ).rows[0].fp;
   await migrateDatabase(pool);
   assert.deepEqual(
-    (await pool.query("SELECT version, name FROM schema_migrations WHERE version >= 15 ORDER BY version")).rows,
+    (await pool.query("SELECT version, name FROM schema_migrations WHERE version BETWEEN 15 AND 16 ORDER BY version"))
+      .rows,
     [
       { version: 15, name: "organization_ai_keys_provider" },
       { version: 16, name: "account_lifecycle" },

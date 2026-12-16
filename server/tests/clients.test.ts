@@ -43,6 +43,7 @@ test("shared validation normalizes optional fields and the tax id", () => {
     ok: true,
     value: {
       kind: "persona",
+      role: "cliente",
       name: "Ana Pérez",
       taxId: "",
       phone: "",
@@ -50,6 +51,7 @@ test("shared validation normalizes optional fields and the tax id", () => {
       address: "",
       province: "",
       notes: "",
+      logo: "",
     },
   });
   for (const invalid of [
