@@ -222,8 +222,9 @@
 .qe-preview-inner { padding: 20px 24px 32px; display: flex; flex-direction: column; gap: 14px; min-height: 100%; }
 .qe-preview-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
 .qe-preview-toolbar h2 { font-size: 15px; font-weight: 650; }
-.qe-pager { display: inline-flex; align-items: center; gap: 4px; font-size: 12.5px; color: var(--qe-muted); font-variant-numeric: tabular-nums; }
-.qe-sheet-area { width: 100%; max-width: 850px; margin: 0 auto; display: flex; justify-content: center; }
+.qe-page-count { display: inline-flex; align-items: center; height: 30px; padding: 0 10px; border: 1px solid var(--qe-border); border-radius: 999px; font-size: 12px; font-weight: 600; color: var(--qe-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* Todas las páginas apiladas, con aire entre hojas para que se lea dónde acaba cada A4. */
+.qe-sheet-area { width: 100%; max-width: 850px; margin: 0 auto; display: flex; flex-direction: column; align-items: center; gap: 20px; }
 .qe-sheet-frame { overflow: hidden; background: #fff; border-radius: 4px; box-shadow: 0 1px 2px rgba(24, 34, 48, 0.08), 0 12px 32px rgba(24, 34, 48, 0.1); flex-shrink: 0; }
 .qe-preview-hint { text-align: center; }
 /* Conmutador «PDF | Correo» de la barra de la vista previa (maqueta EditorCorreo) */

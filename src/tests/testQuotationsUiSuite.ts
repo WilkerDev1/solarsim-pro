@@ -448,28 +448,27 @@ await section('QuotationAttachmentDestinations', async () => {
   }
   // --- (6) Vista previa: páginas de referencia de los anexos, fuera de la exportación ---------------------------------
   {
-    const { QuotationPreview, previewPageLabel } = await import('../components/quotations/editor/QuotationPreview');
+    const { QuotationPreview, previewPageLabel, previewPageCountLabel } = await import('../components/quotations/editor/QuotationPreview');
     const sheet = { ...emptyQuotationContent('2026-11-27'), number: 'COT-2026-0147', signature: null, attachments: [pdfOnly, emailOnly, both] };
-    const preview = (initialPage: number) => renderToStaticMarkup(React.createElement(QuotationPreview, { quotation: sheet, attachments: sheet.attachments, initialPage }));
-    const first = preview(0);
-    assert.match(first, /Página 1 de 1/, 'la hoja cuenta solo sus páginas');
-    assert.match(first, /data-quotation-page="1"/);
-    assert.doesNotMatch(first, /data-quotation-annex-preview/);
-    assert.match(first, /2 adjuntos se ven al final como referencia/);
-    const annex = preview(1);
-    assert.match(annex, /Anexo 1 de 2/, 'numeración propia de los anexos');
-    assert.doesNotMatch(annex, /Página 2 de/, 'no mezcla la numeración de la hoja');
-    assert.match(annex, /data-quotation-annex-preview="1"/);
-    assert.doesNotMatch(annex, /data-quotation-page=/, 'una página de referencia nunca lleva la marca de la hoja');
-    for (const text of ['Vista previa', 'Se añadirá completo al exportar', 'Título solo-pdf', 'solo-pdf.pdf', '3 páginas']) assert.ok(annex.includes(text), `anexo: ${text}`);
-    const second = preview(2);
-    assert.match(second, /Anexo 2 de 2/);
-    assert.ok(second.includes('Título ambos') && second.includes('También va aparte en el correo'));
-    assert.ok(!second.includes('Título solo-correo') && !preview(3).includes('Título solo-correo'), 'solo correo no tiene página de anexo');
+    // Vista previa continua: la hoja y, al final, las páginas de referencia, todas a la vez y en orden.
+    const all = renderToStaticMarkup(React.createElement(QuotationPreview, { quotation: sheet, attachments: sheet.attachments }));
+    const frames = [...all.matchAll(/class="qe-sheet-frame" role="group" aria-label="([^"]+)"/g)].map((m) => m[1]);
+    assert.deepEqual(frames, ['Página 1 de 1', 'Anexo 1 de 2', 'Anexo 2 de 2'], 'cada hoja con su nombre, la hoja cuenta solo sus páginas y los anexos aparte');
+    assert.match(all, /class="qe-page-count"[^>]*>1 página · 2 anexos</, 'la barra dice cuántas páginas hay, sin flechas');
+    assert.ok(!all.includes('Página anterior') && !all.includes('Página siguiente'), 'sin paginador');
+    assert.match(all, /data-quotation-page="1"/);
+    assert.ok(all.indexOf('data-quotation-page="1"') < all.indexOf('data-quotation-annex-preview="1"') && all.indexOf('data-quotation-annex-preview="1"') < all.indexOf('data-quotation-annex-preview="2"'), 'anexos después de la hoja, en orden');
+    assert.match(all, /2 adjuntos se ven al final como referencia/);
+    const annexHtml = all.slice(all.indexOf('data-quotation-annex-preview="1"'));
+    assert.doesNotMatch(annexHtml, /data-quotation-page=/, 'una página de referencia nunca lleva la marca de la hoja');
+    for (const text of ['Vista previa', 'Se añadirá completo al exportar', 'Título solo-pdf', 'solo-pdf.pdf', '3 páginas']) assert.ok(annexHtml.includes(text), `anexo: ${text}`);
+    assert.ok(all.includes('Título ambos') && all.includes('También va aparte en el correo'));
+    assert.ok(!all.includes('Título solo-correo'), 'solo correo no tiene página de anexo');
+    assert.deepEqual([previewPageCountLabel(1, 0), previewPageCountLabel(2, 0), previewPageCountLabel(3, 1)], ['1 página', '2 páginas', '3 páginas · 1 anexo']);
     // Miniatura de una ficha con `thumbnailDataUrl`; páginas por confirmar en una ficha del catálogo.
     const thumb = 'data:image/png;base64,iVBORw0KGgo=';
     const withThumb = renderToStaticMarkup(React.createElement(QuotationPreview, {
-      quotation: sheet, attachments: [attachment('ficha', { origin: 'catalog', pageCount: 0, thumbnailDataUrl: thumb })], initialPage: 1,
+      quotation: sheet, attachments: [attachment('ficha', { origin: 'catalog', pageCount: 0, thumbnailDataUrl: thumb })],
     }));
     assert.ok(withThumb.includes(`src="${thumb}"`) && withThumb.includes('Páginas por confirmar'));
     assert.equal(previewPageLabel(0, 2, 3), 'Página 1 de 2');
@@ -729,12 +728,19 @@ await section('QuotationAttachments', async () => {
   assert.equal(withoutLocalOnlyMissingIn(own, own), own);
   // ── Paginación: la firma con nombre y cargo largos cuenta su altura y el cierre nunca invade el pie ──
   const base = estimateSignaturesHeight('Ana');
-  assert.equal(base, Math.max(SHEET_LAYOUT.signaturesFixed + SHEET_LAYOUT.rowLine, SHEET_LAYOUT.signaturesStamp) + SHEET_LAYOUT.signaturesBottom, 'sin firma, igual que antes');
+  const L = SHEET_LAYOUT;
+  const above = Math.max(L.signaturesArea, L.signaturesStampAbove);
+  assert.equal(base, above + L.signaturesRule + L.rowLine + L.signaturesRoleLine + L.signaturesBottom, 'sin firma: espacio o sello encima de la raya, nombre y «Cotizado por»');
+  // El sello cruza la raya hacia abajo solo lo que ocupan nombre y cargo (nunca baja hasta el relleno inferior) y el
+  // nombre y el cargo caben a su izquierda en la columna del emisor.
+  assert.ok(L.signaturesStamp - L.signaturesStampAbove <= L.signaturesRule + L.rowLine + L.signaturesRoleLine, 'el sello no baja más que nombre y cargo');
+  const column = (L.contentWidth - 64) / 2;
+  assert.ok(L.signaturesNameEm * 13 <= column - L.signaturesStamp - 8 && L.signaturesRoleEm * 11 <= column - L.signaturesStamp - 8, 'nombre y cargo no llegan al sello');
   assert.equal(estimateSignaturesHeight('Ana', { name: 'Idali Candelario', role: 'Ventas' }), base, 'un cargo corto cabe en su renglón');
   const longSigner = { name: 'Idali Candelario de los Santos Rodríguez Martínez', role: 'Gerente comercial y de proyectos fotovoltaicos de la región norte' };
   const tall = estimateSignaturesHeight('Ana', longSigner);
   assert.ok(tall > base, `nombre y cargo largos crecen (${tall} > ${base})`);
-  assert.equal(tall, SHEET_LAYOUT.signaturesFixed - SHEET_LAYOUT.signaturesRoleLine + 2 * SHEET_LAYOUT.signaturesRoleLine + 2 * SHEET_LAYOUT.rowLine + SHEET_LAYOUT.signaturesBottom, 'acotado a dos renglones cada uno');
+  assert.equal(tall, above + L.signaturesRule + 2 * L.signaturesRoleLine + 2 * L.rowLine + L.signaturesBottom, 'acotado a dos renglones cada uno');
   const doc = emptyQuotationContent('2026-11-26', {
     client: { name: 'Hotel', attention: '', taxId: '', phone: '', email: '', address: '' },
     items: Array.from({ length: 14 }, (_, i) => ({ id: `l${i}`, kind: 'item' as const, description: `Línea ${i} con una descripción de equipo`, quantity: 1, unit: 'UD', unitPriceCents: 100_00, discountPct: 0, taxable: true })),
@@ -1450,10 +1456,10 @@ await section('QuotationEmail', async () => {
   const pdfMode = renderToStaticMarkup(React.createElement(QuotationPreview, { quotation: sheet }));
   assert.ok(/role="tablist"[^>]*aria-label="Formato de la vista previa"/.test(pdfMode), 'conmutador con role=tablist');
   assert.ok(/role="tab"[^>]*aria-selected="true"[^>]*>.*?PDF/.test(pdfMode) && /role="tab"[^>]*aria-selected="false"[^>]*>.*?Correo/.test(pdfMode));
-  assert.ok(pdfMode.includes('Página 1 de 1') && pdfMode.includes('data-quotation-page="1"') && pdfMode.includes('Descargar PDF'));
+  assert.ok(pdfMode.includes('aria-label="Página 1 de 1"') && pdfMode.includes('>1 página<') && pdfMode.includes('data-quotation-page="1"') && pdfMode.includes('Descargar PDF'));
   const mailMode = renderToStaticMarkup(React.createElement(QuotationPreview, { quotation: sheet, initialView: 'email' }));
   assert.ok(/role="tab"[^>]*aria-selected="true"[^>]*>.*?Correo/.test(mailMode));
-  assert.ok(!mailMode.includes('Página anterior') && !mailMode.includes('data-quotation-page'), 'sin paginación ni hoja en modo Correo');
+  assert.ok(!mailMode.includes('qe-page-count') && !mailMode.includes('data-quotation-page'), 'sin indicador de páginas ni hoja en modo Correo');
   assert.ok(mailMode.includes('Descargar PDF'), 'el PDF se descarga a mano para adjuntarlo');
   assert.ok(mailMode.includes('Cotización COT-2026-0147 — M&amp;A Electsun SRL'));
   const describedRefs = (html: string) => [...html.matchAll(/aria-(?:describedby|controls|labelledby)="([^"]+)"/g)].flatMap((m) => m[1].split(' '));
