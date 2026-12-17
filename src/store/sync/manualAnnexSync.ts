@@ -2,7 +2,7 @@ import type { AttachedPDFDocument, ProjectSimulation } from '../../types';
 import type { SimulationStore } from '../types';
 import { assetRefHash } from '../../../shared/documentAssets';
 import { featureScope } from '../../../shared/applicationFeatures';
-import { can } from '../../../shared/permissions';
+import { authorizeProposal, can, type PermissionSubject } from '../../../shared/permissions';
 import { QUOTATION_LIBRARY_LIMITS } from '../../../shared/quotations/library';
 import { bytesToDataUrl } from '../../utils/dataUrl';
 import { DocumentAssetService, DocumentAssetUploadError, assetRefFor } from '../../services/documentAssetService';
@@ -41,6 +41,7 @@ export const MANUAL_ANNEX_MESSAGES = {
   missingLocal: 'No recuperable automáticamente: vuelve a adjuntar el PDF',
   reader: 'Solo un editor puede subirlo',
   conflict: 'Otro equipo ya vinculó un archivo distinto a este anexo',
+  locked: 'Propuesta bloqueada: solo un administrador puede subirlo',
 } as const;
 
 export interface ManualAnnexSyncDeps {
@@ -49,6 +50,11 @@ export interface ManualAnnexSyncDeps {
   /** Cuenta de la sesión: lo que dejó otra no se sube. */
   accountId?: string;
   canWrite: boolean;
+  /**
+   * Cuenta de la sesión: con ella se decide por propuesta (`authorizeProposal(…, 'edit')`, con su `lock`). Una propuesta
+   * bloqueada para esta cuenta no sube ni vincula sus anexos (`locked`). Sin `subject` basta `canWrite`.
+   */
+  subject?: PermissionSubject | null;
   projects: readonly ProjectSimulation[];
   /** Bytes del anexo en este equipo (`PDFAttachmentStorage.getAttachment`). */
   attachmentBytes: (attachmentId: string) => Promise<ArrayBuffer | null>;
@@ -80,6 +86,9 @@ const isPdf = (bytes: ArrayBuffer) => bytes.byteLength >= 5 && new TextDecoder()
 const isManual = (att: AttachedPDFDocument) => att.origin !== 'catalog' && !annexAssetId(att);
 const isServerProject = (project: ProjectSimulation, serverUrl: string, organizationId: string) =>
   !project.isDeleted && project.syncStatus === 'synced' && Number.isSafeInteger(project.version) && ownsProject(project, serverUrl, organizationId);
+/** ¿Puede esta cuenta cambiar los anexos de la propuesta? Con `subject`, también según su bloqueo. */
+const mayEditAnnexes = (project: ProjectSimulation, canWrite: boolean, subject: PermissionSubject | null | undefined) =>
+  canWrite && (subject === undefined || authorizeProposal(subject, 'edit', { lock: project.lock, isDeleted: project.isDeleted }).ok);
 
 /** Nombre aceptado por la API: 1–255 caracteres, sin controles ni sustitutos UTF-16 sueltos. */
 export function safeAnnexFileName(name: string | undefined): string {
@@ -90,26 +99,29 @@ export function safeAnnexFileName(name: string | undefined): string {
 }
 
 /** ¿Hay que revisar este anexo en esta pasada? Lo confirmado y lo que espera una acción del usuario, no. */
-export function isManualAnnexDue(entry: ManualAnnexSyncEntry | undefined, canWrite: boolean, now: number, accountId?: string): boolean {
+export function isManualAnnexDue(entry: ManualAnnexSyncEntry | undefined, canWrite: boolean, now: number, accountId?: string, projectVersion?: number): boolean {
   if (!entry) return true;
   const stale = now - Date.parse(entry.updatedAt) >= MANUAL_ANNEX_RECHECK_MS;
-  if (isForeignAnnex(entry, accountId)) return stale && ['pending', 'uploading', 'reader', 'missing_local'].includes(entry.status);
+  if (isForeignAnnex(entry, accountId)) return stale && ['pending', 'uploading', 'reader', 'locked', 'missing_local'].includes(entry.status);
   switch (entry.status) {
     case 'pending': case 'uploading': return true;
     case 'reader': return canWrite || stale;
+    // Bloqueada: otra versión de la propuesta (desbloqueada en el pull) la revisa; la misma, solo pasado el intervalo.
+    case 'locked': return stale || (canWrite && entry.projectVersion !== projectVersion);
     case 'missing_local': return stale;
     default: return false;
   }
 }
 
 /** Anexos manuales por revisar, agrupados por propuesta (en el orden de la lista de propuestas); los de otra cuenta, al final. */
-export function manualAnnexCandidates(projects: readonly ProjectSimulation[], serverUrl: string, organizationId: string, canWrite: boolean, registry: ManualAnnexRegistry, now: number, accountId?: string) {
+export function manualAnnexCandidates(projects: readonly ProjectSimulation[], serverUrl: string, organizationId: string, canWrite: boolean, registry: ManualAnnexRegistry, now: number, accountId?: string, subject?: PermissionSubject | null) {
   const out: Array<{ project: ProjectSimulation; annexes: AttachedPDFDocument[] }> = [];
   const foreign: typeof out = [];
   for (const project of projects) {
     if (!isServerProject(project, serverUrl, organizationId)) continue;
     const entryOf = (att: AttachedPDFDocument) => registry.get(manualAnnexKey(serverUrl, organizationId, project.id, att.id));
-    const due = (project.customization?.attachedPdfs ?? []).filter((att) => isManual(att) && isManualAnnexDue(entryOf(att), canWrite, now, accountId));
+    const writable = mayEditAnnexes(project, canWrite, subject);
+    const due = (project.customization?.attachedPdfs ?? []).filter((att) => isManual(att) && isManualAnnexDue(entryOf(att), writable, now, accountId, project.version));
     for (const [list, theirs] of [[out, false], [foreign, true]] as const) {
       const annexes = due.filter((att) => isForeignAnnex(entryOf(att), accountId) === theirs);
       if (annexes.length) list.push({ project, annexes });
@@ -145,9 +157,12 @@ export async function runManualAnnexSync(deps: ManualAnnexSyncDeps): Promise<Man
   const server = serverBase(deps.serverUrl);
   const report: ManualAnnexSyncReport = { processed: 0, synced: 0, more: false, unsupported: false };
   if ((unsupportedUntil.get(server) ?? 0) > now()) return { ...report, unsupported: true };
-  const groups = manualAnnexCandidates(deps.projects, server, deps.organizationId, deps.canWrite, registry, now(), deps.accountId);
+  const groups = manualAnnexCandidates(deps.projects, server, deps.organizationId, deps.canWrite, registry, now(), deps.accountId, deps.subject);
   for (const { project, annexes } of groups) {
     let links: ProjectAttachmentListResult | null = null;
+    // Por propuesta: bloqueada para esta cuenta, nada se sube ni se vincula (`locked`); lo que ya tiene el servidor vale.
+    const canWrite = mayEditAnnexes(project, deps.canWrite, deps.subject);
+    const lockedOut = deps.canWrite && !canWrite;
     for (const att of annexes) {
       if (report.processed >= max) return { ...report, more: true };
       if (!isCurrent()) return report;
@@ -156,10 +171,13 @@ export async function runManualAnnexSync(deps: ManualAnnexSyncDeps): Promise<Man
       const mark = (status: ManualAnnexSyncState, extra: { sha256?: string; message?: string } = {}) => {
         if (!isCurrent()) return;
         // Sin bytes aquí (o sin poder escribir) no se le atribuye a nadie; con dueño, lo conserva hasta que se suba.
-        const ownerId = status === 'synced' ? undefined : registry.get(key)?.ownerId ?? (status === 'missing_local' || status === 'reader' ? undefined : deps.accountId);
-        registry.set(key, { status, updatedAt: new Date(now()).toISOString(), ...extra, ...(ownerId ? { ownerId } : {}) });
+        const ownerId = status === 'synced' ? undefined : registry.get(key)?.ownerId ?? (status === 'missing_local' || status === 'reader' || status === 'locked' ? undefined : deps.accountId);
+        const version = status === 'locked' ? { projectVersion: project.version } : {};
+        registry.set(key, { status, updatedAt: new Date(now()).toISOString(), ...extra, ...version, ...(ownerId ? { ownerId } : {}) });
         if (status === 'synced') report.synced++;
       };
+      /** Sin poder escribir aquí: bloqueada para esta cuenta, o cuenta de solo lectura. */
+      const markRefused = () => (lockedOut ? mark('locked', { message: MANUAL_ANNEX_MESSAGES.locked }) : mark('reader', { message: MANUAL_ANNEX_MESSAGES.reader }));
       // Lo que ya conoce el servidor de esta propuesta (una consulta por propuesta y pasada).
       links ??= await deps.listLinks(project.id);
       if (!isCurrent()) return report;
@@ -173,21 +191,21 @@ export async function runManualAnnexSync(deps: ManualAnnexSyncDeps): Promise<Man
       const link = links.links.find((item) => item.attachmentId === att.id);
       const foreign = isForeignAnnex(registry.get(key), deps.accountId);
       // Quien no puede escribir y nunca dejó aquí este PDF no tiene nada que comparar: vale el del servidor.
-      if (!deps.canWrite && !registry.get(key)?.ownerId) {
-        if (link) mark('synced', { sha256: link.sha256 }); else mark('reader', { message: MANUAL_ANNEX_MESSAGES.reader });
+      if (!canWrite && !registry.get(key)?.ownerId) {
+        if (link) mark('synced', { sha256: link.sha256 }); else markRefused();
         continue;
       }
       const bytes = await deps.attachmentBytes(att.id).catch(() => null);
       if (!isCurrent()) return report;
       if (!bytes) {
         if (link) mark('synced', { sha256: link.sha256 });
-        else if (deps.canWrite) mark('missing_local', { message: MANUAL_ANNEX_MESSAGES.missingLocal });
-        else mark('reader', { message: MANUAL_ANNEX_MESSAGES.reader });
+        else if (canWrite) mark('missing_local', { message: MANUAL_ANNEX_MESSAGES.missingLocal });
+        else markRefused();
         continue;
       }
-      if (!link && (foreign || !deps.canWrite)) {
+      if (!link && (foreign || !canWrite)) {
         // El de otra cuenta espera a la suya.
-        if (foreign) mark('pending'); else mark('reader', { message: MANUAL_ANNEX_MESSAGES.reader });
+        if (foreign) mark('pending'); else markRefused();
         continue;
       }
       const tooLarge = bytes.byteLength > MAX_MANUAL_ANNEX_BYTES;
@@ -221,6 +239,8 @@ export async function runManualAnnexSync(deps: ManualAnnexSyncDeps): Promise<Man
         case 'conflict': mark('conflict', { sha256: put.link?.sha256, message: MANUAL_ANNEX_MESSAGES.conflict }); break;
         case 'rejected': mark('rejected', { message: MANUAL_ANNEX_MESSAGES.rejected }); break;
         case 'forbidden': mark('reader', { message: MANUAL_ANNEX_MESSAGES.reader }); break;
+        // Bloqueada en el servidor antes de que esta copia lo supiera: rechazo, sin reintentar hasta otra versión.
+        case 'locked': mark('locked', { message: MANUAL_ANNEX_MESSAGES.locked }); break;
         case 'unknown_asset': deps.forgetUploaded?.(sha256); mark('pending'); break;
         case 'not_ready': mark('pending', { message: put.message }); break;
         case 'unsupported':
@@ -264,7 +284,7 @@ export function requestManualAnnexSync(getState: () => ManualAnnexSyncHost): Pro
       const links = ProjectAttachmentSyncService.transport(serverUrl, token);
       const assets = DocumentAssetService.transport(serverUrl, token);
       const report = await runManualAnnexSync({
-        serverUrl, organizationId, accountId: currentUser.id, canWrite: can(currentUser, 'proposals', 'edit'), projects: getState().projects, isCurrent,
+        serverUrl, organizationId, accountId: currentUser.id, canWrite: can(currentUser, 'proposals', 'edit'), subject: currentUser, projects: getState().projects, isCurrent,
         attachmentBytes: (id) => PDFAttachmentStorage.getAttachment(id),
         listLinks: (projectId) => ProjectAttachmentSyncService.list(links, projectId),
         putLink: (projectId, attachmentId, input) => ProjectAttachmentSyncService.put(links, projectId, attachmentId, input),
