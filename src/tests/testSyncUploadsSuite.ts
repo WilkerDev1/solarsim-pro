@@ -425,6 +425,7 @@ await section('ManualAnnexSync', async () => {
       return fault('put', () => {
         if (role === 'LECTOR') return Response.json({ error: 'Permisos insuficientes' }, { status: 403 });
         if (!project) return Response.json({ error: 'Proyecto no encontrado' }, { status: 404 });
+        if (project.lock && role !== 'ADMIN') return Response.json({ error: 'Propuesta bloqueada', code: 'proposal_locked' }, { status: 409 });
         const body = JSON.parse(String(init.body));
         assert.equal(body.baseVersion, 0, 'CAS contra ausencia');
         if (!manualIds(project).includes(attachmentId)) return Response.json({ error: 'sin anexo', code: 'attachment_not_in_project' }, { status: 409 });
@@ -473,7 +474,7 @@ await section('ManualAnnexSync', async () => {
     const scope = `${SERVER}|${ORG}|${name}`;
     let now = T0;
     const deps = (projects: ProjectSimulation[], extra: Partial<ManualAnnexSyncDeps> = {}): ManualAnnexSyncDeps => ({
-      serverUrl: SERVER, organizationId: ORG, canWrite: role !== 'LECTOR', projects, registry, now: () => now,
+      serverUrl: SERVER, organizationId: ORG, canWrite: role !== 'LECTOR', subject: { role }, projects, registry, now: () => now,
       attachmentBytes: async (id) => local.get(id) ?? null,
       listLinks: (projectId) => ProjectAttachmentSyncService.list(links, projectId),
       putLink: (projectId, attachmentId, input) => ProjectAttachmentSyncService.put(links, projectId, attachmentId, input),
@@ -672,6 +673,58 @@ await section('ManualAnnexSync', async () => {
     const fresh = createDevice(server, 'LECTOR', 'R2');
     assert.equal(text(await fresh.resolver('p-role')(annex('att-r'))), '%PDF-1.7 original', 'Descarga bajo demanda para LECTOR');
     assert.equal(server.calls.filter((call) => call.startsWith('LECTOR') && / (POST|PUT) /.test(call)).length, 0);
+  }
+  // 8b. Propuesta bloqueada (ADR 0016): un no ADMIN no sube ni vincula su PDF y no la vuelve a consultar en cada pasada;
+  // si el servidor ya lo tiene, queda «synced». Al desbloquearse (versión nueva) se sube enseguida.
+  {
+    const lock = { lockedAt: '2026-12-03T00:00:00.000Z', lockedById: 'admin', lockedByName: 'Admin' };
+    const server = createApi();
+    const project = proposal('p-lock', [annex('att-l')], { lock });
+    server.projects.set(project.id, project);
+    const editor = createDevice(server, 'EDITOR', 'L1');
+    editor.local.set('att-l', pdf('bloqueada'));
+    await editor.run([project]);
+    assert.equal(editor.state('p-lock', 'att-l'), 'locked');
+    assert.match(editor.registry.get(manualAnnexKey(SERVER, ORG, 'p-lock', 'att-l'))!.message ?? '', /bloqueada/);
+    assert.deepEqual(writes(server), [], 'El editor no sube ni vincula en una bloqueada');
+    const calls = server.calls.length;
+    await editor.run([project]);
+    assert.equal(server.calls.length, calls, '«locked» no se vuelve a consultar en cada pasada');
+    const admin = createDevice(server, 'ADMIN', 'L2');
+    admin.local.set('att-l', pdf('bloqueada'));
+    await admin.run([project]);
+    assert.equal(admin.state('p-lock', 'att-l'), 'synced', 'El ADMIN sí vincula');
+    editor.advance(MANUAL_ANNEX_RECHECK_MS);
+    await editor.run([project]);
+    assert.equal(editor.state('p-lock', 'att-l'), 'synced', 'Con el vínculo en el servidor queda sincronizado');
+    // Otro anexo, ya desbloqueada (versión nueva del pull): sale enseguida.
+    const second = proposal('p-lock2', [annex('att-l2')], { lock });
+    server.projects.set(second.id, second);
+    editor.local.set('att-l2', pdf('segundo'));
+    await editor.run([second]);
+    assert.equal(editor.state('p-lock2', 'att-l2'), 'locked');
+    const opened = { ...second, lock: undefined, version: 4, baseVersion: 4 };
+    server.projects.set(second.id, opened);
+    await editor.run([opened]);
+    assert.equal(editor.state('p-lock2', 'att-l2'), 'synced', 'Desbloqueada, se sube sin esperar el intervalo');
+  }
+  // 8c. Carrera: la copia local aún no sabe del bloqueo y el servidor responde 409 proposal_locked: rechazo sin bucle.
+  {
+    const lock = { lockedAt: '2026-12-03T00:00:00.000Z', lockedById: 'admin', lockedByName: 'Admin' };
+    const server = createApi();
+    const project = proposal('p-race', [annex('att-race')]);
+    server.projects.set(project.id, { ...project, lock });
+    const editor = createDevice(server, 'EDITOR', 'L3');
+    editor.local.set('att-race', pdf('carrera'));
+    await editor.run([project]);
+    assert.equal(editor.state('p-race', 'att-race'), 'locked', '409 proposal_locked marca el anexo como bloqueado');
+    assert.equal(server.links.size, 0);
+    const puts = () => server.calls.filter((call) => / PUT /.test(call)).length;
+    const before = puts();
+    await editor.run([project]);
+    await editor.run([project]);
+    assert.equal(puts(), before, 'No reintenta el vínculo en bucle');
+    assert.equal(text(editor.local.get('att-race')!), '%PDF-1.7 carrera', 'Los bytes locales siguen intactos');
   }
   // 9. API anterior (404 en la ruta nueva) o rollback: queda pendiente, sin errores ni pérdida local, con espera.
   {

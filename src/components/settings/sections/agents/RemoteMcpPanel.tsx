@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Copy, KeyRound, Trash2 } from 'lucide-react';
 import type { AgentAccessStatus, AgentActivityEntry, AgentGrantSummary, AgentScope } from '../../../../../shared/agentAccess';
-import { canAdminister, canWrite } from '../../../../../shared/permissions';
+import { isAdministrator, LEVEL_LABELS, MODULE_LABELS, PERMISSION_MODULES, subjectPermissions, type ModulePermissions } from '../../../../../shared/permissions';
 import { buildRemoteMcpSnippets } from '../../../../features/agentTools/remoteMcpSnippets';
 import { AgentAccessService } from '../../../../services/agentAccessService';
 import { useSimulationStore } from '../../../../store/useSimulationStore';
@@ -12,9 +12,24 @@ const field = 'rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-sm t
 const date = (iso: string | null) => (iso ? new Date(iso).toLocaleString('es-DO', { dateStyle: 'medium', timeStyle: 'short' }) : '—');
 const SCOPE_LABEL: Record<AgentScope, string> = { read: 'Solo lectura', write: 'Lectura y borradores' };
 
+/** Niveles que tendrá un token con ese alcance: los de la cuenta, con `read` pasando Editar a Ver (como la API, ADR 0016). */
+export function tokenReach(permissions: ModulePermissions, scope: AgentScope): ModulePermissions {
+  return subjectPermissions({ permissions, agentScope: scope });
+}
+/** El alcance `write` solo se emite con Editar en algún módulo. */
+export const canIssueWriteScope = (permissions: ModulePermissions): boolean => PERMISSION_MODULES.some((module) => permissions[module] === 'edit');
+/** «Propuestas: Ver · Catálogo y proveedores: Editar…» (solo los módulos con acceso) y los que quedan fuera. */
+function describeReach(reach: ModulePermissions): { reached: string; excluded: string } {
+  return {
+    reached: PERMISSION_MODULES.filter((m) => reach[m] !== 'none').map((m) => `${MODULE_LABELS[m]}: ${LEVEL_LABELS[reach[m]]}`).join(' · '),
+    excluded: PERMISSION_MODULES.filter((m) => reach[m] === 'none').map((m) => MODULE_LABELS[m]).join(', '),
+  };
+}
+
 export interface RemoteMcpPanelViewProps {
   signedIn: boolean;
-  canWriteRole: boolean;
+  /** Niveles por módulo de la cuenta: deciden si se ofrece el alcance `write` y qué alcanzará el token. */
+  permissions: ModulePermissions;
   status: AgentAccessStatus | null;
   grants: AgentGrantSummary[];
   activity: AgentActivityEntry[];
@@ -30,9 +45,13 @@ export interface RemoteMcpPanelViewProps {
 }
 
 export const RemoteMcpPanelView: React.FC<RemoteMcpPanelViewProps> = (props) => {
-  const { signedIn, canWriteRole, status, grants, activity, newToken, busy, error, message } = props;
+  const { signedIn, permissions, status, grants, activity, newToken, busy, error, message } = props;
+  const canWriteRole = canIssueWriteScope(permissions);
   const [name, setName] = useState('');
-  const [scope, setScope] = useState<AgentScope>('read');
+  const [chosenScope, setScope] = useState<AgentScope>('read');
+  // Si la cuenta pierde Editar en todos los módulos mientras el formulario está abierto, el alcance vuelve a lectura.
+  const scope: AgentScope = canWriteRole ? chosenScope : 'read';
+  const reach = describeReach(tokenReach(permissions, scope));
   const [days, setDays] = useState(90);
   const snippets = useMemo(() => (status?.mcpUrl ? buildRemoteMcpSnippets(status.mcpUrl) : null), [status?.mcpUrl]);
   const header = (
@@ -95,6 +114,9 @@ export const RemoteMcpPanelView: React.FC<RemoteMcpPanelViewProps> = (props) => 
               </select>
             </label>
             <button type="submit" disabled={busy || !name.trim()} className={button}><KeyRound className="h-3.5 w-3.5" />Crear token personal</button>
+            <p className="basis-full text-xs text-slate-500 dark:text-zinc-400" data-token-reach="">
+              Este acceso alcanzará: {reach.reached || 'ningún módulo'}.{reach.excluded ? ` Sin acceso: ${reach.excluded}.` : ''} Sigue los permisos de tu cuenta: si un administrador los cambia, el token los sigue.
+            </p>
           </form>
         )}
 
@@ -163,7 +185,7 @@ export const RemoteMcpPanel: React.FC = () => {
       const next = await AgentAccessService.status(transport);
       setStatus(next);
       if (!next.enabled) return;
-      const [g, a] = await Promise.all([AgentAccessService.grants(transport), AgentAccessService.activity(transport, canAdminister(user))]);
+      const [g, a] = await Promise.all([AgentAccessService.grants(transport), AgentAccessService.activity(transport, isAdministrator(user))]);
       setGrants(g);
       setActivity(a);
       setError(undefined);
@@ -176,7 +198,7 @@ export const RemoteMcpPanel: React.FC = () => {
   };
 
   return (
-    <RemoteMcpPanelView signedIn={signedIn} canWriteRole={Boolean(user) && canWrite(user)} status={status} grants={grants} activity={activity} newToken={newToken} busy={busy} error={error} message={message} onCopy={copy}
+    <RemoteMcpPanelView signedIn={signedIn} permissions={subjectPermissions(user ?? { role: null })} status={status} grants={grants} activity={activity} newToken={newToken} busy={busy} error={error} message={message} onCopy={copy}
       onDismissToken={() => setNewToken(undefined)} onCreate={async (input) => {
         if (!transport) return;
         setBusy(true);

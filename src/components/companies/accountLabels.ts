@@ -1,8 +1,8 @@
-import { normalizeRole } from '../../../shared/permissions';
+import { normalizeRole, type AccountRole } from '../../../shared/permissions';
 import type { CloudAccessReason } from '../../features/session/cloudAccess';
 import type { UserRole } from '../../types';
 
-export const roleLabel = (role: UserRole): string => ({ ADMIN: 'Administrador', EDITOR: 'Editor', LECTOR: 'Lector' } as Record<string, string>)[normalizeRole(role)] ?? role;
+export const roleLabel = (role: UserRole | AccountRole): string => ({ ADMIN: 'Administrador', EDITOR: 'Editor', LECTOR: 'Lector', CATALOGO: 'Catálogo' } as Record<string, string>)[normalizeRole(role)] ?? role;
 
 /** Iniciales de las dos primeras palabras del nombre. */
 export const initials = (name: string): string => name.trim().split(/\s+/).slice(0, 2).map((word) => word.charAt(0).toLocaleUpperCase('es')).join('') || '?';

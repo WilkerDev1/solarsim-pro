@@ -5,6 +5,8 @@ import { readConfig } from "../src/config.js";
 import { testConfig } from "./helpers.js";
 import { REMOTE_TOOL_NAMES } from "../src/tools.js";
 import { AGENT_TOOL_DEFINITIONS } from "../../shared/agentTools/definitions.js";
+import { agentToolPermission } from "../../shared/agentTools/toolPermissions.js";
+import { ROLE_MODULE_DEFAULTS } from "../../shared/permissions.js";
 
 const PAT = "ssm_pat_" + "a".repeat(43);
 const config = testConfig();
@@ -18,7 +20,7 @@ interface Seen {
 /** Synthetic API: no network. `routes` answer by "METHOD path". */
 function fakeApi(
   routes: Record<string, (body: any) => [number, unknown]>,
-  identity = { scope: "write", role: "EDITOR", userName: "Ana" },
+  identity: Record<string, unknown> = { scope: "write", role: "EDITOR", userName: "Ana" },
 ) {
   const seen: Seen[] = [];
   const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
@@ -628,4 +630,172 @@ test("precios: get_price_history devuelve los proveedores del historial y un res
       latestObservedAt: "2026-07-01T12:00:00.000Z",
     },
   ]);
+});
+
+const CATALOG_TOOLS = ["get_equipment", "get_price_history", "get_tariffs", "list_supplier_offers", "search_equipment"];
+const READ_TOOLS = [
+  "get_client",
+  "get_equipment",
+  "get_price_history",
+  "get_project",
+  "get_tariffs",
+  "list_supplier_offers",
+  "search_clients",
+  "search_equipment",
+  "search_projects",
+];
+async function listedNames(identity: Record<string, unknown>) {
+  const app = createMcpApp({ config, fetch: fakeApi({}, identity).fetchImpl });
+  const tools = (await rpc(app, { jsonrpc: "2.0", id: 1, method: "tools/list" })).body.result.tools;
+  return tools.map((t: any) => t.name).sort();
+}
+
+test("permisos: cada herramienta remota tiene módulo y nivel; las de lectura piden Ver", () => {
+  for (const name of REMOTE_TOOL_NAMES) {
+    const entry = agentToolPermission(name);
+    assert.ok(entry, `${name} sin entrada en AGENT_TOOL_PERMISSIONS`);
+    const shared = AGENT_TOOL_DEFINITIONS.find((d) => d.name === name)!;
+    assert.equal(entry.level, shared.kind === "read" ? "view" : "edit", name);
+  }
+});
+
+test("permisos: una cuenta CATALOGO solo ve catálogo y tarifas, y la API nunca recibe lo demás", async () => {
+  const identity = { scope: "write", role: "CATALOGO", userName: "Cata", permissions: ROLE_MODULE_DEFAULTS.CATALOGO };
+  assert.deepEqual(await listedNames(identity), CATALOG_TOOLS);
+  const { fetchImpl, seen } = fakeApi(
+    {
+      "GET /api/equipment": () => [200, { items: [], deletedIds: [] }],
+      "GET /api/equipment-prices/generic": () => [200, { prices: {} }],
+      "GET /api/tariffs": () => [200, { matrix: null }],
+    },
+    identity,
+  );
+  const app = createMcpApp({ config, fetch: fetchImpl });
+  for (const [name, args, module] of [
+    ["search_projects", { query: "" }, /Propuestas/],
+    ["get_project", { id: "p1" }, /Propuestas/],
+    ["search_clients", { query: "" }, /Clientes/],
+    ["create_client", { name: "X" }, /Clientes/],
+    ["link_proposal_to_client", { proposalId: "p1", clientId: null }, /Propuestas/],
+  ] as const) {
+    const r = await rpc(app, call(1, name, args));
+    assert.equal(r.body.result.isError, true, name);
+    assert.equal(r.body.result.structuredContent.code, "module_forbidden", name);
+    assert.match(r.body.result.structuredContent.message, module, name);
+    assert.match(r.body.result.structuredContent.message, /administrador/, name);
+  }
+  assert.ok(!seen.some((s) => /\/api\/(projects|clients)/.test(s.url)), "nunca pregunta a la API por lo que no ve");
+  for (const name of ["search_equipment", "get_tariffs", "list_supplier_offers"]) {
+    const r = await rpc(app, call(2, name, {}));
+    assert.equal(r.body.result.structuredContent.status, "ok", name);
+  }
+  // Un token read de CATALOGO sigue siendo CATALOGO: las mismas cinco de lectura.
+  assert.deepEqual(
+    await listedNames({
+      scope: "read",
+      role: "CATALOGO",
+      userName: "Cata",
+      permissions: { proposals: "none", quotations: "none", clients: "none", catalog: "view", tariffs: "view" },
+    }),
+    CATALOG_TOOLS,
+  );
+});
+
+test("permisos: excepciones por módulo de la cuenta y recorte del alcance read", async () => {
+  const editorWith = (overrides: Record<string, string>, scope = "write") => ({
+    scope,
+    role: "EDITOR",
+    userName: "Ana",
+    permissions: { ...ROLE_MODULE_DEFAULTS.EDITOR, ...overrides },
+  });
+  // Clientes = Ver: consulta y enlaza, pero no crea ni edita clientes.
+  const clientsView = editorWith({ clients: "view" });
+  assert.deepEqual(await listedNames(clientsView), [...READ_TOOLS, "link_proposal_to_client"].sort());
+  const app = createMcpApp({ config, fetch: fakeApi({}, clientsView).fetchImpl });
+  const denied = await rpc(app, call(1, "create_client", { name: "X" }));
+  assert.equal(denied.body.result.structuredContent.code, "forbidden");
+  // Clientes = Sin acceso: tampoco enlaza (pide Ver en clientes).
+  const noClients = editorWith({ clients: "none" });
+  assert.deepEqual(
+    await listedNames(noClients),
+    READ_TOOLS.filter((n) => !["get_client", "search_clients"].includes(n)),
+  );
+  const noLink = await rpc(
+    createMcpApp({ config, fetch: fakeApi({}, noClients).fetchImpl }),
+    call(2, "link_proposal_to_client", { proposalId: "p1", clientId: null }),
+  );
+  assert.equal(noLink.body.result.structuredContent.code, "module_forbidden");
+  assert.match(noLink.body.result.structuredContent.message, /Clientes/);
+  // Propuestas = Sin acceso: catálogo, tarifas y clientes (la dependencia no obliga a nada más).
+  assert.deepEqual(
+    await listedNames(editorWith({ proposals: "none", quotations: "none" })),
+    [...CATALOG_TOOLS, "create_client", "get_client", "search_clients", "update_client"].sort(),
+  );
+  // Alcance read: aunque la API mandara Editar, el token solo consulta.
+  assert.deepEqual(await listedNames(editorWith({}, "read")), READ_TOOLS);
+});
+
+test("permisos: una API anterior sin `permissions` decide por el rol", async () => {
+  const all = [...REMOTE_TOOL_NAMES].sort();
+  assert.deepEqual(await listedNames({ scope: "write", role: "ADMIN", userName: "A" }), all);
+  assert.deepEqual(await listedNames({ scope: "write", role: "EDITOR", userName: "A" }), all);
+  assert.deepEqual(await listedNames({ scope: "read", role: "LECTOR", userName: "A" }), READ_TOOLS);
+  assert.deepEqual(await listedNames({ scope: "write", role: "VIEWER", userName: "A" }), READ_TOOLS);
+  assert.deepEqual(await listedNames({ scope: "write", role: "CATALOGO", userName: "A" }), CATALOG_TOOLS);
+  assert.deepEqual(await listedNames({ scope: "write", role: "SUPERUSER", userName: "A" }), []);
+  // `permissions` que no es un objeto no amplía nada: decide el rol.
+  assert.deepEqual(
+    await listedNames({ scope: "read", role: "LECTOR", userName: "A", permissions: "edit" }),
+    READ_TOOLS,
+  );
+});
+
+test("permisos: un 403 module_forbidden y una propuesta bloqueada de la API se explican en español", async () => {
+  const { fetchImpl } = fakeApi({
+    "GET /api/clients": () => [403, { error: "Permisos insuficientes", code: "module_forbidden" }],
+    "GET /api/projects/p1": () => [200, { project: { id: "p1", version: 4 } }],
+    "PUT /api/projects/p1/client-link": () => [
+      409,
+      { error: "La propuesta está bloqueada por un administrador.", code: "proposal_locked", serverVersion: 4 },
+    ],
+    "GET /api/projects/p2": () => [200, { project: { id: "p2", version: 2 } }],
+    "PUT /api/projects/p2/client-link": () => [
+      409,
+      { error: "La propuesta está en la papelera.", code: "proposal_trashed" },
+    ],
+  });
+  const app = createMcpApp({ config, fetch: fetchImpl });
+  const forbidden = (await rpc(app, call(1, "search_clients", { query: "" }))).body.result.structuredContent;
+  assert.equal(forbidden.code, "module_forbidden");
+  assert.match(forbidden.message, /no tiene acceso/);
+  assert.match(forbidden.message, /administrador/);
+  assert.doesNotMatch(forbidden.message, /^Permisos insuficientes$/);
+  const locked = (await rpc(app, call(2, "link_proposal_to_client", { proposalId: "p1", clientId: null }))).body.result
+    .structuredContent;
+  assert.equal(locked.code, "proposal_locked");
+  assert.match(locked.message, /bloqueada por un administrador/);
+  assert.doesNotMatch(locked.message, /reintenta/, "un bloqueo no se resuelve reintentando");
+  const trashed = (await rpc(app, call(3, "link_proposal_to_client", { proposalId: "p2", clientId: null }))).body.result
+    .structuredContent;
+  assert.equal(trashed.code, "proposal_trashed");
+  assert.match(trashed.message, /papelera/);
+});
+
+test("permisos: get_client sin acceso a Propuestas devuelve el cliente sin pedir sus propuestas", async () => {
+  const { fetchImpl, seen } = fakeApi(
+    { "GET /api/clients": () => [200, { clients: [{ id: "c1", kind: "empresa", name: "Hotel Brisa", version: 1 }] }] },
+    {
+      scope: "write",
+      role: "EDITOR",
+      userName: "Ana",
+      permissions: { ...ROLE_MODULE_DEFAULTS.EDITOR, proposals: "none", quotations: "none" },
+    },
+  );
+  const app = createMcpApp({ config, fetch: fetchImpl });
+  const result = (await rpc(app, call(1, "get_client", { id: "c1" }))).body.result.structuredContent;
+  assert.equal(result.status, "ok");
+  assert.equal(result.data.client.name, "Hotel Brisa");
+  assert.equal(result.data.proposals, undefined);
+  assert.match(result.data.note, /Propuestas/);
+  assert.ok(!seen.some((s) => s.url.startsWith("/api/projects")));
 });

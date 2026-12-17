@@ -83,7 +83,7 @@ export interface DefaultSimulationSettings {
  */
 export type AppView = 'dashboard' | 'simulator' | 'pdf-preview' | 'project-hub' | 'companies-hub' | 'clients-hub' | 'quotations-hub' | 'quotation-editor' | 'quotation-library';
 /** Pestañas del modal de Ajustes. `agents` agrupa permisos, actividad y conexión MCP. `home` es el índice de Ajustes en el móvil (en escritorio, Cuenta). */
-export type SettingsTab = 'home' | 'sync' | 'account' | 'share' | 'ai' | 'equipment' | 'cloudflare' | 'features' | 'agents';
+export type SettingsTab = 'home' | 'sync' | 'account' | 'share' | 'ai' | 'equipment' | 'tariffs' | 'cloudflare' | 'features' | 'agents';
 
 export interface CommitProjectEditsOptions extends ApplyProjectEditsOptions {
   source: ProjectEditSource;
@@ -429,8 +429,6 @@ export interface UISlice {
 
   sidebarTheme: 'dark' | 'light';
   sidebarWidth: number;
-  dashboardViewMode: 'cards' | 'list';
-  setDashboardViewMode: (mode: 'cards' | 'list') => void;
 
   openNewProjectModal: () => void;
   closeNewProjectModal: () => void;
@@ -514,6 +512,11 @@ export interface VersionHistorySlice {
    * historial como un cambio más.
    */
   restoreProjectFromHistory: (projectId: string, entryId: string) => Promise<{ success: boolean; error?: string }>;
+  /**
+   * Bloquea o desbloquea una propuesta en la nube (ADR 0016, solo ADMIN): `PUT /api/projects/:id/lock` con CAS sobre su
+   * `baseVersion`. Con cambios sin subir sincroniza antes; si la nube cambió, recarga la propuesta y reintenta una vez.
+   */
+  setProposalLock: (projectId: string, locked: boolean) => Promise<{ success: boolean; error?: string }>;
   setActiveConflict: (conflict: ProjectConflictInfo | null) => void;
   /**
    * `accept_server` con cambios de contenido en este equipo los guarda antes como una copia (propuesta nueva enlazada) salvo
@@ -610,6 +613,7 @@ import { FeatureSettingsSlice } from './slices/featureSettingsSlice';
 import type { OrganizationAiKeySlice } from './slices/organizationAiKeySlice';
 import { AgentSlice } from './slices/agentSlice';
 import { EquipmentPriceSlice } from './slices/equipmentPriceSlice';
+import type { ModulePermissionsSlice } from './slices/modulePermissionsSlice';
 
 export type SimulationStore = ProjectSlice &
   EquipmentSlice &
@@ -629,7 +633,8 @@ export type SimulationStore = ProjectSlice &
   OrganizationAiKeySlice &
   AgentSlice &
   LocalImportSlice &
-  EquipmentPriceSlice;
+  EquipmentPriceSlice &
+  ModulePermissionsSlice;
 
 export type SimulationState = SimulationStore;
 export type SimulationSlice<T> = StateCreator<SimulationStore, [], [], T>;

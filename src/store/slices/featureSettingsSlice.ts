@@ -1,4 +1,4 @@
-import { isAdminRole } from '../../../shared/permissions';
+import { isAdministrator } from '../../../shared/permissions';
 import { ApplicationFeatureSettings, DEFAULT_FEATURE_SETTINGS, featureScope, normalizeFeatureSettings, OrganizationFeaturePolicy, pickFeatureSettings } from '../../../shared/applicationFeatures';
 import { organizationManagedFeatures } from '../../features/application/featurePolicy';
 import { requestFeaturePolicy } from '../../services/featurePolicyService';
@@ -32,7 +32,7 @@ export const createFeatureSettingsSlice: SimulationSlice<FeatureSettingsSlice> =
     const release = () => { if (get().featurePolicyRequest === mine) set({ featurePolicyRequest: null }); };
     try {
       const confirmed = get().organizationFeaturePolicies[scope];
-      if (settings && !isAdminRole(currentUser.role)) throw new Error('Solo un administrador puede cambiar esta configuración.');
+      if (settings && !isAdministrator(currentUser)) throw new Error('Solo un administrador puede cambiar esta configuración.');
       if (settings && !confirmed) throw new Error('Consulta primero la configuración del servidor.');
       const policy = await requestFeaturePolicy(serverUrl, authToken, currentUser.organizationId, settings ? { settings: pickFeatureSettings(normalizeFeatureSettings(settings), organizationManagedFeatures(confirmed)), baseVersion: confirmed.version } : undefined, options);
       if (!stillCurrent()) return release();

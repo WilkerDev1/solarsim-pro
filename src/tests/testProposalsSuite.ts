@@ -2,7 +2,8 @@
 // restaura store, fetch y localStorage entre secciones.
 import { isolateStore, section, suite } from './support/testKitB';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { registerHooks } from 'node:module';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { normalizeProposalDraft } from '../../shared/aiProposal';
@@ -29,6 +30,7 @@ import { createQuotationFromProposal } from '../features/quotations/proposalConv
 import { ALL_CONVERSION_BLOCKS } from '../features/quotations/proposalSource';
 import { createProposalAttachmentResolver } from '../services/proposalAttachmentResolver';
 import { DEFAULT_SIMULATION_SETTINGS, DEFAULT_TARGET_MARGIN_PCT } from '../store/defaultSimulationSettings';
+import { hydrateSimulationStore } from '../store/persistence/hydrateSimulationStore';
 import { serializeSimulationStore } from '../store/persistence/serializeSimulationStore';
 import { DEFAULT_AGENT_POLICY } from '../store/slices/agentSlice';
 import { projectDifferences } from '../store/sync/projectDifferences';
@@ -998,6 +1000,66 @@ await section('ProposalPresentation', async () => {
   assert.equal(getTariffDisplayName('CEPM', 'MTD2'), 'RMT-1 (Media Tensión con Demanda)');
   assert.equal(getTariffDisplayName('CEPM', 'OTRA'), 'OTRA');
   assert.equal(getTariffDisplayName('CEPM', ''), '');
+});
+
+// Fase de permisos P0: la vista de tarjetas desaparece. Inicio muestra siempre la lista (tabla en escritorio, filas
+// apiladas en el shell móvil), que hereda lo que solo enseñaban las tarjetas: el cliente enlazado del directorio y el ⓘ
+// discreto de «Incompleta». La preferencia `dashboardViewMode` ya no existe: ni se guarda ni revive al hidratar.
+await section('ProposalListOnly', async () => {
+  // Los componentes importan hojas de estilo; node solo necesita que no existan.
+  registerHooks({ load: (url, context, next) => url.endsWith('.css') ? { format: 'module', source: '', shortCircuit: true } : next(url, context) });
+  const { DashboardView } = await import('../components/dashboard/DashboardView');
+  const { ProjectDocumentList } = await import('../components/dashboard/ProjectDocumentList');
+  const make = (id: string, name: string, extra: Partial<ProjectSimulation> = {}): ProjectSimulation => ({
+    ...structuredClone(BENCHMARK_PROJECT), id, client: { ...BENCHMARK_PROJECT.client, name, projectId: `SP-${id}` }, ...extra,
+  });
+  const linked = make('lst-1', 'Residencial Vista Sol', { clientId: 'cli-1' });
+  const incomplete = make('lst-2', 'Colmado La Esquina', { monthlyConsumption: [] });
+  const orphan = make('lst-3', 'Ferretería Duarte', { clientId: 'cli-gone' });
+  const clients = [{ id: 'cli-1', name: 'Inversiones Vista Sol SRL', createdAt: '2026-12-01T00:00:00.000Z' }];
+  const synthetic = { projects: [linked, incomplete, orphan], clients, searchQuery: '', activeFolderId: null, activeTeamMemberFilter: null } as unknown as Record<string, unknown>;
+  // En SSR zustand lee el estado inicial del store: se le aplica el estado sintético durante la prueba.
+  const serverState = store.getInitialState() as unknown as Record<string, unknown>;
+  const serverBackup = Object.fromEntries(Object.keys(synthetic).map((k) => [k, serverState[k]]));
+  try {
+    store.setState(synthetic as never);
+    Object.assign(serverState, synthetic);
+    // 1. Inicio: sin alternancia Tarjetas/Lista y siempre la lista.
+    const dashboard = renderToStaticMarkup(React.createElement(DashboardView));
+    assert.ok(!dashboard.includes('aria-label="Vista de propuestas"'), 'sin grupo de alternancia de vista');
+    assert.ok(!/>Tarjetas</.test(dashboard), 'sin botón «Tarjetas»');
+    assert.ok(!dashboard.includes('<article'), 'sin tarjetas de propuesta');
+    assert.match(dashboard, /<table[^>]*>[\s\S]*Residencial Vista Sol/, 'la tabla de la lista es la vista de Inicio');
+    const source = readFileSync(new URL('../components/dashboard/DashboardView.tsx', import.meta.url), 'utf8');
+    assert.match(source, /<ProjectDocumentList projects=\{filteredAndSortedProjects\} stacked=\{mobile\} \/>/);
+    assert.doesNotMatch(source, /dashboardViewMode|ProposalFamilyCards|LayoutGrid/);
+    for (const gone of ['../features/proposals/ProposalFamilyCards.tsx', '../components/dashboard/ProjectCard.tsx'])
+      assert.equal(existsSync(new URL(gone, import.meta.url)), false, `${gone} eliminado`);
+    // 2. Paridad: insignia del cliente enlazado (o pendiente de sincronizar) e ⓘ de «Incompleta», en tabla y en filas apiladas.
+    for (const stacked of [false, true]) {
+      const html = renderToStaticMarkup(React.createElement(ProjectDocumentList, { projects: [linked, incomplete, orphan], stacked }));
+      const where = stacked ? 'móvil' : 'escritorio';
+      assert.equal((html.match(/class="client-link-badge"/g) ?? []).length, 2, `${where}: insignia del cliente en las dos enlazadas`);
+      assert.ok(html.includes('Cliente: <!-- -->Inversiones Vista Sol SRL') || html.includes('Cliente: Inversiones Vista Sol SRL'), `${where}: nombre del cliente del directorio`);
+      assert.ok(html.includes('Cliente pendiente de sincronizar'), `${where}: cliente aún no recibido`);
+      assert.equal((html.match(/data-proposal-incomplete/g) ?? []).length, 1, `${where}: solo la incompleta se marca`);
+      assert.match(html, /data-proposal-incomplete[^>]*>Incompleta[\s\S]{0,400}aria-label="Qué falta"/, `${where}: ⓘ discreto con el motivo`);
+      assert.equal((html.match(/Falta el consumo/g) ?? []).length, 1, `${where}: el motivo, una sola vez`);
+      assert.match(html, /role="tooltip"[^>]*class="[^"]*invisible[^"]*"[^>]*>[^<]*Falta el consumo/, `${where}: el motivo va solo en el tooltip, no en una caja`);
+    }
+  } finally {
+    Object.assign(serverState, serverBackup);
+  }
+  // 3. Estado persistido: ni el campo ni su setter existen, no se serializa y una clave guardada por una versión anterior
+  // no reaparece al hidratar.
+  const state = store.getState() as unknown as Record<string, unknown>;
+  assert.equal('dashboardViewMode' in state, false, 'sin dashboardViewMode en el store');
+  assert.equal('setDashboardViewMode' in state, false, 'sin setter');
+  const saved = JSON.parse(JSON.stringify(serializeSimulationStore(store.getState())));
+  assert.equal('dashboardViewMode' in saved, false, 'no se serializa');
+  const legacy = { ...saved, dashboardViewMode: 'cards' };
+  hydrateSimulationStore(legacy);
+  assert.equal('dashboardViewMode' in legacy, false, 'la clave vieja se descarta al hidratar');
 });
 
 done();

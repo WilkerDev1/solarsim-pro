@@ -9,7 +9,7 @@ import { useSimulationStore } from '../../../store/useSimulationStore';
 import { dismissAnnex, restoreDismissedAnnexes, workspaceCatalog } from '../../../utils/proposalAnnexes';
 import { AnnexCard } from '../annexes/AnnexCard';
 import { annexAssetId, resolveProposalAttachmentBytes } from '../../../services/proposalAttachmentResolver';
-import { canWrite } from '../../../../shared/permissions';
+import { authorizeProposal } from '../../../../shared/permissions';
 import { ownsProject } from '../../../store/sync/projectReconciliation';
 import { isForeignAnnex, manualAnnexKey, manualAnnexRegistry, type ManualAnnexSyncEntry } from '../../../store/sync/manualAnnexRegistry';
 import { reattachedAnnexList, retryManualAnnex } from '../../../store/sync/manualAnnexSync';
@@ -88,7 +88,7 @@ export const PDFAttachmentsSection: React.FC<PDFAttachmentsSectionProps> = ({ is
   // Solo propuestas de la organización activa ya guardadas en el servidor: un borrador local no muestra estados.
   const cloudOrg = sync.authToken && sync.currentUser && Number.isSafeInteger(currentProject.version) && ownsProject(currentProject, sync.serverUrl, sync.currentUser.organizationId)
     ? sync.currentUser.organizationId : null;
-  const editor = canWrite(sync.currentUser) && !currentProject.isDeleted;
+  const editor = authorizeProposal(sync.currentUser, 'edit', { isDeleted: !!currentProject.isDeleted, lock: currentProject.lock }).ok;
   const annexSyncState = (doc: AttachedPDFDocument): ManualAnnexSyncEntry | null => {
     if (!cloudOrg || doc.origin === 'catalog' || annexAssetId(doc)) return null;
     return manualAnnexRegistry.get(manualAnnexKey(sync.serverUrl, cloudOrg, currentProject.id, doc.id)) ?? { status: 'pending', updatedAt: '' };

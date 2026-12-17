@@ -17,6 +17,8 @@ const KIND_LABELS: Record<ProjectHistoryEntry['kind'], string> = {
   trashed: 'Enviada a la papelera',
   untrashed: 'Recuperada de la papelera',
   commercial: 'Seguimiento comercial',
+  locked: 'Propuesta bloqueada',
+  unlocked: 'Propuesta desbloqueada',
 };
 export const historyKindLabel = (kind: ProjectHistoryEntry['kind']): string => KIND_LABELS[kind] ?? 'Cambios';
 

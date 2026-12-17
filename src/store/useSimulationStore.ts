@@ -25,6 +25,7 @@ import { createFeatureSettingsSlice } from './slices/featureSettingsSlice';
 import { createOrganizationAiKeySlice } from './slices/organizationAiKeySlice';
 import { createNotificationSlice } from './slices/notificationSlice';
 import { createEquipmentPriceSlice } from './slices/equipmentPriceSlice';
+import { createModulePermissionsSlice } from './slices/modulePermissionsSlice';
 import { qaFixturesAllowedInBuild } from '../platform/runtime';
 
 // Re-export helper types and generators for backward compatibility
@@ -84,6 +85,7 @@ export const useSimulationStore = create<SimulationStore>()(
       ...createOrganizationAiKeySlice(...a),
       ...createAgentSlice(...a),
       ...createEquipmentPriceSlice(...a),
+      ...createModulePermissionsSlice(...a),
     }),
 
     {

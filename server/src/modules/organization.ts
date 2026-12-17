@@ -20,13 +20,13 @@ export function registerOrganizationRoutes(app: Hono, deps: Dependencies): void 
   const api = orgRoutes(app, deps);
   const path = "/api/organization/features";
 
-  api.get(path, async ({ c, user: { organizationId } }) => {
+  api.get(path, { access: "member" }, async ({ c, user: { organizationId } }) => {
     const sql = "SELECT feature_settings, feature_policy_version FROM organizations WHERE id = $1";
     return { organizationId, ...featurePolicy(c, (await one(deps.pool, sql, [organizationId]))!) };
   });
 
   const denied = "Solo ADMIN puede configurar las funciones";
-  api.patch(path, { role: "admin", denied }, async ({ c, user: { organizationId }, body, tx }) => {
+  api.patch(path, { access: "admin", denied }, async ({ c, user: { organizationId }, body, tx }) => {
     const { settings, baseVersion } = await body();
     // Exactamente las claves que gestiona la versión del cliente (`featureKeysForClient`), booleanas; las demás se
     // conservan como están guardadas. Un cliente anterior a V3 no puede cambiar ni reiniciar `quotations` (tres claves

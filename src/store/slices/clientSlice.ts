@@ -1,6 +1,7 @@
 import { clientContent, validateClientInput, type ClientInput } from '../../../shared/clients';
 import { UNKNOWN_DOCUMENT_ASSET, isAssetRef } from '../../../shared/documentAssets';
 import type { SimulationSlice } from '../types';
+import { authorizeProposal } from '../../../shared/permissions';
 import type { ClientChange, ClientDeletionCommand, ClientMutationResult, ClientRecord } from '../../types/client';
 import { ClientSyncService } from '../../services/clientSyncService';
 import { DocumentAssetService, DocumentAssetUploadError, assetRefFor } from '../../services/documentAssetService';
@@ -62,6 +63,7 @@ export const createClientSlice: SimulationSlice<ClientSlice> = (set, get) => {
   // Quotations are not touched by a server deletion: the API unlinks them in the same transaction and the quotations pull
   // delivers that revision, so the local copy never diverges from its server version.
   const collection = createFullListCollection<ClientRecord>(set, get, {
+    step: 'clients',
     fields: { items: 'clients', changes: 'clientChanges', queue: 'clientDeletionQueue', feedback: 'clientSyncFeedback', active: 'activeClientId', conflict: 'serverClient', link: 'clientId' },
     idPrefix: 'client',
     content: clientContent,
@@ -144,9 +146,10 @@ export const createClientSlice: SimulationSlice<ClientSlice> = (set, get) => {
     },
     linkProposalToClient: (projectId, clientId) => {
       const state = get(), project = state.projects.find((p) => p.id === projectId), user = state.syncSettings.currentUser;
-      if (!collection.writable()) return fail('Tu rol no permite enlazar propuestas.');
       if (!project) return fail('Propuesta no encontrada.');
       if (project.isDeleted) return fail('Las propuestas en papelera son de solo lectura.');
+      // ADR 0016: Propuestas = Editar y Clientes ≥ Ver; un cliente del directorio se enlaza aunque la propuesta esté bloqueada.
+      if (!authorizeProposal(user, 'linkClient', { lock: project.lock, isDeleted: project.isDeleted }).ok) return fail('Tu rol no permite enlazar propuestas.');
       if (project.syncStatus === 'conflict') return fail('Resuelve primero el conflicto de la propuesta.');
       if (user && project.organizationId && !ownsProject(project, state.syncSettings.serverUrl, user.organizationId))
         return fail('La propuesta pertenece a otro espacio de trabajo.');

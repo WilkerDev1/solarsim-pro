@@ -1,4 +1,5 @@
-import { isWriterRole } from '../../../shared/permissions';
+import { can } from '../../../shared/permissions';
+import { SKIPPED_SYNC, syncStepVisible, syncStepWritable } from '../sync/moduleSync';
 import { featureScope } from '../../../shared/applicationFeatures';
 import type { EquipmentSlice, SimulationSlice, SimulationStore } from '../types';
 import { DEFAULT_EQUIPMENT_CATALOG } from '../../data/defaultEquipmentCatalog';
@@ -25,7 +26,7 @@ export const createEquipmentSlice: SimulationSlice<EquipmentSlice> = (baseSet, g
     const patch = typeof update === 'function' ? update(state) : update;
     if (!patch.equipmentCatalog || patch.equipmentCatalog === state.equipmentCatalog) return patch;
     const user = state.syncSettings.currentUser;
-    if (user && !isWriterRole(user.role)) return { equipmentSyncFeedback: 'Tu cuenta solo puede consultar el catálogo.' };
+    if (user && !can(user, 'catalog', 'edit')) return { equipmentSyncFeedback: 'Tu cuenta solo puede consultar el catálogo.' };
     const scope = user ? featureScope(state.syncSettings.serverUrl, user.organizationId) : 'local';
     const elsewhere = ({ syncServerUrl }: SolarEquipmentItem) => !!syncServerUrl && serverBase(syncServerUrl) !== serverBase(state.syncSettings.serverUrl);
     const prior = new Map(state.equipmentCatalog.map((item) => [item.id, item]));
@@ -92,7 +93,7 @@ export const createEquipmentSlice: SimulationSlice<EquipmentSlice> = (baseSet, g
     const local = state.equipmentCatalog.find((item) => item.id === id);
     if (!conflict || !local) return;
     const user = state.syncSettings.currentUser;
-    if (!user || !isWriterRole(user.role)) return;
+    if (!user || !can(user, 'catalog', 'edit')) return;
     const scope = featureScope(state.syncSettings.serverUrl, user.organizationId);
     const settled = without(state.equipmentChanges, id);
     let changes = settled, catalog = state.equipmentCatalog;
@@ -149,8 +150,10 @@ export const createEquipmentSlice: SimulationSlice<EquipmentSlice> = (baseSet, g
     const session = get().syncSettings;
     const { serverUrl, authToken, currentUser } = session;
     if (!authToken || !currentUser) return { success: false, message: 'Inicia sesión para sincronizar el catálogo.' };
+    // Sin «Ver» en Catálogo no se pide (ADR 0016); con solo «Ver», descarga y lo pendiente espera.
+    if (!syncStepVisible(currentUser, 'catalog')) return { ...SKIPPED_SYNC };
     const scope = featureScope(serverUrl, currentUser.organizationId);
-    const canWrite = isWriterRole(currentUser.role) && !options.pullOnly;
+    const canWrite = syncStepWritable(currentUser, 'catalog') && !options.pullOnly;
     const sameSession = sessionFence(get);
     const ensureSession = () => {
       if (!sameSession()) throw new Error('La sesión cambió durante la sincronización del catálogo.');

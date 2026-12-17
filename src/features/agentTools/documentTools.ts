@@ -117,7 +117,8 @@ const setLayout: NativeHandler = (args) => {
 };
 
 const saveToTemplate: NativeHandler = (args) => {
-  const project = requireEditableProject(args.proposalId);
+  // Lee la propuesta y escribe la plantilla de la empresa: no la cambia, así que un bloqueo no lo impide.
+  const project = requireEditableProject(args.proposalId, 'view');
   if (store().activeProjectId !== project.id) throw new Error('Abre la propuesta (open_proposal) antes de guardar sus textos en la plantilla de la empresa.');
   const keys: string[] = args.keys;
   const unknown = keys.filter((k) => !getDocumentTextDefinition(k));
@@ -125,7 +126,7 @@ const saveToTemplate: NativeHandler = (args) => {
   const clientOnly = keys.filter((k) => !getDocumentTextDefinition(k)!.templatable);
   if (clientOnly.length) throw new Error(`Estos textos son del cliente y no van a la plantilla: ${clientOnly.join(', ')}.`);
   return readyProject('Guardar textos en la plantilla de la empresa', keys.map((k) => ({ label: getDocumentTextDefinition(k)!.label, value: 'Plantilla de la empresa' })), () => {
-    const current = requireEditableProject(args.proposalId);
+    const current = requireEditableProject(args.proposalId, 'view');
     if (store().activeProjectId !== current.id) throw new Error('La propuesta ya no está abierta.');
     const result = store().saveDocumentTextsToCompanyTemplate(keys);
     if (!result.saved.length) throw new Error(store().saveFeedbackMessage || 'No se guardó ningún texto en la plantilla.');

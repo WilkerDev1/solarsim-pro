@@ -1,6 +1,8 @@
 import type { Hono } from "hono";
 import { SHA256_HEX, UNKNOWN_DOCUMENT_ASSET, assetRef } from "../../../shared/documentAssets.js";
 import type { Dependencies } from "../dependencies.js";
+import { isAdministrator, PERMISSION_ERROR_CODES, PROPOSAL_LOCKED_MESSAGE } from "../../../shared/permissions.js";
+import { edit, view } from "../http/access.js";
 import { isVersion, orgRoutes, refuse } from "../http/orgRoute.js";
 import { isSafeText } from "../request.js";
 import { many, one } from "../sql.js";
@@ -60,10 +62,10 @@ export function registerProjectAttachmentRoutes(app: Hono, deps: Dependencies): 
   const api = orgRoutes(app, deps);
 
   /**
-   * Links of a proposal, any role of its organization (404 for another one). Annexes of the proposal without a link
+   * Links of a proposal, Propuestas ≥ Ver in its organization (404 for another one). Annexes of the proposal without a link
    * of their own resolve the oldest link of the same `attachment_id` in another proposal of the same organization.
    */
-  api.get("/api/projects/:id/attachments", async ({ c, user, id: projectId }) => {
+  api.get("/api/projects/:id/attachments", { access: view("proposals") }, async ({ c, user, id: projectId }) => {
     if (user.agent) refuse(403, "Permisos insuficientes");
     const { organizationId } = user;
     const sql = `SELECT ${ATTACHED_PDFS} AS attached FROM projects WHERE id=$1 AND organization_id=$2`;
@@ -93,9 +95,10 @@ export function registerProjectAttachmentRoutes(app: Hono, deps: Dependencies): 
 
   /**
    * Links one annex to a PDF already stored for the organization. CAS against absence (`baseVersion: 0`): the first
-   * link wins and is immutable; the same sha256 again is idempotent, another one is 409 `attachment_conflict`.
+   * link wins and is immutable; the same sha256 again is idempotent, another one is 409 `attachment_conflict`. Annexes
+   * are locked content (ADR 0016): on a locked proposal only an ADMIN links (409 `proposal_locked` otherwise).
    */
-  api.put("/api/projects/:id/attachments/:attachmentId", { role: "writer" }, async (request) => {
+  api.put("/api/projects/:id/attachments/:attachmentId", { access: edit("proposals") }, async (request) => {
     const { c, user, id: projectId, body, tx } = request;
     if (user.agent) refuse(403, "Permisos insuficientes");
     const attachmentId = c.req.param("attachmentId") ?? "";
@@ -116,15 +119,17 @@ export function registerProjectAttachmentRoutes(app: Hono, deps: Dependencies): 
         { code: "invalid_attachment" },
       );
     const { organizationId } = user;
-    const { inserted, current } = await tx(async (db) => {
+    const { inserted, current } = await tx(async (db, currentUser) => {
       // Shared row lock: a concurrent push cannot remove the annex between this check and the insert.
       const project = await one(
         db,
-        `SELECT is_deleted, ${ATTACHED_PDFS} AS attached FROM projects WHERE id=$1 AND organization_id=$2 FOR SHARE`,
+        `SELECT is_deleted, locked_at, ${ATTACHED_PDFS} AS attached FROM projects WHERE id=$1 AND organization_id=$2 FOR SHARE`,
         [projectId, organizationId],
       );
       if (!project) return refuse(404, "Proyecto no encontrado");
       if (project.is_deleted) refuse(409, "La propuesta está en la papelera", { code: "project_deleted" });
+      if (project.locked_at && !isAdministrator(currentUser))
+        refuse(409, PROPOSAL_LOCKED_MESSAGE, { code: PERMISSION_ERROR_CODES.proposalLocked });
       if (!attachedIds(project.attached).includes(attachmentId))
         refuse(409, "La propuesta no tiene ese anexo. Sincroniza la propuesta antes de subir su archivo.", {
           code: "attachment_not_in_project",
@@ -146,7 +151,7 @@ export function registerProjectAttachmentRoutes(app: Hono, deps: Dependencies): 
            (organization_id,project_id,attachment_id,sha256,file_name,size_bytes,page_count,created_by_id)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
          ON CONFLICT (organization_id,project_id,attachment_id) DO NOTHING RETURNING *`,
-        [organizationId, projectId, attachmentId, sha256, fileName, sizeBytes, pageCount, user.id],
+        [organizationId, projectId, attachmentId, sha256, fileName, sizeBytes, pageCount, currentUser.id],
       );
       const saved =
         "SELECT * FROM project_attachment_files WHERE organization_id=$1 AND project_id=$2 AND attachment_id=$3";

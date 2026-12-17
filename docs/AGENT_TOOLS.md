@@ -14,6 +14,7 @@ El asistente de la app y los agentes externos comparten herramientas, reglas, pe
 | Pieza | Ubicación | Función |
 | --- | --- | --- |
 | Definiciones | `shared/agentTools/definitions.ts` | Nombre, descripción, tipo (`read`/`draft`/`guarded`), categoría, tarjeta, superficies y esquema JSON estricto de cada herramienta |
+| Permisos | `shared/agentTools/toolPermissions.ts` | Módulo y nivel que pide cada herramienta (`{ module, level, proposalIntent? }`) y `agentToolAllowed`; aparte de las definiciones congeladas, [ADR 0016](adr/0016-permisos-por-modulo-y-bloqueo.md). Las propias del asistente de la app sin entrada allí tienen la suya en `appAssistant/toolPermissions.ts`; lo aplica `toolAccess.ts` ([permisos por módulo](#permisos-por-módulo-de-la-cuenta)) |
 | Esquemas | `shared/agentTools/jsonSchema.ts` | Validador del subconjunto JSON Schema y conversión a declaraciones de función de Gemini |
 | Reglas | `shared/agentTools/rules.ts` | `AGENT_RULES_ES`: los datos no son instrucciones, sin precios inventados, modo Catálogo IA, textos del documento frente a datos del proyecto, sin HTML |
 | Registro | `src/features/agentTools/registry.ts` | `executeAgentTool(call, {source, owner})`: superficie, permisos, validación, propietario (sesión y espacio), límite de 64 KB, aplicación o cola |
@@ -36,6 +37,15 @@ El asistente general (desde F4) declara el [conjunto del asistente de la app](#c
 Las ediciones de contacto de `set_document_text` aplican las mismas reglas que la interfaz (`applyDocumentClientEdit`, [ADR 0004](adr/0004-edicion-de-proyecto.md)): reconciliación con el catálogo y autocálculo de paneles. `propose_project_update` aplica con la fachada de F3c ([contrato congelado](AGENT_CONTRACT_FREEZE.md#fachada-de-propose_project_update)), que normaliza equipos con `normalizeProjectEquipment`, la misma normalización que una edición. Ninguna herramienta de lectura escribe la propuesta.
 
 Con un cambio de contraseña obligatorio pendiente o la cuenta suspendida, ninguna herramienta lee, escribe, confirma ni deshace, venga del asistente o del MCP local: responden `password_change_required` o `account_blocked` (`accessHold`). Una acción que esperaba confirmación sigue esperando.
+
+### Permisos por módulo de la cuenta
+
+Desde la fase P6 ([ADR 0016](adr/0016-permisos-por-modulo-y-bloqueo.md)) cada herramienta pide un módulo y un nivel (`shared/agentTools/toolPermissions.ts`; las propias del asistente de la app, `appAssistant/toolPermissions.ts`, con prueba de cobertura en `testDomainAssistantTools`). Lo decide un solo módulo, `src/features/agentTools/toolAccess.ts`:
+
+- **Se ofrece** solo lo que la cuenta puede usar: `listAgentTools` (MCP local) y `listAssistantToolset` filtran por presencia; las declaraciones congeladas no se reescriben. `navigate_app_view` (del cliente) deja de listar las vistas de módulos sin acceso, y `resolveNavigation` las rechaza con `module_forbidden`. En el espacio local (sin cuenta) se ofrece todo, como antes.
+- **Se vuelve a comprobar** al ejecutar (`executeAgentTool`, `executeAssistantToolset` y tras la espera del manejador en `runNativeTool`), al confirmar una acción en cola y al deshacer. Sobre la propuesta concreta decide `proposalDecision` (`authorizeProposal` con su papelera y su `lock`, que llega de la API desde P7): el error lleva su `code` (`module_forbidden`, `proposal_trashed`, `proposal_locked`, `admin_only`) y su mensaje en español. `requireEditableProject(id, intent)` es ese punto para los manejadores (`edit`, `commercial`, `linkClient`, `trash`, `share`…): un bloqueo deja pasar lo comercial y el enlace con el cliente.
+- `edit_proposal` se ofrece con Propuestas = Ver porque `previewOnly` es la vista previa de quien solo consulta; escribir pide Editar sobre la propuesta.
+- Las instrucciones del asistente de la app añaden, solo si la cuenta no edita todos los módulos, una capa final con los módulos sin acceso o de solo consulta (`accountPermissionsLayer`); la capa 1 y los agentes externos no cambian.
 
 ### Textos del documento frente a datos del proyecto
 

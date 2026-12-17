@@ -3,6 +3,7 @@ import { ProjectSimulation } from '../../types';
 import { projectDifferences } from './projectDifferences';
 import { reuseArray, reuseIfEqual } from './structuralSharing';
 import { SyncPushOutcome } from '../../services/syncService';
+import { withoutLock } from '../../features/proposals/proposalLock';
 
 export function ownsProject(project: ProjectSimulation, serverUrl: string, organizationId: string): boolean {
   return project.organizationId === organizationId && (!project.syncServerUrl || project.syncServerUrl === serverBase(serverUrl));
@@ -11,6 +12,12 @@ export function ownsProject(project: ProjectSimulation, serverUrl: string, organ
 /** Propuestas de este espacio con cambios por enviar (las que esperan confirmar un recibo ya salieron). */
 export const pendingUploads = (projects: ProjectSimulation[], serverUrl: string, organizationId: string): ProjectSimulation[] =>
   projects.filter((project) => project.syncStatus === 'pending' && !project.pendingCanonicalAck && ownsProject(project, serverUrl, organizationId));
+
+/** La copia local con el bloqueo del servidor: el suyo si lo tiene, ninguno si no (sin la clave). */
+function withServerLock(project: ProjectSimulation, server: ProjectSimulation): ProjectSimulation {
+  if (server.lock) return project.lock === server.lock ? project : { ...project, lock: server.lock };
+  return 'lock' in project ? withoutLock(project) : project;
+}
 
 export function reconcilePulledProjects(local: ProjectSimulation[], remote: ProjectSimulation[], deletedIds: string[], pendingDeletions: Set<string>, serverUrl: string, organizationId: string): ProjectSimulation[] {
   serverUrl = serverBase(serverUrl);
@@ -39,7 +46,8 @@ export function reconcilePulledProjects(local: ProjectSimulation[], remote: Proj
       // A lost/legacy ACK is recoverable only after an authoritative, identical read.
       next.push({ ...server, organizationId, syncServerUrl: serverUrl, baseVersion: server.version, syncStatus: 'synced' });
     } else if (project.syncStatus === 'pending' || project.syncStatus === 'conflict') {
-      next.push({ ...project, organizationId, syncServerUrl: serverUrl, baseVersion: project.baseVersion ?? project.version ?? 1 });
+      // Lo sin enviar se conserva, pero el bloqueo (ADR 0016) es siempre el del servidor: lo pone o lo quita.
+      next.push({ ...withServerLock(project, server), organizationId, syncServerUrl: serverUrl, baseVersion: project.baseVersion ?? project.version ?? 1 });
     } else { next.push(reuseIfEqual(project, { ...server, organizationId, syncServerUrl: serverUrl, baseVersion: server.version ?? 1, syncStatus: 'synced' })); }
   }
   for (const project of remoteMap.values()) {
@@ -71,7 +79,9 @@ export function acknowledgeProjectPush(fresh: ProjectSimulation[], sent: Project
     }
     // Identity of immutable documents detects changes even within one millisecond.
     if (project !== captured) return { ...project, id: result.id, organizationId, syncServerUrl: serverUrl, version: result.version, baseVersion: result.version, syncStatus: 'pending' };
-    return { ...project, ...result.project, id: result.id, organizationId, syncServerUrl: serverUrl, folderId: result.project?.folderId, pendingCanonicalAck: undefined, version: result.version, baseVersion: result.version, syncStatus: 'synced' };
+    const confirmed = { ...project, ...result.project, id: result.id, organizationId, syncServerUrl: serverUrl, folderId: result.project?.folderId, pendingCanonicalAck: undefined, version: result.version, baseVersion: result.version, syncStatus: 'synced' as const };
+    // El documento confirmado trae el bloqueo vigente; si no lo trae, ya no lo hay (ADR 0016).
+    return result.project ? withServerLock(confirmed, result.project) : confirmed;
   });
   return { projects, idChanges, conflicts };
 }

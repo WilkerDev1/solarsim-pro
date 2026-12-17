@@ -1,13 +1,20 @@
-import { isWriterRole } from '../../../shared/permissions';
+import { authorizeProposal, type ProposalAction } from '../../../shared/permissions';
 import type { ProjectSimulation, SyncSettings } from '../../types';
 import { ownsProject } from '../../store/sync/projectReconciliation';
 import { commercialState, type ProposalDecision } from '../../../shared/proposalCommercial';
-export function canEditCommercial(project: ProjectSimulation, session: SyncSettings) {
+/** Can this session do `action` on the proposal (ADR 0016, with its lock)? Own workspace only, never in trash or conflict. */
+function proposalActionAllowed(project: ProjectSimulation, session: SyncSettings, action: ProposalAction) {
   return (
     !project.isDeleted && project.syncStatus !== 'conflict' &&
-    (!session.currentUser || (isWriterRole(session.currentUser.role) && ownsProject(project, session.serverUrl, session.currentUser.organizationId)))
+    authorizeProposal(session.currentUser, action, { isDeleted: !!project.isDeleted, lock: project.lock }).ok &&
+    (!session.currentUser || ownsProject(project, session.serverUrl, session.currentUser.organizationId))
   );
 }
+export const canEditCommercial = (project: ProjectSimulation, session: SyncSettings) => proposalActionAllowed(project, session, 'commercial');
+/** Link, change or remove the directory client: Propuestas = Editar and Clientes ≥ Ver; open on a locked proposal. */
+export const canLinkClient = (project: ProjectSimulation, session: SyncSettings) => proposalActionAllowed(project, session, 'linkClient');
+/** «Usar datos en el documento» rewrites the printed client: it is a content edit (`edit`), closed by the lock. */
+export const canUseClientData = (project: ProjectSimulation, session: SyncSettings) => proposalActionAllowed(project, session, 'edit');
 export function salesPerformance(projects: ProjectSimulation[], amount: (project: ProjectSimulation) => number) {
   const counts: Record<ProposalDecision, number> = { pending: 0, approved: 0, rejected: 0, test: 0 };
   const sellers = new Map<string, { id: string; name: string; approved: number; rejected: number; pending: number; amountUSD: number; }>();

@@ -4,7 +4,9 @@
  * both sides apply. The API also sends a readable Spanish `error`; clients show it as is and branch only on `code`.
  */
 import type { OrganizationAiKeysStatus } from './organizationAi.js';
-import { normalizeRole } from './permissions.js';
+import { ACCOUNT_ROLE_NAMES, normalizeRole, type AccountRole, type ModuleOverrides, type ModulePermissions } from './permissions.js';
+
+export type { AccountRole };
 
 export const ACCOUNT_ERROR_CODES = {
   /** `POST /api/auth/register` (403): accounts are created only by an ADMIN. Same body as the web edge (Caddy). */
@@ -93,8 +95,6 @@ export const PASSWORD_CHANGE_ALLOWED_PATHS = ['/api/auth/me', '/api/auth/refresh
 /** `users.last_seen_at` is written at most this often (`/api/auth/me`, `/api/auth/refresh`, `/api/sync/pull`). */
 export const LAST_SEEN_THROTTLE_MS = 5 * 60_000;
 
-export type AccountRole = 'ADMIN' | 'EDITOR' | 'LECTOR';
-
 /** The signed-in account, as the sign-in, `/api/auth/me`, `/api/auth/refresh` and `/api/auth/password` return it. */
 export interface SessionUser {
   id: string;
@@ -106,6 +106,12 @@ export interface SessionUser {
   authVersion?: number;
   /** Temporary password pending (`users.must_change_password`): only `PASSWORD_CHANGE_ALLOWED_PATHS` answer. */
   mustChangePassword: boolean;
+  /**
+   * Effective module levels (`effectivePermissions`: role, the ADMIN's exceptions and the dependency rule), read from
+   * the database on every request (migration 019). Absent from an API older than 2.21.0: the client falls back to the
+   * role's defaults (`subjectPermissions`).
+   */
+  permissions?: ModulePermissions;
 }
 
 /** 200 of `POST /api/auth/login`, `GET /api/auth/me`, `POST /api/auth/refresh` and `POST /api/auth/password`. */
@@ -162,6 +168,13 @@ export interface TeamAccount {
   lastSeenAt: string | null;
   phone: string | null;
   jobTitle: string | null;
+  /** Effective module levels (migration 019; absent from an API older than 2.21.0). */
+  permissions?: ModulePermissions;
+  /**
+   * The exceptions an ADMIN set over the role's defaults, sparse (`users.module_permissions`, migration 019; absent from
+   * an older API). `POST /api/users` and `PATCH /api/users/:id` accept it (`validateModuleOverrides`).
+   */
+  permissionOverrides?: ModuleOverrides;
 }
 
 /** `GET/PATCH /api/me/profile`: the signed-in account (not the company letterhead). */
@@ -241,8 +254,8 @@ export function validateAccountFields(input: Record<string, unknown>): AccountFi
   return { ok: true, value };
 }
 
-/** Roles of the account manager, in the order a form lists them. */
-export const ACCOUNT_ROLES: readonly AccountRole[] = ['ADMIN', 'EDITOR', 'LECTOR'];
+/** Roles of the account manager, in the order a form lists them (CATALOGO since migration 019). */
+export const ACCOUNT_ROLES: readonly AccountRole[] = ACCOUNT_ROLE_NAMES;
 
 /** Role accepted by the account manager (`VIEWER` is the legacy alias of LECTOR, `normalizeRole`). */
 export function parseAccountRole(value: unknown): AccountRole | null {

@@ -19,7 +19,9 @@ import { draftOwnerKey } from './utils/draftOwnerKey';
 import { ReturnToQuotationPill } from './components/quotations/linked/ReturnToQuotationPill';
 import { useShellMode } from './features/shell/useShellMode';
 import { useGuardedView } from './features/shell/viewLeaveGuard';
-import { restoreShownView } from './features/shell/restoreShownView';
+import { enforceViewAccess, restoreShownView } from './features/shell/restoreShownView';
+import { allowedView, showsModuleLanding } from './features/session/viewAccess';
+import { ModuleLanding } from './features/session/components/ModuleLanding';
 import { useBrowserThemeColor } from './features/shell/useBrowserThemeColor';
 import { effectiveMobileSurface, shellChrome } from './features/shell/shellMode';
 import { useVisualViewportInset } from './features/shell/useVisualViewportInset';
@@ -85,7 +87,11 @@ export const App: React.FC = () => {
   useEffect(() => { if (isSettingsModalOpen) setSettingsMounted(true); }, [isSettingsModalOpen]);
   const settingsOwner = draftOwnerKey(workspaceScope, syncSettings, true);
   const isDark = sidebarTheme === 'dark';
+  // Permisos por módulo (ADR 0016): nunca se pinta la vista de un módulo sin acceso; el store vuelve a Inicio.
   const view = useGuardedView(activeView, restoreShownView);
+  const page = allowedView(view, syncSettings.currentUser);
+  const landing = showsModuleLanding(syncSettings.currentUser);
+  useEffect(() => { enforceViewAccess(); }, [activeView, isTrashActive, syncSettings.currentUser]);
   useAutoUpdateCheck();
 
   const shell = useShellMode();
@@ -178,24 +184,25 @@ export const App: React.FC = () => {
       )}
 
       <div className={`flex-1 flex-col overflow-hidden min-w-0 ${mobile ? 'min-h-0 w-full mobile-view-surface' : 'h-full'} ${viewCovered ? 'hidden' : 'flex'}`} aria-hidden={isSettingsModalOpen || viewCovered || undefined} {...(isSettingsModalOpen ? { inert: '' } : {})}>
-        {(view === 'project-hub' || view === 'simulator' || view === 'pdf-preview') && <Header />}
+        {(page === 'project-hub' || page === 'simulator' || page === 'pdf-preview') && <Header />}
         <main className="flex-1 flex overflow-hidden min-h-0 w-full">
           <ErrorBoundary onReset={() => setActiveView('dashboard')}>
-            {view === 'dashboard' && (
+            {page === 'dashboard' && landing && <ModuleLanding />}
+            {page === 'dashboard' && !landing && (
               <div className={`flex-1 flex h-full overflow-hidden w-full${mobile ? ' flex-col' : ''}`}>
                 {mobile ? !isTrashActive && <MobileTreePanel><SolarCoreTreeSidebar /></MobileTreePanel> : <SolarCoreTreeSidebar />}
                 {isTrashActive ? <TrashView /> : <DashboardView />}
               </div>
             )}
             <Suspense fallback={<div role="status" className="flex flex-1 items-center justify-center text-sm text-slate-500 dark:text-zinc-400">Cargando…</div>}>
-              {view === 'project-hub' && <ProjectHubView />}
-              {view === 'companies-hub' && <CompanyCenterView />}
-              {view === 'clients-hub' && <ClientsHubView />}
-              {view === 'quotations-hub' && <QuotationsHubView />}
-              {view === 'quotation-editor' && <QuotationEditorView />}
-              {view === 'quotation-library' && <QuotationLibraryView />}
-              {view === 'simulator' && <SimulatorView />}
-              {view === 'pdf-preview' && <PDFProposalView />}
+              {page === 'project-hub' && <ProjectHubView />}
+              {page === 'companies-hub' && <CompanyCenterView />}
+              {page === 'clients-hub' && <ClientsHubView />}
+              {page === 'quotations-hub' && <QuotationsHubView />}
+              {page === 'quotation-editor' && <QuotationEditorView />}
+              {page === 'quotation-library' && <QuotationLibraryView />}
+              {page === 'simulator' && <SimulatorView />}
+              {page === 'pdf-preview' && <PDFProposalView />}
             </Suspense>
           </ErrorBoundary>
         </main>

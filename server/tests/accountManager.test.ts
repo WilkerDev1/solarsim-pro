@@ -384,6 +384,113 @@ test("PATCH /api/users/:id: CAS, 2.17.1 bodies, fields, suspension and the last 
   );
 });
 
+test("module permissions: CATALOGO, exceptions with CAS, invalid ones refused, a new role starts over", async () => {
+  const overridesOf = async (id: string) =>
+    (await pool.query("SELECT module_permissions FROM users WHERE id=$1", [id])).rows[0].module_permissions;
+  // Created as CATALOGO with an exception: entries equal to the role's default are dropped.
+  const created = await call("POST", "/api/users", admin.token, {
+    name: "Catálogo",
+    email: "catalogo@electsun.test",
+    role: "CATALOGO",
+    permissionOverrides: { catalog: "edit", tariffs: "view" },
+  });
+  assert.equal(created.status, 200, JSON.stringify(created.body));
+  assert.equal(created.body.user.role, "CATALOGO");
+  assert.deepEqual(created.body.user.permissionOverrides, { tariffs: "view" });
+  assert.deepEqual(created.body.user.permissions, {
+    proposals: "none",
+    quotations: "none",
+    clients: "none",
+    catalog: "edit",
+    tariffs: "view",
+  });
+  assert.deepEqual(await overridesOf(created.body.user.id), { tariffs: "view" });
+  const invalidCreate = await call("POST", "/api/users", admin.token, {
+    name: "Mal",
+    email: "mal@electsun.test",
+    role: "EDITOR",
+    permissionOverrides: { catalog: "none" },
+  });
+  assert.equal(invalidCreate.status, 400);
+  assert.equal(invalidCreate.body.code, C.invalidAccountFields);
+  assert.match(invalidCreate.body.error, /necesita al menos «Ver» en Catálogo/);
+
+  const target = await fresh("EDITOR");
+  const version = await versionOf(target.id);
+  const authVersion = (await row(target.id)).auth_version;
+  for (const [permissionOverrides, pattern] of [
+    [{ proposals: "admin" }, /Nivel inválido para Propuestas/],
+    [{ invoices: "view" }, /Módulo desconocido/],
+    [["view"], /deben ser un objeto/],
+    [{ tariffs: "none" }, /necesita al menos «Ver» en Tarifas/],
+  ] as const) {
+    const refused = await call("PATCH", `/api/users/${target.id}`, admin.token, {
+      baseVersion: version,
+      permissionOverrides,
+    });
+    assert.equal(refused.status, 400, JSON.stringify(permissionOverrides));
+    assert.equal(refused.body.code, C.invalidAccountFields);
+    assert.match(refused.body.error, pattern);
+  }
+  assert.equal(await versionOf(target.id), version, "a refused change writes nothing");
+  const set = await call("PATCH", `/api/users/${target.id}`, admin.token, {
+    baseVersion: version,
+    permissionOverrides: { clients: "view", quotations: "none", proposals: "edit" },
+  });
+  assert.equal(set.status, 200, JSON.stringify(set.body));
+  assert.equal(set.body.user.version, version + 1, "the exceptions raise users.version");
+  assert.deepEqual(set.body.user.permissionOverrides, { clients: "view", quotations: "none" });
+  assert.equal(set.body.user.permissions.quotations, "none");
+  assert.equal((await row(target.id)).auth_version, authVersion, "no one is signed out for it");
+  assert.equal((await call("GET", "/api/auth/me", target.token)).body.user.permissions.quotations, "none");
+  // CAS: an edit from the old version is a conflict with the current account.
+  const stale = await call("PATCH", `/api/users/${target.id}`, admin.token, {
+    baseVersion: version,
+    permissionOverrides: {},
+  });
+  assert.equal(stale.status, 409);
+  assert.equal(stale.body.code, C.versionConflict);
+  assert.deepEqual(stale.body.current.permissionOverrides, { clients: "view", quotations: "none" });
+  // Without the key they are kept, also when the same role is sent again.
+  const kept = await call("PATCH", `/api/users/${target.id}`, admin.token, {
+    baseVersion: version + 1,
+    jobTitle: "Ventas",
+    role: "EDITOR",
+  });
+  assert.equal(kept.status, 200, JSON.stringify(kept.body));
+  assert.deepEqual(kept.body.user.permissionOverrides, { clients: "view", quotations: "none" });
+  // A new role starts from its own defaults…
+  const demoted = await call("PATCH", `/api/users/${target.id}`, admin.token, {
+    baseVersion: version + 2,
+    role: "LECTOR",
+  });
+  assert.equal(demoted.status, 200, JSON.stringify(demoted.body));
+  assert.deepEqual(demoted.body.user.permissionOverrides, {});
+  assert.deepEqual(await overridesOf(target.id), {});
+  // …unless the same request sets them, validated against the new role.
+  const promoted = await call("PATCH", `/api/users/${target.id}`, admin.token, {
+    baseVersion: version + 3,
+    role: "CATALOGO",
+    permissionOverrides: { proposals: "view" },
+  });
+  assert.equal(promoted.status, 200, JSON.stringify(promoted.body));
+  assert.equal(promoted.body.user.role, "CATALOGO");
+  assert.deepEqual(promoted.body.user.permissionOverrides, { proposals: "view" });
+  const adminExceptions = await call("PATCH", `/api/users/${target.id}`, admin.token, {
+    baseVersion: version + 4,
+    role: "ADMIN",
+    permissionOverrides: { clients: "view" },
+  });
+  assert.equal(adminExceptions.status, 400);
+  assert.match(adminExceptions.body.error, /administrador siempre tiene acceso completo/);
+  // A non-ADMIN never sets them.
+  const notAdmin = await call("PATCH", `/api/users/${target.id}`, target.token, {
+    baseVersion: version + 4,
+    permissionOverrides: {},
+  });
+  assert.equal(notAdmin.status, 403);
+});
+
 test("an ADMIN may demote themself only while another active ADMIN remains", async () => {
   const second = await fresh("ADMIN");
   const demoted = await call("PATCH", `/api/users/${second.id}`, second.token, {

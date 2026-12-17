@@ -45,6 +45,8 @@ import { ScriptedLlm } from './support/scriptedLlm';
 import { ShareProposalService } from '../services/shareProposalService';
 import { SECOND_SHARED_URL, SHARED_URL, enterSyntheticOrganization, newEvalSession, projectOf, resetEvalStore, seedFreshProposal, seedSharedLink } from '../../scripts/qa/assistantEvalHarness';
 import { section, finish, resetEachSection, restoreEachSection } from './support/testKitA';
+import { agentToolPermission } from '../../shared/agentTools/toolPermissions';
+import { ROLE_MODULE_DEFAULTS, type ModulePermissions } from '../../shared/permissions';
 
 resetEachSection(useSimulationStore);
 restoreEachSection(PDFMergeService, ShareProposalService);
@@ -784,6 +786,92 @@ await section('AgentPermissions', async () => {
   }
 });
 
+await section('AgentModulePermissions', async () => {
+  // P6 (ADR 0016): el registro compartido (MCP local y asistente) ofrece y ejecuta cada herramienta por módulo y nivel; las
+  // declaraciones congeladas no cambian: solo se filtra qué se anuncia.
+  const project = { ...structuredClone(BENCHMARK_PROJECT), id: 'mod-perm', syncStatus: 'local_only' as const };
+  const reset = () => store.setState({
+    appAssistantEnabled: true, workspaceScope: 'local', projects: [structuredClone(project)], activeProjectId: project.id, activeView: 'simulator',
+    equipmentCatalog: structuredClone(DEFAULT_EQUIPMENT_CATALOG), deletedEquipmentIds: [], equipmentConflicts: {}, sessionGeneration: 0, agentPolicy: DEFAULT_AGENT_POLICY,
+    agentActivity: [], pendingAgentActions: [], clients: [], syncSettings: { ...store.getState().syncSettings, currentUser: null, authToken: null, autoSyncEnabled: false },
+  });
+  const as = (role: string, permissions?: Partial<ModulePermissions>) => store.setState((st) => ({
+    workspaceScope: featureScope('https://qa.invalid', 'org'),
+    projects: st.projects.map((p) => ({ ...p, organizationId: 'org', syncServerUrl: 'https://qa.invalid' })),
+    equipmentCatalog: st.equipmentCatalog.map((e) => ({ ...e, organizationId: 'org', syncServerUrl: 'https://qa.invalid' })),
+    syncSettings: { ...st.syncSettings, serverUrl: 'https://qa.invalid', authToken: 'synthetic',
+      currentUser: { id: `u-${role}`, name: role, email: 'qa@example.invalid', role, organizationId: 'org', ...(permissions ? { permissions: { ...ROLE_MODULE_DEFAULTS.EDITOR, ...permissions } } : {}) } as never },
+  }));
+  const ctx = () => ({ source: 'mcp' as const, owner: assistantOwner(), clientLabel: 'claude-code' });
+  const mcpNames = () => listAgentTools('mcp').map((d) => d.name);
+  const everything = AGENT_TOOL_DEFINITIONS.filter((d) => d.surfaces.includes('mcp')).map((d) => d.name);
+  const panel = () => store.getState().equipmentCatalog.find((e) => e.type === 'panel')!;
+  const rename = (name: string) => ({ name: 'propose_equipment_update', args: { id: panel().id, edits: [{ section: 'equipment', field: 'displayName', valueJson: JSON.stringify(name) }] } });
+  // 1. Modo local, EDITOR y ADMIN: la lista de siempre, con las mismas declaraciones (nada se reescribe).
+  reset();
+  assert.deepEqual(mcpNames(), everything);
+  for (const definition of listAgentTools('mcp')) {
+    const frozen = findAgentTool(definition.name)!;
+    assert.equal(definition.inputSchema, frozen.inputSchema, `${definition.name}: mismo esquema`);
+    assert.equal(definition.kind, frozen.kind);
+  }
+  for (const role of ['EDITOR', 'ADMIN']) { reset(); as(role); assert.deepEqual(mcpNames(), everything, role); }
+  // 2. CATALOGO: catálogo y tarifas; nada de propuestas ni clientes.
+  reset(); as('CATALOGO');
+  for (const name of mcpNames()) assert.ok(['catalog', 'tariffs', null].includes(agentToolPermission(name)!.module), `CATALOGO no ve ${name}`);
+  for (const name of ['search_equipment', 'get_equipment', 'list_supplier_offers', 'get_price_history', 'audit_catalog', 'propose_equipment_update', 'update_supplier_price', 'get_tariffs'])
+    assert.ok(mcpNames().includes(name), `CATALOGO ve ${name}`);
+  const denied = await executeAgentTool({ name: 'search_projects', args: {} }, ctx());
+  assert(denied.status === 'error');
+  assert.equal(denied.code, 'module_forbidden');
+  assert.match(denied.message, /Propuestas/);
+  assert.equal((await executeAgentTool({ name: 'search_clients', args: {} }, ctx())).status, 'error');
+  const catalogEdit = await executeAgentTool(rename('Panel catálogo'), ctx());
+  // La capa de agentes lo deja pasar; las guardas del store por módulo llegan con la fase P4.
+  assert.equal(catalogEdit.status, 'pending_confirmation', 'CATALOGO edita el catálogo');
+  // 3. LECTOR: solo lectura.
+  reset(); as('LECTOR');
+  for (const name of mcpNames()) assert.equal(agentToolPermission(name)!.level, 'view', `LECTOR no ve ${name}`);
+  assert.ok(mcpNames().includes('search_projects') && mcpNames().includes('search_equipment'));
+  // 4. Excepción por cuenta: Clientes en Sin acceso oculta el directorio y el enlace; Catálogo en Ver, sus escrituras.
+  reset(); as('EDITOR', { clients: 'none' });
+  for (const name of ['search_clients', 'get_client', 'create_client', 'update_client', 'delete_client', 'link_proposal_to_client']) assert.ok(!mcpNames().includes(name), name);
+  assert.ok(mcpNames().includes('propose_project_update'));
+  reset(); as('EDITOR', { catalog: 'view' });
+  assert.ok(!mcpNames().includes('propose_equipment_update') && !mcpNames().includes('update_supplier_price'));
+  assert.ok(mcpNames().includes('search_equipment') && mcpNames().includes('create_proposal'));
+  const catalogDenied = await executeAgentTool(rename('X'), ctx());
+  assert(catalogDenied.status === 'error');
+  assert.equal(catalogDenied.code, 'module_forbidden');
+  assert.match(catalogDenied.message, /no tiene acceso de «Editar» en Catálogo y proveedores/);
+  // 5. Re-chequeo al confirmar: la acción preparada con Editar no se aplica si la cuenta pasó a Ver.
+  reset(); as('EDITOR');
+  const queued = await executeAgentTool(rename('Panel en cola'), ctx());
+  assert.equal(queued.status, 'pending_confirmation');
+  as('EDITOR', { catalog: 'view' });
+  assert.equal(store.getState().confirmAgentAction((queued as { actionId: string }).actionId).success, false);
+  assert.notEqual(panel().displayName, 'Panel en cola');
+  // 6. Propuesta en papelera o bloqueada: código y mensaje de authorizeProposal.
+  reset(); as('EDITOR');
+  store.setState((st) => ({ projects: st.projects.map((p) => ({ ...p, isDeleted: true })) }));
+  const trashed = await executeAgentTool({ name: 'set_document_texts', args: { proposalId: project.id, texts: [{ key: 'cover.title', text: 'X' }] } }, ctx());
+  assert(trashed.status === 'error');
+  assert.equal(trashed.code, 'proposal_trashed');
+  store.setState((st) => ({ projects: st.projects.map((p) => ({ ...p, isDeleted: false, lock: { lockedAt: '2026-12-16T00:00:00.000Z', lockedById: 'a', lockedByName: 'Admin' } })) }));
+  const locked = await executeAgentTool({ name: 'set_proposal_status', args: { id: project.id, status: 'Final' } }, ctx());
+  assert(locked.status === 'error');
+  assert.equal(locked.code, 'proposal_locked');
+  assert.equal((await executeAgentTool({ name: 'set_commercial_status', args: { id: project.id, status: 'approved' } }, ctx())).status, 'pending_confirmation');
+  // Bloqueo al confirmar: la acción preparada antes del bloqueo no pasa.
+  store.setState((st) => ({ projects: st.projects.map((p) => ({ ...p, lock: undefined })) }));
+  const beforeLock = await executeAgentTool({ name: 'set_proposal_status', args: { id: project.id, status: 'Final' } }, ctx());
+  assert.equal(beforeLock.status, 'pending_confirmation');
+  store.setState((st) => ({ projects: st.projects.map((p) => ({ ...p, lock: { lockedAt: '2026-12-16T00:00:00.000Z', lockedById: 'a', lockedByName: 'Admin' } })) }));
+  const lockedConfirm = store.getState().confirmAgentAction((beforeLock as { actionId: string }).actionId);
+  assert.equal(lockedConfirm.success, false);
+  assert.match(lockedConfirm.error ?? '', /bloqueada/);
+});
+
 await section('AgentProposalTools', async () => {
   const catalog = structuredClone(DEFAULT_EQUIPMENT_CATALOG);
   const panel = catalog.find((e) => e.type === 'panel')!;
@@ -1267,7 +1355,7 @@ await section('AppAssistant', async () => {
   assert.throws(() => applyAssistantAction(catalogAction), /sesión cambió/);
   assert.throws(
     () => executeAssistantTool({ name: 'propose_equipment_update', args: { id: pnl.id, edits: [{ section: 'equipment', field: 'powerW', value: 620 }] } }, assistantOwner()),
-    /solo puede consultar/
+    /no tiene acceso de «Editar» en Catálogo y proveedores/
   );
   state.setState({
     projects: [{ ...project, organizationId: 'test', syncServerUrl: 'https://other.invalid' }],
@@ -1514,7 +1602,7 @@ await section('AssistantRevokeTrash', async () => {
       id = await setup('LECTOR');
       const denied = await call('revoke_proposal_link', { proposalId: id });
       assert.equal(denied.status, 'error');
-      assert.match(denied.error.message, /lectura|permiso|solo puede consultar/i);
+      assert.match(denied.error.message, /no tiene acceso de «Editar» en Propuestas/);
       assert.equal(pending().length, 0);
       resetEvalStore();
       id = await seedFreshProposal();
@@ -1561,7 +1649,7 @@ await section('AssistantRevokeTrash', async () => {
       const reader = await setup('LECTOR');
       const denied = await call('move_proposal_to_trash', { id: reader });
       assert.equal(denied.status, 'error');
-      assert.match(denied.error.message, /lectura|permiso|solo puede consultar/i);
+      assert.match(denied.error.message, /no tiene acceso de «Editar» en Propuestas/);
       assert.equal(pending().length, 0);
     }
     // Sesión real: «sí» manda la única pendiente; con dos a la vez no confirma ninguna (cada una, con su botón).

@@ -1,4 +1,4 @@
-import { isWriterRole } from '../../../../shared/permissions';
+import { can } from '../../../../shared/permissions';
 import { EquipmentImagePreview } from './EquipmentImagePreview';
 import React, { useEffect, useRef, useState } from 'react';
 import type { SolarEquipmentItem } from '../../../types/equipment';
@@ -57,7 +57,7 @@ export function EquipmentAssetsEditor({ item, onChange, disabled, onBusy }: { it
   const upload = (file: File | undefined, kind: 'datasheet' | 'image') => {
     if (!file || busy || disabled) return;
     void run(async (server, token, signal, valid) => {
-      if (!isWriterRole(useSimulationStore.getState().syncSettings.currentUser?.role || '')) throw new Error('Tu cuenta solo puede consultar adjuntos.');
+      if (!can(useSimulationStore.getState().syncSettings.currentUser, 'catalog', 'edit')) throw new Error('Tu cuenta solo puede consultar adjuntos.');
       const asset = await uploadEquipmentAsset(server, token, file, kind, signal);
       if (!valid()) return;
       void seedEquipmentAssetBlob({ scope: useSimulationStore.getState().workspaceScope || 'local', serverUrl: server, authToken: token }, asset.id, file).catch(() => undefined);

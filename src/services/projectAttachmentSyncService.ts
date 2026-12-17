@@ -1,5 +1,6 @@
 import { injectableTransport, jsonTransport, type ApiTransport } from './apiClient';
 import { SHA256_HEX, UNKNOWN_DOCUMENT_ASSET } from '../../shared/documentAssets';
+import { PERMISSION_ERROR_CODES } from '../../shared/permissions';
 
 /**
  * Vínculos de anexos manuales entre equipos (API, migración 013): `GET /api/projects/:id/attachments` y
@@ -38,6 +39,7 @@ export type ProjectAttachmentListResult =
  * - `unknown_asset`: el servidor no tiene esos bytes (hay que volver a subirlos).
  * - `not_ready`: la propuesta aún no tiene ese anexo, está en la papelera o no existe (se espera a sincronizarla).
  * - `forbidden`: la cuenta no puede escribir.
+ * - `locked`: la propuesta está bloqueada y solo un ADMIN vincula sus anexos (409 `proposal_locked`, ADR 0016).
  */
 export type ProjectAttachmentPutResult =
   | { status: 'linked'; link: ProjectAttachmentLink }
@@ -46,6 +48,7 @@ export type ProjectAttachmentPutResult =
   | { status: 'unknown_asset' }
   | { status: 'not_ready'; message: string }
   | { status: 'forbidden' }
+  | { status: 'locked'; message: string }
   | { status: 'unsupported' }
   | { status: 'retry'; message: string };
 
@@ -90,6 +93,7 @@ export const ProjectAttachmentSyncService = {
     if (response.status === 404) return (await classify404(response)) === 'unsupported' ? { status: 'unsupported' } : { status: 'not_ready', message };
     if (response.status === 403 && data?.error === 'Permisos insuficientes') return { status: 'forbidden' };
     if (RETRYABLE(response.status)) return { status: 'retry', message };
+    if (response.status === 409 && data?.code === PERMISSION_ERROR_CODES.proposalLocked) return { status: 'locked', message };
     if (response.status === 409 && data?.code === 'attachment_conflict') return { status: 'conflict', link: isLink(data.attachment) ? data.attachment : undefined, message };
     if (response.status === 409) return { status: 'not_ready', message };
     if (response.status === 400 && data?.code === UNKNOWN_DOCUMENT_ASSET) return { status: 'unknown_asset' };

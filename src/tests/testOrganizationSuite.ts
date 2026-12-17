@@ -38,7 +38,7 @@ import { companyDocumentSnapshot } from '../utils/companyDocumentSnapshot';
 import { companyDocumentCustomization } from '../utils/companyDocumentTemplate';
 import { documentCompany } from '../utils/documentTextContext';
 import { fakeWindow, mountTree } from './support/mountedTree';
-import { createSyntheticTeam } from './support/syntheticTeamServer';
+import { CATALOGO_ROLE, createSyntheticTeam } from './support/syntheticTeamServer';
 
 const done = suite('Organization');
 isolateStore(useSimulationStore);
@@ -552,6 +552,200 @@ await section('TeamAccountsPage', async () => {
     assert.ok(!settingsSections.some((section) => /organiza/i.test(`${section.id} ${section.label}`)));
     assert.equal(resolveSettingsSection('organizacion'), 'cuenta', 'un enlace antiguo abre la cuenta');
     assert.ok(!/(create|update|delete)CompanyUser/.test(read('../services/syncService.ts')), 'las cuentas solo se cambian con su contrato versionado');
+  }
+  await run();
+});
+
+// «Rol y permisos»: la matriz por módulo del gestor de cuentas (ADR 0016), con las reglas de `shared/permissions.ts`.
+await section('AccountPermissions', async () => {
+  const SERVER = 'https://permisos.invalid';
+  const ORG = 'org-permisos';
+  const seeds = [
+    { id: 'u-rafael', name: 'Rafael Almonte', email: 'rafael@example.invalid', role: 'ADMIN' as const },
+    { id: 'u-luis', name: 'Luis Batista', email: 'luis@example.invalid', role: 'EDITOR' as const },
+    { id: 'u-ana', name: 'Ana Peralta', email: 'ana@example.invalid', role: 'LECTOR' as const, permissionOverrides: { quotations: 'none' as const } },
+  ];
+  async function run() {
+    const {
+      permissionsDraft, permissionMatrix, withRole, withLevel, resetPermissions, permissionChanges, permissionsOverrides, rebasePermissions, customPermissionsText,
+      supportsModulePermissions, rolesFor, ROLE_DESCRIPTIONS,
+    } = await import('../features/accounts/teamAccounts');
+    const { ROLE_MODULE_DEFAULTS, ACCOUNT_ROLE_NAMES, PERMISSION_MODULES } = await import('../../shared/permissions');
+    const { roleLabel } = await import('../components/companies/accountLabels');
+    const team = createSyntheticTeam(ORG, seeds);
+    const token = team.issue('u-rafael');
+    const sent: { method: string; body: any }[] = [];
+    let drop = false;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input));
+      assert.equal(url.origin, SERVER, 'solo la API sintética');
+      const method = init?.method ?? 'GET';
+      const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+      sent.push({ method, body });
+      const result = team.handle({ method, path: url.pathname, query: url.searchParams, body, token: new Headers(init?.headers).get('Authorization')?.slice(7) });
+      if (drop && method === 'PATCH') throw new TypeError('Failed to fetch');
+      return Response.json(result!.body, { status: result!.status, headers: result!.headers });
+    }) as typeof fetch;
+    const ctx = { serverUrl: SERVER, token };
+    const account = (id: string): TeamAccount => team.view(id);
+
+    // ── 1. Nombre del rol nuevo y su descripción ─────────────────────────────────────────────────────────────────────────
+    assert.equal(roleLabel('CATALOGO'), 'Catálogo');
+    assert.match(ROLE_DESCRIPTIONS.CATALOGO, /catálogo/i);
+    assert.match(ROLE_DESCRIPTIONS.CATALOGO, /no ve propuestas, clientes ni cotizaciones/);
+    assert.deepEqual(Object.keys(ROLE_DESCRIPTIONS).sort(), [...ACCOUNT_ROLE_NAMES].sort());
+
+    // ── 2. Lo que trae la API: efectivos y excepciones dispersas ─────────────────────────────────────────────────────────
+    const ana = account('u-ana');
+    assert.deepEqual(ana.permissionOverrides, { quotations: 'none' });
+    assert.deepEqual(ana.permissions, { ...ROLE_MODULE_DEFAULTS.LECTOR, quotations: 'none' });
+    assert.ok(supportsModulePermissions([ana]) && !supportsModulePermissions([{ ...ana, permissionOverrides: undefined }]), 'una API anterior no los trae');
+    assert.deepEqual(rolesFor(true), ACCOUNT_ROLE_NAMES);
+    assert.ok(!rolesFor(false).includes('CATALOGO'), 'sin la API nueva no se ofrece un rol que rechazaría');
+
+    // ── 3. Valores por defecto de cada rol ───────────────────────────────────────────────────────────────────────────────
+    for (const role of ACCOUNT_ROLE_NAMES) assert.deepEqual(permissionsDraft({ role }).levels, ROLE_MODULE_DEFAULTS[role], role);
+    assert.deepEqual(permissionsDraft(ana).levels, ana.permissions);
+    assert.equal(permissionMatrix(permissionsDraft({ role: 'ADMIN' })), null, 'el administrador no tiene matriz: siempre todo');
+    const editor = permissionMatrix(permissionsDraft({ role: 'EDITOR' }))!;
+    assert.deepEqual(editor.map((row) => row.module), [...PERMISSION_MODULES]);
+    assert.deepEqual(editor.map((row) => row.label), ['Propuestas', 'Cotizaciones', 'Clientes y proveedores', 'Catálogo y proveedores', 'Tarifas']);
+    for (const row of editor) {
+      assert.deepEqual(row.options.map((option) => option.label), ['Sin acceso', 'Ver', 'Editar']);
+      assert.deepEqual(row.options.filter((option) => option.roleDefault).map((option) => option.level), ['edit'], `${row.label}: se marca el valor del rol`);
+      assert.deepEqual(row.options.filter((option) => option.checked).map((option) => option.level), ['edit']);
+      assert.equal(row.custom, false);
+    }
+
+    // ── 4. Combinaciones inválidas: deshabilitadas, con la explicación de `validateModuleOverrides` ─────────────────────
+    const blocked = (draft: ReturnType<typeof permissionsDraft>) => Object.fromEntries(permissionMatrix(draft)!.map((row) => [row.module, row.options.filter((option) => option.disabled).map((option) => option.level)]));
+    assert.deepEqual(blocked(permissionsDraft({ role: 'EDITOR' })), { proposals: [], quotations: [], clients: [], catalog: ['none'], tariffs: ['none'] });
+    const catalogRow = editor.find((row) => row.module === 'catalog')!;
+    assert.equal(catalogRow.note, '«Sin acceso» no se puede elegir: Propuestas necesita al menos «Ver» en Catálogo y proveedores.');
+    assert.equal(editor.find((row) => row.module === 'proposals')!.note, undefined, 'una fila sin opciones bloqueadas no explica nada');
+    // Quitando Propuestas y Cotizaciones, Catálogo y Tarifas ya pueden quedar sin acceso.
+    let draft = withLevel(withLevel(permissionsDraft({ role: 'EDITOR' }), 'proposals', 'none'), 'quotations', 'none');
+    assert.deepEqual(blocked(draft), { proposals: [], quotations: [], clients: [], catalog: [], tariffs: [] });
+    draft = withLevel(draft, 'catalog', 'none');
+    assert.deepEqual(blocked(draft), { proposals: ['view', 'edit'], quotations: ['view', 'edit'], clients: [], catalog: [], tariffs: [] });
+    assert.match(permissionMatrix(draft)!.find((row) => row.module === 'proposals')!.note!, /^«Ver» y «Editar» no se pueden elegir: Propuestas necesita al menos «Ver» en Catálogo y proveedores\.$/);
+    assert.deepEqual(permissionMatrix(draft)!.filter((row) => row.custom).map((row) => row.module), ['proposals', 'quotations', 'catalog']);
+    // CATALOGO: Propuestas puede abrirse mientras Catálogo y Tarifas sigan legibles.
+    assert.deepEqual(blocked(permissionsDraft({ role: 'CATALOGO' })), { proposals: [], quotations: [], clients: [], catalog: [], tariffs: [] });
+
+    // ── 5. Cambiar de rol y «Restablecer a los del rol» ──────────────────────────────────────────────────────────────────
+    assert.deepEqual(withRole(draft, 'LECTOR'), { role: 'LECTOR', levels: ROLE_MODULE_DEFAULTS.LECTOR }, 'otro rol empieza con sus valores (la API borra las excepciones)');
+    assert.deepEqual(resetPermissions(draft), { role: 'EDITOR', levels: ROLE_MODULE_DEFAULTS.EDITOR });
+    assert.deepEqual(permissionsOverrides(draft), { proposals: 'none', quotations: 'none', catalog: 'none' }, 'dispersas: solo lo que difiere del rol');
+    assert.deepEqual(permissionsOverrides(resetPermissions(draft)), {});
+
+    // ── 6. Qué se envía ──────────────────────────────────────────────────────────────────────────────────────────────────
+    const luis = account('u-luis');
+    assert.deepEqual(permissionChanges(luis, permissionsDraft(luis)), {}, 'sin cambios no se envía nada');
+    assert.deepEqual(permissionChanges(luis, withLevel(permissionsDraft(luis), 'clients', 'view')), { permissionOverrides: { clients: 'view' } });
+    assert.deepEqual(permissionChanges(luis, withRole(permissionsDraft(luis), 'LECTOR')), { role: 'LECTOR' }, 'con el rol nuevo y sus valores, la API ya los reinicia');
+    assert.deepEqual(permissionChanges(luis, withLevel(withRole(permissionsDraft(luis), 'LECTOR'), 'clients', 'edit')), { role: 'LECTOR', permissionOverrides: { clients: 'edit' } });
+    assert.deepEqual(permissionChanges(ana, resetPermissions(permissionsDraft(ana))), { permissionOverrides: {} }, 'restablecer borra las excepciones');
+    assert.deepEqual(permissionChanges(luis, withRole(permissionsDraft(luis), 'ADMIN')), { role: 'ADMIN' }, 'un ADMIN nunca lleva excepciones');
+    const legacy = { ...luis, permissionOverrides: undefined, permissions: undefined };
+    assert.deepEqual(permissionChanges(legacy, withLevel(withRole(permissionsDraft(legacy), 'LECTOR'), 'clients', 'edit')), { role: 'LECTOR' }, 'a una API anterior solo el rol');
+
+    // ── 7. Contra la API: guardar, conservar, reiniciar al cambiar de rol, rechazar ─────────────────────────────────────
+    const saved = await updateAccount(ctx, luis, permissionChanges(luis, withLevel(permissionsDraft(luis), 'clients', 'view')));
+    assert.ok(saved.status === 'done', JSON.stringify(saved));
+    assert.deepEqual(sent.at(-1)!.body, { baseVersion: luis.version, permissionOverrides: { clients: 'view' } });
+    assert.deepEqual([saved.account.permissionOverrides, saved.account.permissions?.clients], [{ clients: 'view' }, 'view']);
+    assert.equal(customPermissionsText(saved.account), 'Permisos personalizados: Clientes y proveedores, Ver.');
+    assert.equal(customPermissionsText(luis), null);
+    assert.equal(customPermissionsText(account('u-rafael')), null);
+    const kept = await updateAccount(ctx, account('u-luis'), { jobTitle: 'Asesor' });
+    assert.ok(kept.status === 'done' && kept.account.permissionOverrides?.clients === 'view', 'sin la clave se conservan');
+    const reset = await updateAccount(ctx, account('u-luis'), { role: 'LECTOR' });
+    assert.ok(reset.status === 'done' && JSON.stringify(reset.account.permissionOverrides) === '{}', 'cambiar de rol las reinicia');
+    const invalid = await updateAccount(ctx, account('u-luis'), { permissionOverrides: { catalog: 'none' } });
+    assert.ok(invalid.status === 'error' && invalid.message === 'Propuestas necesita al menos «Ver» en Catálogo y proveedores.', JSON.stringify(invalid));
+    const adminOverride = await updateAccount(ctx, account('u-rafael'), { permissionOverrides: { tariffs: 'view' } });
+    assert.ok(adminOverride.status === 'error' && /acceso completo/.test(adminOverride.message));
+    // La respuesta se pierde pero la API guardó: cuenta como guardado, comparando las excepciones como valores.
+    drop = true;
+    const lost = await updateAccount(ctx, account('u-luis'), { permissionOverrides: { quotations: 'none', clients: 'none' } });
+    drop = false;
+    assert.equal(lost.status, 'done');
+
+    // ── 8. Crear con rol Catálogo y excepciones ──────────────────────────────────────────────────────────────────────────
+    const created = await createAccount(ctx, { name: 'Pedro Lora', email: 'pedro@example.invalid', phone: '', jobTitle: '', role: 'CATALOGO', permissionOverrides: { tariffs: 'view' } });
+    assert.ok(created.status === 'temporary', JSON.stringify(created));
+    assert.deepEqual(sent.at(-1)!.body.permissionOverrides, { tariffs: 'view' });
+    assert.deepEqual([created.account.role, created.account.permissions], ['CATALOGO', { ...ROLE_MODULE_DEFAULTS.CATALOGO, tariffs: 'view' }]);
+    await createAccount(ctx, { name: 'Sara Díaz', email: 'sara@example.invalid', phone: '', jobTitle: '', role: 'EDITOR', permissionOverrides: {} });
+    assert.ok(!('permissionOverrides' in sent.at(-1)!.body), 'sin excepciones no se envía la clave');
+
+    // ── 9. Conflicto (CAS): lo elegido se conserva sobre la versión nueva ───────────────────────────────────────────────
+    const base = account('u-ana');
+    const mine = withLevel(permissionsDraft(base), 'clients', 'none');
+    team.touch('u-ana', { jobTitle: 'Contable' });
+    const conflict = await updateAccount(ctx, base, permissionChanges(base, mine));
+    assert.ok(conflict.status === 'conflict');
+    if (conflict.status !== 'conflict') return;
+    assert.deepEqual(rebasePermissions(base, conflict.account, mine), { draft: mine, changed: false }, 'otra persona no tocó rol ni permisos');
+    // Otra persona cambió los permisos: lo que elegí se queda, lo demás llega de la versión nueva.
+    team.touch('u-ana', { permissionOverrides: { quotations: 'none', tariffs: 'edit' } });
+    const latest = account('u-ana');
+    const rebased = rebasePermissions(conflict.account, latest, withLevel(permissionsDraft(conflict.account), 'clients', 'none'));
+    assert.equal(rebased.changed, true);
+    assert.deepEqual(rebased.draft, { role: 'LECTOR', levels: { ...ROLE_MODULE_DEFAULTS.LECTOR, quotations: 'none', tariffs: 'edit', clients: 'none' } });
+    // Otra persona cambió el rol y yo no: el rol nuevo manda, con lo que yo elegí encima si sigue siendo válido.
+    team.touch('u-ana', { role: CATALOGO_ROLE, permissionOverrides: {} });
+    const promoted = rebasePermissions(latest, account('u-ana'), withLevel(permissionsDraft(latest), 'clients', 'none'));
+    assert.deepEqual(promoted.draft, { role: 'CATALOGO', levels: ROLE_MODULE_DEFAULTS.CATALOGO });
+    // Yo cambié el rol: mi rol y mi matriz se quedan.
+    const chosen = withLevel(withRole(permissionsDraft(latest), 'EDITOR'), 'clients', 'view');
+    assert.deepEqual(rebasePermissions(latest, account('u-ana'), chosen).draft, chosen);
+
+    // ── 10. La matriz dibujada: grupos con nombre, valores del rol marcados, opciones bloqueadas con su explicación ──────
+    fakeWindow();
+    const { AccountPermissionsMatrix, AccountRoleSummary } = await import('../components/companies/accounts/AccountPermissionsMatrix');
+    const { ChangeRoleDialog } = await import('../components/companies/accounts/AccountFormDialogs');
+    const matrix = (value: ReturnType<typeof permissionsDraft>) => renderToStaticMarkup(createElement(AccountPermissionsMatrix, { draft: value, onChange: () => undefined, idPrefix: 'ac-t' }));
+    const disabledButton = (html: string, label: string) => new RegExp(`<button[^>]*disabled=""[^>]*>${label}</button>`).test(html);
+    const html = matrix(permissionsDraft({ role: 'EDITOR' }));
+    assert.equal(html.match(/role="radiogroup"/g)?.length, 5);
+    assert.equal(html.match(/type="radio"/g)?.length, 15);
+    for (const module of PERMISSION_MODULES) assert.match(html, new RegExp(`role="radiogroup" aria-labelledby="ac-t-${module}"`), module);
+    assert.match(html, /id="ac-t-catalog"[^>]*>Catálogo y proveedores/);
+    assert.equal(html.match(/<input[^>]*disabled=""[^>]*>/g)?.length, 2, 'Sin acceso en Catálogo y en Tarifas');
+    assert.match(html, /aria-describedby="ac-t-catalog-note"/);
+    assert.ok(html.includes('Propuestas necesita al menos «Ver» en Catálogo y proveedores.'));
+    assert.equal(html.match(/\(valor del rol\)/g)?.length, 5, 'el valor del rol se anuncia, no solo se pinta');
+    assert.ok(disabledButton(html, 'Restablecer a los del rol'), 'con los valores del rol no hay nada que restablecer');
+    const custom = matrix(withLevel(permissionsDraft({ role: 'EDITOR' }), 'clients', 'view'));
+    assert.ok(!disabledButton(custom, 'Restablecer a los del rol') && custom.includes('(personalizado)'));
+    const admin = matrix(permissionsDraft({ role: 'ADMIN' }));
+    assert.ok(!admin.includes('type="radio"') && admin.includes('acceso completo'), 'ADMIN: todo, sin matriz editable');
+    // Elegir una opción y restablecer devuelven el borrador nuevo.
+    const emitted: unknown[] = [];
+    const mounted = await mountTree(AccountPermissionsMatrix, { draft: withLevel(permissionsDraft({ role: 'EDITOR' }), 'clients', 'view'), onChange: (next) => { emitted.push(next); }, idPrefix: 'ac-m' });
+    await mounted.fire(() => mounted.find((node) => node.type === 'input' && node.props.name === 'ac-m-quotations' && node.props.value === 'none', 'Cotizaciones · Sin acceso').props.onChange());
+    await mounted.fire(() => mounted.button('Restablecer a los del rol').props.onClick());
+    assert.deepEqual(emitted, [{ role: 'EDITOR', levels: { ...ROLE_MODULE_DEFAULTS.EDITOR, clients: 'view', quotations: 'none' } }, { role: 'EDITOR', levels: ROLE_MODULE_DEFAULTS.EDITOR }]);
+    await mounted.unmount();
+    // La lista indica las cuentas con permisos personalizados.
+    const summary = (value: TeamAccount) => renderToStaticMarkup(createElement(AccountRoleSummary, { account: value }));
+    const plain = { ...account('u-luis'), permissionOverrides: {}, permissions: ROLE_MODULE_DEFAULTS.LECTOR };
+    assert.ok(summary(plain).includes('Lector') && !summary(plain).includes('Personalizado'));
+    const customized = { ...account('u-luis'), permissionOverrides: { clients: 'none' as const }, permissions: { ...ROLE_MODULE_DEFAULTS.LECTOR, clients: 'none' as const } };
+    assert.ok(summary(customized).includes('Personalizado') && summary(customized).includes('Permisos personalizados: Clientes y proveedores, Sin acceso.'));
+    // El diálogo «Rol y permisos».
+    const dialog = (value: TeamAccount) => renderToStaticMarkup(createElement(ChangeRoleDialog, {
+      account: value, onClose: () => undefined, returnFocus: () => null, onDirty: () => undefined, track: async () => true, blocked: null, onSaved: () => undefined, onUpdated: () => undefined, onError: () => undefined,
+    }));
+    const roleDialog = dialog(account('u-luis'));
+    assert.ok(roleDialog.includes('Rol y permisos de Luis Batista') && roleDialog.includes('Permisos por módulo'));
+    assert.equal(roleDialog.match(/name="ac-role"/g)?.length, 4, 'los cuatro roles, Catálogo incluido');
+    assert.ok(disabledButton(roleDialog, 'Guardar'), 'sin cambios no se guarda');
+    assert.ok(dialog(account('u-rafael')).includes('acceso completo'));
+    const old = dialog({ ...account('u-luis'), permissionOverrides: undefined, permissions: undefined });
+    assert.ok(old.includes('todavía no admite permisos por módulo') && old.match(/name="ac-role"/g)?.length === 3 && !old.includes('role="radiogroup"'), 'API anterior: solo el rol');
   }
   await run();
 });

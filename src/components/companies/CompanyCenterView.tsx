@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ArrowLeft, Building2, UserRound, Users } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
-import { isAdminRole } from '../../../shared/permissions';
+import { isAdministrator } from '../../../shared/permissions';
 import { useSimulationStore } from '../../store/useSimulationStore';
 import { draftOwnerKey } from '../../utils/draftOwnerKey';
 import { useShellMode } from '../../features/shell/useShellMode';
@@ -22,7 +22,7 @@ export function CompanyCenterView() {
   const mobile = useShellMode() === 'mobile';
   const [tab, setTab] = useState<CompanyTab>('brand');
   const user = syncSettings.currentUser;
-  const admin = isAdminRole(user?.role);
+  const admin = !!user && isAdministrator(user);
   // Los borradores son de una cuenta y un espacio: renovar el token los conserva; cambiar de cuenta los descarta.
   const owner = draftOwnerKey(workspaceScope, syncSettings);
 

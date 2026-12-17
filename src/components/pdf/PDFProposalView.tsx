@@ -1,3 +1,4 @@
+import { can, PROPOSAL_LOCKED_MESSAGE } from '../../../shared/permissions';
 import React, { useRef, useState, useMemo, useLayoutEffect, useEffect } from 'react';
 import { trapTabFocus } from '../common/uiPrimitives';
 import './mobilePdf.css';
@@ -200,6 +201,8 @@ export const PDFProposalView: React.FC = () => {
       ? 'Propuesta en papelera: solo lectura. Restáurala para editar el documento.'
       : project.syncStatus === 'conflict'
       ? 'Esta propuesta tiene un conflicto de sincronización: resuélvelo antes de editar el documento.'
+      : project.lock && can(currentUser, 'proposals', 'edit')
+      ? `${PROPOSAL_LOCKED_MESSAGE.replace(/:.*$/, '')}: el documento es de solo lectura. Puedes exportar el PDF o compartirla.`
       : 'Tu cuenta solo puede consultar esta propuesta.';
   const editing = isEditMode && writable;
   const editorMode: DocumentEditorMode = isExporting ? 'export' : editing ? 'edit' : 'view';

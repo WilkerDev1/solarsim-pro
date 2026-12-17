@@ -20,7 +20,8 @@ import { UpdateModal } from '../components/common/UpdateModal';
 import { shouldAutoCheckForUpdates, UPDATE_CHECK_INTERVAL_MS } from '../components/common/useAutoUpdateCheck';
 import { UpdateAvailableBanner, UpdateBannerView, updateBannerModel } from '../components/dashboard/sidebar/UpdateAvailableBanner';
 import { McpConnectionPanelView } from '../components/settings/sections/agents/McpConnectionPanel';
-import { RemoteMcpPanelView, type RemoteMcpPanelViewProps } from '../components/settings/sections/agents/RemoteMcpPanel';
+import { RemoteMcpPanelView, canIssueWriteScope, tokenReach, type RemoteMcpPanelViewProps } from '../components/settings/sections/agents/RemoteMcpPanel';
+import { ROLE_MODULE_DEFAULTS } from '../../shared/permissions';
 import { settingsEscapeCloses } from '../components/settings/settingsEscape';
 import { BENCHMARK_PROJECT } from '../engine/referenceCase';
 import { connectMcpBridge } from '../features/agentTools/mcpBridge';
@@ -1329,7 +1330,7 @@ await section('RemoteMcpPanel', async () => {
   const grant: AgentGrantSummary = { id: 'agr-1', kind: 'token', name: 'Claude Code portátil', scope: 'write', tokenPrefix: 'ssm_pat_AbCdEf', createdAt: '2026-11-01T12:00:00.000Z', expiresAt: '2027-01-30T12:00:00.000Z', lastUsedAt: null };
   const noop = () => {};
   const base: RemoteMcpPanelViewProps = {
-    signedIn: true, canWriteRole: true, status: { enabled: true, oauthEnabled: true, mcpUrl: url }, grants: [grant],
+    signedIn: true, permissions: ROLE_MODULE_DEFAULTS.EDITOR, status: { enabled: true, oauthEnabled: true, mcpUrl: url }, grants: [grant],
     activity: [{ id: '1', userName: 'Ana', grantName: 'ChatGPT', tool: 'create_client', clientLabel: 'chatgpt', method: 'PUT', route: '/api/clients/:id', status: 200, createdAt: '2026-11-02T12:00:00.000Z' }],
     busy: false, onCreate: noop, onRevoke: noop, onDismissToken: noop, onCopy: noop,
   };
@@ -1348,8 +1349,17 @@ await section('RemoteMcpPanel', async () => {
   assert.ok(enabled.includes('Lectura y borradores'));
   assert.equal((enabled.match(/<pre/g) || []).length, 4);
   assert.match(html({ status: { enabled: true, oauthEnabled: false, mcpUrl: url } }), /solo acepta tokens personales/);
-  // A reader cannot even pick the write scope.
-  assert.ok(!html({ canWriteRole: false }).includes('value="write"'));
+  // A reader cannot even pick the write scope; the write scope needs Editar in some module (ADR 0016).
+  assert.ok(!html({ permissions: ROLE_MODULE_DEFAULTS.LECTOR }).includes('value="write"'));
+  assert.ok(html({ permissions: ROLE_MODULE_DEFAULTS.CATALOGO }).includes('value="write"'));
+  assert.ok(!html({ permissions: { ...ROLE_MODULE_DEFAULTS.EDITOR, proposals: 'view', quotations: 'view', clients: 'view', catalog: 'view', tariffs: 'view' } }).includes('value="write"'));
+  // What the token will reach: the account's modules, with `read` turning Editar into Ver.
+  const catalogOnly = html({ permissions: ROLE_MODULE_DEFAULTS.CATALOGO });
+  assert.match(catalogOnly, /Este acceso alcanzará: Catálogo y proveedores: Ver · Tarifas: Ver\./);
+  assert.match(catalogOnly, /Sin acceso: Propuestas, Cotizaciones, Clientes y proveedores\./);
+  assert.deepEqual(tokenReach(ROLE_MODULE_DEFAULTS.CATALOGO, 'write'), ROLE_MODULE_DEFAULTS.CATALOGO);
+  assert.deepEqual(tokenReach(ROLE_MODULE_DEFAULTS.EDITOR, 'read'), ROLE_MODULE_DEFAULTS.LECTOR);
+  assert.equal(canIssueWriteScope(ROLE_MODULE_DEFAULTS.LECTOR), false);
   // The new token is shown once with a warning, and the form is hidden meanwhile.
   const created = html({ newToken: 'ssm_pat_SECRET' });
   assert.match(created, /no se volverá a mostrar/);

@@ -2,12 +2,17 @@ import type { Hono } from "hono";
 import type { PoolClient } from "pg";
 import type { Dependencies } from "../dependencies.js";
 import { isVersion, orgRoutes, refuse, type OrgRequest } from "../http/orgRoute.js";
-import { normalizeRole } from "../membership.js";
+import { normalizeRole, storedOverrides } from "../membership.js";
 import { generateTemporaryPassword, hashPassword, KEEP_OWN_PASSWORD_DATE } from "../passwords.js";
 import { iso, many, one, type Db, type Row } from "../sql.js";
 import { definedFields } from "./account.js";
 import { revokeUserGrants } from "./agentAccess/tokens.js";
-import { isAdminRole } from "../../../shared/permissions.js";
+import {
+  effectivePermissions,
+  isAdminRole,
+  validateModuleOverrides,
+  type ModuleOverrides,
+} from "../../../shared/permissions.js";
 import {
   ACCOUNT_ERROR_CODES,
   accountStatus,
@@ -22,6 +27,10 @@ import {
  * The team of the single company (Solo Electsun): accounts whose own organization is the primary one. Every mutation
  * runs in a transaction behind `lockOrganizationAdmin` (the caller's ADMIN role, read again from the database), takes
  * the account row `FOR UPDATE` and compares `users.version` with `baseVersion` (409 `version_conflict` with `current`).
+ *
+ * Module permissions (migration 019): `users.module_permissions` holds the ADMIN's exceptions over the role's defaults,
+ * sparse. Changing the role or the exceptions raises `users.version` but not `auth_version`: every request reads both
+ * from the database again (sessions and agent tokens follow at once), so nobody is signed out for it.
  */
 const roster = "SELECT u.* FROM users u WHERE u.organization_id=$1";
 
@@ -30,11 +39,15 @@ export function teamAccount(row: Row): TeamAccount & { is_active: boolean; creat
   const { is_active: isActive, must_change_password: mustChangePassword } = row;
   const passwordChangedAt = iso(row.password_changed_at);
   const createdAt = iso(row.created_at)!;
+  const role = normalizeRole(row.role);
+  const permissionOverrides = storedOverrides(row.module_permissions);
   return {
     id: row.id,
     name: row.name,
     email: row.email,
-    role: normalizeRole(row.role),
+    role,
+    permissions: effectivePermissions({ role, overrides: permissionOverrides }),
+    permissionOverrides,
     isActive,
     status: accountStatus({ isActive, mustChangePassword, passwordChangedAt }),
     organizationId: row.organization_id,
@@ -57,6 +70,16 @@ const accountFields = ({ name, email, phone, jobTitle }: Row) => {
   const fields = validateAccountFields({ name, email, phone, jobTitle });
   return fields.ok ? fields.value : invalid(fields.error);
 };
+
+/**
+ * The exceptions to store for an account of `role`: `permissionOverrides` of the body when sent (validated, entries equal
+ * to the role dropped), else `kept` (the stored ones; `{}` when the role changes). 400 with the reason when invalid.
+ */
+function moduleOverrides(role: AccountRole, sent: unknown, kept: ModuleOverrides): ModuleOverrides {
+  if (sent === undefined) return kept;
+  const checked = validateModuleOverrides(role, sent);
+  return checked.ok ? checked.value : invalid(checked.error);
+}
 
 const emailTaken = (): never =>
   refuse(409, "Ese correo ya pertenece a otra cuenta del equipo.", { code: ACCOUNT_ERROR_CODES.emailTaken });
@@ -85,7 +108,7 @@ const readAccount = async (db: PoolClient, id: string) =>
 
 export function registerUsersRoutes(app: Hono, deps: Dependencies): void {
   const api = orgRoutes(app, deps);
-  const adminTo = (action: string) => ({ role: "admin" as const, denied: `Solo ADMIN puede ${action}` });
+  const adminTo = (action: string) => ({ access: "admin" as const, denied: `Solo ADMIN puede ${action}` });
   const lostAdmin = { denied: "La cuenta ya no tiene permisos ADMIN" };
 
   /** One account mutation: ADMIN lock, row lock, CAS and then `change`, all in one transaction. */
@@ -119,16 +142,18 @@ export function registerUsersRoutes(app: Hono, deps: Dependencies): void {
     if (data.name === undefined || data.email === undefined) invalid("Nombre y correo requeridos.");
     const { name, email, phone = null, jobTitle = null } = accountFields(data);
     const role = parseAccountRole(data.role ?? "EDITOR");
-    if (!role) invalid("Rol inválido.");
+    if (!role) return invalid("Rol inválido.");
+    const overrides = moduleOverrides(role, data.permissionOverrides, {});
     const temporaryPassword = generateTemporaryPassword();
     const passwordHash = await hashPassword(temporaryPassword);
     const id = "usr-" + crypto.randomUUID();
     const user = await tx(async (db) => {
       await requireFreeEmail(db, email!, actor.organizationId);
       await db.query(
-        `INSERT INTO users(id,organization_id,name,email,password_hash,role,is_active,must_change_password,phone,job_title)
-         VALUES($1,$2,$3,$4,$5,$6,TRUE,TRUE,$7,$8)`,
-        [id, actor.organizationId, name, email, passwordHash, role, phone, jobTitle],
+        `INSERT INTO users(id,organization_id,name,email,password_hash,role,is_active,must_change_password,phone,job_title,
+           module_permissions)
+         VALUES($1,$2,$3,$4,$5,$6,TRUE,TRUE,$7,$8,$9)`,
+        [id, actor.organizationId, name, email, passwordHash, role, phone, jobTitle, JSON.stringify(overrides)],
       );
       return readAccount(db, id);
     }, lostAdmin).catch(async (error: any) => {
@@ -147,21 +172,28 @@ export function registerUsersRoutes(app: Hono, deps: Dependencies): void {
     // 2.17.1 sends neither `baseVersion` nor a server-made password: refuse it with a readable message.
     if (!isVersion(data.baseVersion) || data.password !== undefined) refuse(400, CLIENT_UPDATE_REQUIRED_BODY);
     const fields = accountFields(data);
-    const role = data.role === undefined ? undefined : parseAccountRole(data.role);
-    if (role === null) invalid("Rol inválido.");
+    const parsedRole = data.role === undefined ? undefined : parseAccountRole(data.role);
+    const role = parsedRole === null ? invalid("Rol inválido.") : parsedRole;
     if (data.isActive !== undefined && typeof data.isActive !== "boolean") invalid("Estado inválido.");
     if (id === actor.id && data.isActive === false)
       refuse(400, "No puedes suspender tu propia cuenta.", { code: ACCOUNT_ERROR_CODES.selfSuspendForbidden });
     const user = await changeAccount(request, data.baseVersion, async (db, current) => {
-      const next = { ...teamAccount(current), ...definedFields({ ...fields, role, isActive: data.isActive }) };
+      const saved = teamAccount(current);
+      const next = { ...saved, ...definedFields({ ...fields, role, isActive: data.isActive }) };
+      // A new role starts from its own defaults unless the same request sets the exceptions.
+      const kept = next.role === saved.role ? saved.permissionOverrides! : {};
+      const overrides = moduleOverrides(next.role, data.permissionOverrides, kept);
       await requireAnotherAdmin(db, current, next as TeamAccount);
       if (next.email !== current.email) await requireFreeEmail(db, next.email!, actor.organizationId, id);
       // Suspending stops every session and agent of the account at once; reactivating needs a new sign-in.
       const suspends = current.is_active && !next.isActive;
       await db.query(
         `UPDATE users SET name=$1,email=$2,phone=$3,job_title=$4,role=$5,is_active=$6,
-         auth_version=auth_version+$7,version=version+1,updated_at=clock_timestamp() WHERE id=$8`,
-        [next.name, next.email, next.phone, next.jobTitle, next.role, next.isActive, suspends ? 1 : 0, id],
+         auth_version=auth_version+$7,module_permissions=$9,version=version+1,updated_at=clock_timestamp() WHERE id=$8`,
+        [
+          ...[next.name, next.email, next.phone, next.jobTitle, next.role, next.isActive, suspends ? 1 : 0, id],
+          JSON.stringify(overrides),
+        ],
       );
       if (suspends) await revokeUserGrants(db, id);
     });

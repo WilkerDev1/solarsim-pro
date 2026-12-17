@@ -1,4 +1,6 @@
-import { isReaderRole } from '../../../../shared/permissions';
+import { can, type PermissionSubject } from '../../../../shared/permissions';
+
+const canEditTariffs = (user: PermissionSubject | null | undefined) => can(user, 'tariffs', 'edit');
 import { DEFAULT_GRID_EXPORT_FEE_PCT } from '../../../../shared/assumptions';
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { useSimulationStore } from '../../../store/useSimulationStore';
@@ -383,7 +385,7 @@ export const AITariffResolutionModal: React.FC<AITariffResolutionModalProps> = (
                   className="w-full sm:w-auto px-5 py-2.5 rounded-xl text-xs font-bold border border-slate-300 dark:border-[#3f3f46] text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-[#27272a] transition-all cursor-pointer">
                   Aplicar tarifas revisadas
                 </button>
-                <button onClick={handleApplyAndSyncCloud} disabled={isSyncingCloud || !reviewConfirmed || !extractedMatrix || !syncSettings.authToken || isReaderRole(syncSettings.currentUser?.role)}
+                <button onClick={handleApplyAndSyncCloud} disabled={isSyncingCloud || !reviewConfirmed || !extractedMatrix || !syncSettings.authToken || !canEditTariffs(syncSettings.currentUser)}
                   className="w-full sm:w-auto px-5 py-2.5 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white flex items-center justify-center gap-2 shadow-sm transition-all cursor-pointer">
                   {isSyncingCloud ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Cloud className="w-3.5 h-3.5" />}
                   <span>{isSyncingCloud ? 'Sincronizando en la Nube...' : 'Aplicar & Sincronizar en la Nube'}</span>

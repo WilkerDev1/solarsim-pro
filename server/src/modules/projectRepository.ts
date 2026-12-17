@@ -5,12 +5,14 @@ import {
   type ProposalCommercialReport,
 } from "../../../shared/proposalCommercial.js";
 import { canonicalProposalDate } from "../../../shared/proposalDates.js";
-import { equipmentTotals, readEquipment } from "../../../shared/equipment/index.js";
+import { equipmentTotals, migrateLegacySpecs, readEquipment } from "../../../shared/equipment/index.js";
 import { resolveMembership } from "../membership.js";
 import { advisoryLock, many, one, type Row } from "../sql.js";
 import { storeDocumentAssets } from "./documentAssets.js";
-import { documentOf, recordProjectHistory, type HistoryOptions } from "./projectHistory.js";
+import { documentOf, recordLockChange, recordProjectHistory, type HistoryOptions } from "./projectHistory.js";
 import { historyContentEqual } from "../../../shared/projectHistory.js";
+import { changesLockedContent, type ProposalLock } from "../../../shared/projectLock.js";
+import { isAdministrator } from "../../../shared/permissions.js";
 import type { PoolClient } from "pg";
 import type { AuthUser } from "../dependencies.js";
 
@@ -30,11 +32,42 @@ export interface ProjectRow {
   deleted_at: Date | null;
   deleted_by: string | null;
   system_capacity_kwp: number;
+  /** Migration 019: who locked the proposal (all three or none). */
+  locked_at: Date | null;
+  locked_by_id: string | null;
+  locked_by_name: string | null;
 }
 
+/** The lock of a proposal, from its columns (never from the document), or undefined. */
+export const proposalLock = (row: ProjectRow): ProposalLock | undefined =>
+  row.locked_at
+    ? { lockedAt: row.locked_at.toISOString(), lockedById: row.locked_by_id!, lockedByName: row.locked_by_name! }
+    : undefined;
+
+/**
+ * A write that would change what a lock protects (`changesLockedContent`) on a locked proposal, by someone who is not
+ * an ADMIN. Routes answer 409 `proposal_locked` with the saved proposal; the push reports it as a conflict.
+ */
+export class ProposalLockedError extends Error {
+  constructor(readonly row: ProjectRow) {
+    super("proposal_locked");
+    this.name = "ProposalLockedError";
+  }
+}
+
+/**
+ * Would `user` storing `document` (stored form: image references, `isDeleted` included) change the locked content of
+ * `existing`? Only a non-ADMIN on a locked proposal can; commercial follow-up, client, folder and group are exempt.
+ */
+export const breaksLock = (user: AuthUser, existing: ProjectRow | undefined, document: Row): boolean =>
+  !!existing?.locked_at && !isAdministrator(user) && changesLockedContent(documentOf(existing), document);
+
 export function canonicalProject(row: ProjectRow) {
+  // A `lock` inside the document is never authoritative: only the columns are (migration 019).
+  const { lock: _stored, ...data } = row.data_json;
+  const lock = proposalLock(row);
   return {
-    ...row.data_json,
+    ...data,
     id: row.id,
     organizationId: row.organization_id,
     version: row.version,
@@ -50,6 +83,7 @@ export function canonicalProject(row: ProjectRow) {
     isDeleted: row.is_deleted,
     deletedAt: row.deleted_at?.toISOString() ?? null,
     deletedBy: row.deleted_by,
+    ...(lock ? { lock } : {}),
   };
 }
 
@@ -139,6 +173,9 @@ async function nextCommercial(
  * Stores a proposal and records the change in its history (migration 018). A write that leaves the content as it is
  * (`historyContentEqual`: only stamps, versions or key order differ) stores nothing: same version, same `updated_at`, no
  * history entry nor team notification; the saved proposal is returned as it was.
+ *
+ * The lock (migration 019) is applied here, the only write path of proposals: a `lock` sent by a client is dropped, and
+ * a non-ADMIN change of locked content throws `ProposalLockedError` before anything is written.
  */
 export async function saveProject(
   db: PoolClient,
@@ -148,7 +185,13 @@ export async function saveProject(
   history: HistoryOptions = {},
 ) {
   const prior = existing?.data_json;
-  const { forceOverwrite: _overwrite, forceNewVersion: _fork, ...content } = input;
+  const { forceOverwrite: _overwrite, forceNewVersion: _fork, lock: _lock, ...content } = input;
+  // Capacity comes from the groups clients save (`specs.panels`); old documents derive them from the legacy mirror.
+  // Specs are stored as groups only: the lock check, the history comparison and the stored JSON all see that same
+  // form, so a legacy mirror field (`panelCount`…) can never ride along an exempt change.
+  const { specs } = input;
+  const hasSpecs = specs && typeof specs === "object" && !Array.isArray(specs);
+  if (hasSpecs) content.specs = migrateLegacySpecs(specs);
   const version = existing ? existing.version + 1 : 1;
   // Server-controlled attribution cannot be supplied by a client and foreign company documents cannot be uploaded accidentally.
   const data = {
@@ -169,10 +212,8 @@ export async function saveProject(
   };
   // Images of the document are stored once per organization; the proposal keeps references (shared/documentAssets.ts).
   const document = await storeDocumentAssets(db, user.organizationId, data);
-  // Capacity comes from the groups clients save (`specs.panels`); old documents derive them from the legacy mirror.
-  const { specs } = input;
-  const hasSpecs = specs && typeof specs === "object" && !Array.isArray(specs);
   const deleted = input.isDeleted === true;
+  if (breaksLock(user, existing, { ...document, isDeleted: deleted })) throw new ProposalLockedError(existing!);
   if (existing && historyContentEqual(documentOf(existing), { ...document, isDeleted: deleted }))
     return canonicalProject(existing);
   const params = [
@@ -182,7 +223,7 @@ export async function saveProject(
     user.name,
     input.client?.name ?? "Cliente",
     input.client?.projectId ?? "",
-    hasSpecs ? equipmentTotals(readEquipment(specs)).capacityKWp : 0,
+    hasSpecs ? equipmentTotals(readEquipment(content.specs)).capacityKWp : 0,
     version,
     JSON.stringify(document),
     deleted,
@@ -210,9 +251,32 @@ export async function saveProject(
   return project;
 }
 
+/** The 30-day purge runs on locked proposals too; emptying the trash keeps them unless an ADMIN does it. */
+/**
+ * Locks (`user`, now) or unlocks a proposal at `existing.version` (the caller checked CAS, trash and ADMIN): a new
+ * version and `updated_at` (clients pull it), the document untouched but for its version stamps, and a `locked` or
+ * `unlocked` history entry.
+ */
+export async function setProjectLock(db: PoolClient, user: AuthUser, existing: ProjectRow, locked: boolean) {
+  const version = existing.version + 1;
+  const row = await one<ProjectRow>(
+    db,
+    `UPDATE projects SET locked_at=CASE WHEN $3 THEN clock_timestamp() END,
+       locked_by_id=CASE WHEN $3 THEN $4 END, locked_by_name=CASE WHEN $3 THEN $5 END,
+       version=$6, data_json=data_json || jsonb_build_object('version',$6::int,'baseVersion',$6::int),
+       updated_at=clock_timestamp()
+     WHERE id=$1 AND organization_id=$2 AND version=$7 RETURNING *`,
+    [existing.id, user.organizationId, locked, user.id, user.name, version, existing.version],
+  );
+  if (!row) throw new Error("Concurrent project change rejected");
+  const kind = locked ? "locked" : "unlocked";
+  await recordLockChange(db, user, user.organizationId, row.id, existing, row, kind);
+  return canonicalProject(row);
+}
+
 const HARD_DELETE = {
   expired: "is_deleted = TRUE AND deleted_at < clock_timestamp() - INTERVAL '30 days'",
-  trash: "is_deleted = TRUE",
+  trash: "is_deleted = TRUE AND (locked_at IS NULL OR $2::boolean)",
   id: "id = $2",
 };
 export async function hardDelete(
@@ -224,7 +288,7 @@ export async function hardDelete(
   const deleted = await many<{ id: string }>(
     db,
     `WITH removed AS (DELETE FROM projects WHERE organization_id=$1 AND ${HARD_DELETE[filter]} RETURNING id,organization_id) INSERT INTO project_tombstones (id,organization_id,deleted_at) SELECT id,organization_id,clock_timestamp() FROM removed ON CONFLICT(id) DO UPDATE SET deleted_at=EXCLUDED.deleted_at RETURNING id`,
-    [user.organizationId, ...(filter === "id" ? [id] : [])],
+    [user.organizationId, ...(filter === "id" ? [id] : filter === "trash" ? [isAdministrator(user)] : [])],
   );
   return deleted.map((r) => r.id);
 }

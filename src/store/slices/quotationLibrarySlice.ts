@@ -1,4 +1,4 @@
-import { canWrite } from '../../../shared/permissions';
+import { can } from '../../../shared/permissions';
 import { isAssetRef } from '../../../shared/documentAssets';
 import {
   validateQuotationSignature, validateQuotationTemplate, type LibraryValidation, type QuotationSignatureContent, type QuotationTemplateContent,
@@ -47,7 +47,7 @@ const inlineImage = (kind: LibraryKind, record: AnyContent | undefined) =>
 
 export const createQuotationLibrarySlice: SimulationSlice<QuotationLibrarySlice> = (set, get) => {
   const account = () => get().syncSettings.currentUser;
-  const writable = () => canWrite(account());
+  const writable = () => can(account(), 'quotations', 'edit');
   const sync = autoSync(get, () => get().syncQuotationLibraryWithServer());
   const collection = <K extends LibraryKind>(kind: K) => get().quotationLibrary[kind] as unknown as LibraryCollectionState<AnyRecord>;
   const patch = (kind: LibraryKind, update: (state: LibraryCollectionState<AnyRecord>) => Partial<LibraryCollectionState<AnyRecord>>) =>
@@ -334,6 +334,7 @@ export const createQuotationLibrarySlice: SimulationSlice<QuotationLibrarySlice>
 
     syncQuotationLibraryWithServer: createSyncRunner(set, get, {
       feedback: 'quotationLibrarySyncFeedback',
+      step: 'quotationLibrary',
       texts: { signIn: 'Inicia sesión para sincronizar plantillas y firmas.', failed: 'No se pudieron sincronizar las plantillas y firmas.' },
       holdWithTemporaryPassword: true,
       rerun: () => get().syncQuotationLibraryWithServer(),

@@ -1,4 +1,4 @@
-import { canWrite } from '../../../../shared/permissions';
+import { authorizeProposal, type PermissionSubject } from '../../../../shared/permissions';
 import type { ProjectSimulation } from '../../../types';
 
 export { documentTextContextFor, buildDocumentTextContext } from '../../../utils/documentTextContext';
@@ -7,9 +7,9 @@ export { documentTextContextFor, buildDocumentTextContext } from '../../../utils
 export type DocumentEditorMode = 'view' | 'edit' | 'export';
 
 /**
- * Quién puede editar el documento: escritores (o modo local), nunca una propuesta en papelera
- * ni con un conflicto de sincronización pendiente.
+ * Quién puede editar el documento: Propuestas = Editar (o modo local), nunca una propuesta en papelera, con un conflicto
+ * de sincronización pendiente o bloqueada por un ADMIN si la cuenta no lo es (ADR 0016: el editor queda en solo lectura).
  */
-export function canEditDocument({ project, user }: { project: Pick<ProjectSimulation, 'isDeleted' | 'syncStatus'>; user: { role?: string | null } | null | undefined }): boolean {
-  return canWrite(user) && !project.isDeleted && project.syncStatus !== 'conflict';
+export function canEditDocument({ project, user }: { project: Pick<ProjectSimulation, 'isDeleted' | 'syncStatus' | 'lock'>; user: PermissionSubject | null | undefined }): boolean {
+  return authorizeProposal(user, 'edit', { isDeleted: !!project.isDeleted, lock: project.lock }).ok && project.syncStatus !== 'conflict';
 }

@@ -2,7 +2,8 @@
  * Backend 100 % SINTÉTICO de la suite E2E web. `installMockBackend(page)` intercepta TODA la red de la página:
  *
  * - `/runtime-config.json` (staging sintético: API y visor en `.invalid`);
- * - la API Hono (`API_ORIGIN/api/**`): login con cuentas ADMIN/EDITOR/LECTOR, política, perfil, cuentas del equipo, carpetas, clientes,
+ * - la API Hono (`API_ORIGIN/api/**`): login con cuentas ADMIN/EDITOR/LECTOR/CATALOGO, permisos por módulo (ADR 0016: la sesión
+ *   trae `permissions` y una ruta de un módulo sin acceso responde 403 `module_forbidden`), política, perfil, cuentas del equipo, carpetas, clientes,
  *   cotizaciones, sync pull/push, catálogo y precios, anexos manuales (migración 013) y activos de documento;
  * - el Worker del visor (`VIEWER_ORIGIN/api/share**`) y el de producción (`propuesta.electsun.net`), este último
  *   prohibido;
@@ -20,6 +21,8 @@ import {
 } from './fixtures';
 import type { ProjectSimulation } from '../../src/types';
 import { createSyntheticTeam, type SeedAccount, type SyntheticTeam } from '../../src/tests/support/syntheticTeamServer';
+import { PERMISSION_ERROR_CODES, authorizeProposal, can, effectivePermissions, isAdministrator, type ModuleOverrides, type ModulePermissions, type PermissionModule } from '../../shared/permissions';
+import { changesLockedContent, type ProposalLock } from '../../shared/projectLock';
 import { AI_PROVIDERS, ANTHROPIC_PROXY_BASE, GEMINI_PROXY_BASE, ORGANIZATION_AI_KEYS_PATH, anthropicErrorBody, organizationAiKeyPath, type AiProvider } from '../../shared/organizationAi';
 
 const PRODUCTION_HOSTS = ['solarsim.electsun.net', 'propuesta.electsun.net'];
@@ -115,6 +118,15 @@ export interface MockBackend {
   team: SyntheticTeam;
   /** Retiene una respuesta de cuentas ya calculada (el servidor ya aplicó el cambio) hasta que se resuelva. */
   beforeAccountReply: ((method: string, path: string) => Promise<void> | undefined) | null;
+  /** Cambia los niveles por módulo de una cuenta (como si un ADMIN los editara); la próxima petición ya los aplica. */
+  setModuleOverrides(accountId: string, overrides: ModuleOverrides): void;
+  /** Niveles efectivos que el servidor sintético aplica a una cuenta. */
+  permissionsOf(accountId: string): ModulePermissions;
+  /**
+   * Bloquea (o, con `null`, desbloquea) una propuesta como si lo hiciera otro ADMIN (ADR 0016): sube la versión y la fecha,
+   * así la próxima descarga lo trae. `silent`: sin tocarlas (el cliente no se entera hasta que envíe algo).
+   */
+  setProjectLock(projectId: string, lock: ProposalLock | null, options?: { silent?: boolean }): void;
   /** Mensaje de diagnóstico si hubo red inesperada. */
   networkReport(): string;
 }
@@ -135,6 +147,19 @@ export interface MockBackendOptions {
   organizationProfile?: { version: number; profile: Record<string, string> };
   /** Cuentas del equipo; las de `ACCOUNTS` están siempre y una semilla con su mismo `id` las sustituye. */
   team?: SeedAccount[];
+  /** Ajustes por módulo de cada cuenta (id → niveles), como `permission_overrides` en la API. */
+  moduleOverrides?: Record<string, ModuleOverrides>;
+}
+
+/** Módulo de una ruta de datos de la API (ADR 0016); `folders` vale para Propuestas o Cotizaciones. */
+function routeModules(path: string): readonly PermissionModule[] | null {
+  if (path === '/api/folders' || path.startsWith('/api/folders/')) return ['proposals', 'quotations'];
+  if (/^\/api\/(sync|projects|notifications)(\/|$)/.test(path)) return ['proposals'];
+  if (/^\/api\/clients(\/|$)/.test(path)) return ['clients'];
+  if (/^\/api\/(quotations|quotation-templates|quotation-signatures)(\/|$)/.test(path)) return ['quotations'];
+  if (/^\/api\/(equipment|equipment-prices|equipment-assets)(\/|$)/.test(path)) return ['catalog'];
+  if (/^\/api\/tariffs(\/|$)/.test(path)) return ['tariffs'];
+  return null;
 }
 
 /** Como la API: solo `X-Renewed-Token` se puede leer desde otro origen (`Retry-After` no). */
@@ -172,6 +197,7 @@ export async function installMockBackend(page: Page, options: MockBackendOptions
     organizationName: ORG_NAME,
     bootstrap: () => ({ companyProfile: state.organizationProfile, featurePolicy: { version: 1, settings: FEATURE_SETTINGS } }),
   });
+  const moduleOverrides = new Map<string, ModuleOverrides>(Object.entries(options.moduleOverrides ?? {}));
   const state: MockBackend = {
     team,
     beforeAccountReply: null,
@@ -184,6 +210,19 @@ export async function installMockBackend(page: Page, options: MockBackendOptions
     organizationAiKeys: { gemini: storedKey('gemini'), anthropic: storedKey('anthropic') },
     organizationProfile: options.organizationProfile ?? { version: 1, profile: { name: ORG_NAME, rncOrId: '', phone: '000-000-0000', email: 'contacto@e2e-solarsim.invalid' } },
     setGeminiScript(script) { geminiScript = script; },
+    setModuleOverrides(accountId, overrides) { moduleOverrides.set(accountId, { ...overrides }); },
+    setProjectLock(projectId, lock, options = {}) {
+      const current = state.projects.get(projectId);
+      if (!current) throw new Error(`Propuesta sintética inexistente: ${projectId}`);
+      const { lock: _old, ...rest } = current;
+      const version = options.silent ? current.version! : current.version! + 1;
+      state.projects.set(projectId, { ...rest, ...(lock ? { lock } : {}), version, baseVersion: version, ...(options.silent ? {} : { updatedAt: nowIso() }) } as ProjectSimulation);
+    },
+    permissionsOf(accountId) {
+      let role: string | undefined;
+      try { role = team.view(accountId).role; } catch { role = undefined; }
+      return effectivePermissions({ role, overrides: moduleOverrides.get(accountId) });
+    },
     networkReport() {
       return [...state.production.map((u) => `PRODUCCIÓN: ${u}`), ...state.unexpected.map((u) => `INESPERADA: ${u}`)].join('\n');
     },
@@ -207,17 +246,24 @@ export async function installMockBackend(page: Page, options: MockBackendOptions
     const reply = team.handle({ method, path, query: url.searchParams, body, token: tokenOf(request) });
     if (reply) {
       await state.beforeAccountReply?.(method, path);
-      return json(route, reply.status, reply.body, reply.headers);
+      // Como la API (ADR 0016): la sesión trae los niveles efectivos por módulo.
+      const user = reply.body.user as { id?: string } | undefined;
+      const body = user?.id ? { ...reply.body, user: { ...user, permissions: state.permissionsOf(user.id) } } : reply.body;
+      return json(route, reply.status, body, reply.headers);
     }
 
     const account = team.sessionOf(tokenOf(request))!;
-    const writer = account.role !== 'LECTOR';
-    const denied = () => json(route, 403, { error: 'Permisos insuficientes' });
+    const subject = { role: account.role, permissions: state.permissionsOf(account.id) };
+    const modules = routeModules(path);
+    if (modules && !modules.some((module) => can(subject, module)))
+      return json(route, 403, { error: 'Tu cuenta no tiene acceso a este módulo.', code: PERMISSION_ERROR_CODES.moduleForbidden });
+    const writer = modules ? modules.some((module) => can(subject, module, 'edit')) : can(subject, 'proposals', 'edit');
+    const denied = () => json(route, 403, { error: 'Permisos insuficientes', ...(modules ? { code: PERMISSION_ERROR_CODES.moduleForbidden } : {}) });
 
     if (path === '/api/organization/features' && method === 'GET') return json(route, 200, { organizationId: ORG_ID, version: 1, settings: FEATURE_SETTINGS });
     // Claves de IA de la organización (ADR 0014), una por proveedor: estado para todos, clave solo para ADMIN, y los proxies.
     if (path.startsWith(ORGANIZATION_AI_KEYS_PATH)) {
-      const admin = account.role === 'ADMIN';
+      const admin = isAdministrator(account);
       const status = (provider: AiProvider) => {
         const { key, version } = state.organizationAiKeys[provider];
         return { organizationId: ORG_ID, provider, configured: !!key, version, ...(admin && key ? { last4: key.slice(-4) } : {}) };
@@ -248,7 +294,7 @@ export async function installMockBackend(page: Page, options: MockBackendOptions
     if (path === '/api/organization/profile') {
       const stored = state.organizationProfile;
       if (method === 'PATCH') {
-        if (account.role !== 'ADMIN') return json(route, 403, { error: 'Solo ADMIN puede editar la empresa' });
+        if (!isAdministrator(account)) return json(route, 403, { error: 'Solo ADMIN puede editar la empresa' });
         if (body?.baseVersion !== stored.version) return json(route, 409, { error: 'Otra persona modificó la empresa. Recarga y revisa antes de guardar.' });
         Object.assign(stored.profile, body.profile);
         stored.version++;
@@ -314,14 +360,34 @@ export async function installMockBackend(page: Page, options: MockBackendOptions
     if (path === '/api/sync/push' && method === 'POST') {
       if (!writer) return denied();
       if (state.pushDown) return json(route, 503, { success: false, error: 'El servidor no respondió.' });
-      const results = (body?.projects ?? []).map((incoming: ProjectSimulation) => {
+      const results = (body?.projects ?? []).map((received: ProjectSimulation) => {
+        // Como la API (migración 019): el `lock` que envía un cliente se descarta; manda el del servidor.
+        const { lock: _ignored, ...incoming } = received;
         const current = state.projects.get(incoming.id);
+        const { lock, ...stored } = current ?? ({} as ProjectSimulation);
+        // Bloqueada: un no ADMIN solo cambia lo exento (comercial, cliente, carpeta, grupo); si no, conflicto antes del CAS.
+        if (current && lock && !isAdministrator(account) && changesLockedContent(stored, { ...incoming, isDeleted: incoming.isDeleted === true }))
+          return { id: incoming.id, status: 'conflict', reason: 'proposal_locked', serverVersion: current.version, serverProject: current };
         const version = (current?.version ?? 0) + 1;
-        const saved = { ...incoming, organizationId: ORG_ID, version, baseVersion: version, updatedAt: nowIso(), syncStatus: 'synced' } as ProjectSimulation;
+        const saved = { ...incoming, ...(lock ? { lock } : {}), organizationId: ORG_ID, version, baseVersion: version, updatedAt: nowIso(), syncStatus: 'synced' } as ProjectSimulation;
         state.projects.set(saved.id, saved);
         return { id: saved.id, status: current ? 'updated' : 'created', version, project: saved };
       });
       return json(route, 200, { success: true, serverTimestamp: nowIso(), results });
+    }
+    // Bloquear / desbloquear (ADR 0016): solo ADMIN, CAS sobre `baseVersion`, nunca en la papelera.
+    const lockMatch = path.match(/^\/api\/projects\/([^/]+)\/lock$/);
+    if (lockMatch && method === 'PUT') {
+      const decision = authorizeProposal(subject, 'lock');
+      if (!decision.ok) return json(route, 403, { error: decision.message, code: decision.code });
+      const id = decodeURIComponent(lockMatch[1]);
+      const current = state.projects.get(id);
+      if (!current) return json(route, 404, { error: 'Proyecto no encontrado' });
+      if (body?.baseVersion !== current.version) return json(route, 409, { error: 'La propuesta cambió. Consulta la versión actual.', serverVersion: current.version, serverProject: current });
+      if (current.isDeleted) return json(route, 409, { error: 'La propuesta está en la papelera: recupérala para bloquearla o desbloquearla.', code: PERMISSION_ERROR_CODES.proposalTrashed, serverVersion: current.version, serverProject: current });
+      if (!!body?.locked !== !!current.lock) state.setProjectLock(id, body?.locked ? { lockedAt: nowIso(), lockedById: account.id, lockedByName: account.name } : null);
+      const saved = state.projects.get(id)!;
+      return json(route, 200, { success: true, version: saved.version, project: saved });
     }
     const projectMatch = path.match(/^\/api\/projects\/([^/]+)$/);
     if (projectMatch && method === 'GET') {
@@ -404,7 +470,7 @@ export async function installMockBackend(page: Page, options: MockBackendOptions
     if (url.pathname === '/api/health') return json(route, 200, { status: 'ok', service: 'share-viewer-e2e' });
     if (url.pathname === '/api/share' && method === 'POST') {
       if (!account) return json(route, 401, { success: false, error: 'No autorizado' });
-      if (account.role === 'LECTOR') return json(route, 403, { success: false, error: 'Permisos insuficientes' });
+      if (!can({ role: account.role, permissions: state.permissionsOf(account.id) }, 'proposals', 'edit')) return json(route, 403, { success: false, error: 'Permisos insuficientes' });
       const validityDays = Number(body?.validityDays ?? 15);
       const id = randomId('e2e');
       const createdAt = nowIso();

@@ -1,4 +1,4 @@
-import { isAdminRole, isReaderRole, normalizeRole } from '../../../../shared/permissions';
+import { can, isAdministrator, normalizeRole } from '../../../../shared/permissions';
 import { ResultNote } from '../../common/uiPrimitives';
 import React, { useEffect, useRef, useState } from 'react';
 import { useSimulationStore } from '../../../store/useSimulationStore';
@@ -86,7 +86,7 @@ export const ProfileSection: React.FC = () => {
                 </div>
               </div>
               <span
-                className={`text-[10px] px-2.5 py-0.5 rounded-full font-bold uppercase tracking-wider border ${!isAuthenticated ? 'bg-amber-50 text-amber-700 border-amber-300 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800' : isAdminRole(currentUser.role) ? 'bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-800' : isReaderRole(currentUser.role) ? 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800' : 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800'}`}>{!isAuthenticated ? 'Reautenticación Requerida' : displayRole}</span>
+                className={`text-[10px] px-2.5 py-0.5 rounded-full font-bold uppercase tracking-wider border ${!isAuthenticated ? 'bg-amber-50 text-amber-700 border-amber-300 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800' : isAdministrator(currentUser) ? 'bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-800' : !can(currentUser, 'proposals', 'edit') ? 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800' : 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800'}`}>{!isAuthenticated ? 'Reautenticación Requerida' : displayRole}</span>
             </div>
 
             {/* Campos de Usuario */}

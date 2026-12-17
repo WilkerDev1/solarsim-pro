@@ -3,6 +3,7 @@ import { resolveBatteryDodPct, resolveBatteryEfficiencyPct } from '../../../shar
 import { assumptionFields } from '../../../shared/assumptions';
 import { createProjectId } from '../../utils/projectId';
 import { commercialCopy } from '../../../shared/proposalCommercial';
+import { withoutLock } from '../../features/proposals/proposalLock';
 import { isProposalLink } from '../../../shared/proposalLinks';
 import { projectMutationMetadata } from '../sync/projectMutation';
 import { SimulationSlice, ImportExportSlice, SimulationStore } from '../types';
@@ -14,7 +15,7 @@ import { notify } from '../notify';
 import { autoSync } from '../sync/collectionSync';
 import { serverBase } from '../../services/clientVersionGate';
 import { downloadJsonFile } from '../../features/session/localWorkspaceBackup';
-import { isWriterRole } from '../../../shared/permissions';
+import { can } from '../../../shared/permissions';
 import { validateQuotationContent, validateQuotationSignature, validateQuotationTemplate, type LibraryValidation } from '../../../shared/quotations';
 import { validateClientInput } from '../../../shared/clients';
 import type { ClientRecord } from '../../types/client';
@@ -161,7 +162,8 @@ export const createImportExportSlice: SimulationSlice<ImportExportSlice> = (set,
   const asNewProject = (project: ProjectSimulation, id: string, client = project.client): ProjectSimulation => {
     const { currentUser, serverUrl } = get().syncSettings;
     return {
-      ...project,
+      // Nueva en esta cuenta: sin el bloqueo que traiga el archivo (ADR 0016).
+      ...withoutLock(project),
       commercial: commercialCopy(project, currentUser || undefined),
       proposalLink: undefined,
       id,
@@ -186,7 +188,7 @@ export const createImportExportSlice: SimulationSlice<ImportExportSlice> = (set,
   };
 
   const exportFile = (filename: string, type: string, content: object, message: string) => {
-    downloadJsonFile(filename, { app: 'SolarSim Pro', version: '2.20.0', exportedAt: new Date().toISOString(), type, ...content });
+    downloadJsonFile(filename, { app: 'SolarSim Pro', version: '2.21.0', exportedAt: new Date().toISOString(), type, ...content });
     notify(set, message, 3500);
   };
 
@@ -245,7 +247,7 @@ export const createImportExportSlice: SimulationSlice<ImportExportSlice> = (set,
    */
   const restoreFile = (jsonData: any, incoming: ProjectSimulation[], importedAs: ReadonlyMap<string, string>): RestoredFile => {
     const state = get(), user = state.syncSettings.currentUser;
-    const writer = user && isWriterRole(user.role) ? user : null;
+    const writer = user && can(user, 'proposals', 'edit') ? user : null;
     const now = new Date().toISOString();
     const raw = { quotations: listed(jsonData, 'quotations'), clients: listed(jsonData, 'clients') };
     const own = (item: any) => (item && typeof item.id === 'string' && item.id.trim() ? { id: item.id as string, createdAt: typeof item.createdAt === 'string' ? item.createdAt : now, updatedAt: now } : null);

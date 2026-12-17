@@ -3,7 +3,8 @@
  * `shared/accounts.ts`). Las contraseñas temporales pasan por aquí una vez y solo como valor devuelto: nunca se registran.
  */
 import { networkErrorMessage } from '../features/session/cloudAccess';
-import type { AccountProfile, AccountRole, TeamAccount } from '../../shared/accounts';
+import type { AccountProfile, TeamAccount } from '../../shared/accounts';
+import type { AccountRole, ModuleOverrides } from '../../shared/permissions';
 import { apiFetch } from './syncService';
 
 export interface AccountFailure {
@@ -18,7 +19,11 @@ export interface AccountFailure {
   unconfirmed?: boolean;
 }
 export type AccountResult<T> = ({ ok: true } & T) | AccountFailure;
-export interface AccountChanges { name?: string; email?: string; phone?: string | null; jobTitle?: string | null; role?: AccountRole; isActive?: boolean }
+export interface AccountChanges {
+  name?: string; email?: string; phone?: string | null; jobTitle?: string | null; role?: AccountRole; isActive?: boolean;
+  /** Excepciones por módulo, dispersas; sin la clave la API las conserva (salvo cambio de rol, que las reinicia). */
+  permissionOverrides?: ModuleOverrides;
+}
 
 const OLD_SERVER = 'Este servidor todavía no admite el gestor de cuentas. Hay que actualizar la API.';
 
@@ -48,7 +53,7 @@ const userPath = (id: string) => `users/${encodeURIComponent(id)}`;
 export const TeamAccountsService = {
   list: (server: string, token: string) => request(server, token, 'GET', 'users', undefined, (data) =>
     (Array.isArray(data.users) && data.users.every((user: any) => versioned(user) && typeof user.status === 'string') ? { accounts: data.users as TeamAccount[] } : null)),
-  create: (server: string, token: string, fields: { name: string; email: string; role: AccountRole; phone: string | null; jobTitle: string | null }) =>
+  create: (server: string, token: string, fields: { name: string; email: string; role: AccountRole; phone: string | null; jobTitle: string | null; permissionOverrides?: ModuleOverrides }) =>
     request(server, token, 'POST', 'users', fields, readTemporary),
   update: (server: string, token: string, id: string, baseVersion: number, changes: AccountChanges) => request(server, token, 'PATCH', userPath(id), { baseVersion, ...changes }, readAccount),
   resetPassword: (server: string, token: string, id: string, baseVersion: number) => request(server, token, 'POST', `${userPath(id)}/reset-password`, { baseVersion }, readTemporary),

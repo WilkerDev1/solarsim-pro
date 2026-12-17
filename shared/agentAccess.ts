@@ -3,9 +3,12 @@
  * TypeScript puro. Ver docs/MCP_REMOTE.md.
  *
  * Un agente remoto nunca recibe un JWT de sesión: usa un token de agente (`ssm_…`) ligado a un usuario, una
- * organización y un alcance. La API solo lo acepta en las rutas de `AGENT_ROUTES`; un alcance `read` actúa como
- * LECTOR aunque la cuenta sea EDITOR o ADMIN, y los permisos actuales de la cuenta se revalidan en cada petición.
+ * organización y un alcance. La API solo lo acepta en las rutas de `AGENT_ROUTES`; un alcance `read` pasa todo Editar
+ * a Ver (como LECTOR, pero sin ver módulos que la cuenta no ve), y el rol y los permisos por módulo actuales de la
+ * cuenta se revalidan en cada petición.
  */
+
+import type { AccountRole, ModulePermissions } from './permissions.js';
 
 export type AgentScope = 'read' | 'write';
 export type AgentGrantKind = 'token' | 'oauth';
@@ -48,8 +51,13 @@ export interface AgentAccessStatus {
 /** Identidad de un token de agente (`GET /api/agent-access/whoami`): valida el token y fija las herramientas visibles. */
 export interface AgentIdentity {
   scope: AgentScope;
-  /** Rol efectivo: LECTOR si el alcance es `read`. */
-  role: 'ADMIN' | 'EDITOR' | 'LECTOR';
+  /** Rol efectivo: LECTOR si el alcance es `read` (salvo CATALOGO, que sigue CATALOGO). */
+  role: AccountRole;
+  /**
+   * Niveles por módulo del token (`effectivePermissions` con el alcance: `read` pasa todo Editar a Ver), releídos en cada
+   * petición. Ausente en una API anterior a 2.21.0: decide el rol.
+   */
+  permissions?: ModulePermissions;
   userName: string;
   organizationName?: string;
 }
