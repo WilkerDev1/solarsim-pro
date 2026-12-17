@@ -3,7 +3,10 @@ import assert from "node:assert/strict";
 import type pg from "pg";
 import { call, startApi, type App, type TestApi } from "./helpers/api.js";
 import { login, provisionRole, seedAdmin } from "./helpers/accounts.js";
-import { registeredRoutes } from "../src/http/orgRoute.js";
+import { Hono } from "hono";
+import { orgRoutes, registeredRoutes } from "../src/http/orgRoute.js";
+import { resolveMembership } from "../src/membership.js";
+import type { AuthUser } from "../src/dependencies.js";
 import { describeAccess } from "../src/http/access.js";
 import { ROLE_MODULE_DEFAULTS } from "../../shared/permissions.js";
 
@@ -387,4 +390,70 @@ test("emitir un acceso de escritura exige Editar en algún módulo", async () =>
   });
   assert.equal(viewOnly.status, 403);
   await setOverrides(editor, {});
+});
+
+test("push: enlazar, cambiar o quitar clientId exige Clientes ≥ Ver; lo demás se guarda si el cliente no cambia", async () => {
+  const linker = await provisionRole(app, admin, "EDITOR", "perm-linker");
+  for (const id of ["perm-c1", "perm-c2"]) {
+    const r = await request("PUT", `/api/clients/${id}`, admin.token, { name: `Cliente ${id}`, baseVersion: 0 });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+  }
+  const pushAs = async (project: Record<string, unknown>) => {
+    const r = await request("POST", "/api/sync/push", linker.token, { projects: [project] });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    return r.body.results[0];
+  };
+  const created = await pushAs({ ...proposal("perm-link"), clientId: "perm-c1", baseVersion: 0 });
+  assert.equal(created.status, "created", JSON.stringify(created));
+  await setOverrides(linker, { clients: "none" });
+  const refused = (result: any, label: string) => {
+    assert.equal(result.status, "conflict", `${label}: ${JSON.stringify(result)}`);
+    assert.equal(result.reason, "module_forbidden", label);
+  };
+  refused(await pushAs({ ...proposal("perm-link-new"), clientId: "perm-c1", baseVersion: 0 }), "propuesta nueva");
+  const fresh = await pool.query("SELECT 1 FROM projects WHERE id='perm-link-new'");
+  assert.equal(fresh.rowCount, 0, "la propuesta nueva con cliente no se guarda");
+  const changed = await pushAs({ ...proposal("perm-link"), clientId: "perm-c2", baseVersion: 1 });
+  refused(changed, "cambiar el cliente");
+  assert.equal(changed.serverProject.clientId, "perm-c1", "el conflicto lleva la versión del servidor");
+  refused(await pushAs({ ...proposal("perm-link"), clientId: null, baseVersion: 1 }), "quitar el cliente");
+  refused(await pushAs({ ...proposal("perm-link"), baseVersion: 1 }), "omitir el cliente lo quita");
+  const kept = await pushAs({
+    ...proposal("perm-link"),
+    clientId: "perm-c1",
+    monthlyConsumption: Array(12).fill(1500),
+    baseVersion: 1,
+  });
+  assert.equal(kept.status, "updated", JSON.stringify(kept));
+  assert.equal(kept.project.clientId, "perm-c1");
+  assert.equal(kept.project.monthlyConsumption[0], 1500);
+  const fork = await pushAs({ ...proposal("perm-link"), clientId: "perm-c1", forceNewVersion: true, baseVersion: 1 });
+  assert.equal(fork.status, "forked", JSON.stringify(fork));
+  const noClient = await pushAs({ ...proposal("perm-link-plain"), baseVersion: 0 });
+  assert.equal(noClient.status, "created", "sin cliente no hace falta Clientes");
+  const stored = await pool.query("SELECT data_json->>'clientId' AS client FROM projects WHERE id='perm-link'");
+  assert.equal(stored.rows[0].client, "perm-c1");
+  await setOverrides(linker, {});
+});
+
+test("la transacción de una ruta entrega la cuenta releída de la base, no la del inicio de la petición", async () => {
+  const subject = await provisionRole(app, admin, "EDITOR", "perm-tx");
+  const atStart = (await resolveMembership(pool, subject.id, admin.organizationId))!;
+  assert.ok(atStart, "la cuenta existe");
+  assert.equal(atStart.permissions?.clients, "edit");
+  const probe = new Hono();
+  let seen: AuthUser | undefined;
+  orgRoutes(probe, { pool, authenticate: async () => atStart }).get("/probe", { access: "member" }, async ({ tx }) => {
+    // Between authentication and the transaction an ADMIN takes Clientes away.
+    await setOverrides(subject, { clients: "none" });
+    return tx(async (_db, current) => {
+      seen = current;
+      return { ok: true };
+    });
+  });
+  const r = await probe.request("/probe");
+  assert.equal(r.status, 200, await r.text());
+  assert.equal(seen?.id, subject.id);
+  assert.equal(seen?.permissions?.clients, "none", "los permisos dentro de tx son los releídos");
+  assert.equal(atStart.permissions?.clients, "edit", "la cuenta del inicio no cambia");
 });

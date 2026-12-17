@@ -161,9 +161,10 @@ export function registerEquipmentPriceRoutes(app: Hono, deps: Dependencies): voi
     const isBatch = (value: unknown, max: number) => Array.isArray(value) && value.length <= max;
     if (!isBatch(observations, batchObservations) || !isBatch(voids, batchVoids))
       refuse(400, `Lote de precios inválido (máximo ${batchObservations} registros y ${batchVoids} anulaciones)`);
-    // Membership lock only: price records never take the project lock.
-    return tx(async (db) => {
-      const mayRecord = (source: string) => can(user, source === "proposal" ? "proposals" : "catalog", "edit");
+    // Membership lock only: price records never take the project lock. Each entry is decided with the account as the
+    // transaction read it (`currentUser`), not as it was when the request started.
+    return tx(async (db, currentUser) => {
+      const mayRecord = (source: string) => can(currentUser, source === "proposal" ? "proposals" : "catalog", "edit");
       const validated = (observations as unknown[]).map((entry) => validateObservation(entry));
       const equipmentIds = validated.flatMap((v) => (v.ok ? [v.value.equipmentId] : []));
       const foreign = await foreignEquipment(db, user, [...new Set(equipmentIds)]);
@@ -182,7 +183,7 @@ export function registerEquipmentPriceRoutes(app: Hono, deps: Dependencies): voi
       const voidResults: Row[] = [];
       for (const entry of voids) {
         const id = entry?.id;
-        if (isObservationId(id) && !can(user, "catalog", "edit")) {
+        if (isObservationId(id) && !can(currentUser, "catalog", "edit")) {
           voidResults.push({ id: reportedId(entry), ...forbiddenEntry });
           continue;
         }

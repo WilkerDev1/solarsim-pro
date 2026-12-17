@@ -4,7 +4,7 @@ import type { PoolClient } from "pg";
 import { PERMISSION_ERROR_CODES } from "../../../shared/permissions.js";
 import type { AuthUser, Dependencies } from "../dependencies.js";
 import { allows, type RouteAccess } from "./access.js";
-import { lockCurrentMembership, lockOrganizationAdmin } from "../membership.js";
+import { lockMember } from "../membership.js";
 import { readObjectBody } from "../request.js";
 import { transaction, type Row } from "../sql.js";
 
@@ -59,9 +59,11 @@ export interface OrgRequest {
   body(): Promise<Row>;
   /**
    * One transaction that revalidates the caller's session and role in the database and holds them until commit: the
-   * only way an organization route writes. A `refuse` inside rolls it back.
+   * only way an organization route writes. A `refuse` inside rolls it back. `run` receives the account as the
+   * transaction read it again (role, overrides, agent scope): decide permissions inside the transaction with it, never
+   * with `user` (read when the request started).
    */
-  tx<T>(run: (db: PoolClient) => Promise<T>, options?: TransactionOptions): Promise<T>;
+  tx<T>(run: (db: PoolClient, currentUser: AuthUser) => Promise<T>, options?: TransactionOptions): Promise<T>;
 }
 type Handler = (request: OrgRequest) => Promise<Response | object>;
 
@@ -100,13 +102,13 @@ export function orgRoutes(app: Hono, { pool, authenticate }: Pick<Dependencies, 
           transaction(pool, async (db) => {
             await lock?.(db);
             const admin = access === "admin";
-            const status = await (admin ? lockOrganizationAdmin(db, user) : lockCurrentMembership(db, user, access));
-            if (status) {
-              const text = typeof denied === "function" ? denied(status) : denied;
-              const extra = status === 403 ? forbidden(access) : {};
-              refuse(status, text ?? (admin ? "Permisos cambiaron" : "La sesión o los permisos cambiaron"), extra);
+            const current = await lockMember(db, user, access);
+            if (typeof current === "number") {
+              const text = typeof denied === "function" ? denied(current) : denied;
+              const extra = current === 403 ? forbidden(access) : {};
+              refuse(current, text ?? (admin ? "Permisos cambiaron" : "La sesión o los permisos cambiaron"), extra);
             }
-            return work(db);
+            return work(db, current);
           }),
       });
       return result instanceof Response ? result : c.json(result);

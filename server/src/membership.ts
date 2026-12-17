@@ -98,9 +98,24 @@ export function agentUser(
   return { ...user, role, permissions, agent };
 }
 
+/**
+ * The account as it is now, read again and held until commit (`lockedMember`), when it still meets `access` (`admin`:
+ * the organization's ADMIN); 401 when the session no longer counts, 403 when the account lost the access.
+ */
+export async function lockMember(
+  db: PoolClient,
+  user: AuthUser,
+  access: RouteAccess = "member",
+): Promise<AuthUser | 401 | 403> {
+  // The ADMIN check holds the organization only (it already serializes every administrative change).
+  const current = await lockedMember(db, user, access !== "admin");
+  if (!current) return 401;
+  return allows(current, access) ? current : 403;
+}
+
 export async function lockOrganizationAdmin(db: PoolClient, user: AuthUser): Promise<401 | 403 | null> {
-  const current = await lockedMember(db, user, false);
-  return !current ? 401 : isAdministrator(current) ? null : 403;
+  const current = await lockMember(db, user, "admin");
+  return typeof current === "number" ? current : null;
 }
 
 /**
@@ -112,6 +127,6 @@ export async function lockCurrentMembership(
   user: AuthUser,
   access: RouteAccess = "member",
 ): Promise<401 | 403 | null> {
-  const current = await lockedMember(db, user, true);
-  return !current ? 401 : allows(current, access) ? null : 403;
+  const current = await lockMember(db, user, access);
+  return typeof current === "number" ? current : null;
 }
