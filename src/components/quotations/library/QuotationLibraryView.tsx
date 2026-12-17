@@ -9,6 +9,7 @@ import type { LibraryChange, LibraryKind, QuotationSignature, QuotationSignature
 import { ACCENT_SWATCHES } from '../../../features/quotations/library';
 import { useAssetImage } from '../../../features/quotations/assetImages';
 import { newDocumentCompany } from '../../../features/quotations/issuer';
+import { provisionalSealFor } from '../../../features/brand/electsunBrand';
 import { bytesToDataUrl } from '../../../utils/dataUrl';
 import { confirmAction } from '../../common/confirmAction';
 import { InfoTip } from '../../simulator/params/ui/InfoTip';
@@ -257,8 +258,8 @@ const SignaturesSection: React.FC<{ writable: boolean }> = ({ writable }) => {
       : store().createQuotationSignature({ kind: target.kind, name, image: read.image, isDefault: !signatures.some((s) => s.kind === target.kind) });
     setError(result.ok ? null : result.error);
   };
-  // El sello del membrete (o su logo, p. ej. el de Electsun) como sello reutilizable de la organización.
-  const companySeal = [company?.signatureSealBase64, company?.logoBase64].find((image) => !!image && checkDocumentDataUrl(image, { allowed: DOCUMENT_IMAGE_TYPES, maxBytes: QUOTATION_LIBRARY_LIMITS.signatureImageBytes }).ok);
+  // El sello del membrete (o, para Electsun, su sello provisional de fábrica; si no, su logo) como sello reutilizable.
+  const companySeal = [company?.signatureSealBase64, provisionalSealFor(company), company?.logoBase64].find((image) => !!image && checkDocumentDataUrl(image, { allowed: DOCUMENT_IMAGE_TYPES, maxBytes: QUOTATION_LIBRARY_LIMITS.signatureImageBytes }).ok);
   const useCompanySeal = () => {
     const result = store().createQuotationSignature({ kind: 'stamp', name: `Sello ${company?.name ?? ''}`.trim().slice(0, QUOTATION_LIBRARY_LIMITS.name), image: companySeal!, isDefault: !signatures.some((s) => s.kind === 'stamp') });
     setError(result.ok ? null : result.error);

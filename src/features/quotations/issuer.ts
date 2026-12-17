@@ -3,7 +3,7 @@ import { QUOTATION_LIMITS } from '../../../shared/quotations';
 import { DOCUMENT_IMAGE_TYPES, normalizeDocumentDataUrl } from '../../../shared/fileSignatures';
 import type { CompanyProfile } from '../../types/companyProfile';
 import type { QuotationIssuer } from '../../types/quotation';
-import { namedIssuer, resolveIssuerCompany } from '../brand/electsunBrand';
+import { ELECTSUN_BRAND_COMPANY, namedIssuer, provisionalSealFor, provisionalSignatureImageFor, resolveIssuerCompany } from '../brand/electsunBrand';
 import { foldText } from '../../../shared/text';
 
 /** RNC de ejemplo de los perfiles antiguos: nunca se copia a un documento (mismo criterio que las propuestas). */
@@ -62,6 +62,29 @@ export function companyForIssuer(companies: readonly CompanyProfile[], issuer: P
 /** Sello del membrete que emitió la cotización, o `null`. */
 export function stampForIssuer(companies: readonly CompanyProfile[], issuer: Pick<QuotationIssuer, 'name' | 'taxId'>): string | null {
   return companyForIssuer(companies, issuer)?.signatureSealBase64 || null;
+}
+
+/**
+ * Membrete de marca de un emisor: el guardado que lo emitió o, si no hay ninguno (sin sesión, sin membretes) y la
+ * cotización lleva el nombre de la marca de fábrica sin RNC, la propia marca de Electsun.
+ */
+function brandCompanyForIssuer(companies: readonly CompanyProfile[], issuer: Pick<QuotationIssuer, 'name' | 'taxId'>): CompanyProfile | undefined {
+  const company = companyForIssuer(companies, issuer);
+  if (company || normalizeTaxId(issuer.taxId)) return company;
+  const name = nameKey(issuer.name);
+  return name && [ELECTSUN_BRAND_COMPANY.name, ELECTSUN_BRAND_COMPANY.commercialName].some((brand) => nameKey(brand) === name) ? ELECTSUN_BRAND_COMPANY : undefined;
+}
+
+/**
+ * Sello y firma provisionales de fábrica de Electsun para los borradores de este emisor (`provisionalSealFor`,
+ * `provisionalSignatureImageFor`): solo para la marca de Electsun, nunca para otra empresa. Cadenas constantes (o `null`),
+ * aptas para un selector del store.
+ */
+export function provisionalStampForIssuer(companies: readonly CompanyProfile[], issuer: Pick<QuotationIssuer, 'name' | 'taxId'>): string | null {
+  return provisionalSealFor(brandCompanyForIssuer(companies, issuer));
+}
+export function provisionalSignatureForIssuer(companies: readonly CompanyProfile[], issuer: Pick<QuotationIssuer, 'name' | 'taxId'>): string | null {
+  return provisionalSignatureImageFor(brandCompanyForIssuer(companies, issuer));
 }
 
 /** El membrete que usarían las propuestas nuevas: el activo con la marca de fábrica de Electsun (`resolveIssuerCompany`). */

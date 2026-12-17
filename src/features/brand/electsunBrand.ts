@@ -1,5 +1,6 @@
 import { isPlaceholderCompanyName, issuerDisplayName, RETIRED_COMPANY_NAMES } from '../../../shared/documentTexts';
 import { ELECTSUN_EMBLEM_WATERMARK_BASE64, ELECTSUN_LOGO_COLOR_BASE64, ELECTSUN_LOGO_WHITE_BASE64 } from '../../assets/electsunLogo';
+import { ELECTSUN_PROVISIONAL_SIGNATURE_BASE64, ELECTSUN_PROVISIONAL_STAMP_BASE64 } from '../../assets/electsunStampAndSignature';
 import { DEFAULT_LOCAL_COMPANY, type CompanyProfile } from '../../types';
 import { FACTORY_EXAMPLE_COMPANY } from '../../store/persistence/companyProfiles';
 
@@ -83,7 +84,7 @@ export function isUnconfiguredFactoryCompany(company: CompanyProfile | undefined
  * todo campo con valor, también vacío (puede ser un dato quitado por ADMIN), y como ausente lo que nunca llegó. El nombre
  * de marcador («Mi empresa») cuenta como ausente: no es un nombre.
  */
-function sentByServer(company: CompanyProfile, field: BrandField): boolean {
+function sentByServer(company: CompanyProfile, field: BrandField | 'signatureSealBase64'): boolean {
   if (isPlaceholderCompanyName(company[field])) return false;
   return company.organizationProfileFields ? company.organizationProfileFields.includes(field) : company[field] !== undefined;
 }
@@ -185,6 +186,38 @@ export function issuerCompanyForProposal(
 ): CompanyProfile {
   const own = companyProfileId ? state.companies.find((company) => company.id === companyProfileId) : undefined;
   return own ? newDocumentIssuer(own, state.companies) : resolveIssuerCompany(state);
+}
+
+/**
+ * ¿Emite este membrete con la marca de fábrica de Electsun? El de la organización, el local de fábrica sin configurar
+ * (tal cual o ya presentado con la marca, `isBuiltInIssuer`) y la propia marca de fábrica. Un membrete local
+ * configurado es de otra empresa (o de Electsun con sus propios datos): nunca recibe nada provisional.
+ */
+export function isElectsunBrandIssuer(company: CompanyProfile | undefined): company is CompanyProfile {
+  if (!company) return false;
+  return !!company.organizationId || company.id === ELECTSUN_BRAND_COMPANY_ID || isUnconfiguredFactoryCompany(company) || isBuiltInIssuer(company);
+}
+
+/**
+ * Sello provisional de fábrica de Electsun para los BORRADORES de este membrete, o `null`. Solo para la marca de
+ * Electsun (`isElectsunBrandIssuer`) y solo mientras el servidor no haya enviado un sello propio: uno subido en el
+ * perfil de la empresa manda y uno quitado por ADMIN (`''`) se respeta (sin sello). Un sello de «Firmas y sellos»
+ * manda sobre este (`printedStamp`). No reescribe cotizaciones bloqueadas: se fija en `design.stampImage` al emitir.
+ */
+export function provisionalSealFor(company: CompanyProfile | undefined): string | null {
+  if (!isElectsunBrandIssuer(company)) return null;
+  if (company.organizationId && sentByServer(company, 'signatureSealBase64')) return null;
+  // El local de fábrica sin configurar no tiene sello propio (si lo tuviera, sería un membrete configurado).
+  if (!company.organizationId && company.signatureSealBase64) return null;
+  return ELECTSUN_PROVISIONAL_STAMP_BASE64;
+}
+
+/**
+ * Imagen de la firma provisional de fábrica de Electsun para los BORRADORES de este membrete, o `null`. Una firma de
+ * «Firmas y sellos» (elegida o predeterminada) manda siempre (`printedSignature`).
+ */
+export function provisionalSignatureImageFor(company: CompanyProfile | undefined): string | null {
+  return isElectsunBrandIssuer(company) ? ELECTSUN_PROVISIONAL_SIGNATURE_BASE64 : null;
 }
 
 /** Perfil de Electsun para aplicar explícitamente a una organización verificada (nunca detectándola por el nombre). */
