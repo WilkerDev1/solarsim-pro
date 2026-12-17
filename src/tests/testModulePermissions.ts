@@ -267,6 +267,72 @@ await section('ModulePermissionsEditorLosesProposals', async () => {
   assert.deepEqual(store.getState().restrictedArchive, {});
 });
 
+/**
+ * Una descarga ya autorizada que llega después de que `/me` retirara el módulo no reinstala lo retirado (hallazgo de
+ * Codex en #356): la pasada comprueba los permisos vigentes antes de instalar su respuesta.
+ */
+await section('ModulePermissionsInFlightPullAfterRevoke', async () => {
+  const cases: Array<{ path: string; seed: () => void; run: () => Promise<unknown>; reply: () => unknown; left: () => unknown[]; revoked: UserProfile }> = [
+    {
+      path: '/api/clients',
+      seed: () => store.setState({ clients: [client('c-sync')] }),
+      run: () => store.getState().syncClientsWithServer(),
+      reply: () => ({ success: true, deletedIds: [], serverTimestamp: stamp, clients: [client('c-sync'), client('c-nube')] }),
+      left: () => store.getState().clients,
+      revoked: EDITOR_SIN_PROPUESTAS,
+    },
+    {
+      path: '/api/sync/pull',
+      seed: () => store.setState({ projects: [project('p-sync', 'synced')] }),
+      run: () => store.getState().syncProjectsWithServer(true),
+      reply: () => ({ success: true, deletedIds: [], serverTimestamp: stamp, projects: [project('p-sync', 'synced'), project('p-nube', 'synced')], count: 2 }),
+      left: () => store.getState().projects,
+      revoked: EDITOR_SIN_PROPUESTAS,
+    },
+    {
+      path: '/api/equipment',
+      seed: () => store.setState({ equipmentCatalog: [] }),
+      run: () => store.getState().syncEquipmentWithServer(),
+      reply: () => ({ success: true, deletedIds: [], serverTimestamp: stamp, items: [{ id: 'eq-nube', type: 'PANEL', brand: 'X', model: 'Y', organizationId: ORG, version: 1 }] }),
+      left: () => store.getState().equipmentCatalog.filter((item) => item.id === 'eq-nube'),
+      revoked: user('u-edi', 'EDITOR', levels('EDITOR', { proposals: 'none', quotations: 'none', clients: 'none', catalog: 'none' })),
+    },
+  ];
+  for (const c of cases) {
+    let current = EDITOR;
+    syntheticServer({ 'u-edi': () => current });
+    signedOut();
+    assert.equal((await store.getState().loginUser(EDITOR.email, 'x')).success, true);
+    await settle();
+    store.setState({ restrictedArchive: {} });
+    c.seed();
+    const base = globalThis.fetch;
+    let release: () => void = () => undefined;
+    let held = false;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (new URL(String(input)).pathname === c.path && !held) {
+        held = true;
+        await gate;
+        return json(c.reply());
+      }
+      return base(input, init);
+    }) as typeof fetch;
+    const pass = c.run();
+    for (let i = 0; i < 50 && !held; i++) await new Promise((resolve) => setTimeout(resolve, 5));
+    assert.ok(held, `${c.path}: la descarga quedó en vuelo`);
+    // `/me` retira el módulo mientras la descarga sigue en vuelo.
+    current = c.revoked;
+    assert.equal((await store.getState().validateSession()).valid, true);
+    assert.deepEqual(c.left(), [], `${c.path}: la caché se vacía al retirar el permiso`);
+    release();
+    await pass.catch(() => undefined);
+    await settle();
+    assert.deepEqual(c.left(), [], `${c.path}: la respuesta en vuelo no reinstala lo retirado`);
+    globalThis.fetch = base;
+  }
+});
+
 await section('ModulePermissionsStoreGuards', async () => {
   const lector = user('u-lec', 'LECTOR', levels('LECTOR'));
   store.setState({ syncSettings: { serverUrl: SERVER, authToken: 't', currentUser: lector, autoSyncEnabled: false, lastSyncTimestamp: null }, workspaceScope: SCOPE, projects: [project('p1', 'synced'), { ...project('p2', 'synced'), isDeleted: true }], activeProjectId: 'p1' });

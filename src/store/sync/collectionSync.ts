@@ -82,7 +82,9 @@ export function createSyncRunner<O extends RunnerOptions = RunnerOptions>(set: S
     const scope = workspaceScope(syncSettings);
     const current = () => {
       const { sessionGeneration, syncSettings: live } = get();
+      // Los permisos vigentes también: una respuesta autorizada antes de que `/me` retirara el módulo no se instala.
       return sessionGeneration === generation && live.currentUser?.id === user.id && live.serverUrl === serverUrl && workspaceScope(live) === scope &&
+        syncStepVisible(live.currentUser, spec.step) &&
         !(spec.holdWithTemporaryPassword && passwordChangePending(live)) && options.stillWriter?.() !== false;
     };
     const ensure = () => { if (!current()) throw new SessionChangedError(); };
