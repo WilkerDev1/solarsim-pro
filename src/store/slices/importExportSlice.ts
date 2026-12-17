@@ -247,30 +247,35 @@ export const createImportExportSlice: SimulationSlice<ImportExportSlice> = (set,
    */
   const restoreFile = (jsonData: any, incoming: ProjectSimulation[], importedAs: ReadonlyMap<string, string>): RestoredFile => {
     const state = get(), user = state.syncSettings.currentUser;
-    const writer = user && can(user, 'proposals', 'edit') ? user : null;
+    // Cada colección con su propio permiso (ADR 0016): sin Clientes = Editar no se dan de alta clientes (y las propuestas
+    // solo conservan los que ya existen), sin Cotizaciones = Editar no entran cotizaciones ni su biblioteca.
+    const editor = (module: 'proposals' | 'quotations' | 'clients') => (user && can(user, module, 'edit') ? user : null);
+    const writer = editor('proposals'), quoter = editor('quotations'), clientWriter = editor('clients');
+    const folderWriter = writer ?? quoter;
     const now = new Date().toISOString();
     const raw = { quotations: listed(jsonData, 'quotations'), clients: listed(jsonData, 'clients') };
+    const refused = { quotations: !quoter && raw.quotations.length > 0, clients: !clientWriter && raw.clients.length > 0 };
     const own = (item: any) => (item && typeof item.id === 'string' && item.id.trim() ? { id: item.id as string, createdAt: typeof item.createdAt === 'string' ? item.createdAt : now, updatedAt: now } : null);
-    const quotations = !writer ? [] : raw.quotations.flatMap((item): QuotationRecord[] => {
+    const quotations = !quoter ? [] : raw.quotations.flatMap((item): QuotationRecord[] => {
       const base = own(item), content = validateQuotationContent(item);
       if (!base || !content.ok) return [];
-      const quotation: QuotationRecord = { ...content.value, ...base, number: null, version: 0, baseVersion: 0, createdById: writer.id, createdBy: writer.name };
+      const quotation: QuotationRecord = { ...content.value, ...base, number: null, version: 0, baseVersion: 0, createdById: quoter.id, createdBy: quoter.name };
       return [mapReferences(quotation, QUOTATION_REFERENCES, (entity, id) => (entity === 'project' ? importedAs.get(id) ?? id : id))];
     });
-    const clients = !writer ? [] : raw.clients.flatMap((item): ClientRecord[] => {
+    const clients = !clientWriter ? [] : raw.clients.flatMap((item): ClientRecord[] => {
       const base = own(item), content = validateClientInput(item);
       return base && content.ok ? [{ ...content.value, ...base }] : [];
     });
     // Firmas, sello y plantillas de esas cotizaciones. Un archivo anterior no los trae: sus borradores entran sin firma.
     const shelf = <C extends object>(key: 'signatures' | 'templates', validate: (item: unknown) => LibraryValidation<C>) => ({
-      items: !writer ? [] : listed(jsonData, key).flatMap((item) => {
+      items: !quoter ? [] : listed(jsonData, key).flatMap((item) => {
         const base = own(item), content = validate(item);
-        return base && content.ok ? [{ ...content.value, ...base, version: 0, baseVersion: 0, createdById: writer.id, createdBy: writer.name }] : [];
+        return base && content.ok ? [{ ...content.value, ...base, version: 0, baseVersion: 0, createdById: quoter.id, createdBy: quoter.name }] : [];
       }),
       changes: {}, deletions: [], cursor: null,
     });
     const quotationLibrary = { signatures: shelf('signatures', validateQuotationSignature), templates: shelf('templates', validateQuotationTemplate) };
-    const folders = !writer ? [] : listed(jsonData, 'folders').flatMap((item) => fileFolder(item, now));
+    const folders = !folderWriter ? [] : listed(jsonData, 'folders').flatMap((item) => fileFolder(item, now));
     // De las propuestas solo se resuelve a qué cliente y carpeta llevan; el resto ya lo decidió `importProjects`.
     const linkOf = (index: number) => `enlaces|${index}`;
     const links = incoming.map(({ clientId, folderId }, index) => ({ id: linkOf(index), clientId, folderId }) as ProjectSimulation);
@@ -282,15 +287,24 @@ export const createImportExportSlice: SimulationSlice<ImportExportSlice> = (set,
     links.forEach(({ id }) => { delete copies[id]; });
     return {
       projects: incoming.map((project, index) => ({ ...project, clientId: linked.get(linkOf(index))?.clientId, folderId: linked.get(linkOf(index))?.folderId })),
-      patch: writer ? {
+      patch: writer || quoter || clientWriter ? {
         quotations: workspace.quotations, quotationChanges: workspace.quotationChanges, clients: workspace.clients, clientChanges: workspace.clientChanges,
         folders: workspace.folders, folderChanges: workspace.folderChanges,
         quotationLibrary: workspace.quotationLibrary, // también la firma fijada en una cotización emitida
         localImport: { ...state.localImport, copies: joinCopies(state.localImport.copies, copies) },
       } : {},
-      extras: !raw.quotations.length && !raw.clients.length ? null : !writer
-        ? { success: false, message: `${raw.quotations.length ? (raw.clients.length ? 'Las cotizaciones y los clientes' : 'Las cotizaciones') : 'Los clientes'} del archivo no se importaron: hace falta una cuenta que pueda editar.` }
-        : { success: quotations.length + clients.length > 0, message: extrasText({ added, skipped: quotations.length - added, unread: raw.quotations.length - quotations.length }, { added: workspace.clients.length - state.clients.length, read: clients.length, unread: raw.clients.length - clients.length }) },
+      extras: !raw.quotations.length && !raw.clients.length ? null : {
+        success: quotations.length + clients.length > 0,
+        message: [
+          extrasText(
+            { added, skipped: quotations.length - added, unread: refused.quotations ? 0 : raw.quotations.length - quotations.length },
+            { added: workspace.clients.length - state.clients.length, read: clients.length, unread: refused.clients ? 0 : raw.clients.length - clients.length },
+          ),
+          refused.quotations || refused.clients
+            ? `${refused.quotations ? (refused.clients ? 'Las cotizaciones y los clientes' : 'Las cotizaciones') : 'Los clientes'} del archivo no se importaron: hace falta una cuenta que pueda editar ese módulo.`
+            : '',
+        ].filter(Boolean).join(' '),
+      },
     };
   };
 
