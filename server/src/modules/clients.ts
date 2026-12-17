@@ -3,6 +3,7 @@ import { CLIENT_LIMITS, validateClientInput, type ClientInput } from "../../../s
 import { UNKNOWN_DOCUMENT_ASSET, isAssetRef } from "../../../shared/documentAssets.js";
 import type { Dependencies } from "../dependencies.js";
 import { registerCollection } from "../http/collection.js";
+import { edit, view } from "../http/access.js";
 import { isVersion, refuse } from "../http/orgRoute.js";
 import { recordMeta } from "../sql.js";
 import { missingAssets } from "./documentAssets.js";
@@ -19,6 +20,7 @@ interface ClientWrite {
 export function registerClientRoutes(app: Hono, deps: Dependencies): void {
   registerCollection<ClientWrite>(app, deps, {
     path: "/api/clients",
+    access: { read: view("clients"), write: edit("clients") },
     table: "clients",
     item: "client",
     list: "clients",

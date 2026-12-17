@@ -1,4 +1,4 @@
-import { canAdminister } from '../../../shared/permissions';
+import { authorizeProposal, isAdministrator } from '../../../shared/permissions';
 import type { FolderSlice, SimulationSlice } from '../types';
 import type { ProjectFolder } from '../../types';
 import { FolderSyncService } from '../../services/folderSyncService';
@@ -12,6 +12,7 @@ const FOLDER_COLOR = '#10b981';
 export const createFolderSlice: SimulationSlice<FolderSlice> = (set, get) => {
   const account = () => get().syncSettings.currentUser;
   const collection = createFullListCollection<ProjectFolder>(set, get, {
+    step: 'folders',
     fields: { items: 'folders', changes: 'folderChanges', queue: 'folderDeletionQueue', feedback: 'folderSyncFeedback', active: 'activeFolderId', conflict: 'serverFolder', link: 'folderId' },
     idPrefix: 'folder',
     content: ({ name, color, description, hideFromGeneral, visibility }) => ({
@@ -100,7 +101,7 @@ export const createFolderSlice: SimulationSlice<FolderSlice> = (set, get) => {
     },
     moveProjectToFolder: (projectId, targetFolderId) => {
       const state = get(), project = state.projects.find((p) => p.id === projectId), user = account();
-      if (!collection.writable() || !project || project.isDeleted || (user && !ownsProject(project, state.syncSettings.serverUrl, user.organizationId))) return;
+      if (!project || !authorizeProposal(user, 'organize', { isDeleted: project.isDeleted, lock: project.lock }).ok || (user && !ownsProject(project, state.syncSettings.serverUrl, user.organizationId))) return;
       if (targetFolderId && !folderMoveTargets(state.folders, state.folderChanges).some((f) => f.id === targetFolderId)) return;
       set({
         projects: state.projects.map((p) => (p.id === projectId ? { ...p, folderId: targetFolderId || undefined, syncStatus: 'pending', updatedAt: new Date().toISOString() } : p)),
@@ -111,7 +112,7 @@ export const createFolderSlice: SimulationSlice<FolderSlice> = (set, get) => {
       const change = get().folderChanges[id], user = account();
       if (!(change?.serverFolder || change?.serverDeleted)) return;
       // Another account's conflict is only for its owner, except for an ADMIN who explicitly discards it.
-      if (isForeignFolderConflict(change, user?.id) ? resolution !== 'discard_foreign' || !user || !canAdminister(user) : resolution === 'discard_foreign') return;
+      if (isForeignFolderConflict(change, user?.id) ? resolution !== 'discard_foreign' || !user || !isAdministrator(user) : resolution === 'discard_foreign') return;
       // Discarding local work is always allowed to its owner; keeping it requires write access.
       if (resolution === 'keep_local' && !collection.writable()) return;
       // The former proposals of a deleted folder are already outside (the server took them out in the same deletion); they

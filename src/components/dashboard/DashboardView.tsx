@@ -5,8 +5,7 @@ import { ProposalDecisionFilter, ProposalResultsLine, useSalesPerformance } from
 import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { useSimulationStore } from '../../store/useSimulationStore';
 import { useShallow } from 'zustand/react/shallow';
-import { Search, Plus, Filter, Folder, FolderPlus, X, FileText, Zap, ArrowDownUp, User, RotateCcw, EyeOff, LayoutGrid, List } from 'lucide-react';
-import { ProposalFamilyCards } from '../../features/proposals/ProposalFamilyCards';
+import { Search, Plus, Filter, Folder, FolderPlus, X, FileText, Zap, ArrowDownUp, User, RotateCcw, EyeOff } from 'lucide-react';
 import { ProjectDocumentList } from './ProjectDocumentList';
 import { FoldersResumeGrid } from './FoldersResumeGrid';
 import { CreateFolderModal } from './sidebar/CreateFolderModal';
@@ -29,9 +28,7 @@ export const DashboardView: React.FC<{ initialStatusFilter?: string }> = ({ init
     setActiveTeamMemberFilter,
     folders,
     syncSettings,
-    dashboardViewMode,
-    setDashboardViewMode,
-  } = useSimulationStore(useShallow((s) => ({ projects: s.projects, searchQuery: s.searchQuery, setSearchQuery: s.setSearchQuery, openNewProjectModal: s.openNewProjectModal, activeFolderId: s.activeFolderId, setActiveFolderId: s.setActiveFolderId, activeTeamMemberFilter: s.activeTeamMemberFilter, setActiveTeamMemberFilter: s.setActiveTeamMemberFilter, folders: s.folders, syncSettings: s.syncSettings, dashboardViewMode: s.dashboardViewMode, setDashboardViewMode: s.setDashboardViewMode })));
+  } = useSimulationStore(useShallow((s) => ({ projects: s.projects, searchQuery: s.searchQuery, setSearchQuery: s.setSearchQuery, openNewProjectModal: s.openNewProjectModal, activeFolderId: s.activeFolderId, setActiveFolderId: s.setActiveFolderId, activeTeamMemberFilter: s.activeTeamMemberFilter, setActiveTeamMemberFilter: s.setActiveTeamMemberFilter, folders: s.folders, syncSettings: s.syncSettings })));
 
   const [showFiltersModal, setShowFiltersModal] = useState(false);
   const [isFolderModalOpen, setIsFolderModalOpen] = useState(false);
@@ -317,11 +314,6 @@ export const DashboardView: React.FC<{ initialStatusFilter?: string }> = ({ init
             <p className="text-xs text-slate-600 dark:text-zinc-400" aria-live="polite">{filteredAndSortedProjects.length} {filteredAndSortedProjects.length === 1 ? 'propuesta' : 'propuestas'}{activeTeamMemberFilter ? ` · ${activeTeamMemberFilter}` : ''}</p>
             <ProposalResultsLine counts={commercialCounts} sellers={sellers} />
           </div>
-          <div role="group" aria-label="Vista de propuestas" className="flex items-center gap-1 rounded-lg border border-slate-200 bg-white p-1 dark:border-zinc-700 dark:bg-zinc-900">
-            {([{ mode: 'cards', label: 'Tarjetas', Icon: LayoutGrid }, { mode: 'list', label: 'Lista', Icon: List }] as const).map(({ mode, label, Icon }) => (
-              <button key={mode} type="button" aria-pressed={dashboardViewMode === mode} onClick={() => setDashboardViewMode(mode)} className={`flex ${mobile ? 'min-h-11' : 'min-h-8'} items-center gap-2 rounded-md px-3 text-xs font-medium transition-colors ${dashboardViewMode === mode ? 'bg-slate-100 text-slate-900 dark:bg-zinc-700 dark:text-white' : 'text-slate-600 hover:bg-slate-50 dark:text-zinc-400 dark:hover:bg-zinc-800'}`}><Icon className="h-3.5 w-3.5" />{label}</button>
-            ))}
-          </div>
         </div>
 
         {!mobile && <p className="-mt-2 text-xs leading-relaxed text-slate-500 dark:text-zinc-400">Para enlazar, mantén una propuesta sobre otra y suéltala al resaltarse. Para sacarla de su grupo, suéltala sin esperar sobre otra propuesta o en un hueco. Clic derecho para organizar el grupo.</p>}
@@ -371,7 +363,7 @@ export const DashboardView: React.FC<{ initialStatusFilter?: string }> = ({ init
         )}
 
         {/* ========================================================================= */}
-        {/* 🎴 GRID DE TARJETAS DE PROYECTOS */}
+        {/* 📄 LISTA DE PROPUESTAS */}
         {/* ========================================================================= */}
         {filteredAndSortedProjects.length === 0 ? (
           <div className="py-20 text-center flex flex-col items-center justify-center gap-4 bg-white dark:bg-[#181d27] border border-slate-200/80 dark:border-[#272f3e] rounded-3xl p-8">
@@ -391,9 +383,7 @@ export const DashboardView: React.FC<{ initialStatusFilter?: string }> = ({ init
               </button>
             </div>
           </div>
-        ) : dashboardViewMode === 'list' ? <ProjectDocumentList projects={filteredAndSortedProjects} stacked={mobile} /> : (
-          <ProposalFamilyCards projects={filteredAndSortedProjects} allProjects={projects} />
-        )}
+        ) : <ProjectDocumentList projects={filteredAndSortedProjects} stacked={mobile} />}
 
         {/* ========================================================================= */}
         {/* 📁 RESUMEN DE CARPETAS (FOLDERS RESUME) */}

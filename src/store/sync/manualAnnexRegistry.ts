@@ -6,7 +6,7 @@
 import { serverBase } from '../../services/clientVersionGate';
 import type { ProjectAttachmentListResult } from '../../services/projectAttachmentSyncService';
 
-export type ManualAnnexSyncState = 'pending' | 'uploading' | 'synced' | 'conflict' | 'too_large' | 'rejected' | 'missing_local' | 'reader';
+export type ManualAnnexSyncState = 'pending' | 'uploading' | 'synced' | 'conflict' | 'too_large' | 'rejected' | 'missing_local' | 'reader' | 'locked';
 
 export interface ManualAnnexSyncEntry {
   status: ManualAnnexSyncState;
@@ -14,6 +14,8 @@ export interface ManualAnnexSyncEntry {
   sha256?: string;
   updatedAt: string;
   message?: string;
+  /** `locked`: versión de la propuesta cuando se vio bloqueada; otra versión (p. ej. tras desbloquearla) la revisa. */
+  projectVersion?: number;
   /**
    * Cuenta que dejó este PDF sin subir. Solo ella lo sube (el servidor registra como autor a quien lo hace). Sin dueño:
    * registro de una versión anterior, o nadie lo ha revisado aún; el relevo entre cuentas se lo anota a quien sale.
@@ -25,8 +27,8 @@ export interface ManualAnnexSyncEntry {
 export const isForeignAnnex = (entry: ManualAnnexSyncEntry | undefined, accountId: string | undefined): boolean => !!entry?.ownerId && entry.ownerId !== accountId;
 
 /** Estados que esperan subir: un registro así sin dueño lo reclama la cuenta que sale. */
-const WAITING: readonly ManualAnnexSyncState[] = ['pending', 'uploading', 'reader'];
-/** `reader`, `missing_local` y lo de otra cuenta se vuelven a consultar pasado este tiempo. */
+const WAITING: readonly ManualAnnexSyncState[] = ['pending', 'uploading', 'reader', 'locked'];
+/** `reader`, `locked`, `missing_local` y lo de otra cuenta se vuelven a consultar pasado este tiempo. */
 export const MANUAL_ANNEX_RECHECK_MS = 10 * 60_000;
 
 export interface ManualAnnexRegistry {
@@ -44,7 +46,7 @@ export interface ManualAnnexRegistry {
 
 export const MANUAL_ANNEX_SYNC_STORAGE_KEY = 'solarsim-manual-annex-sync-v1';
 const MAX_ENTRIES = 5000;
-const STATES: readonly ManualAnnexSyncState[] = ['pending', 'uploading', 'synced', 'conflict', 'too_large', 'rejected', 'missing_local', 'reader'];
+const STATES: readonly ManualAnnexSyncState[] = ['pending', 'uploading', 'synced', 'conflict', 'too_large', 'rejected', 'missing_local', 'reader', 'locked'];
 
 /** Clave `serverUrl|orgId|projectId|attachmentId` (URL sin barras finales). */
 export const manualAnnexKey = (serverUrl: string, organizationId: string, projectId: string, attachmentId: string) =>
@@ -128,6 +130,7 @@ export const MANUAL_ANNEX_STATE_TEXT: Record<ManualAnnexSyncState, { label: stri
   conflict: { label: 'Conflicto de archivo', tip: 'Otro equipo ya vinculó un archivo distinto a este anexo. Quítalo y vuelve a adjuntarlo para usar este PDF.' },
   missing_local: { label: 'Falta en este equipo', tip: 'Aún no está en el servidor; llegará cuando el equipo que lo adjuntó sincronice. Si ese archivo ya no existe, vuelve a adjuntarlo.' },
   reader: { label: 'Solo lectura', tip: 'Solo un editor puede subirlo. Este PDF aún no está en el servidor.' },
+  locked: { label: 'Propuesta bloqueada', tip: 'La propuesta está bloqueada: solo un administrador puede subir este PDF. Se subirá cuando la desbloqueen.' },
 };
 /** Lo que otra cuenta de este equipo dejó sin subir. */
 export const FOREIGN_ANNEX_TEXT = { label: 'Pendiente de otra cuenta', tip: 'Lo adjuntó otra cuenta en este equipo y aún no se subió. Se subirá a su nombre cuando vuelva a entrar aquí. Mientras tanto, desde este equipo se exporta igual.' };

@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import type { Hono } from "hono";
 import { sniffDocumentFileType } from "../../../shared/fileSignatures.js";
 import type { Dependencies } from "../dependencies.js";
+import { edit, view } from "../http/access.js";
 import { orgRoutes, refuse } from "../http/orgRoute.js";
 import { one } from "../sql.js";
 
@@ -11,7 +12,7 @@ const MAX_BYTES = 8 * 1024 * 1024;
 export function registerEquipmentAssetRoutes(app: Hono, deps: Dependencies): void {
   const api = orgRoutes(app, deps);
 
-  api.post("/api/equipment-assets", { role: "writer" }, async ({ c, user, tx }) => {
+  api.post("/api/equipment-assets", { access: edit("catalog") }, async ({ c, user, tx }) => {
     const { file, kind } = await c.req.parseBody();
     if (
       !(file instanceof File) ||
@@ -38,7 +39,7 @@ export function registerEquipmentAssetRoutes(app: Hono, deps: Dependencies): voi
     return { success: true, asset };
   });
 
-  api.get("/api/equipment-assets/:id", async ({ c, user, id }) => {
+  api.get("/api/equipment-assets/:id", { access: view("catalog") }, async ({ c, user, id }) => {
     const sql = "SELECT * FROM equipment_assets WHERE id=$1 AND organization_id=$2";
     const row = await one(deps.pool, sql, [id, user.organizationId]);
     if (!row) return refuse(404, "Adjunto no encontrado");

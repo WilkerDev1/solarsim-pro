@@ -47,6 +47,7 @@ const STATE_TONE: Record<ManualAnnexSyncState, string> = {
   conflict: 'bg-red-500/10 text-red-700 border-red-500/30 dark:text-red-300',
   missing_local: 'bg-amber-500/10 text-amber-700 border-amber-500/30 dark:text-amber-300',
   reader: 'bg-slate-500/10 text-slate-600 border-slate-400/40 dark:text-zinc-300',
+  locked: 'bg-slate-500/10 text-slate-600 border-slate-400/40 dark:text-zinc-300',
 };
 
 /** Insignia discreta con ⓘ del estado entre equipos y, si corresponde, su acción. */

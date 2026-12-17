@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Clock, CloudOff, Ellipsis, KeyRound, CirclePause, Plus, Search } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
-import { ACCOUNT_ROLES, type AccountProfile, type AccountRole, type TeamAccount, type TeamAccountStatus } from '../../../../shared/accounts';
-import { isAdminRole } from '../../../../shared/permissions';
+import type { AccountProfile, TeamAccount, TeamAccountStatus } from '../../../../shared/accounts';
+import { isAdministrator, type AccountRole } from '../../../../shared/permissions';
 import { accountContext, operationError, removeAccess, resetAccountPassword, updateAccount, type OperationError, type Outcome, type TemporaryOutcome } from '../../../features/accounts/accountOperations';
 import {
-  ACCOUNT_STATUSES, NO_FILTERS, ROLE_DESCRIPTIONS, accountActions, accountStatusLabel, createListOrder, filterAccounts, lastAccessText, mergeAccounts, teamSummary, type AccountAction, type AccountFilters,
+  ACCOUNT_STATUSES, NO_FILTERS, ROLE_DESCRIPTIONS, accountActions, accountStatusLabel, createListOrder, customPermissionsText, filterAccounts, lastAccessText, mergeAccounts, rolesFor,
+  supportsModulePermissions, teamSummary, type AccountAction, type AccountFilters,
 } from '../../../features/accounts/teamAccounts';
 import { useWorkGuard } from '../../../features/accounts/useWorkGuard';
 import { restrictionText } from '../../../features/session/cloudAccess';
@@ -21,6 +22,7 @@ import { InfoTip } from '../../simulator/params/ui/InfoTip';
 import { BLOCKED_LABEL, initials, roleLabel } from '../accountLabels';
 import { AccountActionsMenu } from './AccountActionsMenu';
 import { ChangePasswordDialog, ChangeRoleDialog, CreateAccountDialog, EditAccountDialog } from './AccountFormDialogs';
+import { AccountRoleSummary } from './AccountPermissionsMatrix';
 import { MyAccountCard } from './MyAccountCard';
 import { TemporaryPasswordDialog } from './TemporaryPasswordDialog';
 import './accounts.css';
@@ -33,7 +35,10 @@ type OpenDialog =
 /** La última lista que respondió el servidor, solo en memoria: cambiar de pestaña sin conexión no vacía la página. */
 let lastLoaded: { owner: string; accounts: TeamAccount[] } | null = null;
 
-const ROLES_TEXT = ACCOUNT_ROLES.map((role) => `${roleLabel(role)}: ${ROLE_DESCRIPTIONS[role]}`).join('\n');
+const rolesText = (roles: readonly AccountRole[]) => [
+  ...roles.map((role) => `${roleLabel(role)}: ${ROLE_DESCRIPTIONS[role]}`),
+  ...(roles.includes('CATALOGO') ? ['«Personalizado»: un administrador ajustó sus permisos por módulo en «Rol y permisos».'] : []),
+].join('\n');
 const SELF_TEXT = 'Tus datos se editan en «Mi cuenta». Tu rol y tu acceso solo los cambia otro administrador: siempre queda al menos uno activo.';
 const Tip = ({ text, label, below }: { text: string; label: string; below?: boolean }) => <span className="cb-tip"><InfoTip text={text} label={label} side={below ? 'below-start' : undefined} /></span>;
 
@@ -53,7 +58,7 @@ export function AccountsPage({ registerLeaveGuard }: { registerLeaveGuard: Regis
     applyAccountProfile: s.applyAccountProfile, knownAccount: s.knownAccount, localUserProfile: s.localUserProfile, validateSession: s.validateSession,
   })));
   const user = store.syncSettings.currentUser;
-  const admin = isAdminRole(user?.role);
+  const admin = !!user && isAdministrator(user);
   const access = useCloudAccess();
   const mobile = useShellMode() === 'mobile';
   const owner = draftOwnerKey(store.workspaceScope, store.syncSettings);
@@ -180,6 +185,8 @@ export function AccountsPage({ registerLeaveGuard }: { registerLeaveGuard: Regis
   );
 
   const accounts = list ?? [];
+  const modulePermissions = supportsModulePermissions(accounts);
+  const roles = rolesFor(modulePermissions);
   const blocked = access.ok ? null : restrictionText(access.reason, admin ? 'cambiar las cuentas' : 'cambiar tu cuenta').message;
   const locked = permission === null ? null : permission === 'checking' ? 'Comprobando tus permisos…' : 'No se pudieron comprobar tus permisos; lo escrito se conserva.';
   /** Ni con un envío en marcha ni sobre una contraseña temporal sin entregar: su resultado no puede perderse. */
@@ -293,7 +300,7 @@ export function AccountsPage({ registerLeaveGuard }: { registerLeaveGuard: Regis
   );
   const dialogs = dialog && !retired && (
     dialog.kind === 'create' ? (
-      <CreateAccountDialog {...teamForm} onResult={(outcome) => {
+      <CreateAccountDialog {...teamForm} modulePermissions={modulePermissions} onResult={(outcome) => {
         setDirty(false);
         mergeOne(outcome.account);
         show({ kind: 'temporary', account: outcome.account, password: outcome.temporaryPassword, created: true });
@@ -303,7 +310,11 @@ export function AccountsPage({ registerLeaveGuard }: { registerLeaveGuard: Regis
     ) : dialog.kind === 'edit' ? (
       <EditAccountDialog {...teamForm} account={dialog.account} own={false} onSaved={(account) => { mergeOne(account); saved(`Datos de ${account.name} guardados.`); }} onUpdated={mergeOne} />
     ) : dialog.kind === 'role' ? (
-      <ChangeRoleDialog {...teamForm} account={dialog.account} onSaved={(account) => { mergeOne(account); saved(`${account.name} ahora es ${roleLabel(account.role)}.`); }} onUpdated={mergeOne} />
+      <ChangeRoleDialog {...teamForm} account={dialog.account} onUpdated={mergeOne} onSaved={(account) => {
+        mergeOne(account);
+        const custom = customPermissionsText(account) ? ', con permisos personalizados' : '';
+        saved(account.role !== dialog.account.role ? `${account.name} ahora es ${roleLabel(account.role)}${custom}.` : `Permisos de ${account.name} guardados${custom ? '' : ': los de su rol'}.`);
+      }} />
     ) : dialog.kind === 'profile' ? (
       mine && <EditAccountDialog<AccountProfile> {...form} account={mine} own onSaved={(profile) => { mergeMine(profile); saved('Tus datos se guardaron.'); }} onUpdated={mergeMine} onError={() => undefined} />
     ) : <ChangePasswordDialog {...form} email={user.email} onSaved={() => { saved('Tu contraseña cambió. Esta sesión sigue abierta; las de otros equipos se cerraron.'); if (admin) void load(); }} />
@@ -364,7 +375,7 @@ export function AccountsPage({ registerLeaveGuard }: { registerLeaveGuard: Regis
             </div>
             <select aria-label="Filtrar por rol" value={filters.role} onChange={(event) => setFilters({ ...filters, role: event.target.value as AccountRole | '' })}>
               <option value="">Todos los roles</option>
-              {ACCOUNT_ROLES.map((role) => <option key={role} value={role}>{roleLabel(role)}</option>)}
+              {roles.map((role) => <option key={role} value={role}>{roleLabel(role)}</option>)}
             </select>
             <select aria-label="Filtrar por estado" value={filters.status} onChange={(event) => setFilters({ ...filters, status: event.target.value as TeamAccountStatus | '' })}>
               <option value="">Todos los estados</option>
@@ -382,7 +393,7 @@ export function AccountsPage({ registerLeaveGuard }: { registerLeaveGuard: Regis
                 {person(account)}
                 {actionsOf(account)}
                 <dl>
-                  <div><dt>Rol</dt><dd>{roleLabel(account.role)}</dd></div>
+                  <div><dt>Rol</dt><dd><AccountRoleSummary account={account} /></dd></div>
                   <div><dt>Estado</dt><dd><Status status={account.status} /></dd></div>
                   <div><dt>Último acceso</dt><dd>{lastAccessText(account)}</dd></div>
                 </dl>
@@ -395,7 +406,7 @@ export function AccountsPage({ registerLeaveGuard }: { registerLeaveGuard: Regis
               <thead>
                 <tr>
                   <th scope="col">Persona</th>
-                  <th scope="col"><span className="ac-th">Rol<Tip label="Qué puede hacer cada rol" text={ROLES_TEXT} /></span></th>
+                  <th scope="col"><span className="ac-th">Rol<Tip label="Qué puede hacer cada rol" text={rolesText(roles)} /></span></th>
                   <th scope="col">Estado</th>
                   <th scope="col">Último acceso</th>
                   <th scope="col"><span className="sr-only">Acciones</span></th>
@@ -405,7 +416,7 @@ export function AccountsPage({ registerLeaveGuard }: { registerLeaveGuard: Regis
                 {rows.map((account) => (
                   <tr key={account.id} data-status={account.status}>
                     <th scope="row">{person(account)}</th>
-                    <td>{roleLabel(account.role)}</td>
+                    <td><AccountRoleSummary account={account} /></td>
                     <td><Status status={account.status} /></td>
                     <td>{lastAccessText(account)}</td>
                     <td className="ac-actions">{actionsOf(account)}</td>

@@ -492,7 +492,7 @@ export interface ExtraTOCItem {
   pageCount?: number; // Number of pages this extra section occupies (default: 1)
 }
 
-export type UserRole = 'ADMIN' | 'EDITOR' | 'LECTOR' | 'VIEWER';
+export type UserRole = 'ADMIN' | 'EDITOR' | 'LECTOR' | 'CATALOGO' | 'VIEWER';
 
 export interface UserProfile {
   id: string;
@@ -505,6 +505,11 @@ export interface UserProfile {
   authVersion?: number;
   /** Contraseña temporal pendiente de cambiar (`SessionUser`): la puerta pide una propia antes de seguir. */
   mustChangePassword?: boolean;
+  /**
+   * Niveles por módulo que manda la API con la sesión (ADR 0016). Sin ellos (API anterior), los del rol: `can(user, …)`.
+   * Al cambiar, la caché del espacio se ajusta (`applyModulePermissions`).
+   */
+  permissions?: import('../../shared/permissions').ModulePermissions;
 }
 
 export interface SyncSettings {
@@ -556,6 +561,11 @@ export interface ProjectSimulation {
   pendingCanonicalAck?: { version: number }; // Durable sparse ACK; never re-send before authoritative readback
   baseVersion?: number; // Base version when editing started for optimistic concurrency
   companyProfileId?: string; // Associated Company Profile ID
+  /**
+   * Bloqueo de un ADMIN (ADR 0016). Lo sirve la API desde sus columnas solo si está bloqueada y descarta el que envíe un
+   * cliente; una copia (duplicar, bifurcar, importar) nunca lo hereda (`withoutLock`).
+   */
+  lock?: import('../../shared/projectLock').ProposalLock;
 }
 
 export * from './folder';

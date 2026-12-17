@@ -70,6 +70,8 @@ export const PROJECT_REFERENCES: ReferenceTable<ProjectSimulation> = {
   'commercial.updatedById': USER,
   'commercial.reports.[].ownerId': USER,
   'commercial.reports.[].createdById': USER,
+  // El bloqueo lo sirve la API y nunca viaja en una copia (`withoutLock`): quien bloqueó es una cuenta del servidor.
+  'lock.lockedById': USER,
 };
 
 export const QUOTATION_REFERENCES: ReferenceTable<QuotationRecord> = {

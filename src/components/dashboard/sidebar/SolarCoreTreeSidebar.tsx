@@ -1,4 +1,4 @@
-import { canAdminister } from '../../../../shared/permissions';
+import { isAdministrator } from '../../../../shared/permissions';
 import React, { useState } from 'react';
 import { useSimulationStore } from '../../../store/useSimulationStore';
 import { useShallow } from 'zustand/react/shallow';
@@ -34,7 +34,7 @@ export const SolarCoreTreeSidebar: React.FC = () => {
   const mobile = useShellMode() === 'mobile';
 
   const currentUser = syncSettings.currentUser;
-  const isAdmin = canAdminister(currentUser); // Default full admin capabilities in standalone mode
+  const isAdmin = isAdministrator(currentUser); // Default full admin capabilities in standalone mode
 
   // Tree collapsible section states
   const [isProjectsOpen, setIsProjectsOpen] = useState(true);

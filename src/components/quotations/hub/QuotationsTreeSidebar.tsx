@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { ChevronDown, ChevronRight, Edit2, EyeOff, FileText, Folder, FolderOpen, Lock, Plus, ReceiptText, User, Users } from 'lucide-react';
-import { canAdminister } from '../../../../shared/permissions';
+import { isAdministrator } from '../../../../shared/permissions';
 import { CreateFolderModal } from '../../dashboard/sidebar/CreateFolderModal';
 import { ForeignFolderConflictTip } from '../../dashboard/sidebar/ForeignFolderConflictTip';
 import { SIDEBAR_ASIDE_CLASS, SIDEBAR_SCROLL_CLASS, SidebarAccountFooter, SidebarBrandHeader, SidebarFolderSyncNotices, SidebarResizeHandle } from '../../dashboard/sidebar/SidebarChrome';
@@ -48,7 +48,7 @@ const itemLabel = (quotation: QuotationRecord) => `${quotation.number ?? 'Sin nÃ
 export function QuotationsTreeSidebar(props: QuotationsTreeSidebarProps) {
   const { quotations, folders, hiddenFolderIds, folderId, author, selectedId, readOnly } = props;
   const { currentUser, localUserName, folderChanges } = useSimulationStore(useShallow((s) => ({ folderChanges: s.folderChanges, currentUser: s.syncSettings.currentUser, localUserName: s.localUserProfile?.name })));
-  const isAdmin = canAdminister(currentUser);
+  const isAdmin = isAdministrator(currentUser);
   const { width, isResizing, startResizing } = useResizableSidebar();
 
   const [isGeneralOpen, setIsGeneralOpen] = useState(true);

@@ -58,7 +58,7 @@ export const CloudflareProposalsSection: React.FC = () => {
   const activeIdentity = useRef(requestIdentity);
   activeIdentity.current = requestIdentity;
 
-  const writeAccess = useCloudAccess({ write: true });
+  const writeAccess = useCloudAccess({ write: 'proposals' });
   const mobile = useShellMode() === 'mobile';
   const [storedHistory, setHistory] = useState<SharedProposalRecord[]>([]);
   const [loadedScope, setLoadedScope] = useState<string | null>(null);

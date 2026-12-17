@@ -6,7 +6,11 @@ import type { AgentSource, AgentToolCall, AgentToolDefinition, AgentToolOutcome 
 import type { AgentCard } from '../../../shared/agentCards';
 import { agentPolicyKey, installAgentRuntime, type AgentActivityEntry, type AgentChange, type PendingAgentAction } from '../../store/slices/agentSlice';
 import { editableAssistantFields } from '../assistant/validation';
-import { applyAssistantAction, assistantOwner, executeAssistantTool } from '../assistant/tools';
+import { applyAssistantAction, assistantOwner, executeAssistantTool, findScopedAssistantProject } from '../assistant/tools';
+import { agentToolAllowed } from '../../../shared/agentTools/toolPermissions';
+import type { PermissionModule, ProposalAction } from '../../../shared/permissions';
+import { agentSubject, agentToolDecision, permissionErrorCode, proposalDecision, writeRefusal } from './toolAccess';
+import { assistantToolDecision } from './appAssistant/toolPermissions';
 import { canWriteWorkspace, fingerprint, matchesFingerprint, pickFields, PROJECT_SECTIONS, store, workspaceReadOnlyMessage, type AgentToolContext, type NativeHandler, type NativePlan, type NativeResult } from './nativeTools';
 import { PROPOSAL_TOOL_HANDLERS } from './proposalTools';
 import { CATALOG_TOOL_HANDLERS } from './catalogTools';
@@ -50,11 +54,21 @@ const pendingCard = (actionId: string, title: string, changes: AgentChange[]): A
 const fail = (code: string, message: string): Extract<AgentToolOutcome, { status: 'error' }> => ({ status: 'error', code, message });
 const DENIED_BY_DEVICE = 'Los permisos de agentes de este dispositivo no permiten esta acción.';
 const errorText = (error: unknown, fallback: string) => (error instanceof Error ? error.message : fallback);
+/** Un error lanzado por una herramienta: con su código si es de permisos (`AgentPermissionError`), si no `fallbackCode`. */
+const failWith = (error: unknown, fallbackCode: string, fallback: string) => fail(permissionErrorCode(error) ?? fallbackCode, errorText(error, fallback));
 
+/**
+ * Herramientas que se anuncian a una superficie: las de su lista que la política del dispositivo no niega y que la cuenta
+ * puede usar (`agentToolAllowed`, ADR 0016). Las declaraciones congeladas no cambian: solo se filtra cuáles se anuncian.
+ */
 export function listAgentTools(source: AgentSource): AgentToolDefinition[] {
   const policy = store().agentPolicy[agentPolicyKey(source)];
-  return AGENT_TOOL_DEFINITIONS.filter((d) => d.surfaces.includes(source) && policy[d.kind] !== 'deny').map(describeAgentTool);
+  const subject = agentSubject();
+  return AGENT_TOOL_DEFINITIONS.filter((d) => d.surfaces.includes(source) && policy[d.kind] !== 'deny' && agentToolAllowed(subject, d.name)).map(describeAgentTool);
 }
+
+/** ¿Puede la cuenta usar ahora la herramienta con estos argumentos (módulo y, sobre la propuesta indicada, papelera y bloqueo)? */
+export const toolAccess = (name: string, args: Record<string, unknown> = {}) => agentToolDecision(name, args, findScopedAssistantProject);
 
 /** Appends the live editable-field whitelist so models see exactly which fields are accepted. */
 export function describeAgentTool(definition: AgentToolDefinition): AgentToolDefinition {
@@ -126,13 +140,30 @@ function runNativePlan(plan: NativePlan, meta: PlanMeta) {
   return { activityId, execution };
 }
 
+const UNDO_MODULE: Record<AgentActivityEntry['targetType'], PermissionModule> = { project: 'proposals', equipment: 'catalog', client: 'clients' };
+/** Acción que es deshacer este cambio de una propuesta: sacar de la papelera, mandarla (deshacer una creación), lo comercial, el enlace o el contenido. */
+function undoIntent(entry: AgentActivityEntry): ProposalAction {
+  if (entry.undo?.op === 'trash') return 'trash';
+  if (entry.undo?.op === 'restore') return 'untrash';
+  const fields = entry.undo?.fields ?? Object.keys(entry.undo?.before ?? {});
+  if (fields.length && fields.every((f) => f === 'commercial')) return 'commercial';
+  if (fields.length && fields.every((f) => f === 'clientId')) return 'linkClient';
+  return 'edit';
+}
+
 /** Undo is a new write: revalidate today's permissions and target state, never the ones from when the agent acted. */
 function undoEntry(entry: AgentActivityEntry) {
   const s = store();
   const refuse = (error: string) => ({ success: false, error });
   const held = heldOutcome();
   if (held) return refuse(held.message);
-  if (!canWriteWorkspace()) return refuse(workspaceReadOnlyMessage());
+  const writable = writeRefusal(UNDO_MODULE[entry.targetType]);
+  if (writable) return refuse(writable.message);
+  if (entry.targetType === 'project') {
+    const target = s.projects.find((p) => p.id === entry.targetId);
+    const decision = target && proposalDecision(target, undoIntent(entry));
+    if (decision && !decision.ok) return refuse(decision.message);
+  }
   if (entry.undo?.op === 'trash' || entry.undo?.op === 'restore') {
     const project = s.projects.find((p) => p.id === entry.targetId);
     if (!project) return refuse('La propuesta ya no existe.');
@@ -185,6 +216,9 @@ installAgentRuntime({
       if (policy[agentPolicyKey(pending.source)][kind] === 'deny' || blockedAttachment)
         return { success: false, error: 'Los permisos de agentes de este dispositivo ya no permiten esta acción.' };
       if (!canWriteWorkspace()) return { success: false, error: workspaceReadOnlyMessage() };
+      // Los permisos de la cuenta de ahora (ADR 0016): el plan revalida además su propuesta al ejecutarse.
+      const access = assistantToolDecision(agentSubject(), pending.tool);
+      if (!access.ok) return { success: false, error: access.message };
       const meta: PlanMeta = { source: pending.source, clientLabel: pending.clientLabel, tool: pending.tool, kind };
       if (!isNativePlan(pending.plan)) return { success: true, activityId: applyPlan(pending.plan as AssistantAction, meta) };
       const { activityId, execution } = runNativePlan(pending.plan, meta);
@@ -217,10 +251,13 @@ export async function executeAgentTool(call: AgentToolCall, ctx: AgentToolContex
   // `proposal-assistant` (el modal retirado en F6) solo queda como origen de actividad guardada: ya nada ejecuta con esa fuente.
   if (!definition || ctx.source === 'proposal-assistant' || !definition.surfaces.includes(ctx.source))
     return fail('unknown_tool', 'Herramienta no permitida.');
+  const args = call.args && typeof call.args === 'object' && !Array.isArray(call.args) ? call.args : {};
+  // Lo que la cuenta no puede usar no se anuncia (listAgentTools) y tampoco se ejecuta si se pide igual.
+  const access = toolAccess(definition.name, args);
+  if (!access.ok) return fail(access.code, access.message);
   const policy = store().agentPolicy[agentPolicyKey(ctx.source)];
   if (policy[definition.kind] === 'deny')
     return fail('denied', DENIED_BY_DEVICE);
-  const args = call.args && typeof call.args === 'object' && !Array.isArray(call.args) ? call.args : {};
   const errors = validateJsonSchema(definition.inputSchema, args);
   if (errors.length) return fail('invalid_arguments', errors.slice(0, 5).join(' '));
   if (ctx.signal?.aborted) return fail('cancelled', 'Solicitud cancelada.');
@@ -231,7 +268,7 @@ export async function executeAgentTool(call: AgentToolCall, ctx: AgentToolContex
   try {
     result = executeAssistantTool({ name: call.name, args: decodeArgs(args) }, ctx.owner, { requireAssistantEnabled: ctx.source === 'app-assistant' });
   } catch (error) {
-    return fail('tool_failed', errorText(error, 'Herramienta no disponible.'));
+    return failWith(error, 'tool_failed', 'Herramienta no disponible.');
   }
   if (JSON.stringify(result.data ?? null).length > MAX_RESULT_BYTES)
     return fail('result_too_large', 'Resultado demasiado grande. Consulta un equipo o una propuesta específica.');
@@ -249,7 +286,7 @@ export async function executeAgentTool(call: AgentToolCall, ctx: AgentToolContex
       const activityId = applyPlan(action, meta);
       return { status: 'applied', data: { status: 'applied', edits: action.edits }, activityId, cards };
     } catch (error) {
-      return fail('apply_failed', errorText(error, 'No se pudo aplicar.'));
+      return failWith(error, 'apply_failed', 'No se pudo aplicar.');
     }
   }
   const changes = describeChanges(action);
@@ -273,11 +310,14 @@ export async function runNativeTool(handler: NativeHandler, definition: AgentToo
   try {
     result = await handler(args, ctx);
   } catch (error) {
-    return fail('tool_failed', errorText(error, 'Herramienta no disponible.'));
+    return failWith(error, 'tool_failed', 'Herramienta no disponible.');
   }
   // Preparation may have awaited (e.g. counting PDF pages): the request could be cancelled or the session changed meanwhile.
   const interrupted = unavailable();
   if (interrupted) return interrupted;
+  // Los permisos de la cuenta también pudieron cambiar durante la espera: módulo, papelera y bloqueo, con los de ahora.
+  const access = toolAccess(definition.name, args);
+  if (!access.ok) return fail(access.code, access.message);
   if (JSON.stringify(result.data ?? null).length > MAX_RESULT_BYTES)
     return fail('result_too_large', 'Resultado demasiado grande. Usa filtros más concretos.');
   if (!result.plan) return { status: 'ok', data: result.data, cards: result.cards };
@@ -294,7 +334,7 @@ export async function runNativeTool(handler: NativeHandler, definition: AgentToo
       const { activityId, execution } = runNativePlan(result.plan, meta);
       return { status: 'applied', data: { status: 'applied', ...(execution.data as object) }, activityId, cards: execution.cards ?? result.cards };
     } catch (error) {
-      return fail('apply_failed', errorText(error, 'No se pudo aplicar.'));
+      return failWith(error, 'apply_failed', 'No se pudo aplicar.');
     }
   }
   const actionId = globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`;

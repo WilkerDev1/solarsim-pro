@@ -47,7 +47,7 @@ export function registerCompanyRoutes(app: Hono, deps: Dependencies) {
   const api = orgRoutes(app, deps);
 
   // Solo Electsun: the only organization an account can be in is its own, while it is the primary one.
-  api.get("/api/organizations", async ({ user }) => {
+  api.get("/api/organizations", { access: "member" }, async ({ user }) => {
     const sql = "SELECT id,name,rnc,profile_version AS version FROM organizations WHERE id=$1";
     const row = await one(pool, sql, [user.organizationId]);
     return { success: true, organizations: row ? [{ ...row, role: normalizeRole(user.role) }] : [] };
@@ -61,7 +61,7 @@ export function registerCompanyRoutes(app: Hono, deps: Dependencies) {
   );
 
   // Kept for 2.17.1: only the primary organization is accepted (`resolveMembership`).
-  api.post("/api/auth/switch-organization", async ({ user: actor, body }) => {
+  api.post("/api/auth/switch-organization", { access: "member" }, async ({ user: actor, body }) => {
     const { organizationId } = await body();
     if (typeof organizationId !== "string") refuse(400, "Organización requerida");
     const user = await resolveMembership(pool, actor.id, organizationId);
@@ -69,7 +69,7 @@ export function registerCompanyRoutes(app: Hono, deps: Dependencies) {
     return { success: true, user, token: signSession(user, deps.jwtSecret) };
   });
 
-  api.get("/api/organization/profile", async ({ user: { organizationId } }) => {
+  api.get("/api/organization/profile", { access: "member" }, async ({ user: { organizationId } }) => {
     const sql = "SELECT name,rnc,company_profile,profile_version FROM organizations WHERE id=$1";
     const row = await one(pool, sql, [organizationId]);
     if (!row) return refuse(404, "Organización no disponible");
@@ -77,7 +77,7 @@ export function registerCompanyRoutes(app: Hono, deps: Dependencies) {
   });
 
   const denied = "Solo ADMIN puede editar la empresa";
-  api.patch("/api/organization/profile", { role: "admin", denied }, async ({ user, body, tx }) => {
+  api.patch("/api/organization/profile", { access: "admin", denied }, async ({ user, body, tx }) => {
     const { baseVersion, profile } = await body();
     if (!isVersion(baseVersion) || !profile || typeof profile !== "object" || Array.isArray(profile))
       refuse(400, "Perfil y baseVersion requeridos");

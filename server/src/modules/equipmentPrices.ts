@@ -12,6 +12,8 @@ import {
 } from "../../../shared/equipmentPrices.js";
 import { parsePriceHistoryFilter, supplierKey, type PriceHistoryFilter } from "../../../shared/priceHistoryFilter.js";
 import type { AuthUser, Dependencies } from "../dependencies.js";
+import { can, PERMISSION_ERROR_CODES } from "../../../shared/permissions.js";
+import { edit, view } from "../http/access.js";
 import { isVersion, orgRoutes, refuse } from "../http/orgRoute.js";
 import { iso, many, one, type Row } from "../sql.js";
 
@@ -144,15 +146,28 @@ export function registerEquipmentPriceRoutes(app: Hono, deps: Dependencies): voi
   const { pool } = deps;
   const api = orgRoutes(app, deps);
 
-  api.post("/api/equipment-prices/batch", { role: "writer" }, async ({ user, body, tx }) => {
+  /**
+   * Price records of the catalog (supplier offers, generic prices: Catálogo = Editar) and of a proposal (`source:
+   * 'proposal'` and `kind: 'observation'`, a price typed in one proposal: Propuestas = Editar). The batch needs one of them; an entry the account
+   * may not write is `rejected` with `reason: module_forbidden` (clients acknowledge it and drop it). Voids belong to the
+   * catalog's price history.
+   */
+  const forbiddenEntry = { status: "rejected", reason: PERMISSION_ERROR_CODES.moduleForbidden };
+  const priceWriters = { access: { anyOf: [edit("catalog"), edit("proposals")] } };
+  api.post("/api/equipment-prices/batch", priceWriters, async ({ user, body, tx }) => {
     const data = await body();
     const observations = data.observations ?? [];
     const voids = data.voids ?? [];
     const isBatch = (value: unknown, max: number) => Array.isArray(value) && value.length <= max;
     if (!isBatch(observations, batchObservations) || !isBatch(voids, batchVoids))
       refuse(400, `Lote de precios inválido (máximo ${batchObservations} registros y ${batchVoids} anulaciones)`);
-    // Membership lock only: price records never take the project lock.
-    return tx(async (db) => {
+    // Membership lock only: price records never take the project lock. Each entry is decided with the account as the
+    // transaction read it (`currentUser`), not as it was when the request started.
+    return tx(async (db, currentUser) => {
+      // Only a proposal's own observation rides on Propuestas = Editar; a generic price is the organization's shared
+      // price and always needs Catálogo = Editar, whatever origin it claims.
+      const mayRecord = ({ kind, source }: { kind: string; source: string }) =>
+        can(currentUser, source === "proposal" && kind === "observation" ? "proposals" : "catalog", "edit");
       const validated = (observations as unknown[]).map((entry) => validateObservation(entry));
       const equipmentIds = validated.flatMap((v) => (v.ok ? [v.value.equipmentId] : []));
       const foreign = await foreignEquipment(db, user, [...new Set(equipmentIds)]);
@@ -161,14 +176,20 @@ export function registerEquipmentPriceRoutes(app: Hono, deps: Dependencies): voi
       for (const [index, check] of validated.entries()) {
         const result = !check.ok
           ? { status: "rejected", reason: "invalid", error: check.error }
-          : foreign.has(check.value.equipmentId)
-            ? { status: "rejected", reason: "foreign_equipment" }
-            : await recordObservation(db, user, check.value);
+          : !mayRecord(check.value)
+            ? forbiddenEntry
+            : foreign.has(check.value.equipmentId)
+              ? { status: "rejected", reason: "foreign_equipment" }
+              : await recordObservation(db, user, check.value);
         observationResults.push({ id: reportedId(observations[index]), ...result });
       }
       const voidResults: Row[] = [];
       for (const entry of voids) {
         const id = entry?.id;
+        if (isObservationId(id) && !can(currentUser, "catalog", "edit")) {
+          voidResults.push({ id: reportedId(entry), ...forbiddenEntry });
+          continue;
+        }
         const status = isObservationId(id) ? await voidObservation(db, user, id) : "rejected";
         voidResults.push({ id: reportedId(entry), status });
       }
@@ -177,7 +198,8 @@ export function registerEquipmentPriceRoutes(app: Hono, deps: Dependencies): voi
   });
 
   /** History of one equipment, newest first, paginated by `seq`. Plain read: no locks. */
-  api.get("/api/equipment-prices", async ({ c, user: { organizationId } }) => {
+  api.get("/api/equipment-prices", { access: view("catalog") }, async ({ c, user }) => {
+    const { organizationId } = user;
     const { equipmentId = "", limit: limitText, before: beforeText } = c.req.query();
     const limit = limitText === undefined ? DEFAULT_HISTORY_LIMIT : Number(limitText);
     const before = beforeText || null;
@@ -205,7 +227,11 @@ export function registerEquipmentPriceRoutes(app: Hono, deps: Dependencies): voi
        LIMIT $4`,
       params,
     );
-    const observations = rows.map(observationJson);
+    // Which proposal a price came from is proposal data: only for Propuestas ≥ Ver.
+    const proposals = can(user, "proposals", "view");
+    const observations = rows.map((row) =>
+      observationJson(proposals ? row : { ...row, project_id: null, project_name: null, project_code: null }),
+    );
     const nextBefore = observations.length === limit ? (observations.at(-1)?.seq ?? null) : null;
     if (before !== null) return { success: true, observations, nextBefore };
     // First page only: every supplier of the whole history (live records, unfiltered), one per normalized name with
@@ -225,7 +251,7 @@ export function registerEquipmentPriceRoutes(app: Hono, deps: Dependencies): voi
   });
 
   /** Current generic price per equipment, without equipment the organization hid. Plain read: no locks. */
-  api.get("/api/equipment-prices/generic", async ({ user }) => {
+  api.get("/api/equipment-prices/generic", { access: view("catalog") }, async ({ user }) => {
     const rows = await many(
       pool,
       `SELECT DISTINCT ON (o.equipment_id) o.equipment_id, o.price_usd, o.observed_at, o.id

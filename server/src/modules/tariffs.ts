@@ -1,5 +1,6 @@
 import type { Hono } from "hono";
 import type { Dependencies } from "../dependencies.js";
+import { edit, view } from "../http/access.js";
 import { orgRoutes, Refusal, refuse } from "../http/orgRoute.js";
 import { one } from "../sql.js";
 
@@ -17,7 +18,7 @@ const explaining = async <T>(what: string, fallback: string, work: () => Promise
 export function registerTariffsRoutes(app: Hono, deps: Dependencies): void {
   const api = orgRoutes(app, deps);
 
-  api.get("/api/tariffs", async ({ user }) => {
+  api.get("/api/tariffs", { access: view("tariffs") }, async ({ user }) => {
     const sql = "SELECT * FROM utility_tariffs WHERE organization_id = $1 ORDER BY updated_at DESC LIMIT 1";
     const row = await explaining("consultar tarifas eléctricas", "Error al obtener tarifas", () =>
       one(deps.pool, sql, [user.organizationId]),
@@ -33,8 +34,7 @@ export function registerTariffsRoutes(app: Hono, deps: Dependencies): void {
     return { success: true, matrix };
   });
 
-  const denied = "Permisos insuficientes: rol Lector/Viewer no puede actualizar tarifas";
-  api.post("/api/tariffs/sync", { role: "writer", denied }, async ({ user, body, tx }) => {
+  api.post("/api/tariffs/sync", { access: edit("tariffs") }, async ({ user, body, tx }) => {
     const { matrix } = await body();
     if (!matrix || typeof matrix !== "object") refuse(400, "Estructura de matriz tarifaria inválida");
     await explaining("sincronizar tarifas", "Error al guardar tarifas en la base de datos", () =>

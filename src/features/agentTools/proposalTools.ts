@@ -4,6 +4,7 @@ import { buildProjectFromDraft } from '../../domain/proposalDraft';
 import { NEW_PROPOSAL_DEFAULTS } from '../../domain/newProposal';
 import type { ExtractedInvoiceData } from '../../types';
 import { addProject, editProject, findVisibleEquipment, findVisibleProject, proposalCard, ready, readyProject, requireEditableProject, requireWriter, store, type NativeHandler } from './nativeTools';
+import { assertProposalAction } from './toolAccess';
 
 const STATUS_LABEL = { Draft: 'Borrador', Final: 'Final', Archived: 'Archivada' } as const;
 type GroupArg = { catalogItemId: string; count: number };
@@ -34,7 +35,7 @@ function createDraft(args: Record<string, any>): ExtractedInvoiceData {
 }
 
 const createProposal: NativeHandler = (rawArgs) => {
-  requireWriter();
+  requireWriter('proposals');
   if (Array.isArray(rawArgs.monthlyConsumptionKWh) && rawArgs.monthlyConsumptionKWh.length !== 12)
     throw new Error('monthlyConsumptionKWh necesita exactamente doce valores.');
   // F2b (ADR 0009): sin consumo ya no es un error. La propuesta nace con el consumo estimado de la fábrica única, marcado
@@ -48,7 +49,7 @@ const createProposal: NativeHandler = (rawArgs) => {
     title: `Crear propuesta para ${args.clientName}`, targetType: 'project',
     changes: [{ label: 'Cliente', value: args.clientName }, { label: 'Modalidad', value: 'Simple (Catálogo IA) · matriz de costos' }],
     execute() {
-      requireWriter();
+      requireWriter('proposals');
       const built = buildProjectFromDraft(store(), createDraft(args), true);
       if ('error' in built) throw new Error(built.error);
       const project = estimatedConsumption
@@ -73,11 +74,12 @@ const createProposal: NativeHandler = (rawArgs) => {
 
 const duplicateProposal: NativeHandler = (args) => {
   const source = findVisibleProject(args.id);
-  requireWriter();
+  requireWriter('proposals');
+  assertProposalAction(source, 'duplicate');
   return readyProject(`Duplicar ${source.client.name}`, [{ label: 'Original', value: source.client.projectId || source.id }], () => {
     // Permissions may have changed while the plan waited for confirmation.
-    requireWriter();
-    findVisibleProject(args.id);
+    requireWriter('proposals');
+    assertProposalAction(findVisibleProject(args.id), 'duplicate');
     const id = store().duplicateProject(args.id, { activate: false });
     const copy = id && store().projects.find((p) => p.id === id);
     if (!copy) throw new Error('No se pudo duplicar la propuesta.');
@@ -101,19 +103,19 @@ const setProposalStatus: NativeHandler = (args) => {
 };
 
 const setCommercialStatus: NativeHandler = (args) => {
-  const project = requireEditableProject(args.id);
+  const project = requireEditableProject(args.id, 'commercial');
   const status = args.status as ProposalDecision;
   return readyProject(`${project.client.name}: decisión ${PROPOSAL_DECISIONS[status]}`,
     [{ label: 'Decisión comercial', value: `${PROPOSAL_DECISIONS[commercialState(project).status]} → ${PROPOSAL_DECISIONS[status]}` }],
-    () => ({ ...editProject(args.id, ['commercial'], (current) => store().setProposalCommercialState(current.id, { status })), data: { status } }));
+    () => ({ ...editProject(args.id, ['commercial'], (current) => store().setProposalCommercialState(current.id, { status }), 'commercial'), data: { status } }));
 };
 
 const addCommercialReport: NativeHandler = (args) => {
-  const project = requireEditableProject(args.id);
+  const project = requireEditableProject(args.id, 'commercial');
   return readyProject(`${project.client.name}: reporte comercial`,
     [{ label: 'Nota', value: String(args.note).slice(0, 200) }, ...(args.status ? [{ label: 'Decisión', value: PROPOSAL_DECISIONS[args.status as ProposalDecision] }] : [])],
     () => {
-      const current = requireEditableProject(args.id);
+      const current = requireEditableProject(args.id, 'commercial');
       const state = commercialState(current);
       const result = store().addProposalCommercialReport(current.id, { status: args.status || state.status, note: args.note, ownerId: state.ownerId, ownerName: state.ownerName }, !!args.status);
       if (!result.success) throw new Error(result.error);
@@ -123,9 +125,9 @@ const addCommercialReport: NativeHandler = (args) => {
 };
 
 const moveProposalToTrash: NativeHandler = (args) => {
-  const project = requireEditableProject(args.id);
+  const project = requireEditableProject(args.id, 'trash');
   return readyProject(`Enviar a papelera: ${project.client.name}`, [{ label: 'Propuesta', value: project.client.projectId || project.id }], () => {
-    const current = requireEditableProject(args.id);
+    const current = requireEditableProject(args.id, 'trash');
     store().moveToTrash(current.id);
     return { targetId: current.id, undo: { op: 'restore', before: {}, afterFingerprint: '' } };
   });

@@ -17,6 +17,7 @@ import { organizationProviderAiKeys } from "./015_organization_ai_keys_provider.
 import { accountLifecycle } from "./016_account_lifecycle.js";
 import { clientRoleAndLogo } from "./017_client_role_and_logo.js";
 import { projectHistory } from "./018_project_history.js";
+import { permissionsAndProposalLock } from "./019_permissions_and_proposal_lock.js";
 import { advisoryLock, many, transaction } from "../sql.js";
 
 /** In order: the version is the position. The recorded names never change. */
@@ -39,6 +40,7 @@ const MIGRATIONS: [name: string, run: (client: PoolClient) => Promise<void>][] =
   ["account_lifecycle", accountLifecycle],
   ["client_role_and_logo", clientRoleAndLogo],
   ["project_history", projectHistory],
+  ["permissions_and_proposal_lock", permissionsAndProposalLock],
 ];
 
 /** Additive, recorded migrations, guarded by a cross-process transaction lock. */

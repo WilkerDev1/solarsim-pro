@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowUpRight, Link2, UserRound, X } from 'lucide-react';
 import { CLIENT_KINDS } from '../../../shared/clients';
-import { canEditCommercial } from '../../features/proposals/commercial';
+import { canLinkClient, canUseClientData } from '../../features/proposals/commercial';
 import { useSimulationStore } from '../../store/useSimulationStore';
 import { useShallow } from 'zustand/react/shallow';
 import type { ProjectSimulation } from '../../types';
@@ -11,8 +11,10 @@ import { confirmAction } from '../common/confirmAction';
 import { ClientPicker } from './ClientPicker';
 import './client-link.css';
 
-/** Same rule as the commercial decision: writer, own workspace, not in trash or conflict. */
-const useCanLink = (project: ProjectSimulation) => canEditCommercial(project, useSimulationStore((s) => s.syncSettings));
+/** `linkClient` (Propuestas = Editar, Clientes ≥ Ver; open when locked), own workspace, not in trash or conflict. */
+const useCanLink = (project: ProjectSimulation) => canLinkClient(project, useSimulationStore((s) => s.syncSettings));
+/** «Usar datos en el documento» edits the printed client: `edit` on the proposal (closed by the lock). */
+const useCanUseClientData = (project: ProjectSimulation) => canUseClientData(project, useSimulationStore((s) => s.syncSettings));
 
 function useOpenClient() {
   const setActiveClientId = useSimulationStore((s) => s.setActiveClientId);
@@ -73,6 +75,7 @@ export function ProposalClientSection({ project }: { project: ProjectSimulation 
   const client = useSimulationStore((s) => (project.clientId ? s.clients.find((c) => c.id === project.clientId) : undefined));
   const updateClient = useSimulationStore((s) => s.updateClient);
   const canLink = useCanLink(project);
+  const canUseData = useCanUseClientData(project);
   const openClient = useOpenClient();
   const [open, setOpen] = useState(false);
   return (
@@ -88,14 +91,14 @@ export function ProposalClientSection({ project }: { project: ProjectSimulation 
       <div className="client-link-actions">
         {client && <button type="button" onClick={() => openClient(client.id)}><ArrowUpRight className="h-4 w-4" aria-hidden="true" />Ver cliente</button>}
         {canLink && <button type="button" onClick={() => setOpen(true)}><Link2 className="h-4 w-4" aria-hidden="true" />{project.clientId ? 'Cambiar' : 'Enlazar cliente'}</button>}
-        {canLink && client && (
+        {canUseData && client && (
           <button type="button" onClick={async () => {
               if (!(await confirmAction({ title: 'Usar datos del cliente', message: `¿Reemplazar los datos impresos de la propuesta con los de «${client.name}»? Los campos vacíos del cliente no se copian.`, confirmLabel: 'Usar datos' })))
                 return;
               // Background sync may have changed the proposal while the dialog was open.
               const state = useSimulationStore.getState();
               const current = state.projects.find((p) => p.id === project.id);
-              if (!current || state.activeProjectId !== project.id || !canEditCommercial(current, state.syncSettings)) return;
+              if (!current || state.activeProjectId !== project.id || !canUseClientData(current, state.syncSettings)) return;
               updateClient({
                 name: client.name,
                 ...(client.kind === 'empresa' ? { company: client.name } : {}),

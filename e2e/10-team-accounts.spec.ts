@@ -91,7 +91,7 @@ test('la lista: estados, búsqueda, filtros y menú de una fila', async ({ page 
   await more.focus();
   await page.keyboard.press('Enter');
   await expect(page.getByRole('menuitem').first()).toBeFocused();
-  await expect(page.getByRole('menuitem')).toHaveText([/Editar datos/, /Restablecer contraseña/, /Cambiar rol/, /Suspender/, /Quitar acceso/]);
+  await expect(page.getByRole('menuitem')).toHaveText([/Editar datos/, /Restablecer contraseña/, /Rol y permisos/, /Suspender/, /Quitar acceso/]);
   const menu = (await page.getByRole('menu').boundingBox())!;
   const viewport = page.viewportSize()!;
   expect(menu.x).toBeGreaterThanOrEqual(0);
@@ -201,11 +201,12 @@ test('restablecer, suspender, reactivar, quitar acceso y cambiar el rol', async 
   await action(page, LUIS, /Reactivar/);
   await expect(page.getByText(`La cuenta de ${LUIS} está activa de nuevo.`)).toBeVisible();
 
-  await action(page, LUIS, /Cambiar rol/);
-  const role = dialog(page, `Cambiar el rol de ${LUIS}`);
+  await action(page, LUIS, /Rol y permisos/);
+  const role = dialog(page, `Rol y permisos de ${LUIS}`);
   await role.getByRole('radio', { name: /Administrador/ }).check();
+  await expect(role).toContainText('El administrador tiene acceso completo');
   await shot(page, `cambiar-rol-${tag(mobile)}.png`);
-  await role.getByRole('button', { name: 'Cambiar rol' }).click();
+  await role.getByRole('button', { name: 'Guardar' }).click();
   await expect(page.getByText(`${LUIS} ahora es Administrador.`)).toBeVisible();
   expect(backend.team.accounts.get(ACCOUNTS.EDITOR.id)?.role).toBe('ADMIN');
 
@@ -219,6 +220,85 @@ test('restablecer, suspender, reactivar, quitar acceso y cambiar el rol', async 
   await page.getByRole('combobox', { name: 'Filtrar por estado' }).selectOption('suspended');
   await action(page, 'Junior Castillo Reyes', /Reactivar/);
   await expect(page.getByText('La cuenta de Junior Castillo Reyes está activa de nuevo.')).toBeFocused();
+  expectSyntheticNetworkOnly(backend);
+});
+
+/** Grupo de opciones de un módulo en la matriz «Permisos por módulo». */
+const module = (scope: Locator, name: string) => scope.getByRole('radiogroup', { name: new RegExp(`^${name}`) });
+const level = (scope: Locator, name: string, value: 'Sin acceso' | 'Ver' | 'Editar') => module(scope, name).getByRole('radio', { name: new RegExp(`^${value}`) });
+
+test('rol y permisos: matriz por módulo, combinaciones bloqueadas, restablecer y conflicto', async ({ page }, testInfo) => {
+  const mobile = isMobileProject(testInfo);
+  const backend = await openAccounts(page);
+  await action(page, LUIS, /Rol y permisos/);
+  const form = dialog(page, `Rol y permisos de ${LUIS}`);
+  // Valores del rol Editor; sin Propuestas ni Cotizaciones cerradas, Catálogo y Tarifas no pueden quedar sin acceso.
+  for (const name of ['Propuestas', 'Cotizaciones', 'Clientes y proveedores', 'Catálogo y proveedores', 'Tarifas']) {
+    await expect(level(form, name, 'Editar')).toBeChecked();
+    await expect(level(form, name, 'Editar')).toHaveAccessibleName('Editar (valor del rol)');
+  }
+  await expect(level(form, 'Catálogo y proveedores', 'Sin acceso')).toBeDisabled();
+  await expect(module(form, 'Catálogo y proveedores')).toHaveAccessibleDescription('«Sin acceso» no se puede elegir: Propuestas necesita al menos «Ver» en Catálogo y proveedores.');
+  await expect(form.getByRole('button', { name: 'Restablecer a los del rol' })).toBeDisabled();
+  await expect(form.getByRole('button', { name: 'Guardar' })).toBeDisabled();
+  await level(form, 'Cotizaciones', 'Sin acceso').check();
+  await level(form, 'Clientes y proveedores', 'Ver').check();
+  await expect(module(form, 'Cotizaciones')).toHaveAccessibleName('Cotizaciones (personalizado)');
+  if (mobile) await expectTouchTarget(level(form, 'Clientes y proveedores', 'Sin acceso'));
+  await expectNoHorizontalOverflow(page);
+  await shot(page, `rol-permisos-${tag(mobile)}.png`);
+  await form.getByRole('button', { name: 'Guardar' }).click();
+  await expect(page.getByText(`Permisos de ${LUIS} guardados.`)).toBeVisible();
+  expect(backend.team.accounts.get(ACCOUNTS.EDITOR.id)?.permissionOverrides).toEqual({ quotations: 'none', clients: 'view' });
+  await expect(row(page, LUIS)).toContainText('Personalizado');
+  await row(page, LUIS).scrollIntoViewIfNeeded();
+  await shot(page, `lista-permisos-personalizados-${tag(mobile)}.png`);
+
+  // Restablecer a los del rol; otra persona guardó antes: lo elegido se conserva y se vuelve a guardar.
+  await action(page, LUIS, /Rol y permisos/);
+  await form.getByRole('button', { name: 'Restablecer a los del rol' }).click();
+  await expect(level(form, 'Cotizaciones', 'Editar')).toBeChecked();
+  backend.team.touch(ACCOUNTS.EDITOR.id, { jobTitle: 'Supervisor' });
+  await form.getByRole('button', { name: 'Guardar' }).click();
+  await expect(form.getByRole('alert')).toContainText('Otra persona cambió esta cuenta: ahora es Editor, con permisos personalizados.');
+  await expect(level(form, 'Cotizaciones', 'Editar')).toBeChecked();
+  await form.getByRole('button', { name: 'Guardar' }).click();
+  await expect(page.getByText(`Permisos de ${LUIS} guardados: los de su rol.`)).toBeVisible();
+  expect(backend.team.accounts.get(ACCOUNTS.EDITOR.id)?.permissionOverrides).toEqual({});
+  await expect(row(page, LUIS)).not.toContainText('Personalizado');
+
+  // Rol Catálogo: empieza con sus valores (sin propuestas, clientes ni cotizaciones).
+  await action(page, LUIS, /Rol y permisos/);
+  await form.getByRole('radio', { name: /^Catálogo/ }).check();
+  await expect(level(form, 'Propuestas', 'Sin acceso')).toBeChecked();
+  await expect(level(form, 'Tarifas', 'Editar')).toBeChecked();
+  await form.getByRole('button', { name: 'Guardar' }).click();
+  await expect(page.getByText(`${LUIS} ahora es Catálogo.`)).toBeVisible();
+  expect(backend.team.accounts.get(ACCOUNTS.EDITOR.id)?.role).toBe('CATALOGO');
+
+  // Un ADMIN no tiene matriz: siempre todo.
+  await action(page, 'Yokasta Méndez Peralta', /Rol y permisos/);
+  const admin = dialog(page, 'Rol y permisos de Yokasta Méndez Peralta');
+  await expect(admin).toContainText('El administrador tiene acceso completo');
+  await expect(admin.getByRole('radiogroup')).toHaveCount(0);
+  await admin.getByRole('button', { name: 'Cancelar' }).click();
+
+  // Al crear: rol Catálogo con Tarifas en «Ver».
+  await page.getByRole('button', { name: 'Crear cuenta' }).click();
+  const create = dialog(page, 'Crear cuenta');
+  await create.getByRole('textbox', { name: 'Nombre' }).fill('Pedro Lora');
+  await create.getByRole('textbox', { name: 'Correo' }).fill(mail('pedro.lora'));
+  await create.getByRole('combobox', { name: 'Rol' }).selectOption('CATALOGO');
+  await create.locator('summary').click();
+  await level(create, 'Tarifas', 'Ver').check();
+  await expect(create.getByText('Personalizados')).toBeVisible();
+  await expectNoHorizontalOverflow(page);
+  await shot(page, `crear-cuenta-permisos-${tag(mobile)}.png`);
+  await create.getByRole('button', { name: 'Crear cuenta' }).click();
+  await doneWithoutCopying(page, dialog(page, 'Cuenta creada'));
+  const pedro = [...backend.team.accounts.values()].find((account) => account.email === mail('pedro.lora'));
+  expect([pedro?.role, pedro?.permissionOverrides]).toEqual(['CATALOGO', { tariffs: 'view' }]);
+  await expect(row(page, 'Pedro Lora')).toContainText('Catálogo');
   expectSyntheticNetworkOnly(backend);
 });
 

@@ -27,22 +27,13 @@
 [data-shell='mobile'] .dashboard-filters-sheet select { font-size: 16px; }
 [data-shell='mobile'] .dashboard-filters-sheet label { font-size: 12px; }
 
-/* Tarjetas: acción «Abrir propuesta» y chip del grupo con objetivo táctil de 44 px. */
-[data-shell='mobile'] .dashboard-mobile article button.flex.min-h-8 { min-height: var(--ms-control-h); }
+/* Chip del grupo con objetivo táctil de 44 px. */
 [data-shell='mobile'] button.proposal-group-trigger { min-height: var(--ms-control-h); padding: 0 8px; margin-inline-start: -8px; font-size: 13px; cursor: pointer; }
 html[data-mobile-shell] .proposal-group-context button { min-height: var(--ms-control-h); }
 [data-shell='mobile'] .proposal-group-dialog { width: calc(100vw - 16px); max-width: none; max-height: 85dvh; padding: 16px; }
 [data-shell='mobile'] .proposal-group-dialog header button { width: var(--ms-control-h); height: var(--ms-control-h); display: grid; place-items: center; }
 [data-shell='mobile'] .proposal-group-dialog :is(select, footer button) { min-height: var(--ms-control-h); font-size: 16px; }
 [data-shell='mobile'] .proposal-group-dialog .proposal-color-options button { width: 44px; height: 44px; }
-
-/* Tarjeta: menos relleno y separaciones; el código y el menú ⋯ comparten fila sin abrirla. */
-[data-shell='mobile'] .dashboard-mobile article { padding: 10px 14px 12px; }
-[data-shell='mobile'] .dashboard-mobile article > .mb-3 { margin-bottom: 0; }
-[data-shell='mobile'] .dashboard-mobile article > .mt-4 { margin-top: 10px; }
-[data-shell='mobile'] .dashboard-mobile article select { width: 100%; max-width: none; }
-[data-shell='mobile'] .dashboard-mobile article > dl { margin: 10px 0; padding: 10px 0; row-gap: 8px; }
-[data-shell='mobile'] .dashboard-mobile article > dl dd { margin-top: 2px; }
 
 /* Lista apilada: el estado comercial a todo el ancho de la fila. */
 [data-shell='mobile'] .mobile-proposal-list :is(select, button[aria-haspopup='listbox']) { min-height: var(--ms-field-h); width: 100%; }

@@ -254,8 +254,10 @@ test.describe('Permisos de LECTOR', () => {
     const toolResults = backend.gemini.flatMap((call) => trailingToolResponses(call.body));
     const publish = JSON.stringify(toolResults.find((r) => r.name === 'publish_proposal_link')?.response ?? {});
     const catalog = JSON.stringify(toolResults.find((r) => r.name === 'apply_scan_draft')?.response ?? {});
-    expect(publish).toContain('Tu rol es Lector');
-    expect(catalog).toContain('Tu cuenta solo puede consultar');
+    // Desde P6 las herramientas se filtran por módulo antes de tocar la red: Lector no tiene «Editar» ni en Propuestas ni en el catálogo.
+    expect(publish).toContain('module_forbidden');
+    expect(publish).toContain('no tiene acceso de «Editar» en Propuestas');
+    expect(catalog).toContain('no tiene acceso de «Editar» en Catálogo y proveedores');
     expect(backend.worker.filter((r) => r.method === 'POST'), 'ninguna publicación al visor').toEqual([]);
     expect(backend.equipmentBatches, 'ninguna escritura en el catálogo compartido').toEqual([]);
     expect(backend.api.filter((r) => r.path === '/api/sync/push')).toEqual([]);

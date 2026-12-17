@@ -11,7 +11,7 @@ import type { ClientRecord } from '../../types/client';
 import { DOCUMENT_STATUS_LABELS, clientProposals, summarizeClient } from '../../utils/clientSummary';
 import { projectDateStamps, type ProjectDateKind } from '../dashboard/projectPresentation';
 import { confirmAction } from '../common/confirmAction';
-import { canEditCommercial } from '../../features/proposals/commercial';
+import { canLinkClient } from '../../features/proposals/commercial';
 import { ClientForm } from './ClientForm';
 import { ClientQuotationsSection } from '../quotations/linked/LinkedQuotationSections';
 
@@ -110,7 +110,7 @@ export function ClientDetailPanel({ client, readOnly }: { client: ClientRecord; 
                         <button type="button" onClick={() => setActiveProject(project.id, 'project-hub')} aria-label={`Abrir ${project.client.name || 'propuesta'}`}>
                           <ArrowUpRight className="h-4 w-4" aria-hidden="true" />Abrir
                         </button>{' '}
-                        {!readOnly && canEditCommercial(project, syncSettings) && (
+                        {canLinkClient(project, syncSettings) && (
                           <button type="button" onClick={() => linkProposalToClient(project.id, null)} aria-label={`Quitar enlace de ${project.client.name || 'la propuesta'}`}>
                             <Unlink className="h-4 w-4" aria-hidden="true" />Quitar
                           </button>

@@ -1,4 +1,4 @@
-import { canWrite } from '../../../shared/permissions';
+import { can } from '../../../shared/permissions';
 import { assumptionFields } from '../../../shared/assumptions';
 import {
   canTransitionQuotation, emptyQuotationContent, freezePrintedDesign, isQuotationContentLocked, validateQuotationContent, type QuotationContent,
@@ -104,7 +104,7 @@ function lockedRetry(server: QuotationRecord | undefined, base: QuotationContent
 
 export const createQuotationSlice: SimulationSlice<QuotationSlice> = (set, get) => {
   const account = () => get().syncSettings.currentUser;
-  const writable = () => canWrite(account());
+  const writable = () => can(account(), 'quotations', 'edit');
   const sync = autoSync(get, () => get().syncQuotationsWithServer());
   const clientExists = (id: string) => get().clients.some((c) => c.id === id);
   const folderExists = (id: string) => folderMoveTargets(get().folders, get().folderChanges).some((f) => f.id === id);
@@ -310,6 +310,7 @@ export const createQuotationSlice: SimulationSlice<QuotationSlice> = (set, get) 
     },
     syncQuotationsWithServer: createSyncRunner(set, get, {
       feedback: 'quotationSyncFeedback',
+      step: 'quotations',
       texts: { signIn: 'Inicia sesión para sincronizar cotizaciones.', failed: 'No se pudieron sincronizar las cotizaciones.' },
       holdWithTemporaryPassword: true,
       rerun: () => get().syncQuotationsWithServer(),

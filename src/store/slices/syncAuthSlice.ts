@@ -1,4 +1,4 @@
-import { isWriterRole } from '../../../shared/permissions';
+import { bootstrapStepSkipped, syncStepVisible, syncStepWritable } from '../sync/moduleSync';
 import { workspaceScope as scopeOfSession } from '../sync/organizationWorkspace';
 import { projectPushBatches } from '../sync/projectPushBatches';
 import { changeSession } from '../sync/accountHandover';
@@ -7,6 +7,7 @@ import { purgeSessionAnnexCaches } from '../sync/remoteAnnexPurge';
 import { projectDifferences } from '../sync/projectDifferences';
 import { SimulationSlice, SyncAuthSlice } from '../types';
 import { featureScope } from '../../../shared/applicationFeatures';
+import { permissionsChanged } from '../sync/permissionScope';
 import { heldProposalsText } from '../../utils/folderConflicts';
 import { isReleasable, releaseBrokenLinks, uploadHolds } from '../sync/proposalHold';
 import { ownsProject, pendingUploads, reconcilePulledProjects, acknowledgeProjectPush } from '../sync/projectReconciliation';
@@ -17,6 +18,7 @@ import type { ProjectConflictInfo, ProjectSimulation } from '../../types';
 import { renameJournal } from '../undo/projectUndoJournal';
 import { cloudAccess, isAccountRetired, networkErrorMessage, reauthKey, restrictionText, sessionStatus, shouldAutoOpenReauth } from '../../features/session/cloudAccess';
 import { clientOutdatedText, getClientOutdated, isServerBlocked, serverBase } from '../../services/clientVersionGate';
+import { moduleForbiddenCount } from '../../services/sessionEvents';
 import { getWebDefaultApiOrigin, pinnedApiOrigin } from '../../platform/runtime';
 import { aiKeyScope } from '../../features/ai/aiAccess';
 import { requestManualAnnexSync } from '../sync/manualAnnexSync';
@@ -308,6 +310,7 @@ const closedSignOutPrompt = { open: false, syncing: false, error: null };
         accessBootstrap, accessBootstrapRun: null, accessBlock: null, signOutPrompt: closedSignOutPrompt, reauthPrompt: closedReauthPrompt,
       }));
       purgeAnnexesIfSessionChanged(before);
+      get().applyModulePermissions();
       if (currentUser.mustChangePassword) {
         // Nada sale hacia las rutas de datos hasta cambiarla; la recién tecleada es la «actual» del cambio.
         temporaryPassword = { session: reauthKey(get().syncSettings), value: password };
@@ -347,7 +350,8 @@ const closedSignOutPrompt = { open: false, syncing: false, error: null };
     if (inFlight.epoch !== sessionEpoch || now.serverUrl !== serverUrl || now.currentUser?.id !== currentUser.id || now.currentUser.organizationId !== currentUser.organizationId || result.user.id !== currentUser.id) return { success: false, error: 'La contraseña cambió, pero la sesión de este equipo ya es otra. Inicia sesión con la nueva.' };
     credentialsGeneration++;
     forgetTemporaryPassword();
-    set((state) => ({ syncSettings: { ...state.syncSettings, authToken: result.token!, currentUser: { ...state.syncSettings.currentUser!, ...result.user!, mustChangePassword: false } }, reauthPrompt: closedReauthPrompt }));
+    set((state) => ({ syncSettings: { ...state.syncSettings, authToken: result.token!, currentUser: { ...state.syncSettings.currentUser!, ...result.user!, permissions: result.user!.permissions, mustChangePassword: false } }, reauthPrompt: closedReauthPrompt }));
+    get().applyModulePermissions();
     if (get().accessBootstrap?.status === 'done') loadAfterSignIn();
     return { success: true };
   },
@@ -473,8 +477,16 @@ const closedSignOutPrompt = { open: false, syncing: false, error: null };
       return { success: false, message, reason };
     }
     const scope = featureScope(serverUrl, currentUser.organizationId);
-    const canWrite = isWriterRole(currentUser.role);
-    const ensureCurrent = () => { if (!session.isCurrent()) throw new Error('La sesión cambió durante la sincronización.'); };
+    // Por módulo (ADR 0016): sin «Ver» en Propuestas no se descargan; sin «Editar», lo pendiente espera sin salir.
+    const seesProjects = syncStepVisible(currentUser, 'projects');
+    const canWrite = syncStepWritable(currentUser, 'projects');
+    // Un 403 `module_forbidden` en la pasada: los permisos cambiaron; no envía nada más y deja el aviso a la sesión.
+    const forbiddenAt = moduleForbiddenCount();
+    const lostModule = () => moduleForbiddenCount() !== forbiddenAt;
+    const writable = () => canWrite && !lostModule();
+    // `/me` puede retirar Propuestas con la descarga en vuelo: su respuesta ya no se instala ni deja aviso de error.
+    const lostView = () => seesProjects && !syncStepVisible(get().syncSettings.currentUser, 'projects');
+    const ensureCurrent = () => { if (!session.isCurrent() || lostView()) throw new Error('La sesión cambió durante la sincronización.'); };
     const token = () => get().syncSettings.authToken!;
     set({ isSyncing: true, syncFeedbackMessage: silent ? null : 'Sincronizando…' });
     let conflicts = 0;
@@ -516,7 +528,7 @@ const closedSignOutPrompt = { open: false, syncing: false, error: null };
       // Incremental: only what changed since this scope's last applied pull; tombstones always arrive in full.
       const cursor = get().projectSyncCursor;
       const since = !options.fullPull && cursor?.scope === scope && isTimestamp(cursor.serverTimestamp) ? cursor.serverTimestamp : null;
-      const pull = await SyncService.pullProjects(serverUrl, token(), since);
+      const pull: Awaited<ReturnType<typeof SyncService.pullProjects>> = seesProjects ? await SyncService.pullProjects(serverUrl, token(), since) : { success: true, projects: [], deletedIds: [] };
       ensureCurrent();
       if (!pull.success || !pull.projects) pullError = pull.error || 'No se pudieron descargar los proyectos.';
       const pulled = pull.projects ?? [];
@@ -529,7 +541,7 @@ const closedSignOutPrompt = { open: false, syncing: false, error: null };
         ensureCurrent();
         return read.success ? { project: read.project } : read.notFound ? { project: undefined } : null;
       };
-      if (!pullError) set((state) => installPulledProjects(state, pulled, deletedIds, scope, serverUrl, currentUser.organizationId));
+      if (!pullError && seesProjects) set((state) => installPulledProjects(state, pulled, deletedIds, scope, serverUrl, currentUser.organizationId));
       // La API responde: si al abrir no lo hacía, la cuenta sigue sin confirmar (y sin ella no se ofrece importar lo local).
       if (!pullError) void get().confirmKnownAccount();
       get().settleLocalImport();
@@ -539,7 +551,7 @@ const closedSignOutPrompt = { open: false, syncing: false, error: null };
       // Confirm trash through CAS before physical deletion, including documents created offline.
       // A failed command remains durable without preventing unrelated documents from syncing.
       // Without a pull there are no tombstones to compare against: deletions wait for the next sync.
-      if (canWrite && !pullError) for (const captured of get().projectDeletionQueue.filter((item) => item.scope === scope)) {
+      if (writable() && !pullError) for (const captured of get().projectDeletionQueue.filter((item) => item.scope === scope)) {
         let command = captured;
         if (deletedIds.includes(command.id)) { releaseDeletion(command); continue; }
         let server = pulled.find((project) => project.id === command.id);
@@ -600,7 +612,7 @@ const closedSignOutPrompt = { open: false, syncing: false, error: null };
       /** Pendientes de este espacio y, si su carpeta o su original las retienen, por qué (`uploadHolds`). */
       const holds = () => uploadHolds(get(), space);
       // Un enlace circular, o a un original que ya no existe, no se arregla esperando: se suelta antes de formar los lotes.
-      const unlinked = canWrite ? releaseBrokenLinks(get(), space, !pullError) : get().projects;
+      const unlinked = writable() ? releaseBrokenLinks(get(), space, !pullError) : get().projects;
       if (unlinked !== get().projects) set({ projects: unlinked });
       // Un alta rechazada sin copia del servidor no abre diálogo (una variante enviada antes que su original): si algo la
       // retiene, espera como las demás; si no, se vuelve a intentar una vez por ejecución y estado de sus originales. Si la
@@ -608,14 +620,14 @@ const closedSignOutPrompt = { open: false, syncing: false, error: null };
       const requeue = (ids: Set<string>) => set((state) => ({ projects: state.projects.map((project) => (ids.has(project.id) ? { ...project, syncStatus: 'pending' as const } : project)) }));
       const { hold: stuckHold, lineage } = holds();
       const attempt = (project: ProjectSimulation) => `${scope}|${project.id}|${lineage(project)}`;
-      const stuck = canWrite && !pullError ? get().projects.filter((project) => project.syncStatus === 'conflict' && project.baseVersion === 0 && ownsProject(project, serverUrl, currentUser.organizationId)
+      const stuck = writable() && !pullError ? get().projects.filter((project) => project.syncStatus === 'conflict' && project.baseVersion === 0 && ownsProject(project, serverUrl, currentUser.organizationId)
         && !get().projectConflicts[`${scope}|${project.id}`] && (stuckHold(project) || !resent.has(attempt(project)))) : [];
       if (stuck.length) {
         for (const project of stuck) if (!stuckHold(project)) resent.add(attempt(project));
         requeue(new Set(stuck.map((project) => project.id)));
       }
       const pending = () => pendingUploads(get().projects, serverUrl, currentUser.organizationId);
-      const sendable = () => { const { hold } = holds(); return canWrite ? pending().filter((project) => !hold(project)) : []; };
+      const sendable = () => { const { hold } = holds(); return writable() ? pending().filter((project) => !hold(project)) : []; };
       const sent = sendable();
       /** Lo que esta misma pasada devolvió a la cola (`settleLocalImport`: otro id, un enlace suelto). */
       const requeued = new Set<string>();
@@ -694,7 +706,7 @@ const closedSignOutPrompt = { open: false, syncing: false, error: null };
       const pendingConfirmations = owned.filter((project) => project.pendingCanonicalAck).length;
       conflicts = Math.max(conflicts, owned.filter((project) => project.syncStatus === 'conflict').length);
       const { hold: holdOf, waits } = holds();
-      const held = canWrite ? pending().flatMap((project) => holdOf(project) ?? []) : [];
+      const held = writable() ? pending().flatMap((project) => holdOf(project) ?? []) : [];
       const unsent = pending().filter((project) => requeued.has(project.id) && !holdOf(project)).length;
       const heldText = [heldProposalsText(held), unsent ? `${unsent} propuesta(s) cambiaron al enviarlas y siguen pendientes. Vuelve a sincronizar.` : ''].filter(Boolean).join(' ');
       const outcome = pullError ? `No se pudieron descargar los proyectos: ${pullError}${sent.length ? ' Los cambios locales se enviaron igualmente.' : ''}`
@@ -709,7 +721,7 @@ const closedSignOutPrompt = { open: false, syncing: false, error: null };
         const lastSyncTimestamp = deletionErrors || pullError ? state.syncSettings.lastSyncTimestamp : nextCursor?.serverTimestamp ?? state.syncSettings.lastSyncTimestamp;
         return {
           isSyncing: false,
-          syncFeedbackMessage: silent && !pullError ? null : message,
+          ...(lostModule() ? {} : { syncFeedbackMessage: silent && !pullError ? null : message }),
           ...(nextCursor ? { projectSyncCursor: nextCursor } : {}),
           ...(lastSyncTimestamp !== state.syncSettings.lastSyncTimestamp ? { syncSettings: { ...state.syncSettings, lastSyncTimestamp } } : {}),
         };
@@ -722,13 +734,13 @@ const closedSignOutPrompt = { open: false, syncing: false, error: null };
       // nothing this session sends can release them. A cycle that uploaded nothing never relaunches for what it put back in
       // the queue itself nor for a variant waiting for its original: the next one would do the same. One held by an own change
       // made during this cycle does relaunch: the next folder pass sends it. A read-only account sends nothing.
-      if (canWrite && !pullError && folders.success && (pending().some((project) => isReleasable(holdOf(project)) && (uploaded || (!requeued.has(project.id) && !waits(project)))) || (!deletionErrors && get().projectDeletionQueue.some((command) => command.scope === scope)))) get().triggerAutoSync();
+      if (writable() && !pullError && folders.success && (pending().some((project) => isReleasable(holdOf(project)) && (uploaded || (!requeued.has(project.id) && !waits(project)))) || (!deletionErrors && get().projectDeletionQueue.some((command) => command.scope === scope)))) get().triggerAutoSync();
       return { success: !pullError && folders.success && conflicts === 0 && deletionErrors === 0 && pendingConfirmations === 0 && held.length === 0 && unsent === 0, message };
     } catch (error) {
       const failure = networkErrorMessage(error, 'No se pudo sincronizar.');
       const message = pullError && !failure.includes(pullError) ? `${failure} No se pudieron descargar los proyectos: ${pullError}` : failure;
       // A pull already applied keeps its cursor: a step failing on every cycle must not grow each incremental pull.
-      if (session.isCurrent()) set({ isSyncing: false, syncFeedbackMessage: message, ...(nextCursor ? { projectSyncCursor: nextCursor } : {}) });
+      if (session.isCurrent()) set({ isSyncing: false, ...(lostModule() || lostView() ? {} : { syncFeedbackMessage: message }), ...(nextCursor && !lostView() ? { projectSyncCursor: nextCursor } : {}) });
       return { success: false, message };
     }
   },
@@ -832,6 +844,7 @@ const closedSignOutPrompt = { open: false, syncing: false, error: null };
       outdatedMessage: () => (isServerBlocked(SyncService.cleanUrl(serverUrl)) ? clientOutdatedText(getClientOutdated()?.minVersion ?? null) : null),
       isCurrent,
       canWrite,
+      skipped: (step) => bootstrapStepSkipped(get().syncSettings.currentUser, step),
       markStep: (step) => set((state) => (state.accessBootstrap?.scope === scope && !state.accessBootstrap.completedSteps.includes(step)
         ? { accessBootstrap: { ...state.accessBootstrap, completedSteps: CRITICAL_BOOTSTRAP_STEPS.filter((id) => id === step || state.accessBootstrap!.completedSteps.includes(id)) } }
         : {})),
@@ -898,6 +911,9 @@ const closedSignOutPrompt = { open: false, syncing: false, error: null };
         return { ...changeSession(state, syncSettings), ...released, syncSettings, accessBootstrap: bootstrapForSignIn(state.accessBootstrap, scopeOfSession(syncSettings)) };
       });
       if (freshUser.mustChangePassword) flushPersistedState();
+      // Permisos por módulo al día: la caché se ajusta y, si cambiaron, la próxima pasada los usa.
+      get().applyModulePermissions();
+      if (!moved && permissionsChanged(session.currentUser, freshUser)) get().triggerAutoSync();
       // En la primera configuración la ficha llega con `/api/bootstrap`.
       if (options.transport !== 'idle') void get().refreshKnownAccount();
       return { valid: true, user: freshUser };

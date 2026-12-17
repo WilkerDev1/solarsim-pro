@@ -12,9 +12,9 @@ import {
 } from "../../../../shared/agentAccess.js";
 import { resolveClientIp, socketAddress, type ClientIpConfig } from "../../../../shared/clientIp.js";
 import { FixedWindowLimiter } from "../../../../shared/fixedWindowLimiter.js";
-import { isWriterRole } from "../../../../shared/permissions.js";
 import type { AgentAccessConfig } from "../../config.js";
 import type { Dependencies } from "../../dependencies.js";
+import { mayGrantWrite } from "../../http/access.js";
 import { refuse } from "../../http/orgRoute.js";
 import { resolveMembership, sameSession } from "../../membership.js";
 import { one, transaction, type Row } from "../../sql.js";
@@ -359,7 +359,7 @@ ${credentials}
       return again(403, "Cambia tu contraseña temporal en SolarSim antes de conectar un agente.");
     // The account's role caps the grant: a LECTOR can never authorize writes.
     const scope: AgentScope =
-      form.grant_scope === "write" && p.requested === "write" && isWriterRole(user.role) ? "write" : "read";
+      form.grant_scope === "write" && p.requested === "write" && mayGrantWrite(user) ? "write" : "read";
     const code = randomBytes(32).toString("base64url");
     const { clientId, clientName: name } = p;
     await transaction(pool, async (db) => {

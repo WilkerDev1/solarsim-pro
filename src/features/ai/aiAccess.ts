@@ -6,7 +6,7 @@
  * 2. Si no (sin sesión, sesión expirada, organización sin clave o API anterior): su clave guardada en este dispositivo.
  * 3. Si tampoco: `none`, con el motivo y lo que lo resuelve.
  */
-import { isAdminRole } from '../../../shared/permissions';
+import { isAdministrator } from '../../../shared/permissions';
 import type { AiProvider, OrganizationAiKeyStatus } from '../../../shared/organizationAi';
 import { LLM_PROVIDER_NAMES } from '../../services/llm/errors';
 import type { SyncSettings } from '../../types';
@@ -61,7 +61,7 @@ export function resolveAiAccess(input: AiAccessInput, provider: AiProvider = inp
   const session = sessionStatus(input.syncSettings);
   const organization = currentOrganizationAiKey(input, provider);
   if (session === 'active' && organization?.status?.configured)
-    return { provider, kind: 'organization', scope: organization.scope, admin: isAdminRole(input.syncSettings.currentUser?.role) };
+    return { provider, kind: 'organization', scope: organization.scope, admin: !!input.syncSettings.currentUser && isAdministrator(input.syncSettings.currentUser) };
   const apiKey = (provider === 'anthropic' ? input.anthropicApiKey : input.geminiApiKey)?.trim();
   if (apiKey) return { provider, kind: 'local', apiKey };
   if (session === 'reauth_required') return { provider, kind: 'none', reason: 'reauth_required', message: restrictionText('reauth_required', 'usar la IA').message };

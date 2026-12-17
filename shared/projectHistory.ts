@@ -15,8 +15,13 @@
 import { migrateLegacySpecs } from './equipment/index.js';
 import { PROPOSAL_DECISIONS, commercialContent, isProposalCommercial } from './proposalCommercial.js';
 
-export type ProjectHistoryKind = 'baseline' | 'created' | 'edited' | 'restored' | 'trashed' | 'untrashed' | 'commercial';
-export const PROJECT_HISTORY_KINDS: readonly ProjectHistoryKind[] = ['baseline', 'created', 'edited', 'restored', 'trashed', 'untrashed', 'commercial'];
+/**
+ * `locked`/`unlocked`: un ADMIN bloqueó o desbloqueó la propuesta (`shared/projectLock.ts`); las escribe la API al
+ * bloquear (fase P3; la restricción de la tabla las admite desde la migración 019). Un cliente anterior las muestra como
+ * «Cambios».
+ */
+export type ProjectHistoryKind = 'baseline' | 'created' | 'edited' | 'restored' | 'trashed' | 'untrashed' | 'commercial' | 'locked' | 'unlocked';
+export const PROJECT_HISTORY_KINDS: readonly ProjectHistoryKind[] = ['baseline', 'created', 'edited', 'restored', 'trashed', 'untrashed', 'commercial', 'locked', 'unlocked'];
 
 export type ProjectHistorySection = 'client' | 'equipment' | 'pricing' | 'consumption' | 'tariff' | 'finance' | 'document' | 'commercial' | 'proposal';
 /** Orden y nombre de las secciones en la línea de tiempo. */
@@ -99,10 +104,13 @@ export const PROJECT_HISTORY_LIMITS = {
 type Json = Record<string, unknown>;
 const isObject = (value: unknown): value is Json => !!value && typeof value === 'object' && !Array.isArray(value);
 
-/** Campos que no son contenido: transporte, sellos, autoría, marcas internas. */
+/**
+ * Campos que no son contenido: transporte, sellos, autoría, marcas internas. `lock` (el bloqueo, que la API sirve desde
+ * sus columnas) tampoco: bloquear deja su propia entrada (`locked`/`unlocked`), no un cambio del documento.
+ */
 const TECHNICAL_FIELDS = new Set([
   'id', 'organizationId', 'syncServerUrl', 'version', 'baseVersion', 'syncStatus', 'createdAt', 'updatedAt', 'lastModifiedAt', 'lastModifiedBy',
-  'authorId', 'authorName', 'authorEmail', 'pendingCanonicalAck', 'deletedAt', 'deletedBy', 'forceOverwrite', 'forceNewVersion', 'isDeleted',
+  'authorId', 'authorName', 'authorEmail', 'pendingCanonicalAck', 'deletedAt', 'deletedBy', 'forceOverwrite', 'forceNewVersion', 'isDeleted', 'lock',
 ]);
 
 /** Contenido comparable de una propuesta (ver cabecera). `isDeleted` va aparte: es la papelera, no el documento. */

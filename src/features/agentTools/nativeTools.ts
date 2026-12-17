@@ -5,12 +5,14 @@ import type { AgentCard } from '../../../shared/agentCards';
 import type { AgentActivityEntry, AgentChange } from '../../store/slices/agentSlice';
 import { useSimulationStore } from '../../store/useSimulationStore';
 import { fingerprint, matchesFingerprint } from '../../store/agentActivity/undoFingerprint';
-import { canEditCommercial } from '../proposals/commercial';
+import { ownsProject } from '../../store/sync/projectReconciliation';
+import type { PermissionModule, ProposalAction } from '../../../shared/permissions';
+import { assertProposalAction, assertWritable } from './toolAccess';
 import { effectiveGenericPrice, priceFeatureActive } from '../../store/slices/equipmentPriceSlice';
 import { energyCalculationMode } from '../../../shared/applicationFeatures';
 import { effectiveFeatureSettings } from '../application/featurePolicy';
 import type { ProjectSimulation } from '../../types';
-import { canWriteWorkspace, visibleAssistantEquipment, visibleAssistantProjects } from '../assistant/tools';
+import { canWriteWorkspace, findScopedAssistantProject, visibleAssistantEquipment, visibleAssistantProjects } from '../assistant/tools';
 
 export interface AgentToolContext {
   source: AgentSource;
@@ -61,7 +63,8 @@ export { canWriteWorkspace, fingerprint, matchesFingerprint };
 /** Motivo de `canWriteWorkspace() === false`: sesión expirada o rol de solo lectura. */
 export const workspaceReadOnlyMessage = (): string => readOnlyMessage(store().syncSettings);
 
-export const requireWriter = () => { if (!canWriteWorkspace()) throw new Error(workspaceReadOnlyMessage()); };
+/** Sesión vigente y Editar en `module` (sin módulo: en alguno). Un rechazo de permisos lleva su código (`AgentPermissionError`). */
+export const requireWriter = (module?: PermissionModule) => assertWritable(module);
 
 export function findVisibleProject(id: string) {
   const project = visibleAssistantProjects().find((p) => p.id === id);
@@ -69,12 +72,21 @@ export function findVisibleProject(id: string) {
   return project;
 }
 
-/** Writer role, same organization, not trashed and not in conflict. */
-export function requireEditableProject(id: string) {
-  const project = findVisibleProject(id);
+/**
+ * La propuesta, si la cuenta puede hacer `intent` sobre ella ahora: sesión vigente, módulo, papelera y bloqueo
+ * (`proposalDecision`, el punto único de `toolAccess.ts`), misma organización y sin conflicto. `intent` es la acción de
+ * `authorizeProposal`: `edit` (contenido), `commercial` (decisión y reportes), `linkClient`, `trash`, `share`… Un bloqueo
+ * deja pasar lo comercial y el enlace con el cliente, y frena el contenido.
+ */
+export function requireEditableProject(id: string, intent: ProposalAction = 'edit') {
+  const project = findScopedAssistantProject(id);
+  if (!project) throw new Error('Propuesta no disponible en este espacio.');
   // El motivo exacto: con uno genérico el asistente mandaba a un LECTOR a revisar la papelera o a duplicar la propuesta.
-  requireWriter();
-  if (!canEditCommercial(project, store().syncSettings))
+  requireWriter('proposals');
+  // `view` aquí es leerla para escribir otra cosa (la plantilla de la empresa): fuera de la papelera, y un bloqueo no la frena.
+  assertProposalAction(project, intent === 'view' ? 'commercial' : intent);
+  const session = store().syncSettings;
+  if (project.syncStatus === 'conflict' || (session.currentUser && !ownsProject(project, session.serverUrl, session.currentUser.organizationId)))
     throw new Error('Esta propuesta no admite cambios: revisa permisos, papelera o conflictos pendientes.');
   return project;
 }
@@ -104,8 +116,8 @@ export const readyProject = (title: string, changes: AgentChange[], execute: Nat
  * estado anterior de `fields`, aplica `mutate` (un resultado `ok`/`success` falso la rechaza) y deja la huella con la que se puede deshacer.
  * `fields` viaja en el deshacer para conservar la clave aunque el valor anterior fuera `undefined` (el JSON la pierde).
  */
-export function editProject(id: string, fields: readonly string[], mutate: (current: ReturnType<typeof requireEditableProject>) => unknown): NativeExecution {
-  const current = requireEditableProject(id);
+export function editProject(id: string, fields: readonly string[], mutate: (current: ReturnType<typeof requireEditableProject>) => unknown, intent: ProposalAction = 'edit'): NativeExecution {
+  const current = requireEditableProject(id, intent);
   const before = pickFields(current, fields);
   const result = mutate(current) as { ok?: boolean; success?: boolean; error?: string } | undefined | void;
   if (result && (result.ok === false || result.success === false)) throw new Error(result.error);

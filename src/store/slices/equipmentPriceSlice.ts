@@ -1,7 +1,8 @@
 // Registros de precio y precio genérico de equipos (ADR 0006 §3). Solo lo acotado vive en el store: el mapa de
 // genéricos del servidor y la cola local; el historial se pide al abrir su vista y nunca se guarda.
 import { sessionFence } from '../sync/sessionFence';
-import { isWriterRole } from '../../../shared/permissions';
+import { can } from '../../../shared/permissions';
+import { priceObservationsWritable, syncStepVisible } from '../sync/moduleSync';
 import { featureScope } from '../../../shared/applicationFeatures';
 import { REFERENCE_EQUIPMENT_IDS } from '../../../shared/referenceEquipment';
 import {
@@ -69,17 +70,17 @@ const sameServer = (a: string, b: string) => serverBase(a) === serverBase(b);
 /** Sesión con identidad: la función solo existe con un usuario (modo local = apagada). */
 export function priceFeatureActive(state: Pick<SimulationStore, 'syncSettings'>): boolean { return !!state.syncSettings.currentUser; }
 
-/** Contexto con el que se registra: usuario con permiso de escritura (EDITOR o ADMIN). `null` = no se registra. */
+/** Contexto con el que se registra: cuenta que edita Catálogo o Propuestas (ADR 0016). `null` = no se registra. */
 export function priceRecordingContext(state: Pick<SimulationStore, 'syncSettings'>): { scope: string; userId: string } | null {
   const user = state.syncSettings.currentUser;
-  if (!user || !isWriterRole(user.role)) return null;
+  if (!user || !priceObservationsWritable(user)) return null;
   return { scope: featureScope(state.syncSettings.serverUrl, user.organizationId), userId: user.id };
 }
 
 /** Equipos a los que la organización puede ponerles precio: los propios, los sin dueño y los de referencia compartidos. */
 export function canPriceEquipment(state: Pick<SimulationStore, 'syncSettings'>, item: SolarEquipmentItem | undefined): boolean {
   const user = state.syncSettings.currentUser;
-  if (!item || !user || !isWriterRole(user.role)) return false;
+  if (!item || !user || !can(user, 'catalog', 'edit')) return false;
   if (REFERENCE_IDS.has(item.id) && (!item.organizationId || item.organizationId === REFERENCE_ORGANIZATION)) return true;
   if (item.organizationId && item.organizationId !== user.organizationId) return false;
   return !item.syncServerUrl || sameServer(item.syncServerUrl, state.syncSettings.serverUrl);
@@ -343,7 +344,7 @@ export const createEquipmentPriceSlice: SimulationSlice<EquipmentPriceSlice> = (
         });
       }
       const { serverUrl, authToken, currentUser } = get().syncSettings;
-      if (!authToken || !currentUser) return { status: 'skipped' };
+      if (!authToken || !currentUser || !syncStepVisible(currentUser, 'priceObservations')) return { status: 'skipped' };
       const scope = featureScope(serverUrl, currentUser.organizationId);
       const sameSession = sessionFence(get);
       const ensureSession = () => {
@@ -356,7 +357,7 @@ export const createEquipmentPriceSlice: SimulationSlice<EquipmentPriceSlice> = (
         // generic leaves the local map stale: download it even on a send-only pass (the previous generic comes back).
         let mapStale = false;
         try {
-          if (isWriterRole(currentUser.role) && !options.pullOnly) {
+          if (priceObservationsWritable(currentUser) && !options.pullOnly) {
             const captured = get().pricePending;
             const observations = captured.observations.filter(owns);
             const voids = captured.voids.filter(owns);

@@ -6,6 +6,7 @@ import { useQuotationsFeature } from '../../features/application/quotationsFeatu
 import { homeContextFor, homeViewActions, performHomeAction } from '../../features/assistant/homeActions';
 import { HOME_ICONS } from '../../features/assistant/components/AssistantHome';
 import { sessionStatus } from '../../features/session/cloudAccess';
+import { can } from '../../../shared/permissions';
 
 const FOCUSABLE = 'button:not([disabled]), a[href], input:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
@@ -94,8 +95,8 @@ export function MobileNavDrawer({ open, onClose, onOpenChat, returnFocusTo }: {
               );
             })}
           </ul>
-          <ul className="mobile-drawer-list">
-            <li><button type="button" onClick={() => go(() => store().openNewProjectModal())}><FilePlus2 size={18} aria-hidden />Nueva propuesta</button></li>
+          {can(state.currentUser, 'proposals', 'view') && <ul className="mobile-drawer-list">
+            {can(state.currentUser, 'proposals', 'edit') && <li><button type="button" onClick={() => go(() => store().openNewProjectModal())}><FilePlus2 size={18} aria-hidden />Nueva propuesta</button></li>}
             <li>
               <button type="button" aria-current={state.isTrashActive ? 'page' : undefined}
                 onClick={() => go(() => { store().setActiveView('dashboard'); store().setIsTrashActive(true); store().setMobileSurface('view'); })}>
@@ -104,7 +105,7 @@ export function MobileNavDrawer({ open, onClose, onOpenChat, returnFocusTo }: {
                 {trashed > 0 && <span className="mobile-drawer-count">{trashed > 99 ? '99+' : trashed}</span>}
               </button>
             </li>
-          </ul>
+          </ul>}
         </nav>
         <ul className="mobile-drawer-list mobile-drawer-foot">
           <li>

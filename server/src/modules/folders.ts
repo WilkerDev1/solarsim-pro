@@ -1,6 +1,7 @@
 import type { Hono } from "hono";
 import type { Dependencies } from "../dependencies.js";
 import { registerCollection } from "../http/collection.js";
+import { edit, view } from "../http/access.js";
 import { isVersion, refuse } from "../http/orgRoute.js";
 import { recordMeta, type Row } from "../sql.js";
 import { lockOrganization } from "./projectRepository.js";
@@ -20,6 +21,11 @@ const isFolder = ({ name, visibility, baseVersion, description, color, hideFromG
 export function registerFolderRoutes(app: Hono, deps: Dependencies): void {
   registerCollection(app, deps, {
     path: "/api/folders",
+    // Folders group proposals and quotations alike.
+    access: {
+      read: { anyOf: [view("proposals"), view("quotations")] },
+      write: { anyOf: [edit("proposals"), edit("quotations")] },
+    },
     table: "project_folders",
     item: "folder",
     list: "folders",

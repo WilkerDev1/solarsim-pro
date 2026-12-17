@@ -29,6 +29,8 @@ import type { UtilityDistributor } from '../../../types/tariffs';
 import type { AgentActivityEntry, AgentChange } from '../../../store/slices/agentSlice';
 import type { ProjectSimulation } from '../../../types';
 import { visibleAssistantEquipment } from '../../assistant/tools';
+import { can } from '../../../../shared/permissions';
+import { agentSubject } from '../toolAccess';
 import { addProject, findVisibleEquipment, findVisibleProject, fingerprint, matchesFingerprint, pickFields, pricingContext, proposalCard, PROJECT_SECTIONS, readyProject, requireEditableProject, requireWriter, store, type AgentToolContext, type NativeHandler } from '../nativeTools';
 import { assistantToolPorts, findInvoiceExtraction, rememberInvoiceExtraction, UNTRUSTED_DOCUMENT_NOTICE, type InvoiceExtraction, type ProposalView } from './ports';
 import { foldText } from '../../../../shared/text';
@@ -372,7 +374,7 @@ function buildProposal(input: CreationInput, id: string): ProjectSimulation {
 }
 
 const createProposal: NativeHandler = (args, ctx) => {
-  requireWriter();
+  requireWriter('proposals');
   const resolved = creationInput(args, ctx.owner);
   if (!resolved.ok) return { data: resolved.payload };
   const preview = buildProposal(resolved.input, 'preview');
@@ -389,7 +391,7 @@ const createProposal: NativeHandler = (args, ctx) => {
       title: `Crear propuesta para ${name}`, targetType: 'project',
       changes: [{ label: 'Cliente', value: name }, { label: 'Modalidad', value: 'Simple (Catálogo IA) · matriz de costos' }],
       execute() {
-        requireWriter();
+        requireWriter('proposals');
         const project = buildProposal(resolved.input, createProjectId());
         addProject(project);
         return {
@@ -461,6 +463,7 @@ export function navigationState(): NavigationState {
     isProposalVisible: visible,
     isQuotationVisible: (id) => s.quotations.some((q) => q.id === id),
     features: { quotations: quotationsFeatureEnabled(effectiveFeatureSettings(s)), clientsDirectory: isBuiltInFeatureAvailable('clientsDirectory') },
+    canView: (module) => can(agentSubject(), module),
   };
 }
 

@@ -3,12 +3,13 @@
  * respuesta se pierde, se consulta la lista. Que los datos pedidos estén guardados basta para un cambio; para una contraseña
  * temporal no: que la cuenta exista o tenga una pendiente no dice quién la generó, así que se enseña y se pide comprobarla.
  */
-import { ACCOUNT_ERROR_CODES as CODES, type AccountProfile, type AccountRole, type TeamAccount } from '../../../shared/accounts';
+import { ACCOUNT_ERROR_CODES as CODES, type AccountProfile, type TeamAccount } from '../../../shared/accounts';
+import type { AccountRole, ModuleOverrides } from '../../../shared/permissions';
 import { TeamAccountsService, type AccountChanges, type AccountFailure } from '../../services/teamAccountsService';
 import { useSimulationStore } from '../../store/useSimulationStore';
 import { restrictionText, sessionStatus } from '../session/cloudAccess';
 import { roleLabel } from '../../components/companies/accountLabels';
-import { accountStatusLabel, type AccountDraft, type AccountField } from './teamAccounts';
+import { accountStatusLabel, hasOverrides, type AccountDraft, type AccountField } from './teamAccounts';
 
 export interface AccountContext { serverUrl: string; token: string }
 export interface OperationError {
@@ -50,9 +51,11 @@ async function settle(ctx: AccountContext, failure: AccountFailure): Promise<Ope
   return list.ok ? { ...error, accounts: list.accounts } : isForbidden(list) ? { ...error, forbidden: true } : error;
 }
 
-export async function createAccount(ctx: AccountContext, values: AccountDraft & { role: AccountRole }): Promise<TemporaryOutcome> {
+/** Las excepciones por módulo solo viajan si hay alguna (una API anterior no las conoce). */
+export async function createAccount(ctx: AccountContext, values: AccountDraft & { role: AccountRole; permissionOverrides?: ModuleOverrides }): Promise<TemporaryOutcome> {
   const email = values.email.trim().toLowerCase();
-  const result = await TeamAccountsService.create(ctx.serverUrl, ctx.token, { name: values.name.trim(), email, role: values.role, phone: values.phone.trim() || null, jobTitle: values.jobTitle.trim() || null });
+  const overrides = values.permissionOverrides && Object.keys(values.permissionOverrides).length ? { permissionOverrides: values.permissionOverrides } : {};
+  const result = await TeamAccountsService.create(ctx.serverUrl, ctx.token, { name: values.name.trim(), email, role: values.role, phone: values.phone.trim() || null, jobTitle: values.jobTitle.trim() || null, ...overrides });
   if (result.ok) return { status: 'temporary', account: result.account, temporaryPassword: result.temporaryPassword };
   const error = await settle(ctx, result);
   // Sin respuesta no se sabe si la API la creó o rechazó el correo (409) porque la cuenta ya estaba.
@@ -79,7 +82,8 @@ export async function resetAccountPassword(ctx: AccountContext, account: TeamAcc
   return error;
 }
 
-const contains = (account: TeamAccount, changes: AccountChanges) => (Object.keys(changes) as (keyof AccountChanges)[]).every((key) => account[key] === changes[key]);
+const contains = (account: TeamAccount, changes: AccountChanges) => (Object.keys(changes) as (keyof AccountChanges)[])
+  .every((key) => (key === 'permissionOverrides' ? hasOverrides(account, changes.permissionOverrides!) : account[key] === changes[key]));
 
 /** El resultado, o la cuenta de ahora si el cambio ya está aplicado aunque la respuesta diga que no. */
 async function settled(ctx: AccountContext, account: TeamAccount, result: Awaited<ReturnType<typeof TeamAccountsService.update>>, applied: (latest: TeamAccount) => boolean): Promise<Outcome<TeamAccount>> {

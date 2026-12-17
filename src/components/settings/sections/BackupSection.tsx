@@ -6,7 +6,7 @@ import { currentLocalImportOffer, localArchiveStatus } from '../../../store/slic
 import { isEmptyOffer } from '../../../store/sync/localImport';
 import { downloadLocalBackup, localWorkspaceBackup } from '../../../features/session/localWorkspaceBackup';
 import { importResultText, LOCAL_ARCHIVE_TEXT, localArchiveText, localItemsText } from '../../../features/session/localImportText';
-import { isWriterRole } from '../../../../shared/permissions';
+import { can } from '../../../../shared/permissions';
 import { InfoTip } from '../../simulator/params/ui/InfoTip';
 import { Download, Upload, AlertTriangle, FileCode } from 'lucide-react';
 
@@ -18,7 +18,7 @@ const LocalWorkspaceRow: React.FC = () => {
   const { archived, offer, where, canImport, importLocalProposals } = useSimulationStore(useShallow((s) => {
     const { projects, clients, quotations } = localWorkspaceBackup(s);
     const left = currentLocalImportOffer(s);
-    const canImport = !!s.syncSettings.currentUser && isWriterRole(s.syncSettings.currentUser.role);
+    const canImport = !!s.syncSettings.currentUser && can(s.syncSettings.currentUser, 'proposals', 'edit');
     return {
       archived: s.syncSettings.currentUser ? localItemsText({ projects: projects.length, clients: clients.length, quotations: quotations.length }) : '0 clientes',
       offer: isEmptyOffer(left) ? null : localItemsText(left),
@@ -133,7 +133,7 @@ export const BackupSection: React.FC = () => {
 
         {/* Versión & Sistema */}
         <div className="pt-4 border-t border-slate-100 dark:border-[#27272a] flex flex-wrap items-center justify-between text-xs text-slate-400 dark:text-zinc-500">
-          <span>SolarSim Pro v2.20.0 • Motor Financiero Auditado Ley 57-07</span>
+          <span>SolarSim Pro v2.21.0 • Motor Financiero Auditado Ley 57-07</span>
           <span>Arquitectura Zustand Slices + PostgreSQL Sync</span>
         </div>
       </div>

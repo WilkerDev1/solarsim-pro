@@ -2,7 +2,7 @@ import { networkErrorMessage, restrictionText } from '../features/session/cloudA
 import { credentialOnHold } from './sessionEvents';
 import { publishedNetMeteringRates, resolveNetMeteringRegime } from '../../shared/netMetering';
 import { equipmentTotals, readEquipment } from '../../shared/equipment';
-import { isWriterRole } from '../../shared/permissions';
+import { authorizeProposal, can } from '../../shared/permissions';
 import { webHeaderLogo } from '../utils/documentLogo';
 import { fetchWithSessionRetry } from './syncService';
 import { serverBase } from './clientVersionGate';
@@ -169,6 +169,19 @@ export class ShareProposalService {
       key: `${SCOPED_HISTORY_PREFIX}${encodeURIComponent(serverUrl)}|${encodeURIComponent(user.organizationId)}` };
   }
 
+  /**
+   * Olvida en este equipo el historial de enlaces del espacio activo (registros, ocultos y último enlace por propuesta): la
+   * cuenta perdió el acceso a Propuestas (ADR 0016). Los enlaces publicados siguen en el visor; nada se revoca.
+   */
+  public static forgetScopedHistory(): void {
+    const context = this.historyContext();
+    if (!context) return;
+    try {
+      for (const key of storedKeys(context.key)) if (key === context.key || key.startsWith(`${context.key}:`)) localStorage.removeItem(key);
+    } catch { /* Sin almacenamiento no hay nada que olvidar. */ }
+    this.notifyHistoryUpdated();
+  }
+
   public static getHistoryScopeKey(): string | null {
     return this.historyContext()?.key || null;
   }
@@ -306,7 +319,7 @@ export class ShareProposalService {
       const initialSession = initialState.syncSettings;
       const publicationContext = this.historyContext();
       if (!publicationContext || !initialSession.currentUser || !initialSession.authToken) return refused('Inicia sesión en tu organización para publicar una propuesta.');
-      if (!isWriterRole(initialSession.currentUser.role)) return refused('Esta cuenta no tiene permiso para publicar propuestas.');
+      if (!authorizeProposal(initialSession.currentUser, 'share', { isDeleted: !!project.isDeleted, lock: project.lock }).ok) return refused('Esta cuenta no tiene permiso para publicar propuestas.');
       if (!isSecureDestination(baseUrl)) return refused('La publicación autenticada requiere una URL HTTPS.');
       await useSimulationStore.getState().loadOrganizationFeaturePolicy();
       const state = useSimulationStore.getState();
@@ -403,7 +416,7 @@ export class ShareProposalService {
     const context = this.historyContext();
     const { currentUser, authToken } = useSimulationStore.getState().syncSettings;
     if (!context || !currentUser || !authToken) return refused('Inicia sesión en tu organización para revocar un enlace.');
-    if (!isWriterRole(currentUser.role)) return refused('Esta cuenta no tiene permiso para revocar enlaces compartidos.');
+    if (!can(currentUser, 'proposals', 'edit')) return refused('Esta cuenta no tiene permiso para revocar enlaces compartidos.');
     const baseUrl = serverBase(workerUrlOverride || this.storedRecord(context, id)?.workerUrl || this.getWorkerUrl());
     if (!isSecureDestination(baseUrl)) return refused('La revocación autenticada requiere una URL HTTPS.');
 

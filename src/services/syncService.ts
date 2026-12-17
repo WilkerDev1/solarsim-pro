@@ -8,7 +8,9 @@ import { CLIENT_OUTDATED, isClientGateOpen } from '../../shared/clientVersion';
 import { withClientIdentity } from './clientIdentity';
 import { getWebDefaultApiOrigin } from '../platform/runtime';
 import { ACCOUNT_ERROR_CODES, PASSWORD_CHANGE_REQUIRED_BODY } from '../../shared/accounts';
-import { credentialOnHold, notifyPasswordChangeRequired, notifySessionInvalidated, notifyTokenRenewed } from './sessionEvents';
+import { credentialOnHold, notifyModuleForbidden, notifyPasswordChangeRequired, notifySessionInvalidated, notifyTokenRenewed } from './sessionEvents';
+import { PERMISSION_ERROR_CODES } from '../../shared/permissions';
+import { isSessionRole, withSessionPermissions } from '../features/session/sessionUser';
 import { clientOutdatedText, getClientOutdated, isServerBlocked, reportClientOutdated, serverBase } from './clientVersionGate';
 import { isObservationId, type EquipmentPriceObservation, type GenericPriceInfo, type ObservationInput } from '../../shared/equipmentPrices';
 import { priceHistoryFilterParams, type PriceHistoryFilter } from '../../shared/priceHistoryFilter';
@@ -251,9 +253,12 @@ export async function fetchWithSessionRetry(url: string, init: RequestInit = {},
   const route = toApi ? url.slice(apiStart).split(/[?#]/)[0] : '';
   const send = async (options: RequestInit) => {
     const response = await fetch(url, { ...options, ...(toApi ? { headers: withClientIdentity(options.headers) } : {}), signal: options.signal ?? AbortSignal.timeout(12000) });
-    if (toApi && response.status === 403 && (await responseCode(response)) === ACCOUNT_ERROR_CODES.passwordChangeRequired) {
+    if (toApi && response.status === 403) {
+      const code = await responseCode(response);
       const sent = new Headers(options.headers).get('Authorization')?.replace(/^Bearer /, '');
-      if (sent) notifyPasswordChangeRequired({ serverUrl: base, token: sent });
+      if (sent && code === ACCOUNT_ERROR_CODES.passwordChangeRequired) notifyPasswordChangeRequired({ serverUrl: base, token: sent });
+      // La cuenta perdió un módulo (ADR 0016): el store vuelve a pedir la sesión para ajustar permisos y caché.
+      if (sent && code === PERMISSION_ERROR_CODES.moduleForbidden) notifyModuleForbidden({ serverUrl: base, token: sent });
     }
     if (!toApi || response.status !== 426) return response;
     const body = await response.clone().json().catch(() => null);
@@ -441,7 +446,7 @@ export class SyncService {
       const res = await apiFetch(serverUrl, null, '/api/auth/login', { method: 'POST', body: { email, password } });
       const data = await res.json();
       if (!res.ok || !data.success) return { success: false, error: data.error || 'Error al iniciar sesión', ...codeOf(data) };
-      return { success: true, token: data.token, user: data.user };
+      return { success: true, token: data.token, user: withSessionPermissions(data.user) };
     });
   }
 
@@ -451,7 +456,7 @@ export class SyncService {
     try {
       const res = await apiFetch(serverUrl, token, '/api/auth/password', { method: 'POST', body: { currentPassword, newPassword } });
       const data = await res.json().catch(() => null);
-      if (res.ok && data?.success && typeof data.token === 'string' && typeof data.user?.id === 'string') return { success: true, token: data.token, user: data.user };
+      if (res.ok && data?.success && typeof data.token === 'string' && typeof data.user?.id === 'string') return { success: true, token: data.token, user: withSessionPermissions(data.user) };
       const retryAfter = Number(res.headers.get('Retry-After'));
       return {
         success: false, error: data?.error || failed, ...codeOf(data),
@@ -476,9 +481,9 @@ export class SyncService {
       }
       const data = await res.json();
       const user = data?.user;
-      if (!data?.success || !user || typeof user.id !== 'string' || typeof user.organizationId !== 'string' || !['ADMIN', 'EDITOR', 'LECTOR', 'VIEWER'].includes(user.role))
+      if (!data?.success || !user || typeof user.id !== 'string' || typeof user.organizationId !== 'string' || !isSessionRole(user.role))
         return { success: false, failure: 'unavailable', error: 'El servidor devolvió un perfil de sesión inválido.' };
-      return { success: true, user };
+      return { success: true, user: withSessionPermissions(user) };
     } catch (err) {
       return { success: false, failure: 'unavailable', error: networkErrorMessage(err, retry) };
     }
@@ -501,7 +506,7 @@ export class SyncService {
       const data = await res.json().catch(() => null);
       if (!res.ok || !data?.success || typeof data.token !== 'string' || !data.token)
         return { success: false, failure: 'unavailable', error: data?.error || 'No se pudo renovar la sesión. Reintenta cuando haya conexión.' };
-      return { success: true, token: data.token, user: data.user };
+      return { success: true, token: data.token, user: data.user ? withSessionPermissions(data.user) : data.user };
     } catch {
       return { success: false, failure: 'unavailable', error: 'Fallo de red al renovar sesión' };
     }
@@ -671,6 +676,29 @@ export class SyncService {
       const data = await readSuccess(res, 'Error al restaurar');
       if (!data.project || data.project.id !== projectId) throw new Error('Respuesta de restauración inválida.');
       return { success: true as const, project: withGroupsOnly(await this.expandDocumentAssets(serverUrl, token, data.project as ProjectSimulation)) };
+    });
+  }
+
+  /**
+   * Bloquea o desbloquea una propuesta (ADR 0016, solo ADMIN): `PUT /api/projects/:id/lock` con CAS sobre `baseVersion`.
+   * `conflict`: la versión cambió en la nube (409 con `serverVersion`); `code`: `admin_only` (403), `proposal_trashed` (409).
+   * La propuesta confirmada llega con sus imágenes y, si quedó bloqueada, con su `lock`.
+   */
+  static async setProjectLock(serverUrl: string, token: string, projectId: string, locked: boolean, baseVersion: number): Promise<
+    { success: true; project: ProjectSimulation } | { success: false; error: string; code?: string; conflict?: boolean; notFound?: boolean }
+  > {
+    return attempt('Error de conexión al cambiar el bloqueo', async () => {
+      const res = await this.send(serverUrl, token, withAssetRefs(`/api/projects/${encodeURIComponent(projectId)}/lock`), { method: 'PUT', body: { locked, baseVersion } });
+      if (!res.ok && [403, 404, 409].includes(res.status)) {
+        const body = await res.json().catch(() => null);
+        const code = typeof body?.code === 'string' ? body.code : undefined;
+        const error = typeof body?.error === 'string' && body.error ? body.error : 'No se pudo cambiar el bloqueo.';
+        return { success: false as const, error, code, conflict: res.status === 409 && !code, notFound: res.status === 404 };
+      }
+      const data = await readSuccess(res, 'Error al cambiar el bloqueo');
+      const project = data.project && { ...data.project, version: data.project.version ?? data.version };
+      if (!project || project.id !== projectId || !Number.isSafeInteger(project.version)) throw new Error('Respuesta de bloqueo inválida.');
+      return { success: true as const, project: withGroupsOnly(await this.expandDocumentAssets(serverUrl, token, project as ProjectSimulation)) };
     });
   }
 

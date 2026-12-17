@@ -35,6 +35,14 @@ const passwordChangeRequired = channel<[origin: SessionOrigin]>('cambio de contr
 export const registerPasswordChangeRequiredListener = passwordChangeRequired.register;
 export const notifyPasswordChangeRequired = passwordChangeRequired.notify;
 
+/** 403 `module_forbidden`: la cuenta ya no tiene ese módulo (ADR 0016); el store vuelve a validar la sesión. */
+const moduleForbidden = channel<[origin: SessionOrigin]>('módulo sin acceso');
+export const registerModuleForbiddenListener = moduleForbidden.register;
+let moduleForbiddenSeen = 0;
+export const notifyModuleForbidden = (origin: SessionOrigin) => { moduleForbiddenSeen++; moduleForbidden.notify(origin); };
+/** Cuántos `module_forbidden` llegaron: una pasada de sincronización que ve cambiar la cuenta deja de enviar. */
+export const moduleForbiddenCount = () => moduleForbiddenSeen;
+
 /**
  * Credencial retenida: la sesión vigente tiene una contraseña temporal pendiente. El transporte responde por la API (el
  * mismo 403) sin enviar nada, salvo las rutas `/api/auth/*` que la puerta necesita. La regla la pone el store.

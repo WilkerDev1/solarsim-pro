@@ -1,5 +1,5 @@
 import type { SimulationSlice, LocalImportSlice, SimulationStore } from '../types';
-import { isWriterRole } from '../../../shared/permissions';
+import { can } from '../../../shared/permissions';
 import { isFolderMissing } from '../../utils/folderConflicts';
 import { canRunBootstrapInTab, passwordChangePending, shouldShowAccessGate } from '../../features/session/accessGate';
 import { getWriterLockStatus } from '../../platform/webStorageGuard';
@@ -81,7 +81,7 @@ export function localArchiveStatus(state: SimulationStore): LocalArchiveStatus {
 export function shouldOfferLocalImport(state: SimulationStore): boolean {
   const user = state.syncSettings.currentUser;
   if (!user || decisionFor(state.localImport, state.workspaceScope).status !== 'undecided' || shouldShowAccessGate(state.syncSettings, state.accessBootstrap, { qaFixture: false })) return false;
-  if (!isWriterRole(user.role) && state.localImport.readersTold.includes(user.id)) return false;
+  if (!can(user, 'proposals', 'edit') && state.localImport.readersTold.includes(user.id)) return false;
   return !isEmptyOffer(currentLocalImportOffer(state));
 }
 
@@ -95,7 +95,7 @@ export const createLocalImportSlice: SimulationSlice<LocalImportSlice> = (set, g
     const refuse = (error: string) => ({ ok: false as const, error });
     const session = get().syncSettings, generation = get().sessionGeneration, user = session.currentUser;
     if (!user) return refuse('Inicia sesión para importar.');
-    if (!isWriterRole(user.role)) return refuse('Tu cuenta es de solo lectura: no puede importar propuestas.');
+    if (!can(user, 'proposals', 'edit')) return refuse('Tu cuenta es de solo lectura: no puede importar propuestas.');
     if (passwordChangePending(session)) return refuse('Cambia primero la contraseña temporal.');
     if (!canRunBootstrapInTab(getWriterLockStatus())) return refuse('SolarSim está abierto en otra pestaña: importa desde allí.');
     await nextPaint();

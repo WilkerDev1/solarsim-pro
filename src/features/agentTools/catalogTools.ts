@@ -59,7 +59,7 @@ function genericPriceNote(equipmentId: string, priceUSD: number): string | undef
 
 const updateSupplierPrice: NativeHandler = (args) => {
   const check = () => {
-    requireWriter();
+    requireWriter('catalog');
     const item = findVisibleEquipment(args.equipmentId);
     if (store().equipmentConflicts[item.id]) throw new Error('Resuelve primero el conflicto del equipo.');
     const offer = item.supplierPrices?.find((o) => o.id === args.offerId);

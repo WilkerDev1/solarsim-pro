@@ -10,6 +10,9 @@
  *  3. Conducta del asistente de la app: proactivo, no se rinde, crea con valores por defecto y lo dice, supuestos solo de la
  *     lista cerrada (`assumptions.ts`), nunca inventa precios, español y breve. Las cifras citadas salen de las constantes.
  *
+ *  4. Solo si la cuenta no edita todos los módulos (ADR 0016): qué módulos no tiene o solo consulta. Depende de la cuenta, no
+ *     del turno; sin restricciones (espacio local, EDITOR, ADMIN) no existe y el prefijo es el de siempre.
+ *
  * Los agentes externos (`mcp`) reciben solo la capa 1 mientras el contrato esté congelado: es lo que el MCP local anuncia hoy.
  * Desde F4 el asistente flotante usa `buildSystemInstruction('app-assistant', …)`; `ASSISTANT_SYSTEM_PROMPT` (en `shared/`, congelado)
  * ya no lo usa nadie en la app y queda hasta que se descongele el contrato.
@@ -21,13 +24,16 @@ import { NEW_PROPOSAL_DEFAULTS } from '../../../domain/newProposal';
 import { SIZING_ASSUMPTIONS } from '../../../domain/sizing';
 import { appAssistantToolDefinitions } from './definitions';
 import { ASSUMPTION_SOURCES, ASSUMPTION_SOURCE_LABELS } from './assumptions';
+import { MODULE_LABELS, PERMISSION_MODULES, type ModulePermissions } from '../../../../shared/permissions';
 
 export type InstructionSurface = 'app-assistant' | 'mcp';
-export type InstructionLayerId = 'shared-invariants' | 'tool-guide' | 'app-conduct';
+export type InstructionLayerId = 'shared-invariants' | 'tool-guide' | 'app-conduct' | 'account-permissions';
 export interface InstructionLayer { id: InstructionLayerId; text: string; }
 export interface InstructionContext {
   /** Declaraciones activas de la superficie, fijadas al empezar el turno (F4: `listAssistantToolset()`). */
   tools?: readonly AgentToolDefinition[];
+  /** Niveles por módulo de la cuenta (`agentModulePermissions()`); `null`/ausente en el espacio local. */
+  permissions?: ModulePermissions | null;
 }
 
 export const INSTRUCTION_LAYER_SEPARATOR = '\n\n';
@@ -147,15 +153,31 @@ export function appAssistantConductLayer(): string {
   ].join('\n');
 }
 
+/** Capa 4: los módulos que la cuenta no tiene o solo consulta; vacía si edita todos. */
+export function accountPermissionsLayer(permissions: ModulePermissions | null | undefined): string {
+  if (!permissions) return '';
+  const names = (level: string) => PERMISSION_MODULES.filter((module) => permissions[module] === level).map((module) => MODULE_LABELS[module]);
+  const none = names('none');
+  const view = names('view');
+  if (!none.length && !view.length) return '';
+  return [
+    'Permisos de esta cuenta (los fija un administrador; no los cambias ni los saltas):',
+    ...(none.length ? [`- Sin acceso: ${none.join(', ')}. No los consultes, no los ofrezcas ni lleves a sus vistas; si el usuario los pide, dile que su cuenta no tiene acceso y que lo pida a un administrador.`] : []),
+    ...(view.length ? [`- Solo consulta: ${view.join(', ')}. Puedes consultarlos y mostrar vistas previas, pero no cambiarlos; si piden un cambio, explica que su cuenta solo puede consultar ese módulo.`] : []),
+  ].join('\n');
+}
+
 /** Las capas de una superficie, en orden. */
 export function instructionLayers(surface: InstructionSurface, context: InstructionContext = {}): InstructionLayer[] {
   const shared: InstructionLayer = { id: 'shared-invariants', text: sharedInvariantsLayer() };
   // Contrato congelado: los agentes externos reciben exactamente lo de hoy.
   if (surface === 'mcp') return [shared];
+  const account = accountPermissionsLayer(context.permissions);
   return [
     shared,
     { id: 'tool-guide', text: toolGuideLayer(surface, context.tools ?? appAssistantToolDefinitions()) },
     { id: 'app-conduct', text: appAssistantConductLayer() },
+    ...(account ? [{ id: 'account-permissions' as const, text: account }] : []),
   ];
 }
 

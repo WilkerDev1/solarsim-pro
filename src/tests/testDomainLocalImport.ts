@@ -6,6 +6,7 @@ import { emptyWorkspace, type OrganizationWorkspace } from '../store/sync/organi
 import { BENCHMARK_PROJECT, BENCHMARK_LEGACY_SPECS } from '../engine/referenceCase';
 import { emptyQuotationContent, freezePrintedDesign, validateQuotationTemplate, type QuotationSignature, type QuotationTemplate } from '../../shared/quotations';
 import { featureScope } from '../../shared/applicationFeatures';
+import { effectivePermissions } from '../../shared/permissions';
 import { printedSignature, printedStamp } from '../features/quotations/library';
 import { importLocalWorkspace, normalizeLocalImport } from '../store/sync/localImport';
 import { sha256HexSync } from '../utils/sha256';
@@ -178,6 +179,19 @@ await section('LocalBackupRestore', async () => {
   signIn('LECTOR');
   importFile(without);
   assert.deepEqual([store.getState().clients.length, store.getState().folders.length, store.getState().projects.filter((item) => item.clientId || item.folderId).length], [0, 0, 0]);
+  // Propuestas = Editar con Clientes = Ver y Cotizaciones = Sin acceso: cada colección pide su propio permiso (ADR 0016).
+  signIn();
+  store.setState((s) => ({ syncSettings: { ...s.syncSettings, currentUser: { ...s.syncSettings.currentUser!, permissions: effectivePermissions({ role: 'EDITOR', overrides: { clients: 'view', quotations: 'none' } }) } } }));
+  const partial = importFile(file({ projects: [project], quotations: [quotation('q-1')], clients: [client('c-1', 'Uno')] }));
+  assert.equal(store.getState().clients.length, 0, 'sin Clientes = Editar no da de alta clientes');
+  assert.equal(store.getState().quotations.length, 0, 'sin Cotizaciones = Editar no importa cotizaciones');
+  assert.deepEqual(store.getState().projects.map((item) => item.clientId), [undefined], 'la propuesta entra sin nombrar un cliente que no se pudo crear');
+  assert.match(partial.message, /no se importaron/);
+  // Con Cotizaciones = Editar pero sin Propuestas = Editar, un archivo de solo cotizaciones sí entra.
+  signIn();
+  store.setState((s) => ({ syncSettings: { ...s.syncSettings, currentUser: { ...s.syncSettings.currentUser!, permissions: effectivePermissions({ role: 'EDITOR', overrides: { proposals: 'view' } }) } } }));
+  assert.equal(importFile(onlyQuotations).success, true);
+  assert.deepEqual(store.getState().quotations.map((item) => item.id), ['q-1']);
   store.setState(initial, true);
 });
 

@@ -7,7 +7,7 @@ import {
   type AgentScope,
 } from "../../../../shared/agentAccess.js";
 import type { AuthUser } from "../../dependencies.js";
-import { resolveMembership, sameSession } from "../../membership.js";
+import { agentUser, readMembership, sameSession } from "../../membership.js";
 import { many, one, type Db, type Row } from "../../sql.js";
 
 export type AgentTokenKind = keyof typeof AGENT_TOKEN_PREFIXES;
@@ -82,7 +82,8 @@ export async function revokeUserGrants(db: Db, userId: string) {
 /**
  * Resolves a bearer agent token (personal or OAuth access token) to the current account.
  * Rejects revoked or expired grants, tokens issued for another resource, and grants whose account changed
- * password, role or status since (auth_version), exactly like a desktop session. A `read` grant acts as LECTOR.
+ * password or status since (auth_version), exactly like a desktop session. The account's role and module levels are
+ * read on every request (`agentUser`): a `read` grant turns every Editar into Ver.
  */
 export async function authenticateAgentToken(pool: Pool, secret: string, resource: string): Promise<AuthUser | null> {
   if (!secret.startsWith(AGENT_TOKEN_PREFIXES.pat) && !secret.startsWith(AGENT_TOKEN_PREFIXES.access)) return null;
@@ -96,13 +97,12 @@ export async function authenticateAgentToken(pool: Pool, secret: string, resourc
     [hashSecret(secret)],
   );
   if (!row || row.resource !== resource) return null;
-  const user = await resolveMembership(pool, row.user_id, row.organization_id);
-  if (!user || !sameSession(user, { authVersion: row.auth_version })) return null;
+  const membership = await readMembership(pool, row.user_id, row.organization_id);
+  if (!membership || !sameSession(membership.user, { authVersion: row.auth_version })) return null;
   // Throttled: one write per grant and minute is enough for "last used".
   if (!row.last_used_at || Date.now() - row.last_used_at.getTime() > 60000)
     await pool.query("UPDATE agent_grants SET last_used_at=clock_timestamp() WHERE id=$1", [row.id]);
-  const role = row.scope === "read" ? "LECTOR" : user.role;
-  return { ...user, role, agent: { grantId: row.id, scope: row.scope } };
+  return agentUser(membership, { grantId: row.id, scope: row.scope });
 }
 
 export function grantSummary(row: Row): AgentGrantSummary {

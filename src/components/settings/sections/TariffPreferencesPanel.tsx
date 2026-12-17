@@ -5,7 +5,7 @@ import { Receipt, ChevronDown, ChevronUp, Sparkles, Cloud, RefreshCw, AlertTrian
 import { GlobalTariffMatrix, UtilityDistributor } from '../../../types/tariffs';
 import { confirmAction } from '../../common/confirmAction';
 import { DEFAULT_GRID_EXPORT_FEE_PCT } from '../../../../shared/assumptions';
-import { canAdminister } from '../../../../shared/permissions';
+import { can } from '../../../../shared/permissions';
 import { DEFAULT_RD_TARIFF_MATRIX } from '../../../data/rdTariffs';
 import { UNVERIFIED_ESTIMATE_LABEL, factoryChargeRows } from '../../simulator/params/sections/rates/tariffPresentation';
 import { factoryTariffUpdateNotice } from '../../../data/factoryTariffMatrixVersions';
@@ -195,10 +195,10 @@ export const TariffPreferencesPanel: React.FC<TariffPreferencesPanelProps> = ({ 
                 <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0 text-amber-600 dark:text-amber-400" />
                 <p className="text-xs text-amber-900 dark:text-amber-200">
                   La organización guarda el pliego de fábrica anterior (<span className="font-mono">{organizationTariffOutdated.resolutionCode}</span>, vigencia {organizationTariffOutdated.effectiveDate}). En este equipo se calcula con el vigente (<span className="font-mono">{DEFAULT_RD_TARIFF_MATRIX.resolutionCode}</span>).
-                  {!canAdminister(currentUser) && ' Pide a un administrador que lo actualice.'}
+                  {!can(currentUser, 'tariffs', 'edit') && ' Pide a un administrador que lo actualice.'}
                 </p>
               </div>
-              {canAdminister(currentUser) && (
+              {can(currentUser, 'tariffs', 'edit') && (
                 <button type="button" onClick={handleUpdateOrganizationTariffs} disabled={isSyncingTariffs}
                   className="px-3 py-1.5 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white shadow-2xs transition-all cursor-pointer disabled:opacity-50 shrink-0">
                   Actualizar el pliego de la organización

@@ -35,9 +35,29 @@ function failure(status: number, body: any): ApiError {
       "unauthorized",
       "El token de agente no es válido, caducó o fue revocado.",
     );
+  // Module permissions (ADR 0016): the API keeps a short text for older clients; agents get one that says what to do.
+  if (status === 403 && body?.code === "module_forbidden")
+    return new ApiError(
+      403,
+      "module_forbidden",
+      "Tu cuenta no tiene acceso a esta parte de SolarSim (permisos por módulo). Pide a un administrador que revise tus permisos.",
+    );
   if (status === 403)
     return new ApiError(403, body?.code ?? "forbidden", message);
   if (status === 404) return new ApiError(404, "not_found", message);
+  // A lock or the trash is not a race: retrying does not help.
+  if (status === 409 && body?.code === "proposal_locked")
+    return new ApiError(
+      409,
+      "proposal_locked",
+      "La propuesta está bloqueada por un administrador: este cambio no se puede hacer. Pide a un administrador que la desbloquee o que haga el cambio en SolarSim.",
+    );
+  if (status === 409 && body?.code === "proposal_trashed")
+    return new ApiError(
+      409,
+      "proposal_trashed",
+      "La propuesta está en la papelera: recupérala en SolarSim para trabajar con ella.",
+    );
   if (status === 409)
     return new ApiError(
       409,

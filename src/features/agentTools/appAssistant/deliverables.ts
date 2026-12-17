@@ -21,6 +21,7 @@ import { isServerBlocked } from '../../../services/clientVersionGate';
 import { cloudAccess, restrictionText } from '../../session/cloudAccess';
 import type { ProjectSimulation } from '../../../types';
 import { findVisibleProject, proposalCard, requireEditableProject, store, type NativeHandler } from '../nativeTools';
+import { assertProposalAction } from '../toolAccess';
 import { assistantOwner } from '../../assistant/tools';
 import { assistantToolPorts, type RenderedProposalPdf } from './ports';
 import { awaitRevocation, liveLinks, startRevocation, type LiveLink } from './revocation';
@@ -73,7 +74,7 @@ const online = () => (typeof navigator === 'undefined' ? undefined : navigator.o
 /** ¿Puede esta cuenta publicar ahora? El motivo sale de `cloudAccess`/`restrictionText` (sesión, versión, conexión, rol). */
 export function publishAccess(action = PUBLISH_ACTION): { ok: true } | { ok: false; reason: string } {
   const sync = store().syncSettings;
-  const access = cloudAccess(sync, { write: true, online: online(), outdated: isServerBlocked(sync.serverUrl.trim().replace(/\/+$/, '')) });
+  const access = cloudAccess(sync, { write: 'proposals', online: online(), outdated: isServerBlocked(sync.serverUrl.trim().replace(/\/+$/, '')) });
   return access.ok ? { ok: true } : { ok: false, reason: restrictionText(access.reason, action).message };
 }
 
@@ -194,6 +195,7 @@ const getProposalDeliverables: NativeHandler = async (args, ctx) => {
 /** Lo mismo al preparar y al confirmar: propuesta visible y completa, y una cuenta que puede publicar ahora. */
 function publishableProject(proposalId: string): ProjectSimulation {
   const project = findVisibleProject(proposalId);
+  assertProposalAction(project, 'share');
   const block = proposalActionBlock(project);
   if (block.blocked) throw new Error(block.reason ?? 'La propuesta está incompleta.');
   const access = publishAccess();
@@ -246,6 +248,7 @@ const describeLink = (link: LiveLink) => [link.shareUrl, day(link.createdAt) && 
 
 const revokeProposalLink: NativeHandler = async (args, ctx) => {
   const project = askedProject(args);
+  assertProposalAction(project, 'share');
   const access = publishAccess(REVOKE_ACTION);
   if (!access.ok) throw new Error(access.reason);
   await awaitPublication(ctx.owner, project.id, PUBLICATION_WAIT_MS);
@@ -291,7 +294,7 @@ const revokeProposalLink: NativeHandler = async (args, ctx) => {
 // ── move_proposal_to_trash ──────────────────────────────────────────────────────────────────────────────────────────────
 const TRASH_NOTE = 'Va a la papelera y se puede recuperar durante 30 días.';
 const moveToTrash: NativeHandler = async (args, ctx) => {
-  const project = requireEditableProject(args.id);
+  const project = requireEditableProject(args.id, 'trash');
   const shared = await PROPOSAL_TOOL_HANDLERS.move_proposal_to_trash(args, ctx);
   const live = liveLinks(ctx.owner, project.id).length;
   return {
