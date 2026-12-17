@@ -58,6 +58,9 @@ await section('ProposalLockPure', async () => {
   assert.equal(notice.editable, false);
   assert.match(notice.title, /Bloqueada por Ana Admin el 16\/12\/2026/);
   assert.match(notice.detail, /seguimiento comercial/);
+  const readerNotice = proposalLockNotice(locked, user('u-read', 'LECTOR'))!;
+  assert.doesNotMatch(readerNotice.detail, /registrar seguimiento|publicar el enlace|crear una cotización/);
+  assert.match(readerNotice.detail, /exportar el PDF/);
   assert.equal(proposalLockNotice(locked, ADMIN)!.editable, true);
   assert.match(proposalLockNotice(locked, ADMIN)!.detail, /administrador/);
   assert.equal(proposalLockNotice(project('q'), EDITOR), null);

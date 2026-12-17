@@ -2,7 +2,7 @@
  * Bloqueo de propuestas en el cliente (ADR 0016, P7). Puro: lo que se decide y se muestra a partir del `lock` que sirve
  * la API. Quién puede qué lo dice siempre `authorizeProposal` (`shared/permissions.ts`); aquí solo se presenta.
  */
-import { authorizeProposal, isAdministrator, type PermissionSubject } from '../../../shared/permissions';
+import { authorizeProposal, isAdministrator, type ProposalAction, type PermissionSubject } from '../../../shared/permissions';
 import { isProposalLock, type ProposalLock } from '../../../shared/projectLock';
 import type { ProjectSimulation } from '../../types';
 
@@ -37,9 +37,19 @@ export function proposalLockNotice(project: Pick<ProjectSimulation, 'lock' | 'is
   if (!lock) return null;
   const date = lockDate(lock.lockedAt);
   const title = `Bloqueada por ${lock.lockedByName}${date ? ` el ${date}` : ''}`;
-  const editable = authorizeProposal(user, 'edit', { lock, isDeleted: false }).ok;
+  const allowed = (action: ProposalAction) => authorizeProposal(user, action, project).ok;
+  const editable = allowed('edit');
+  const actions = [
+    allowed('commercial') && 'registrar seguimiento comercial y reportes',
+    allowed('linkClient') && 'vincular el cliente',
+    allowed('organize') && 'moverla de carpeta',
+    allowed('export') && 'exportar el PDF',
+    allowed('share') && 'publicar el enlace',
+    allowed('createQuotation') && 'crear una cotización',
+  ].filter((label): label is string => typeof label === 'string');
+  const restriction = 'Solo un administrador puede editar el contenido, cambiar el estado técnico o mandar la propuesta a la papelera.';
   const detail = editable && isAdministrator(user)
-    ? 'Solo un administrador cambia equipos, precios, consumo, documento o estado técnico, o la manda a la papelera. Como administrador puedes editarla o desbloquearla.'
-    : 'Solo un administrador cambia equipos, precios, consumo, documento o estado técnico, o la manda a la papelera. Puedes registrar seguimiento comercial y reportes, vincular el cliente, moverla de carpeta, exportar el PDF, publicar el enlace o crear una cotización.';
+    ? restriction + ' Como administrador puedes editarla o desbloquearla.'
+    : actions.length ? restriction + ' Puedes ' + new Intl.ListFormat('es').format(actions) + '.' : restriction;
   return { title, detail, editable };
 }
