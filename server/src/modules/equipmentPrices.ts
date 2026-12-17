@@ -148,7 +148,7 @@ export function registerEquipmentPriceRoutes(app: Hono, deps: Dependencies): voi
 
   /**
    * Price records of the catalog (supplier offers, generic prices: Catálogo = Editar) and of a proposal (`source:
-   * 'proposal'`, a price typed in one proposal: Propuestas = Editar). The batch needs one of them; an entry the account
+   * 'proposal'` and `kind: 'observation'`, a price typed in one proposal: Propuestas = Editar). The batch needs one of them; an entry the account
    * may not write is `rejected` with `reason: module_forbidden` (clients acknowledge it and drop it). Voids belong to the
    * catalog's price history.
    */
@@ -164,7 +164,10 @@ export function registerEquipmentPriceRoutes(app: Hono, deps: Dependencies): voi
     // Membership lock only: price records never take the project lock. Each entry is decided with the account as the
     // transaction read it (`currentUser`), not as it was when the request started.
     return tx(async (db, currentUser) => {
-      const mayRecord = (source: string) => can(currentUser, source === "proposal" ? "proposals" : "catalog", "edit");
+      // Only a proposal's own observation rides on Propuestas = Editar; a generic price is the organization's shared
+      // price and always needs Catálogo = Editar, whatever origin it claims.
+      const mayRecord = ({ kind, source }: { kind: string; source: string }) =>
+        can(currentUser, source === "proposal" && kind === "observation" ? "proposals" : "catalog", "edit");
       const validated = (observations as unknown[]).map((entry) => validateObservation(entry));
       const equipmentIds = validated.flatMap((v) => (v.ok ? [v.value.equipmentId] : []));
       const foreign = await foreignEquipment(db, user, [...new Set(equipmentIds)]);
@@ -173,7 +176,7 @@ export function registerEquipmentPriceRoutes(app: Hono, deps: Dependencies): voi
       for (const [index, check] of validated.entries()) {
         const result = !check.ok
           ? { status: "rejected", reason: "invalid", error: check.error }
-          : !mayRecord(check.value.source)
+          : !mayRecord(check.value)
             ? forbiddenEntry
             : foreign.has(check.value.equipmentId)
               ? { status: "rejected", reason: "foreign_equipment" }

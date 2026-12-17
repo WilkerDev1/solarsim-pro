@@ -274,14 +274,19 @@ test("precios: un registro de propuesta pide Propuestas = Editar y el de catálo
   // An editor whose catalog is only Ver still records the prices of its proposals, not the catalog's.
   await setOverrides(editor, { catalog: "view" });
   const asProposal = { ...priceRecord("proposal"), projectId: "perm-p1" };
+  // A generic price is the organization's shared price: Catálogo = Editar even when it claims a proposal origin.
+  const genericAsProposal = { ...priceRecord("proposal"), kind: "generic", projectId: "perm-p1" };
   const byEditor = await request("POST", "/api/equipment-prices/batch", editor.token, {
-    observations: [asProposal, priceRecord("manual")],
+    observations: [asProposal, priceRecord("manual"), genericAsProposal],
     voids: [{ id: fromCatalog.id }],
   });
   assert.equal(byEditor.status, 200, JSON.stringify(byEditor.body));
   assert.equal(byEditor.body.observations[0].status, "created");
   assert.equal(byEditor.body.observations[1].reason, "module_forbidden");
+  assert.equal(byEditor.body.observations[2].reason, "module_forbidden", "un genérico con origen de propuesta");
   assert.equal(byEditor.body.voids[0].reason, "module_forbidden");
+  const stored = await pool.query("SELECT 1 FROM equipment_price_observations WHERE id=$1", [genericAsProposal.id]);
+  assert.equal(stored.rowCount, 0, "el genérico no se guarda");
   await setOverrides(editor, {});
   forbidden(
     await request("POST", "/api/equipment-prices/batch", reader.token, { observations: [], voids: [] }),
