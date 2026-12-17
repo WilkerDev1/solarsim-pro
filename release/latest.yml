@@ -1,8 +1,8 @@
-version: 2.19.1
+version: 2.21.1
 files:
-  - url: SolarSim-Pro-Setup-2.19.1.exe
-    sha512: JtmcWAXFXKHUVq80aok5OJpwMJ++LRyh13NhHT3zx+dcQWJ5EQf17FT/W7/DF83oAHK/VZPBRd8D9pHdj2iXMg==
-    size: 157799521
-path: SolarSim-Pro-Setup-2.19.1.exe
-sha512: JtmcWAXFXKHUVq80aok5OJpwMJ++LRyh13NhHT3zx+dcQWJ5EQf17FT/W7/DF83oAHK/VZPBRd8D9pHdj2iXMg==
-releaseDate: '2026-12-14T16:03:50.010Z'
+  - url: SolarSim-Pro-Setup-2.21.1.exe
+    sha512: vxfu2Zd8vt0siU1EIzNR3zmwAiXFAuV2hmUGW4JDlY3is5l/2xZ4PFufQMS1Lz8GMV6H607Y95NJ8neUqheS8Q==
+    size: 157920499
+path: SolarSim-Pro-Setup-2.21.1.exe
+sha512: vxfu2Zd8vt0siU1EIzNR3zmwAiXFAuV2hmUGW4JDlY3is5l/2xZ4PFufQMS1Lz8GMV6H607Y95NJ8neUqheS8Q==
+releaseDate: '2026-12-17T13:51:16.851Z'
