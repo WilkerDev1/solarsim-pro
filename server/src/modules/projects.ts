@@ -128,7 +128,11 @@ async function findConflict(
     return { reason: "invalid_client", row: existing };
   // Linking, changing or removing the directory client needs Clientes ≥ Ver (as `PUT …/client-link`); keeping the
   // same one (an update, a fork, or a new copy inheriting its original's client) does not.
-  if (linkedClient(input) !== linkedClient(existing?.data_json) && !can(user, "clients", "view") && !(await inheritsClient(db, user, input, existing)))
+  if (
+    linkedClient(input) !== linkedClient(existing?.data_json) &&
+    !can(user, "clients", "view") &&
+    !(await inheritsClient(db, user, input, existing))
+  )
     return { reason: PERMISSION_ERROR_CODES.moduleForbidden, row: existing };
   if (!existing || input.forceNewVersion) return null;
   // Locked content (migration 019) before CAS: a newer base would not let the change through either.
