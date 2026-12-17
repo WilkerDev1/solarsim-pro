@@ -1,7 +1,7 @@
 import { can } from '../../../shared/permissions';
 import { assumptionFields } from '../../../shared/assumptions';
 import {
-  canTransitionQuotation, emptyQuotationContent, freezePrintedDesign, isQuotationContentLocked, validateQuotationContent, type QuotationContent,
+  canTransitionQuotation, emptyQuotationContent, isQuotationContentLocked, validateQuotationContent, type QuotationContent,
 } from '../../../shared/quotations';
 import type { QuotationSlice, SimulationSlice, SimulationStore } from '../types';
 import type { QuotationChange, QuotationMutationResult, QuotationRecord } from '../../types/quotation';
@@ -13,6 +13,8 @@ import {
   planQuotationPush, quotationApiSupport, quotationContent, sameQuotationContent, serverTruth, withLocalOnlyOf, type LocalOnlySupport,
 } from '../sync/quotationContent';
 import { localIsoDate } from '../../utils/localDate';
+import { frozenDesignOnIssue } from '../../features/quotations/library';
+import { provisionalSignatureForIssuer, provisionalStampForIssuer, stampForIssuer } from '../../features/quotations/issuer';
 import { contentEqual } from '../sync/projectDifferences';
 import { DocumentAssetService } from '../../services/documentAssetService';
 import { folderMoveTargets } from '../../utils/folderConflicts';
@@ -196,9 +198,13 @@ export const createQuotationSlice: SimulationSlice<QuotationSlice> = (set, get) 
       draftOnly(existing, () => replace(existing, { ...quotationContent(existing), ...patch, status: existing.status }))),
     setQuotationStatus: (id, status) => editing(id, 'cambiar el estado de', (existing) => {
       if (!canTransitionQuotation(existing.status, status)) return fail('Cambio de estado no permitido.');
-      // Al salir de borrador se fija la copia de la firma y el sello que se imprimen: la biblioteca ya no la cambia.
+      // Al salir de borrador se fija la copia de la firma y el sello que se imprimen (también los provisionales de
+      // fábrica de Electsun): la biblioteca, el perfil de la empresa o una firma real posterior ya no la cambian.
+      const { companies } = get();
       const design = existing.status === 'draft' && isQuotationContentLocked(status)
-        ? freezePrintedDesign(existing.design, get().quotationLibrary.signatures.items)
+        ? frozenDesignOnIssue(existing, get().quotationLibrary.signatures.items, stampForIssuer(companies, existing.issuer), {
+          stamp: provisionalStampForIssuer(companies, existing.issuer), signature: provisionalSignatureForIssuer(companies, existing.issuer),
+        })
         : existing.design;
       return replace(existing, { ...quotationContent(existing), design, status });
     }),
