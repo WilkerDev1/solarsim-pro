@@ -484,7 +484,9 @@ const closedSignOutPrompt = { open: false, syncing: false, error: null };
     const forbiddenAt = moduleForbiddenCount();
     const lostModule = () => moduleForbiddenCount() !== forbiddenAt;
     const writable = () => canWrite && !lostModule();
-    const ensureCurrent = () => { if (!session.isCurrent()) throw new Error('La sesión cambió durante la sincronización.'); };
+    // `/me` puede retirar Propuestas con la descarga en vuelo: su respuesta ya no se instala ni deja aviso de error.
+    const lostView = () => seesProjects && !syncStepVisible(get().syncSettings.currentUser, 'projects');
+    const ensureCurrent = () => { if (!session.isCurrent() || lostView()) throw new Error('La sesión cambió durante la sincronización.'); };
     const token = () => get().syncSettings.authToken!;
     set({ isSyncing: true, syncFeedbackMessage: silent ? null : 'Sincronizando…' });
     let conflicts = 0;
@@ -738,7 +740,7 @@ const closedSignOutPrompt = { open: false, syncing: false, error: null };
       const failure = networkErrorMessage(error, 'No se pudo sincronizar.');
       const message = pullError && !failure.includes(pullError) ? `${failure} No se pudieron descargar los proyectos: ${pullError}` : failure;
       // A pull already applied keeps its cursor: a step failing on every cycle must not grow each incremental pull.
-      if (session.isCurrent()) set({ isSyncing: false, ...(lostModule() ? {} : { syncFeedbackMessage: message }), ...(nextCursor ? { projectSyncCursor: nextCursor } : {}) });
+      if (session.isCurrent()) set({ isSyncing: false, ...(lostModule() || lostView() ? {} : { syncFeedbackMessage: message }), ...(nextCursor && !lostView() ? { projectSyncCursor: nextCursor } : {}) });
       return { success: false, message };
     }
   },

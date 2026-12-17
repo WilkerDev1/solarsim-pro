@@ -156,7 +156,8 @@ export const createEquipmentSlice: SimulationSlice<EquipmentSlice> = (baseSet, g
     const canWrite = syncStepWritable(currentUser, 'catalog') && !options.pullOnly;
     const sameSession = sessionFence(get);
     const ensureSession = () => {
-      if (!sameSession()) throw new Error('La sesión cambió durante la sincronización del catálogo.');
+      // También si `/me` retiró el Catálogo con la descarga en vuelo: su respuesta ya no se instala.
+      if (!sameSession() || !syncStepVisible(get().syncSettings.currentUser, 'catalog')) throw new Error('La sesión cambió durante la sincronización del catálogo.');
       // Primera configuración: una pestaña que perdió el cerrojo no escribe ni envía lo pendiente.
       if (options.stillWriter && !options.stillWriter()) throw new Error(LOCK_LOST_TEXT);
     };
