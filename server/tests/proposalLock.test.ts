@@ -373,3 +373,52 @@ test("desbloquear: solo ADMIN, entrada unlocked y el contenido vuelve a ser edit
   });
   assert.equal(edited.status, "updated", JSON.stringify(edited));
 });
+
+test("un campo exento no arrastra campos del espejo heredado: se guarda la carpeta, no panelCount", async () => {
+  const server = await lockedProposal("lock-mirror");
+  const result = await push(editor, {
+    ...server,
+    folderId: "lock-f1",
+    specs: { ...server.specs, panelCount: 999 },
+    baseVersion: server.version,
+  });
+  assert.equal(result.status, "updated", JSON.stringify(result));
+  const saved = (await stored("lock-mirror")).data_json;
+  assert.equal(saved.folderId, "lock-f1");
+  assert.equal(saved.specs.panelCount, undefined, "el espejo heredado nunca se guarda");
+  assert.equal(saved.specs.panels[0].count, 20, "los grupos siguen como estaban");
+});
+
+test("vincular el PDF de un anexo: 409 proposal_locked para un no ADMIN en una bloqueada; el ADMIN puede", async () => {
+  const annex = {
+    id: "annex-1",
+    fileName: "ficha.pdf",
+    fileSize: 120,
+    pageCount: 1,
+    title: "Ficha",
+    uploadedAt: "2026-12-01T00:00:00.000Z",
+    enabled: true,
+    addToTableOfContents: true,
+    origin: "manual",
+  };
+  const base = proposal("lock-annex");
+  await lockedProposal("lock-annex", { customization: { ...base.customization, attachedPdfs: [annex] } });
+  const content = `data:application/pdf;base64,${Buffer.from("%PDF-1.4\n% lock\n%%EOF\n").toString("base64")}`;
+  const uploaded = await request("POST", "/api/document-assets", editor.token, { content });
+  assert.equal(uploaded.status, 200, JSON.stringify(uploaded.body));
+  const link = (user: any) =>
+    request("PUT", "/api/projects/lock-annex/attachments/annex-1", user.token, {
+      sha256: uploaded.body.sha256,
+      baseVersion: 0,
+      fileName: "ficha.pdf",
+      sizeBytes: 120,
+      pageCount: 1,
+    });
+  const byEditor = await link(editor);
+  assert.equal(byEditor.status, 409, JSON.stringify(byEditor.body));
+  assert.equal(byEditor.body.code, "proposal_locked");
+  const rows = await pool.query("SELECT 1 FROM project_attachment_files WHERE project_id='lock-annex'");
+  assert.equal(rows.rowCount, 0, "no se vincula nada");
+  const byAdmin = await link(admin);
+  assert.equal(byAdmin.status, 201, JSON.stringify(byAdmin.body));
+});

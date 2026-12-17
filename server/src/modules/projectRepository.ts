@@ -5,7 +5,7 @@ import {
   type ProposalCommercialReport,
 } from "../../../shared/proposalCommercial.js";
 import { canonicalProposalDate } from "../../../shared/proposalDates.js";
-import { equipmentTotals, readEquipment } from "../../../shared/equipment/index.js";
+import { equipmentTotals, migrateLegacySpecs, readEquipment } from "../../../shared/equipment/index.js";
 import { resolveMembership } from "../membership.js";
 import { advisoryLock, many, one, type Row } from "../sql.js";
 import { storeDocumentAssets } from "./documentAssets.js";
@@ -186,6 +186,12 @@ export async function saveProject(
 ) {
   const prior = existing?.data_json;
   const { forceOverwrite: _overwrite, forceNewVersion: _fork, lock: _lock, ...content } = input;
+  // Capacity comes from the groups clients save (`specs.panels`); old documents derive them from the legacy mirror.
+  // Specs are stored as groups only: the lock check, the history comparison and the stored JSON all see that same
+  // form, so a legacy mirror field (`panelCount`…) can never ride along an exempt change.
+  const { specs } = input;
+  const hasSpecs = specs && typeof specs === "object" && !Array.isArray(specs);
+  if (hasSpecs) content.specs = migrateLegacySpecs(specs);
   const version = existing ? existing.version + 1 : 1;
   // Server-controlled attribution cannot be supplied by a client and foreign company documents cannot be uploaded accidentally.
   const data = {
@@ -206,9 +212,6 @@ export async function saveProject(
   };
   // Images of the document are stored once per organization; the proposal keeps references (shared/documentAssets.ts).
   const document = await storeDocumentAssets(db, user.organizationId, data);
-  // Capacity comes from the groups clients save (`specs.panels`); old documents derive them from the legacy mirror.
-  const { specs } = input;
-  const hasSpecs = specs && typeof specs === "object" && !Array.isArray(specs);
   const deleted = input.isDeleted === true;
   if (breaksLock(user, existing, { ...document, isDeleted: deleted })) throw new ProposalLockedError(existing!);
   if (existing && historyContentEqual(documentOf(existing), { ...document, isDeleted: deleted }))
@@ -220,7 +223,7 @@ export async function saveProject(
     user.name,
     input.client?.name ?? "Cliente",
     input.client?.projectId ?? "",
-    hasSpecs ? equipmentTotals(readEquipment(specs)).capacityKWp : 0,
+    hasSpecs ? equipmentTotals(readEquipment(content.specs)).capacityKWp : 0,
     version,
     JSON.stringify(document),
     deleted,
