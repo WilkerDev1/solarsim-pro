@@ -10,11 +10,11 @@ import {
  * What an organization route requires (ADR 0016, migration 019). Every route declares one (`orgRoutes`): the API reads
  * the account's levels from the database on each request and again inside the write transaction.
  *
- * - `member`: any signed-in member of the organization (profile, bootstrap, agent access, document images…).
+ * - `member`: any signed-in member of the organization (profile, bootstrap, agent access…).
  * - `admin`: the organization's ADMIN (users, organization profile and policies, AI keys).
  * - `{ module, level }`: that level in that module (`can`).
  * - `{ allOf }`: every requirement (linking a directory client to a proposal).
- * - `{ anyOf }`: at least one (folders, shared by proposals and quotations; uploads of any editor).
+ * - `{ anyOf }`: at least one (folders, shared by proposals and quotations; document assets).
  */
 export interface ModuleAccess {
   module: PermissionModule;
@@ -25,7 +25,7 @@ export type RouteAccess =
 
 export const view = (module: PermissionModule): ModuleAccess => ({ module, level: "view" });
 export const edit = (module: PermissionModule): ModuleAccess => ({ module, level: "edit" });
-/** «Editar» in at least one module: uploads, write agent grants. */
+/** «Editar» in at least one module: write agent grants. */
 export const EDIT_ANY_MODULE: RouteAccess = Object.freeze({ anyOf: PERMISSION_MODULES.map(edit) });
 
 const isModuleAccess = (access: RouteAccess): access is ModuleAccess =>

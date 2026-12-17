@@ -82,7 +82,7 @@ const EXPECTED: Record<string, string> = {
   "GET /api/projects/:id/history": "proposals:view",
   "GET /api/projects/:id/attachments": "proposals:view",
   "GET /api/notifications": "proposals:view",
-  "PATCH /api/notifications/mark-read": "proposals:view",
+  "PATCH /api/notifications/mark-read": "proposals:edit",
   "POST /api/auth/share-history-authorization": "proposals:view",
   "POST /api/sync/push": "proposals:edit",
   "DELETE /api/projects/:id": "proposals:edit",
@@ -119,9 +119,9 @@ const EXPECTED: Record<string, string> = {
   "GET /api/equipment-assets/:id": "catalog:view",
   "GET /api/tariffs": "tariffs:view",
   "POST /api/tariffs/sync": "tariffs:edit",
-  "GET /api/document-assets/:sha256": "member",
-  "GET /api/document-assets/:sha256/file": "member",
-  "POST /api/document-assets": "anyOf(proposals:edit,quotations:edit,clients:edit,catalog:edit,tariffs:edit)",
+  "GET /api/document-assets/:sha256": "anyOf(proposals:view,quotations:view,clients:view)",
+  "GET /api/document-assets/:sha256/file": "anyOf(proposals:view,quotations:view,clients:view)",
+  "POST /api/document-assets": "anyOf(proposals:edit,quotations:edit,clients:edit)",
 };
 /** Routes outside the modules: unchanged by migration 019 (session, profile, organization, users, AI, agents). */
 const UNCHANGED = new Set([
@@ -231,11 +231,24 @@ test("CATALOGO: 200 en catálogo, precios de proveedor, fichas y tarifas", async
     matrix: { resolutionCode: "SIE-PERM", effectiveDate: "2026-01-01", tariffs: {} },
   });
   assert.equal(sync.status, 200, JSON.stringify(sync.body));
+});
+
+test("LECTOR puede consultar las notificaciones pero no marcarlas para todo el equipo", async () => {
+  assert.equal((await request("GET", "/api/notifications", reader.token)).status, 200);
+  forbidden(await request("PATCH", "/api/notifications/mark-read", reader.token), "lector");
+});
+
+test("CATALOGO no gestiona activos de documentos aunque conozca su referencia", async () => {
+  const t = catalog.token;
   const png =
     "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
-  const upload = await request("POST", "/api/document-assets", t, { content: png });
+  const upload = await request("POST", "/api/document-assets", admin.token, { content: png });
   assert.equal(upload.status, 200, JSON.stringify(upload.body));
-  assert.equal((await request("GET", `/api/document-assets/${upload.body.sha256}`, t)).status, 200);
+  const path = `/api/document-assets/${upload.body.sha256}`;
+  forbidden(await request("GET", path, t), "imagen");
+  forbidden(await request("GET", path + "/file", t), "archivo");
+  forbidden(await request("POST", "/api/document-assets", t, { content: png }), "subida");
+  assert.equal((await request("GET", path, reader.token)).status, 200);
   // The organization's own data stays open to every member.
   assert.equal((await request("GET", "/api/organization/profile", t)).status, 200);
   assert.equal((await request("GET", "/api/me/profile", t)).status, 200);
