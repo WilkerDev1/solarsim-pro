@@ -23,18 +23,21 @@ export const SHEET_LAYOUT = {
   sideMargin: 56,
   /** Ancho del contenido entre márgenes. */
   contentWidth: 738,
-  /** Margen inferior reservado sobre el pie. */
-  bottomPad: 16,
+  /** Margen inferior reservado sobre el pie (holgura del modelo: las firmas ya llevan su relleno inferior). */
+  bottomPad: 12,
   /** Alto útil por encima del pie. */
-  usableHeight: 1202 - 42 - 16,
-  // Cabecera de la primera página: el relleno más alto de las tres disposiciones (banda) y el bloque logo/título.
-  headPadding: 6 + 38 + 32,
+  usableHeight: 1202 - 42 - 12,
+  // Cabecera de la primera página: relleno y margen de la franja de datos de cada disposición (`sheetTheme`) y el
+  // bloque logo/título; sin disposición conocida, el de la más alta (minimal).
+  headChrome: { clasica: 6 + 44 + 32, banda: 38 + 32 + 6, minimal: 56 + 32 },
   titleStack: 64,
-  logoImage: 62 + 16,
+  logoImage: 62,
+  /** En `banda` el logo va en un recuadro blanco con 8 px de relleno arriba y abajo. */
+  logoBandaPad: 16,
   logoNameLine: 26,
   logoNameEm: 18,
-  // Franja de datos: margen, bordes, relleno, etiqueta y separación; cada renglón de valor, 19 px.
-  metaFixed: 32 + 2 + 28 + 15 + 4,
+  // Franja de datos (sin su margen, que va en headChrome): bordes, relleno, etiqueta y separación; cada renglón, 19 px.
+  metaFixed: 2 + 28 + 15 + 4,
   metaEm: 12.5,
   // De/Para.
   partiesFixed: 28 + 22 + 3,
@@ -48,8 +51,8 @@ export const SHEET_LAYOUT = {
   // Cabecera de las páginas siguientes: margen, relleno, borde y renglones del nombre del emisor.
   continuationFixed: 40 + 12 + 1,
   continuationLine: 19,
-  // Margen superior y cabecera de la tabla.
-  tableHead: 32 + 38,
+  // Margen superior (24 px en todas las páginas) y cabecera de la tabla.
+  tableHead: 24 + 38,
   rowPadding: 26,
   rowLine: 19,
   lineDiscountExtra: 17,
@@ -58,16 +61,19 @@ export const SHEET_LAYOUT = {
   unitPriceEm: 8.2,
   quantityEm: 6.7,
   lineTotalEm: 8.6,
-  // Bloques de texto (notas, condiciones largas).
-  textLine: 20,
-  textEm: 57,
-  textTitle: 22,
-  textMargin: 20,
-  // Recuadro de condiciones y proyecto junto a los totales.
-  sideBoxFixed: 32,
-  sideBoxBlock: 22,
-  sideBoxBlockGap: 14,
-  sideBoxEm: 28,
+  // Bloques de texto (notas, condiciones largas): 11.5 px con renglones de 16 px; un renglón vacío es una separación
+  // de 6 px, no un renglón entero.
+  textLine: 16,
+  textEm: 61,
+  textGap: 6,
+  textTitle: 19,
+  textMargin: 16,
+  // Recuadro de condiciones y proyecto junto a los totales: texto de 11.5 px con renglones de 17 px.
+  sideBoxFixed: 30,
+  sideBoxBlock: 21,
+  sideBoxBlockGap: 12,
+  sideBoxEm: 30,
+  sideBoxLine: 17,
   sideBoxMax: 200,
   // Totales: columna de 300 px; cada renglón 19 px y 10 px entre filas.
   totalsWidth: 300,
@@ -78,15 +84,21 @@ export const SHEET_LAYOUT = {
   totalsTotalPadX: 28,
   totalsTotalLine: 17,
   totalsAmount: 27,
-  closingMargin: 24,
-  // Firmas: espacio de firma, raya, nombre (renglones de 19 px en 18 em), cargo y relleno inferior; el sello reserva 140.
-  signaturesFixed: 64 + 8 + 1 + 8 + 2 + 16,
-  signaturesStamp: 140,
-  signaturesNameEm: 18,
-  /** Cargo de la firma con «Cotizado por» (11 px, renglones de 16 px) en el ancho de la columna de firma. */
-  signaturesRoleEm: 21,
+  closingMargin: 18,
+  // Firmas en dos columnas: sobre la raya, el espacio de la firma (64 px de imagen y 4 de aire) o el sello, que se
+  // apoya a la derecha de «Cotizado por» y cruza la raya (68 px encima y 44 debajo, junto al nombre y nunca sobre él);
+  // debajo, raya, nombre (renglones de 19 px), cargo y relleno inferior.
+  signaturesArea: 68,
+  signaturesStamp: 112,
+  signaturesStampAbove: 68,
+  /** Raya (1 px), su relleno (8) y la separación entre nombre y cargo (2). */
+  signaturesRule: 1 + 8 + 2,
+  /** Ancho del nombre y del cargo: la columna menos el hueco del sello (≈ 217 px). */
+  signaturesNameEm: 16,
+  /** Cargo de la firma con «Cotizado por» (11 px, renglones de 16 px). */
+  signaturesRoleEm: 19,
   signaturesRoleLine: 16,
-  signaturesBottom: 34,
+  signaturesBottom: 18,
 } as const;
 
 export interface SheetRow {
@@ -120,6 +132,8 @@ export type PaginationInput = Pick<
   number?: string | null;
   /** Firma impresa (`design.showSignature` con una firma elegida o la predeterminada): nombre y cargo bajo la raya. */
   signature?: { name: string; role: string } | null;
+  /** Disposición de la hoja (alto de la cabecera); sin ella se estima la más alta. */
+  design?: { layout?: QuotationContent['design']['layout'] };
 };
 
 const L = SHEET_LAYOUT;
@@ -173,8 +187,8 @@ export const sheetFit = {
   discount: (label: string, value: string) => fitToWidth(label, discountLabelEm(value)),
   /** Pie: el emisor en el ancho que deja «número · Página X de N». */
   footer: (text: string, right: string) => fitToWidth(text, Math.max(6, (SHEET_LAYOUT.contentWidth - 24 - textWidthEm(right) * 10.5 * 1.05) / 10.5)),
-  /** Renglones del sello generado: caben dentro del aro (unos 104 px a 9 px con interletra). */
-  stampLine: (text: string) => fitToWidth(text.trim(), 13),
+  /** Renglones del sello generado (con su etiqueta): caben dentro del aro (unos 100 px a 8 px). */
+  stampLine: (text: string) => fitToWidth(text.trim(), 11),
   /** Nombre del emisor en el sello generado (sin logo): hasta dos renglones cortos. */
   stampName: (text: string) => twoLines(text, 9),
   /** Emisor en la cabecera de las páginas siguientes: un renglón junto al título. */
@@ -234,14 +248,19 @@ const isImage = (value: string) => /^data:image\//.test(value);
 
 /** Cabecera de la primera página sin De/Para: logo o nombre del emisor, título y franja de datos. */
 export function estimateFirstHeader(input: PaginationInput): number {
+  const layout = input.design?.layout;
+  const chrome = layout && layout in L.headChrome ? L.headChrome[layout] : Math.max(...Object.values(L.headChrome));
   const logo = isImage(input.issuer.logo)
-    ? L.logoImage
+    ? L.logoImage + (layout === 'clasica' || layout === 'minimal' ? 0 : L.logoBandaPad)
     : input.issuer.name.trim() ? wrappedLines(sheetFit.headerName(input.issuer.name), L.logoNameEm) * L.logoNameLine : 0;
   const meta = [
     formatSheetDate(input.issueDate), formatSheetDate(input.validUntil), sheetCurrencyLabel(input.currency, input.exchangeRate), input.seller || '—',
   ].reduce((max, value) => Math.max(max, wrappedLines(sheetFit.meta(value), L.metaEm)), 1);
-  return L.headPadding + Math.max(L.titleStack, logo) + L.metaFixed + meta * L.partiesLine;
+  return chrome + Math.max(L.titleStack, logo) + L.metaFixed + meta * L.partiesLine;
 }
+
+/** Une las partes no vacías con « · », como la hoja (`joined` en `QuotationSheet`). */
+const joined = (...parts: string[]) => parts.map((p) => p.trim()).filter(Boolean).join(' · ');
 
 const partyHeight = (name: string, blocks: string[]) =>
   wrappedLines(name || '—', L.partiesNameEm) * L.partiesNameLine
@@ -252,9 +271,9 @@ export function estimatePartiesHeight(input: Pick<PaginationInput, 'issuer' | 'c
   const { issuer, client } = input;
   const T = QUOTATION_SHEET_TEXTS;
   return L.partiesFixed + Math.max(
-    partyHeight(issuer.name, [issuer.address, `${T.taxId} ${issuer.taxId} · ${T.phone} ${issuer.phone}`, `${issuer.email} · ${issuer.website}`]),
+    partyHeight(issuer.name, [issuer.address, joined(issuer.taxId && `${T.taxId} ${issuer.taxId}`, issuer.phone && `${T.phone} ${issuer.phone}`), joined(issuer.email, issuer.website)]),
     (client.logo && isImage(client.logo) ? L.partiesLogo : 0)
-      + partyHeight(client.name, [client.attention && `${T.attention}: ${client.attention}`, `${T.clientTaxId} ${client.taxId} · ${T.phone} ${client.phone}`, client.email, client.address]),
+      + partyHeight(client.name, [client.attention && `${T.attention}: ${client.attention}`, joined(client.taxId && `${T.clientTaxId} ${client.taxId}`, client.phone && `${T.phone} ${client.phone}`), client.email, client.address]),
   );
 }
 
@@ -266,7 +285,7 @@ const sideBlocks = (input: PaginationInput) => [input.paymentTerms, input.projec
 const sideBoxHeight = (input: PaginationInput) => {
   const blocks = sideBlocks(input);
   if (!blocks.length) return 0;
-  return L.sideBoxFixed + blocks.reduce((sum, text) => sum + L.sideBoxBlock + wrappedLines(text, L.sideBoxEm) * L.textLine, 0) + (blocks.length - 1) * L.sideBoxBlockGap;
+  return L.sideBoxFixed + blocks.reduce((sum, text) => sum + L.sideBoxBlock + wrappedLines(text, L.sideBoxEm) * L.sideBoxLine, 0) + (blocks.length - 1) * L.sideBoxBlockGap;
 };
 
 /** Totales: cada etiqueta parte en el ancho que le deja su importe (en una línea) dentro de la columna de 300 px. */
@@ -287,13 +306,22 @@ export function estimateTotalsHeight(input: PaginationInput): number {
 }
 
 /**
- * Firmas: espacio de la imagen de firma (64 px, la imagen se limita a esa altura), raya, nombre (el de la firma o el
- * vendedor) y el renglón «Cargo · Cotizado por», que con un cargo largo ocupa hasta dos; el sello reserva 140 px.
+ * Firmas: sobre la raya, el espacio de la firma (68 px, la imagen hasta 64) o la parte del sello que queda encima (68);
+ * debajo, el nombre (el de la firma o el vendedor) y el renglón «Cargo · Cotizado por», que con un cargo largo ocupa
+ * hasta dos. Lo que el sello baja de la raya (44 px) queda siempre dentro de nombre y cargo (al menos 46 px).
  */
 export function estimateSignaturesHeight(seller: string, signature?: { name: string; role: string } | null): number {
   const name = wrappedLines(sheetFit.signature(signature?.name ?? seller) || ' ', L.signaturesNameEm) * L.rowLine;
   const role = signature?.role.trim() ? wrappedLines(sheetFit.signatureRole(signature.role), L.signaturesRoleEm) * L.signaturesRoleLine : L.signaturesRoleLine;
-  return Math.max(L.signaturesFixed - L.signaturesRoleLine + role + name, L.signaturesStamp) + L.signaturesBottom;
+  return Math.max(L.signaturesArea, L.signaturesStampAbove) + L.signaturesRule + name + role + L.signaturesBottom;
+}
+
+/** Párrafos de un bloque de texto de la hoja: los vacíos son una separación corta (`textGap`), no un renglón. */
+export const isTextGap = (paragraph: string) => !paragraph.trim();
+
+/** Alto de un párrafo de notas o condiciones. */
+export function estimateTextParagraph(paragraph: string): number {
+  return isTextGap(paragraph) ? L.textGap : wrappedLines(paragraph, L.textEm) * L.textLine;
 }
 
 export function estimateClosingHeight(input: PaginationInput, termsBeside: boolean): number {
@@ -335,7 +363,7 @@ export function paginateQuotation(input: PaginationInput): SheetPage[] {
     let continued = false;
     const pieceLines = Math.floor((L.usableHeight - continuationHeader - L.tableHead - L.textMargin - L.textTitle) / L.textLine);
     for (const paragraph of block.text.split('\n').flatMap((p) => splitParagraph(p, pieceLines, L.textEm))) {
-      const lines = wrappedLines(paragraph, L.textEm) * L.textLine;
+      const lines = estimateTextParagraph(paragraph);
       const opening = chunk ? 0 : L.textMargin + L.textTitle;
       if (page.estimatedHeight + opening + lines > page.capacity && (chunk || page.rows.length || page.texts.length)) {
         next();

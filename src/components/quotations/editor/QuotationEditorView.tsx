@@ -8,7 +8,7 @@ import { useShellMode } from '../../../features/shell/useShellMode';
 import { quotationContent } from '../../../store/sync/quotationContent';
 import type { QuotationRecord } from '../../../types/quotation';
 import type { SolarEquipmentItem } from '../../../types/equipment';
-import { newDocumentCompany, stampForIssuer } from '../../../features/quotations/issuer';
+import { newDocumentCompany, provisionalSignatureForIssuer, provisionalStampForIssuer, stampForIssuer } from '../../../features/quotations/issuer';
 import { quotationCatalogContext } from '../../../features/quotations/catalogLine';
 import { quotationEditorActions } from '../../../features/quotations/editorActions';
 import { proposalName, selectSourceProject, sourceProposalLink, sourceProposalOptions } from '../../../features/quotations/linkedQuotations';
@@ -70,7 +70,7 @@ const FORM_WIDTH = { min: 420, initial: 600, max: 900, step: 24 } as const;
 
 const QuotationEditor: React.FC<{ quotation: QuotationRecord; initialPreview?: PreviewView; start: QuotationEditorEntry }> = ({ quotation, initialPreview, start }) => {
   const {
-    change, sidebarTheme, currentUser, online, clients, sourceProject, catalog, defaults, seal, setQuotationStatus, closeQuotation, templates, signatures, openQuotationLibrary, imageIssues,
+    change, sidebarTheme, currentUser, online, clients, sourceProject, catalog, defaults, seal, provisionalSeal, provisionalSignature, setQuotationStatus, closeQuotation, templates, signatures, openQuotationLibrary, imageIssues,
   } = useSimulationStore(useShallow((s) => ({
     imageIssues: s.quotationAssetIssues[quotation.id],
     templates: s.quotationLibrary.templates.items,
@@ -87,6 +87,9 @@ const QuotationEditor: React.FC<{ quotation: QuotationRecord; initialPreview?: P
     defaults: s.defaultSimulationSettings,
     // El sello es el del membrete que emitió la cotización, nunca el de otra empresa (el activo puede ser otro).
     seal: stampForIssuer(s.companies, quotation.issuer),
+    // Sello y firma provisionales de fábrica (solo Electsun): los borradores sin firma ni sello propios los imprimen.
+    provisionalSeal: provisionalStampForIssuer(s.companies, quotation.issuer),
+    provisionalSignature: provisionalSignatureForIssuer(s.companies, quotation.issuer),
     setQuotationStatus: s.setQuotationStatus,
     closeQuotation: s.closeQuotation,
   })));
@@ -118,8 +121,8 @@ const QuotationEditor: React.FC<{ quotation: QuotationRecord; initialPreview?: P
   const catalogContext = useCallback((item: SolarEquipmentItem) => quotationCatalogContext(content, defaults, storeGenericPriceFor(item.id)), [content, defaults]);
   // Imágenes de la hoja: en línea al instante; las referencias del servidor, cuando llegan (mirar nunca escribe).
   // Un borrador sigue la biblioteca; una bloqueada imprime solo su copia fija (printedSignature/printedStamp).
-  const signer = useMemo(() => printedSignature(content, signatures), [content, signatures]);
-  const stampSource = printedStamp(content, signatures, seal);
+  const signer = useMemo(() => printedSignature(content, signatures, provisionalSignature), [content, signatures, provisionalSignature]);
+  const stampSource = printedStamp(content, signatures, seal, provisionalSeal);
   const signerImage = useAssetImage(signer?.image);
   const stamp = useAssetImage(stampSource);
   const logo = useAssetImage(content.issuer.logo);

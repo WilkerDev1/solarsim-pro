@@ -4,7 +4,7 @@ import {
   sheetPageLabel, type QuotationTotals,
 } from '../../../../shared/quotations';
 import type { QuotationContent } from '../../../types/quotation';
-import { SHEET_LAYOUT, paginateQuotation, sheetFit, type SheetPage, type SheetRow, type SheetTextChunk } from '../../../features/quotations/paginate';
+import { SHEET_LAYOUT, isTextGap, paginateQuotation, sheetFit, type SheetPage, type SheetRow, type SheetTextChunk } from '../../../features/quotations/paginate';
 import { SANS, SHEET_BODY, SHEET_INK, SHEET_MUTED, SHEET_ROW_RULE, SHEET_RULE, sheetTheme, type SheetTheme } from './sheetTheme';
 
 /**
@@ -155,7 +155,7 @@ const ContinuationHeader: React.FC<{ quotation: QuotationSheetData; number: stri
 );
 
 const LinesTable: React.FC<{ rows: SheetRow[]; quotation: QuotationSheetData; theme: SheetTheme; netById: Map<string, number>; first: boolean }> = ({ rows, quotation, theme, netById, first }) => (
-  <div style={{ margin: first ? '32px 56px 0 56px' : '24px 56px 0 56px', display: 'flex', flexDirection: 'column' }}>
+  <div style={{ margin: '24px 56px 0 56px', display: 'flex', flexDirection: 'column' }}>
     <div style={{ ...LABEL, color: theme.headerCellColor, display: 'grid', gridTemplateColumns: COLUMNS, gap: 12, padding: '10px 14px', background: theme.headerCellBackground, borderRadius: theme.headerCellRadius, borderBottom: `1.5px solid ${theme.headerCellBorder}` }}>
       <div>{T.columnNumber}</div>
       <div>{T.columnDescription}</div>
@@ -192,10 +192,18 @@ const LinesTable: React.FC<{ rows: SheetRow[]; quotation: QuotationSheetData; th
 
 const SECTION_TITLES: Record<SheetTextChunk['section'], string> = { project: T.project, paymentTerms: T.paymentTerms, notes: T.notes };
 
+/**
+ * Notas (y condiciones o proyecto largos): texto de 11.5 px con renglones de 16 px; cada renglón vacío es una
+ * separación de 6 px (`SHEET_LAYOUT.textGap`), así unas notas con párrafos no gastan renglones enteros en blanco.
+ */
 const TextBlock: React.FC<{ chunk: SheetTextChunk }> = ({ chunk }) => (
-  <div style={{ margin: '20px 56px 0 56px', display: 'flex', flexDirection: 'column', gap: 6 }}>
+  <div data-quotation-text={chunk.section} style={{ margin: `${SHEET_LAYOUT.textMargin}px 56px 0 56px`, display: 'flex', flexDirection: 'column', gap: 4 }}>
     <div style={LABEL}>{SECTION_TITLES[chunk.section]}{chunk.continued ? ` ${T.continued}` : ''}</div>
-    <div style={{ fontSize: 12.5, lineHeight: 1.5, color: SHEET_BODY, ...WRAP }}>{chunk.text}</div>
+    <div style={{ fontSize: 11.5, lineHeight: `${SHEET_LAYOUT.textLine}px`, color: SHEET_BODY }}>
+      {chunk.text.split('\n').map((paragraph, i) => isTextGap(paragraph)
+        ? <div key={i} style={{ height: SHEET_LAYOUT.textGap }} />
+        : <div key={i} style={WRAP}>{paragraph}</div>)}
+    </div>
   </div>
 );
 
@@ -210,13 +218,13 @@ const Summary: React.FC<{ quotation: QuotationSheetData; totals: QuotationTotals
   const side = termsBeside ? ([[T.paymentTerms, quotation.paymentTerms], [T.project, quotation.projectLabel]] as const).filter(([, text]) => text.trim()) : [];
   const applied = new Map(totals.discounts.map((d) => [d.id, d.appliedCents]));
   return (
-    <div style={{ margin: '24px 56px 0 56px', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 40 }}>
+    <div style={{ margin: `${SHEET_LAYOUT.closingMargin}px 56px 0 56px`, display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 40 }}>
       {side.length ? (
-        <div style={{ flex: '1 1 0', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 6, padding: '14px 16px', border: `1px solid ${SHEET_RULE}`, borderRadius: 10 }}>
+        <div style={{ flex: '1 1 0', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 5, padding: '14px 16px', border: `1px solid ${SHEET_RULE}`, borderRadius: 10 }}>
           {side.map(([label, text], i) => (
             <React.Fragment key={label}>
-              <div style={{ ...LABEL, marginTop: i ? 8 : 0 }}>{label}</div>
-              <div style={{ fontSize: 12.5, lineHeight: 1.5, color: SHEET_BODY, ...WRAP }}>{text}</div>
+              <div style={{ ...LABEL, marginTop: i ? 7 : 0 }}>{label}</div>
+              <div style={{ fontSize: 11.5, lineHeight: `${SHEET_LAYOUT.sideBoxLine}px`, color: SHEET_BODY, ...WRAP }}>{text}</div>
             </React.Fragment>
           ))}
         </div>
@@ -242,15 +250,18 @@ const STAMP_INK = '#1f3fb4';
  * membrete. Solo con RNC o logo: un emisor sin identificar no sella. Mide lo mismo que el hueco del sello importado.
  */
 const GeneratedStamp: React.FC<{ issuer: QuotationSheetData['issuer'] }> = ({ issuer }) => {
-  const caption: React.CSSProperties = { fontSize: 9, fontWeight: 700, letterSpacing: '0.1em', lineHeight: 1.3, whiteSpace: 'nowrap' };
+  // Se dibuja a 140 px (sus textos se acortan para ese aro) y se escala al hueco del sello.
+  const scale = SHEET_LAYOUT.signaturesStamp / 140;
+  const caption: React.CSSProperties = { fontSize: 8, fontWeight: 700, letterSpacing: '0.02em', lineHeight: 1.3, whiteSpace: 'nowrap' };
   return (
-    <div data-quotation-stamp="generated" style={{ width: 140, height: 140, boxSizing: 'border-box', border: `2.5px solid ${STAMP_INK}`, borderRadius: '50%', padding: 5, transform: 'rotate(-9deg)', opacity: 0.86 }}>
+    <div data-quotation-stamp="generated" style={{ width: 140, height: 140, boxSizing: 'border-box', border: `2.5px solid ${STAMP_INK}`, borderRadius: '50%', padding: 5, transform: `scale(${scale}) rotate(-9deg)`, transformOrigin: 'center', flexShrink: 0, opacity: 0.86 }}>
       <div style={{ width: '100%', height: '100%', boxSizing: 'border-box', border: `1px solid ${STAMP_INK}`, borderRadius: '50%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 3, color: STAMP_INK }}>
-        {issuer.taxId.trim() && <div style={caption}>{T.taxId} {sheetFit.stampLine(issuer.taxId)}</div>}
+        {issuer.taxId.trim() && <div style={caption}>{sheetFit.stampLine(`${T.taxId} ${issuer.taxId}`)}</div>}
         {isImage(issuer.logo)
           ? <img alt="" src={issuer.logo} className="block h-auto max-h-[56px] w-auto max-w-[84px]" />
           : <div style={{ fontSize: 11, fontWeight: 700, lineHeight: 1.25, textAlign: 'center', maxWidth: 96, ...WRAP }}>{sheetFit.stampName(issuer.name)}</div>}
-        {issuer.phone.trim() && <div style={caption}>{T.phone.toUpperCase()} {sheetFit.stampLine(issuer.phone)}</div>}
+        {/* Solo el número: «TEL.» delante no cabe en el aro con un teléfono internacional. */}
+        {issuer.phone.trim() && <div style={caption}>{sheetFit.stampLine(issuer.phone)}</div>}
       </div>
     </div>
   );
@@ -258,26 +269,40 @@ const GeneratedStamp: React.FC<{ issuer: QuotationSheetData['issuer'] }> = ({ is
 
 export const canGenerateStamp = (issuer: QuotationSheetData['issuer']) => !!issuer.name.trim() && (!!issuer.taxId.trim() || isImage(issuer.logo));
 
+/**
+ * Firmas en dos columnas iguales: «Cotizado por» y «Recibido por». El sello (importado o generado) se apoya a la derecha
+ * de la columna del emisor y cruza su raya (80 px encima, 40 debajo, `SHEET_LAYOUT.signaturesStampAbove`), como un
+ * sello puesto sobre la firma; la imagen de firma queda a su izquierda y el nombre y el cargo, en un ancho que no llega
+ * al sello, así nunca lo tapa. La raya se dibuja por encima del sello para que siga entera aunque su imagen sea opaca.
+ */
 const Signatures: React.FC<{ seller: string; signature: SheetSignature | null; stamp: string | null; generated: QuotationSheetData['issuer'] | null }> = ({ seller, signature, stamp, generated }) => {
-  const signer = (name: string, role: string, image: string | null, alt: string) => (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-      <div style={{ height: 64, display: 'flex', alignItems: 'flex-end' }}>{image && <img alt={alt} src={image} className="block h-auto max-h-[64px] w-auto max-w-[220px]" />}</div>
-      <div style={{ borderTop: `1px solid ${SHEET_INK}`, paddingTop: 8, display: 'flex', flexDirection: 'column', gap: 2 }}>
-        <div style={{ fontSize: 13, fontWeight: 600, lineHeight: 1.4, minHeight: 18, ...WRAP }}>{sheetFit.signature(name) || ' '}</div>
-        <div style={{ fontSize: 11, color: SHEET_MUTED, lineHeight: 1.4, ...WRAP }}>{role}</div>
+  const L = SHEET_LAYOUT;
+  const stampSlot = stamp
+    ? <img alt="Sello de la empresa" src={stamp} className="block h-auto max-h-[120px] w-auto max-w-[120px]" />
+    : generated && canGenerateStamp(generated) ? <GeneratedStamp issuer={generated} /> : null;
+  const signer = (name: string, role: string, image: string | null, alt: string, withStamp: React.ReactNode) => (
+    <div style={{ position: 'relative', display: 'flex', flexDirection: 'column' }}>
+      {withStamp && (
+        <div data-quotation-seal="" style={{ position: 'absolute', top: L.signaturesArea - L.signaturesStampAbove, right: 4, width: L.signaturesStamp, height: L.signaturesStamp, display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 0 }}>
+          {withStamp}
+        </div>
+      )}
+      <div style={{ height: L.signaturesArea, display: 'flex', alignItems: 'flex-end', paddingBottom: 4, boxSizing: 'border-box', position: 'relative', zIndex: 1 }}>
+        {image && <img alt={alt} src={image} className="block h-auto max-h-[64px] w-auto max-w-[200px]" />}
+      </div>
+      <div style={{ borderTop: `1px solid ${SHEET_INK}`, paddingTop: 8, display: 'flex', flexDirection: 'column', gap: 2, position: 'relative', zIndex: 1 }}>
+        <div style={{ maxWidth: `calc(100% - ${L.signaturesStamp + 8}px)`, display: 'flex', flexDirection: 'column', gap: 2 }}>
+          <div style={{ fontSize: 13, fontWeight: 600, lineHeight: 1.4, minHeight: 18, ...WRAP }}>{sheetFit.signature(name) || ' '}</div>
+          <div style={{ fontSize: 11, color: SHEET_MUTED, lineHeight: 1.4, ...WRAP }}>{role}</div>
+        </div>
       </div>
     </div>
   );
   const quotedBy = signature ? sheetFit.signatureRole(signature.role) : T.quotedBy;
   return (
-    <div style={{ margin: '0 56px', display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 170px minmax(0, 1fr)', gap: 32, alignItems: 'end', paddingBottom: 34 }}>
-      {signer(signature?.name ?? seller, quotedBy, isImage(signature?.image) ? signature!.image : null, `Firma de ${signature?.name ?? ''}`.trim())}
-      <div style={{ minHeight: 140, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-        {stamp
-          ? <img alt="Sello de la empresa" src={stamp} className="mx-auto block h-auto max-h-[140px] w-auto max-w-[160px]" />
-          : generated && canGenerateStamp(generated) && <GeneratedStamp issuer={generated} />}
-      </div>
-      {signer('', T.receivedBy, null, '')}
+    <div data-quotation-signatures="" style={{ margin: '0 56px', display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 64, alignItems: 'end', paddingTop: Math.max(0, L.signaturesStampAbove - L.signaturesArea), paddingBottom: L.signaturesBottom }}>
+      {signer(signature?.name ?? seller, quotedBy, isImage(signature?.image) ? signature!.image : null, `Firma de ${signature?.name ?? ''}`.trim(), stampSlot)}
+      {signer('', T.receivedBy, null, '', null)}
     </div>
   );
 };

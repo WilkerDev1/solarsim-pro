@@ -448,28 +448,27 @@ await section('QuotationAttachmentDestinations', async () => {
   }
   // --- (6) Vista previa: páginas de referencia de los anexos, fuera de la exportación ---------------------------------
   {
-    const { QuotationPreview, previewPageLabel } = await import('../components/quotations/editor/QuotationPreview');
+    const { QuotationPreview, previewPageLabel, previewPageCountLabel } = await import('../components/quotations/editor/QuotationPreview');
     const sheet = { ...emptyQuotationContent('2026-11-27'), number: 'COT-2026-0147', signature: null, attachments: [pdfOnly, emailOnly, both] };
-    const preview = (initialPage: number) => renderToStaticMarkup(React.createElement(QuotationPreview, { quotation: sheet, attachments: sheet.attachments, initialPage }));
-    const first = preview(0);
-    assert.match(first, /Página 1 de 1/, 'la hoja cuenta solo sus páginas');
-    assert.match(first, /data-quotation-page="1"/);
-    assert.doesNotMatch(first, /data-quotation-annex-preview/);
-    assert.match(first, /2 adjuntos se ven al final como referencia/);
-    const annex = preview(1);
-    assert.match(annex, /Anexo 1 de 2/, 'numeración propia de los anexos');
-    assert.doesNotMatch(annex, /Página 2 de/, 'no mezcla la numeración de la hoja');
-    assert.match(annex, /data-quotation-annex-preview="1"/);
-    assert.doesNotMatch(annex, /data-quotation-page=/, 'una página de referencia nunca lleva la marca de la hoja');
-    for (const text of ['Vista previa', 'Se añadirá completo al exportar', 'Título solo-pdf', 'solo-pdf.pdf', '3 páginas']) assert.ok(annex.includes(text), `anexo: ${text}`);
-    const second = preview(2);
-    assert.match(second, /Anexo 2 de 2/);
-    assert.ok(second.includes('Título ambos') && second.includes('También va aparte en el correo'));
-    assert.ok(!second.includes('Título solo-correo') && !preview(3).includes('Título solo-correo'), 'solo correo no tiene página de anexo');
+    // Vista previa continua: la hoja y, al final, las páginas de referencia, todas a la vez y en orden.
+    const all = renderToStaticMarkup(React.createElement(QuotationPreview, { quotation: sheet, attachments: sheet.attachments }));
+    const frames = [...all.matchAll(/class="qe-sheet-frame" role="group" aria-label="([^"]+)"/g)].map((m) => m[1]);
+    assert.deepEqual(frames, ['Página 1 de 1', 'Anexo 1 de 2', 'Anexo 2 de 2'], 'cada hoja con su nombre, la hoja cuenta solo sus páginas y los anexos aparte');
+    assert.match(all, /class="qe-page-count"[^>]*>1 página · 2 anexos</, 'la barra dice cuántas páginas hay, sin flechas');
+    assert.ok(!all.includes('Página anterior') && !all.includes('Página siguiente'), 'sin paginador');
+    assert.match(all, /data-quotation-page="1"/);
+    assert.ok(all.indexOf('data-quotation-page="1"') < all.indexOf('data-quotation-annex-preview="1"') && all.indexOf('data-quotation-annex-preview="1"') < all.indexOf('data-quotation-annex-preview="2"'), 'anexos después de la hoja, en orden');
+    assert.match(all, /2 adjuntos se ven al final como referencia/);
+    const annexHtml = all.slice(all.indexOf('data-quotation-annex-preview="1"'));
+    assert.doesNotMatch(annexHtml, /data-quotation-page=/, 'una página de referencia nunca lleva la marca de la hoja');
+    for (const text of ['Vista previa', 'Se añadirá completo al exportar', 'Título solo-pdf', 'solo-pdf.pdf', '3 páginas']) assert.ok(annexHtml.includes(text), `anexo: ${text}`);
+    assert.ok(all.includes('Título ambos') && all.includes('También va aparte en el correo'));
+    assert.ok(!all.includes('Título solo-correo'), 'solo correo no tiene página de anexo');
+    assert.deepEqual([previewPageCountLabel(1, 0), previewPageCountLabel(2, 0), previewPageCountLabel(3, 1)], ['1 página', '2 páginas', '3 páginas · 1 anexo']);
     // Miniatura de una ficha con `thumbnailDataUrl`; páginas por confirmar en una ficha del catálogo.
     const thumb = 'data:image/png;base64,iVBORw0KGgo=';
     const withThumb = renderToStaticMarkup(React.createElement(QuotationPreview, {
-      quotation: sheet, attachments: [attachment('ficha', { origin: 'catalog', pageCount: 0, thumbnailDataUrl: thumb })], initialPage: 1,
+      quotation: sheet, attachments: [attachment('ficha', { origin: 'catalog', pageCount: 0, thumbnailDataUrl: thumb })],
     }));
     assert.ok(withThumb.includes(`src="${thumb}"`) && withThumb.includes('Páginas por confirmar'));
     assert.equal(previewPageLabel(0, 2, 3), 'Página 1 de 2');
@@ -729,12 +728,19 @@ await section('QuotationAttachments', async () => {
   assert.equal(withoutLocalOnlyMissingIn(own, own), own);
   // ── Paginación: la firma con nombre y cargo largos cuenta su altura y el cierre nunca invade el pie ──
   const base = estimateSignaturesHeight('Ana');
-  assert.equal(base, Math.max(SHEET_LAYOUT.signaturesFixed + SHEET_LAYOUT.rowLine, SHEET_LAYOUT.signaturesStamp) + SHEET_LAYOUT.signaturesBottom, 'sin firma, igual que antes');
+  const L = SHEET_LAYOUT;
+  const above = Math.max(L.signaturesArea, L.signaturesStampAbove);
+  assert.equal(base, above + L.signaturesRule + L.rowLine + L.signaturesRoleLine + L.signaturesBottom, 'sin firma: espacio o sello encima de la raya, nombre y «Cotizado por»');
+  // El sello cruza la raya hacia abajo solo lo que ocupan nombre y cargo (nunca baja hasta el relleno inferior) y el
+  // nombre y el cargo caben a su izquierda en la columna del emisor.
+  assert.ok(L.signaturesStamp - L.signaturesStampAbove <= L.signaturesRule + L.rowLine + L.signaturesRoleLine, 'el sello no baja más que nombre y cargo');
+  const column = (L.contentWidth - 64) / 2;
+  assert.ok(L.signaturesNameEm * 13 <= column - L.signaturesStamp - 8 && L.signaturesRoleEm * 11 <= column - L.signaturesStamp - 8, 'nombre y cargo no llegan al sello');
   assert.equal(estimateSignaturesHeight('Ana', { name: 'Idali Candelario', role: 'Ventas' }), base, 'un cargo corto cabe en su renglón');
   const longSigner = { name: 'Idali Candelario de los Santos Rodríguez Martínez', role: 'Gerente comercial y de proyectos fotovoltaicos de la región norte' };
   const tall = estimateSignaturesHeight('Ana', longSigner);
   assert.ok(tall > base, `nombre y cargo largos crecen (${tall} > ${base})`);
-  assert.equal(tall, SHEET_LAYOUT.signaturesFixed - SHEET_LAYOUT.signaturesRoleLine + 2 * SHEET_LAYOUT.signaturesRoleLine + 2 * SHEET_LAYOUT.rowLine + SHEET_LAYOUT.signaturesBottom, 'acotado a dos renglones cada uno');
+  assert.equal(tall, above + L.signaturesRule + 2 * L.signaturesRoleLine + 2 * L.rowLine + L.signaturesBottom, 'acotado a dos renglones cada uno');
   const doc = emptyQuotationContent('2026-11-26', {
     client: { name: 'Hotel', attention: '', taxId: '', phone: '', email: '', address: '' },
     items: Array.from({ length: 14 }, (_, i) => ({ id: `l${i}`, kind: 'item' as const, description: `Línea ${i} con una descripción de equipo`, quantity: 1, unit: 'UD', unitPriceCents: 100_00, discountPct: 0, taxable: true })),
@@ -1450,10 +1456,10 @@ await section('QuotationEmail', async () => {
   const pdfMode = renderToStaticMarkup(React.createElement(QuotationPreview, { quotation: sheet }));
   assert.ok(/role="tablist"[^>]*aria-label="Formato de la vista previa"/.test(pdfMode), 'conmutador con role=tablist');
   assert.ok(/role="tab"[^>]*aria-selected="true"[^>]*>.*?PDF/.test(pdfMode) && /role="tab"[^>]*aria-selected="false"[^>]*>.*?Correo/.test(pdfMode));
-  assert.ok(pdfMode.includes('Página 1 de 1') && pdfMode.includes('data-quotation-page="1"') && pdfMode.includes('Descargar PDF'));
+  assert.ok(pdfMode.includes('aria-label="Página 1 de 1"') && pdfMode.includes('>1 página<') && pdfMode.includes('data-quotation-page="1"') && pdfMode.includes('Descargar PDF'));
   const mailMode = renderToStaticMarkup(React.createElement(QuotationPreview, { quotation: sheet, initialView: 'email' }));
   assert.ok(/role="tab"[^>]*aria-selected="true"[^>]*>.*?Correo/.test(mailMode));
-  assert.ok(!mailMode.includes('Página anterior') && !mailMode.includes('data-quotation-page'), 'sin paginación ni hoja en modo Correo');
+  assert.ok(!mailMode.includes('qe-page-count') && !mailMode.includes('data-quotation-page'), 'sin indicador de páginas ni hoja en modo Correo');
   assert.ok(mailMode.includes('Descargar PDF'), 'el PDF se descarga a mano para adjuntarlo');
   assert.ok(mailMode.includes('Cotización COT-2026-0147 — M&amp;A Electsun SRL'));
   const describedRefs = (html: string) => [...html.matchAll(/aria-(?:describedby|controls|labelledby)="([^"]+)"/g)].flatMap((m) => m[1].split(' '));
@@ -2803,6 +2809,94 @@ await section('editor: precio oculto por línea y «Total general»', async () =
   const locked = render(true);
   assert.doesNotMatch(locked, /Ocultar el precio de la línea/);
   assert.equal(locked.split('data-price-hidden="true"').length - 1, 1);
+});
+
+// Sello y firma provisionales de fábrica de Electsun: los borradores sin sello ni firma propios los imprimen; lo que suba
+// el usuario (biblioteca «Firmas y sellos» o perfil de la empresa) manda; emitir fija la copia y lo emitido no cambia.
+await section('Sello y firma provisionales de Electsun', async () => {
+  const { ELECTSUN_PROVISIONAL_SIGNATURE_BASE64: SIGN, ELECTSUN_PROVISIONAL_STAMP_BASE64: STAMP } = await import('../assets/electsunStampAndSignature');
+  const { ELECTSUN_BRAND_COMPANY, provisionalSealFor, provisionalSignatureImageFor } = await import('../features/brand/electsunBrand');
+  const { newDocumentCompany, provisionalSignatureForIssuer, provisionalStampForIssuer } = await import('../features/quotations/issuer');
+  const { frozenDesignOnIssue, printedSignature, printedStamp } = await import('../features/quotations/library');
+  const { checkDocumentDataUrl, DOCUMENT_IMAGE_TYPES } = await import('../../shared/fileSignatures');
+  const { DEFAULT_LOCAL_COMPANY } = await import('../types');
+  const { QUOTATION_LIBRARY_LIMITS } = await import('../../shared/quotations');
+  // Los dos PNG son imágenes válidas de firma/sello y caben en el límite de la biblioteca (512 KB).
+  for (const image of [STAMP, SIGN]) assert.ok(checkDocumentDataUrl(image, { allowed: DOCUMENT_IMAGE_TYPES, maxBytes: QUOTATION_LIBRARY_LIMITS.signatureImageBytes }).ok);
+
+  const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
+  // ── Quién recibe el provisional ──
+  const now = '2026-12-17T00:00:00.000Z';
+  const org: CompanyProfile = { ...DEFAULT_LOCAL_COMPANY, id: 'org-company', name: 'Electsun S.R.L.', organizationId: 'org', organizationProfileFields: ['name'], createdAt: now, updatedAt: now };
+  assert.equal(provisionalSealFor(ELECTSUN_BRAND_COMPANY), STAMP, 'la marca de fábrica');
+  assert.equal(provisionalSealFor(DEFAULT_LOCAL_COMPANY), STAMP, 'el local de fábrica sin configurar');
+  assert.equal(provisionalSealFor(org), STAMP, 'la organización sin sello enviado por el servidor');
+  assert.equal(provisionalSealFor({ ...org, signatureSealBase64: PNG, organizationProfileFields: ['name', 'signatureSealBase64'] }), null, 'un sello propio del perfil manda');
+  assert.equal(provisionalSealFor({ ...org, signatureSealBase64: '', organizationProfileFields: ['name', 'signatureSealBase64'] }), null, 'quitado por ADMIN (`\'\'`): sin sello');
+  const other: CompanyProfile = { ...DEFAULT_LOCAL_COMPANY, id: 'otra', name: 'Otra Empresa', rncOrId: '101-00000-1', createdAt: now, updatedAt: now };
+  assert.equal(provisionalSealFor(other), null, 'otra empresa nunca recibe el sello de Electsun');
+  assert.equal(provisionalSignatureImageFor(other), null);
+  assert.equal(provisionalSignatureImageFor(org), SIGN);
+  assert.equal(provisionalStampForIssuer([], { name: 'Electsun S.R.L.', taxId: '' }), STAMP, 'sin membretes, el emisor con el nombre de la marca');
+  assert.equal(provisionalSignatureForIssuer([], { name: 'ELECTSUN SRL', taxId: '' }), SIGN);
+  assert.equal(provisionalStampForIssuer([other], { name: 'Otra Empresa', taxId: '101-00000-1' }), null);
+  assert.equal(provisionalStampForIssuer([DEFAULT_LOCAL_COMPANY], { name: 'Electsun S.R.L.', taxId: '' }), STAMP, 'el local de fábrica lleva el nombre de la marca');
+
+  // ── Borrador: provisional sin biblioteca; la biblioteca y el sello del membrete mandan ──
+  const sig = (id: string, kind: 'signature' | 'stamp', extra: Partial<QuotationSignature> = {}): QuotationSignature => ({
+    id, kind, name: id, role: '', image: PNG, isDefault: true, version: 0, baseVersion: 0, createdById: '', createdBy: '', createdAt: now, updatedAt: now, ...extra,
+  });
+  const design = { ...emptyQuotationContent('2026-12-17').design, showSignature: true, showStamp: true };
+  const draft = { status: 'draft' as const, design, seller: 'Idali' };
+  assert.deepEqual(printedSignature(draft, [], SIGN), { name: 'Idali', role: '', image: SIGN }, 'firma provisional con el vendedor bajo la raya');
+  assert.equal(printedStamp(draft, [], null, STAMP), STAMP);
+  const library = [sig('mi-firma', 'signature', { name: 'Mayler', role: 'Gerente' }), sig('mi-sello', 'stamp', { image: 'data:image/png;base64,c3RhbXA=' })];
+  assert.deepEqual(printedSignature(draft, library, SIGN), { name: 'Mayler', role: 'Gerente', image: PNG }, 'la firma de la biblioteca manda');
+  assert.equal(printedStamp(draft, library, null, STAMP), 'data:image/png;base64,c3RhbXA=', 'el sello de la biblioteca manda');
+  assert.equal(printedStamp(draft, [], 'seal-membrete', STAMP), 'seal-membrete', 'el sello del perfil de la empresa manda');
+  assert.equal(printedSignature({ ...draft, design: { ...design, showSignature: false } }, [], SIGN), null);
+  assert.equal(printedStamp({ ...draft, design: { ...design, showStamp: false } }, [], null, STAMP), null);
+
+  // ── Bloqueada: su copia fija; sin copia, nunca el provisional (no se reescribe hacia atrás) ──
+  const frozen = { status: 'issued' as const, design: { ...design, signature: { name: 'Mayler', role: 'Gerente', image: PNG }, stampImage: 'data:image/png;base64,c3RhbXA=' } };
+  assert.deepEqual(printedSignature(frozen, [], SIGN), { name: 'Mayler', role: 'Gerente', image: PNG });
+  assert.equal(printedStamp(frozen, [], null, STAMP), 'data:image/png;base64,c3RhbXA=');
+  const legacy = { status: 'issued' as const, design };
+  assert.equal(printedSignature(legacy, [], SIGN), null, 'emitida sin copia: sin firma, como siempre');
+  assert.equal(printedStamp(legacy, [], null, STAMP), null, 'emitida sin copia: sin sello provisional');
+  // Emitir fija el provisional solo si es lo que imprimía; el sello del membrete sigue como antes (sin copia).
+  const provisional = { stamp: STAMP, signature: SIGN };
+  const issuedDesign = frozenDesignOnIssue({ design, seller: 'Idali' }, [], null, provisional);
+  assert.deepEqual([issuedDesign.signature, issuedDesign.stampImage], [{ name: 'Idali', role: '', image: SIGN }, STAMP]);
+  assert.equal(frozenDesignOnIssue({ design, seller: 'Idali' }, [], 'seal-membrete', provisional).stampImage, undefined);
+  assert.deepEqual(frozenDesignOnIssue({ design, seller: 'Idali' }, library, null, provisional).signature, { name: 'Mayler', role: 'Gerente', image: PNG });
+  assert.equal(validateQuotationContent({ ...emptyQuotationContent('2026-12-17'), design: issuedDesign }).ok, true, 'la copia provisional es válida para la API');
+
+  // ── En el store: emitir un borrador de Electsun sin biblioteca fija el provisional; lo emitido no cambia ──
+  const api = () => store.getState();
+  const setSignatures = (items: QuotationSignature[]) =>
+    store.setState((s) => ({ quotationLibrary: { ...s.quotationLibrary, signatures: { ...s.quotationLibrary.signatures, items } } }));
+  setSignatures([]);
+  const line = { id: 'l1', kind: 'item' as const, description: 'Panel', quantity: 1, unit: 'UD', unitPriceCents: 100_00, discountPct: 0, taxable: true };
+  const created = api().createQuotationRecord({ client: { name: 'Hotel', attention: '', taxId: '', phone: '', email: '', address: '' }, items: [line], seller: 'Idali', design, issuer: issuerFromCompany(newDocumentCompany(api())!) });
+  assert.ok(created.ok);
+  const qid = created.ok ? created.quotation.id : '';
+  const get = () => api().quotations.find((x) => x.id === qid)!;
+  assert.ok(provisionalStampForIssuer(api().companies, get().issuer) === STAMP, `el emisor de fábrica es Electsun (${get().issuer.name})`);
+  assert.ok(api().setQuotationStatus(qid, 'issued').ok);
+  assert.deepEqual(get().design.signature, { name: 'Idali', role: '', image: SIGN });
+  assert.equal(get().design.stampImage, STAMP);
+  // Subir una firma y un sello reales después no altera la emitida.
+  setSignatures(library);
+  assert.deepEqual(printedSignature(get(), library, SIGN), { name: 'Idali', role: '', image: SIGN });
+  assert.equal(printedStamp(get(), library, null, STAMP), STAMP);
+  // Reabierta, sigue la biblioteca; al volver a emitir se fija la real.
+  assert.ok(api().setQuotationStatus(qid, 'draft').ok);
+  assert.equal(printedStamp(get(), library, null, STAMP), 'data:image/png;base64,c3RhbXA=', 'el borrador reabierto sigue la biblioteca');
+  assert.equal(printedSignature(get(), library, SIGN)?.name, 'Mayler');
+  assert.ok(api().setQuotationStatus(qid, 'issued').ok);
+  assert.deepEqual(get().design.signature, { name: 'Mayler', role: 'Gerente', image: PNG });
+  assert.equal(get().design.stampImage, 'data:image/png;base64,c3RhbXA=');
 });
 
 done();

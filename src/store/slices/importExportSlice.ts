@@ -188,7 +188,7 @@ export const createImportExportSlice: SimulationSlice<ImportExportSlice> = (set,
   };
 
   const exportFile = (filename: string, type: string, content: object, message: string) => {
-    downloadJsonFile(filename, { app: 'SolarSim Pro', version: '2.21.0', exportedAt: new Date().toISOString(), type, ...content });
+    downloadJsonFile(filename, { app: 'SolarSim Pro', version: '2.21.1', exportedAt: new Date().toISOString(), type, ...content });
     notify(set, message, 3500);
   };
 

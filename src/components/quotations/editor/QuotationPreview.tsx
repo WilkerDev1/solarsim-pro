@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, Download, FileText, Mail } from 'lucide-react';
+import { Download, FileText, Mail } from 'lucide-react';
 import { goesInsidePdf, sheetPageLabel } from '../../../../shared/quotations';
 import { SHEET_LAYOUT, paginateQuotation } from '../../../features/quotations/paginate';
 import { exportQuotationPdf, quotationPages } from '../../../features/quotations/exportQuotationPdf';
@@ -21,16 +21,23 @@ interface ExportSheet { quotation: QuotationSheetData; stamp: string | null; not
 export type PreviewView = 'pdf' | 'email';
 
 /**
- * Etiqueta de la paginación de la vista previa: las páginas de la hoja cuentan solo entre ellas («Página X de N») y
+ * Nombre accesible de cada hoja de la vista previa: las páginas de la hoja cuentan solo entre ellas («Página X de N») y
  * las de referencia de los anexos, aparte («Anexo K de M»).
  */
 export const previewPageLabel = (index: number, sheetPages: number, annexes: number): string =>
   index < sheetPages ? sheetPageLabel(index + 1, sheetPages) : annexPreviewLabel(index - sheetPages + 1, annexes);
+
+/** Indicador de la barra: cuántas páginas tiene la hoja y, aparte, cuántos anexos de referencia van al final. */
+export const previewPageCountLabel = (sheetPages: number, annexes: number): string => [
+  `${sheetPages} ${sheetPages === 1 ? 'página' : 'páginas'}`,
+  ...(annexes ? [`${annexes} ${annexes === 1 ? 'anexo' : 'anexos'}`] : []),
+].join(' · ');
 const VIEWS: { id: PreviewView; label: string; icon: typeof FileText }[] = [{ id: 'pdf', label: 'PDF', icon: FileText }, { id: 'email', label: 'Correo', icon: Mail }];
 
 /**
- * Vista previa en vivo: «PDF» (la hoja real escalada, una página a la vez) o «Correo» (`QuotationEmailPreview`), y la
- * descarga del PDF en ambas. Para exportar se espera a
+ * Vista previa en vivo: «PDF» (todas las páginas de la hoja escaladas y apiladas en vertical, seguidas de las de
+ * referencia de los anexos, con desplazamiento continuo) o «Correo» (`QuotationEmailPreview`), y la descarga del PDF en
+ * ambas. Para exportar se espera a
  * que lleguen las imágenes (logo, firma y sello), se montan todas las páginas a tamaño real fuera de la vista y se
  * rasterizan con `exportQuotationPdf`, que añade los adjuntos incluidos.
  */
@@ -42,19 +49,16 @@ export const QuotationPreview: React.FC<{
   imageSources?: readonly SheetImageSource[];
   /** Vista al abrir (las pruebas dibujan el correo directamente). */
   initialView?: PreviewView;
-  /** Página al abrir (las pruebas dibujan una de referencia de los anexos). */
-  initialPage?: number;
   /** Lleva al campo «Correo» del cliente; sin él (bloqueada o LECTOR) la vista de correo solo avisa. */
   onGoToClientEmail?: () => void;
-}> = ({ quotation, stampImage, quotationId, attachments = [], imageSources = [], initialView = 'pdf', initialPage = 0, onGoToClientEmail }) => {
+}> = ({ quotation, stampImage, quotationId, attachments = [], imageSources = [], initialView = 'pdf', onGoToClientEmail }) => {
   const [view, setView] = useState<PreviewView>(initialView);
   // Texto del correo cambiado para este envío: estado local, se pierde al salir del editor y nunca se guarda.
   const [emailDraft, setEmailDraft] = useState<QuotationEmailDraft>(EMPTY_EMAIL_DRAFT);
   const sheetPages = useMemo(() => paginateQuotation(quotation).length, [quotation]);
   // Los adjuntos «Dentro del PDF» se ven al final como páginas de referencia (una por adjunto); nunca se exportan así.
   const annexes = useMemo(() => attachments.filter(goesInsidePdf), [attachments]);
-  const pageCount = sheetPages + annexes.length;
-  const [page, setPage] = useState(initialPage);
+  const pageIndexes = useMemo(() => Array.from({ length: sheetPages + annexes.length }, (_, i) => i), [sheetPages, annexes.length]);
   const [scale, setScale] = useState(DEFAULT_SCALE);
   const [preparing, setPreparing] = useState(false);
   const [exportSheet, setExportSheet] = useState<ExportSheet | null>(null);
@@ -62,7 +66,6 @@ export const QuotationPreview: React.FC<{
   const [exportNotice, setExportNotice] = useState<string | null>(null);
   const area = useRef<HTMLDivElement>(null);
   const exportRoot = useRef<HTMLDivElement>(null);
-  const current = Math.min(page, pageCount - 1);
 
   useEffect(() => {
     const element = area.current;
@@ -127,11 +130,7 @@ export const QuotationPreview: React.FC<{
             ))}
           </div>
           {view === 'pdf' && (
-            <div className="qe-pager">
-              <button type="button" className="qe-icon-btn" aria-label="Página anterior" disabled={current === 0} onClick={() => setPage(current - 1)}><ChevronLeft className="h-4 w-4" aria-hidden="true" /></button>
-              <span aria-live="polite">{previewPageLabel(current, sheetPages, annexes.length)}</span>
-              <button type="button" className="qe-icon-btn" aria-label="Página siguiente" disabled={current >= pageCount - 1} onClick={() => setPage(current + 1)}><ChevronRight className="h-4 w-4" aria-hidden="true" /></button>
-            </div>
+            <span className="qe-page-count" aria-live="polite">{previewPageCountLabel(sheetPages, annexes.length)}</span>
           )}
           <button type="button" className="qe-btn" disabled={busy} aria-busy={busy} onClick={() => void startExport()}>
             <Download className="h-4 w-4" aria-hidden="true" />
@@ -144,13 +143,16 @@ export const QuotationPreview: React.FC<{
       {view === 'pdf' ? (
         <div className="qe-view-panel" role="tabpanel" id="qe-view-panel-pdf" aria-labelledby="qe-view-tab-pdf">
           <div ref={area} className="qe-sheet-area">
-            <div className="qe-sheet-frame" style={{ width: SHEET_LAYOUT.width * scale, height: SHEET_LAYOUT.height * scale }}>
-              <div style={{ width: SHEET_LAYOUT.width, height: SHEET_LAYOUT.height, transform: `scale(${scale})`, transformOrigin: 'top left' }}>
-                {current < sheetPages
-                  ? <QuotationSheet quotation={quotation} stampImage={stampImage} onlyPage={current} />
-                  : <AnnexPreviewPage attachment={annexes[current - sheetPages]} index={current - sheetPages + 1} total={annexes.length} number={quotation.number} accent={quotation.design.accent} />}
+            {pageIndexes.map((index) => (
+              <div key={index} className="qe-sheet-frame" role="group" aria-label={previewPageLabel(index, sheetPages, annexes.length)}
+                style={{ width: SHEET_LAYOUT.width * scale, height: SHEET_LAYOUT.height * scale }}>
+                <div style={{ width: SHEET_LAYOUT.width, height: SHEET_LAYOUT.height, transform: `scale(${scale})`, transformOrigin: 'top left' }}>
+                  {index < sheetPages
+                    ? <QuotationSheet quotation={quotation} stampImage={stampImage} onlyPage={index} />
+                    : <AnnexPreviewPage attachment={annexes[index - sheetPages]} index={index - sheetPages + 1} total={annexes.length} number={quotation.number} accent={quotation.design.accent} />}
+                </div>
               </div>
-            </div>
+            ))}
           </div>
           <p className="qe-field-hint qe-preview-hint">
             {`El PDF se genera como imagen de cada página.${annexes.length ? ` ${annexes.length === 1 ? '1 adjunto se ve al final como referencia y se añade completo' : `${annexes.length} adjuntos se ven al final como referencia y se añaden completos`} al exportar.` : ''}`}

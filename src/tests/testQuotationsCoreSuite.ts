@@ -32,7 +32,7 @@ import { CATALOG_PRICE_NOTICES, catalogItemDescription, catalogQuotationLine, ca
 import { automatedSaleMarginMultiplier } from '../utils/saleMargin';
 import { DEFAULT_TARGET_MARGIN_PCT } from '../store/defaultSimulationSettings';
 import type { SolarEquipmentItem } from '../types/equipment';
-import { SHEET_LAYOUT, estimateLineHeight, estimateTotalsHeight, fitToWidth, paginateQuotation, sheetFit, splitParagraph, textWidthEm, type SheetPage } from '../features/quotations/paginate';
+import { SHEET_LAYOUT, estimateClosingHeight, estimateFirstHeader, estimateLineHeight, estimateTextParagraph, estimateTotalsHeight, fitToWidth, paginateQuotation, sheetFit, splitParagraph, textWidthEm, type SheetPage } from '../features/quotations/paginate';
 import { createDeferredJSONStorage } from '../store/persistence/deferredStorage';
 import { createPersistedDocumentAssets } from '../store/persistence/persistedDocumentAssets';
 import { QuotationSheet } from '../components/quotations/sheet/QuotationSheet';
@@ -814,7 +814,7 @@ await section('paginación A4', () => {
   eq([estimateLineHeight(sheetLine(1, 'Cable')), estimateLineHeight(metrosLine(1)), estimateLineHeight(sheetLine(1, 'Equipo', { unitPriceCents: 99999999999, quantity: 9 })), estimateLineHeight(sheetLine(1, 'Cable', { discountPct: 5 }))],
     [45, 64, 64, 45 + 17], 'un renglón; «1,250.5 METROS» e importes largos en dos; «Desc. N%» suma uno');
   const metros = lines(40, (i) => metrosLine(i + 1));
-  eq(check(paginateQuotation(doc(metros)), metros, '40 METROS').map((p) => p.rows.length), [11, 15, 14, 0]);
+  eq(check(paginateQuotation(doc(metros)), metros, '40 METROS').map((p) => p.rows.length), [12, 15, 13, 0]);
   // Descuentos globales: un renglón por etiqueta (acortada con «…»), 29 px por fila.
   assert.equal(estimateTotalsHeight(doc([sheetLine(1)])), 2 * 29 + 26 + 27);
   const longLabel = 'Descuento por pronto pago y volumen '.repeat(8).slice(0, 255);
@@ -836,6 +836,34 @@ await section('paginación A4', () => {
   assert.ok(textWidthEm(sheetFit.footer(`${longName} · ${'w'.repeat(255)}`, 'COT-2026-0001 · Página 1 de 1')) * 10.5 < SHEET_LAYOUT.contentWidth, 'el pie cabe en un renglón');
   const pieces = splitParagraph('palabra '.repeat(3000).trim(), 10, 57);
   assert.ok(pieces.length > 1 && pieces.join(' ') === 'palabra '.repeat(3000).trim());
+  // Notas compactas: un renglón vacío es una separación corta, no un renglón entero.
+  eq([estimateTextParagraph(''), estimateTextParagraph('   '), estimateTextParagraph('Garantías:')], [SHEET_LAYOUT.textGap, SHEET_LAYOUT.textGap, SHEET_LAYOUT.textLine]);
+  assert.ok(SHEET_LAYOUT.textGap < SHEET_LAYOUT.textLine);
+  // Caso real (COT-2026-0006, 2.21.0): 4 ítems, notas de garantías y servicios, condiciones y proyecto junto a los
+  // totales, firma con sello. Antes salía en dos páginas con un tercio de la primera en blanco; cabe en una con
+  // cualquier disposición, con o sin firma impresa.
+  const realLine = (n: number, description: string, quantity: number, unitPriceCents: number): QuotationLine => ({ id: `r-${n}`, kind: 'item', description, quantity, unit: 'UD', unitPriceCents, discountPct: 0, taxable: false });
+  const cot6 = doc([
+    realLine(1, 'Módulos JinkoSolar Tiger Neo 78HL4-BDV (635W)', 10, 13770), realLine(2, 'Inversor LuxpowerTek SNA 12K (12.0Kw)', 1, 243000), realLine(3, 'Batería HinaESS Hi-5 (5.12kWh)', 2, 127440),
+    realLine(4, 'Instalación y Accesorios (Estructura de montaje, cableado, fusibles, registros, protecciones, conexión AC-DC, desconectivo, etc.).', 1, 171964),
+  ], {
+    currency: 'USD', seller: 'Mayler Capellan',
+    notes: 'Garantías:\n• Paneles Solares: 25 Años de Producción Lineal\n• Inversor: 3 Años de Fábrica\n• Batería: 5 Años de Fábrica\n• Mano de Obra y Soporte: 1 Año en Instalación y Soporte Técnico\n\nServicios incluidos: Permisos y Tramitación ante CNE y Distribuidora, Medición Neta, Planos Eléctricos, Instalación Certificada y Puesta en Marcha.\n\nEquipos exonerados de ITBIS según la Ley 57-07.',
+    paymentTerms: 'Precios sujetos a disponibilidad de inventario. Cotización válida por 7 días laborables.', projectLabel: 'Sistema fotovoltaico 6.35 kWp con 10.24 kWh de baterías',
+    issuer: { name: 'Electsun S.R.L.', taxId: '', address: 'Calle Ercilla Pepín #1, Plaza Toledo | Local 307 | Arroyo Manzano | Santo Domingo, RD', phone: '+1 (809) 378-6590', email: 'info@electsun.com.do', website: 'electsun.net', logo: 'data:image/png;base64,AAAA' },
+    client: { name: 'Constructora Cedano Melo', attention: 'Kery Cedano.', taxId: '', phone: '829-721-5645', email: '', address: 'Residencial La Antigua, Residencial MC I, Calle 4ª' },
+  });
+  for (const layout of ['clasica', 'banda', 'minimal'] as const) for (const signature of [null, { name: 'Mayler Capellan', role: 'Ventas' }]) {
+    const pages = check(paginateQuotation({ ...cot6, design: { ...cot6.design, layout }, signature }), cot6.items, `COT-2026-0006 ${layout}`);
+    eq([pages.length, pages[0].texts.map((t) => t.section), pages[0].termsBeside], [1, ['notes'], true], `COT-2026-0006 ${layout}${signature ? ' con firma' : ''}: una sola página`);
+  }
+  // Con muchas más notas pasa a dos páginas, pero solo porque el cierre ya no cabía: la primera queda llena.
+  const longer = { ...cot6, notes: `${cot6.notes}\n${Array.from({ length: 12 }, (_, i) => `• Condición adicional ${i + 1} del suministro y la instalación.`).join('\n')}` };
+  const twoPages = check(paginateQuotation(longer), longer.items, 'COT-2026-0006 con más notas');
+  assert.equal(twoPages.length, 2);
+  assert.ok(twoPages[0].capacity - twoPages[0].estimatedHeight < estimateClosingHeight(longer, twoPages[1].termsBeside), 'el cierre pasa a la segunda solo si no cabía en la primera');
+  // Sin disposición conocida se estima la cabecera más alta.
+  assert.ok(estimateFirstHeader({ ...cot6, design: undefined }) >= Math.max(...(['clasica', 'banda', 'minimal'] as const).map((layout) => estimateFirstHeader({ ...cot6, design: { layout } }))));
 });
 
 await section('biblioteca: firmas de archivo, plantillas, firmas y sellos', () => {
@@ -1058,6 +1086,20 @@ await section('hoja A4 impresa', () => {
   assert.ok(generated.includes('data-quotation-stamp="generated"') && generated.split('1-32-04088-2').length >= 3 && generated.split('809-378-6590').length >= 3, 'el sello repite RNC y teléfono');
   eq([render(stamped, 'COT-2026-0147', SEAL), render({ ...stamped, design: { ...stamped.design, showStamp: false } }), render({ ...stamped, issuer: { ...stamped.issuer, taxId: '', logo: '' } }),
     render({ ...stamped, issuer: { ...stamped.issuer, taxId: '', logo: PNG } })].map((html) => html.includes('data-quotation-stamp')), [false, false, false, true]);
+  // Firmas en dos columnas: el sello (importado o generado) va en la de «Cotizado por», nunca entre las dos.
+  for (const html of [render(reference, 'COT-2026-0147', SEAL), generated]) {
+    const seal = html.indexOf('data-quotation-seal=""');
+    assert.ok(seal > html.indexOf('data-quotation-signatures') && seal < html.indexOf(X.quotedBy) && html.indexOf(X.quotedBy) < html.indexOf(X.receivedBy), 'sello en la columna del emisor');
+    assert.ok(html.includes('grid-template-columns:repeat(2, minmax(0, 1fr))'), 'dos columnas iguales');
+  }
+  assert.ok(!render({ ...reference, design: { ...reference.design, showStamp: false } }).includes('data-quotation-seal'), 'sin sello no queda hueco');
+  // Los renglones del sello generado caben enteros en el aro: RNC con su etiqueta y un teléfono internacional.
+  eq([sheetFit.stampLine('RNC 1-32-04088-2'), sheetFit.stampLine('+1 (809) 378-6590')], ['RNC 1-32-04088-2', '+1 (809) 378-6590']);
+  assert.ok(sheetFit.stampLine(`RNC ${'9'.repeat(40)}`).endsWith('…'));
+  // Notas: cada renglón vacío es una separación corta y el texto va en 11.5 px.
+  const notesHtml = render({ ...reference, notes: 'Garantías:\n• Paneles\n\nLey 57-07' });
+  const notesBlock = notesHtml.slice(notesHtml.indexOf('data-quotation-text="notes"'));
+  assert.ok(notesBlock.includes('font-size:11.5px') && notesBlock.includes(`height:${SHEET_LAYOUT.textGap}px`) && ['Garantías:', '• Paneles', 'Ley 57-07'].every((t) => notesBlock.includes(`>${t}<`)));
 });
 
 
