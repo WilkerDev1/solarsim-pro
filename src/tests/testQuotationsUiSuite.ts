@@ -2811,4 +2811,92 @@ await section('editor: precio oculto por línea y «Total general»', async () =
   assert.equal(locked.split('data-price-hidden="true"').length - 1, 1);
 });
 
+// Sello y firma provisionales de fábrica de Electsun: los borradores sin sello ni firma propios los imprimen; lo que suba
+// el usuario (biblioteca «Firmas y sellos» o perfil de la empresa) manda; emitir fija la copia y lo emitido no cambia.
+await section('Sello y firma provisionales de Electsun', async () => {
+  const { ELECTSUN_PROVISIONAL_SIGNATURE_BASE64: SIGN, ELECTSUN_PROVISIONAL_STAMP_BASE64: STAMP } = await import('../assets/electsunStampAndSignature');
+  const { ELECTSUN_BRAND_COMPANY, provisionalSealFor, provisionalSignatureImageFor } = await import('../features/brand/electsunBrand');
+  const { newDocumentCompany, provisionalSignatureForIssuer, provisionalStampForIssuer } = await import('../features/quotations/issuer');
+  const { frozenDesignOnIssue, printedSignature, printedStamp } = await import('../features/quotations/library');
+  const { checkDocumentDataUrl, DOCUMENT_IMAGE_TYPES } = await import('../../shared/fileSignatures');
+  const { DEFAULT_LOCAL_COMPANY } = await import('../types');
+  const { QUOTATION_LIBRARY_LIMITS } = await import('../../shared/quotations');
+  // Los dos PNG son imágenes válidas de firma/sello y caben en el límite de la biblioteca (512 KB).
+  for (const image of [STAMP, SIGN]) assert.ok(checkDocumentDataUrl(image, { allowed: DOCUMENT_IMAGE_TYPES, maxBytes: QUOTATION_LIBRARY_LIMITS.signatureImageBytes }).ok);
+
+  const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
+  // ── Quién recibe el provisional ──
+  const now = '2026-12-17T00:00:00.000Z';
+  const org: CompanyProfile = { ...DEFAULT_LOCAL_COMPANY, id: 'org-company', name: 'Electsun S.R.L.', organizationId: 'org', organizationProfileFields: ['name'], createdAt: now, updatedAt: now };
+  assert.equal(provisionalSealFor(ELECTSUN_BRAND_COMPANY), STAMP, 'la marca de fábrica');
+  assert.equal(provisionalSealFor(DEFAULT_LOCAL_COMPANY), STAMP, 'el local de fábrica sin configurar');
+  assert.equal(provisionalSealFor(org), STAMP, 'la organización sin sello enviado por el servidor');
+  assert.equal(provisionalSealFor({ ...org, signatureSealBase64: PNG, organizationProfileFields: ['name', 'signatureSealBase64'] }), null, 'un sello propio del perfil manda');
+  assert.equal(provisionalSealFor({ ...org, signatureSealBase64: '', organizationProfileFields: ['name', 'signatureSealBase64'] }), null, 'quitado por ADMIN (`\'\'`): sin sello');
+  const other: CompanyProfile = { ...DEFAULT_LOCAL_COMPANY, id: 'otra', name: 'Otra Empresa', rncOrId: '101-00000-1', createdAt: now, updatedAt: now };
+  assert.equal(provisionalSealFor(other), null, 'otra empresa nunca recibe el sello de Electsun');
+  assert.equal(provisionalSignatureImageFor(other), null);
+  assert.equal(provisionalSignatureImageFor(org), SIGN);
+  assert.equal(provisionalStampForIssuer([], { name: 'Electsun S.R.L.', taxId: '' }), STAMP, 'sin membretes, el emisor con el nombre de la marca');
+  assert.equal(provisionalSignatureForIssuer([], { name: 'ELECTSUN SRL', taxId: '' }), SIGN);
+  assert.equal(provisionalStampForIssuer([other], { name: 'Otra Empresa', taxId: '101-00000-1' }), null);
+  assert.equal(provisionalStampForIssuer([DEFAULT_LOCAL_COMPANY], { name: 'Electsun S.R.L.', taxId: '' }), STAMP, 'el local de fábrica lleva el nombre de la marca');
+
+  // ── Borrador: provisional sin biblioteca; la biblioteca y el sello del membrete mandan ──
+  const sig = (id: string, kind: 'signature' | 'stamp', extra: Partial<QuotationSignature> = {}): QuotationSignature => ({
+    id, kind, name: id, role: '', image: PNG, isDefault: true, version: 0, baseVersion: 0, createdById: '', createdBy: '', createdAt: now, updatedAt: now, ...extra,
+  });
+  const design = { ...emptyQuotationContent('2026-12-17').design, showSignature: true, showStamp: true };
+  const draft = { status: 'draft' as const, design, seller: 'Idali' };
+  assert.deepEqual(printedSignature(draft, [], SIGN), { name: 'Idali', role: '', image: SIGN }, 'firma provisional con el vendedor bajo la raya');
+  assert.equal(printedStamp(draft, [], null, STAMP), STAMP);
+  const library = [sig('mi-firma', 'signature', { name: 'Mayler', role: 'Gerente' }), sig('mi-sello', 'stamp', { image: 'data:image/png;base64,c3RhbXA=' })];
+  assert.deepEqual(printedSignature(draft, library, SIGN), { name: 'Mayler', role: 'Gerente', image: PNG }, 'la firma de la biblioteca manda');
+  assert.equal(printedStamp(draft, library, null, STAMP), 'data:image/png;base64,c3RhbXA=', 'el sello de la biblioteca manda');
+  assert.equal(printedStamp(draft, [], 'seal-membrete', STAMP), 'seal-membrete', 'el sello del perfil de la empresa manda');
+  assert.equal(printedSignature({ ...draft, design: { ...design, showSignature: false } }, [], SIGN), null);
+  assert.equal(printedStamp({ ...draft, design: { ...design, showStamp: false } }, [], null, STAMP), null);
+
+  // ── Bloqueada: su copia fija; sin copia, nunca el provisional (no se reescribe hacia atrás) ──
+  const frozen = { status: 'issued' as const, design: { ...design, signature: { name: 'Mayler', role: 'Gerente', image: PNG }, stampImage: 'data:image/png;base64,c3RhbXA=' } };
+  assert.deepEqual(printedSignature(frozen, [], SIGN), { name: 'Mayler', role: 'Gerente', image: PNG });
+  assert.equal(printedStamp(frozen, [], null, STAMP), 'data:image/png;base64,c3RhbXA=');
+  const legacy = { status: 'issued' as const, design };
+  assert.equal(printedSignature(legacy, [], SIGN), null, 'emitida sin copia: sin firma, como siempre');
+  assert.equal(printedStamp(legacy, [], null, STAMP), null, 'emitida sin copia: sin sello provisional');
+  // Emitir fija el provisional solo si es lo que imprimía; el sello del membrete sigue como antes (sin copia).
+  const provisional = { stamp: STAMP, signature: SIGN };
+  const issuedDesign = frozenDesignOnIssue({ design, seller: 'Idali' }, [], null, provisional);
+  assert.deepEqual([issuedDesign.signature, issuedDesign.stampImage], [{ name: 'Idali', role: '', image: SIGN }, STAMP]);
+  assert.equal(frozenDesignOnIssue({ design, seller: 'Idali' }, [], 'seal-membrete', provisional).stampImage, undefined);
+  assert.deepEqual(frozenDesignOnIssue({ design, seller: 'Idali' }, library, null, provisional).signature, { name: 'Mayler', role: 'Gerente', image: PNG });
+  assert.equal(validateQuotationContent({ ...emptyQuotationContent('2026-12-17'), design: issuedDesign }).ok, true, 'la copia provisional es válida para la API');
+
+  // ── En el store: emitir un borrador de Electsun sin biblioteca fija el provisional; lo emitido no cambia ──
+  const api = () => store.getState();
+  const setSignatures = (items: QuotationSignature[]) =>
+    store.setState((s) => ({ quotationLibrary: { ...s.quotationLibrary, signatures: { ...s.quotationLibrary.signatures, items } } }));
+  setSignatures([]);
+  const line = { id: 'l1', kind: 'item' as const, description: 'Panel', quantity: 1, unit: 'UD', unitPriceCents: 100_00, discountPct: 0, taxable: true };
+  const created = api().createQuotationRecord({ client: { name: 'Hotel', attention: '', taxId: '', phone: '', email: '', address: '' }, items: [line], seller: 'Idali', design, issuer: issuerFromCompany(newDocumentCompany(api())!) });
+  assert.ok(created.ok);
+  const qid = created.ok ? created.quotation.id : '';
+  const get = () => api().quotations.find((x) => x.id === qid)!;
+  assert.ok(provisionalStampForIssuer(api().companies, get().issuer) === STAMP, `el emisor de fábrica es Electsun (${get().issuer.name})`);
+  assert.ok(api().setQuotationStatus(qid, 'issued').ok);
+  assert.deepEqual(get().design.signature, { name: 'Idali', role: '', image: SIGN });
+  assert.equal(get().design.stampImage, STAMP);
+  // Subir una firma y un sello reales después no altera la emitida.
+  setSignatures(library);
+  assert.deepEqual(printedSignature(get(), library, SIGN), { name: 'Idali', role: '', image: SIGN });
+  assert.equal(printedStamp(get(), library, null, STAMP), STAMP);
+  // Reabierta, sigue la biblioteca; al volver a emitir se fija la real.
+  assert.ok(api().setQuotationStatus(qid, 'draft').ok);
+  assert.equal(printedStamp(get(), library, null, STAMP), 'data:image/png;base64,c3RhbXA=', 'el borrador reabierto sigue la biblioteca');
+  assert.equal(printedSignature(get(), library, SIGN)?.name, 'Mayler');
+  assert.ok(api().setQuotationStatus(qid, 'issued').ok);
+  assert.deepEqual(get().design.signature, { name: 'Mayler', role: 'Gerente', image: PNG });
+  assert.equal(get().design.stampImage, 'data:image/png;base64,c3RhbXA=');
+});
+
 done();

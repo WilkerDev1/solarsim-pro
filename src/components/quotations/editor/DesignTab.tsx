@@ -169,7 +169,7 @@ export const DesignTab: React.FC<DesignTabProps> = ({ content, readOnly, canSave
         <div className="qe-switch-with-tip">
           <Switch label="Sello de la empresa" checked={design.showStamp} disabled={readOnly} onChange={(showStamp) => change({ showStamp, stampId: undefined })} />
           <InfoTip label="De dónde sale el sello"
-            text={ownStamp ? 'Se imprime el sello que traía esta cotización. Para usar el de la organización, apágalo y vuelve a encenderlo.' : hasStamp ? 'Se imprime el sello predeterminado de la organización.' : 'Sin sello importado se imprime el del membrete o, si no hay, uno generado con el logo, el RNC y el teléfono del emisor.'} />
+            text={ownStamp ? 'Se imprime el sello que traía esta cotización. Para usar el de la organización, apágalo y vuelve a encenderlo.' : hasStamp ? 'Se imprime el sello predeterminado de la organización.' : 'Sin sello importado se imprime el del membrete; para Electsun sin sello propio, el sello provisional de fábrica; si no, uno generado con el logo, el RNC y el teléfono del emisor.'} />
         </div>
       </section>
 
