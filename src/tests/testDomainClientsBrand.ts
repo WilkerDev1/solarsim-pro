@@ -44,7 +44,7 @@ import { PDF_COLOR_THEMES } from '../constants/pdfThemes';
 import type { ExtractedInvoiceData } from '../types/aiInvoice';
 import './support/assetStub';
 import { calculateProjectFinancialSummary } from '../engine/financeEngine';
-import { salesPerformance } from '../features/proposals/commercial';
+import { canLinkClient, canUseClientData, salesPerformance } from '../features/proposals/commercial';
 import { proposalCompleteness } from '../domain/proposalCompleteness';
 import { editEquipmentGroup } from '../utils/equipmentGroups';
 import { migrateLegacySpecs } from '../../shared/equipment';
@@ -204,6 +204,58 @@ await section('ClientsStore', async () => {
   assert.equal(store.getState().createClientRecord({ name: 'Bloqueado' }).ok, false, 'Readers cannot create clients');
   const back = changeWorkspace(store.getState(), { ...orgSession, currentUser: null, authToken: null });
   assert.equal(back.clients?.[0].id, second.client.id, 'The local directory is restored on logout');
+});
+
+await section('LinkClientPermissions', async () => {
+  // ADR 0016: enlazar el cliente del directorio es `linkClient` (Propuestas = Editar y Clientes ≥ Ver), abierto aunque
+  // la propuesta esté bloqueada; «Usar datos en el documento» cambia el documento y es `edit`.
+  const ORG = 'org-link';
+  const SERVER = 'https://link.invalid';
+  const lock = { lockedAt: '2026-12-16T00:00:00.000Z', lockedById: 'admin', lockedByName: 'Admin' };
+  const proposal = (id: string, extra: Partial<ProjectSimulation> = {}): ProjectSimulation => ({
+    ...structuredClone(BENCHMARK_PROJECT), id, organizationId: ORG, syncServerUrl: SERVER, syncStatus: 'synced', version: 2, baseVersion: 2, ...extra,
+  });
+  const client: ClientRecord = {
+    id: 'cl-link', kind: 'empresa', role: 'cliente', name: 'Hotel Enlace', taxId: '', phone: '', email: '', address: '', province: '', notes: '', logo: '',
+    organizationId: ORG, version: 1, baseVersion: 1, createdAt: '2026-12-01T00:00:00.000Z',
+  };
+  const levels = (proposals: 'none' | 'view' | 'edit', clients: 'none' | 'view' | 'edit') => ({ proposals, clients, quotations: 'edit' as const, catalog: 'edit' as const, tariffs: 'edit' as const });
+  const signIn = (permissions: ReturnType<typeof levels>) => {
+    store.getState().setSyncSettings({
+      serverUrl: SERVER, authToken: 'synthetic', autoSyncEnabled: false, lastSyncTimestamp: null,
+      currentUser: { id: 'u-link', name: 'Persona', email: 'link@example.test', role: 'EDITOR', organizationId: ORG, permissions },
+    });
+    store.setState({ projects: [proposal('p-open'), proposal('p-locked', { lock }), proposal('p-linked', { clientId: 'cl-link' })], clients: [client], clientChanges: {}, clientDeletionQueue: [] });
+  };
+  const projectOf = (id: string) => store.getState().projects.find((p) => p.id === id)!;
+  const session = () => store.getState().syncSettings;
+  // Propuestas = Editar y Clientes = Ver: enlaza y desenlaza.
+  signIn(levels('edit', 'view'));
+  assert.equal(canLinkClient(projectOf('p-open'), session()), true);
+  assert.deepEqual(store.getState().linkProposalToClient('p-open', 'cl-link'), { ok: true });
+  assert.equal(projectOf('p-open').clientId, 'cl-link');
+  assert.deepEqual(store.getState().linkProposalToClient('p-linked', null), { ok: true }, 'Quitar el enlace también');
+  assert.equal(projectOf('p-linked').clientId, undefined);
+  // Bloqueada: un EDITOR con Clientes = Ver sigue enlazando, pero no usa los datos en el documento.
+  assert.equal(canLinkClient(projectOf('p-locked'), session()), true);
+  assert.equal(canUseClientData(projectOf('p-locked'), session()), false, '«Usar datos en el documento» cambia contenido bloqueado');
+  assert.equal(canUseClientData(projectOf('p-open'), session()), true);
+  assert.deepEqual(store.getState().linkProposalToClient('p-locked', 'cl-link'), { ok: true });
+  assert.equal(projectOf('p-locked').clientId, 'cl-link');
+  // Propuestas = Ver y Clientes = Editar: no enlaza.
+  signIn(levels('view', 'edit'));
+  assert.equal(canLinkClient(projectOf('p-open'), session()), false);
+  assert.equal(store.getState().linkProposalToClient('p-open', 'cl-link').ok, false);
+  assert.equal(projectOf('p-open').clientId, undefined);
+  assert.equal(store.getState().linkProposalToClient('p-linked', null).ok, false);
+  assert.equal(projectOf('p-linked').clientId, 'cl-link');
+  // Propuestas = Editar y Clientes = Sin acceso: no enlaza.
+  signIn(levels('edit', 'none'));
+  assert.equal(canLinkClient(projectOf('p-open'), session()), false);
+  assert.equal(store.getState().linkProposalToClient('p-open', 'cl-link').ok, false);
+  assert.equal(projectOf('p-open').clientId, undefined);
+  // Una propuesta que no existe se informa antes que el permiso.
+  assert.deepEqual(store.getState().linkProposalToClient('missing', 'cl-link'), { ok: false, error: 'Propuesta no encontrada.' });
 });
 
 await section('ClientSummary', async () => {

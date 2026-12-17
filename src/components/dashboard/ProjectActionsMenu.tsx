@@ -8,7 +8,7 @@ import { useSimulationStore } from '../../store/useSimulationStore';
 import { useShallow } from 'zustand/react/shallow';
 import { confirmAction } from '../common/confirmAction';
 import { ClientLinkDialog } from '../clients/ProposalClientLink';
-import { canEditCommercial } from '../../features/proposals/commercial';
+import { canEditCommercial, canLinkClient } from '../../features/proposals/commercial';
 import { useQuotationsFeature } from '../../features/application/quotationsFeature';
 import { proposalMenuQuotation } from '../../features/quotations/proposalMenu';
 import { ConvertProposalDialog } from '../quotations/convert/ConvertProposalDialog';
@@ -98,7 +98,7 @@ export function ProjectActionsMenu({ project }: { project: ProjectSimulation }) 
             if (!result.success) setConflictError(result.error || 'No se pudo abrir el conflicto.');
           }}><AlertTriangle className="h-4 w-4 text-amber-600" />Resolver conflicto</button>}
           <button role="menuitem" type="button" disabled={readOnly} title={readOnly ? READ_ONLY_TITLE : undefined} className={actionClass} onClick={() => { close(); setActiveProject(project.id); openShareModal(); }}><Share2 className="h-4 w-4" />Compartir web</button>
-          <button role="menuitem" type="button" disabled={!canEditCommercial(project, syncSettings)} className={actionClass} onClick={() => { close(); setLinkingClient(true); }}><UserRound className="h-4 w-4" />{project.clientId ? 'Cambiar cliente' : 'Enlazar cliente'}</button>
+          <button role="menuitem" type="button" disabled={!canLinkClient(project, syncSettings)} className={actionClass} onClick={() => { close(); setLinkingClient(true); }}><UserRound className="h-4 w-4" />{project.clientId ? 'Cambiar cliente' : 'Enlazar cliente'}</button>
           {quotationActions?.create && <button role="menuitem" type="button" disabled={!!quotationActions.create.disabledReason} title={quotationActions.create.disabledReason ?? undefined} className={actionClass} onClick={() => { close(); setConverting(true); }}><FilePlus2 className="h-4 w-4" />Crear cotización</button>}
           {quotationActions && quotationActions.linked.length > 0 && <button role="menuitem" type="button" className={actionClass}
             title={quotationActions.linked.length > 1 ? `${quotationActions.linked.length} cotizaciones creadas desde esta propuesta: se abre la más reciente. Todas están en su resumen.` : 'Cotización creada desde esta propuesta'}
