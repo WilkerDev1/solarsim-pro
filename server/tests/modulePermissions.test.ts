@@ -429,6 +429,31 @@ test("push: enlazar, cambiar o quitar clientId exige Clientes ≥ Ver; lo demás
   assert.equal(kept.project.monthlyConsumption[0], 1500);
   const fork = await pushAs({ ...proposal("perm-link"), clientId: "perm-c1", forceNewVersion: true, baseVersion: 1 });
   assert.equal(fork.status, "forked", JSON.stringify(fork));
+  // Duplicar (copia nueva con `proposalLink`) hereda el cliente de su original sin Clientes ≥ Ver; otro cliente no.
+  const copy = await pushAs({
+    ...proposal("perm-link-copy"),
+    clientId: "perm-c1",
+    proposalLink: { parentId: "perm-link" },
+    baseVersion: 0,
+  });
+  assert.equal(copy.status, "created", `la copia hereda el cliente: ${JSON.stringify(copy)}`);
+  assert.equal(copy.project.clientId, "perm-c1");
+  refused(
+    await pushAs({
+      ...proposal("perm-link-copy2"),
+      clientId: "perm-c2",
+      proposalLink: { parentId: "perm-link" },
+      baseVersion: 0,
+    }),
+    "una copia con otro cliente",
+  );
+  const orphanCopy = await pushAs({
+    ...proposal("perm-link-copy3"),
+    clientId: "perm-c1",
+    proposalLink: { parentId: "perm-missing" },
+    baseVersion: 0,
+  });
+  assert.equal(orphanCopy.status, "conflict", `una copia de una original desconocida: ${JSON.stringify(orphanCopy)}`);
   const noClient = await pushAs({ ...proposal("perm-link-plain"), baseVersion: 0 });
   assert.equal(noClient.status, "created", "sin cliente no hace falta Clientes");
   const stored = await pool.query("SELECT data_json->>'clientId' AS client FROM projects WHERE id='perm-link'");

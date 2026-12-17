@@ -93,6 +93,13 @@ async function parentIsValid(db: PoolClient, user: AuthUser, input: Row, existin
 /** The directory client a proposal points to (`clientId`), none as null. */
 const linkedClient = (project?: Row): unknown => project?.clientId ?? null;
 
+/** A new copy (duplicate, `proposalLink.parentId`) keeps the client of its original in the same organization. */
+async function inheritsClient(db: PoolClient, user: AuthUser, input: Row, existing?: ProjectRow): Promise<boolean> {
+  if (existing || !isProposalLink(input.proposalLink) || linkedClient(input) === null) return false;
+  const parent = await one<ProjectRow>(db, PROJECT, [input.proposalLink.parentId, user.organizationId]);
+  return !!parent && linkedClient(parent.data_json) === linkedClient(input);
+}
+
 /**
  * Why a pushed proposal cannot be stored, whatever its version; `row` when the client should see the saved one. `user`
  * is the account as the transaction read it again (`tx`'s `currentUser`).
@@ -120,8 +127,12 @@ async function findConflict(
   if (input.clientId != null && !(validId(input.clientId) && (await clientLinkIsValid(db, user, input.clientId))))
     return { reason: "invalid_client", row: existing };
   // Linking, changing or removing the directory client needs Clientes ≥ Ver (as `PUT …/client-link`); keeping the
-  // same one (an update or a fork) does not.
-  if (linkedClient(input) !== linkedClient(existing?.data_json) && !can(user, "clients", "view"))
+  // same one (an update, a fork, or a new copy inheriting its original's client) does not.
+  if (
+    linkedClient(input) !== linkedClient(existing?.data_json) &&
+    !can(user, "clients", "view") &&
+    !(await inheritsClient(db, user, input, existing))
+  )
     return { reason: PERMISSION_ERROR_CODES.moduleForbidden, row: existing };
   if (!existing || input.forceNewVersion) return null;
   // Locked content (migration 019) before CAS: a newer base would not let the change through either.
