@@ -2897,6 +2897,15 @@ await section('Sello y firma provisionales de Electsun', async () => {
   assert.ok(api().setQuotationStatus(qid, 'issued').ok);
   assert.deepEqual(get().design.signature, { name: 'Mayler', role: 'Gerente', image: PNG });
   assert.equal(get().design.stampImage, 'data:image/png;base64,c3RhbXA=');
+
+  // ── Fuentes SVG digitalizadas de Electsun y coincidencia exacta con los PNG incrustados ──
+  for (const svgPath of ['src/assets/electsun-stamp.svg', 'src/assets/electsun-signature.svg']) {
+    const svg = readFileSync(path.join(process.cwd(), svgPath), 'utf8');
+    assert.ok(svg.includes('<svg') && /width="\d+"/.test(svg) && /height="\d+"/.test(svg) && /viewBox="/.test(svg), `${svgPath}: SVG válido con dimensiones explícitas`);
+    assert.ok(!/<script\b|<text\b/i.test(svg), `${svgPath}: sin scripts ni dependencia de fuentes`);
+  }
+  assert.equal(STAMP, `data:image/png;base64,${readFileSync(path.join(process.cwd(), 'src/assets/electsun-sello-provisional.png')).toString('base64')}`, 'sello PNG sincronizado');
+  assert.equal(SIGN, `data:image/png;base64,${readFileSync(path.join(process.cwd(), 'src/assets/electsun-firma-provisional.png')).toString('base64')}`, 'firma PNG sincronizada');
 });
 
 done();

@@ -25,7 +25,7 @@ export default defineConfig(({ mode }) => {
               if (/[\\/](lucide-react|qrcode\.react)[\\/]/.test(id)) return 'vendor-icons';
               return;
             }
-            if (/electsunLogo/.test(id)) return 'brand-assets';
+            if (/electsunLogo|electsunStampAndSignature/.test(id)) return 'brand-assets';
           },
         },
       },

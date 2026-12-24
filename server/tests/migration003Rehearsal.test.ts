@@ -307,6 +307,7 @@ test("Comprehensive Migration 003 rehearsal: preserves all 8 business tables, co
     { version: 17, name: "client_role_and_logo" },
     { version: 18, name: "project_history" },
     { version: 19, name: "permissions_and_proposal_lock" },
+    { version: 20, name: "electsun_official_stamp_signature" },
   ]);
 
   // 4. Verify ZERO data loss: row counts of all 8 tables are strictly preserved

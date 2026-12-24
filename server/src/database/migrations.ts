@@ -18,6 +18,7 @@ import { accountLifecycle } from "./016_account_lifecycle.js";
 import { clientRoleAndLogo } from "./017_client_role_and_logo.js";
 import { projectHistory } from "./018_project_history.js";
 import { permissionsAndProposalLock } from "./019_permissions_and_proposal_lock.js";
+import { electsunOfficialStampSignature } from "./020_electsun_official_stamp_signature.js";
 import { advisoryLock, many, transaction } from "../sql.js";
 
 /** In order: the version is the position. The recorded names never change. */
@@ -41,6 +42,7 @@ const MIGRATIONS: [name: string, run: (client: PoolClient) => Promise<void>][] =
   ["client_role_and_logo", clientRoleAndLogo],
   ["project_history", projectHistory],
   ["permissions_and_proposal_lock", permissionsAndProposalLock],
+  ["electsun_official_stamp_signature", electsunOfficialStampSignature],
 ];
 
 /** Additive, recorded migrations, guarded by a cross-process transaction lock. */
