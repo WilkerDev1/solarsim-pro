@@ -2637,9 +2637,23 @@ await section('QuotationsHub', async () => {
     };
     const noteDock = renderDock({ quotation: withNote, today: TODAY, readOnly: false });
     assert.match(noteDock, /<tr data-kind="detail"><td>Incluye descuento: Cierre \(10 %\) −RD\$ 100\.00<\/td><td><\/td><td><\/td><td><\/td><\/tr>/, 'sin «0» en la cantidad');
+    // --- Espacio reservado sobre la cápsula flotante del Asistente: no tapa «Eliminar» en el pie del dock -------------
+    useSimulationStore.setState({ appAssistantEnabled: true });
+    assert.doesNotMatch(render(), /data-assistant="off"/, 'con asistente activo se reserva el hueco inferior');
+    useSimulationStore.setState({ appAssistantEnabled: false });
+    assert.match(render(), /class="quotations-hub"[^>]*data-assistant="off"/, 'sin asistente el hueco se libera');
   } finally {
     useSimulationStore.setState(initial, true);
     syncServerSnapshot();
+  }
+  // --- Margen inferior sobre la cápsula del Asistente en las vistas del módulo de cotizaciones ------------------------
+  {
+    const hubCss = read('../components/quotations/hub/quotations-hub.css');
+    assert.match(hubCss, /--qh-fab-clearance:\s*66px;/);
+    assert.match(hubCss, /\.quotations-hub\[data-assistant="off"\]\s*\{\s*--qh-fab-clearance:\s*0px;\s*\}/);
+    assert.match(hubCss, /\.qh-main\s*\{[^}]*calc\(22px \+ var\(--qh-fab-clearance\)\)/);
+    assert.match(hubCss, /\.qh-dock\s*\{[^}]*calc\(100dvh - 44px - var\(--qh-fab-clearance\)\)/);
+    assert.match(hubCss, /calc\(100dvh - 270px - var\(--qh-fab-clearance\)\)/);
   }
   // --- Sincronización automática: al abrir el catálogo con sesión y autosync, una pasada; nunca un botón manual ---------
   {
