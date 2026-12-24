@@ -23,7 +23,7 @@
     "@types/jsonwebtoken": "^9.0.7",
     "@types/node": "^24.9.0",
     "@types/pg": "^8.11.10",
-    "prettier": "^3.9.9",
+    "prettier": "^3.10.1",
     "tsx": "^4.19.2",
     "typescript": "^5.7.2"
   }
