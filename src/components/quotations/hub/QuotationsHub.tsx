@@ -31,11 +31,12 @@ import { QuotationsTreeSidebar } from './QuotationsTreeSidebar';
  */
 export function QuotationsHub() {
   const {
-    quotations, quotationChanges, quotationDeletionQueue, quotationSyncFeedback, folders, folderChanges, sidebarTheme, syncSettings,
+    quotations, quotationChanges, quotationDeletionQueue, quotationSyncFeedback, folders, folderChanges, sidebarTheme, syncSettings, appAssistantEnabled,
     openQuotation, moveQuotationToFolder, deleteQuotationRecord,
   } = useSimulationStore(useShallow((s) => ({
     quotations: s.quotations, quotationChanges: s.quotationChanges, quotationDeletionQueue: s.quotationDeletionQueue,
     quotationSyncFeedback: s.quotationSyncFeedback, folders: s.folders, folderChanges: s.folderChanges, sidebarTheme: s.sidebarTheme, syncSettings: s.syncSettings,
+    appAssistantEnabled: s.appAssistantEnabled,
     openQuotation: s.openQuotation, moveQuotationToFolder: s.moveQuotationToFolder, deleteQuotationRecord: s.deleteQuotationRecord,
   })));
   const [view, setView] = useState<QuotationView>('all');
@@ -162,7 +163,7 @@ export function QuotationsHub() {
   });
 
   return (
-    <div className="quotations-hub" data-theme={sidebarTheme}>
+    <div className="quotations-hub" data-theme={sidebarTheme} data-assistant={appAssistantEnabled ? undefined : 'off'}>
       {!mobile && (
         <QuotationsTreeSidebar quotations={quotations} folders={folders} hiddenFolderIds={hiddenFolderIds} folderId={activeFolder?.id ?? null} author={author} selectedId={selected?.id ?? null}
           readOnly={readOnly} onShowAll={() => { setFolderId(null); setAuthor(null); setBulkMessage(null); }} onFolder={(next) => { setFolderId(next); setBulkMessage(null); }}

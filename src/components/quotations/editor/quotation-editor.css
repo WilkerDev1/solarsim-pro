@@ -37,7 +37,7 @@
 /* Cuerpo: formulario y vista previa */
 .qe-pane-switch { display: none; }
 .qe-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(520px, 640px) minmax(0, 1fr); }
-.qe-form { /* Contiene las etiquetas `sr-only` (absolutas): sin esto se anclan a la página y la hacen desplazable. */ position: relative; min-width: 0; overflow-y: auto; padding: 20px 24px 48px; display: flex; flex-direction: column; gap: 16px; }
+.qe-form { /* Contiene las etiquetas `sr-only` (absolutas): sin esto se anclan a la página y la hacen desplazable. */ position: relative; min-width: 0; overflow-y: auto; padding: 20px 24px 88px; display: flex; flex-direction: column; gap: 16px; }
 .qe-preview { min-width: 0; overflow-y: auto; background: var(--qe-preview-bg); border-left: 1px solid var(--qe-border); }
 @media (max-width: 1279px) {
   .qe-pane-switch { display: flex; gap: 4px; padding: 8px 24px; background: var(--qe-panel); border-bottom: 1px solid var(--qe-border); flex-shrink: 0; }
@@ -219,7 +219,7 @@
 .qe-summary-total dd { font-size: 20px; font-weight: 650; letter-spacing: -0.02em; }
 
 /* Vista previa */
-.qe-preview-inner { padding: 20px 24px 32px; display: flex; flex-direction: column; gap: 14px; min-height: 100%; }
+.qe-preview-inner { padding: 20px 24px 88px; display: flex; flex-direction: column; gap: 14px; min-height: 100%; }
 .qe-preview-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
 .qe-preview-toolbar h2 { font-size: 15px; font-weight: 650; }
 .qe-page-count { display: inline-flex; align-items: center; height: 30px; padding: 0 10px; border: 1px solid var(--qe-border); border-radius: 999px; font-size: 12px; font-weight: 600; color: var(--qe-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
