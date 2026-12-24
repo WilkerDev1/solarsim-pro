@@ -1,6 +1,7 @@
 /* Catálogo de cotizaciones: mismo mundo Operate que clientes y «Empresa» (DESIGN.md); roles --qh-* = --cc-*. */
-.quotations-hub { --qh-bg: var(--op-bg); --qh-panel: var(--op-panel); --qh-sunken: var(--op-bg); --qh-input: var(--op-input); --qh-border: var(--op-border); --qh-divider: var(--op-divider); --qh-text: var(--op-text); --qh-soft: var(--op-soft); --qh-muted: var(--op-muted); --qh-selected: var(--op-selected); --qh-green: var(--op-green); --qh-action: var(--op-action); --qh-action-hover: var(--op-action-hover); --qh-danger: var(--op-danger); --qh-error-bg: var(--op-error-bg); --qh-error-text: var(--op-error-text); --qh-warn-bg: var(--op-warn-bg); --qh-warn-text: var(--op-warn-text); --qh-tone-draft: var(--op-soft); --qh-tone-accepted-bg: var(--op-selected); --qh-tone-accepted: var(--op-green); --qh-head: #fafbfc; --qh-tone-draft-bg: #eef1f4; --qh-tone-issued-bg: #e6efff; --qh-tone-issued: #1d4ea8; --qh-tone-expired-bg: #fdf1dc; --qh-tone-expired: #8a5a00; display: flex; flex: 1; min-width: 0; height: 100%; overflow: hidden; background: var(--qh-bg); }
+.quotations-hub { --qh-bg: var(--op-bg); --qh-panel: var(--op-panel); --qh-sunken: var(--op-bg); --qh-input: var(--op-input); --qh-border: var(--op-border); --qh-divider: var(--op-divider); --qh-text: var(--op-text); --qh-soft: var(--op-soft); --qh-muted: var(--op-muted); --qh-selected: var(--op-selected); --qh-green: var(--op-green); --qh-action: var(--op-action); --qh-action-hover: var(--op-action-hover); --qh-danger: var(--op-danger); --qh-error-bg: var(--op-error-bg); --qh-error-text: var(--op-error-text); --qh-warn-bg: var(--op-warn-bg); --qh-warn-text: var(--op-warn-text); --qh-tone-draft: var(--op-soft); --qh-tone-accepted-bg: var(--op-selected); --qh-tone-accepted: var(--op-green); --qh-head: #fafbfc; --qh-tone-draft-bg: #eef1f4; --qh-tone-issued-bg: #e6efff; --qh-tone-issued: #1d4ea8; --qh-tone-expired-bg: #fdf1dc; --qh-tone-expired: #8a5a00; /* Espacio reservado sobre la cápsula flotante del Asistente (44 px + 24 px al borde) para que no tape el pie del detalle. */ --qh-fab-clearance: 66px; display: flex; flex: 1; min-width: 0; height: 100%; overflow: hidden; background: var(--qh-bg); }
 .quotations-hub[data-theme="dark"] { --qh-head: #202328; --qh-tone-draft-bg: #2b3036; --qh-tone-issued-bg: #172a4a; --qh-tone-issued: #a9c7ff; --qh-tone-expired-bg: #3a2d12; --qh-tone-expired: #ffd88a; color-scheme: dark; }
+.quotations-hub[data-assistant="off"] { --qh-fab-clearance: 0px; }
 .quotations-hub * { box-sizing: border-box; }
 /* Tipografía y reinicio de controles solo en el área del catálogo y en el detalle móvil: el dock lateral es el de Inicio
    (utilidades de Tailwind) y debe verse idéntico, sin heredar el tamaño ni el peso de aquí. */
@@ -18,7 +19,7 @@
 .qh-btn-lg { min-height: 38px; padding: 0 16px; font-size: 13.5px; }
 
 /* Área principal */
-.qh-main { flex: 1; min-width: 0; overflow-y: auto; overflow-x: hidden; padding: 22px 24px; display: flex; flex-direction: column; gap: 16px; }
+.qh-main { flex: 1; min-width: 0; overflow-y: auto; overflow-x: hidden; padding: 22px 24px calc(22px + var(--qh-fab-clearance)); display: flex; flex-direction: column; gap: 16px; }
 .qh-header { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
 .qh-header h1 { margin: 0; font-size: 24px; font-weight: 650; letter-spacing: -0.025em; }
 .qh-header-sub { margin: 4px 0 0; font-size: 13px; color: var(--qh-muted); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
@@ -94,8 +95,8 @@
 .qh-empty p { margin: 0; max-width: 52ch; line-height: 1.6; color: var(--qh-muted); }
 
 /* Dock de detalle */
-/* El detalle se desplaza por dentro, con su cabecera y sus acciones siempre a la vista. */
-.qh-dock { display: flex; flex-direction: column; max-height: min(720px, calc(100dvh - 44px)); }
+/* El detalle se desplaza por dentro, con su cabecera y sus acciones siempre a la vista, por encima de la cápsula del Asistente. */
+.qh-dock { display: flex; flex-direction: column; max-height: min(720px, calc(100dvh - 44px - var(--qh-fab-clearance))); }
 .qh-dock-head,
 .qh-dock-footer { flex-shrink: 0; }
 .qh-dock-head { padding: 14px 16px; display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
@@ -148,15 +149,15 @@
    debajo de la lista. */
 @container qh-workspace (min-width: 1018px) {
   .qh-workspace-grid { grid-template-columns: minmax(682px, 1fr) minmax(320px, 400px); }
-  /* A la derecha de la lista, el detalle acompaña el desplazamiento de la página y ocupa el alto de la ventana. */
-  .qh-dock { position: sticky; top: 0; /* Cabe bajo la cabecera y los indicadores sin desplazar la página; lo demás se recorre dentro del detalle. */ max-height: max(420px, calc(100dvh - 270px)); }
+  /* A la derecha de la lista, el detalle acompaña el desplazamiento de la página y queda por encima de la cápsula del Asistente. */
+  .qh-dock { position: sticky; top: 0; /* Cabe bajo la cabecera y los indicadores, y sobre el botón del Asistente, sin desplazar la página. */ max-height: max(340px, calc(100dvh - 270px - var(--qh-fab-clearance))); }
 }
 /* Con el dock lateral de 290 px, los cuatro indicadores pasan a dos columnas por debajo de 1360 px de ventana. */
 @media (max-width: 1360px) {
   .qh-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 1100px) {
-  .qh-main { padding: 20px 18px; }
+  .qh-main { padding: 20px 18px calc(20px + var(--qh-fab-clearance)); }
 }
 /* Búsqueda, estado y moneda en una fila junto al título: si la lista no da para la búsqueda completa (p. ej. a 1440 px
    con el detalle a la derecha), se acorta; con sitio (1920 px) conserva su ancho y el texto de ayuda entero. */
