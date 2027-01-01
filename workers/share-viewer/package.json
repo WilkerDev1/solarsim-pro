@@ -14,10 +14,10 @@
     "hono": "^4.13.12"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "^5.20260819.1",
-    "tsx": "^4.23.15",
+    "@cloudflare/workers-types": "^5.20261225.1",
+    "tsx": "^4.23.18",
     "typescript": "^5.5.4",
-    "wrangler": "^4.171.0"
+    "wrangler": "^4.177.0"
   },
   "overrides": {
     "miniflare": {
